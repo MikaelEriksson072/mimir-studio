@@ -2594,7 +2594,10 @@ test('real addresses instead of the hardware include file', async ({ page }) => 
     await expect.poll(() => has('sta $d020')).toBe(true);
     const row = listing(page).locator('.row', { hasText: 'sta $d020' }).first();
     await expect(row).toContainText('Border color');
-    await expect(row.locator('.link', { hasText: '$d020' })).toHaveAttribute('title', /VIC_BORDER_COLOR — Border color/);
+    // (a VIC-II register's name and bits in the box the pointer resting on it shows, spec 14.3)
+    await row.locator('.link', { hasText: '$d020' }).hover();
+    await expect(page.getByRole('tooltip')).toContainText('$d020 VIC_BORDER_COLOR · VIC-II border colour');
+    await page.mouse.move(5, 5);
     await goTo(page, '$0801');
     expect(await has('#import')).toBe(false);
     await page.keyboard.press('F7');

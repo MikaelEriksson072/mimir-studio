@@ -4,7 +4,7 @@
  * (Ctrl+Shift+O). */
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
 import { jsMembers } from '../lib/jsmembers';
-import { asmNameRefs, asmNames, asmRenameProblem, driveSymbol, findBlock, h4, kindInfo, OPC, padName, tassName, padStoreAt, padStoreLine, SYM, TASS_ALL_MNEMONICS, undocumentedText, type AnalysisResult, type RenderResult, type ScriptLang, type ScriptPad } from '@mimir/core';
+import { asmNameRefs, asmNames, asmRenameProblem, driveSymbol, findBlock, h4, kindInfo, OPC, padName, tassName, padStoreAt, padStoreLine, SYM, TASS_ALL_MNEMONICS, undocumentedText, asmPriorIns, storedValue, vicRegister, vicRegisterMarkdown, type AnalysisResult, type RenderResult, type ScriptLang, type ScriptPad } from '@mimir/core';
 import { KICKASS } from './kickass-language';
 import { TASS64 } from './tass-language';
 
@@ -185,6 +185,35 @@ export function dottedNameAt(line: string, at: number): string | null {
   return null;
 }
 
+/** the VIC-II register's address written at column `at` (0-based) of a line, $d000-$d3ff: `$d011` or `53265` (not a
+ *  number after `#`, `<` or `>`), and where it is written; or null */
+export function vicNumberAt(line: string, at: number): { addr: number; start: number; end: number } | null {
+  for (const m of line.matchAll(/(?<![\w$%#<>.])(?:\$([0-9a-fA-F]{4})|(\d{5}))(?!\w)/g)) {
+    if (at < m.index! || at >= m.index! + m[0].length) continue;
+    const addr = m[1] ? parseInt(m[1], 16) : parseInt(m[2], 10);
+    return addr >= 0xd000 && addr <= 0xd3ff ? { addr, start: m.index!, end: m.index! + m[0].length } : null;
+  }
+  return null;
+}
+
+/** What a store writes into the register its operand names, when column `at` (0-based) of line `ln` is in that
+ *  operand (not indexed) and the instructions before it load the register with a number (storedValue); else null.
+ *  `valueOf`: a name's value (the program's constants). */
+export function storeValueAt(lines: (n: number) => string, ln: number, at: number, lang: ScriptLang, valueOf: (name: string) => number | undefined): number | null {
+  const text = lines(ln), code = lang === '64tass' ? text.replace(/;.*$/, '') : text.replace(/\/\/.*$/, '');
+  const m = /\b(st[axy])(?:\.[a-z]+)?\s+([^\s,(][^,]*?)\s*$/i.exec(code);
+  if (!m) return null;
+  const start = m.index + m[0].lastIndexOf(m[2]);
+  if (at < start || at >= start + m[2].length) return null;
+  const from = Math.max(1, ln - 40), src: string[] = [];
+  for (let i = from; i <= ln; i++) src.push(lines(i));
+  const { before, storeTarget } = asmPriorIns(src, ln - from + 1, lang, valueOf);
+  return storedValue(m[1], before, storeTarget);
+}
+
+/** the hover's sections for a VIC-II register (vicRegisterMarkdown) */
+const vicContents = (addr: number, value: number | null) => vicRegisterMarkdown(vicRegister(addr)!, value).map(v => ({ value: v }));
+
 export function registerProviders(monaco: typeof Monaco): void {
   // a script's code: what fits where the cursor is (scriptSuggestions); Tab takes one, Enter always ends the line
   // (a library macro chosen: the project gets it)
@@ -250,6 +279,13 @@ export function registerProviders(monaco: typeof Monaco): void {
   // (the hover and go-to-definition serve both assemblers' sources: Kick Assembler's and 64tass's, spec 11.8)
   for (const lang of [KICKASS, TASS64]) monaco.languages.registerHoverProvider(lang, {
     provideHover(model, pos) {
+      // a VIC-II register (spec 14.3): what it is and what each of its bits controls, and on a store's operand what
+      // the store writes there, bit by bit (not in the drive code: the 1541 has no VIC-II)
+      const lang: ScriptLang = model.getLanguageId() === TASS64 ? '64tass' : 'kickass';
+      const ownNames = model.uri.scheme === 'asm' ? asmContext.names : model.uri.scheme === 'script' ? scriptContext.names : null;
+      const stored = () => storeValueAt(n => model.getLineContent(n), pos.lineNumber, pos.column - 1, lang, n => ownNames?.get(n));
+      const vicNum = model.uri.scheme === 'drive' ? null : vicNumberAt(model.getLineContent(pos.lineNumber), pos.column - 1);
+      if (vicNum) return { range: new monaco.Range(pos.lineNumber, vicNum.start + 1, pos.lineNumber, vicNum.end + 1), contents: vicContents(vicNum.addr, stored()) };
       const w = model.getWordAtPosition(pos); if (!w) return null;
       const name = w.word;
       // in a script: a name with a dot in it, as a whole (`music.location`: LoadSid's music)
@@ -260,7 +296,12 @@ export function registerProviders(monaco: typeof Monaco): void {
       // in the Assembler: a name the program defines (dotted ones whole: a label in a scope)
       if (model.uri.scheme === 'asm') {
         const d = dottedNameAt(model.getLineContent(pos.lineNumber), pos.column - 1) ?? name, a = asmContext.names.get(d) ?? asmContext.names.get(name);
-        if (a != null) return { contents: [{ value: `**${asmContext.names.has(d) ? d : name}** — $${h4(a)}${a > 0xffff || a < 0 ? ` (${a})` : ''}` }, { value: asmContext.kinds.get(asmContext.names.has(d) ? d : name) ?? 'a label of the program' }] };
+        if (a != null) {
+          const kind = asmContext.kinds.get(asmContext.names.has(d) ? d : name) ?? 'a label of the program';
+          // (a constant at a VIC-II register is one; a label of the program's code there is code under the I/O area)
+          const vic = vicRegister(a) && !kind.startsWith('a label') ? vicContents(a, stored()) : [];
+          return { contents: [{ value: `**${asmContext.names.has(d) ? d : name}** — $${h4(a)}${a > 0xffff || a < 0 ? ` (${a})` : ''}  \n${kind}` }, ...vic] };
+        }
       }
       // a script's scratchpad
       const pad = model.uri.scheme === 'script' ? scriptContext.pads.find(p => p.name === name || `${p.name}_end` === name) : undefined;
@@ -271,6 +312,7 @@ export function registerProviders(monaco: typeof Monaco): void {
       if (via) return { contents: [{ value: `**${name}** — $${h4(via.addr)}` }, { value: `1541 VIA · ${via.desc}` }] };
       const sym = drive ? undefined : [...SYM.exact.values()].find(s => s.name === name);
       const region = drive ? undefined : SYM.regions.find(r => r.name === name);
+      if (sym && vicRegister(sym.addr)) return { contents: vicContents(sym.addr, stored()) };
       if (sym) return { contents: [{ value: `**${name}** — $${h4(sym.addr)}` }, { value: `${sym.cat} · ${sym.desc}` }] };
       if (region) return { contents: [{ value: `**${name}** — $${h4(region.start)}` }, { value: `${region.cat} · ${region.desc}` }] };
       const { R, A } = monacoContext;

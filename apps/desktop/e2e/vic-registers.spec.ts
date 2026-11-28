@@ -1,0 +1,94 @@
+/* A VIC-II register's address pointed at (spec 14.3): what the register is and what each of its bits controls, in the
+ * listing's box and in the Monaco editors' hover; on a store's operand also what the store writes there, bit by bit. */
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Page } from '@playwright/test';
+import { expect, test } from './fixtures';
+import { goTo, listing, stubDialogs, waitForListing } from './helpers';
+
+test('the listing: the pointer resting on a VIC-II register in an operand shows what its bits control and what the store writes', async ({ page }) => {
+  await waitForListing(page);
+  // the demo's lda #$1b / sta VIC_SCREEN_CTRL1 at $0831
+  await goTo(page, '$0831');
+  const row = listing(page).locator('.row.k-ins', { has: page.locator('.adr', { hasText: /^0831$/ }) });
+  const name = row.locator('.syn-hw', { hasText: 'VIC_SCREEN_CTRL1' });
+  await name.hover();
+  const tip = page.getByRole('tooltip');
+  await expect(tip).toContainText('$d011 VIC_SCREEN_CTRL1 · VIC-II control register 1');
+  await expect(tip).toContainText('Written here: $1b = %00011011 (27)');
+  // each field with what it controls and its value in $1b
+  const fields = await tip.locator('tbody tr').evaluateAll(rs => rs.map(r => [...r.querySelectorAll('td')].map(td => td.textContent)));
+  expect(fields.map(f => [f[0], f[1], f[3]])).toEqual([['7', 'RST8', '0'], ['6', 'ECM', '0'], ['5', 'BMM', '0'], ['4', 'DEN', '1'], ['3', 'RSEL', '1'], ['2-0', 'YSCROLL', '3']]);
+  expect(fields[3][2]).toContain('Screen on');
+  // the pointer away: gone; the name is still a link that goes to nothing new (a click closes the box)
+  await page.mouse.move(5, 5);
+  await expect(tip).toHaveCount(0);
+});
+
+test.describe('the Assembler', () => {
+  test.use({ start: 'none' });
+
+  /** Monaco's hover on the last character of `text`, found at the end of its line (Ctrl+K Ctrl+I, as the pointer) */
+  const hoverAt = async (page: Page, text: string) => {
+    await page.locator('.scr-editor .view-lines').click();
+    await page.keyboard.press('Control+f');
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type(text);
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Escape');
+    // (each text is at its line's end: the cursor goes on its last character)
+    await page.keyboard.press('End');
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('Control+k');
+    await page.keyboard.press('Control+i');
+    return page.locator('.monaco-hover:not(.hidden)');
+  };
+
+  test('the hover on a VIC-II register: a number, a constant, a hardware name and a mirror, with what a store writes', async ({ workDir: work, app, page }) => {
+    const dir = join(work, 'vic');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'main.asm'), [
+      'BasicUpstart2(start)', '.const MODE = $3b', '.label border = $d020', 'start:',
+      '  lda #MODE', '  sta $d011', '  lda #14', '  ldx #0', '  sta border', '  lda $d051', 'loop:', '  sta VIC_SPR_ENABLE', '  rts', ''].join('\n'));
+    await page.getByRole('button', { name: 'Assembler…' }).click();
+    await stubDialogs(app, { open: [dir] });
+    await page.getByRole('button', { name: 'Open folder…' }).click();
+    await page.locator('.scr-editor .view-lines').waitFor();
+
+    // a number: the register, its bits, and the value the constant gives (MODE)
+    await expect(async () => {
+      await page.keyboard.press('Escape');
+      const h = await hoverAt(page, 'sta $d011');
+      await expect(h).toContainText('$d011 VIC_SCREEN_CTRL1 · VIC-II control register 1', { timeout: 2000 });
+      await expect(h).toContainText('Written here: $3b = %00111011 (59)', { timeout: 2000 });
+    }).toPass({ timeout: 30_000 });
+    const h = page.locator('.monaco-hover:not(.hidden)');
+    await expect(h.locator('tr', { hasText: 'BMM' })).toContainText('Bitmap mode');
+    await expect(h.locator('tr', { hasText: 'BMM' }).locator('td').last()).toHaveText('1');
+    await expect(h.locator('tr', { hasText: 'YSCROLL' }).locator('td').last()).toHaveText('3');
+
+    // a constant at a register: its name and value, then the register (14 past an ldx)
+    await expect(async () => {
+      await page.keyboard.press('Escape');
+      const c = await hoverAt(page, 'sta border');
+      await expect(c).toContainText('border — $d020', { timeout: 2000 });
+      await expect(c).toContainText('a constant', { timeout: 2000 });
+      await expect(c).toContainText('VIC-II border colour', { timeout: 2000 });
+      await expect(c).toContainText('Written here: $0e', { timeout: 2000 });
+      await expect(c).toContainText('14 light blue', { timeout: 2000 });
+    }).toPass({ timeout: 30_000 });
+
+    // a mirror read: which register, nothing written
+    await page.keyboard.press('Escape');
+    const m = await hoverAt(page, 'lda $d051');
+    await expect(m).toContainText('A mirror of $d011');
+    await expect(m).not.toContainText('Written here');
+
+    // the hardware name, under a label: other code can come there, so no value
+    await page.keyboard.press('Escape');
+    const s = await hoverAt(page, 'sta VIC_SPR_ENABLE');
+    await expect(s).toContainText('$d015 VIC_SPR_ENABLE · VIC-II sprites on');
+    await expect(s).toContainText('1: sprite 7 is shown');
+    await expect(s).not.toContainText('Written here');
+  });
+});

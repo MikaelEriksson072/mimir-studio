@@ -1,7 +1,7 @@
 /* Listing — virtualized, interactive view of the shared line model (spec 6, "one line model, two views"). */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type MutableRefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { findBlock, h2, h4, isLabelDefinition, kindInfo, lineMove, loadAddress, monitorChar, offsetText, OPC, patchAt, patchEnd, relocAt, shiftText, SPACE, viewOffsetAt, typeInfo, TOP_LEVEL_DIRECTIVES, undocumentedText, type Addr, type AnalysisResult, type Block, type Bookmark, type ByteMove, type Line, type ListingLine, type Patch, type Token } from '@mimir/core';
+import { findBlock, h2, h4, isLabelDefinition, listingStoredValue, kindInfo, lineMove, loadAddress, monitorChar, offsetText, OPC, patchAt, patchEnd, relocAt, shiftText, SPACE, viewOffsetAt, typeInfo, TOP_LEVEL_DIRECTIVES, undocumentedText, type Addr, type AnalysisResult, type Block, type Bookmark, type ByteMove, type Line, type ListingLine, type Patch, type Token } from '@mimir/core';
 import { cx, groupOfKind, groupOfType, ROW } from '../lib/util';
 import { cellParts, type Cell } from '../lib/cells';
 import { asmWords, commentStart, insHead, useAssembler } from '../lib/assembler';
@@ -15,6 +15,7 @@ import { bookmarkCss, bookmarkSpan } from './Bookmarks';
 import { GfxStrip } from './GfxStrip';
 import { gfxHead, gfxItemAt, gfxSize } from '../lib/gfxlines';
 import { listingSelCount, selCountText } from '../lib/selcount';
+import { VicHover } from './HwRegisterTip';
 
 const TOKEN_CLASS: Record<Token['t'], string> = { lbl: 'syn-label', hw: 'syn-hw', kw: 'syn-kw', num: 'syn-num', str: 'syn-str', dir: 'syn-dir', def: 'syn-label', p: 'syn-p' };
 
@@ -22,8 +23,12 @@ const TOKEN_CLASS: Record<Token['t'], string> = { lbl: 'syn-label', hw: 'syn-hw'
  *  extended, so a Shift+click that lands on a label never jumps away */
 const follow = (e: ReactMouseEvent, t: Token, onToken: (t: Token) => void) => { e.stopPropagation(); if (!e.shiftKey) onToken(t); };
 
-function Tok({ t, onToken }: { t: Token; onToken: (t: Token) => void }) {
+function Tok({ t, onToken, stored }: { t: Token; onToken: (t: Token) => void; stored?: () => number | null }) {
   const cls = TOKEN_CLASS[t.t] || '';
+  // a VIC-II register (its name, or its address with hwInclude "none"): a box with what it is and what its bits control
+  // (spec 14.3), on a store's operand what it writes there
+  const vic = t.sym && (t.t === 'hw' || t.t === 'num') ? t.to ?? t.sym.addr : null;
+  if (vic != null && vic >= 0xd000 && vic <= 0xd3ff) return <VicHover addr={vic} value={stored} className={cx(cls, t.to != null && 'link')} onClick={t.to != null ? e => follow(e, t, onToken) : undefined}>{t.s}</VicHover>;
   // a raw hardware address (hwInclude "none") keeps its register for the tooltip
   if ((t.t === 'lbl' || t.t === 'hw' || t.t === 'kw' || (t.t === 'num' && t.sym)) && t.to != null) {
     return <span className={cx(cls, 'link')} title={t.sym ? `${t.sym.name} — ${t.sym.desc}` : `Go to $${h4(t.to)}`} onClick={e => follow(e, t, onToken)}>{t.s}</span>;
@@ -41,11 +46,11 @@ const offsetValue = (s: string): number | null => {
 };
 
 /** an operand's tokens; after a label with an address, `+n` is a link of its own to the label's address plus n */
-function Toks({ tok, onToken }: { tok: Token[]; onToken: (t: Token) => void }) {
+function Toks({ tok, onToken, stored }: { tok: Token[]; onToken: (t: Token) => void; stored?: () => number | null }) {
   const out = [];
   for (let i = 0; i < tok.length; i++) {
     const t = tok[i], plus = tok[i + 1], n = tok[i + 2];
-    out.push(<Tok key={i} t={t} onToken={onToken} />);
+    out.push(<Tok key={i} t={t} onToken={onToken} stored={stored} />);
     if ((t.t === 'lbl' || t.t === 'kw') && t.to != null && plus?.t === 'p' && plus.s === '+' && n?.t === 'num' && !n.sym) {
       const off = offsetValue(n.s);
       if (off == null) continue;
@@ -79,7 +84,7 @@ const USER_CMT_TIP = 'Your comment: ; edits it, Delete with the pointer here rem
 
 /** A line's text. `mem`: the memory it is in, to name an undocumented opcode exactly in its tooltip; `cells`: write
  *  each byte of a data line as a cell of its own (a click on it picks that byte). */
-export function LineBody({ l, onToken, mem, cells }: { l: ListingLine; onToken: (t: Token) => void; mem?: Uint8Array; cells?: CellMarks | null }) {
+export function LineBody({ l, onToken, mem, cells, stored }: { l: ListingLine; onToken: (t: Token) => void; mem?: Uint8Array; cells?: CellMarks | null; stored?: () => number | null }) {
   // (written as the project's assembler writes it: `//` or `;`, `lda.abs` or `lda @w`, 64tass's names of the
   // undocumented opcodes)
   const asm = useAssembler(), cs = commentStart(asm);
@@ -89,7 +94,7 @@ export function LineBody({ l, onToken, mem, cells }: { l: ListingLine; onToken: 
   const cmt = 'cmt' in l && l.cmt ? <span className={cx('syn-comment', 'cmt', user && 'user', ill && l.k === 'dat' && 'ill-tip')} title={l.k === 'dat' && ill ? ill : user ? USER_CMT_TIP : undefined}>{cs} {l.cmt}</span> : null;
   switch (l.k) {
     case 'lbl': return <span className="syn-label def">{l.name}<span className="syn-p">:</span></span>;
-    case 'ins': { const h = insHead(l.mn, l.ext, asm); return <><span className="cp">{ind}<span className={cx(l.ill ? 'syn-ill' : 'syn-mn', ill && 'ill-tip')} title={ill}>{h.mn}</span>{l.tok.length ? ' ' : ''}{h.pre && l.tok.length ? <span className="syn-p">{h.pre}</span> : null}<Toks tok={l.tok} onToken={onToken} /></span>{cmt}</>; }
+    case 'ins': { const h = insHead(l.mn, l.ext, asm); return <><span className="cp">{ind}<span className={cx(l.ill ? 'syn-ill' : 'syn-mn', ill && 'ill-tip')} title={ill}>{h.mn}</span>{l.tok.length ? ' ' : ''}{h.pre && l.tok.length ? <span className="syn-p">{h.pre}</span> : null}<Toks tok={l.tok} onToken={onToken} stored={stored} /></span>{cmt}</>; }
     case 'dat': {
       const parts = cells ? cellParts(l) : null;
       const on = (c: Cell) => !!cells?.sel && c.a >= cells.sel.start && c.a + c.n <= cells.sel.end;
@@ -681,7 +686,7 @@ export function Listing({ lines, lineNo, folded, hidden, onToggleFold, excluded,
         {offCell(n > 0 || l.k === 'lbl' ? l.a : null)}<span className={cx('adr', byLine && 'lno', !byLine && (n > 0 || l.k === 'lbl') && voffAt(l.a) && 'shifted')} title={tip ?? runTip ?? (byLine || !(n > 0 || l.k === 'lbl') ? undefined : voffTip(l.a))}>{byLine ? lineNo[i] : n > 0 || l.k === 'lbl' ? adrText(l.a) : ''}</span>
         <span className="hex" title={pt ? [ptTip, tip].filter(Boolean).join('\n\n') : tip}>{bytes}</span>
         {cycles && <CycleCell l={l} A={A} step={steps.get(l.a)} taken={cycles.taken} onToggle={cycles.onToggle} />}
-        <span className="src"><LineBody l={l} onToken={onToken} mem={A.mem} cells={cellMarks} />{l.k === 'dir' && l.zp != null && <span className="zp-tag" title={`Zero-page variable $${h2(l.zp)}: double-click or N renames it everywhere; ; / * comment it`}>zero page</span>}{'delay' in l && l.delay && <span className="zp-tag delay-tag" title="Timing code: a branch that a timer sets goes part of the way into these instructions, so they only take time (their operands are no data)">delay</span>}{pt && pt.start === l.a && <span className="zp-tag patch-tag" title={ptTip || undefined}>{pt.script ? 'script' : 'patch'} {pt.name}</span>}{bp && <span className="zp-tag bp-tag" title={`Breakpoint: a debugger started with Shift+F5 stops here, before $${h4(l.a)} runs (F8 removes it)`}>break</span>}{wt.length > 0 && <span className="zp-tag watch-tag" title={`Watched: a debugger started with Shift+F5 shows ${wt.map(w => `$${h4(w)}`).join(', ')} in its watch list (Shift+F8 removes it)`}>watch</span>}{sm && <ScriptTag marks={sm} onOpen={onScriptMark} />}</span>
+        <span className="src"><LineBody l={l} onToken={onToken} mem={A.mem} cells={cellMarks} stored={l.k === 'ins' ? () => listingStoredValue(lines, i) : undefined} />{l.k === 'dir' && l.zp != null && <span className="zp-tag" title={`Zero-page variable $${h2(l.zp)}: double-click or N renames it everywhere; ; / * comment it`}>zero page</span>}{'delay' in l && l.delay && <span className="zp-tag delay-tag" title="Timing code: a branch that a timer sets goes part of the way into these instructions, so they only take time (their operands are no data)">delay</span>}{pt && pt.start === l.a && <span className="zp-tag patch-tag" title={ptTip || undefined}>{pt.script ? 'script' : 'patch'} {pt.name}</span>}{bp && <span className="zp-tag bp-tag" title={`Breakpoint: a debugger started with Shift+F5 stops here, before $${h4(l.a)} runs (F8 removes it)`}>break</span>}{wt.length > 0 && <span className="zp-tag watch-tag" title={`Watched: a debugger started with Shift+F5 shows ${wt.map(w => `$${h4(w)}`).join(', ')} in its watch list (Shift+F8 removes it)`}>watch</span>}{sm && <ScriptTag marks={sm} onOpen={onScriptMark} />}</span>
         {textCols && n > 0 && !(l.k === 'dir' && l.reloc) && <TextCols A={A} a={l.a} n={n} lower={lower} sel={sel && !isSel && sel.start < l.a + n && sel.end > l.a ? sel : null} />}
       </div>);
   }

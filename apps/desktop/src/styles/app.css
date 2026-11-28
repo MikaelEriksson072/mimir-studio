@@ -561,6 +561,23 @@ main.main { container: editor / inline-size; }
 .edit-pop { position: absolute; left: 150px; z-index: 5; width: min(440px, calc(100% - 170px)); padding: 8px 10px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--accent); box-shadow: var(--shadow); font-family: var(--font-ui); display: flex; flex-direction: column; gap: 5px; }
 .edit-pop label { font-size: 11px; color: var(--fg-2); }
 /* a picked label's references (lib/labelrefs.ts): a box beside its line, right of the code of the lines it lies over */
+/* a VIC-II register's box over the listing (HwRegisterTip.tsx), and the same table in Monaco's hover */
+.hw-tip { position: fixed; z-index: 60; max-width: min(620px, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow: hidden; padding: 8px 10px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--line-2); box-shadow: var(--shadow); color: var(--fg); pointer-events: none; }
+.hw-card { font: 12px/17px var(--font-ui); }
+.hw-card p { margin: 0 0 4px; color: var(--fg-2); }
+.hw-card .mono { font-family: var(--font-code); font-variant-ligatures: none; }
+.hw-card-head { font: 600 12.5px/18px var(--font-code); color: var(--fg); margin-bottom: 4px; font-variant-ligatures: none; }
+.hw-card-value { color: var(--fg) !important; }
+.hw-card table { border-collapse: collapse; margin: 4px 0; width: 100%; }
+.hw-card th { text-align: left; font-weight: 600; color: var(--fg-3); font-size: 11px; padding: 1px 8px 3px 0; border-bottom: 1px solid var(--line); }
+.hw-card td { padding: 2px 8px 2px 0; vertical-align: top; border-bottom: 1px solid color-mix(in srgb, var(--line) 50%, transparent); }
+.hw-card td.mono { white-space: nowrap; color: var(--fg); }
+.hw-card td.hw-card-here { color: var(--accent); }
+.hw-card-note { font-style: italic; margin-top: 4px !important; }
+.monaco-hover .hover-contents table { border-collapse: collapse; margin: 2px 0; }
+.monaco-hover .hover-contents th { text-align: left; padding: 1px 8px 3px 0; border-bottom: 1px solid var(--line); }
+.monaco-hover .hover-contents td { padding: 2px 8px 2px 0; vertical-align: top; border-bottom: 1px solid color-mix(in srgb, var(--line) 50%, transparent); }
+.monaco-hover .hover-contents td:first-child, .monaco-hover .hover-contents td:nth-child(2), .monaco-hover .hover-contents td:nth-child(4) { white-space: nowrap; font-family: var(--font-code); }
 .xref-pop { position: absolute; z-index: 6; width: max-content; max-width: min(560px, calc(100% - 16px)); padding: 4px 0 5px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--line-2); box-shadow: var(--shadow); font: 12px/18px var(--font-code); color: var(--fg); font-variant-ligatures: none; user-select: none; }
 .xref-pop.zp { border-color: color-mix(in srgb, var(--warn) 60%, var(--line-2)); }
 .xref-pop-head { display: flex; align-items: center; gap: 8px; padding: 0 4px 4px 10px; margin-bottom: 2px; border-bottom: 1px solid var(--line); font: 11.5px/22px var(--font-ui); color: var(--fg-2); white-space: nowrap; }
