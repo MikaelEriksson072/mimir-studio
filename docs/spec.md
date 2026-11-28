@@ -895,6 +895,26 @@ Tuneful Eight `$8100` (2 200), Castle Shadowgate `$1035` (3 300), Robot Not Huma
   nu A och X i sina egna `lda #`/`ldx #` och laddar dem före init.
 - **Tid:** lika (−1,7 % totalt, medianen −2 ms, var tionde mellan −77 och +58 ms, belastat med tio processer).
 
+**En del av en spelare som redan hittats** (2026-11-28). Hyper Sports (Oceans band, `file_2000`, och uppackat) hade fyra
+block: spelaren `$2003-$24da` (Galways, RMS 2 260 i VICE) och tre tysta, `$24e7-$2834` (init `$2687`), `$284d-$2b80`
+(init `$2927`) och `$2b8b-$3fff`. De är `JMP` mitt i spelarens egna kommandon, som spårningen inte når: `ldx #$05 / jmp
+$26ab` på `$2685`, och koden efter hoppet hör till nästa kommando. `$26ab` gör `jmp $22a7`, in i spelaren på `$2003`, så
+körningen av `$2687` som init och `$268a` som play spelade den spelaren (150 toner på 3 s), men inte som musik i VICE.
+En tabell vars kod når in i en spelare som hittats efter den var redan ingen spelare; nu gäller det också en spelare
+som hittats före den, när den spelaren spelar i sin körning: tabellen är en del av den. En spelare som inte spelar i
+sin egen körning kan ha en tabell som är vägen att spela den (en av programmets rutiner som ställer i ordning den), och
+den får vara kvar: Xmas Live 2025:s `$fe41` (Onefile-top200), som spelar `$1003-$253a` genom 4 849 byte av programmet,
+och Arkanoids `$2eed` (uppackat från bandet).
+
+**Mätt** på samma 771 program och filer, kärnan i HEAD mot den nya: 759 lika och 12 ändrade, bara tabeller som försvann
+(inget block flyttade, inget nytt). Alla 21 block i dem spelades i VICE: de borttagna är tysta (Hyper Sports `$2687`,
+`$2927` och `$2b8b` i två bandfiler och två uppackade spel; Green Berets `$e859`, två gånger; den andra kopian av Hyper
+Sports spelare på `$a000` i Imagines band, där `$a6c0` låg bredvid blocket `$a025`, som blir `$a025-$a5f7`, tyst med
+båda) eller ljudeffekter:
+Yie Ar Kung-Fus `$890c` (tre gånger, spelets `jsr $890f` varje bildruta, 3 toner på 60 s, ojämnt ljud i VICE) och Ooze
+The Escapes `$329d` (4 toner). Yie Ar Kung-Fus låt på bandet (`file_8070`) har inte längre effekternas kod i sitt block
+(`$8070-$82e5` i stället för `$8070-$9fff`) och spelar lika (RMS 3 844). Tid lika (−1,3 %, medianen −1 ms).
+
 **I DeepSID** (`electron/main/deepsid.ts`) går `.sid`-filen till sidans Load SID, och när den listats klickas dess rad. DeepSID
 hämtar sin mapplista med jQuery-anrop när sidan öppnas, och ett klick på en rad spelar `browser.songs[rad − subFolders]`.
 En mapplista som kommer fram efter att Load SID börjat sätter tillbaka mappens antal undermappar (160 i roten): klicket
@@ -1083,7 +1103,11 @@ Referenser in i musiken som inte är init/play blir `music.location+$xx`. Använ
   musiken hittas genom kedjan;
 - en rutin som ritar i ett teckenset under I/O-området (`sta $d040,y`, `sta $d2c5,y`, `sta $d400,y`–`sta $d407,y`):
   ingen spelare; en spelare som också skriver en andra SID på `$d420`, eller SID:en genom `sta $d3fc,x`, är det; och
-  körningen räknar inga register eller toner för skrivningar till `$d420-$d7ff`.
+  körningen räknar inga register eller toner för skrivningar till `$d420-$d7ff`;
+- ett av en spelares kommandon efter låten, som spårningen inte når, med `ldx #5 / jmp cmd` och nästa kommandos kod
+  efter hoppet, där `cmd` går in mitt i spelarens init (som Hyper Sports `$2687`): körningen av den spelar spelarens
+  låt, men den är inget block; spelar spelaren ingenting i sin egen körning (dess init lämnar den tyst) hittas
+  tabellen, och dess block blir ett med spelarens.
 
 `test/sidplayer.test.ts` spelar en samplingsspelare vars init också startar ett rasteravbrott (en JAM utanför blocket):
 delarna på `$e000` och `$4000` hamnar rätt, NMI:n spelar, rasteravbrottet körs aldrig och skärmen säger *NO PLAY*, i

@@ -892,6 +892,39 @@ loop: lda $d012
     expect(inBlock.reads).toBeUndefined();
   });
 
+  it('takes no JMP among a player\'s own commands whose code goes on into the player found already, before it (Hyper Sports\' $2687)', () => {
+    // past the song, a command of the player's that the trace does not reach ends in ldx #5 / jmp cmd, and the code after
+    // it is another one's; cmd goes on into the middle of the player's init (not an entry of a table) and the code after
+    // the JMP into its play, so their run as init and play plays the player's song
+    const tune = Array.from({ length: 40 }, (_, i) => 24 + ((i * 5) % 36));
+    const commands = `.pc = $1200
+ lda $fd
+ bne more
+ ldx #5
+ jmp cmd
+more: tax
+ lda #1
+ sta $fd
+ jmp play
+cmd: stx $fe
+ lda #<song
+ sta $fb
+ jmp init+4
+`;
+    const A = analyze(project(program(' jsr $1000\n', 'jsr $1003') + songPlayer(tune) + commands));
+    expect(A.music.map(x => [x.start, x.init, x.play])).toEqual([[0x1000, 0x1000, 0x1003]]);
+    expect(A.music[0].end).toBeLessThanOrEqual(0x1200);
+    const run = runPlayer(new Uint8Array(A.mem), { init: 0x1206, play: 0x1209, frames: 50 });
+    expect(run.notes).toBeGreaterThan(20);
+    // a player found before it that plays nothing in its run (its init leaves it quiet, $fd = 0) is not one it is a part
+    // of: the table that plays it can be the way to play it (a routine of the program's that sets it up)
+    const quiet = songPlayer(tune, ' jmp init\n jmp play\ninit: lda #<song\n sta $fb\n lda #>song\n sta $fc\n');
+    // (the table's block, from the song its run reads, touches the player's: one block)
+    const B = analyze(project(program(' jsr $1000\n', 'jsr $1003') + quiet + commands));
+    expect(B.log.some(l => l.msg.startsWith('Music detected at $113f-$1219 (score 6: JMP init, then the play code at +3, init and play run: 11 SID registers and 41 notes'))).toBe(true);
+    expect(B.music.map(x => [x.start, x.end, x.init, x.play])).toEqual([[0x1000, 0x121a, 0x1000, 0x1003]]);
+  });
+
   it('finds play in an interrupt the program chains to through a routine that sets the vector from the registers (Dig Dug +6DH)', () => {
     // the first IRQ sets the next one with `lda #line / ldx #<irq2 / ldy #>irq2 / jmp setirq`, which stores them in
     // $d012, $fffe and $ffff; the second calls play $1000, a player with no table whose song $0900 starts

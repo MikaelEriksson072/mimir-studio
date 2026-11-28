@@ -1489,6 +1489,26 @@ memory configuration and VIC bank (`bankTracking`, `Project.bankZones`): the dif
     41 notes alone and 0 without, short runs and a byte under the KERNAL; the song in A and X through the reads and
     volume routines; play in an IRQ chained through `ldx`/`ldy` and a vector routine; a charset plotter is no player, a
     stereo player and `sta $d3fc,x` are, mirror writes not counted), e2e: the volume routine's bytes.
+73. A table that is a part of a player found before it (spec 8.6): Hyper Sports (Ocean's tapes, `file_2000`, and
+    unpacked) had Galway's player `$2003-$24da` (RMS 2 260 in VICE) and three silent blocks, `$24e7-$2834` (init
+    `$2687`), `$284d-$2b80` (init `$2927`) and `$2b8b-$3fff`: JMPs in the middle of the player's own commands, which the
+    trace does not reach (`ldx #$05 / jmp $26ab` at `$2685`, the next command's code after the JMP). `$26ab` does
+    `jmp $22a7`, into the player at `$2003`, so the run of `$2687` as init and `$268a` as play played that player (150
+    notes in 3 s) and nothing like music in VICE. The order loop in `detectMusic()` already skipped a table whose code
+    (`sub`) reaches into a player found after it; now also into one found before it (`m.end <= a`) when that player
+    plays in its run (`m.run`): a player that plays nothing in its own run can have a table that is the way to play it,
+    one of the program's routines that sets it up (Xmas Live 2025's `$fe41`, which plays `$1003-$253a` through 4 849
+    bytes of the program; Arkanoid's `$2eed`), and those stay. Measured on the same 771 programs and files, HEAD against
+    new: 759 the same, 12 changed, only tables gone (no block moved, none new); all 21 blocks in them played in VICE: the
+    ones gone are silent (Hyper Sports' `$2687`, `$2927`, `$2b8b` in two tape files and two unpacked games, Green Beret's
+    `$e859` ×2, `$a6c0` in Imagine's tape's second copy of the player at `$a000`, whose block `$a025` it touched: now
+    `$a025-$a5f7`, silent with both) or sound effects (Yie Ar Kung-Fu's `$890c` ×3, the game's `jsr $890f` each frame, 3
+    notes in 60 s; Ooze The Escape's `$329d`, 4 notes). Yie Ar Kung-Fu's tune on the tape (`file_8070`) no longer has the
+    effects' code in its block (`$8070-$82e5`, not `$8070-$9fff`) and plays the same (RMS 3 844). Time the same (−1.3 %,
+    median −1 ms). A first version without `m.run` also dropped Xmas Live's and Arkanoid's, whose players play nothing
+    in their runs. Tests: `test/music.test.ts` (a command past the song with `ldx #5 / jmp cmd` into the middle of the
+    player's init: its run plays the song, but it is no block; with a player that plays nothing in its run it is found
+    and its block joins the player's).
 
 ## Roadmap
 

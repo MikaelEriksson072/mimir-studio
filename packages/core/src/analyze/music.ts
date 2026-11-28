@@ -733,7 +733,12 @@ export function detectMusic(ctx: MusicCtx): MusicInfo[] {
     // the code ends where another player's table starts, when that player's code is its own
     let hi = c.hi;
     for (const b of players) if (b.start >= a + 3 * c.api.length && b.start < hi && opens(b) && ![...b.sub.ins.keys()].some(pc => c.sub.ins.has(pc))) hi = b.start;
-    if (music.some(m => m.start > a && m.start < hi && [...c.sub.ins.keys()].some(pc => pc >= m.start && pc < m.end))) continue;
+    // (and one whose code runs into a player found before it that plays is a part of that player: Hyper Sports' $2687,
+    // ldx #$05 / jmp $26ab, one of the commands of the player at $2003, which jumps on to its $22a7; run as init it plays
+    // that player, 150 notes in 3 s, silent in VICE. One whose player plays nothing in its run can be the way to play
+    // it: a routine of the program's that sets the player up)
+    const into = (m: MusicInfo) => [...c.sub.ins.keys()].some(pc => pc >= m.start && pc < m.end);
+    if (music.some(m => (m.start > a ? m.start < hi : m.end <= a && !!m.run) && into(m))) continue;
     for (const m of music) if (m.start > a && m.start < hi) hi = m.start;
     settle(c);
     const refFromOutside = (p: Addr) => (xrefs.get(p) || []).some(x => x.from < a || x.from >= hi);
