@@ -185,12 +185,21 @@ export function dottedNameAt(line: string, at: number): string | null {
   return null;
 }
 
-/** an I/O register's address written at column `at` (0-based) of a line, the VIC-II's, the SID's or a CIA's (ioRegister): `$d011` or `53265` (not a
- *  number after `#`, `<` or `>`), and where it is written; or null */
+/** whether what comes at the end of `before` is an instruction's operand (`sta `, `loop: lda.zp `): a number or a name
+ *  there is an address, not a count, a flag or a `.byte` */
+export const atOperand = (before: string): boolean => {
+  const m = /(?:^|[\s:])([A-Za-z]{3})(?:\.[A-Za-z]+)?\s+$/.exec(before);
+  return !!m && OPC.some(o => o.mn.toLowerCase() === m[1].toLowerCase());
+};
+
+/** An I/O register's address written at column `at` (0-based) of a line (ioRegister): the 6510's port, the VIC-II's,
+ *  the SID's or a CIA's register, `$d011` or `53265` (not a number after `#`, `<` or `>`); `$00` and `$01` (`$0001`)
+ *  only as an instruction's operand. Where it is written; or null. */
 export function ioNumberAt(line: string, at: number): { addr: number; start: number; end: number } | null {
-  for (const m of line.matchAll(/(?<![\w$%#<>.])(?:\$([0-9a-fA-F]{4})|(\d{5}))(?!\w)/g)) {
+  for (const m of line.matchAll(/(?<![\w$%#<>.])(?:\$([0-9a-fA-F]{4}|[0-9a-fA-F]{2})|(\d{5}))(?!\w)/g)) {
     if (at < m.index! || at >= m.index! + m[0].length) continue;
     const addr = m[1] ? parseInt(m[1], 16) : parseInt(m[2], 10);
+    if (addr < 0x100 && !atOperand(line.slice(0, m.index!))) return null;
     return ioRegister(addr) ? { addr, start: m.index!, end: m.index! + m[0].length } : null;
   }
   return null;
@@ -298,8 +307,10 @@ export function registerProviders(monaco: typeof Monaco): void {
         const d = dottedNameAt(model.getLineContent(pos.lineNumber), pos.column - 1) ?? name, a = asmContext.names.get(d) ?? asmContext.names.get(name);
         if (a != null) {
           const kind = asmContext.kinds.get(asmContext.names.has(d) ? d : name) ?? 'a label of the program';
-          // (a constant at an I/O register is one; a label of the program's code there is code under the I/O area)
-          const io = ioRegister(a) && !kind.startsWith('a label') ? ioContents(a, stored()) : [];
+          // (a constant at an I/O register is one; a label of the program's code there is code under the I/O area; a
+          // constant 0 or 1 is the 6510's port only as an instruction's operand, not a count or a flag)
+          const lineText = model.getLineContent(pos.lineNumber);
+          const io = ioRegister(a) && !kind.startsWith('a label') && (a >= 0x100 || atOperand(lineText.slice(0, w.startColumn - 1))) ? ioContents(a, stored()) : [];
           return { contents: [{ value: `**${asmContext.names.has(d) ? d : name}** — $${h4(a)}${a > 0xffff || a < 0 ? ` (${a})` : ''}  \n${kind}` }, ...io] };
         }
       }

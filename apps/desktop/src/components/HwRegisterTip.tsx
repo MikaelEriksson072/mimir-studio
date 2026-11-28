@@ -1,6 +1,6 @@
-/* What an I/O register (the VIC-II's, the SID's or a CIA's) is and what each of its bits controls (spec 14.3), in a box over the listing when the pointer
- * rests on an operand that names one; on a store's operand also what the store writes there, bit by bit. The Monaco
- * editors say the same in their hover (monaco/providers.ts). */
+/* What an I/O register (the 6510 port's, the VIC-II's, the SID's or a CIA's) is and what each of its bits controls
+ * (spec 14.3), in a box over the listing when the pointer rests on an operand that names one; on a store's operand also
+ * what the store writes there, bit by bit. The Monaco editors say the same in their hover (monaco/providers.ts). */
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { bitsText, fieldValue, h2, ioRegister, ioRegisterHead, type HwRegister } from '@mimir/core';
@@ -11,7 +11,7 @@ export function IoRegisterCard({ r, value }: { r: HwRegister; value?: number | n
   return <div className="hw-card">
     <div className="hw-card-head">{head}</div>
     {lines.map((l, i) => <p key={i}>{l}</p>)}
-    {known && <p className="hw-card-value">Written here: <b className="mono">${h2(value)}</b> = <span className="mono">%{value.toString(2).padStart(8, '0')}</span> ({value})</p>}
+    {known && <p className="hw-card-value">Written here: <b className="mono">${h2(value)}</b> = <span className="mono">%{value.toString(2).padStart(8, '0')}</span> ({value}){r.summary ? `, ${r.summary(value)}` : ''}</p>}
     {r.bits.length > 0 && <table>
       <thead><tr><th>Bit</th><th>Name</th><th>What it controls</th>{known && <th>Here</th>}</tr></thead>
       <tbody>{r.bits.map(b => <tr key={b.hi}>

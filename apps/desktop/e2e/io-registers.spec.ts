@@ -57,13 +57,14 @@ test.describe('the Assembler', () => {
     return page.locator('.monaco-hover:not(.hidden)');
   };
 
-  test('the hover on an I/O register: a number, a constant, a hardware name and a mirror, with what a store writes; the SID and a CIA', async ({ workDir: work, app, page }) => {
+  test('the hover on an I/O register: a number, a constant, a hardware name and a mirror, with what a store writes; the SID, a CIA and the 6510 port', async ({ workDir: work, app, page }) => {
     const dir = join(work, 'vic');
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'main.asm'), [
       'BasicUpstart2(start)', '.const MODE = $3b', '.label border = $d020', 'start:',
       '  lda #MODE', '  sta $d011', '  lda #14', '  ldx #0', '  sta border', '  lda $d051', 'loop:', '  sta VIC_SPR_ENABLE',
-      '  lda #$1f', '  sta $d418', '  lda #%11000110', '  sta $dd00', '  lda $dc01', '  rts', ''].join('\n'));
+      '  lda #$1f', '  sta $d418', '  lda #%11000110', '  sta $dd00', '  lda $dc01',
+      '  lda #$35', '  sta $01', '  rts', '  .byte $01', ''].join('\n'));
     await page.getByRole('button', { name: 'Assembler…' }).click();
     await stubDialogs(app, { open: [dir] });
     await page.getByRole('button', { name: 'Open folder…' }).click();
@@ -126,5 +127,22 @@ test.describe('the Assembler', () => {
     await expect(k).toContainText('$dc01 CIA1_PRB · CIA 1 port B');
     await expect(k).toContainText('joystick 1 fire');
     await expect(k).not.toContainText('Written here');
+
+    // the 6510's port: $35 written, and what the CPU sees then
+    await page.keyboard.press('Escape');
+    const p = await hoverAt(page, 'sta $01');
+    await expect(p).toContainText('$0001 CPU_PORT · 6510 port');
+    await expect(p).toContainText('Written here: $35 = %00110101 (53), $a000 · $d000 · $e000: RAM · I/O · RAM');
+    // (the row whose name is the field's: LORAM's text names HIRAM too)
+    const field = (n: string) => p.locator('tr').filter({ has: page.locator('td:nth-child(2)', { hasText: new RegExp(`^${n}$`) }) }).locator('td').last();
+    await expect(field('HIRAM')).toHaveText('0');
+    await expect(field('CHAREN')).toHaveText('1');
+    await expect(field('LORAM')).toHaveText('1');
+
+    // $01 in a .byte is no address: no port
+    await page.keyboard.press('Escape');
+    await hoverAt(page, '.byte $01');
+    await page.waitForTimeout(800);
+    await expect(page.locator('.monaco-hover:not(.hidden)', { hasText: '6510' })).toHaveCount(0);
   });
 });

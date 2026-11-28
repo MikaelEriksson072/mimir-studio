@@ -8,6 +8,7 @@ import type { Addr, ListingLine } from '../types';
 import { OPC } from '../cpu/opcodes';
 import { TASS_ALL_MNEMONICS } from '../verify/tass-cpu';
 import { SYM } from './symbols';
+import { portText } from './memconfig';
 
 /** a field of a register: bits `hi` down to `lo` */
 export interface HwBits {
@@ -21,7 +22,7 @@ export interface HwBits {
   unused?: boolean;
 }
 
-export type IoChip = 'VIC-II' | 'SID' | 'CIA 1' | 'CIA 2';
+export type IoChip = '6510' | 'VIC-II' | 'SID' | 'CIA 1' | 'CIA 2';
 
 export interface HwRegister {
   /** the address asked for */
@@ -39,6 +40,8 @@ export interface HwRegister {
   reset?: number;
   bits: HwBits[];
   notes: string[];
+  /** what a value of the whole register means (the 6510 port's memory), when the fields alone do not say it */
+  summary?: (v: number) => string;
   mirror: boolean;
 }
 
@@ -335,16 +338,52 @@ function ciaRegs(n: 1 | 2): Map<number, Def> {
 }
 const CIA1 = ciaRegs(1), CIA2 = ciaRegs(2);
 
+/* ---------- the 6510's port ---------- */
+
+const CPU = new Map<number, Def>();
+CPU.set(0, {
+  title: 'Port direction', desc: 'Which of the 6510\'s port bits ($01) are outputs.', access: 'read and write', reset: 0x2f,
+  bits: [
+    UNUSED(7, 6, 'No pins: the 6510\'s port has six bits'),
+    { hi: 5, lo: 5, name: 'D5', desc: '1: bit 5 (the datasette\'s motor) is an output' },
+    { hi: 4, lo: 4, name: 'D4', desc: '1: bit 4 (a datasette key pressed) is an output; the KERNAL leaves it an input' },
+    { hi: 3, lo: 3, name: 'D3', desc: '1: bit 3 (the datasette\'s write line) is an output' },
+    { hi: 2, lo: 2, name: 'D2', desc: '1: bit 2 (CHAREN) is an output' },
+    { hi: 1, lo: 1, name: 'D1', desc: '1: bit 1 (HIRAM) is an output' },
+    { hi: 0, lo: 0, name: 'D0', desc: '1: bit 0 (LORAM) is an output' },
+  ],
+  notes: ['A bit that is an input reads as 1 at $01 (pulled up): with $00 = 0 all of $01 reads as 1s, BASIC, I/O and KERNAL'],
+});
+CPU.set(1, {
+  title: 'Port', desc: 'What the CPU sees at $a000-$bfff, $d000-$dfff and $e000-$ffff (bits 0-2), and the datasette (bits 3-5).', access: 'read and write',
+  bits: [
+    UNUSED(7, 6, 'No pins: the 6510\'s port has six bits'),
+    { hi: 5, lo: 5, name: 'MOTOR', desc: 'The datasette\'s motor: 0 on, 1 off' },
+    { hi: 4, lo: 4, name: 'SENSE', desc: 'Read: 0 when a key of the datasette is pressed (PLAY, RECORD …), 1 when none is' },
+    { hi: 3, lo: 3, name: 'WRITE', desc: 'The datasette\'s write line (a tape is recorded with its pulses)' },
+    { hi: 2, lo: 2, name: 'CHAREN', desc: '1: the I/O area at $d000-$dfff. 0: the character ROM there (both 0 bits below: RAM)' },
+    { hi: 1, lo: 1, name: 'HIRAM', desc: '1: the KERNAL ROM at $e000-$ffff (and BASIC with LORAM). 0: RAM there' },
+    { hi: 0, lo: 0, name: 'LORAM', desc: '1: the BASIC ROM at $a000-$bfff when HIRAM is 1 too. 0: RAM there' },
+  ],
+  notes: [
+    'Bits 0-2 ($a000 · $d000 · $e000): %111 BASIC · I/O · KERNAL ($37), %110 RAM · I/O · KERNAL ($36), %101 RAM · I/O · RAM ($35), %100 all RAM ($34), %011 BASIC · CHAR ROM · KERNAL, %010 RAM · CHAR ROM · KERNAL, %001 RAM · CHAR ROM · RAM, %000 all RAM. A cartridge changes these',
+    'Writes always go to the RAM under a ROM; the VIC-II never sees what these bits pick (it sees RAM, and the character ROM at $1000-$1fff of banks 0 and 2)',
+    'The KERNAL writes $e7 after $00 = $2f; it reads back as $37 when no datasette key is pressed',
+  ],
+  summary: v => `$a000 · $d000 · $e000: ${portText(v)}`,
+});
+
 /* ---------- an address ---------- */
 
 const CHIPS: { chip: IoChip; start: Addr; end: Addr; period: number; regs: Map<number, Def>; sees: string; none: string }[] = [
+  { chip: '6510', start: 0x0000, end: 0x0001, period: 2, regs: CPU, sees: '', none: '' },
   { chip: 'VIC-II', start: 0xd000, end: 0xd3ff, period: 0x40, regs: VIC, sees: 'the VIC-II sees only the address\'s six low bits', none: 'The VIC-II has no register here: reading gives $ff, writing does nothing (the C128\'s VIC-II uses $d02f and $d030).' },
   { chip: 'SID', start: 0xd400, end: 0xd7ff, period: 0x20, regs: SID, sees: 'the SID sees only the address\'s five low bits (where no second SID is fitted, as some are at $d420 or $d500)', none: 'The SID has no register here: reading gives the last byte written to the SID (fading), writing does nothing.' },
   { chip: 'CIA 1', start: 0xdc00, end: 0xdcff, period: 0x10, regs: CIA1, sees: 'the CIA sees only the address\'s four low bits', none: '' },
   { chip: 'CIA 2', start: 0xdd00, end: 0xddff, period: 0x10, regs: CIA2, sees: 'the CIA sees only the address\'s four low bits', none: '' },
 ];
 
-/** The I/O register at `addr`: the VIC-II's ($d000-$d3ff), the SID's ($d400-$d7ff), CIA 1's ($dc00-$dcff) or CIA 2's
+/** The I/O register at `addr`: the 6510's port ($00 its direction, $01 its bits), the VIC-II's ($d000-$d3ff), the SID's ($d400-$d7ff), CIA 1's ($dc00-$dcff) or CIA 2's
  *  ($dd00-$ddff), the addresses past a chip's registers mirrors of them; or null for another address. */
 export function ioRegister(addr: Addr): HwRegister | null {
   const c = CHIPS.find(x => addr >= x.start && addr <= x.end);
@@ -383,7 +422,7 @@ export function ioRegisterHead(r: HwRegister): { head: string; lines: string[] }
 export function ioRegisterMarkdown(r: HwRegister, value?: number | null): string[] {
   const { head, lines } = ioRegisterHead(r);
   const esc = (s: string) => s.replace(/[|*_]/g, c => `\\${c}`);
-  const top = [`**${esc(head)}**`, lines.map(esc).join('  \n'), ...(value != null ? [`Written here: **${hx(value, 2)}** = %${value.toString(2).padStart(8, '0')} (${value})`] : [])];
+  const top = [`**${esc(head)}**`, lines.map(esc).join('  \n'), ...(value != null ? [`Written here: **${hx(value, 2)}** = %${value.toString(2).padStart(8, '0')} (${value})${r.summary ? `, ${esc(r.summary(value))}` : ''}`] : [])];
   const out = [top.join('\n\n')];
   if (r.bits.length) {
     const known = value != null;

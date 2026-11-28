@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { asmPriorIns, fieldValue, listingStoredValue, storedValue, ioRegister, ioRegisterMarkdown, type ListingLine, type Token } from '../src';
+import { analyze, asmPriorIns, createProject, fieldValue, ioRegister, ioRegisterMarkdown, listingStoredValue, parsePrg, render, storedValue, type ListingLine, type Token } from '../src';
 
 describe('the VIC-II registers', () => {
   it('every register of $d000-$d02e has its name, what it is and a field for each of its eight bits', () => {
@@ -109,6 +109,49 @@ describe('the SID\'s and the CIAs\' registers', () => {
     expect(md).toMatch(/\| 3-0 \| VOL \| .* \| 15 \|/);
     expect(md).toMatch(/\| 4 \| LP \| .* \| 1 \|/);
     expect(ioRegisterMarkdown(ioRegister(0xdc0e)!)[0]).toContain('**$dc0e CIA1\\_CRA · CIA 1 timer A control**');
+  });
+});
+
+describe('the 6510\'s port', () => {
+  it('$00 its direction and $01 its bits, eight each; $02 none', () => {
+    for (const a of [0, 1]) {
+      const r = ioRegister(a)!;
+      expect(r).toMatchObject({ chip: '6510', mirror: false });
+      const bits = r.bits.flatMap(b => Array.from({ length: b.hi - b.lo + 1 }, (_, i) => b.hi - i));
+      expect(bits).toEqual([7, 6, 5, 4, 3, 2, 1, 0]);
+    }
+    expect(ioRegister(0)).toMatchObject({ name: 'CPU_DDR', reset: 0x2f });
+    expect(ioRegister(1)!.name).toBe('CPU_PORT');
+    expect(ioRegister(1)!.bits.map(b => b.name)).toEqual(['', 'MOTOR', 'SENSE', 'WRITE', 'CHAREN', 'HIRAM', 'LORAM']);
+    expect(ioRegister(2)).toBeNull();
+  });
+
+  it('a value of $01 says what the CPU sees at $a000, $d000 and $e000', () => {
+    const r = ioRegister(1)!;
+    expect(r.summary!(0x37)).toBe('$a000 · $d000 · $e000: BASIC · I/O · KERNAL');
+    expect(r.summary!(0x35)).toBe('$a000 · $d000 · $e000: RAM · I/O · RAM');
+    expect(r.summary!(0x34)).toBe('$a000 · $d000 · $e000: RAM · RAM · RAM');
+    expect(r.summary!(0x33)).toBe('$a000 · $d000 · $e000: BASIC · CHAR ROM · KERNAL');
+    const md = ioRegisterMarkdown(r, 0x35).join('\n');
+    expect(md).toContain('**$0001 CPU\\_PORT · 6510 port**');
+    expect(md).toContain('Written here: **$35** = %00110101 (53), $a000 · $d000 · $e000: RAM · I/O · RAM');
+    expect(md).toMatch(/\| 1 \| HIRAM \| .* \| 0 \|/);
+    // in the listing a program's sta $01 is the port's (a token with its symbol) and writes $35
+    const prg = Uint8Array.from([0x00, 0x10, 0x78, 0xa9, 0x35, 0x85, 0x01, 0xee, 0x20, 0xd0, 0x4c, 0x05, 0x10]);
+    const proj = createProject({ files: [parsePrg('port.prg', prg)] });
+    proj.entries = [0x1000];
+    const R = render(analyze(proj), proj);
+    const at = R.lines.findIndex(l => l.k === 'ins' && l.a === 0x1003);
+    const st = R.lines[at] as Extract<ListingLine, { k: 'ins' }>;
+    expect(st.mn.toLowerCase()).toBe('sta');
+    const tok = st.tok.find(t => t.sym);
+    expect(tok?.to ?? tok?.sym?.addr).toBe(1);
+    expect(ioRegister(tok!.to ?? tok!.sym!.addr)!.name).toBe('CPU_PORT');
+    expect(listingStoredValue(R.lines, at)).toBe(0x35);
+    // stored by sta $01 after lda #$35
+    const lines = ['  lda #$35', '  sta $01'];
+    const { before, storeTarget } = asmPriorIns(lines, 2, 'kickass', () => undefined);
+    expect(storedValue('sta', before, storeTarget)).toBe(0x35);
   });
 });
 
