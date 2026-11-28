@@ -1,7 +1,7 @@
 /* Listing — virtualized, interactive view of the shared line model (spec 6, "one line model, two views"). */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type MutableRefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { findBlock, h2, h4, isLabelDefinition, listingStoredValue, kindInfo, lineMove, loadAddress, monitorChar, offsetText, OPC, patchAt, patchEnd, relocAt, shiftText, SPACE, viewOffsetAt, typeInfo, TOP_LEVEL_DIRECTIVES, undocumentedText, type Addr, type AnalysisResult, type Block, type Bookmark, type ByteMove, type Line, type ListingLine, type Patch, type Token } from '@mimir/core';
+import { findBlock, h2, h4, ioRegister, isLabelDefinition, listingStoredValue, kindInfo, lineMove, loadAddress, monitorChar, offsetText, OPC, patchAt, patchEnd, relocAt, shiftText, SPACE, viewOffsetAt, typeInfo, TOP_LEVEL_DIRECTIVES, undocumentedText, type Addr, type AnalysisResult, type Block, type Bookmark, type ByteMove, type Line, type ListingLine, type Patch, type Token } from '@mimir/core';
 import { cx, groupOfKind, groupOfType, ROW } from '../lib/util';
 import { cellParts, type Cell } from '../lib/cells';
 import { asmWords, commentStart, insHead, useAssembler } from '../lib/assembler';
@@ -15,7 +15,7 @@ import { bookmarkCss, bookmarkSpan } from './Bookmarks';
 import { GfxStrip } from './GfxStrip';
 import { gfxHead, gfxItemAt, gfxSize } from '../lib/gfxlines';
 import { listingSelCount, selCountText } from '../lib/selcount';
-import { VicHover } from './HwRegisterTip';
+import { IoHover } from './HwRegisterTip';
 
 const TOKEN_CLASS: Record<Token['t'], string> = { lbl: 'syn-label', hw: 'syn-hw', kw: 'syn-kw', num: 'syn-num', str: 'syn-str', dir: 'syn-dir', def: 'syn-label', p: 'syn-p' };
 
@@ -25,10 +25,11 @@ const follow = (e: ReactMouseEvent, t: Token, onToken: (t: Token) => void) => { 
 
 function Tok({ t, onToken, stored }: { t: Token; onToken: (t: Token) => void; stored?: () => number | null }) {
   const cls = TOKEN_CLASS[t.t] || '';
-  // a VIC-II register (its name, or its address with hwInclude "none"): a box with what it is and what its bits control
+  // an I/O register, the VIC-II's, the SID's or a CIA's (its name, or its address with hwInclude "none"): a box with what
+  // it is and what its bits control
   // (spec 14.3), on a store's operand what it writes there
-  const vic = t.sym && (t.t === 'hw' || t.t === 'num') ? t.to ?? t.sym.addr : null;
-  if (vic != null && vic >= 0xd000 && vic <= 0xd3ff) return <VicHover addr={vic} value={stored} className={cx(cls, t.to != null && 'link')} onClick={t.to != null ? e => follow(e, t, onToken) : undefined}>{t.s}</VicHover>;
+  const io = t.sym && (t.t === 'hw' || t.t === 'num') ? t.to ?? t.sym.addr : null;
+  if (io != null && ioRegister(io)) return <IoHover addr={io} value={stored} className={cx(cls, t.to != null && 'link')} onClick={t.to != null ? e => follow(e, t, onToken) : undefined}>{t.s}</IoHover>;
   // a raw hardware address (hwInclude "none") keeps its register for the tooltip
   if ((t.t === 'lbl' || t.t === 'hw' || t.t === 'kw' || (t.t === 'num' && t.sym)) && t.to != null) {
     return <span className={cx(cls, 'link')} title={t.sym ? `${t.sym.name} — ${t.sym.desc}` : `Go to $${h4(t.to)}`} onClick={e => follow(e, t, onToken)}>{t.s}</span>;

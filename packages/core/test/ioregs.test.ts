@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { asmPriorIns, fieldValue, listingStoredValue, storedValue, vicRegister, vicRegisterMarkdown, type ListingLine, type Token } from '../src';
+import { asmPriorIns, fieldValue, listingStoredValue, storedValue, ioRegister, ioRegisterMarkdown, type ListingLine, type Token } from '../src';
 
 describe('the VIC-II registers', () => {
   it('every register of $d000-$d02e has its name, what it is and a field for each of its eight bits', () => {
     for (let a = 0xd000; a <= 0xd02e; a++) {
-      const r = vicRegister(a)!;
+      const r = ioRegister(a)!;
       expect(r.name, `$${a.toString(16)}`).toMatch(/^VIC_/);
       expect(r.mirror).toBe(false);
       expect(r.title.length).toBeGreaterThan(3);
@@ -14,30 +14,33 @@ describe('the VIC-II registers', () => {
     }
   });
 
-  it('$d011 bit by bit, its mirrors, $d02f-$d03f no register, nothing outside $d000-$d3ff', () => {
-    const r = vicRegister(0xd011)!;
+  it('$d011 bit by bit, its mirrors, $d02f-$d03f no register', () => {
+    const r = ioRegister(0xd011)!;
     expect(r.name).toBe('VIC_SCREEN_CTRL1');
     expect(r.bits.map(b => b.name)).toEqual(['RST8', 'ECM', 'BMM', 'DEN', 'RSEL', 'YSCROLL']);
     expect(r.reset).toBe(0x1b);
-    const m = vicRegister(0xd051)!;
+    const m = ioRegister(0xd051)!;
     expect(m).toMatchObject({ reg: 0xd011, addr: 0xd051, mirror: true, name: 'VIC_SCREEN_CTRL1' });
-    expect(vicRegister(0xd3e0)!.reg).toBe(0xd020);
-    expect(vicRegister(0xd030)).toMatchObject({ access: 'none', bits: [] });
-    expect(vicRegister(0xcfff)).toBeNull();
-    expect(vicRegister(0xd400)).toBeNull();
+    expect(ioRegister(0xd3e0)!.reg).toBe(0xd020);
+    expect(ioRegister(0xd030)).toMatchObject({ access: 'none', bits: [] });
+    expect(ioRegister(0xcfff)).toBeNull();
   });
 
   it('a value\'s fields: $d018 = $15 the screen at +$0400 and the characters at +$1000, a colour by its name', () => {
-    const d018 = vicRegister(0xd018)!;
+    const d018 = ioRegister(0xd018)!;
     expect(fieldValue(d018.bits[0], 0x15)).toEqual({ value: 1, text: 'screen at +$0400' });
     expect(fieldValue(d018.bits[1], 0x15).text).toBe('characters at +$1000, a bitmap at +$0000');
     expect(fieldValue(d018.bits[1], 0x18).text).toBe('characters at +$2000, a bitmap at +$2000');
-    expect(fieldValue(vicRegister(0xd011)!.bits[5], 0x1b)).toEqual({ value: 3, text: '3' });
-    expect(fieldValue(vicRegister(0xd020)!.bits[1], 0xfe).text).toBe('14 light blue');
+    expect(fieldValue(ioRegister(0xd011)!.bits[5], 0x1b)).toEqual({ value: 3, text: '3' });
+    expect(fieldValue(ioRegister(0xd020)!.bits[1], 0xfe).text).toBe('14 light blue');
+    expect(ioRegister(0xd020)!.bits[1].name).toBe('EC');
+    expect(ioRegister(0xd02b)!.bits[1].name).toBe('M4C');
+    // bits that do nothing have no value
+    expect(fieldValue(ioRegister(0xd020)!.bits[0], 0xfe).text).toBe('–');
   });
 
   it('the hover\'s Markdown: the head, a table of the bits, and with a value what each bit is', () => {
-    const md = vicRegisterMarkdown(vicRegister(0xd011)!, 0x1b);
+    const md = ioRegisterMarkdown(ioRegister(0xd011)!, 0x1b);
     expect(md[0].split('\n')[0]).toBe('**$d011 VIC\\_SCREEN\\_CTRL1 · VIC-II control register 1**');
     // the register, its bits, its notes
     expect(md).toHaveLength(3);
@@ -45,8 +48,67 @@ describe('the VIC-II registers', () => {
     expect(md.join('\n')).toContain('| 4 | DEN | Screen on.');
     expect(md.join('\n')).toMatch(/\| 2-0 \| YSCROLL \| .* \| 3 \|/);
     // no value: no column for it
-    expect(vicRegisterMarkdown(vicRegister(0xd011)!).join('\n')).not.toContain('Here');
-    expect(vicRegisterMarkdown(vicRegister(0xd051)!)[0]).toContain('A mirror of $d011');
+    expect(ioRegisterMarkdown(ioRegister(0xd011)!).join('\n')).not.toContain('Here');
+    expect(ioRegisterMarkdown(ioRegister(0xd051)!)[0]).toContain('A mirror of $d011');
+  });
+});
+
+describe('the SID\'s and the CIAs\' registers', () => {
+  it('every register of the SID and of both CIAs has its name and a field for each of its eight bits', () => {
+    for (const [from, to, name] of [[0xd400, 0xd41c, /^SID_/], [0xdc00, 0xdc0f, /^CIA1_/], [0xdd00, 0xdd0f, /^CIA2_/]] as const) {
+      for (let a = from; a <= to; a++) {
+        const r = ioRegister(a)!;
+        expect(r.name, `$${a.toString(16)}`).toMatch(name);
+        expect(r.mirror).toBe(false);
+        const bits = r.bits.flatMap(b => Array.from({ length: b.hi - b.lo + 1 }, (_, i) => b.hi - i));
+        expect(bits, `$${a.toString(16)}`).toEqual([7, 6, 5, 4, 3, 2, 1, 0]);
+      }
+    }
+    expect(ioRegister(0xd404)!.bits.map(b => b.name)).toEqual(['NOISE', 'PULSE', 'SAW', 'TRI', 'TEST', 'RING', 'SYNC', 'GATE']);
+    expect(ioRegister(0xd404)).toMatchObject({ chip: 'SID', access: 'write only', title: 'Voice 1 control' });
+    // voice 1 is ring modulated and synced by voice 3, voice 2 by voice 1
+    expect(ioRegister(0xd404)!.desc).toContain('with voice 3');
+    expect(ioRegister(0xd40b)!.desc).toContain('with voice 1');
+    expect(ioRegister(0xd41b)).toMatchObject({ access: 'read only', name: 'SID_OSC3' });
+    expect(ioRegister(0xdc0d)).toMatchObject({ chip: 'CIA 1', reset: 0x81 });
+    expect(ioRegister(0xdd0d)!.desc).toContain('NMI');
+  });
+
+  it('their mirrors, the SID\'s three addresses with no register, nothing at the colour RAM or past $ddff', () => {
+    expect(ioRegister(0xd420)).toMatchObject({ reg: 0xd400, mirror: true, name: 'SID_V1_FREQ_LO' });
+    expect(ioRegisterMarkdown(ioRegister(0xd438)!)[0]).toContain('A mirror of $d418: the SID sees only the address\'s five low bits');
+    expect(ioRegister(0xd41d)).toMatchObject({ access: 'none', bits: [] });
+    expect(ioRegister(0xdc1d)).toMatchObject({ reg: 0xdc0d, mirror: true, chip: 'CIA 1' });
+    expect(ioRegister(0xddfd)).toMatchObject({ reg: 0xdd0d, chip: 'CIA 2' });
+    expect(ioRegister(0xd800)).toBeNull();
+    expect(ioRegister(0xdbff)).toBeNull();
+    expect(ioRegister(0xde00)).toBeNull();
+  });
+
+  it('a value\'s fields: an envelope\'s times, the VIC-II\'s bank, a timer\'s mode, the interrupt mask', () => {
+    const ad = ioRegister(0xd405)!;
+    expect(fieldValue(ad.bits[0], 0x09).text).toBe('0: 2 ms');
+    expect(fieldValue(ad.bits[1], 0x09).text).toBe('9: 750 ms');
+    expect(fieldValue(ioRegister(0xd406)!.bits[1], 0xfc).text).toBe('12: 3 s');
+    expect(fieldValue(ioRegister(0xd418)!.bits[4], 0x1f).text).toBe('15');
+    const pra = ioRegister(0xdd00)!;
+    expect(fieldValue(pra.bits[6], 0x97).text).toBe('bank 0 at $0000');
+    expect(fieldValue(pra.bits[6], 0x94).text).toBe('bank 3 at $c000');
+    expect(fieldValue(ioRegister(0xdc0f)!.bits[1], 0x41).text).toBe('timer A');
+    const icr = ioRegister(0xdc0d)!;
+    expect(fieldValue(icr.bits[0], 0x7f).text).toBe('0: off');
+    expect(fieldValue(icr.bits[icr.bits.length - 1], 0x81).text).toBe('1');
+    // eight bits with no meaning of their own: the number and its hex
+    expect(fieldValue(ioRegister(0xd401)!.bits[0], 0x1d).text).toBe('29 ($1d)');
+  });
+
+  it('the hover\'s Markdown for a SID register written, and a CIA register', () => {
+    const md = ioRegisterMarkdown(ioRegister(0xd418)!, 0x1f).join('\n');
+    expect(md).toContain('**$d418 SID\\_MODE\\_VOL · SID filter mode and volume**');
+    expect(md).toContain('Write only; the KERNAL sets $00.');
+    expect(md).toMatch(/\| 3-0 \| VOL \| .* \| 15 \|/);
+    expect(md).toMatch(/\| 4 \| LP \| .* \| 1 \|/);
+    expect(ioRegisterMarkdown(ioRegister(0xdc0e)!)[0]).toContain('**$dc0e CIA1\\_CRA · CIA 1 timer A control**');
   });
 });
 

@@ -1,13 +1,13 @@
-/* What a VIC-II register is and what each of its bits controls (spec 14.3), in a box over the listing when the pointer
+/* What an I/O register (the VIC-II's, the SID's or a CIA's) is and what each of its bits controls (spec 14.3), in a box over the listing when the pointer
  * rests on an operand that names one; on a store's operand also what the store writes there, bit by bit. The Monaco
  * editors say the same in their hover (monaco/providers.ts). */
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { bitsText, fieldValue, h2, vicRegister, vicRegisterHead, type HwRegister } from '@mimir/core';
+import { bitsText, fieldValue, h2, ioRegister, ioRegisterHead, type HwRegister } from '@mimir/core';
 
 /** the register, a table of its bits and what each controls, and with `value` what each is in it */
-export function VicRegisterCard({ r, value }: { r: HwRegister; value?: number | null }) {
-  const { head, lines } = vicRegisterHead(r), known = value != null;
+export function IoRegisterCard({ r, value }: { r: HwRegister; value?: number | null }) {
+  const { head, lines } = ioRegisterHead(r), known = value != null;
   return <div className="hw-card">
     <div className="hw-card-head">{head}</div>
     {lines.map((l, i) => <p key={i}>{l}</p>)}
@@ -35,9 +35,9 @@ function TipBox({ rect, children }: { rect: DOMRect; children: ReactNode }) {
   return <div ref={ref} className="hw-tip" role="tooltip" style={pos ?? { left: -9999, top: 0 }}>{children}</div>;
 }
 
-/** An operand's text that shows the card of the VIC-II register at `addr` when the pointer rests on it (400 ms); a
+/** An operand's text that shows the card of the I/O register at `addr` when the pointer rests on it (400 ms); a
  *  click, a key, the wheel or the pointer leaving closes it. `value`: what the line's store writes there. */
-export function VicHover({ addr, value, className, onClick, children }: { addr: number; value?: () => number | null; className?: string; onClick?: (e: ReactMouseEvent) => void; children: ReactNode }) {
+export function IoHover({ addr, value, className, onClick, children }: { addr: number; value?: () => number | null; className?: string; onClick?: (e: ReactMouseEvent) => void; children: ReactNode }) {
   const ref = useRef<HTMLSpanElement>(null), timer = useRef<number | undefined>(undefined);
   const [open, setOpen] = useState<{ rect: DOMRect; value: number | null } | null>(null);
   const close = () => { clearTimeout(timer.current); setOpen(null); };
@@ -49,7 +49,7 @@ export function VicHover({ addr, value, className, onClick, children }: { addr: 
     window.addEventListener('blur', off);
     return () => { for (const k of ['wheel', 'mousedown', 'keydown'] as const) window.removeEventListener(k, off, true); window.removeEventListener('blur', off); };
   }, [open]);
-  const r = vicRegister(addr);
+  const r = ioRegister(addr);
   return <>
     <span ref={ref} className={className} onClick={onClick}
       onMouseEnter={e => {
@@ -59,6 +59,6 @@ export function VicHover({ addr, value, className, onClick, children }: { addr: 
         timer.current = window.setTimeout(() => { const el = ref.current; if (el?.isConnected) setOpen({ rect: el.getBoundingClientRect(), value: value?.() ?? null }); }, 400);
       }}
       onMouseLeave={close}>{children}</span>
-    {open && r && createPortal(<TipBox rect={open.rect}><VicRegisterCard r={r} value={open.value} /></TipBox>, document.body)}
+    {open && r && createPortal(<TipBox rect={open.rect}><IoRegisterCard r={r} value={open.value} /></TipBox>, document.body)}
   </>;
 }

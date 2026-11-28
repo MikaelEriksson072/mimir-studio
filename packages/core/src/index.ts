@@ -14,7 +14,7 @@ export type { Decoded } from './cpu/decode';
 export { branchTarget, cyclePath, cycleText, instructionCycles, type CycleBranch, type CyclePath, type Cycles, type CycleStep } from './cpu/cycles';
 
 export { SYM, hwSymbol, isIO } from './c64/symbols';
-export { vicRegister, vicRegisterHead, vicRegisterMarkdown, bitsText, fieldValue, storedValue, listingStoredValue, asmPriorIns, type HwRegister, type HwBits, type PriorIns } from './c64/vicregs';
+export { ioRegister, ioRegisterHead, ioRegisterMarkdown, bitsText, fieldValue, storedValue, listingStoredValue, asmPriorIns, type HwRegister, type HwBits, type IoChip, type PriorIns } from './c64/ioregs';
 export * from './c64/memconfig';
 export { PETSCII_CONTROLS, petsciiControl, TEXT_ENCODINGS, textEncoding, type PetsciiControl, type TextEncodingInfo } from './c64/text';
 export { parseBasic, BASIC_TOKENS } from './c64/basic';

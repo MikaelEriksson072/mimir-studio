@@ -1,12 +1,13 @@
-/* A VIC-II register's address pointed at (spec 14.3): what the register is and what each of its bits controls, in the
- * listing's box and in the Monaco editors' hover; on a store's operand also what the store writes there, bit by bit. */
+/* An I/O register's address pointed at, the VIC-II's, the SID's or a CIA's (spec 14.3): what the register is and what
+ * each of its bits controls, in the listing's box and in the Monaco editors' hover; on a store's operand also what the
+ * store writes there, bit by bit. */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { goTo, listing, stubDialogs, waitForListing } from './helpers';
 
-test('the listing: the pointer resting on a VIC-II register in an operand shows what its bits control and what the store writes', async ({ page }) => {
+test('the listing: the pointer resting on an I/O register in an operand (the VIC-II\'s, a CIA\'s) shows what its bits control and what the store writes', async ({ page }) => {
   await waitForListing(page);
   // the demo's lda #$1b / sta VIC_SCREEN_CTRL1 at $0831
   await goTo(page, '$0831');
@@ -20,7 +21,19 @@ test('the listing: the pointer resting on a VIC-II register in an operand shows 
   const fields = await tip.locator('tbody tr').evaluateAll(rs => rs.map(r => [...r.querySelectorAll('td')].map(td => td.textContent)));
   expect(fields.map(f => [f[0], f[1], f[3]])).toEqual([['7', 'RST8', '0'], ['6', 'ECM', '0'], ['5', 'BMM', '0'], ['4', 'DEN', '1'], ['3', 'RSEL', '1'], ['2-0', 'YSCROLL', '3']]);
   expect(fields[3][2]).toContain('Screen on');
-  // the pointer away: gone; the name is still a link that goes to nothing new (a click closes the box)
+  // the pointer away: gone
+  await page.mouse.move(5, 5);
+  await expect(tip).toHaveCount(0);
+
+  // a CIA's register: lda #$7f / sta CIA1_ICR / sta CIA2_ICR at $081c, all of both CIAs' interrupts off
+  await goTo(page, '$081e');
+  const cia = listing(page).locator('.row.k-ins', { has: page.locator('.adr', { hasText: /^0821$/ }) }).locator('.syn-hw', { hasText: 'CIA2_ICR' });
+  await cia.hover();
+  await expect(tip).toContainText('$dd0d CIA2_ICR · CIA 2 interrupt control');
+  await expect(tip).toContainText('NMI');
+  // (past the store to CIA 1 before it)
+  await expect(tip).toContainText('Written here: $7f = %01111111 (127)');
+  await expect(tip.locator('tbody tr').first().locator('td').last()).toHaveText('0: off');
   await page.mouse.move(5, 5);
   await expect(tip).toHaveCount(0);
 });
@@ -44,12 +57,13 @@ test.describe('the Assembler', () => {
     return page.locator('.monaco-hover:not(.hidden)');
   };
 
-  test('the hover on a VIC-II register: a number, a constant, a hardware name and a mirror, with what a store writes', async ({ workDir: work, app, page }) => {
+  test('the hover on an I/O register: a number, a constant, a hardware name and a mirror, with what a store writes; the SID and a CIA', async ({ workDir: work, app, page }) => {
     const dir = join(work, 'vic');
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'main.asm'), [
       'BasicUpstart2(start)', '.const MODE = $3b', '.label border = $d020', 'start:',
-      '  lda #MODE', '  sta $d011', '  lda #14', '  ldx #0', '  sta border', '  lda $d051', 'loop:', '  sta VIC_SPR_ENABLE', '  rts', ''].join('\n'));
+      '  lda #MODE', '  sta $d011', '  lda #14', '  ldx #0', '  sta border', '  lda $d051', 'loop:', '  sta VIC_SPR_ENABLE',
+      '  lda #$1f', '  sta $d418', '  lda #%11000110', '  sta $dd00', '  lda $dc01', '  rts', ''].join('\n'));
     await page.getByRole('button', { name: 'Assembler…' }).click();
     await stubDialogs(app, { open: [dir] });
     await page.getByRole('button', { name: 'Open folder…' }).click();
@@ -90,5 +104,27 @@ test.describe('the Assembler', () => {
     await expect(s).toContainText('$d015 VIC_SPR_ENABLE · VIC-II sprites on');
     await expect(s).toContainText('1: sprite 7 is shown');
     await expect(s).not.toContainText('Written here');
+
+    // the SID's volume and the filter's low-pass
+    await page.keyboard.press('Escape');
+    const v = await hoverAt(page, 'sta $d418');
+    await expect(v).toContainText('$d418 SID_MODE_VOL · SID filter mode and volume');
+    await expect(v).toContainText('Write only; the KERNAL sets $00.');
+    await expect(v).toContainText('Written here: $1f');
+    await expect(v.locator('tr', { hasText: 'VOL' }).locator('td').last()).toHaveText('15');
+    await expect(v.locator('tr', { hasText: 'Low-pass' }).locator('td').last()).toHaveText('1');
+
+    // CIA 2's port A: the VIC-II's bank from %10 in bits 0-1
+    await page.keyboard.press('Escape');
+    const b = await hoverAt(page, 'sta $dd00');
+    await expect(b).toContainText('$dd00 CIA2_PRA · CIA 2 port A');
+    await expect(b.locator('tr', { hasText: 'VA15-VA14' }).locator('td').last()).toHaveText('bank 1 at $4000');
+
+    // CIA 1's port B read: the keyboard's rows and joystick 1, nothing written
+    await page.keyboard.press('Escape');
+    const k = await hoverAt(page, 'lda $dc01');
+    await expect(k).toContainText('$dc01 CIA1_PRB · CIA 1 port B');
+    await expect(k).toContainText('joystick 1 fire');
+    await expect(k).not.toContainText('Written here');
   });
 });
