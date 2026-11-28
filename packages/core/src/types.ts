@@ -929,6 +929,19 @@ export interface MusicInfo {
    *  the bytes outside the block play reads, as the program has them. Wherever the block plays, an init put next to it
    *  writes song A's state */
   songs?: MusicSong[];
+  /** a player the program calls with a command in A (5.8d): `init` and `play` are that routine, which plays a frame with
+   *  `play` in A (X, Y) and starts a song with each of `songs` (Rambo, Ocean 1985: `lda #3 / jsr $8100` starts the
+   *  title tune, `lda #0 / jsr $8100` once a frame plays it). Wherever the block plays, routines put next to it call it
+   *  so: init with the song's command, play with the frame's */
+  commands?: { play: InitRegs; songs: InitRegs[] };
+  /** the volume ($d418) the program sets and the player never writes (Rambo's loading tune: its boot sets it before the
+   *  tune loads); wherever the block plays, init next to it sets it first */
+  volume?: number;
+  /** a player that plays with its init and uses bytes outside its block, as the program has them (the run used them
+   *  before it wrote them): its song data past the program's own code, a table, a routine of the program's it calls;
+   *  [address, value]. Yie Ar Kung-Fu after Sindri: the player at $8070 reads $8d5b-$8d60 and its song at $8f4d-$8f8a,
+   *  past the game's code from $82d4. Wherever the block plays, init next to it puts them in place first */
+  reads?: [Addr, number][];
 }
 
 /** a song of a player whose songs the program's routines start (MusicInfo.songs): the routine, and what it leaves */

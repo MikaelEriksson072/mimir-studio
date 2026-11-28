@@ -1428,6 +1428,67 @@ memory configuration and VIC bank (`bankTracking`, `Project.bankZones`): the dif
     `*`), Bone Made It ×2 a copy of the name's `*`, 3 time-dependent bytes (Forester, Adventure Construction Set, Hit
     and Run Baseball), 7 Cities of Gold in $4000-$5fff as before. Tests: `test/drive.test.ts` (row 6 for a disk and a
     file alone, BASIC's bytes and the input buffer as VICE's, a name with a lowercase letter and a DEL typed as `?`).
+71. Rambo's music plays (spec 8.6, 5.8d): both tunes on Rambo's tape were found and neither played, in VICE or DeepSID.
+    The game's (`file_8000`) is Martin Galway's player, which the program calls with a command in A: `jsr $8100` jumps
+    through a table by A, `lda #3` starts the title tune, `lda #0` once a frame from the main loop plays it; the
+    analysis took a JMP pair inside it (`$8715`, 0 notes). `commandPlayers()` in music.ts: a routine called with three
+    numbers or more in A (all below 64), whose code writes 8 SID registers, is run with each number from 0 up as init
+    and one of those it is called with as play; the songs are the numbers that start more than 8 notes, one of them 30
+    in a minute (`MusicInfo.commands`), and such a player ranks above the tables (after Sindri, an IRQ reaches a JMP
+    pair in its play code). The loading tune (the first `file_2000`) has its table the other way round, `JMP play /
+    JMP init / JMP busy`: when no entry plays after the first as init, each later JMP is tried as init with the first
+    as play (not one the first's code reaches: an init that calls play). It also never writes `$d418`, which the boot
+    sets, so the player's PRG (which zeroes the SID) and DeepSID played it at volume 0: a block whose run never writes
+    the volume (`PlayerRun.mask`) gets `MusicInfo.volume`, what the program stores there most, else `$0f`.
+    `musicPlayData(…, { commands, volume })` puts routines next to the block: init that calls the routine with song A's
+    A/X/Y from three tables and play with the frame's (`MusicPlayData.commands`), and `lda #v / sta $d418 / jmp init`
+    (`.volume`; `pha`/`pla` around it since item 72); `runPlayer` takes `playRegs`. The inspector, the play toasts and
+    `tune.plays.routine` in scripts say so. Old against new on 438 programs unpacked with Sindri (CSDB Top200 games, Preservers' disks, Onefile-top200, the
+    43 Ocean-loader tapes) and the 498 files of those tapes alone: 891 the same, 45 changed; all 62 blocks played in
+    VICE with both (WAV RMS): 24 play where they were silent, none worse, 35 the same (sound effects silent with both);
+    Platoon's table moves to `$1000` (RMS 200 → 3 300). 30 get a volume (Yie Ar Kung-Fu, The Great Escape, Gunship, Top
+    Gun …). Time +2.5 % in all, about +0.4 s the first time a command player is found. Tests: `test/music.test.ts` (a
+    command player with two songs and an effect, numbers it is not called with, effects only, fewer than three
+    numbers; a JMP play-first table without the volume, with the program's and alone; `fixtures/prg/command-tune.prg`),
+    e2e *a player the program calls with a command in A …* (the inspector, the toasts, the routines in the PRG).
+72. Music blocks whose analysis run plays but VICE was silent (spec 8.6): Sindri-unpacked Yie Ar Kung-Fu (`$8070`, 3 002
+    notes in the run), The Great Escape (`$9418`), Dig Dug +6DH (`$0d2e`, 4 540 notes) and New 30 Years Low Resolution
+    (`$0e6e`), silent with the core before and after item 71. Three causes. (1) **Bytes outside the block**: Yie Ar
+    Kung-Fu's player reads tables at `$8d5b-$8d60` and its song at `$8f4d-$8f8a` (through `$16`), past the game's own
+    code from `$82d4` where the block stops; the tape's `file_8070` alone has no traced code there and its block runs to
+    `$9fff`. A player that plays with its init now gets `MusicInfo.reads`: the bytes outside the block its run used
+    before writing them (not the stack, `$0314-$0319`, the I/O area, the CPU vectors or bytes no file loads; at most
+    4 096). `musicPlayData(…, { reads })` puts a routine next to the block (`MusicPlayData.reads`) that keeps A and X in
+    its own `lda #`/`ldx #`, copies each run of six bytes or more from its values after the routine
+    (`ldx #n / lda v-1,x / sta at-1,x / dex / bne`), stores the shorter ones, and jumps to init (with some under a ROM:
+    init and play through `$01 = $35` routines); `busy` keeps the driver off them and `alone` counts them. A player with no
+    table keeps them in its songs' `state` as before, a snapshot's in `resume`. (2) **An IRQ chain set through the
+    registers**: Dig Dug's raster IRQs end in `lda #$ba / ldx #$59 / ldy #$42 / jmp $429f`, which stores them in `$d012`,
+    `$fffe` and `$ffff`; the trace finds only the first handler, so `$4259`, which calls play `$0d21`, was unknown and the
+    analysis took `$0d2e` (`jmp $0f25`, the jump to the third voice inside play) with the player's three `$ff` variables
+    at `$0d31` as play code: `isc $ffff,x` with X = 0 in the run, but in VICE X = 2 incremented `$01` to `$38` (all RAM)
+    and the SID writes went to memory. `fromIrq()` now follows such chains (`chainedHandlers()`: a JMP or JSR in IRQ code
+    with A/X/Y set right before it, `regsAtCall()`, into straight code that stores them in both bytes of a vector; eight
+    rounds) and decodes the new handlers' code; 5.8c takes play from that code even where the trace did not decode it.
+    Dig Dug: play `$0d21`, init `$0d48`. (3) **Not music**: New 30 Years' `$0e6e` plots into a charset under the I/O area
+    (`sta $d040,y`, `sta $d2c5,y`, `sta $d400,y`-`sta $d407,y`, 184 addresses in `$d000-$d7ff`), which the run folded onto
+    the SID's registers and counted as notes. `runPlayer` now counts registers and notes only at `$d400-$d41f`, and code
+    with two stores or more (`sta`/`stx`/`sty`) that can only reach the VIC's mirrors `$d040-$d3ff` is no player
+    (`mirrorStores()`, for tables run or judged, 5.8c and 5.8d). Not the SID's mirrors: The Tuneful Eight writes a second
+    SID at `$d420`, and players write `sta $d3fb,y` with Y from 5; a first version that counted those lost Galway's
+    players (Rambo, Yie Ar Kung-Fu, The Great Escape) and The Tuneful Eight's.
+    The demo's tune (`$ac00`, the `.sid` beside it) is unpacked by the demo where Sindri does not get to. Fixed on the
+    way: item 71's volume routine did `lda #v / sta $d418 / jmp init`, giving init the volume in A instead of the song;
+    now `pha / … / pla` (the reads routine first did the same, and Yeti Mountain went silent with song `$78`). Old
+    against new on 771 programs and files (379 unpacked with Sindri: CSDB Top200 games, every third Preservers disk,
+    Onefile-top200, the 43 Ocean-loader tapes; their 388 tape files alone; the four examples): 715 the same, 56 changed,
+    only Dig Dug's and New 30 Years' blocks moved; all 70 blocks in them played in VICE with both (WAV RMS): 15 play where
+    they were silent (Yie Ar Kung-Fu ×3, The Great Escape ×2, Dig Dug ×2, Hyper Sports' `$2003` ×3, The Tuneful Eight,
+    Castle Shadowgate, Robot Not Human, Listen to Your Eyes, Arkanoid), none worse, 20 the same, 35 silent with both
+    (sound effects, JMP pairs inside players). Time the same (−1.7 %, median −2 ms). Tests: `test/music.test.ts` (a song past a routine of the program's: `reads`, the routine's bytes,
+    41 notes alone and 0 without, short runs and a byte under the KERNAL; the song in A and X through the reads and
+    volume routines; play in an IRQ chained through `ldx`/`ldy` and a vector routine; a charset plotter is no player, a
+    stereo player and `sta $d3fc,x` are, mirror writes not counted), e2e: the volume routine's bytes.
 
 ## Roadmap
 

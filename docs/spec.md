@@ -770,6 +770,131 @@ på `$73a0`–`$7447` låg utanför blocket), den andra spelade en ljudeffekt. N
   the Jedi (`$5df3`, en annan tabell) och LSR 64 Ketto (tystnade efter 2 s). Tenebra 2 byter tabell och är tyst med
   båda. Tiden är inom bruset utom där en sådan spelare hittas (Bomb Jack +150 ms första gången).
 
+**Spelare som programmet anropar med ett kommando i A** (5.8d, `commandPlayers()` i `music.ts`, `MusicInfo.commands`).
+Martin Galways spelare i Oceans spel har ingen hopptabell: programmet anropar en enda rutin med ett tal i A. Ett tal
+spelar en bildruta, och de andra startar en låt eller en ljudeffekt, stoppar musiken eller sätter volymen. Rambo (Ocean,
+1985; Preservers `Rambo - Ocean.tap`, `file_8000` på `$8000-$bfff`) har rutinen på `$8100`: `tay / lda $836e,y / sta
+$810e / lda $838d,y / sta $810f / jmp $8553`, ett hopp genom en tabell med 31 adresser. Spelet anropar `lda #3 / jsr
+$8100` för titellåten, `lda #0 / jsr $8100` en gång per bildruta i huvudslingan (inte från IRQ:n) och `lda #$19 / ldx
+#$0f / jsr $8100` för volymen. Analysen tog i stället ett `JMP`-par inne i spelarens kod (`$8715`, 4 register och 0
+toner), och blocket var tyst i VICE och DeepSID. Nu:
+- **Rutinen** anropas (spårat, eller en `JSR`/`JMP` som spårningen inte avkodat) med minst tre olika tal i A, som koden
+  direkt före anropen laddar (`regsAtCall()`), och dess kod skriver minst 8 SID-register och håller ihop som en
+  tabells. Den är ingen tabells ingång eller kod.
+- **Play** är ett av talen programmet anropar den med, det som används oftast först (högst tre prövas). Varje tal från 0
+  och uppåt (minst 32, åtta förbi det högsta programmet använder, högst 64) körs som init med play efter i 3 s: också tal
+  som programmet inte anropar den med i den här filen, eftersom låtarna kan startas från en annan (Rambos `file_8000`
+  ensam anropar `$8100` med bara 0, 1, `$19` och `$1a`). X och Y är vad programmet ger med det talet, annars 0. Ett tal
+  som startar fler än 8 toner (på 3 s, annars på en minut) startar en **låt**; en ljudeffekt startar färre (Rambos: 2
+  eller 3). Minst en låt ska spela 30 toner på en minut, och play med sitt eget tal som init får inte spela någonting
+  (en rutin som startar ett ljud varje gång den anropas är ingen spelare).
+- **Blocket** är det som körningarna använde: den första låten i tre minuter, de andra i en minut var. Rambos block blir
+  `$8100-$afff` med 12 låtar (`$03`-`$07`, `$09`-`$0c`, `$1b`-`$1d`; `$04`, `$07` och `$09` är korta slingor som tystnar).
+- **Uppspelningen** (`musicPlayData(…, { commands })`, `MusicPlayData.commands`): två rutiner direkt efter blocket (eller
+  före det) anropar rutinen som programmet gör. Init tar låt A:s tal, X och Y ur tre tabeller (`cmp #antal / bcc / lda
+  #0 / tax / ldy y,x / lda a,x / pha / lda x,x / tax / pla / jmp $8100`, låt 0 för ett nummer efter den sista), och play
+  anropar den med bildrutans (`lda #0 / ldx #0 / ldy #0 / jmp $8100`). `.sid`-filen har lika många låtar. Rambos
+  titellåt spelar i VICE (RMS från 100 till 7 900 per sekund: den börjar tyst) och i vsid (300–10 000).
+- **Före tabellerna:** en sådan spelare, vars låtar körningarna hittat, kommer först där block överlappar. I spelet som
+  Sindri packat upp når IRQ:n ett `JMP`-par inne i play-koden (`$8d7f`, en rösts rutin på `$8d82`), som annars tog
+  platsen och var tyst.
+- **Tal över 63** är inget tabellindex (ett tecken, en position): en rutin som anropas med något sådant prövas inte.
+  Bouncy Pogo Tales anropar två rutiner med 8, 15 och 210 och med 121, 203 och 228, och utan regeln tog analysen 1,3 s
+  längre för deras 384 försök.
+
+**`JMP play` först.** Galways laddningslåtar på Oceans band har tabellen omvänd: `JMP play / JMP init / JMP` en rutin
+som säger om låten spelar ännu. Rambos första `file_2000` (`$2000-$32ff`, laddningsskärmens låt) har `JMP $2606 / JMP
+$30e3 / JMP $25fa`, och laddaren (bootens kopia på `$4000`) anropar `$2003` när en låt ska börja och `$2000` varje
+bildruta medan `$2006` säger att den spelar. Analysen körde `$2000` som init och tog ett `JMP`-par mitt i play-koden
+(`$2619`, som körde in i laddarens `$4427`). När ingen ingång efter den första spelar med den första som init, prövas nu
+varje `JMP` efter den första som init med den första som play. En ingång vars kod den första når prövas inte: en init som
+anropar play (som i snapshot-testet) spelar en bildruta varje gång den anropas.
+
+**Volymen som spelaren aldrig skriver** (`MusicInfo.volume`). Rambos laddningslåt skriver 24 SID-register men aldrig
+`$d418`: booten sätter volymen (`$4008`) innan låten laddats. Spelarens PRG i VICE nollar SID:en före init, och DeepSID
+börjar också med volymen 0, så låten var tyst fast den hittats rätt. När den körning som ger blocket spelar utan att
+skriva `$d418` (`PlayerRun.mask`, registren som skrivits) får blocket en volym: det värde programmet skriver till `$d418`
+oftast med volymen skild från 0 (konstanter som spårningen följt), annars `$0f`. Uppspelningen (`MusicPlayData.volume`)
+lägger `pha / lda #v / sta $d418 / pla / jmp init` direkt efter blocket (eller före det) som init, efter de andra rutinerna. Rambos
+laddningslåt spelar nu i VICE (RMS 900–3 900 per sekund) och i vsid (1 200–5 300).
+
+**Mätt (2026-11-28)** på 936 program och filer, gammal kärna (HEAD) mot ny: 438 program uppackade med Sindri (CSDB:s
+Top200-spel och Preservers diskspel, första programmet på varje disk; Onefile-top200; de 43 band som har Oceans
+laddare, med bandet i datasetten) och de 498 filerna på Oceans band ensamma, som Explorer öppnar dem. 891 lika och 45
+ändrade, alla 62 block i dem spelade i VICE med båda (22 M cykler till WAV, RMS per sekund): 24 block spelar där de var
+tysta, inget är sämre, 35 är lika (mest ljudeffekter på 2–3 toner, tysta med båda). Green Berets block (`$1b29-$e102`,
+50 KB) går inte att spela med någon av dem (för stort för spelarens PRG).
+- **Kommandon:** Rambos `file_8000` i fyra dumpar och de fyra uppackade Rambo-spelen (förut `$8715` eller `$8d7f`,
+  tysta; nu `$8100-$afff`, 12 låtar, RMS runt 4 900).
+- **`JMP play` först:** Rambos laddningslåt i fyra dumpar (RMS runt 1 550), Addams Family (Ocean, `$4000`: init `$4003`,
+  förut tyst, nu RMS 1 900), Terrorpods (`$0f07`, förut ingen körning, nu RMS 125) och Platoon (Ocean, tabellen `$1000`
+  med play först i stället för `$1100` inne i den: RMS 3 300 i stället för 200).
+- **Volymen:** 30 program och filer får en volym, oftast `$0f`, annars vad programmet skriver (`$1f` i Dig Dug, Flight
+  Simulator 2 och Lightforce med lågpassfiltret på, `$1a` i First Strike, `$05` i Impossible Mission Revised). Tysta
+  förut, spelar nu: Yie Ar Kung-Fu (Galways spelare, `file_8070` på banden, RMS 3 800), The Great Escape (3 300),
+  Gunship, Flight Simulator 2, Lightforce, Top Gun, Pretzels Xmas Card, Terminal Walker och Alternate Reality. Bland
+  dem som fortfarande var tysta i VICE fanns uppackade spel där spelarens block spelar i analysens körning men inte i
+  VICE (Yie Ar Kung-Fus `$8070`, The Great Escapes `$9418`, Dig Dug): samma som förut, inte av volymen (se nästa stycke).
+- **Tid:** analysen tog 2,5 % längre totalt (medianen lika, var tionde mellan −80 och +120 ms, belastat med tolv
+  processer); där en kommandospelare hittas runt +0,4 s första gången (Rambos `file_8000` 119 → 480 ms), körningarna
+  sparas sedan (80 ms).
+
+**Tysta i VICE fast körningen spelar** (2026-11-28). Några block som analysen hittat, och vars körning spelar tusentals
+toner, var tysta i VICE, med kärnan före och efter ändringarna ovan. Tre orsaker:
+- **Byte utanför blocket** (`MusicInfo.reads`). I Yie Ar Kung-Fu som Sindri packat upp (C64Tapes-org `Yie Ar
+  Kung-Fu_0445.tap`) läser spelaren på `$8070` tabeller på `$8d5b-$8d60` och sin låt på `$8f4d-$8f8a` (genom pekaren
+  `$16`), förbi spelets egen kod från `$82d4`, där blocket slutar. Bandets `file_8070` ensam har ingen spårad kod där,
+  och dess block når `$9fff`. Spelarens PRG har bara blocket, så i VICE läste spelaren tomt minne (körningen med bara
+  blocket: 0 toner). The Great Escape (Preservers, uppackat) läser sin låt på `$97b0-$97ce`. Nu får en spelare som
+  spelar med sin init de byte utanför blocket som dess körning använde innan den skrev dem (läste som data eller
+  körde), som programmet har dem: inte stacken, `$0314-$0319` (spelarens PRG använder dem), I/O-området, CPU:ns
+  vektorer eller byte som ingen fil laddar (där läste körningen 0); högst 4 096. En spelare utan hopptabell har dem
+  redan i sina låtars `state`, och en snapshots spelare som spelar vidare utan init i `resume`. Uppspelningen
+  (`musicPlayData(…, { reads })`, `MusicPlayData.reads`) lägger en rutin direkt efter blocket (eller före det) med
+  värdena efter koden. Den sparar A och X (låten) i sina egna `lda #`/`ldx #`, kopierar varje följd på minst sex byte
+  med en slinga (`ldx #n / lda v-1,x / sta at-1,x / dex / bne`), lagrar kortare en och en (`lda #v / sta`), laddar A
+  och X igen och gör `jmp init`. Med någon av dem under BASIC eller KERNAL
+  anropas init och play med `$01 = $35` (rutiner efter den). Spelarens PRG lägger inte sin drivrutin över dem (`busy`),
+  och kontrollen av blocket ensamt (`alone`) har dem. Inspektorn och uppspelningens meddelande säger det.
+- **En avbrottskedja genom registren.** Dig Dug +6DH (CSDB Top200, uppackat) delar skärmen med avbrott som sätter nästa
+  så: `lda #$ba / ldx #$59 / ldy #$42 / jmp $429f`, och `$429f` gör `sta $d012 / stx $fffe / sty $ffff`. Spårningen
+  hittar det första avbrottet (`$4232`) men inte de följande, så avbrottet på `$4259`, som anropar play `$0d21`, fanns
+  inte för analysen. Den tog i stället `$0d2e` (`jmp $0f25`, hoppet till den tredje rösten inne i play) som init, med
+  spelarens tre variabelbyte `$ff $ff $ff` på `$0d31` som play-kod (`isc $ffff,x`). Med det spelade körningen (X är 0
+  där), men i VICE är X vad det avbrutna programmet hade, och med X = 2 räknade `isc` upp `$01` från `$37` till `$38`:
+  allt RAM, och SID-skrivningarna gick till minnet. Nu följer `fromIrq()` sådana kedjor (`chainedHandlers()`): en `JMP`
+  eller `JSR` i avbrottskod med A, X och Y satta direkt före (`regsAtCall()`), till rak kod som lagrar dem i båda
+  byten av en avbrottsvektor (`$fffe`, `$0314` eller NMI:ns), i högst åtta varv. Koden i de avbrott som hittas så
+  avkodas härifrån, och en spelare utan hopptabell (5.8c) får ha play i kod som spårningen inte avkodat när anropet
+  står i ett sådant avbrott. Dig Dug hittas som play `$0d21` och init `$0d48` (spelets `lda #0 / jsr $0d48`).
+- **Ingen musik.** I New 30 Years Low Resolution (Onefile-top200) var blocket `$0e6e` en rutin som ritar i ett
+  teckenset under I/O-området: den skriver `sta $d400,y`–`sta $d407,y` men också `sta $d040,y`, `sta $d2c5,y` och i
+  alla 184 adresser i `$d000-$d7ff`. Körningen vek alla skrivningar på `$d400-$d7ff` till SID:ens 25 register och
+  räknade dem som toner. Nu räknar körningen bara SID:ens egna adresser `$d400-$d41f` (en skrivning till `$d420-$d7ff`,
+  en spegling eller en andra SID, ändrar registret men räknas inte; en stereolåt skriver den första också), och kod som
+  lagrar (`sta`, `stx`, `sty`) två gånger eller mer där bara VIC:ens speglingar `$d040-$d3ff` nås, med vilket index som
+  helst, är ingen spelare (`mirrorStores()`: tabellernas kod, körda eller bedömda, spelare utan tabell och med
+  kommandon). SID:ens speglingar räknas inte så: The Tuneful Eight (Onefile-top200) har en andra SID på `$d420`, och en
+  spelare kan skriva `sta $d3fb,y` med Y från 5. Demots låt (`do-it-again.sid` bredvid programmet, på `$ac00`) packas
+  upp när demot körs, dit Sindri inte kommer (efter 406 s): programmet har ingen musik att hitta.
+
+**Mätt** på 771 program och filer, kärnan med de tre reglerna avslagna mot med dem: 379 program uppackade med Sindri
+(CSDB:s Top200-spel och var tredje av Preservers diskspel, första programmet på disken; Onefile-top200, 13 av dem som
+de är; de 43 band som har Oceans laddare), de 388 filerna på Oceans band ensamma och de fyra exemplen. 715 lika och 56
+ändrade. Bara två block bytte plats: Dig Dug (`$0d2e` → `$0d21`, två gånger) och New 30 Years (borta, två gånger); i de
+andra 52 är blocken desamma, och 41 får de byte utanför blocket som körningen använde (1–2 860), 11 bara volymens rutin
+(se nedan). Alla 70 block i dem spelades i VICE med båda (22 M cykler till WAV, RMS per sekund): **15 spelar där de var
+tysta**, inget är sämre, 20 spelade och spelar, 35 är tysta med båda (mest ljudeffekter på några toner, och `JMP`-par
+inne i spelare som Hyper Sports `$2687`). De 15: Yie Ar Kung-Fu (tre gånger, RMS 3 800, som bandets fil), The Great
+Escape (två, 3 300), Dig Dug (två, 2 200), Hyper Sports `$2003` (tre: två bandfiler och det uppackade spelet, 2 260), The
+Tuneful Eight `$8100` (2 200), Castle Shadowgate `$1035` (3 300), Robot Not Human `$8d43` (750), Listen to Your Eyes
+`$b800` (90 → 2 160) och Arkanoid `$a5a5` (2 150).
+- **Volymens rutin** (ovan) var `lda #v / sta $d418 / jmp init`, så init fick volymen i A i stället för låten; nu
+  `pha / lda #v / sta $d418 / pla / jmp init`. Rutinen för byten utanför blocket gav först init det sista byte den
+  kopierat i A, och Yeti Mountain (`$1000`, som läser `$1480-$150c` förbi sitt block) tystnade med låt `$78`: den håller
+  nu A och X i sina egna `lda #`/`ldx #` och laddar dem före init.
+- **Tid:** lika (−1,7 % totalt, medianen −2 ms, var tionde mellan −77 och +58 ms, belastat med tio processer).
+
 **I DeepSID** (`electron/main/deepsid.ts`) går `.sid`-filen till sidans Load SID, och när den listats klickas dess rad. DeepSID
 hämtar sin mapplista med jQuery-anrop när sidan öppnas, och ett klick på en rad spelar `browser.songs[rad − subFolders]`.
 En mapplista som kommer fram efter att Load SID börjat sätter tillbaka mappens antal undermappar (160 i roten): klicket
@@ -940,7 +1065,25 @@ Referenser in i musiken som inte är init/play blir `music.location+$xx`. Använ
 - en spelare utan hopptabell (som Bomb Jacks): IRQ:n anropar play på `$1000`, och programmets rutiner på `$0900` och
   `$0920` startar två låtar (pekaren, flaggan som play läser, volymen). Blocket är play och låtarna, inte rutinerna;
   rutinen efter blocket spelar låt 0 och 1 ensam (låt 7 ger låt 0), `.sid`-filen har två låtar, och en byte under
-  KERNAL ger play genom `$01 = $35`. En rutin som bara startar fyra toner (en ljudeffekt) ger ingen spelare.
+  KERNAL ger play genom `$01 = $35`. En rutin som bara startar fyra toner (en ljudeffekt) ger ingen spelare;
+- en spelare som programmet anropar med ett kommando i A (som Rambos): rutinen på `$1000` hoppar genom en tabell, 0
+  spelar en bildruta, 1 stoppar, 2 och 3 startar en låt och 4 en ljudeffekt på tre toner. Play är A = 0, låtarna 2 och
+  3, inte effekten; rutinerna bredvid blocket spelar låt 0 och 1 ensamma (låt 7 ger låt 0), play anropar `$1000` med
+  `lda #0 / ldx #0 / ldy #0`, och `.sid`-filen har två låtar. Anropas den bara med 0, 1 och 4 hittas låtarna ändå (alla
+  tal körs); startar talen bara ljudeffekter, eller anropas den med färre än tre tal, är den ingen spelare;
+- en tabell med `JMP play` först och `JMP init` efter (Rambos laddningslåt), vars init inte sätter volymen: init
+  `$1003`, play `$1000`, och volymen som programmet sätter (`$0f` på `$080f`) sätts av en rutin bredvid blocket, så att
+  tonerna hörs (utan den: inga). Filen ensam (som från Explorer) får `$0f`;
+- en spelare vars låt ligger efter en av programmets rutiner (som Yie Ar Kung-Fus efter Sindri): `reads` har låtens
+  41 byte, och rutinen bredvid blocket kopierar dem (`ldx #41 / lda / sta $13ff,x / dex / bne`, `jmp $1000`) och spelar
+  41 toner ensam (utan den: inga). Korta följder lagras en och en, och en byte under KERNAL ger init och play med
+  `$01 = $35`; en spelare med låten i blocket har inga;
+- en spelare utan hopptabell vars play anropas från ett andra avbrott, som det första sätter med `ldx #<irq2 / ldy
+  #>irq2 / jmp setirq` och en rutin som lagrar dem i `$fffe`/`$ffff` (som Dig Dugs): spårningen hittar bara det första,
+  musiken hittas genom kedjan;
+- en rutin som ritar i ett teckenset under I/O-området (`sta $d040,y`, `sta $d2c5,y`, `sta $d400,y`–`sta $d407,y`):
+  ingen spelare; en spelare som också skriver en andra SID på `$d420`, eller SID:en genom `sta $d3fc,x`, är det; och
+  körningen räknar inga register eller toner för skrivningar till `$d420-$d7ff`.
 
 `test/sidplayer.test.ts` spelar en samplingsspelare vars init också startar ett rasteravbrott (en JAM utanför blocket):
 delarna på `$e000` och `$4000` hamnar rätt, NMI:n spelar, rasteravbrottet körs aldrig och skärmen säger *NO PLAY*, i

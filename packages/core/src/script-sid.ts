@@ -193,11 +193,14 @@ export function sidApi(data: ScriptSidData | null, ctx: { mem: Uint8Array; addr:
     const playable: Playable = { name: t.name, d };
     const routine = d.regs ? `${h(d.regs.at)} gives init ${(['x', 'y'] as const).filter(k => d.regs![k] != null).map(k => `${k.toUpperCase()} = ${h(d.regs![k]!, 2)}`).join(' and ')} as the program does, then jumps to ${h(d.regs.init)}`
       : d.songs ? `${h(d.songs.at)} writes what the program's routine for song A leaves for play (${d.songs.count} song${d.songs.count === 1 ? '' : 's'})`
+        : d.commands ? `${h(d.commands.at)} calls ${h(d.commands.routine)} with song A's command (${d.commands.numbers.map(v => h(v, 2)).join(', ')}), play ${h(d.play)} with the frame's (A = ${h(d.commands.frame, 2)})`
+        : d.volume ? `${h(d.volume.at)} sets the volume to ${h(d.volume.value, 2)} (the player never writes $d418), then jumps to ${h(d.volume.init)}`
+        : d.reads ? `${h(d.reads.at)} puts in place the ${d.reads.count} bytes outside the block the player reads, then calls ${h(d.reads.init)}`
         : d.wrapped ? `${h(d.wrapped.at)} calls init ${h(d.wrapped.init)} and leaves only the samples' interrupt on`
           : d.resume ? `${h(d.resume.at)} puts back the bytes the player reads outside the block` : null;
     const tune: Record<string, unknown> = {
       name: t.name, file: t.file, start: t.start, end: t.end, size: t.end - t.start, bytes: mem.slice(t.start, t.end), init: t.init, play: t.play,
-      song: d.song ?? 0, songs: Math.max(d.songs?.count ?? 0, (d.song ?? 0) + 1), samples: d.digi ? { nmi: d.digi.nmi, hz: d.digi.hz } : null, why: [...t.why], score: t.score,
+      song: d.song ?? 0, songs: Math.max(d.songs?.count ?? d.commands?.count ?? 0, (d.song ?? 0) + 1), samples: d.digi ? { nmi: d.digi.nmi, hz: d.digi.hz } : null, why: [...t.why], score: t.score,
       plays: { start: d.load, end: d.load + d.data.length, bytes: d.data.slice(), init: d.init, play: d.play, parts: (d.parts ?? []).map(p => ({ start: p.load, end: p.load + p.data.length, bytes: p.data.slice() })),
         routine, problem: d.problem ?? null, alone: d.alone ?? null },
       sid(o: { name?: unknown; author?: unknown; released?: unknown } = {}) {

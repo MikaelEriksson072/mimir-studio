@@ -48,6 +48,17 @@ const GAP = 0x800;
 const MAX_RESUME = 256;
 /** a player with no table: the program's routines run as its songs' init, those that write the most of what play reads */
 const SONG_TRIES = 24;
+/** a player the program calls with a command in A (5.8d): the numbers run as init, from 0 up to 8 past the highest the
+ *  program calls it with, at least this many and at most COMMANDS_MAX (none it is called with is that high) */
+const COMMANDS = 32, COMMANDS_MAX = 64;
+/** a player that plays with its init has at most this many bytes outside its block put in place (MusicInfo.reads) */
+const MAX_READS = 0x1000;
+/** interrupt handlers chained through a routine that sets the vector from the registers: rounds followed */
+const IRQ_CHAIN = 8;
+/** stores into the chips' mirrors that make code no player's (it writes RAM under the I/O area) */
+const MIRRORS = 2;
+/** a command that starts more notes than this in a minute starts a song; a sound effect's are fewer (Rambo's: 2 or 3) */
+const SONG_NOTES = 8;
 
 /** The code reachable from some addresses: the trace's instructions where it decoded them, the rest decoded here. */
 interface Reach {
@@ -65,8 +76,9 @@ interface Slot { at: Addr; to: Addr; jmp: boolean }
  *  IRQ calls play, `judged` when its code passed the tests (not only its run); `run`: the run that played (init and
  *  `play`), `resume` when it played without init, `empty` when its init does nothing (an rts where JMP init would be).
  *  A player with no table (5.8c) starts at its play routine, and `songs` are the program's routines that start its
- *  songs (`init` the first) */
-interface Cand { start: Addr; api: Addr[]; play: Addr; sub: Reach; regs: Set<Addr>; sidAt: Addr[]; score: number; why: string[]; hi: Addr; irq: boolean; judged: boolean; run?: PlayerRun; resume?: boolean; empty?: boolean; initRegs?: InitRegs; init?: Addr; songs?: Addr[] }
+ *  songs (`init` the first); one the program calls with a command in A (5.8d) starts at that routine, which plays with
+ *  `playRegs` and starts each song with `commands` (`initRegs` the first) */
+interface Cand { start: Addr; api: Addr[]; play: Addr; sub: Reach; regs: Set<Addr>; sidAt: Addr[]; score: number; why: string[]; hi: Addr; irq: boolean; judged: boolean; run?: PlayerRun; resume?: boolean; empty?: boolean; initRegs?: InitRegs; init?: Addr; songs?: Addr[]; playRegs?: InitRegs; commands?: InitRegs[] }
 /** what init is run as: the table's first entry, or a player with no table's first song routine */
 const initOf = (c: Cand): Addr => c.init ?? c.start;
 
@@ -284,16 +296,78 @@ export function detectMusic(ctx: MusicCtx): MusicInfo[] {
     return regs;
   };
 
-  // the code interrupts run: from the handlers the trace found and from the vectors in memory (a snapshot's live ones)
+  /** the code's stores (sta, stx, sty) that can only go into the VIC's mirrors ($d040-$d3ff), which no player writes:
+   *  code that does writes RAM under the I/O area (a charset there, New 30 Years Low Resolution's plotter: `sta $d040,y`,
+   *  `sta $d2c5,y`). An indexed store counts when every index keeps it there (a player writes `sta $d3fb,y` with Y from
+   *  5 up: the SID's registers). Not the SID's mirrors: a second SID is there ($d420, The Tuneful Eight's) */
+  const mirrorStores = (r: Reach) => {
+    let n = 0;
+    for (const pc of r.ins.keys()) {
+      const o = OPC[mem[pc]];
+      if (o.mn !== 'STA' && o.mn !== 'STX' && o.mn !== 'STY') continue;
+      const t = decode(mem, pc).target;
+      if (t != null && t >= 0xd040 && (o.mode === 'abx' || o.mode === 'aby' ? t + 0xff : t) < 0xd400) n++;
+    }
+    return n;
+  };
+
+  // the code interrupts run: from the handlers the trace found, from the vectors in memory (a snapshot's live ones), and
+  // from the handlers they chain to through a routine that stores the registers they load in the vector, which the
+  // trace does not follow (Dig Dug +6DH's raster splits: `lda #$ba / ldx #$59 / ldy #$42 / jmp $429f`, and $429f does
+  // `sta $d012 / stx $fffe / sty $ffff`: the handler at $4259, the one that calls play); `irqDecoded`: that code, decoded
+  // here
   let irqCode: Set<Addr> | null = null;
+  const irqDecoded = new Set<Addr>();
   const fromIrq = (from: Addr) => {
     if (!irqCode) {
       const handlers = [...entryKind].filter(([, k]) => k === 'irq' || k === 'nmi').map(([h]) => h);
       for (const v of [0x0314, 0x0318, 0xfffe, 0xfffa]) if (loaded(v) && loaded(v + 1)) handlers.push(word(mem, v));
       irqCode = new Set(reach(handlers, true).ins.keys());
+      const known = new Set(handlers);
+      for (let round = 0, more = chainedHandlers(irqCode).filter(h => !known.has(h)); more.length && round < IRQ_CHAIN; round++, more = chainedHandlers(irqCode).filter(h => !known.has(h))) {
+        for (const h of more) {
+          known.add(h);
+          for (const pc of reach([h]).ins.keys()) if (!irqCode.has(pc)) { irqCode.add(pc); irqDecoded.add(pc); }
+        }
+      }
     }
     return irqCode.has(from);
   };
+  /** The handlers interrupt code sets through a routine it jumps to (or calls) with the registers loaded: the JMP or JSR's
+   *  A, X and Y (constants right before it, regsAtCall), then the routine's straight code from its target, which stores
+   *  them in an interrupt vector's two bytes ($fffe/$ffff, $0314/$0315, the NMI's). Loaded handlers only. */
+  function chainedHandlers(code: Set<Addr>): Addr[] {
+    const out = new Set<Addr>();
+    const vectorAt = new Map<Addr, number>([[0xfffe, 0], [0xffff, 1], [0x0314, 0], [0x0315, 1], [0xfffa, 0], [0xfffb, 1], [0x0318, 0], [0x0319, 1]]);
+    for (const pc of code) {
+      const o = OPC[mem[pc]];
+      if ((o.flow !== 'jmp' && o.flow !== 'jsr') || o.mode !== 'abs') continue;
+      const g = regsAtCall({ mem, insLen, xrefs, loaded, owner }, pc);
+      if (!g) continue;
+      const r: Record<'a' | 'x' | 'y', number | null> = { a: g.a ?? null, x: g.x ?? null, y: g.y ?? null };
+      const got = new Map<Addr, number>();
+      for (let p = word(mem, pc + 1), k = 0; k < 8 && loaded(p); k++) {
+        const q = OPC[mem[p]], v = mem[p + 1];
+        if (q.flow !== 'seq') break;
+        if (q.mode === 'imm' && (q.mn === 'LDA' || q.mn === 'LDX' || q.mn === 'LDY')) r[q.mn[2].toLowerCase() as 'a' | 'x' | 'y'] = v;
+        else if ((q.mn === 'STA' || q.mn === 'STX' || q.mn === 'STY') && (q.mode === 'abs' || q.mode === 'zp')) {
+          const t = decode(mem, p).target!, val = r[q.mn[2].toLowerCase() as 'a' | 'x' | 'y'];
+          if (vectorAt.has(t) && val != null) got.set(t, val);
+        } else if (q.mn === 'TAX') r.x = r.a; else if (q.mn === 'TAY') r.y = r.a; else if (q.mn === 'TXA') r.a = r.x; else if (q.mn === 'TYA') r.a = r.y;
+        else {
+          if (SETS_A.has(q.mn) || q.mode === 'acc') r.a = null;
+          if (SETS_X.has(q.mn) || q.mn === 'INX' || q.mn === 'DEX') r.x = null;
+          if (SETS_Y.has(q.mn) || q.mn === 'INY' || q.mn === 'DEY') r.y = null;
+        }
+        p += q.len;
+      }
+      for (const lo of [0xfffe, 0x0314, 0xfffa, 0x0318]) {
+        const h = got.get(lo), hb = got.get(lo + 1);
+        if (h != null && hb != null && loaded(h | (hb << 8))) out.add(h | (hb << 8));
+      }
+    }
+    return [...out];
+  }
   // JSR and JMP instructions anywhere in memory by target, the ones the trace never decoded too
   let raw: Map<Addr, Addr[]> | null = null;
   const rawRefs = (t: Addr) => {
@@ -339,13 +413,13 @@ export function detectMusic(ctx: MusicCtx): MusicInfo[] {
     songTry: { frames: TRY_FRAMES, loaded, state: true },
     songLong: { frames: LONG_FRAMES, settle: SETTLE, loaded, state: true },
   };
-  const runOf = (init: Addr, play: Addr, kind: Kind, regs?: InitRegs): PlayerRun => {
+  const runOf = (init: Addr, play: Addr, kind: Kind, regs?: InitRegs, playRegs?: InitRegs): PlayerRun => {
     // (a run without init gives init nothing)
-    const g = KIND[kind].noInit ? undefined : regs;
-    const m = memory(), k = `${key}:${init}:${play}:${kind}${g ? `:${g.a ?? '-'},${g.x ?? '-'},${g.y ?? '-'}` : ''}`;
+    const g = KIND[kind].noInit ? undefined : regs, p = playRegs;
+    const m = memory(), k = `${key}:${init}:${play}:${kind}${g ? `:${g.a ?? '-'},${g.x ?? '-'},${g.y ?? '-'}` : ''}${p ? `/${p.a ?? '-'},${p.x ?? '-'},${p.y ?? '-'}` : ''}`;
     let r = RUNS.get(k) ?? VERDICTS.get(k);
     if (r) { const c = RUNS.has(k) ? RUNS : VERDICTS; c.delete(k); c.set(k, r); return r; }
-    r = runPlayer(m, { init, play, ...KIND[kind], ...(g ? { regs: g } : {}) });
+    r = runPlayer(m, { init, play, ...KIND[kind], ...(g ? { regs: g } : {}), ...(p ? { playRegs: p } : {}) });
     // a run that played nothing keeps only its verdict, and so does a minute's (only how much it played is asked)
     if (plays(r) && kind !== 'minute' && kind !== 'resumeMinute') keep(RUNS, k, r, RUNS_KEPT); else keep(VERDICTS, k, { ...r, used: EMPTY, state: undefined }, VERDICTS_KEPT);
     return r;
@@ -427,9 +501,11 @@ export function detectMusic(ctx: MusicCtx): MusicInfo[] {
       return (callRegs = [...sets.values()].sort((u, v) => n(v) - n(u)).slice(0, 4));
     };
 
-    // run it when its code writes the SID: each entry after init as play, the one that plays best
+    // run it when its code writes the SID (and no chip's mirrors: that is RAM under the I/O area): each entry after init
+    // as play, the one that plays best
     let ran: { slot: Slot; run: PlayerRun; regs?: InitRegs } | null = null;
-    if (slots.length > 1 && reaches.some(reachWritesSid)) {
+    const mirrors = reaches.some(r => mirrorStores(r) >= MIRRORS);
+    if (slots.length > 1 && reaches.some(reachWritesSid) && !mirrors) {
       for (const s of slots.slice(1)) {
         // a tune can start quietly: one whose init and play return and write the SID as music does (8 registers) but
         // that do not play yet are heard for a minute
@@ -449,6 +525,18 @@ export function detectMusic(ctx: MusicCtx): MusicInfo[] {
         if (plays(r) && (!ran || better(r, ran.run))) ran = { slot: s, run: r, ...(regs ? { regs } : {}) };
         // init did not return: no entry after it plays
         if (!returns) break;
+      }
+    }
+    // JMP play first, JMP init after it (Martin Galway's loading tunes on Ocean's tapes: JMP play / JMP init / JMP a
+    // test of whether the tune still plays, Rambo's at $2000): when no entry after the first plays, each JMP after it as
+    // init and the first as play; not one whose code the first's reaches (an init that calls play: each call of it plays
+    // a frame too)
+    let initSlot: Slot | null = null;
+    if (!ran && !empty && slots.length > 1 && reaches.some(reachWritesSid) && !mirrors) {
+      for (const s of slots.slice(1)) {
+        if (!s.jmp || reaches[0].ins.has(s.at) || reaches[0].ins.has(s.to)) continue;
+        const r = runOf(s.at, a, 'try');
+        if (plays(r) && (!ran || better(r, ran.run))) { ran = { slot: slots[0], run: r }; initSlot = s; }
       }
     }
 
@@ -475,7 +563,7 @@ export function detectMusic(ctx: MusicCtx): MusicInfo[] {
       if (!play.jmp && best.regs === 0) return null;
 
       const sub = reach(live.filter(s => s.jmp || s === play).map(s => s.to));
-      if (sub.ins.size < 4 || sub.bad > 2 || sub.illegal * 8 > sub.ins.size) return null;
+      if (sub.ins.size < 4 || sub.bad > 2 || sub.illegal * 8 > sub.ins.size || mirrors || mirrorStores(sub) >= MIRRORS) return null;
       let away = 0;
       for (const pc of sub.ins.keys()) if (pc < a - BEFORE || pc >= a + SPAN) away++;
       if (away > 16) return null;
@@ -525,7 +613,7 @@ export function detectMusic(ctx: MusicCtx): MusicInfo[] {
     })();
 
     // the entry the IRQ calls is play when it plays too: the run's best can be a part of the play routine
-    if (ran && judged?.irq && ran.slot.at !== judged.play) {
+    if (ran && !initSlot && judged?.irq && ran.slot.at !== judged.play) {
       const g = ran.regs, r = runOf(a, judged.play, 'try', g);
       ran = plays(r) ? { slot: slots.find(s => s.at === judged.play)!, run: r, ...(g ? { regs: g } : {}) } : null;
     }
@@ -549,9 +637,14 @@ export function detectMusic(ctx: MusicCtx): MusicInfo[] {
         if (irq) why.push('play called from the IRQ');
         c = { start: a, api: entries.map(s => s.at), play, sub, regs, sidAt: [...sub.ins.keys()].filter(isSidWrite), score, why, hi, irq, judged: false, ...(empty ? { empty: true } : {}) };
       } else if (c.play !== play) {
-        c.why.push(`play at ${$4(play)}, not ${$4(c.play)}: that is the one that plays`);
+        if (!initSlot) c.why.push(`play at ${$4(play)}, not ${$4(c.play)}: that is the one that plays`);
         c.play = play;
         if (!c.api.includes(play)) c.api.push(play);
+      }
+      if (initSlot) {
+        c.init = initSlot.at;
+        if (!c.api.includes(initSlot.at)) c.api.push(initSlot.at);
+        c.why[0] = `JMP play / JMP init table (init at +${initSlot.at - a})`;
       }
       c.score += 4;
       c.run = r;
@@ -564,14 +657,16 @@ export function detectMusic(ctx: MusicCtx): MusicInfo[] {
   }
   // players with no jump table (5.8c): the IRQ calls play, the program's own routines start the songs
   if (S.detectMusic) cands.push(...calledPlayers());
+  // players the program calls with a command in A (5.8d): one number plays a frame, others start the songs
+  if (S.detectMusic) cands.push(...commandPlayers());
   /** What the run says about a player found (the tables that become blocks only: a snapshot's costs two minutes of
    *  play). In a snapshot the player ran before: when it plays far more on from where it was than init starts it
    *  again (init no longer does, say, as a player whose code changed itself), it plays on without init. A player
    *  whose songs the program's routines start plays from what they leave. */
   const settle = (c: Cand) => {
     const a = c.start, init = initOf(c);
-    const withInit = c.run ?? runOf(init, c.play, 'try', c.initRegs);
-    const goesOn = !c.songs && memory() && snapshot && plays(runOf(a, c.play, 'resume')) ? runOf(a, c.play, 'resumeMinute') : null;
+    const withInit = c.run ?? runOf(init, c.play, 'try', c.initRegs, c.playRegs);
+    const goesOn = !c.songs && !c.commands && memory() && snapshot && plays(runOf(a, c.play, 'resume')) ? runOf(a, c.play, 'resumeMinute') : null;
     const minute = goesOn ? runOf(a, c.play, 'minute', c.initRegs) : null;
     if (goesOn && minute && plays(goesOn) && (!plays(minute) || (minute.notes < STUCK && minute.notes * 4 < goesOn.notes))) {
       c.run = goesOn; c.resume = true;
@@ -586,7 +681,7 @@ export function detectMusic(ctx: MusicCtx): MusicInfo[] {
   const opens = (b: Cand) => { for (const pc of b.sub.ins.keys()) if (pc < b.start) return false; return true; };
   // players that play are compared over a minute: a part of one can start a few notes and stop, a tune start quietly
   const heard = new Map<Cand, number>();
-  const minute = (c: Cand) => { let v = heard.get(c); if (v == null) heard.set(c, v = musical(runOf(initOf(c), c.play, c.resume ? 'resumeMinute' : 'minute', c.initRegs))); return v; };
+  const minute = (c: Cand) => { let v = heard.get(c); if (v == null) heard.set(c, v = musical(runOf(initOf(c), c.play, c.resume ? 'resumeMinute' : 'minute', c.initRegs, c.playRegs))); return v; };
   /** the run of a table that starts its player's code runs nothing in the bytes before it (where code can be: BEFORE) */
   const runOpens = (c: Cand) => {
     if (!c.run) return true;
@@ -596,7 +691,7 @@ export function detectMusic(ctx: MusicCtx): MusicInfo[] {
   const clientOf = (a: Cand, b: Cand) => {
     // (a caller starts the player it calls, which an init that does nothing does not: a table it runs through is a JMP
     // in its own play code, followed by more of it; nor does a player with no table, which the IRQ calls itself)
-    if (a.empty || a.songs || (b.start >= a.start && b.start < a.start + 3 * a.api.length)) return false;
+    if (a.empty || a.songs || a.commands || (b.start >= a.start && b.start < a.start + 3 * a.api.length)) return false;
     // runs: a plays through b when its run ran b's entries, b plays as much on its own (over a minute) and never runs
     // a's table, and b's table starts its code (a part of a player, which the player's own flow runs through, has code
     // before it). A player that plays more than the inner routine it calls is no caller of it
@@ -628,7 +723,9 @@ export function detectMusic(ctx: MusicCtx): MusicInfo[] {
   // into one, is not a player
   const starts = new Set(players.map(c => c.start));
   // a table that plays only as a part of a player (its run runs code before it) comes after the ones that play on their own
-  const rank = (c: Cand) => (c.irq ? 2 : 0) + (c.run && runOpens(c) ? 1 : 0);
+  // (one the program calls with a command, whose songs its runs found, comes first: an IRQ reaches a JMP pair inside its
+  // play code, Rambo's $8d7f after Sindri ran it, whose play is one voice's routine)
+  const rank = (c: Cand) => (c.commands ? 3 : (c.irq ? 2 : 0) + (c.run && runOpens(c) ? 1 : 0));
   const order = [...players].sort((x, y) => rank(y) - rank(x) || (y.run && x.run ? minute(y) - minute(x) : 0) || y.score - x.score || x.start - y.start);
   for (const c of order) {
     const a = c.start;
@@ -649,17 +746,23 @@ export function detectMusic(ctx: MusicCtx): MusicInfo[] {
     }
     // a player that plays: the bytes its run used (over three minutes of the song) are the block's too, before the
     // table and after the code, up to other code the run did not run, another player or other files' bytes
-    let s = a, resume: [Addr, number][] | undefined, run: PlayerRun | undefined;
+    let s = a, resume: [Addr, number][] | undefined, run: PlayerRun | undefined, reads: [Addr, number][] | undefined;
     // (a player with no table: each song's run, and what play ran and read in them together, its variables the song's
     // routine wrote too; not what the routines ran, the program's code, whose bytes the songs' init puts in place)
     const songRuns = c.songs?.map(x => { const r = runOf(x, c.play, 'songLong'); return plays(r) && r.state ? r : runOf(x, c.play, 'songTry'); });
+    // (a player the program calls with a command: each song's run, the bytes they used together; the first song's for
+    // three minutes, the others' for one)
+    const commandRuns = c.commands?.map((g, k) => runOf(a, c.play, k ? 'quiet' : 'long', g, c.playRegs));
     if (c.run) {
-      run = songRuns ? songRuns[0] : runOf(a, c.play, c.resume ? 'resumeLong' : 'long', c.initRegs);
+      run = songRuns ? songRuns[0] : commandRuns ? commandRuns[0] : runOf(initOf(c), c.play, c.resume ? 'resumeLong' : 'long', c.initRegs, c.playRegs);
       if (!plays(run)) run = c.run;
       let u = run.used;
       if (songRuns) {
         u = new Uint8Array(0x10000);
         for (const { state: st } of songRuns) if (st) for (let p = 0; p < 0x10000; p++) u[p] |= (st.ran[p] ? USED_RUN : 0) | (st.read[p] ? USED_READ : 0);
+      } else if (commandRuns) {
+        u = new Uint8Array(0x10000);
+        for (const r of commandRuns) if (plays(r)) for (let p = 0; p < 0x10000; p++) u[p] |= r.used[p];
       }
       const other = (p: Addr) => !loaded(p) || owner[p] !== owner[a] || (p >= 0xd000 && p < 0xe000 && !u[p])
         || music.some(m => p >= m.start && p < m.end) || (starts.has(p) && p !== a)
@@ -688,6 +791,24 @@ export function detectMusic(ctx: MusicCtx): MusicInfo[] {
           // and the SID as the snapshot left it: a player that sets the volume and the filter only in init needs them
           resume = sidState ? [...st, ...[...sidState].map((v, r): [Addr, number] => [0xd400 + r, v])] : st;
         } else c.why.push(`it reads ${st.length} bytes outside the block, too many to play it on from the snapshot`);
+      } else if (!songRuns) {
+        // a player that plays with its init: the bytes outside the block its run used before it wrote them, as the
+        // program has them (song data past the program's own code, a table, a routine of the program's it calls),
+        // which an init next to the block puts in place (a player with no table has them in its songs' state). Not
+        // the stack, the vectors the player's PRG uses, the I/O area or bytes no file loads (the run read 0 there)
+        const m = memory(), out: Addr[] = [];
+        for (let p = 2; p < 0xfffa; p++) {
+          if (!u[p] || (p >= s && p < e) || !loaded(p) || (p >= 0x0100 && p < 0x0200) || (p >= 0x0314 && p < 0x031a) || (p >= 0xd000 && p < 0xe000)) continue;
+          out.push(p);
+        }
+        if (out.length > MAX_READS) c.why.push(`its run uses ${out.length} bytes outside the block, too many to put in place: the block plays only in the program`);
+        else if (out.length) {
+          reads = out.map((p): [Addr, number] => [p, m[p]]);
+          const runs: [Addr, Addr][] = [];
+          for (const p of out) { const l = runs[runs.length - 1]; if (l && l[1] === p) l[1] = p + 1; else runs.push([p, p + 1]); }
+          const shown = runs.slice(0, 4).map(([x, y]) => (y - x > 1 ? `${$4(x)}-${$4(y - 1)}` : $4(x))).join(', ') + (runs.length > 4 ? `, … (${runs.length} runs)` : '');
+          c.why.push(`its run uses ${out.length} byte${out.length === 1 ? '' : 's'} outside the block (${shown}), which an init next to the block puts in place first`);
+        }
       }
     }
     // a player with no table: what each song's routine leaves for play (the bytes it wrote that play read, the SID
@@ -714,12 +835,23 @@ export function detectMusic(ctx: MusicCtx): MusicInfo[] {
       const t = put.get(x);
       if (t != null) c.why.push(`the program writes JMP ${$4(t)} at ${$4(x)} before it calls it: ${x === a ? 'init' : 'play'} is ${$4(t)}`);
     }
+    // a player that never writes the volume plays as loud as the program set the SID: what the program stores in $d418
+    // (the value it stores most), else $0f, set by an init next to the block (Rambo's loading tune: its boot sets $0f)
+    let volume: number | undefined;
+    if (run && plays(run) && !(run.mask & (1 << 0x18)) && !c.resume) {
+      const v = programVolume();
+      volume = v?.v ?? 0x0f;
+      c.why.push(v ? `it never writes the volume ($d418): the program sets it to $${volume.toString(16).padStart(2, '0')} at ${$4(v.pc)}, which an init next to the block does first`
+        : 'it never writes the volume ($d418), which the program sets somewhere else: an init next to the block sets it to $0f first');
+    }
     music.push({
       start: s, end: e, init: entryOf(initOf(c)), play: entryOf(c.play), sidRegs: run ? run.regs : c.regs.size, score: c.score, why: c.why, file: owner[a],
       ...(run ? { run: { regs: run.regs, notes: run.notes, seconds: Math.round(run.played / 50) } } : {}), ...(resume ? { resume } : {}),
-      // (a player that plays on without init is given nothing)
-      ...(c.initRegs && !c.resume ? { initRegs: c.initRegs } : {}),
+      // (a player that plays on without init is given nothing; one the program calls with a command, its commands)
+      ...(c.initRegs && !c.resume && !c.commands ? { initRegs: c.initRegs } : {}),
       ...(songs ? { songs } : {}),
+      ...(c.commands ? { commands: { play: c.playRegs!, songs: c.commands } } : {}),
+      ...(volume != null ? { volume } : {}), ...(reads ? { reads } : {}),
     });
   }
   if (S.detectMusic) samplePlayers();
@@ -750,9 +882,10 @@ export function detectMusic(ctx: MusicCtx): MusicInfo[] {
     for (const pc of irq) {
       if (mem[pc] !== 0x20) continue;
       const t = word(mem, pc + 1);
-      if (taken.has(t) || found.some(x => x.t === t) || !loaded(t) || !insLen[t] || cands.some(c => c.sub.ins.has(t))) continue;
+      // (a routine the trace did not decode only from a handler it did not find, which this decoded: Dig Dug's $0d21)
+      if (taken.has(t) || found.some(x => x.t === t) || !loaded(t) || (!insLen[t] && !irqDecoded.has(pc)) || cands.some(c => c.sub.ins.has(t))) continue;
       const r = reachOf(t);
-      if (r.bad > 2 || r.illegal * 8 > r.ins.size) continue;
+      if (r.bad > 2 || r.illegal * 8 > r.ins.size || mirrorStores(r) >= MIRRORS) continue;
       const regs = sidRegs(r);
       if (regs.size < 8) continue;
       let away = 0, calls = false;
@@ -827,6 +960,96 @@ export function detectMusic(ctx: MusicCtx): MusicInfo[] {
         songs.length === 1 ? `the program starts its song with the routine at ${$4(first.e)}, which sets ${left(first).length} bytes play reads`
           : `the program starts its ${songs.length} songs with routines of its own (${songs.map(x => $4(x.e)).join(', ')}), which set the bytes play reads`];
       out.push({ start: t, init: first.e, api: [t], play: t, sub, regs, sidAt: [...sub.ins.keys()].filter(isSidWrite), score: 9, why, hi, irq: true, judged: true, run: first.r, songs: songs.map(x => x.e) });
+    }
+    return out;
+  }
+
+  /** what the program stores in the volume register ($d418, with constants the trace followed): the value it stores
+   *  most often whose volume is not 0, and the first store of it */
+  function programVolume(): { v: number; pc: Addr } | null {
+    const by = new Map<number, { n: number; pc: Addr }>();
+    for (const w of ctx.ev?.writes ?? []) {
+      if (w.dest !== 0xd418 || w.v == null || !(w.v & 0x0f)) continue;
+      const e = by.get(w.v);
+      if (e) e.n++; else by.set(w.v, { n: 1, pc: w.pc });
+    }
+    let best: { v: number; pc: Addr } | null = null, n = 0;
+    for (const [v, e] of by) if (e.n > n) { best = { v, pc: e.pc }; n = e.n; }
+    return best;
+  }
+
+  /* 5.8d Players the program calls with a command in A. The program calls one routine with a number in A: one number
+   * plays a frame, the others start a song or a sound effect, stop the music or set the volume. Martin Galway's player
+   * in Ocean's games jumps through a table by A: Rambo (1985) calls `lda #3 / jsr $8100` for its title tune and
+   * `lda #0 / jsr $8100` once a frame to play it, and `lda #$19 / ldx #$0f / jsr $8100` sets the volume. A routine the
+   * program calls with three numbers or more in A (where the code right before each call loads them), whose code writes
+   * 8 SID registers or more, is run with each number from 0 up as init (COMMANDS: the program can start a song in
+   * another file) and with one of the numbers the program calls it with as play, the one it calls it with most first:
+   * play is the first with which a number starts a song, a minute of more notes than a sound effect's (SONG_NOTES), one
+   * of them a song's (STUCK), and with which play alone (its own number as init) plays nothing. */
+  function commandPlayers(): Cand[] {
+    // the tables found (their entries, where their JMPs go) are players already
+    const taken = new Set<Addr>();
+    for (const c of cands) for (const e of c.api) { taken.add(e); if (mem[e] === 0x4c) taken.add(word(mem, e + 1)); }
+    // the calls with a number in A, by the routine called: the trace's (JSR, and JMP as a call's last instruction), and
+    // the JSRs and JMPs it did not decode; per number how many and what X and Y hold at the first
+    const byTarget = new Map<Addr, Map<number, { n: number; g: InitRegs }>>();
+    const at = (t: Addr, from: Addr) => {
+      const g = regsAtCall({ mem, insLen, xrefs, loaded, owner }, from);
+      if (g?.a == null) return;
+      let e = byTarget.get(t);
+      if (!e) byTarget.set(t, e = new Map());
+      const k = e.get(g.a);
+      if (k) k.n++; else e.set(g.a, { n: 1, g });
+    };
+    for (const [t, xs] of xrefs) for (const x of xs) if (x.kind === 'call' || x.kind === 'jump') at(t, x.from);
+    rawRefs(-1);
+    for (const [t, ps] of raw!) for (const p of ps) if (!insLen[p]) at(t, p);
+    const out: Cand[] = [];
+    for (const [t, byA] of byTarget) {
+      if (byA.size < 3 || taken.has(t) || !loaded(t) || cands.some(c => c.sub.ins.has(t)) || out.some(c => c.sub.ins.has(t))) continue;
+      const sub = reachOf(t);
+      if (sub.bad > 2 || sub.illegal * 8 > sub.ins.size || mirrorStores(sub) >= MIRRORS) continue;
+      const regs = sidRegs(sub);
+      if (regs.size < 8) continue;
+      let away = 0;
+      for (const p of sub.ins.keys()) if (p < t - BEFORE || p >= t + SPAN) away++;
+      if (away > 16) continue;
+      const numbers = [...byA].sort((x, y) => y[1].n - x[1].n || x[0] - y[0]);
+      // (the numbers index the routine's table: a number past COMMANDS_MAX is something else, a character or a
+      // position)
+      if (numbers.some(([a]) => a >= COMMANDS_MAX)) continue;
+      const top = Math.min(COMMANDS_MAX - 1, Math.max(COMMANDS - 1, numbers.reduce((m, [a]) => Math.max(m, a), 0) + 8));
+      const given = (a: number): InitRegs => { const g = byA.get(a)?.g; return g ? { ...g } : { a }; };
+      let found: { play: InitRegs; songs: { g: InitRegs; r: PlayerRun; notes: number }[] } | null = null;
+      for (const [pa] of numbers.slice(0, 3)) {
+        const play = given(pa);
+        // (play alone plays nothing: a routine called each frame that starts a sound itself is no player's)
+        if (plays(runOf(t, t, 'try', play, play))) continue;
+        const songs: { g: InitRegs; r: PlayerRun; notes: number }[] = [];
+        for (let k = 0; k <= top; k++) {
+          if (k === pa) continue;
+          const g = given(k), r = runOf(t, t, 'try', g, play);
+          if (!plays(r)) continue;
+          // (more notes than that in 3 s is a song: the minute is run for the others only)
+          const notes = r.notes > SONG_NOTES ? r.notes : runOf(t, t, 'minute', g, play).notes;
+          if (notes > SONG_NOTES) songs.push({ g, r, notes });
+        }
+        // one song plays on (the one with the most notes in 3 s, for a minute when it has fewer than STUCK in them)
+        const most = songs.reduce<typeof songs[number] | null>((x, s) => (!x || s.r.notes > x.r.notes ? s : x), null);
+        if (most && (most.notes >= STUCK || runOf(t, t, 'minute', most.g, play).notes >= STUCK)) { found = { play, songs }; break; }
+      }
+      if (!found) continue;
+      const calls = numbers.reduce((n, [, x]) => n + x.n, 0);
+      const hx = (v: number) => `$${v.toString(16).padStart(2, '0')}`;
+      const why = [`no jump table: the program calls ${$4(t)} with a command in A (${byA.size} numbers, ${calls} calls)`,
+        `A = ${hx(found.play.a!)} plays a frame${found.play.at != null ? ` (as at ${$4(found.play.at)})` : ''}`,
+        `${found.songs.length === 1 ? 'one song' : `${found.songs.length} songs`}: A = ${found.songs.map(s => hx(s.g.a!)).join(', ')}`];
+      let hi = t + 1;
+      for (const [p, len] of sub.ins) if (p >= t - BEFORE && p < t + SPAN) hi = Math.max(hi, p + len);
+      const first = found.songs[0];
+      out.push({ start: t, init: t, api: [t], play: t, sub, regs, sidAt: [...sub.ins.keys()].filter(isSidWrite), score: 9, why, hi, irq: false, judged: true,
+        run: first.r, initRegs: first.g, playRegs: found.play, commands: found.songs.map(s => s.g) });
     }
     return out;
   }

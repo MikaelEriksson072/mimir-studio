@@ -5256,6 +5256,51 @@ test('with DeepSID chosen in Settings, a music block plays there: its .sid goes 
   for (const d of readdirSync(tmpdir()).filter(x => x.startsWith('mimir-deepsid-'))) rmSync(join(tmpdir(), d), { recursive: true, force: true });
 });
 
+test('a player the program calls with a command in A, and a tune with JMP play first that never sets the volume, play in VICE as the program calls them (Rambo\'s)', async ({ app, page }) => {
+  // fixtures/prg/command-tune.prg (packages/core/test/music.test.ts): $1000 jumps through a table by A (0 plays a frame,
+  // 2 and 3 start songs, 4 a sound effect); $3000 is JMP play / JMP init / JMP busy, and the program sets the volume
+  const standIn = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'where.exe');
+  test.skip(!existsSync(standIn), 'needs where.exe');
+  await waitForListing(page);
+  await stubDialogs(app, { open: [join(repoDir, 'fixtures/prg/command-tune.prg')] });
+  await fromFileMenu(page, 'Open PRG files…');
+  await expect(toast(page, 'Loaded command-tune.prg at $0801')).toBeVisible();
+  await waitForListing(page);
+  await page.evaluate(v => (window as unknown as { kr: { setSettings(p: object): Promise<unknown> } }).kr.setSettings({ vicePath: v }), standIn);
+  const insp = page.locator('aside.insp-col');
+  const newest = (file: string) => readdirSync(tmpdir()).filter(d => d.startsWith('mimir-play-')).map(d => join(tmpdir(), d)).filter(d => existsSync(join(d, file)))
+    .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0];
+
+  await test.step('the inspector says how the program calls the first, and VICE plays it so', async () => {
+    await listing(page).click();
+    await goTo(page, '1000');
+    await expect(statusBar(page)).toContainText('$1000 · Music (SID)');
+    await expect(insp).toContainText('the program calls it with a command in A: A = $00 plays a frame, 2 songs ($02 $03); Mimir calls it so');
+    await insp.getByRole('button', { name: 'Play in VICE' }).click();
+    await expect(toast(page, 'VICE plays music_1000 ($1000-$1187): $1188 calls $1000 with song $00\'s command (A = $02, 2 songs: $02 $03), then $11a4 calls it with A = $00 each frame, as the program does. Keys 1-2 start songs $00-$01')).toBeVisible();
+    // the block from $0c00 in the PRG, the routines right after it: init's table of commands, play's lda #0 / jmp $1000
+    const dir = newest('music_1000.prg'), prg = readFileSync(join(dir, 'music_1000.prg'));
+    const at = 2 + 0x0c00 - 0x0801 + 0x188;
+    expect([...prg.subarray(at, at + 7)]).toEqual([0xc9, 0x02, 0x90, 0x02, 0xa9, 0x00, 0xaa]);
+    expect([...prg.subarray(at + 22, at + 24)]).toEqual([0x02, 0x03]);
+    expect([...prg.subarray(at + 0x1c, at + 0x25)]).toEqual([0xa9, 0x00, 0xa2, 0x00, 0xa0, 0x00, 0x4c, 0x00, 0x10]);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  await test.step('the second gets the volume the program sets, before its init at $3003', async () => {
+    await goTo(page, '3000');
+    await expect(statusBar(page)).toContainText('$3000 · Music (SID)');
+    await expect(insp).toContainText('it never writes $d418: Mimir sets it to $0f before init, as the program does');
+    await insp.getByRole('button', { name: 'Play in VICE' }).click();
+    await expect(toast(page, 'VICE plays music_3000 ($3000-$315c): init $3003 with song $00, then play $3000 each frame; $315d sets the volume to $0f first (the player never writes $d418). Keys 1-9 and 0 start it again with songs $00-$09')).toBeVisible();
+    const dir = newest('music_3000.prg'), prg = readFileSync(join(dir, 'music_3000.prg'));
+    const at = 2 + 0x0c00 - 0x0801 + 0x15d;
+    // (pha / lda #$0f / sta $d418 / pla / jmp $3003: init gets the song in A)
+    expect([...prg.subarray(at, at + 10)]).toEqual([0x48, 0xa9, 0x0f, 0x8d, 0x18, 0xd4, 0x68, 0x4c, 0x03, 0x30]);
+    rmSync(dir, { recursive: true, force: true });
+  });
+});
+
 test('a sample player (a digi) is found, and plays in VICE with its samples and in DeepSID as an RSID', async ({ app, page }) => {
   // fixtures/prg/sample-demo.prg (packages/core/test/music.test.ts), as Voodoo People's: `jsr $0814` copies an NMI to
   // $0080, points $fffa at it and starts CIA 2's timer; the NMI writes the samples at $4000-$5fff to the pulse width

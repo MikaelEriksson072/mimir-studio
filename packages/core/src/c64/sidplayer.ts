@@ -313,7 +313,23 @@ export interface MusicPlayData {
    *  routines, in the program. `play`: the player's play, when what it reads outside the block is under a ROM: `play`
    *  above is then a routine after init that calls it with $01 = $35 */
   songs?: { at: Addr; bytes: number; count: number; from: Addr[]; play?: Addr };
+  /** a player the program calls with a command in A (MusicInfo.commands, Rambo's): init is a routine put next to the
+   *  block that calls `routine` with song A's command in A, X and Y (song 0 for a number past the last), play one
+   *  after it that calls it with the frame's (`frame`, as A) */
+  commands?: { at: Addr; bytes: number; count: number; routine: Addr; frame: number; numbers: number[] };
+  /** a player that never writes the volume (MusicInfo.volume): init is a routine put next to the block that sets $d418
+   *  to `value` and jumps to `init` */
+  volume?: { at: Addr; bytes: number; value: number; init: Addr };
+  /** a player that reads bytes outside the block (MusicInfo.reads): init is a routine put next to the block, with their
+   *  values after it, that puts the `count` bytes in place (`ranges`, which `busy` has too) and calls `init`; with some
+   *  under BASIC or the KERNAL, `play` is a routine after it that calls the player's (`play` here) with $01 = $35, and
+   *  init runs so too */
+  reads?: { at: Addr; bytes: number; count: number; ranges: [Addr, Addr][]; init: Addr; play?: Addr };
 }
+
+/** what more musicPlayData is given (MusicInfo's): a player the program calls with a command, the volume the program
+ *  sets, the bytes outside the block the player reads */
+export interface MusicPlayMore { commands?: { play: InitRegs; songs: InitRegs[] }; volume?: number; reads?: [Addr, number][] }
 
 /** what a sample player gives musicPlayData: its run's findings and the bytes of its parts */
 export interface MusicPlayDigi extends Pick<DigiInfo, 'nmi' | 'hz' | 'wrote'>, Partial<Pick<DigiInfo, 'latch' | 'loop' | 'timer' | 'irq'>> {
@@ -328,19 +344,118 @@ export interface MusicPlayDigi extends Pick<DigiInfo, 'nmi' | 'hz' | 'wrote'>, P
  * one whose init does not return plays from what init left (`resume`, then its timer started again). A player the
  * program gives registers (`MusicInfo.initRegs`) gets them: the first song in A, and X and Y through a routine put
  * next to the block as init (`regs`). A player whose songs the program's own routines start (`MusicInfo.songs`) has
- * a routine next to the block as init that writes what song A's routine leaves for play (`songs`).
+ * a routine next to the block as init that writes what song A's routine leaves for play (`songs`). One the program
+ * calls with a command in A (`more.commands`) has routines next to the block as init and play that call it with the
+ * song's command and the frame's (`commands`); one that never writes the volume (`more.volume`) an init before the
+ * others that sets it (`volume`).
  * The export's .sid file is the block's bytes alone (render/kick.ts).
  */
-export function musicPlayData(block: Uint8Array, load: Addr, init: Addr, play: Addr, resume?: [Addr, number][], digi?: MusicPlayDigi, regs?: InitRegs, songs?: MusicSong[]): MusicPlayData {
-  const avoid: [Addr, Addr][] = digi ? [...digi.parts.map((p): [Addr, Addr] => [p.load, p.load + p.data.length]), ...digi.wrote] : [];
-  if (songs?.length && !resume && !regs) {
-    const s = songsInit({ data: block, load, init, play }, songs, avoid);
-    return withAlone(digi ? sampled(s, digi) : s);
+export function musicPlayData(block: Uint8Array, load: Addr, init: Addr, play: Addr, resume?: [Addr, number][], digi?: MusicPlayDigi, regs?: InitRegs, songs?: MusicSong[], more?: MusicPlayMore): MusicPlayData {
+  // (the bytes outside the block a player that plays with its init reads: no routine next to the block goes over them)
+  const reads = !resume && !digi && more?.reads?.length ? more.reads : null;
+  const avoid: [Addr, Addr][] = [...(digi ? [...digi.parts.map((p): [Addr, Addr] => [p.load, p.load + p.data.length]), ...digi.wrote] : []), ...(reads ? spans(reads.map(([a]) => a)) : [])];
+  let d: MusicPlayData;
+  if (more?.commands?.songs.length && !resume) d = commandsInit({ data: block, load, init, play }, more.commands, avoid);
+  else if (songs?.length && !resume && !regs) d = songsInit({ data: block, load, init, play }, songs, avoid);
+  else {
+    const r = resumed(block, load, init, play, resume, avoid);
+    // (a player that plays on without init, or a sample player whose init is wrapped, is given nothing)
+    d = regs && !r.resume && !(digi && play === 0) ? given(r, regs, avoid) : r;
   }
-  const d = resumed(block, load, init, play, resume, avoid);
-  // (a player that plays on without init, or a sample player whose init is wrapped, is given nothing)
-  const g = regs && !d.resume && !(digi && play === 0) ? given(d, regs, avoid) : d;
-  return withAlone(digi ? sampled(g, digi) : g);
+  if (digi) d = sampled(d, digi);
+  // (a player whose songs the program's routines start has the bytes outside the block in each song's)
+  if (reads && !d.resume && !d.songs) d = withReads(d, reads, avoid);
+  // (the bytes the songs' init writes outside the block are not where the volume's routine goes)
+  if (more?.volume != null && !d.resume && !d.wrapped) d = volumed(d, more.volume, [...avoid, ...(songs ?? []).flatMap(s => s.state.map(([a]): [Addr, Addr] => [a, a + 1]))]);
+  return withAlone(d);
+}
+
+/** addresses as ranges (end excluded), in order */
+function spans(as: Addr[]): [Addr, Addr][] {
+  const out: [Addr, Addr][] = [];
+  for (const a of [...as].sort((x, y) => x - y)) { const l = out[out.length - 1]; if (l && l[1] === a) l[1] = a + 1; else if (!l || l[1] < a) out.push([a, a + 1]); }
+  return out;
+}
+
+/** a run of bytes this long or longer is copied by a loop from its values after the routine; shorter ones are stored */
+const COPY_RUN = 6;
+
+/** The bytes outside the block a player reads, put in place before its init: a routine next to the block keeps A and X
+ *  (the song: `sta`/`stx` into its own `lda #`/`ldx #` at its end), copies each run of them from their values after it
+ *  (`ldx #n / lda v-1,x / sta at-1,x / dex / bne`), stores the short ones (`lda #v / sta`), loads A and X back and
+ *  jumps to init. With some under BASIC or the KERNAL (the program ran with them switched out), init is called with
+ *  $01 = $35 and play through a routine after it that does the same */
+function withReads(d: MusicPlayData, reads: [Addr, number][], avoid: [Addr, Addr][]): MusicPlayData {
+  const runs: { at: Addr; v: number[] }[] = [];
+  for (const [a, v] of [...reads].sort((x, y) => x[0] - y[0])) {
+    const r = runs[runs.length - 1];
+    if (r && r.at + r.v.length === a && r.v.length < 255) r.v.push(v); else runs.push({ at: a, v: [v] });
+  }
+  const long = runs.filter(r => r.v.length >= COPY_RUN);
+  const short = runs.filter(r => r.v.length < COPY_RUN).flatMap(r => r.v.map((v, k): [Addr, number] => [r.at + k, v]));
+  const underRom = reads.some(([a]) => (a >= 0xa000 && a < 0xc000) || a >= 0xe000);
+  const st = stores(short);
+  // (the routine: sta ra+1 / stx rx+1, the copies and stores, [lda $01 / pha / lda #$35 / sta $01], ra: lda #0 /
+  // rx: ldx #0, then jmp init, or [jsr init / pla / sta $01 / rts] and play's: lda $01 / pha / lda #$35 / sta $01 /
+  // jsr play / pla / sta $01 / rts)
+  const body = 6 + long.length * 11 + st.length;
+  const size = body + (underRom ? 7 : 0) + 4 + (underRom ? 7 + 14 : 3);
+  const build = (at: Addr): number[] => {
+    const ra = at + body + (underRom ? 7 : 0), rx = ra + 2;
+    const code: number[] = [0x8d, (ra + 1) & 0xff, (ra + 1) >> 8, 0x8e, (rx + 1) & 0xff, (rx + 1) >> 8];
+    let v = at + size;
+    for (const r of long) {
+      const src = (v - 1) & 0xffff, dst = (r.at - 1) & 0xffff;
+      code.push(0xa2, r.v.length, 0xbd, src & 0xff, src >> 8, 0x9d, dst & 0xff, dst >> 8, 0xca, 0xd0, 0xf7);
+      v += r.v.length;
+    }
+    code.push(...st);
+    if (underRom) code.push(0xa5, 0x01, 0x48, 0xa9, 0x35, 0x85, 0x01);
+    code.push(0xa9, 0x00, 0xa2, 0x00);
+    if (underRom) code.push(0x20, d.init & 0xff, d.init >> 8, 0x68, 0x85, 0x01, 0x60,
+      0xa5, 0x01, 0x48, 0xa9, 0x35, 0x85, 0x01, 0x20, d.play & 0xff, d.play >> 8, 0x68, 0x85, 0x01, 0x60);
+    else code.push(0x4c, d.init & 0xff, d.init >> 8);
+    return [...code, ...long.flatMap(r => r.v)];
+  };
+  const n = build(0).length;
+  const where = nextTo(d, Array<number>(n).fill(0), avoid);
+  if (!where) return { ...d, problem: `no room next to the block for the ${n} bytes that put in place the ${reads.length} bytes the player reads outside it` };
+  where.data.set(build(where.at), where.at - where.load);
+  const ranges = spans(reads.map(([a]) => a)), play = where.at + size - 14;
+  return { ...d, data: where.data, load: where.load, init: where.at, ...(underRom ? { play } : {}), busy: [...(d.busy ?? []), ...ranges],
+    reads: { at: where.at, bytes: n, count: reads.length, ranges, init: d.init, ...(underRom ? { play: d.play } : {}) } };
+}
+
+/** The init and play of a player the program calls with a command in A: init takes song A's command, X and Y from
+ *  three tables (`cmp #count / bcc / lda #0 / tax / ldy y,x / lda a,x / pha / lda x,x / tax / pla / jmp routine`), play
+ *  calls it with the frame's (`lda #a / ldx #x / ldy #y / jmp routine`) */
+function commandsInit(d: MusicPlayData, c: { play: InitRegs; songs: InitRegs[] }, avoid: [Addr, Addr][]): MusicPlayData {
+  const n = c.songs.length, D = d.init, lo = D & 0xff, hi = D >> 8;
+  const p = c.play;
+  const build = (at: Addr): number[] => {
+    const ta = at + 22, tx = ta + n, ty = tx + n;
+    return [
+      0xc9, n, 0x90, 0x02, 0xa9, 0x00, 0xaa, 0xbc, ty & 0xff, ty >> 8, 0xbd, ta & 0xff, ta >> 8, 0x48, 0xbd, tx & 0xff, tx >> 8, 0xaa, 0x68, 0x4c, lo, hi,
+      // (the tables, then play)
+      ...c.songs.map(g => (g.a ?? 0) & 0xff), ...c.songs.map(g => (g.x ?? 0) & 0xff), ...c.songs.map(g => (g.y ?? 0) & 0xff),
+      0xa9, (p.a ?? 0) & 0xff, 0xa2, (p.x ?? 0) & 0xff, 0xa0, (p.y ?? 0) & 0xff, 0x4c, lo, hi,
+    ];
+  };
+  const size = build(0).length;
+  const where = nextTo(d, Array<number>(size).fill(0), avoid);
+  if (!where) return { ...d, problem: `no room next to the block for the ${size} bytes that call ${'$' + h4(D)} with each song's command and the frame's, as the program does` };
+  where.data.set(build(where.at), where.at - where.load);
+  return { ...d, data: where.data, load: where.load, init: where.at, play: where.at + size - 9, song: 0,
+    commands: { at: where.at, bytes: size, count: n, routine: D, frame: (p.a ?? 0) & 0xff, numbers: c.songs.map(g => (g.a ?? 0) & 0xff) } };
+}
+
+/** The volume a player never writes, set before its init: `pha / lda #v / sta $d418 / pla / jmp init` next to the
+ *  block (init gets the song in A as it would) */
+function volumed(d: MusicPlayData, value: number, avoid: [Addr, Addr][]): MusicPlayData {
+  const code = [0x48, 0xa9, value & 0xff, 0x8d, 0x18, 0xd4, 0x68, 0x4c, d.init & 0xff, d.init >> 8];
+  const at = nextTo(d, code, avoid);
+  if (!at) return { ...d, problem: `no room next to the block for the ${code.length} bytes that set the volume ($d418), which the player never writes` };
+  return { ...d, data: at.data, load: at.load, init: at.at, volume: { at: at.at, bytes: code.length, value: value & 0xff, init: d.init } };
 }
 
 /** lda #v once for each value, then a sta (zero page or absolute) for each byte that has it; $01 last (the SID
@@ -445,7 +560,7 @@ function sampled(d: MusicPlayData, s: MusicPlayDigi): MusicPlayData {
  * between them.
  */
 export function musicSidFile(d: MusicPlayData, name?: string): Uint8Array {
-  if (!d.digi || d.play !== 0) return makePsid(d.data, d.load, d.init, d.play, name, false, d.song ?? 0, d.songs?.count);
+  if (!d.digi || d.play !== 0) return makePsid(d.data, d.load, d.init, d.play, name, false, d.song ?? 0, d.songs?.count ?? d.commands?.count);
   const segs = [{ load: d.load, data: d.data }, ...(d.parts ?? [])];
   const lo = Math.min(...segs.map(g => g.load)), hi = Math.max(...segs.map(g => g.load + g.data.length));
   const all = new Uint8Array(hi - lo);
@@ -475,7 +590,8 @@ function withAlone(d: MusicPlayData): MusicPlayData {
   const mem = new Uint8Array(0x10000);
   const segs = [{ load: d.load, data: d.data }, ...(d.parts ?? [])];
   for (const g of segs) mem.set(g.data.subarray(0, 0x10000 - g.load), g.load);
-  const loaded = (a: Addr) => segs.some(g => a >= g.load && a < g.load + g.data.length);
+  // (and the bytes outside the block that init puts in place: a routine of the program's the player calls, say)
+  const loaded = (a: Addr) => segs.some(g => a >= g.load && a < g.load + g.data.length) || !!d.reads?.ranges.some(([s, e]) => a >= s && a < e);
   if (d.digi && d.play === 0) {
     const r = runDigi(mem, { init: d.init, frames: 150, port: playPort(segs), loaded, ...(d.digi.irq ? { irq: d.digi.irq } : {}) });
     return digiPlays(r) ? d : { ...d, alone: r.stop ?? (r.unloaded > DIGI_UNLOADED ? `its interrupt reads ${r.unloaded} bytes outside what plays` : 'its interrupt writes no samples to the SID') };

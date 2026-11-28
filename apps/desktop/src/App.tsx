@@ -3339,7 +3339,10 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       ...dg, wrote: dg.wrote.map(([s, e]): [Addr, Addr] => [spaceAddr(s), spaceAddr(e - 1) + 1]),
       parts: dg.parts.map(([s, e]) => ({ load: spaceAddr(s), data: A.mem.slice(s, e) })),
       ...(dg.irq ? { irq: { ...dg.irq, handler: spaceAddr(dg.irq.handler) } } : {}),
-    }, m?.initRegs, m?.songs?.map(s => ({ at: spaceAddr(s.at), state: s.state.map(([a, v]): [Addr, number] => [spaceAddr(a), v]) })));
+    }, m?.initRegs, m?.songs?.map(s => ({ at: spaceAddr(s.at), state: s.state.map(([a, v]): [Addr, number] => [spaceAddr(a), v]) })),
+    // (one the program calls with a command in A, Rambo's, gets its commands; one that never writes the volume, it; one
+    // that reads bytes outside its block, them)
+    { commands: m?.commands, volume: m?.volume, reads: m?.reads?.map(([a, v]): [Addr, number] => [spaceAddr(a), v]) });
     return { m, load, init, play, name, span, dg, d };
   };
   const playMusic = async (at: Addr | null | undefined) => {
@@ -3350,7 +3353,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     const kept = (m?.resume ?? []).filter(([a]) => a < 0xd400 || a > 0xd418), sidToo = kept.length < (m?.resume?.length ?? 0);
     const partsText = dg?.parts.length ? ` with its samples and song (${dg.parts.map(([s, e]) => `$${h4(spaceAddr(s))}-$${h4(spaceAddr(e - 1))}`).join(', ')})` : '';
     const it = dg?.nmi ? 'NMI' : 'IRQ';
-    const how = dg?.loop && d.resume ? `its init $${h4(init)} does not return, so $${h4(d.resume.at)} puts back the ${kept.length} bytes, registers and vector it left, and CIA ${dg.timer?.cia ?? 2}'s timer starts again: its ${it} plays ${dg.hz} samples a second${partsText}; nothing is called each frame`
+    const how0 = dg?.loop && d.resume ? `its init $${h4(init)} does not return, so $${h4(d.resume.at)} puts back the ${kept.length} bytes, registers and vector it left, and CIA ${dg.timer?.cia ?? 2}'s timer starts again: its ${it} plays ${dg.hz} samples a second${partsText}; nothing is called each frame`
       : d.resume ? `plays on from the snapshot (init no longer starts it again): $${h4(d.resume.at)} puts back the ${kept.length} bytes it reads outside the block${sidToo ? ' and the SID as the snapshot had it' : ''}, then play $${h4(play)} each frame`
       : dg && play === 0 ? `init $${h4(init)} starts its ${it}, which plays ${dg.hz} samples a second${partsText}${dg.irq ? `, and the program's IRQ at $${h4(spaceAddr(dg.irq.handler))} starts them` : ''}; nothing is called each frame${d.wrapped ? ` ($${h4(d.wrapped.at)} calls init and ${dg.irq ? 'installs that IRQ' : 'switches off the demo\'s other interrupts'})` : ''}`
         : dg ? `init $${h4(init)} with song $00 (it starts its ${it} samples too${partsText}), then play $${h4(play)} each frame`
@@ -3358,7 +3361,15 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
           : d.regs ? `init $${h4(init)} with song $${h2(d.song ?? 0)} in A and ${regsGiven(d.regs)} as the program gives them ($${h4(d.regs.at)} loads them), then play $${h4(play)} each frame`
             // the songs the program's own routines start: what they leave, written by a routine next to the block
             : d.songs ? `$${h4(d.songs.at)} puts in place what the program's routine $${h4(d.songs.from[0])} leaves for play (song $00 of ${d.songs.count}: ${d.songs.from.map(a => `$${h4(a)}`).join(', ')}), then play $${h4(play)} each frame`
+            // the commands the program calls the player with: a routine next to the block for the song's, one for the frame's
+            : d.commands ? `$${h4(d.commands.at)} calls $${h4(d.commands.routine)} with song $00's command (A = $${h2(d.commands.numbers[0])}, ${d.commands.count} song${d.commands.count === 1 ? '' : 's'}: ${d.commands.numbers.map(v => `$${h2(v)}`).join(' ')}), then $${h4(d.play)} calls it with A = $${h2(d.commands.frame)} each frame, as the program does`
             : d.song ? `init $${h4(init)} with song $${h2(d.song)} (the one the program starts), then play $${h4(play)} each frame` : null;
+    // (a player that never writes the volume: set first, as the program does)
+    // (and one that reads bytes outside its block: put in place first)
+    const howVol = (d.volume ? `; $${h4(d.volume.at)} sets the volume to $${h2(d.volume.value)} first (the player never writes $d418)` : '')
+      + (d.reads ? `; $${h4(d.reads.at)} first puts in place the ${d.reads.count} bytes outside the block it reads, as the program has them` : '');
+    const how = how0 != null ? how0 + howVol : howVol ? `init $${h4(d.reads?.init ?? d.volume?.init ?? init)} with song $00, then play $${h4(d.reads?.play ?? play)} each frame${howVol}` : null;
+    const songCount = d.songs?.count ?? d.commands?.count;
     if (d.problem) toast(m?.resume ? `${name} cannot play on from the snapshot: ${d.problem}. It plays with its init $${h4(init)}, which may not start it again`
       : `${name} may not play: ${d.problem}. It plays with its init $${h4(init)} and the song in A, X and Y`, 'warn');
     // the player's PRG holds the block alone: a run of it on its own tells whether that is enough
@@ -3387,7 +3398,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       if (!w) return;
       await kr.run({ prgPath: `${w.dir}/${file}` });
       toast(d.resume ? `VICE plays ${name} (${span}): it ${how}. Any key starts it again from the snapshot`
-        : how ? `VICE plays ${name} (${span}): ${how}. ${d.songs && d.songs.count < 10 ? (d.songs.count === 1 ? 'Key 1 starts it again' : `Keys 1-${d.songs.count} start songs $00-$${h2(d.songs.count - 1)}`) : 'Keys 1-9 and 0 start it again with songs $00-$09'}`
+        : how ? `VICE plays ${name} (${span}): ${how}. ${songCount && songCount < 10 ? (songCount === 1 ? 'Key 1 starts it again' : `Keys 1-${songCount} start songs $00-$${h2(songCount - 1)}`) : 'Keys 1-9 and 0 start it again with songs $00-$09'}`
           : `VICE plays ${name} (${span}): init $${h4(init)} with song $00, then play $${h4(play)} each frame. Keys 1-9 and 0 start songs $00-$09, + and - the next and the one before`, 'ok');
       for (const x of p.warnings) toast(x, 'warn');
     } catch (e) { toast(`Could not play ${name}: ${errorText(e)}`, 'err'); }

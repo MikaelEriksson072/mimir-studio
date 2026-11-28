@@ -724,6 +724,300 @@ ${songPlayer([], '').replace(/^\.pc = \$1000\n lda #\$0f\n sta \$d418\n rts\n/, 
     expect(analyze(project(src)).music).toEqual([]);
   });
 
+  /** a player the program calls with a command in A (Martin Galway's in Ocean's games, Rambo's $8100): it jumps through
+   *  a table by A: 0 plays a frame, 1 stops, 2 and 3 start a song, 4 a sound effect of three notes */
+  const commandPlayer = (calls: string) => `${BASIC}${calls}
+.pc = $1000
+ tay
+ lda cmdlo,y
+ sta jump+1
+ lda cmdhi,y
+ sta jump+2
+jump: jmp play
+stop: lda #0
+ sta $fd
+ rts
+song1: lda #<tune1
+ ldx #>tune1
+ jmp start
+song2: lda #<tune2
+ ldx #>tune2
+ jmp start
+sfx: lda #<fx
+ ldx #>fx
+start: sta $fb
+ stx $fc
+ lda #1
+ sta $fd
+${songPlayer([], '').replace(/^\.pc = \$1000\n/, '').replace(/song: \.byte .*\n/, `tune1: .byte ${hex(Array.from({ length: 48 }, (_, i) => 24 + (i % 12)))},0
+tune2: .byte ${hex(Array.from({ length: 16 }, (_, i) => 40 + (i % 12)))},0
+fx: .byte 60,64,67,0
+cmdlo: .byte <play, <stop, <song1, <song2, <sfx
+cmdhi: .byte >play, >stop, >song1, >song2, >sfx
+`)}`;
+  // the program: stop, the first song, then a frame's play in its main loop; fire starts the second song, a key the effect
+  const commandCalls = ` lda #1
+ jsr $1000
+ lda #2
+ jsr $1000
+loop: lda $d012
+ cmp #$80
+ bne loop
+ lda #0
+ jsr $1000
+ lda $dc00
+ and #$10
+ bne loop
+ lda #3
+ jsr $1000
+ lda $dc01
+ and #$10
+ bne loop
+ lda #4
+ jsr $1000
+ jmp loop`;
+
+  it('finds a player the program calls with a command in A: the frame\'s and the songs\', not a sound effect (Rambo)', () => {
+    const src = commandPlayer(commandCalls);
+    const A = analyze(project(src)), m = A.music[0];
+    expect(A.music.map(x => [x.start, x.init, x.play])).toEqual([[0x1000, 0x1000, 0x1000]]);
+    expect(m.commands?.play).toMatchObject({ a: 0 });
+    expect(m.commands?.songs.map(g => g.a)).toEqual([2, 3]);
+    expect(m.initRegs).toBeUndefined();
+    expect(m.why).toEqual(expect.arrayContaining(['no jump table: the program calls $1000 with a command in A (5 numbers, 5 calls)', '2 songs: A = $02, $03']));
+    expect(m.why.some(w => /^A = \$00 plays a frame \(as at \$08/.test(w))).toBe(true);
+    // the block holds both songs and the effect
+    const fx = A.mem.indexOf(60, 0x1000);
+    expect(m.end).toBeGreaterThan(fx);
+    // it plays with the block alone: routines next to it call $1000 with the song's command and the frame's
+    const d = musicPlayData(A.mem.slice(m.start, m.end), m.start, m.init, m.play, undefined, undefined, m.initRegs, m.songs, { commands: m.commands });
+    expect(d.commands).toEqual({ at: m.end, bytes: 22 + 6 + 9, count: 2, routine: 0x1000, frame: 0, numbers: [2, 3] });
+    expect(d.init).toBe(m.end);
+    expect([...d.data.subarray(d.play - d.load, d.play - d.load + 9)]).toEqual([0xa9, 0, 0xa2, 0, 0xa0, 0, 0x4c, 0x00, 0x10]);
+    expect(d.alone).toBeUndefined();
+    const notes = (song: number) => {
+      const mem = new Uint8Array(0x10000); mem.set(d.data, d.load);
+      return runPlayer(mem, { init: d.init, play: d.play, frames: 100, song }).notes;
+    };
+    // (as Bomb Jack's above: a note a frame, and the second voice's first)
+    expect([notes(0), notes(1), notes(7)]).toEqual([49, 17, 49]);
+    expect([...musicSidFile(d).subarray(0x0e, 0x12)]).toEqual([0, 2, 0, 1]);
+    // each number is run, also those the program does not call it with (Rambo's songs are started from other files):
+    // with only 0, 1 and 4 called it has its two songs still
+    const fewer = analyze(project(commandPlayer(commandCalls.replace(' lda #2\n jsr $1000\n', '').replace(' lda #3\n', ' lda #4\n')))).music;
+    expect(fewer.map(x => x.commands?.songs.map(g => g.a))).toEqual([[2, 3]]);
+    // a routine whose numbers start only sound effects (a few notes), or called with fewer than three numbers, is none
+    const effects = commandPlayer(commandCalls).replace(/tune1: \.byte [^\n]*/, 'tune1: .byte 30,34,37,0').replace(/tune2: \.byte [^\n]*/, 'tune2: .byte 40,44,0');
+    expect(music(project(effects))).toEqual([]);
+    expect(music(project(commandPlayer(commandCalls.replace(' lda #1\n jsr $1000\n', '').replace(' lda #3\n jsr $1000\n', '').replace(' lda #4\n jsr $1000\n', ''))))).toEqual([]);
+  });
+
+  it('takes a table whose first JMP is play and the next init, and sets the volume a player never writes (Rambo\'s loading tune)', () => {
+    // JMP play / JMP init / JMP a test of whether the tune still plays; init does not set the volume: the program does
+    const tune = Array.from({ length: 64 }, (_, i) => 24 + ((i * 5) % 36));
+    const tuneSrc = songPlayer(tune, ' jmp play\n jmp init\n jmp busy\ninit: lda #<song\n sta $fb\n lda #>song\n sta $fc\n lda #1\n sta $fd\n')
+      .replace(' lda #$0f\n sta $d418\n rts\nplay:', ' rts\nplay:').replace('quiet: rts\n', 'quiet: rts\nbusy: lda $fd\n rts\n');
+    const src = program(' lda #$0f\n sta $d418\n jsr $1003\n', 'jsr $1000') + tuneSrc;
+    const A = analyze(project(src)), m = A.music[0];
+    expect(A.music.map(x => [x.start, x.init, x.play])).toEqual([[0x1000, 0x1003, 0x1000]]);
+    expect(m.why[0]).toBe('JMP play / JMP init table (init at +3)');
+    expect(m.volume).toBe(0x0f);
+    expect(m.why.some(w => /^it never writes the volume \(\$d418\): the program sets it to \$0f at \$080f, which an init next to the block does first$/.test(w))).toBe(true);
+    // with an init next to the block that sets it first, the notes are heard
+    const block = A.mem.slice(m.start, m.end);
+    const heard = (d: { data: Uint8Array; load: number; init: number; play: number }) => {
+      const mem = new Uint8Array(0x10000); mem.set(d.data, d.load);
+      return runPlayer(mem, { init: d.init, play: d.play, frames: 100 }).heard;
+    };
+    const d = musicPlayData(block, m.start, m.init, m.play, undefined, undefined, undefined, undefined, { volume: m.volume });
+    expect(d.volume).toEqual({ at: m.end, bytes: 10, value: 0x0f, init: 0x1003 });
+    // (pha / lda #$0f / sta $d418 / pla / jmp $1003: init gets the song in A as it would)
+    expect([...d.data.subarray(d.init - d.load, d.init - d.load + 10)]).toEqual([0x48, 0xa9, 0x0f, 0x8d, 0x18, 0xd4, 0x68, 0x4c, 0x03, 0x10]);
+    expect(heard(d)).toBeGreaterThanOrEqual(64);
+    expect(heard(musicPlayData(block, m.start, m.init, m.play))).toBe(0);
+    // the file alone (as the tape's loading tune opened from the Explorer): nothing calls it, the program's volume is not
+    // there; $0f
+    const alone = analyze({ name: 'tune', files: [fromSource('tune.prg', tuneSrc)] }).music;
+    expect(alone.map(x => [x.start, x.init, x.play, x.volume])).toEqual([[0x1000, 0x1003, 0x1000, 0x0f]]);
+    expect(alone[0].why).toContain('it never writes the volume ($d418), which the program sets somewhere else: an init next to the block sets it to $0f first');
+  });
+
+  it('puts in place the bytes outside its block a player reads: its song past the program\'s own code (Yie Ar Kung-Fu after Sindri)', () => {
+    // the player at $1000 reads its song at $1400 through its pointer, past a routine of the program's at $1300, where
+    // the block ends
+    const tune = Array.from({ length: 40 }, (_, i) => 24 + ((i * 7) % 36));
+    const tuneSrc = songPlayer([]).replace(/song: \.byte .*\n/, '') + `.pc = $1300\nother: lda #1\n sta $0400\n rts\n.pc = $1400\nsong: .byte ${hex(tune)},0\n`;
+    const A = analyze(project(program(' jsr $1000\n jsr other\n', 'jsr $1003') + tuneSrc)), m = A.music[0];
+    expect(A.music.map(x => [x.start, x.init, x.play])).toEqual([[0x1000, 0x1000, 0x1003]]);
+    expect(m.end).toBeLessThanOrEqual(0x1300);
+    expect(m.reads).toEqual([...tune, 0].map((v, i) => [0x1400 + i, v]));
+    expect(m.why).toContain('its run uses 41 bytes outside the block ($1400-$1428), which an init next to the block puts in place first');
+    const block = A.mem.slice(m.start, m.end);
+    const notes = (d: { data: Uint8Array; load: number; init: number; play: number }) => {
+      const mem = new Uint8Array(0x10000); mem.set(d.data, d.load);
+      return runPlayer(mem, { init: d.init, play: d.play, frames: 100 }).notes;
+    };
+    // an init next to the block keeps A and X (in its own lda #/ldx #), copies them (ldx #41 / lda v-1,x / sta $13ff,x /
+    // dex / bne), loads A and X back and jumps to the player's
+    const d = musicPlayData(block, m.start, m.init, m.play, undefined, undefined, undefined, undefined, { reads: m.reads });
+    const at = m.end, v = at + 24 - 1, ra = at + 17 + 1, rx = at + 19 + 1;
+    expect(d.reads).toEqual({ at, bytes: 24 + 41, count: 41, ranges: [[0x1400, 0x1429]], init: 0x1000 });
+    expect([...d.data.subarray(d.init - d.load, d.init - d.load + 25)]).toEqual([0x8d, ra & 0xff, ra >> 8, 0x8e, rx & 0xff, rx >> 8,
+      0xa2, 41, 0xbd, v & 0xff, v >> 8, 0x9d, 0xff, 0x13, 0xca, 0xd0, 0xf7, 0xa9, 0x00, 0xa2, 0x00, 0x4c, 0x00, 0x10, tune[0]]);
+    // (the player's PRG keeps its driver off them)
+    expect(d.busy).toEqual([[0x1400, 0x1429]]);
+    expect(d.alone).toBeUndefined();
+    // with them a note a frame to the song's end, as in the program; without them the song is not there
+    expect(notes(d)).toBe(41);
+    expect(notes(musicPlayData(block, m.start, m.init, m.play))).toBe(0);
+    // short runs are stored one by one; with a byte under the KERNAL, init and play are called with $01 = $35
+    const rom = musicPlayData(block, m.start, m.init, m.play, undefined, undefined, undefined, undefined, { reads: [...m.reads!, [0x0802, 9], [0xe000, 7]] });
+    const on35 = [0xa5, 0x01, 0x48, 0xa9, 0x35, 0x85, 0x01];
+    expect(rom.reads).toMatchObject({ count: 43, ranges: [[0x0802, 0x0803], [0x1400, 0x1429], [0xe000, 0xe001]], init: 0x1000, play: 0x1003 });
+    expect([...rom.data.subarray(rom.init - rom.load + 17, rom.init - rom.load + 17 + 10 + 7 + 4 + 7 + 14)]).toEqual([0xa9, 9, 0x8d, 0x02, 0x08, 0xa9, 7, 0x8d, 0x00, 0xe0,
+      ...on35, 0xa9, 0x00, 0xa2, 0x00, 0x20, 0x00, 0x10, 0x68, 0x85, 0x01, 0x60, ...on35, 0x20, 0x03, 0x10, 0x68, 0x85, 0x01, 0x60]);
+    expect(rom.play).toBe(rom.init + 17 + 10 + 7 + 4 + 7);
+    expect(notes(rom)).toBe(41);
+    // init gets the song in A and X as the player's PRG gives them, through this routine and the volume's (an init that
+    // keeps them at $20 and $21)
+    const keeps = new Uint8Array([0x85, 0x20, 0x86, 0x21, 0x60, 0x60]);
+    for (const [k, more] of [[0, { reads: [[0x3000, 1]] as [number, number][] }], [1, { reads: m.reads!, volume: 0x0f }], [2, { volume: 0x0f }]] as const) {
+      const w = musicPlayData(keeps, 0x1000, 0x1000, 0x1004, undefined, undefined, undefined, undefined, more);
+      const mem = new Uint8Array(0x10000); mem.set(w.data, w.load);
+      const after = runPlayer(mem, { init: w.init, play: w.play, frames: 1, regs: { a: 3 + k, x: 7 + k }, state: true }).state!.after;
+      expect([after[0x20], after[0x21]]).toEqual([3 + k, 7 + k]);
+    }
+    // a player whose song lies in its block has none
+    const inBlock = analyze(project(program(' jsr $1000\n', 'jsr $1003') + songPlayer(tune))).music[0];
+    expect(inBlock.reads).toBeUndefined();
+  });
+
+  it('finds play in an interrupt the program chains to through a routine that sets the vector from the registers (Dig Dug +6DH)', () => {
+    // the first IRQ sets the next one with `lda #line / ldx #<irq2 / ldy #>irq2 / jmp setirq`, which stores them in
+    // $d012, $fffe and $ffff; the second calls play $1000, a player with no table whose song $0900 starts
+    const tune = Array.from({ length: 48 }, (_, i) => 24 + (i % 12));
+    const src = `${BASIC} jsr start1
+ sei
+ lda #$35
+ sta $01
+ lda #<irq1
+ sta $fffe
+ lda #>irq1
+ sta $ffff
+ lda #$01
+ sta $d01a
+ cli
+loop: jmp loop
+irq1: pha
+ txa
+ pha
+ tya
+ pha
+ lda #$80
+ ldx #<irq2
+ ldy #>irq2
+ jmp setirq
+irq2: pha
+ txa
+ pha
+ tya
+ pha
+ jsr play
+ lda #$20
+ ldx #<irq1
+ ldy #>irq1
+ jmp setirq
+setirq: sta $d012
+ stx $fffe
+ sty $ffff
+ inc $d019
+ pla
+ tay
+ pla
+ tax
+ pla
+ rti
+.pc = $0900
+start1: lda #<tune1
+ sta $fb
+ lda #>tune1
+ sta $fc
+ lda #1
+ sta $fd
+ lda #$0f
+ sta $d418
+ rts
+${songPlayer([], '').replace(/^\.pc = \$1000\n lda #\$0f\n sta \$d418\n rts\n/, '.pc = $1000\n').replace(/song: \.byte .*\n/, `tune1: .byte ${hex(tune)},0\n`)}`;
+    const A = analyze(project(src));
+    // (the trace finds the first IRQ only: the second's address goes to the vector through X and Y)
+    expect([...A.entryKind.values()].filter(k => k === 'irq')).toEqual(['irq']);
+    expect(A.music.map(m => [m.start, m.init, m.play])).toEqual([[0x1000, 0x0900, 0x1000]]);
+    expect(A.music[0].why[0]).toMatch(/^no jump table: the IRQ calls play \$1000 \(at \$08[0-9a-f]{2}\)$/);
+  });
+
+  it('takes no routine that writes the VIC\'s mirrors for a player: it writes RAM under the I/O area (New 30 Years Low Resolution)', () => {
+    // a table whose play copies a glyph into a charset at $d000 (the I/O area switched out), a row further each frame:
+    // $d040,y and $d2c5,y are the VIC's mirrors, $d400,y-$d407,y the SID's registers when Y is below $20
+    const glyph = [0x41, 0x40, 0x41, 0x40, 0x41, 0x40, 0x41, 0x40, 0x3c, 0x66];
+    const plotter = `.pc = $1000
+ jmp init
+ jmp play
+init: lda #0
+ sta pos
+ rts
+play: ldy pos
+${glyph.slice(0, 8).map((_, k) => ` lda glyph+${k}\n sta $d40${k},y\n`).join('')} lda glyph+8
+ sta $d040,y
+ lda glyph+9
+ sta $d2c5,y
+ tya
+ clc
+ adc #$08
+ sta pos
+ rts
+pos: .byte 0
+glyph: .byte ${hex(glyph)}
+`;
+    expect(analyze(project(program(' jsr $1000\n', 'jsr $1003') + plotter)).music).toEqual([]);
+    // a player that writes a second SID at $d420 too (a stereo tune, The Tuneful Eight's), and one that writes the SID
+    // through a base below it (`sta $d3fc,x` with X from 4 up), are players
+    const stereo = player().replace(' sta $d404,x\n', ' sta $d404,x\n sta $d424,x\n');
+    expect(music(project(program(' jsr $1000\n', 'jsr $1003') + stereo))).toEqual([[0x1000, 0x1000, 0x1003]]);
+    const below = player().replace(' sta $d404,x\n', ' inx\n inx\n inx\n inx\n sta $d3fc,x\n dex\n dex\n dex\n dex\n');
+    expect(music(project(program(' jsr $1000\n', 'jsr $1003') + below))).toEqual([[0x1000, 0x1000, 0x1003]]);
+    // the run counts only the SID's own addresses: a write to a mirror (or a second SID) is not counted
+    const mirror = (at: number) => {
+      const f = fromSource('m.prg', `.pc = $1000\n rts\n ldx #$18\nl: lda #$41\n sta $${at.toString(16)},x\n lda #$40\n sta $${at.toString(16)},x\n dex\n bpl l\n rts\n`);
+      const mem = new Uint8Array(0x10000); mem.set(f.bytes, f.load);
+      const r = runPlayer(mem, { init: 0x1000, play: 0x1001, frames: 10 });
+      return [r.regs, r.notes];
+    };
+    expect(mirror(0xd400)).toEqual([25, 30]);
+    expect(mirror(0xd420)).toEqual([0, 0]);
+    expect(mirror(0xd7e0)).toEqual([0, 0]);
+  });
+
+  it('the fixture fixtures/prg/command-tune.prg, which the e2e tests open: a player called with commands and a tune with JMP play first, no volume', async () => {
+    const { readFileSync, writeFileSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const { makePrg } = await import('../src');
+    // the program sets the volume, starts the second tune ($3003) and calls its play ($3000) each frame with the
+    // first's ($1000 with A = 0)
+    const tune = Array.from({ length: 64 }, (_, i) => 24 + ((i * 5) % 36));
+    const second = songPlayer(tune, ' jmp play\n jmp init\n jmp busy\ninit: lda #<song\n sta $fb\n lda #>song\n sta $fc\n lda #1\n sta $fd\n')
+      .replace(' lda #$0f\n sta $d418\n rts\nplay:', ' rts\nplay:').replace('quiet: rts\n', 'quiet: rts\nbusy: lda $fd\n rts\n')
+      .replace('.pc = $1000', '.pc = $3000').replace(/\b(play|init|quiet|busy|freqlo|freqhi|song)\b/g, 't2_$1')
+      // (its own pointer and flag)
+      .replace(/\$fb\b/g, '$f7').replace(/\$fc\b/g, '$f8').replace(/\$fd\b/g, '$f9');
+    const calls = ` lda #$0f\n sta $d418\n jsr $3003\n${commandCalls.replace(' lda #0\n jsr $1000\n', ' lda #0\n jsr $1000\n jsr $3000\n')}`;
+    const f = fromSource('command-tune.prg', commandPlayer(calls) + second), prg = makePrg(f.load, f.bytes);
+    const A = analyze({ name: 'tune', files: [f] });
+    expect(A.music.map(m => [m.start, m.init, m.play, m.commands?.songs.map(g => g.a), m.volume])).toEqual([[0x1000, 0x1000, 0x1000, [2, 3], undefined], [0x3000, 0x3003, 0x3000, undefined, 0x0f]]);
+    const path = join(__dirname, '../../../fixtures/prg/command-tune.prg');
+    if (process.env.WRITE_FIXTURES) writeFileSync(path, prg);
+    expect(new Uint8Array(readFileSync(path))).toEqual(prg);
+  });
+
   it('reads what the code right before a call loads into A, X and Y, back to where another path comes in', () => {
     const regsOf = (src: string, call: number) => {
       const p = project(`${BASIC}${src}`);

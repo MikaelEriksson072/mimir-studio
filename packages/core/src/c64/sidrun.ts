@@ -1,5 +1,5 @@
 /* A music player run on the 6510 (Sindri's CPU): init with the song in A (or what the program gives it in A, X and Y:
- * `regs`), then play once a frame, the way a demo's
+ * `regs`), then play once a frame (with `playRegs` in them: a player the program calls with a command), the way a demo's
  * interrupt calls it. Memory is a copy of the program's; the VIC, the CIAs and the SID answer as far as players ask
  * them (the raster line moves on with each read, oscillator 3 gives noise), and nothing interrupts. What the run gives:
  * whether init and every play call returned, the SID registers written and the notes started (a voice's gate bit
@@ -17,6 +17,9 @@ export interface PlayerRunOptions {
   /** what init gets in A, X and Y as the program calls it (MusicInfo.initRegs); a register left out: the song in A,
    *  0 in X and Y */
   regs?: InitRegs;
+  /** what play gets in A, X and Y (a player the program calls with a command in A, 5.8d: the command that plays a
+   *  frame); a register left out: 0 */
+  playRegs?: InitRegs;
   /** play calls (frames) at most */
   frames: number;
   /** play only, no init: a snapshot's player goes on from where it was */
@@ -49,6 +52,8 @@ export interface PlayerRun {
   /** the SID registers written ($d400-$d418, mirrors folded), and the notes started */
   regs: number;
   notes: number;
+  /** which of them, a bit each ($d400 bit 0, ..., the volume $d418 bit 24) */
+  mask: number;
   /** the notes started that can be heard: the voice's frequency and the volume not 0 once the call (play, or init)
    *  that started it returned (Black Gold's player writes the volume as 0, Onscreen 5k's frequencies are 0 in the
    *  file: the program builds their tables as it runs) */
@@ -105,11 +110,14 @@ export function runPlayer(mem0: Uint8Array, o: PlayerRunOptions): PlayerRun {
         if (a >= 0xd400 && a < 0xd800) {
           const r = a & 0x1f;
           if (r > 0x18) return;
+          // (a write to $d420-$d7ff, a mirror or a second SID, changes the SID too but is not counted: a routine that
+          // writes RAM under the I/O area, a charset there, writes them all, New 30 Years Low Resolution's at $0e6e;
+          // a stereo tune writes the first SID too)
+          const own = a < 0xd420;
           if (st && !after) st.sid[r] = v;
-          sidWrites++;
-          regMask |= 1 << r;
+          if (own) { sidWrites++; regMask |= 1 << r; }
           sid[r] = v;
-          if (r === 4 || r === 11 || r === 18) { const k = (r - 4) / 7; if ((v & 1) && !(ctl[k] & 1)) { notes++; gated |= 1 << k; } ctl[k] = v; }
+          if (r === 4 || r === 11 || r === 18) { const k = (r - 4) / 7; if (own && (v & 1) && !(ctl[k] & 1)) { notes++; gated |= 1 << k; } ctl[k] = v; }
         }
         return;
       }
@@ -147,7 +155,7 @@ export function runPlayer(mem0: Uint8Array, o: PlayerRunOptions): PlayerRun {
   const out = (init: boolean, played: number, stop: string | null, initCycles: number, maxPlay: number): PlayerRun => {
     let regs = 0;
     for (let r = 0; r <= 0x18; r++) if (regMask & (1 << r)) regs++;
-    return { init, played, frames: o.frames, stop, regs, notes, heard, used, lastNew, initCycles, maxPlay, ...(st && after ? { state: { ...st, after } } : {}) };
+    return { init, played, frames: o.frames, stop, regs, notes, mask: regMask, heard, used, lastNew, initCycles, maxPlay, ...(st && after ? { state: { ...st, after } } : {}) };
   };
   let initCycles = 0;
   if (!o.noInit) {
@@ -159,8 +167,9 @@ export function runPlayer(mem0: Uint8Array, o: PlayerRunOptions): PlayerRun {
   if (st) after = mem.slice();
   o.frame?.(0, sid);
   let maxPlay = 0, played = 0;
+  const p = o.playRegs;
   for (frame = 1; frame <= o.frames; frame++) {
-    const r = call(o.play, 0, PLAY_CYCLES);
+    const r = call(o.play, (p?.a ?? 0) & 0xff, PLAY_CYCLES, (p?.x ?? 0) & 0xff, (p?.y ?? 0) & 0xff);
     maxPlay = Math.max(maxPlay, r.cycles);
     if (!r.ok) return out(true, played, `play ${r.why} (call ${frame})`, initCycles, maxPlay);
     played++;
