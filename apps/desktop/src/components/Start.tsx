@@ -284,8 +284,8 @@ export function StartScreen({ resume, onStarted }: StartScreenProps) {
     enter(project, r.home);
     onStarted(`Created the project ${r.home.name} in ${r.home.dir}${gitNote(r).text}: open a PRG, a snapshot or a cartridge to start`);
   };
-  /** a new Assembler project (spec 10.7): its folder with the project file and a main.asm that prints a line (and a
-   *  repository, whose .gitignore leaves out what the builds write) */
+  /** a new Assembler project (spec 10.7): its folder with the project file and an empty main.asm, only its BASIC line
+   *  and a start that returns (and a repository, whose .gitignore leaves out what the builds write) */
   const asmCreate = async (name: string, parent: string, lang: ScriptLang, git: boolean) => {
     if (!kr) return;
     const project = createProject({ name, files: [], settings: { ...settings(), ...ASM_SETTINGS }, asm: { lang, main: 'main.asm' } });
@@ -293,7 +293,7 @@ export function StartScreen({ resume, onStarted }: StartScreenProps) {
     await kr.assemblerWrite({ dir: r.home.dir, path: 'main.asm', text: asmTemplate(lang, name) });
     if (r.git?.ok) await ignoreOut(r.home.dir);
     enter(project, r.home);
-    onStarted(`Created the Assembler project ${r.home.name} in ${r.home.dir}${gitNote(r).text}: its main.asm prints a line, Run (F5) builds it and starts it in VICE`);
+    onStarted(`Created the Assembler project ${r.home.name} in ${r.home.dir}${gitNote(r).text}: its main.asm is an empty program to write in, Run (F5) builds it and starts it in VICE`);
   };
   /** a folder of sources opened as an Assembler project: the project in it (its project file), or one made of it, its
    *  project file written into the folder (written for the assembler its main file looks written for) */

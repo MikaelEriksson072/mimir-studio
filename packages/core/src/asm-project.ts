@@ -70,14 +70,13 @@ export function mainFile(files: readonly { path: string; text: string }[]): stri
 }
 
 /**
- * The first source of a new folder (`main.asm`): a program that clears the screen, prints a line and returns to BASIC,
- * started with RUN from its BASIC line. Mimir's check, KickAss.jar and 64tass all assemble it, and a run in Mimir's
- * 6510 prints the line on its C64 screen.
+ * The first source of a new folder (`main.asm`): an empty program to start from, only the BASIC line RUN starts it with
+ * and a `start` that returns to BASIC at once. Mimir's check, KickAss.jar and 64tass all assemble it (Ready, starts at
+ * `start`), and a run in Mimir's 6510 ends with its RTS.
  */
 export function asmTemplate(lang: ScriptLang, name: string): string {
   const title = name.replace(/[^\x20-\x7e]/g, '?');
   if (langIs(lang) === '64tass') return `; ${title}: a C64 program, built with 64tass
-; Run (Ctrl+Enter or F5) builds it and starts it in VICE; Debug (F8) goes through it in Mimir.
 
         * = $0801
         ; the BASIC line 2026 SYS 2061, which RUN starts the program with
@@ -85,46 +84,14 @@ export function asmTemplate(lang: ScriptLang, name: string): string {
         .text "2061"
         .byte 0, 0, 0
 
-start   lda #0
-        sta $d020       ; the border black
-        sta $d021       ; and the background
-        ldx #0
-loop    lda message,x
-        beq done
-        jsr $ffd2       ; CHROUT: print a character
-        inx
-        bne loop
-done    rts             ; back to BASIC
-
-        ; (64tass -a makes PETSCII of the text: lower case letters are the C64's capitals)
-message .byte $93, $05  ; clear the screen, white
-        .text "hello from mimir!"
-        .byte $0d, 0
+start   rts
 `;
   return `// ${title}: a C64 program, built with Kick Assembler
-// Run (Ctrl+Enter or F5) builds it and starts it in VICE; Debug (F8) goes through it in Mimir.
 
-BasicUpstart2(start)            // the BASIC line RUN starts the program with
+BasicUpstart2(start)
 
 start:
-        lda #0
-        sta $d020               // the border black
-        sta $d021               // and the background
-        ldx #0
-!loop:
-        lda message,x
-        beq !done+
-        jsr $ffd2               // CHROUT: print a character
-        inx
-        bne !loop-
-!done:
-        rts                     // back to BASIC
-
-        .encoding "petscii_upper"
-message:
-        .byte $93, $05          // clear the screen, white
-        .text "HELLO FROM MIMIR!"
-        .byte $0d, 0
+        rts
 `;
 }
 

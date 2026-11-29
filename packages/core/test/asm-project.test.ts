@@ -102,20 +102,25 @@ describe('the Assembler: a folder of sources', () => {
 });
 
 describe('a new folder\'s first source', () => {
-  for (const lang of ['kickass', '64tass'] as const) it(`assembles and prints its line in Mimir (${lang})`, async () => {
+  for (const lang of ['kickass', '64tass'] as const) it(`is an empty program: its BASIC line and a start that returns (${lang})`, async () => {
     const { asmTemplate } = await import('../src/asm-project');
     const text = asmTemplate(lang, 'demo');
     expect(sourceLang(text)).toBe(lang);
+    expect(text).not.toMatch(/hello/i);
     const c = checkAsm({ 'main.asm': text }, 'main.asm', lang);
     expect(c.problems).toEqual([]);
     expect(c.entryFrom).toBe('basic');
     expect(c.entry).toBe(c.names.get('start'));
+    // the program's bytes: the BASIC line and the RTS after it (Kick's BasicUpstart2 leaves $080d out)
+    expect(c.asm.mem[c.entry!]).toBe(0x60);
+    expect(c.ranges[0].start).toBe(0x0801);
+    expect(c.ranges[c.ranges.length - 1].end).toBe(c.entry! + 1);
+    expect(c.bytes).toBe(13);
     const m = asmMachine(c, lang);
     m.runUntil(null);
     const r = m.result();
     expect(r.end).toBe('rts');
-    // HELLO in screen codes at the top left (the screen was cleared first)
-    expect(Array.from(r.screen!.codes.slice(0, 5))).toEqual([8, 5, 12, 12, 15]);
+    expect(r.instructions).toBe(1);
   });
 });
 

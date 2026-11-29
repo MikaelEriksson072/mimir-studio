@@ -39,7 +39,8 @@ test('the Assembler: a new project with a program, its files beside the code, ch
 
   const dir = join(work, 'hello');
   await expect(tree(page).getByRole('treeitem', { name: 'main.asm' })).toBeVisible();
-  expect(readFileSync(join(dir, 'main.asm'), 'utf8')).toContain('BasicUpstart2(start)');
+  // an empty program to start from: only its BASIC line and a start that returns
+  expect(readFileSync(join(dir, 'main.asm'), 'utf8')).toBe('// hello: a C64 program, built with Kick Assembler\n\nBasicUpstart2(start)\n\nstart:\n        rts\n');
   // a project of its own, in the project window: its project file says it is an Assembler project's
   expect(JSON.parse(readFileSync(join(dir, 'hello.mimir.json'), 'utf8')).asm).toEqual({ lang: 'kickass', main: 'main.asm' });
   await expect(page.getByRole('button', { name: 'Project hello' })).toBeVisible();
@@ -66,20 +67,20 @@ test('the Assembler: a new project with a program, its files beside the code, ch
   await expect(page.getByLabel('File name')).toHaveValue('main.asm');
   // a name the program does not have: the check says where
   const main = readFileSync(join(dir, 'main.asm'), 'utf8');
-  writeFileSync(join(dir, 'main.asm'), main.replace('BasicUpstart2(start)', '#import "colors.asm"\nBasicUpstart2(start)').replace('        lda #0\n        sta $d020', '        lda #BORDR\n        sta $d020'));
+  writeFileSync(join(dir, 'main.asm'), main.replace('BasicUpstart2(start)', '#import "colors.asm"\nBasicUpstart2(start)').replace('start:\n        rts', 'start:\n        lda #BORDR\n        sta $d020\n        rts'));
   // (changed outside the app: the editor takes the file's new text)
   await expect.poll(() => editorText(page)).toContain('#import "colors.asm"');
-  await expect(page.locator('.scr-check')).toContainText('line 8', { timeout: 10_000 });
+  await expect(page.locator('.scr-check')).toContainText('line 7', { timeout: 10_000 });
   await expect(page.locator('.scr-check')).toContainText('BORDR');
   await expect(tree(page).getByRole('treeitem', { name: 'main.asm' })).toContainText('1');
   await shot(page, '3-problem');
   writeFileSync(join(dir, 'main.asm'), readFileSync(join(dir, 'main.asm'), 'utf8').replace('BORDR', 'BORDER'));
   await expect(page.locator('.scr-check')).toContainText('Ready', { timeout: 10_000 });
 
-  // Debug: the program in Mimir's 6510, stopped before its first instruction (line 8, lda #BORDER)
+  // Debug: the program in Mimir's 6510, stopped before its first instruction (line 7, lda #BORDER)
   await page.getByRole('button', { name: /^Debug/ }).click();
   const debugger_ = page.getByRole('complementary', { name: 'Debugger' });
-  await expect(debugger_.getByRole('status')).toContainText('main.asm line 8');
+  await expect(debugger_.getByRole('status')).toContainText('main.asm line 7');
   await page.getByRole('button', { name: /^Step/ }).click();
   await expect(debugger_.getByRole('table', { name: 'Registers' })).toContainText('$06');
   await page.getByRole('button', { name: /C64 screen/ }).click();
@@ -1925,6 +1926,12 @@ test('a JavaScript script has a debugger: a session steps the project\'s program
   await form.getByRole('button', { name: 'Change…' }).click();
   await form.getByRole('button', { name: 'Create' }).click();
   await expect(tree(page).getByRole('treeitem', { name: 'main.asm' })).toBeVisible();
+  await expect(page.locator('.scr-check')).toContainText('starts at $080e');
+  // a program to step through in the new project's empty main.asm (written outside the app: the editor takes it)
+  writeFileSync(join(work, 'stepped', 'main.asm'), [
+    '// stepped: a C64 program, built with Kick Assembler', '// the border and the background black, then back to BASIC', '',
+    'BasicUpstart2(start)', '', 'start:', '        lda #0', '        sta $d020', '        sta $d021', '        rts', ''].join('\n'));
+  await expect.poll(() => editorText(page)).toContain('sta $d021');
   await expect(page.locator('.scr-check')).toContainText('starts at $080e');
 
   await page.locator('.main-tabs').getByRole('tab', { name: 'Scripts' }).click();

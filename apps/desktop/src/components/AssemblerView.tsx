@@ -220,7 +220,7 @@ function NewFolderForm({ parent: parent0, onCreate, onCancel, name: name0 = '', 
         </span>
       </label>
       <div className="np-where">{n && !problem
-        ? makes ? makes(where) : <>Creates <span className="mono">{where}</span> with its project file and <span className="mono">main.asm</span> in it: a program that prints a line, to start from.</>
+        ? makes ? makes(where) : <>Creates <span className="mono">{where}</span> with its project file and <span className="mono">main.asm</span> in it: an empty program to start from (its BASIC line and a start that returns).</>
         : <span className={cx(n && 'bad')}>{problem}</span>}</div>
       {error && <div className="np-error" role="alert">{error}</div>}
       <div className="np-foot"><span className="grow" /><button type="button" className="btn" onClick={onCancel}>Cancel</button><button type="submit" className="btn primary" disabled={!!problem || busy}>{busy ? 'Creating…' : submitText}</button></div>
