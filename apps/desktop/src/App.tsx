@@ -2695,7 +2695,11 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   const userNames = useMemo(() => new Set([...R.labels.values()].filter(l => l.user).map(l => l.name)), [R]);
   /** a copy of a template in the project (script-templates.ts): its code checked with its scratchpads out of the way,
    *  then each scratchpad placed where there is room, away from the code and from what the code reaches */
-  const addTemplateScript = (t: ScriptTemplate) => {
+  /** the scripting guide beside the code in the Scripts tab (spec 10.3), going to an anchor of it when one is given */
+  const openScriptGuide = (to?: { anchor: string } | { search: string }) => { useScripts.getState().openGuide(to); setUi({ tab: 'scripts' }); };
+  /** a template added to the project, its scratchpads placed away from its code (`from` 'guide': an example of the
+   *  scripting guide, added as a template is) */
+  const addTemplateScript = (t: ScriptTemplate, from?: 'guide') => {
     const name = scriptName(userScripts, t.name);
     const source = templateSource(t, codeLang);
     const c = checkScript(scriptsEnv, { source, lang: codeLang, code: t.code, pads: t.pads.map(p => ({ ...p, start: 0xffff, size: 1 })) });
@@ -2704,7 +2708,12 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       const taken = [...c.code, ...c.access, ...pads.map(q => ({ start: q.start, end: q.start + q.size }))];
       pads.push({ ...p, start: scriptPlace(scriptsEnv.files, p.size, taken)?.at ?? 0xc000 });
     }
-    addUserScript({ id: newId(), name, lang: codeLang, ...(t.code ? { code: t.code } : {}), ...(t.safe ? { safe: true } : {}), source, pads }, 'Add template');
+    addUserScript({ id: newId(), name, lang: codeLang, ...(t.code ? { code: t.code } : {}), ...(t.safe ? { safe: true } : {}), source, pads }, from === 'guide' ? 'New script from the guide' : 'Add template');
+    if (from === 'guide') {
+      if (pads.length) useScripts.getState().set({ outTab: 'pads', outFolded: false });
+      toast(`"${name}" added from the scripting guide${pads.length ? `, with the scratchpad${pads.length > 1 ? 's' : ''} ${pads.map(p => p.name).join(', ')}` : ''}: press Ctrl+Enter to run it`, 'ok');
+      return;
+    }
     // a JavaScript template: its settings are the place to start
     if (t.code === 'js') {
       useScripts.getState().set({ outTab: 'settings', outFolded: false });
@@ -4580,6 +4589,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     ...userScripts.map((s): Command => ({ id: `script-run-${s.id}`, label: `Run the script "${s.name}"${s.safe ? ' (safe mode: nothing goes into the program)' : ''}`, ...(s.key ? { key: s.key } : {}), run: () => void runUserScript(s.id) })),
     { id: 'script-new', label: sel && sel.multi && sel.end > sel.start ? 'New script from the selection (runs in Mimir on a copy of the program)' : `New script (${LANG_TITLE[codeLang]} code that runs in Mimir on a copy of the program)`, run: () => newUserScript(sel && sel.multi && sel.end > sel.start ? rangeLines(sel.start, sel.end) : []) },
     { id: 'tab-spec', label: 'Open the technical specification', run: () => setUi({ tab: 'spec' }) },
+    { id: 'script-guide', label: 'Open the scripting guide: scripts, the JavaScript API, templates and sharing', key: 'Shift+F1', run: () => openScriptGuide() },
     { id: 'overview', label: 'Show the analysis overview: what the analysis found, with links to each part', run: () => setModal('overview') },
     { id: 'name-known', label: suggested.length ? `Name the ${suggested.length} routine${suggested.length === 1 ? '' : 's'} known from other projects (${suggested.slice(0, 3).map(m => m.name).join(', ')}${suggested.length > 3 ? ' …' : ''})` : 'Name the routines known from other projects (none here)', run: () => nameKnown() },
     { id: 'learn-project', label: `Learn the routines named in this project, so other projects get their names suggested (Mimir knows ${library.length})`, run: learnThisProject },
@@ -4691,6 +4701,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       const ctrl = e.ctrlKey || e.metaKey;
       const run = (id: string) => { const c = k.commands.find(x => x.id === id); if (c) { e.preventDefault(); c.run(); } };
       if (ctrl && e.shiftKey && e.key.toLowerCase() === 'p') { e.preventDefault(); setModal('palette'); return; }
+      // Shift+F1: the scripting guide (in a script's code the editor's own Shift+F1 looks up the word at the cursor)
+      if (e.key === 'F1' && e.shiftKey && !ctrl && !e.altKey) { e.preventDefault(); openScriptGuide(); return; }
       if (e.key === 'F1') { e.preventDefault(); setModal('palette'); return; }
       // an Assembler project's Assembler tab has keys of its own (the code, Run, Build, Debug): only Settings and the
       // bottom panel are the window's there
@@ -5241,7 +5253,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
           patches={{ list: project.patches, onGo: goPatch, onEdit: editPatch, onSwitch: switchOnePatch, onSave: p => void savePatchPrg(p), onRemove: removePatch }}
           junk={{ list: project.junk ?? NO_JUNK, onGo: goJunk, onInclude: includeJunk, onIncludeAll: includeAllJunk, onAdd: () => openJunkRange() }}
           viewOffsets={{ list: viewOffsets, shown: R.viewOffsets ?? NO_OFFSETS, onGo: goViewOffset, onEdit: o => startViewOffset({ start: o.start, end: o.end }), onRemove: removeOffset, onRemoveAll: removeAllOffsets }}
-          scripts={{ list: userScripts, checks: scriptChecks, patches: project.patches, onNew: () => newUserScript(), onOpen: id => { openUserScript(id); setDrawer(null); }, onRun: id => void runUserScript(id), onRemove: removeUserScript, onAdd: addLibraryScript }}
+          scripts={{ list: userScripts, checks: scriptChecks, patches: project.patches, onNew: () => newUserScript(), onOpen: id => { openUserScript(id); setDrawer(null); }, onRun: id => void runUserScript(id), onRemove: removeUserScript, onAdd: addLibraryScript, onGuide: () => { openScriptGuide(); setDrawer(null); } }}
           cart={crt} onOpenBank={(bank, leave) => { openBank(bank, leave); setDrawer(null); }}
           onOneSource={oneSource} fileAddr={fileAddr} bankView={{ A: As, base, cursor: vCursor }} onPlayMusic={a => void playMusic(a)} musicPlayer={toolchain.musicPlayer} onShowBlock={b => { showBlock(b); setDrawer(null); }}
           disk={disk} packing={packing} onEject={ejectDisk} onShowSpindle={() => setUi({ bottom: 'spindle', panelOpen: true })} onShowBitfire={() => setUi({ bottom: 'bitfire', panelOpen: true })} onShowBooze={() => setUi({ bottom: 'booze', panelOpen: true })} onShowSparkle={() => setUi({ bottom: 'sparkle', panelOpen: true })} onShowKrill={() => setUi({ bottom: 'krill', panelOpen: true })} onShowCovert={() => setUi({ bottom: 'covert', panelOpen: true })} onShowDloc={() => setUi({ bottom: 'dloc', panelOpen: true })} onShowIffl={() => setUi({ bottom: 'iffl', panelOpen: true })} onShowPirateSlayer={() => setUi({ bottom: 'pirateslayer', panelOpen: true })} onShowParaProtect={() => setUi({ bottom: 'paraprotect', panelOpen: true })} onShowDiskSpeed={() => setUi({ bottom: 'diskspeed', panelOpen: true })} onOpenFromDisk={(f, add) => { openFromDisk(f, add); setDrawer(null); }} diskOpen={diskOpen} tapeOpen={tapeOpen}

@@ -23,7 +23,8 @@ export type JsType = 'disk' | 'diskFile' | 'cpu' | 'regs' | 'file' | 'bytes' | '
 
 const m = (label: string, detail: string, call = false): JsMember => ({ label, insert: call ? `${label}(` : label, detail });
 
-const LIST: JsMember[] = [
+/** what every list has (its length, forEach, map, filter …) */
+export const LIST: JsMember[] = [
   m('length', 'how many there are'),
   m('forEach', 'forEach(x => …): once for each', true), m('map', 'map(x => …): a list of what each gives', true),
   m('filter', 'filter(x => …): those for which it is true', true), m('find', 'find(x => …): the first for which it is true', true),
@@ -170,14 +171,14 @@ export const JS_MEMBERS: Readonly<Record<JsType, readonly JsMember[]>> = {
     m('find', 'find("name" or a number): a file, or null', true), m('has', 'has("name"): whether a file is on it', true),
     m('read', 'read("name" or a number): a file\'s bytes, without a load address', true), m('prg', 'prg("name" or a number): a file\'s bytes with its load address first', true),
     m('add', 'add("name", bytes, { load, basic, header }): a file after the last one; on a TAP in the KERNAL\'s format, as SAVE writes it', true),
-    m('remove', 'remove("name" or a number): a file taken off the tape', true), m('rename', 'rename("name" or a number, "new name")', true),
+    m('remove', 'remove("name" or a number): a file taken off the tape', true), m('rename', 'rename("name" or a number, "new name"): the file under a new name', true),
     m('list', 'list(): the files, a line each', true), m('size', 'how many bytes the image is'), m('bytes', 'the image as it is now, a copy'), m('file', 'file(): the image\'s bytes', true),
     m('save', 'save("name.tap"): the image a file of the run (Last run: Save…)', true), m('insert', 'insert(): the image in the datasette when the run has ended well', true),
     m('toT64', 'toT64("name"): a TAP\'s files (turbo ones too) as a T64', true), m('toTap', 'toTap(): a T64\'s files written as a TAP in the KERNAL\'s format', true),
     m('version', 'a TAP: its version (1)'), m('seconds', 'a TAP: how long it plays'), m('pulses', 'a TAP: its pulses\' lengths in cycles, a copy'),
     m('unknown', 'a TAP: the stretches no format reads: a list of { from, to, pulses, seconds, short, long }'),
-    m('pause', 'a TAP: pause(seconds): silence at its end', true), m('addPulses', 'a TAP: addPulses([cycles, …]): pulses of your own at its end', true),
-    m('cut', 'a TAP: cut(from, to): the pulses from one up to another taken out; gives how many', true), m('endOfTape', 'a TAP: endOfTape(): the KERNAL\'s end-of-tape marker at its end', true),
+    m('pause', 'pause(seconds): silence at its end (a TAP)', true), m('addPulses', 'addPulses([cycles, …]): pulses of your own at its end (a TAP)', true),
+    m('cut', 'cut(from, to): the pulses from one up to another taken out; gives how many (a TAP)', true), m('endOfTape', 'endOfTape(): the KERNAL\'s end-of-tape marker at its end (a TAP)', true),
   ],
   tapeEntry: [m('number', 'its number on the tape, from 0'), m('name', 'its name'), m('format', 'the loader it is in: "cbm" (the KERNAL\'s), "t64", "turbotape", "freeload", …'), m('type', '"prg", "basic", "seq", "end" or "data"'), m('load', 'where it loads, or null'), m('end', 'the address after its last byte, or null'), m('size', 'how many bytes it is'), m('seconds', 'a TAP: when it starts'), m('errors', 'what went wrong reading it, a text each')],
   diskEntries: LIST,
@@ -193,7 +194,7 @@ export const JS_MEMBERS: Readonly<Record<JsType, readonly JsMember[]>> = {
     m('files', 'its directory: a list of { name, type, blocks, size, track, sector, locked, closed }'),
     m('find', 'find("name"): a file\'s entry, or null', true), m('has', 'has("name"): whether a file is on it', true), m('read', 'read("name"): a file\'s bytes (a PRG\'s with its load address first)', true),
     m('add', 'add("name", bytes, { type, load, replace }): a file added in free sectors; type "prg", "seq", "usr" or "del"; load: a load address put in front', true),
-    m('remove', 'remove("name"): a file taken off, its sectors free again', true), m('rename', 'rename("name", "new name")', true),
+    m('remove', 'remove("name"): a file taken off, its sectors free again', true), m('rename', 'rename("name", "new name"): the file under a new name', true),
     m('lock', 'lock("name", on): the file locked (< in a listing) or not', true), m('setType', 'setType("name", "seq"): the file\'s type', true),
     m('sector', 'sector(track, sector): its 256 bytes in the image: what is written there is on the disk', true), m('sectorsOn', 'sectorsOn(track): how many sectors a track has', true),
     m('isFree', 'isFree(track, sector): whether the BAM has it as free', true), m('allocate', 'allocate(track, sector): taken in the BAM', true), m('release', 'release(track, sector): free in the BAM', true),
@@ -328,7 +329,7 @@ export const JS_MEMBERS: Readonly<Record<JsType, readonly JsMember[]>> = {
     m('put', 'put(at): its bytes copied into mem (a SID and a charset with a load address where they load; a picture with put({ bitmap, screen, colorRam })); gives { start, end }', true),
     m('asFile', 'asFile(format): it as a file: the .sid, the sprites, the charset with its load address, the picture in a format', true),
     m('tune', 'a SID: { name, author, released, start, end, size, init, play, songs, song, rsid, bytes }'),
-    m('sprite', 'sprites: sprite(i), one sprite\'s 64 bytes', true), m('char', 'a charset: char(i), one character\'s 8 bytes', true),
+    m('sprite', 'sprite(i): one sprite\'s 64 bytes (sprites)', true), m('char', 'char(i): one character\'s 8 bytes (a charset)', true),
     m('bitmap', 'a picture: its 8000 bytes of bitmap'), m('screen', 'a picture: its 1000 bytes of screen'), m('colorRam', 'a picture: its 1000 bytes of colour RAM'), m('background', 'a picture: its background colour'),
   ],
   libFrom: [m('text', 'what its name says about where it is from'), m('project', 'the project'), m('file', 'the file the bytes were in'), m('disk', 'the disk or tape the file was on'), m('start', 'where the bytes were in memory'), m('end', 'the address after their last byte')],
@@ -527,7 +528,8 @@ export const JS_MEMBERS: Readonly<Record<JsType, readonly JsMember[]>> = {
 };
 
 /** what one of a list is */
-const ELEMENT: Partial<Record<JsType, JsType>> = { asmFileRows: 'asmFileRow', asmProblems: 'asmProblem', cartChips: 'cartChip', cartLayouts: 'cartLayout', diskFiles: 'diskFile', files: 'file', layers: 'layer', ranges: 'file', texts: 'text', areas: 'area', loaders: 'loader', loaderGroups: 'loaderGroup', loaderFiles: 'loaderFile', exportFiles: 'exportFile', builtFiles: 'builtFile', libItems: 'libItem', tapeEntries: 'tapeEntry', diskEntries: 'diskEntry', scriptList: 'scriptOne', scriptSettings: 'scriptSetting', scriptPads: 'file', scriptTemplates: 'scriptTemplate', snapSprites: 'snapSprite', snapModules: 'snapModule', blockList: 'block', structFields: 'structField', customTypes: 'customType', tunes: 'tune', dump: 'bytes', voices: 'voice' };
+/** what one of a list is (the list of a disk's files: a file of it) */
+export const ELEMENT: Partial<Record<JsType, JsType>> = { asmFileRows: 'asmFileRow', asmProblems: 'asmProblem', cartChips: 'cartChip', cartLayouts: 'cartLayout', diskFiles: 'diskFile', files: 'file', layers: 'layer', ranges: 'file', texts: 'text', areas: 'area', loaders: 'loader', loaderGroups: 'loaderGroup', loaderFiles: 'loaderFile', exportFiles: 'exportFile', builtFiles: 'builtFile', libItems: 'libItem', tapeEntries: 'tapeEntry', diskEntries: 'diskEntry', scriptList: 'scriptOne', scriptSettings: 'scriptSetting', scriptPads: 'file', scriptTemplates: 'scriptTemplate', snapSprites: 'snapSprite', snapModules: 'snapModule', blockList: 'block', structFields: 'structField', customTypes: 'customType', tunes: 'tune', dump: 'bytes', voices: 'voice' };
 const LIST_GIVES_ONE = /^(find|at)$/, LIST_GIVES_LIST = /^(filter|slice)$/, CALLBACKS = 'map|forEach|filter|find|some|every|findIndex';
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 

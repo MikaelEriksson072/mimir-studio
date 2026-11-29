@@ -55,6 +55,17 @@ const readScreenPrefs = (): ScreenPrefs => {
   const zoom = SCREEN_ZOOMS.includes(v.zoom as 1) ? v.zoom! : 1, mag = SCREEN_MAGS.includes(v.mag as 1) ? v.mag! : 0;
   return { open: v.open === true, extended: v.extended === true, zoom, mag, width: Number.isFinite(v.width) ? Math.max(240, Math.min(2000, v.width!)) : 520, size: screenSize(v.size) };
 };
+const GUIDE_KEY = 'kr.scriptGuide';
+/** The scripting guide beside a script's code (kept by the app): shown or not, and its width (the edge dragged). */
+export interface GuidePrefs { open: boolean; width: number }
+/** how narrow and how wide the guide's edge can be dragged, and its width at first */
+export const GUIDE_W = { min: 280, max: 1600, start: 460 } as const;
+const readGuidePrefs = (): GuidePrefs => {
+  const v = store.get<Partial<GuidePrefs> | null>(GUIDE_KEY, null) ?? {};
+  return { open: v.open === true, width: Number.isFinite(v.width) ? Math.round(Math.max(GUIDE_W.min, Math.min(GUIDE_W.max, v.width!))) : GUIDE_W.start };
+};
+/** where the guide is asked to go: one of its anchors, or a search for words (`n` makes the same ask again a new one) */
+export type GuideGo = { n: number } & ({ anchor: string } | { search: string });
 /** The size of the C64 screen a run gets now: 40×25, or in extended mode what the panel had room for. */
 export const runScreenSize = (): ScreenSize => { const p = useScripts.getState().c64; return p.extended ? screenSize(p.size) : { ...SCREEN_C64 }; };
 const LIST_FOLDED_KEY = 'kr.scriptListFolded';
@@ -150,8 +161,15 @@ interface ScriptsState {
   /** the C64 screen beside the code (kept by the app) */
   c64: ScreenPrefs;
   setC64: (p: Partial<ScreenPrefs>) => void;
+  /** the scripting guide beside the code (kept by the app) */
+  guide: GuidePrefs;
+  setGuide: (p: Partial<GuidePrefs>) => void;
+  /** where the guide is to go next (it goes there and leaves this as it is): an anchor, or a search */
+  guideGo: GuideGo | null;
+  /** the guide shown, going to an anchor or searching for words (Shift+F1, the palette, a link) */
+  openGuide: (to?: { anchor: string } | { search: string }) => void;
   setBps: (id: string, lines: number[]) => void;
-  set: (s: Partial<Omit<ScriptsState, 'set' | 'library' | 'libraryDir' | 'loadLibrary' | 'saveToLibrary' | 'removeFromLibrary' | 'bps' | 'setBps' | 'listFolded' | 'setListFolded' | 'listW' | 'setListW' | 'templatesFolded' | 'setTemplatesFolded' | 'c64' | 'setC64'>>) => void;
+  set: (s: Partial<Omit<ScriptsState, 'set' | 'library' | 'libraryDir' | 'loadLibrary' | 'saveToLibrary' | 'removeFromLibrary' | 'bps' | 'setBps' | 'listFolded' | 'setListFolded' | 'listW' | 'setListW' | 'templatesFolded' | 'setTemplatesFolded' | 'c64' | 'setC64' | 'guide' | 'setGuide' | 'openGuide'>>) => void;
   /** a copy of the script in the library, in place of one of the same name: whether one was replaced */
   saveToLibrary: (s: Pick<UserScript, 'name' | 'lang' | 'code' | 'source' | 'pads' | 'safe' | 'init' | 'watch' | 'unwatch' | 'machine' | 'stopAt' | 'table' | 'when'> & { needs?: string[] }) => boolean;
   removeFromLibrary: (name: string) => void;
@@ -181,6 +199,13 @@ export const useScripts = create<ScriptsState>((set, get) => ({
     const next = { ...get().c64, ...p };
     if (p.size && next.size.cols === get().c64.size.cols && next.size.rows === get().c64.size.rows && Object.keys(p).length === 1) return;
     store.set(SCREEN_KEY, next); set({ c64: next });
+  },
+  guide: readGuidePrefs(),
+  setGuide: p => { const next = { ...get().guide, ...p }; next.width = Math.round(Math.max(GUIDE_W.min, Math.min(GUIDE_W.max, next.width))); store.set(GUIDE_KEY, next); set({ guide: next }); },
+  guideGo: null,
+  openGuide: to => {
+    if (!get().guide.open) get().setGuide({ open: true });
+    if (to) set({ guideGo: { ...to, n: (get().guideGo?.n ?? 0) + 1 } });
   },
   setBps: (id, lines) => set(s => ({ bps: { ...s.bps, [id]: lines } })),
   set: s => set(s),

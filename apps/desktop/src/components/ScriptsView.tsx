@@ -13,7 +13,9 @@ import { Icon } from '../lib/icons';
 import { cx, store } from '../lib/util';
 import { stopScript } from '../lib/scriptrun';
 import { initValue } from '../lib/scriptinit';
-import { runScreenSize, SCRIPT_LIST_W, useScripts, type LibraryScript } from '../store/scripts';
+import { GUIDE_W, runScreenSize, SCRIPT_LIST_W, useScripts, type LibraryScript } from '../store/scripts';
+import { exampleTemplate, guideTopic } from '../lib/guide';
+import { ScriptGuide } from './ScriptGuide';
 import { Splitter } from './Splitter';
 import { DebugPanel, regsOf, type DebugRegs } from './ScriptDebug';
 import { WatchSection, WatchTable, type WatchItem, type WatchKind, type WatchMode } from './ScriptWatch';
@@ -52,7 +54,8 @@ export interface ScriptsViewProps {
   /** a copy of a library script in the project */
   onAdd: (s: LibraryScript) => void;
   /** a copy of a template in the project (its scratchpads placed where there is room) */
-  onAddTemplate: (t: ScriptTemplate) => void;
+  /** a template added to the project (`from` 'guide': an example of the scripting guide) */
+  onAddTemplate: (t: ScriptTemplate, from?: 'guide') => void;
   onEdit: (id: string, change: Partial<Pick<UserScript, 'name' | 'source' | 'lang' | 'pads' | 'links' | 'init' | 'watch' | 'unwatch' | 'machine' | 'stopAt' | 'table' | 'key' | 'when'>>, label: string) => void;
   onRemove: (id: string) => void;
   /** Run: the script with this code, in its worker; its changes go into the program, unless it is in safe mode (App
@@ -103,7 +106,7 @@ const $ = (a: number) => '$' + h4(a);
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 export function ScriptsView({ scripts, lang, env, envFor, patches, theme, linkOf, kinds, onNew, onNewJs, onAdd, onAddTemplate, onEdit, onRemove, onRun, onWrite, onSafe, onFinish, onTakeOut, onSwitchPatch, onShow, onCopy, onSave, onSaveText, toast, onMenu, blocks, cursorBlock, onCopyBlock, fits, userNames, onRevealLibrary, loops, onAddLoop, files, onRunOnFiles, onRunValues, onToProject }: ScriptsViewProps) {
-  const { selected, runs, running, pad, outH, dbgOutH, outFolded, library, gotoLine, set, saveToLibrary, removeFromLibrary, listFolded, setListFolded, listW, templatesFolded, setTemplatesFolded, c64, setC64, full } = useScripts();
+  const { selected, runs, running, pad, outH, dbgOutH, outFolded, library, gotoLine, set, saveToLibrary, removeFromLibrary, listFolded, setListFolded, listW, templatesFolded, setTemplatesFolded, c64, setC64, full, guide, setGuide } = useScripts();
   const cur = scripts.find(s => s.id === selected) ?? scripts[0] ?? null;
   /** the tab, and its list of the project's scripts and the library: the list's edge is dragged */
   const box = useRef<HTMLDivElement>(null), listBox = useRef<HTMLDivElement>(null);
@@ -191,6 +194,17 @@ export function ScriptsView({ scripts, lang, env, envFor, patches, theme, linkOf
           if (!ctxAt.set) { const v = e.getScrolledVisiblePosition(pos), r = e.getDomNode()?.getBoundingClientRect(); x = (r?.left ?? 0) + (v?.left ?? 0); y = (r?.top ?? 0) + (v?.top ?? 0) + 20; }
           ctxAt.set = false;
           keys.current.padStoreMenu(pos.lineNumber, x, y);
+        },
+      });
+      // Shift+F1, or the right-click menu: the scripting guide on the word at the cursor (a member after a dot, a name a
+      // script is given, a directive, a scratchpad), else searched for it; on no word, the guide as it is
+      editor.addAction({
+        id: 'mimir.guide', label: 'Look up in the scripting guide', contextMenuGroupId: 'navigation', contextMenuOrder: 0.5,
+        keybindings: [monaco.KeyMod.Shift | monaco.KeyCode.F1],
+        run: e => {
+          const m = e.getModel(), pos = e.getPosition(), s = curRef.current;
+          const topic = m && pos && s ? guideTopic(m.getLineContent(pos.lineNumber), pos.column - 1, m.getValue(), s.code === 'js' ? 'js' : 'asm', s.pads.map(p => p.name)) : null;
+          useScripts.getState().openGuide(topic ?? undefined);
         },
       });
       editor.onDidChangeModelContent(() => {
@@ -558,6 +572,22 @@ ${cryptWhereText(l)}`}>
     <TemplateList folded={templatesFolded} onFold={setTemplatesFolded} onAdd={onAddTemplate} />
   </>;
 
+  // the scripting guide beside the code (or beside the empty tab's text): its button, and the panel with its edge
+  const guideButton = <button className={cx('btn scr-guide-btn', guide.open && 'on')} aria-pressed={guide.open} onClick={() => setGuide({ open: !guide.open })}
+    title={guide.open ? 'Close the scripting guide beside the code' : 'The scripting guide beside the code: what scripts are, how a run works, every name a JavaScript script is given, the templates and how to share scripts. Shift+F1 on a word of the code opens it there'}>
+    <Icon name="guide" size={14} /><span className="lbl">Guide</span></button>;
+  const guidePanel = guide.open && <>
+    {/* the guide's edge: a drag gives it more or less of the tab (it has the tab's whole height, beside the editor and
+        its output); the code keeps at least 240px beside the debugger's panel and the C64 screen */}
+    <Splitter dir="v" label="Width of the scripting guide" onDrag={d => {
+      const s = useScripts.getState(), room = (box.current?.offsetWidth ?? 1200) - (s.listFolded ? 40 : s.listW) - (dbg ? 300 : 0) - (c64.open ? c64.width : 0) - 240;
+      setGuide({ width: Math.max(GUIDE_W.min, Math.min(room, s.guide.width - d)) });
+    }} onReset={() => setGuide({ width: GUIDE_W.start })} title="Drag to make the guide wider or narrower; double-click for its first width" />
+    <div className="scr-guide-col" style={{ width: guide.width }}>
+      <ScriptGuide onClose={() => setGuide({ open: false })} onCopy={onCopy} onExample={x => onAddTemplate(exampleTemplate(x), 'guide')} />
+    </div>
+  </>;
+
   if (!scripts.length) return (
     <div className="scripts" ref={box}>
       <div className="scr-list" ref={listBox} style={{ width: listW }}>{libraryList}</div>
@@ -566,9 +596,10 @@ ${cryptWhereText(l)}`}>
         <Icon name="prompt" size={30} />
         <h2>No scripts yet</h2>
         <p>A script is {LANG_TITLE[lang]} code (the project's assembler's) that runs here in Mimir on the program's bytes. Use the program's labels, variables and tables in it, call its routines or paste its code (a decryption loop, say): what it changes in the program's bytes goes into the program and the source, while the script's own code stays out of the export and Build &amp; Run.</p>
-        <div className="empty-actions"><button className="btn primary" onClick={onNew}><Icon name="plus" size={14} />New script</button><button className="btn" onClick={onNewJs} aria-label="New JavaScript script" title="A script written in JavaScript: loops, arrays and strings over the program's memory, and the program's own 6510 routines called with cpu.call"><Icon name="plus" size={14} />JavaScript</button></div>
-        <p className="muted small">Or select lines in the listing, right-click and pick <b>Program → New script from selection</b>, or add one from the library, or start from a template (a decryption: XOR with a key, a chain, add, several steps).</p>
+        <div className="empty-actions"><button className="btn primary" onClick={onNew}><Icon name="plus" size={14} />New script</button><button className="btn" onClick={onNewJs} aria-label="New JavaScript script" title="A script written in JavaScript: loops, arrays and strings over the program's memory, and the program's own 6510 routines called with cpu.call"><Icon name="plus" size={14} />JavaScript</button>{guideButton}</div>
+        <p className="muted small">Or select lines in the listing, right-click and pick <b>Program → New script from selection</b>, or add one from the library, or start from a template (a decryption: XOR with a key, a chain, add, several steps). The <b>Guide</b> says it all, with examples to start from.</p>
       </div>
+      {guidePanel}
     </div>
   );
 
@@ -683,6 +714,7 @@ ${cryptWhereText(l)}`}>
           <button className="btn scr-screen-btn" aria-pressed={c64.open} onClick={() => setC64({ open: !c64.open })}
             title={c64.open ? 'Close the C64 screen beside the code' : 'Open a C64 screen beside the code, for the script to print on: screen.print(…) in JavaScript, JSR $FFD2 (CHROUT) in assembler. Its Extended mode gives it more columns and rows than 40×25'}>
             <Icon name="screen" size={14} /><span className="lbl">C64 screen</span></button>
+          {guideButton}
           <span className="tb-sep" />
           {dbg ? <div className="scr-dbg-tools" role="group" aria-label="Debugging">
             {dbgBusy
@@ -767,6 +799,7 @@ ${cryptWhereText(l)}`}>
             onSource={(text, label) => { flush(); onEdit(cur.id, { source: text }, label); }} onRunValues={() => { flush(); onRunValues(cur.id); }} />
         </div>
       </div>}
+      {guidePanel}
     </div>
   );
 }

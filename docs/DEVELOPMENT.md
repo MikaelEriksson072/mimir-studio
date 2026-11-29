@@ -35,6 +35,7 @@ pnpm test
 | `pnpm mimir <cmd>` | CLI from source: `analyse`, `verify [--kickass]`, `export -o <dir>`, `unpack <file.prg \| disk.d64 \| tape.tap>`, `demo` |
 | `pnpm --filter @mimir/desktop e2e` | Builds the app and runs the Playwright-for-Electron tests in `apps/desktop/e2e` |
 | `pnpm --filter @mimir/desktop package` | Builds the app and packages it for Windows with electron-builder (installer + portable exe in `apps/desktop/release/<version>/`) |
+| `pnpm --filter @mimir/desktop docs:api` | Writes `docs/scripting-api.md`, the scripts' API reference, from what the script editor suggests (`src/lib/guide.ts`); `test/guide.test.ts` fails while it is out of date |
 
 `FUZZ_RUNS=5000 pnpm --filter @mimir/core test` runs a longer fuzz session.
 

@@ -3652,6 +3652,39 @@ $06, $08` i `.asm`-filen efter en körning.
     $d018 väljer, färg-RAM, ram- och bakgrundsfärg, teckensetet (ROM:ens, eller 2 KB i RAM); markören visas inte.
   - Det en körning skrev på skärmen sparas med körningen (`ScriptRun.screen`, `ScriptScreen`); en körning som skrev
     där öppnar panelen och säger det i meddelandet (*It printed on its C64 screen*). *Copy* kopierar skärmen som text.
+- **Skriptguiden** (`docs/scripting.md`, `docs/scripting-api.md`, `lib/guide.ts`, `components/ScriptGuide.tsx`,
+  2026-11-29): dokumentationen av skriptsystemet, Mimirs sätt att byggas ut, på engelska som README. **Guiden**
+  (`scripting.md`) säger vad ett skript är, hur en körning går i assembler och i JavaScript, namnen ett skript har,
+  scratchpads, Init, felsökaren, watch-listan, C64-skärmen, Mimirs direktiv, vad en körning ändrar och ber om, safe
+  mode, inställningar, körning på filer, krokarna, biblioteket och dess filformat (raden `mimir-script` fält för fält),
+  hur man skriver ett skript för andra, och recept. **API-referensen** (`scripting-api.md`) **görs ur det editorn
+  föreslår** (`apiReference`: `JS_API`, `JS_MEMBERS` och `jsTypeOf`), så den säger det editorn säger: allt ett
+  skript får, varje värdes medlemmar med signatur, vad de är och vad de ger (en länk till det värdets avsnitt), varje
+  global med sina värden (`apiTypes` går från namnet genom medlemmarna; ett värde hamnar under det första namnet som
+  når det, i ordningen `API_ORDER`), mallarna med sina inställningar (`scriptParams`) och gränserna som core har dem
+  (`LIMITS`). `pnpm --filter @mimir/desktop docs:api` skriver filen; ett test säger när den inte är aktuell. Ankarna
+  (`api-g-namn`, `api-t-typ`, `api-t-typ-medlem`, guidens `g-…`) är `<a id>` som GitHub också tar, och rubrikernas id
+  görs som GitHubs (`headingId`), så länkarna går både där och i appen.
+  - **I skripteditorn:** knappen *Guide* (en öppen bok) i verktygsraden, och i den tomma fliken, visar guiden och
+    referensen till höger om editorn och utdatat, i flikens hela höjd (`kr.scriptGuide` sparar öppen och bredd; kanten
+    dras, ett dubbelklick ger första bredden). Rubriken har *Back* (tillbaka dit sidan var före senaste hoppet),
+    *Contents* (kapitlen i båda, ett kapitel fälls ut till sina avsnitt) och stäng. **Sökrutan** söker i båda medan
+    man skriver (`searchGuide`: avsnitt med alla orden, de med orden i rubriken först; en medlemsrad i referensen är
+    ett avsnitt för sig) och listar träffarna med var orden står; Enter går till den första, Esc stänger listan och
+    tömmer sedan rutan. Ett hopp visar stället överst och markerar det en stund (en tabellrad med lite av tabellen
+    ovanför). **Varje exempel** har *Copy* och *New script*, som lägger exemplet i projektet som en mall läggs dit
+    (`exampleTemplate`, med scratchpadsen kodblocket säger: `` ```js pads=result:1024 ``).
+  - **Shift+F1** i editorn, eller *Look up in the scripting guide* i högerklicksmenyn, öppnar guiden på ordet vid
+    markören (`guideTopic`): i JavaScript en medlem efter en punkt efter vad värdet före den är (`disks.create`,
+    `d.add` när `d` är en diskavbild, `mem.fill`, `list.map`), ett namn ett skript får (`sindri`), en funktion
+    (`addr`), `return {` (skript som bibliotek), `const` vid vänsterkanten (inställningar); i assembler Mimirs
+    direktiv (`.mark`), assemblerns (`.for`), en scratchpads namn, `start`, `music.…` och `…_end`. Annars söks ordet.
+    Shift+F1 utanför editorn, knappen *Scripting guide* i vyn Scripts och kommandot *Open the scripting guide* i
+    paletten öppnar guiden i fliken Scripts. (F1 är fortfarande paletten.)
+  - **Testet** (`test/guide.test.ts`) kör **varje exempel** i guiden (utom de som säger `norun`: de behöver en disk,
+    Sindris ROM:ar, exporten eller ett annat skript) i ett program med namnen exemplen använder (`my_table`, `data`,
+    `decrypt`), kontrollerar att varje länk i de två filerna når ett ställe, att referensen är aktuell och har varje
+    namn, värde och medlem, och vart Shift+F1 går.
 - **Biblioteket** har skript för alla projekt (sparat av appen, `kr.scriptLibrary`). *Save to library* sparar en kopia
   av skriptet (koden och scratchpadsens platser, inte vad de höll) i stället för ett med samma namn (*Update library*
   när det redan finns). I listan *Library* lägger `+` en kopia i projektet (med ett eget namn när det finns ett

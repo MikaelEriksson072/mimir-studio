@@ -1,0 +1,770 @@
+# Scripting Mimir
+
+Scripts are how you extend Mimir. A script is code you write in the Scripts tab and run on the program you have open:
+it decrypts a block, unpacks a level file with the game's own routine, names the routines of a jump table, marks a
+table of records, builds a disk, re-encrypts the bytes before Build & Run, or anything else the program needs. What a
+script changes in the program's bytes goes into the program, its listing, its source and its export; the script's own
+code never does. Saved in the library, a script is a file you can share: it shows up in every project, can offer
+itself to the programs it fits and can run by itself after every load or before every Build & Run.
+
+This guide says what scripts are, how a run works and how to write, start and share them. The
+[API reference](scripting-api.md) lists everything a JavaScript script is given, member by member. In Mimir both are
+in the **Guide** beside the script editor (the book in the Scripts tab's toolbar, or `Shift+F1` on a word of the code).
+
+## <a id="g-overview"></a>What a script is
+
+A script works on **the program's memory**: the files of the project as LOAD puts them, 64 KB. It reads the bytes,
+changes them, calls the program's own routines and says what the bytes are. When the run ends, the bytes it changed
+become the script's patches: the listing and the `.asm` show the new bytes, and so do the export and Build & Run.
+With `my_table: .byte $01,$02,$03,$04` in the source and a script that doubles the table, the `.asm` has
+`.byte $02,$04,$06,$08` after a run. Ctrl+Z takes a run back.
+
+A script is written in one of two languages:
+
+| | Assembler | JavaScript |
+|---|---|---|
+| **Written in** | Kick Assembler or 64tass, the project's assembler | JavaScript |
+| **Runs** | as 6510 code in Mimir's 6510 (Sindri's), or in a whole emulated C64 | as JavaScript, calling the program's 6510 code with `cpu.call` |
+| **Good for** | a loop cut out of the program, the program's own routines, code that needs the real machine | loops over memory, texts, lists, files and disk images, everything Mimir's tools do |
+| **Debugger** | Debug (F8): an instruction at a time, registers, stack, breakpoints | `print`, and the `debug` API that steps 6510 code from the script |
+| **Says what bytes are** | `.mark`, `.name`, `.note`, `.junk` | `mark`, `name`, `note`, `junk` and the whole `blocks` API |
+| **Reaches** | the program's memory and routines | the program and everything else: disks, tapes, cartridges, music, the library, the loader, Sindri, Brokkr, the export, the build, the Assembler, other scripts |
+
+Scripts live in three places:
+
+- **The project.** A script you make is kept in the project (`.mimir.json`), with what its runs changed.
+- **The library.** *Save to library* writes the script to a file in the library folder
+  (`Documents\Mimir\Library\Scripts`), and every project can add a copy. This is how a script is shared: the file
+  is the plugin. See [The library](#g-library).
+- **The templates.** Ready scripts Mimir comes with: decryptions in assembler and examples of everything JavaScript
+  can do. See [Templates](scripting-api.md#api-templates).
+
+A script can also run by itself: [after a file is loaded, before Build & Run, on a key](#g-starts). A JavaScript
+script can [use another as a library of functions](#g-script-libraries). Together that is Mimir's extension system:
+there is no other plugin format.
+
+> **Run only scripts you trust.** A JavaScript script runs in a worker of its own, with the network and the file
+> system's names taken away, so that a mistake cannot reach them. That is a guard against mistakes, not a wall
+> against code written to do harm.
+
+## <a id="g-quick-start"></a>Quick start
+
+### Your first assembler script
+
+1. Open a program. Open the **Scripts** tab (or the Scripts view: the scroll in the activity bar on the left).
+2. Press **New script** (`+`). The new script has a comment at the top and an `rts`.
+3. Write the code. Say the program has a table the listing calls `my_table`, four bytes long:
+
+```asm
+// double each byte of my_table
+        ldx #3
+loop:   lda my_table,x
+        asl
+        sta my_table,x
+        dex
+        bpl loop
+        rts
+```
+
+4. The chip in the toolbar says **Ready to run** (or what is wrong, and on which line). Press **Run** or
+   `Ctrl+Enter`.
+5. The output's **In the program** tab lists the change: four bytes at `my_table`. The listing and the source show
+   the doubled bytes. Run it again and it doubles the table as it was, not the doubled one: a run always starts from
+   the program without what this script changed before.
+
+### Your first JavaScript script
+
+Press **JS** beside `+` (or *JavaScript* in the empty view), and write:
+
+```js
+const table = addr("my_table");
+for (let i = 0; i < 4; i++) mem[table + i] = (mem[table + i] * 2) & 0xff;
+print("doubled the table at " + hex(table));
+```
+
+`mem` is the program's memory, `addr("…")` a name's address, `print` writes a line under **Last run** and `hex`
+writes a number as `$0900`. The same four bytes change, and go into the program the same way.
+
+### Start from a template
+
+The list on the left has **Templates**, in two tabs: *Assembler* (decryptions: XOR with a key, a key string, a rolling
+key, a chain, add or subtract, several steps) and *JavaScript* (find texts, find bytes, name a jump table, unpack RLE,
+read the disk, unpack with Sindri, pack with Brokkr, make a disk, a tape or a cartridge, list the music, step through
+code, and more). `+` adds a copy to the project. Its settings are on the **Settings** tab: change them there and press
+`Ctrl+Enter`. Each template starts with a comment that says what it does.
+
+## <a id="g-scripts-tab"></a>The Scripts tab
+
+- **The list** (left): the project's scripts, the **Library**, the decryption loops the analysis found in the program
+  (**In the program**) and the **Templates**. The heading's button folds the list to a strip.
+- **The toolbar**: the script's name, the chip that says whether it checks out, its language, **Safe mode**,
+  **C64 screen**, **Guide**, **Run** and **Debug**, **Save to library**, delete, and **Full screen**.
+- **Links**: names of the program linked to the script (right-click a label in the listing or the source and pick
+  *Link to a script*). A click writes the name where the cursor is; Shift+click shows it in the listing.
+- **The editor**: the code. It suggests the words that *start* with what you type (mnemonics, directives, the
+  script's links, its scratchpads, the program's labels and variables, hardware names; in JavaScript what a script is
+  given and, after a dot, the members of the value before it). **Tab** takes a suggestion, **Enter** always makes a
+  new line, **Ctrl+Space** shows them all. Pointing at a name shows its address.
+- **The output** (below the editor), in tabs:
+
+| Tab | What it has |
+|---|---|
+| **Settings** | the script's settings as fields, and *Run with values…* (only when the script has settings: [Settings](#g-settings)) |
+| **Init** | what a run starts with: registers, flags, zero page, where it runs, where it stops, and how it starts by itself ([Init](#g-init), [More ways to start a script](#g-starts)) |
+| **Watch** | the memory the code writes, found in the code, with values before, after and during a run ([The watch list](#g-watch)) |
+| **In the program** | what the script's runs changed in the program, each change switched on or off; in safe mode what it *would* change |
+| **Scratchpads** | memory of the script's own: the list, and the bytes of the one picked ([Scratchpads](#g-scratchpads)) |
+| **Last run** | how the run ended, its registers and time, what it printed, wrote, made, marked up and asked for |
+| **Problems** | what the check found, with a click to the line, and where the code was put |
+
+The **Scripts view** in the side panel lists the project's scripts too, each with what it last did, a ▶ that runs it
+and a × that deletes it (and takes what it changed out of the program).
+
+### <a id="g-keys"></a>Keys
+
+| Key | Where | What it does |
+|---|---|---|
+| `Ctrl+Enter` | the editor | Run; while debugging, Continue |
+| `F8` | the editor | Debug, then Step (into a JSR) |
+| `F6` / `Shift+F6` | the editor, debugging | Over (a JSR runs until it returns) / Out (until the routine returns) |
+| `Shift+F1` | the editor | the guide on the word at the cursor; elsewhere, the guide |
+| `Ctrl+.` | the editor, on a store | write the store into a scratchpad too ([Scratchpads](#g-scratchpads)) |
+| `Alt+Enter` | the Scripts tab | Full screen and back (`Esc` outside the code leaves it too) |
+| `Alt+1` … `Alt+9` | anywhere | the script that has that key ([More ways to start a script](#g-starts)) |
+| `Ctrl+Z` | anywhere | takes back a run, an edit, a deleted script |
+
+### <a id="g-guide-panel"></a>The guide beside the code
+
+**Guide** in the toolbar (the open book) shows this guide and the API reference beside the code; its edge is dragged
+for width. Type in its search box to find a word in both (Enter goes to the first place found, `Esc` clears it);
+**Contents** lists the chapters. `Shift+F1` in the editor, or *Look up in the scripting guide* on the right-click
+menu, opens it on the word at the cursor: a member after a dot (`disks.create`, `d.files` where `d` is a disk image),
+a name a script is given (`sindri`), a function (`addr`), Mimir's directives (`.mark`), the assembler's (`.for`), a
+scratchpad's name. Every example has **Copy** and **New script**, which adds the example to the project as a script
+(with the scratchpads it needs). The command palette has *Open the scripting guide*, and `Shift+F1` outside the editor
+opens it too.
+
+## <a id="g-run-asm"></a>Assembler scripts
+
+### How a run works
+
+The code is assembled by Mimir's own assembler with the program's names, and run in Mimir's 6510 (Sindri's), without
+ROM, I/O or interrupts, unless the script runs in [the whole C64](#g-init). The run is called as SYS calls a program:
+the stack holds a return address, and the run starts at the label `start` when there is one, else at the code's first
+byte. It ends at the RTS that returns from there, at a BRK, at a JAM, or after 200 million instructions (about 2.5
+seconds; `Stop` ends it before).
+
+**Two memories.** The program's memory has its files where LOAD puts them, with the patches that are switched on,
+**without what this script's earlier runs changed**: a run again gives the same result, and an XOR loop does not
+decrypt back. The script's own memory has its code and its scratchpads. Whose code runs follows the jumps: a JSR,
+JMP or branch from the script to one of its own addresses stays in the script, anything else goes to the program, and
+an RTS goes back to whoever made the JSR. So the script calls the program's routines (`jsr decrypt`) and the program
+never sees the script's bytes, even where they have the same address. The zero page and the stack are the same for
+both.
+
+The run's changes to the program's memory (not the zero page or the stack, the processor's work space) become the
+script's patches: see [What a run changes](#g-changes).
+
+### <a id="g-names"></a>Names a script can use
+
+- **The program's names**, as the listing writes them: labels, zero-page variables, tables (`colors_0939`, `ptr_fb`).
+  A name of Mimir's that ends in its address still finds that address after the analysis renamed it (a run that
+  decrypts `colors_0939` makes it `tbl_0939`, and the script still assembles).
+- **Hardware names**: `VIC_BORDER`, `SID_V1_FREQ_LO`, `CIA1_PRA`, the KERNAL's routines, as the listing has them.
+- **Scratchpads**: `pad1`, and `pad1_end`, the address after it; `pad_load` for the load address of the file a
+  [File scratchpad](#g-run-on-files) holds.
+- **Block ends**: `label_end` is the address after the block that starts at `label` (`colors_0939_end`), so a loop
+  can run to `cpx #colors_0939_end-colors_0939`.
+- **The music** as LoadSid gives it: `music.location`, `music.init`, `music.play` and `music.size` (`music_1000.init`
+  when the program has more than one tune), so a line copied from the listing assembles as it is.
+- **Links**: the program's names linked to the script stand in the Links strip, to be written with a click.
+
+A name the script defines itself wins over the program's.
+
+### <a id="g-placement"></a>Where the code goes
+
+A script does not need `* =`. Without one Mimir places the code itself: in memory the program does not use (`$c000`
+when it is free, else the largest free stretch), and when the program fills memory, among the program's bytes where
+the program has one byte value longest (most likely unused), but never where a name of the program that the script
+uses lies, and **never where the script's instructions read or write the program's memory** (an operand that is an
+address, a name of the program or a constant; with `,x` or `,y` the 255 bytes after it too). The tooltip of the chip
+says where the code went, and so does **Problems**. A `* =` of your own is used as it stands.
+
+An instruction of the script that reads or writes **through a pointer** (`lda (src),y`, `sta (dst,x)`) at an address
+where the script has an instruction reaches the program's memory there: a pointer is set as the script runs, so the
+placement cannot avoid it, and the code may sit in the empty table a decryption fills.
+
+### The check
+
+The code is checked as you type. The chip says **Ready to run**, or the first problem (*Line 2: Unknown symbol "x"*;
+*2 errors · …*), and the lines are marked. Problems are the assembler's, no code, code or a scratchpad in `$0000-$01ff`,
+scratchpads without a good name, of the same name, outside memory or over each other, a name of the program used
+where the script's own code or a scratchpad lies, and an instruction that reads or writes the program's memory where
+the script's own code or a scratchpad is (*Line 4: "sta $0400,x" writes $0400-$04ff of the program, but the script's
+own code is at …*). **Run works only when the check has no error.**
+
+### <a id="g-init"></a>Init: what a run starts with
+
+The **Init** tab sets what a run starts with besides the program's memory:
+
+- **Registers** A, X and Y: `$aa`, `170`, `%10101010`, or `<label` / `>label` (the low and the high byte of an address).
+- **Flags** N V D I Z C: a click sets or clears one. Without Init a run starts with A, X and Y 0 and only I set (P = `$24`).
+- **Zero page**: bytes or words (a pointer, low byte first) put there before the run starts. The address can be the
+  program's name for it (`ptr_fb`), the value a label. They are there for the program's code the script calls too.
+- **Runs in**: *Memory only* (as above) or *The whole C64*: Sindri's machine as it stands at READY, with the KERNAL,
+  BASIC, the VIC, the CIAs and their interrupts, and a 1541 with the mounted disk on the serial bus. The script can
+  then call code that needs the machine: the KERNAL's LOAD, a game's own loader with its drive code, a routine that
+  waits for a timer or a raster line. There the script's code and scratchpads are in the same RAM as the program, so
+  give the code a `* =` where nothing loads. The run ends at the script's RTS, a BRK or JAM, the *Stop at* address or
+  after 600 million cycles (ten minutes of C64 time). It needs VICE's ROM files (Mimir says so without them); Debug is
+  for *Memory only*.
+- **Stop at**: an address where the run ends, before the instruction there runs: for code that never returns (a
+  loader that jumps into what it loaded). A number or a name, with `+n`.
+- **Starts**: [a key, before Build & Run, after a file is loaded](#g-starts).
+
+### <a id="g-debugger"></a>Debugging
+
+**Debug** (`F8`) starts the run and stops before its first instruction. Then **Step** (`F8`: an instruction, into a
+JSR), **Over** (`F6`: a JSR runs until it returns), **Out** (`Shift+F6`: until the routine it is in returns; at the top
+to the end), **Continue** (`Ctrl+Enter`: to the end or the next breakpoint) and **Stop** (nothing goes into the
+program). A click left of a line number sets a breakpoint (a red dot); stopped on one, the line is marked red. The
+panel beside the code shows where the run is (*Line 11 ($c011)*, or *In the program at decrypt ($0810), called from
+line 3*), the instructions and cycles so far, the registers and flags with what the last step changed, the stack with
+the return addresses (*↩ return to line 4 ($c008), from the script*), the watch list and the next four instructions.
+The scratchpad shown is the run's as it is now. Reaching the end, it is a run like Run. The code cannot be changed
+while it is debugged.
+
+### <a id="g-watch"></a>The watch list
+
+The **Watch** tab finds by itself the memory the code can change, as you type: every instruction that writes an
+address (STA, STX, STY, SAX, and INC, DEC, ASL, LSR, ROL, ROR and the undocumented ones), an indexed one with the 256
+bytes it reaches, one through a zero-page pointer with the pointer and the bytes it points at. Each row has the name
+as the code writes it, the address, the value and the line that writes it. Before a run the values are what a run
+starts with (*at the start*), after one what it left (*after the last run*: `$00→$02`), and while debugging what the
+run has now. Add rows of your own under the list: an address or a name as *byte*, *word*, *pointer* or *8* to *256
+bytes*. What the program's routines write cannot be seen in the script's code.
+
+### <a id="g-c64-screen"></a>Printing on the C64 screen
+
+**C64 screen** in the toolbar opens a C64 screen beside the code: 40×25 with the C64's characters and colours, or as
+many columns and rows as the panel has room for in *Extended* mode. A run in memory does the KERNAL's and BASIC's
+printing routines itself where the program has no bytes: `$ffd2` CHROUT and `$e716` (the character in A), `$e544`
+(clear), `$e566` (home), `$fff0` PLOT, `$ab1e` STROUT (the text at A/Y up to a zero byte) and `$bdcd` LINPRT (the
+number in A/X). The screen is in memory too, where the C64 has it: the characters at `$0400`, the colours at `$d800`,
+the border and background at `$d020` and `$d021` (where no file of the program and no scratchpad has bytes):
+
+```asm
+// print a line on the C64 screen (open it with C64 screen in the toolbar)
+        ldx #0
+next:   lda text,x
+        beq done
+        jsr $ffd2
+        inx
+        bne next
+done:   inc $d020
+        rts
+        .encoding "petscii_upper"
+text:   .text "HELLO FROM A SCRIPT"
+        .byte 13, 0
+```
+
+What a run printed is kept with the run, and a run that printed opens the panel. In the whole C64 the screen is the
+C64's own, as the VIC shows it.
+
+### <a id="g-directives"></a>Mimir's directives: .mark, .name, .note and .junk
+
+Four directives of Mimir's own say what bytes are. The assembler never sees them; they are done when the run ends, in
+the same step to undo as the bytes it changed:
+
+| Directive | What it does |
+|---|---|
+| `.mark start, end, "type"` | the bytes from `start` up to (not with) `end` are of that type, as *Mark as* makes them: `code`, `bytes` (or `data`), `words`, `text`, `textsc`, `textmix`, `textscmix`, `table`, `sprite`, `charset`, `bitmap`, `screen`, `music`, `fill` |
+| `.name address, "name"` | the address gets that label |
+| `.note address, "text"` | the line at the address gets that comment |
+| `.junk start, end` | the bytes are junk: left out of everything |
+
+An address is a number (`$c000`, `49152`, `%1010`) or a name the code has (a label of the program, a scratchpad, the
+script's own labels, `.var` and `.const`), added and subtracted: `dest + length`, `tbl_001_end - 2`. They are the same
+in Kick Assembler and 64tass. What is wrong (an unknown name, an end before the start, a type that does not exist) is
+an error on its line, and the script does not run; what cannot be done when the run ends (a mark where no file has
+bytes, a name another address has) is said under **Last run**. In safe mode nothing is done: *Would mark up* lists it.
+
+```asm pads=result:16
+// decrypt data (16 bytes, EOR #$5a) into the scratchpad result, and say what it is
+        ldx #15
+loop:   lda data,x
+        eor #$5a
+        sta result,x
+        dex
+        bpl loop
+        .note data, "16 bytes encrypted with EOR #$5a"
+        .name data, "secret"
+        rts
+```
+
+### <a id="g-asm-language"></a>The assembler's language
+
+Scripts are assembled by the same assembler Mimir's round-trip check and patches use. Besides what the source Mimir
+writes needs, it has multi-labels (`!loop:`, `!:`, `bne !-`, `jmp !loop+`), scopes (`{ }`, `name: { }` read as
+`name.label` outside), `.if` / `else` / `else .if`, `.for`, `.while`, `.var` and `.eval` (`=`, `++`, `--`, `+=`, `-=`,
+`*=`, `/=`), `.const`, `.print`, `.error`, comparisons, `&&`, `||`, `!`, `~`, `? :`, `[ ]` as brackets, character
+literals (`'a'` in the current encoding), floats and the functions (`round`, `floor`, `sin`, `toRadians`, `mod`, `min`,
+`max`, `pow`, … and the strings' `.size()` and `.charAt()`), macros, functions, pseudo commands and segments. As in
+Kick Assembler 5.25: `<` and `>` take the whole expression after them (`<label+1` is the low byte of label+1), `{ }` of
+`.if`, `.for`, `.while` and a plain block are scopes (each round of a loop its own) while `.pseudopc { }` is not,
+`else` goes on the line after an `.if` without a block, and a condition must be true or false. `.print` writes under
+**Problems**; `.error` stops the script before it runs, which is how a template checks its settings:
+
+```asm pads=result:256
+.var length = 16            // how many bytes
+.if (length > result_end - result) .error "length is more than the scratchpad result holds"
+        ldx #length - 1
+copy:   lda data,x
+        sta result,x
+        dex
+        bpl copy
+        rts
+```
+
+A script in a 64tass project is written in 64tass (*Write in 64tass* moves one written in Kick Assembler, when both
+give the same bytes); its comments start with `;`.
+
+## <a id="g-scratchpads"></a>Scratchpads
+
+A scratchpad is memory of the script's own: data outside the program, a place for a result, a log. **Add** (under the
+Scratchpads tab) makes one, placed away from the code like the code is; its row has its name, address, size and fill,
+changed in place. In the code it is a name (`pad1`, `pad1_end`); in JavaScript `pad("pad1")` gives its bytes. What a
+run leaves in it is kept with the script and shown beside the list as **Hex**, **Code**, **Text** (PETSCII or screen
+codes) or **Compare** (byte by byte with another scratchpad or with what a run starts it with, with a heat map). It is
+never part of the program: a decryption into a scratchpad leaves the program as it is.
+
+- **What a run starts it with:** its fill, or start content set with *Edit start*: Kick Assembler (assembled at its
+  address with the program's names), hex, or text.
+- **From the program:** right-click in the listing or the source → *Copy N bytes into a scratchpad*, or
+  *Copy block … into a scratchpad*, which writes the block as its type (code as code, text as text, sprites three bytes a
+  line); *From a block…* and *From a file…* under the list do the same from the tab.
+- **A store with a click:** on a line like `sta $ff40,x` the light bulb (`Ctrl+.`), or right-click → *Also write into a
+  scratchpad…*, puts `sta pad1,x` after it: byte `i` of the scratchpad is then what the store writes at `$ff40+i`.
+- **Out of it:** *Copy to…* another scratchpad, *Save .bin…*, *Save .prg…*, *Save .txt…* (a log: PETSCII lines, or
+  screen codes 40 a line), *To the project…* (a file of the project, or a new project).
+- **Use** (a column of the list): *File* is the scratchpad a file goes into when the script [runs on files](#g-run-on-files),
+  *Result* one whose bytes are the result. A scratchpad with a use is seen by the program's code too, so the program's
+  own unpacker reads the file there and writes its result there.
+
+## <a id="g-run-js"></a>JavaScript scripts
+
+### How a run works
+
+The code is the body of a function, run once, in strict mode, in the scripts' worker. It has **one memory**, `mem`: a
+`Uint8Array` of 64 KB with the program's files where they load and the script's scratchpads at their addresses (a
+scratchpad is a stretch of `mem`, so the program's code sees it). `files` lists the program's files in memory
+(`{ start, end }`, `end` the address after the last byte). What the run changes in the program's bytes becomes the
+script's patches, as an assembler script's changes do; it starts from the program without what this script changed
+before.
+
+Before a JavaScript script runs only its scratchpads are checked; a syntax error is said by the run. An error the code
+throws ends the run (*Stopped with an error on line 2: …*, with a link to the line under **Last run**), and what it
+changed until then is still its result. Throw one yourself when a setting is wrong:
+
+```js
+const length = 16;   // how many bytes
+if (length > 256) throw new Error("length is at most 256");
+```
+
+A loop that never ends is stopped with **Stop** (the worker is ended). The 6510 code a run calls has limits:
+[Limits](scripting-api.md#api-limits).
+
+What a JavaScript script does not have: the Debug button (use `print`, or the [`debug` API](scripting-api.md#api-g-debug)),
+Init's registers and flags (`cpu.call` takes them), *Runs in* and *Stop at*, and the light bulb for scratchpads.
+
+### The program's memory and its code
+
+```js
+const d = addr("data");                         // a name's address: a label, a variable, a scratchpad
+for (let i = 0; i < 16; i++) mem[d + i] ^= 0x5a; // decrypt 16 bytes in place
+const r = cpu.call("decrypt");                  // the program's own routine (it encrypts them again)
+print("A=" + hex(r.a, 2), "X=" + hex(r.x, 2), "carry " + r.c);
+print("the word at data: " + hex(word(d)));
+```
+
+- `addr("name")` takes a label, a variable, a hardware name or a scratchpad (`pad1`, `pad1_end`, `pad1_load`); a name
+  the program does not have is an error. A number is an address as it is.
+- `cpu.call(where, { a, x, y, c })` runs the program's code from an address or a name until it returns (an RTS, or a
+  BRK) and gives the registers and flags it left: `{ a, x, y, p, c, z, n, brk }`. It throws when the code jams or does
+  not return within `cpu.limit` instructions (50 million: set it lower for code that may not return). The KERNAL's
+  printing routines print on the script's C64 screen, as for an assembler script.
+- `word(a)` and `setWord(a, v)` read and write 16 bits, low byte first. `pad("pad1")` is a scratchpad's bytes.
+- `print(...)` writes a line under **Last run** (a run that printed shows the tab); `hex(v, digits)` writes `$1a2b`.
+- `save("name.prg", bytes, load)` makes a file of the run: listed under **Last run** → *Files it made*, with
+  *To the project…* and *Save…*. Nothing is written anywhere until you pick one.
+- `screen` is the [C64 screen](#g-c64-screen): `screen.print("HELLO")`, `screen.at(col, row)`, `screen.color = "yellow"`,
+  `screen.poke(col, row, code)`; `mem[0x0400]` is its first cell, as on the C64.
+
+```js
+screen.clear();
+screen.color = "yellow";
+screen.print("HELLO FROM JAVASCRIPT");
+const t = addr("my_table");
+screen.at(0, 2);
+screen.print("MY_TABLE: " + [...mem.subarray(t, t + 4)].map(b => hex(b, 2)).join(" "));
+```
+
+### Saying what the bytes are
+
+`mark(start, end, "type")`, `name(address, "label")`, `note(address, "text")` and `junk(start, end)` do what the
+[directives](#g-directives) do, when the run ends. The [`blocks` API](scripting-api.md#api-g-blocks) goes further:
+read the program's blocks (`blocks.all`, `blocks.at(a)`, a block's `bytes`, `label`, `type`), mark them with their
+settings (`blocks.mark(start, end, "bytes", { row: 40, fmt: "dec" })`), split them, give them comments, and define
+**structs**: records of fields the listing writes a line a field.
+
+```js
+const enemy = blocks.struct("enemy", ["x: byte", "y: byte", "hp: byte dec", "kind: byte"]);
+enemy.markRecords("my_table", 1, { label: "enemies" });   // one record of 4 bytes from my_table
+print(JSON.stringify(enemy.read(addr("my_table"))));
+```
+
+### <a id="g-api-overview"></a>Everything else a script is given
+
+Each is in the [API reference](scripting-api.md) with all its members; the editor suggests them as you type.
+
+| Name | What it is for |
+|---|---|
+| [`disk`](scripting-api.md#api-g-disk) | the mounted disk, read: its directory, a file's bytes, a sector |
+| [`disks`](scripting-api.md#api-g-disks) | D64 and D81 images made and changed: add, remove and rename files, sectors, the BAM; saved, or mounted |
+| [`tapes`](scripting-api.md#api-g-tapes) | TAP and T64 images made and changed: files in the KERNAL's format, pulses, pauses; saved, or put in the datasette |
+| [`cartridges`](scripting-api.md#api-g-cartridges) | .crt images: the 84 standard structures as templates, a program as a Magic Desk cartridge, chips and banks; saved, or started in VICE |
+| [`blocks`](scripting-api.md#api-g-blocks) | the program's blocks: read, marked, split, commented; structs and block types of your own |
+| [`sid`](scripting-api.md#api-g-sid) | the program's music: each tune as a .sid file or a player PRG, a player run frame by frame, the notes it plays; played in VICE or DeepSID |
+| [`library`](scripting-api.md#api-g-library) | the library of SIDs, sprites, charsets and bitmaps: found, put into memory, made files; added to |
+| [`loader`](scripting-api.md#api-g-loader) | the loader of the mounted disk or tape, as its loader tab shows it: its groups and files, unpacked; a file loaded into `mem` |
+| [`sindri`](scripting-api.md#api-g-sindri) | Sindri: the unpacker on a file, a whole C64 to run, type into and read the screen of, the disassembler, BASIC lines |
+| [`brokkr`](scripting-api.md#api-g-brokkr) | Brokkr: a program packed to a file that unpacks itself, streams crunched and decrunched |
+| [`debug`](scripting-api.md#api-g-debug) | a debugger over the script's memory: step, over, out, breakpoints with conditions, watches, the stack and the calls; the Assembler's own debugger asked |
+| [`assembler`](scripting-api.md#api-g-assembler) | the Assembler project's files read and changed, its program checked (names, lines, cycles, exports, releases), a source of the script's own assembled |
+| [`build`](scripting-api.md#api-g-build) | the last build, and a verify, a Build & Run or a start of a PRG of the script's own asked for |
+| [`exporter`](scripting-api.md#api-g-exporter) | the export's files read and changed, and the export asked for |
+| [`scripts`](scripting-api.md#api-g-scripts) | the project's scripts, the library's and the templates; another script used as a library, added, changed or run |
+| [`snapshot`](scripting-api.md#api-g-snapshot) | the VICE snapshot the project was opened from: the CPU, the VIC-II, the CIAs, the SID and the disk drive, read and changed |
+
+Some of them are filled in for a run only when its code names them (they cost time to make): the files of `loader`,
+`exporter`, `build`, the tunes of `sid`, `library`, the blocks of `blocks`, `snapshot` and the lists of `scripts`; and
+Sindri's ROMs are fetched only for a script whose code says `sindri`. It is enough that the word is somewhere in the
+code (a comment counts too).
+
+### <a id="g-requests"></a>What a run asks for
+
+Some things a script cannot do in the middle of a run: write the export, build, start VICE, play music, add to the
+library, change the Assembler's files, run another script. For them the API **asks**, and Mimir does what was asked
+when the run **has ended well** (to its end, or at its *Stop at*), never when it ended with an error:
+
+| Asked with | Done when the run has ended |
+|---|---|
+| `mark`, `name`, `note`, `junk`, `blocks.mark` and the rest of `blocks` | in the same step to undo as the bytes the run changed |
+| `assembler.write`, `insert`, `replaceLines`, `remove`, `rename`, `setMain`, `setLang`, `patch`, `build()`, `run()`, `show()` | the Assembler takes the changes, each file a step to undo, then builds, runs or shows a line when asked |
+| `debug.setBreakpoints(…)`, `addBreakpoint`, `debug.open()` | the Assembler's own debugger gets the breakpoints, and starts |
+| `exporter.write()` | the export is verified and written, with the script's files laid over it |
+| `build.verify()`, `build.run()`, `build.start(prg)` | after the export, in order; one that fails ends the rest |
+| `library.add(…)` | after the builds (bytes the library has already are skipped) |
+| `sid.play(…)` | after that, in VICE or DeepSID |
+| a disk image's `mount()`, a tape's `insert()`, a cartridge's `run()`, `snapshot.write()` | when the run has ended: mounted, put in the datasette, started in VICE, kept by the project |
+| `scripts.add`, `scripts.edit` | in the run's step to undo |
+| `scripts.run(…)` | last of all, one after another (a chain of eight at most) |
+
+In **safe mode** nothing of this is done: **Last run** lists what the run *would* do (*Would export*, *Would build and
+start*, *Would play*, …). The export, the build, the music, the library and the scripts are given only to a run of the
+script itself, not to [Run on files](#g-run-on-files), [Run with values](#g-settings) or the
+[hooks](#g-starts).
+
+### <a id="g-script-libraries"></a>Scripts as libraries
+
+A JavaScript script that ends with `return { … }` is a library of functions. Another script runs it with
+`scripts.call("name", { setting: value })` (or `scripts.use("name")`), in the same run: the same `mem`, the same
+`print` and the rest, and gets back what it returns. Settings given are set in the called script's lines first. An
+error in the called script is said with its name and line. Scripts call scripts eight deep at most; an assembler
+script cannot be called (`scripts.run` runs it after).
+
+```js
+// helpers: a library of functions for other scripts (save it as "helpers")
+const fill = (from, to, value) => { for (let a = from; a < to; a++) mem[a] = value; };
+const sum = (from, to) => { let s = 0; for (let a = from; a < to; a++) s = (s + mem[a]) & 0xffff; return s; };
+return { fill, sum };
+```
+
+```js norun
+const { sum } = scripts.call("helpers");
+const d = addr("data");
+print("checksum " + hex(sum(d, d + 16)));
+```
+
+The template *List the scripts and use one as a library* (`script_tools`) makes such a script when the project has
+none.
+
+## <a id="g-changes"></a>What a run changes
+
+- **The program's bytes.** Each change (bytes at most 8 apart, in one file, are one) becomes a patch of the script,
+  named after it (`script`, `script_0939` when there are more), its bytes as `.byte` lines. The listing tags them
+  with the script's name and the source has `// ==== changed by the script "script": $0939-$093c, 4 bytes ====`. They
+  replace the script's earlier patches. The zero page and the stack never go in.
+- **One step to undo.** Everything a run does is one step (*Run script "x"*), what its scratchpads hold too.
+- **In the program** lists the changes, each with a switch: one switched off stays out of the program, also when the
+  script runs again. *Take out* takes them all out and keeps the script; deleting the script takes them out too. A
+  change that cannot be a patch (inside one of your own patches, over the edge of a moved block) is not written, and
+  **Last run** says why.
+- **Last run** says how the run ended (*Returned (RTS at $c008) after N instructions, M cycles*, *Ran to its end*, an
+  error), the registers and the time, whether it wrote over its own code, what it printed, the files it made, what it
+  marked up and what it asked for. *Memory it wrote* lists the longest stretches the run wrote, each with
+  *To the project…* and *To a scratchpad* (what a loader loaded, what an unpacker unpacked).
+
+### <a id="g-safe-mode"></a>Safe mode
+
+**Safe mode** (the shield in the toolbar, kept with the script and in the library) makes a script's runs write
+**nothing** into the program: the listing, the `.asm`, the export and Build & Run stay as they are. The run goes as
+always, and what it would write is worked out as Run would write it and listed under **In the program → Would
+change**. *Write into the program* runs it once more and writes it (safe mode stays on). The scratchpads still get
+what the run left. Use it for a script that explores (a routine called to see what it does) and for a library script
+you share: the user decides when it writes.
+
+## <a id="g-settings"></a>Settings and runs with values
+
+The values at the top of a script that a run is about (where the bytes are, how many, the key) are its **settings**:
+each a line that gives a name one value, a number, a name or a string, with a comment that says what it is.
+
+| Language | A setting |
+|---|---|
+| Kick Assembler | `.var key = $77   // the key byte` |
+| 64tass | `key = $77   ; the key byte` |
+| JavaScript | `const key = 0x77;   // the key byte` (at the left edge: a `let`, or an indented `const`, is the code's own) |
+
+A line whose value is worked out (`dest + length`) is no setting. The **Settings** tab shows them as fields: a value
+typed there is written on the line in the code (the comment stays), as a step to undo. In JavaScript an address in a
+setting is a number or a name in quotes (`"tbl_001"`), which `addr` takes:
+
+```js pads=result:1024
+// ---- settings: change these ----
+const source = "data";     // where the bytes are: a number, or a name in quotes
+const length = 16;         // how many bytes
+const key = 0x5a;          // the key byte
+const dest = "result";     // where they go: "result", a name of the program, or the same as source
+
+const from = addr(source), to = addr(dest);
+for (let i = 0; i < length; i++) mem[to + i] = mem[from + i] ^ key;
+if (to !== addr("result")) mark(to, to + length, "text");
+print(hex(from) + " EOR " + hex(key, 2) + " -> " + hex(to));
+```
+
+**Run with values…** (on the Settings tab) runs the script once for each row of a table: the first line names the
+settings, each line after it is a run, the values apart by commas, tabs or semicolons (a table from a spreadsheet can be
+pasted). Lines that are empty or start with `#` are skipped:
+
+```text
+source, length, key
+level1, 512, $5a
+level2, 512, $77
+# level3 is not encrypted
+```
+
+Each run sets the values for itself only and **writes nothing into the program**. What a run gives is its *Result*
+scratchpads it wrote, else the other scratchpads it wrote, else the longest stretch of memory it wrote; the files are
+named `script_01.prg`, `script_02.prg` … and saved to a folder, added to the project or opened as a new project.
+
+## <a id="g-run-on-files"></a>Running on files
+
+A script can work on the files of the mounted disk or tape, so that the game's own unpacker or a decryption is run on
+each level file and what it gives becomes a file again:
+
+1. Under **Scratchpads**, *From a file…* puts a file (from the disk's directory, from what the disk's loader loads,
+   unpacked, or from the tape) in a scratchpad: its bytes are what a run starts the scratchpad with, and its load
+   address is kept (`pad_load` in the code). That scratchpad's **Use** is *File*.
+2. Write the script to work on that scratchpad (`pad1` to `pad1_end`), and give the scratchpad the result goes into
+   the Use *Result* (or work in place).
+3. **Run on files…** (under the list of scratchpads, or right-click a file in the Explorer → *Run a script on "…"*)
+   picks the files and what happens with the results: *Open them as a new project*, *Add them to this project* or
+   *Save them to a folder…*.
+
+For each file the *File* scratchpad is made as big as the file and the script runs on the program without its earlier
+changes. **Nothing goes into the program.** The result is each *Result* scratchpad the run wrote (from its start to
+after the last byte written), else the *File* scratchpad when the run wrote in it (work in place), else the longest
+stretch of the program's memory the run wrote (an unpacker's output). The files are named after the file and the
+script (`level1_decrypt.prg`). A run that jams, reaches its limit or writes nothing gives no file, and the message
+after says so.
+
+## <a id="g-starts"></a>More ways to start a script
+
+- **The palette**: every script of the project is a command, *Run the script "name"* (`Ctrl+Shift+P`).
+- **A key of its own**: `Alt+1` to `Alt+9`, picked under **Init → Starts**. It runs the script wherever you are in
+  the window, also while you type. (Not `Ctrl+Alt`, which is AltGr on many keyboards.)
+- **Before Build & Run** (*Before Build & Run, on the built program*): the script runs by itself each time Build & Run
+  (F5, Shift+F5) has built and verified the program, **on the built program**, not on the project: what it changes is
+  in the program the emulator gets and nowhere else. The project, the source, the export and the verify stay as they
+  were. That is how a program whose bytes the project keeps decrypted runs again: the script encrypts them as the
+  program's own decryption expects them. A script that fails stops Build & Run with a message. Not for a cartridge.
+
+```js
+// before Build & Run: data is kept decrypted in the project, the program decrypts it itself
+const d = addr("data");
+for (let i = 0; i < 16; i++) mem[d + i] ^= 0x5a;
+```
+
+- **After a file is loaded** (*After a file is loaded*; one or the other, not both): the script runs by itself, once,
+  when the analysis of what was just loaded is done and the unpacking it waits for is made. A **library** script with
+  it is added to the project as a copy and run there when it fits the program (it needs no name the program does not
+  have) and the project does not have it yet; a project's own runs again when a file is added. A project that is
+  opened runs none: its scripts' results are in it already.
+
+## <a id="g-library"></a>The library: sharing scripts
+
+The library is a folder: `Documents\Mimir\Library\Scripts`, or `Scripts` in the library folder Settings names. Each
+script is one file: `decrypt.asm` for a script in assembler, `decrypt.js` for one in JavaScript; the file's name is
+the script's name.
+
+- **Save to library** writes the script's file (*Update library* when there is one of that name). The project keeps
+  its own copy.
+- In the list, **Library** has every file of the folder: `+` adds a copy to the project (with a name of its own when
+  the project has one like it), `×` moves the file to the Recycle Bin, and the folder button shows the folder in the
+  file manager. The list is read again when Mimir starts and when the Scripts tab shows, so a file put there by hand
+  (one somebody sent you, one from a repository) is there.
+- A script **fits** a program when the program has all the names it needs: when a script is saved, the names of the
+  program its code uses that you gave yourself go with it (a routine you named `decrypt`, a table). In another
+  program it fits when that program has them, as labels or as routines known from another project. Then it is first in
+  **Library** with a green dot, and the analysis overview has the card *Scripts that fit* with *Add*.
+
+### <a id="g-library-file"></a>The file
+
+A script's file is its code as it is, so it can be written in any editor, kept under version control and sent to
+others. What a script is besides its code is **one line at the top**, a comment to the assembler and to JavaScript:
+
+```js norun
+// mimir-script {"lang":"kickass","pads":[{"name":"result","start":49152,"size":1024}],"safe":true}
+// decrypt_level: the level files of the game are EORed with $5a
+...
+```
+
+(`; mimir-script …` in 64tass.) A file without the line is a script too: its code alone, in Kick Assembler or, by its
+extension, in JavaScript. The line is JSON; what is not as it should be is left out when the file is read:
+
+| Field | What it is |
+|---|---|
+| `lang` | the assembler: `"kickass"` or `"64tass"` (a JavaScript script's scratchpads' start content is written in it) |
+| `pads` | the scratchpads: `name`, `start`, `size`, and `fill`, `data` (start content, base64), `src` (how it was written: `{ form: "asm" \| "hex" \| "text", text }`), `role` (`"file"` or `"result"`), `load` |
+| `safe` | `true`: safe mode |
+| `init` | what a run starts with: `a`, `x`, `y`, `p` and `zp` (`[{ at, value, word }]`) |
+| `machine` | `"c64"`: runs in the whole C64 (assembler only) |
+| `stopAt` | the Stop at address, as written (`"$c000"`, `"loader+3"`) |
+| `watch`, `unwatch` | the watch list's own rows (`{ expr, size, ptr }`) and the found rows taken off |
+| `table` | the table of values for *Run with values…* |
+| `needs` | the names of the program it needs (see *fits* above) |
+| `when` | `"load"`: after a file is loaded; `"build"`: before Build & Run |
+
+A file is at most 2 MB. Its key (`Alt+n`) is not in the file: a key belongs to a script in a project.
+
+### <a id="g-writing-plugins"></a>Writing a script for others
+
+A script others will use is easiest when it says what it does and asks for what it needs:
+
+- **Start with a comment** that says what it does, what it needs (a mounted disk, a routine of the program) and what
+  it writes. The templates' box comment is a good shape.
+- **Put its settings at the top**, one value a line with a comment (`const key = 0x5a;   // the key byte`), so that
+  the Settings tab shows them and *Run with values…* can take a table of them.
+- **Check them** and throw (`throw new Error("…")`, or `.error` in assembler) with a sentence that says what to
+  change.
+- **Use names, not addresses**, for the program's routines and tables: the file then needs them, and fits only the
+  programs that have them.
+- **Write into scratchpads, or start in safe mode**, when it explores: the user sees what it would do before it
+  does it.
+- **Say what you did with `print`**, and what the bytes are with `mark`, `name` and `note`.
+- **Run after every load** only when it is cheap and harmless (it runs for every program that fits). A script that
+  prints a summary is a good one:
+
+```js
+// mimir-script {"lang":"kickass","when":"load","safe":true}
+// summary: where each of the program's files loads, printed after every load
+for (const f of files) print(hex(f.start) + "-" + hex(f.end - 1) + "  " + (f.end - f.start) + " bytes");
+```
+
+Put the file in the library folder, and it is a plugin of every project.
+
+## <a id="g-cookbook"></a>Recipes
+
+### Decrypt a block into a scratchpad, then into the program
+
+Add the template *XOR key byte* (or the script the analysis made for a decryption loop it found: **In the program** in
+the list, the overview's card *Decryption loops*, or right-click a line of the loop). With `dest = result` the program
+stays as it is and the scratchpad shows the bytes; when they read right, set `dest` to the block's own name, run again,
+and the `.asm` has the decrypted bytes. Add `mark` (`.mark` in assembler) to say they are text, code or a table.
+
+### Unpack a level file with the game's own routine
+
+Put a level file in a scratchpad with *From a file…* (Use: *File*), write a script that calls the game's unpacker on
+it (`jsr unpack` with the scratchpad's address in the zero page, under Init), give the destination a *Result*
+scratchpad, and *Run on files…* on all the level files: each comes back unpacked as a file. Code that needs the
+machine (a loader with drive code, a timer) runs in *The whole C64*.
+
+### Find the texts and name the routines of a jump table
+
+The templates *Find text* (`find_text`) and *Name a jump table* (`jump_table`) print what they find; their settings
+`markThem` and `nameThem` mark and name it. A search of your own:
+
+```js
+// every JSR to the KERNAL's CHROUT ($ffd2), with a note on the line
+for (const f of files)
+  for (let a = f.start; a + 3 <= f.end; a++)
+    if (mem[a] === 0x20 && word(a + 1) === 0xffd2) { print(hex(a) + "  jsr CHROUT"); note(a, "prints a character"); }
+```
+
+### Make a disk of the program
+
+```js
+const d = disks.create("d64", { name: "MY DISK", id: "01" });
+for (const f of files) d.add("PART " + hex(f.start).slice(1), mem.slice(f.start, f.end), { load: f.start });
+print(d.list().join("\n"));
+d.save("my disk.d64");        // a file of the run: Last run → Files it made
+```
+
+`d.mount()` mounts it when the run has ended. `tapes` makes a TAP or T64 the same way, and `cartridges.fromProgram()`
+a cartridge that starts the program.
+
+### Make .sid files of the program's music
+
+```js
+for (const t of sid.tunes) {
+  print(t.name + ": init " + hex(t.init) + ", play " + hex(t.play) + ", " + t.songs + " song(s)");
+  save(t.name + ".sid", t.sid({ author: "Me" }));
+}
+```
+
+### Step through a routine
+
+```js
+const s = debug.start("decrypt");
+for (let i = 0; i < 5; i++) { s.step(); print(s.where + "   A=" + hex(s.a, 2) + " X=" + hex(s.x, 2)); }
+s.run();
+print("it ended with " + s.ended + " after " + s.instructions + " instructions");
+```
+
+### Unpack with Sindri, pack with Brokkr
+
+```js norun
+const u = sindri.unpack();                  // the program's first file, the mounted disk in the drive
+print(u.unpacked ? "unpacked " + u.packer + ": " + hex(u.start) + "-" + hex(u.end - 1) : "not packed");
+if (u.unpacked) {
+  const p = brokkr.pack(u.prg, { format: "auto" });
+  print(p.format + ": " + p.from + " -> " + p.size + " bytes, unpacks in " + p.seconds.toFixed(2) + " s");
+  save("repacked.prg", p.prg);
+}
+```
+
+### Change the export
+
+```js norun
+exporter.edit(exporter.main, text => "// exported with my script\n" + text);
+exporter.add("NOTES.txt", "Built from " + exporter.name + "\n");
+exporter.write();                           // asked: written when the run has ended
+```
+
+## <a id="g-more"></a>More
+
+- **Limits** of a run (instructions, cycles, files, requests): [Limits](scripting-api.md#api-limits).
+- **Every member** of every value: the [API reference](scripting-api.md).
+- **How scripts are made** in Mimir's code, and the design behind each part: the technical specification, chapter
+  10.3 (Swedish), in the SPEC.md tab.
+- **How games encrypt** their code and data, which the decryption templates follow: `docs/encryption.md`.

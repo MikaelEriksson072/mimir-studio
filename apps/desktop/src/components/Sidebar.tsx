@@ -124,6 +124,8 @@ interface ScriptsProps {
   onRemove: (id: string) => void;
   /** a copy of a library script in the project */
   onAdd: (l: LibraryScript) => void;
+  /** the scripting guide, in the Scripts tab */
+  onGuide: () => void;
 }
 
 interface JunkProps {
@@ -443,7 +445,7 @@ function QuicksaveSection({ info, follow, onOpen, onFollow, ...kept }: Quicksave
 /** The Scripts view (its own button in the activity bar): the project's scripts (spec 10.3). Each runs from here (its
  *  changes go into the program), opens in the Scripts tab or is deleted; + makes a new one, and the library's can be
  *  added. */
-function ScriptsSideView({ list, checks, patches, onNew, onOpen, onRun, onRemove, onAdd }: ScriptsProps) {
+function ScriptsSideView({ list, checks, patches, onNew, onOpen, onRun, onRemove, onAdd, onGuide }: ScriptsProps) {
   // (new scripts are written in the project's assembler's language)
   const langName = useAssembler() === '64tass' ? '64tass' : 'Kick Assembler';
   const running = useScripts(s => s.running), runs = useScripts(s => s.runs), library = useScripts(s => s.library);
@@ -466,6 +468,7 @@ function ScriptsSideView({ list, checks, patches, onNew, onOpen, onRun, onRemove
   return (
     <section className="side-inner scripts-side" aria-label="Scripts">
       <div className="side-title">Scripts <span className="muted">{list.length}</span><span className="grow" />
+        <button className="icon-btn" title="The scripting guide: what scripts are, how a run works, the API a JavaScript script has and how to share scripts (it opens beside the code in the Scripts tab; Shift+F1)" aria-label="Scripting guide" onClick={onGuide}><Icon name="guide" size={14} /></button>
         <button className="icon-btn" title={`New script: ${langName} code that runs in Mimir (it opens in the Scripts tab)`} aria-label="New script" onClick={onNew}><Icon name="plus" size={14} /></button></div>
       <div className="scripts-side-body">
         {!list.length && <p className="side-hint">A script is {langName} code that runs here in Mimir on the program's bytes: what it changes goes into the program and the source, its own code does not. + makes one.</p>}

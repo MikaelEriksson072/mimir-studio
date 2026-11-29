@@ -11317,6 +11317,139 @@ test('scripts: full screen gives the script editor the whole window; the button,
   });
 });
 
+test('scripts: the scripting guide beside the code, with the API reference; Shift+F1 on a word goes to its place; search, contents and Back; an example becomes a script; the side view, the palette and Shift+F1 elsewhere open it', async ({ page }) => {
+  await waitForListing(page);
+  await page.getByRole('tab', { name: 'Scripts' }).click();
+  const guide = page.getByRole('complementary', { name: 'Scripting guide' });
+  const body = guide.locator('.gd-body');
+  const button = page.locator('.scr-guide-btn');
+  const editor = page.locator('.scr-editor');
+  /** whether the place with this id is at the top of the guide's page, where a jump puts it */
+  const atTop = (id: string) => body.evaluate((b, id) => {
+    const el = b.querySelector(`[id="${id}"]`); if (!el) return false;
+    const t = (el.closest('tr') ?? el).getBoundingClientRect().top - b.getBoundingClientRect().top;
+    return t >= -2 && t < 80;
+  }, id);
+
+  await test.step('the empty tab has the guide too: the guide and the API reference, its examples with Copy and New script', async () => {
+    await expect(page.locator('.scripts-empty')).toBeVisible();
+    await expect(guide).toHaveCount(0);
+    await button.click();
+    await expect(guide).toBeVisible();
+    await expect(guide.getByRole('heading', { level: 1, name: 'Scripting Mimir' })).toBeVisible();
+    await expect(guide.getByRole('heading', { level: 1, name: 'Script API reference' })).toHaveCount(1);
+    await expect(guide.locator('.gd-code').first().getByRole('button', { name: 'New script' })).toBeVisible();
+    await guide.getByRole('button', { name: 'Close the guide' }).click();
+    await expect(guide).toHaveCount(0);
+  });
+
+  await test.step('the toolbar\'s Guide shows it beside the code and the output, the whole height of the tab', async () => {
+    await page.getByRole('button', { name: 'New JavaScript script' }).first().click();
+    await expect(button).toHaveAttribute('aria-pressed', 'false');
+    await button.click();
+    await expect(button).toHaveAttribute('aria-pressed', 'true');
+    await expect(guide).toBeVisible();
+    await expect(editor.locator('.view-lines')).toBeVisible();
+    const g = (await guide.boundingBox())!, out = (await page.locator('#scr-out').boundingBox())!, code = (await editor.boundingBox())!;
+    expect(g.x).toBeGreaterThan(code.x + code.width - 2);
+    expect(g.y + g.height).toBeGreaterThanOrEqual(out.y + out.height - 2);
+  });
+
+  await test.step('Shift+F1 on a word of the code goes to its place: a member after a dot by what the value is, a name a script is given', async () => {
+    await editor.locator('.view-lines').click();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('Delete');
+    await page.keyboard.insertText('const d = disks.create("d64");\nd.add("A", mem.slice(0, 2));\n');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('Home');
+    for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Shift+F1');
+    // (the window's F1 is the command palette: not opened by Shift+F1)
+    await expect(page.getByRole('dialog', { name: 'Command palette' })).toHaveCount(0);
+    await expect.poll(() => atTop('api-t-diskImage-add')).toBe(true);
+    await expect(guide.locator('tr.gd-flash')).toContainText('add("name", bytes');
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('Home');
+    for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Shift+F1');
+    await expect.poll(() => atTop('api-g-disks')).toBe(true);
+  });
+
+  await test.step('the search finds the guide\'s places and the API\'s, Enter goes to the first; Back goes back', async () => {
+    const search = guide.getByRole('searchbox', { name: 'Search the scripting guide' });
+    await search.fill('safe mode');
+    const found = guide.getByRole('list', { name: 'Found in the scripting guide' });
+    await expect(found.getByRole('listitem').first()).toContainText('Safe mode');
+    await search.press('Enter');
+    await expect(found).toHaveCount(0);
+    await expect.poll(() => atTop('g-safe-mode')).toBe(true);
+    await search.fill('blocksFor');
+    await expect(found.getByRole('listitem').first()).toContainText('blocksFor');
+    await found.getByRole('listitem').first().click();
+    await expect.poll(() => atTop('api-t-disks-blocksFor')).toBe(true);
+    await guide.getByRole('button', { name: 'Back' }).click();
+    await expect.poll(() => atTop('g-safe-mode')).toBe(true);
+    await search.fill('no such words in the guide');
+    await expect(found).toContainText('Nothing in the guide or the API reference has');
+    await search.press('Escape');
+    await expect(found).toHaveCount(0);
+    await search.press('Escape');
+    await expect(search).toHaveValue('');
+  });
+
+  await test.step('the contents list the chapters of both, a chapter folds out its sections, and a link of the page goes to its place', async () => {
+    await guide.getByRole('button', { name: 'Contents' }).click();
+    const toc = guide.getByRole('navigation', { name: 'Contents of the scripting guide' });
+    await expect(toc.getByRole('link', { name: 'Recipes', exact: true })).toBeVisible();
+    await expect(toc.getByRole('link', { name: 'snapshot', exact: true })).toBeVisible();
+    await toc.getByRole('button', { name: 'Unfold JavaScript scripts' }).click();
+    await toc.getByRole('link', { name: 'Scripts as libraries', exact: true }).click();
+    await expect(toc).toHaveCount(0);
+    await expect.poll(() => atTop('g-script-libraries')).toBe(true);
+    // a link to the reference from the guide's text
+    await guide.locator('a[href="#g-run-on-files"]').first().click();
+    await expect.poll(() => atTop('g-run-on-files')).toBe(true);
+  });
+
+  await test.step('an example becomes a script of the project, with its scratchpad; Copy copies it', async () => {
+    const example = guide.locator('.gd-code').filter({ hasText: '// ---- settings: change these ----' }).first();
+    await example.scrollIntoViewIfNeeded();
+    await example.getByRole('button', { name: 'Copy' }).click();
+    await expect(toast(page, 'Copied the example')).toBeVisible();
+    await example.getByRole('button', { name: 'New script' }).click();
+    await expect(toast(page, /"example" added from the scripting guide, with the scratchpad result/)).toBeVisible();
+    await expect(page.getByRole('listbox', { name: 'Scripts' }).getByRole('option', { name: 'example' })).toHaveAttribute('aria-selected', 'true');
+    await expect(editor).toContainText('const source = "data";');
+    await expect(page.getByRole('tab', { name: /^Scratchpads/ })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  await test.step('the Scripts view, the palette and Shift+F1 outside the code open it in the Scripts tab', async () => {
+    await guide.getByRole('button', { name: 'Close the guide' }).click();
+    await page.getByRole('tab', { name: 'Listing' }).click();
+    await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Scripts' }).click();
+    await page.getByRole('region', { name: 'Scripts', exact: true }).getByRole('button', { name: 'Scripting guide' }).click();
+    await expect(page.getByRole('tab', { name: 'Scripts' })).toHaveAttribute('aria-selected', 'true');
+    await expect(guide).toBeVisible();
+    await guide.getByRole('button', { name: 'Close the guide' }).click();
+
+    await page.getByRole('tab', { name: 'Listing' }).click();
+    await page.keyboard.press('Control+Shift+p');
+    const palette = page.getByRole('dialog', { name: 'Command palette' });
+    await palette.getByRole('textbox').fill('scripting guide');
+    await expect(palette).toContainText('Shift+F1');
+    await page.keyboard.press('Enter');
+    await expect(guide).toBeVisible();
+    await guide.getByRole('button', { name: 'Close the guide' }).click();
+
+    await page.getByRole('tab', { name: 'Listing' }).click();
+    await page.locator('.listing').click();
+    await page.keyboard.press('Shift+F1');
+    await expect(page.getByRole('tab', { name: 'Scripts' })).toHaveAttribute('aria-selected', 'true');
+    await expect(guide).toBeVisible();
+  });
+});
+
 test('a JavaScript script has Brokkr: the template packs the program, checks it with Sindri and makes the packed file; brokkr. lists what it has', async ({ page }) => {
   await waitForListing(page);
   await page.getByRole('tab', { name: 'Scripts' }).click();

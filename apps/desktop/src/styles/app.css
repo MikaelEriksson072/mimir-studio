@@ -1941,6 +1941,55 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .c64s-note { flex: none; margin: 0; padding: 5px 8px; border-top: 1px solid var(--line); color: var(--fg-2); font-size: 11.5px; line-height: 1.45; }
 .c64s-note code { font: 11px var(--font-code); color: var(--fg); }
 .btn.scr-screen-btn[aria-pressed="true"] { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--line-2)); }
+/* the scripting guide beside the code (ScriptGuide.tsx; in the empty tab beside its text): its head, its search, and
+   what it found or its contents over the top of the page */
+.btn.scr-guide-btn[aria-pressed="true"] { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--line-2)); }
+.scr-guide-col { flex: none; display: flex; min-width: 0; max-width: 75%; }
+.scripts > .scr-guide-col { max-width: 60%; }
+.scripts > .splitter.v { display: block; width: 4px; flex: none; }
+.gd { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--line); background: var(--bg); container: gd / inline-size; }
+.gd-head { display: flex; align-items: center; gap: 6px; flex: none; height: 30px; padding: 0 6px 0 8px; border-bottom: 1px solid var(--line); background: var(--panel); color: var(--fg-2); font-size: 12px; white-space: nowrap; overflow: hidden; }
+.gd-title { font-weight: 600; color: var(--fg); overflow: hidden; text-overflow: ellipsis; }
+.gd-toc-btn.on { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--line-2)); }
+.gd-search { display: flex; align-items: center; gap: 6px; flex: none; padding: 5px 8px; border-bottom: 1px solid var(--line); background: var(--panel); color: var(--fg-3); }
+.gd-search input { flex: 1; min-width: 0; height: 24px; padding: 0 8px; border: 1px solid var(--line-2); border-radius: 6px; background: var(--bg); color: var(--fg); font: inherit; font-size: 12.5px; }
+.gd-search input:focus { outline: none; border-color: var(--accent); }
+.gd-count { flex: none; font-size: 11px; color: var(--fg-3); }
+.gd-main { flex: 1; min-height: 0; position: relative; display: flex; }
+.gd-body { flex: 1; min-width: 0; overflow: auto; }
+.gd-found, .gd-toc { position: absolute; inset: 0 0 auto 0; z-index: 2; max-height: 72%; overflow: auto; padding: 4px; border-bottom: 1px solid var(--line-2); background: var(--panel); box-shadow: 0 10px 22px rgb(0 0 0 / 0.28); }
+.gd-found-item { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 6px 8px; border: 0; border-radius: 6px; background: none; color: var(--fg); text-align: left; cursor: pointer; }
+.gd-found-item:hover, .gd-found-item:focus-visible { background: var(--row-hover); outline: none; }
+.gd-found-title { display: flex; align-items: baseline; gap: 8px; font-size: 12.5px; font-weight: 600; }
+.gd-found-doc { font-size: 10px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg-3); }
+.gd-found-text { font-size: 11.5px; line-height: 1.4; color: var(--fg-2); overflow-wrap: anywhere; }
+.gd-none { margin: 8px; font-size: 12.5px; color: var(--fg-2); }
+.gd-toc-doc + .gd-toc-doc { margin-top: 10px; }
+.gd-toc-title { padding: 4px 8px 6px; font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--fg-3); }
+.gd-toc-row { display: flex; align-items: center; gap: 2px; }
+.gd-toc-fold { width: 18px; height: 18px; flex: none; }
+.gd-toc a { padding: 3px 6px; border-radius: 5px; font-size: 12.5px; color: var(--fg-2); text-decoration: none; }
+.gd-toc a:hover { background: var(--row-hover); color: var(--fg); }
+.gd-toc a.gd-toc-sub { display: block; margin-left: 24px; font-size: 12px; }
+/* the page: the spec's look, made for a column beside the code */
+.gd-doc.spec-body { overflow: visible; padding: 14px 16px 28px; font-size: 13.5px; line-height: 1.6; }
+.gd-doc.spec-body > div { max-width: 860px; }
+.gd-doc.spec-body h1 { font-size: 22px; }
+.gd-doc.spec-body h2 { font-size: 17px; margin: 30px 0 10px; padding-top: 12px; }
+.gd-doc.spec-body h3 { font-size: 14.5px; margin: 22px 0 6px; }
+.gd-doc.spec-body table { font-size: 12.5px; }
+.gd-doc.spec-body td code { overflow-wrap: anywhere; }
+.gd-api { border-top: 2px solid var(--line-2); }
+.gd-code { margin: 8px 0 14px; overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.gd-doc.spec-body .gd-code pre { margin: 0; border: 0; border-radius: 0; }
+.gd-code-bar { display: flex; align-items: center; gap: 6px; padding: 3px 6px 3px 10px; border-bottom: 1px solid var(--line); font-size: 11px; color: var(--fg-3); }
+.gd-code-lang { flex: 1; }
+.gd-code-btn { height: 20px; padding: 0 8px; border: 1px solid var(--line-2); border-radius: 5px; background: var(--bg); color: var(--fg-2); font: inherit; font-size: 11px; cursor: pointer; }
+.gd-code-btn:hover { border-color: var(--accent); color: var(--fg); }
+.gd-no-new .gd-code-btn[data-act="new"] { display: none; }
+.gd-flash { animation: gd-flash 1.6s ease-out; }
+@keyframes gd-flash { from { background: color-mix(in srgb, var(--accent) 32%, transparent); } to { background: transparent; } }
+@container gd (max-width: 340px) { .gd-head .gd-title { display: none; } }
 @container scrmain (max-width: 980px) {
   .scr-main .toolbar kbd { display: none; }
   .scr-main .toolbar .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
