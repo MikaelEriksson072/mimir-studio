@@ -4331,7 +4331,9 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   `.sym`-filen tas av en källa som importerar den.
 - **Import** (2026-11-29). Knappen med pilen in i en ruta i FILES-raden (och *Import…* i mappens meny, *Import here…*
   i en fils eller mapps högerklicksmeny: in i den mappen) öppnar rutan *Import*. **Files…** väljer filer var som helst
-  (`assembler:pickImport`, flera på en gång), **A disk or tape image…** en `.d64`, `.g64`, `.d81`, `.tap` eller `.t64`;
+  (`assembler:pickImport`, flera på en gång; dialogen öppnas med filtret för allt Import läser, källor som `.asm` också —
+  Windows öppnar den med ett namngivet filter, inte *All files*, i vilken ordning de än står — sedan källor, program,
+  bilder, text och sist *All files*), **A disk or tape image…** en `.d64`, `.g64`, `.d81`, `.tap` eller `.t64`;
   en avbilds filer listas under den (`asmImportImageFiles`: D64/G64 med `parseD64`, D81 med `DiskEdit`, TAP/T64 med
   `readTape`; ett program med sin laddadress) och bockas för en och en. Varje fil läses för **vad den är**
   (`asmImportInfo`): en källa, en text, ett program (`.prg`), en `.sid`, en C64-bild (Koala, Advanced Art Studio, Art

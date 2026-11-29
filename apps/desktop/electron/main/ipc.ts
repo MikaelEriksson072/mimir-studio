@@ -79,6 +79,16 @@ const SAVE_KINDS: Record<string, string> = {
   d64: 'Disk image (1541)', d81: 'Disk image (1581)',
 };
 
+/** the files Import reads (the Assembler, spec 10.7), by what they are: the dialog's filters */
+const ASM_IMPORT_EXT = {
+  sources: ['asm', 's', 'inc', 'a', 'i', 'src', 'tas', 'a65', 'lib', '65s', 'asm65'],
+  programs: ['prg', 'p00'],
+  images: ['d64', 'g64', 'd81', 'tap', 't64'],
+  pictures: ['png', 'gif', 'bmp', 'jpg', 'jpeg', 'webp', 'kla', 'koa', 'ocp', 'art', 'dd', 'ddl', 'mpic', 'spr', 'spd', 'chr', '64c', 'fnt', 'sid'],
+  texts: ['vs', 'sym', 'lbl', 'labels', 'h', 'c', 'txt', 'md', 'hex', 'bas'],
+  data: ['bin', 'raw', 'dat'],
+};
+
 /** the open dialog of Insert block (the Assembler, spec 10.7) for each kind of block: what it is, its files */
 const ASM_PICK: Record<AsmPickDataRequest['kind'], { what: string; name: string; ext: string[] }> = {
   sprite: { what: 'sprites', name: 'Sprites (raw, with or without a load address)', ext: ['spr', 'bin', 'raw', 'prg'] },
@@ -487,11 +497,16 @@ export function registerIpc(deps: IpcDeps): void {
   // writes in the project with assembler:write
   handle(CHANNELS.assemblerPickImport, asmPickImportSchema, async (req, e): Promise<AsmPickImportResult | null> => {
     const dir = asmDir(req.dir);
+    // (Windows opens the dialog with a named filter, not All files, whatever the order: the first is every kind Import
+    // reads, sources too)
     const filters = req.image
-      ? [{ name: 'Disk and tape images (D64, G64, D81, TAP, T64)', extensions: ['d64', 'g64', 'd81', 'tap', 't64'].flatMap(x => [x, x.toUpperCase()]) }, { name: 'All files', extensions: ['*'] }]
-      : [{ name: 'All files', extensions: ['*'] }, { name: 'Programs, disk and tape images (PRG, D64, G64, D81, TAP, T64)', extensions: ['prg', 'd64', 'g64', 'd81', 'tap', 't64'] },
-        { name: 'Pictures, sprites, charsets and music (PNG, Koala, …, SID)', extensions: ['png', 'gif', 'bmp', 'jpg', 'jpeg', 'webp', 'kla', 'koa', 'ocp', 'art', 'dd', 'ddl', 'mpic', 'spr', 'chr', '64c', 'sid'] },
-        { name: 'Labels and bytes as text (VICE .vs, .sym, C, hex dumps, .byte lines, BASIC)', extensions: ['vs', 'sym', 'lbl', 'h', 'c', 'txt', 'hex', 'bas'] }];
+      ? [{ name: 'Disk and tape images (D64, G64, D81, TAP, T64)', extensions: ASM_IMPORT_EXT.images }, { name: 'All files', extensions: ['*'] }]
+      : [{ name: 'Files Import reads (sources, programs, disk and tape images, pictures, music, labels, data)', extensions: Object.values(ASM_IMPORT_EXT).flat() },
+        { name: 'Sources (.asm, .s, .inc, .a, .tas …)', extensions: ASM_IMPORT_EXT.sources },
+        { name: 'Programs, disk and tape images (PRG, D64, G64, D81, TAP, T64)', extensions: [...ASM_IMPORT_EXT.programs, ...ASM_IMPORT_EXT.images] },
+        { name: 'Pictures, sprites, charsets and music (PNG, Koala, …, SID)', extensions: ASM_IMPORT_EXT.pictures },
+        { name: 'Labels and bytes as text (VICE .vs, .sym, C, hex dumps, .byte lines, BASIC)', extensions: ASM_IMPORT_EXT.texts },
+        { name: 'All files', extensions: ['*'] }];
     const paths = await pick(e, 'asmimport', { title: req.image ? 'Choose a disk or tape image to import files from' : 'Choose files to import into the project', properties: req.image ? ['openFile'] : ['openFile', 'multiSelections'], filters });
     if (!paths.length) return null;
     recent.remember('asmimport', dirname(paths[0]));

@@ -2016,6 +2016,14 @@ test('Import in an Assembler project: a PNG made sprites with a source that load
   await stubDialogs(app, { open: ['ship.png', 'game.vs', 'table.txt', 'raster-demo.prg'].map(f => join(src, f)) });
   await dialog.getByRole('button', { name: 'Files…' }).click();
   await expect(row('ship.png')).toContainText('a picture, 24×42');
+  // the dialog's filters: Windows opens it with a named one whatever the order, so the first has sources too
+  const filters = await app.evaluate(() => {
+    const all = (globalThis as unknown as { dialogOptions?: { title?: string; filters?: { name: string; extensions: string[] }[] }[] }).dialogOptions ?? [];
+    return all.filter(o => o.title === 'Choose files to import into the project').pop()?.filters ?? [];
+  });
+  expect(filters[0].extensions).toEqual(expect.arrayContaining(['asm', 's', 'inc', 'prg', 'd64', 'png', 'sid', 'vs', 'txt', 'bin']));
+  expect(filters[1]).toMatchObject({ name: expect.stringMatching(/^Sources/), extensions: expect.arrayContaining(['asm', 's', 'inc']) });
+  expect(filters[filters.length - 1]).toEqual({ name: 'All files', extensions: ['*'] });
   await expect(row('game.vs')).toContainText('2 labels');
   await expect(row('table.txt')).toContainText('a hex dump, 4 bytes for $c000-$c003');
   await expect(row('raster-demo.prg')).toContainText('a program, $0801');
