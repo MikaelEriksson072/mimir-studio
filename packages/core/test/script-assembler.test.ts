@@ -103,7 +103,7 @@ describe('the Assembler in a JavaScript script', () => {
       'export: "zip" is no format: bin, prg, bytes, one, vs, sym, c, bas, hex, lst',
       'export: "one" does not fit a range: bin, prg, bytes, vs, sym, c, bas, hex, lst do',
       'export: no line of "x.asm" writes a byte of the program (its files: main.asm, lib/colours.',
-      'release: the kind is "d64", "tap", "crt" or "prg", not "zip"',
+      'release: the kind is "d64", "d81", "tap", "crt" or "prg", not "zip"',
       'export: $0009 to $0002 is no range (to is the last byte, and not before from)',
     ]);
   });

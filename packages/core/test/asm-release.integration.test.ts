@@ -1,6 +1,7 @@
 /* Integration (spec 10.7): what the Assembler's Release makes starts in the real VICE as Release starts it: the
  * program built with KickAss.jar (else Mimir's own check, which gives the same bytes), as it is and packed with Brokkr
- * and with Exomizer, as a disk image and a tape image (autostarted), a cartridge (attached) and a PRG (autostarted).
+ * and with Exomizer, as a disk image (a D64 and a D81) and a tape image (autostarted), a cartridge (attached) and a PRG
+ * (autostarted).
  * VICE runs headless (-console) with a config file of its own, and the debug cartridge makes it exit with the value
  * the program writes to $d7ff. Runs when VICE (and KickAss.jar, Exomizer for theirs) is found; otherwise skipped. */
 import { describe, expect, it } from 'vitest';
@@ -58,7 +59,7 @@ async function exitOf(kind: ReleaseKind, bytes: Uint8Array): Promise<number | nu
   }
 }
 
-const KINDS: ReleaseKind[] = ['prg', 'd64', 'tap', 'crt'];
+const KINDS: ReleaseKind[] = ['prg', 'd64', 'd81', 'tap', 'crt'];
 
 describe.skipIf(!vice)(`releases started in the real VICE (${vice ?? 'not found'})`, () => {
   it('starts the built program from each kind of release', async () => {

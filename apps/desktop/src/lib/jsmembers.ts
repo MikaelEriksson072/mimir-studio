@@ -127,7 +127,7 @@ export const JS_MEMBERS: Readonly<Record<JsType, readonly JsMember[]>> = {
     m('lineCycles', 'lineCycles(file): the cycles of the instruction on each line: { line, addr, cycles, taken, page }', true),
     m('cycles', 'cycles(file, from, to, taken): the cycles of the lines\' code along one path, the branches at the addresses in taken taken', true),
     m('export', 'export(kind, { file, from, to, name }): the program (a source\'s bytes, or a range) as "prg", "bin" (bytes) or "bytes", "vs", "sym", "c", "bas", "hex", "lst", "one" (text)', true),
-    m('release', 'release("d64", "tap", "crt" or "prg", { name, disk, id }): the image of a release of it', true), m('releaseStarts', 'releaseStarts(kind): null when LOAD and RUN start such a release, else why not', true),
+    m('release', 'release("d64", "d81", "tap", "crt" or "prg", { name, disk, id }): the image of a release of it', true), m('releaseStarts', 'releaseStarts(kind): null when LOAD and RUN start such a release, else why not', true),
     m('load', 'load(): its bytes put in the script\'s memory (cpu.call runs them); gives how many', true),
   ],
   asmFileRow: [m('path', 'its path in the project\'s folder'), m('kind', '"source", "text" or "data"'), m('size', 'its size in bytes'), m('lines', 'a text file\'s lines, else null'), m('main', 'whether it is the main file'), m('read', 'whether the Assembler has read it (a data file no source loads is not)'), m('changed', 'whether the script has changed it')],

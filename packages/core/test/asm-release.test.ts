@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { releaseImage, releaseStarts } from '../src/asm-release';
 import { parseD64, readD64File } from '../src/c64/d64';
 import { readTape } from '../src/c64/tap';
+import { DiskEdit } from '../src/c64/diskedit';
 
 const prg = (load: number, n: number) => Uint8Array.from([load & 0xff, load >> 8, ...Array.from({ length: n }, (_, i) => i & 0xff)]);
 
@@ -13,6 +14,14 @@ describe('releaseImage', () => {
     expect(d.name).toBe('MY DISK');
     expect(d.files[0].name).toBe('GAME');
     expect([...readD64File(releaseImage('d64', p, { name: 'GAME', disk: 'MY DISK', id: '25' }), d.files[0])]).toEqual([...p]);
+  });
+
+  it('on a 1581\'s disk (a D81) the same', () => {
+    const p = prg(0x0801, 300), d = new DiskEdit(releaseImage('d81', p, { name: 'GAME', disk: 'MY DISK', id: '25' }));
+    expect([d.kind, d.name, d.id, d.files.map(f => [f.name, f.type])]).toEqual(['d81', 'MY DISK', '25', [['GAME', 'PRG']]]);
+    expect([...d.read('GAME')]).toEqual([...p]);
+    expect(new DiskEdit(releaseImage('d81', p, { name: 'GAME' })).name).toBe('GAME');
+    expect(releaseStarts('d81', prg(0xc000, 10))).toMatch(/LOAD and RUN do not start it/);
   });
 
   it('puts it on a tape where it loads, as BASIC when it loads at $0801', () => {

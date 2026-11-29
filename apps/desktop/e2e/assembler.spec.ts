@@ -581,7 +581,7 @@ test('Release and Pack in an Assembler project: the build as a disk, a tape, a c
 
   // a disk image with the program as its first file
   await page.getByRole('button', { name: 'Release…' }).click();
-  await expect(dialog.getByRole('radio', { name: /Disk image/ })).toBeChecked();
+  await expect(dialog.getByRole('radio', { name: /^Disk image \(\.d64\)/ })).toBeChecked();
   await expect(dialog.getByLabel('Name', { exact: true })).toHaveValue('MAIN');
   await dialog.getByLabel('Disk name').fill('my release');
   await expect(dialog).toContainText('out/main.d64');
@@ -594,6 +594,20 @@ test('Release and Pack in an Assembler project: the build as a disk, a tape, a c
   expect(d64.includes(Buffer.from('MY RELEASE'))).toBe(true);
   expect(d64.includes(Buffer.from([...Buffer.from('MAIN'), 0xa0, 0xa0]))).toBe(true);
   expect(d64.includes(prg)).toBe(true);
+
+  // a 1581's disk image, started in VICE: the disk's name and ID asked for as the D64's are
+  await page.getByRole('button', { name: 'Release…' }).click();
+  await dialog.getByRole('radio', { name: /^Disk image for a 1581 \(\.d81\)/ }).check();
+  await expect(dialog).toContainText('out/main.d81');
+  await dialog.getByLabel('Disk name').fill('my 1581 disk');
+  await dialog.getByLabel('Disk ID').fill('81');
+  await dialog.getByRole('button', { name: 'Make and run in VICE' }).click();
+  await expect(page.locator('.toast-msg', { hasText: 'VICE started out/main.d81' })).toBeVisible({ timeout: 60_000 });
+  const d81 = readFileSync(out('main.d81'));
+  expect(d81.length).toBe(819200);
+  expect(d81.includes(Buffer.from('MY 1581 DISK'))).toBe(true);
+  expect(d81.includes(Buffer.from([...Buffer.from('MAIN'), 0xa0, 0xa0]))).toBe(true);
+  expect(d81.includes(prg)).toBe(true);
 
   // a tape image, started in VICE
   await page.getByRole('button', { name: 'Release…' }).click();

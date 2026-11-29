@@ -3195,7 +3195,7 @@ $06, $08` i `.asm`-filen efter en körning.
     `cpus`, `missing`; `written(adress)`, `get(adress, längd)`, `name(n)`, `nameAt(adress)`, `lineAt(adress)`,
     `addrOf(fil, rad)`, `lineBytes(fil, rad)`, `lineCycles(fil)`, `cycles(fil, från, till, tagna)` (`cyclePath`:
     `total`, `straight`, `calls`, `pageMax`, `steps`, `branches`), `export(format, { file, from, to, name })`
-    (formaten i 10.7: `prg` och `bin` som bytes, de andra som text), `release("d64" | "tap" | "crt" | "prg",
+    (formaten i 10.7: `prg` och `bin` som bytes, de andra som text), `release("d64" | "d81" | "tap" | "crt" | "prg",
     { name, disk, id })` (`releaseImage`), `releaseStarts(kind)` och `load()`, som lägger programmets bytes i
     skriptets minne så att `cpu.call` kör dem. En adress får vara ett av programmets egna namn.
   - **Mer:** `patch(adress, bytes)` eller `patch([{ addr, value }])` skriver bytes tillbaka i de `.byte`-rader
@@ -4293,7 +4293,8 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   vyn är inställd; loggen hamnar under Assemblerns *Build*, *Run in VICE* startar den packade filen med byggets
   etiketter. **Release…** (bredvid Build, och paletten) bygger huvudfilen och gör den till det som väljs, i `out`
   bredvid huvudfilen: en **diskavbild** (`.d64`, programmet som diskens första fil, med diskens namn och ID,
-  `makeD64`), en **bandavbild** (`.tap`, KERNAL:s format som SAVE skriver det, typ 1 när programmet laddas vid $0801,
+  `makeD64`; eller en 1581:s, **`.d81`** med 3160 block, samma namn och ID, `DiskEdit` som c1541 gör den, 2026-11-29),
+  en **bandavbild** (`.tap`, KERNAL:s format som SAVE skriver det, typ 1 när programmet laddas vid $0801,
   `makeTap`), en **cartridge** (`.crt`, Magic Desk, `programCartridge`: den kopierar programmet dit det laddas, stänger
   av sig och startar det) eller **PRG:n** ensam; *Packed with …* packar programmet först som Pack-vyn är inställd (en
   självuppackande fil; vyns val att packa i flera filer säger att det inte går). *Make and run in VICE* startar det gjorda
@@ -4301,7 +4302,8 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   huvudfilen (`buildScripts`: de bygger den i `out` och startar den i VICE utanför Mimir); de som redan finns lämnas.
   Avbilderna görs av `releaseImage` (`asm-release.ts`). **Prövat i riktiga VICE** (2026-11-26,
   `asm-release.integration.test.ts`: x64sc 3.10 utan fönster, debug-cartridgen säger vilken kod som körde): programmet
-  byggt med KickAss.jar, packat med Brokkr och packat med Exomizer startar från alla fyra slagen. Ett program utan
+  byggt med KickAss.jar, packat med Brokkr och packat med Exomizer startar från alla fem slagen (D81:an med en 1581,
+  som VICE tar själv). Ett program utan
   BASIC-rad (t.ex. vid `$1000`) startar bara från en cartridge: disken, bandet och PRG:n LOADas och RUNas, vilket inte
   startar det. Det säger Release-rutan innan något görs (när Mimirs kontroll inte hittar någon SYS i programmet, och det
   inte packas) och en varning efteråt (`releaseStarts`); packat startar det (dekomprimeraren hoppar dit det börjar).

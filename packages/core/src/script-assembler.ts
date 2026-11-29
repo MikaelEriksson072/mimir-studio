@@ -28,7 +28,7 @@ import { ASM_SOURCE, ASM_TEXT, asmAddrOf, asmLineAt, asmTemplate, checkAsm, main
 import { asmCode, asmLineCycles, asmLinesRange } from './asm-cycles';
 import { cyclePath } from './cpu/cycles';
 import { ASM_EXPORT_FORMATS, asmExport, asmExportFile, asmExportKinds, asmExportProgram, asmExportRange, asmOneSource, type AsmExportKind, type AsmExportSource } from './asm-export';
-import { releaseImage, releaseStarts, type ReleaseKind } from './asm-release';
+import { RELEASE_KINDS, releaseImage, releaseStarts, type ReleaseKind } from './asm-release';
 import { asmWriteBytes } from './asm-write';
 import { asmNames, asmRenameProblem } from './asm-names';
 import { ASM_BLOCK_KINDS, asmBlockMarks, asmBlockText, asmLabel, type AsmBlockKind } from './asm-blocks';
@@ -196,7 +196,7 @@ export function assemblerApi(data: ScriptAssemblerData | null, ctx: { addr: (whe
       },
       release(kind: unknown, opt?: unknown) {
         const k = String(kind ?? '').toLowerCase() as ReleaseKind, q = opts(opt);
-        if (!['d64', 'tap', 'crt', 'prg'].includes(k)) throw new TypeError(`release: the kind is "d64", "tap", "crt" or "prg", not "${String(kind)}"`);
+        if (!RELEASE_KINDS.includes(k)) throw new TypeError(`release: the kind is "d64", "d81", "tap", "crt" or "prg", not "${String(kind)}"`);
         if (!prg) throw new Error('release: the program has no bytes');
         const n = String(q.name ?? name).toUpperCase().slice(0, 16);
         return releaseImage(k, prg, { name: n, ...(q.disk != null ? { disk: String(q.disk) } : {}), ...(q.id != null ? { id: String(q.id) } : {}) });
