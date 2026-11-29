@@ -112,6 +112,11 @@ export { asmWriteBytes, type AsmByteChange, type AsmWriteBack } from './asm-writ
 export { asmCode, asmLineCycles, asmLinesRange } from './asm-cycles';
 export { asmNameRefs, asmNames, asmRenameProblem, type AsmNameAt } from './asm-names';
 export { ASM_EXPORT_FORMATS, asmDataAt, asmExport, asmExportData, asmExportFile, asmExportKinds, asmExportProgram, asmExportRange, asmOneSource, asmOneSourceSame, BASIC_AREA, exportName, joinedParts, type AsmExportFormat, type AsmExportKind, type AsmExportPart, type AsmExportSource } from './asm-export';
+export {
+  ASM_IMPORT_PICTURES, asmImportChoices, asmImportDefault, asmImportImageFiles, asmImportInfo, asmImportPlan, asmImportProgram, asmImportProgramFiles, importNumber, parseImportBasic, parseImportBytes, parseImportC, parseImportHex, parseImportLabels,
+  type AsmImageFile, type AsmImportAs, type AsmImportChoice, type AsmImportContext, type AsmImportedProgram, type AsmImportFile, type AsmImportInfo, type AsmImportItem, type AsmImportKind, type AsmImportOut, type AsmImportPick, type AsmImportSrc,
+} from './asm-import';
+export { C64_RGB, rgbCharset, rgbPicture, rgbSprites, type Rgba, type RgbCells } from './c64/rgb-picture';
 export { asmC64Notes, type AsmC64Note } from './asm-c64check';
 export { ASM_BLOCK_INFO, ASM_BLOCK_KINDS, ASM_MARK_WORDS, asmBlockBytes, asmBlockMarks, asmBlockText, asmLabel, asmMarkAt, assemblerSources, libraryLabel, type AssemblerSources, type AsmBlockInfo, type AsmBlockKind, type AsmBlockMark, type AsmBlockRequest, type AsmBlockText } from './asm-blocks';
 export { releaseImage, releaseStarts, type ReleaseKind } from './asm-release';

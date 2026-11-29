@@ -84,6 +84,7 @@ export const CHANNELS = {
   assemblerChange: 'assembler:change',
   assemblerReveal: 'assembler:reveal',
   assemblerPickData: 'assembler:pickData',
+  assemblerPickImport: 'assembler:pickImport',
   /** main -> renderer */
   fsChanged: 'fs:changed',
   viceQuicksaved: 'vice:quicksaved',
@@ -516,6 +517,10 @@ export interface AsmWriteRequest { dir: string; path: string; text?: string; byt
  *  it is in it (null: outside it, the block takes a copy), and its bytes */
 export interface AsmPickDataRequest { dir: string; kind: 'sprite' | 'charset' | 'bitmap' | 'screen' | 'music' | 'data' }
 export interface AsmPickDataResult { name: string; path: string; inside: string | null; bytes: Uint8Array }
+/** Import in the Assembler: files of any folder picked (`image`: one disk or tape image) and read, each with its path in
+ *  the project's folder when it is in it */
+export interface AsmPickImportRequest { dir: string; image?: boolean }
+export interface AsmPickImportResult { files: AsmPickDataResult[]; skipped: string[] }
 /** a new file (with its text) or folder, a file or folder renamed (or moved) inside the folder, or one moved to the
  *  Recycle Bin; the answer is the folder's listing after it */
 export type AsmChangeRequest =
@@ -647,4 +652,5 @@ export interface KrApi {
   assemblerReveal(req: { dir: string; path?: string }): Promise<void>;
   /** a file for a block picked in a dialog and read (null: cancelled) */
   assemblerPickData(req: AsmPickDataRequest): Promise<AsmPickDataResult | null>;
+  assemblerPickImport(req: AsmPickImportRequest): Promise<AsmPickImportResult | null>;
 }

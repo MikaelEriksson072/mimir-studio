@@ -94,7 +94,7 @@ export function joinSources(project: ProjectInput, R: RenderResult, S: Settings,
 }
 
 /** what a file's round trip says when it fails */
-const problemText = (r: Pick<FileVerifyResult, 'file' | 'errors' | 'diffs'>): string => {
+export const verifyProblemText = (r: Pick<FileVerifyResult, 'file' | 'errors' | 'diffs'>): string => {
   const e = r.errors[0];
   if (e) return `${r.file}: ${e.msg}${e.line ? ` (line ${e.line})` : ''}`;
   const d = r.diffs[0];
@@ -105,7 +105,7 @@ const problemText = (r: Pick<FileVerifyResult, 'file' | 'errors' | 'diffs'>): st
  *  the blocks left out of the build not compared */
 function verifyJoined(A: AnalysisResult, R: RenderResult, path: string, check: string): { ok: boolean; problem: string | null } {
   const asm = assemble({ ...R.files, [path]: check }, path);
-  if (asm.errors.length) return { ok: false, problem: problemText({ file: path, errors: asm.errors, diffs: [] }) };
+  if (asm.errors.length) return { ok: false, problem: verifyProblemText({ file: path, errors: asm.errors, diffs: [] }) };
   for (const [fi, f] of A.files.entries()) {
     const skip = (R.excluded ?? []).filter(x => x.file === fi);
     const diffs: { addr: number }[] = [];
@@ -113,7 +113,7 @@ function verifyJoined(A: AnalysisResult, R: RenderResult, path: string, check: s
       if (skip.some(s => a >= s.start && a < s.end)) continue;
       if (!asm.written[a] || asm.mem[a] !== f.bytes[a - f.load]) diffs.push({ addr: a });
     }
-    if (diffs.length) return { ok: false, problem: problemText({ file: f.name, errors: [], diffs: diffs.slice(0, 40) as FileVerifyResult['diffs'] }) };
+    if (diffs.length) return { ok: false, problem: verifyProblemText({ file: f.name, errors: [], diffs: diffs.slice(0, 40) as FileVerifyResult['diffs'] }) };
   }
   return { ok: true, problem: null };
 }
@@ -133,7 +133,7 @@ export function exportGroup(project: ProjectInput, name: string, from: string): 
     const V = verify(A, R);
     Object.assign(files, R.files);
     const bad = V.results.find(r => !r.ok);
-    return { files, sources: R.fileNames.map(n => `${n}.asm`), ok: V.ok, problem: bad ? problemText(bad) : null };
+    return { files, sources: R.fileNames.map(n => `${n}.asm`), ok: V.ok, problem: bad ? verifyProblemText(bad) : null };
   }
   const j = joinSources(project, R, S, name, from);
   for (const [k, v] of Object.entries(R.files)) if (!R.fileNames.some(n => k === `${n}.asm`)) files[k] = v;

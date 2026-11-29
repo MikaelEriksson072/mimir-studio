@@ -4327,6 +4327,41 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   av texten; *Export…* sparar där spardialogen säger (`file:save`). **Prövat** med riktiga KickAss.jar och 64tass
   (`asm-export.integration.test.ts`): en källfil ger samma program som projektet, `.byte`-raderna samma bytes, och
   `.sym`-filen tas av en källa som importerar den.
+- **Import** (2026-11-29). Knappen med pilen in i en ruta i FILES-raden (och *Import…* i mappens meny, *Import here…*
+  i en fils eller mapps högerklicksmeny: in i den mappen) öppnar rutan *Import*. **Files…** väljer filer var som helst
+  (`assembler:pickImport`, flera på en gång), **A disk or tape image…** en `.d64`, `.g64`, `.d81`, `.tap` eller `.t64`;
+  en avbilds filer listas under den (`asmImportImageFiles`: D64/G64 med `parseD64`, D81 med `DiskEdit`, TAP/T64 med
+  `readTape`; ett program med sin laddadress) och bockas för en och en. Varje fil läses för **vad den är**
+  (`asmImportInfo`): en källa, en text, ett program (`.prg`), en `.sid`, en C64-bild (Koala, Advanced Art Studio, Art
+  Studio, Doodle!), sprites (`.spr`), en teckenuppsättning (`.chr`, `.64c`), en bild från PC:n (PNG, GIF, BMP, JPEG,
+  WebP: avkodad i fönstret, `createImageBitmap`), etiketter (VICE:s `al C:0810 .loop`, Kicks `.label`/`.const`,
+  `namn = värde` som 64tass, ACME och ca65 skriver, `namn equ värde`; en namnrymds punkt blir `_`), bytes som text (en
+  C-array med `#define …_ADDR`, en hexdump som Mimirs Export eller VICE:s monitor `>C:0801  0b 08 …` skriver dem,
+  `.byte`-rader från vilken assembler som helst med `* =`, BASIC-rader med `DATA` och POKE-loopens adress), en disk-
+  eller bandavbild, eller data; Exportens alla textformat läses tillbaka till samma bytes och namn. **Vad den blir**
+  (`asmImportChoices`): som den är, råa bytes utan laddadress eller `.sid`-huvud (`.bin`), en bild konverterad
+  (Advanced Art Studio → Koala, Doodle! → Art Studio, så att en källa kan ladda dess delar där de ligger), en PC-bild
+  gjord till en **multicolorbild** (160×200, Koala), en **hiresbild** (320×200, Art Studio), **sprites** (24×21 vardera,
+  hires eller multicolor) eller en **teckenuppsättning** (8×8, hires eller multicolor) — `rgb-picture.ts`: varje pixel
+  får närmaste av C64:ans 16 färger (Peptos palett, avståndet vägt 2:4:3), en bitmapsruta de två färger (hires) eller
+  de tre utöver bakgrunden (multicolor, bakgrunden den av de fyra vanligaste som ritar bilden bäst) som ritar den bäst,
+  som VIC-II tillåter; en bild i en annan storlek passas in med proportionerna kvar (en VICE-skärmbild 384×272 utan
+  ramen), genomskinligt är bakgrund; sprites och tecken läses pixel för pixel och spritens 64:e byte får dess färg (bit 7
+  multicolor, som SpritePad) — konstanter i en källa (`.label namn = $0810` eller `namn = $0810`; namn programmet redan
+  har blir kommentarer), eller ett program **disassemblerat** till källor av re-assemblerns analys (`asmImportProgram`:
+  samma källor som *Continue in the Assembler* med blocken markerade, i en egen mapp döpt efter programmet; rutan säger
+  om de assembleras till samma bytes igen; *Unpack it with Sindri first* packar upp det först och tar dess start;
+  *Make its source the project's main file*). Med en fil kan en **källa** göras (`asmImportPlan`, `asmBlockText`): en
+  som laddar filen (`.import binary` / `.binary` från rätt byte, `LoadSid` för en `.sid` i Kick, en bild i sina tre
+  delar) eller en med dess bytes som `.byte`-rader i stället för filen, blocket markerat för vad det är, *At* dess
+  adress (programmets laddadress, textens) eller tomt: där källan importeras, justerat som VIC-II vill. *Into* väljer
+  mapp: var fil efter sitt slag (samma mappar som släppta filer, källorna bredvid huvudfilen), projektets mapp eller en
+  av dess mappar. Inget skrivs över (`-2`, `-3` …); en fil som redan ligger i projektets mapp används där den är.
+  Rutan visar bilden, det den blir (bilden, sprites, tecknen), filerna som skrivs och början av källan; *Import*
+  skriver dem (`assembler:write`), visar den första källan och säger i en toast hur programmet tar in den (`#import`
+  eller `.include`). **Prövat** (`asm-import.test.ts`): Exportens format tillbaka, VICE:s, ACME:s och 64tass format,
+  avbildernas filer, de gjorda källorna i båda språken assemblerade av Mimirs kontroll till filernas bytes, bilder
+  ritade tillbaka pixel för pixel, ett program disassemblerat som assembleras till samma bytes.
 - **Delad editor** (2026-11-28). *Split* i verktygsraden (eller Ctrl+\, den tangent Windows kallar VK_OEM_5 som Monaco
   och VS Code tar den: på ett svenskt tangentbord Ctrl+§, och titlarna säger det; tangenten till höger om Ä är Monacos
   Ctrl+/, kommentera rad) öppnar en andra editor bredvid den första, på samma fil på samma ställe, så att man skriver på
@@ -5213,6 +5248,7 @@ Med `-binarymonitor` (TCP 6502) kan appen: sätta brytpunkter från listningen, 
 | `assembler:change` | renderer → main | `{ dir, op, path, to?, text? }` → mappens innehåll: en ny fil eller mapp, ett namnbyte (eller en flytt i mappen), eller till papperskorgen |
 | `assembler:reveal` | renderer → main | `{ dir, path? }`: filhanteraren vid filen eller mappen |
 | `assembler:pickData` | renderer → main | `{ dir, kind }` → `{ name, path, inside, bytes }` eller `null`: en fil för ett block (Insert block) väljs i en dialog och läses; `inside` är dess väg i mappen när den ligger där |
+| `assembler:pickImport` | renderer → main | `{ dir, image? }` → `{ files: [{ name, path, inside, bytes }], skipped }` eller `null`: filer att importera (Import) väljs i en dialog, flera (`image`: en disk- eller bandavbild), och läses, högst 32 MB var och 128 MB tillsammans; de andra står i `skipped` |
 
 ### 13.4b Smart attach
 

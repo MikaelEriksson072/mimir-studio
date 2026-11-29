@@ -2518,5 +2518,37 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .asm-export .exp-ok svg { color: var(--ok); vertical-align: -2px; }
 .asm-export .rel-warn { margin: 0; padding: 6px 8px; border-radius: 6px; color: var(--fg); background: color-mix(in srgb, var(--warn) 14%, transparent); line-height: 1.45; }
 .asm-export .rel-warn svg { color: var(--warn); vertical-align: -2px; }
+/* Import in the Assembler (AsmImport.tsx): the files picked, each chosen in the list, what it becomes below */
+.asm-import.modal { width: min(820px, 95vw); }
+.asm-import .modal-body { display: flex; flex-direction: column; gap: 10px; max-height: 80vh; overflow: auto; }
+.asm-import .ai-add { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.asm-import .ai-add .btn { display: inline-flex; align-items: center; gap: 6px; }
+.asm-import .ai-empty { margin: 0; padding: 14px 10px; border: 1px dashed var(--line); border-radius: 6px; text-align: center; }
+.asm-import .ai-list { max-height: 230px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; padding: 2px; flex-shrink: 0; }
+.asm-import .ai-row { display: grid; grid-template-columns: auto minmax(90px, 1.1fr) minmax(90px, 1.3fr) minmax(120px, 1.4fr); align-items: center; gap: 8px; padding: 3px 8px; border-radius: 4px; cursor: pointer; }
+.asm-import .ai-row:hover { background: var(--row-hover); }
+.asm-import .ai-row.on { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.asm-import .ai-row.child .ai-name { padding-left: 18px; }
+.asm-import .ai-row.skip .ai-name, .asm-import .ai-row.skip .ai-to { opacity: .5; }
+.asm-import .ai-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.asm-import .ai-detail { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; }
+.asm-import .ai-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.asm-import .ai-grid { display: flex; align-items: flex-end; gap: 16px; }
+.asm-import .ai-grid .field { flex: 1; margin: 0; }
+.asm-import .ai-mc { padding-bottom: 6px; }
+.asm-import .ab-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.asm-import .ab-head { color: var(--fg-3); font-size: 12px; min-width: 70px; }
+.asm-import .ab-num { width: 76px; }
+.asm-import input.bad { border-color: var(--err, #e5534b); }
+.asm-import .ai-checks { display: flex; flex-direction: column; gap: 4px; }
+.asm-import .ai-checks p { margin: 0; }
+.asm-import .ai-pics { display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.asm-import .ai-img { max-width: 320px; max-height: 200px; image-rendering: pixelated; border-radius: 3px; background: var(--editor); }
+.asm-import .ai-pics canvas { border-radius: 3px; }
+.asm-import .ai-out { display: flex; flex-direction: column; gap: 1px; }
+.asm-import .ai-detail p { margin: 0; line-height: 1.45; }
+.asm-import .ai-preview { margin: 0; padding: 8px 10px; background: var(--editor); border: 1px solid var(--line); border-radius: 6px; max-height: 220px; overflow: auto; white-space: pre; }
+.asm-import .ai-into { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.asm-import .ai-into select { max-width: 360px; }
 .asm-export .exp-preview { margin: 0; padding: 8px 10px; max-height: 15em; overflow: auto; font-size: 11.5px; line-height: 1.45; color: var(--fg-2); background: var(--editor); border: 1px solid var(--line); border-radius: 6px; white-space: pre; }
 .asm-export .modal-body > p { margin: 0; }

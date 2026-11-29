@@ -29,6 +29,7 @@ import { AsmTabs as TabRow, AsmTree, baseName, fileIcon, isOutsidePath, parentOf
 import { AsmOutput, type AsmBuild, type AsmBuildProblem, type AsmCycles, type AsmRunKept } from './AsmOutput';
 import { AsmBlockDialog, type AsmBlockInsert } from './AsmBlockDialog';
 import { AsmExportModal, type AsmExportWhat } from './AsmExport';
+import { AsmImport, type AsmImportResult } from './AsmImport';
 import { Modal } from './Modal';
 import type { LibraryRef } from '../store/library';
 import { codeLibAllMacros, codeLibCall, codeLibMacroAt, codeLibMacros, codeLibProjectFile, codeLibSignature, codeLibTake, definesMacro, isBookmarkColor, kickToTass, type AsmBlockKind, type AsmBookmark, type CodeLibKind } from '@mimir/core';
@@ -1005,6 +1006,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       ...(e ? [{ sep: true } as const] : []),
       { label: 'New file…', icon: 'plus', run: () => newIn(folderOf(e), 'file') },
       { label: 'New folder…', icon: 'folder', run: () => newIn(folderOf(e), 'folder') },
+      { label: e ? 'Import here…' : 'Import…', icon: 'import', run: () => openImport(e ? folderOf(e) : null) },
       ...(e && !e.dir ? [{ label: 'Export…', icon: 'download' as const, run: () => openExport(e.path, 'file') }] : []),
       ...(e ? [{ sep: true } as const, { label: 'Rename…', key: 'F2', icon: 'pencil' as const, run: () => setEdit({ kind: 'rename', path: e.path }) },
         { label: 'Delete', key: 'Del', icon: 'trash' as const, run: () => void remove(e) }] : []),
@@ -1016,6 +1018,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   };
   const folderMenu = (x: number, y: number) => onMenu(x, y, [
     { header: folder.name },
+    { label: 'Import…', icon: 'import', run: () => openImport(null) },
     { label: 'Show in folder', icon: 'folder', run: () => void kr?.assemblerReveal({ dir }) },
     { label: 'Read the files again', icon: 'refresh', run: () => void relist() },
   ]);
@@ -1624,6 +1627,36 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     } catch (e) { toast(`The export was not saved: ${errorText(e)}`, 'err'); }
   };
 
+  /* ---- Import: files of the PC's and of disk and tape images, as they are or made what a source uses (AsmImport) ---- */
+  /** the dialog, opened on a folder of the list (Import here…) or for each file by its kind (null) */
+  const [importAsk, setImportAsk] = useState<{ folder: string | null } | null>(null);
+  const openImport = (into: string | null) => {
+    if (!kr) return;
+    setImportAsk({ folder: into || null });
+  };
+  const importFiles = async (r: AsmImportResult) => {
+    setImportAsk(null);
+    const made: string[] = [];
+    for (const f of r.files) {
+      try {
+        const res = await kr!.assemblerWrite({ dir, path: f.path, ...(f.text != null ? { text: f.text } : { bytes: f.bytes! }) });
+        made.push(f.path);
+        // (a file a source may load: the check reads it from here)
+        if (f.bytes && !ASM_TEXT.test(f.path)) { binTimes.current[f.path] = res.mtime; setBins(b => ({ ...b, [f.path]: f.bytes! })); }
+      } catch (e) { toast(`${f.path} was not written: ${errorText(e)}`, 'err'); }
+    }
+    if (!made.length) return;
+    await relist();
+    if (r.main && made.includes(r.main)) onInfo('Main file', { main: r.main });
+    if (r.open && made.includes(r.open)) openFile(r.open, { keep: ASM_SOURCE.test(r.open) });
+    // a source made, not the main file: how the program takes it in
+    const src = made.find(p => ASM_SOURCE.test(p) && p !== r.main && p !== main);
+    const from = (main ?? '').includes('/') ? main!.slice(0, main!.lastIndexOf('/') + 1) : '';
+    const rel = src && (!from || src.startsWith(from)) ? src.slice(from.length) : src;
+    const how = src && !r.main ? `; ${lang === '64tass' ? `.include "${rel}"` : `#import "${rel}"`} in ${main ?? 'the main file'} puts ${rel} in the program` : '';
+    toast(`Imported ${made.length === 1 ? made[0] : `${made.length} files`} into the project${r.main && made.includes(r.main) ? `, ${r.main} the main file` : ''}${how}${r.notes.length ? `. ${r.notes.slice(0, 2).join('. ')}` : ''}`, r.notes.some(n => /does not assemble|unpacked nothing/.test(n)) ? 'warn' : 'ok');
+  };
+
   /* ---- Insert block: sprites, a charset, a bitmap, a screen, music or data, in the source where the caret is ---- */
   /** (`path`, `side`: the source and the editor it goes in, the one used when it was asked for) */
   const [blockAsk, setBlockAsk] = useState<{ kind?: AsmBlockKind; lib?: LibraryRef | null; path: string; side: boolean } | null>(null);
@@ -2026,6 +2059,8 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
           <div className="scr-list-head"><span>Files</span><span className="grow" />
             <button className="icon-btn" onClick={() => newIn(shown && entryOf.get(shown)?.dir ? shown : shown ? parentOf(shown) : '', 'file')} aria-label="New file" title="New file (a name without an extension is a .asm source)"><Icon name="plus" size={15} /></button>
             <button className="icon-btn" onClick={() => newIn(shown ? parentOf(shown) : '', 'folder')} aria-label="New folder" title="New folder"><Icon name="folder" size={14} /></button>
+            <button className="icon-btn" onClick={() => openImport(null)} aria-label="Import…"
+              title="Import files: programs (as they are, raw, .byte lines or disassembled), pictures (PNG, Koala …) made bitmaps, sprites or charsets, SIDs, labels as constants, bytes as text; the files on a D64, G64, D81, TAP or T64"><Icon name="import" size={14} /></button>
             <button className="icon-btn" onClick={() => openExport(shown, 'program')} aria-label="Export…"
               title="Export the program, an address range or the chosen file: raw bytes (.bin), a PRG, .byte lines or one source (.asm), VICE labels, symbols, a C array, BASIC DATA lines, a hex dump or a listing"><Icon name="download" size={14} /></button>
             <button className="icon-btn" onClick={() => ui.set({ listFolded: true })} aria-label="Fold the file list" title="Fold the list in to a strip: the editor gets its room"><Icon name="side-hide" size={15} /></button>
@@ -2171,6 +2206,8 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       </div>
       {exporting && main && <AsmExportModal check={check} main={main} lang={lang} file={exporting.file} fileBytes={exporting.bytes} vfs={exportVfs} args={args} start={exporting.start}
         onSave={(n, b) => void saveExport(n, b)} onClose={() => setExporting(null)} />}
+      {importAsk && <AsmImport lang={lang} dir={dir} paths={new Set(folder.entries.map(e => e.path))} folders={folder.entries.filter(e => e.dir).map(e => e.path)} main={main} names={new Set(check?.names.keys() ?? [])}
+        folder={importAsk.folder} onImport={r => void importFiles(r)} onClose={() => setImportAsk(null)} />}
       {blockAsk && <AsmBlockDialog lang={lang} dir={dir} source={blockAsk.path} paths={paths} names={new Set(check?.names.keys() ?? [])} kind={blockAsk.kind} lib={blockAsk.lib}
         onInsert={b => void insertBlock(b, blockAsk)} onClose={() => { const to = blockAsk.side ? ed2 : ed; setBlockAsk(null); requestAnimationFrame(() => to.current?.focus()); }} />}
     </div>

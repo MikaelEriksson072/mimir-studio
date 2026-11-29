@@ -8,7 +8,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { assertEntryName, type PathPolicy } from './paths';
 import { z, type ZodTypeAny } from 'zod';
-import { CHANNELS, type AsmPickDataRequest, type AsmPickDataResult, type AsmPickResult, type InvokeChannel, type ExportWriteResult, type LocateResult, type FileSaveResult, type PackFolderResult, type ProjectCreateResult, type ProjectHome, type ProjectOpenResult, type ProjectParentResult, type ProjectSaveResult, type PrgOpenKind, type SmartAttachResult } from '../../shared/ipc';
+import { CHANNELS, type AsmPickDataRequest, type AsmPickDataResult, type AsmPickImportResult, type AsmPickResult, type InvokeChannel, type ExportWriteResult, type LocateResult, type FileSaveResult, type PackFolderResult, type ProjectCreateResult, type ProjectHome, type ProjectOpenResult, type ProjectParentResult, type ProjectSaveResult, type PrgOpenKind, type SmartAttachResult } from '../../shared/ipc';
 import { SMART_EXTENSIONS, smartPlan } from '../../shared/smart-attach';
 import type { RecentFolders, RecentKind } from './recent';
 import type { SettingsStore } from './settings';
@@ -36,7 +36,7 @@ import type { ScriptStore } from './scripts';
 import { initRepository, type GitService } from './git';
 import { answerClose } from './closing';
 import { changeInFolder, createAsmFolder, inFolder, listFolder, readInFolder, readOutside, writeInFolder, type AsmStore } from './assembler';
-import { ASM_DATA_MAX, asmChangeSchema, asmCreateSchema, asmDirSchema, asmOpenSchema, asmPickDataSchema, asmOutsideSchema, asmReadSchema, asmRevealSchema, asmWriteSchema } from './schemas';
+import { ASM_DATA_MAX, ASM_IMPORT_MAX, ASM_IMPORT_TOTAL, asmPickImportSchema, asmChangeSchema, asmCreateSchema, asmDirSchema, asmOpenSchema, asmPickDataSchema, asmOutsideSchema, asmReadSchema, asmRevealSchema, asmWriteSchema } from './schemas';
 
 export interface IpcDeps {
   policy: PathPolicy;
@@ -480,6 +480,30 @@ export function registerIpc(deps: IpcDeps): void {
     const rel = relative(dir, path);
     const inside = rel && !rel.startsWith('..') && !isAbsolute(rel) ? rel.split(sep).join('/') : null;
     return { name: basename(path), path, inside, bytes: new Uint8Array(await readFile(path)) };
+  });
+  // Import: files of any folder (or a disk or tape image) picked and read; what Import makes of them the Assembler
+  // writes in the project with assembler:write
+  handle(CHANNELS.assemblerPickImport, asmPickImportSchema, async (req, e): Promise<AsmPickImportResult | null> => {
+    const dir = asmDir(req.dir);
+    const filters = req.image
+      ? [{ name: 'Disk and tape images (D64, G64, D81, TAP, T64)', extensions: ['d64', 'g64', 'd81', 'tap', 't64'].flatMap(x => [x, x.toUpperCase()]) }, { name: 'All files', extensions: ['*'] }]
+      : [{ name: 'All files', extensions: ['*'] }, { name: 'Programs, disk and tape images (PRG, D64, G64, D81, TAP, T64)', extensions: ['prg', 'd64', 'g64', 'd81', 'tap', 't64'] },
+        { name: 'Pictures, sprites, charsets and music (PNG, Koala, …, SID)', extensions: ['png', 'gif', 'bmp', 'jpg', 'jpeg', 'webp', 'kla', 'koa', 'ocp', 'art', 'dd', 'ddl', 'mpic', 'spr', 'chr', '64c', 'sid'] },
+        { name: 'Labels and bytes as text (VICE .vs, .sym, C, hex dumps, .byte lines, BASIC)', extensions: ['vs', 'sym', 'lbl', 'h', 'c', 'txt', 'hex', 'bas'] }];
+    const paths = await pick(e, 'asmimport', { title: req.image ? 'Choose a disk or tape image to import files from' : 'Choose files to import into the project', properties: req.image ? ['openFile'] : ['openFile', 'multiSelections'], filters });
+    if (!paths.length) return null;
+    recent.remember('asmimport', dirname(paths[0]));
+    const files: AsmPickDataResult[] = [], skipped: string[] = [];
+    let total = 0;
+    for (const path of paths) {
+      const s = statSync(path);
+      if (!s.isFile() || s.size > ASM_IMPORT_MAX || total + s.size > ASM_IMPORT_TOTAL) { skipped.push(`${basename(path)}${s.isFile() ? ` (${Math.round(s.size / 1048576)} MB: more than Import reads)` : ' (not a file)'}`); continue; }
+      total += s.size;
+      const rel = relative(dir, path);
+      const inside = rel && !rel.startsWith('..') && !isAbsolute(rel) ? rel.split(sep).join('/') : null;
+      files.push({ name: basename(path), path, inside, bytes: new Uint8Array(await readFile(path)) });
+    }
+    return { files, skipped };
   });
   handle(CHANNELS.assemblerChange, asmChangeSchema, async req => {
     const dir = asmDir(req.dir);

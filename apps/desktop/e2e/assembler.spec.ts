@@ -6,7 +6,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { expect, test } from './fixtures';
+import { expect, repoDir, test } from './fixtures';
 import { openSection, stubDialogs, toast } from './helpers';
 
 test.use({ start: 'none' });
@@ -1963,4 +1963,96 @@ test('a JavaScript script has a debugger: a session steps the project\'s program
     await expect(page.locator('.scr-editor:visible .scr-bp')).toHaveCount(1);
     await expect(page.getByRole('complementary', { name: 'Debugger' })).toContainText('Stopped at the breakpoint on main.asm line 9', { timeout: 30_000 });
   });
+});
+
+test('Import in an Assembler project: a PNG made sprites with a source that loads them, VICE labels as constants, a hex dump as a file and a source, a program disassembled, a file picked off a D64 with its source at its address', async ({ workDir: work, app, page }) => {
+  const dir = join(work, 'imp'), src = join(work, 'imp-from');
+  mkdirSync(dir); mkdirSync(src);
+  writeFileSync(join(dir, 'main.asm'), 'BasicUpstart2(start)\nstart:\n  rts\n');
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  // the files outside the project: a PNG of two sprites (the first's top row white, the second's left column), a
+  // program's VICE labels (one the program has: start), a hex dump, and a program
+  const png = await page.evaluate(() => {
+    const cv = document.createElement('canvas');
+    cv.width = 24; cv.height = 42;
+    const g = cv.getContext('2d')!;
+    g.fillStyle = '#000000'; g.fillRect(0, 0, 24, 42);
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, 24, 1); g.fillRect(0, 21, 1, 21);
+    return cv.toDataURL('image/png').split(',')[1];
+  });
+  writeFileSync(join(src, 'ship.png'), Buffer.from(png, 'base64'));
+  writeFileSync(join(src, 'game.vs'), 'al C:0810 .start\nal C:c000 .irq\n');
+  writeFileSync(join(src, 'table.txt'), 'c000  01 02 03 04\n');
+  writeFileSync(join(src, 'raster-demo.prg'), readFileSync(join(repoDir, 'fixtures/prg/raster-demo.prg')));
+
+  const dialog = page.getByRole('dialog', { name: 'Import' });
+  const row = (name: string) => dialog.getByRole('listitem', { name, exact: true });
+  const detail = dialog.getByLabel('The file chosen');
+  await page.getByRole('button', { name: 'Import…' }).click();
+  await stubDialogs(app, { open: ['ship.png', 'game.vs', 'table.txt', 'raster-demo.prg'].map(f => join(src, f)) });
+  await dialog.getByRole('button', { name: 'Files…' }).click();
+  await expect(row('ship.png')).toContainText('a picture, 24×42');
+  await expect(row('game.vs')).toContainText('2 labels');
+  await expect(row('table.txt')).toContainText('a hex dump, 4 bytes for $c000-$c003');
+  await expect(row('raster-demo.prg')).toContainText('a program, $0801');
+
+  // the PNG: sprites (its size says so), with a source that loads them, drawn in the dialog
+  await row('ship.png').click();
+  await expect(detail.getByLabel('As')).toHaveValue('sprites');
+  await expect(detail.getByRole('radiogroup', { name: 'A source' }).getByLabel('One that loads the file (.import binary)')).toBeChecked();
+  await expect(detail.locator('canvas')).toHaveCount(1);
+  await expect(row('ship.png')).toContainText('→ sprites/ship.spr + 1');
+  await shot(page, '38-asm-import-png');
+  // the labels: start is the program's already
+  await row('game.vs').click();
+  await expect(detail.getByRole('note')).toContainText('1 of its names the program has already');
+  // the program disassembled: its source in a folder of its own, which assembles to the same bytes
+  await row('raster-demo.prg').click();
+  await detail.getByLabel('As').selectOption({ label: 'Disassembled into a source (.asm): code, labels and blocks' });
+  await expect(detail.getByRole('note')).toContainText('it assembles to the same bytes again', { timeout: 30_000 });
+  await expect(row('raster-demo.prg')).toContainText('→ raster-demo/');
+
+  // a disk image: its files listed under it; the demo and the notes left out, the sprite at $c000 with a source
+  await stubDialogs(app, { open: [join(repoDir, 'fixtures/d64/mimir-demo.d64')] });
+  await dialog.getByRole('button', { name: 'A disk or tape image…' }).click();
+  await expect(row('mimir-demo.d64')).toContainText('its files, 3 of 3 below');
+  await dialog.getByLabel('Import RASTER DEMO.prg').uncheck();
+  await dialog.getByLabel('Import NOTES.seq').uncheck();
+  await row('SPRITE.prg').click();
+  await detail.getByRole('radiogroup', { name: 'A source' }).getByLabel('One that loads the file (.import binary)').check();
+  await expect(detail.getByLabel('Address')).toHaveValue('$c000');
+  await expect(detail.getByLabel('The source')).toContainText('* = $c000 "SPRITE"');
+  await shot(page, '38-asm-import-disk');
+  await dialog.getByRole('button', { name: /^Import \d+ files$/ }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(toast(page, /^Imported \d+ files into the project; #import "ship.asm" in main.asm puts ship.asm in the program/)).toBeVisible();
+
+  // what is in the folder
+  const spr = readFileSync(join(dir, 'sprites', 'ship.spr'));
+  expect(spr.length).toBe(128);
+  expect([...spr.subarray(0, 3)]).toEqual([0xff, 0xff, 0xff]);
+  expect([...spr.subarray(64, 67)]).toEqual([0x80, 0, 0]);
+  expect(readFileSync(join(dir, 'ship.asm'), 'utf8')).toContain('.import binary "sprites/ship.spr", 0, 128');
+  const consts = readFileSync(join(dir, 'game.asm'), 'utf8');
+  expect(consts).toContain('.label irq');
+  expect(consts).toMatch(/\/\/ \.label start += \$0810 +\(the program has start already\)/);
+  expect([...readFileSync(join(dir, 'data', 'table.bin'))]).toEqual([1, 2, 3, 4]);
+  expect(readFileSync(join(dir, 'table.asm'), 'utf8')).toContain('* = $c000 "table"');
+  expect(readdirSync(join(dir, 'raster-demo')).some(f => /\.asm$/.test(f))).toBe(true);
+  expect(existsSync(join(dir, 'data', 'RASTER DEMO.prg'))).toBe(false);
+  expect(readFileSync(join(dir, 'SPRITE.asm'), 'utf8')).toContain('.import binary "data/SPRITE.prg", 2');
+  expect(readFileSync(join(dir, 'main.asm'), 'utf8')).toBe('BasicUpstart2(start)\nstart:\n  rts\n');
+  // the first source made is shown; the list has the new files
+  await expect(tree(page).getByRole('treeitem', { name: 'ship.asm' })).toBeVisible();
+  await expect.poll(() => editorText(page)).toContain('// @block sprite');
+
+  // Import here… on a folder of the list: into it
+  await tree(page).getByRole('treeitem', { name: 'sprites' }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Import here…' }).click();
+  await expect(dialog.getByLabel('Into')).toHaveValue('sprites');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0);
 });

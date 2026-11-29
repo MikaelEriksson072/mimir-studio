@@ -107,6 +107,7 @@ const api: KrApi = {
   assemblerChange: req => invoke(CHANNELS.assemblerChange, req),
   assemblerReveal: req => invoke(CHANNELS.assemblerReveal, req),
   assemblerPickData: req => invoke(CHANNELS.assemblerPickData, req),
+  assemblerPickImport: req => invoke(CHANNELS.assemblerPickImport, req),
 };
 
 contextBridge.exposeInMainWorld('kr', api);
