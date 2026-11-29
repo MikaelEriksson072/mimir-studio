@@ -14,6 +14,7 @@ export type JsType = 'disk' | 'diskFile' | 'cpu' | 'regs' | 'file' | 'bytes' | '
   | 'snapshot' | 'snapCpu' | 'snapPort' | 'snapCia' | 'snapSid' | 'snapVic' | 'snapSprite' | 'snapSprites' | 'snapDrive' | 'snapVia' | 'snapModule' | 'snapModules'
   | 'scripts' | 'scriptOne' | 'scriptList' | 'scriptSetting' | 'scriptSettings' | 'scriptPads' | 'scriptTemplate' | 'scriptTemplates'
   | 'tapes' | 'tapeImage' | 'tapeEntry' | 'tapeEntries'
+  | 'assembler' | 'asmChecked' | 'asmFileRow' | 'asmFileRows' | 'asmProblem' | 'asmProblems' | 'asmCycles'
   | 'cartridges' | 'cartImage' | 'cartChip' | 'cartChips' | 'cartLayout' | 'cartLayouts' | 'cartStart'
   | 'disks' | 'diskImage' | 'diskEntry' | 'diskEntries'
   | 'blocks' | 'block' | 'blockList' | 'struct' | 'structFields' | 'structField' | 'customType' | 'customTypes'
@@ -67,6 +68,49 @@ export const JS_MEMBERS: Readonly<Record<JsType, readonly JsMember[]>> = {
   diskFiles: LIST, files: LIST, list: LIST, layers: LIST, ranges: LIST, texts: LIST, tunes: LIST, dump: LIST,
   libItems: LIST, blockList: LIST, structFields: LIST, customTypes: LIST, snapSprites: LIST, snapModules: LIST,
   tapeEntries: LIST, cartChips: LIST, cartLayouts: LIST,
+  asmFileRows: LIST, asmProblems: LIST,
+  assembler: [
+    m('open', 'true in an Assembler project (the project\'s things here are null or empty outside one; assemble() works in any)'),
+    m('name', 'the project\'s name'), m('lang', 'its assembler: "kickass" or "64tass"'), m('main', 'its main file, which Run and Build build'), m('args', 'the arguments the build gives the assembler'),
+    m('files', 'the folder\'s files: { path, kind, size, lines, main, read, changed }'), m('sources', 'the paths of its sources'), m('outside', 'the files its sources import from outside the folder (read-only)'),
+    m('caret', 'the caret in the editor: { file, line }, or null'), m('selection', 'the lines selected: { file, from, to }, or null'), m('selectedText', 'their text, or null'),
+    m('has', 'has(path): whether the project has the file', true), m('read', 'read(path): a text file\'s text', true), m('lines', 'lines(path): its lines', true), m('bytes', 'bytes(path): a file\'s bytes', true),
+    m('write', 'write(path, text or bytes): a file written (a new one, or all of one there is), in the script\'s copy: the Assembler takes it when the run has ended well', true),
+    m('append', 'append(path, text): text after a file\'s last line', true), m('insert', 'insert(path, line, text): lines put in before a line (1 is the first)', true),
+    m('replaceLines', 'replaceLines(path, from, to, text): lines from to to replaced ("" takes them out)', true),
+    m('remove', 'remove(path): a file taken out (the Recycle Bin, when the run has ended well)', true), m('rename', 'rename(path, to): a file under another name or in another folder', true),
+    m('setMain', 'setMain(path): the main file', true), m('setLang', 'setLang("kickass" or "64tass"): the project\'s assembler', true),
+    m('changes', 'what the run has asked for so far, a line each'),
+    m('check', 'check(): the program the sources make, as the script has them now, checked with Mimir\'s own assembler', true),
+    m('assemble', 'assemble(text or { path: text }, { lang, main, args }): a source of the script\'s own assembled; gives a check', true),
+    m('patch', 'patch(address, bytes) or patch([{ addr, value }]): bytes of the program written back into the .byte lines (or the data file) that write them', true),
+    m('names', 'names(path): the names the sources define, where they are defined and used: { file, name, line, col, def, how }', true), m('refs', 'refs(name): where a name is, in every source', true),
+    m('renameName', 'renameName(name, to): a name renamed in every source; gives how many places', true),
+    m('marks', 'the blocks marked in the sources (@block … @end): { file, line, end, kind }'), m('blockKinds', 'the kinds of block: sprite, charset, bitmap, screen, music, data'),
+    m('blockText', 'blockText(kind, bytes, { name, at, mc, lang }): the lines of a block with these bytes, as Insert block writes them', true),
+    m('template', 'template(lang, name): the program a new Assembler project starts with', true), m('oneSource', 'oneSource(): the program as one source, its imports put in: { text, inlined, problems }', true),
+    m('build', 'build(): build the main file when the run has ended well', true), m('run', 'run(): build it and start it in VICE', true), m('show', 'show(path, line): show a line in the editor', true),
+    m('langs', 'the assemblers: "kickass" and "64tass"'),
+  ],
+  asmChecked: [
+    m('ok', 'it assembles and has code to run'), m('problems', 'what is wrong: { file, line, message, text }'), m('warnings', 'what is likely a mistake but assembles'), m('prints', 'what .print printed'),
+    m('lang', 'the assembler it was checked as'), m('main', 'the file it starts from'), m('entry', 'where a run starts'), m('entryFrom', '"basic" (the SYS of its BASIC line), "label" (start, main …) or "first"'),
+    m('start', 'its first byte\'s address'), m('end', 'the address after its last byte'), m('size', 'how many bytes it writes'), m('ranges', 'the memory its bytes are in: { start, end, size }'),
+    m('prg', 'the PRG the build writes (load address and bytes), or null'), m('memory', 'the 64 KB it is assembled into, a copy'), m('names', 'its labels and constants: { name: value }'),
+    m('files', 'the sources whose lines write its bytes'), m('outputs', 'the other files its segments and disks make: { name, type, segments, bytes }'), m('programFile', 'the file the program is when the sources say (segments), or null'),
+    m('cpus', 'the processors other than the 6502 it is written for (64tass)'), m('missing', 'the files the sources name that are not there'), m('exports', 'the formats export() takes: { kind, label, ext, what }'),
+    m('written', 'written(address): whether the program writes that byte', true), m('get', 'get(address, length): its bytes from an address (a name of its own is an address too)', true),
+    m('name', 'name(n): a name\'s value, or null', true), m('nameAt', 'nameAt(address): the label there, or null', true),
+    m('lineAt', 'lineAt(address): the line that writes the byte: { file, line }, or null', true), m('addrOf', 'addrOf(file, line): where the line\'s first byte goes, or null', true), m('lineBytes', 'lineBytes(file, line): the bytes the line writes', true),
+    m('lineCycles', 'lineCycles(file): the cycles of the instruction on each line: { line, addr, cycles, taken, page }', true),
+    m('cycles', 'cycles(file, from, to, taken): the cycles of the lines\' code along one path, the branches at the addresses in taken taken', true),
+    m('export', 'export(kind, { file, from, to, name }): the program (a source\'s bytes, or a range) as "prg", "bin" (bytes) or "bytes", "vs", "sym", "c", "bas", "hex", "lst", "one" (text)', true),
+    m('release', 'release("d64", "tap", "crt" or "prg", { name, disk, id }): the image of a release of it', true), m('releaseStarts', 'releaseStarts(kind): null when LOAD and RUN start such a release, else why not', true),
+    m('load', 'load(): its bytes put in the script\'s memory (cpu.call runs them); gives how many', true),
+  ],
+  asmFileRow: [m('path', 'its path in the project\'s folder'), m('kind', '"source", "text" or "data"'), m('size', 'its size in bytes'), m('lines', 'a text file\'s lines, else null'), m('main', 'whether it is the main file'), m('read', 'whether the Assembler has read it (a data file no source loads is not)'), m('changed', 'whether the script has changed it')],
+  asmProblem: [m('file', 'the file it is in'), m('line', 'its line (0: none known)'), m('message', 'what is wrong'), m('text', 'the file, the line and the message in one')],
+  asmCycles: [m('start', 'where the code starts'), m('end', 'the address after it'), m('total', 'the cycles along the path'), m('straight', 'the cycles with no branch taken'), m('calls', 'the calls on the path: their subroutines are not counted'), m('pageMax', 'instructions that can take a cycle more across a page'), m('steps', 'the instructions on the path'), m('branches', 'its branches: { addr, line, taken, onPath, back, other, pass }')],
   cartridges: [
     m('create', 'create(structure, { name, size, fill, data }): a new cartridge with a standard structure ("normal", "ulti", "ocean", "md", "easy", … or a hardware type\'s number), its chips filled with data in the image\'s order; create("custom", { name, hw, exrom, game }) is one with no chips yet', true),
     m('fromProgram', 'fromProgram(bytes, { load, start, basic, name }): a Magic Desk cartridge that copies the program to where it loads and starts it (RUN at $0801, else a jump)', true),
@@ -461,7 +505,7 @@ export const JS_MEMBERS: Readonly<Record<JsType, readonly JsMember[]>> = {
 };
 
 /** what one of a list is */
-const ELEMENT: Partial<Record<JsType, JsType>> = { cartChips: 'cartChip', cartLayouts: 'cartLayout', diskFiles: 'diskFile', files: 'file', layers: 'layer', ranges: 'file', texts: 'text', areas: 'area', loaders: 'loader', loaderGroups: 'loaderGroup', loaderFiles: 'loaderFile', exportFiles: 'exportFile', builtFiles: 'builtFile', libItems: 'libItem', tapeEntries: 'tapeEntry', diskEntries: 'diskEntry', scriptList: 'scriptOne', scriptSettings: 'scriptSetting', scriptPads: 'file', scriptTemplates: 'scriptTemplate', snapSprites: 'snapSprite', snapModules: 'snapModule', blockList: 'block', structFields: 'structField', customTypes: 'customType', tunes: 'tune', dump: 'bytes', voices: 'voice' };
+const ELEMENT: Partial<Record<JsType, JsType>> = { asmFileRows: 'asmFileRow', asmProblems: 'asmProblem', cartChips: 'cartChip', cartLayouts: 'cartLayout', diskFiles: 'diskFile', files: 'file', layers: 'layer', ranges: 'file', texts: 'text', areas: 'area', loaders: 'loader', loaderGroups: 'loaderGroup', loaderFiles: 'loaderFile', exportFiles: 'exportFile', builtFiles: 'builtFile', libItems: 'libItem', tapeEntries: 'tapeEntry', diskEntries: 'diskEntry', scriptList: 'scriptOne', scriptSettings: 'scriptSetting', scriptPads: 'file', scriptTemplates: 'scriptTemplate', snapSprites: 'snapSprite', snapModules: 'snapModule', blockList: 'block', structFields: 'structField', customTypes: 'customType', tunes: 'tune', dump: 'bytes', voices: 'voice' };
 const LIST_GIVES_ONE = /^(find|at)$/, LIST_GIVES_LIST = /^(filter|slice)$/, CALLBACKS = 'map|forEach|filter|find|some|every|findIndex';
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -533,6 +577,7 @@ export function jsTypeOf(expr: string, source: string, depth = 0): JsType | null
   if (e === 'disks') return 'disks';
   if (e === 'tapes') return 'tapes';
   if (e === 'cartridges') return 'cartridges';
+  if (e === 'assembler') return 'assembler';
   if (e === 'loaders') return 'loaders';
   if (e === 'screen' && !/\b(?:const|let|var)\s+screen\b/.test(source)) return 'screen';
   if (/^[A-Za-z_$][\w$]*$/.test(e)) {
@@ -569,6 +614,8 @@ export function jsTypeOf(expr: string, source: string, depth = 0): JsType | null
     if (on === 'scripts') return name === 'find' ? 'scriptOne' : null;
     if (on === 'disks') return name === 'create' || name === 'open' ? 'diskImage' : null;
     if (on === 'tapes') return name === 'create' || name === 'open' ? 'tapeImage' : null;
+    if (on === 'assembler') return name === 'check' || name === 'assemble' ? 'asmChecked' : name === 'read' || name === 'blockText' || name === 'template' || name === 'rename' || name === 'write' ? 'text' : name === 'lines' ? 'texts' : name === 'bytes' ? 'bytes' : null;
+    if (on === 'asmChecked') return name === 'get' || name === 'lineBytes' || name === 'release' ? 'bytes' : name === 'cycles' ? 'asmCycles' : name === 'nameAt' ? 'text' : null;
     if (on === 'cartridges') return name === 'create' || name === 'open' || name === 'fromProgram' ? 'cartImage' : name === 'layout' ? 'cartLayout' : name === 'cbm80' ? 'bytes' : null;
     if (on === 'cartImage') return name === 'read' || name === 'get' || name === 'file' ? 'bytes' : name === 'chip' || name === 'find' || name === 'add' ? 'cartChip' : name === 'list' ? 'texts' : name === 'save' ? 'text' : null;
     if (on === 'tapeImage') return name === 'read' || name === 'prg' || name === 'file' ? 'bytes' : name === 'find' || name === 'add' ? 'tapeEntry' : name === 'toT64' || name === 'toTap' ? 'tapeImage' : name === 'list' ? 'texts' : name === 'save' ? 'text' : null;
@@ -603,6 +650,11 @@ export function jsTypeOf(expr: string, source: string, depth = 0): JsType | null
   if (on === 'library') return name === 'items' || name === 'sids' || name === 'sprites' || name === 'chars' || name === 'bitmaps' ? 'libItems' : name === 'requests' ? 'texts' : name === 'folder' ? 'text' : null;
   if (on === 'libItem') return name === 'bytes' || name === 'bitmap' || name === 'screen' || name === 'colorRam' ? 'bytes' : name === 'tune' ? 'sidFile' : name === 'from' ? 'libFrom' : name === 'colors' ? 'libColors' : name === 'name' || name === 'file' || name === 'kind' || name === 'hash' ? 'text' : null;
   if (on === 'tapes') return name === 'mounted' ? 'tapeImage' : name === 'kinds' ? 'texts' : null;
+  if (on === 'assembler') return name === 'files' ? 'asmFileRows' : name === 'sources' || name === 'outside' || name === 'changes' || name === 'langs' || name === 'blockKinds' || name === 'args' ? 'texts' : name === 'name' || name === 'lang' || name === 'main' || name === 'selectedText' ? 'text' : name === 'marks' ? 'list' : null;
+  if (on === 'asmChecked') return name === 'problems' || name === 'warnings' ? 'asmProblems' : name === 'prg' || name === 'memory' ? 'bytes' : name === 'prints' || name === 'files' || name === 'cpus' || name === 'missing' ? 'texts' : name === 'ranges' || name === 'outputs' || name === 'exports' ? 'list' : name === 'lang' || name === 'main' || name === 'entryFrom' ? 'text' : null;
+  if (on === 'asmFileRow') return name === 'path' || name === 'kind' ? 'text' : null;
+  if (on === 'asmProblem') return name === 'file' || name === 'message' || name === 'text' ? 'text' : null;
+  if (on === 'asmCycles') return name === 'branches' ? 'list' : null;
   if (on === 'cartridges') return name === 'project' ? 'cartImage' : name === 'layouts' ? 'cartLayouts' : name === 'types' ? 'list' : null;
   if (on === 'cartImage') return name === 'chips' ? 'cartChips' : name === 'bytes' ? 'bytes' : name === 'start' ? 'cartStart' : name === 'name' || name === 'fileName' || name === 'type' || name === 'mode' || name === 'version' ? 'text' : name === 'banks' ? 'list' : null;
   if (on === 'cartChip') return name === 'type' ? 'text' : null;

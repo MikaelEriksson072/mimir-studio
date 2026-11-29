@@ -3,7 +3,7 @@
  * Graphics, Memory, the inspector and the Explorer, show it); the window asks it to show an address's line in the
  * sources, to run or build, and to write what is not written yet before the window closes or the project does. */
 import { create } from 'zustand';
-import type { Addr, AnalysisResult, AsmBlockKind, AsmByteChange, AsmC64Note, AsmCheck, AsmProgram, CodeLibBuilt, CodeLibKind, ScriptLang } from '@mimir/core';
+import type { ScriptAssemblerData, ScriptAssemblerRequest, Addr, AnalysisResult, AsmBlockKind, AsmByteChange, AsmC64Note, AsmCheck, AsmProgram, CodeLibBuilt, CodeLibKind, ScriptLang } from '@mimir/core';
 import type { LibraryRef } from './library';
 
 /** what the window asks the Assembler tab for; `block`: Insert block, of a kind or with a library item; `log`: `text`
@@ -12,11 +12,12 @@ import type { LibraryRef } from './library';
  *  editor for the caret's line, `bmGo` the line of bookmark `id`, `bmJump` the next (`dir` 1) or previous one,
  *  `line` a file's `line` shown (to `end`, selected) while a bookmark is edited; the macro and code libraries' (10.8):
  *  `codeLib` the dialog for a new item of the lines selected (`libKind` its library, `libInto` a collection it goes in),
- *  `insert` an item put in the source */
+ *  `insert` an item put in the source; `script`: what a JavaScript script asked of the Assembler (files written and
+ *  removed, the main file, a build or a run: `text` is the script's name) */
 export interface AsmAsk {
-  what: 'run' | 'build' | 'debug' | 'debugger' | 'block' | 'log' | 'write' | 'drop' | 'bmAdd' | 'bmGo' | 'bmJump' | 'line' | 'codeLib' | 'insert' | 'dropImport'; n: number;
+  what: 'run' | 'build' | 'debug' | 'debugger' | 'block' | 'log' | 'write' | 'drop' | 'bmAdd' | 'bmGo' | 'bmJump' | 'line' | 'codeLib' | 'insert' | 'dropImport' | 'script'; n: number;
   kind?: AsmBlockKind; lib?: LibraryRef; text?: string; changes?: AsmByteChange[]; files?: AsmDropped[]; at?: string | null;
-  id?: string; dir?: 1 | -1; line?: number; end?: number | null; libKind?: CodeLibKind; libInto?: string; insert?: AsmInsert;
+  id?: string; dir?: 1 | -1; line?: number; end?: number | null; libKind?: CodeLibKind; libInto?: string; insert?: AsmInsert; script?: ScriptAssemblerRequest;
 }
 /** an item of the macro or code library put in the source shown, where the caret is: `call` a macro's call (`text` a
  *  snippet: its parameters places to type in), else its lines at the caret's line (`block`: a macro's definition, an
@@ -75,12 +76,15 @@ interface AsmLinkState {
   /** the memory of the program being debugged (Memory and Graphics show it while it is): its RAM, where it stopped (or
    *  runs: `running`), that line, whether it is the whole C64; `n` tells one from the next. Null: not debugging */
   live: AsmLive | null;
+  /** the project as a JavaScript script is given it (`assembler`): the sources as the editor has them now, the data
+   *  read, the caret (the tab sets it; null: no folder open) */
+  scriptData: () => ScriptAssemblerData | null;
   /** what is not written yet, written (the tab sets it) */
   flush: () => Promise<unknown>;
   /** the main file built (what is not written yet is written first); null: it was not (the tab said why) */
   buildPrg: () => Promise<AsmBuilt | null>;
   set: (p: Partial<Omit<AsmLinkState, 'set' | 'reset' | 'request' | 'showAddr'>>) => void;
-  request: (what: AsmAsk['what'], o?: Pick<AsmAsk, 'kind' | 'lib' | 'text' | 'changes' | 'files' | 'at' | 'id' | 'dir' | 'line' | 'end' | 'libKind' | 'libInto' | 'insert'>) => void;
+  request: (what: AsmAsk['what'], o?: Pick<AsmAsk, 'kind' | 'lib' | 'text' | 'changes' | 'files' | 'at' | 'id' | 'dir' | 'line' | 'end' | 'libKind' | 'libInto' | 'insert' | 'script'>) => void;
   showAddr: (addr: Addr) => void;
   /** the project closed: nothing is kept */
   reset: () => void;
@@ -88,13 +92,14 @@ interface AsmLinkState {
 
 const none = () => Promise.resolve();
 const noBuild = () => Promise.resolve(null);
+const noData = () => null;
 /** no folder open: no text files, no caret */
 const NO_PLACE = { cursor: null, sel: null };
 const NO_TEXT = { textFiles: [], linesOf: () => null, titleAt: (file: string, line: number) => `${file}:${line}`, macroDefined: () => null, macroFile: null, caret: null, selection: null };
 export const useAsmLink = create<AsmLinkState>(set => ({
-  program: null, check: null, assembles: false, show: null, ask: null, building: false, main: null, sources: [], found: null, ...NO_TEXT, notes: [], analysis: null, place: NO_PLACE, live: null, flush: none, buildPrg: noBuild,
+  program: null, check: null, assembles: false, show: null, ask: null, building: false, main: null, sources: [], found: null, ...NO_TEXT, notes: [], analysis: null, place: NO_PLACE, live: null, scriptData: noData, flush: none, buildPrg: noBuild,
   set: p => set(p),
   request: (what, o) => set(s => ({ ask: { what, n: (s.ask?.n ?? 0) + 1, ...o } })),
   showAddr: addr => set(s => ({ show: { addr, n: (s.show?.n ?? 0) + 1 } })),
-  reset: () => set({ program: null, check: null, assembles: false, show: null, ask: null, building: false, main: null, sources: [], found: null, ...NO_TEXT, notes: [], analysis: null, place: NO_PLACE, live: null, flush: none, buildPrg: noBuild }),
+  reset: () => set({ program: null, check: null, assembles: false, show: null, ask: null, building: false, main: null, sources: [], found: null, ...NO_TEXT, notes: [], analysis: null, place: NO_PLACE, live: null, scriptData: noData, flush: none, buildPrg: noBuild }),
 }));

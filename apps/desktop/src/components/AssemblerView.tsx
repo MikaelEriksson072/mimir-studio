@@ -11,6 +11,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
 import { AsmC64, asmBlockMarks, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLinesRange, asmProgram, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type AsmProgram, type AsmProjectInfo, type C64Key, type Roms, type VicScreen } from '@mimir/core';
+import type { ScriptAssemblerData, ScriptAssemblerRequest } from '@mimir/core';
 import { ASM_SOURCE, ASM_TEXT, asmAddrOf, asmArgLibdirs, asmDropPath, asmCallSite, asmEndText, asmLineAt, asmMachine, checkAsm, dataFiles, endedWell, h4, LANG_TITLE, mainFile, splitArgs, splitLabel, type Addr, type AsmCheck, type ScriptLang, type ScriptMachine } from '@mimir/core';
 import type { AsmChangeRequest, AsmEntry, AsmFolder, AsmStartInfo, BuildResult, GitVersion } from '../../shared/ipc';
 import { projectFileName, projectNameProblem } from '../../shared/projects';
@@ -374,6 +375,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   const flushRef = useRef(writeAll); flushRef.current = writeAll;
   useEffect(() => { useAsmLink.getState().set({ flush: () => flushRef.current(), buildPrg: () => buildRef.current() }); }, []);
   const buildRef = useRef<() => Promise<AsmBuilt | null>>(() => Promise.resolve(null));
+  const thenRef = useRef<{ run: () => Promise<unknown>; build: () => Promise<unknown> }>({ run: () => Promise.resolve(), build: () => Promise.resolve() });
   const schedule = (path: string) => {
     clearTimeout(timers.current[path]);
     timers.current[path] = setTimeout(() => void write(path), WRITE_MS);
@@ -1052,6 +1054,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     } finally { building.current = false; }
   };
   buildRef.current = () => doBuild(true);
+  thenRef.current = { run: () => run(), build: () => doBuild(false) };
   /** the build in Retro Debugger or C64 Debugger (Settings → Toolchain), as Build & Run's Shift+F5 (spec 13.2b): with
    *  the sources (their lines and the bytes each made), the labels and the breakpoints */
   const runInDebugger = async () => {
@@ -1382,6 +1385,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     if (!ask || ask.n === seenAsk.current.ask) return;
     seenAsk.current.ask = ask.n;
     // the bookmarks': the editor for the caret's line, a bookmark's line, the next or previous one, a line shown while one is edited
+    if (ask.what === 'script') { if (ask.script) void scriptAsked(ask.script, ask.text ?? 'script'); return; }
     if (ask.what === 'bmAdd') { bookmarkHere(); return; }
     if (ask.what === 'bmGo') { if (ask.id) goBookmark(ask.id); return; }
     if (ask.what === 'bmJump') { jumpBookmark(ask.dir ?? 1); return; }
@@ -1423,6 +1427,64 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   // the sources and the main file Mimir finds, for Settings → Assembler project
   const sourceList = useMemo(() => files.map(f => f.path).filter(p => ASM_SOURCE.test(p)).sort(), [files]);
   useEffect(() => { useAsmLink.getState().set({ sources: sourceList, found: guessed ?? null }); }, [sourceList, guessed]);
+
+  /* ---- a JavaScript script's `assembler` (spec 10.3): the project as it is given one, and what one asked for done ---- */
+  const scriptData = (): ScriptAssemblerData => {
+    const now: Record<string, string> = { ...textsRef.current };
+    for (const [p, m] of Object.entries(models.current)) if (!m.isDisposed() && p in now) now[p] = m.getValue();
+    const link = useAsmLink.getState();
+    return { name, lang, main: main ?? null, args, files: { ...now, ...bins }, paths: files.map(f => ({ path: f.path, size: f.size })), outside: { ...outside }, caret: link.caret, selection: link.selection };
+  };
+  const scriptDataRef = useRef(scriptData); scriptDataRef.current = scriptData;
+  useEffect(() => { useAsmLink.getState().set({ scriptData: () => scriptDataRef.current() }); return () => useAsmLink.getState().set({ scriptData: () => null }); }, []);
+  /** the files a script wrote and removed, the main file and the assembler it set, the line it asked to see, then its
+   *  build or run */
+  const scriptAsked = async (r: ScriptAssemblerRequest, by: string) => {
+    if (dbgRef.current) { toast(`"${by}": stop debugging first: the sources cannot change while the program is debugged`, 'warn'); return; }
+    const monaco = monacoRef.current, done: string[] = [];
+    let listed = false;
+    for (const w of r.writes) {
+      try {
+        if (w.text != null) {
+          const m = models.current[w.path];
+          if (m && !m.isDisposed() && monaco && w.path in textsRef.current) {
+            // one step to undo in the file
+            if (m.getValue() !== w.text) { applying.current = true; m.pushStackElement(); m.pushEditOperations([], [{ range: m.getFullModelRange(), text: w.text }], () => null); m.pushStackElement(); applying.current = false; }
+            const text = w.text;
+            setTexts(t => ({ ...t, [w.path]: text }));
+            schedule(w.path);
+          } else {
+            clearTimeout(timers.current[w.path]); delete timers.current[w.path];
+            const res = await kr!.assemblerWrite({ dir, path: w.path, text: w.text });
+            disk.current[w.path] = { text: w.text, mtime: res.mtime };
+            const text = w.text;
+            setTexts(t => ({ ...t, [w.path]: text }));
+            listed = true;
+          }
+        } else if (w.bytes) {
+          const res = await kr!.assemblerWrite({ dir, path: w.path, bytes: w.bytes });
+          const bytes = w.bytes;
+          binTimes.current[w.path] = res.mtime; tried.current.add(w.path); setBins(b => ({ ...b, [w.path]: bytes }));
+          listed = true;
+        }
+        done.push(w.path);
+      } catch (e) { toast(`"${by}": ${w.path} was not written: ${errorText(e)}`, 'err'); }
+    }
+    let gone = 0;
+    for (const p of r.removes) {
+      clearTimeout(timers.current[p]); delete timers.current[p];
+      try { await kr!.assemblerChange({ dir, op: 'remove', path: p }); gone++; listed = true; } catch (e) { toast(`"${by}": ${p} was not removed: ${errorText(e)}`, 'err'); }
+    }
+    if (listed) await relist();
+    if (r.main != null || r.lang) onInfo(`Script "${by}"`, { ...(r.main != null ? { main: r.main } : {}), ...(r.lang ? { lang: r.lang } : {}) });
+    else if (r.removes.includes(chosen ?? '')) onInfo('Main file', { main: null });
+    if (r.show) openFile(r.show.file, { line: r.show.line, col: 1, keep: true });
+    const said = [done.length ? `wrote ${done.length === 1 ? done[0] : `${done.length} files (${done.slice(0, 3).join(', ')}${done.length > 3 ? ', …' : ''})`}` : '', gone ? `put ${gone === 1 ? r.removes[0] : `${gone} files`} in the Recycle Bin` : '',
+      r.main != null ? `made ${r.main} the main file` : '', r.lang ? `set the assembler to ${LANG_TITLE[r.lang]}` : ''].filter(Boolean);
+    if (said.length) toast(`"${by}" ${said.join(', ')}${r.then ? `; ${r.then === 'run' ? 'building and starting it' : 'building it'}` : ''}`, 'ok');
+    // (the build takes the main file and the texts as they are after this: a moment for them to be the tab's)
+    if (r.then) setTimeout(() => { if (r.then === 'run') void thenRef.current.run(); else void thenRef.current.build(); }, 120);
+  };
 
   /* ---- bytes drawn in the window (the enlarged sprite or character) written into the lines that write them ---- */
   const writeBytes = async (changes: { addr: Addr; value: number }[]) => {

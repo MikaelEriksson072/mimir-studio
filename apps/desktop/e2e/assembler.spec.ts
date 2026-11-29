@@ -1788,3 +1788,116 @@ test('the editor split in an Assembler project: a second editor on the same file
   await expect.poll(sideText).toContain('setup:');
   await closeProject(page, 'split');
 });
+
+test('a JavaScript script has the Assembler: it reads the project\'s sources, checks the program, writes files in its own copy, and the Assembler takes them when the run has ended; safe mode only says', async ({ workDir: work, userData, app, page }) => {
+  // the Recycle Bin is a folder of the profile: nothing goes in the user's
+  const trash = join(userData, 'trash');
+  await app.evaluate((_e, to) => {
+    const req = (process as unknown as { mainModule: { require: (m: string) => any } }).mainModule.require; // eslint-disable-line @typescript-eslint/no-explicit-any
+    const fs = req('node:fs'), path = req('node:path'), { shell } = req('electron');
+    shell.trashItem = async (p: string) => { fs.mkdirSync(to, { recursive: true }); fs.renameSync(p, path.join(to, path.basename(p))); };
+  }, trash);
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await page.getByRole('button', { name: 'New…' }).click();
+  const form = page.getByRole('form', { name: 'New Assembler project' });
+  await form.getByRole('textbox').fill('scripted');
+  await stubDialogs(app, { open: [work] });
+  await form.getByRole('button', { name: 'Change…' }).click();
+  await form.getByRole('button', { name: 'Create' }).click();
+  const dir = join(work, 'scripted');
+  await expect(tree(page).getByRole('treeitem', { name: 'main.asm' })).toBeVisible();
+  await expect(page.locator('.scr-check')).toContainText('starts at $080e');
+  const before = readFileSync(join(dir, 'main.asm'), 'utf8');
+
+  await page.locator('.main-tabs').getByRole('tab', { name: 'Scripts' }).click();
+  const editor = page.locator('.scr-editor:visible');
+  const printed = page.getByLabel('What the run printed');
+  const runIt = () => page.locator('button.scr-run:visible').click();
+
+  await test.step('the template checks the project: its files, the program, its names', async () => {
+    await page.getByRole('tablist', { name: 'Templates in' }).getByRole('tab', { name: 'JavaScript' }).click();
+    await page.getByRole('button', { name: 'Add the template Check the Assembler project to the project' }).click();
+    await expect(page.getByRole('option', { name: 'asm_check' })).toHaveAttribute('aria-selected', 'true');
+    await runIt();
+    await expect(printed).toContainText('the Assembler project scripted: 1 source, main main.asm, Kick Assembler', { timeout: 30_000 });
+    await expect(printed).toContainText(/main\.asm: \d+ bytes at \$0801-\$[0-9a-f]{4}, starts at \$080e/);
+    await expect(printed).toContainText(/start {15}\$080e {2}main\.asm line \d+/);
+  });
+
+  await test.step('a script of one\'s own: assembler. lists what it has; in safe mode what it would do is only said', async () => {
+    await page.getByRole('button', { name: 'New JavaScript script' }).first().click();
+    await editor.locator('.view-lines').click();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('Delete');
+    await page.keyboard.type('assembler.');
+    await expect(page.locator('.suggest-widget.visible .monaco-list-row .label-name').first()).toHaveText('open');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('Delete');
+    await page.keyboard.insertText([
+      'const c = assembler.check();',
+      'print(assembler.open, assembler.main, c.ok, hex(c.entry), assembler.sources.join());',
+      'assembler.insert("main.asm", 1, "// by a script");',
+      'assembler.write("lib/extra.asm", ".const EXTRA = 7\\n");',
+      'assembler.write("data/four.bin", [1, 2, 3, 4]);',
+      'print(assembler.check().ok, assembler.lines("main.asm")[0], assembler.assemble("* = $c000\\n lda #1\\n rts").size);',
+    ].join('\n') + '\n');
+    await page.getByRole('switch', { name: 'Safe mode' }).click();
+    await runIt();
+    await expect(printed).toHaveText('true main.asm true $080e main.asm\ntrue // by a script 3', { timeout: 30_000 });
+    await expect(page.getByRole('list', { name: 'What the run would do in the Assembler project' }).getByRole('listitem')).toHaveText([
+      'new file: data/four.bin (4 bytes)', 'new file: lib/extra.asm (2 lines)', /^changed: main\.asm \(\d+ lines\)$/]);
+    expect(readFileSync(join(dir, 'main.asm'), 'utf8')).toBe(before);
+    expect(existsSync(join(dir, 'lib', 'extra.asm'))).toBe(false);
+  });
+
+  await test.step('out of safe mode the Assembler takes the files: written to the folder, listed, the source changed in the editor', async () => {
+    await page.getByRole('switch', { name: 'Safe mode' }).click();
+    await runIt();
+    await expect(toast(page, /wrote 3 files \(data\/four\.bin, lib\/extra\.asm, main\.asm\)/)).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('list', { name: 'What the run did in the Assembler project' }).getByRole('listitem')).toHaveCount(3);
+    await expect.poll(() => readFileSync(join(dir, 'main.asm'), 'utf8').split('\n')[0].trim(), { timeout: 15_000 }).toBe('// by a script');
+    expect(readFileSync(join(dir, 'lib', 'extra.asm'), 'utf8')).toBe('.const EXTRA = 7\n');
+    expect([...readFileSync(join(dir, 'data', 'four.bin'))]).toEqual([1, 2, 3, 4]);
+    await page.locator('.main-tabs').getByRole('tab', { name: 'Assembler' }).click();
+    await expect(tree(page).getByRole('treeitem', { name: 'lib' })).toBeVisible();
+    await expect(tree(page).getByRole('treeitem', { name: 'data' })).toBeVisible();
+    await expect.poll(() => editorText(page)).toContain('// by a script');
+    await expect(page.locator('.scr-check')).toContainText('starts at $080e');
+  });
+
+  await test.step('a file removed and one renamed, another main file, its line shown, and the build asked for', async () => {
+    const kickJar = (await page.evaluate(() => (window as unknown as { kr: { getSettings(): Promise<{ kickJar: string }> } }).kr.getSettings())).kickJar;
+    const builds = !!kickJar && existsSync(kickJar);
+    await page.locator('.main-tabs').getByRole('tab', { name: 'Scripts' }).click();
+    await editor.locator('.view-lines').click();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('Delete');
+    await page.keyboard.insertText([
+      'assembler.remove("data/four.bin");',
+      'assembler.rename("lib/extra.asm", "lib/consts.asm");',
+      'assembler.write("other.asm", "#import \\"lib/consts.asm\\"\\n* = $1000\\nstart: lda #EXTRA\\n rts\\n");',
+      'assembler.setMain("other.asm");',
+      'const c = assembler.check();',
+      'print(assembler.main, c.ok, hex(c.entry), c.size, assembler.has("data/four.bin"), assembler.sources.join());',
+      'assembler.show("other.asm", 3);',
+      ...(builds ? ['assembler.build();'] : []),
+    ].join('\n') + '\n');
+    await runIt();
+    await expect(printed).toHaveText('other.asm true $1000 3 false lib/consts.asm,main.asm,other.asm', { timeout: 30_000 });
+    await expect(toast(page, /wrote 2 files \(lib\/consts\.asm, other\.asm\), put 2 files in the Recycle Bin, made other\.asm the main file/)).toBeVisible({ timeout: 30_000 });
+    await expect.poll(() => existsSync(join(dir, 'other.asm')) && existsSync(join(dir, 'lib', 'consts.asm')) && !existsSync(join(dir, 'lib', 'extra.asm')) && !existsSync(join(dir, 'data', 'four.bin'))).toBe(true);
+    expect([existsSync(join(trash, 'four.bin')), existsSync(join(trash, 'extra.asm'))]).toEqual([true, true]);
+    await expect.poll(() => JSON.parse(readFileSync(join(dir, 'scripted.mimir.json'), 'utf8')).asm.main, { timeout: 15_000 }).toBe('other.asm');
+    // the line it asked to see is shown in the Assembler
+    await page.locator('.main-tabs').getByRole('tab', { name: 'Assembler' }).click();
+    await expect(page.getByLabel('File name')).toHaveValue('other.asm');
+    await expect.poll(() => editorText(page)).toContain('start: lda #EXTRA');
+    await expect(page.locator('.scr-check')).toContainText('starts at $1000');
+    if (builds) {
+      await expect(page.locator('.scr-run-stat')).toContainText('Built other.prg', { timeout: 60_000 });
+      const prg = readFileSync(join(dir, 'out', 'other.prg'));
+      expect([...prg]).toEqual([0x00, 0x10, 0xa9, 0x07, 0x60]);
+    }
+  });
+});

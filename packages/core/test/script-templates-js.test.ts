@@ -44,8 +44,8 @@ const run = (t: ScriptTemplate, values: Record<string, string> = {}, extras = {}
 };
 
 describe('the JavaScript templates', () => {
-  it('are twenty-six, each JavaScript with a comment that says what it does and settings the Settings tab shows', () => {
-    expect(JS_TEMPLATES.map(t => t.name)).toEqual(['xor_js', 'find_text', 'find_bytes', 'jump_table', 'rle_unpack', 'disk_files', 'call_many', 'sindri_unpack', 'sindri_run', 'brokkr_pack', 'loader_files', 'export_own', 'build_packed', 'sid_files', 'sid_notes', 'library_items', 'block_records', 'snapshot_state', 'script_tools', 'disk_make', 'tape_make', 'cart_program', 'cart_make', 'cart_list', 'screen_show', 'screen_hexdump']);
+  it('are twenty-seven, each JavaScript with a comment that says what it does and settings the Settings tab shows', () => {
+    expect(JS_TEMPLATES.map(t => t.name)).toEqual(['xor_js', 'find_text', 'find_bytes', 'jump_table', 'rle_unpack', 'disk_files', 'call_many', 'sindri_unpack', 'sindri_run', 'brokkr_pack', 'loader_files', 'export_own', 'build_packed', 'sid_files', 'sid_notes', 'library_items', 'block_records', 'snapshot_state', 'script_tools', 'disk_make', 'tape_make', 'cart_program', 'cart_make', 'cart_list', 'asm_check', 'screen_show', 'screen_hexdump']);
     for (const t of JS_TEMPLATES) {
       expect(t.code).toBe('js');
       expect(t.source.startsWith(`// ${'='.repeat(76)}\n//  `)).toBe(true);
@@ -336,6 +336,49 @@ describe('the JavaScript template for the library', () => {
     const has = go({ addMusic: 'true' }, lib([{ kind: 'sid', file: 'music.sid', name: 'm', data: a.library![0].bytes }]));
     expect(has.prints!.at(-1)).toBe('music is in the library already: music.sid');
     expect(has.library).toBeUndefined();
+  });
+});
+
+describe('the JavaScript template for the Assembler', () => {
+  const MAIN = ['BasicUpstart2(start)', '* = $0810', 'start:', '    ldx #4', 'loop:', '    dex', '    bne loop', '    rts', ''].join('\n');
+  const asm = (main = MAIN) => ({ name: 'demo', lang: 'kickass' as const, main: 'main.asm', args: [], files: { 'main.asm': main, 'data/table.bin': Uint8Array.of(1, 2, 3) }, paths: [{ path: 'main.asm', size: main.length }, { path: 'data/table.bin', size: 3 }], outside: {}, caret: { file: 'main.asm', line: 6 }, selection: { file: 'main.asm', from: 6, to: 7 } });
+  const go = (values: Record<string, string> = {}, data: ReturnType<typeof asm> | null = asm()) => runJs(env, { source: setScriptParams(template('asm_check').source, { code: 'js' }, values).source, pads: [] }, { assembler: data });
+
+  it('Check the Assembler project lists the files, checks the program, prints its names and the cycles of the lines selected', () => {
+    const r = go();
+    expect(r.error).toBeUndefined();
+    expect(r.prints).toEqual([
+      'the Assembler project demo: 1 source, main main.asm, Kick Assembler',
+      '  data/table.bin              data, 3 bytes',
+      '  main.asm                    source, 9 lines  (the main file)',
+      'main.asm: 18 bytes at $0801-$0815, starts at $0810',
+      '  start               $0810  main.asm line 4',
+      '  loop                $0812  main.asm line 6',
+      'main.asm lines 6-7: 4 cycles ($0812-$0814, 1 branches, 0 calls)',
+    ]);
+    expect([r.made, r.assembler]).toEqual([undefined, undefined]);
+    // an export as a file of the run, and the size written on the main file's first line: asked of the Assembler
+    const w = go({ listNames: 'false', exportAs: '"vs"', sizeComment: 'true' });
+    expect(w.error).toBeUndefined();
+    expect(w.prints!.slice(-2)).toEqual([expect.stringMatching(/^Saved as demo\.vs, \d+ characters$/), 'On the first line of main.asm: // 18 bytes, $0801-$0815, starts at $0810']);
+    expect([w.made![0].name, new TextDecoder().decode(w.made![0].bytes)]).toEqual(['demo.vs', 'al C:0810 .start\nal C:0812 .loop\n']);
+    expect(w.assembler!.writes.map(x => [x.path, x.isNew, x.text!.split('\n').slice(0, 2)])).toEqual([['main.asm', false, ['// 18 bytes, $0801-$0815, starts at $0810', 'BasicUpstart2(start)']]]);
+    // run again on the changed source, the comment is replaced, not put in again
+    const again = go({ sizeComment: 'true', listNames: 'false' }, asm(w.assembler!.writes[0].text!.replace('ldx #4', 'ldx #4\n    nop')));
+    expect(again.assembler!.writes[0].text!.split('\n').slice(0, 2)).toEqual(['// 19 bytes, $0801-$0816, starts at $0810', 'BasicUpstart2(start)']);
+    // what does not assemble: the problems, and nothing else
+    const bad = go({}, asm(MAIN.replace('dex', 'dxe')));
+    expect(bad.prints!.slice(3)).toEqual([expect.stringMatching(/^main\.asm: 1 problem: main\.asm line 6: /), expect.stringMatching(/^ {2}main\.asm line 6: /)]);
+  });
+
+  it('in another project it assembles a routine of its own and calls it', () => {
+    const r = go({}, null);
+    expect(r.error).toBeUndefined();
+    expect(r.prints).toEqual([
+      'This is not an Assembler project: a routine of the script\'s own, script.asm: 15 bytes at $c000-$c00e, starts at $c000',
+      'Called at $c000: result = 21 (7 times 3), the loop 8 cycles a pass',
+    ]);
+    expect(go({ routineAt: '0x9000' }, null).prints![1]).toMatch(/^Called at \$9000: result = 21 /);
   });
 });
 

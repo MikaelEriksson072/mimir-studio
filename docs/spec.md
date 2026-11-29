@@ -193,6 +193,7 @@ mimir-studio/
 │  ├─ src/asm-c64check.ts          Assemblern: C64-kontrollerna av programmet (VIC-bank, tecken-ROM, I/O, ROM) (10.7)
 │  ├─ src/code-library.ts          makro- och kodbiblioteken: filformatet, makrona i en kod, kod gjord till makro, anropen, bokstavsgrupperna, sökningen (10.8)
 │  ├─ src/script-templates.ts      skriptmallarna: dekryptering och kryptering som spelen gör (10.3)
+│  ├─ src/script-assembler.ts      Assemblern för ett JavaScript-skript: `assembler` (ett Assembler-projekts källor lästa och ändrade, programmet kontrollerat, egen källa assemblerad) (10.3, 10.7)
 │  ├─ src/script-cartridges.ts     cartridge-avbilder för ett JavaScript-skript: `cartridges` (skapa och ändra .crt, standardstrukturer som mallar, spara, starta i VICE) (10.3)
 │  ├─ src/script-tapes.ts          bandavbilder för ett JavaScript-skript: `tapes` (skapa och ändra TAP och T64, spara, lägga i datasetten) (10.3)
 │  ├─ src/script-disks.ts          diskavbilder för ett JavaScript-skript: `disks` (skapa och ändra D64 och D81, spara, montera) (10.3)
@@ -3121,6 +3122,12 @@ $06, $08` i `.asm`-filen efter en körning.
   - *List the cartridge* (`cart_list`, 2026-11-24): projektets cartridge: huvudet, varje chip, hur den startar
     (CBM80-vektorerna eller reset-vektorn) och vad varje bank har (egna CBM80-vektorer, tom); `maxBanks`, och
     `saveAs` sparar en kopia av avbilden.
+  - *Check the Assembler project* (`asm_check`, 2026-11-29): i ett Assembler-projekt listas filerna, programmet
+    kontrolleras och dess problem, plats i minnet, start och namn (`listNames`, med raden vart och ett står på) skrivs,
+    och cyklerna för de rader som är markerade i editorn; `exportAs` sparar en export som fil av körningen,
+    `sizeComment` skriver programmets storlek som kommentar på huvudfilens första rad (Assemblern tar ändringen när
+    körningen slutat väl). I ett annat projekt assembleras en egen rutin på `routineAt`, läggs i skriptets minne och
+    anropas.
   - *Show a screen* (`screen_show`, 2026-11-23): 1000 skärmkoder i programmet (`screenAt`) visade på C64-skärmen som
     C64:an visar dem, med färgerna från `colorsAt` (annars `textColor`), programmets eget teckenset (`charsetAt`) eller
     ROM:ens (`lowerCase`), och ram- och bakgrundsfärg.
@@ -3131,6 +3138,44 @@ $06, $08` i `.asm`-filen efter en körning.
   Varje mall börjar med en kommentar som säger vad den gör och har sina inställningar som `const`-rader med
   kommentar. I JavaScript är **bara `const`-rader vid vänsterkanten inställningar** (en `let` är kodens egen
   variabel). Ett JavaScript-skript får också `files`: programmets filer i minnet, `[{ start, end }]`.
+- **Assemblern i ett JavaScript-skript** (`script-assembler.ts`, `assemblerApi`, 2026-11-29): ett skript får
+  `assembler`, med vilket det läser och ändrar ett Assembler-projekts källor (10.7), kontrollerar programmet de ger
+  med Mimirs egen assembler och assemblerar en egen källa. `assembler.open` säger om projektet är ett
+  Assembler-projekt; utanför ett är projektets saker `null` eller tomma, och `assemble()` fungerar ändå.
+  - **Projektet:** `name`, `lang` (`"kickass"`, `"64tass"`), `main`, `args` (verktygskedjans och projektets
+    argument), `files` (`path`, `kind` `"source"`/`"text"`/`"data"`, `size`, `lines`, `main`, `read`, `changed`),
+    `sources`, `outside` (det källorna importerar utanför mappen, bara läsbart), `caret`, `selection` och
+    `selectedText`. `has(path)`, `read(path)`, `lines(path)`, `bytes(path)`. Skriptet får källorna som editorn har
+    dem just då (också det som inte hunnit skrivas till fil), och de datafiler Assemblern har läst (dem en källa
+    laddar); en datafil ingen källa laddar finns bara i `files` (`read: false`).
+  - **Ändringar** görs i skriptets egen kopia: `write(path, text | bytes)` (en ny fil eller hela en befintlig; en
+    textfil efter sitt namn tar text, en datafil bytes), `append`, `insert(path, rad, text)`, `replaceLines(path,
+    från, till, text)`, `remove(path)`, `rename(path, till)`, `setMain(path)`, `setLang(lang)`. En sökväg är inom
+    projektets mapp (ingen enhet, inget `..`; inte projektfilen, inte `.git`). `changes` säger vad körningen bett om.
+    Högst `ASSEMBLER_WRITES` (200) nya filer, `ASSEMBLER_FILE_MAX` (4 MB) per fil.
+  - **Kontrollen:** `check()` ger programmet som skriptets kopia gör det (`checkAsm`, med projektets argument;
+    räknas om efter en ändring), `assemble(text | { path: text eller bytes }, { lang, main, args })` en egen källa
+    (i ett Assembler-projekt ser den projektets filer, så `#import` av dem går). En kontroll har `ok`, `problems` och
+    `warnings` (`file`, `line`, `message`, `text`), `prints`, `entry`, `entryFrom`, `start`, `end`, `size`, `ranges`,
+    `prg`, `memory`, `names` (namn → värde), `files`, `outputs` (segmentens och diskarnas filer), `programFile`,
+    `cpus`, `missing`; `written(adress)`, `get(adress, längd)`, `name(n)`, `nameAt(adress)`, `lineAt(adress)`,
+    `addrOf(fil, rad)`, `lineBytes(fil, rad)`, `lineCycles(fil)`, `cycles(fil, från, till, tagna)` (`cyclePath`:
+    `total`, `straight`, `calls`, `pageMax`, `steps`, `branches`), `export(format, { file, from, to, name })`
+    (formaten i 10.7: `prg` och `bin` som bytes, de andra som text), `release("d64" | "tap" | "crt" | "prg",
+    { name, disk, id })` (`releaseImage`), `releaseStarts(kind)` och `load()`, som lägger programmets bytes i
+    skriptets minne så att `cpu.call` kör dem. En adress får vara ett av programmets egna namn.
+  - **Mer:** `patch(adress, bytes)` eller `patch([{ addr, value }])` skriver bytes tillbaka i de `.byte`-rader
+    (eller den datafil) som skriver dem (`asmWriteBytes`); `names(path)`, `refs(namn)` och `renameName(namn, nytt)`
+    (alla källor; namn som källorna definierar); `marks` (`@block`-markeringarna), `blockText(kind, bytes, { name, at,
+    mc, lang })` (raderna *Insert block* skriver), `template(lang, namn)`, `oneSource()`.
+  - **När körningen slutat väl** (`ScriptRun.assembler`, `ScriptAssemblerRequest`; inte i safe mode) tar
+    Assembler-fliken emot det via `asmlink` (`request('script')`, `scriptAsked`): en ändrad källa blir ett steg att
+    ångra i sin fil och skrivs som det som skrivs i editorn, nya filer och datafiler skrivs till mappen
+    (`assembler:write`), borttagna filer läggs i papperskorgen (`assembler:change`), huvudfil och assembler sätts i
+    projektet, `show(fil, rad)` visar raden, och `build()` eller `run()` bygger (och startar i VICE) efteråt. Medan
+    programmet debuggas görs inget. *Last run* visar *Would change the Assembler project* i safe mode, annars *In
+    the Assembler project* (`ScriptRunKept.sourced`). Fliken ger skriptet projektet med `asmlink.scriptData()`.
+    Bara JavaScript.
 - **Cartridge-avbilder i ett JavaScript-skript** (`script-cartridges.ts`, `cartridgesApi`; `c64/crtedit.ts`,
   `CrtEdit`; `c64/crt-layouts.ts`, 2026-11-24): ett skript får `cartridges`, med vilket det gör och ändrar
   cartridge-avbilder (.crt, VICE:s format, 13.9), med hårdvarutypernas standardstrukturer som mallar.

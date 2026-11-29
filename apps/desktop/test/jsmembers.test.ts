@@ -214,6 +214,25 @@ describe('what the blocks\' values have', () => {
   });
 });
 
+describe('what the Assembler\'s values have', () => {
+  const names = (before: string, source = '') => jsMembers(before, '', source)?.map(x => x.label);
+  it('assembler., a check, a file of the project, a problem and the cycles of lines', () => {
+    expect(names('assembler')).toEqual(['open', 'name', 'lang', 'main', 'args', 'files', 'sources', 'outside', 'caret', 'selection', 'selectedText', 'has', 'read', 'lines', 'bytes', 'write', 'append', 'insert',
+      'replaceLines', 'remove', 'rename', 'setMain', 'setLang', 'changes', 'check', 'assemble', 'patch', 'names', 'refs', 'renameName', 'marks', 'blockKinds', 'blockText', 'template', 'oneSource', 'build', 'run', 'show', 'langs']);
+    const src = 'const c = assembler.check();\nconst a = assembler.assemble("nop");\nfor (const f of assembler.files) {\n}\nfor (const p of c.problems) {\n}\nconst y = c.cycles("main.asm", 1, 9);\n';
+    expect(names('c', src)).toEqual(['ok', 'problems', 'warnings', 'prints', 'lang', 'main', 'entry', 'entryFrom', 'start', 'end', 'size', 'ranges', 'prg', 'memory', 'names', 'files', 'outputs', 'programFile', 'cpus', 'missing', 'exports',
+      'written', 'get', 'name', 'nameAt', 'lineAt', 'addrOf', 'lineBytes', 'lineCycles', 'cycles', 'export', 'release', 'releaseStarts', 'load']);
+    expect(names('a', src)).toEqual(names('c', src));
+    expect(names('f', src)).toEqual(['path', 'kind', 'size', 'lines', 'main', 'read', 'changed']);
+    expect(names('p', src)).toEqual(['file', 'line', 'message', 'text']);
+    expect(names('y', src)).toEqual(['start', 'end', 'total', 'straight', 'calls', 'pageMax', 'steps', 'branches']);
+    expect(jsTypeOf('c.prg', src)).toBe('bytes');
+    expect(jsTypeOf('c.release("d64")', src)).toBe('bytes');
+    expect(jsTypeOf('assembler.lines("main.asm")', src)).toBe('texts');
+    expect(jsTypeOf('assembler.read("main.asm")', src)).toBe('text');
+  });
+});
+
 describe('what the cartridges\' values have', () => {
   const names = (before: string, source = '') => jsMembers(before, '', source)?.map(x => x.label);
   it('cartridges., a cartridge, a chip, a structure and how it starts', () => {

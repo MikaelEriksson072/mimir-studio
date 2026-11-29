@@ -17,6 +17,8 @@ export type PadMode = 'hex' | 'code' | 'text' | 'compare';
 /** a run kept to show; `safe`: it ran in safe mode, so nothing went into the program, and `would` holds the patches it
  *  would have written (`failed`: what could not have been) */
 export interface ScriptRunKept { run: ScriptRun; source: string; at: number; failed: ScriptWriteFailure[]; safe?: boolean; would?: Patch[];
+  /** what the run asked of the Assembler project (run.assembler) was handed to the Assembler (not in safe mode) */
+  sourced?: boolean;
   /** what the script's directives did to the program beyond its bytes (in safe mode: would do), and what they could not */
   acted?: { done: string[]; failed: { line: number; why: string }[] } }
 
