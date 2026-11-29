@@ -578,6 +578,8 @@ main.main { container: editor / inline-size; }
 .monaco-hover .hover-contents th { text-align: left; padding: 1px 8px 3px 0; border-bottom: 1px solid var(--line); }
 .monaco-hover .hover-contents td { padding: 2px 8px 2px 0; vertical-align: top; border-bottom: 1px solid color-mix(in srgb, var(--line) 50%, transparent); }
 .monaco-hover .hover-contents td:first-child, .monaco-hover .hover-contents td:nth-child(2), .monaco-hover .hover-contents td:nth-child(4) { white-space: nowrap; font-family: var(--font-code); }
+/* (a ROM routine's tables, "Call with" and "Gives back", have an empty second heading: their second column is the text) */
+.monaco-hover .hover-contents table:has(th:nth-child(2):empty) td:nth-child(2) { white-space: normal; font-family: inherit; }
 .xref-pop { position: absolute; z-index: 6; width: max-content; max-width: min(560px, calc(100% - 16px)); padding: 4px 0 5px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--line-2); box-shadow: var(--shadow); font: 12px/18px var(--font-code); color: var(--fg); font-variant-ligatures: none; user-select: none; }
 .xref-pop.zp { border-color: color-mix(in srgb, var(--warn) 60%, var(--line-2)); }
 .xref-pop-head { display: flex; align-items: center; gap: 8px; padding: 0 4px 4px 10px; margin-bottom: 2px; border-bottom: 1px solid var(--line); font: 11.5px/22px var(--font-ui); color: var(--fg-2); white-space: nowrap; }

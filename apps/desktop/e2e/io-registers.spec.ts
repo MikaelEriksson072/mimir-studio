@@ -7,7 +7,10 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { goTo, listing, stubDialogs, waitForListing } from './helpers';
 
-test('the listing: the pointer resting on an I/O register in an operand (the VIC-II\'s, a CIA\'s) shows what its bits control and what the store writes', async ({ page }) => {
+/** a screenshot for a person looking at the work (MIMIR_E2E_SHOTS: the folder they go in) */
+const shot = async (page: Page, name: string) => { if (process.env.MIMIR_E2E_SHOTS) await page.screenshot({ path: join(process.env.MIMIR_E2E_SHOTS, `${name}.png`) }); };
+
+test('the listing: the pointer resting on a hardware address in an operand (an I/O register, a vector, a ROM routine) shows what it is and what the line writes', async ({ page }) => {
   await waitForListing(page);
   // the demo's lda #$1b / sta VIC_SCREEN_CTRL1 at $0831
   await goTo(page, '$0831');
@@ -36,6 +39,25 @@ test('the listing: the pointer resting on an I/O register in an operand (the VIC
   await expect(tip.locator('tbody tr').first().locator('td').last()).toHaveText('0: off');
   await page.mouse.move(5, 5);
   await expect(tip).toHaveCount(0);
+
+  // a vector: lda #<irq_08b7 / sta CINV at $083b, the IRQ's low byte
+  await goTo(page, '$083b');
+  await listing(page).locator('.row.k-ins', { has: page.locator('.adr', { hasText: /^083b$/ }) }).locator('.syn-hw', { hasText: 'CINV' }).hover();
+  await expect(tip).toContainText('$0314 CINV · KERNAL IRQ vector');
+  await expect(tip).toContainText('As the KERNAL sets it: $ea31.');
+  await expect(tip).toContainText('Written here: $b7 (#<irq_08b7), the low byte of the address');
+  await page.mouse.move(5, 5);
+  await expect(tip).toHaveCount(0);
+
+  // a ROM routine: jsr CLRSCR at $0810, what it is called with and changes
+  await goTo(page, '$0810');
+  await listing(page).locator('.row.k-ins', { has: page.locator('.adr', { hasText: /^0810$/ }) }).locator('.syn-hw', { hasText: 'CLRSCR' }).hover();
+  await expect(tip).toContainText('$e544 CLRSCR · KERNAL routine: clear the screen');
+  await expect(tip).toContainText('Call: jsr $e544');
+  await expect(tip).toContainText('It takes nothing in its registers.');
+  await expect(tip).toContainText('Changes: A, X, Y');
+  await shot(page, 'hw-clrscr');
+  await page.mouse.move(5, 5);
 });
 
 test.describe('the Assembler', () => {
@@ -144,5 +166,67 @@ test.describe('the Assembler', () => {
     await hoverAt(page, '.byte $01');
     await page.waitForTimeout(800);
     await expect(page.locator('.monaco-hover:not(.hidden)', { hasText: '6510' })).toHaveCount(0);
+  });
+
+  test('the hover on a vector and a ROM call: what is written to $0314, what SETNAM, CHROUT and PLOT are called with and give back', async ({ workDir: work, app, page }) => {
+    const dir = join(work, 'calls');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'main.asm'), [
+      'BasicUpstart2(start)', '.label CHROUT = $ffd2', 'start:', '  sei',
+      '  lda #<irq', '  sta $0314', '  lda #>irq', '  sta $0315', '  cli',
+      '  lda #4', '  ldx #<name', '  ldy #>name', '  jsr $ffbd',
+      '  lda #$41', '  jsr CHROUT',
+      '  clc', '  ldx #5', '  ldy #10', '  jsr $fff0', '  rts',
+      'irq:', '  inc $d020', '  jmp $ea31', 'name: .text "FILE"', ''].join('\n'));
+    await page.getByRole('button', { name: 'Assembler…' }).click();
+    await stubDialogs(app, { open: [dir] });
+    await page.getByRole('button', { name: 'Open folder…' }).click();
+    await page.locator('.scr-editor .view-lines').waitFor();
+    /** the value in the Here column of the row of `reg` in the hover's table */
+    const here = (h: ReturnType<Page['locator']>, reg: string) => h.locator('tr').filter({ has: page.locator('td:first-child', { hasText: new RegExp(`^${reg.replace('/', '\\/')}$`) }) }).first().locator('td').last();
+
+    // the IRQ vector's two bytes, as the label's (the names are known once the check has run)
+    await expect(async () => {
+      await page.keyboard.press('Escape');
+      const v = await hoverAt(page, 'sta $0314');
+      await expect(v).toContainText('$0314 CINV · KERNAL IRQ vector', { timeout: 2000 });
+      await expect(v).toContainText('(#<irq), the low byte of the address', { timeout: 2000 });
+    }).toPass({ timeout: 30_000 });
+    await page.keyboard.press('Escape');
+    const hi = await hoverAt(page, 'sta $0315');
+    await expect(hi).toContainText('$0315 CINV+1 · KERNAL IRQ vector');
+    await expect(hi).toContainText('(#>irq), the high byte of the address');
+
+    // SETNAM: what it is called with, and A and X/Y as the lines before it set them
+    await page.keyboard.press('Escape');
+    const nam = await hoverAt(page, 'jsr $ffbd');
+    await expect(nam).toContainText('$ffbd SETNAM · KERNAL routine: set the file name');
+    await expect(nam).toContainText('Call: jsr $ffbd');
+    await expect(here(nam, 'A')).toHaveText('$04 (4)');
+    await expect(here(nam, 'X/Y')).toHaveText(/^\$[0-9a-f]{4}$/);
+
+    // CHROUT by a constant of the program's: the constant, then the routine, A = $41
+    await page.keyboard.press('Escape');
+    const out = await hoverAt(page, 'jsr CHROUT');
+    await expect(out).toContainText('CHROUT — $ffd2');
+    await expect(out).toContainText('KERNAL routine: write a character');
+    await expect(out).toContainText('It goes through the vector at $0326 (IBSOUT).');
+    await expect(here(out, 'A')).toHaveText('$41 (65)');
+
+    // PLOT: the carry clear moves the cursor; what it gives back
+    await page.keyboard.press('Escape');
+    const plot = await hoverAt(page, 'jsr $fff0');
+    await expect(plot).toContainText('$fff0 PLOT · KERNAL routine: read or move the cursor');
+    await expect(here(plot, 'C')).toHaveText('0 (clear)');
+    await expect(here(plot, 'X')).toHaveText('$05 (5)');
+    await expect(here(plot, 'Y')).toHaveText('$0a (10)');
+    await expect(plot).toContainText('Gives back');
+    await shot(page, 'hw-plot');
+
+    // the KERNAL's IRQ routine an IRQ of the program's ends in
+    await page.keyboard.press('Escape');
+    const irq = await hoverAt(page, 'jmp $ea31');
+    await expect(irq).toContainText('$ea31 IRQ_HANDLER · KERNAL routine: the KERNAL\'s IRQ routine');
+    await expect(irq).toContainText('jmp $ea31 at the end of a program\'s IRQ');
   });
 });

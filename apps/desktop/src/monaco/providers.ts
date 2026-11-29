@@ -4,7 +4,7 @@
  * (Ctrl+Shift+O). */
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
 import { jsMembers } from '../lib/jsmembers';
-import { asmNameRefs, asmNames, asmRenameProblem, driveSymbol, findBlock, h4, kindInfo, OPC, padName, tassName, padStoreAt, padStoreLine, SYM, TASS_ALL_MNEMONICS, undocumentedText, asmPriorIns, storedValue, ioRegister, ioRegisterMarkdown, type AnalysisResult, type RenderResult, type ScriptLang, type ScriptPad } from '@mimir/core';
+import { asmNameRefs, asmNames, asmRenameProblem, driveSymbol, findBlock, h4, kindInfo, OPC, padName, tassName, padStoreAt, padStoreLine, SYM, TASS_ALL_MNEMONICS, undocumentedText, asmPriorIns, hwContext, hwInfo, hwMarkdown, type HwContext, type AnalysisResult, type RenderResult, type ScriptLang, type ScriptPad } from '@mimir/core';
 import { KICKASS } from './kickass-language';
 import { TASS64 } from './tass-language';
 
@@ -192,36 +192,36 @@ export const atOperand = (before: string): boolean => {
   return !!m && OPC.some(o => o.mn.toLowerCase() === m[1].toLowerCase());
 };
 
-/** An I/O register's address written at column `at` (0-based) of a line (ioRegister): the 6510's port, the VIC-II's,
- *  the SID's or a CIA's register, `$d011` or `53265` (not a number after `#`, `<` or `>`); `$00` and `$01` (`$0001`)
- *  only as an instruction's operand. Where it is written; or null. */
-export function ioNumberAt(line: string, at: number): { addr: number; start: number; end: number } | null {
+/** A hardware address written at column `at` (0-based) of a line (hwInfo): an I/O register (the 6510's port, the
+ *  VIC-II's, the SID's or a CIA's), a vector or a ROM routine, `$d011`, `$ffd2` or `53265` (not a number after `#`, `<`
+ *  or `>`); `$00` and `$01` (`$0001`) only as an instruction's operand. Where it is written; or null. */
+export function hwNumberAt(line: string, at: number): { addr: number; start: number; end: number } | null {
   for (const m of line.matchAll(/(?<![\w$%#<>.])(?:\$([0-9a-fA-F]{4}|[0-9a-fA-F]{2})|(\d{5}))(?!\w)/g)) {
     if (at < m.index! || at >= m.index! + m[0].length) continue;
     const addr = m[1] ? parseInt(m[1], 16) : parseInt(m[2], 10);
     if (addr < 0x100 && !atOperand(line.slice(0, m.index!))) return null;
-    return ioRegister(addr) ? { addr, start: m.index!, end: m.index! + m[0].length } : null;
+    return hwInfo(addr) ? { addr, start: m.index!, end: m.index! + m[0].length } : null;
   }
   return null;
 }
 
-/** What a store writes into the register its operand names, when column `at` (0-based) of line `ln` is in that
- *  operand (not indexed) and the instructions before it load the register with a number (storedValue); else null.
+/** What the instruction on line `ln` and those before it say when column `at` (0-based) is in its operand (not indexed,
+ *  indirect or a number after #): a store's load (storedLoad) and a call's registers and carry (callRegs); else nothing.
  *  `valueOf`: a name's value (the program's constants). */
-export function storeValueAt(lines: (n: number) => string, ln: number, at: number, lang: ScriptLang, valueOf: (name: string) => number | undefined): number | null {
+export function hwContextAt(lines: (n: number) => string, ln: number, at: number, lang: ScriptLang, valueOf: (name: string) => number | undefined): HwContext {
   const text = lines(ln), code = lang === '64tass' ? text.replace(/;.*$/, '') : text.replace(/\/\/.*$/, '');
-  const m = /\b(st[axy])(?:\.[a-z]+)?\s+([^\s,(][^,]*?)\s*$/i.exec(code);
-  if (!m) return null;
+  const m = /\b([a-z]{3})(?:\.[a-z]+)?\s+([^\s,(#][^,]*?)\s*$/i.exec(code);
+  if (!m || !OPC.some(o => o.mn.toLowerCase() === m[1].toLowerCase())) return {};
   const start = m.index + m[0].lastIndexOf(m[2]);
-  if (at < start || at >= start + m[2].length) return null;
+  if (at < start || at >= start + m[2].length) return {};
   const from = Math.max(1, ln - 40), src: string[] = [];
   for (let i = from; i <= ln; i++) src.push(lines(i));
   const { before, storeTarget } = asmPriorIns(src, ln - from + 1, lang, valueOf);
-  return storedValue(m[1], before, storeTarget);
+  return hwContext({ mn: m[1].toLowerCase(), before, target: storeTarget });
 }
 
-/** the hover's sections for an I/O register (ioRegisterMarkdown) */
-const ioContents = (addr: number, value: number | null) => ioRegisterMarkdown(ioRegister(addr)!, value).map(v => ({ value: v }));
+/** the hover's sections for a hardware address (hwMarkdown) */
+const hwContents = (addr: number, ctx: HwContext) => hwMarkdown(hwInfo(addr)!, ctx).map(v => ({ value: v }));
 
 export function registerProviders(monaco: typeof Monaco): void {
   // a script's code: what fits where the cursor is (scriptSuggestions); Tab takes one, Enter always ends the line
@@ -288,13 +288,14 @@ export function registerProviders(monaco: typeof Monaco): void {
   // (the hover and go-to-definition serve both assemblers' sources: Kick Assembler's and 64tass's, spec 11.8)
   for (const lang of [KICKASS, TASS64]) monaco.languages.registerHoverProvider(lang, {
     provideHover(model, pos) {
-      // an I/O register, the VIC-II's, the SID's or a CIA's (spec 14.3): what it is and what each of its bits controls,
-      // and on a store's operand what the store writes there, bit by bit (not in the drive code: the 1541's I/O is its VIAs)
+      // a hardware address (spec 14.3): an I/O register (the 6510's port, the VIC-II's, the SID's or a CIA's) and what
+      // each of its bits controls, a vector, a ROM routine and what it is called with; on a store's operand what it
+      // writes, on a call's the registers it is made with (not in the drive code: the 1541 has its own I/O and ROM)
       const lang: ScriptLang = model.getLanguageId() === TASS64 ? '64tass' : 'kickass';
       const ownNames = model.uri.scheme === 'asm' ? asmContext.names : model.uri.scheme === 'script' ? scriptContext.names : null;
-      const stored = () => storeValueAt(n => model.getLineContent(n), pos.lineNumber, pos.column - 1, lang, n => ownNames?.get(n));
-      const ioNum = model.uri.scheme === 'drive' ? null : ioNumberAt(model.getLineContent(pos.lineNumber), pos.column - 1);
-      if (ioNum) return { range: new monaco.Range(pos.lineNumber, ioNum.start + 1, pos.lineNumber, ioNum.end + 1), contents: ioContents(ioNum.addr, stored()) };
+      const hwCtx = () => hwContextAt(n => model.getLineContent(n), pos.lineNumber, pos.column - 1, lang, n => ownNames?.get(n));
+      const hwNum = model.uri.scheme === 'drive' ? null : hwNumberAt(model.getLineContent(pos.lineNumber), pos.column - 1);
+      if (hwNum) return { range: new monaco.Range(pos.lineNumber, hwNum.start + 1, pos.lineNumber, hwNum.end + 1), contents: hwContents(hwNum.addr, hwCtx()) };
       const w = model.getWordAtPosition(pos); if (!w) return null;
       const name = w.word;
       // in a script: a name with a dot in it, as a whole (`music.location`: LoadSid's music)
@@ -307,10 +308,10 @@ export function registerProviders(monaco: typeof Monaco): void {
         const d = dottedNameAt(model.getLineContent(pos.lineNumber), pos.column - 1) ?? name, a = asmContext.names.get(d) ?? asmContext.names.get(name);
         if (a != null) {
           const kind = asmContext.kinds.get(asmContext.names.has(d) ? d : name) ?? 'a label of the program';
-          // (a constant at an I/O register is one; a label of the program's code there is code under the I/O area; a
-          // constant 0 or 1 is the 6510's port only as an instruction's operand, not a count or a flag)
+          // (a constant at a hardware address is one; a label of the program's code there is code under the I/O area or
+          // the program's own; a constant 0 or 1 is the 6510's port only as an instruction's operand, not a count or a flag)
           const lineText = model.getLineContent(pos.lineNumber);
-          const io = ioRegister(a) && !kind.startsWith('a label') && (a >= 0x100 || atOperand(lineText.slice(0, w.startColumn - 1))) ? ioContents(a, stored()) : [];
+          const io = hwInfo(a) && !kind.startsWith('a label') && (a >= 0x100 || atOperand(lineText.slice(0, w.startColumn - 1))) ? hwContents(a, hwCtx()) : [];
           return { contents: [{ value: `**${asmContext.names.has(d) ? d : name}** — $${h4(a)}${a > 0xffff || a < 0 ? ` (${a})` : ''}  \n${kind}` }, ...io] };
         }
       }
@@ -323,7 +324,7 @@ export function registerProviders(monaco: typeof Monaco): void {
       if (via) return { contents: [{ value: `**${name}** — $${h4(via.addr)}` }, { value: `1541 VIA · ${via.desc}` }] };
       const sym = drive ? undefined : [...SYM.exact.values()].find(s => s.name === name);
       const region = drive ? undefined : SYM.regions.find(r => r.name === name);
-      if (sym && ioRegister(sym.addr)) return { contents: ioContents(sym.addr, stored()) };
+      if (sym && hwInfo(sym.addr)) return { contents: hwContents(sym.addr, hwCtx()) };
       if (sym) return { contents: [{ value: `**${name}** — $${h4(sym.addr)}` }, { value: `${sym.cat} · ${sym.desc}` }] };
       if (region) return { contents: [{ value: `**${name}** — $${h4(region.start)}` }, { value: `${region.cat} · ${region.desc}` }] };
       const { R, A } = monacoContext;

@@ -438,7 +438,7 @@ export function ioRegisterMarkdown(r: HwRegister, value?: number | null): string
 
 /** an instruction before a store, nearest first: its mnemonic, its operand (none, a number `#…` or memory), the
  *  number's value (null: one Mimir cannot work out), and whether other code can come to it (a label on it) */
-export interface PriorIns { mn: string; mode: 'none' | 'imm' | 'mem'; imm?: number | null; target?: boolean }
+export interface PriorIns { mn: string; mode: 'none' | 'imm' | 'mem'; imm?: number | null; target?: boolean; /** the operand as written (`#<irq`) */ text?: string }
 
 /** the register each instruction sets; asl, lsr, rol and ror set A without an operand */
 const WRITES: Record<string, string> = {
@@ -455,17 +455,43 @@ const SHIFTS = new Set(['asl', 'lsr', 'rol', 'ror']);
  * `storeTarget`: the store itself has a label (other code may come to it with another value).
  */
 export function storedValue(store: string, before: readonly PriorIns[], storeTarget = false): number | null {
+  return storedLoad(store, before, storeTarget)?.imm ?? null;
+}
+
+/** the instruction that loads the register a store writes with a number (storedValue), with its operand as written */
+export function storedLoad(store: string, before: readonly PriorIns[], storeTarget = false): PriorIns | null {
   const m = /^st([axy])$/i.exec(store);
-  if (!m || storeTarget) return null;
-  const reg = m[1].toLowerCase();
+  return m && !storeTarget ? loadOf(m[1].toLowerCase() as 'a' | 'x' | 'y', before) : null;
+}
+
+/** the `ld?` with a number that gives register `reg` its value before an instruction (nothing between changing it) */
+function loadOf(reg: 'a' | 'x' | 'y', before: readonly PriorIns[]): PriorIns | null {
   for (const p of before.slice(0, 8)) {
     const mn = p.mn.toLowerCase();
     const w = SHIFTS.has(mn) && p.mode === 'none' ? 'a' : WRITES[mn];
-    if (w?.includes(reg)) return mn === `ld${reg}` && p.mode === 'imm' ? p.imm ?? null : null;
+    if (w?.includes(reg)) return mn === `ld${reg}` && p.mode === 'imm' && p.imm != null ? p : null;
     if (w == null && !KEEPS.has(mn)) return null;
     if (p.target) return null;
   }
   return null;
+}
+
+/** instructions that leave the carry as it is */
+const KEEPS_C = new Set(['lda', 'ldx', 'ldy', 'sta', 'stx', 'sty', 'sax', 'tax', 'tay', 'txa', 'tya', 'tsx', 'txs', 'inx', 'iny', 'dex', 'dey', 'inc', 'dec', 'and', 'ora', 'eor', 'bit', 'nop', 'pha', 'php', 'pla', 'sei', 'cli', 'cld', 'sed', 'clv']);
+
+/** A, X, Y and the carry as the instructions before a call set them (nearest first; null: not known), as a ROM
+ *  routine is called with them. `target`: the call itself has a label (other code may come to it). */
+export interface CallRegs { a: number | null; x: number | null; y: number | null; c: number | null }
+export function callRegs(before: readonly PriorIns[], target = false): CallRegs {
+  if (target) return { a: null, x: null, y: null, c: null };
+  let c: number | null = null;
+  for (const p of before.slice(0, 8)) {
+    const mn = p.mn.toLowerCase();
+    if (mn === 'sec' || mn === 'clc') { c = mn === 'sec' ? 1 : 0; break; }
+    if (!KEEPS_C.has(mn) || p.target) break;
+  }
+  const v = (r: 'a' | 'x' | 'y') => loadOf(r, before)?.imm ?? null;
+  return { a: v('a'), x: v('x'), y: v('y'), c };
 }
 
 /** a number as the listing writes it: $1b, %00011011, 27 */
@@ -479,14 +505,21 @@ const numberOf = (s: string): number | null => {
 /** what the store at line `i` of the listing writes (storedValue), read from the lines' operands (a relocated block's
  *  lines are at the addresses they run at, not where their bytes are) */
 export function listingStoredValue(lines: readonly ListingLine[], i: number): number | null {
+  const p = listingPrior(lines, i);
+  return p ? storedValue(p.mn, p.before, p.target) : null;
+}
+
+/** The instruction at line `i` of the listing (its operand not indexed or indirect) and those before it, nearest first,
+ *  for storedValue, storedLoad and callRegs; `target`: the instruction has a label. Null for another line. */
+export function listingPrior(lines: readonly ListingLine[], i: number): { mn: string; before: PriorIns[]; target: boolean } | null {
   const l = lines[i];
-  if (!l || l.k !== 'ins' || !/^st[axy]$/i.test(l.mn) || l.tok.some(t => t.t === 'p' && /[,(]/.test(t.s))) return null;
+  if (!l || l.k !== 'ins' || l.tok.some(t => t.t === 'p' && /[,(]/.test(t.s))) return null;
   const before: PriorIns[] = [];
-  let storeTarget = false;
+  let target = false;
   for (let j = i - 1; j >= 0 && before.length < 8; j--) {
     const x = lines[j];
     if (x.k === 'cmt' || x.k === 'blank') continue;
-    if (x.k === 'lbl') { if (before.length) before[before.length - 1].target = true; else storeTarget = true; continue; }
+    if (x.k === 'lbl') { if (before.length) before[before.length - 1].target = true; else target = true; continue; }
     if (x.k !== 'ins') break;
     const t0 = x.tok[0];
     if (!t0) { before.push({ mn: x.mn, mode: 'none' }); continue; }
@@ -496,9 +529,9 @@ export function listingStoredValue(lines: readonly ListingLine[], i: number): nu
     let v: number | null = null;
     if (!half && rest.length === 1 && rest[0].t === 'num') v = numberOf(rest[0].s);
     else if ((half === '<' || half === '>') && rest.length === 1 && rest[0].to != null) v = half === '<' ? rest[0].to & 0xff : (rest[0].to >> 8) & 0xff;
-    before.push({ mn: x.mn, mode: 'imm', imm: v != null && v >= 0 && v <= 0xff ? v : null });
+    before.push({ mn: x.mn, mode: 'imm', imm: v != null && v >= 0 && v <= 0xff ? v : null, text: x.tok.map(t => t.s).join('') });
   }
-  return storedValue(l.mn, before, storeTarget);
+  return { mn: l.mn.toLowerCase(), before, target };
 }
 
 /**
@@ -530,14 +563,14 @@ export function asmPriorIns(src: readonly string[], line: number, lang: 'kickass
     if (n != null) return n;
     return /^[A-Za-z_][\w.]*$/.test(x) ? valueOf(x) : undefined;
   };
-  const operand = (arg: string): Pick<PriorIns, 'mode' | 'imm'> => {
+  const operand = (arg: string): Pick<PriorIns, 'mode' | 'imm' | 'text'> => {
     // (Kick Assembler's `asl` and 64tass's `asl a`: the accumulator)
     if (!arg || /^a$/i.test(arg)) return { mode: 'none' };
     if (!arg.startsWith('#')) return { mode: 'mem' };
     const e = arg.slice(1).trim(), half = e[0] === '<' || e[0] === '>' ? e[0] : '';
     const v = value(half ? e.slice(1) : e);
     const b = v == null ? null : half === '<' ? v & 0xff : half === '>' ? (v >> 8) & 0xff : v;
-    return { mode: 'imm', imm: b != null && b >= 0 && b <= 0xff ? b : null };
+    return { mode: 'imm', imm: b != null && b >= 0 && b <= 0xff ? b : null, text: arg };
   };
   const own = parse(src[line - 1] ?? '');
   const storeTarget = typeof own === 'object' && own.label;

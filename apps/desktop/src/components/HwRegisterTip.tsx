@@ -1,16 +1,16 @@
-/* What an I/O register (the 6510 port's, the VIC-II's, the SID's or a CIA's) is and what each of its bits controls
- * (spec 14.3), in a box over the listing when the pointer rests on an operand that names one; on a store's operand also
- * what the store writes there, bit by bit. The Monaco editors say the same in their hover (monaco/providers.ts). */
+/* What an address of the hardware is (spec 14.3), in a box over the listing when the pointer rests on an operand that
+ * names one: an I/O register (the 6510 port's, the VIC-II's, the SID's or a CIA's) and what each of its bits controls,
+ * a vector (the KERNAL's at $0314-$0333, the 6510's at $fffa-$ffff), or a ROM routine with what it is called with and
+ * gives back. On a store's operand also what the store writes there, on a call's the registers it is made with. The
+ * Monaco editors say the same in their hover (monaco/providers.ts). */
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { bitsText, fieldValue, h2, ioRegister, ioRegisterHead, type HwRegister } from '@mimir/core';
+import { bitsText, fieldValue, h2, h4, hwHead, hwInfo, regValue, vectorWritten, type HwContext, type HwInfo } from '@mimir/core';
 
 /** the register, a table of its bits and what each controls, and with `value` what each is in it */
-export function IoRegisterCard({ r, value }: { r: HwRegister; value?: number | null }) {
-  const { head, lines } = ioRegisterHead(r), known = value != null;
-  return <div className="hw-card">
-    <div className="hw-card-head">{head}</div>
-    {lines.map((l, i) => <p key={i}>{l}</p>)}
+function RegisterRows({ info, value }: { info: Extract<HwInfo, { kind: 'register' }>; value: number | null }) {
+  const r = info.r, known = value != null;
+  return <>
     {known && <p className="hw-card-value">Written here: <b className="mono">${h2(value)}</b> = <span className="mono">%{value.toString(2).padStart(8, '0')}</span> ({value}){r.summary ? `, ${r.summary(value)}` : ''}</p>}
     {r.bits.length > 0 && <table>
       <thead><tr><th>Bit</th><th>Name</th><th>What it controls</th>{known && <th>Here</th>}</tr></thead>
@@ -19,6 +19,37 @@ export function IoRegisterCard({ r, value }: { r: HwRegister; value?: number | n
       </tr>)}</tbody>
     </table>}
     {r.notes.map((n, i) => <p key={i} className="hw-card-note">{n}</p>)}
+  </>;
+}
+
+/** What the hardware address is: a register bit by bit, a vector, a routine with what it is called with and gives back;
+ *  `ctx` what the instructions before the line say (a store's load, a call's registers). */
+export function HwCard({ info, ctx }: { info: HwInfo; ctx: HwContext }) {
+  const { head, lines } = hwHead(info);
+  return <div className="hw-card">
+    <div className="hw-card-head">{head}</div>
+    {lines.map((l, i) => <p key={i}>{l}</p>)}
+    {info.kind === 'register' && <RegisterRows info={info} value={ctx.load?.imm ?? null} />}
+    {info.kind === 'vector' && <>
+      {ctx.load?.imm != null && <p className="hw-card-value">Written here: <b className="mono">{vectorWritten(info, ctx.load)}</b></p>}
+      {info.notes.map((n, i) => <p key={i} className="hw-card-note">{n}</p>)}
+    </>}
+    {info.kind === 'routine' && (() => {
+      const regs = ctx.regs ?? null, known = !!regs && info.inputs.some(x => regValue(x.reg, regs) != null);
+      return <>
+        <p className="mono">Call: jsr ${h4(info.addr)}</p>
+        {info.inputs.length ? <table aria-label="Call with">
+          <thead><tr><th>Call with</th><th />{known && <th>Here</th>}</tr></thead>
+          <tbody>{info.inputs.map(x => <tr key={x.reg}><td className="mono">{x.reg}</td><td>{x.desc}</td>{known && <td className="mono hw-card-here">{regValue(x.reg, regs!) ?? '?'}</td>}</tr>)}</tbody>
+        </table> : <p className="hw-card-note">It takes nothing in its registers.</p>}
+        {info.outputs.length > 0 && <table aria-label="Gives back">
+          <thead><tr><th>Gives back</th><th /></tr></thead>
+          <tbody>{info.outputs.map(x => <tr key={x.reg}><td className="mono">{x.reg}</td><td>{x.desc}</td></tr>)}</tbody>
+        </table>}
+        <p>Changes: {info.changes || 'no register'}{info.first ? <><br />Call first: {info.first}</> : null}{info.errors ? <><br />Errors: {info.errors}</> : null}</p>
+        {info.notes.map((n, i) => <p key={i} className="hw-card-note">{n}</p>)}
+      </>;
+    })()}
   </div>;
 }
 
@@ -35,11 +66,11 @@ function TipBox({ rect, children }: { rect: DOMRect; children: ReactNode }) {
   return <div ref={ref} className="hw-tip" role="tooltip" style={pos ?? { left: -9999, top: 0 }}>{children}</div>;
 }
 
-/** An operand's text that shows the card of the I/O register at `addr` when the pointer rests on it (400 ms); a
- *  click, a key, the wheel or the pointer leaving closes it. `value`: what the line's store writes there. */
-export function IoHover({ addr, value, className, onClick, children }: { addr: number; value?: () => number | null; className?: string; onClick?: (e: ReactMouseEvent) => void; children: ReactNode }) {
+/** An operand's text that shows the card of the hardware address `addr` (hwInfo) when the pointer rests on it (400 ms);
+ *  a click, a key, the wheel or the pointer leaving closes it. `ctx`: what the line's instructions before it say. */
+export function HwHover({ addr, ctx, className, onClick, children }: { addr: number; ctx?: () => HwContext; className?: string; onClick?: (e: ReactMouseEvent) => void; children: ReactNode }) {
   const ref = useRef<HTMLSpanElement>(null), timer = useRef<number | undefined>(undefined);
-  const [open, setOpen] = useState<{ rect: DOMRect; value: number | null } | null>(null);
+  const [open, setOpen] = useState<{ rect: DOMRect; ctx: HwContext } | null>(null);
   const close = () => { clearTimeout(timer.current); setOpen(null); };
   useEffect(() => () => clearTimeout(timer.current), []);
   useEffect(() => {
@@ -49,16 +80,16 @@ export function IoHover({ addr, value, className, onClick, children }: { addr: n
     window.addEventListener('blur', off);
     return () => { for (const k of ['wheel', 'mousedown', 'keydown'] as const) window.removeEventListener(k, off, true); window.removeEventListener('blur', off); };
   }, [open]);
-  const r = ioRegister(addr);
+  const info = hwInfo(addr);
   return <>
     <span ref={ref} className={className} onClick={onClick}
       onMouseEnter={e => {
         clearTimeout(timer.current);
         // (Ctrl held: the listing's peek box is shown instead)
         if (e.ctrlKey || e.buttons) return;
-        timer.current = window.setTimeout(() => { const el = ref.current; if (el?.isConnected) setOpen({ rect: el.getBoundingClientRect(), value: value?.() ?? null }); }, 400);
+        timer.current = window.setTimeout(() => { const el = ref.current; if (el?.isConnected) setOpen({ rect: el.getBoundingClientRect(), ctx: ctx?.() ?? {} }); }, 400);
       }}
       onMouseLeave={close}>{children}</span>
-    {open && r && createPortal(<TipBox rect={open.rect}><IoRegisterCard r={r} value={open.value} /></TipBox>, document.body)}
+    {open && info && createPortal(<TipBox rect={open.rect}><HwCard info={info} ctx={open.ctx} /></TipBox>, document.body)}
   </>;
 }
