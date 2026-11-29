@@ -4,7 +4,7 @@
  * (Ctrl+Shift+O). */
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
 import { jsMembers } from '../lib/jsmembers';
-import { asmNameRefs, asmNames, asmRenameProblem, driveSymbol, findBlock, h4, kindInfo, OPC, padName, tassName, padStoreAt, padStoreLine, SYM, TASS_ALL_MNEMONICS, undocumentedText, asmPriorIns, hwContext, hwInfo, hwMarkdown, type HwContext, type AnalysisResult, type RenderResult, type ScriptLang, type ScriptPad } from '@mimir/core';
+import { asmNameRefs, asmNames, asmRenameProblem, driveSymbol, findBlock, h4, kindInfo, OPC, padName, tassName, padStoreAt, padStoreLine, SYM, TASS_ALL_MNEMONICS, undocumentedText, asmPriorIns, hwContext, hwInfo, hwInfoAt, hwMarkdown, type HwContext, type AnalysisResult, type RenderResult, type ScriptLang, type ScriptPad } from '@mimir/core';
 import { KICKASS } from './kickass-language';
 import { TASS64 } from './tass-language';
 
@@ -187,20 +187,23 @@ export function dottedNameAt(line: string, at: number): string | null {
 
 /** whether what comes at the end of `before` is an instruction's operand (`sta `, `loop: lda.zp `): a number or a name
  *  there is an address, not a count, a flag or a `.byte` */
-export const atOperand = (before: string): boolean => {
+export const atOperand = (before: string): boolean => operandMn(before) != null;
+
+/** the mnemonic whose operand comes at the end of `before` (lowercase), or null */
+export const operandMn = (before: string): string | null => {
   const m = /(?:^|[\s:])([A-Za-z]{3})(?:\.[A-Za-z]+)?\s+$/.exec(before);
-  return !!m && OPC.some(o => o.mn.toLowerCase() === m[1].toLowerCase());
+  return m && OPC.some(o => o.mn.toLowerCase() === m[1].toLowerCase()) ? m[1].toLowerCase() : null;
 };
 
-/** A hardware address written at column `at` (0-based) of a line (hwInfo): an I/O register (the 6510's port, the
+/** A hardware address written at column `at` (0-based) of a line (hwInfoAt): an I/O register (the 6510's port, the
  *  VIC-II's, the SID's or a CIA's), a vector or a ROM routine, `$d011`, `$ffd2` or `53265` (not a number after `#`, `<`
- *  or `>`); `$00` and `$01` (`$0001`) only as an instruction's operand. Where it is written; or null. */
+ *  or `>`); `$00` and `$01` (`$0001`) only as an instruction's operand, CHRGET (`$73`) only as a jsr's or a jmp's.
+ *  Where it is written; or null. */
 export function hwNumberAt(line: string, at: number): { addr: number; start: number; end: number } | null {
   for (const m of line.matchAll(/(?<![\w$%#<>.])(?:\$([0-9a-fA-F]{4}|[0-9a-fA-F]{2})|(\d{5}))(?!\w)/g)) {
     if (at < m.index! || at >= m.index! + m[0].length) continue;
     const addr = m[1] ? parseInt(m[1], 16) : parseInt(m[2], 10);
-    if (addr < 0x100 && !atOperand(line.slice(0, m.index!))) return null;
-    return hwInfo(addr) ? { addr, start: m.index!, end: m.index! + m[0].length } : null;
+    return hwInfoAt(addr, operandMn(line.slice(0, m.index!))) ? { addr, start: m.index!, end: m.index! + m[0].length } : null;
   }
   return null;
 }
@@ -309,9 +312,10 @@ export function registerProviders(monaco: typeof Monaco): void {
         if (a != null) {
           const kind = asmContext.kinds.get(asmContext.names.has(d) ? d : name) ?? 'a label of the program';
           // (a constant at a hardware address is one; a label of the program's code there is code under the I/O area or
-          // the program's own; a constant 0 or 1 is the 6510's port only as an instruction's operand, not a count or a flag)
+          // the program's own; a constant 0 or 1 is the 6510's port only as an instruction's operand, not a count or a flag,
+          // and one of $73 CHRGET only as a jsr's or a jmp's)
           const lineText = model.getLineContent(pos.lineNumber);
-          const io = hwInfo(a) && !kind.startsWith('a label') && (a >= 0x100 || atOperand(lineText.slice(0, w.startColumn - 1))) ? hwContents(a, hwCtx()) : [];
+          const io = !kind.startsWith('a label') && hwInfoAt(a, a < 0x100 ? operandMn(lineText.slice(0, w.startColumn - 1)) : '') ? hwContents(a, hwCtx()) : [];
           return { contents: [{ value: `**${asmContext.names.has(d) ? d : name}** — $${h4(a)}${a > 0xffff || a < 0 ? ` (${a})` : ''}  \n${kind}` }, ...io] };
         }
       }

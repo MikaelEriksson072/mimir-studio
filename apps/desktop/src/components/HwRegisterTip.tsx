@@ -1,11 +1,11 @@
 /* What an address of the hardware is (spec 14.3), in a box over the listing when the pointer rests on an operand that
  * names one: an I/O register (the 6510 port's, the VIC-II's, the SID's or a CIA's) and what each of its bits controls,
- * a vector (the KERNAL's at $0314-$0333, the 6510's at $fffa-$ffff), or a ROM routine with what it is called with and
- * gives back. On a store's operand also what the store writes there, on a call's the registers it is made with. The
+ * a vector (the KERNAL's at $0314-$0333, BASIC's at $0300-$030b, $0311 and $a000, the 6510's at $fffa-$ffff), or a
+ * routine of the KERNAL or BASIC with what it is called with and gives back. On a store's operand also what the store writes there, on a call's the registers it is made with. The
  * Monaco editors say the same in their hover (monaco/providers.ts). */
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { bitsText, fieldValue, h2, h4, hwHead, hwInfo, regValue, vectorWritten, type HwContext, type HwInfo } from '@mimir/core';
+import { bitsText, fieldValue, h2, hwHead, hwInfo, regValue, routineCall, vectorWritten, type HwContext, type HwInfo } from '@mimir/core';
 
 /** the register, a table of its bits and what each controls, and with `value` what each is in it */
 function RegisterRows({ info, value }: { info: Extract<HwInfo, { kind: 'register' }>; value: number | null }) {
@@ -35,9 +35,9 @@ export function HwCard({ info, ctx }: { info: HwInfo; ctx: HwContext }) {
       {info.notes.map((n, i) => <p key={i} className="hw-card-note">{n}</p>)}
     </>}
     {info.kind === 'routine' && (() => {
-      const regs = ctx.regs ?? null, known = !!regs && info.inputs.some(x => regValue(x.reg, regs) != null);
+      const regs = ctx.regs ?? null, known = !!regs && info.inputs.some(x => !!regValue(x.reg, regs)), call = routineCall(info);
       return <>
-        <p className="mono">Call: jsr ${h4(info.addr)}</p>
+        {call && <p className="mono">Call: {call}</p>}
         {info.inputs.length ? <table aria-label="Call with">
           <thead><tr><th>Call with</th><th />{known && <th>Here</th>}</tr></thead>
           <tbody>{info.inputs.map(x => <tr key={x.reg}><td className="mono">{x.reg}</td><td>{x.desc}</td>{known && <td className="mono hw-card-here">{regValue(x.reg, regs!) ?? '?'}</td>}</tr>)}</tbody>

@@ -229,4 +229,74 @@ test.describe('the Assembler', () => {
     await expect(irq).toContainText('$ea31 IRQ_HANDLER · KERNAL routine: the KERNAL\'s IRQ routine');
     await expect(irq).toContainText('jmp $ea31 at the end of a program\'s IRQ');
   });
+
+  test('the hover on BASIC\'s routines and vectors: STROUT, GIVAYF with Y/A, FOUT, CHRGET in zero page, IMAIN, the warm start vector, READY', async ({ workDir: work, app, page }) => {
+    const dir = join(work, 'basic');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'main.asm'), [
+      'BasicUpstart2(start)', 'start:',
+      '  lda #<msg', '  ldy #>msg', '  jsr $ab1e',
+      '  ldy #<1000', '  lda #>1000', '  jsr $b391', '  jsr $bddd',
+      '  jsr $73', '  sta $73',
+      '  lda #<start', '  sta $0302', '  lda $a002', '  jmp $a474',
+      'msg: .text "HI"', '  .byte 0', ''].join('\n'));
+    await page.getByRole('button', { name: 'Assembler…' }).click();
+    await stubDialogs(app, { open: [dir] });
+    await page.getByRole('button', { name: 'Open folder…' }).click();
+    await page.locator('.scr-editor .view-lines').waitFor();
+    const here = (h: ReturnType<Page['locator']>, reg: string) => h.locator('tr').filter({ has: page.locator('td:first-child', { hasText: new RegExp(`^${reg.replace('/', '\\/')}$`) }) }).first().locator('td').last();
+
+    // STROUT: the string's address in A/Y as the lines before it set it (the names are known once the check has run)
+    await expect(async () => {
+      await page.keyboard.press('Escape');
+      const s = await hoverAt(page, 'jsr $ab1e');
+      await expect(s).toContainText('$ab1e STROUT · BASIC routine: print a string', { timeout: 2000 });
+      await expect(here(s, 'A/Y')).toHaveText(/^\$[0-9a-f]{4}$/, { timeout: 2000 });
+    }).toPass({ timeout: 30_000 });
+
+    // GIVAYF: the integer in Y (low) and A (high); FAC is no register, so no value
+    await page.keyboard.press('Escape');
+    const g = await hoverAt(page, 'jsr $b391');
+    await expect(g).toContainText('$b391 GIVAYF · BASIC routine: a signed integer to FAC');
+    await expect(here(g, 'Y/A')).toHaveText('$03e8');
+    await expect(g).toContainText('Gives back');
+    await shot(page, 'hw-givayf');
+
+    // FOUT: what it gives back, and how to print FAC
+    await page.keyboard.press('Escape');
+    const f = await hoverAt(page, 'jsr $bddd');
+    await expect(f).toContainText('$bddd FOUT · BASIC routine: FAC to text');
+    await expect(f).toContainText('$0100 (A the low byte, Y the high)');
+    await expect(f).toContainText('jsr $bddd / jsr $ab1e (STROUT) prints FAC');
+
+    // CHRGET in zero page, as a jsr's operand; a store to $73 is a variable of the program's
+    await page.keyboard.press('Escape');
+    const c = await hoverAt(page, 'jsr $73');
+    await expect(c).toContainText('$0073 CHRGET · BASIC routine: get the next character of the BASIC text');
+    await expect(c).toContainText('Clear: a digit, 0-9');
+    await page.keyboard.press('Escape');
+    await hoverAt(page, 'sta $73');
+    await page.waitForTimeout(800);
+    await expect(page.locator('.monaco-hover:not(.hidden)', { hasText: 'CHRGET' })).toHaveCount(0);
+
+    // BASIC's main loop vector, and what the store writes to it
+    await page.keyboard.press('Escape');
+    const m = await hoverAt(page, 'sta $0302');
+    await expect(m).toContainText('$0302 IMAIN · BASIC main loop vector');
+    await expect(m).toContainText('As BASIC sets it: $a483.');
+    await expect(m).toContainText('(#<start), the low byte of the address');
+
+    // the warm start vector in the BASIC ROM
+    await page.keyboard.press('Escape');
+    const w = await hoverAt(page, 'lda $a002');
+    await expect(w).toContainText('$a002 BASIC_WARM · BASIC warm start vector');
+    await expect(w).toContainText('In the BASIC ROM: $e37b.');
+
+    // READY. does not return: it is jumped to
+    await page.keyboard.press('Escape');
+    const r = await hoverAt(page, 'jmp $a474');
+    await expect(r).toContainText('$a474 READY · BASIC routine: BASIC\'s READY.');
+    await expect(r).toContainText('Call: jmp $a474');
+    await expect(r).toContainText('It goes through the vector at $0302 (IMAIN).');
+  });
 });

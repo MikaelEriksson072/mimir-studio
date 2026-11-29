@@ -1,7 +1,7 @@
 /* Listing — virtualized, interactive view of the shared line model (spec 6, "one line model, two views"). */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type MutableRefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { findBlock, h2, h4, hwContext, hwInfo, isLabelDefinition, listingPrior, kindInfo, lineMove, loadAddress, monitorChar, offsetText, OPC, patchAt, patchEnd, relocAt, shiftText, SPACE, viewOffsetAt, typeInfo, TOP_LEVEL_DIRECTIVES, undocumentedText, type Addr, type AnalysisResult, type Block, type Bookmark, type ByteMove, type Line, type ListingLine, type Patch, type Token, type HwContext } from '@mimir/core';
+import { findBlock, h2, h4, hwContext, hwInfoAt, isLabelDefinition, listingPrior, kindInfo, lineMove, loadAddress, monitorChar, offsetText, OPC, patchAt, patchEnd, relocAt, shiftText, SPACE, viewOffsetAt, typeInfo, TOP_LEVEL_DIRECTIVES, undocumentedText, type Addr, type AnalysisResult, type Block, type Bookmark, type ByteMove, type Line, type ListingLine, type Patch, type Token, type HwContext } from '@mimir/core';
 import { cx, groupOfKind, groupOfType, ROW } from '../lib/util';
 import { cellParts, type Cell } from '../lib/cells';
 import { asmWords, commentStart, insHead, useAssembler } from '../lib/assembler';
@@ -23,11 +23,12 @@ const TOKEN_CLASS: Record<Token['t'], string> = { lbl: 'syn-label', hw: 'syn-hw'
  *  extended, so a Shift+click that lands on a label never jumps away */
 const follow = (e: ReactMouseEvent, t: Token, onToken: (t: Token) => void) => { e.stopPropagation(); if (!e.shiftKey) onToken(t); };
 
-function Tok({ t, onToken, hw, ctx }: { t: Token; onToken: (t: Token) => void; hw?: number | null; ctx?: () => HwContext }) {
+function Tok({ t, onToken, hw, mn, ctx }: { t: Token; onToken: (t: Token) => void; hw?: number | null; mn?: string; ctx?: () => HwContext }) {
   const cls = TOKEN_CLASS[t.t] || '';
   // a hardware address (spec 14.3: an I/O register, a vector, a ROM routine; its name, or its address): a box with what
   // it is, what its bits control or what it is called with, and on a store's or a call's operand what the line does
-  if (hw != null && hwInfo(hw)) return <HwHover addr={hw} ctx={ctx} className={cx(cls, t.to != null && 'link')} onClick={t.to != null ? e => follow(e, t, onToken) : undefined}>{t.s}</HwHover>;
+  // (`mn`: the instruction's; below $100 an address counts only in one, CHRGET only in a jsr's or a jmp's)
+  if (hw != null && hwInfoAt(hw, mn ?? null)) return <HwHover addr={hw} ctx={ctx} className={cx(cls, t.to != null && 'link')} onClick={t.to != null ? e => follow(e, t, onToken) : undefined}>{t.s}</HwHover>;
   // a raw hardware address (hwInclude "none") keeps its register for the tooltip
   if ((t.t === 'lbl' || t.t === 'hw' || t.t === 'kw' || (t.t === 'num' && t.sym)) && t.to != null) {
     return <span className={cx(cls, 'link')} title={t.sym ? `${t.sym.name} — ${t.sym.desc}` : `Go to $${h4(t.to)}`} onClick={e => follow(e, t, onToken)}>{t.s}</span>;
@@ -44,8 +45,9 @@ const offsetValue = (s: string): number | null => {
   return /^\d+$/.test(s) ? parseInt(s, 10) : null;
 };
 
-/** an operand's tokens; after a label with an address, `+n` is a link of its own to the label's address plus n */
-function Toks({ tok, onToken, operand, ctx }: { tok: Token[]; onToken: (t: Token) => void; operand?: boolean; ctx?: () => HwContext }) {
+/** an operand's tokens; after a label with an address, `+n` is a link of its own to the label's address plus n.
+ *  `operand`: the instruction's mnemonic (lowercase) when they are an instruction's operand */
+function Toks({ tok, onToken, operand, ctx }: { tok: Token[]; onToken: (t: Token) => void; operand?: string; ctx?: () => HwContext }) {
   const out = [];
   for (let i = 0; i < tok.length; i++) {
     const t = tok[i], plus = tok[i + 1], n = tok[i + 2];
@@ -53,7 +55,7 @@ function Toks({ tok, onToken, operand, ctx }: { tok: Token[]; onToken: (t: Token
     // address written as it is, which has no name ($031c)
     const hw = t.sym && (t.t === 'hw' || t.t === 'num') ? t.to ?? t.sym.addr
       : operand && t.t === 'num' && /^\$[0-9a-f]{4}$/i.test(t.s) && !tok.slice(0, i).some(x => x.t === 'p' && /[#<>]/.test(x.s)) ? parseInt(t.s.slice(1), 16) : null;
-    out.push(<Tok key={i} t={t} onToken={onToken} hw={hw} ctx={ctx} />);
+    out.push(<Tok key={i} t={t} onToken={onToken} hw={hw} mn={operand} ctx={ctx} />);
     if ((t.t === 'lbl' || t.t === 'kw') && t.to != null && plus?.t === 'p' && plus.s === '+' && n?.t === 'num' && !n.sym) {
       const off = offsetValue(n.s);
       if (off == null) continue;
@@ -97,7 +99,7 @@ export function LineBody({ l, onToken, mem, cells, ctx }: { l: ListingLine; onTo
   const cmt = 'cmt' in l && l.cmt ? <span className={cx('syn-comment', 'cmt', user && 'user', ill && l.k === 'dat' && 'ill-tip')} title={l.k === 'dat' && ill ? ill : user ? USER_CMT_TIP : undefined}>{cs} {l.cmt}</span> : null;
   switch (l.k) {
     case 'lbl': return <span className="syn-label def">{l.name}<span className="syn-p">:</span></span>;
-    case 'ins': { const h = insHead(l.mn, l.ext, asm); return <><span className="cp">{ind}<span className={cx(l.ill ? 'syn-ill' : 'syn-mn', ill && 'ill-tip')} title={ill}>{h.mn}</span>{l.tok.length ? ' ' : ''}{h.pre && l.tok.length ? <span className="syn-p">{h.pre}</span> : null}<Toks tok={l.tok} onToken={onToken} operand ctx={ctx} /></span>{cmt}</>; }
+    case 'ins': { const h = insHead(l.mn, l.ext, asm); return <><span className="cp">{ind}<span className={cx(l.ill ? 'syn-ill' : 'syn-mn', ill && 'ill-tip')} title={ill}>{h.mn}</span>{l.tok.length ? ' ' : ''}{h.pre && l.tok.length ? <span className="syn-p">{h.pre}</span> : null}<Toks tok={l.tok} onToken={onToken} operand={l.mn.toLowerCase()} ctx={ctx} /></span>{cmt}</>; }
     case 'dat': {
       const parts = cells ? cellParts(l) : null;
       const on = (c: Cell) => !!cells?.sel && c.a >= cells.sel.start && c.a + c.n <= cells.sel.end;
