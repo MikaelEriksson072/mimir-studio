@@ -12,7 +12,7 @@
  * what it is (asmBlockText), at its address or aligned where it is imported.
  * ===================================================================== */
 import type { Addr, ScriptLang, Vfs } from './types';
-import { ASM_SOURCE } from './asm-project';
+import { ASM_SOURCE, importsOf } from './asm-project';
 import { asmBlockBytes, asmBlockText, asmLabel, assemblerSources, type AsmBlockKind, type AsmBlockRequest } from './asm-blocks';
 import { analyze, render, verify } from './spaces';
 import { createProject } from './project';
@@ -550,6 +550,36 @@ function sourceOf(info: AsmImportInfo, pick: AsmImportPick, file: { path: string
       return source({ kind: 'data', bytes, at }, file, info.kind === 'prg' ? 'a program' : 'data');
     }
   }
+}
+
+/* ---- the sources made put in the program ---- */
+
+/** What puts `sources` (paths in the project) in the program: an `#import` (Kick Assembler) or `.include` (64tass) line
+ *  for each the main file does not import yet, its path from the main file's folder. The lines go at the main file's
+ *  end, where its code is done (64tass: before its `.end`): at its top a source's bytes would go before the BASIC line.
+ *  `offset` is where `insert` goes in `text`; `out` is the text with it. */
+export function asmImportInMain(text: string, main: string, sources: readonly string[], lang: ScriptLang): { lines: string[]; offset: number; insert: string; out: string } {
+  const tass = langIs(lang) === '64tass', at = folderOf(main);
+  const have = new Set(importsOf(main, text, new Set(sources)).map(p => p.toLowerCase()));
+  const lines = [...new Set(sources)].filter(p => p !== main && ASM_SOURCE.test(p) && !have.has(p.toLowerCase()))
+    .map(p => (tass ? `.include "${relTo(at, p)}"` : `#import "${relTo(at, p)}"`));
+  if (!lines.length) return { lines, offset: text.length, insert: '', out: text };
+  const rows = text.split('\n');
+  // 64tass: before an .end (what comes after it is not assembled)
+  const end = tass ? rows.findIndex(r => /^\s*\.end\b/i.test(r)) : -1;
+  let offset: number, before: string;
+  if (end >= 0) {
+    offset = rows.slice(0, end).reduce((n, r) => n + r.length + 1, 0);
+    before = end > 0 && rows[end - 1].trim() ? '\n' : '';
+    const insert = `${before}${lines.join('\n')}\n`;
+    return { lines, offset, insert, out: text.slice(0, offset) + insert + text.slice(offset) };
+  }
+  // at the end: after a line of its own (an empty one between it and the code)
+  const nl = /\r\n/.test(text) ? '\r\n' : '\n', last = text.replace(/\r?\n$/, '').split(/\r?\n/).pop() ?? '';
+  offset = text.length;
+  before = (text && !/\n$/.test(text) ? nl : '') + (last.trim() ? nl : '');
+  const insert = `${before}${lines.join(nl)}${nl}`;
+  return { lines, offset, insert, out: text + insert };
 }
 
 /* ---- a program disassembled ---- */

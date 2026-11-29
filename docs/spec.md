@@ -4362,8 +4362,13 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   mapp: var fil efter sitt slag (samma mappar som släppta filer, källorna bredvid huvudfilen), projektets mapp eller en
   av dess mappar. Inget skrivs över (`-2`, `-3` …); en fil som redan ligger i projektets mapp används där den är.
   Rutan visar bilden, det den blir (bilden, sprites, tecknen), filerna som skrivs och början av källan; *Import*
-  skriver dem (`assembler:write`), visar den första källan och säger i en toast hur programmet tar in den (`#import`
-  eller `.include`). **Prövat** (`asm-import.test.ts`): Exportens format tillbaka, VICE:s, ACME:s och 64tass format,
+  skriver dem (`assembler:write`) och visar den första källan. **Källorna läggs i programmet** (2026-11-29): *Put the
+  sources in the program* (förbockad, när importen skriver källor) lägger en `#import "x.asm"` (64tass `.include`) per
+  källa sist i huvudfilen (`asmImportInMain`: vägen från huvudfilens mapp; i 64tass före en `.end`; de huvudfilen redan
+  importerar hoppas över) — sist, där koden är slut: överst skulle en källas bytes hamna före BASIC-raden. De kopierade
+  källorna och de som gjorts för att ladda det importerade räknas, inte ett disassemblerat program (ett eget program).
+  Raderna läggs in i huvudfilens editor som ett steg att ångra och skrivs som när man skriver; toasten säger vilka.
+  Utan rutan säger toasten hur programmet tar in en källa. **Prövat** (`asm-import.test.ts`): Exportens format tillbaka, VICE:s, ACME:s och 64tass format,
   avbildernas filer, de gjorda källorna i båda språken assemblerade av Mimirs kontroll till filernas bytes, bilder
   ritade tillbaka pixel för pixel, ett program disassemblerat som assembleras till samma bytes.
 - **Export to a disk image** (2026-11-29). Knappen med disken i FILES-raden (och *Export to a disk image…* i mappens

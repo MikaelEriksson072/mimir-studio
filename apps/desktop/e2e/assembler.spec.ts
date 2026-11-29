@@ -2006,7 +2006,7 @@ test('Import in an Assembler project: a PNG made sprites with a source that load
   });
   writeFileSync(join(src, 'ship.png'), Buffer.from(png, 'base64'));
   writeFileSync(join(src, 'game.vs'), 'al C:0810 .start\nal C:c000 .irq\n');
-  writeFileSync(join(src, 'table.txt'), 'c000  01 02 03 04\n');
+  writeFileSync(join(src, 'table.txt'), 'c100  01 02 03 04\n');
   writeFileSync(join(src, 'raster-demo.prg'), readFileSync(join(repoDir, 'fixtures/prg/raster-demo.prg')));
 
   const dialog = page.getByRole('dialog', { name: 'Import' });
@@ -2025,7 +2025,7 @@ test('Import in an Assembler project: a PNG made sprites with a source that load
   expect(filters[1]).toMatchObject({ name: expect.stringMatching(/^Sources/), extensions: expect.arrayContaining(['asm', 's', 'inc']) });
   expect(filters[filters.length - 1]).toEqual({ name: 'All files', extensions: ['*'] });
   await expect(row('game.vs')).toContainText('2 labels');
-  await expect(row('table.txt')).toContainText('a hex dump, 4 bytes for $c000-$c003');
+  await expect(row('table.txt')).toContainText('a hex dump, 4 bytes for $c100-$c103');
   await expect(row('raster-demo.prg')).toContainText('a program, $0801');
 
   // the PNG: sprites (its size says so), with a source that loads them, drawn in the dialog
@@ -2054,10 +2054,14 @@ test('Import in an Assembler project: a PNG made sprites with a source that load
   await detail.getByRole('radiogroup', { name: 'A source' }).getByLabel('One that loads the file (.import binary)').check();
   await expect(detail.getByLabel('Address')).toHaveValue('$c000');
   await expect(detail.getByLabel('The source')).toContainText('* = $c000 "SPRITE"');
+  // the sources made put in the program, an #import each at the end of main.asm (not the disassembled program's)
+  const inMain = dialog.getByRole('checkbox', { name: /^Put the 4 sources in the program: #import lines at the end of main\.asm/ });
+  await expect(inMain).toBeChecked();
+  await expect(dialog).toContainText('(ship.asm, game.asm, table.asm, SPRITE.asm; those it imports already are left out)');
   await shot(page, '38-asm-import-disk');
   await dialog.getByRole('button', { name: /^Import \d+ files$/ }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(toast(page, /^Imported \d+ files into the project; #import "ship.asm" in main.asm puts ship.asm in the program/)).toBeVisible();
+  await expect(toast(page, /^Imported \d+ files into the project; main\.asm imports them at its end: #import "ship\.asm", #import "game\.asm", #import "table\.asm", #import "SPRITE\.asm"/)).toBeVisible();
 
   // what is in the folder
   const spr = readFileSync(join(dir, 'sprites', 'ship.spr'));
@@ -2069,11 +2073,13 @@ test('Import in an Assembler project: a PNG made sprites with a source that load
   expect(consts).toContain('.label irq');
   expect(consts).toMatch(/\/\/ \.label start += \$0810 +\(the program has start already\)/);
   expect([...readFileSync(join(dir, 'data', 'table.bin'))]).toEqual([1, 2, 3, 4]);
-  expect(readFileSync(join(dir, 'table.asm'), 'utf8')).toContain('* = $c000 "table"');
+  expect(readFileSync(join(dir, 'table.asm'), 'utf8')).toContain('* = $c100 "table"');
   expect(readdirSync(join(dir, 'raster-demo')).some(f => /\.asm$/.test(f))).toBe(true);
   expect(existsSync(join(dir, 'data', 'RASTER DEMO.prg'))).toBe(false);
   expect(readFileSync(join(dir, 'SPRITE.asm'), 'utf8')).toContain('.import binary "data/SPRITE.prg", 2');
-  expect(readFileSync(join(dir, 'main.asm'), 'utf8')).toBe('BasicUpstart2(start)\nstart:\n  rts\n');
+  // main.asm imports them at its end (written as typing is), and the program with them assembles
+  await expect.poll(() => readFileSync(join(dir, 'main.asm'), 'utf8')).toBe('BasicUpstart2(start)\nstart:\n  rts\n\n#import "ship.asm"\n#import "game.asm"\n#import "table.asm"\n#import "SPRITE.asm"\n');
+  await expect(page.locator('.scr-check')).toContainText('Ready');
   // the first source made is shown; the list has the new files
   await expect(tree(page).getByRole('treeitem', { name: 'ship.asm' })).toBeVisible();
   await expect.poll(() => editorText(page)).toContain('// @block sprite');

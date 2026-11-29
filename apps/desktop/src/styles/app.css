@@ -2550,6 +2550,7 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .asm-import .ai-preview { margin: 0; padding: 8px 10px; background: var(--editor); border: 1px solid var(--line); border-radius: 6px; max-height: 220px; overflow: auto; white-space: pre; }
 .asm-import .ai-into { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .asm-import .ai-into select { max-width: 360px; }
+.asm-import .ai-inmain { align-items: flex-start; line-height: 1.45; }
 /* Export to a disk image in the Assembler (AsmDiskExport.tsx): the disk, then a row per file in the order they go on */
 .asm-disk.modal { width: min(900px, 95vw); }
 .asm-disk .modal-body { display: flex; flex-direction: column; gap: 10px; max-height: 80vh; overflow: auto; }

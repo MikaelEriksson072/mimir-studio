@@ -12,7 +12,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } 
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
 import { AsmC64, asmBlockMarks, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLinesRange, asmProgram, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type AsmProgram, type AsmProjectInfo, type C64Key, type Roms, type VicScreen } from '@mimir/core';
 import type { ScriptAssemblerData, ScriptAssemblerRequest, ScriptDebugRequest } from '@mimir/core';
-import { ASM_SOURCE, ASM_TEXT, asmAddrOf, asmDiskImage, asmArgLibdirs, asmDropPath, asmCallSite, asmEndText, asmLineAt, asmMachine, checkAsm, dataFiles, endedWell, h4, LANG_TITLE, mainFile, splitArgs, splitLabel, type Addr, type AsmCheck, type ScriptLang, type ScriptMachine } from '@mimir/core';
+import { ASM_SOURCE, ASM_TEXT, asmAddrOf, asmDiskImage, asmImportInMain, asmArgLibdirs, asmDropPath, asmCallSite, asmEndText, asmLineAt, asmMachine, checkAsm, dataFiles, endedWell, h4, LANG_TITLE, mainFile, splitArgs, splitLabel, type Addr, type AsmCheck, type ScriptLang, type ScriptMachine } from '@mimir/core';
 import type { AsmChangeRequest, AsmEntry, AsmFolder, AsmStartInfo, BuildResult, GitVersion } from '../../shared/ipc';
 import { projectFileName, projectNameProblem } from '../../shared/projects';
 import type { MenuItem } from '../lib/types';
@@ -1651,12 +1651,35 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     if (!made.length) return;
     await relist();
     if (r.main && made.includes(r.main)) onInfo('Main file', { main: r.main });
+    // the sources made put in the program: an #import (64tass: .include) line each at the main file's end, in its
+    // editor as one step to undo, written as typing is
+    const include = r.main ? [] : r.include.filter(p => made.includes(p));
+    let added: string[] = [];
+    if (main && include.length) {
+      const m = models.current[main], monaco = monacoRef.current;
+      const now = m && !m.isDisposed() ? m.getValue() : textsRef.current[main];
+      if (now != null) {
+        const w = asmImportInMain(now, main, include, lang);
+        added = w.lines;
+        if (added.length) {
+          if (m && !m.isDisposed() && monaco) {
+            const at = m.getPositionAt(w.offset);
+            applying.current = true;
+            m.pushStackElement(); m.pushEditOperations([], [{ range: new monaco.Range(at.lineNumber, at.column, at.lineNumber, at.column), text: w.insert }], () => null); m.pushStackElement();
+            applying.current = false;
+            setTexts(t => ({ ...t, [main]: m.getValue() }));
+          } else setTexts(t => ({ ...t, [main]: w.out }));
+          schedule(main);
+        }
+      }
+    }
     if (r.open && made.includes(r.open)) openFile(r.open, { keep: ASM_SOURCE.test(r.open) });
-    // a source made, not the main file: how the program takes it in
-    const src = made.find(p => ASM_SOURCE.test(p) && p !== r.main && p !== main);
+    // a source made that the main file does not import: how the program takes it in
+    const src = made.find(p => ASM_SOURCE.test(p) && p !== r.main && p !== main && !include.includes(p));
     const from = (main ?? '').includes('/') ? main!.slice(0, main!.lastIndexOf('/') + 1) : '';
     const rel = src && (!from || src.startsWith(from)) ? src.slice(from.length) : src;
-    const how = src && !r.main ? `; ${lang === '64tass' ? `.include "${rel}"` : `#import "${rel}"`} in ${main ?? 'the main file'} puts ${rel} in the program` : '';
+    const how = added.length ? `; ${main} imports ${added.length === 1 ? 'it' : 'them'} at its end: ${added.join(', ')}`
+      : src && !r.main ? `; ${lang === '64tass' ? `.include "${rel}"` : `#import "${rel}"`} in ${main ?? 'the main file'} puts ${rel} in the program` : '';
     toast(`Imported ${made.length === 1 ? made[0] : `${made.length} files`} into the project${r.main && made.includes(r.main) ? `, ${r.main} the main file` : ''}${how}${r.notes.length ? `. ${r.notes.slice(0, 2).join('. ')}` : ''}`, r.notes.some(n => /does not assemble|unpacked nothing/.test(n)) ? 'warn' : 'ok');
   };
 

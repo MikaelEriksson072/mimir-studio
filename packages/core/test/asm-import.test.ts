@@ -3,7 +3,7 @@
  * graphics, the sources made to load what is imported, and a program disassembled. */
 import { describe, expect, it } from 'vitest';
 import {
-  asmImportChoices, asmImportDefault, asmImportImageFiles, asmImportInfo, asmImportPlan, asmImportProgram, asmImportProgramFiles,
+  asmImportChoices, asmImportDefault, asmImportImageFiles, asmImportInfo, asmImportInMain, asmImportPlan, asmImportProgram, asmImportProgramFiles,
   parseImportBasic, parseImportBytes, parseImportC, parseImportHex, parseImportLabels, type AsmImportContext, type AsmImportFile, type AsmImportItem, type AsmImportPick,
 } from '../src/asm-import';
 import { asmExportBasic, asmExportC, asmExportHex, asmExportSymbols, asmExportViceLabels, type AsmExportSource } from '../src/asm-export';
@@ -316,5 +316,33 @@ describe('C64 pictures, sprites and charsets', () => {
     expect(plan(item('readme.md', enc('# hi'))).files.map(f => f.path)).toEqual(['readme.md']);
     expect(plan(item('table.bin', Uint8Array.of(1, 2))).files.map(f => f.path)).toEqual(['data/table.bin']);
     expect(plan(item('lib.asm', enc('nop')), {}, ctx('kickass', { main: 'src/main.asm' })).files.map(f => f.path)).toEqual(['src/lib.asm']);
+  });
+});
+
+describe('the sources made put in the program', () => {
+  it('an #import at the end of the main file for each it does not import yet, from its folder', () => {
+    const main = 'BasicUpstart2(start)\n#import "lib/macros.asm"\nstart:  rts\n';
+    const r = asmImportInMain(main, 'main.asm', ['ship.asm', 'lib/macros.asm', 'data/table.asm', 'main.asm', 'data/table.bin'], 'kickass');
+    expect(r.lines).toEqual(['#import "ship.asm"', '#import "data/table.asm"']);
+    expect(r.out).toBe(`${main}\n#import "ship.asm"\n#import "data/table.asm"\n`);
+    expect(r.out.slice(0, r.offset) + r.insert + r.out.slice(r.offset + r.insert.length)).toBe(r.out);
+    // from a main file in a folder; a text without a last newline; nothing new: nothing
+    expect(asmImportInMain('rts', 'src/main.asm', ['ship.asm'], 'kickass').out).toBe('rts\n\n#import "../ship.asm"\n');
+    expect(asmImportInMain(r.out, 'main.asm', ['ship.asm'], 'kickass')).toMatchObject({ lines: [], insert: '' });
+    expect(asmImportInMain('rts\r\n', 'main.asm', ['a.asm'], 'kickass').out).toBe('rts\r\n\r\n#import "a.asm"\r\n');
+  });
+  it('64tass: .include, before an .end', () => {
+    const r = asmImportInMain('* = $c000\n rts\n.end\nnot assembled\n', 'main.asm', ['ship.asm'], '64tass');
+    expect(r.out).toBe('* = $c000\n rts\n\n.include "ship.asm"\n.end\nnot assembled\n');
+    expect(asmImportInMain('nop\n', 'main.asm', ['a.asm'], '64tass').out).toBe('nop\n\n.include "a.asm"\n');
+  });
+  it('the program then has what was imported', () => {
+    for (const lang of ['kickass', '64tass'] as const) {
+      const o = plan(item('demo.prg', PROG), { src: 'load', at: 0xc000 }, ctx(lang));
+      const m = asmImportInMain('* = $1000\n rts\n', 'main.asm', o.files.map(f => f.path), lang);
+      const c = checkAsm({ ...vfsOf(o.files), 'main.asm': m.out }, 'main.asm', lang);
+      expect(c.problems).toEqual([]);
+      expect([...c.asm.mem.subarray(0xc000, 0xc000 + 18)]).toEqual([...PROG.subarray(2)]);
+    }
   });
 });

@@ -6,7 +6,7 @@
  * that loads it, or that has its bytes as .byte lines in its place. Core asm-import.ts reads and plans them. */
 import { useEffect, useMemo, useState } from 'react';
 import {
-  ASM_IMPORT_PICTURES, asmImportChoices, asmImportDefault, asmImportImageFiles, asmImportInfo, asmImportPlan, asmImportProgramFiles, h4, isDiskImage, notPacked,
+  ASM_IMPORT_PICTURES, ASM_SOURCE, asmImportChoices, asmImportDefault, asmImportImageFiles, asmImportInfo, asmImportPlan, asmImportProgramFiles, h4, isDiskImage, notPacked,
   pictureData, rgbCharset, rgbPicture, rgbSprites, type AsmImportContext, type AsmImportedProgram, type AsmImportFile, type AsmImportInfo, type AsmImportItem,
   type AsmImportOut, type AsmImportPick, type AsmImportSrc, type LibraryColors, type LibraryItem, type Rgba, type ScriptLang,
 } from '@mimir/core';
@@ -21,7 +21,8 @@ import { Modal } from './Modal';
 const kr = typeof window !== 'undefined' ? window.kr : undefined;
 
 /** what Import writes: the files, the one to show, the source made the main file, and what was said of them */
-export interface AsmImportResult { files: AsmImportFile[]; open: string | null; main: string | null; notes: string[] }
+/** (`include`: the sources to put in the program, an #import or .include line each at the end of the main file) */
+export interface AsmImportResult { files: AsmImportFile[]; open: string | null; main: string | null; notes: string[]; include: string[] }
 
 export interface AsmImportProps {
   lang: ScriptLang;
@@ -169,6 +170,14 @@ export function AsmImport(p: AsmImportProps) {
   const count = planned.reduce((n, o) => n + o.files.length, 0);
   const busy = [...plans.values()].includes('busy');
   const ready = !busy && count > 0;
+  /** the sources the import writes that the main file can import: copied ones and those made to load what is imported
+   *  (a disassembled program is a program of its own: its sources are not put in this one) */
+  const sources = rows.flatMap(r => {
+    const o = plans.get(r.id);
+    return r.pick.as === 'source' || !o || typeof o !== 'object' ? [] : o.files.filter(f => f.text != null && ASM_SOURCE.test(f.path) && f.path !== p.main).map(f => f.path);
+  });
+  const [inMain, setInMain] = useState(true);
+  const tass = p.lang === '64tass';
   const go = () => {
     if (!ready) return;
     const files: AsmImportFile[] = [], notes: string[] = [];
@@ -181,7 +190,7 @@ export function AsmImport(p: AsmImportProps) {
       if (r.pick.as === 'source' && r.main) main = o.open;
       if (o.note) notes.push(`${r.item.name}: ${o.note}`);
     }
-    p.onImport({ files, open, main, notes });
+    p.onImport({ files, open, main, notes, include: inMain && p.main && !main ? sources : [] });
   };
 
   const cur = sel != null ? byId.get(sel) ?? null : null;
@@ -216,6 +225,11 @@ export function AsmImport(p: AsmImportProps) {
           </div>
           : <p className="muted small ai-empty">Choose files to import: each is read for what it is, and you choose what it becomes in the project.</p>}
         {cur && listed(cur) && <Detail row={cur} plan={plans.get(cur.id)} prog={progs.get(progKey(cur, p.lang))} lang={p.lang} set={f => set(cur.id, f)} />}
+        {p.main && sources.length > 0 && <label className="check ai-inmain">
+          <input type="checkbox" checked={inMain} onChange={e => setInMain(e.target.checked)} />
+          <span>Put {sources.length === 1 ? 'the source' : `the ${sources.length} sources`} in the program: <span className="mono">{tass ? '.include' : '#import'}</span> {sources.length === 1 ? 'a line' : 'lines'} at the end of <span className="mono">{p.main}</span>
+            <small className="muted"> ({sources.map(s => s.replace(/^.*\//, '')).join(', ')}; those it imports already are left out)</small></span>
+        </label>}
       </div>
       <div className="modal-foot">
         <label className="ai-into small"><span className="muted">Into</span>

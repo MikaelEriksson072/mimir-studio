@@ -113,7 +113,7 @@ export { asmCode, asmLineCycles, asmLinesRange } from './asm-cycles';
 export { asmNameRefs, asmNames, asmRenameProblem, type AsmNameAt } from './asm-names';
 export { ASM_EXPORT_FORMATS, asmDataAt, asmExport, asmExportData, asmExportFile, asmExportKinds, asmExportProgram, asmExportRange, asmOneSource, asmOneSourceSame, BASIC_AREA, exportName, joinedParts, type AsmExportFormat, type AsmExportKind, type AsmExportPart, type AsmExportSource } from './asm-export';
 export {
-  ASM_IMPORT_PICTURES, asmImportChoices, asmImportDefault, asmImportImageFiles, asmImportInfo, asmImportPlan, asmImportProgram, asmImportProgramFiles, importNumber, parseImportBasic, parseImportBytes, parseImportC, parseImportHex, parseImportLabels,
+  ASM_IMPORT_PICTURES, asmImportChoices, asmImportDefault, asmImportImageFiles, asmImportInfo, asmImportInMain, asmImportPlan, asmImportProgram, asmImportProgramFiles, importNumber, parseImportBasic, parseImportBytes, parseImportC, parseImportHex, parseImportLabels,
   type AsmImageFile, type AsmImportAs, type AsmImportChoice, type AsmImportContext, type AsmImportedProgram, type AsmImportFile, type AsmImportInfo, type AsmImportItem, type AsmImportKind, type AsmImportOut, type AsmImportPick, type AsmImportSrc,
 } from './asm-import';
 export { ASM_DISK_INFO, asmDiskBlocks, asmDiskBytes, asmDiskDefaults, asmDiskImage, asmDiskName, asmDiskNameProblem, type AsmDiskFile, type AsmDiskHow, type AsmDiskType } from './asm-disk';
