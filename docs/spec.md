@@ -4362,6 +4362,23 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   eller `.include`). **Prövat** (`asm-import.test.ts`): Exportens format tillbaka, VICE:s, ACME:s och 64tass format,
   avbildernas filer, de gjorda källorna i båda språken assemblerade av Mimirs kontroll till filernas bytes, bilder
   ritade tillbaka pixel för pixel, ett program disassemblerat som assembleras till samma bytes.
+- **Export to a disk image** (2026-11-29). Knappen med disken i FILES-raden (och *Export to a disk image…* i mappens
+  meny och paletten, *Put on a disk image…* i en fils högerklicksmeny: den filen förbockad) öppnar rutan *Export to a
+  disk image*: programmet källorna gör och vilka av projektets filer som helst på en **D64** (en 1541:s, 664 block) eller
+  en **D81** (en 1581:s, 3160 block), med diskens namn och ID. Varje fil har en rad: bockas den för hamnar den efter dem
+  som redan är med (listans topp är disken i den ordning filerna valdes; pilarna flyttar dem), med **namnet** disken
+  listar den med (versaler, högst 16 tecken, inte `" * ? = , :` eller `@ # $` först, inte en annan fils, `asmDiskName`,
+  `asmDiskNameProblem`), **typen** (PRG, SEQ, USR) och **dess bytes** (`asmDiskDefaults`, `asmDiskBytes`): ett program,
+  en bild eller en `.64c` som de är (de har sin laddadress), en `.sid`:s musik utan huvud vid sin adress, en text eller
+  källa som den är (SEQ), annan data efter adressen programmet har den på när källorna laddar den där
+  (`asmDataAt`), annars som den är (SEQ) eller efter en adress som skrivs in. Källorna och texterna listas när det
+  bockas för. Rutan säger blocken som används och är lediga, eller vad som inte går (ett namn två gånger, en full
+  disk). Programmet byggs med projektets assembler (som Run) när disken görs; den hamnar i `out/<huvudfil>.d64` (eller
+  `.d81`) i projektet eller där spardialogen säger, och *Start it in VICE* startar den (VICE autostartar den första
+  filen; en D81 tar VICE med en 1581). `asmDiskImage` (`asm-disk.ts`) gör avbilden med `DiskEdit`, som c1541 gör den.
+  **Prövat** (`asm-disk.test.ts`, `asm-disk.integration.test.ts`): c1541 listar avbilden (D64 och D81) och läser
+  tillbaka filerna; i riktiga VICE (huvudlöst, debug-cartridgen) startar diskens program och LOADar den andra filen
+  genom 1541:an och 1581:an till `$c000` och hittar dess bytes där (en disk med andra bytes säger det).
 - **Delad editor** (2026-11-28). *Split* i verktygsraden (eller Ctrl+\, den tangent Windows kallar VK_OEM_5 som Monaco
   och VS Code tar den: på ett svenskt tangentbord Ctrl+§, och titlarna säger det; tangenten till höger om Ä är Monacos
   Ctrl+/, kommentera rad) öppnar en andra editor bredvid den första, på samma fil på samma ställe, så att man skriver på

@@ -2406,7 +2406,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   /** the bookmark whose note the list shows, and the one the editor is open on (`id` null: a new one) */
   const [asmBmSel, setAsmBmSel] = useState<string | null>(null);
   const [asmBmEdit, setAsmBmEdit] = useState<{ id: string | null; file: string; line: number; end: number | null } | null>(null);
-  const asmAsk2 = (what: 'bmAdd' | 'bmGo' | 'bmJump' | 'line' | 'codeLib' | 'dropImport', o?: { id?: string; dir?: 1 | -1; at?: string; line?: number; end?: number | null; libKind?: CodeLibKind; libInto?: string }) => { setUi({ tab: 'asm' }); useAsmLink.getState().request(what, o); };
+  const asmAsk2 = (what: 'bmAdd' | 'bmGo' | 'bmJump' | 'line' | 'codeLib' | 'dropImport' | 'disk', o?: { id?: string; dir?: 1 | -1; at?: string; line?: number; end?: number | null; libKind?: CodeLibKind; libInto?: string }) => { setUi({ tab: 'asm' }); useAsmLink.getState().request(what, o); };
   /* ---- the macro and code libraries (spec 10.8): the view, the dialog, an item put in the source ---- */
   const codeLibEditing = useCodeLib(s => s.editing);
   const codeLibExporting = useCodeLib(s => s.exporting);
@@ -4593,6 +4593,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     { id: 'asm-debug', label: 'Debug the program a step at a time (the Assembler tab: Runs in memory only or the whole C64)', run: () => { setUi({ tab: 'asm' }); asmAsk('debug'); } },
     { id: 'asm-pack', label: `Pack with ${project.pack?.packer === 'exomizer' ? 'Exomizer' : 'Brokkr'}: build the main file with ${asmTool2} and pack it as the Pack view says`, run: () => { setUi({ activity: 'pack', sidePanel: true }); void runPack(); } },
     { id: 'asm-release', label: 'Release: make the build into a disk image, a tape image, a cartridge or a PRG, packed or not, and start it in VICE…', run: () => setAsmRelease(true) },
+    { id: 'asm-disk', label: 'Export to a disk image: the program and any of the project\'s files on a D64 or D81, each with its name and type…', run: () => asmAsk2('disk') },
     { id: 'asm-scripts', label: 'Write build.bat and build.sh beside the main file (they build it and start it in VICE outside Mimir)', run: () => void asmScripts() },
     { id: 'bookmark', label: 'Add or edit the bookmark on the caret\'s line in the Assembler… (a selection of lines: on them)', key: 'Ctrl+F2', run: () => asmAsk2('bmAdd') },
     { id: 'bookmarks', label: 'Show bookmarks (notes on lines of the sources)', key: 'Ctrl+B', run: () => showBookmarks() },

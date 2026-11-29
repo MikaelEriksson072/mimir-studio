@@ -2056,3 +2056,96 @@ test('Import in an Assembler project: a PNG made sprites with a source that load
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(dialog).toHaveCount(0);
 });
+
+/** a D64's files as its directory lists them: name, type and bytes (its sectors' chains followed) */
+const d64Files = (img: Buffer) => {
+  const off = (t: number, s: number) => { let n = 0; for (let k = 1; k < t; k++) n += k <= 17 ? 21 : k <= 24 ? 19 : k <= 30 ? 18 : 17; return (n + s) * 256; };
+  const out: { name: string; type: string; bytes: number[] }[] = [];
+  for (let t = 18, s = 1; t; ) {
+    const o = off(t, s);
+    for (let e = 0; e < 8; e++) {
+      const p = o + e * 32, kind = img[p + 2];
+      if (!(kind & 0x80)) continue;
+      const name = String.fromCharCode(...img.subarray(p + 5, p + 21)).replace(/\xa0+$/, '');
+      const bytes: number[] = [];
+      for (let ft = img[p + 3], fs = img[p + 4]; ft; ) {
+        const q = off(ft, fs), nt = img[q], ns = img[q + 1];
+        bytes.push(...img.subarray(q + 2, nt ? q + 256 : q + ns + 1));
+        ft = nt; fs = ns;
+      }
+      out.push({ name, type: ['DEL', 'SEQ', 'PRG', 'USR', 'REL'][kind & 7], bytes });
+    }
+    [t, s] = [img[o], img[o + 1]];
+  }
+  return out;
+};
+
+test('Export to a disk image in an Assembler project: the program built, a data file after the address the program has it at, another after one typed in, a .sid\'s music, in the order chosen, with their names', async ({ workDir: work, page, app }) => {
+  const kickJar = (await page.evaluate(() => (window as unknown as { kr: { getSettings(): Promise<{ kickJar: string }> } }).kr.getSettings())).kickJar;
+  test.skip(!kickJar || !existsSync(kickJar), 'KickAss.jar is not installed here');
+  const dir = join(work, 'diskexp');
+  mkdirSync(join(dir, 'data'), { recursive: true });
+  mkdirSync(join(dir, 'music'));
+  writeFileSync(join(dir, 'main.asm'), 'BasicUpstart2(start)\nstart:\n  rts\n* = $3000 "table"\n  .import binary "data/table.bin"\n');
+  writeFileSync(join(dir, 'data', 'table.bin'), Buffer.from([9, 8, 7, 6, 5]));
+  const level = Buffer.from(Array.from({ length: 300 }, (_, i) => i & 0xff));
+  writeFileSync(join(dir, 'data', 'level.bin'), level);
+  writeFileSync(join(dir, 'music', 'tune.sid'), psid(0x1000, [0x60, 0x60, 0x60, 0x60], 'Tune'));
+  writeFileSync(join(dir, 'readme.txt'), 'hello\n');
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+
+  const dialog = page.getByRole('dialog', { name: 'Export to a disk image' });
+  await page.getByRole('button', { name: 'Export to a disk image…' }).click();
+  await expect(dialog.getByLabel('Disk name')).toHaveValue('MAIN');
+  await expect(dialog.getByLabel('On the disk: the program')).toBeChecked();
+  await expect(dialog.getByLabel('Name of the program')).toHaveValue('MAIN');
+  // the sources and texts are listed only when asked
+  await expect(dialog.getByRole('listitem', { name: 'readme.txt' })).toHaveCount(0);
+  // the table where the program has it, the level after an address typed in, the tune's music at its address
+  await dialog.getByLabel('On the disk: data/table.bin').check();
+  await expect(dialog.getByLabel('Bytes of data/table.bin')).toHaveValue('load');
+  await expect(dialog.getByLabel('Load address of data/table.bin')).toHaveValue('$3000');
+  await dialog.getByLabel('On the disk: data/level.bin').check();
+  await expect(dialog.getByLabel('Type of data/level.bin')).toHaveValue('SEQ');
+  await dialog.getByLabel('Bytes of data/level.bin').selectOption('load');
+  await dialog.getByLabel('Load address of data/level.bin').fill('$c000');
+  await dialog.getByLabel('Type of data/level.bin').selectOption('PRG');
+  await dialog.getByLabel('Name of data/level.bin').fill('level 1');
+  await dialog.getByLabel('On the disk: music/tune.sid').check();
+  await expect(dialog.getByLabel('Bytes of music/tune.sid')).toHaveValue('music');
+  // (the tune before the level)
+  await dialog.getByRole('button', { name: 'Up: music/tune.sid' }).click();
+  // a name twice is said
+  await dialog.getByLabel('Name of music/tune.sid').fill('TABLE');
+  await expect(dialog.getByRole('status')).toContainText('another file has that name');
+  await expect(dialog.getByRole('button', { name: 'Make the disk' })).toBeDisabled();
+  await dialog.getByLabel('Name of music/tune.sid').fill('TUNE');
+  await expect(dialog.getByRole('status')).toContainText(/^4 files, \d+ blocks: \d+ of 664 blocks free/);
+  await shot(page, '39-asm-disk');
+  await dialog.getByRole('button', { name: 'Make the disk' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(toast(page, 'Made out/main.d64: 4 files (MAIN, TABLE, TUNE, LEVEL 1)')).toBeVisible();
+
+  // the disk: the program as KickAss.jar built it first, then the others in their order
+  const files = d64Files(readFileSync(join(dir, 'out', 'main.d64')));
+  expect(files.map(f => [f.name, f.type])).toEqual([['MAIN', 'PRG'], ['TABLE', 'PRG'], ['TUNE', 'PRG'], ['LEVEL 1', 'PRG']]);
+  expect(files[0].bytes).toEqual([...readFileSync(join(dir, 'out', 'main.prg'))]);
+  expect(files[1].bytes).toEqual([0x00, 0x30, 9, 8, 7, 6, 5]);
+  expect(files[2].bytes).toEqual([0x00, 0x10, 0x60, 0x60, 0x60, 0x60]);
+  expect(files[3].bytes).toEqual([0x00, 0xc0, ...level]);
+  await tree(page).getByRole('treeitem', { name: 'out' }).click();
+  await expect(tree(page).getByRole('treeitem', { name: 'main.d64' })).toBeVisible();
+
+  // a file's menu: Put on a disk image…, that file ticked with the program
+  await tree(page).getByRole('treeitem', { name: 'data' }).click();
+  await tree(page).getByRole('treeitem', { name: 'level.bin' }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Put on a disk image…' }).click();
+  await expect(dialog.getByLabel('On the disk: data/level.bin')).toBeChecked();
+  await expect(dialog.getByLabel('On the disk: the program')).toBeChecked();
+  await expect(dialog.getByLabel('On the disk: data/table.bin')).not.toBeChecked();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0);
+});

@@ -12,7 +12,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } 
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
 import { AsmC64, asmBlockMarks, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLinesRange, asmProgram, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type AsmProgram, type AsmProjectInfo, type C64Key, type Roms, type VicScreen } from '@mimir/core';
 import type { ScriptAssemblerData, ScriptAssemblerRequest, ScriptDebugRequest } from '@mimir/core';
-import { ASM_SOURCE, ASM_TEXT, asmAddrOf, asmArgLibdirs, asmDropPath, asmCallSite, asmEndText, asmLineAt, asmMachine, checkAsm, dataFiles, endedWell, h4, LANG_TITLE, mainFile, splitArgs, splitLabel, type Addr, type AsmCheck, type ScriptLang, type ScriptMachine } from '@mimir/core';
+import { ASM_SOURCE, ASM_TEXT, asmAddrOf, asmDiskImage, asmArgLibdirs, asmDropPath, asmCallSite, asmEndText, asmLineAt, asmMachine, checkAsm, dataFiles, endedWell, h4, LANG_TITLE, mainFile, splitArgs, splitLabel, type Addr, type AsmCheck, type ScriptLang, type ScriptMachine } from '@mimir/core';
 import type { AsmChangeRequest, AsmEntry, AsmFolder, AsmStartInfo, BuildResult, GitVersion } from '../../shared/ipc';
 import { projectFileName, projectNameProblem } from '../../shared/projects';
 import type { MenuItem } from '../lib/types';
@@ -30,6 +30,7 @@ import { AsmOutput, type AsmBuild, type AsmBuildProblem, type AsmCycles, type As
 import { AsmBlockDialog, type AsmBlockInsert } from './AsmBlockDialog';
 import { AsmExportModal, type AsmExportWhat } from './AsmExport';
 import { AsmImport, type AsmImportResult } from './AsmImport';
+import { AsmDiskExport, type AsmDiskChoice } from './AsmDiskExport';
 import { Modal } from './Modal';
 import type { LibraryRef } from '../store/library';
 import { codeLibAllMacros, codeLibCall, codeLibMacroAt, codeLibMacros, codeLibProjectFile, codeLibSignature, codeLibTake, definesMacro, isBookmarkColor, kickToTass, type AsmBlockKind, type AsmBookmark, type CodeLibKind } from '@mimir/core';
@@ -1008,6 +1009,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       { label: 'New folder…', icon: 'folder', run: () => newIn(folderOf(e), 'folder') },
       { label: e ? 'Import here…' : 'Import…', icon: 'import', run: () => openImport(e ? folderOf(e) : null) },
       ...(e && !e.dir ? [{ label: 'Export…', icon: 'download' as const, run: () => openExport(e.path, 'file') }] : []),
+      { label: e && !e.dir ? 'Put on a disk image…' : 'Export to a disk image…', icon: 'disk', run: () => openDisk(e && !e.dir ? e.path : null) },
       ...(e ? [{ sep: true } as const, { label: 'Rename…', key: 'F2', icon: 'pencil' as const, run: () => setEdit({ kind: 'rename', path: e.path }) },
         { label: 'Delete', key: 'Del', icon: 'trash' as const, run: () => void remove(e) }] : []),
       { sep: true },
@@ -1019,6 +1021,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   const folderMenu = (x: number, y: number) => onMenu(x, y, [
     { header: folder.name },
     { label: 'Import…', icon: 'import', run: () => openImport(null) },
+    { label: 'Export to a disk image…', icon: 'disk', run: () => openDisk(null) },
     { label: 'Show in folder', icon: 'folder', run: () => void kr?.assemblerReveal({ dir }) },
     { label: 'Read the files again', icon: 'refresh', run: () => void relist() },
   ]);
@@ -1408,7 +1411,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       if (end && e && monaco) requestAnimationFrame(() => requestAnimationFrame(() => { const m = e.getModel(); if (m && pathOfUri(m.uri) === ask.at) e.setSelection(new monaco.Range(ask.line!, 1, Math.min(end, m.getLineCount()), m.getLineMaxColumn(Math.min(end, m.getLineCount())))); }));
       return;
     }
-    if (ask.what === 'run') void run(); else if (ask.what === 'build') void doBuild(false); else if (ask.what === 'block') askBlock(ask.kind, ask.lib); else if (ask.what === 'debugger') void runInDebugger(); else if (ask.what === 'write') { if (ask.changes) void writeBytes(ask.changes); } else if (ask.what === 'drop') { if (ask.files) void dropFiles(ask.files, ask.at ?? null); } else if (ask.what === 'log') { if (ask.text) setBuild(b => (b ? { ...b, log: `${b.log}\n\n${ask.text}` } : b)); ui.set({ outTab: 'build', outFolded: false }); } else void startDebug();
+    if (ask.what === 'run') void run(); else if (ask.what === 'build') void doBuild(false); else if (ask.what === 'block') askBlock(ask.kind, ask.lib); else if (ask.what === 'debugger') void runInDebugger(); else if (ask.what === 'write') { if (ask.changes) void writeBytes(ask.changes); } else if (ask.what === 'drop') { if (ask.files) void dropFiles(ask.files, ask.at ?? null); } else if (ask.what === 'log') { if (ask.text) setBuild(b => (b ? { ...b, log: `${b.log}\n\n${ask.text}` } : b)); ui.set({ outTab: 'build', outFolded: false }); } else if (ask.what === 'disk') openDisk(null); else void startDebug();
   }, [ask]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { useAsmLink.getState().set({ building: !!build?.running }); }, [build?.running]);
   useEffect(() => { useAsmLink.getState().set({ main }); }, [main]);
@@ -1655,6 +1658,52 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     const rel = src && (!from || src.startsWith(from)) ? src.slice(from.length) : src;
     const how = src && !r.main ? `; ${lang === '64tass' ? `.include "${rel}"` : `#import "${rel}"`} in ${main ?? 'the main file'} puts ${rel} in the program` : '';
     toast(`Imported ${made.length === 1 ? made[0] : `${made.length} files`} into the project${r.main && made.includes(r.main) ? `, ${r.main} the main file` : ''}${how}${r.notes.length ? `. ${r.notes.slice(0, 2).join('. ')}` : ''}`, r.notes.some(n => /does not assemble|unpacked nothing/.test(n)) ? 'warn' : 'ok');
+  };
+
+  /* ---- Export to a disk image: the program and the project's files on a D64 or D81 (AsmDiskExport) ---- */
+  const [diskAsk, setDiskAsk] = useState<{ start: string | null } | null>(null);
+  const [diskBusy, setDiskBusy] = useState<string | null>(null);
+  const openDisk = (start: string | null) => { if (kr && main) setDiskAsk({ start }); else if (!main) toast('There is no source to build: + makes one', 'warn'); };
+  /** a file's bytes for the disk: a source's as the editor has it, data as the check read it, else from the folder */
+  const diskRead = async (path: string): Promise<Uint8Array | null> => {
+    if (path in textsRef.current) return new TextEncoder().encode(textsRef.current[path]);
+    const b = bins[path];
+    if (b instanceof Uint8Array) return b;
+    try { return (await kr!.assemblerRead({ dir, path, as: 'bytes' })).bytes ?? null; } catch { return null; }
+  };
+  const makeDisk = async (c: AsmDiskChoice) => {
+    if (!kr || !main) return;
+    let files = c.files;
+    // the program as the project's assembler builds it (what Run builds)
+    if (files.some(f => !f.path)) {
+      setDiskBusy(`Building ${main} with ${tool}…`);
+      let b: Awaited<ReturnType<typeof doBuild>> = null;
+      try { b = await doBuild(true); } finally { setDiskBusy(null); }
+      if (!b) return;
+      files = files.map(f => (f.path ? f : { ...f, bytes: b!.prg }));
+    }
+    const img = asmDiskImage(c.kind, c.name, c.id, files.map(f => ({ name: f.name, type: f.type, bytes: f.bytes! })));
+    if ('problem' in img) { toast(`The disk was not made: ${img.problem}`, 'err'); return; }
+    const stem = main.replace(/^.*\//, '').replace(/\.[^.]*$/, '') || 'program';
+    const what = `${files.length} file${files.length === 1 ? '' : 's'} (${files.map(f => f.name).slice(0, 4).join(', ')}${files.length > 4 ? ', …' : ''}), ${img.used} block${img.used === 1 ? '' : 's'}, ${img.free} free`;
+    let full: string;
+    if (c.where === 'out') {
+      const path = `${main.includes('/') ? `${main.slice(0, main.lastIndexOf('/'))}/` : ''}out/${stem}.${c.kind}`;
+      try { await kr.assemblerWrite({ dir, path, bytes: img.bytes }); } catch (e) { toast(`The disk was not written: ${errorText(e)}`, 'err'); return; }
+      await relist();
+      full = `${dir.replace(/[\\/]+$/, '')}\\${path.replace(/\//g, '\\')}`;
+      toast(`Made ${path}: ${what}`, 'ok');
+    } else {
+      let r: { path: string } | null = null;
+      try { r = await kr.saveFile({ name: `${stem}.${c.kind}`, bytes: img.bytes, title: 'Export to a disk image' }); } catch (e) { toast(`The disk was not saved: ${errorText(e)}`, 'err'); return; }
+      if (!r) return;
+      full = r.path;
+      toast(`Exported ${r.path}: ${what}`, 'ok');
+    }
+    setDiskAsk(null);
+    if (!c.run) return;
+    try { await kr.run({ prgPath: full }); toast(`VICE started ${fileName(full)}: it autostarts ${files[0].name}`, 'ok'); }
+    catch (e) { toast(`VICE did not start: ${errorText(e)} (Settings → Toolchain)`, 'err'); }
   };
 
   /* ---- Insert block: sprites, a charset, a bitmap, a screen, music or data, in the source where the caret is ---- */
@@ -2061,6 +2110,8 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
             <button className="icon-btn" onClick={() => newIn(shown ? parentOf(shown) : '', 'folder')} aria-label="New folder" title="New folder"><Icon name="folder" size={14} /></button>
             <button className="icon-btn" onClick={() => openImport(null)} aria-label="Import…"
               title="Import files: programs (as they are, raw, .byte lines or disassembled), pictures (PNG, Koala …) made bitmaps, sprites or charsets, SIDs, labels as constants, bytes as text; the files on a D64, G64, D81, TAP or T64"><Icon name="import" size={14} /></button>
+            <button className="icon-btn" onClick={() => openDisk(null)} aria-label="Export to a disk image…"
+              title="Export to a disk image: the program and any of the project's files on a D64 or D81, in the order you choose, each with its name and type (PRG, SEQ, USR)"><Icon name="disk" size={14} /></button>
             <button className="icon-btn" onClick={() => openExport(shown, 'program')} aria-label="Export…"
               title="Export the program, an address range or the chosen file: raw bytes (.bin), a PRG, .byte lines or one source (.asm), VICE labels, symbols, a C array, BASIC DATA lines, a hex dump or a listing"><Icon name="download" size={14} /></button>
             <button className="icon-btn" onClick={() => ui.set({ listFolded: true })} aria-label="Fold the file list" title="Fold the list in to a strip: the editor gets its room"><Icon name="side-hide" size={15} /></button>
@@ -2206,6 +2257,8 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       </div>
       {exporting && main && <AsmExportModal check={check} main={main} lang={lang} file={exporting.file} fileBytes={exporting.bytes} vfs={exportVfs} args={args} start={exporting.start}
         onSave={(n, b) => void saveExport(n, b)} onClose={() => setExporting(null)} />}
+      {diskAsk && main && <AsmDiskExport main={main} check={check} entries={folder.entries} read={diskRead} start={diskAsk.start} busy={diskBusy}
+        onMake={c => void makeDisk(c)} onClose={() => setDiskAsk(null)} />}
       {importAsk && <AsmImport lang={lang} dir={dir} paths={new Set(folder.entries.map(e => e.path))} folders={folder.entries.filter(e => e.dir).map(e => e.path)} main={main} names={new Set(check?.names.keys() ?? [])}
         folder={importAsk.folder} onImport={r => void importFiles(r)} onClose={() => setImportAsk(null)} />}
       {blockAsk && <AsmBlockDialog lang={lang} dir={dir} source={blockAsk.path} paths={paths} names={new Set(check?.names.keys() ?? [])} kind={blockAsk.kind} lib={blockAsk.lib}

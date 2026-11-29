@@ -75,6 +75,8 @@ const SAVE_KINDS: Record<string, string> = {
   png: 'PNG image', asm: 'Assembler source',
   // (the Assembler's Export, spec 10.7)
   vs: 'VICE labels', sym: 'Symbols', h: 'C header', bas: 'BASIC program as text', txt: 'Text', lst: 'Listing',
+  // (its Export to a disk image)
+  d64: 'Disk image (1541)', d81: 'Disk image (1581)',
 };
 
 /** the open dialog of Insert block (the Assembler, spec 10.7) for each kind of block: what it is, its files */
