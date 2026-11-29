@@ -3,7 +3,7 @@
  * Graphics, Memory, the inspector and the Explorer, show it); the window asks it to show an address's line in the
  * sources, to run or build, and to write what is not written yet before the window closes or the project does. */
 import { create } from 'zustand';
-import type { ScriptAssemblerData, ScriptAssemblerRequest, Addr, AnalysisResult, AsmBlockKind, AsmByteChange, AsmC64Note, AsmCheck, AsmProgram, CodeLibBuilt, CodeLibKind, ScriptLang } from '@mimir/core';
+import type { ScriptAssemblerData, ScriptAssemblerRequest, ScriptDebugRequest, Addr, AnalysisResult, AsmBlockKind, AsmByteChange, AsmC64Note, AsmCheck, AsmProgram, CodeLibBuilt, CodeLibKind, ScriptLang } from '@mimir/core';
 import type { LibraryRef } from './library';
 
 /** what the window asks the Assembler tab for; `block`: Insert block, of a kind or with a library item; `log`: `text`
@@ -13,11 +13,12 @@ import type { LibraryRef } from './library';
  *  `line` a file's `line` shown (to `end`, selected) while a bookmark is edited; the macro and code libraries' (10.8):
  *  `codeLib` the dialog for a new item of the lines selected (`libKind` its library, `libInto` a collection it goes in),
  *  `insert` an item put in the source; `script`: what a JavaScript script asked of the Assembler (files written and
- *  removed, the main file, a build or a run: `text` is the script's name) */
+ *  removed, the main file, a build or a run: `text` is the script's name) and of its debugger (`debug`: its breakpoints
+ *  set, its Debug started) */
 export interface AsmAsk {
   what: 'run' | 'build' | 'debug' | 'debugger' | 'block' | 'log' | 'write' | 'drop' | 'bmAdd' | 'bmGo' | 'bmJump' | 'line' | 'codeLib' | 'insert' | 'dropImport' | 'script'; n: number;
   kind?: AsmBlockKind; lib?: LibraryRef; text?: string; changes?: AsmByteChange[]; files?: AsmDropped[]; at?: string | null;
-  id?: string; dir?: 1 | -1; line?: number; end?: number | null; libKind?: CodeLibKind; libInto?: string; insert?: AsmInsert; script?: ScriptAssemblerRequest;
+  id?: string; dir?: 1 | -1; line?: number; end?: number | null; libKind?: CodeLibKind; libInto?: string; insert?: AsmInsert; script?: ScriptAssemblerRequest; debug?: ScriptDebugRequest;
 }
 /** an item of the macro or code library put in the source shown, where the caret is: `call` a macro's call (`text` a
  *  snippet: its parameters places to type in), else its lines at the caret's line (`block`: a macro's definition, an
@@ -84,7 +85,7 @@ interface AsmLinkState {
   /** the main file built (what is not written yet is written first); null: it was not (the tab said why) */
   buildPrg: () => Promise<AsmBuilt | null>;
   set: (p: Partial<Omit<AsmLinkState, 'set' | 'reset' | 'request' | 'showAddr'>>) => void;
-  request: (what: AsmAsk['what'], o?: Pick<AsmAsk, 'kind' | 'lib' | 'text' | 'changes' | 'files' | 'at' | 'id' | 'dir' | 'line' | 'end' | 'libKind' | 'libInto' | 'insert' | 'script'>) => void;
+  request: (what: AsmAsk['what'], o?: Pick<AsmAsk, 'kind' | 'lib' | 'text' | 'changes' | 'files' | 'at' | 'id' | 'dir' | 'line' | 'end' | 'libKind' | 'libInto' | 'insert' | 'script' | 'debug'>) => void;
   showAddr: (addr: Addr) => void;
   /** the project closed: nothing is kept */
   reset: () => void;

@@ -10,7 +10,7 @@
  * The tab row stays when the output is folded down; each tab says what it holds (a count, a mark), and the last run's
  * end is at the right of the row. */
 import { useEffect, useMemo, useState } from 'react';
-import { assemblerRequestText, cartridgeRequestText, tapeRequestText, diskRequestText, scriptsRequestText, BLOCK_PAD_FORM, LANG_TITLE, SCRIPT_KEYS, endedWell as ranWell, paramValueOk, scriptParams, scriptStopAt, setScriptParams, type ScriptParam, byteLines, disassembleBytes, filePad, h2, h4, initEmpty, monitorChar, padData, padName, padNow, padStart, padWithFile, patchEnd, rangeText, SCRIPT_FLAGS, SCRIPT_P, scriptEndText, exportRequestText, buildRequestText, sidRequestText, libraryRequestText, scriptPlace, tidyInit, type Addr, type BlockKind, type Patch, type ScriptCheck, type ScriptEnv, type ScriptInit, type ScriptPad, type ScriptPadSource, type ScriptProblem, type ScriptZpInit, type UserScript } from '@mimir/core';
+import { assemblerRequestText, debugRequestText, cartridgeRequestText, tapeRequestText, diskRequestText, scriptsRequestText, BLOCK_PAD_FORM, LANG_TITLE, SCRIPT_KEYS, endedWell as ranWell, paramValueOk, scriptParams, scriptStopAt, setScriptParams, type ScriptParam, byteLines, disassembleBytes, filePad, h2, h4, initEmpty, monitorChar, padData, padName, padNow, padStart, padWithFile, patchEnd, rangeText, SCRIPT_FLAGS, SCRIPT_P, scriptEndText, exportRequestText, buildRequestText, sidRequestText, libraryRequestText, scriptPlace, tidyInit, type Addr, type BlockKind, type Patch, type ScriptCheck, type ScriptEnv, type ScriptInit, type ScriptPad, type ScriptPadSource, type ScriptProblem, type ScriptZpInit, type UserScript } from '@mimir/core';
 import type { MenuItem } from '../lib/types';
 import { PadCompare, PadEditor } from './PadTools';
 import { FileToPad, type ScriptFileChoice } from './ScriptFiles';
@@ -421,6 +421,13 @@ function RunPane({ script, kept, stale, onEdit, onMenu, onToProject, onSave, onG
           {assemblerRequestText(run.assembler).map((t, i) => <li key={i}><Icon name={!kept.sourced ? 'shield' : 'check'} size={12} className={!kept.sourced ? undefined : 'scr-tab-ok'} />{t}</li>)}
         </ul>
         {!kept.sourced && <p className="small muted">Safe mode: the project's files are as they were. Switch safe mode off and run it again.</p>}
+      </div> : null}
+      {run.debug && ranWell(run.end) ? <div className="scr-wrote scr-acted">
+        <h5 className="scr-group-h" title="What the script asked of the Assembler's debugger with debug.setBreakpoints, addBreakpoint, removeBreakpoint and debug.open(): done when the run has ended well. In safe mode nothing is done">{!kept.sourced ? 'Would ask the Assembler\'s debugger' : 'In the Assembler\'s debugger'}</h5>
+        <ul className="scr-acted-list" aria-label={!kept.sourced ? 'What the run would ask the Assembler\'s debugger' : 'What the run asked the Assembler\'s debugger'}>
+          {debugRequestText(run.debug).map((t, i) => <li key={i}><Icon name={!kept.sourced ? 'shield' : 'check'} size={12} className={!kept.sourced ? undefined : 'scr-tab-ok'} />{t}</li>)}
+        </ul>
+        {!kept.sourced && <p className="small muted">Safe mode: the Assembler's breakpoints are as they were, and its Debug is not started. Switch safe mode off and run it again.</p>}
       </div> : null}
       {run.cartridge && ranWell(run.end) ? <div className="scr-wrote scr-acted">
         <h5 className="scr-group-h" title="The cartridge image a cartridge's run() asked for: started in VICE when the run has ended well. In safe mode nothing is started">{kept.safe ? 'Would start in VICE' : 'Started in VICE'}</h5>

@@ -527,6 +527,9 @@ export interface ScriptRun {
   /** what a JavaScript script asked of the Assembler project (script-assembler.ts): files written and removed, the main
    *  file set, a build or a run: done by the Assembler when the run has ended well; safe mode only says so */
   assembler?: import('./script-assembler').ScriptAssemblerRequest;
+  /** what a JavaScript script asked of the Assembler's debugger (script-debug.ts): its breakpoints set, its Debug
+   *  started: done by the Assembler when the run has ended well; safe mode only says so */
+  debug?: import('./script-debug').ScriptDebugRequest;
   /** the run was a JavaScript script's: it has no RTS of its own, and its instructions are those of the program's code it called */
   js?: boolean;
   actions?: ScriptAction[];

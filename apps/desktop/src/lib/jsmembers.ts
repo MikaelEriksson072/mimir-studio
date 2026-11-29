@@ -14,6 +14,7 @@ export type JsType = 'disk' | 'diskFile' | 'cpu' | 'regs' | 'file' | 'bytes' | '
   | 'snapshot' | 'snapCpu' | 'snapPort' | 'snapCia' | 'snapSid' | 'snapVic' | 'snapSprite' | 'snapSprites' | 'snapDrive' | 'snapVia' | 'snapModule' | 'snapModules'
   | 'scripts' | 'scriptOne' | 'scriptList' | 'scriptSetting' | 'scriptSettings' | 'scriptPads' | 'scriptTemplate' | 'scriptTemplates'
   | 'tapes' | 'tapeImage' | 'tapeEntry' | 'tapeEntries'
+  | 'debug' | 'dbgSession' | 'dbgStop'
   | 'assembler' | 'asmChecked' | 'asmFileRow' | 'asmFileRows' | 'asmProblem' | 'asmProblems' | 'asmCycles'
   | 'cartridges' | 'cartImage' | 'cartChip' | 'cartChips' | 'cartLayout' | 'cartLayouts' | 'cartStart'
   | 'disks' | 'diskImage' | 'diskEntry' | 'diskEntries'
@@ -69,6 +70,27 @@ export const JS_MEMBERS: Readonly<Record<JsType, readonly JsMember[]>> = {
   libItems: LIST, blockList: LIST, structFields: LIST, customTypes: LIST, snapSprites: LIST, snapModules: LIST,
   tapeEntries: LIST, cartChips: LIST, cartLayouts: LIST,
   asmFileRows: LIST, asmProblems: LIST,
+  debug: [
+    m('start', 'start(where, { at, a, x, y, p, c, breakpoints, limit }): a session that steps code in the script\'s memory: where is an address or a name, a check (assembler.check(), assembler.assemble(text)), or nothing in an Assembler project (its program, with the Assembler\'s breakpoints)', true),
+    m('assembler', 'true in an Assembler project: its own debugger is there to ask'), m('breakpoints', 'the Assembler\'s breakpoints: { file, line }'), m('machine', 'where the Assembler\'s Debug runs: "memory" or "c64"'),
+    m('setBreakpoints', 'setBreakpoints([{ file, line }]): the Assembler\'s breakpoints, all of them, when the run has ended well', true),
+    m('addBreakpoint', 'addBreakpoint(file, line): one more of the Assembler\'s breakpoints', true), m('removeBreakpoint', 'removeBreakpoint(file, line): one taken away', true), m('clearBreakpoints', 'clearBreakpoints(file): all of them (a file\'s) taken away', true),
+    m('open', 'open({ go, machine }): start the Assembler\'s Debug when the run has ended well (go: run to the first breakpoint; machine: "memory" or "c64")', true),
+  ],
+  dbgSession: [
+    m('pc', 'the program counter (set too: an address or a name)'), m('a', 'A (set too)'), m('x', 'X (set too)'), m('y', 'Y (set too)'), m('sp', 'the stack pointer (set too)'), m('p', 'the status register (set too)'),
+    m('flags', 'the flags: { n, v, b, d, i, z, c }'), m('cycles', 'the cycles it has run'), m('instructions', 'the instructions it has run'), m('entry', 'where it started'),
+    m('ended', 'how the code ended: "rts", "brk", "jam", or null while it goes on'), m('stopped', 'why it stopped last: { why, pc, line, where, … }'),
+    m('line', 'the line of the source at the PC: { file, line }, or null'), m('where', 'the PC in words: its address, its label, its line'), m('next', 'the instruction at the PC'),
+    m('step', 'step(n): run one instruction (or n); gives why it stopped', true), m('over', 'over(): one instruction, a call (JSR) with all it calls', true), m('out', 'out(): on until the routine it is in returns', true),
+    m('run', 'run(max): on until a breakpoint, a watch or its end (or max instructions)', true), m('runTo', 'runTo(address) or runTo(file, line): on until the PC is there', true),
+    m('breakAt', 'breakAt(address) or breakAt(file, line), with { when: s => …, once }: a breakpoint; gives its id', true), m('watch', 'watch(address, length): stop when a byte there is written with another value; gives its id', true),
+    m('remove', 'remove(id or address): a breakpoint or a watch taken away', true), m('clear', 'clear(): all of them taken away', true), m('breakpoints', 'its breakpoints: { id, address, file, line, once, hits, conditional }'), m('watches', 'its watches: { id, address, length, hits }'),
+    m('peek', 'peek(address): a byte of the memory it runs in', true), m('get', 'get(address, length): bytes of it', true), m('poke', 'poke(address, value or bytes): set them', true),
+    m('stack', 'stack(): the stack from its top down to the stack pointer: { addr, value }', true), m('calls', 'calls(): the calls it is in, the outermost first: { from, to, returnsTo, line, name }', true),
+    m('code', 'code(address, count): instructions disassembled, a line each (at the PC when no address is given)', true), m('history', 'history(count): the addresses of the last instructions run', true),
+  ],
+  dbgStop: [m('why', '"step", "reached", "breakpoint", "watch", "ended" or "limit"'), m('pc', 'where it stopped'), m('line', 'the line there: { file, line }, or null'), m('where', 'the place in words'), m('ended', 'how the code ended (when it did)'), m('id', 'the breakpoint\'s or the watch\'s id'), m('hits', 'how many times the breakpoint has stopped it'), m('address', 'the byte written (a watch)'), m('value', 'what was written'), m('old', 'what was there'), m('by', 'the instruction that wrote it')],
   assembler: [
     m('open', 'true in an Assembler project (the project\'s things here are null or empty outside one; assemble() works in any)'),
     m('name', 'the project\'s name'), m('lang', 'its assembler: "kickass" or "64tass"'), m('main', 'its main file, which Run and Build build'), m('args', 'the arguments the build gives the assembler'),
@@ -578,6 +600,7 @@ export function jsTypeOf(expr: string, source: string, depth = 0): JsType | null
   if (e === 'tapes') return 'tapes';
   if (e === 'cartridges') return 'cartridges';
   if (e === 'assembler') return 'assembler';
+  if (e === 'debug' && !/\b(?:const|let|var)\s+debug\b/.test(source)) return 'debug';
   if (e === 'loaders') return 'loaders';
   if (e === 'screen' && !/\b(?:const|let|var)\s+screen\b/.test(source)) return 'screen';
   if (/^[A-Za-z_$][\w$]*$/.test(e)) {
@@ -614,6 +637,8 @@ export function jsTypeOf(expr: string, source: string, depth = 0): JsType | null
     if (on === 'scripts') return name === 'find' ? 'scriptOne' : null;
     if (on === 'disks') return name === 'create' || name === 'open' ? 'diskImage' : null;
     if (on === 'tapes') return name === 'create' || name === 'open' ? 'tapeImage' : null;
+    if (on === 'debug') return name === 'start' ? 'dbgSession' : null;
+    if (on === 'dbgSession') return name === 'step' || name === 'over' || name === 'out' || name === 'run' || name === 'runTo' ? 'dbgStop' : name === 'get' ? 'bytes' : name === 'code' ? 'texts' : name === 'stack' || name === 'calls' || name === 'history' ? 'list' : null;
     if (on === 'assembler') return name === 'check' || name === 'assemble' ? 'asmChecked' : name === 'read' || name === 'blockText' || name === 'template' || name === 'rename' || name === 'write' ? 'text' : name === 'lines' ? 'texts' : name === 'bytes' ? 'bytes' : null;
     if (on === 'asmChecked') return name === 'get' || name === 'lineBytes' || name === 'release' ? 'bytes' : name === 'cycles' ? 'asmCycles' : name === 'nameAt' ? 'text' : null;
     if (on === 'cartridges') return name === 'create' || name === 'open' || name === 'fromProgram' ? 'cartImage' : name === 'layout' ? 'cartLayout' : name === 'cbm80' ? 'bytes' : null;
@@ -650,6 +675,9 @@ export function jsTypeOf(expr: string, source: string, depth = 0): JsType | null
   if (on === 'library') return name === 'items' || name === 'sids' || name === 'sprites' || name === 'chars' || name === 'bitmaps' ? 'libItems' : name === 'requests' ? 'texts' : name === 'folder' ? 'text' : null;
   if (on === 'libItem') return name === 'bytes' || name === 'bitmap' || name === 'screen' || name === 'colorRam' ? 'bytes' : name === 'tune' ? 'sidFile' : name === 'from' ? 'libFrom' : name === 'colors' ? 'libColors' : name === 'name' || name === 'file' || name === 'kind' || name === 'hash' ? 'text' : null;
   if (on === 'tapes') return name === 'mounted' ? 'tapeImage' : name === 'kinds' ? 'texts' : null;
+  if (on === 'debug') return name === 'breakpoints' ? 'list' : name === 'machine' ? 'text' : null;
+  if (on === 'dbgSession') return name === 'stopped' ? 'dbgStop' : name === 'where' || name === 'next' || name === 'ended' ? 'text' : name === 'breakpoints' || name === 'watches' ? 'list' : null;
+  if (on === 'dbgStop') return name === 'why' || name === 'where' || name === 'ended' ? 'text' : null;
   if (on === 'assembler') return name === 'files' ? 'asmFileRows' : name === 'sources' || name === 'outside' || name === 'changes' || name === 'langs' || name === 'blockKinds' || name === 'args' ? 'texts' : name === 'name' || name === 'lang' || name === 'main' || name === 'selectedText' ? 'text' : name === 'marks' ? 'list' : null;
   if (on === 'asmChecked') return name === 'problems' || name === 'warnings' ? 'asmProblems' : name === 'prg' || name === 'memory' ? 'bytes' : name === 'prints' || name === 'files' || name === 'cpus' || name === 'missing' ? 'texts' : name === 'ranges' || name === 'outputs' || name === 'exports' ? 'list' : name === 'lang' || name === 'main' || name === 'entryFrom' ? 'text' : null;
   if (on === 'asmFileRow') return name === 'path' || name === 'kind' ? 'text' : null;

@@ -193,6 +193,7 @@ mimir-studio/
 │  ├─ src/asm-c64check.ts          Assemblern: C64-kontrollerna av programmet (VIC-bank, tecken-ROM, I/O, ROM) (10.7)
 │  ├─ src/code-library.ts          makro- och kodbiblioteken: filformatet, makrona i en kod, kod gjord till makro, anropen, bokstavsgrupperna, sökningen (10.8)
 │  ├─ src/script-templates.ts      skriptmallarna: dekryptering och kryptering som spelen gör (10.3)
+│  ├─ src/script-debug.ts          en debugger för ett JavaScript-skript: `debug` (en session som stegar kod i skriptets minne, brytpunkter, bevakningar; Assemblerns egna brytpunkter och Debug) (10.3)
 │  ├─ src/script-assembler.ts      Assemblern för ett JavaScript-skript: `assembler` (ett Assembler-projekts källor lästa och ändrade, programmet kontrollerat, egen källa assemblerad) (10.3, 10.7)
 │  ├─ src/script-cartridges.ts     cartridge-avbilder för ett JavaScript-skript: `cartridges` (skapa och ändra .crt, standardstrukturer som mallar, spara, starta i VICE) (10.3)
 │  ├─ src/script-tapes.ts          bandavbilder för ett JavaScript-skript: `tapes` (skapa och ändra TAP och T64, spara, lägga i datasetten) (10.3)
@@ -3128,6 +3129,11 @@ $06, $08` i `.asm`-filen efter en körning.
     `sizeComment` skriver programmets storlek som kommentar på huvudfilens första rad (Assemblern tar ändringen när
     körningen slutat väl). I ett annat projekt assembleras en egen rutin på `routineAt`, läggs i skriptets minne och
     anropas.
+  - *Step through code* (`debug_trace`, 2026-11-29): kod startad med skriptets debugger (`startAt`: en adress eller en
+    etikett; tomt i ett Assembler-projekt: projektets program), körd till `breakAt` och sedan stegad `steps`
+    instruktioner (`stepOver`: ett anrop som ett steg): varje instruktion skrivs med register och flaggor efter den och
+    källans rad; `watchAt` säger när en byte skrivs; `openDebug` sätter en brytpunkt där spårningen började och startar
+    Assemblerns egen Debug när körningen slutat.
   - *Show a screen* (`screen_show`, 2026-11-23): 1000 skärmkoder i programmet (`screenAt`) visade på C64-skärmen som
     C64:an visar dem, med färgerna från `colorsAt` (annars `textColor`), programmets eget teckenset (`charsetAt`) eller
     ROM:ens (`lowerCase`), och ram- och bakgrundsfärg.
@@ -3138,6 +3144,34 @@ $06, $08` i `.asm`-filen efter en körning.
   Varje mall börjar med en kommentar som säger vad den gör och har sina inställningar som `const`-rader med
   kommentar. I JavaScript är **bara `const`-rader vid vänsterkanten inställningar** (en `let` är kodens egen
   variabel). Ett JavaScript-skript får också `files`: programmets filer i minnet, `[{ start, end }]`.
+- **En debugger i ett JavaScript-skript** (`script-debug.ts`, `debugApi`, 2026-11-29): ett skript får `debug`, med
+  vilket det startar kod, stegar den och kör den till brytpunkter, och ber Assemblerns egen debugger om brytpunkter
+  och start.
+  - **En session:** `debug.start(var, { at, a, x, y, p, c, breakpoints, limit })`. `var` är en adress eller ett namn
+    (kod i skriptets minne), en kontroll (`assembler.check()`, `assembler.assemble(text)`: dess bytes läggs i
+    skriptets minne och den startar där en körning av den startar) eller inget i ett Assembler-projekt (projektets
+    program, med Assemblerns brytpunkter satta; `breakpoints: false` utan). Koden körs i skriptets minne som
+    `cpu.call` kör den: startad som av SYS (ett RTS överst slutar den), KERNAL:s och BASIC:s utskriftsrutiner görs på
+    skriptets C64-skärm, och instruktionerna räknas med körningens övriga (`JS_RUN_LIMIT`; `cpu.limit` är det mesta
+    ett `run()` tar). Det koden skriver finns i `mem` och går in i programmet som det ett skript skriver.
+  - Sessionen har `pc`, `a`, `x`, `y`, `sp`, `p` (går alla att sätta), `flags`, `cycles`, `instructions`, `entry`,
+    `ended` (`"rts"`, `"brk"`, `"jam"` eller `null`), `stopped`, `line` (`{ file, line }` när koden har en källa),
+    `where` och `next`. `step(n)`, `over()` (ett JSR med allt det anropar), `out()`, `run(max)`, `runTo(adress)` eller
+    `runTo(fil, rad)` ger varför den stannade: `{ why, pc, line, where, … }` med `why` `"step"`, `"reached"`,
+    `"breakpoint"` (`id`, `hits`), `"watch"` (`id`, `address`, `value`, `old`, `by`), `"ended"` eller `"limit"`.
+  - `breakAt(adress)` eller `breakAt(fil, rad)` med `{ when: s => …, once }` sätter en brytpunkt (stannar innan
+    instruktionen körs; inte på den instruktion ett steg börjar på), `watch(adress, längd)` stannar när en byte där
+    skrivs med ett annat värde; `remove(id | adress)`, `clear()`, `breakpoints`, `watches` (högst `DEBUG_BREAKS`,
+    256). `peek`, `get`, `poke`, `stack()`, `calls()` (anropen den är i: `from`, `to`, `returnsTo`, `line`, `name`),
+    `code(adress, antal)` (disassemblering, programmets och källans namn som mål) och `history(antal)`.
+  - **Assemblerns egen debugger** (i ett Assembler-projekt; `debug.assembler` säger om det är ett):
+    `debug.breakpoints` (`{ file, line }`), `debug.machine`, `setBreakpoints(lista)`, `addBreakpoint(fil, rad)`,
+    `removeBreakpoint(fil, rad)`, `clearBreakpoints(fil)` och `debug.open({ go, machine })`. Det blir
+    `ScriptRun.debug` (`ScriptDebugRequest`) och görs av Assembler-fliken när körningen slutat väl (`debugAsked`, med
+    samma `asmlink`-fråga som `assembler`: filerna först): brytpunkterna sätts i marginalen och i `useAssembler`,
+    maskinen väljs, och Debug startas (`go`: kört till första brytpunkten). I safe mode visar *Last run* *Would ask
+    the Assembler's debugger*, annars *In the Assembler's debugger*. Bara JavaScript; sessionen kör Mimirs 6510 i
+    minnet, inte hela C64:an (den har `sindri.c64`).
 - **Assemblern i ett JavaScript-skript** (`script-assembler.ts`, `assemblerApi`, 2026-11-29): ett skript får
   `assembler`, med vilket det läser och ändrar ett Assembler-projekts källor (10.7), kontrollerar programmet de ger
   med Mimirs egen assembler och assemblerar en egen källa. `assembler.open` säger om projektet är ett

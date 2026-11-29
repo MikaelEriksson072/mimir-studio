@@ -76,6 +76,11 @@ export function assemblerRequestText(r: ScriptAssemblerRequest): string[] {
 }
 
 const LANGS: readonly ScriptLang[] = ['kickass', '64tass'];
+/** the check behind what a script holds as one (assembler.check(), assemble()): the debugger takes its lines from it */
+const CHECKS = new WeakMap<object, AsmCheck>();
+export const scriptCheckOf = (v: unknown): AsmCheck | null => (v && typeof v === 'object' ? CHECKS.get(v) ?? null : null);
+/** the project's check as the script has it now (null: no Assembler project, or no main file) */
+export const ASSEMBLER_PROJECT_CHECK = Symbol('projectCheck');
 const same = (a: string | Uint8Array | undefined, b: string | Uint8Array | undefined): boolean =>
   typeof a === 'string' || typeof b === 'string' ? a === b : !!a && !!b && a.length === b.length && a.every((v, i) => v === b[i]);
 
@@ -200,6 +205,7 @@ export function assemblerApi(data: ScriptAssemblerData | null, ctx: { addr: (whe
       load() { let n = 0; for (let a = 0; a < 0x10000; a++) if (c.asm.written[a]) { ctx.mem[a] = c.asm.mem[a]; n++; } return n; },
       toString: () => (c.ok ? `${o.main}: ${c.bytes} bytes${start != null ? ` at $${h4(start)}-$${h4((end ?? 1) - 1)}` : ''}${c.entry != null ? `, starts at $${h4(c.entry)}` : ''}` : `${o.main}: ${c.problems.length} problem${c.problems.length === 1 ? '' : 's'}: ${c.problems[0] ? prob(c.problems[0]).text : ''}`),
     };
+    CHECKS.set(r, c);
     Object.defineProperties(r, {
       prg: { enumerable: true, get: () => (prg ? prg.slice() : null) },
       memory: { enumerable: true, get: () => c.asm.mem.slice() },
@@ -216,6 +222,7 @@ export function assemblerApi(data: ScriptAssemblerData | null, ctx: { addr: (whe
   const sources = () => Object.keys(vfs).filter(p => ASM_SOURCE.test(p) && typeof vfs[p] === 'string').sort();
 
   const api = {
+    [ASSEMBLER_PROJECT_CHECK]: (): AsmCheck | null => (data && main && main in vfs ? projectCheck('debug.start') : null),
     open: !!data, langs: Object.freeze([...LANGS]), blockKinds: Object.freeze([...ASM_BLOCK_KINDS]),
     name: data?.name ?? null, args: Object.freeze([...(data?.args ?? [])]),
     caret: data?.caret ? Object.freeze({ ...data.caret }) : null, selection: data?.selection ? Object.freeze({ ...data.selection }) : null,

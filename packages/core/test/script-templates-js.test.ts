@@ -44,8 +44,8 @@ const run = (t: ScriptTemplate, values: Record<string, string> = {}, extras = {}
 };
 
 describe('the JavaScript templates', () => {
-  it('are twenty-seven, each JavaScript with a comment that says what it does and settings the Settings tab shows', () => {
-    expect(JS_TEMPLATES.map(t => t.name)).toEqual(['xor_js', 'find_text', 'find_bytes', 'jump_table', 'rle_unpack', 'disk_files', 'call_many', 'sindri_unpack', 'sindri_run', 'brokkr_pack', 'loader_files', 'export_own', 'build_packed', 'sid_files', 'sid_notes', 'library_items', 'block_records', 'snapshot_state', 'script_tools', 'disk_make', 'tape_make', 'cart_program', 'cart_make', 'cart_list', 'asm_check', 'screen_show', 'screen_hexdump']);
+  it('are twenty-eight, each JavaScript with a comment that says what it does and settings the Settings tab shows', () => {
+    expect(JS_TEMPLATES.map(t => t.name)).toEqual(['xor_js', 'find_text', 'find_bytes', 'jump_table', 'rle_unpack', 'disk_files', 'call_many', 'sindri_unpack', 'sindri_run', 'brokkr_pack', 'loader_files', 'export_own', 'build_packed', 'sid_files', 'sid_notes', 'library_items', 'block_records', 'snapshot_state', 'script_tools', 'disk_make', 'tape_make', 'cart_program', 'cart_make', 'cart_list', 'asm_check', 'debug_trace', 'screen_show', 'screen_hexdump']);
     for (const t of JS_TEMPLATES) {
       expect(t.code).toBe('js');
       expect(t.source.startsWith(`// ${'='.repeat(76)}\n//  `)).toBe(true);
@@ -336,6 +336,59 @@ describe('the JavaScript template for the library', () => {
     const has = go({ addMusic: 'true' }, lib([{ kind: 'sid', file: 'music.sid', name: 'm', data: a.library![0].bytes }]));
     expect(has.prints!.at(-1)).toBe('music is in the library already: music.sid');
     expect(has.library).toBeUndefined();
+  });
+});
+
+describe('the JavaScript template for the debugger', () => {
+  const MAIN = ['BasicUpstart2(start)', '* = $0810', 'start:', '    ldx #2', 'loop:', '    inc count', '    dex', '    bne loop', '    jsr sub', '    rts', 'sub:', '    lda #$41', '    rts', 'count: .byte 0', ''].join('\n');
+  const asm = { name: 'demo', lang: 'kickass' as const, main: 'main.asm', args: [], files: { 'main.asm': MAIN }, paths: [{ path: 'main.asm', size: MAIN.length }], outside: {}, caret: null, selection: null };
+  const go = (values: Record<string, string> = {}, project = true, bps: { file: string; line: number }[] = []) =>
+    runJs(env, { source: setScriptParams(template('debug_trace').source, { code: 'js' }, values).source, pads: [] }, project ? { assembler: asm, debug: { breakpoints: bps, machine: 'memory' } } : {});
+
+  it('Step through code traces an Assembler project\'s program: each instruction with the registers after it and its line', () => {
+    const r = go();
+    expect(r.error).toBeUndefined();
+    expect(r.prints).toEqual([
+      'Started at $0810 start (main.asm line 4)',
+      '$0810  a2 02     ldx #$02      A $00 X $02 Y $00 SP $fd nvdIzc  main.asm:4',
+      '$0812  ee 1f 08  inc count     A $00 X $02 Y $00 SP $fd nvdIzc  main.asm:6',
+      '$0815  ca        dex           A $00 X $01 Y $00 SP $fd nvdIzc  main.asm:7',
+      '$0816  d0 fa     bne loop      A $00 X $01 Y $00 SP $fd nvdIzc  main.asm:8',
+      '$0812  ee 1f 08  inc count     A $00 X $01 Y $00 SP $fd nvdIzc  main.asm:6',
+      '$0815  ca        dex           A $00 X $00 Y $00 SP $fd nvdIZc  main.asm:7',
+      '$0816  d0 fa     bne loop      A $00 X $00 Y $00 SP $fd nvdIZc  main.asm:8',
+      '$0818  20 1c 08  jsr sub       A $41 X $00 Y $00 SP $fd nvdIzc  main.asm:9',
+      '$081b  60        rts           A $41 X $00 Y $00 SP $ff nvdIzc  main.asm:10',
+      'ended (it returned) at $0000: A $41 X $00 Y $00 SP $ff P $24, 11 instructions, 43 cycles',
+    ]);
+    expect(r.debug).toBeUndefined();
+    // into the call, from a breakpoint, a byte watched; then the Assembler's own Debug asked for
+    const s = go({ breakAt: '"sub"', stepOver: 'false', steps: '2', openDebug: 'true' });
+    expect(s.prints).toEqual([
+      'Started at $0810 start (main.asm line 4)',
+      'Ran to $081c sub (main.asm line 12) after 8 instructions',
+      '  $081c  a9 41     lda #$41      A $41 X $00 Y $00 SP $fb nvdIzc  main.asm:12',
+      '  $081e  60        rts           A $41 X $00 Y $00 SP $fd nvdIzc  main.asm:13',
+      'at $081b (main.asm line 10): A $41 X $00 Y $00 SP $fd P $24, 10 instructions, 37 cycles',
+    ]);
+    expect(s.debug).toEqual({ breakpoints: [{ file: 'main.asm', line: 12 }], open: { go: true } });
+    const w = go({ watchAt: '"count"', steps: '3' });
+    expect(w.prints![2]).toBe('$0812  ee 1f 08  inc count     A $00 X $02 Y $00 SP $fd nvdIzc  main.asm:6  wrote $081f: $00 to $01');
+    // the Assembler's breakpoints are the session's
+    expect(go({ steps: '2' }, true, [{ file: 'main.asm', line: 6 }]).prints![2]).toMatch(/inc count .* main\.asm:6$/);
+  });
+
+  it('in another project it steps the program in memory from an address or a label', () => {
+    const r = go({ startAt: '"double"', steps: '5' }, false);
+    expect(r.error).toBeUndefined();
+    expect(r.prints).toEqual([
+      'Started at $0810 double',
+      '$0810  0a        asl           A $00 X $00 Y $00 SP $fd nvdIZc',
+      '$0811  60        rts           A $00 X $00 Y $00 SP $ff nvdIZc',
+      'ended (it returned) at $0000: A $00 X $00 Y $00 SP $ff P $26, 2 instructions, 8 cycles',
+    ]);
+    expect(go({}, false).error?.msg).toMatch(/^Error: Set startAt to where the code starts/);
+    expect(go({ startAt: '0x0810', openDebug: 'true' }, false).error?.msg).toMatch(/^Error: openDebug is for an Assembler project/);
   });
 });
 

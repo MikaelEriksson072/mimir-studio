@@ -214,6 +214,23 @@ describe('what the blocks\' values have', () => {
   });
 });
 
+describe('what the debugger\'s values have', () => {
+  const names = (before: string, source = '') => jsMembers(before, '', source)?.map(x => x.label);
+  it('debug., a session and why it stopped', () => {
+    expect(names('debug')).toEqual(['start', 'assembler', 'breakpoints', 'machine', 'setBreakpoints', 'addBreakpoint', 'removeBreakpoint', 'clearBreakpoints', 'open']);
+    const src = 'const d = debug.start("start");\nconst s = d.run();\nconst t = d.stopped;\n';
+    expect(names('d', src)).toEqual(['pc', 'a', 'x', 'y', 'sp', 'p', 'flags', 'cycles', 'instructions', 'entry', 'ended', 'stopped', 'line', 'where', 'next', 'step', 'over', 'out', 'run', 'runTo',
+      'breakAt', 'watch', 'remove', 'clear', 'breakpoints', 'watches', 'peek', 'get', 'poke', 'stack', 'calls', 'code', 'history']);
+    expect(names('s', src)).toEqual(['why', 'pc', 'line', 'where', 'ended', 'id', 'hits', 'address', 'value', 'old', 'by']);
+    expect(names('t', src)).toEqual(names('s', src));
+    expect(names('d.step()', src)).toEqual(names('s', src));
+    expect(jsTypeOf('d.code()', src)).toBe('texts');
+    expect(jsTypeOf('d.get(0x0400, 40)', src)).toBe('bytes');
+    // a script's own debug is its own
+    expect(names('debug', 'const debug = true;\n')).not.toEqual(names('debug'));
+  });
+});
+
 describe('what the Assembler\'s values have', () => {
   const names = (before: string, source = '') => jsMembers(before, '', source)?.map(x => x.label);
   it('assembler., a check, a file of the project, a problem and the cycles of lines', () => {

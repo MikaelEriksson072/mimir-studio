@@ -11,7 +11,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
 import { AsmC64, asmBlockMarks, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLinesRange, asmProgram, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type AsmProgram, type AsmProjectInfo, type C64Key, type Roms, type VicScreen } from '@mimir/core';
-import type { ScriptAssemblerData, ScriptAssemblerRequest } from '@mimir/core';
+import type { ScriptAssemblerData, ScriptAssemblerRequest, ScriptDebugRequest } from '@mimir/core';
 import { ASM_SOURCE, ASM_TEXT, asmAddrOf, asmArgLibdirs, asmDropPath, asmCallSite, asmEndText, asmLineAt, asmMachine, checkAsm, dataFiles, endedWell, h4, LANG_TITLE, mainFile, splitArgs, splitLabel, type Addr, type AsmCheck, type ScriptLang, type ScriptMachine } from '@mimir/core';
 import type { AsmChangeRequest, AsmEntry, AsmFolder, AsmStartInfo, BuildResult, GitVersion } from '../../shared/ipc';
 import { projectFileName, projectNameProblem } from '../../shared/projects';
@@ -375,7 +375,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   const flushRef = useRef(writeAll); flushRef.current = writeAll;
   useEffect(() => { useAsmLink.getState().set({ flush: () => flushRef.current(), buildPrg: () => buildRef.current() }); }, []);
   const buildRef = useRef<() => Promise<AsmBuilt | null>>(() => Promise.resolve(null));
-  const thenRef = useRef<{ run: () => Promise<unknown>; build: () => Promise<unknown> }>({ run: () => Promise.resolve(), build: () => Promise.resolve() });
+  const thenRef = useRef<{ run: () => Promise<unknown>; build: () => Promise<unknown>; debug: (go: boolean) => Promise<unknown> }>({ run: () => Promise.resolve(), build: () => Promise.resolve(), debug: () => Promise.resolve() });
   const schedule = (path: string) => {
     clearTimeout(timers.current[path]);
     timers.current[path] = setTimeout(() => void write(path), WRITE_MS);
@@ -1054,7 +1054,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     } finally { building.current = false; }
   };
   buildRef.current = () => doBuild(true);
-  thenRef.current = { run: () => run(), build: () => doBuild(false) };
+  thenRef.current = { run: () => run(), build: () => doBuild(false), debug: go => startDebugRef.current(go) };
   /** the build in Retro Debugger or C64 Debugger (Settings → Toolchain), as Build & Run's Shift+F5 (spec 13.2b): with
    *  the sources (their lines and the bytes each made), the labels and the breakpoints */
   const runInDebugger = async () => {
@@ -1266,6 +1266,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     ui.set({ outTab: 'run', outFolded: false });
     toast(text, ok ? 'ok' : 'warn');
   };
+  const startDebugRef = useRef<(go: boolean) => Promise<unknown>>(() => Promise.resolve());
   const startDebug = async (andGo = false) => {
     if (dbgRef.current || building.current || starting.current) return;
     if (!check) { toast('There is no main file to debug: + makes a source', 'warn'); return; }
@@ -1341,6 +1342,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   };
   const outDbg = () => { const d = dbgRef.current; if (!d || busyRef.current) return; const s0 = d.m.cpu.s; go(x => x.cpu.lastOp === 0x60 && x.cpu.s > s0); };
   /** Continue: on to a breakpoint (the whole C64: in its own time, the screen live); not debugging, Debug and on */
+  startDebugRef.current = go => startDebug(go);
   const contDbg = () => { const d = dbgRef.current; if (!d) void startDebug(true); else go(null, false, d.m instanceof AsmC64); };
   /** stop debugging where it is (`quiet`: leaving; the whole C64's run is kept as the last run, with its screen) */
   const stopDbg = (quiet = false) => {
@@ -1385,7 +1387,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     if (!ask || ask.n === seenAsk.current.ask) return;
     seenAsk.current.ask = ask.n;
     // the bookmarks': the editor for the caret's line, a bookmark's line, the next or previous one, a line shown while one is edited
-    if (ask.what === 'script') { if (ask.script) void scriptAsked(ask.script, ask.text ?? 'script'); return; }
+    if (ask.what === 'script') { void (async () => { if (ask.script) await scriptAsked(ask.script, ask.text ?? 'script'); if (ask.debug) debugAsked(ask.debug, ask.text ?? 'script'); })(); return; }
     if (ask.what === 'bmAdd') { bookmarkHere(); return; }
     if (ask.what === 'bmGo') { if (ask.id) goBookmark(ask.id); return; }
     if (ask.what === 'bmJump') { jumpBookmark(ask.dir ?? 1); return; }
@@ -1439,6 +1441,30 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   useEffect(() => { useAsmLink.getState().set({ scriptData: () => scriptDataRef.current() }); return () => useAsmLink.getState().set({ scriptData: () => null }); }, []);
   /** the files a script wrote and removed, the main file and the assembler it set, the line it asked to see, then its
    *  build or run */
+  /** what a script asked of the debugger: the breakpoints as they are to be (every file's), then Debug started */
+  const debugAsked = (r: ScriptDebugRequest, by: string) => {
+    if (r.breakpoints) {
+      if (dbgRef.current) { toast(`"${by}": stop debugging first: the breakpoints a script sets are for the next Debug`, 'warn'); return; }
+      const want = new Map<string, number[]>();
+      for (const b of r.breakpoints) want.set(b.file, [...(want.get(b.file) ?? []), b.line]);
+      const had = Object.keys(useAssembler.getState().bps).filter(k => k.startsWith(`${dir}|`)).map(k => k.slice(dir.length + 1));
+      let unknown = 0;
+      for (const p of new Set([...had, ...want.keys()])) {
+        const lines = want.get(p) ?? [];
+        if (lines.length && !(p in textsRef.current)) { unknown++; continue; }
+        // (a file open in the editor shows them in its margin; another keeps them for when it is opened)
+        if (models.current[p] && !models.current[p].isDisposed()) setBps(p, lines); else useAssembler.getState().setBps(dir, p, [...new Set(lines)].sort((a, b) => a - b));
+      }
+      setTick(t => t + 1);
+      toast(`"${by}" set ${r.breakpoints.length - unknown === 1 ? 'a breakpoint' : `${r.breakpoints.length - unknown} breakpoints`} in the Assembler${unknown ? ` (${unknown} in files the project does not have were left out)` : ''}`, unknown ? 'warn' : 'ok');
+    }
+    if (r.open) {
+      const o = r.open;
+      if (o.machine) useAssembler.getState().setMachine(dir, o.machine);
+      // (the machine and the breakpoints are the tab's a moment later)
+      setTimeout(() => void thenRef.current.debug(o.go), 150);
+    }
+  };
   const scriptAsked = async (r: ScriptAssemblerRequest, by: string) => {
     if (dbgRef.current) { toast(`"${by}": stop debugging first: the sources cannot change while the program is debugged`, 'warn'); return; }
     const monaco = monacoRef.current, done: string[] = [];

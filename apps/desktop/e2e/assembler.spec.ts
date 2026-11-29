@@ -1901,3 +1901,66 @@ test('a JavaScript script has the Assembler: it reads the project\'s sources, ch
     }
   });
 });
+
+test('a JavaScript script has a debugger: a session steps the project\'s program to a breakpoint by file and line, and the Assembler\'s own breakpoints are set and its Debug started when the run has ended; safe mode only says', async ({ workDir: work, app, page }) => {
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await page.getByRole('button', { name: 'New…' }).click();
+  const form = page.getByRole('form', { name: 'New Assembler project' });
+  await form.getByRole('textbox').fill('stepped');
+  await stubDialogs(app, { open: [work] });
+  await form.getByRole('button', { name: 'Change…' }).click();
+  await form.getByRole('button', { name: 'Create' }).click();
+  await expect(tree(page).getByRole('treeitem', { name: 'main.asm' })).toBeVisible();
+  await expect(page.locator('.scr-check')).toContainText('starts at $080e');
+
+  await page.locator('.main-tabs').getByRole('tab', { name: 'Scripts' }).click();
+  const editor = page.locator('.scr-editor:visible');
+  const printed = page.getByLabel('What the run printed');
+  const runIt = () => page.locator('button.scr-run:visible').click();
+
+  await test.step('the template traces the program: each instruction with its line', async () => {
+    await page.getByRole('tablist', { name: 'Templates in' }).getByRole('tab', { name: 'JavaScript' }).click();
+    await page.getByRole('button', { name: 'Add the template Step through code to the project' }).click();
+    await expect(page.getByRole('option', { name: 'debug_trace' })).toHaveAttribute('aria-selected', 'true');
+    await runIt();
+    await expect(printed).toContainText('Started at $080e start (main.asm line 7)', { timeout: 30_000 });
+    await expect(printed).toContainText(/\$080e {2}a9 00 +lda #\$00 +A \$00 X \$00 Y \$00 SP \$fd nvdIZc {2}main\.asm:7/);
+    await expect(printed).toContainText(/8d 20 d0 {2}sta \S+ +A \$00 .* main\.asm:8/);
+  });
+
+  await test.step('a script of one\'s own: debug. lists what it has; a session runs to a line, and in safe mode the Assembler\'s debugger is only said', async () => {
+    await page.getByRole('button', { name: 'New JavaScript script' }).first().click();
+    await editor.locator('.view-lines').click();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('Delete');
+    await page.keyboard.type('debug.');
+    await expect(page.locator('.suggest-widget.visible .monaco-list-row .label-name')).toHaveText(['start', 'assembler', 'breakpoints', 'machine', 'setBreakpoints', 'addBreakpoint', 'removeBreakpoint', 'clearBreakpoints', 'open']);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('Delete');
+    await page.keyboard.insertText([
+      'const d = debug.start();',
+      'd.breakAt("main.asm", 9);',
+      'const s = d.run();',
+      'print(debug.assembler, debug.breakpoints.length, s.why, s.line.line, d.next, d.instructions, hex(d.pc));',
+      'print(d.run().why, d.ended);',
+      'debug.addBreakpoint("main.asm", 9);',
+      'debug.open({ go: true });',
+    ].join('\n') + '\n');
+    await page.getByRole('switch', { name: 'Safe mode' }).click();
+    await runIt();
+    await expect(printed).toHaveText('true 0 breakpoint 9 sta VIC_BG_COLOR0 2 $0813\nended rts', { timeout: 30_000 });
+    await expect(page.getByRole('list', { name: 'What the run would ask the Assembler\'s debugger' }).getByRole('listitem')).toHaveText([
+      'breakpoints: main.asm line 9', 'Debug started in the Assembler, run to the first breakpoint']);
+  });
+
+  await test.step('out of safe mode the Assembler has the breakpoint and its Debug stops there', async () => {
+    await page.getByRole('switch', { name: 'Safe mode' }).click();
+    await runIt();
+    await expect(toast(page, /set a breakpoint in the Assembler/)).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('list', { name: 'What the run asked the Assembler\'s debugger' }).getByRole('listitem')).toHaveCount(2);
+    await page.locator('.main-tabs').getByRole('tab', { name: 'Assembler' }).click();
+    await expect(page.locator('.scr-editor:visible .scr-bp')).toHaveCount(1);
+    await expect(page.getByRole('complementary', { name: 'Debugger' })).toContainText('Stopped at the breakpoint on main.asm line 9', { timeout: 30_000 });
+  });
+});
