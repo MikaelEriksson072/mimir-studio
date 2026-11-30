@@ -1,0 +1,90 @@
+/* The C64 screen of a running C64 drawn cycle by cycle (vicFrame, spec 10.7): the VIC's sequencer with the writes to its
+ * registers played back in the cycles they were made in. Against VICE: three programs whose picture depends on it
+ * (fixtures/vic-frames: FLD with raster bars and an opened border, the line buffer kept with no bad line, FLI), run in
+ * Mimir's whole C64 and compared pixel for pixel with VICE's screenshots; and what each part does, without ROMs. */
+import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { AsmC64, FRAME_CYCLES } from '../src/asm-c64';
+import { findC64Roms } from '../src/node';
+import { vicFrame, VIC_BANK, VIC_SCREEN, type VicWrite } from '../src/c64/vicscreen';
+import type { AsmC64Options } from '../src/asm-c64';
+import { readPng } from './helpers/png';
+
+const roms = findC64Roms();
+const fixture = (p: string) => new Uint8Array(readFileSync(join(__dirname, '../../../fixtures/vic-frames', p)));
+/** VICE 3.10's palette in its screenshots, C64 colour by colour */
+const VICE_RGB = ['0,0,0', '255,255,255', '175,60,88', '126,243,214', '170,64,245', '98,213,50', '44,61,236', '255,255,70', '183,99,30', '119,83,0', '238,123,149', '98,98,98', '148,148,148', '183,255,134', '115,133,255', '205,205,205'];
+
+describe.skipIf(!roms)('a running C64\'s screen against VICE', () => {
+  /** the PRG run from RUN (BasicUpstart2's SYS 2062: $080e) for a while; its picture's pixels that are not VICE's */
+  const differing = (name: string) => {
+    const prg = fixture(`${name}.prg`);
+    const c = { ok: true, entry: 0x080e, entryFrom: 'basic', asm: { prg, written: new Uint8Array(0x10000) }, check: { names: new Map(), lines: [] } };
+    const m = new AsmC64(c as unknown as ConstructorParameters<typeof AsmC64>[0], { roms: roms! } as AsmC64Options);
+    m.runFor(100 * FRAME_CYCLES, null);
+    const pic = m.picture(), vice = readPng(fixture(`${name}.png`));
+    expect([vice.width, vice.height]).toEqual([VIC_SCREEN.width, VIC_SCREEN.height]);
+    let diff = 0;
+    for (let y = 0; y < pic.height; y++) for (let x = 0; x < pic.width; x++) if (VICE_RGB[pic.pixels[y * pic.width + x]] !== vice.pixel(x, y).join(',')) diff++;
+    return diff;
+  };
+
+  it('FLD with raster bars (each colour from the cycle it is written in, light grey where it is), the bottom border opened into the next frame, a sprite and the idle byte in it', () => {
+    expect(differing('fld')).toBe(0);
+  });
+
+  it('the line buffer kept: one bad line, the rest kept away until after the fetches; charsets switched in the middle of the line', () => {
+    expect(differing('buffer')).toBe(0);
+  });
+
+  it('FLI: a bad line on every line from its $d011 in cycle 13, the screen fetched again each line, the first three columns $ff', () => {
+    expect(differing('fli')).toBe(0);
+  });
+});
+
+describe('vicFrame', () => {
+  // a text screen: row 0 the characters 1-40, row 1 41-80; a character's eight bytes all its code
+  const ram = new Uint8Array(0x10000);
+  for (let i = 0; i < 1000; i++) ram[0x0400 + i] = (i % 80) + 1;
+  for (let c = 0; c < 256; c++) for (let r = 0; r < 8; r++) { ram[0x2000 + c * 8 + r] = c; ram[0x2800 + c * 8 + r] = c ^ 0xff; }
+  const color = new Uint8Array(0x400).fill(1);
+  const start = (): number[] => { const r = new Array(VIC_BANK + 1).fill(0); Object.assign(r, { 0x11: 0x1b, 0x16: 0x08, 0x18: 0x18, 0x20: 14, 0x21: 6 }); return r; };
+  const at = (line: number, cycle: number) => line * 63 + cycle;
+  const row = (p: { pixels: Uint8Array }, line: number) => [...p.pixels.subarray((line - 16) * 384, (line - 15) * 384)].join('');
+
+  it('reads the screen on bad lines only: kept away (YSCROLL changed too late for the fetches) the line buffer stays, under another charset', () => {
+    const plain = vicFrame(start(), [], ram, color);
+    // without writes: row 1 (lines 59-66) shows characters 41-80
+    expect(row(plain, 59)).not.toBe(row(plain, 51));
+    // YSCROLL 7 late on line 55, 0 late on 56 (as the user's program does), and so on every eighth line; the charset at
+    // $2800 from line 59
+    const writes: VicWrite[] = [];
+    for (let k = 0; k < 4; k++) writes.push({ at: at(55 + 8 * k, 55), reg: 0x11, value: 0x1f }, { at: at(56 + 8 * k, 53), reg: 0x11, value: 0x18 });
+    const kept = vicFrame(start(), [...writes, { at: at(64, 3), reg: 0x18, value: 0x1a }].sort((a, b) => a.at - b.at), ram, color);
+    // line 64 (RC 0 again) shows row 0's characters (1-40), under the charset at $2800 (each byte inverted)
+    const want = vicFrame(start(), [{ at: at(50, 0), reg: 0x18, value: 0x1a }], ram, color);
+    expect(row(kept, 64).slice(32, 352)).toBe(row(want, 51).slice(32, 352));
+    expect(row(kept, 51)).toBe(row(plain, 51));
+  });
+
+  it('a colour written shows from its own cycle\'s pixels (x = 8 × cycle − 104), the first light grey where it is drawn', () => {
+    const p = vicFrame(start(), [{ at: at(20, 30), reg: 0x20, value: 2 }], ram, color);
+    // line 20 is border: x 136 (screen x 144) light grey, red after it, light blue before
+    const line = p.pixels.subarray((20 - 16) * 384, (21 - 16) * 384);
+    expect([line[143], line[144], line[145], line[383]]).toEqual([14, 15, 2, 2]);
+    // a background colour written in the border: no grey pixel
+    const q = vicFrame(start(), [{ at: at(20, 30), reg: 0x21, value: 2 }], ram, color);
+    expect(q.pixels[(20 - 16) * 384 + 144]).toBe(14);
+  });
+
+  it('keeps a border opened into the next frame (carry), and its idle byte shows there', () => {
+    // 24 rows from line 249, 25 again from 252: the bottom border is not set
+    const one = vicFrame(start(), [{ at: at(249, 10), reg: 0x11, value: 0x13 }, { at: at(252, 10), reg: 0x11, value: 0x1b }], ram, color);
+    expect(one.carry.vborder).toBe(false);
+    expect(one.pixels[(260 - 16) * 384 + 200]).toBe(6);
+    // the next frame's top: open (the background, $3fff is 0) with the carry, the border without it
+    expect(vicFrame(start(), [], ram, color, null, one.carry).pixels[(20 - 16) * 384 + 200]).toBe(6);
+    expect(vicFrame(start(), [], ram, color).pixels[(20 - 16) * 384 + 200]).toBe(14);
+  });
+});

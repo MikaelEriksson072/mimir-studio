@@ -111,6 +111,9 @@ const BAD_BA = cycleBits(11, 54);
 const SPRITE_END_BA = [cycleBits(54, 59), cycleBits(56, 61), cycleBits(58, 63), cycleBits(60, 63), cycleBits(62, 63), [0, 0], [0, 0], [0, 0]];
 const SPRITE_START_BA = [[0, 0], [0, 0], [0, 0], cycleBits(0, 2), cycleBits(0, 4), cycleBits(1, 6), cycleBits(3, 8), cycleBits(5, 10)];
 
+/** C64.onVicWrite's `reg` for a change of the VIC's bank */
+export const VIC_BANK_REG = 0x40;
+
 export class Vic {
   readonly regs = new Uint8Array(0x40);
   line = 0;
@@ -636,6 +639,10 @@ export class C64 implements Bus {
   private driveStart = 0;
   /** the datasette with its tape, PLAY held down: its pulses reach CIA1's FLAG line while the motor runs */
   tape: Datasette | null = null;
+  /** told of each write to the VIC's registers (`reg` $00-$3f) and of each to CIA 2's port A or its direction
+   *  (`reg` VIC_BANK_REG, `value` the VIC's bank 0-3), with the cycle it is made in and the CPU's PC after it (the
+   *  next instruction's): a picture drawn cycle by cycle (Mimir's C64 screen) plays them back */
+  onVicWrite: ((reg: number, value: number, at: number, pc: number) => void) | null = null;
 
   // --- tracking ---------------------------------------------------------------------------------------------------
   /** the layer that wrote each RAM byte last (BOOT, LOADED or a layer id) */
@@ -741,6 +748,17 @@ export class C64 implements Bus {
   /** the cycle in which the running instruction reaches the bus: its last one (a read across a page takes one more) */
   private get busCycle(): number { return this.cycles + this.lastCycle; }
 
+  /** the cycle a write to I/O is made in (for onVicWrite): its instruction's last, but the first of a read-modify-
+   *  write's two (the value it read, written back) in the one before */
+  private writeCycle(a: number): number {
+    if (!RMW.has(this.cpu.lastOp & 0xff)) return this.busCycle;
+    const second = this.rmwAt === this.cycles && this.rmwAddr === a;
+    this.rmwAt = this.cycles; this.rmwAddr = a;
+    return second ? this.busCycle : this.busCycle - 1;
+  }
+  private rmwAt = -1;
+  private rmwAddr = -1;
+
   /** the last cycle of the running instruction, counted from its first: where it reads or writes I/O */
   private get lastCycle(): number { return CYCLES[this.cpu.lastOp & 0xff] - 1 + this.cpu.penalty; }
 
@@ -778,6 +796,9 @@ export class C64 implements Bus {
     // unless $00 & $01 has bit 5; the loader of Hyper Sports, Imagine, sets $00 = $07 and $01 = $25 to play the tape)
     if (this.tape) this.tape.motor = (this.ddr & this.port & 0x20) === 0;
   }
+
+  /** the VIC's bank: CIA 2's port A, bits 0-1, inverted (an input reads as 1) */
+  get vicBank(): number { const c = this.cia2; return 3 - (((c.pra & c.ddra) | (~c.ddra & 0xff)) & 3); }
 
   /** the value at $01 as a program sees it */
   get cpuPort(): number { return this.readPort(); }
@@ -890,7 +911,7 @@ export class C64 implements Bus {
   }
 
   private writeChip(a: number, v: number): void {
-    if (a < 0xd400) this.vic.write(a & 0x3f, v);
+    if (a < 0xd400) { this.vic.write(a & 0x3f, v); this.onVicWrite?.(a & 0x3f, v, this.writeCycle(a), this.cpu.pc); }
     else if (a < 0xd800) {
       const r = a & 0x1f;
       // (voice 2's and 3's registers: oscillator 3 runs up to the write's cycle first)
@@ -910,6 +931,7 @@ export class C64 implements Bus {
       this.cia2.write(a & 0x0f, v, this.lastCycle);
       this.timerStart(this.cia2);
       if (serial) this.serialOut();
+      if ((a & 0x0d) === 0) this.onVicWrite?.(VIC_BANK_REG, this.vicBank, this.writeCycle(a), this.cpu.pc);
     }
   }
 

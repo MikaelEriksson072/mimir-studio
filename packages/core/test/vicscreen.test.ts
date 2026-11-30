@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { analyze, openC64File, parseVsf, snapshotVicState, vicScreen, vicState } from '../src';
+import { analyze, openC64File, parseVsf, snapshotVicState, vicFrame, vicScreen, vicState } from '../src';
 
 const fixture = (p: string) => new Uint8Array(readFileSync(join(__dirname, '../../../fixtures', p)));
 
@@ -92,6 +92,20 @@ describe('the VIC-II of a snapshot', () => {
       for (let i = 0; i < v.pixels.length; i++) if (v.pixels[i] !== vice.pixels[i]) diff++;
       expect(diff, name).toBe(0);
     }
+  });
+
+  it('draws the same, pixel for pixel, cycle by cycle (vicFrame) with nothing written during the frame', () => {
+    for (const name of ['vic-sprites', 'vic-bitmap']) {
+      const s = parseVsf(fixture(`vsf/${name}.vsf`)), regs = [...s.vic!.regs.subarray(0, 0x40), snapshotVicState(s)!.bank];
+      const v = vicFrame(regs, [], s.ram, s.vic!.colorRam), vice = readBmp(fixture(`vsf/${name}.bmp`));
+      let diff = 0;
+      for (let i = 0; i < v.pixels.length; i++) if (v.pixels[i] !== vice.pixels[i]) diff++;
+      expect(diff, name).toBe(0);
+    }
+    // the screen off: the border alone
+    const ram = new Uint8Array(0x10000).fill(0xff), regs = new Array(0x41).fill(0);
+    Object.assign(regs, { 0x11: 0x0b, 0x16: 0x08, 0x18: 0x14, 0x20: 4, 0x21: 6 });
+    expect(vicFrame(regs, [], ram, new Uint8Array(0x400)).pixels.every(p => p === 4)).toBe(true);
   });
 
   it('shows the border alone with the screen off, and black in an invalid mode', () => {

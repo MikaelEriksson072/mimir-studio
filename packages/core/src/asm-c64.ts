@@ -7,16 +7,18 @@
  * goes an instruction at a time, or on in the C64's own time (a frame at a time) until a breakpoint or a pause; it does
  * not end by itself (a program that returns goes back to BASIC, as on a C64), only a JAM stops it.
  *
- * Its picture is the VIC's frame as VICE draws it (vicScreen), line by line with the registers each raster line started
- * with, so that raster bars and splits show; the keys pressed go into the keyboard matrix (c64Key says where a key of
- * the PC's keyboard is on the C64's).
+ * Its picture is the VIC's frame as VICE draws it (vicFrame): the VIC's sequencer cycle by cycle, with each write to its
+ * registers (and its bank) played back in the cycle it was made in, so that raster bars and splits show, and bad lines
+ * a program brings, moves or keeps away (FLD, FLI, a line buffer shown under charsets switched every eighth line) do
+ * what they do in VICE; the keys pressed go into the keyboard matrix (c64Key says where a key of the PC's keyboard is
+ * on the C64's).
  * ===================================================================== */
-import { driveWith, readyC64, type C64, type Cpu, type Roms } from '@mimir/sindri';
+import { driveWith, readyC64, VIC_BANK_REG, type C64, type Cpu, type Roms } from '@mimir/sindri';
 import type { Addr } from './types';
 import type { AsmCheck } from './asm-project';
 import type { ScriptCheck, ScriptEnd, ScriptRun, StackEntry } from './script';
 import { c64TextScreen, type ScriptScreen } from './script-screen';
-import { vicScreen, vicState, type VicScreen, type VicState } from './c64/vicscreen';
+import { vicFrame, VIC_BANK, type VicCarry, type VicScreen, type VicWrite } from './c64/vicscreen';
 import { h4 } from './util/hex';
 import { RasterLog, rasterSummary, type RasterSource, type RasterSummary } from './asm-raster';
 import { Profile, type ProfileWhere } from './asm-profile';
@@ -54,9 +56,13 @@ export class AsmC64 {
   private readonly frames = new Map<number, boolean>();
   /** the interrupts taken whose return address is on the stack, by the stack pointer before each */
   private readonly ints = new Set<number>();
-  /** the VIC's registers and bank as each raster line started (a frame's worth, written over line by line) */
-  private readonly lineRegs = new Uint8Array(PAL_LINES * 0x40);
-  private readonly lineBank = new Uint8Array(PAL_LINES);
+  /** the frame the VIC is drawing: the cycle it started in (line 0, cycle 0), its registers and bank then (vicFrame's
+   *  `start`), and the writes to them since, each with its cycle (counted as the C64's) */
+  private frameAt = 0;
+  private readonly frameRegs = new Uint8Array(VIC_BANK + 1);
+  private writes: VicWrite[] = [];
+  /** the VIC's state as this frame started (the last one's end: a border opened stays open, the line buffer) */
+  private carry: VicCarry | null = null;
   private lastLine = -1;
   /** the last frame drawn whole, and how many were */
   private frame: VicScreen | null = null;
@@ -78,6 +84,10 @@ export class AsmC64 {
     }
     this.m = m; this.cpu = m.cpu; this.check = c.check;
     this.written = c.asm.written;
+    // the VIC's registers as this frame started (taken to be as they are now), and the writes to them from now on
+    this.frameAt = m.cycles - (m.vic.line * LINE_CYCLES + m.vic.lineCycle);
+    this.frameRegs.set(m.vic.regs.subarray(0, 0x40)); this.frameRegs[VIC_BANK] = m.vicBank;
+    m.onVicWrite = (reg, value, at, pc) => { if (reg === VIC_BANK_REG ? true : reg < 0x2f && reg !== 0x12 && reg !== 0x19 && reg !== 0x1a) this.writes.push({ at, reg: reg === VIC_BANK_REG ? VIC_BANK : reg, value, pc }); };
     // (the start's interrupts logged too, then left out: a new log from the program's first instruction)
     this.raster = new RasterLog(m.cycles, m.vic.line, m.vic.lineCycle);
     // the program as LOAD leaves it: the PRG its assembler makes (the gaps between its parts zeros), not over the CPU's
@@ -132,9 +142,6 @@ export class AsmC64 {
   /** seconds of the C64's time since it started */
   get seconds(): number { return this.cycles / PAL_CLOCK; }
 
-  /** the VIC's bank: CIA 2's port A, bits 0-1 (inputs read as 1) */
-  private bank(): number { const c = this.m.cia2; return 3 - (((c.pra & c.ddra) | (~c.ddra & 0xff)) & 3); }
-
   /** Run one instruction (and an interrupt that is due); false once it has ended (a JAM). */
   step(): boolean {
     if (this.end) return false;
@@ -182,44 +189,35 @@ export class AsmC64 {
     return rasterSummary(this.raster.spans, this.raster.frameAt(this.m.cycles), name);
   }
 
-  /** a new raster line: its registers kept for the picture; a new frame: the picture drawn */
+  /** a new frame: the one before drawn (the writes made in it played back), its registers as it ended the new one's start */
   private tick(): void {
     const line = this.m.vic.line;
     if (line === this.lastLine) return;
-    if (line < this.lastLine) { this.frame = this.draw(PAL_LINES); this.drawn++; }
-    const regs = this.m.vic.regs, bank = this.bank();
-    // (and the lines an instruction stepped over)
-    for (let l = this.lastLine < 0 || line < this.lastLine ? line : this.lastLine + 1; l <= line; l++) { this.lineRegs.set(regs, l * 0x40); this.lineBank[l] = bank; }
+    if (line < this.lastLine) {
+      const m = this.m, at = m.cycles - (line * LINE_CYCLES + m.vic.lineCycle);
+      const n = this.writes.findIndex(w => w.at >= at), done = n < 0 ? this.writes : this.writes.slice(0, n);
+      const f = this.draw(this.frameAt, done);
+      this.frame = f; this.carry = f.carry;
+      this.drawn++;
+      for (const w of done) this.frameRegs[w.reg] = w.value;
+      this.writes = n < 0 ? [] : this.writes.slice(n);
+      this.frameAt = at;
+    }
     this.lastLine = line;
   }
 
-  /** the picture with each line's registers up to `upTo`, and the registers as they are now below it */
-  private draw(upTo: number): VicScreen {
-    const m = this.m, now = vicState(m.vic.regs, this.bank(), m.ram);
-    let prev: { line: number; st: VicState } | null = null;
-    const regsAt = (l: number) => this.lineRegs.subarray(l * 0x40, l * 0x40 + 0x40);
-    const lineOf = (line: number): VicState => {
-      if (line >= upTo || line >= PAL_LINES) return now;
-      // a line whose registers and bank are the line before's has that line's state
-      if (prev && prev.line === line - 1 && this.lineBank[line] === this.lineBank[prev.line]) {
-        const a = regsAt(line), b = regsAt(prev.line);
-        let same = true;
-        for (let i = 0; i < 0x2f && same; i++) if (a[i] !== b[i]) same = false;
-        if (same) { prev = { line, st: prev.st }; return prev.st; }
-      }
-      const st = vicState(regsAt(line), this.lineBank[line], m.ram);
-      prev = { line, st };
-      return st;
-    };
-    return vicScreen(now, m.ram, m.color, m.chargen, lineOf);
+  /** the frame that started in cycle `at` with frameRegs, these writes made in it played back (the RAM as it is now) */
+  private draw(at: number, writes: readonly VicWrite[]): VicScreen & { carry: VicCarry } {
+    const m = this.m;
+    return vicFrame(this.frameRegs, writes.map(w => ({ ...w, at: w.at - at })), m.ram, m.color, m.chargen, this.carry);
   }
 
-  /** The VIC's picture: running, the last frame drawn whole; stopped (`now`), the frame as far as the raster beam has
-   *  got with the registers each line had, and the registers as they are now from there down (what a step changed
-   *  shows at once). */
+  /** The VIC's picture: running, the last frame drawn whole; stopped (`now`), this frame as far as the raster beam has
+   *  got, played back cycle by cycle, and on from there with the registers as they are now (what a step changed shows
+   *  at once). */
   picture(now = false): VicScreen {
     if (!now && this.frame) return this.frame;
-    return this.draw(this.lastLine < 0 ? 0 : this.lastLine);
+    return this.draw(this.frameAt, this.writes);
   }
 
   /** the text screen the VIC shows (its characters and colours), for the screen's text */

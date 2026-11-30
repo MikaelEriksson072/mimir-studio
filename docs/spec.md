@@ -4655,10 +4655,38 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   (`asmCallSite`: den innersta JSR:en i källorna vars återhopp står på stacken, kontrollerad som en JSR, annars raden
   ett avbrott kom före). `AsmC64` håller reda på avbrottens återhopp (`ints`, tas bort vid RTI) och stacken visar dem
   (*the interrupt's return to …* och flaggorna under), och en push över gamla återhopp tar bort dem.
-- **C64-skärmen i hela C64:an** är VIC:ens bild som VICE ritar den (`vicScreen`, 384 × 272), rad för rad med
-  registren varje rasterrad började med (rasterstaplar och delningar syns; `vicScreen` tar `lineOf`). När körningen står
-  still är bilden den här bildens rader ned till strålen och registren som de är nu under den, och raden under skärmen
-  säger vilken rasterrad och cykel den stannade på. Klickar man på skärmen och skriver går tangenterna till C64:ans
+- **C64-skärmen i hela C64:an** är VIC:ens bild som VICE ritar den, 384 × 272 (`vicFrame`, 2026-11-30; före det
+  rad för rad med registren varje rasterrad började med, och teckenraderna räknade ur YSCROLL).
+  - **Skrivningarna.** Sindris C64 berättar om varje skrivning till VIC:ens register och till dess bank (`$dd00`/`$dd02`)
+    med cykeln den görs i och CPU:ns PC efter den (`onVicWrite`). En läs-ändra-skriv-instruktions första skrivning,
+    det lästa värdet tillbaka, ligger cykeln före. `AsmC64` samlar en bildrutas skrivningar och spelar upp dem i
+    `vicFrame`.
+  - **Sekvenseraren** följer Christian Bauers beskrivning, cykel för cykel:
+    - VC, VCBASE, RC och VMLI.
+    - Display- och idle-läge.
+    - Bad lines med YSCROLL som det är i varje cykel. DEN gäller om den sattes i någon cykel på rad $30.
+    - Skärmläsningarna (cykel 14–53) bara på en bad line. De tre första cyklerna efter att BA gick låg läser $ff som
+      tecken, med låga bitarna av byten vid CPU:ns PC som färg, som i VICE. Annars behåller radbufferten vad den hade.
+    - Grafikläsningarna i cykel 15–54.
+    - RC och VCBASE i cykel 57.
+  - **Kantvipporna.** Den vertikala sätts på nedersta raden och nollställs på översta med DEN. Huvudvippan styrs av RSEL
+    och CSEL som de är när strålen når kanten.
+  - **Effekterna** syns därför som i VICE: FLD, FLI (med FLI-buggen), line crunch, och en radbuffert som visas under
+    teckenset som byts var åttonde rad med bad lines som hålls borta (användarens force-text-line-program).
+  - **Mellan bildrutorna** följer VIC:ens tillstånd med (`VicCarry`): en öppnad kant står kvar över nästa bildrutas
+    början, och likaså radbufferten.
+  - **Tidpunkterna inom cykeln.** VIC:ens läsningar i en cykel kommer före CPU:ns skrivning i den. En färgskrivning syns
+    från pixlarna i sin egen cykel (x = 8 × cykel − 104), och den första är ljusgrå där registrets färg ritas, som VICE
+    ritar det. ECM och BMM gäller från nästa cykel. MCM släcks från cykelns femte pixel och tänds från dess sjunde; de
+    enstaka övergångspixlarna när MCM växlar mitt i ett tecken är inte exakt som i VICE.
+  - **Spriterna** ritas med registren som deras rad började med.
+  - **Prövat mot VICE (x64sc 3.10), pixel för pixel**, utan en enda skillnad:
+    - användarens program;
+    - tre testprogram i `fixtures/vic-frames` (`test/vicframe.test.ts`): FLD med rasterstaplar, öppnad undre kant med en
+      sprite i, radbufferten kvar med teckensetbyten mitt på raden, och FLI;
+    - de två snapshotscenerna.
+  - När körningen står still är bilden den här bildens rader ned till strålen, uppspelade cykel för cykel, och därunder
+    registren som de är nu. Raden under skärmen säger vilken rasterrad och cykel den stannade på. Klickar man på skärmen och skriver går tangenterna till C64:ans
   tangentbordsmatris (`c64Key`, `c64Held`: bokstäver, siffror och tangenter efter platsen, skiljetecken efter tecknet; Esc
   är RUN/STOP, Alt C=, Tab CTRL, F2 SHIFT och F1, uppåt och vänster SHIFT och nedåt och höger).
 - **Under koden** flikarna *Problems* (kontrollens problem medan man skriver, det senaste byggets, och vad `.print`

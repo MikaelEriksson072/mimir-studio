@@ -2,7 +2,7 @@
 export { readyC64, driveWith } from './session.ts';
 export { unpack, notPacked, NOT_PACKED, FILE_RAN, FILE_ARG, FILE_READ, FILE_WRITTEN } from './session.ts';
 export type { UnpackOptions, UnpackResult, LayerReport, Saved, StopReason, Via } from './session.ts';
-export { C64, POWER_ON, type MachineState, type Roms } from './c64.ts';
+export { C64, POWER_ON, VIC_BANK_REG, type MachineState, type Roms } from './c64.ts';
 export { isVsf, vsfMachine } from './vsf.ts';
 export { Cpu, type Bus } from './cpu.ts';
 export { OPCODES, LEN, disassemble } from './opcodes.ts';
