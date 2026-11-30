@@ -9260,8 +9260,11 @@ test('scripts: safe mode runs without changing the program or its .asm, lists wh
 
   await test.step('a run in safe mode again leaves what was written as it is', async () => {
     await page.getByRole('tab', { name: 'Scripts' }).click();
+    // (the first run's toast says the same, and stays up to 9 s: gone first, so the one seen is this run's)
+    const safeToast = toast(page, /Safe mode: nothing went into the program\. It would change 4 bytes/);
+    await expect(safeToast).toHaveCount(0, { timeout: 15_000 });
     await runIt();
-    await expect(toast(page, /Safe mode: nothing went into the program\. It would change 4 bytes/)).toBeVisible();
+    await expect(safeToast).toBeVisible();
     await expect(changes.getByRole('button')).toHaveText(['$0939-$093c · 4 bytes']);
     await expect(page.getByText('Written before safe mode was switched on')).toBeVisible();
     await expect(would.getByRole('button')).toHaveText(['$0939-$093c · 4 bytes']);
