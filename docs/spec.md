@@ -3681,6 +3681,18 @@ $06, $08` i `.asm`-filen efter en körning.
     direktiv (`.mark`), assemblerns (`.for`), en scratchpads namn, `start`, `music.…` och `…_end`. Annars söks ordet.
     Shift+F1 utanför editorn, knappen *Scripting guide* i vyn Scripts och kommandot *Open the scripting guide* i
     paletten öppnar guiden i fliken Scripts. (F1 är fortfarande paletten.)
+  - **Som PDF** (2026-11-30): knappen *PDF* i guidens rubrikrad, och *Save the scripting guide as a PDF…* i paletten,
+    sparar guiden och referensen som **en PDF där användaren väljer** (en spara-dialog, `guide:pdf`; den börjar i
+    mappen en PDF sparades i senast, annars Dokument, med namnet *Mimir Studio scripting guide.pdf*). Renderaren gör
+    sidan (`guidePrintPage`, `lib/guide-pdf.ts`): en titelsida med dagens datum, innehållet (guidens kapitel med sina
+    avsnitt, referensens kapitel i två spalter, varje rad en länk), guiden och sedan referensen, var och en från en ny
+    sida; exemplens rad säger bara språket. Länkarna mellan de två filerna går till sitt ställe i PDF:en (ett id
+    referensen har som guiden också har får `api--` där), en länk till en annan fil blir sin text, webbadresser är
+    kvar. Huvudprocessen (`electron/main/print-pdf.ts`) skriver ut den med Chromiums `printToPDF` i ett **dolt fönster
+    som inte kan något annat**: sandlåda, inget JavaScript, ingen preload, en egen session i minnet som bara laddar den
+    enda filen (sidan skrivs i en egen mapp i temp, som tas bort efteråt), inga fönster, ingen navigering. A4, sidnummer
+    och *Mimir Studio <version> · Scripting guide* längst ner, rubrikerna som PDF:ens bokmärken (`generateDocumentOutline`)
+    och taggad PDF. Meddelandet säger var filen hamnade och hur många sidor den har (58 i november 2026).
   - **Testet** (`test/guide.test.ts`) kör **varje exempel** i guiden (utom de som säger `norun`: de behöver en disk,
     Sindris ROM:ar, exporten eller ett annat skript) i ett program med namnen exemplen använder (`my_table`, `data`,
     `decrypt`), kontrollerar att varje länk i de två filerna når ett ställe, att referensen är aktuell och har varje
@@ -5264,6 +5276,7 @@ Med `-binarymonitor` (TCP 6502) kan appen: sätta brytpunkter från listningen, 
 | `vice:chargen` | renderer → main | → `{ found, path, bytes? }`: C64-tecken-ROM:en (4 KB) ur den VICE som står i inställningarna, för skärmar i Graphics (14.5); sökvägen kommer aldrig från renderaren |
 | `vice:quicksaved` | main → renderer | `{ path, saved }`: VICE skrev en ny quicksave |
 | `file:save` | renderer → main | `{ name, bytes, title? }` → `{ path }` med en spara-dialog (`null` om den avbryts) |
+| `guide:pdf` | renderer → main | `{ html, name }` → `{ path, pages }` eller `null`: skriptguiden som PDF dit spara-dialogen säger (10.3); sidan skrivs ut i ett dolt fönster utan skript, i en session som bara laddar den |
 | `terminal:open` | renderer → main | `{ dir? }` → `{ dir }`: ett terminalfönster (13.6) |
 | `vice:attach` / `vice:command` | renderer → main | monitorkommandon → svar |
 | `settings:get` / `settings:set` | renderer → main | `Settings` |

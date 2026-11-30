@@ -15,8 +15,10 @@ const DOCS: Record<Doc, { md: string; title: string }> = { guide: { md: guideMd,
 /** a place of the page: the document it is in and its id there */
 interface Found extends GuideSection { doc: Doc }
 
-export function ScriptGuide({ onClose, onCopy, onExample }: {
+export function ScriptGuide({ onClose, onCopy, onExample, onSavePdf = null }: {
   onClose: () => void;
+  /** the guide and the reference saved as a PDF (null: they cannot be here) */
+  onSavePdf?: (() => Promise<void>) | null;
   onCopy: (text: string, what?: string) => void;
   /** an example added to the project as a new script (null: none can be added here) */
   onExample: ((x: GuideExample) => void) | null;
@@ -37,6 +39,12 @@ export function ScriptGuide({ onClose, onCopy, onExample }: {
   const [open, setOpen] = useState<string | null>(null);
   const back = useRef<number[]>([]);
   const [canBack, setCanBack] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const savePdf = () => {
+    if (!onSavePdf || saving) return;
+    setSaving(true);
+    void onSavePdf().finally(() => setSaving(false));
+  };
   const found = useMemo(() => (query.trim() ? searchGuide(sections, query) as Found[] : []), [sections, query]);
 
   /** the place with this id shown at the top, marked a moment; whether there is one */
@@ -135,6 +143,7 @@ export function ScriptGuide({ onClose, onCopy, onExample }: {
         <Icon name="guide" size={14} /><span className="gd-title">Scripting guide</span><span className="grow" />
         <button type="button" className="icon-btn" disabled={!canBack} onClick={goBack} aria-label="Back" title="Back to where the guide was before the last jump"><Icon name="left" size={14} /></button>
         <button type="button" className={cx('btn small gd-toc-btn', toc && 'on')} aria-pressed={toc} onClick={() => { setToc(!toc); setShowFound(false); }} title="The chapters of the guide and the API reference">Contents</button>
+        {onSavePdf && <button type="button" className="btn small gd-pdf-btn" disabled={saving} aria-busy={saving} onClick={savePdf} aria-label="Save the guide as a PDF" title="Save the guide and the API reference as one PDF, where you choose"><Icon name="download" size={12} />{saving ? 'Saving…' : 'PDF'}</button>}
         <button type="button" className="icon-btn" onClick={onClose} aria-label="Close the guide" title="Close the guide (Shift+F1 on a word of the code opens it there)"><Icon name="x" size={14} /></button>
       </div>
       <div className="gd-search">

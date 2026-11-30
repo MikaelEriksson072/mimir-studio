@@ -1951,6 +1951,7 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .gd-head { display: flex; align-items: center; gap: 6px; flex: none; height: 30px; padding: 0 6px 0 8px; border-bottom: 1px solid var(--line); background: var(--panel); color: var(--fg-2); font-size: 12px; white-space: nowrap; overflow: hidden; }
 .gd-title { font-weight: 600; color: var(--fg); overflow: hidden; text-overflow: ellipsis; }
 .gd-toc-btn.on { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--line-2)); }
+.gd-pdf-btn { display: inline-flex; align-items: center; gap: 4px; }
 .gd-search { display: flex; align-items: center; gap: 6px; flex: none; padding: 5px 8px; border-bottom: 1px solid var(--line); background: var(--panel); color: var(--fg-3); }
 .gd-search input { flex: 1; min-width: 0; height: 24px; padding: 0 8px; border: 1px solid var(--line-2); border-radius: 6px; background: var(--bg); color: var(--fg); font: inherit; font-size: 12.5px; }
 .gd-search input:focus { outline: none; border-color: var(--accent); }

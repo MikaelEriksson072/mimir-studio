@@ -11450,6 +11450,54 @@ test('scripts: the scripting guide beside the code, with the API reference; Shif
   });
 });
 
+test('scripts: the scripting guide saved as a PDF where the user says: the guide and the API reference with their pages, bookmarks and links; from the guide and from the palette', async ({ page, app }, testInfo) => {
+  await waitForListing(page);
+  await page.getByRole('tab', { name: 'Scripts' }).click();
+  const guide = page.getByRole('complementary', { name: 'Scripting guide' });
+  const save = guide.getByRole('button', { name: 'Save the guide as a PDF' });
+  const printing = () => readdirSync(tmpdir()).filter(d => d.startsWith('mimir-print-'));
+  const before = new Set(printing());
+  /** a PDF's pages (its /Type /Page objects) */
+  const pagesOf = (pdf: string) => (pdf.match(/\/Type\s*\/Page(?![a-zA-Z])/g) ?? []).length;
+
+  await test.step('PDF in the guide\'s head asks where, and saves the guide and the reference there', async () => {
+    const out = testInfo.outputPath('docs', 'My guide.pdf');
+    mkdirSync(dirname(out), { recursive: true });
+    await stubDialogs(app, { save: out });
+    await page.locator('.scr-guide-btn').click();
+    await expect(save).toHaveText('PDF');
+    await save.click();
+    const said = toast(page, /^Saved the scripting guide as a PDF, \d+ pages: .*My guide\.pdf$/);
+    await expect(said).toBeVisible({ timeout: 60_000 });
+    await expect(save).toHaveText('PDF');
+    const o = (await dialogOptions(app)).at(-1);
+    expect(o?.title).toBe('Save the scripting guide as a PDF');
+    expect(o?.defaultPath).toMatch(/[\\/]Mimir Studio scripting guide\.pdf$/);
+    const pdf = readFileSync(out).toString('latin1');
+    expect(pdf.startsWith('%PDF-')).toBe(true);
+    const pages = pagesOf(pdf);
+    expect(pages).toBeGreaterThan(40);
+    expect(await said.textContent()).toContain(`, ${pages} pages: `);
+    // the headings are its bookmarks, and its links work inside it (the contents, the guide's links to the API)
+    expect(pdf).toMatch(/\/Outlines\s+\d+ 0 R/);
+    expect((pdf.match(/\/Subtype\s*\/Link/g) ?? []).length).toBeGreaterThan(200);
+    // the page it was printed from has gone with its folder
+    expect(printing().filter(d => !before.has(d))).toEqual([]);
+  });
+
+  await test.step('the palette saves it too', async () => {
+    const out = testInfo.outputPath('docs', 'From the palette.pdf');
+    await stubDialogs(app, { save: out });
+    await page.getByRole('tab', { name: 'Listing' }).click();
+    await page.keyboard.press('Control+Shift+p');
+    const palette = page.getByRole('dialog', { name: 'Command palette' });
+    await palette.getByRole('textbox').fill('scripting guide as a PDF');
+    await page.keyboard.press('Enter');
+    await expect(toast(page, /^Saved the scripting guide as a PDF, \d+ pages: .*From the palette\.pdf$/)).toBeVisible({ timeout: 60_000 });
+    expect(readFileSync(out).subarray(0, 5).toString('latin1')).toBe('%PDF-');
+  });
+});
+
 test('a JavaScript script has Brokkr: the template packs the program, checks it with Sindri and makes the packed file; brokkr. lists what it has', async ({ page }) => {
   await waitForListing(page);
   await page.getByRole('tab', { name: 'Scripts' }).click();

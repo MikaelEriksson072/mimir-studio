@@ -1,6 +1,6 @@
 /* Registers the IPC allowlist (spec 13.4). Every request is checked for a trusted sender and
  * validated with zod before it touches the file system or starts a process. */
-import { BrowserWindow, dialog, ipcMain, shell, type IpcMainInvokeEvent, type OpenDialogOptions, type WebContents } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, shell, type IpcMainInvokeEvent, type OpenDialogOptions, type WebContents } from 'electron';
 import { existsSync, statSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { guessAssembler, type AssemblerId } from '@mimir/core';
@@ -8,7 +8,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { assertEntryName, type PathPolicy } from './paths';
 import { z, type ZodTypeAny } from 'zod';
-import { CHANNELS, type AsmPickDataRequest, type AsmPickDataResult, type AsmPickImportResult, type AsmPickResult, type InvokeChannel, type ExportWriteResult, type LocateResult, type FileSaveResult, type PackFolderResult, type ProjectCreateResult, type ProjectHome, type ProjectOpenResult, type ProjectParentResult, type ProjectSaveResult, type PrgOpenKind, type SmartAttachResult } from '../../shared/ipc';
+import { CHANNELS, type AsmPickDataRequest, type AsmPickDataResult, type AsmPickImportResult, type AsmPickResult, type InvokeChannel, type ExportWriteResult, type LocateResult, type FileSaveResult, type GuidePdfResult, type PackFolderResult, type ProjectCreateResult, type ProjectHome, type ProjectOpenResult, type ProjectParentResult, type ProjectSaveResult, type PrgOpenKind, type SmartAttachResult } from '../../shared/ipc';
 import { SMART_EXTENSIONS, smartPlan } from '../../shared/smart-attach';
 import type { RecentFolders, RecentKind } from './recent';
 import type { SettingsStore } from './settings';
@@ -20,12 +20,13 @@ import { viceAttach, viceCommand } from './vice-monitor';
 import { quicksaveFileName, quicksaveFiles, quicksaveInfo, readQuicksave, type QuicksaveHistory, type QuicksaveWatcher } from './quicksave';
 import { charRomFiles, readCharRom } from './chargen';
 import { playInDeepSid } from './deepsid';
+import { htmlToPdf, pdfPages } from './print-pdf';
 import { findInFolder, startFolder, toolLook } from './locate';
 import { openC64File } from '@mimir/core';
 import { findEditors } from '@mimir/core/node';
 import { openedPrg } from './project-fs';
 import {
-  buildSchema, deepSidPlaySchema, diskOpenSchema, locateSchema, tapeOpenSchema, editorOpenSchema, exportWriteSchema, fileSaveSchema, packFolderSchema, packSchema, prgOpenSchema, projectCreateSchema, projectForgetSchema, projectOpenSchema, projectSaveSchema, quicksaveEntrySchema, quicksaveFavouriteSchema, quicksaveRenameSchema, quicksaveSaveSchema,
+  buildSchema, deepSidPlaySchema, diskOpenSchema, locateSchema, tapeOpenSchema, editorOpenSchema, exportWriteSchema, fileSaveSchema, guidePdfSchema, packFolderSchema, packSchema, prgOpenSchema, projectCreateSchema, projectForgetSchema, projectOpenSchema, projectSaveSchema, quicksaveEntrySchema, quicksaveFavouriteSchema, quicksaveRenameSchema, quicksaveSaveSchema,
   quicksaveSchema, runSchema, smartAttachSchema, terminalOpenSchema, unpackSchema, toolchainSettingsSchema, viceAttachSchema, viceCommandSchema, windowCloseSchema,
   gitCommitSchema, gitDiffSchema, gitPathsSchema, gitRangeSchema, gitRemoteSchema, gitStatusSchema,
   scriptsFileSchema, scriptsSaveSchema, libraryAddSchema, libraryFileSchema, libraryPickSchema, libraryRevealSchema, libraryUpdateSchema, codelibExportSchema, codelibFileSchema, codelibImportSchema, codelibRevealSchema, codelibSaveSchema,
@@ -340,6 +341,17 @@ export function registerIpc(deps: IpcDeps): void {
     chose(dirname(r.filePath), 'pack');
     await writeFile(r.filePath, req.bytes);
     return { path: r.filePath };
+  });
+  // the scripting guide as a PDF (10.3): where the save dialog says, printed from the page the renderer made
+  handle(CHANNELS.guidePdf, guidePdfSchema, async (req, e): Promise<GuidePdfResult | null> => {
+    const win = windowOf(e.sender), start = recent.folder('pdf') ?? app.getPath('documents');
+    const options = { title: 'Save the scripting guide as a PDF', defaultPath: join(start, req.name), filters: [{ name: 'PDF document', extensions: ['pdf'] }, { name: 'All files', extensions: ['*'] }] };
+    const r = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
+    if (r.canceled || !r.filePath) return null;
+    chose(dirname(r.filePath), 'pdf');
+    const pdf = await htmlToPdf(req.html, `Mimir Studio ${app.getVersion()} · Scripting guide`);
+    await writeFile(r.filePath, pdf);
+    return { path: r.filePath, pages: pdfPages(pdf) };
   });
   const projectTerminal = () => {
     if (!projects.current) return null;

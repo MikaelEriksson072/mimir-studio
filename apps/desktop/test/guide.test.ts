@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { checkScript, endedWell, JS_TEMPLATES, runScript, SCRIPT_TEMPLATES, type ScriptEnv, type UserScript } from '@mimir/core';
-import { apiGlobals, apiReference, apiTypes, exampleInfo, guideSections, guideTopic, headingId, memberAnchor, renderGuide, searchGuide, TYPE_TITLE, typeAnchor } from '../src/lib/guide';
+import { apiGlobals, apiReference, apiTypes, exampleInfo, guidePrintPage, guideSections, guideTopic, headingId, memberAnchor, renderGuide, searchGuide, TYPE_TITLE, typeAnchor } from '../src/lib/guide';
+import { GUIDE_PDF_NAME, guideDate, guidePdfPage } from '../src/lib/guide-pdf';
 import { JS_MEMBERS, LIST, type JsType } from '../src/lib/jsmembers';
 import { JS_API } from '../src/monaco/providers';
 
@@ -106,6 +107,65 @@ describe('the guide', () => {
     expect(searchGuide(all, 'create("d64"').some(s => s.id === 'api-t-disks-create')).toBe(true);
     expect(searchGuide(all, 'mimir-script').some(s => s.id === 'g-library-file')).toBe(true);
     expect(searchGuide(all, 'no such words anywhere')).toEqual([]);
+  });
+});
+
+describe('the guide as a PDF (Save as PDF…)', () => {
+  const page = guidePrintPage(guide, api, '30 November 2026');
+  const ids = [...page.matchAll(/\sid="([^"]+)"/g)].map(m => m[1]);
+
+  it('is one page with a title page, the contents, the guide and then the reference, and nothing that loads or runs', () => {
+    expect(page.startsWith('<!doctype html>')).toBe(true);
+    expect(page).toContain(`content="default-src 'none'; style-src 'unsafe-inline'"`);
+    expect(page).not.toMatch(/<script|<button|data-act=|<img|<link|<iframe/i);
+    expect(page).toContain('<div class="cover-title">Scripting guide</div>');
+    expect(page).toContain('<div class="cover-date">30 November 2026</div>');
+    const at = (s: string) => page.indexOf(s);
+    expect(at('id="contents"')).toBeGreaterThan(0);
+    expect(at('id="part-guide"')).toBeGreaterThan(at('id="contents"'));
+    expect(at('id="part-api"')).toBeGreaterThan(at('id="part-guide"'));
+    // the guide's and the reference's own first headings start their parts
+    expect(page).toMatch(/id="part-guide">\s*<h1 id="scripting-mimir">Scripting Mimir<\/h1>/);
+    expect(page).toMatch(/id="part-api">\s*<h1 id="script-api-reference">Script API reference<\/h1>/);
+    // the examples say their language, without Copy and New script
+    expect(page).toContain('<div class="gd-code"><div class="gd-code-bar"><span class="gd-code-lang">JavaScript</span></div><pre><code>');
+    expect(page).toContain('<span class="gd-code-lang">Kick Assembler</span></div><pre>');
+  });
+
+  it('has every id once, and every link goes to a place in it or to a web page', () => {
+    expect(ids.length).toBeGreaterThan(500);
+    expect(ids.filter((id, i) => ids.indexOf(id) !== i), 'ids twice').toEqual([]);
+    const has = new Set(ids);
+    for (const m of page.matchAll(/<a href="([^"]*)"/g)) {
+      if (/^https?:/.test(m[1])) continue;
+      expect(m[1], 'a link inside the page').toMatch(/^#/);
+      expect(has.has(decodeURIComponent(m[1].slice(1))), `${m[1]} reaches a place`).toBe(true);
+    }
+    // a link from the guide to the reference, and from the reference to the guide, in the page
+    expect(guide).toContain('](scripting-api.md#api-g-disks)');
+    expect(page).toContain('<a href="#api-g-disks">');
+    expect(page).toContain('<a href="#part-guide">scripting guide</a>');
+    // an id the reference has as the guide does is the reference's with api-- (its links follow)
+    for (const id of ids.filter(i => i.startsWith('api--'))) expect(has.has(id.slice(5))).toBe(true);
+  });
+
+  it('lists each chapter of the guide (with its sections) and of the reference in its contents', () => {
+    const toc = page.slice(page.indexOf('<nav class="toc">'), page.indexOf('</nav>'));
+    const level = (md: string, n: number) => guideSections(md).filter(s => s.level === n).length;
+    expect(level(guide, 2)).toBeGreaterThan(10);
+    // the guide's chapters with their sections, the reference's chapters
+    expect((toc.match(/<li>/g) ?? []).length).toBe(level(guide, 2) + level(guide, 3) + level(api, 2));
+    expect(toc).toMatch(/<li><a href="#g-changes">What a run changes<\/a><ol>.*<li><a href="#g-safe-mode">Safe mode<\/a><\/li>.*<\/ol><\/li>/);
+    expect(toc).toContain('<li><a href="#api-g-disks">');
+  });
+
+  it("is made from the guide's two files, dated as the title page says it, and named as the save dialog suggests", () => {
+    expect(guideDate(new Date(2026, 10, 30))).toBe('30 November 2026');
+    const made = guidePdfPage(new Date(2026, 10, 30));
+    expect(made).toContain('<div class="cover-date">30 November 2026</div>');
+    expect(made).toContain('id="g-safe-mode"');
+    expect(made).toContain('id="api-t-diskImage-add"');
+    expect(GUIDE_PDF_NAME).toMatch(/\.pdf$/);
   });
 });
 

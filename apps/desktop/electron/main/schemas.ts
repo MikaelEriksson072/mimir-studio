@@ -336,6 +336,8 @@ export const deepSidPlaySchema = z.object({
   sid: z.instanceof(Uint8Array).refine(b => b.length > 0x7c && b.length <= 0x10000 + 0x7e && (b[0] === 0x50 || b[0] === 0x52) && b[1] === 0x53 && b[2] === 0x49 && b[3] === 0x44, 'not a PSID or RSID file'),
 });
 
+/** the guide's page to print (some MB of HTML at most) and the name the dialog suggests */
+export const guidePdfSchema = z.object({ html: z.string().min(1).max(16 * 1024 * 1024), name: fileName.refine(n => /\.pdf$/i.test(n), 'not a .pdf') });
 export const fileSaveSchema = z.object({ name: fileName, bytes: z.instanceof(Uint8Array).refine(b => b.length > 0 && b.length <= 4 * 1024 * 1024, 'empty or larger than 4 MB'), title: z.string().max(200).optional() });
 /** VICE's quicksave snapshot: `zeroPage` opens it from $0002 */
 export const quicksaveSchema = z.object({ zeroPage: z.boolean().optional() }).strict().default({});

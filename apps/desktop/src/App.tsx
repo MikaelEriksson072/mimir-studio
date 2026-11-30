@@ -33,6 +33,7 @@ import { RunOnFilesModal, RunValuesModal, type FilesRunBusy, type FilesRunThen, 
 import { exportWorker, useAnalysis, verifyInWorker } from './lib/analysis';
 import { PROJECT_FOLDERS } from '../shared/projects';
 import { bankAdr, cx, errorText, filesKey, ROW, store, uid } from './lib/util';
+import { GUIDE_PDF_NAME, guidePdfPage } from './lib/guide-pdf';
 import { labelRefs } from './lib/labelrefs';
 
 /** what the Scripts tab folded in when it opened, to bring back when another tab opens */
@@ -2693,12 +2694,19 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   }, [scriptLibrary, R, suggested, userScripts]);
   /** the names the user gave in this program: a script saved to the library keeps those its code uses (what it needs) */
   const userNames = useMemo(() => new Set([...R.labels.values()].filter(l => l.user).map(l => l.name)), [R]);
-  /** a copy of a template in the project (script-templates.ts): its code checked with its scratchpads out of the way,
-   *  then each scratchpad placed where there is room, away from the code and from what the code reaches */
   /** the scripting guide beside the code in the Scripts tab (spec 10.3), going to an anchor of it when one is given */
   const openScriptGuide = (to?: { anchor: string } | { search: string }) => { useScripts.getState().openGuide(to); setUi({ tab: 'scripts' }); };
-  /** a template added to the project, its scratchpads placed away from its code (`from` 'guide': an example of the
-   *  scripting guide, added as a template is) */
+  /** the guide and the API reference saved as a PDF where the save dialog says (spec 10.3) */
+  const saveScriptGuidePdf = async () => {
+    if (!kr) { toast('Saving the scripting guide as a PDF needs the desktop app', 'err'); return; }
+    try {
+      const r = await kr.saveGuidePdf({ html: guidePdfPage(), name: GUIDE_PDF_NAME });
+      if (r) toast(`Saved the scripting guide as a PDF, ${r.pages} pages: ${r.path}`);
+    } catch (e) { toast(`The guide could not be saved as a PDF: ${errorText(e)}`, 'err'); }
+  };
+  /** a copy of a template in the project (script-templates.ts): its code checked with its scratchpads out of the way,
+   *  then each scratchpad placed where there is room, away from the code and from what the code reaches (`from`
+   *  'guide': an example of the scripting guide, added as a template is) */
   const addTemplateScript = (t: ScriptTemplate, from?: 'guide') => {
     const name = scriptName(userScripts, t.name);
     const source = templateSource(t, codeLang);
@@ -4590,6 +4598,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     { id: 'script-new', label: sel && sel.multi && sel.end > sel.start ? 'New script from the selection (runs in Mimir on a copy of the program)' : `New script (${LANG_TITLE[codeLang]} code that runs in Mimir on a copy of the program)`, run: () => newUserScript(sel && sel.multi && sel.end > sel.start ? rangeLines(sel.start, sel.end) : []) },
     { id: 'tab-spec', label: 'Open the technical specification', run: () => setUi({ tab: 'spec' }) },
     { id: 'script-guide', label: 'Open the scripting guide: scripts, the JavaScript API, templates and sharing', key: 'Shift+F1', run: () => openScriptGuide() },
+    { id: 'script-guide-pdf', label: 'Save the scripting guide as a PDF… (the guide and the API reference, where you choose)', run: () => void saveScriptGuidePdf() },
     { id: 'overview', label: 'Show the analysis overview: what the analysis found, with links to each part', run: () => setModal('overview') },
     { id: 'name-known', label: suggested.length ? `Name the ${suggested.length} routine${suggested.length === 1 ? '' : 's'} known from other projects (${suggested.slice(0, 3).map(m => m.name).join(', ')}${suggested.length > 3 ? ' …' : ''})` : 'Name the routines known from other projects (none here)', run: () => nameKnown() },
     { id: 'learn-project', label: `Learn the routines named in this project, so other projects get their names suggested (Mimir knows ${library.length})`, run: learnThisProject },
@@ -5400,7 +5409,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
               {tab === 'spec' && <SpecView />}
               {tab === 'git' && <GitView home={home} saveNow={saveNow} onCreateProject={() => setModal('project')} onTerminal={() => void openTerminal()} toast={toast} />}
               {tab === 'library' && <LibraryTab desktop={!!kr} player={toolchain.musicPlayer} onPlay={(i, o) => void playLibrary(i, o)} onReveal={ref => revealLibrary(ref)} onMenu={libraryMenu} toast={toast} />}
-              {tab === 'scripts' && <ScriptsView scripts={userScripts} lang={codeLang} env={scriptsEnv} envFor={scriptEnvFor} patches={project.patches} theme={theme} linkOf={scriptLinkOf} kinds={scriptKinds} onNew={() => newUserScript()} onNewJs={() => newUserScript([], [], 'js')} onAdd={addLibraryScript} onAddTemplate={addTemplateScript}
+              {tab === 'scripts' && <ScriptsView scripts={userScripts} lang={codeLang} env={scriptsEnv} envFor={scriptEnvFor} patches={project.patches} theme={theme} linkOf={scriptLinkOf} kinds={scriptKinds} onNew={() => newUserScript()} onNewJs={() => newUserScript([], [], 'js')} onAdd={addLibraryScript} onAddTemplate={addTemplateScript} onSaveGuidePdf={kr ? saveScriptGuidePdf : undefined}
                 onEdit={editUserScript} onRemove={removeUserScript} onRun={runUserScript} onWrite={(id, text) => runUserScript(id, text, true)} onSafe={setScriptSafe} onFinish={finishScriptRun} onTakeOut={takeOutScript} onSwitchPatch={switchOnePatch}
                 onShow={(s, e) => { if (asmMode) { navigate(s, { listing: true }); return; } setUi({ tab: 'listing' }); selectRange(s, e); }} onCopy={(t, what) => void copyText(t, what ? `Copied ${what}` : undefined)}
                 onSave={(n, b, prg, load) => void saveScriptBytes(n, b, prg, load)} onSaveText={(n, t) => void saveScriptText(n, t)} toast={toast} onMenu={(x, y, items) => setMenu({ x, y, items })}

@@ -144,6 +144,11 @@ scratchpad's name. Every example has **Copy** and **New script**, which adds the
 (with the scratchpads it needs). The command palette has *Open the scripting guide*, and `Shift+F1` outside the editor
 opens it too.
 
+**PDF** in the guide's head saves the guide and the API reference as one PDF, where you choose in the save dialog: a
+title page, the contents, the guide, then the reference, A4 with page numbers. The headings are its bookmarks and the
+links inside it work (the contents, the guide's links to the reference). The palette's *Save the scripting guide as a
+PDF…* does the same.
+
 ## <a id="g-run-asm"></a>Assembler scripts
 
 ### How a run works

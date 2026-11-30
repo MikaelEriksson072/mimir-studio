@@ -56,6 +56,8 @@ export interface ScriptsViewProps {
   /** a copy of a template in the project (its scratchpads placed where there is room) */
   /** a template added to the project (`from` 'guide': an example of the scripting guide) */
   onAddTemplate: (t: ScriptTemplate, from?: 'guide') => void;
+  /** the scripting guide saved as a PDF where the user says (not there: it cannot be here) */
+  onSaveGuidePdf?: () => Promise<void>;
   onEdit: (id: string, change: Partial<Pick<UserScript, 'name' | 'source' | 'lang' | 'pads' | 'links' | 'init' | 'watch' | 'unwatch' | 'machine' | 'stopAt' | 'table' | 'key' | 'when'>>, label: string) => void;
   onRemove: (id: string) => void;
   /** Run: the script with this code, in its worker; its changes go into the program, unless it is in safe mode (App
@@ -105,7 +107,7 @@ export interface ScriptsViewProps {
 const $ = (a: number) => '$' + h4(a);
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
-export function ScriptsView({ scripts, lang, env, envFor, patches, theme, linkOf, kinds, onNew, onNewJs, onAdd, onAddTemplate, onEdit, onRemove, onRun, onWrite, onSafe, onFinish, onTakeOut, onSwitchPatch, onShow, onCopy, onSave, onSaveText, toast, onMenu, blocks, cursorBlock, onCopyBlock, fits, userNames, onRevealLibrary, loops, onAddLoop, files, onRunOnFiles, onRunValues, onToProject }: ScriptsViewProps) {
+export function ScriptsView({ scripts, lang, env, envFor, patches, theme, linkOf, kinds, onNew, onNewJs, onAdd, onAddTemplate, onSaveGuidePdf, onEdit, onRemove, onRun, onWrite, onSafe, onFinish, onTakeOut, onSwitchPatch, onShow, onCopy, onSave, onSaveText, toast, onMenu, blocks, cursorBlock, onCopyBlock, fits, userNames, onRevealLibrary, loops, onAddLoop, files, onRunOnFiles, onRunValues, onToProject }: ScriptsViewProps) {
   const { selected, runs, running, pad, outH, dbgOutH, outFolded, library, gotoLine, set, saveToLibrary, removeFromLibrary, listFolded, setListFolded, listW, templatesFolded, setTemplatesFolded, c64, setC64, full, guide, setGuide } = useScripts();
   const cur = scripts.find(s => s.id === selected) ?? scripts[0] ?? null;
   /** the tab, and its list of the project's scripts and the library: the list's edge is dragged */
@@ -584,7 +586,7 @@ ${cryptWhereText(l)}`}>
       setGuide({ width: Math.max(GUIDE_W.min, Math.min(room, s.guide.width - d)) });
     }} onReset={() => setGuide({ width: GUIDE_W.start })} title="Drag to make the guide wider or narrower; double-click for its first width" />
     <div className="scr-guide-col" style={{ width: guide.width }}>
-      <ScriptGuide onClose={() => setGuide({ open: false })} onCopy={onCopy} onExample={x => onAddTemplate(exampleTemplate(x), 'guide')} />
+      <ScriptGuide onClose={() => setGuide({ open: false })} onCopy={onCopy} onExample={x => onAddTemplate(exampleTemplate(x), 'guide')} onSavePdf={onSaveGuidePdf ?? null} />
     </div>
   </>;
 

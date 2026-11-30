@@ -31,6 +31,7 @@ export const CHANNELS = {
   toolchainPack: 'toolchain:pack',
   packFolder: 'pack:folder',
   fileSave: 'file:save',
+  guidePdf: 'guide:pdf',
   viceAttach: 'vice:attach',
   viceCommand: 'vice:command',
   viceQuicksave: 'vice:quicksave',
@@ -324,6 +325,11 @@ export interface PackResponse {
 export interface FileSaveRequest { name: string; bytes: Uint8Array; title?: string }
 export interface FileSaveResult { path: string }
 
+/** The scripting guide saved as a PDF (spec 10.3): the page to print (lib/guide.ts guidePrintPage) and the file's
+ *  name the save dialog suggests; the result says where it went and how many pages it has (null: cancelled). */
+export interface GuidePdfRequest { html: string; name: string }
+export interface GuidePdfResult { path: string; pages: number }
+
 /**
  * A music block's .sid in DeepSID, the online SID player, in a window of its own: the file goes to DeepSID's Load
  * SID (its temporary emulator testing, which keeps it on DeepSID's server under `name`) and starts playing. `path`:
@@ -567,6 +573,8 @@ export interface KrApi {
   /** the folder for the packed file, allowed for this session; null: the dialog was cancelled */
   packFolder(req: PackFolderRequest): Promise<PackFolderResult | null>;
   saveFile(req: FileSaveRequest): Promise<FileSaveResult | null>;
+  /** the scripting guide printed as a PDF, where the save dialog says */
+  saveGuidePdf(req: GuidePdfRequest): Promise<GuidePdfResult | null>;
   /** a music block's .sid playing in DeepSID, in a window of its own */
   playInDeepSid(req: DeepSidPlayRequest): Promise<DeepSidPlayResult>;
   viceAttach(req?: ViceAttachRequest): Promise<ViceResult>;

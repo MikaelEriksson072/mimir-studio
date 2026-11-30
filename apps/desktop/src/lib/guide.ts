@@ -305,8 +305,8 @@ export const exampleTemplate = (x: GuideExample): ScriptTemplate => ({
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /** The guide's page: the markdown as HTML (an id on each heading, a bar with Copy and New script on each example),
- *  and its examples by index (`data-x` on the bar's buttons). */
-export function renderGuide(md: string): { html: string; examples: GuideExample[] } {
+ *  and its examples by index (`data-x` on the bar's buttons). `print`: the bars say only the language (a PDF). */
+export function renderGuide(md: string, { print = false } = {}): { html: string; examples: GuideExample[] } {
   const examples: GuideExample[] = [], taken = new Map<string, number>();
   const marked = new Marked({ gfm: true });
   marked.use({
@@ -317,7 +317,9 @@ export function renderGuide(md: string): { html: string; examples: GuideExample[
       },
       code(text: string, info: string | undefined) {
         const x: GuideExample = { code: text, ...exampleInfo(info) }, i = examples.push(x) - 1;
-        const bar = `<div class="gd-code-bar"><span class="gd-code-lang">${x.lang === 'js' ? 'JavaScript' : x.lang === 'asm' ? 'Kick Assembler' : esc((info ?? '').split(/\s+/)[0] || 'text')}</span>`
+        const lang = `<span class="gd-code-lang">${x.lang === 'js' ? 'JavaScript' : x.lang === 'asm' ? 'Kick Assembler' : esc((info ?? '').split(/\s+/)[0] || 'text')}</span>`;
+        if (print) return `<div class="gd-code"><div class="gd-code-bar">${lang}</div><pre><code>${esc(text)}</code></pre></div>\n`;
+        const bar = `<div class="gd-code-bar">${lang}`
           + `<button type="button" class="gd-code-btn" data-act="copy" data-x="${i}" title="Copy the example">Copy</button>`
           + (x.lang ? `<button type="button" class="gd-code-btn" data-act="new" data-x="${i}" title="Add the example to the project as a new script${x.pads.length ? `, with the scratchpad${x.pads.length > 1 ? 's' : ''} ${x.pads.map(p => p.name).join(', ')}` : ''}">New script</button>` : '') + '</div>';
         return `<div class="gd-code">${bar}<pre><code>${esc(text)}</code></pre></div>\n`;
@@ -325,6 +327,107 @@ export function renderGuide(md: string): { html: string; examples: GuideExample[
     },
   });
   return { html: marked.parse(md, { async: false }) as string, examples };
+}
+
+/* ---------------------------------------------------------------------------------------------------------------
+ * The guide as one document to print: Save as PDF… (the main process prints it, electron/main/print-pdf.ts)
+ * ------------------------------------------------------------------------------------------------------------- */
+
+/** the printed guide's look: A4 (the margins and the page numbers are printToPDF's), light, the code in Consolas */
+const PRINT_CSS = `
+html { font: 9.6pt/1.45 "Segoe UI", system-ui, sans-serif; color: #1c232c; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body { margin: 0; }
+h1, h2, h3, h4 { color: #16325a; line-height: 1.25; break-after: avoid; }
+h1 { font-size: 21pt; margin: 0 0 10pt; padding-bottom: 5pt; border-bottom: 2px solid #3a6cb4; break-before: page; }
+h2 { font-size: 14.5pt; margin: 18pt 0 6pt; padding-bottom: 2pt; border-bottom: 1px solid #d3dae4; }
+h3 { font-size: 11.5pt; margin: 14pt 0 4pt; }
+h4 { font-size: 10pt; margin: 11pt 0 3pt; }
+p, li { orphans: 3; widows: 3; }
+p { margin: 0 0 6pt; }
+ul, ol { margin: 0 0 6pt; padding-left: 18pt; }
+li { margin: 1.5pt 0; }
+a { color: #1d5cbd; text-decoration: none; }
+a:not([href]) { color: inherit; }
+code, kbd { font-family: Consolas, "Cascadia Mono", monospace; font-size: 8.6pt; }
+code { background: #edf1f6; padding: 0 2pt; border-radius: 2pt; overflow-wrap: anywhere; }
+kbd { border: 1px solid #c3cbd6; border-bottom-width: 2px; border-radius: 3pt; padding: 0 3pt; background: #f7f9fb; }
+.gd-code { margin: 5pt 0 9pt; border: 1px solid #d3dae4; border-radius: 4pt; background: #f6f8fb; break-inside: avoid; }
+.gd-code-bar { padding: 2pt 7pt; border-bottom: 1px solid #d3dae4; color: #5a6676; font-size: 7pt; letter-spacing: .05em; text-transform: uppercase; }
+.gd-code pre { margin: 0; padding: 5pt 8pt; white-space: pre-wrap; overflow-wrap: anywhere; }
+.gd-code pre code { background: none; padding: 0; font-size: 8.1pt; line-height: 1.38; }
+table { width: 100%; margin: 5pt 0 10pt; border-collapse: collapse; font-size: 8.6pt; }
+thead { display: table-header-group; }
+tr { break-inside: avoid; }
+th, td { padding: 2.5pt 5pt; border: 1px solid #d3dae4; text-align: left; vertical-align: top; }
+th { background: #edf1f6; }
+td code { font-size: 8.1pt; }
+blockquote { margin: 7pt 0; padding: 3pt 10pt; border-left: 3px solid #3a6cb4; background: #f3f6fa; color: #39424e; }
+blockquote p:last-child { margin-bottom: 0; }
+hr { border: 0; border-top: 1px solid #d3dae4; margin: 12pt 0; }
+.cover { display: flex; flex-direction: column; justify-content: center; height: 225mm; text-align: center; }
+.cover-brand { color: #3a6cb4; font-size: 13pt; font-weight: 600; letter-spacing: .32em; text-transform: uppercase; }
+.cover-title { margin: 10pt 0 8pt; color: #16325a; font-size: 34pt; font-weight: 600; }
+.cover-sub { color: #46505c; font-size: 12pt; }
+.cover-date { margin-top: 26pt; color: #6a7482; font-size: 10pt; }
+.toc-part { margin: 14pt 0 5pt; font-size: 12.5pt; font-weight: 600; }
+.toc ol { margin: 0; padding-left: 20pt; }
+.toc ol.toc-cols { columns: 2; column-gap: 22pt; }
+.toc li { margin: 0; padding: 1.5pt 0; break-inside: avoid; }
+`;
+
+/**
+ * The guide and the reference as one HTML document to print as a PDF: a title page, the contents (each chapter a link),
+ * the guide, then the reference. A link between the two files goes to its place in it (an id the reference has as
+ * the guide does gets `api--` there), a link to another file is left as its text, and the examples' bars say only the
+ * language. `date`: the day it is made, as the title page says it. Nothing in it loads anything (no script, no file).
+ */
+export function guidePrintPage(guideMd: string, apiMd: string, date: string): string {
+  const guide = renderGuide(guideMd, { print: true }).html, api0 = renderGuide(apiMd, { print: true }).html;
+  const guideIds = new Set([...guide.matchAll(/\sid="([^"]+)"/g)].map(m => m[1]));
+  const apiId = (id: string) => (guideIds.has(id) ? `api--${id}` : id);
+  const api = api0.replace(/\sid="([^"]+)"/g, (_all, id: string) => ` id="${apiId(id)}"`);
+  const links = (html: string, from: 'guide' | 'api') => html.replace(/<a href="([^"]*)"/g, (all, href: string) => {
+    if (/^(?:https?|mailto):/i.test(href)) return all;
+    const m = /^(?:\.\/)?(?:(scripting-api|scripting)\.md)?(?:#(.*))?$/.exec(href);
+    if (!m || (!m[1] && m[2] == null)) return '<a';
+    const doc = m[1] === 'scripting-api' ? 'api' : m[1] === 'scripting' ? 'guide' : from, id = m[2] ? decodeURIComponent(m[2]) : '';
+    return `<a href="#${!id ? `part-${doc}` : doc === 'api' ? apiId(id) : id}"`;
+  });
+  // (the guide's chapters with their sections under them; the reference's chapters, a name a script is given each)
+  const chapters = (md: string, doc: 'guide' | 'api') => {
+    const link = (s: GuideSection) => `<a href="#${doc === 'api' ? apiId(s.id) : s.id}">${esc(s.title)}</a>`;
+    const all = guideSections(md).filter(s => s.level === 2 || (doc === 'guide' && s.level === 3));
+    return all.flatMap((s, i) => {
+      if (s.level !== 2) return [];
+      const end = all.findIndex((k, j) => j > i && k.level === 2), kids = all.slice(i + 1, end < 0 ? undefined : end);
+      return [`<li>${link(s)}${kids.length ? `<ol>${kids.map(k => `<li>${link(k)}</li>`).join('')}</ol>` : ''}</li>`];
+    }).join('');
+  };
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>Scripting Mimir Studio</title>
+<style>${PRINT_CSS}</style>
+</head><body>
+<section class="cover">
+<div class="cover-brand">Mimir Studio</div>
+<div class="cover-title">Scripting guide</div>
+<div class="cover-sub">Scripts in assembler and JavaScript, sharing them, and the API reference</div>
+<div class="cover-date">${esc(date)}</div>
+</section>
+<nav class="toc">
+<h1 id="contents">Contents</h1>
+<div class="toc-part"><a href="#part-guide">The scripting guide</a></div>
+<ol>${chapters(guideMd, 'guide')}</ol>
+<div class="toc-part"><a href="#part-api">The API reference</a></div>
+<ol class="toc-cols">${chapters(apiMd, 'api')}</ol>
+</nav>
+<section class="part" id="part-guide">
+${links(guide, 'guide')}</section>
+<section class="part" id="part-api">
+${links(api, 'api')}</section>
+</body></html>
+`;
 }
 
 /** a part of the guide its search looks through: the heading's id, level and text, and the words under it */
