@@ -1414,7 +1414,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       if (end && e && monaco) requestAnimationFrame(() => requestAnimationFrame(() => { const m = e.getModel(); if (m && pathOfUri(m.uri) === ask.at) e.setSelection(new monaco.Range(ask.line!, 1, Math.min(end, m.getLineCount()), m.getLineMaxColumn(Math.min(end, m.getLineCount())))); }));
       return;
     }
-    if (ask.what === 'run') void run(); else if (ask.what === 'build') void doBuild(false); else if (ask.what === 'block') askBlock(ask.kind, ask.lib); else if (ask.what === 'debugger') void runInDebugger(); else if (ask.what === 'write') { if (ask.changes) void writeBytes(ask.changes); } else if (ask.what === 'drop') { if (ask.files) void dropFiles(ask.files, ask.at ?? null); } else if (ask.what === 'log') { if (ask.text) setBuild(b => (b ? { ...b, log: `${b.log}\n\n${ask.text}` } : b)); ui.set({ outTab: 'build', outFolded: false }); } else if (ask.what === 'disk') openDisk(null); else if (ask.what === 'blockType') { if (ask.markKind) setBlockType(ask.markKind); } else if (ask.what === 'blockMc') { if (ask.mcAt != null) setBlockMc(ask.mcAt, ask.mc ?? null); } else void startDebug();
+    if (ask.what === 'run') void run(); else if (ask.what === 'build') void doBuild(false); else if (ask.what === 'block') askBlock(ask.kind, ask.lib); else if (ask.what === 'debugger') void runInDebugger(); else if (ask.what === 'write') { if (ask.changes) void writeBytes(ask.changes); } else if (ask.what === 'drop') { if (ask.files) void dropFiles(ask.files, ask.at ?? null); } else if (ask.what === 'log') { if (ask.text) setBuild(b => (b ? { ...b, log: `${b.log}\n\n${ask.text}` } : b)); ui.set({ outTab: 'build', outFolded: false }); } else if (ask.what === 'disk') openDisk(null); else if (ask.what === 'blockType') { if (ask.markKind) setBlockType(ask.markKind); } else if (ask.what === 'blockMc') { if (ask.mcs?.length) setBlockMc(ask.mcs); } else void startDebug();
   }, [ask]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { useAsmLink.getState().set({ building: !!build?.running }); }, [build?.running]);
   useEffect(() => { useAsmLink.getState().set({ main }); }, [main]);
@@ -1705,18 +1705,35 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   };
   /* ---- the Inspector's Multicolor: the block at an address drawn multicolour, hires or as the VIC registers say,
    * which its mark in the source says ---- */
-  const setBlockMc = (at: Addr, mc: boolean | null) => {
-    const c = check ?? useAsmLink.getState().check, l = c ? asmLineAt(c, at) : null;
-    if (!l) { toast('No line of the sources writes that block now', 'warn'); return; }
+  /** (the blocks at `mcs`' addresses: one in the Inspector, those a selection in the Graphics tab is in; each file's
+   *  marks changed in one step to undo) */
+  const setBlockMc = (mcs: readonly { at: Addr; mc: boolean | null }[]) => {
+    const c = check ?? useAsmLink.getState().check;
+    if (!c) return;
     if (dbgRef.current) { toast('Stop debugging first: the code cannot change while it is debugged', 'warn'); return; }
-    const m = models.current[l.file];
-    if (!m || m.isDisposed()) return;
-    const mark = asmBlockMarks([{ path: l.file, text: m.getValue() }]).marks.find(k => l.line > k.line && l.line < k.end);
-    if (!mark) { toast(`${l.file} line ${l.line} has no block mark: give it a type first (the Inspector's Type)`, 'warn'); return; }
-    const e = asmMarkMcEdit(m.getLineContent(mark.line), mark.line, mc);
-    if (!e || !('text' in e)) return;
-    editLines(l.file, m, [e]);
-    toast(`${l.file} line ${mark.line}: the block is drawn ${mc == null ? 'as the VIC registers say' : mc ? 'multicolour' : 'hires'} (${e.text.trim()})`, 'ok');
+    const byFile = new Map<string, Map<number, AsmLineEdit & { text: string }>>(), none: string[] = [];
+    for (const { at, mc } of mcs) {
+      const l = asmLineAt(c, at), m = l ? models.current[l.file] : null;
+      if (!l || !m || m.isDisposed()) continue;
+      const mark = asmBlockMarks([{ path: l.file, text: m.getValue() }]).marks.find(k => l.line > k.line && l.line < k.end);
+      if (!mark) { none.push(`${l.file} line ${l.line}`); continue; }
+      const e = asmMarkMcEdit(m.getLineContent(mark.line), mark.line, mc);
+      if (!e || !('text' in e)) continue;
+      if (!byFile.has(l.file)) byFile.set(l.file, new Map());
+      byFile.get(l.file)!.set(mark.line, e);
+    }
+    if (none.length) toast(`${none.join(', ')} ${none.length === 1 ? 'has' : 'have'} no block mark: give ${none.length === 1 ? 'it' : 'them'} a type first (the Inspector's Type)`, 'warn');
+    const done: string[] = [];
+    for (const [file, edits] of byFile) {
+      const m = models.current[file];
+      if (!m || m.isDisposed()) continue;
+      editLines(file, m, [...edits.values()]);
+      for (const [line, e] of edits) done.push(`${file} line ${line} (${e.text.trim()})`);
+    }
+    if (done.length) {
+      const mc = mcs[0].mc;
+      toast(`${done.length === 1 ? 'The block is' : `${done.length} blocks are`} drawn ${mc == null ? 'as the VIC registers say' : mc ? 'multicolour' : 'hires'}: ${done.slice(0, 3).join(', ')}${done.length > 3 ? ', …' : ''}`, 'ok');
+    }
   };
 
   /* ---- the Inspector's Type: the lines of the block at the caret given a type (their mark's word changed, the mark

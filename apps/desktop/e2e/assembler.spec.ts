@@ -2261,7 +2261,7 @@ test('the Inspector\'s Type in the Assembler: data lines given a type get a mark
   await mc.click();
   await expect.poll(disk).toContain('\n// @block sprite multicolor\nsprite: .fill 64, $55\n');
   await expect(mc).toBeChecked();
-  await expect(toast(page, 'main.asm line 12: the block is drawn multicolour (// @block sprite multicolor)')).toBeVisible();
+  await expect(toast(page, 'The block is drawn multicolour: main.asm line 12 (// @block sprite multicolor)')).toBeVisible();
   await shot(page, '42-asm-inspector-mc');
   // made a charset: its mark's word, multicolour kept
   await type.selectOption({ label: 'Charset' });
@@ -2283,4 +2283,42 @@ test('the Inspector\'s Type in the Assembler: data lines given a type get a mark
   await line(/sprite:\s\.fill/).click();
   await page.keyboard.press('Control+z');
   await expect.poll(disk).toContain('\n// @block charset\nsprite: .fill 64, $55\n// @end\n');
+});
+
+test('Multicolor in the Graphics tab of an Assembler project: a bitmap selected says multicolor or hires in its mark; one with no mark is only drawn so', async ({ workDir: work, app, page }) => {
+  const dir = join(work, 'gmc');
+  mkdirSync(dir);
+  const file = join(dir, 'main.asm');
+  writeFileSync(file, ['BasicUpstart2(start)', 'start:  rts', '* = $2000 "pic"', '// @block bitmap', 'pic:    .fill 8000, $1b', '// @end', '* = $4000 "raw"', 'raw:    .fill 8000, $e4', ''].join('\n'));
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  const disk = () => readFileSync(file, 'utf8');
+  const gfx = page.locator('.gfxv'), mc = gfx.getByRole('group', { name: 'Colours' }).getByRole('checkbox', { name: 'Multicolor' });
+  const goTo = page.getByLabel('Go to address, label or range');
+  const select = async (at: string, shown: string) => {
+    await expect(async () => {
+      await goTo.fill(at); await goTo.press('Enter');
+      await expect(page.locator('.gfxv-sel')).toContainText(shown, { timeout: 2000 });
+    }).toPass({ timeout: 30_000 });
+  };
+
+  // the bitmap at $2000 in the Bitmaps view, selected: Multicolor says so in its mark, unticked hires
+  await page.locator('.main-tabs').getByRole('tab', { name: 'Graphics' }).click();
+  await page.getByRole('group', { name: 'Show memory as' }).getByRole('button', { name: /Bitmaps/ }).click();
+  await select('$2000', 'Bitmap pic');
+  // (the tab's Multicolor is its own setting: off first, then on)
+  if (await mc.isChecked()) { await mc.click(); await expect.poll(disk).toContain('\n// @block bitmap hires\npic:'); }
+  await mc.click();
+  await expect.poll(disk).toContain('\n// @block bitmap multicolor\npic:');
+  await expect(toast(page, 'The block is drawn multicolour: main.asm line 4 (// @block bitmap multicolor)')).toBeVisible();
+  await shot(page, '43-asm-graphics-mc');
+  await mc.click();
+  await expect.poll(disk).toContain('\n// @block bitmap hires\npic:');
+  // the bytes at $4000, which no mark makes a bitmap: drawn multicolour here, the source as it was
+  await select('$4000', '$4000');
+  await mc.click();
+  await expect(toast(page, 'The selection is in no bitmap block')).toBeVisible();
+  expect(disk()).toContain('* = $4000 "raw"\nraw:    .fill 8000, $e4');
 });

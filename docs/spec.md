@@ -3998,7 +3998,11 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   bitmap (samma dag, som i re-assemblern) står i blockets markering: ikryssad skriver den `multicolor` på dess
   `@block`-rad, urkryssad `hires`, och *as the VIC registers say* tar bort ordet ($d01c för sprites, $d016 för tecken
   och bitmap avgör då) (`asmMarkMcEdit`; markeringen är den raderna som skriver blockets första byte står i, och ett
-  block utan markering får en typ först). Editorns bilder, Graphics och Memory ritar det så.
+  block utan markering får en typ först). Editorns bilder, Graphics och Memory ritar det så. **Graphics-flikens
+  *Multicolor*** (samma dag) gör detsamma med en markering i Bitmaps-, Sprites- eller Chars-vyn: varje block av vyns
+  typ som markeringen ligger i får `multicolor` eller `hires` i sin markering — ordet självt, också där VIC-registren
+  skulle säga detsamma, så att källan säger hur det ritas — i ett steg att ångra per fil; en markering i bytes som inget
+  block av den typen har ritas bara så i fliken, och en toast säger att raderna behöver en markering först.
 - **Block i källan** (`packages/core/src/asm-blocks.ts`, 2026-11-25). Ett block är raderna mellan `// @block <slag>`
   (`; @block` i 64tass) och `// @end` (utan `@end` till filens slut); bytes som de raderna skriver (också med
   `.fill`, `.import binary`, `.binary`, ett makro) är blockets. Slagen: `sprite`, `charset`, `bitmap`, `screen`,

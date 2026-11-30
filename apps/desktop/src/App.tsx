@@ -1936,6 +1936,18 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     update(`${ch.map(c => span(c.b).replace('–', '-')).join(', ')}: ${what}`, d => { for (const c of ch) d.overrides.push(formatOverride(c.b, { mc: c.mc }, d.overrides)); });
     toast(`${kindInfo(ch[0].b.type).label} ${ch.map(c => span(c.b)).slice(0, 3).join(', ')}${ch.length > 3 ? ` and ${ch.length - 3} more` : ''} drawn ${what} in the listing too`, 'ok');
   };
+  /** (an Assembler project: the blocks' marks in the sources say it; the selection in no block of the view's type: what
+   *  to do first) */
+  const asmGfxMc = (r: Range, view: string, mc: boolean) => {
+    // (the word itself in each mark, multicolor or hires, also where the VIC registers would say the same: the source
+    // says how it is drawn; a mark that says so already stays as it is)
+    const type = view === 'sprites' ? 'sprite' : view === 'bitmap' ? 'bitmap' : view === 'chars' || view === 'fontrows' ? 'charset' : null;
+    const blocks = type ? A.blocks.filter(b => b.type === type && b.start < r.end && r.start < b.end) : [];
+    if (blocks.length) { useAsmLink.getState().request('blockMc', { mcs: blocks.map(b => ({ at: b.start, mc })) }); return; }
+    if (type) {
+      toast(`The selection is in no ${kindInfo(type).label.toLowerCase()} block: the tab draws it ${mc ? 'multicolour' : 'hires'}, but its lines need a mark first (the Inspector's Type) to say so in the source`, 'info');
+    }
+  };
   /** the code in `r` runs with this $01 value / VIC bank; null returns it to detection */
   const setBankZone = (r: Range, part: 'port' | 'vicBank', v: number | null) => {
     const what = part === 'port' ? (v == null ? 'the detected $01' : `$01 = ${portName(v)} (${portText(v, A.mcfg?.cart)})`) : (v == null ? 'the detected VIC bank' : `VIC bank ${v} (${bankRange(v)})`);
@@ -5453,7 +5465,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
                 parts={allGfx ? bankParts : null} fmt={allGfx ? bankText : undefined} resolve={allGfx ? resolveAddr : undefined}
                 onSelect={(s, e) => { setSel({ start: g(s), end: g(e), multi: true, anchor: g(s), anchorEnd: g(e) }); setCursor(g(s)); }} onClear={() => setSel(null)}
                 onMark={(id, r, mc, ps) => (ps && ps.length > 1 ? markPieces(id, ps.map(p => ({ start: g(p.start), end: g(p.end) })), mc) : mark(id, r && { start: g(r.start), end: g(r.end) }, { mc }))} onUnmark={r => unmark({ start: g(r.start), end: g(r.end) })}
-                onMulticolor={(r, view, mc) => setGfxMc({ start: g(r.start), end: g(r.end) }, view, mc)}
+                onMulticolor={(r, view, mc) => (asmMode ? asmGfxMc : setGfxMc)({ start: g(r.start), end: g(r.end) }, view, mc)}
                 onShow={a => navigate(g(a), { center: true, listing: true })} onSave={(name, bytes) => void saveGraphics(name, bytes)}
                 onLibrary={(r, kind, mc, cols, bitmap) => startLibraryAdd(null, { start: g(r.start), end: g(r.end), kind, mc, colors: { ...cols }, ...(bitmap ? { bitmap } : {}) })} />)(allGfx ? (a: Addr) => a : inBank)}
               {tab === 'mem' && (g => <MemoryDump source={asmMode} live={liveNote} key={allBanks ? 'all' : 'one'} A={liveA ?? (allBanks ? A : As)} R={allBanks ? R : Rs} cursor={allBanks ? cursor : vCursor} sel={allBanks ? sel : vSel} bank={bankPick} start={startIn(allBanks)} goTo={memGoIn(allBanks)} onView={(t, e) => { seeIn(allBanks)(t, e); setMemGo(null); }}
@@ -5507,7 +5519,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
             : <button className="icon-btn insp-mode" onClick={() => setInspector('auto')} aria-label="Fold in the inspector" title="Fold the inspector into a strip at the right edge: the listing gets its room, and a click on the strip opens it when you need it (Settings → General)"><Icon name="insp-hide" size={16} /></button>}
         </div>
         <ErrorBoundary>
-        <Inspector source={asmMode ? { lineOf: a => { const c = useAsmLink.getState().check, l = c ? asmLineAt(c, a) : null; return l ? `${l.file} line ${l.line}` : null; }, onShow: a => navigate(a, { listing: true }), onDraw: changes => useAsmLink.getState().request('write', { changes }), typeRow: b => <AsmBlockType blk={b} lang={stored.asm?.lang ?? 'kickass'} />, onMc: (b, mc) => useAsmLink.getState().request('blockMc', { mcAt: b.start, mc }) } : null} A={A} R={R} project={project} cursor={cursor} sel={sel} colors={colors} heatMode={heatMode} setHeatMode={setHeatMode}
+        <Inspector source={asmMode ? { lineOf: a => { const c = useAsmLink.getState().check, l = c ? asmLineAt(c, a) : null; return l ? `${l.file} line ${l.line}` : null; }, onShow: a => navigate(a, { listing: true }), onDraw: changes => useAsmLink.getState().request('write', { changes }), typeRow: b => <AsmBlockType blk={b} lang={stored.asm?.lang ?? 'kickass'} />, onMc: (b, mc) => useAsmLink.getState().request('blockMc', { mcs: [{ at: b.start, mc }] }) } : null} A={A} R={R} project={project} cursor={cursor} sel={sel} colors={colors} heatMode={heatMode} setHeatMode={setHeatMode}
           bank={{ A: As, base, cursor: vCursor, sel: vSel, number: bankAt(cursor) }}
           onNavigate={nav} onSelect={(s, e) => { setSel({ start: s, end: e, multi: true, anchor: s }); setCursor(s); }}
           onMark={mark} onMerge={mergeBlock} onMergeRange={() => setModal('merge')} onBlockSize={openBlockSize} onRelocate={r => startRelocate(r)} onUnrelocate={unrelocate} onViewOffset={r => startViewOffset(r)} onRemoveOffset={removeOffset} onToggleExcluded={toggleExcluded} onToggleBinary={toggleBinary} onJunk={openJunkRange} onFormat={setFormat} onSprites={setSprites} onSpriteColors={setSpriteColors} onBankZone={setBankZone} onRename={(a, n) => rename(a, n)} onBlockComment={setBlockComment} onPlayMusic={a => void playMusic(a)} musicPlayer={toolchain.musicPlayer} onAddToLibrary={a => startLibraryAdd(a)}
