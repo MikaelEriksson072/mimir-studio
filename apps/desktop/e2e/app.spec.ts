@@ -10825,6 +10825,9 @@ test('the library of scripts is a folder of files: Save to library writes one, a
     await editor.locator('.view-lines').click();
     await page.keyboard.press('Control+a');
     await page.keyboard.insertText(lines.join('\n'));
+    // (the script checks out first: a name the run before gave the program is known once the program's analysis is in
+    // again, which takes longer under load; the Returned of the run before is still shown)
+    await expect(page.locator('.scr-run')).toBeEnabled({ timeout: 15_000 });
     await page.keyboard.press('Control+Enter');
     await expect(page.locator('.scr-end')).toContainText('Returned');
   };
