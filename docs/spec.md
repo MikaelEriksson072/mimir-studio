@@ -3994,7 +3994,11 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   raden ensam — får `// @block <typ>` före och `// @end` efter sig (64tass `;`). Valen: Code, Sprites, Charset, Bitmap,
   Screen, Music, Data, Text, Words, Table, Fill. Inspektorn säger vilka rader det gäller innan något väljs, och visar
   valet bara när radernas bytes är blockets. Ändringen görs i editorn som ett steg att ångra och skrivs som när man
-  skriver; toasten säger vad raderna är nu.
+  skriver; toasten säger vad raderna är nu. **Förhandsvisningens *Multicolor*** för sprites, en teckenuppsättning och en
+  bitmap (samma dag, som i re-assemblern) står i blockets markering: ikryssad skriver den `multicolor` på dess
+  `@block`-rad, urkryssad `hires`, och *as the VIC registers say* tar bort ordet ($d01c för sprites, $d016 för tecken
+  och bitmap avgör då) (`asmMarkMcEdit`; markeringen är den raderna som skriver blockets första byte står i, och ett
+  block utan markering får en typ först). Editorns bilder, Graphics och Memory ritar det så.
 - **Block i källan** (`packages/core/src/asm-blocks.ts`, 2026-11-25). Ett block är raderna mellan `// @block <slag>`
   (`; @block` i 64tass) och `// @end` (utan `@end` till filens slut); bytes som de raderna skriver (också med
   `.fill`, `.import binary`, `.binary`, ett makro) är blockets. Slagen: `sprite`, `charset`, `bitmap`, `screen`,

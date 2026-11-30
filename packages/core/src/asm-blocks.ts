@@ -172,6 +172,19 @@ export function asmTypeEdits(text: string, t: AsmTypeTarget, kind: BlockKind, la
   return [{ at: t.from, text: `${cm} @block ${kind}` }, { at: Math.min(t.to, lines.length) + 1, text: `${cm} @end` }];
 }
 
+/** The edit that says in a block's mark (`line`, its `@block` line, line `at`) how the block is drawn: multicolour
+ *  (`multicolor`), hires (`hires`) or as the VIC registers say (`mc` null: neither word); its other words and a comment
+ *  after them stay. Null: the line is no mark, or says so already. */
+export function asmMarkMcEdit(line: string, at: number, mc: boolean | null): AsmLineEdit | null {
+  const mm = /^(\s*(?:\/\/|;)\s*@block\b\s*)([A-Za-z-]*)(.*)$/.exec(line);
+  if (!mm) return null;
+  const rest = mm[3].trim(), cut = rest.search(/(^|\s)(\/\/|;)/);
+  const words = (cut >= 0 ? rest.slice(0, cut) : rest).split(/[\s,]+/).filter(w => w && !/^(multicolou?r|mc|hires)$/i.test(w));
+  const all = [...(mc == null ? [] : [mc ? 'multicolor' : 'hires']), ...words], note = cut >= 0 ? rest.slice(cut).trim() : '';
+  const text = `${mm[1].trimEnd()} ${mm[2]}${all.length ? ` ${all.join(' ')}` : ''}${note ? ` ${note}` : ''}`;
+  return text === line ? null : { line: at, text };
+}
+
 /** A text with the edits made (each by the line it was on before any of them). */
 export function asmApplyLineEdits(text: string, edits: readonly AsmLineEdit[]): string {
   const nl = /\r\n/.test(text) ? '\r\n' : '\n', lines = text.split(/\r?\n/), out: string[] = [];

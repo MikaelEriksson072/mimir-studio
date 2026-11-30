@@ -16,7 +16,9 @@ import type { LibraryRef } from './library';
  *  removed, the main file, a build or a run: `text` is the script's name) and of its debugger (`debug`: its breakpoints
  *  set, its Debug started) */
 export interface AsmAsk {
-  what: 'run' | 'build' | 'debug' | 'debugger' | 'block' | 'log' | 'write' | 'drop' | 'bmAdd' | 'bmGo' | 'bmJump' | 'line' | 'codeLib' | 'insert' | 'dropImport' | 'script' | 'disk' | 'blockType'; n: number;
+  what: 'run' | 'build' | 'debug' | 'debugger' | 'block' | 'log' | 'write' | 'drop' | 'bmAdd' | 'bmGo' | 'bmJump' | 'line' | 'codeLib' | 'insert' | 'dropImport' | 'script' | 'disk' | 'blockType' | 'blockMc'; n: number;
+  /** (blockMc) the block at `mcAt` drawn multicolour, hires, or as the VIC registers say (null): its mark says so */
+  mcAt?: Addr; mc?: boolean | null;
   /** (blockType) the type the lines of the block at the caret are given: a mark's kind, or code (no mark) */
   markKind?: BlockKind;
   kind?: AsmBlockKind; lib?: LibraryRef; text?: string; changes?: AsmByteChange[]; files?: AsmDropped[]; at?: string | null;
@@ -90,7 +92,7 @@ interface AsmLinkState {
   /** the main file built (what is not written yet is written first); null: it was not (the tab said why) */
   buildPrg: () => Promise<AsmBuilt | null>;
   set: (p: Partial<Omit<AsmLinkState, 'set' | 'reset' | 'request' | 'showAddr'>>) => void;
-  request: (what: AsmAsk['what'], o?: Pick<AsmAsk, 'markKind' | 'kind' | 'lib' | 'text' | 'changes' | 'files' | 'at' | 'id' | 'dir' | 'line' | 'end' | 'libKind' | 'libInto' | 'insert' | 'script' | 'debug'>) => void;
+  request: (what: AsmAsk['what'], o?: Pick<AsmAsk, 'markKind' | 'mcAt' | 'mc' | 'kind' | 'lib' | 'text' | 'changes' | 'files' | 'at' | 'id' | 'dir' | 'line' | 'end' | 'libKind' | 'libInto' | 'insert' | 'script' | 'debug'>) => void;
   showAddr: (addr: Addr) => void;
   /** the project closed: nothing is kept */
   reset: () => void;

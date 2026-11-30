@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { asmApplyLineEdits, asmBlockBytes, asmBlockMarks, asmBlockText, asmLabel, asmMarkAt, asmTypeEdits, asmTypeTarget, libraryLabel, type AsmBlockKind } from '../src/asm-blocks';
+import { asmApplyLineEdits, asmBlockBytes, asmBlockMarks, asmBlockText, asmLabel, asmMarkAt, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, libraryLabel, type AsmBlockKind } from '../src/asm-blocks';
 import { asmProgram, checkAsm } from '../src/asm-project';
 import { makePsid } from '../src/c64/psid';
 import { pictureData, picture, writePicture } from '../src/c64/pictures';
@@ -228,5 +228,23 @@ describe('a block\'s type changed (the Inspector\'s Type in the Assembler)', () 
     const p = asmProgram(c, 'main.asm', asmBlockMarks([{ path: 'main.asm', text }]).marks);
     const table = c.names.get('table')!;
     expect(p.overrides.find(o => o.start === table)).toMatchObject({ type: 'charset' });
+  });
+});
+
+describe('a block\'s mark says how it is drawn (the Inspector\'s Multicolor in the Assembler)', () => {
+  it('multicolor, hires, or neither word (as the VIC registers say); the other words and a comment stay', () => {
+    expect(asmMarkMcEdit('// @block sprite', 4, true)).toEqual({ line: 4, text: '// @block sprite multicolor' });
+    expect(asmMarkMcEdit('// @block sprite multicolor // the ship', 4, false)).toEqual({ line: 4, text: '// @block sprite hires // the ship' });
+    expect(asmMarkMcEdit('; @block charset mc', 9, null)).toEqual({ line: 9, text: '; @block charset' });
+    expect(asmMarkMcEdit('// @block bitmap hires', 2, true)).toEqual({ line: 2, text: '// @block bitmap multicolor' });
+    expect(asmMarkMcEdit('// @block sprite multicolor', 4, true)).toBeNull();
+    expect(asmMarkMcEdit('sprite: .fill 64, 0', 4, true)).toBeNull();
+  });
+  it('the program then has the block drawn so', () => {
+    const text = '* = $2000\n// @block sprite\nsprite: .fill 64, $55\n// @end\n';
+    const e = asmMarkMcEdit('// @block sprite', 2, true)!;
+    const out = asmApplyLineEdits(text, [e]);
+    expect(asmBlockMarks([{ path: 'main.asm', text: out }]).marks[0].props).toEqual({ mc: true });
+    expect(asmBlockMarks([{ path: 'main.asm', text: asmApplyLineEdits(out, [asmMarkMcEdit('// @block sprite multicolor', 2, false)!]) }]).marks[0].props).toEqual({ mc: false });
   });
 });

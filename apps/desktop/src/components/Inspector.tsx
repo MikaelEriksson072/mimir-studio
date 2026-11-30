@@ -20,7 +20,9 @@ interface InspectorProps {
   /** an Assembler project (spec 10.7): the block is what the sources make, with its line in the sources (`lineOf`,
    *  `onShow` goes there) and its type given in them (`typeRow`: the Type, which changes their marks); null: another
    *  project */
-  source?: { lineOf: (a: Addr) => string | null; onShow: (a: Addr) => void; onDraw?: (changes: { addr: Addr; value: number }[]) => void; typeRow?: (blk: { start: Addr; end: Addr }) => ReactNode } | null;
+  source?: { lineOf: (a: Addr) => string | null; onShow: (a: Addr) => void; onDraw?: (changes: { addr: Addr; value: number }[]) => void; typeRow?: (blk: { start: Addr; end: Addr }) => ReactNode;
+    /** a graphics block drawn multicolour, hires or as the VIC registers say (null): its mark in the source says so */
+    onMc?: (blk: { start: Addr; end: Addr }, mc: boolean | null) => void } | null;
   heatMode: HeatMode; setHeatMode: (m: HeatMode) => void;
   onNavigate: (a: Addr) => void; onSelect: (s: Addr, e: Addr) => void;
   onMark: (id: string, range: { start: Addr; end: Addr }) => void; onRename: (a: Addr, name: string) => void;
@@ -91,12 +93,14 @@ export function Inspector({ source, A, R, project, cursor, sel, colors, heatMode
   const autoMode: GfxMode | null = blk ? (blk.type === 'sprite' ? 'sprite' : blk.type === 'charset' ? 'chars' : blk.type === 'bitmap' ? 'bitmap' : null) : null;
   const mode = view === 'auto' ? autoMode : view;
   // a graphics block shown as what it is: multicolour as set for it (the listing's pictures draw it so too)
-  const blockMcOn = !source && !!blk && view === 'auto' && autoMode != null && (sel == null || !sel.multi || (sel.start === blk.start && sel.end === blk.end));
+  // (an Assembler project's: its mark in the source says it, `source.onMc`)
+  const blockMcOn = (!source || !!source.onMc) && !!blk && view === 'auto' && autoMode != null && (sel == null || !sel.multi || (sel.start === blk.start && sel.end === blk.end));
   const mcShown = blockMcOn && blk ? blockMc(A, blk) : mc;
+  const setBlockMc = (b: Block, v: boolean | null) => { if (source?.onMc) source.onMc(b, v); else onFormat(b, { mc: v }); };
   // sprites in the colours the listing draws them in: a sprite block's own (set in its enlarged sprite), else the
   // Graphics tab's. One just picked is shown before the analysis has it (the palette is clicked through quickly)
   const tabColors = useUi(s => s.gfx.colors);
-  const spriteBlock = blockMcOn && blk?.type === 'sprite' ? blk : null;
+  const spriteBlock = !source && blockMcOn && blk?.type === 'sprite' ? blk : null;
   const [picked, setPicked] = useState<{ at: Addr; c: SpriteColors | null } | null>(null);
   const saved = spriteBlock?.props.colors ?? null;
   useEffect(() => { if (picked && (!spriteBlock || picked.at !== spriteBlock.start || sameSpriteColors(picked.c, saved))) setPicked(null); }, [spriteBlock?.start, saved]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -237,8 +241,8 @@ export function Inspector({ source, A, R, project, cursor, sel, colors, heatMode
               <div className="gfx-box"><GfxPreview mem={B.A.mem} start={range.start - B.base} end={gfxEnd - B.base} mode={mode} mc={mcShown} colors={mode === 'sprite' ? spritePal : undefined}
                 pick={zoomPick} onPick={zoomKind ? i => { pickZoom(zStart + i * (zoomKind === 'sprite' ? 64 : 8)); setZoomClicks(c => c + 1); } : undefined} /></div>
               {blockMcOn && blk ? <div className="mc-row">
-                <label className="check" title="Saved with the block: the listing's pictures draw it so too"><input type="checkbox" checked={mcShown} onChange={e => onFormat(blk, { mc: e.target.checked })} /> Multicolor</label>
-                {blk.props.mc != null ? <button className="linkish small" onClick={() => onFormat(blk, { mc: null })} title="Draw it as the VIC registers say ($d01c for sprites, $d016 for a charset or bitmap)">as the VIC registers say</button>
+                <label className="check" title={source ? 'Said in the block\'s mark in the source (// @block … multicolor or hires): the editor\'s pictures, Graphics and Memory draw it so too' : 'Saved with the block: the listing\'s pictures draw it so too'}><input type="checkbox" checked={mcShown} onChange={e => setBlockMc(blk, e.target.checked)} /> Multicolor</label>
+                {blk.props.mc != null ? <button className="linkish small" onClick={() => setBlockMc(blk, null)} title={`Draw it as the VIC registers say ($d01c for sprites, $d016 for a charset or bitmap)${source ? ': neither word in its mark' : ''}`}>as the VIC registers say</button>
                   : <span className="muted small">as the VIC registers say</span>}
               </div> : <label className="check"><input type="checkbox" checked={mc} onChange={e => setMc(e.target.checked)} /> Multicolor</label>}
               {(blockMcOn || (source && view === 'auto')) && blk && onAddToLibrary && libraryKindOf(blk.type) && <div className="merge-row"><button className="btn small" onClick={() => onAddToLibrary(blk.start)}

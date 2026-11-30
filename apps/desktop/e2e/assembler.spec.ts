@@ -2222,7 +2222,7 @@ test('the Inspector follows the caret in the Assembler: a line of a sprite block
   await expect(block).toContainText('main.asm line 3');
 });
 
-test('the Inspector\'s Type in the Assembler: data lines given a type get a mark around them, a mark\'s type changes its word, Code takes it away, one step to undo', async ({ workDir: work, app, page }) => {
+test('the Inspector\'s Type in the Assembler: data lines given a type get a mark around them, a mark\'s type changes its word, Multicolor says multicolor or hires in it, Code takes it away, one step to undo', async ({ workDir: work, app, page }) => {
   const dir = join(work, 'itype');
   mkdirSync(dir);
   const file = join(dir, 'main.asm');
@@ -2252,13 +2252,28 @@ test('the Inspector\'s Type in the Assembler: data lines given a type get a mark
   await expect(block).toContainText('main.asm line 7');
   await shot(page, '41-asm-inspector-type');
 
-  // the sprite block made a charset: its mark's word
+  // the sprite block multicolour: its mark says so (the preview's Multicolor, as in the re-assembler)
   await line(/sprite:\s\.fill/).click();
   await openInspector();
   await expect(type).toHaveValue('sprite');
+  const mc = insp.getByRole('checkbox', { name: 'Multicolor' });
+  await expect(mc).not.toBeChecked();
+  await mc.click();
+  await expect.poll(disk).toContain('\n// @block sprite multicolor\nsprite: .fill 64, $55\n');
+  await expect(mc).toBeChecked();
+  await expect(toast(page, 'main.asm line 12: the block is drawn multicolour (// @block sprite multicolor)')).toBeVisible();
+  await shot(page, '42-asm-inspector-mc');
+  // made a charset: its mark's word, multicolour kept
   await type.selectOption({ label: 'Charset' });
-  await expect.poll(disk).toContain('\n// @block charset\nsprite: .fill 64, $55\n// @end\n');
+  await expect.poll(disk).toContain('\n// @block charset multicolor\nsprite: .fill 64, $55\n// @end\n');
   await expect(block.locator('.pill')).toHaveText('Charset');
+  await expect(mc).toBeChecked();
+  // hires, then as the VIC registers say (neither word)
+  await mc.click();
+  await expect.poll(disk).toContain('\n// @block charset hires\nsprite:');
+  await expect(mc).not.toBeChecked();
+  await insp.getByRole('button', { name: 'as the VIC registers say' }).click();
+  await expect.poll(disk).toContain('\n// @block charset\nsprite: .fill 64, $55\n// @end\n');
   // Code: the mark taken away
   await type.selectOption({ label: 'Code (no mark)' });
   await expect.poll(disk).toContain('* = $2000 "sprite"\nsprite: .fill 64, $55\n');

@@ -119,7 +119,7 @@ export {
 export { ASM_DISK_INFO, asmDiskBlocks, asmDiskBytes, asmDiskDefaults, asmDiskImage, asmDiskName, asmDiskNameProblem, type AsmDiskFile, type AsmDiskHow, type AsmDiskType } from './asm-disk';
 export { C64_RGB, rgbCharset, rgbPicture, rgbSprites, type Rgba, type RgbCells } from './c64/rgb-picture';
 export { asmC64Notes, type AsmC64Note } from './asm-c64check';
-export { ASM_BLOCK_INFO, ASM_BLOCK_KINDS, ASM_MARK_CHOICES, ASM_MARK_WORDS, asmApplyLineEdits, asmBlockBytes, asmBlockMarks, asmBlockText, asmLabel, asmMarkAt, asmTypeEdits, asmTypeTarget, assemblerSources, libraryLabel, type AsmLineEdit, type AsmTypeTarget, type AssemblerSources, type AsmBlockInfo, type AsmBlockKind, type AsmBlockMark, type AsmBlockRequest, type AsmBlockText } from './asm-blocks';
+export { ASM_BLOCK_INFO, ASM_BLOCK_KINDS, ASM_MARK_CHOICES, ASM_MARK_WORDS, asmApplyLineEdits, asmBlockBytes, asmBlockMarks, asmBlockText, asmLabel, asmMarkAt, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, assemblerSources, libraryLabel, type AsmLineEdit, type AsmTypeTarget, type AssemblerSources, type AsmBlockInfo, type AsmBlockKind, type AsmBlockMark, type AsmBlockRequest, type AsmBlockText } from './asm-blocks';
 export { RELEASE_KINDS, releaseImage, releaseStarts, type ReleaseKind } from './asm-release';
 export { AsmC64, asmC64Text, c64Held, c64Key, C64_KEYS, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, PAL_LINES, type AsmC64Options, type C64Key } from './asm-c64';
 export { kickToTass, type Converted } from './code-convert';
