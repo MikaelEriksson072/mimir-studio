@@ -1834,12 +1834,15 @@ test('open a cartridge: every bank is in the listing, one after the other, and t
     await expect(statusBar(page)).toContainText('bank 0 · $8009');
     await page.getByRole('tab', { name: 'Listing' }).click();
     // the listing scrolled into bank 1 (the cursor stays in bank 0, off screen): Memory opens in bank 1, there
-    const top = await listing(page).evaluate(async el => {
+    // (asked again until the listing has drawn its rows there: two frames are not always enough, and with none of them
+    // drawn yet there is no address to read, NaN)
+    let top = NaN;
+    await expect.poll(async () => (top = await listing(page).evaluate(async el => {
       el.scrollTop = el.scrollHeight;
       await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
       const rows = [...el.querySelectorAll<HTMLElement>('.row')].filter(r => r.querySelector('.adr')?.textContent?.trim()).sort((a, b) => parseFloat(a.style.top) - parseFloat(b.style.top));
       return parseInt(rows.find(r => parseFloat(r.style.top) >= el.scrollTop - 1)?.querySelector('.adr')?.textContent ?? '', 16);
-    });
+    })), { timeout: 10_000 }).not.toBeNaN();
     await page.getByRole('tab', { name: 'Memory' }).click();
     await expect(pick).toHaveValue('1');
     await expect(statusBar(page)).toContainText('bank 0 · $8009');
