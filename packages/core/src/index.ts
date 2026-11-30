@@ -117,6 +117,7 @@ export {
   type AsmImageFile, type AsmImportAs, type AsmImportChoice, type AsmImportContext, type AsmImportedProgram, type AsmImportFile, type AsmImportInfo, type AsmImportItem, type AsmImportKind, type AsmImportOut, type AsmImportPick, type AsmImportSrc,
 } from './asm-import';
 export { ASM_DISK_INFO, asmDiskBlocks, asmDiskBytes, asmDiskDefaults, asmDiskImage, asmDiskName, asmDiskNameProblem, type AsmDiskFile, type AsmDiskHow, type AsmDiskType } from './asm-disk';
+export { asmCallLines, asmKernalHeader, asmKernalLabel, inJumpTable, kernalCalls } from './asm-calls';
 export { C64_RGB, rgbCharset, rgbPicture, rgbSprites, type Rgba, type RgbCells } from './c64/rgb-picture';
 export { asmC64Notes, type AsmC64Note } from './asm-c64check';
 export { ASM_BLOCK_INFO, ASM_BLOCK_KINDS, ASM_MARK_CHOICES, ASM_MARK_WORDS, asmApplyLineEdits, asmBlockBytes, asmBlockMarks, asmBlockText, asmLabel, asmMarkAt, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, assemblerSources, libraryLabel, type AsmLineEdit, type AsmTypeTarget, type AssemblerSources, type AsmBlockInfo, type AsmBlockKind, type AsmBlockMark, type AsmBlockRequest, type AsmBlockText } from './asm-blocks';

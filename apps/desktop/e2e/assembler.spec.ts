@@ -2322,3 +2322,59 @@ test('Multicolor in the Graphics tab of an Assembler project: a bitmap selected 
   await expect(toast(page, 'The selection is in no bitmap block')).toBeVisible();
   expect(disk()).toContain('* = $4000 "raw"\nraw:    .fill 8000, $e4');
 });
+
+test('the KERNAL tab in the Assembler: a call found and put in at the caret by its name (kernal.asm names it, the main file imports that), by its address with its registers, a second name added', async ({ workDir: work, app, page }) => {
+  const dir = join(work, 'kcalls');
+  mkdirSync(dir);
+  const file = join(dir, 'main.asm');
+  writeFileSync(file, 'BasicUpstart2(start)\nstart:\n        lda #1\n        rts\n');
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  const disk = (f = 'main.asm') => (existsSync(join(dir, f)) ? readFileSync(join(dir, f), 'utf8') : '');
+  const line = (text: RegExp) => page.locator('.scr-editor .view-line', { hasText: text });
+  await page.getByRole('tablist', { name: 'Output of the Assembler' }).getByRole('tab', { name: 'KERNAL' }).click();
+  const pane = page.getByRole('tabpanel', { name: 'KERNAL' }), find = pane.getByLabel('Find a KERNAL call'), list = pane.getByRole('listbox', { name: 'The KERNAL\'s calls' });
+  await expect(list.getByRole('option')).toHaveCount(45);
+
+  // CHROUT, found and put in after the caret's line by its name (Enter in the find box)
+  await line(/lda\s#1/).click();
+  await find.fill('chrout');
+  // (the name first, then those whose text says CHROUT: CLRSCR is CHROUT's $93)
+  await expect(list.getByRole('option').first()).toHaveAccessibleName('CHROUT');
+  await expect(list.getByRole('option').first()).toHaveAttribute('aria-selected', 'true');
+  await expect(list.getByRole('option', { name: 'CLRSCR' })).toBeVisible();
+  await expect(pane.getByLabel('The call chosen')).toContainText('The character in PETSCII');
+  await expect(pane.getByLabel('The lines put in')).toHaveText('jsr CHROUT          // Write a character');
+  await shot(page, '44-asm-kernal');
+  await find.press('Enter');
+  await expect(toast(page, 'CHROUT\'s call put in main.asm line 4; CHROUT is named in kernal.asm, which main.asm imports now')).toBeVisible();
+  await expect.poll(() => disk()).toBe('BasicUpstart2(start)\nstart:\n        lda #1\n        jsr CHROUT          // Write a character\n        rts\n\n#import "kernal.asm"\n');
+  expect(disk('kernal.asm')).toMatch(/^\/\/ The KERNAL's routines .*\n#importonce\n\.label CHROUT +=  ?\$ffd2 +\/\/ Write a character\n$/);
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+
+  // PLOT by its address, with its registers, put in after it (a double-click on the call)
+  await pane.getByRole('radiogroup', { name: 'Put in as' }).getByRole('radio', { name: 'jsr $ffd2' }).click();
+  await pane.getByRole('checkbox', { name: 'With its registers' }).check();
+  await find.fill('plot');
+  await list.getByRole('option', { name: 'PLOT' }).dblclick();
+  await expect.poll(() => disk()).toContain([
+    '        jsr CHROUT          // Write a character',
+    '        clc                 // C: Set: read where it is. Clear: move it (sec sets it)',
+    '        ldx #$00            // X: The row, 0-24 (with C clear)',
+    '        ldy #$00            // Y: The column, 0-39 (with C clear)',
+    '        jsr $fff0           // PLOT: Read or move the cursor',
+    '        // back: X The row (with C set); Y The column (with C set)',
+    '        rts'].join('\n'));
+
+  // SETNAM by its name: kernal.asm gets it too, the main file imports it once
+  await pane.getByRole('radiogroup', { name: 'Put in as' }).getByRole('radio', { name: 'jsr CHROUT' }).click();
+  await pane.getByRole('checkbox', { name: 'With its registers' }).uncheck();
+  await line(/rts/).click();
+  await find.fill('setnam');
+  await pane.getByRole('button', { name: 'Insert at the caret' }).click();
+  await expect.poll(() => disk('kernal.asm')).toMatch(/\.label SETNAM +=  ?\$ffbd/);
+  expect(disk().match(/#import "kernal\.asm"/g)).toHaveLength(1);
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+});

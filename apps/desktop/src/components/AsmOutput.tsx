@@ -1,7 +1,9 @@
 /* The Assembler's output (spec 10.7), under the code as the script editor's is: Problems (what Mimir's check finds as
- * you type, and what the assembler found in the last build), Build (the last build's command and what it wrote) and
- * Last run (how the last run in Mimir's 6510 ended, its registers and what it printed). */
-import { h2, h4, type Addr, type AsmCheck, type CyclePath, type ScriptRun, type VicScreen } from '@mimir/core';
+ * you type, and what the assembler found in the last build), Build (the last build's command and what it wrote), Last
+ * run (how the last run in Mimir's 6510 ended, its registers and what it printed) and KERNAL (every KERNAL call, put in
+ * the code at the caret: AsmKernal.tsx). */
+import { h2, h4, type Addr, type AsmCheck, type CyclePath, type HwRoutine, type ScriptLang, type ScriptRun, type VicScreen } from '@mimir/core';
+import { AsmKernalPane, type AsmCallInsert } from './AsmKernal';
 import { Icon } from '../lib/icons';
 import { cx, fmtBytes } from '../lib/util';
 import type { AsmOutTab } from '../store/assembler';
@@ -55,11 +57,14 @@ interface AsmOutputProps {
   cycles: AsmCycles | null;
   /** the C64 checks: what the analysis sees in the program that the assembler cannot (at the line that writes it) */
   notes: AsmNote[];
+  /** the project's assembler, and a KERNAL call put in the code at the caret */
+  lang: ScriptLang;
+  onInsertCall: (r: HwRoutine, o: AsmCallInsert) => void;
 }
 /** a C64 check's finding at its line (file '': no line writes the byte) */
 export interface AsmNote { file: string; line: number; level: 'warning' | 'info'; msg: string }
 
-export function AsmOutput({ check, build, kept, tab, folded, height, onTab, onFold, onGo, onScreen, cycles, notes }: AsmOutputProps) {
+export function AsmOutput({ check, build, kept, tab, folded, height, onTab, onFold, onGo, onScreen, cycles, notes, lang, onInsertCall }: AsmOutputProps) {
   const own = check?.problems.length ?? 0, built = build?.problems.length ?? 0, warned = notes.filter(n => n.level === 'warning').length + (check?.warnings.length ?? 0);
   const builtErrors = build?.problems.filter(p => p.severity === 'error').length ?? 0;
   const tabs: { k: AsmOutTab; label: string; tip: string; badge: React.ReactNode }[] = [
@@ -71,6 +76,7 @@ export function AsmOutput({ check, build, kept, tab, folded, height, onTab, onFo
       badge: kept && <Icon name={kept.ok ? 'check' : 'warn'} size={12} className={kept.ok ? 'scr-tab-ok' : 'scr-tab-warn'} /> },
     ...(cycles ? [{ k: 'cycles' as const, label: 'Cycles', tip: 'The 6510 cycles of the lines chosen in the editor, along one path with the branches marked as taken',
       badge: cycles.path && cycles.path.instructions > 0 && <span className="count">{cycles.path.total}</span> }] : []),
+    { k: 'kernal', label: 'KERNAL', tip: 'Every KERNAL routine a program calls, with what it is called with and gives back: a double-click (or Insert) puts jsr … in the code at the caret', badge: null },
   ];
   const label = tabs.find(t => t.k === tab)?.label ?? 'Output';
   return (
@@ -92,6 +98,7 @@ export function AsmOutput({ check, build, kept, tab, folded, height, onTab, onFo
         {tab === 'build' && <BuildPane build={build} onGo={onGo} />}
         {tab === 'run' && <RunPane kept={kept} onScreen={onScreen} />}
         {tab === 'cycles' && cycles && <CyclesPane c={cycles} onGo={onGo} />}
+        {tab === 'kernal' && <AsmKernalPane lang={lang} onInsert={onInsertCall} />}
       </div>}
     </>
   );

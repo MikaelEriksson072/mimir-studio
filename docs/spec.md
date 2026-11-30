@@ -4014,6 +4014,20 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   typ som markeringen ligger i får `multicolor` eller `hires` i sin markering — ordet självt, också där VIC-registren
   skulle säga detsamma, så att källan säger hur det ritas — i ett steg att ångra per fil; en markering i bytes som inget
   block av den typen har ritas bara så i fliken, och en toast säger att raderna behöver en markering först.
+- **KERNAL-fliken** (2026-11-30). Under koden, bredvid Problems, Build och Last run (och paletten *KERNAL calls*), en
+  lista med alla KERNAL-rutiner ett program anropar (`kernalCalls`, `asm-calls.ts`): hopptabellen $ff81-$fff3 (39,
+  densamma i varje KERNAL) och de program anropar där de ligger i ROM:en (CLRSCR, HOME, $ea31, $ea81, RESET, NMI:ns
+  slut; inte avbrottens ingångar), var och en med namn, adress och vad den gör. Sökrutan hittar på namn först, sedan
+  adress, sedan ord i texten; ↑/↓ väljer, Enter lägger in. Den valda visar vad hovern säger (vad den anropas med, ger
+  tillbaka, ändrar, vad som anropas först, fel, vektorn) och raderna som läggs in. **In vid markören** (ett
+  dubbelklick, Enter eller *Insert at the caret*): på en tom rad i dess ställe, annars efter markörens rad, lika långt in
+  som koden (`asmCallLines`): `jsr CHROUT   // Write a character` (namnet) eller `jsr $ffd2   // CHROUT: …` (adressen;
+  `jmp` för en rutin som inte kommer tillbaka), och *With its registers* före anropet laddningarna av det den anropas
+  med (`lda #$00`, `ldx #<$0000` / `ldy #>$0000`, `clc` …, var och en med vad den är till), rutinerna som anropas först
+  och efter anropet vad den ger tillbaka; ett steg att ångra. Med namnet och ett program som inte har det: **kernal.asm**
+  bredvid huvudfilen får en rad per rutin som används (`.label CHROUT = $ffd2   // …`, 64tass `CHROUT = $ffd2`; Kick
+  `#importonce` överst; `asmKernalLabel`), och huvudfilen importerar den en gång, sist (`asmImportInMain`). Valen (namn
+  eller adress, registren) sparas.
 - **Block i källan** (`packages/core/src/asm-blocks.ts`, 2026-11-25). Ett block är raderna mellan `// @block <slag>`
   (`; @block` i 64tass) och `// @end` (utan `@end` till filens slut); bytes som de raderna skriver (också med
   `.fill`, `.import binary`, `.binary`, ett makro) är blockets. Slagen: `sprite`, `charset`, `bitmap`, `screen`,

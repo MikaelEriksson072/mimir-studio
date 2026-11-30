@@ -4679,6 +4679,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     { id: 'asm-debug', label: 'Debug the program a step at a time (the Assembler tab: Runs in memory only or the whole C64)', run: () => { setUi({ tab: 'asm' }); asmAsk('debug'); } },
     { id: 'asm-pack', label: `Pack with ${project.pack?.packer === 'exomizer' ? 'Exomizer' : 'Brokkr'}: build the main file with ${asmTool2} and pack it as the Pack view says`, run: () => { setUi({ activity: 'pack', sidePanel: true }); void runPack(); } },
     { id: 'asm-release', label: 'Release: make the build into a disk image, a tape image, a cartridge or a PRG, packed or not, and start it in VICE…', run: () => setAsmRelease(true) },
+    { id: 'asm-kernal', label: 'KERNAL calls: find a KERNAL routine and put jsr … in the code at the caret (the KERNAL tab under the Assembler\'s code)', run: () => { setUi({ tab: 'asm' }); useAssembler.getState().set({ outTab: 'kernal', outFolded: false }); } },
     { id: 'asm-disk', label: 'Export to a disk image: the program and any of the project\'s files on a D64 or D81, each with its name and type…', run: () => asmAsk2('disk') },
     { id: 'asm-scripts', label: 'Write build.bat and build.sh beside the main file (they build it and start it in VICE outside Mimir)', run: () => void asmScripts() },
     { id: 'bookmark', label: 'Add or edit the bookmark on the caret\'s line in the Assembler… (a selection of lines: on them)', key: 'Ctrl+F2', run: () => asmAsk2('bmAdd') },

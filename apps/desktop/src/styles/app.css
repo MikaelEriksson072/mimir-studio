@@ -2498,6 +2498,29 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .asm-out-p { margin: 4px 0; }
 .asm-out-p .icon { position: relative; top: 2px; }
 .asm-out-pre { margin: 4px 0; padding: 6px 8px; border-radius: 6px; background: var(--editor); border: 1px solid var(--line); white-space: pre-wrap; word-break: break-word; }
+/* the KERNAL tab (AsmKernal.tsx): find and put-in-as on top, the calls on the left, the one chosen on the right */
+.scr-out.asm-out-kernal { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+.ak { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.ak-bar { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.ak-bar .seg { margin-left: 0; }
+.ak-bar .seg button { font-family: var(--font-code); font-size: 12px; }
+.ak-find { flex: 0 1 340px; min-width: 180px; }
+.ak-bar .grow { text-align: right; }
+.ak-body { display: flex; flex: 1; min-height: 0; }
+.ak-list { flex: 0 0 min(46%, 520px); overflow: auto; border-right: 1px solid var(--line); padding: 2px 0; }
+.ak-group { padding: 6px 10px 2px; }
+.ak-row { display: grid; grid-template-columns: 8.5em 4em minmax(0, 1fr); gap: 8px; padding: 2px 10px; cursor: pointer; white-space: nowrap; }
+.ak-row > span { overflow: hidden; text-overflow: ellipsis; }
+.ak-row:hover { background: var(--row-hover); }
+.ak-row.on { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.ak-none { padding: 8px 10px; margin: 0; }
+.ak-detail { flex: 1; min-width: 0; overflow: auto; padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.ak-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; align-self: stretch; }
+.ak-head .grow { flex: 1; }
+.ak-detail > * { flex-shrink: 0; }
+.ak-detail p { margin: 0; line-height: 1.45; }
+.ak-detail .kv { margin: 0; align-self: stretch; }
+.ak-preview { margin: 0; padding: 6px 8px; background: var(--editor); border: 1px solid var(--line); border-radius: 6px; white-space: pre; overflow: auto; align-self: stretch; }
 .asm-out-pre.asm-cmd { color: var(--fg-3); }
 .asm-problem-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
 .asm-problem-go { width: 100%; display: flex; align-items: baseline; gap: 8px; padding: 3px 6px; border: 0; border-radius: 5px; background: none; color: var(--fg-2); text-align: left; cursor: pointer; font-size: 12px; }

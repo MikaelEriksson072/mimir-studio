@@ -10,7 +10,7 @@
  * (AssemblerHome) makes a new Assembler project, or makes one of a folder of sources. */
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
-import { AsmC64, asmBlockMarks, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLinesRange, asmProgram, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type Roms, type VicScreen } from '@mimir/core';
+import { AsmC64, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLinesRange, asmProgram, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type Roms, type VicScreen } from '@mimir/core';
 import type { ScriptAssemblerData, ScriptAssemblerRequest, ScriptDebugRequest } from '@mimir/core';
 import { ASM_SOURCE, ASM_TEXT, asmAddrOf, asmDiskImage, asmImportInMain, asmArgLibdirs, asmDropPath, asmCallSite, asmEndText, asmLineAt, asmMachine, checkAsm, dataFiles, endedWell, h4, LANG_TITLE, mainFile, splitArgs, splitLabel, type Addr, type AsmCheck, type ScriptLang, type ScriptMachine } from '@mimir/core';
 import type { AsmChangeRequest, AsmEntry, AsmFolder, AsmStartInfo, BuildResult, GitVersion } from '../../shared/ipc';
@@ -30,6 +30,7 @@ import { AsmOutput, type AsmBuild, type AsmBuildProblem, type AsmCycles, type As
 import { AsmBlockDialog, type AsmBlockInsert } from './AsmBlockDialog';
 import { AsmExportModal, type AsmExportWhat } from './AsmExport';
 import { AsmImport, type AsmImportResult } from './AsmImport';
+import type { AsmCallInsert } from './AsmKernal';
 import { AsmDiskExport, type AsmDiskChoice } from './AsmDiskExport';
 import { Modal } from './Modal';
 import type { LibraryRef } from '../store/library';
@@ -1633,6 +1634,66 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     } catch (e) { toast(`The export was not saved: ${errorText(e)}`, 'err'); }
   };
 
+  /** sources put in the program: an #import (64tass: .include) line for each the main file does not import yet, at its
+   *  end, in its editor as one step to undo, written as typing is; the lines added */
+  const addToMain = (sources: readonly string[]): string[] => {
+    if (!main || !sources.length) return [];
+    const m = models.current[main], monaco = monacoRef.current;
+    const now = m && !m.isDisposed() ? m.getValue() : textsRef.current[main];
+    if (now == null) return [];
+    const w = asmImportInMain(now, main, sources, lang);
+    if (!w.lines.length) return [];
+    if (m && !m.isDisposed() && monaco) {
+      const at = m.getPositionAt(w.offset);
+      applying.current = true;
+      m.pushStackElement(); m.pushEditOperations([], [{ range: new monaco.Range(at.lineNumber, at.column, at.lineNumber, at.column), text: w.insert }], () => null); m.pushStackElement();
+      applying.current = false;
+      setTexts(t => ({ ...t, [main]: m.getValue() }));
+    } else setTexts(t => ({ ...t, [main]: w.out }));
+    schedule(main);
+    return w.lines;
+  };
+
+  /* ---- the KERNAL tab: a call put in the code at the caret; by its name, kernal.asm beside the main file names it
+   * (written as calls are put in) and the main file imports that ---- */
+  const insertCall = async (r: HwRoutine, o: AsmCallInsert) => {
+    const a = act(), p = a.path, e = a.side ? ed2.current : ed.current, monaco = monacoRef.current, m = p ? models.current[p] : null;
+    if (!p || !e || !monaco || !m || m.isDisposed() || e.getModel() !== m || !ASM_SOURCE.test(p) || !(p in textsRef.current)) { toast('Open a source of the project to put the call in: it goes at the caret', 'warn'); return; }
+    if (dbgRef.current) { toast('Stop debugging first: the code cannot change while it is debugged', 'warn'); return; }
+    const pos = e.getPosition() ?? { lineNumber: m.getLineCount(), column: 1 };
+    const L = pos.lineNumber, now = m.getLineContent(L), blank = !now.trim();
+    // as far in as the code: the caret's line's, or (an empty line, a label's) the nearest line of code above it
+    const indentOf = (t: string) => /^\s*/.exec(t)![0];
+    let indent = blank ? '' : indentOf(now);
+    if (!indent) for (let l = blank ? L - 1 : L; l >= 1; l--) { const t = m.getLineContent(l); if (t.trim() && !/^\s*(\/\/|;)/.test(t) && indentOf(t)) { indent = indentOf(t); break; } }
+    if (!indent) indent = '        ';
+    const lines = asmCallLines(r, lang, { ...o, indent });
+    // on an empty line in its place, else after the caret's line
+    const range = blank ? new monaco.Range(L, 1, L, m.getLineMaxColumn(L)) : new monaco.Range(L, m.getLineMaxColumn(L), L, m.getLineMaxColumn(L));
+    e.pushUndoStop();
+    e.executeEdits('kernal-call', [{ range, text: blank ? lines.join('\n') : `\n${lines.join('\n')}`, forceMoveMarkers: true }]);
+    e.pushUndoStop();
+    const first = blank ? L : L + 1, last = first + lines.length - 1;
+    e.setPosition({ lineNumber: last, column: m.getLineMaxColumn(last) }); e.revealLineInCenterIfOutsideViewport(last); e.focus();
+    // its name: kernal.asm names it (unless the program does already), the main file imports kernal.asm
+    let named = '';
+    if (o.name && (check ?? useAsmLink.getState().check)?.names.get(r.name) == null) {
+      const dir0 = (main ?? p).includes('/') ? (main ?? p).slice(0, (main ?? p).lastIndexOf('/') + 1) : '', path = `${dir0}kernal.asm`;
+      const label = asmKernalLabel(r, lang), km = models.current[path];
+      const has = (t: string) => new RegExp(`^\\s*(\\.label\\s+)?${r.name}\\s*=`, 'm').test(t);
+      if (km && !km.isDisposed()) {
+        if (!has(km.getValue())) { const n = km.getLineCount(); editLines(path, km, [{ at: km.getLineContent(n) === '' ? n : n + 1, text: label }]); }
+      } else if (paths.has(path)) { toast(`${path} is not read yet: ${r.name} is not named in it`, 'warn'); }
+      else {
+        try { await kr!.assemblerWrite({ dir, path, text: `${asmKernalHeader(lang)}${label}\n` }); await relist(); }
+        catch (err) { toast(`${path} was not written: ${errorText(err)}`, 'err'); }
+      }
+      const imp = path === main ? [] : addToMain([path]);
+      named = `; ${r.name} is named in ${path}${imp.length ? `, which ${main} imports now` : ''}`;
+    }
+    toast(`${lines.length === 1 ? `${r.name}'s call` : `${r.name}'s call and its registers`} put in ${p} line ${first}${lines.length > 1 ? `-${last}` : ''}${named}`, 'ok');
+  };
+
   /* ---- Import: files of the PC's and of disk and tape images, as they are or made what a source uses (AsmImport) ---- */
   /** the dialog, opened on a folder of the list (Import here…) or for each file by its kind (null) */
   const [importAsk, setImportAsk] = useState<{ folder: string | null } | null>(null);
@@ -1657,25 +1718,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     // the sources made put in the program: an #import (64tass: .include) line each at the main file's end, in its
     // editor as one step to undo, written as typing is
     const include = r.main ? [] : r.include.filter(p => made.includes(p));
-    let added: string[] = [];
-    if (main && include.length) {
-      const m = models.current[main], monaco = monacoRef.current;
-      const now = m && !m.isDisposed() ? m.getValue() : textsRef.current[main];
-      if (now != null) {
-        const w = asmImportInMain(now, main, include, lang);
-        added = w.lines;
-        if (added.length) {
-          if (m && !m.isDisposed() && monaco) {
-            const at = m.getPositionAt(w.offset);
-            applying.current = true;
-            m.pushStackElement(); m.pushEditOperations([], [{ range: new monaco.Range(at.lineNumber, at.column, at.lineNumber, at.column), text: w.insert }], () => null); m.pushStackElement();
-            applying.current = false;
-            setTexts(t => ({ ...t, [main]: m.getValue() }));
-          } else setTexts(t => ({ ...t, [main]: w.out }));
-          schedule(main);
-        }
-      }
-    }
+    const added = addToMain(include);
     if (r.open && made.includes(r.open)) openFile(r.open, { keep: ASM_SOURCE.test(r.open) });
     // a source made that the main file does not import: how the program takes it in
     const src = made.find(p => ASM_SOURCE.test(p) && p !== r.main && p !== main && !include.includes(p));
@@ -2350,7 +2393,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
             const room = Math.max(0, (editRow.current?.offsetHeight ?? 140) - 140);
             ui.set({ outH: Math.max(110, Math.min(window.innerHeight - 200, now + room, now - d)) });
           }} />}
-          <AsmOutput check={check} build={build} kept={kept} tab={ui.outTab} folded={ui.outFolded} height={ui.outH}
+          <AsmOutput check={check} build={build} kept={kept} tab={ui.outTab} folded={ui.outFolded} height={ui.outH} lang={lang} onInsertCall={(r, o) => void insertCall(r, o)}
             onTab={t => ui.set({ outTab: t })} onFold={v => ui.set({ outFolded: v })} onGo={(f, l) => { if (paths.has(f) || f === '<command line>' || f in outside || isOutsidePath(f)) openFile(f, { line: l || 1 }); }} onScreen={() => setC64({ open: true })} cycles={cycles} notes={notes} />
         </div>
       </div>
