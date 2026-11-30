@@ -2,11 +2,12 @@
  * you type, and what the assembler found in the last build), Build (the last build's command and what it wrote), Last
  * run (how the last run in Mimir's 6510 ended, its registers and what it printed) and KERNAL (every KERNAL call, put in
  * the code at the caret: AsmKernal.tsx). */
-import { h2, h4, type Addr, type AsmCheck, type CyclePath, type HwRoutine, type RasterSummary, type ScriptLang, type ScriptRun, type VicScreen } from '@mimir/core';
+import { h2, h4, type Addr, type AsmCheck, type CyclePath, type HwRoutine, type RasterSummary, type ScriptLang, type ZpMap, type ScriptRun, type VicScreen } from '@mimir/core';
 import { AsmKernalPane, type AsmCallInsert } from './AsmKernal';
 import { RasterPane, type AsmRasterView } from './AsmRaster';
 import { ProfilePane, type AsmProfileView } from './AsmProfile';
 import { TestsPane, type AsmTestsView } from './AsmTests';
+import { ZeroPagePane } from './AsmZp';
 import { Icon } from '../lib/icons';
 import { cx, fmtBytes } from '../lib/util';
 import type { AsmOutTab } from '../store/assembler';
@@ -76,11 +77,13 @@ interface AsmOutputProps {
   /** the tests of routines (run after each check that assembles; null: not yet), and a new one put in at the caret */
   tests: AsmTestsView | null;
   onAddTest: () => void;
+  /** the program's use of the zero page (the last check that assembled; null: none yet) */
+  zp: ZpMap | null;
 }
 /** a C64 check's finding at its line (file '': no line writes the byte) */
 export interface AsmNote { file: string; line: number; level: 'warning' | 'info'; msg: string }
 
-export function AsmOutput({ check, build, kept, tab, folded, height, onTab, onFold, onGo, onScreen, cycles, notes, lang, onInsertCall, raster, profile, heat, onHeat, tests, onAddTest }: AsmOutputProps) {
+export function AsmOutput({ check, build, kept, tab, folded, height, onTab, onFold, onGo, onScreen, cycles, notes, lang, onInsertCall, raster, profile, heat, onHeat, tests, onAddTest, zp }: AsmOutputProps) {
   const rasterWarned = raster?.summary.warnings.length ?? 0;
   // (a test that fails: one of the problems too, at its line)
   const testFails = (tests?.results ?? []).filter(r => !r.ok).flatMap(r => r.fails.map(f => ({ file: r.test.file, line: f.line, msg: `Test ${r.test.name}: ${f.msg}` })));
@@ -101,6 +104,8 @@ export function AsmOutput({ check, build, kept, tab, folded, height, onTab, onFo
     { k: 'profile', label: 'Profile', tip: 'Where the time of a run goes (Debug and Continue): the routines and lines that take the most cycles, and their heat in the code\'s margin', badge: null },
     { k: 'tests', label: 'Tests', tip: 'The tests of routines the sources\' comments write (@test, @expect), run in Mimir\'s 6510 after each check that assembles',
       badge: tests && tests.results.length > 0 && <span className={cx('count', tests.results.some(r => !r.ok) ? 'bad' : 'ok')}>{tests.results.filter(r => !r.ok).length || tests.results.length}</span> },
+    { k: 'zp', label: 'Zero page', tip: 'The zero page\'s 256 bytes: who uses each on a C64 (BASIC, the KERNAL, nobody) and which the program uses, at which lines; the bytes free for it',
+      badge: zp && zp.used.length > 0 && <span className="count">{zp.used.length}</span> },
   ];
   const label = tabs.find(t => t.k === tab)?.label ?? 'Output';
   return (
@@ -126,6 +131,7 @@ export function AsmOutput({ check, build, kept, tab, folded, height, onTab, onFo
         {tab === 'raster' && <RasterPane view={raster} onGo={onGo} />}
         {tab === 'profile' && <ProfilePane view={profile} heat={heat} onHeat={onHeat} onGo={onGo} />}
         {tab === 'tests' && <TestsPane view={tests} lang={lang} onGo={onGo} onAdd={onAddTest} />}
+        {tab === 'zp' && <ZeroPagePane map={zp} onGo={onGo} />}
       </div>}
     </>
   );

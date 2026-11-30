@@ -4608,6 +4608,22 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     som ett steg att ångra, och markerar värdet att fylla i.
   - **I koden** står resultatet efter varje `@test`-rad: *✓ passed · 16 cycles* eller *✗ failed (1)*. Felen markeras
     på sina rader och finns med i Problems under *Tests*.
+- **Zero page** (`asm-zp.ts`, 2026-11-30): en flik under koden bredvid Tests.
+  - **Vem som använder bytena.** `ZERO_PAGE` beskriver alla 256 byte som "Mapping the Commodore 64" har dem, med namn och
+    beskrivning: 6510 ($00-$01), BASIC ($03-$8f, $ff; fritt när programmet inte använder BASIC eller går tillbaka till
+    det), KERNAL (bland annat avbrottet, skärmeditorn och I/O), bara KERNAL:s band- och RS-232-rutiner (fritt utan
+    dem), och fritt ($02, $fb-$fe).
+  - **Programmets användning** (`asmZeroPage`, från den senaste kontrollen som assemblerade): varje instruktion med en
+    zero page-operand (och en absolut under $0100, `lda.abs $fb`). En pekare som `(zp),y` och `(zp,x)` läser räknas med
+    båda sina byte. För varje byte visas om den läses eller skrivs, på vilka rader och med vilka av programmets namn.
+  - **Fliken** har en karta med 16 rader à 16 byte, färgade efter vem som använder dem. Programmets byte är markerade,
+    och de som skrivs är understrukna; hovern säger vad byten är. Ett klick på en byte visar vad den är och programmets
+    rader för den (ett klick visar raden). Utan vald byte visas programmets byte med namn, ägare och rader; en
+    KERNAL-byte som programmet skriver får en varning. Där visas också de byte som är lediga för programmet: fria, utan
+    band och RS-232, och utan BASIC.
+  - **Förslag i editorn.** Där ett namn får en adress (Kick `.label namn = `, `.const`, `.var`; 64tass `namn = `, `:=`)
+    föreslås de lediga byten, de fria först, med vem de är fria från och om byten efter också är ledig (en pekares två
+    byte). Tab tar ett förslag.
 - **Debuggerns rad** (2026-11-25): raden programräknaren står på markeras i koden (▶ och bandet, rött på en brytpunkt),
   och editorns markör sätts på den (fokus stannar där det är), så att markörens radmarkering inte ser ut som en andra
   rad. Står körningen där ingen rad i källorna är (i KERNAL:s CHROUT efter en Step in i en `jsr $ffd2`, i ett avbrott,

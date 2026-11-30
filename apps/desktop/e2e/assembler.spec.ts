@@ -565,6 +565,55 @@ test('Tests of routines in the Assembler: @test and @expect comments run after e
   await expect(pane.locator('.tst').nth(0)).toHaveClass(/\bbad\b/);
 });
 
+test('Zero page in the Assembler: who uses each byte on a C64, the bytes the program uses with their lines and names, a KERNAL byte it writes, the free ones suggested where a name is given an address', async ({ workDir: work, app, page }) => {
+  const dir = join(work, 'zp');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'main.asm'), ['BasicUpstart2(start)', '.label ptr = $fb', 'start:', '  lda #<text', '  sta ptr', '  lda #>text', '  sta ptr+1',
+    '  ldy #0', '  lda (ptr),y', '  sta $c6', '  rts', 'text: .byte 1', ''].join('\n'));
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  const tab = page.getByRole('tab', { name: /^Zero page/ });
+  const pane = page.getByRole('tabpanel', { name: 'Zero page' });
+  const editor = page.locator('.scr-editor');
+  await tab.click();
+  await expect(tab.locator('.count')).toHaveText('3');
+  await expect(pane.getByRole('status')).toHaveText('The program uses 3 bytes of the zero page: 2 free, 1 KERNAL\'s');
+  // the map: who uses each byte, the program's marked (written ones underlined)
+  const cell = (a: string) => pane.getByRole('gridcell', { name: a, exact: true });
+  await expect(pane.getByRole('gridcell')).toHaveCount(256);
+  await expect(cell('$fb')).toHaveClass(/o-free.*used.*\bw\b/);
+  await expect(cell('$fc')).toHaveClass(/o-free.*used/);
+  await expect(cell('$c6')).toHaveClass(/o-kernal.*used.*\bw\b/);
+  await expect(cell('$02')).not.toHaveClass(/used/);
+  await expect(cell('$61')).toHaveClass(/o-basic/);
+  // the program's bytes: its names, whose they are, a KERNAL byte it writes warned of, the free ones left
+  const used = pane.getByRole('list', { name: 'The bytes the program uses' }).getByRole('listitem');
+  await expect(used.locator('button.mono').first()).toHaveText('$c6');
+  await expect(used.nth(0)).toContainText('NDX');
+  await expect(used.nth(0)).toContainText('the KERNAL\'s');
+  await expect(used.nth(1)).toContainText('ptr');
+  await expect(pane).toContainText('Free: $02, $fd-$fe');
+  await shot(page, '51-asm-zero-page');
+  // a byte chosen: what it is, the program's lines (a click shows one)
+  await cell('$fb').click();
+  await expect(pane).toContainText('The program calls it ptr and reads and writes it (a pointer, with the byte after it)');
+  await pane.getByRole('button', { name: 'main.asm:9' }).click();
+  await expect(editor.locator('.line-numbers.active-line-number')).toHaveText('9');
+
+  // a name given an address: the free bytes suggested, the free ones first
+  await editor.locator('.view-lines').click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('.label tmp = ');
+  const suggest = page.locator('.monaco-editor .suggest-widget.visible');
+  await expect(suggest).toContainText('$02', { timeout: 10_000 });
+  await expect(suggest.locator('.monaco-list-row').first()).toContainText('$02');
+  // (Tab takes a suggestion: Enter is a new line in the Assembler's editor)
+  await page.keyboard.press('Tab');
+  await expect(editor.locator('.view-line', { hasText: /^\.label\stmp\s=\s\$02$/ })).toHaveCount(1);
+});
+
 test('an Assembler project in the project window: the program its sources make in the Explorer, Graphics and Memory, back to its line in the sources, no analysis', async ({ workDir: work, app, page }) => {
   const dir = join(work, 'sprite');
   mkdirSync(dir);

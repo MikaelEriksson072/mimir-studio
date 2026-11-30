@@ -2580,6 +2580,34 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .tst-name { font-weight: 600; }
 .tst-fails { list-style: none; margin: 0 0 4px 22px; padding: 0; }
 .tst-example { margin: 6px 0; padding: 6px 8px; background: var(--editor); border: 1px solid var(--line); border-radius: 6px; }
+/* Zero page (AsmZp.tsx): the 256 bytes in 16 rows, each tinted by who uses it on a C64, the program's marked */
+.asm-zp { --zp-free: #3ecf8e; --zp-tape: #d9b44a; --zp-basic: #4f8cff; --zp-kernal: #ef8439; --zp-cpu: #94a3b8; }
+.zp-body { display: flex; gap: 18px; align-items: flex-start; }
+.zp-grid { flex: none; display: flex; flex-direction: column; gap: 2px; }
+.zp-row { display: grid; grid-template-columns: 34px repeat(16, 24px); gap: 2px; }
+.zp-head span { text-align: center; font-size: 10px; color: var(--fg-3); }
+.zp-rowh { font-size: 10px; color: var(--fg-3); align-self: center; }
+.zp-cell { height: 20px; padding: 0; border: 1px solid transparent; border-radius: 3px; font-size: 10px; color: var(--fg-3); cursor: pointer; background: color-mix(in srgb, var(--zp) 14%, transparent); --zp: var(--zp-cpu); }
+.zp-cell.o-free { --zp: var(--zp-free); }
+.zp-cell.o-tape { --zp: var(--zp-tape); }
+.zp-cell.o-basic { --zp: var(--zp-basic); }
+.zp-cell.o-kernal { --zp: var(--zp-kernal); }
+.zp-cell:hover { border-color: var(--line-2); }
+.zp-cell.used { color: var(--fg); font-weight: 700; background: color-mix(in srgb, var(--zp) 42%, transparent); border-color: color-mix(in srgb, var(--zp) 80%, transparent); }
+.zp-cell.used.w { box-shadow: inset 0 -3px 0 color-mix(in srgb, var(--fg) 55%, transparent); }
+.zp-cell.on { outline: 2px solid var(--accent); outline-offset: 1px; }
+.zp-legend { display: inline-flex; gap: 10px; color: var(--fg-2); }
+.zp-legend > span { display: inline-flex; align-items: center; gap: 4px; }
+.zp-sw { width: 10px; height: 10px; border-radius: 2px; display: inline-block; background: color-mix(in srgb, var(--zp, var(--fg)) 40%, transparent); }
+.zp-sw.o-free { --zp: var(--zp-free); } .zp-sw.o-tape { --zp: var(--zp-tape); } .zp-sw.o-basic { --zp: var(--zp-basic); } .zp-sw.o-kernal { --zp: var(--zp-kernal); } .zp-sw.o-cpu { --zp: var(--zp-cpu); }
+.zp-sw.used { background: none; border: 1.5px solid var(--fg-2); }
+.zp-side { flex: 1; min-width: 0; }
+.zp-used { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
+.zp-used li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+.zp-owner { font-size: 11px; padding: 0 6px; border-radius: 8px; background: color-mix(in srgb, var(--zp) 20%, transparent); color: var(--fg-2); --zp: var(--zp-cpu); }
+.zp-owner.o-free { --zp: var(--zp-free); } .zp-owner.o-tape { --zp: var(--zp-tape); } .zp-owner.o-basic { --zp: var(--zp-basic); } .zp-owner.o-kernal { --zp: var(--zp-kernal); }
+.zp-warn { color: var(--warn); display: inline-flex; align-items: center; gap: 3px; }
+.zp-lines { display: inline-flex; flex-wrap: wrap; gap: 6px; }
 .asm-out-pre.asm-cmd { color: var(--fg-3); }
 .asm-problem-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
 .asm-problem-go { width: 100%; display: flex; align-items: baseline; gap: 8px; padding: 3px 6px; border: 0; border-radius: 5px; background: none; color: var(--fg-2); text-align: left; cursor: pointer; font-size: 12px; }

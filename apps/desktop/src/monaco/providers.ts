@@ -4,7 +4,7 @@
  * (Ctrl+Shift+O). */
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
 import { jsMembers } from '../lib/jsmembers';
-import { asmNameRefs, asmNames, asmRenameProblem, driveSymbol, findBlock, h4, kindInfo, OPC, padName, padStoreAt, padStoreLine, SYM, TASS_ALL_MNEMONICS, asmPriorIns, cyclesWords, flagStrip, mnemonicInfo, MODE_NAMES, modeShape, opcodeInfo, opcodesOf, operandMode, type Cycles, type InstructionInfo, hwContext, hwInfo, hwInfoAt, hwMarkdown, type HwContext, type AnalysisResult, type RenderResult, type ScriptLang, type ScriptPad } from '@mimir/core';
+import { asmNameRefs, asmNames, asmRenameProblem, driveSymbol, findBlock, h4, kindInfo, OPC, padName, padStoreAt, padStoreLine, SYM, TASS_ALL_MNEMONICS, asmPriorIns, cyclesWords, flagStrip, mnemonicInfo, MODE_NAMES, modeShape, opcodeInfo, opcodesOf, operandMode, type Cycles, type InstructionInfo, type ZpByte, hwContext, hwInfo, hwInfoAt, hwMarkdown, type HwContext, type AnalysisResult, type RenderResult, type ScriptLang, type ScriptPad } from '@mimir/core';
 import { KICKASS } from './kickass-language';
 import { TASS64 } from './tass-language';
 
@@ -32,7 +32,32 @@ export const asmContext: { names: ReadonlyMap<string, number>; kinds: ReadonlyMa
    *  them chosen in the suggestions: the project gets it (its macro file) */
   macros: readonly AsmLibMacro[]; useMacro: (name: string) => void;
   /** the instructions a line of a file assembled to in the last check, in order (their opcodes and cycles): the hover's */
-  opsAt: (file: string, line: number) => readonly { op: number; cycles: Cycles }[] } = { names: new Map(), kinds: new Map(), notify: () => { }, macros: [], useMacro: () => { }, opsAt: () => [] };
+  opsAt: (file: string, line: number) => readonly { op: number; cycles: Cycles }[];
+  /** the zero page's bytes free for the program (asm-zp.ts), suggested where a name is given an address */
+  zpFree: readonly ZpByte[] } = { names: new Map(), kinds: new Map(), notify: () => { }, macros: [], useMacro: () => { }, opsAt: () => [], zpFree: [] };
+
+/** A name given an address on the line before the caret (Kick Assembler's `.label ptr = `, `.const`, `.var`; 64tass's
+ *  `ptr = `, `ptr := `): where the value typed so far starts (a column, 1-based); null: none. */
+function zpAssignAt(before: string, lang: ScriptLang): number | null {
+  const m = (lang === '64tass' ? /^(\s*[A-Za-z_][\w.]*\s*(?:=|:=|\.var)\s*)\$?[0-9a-fA-F]*$/ : /^(\s*\.(?:label|const|var)\s+[A-Za-z_]\w*\s*=\s*)\$?[0-9a-fA-F]*$/).exec(before);
+  return m ? m[1].length + 1 : null;
+}
+
+/** the zero page's free bytes as suggestions for a name's address: the free ones first, then the tape's and BASIC's,
+ *  each with whom it is free from, and whether the byte after it is free too (a pointer's two bytes) */
+function zpSuggestions(monaco: typeof Monaco, line: number, from: number, to: number): Monaco.languages.CompletionItem[] {
+  const free = asmContext.zpFree, has = new Set(free.map(f => f.addr));
+  const owner = { free: 'free', tape: 'free without tape and RS-232', basic: 'free without BASIC', kernal: 'the KERNAL\'s', cpu: 'the 6510\'s' } as const;
+  return free.slice(0, 40).map((f, i) => {
+    const a = `$${f.addr.toString(16).padStart(2, '0')}`, pair = f.addr < 0xff && has.has(f.addr + 1);
+    return {
+      label: a, kind: monaco.languages.CompletionItemKind.Constant, insertText: a, filterText: a, sortText: String(i).padStart(3, '0'),
+      range: new monaco.Range(line, from, line, to),
+      detail: `zero page, ${owner[f.owner]}${f.name ? ` (${f.name})` : ''}${pair ? ' · a pointer\'s two bytes' : ''}`,
+      documentation: { value: `${f.desc[0].toUpperCase()}${f.desc.slice(1)}.${pair ? `  \n$${(f.addr + 1).toString(16).padStart(2, '0')} after it is free too: it can hold a pointer.` : ''}  \nThe program does not use it (the Zero page tab has the map).` },
+    };
+  });
+}
 
 /** The instruction a mnemonic in a source is (null: the word is none): in the Assembler the opcode its line assembled
  *  to, the k-th with that mnemonic as the word is the k-th on the line (a `.byte` line's first byte: the re-assembler
@@ -290,12 +315,18 @@ export function registerProviders(monaco: typeof Monaco): void {
     }, 0);
   });
   for (const lang of [KICKASS, TASS64]) monaco.languages.registerCompletionItemProvider(lang, {
-    // (`#`: a 64tass macro's call starts with it)
-    triggerCharacters: lang === TASS64 ? ['.', '#'] : ['.'],
+    // (`#`: a 64tass macro's call starts with it; `=`, a space and `$`: a name given an address, the zero page's free
+    // bytes suggested)
+    triggerCharacters: lang === TASS64 ? ['.', '#', '=', ' ', '$'] : ['.', '=', ' ', '$'],
     provideCompletionItems(model, pos, cx) {
       const asm = model.uri.scheme === 'asm';
       if (model.uri.scheme !== 'script' && !asm) return { suggestions: [] };
       const w = model.getWordUntilPosition(pos), line = model.getLineContent(pos.lineNumber);
+      // a name given an address: the zero page's bytes free for the program (the Assembler's sources)
+      const zpFrom = asm ? zpAssignAt(line.slice(0, pos.column - 1), lang === TASS64 ? '64tass' : 'kickass') : null;
+      if (zpFrom != null && asmContext.zpFree.length) return { suggestions: zpSuggestions(monaco, pos.lineNumber, zpFrom, pos.column) };
+      // (the characters that ask only for those, elsewhere nothing)
+      if (cx.triggerCharacter === '=' || cx.triggerCharacter === ' ' || cx.triggerCharacter === '$') return { suggestions: [] };
       const before = line.slice(0, w.startColumn - 1), dot = before.endsWith('.');
       const range = new monaco.Range(pos.lineNumber, w.startColumn - (dot ? 1 : 0), pos.lineNumber, w.endColumn);
       const K = monaco.languages.CompletionItemKind;
