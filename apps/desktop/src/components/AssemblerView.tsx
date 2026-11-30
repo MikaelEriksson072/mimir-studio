@@ -10,7 +10,7 @@
  * (AssemblerHome) makes a new Assembler project, or makes one of a folder of sources. */
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
-import { AsmC64, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type Roms, type VicScreen } from '@mimir/core';
+import { AsmC64, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, asmRoutineAt, asmTestLines, runAsmTests, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type Roms, type VicScreen } from '@mimir/core';
 import type { ScriptAssemblerData, ScriptAssemblerRequest, ScriptDebugRequest } from '@mimir/core';
 import { ASM_SOURCE, ASM_TEXT, asmAddrOf, asmDiskImage, asmImportInMain, asmArgLibdirs, asmDropPath, asmCallSite, asmEndText, asmLineAt, asmMachine, checkAsm, dataFiles, endedWell, h4, LANG_TITLE, mainFile, splitArgs, splitLabel, type Addr, type AsmCheck, type ScriptLang, type ScriptMachine } from '@mimir/core';
 import type { AsmChangeRequest, AsmEntry, AsmFolder, AsmStartInfo, BuildResult, GitVersion } from '../../shared/ipc';
@@ -33,6 +33,7 @@ import { AsmImport, type AsmImportResult } from './AsmImport';
 import type { AsmCallInsert } from './AsmKernal';
 import type { AsmRasterView } from './AsmRaster';
 import { HEAT_COLOURS, type AsmProfileView } from './AsmProfile';
+import type { AsmTestsView } from './AsmTests';
 import { AsmDiskExport, type AsmDiskChoice } from './AsmDiskExport';
 import { Modal } from './Modal';
 import type { LibraryRef } from '../store/library';
@@ -464,6 +465,18 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     if (!loaded || !main || !(main in quiet)) return null;
     try { return checkAsm({ ...quiet, ...bins, ...outside }, main, lang, { args }); } catch { return null; }
   }, [quiet, bins, outside, main, lang, loaded, args]);
+  // the tests of routines in the sources' comments (spec 10.7, asm-tests.ts): run in Mimir's 6510 a moment after each
+  // check that assembles; while it does not, the last ones stand (stale)
+  const [tests, setTests] = useState<AsmTestsView | null>(null);
+  useEffect(() => {
+    if (!check) return;
+    if (!check.ok) { setTests(t => (t && !t.stale ? { ...t, stale: true } : t)); return; }
+    const c = check, files = Object.entries(quiet).filter(([p, t]) => ASM_SOURCE.test(p) && typeof t === 'string').map(([path, text]) => ({ path, text: text as string }));
+    const h = setTimeout(() => {
+      try { setTests({ results: runAsmTests(c, files, lang, limit => asmMachine(c, lang, undefined, limit)), stale: false }); } catch { /* the tests' own problems are in their results */ }
+    }, 80);
+    return () => clearTimeout(h);
+  }, [check]); // eslint-disable-line react-hooks/exhaustive-deps
   const readOutside = (names: string[]) => {
     if (!kr || !names.length) return;
     for (const k of names) askedOut.current.add(k);
@@ -980,6 +993,26 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       })) : []);
     }
   }, [prof, ui.heat, state, shown, side]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the tests at their lines: a failed one's errors on the lines that say what failed, and on each @test line whether
+  // it passed (its cycles) or failed, after the comment
+  const testDecos = useRef<Record<string, string[]>>({});
+  useEffect(() => {
+    const monaco = monacoRef.current;
+    if (state !== 'ready' || !monaco) return;
+    const rs = tests?.results ?? [];
+    for (const [p, m] of Object.entries(models.current)) {
+      if (m.isDisposed()) continue;
+      const n = m.getLineCount(), mine = rs.filter(r => r.test.file === p && r.test.line <= n);
+      monaco.editor.setModelMarkers(m, 'asm-tests', mine.flatMap(r => r.fails.filter(f => f.line <= n).map(f => ({
+        severity: monaco.MarkerSeverity.Error, message: f.msg, source: `Test ${r.test.name}`, startLineNumber: f.line, startColumn: 1, endLineNumber: f.line, endColumn: m.getLineMaxColumn(f.line),
+      }))));
+      // (Monaco draws no text injected at an empty range: the range is the line's text)
+      testDecos.current[p] = m.deltaDecorations(testDecos.current[p] ?? [], mine.map(r => ({
+        range: new monaco.Range(r.test.line, 1, r.test.line, m.getLineMaxColumn(r.test.line)),
+        options: { after: { content: r.ok ? `  ✓ passed · ${r.cycles} cycles` : `  ✗ failed${tests?.stale ? '' : ` (${r.fails.length})`}`, inlineClassName: r.ok ? 'asm-test-ok' : 'asm-test-bad', cursorStops: monaco.editor.InjectedTextCursorStops.None } },
+      })));
+    }
+  }, [tests, state, shown, side]); // eslint-disable-line react-hooks/exhaustive-deps
   const problemsOf = useMemo(() => {
     const n = new Map<string, number>();
     for (const p of check?.problems ?? []) if (p.file) n.set(p.file, (n.get(p.file) ?? 0) + 1);
@@ -1719,6 +1752,24 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
 
   /* ---- the KERNAL tab: a call put in the code at the caret; by its name, kernal.asm beside the main file names it
    * (written as calls are put in) and the main file imports that ---- */
+  /** Add a test (the Tests tab): its @test and @expect lines above the routine at the caret (its label, or the nearest
+   *  one above), as far in as that line, one step to undo; the caret on the value to fill in */
+  const addTest = () => {
+    const a = act(), p = a.path, e = a.side ? ed2.current : ed.current, monaco = monacoRef.current, m = p ? models.current[p] : null;
+    if (!p || !e || !monaco || !m || m.isDisposed() || e.getModel() !== m || !ASM_SOURCE.test(p)) { toast('Open a source of the project and put the caret on a routine: the test goes above it', 'warn'); return; }
+    if (dbgRef.current) { toast('Stop debugging first: the code cannot change while it is debugged', 'warn'); return; }
+    const pos = e.getPosition() ?? { lineNumber: 1, column: 1 };
+    const r = asmRoutineAt(m.getLinesContent(), pos.lineNumber, check?.names ?? new Map());
+    const at = r?.line ?? pos.lineNumber, indent = /^\s*/.exec(m.getLineContent(at))![0];
+    const lines = asmTestLines(r?.name ?? 'routine', lang).map(l => indent + l);
+    e.pushUndoStop();
+    e.executeEdits('add-test', [{ range: new monaco.Range(at, 1, at, 1), text: `${lines.join('\n')}\n`, forceMoveMarkers: true }]);
+    e.pushUndoStop();
+    // (the caret after A= on the @test line: what to set first)
+    const col = lines[0].lastIndexOf('A=') + 3;
+    e.setSelection(new monaco.Selection(at, col, at, lines[0].length + 1)); e.revealLineInCenterIfOutsideViewport(at); e.focus();
+    if (!r) toast('No routine above the caret: the test calls "routine", put its name in', 'info');
+  };
   const insertCall = async (r: HwRoutine, o: AsmCallInsert) => {
     const a = act(), p = a.path, e = a.side ? ed2.current : ed.current, monaco = monacoRef.current, m = p ? models.current[p] : null;
     if (!p || !e || !monaco || !m || m.isDisposed() || e.getModel() !== m || !ASM_SOURCE.test(p) || !(p in textsRef.current)) { toast('Open a source of the project to put the call in: it goes at the caret', 'warn'); return; }
@@ -2458,7 +2509,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
           }} />}
           <AsmOutput check={check} build={build} kept={kept} tab={ui.outTab} folded={ui.outFolded} height={ui.outH} lang={lang} onInsertCall={(r, o) => void insertCall(r, o)}
             onTab={t => ui.set({ outTab: t })} onFold={v => ui.set({ outFolded: v })} onGo={(f, l) => { if (paths.has(f) || f === '<command line>' || f in outside || isOutsidePath(f)) openFile(f, { line: l || 1 }); }} onScreen={() => setC64({ open: true })} cycles={cycles} notes={notes} raster={rasterView()}
-            profile={profileView()} heat={ui.heat} onHeat={v => ui.set({ heat: v })} />
+            profile={profileView()} heat={ui.heat} onHeat={v => ui.set({ heat: v })} tests={tests} onAddTest={addTest} />
         </div>
       </div>
       {exporting && main && <AsmExportModal check={check} main={main} lang={lang} file={exporting.file} fileBytes={exporting.bytes} vfs={exportVfs} args={args} start={exporting.start}

@@ -4576,6 +4576,38 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   - ***Heat in the code*** (sparas, på från början) färgar raderna som kördes: en stapel i marginalen från gult till
     rött, raden tonad ju hetare den är, och de hetaste markerade i rullningslisten. Hovern säger radens andel, cykler,
     antal körningar och cykler per gång. Profilen står kvar efter körningen tills nästa.
+- **Tests** (`asm-tests.ts`, 2026-11-30): tester av rutiner skrivs som kommentarer i källorna, så inget av dem hamnar i
+  programmet:
+  ```
+  // @test "adds X to A" add A=$10 X=$20 C=0
+  // @with $fb=$01,$02  ptr:w=table
+  // @expect A=$30 C=0 $fd=$03 cycles<=20
+  ```
+  - **Raderna.** `@test` namnger rutinen (ett namn i programmet eller en adress), med ett namn inom citattecken före om
+    man vill, och det som sätts först. `@with` sätter mer. Varje `@expect`-rad säger vad som ska gälla när rutinen har
+    gått tillbaka med sin RTS. Raderna hör till `@test` ovanför dem i samma fil, och kommentarerna skrivs med `//` i
+    Kick och `;` i 64tass.
+  - **Det som sätts och förväntas:**
+    - A, X, Y, och flaggorna C, Z, N, V, D, I (0 eller 1);
+    - minne: `$fb=…`, `namn+1=…`, flera byte (`$0400=1,2,3`), en text (`"ABC"` som PETSCII, `scr"ABC"` som
+      skärmkoder), ett ord med låg byte först (`ptr:w=$1234`);
+    - (bara i `@expect`) `cycles` med `<`, `<=`, `=`, `>=`, `>`: rutinens cykler till och med RTS, utan dess JSR;
+    - värden: tal (`$hex`, `%bin`, decimalt, `'c'`), programmets namn, `namn+n`, `<namn` och `>namn`;
+    - `limit=n` på `@test`-raden ger fler instruktioner än 100 000.
+  - **Körningen.** Efter varje kontroll som assemblerar körs testerna en stund senare i Mimirs 6510 med programmet i
+    minnet som LOAD lämnar det (`asmMachine`). Varje test börjar från ett nytt minne. Registren och minnet sätts, rutinen
+    anropas som med en JSR, och körningen stannar där den går tillbaka. Ett fel kan vara:
+    - det som förväntades och det som blev, på `@expect`-raden, till exempel *A: expected $31 (49), got $30 (48)*;
+    - att rutinen aldrig gick tillbaka inom gränsen;
+    - en BRK eller ett anrop in i ROM (en körning i minnet har bara KERNAL:s utskriftsrutiner);
+    - det som inte går att läsa: ett okänt namn, ingen rutin, inget `@expect`, eller `@expect` utan `@test`.
+  - **Fliken Tests** visar *n passed · m failed*. Varje test visas med sin rutin, sina cykler och sin rad, och ett test
+    som föll med sina fel under sig; ett klick går till raden. Om programmet inte assemblerar just nu står de senaste
+    resultaten kvar och fliken säger det. Utan tester visar fliken hur man skriver ett.
+  - ***Add a test*** sätter in `@test` och `@expect` ovanför rutinen vid markören (dess etikett, eller närmaste ovanför)
+    som ett steg att ångra, och markerar värdet att fylla i.
+  - **I koden** står resultatet efter varje `@test`-rad: *✓ passed · 16 cycles* eller *✗ failed (1)*. Felen markeras
+    på sina rader och finns med i Problems under *Tests*.
 - **Debuggerns rad** (2026-11-25): raden programräknaren står på markeras i koden (▶ och bandet, rött på en brytpunkt),
   och editorns markör sätts på den (fokus stannar där det är), så att markörens radmarkering inte ser ut som en andra
   rad. Står körningen där ingen rad i källorna är (i KERNAL:s CHROUT efter en Step in i en `jsr $ffd2`, i ett avbrott,

@@ -2436,6 +2436,7 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 /* the Assembler's C64 checks under Problems */
 .asm-problem.info .icon { color: var(--hint); }
 .scr-out-tabs .count.warn { color: var(--warn); }
+.scr-out-tabs .count.ok { color: var(--ok); }
 /* the Assembler's cycles: the lines chosen counted */
 .asm-cycles .asm-cyc-br { list-style: none; margin: 4px 0 8px; padding: 0; display: flex; flex-direction: column; gap: 3px; }
 .asm-cycles .asm-cyc-br li { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
@@ -2567,6 +2568,18 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .pf-share { display: inline-flex; align-items: center; gap: 6px; min-width: 110px; }
 .pf-bar { flex: 1; min-width: 50px; height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--fg) 8%, transparent); overflow: hidden; }
 .pf-bar > span { display: block; height: 100%; background: #ef8439; }
+/* Tests (AsmTests.tsx): each test passed or failed, a failed one's lines under it; after its @test line in the code */
+.monaco-editor .asm-test-ok { color: var(--ok); font-style: italic; opacity: 0.85; }
+.monaco-editor .asm-test-bad { color: var(--err); font-style: italic; }
+.tst-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.tst-head { width: 100%; display: flex; align-items: center; gap: 8px; padding: 3px 6px; border: 0; border-radius: 5px; background: none; color: var(--fg); text-align: left; cursor: pointer; font-size: 12px; }
+.tst-head:hover { background: var(--row-hover); }
+.tst-head .grow { flex: 1; }
+.tst.ok .tst-head .icon { color: var(--ok); }
+.tst.bad .tst-head .icon { color: var(--err); }
+.tst-name { font-weight: 600; }
+.tst-fails { list-style: none; margin: 0 0 4px 22px; padding: 0; }
+.tst-example { margin: 6px 0; padding: 6px 8px; background: var(--editor); border: 1px solid var(--line); border-radius: 6px; }
 .asm-out-pre.asm-cmd { color: var(--fg-3); }
 .asm-problem-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
 .asm-problem-go { width: 100%; display: flex; align-items: baseline; gap: 8px; padding: 3px 6px; border: 0; border-radius: 5px; background: none; color: var(--fg-2); text-align: left; cursor: pointer; font-size: 12px; }

@@ -504,6 +504,67 @@ test('Profile in the Assembler: where a run\'s time goes by routine and line, th
   await expect(editor.locator('.asm-heat')).toHaveCount(6);
 });
 
+test('Tests of routines in the Assembler: @test and @expect comments run after each check, passed with its cycles, failed with what it got on its line and in Problems; Add a test above the routine at the caret', async ({ workDir: work, app, page }) => {
+  const dir = join(work, 'tests');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'main.asm'), ['BasicUpstart2(start)', 'start:', '  rts', '// @test "adds X to A" add A=$10 X=$20', '// @expect A=$30 C=0',
+    'add:', '  stx tmp', '  clc', '  adc tmp', '  rts', 'tmp: .byte 0', ''].join('\n'));
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  const tab = page.getByRole('tab', { name: /^Tests/ });
+  const pane = page.getByRole('tabpanel', { name: 'Tests' });
+  const editor = page.locator('.scr-editor');
+
+  // run after the check: passed, with the routine's cycles (stx 4, clc 2, adc 4, rts 6), in the tab and after its line
+  await tab.click();
+  await expect(pane.getByRole('status')).toHaveText('1 passed');
+  const row = pane.getByRole('list', { name: 'The tests' }).getByRole('listitem').first();
+  await expect(row).toContainText('adds X to A');
+  await expect(row).toContainText('16 cycles');
+  await expect(row).toContainText('main.asm:4');
+  // (Monaco draws the spaces as no-break spaces)
+  await expect(editor.locator('.asm-test-ok')).toHaveText(/✓\spassed\s·\s16\scycles/);
+
+  // the expectation changed: it fails, with what it got, on the @expect line, in Problems and in the code
+  await editor.locator('.view-lines').click();
+  await page.keyboard.press('Control+f');
+  await page.keyboard.type('A=$30 C=0');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+  await page.keyboard.type('A=$31 C=0');
+  await expect(pane.getByRole('status')).toHaveText('0 passed · 1 failed', { timeout: 10_000 });
+  await expect(row).toContainText('A: expected $31 (49), got $30 (48)');
+  await expect(tab.locator('.count.bad')).toHaveText('1');
+  await expect(editor.locator('.asm-test-bad')).toHaveText(/✗\sfailed\s\(1\)/);
+  await expect(editor.locator('.squiggly-error')).toHaveCount(1);
+  await shot(page, '50-asm-tests');
+  await page.getByRole('tab', { name: /^Problems/ }).click();
+  await expect(page.getByRole('list', { name: 'The tests that failed' })).toContainText('Test adds X to A: A: expected $31 (49), got $30 (48)');
+  // a click on the failure: its line
+  await page.getByRole('list', { name: 'The tests that failed' }).getByRole('button').click();
+  await expect(editor.locator('.line-numbers.active-line-number')).toHaveText('5');
+
+  // Add a test: the caret in the routine, the lines above its label, one more test run (A and X 0: A 0, it passes)
+  await editor.locator('.view-lines').click();
+  await page.keyboard.press('Control+f');
+  await page.keyboard.press('Control+a');
+  await page.keyboard.type('stx tmp');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+  await tab.click();
+  await pane.getByRole('button', { name: 'Add a test' }).click();
+  // (its line then has its result after it)
+  await expect(editor.locator('.view-line', { hasText: /^\/\/\s@test\s"add"\sadd\sA=\$00/ })).toHaveCount(1);
+  await expect(editor.locator('.view-line', { hasText: /^\/\/\s@expect\sA=\$00/ })).toHaveCount(1);
+  await expect(pane.getByRole('status')).toHaveText('1 passed · 1 failed', { timeout: 10_000 });
+  // (above add:, line 6 then: the two lines at 6 and 7)
+  await expect(pane.locator('.tst').nth(1)).toContainText('main.asm:6');
+  await expect(pane.locator('.tst').nth(1)).toHaveClass(/\bok\b/);
+  await expect(pane.locator('.tst').nth(0)).toHaveClass(/\bbad\b/);
+});
+
 test('an Assembler project in the project window: the program its sources make in the Explorer, Graphics and Memory, back to its line in the sources, no analysis', async ({ workDir: work, app, page }) => {
   const dir = join(work, 'sprite');
   mkdirSync(dir);

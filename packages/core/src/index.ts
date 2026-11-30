@@ -126,6 +126,7 @@ export { RELEASE_KINDS, releaseImage, releaseStarts, type ReleaseKind } from './
 export { AsmC64, asmC64Text, c64Held, c64Key, C64_KEYS, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, PAL_LINES, type AsmC64Options, type C64Key } from './asm-c64';
 export { RASTER_FRAMES, RasterLog, rasterEndLine, rasterSourceText, rasterSummary, type RasterKind, type RasterRoutine, type RasterSource, type RasterSpan, type RasterSummary } from './asm-raster';
 export { asmProfile, Profile, profileShare, profileWhereOf, type ProfileLine, type ProfileRoutine, type ProfileSummary, type ProfileWhere } from './asm-profile';
+export { ASM_TEST_LIMIT, asmRoutineAt, asmTestLines, asmTests, runAsmTest, runAsmTests, type AsmTest, type AsmTestFail, type AsmTestItem, type AsmTestMachine, type AsmTestResult, type AsmTestTarget } from './asm-tests';
 export { kickToTass, type Converted } from './code-convert';
 export { patchIn64tass, scriptIn64tass, type Moved } from './script-convert';
 export { padStoreAt, padStoreLine, padStoreReach, type PadStore, type PadStoreFind } from './script-padstore';

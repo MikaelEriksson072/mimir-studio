@@ -6,6 +6,7 @@ import { h2, h4, type Addr, type AsmCheck, type CyclePath, type HwRoutine, type 
 import { AsmKernalPane, type AsmCallInsert } from './AsmKernal';
 import { RasterPane, type AsmRasterView } from './AsmRaster';
 import { ProfilePane, type AsmProfileView } from './AsmProfile';
+import { TestsPane, type AsmTestsView } from './AsmTests';
 import { Icon } from '../lib/icons';
 import { cx, fmtBytes } from '../lib/util';
 import type { AsmOutTab } from '../store/assembler';
@@ -72,13 +73,18 @@ interface AsmOutputProps {
   profile: AsmProfileView | null;
   heat: boolean;
   onHeat: (v: boolean) => void;
+  /** the tests of routines (run after each check that assembles; null: not yet), and a new one put in at the caret */
+  tests: AsmTestsView | null;
+  onAddTest: () => void;
 }
 /** a C64 check's finding at its line (file '': no line writes the byte) */
 export interface AsmNote { file: string; line: number; level: 'warning' | 'info'; msg: string }
 
-export function AsmOutput({ check, build, kept, tab, folded, height, onTab, onFold, onGo, onScreen, cycles, notes, lang, onInsertCall, raster, profile, heat, onHeat }: AsmOutputProps) {
+export function AsmOutput({ check, build, kept, tab, folded, height, onTab, onFold, onGo, onScreen, cycles, notes, lang, onInsertCall, raster, profile, heat, onHeat, tests, onAddTest }: AsmOutputProps) {
   const rasterWarned = raster?.summary.warnings.length ?? 0;
-  const own = check?.problems.length ?? 0, built = build?.problems.length ?? 0, warned = notes.filter(n => n.level === 'warning').length + (check?.warnings.length ?? 0);
+  // (a test that fails: one of the problems too, at its line)
+  const testFails = (tests?.results ?? []).filter(r => !r.ok).flatMap(r => r.fails.map(f => ({ file: r.test.file, line: f.line, msg: `Test ${r.test.name}: ${f.msg}` })));
+  const own = (check?.problems.length ?? 0) + testFails.length, built = build?.problems.length ?? 0, warned = notes.filter(n => n.level === 'warning').length + (check?.warnings.length ?? 0);
   const builtErrors = build?.problems.filter(p => p.severity === 'error').length ?? 0;
   const tabs: { k: AsmOutTab; label: string; tip: string; badge: React.ReactNode }[] = [
     { k: 'problems', label: 'Problems', tip: 'What Mimir\'s check finds in the sources as you type, what the assembler found in the last build, and what the C64 does with the program that the assembler cannot see',
@@ -93,6 +99,8 @@ export function AsmOutput({ check, build, kept, tab, folded, height, onTab, onFo
     { k: 'raster', label: 'Raster time', tip: 'How long each interrupt takes on the raster while the program runs in the whole C64 (Runs in: Whole C64, Debug, Continue): the line it starts on, the raster lines and cycles it takes',
       badge: raster && raster.summary.routines.length > 0 && <span className={cx('count', rasterWarned ? 'warn' : '')}>{rasterWarned || raster.summary.routines.length}</span> },
     { k: 'profile', label: 'Profile', tip: 'Where the time of a run goes (Debug and Continue): the routines and lines that take the most cycles, and their heat in the code\'s margin', badge: null },
+    { k: 'tests', label: 'Tests', tip: 'The tests of routines the sources\' comments write (@test, @expect), run in Mimir\'s 6510 after each check that assembles',
+      badge: tests && tests.results.length > 0 && <span className={cx('count', tests.results.some(r => !r.ok) ? 'bad' : 'ok')}>{tests.results.filter(r => !r.ok).length || tests.results.length}</span> },
   ];
   const label = tabs.find(t => t.k === tab)?.label ?? 'Output';
   return (
@@ -110,13 +118,14 @@ export function AsmOutput({ check, build, kept, tab, folded, height, onTab, onFo
           <Icon name="down" size={14} className={folded ? 'flip' : ''} /></button>
       </div>
       {!folded && <div className={cx('scr-out', `asm-out-${tab}`)} id="asm-out" role="tabpanel" aria-labelledby={`asm-tab-${tab}`} aria-label={label} style={{ height, maxHeight: height }}>
-        {tab === 'problems' && <ProblemsPane check={check} build={build} notes={notes} onGo={onGo} />}
+        {tab === 'problems' && <ProblemsPane check={check} build={build} notes={notes} testFails={testFails} onGo={onGo} />}
         {tab === 'build' && <BuildPane build={build} onGo={onGo} />}
         {tab === 'run' && <RunPane kept={kept} onScreen={onScreen} />}
         {tab === 'cycles' && cycles && <CyclesPane c={cycles} onGo={onGo} />}
         {tab === 'kernal' && <AsmKernalPane lang={lang} onInsert={onInsertCall} />}
         {tab === 'raster' && <RasterPane view={raster} onGo={onGo} />}
         {tab === 'profile' && <ProfilePane view={profile} heat={heat} onHeat={onHeat} onGo={onGo} />}
+        {tab === 'tests' && <TestsPane view={tests} lang={lang} onGo={onGo} onAdd={onAddTest} />}
       </div>}
     </>
   );
@@ -144,7 +153,7 @@ function ProblemRow({ file, line, msg, level, onGo }: { file: string; line: numb
   );
 }
 
-function ProblemsPane({ check, build, notes, onGo }: { check: AsmCheck | null; build: AsmBuild | null; notes: AsmNote[]; onGo: (file: string, line: number) => void }) {
+function ProblemsPane({ check, build, notes, testFails, onGo }: { check: AsmCheck | null; build: AsmBuild | null; notes: AsmNote[]; testFails: { file: string; line: number; msg: string }[]; onGo: (file: string, line: number) => void }) {
   return (
     <section className="scr-pane asm-problems" aria-label="Problems">
       <div className="scr-pane-body asm-pane-scroll">
@@ -154,6 +163,10 @@ function ProblemsPane({ check, build, notes, onGo }: { check: AsmCheck | null; b
             : <p className="small asm-out-p"><Icon name="check" size={12} className="scr-tab-ok" /> The program assembles: {plural(check.bytes, 'byte')}{check.programFile ? /\.d64$/i.test(check.programFile) ? ` (the first program on ${check.programFile}, the disk the sources' .disk writes)` : ` (${check.programFile}, which the sources' segments write)` : ''}{check.entry != null ? `, a run starts at $${h4(check.entry)}${check.entryFrom === 'basic' ? ' (the SYS of its BASIC line)' : check.entryFrom === 'label' ? ` (its label ${check.check.labels.get(check.entry) ?? ''})` : ' (its first byte)'}` : ''}.</p>}
         {!!check?.warnings.length && <ul className="asm-problem-list" aria-label="What the check warns of">{check.warnings.map((p, i) => <ProblemRow key={i} file={p.file} line={p.line} msg={p.msg} level="warning" onGo={onGo} />)}</ul>}
         {!!check?.problems.length && <p className="muted small asm-out-p">Mimir's assembler knows most of what Kick Assembler and 64tass do (macros, functions, segments, disks and sections too), not all: where it cannot follow a line, Run still builds with the real assembler, and that build's problems are the ones that count.</p>}
+        {testFails.length > 0 && <>
+          <h4 className="asm-out-head">Tests <span className="muted small">the routines&apos; tests that failed (Tests has them all)</span></h4>
+          <ul className="asm-problem-list" aria-label="The tests that failed">{testFails.map((f, i) => <ProblemRow key={i} file={f.file} line={f.line} msg={f.msg} level="error" onGo={onGo} />)}</ul>
+        </>}
         {notes.length > 0 && <>
           <h4 className="asm-out-head">The C64 <span className="muted small">what it does with the program that the assembler cannot see: the VIC, LOAD, the ROMs</span></h4>
           <ul className="asm-problem-list" aria-label="What the C64 check found">{notes.map((n, i) => <ProblemRow key={i} file={n.file} line={n.line} msg={n.msg} level={n.level} onGo={onGo} />)}</ul>
