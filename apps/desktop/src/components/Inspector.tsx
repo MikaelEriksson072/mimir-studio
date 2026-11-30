@@ -1,6 +1,6 @@
 /* Inspector (right column): memory map, block evidence/type/label/comment (or the zero-page variable whose .label line
  * was clicked: its name and comments), graphics/music/text preview. */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { structSize, structText, textEncoding, zpPairable, ALL_BANKS, bankRange, banksOf, describePorts, findBlock, h2, h4, kindInfo, loadAddress, MARK_AS, mergeOverride, OPC, portName, portsOf, portText, refsShown, relocAt, relocLoadedAt, shiftText, viewOffsetAt, type Addr, type AnalysisResult, type Block, type CyclePath, type Project, type RenderResult, FORMATTABLE, type NumberFormat, type CartMode, type SpriteColors } from '@mimir/core';
 import type { MusicPlayer, TypeGroup } from '@mimir/core';
 import { Icon } from '../lib/icons';
@@ -17,9 +17,10 @@ import { asmWords, useAssembler } from '../lib/assembler';
 
 interface InspectorProps {
   A: AnalysisResult; R: RenderResult; project: Project; cursor: Addr | null; sel: Sel | null; colors: CanvasColors;
-  /** an Assembler project (spec 10.7): the block is what the sources make, shown and not changed here, with its line in
-   *  the sources (`lineOf`, `onShow` goes there); null: another project */
-  source?: { lineOf: (a: Addr) => string | null; onShow: (a: Addr) => void; onDraw?: (changes: { addr: Addr; value: number }[]) => void } | null;
+  /** an Assembler project (spec 10.7): the block is what the sources make, with its line in the sources (`lineOf`,
+   *  `onShow` goes there) and its type given in them (`typeRow`: the Type, which changes their marks); null: another
+   *  project */
+  source?: { lineOf: (a: Addr) => string | null; onShow: (a: Addr) => void; onDraw?: (changes: { addr: Addr; value: number }[]) => void; typeRow?: (blk: { start: Addr; end: Addr }) => ReactNode } | null;
   heatMode: HeatMode; setHeatMode: (m: HeatMode) => void;
   onNavigate: (a: Addr) => void; onSelect: (s: Addr, e: Addr) => void;
   onMark: (id: string, range: { start: Addr; end: Addr }) => void; onRename: (a: Addr, name: string) => void;
@@ -177,6 +178,7 @@ export function Inspector({ source, A, R, project, cursor, sel, colors, heatMode
             <dt>Refs in</dt><dd>{xin}</dd>
             {blk.type !== 'code' && <><dt>Seen as</dt><dd>{blk.reason || '—'}</dd></>}
           </dl>
+          {source.typeRow?.(blk)}
           <p className="muted small">The program the sources make: what they write is code, except a block marked in them (// @block sprite … // @end, or Block… in the Assembler), which is what its mark says. It is changed in the sources.</p>
         </section>
       ) : zpVar != null ? <ZpSection a={zpVar} A={A} R={R} project={project} onRename={onRename} onNote={onZpNote} onComment={onZpComment} onPair={onZpPair} onNavigate={onNavigate} /> : blk ? (

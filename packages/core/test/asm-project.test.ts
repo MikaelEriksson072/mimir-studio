@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { asmAddrOf, asmEndText, asmLineAt, asmMachine, asmProgram, checkAsm, dataFiles, importsOf, mainFile, sourceLang } from '../src/asm-project';
+import { asmAddrOf, asmEndText, asmLineSpans, asmPlaceAt, asmLineAt, asmMachine, asmProgram, checkAsm, dataFiles, importsOf, mainFile, sourceLang } from '../src/asm-project';
 import { assemble } from '../src/verify/kick-subset-assembler';
 
 const MAIN = `BasicUpstart2(start)
@@ -164,5 +164,41 @@ describe('the Assembler: its project file', () => {
     const plain = deserializeProject(JSON.parse(JSON.stringify(serializeProject(createProject({ name: 'game', files: [] })))));
     expect(plain.asm).toBeUndefined();
     expect(serializeProject(createProject({ name: 'x', files: [], asm: { lang: 'kickass' } })).asm).toEqual({ lang: 'kickass' });
+  });
+});
+
+describe('where the caret puts the window\'s cursor (the Inspector shows its block)', () => {
+  const text = [
+    'BasicUpstart2(start)',       // 1
+    'start:',                     // 2
+    '        lda #1',             // 3
+    '        sta $d020',          // 4
+    '        rts',                // 5
+    '',                           // 6
+    '* = $2000 "sprite"',         // 7
+    '// @block sprite',           // 8
+    'sprite:',                    // 9
+    '        .byte 1, 2, 3',      // 10
+    '        .byte 4, 5, 6',      // 11
+    '        .fill 58, 0',        // 12
+    '// @end',                    // 13
+  ].join('\n');
+  const c = checkAsm({ 'main.asm': text }, 'main.asm', 'kickass');
+  it('the line\'s first byte; a line without bytes the next that has some', () => {
+    expect(c.problems).toEqual([]);
+    const start = c.names.get('start')!;
+    expect(asmPlaceAt(c, 'main.asm', 3)).toEqual({ cursor: start, sel: null, span: { start, end: start + 2 } });
+    expect(asmPlaceAt(c, 'main.asm', 2)).toEqual({ cursor: start, sel: null, span: null });
+    expect(asmPlaceAt(c, 'main.asm', 8)!.cursor).toBe(0x2000);
+    expect(asmPlaceAt(c, 'main.asm', 11)).toEqual({ cursor: 0x2003, sel: null, span: { start: 0x2003, end: 0x2006 } });
+    // (the last line, which writes nothing: the one before that does)
+    expect(asmPlaceAt(c, 'main.asm', 13)!.cursor).toBe(0x2006);
+    expect(asmPlaceAt(c, 'other.asm', 1)).toBeNull();
+    expect(asmLineSpans(c).get('main.asm')!.get(12)).toEqual({ start: 0x2006, end: 0x2040 });
+  });
+  it('the lines selected: their bytes', () => {
+    expect(asmPlaceAt(c, 'main.asm', 9, 12)).toEqual({ cursor: 0x2000, sel: { start: 0x2000, end: 0x2040 }, span: null });
+    // (lines that write nothing: no selection)
+    expect(asmPlaceAt(c, 'main.asm', 6, 8)!.sel).toBeNull();
   });
 });

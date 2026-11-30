@@ -275,6 +275,48 @@ export function asmAddrOf(c: Pick<AsmCheck, 'files' | 'fileOf' | 'asm'>, file: s
   return null;
 }
 
+/** the bytes a line writes: from its first to after its last (a macro's call has its macro's) */
+export interface AsmLineSpan { start: Addr; end: Addr }
+const SPANS = new WeakMap<object, Map<string, Map<number, AsmLineSpan>>>();
+/** The bytes each line of each source writes, by file and line (worked out once for a check). */
+export function asmLineSpans(c: Pick<AsmCheck, 'files' | 'fileOf' | 'asm'>): Map<string, Map<number, AsmLineSpan>> {
+  const had = SPANS.get(c.asm);
+  if (had) return had;
+  const out = new Map<string, Map<number, AsmLineSpan>>(), { written, lines } = c.asm;
+  for (let a = 0; a < 0x10000; a++) {
+    const f = c.fileOf[a], l = lines[a];
+    if (!written[a] || !f || !l) continue;
+    const file = c.files[f - 1];
+    let m = out.get(file);
+    if (!m) out.set(file, m = new Map());
+    const s = m.get(l);
+    if (!s) m.set(l, { start: a, end: a + 1 }); else { if (a < s.start) s.start = a; if (a + 1 > s.end) s.end = a + 1; }
+  }
+  SPANS.set(c.asm, out);
+  return out;
+}
+
+/**
+ * Where the caret's line in the Assembler puts the window's cursor (spec 10.7: the Inspector, Graphics and Memory show
+ * the block there, as the listing's cursor does in the re-assembler): the first byte the line writes; a line that
+ * writes none (a label, a comment, a block's mark, an empty line) the next line of the file that does, within 64
+ * lines, else the one before. `to` past `line`: the lines selected, whose bytes are the selection. `span`: the bytes of
+ * the caret's own line (null: it writes none). Null: no line near it writes bytes.
+ */
+export function asmPlaceAt(c: Pick<AsmCheck, 'files' | 'fileOf' | 'asm'>, file: string, line: number, to = line): { cursor: Addr; sel: AsmLineSpan | null; span: AsmLineSpan | null } | null {
+  const m = asmLineSpans(c).get(file);
+  if (!m) return null;
+  const span = m.get(line) ?? null;
+  let cursor = span?.start ?? null;
+  for (let k = 1; cursor == null && k <= 64; k++) cursor = m.get(line + k)?.start ?? null;
+  for (let k = 1; cursor == null && k <= 64; k++) cursor = m.get(line - k)?.start ?? null;
+  if (cursor == null) return null;
+  if (to <= line) return { cursor, sel: null, span };
+  let start = Infinity, end = -1;
+  for (const [l, s] of m) if (l >= line && l <= to) { if (s.start < start) start = s.start; if (s.end > end) end = s.end; }
+  return end > start ? { cursor: start, sel: { start, end }, span } : { cursor, sel: null, span };
+}
+
 /**
  * A run of a checked program in Mimir's 6510, an instruction at a time or on to its end (the Assembler's Debug): the
  * program's bytes in memory, started at its entry as SYS starts it (an RTS at the top ends the run), the KERNAL's and

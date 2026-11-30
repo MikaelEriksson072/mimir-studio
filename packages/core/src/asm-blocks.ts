@@ -107,6 +107,87 @@ export function asmMarkAt(marks: readonly AsmBlockMark[], file: string, line: nu
   return marks.find(m => m.file === file && line > m.line && line < m.end) ?? null;
 }
 
+/* ---- a block's type changed (the Inspector's Type in the Assembler) ---- */
+
+/** the types a block of the sources can be given: code (no mark) and the kinds a mark says */
+export const ASM_MARK_CHOICES: readonly BlockKind[] = ['code', 'sprite', 'charset', 'bitmap', 'screen', 'music', 'data', 'text', 'words', 'table', 'fill'];
+
+/** The lines a type applies to: a mark's (its `@block` line, its `@end` line when it has one, the lines between: `kind`
+ *  is the mark's), or lines with no mark that one goes around (`kind` null) */
+export interface AsmTypeTarget { file: string; from: number; to: number; kind: BlockKind | null; markLine: number | null; endLine: number | null }
+
+const DATA_LINE = /^\s*(?:[A-Za-z_@!][\w.]*:?\s+)?(?:\.(?:byte|by|text|fill|fillword|word|wo|dword|lohifill|import\s+binary|binary|char|ptext|null|shift|shiftl|rta|addr|long|sint|dint|lint|db|dw)|!(?:byte|by|8|08|word|wo|16|fill|fi|text|tx|pet|scr|binary|bin)|dc\.[bw])\b/i;
+/** a label alone on its line (Kick Assembler's with a colon, 64tass's at the start), not an instruction */
+const isLabelLine = (t: string) => { const m = /^\s*([A-Za-z_@!][\w.]*):?\s*(?:(?:\/\/|;).*)?$/.exec(t); return !!m && !MNEMONICS.has(m[1].toUpperCase()); };
+
+/**
+ * The lines the Inspector's Type applies to where the caret is in a source: the block's mark the caret's line is in
+ * (or on); else the lines selected (none of a mark in them); else the data around the caret's line (its .byte, .text,
+ * .fill, .import binary … lines and labels, as far as they go), or the line alone. Null: the lines selected have a
+ * mark's line in them.
+ */
+export function asmTypeTarget(text: string, file: string, line: number, selection: { from: number; to: number } | null, marks: readonly AsmBlockMark[]): AsmTypeTarget | null {
+  const lines = text.split(/\r?\n/), n = lines.length;
+  const mine = marks.filter(m => m.file === file);
+  const m = mine.find(k => line >= k.line && line <= k.end);
+  if (m) {
+    const endLine = m.end <= n && END.test(lines[m.end - 1]) ? m.end : null;
+    return { file, from: m.line + 1, to: Math.min(m.end - 1, n), kind: m.kind, markLine: m.line, endLine };
+  }
+  if (selection && selection.to > selection.from) {
+    if (mine.some(k => (k.line >= selection.from && k.line <= selection.to) || (k.end >= selection.from && k.end <= selection.to))) return null;
+    return { file, from: selection.from, to: selection.to, kind: null, markLine: null, endLine: null };
+  }
+  const ok = (l: number) => l >= 1 && l <= n && (DATA_LINE.test(lines[l - 1]) || isLabelLine(lines[l - 1]));
+  if (!ok(line)) return { file, from: line, to: line, kind: null, markLine: null, endLine: null };
+  let from = line, to = line;
+  while (ok(from - 1)) from--;
+  while (ok(to + 1)) to++;
+  // (a label after the data is the next thing's)
+  while (to > line && !DATA_LINE.test(lines[to - 1])) to--;
+  return { file, from, to, kind: null, markLine: null, endLine: null };
+}
+
+/** a change of a line: a new line put before line `at` (one past the last: at the end), line `line` written again, or
+ *  taken away */
+export type AsmLineEdit = { at: number; text: string } | { line: number; text: string } | { line: number; remove: true };
+
+/** what of a mark's words a kind keeps: multicolour or hires for graphics, init and play for music, the encoding for text */
+const KEEPS: Partial<Record<BlockKind, RegExp>> = { sprite: /^(multicolou?r|mc|hires)$/i, charset: /^(multicolou?r|mc|hires)$/i, bitmap: /^(multicolou?r|mc|hires)$/i, music: /^(init|play)=/i, text: /^(petscii|screen|petscii-mixed|screen-mixed|screencodes)$/i };
+
+/** The edits that give the target's lines the type `kind`: the mark's word changed (the words of it the kind keeps), the
+ *  mark taken away (code), or a mark put around the lines. None: they have it already. */
+export function asmTypeEdits(text: string, t: AsmTypeTarget, kind: BlockKind, lang: ScriptLang): AsmLineEdit[] {
+  const lines = text.split(/\r?\n/), cm = langIs(lang) === '64tass' ? ';' : '//';
+  if (t.markLine != null) {
+    if (kind === t.kind) return [];
+    if (kind === 'code') return [{ line: t.markLine, remove: true }, ...(t.endLine != null ? [{ line: t.endLine, remove: true as const }] : [])];
+    const mm = /^(\s*(?:\/\/|;)\s*@block\b\s*)([A-Za-z-]*)(.*)$/.exec(lines[t.markLine - 1] ?? '');
+    if (!mm) return [];
+    const rest = mm[3].trim(), cut = rest.search(/(^|\s)(\/\/|;)/), words = (cut >= 0 ? rest.slice(0, cut) : rest).split(/[\s,]+/).filter(Boolean);
+    const keep = words.filter(w => KEEPS[kind]?.test(w)), note = cut >= 0 ? rest.slice(cut).trim() : '';
+    return [{ line: t.markLine, text: `${mm[1]}${kind}${keep.length ? ` ${keep.join(' ')}` : ''}${note ? ` ${note}` : ''}` }];
+  }
+  if (kind === 'code') return [];
+  return [{ at: t.from, text: `${cm} @block ${kind}` }, { at: Math.min(t.to, lines.length) + 1, text: `${cm} @end` }];
+}
+
+/** A text with the edits made (each by the line it was on before any of them). */
+export function asmApplyLineEdits(text: string, edits: readonly AsmLineEdit[]): string {
+  const nl = /\r\n/.test(text) ? '\r\n' : '\n', lines = text.split(/\r?\n/), out: string[] = [];
+  const before = new Map<number, string[]>();
+  for (const e of edits) if ('at' in e) before.set(e.at, [...(before.get(e.at) ?? []), e.text]);
+  lines.forEach((l, i) => {
+    const n = i + 1, e = edits.find(x => 'line' in x && x.line === n);
+    out.push(...(before.get(n) ?? []));
+    if (!e) out.push(l); else if ('text' in e) out.push(e.text);
+  });
+  // (at the end: before an empty last line, the newline the text ends with)
+  const end = before.get(lines.length + 1) ?? [];
+  if (end.length) { if (out.length && out[out.length - 1] === '' && lines[lines.length - 1] === '') out.splice(out.length - 1, 0, ...end); else out.push(...end); }
+  return out.join(nl);
+}
+
 /* ---- a new block's lines ---- */
 
 export interface AsmBlockRequest {

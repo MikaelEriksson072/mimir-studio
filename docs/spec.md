@@ -3978,6 +3978,23 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   diskett, band och minneskartan), inspektorn visar blocket utan att ändra det, med raden i källan som en länk, och
   Graphics och Memory markerar inget. Allt som annars visar en adress i listningen (*Show in the source*, en dubbelklickning
   i Memory, minneskartan, länkarna) öppnar Assembler-fliken på raden som skriver byten (`asmLineAt`).
+  **Markören i editorn styr inspektorn** (2026-11-30), som listningens markör gör i re-assemblern: raden markören står
+  på sätter fönstrets cursor på den första byte raden skriver (`asmPlaceAt`, `asmLineSpans`: en rad som inte skriver
+  något — en etikett, en kommentar, ett blocks `@block`-rad, en tom rad — tar nästa rad i filen som gör det, inom 64
+  rader, annars raden före), så inspektorn visar blocket där med dess slag (*Sprites*, *Code* …), omfång, etikett,
+  källraden och förhandsvisningen (sprites, tecken, bitmapen), statusraden adressen. Flera markerade rader markerar
+  bytes de skriver. En cursor som redan står på markörens rad står kvar (ett hopp från Graphics eller Memory satte den
+  på sin byte), och bara en markering som editorn gjort tas bort när markören går vidare; när kontrollen gått igenom
+  igen (en ändring flyttade raderna) räknas en cursor som markören satt om. **Inspektorns *Type*** (samma dag, som i
+  re-assemblern; `AsmBlockType.tsx`) ger raderna där markören står en typ i källan (`asmTypeTarget`, `asmTypeEdits`):
+  raderna i en markering (markören på dess `@block`-rad, `@end`-rad eller raderna emellan) får en annan typ på
+  `@block`-raden (orden typen tar behålls: `multicolor`/`hires` för grafik, `init=`/`play=` för musik, kodningen för
+  text, en kommentar efter dem), och *Code (no mark)* tar bort markeringen; rader utan markering — de markerade i
+  editorn, annars dataraderna kring markören (`.byte`, `.text`, `.fill`, `.import binary` …, etiketterna före dem) eller
+  raden ensam — får `// @block <typ>` före och `// @end` efter sig (64tass `;`). Valen: Code, Sprites, Charset, Bitmap,
+  Screen, Music, Data, Text, Words, Table, Fill. Inspektorn säger vilka rader det gäller innan något väljs, och visar
+  valet bara när radernas bytes är blockets. Ändringen görs i editorn som ett steg att ångra och skrivs som när man
+  skriver; toasten säger vad raderna är nu.
 - **Block i källan** (`packages/core/src/asm-blocks.ts`, 2026-11-25). Ett block är raderna mellan `// @block <slag>`
   (`; @block` i 64tass) och `// @end` (utan `@end` till filens slut); bytes som de raderna skriver (också med
   `.fill`, `.import binary`, `.binary`, ett makro) är blockets. Slagen: `sprite`, `charset`, `bitmap`, `screen`,

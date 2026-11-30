@@ -2184,3 +2184,88 @@ test('Export to a disk image in an Assembler project: the program built, a data 
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(dialog).toHaveCount(0);
 });
+
+test('the Inspector follows the caret in the Assembler: a line of a sprite block shows the block with its preview, a code line the code, a block\'s mark the block after it', async ({ workDir: work, app, page }) => {
+  const dir = join(work, 'insp');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'main.asm'), ['BasicUpstart2(start)', 'start:', '        lda #1', '        sta $d020', '        rts', '', '* = $2000 "sprite"', '// @block sprite', 'sprite:', '        .byte $ff, $ff, $ff', '        .fill 61, 0', '// @end', ''].join('\n'));
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  const insp = page.locator('.inspector'), block = insp.locator('.insp-asm');
+  // (a line by its text: Monaco's view lines are not always in the DOM in their order; its spaces are no-break ones)
+  const line = (text: RegExp) => page.locator('.scr-editor .view-line', { hasText: text });
+
+  // a line of the sprite block (its .byte line is drawn as the sprite in the editor: the .fill after it): the block,
+  // its range, the line, its preview
+  await line(/\.fill\s61/).click();
+  await expect(block.locator('.pill')).toHaveText('Sprites');
+  await expect(block).toContainText('$2000–$203f');
+  await expect(block).toContainText('main.asm line 11');
+  // (a window as narrow as the test's has the Inspector as a drawer: opened, a click in the editor folds it again)
+  const rail = page.getByRole('button', { name: 'Inspector', exact: true });
+  if (await rail.isVisible()) await rail.click();
+  await expect(insp.getByLabel('sprite preview')).toBeVisible();
+  await shot(page, '40-asm-inspector');
+  // a code line: the code, at that line
+  await line(/sta\s\$d020/).click();
+  await expect(block.locator('.pill')).toHaveText('Code');
+  await expect(block).toContainText('main.asm line 4');
+  // the block's mark (a line that writes nothing): the block after it
+  await line(/@block\ssprite/).click();
+  await expect(block.locator('.pill')).toHaveText('Sprites');
+  await expect(block).toContainText('main.asm line 10');
+  // a line of code again: the cursor follows on
+  await line(/lda\s#1/).click();
+  await expect(block.locator('.pill')).toHaveText('Code');
+  await expect(block).toContainText('main.asm line 3');
+});
+
+test('the Inspector\'s Type in the Assembler: data lines given a type get a mark around them, a mark\'s type changes its word, Code takes it away, one step to undo', async ({ workDir: work, app, page }) => {
+  const dir = join(work, 'itype');
+  mkdirSync(dir);
+  const file = join(dir, 'main.asm');
+  writeFileSync(file, ['BasicUpstart2(start)', 'start:  lda #1', '        rts', '', 'table:', '        .byte 1, 2, 3, 4', '        .byte 5, 6, 7, 8', '', '* = $2000 "sprite"', '// @block sprite', 'sprite: .fill 64, $55', '// @end', ''].join('\n'));
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  const insp = page.locator('.inspector'), block = insp.locator('.insp-asm'), type = block.getByRole('combobox', { name: 'Type' });
+  const line = (text: RegExp) => page.locator('.scr-editor .view-line', { hasText: text });
+  const rail = page.getByRole('button', { name: 'Inspector', exact: true });
+  const openInspector = async () => { if (await rail.isVisible()) await rail.click(); };
+  const disk = () => readFileSync(file, 'utf8');
+
+  // the .byte lines (code, with no mark): the label and both lines get a data mark around them
+  await line(/\.byte\s1,/).click();
+  await openInspector();
+  await expect(block.locator('.pill')).toHaveText('Code');
+  await expect(type).toHaveValue('code');
+  await expect(block).toContainText('main.asm lines 5–7: a type puts // @block … and // @end around them.');
+  await type.selectOption({ label: 'Data' });
+  await expect.poll(disk).toContain('\n// @block data\ntable:\n        .byte 1, 2, 3, 4\n        .byte 5, 6, 7, 8\n// @end\n');
+  await expect(toast(page, 'main.asm lines 5–7 are data now: // @block data … // @end around them')).toBeVisible();
+  await expect(block.locator('.pill')).toHaveText('Data');
+  await expect(type).toHaveValue('data');
+  // (the caret's line moved one down with the mark put above it: the cursor goes with it once the check is done)
+  await expect(block).toContainText('main.asm line 7');
+  await shot(page, '41-asm-inspector-type');
+
+  // the sprite block made a charset: its mark's word
+  await line(/sprite:\s\.fill/).click();
+  await openInspector();
+  await expect(type).toHaveValue('sprite');
+  await type.selectOption({ label: 'Charset' });
+  await expect.poll(disk).toContain('\n// @block charset\nsprite: .fill 64, $55\n// @end\n');
+  await expect(block.locator('.pill')).toHaveText('Charset');
+  // Code: the mark taken away
+  await type.selectOption({ label: 'Code (no mark)' });
+  await expect.poll(disk).toContain('* = $2000 "sprite"\nsprite: .fill 64, $55\n');
+  expect(disk()).not.toContain('@block charset');
+  await expect(block.locator('.pill')).toHaveText('Code');
+  // one step to undo in the editor: the mark back
+  await line(/sprite:\s\.fill/).click();
+  await page.keyboard.press('Control+z');
+  await expect.poll(disk).toContain('\n// @block charset\nsprite: .fill 64, $55\n// @end\n');
+});

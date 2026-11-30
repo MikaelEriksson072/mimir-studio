@@ -10,7 +10,7 @@
  * (AssemblerHome) makes a new Assembler project, or makes one of a folder of sources. */
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
-import { AsmC64, asmBlockMarks, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLinesRange, asmProgram, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type AsmProgram, type AsmProjectInfo, type C64Key, type Roms, type VicScreen } from '@mimir/core';
+import { AsmC64, asmBlockMarks, asmTypeEdits, asmTypeTarget, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLinesRange, asmProgram, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type Roms, type VicScreen } from '@mimir/core';
 import type { ScriptAssemblerData, ScriptAssemblerRequest, ScriptDebugRequest } from '@mimir/core';
 import { ASM_SOURCE, ASM_TEXT, asmAddrOf, asmDiskImage, asmImportInMain, asmArgLibdirs, asmDropPath, asmCallSite, asmEndText, asmLineAt, asmMachine, checkAsm, dataFiles, endedWell, h4, LANG_TITLE, mainFile, splitArgs, splitLabel, type Addr, type AsmCheck, type ScriptLang, type ScriptMachine } from '@mimir/core';
 import type { AsmChangeRequest, AsmEntry, AsmFolder, AsmStartInfo, BuildResult, GitVersion } from '../../shared/ipc';
@@ -592,7 +592,10 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       if (!s) return;
       const sel = p ? { file: p, from: s.startLineNumber, to: s.endColumn === 1 && s.endLineNumber > s.startLineNumber ? s.endLineNumber - 1 : s.endLineNumber } : null;
       setSelLines(sel);
-      useAsmLink.getState().set({ caret: p ? { file: p, line: s.positionLineNumber } : null, selection: sel });
+      // (and the lines the Inspector's Type gives a type here: a mark's, the lines selected, the data at the caret)
+      const text = p && m && ASM_SOURCE.test(p) ? m.getValue() : null;
+      const blockTarget = p && text != null ? asmTypeTarget(text, p, s.positionLineNumber, sel && sel.to > sel.from ? { from: sel.from, to: sel.to } : null, asmBlockMarks([{ path: p, text }]).marks) : null;
+      useAsmLink.getState().set({ caret: p ? { file: p, line: s.positionLineNumber } : null, selection: sel, blockTarget });
     };
     editor.onDidChangeCursorSelection(() => { if (pane.current === which) tellSel(); });
     editor.onDidFocusEditorText(() => { if (pane.current !== which) { toPane(which); tellSel(); } });
@@ -1411,7 +1414,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       if (end && e && monaco) requestAnimationFrame(() => requestAnimationFrame(() => { const m = e.getModel(); if (m && pathOfUri(m.uri) === ask.at) e.setSelection(new monaco.Range(ask.line!, 1, Math.min(end, m.getLineCount()), m.getLineMaxColumn(Math.min(end, m.getLineCount())))); }));
       return;
     }
-    if (ask.what === 'run') void run(); else if (ask.what === 'build') void doBuild(false); else if (ask.what === 'block') askBlock(ask.kind, ask.lib); else if (ask.what === 'debugger') void runInDebugger(); else if (ask.what === 'write') { if (ask.changes) void writeBytes(ask.changes); } else if (ask.what === 'drop') { if (ask.files) void dropFiles(ask.files, ask.at ?? null); } else if (ask.what === 'log') { if (ask.text) setBuild(b => (b ? { ...b, log: `${b.log}\n\n${ask.text}` } : b)); ui.set({ outTab: 'build', outFolded: false }); } else if (ask.what === 'disk') openDisk(null); else void startDebug();
+    if (ask.what === 'run') void run(); else if (ask.what === 'build') void doBuild(false); else if (ask.what === 'block') askBlock(ask.kind, ask.lib); else if (ask.what === 'debugger') void runInDebugger(); else if (ask.what === 'write') { if (ask.changes) void writeBytes(ask.changes); } else if (ask.what === 'drop') { if (ask.files) void dropFiles(ask.files, ask.at ?? null); } else if (ask.what === 'log') { if (ask.text) setBuild(b => (b ? { ...b, log: `${b.log}\n\n${ask.text}` } : b)); ui.set({ outTab: 'build', outFolded: false }); } else if (ask.what === 'disk') openDisk(null); else if (ask.what === 'blockType') { if (ask.markKind) setBlockType(ask.markKind); } else void startDebug();
   }, [ask]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { useAsmLink.getState().set({ building: !!build?.running }); }, [build?.running]);
   useEffect(() => { useAsmLink.getState().set({ main }); }, [main]);
@@ -1681,6 +1684,39 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     const how = added.length ? `; ${main} imports ${added.length === 1 ? 'it' : 'them'} at its end: ${added.join(', ')}`
       : src && !r.main ? `; ${lang === '64tass' ? `.include "${rel}"` : `#import "${rel}"`} in ${main ?? 'the main file'} puts ${rel} in the program` : '';
     toast(`Imported ${made.length === 1 ? made[0] : `${made.length} files`} into the project${r.main && made.includes(r.main) ? `, ${r.main} the main file` : ''}${how}${r.notes.length ? `. ${r.notes.slice(0, 2).join('. ')}` : ''}`, r.notes.some(n => /does not assemble|unpacked nothing/.test(n)) ? 'warn' : 'ok');
+  };
+
+  /* ---- the Inspector's Type: the lines of the block at the caret given a type (their mark's word changed, the mark
+   * taken away for code, or one put around them), one step to undo in the editor, written as typing is ---- */
+  const setBlockType = (kind: BlockKind) => {
+    const t = useAsmLink.getState().blockTarget, monaco = monacoRef.current;
+    if (!t || !monaco) return;
+    if (dbgRef.current) { toast('Stop debugging first: the code cannot change while it is debugged', 'warn'); return; }
+    const m = models.current[t.file];
+    if (!m || m.isDisposed()) return;
+    const edits = asmTypeEdits(m.getValue(), t, kind, lang);
+    if (!edits.length) return;
+    const n = m.getLineCount(), end = (l: number) => m.getLineMaxColumn(l);
+    const ops = edits.map((x): Monaco.editor.IIdentifiedSingleEditOperation => {
+      if ('at' in x) return x.at <= n ? { range: new monaco.Range(x.at, 1, x.at, 1), text: `${x.text}\n` } : { range: new monaco.Range(n, end(n), n, end(n)), text: `\n${x.text}` };
+      if ('remove' in x) return x.line < n ? { range: new monaco.Range(x.line, 1, x.line + 1, 1), text: '' } : { range: new monaco.Range(Math.max(1, x.line - 1), x.line > 1 ? end(x.line - 1) : 1, x.line, end(x.line)), text: '' };
+      return { range: new monaco.Range(x.line, 1, x.line, end(x.line)), text: x.text };
+    });
+    applying.current = true;
+    m.pushStackElement(); m.pushEditOperations([], ops, () => null); m.pushStackElement();
+    applying.current = false;
+    setTexts(x => ({ ...x, [t.file]: m.getValue() }));
+    schedule(t.file);
+    // the lines it gives a type to now (they moved, or their mark changed)
+    const a = act(), e = a.side ? ed2.current : ed.current, s = e?.getSelection();
+    if (e && s && e.getModel() === m) {
+      const text = m.getValue();
+      useAsmLink.getState().set({ blockTarget: asmTypeTarget(text, t.file, s.positionLineNumber, s.endLineNumber > s.startLineNumber ? { from: s.startLineNumber, to: s.endColumn === 1 ? s.endLineNumber - 1 : s.endLineNumber } : null, asmBlockMarks([{ path: t.file, text }]).marks) });
+    }
+    const lines = t.from === t.to ? `line ${t.from}` : `lines ${t.from}–${t.to}`, cm = lang === '64tass' ? ';' : '//';
+    toast(kind === 'code' ? `${t.file} ${lines} are code now: their mark (${cm} @block ${t.kind} … ${cm} @end) is taken away`
+      : t.markLine != null ? `${t.file} ${lines} are ${kindInfo(kind).label.toLowerCase()} now: their mark on line ${t.markLine} says ${cm} @block ${kind}`
+        : `${t.file} ${lines} are ${kindInfo(kind).label.toLowerCase()} now: ${cm} @block ${kind} … ${cm} @end around them`, 'ok');
   };
 
   /* ---- Export to a disk image: the program and the project's files on a D64 or D81 (AsmDiskExport) ---- */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { asmBlockBytes, asmBlockMarks, asmBlockText, asmLabel, asmMarkAt, libraryLabel, type AsmBlockKind } from '../src/asm-blocks';
+import { asmApplyLineEdits, asmBlockBytes, asmBlockMarks, asmBlockText, asmLabel, asmMarkAt, asmTypeEdits, asmTypeTarget, libraryLabel, type AsmBlockKind } from '../src/asm-blocks';
 import { asmProgram, checkAsm } from '../src/asm-project';
 import { makePsid } from '../src/c64/psid';
 import { pictureData, picture, writePicture } from '../src/c64/pictures';
@@ -172,3 +172,61 @@ describe('64tass\'s .align in Mimir\'s assembler', () => {
 });
 
 void (null as unknown as AsmBlockKind);
+
+describe('a block\'s type changed (the Inspector\'s Type in the Assembler)', () => {
+  const src = [
+    'BasicUpstart2(start)',       // 1
+    'start:  lda #1',             // 2
+    '        rts',                // 3
+    '',                           // 4
+    'table:',                     // 5
+    '        .byte 1, 2, 3',      // 6
+    '        .byte 4, 5, 6',      // 7
+    'after:',                     // 8
+    '        nop',                // 9
+    '',                           // 10
+    '// @block sprite multicolor // the ship', // 11
+    'ship:   .fill 64, 0',        // 12
+    '// @end',                    // 13
+    '',                           // 14
+  ].join('\n');
+  const marks = asmBlockMarks([{ path: 'main.asm', text: src }]).marks;
+  const target = (line: number, sel: { from: number; to: number } | null = null) => asmTypeTarget(src, 'main.asm', line, sel, marks);
+  it('the lines: a mark\'s, the lines selected, the data around the caret, else the caret\'s line', () => {
+    expect(target(12)).toEqual({ file: 'main.asm', from: 12, to: 12, kind: 'sprite', markLine: 11, endLine: 13 });
+    expect(target(11)).toMatchObject({ markLine: 11 });
+    expect(target(13)).toMatchObject({ markLine: 11 });
+    // (the label before the data is the block's, the one after it the next thing's)
+    expect(target(6)).toEqual({ file: 'main.asm', from: 5, to: 7, kind: null, markLine: null, endLine: null });
+    expect(target(5)).toMatchObject({ from: 5, to: 7 });
+    expect(target(9)).toMatchObject({ from: 9, to: 9, kind: null });
+    expect(target(2, { from: 2, to: 3 })).toMatchObject({ from: 2, to: 3, kind: null });
+    expect(target(9, { from: 9, to: 12 })).toBeNull();
+  });
+  it('the edits: a mark around the lines, its word changed (what the kind keeps of it), taken away', () => {
+    const wrapped = asmApplyLineEdits(src, asmTypeEdits(src, target(6)!, 'data', 'kickass'));
+    expect(wrapped.split('\n').slice(4, 10)).toEqual(['// @block data', 'table:', '        .byte 1, 2, 3', '        .byte 4, 5, 6', '// @end', 'after:']);
+    const m2 = asmBlockMarks([{ path: 'main.asm', text: wrapped }]).marks;
+    expect(m2.map(m => [m.kind, m.line, m.end])).toEqual([['data', 5, 9], ['sprite', 13, 15]]);
+    // (64tass: ;)
+    expect(asmTypeEdits(src, target(6)!, 'charset', '64tass')).toEqual([{ at: 5, text: '; @block charset' }, { at: 8, text: '; @end' }]);
+    // the sprite block made a charset (multicolour kept), music (it keeps none of it), code (the mark gone)
+    expect(asmTypeEdits(src, target(12)!, 'charset', 'kickass')).toEqual([{ line: 11, text: '// @block charset multicolor // the ship' }]);
+    expect(asmTypeEdits(src, target(12)!, 'music', 'kickass')).toEqual([{ line: 11, text: '// @block music // the ship' }]);
+    const code = asmApplyLineEdits(src, asmTypeEdits(src, target(12)!, 'code', 'kickass'));
+    expect(code.split('\n').slice(9)).toEqual(['', 'ship:   .fill 64, 0', '']);
+    expect(asmTypeEdits(src, target(12)!, 'sprite', 'kickass')).toEqual([]);
+    expect(asmTypeEdits(src, target(9)!, 'code', 'kickass')).toEqual([]);
+    // the last lines of a file without a newline at its end
+    const t = 'x:\n .byte 1';
+    expect(asmApplyLineEdits(t, asmTypeEdits(t, asmTypeTarget(t, 'a.asm', 2, null, [])!, 'data', 'kickass'))).toBe('// @block data\nx:\n .byte 1\n// @end');
+  });
+  it('the program then has the block as the type says', () => {
+    const text = asmApplyLineEdits(src, asmTypeEdits(src, target(6)!, 'charset', 'kickass'));
+    const c = checkAsm({ 'main.asm': text }, 'main.asm', 'kickass');
+    expect(c.problems).toEqual([]);
+    const p = asmProgram(c, 'main.asm', asmBlockMarks([{ path: 'main.asm', text }]).marks);
+    const table = c.names.get('table')!;
+    expect(p.overrides.find(o => o.start === table)).toMatchObject({ type: 'charset' });
+  });
+});

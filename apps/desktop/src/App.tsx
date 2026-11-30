@@ -5,7 +5,7 @@
  * ===================================================================== */
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import {
-  asmC64Notes, assemblerSources, bankRange, buildScripts, comparePrg, createProject, releaseImage, releaseStarts, cyclePath, d64FileName, detectPacking, makePrg, mergeOverride, nextSides, portName, portText, deserializeProject, exportFiles, findBlock, h2, h4, kindInfo, lineMove, lineText, MARK_AS, markOverride, MAX_BLANKS, moveBlockKeys, resizeBlock,
+  asmC64Notes, asmPlaceAt, assemblerSources, bankRange, buildScripts, comparePrg, createProject, releaseImage, releaseStarts, cyclePath, d64FileName, detectPacking, makePrg, mergeOverride, nextSides, portName, portText, deserializeProject, exportFiles, findBlock, h2, h4, kindInfo, lineMove, lineText, MARK_AS, markOverride, MAX_BLANKS, moveBlockKeys, resizeBlock,
   gfxToData, keepCutTypes, markIdOf, moveFrom, splitBlock, type BlockResize,
   formatOverride, openC64File, overwritesSystemArea, coversReadyScreen, parseVsf, patchSnapshot, editRanges, showcaseProject, parseD64, parsePrg, pastEndText, projectNameFor, unpackedName, rangeCover, bitfireFileName, boozeFileName, readBitfireDisk, readBoozeDisk, readCovertDisk, readIfflDisk, IFFL_PACKER, ifflPartName, ifflPieceName, ifflPiecePrg, covertDiskFile, covertFileName, covertFilePrg, covertScript, covertScriptText, covertSummary, covertUnpackedName, dlocFileName, dlocFilePrg, dlocScript, dlocScriptText, dlocSummary, dlocUnpackedName, readDlocDisk, readD64File, readKrillDisk, cc1541Script, krillPackerName, krillScriptText, krillDiskPrg, krillFileName, krillFilePrg, krillUnpackedName, readSparkleDisk, sparkleChunkName, sparkleChunkPrg, sparkleScript, pirateSlayerFileList, pirateSlayerFileName, pirateSlayerPrg, readPirateSlayerDisk, paraProtectFileList, paraProtectPrg, readParaProtectDisk, diskSpeedFileList, diskSpeedPrg, readDiskSpeedDisk, writeDiskFile, readSpindleDisk, readTape, replaceTapeFile, tapeBoot, tapeFileName, tapeToolScript, writeT64, spinChunkName, spinScript, d64writeScript, boozeFileList, projectTextFiles, shellWord, SYSTEM_AREA, READY_SCREEN, START_STUB, textLabel, TOOLCHAIN_KEYS, validLabel, withId, ASSEMBLERS, assemblerOf, isLabelDefinition, labelFor,
   patchAt, patchEnd, patchesOn, patchFileName, patchPrg, switchPatch, withoutPatch, withPatch, notPacked, packedData, packerNames, unpackLog, ioSummary, sidPlayer, musicPlayData, musicSidFile, decode, zpPairable,
@@ -65,6 +65,7 @@ import { Sidebar, tapeOpens } from './components/Sidebar';
 import { Listing, type ListingFind, type ScriptMark, type XrefBox } from './components/Listing';
 import { FindBar } from './components/FindBar';
 import { Inspector } from './components/Inspector';
+import { AsmBlockType } from './components/AsmBlockType';
 import { BitfirePanel, BoozePanel, BOTTOM_TABS, BuildPanel, CovertPanel, DlocPanel, IfflPanel, KrillPanel, LogList, MessagesPanel, DiskSpeedPanel, ParaProtectPanel, PirateSlayerPanel, ProblemsPanel, RasterPanel, RelocPanel, SparklePanel, SpindlePanel, StatsPanel, TapePanel, XrefPanel } from './components/BottomPanel';
 import { SettingsModal, type AppPrefs, type AsmSettings, type SettingsPage } from './components/Settings';
 import { useAssembler } from './store/assembler';
@@ -277,6 +278,36 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   // (an Assembler project: the pictures in its editor show what is picked, as the listing's do)
   const selStart = sel?.start ?? null, selEnd = sel?.end ?? null;
   useEffect(() => { if (asmMode) useAsmLink.getState().set({ place: { cursor, sel: selStart != null && selEnd != null ? { start: selStart, end: selEnd } : null } }); }, [asmMode, cursor, selStart, selEnd]);
+  // (and the other way: the caret in the Assembler's editor puts the cursor on the bytes its line writes, so the
+  // Inspector, Graphics and Memory show its block as they show the listing cursor's in the re-assembler; lines
+  // selected select their bytes. A cursor on the caret's line already stays (a jump from Graphics put it on its byte),
+  // and only a selection the editor made is taken away when the caret moves on)
+  const edSel = useRef<Sel | null>(null), edCursor = useRef<Addr | null>(null);
+  useEffect(() => {
+    if (!asmMode) return;
+    return useAsmLink.subscribe((s, prev) => {
+      const moved = s.caret !== prev.caret || s.selection !== prev.selection;
+      if (!moved && s.check === prev.check) return;
+      const k = s.caret, c = s.check;
+      if (!k || !c) return;
+      const lines = s.selection && s.selection.file === k.file && s.selection.to > s.selection.from ? s.selection : null;
+      const p = asmPlaceAt(c, k.file, lines ? lines.from : k.line, lines ? lines.to : k.line);
+      if (!p) return;
+      // (the check done again, after an edit moved the lines: only a cursor the caret put goes on with it)
+      setCursor(cur => {
+        if (!moved && cur !== edCursor.current) return cur;
+        const next = !p.sel && p.span && cur != null && cur >= p.span.start && cur < p.span.end ? cur : p.cursor;
+        edCursor.current = next;
+        return next;
+      });
+      if (!moved) return;
+      if (p.sel) {
+        const next: Sel = { start: p.sel.start, end: p.sel.end, multi: true, anchor: p.sel.start, anchorEnd: p.sel.end };
+        edSel.current = next;
+        setSel(next);
+      } else setSel(cur => (cur && cur === edSel.current ? null : cur));
+    });
+  }, [asmMode]);
   const [scrollReq, setScrollReq] = useState<ScrollReq | null>(null);
   const [heatMode, setHeatMode] = useState<HeatMode>('type');
   /** the page Settings opens at this time (the Assembler's settings button: Assembler project); none: the one it was last on */
@@ -5476,7 +5507,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
             : <button className="icon-btn insp-mode" onClick={() => setInspector('auto')} aria-label="Fold in the inspector" title="Fold the inspector into a strip at the right edge: the listing gets its room, and a click on the strip opens it when you need it (Settings → General)"><Icon name="insp-hide" size={16} /></button>}
         </div>
         <ErrorBoundary>
-        <Inspector source={asmMode ? { lineOf: a => { const c = useAsmLink.getState().check, l = c ? asmLineAt(c, a) : null; return l ? `${l.file} line ${l.line}` : null; }, onShow: a => navigate(a, { listing: true }), onDraw: changes => useAsmLink.getState().request('write', { changes }) } : null} A={A} R={R} project={project} cursor={cursor} sel={sel} colors={colors} heatMode={heatMode} setHeatMode={setHeatMode}
+        <Inspector source={asmMode ? { lineOf: a => { const c = useAsmLink.getState().check, l = c ? asmLineAt(c, a) : null; return l ? `${l.file} line ${l.line}` : null; }, onShow: a => navigate(a, { listing: true }), onDraw: changes => useAsmLink.getState().request('write', { changes }), typeRow: b => <AsmBlockType blk={b} lang={stored.asm?.lang ?? 'kickass'} /> } : null} A={A} R={R} project={project} cursor={cursor} sel={sel} colors={colors} heatMode={heatMode} setHeatMode={setHeatMode}
           bank={{ A: As, base, cursor: vCursor, sel: vSel, number: bankAt(cursor) }}
           onNavigate={nav} onSelect={(s, e) => { setSel({ start: s, end: e, multi: true, anchor: s }); setCursor(s); }}
           onMark={mark} onMerge={mergeBlock} onMergeRange={() => setModal('merge')} onBlockSize={openBlockSize} onRelocate={r => startRelocate(r)} onUnrelocate={unrelocate} onViewOffset={r => startViewOffset(r)} onRemoveOffset={removeOffset} onToggleExcluded={toggleExcluded} onToggleBinary={toggleBinary} onJunk={openJunkRange} onFormat={setFormat} onSprites={setSprites} onSpriteColors={setSpriteColors} onBankZone={setBankZone} onRename={(a, n) => rename(a, n)} onBlockComment={setBlockComment} onPlayMusic={a => void playMusic(a)} musicPlayer={toolchain.musicPlayer} onAddToLibrary={a => startLibraryAdd(a)}
