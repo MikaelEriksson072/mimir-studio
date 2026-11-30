@@ -1,7 +1,7 @@
 /* Listing — virtualized, interactive view of the shared line model (spec 6, "one line model, two views"). */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type MutableRefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { findBlock, h2, h4, hwContext, hwInfoAt, isLabelDefinition, listingPrior, kindInfo, lineMove, loadAddress, monitorChar, offsetText, OPC, patchAt, patchEnd, relocAt, shiftText, SPACE, viewOffsetAt, typeInfo, TOP_LEVEL_DIRECTIVES, undocumentedText, type Addr, type AnalysisResult, type Block, type Bookmark, type ByteMove, type Line, type ListingLine, type Patch, type Token, type HwContext } from '@mimir/core';
+import { findBlock, h2, h4, hwContext, hwInfoAt, isLabelDefinition, listingPrior, kindInfo, lineMove, loadAddress, monitorChar, offsetText, OPC, patchAt, patchEnd, relocAt, shiftText, SPACE, viewOffsetAt, typeInfo, TOP_LEVEL_DIRECTIVES, instructionCycles, mnemonicInfo, opcodeInfo, type InstructionInfo, type Addr, type AnalysisResult, type Block, type Bookmark, type ByteMove, type Line, type ListingLine, type Patch, type Token, type HwContext } from '@mimir/core';
 import { cx, groupOfKind, groupOfType, ROW } from '../lib/util';
 import { cellParts, type Cell } from '../lib/cells';
 import { asmWords, commentStart, insHead, useAssembler } from '../lib/assembler';
@@ -15,7 +15,7 @@ import { bookmarkCss, bookmarkSpan } from './Bookmarks';
 import { GfxStrip } from './GfxStrip';
 import { gfxHead, gfxItemAt, gfxSize } from '../lib/gfxlines';
 import { listingSelCount, selCountText } from '../lib/selcount';
-import { HwHover } from './HwRegisterTip';
+import { HoverCard, HwHover, InstructionCard } from './HwRegisterTip';
 
 const TOKEN_CLASS: Record<Token['t'], string> = { lbl: 'syn-label', hw: 'syn-hw', kw: 'syn-kw', num: 'syn-num', str: 'syn-str', dir: 'syn-dir', def: 'syn-label', p: 'syn-p' };
 
@@ -68,16 +68,19 @@ function Toks({ tok, onToken, operand, ctx }: { tok: Token[]; onToken: (t: Token
   return <>{out}</>;
 }
 
-/** What an undocumented opcode does (a tooltip): an instruction's by its byte in `mem` (else by its mnemonic, one Kick
- *  Assembler writes), a line written as `.byte` by its first byte. */
-function undocumentedTip(l: ListingLine, mem?: Uint8Array): string | undefined {
-  if (l.k === 'ins' && l.ill) {
-    if (mem && OPC[mem[l.a]].mn === l.mn) return undocumentedText(mem[l.a]) ?? undefined;
-    const o = OPC.find(x => x.ill && x.kick && x.mn === l.mn);
-    return (o && undocumentedText(o.op, true)) ?? undefined;
+/** What a line's instruction is and does (spec 7.2, the box on its mnemonic): an instruction's by its byte in `mem`, with
+ *  its cycles there (else by its mnemonic, one the assembler writes), an undocumented opcode written as `.byte` by its
+ *  first byte. */
+function instructionOf(l: ListingLine, mem: Uint8Array | undefined, asm: 'kick' | '64tass'): InstructionInfo | null {
+  if (l.k === 'ins') {
+    if (mem && mem[l.a] !== undefined && OPC[mem[l.a]].mn === l.mn) return opcodeInfo(mem[l.a], instructionCycles(mem, l.a));
+    return mnemonicInfo(l.mn, asm === '64tass' ? '64tass' : 'kickass');
   }
-  if (l.k === 'dat' && l.ill && /^\$[0-9a-f]{2}$/i.test(l.tok[0]?.s ?? '')) return undocumentedText(parseInt(l.tok[0].s.slice(1), 16)) ?? undefined;
-  return undefined;
+  if (l.k === 'dat' && l.ill && /^\$[0-9a-f]{2}$/i.test(l.tok[0]?.s ?? '')) {
+    const op = parseInt(l.tok[0].s.slice(1), 16);
+    return opcodeInfo(op, mem && mem[l.a] === op ? instructionCycles(mem, l.a) : undefined);
+  }
+  return null;
 }
 
 /** the bytes of a data line one by one (lib/cells.ts): `sel`, the selected bytes where the selection takes in only
@@ -87,26 +90,32 @@ export interface CellMarks { sel: { start: Addr; end: Addr } | null; cur: Addr |
 /** the tooltip of the user's comment at the end of a line */
 const USER_CMT_TIP = 'Your comment: ; edits it, Delete with the pointer here removes it';
 
-/** A line's text. `mem`: the memory it is in, to name an undocumented opcode exactly in its tooltip; `cells`: write
- *  each byte of a data line as a cell of its own (a click on it picks that byte). */
+/** A line's text. `mem`: the memory it is in, to name an instruction's opcode and cycles exactly in the box on its
+ *  mnemonic; `cells`: write each byte of a data line as a cell of its own (a click on it picks that byte). */
 export function LineBody({ l, onToken, mem, cells, ctx }: { l: ListingLine; onToken: (t: Token) => void; mem?: Uint8Array; cells?: CellMarks | null; ctx?: () => HwContext }) {
   // (written as the project's assembler writes it: `//` or `;`, `lda.abs` or `lda @w`, 64tass's names of the
   // undocumented opcodes)
   const asm = useAssembler(), cs = commentStart(asm);
   const ind = <span className="ind" />;
-  const ill = undocumentedTip(l, mem);
+  // the box on an instruction's mnemonic (and on an undocumented opcode's `.byte` and comment): what it does, the flags
+  // it changes and reads, its opcode and cycles (spec 7.2)
+  const insCard = (word: string) => () => { const i = instructionOf(l, mem, asm); return i ? <InstructionCard info={i} word={word} /> : null; };
+  const illDat = l.k === 'dat' && l.ill && /^\$[0-9a-f]{2}$/i.test(l.tok[0]?.s ?? '');
+  const datWord = illDat ? (/^\s*([a-z]{3})\b/i.exec(('cmt' in l && l.cmt) || '')?.[1] ?? OPC[parseInt(l.tok[0].s.slice(1), 16)].mn) : '';
   const user = 'userCmt' in l && !!l.userCmt;
-  const cmt = 'cmt' in l && l.cmt ? <span className={cx('syn-comment', 'cmt', user && 'user', ill && l.k === 'dat' && 'ill-tip')} title={l.k === 'dat' && ill ? ill : user ? USER_CMT_TIP : undefined}>{cs} {l.cmt}</span> : null;
+  const cmt = 'cmt' in l && l.cmt ? (illDat
+    ? <HoverCard className={cx('syn-comment', 'cmt', user && 'user', 'ill-tip')} card={insCard(datWord)}>{cs} {l.cmt}</HoverCard>
+    : <span className={cx('syn-comment', 'cmt', user && 'user')} title={user ? USER_CMT_TIP : undefined}>{cs} {l.cmt}</span>) : null;
   switch (l.k) {
     case 'lbl': return <span className="syn-label def">{l.name}<span className="syn-p">:</span></span>;
-    case 'ins': { const h = insHead(l.mn, l.ext, asm); return <><span className="cp">{ind}<span className={cx(l.ill ? 'syn-ill' : 'syn-mn', ill && 'ill-tip')} title={ill}>{h.mn}</span>{l.tok.length ? ' ' : ''}{h.pre && l.tok.length ? <span className="syn-p">{h.pre}</span> : null}<Toks tok={l.tok} onToken={onToken} operand={l.mn.toLowerCase()} ctx={ctx} /></span>{cmt}</>; }
+    case 'ins': { const h = insHead(l.mn, l.ext, asm); return <><span className="cp">{ind}<HoverCard className={cx(l.ill ? 'syn-ill' : 'syn-mn', l.ill && 'ill-tip')} card={insCard(h.mn)}>{h.mn}</HoverCard>{l.tok.length ? ' ' : ''}{h.pre && l.tok.length ? <span className="syn-p">{h.pre}</span> : null}<Toks tok={l.tok} onToken={onToken} operand={l.mn.toLowerCase()} ctx={ctx} /></span>{cmt}</>; }
     case 'dat': {
       const parts = cells ? cellParts(l) : null;
       const on = (c: Cell) => !!cells?.sel && c.a >= cells.sel.start && c.a + c.n <= cells.sel.end;
       const op = parts && cells ? parts.map((p, i) => (p.cell
         ? <span key={i} className={cx('cell', on(p.cell) && 'on', cells.cur != null && cells.cur >= p.cell.a && cells.cur < p.cell.a + p.cell.n && 'cur')} data-a={p.cell.a} data-n={p.cell.n}><Toks tok={p.tok} onToken={onToken} /></span>
         : <Toks key={i} tok={p.tok} onToken={onToken} />)) : <Toks tok={l.tok} onToken={onToken} />;
-      return <><span className="cp">{ind}<span className={cx('syn-dir', ill && 'ill-tip')} title={ill}>{l.dir}</span> {op}</span>{cmt}</>;
+      return <><span className="cp">{ind}{illDat ? <HoverCard className="syn-dir ill-tip" card={insCard(datWord)}>{l.dir}</HoverCard> : <span className="syn-dir">{l.dir}</span>} {op}</span>{cmt}</>;
     }
     case 'dir': { const top = !!l.tok[0] && (TOP_LEVEL_DIRECTIVES.includes(l.tok[0].s) || l.tok[0].t === 'def'); return <><span className="cp">{!top && ind}<Toks tok={l.tok} onToken={onToken} /></span>{cmt}</>; }
     case 'cmt': return <span className={cx('syn-comment', l.note && 'note', l.blockCmt && 'block-cmt', l.mark && 'mark')} title={l.note ? 'Double-click to edit; Delete with the pointer here removes it' : l.blockCmt ? 'The block\'s comment (Comment in the inspector); Delete with the pointer here removes it' : l.mark ? 'Marked by the analysis: a part of a loader (Explorer → Loaders)' : undefined}>{l.raw ? l.text : l.text ? `${cs} ${l.text}` : cs}</span>;

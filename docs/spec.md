@@ -385,11 +385,16 @@ Principen: allt som har mer än en möjlig kodning, eller vars beteende är inst
 **Vad de gör:** när pekaren står på en odokumenterad opkod visas en kort beskrivning (`undocumentedText()`,
 `packages/core/src/cpu/undocumented.ts`). Den har mnemonic, opkod och adresseringsläge, andra namn (`isc` heter också
 `isb`), vad den gör i en mening och som formel, vilka flaggor den ändrar (N V Z C, eller *none change*) och, för de
-instabila, varför. I listningen sitter den på mnemonic och, för en opkod som skrivs som `.byte`, på `.byte` och
-kommentaren. I källkodsfliken visar Monaco samma text när pekaren står på mnemonic, också i en kommentar.
+instabila, varför.
 
-**Alla instruktioner i hovern:** i Monaco (Assemblerns källor, källkodsfliken, ett skript) säger hovern på en mnemonic
-vad varje instruktion gör, dokumenterad eller inte (`packages/core/src/cpu/instructions.ts`). Den visar:
+**Alla instruktioner:** när pekaren vilar på en mnemonic säger en ruta vad varje instruktion gör, dokumenterad eller
+inte (`packages/core/src/cpu/instructions.ts`):
+- I listningen är det samma ruta som för hårdvaruadresser (`InstructionCard` i `HwRegisterTip.tsx`, 400 ms). Den
+  visas på mnemonic och, för en odokumenterad opkod som skrivs som `.byte`, på `.byte` och kommentaren. Opkod och
+  cykler tas från byten i minnet. Flaggorna står i en tabell, en rad per flagga med hur den ändras.
+- I Monaco (Assemblerns källor, källkodsfliken, ett skript) är det hovern på en mnemonic, också i en kommentar.
+
+Rutan och hovern visar:
 - namnet (`lda — load A`), vad den gör i en mening och som formel;
 - vilka flaggor den ändrar som en remsa i registrets ordning (`NV····ZC`), med hur varje flagga ändras (`C set when
   A >= M (unsigned)`), eller *none change*;

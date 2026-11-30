@@ -534,18 +534,50 @@ test('Escape closes the right-click menu, and only that: the listing does not go
   await expect(cur.locator('.adr')).not.toHaveText(at!);
 });
 
-test('pointing at an undocumented opcode says what it does and the flags it changes, in the listing and the source', async ({ page }) => {
+test('pointing at an instruction says what it does and the flags it changes, an undocumented opcode in detail, in the listing and the source', async ({ page }) => {
   await waitForListing(page);
   // the demo's lax frame / sax temp / dcp countdown (var_092e, var_092f and var_0930 here)
   await goTo(page, '$08e6');
   const ill = (mn: string) => listing(page).locator('.syn-ill', { hasText: new RegExp(`^${mn}`) }).first();
+  const tip = page.getByRole('tooltip');
+  /** the box on `el`, the pointer resting on it */
+  const boxOn = async (el: ReturnType<typeof ill>) => {
+    await page.mouse.move(5, 5);
+    await expect(tip).toHaveCount(0);
+    await el.hover();
+    return tip;
+  };
 
-  await test.step('in the listing: on the mnemonic, as its tooltip', async () => {
-    await expect(ill('lax')).toHaveAttribute('title', /^lax \(\$[0-9a-f]{2}, (abs|zp)\) - undocumented opcode\nLoads A and X with the same byte\.\nA = X = M\nFlags: N Z$/);
-    await expect(ill('sax')).toHaveAttribute('title', /also called aax\nStores A AND X\.\nM = A & X\nFlags: none change$/);
-    await expect(ill('dcp')).toHaveAttribute('title', /Decrements the memory \(DEC\), then compares A with it \(CMP\)\.\n.*\nFlags: N Z C$/);
-    // a documented one has none
-    expect(await listing(page).locator('.syn-mn').first().getAttribute('title')).toBeNull();
+  await test.step('in the listing: the box on the mnemonic, with its opcode exactly, the flags and how', async () => {
+    const lax = await boxOn(ill('lax'));
+    await expect(lax).toContainText('lax — undocumented opcode');
+    await expect(lax).toContainText(/\$a[7f] (zero page|absolute) · [23] bytes · cycles [34]/);
+    await expect(lax).toContainText('Loads A and X with the same byte.');
+    await expect(lax).toContainText('A = X = M');
+    const rows = async () => lax.locator('tbody tr').evaluateAll(rs => rs.map(r => [...r.querySelectorAll('td')].map(td => td.textContent)));
+    expect(await rows()).toEqual([['N', 'bit 7 of the result'], ['Z', 'set when the result is 0']]);
+    await expect(lax.locator('th').nth(1)).toHaveText('N·····Z·');
+    const sax = await boxOn(ill('sax'));
+    await expect(sax).toContainText('also called aax');
+    await expect(sax).toContainText('Stores A AND X.');
+    await expect(sax).toContainText('Flags: none change');
+    const dcp = await boxOn(ill('dcp'));
+    await expect(dcp).toContainText('Decrements the memory (DEC), then compares A with it (CMP).');
+    await expect(dcp.locator('tr', { hasText: /^C/ })).toContainText('set when A >= M (unsigned)');
+    if (process.env.MIMIR_E2E_SHOTS) await page.screenshot({ path: join(process.env.MIMIR_E2E_SHOTS, '47-listing-instruction-box.png') });
+  });
+
+  await test.step('in the listing: a documented instruction too, with the flags it reads', async () => {
+    const lda = await boxOn(listing(page).locator('.syn-mn', { hasText: /^lda$/ }).first());
+    await expect(lda).toContainText('lda — load A');
+    await expect(lda).toContainText('Loads A with the value.');
+    await expect(lda.locator('tbody tr').first()).toHaveText(/^N\s*bit 7 of the result$/);
+    const branch = await boxOn(listing(page).locator('.syn-mn', { hasText: /^b(ne|eq|pl|mi|cc|cs)$/ }).first());
+    await expect(branch).toContainText('Flags: none change');
+    await expect(branch).toContainText(/Reads: [ZNC]/);
+    await expect(branch).toContainText(/relative · 2 bytes · cycles 2, [34] when it branches/);
+    await page.mouse.move(5, 5);
+    await expect(tip).toHaveCount(0);
   });
 
   await test.step('in the source view: Monaco says the same on the mnemonic', async () => {

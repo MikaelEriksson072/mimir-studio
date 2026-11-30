@@ -5,7 +5,7 @@
  * Monaco editors say the same in their hover (monaco/providers.ts). */
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { bitsText, fieldValue, h2, hwHead, hwInfo, regValue, routineCall, vectorWritten, type HwContext, type HwInfo } from '@mimir/core';
+import { bitsText, cyclesWords, fieldValue, flagStrip, h2, hwHead, hwInfo, MODE_NAMES, regValue, routineCall, vectorWritten, type HwContext, type HwInfo, type InstructionInfo } from '@mimir/core';
 
 /** the register, a table of its bits and what each controls, and with `value` what each is in it */
 function RegisterRows({ info, value }: { info: Extract<HwInfo, { kind: 'register' }>; value: number | null }) {
@@ -53,6 +53,24 @@ export function HwCard({ info, ctx }: { info: HwInfo; ctx: HwContext }) {
   </div>;
 }
 
+/** What an instruction is and does (spec 7.2), as the Monaco hover says it: its name, opcode, mode, bytes and cycles,
+ *  what it does, the flags it changes (each with how) and reads, its notes; `word` the mnemonic as the line writes it. */
+export function InstructionCard({ info, word }: { info: InstructionInfo; word: string }) {
+  return <div className="hw-card ins-card">
+    <div className="hw-card-head">{word.toLowerCase()} — {info.name}{info.also.length ? `, also called ${info.also.join(', ').toLowerCase()}` : ''}</div>
+    {info.op != null && info.mode && info.cycles && <p className="mono">${h2(info.op)} {MODE_NAMES[info.mode]} · {info.bytes} byte{info.bytes === 1 ? '' : 's'} · cycles {cyclesWords(info.cycles, info.cyclesKnown)}</p>}
+    <p>{info.does[0].toUpperCase()}{info.does.slice(1)}.</p>
+    {info.formula && <p className="mono hw-card-value">{info.formula}</p>}
+    {info.flags.length ? <table aria-label="Flags">
+      <thead><tr><th>Flags</th><th className="mono">{flagStrip(info)}</th></tr></thead>
+      <tbody>{info.flags.map(f => <tr key={f.flag}><td className="mono">{f.flag}</td><td>{f.how}</td></tr>)}</tbody>
+    </table> : <p>Flags: none change</p>}
+    {info.reads.length > 0 && <p>Reads: <span className="mono">{info.reads.join(' ')}</span></p>}
+    {info.notes.map((n, i) => <p key={i} className="hw-card-note">{n}</p>)}
+    {info.unstable && <p className="hw-card-note">Unstable: {info.unstable}.</p>}
+  </div>;
+}
+
 /** the box, under the text it is about (over it where the window ends there), inside the window */
 function TipBox({ rect, children }: { rect: DOMRect; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -69,8 +87,15 @@ function TipBox({ rect, children }: { rect: DOMRect; children: ReactNode }) {
 /** An operand's text that shows the card of the hardware address `addr` (hwInfo) when the pointer rests on it (400 ms);
  *  a click, a key, the wheel or the pointer leaving closes it. `ctx`: what the line's instructions before it say. */
 export function HwHover({ addr, ctx, className, onClick, children }: { addr: number; ctx?: () => HwContext; className?: string; onClick?: (e: ReactMouseEvent) => void; children: ReactNode }) {
+  const info = hwInfo(addr);
+  return <HoverCard className={className} onClick={onClick} card={() => { const c = ctx?.() ?? {}; return info ? <HwCard info={info} ctx={c} /> : null; }}>{children}</HoverCard>;
+}
+
+/** Text that shows the box `card` gives (worked out when it opens; null: none) when the pointer rests on it (400 ms), as
+ *  the hardware's: a click, a key, the wheel or the pointer leaving closes it; Ctrl held shows the listing's peek instead. */
+export function HoverCard({ card, className, onClick, children }: { card: () => ReactNode; className?: string; onClick?: (e: ReactMouseEvent) => void; children: ReactNode }) {
   const ref = useRef<HTMLSpanElement>(null), timer = useRef<number | undefined>(undefined);
-  const [open, setOpen] = useState<{ rect: DOMRect; ctx: HwContext } | null>(null);
+  const [open, setOpen] = useState<{ rect: DOMRect; card: ReactNode } | null>(null);
   const close = () => { clearTimeout(timer.current); setOpen(null); };
   useEffect(() => () => clearTimeout(timer.current), []);
   useEffect(() => {
@@ -80,16 +105,19 @@ export function HwHover({ addr, ctx, className, onClick, children }: { addr: num
     window.addEventListener('blur', off);
     return () => { for (const k of ['wheel', 'mousedown', 'keydown'] as const) window.removeEventListener(k, off, true); window.removeEventListener('blur', off); };
   }, [open]);
-  const info = hwInfo(addr);
   return <>
     <span ref={ref} className={className} onClick={onClick}
       onMouseEnter={e => {
         clearTimeout(timer.current);
         // (Ctrl held: the listing's peek box is shown instead)
         if (e.ctrlKey || e.buttons) return;
-        timer.current = window.setTimeout(() => { const el = ref.current; if (el?.isConnected) setOpen({ rect: el.getBoundingClientRect(), ctx: ctx?.() ?? {} }); }, 400);
+        timer.current = window.setTimeout(() => {
+          const el = ref.current; if (!el?.isConnected) return;
+          const c = card();
+          if (c) setOpen({ rect: el.getBoundingClientRect(), card: c });
+        }, 400);
       }}
       onMouseLeave={close}>{children}</span>
-    {open && info && createPortal(<TipBox rect={open.rect}><HwCard info={info} ctx={open.ctx} /></TipBox>, document.body)}
+    {open && createPortal(<TipBox rect={open.rect}>{open.card}</TipBox>, document.body)}
   </>;
 }
