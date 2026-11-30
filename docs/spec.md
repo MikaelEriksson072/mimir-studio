@@ -3681,6 +3681,17 @@ $06, $08` i `.asm`-filen efter en körning.
     direktiv (`.mark`), assemblerns (`.for`), en scratchpads namn, `start`, `music.…` och `…_end`. Annars söks ordet.
     Shift+F1 utanför editorn, knappen *Scripting guide* i vyn Scripts och kommandot *Open the scripting guide* i
     paletten öppnar guiden i fliken Scripts. (F1 är fortfarande paletten.)
+  - **I en egen flik** (2026-11-30): knappen med fyra hörn i guidens rubrikrad (*Open the guide in a larger view*)
+    öppnar guiden i en **egen flik i editorn**, *Scripting guide* (`EditorTab` `'guide'`, syns när den öppnats tills
+    dess X stänger den), på stället den var på (rubriken överst i sidan, `GuidePlace`, dit fliken går utan att
+    markera det och utan ett steg för Back: `guideTo` med `quiet`). Fliken får fönstret som Scripts-fliken får det
+    (sidopanelen, inspektorn och panelen nedtill fälls in och kommer tillbaka när en annan flik väljs). Där är
+    innehållet en spalt till vänster (*Contents* fäller bort den), sidan större och centrerad (`.gd-wide`).
+    Rubrikradens knapp där (*Show the guide beside the code*) sätter guiden bredvid koden igen på stället den är på
+    och tar bort fliken; X stänger fliken och går tillbaka till fliken den öppnades från. *Open the scripting guide in
+    a tab of its own* i paletten öppnar den därifrån var som helst. Guiden finns på ett ställe åt gången (panelen
+    stängs när fliken öppnas); en guide som visas igen går inte till ett gammalt ställe (`lastAsk`). Shift+F1 utanför
+    koden när fliken visas låter den vara kvar.
   - **Som PDF** (2026-11-30): knappen *PDF* i guidens rubrikrad, och *Save the scripting guide as a PDF…* i paletten,
     sparar guiden och referensen som **en PDF där användaren väljer** (en spara-dialog, `guide:pdf`; den börjar i
     mappen en PDF sparades i senast, annars Dokument, med namnet *Mimir Studio scripting guide.pdf*). Renderaren gör

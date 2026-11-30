@@ -11498,6 +11498,89 @@ test('scripts: the scripting guide saved as a PDF where the user says: the guide
   });
 });
 
+test('scripts: the scripting guide in a larger view, a tab of its own in the editor with its contents beside it, at the place it was at; back beside the code; the palette opens it and its X goes back', async ({ page }) => {
+  await waitForListing(page);
+  const guide = page.getByRole('complementary', { name: 'Scripting guide' });
+  const guideTab = page.getByRole('tab', { name: 'Scripting guide' });
+  const body = guide.locator('.gd-body');
+  const toc = guide.getByRole('navigation', { name: 'Contents of the scripting guide' });
+  /** whether the place with this id is at the top of the guide's page */
+  const atTop = (id: string) => body.evaluate((b, id) => {
+    const el = b.querySelector(`[id="${id}"]`); if (!el) return false;
+    const t = el.getBoundingClientRect().top - b.getBoundingClientRect().top;
+    return t >= -2 && t < 80;
+  }, id);
+  const sideClosed = () => page.locator('.app').evaluate(e => e.classList.contains('side-closed'));
+
+  await test.step('beside the code, the button over the guide opens it in its own tab at the same place, with the room of the editor', async () => {
+    await page.getByRole('tab', { name: 'Scripts' }).click();
+    await page.locator('.scr-guide-btn').click();
+    const search = guide.getByRole('searchbox', { name: 'Search the scripting guide' });
+    await search.fill('safe mode');
+    await search.press('Enter');
+    await expect.poll(() => atTop('g-safe-mode')).toBe(true);
+    const narrow = (await guide.boundingBox())!.width;
+    await expect(guideTab).toHaveCount(0);
+    await guide.getByRole('button', { name: 'Open the guide in a larger view' }).click();
+    await expect(guideTab).toHaveAttribute('aria-selected', 'true');
+    await expect(guide).toHaveClass(/gd-wide/);
+    await expect(page.locator('.scripts')).toHaveCount(0);
+    await expect.poll(() => atTop('g-safe-mode')).toBe(true);
+    // (the place it was at, not marked as a jump is, and no step for Back)
+    await expect(guide.locator('.gd-flash')).toHaveCount(0);
+    await expect(guide.getByRole('button', { name: 'Back' })).toBeDisabled();
+    // the contents a column at its left, the rest of the window its: no side panel, no bottom panel
+    await expect(toc).toBeVisible();
+    expect(await sideClosed()).toBe(true);
+    await expect(page.getByRole('region', { name: 'Panels' })).toHaveCount(0);
+    expect((await guide.boundingBox())!.width).toBeGreaterThan(Math.max(1100, narrow * 1.6));
+  });
+
+  await test.step('its contents stay while it goes to a chapter; Back goes back', async () => {
+    await toc.getByRole('link', { name: 'Recipes', exact: true }).click();
+    await expect.poll(() => atTop('g-cookbook')).toBe(true);
+    await expect(toc).toBeVisible();
+    await guide.getByRole('button', { name: 'Back' }).click();
+    await expect.poll(() => atTop('g-safe-mode')).toBe(true);
+    await toc.getByRole('link', { name: 'Recipes', exact: true }).click();
+    await expect.poll(() => atTop('g-cookbook')).toBe(true);
+    // Contents folds the column away and back
+    await guide.getByRole('button', { name: 'Contents' }).click();
+    await expect(toc).toHaveCount(0);
+    await guide.getByRole('button', { name: 'Contents' }).click();
+    await expect(toc).toBeVisible();
+  });
+
+  await test.step('Show the guide beside the code puts it back in the Scripts tab at the place it is at, and its tab goes', async () => {
+    await guide.getByRole('button', { name: 'Show the guide beside the code' }).click();
+    await expect(page.getByRole('tab', { name: 'Scripts' })).toHaveAttribute('aria-selected', 'true');
+    await expect(guideTab).toHaveCount(0);
+    await expect(guide).not.toHaveClass(/gd-wide/);
+    await expect.poll(() => atTop('g-cookbook')).toBe(true);
+    await guide.getByRole('button', { name: 'Close the guide' }).click();
+  });
+
+  await test.step('the palette opens it in its tab from anywhere; its X closes the tab and goes back, with the side panel as it was', async () => {
+    await page.getByRole('tab', { name: 'Listing' }).click();
+    const before = await sideClosed();
+    await page.keyboard.press('Control+Shift+p');
+    const palette = page.getByRole('dialog', { name: 'Command palette' });
+    await palette.getByRole('textbox').fill('scripting guide in a tab');
+    await page.keyboard.press('Enter');
+    await expect(guideTab).toHaveAttribute('aria-selected', 'true');
+    await expect(guide).toHaveClass(/gd-wide/);
+    await expect.poll(() => atTop('scripting-mimir')).toBe(true);
+    // Shift+F1 outside the code leaves it in its tab
+    await body.click({ position: { x: 20, y: 20 } });
+    await page.keyboard.press('Shift+F1');
+    await expect(guideTab).toHaveAttribute('aria-selected', 'true');
+    await guide.getByRole('button', { name: 'Close the guide' }).click();
+    await expect(guideTab).toHaveCount(0);
+    await expect(page.getByRole('tab', { name: 'Listing' })).toHaveAttribute('aria-selected', 'true');
+    expect(await sideClosed()).toBe(before);
+  });
+});
+
 test('a JavaScript script has Brokkr: the template packs the program, checks it with Sindri and makes the packed file; brokkr. lists what it has', async ({ page }) => {
   await waitForListing(page);
   await page.getByRole('tab', { name: 'Scripts' }).click();

@@ -64,8 +64,11 @@ const readGuidePrefs = (): GuidePrefs => {
   const v = store.get<Partial<GuidePrefs> | null>(GUIDE_KEY, null) ?? {};
   return { open: v.open === true, width: Number.isFinite(v.width) ? Math.round(Math.max(GUIDE_W.min, Math.min(GUIDE_W.max, v.width!))) : GUIDE_W.start };
 };
-/** where the guide is asked to go: one of its anchors, or a search for words (`n` makes the same ask again a new one) */
-export type GuideGo = { n: number } & ({ anchor: string } | { search: string });
+/** where the guide is asked to go: one of its anchors (in one of its two pages, `doc`; `quiet`: shown at the top
+ *  without marking it, the place the guide was at in its other view), or a search for words (`n` makes the same ask
+ *  again a new one) */
+export type GuideTo = { anchor: string; doc?: 'guide' | 'api'; quiet?: true } | { search: string };
+export type GuideGo = { n: number } & GuideTo;
 /** The size of the C64 screen a run gets now: 40×25, or in extended mode what the panel had room for. */
 export const runScreenSize = (): ScreenSize => { const p = useScripts.getState().c64; return p.extended ? screenSize(p.size) : { ...SCREEN_C64 }; };
 const LIST_FOLDED_KEY = 'kr.scriptListFolded';
@@ -167,9 +170,11 @@ interface ScriptsState {
   /** where the guide is to go next (it goes there and leaves this as it is): an anchor, or a search */
   guideGo: GuideGo | null;
   /** the guide shown, going to an anchor or searching for words (Shift+F1, the palette, a link) */
-  openGuide: (to?: { anchor: string } | { search: string }) => void;
+  openGuide: (to?: GuideTo) => void;
+  /** the guide (beside the code or in its tab) going to an anchor or searching, shown or not */
+  guideTo: (to: GuideTo) => void;
   setBps: (id: string, lines: number[]) => void;
-  set: (s: Partial<Omit<ScriptsState, 'set' | 'library' | 'libraryDir' | 'loadLibrary' | 'saveToLibrary' | 'removeFromLibrary' | 'bps' | 'setBps' | 'listFolded' | 'setListFolded' | 'listW' | 'setListW' | 'templatesFolded' | 'setTemplatesFolded' | 'c64' | 'setC64' | 'guide' | 'setGuide' | 'openGuide'>>) => void;
+  set: (s: Partial<Omit<ScriptsState, 'set' | 'library' | 'libraryDir' | 'loadLibrary' | 'saveToLibrary' | 'removeFromLibrary' | 'bps' | 'setBps' | 'listFolded' | 'setListFolded' | 'listW' | 'setListW' | 'templatesFolded' | 'setTemplatesFolded' | 'c64' | 'setC64' | 'guide' | 'setGuide' | 'openGuide' | 'guideTo'>>) => void;
   /** a copy of the script in the library, in place of one of the same name: whether one was replaced */
   saveToLibrary: (s: Pick<UserScript, 'name' | 'lang' | 'code' | 'source' | 'pads' | 'safe' | 'init' | 'watch' | 'unwatch' | 'machine' | 'stopAt' | 'table' | 'when'> & { needs?: string[] }) => boolean;
   removeFromLibrary: (name: string) => void;
@@ -205,8 +210,9 @@ export const useScripts = create<ScriptsState>((set, get) => ({
   guideGo: null,
   openGuide: to => {
     if (!get().guide.open) get().setGuide({ open: true });
-    if (to) set({ guideGo: { ...to, n: (get().guideGo?.n ?? 0) + 1 } });
+    if (to) get().guideTo(to);
   },
+  guideTo: to => set({ guideGo: { ...to, n: (get().guideGo?.n ?? 0) + 1 } }),
   setBps: (id, lines) => set(s => ({ bps: { ...s.bps, [id]: lines } })),
   set: s => set(s),
   listFolded: store.get<boolean>(LIST_FOLDED_KEY, false) === true,

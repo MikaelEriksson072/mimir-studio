@@ -1957,6 +1957,7 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .gd-search input:focus { outline: none; border-color: var(--accent); }
 .gd-count { flex: none; font-size: 11px; color: var(--fg-3); }
 .gd-main { flex: 1; min-height: 0; position: relative; display: flex; }
+.gd-pane { flex: 1; min-width: 0; position: relative; display: flex; }
 .gd-body { flex: 1; min-width: 0; overflow: auto; }
 .gd-found, .gd-toc { position: absolute; inset: 0 0 auto 0; z-index: 2; max-height: 72%; overflow: auto; padding: 4px; border-bottom: 1px solid var(--line-2); background: var(--panel); box-shadow: 0 10px 22px rgb(0 0 0 / 0.28); }
 .gd-found-item { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 6px 8px; border: 0; border-radius: 6px; background: none; color: var(--fg); text-align: left; cursor: pointer; }
@@ -1988,6 +1989,20 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .gd-code-btn { height: 20px; padding: 0 8px; border: 1px solid var(--line-2); border-radius: 5px; background: var(--bg); color: var(--fg-2); font: inherit; font-size: 11px; cursor: pointer; }
 .gd-code-btn:hover { border-color: var(--accent); color: var(--fg); }
 .gd-no-new .gd-code-btn[data-act="new"] { display: none; }
+/* the guide in a tab of its own in the editor: the contents a column at its left, the page larger and centred */
+.gd.gd-wide { border-left: 0; }
+.gd-wide .gd-head { height: 34px; padding: 0 8px 0 12px; }
+.gd-wide .gd-search { padding: 6px 12px; }
+.gd-wide .gd-search input { max-width: 520px; }
+.gd-wide .gd-toc { position: static; flex: none; width: 260px; max-height: none; padding: 8px 6px 24px; border-bottom: 0; border-right: 1px solid var(--line); box-shadow: none; }
+.gd-wide .gd-found { max-height: 80%; }
+.gd-wide .gd-doc.spec-body { padding: 24px 40px 48px; font-size: 14.5px; line-height: 1.65; }
+.gd-wide .gd-doc.spec-body > div { max-width: 920px; margin: 0 auto; }
+.gd-wide .gd-doc.spec-body p, .gd-wide .gd-doc.spec-body li { max-width: none; }
+.gd-wide .gd-doc.spec-body h1 { font-size: 27px; }
+.gd-wide .gd-doc.spec-body h2 { font-size: 20px; }
+.gd-wide .gd-doc.spec-body h3 { font-size: 16px; }
+.gd-wide .gd-doc.spec-body table { font-size: 13.5px; }
 .gd-flash { animation: gd-flash 1.6s ease-out; }
 @keyframes gd-flash { from { background: color-mix(in srgb, var(--accent) 32%, transparent); } to { background: transparent; } }
 @container gd (max-width: 340px) { .gd-head .gd-title { display: none; } }

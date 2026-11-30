@@ -25,7 +25,9 @@ import {
 } from '@mimir/core';
 import { forgetUnsavedWork, keepDeclinedWork, keepUnsavedWork, newProjectSettings, unsavedWork, unsavedWorkChanged, useProject, workChanged } from './store/project';
 import { useUi, type Activity, type BottomTab, type EditorTab, type InspectorMode } from './store/ui';
-import { runScreenSize, useScripts, type LibraryScript } from './store/scripts';
+import { runScreenSize, useScripts, type GuideTo, type LibraryScript } from './store/scripts';
+import type { GuidePlace } from './components/ScriptGuide';
+import { exampleTemplate } from './lib/guide';
 import { useRoutines } from './store/routines';
 import { useBuildTemplates } from './store/buildTemplates';
 import { runScriptInWorker, stopScript, type ScriptRunOpts } from './lib/scriptrun';
@@ -109,6 +111,7 @@ const SpecView = lazy(() => import('./components/SpecView').then(m => ({ default
 const GitView = lazy(() => import('./components/GitView').then(m => ({ default: m.GitView })));
 const DriveView = lazy(() => import('./components/DriveView').then(m => ({ default: m.DriveView })));
 const ScriptsView = lazy(() => import('./components/ScriptsView').then(m => ({ default: m.ScriptsView })));
+const ScriptGuide = lazy(() => import('./components/ScriptGuide').then(m => ({ default: m.ScriptGuide })));
 
 const kr = window.kr;
 /** how long a block whose type changed stays framed (the .changed animation in app.css) */
@@ -158,7 +161,7 @@ const isDiskScriptTab = (k: BottomTab): k is (typeof DISK_SCRIPT_TABS)[number] =
 
 /** the tabs of an Assembler project (spec 10.7): its Assembler first, and the views that are not of the analysis, the
  *  re-assembly or the listing */
-const ASM_TABS: readonly EditorTab[] = ['asm', 'gfx', 'mem', 'scripts', 'git', 'spec', 'library'];
+const ASM_TABS: readonly EditorTab[] = ['asm', 'gfx', 'mem', 'scripts', 'git', 'spec', 'library', 'guide'];
 /** the side panel's views an Assembler project has not (none now: its bookmarks are on lines of the sources, moving with
  *  them, and the Pack view packs what the Assembler builds) */
 const ASM_HIDDEN_VIEWS: readonly Activity[] = [];
@@ -2737,8 +2740,25 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   }, [scriptLibrary, R, suggested, userScripts]);
   /** the names the user gave in this program: a script saved to the library keeps those its code uses (what it needs) */
   const userNames = useMemo(() => new Set([...R.labels.values()].filter(l => l.user).map(l => l.name)), [R]);
-  /** the scripting guide beside the code in the Scripts tab (spec 10.3), going to an anchor of it when one is given */
-  const openScriptGuide = (to?: { anchor: string } | { search: string }) => { useScripts.getState().openGuide(to); setUi({ tab: 'scripts' }); };
+  /** the scripting guide beside the code in the Scripts tab (spec 10.3), going to an anchor of it when one is given;
+   *  with the guide's own tab shown, the guide goes there in it */
+  const openScriptGuide = (to?: GuideTo) => {
+    if (useUi.getState().tab === 'guide') { if (to) useScripts.getState().guideTo(to); return; }
+    useScripts.getState().openGuide(to); setUi({ tab: 'scripts' });
+  };
+  /** the guide in a tab of its own in the editor, larger (spec 10.3): from beside the code at the place it was at (it
+   *  leaves the Scripts tab), or from the palette; its X goes back to the tab it was opened from */
+  const guideFrom = useRef<EditorTab>('scripts');
+  const openGuideTab = (at?: GuidePlace | null) => {
+    const now = useUi.getState().tab;
+    if (now !== 'guide') guideFrom.current = now;
+    if (at) useScripts.getState().guideTo({ ...at, quiet: true });
+    if (useScripts.getState().guide.open) useScripts.getState().setGuide({ open: false });
+    setGuideTabSeen(true); setUi({ tab: 'guide' });
+  };
+  const closeGuideTab = () => { setGuideTabSeen(false); setUi({ tab: guideFrom.current === 'guide' ? 'scripts' : guideFrom.current }); };
+  /** the guide beside the code again, at the place it was at in its tab (the tab goes) */
+  const guideBesideCode = (at: GuidePlace | null) => { setGuideTabSeen(false); useScripts.getState().openGuide(at ? { ...at, quiet: true } : undefined); setUi({ tab: 'scripts' }); };
   /** the guide and the API reference saved as a PDF where the save dialog says (spec 10.3) */
   const saveScriptGuidePdf = async () => {
     if (!kr) { toast('Saving the scripting guide as a PDF needs the desktop app', 'err'); return; }
@@ -3488,6 +3508,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   const [libDraft, setLibDraft] = useState<LibraryDraft | null>(null);
   /** the Library tab is in the tab row once it was opened in this run */
   const [libTabSeen, setLibTabSeen] = useState(false);
+  /** the scripting guide's own tab, once it was opened (until its X closes it) */
+  const [guideTabSeen, setGuideTabSeen] = useState(false);
   /** where bytes at `start`-`end` (work addresses) were taken from: the project, the file they are in, and the disk or
    *  tape that file was opened from while it is mounted */
   const librarySource = (start: Addr, end: Addr): LibrarySource => {
@@ -4485,16 +4507,17 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   const setInspector = (m: InspectorMode) => { closeInspector(); setUi({ inspector: m }); };
   // The Scripts tab gets the window (spec 10.3): opening it folds in the side panel (Explorer, …), the inspector and the
   // bottom panel (the analysis log, …); another tab brings back each as it was, unless it was opened or closed by hand
-  // meanwhile. What they were is kept until then (also over a restart in the Scripts tab).
+  // meanwhile. What they were is kept until then (also over a restart in the Scripts tab). The Assembler and the
+  // scripting guide's own tab get it too.
   const scriptsFold = useRef<ScriptsFold | null>(store.get<ScriptsFold | null>(SCRIPTS_FOLD_KEY, null));
   useEffect(() => {
-    const u = useUi.getState();
-    if ((tab === 'scripts' || tab === 'asm') && !scriptsFold.current) {
+    const u = useUi.getState(), getsWindow = tab === 'scripts' || tab === 'asm' || tab === 'guide';
+    if (getsWindow && !scriptsFold.current) {
       const was: ScriptsFold = { sidePanel: u.sidePanel, panelOpen: u.panelOpen, inspector: u.inspector };
       scriptsFold.current = was; store.set(SCRIPTS_FOLD_KEY, was);
       setDrawer(d => (d === 'insp' || d === 'side' ? null : d));
       setUi({ sidePanel: false, panelOpen: false, inspector: 'auto' });
-    } else if (tab !== 'scripts' && tab !== 'asm' && scriptsFold.current) {
+    } else if (!getsWindow && scriptsFold.current) {
       const was = scriptsFold.current;
       scriptsFold.current = null; store.set(SCRIPTS_FOLD_KEY, null);
       setUi({ ...(!u.sidePanel ? { sidePanel: was.sidePanel } : {}), ...(!u.panelOpen ? { panelOpen: was.panelOpen } : {}), ...(u.inspector === 'auto' ? { inspector: was.inspector } : {}) });
@@ -4641,6 +4664,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     { id: 'script-new', label: sel && sel.multi && sel.end > sel.start ? 'New script from the selection (runs in Mimir on a copy of the program)' : `New script (${LANG_TITLE[codeLang]} code that runs in Mimir on a copy of the program)`, run: () => newUserScript(sel && sel.multi && sel.end > sel.start ? rangeLines(sel.start, sel.end) : []) },
     { id: 'tab-spec', label: 'Open the technical specification', run: () => setUi({ tab: 'spec' }) },
     { id: 'script-guide', label: 'Open the scripting guide: scripts, the JavaScript API, templates and sharing', key: 'Shift+F1', run: () => openScriptGuide() },
+    { id: 'script-guide-tab', label: 'Open the scripting guide in a tab of its own: larger, with its contents beside it', run: () => openGuideTab() },
     { id: 'script-guide-pdf', label: 'Save the scripting guide as a PDF… (the guide and the API reference, where you choose)', run: () => void saveScriptGuidePdf() },
     { id: 'overview', label: 'Show the analysis overview: what the analysis found, with links to each part', run: () => setModal('overview') },
     { id: 'name-known', label: suggested.length ? `Name the ${suggested.length} routine${suggested.length === 1 ? '' : 's'} known from other projects (${suggested.slice(0, 3).map(m => m.name).join(', ')}${suggested.length > 3 ? ' …' : ''})` : 'Name the routines known from other projects (none here)', run: () => nameKnown() },
@@ -5266,8 +5290,10 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     ] });
   };
   // (the Library tab once it was opened: the Library view's button opens it, 10.6)
-  const tabs: [typeof tab, 'list' | 'code' | 'doc' | 'image' | 'chip' | 'disk' | 'script' | 'git' | 'library', string][] =[['listing', 'list', 'Listing'], ['drive', 'disk', 'Drive code'], ['gfx', 'image', 'Graphics'], ['mem', 'chip', 'Memory'], ['scripts', 'script', 'Scripts'], ['git', 'git', 'Git'], ['source', 'code', mainSource(R)], ['spec', 'doc', 'SPEC.md'],
-    ...(tab === 'library' || libTabSeen ? [['library', 'library', 'Library']] as [typeof tab, 'library', string][] : [])];
+  const tabs: [typeof tab, 'list' | 'code' | 'doc' | 'image' | 'chip' | 'disk' | 'script' | 'git' | 'library' | 'guide', string][] =[['listing', 'list', 'Listing'], ['drive', 'disk', 'Drive code'], ['gfx', 'image', 'Graphics'], ['mem', 'chip', 'Memory'], ['scripts', 'script', 'Scripts'], ['git', 'git', 'Git'], ['source', 'code', mainSource(R)], ['spec', 'doc', 'SPEC.md'],
+    ...(tab === 'library' || libTabSeen ? [['library', 'library', 'Library']] as [typeof tab, 'library', string][] : []),
+    // (the scripting guide's own tab, once it was opened: 10.3)
+    ...(tab === 'guide' || guideTabSeen ? [['guide', 'guide', 'Scripting guide']] as [typeof tab, 'guide', string][] : [])];
   // an Assembler project's: the Assembler in place of the listing, the drive code and the generated source
   if (asmMode) tabs.splice(0, tabs.length, ['asm', 'code', 'Assembler'], ...tabs.filter(([k]) => k !== 'listing' && k !== 'drive' && k !== 'source'));
 
@@ -5450,9 +5476,11 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
                   setMenu({ x, y, items: [...('children' in m ? [{ header: m.label }, ...m.children] : [m]), ...(bm ? [{ sep: true }, bm] satisfies MenuItem[] : [])] });
                 }} />}
               {tab === 'spec' && <SpecView />}
+              {tab === 'guide' && <ScriptGuide wide onClose={closeGuideTab} onSwitch={guideBesideCode} onCopy={(t, what) => void copyText(t, what ? `Copied ${what}` : undefined)}
+                onExample={x => { addTemplateScript(exampleTemplate(x), 'guide'); setUi({ tab: 'scripts' }); }} onSavePdf={kr ? saveScriptGuidePdf : null} />}
               {tab === 'git' && <GitView home={home} saveNow={saveNow} onCreateProject={() => setModal('project')} onTerminal={() => void openTerminal()} toast={toast} />}
               {tab === 'library' && <LibraryTab desktop={!!kr} player={toolchain.musicPlayer} onPlay={(i, o) => void playLibrary(i, o)} onReveal={ref => revealLibrary(ref)} onMenu={libraryMenu} toast={toast} />}
-              {tab === 'scripts' && <ScriptsView scripts={userScripts} lang={codeLang} env={scriptsEnv} envFor={scriptEnvFor} patches={project.patches} theme={theme} linkOf={scriptLinkOf} kinds={scriptKinds} onNew={() => newUserScript()} onNewJs={() => newUserScript([], [], 'js')} onAdd={addLibraryScript} onAddTemplate={addTemplateScript} onSaveGuidePdf={kr ? saveScriptGuidePdf : undefined}
+              {tab === 'scripts' && <ScriptsView scripts={userScripts} lang={codeLang} env={scriptsEnv} envFor={scriptEnvFor} patches={project.patches} theme={theme} linkOf={scriptLinkOf} kinds={scriptKinds} onNew={() => newUserScript()} onNewJs={() => newUserScript([], [], 'js')} onAdd={addLibraryScript} onAddTemplate={addTemplateScript} onSaveGuidePdf={kr ? saveScriptGuidePdf : undefined} onGuideLarger={openGuideTab}
                 onEdit={editUserScript} onRemove={removeUserScript} onRun={runUserScript} onWrite={(id, text) => runUserScript(id, text, true)} onSafe={setScriptSafe} onFinish={finishScriptRun} onTakeOut={takeOutScript} onSwitchPatch={switchOnePatch}
                 onShow={(s, e) => { if (asmMode) { navigate(s, { listing: true }); return; } setUi({ tab: 'listing' }); selectRange(s, e); }} onCopy={(t, what) => void copyText(t, what ? `Copied ${what}` : undefined)}
                 onSave={(n, b, prg, load) => void saveScriptBytes(n, b, prg, load)} onSaveText={(n, t) => void saveScriptText(n, t)} toast={toast} onMenu={(x, y, items) => setMenu({ x, y, items })}
@@ -5478,8 +5506,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         </div>
         {/* the panel gives way to a view that needs its room (the Scripts tab), so a drag goes on from the height it has,
             not the one kept: dragged up as far as it goes, it is kept as high as it was shown */}
-        {tab !== 'spec' && panelOpen && <Splitter dir="h" onDrag={d => { const s = useUi.getState().sizes; setUi({ sizes: { ...s, bottom: Math.max(120, Math.min(520, Math.min(s.bottom, bottomRef.current?.offsetHeight ?? s.bottom) - d)) } }); }} />}
-        {tab !== 'spec' && <section ref={bottomRef} className={cx('bottom', !panelOpen && 'collapsed')} aria-label="Panels">
+        {tab !== 'spec' && tab !== 'guide' && panelOpen && <Splitter dir="h" onDrag={d => { const s = useUi.getState().sizes; setUi({ sizes: { ...s, bottom: Math.max(120, Math.min(520, Math.min(s.bottom, bottomRef.current?.offsetHeight ?? s.bottom) - d)) } }); }} />}
+        {tab !== 'spec' && tab !== 'guide' && <section ref={bottomRef} className={cx('bottom', !panelOpen && 'collapsed')} aria-label="Panels">
           <div className="tabs small" role="tablist">
             {bottomTabs.map(([k, l]) => { const n = k === 'log' ? A.log.length : k === 'messages' ? messages.length : k === 'problems' ? problems.length : k === 'irqs' ? A.raster.length : k === 'relocs' ? relocCount : k === 'spindle' ? A.spindle.length + (disk?.spindle?.jobs.length ?? 0) : k === 'bitfire' ? (disk?.bitfire?.files.length ?? 0) : k === 'booze' ? (A.booze?.steps.filter(s => s.kind === 'load').length ?? 0) + (disk?.booze?.files.length ?? 0) : k === 'sparkle' ? (disk?.sparkle?.bundles.length ?? 0) : k === 'krill' ? (A.krill?.steps.length ?? 0) + (disk?.krill?.files.length ?? 0) : k === 'covert' ? (disk?.covert?.files.length ?? 0) : k === 'dloc' ? (disk?.dloc?.files.length ?? 0) : k === 'iffl' ? (disk?.iffl?.files.reduce((a, f) => a + f.parts.length, 0) ?? 0) : k === 'tape' ? (tape?.img.files.length ?? 0) : null; return (
               <button key={disk && diskScriptTab(k) ? `${k}:${diskNo(disk)}` : k} role="tab" aria-selected={shownBottom === k} className={cx('tab', shownBottom === k && 'on', diskScriptTab(k) && 'disk-script')} title={disk && diskScriptTab(k) ? `Read from the mounted disk ${disk.name}` : undefined} onClick={() => setUi({ bottom: k, panelOpen: true })}>{l}{n != null && <span className={cx('count', k === 'problems' && problems.some(p => p.lvl === 'err') && 'bad')}>{n}</span>}</button>); })}

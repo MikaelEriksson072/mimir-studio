@@ -144,6 +144,12 @@ scratchpad's name. Every example has **Copy** and **New script**, which adds the
 (with the scratchpads it needs). The command palette has *Open the scripting guide*, and `Shift+F1` outside the editor
 opens it too.
 
+For more room, the four-corner button in the guide's head opens it **in a tab of its own in the editor**, *Scripting
+guide*, at the place it was at: the whole window (the side panel, the inspector and the bottom panel fold away, as for
+the Scripts tab), the contents a column at its left and the page larger. *Contents* folds the column away. The button
+there puts the guide beside the code again at the place it is at, and its X closes the tab and goes back to the tab
+you came from. The palette's *Open the scripting guide in a tab of its own* opens it there from anywhere.
+
 **PDF** in the guide's head saves the guide and the API reference as one PDF, where you choose in the save dialog: a
 title page, the contents, the guide, then the reference, A4 with page numbers. The headings are its bookmarks and the
 links inside it work (the contents, the guide's links to the reference). The palette's *Save the scripting guide as a
