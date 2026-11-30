@@ -2,12 +2,13 @@
  * you type, and what the assembler found in the last build), Build (the last build's command and what it wrote), Last
  * run (how the last run in Mimir's 6510 ended, its registers and what it printed) and KERNAL (every KERNAL call, put in
  * the code at the caret: AsmKernal.tsx). */
-import { h2, h4, type Addr, type AsmCheck, type CyclePath, type HwRoutine, type RasterSummary, type ScriptLang, type ZpMap, type AsmLint, type ScriptRun, type VicScreen } from '@mimir/core';
+import { h2, h4, type Addr, type AsmCheck, type CyclePath, type HwRoutine, type RasterSummary, type ScriptLang, type ZpMap, type AsmLint, type AsmTemplateId, type ScriptRun, type VicScreen } from '@mimir/core';
 import { AsmKernalPane, type AsmCallInsert } from './AsmKernal';
 import { RasterPane, type AsmRasterView } from './AsmRaster';
 import { ProfilePane, type AsmProfileView } from './AsmProfile';
 import { TestsPane, type AsmTestsView } from './AsmTests';
 import { ZeroPagePane } from './AsmZp';
+import { TemplatesPane, type AsmSidChoice } from './AsmTemplates';
 import { Icon } from '../lib/icons';
 import { cx, fmtBytes } from '../lib/util';
 import type { AsmOutTab } from '../store/assembler';
@@ -81,11 +82,13 @@ interface AsmOutputProps {
   zp: ZpMap | null;
   /** the likely mistakes (asm-lint.ts) of the last check that assembled */
   lint: AsmLint[] | null;
+  /** the templates: the SIDs the music can play, a file the project has already, a template added */
+  templates: { sids: AsmSidChoice[]; taken: (file: string) => boolean; onAdd: (id: AsmTemplateId, values: Record<string, number | string>, sid: AsmSidChoice | null) => void };
 }
 /** a C64 check's finding at its line (file '': no line writes the byte) */
 export interface AsmNote { file: string; line: number; level: 'warning' | 'info'; msg: string }
 
-export function AsmOutput({ check, build, kept, tab, folded, height, onTab, onFold, onGo, onScreen, cycles, notes, lang, onInsertCall, raster, profile, heat, onHeat, tests, onAddTest, zp, lint }: AsmOutputProps) {
+export function AsmOutput({ check, build, kept, tab, folded, height, onTab, onFold, onGo, onScreen, cycles, notes, lang, onInsertCall, raster, profile, heat, onHeat, tests, onAddTest, zp, lint, templates }: AsmOutputProps) {
   const rasterWarned = raster?.summary.warnings.length ?? 0;
   // (a test that fails: one of the problems too, at its line)
   const testFails = (tests?.results ?? []).filter(r => !r.ok).flatMap(r => r.fails.map(f => ({ file: r.test.file, line: f.line, msg: `Test ${r.test.name}: ${f.msg}` })));
@@ -109,6 +112,7 @@ export function AsmOutput({ check, build, kept, tab, folded, height, onTab, onFo
       badge: tests && tests.results.length > 0 && <span className={cx('count', tests.results.some(r => !r.ok) ? 'bad' : 'ok')}>{tests.results.filter(r => !r.ok).length || tests.results.length}</span> },
     { k: 'zp', label: 'Zero page', tip: 'The zero page\'s 256 bytes: who uses each on a C64 (BASIC, the KERNAL, nobody) and which the program uses, at which lines; the bytes free for it',
       badge: zp && zp.used.length > 0 && <span className="count">{zp.used.length}</span> },
+    { k: 'templates', label: 'Templates', tip: 'Ready-made code: a raster IRQ, a stable raster IRQ, a sprite multiplexer, a scroller, music in an IRQ; each added to the project as a file of its own, its init called at the caret', badge: null },
   ];
   const label = tabs.find(t => t.k === tab)?.label ?? 'Output';
   return (
@@ -135,6 +139,7 @@ export function AsmOutput({ check, build, kept, tab, folded, height, onTab, onFo
         {tab === 'profile' && <ProfilePane view={profile} heat={heat} onHeat={onHeat} onGo={onGo} />}
         {tab === 'tests' && <TestsPane view={tests} lang={lang} onGo={onGo} onAdd={onAddTest} />}
         {tab === 'zp' && <ZeroPagePane map={zp} onGo={onGo} />}
+        {tab === 'templates' && <TemplatesPane lang={lang} sids={templates.sids} taken={templates.taken} onAdd={templates.onAdd} />}
       </div>}
     </>
   );

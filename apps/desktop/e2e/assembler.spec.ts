@@ -663,6 +663,65 @@ test('Likely mistakes in the Assembler: a value read as an address, code that ru
   await expect(editor.locator('.squiggly-warning')).toHaveCount(0);
 });
 
+test('Templates in the Assembler: a raster IRQ with its line set and music with a SID of the project, each a file imported by the main file, its init called at the caret; the program assembles', async ({ workDir: work, app, page }) => {
+  const dir = join(work, 'templates');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'main.asm'), ['BasicUpstart2(start)', 'start:', '  sei', 'loop:', '  jmp loop', ''].join('\n'));
+  // a PSID whose music is at $c000: init $c000, play $c004, 3 songs
+  const h = new Uint8Array(0x7c);
+  h.set([...'PSID'].map(c => c.charCodeAt(0)), 0);
+  h[5] = 2; h[7] = 0x7c; h[0x0a] = 0xc0; h[0x0c] = 0xc0; h[0x0d] = 0x04; h[0x0f] = 3; h[0x11] = 1;
+  h.set([...'Test tune'].map(c => c.charCodeAt(0)), 0x16);
+  writeFileSync(join(dir, 'tune.sid'), Buffer.concat([Buffer.from(h), Buffer.from([0x00, 0xc0, 0x8d, 0x10, 0xc0, 0x60, 0xee, 0x11, 0xc0, 0x60])]));
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  const editor = page.locator('.scr-editor');
+  const tab = page.getByRole('tab', { name: /^Templates/ });
+  const pane = page.getByRole('tabpanel', { name: 'Templates' });
+  // the caret on the sei: the call goes in after it
+  await editor.locator('.view-lines').click();
+  await page.keyboard.press('Control+f');
+  await page.keyboard.type('sei');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+  await tab.click();
+  await expect(pane.getByRole('listbox', { name: 'The templates' }).getByRole('option')).toHaveText([/^Raster IRQ/, /^Stable raster IRQ/, /^Sprite multiplexer/, /^Scroller/, /^Music in an IRQ/]);
+
+  // the raster IRQ on line $a0: its file as it will be, then added
+  await pane.getByRole('option', { name: /^Raster IRQ/ }).click();
+  await pane.getByRole('textbox', { name: 'Raster line' }).fill('$a0');
+  const preview = pane.getByLabel('The file it adds');
+  await expect(preview).toContainText('.const IRQ_LINE = $00a0');
+  await expect(preview).toContainText('irq_frame:');
+  await shot(page, '53-asm-templates');
+  await pane.getByRole('button', { name: 'Add to the project' }).click();
+  await expect(toast(page, /Raster IRQ: raster_irq\.asm added, main\.asm imports it, jsr irq_init put in at the caret/)).toBeVisible();
+  await expect(tree(page).getByRole('treeitem', { name: 'raster_irq.asm' })).toBeVisible();
+  await expect(editor.locator('.view-line', { hasText: /^\s+jsr\sirq_init$/ })).toHaveCount(1);
+  await expect(editor.locator('.view-line', { hasText: /^#import\s"raster_irq\.asm"$/ })).toHaveCount(1);
+  // added once: the button says why not again
+  await expect(pane.getByRole('button', { name: 'Add to the project' })).toBeDisabled();
+  await expect(pane.getByRole('list', { name: 'What stops it' })).toContainText('raster_irq.asm is in the project already');
+
+  // music: the project's SID, its second song
+  await pane.getByRole('option', { name: /^Music in an IRQ/ }).click();
+  await expect(pane.getByRole('combobox', { name: 'SID' })).toHaveValue('p:tune.sid');
+  await expect(pane).toContainText('Test tune · 3 songs · $c000-$c007');
+  await pane.getByRole('textbox', { name: 'Song' }).fill('2');
+  await expect(preview).toContainText('.const MUSIC_SONG = 1');
+  await expect(preview).toContainText('.import binary "tune.sid", $7e');
+  await pane.getByRole('button', { name: 'Add to the project' }).click();
+  await expect(toast(page, /Music in an IRQ: music\.asm added, main\.asm imports it/)).toBeVisible();
+  await expect(tree(page).getByRole('treeitem', { name: 'music.asm' })).toBeVisible();
+  await expect(editor.locator('.view-line', { hasText: /^#import\s"music\.asm"$/ })).toHaveCount(1);
+  // the program with both assembles
+  await expect(page.locator('.scr-check')).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('tab', { name: /^Problems/ }).click();
+  await expect(page.getByRole('tabpanel', { name: 'Problems' })).toContainText('The program assembles');
+});
+
 test('an Assembler project in the project window: the program its sources make in the Explorer, Graphics and Memory, back to its line in the sources, no analysis', async ({ workDir: work, app, page }) => {
   const dir = join(work, 'sprite');
   mkdirSync(dir);

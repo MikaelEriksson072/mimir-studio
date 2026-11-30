@@ -4645,6 +4645,37 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     En rad vars kommentar säger `@ok` lämnas i fred.
   - **Prövat** på användarens två egna projekt och på re-assemblerns export av fixture-programmen: inga falsklarm utom
     oanvända etiketter. I spindle-demon hittades riktig död kod efter `clc`/`bcc`.
+- **Templates** (`asm-templates.ts`, 2026-11-30): färdig kod i en flik under koden bredvid Zero page.
+  - **Hur en mall fungerar.** Varje mall är en egen fil med sina inställningar som konstanter överst och en
+    init-rutin att anropa en gång. Koden den kör varje bild ligger i en egen rutin för programmets egen kod. Alla går
+    genom KERNAL:s IRQ-vektor $0314, så tangentbordet, klockan och BASIC fortsätter att fungera. Var och en sätter
+    raster-IRQ:n själv, så ett program använder en åt gången (`music_play` kan anropas från en annans kod).
+  - **Mallarna:**
+    - *Raster IRQ* (`raster_irq.asm`): ett avbrott på en valfri rad (0-311) varje bild; koden i `irq_frame`.
+    - *Stable raster IRQ* (`stable_irq.asm`): dubbel-IRQ. Den första kommer två rader före, sätter den andra och väntar
+      i NOP:ar; den andra tar bort sista cykelns jitter genom att läsa `$d012` två gånger vid radbytet. `stable_code`
+      börjar på samma cykel varje bild. Raden (2-255) och raderna omkring får inte vara badlines.
+    - *Sprite multiplexer* (`sprite_mux.asm`): 9-32 virtuella sprites. De sorteras per bild efter Y (insättning), de
+      första åtta sätts överst, och en raster-IRQ återanvänder en plats när spriten åtta före har ritats (21 rader). En
+      plats som redan är ledig fylls direkt. Tabeller `mux_x`/`mux_xhi`/`mux_y`/`mux_color`/`mux_ptr`; `mux_frame`
+      flyttar dem.
+    - *Scroller* (`scroller.asm`): en rads text rullar in från höger en pixel per bild. En IRQ ovanför raden sätter
+      `$d016` (38 kolumner), en under sätter tillbaka. Var åttonde pixel flyttas raden ett tecken; texten slutar med 0.
+    - *Music in an IRQ* (`music.asm`): en SID ur biblioteket eller projektet läggs bredvid och importeras på sin
+      laddadress (`.import binary`, 64tass `.binary`). `music_init` startar vald låt och avbrottet; `music_play`.
+  - **Språken.** Mallarna skrivs i Kick Assemblers syntax och ges till ett 64tass-projekt i dess egen: `;`, `namn =`,
+    `.enc "screen"` runt `.text`, och `.binary`.
+  - **Fliken** visar listan, mallens beskrivning, inställningar (tal som `$hex`, `%bin` eller decimalt; texten;
+    SID:en med namn, låtar och adresser) och filen som den blir. Där står också vad som hindrar, till exempel att filen
+    redan finns.
+  - ***Add to the project*** skriver filen bredvid huvudfilen (för musiken även SID:en), importerar den där och sätter
+    `jsr <init>` vid markören.
+  - **Prövat:**
+    - Varje mall assemblerar i båda språken till samma byte, utan troliga misstag, med Mimirs kontroll och med riktiga
+      KickAss och 64tass.
+    - I hela C64:an: raster-IRQ:n på sin rad; den stabila på cykel 9 på rad 129 i 40 bilder trots upp till 7 cyklers
+      jitter; multiplexern med 16 sprites i VIC:ens bild och 8 avbrott per bild; scrollern; musiken med vald låt och
+      ett spel per bild.
 - **Debuggerns rad** (2026-11-25): raden programräknaren står på markeras i koden (▶ och bandet, rött på en brytpunkt),
   och editorns markör sätts på den (fokus stannar där det är), så att markörens radmarkering inte ser ut som en andra
   rad. Står körningen där ingen rad i källorna är (i KERNAL:s CHROUT efter en Step in i en `jsr $ffd2`, i ett avbrott,

@@ -129,6 +129,7 @@ export { asmProfile, Profile, profileShare, profileWhereOf, type ProfileLine, ty
 export { ASM_TEST_LIMIT, asmRoutineAt, asmTestLines, asmTests, runAsmTest, runAsmTests, type AsmTest, type AsmTestFail, type AsmTestItem, type AsmTestMachine, type AsmTestResult, type AsmTestTarget } from './asm-tests';
 export { asmZeroPage, ZERO_PAGE, ZP_OWNER_TEXT, type ZpByte, type ZpMap, type ZpOwner, type ZpUse, type ZpUseLine } from './asm-zp';
 export { asmLint, type AsmLint, type AsmLintKind } from './asm-lint';
+export { ASM_TEMPLATES, asmTemplateSid, asmTemplateText, type AsmTemplate, type AsmTemplateId, type AsmTemplateSetting, type AsmTemplateSid } from './asm-templates';
 export { kickToTass, type Converted } from './code-convert';
 export { patchIn64tass, scriptIn64tass, type Moved } from './script-convert';
 export { padStoreAt, padStoreLine, padStoreReach, type PadStore, type PadStoreFind } from './script-padstore';

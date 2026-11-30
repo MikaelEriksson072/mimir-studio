@@ -10,7 +10,7 @@
  * (AssemblerHome) makes a new Assembler project, or makes one of a folder of sources. */
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
-import { AsmC64, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, asmRoutineAt, asmTestLines, runAsmTests, asmZeroPage, type ZpMap, asmLint, type AsmLint, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type Roms, type VicScreen } from '@mimir/core';
+import { AsmC64, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, asmRoutineAt, asmTestLines, runAsmTests, asmZeroPage, type ZpMap, asmLint, type AsmLint, ASM_TEMPLATES, asmTemplateText, type AsmTemplateId, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type Roms, type VicScreen } from '@mimir/core';
 import type { ScriptAssemblerData, ScriptAssemblerRequest, ScriptDebugRequest } from '@mimir/core';
 import { ASM_SOURCE, ASM_TEXT, asmAddrOf, asmDiskImage, asmImportInMain, asmArgLibdirs, asmDropPath, asmCallSite, asmEndText, asmLineAt, asmMachine, checkAsm, dataFiles, endedWell, h4, LANG_TITLE, mainFile, splitArgs, splitLabel, type Addr, type AsmCheck, type ScriptLang, type ScriptMachine } from '@mimir/core';
 import type { AsmChangeRequest, AsmEntry, AsmFolder, AsmStartInfo, BuildResult, GitVersion } from '../../shared/ipc';
@@ -35,9 +35,10 @@ import type { AsmCallInsert } from './AsmKernal';
 import type { AsmRasterView } from './AsmRaster';
 import { HEAT_COLOURS, type AsmProfileView } from './AsmProfile';
 import type { AsmTestsView } from './AsmTests';
+import type { AsmSidChoice } from './AsmTemplates';
 import { AsmDiskExport, type AsmDiskChoice } from './AsmDiskExport';
 import { Modal } from './Modal';
-import type { LibraryRef } from '../store/library';
+import { useLibrary, type LibraryRef } from '../store/library';
 import { codeLibAllMacros, codeLibCall, codeLibMacroAt, codeLibMacros, codeLibProjectFile, codeLibSignature, codeLibTake, definesMacro, isBookmarkColor, kickToTass, type AsmBlockKind, type AsmBookmark, type CodeLibKind } from '@mimir/core';
 import { useCodeLib } from '../store/codelib';
 import { AsmMacroPanel } from './AsmMacroList';
@@ -1770,6 +1771,59 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
 
   /* ---- the KERNAL tab: a call put in the code at the caret; by its name, kernal.asm beside the main file names it
    * (written as calls are put in) and the main file imports that ---- */
+  // the SIDs the music template can play: the project's (read when the Templates tab shows) and the library's
+  const libListing = useLibrary(s => s.listing);
+  const [projSids, setProjSids] = useState<Record<string, Uint8Array>>({});
+  useEffect(() => {
+    if (ui.outTab !== 'templates' || ui.outFolded) return;
+    const lib = useLibrary.getState();
+    if (!lib.listing && !lib.loading) void lib.load();
+    for (const f of files) if (/\.sid$/i.test(f.path) && !projSids[f.path] && kr) void kr.assemblerRead({ dir, path: f.path, as: 'bytes' }).then(r => { if (r.bytes) setProjSids(s => ({ ...s, [f.path]: r.bytes! })); }, () => undefined);
+  }, [ui.outTab, ui.outFolded, files]); // eslint-disable-line react-hooks/exhaustive-deps
+  const sidChoices = useMemo<AsmSidChoice[]>(() => [
+    ...files.filter(f => /\.sid$/i.test(f.path)).map(f => ({ key: `p:${f.path}`, label: `${f.path} (the project's)`, file: f.path, bytes: projSids[f.path] ?? null, from: 'project' as const })),
+    ...(libListing?.items ?? []).filter(i => i.kind === 'sid').map(i => ({ key: `l:${i.file}`, label: `${i.name} (the library's)`, file: i.file, bytes: i.data, from: 'library' as const })),
+  ], [files, projSids, libListing]);
+  /** the folder of the main file, as paths in the project start with it ('' at the top) */
+  const mainDir = () => ((main ?? '').includes('/') ? main!.slice(0, main!.lastIndexOf('/') + 1) : '');
+  /** Add to the project (the Templates tab): the template's file beside the main file (music: and its SID), imported
+   *  there, the call of its init at the caret (on an empty line in its place, else after the caret's line, as far in as
+   *  the code) */
+  const addTemplate = async (id: AsmTemplateId, values: Record<string, number | string>, sid: AsmSidChoice | null) => {
+    const t = ASM_TEMPLATES.find(x => x.id === id)!, path = `${mainDir()}${t.file}`;
+    if (!main || !kr) { toast('The project needs a main file first: + makes a source', 'warn'); return; }
+    if (dbgRef.current) { toast('Stop debugging first: the code cannot change while it is debugged', 'warn'); return; }
+    if (paths.has(path)) { toast(`${path} is in the project already`, 'warn'); return; }
+    let text: string;
+    // (the SID beside the template's file, under its own name when the project has none of it yet)
+    const sidPath = sid ? (sid.from === 'project' ? sid.file : `${mainDir()}${sid.file}`) : null;
+    // (its name as the template's file reads it: beside it, or in a folder under it)
+    const sidRel = sidPath && sidPath.startsWith(mainDir()) ? sidPath.slice(mainDir().length) : sidPath;
+    try { text = asmTemplateText(id, lang, values, sid?.bytes ? { file: sidRel!, bytes: sid.bytes } : null); } catch (e) { toast(errorText(e), 'err'); return; }
+    try {
+      if (sid?.bytes && sidPath && !paths.has(sidPath)) await kr.assemblerWrite({ dir, path: sidPath, bytes: sid.bytes });
+      await kr.assemblerWrite({ dir, path, text });
+      await relist();
+    } catch (e) { toast(`${path} was not written: ${errorText(e)}`, 'err'); return; }
+    const imported = addToMain([path]);
+    // the call at the caret, in a source of the project
+    const a = act(), p = a.path, e = a.side ? ed2.current : ed.current, monaco = monacoRef.current, m = p ? models.current[p] : null;
+    let called = false;
+    if (p && e && monaco && m && !m.isDisposed() && e.getModel() === m && ASM_SOURCE.test(p) && p !== path) {
+      const pos = e.getPosition() ?? { lineNumber: m.getLineCount(), column: 1 };
+      const L = pos.lineNumber, now = m.getLineContent(L), blank = !now.trim();
+      const indentOf = (s: string) => /^\s*/.exec(s)![0];
+      let indent = blank ? '' : indentOf(now);
+      if (!indent) for (let l = blank ? L - 1 : L; l >= 1; l--) { const s = m.getLineContent(l); if (s.trim() && !/^\s*(\/\/|;)/.test(s) && indentOf(s)) { indent = indentOf(s); break; } }
+      const line = `${indent || '        '}jsr ${t.init}`;
+      const range = blank ? new monaco.Range(L, 1, L, m.getLineMaxColumn(L)) : new monaco.Range(L, m.getLineMaxColumn(L), L, m.getLineMaxColumn(L));
+      e.pushUndoStop();
+      e.executeEdits('template', [{ range, text: blank ? line : `\n${line}`, forceMoveMarkers: true }]);
+      e.pushUndoStop();
+      called = true;
+    }
+    toast(`${t.title}: ${path} added${sid && sidPath && !paths.has(sidPath) ? ` with ${sidPath}` : ''}${imported.length ? `, ${main} imports it` : ''}${called ? `, jsr ${t.init} put in at the caret` : `: call ${t.init} from your code`}${t.frame ? `; your code goes in ${t.frame}` : ''}`, 'ok');
+  };
   /** Add a test (the Tests tab): its @test and @expect lines above the routine at the caret (its label, or the nearest
    *  one above), as far in as that line, one step to undo; the caret on the value to fill in */
   const addTest = () => {
@@ -2527,7 +2581,8 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
           }} />}
           <AsmOutput check={check} build={build} kept={kept} tab={ui.outTab} folded={ui.outFolded} height={ui.outH} lang={lang} onInsertCall={(r, o) => void insertCall(r, o)}
             onTab={t => ui.set({ outTab: t })} onFold={v => ui.set({ outFolded: v })} onGo={(f, l) => { if (paths.has(f) || f === '<command line>' || f in outside || isOutsidePath(f)) openFile(f, { line: l || 1 }); }} onScreen={() => setC64({ open: true })} cycles={cycles} notes={notes} raster={rasterView()}
-            profile={profileView()} heat={ui.heat} onHeat={v => ui.set({ heat: v })} tests={tests} onAddTest={addTest} zp={zpMap} lint={lint} />
+            profile={profileView()} heat={ui.heat} onHeat={v => ui.set({ heat: v })} tests={tests} onAddTest={addTest} zp={zpMap} lint={lint}
+            templates={{ sids: sidChoices, taken: f => paths.has(`${mainDir()}${f}`), onAdd: (id, v, s) => void addTemplate(id, v, s) }} />
         </div>
       </div>
       {exporting && main && <AsmExportModal check={check} main={main} lang={lang} file={exporting.file} fileBytes={exporting.bytes} vfs={exportVfs} args={args} start={exporting.start}
