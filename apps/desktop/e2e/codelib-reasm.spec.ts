@@ -117,7 +117,7 @@ test.describe('in an Assembler project', () => {
     await expect(page.locator('.scr-check')).toContainText('Ready');
     await page.getByRole('button', { name: /^Macros and code/ }).click();
     const tabs = page.getByRole('tablist', { name: 'Libraries' }).getByRole('tab');
-    await expect(tabs).toHaveText([/^Macros/, /^Code\s*1$/, /^Re-assembler\s*1$/]);
+    await expect(tabs).toHaveText([/^Macros/, /^Code\s*1$/, /^Re-assembler\s*1$/, /^Templates\s*5$/]);
 
     // a piece of the re-assembler's put in the source where the caret is
     await page.locator('.scr-editor .view-line').nth(4).click();
@@ -133,7 +133,7 @@ test.describe('in an Assembler project', () => {
     await expect(toast(page, 'clear is moved to the re-assembler code library (Re-assembler\\clear.asm)')).toBeVisible();
     expect(existsSync(join(lib, 'Code', 'clear.asm'))).toBe(false);
     expect(readFileSync(join(lib, 'Re-assembler', 'clear.asm'), 'utf8')).toContain('"description":"Clears the screen"');
-    await expect(tabs).toHaveText([/^Macros/, /^Code\s*0$/, /^Re-assembler\s*2$/]);
+    await expect(tabs).toHaveText([/^Macros/, /^Code\s*0$/, /^Re-assembler\s*2$/, /^Templates\s*5$/]);
     await page.getByRole('tab', { name: /^Re-assembler/ }).click();
     await reasm.getByRole('button', { name: /^irq/ }).click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Copy to my code library' }).click();

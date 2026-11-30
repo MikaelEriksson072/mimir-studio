@@ -1,6 +1,6 @@
 /* =====================================================================
- * Ready-made code for the Assembler (spec 10.7, the Templates tab): a raster IRQ, a stable raster IRQ, a sprite
- * multiplexer, a scroller and music played from a raster IRQ. Each is a file of its own that the project gets (the
+ * Ready-made code for the Assembler (spec 10.8, the Templates tab of Macros and code): a raster IRQ, a stable raster
+ * IRQ, a sprite multiplexer, a scroller and music played from a raster IRQ. Each is a file of its own that the project gets (the
  * main file imports it), with its settings as constants at the top and an init routine to call once; the code it runs
  * a frame is in a routine of its own (irq_frame, stable_code, mux_frame) for the program's own code. They go through
  * the KERNAL's IRQ vector at $0314, so the KERNAL (the keyboard, the jiffy clock) and BASIC go on working; each sets the

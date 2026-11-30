@@ -102,7 +102,7 @@ import type { AsmPickResult, EditorFindResult, IdentifyResponse, OpenedPrg, PrgO
 import { QuickPack } from './components/QuickPack';
 import { AssemblerTab, ContinueInAssemblerModal, type AsmContinueInfo } from './components/AssemblerView';
 import { AsmReleaseModal, type ReleaseChoice } from './components/AsmRelease';
-import { useAsmLink, type AsmBuilt, type AsmDropped } from './store/asmlink';
+import { useAsmLink, type AsmBuilt, type AsmDropped, type AsmTemplateAdd } from './store/asmlink';
 import { AnalysisOverview, type OverviewLinks, type PackCheck, type PackLook } from './components/Overview';
 import { GFX_KIND, snapshotPc } from './lib/overview';
 
@@ -2453,7 +2453,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   /** the bookmark whose note the list shows, and the one the editor is open on (`id` null: a new one) */
   const [asmBmSel, setAsmBmSel] = useState<string | null>(null);
   const [asmBmEdit, setAsmBmEdit] = useState<{ id: string | null; file: string; line: number; end: number | null } | null>(null);
-  const asmAsk2 = (what: 'bmAdd' | 'bmGo' | 'bmJump' | 'line' | 'codeLib' | 'dropImport' | 'disk', o?: { id?: string; dir?: 1 | -1; at?: string; line?: number; end?: number | null; libKind?: CodeLibKind; libInto?: string }) => { setUi({ tab: 'asm' }); useAsmLink.getState().request(what, o); };
+  const asmAsk2 = (what: 'bmAdd' | 'bmGo' | 'bmJump' | 'line' | 'codeLib' | 'dropImport' | 'disk' | 'template', o?: { id?: string; dir?: 1 | -1; at?: string; line?: number; end?: number | null; libKind?: CodeLibKind; libInto?: string; template?: AsmTemplateAdd }) => { setUi({ tab: 'asm' }); useAsmLink.getState().request(what, o); };
   /* ---- the macro and code libraries (spec 10.8): the view, the dialog, an item put in the source ---- */
   const codeLibEditing = useCodeLib(s => s.editing);
   const codeLibExporting = useCodeLib(s => s.exporting);
@@ -2464,6 +2464,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   useEffect(() => { void useCodeLib.getState().load(); }, [asmMode]);
   /** the libraries' view in the side panel (`search`: its search field focused) */
   const showCodeLib = (search = false) => { setUi({ activity: 'codelib', sidePanel: true }); if (narrow) setDrawer('side'); if (search) focusCodeLibSearch(); };
+  /** Macros and code on its Templates (an Assembler project's): ready-made code to add */
+  const showAsmTemplates = () => { useCodeLib.getState().set({ tpl: true }); showCodeLib(); };
   /** an item put in the source where the Assembler's caret is (`call`: a macro's call, its parameters to type in; a
    *  macro's definition with those of its file it uses that the project does not define; `import`: a file's import
    *  line at the top of the source) */
@@ -4687,6 +4689,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     { id: 'bookmark-next', label: 'Go to the next bookmark', key: 'Alt+F2', run: () => asmAsk2('bmJump', { dir: 1 }) },
     { id: 'bookmark-prev', label: 'Go to the previous bookmark', key: 'Alt+Shift+F2', run: () => asmAsk2('bmJump', { dir: -1 }) },
     { id: 'codelib', label: 'Show the macro and code libraries (macros and pieces of code kept for every project)', run: () => showCodeLib() },
+    { id: 'asm-templates', label: 'Templates: ready-made code to add to the project (a raster IRQ, a stable raster IRQ, a sprite multiplexer, a scroller, music in an IRQ)', run: showAsmTemplates },
     { id: 'codelib-search', label: 'Search the macro and code libraries', key: 'Ctrl+Shift+M', run: () => showCodeLib(true) },
     { id: 'codelib-macro', label: 'Add the lines selected in the Assembler to the macro library… (none selected: the macro the caret is in)', run: () => asmAsk2('codeLib', { libKind: 'macro' }) },
     { id: 'codelib-code', label: 'Add the lines selected in the Assembler to the code library…', run: () => asmAsk2('codeLib', { libKind: 'code' }) },
@@ -5342,6 +5345,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
             editing: asmBmEdit ? { ...asmBmEdit, onSave: saveAsmBookmark, onCancel: () => setAsmBmEdit(null), onPreview: (file, line, end) => asmAsk2('line', { at: file, line, end }) } : null } : null}
           codelib={!asmMode ? { desktop: !!kr, libs: REASM_CODE_LIBS, lang: null, onGo: codeLibGo, onInsert: () => undefined, onNew: () => codeLibFromListing(), onMenu: (x, y, items) => setMenu({ x, y, items }), onCopy: (t, what) => void copyText(t, what), toast }
             : { desktop: !!kr, libs: ASM_CODE_LIBS, lang: stored.asm?.lang ?? 'kickass', onInsert: insertCodeLib, onNew: (kind, into) => asmAsk2('codeLib', { libKind: kind, ...(into ? { libInto: into } : {}) }), onMenu: (x, y, items) => setMenu({ x, y, items }), onCopy: (t, what) => void copyText(t, what), toast,
+            // the Templates: one added to the project by the Assembler (its file, the call of its init at the caret)
+            templates: { onAdd: t => asmAsk2('template', { template: t }) },
             // the project's macro file (spec 10.8): kept in the project (undo takes a change back), a new one beside the main source
             project: { macros: stored.asm?.macros ?? null, defaultFile: `${asmMain?.includes('/') ? asmMain.slice(0, asmMain.lastIndexOf('/') + 1) : ''}macros.asm`,
               onChange: (label, m) => update(label, d => { if (d.asm) d.asm.macros = m; }), onOpen: file => asmAsk2('line', { at: file, line: 1 }), onDropImport: key => asmAsk2('dropImport', { at: key }) } }}

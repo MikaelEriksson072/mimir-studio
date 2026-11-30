@@ -20,7 +20,7 @@ import { Icon } from '../lib/icons';
 import { LINT_SOURCE } from '../lib/assembler';
 import { cx, errorText, fmtBytes } from '../lib/util';
 import { NO_TABS, useAssembler, type AsmMachineKind, type AsmSplit, type AsmTabs } from '../store/assembler';
-import { useAsmLink, type AsmBuilt, type AsmDropped, type AsmInsert } from '../store/asmlink';
+import { useAsmLink, type AsmBuilt, type AsmDropped, type AsmInsert, type AsmSidChoice } from '../store/asmlink';
 import { runScreenSize, useScripts } from '../store/scripts';
 import { useUi } from '../store/ui';
 import { Splitter } from './Splitter';
@@ -35,7 +35,6 @@ import type { AsmCallInsert } from './AsmKernal';
 import type { AsmRasterView } from './AsmRaster';
 import { HEAT_COLOURS, type AsmProfileView } from './AsmProfile';
 import type { AsmTestsView } from './AsmTests';
-import type { AsmSidChoice } from './AsmTemplates';
 import { AsmDiskExport, type AsmDiskChoice } from './AsmDiskExport';
 import { Modal } from './Modal';
 import { useLibrary, type LibraryRef } from '../store/library';
@@ -1519,6 +1518,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     // the macro and code libraries': a new item of the lines selected, an item put in the source
     if (ask.what === 'codeLib') { codeLibAdd(ask.libKind ?? 'macro', ask.libInto); return; }
     if (ask.what === 'insert') { if (ask.insert) insertLib(ask.insert); return; }
+    if (ask.what === 'template') { const a = ask.template; if (a) void addTemplate(a.id, a.values, a.sid ? sidChoices.find(x => x.key === a.sid) ?? null : null); return; }
     // (the project's macro file in place of a file imported from outside)
     if (ask.what === 'dropImport') { if (ask.at) dropImportRef.current(ask.at); return; }
     if (ask.what === 'line') {
@@ -1771,22 +1771,28 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
 
   /* ---- the KERNAL tab: a call put in the code at the caret; by its name, kernal.asm beside the main file names it
    * (written as calls are put in) and the main file imports that ---- */
-  // the SIDs the music template can play: the project's (read when the Templates tab shows) and the library's
+  // the SIDs the music template can play (Macros and code → Templates): the project's (read while the Templates show)
+  // and the library's
   const libListing = useLibrary(s => s.listing);
+  const tplWanted = useAsmLink(s => s.tplWanted);
   const [projSids, setProjSids] = useState<Record<string, Uint8Array>>({});
   useEffect(() => {
-    if (ui.outTab !== 'templates' || ui.outFolded) return;
+    if (!tplWanted) return;
     const lib = useLibrary.getState();
     if (!lib.listing && !lib.loading) void lib.load();
     for (const f of files) if (/\.sid$/i.test(f.path) && !projSids[f.path] && kr) void kr.assemblerRead({ dir, path: f.path, as: 'bytes' }).then(r => { if (r.bytes) setProjSids(s => ({ ...s, [f.path]: r.bytes! })); }, () => undefined);
-  }, [ui.outTab, ui.outFolded, files]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [tplWanted, files]); // eslint-disable-line react-hooks/exhaustive-deps
   const sidChoices = useMemo<AsmSidChoice[]>(() => [
     ...files.filter(f => /\.sid$/i.test(f.path)).map(f => ({ key: `p:${f.path}`, label: `${f.path} (the project's)`, file: f.path, bytes: projSids[f.path] ?? null, from: 'project' as const })),
     ...(libListing?.items ?? []).filter(i => i.kind === 'sid').map(i => ({ key: `l:${i.file}`, label: `${i.name} (the library's)`, file: i.file, bytes: i.data, from: 'library' as const })),
   ], [files, projSids, libListing]);
   /** the folder of the main file, as paths in the project start with it ('' at the top) */
   const mainDir = () => ((main ?? '').includes('/') ? main!.slice(0, main!.lastIndexOf('/') + 1) : '');
-  /** Add to the project (the Templates tab): the template's file beside the main file (music: and its SID), imported
+  // (what the Templates are shown with: the SIDs, the templates' files the project has already)
+  const tplTaken = useMemo(() => ASM_TEMPLATES.filter(t => paths.has(`${mainDir()}${t.file}`)).map(t => t.file), [paths, main]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { useAsmLink.getState().set({ tplSids: sidChoices }); }, [sidChoices]);
+  useEffect(() => { const was = useAsmLink.getState().tplTaken; if (was.join('/') !== tplTaken.join('/')) useAsmLink.getState().set({ tplTaken }); }, [tplTaken]);
+  /** Add to the project (Macros and code → Templates): the template's file beside the main file (music: and its SID), imported
    *  there, the call of its init at the caret (on an empty line in its place, else after the caret's line, as far in as
    *  the code) */
   const addTemplate = async (id: AsmTemplateId, values: Record<string, number | string>, sid: AsmSidChoice | null) => {
@@ -2581,8 +2587,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
           }} />}
           <AsmOutput check={check} build={build} kept={kept} tab={ui.outTab} folded={ui.outFolded} height={ui.outH} lang={lang} onInsertCall={(r, o) => void insertCall(r, o)}
             onTab={t => ui.set({ outTab: t })} onFold={v => ui.set({ outFolded: v })} onGo={(f, l) => { if (paths.has(f) || f === '<command line>' || f in outside || isOutsidePath(f)) openFile(f, { line: l || 1 }); }} onScreen={() => setC64({ open: true })} cycles={cycles} notes={notes} raster={rasterView()}
-            profile={profileView()} heat={ui.heat} onHeat={v => ui.set({ heat: v })} tests={tests} onAddTest={addTest} zp={zpMap} lint={lint}
-            templates={{ sids: sidChoices, taken: f => paths.has(`${mainDir()}${f}`), onAdd: (id, v, s) => void addTemplate(id, v, s) }} />
+            profile={profileView()} heat={ui.heat} onHeat={v => ui.set({ heat: v })} tests={tests} onAddTest={addTest} zp={zpMap} lint={lint} />
         </div>
       </div>
       {exporting && main && <AsmExportModal check={check} main={main} lang={lang} file={exporting.file} fileBytes={exporting.bytes} vfs={exportVfs} args={args} start={exporting.start}

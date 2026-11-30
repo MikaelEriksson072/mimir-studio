@@ -19,7 +19,10 @@
  * goes to where an item was taken from, when that program is open), in an Assembler project's the third beside Macros
  * and Code (its pieces put in the source as the code library's). An item moves (or is copied) from the one to the
  * other: the re-assembler's to the user's code library, or to the macro library made a macro; the user's pieces of code
- * and macros alone in their files to the re-assembler's. */
+ * and macros alone in their files to the re-assembler's.
+ *
+ * An Assembler project's has a fourth tab, Templates: ready-made code (a raster IRQ, a stable raster IRQ, a sprite
+ * multiplexer, a scroller, music in an IRQ), each added to the project as a file of its own (AsmTemplates.tsx). */
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
   CODE_LIB_FOLDERS, CODE_LIB_LETTERS, codeLibGroups, codeLibHit, codeLibIsMacro, codeLibMacroEntries, codeLibMacros, codeLibMatches, codeLibNeeds, codeLibOrder, codeLibPlain, codeLibSignature, isBookmarkColor, LANG_TITLE,
@@ -28,9 +31,10 @@ import {
 import type { MenuItem } from '../lib/types';
 import { Icon } from '../lib/icons';
 import { cx, errorText } from '../lib/util';
-import { useAsmLink, type AsmMacroDefined } from '../store/asmlink';
+import { useAsmLink, type AsmMacroDefined, type AsmTemplateAdd } from '../store/asmlink';
 import { codeLibExportKey, codeLibFolder, sameCodeLib, useCodeLib, type CodeLibRef } from '../store/codelib';
 import { bookmarkCss } from './Bookmarks';
+import { TemplateList, templatesMatching } from './AsmTemplates';
 
 const kr = typeof window !== 'undefined' ? window.kr : undefined;
 
@@ -76,6 +80,8 @@ export interface CodeLibViewProps {
   toast: (msg: string, kind?: 'info' | 'ok' | 'warn' | 'err') => void;
   /** the project's macro file (an Assembler project's): what the project keeps of it, where a new one goes (beside the
    *  main source), a change of it, its file opened */
+  /** the Templates (an Assembler project's): a template added to the project */
+  templates?: { onAdd: (t: AsmTemplateAdd) => void };
   project?: { macros: AsmMacroFile | null; defaultFile: string; onChange: (label: string, m: AsmMacroFile | null) => void; onOpen: (file: string) => void;
     /** a file imported from outside the folder whose macros the macro file has: its import lines taken out */
     onDropImport: (key: string) => void };
@@ -89,8 +95,16 @@ interface FileMark { file: string; lib: string; count: number; added: boolean; w
  *  macros A–Ö: those the search finds) */
 interface ListRow { name: string; file: string; entry?: CodeLibEntry; folder?: { item: CodeLibItem; macros: CodeLibEntry[] } }
 
-export function CodeLibView({ desktop, libs, onGo, lang, onInsert, onNew, onMenu, onCopy, toast, project }: CodeLibViewProps) {
-  const { listing, loading, error, kind: picked, q, color, open, unfolded, set, load, save, remove, importFiles, exportMacros } = useCodeLib();
+export function CodeLibView({ desktop, libs, onGo, lang, onInsert, onNew, onMenu, onCopy, toast, project, templates }: CodeLibViewProps) {
+  const { listing, loading, error, kind: picked, q, color, open, unfolded, tpl, set, load, save, remove, importFiles, exportMacros } = useCodeLib();
+  // the Templates shown in place of a library (an Assembler project's); while they are, the Assembler reads the
+  // project's SIDs for the music
+  const showTpl = !!templates && !!lang && tpl;
+  useEffect(() => {
+    if (!showTpl) return;
+    useAsmLink.getState().set({ tplWanted: true });
+    return () => useAsmLink.getState().set({ tplWanted: false });
+  }, [showTpl]);
   // (the library picked last, when this view shows it)
   const kind = libs.includes(picked) ? picked : libs[0];
   /** where the lines of a new item come from */
@@ -334,27 +348,32 @@ export function CodeLibView({ desktop, libs, onGo, lang, onInsert, onNew, onMenu
     <div className="side-inner cl-side">
       <div className="side-title lib-title">{libs.length === 1 ? (libs[0] === 'reasm' ? 'Re-assembler' : T.tab) : 'Macros and code'}
         <span className="grow" />
+        {!showTpl && <>
         <button className="icon-btn" title={`A new ${T.one} for the ${T.lib}, of the lines selected in ${source}${lang ? '' : ' (none: the block at the cursor)'}`} aria-label={`New ${T.one}`} disabled={!desktop} onClick={() => onNew(kind)}><Icon name="plus" size={14} /></button>
         <button className="icon-btn" title={kind === 'macro' ? 'Put files of macros in the library, from anywhere (irq_lib.asm: a file and its macros)' : `Put files in the ${T.lib}, from anywhere`} aria-label={`Put files in the ${T.lib}`} disabled={!desktop} onClick={doImport}><Icon name="download" size={14} /></button>
         {kind === 'macro' && <button className="icon-btn" title="Export macros: to a file a source imports, or to a file of the library" aria-label="Export macros" disabled={!desktop || !ofKind.length} onClick={() => set({ exporting: open && open.kind === 'macro' ? [open] : [] })}><Icon name="upload" size={14} /></button>}
         <button className="icon-btn" title="Read the folders again" aria-label="Read the libraries again" disabled={!desktop || loading} onClick={() => void load()}><Icon name="refresh" size={14} /></button>
         <button className="icon-btn" title={listing ? `Open the folder: ${listing.folders[kind]}` : 'Open the folder'} aria-label={`Open the ${T.lib}'s folder`} disabled={!desktop} onClick={() => reveal()}><Icon name="folder" size={14} /></button>
+        </>}
       </div>
       {/* (the re-assembler's own library alone: what it is, under its name) */}
       {libs.length === 1 && kind === 'reasm' && <p className="cl-sub small muted">Code taken from listings, apart from your own Macros and Code</p>}
       {libs.length > 1 && <div className="seg wide lib-kinds" role="tablist" aria-label="Libraries">
         {libs.map(k => (
-          <button key={k} role="tab" aria-selected={kind === k} className={cx(kind === k && 'on')} onClick={() => set({ kind: k, color: '' })}
+          <button key={k} role="tab" aria-selected={!showTpl && kind === k} className={cx(!showTpl && kind === k && 'on')} onClick={() => set({ kind: k, color: '', tpl: false })}
             title={k === 'reasm' ? 'The re-assembler code library: pieces of code taken from programs\' listings, apart from yours' : `The ${CODE_LIB_TITLE[k].lib}`}>
             {CODE_LIB_TITLE[k].tab} <span className="lib-n">{count(k)}</span></button>
         ))}
+        {templates && lang && <button role="tab" aria-selected={showTpl} className={cx(showTpl && 'on')} onClick={() => set({ tpl: true })}
+          title="Templates: ready-made code (a raster IRQ, a stable raster IRQ, a sprite multiplexer, a scroller, music in an IRQ), each added to the project as a file of its own, its init called at the caret">
+          Templates <span className="lib-n">{templatesMatching(q).length}</span></button>}
       </div>}
       <div className="side-search"><Icon name="search" size={14} /><label htmlFor="cl-q" className="sr-only">Search the libraries</label>
         <input id="cl-q" ref={search} value={q} spellCheck={false} onChange={e => set({ q: e.target.value })} placeholder="Search names, descriptions, code"
           onKeyDown={e => { if (e.key === 'Escape' && q) { e.stopPropagation(); set({ q: '' }); } }} />
         {q && <button className="icon-btn cl-clear" aria-label="Clear the search" title="Clear the search (Esc)" onClick={() => set({ q: '' })}><Icon name="x" size={12} /></button>}
       </div>
-      {colors.length > 1 && <div className="cl-tools">
+      {!showTpl && colors.length > 1 && <div className="cl-tools">
         <div className="cl-colors" role="group" aria-label="Show the colour">
           {colors.map(c => <button key={c || 'none'} type="button" className={cx('bm-sw', !c && 'none', color === c && 'on')} style={c ? ({ '--sw': bookmarkCss(c) }) as CSSProperties : undefined}
             aria-pressed={color === c} aria-label={c ? `Only the ${c} ones` : 'Only those without a colour'} title={`${c ? `Only the ${T.many} in this colour` : `Only the ${T.many} without a colour`}${color === c ? ' (a click shows them all again)' : ''}`}
@@ -362,13 +381,16 @@ export function CodeLibView({ desktop, libs, onGo, lang, onInsert, onNew, onMenu
           {color && <button type="button" className="linkish small" onClick={() => set({ color: '' })}>All colours</button>}
         </div>
       </div>}
-      {rows.length > 0 && <div className="cl-letters" role="navigation" aria-label="Letters">
+      {!showTpl && rows.length > 0 && <div className="cl-letters" role="navigation" aria-label="Letters">
         {CODE_LIB_LETTERS.filter(l => letters.has(l) || !'ÅÄÖ'.includes(l)).map(l => (
           <button key={l} type="button" disabled={!letters.has(l)} aria-label={`Go to ${l === '#' ? 'the names that start with no letter' : l}`} onClick={() => jump(l)}>{l}</button>))}
       </div>}
-      {error && <p className="side-hint err-text" role="alert">{error}</p>}
-      {project && kind === 'macro' && lang && <ProjectMacros project={project} built={built} lang={lang} fileName={fileName} onTakeOut={(names, colls) => fileChange(names, colls, false)} />}
-      <div className="cl-list" ref={listRef} role="list" aria-label={`The ${T.lib}`}>
+      {!showTpl && error && <p className="side-hint err-text" role="alert">{error}</p>}
+      {!showTpl && project && kind === 'macro' && lang && <ProjectMacros project={project} built={built} lang={lang} fileName={fileName} onTakeOut={(names, colls) => fileChange(names, colls, false)} />}
+      {showTpl ? <div className="cl-list at-list" role="list" aria-label="The templates">
+        <TemplateList lang={lang!} q={q} onAdd={(id, values, sid) => templates!.onAdd({ id, values, sid })} onCopy={onCopy} />
+      </div>
+      : <div className="cl-list" ref={listRef} role="list" aria-label={`The ${T.lib}`}>
         {groups.map(g => (
           <div key={g.letter} className="cl-group" role="group" aria-label={g.letter} ref={el => { groupRef.current[g.letter] = el; }}>
             <div className="cl-letter" aria-hidden>{g.letter}<span className="lib-n">{g.items.length}</span></div>
@@ -386,8 +408,8 @@ export function CodeLibView({ desktop, libs, onGo, lang, onInsert, onNew, onMenu
             <p>Each is a file in <button type="button" className="linkish" onClick={() => reveal()}>{listing.folders[kind]}</button>, which a source can import too.</p>
           </div>
             : ofKind.length > 0 && !rows.length ? <p className="side-hint">No {T.one === 'macro' ? 'macro' : 'code'} matches{q.trim() ? ` “${q.trim()}”` : ''}{color ? ' in that colour' : ''}.{libs.filter(k => k !== kind && count(k)).map(k => ` ${count(k)} in ${CODE_LIB_TITLE[k].tab}.`).join('')}</p> : null}
-      </div>
-      {listing && <button type="button" className="linkish small lib-dir mono" title="Open the folder (Settings → General → Library folder moves it)" onClick={() => reveal()}>{listing.folders[kind]}</button>}
+      </div>}
+      {!showTpl && listing && <button type="button" className="linkish small lib-dir mono" title="Open the folder (Settings → General → Library folder moves it)" onClick={() => reveal()}>{listing.folders[kind]}</button>}
     </div>
   );
 }

@@ -663,7 +663,7 @@ test('Likely mistakes in the Assembler: a value read as an address, code that ru
   await expect(editor.locator('.squiggly-warning')).toHaveCount(0);
 });
 
-test('Templates in the Assembler: a raster IRQ with its line set and music with a SID of the project, each a file imported by the main file, its init called at the caret; the program assembles', async ({ workDir: work, app, page }) => {
+test('Templates in Macros and code: a raster IRQ with its line set and music with a SID of the project (a double-click), each a file imported by the main file, its init called at the caret; the program assembles', async ({ workDir: work, app, page }) => {
   const dir = join(work, 'templates');
   mkdirSync(dir);
   writeFileSync(join(dir, 'main.asm'), ['BasicUpstart2(start)', 'start:', '  sei', 'loop:', '  jmp loop', ''].join('\n'));
@@ -678,44 +678,52 @@ test('Templates in the Assembler: a raster IRQ with its line set and music with 
   await page.getByRole('button', { name: 'Open folder…' }).click();
   await expect(page.locator('.scr-check')).toContainText('Ready');
   const editor = page.locator('.scr-editor');
-  const tab = page.getByRole('tab', { name: /^Templates/ });
-  const pane = page.getByRole('tabpanel', { name: 'Templates' });
+  // (the output under the code has no Templates: they are in Macros and code)
+  await expect(page.getByRole('tablist', { name: 'Output of the Assembler' }).getByRole('tab', { name: /^Templates/ })).toHaveCount(0);
   // the caret on the sei: the call goes in after it
   await editor.locator('.view-lines').click();
   await page.keyboard.press('Control+f');
   await page.keyboard.type('sei');
   await page.keyboard.press('Enter');
   await page.keyboard.press('Escape');
-  await tab.click();
-  await expect(pane.getByRole('listbox', { name: 'The templates' }).getByRole('option')).toHaveText([/^Raster IRQ/, /^Stable raster IRQ/, /^Sprite multiplexer/, /^Scroller/, /^Music in an IRQ/]);
+  await page.getByRole('button', { name: /^Macros and code/ }).click();
+  await page.getByRole('tablist', { name: 'Libraries' }).getByRole('tab', { name: /^Templates\s*5/ }).click();
+  const list = page.getByRole('list', { name: 'The templates' });
+  await expect(list.locator('.cl-name')).toHaveText(['Raster IRQ', 'Stable raster IRQ', 'Sprite multiplexer', 'Scroller', 'Music in an IRQ']);
+  // the search finds them by what they do
+  await page.getByRole('textbox', { name: 'Search the libraries' }).fill('sprites');
+  await expect(list.locator('.cl-name')).toHaveText(['Sprite multiplexer']);
+  await page.getByRole('textbox', { name: 'Search the libraries' }).fill('');
 
   // the raster IRQ on line $a0: its file as it will be, then added
-  await pane.getByRole('option', { name: /^Raster IRQ/ }).click();
-  await pane.getByRole('textbox', { name: 'Raster line' }).fill('$a0');
-  const preview = pane.getByLabel('The file it adds');
+  await list.getByRole('button', { name: /^Raster IRQ/ }).click();
+  await list.getByRole('textbox', { name: 'Raster line' }).fill('$a0');
+  const preview = list.getByLabel('The file it adds');
   await expect(preview).toContainText('.const IRQ_LINE = $00a0');
   await expect(preview).toContainText('irq_frame:');
   await shot(page, '53-asm-templates');
-  await pane.getByRole('button', { name: 'Add to the project' }).click();
+  await list.getByRole('button', { name: 'Add to the project' }).click();
   await expect(toast(page, /Raster IRQ: raster_irq\.asm added, main\.asm imports it, jsr irq_init put in at the caret/)).toBeVisible();
-  await expect(tree(page).getByRole('treeitem', { name: 'raster_irq.asm' })).toBeVisible();
   await expect(editor.locator('.view-line', { hasText: /^\s+jsr\sirq_init$/ })).toHaveCount(1);
   await expect(editor.locator('.view-line', { hasText: /^#import\s"raster_irq\.asm"$/ })).toHaveCount(1);
   // added once: the button says why not again
-  await expect(pane.getByRole('button', { name: 'Add to the project' })).toBeDisabled();
-  await expect(pane.getByRole('list', { name: 'What stops it' })).toContainText('raster_irq.asm is in the project already');
+  await expect(list.getByRole('button', { name: 'Add to the project' })).toBeDisabled();
+  await expect(list.getByRole('list', { name: 'What stops it' })).toContainText('raster_irq.asm is in the project already');
 
-  // music: the project's SID, its second song
-  await pane.getByRole('option', { name: /^Music in an IRQ/ }).click();
-  await expect(pane.getByRole('combobox', { name: 'SID' })).toHaveValue('p:tune.sid');
-  await expect(pane).toContainText('Test tune · 3 songs · $c000-$c007');
-  await pane.getByRole('textbox', { name: 'Song' }).fill('2');
+  // music: the project's SID, its second song, added with a double-click on its row (the song as typed)
+  await list.getByRole('button', { name: /^Music in an IRQ/ }).click();
+  await expect(list.getByRole('combobox', { name: 'SID' })).toHaveValue('p:tune.sid');
+  await expect(list).toContainText('Test tune · 3 songs · $c000-$c007');
+  await list.getByRole('textbox', { name: 'Song' }).fill('2');
   await expect(preview).toContainText('.const MUSIC_SONG = 1');
   await expect(preview).toContainText('.import binary "tune.sid", $7e');
-  await pane.getByRole('button', { name: 'Add to the project' }).click();
+  await list.getByRole('button', { name: /^Music in an IRQ/ }).dblclick();
   await expect(toast(page, /Music in an IRQ: music\.asm added, main\.asm imports it/)).toBeVisible();
-  await expect(tree(page).getByRole('treeitem', { name: 'music.asm' })).toBeVisible();
+  expect(readFileSync(join(dir, 'music.asm'), 'utf8')).toContain('.const MUSIC_SONG = 1');
   await expect(editor.locator('.view-line', { hasText: /^#import\s"music\.asm"$/ })).toHaveCount(1);
+  // the files beside the main file
+  await expect(tree(page).getByRole('treeitem', { name: 'raster_irq.asm' })).toBeVisible();
+  await expect(tree(page).getByRole('treeitem', { name: 'music.asm' })).toBeVisible();
   // the program with both assembles
   await expect(page.locator('.scr-check')).toContainText('Ready', { timeout: 15_000 });
   await page.getByRole('tab', { name: /^Problems/ }).click();

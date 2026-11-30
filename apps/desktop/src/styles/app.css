@@ -2580,28 +2580,21 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .tst-name { font-weight: 600; }
 .tst-fails { list-style: none; margin: 0 0 4px 22px; padding: 0; }
 .tst-example { margin: 6px 0; padding: 6px 8px; background: var(--editor); border: 1px solid var(--line); border-radius: 6px; }
-/* Templates (AsmTemplates.tsx): the list at the left, the one chosen with its settings and its file at the right */
-.at-pane { display: flex; flex-direction: row; min-height: 0; height: 100%; }
-.at-list { flex: 0 0 220px; overflow: auto; border-right: 1px solid var(--line); margin: 0; padding: 2px 0; list-style: none; }
-.at-row { display: flex; flex-direction: column; gap: 1px; padding: 4px 10px; cursor: pointer; }
-.at-row:hover { background: var(--row-hover); }
-.at-row.on { background: color-mix(in srgb, var(--accent) 16%, transparent); }
-.at-title { font-weight: 600; font-size: 12.5px; }
-.at-detail { flex: 1; min-width: 0; overflow: auto; padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; }
-.at-detail > * { flex-shrink: 0; }
-.at-head { display: flex; align-items: center; gap: 10px; }
-.at-head .grow { flex: 1; }
-.at-head .asm-out-head { margin: 0; }
-.at-about { margin: 0; line-height: 1.45; color: var(--fg-2); }
-.at-settings { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
-.at-setting { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--fg-2); }
-.at-setting input { min-width: 0; }
-.at-setting input:not(.at-num) { width: 360px; }
-.at-num { width: 70px; }
+/* Templates (AsmTemplates.tsx), a tab of Macros and code: a row each as the libraries' items, the one open with its
+   settings (a label and its field a row) and the file it adds */
+.cl-side .lib-kinds { flex-wrap: wrap; }
+.at-list { padding-top: 4px; display: flex; flex-direction: column; gap: 1px; }
+.at-body .at-about { max-height: none; color: var(--fg-2); font-size: 12px; line-height: 1.45; }
+.at-settings { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 5px 8px; }
+.at-setting { display: contents; font-size: 12px; color: var(--fg-2); }
+.at-setting input, .at-setting select { min-width: 0; width: 100%; }
+.at-setting input.at-num { width: 80px; justify-self: start; }
+.at-sid { grid-column: 1 / -1; }
 .at-bad { list-style: none; margin: 0; padding: 0; color: var(--warn); }
-.at-bad li { display: flex; align-items: center; gap: 5px; }
+.at-bad li { display: flex; align-items: flex-start; gap: 5px; }
+.at-bad li .icon { flex: none; margin-top: 2px; }
 .at-adds { margin: 0; }
-.at-preview { margin: 0; padding: 6px 8px; background: var(--editor); border: 1px solid var(--line); border-radius: 6px; white-space: pre; overflow: auto; max-height: 340px; }
+.at-preview { max-height: 340px; }
 /* Zero page (AsmZp.tsx): the 256 bytes in 16 rows, each tinted by who uses it on a C64, the program's marked */
 .asm-zp { --zp-free: #3ecf8e; --zp-tape: #d9b44a; --zp-basic: #4f8cff; --zp-kernal: #ef8439; --zp-cpu: #94a3b8; }
 .zp-body { display: flex; gap: 18px; align-items: flex-start; }
