@@ -26,6 +26,7 @@ import { PETSCII_CONTROLS } from './c64/text';
 import { SYM } from './c64/symbols';
 import { findBlock } from './analyze/classify';
 import { h2, h4 } from './util/hex';
+import { profileWhereOf, type Profile } from './asm-profile';
 
 export interface ScriptRange { start: Addr; end: Addr }
 
@@ -677,6 +678,9 @@ export class ScriptMachine implements ScriptMemory {
   readonly screen: TextScreen;
   /** where the run does the KERNAL's and BASIC's printing routines itself: where the program has no bytes */
   private readonly traps: Uint8Array;
+  /** where the time goes (the Assembler's Profile, asm-profile.ts): the cycles at each address of the code that is the
+   *  run's own (`mine`), the rest by where a ROM would be; null: not counted (a script's run, the fastest way) */
+  profile: Profile | null = null;
 
   constructor(readonly env: ScriptEnv, readonly script: Pick<UserScript, 'source' | 'pads' | 'init'> & Partial<Pick<UserScript, 'lang'>>, readonly check: ScriptCheck = checkScript(env, script), readonly limit = SCRIPT_LIMIT, screen: Partial<ScreenSize> = SCREEN_C64) {
     if (!check.ok || check.entry == null) throw new Error(check.problems.find(p => p.level === 'error')?.msg ?? 'The script has no code to run.');
@@ -703,10 +707,12 @@ export class ScriptMachine implements ScriptMemory {
     if (this.instructions >= this.limit) { this.end = 'limit'; this.at = this.cpu.pc; return false; }
     const cpu = this.cpu, mine = this.mine;
     this.at = this.ctx.at = cpu.pc;
-    const s0 = cpu.s, was = this.inScript;
-    this.cycles += cpu.step(); this.instructions++;
+    const s0 = cpu.s, was = this.inScript, at = cpu.pc;
+    const n = cpu.step();
+    this.cycles += n; this.instructions++;
     if (cpu.jammed) { this.end = 'jam'; return false; }
     const op = cpu.lastOp;
+    if (this.profile) { this.profile.add(at, n, mine[at] ? 'own' : profileWhereOf(at)); if (op === 0x20) this.profile.call(cpu.pc); }
     if (op === 0x00) { this.end = 'brk'; return false; }
     if (op === 0x60 && cpu.s === 0xff && cpu.pc === DONE) { this.end = 'rts'; return false; }
     if (op === 0x20) { this.frames.set(s0, was); this.inScript = was && !!mine[cpu.pc]; }
@@ -734,10 +740,10 @@ export class ScriptMachine implements ScriptMemory {
    * or 'more' (call again to go on).
    */
   runUntil(stop: ((m: ScriptMachine) => boolean) | null, max = Infinity): 'stopped' | 'ended' | 'more' {
-    if (stop) {
+    if (stop || this.profile) {
       for (let n = 0; n < max; n++) {
         if (!this.step()) return 'ended';
-        if (stop(this)) return 'stopped';
+        if (stop?.(this)) return 'stopped';
       }
       return this.end ? 'ended' : 'more';
     }

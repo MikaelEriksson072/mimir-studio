@@ -19,6 +19,7 @@ import { c64TextScreen, type ScriptScreen } from './script-screen';
 import { vicScreen, vicState, type VicScreen, type VicState } from './c64/vicscreen';
 import { h4 } from './util/hex';
 import { RasterLog, rasterSummary, type RasterSource, type RasterSummary } from './asm-raster';
+import { Profile, type ProfileWhere } from './asm-profile';
 
 /** the PAL C64's clock (cycles a second), its raster lines and cycles a line */
 export const PAL_CLOCK = 985_248;
@@ -62,6 +63,8 @@ export class AsmC64 {
   drawn = 0;
   /** each interrupt taken since the program started, on the raster (Raster time, asm-raster.ts) */
   readonly raster: RasterLog;
+  /** where the time goes since the program started (or Reset): the cycles at each address (Profile, asm-profile.ts) */
+  readonly profile = new Profile();
   /** the bytes the program's sources write: an instruction there (RAM, not a ROM over it) is the program's own */
   private readonly written: Uint8Array;
 
@@ -102,6 +105,7 @@ export class AsmC64 {
     this.startS = this.cpu.s;
     this.c0 = m.cycles; this.i0 = m.icount;
     this.raster = new RasterLog(m.cycles, m.vic.line, m.vic.lineCycle);
+    this.profile.reset();
   }
 
   /** what asked for the IRQ the CPU takes now: the VIC's raster compare, a sprite collision or its light pen, CIA 1 */
@@ -112,7 +116,15 @@ export class AsmC64 {
   }
 
   /** the instruction at `pc` is the program's (its sources write the byte, and the CPU sees RAM there, not a ROM) */
-  private ownAt(pc: Addr): boolean { const a = pc & 0xffff; return !!this.written[a] && this.m.peek(a) === this.m.ram[a]; }
+  private ownAt(pc: Addr): boolean { return this.whereAt(pc) === 'own'; }
+
+  /** where the code at `pc` is: the program's own (RAM its sources write), the KERNAL's or BASIC's ROM, other RAM */
+  private whereAt(pc: Addr): ProfileWhere {
+    const a = pc & 0xffff, k = this.m.map[a >> 8];
+    // (Sindri's memory map: 0 RAM, 1 the zero page, 2 BASIC, 3 KERNAL, 4 the character ROM, 5 I/O)
+    if (k <= 1) return this.written[a] ? 'own' : 'other';
+    return k === 3 ? 'kernal' : k === 2 ? 'basic' : 'other';
+  }
 
   /** instructions and cycles since the program started */
   get instructions(): number { return this.m.icount - this.i0; }
@@ -126,27 +138,32 @@ export class AsmC64 {
   /** Run one instruction (and an interrupt that is due); false once it has ended (a JAM). */
   step(): boolean {
     if (this.end) return false;
-    const m = this.m, cpu = this.cpu, s0 = cpu.s, iWas = cpu.i;
+    const m = this.m, cpu = this.cpu, s0 = cpu.s, iWas = cpu.i, c0 = m.cycles;
     this.at = cpu.pc;
     m.dmaWait();
     const n = cpu.step();
     m.icount++;
     if (cpu.jammed) { this.end = 'jam'; return false; }
     m.advance(n);
-    const op = cpu.lastOp, r = this.raster;
-    // (raster time: an instruction run in an interrupt, the interrupts taken and returned from)
-    if (r.busy) r.ran(this.at, this.ownAt(this.at), m.cycles);
-    if (op === 0x20) { this.pushed(s0, 2); this.frames.set(s0, true); }
+    const op = cpu.lastOp, r = this.raster, where = this.whereAt(this.at);
+    // (the profile: the instruction's cycles, with those the VIC held it up; raster time: one run in an interrupt, the
+    // interrupts taken and returned from)
+    this.profile.add(this.at, m.cycles - c0, where);
+    if (r.busy) r.ran(this.at, where === 'own', m.cycles);
+    if (op === 0x20) { this.pushed(s0, 2); this.frames.set(s0, true); this.profile.call(cpu.pc); }
     else if (op === 0x60) this.frames.delete(cpu.s);
     else if (op === 0x40) { this.ints.delete(cpu.s); r.returned(cpu.s, m.cycles); }
     if (m.irqDue() && !(op === 0x40 ? cpu.i : iWas)) {
-      const source = this.irqSource(), asked = m.irqSince, s = cpu.s;
+      const source = this.irqSource(), asked = m.irqSince, s = cpu.s, t = m.cycles;
       this.pushed(s, 3); this.ints.add(s); m.advance(m.takeIrq());
+      // (its 7 cycles to the routine it goes to)
+      this.profile.add(cpu.pc, m.cycles - t, this.whereAt(cpu.pc), false);
       r.taken('irq', source, cpu.pc, s, m.cycles, asked, source === 'raster' ? m.vic.compare : null);
     }
     if (m.nmiDue()) {
-      const asked = m.nmiSince, s = cpu.s;
+      const asked = m.nmiSince, s = cpu.s, t = m.cycles;
       this.pushed(s, 3); this.ints.add(s); m.advance(m.takeNmi());
+      this.profile.add(cpu.pc, m.cycles - t, this.whereAt(cpu.pc), false);
       r.taken('nmi', 'cia2', cpu.pc, s, m.cycles, asked, null);
     }
     this.tick();

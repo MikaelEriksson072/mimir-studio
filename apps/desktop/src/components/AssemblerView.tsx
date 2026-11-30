@@ -10,7 +10,7 @@
  * (AssemblerHome) makes a new Assembler project, or makes one of a folder of sources. */
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
-import { AsmC64, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProgram, instructionCycles, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type Roms, type VicScreen } from '@mimir/core';
+import { AsmC64, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type Roms, type VicScreen } from '@mimir/core';
 import type { ScriptAssemblerData, ScriptAssemblerRequest, ScriptDebugRequest } from '@mimir/core';
 import { ASM_SOURCE, ASM_TEXT, asmAddrOf, asmDiskImage, asmImportInMain, asmArgLibdirs, asmDropPath, asmCallSite, asmEndText, asmLineAt, asmMachine, checkAsm, dataFiles, endedWell, h4, LANG_TITLE, mainFile, splitArgs, splitLabel, type Addr, type AsmCheck, type ScriptLang, type ScriptMachine } from '@mimir/core';
 import type { AsmChangeRequest, AsmEntry, AsmFolder, AsmStartInfo, BuildResult, GitVersion } from '../../shared/ipc';
@@ -32,6 +32,7 @@ import { AsmExportModal, type AsmExportWhat } from './AsmExport';
 import { AsmImport, type AsmImportResult } from './AsmImport';
 import type { AsmCallInsert } from './AsmKernal';
 import type { AsmRasterView } from './AsmRaster';
+import { HEAT_COLOURS, type AsmProfileView } from './AsmProfile';
 import { AsmDiskExport, type AsmDiskChoice } from './AsmDiskExport';
 import { Modal } from './Modal';
 import type { LibraryRef } from '../store/library';
@@ -957,6 +958,28 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     }
   }, [check, build, state, texts, blocks, notes]);
   const blockDecos = useRef<Record<string, string[]>>({});
+  // the Profile's heat (spec 10.7): the lines that ran coloured in the margin, the hottest the hottest, what each took in
+  // its hover (Heat in the code; the last run's profile until another run)
+  const heatDecos = useRef<Record<string, string[]>>({});
+  /** where the time of the last run went (running: a few times a second), the program it was of, the C64's time */
+  const [prof, setProf] = useState<{ s: ProfileSummary; c: AsmCheck; live: boolean; seconds: number | null } | null>(null);
+  useEffect(() => {
+    const monaco = monacoRef.current;
+    if (state !== 'ready' || !monaco) return;
+    const by = ui.heat && prof ? prof.s.byFile : null, total = prof?.s.total ?? 0;
+    for (const [p, m] of Object.entries(models.current)) {
+      if (m.isDisposed()) continue;
+      const n = m.getLineCount(), lines = by?.get(p);
+      heatDecos.current[p] = m.deltaDecorations(heatDecos.current[p] ?? [], lines ? [...lines.values()].filter(l => l.line <= n).map(l => ({
+        range: new monaco.Range(l.line, 1, l.line, m.getLineMaxColumn(l.line)),
+        options: {
+          isWholeLine: true, className: `asm-heat-line h${l.heat}`, linesDecorationsClassName: `asm-heat h${l.heat}`,
+          ...(l.heat >= 5 ? { overviewRuler: { color: HEAT_COLOURS[l.heat - 1], position: monaco.editor.OverviewRulerLane.Left } } : {}),
+          hoverMessage: { value: `**${profileShare(l.cycles, total)}** of the run's cycles on this line: ${Math.round(l.cycles).toLocaleString('en-US')} cycles, run ${l.runs.toLocaleString('en-US')} time${l.runs === 1 ? '' : 's'}${l.runs > 1 ? ` (${(l.cycles / l.runs).toFixed(1)} cycles a time)` : ''}` },
+        },
+      })) : []);
+    }
+  }, [prof, ui.heat, state, shown, side]); // eslint-disable-line react-hooks/exhaustive-deps
   const problemsOf = useMemo(() => {
     const n = new Map<string, number>();
     for (const p of check?.problems ?? []) if (p.file) n.set(p.file, (n.get(p.file) ?? 0) + 1);
@@ -1260,6 +1283,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     const now = performance.now();
     if (running && now - liveAt.current < 300) return;
     liveAt.current = now;
+    takeProfile(d, running);
     const whole = d.m instanceof AsmC64, mem = d.m instanceof AsmC64 ? d.m.m.ram.slice() : asmMachineMemory(d.m);
     const l = asmLineAt(d.c, d.m.cpu.pc);
     useAsmLink.getState().set({ live: { mem, pc: d.m.cpu.pc, where: l ? `${l.file} line ${l.line}` : null, whole, running, n: (useAsmLink.getState().live?.n ?? 0) + 1 } });
@@ -1276,6 +1300,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   };
   /** the run kept as the last run: how it ended (or where it was stopped), its registers, its screen */
   const keepRun = (d: Debugging) => {
+    takeProfile(d, false);
     const r = d.m.result();
     if (d.m instanceof AsmC64) {
       const text = asmC64Text(d.m, a => lineText(d.c, a));
@@ -1285,6 +1310,17 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     const ok = endedWell(r.end), text = asmEndText(r, a => lineText(d.c, a), a => !!d.c.asm.written[a]);
     setKept({ run: r, text, ok, at: Date.now() });
     return { text, ok };
+  };
+  /** the profile of the run `d` as it stands (Profile, spec 10.7): by line and routine, for the tab and the heat */
+  const takeProfile = (d: Debugging, running: boolean) => {
+    const p = d.m.profile;
+    if (p) setProf({ s: asmProfile(d.c, p), c: d.c, live: running, seconds: d.m instanceof AsmC64 ? d.m.seconds : null });
+  };
+  /** the Profile tab: the last run's profile, Reset while it is debugged; a line's code from its model (or its text) */
+  const profileView = (): AsmProfileView | null => prof && {
+    summary: prof.s, live: prof.live, seconds: prof.seconds,
+    code: (f, l) => { const m = models.current[f]; return m && !m.isDisposed() && l <= m.getLineCount() ? m.getLineContent(l) : (texts[f] ?? '').split('\n')[l - 1] ?? ''; },
+    onReset: dbg ? () => { const d = dbgRef.current; if (!d?.m.profile) return; d.m.profile.reset(); takeProfile(d, busyRef.current); } : null,
   };
   /** the raster time for its tab (spec 10.7): the run in the whole C64 as it goes (live while it runs), else the last
    *  one as it was stopped */
@@ -1320,6 +1356,8 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       } catch (e) { toast(errorText(e), 'err'); return; } finally { starting.current = false; }
     } else {
       try { m = asmMachine(c, lang, runScreenSize()); } catch (e) { toast(errorText(e), 'err'); return; }
+      // (where the time goes: counted at each address, the Profile tab's)
+      m.profile = new Profile();
     }
     const d: Debugging = { m, c, prev: null };
     setDbg(d); dbgRef.current = d;
@@ -2419,7 +2457,8 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
             ui.set({ outH: Math.max(110, Math.min(window.innerHeight - 200, now + room, now - d)) });
           }} />}
           <AsmOutput check={check} build={build} kept={kept} tab={ui.outTab} folded={ui.outFolded} height={ui.outH} lang={lang} onInsertCall={(r, o) => void insertCall(r, o)}
-            onTab={t => ui.set({ outTab: t })} onFold={v => ui.set({ outFolded: v })} onGo={(f, l) => { if (paths.has(f) || f === '<command line>' || f in outside || isOutsidePath(f)) openFile(f, { line: l || 1 }); }} onScreen={() => setC64({ open: true })} cycles={cycles} notes={notes} raster={rasterView()} />
+            onTab={t => ui.set({ outTab: t })} onFold={v => ui.set({ outFolded: v })} onGo={(f, l) => { if (paths.has(f) || f === '<command line>' || f in outside || isOutsidePath(f)) openFile(f, { line: l || 1 }); }} onScreen={() => setC64({ open: true })} cycles={cycles} notes={notes} raster={rasterView()}
+            profile={profileView()} heat={ui.heat} onHeat={v => ui.set({ heat: v })} />
         </div>
       </div>
       {exporting && main && <AsmExportModal check={check} main={main} lang={lang} file={exporting.file} fileBytes={exporting.bytes} vfs={exportVfs} args={args} start={exporting.start}

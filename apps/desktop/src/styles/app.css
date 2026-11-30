@@ -2382,6 +2382,22 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .monaco-editor .asm-blk.g-text { background: var(--g-text); }
 .monaco-editor .asm-blk.g-table { background: var(--g-table); }
 .monaco-editor .asm-blk.g-data, .monaco-editor .asm-blk.g-fill { background: var(--g-data); }
+/* the Profile's heat (AsmProfile.tsx): a bar beside each line that ran, from a cool yellow to the hottest red, and the
+   line itself tinted, the hotter the more */
+.monaco-editor .asm-heat { margin-left: 2px; width: 5px !important; border-radius: 1px; }
+.monaco-editor .asm-heat.h1 { background: #e8d35a; opacity: 0.55; }
+.monaco-editor .asm-heat.h2 { background: #ebc14f; opacity: 0.65; }
+.monaco-editor .asm-heat.h3 { background: #eeae45; opacity: 0.75; }
+.monaco-editor .asm-heat.h4 { background: #f09a3e; opacity: 0.85; }
+.monaco-editor .asm-heat.h5 { background: #ef8439; }
+.monaco-editor .asm-heat.h6 { background: #ec6c38; }
+.monaco-editor .asm-heat.h7 { background: #e75439; }
+.monaco-editor .asm-heat.h8 { background: #e03c3c; }
+.monaco-editor .asm-heat-line.h4 { background: color-mix(in srgb, #f09a3e 6%, transparent); }
+.monaco-editor .asm-heat-line.h5 { background: color-mix(in srgb, #ef8439 9%, transparent); }
+.monaco-editor .asm-heat-line.h6 { background: color-mix(in srgb, #ec6c38 12%, transparent); }
+.monaco-editor .asm-heat-line.h7 { background: color-mix(in srgb, #e75439 15%, transparent); }
+.monaco-editor .asm-heat-line.h8 { background: color-mix(in srgb, #e03c3c 19%, transparent); }
 /* a block's sprites, charset or bitmap drawn above its .byte lines (lib/asmgfx.ts): the picture, and its block's bar
    beside it in the gutter */
 .asm-pic-host { position: absolute; pointer-events: auto; overflow: hidden; }
@@ -2537,6 +2553,20 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .rt-table .num { text-align: right; }
 .rt-who { display: inline-flex; align-items: baseline; gap: 6px; text-decoration: none; }
 .rt-swatch { width: 10px; height: 10px; border-radius: 2px; flex: none; align-self: center; }
+/* Profile (AsmProfile.tsx): where the time went, and the routines and lines side by side, each with its share */
+.pf-heat { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--fg-2); }
+.pf-parts { display: flex; flex-wrap: wrap; gap: 14px; margin: 2px 0 8px; color: var(--fg-2); }
+.pf-part b { color: var(--fg); font-weight: 600; }
+.pf-tables { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 18px; align-items: start; }
+@media (max-width: 1100px) { .pf-tables { grid-template-columns: minmax(0, 1fr); } }
+.pf-table { border-collapse: collapse; width: 100%; font-size: 12px; }
+.pf-table th { text-align: left; font-weight: 600; color: var(--fg-3); font-size: 11px; padding: 2px 10px 3px 0; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.pf-table td { padding: 2px 10px 2px 0; border-bottom: 1px solid color-mix(in srgb, var(--line) 50%, transparent); white-space: nowrap; }
+.pf-table .num { text-align: right; }
+.pf-code { max-width: 260px; overflow: hidden; text-overflow: ellipsis; color: var(--fg-2); }
+.pf-share { display: inline-flex; align-items: center; gap: 6px; min-width: 110px; }
+.pf-bar { flex: 1; min-width: 50px; height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--fg) 8%, transparent); overflow: hidden; }
+.pf-bar > span { display: block; height: 100%; background: #ef8439; }
 .asm-out-pre.asm-cmd { color: var(--fg-3); }
 .asm-problem-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
 .asm-problem-go { width: 100%; display: flex; align-items: baseline; gap: 8px; padding: 3px 6px; border: 0; border-radius: 5px; background: none; color: var(--fg-2); text-align: left; cursor: pointer; font-size: 12px; }

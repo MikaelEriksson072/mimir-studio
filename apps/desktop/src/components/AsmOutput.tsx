@@ -5,6 +5,7 @@
 import { h2, h4, type Addr, type AsmCheck, type CyclePath, type HwRoutine, type RasterSummary, type ScriptLang, type ScriptRun, type VicScreen } from '@mimir/core';
 import { AsmKernalPane, type AsmCallInsert } from './AsmKernal';
 import { RasterPane, type AsmRasterView } from './AsmRaster';
+import { ProfilePane, type AsmProfileView } from './AsmProfile';
 import { Icon } from '../lib/icons';
 import { cx, fmtBytes } from '../lib/util';
 import type { AsmOutTab } from '../store/assembler';
@@ -67,11 +68,15 @@ interface AsmOutputProps {
   onInsertCall: (r: HwRoutine, o: AsmCallInsert) => void;
   /** the raster time of the run in the whole C64 (running, or as it was stopped); null: none yet */
   raster: AsmRasterView | null;
+  /** where the time of the run goes (running, or as it was stopped); null: none yet; the heat in the code's margin */
+  profile: AsmProfileView | null;
+  heat: boolean;
+  onHeat: (v: boolean) => void;
 }
 /** a C64 check's finding at its line (file '': no line writes the byte) */
 export interface AsmNote { file: string; line: number; level: 'warning' | 'info'; msg: string }
 
-export function AsmOutput({ check, build, kept, tab, folded, height, onTab, onFold, onGo, onScreen, cycles, notes, lang, onInsertCall, raster }: AsmOutputProps) {
+export function AsmOutput({ check, build, kept, tab, folded, height, onTab, onFold, onGo, onScreen, cycles, notes, lang, onInsertCall, raster, profile, heat, onHeat }: AsmOutputProps) {
   const rasterWarned = raster?.summary.warnings.length ?? 0;
   const own = check?.problems.length ?? 0, built = build?.problems.length ?? 0, warned = notes.filter(n => n.level === 'warning').length + (check?.warnings.length ?? 0);
   const builtErrors = build?.problems.filter(p => p.severity === 'error').length ?? 0;
@@ -87,6 +92,7 @@ export function AsmOutput({ check, build, kept, tab, folded, height, onTab, onFo
     { k: 'kernal', label: 'KERNAL', tip: 'Every KERNAL routine a program calls, with what it is called with and gives back: a double-click (or Insert) puts jsr … in the code at the caret', badge: null },
     { k: 'raster', label: 'Raster time', tip: 'How long each interrupt takes on the raster while the program runs in the whole C64 (Runs in: Whole C64, Debug, Continue): the line it starts on, the raster lines and cycles it takes',
       badge: raster && raster.summary.routines.length > 0 && <span className={cx('count', rasterWarned ? 'warn' : '')}>{rasterWarned || raster.summary.routines.length}</span> },
+    { k: 'profile', label: 'Profile', tip: 'Where the time of a run goes (Debug and Continue): the routines and lines that take the most cycles, and their heat in the code\'s margin', badge: null },
   ];
   const label = tabs.find(t => t.k === tab)?.label ?? 'Output';
   return (
@@ -110,6 +116,7 @@ export function AsmOutput({ check, build, kept, tab, folded, height, onTab, onFo
         {tab === 'cycles' && cycles && <CyclesPane c={cycles} onGo={onGo} />}
         {tab === 'kernal' && <AsmKernalPane lang={lang} onInsert={onInsertCall} />}
         {tab === 'raster' && <RasterPane view={raster} onGo={onGo} />}
+        {tab === 'profile' && <ProfilePane view={profile} heat={heat} onHeat={onHeat} onGo={onGo} />}
       </div>}
     </>
   );

@@ -4558,6 +4558,24 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     (egen kod hel, resten till RTI ljusare). Under den finns en tabell per rutin; ett klick på namnet går till dess
     första instruktion i källorna. Sist kommer varningarna. *Running* medan den kör, *Stopped* när den pausas; *Stop*
     behåller mätningen med *Last run*. Utan körning i hela C64:an säger fliken hur man får en.
+- **Profile** (`asm-profile.ts`, 2026-11-30): en flik under koden bredvid Raster time, som visar var tiden går under en
+  körning (Debug och Continue), i minnet eller i hela C64:an.
+  - **Vad som räknas.** Båda maskinerna räknar varje instruktions cykler på dess adress (`Profile`). I hela C64:an ingår
+    cyklerna som VIC:en höll uppe CPU:n (badlines, sprites), och ett avbrotts 7 cykler går till dess första
+    instruktion. Programmets egen kod räknas per adress: de byte källorna skriver, med RAM där. Resten räknas efter var
+    den ligger: KERNAL:s ROM, BASIC:s, eller annan kod (kod programmet kopierat). JSR räknas per mål.
+  - **Minnesmaskinen** (`ScriptMachine.profile`) räknar bara när Assemblern ger den en profil. Skript kör lika snabbt
+    som förut.
+  - **Sammanfattningen** (`asmProfile`) delar upp cyklerna per rad i källorna (med hur många gånger raden kördes) och
+    per rutin (från en etikett till nästa, med anropen). Värmen har åtta steg: den hetaste raden får 8, de andra efter
+    roten ur sin andel av den, så att svalare rader också syns.
+  - **Fliken** visar *Running* eller *Stopped* med cyklerna (och sekunderna av C64:ans tid). Den visar hur tiden delas
+    mellan programmet, KERNAL, BASIC och annan kod, och de 40 hetaste rutinerna och raderna, var och en med sin andel
+    som en stapel. Ett klick visar raden i koden. *Reset* (bara medan programmet debuggas) räknar om från där
+    körningen står.
+  - ***Heat in the code*** (sparas, på från början) färgar raderna som kördes: en stapel i marginalen från gult till
+    rött, raden tonad ju hetare den är, och de hetaste markerade i rullningslisten. Hovern säger radens andel, cykler,
+    antal körningar och cykler per gång. Profilen står kvar efter körningen tills nästa.
 - **Debuggerns rad** (2026-11-25): raden programräknaren står på markeras i koden (▶ och bandet, rött på en brytpunkt),
   och editorns markör sätts på den (fokus stannar där det är), så att markörens radmarkering inte ser ut som en andra
   rad. Står körningen där ingen rad i källorna är (i KERNAL:s CHROUT efter en Step in i en `jsr $ffd2`, i ett avbrott,

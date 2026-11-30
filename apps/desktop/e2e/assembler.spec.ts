@@ -434,6 +434,76 @@ test('Raster time in the Assembler: a raster IRQ measured as the program runs in
   await page.getByRole('combobox', { name: 'Runs in' }).selectOption('memory');
 });
 
+test('Profile in the Assembler: where a run\'s time goes by routine and line, the heat in the code\'s margin with each line\'s cycles, Reset at a breakpoint, Heat in the code off', async ({ workDir: work, app, page }) => {
+  const dir = join(work, 'profile');
+  mkdirSync(dir);
+  // a loop of 256 (inx, bne: 512 and 767 cycles) and a call to a routine with a loop of 10
+  writeFileSync(join(dir, 'main.asm'), ['BasicUpstart2(start)', 'start:', '  ldx #0', 'loop:', '  inx', '  bne loop', '  jsr sub', '  rts',
+    'sub:', '  ldy #10', '!:', '  dey', '  bne !-', '  rts', ''].join('\n'));
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  await page.getByRole('combobox', { name: 'Runs in' }).selectOption('memory');
+  const tab = page.getByRole('tab', { name: /^Profile/ });
+  const pane = page.getByRole('tabpanel', { name: 'Profile' });
+  const editor = page.locator('.scr-editor');
+  await tab.click();
+  await expect(pane).toContainText('The profile counts where the time goes while the program runs');
+
+  // a breakpoint on the jsr: Debug and Continue stop there, the loop counted
+  const box = await editor.locator('.line-numbers', { hasText: /^7$/ }).boundingBox();
+  const glyph = await editor.locator('.glyph-margin').boundingBox();
+  await page.mouse.click(glyph!.x + glyph!.width / 2, box!.y + box!.height / 2);
+  await expect(editor.locator('.scr-bp')).toHaveCount(1);
+  await page.getByRole('button', { name: /^Debug/ }).click();
+  await page.getByRole('button', { name: /^Continue/ }).click();
+  const dbgPanel = page.getByRole('complementary', { name: 'Debugger' });
+  await expect(dbgPanel).toContainText('Stopped at the breakpoint on main.asm line 7', { timeout: 15_000 });
+  await expect(pane.getByRole('status')).toContainText('Stopped · 1,281 cycles');
+  const routines = pane.getByRole('table', { name: 'Routines' }).locator('tbody tr');
+  const lines = pane.getByRole('table', { name: 'Lines' }).locator('tbody tr');
+  await expect(routines.locator('td:first-child')).toHaveText(['loop', 'start']);
+  await expect(lines.locator('td:first-child')).toHaveText(['main.asm:6', 'main.asm:5', 'main.asm:3']);
+  await expect(lines.first().locator('td').nth(1)).toHaveText('bne loop');
+  await expect(lines.first().locator('td').nth(3)).toHaveText('767');
+  await expect(lines.first().locator('td').nth(4)).toHaveText('256');
+  await expect(pane.getByLabel('Where the time went')).toHaveText('The program 100%');
+  // the heat in the margin: the bne the hottest, the ldx the coolest
+  await expect(editor.locator('.asm-heat')).toHaveCount(3);
+  await expect(editor.locator('.asm-heat.h8')).toHaveCount(1);
+  await expect(editor.locator('.asm-heat.h1')).toHaveCount(1);
+  await expect(editor.locator('.asm-heat-line.h8')).toHaveCount(1);
+
+  // Reset: counted again from the breakpoint, then on to the end: the call and the routine only
+  await pane.getByRole('button', { name: 'Reset' }).click();
+  await expect(pane).toContainText('Nothing has run since the count started.');
+  await page.getByRole('button', { name: /^Continue/ }).click();
+  await expect(page.getByRole('tabpanel', { name: 'Last run' })).toBeVisible();
+  await tab.click();
+  await expect(pane.getByRole('status')).toContainText('Stopped');
+  await expect(routines.locator('td:first-child')).toHaveText(['sub', 'loop']);
+  await expect(routines.first().locator('td').nth(4)).toHaveText('1');
+  await expect(lines.locator('td:first-child')).toHaveText(['main.asm:13', 'main.asm:12', 'main.asm:7', 'main.asm:8', 'main.asm:14', 'main.asm:10']);
+  await expect(editor.locator('.asm-heat')).toHaveCount(6);
+  await shot(page, '49-asm-profile');
+
+  // a line's hover says what it took; a click on a line in the tab shows it
+  await lines.first().getByRole('button').click();
+  await expect(editor.locator('.line-numbers.active-line-number')).toHaveText('13');
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Control+k');
+  await page.keyboard.press('Control+i');
+  await expect(page.locator('.monaco-hover:not(.hidden)')).toContainText('of the run\'s cycles on this line: 29 cycles, run 10 times (2.9 cycles a time)');
+  await page.keyboard.press('Escape');
+
+  // Heat in the code off: the margin plain; on again
+  await pane.getByRole('checkbox', { name: 'Heat in the code' }).click();
+  await expect(editor.locator('.asm-heat')).toHaveCount(0);
+  await pane.getByRole('checkbox', { name: 'Heat in the code' }).click();
+  await expect(editor.locator('.asm-heat')).toHaveCount(6);
+});
+
 test('an Assembler project in the project window: the program its sources make in the Explorer, Graphics and Memory, back to its line in the sources, no analysis', async ({ workDir: work, app, page }) => {
   const dir = join(work, 'sprite');
   mkdirSync(dir);
