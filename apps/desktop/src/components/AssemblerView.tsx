@@ -31,6 +31,7 @@ import { AsmBlockDialog, type AsmBlockInsert } from './AsmBlockDialog';
 import { AsmExportModal, type AsmExportWhat } from './AsmExport';
 import { AsmImport, type AsmImportResult } from './AsmImport';
 import type { AsmCallInsert } from './AsmKernal';
+import type { AsmRasterView } from './AsmRaster';
 import { AsmDiskExport, type AsmDiskChoice } from './AsmDiskExport';
 import { Modal } from './Modal';
 import type { LibraryRef } from '../store/library';
@@ -1278,12 +1279,21 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     const r = d.m.result();
     if (d.m instanceof AsmC64) {
       const text = asmC64Text(d.m, a => lineText(d.c, a));
-      setKept({ run: r, text, ok: !d.m.end, at: Date.now(), picture: d.m.picture(true) });
+      setKept({ run: r, text, ok: !d.m.end, at: Date.now(), picture: d.m.picture(true), raster: d.m.rasterTime(a => d.c.check.labels.get(a) ?? null), rasterOf: d.c });
       return { text, ok: !d.m.end };
     }
     const ok = endedWell(r.end), text = asmEndText(r, a => lineText(d.c, a), a => !!d.c.asm.written[a]);
     setKept({ run: r, text, ok, at: Date.now() });
     return { text, ok };
+  };
+  /** the raster time for its tab (spec 10.7): the run in the whole C64 as it goes (live while it runs), else the last
+   *  one as it was stopped */
+  const rasterView = (): AsmRasterView | null => {
+    const d = dbg?.m instanceof AsmC64 ? dbg : null;
+    const c = d ? d.c : kept?.rasterOf, name = (a: Addr) => c?.check.labels.get(a) ?? null;
+    const summary = d ? (d.m as AsmC64).rasterTime(name) : kept?.raster;
+    if (!c || !summary) return null;
+    return { summary, live: !!d && dbgBusy, lineOf: a => asmLineAt(c, a), name };
   };
   const finishDbg = (d: Debugging) => {
     setDbg(null); dbgRef.current = null;
@@ -2409,7 +2419,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
             ui.set({ outH: Math.max(110, Math.min(window.innerHeight - 200, now + room, now - d)) });
           }} />}
           <AsmOutput check={check} build={build} kept={kept} tab={ui.outTab} folded={ui.outFolded} height={ui.outH} lang={lang} onInsertCall={(r, o) => void insertCall(r, o)}
-            onTab={t => ui.set({ outTab: t })} onFold={v => ui.set({ outFolded: v })} onGo={(f, l) => { if (paths.has(f) || f === '<command line>' || f in outside || isOutsidePath(f)) openFile(f, { line: l || 1 }); }} onScreen={() => setC64({ open: true })} cycles={cycles} notes={notes} />
+            onTab={t => ui.set({ outTab: t })} onFold={v => ui.set({ outFolded: v })} onGo={(f, l) => { if (paths.has(f) || f === '<command line>' || f in outside || isOutsidePath(f)) openFile(f, { line: l || 1 }); }} onScreen={() => setC64({ open: true })} cycles={cycles} notes={notes} raster={rasterView()} />
         </div>
       </div>
       {exporting && main && <AsmExportModal check={check} main={main} lang={lang} file={exporting.file} fileBytes={exporting.bytes} vfs={exportVfs} args={args} start={exporting.start}

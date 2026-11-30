@@ -370,6 +370,70 @@ test('the Assembler in the whole C64: RUN typed at READY, stopped at the program
   await page.getByRole('combobox', { name: 'Runs in' }).selectOption('memory');
 });
 
+test('Raster time in the Assembler: a raster IRQ measured as the program runs in the whole C64, the line it starts on, its raster lines and cycles, its routine\'s line; kept as the run was stopped', async ({ workDir: work, app, page }) => {
+  const vice = 'C:\\C64\\VICE';
+  const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };
+  test.skip(!process.env.C64_ROMS && !found(), 'needs VICE\'s ROMs');
+  const dir = join(work, 'raster');
+  mkdirSync(dir);
+  // a raster IRQ through the KERNAL's $0314 on line $80: the border lighter for 100 loops, then the KERNAL's $ea31
+  writeFileSync(join(dir, 'main.asm'), ['BasicUpstart2(start)', 'start:', '  sei', '  lda #$7f', '  sta $dc0d', '  lda $dc0d',
+    '  lda #<irq', '  sta $0314', '  lda #>irq', '  sta $0315', '  lda #$80', '  sta $d012', '  lda $d011', '  and #$7f', '  sta $d011',
+    '  lda #1', '  sta $d01a', '  asl $d019', '  cli', 'loop:', '  jmp loop', 'irq:', '  inc $d020', '  ldx #100', '!d:', '  dex', '  bne !d-',
+    '  dec $d020', '  asl $d019', '  jmp $ea31', ''].join('\n'));
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  const tab = page.getByRole('tab', { name: /^Raster time/ });
+  const pane = page.getByRole('tabpanel', { name: 'Raster time' });
+
+  // before a run in the whole C64: how to get one
+  await tab.click();
+  await expect(pane).toContainText('Raster time is measured while the program runs in the whole C64');
+  await page.getByRole('combobox', { name: 'Runs in' }).selectOption('c64');
+  await page.getByRole('button', { name: /^Debug/ }).click();
+  const dbgPanel = page.getByRole('complementary', { name: 'Debugger' });
+  await expect(dbgPanel.getByRole('status')).toContainText('main.asm line 3', { timeout: 30_000 });
+  // stopped at its first instruction: no interrupt yet
+  await expect(pane).toContainText('No interrupt has come in the last frames');
+
+  // Continue: the raster IRQ's routine, live
+  await page.getByRole('button', { name: /^Continue/ }).click();
+  await expect(pane.getByRole('status')).toContainText('Running · the last');
+  const row = pane.getByRole('table', { name: 'Interrupts' }).locator('tbody tr');
+  await expect(row).toHaveCount(1, { timeout: 15_000 });
+  await expect(row.locator('td').nth(0)).toHaveText('irq');
+  await expect(row.locator('td').nth(1)).toHaveText('raster IRQ, line 128 ($80)');
+  await expect(row.locator('td').nth(2)).toHaveText('128 ($80)');
+  await expect(row.locator('td').nth(7)).toHaveText('1×');
+  // its own code (the KERNAL's way in and 100 loops of 5 cycles) and to its RTI ($ea31 after it), in cycles; lines
+  const num = async (i: number) => Number(((await row.locator('td').nth(i).textContent()) ?? '').split('–').pop()!.replace(/,/g, ''));
+  await expect.poll(() => num(4)).toBeGreaterThan(500);
+  expect(await num(4)).toBeLessThan(650);
+  expect(await num(5)).toBeGreaterThan(await num(4));
+  expect(await num(3)).toBeGreaterThanOrEqual(Math.ceil((await num(5)) / 63));
+  await expect(pane).toContainText(/The interrupts take [\d.]+% of each frame/);
+  await expect(pane.getByRole('img', { name: /The frame's raster lines 0-311: 1 interrupt in it/ })).toBeVisible();
+  await expect(pane.locator('.rt-span.own')).toHaveCount(1);
+  await expect(pane.getByRole('list', { name: 'What the raster time warns of' })).toHaveCount(0);
+  await shot(page, '48-asm-raster-time');
+
+  // the routine's name: its first instruction's line in the sources (inc $d020 under irq:)
+  await row.getByRole('button', { name: 'irq' }).click();
+  await expect(page.locator('.scr-editor .line-numbers.active-line-number')).toHaveText('23');
+
+  // Pause: as it stands; Stop: kept with the last run
+  await page.getByRole('button', { name: 'Pause' }).click();
+  await expect(pane.getByRole('status')).toContainText('Stopped · the last');
+  await page.getByRole('button', { name: 'Stop' }).click();
+  await tab.click();
+  await expect(pane.getByRole('status')).toContainText('Stopped · the last');
+  await expect(row).toHaveCount(1);
+  await expect(row.locator('td').nth(0)).toHaveText('irq');
+  await page.getByRole('combobox', { name: 'Runs in' }).selectOption('memory');
+});
+
 test('an Assembler project in the project window: the program its sources make in the Explorer, Graphics and Memory, back to its line in the sources, no analysis', async ({ workDir: work, app, page }) => {
   const dir = join(work, 'sprite');
   mkdirSync(dir);

@@ -4536,6 +4536,28 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   bilder per bildruta i fönstret) med skärmen levande, tills en brytpunkt, *Pause* eller *Stop*. Körningen slutar inte av
   sig själv (ett program som går tillbaka hamnar i BASIC och READY, som på en C64), bara en JAM stoppar den; *Stop*
   sparar den som *Last run* med skärmen. Debuggern namnger ROM:ens rutiner och kretsarnas register (`SYM`).
+- **Raster time** (`asm-raster.ts`, 2026-11-30): en flik under koden bredvid KERNAL. Medan programmet kör i hela C64:an
+  mäts hur länge varje avbrott tar på rastern.
+  - **Vad som mäts.** `AsmC64` berättar för en `RasterLog` om varje IRQ och NMI som tas, varje instruktion i ett avbrott
+    och varje RTI. Ett avbrott blir ett spann med:
+    - var första instruktionen börjar: bild, rasterrad och cykel, räknat från C64:ans cykler;
+    - vad som bad om det: rasterjämförelsen (med raden), en spritekollision, ljuspennan, CIA 1 eller CIA 2:s NMI;
+    - rutinen: den första instruktionen av programmets egen kod det körde (KERNAL:s väg in via `$0314` räknas inte),
+      annars vektorns mål;
+    - cyklerna till slutet av programmets sista instruktion i det (*Own cycles*);
+    - cyklerna till RTI (*To RTI*, KERNAL:s `$ea31` efteråt medräknad);
+    - hur länge det väntade från begäran.
+    Avbrott inuti avbrott följs för sig. Ett som lämnar stacken på annat sätt än med RTI räknas som förlorat.
+  - **Sammanfattningen** (`rasterSummary`) gäller de senaste 50 bilderna (en sekund), per rutin: raderna den börjar på,
+    rasterraderna den spänner över, egna cykler och cykler till RTI (minst–mest), jitter (hur mycket starten flyttar sig
+    i raden) och hur ofta den kommer per bild. Hur ofta, och hur stor del av bilden avbrotten tar, räknas på hela bilder,
+    inte den som pågår.
+  - **Varningar:** en rutin som tar mer än en bild; en raster-IRQ som hålls uppe mer än två rader av I-flaggan (`sei`
+    eller ett annat avbrott); ett avbrott som aldrig gick tillbaka med RTI; avbrott som tar över 90 % av bilden.
+  - **Fliken** visar bilden från rasterrad 0 till 311 med skärmens 25 rader markerade och varje rutins rader i sin färg
+    (egen kod hel, resten till RTI ljusare). Under den finns en tabell per rutin; ett klick på namnet går till dess
+    första instruktion i källorna. Sist kommer varningarna. *Running* medan den kör, *Stopped* när den pausas; *Stop*
+    behåller mätningen med *Last run*. Utan körning i hela C64:an säger fliken hur man får en.
 - **Debuggerns rad** (2026-11-25): raden programräknaren står på markeras i koden (▶ och bandet, rött på en brytpunkt),
   och editorns markör sätts på den (fokus stannar där det är), så att markörens radmarkering inte ser ut som en andra
   rad. Står körningen där ingen rad i källorna är (i KERNAL:s CHROUT efter en Step in i en `jsr $ffd2`, i ett avbrott,

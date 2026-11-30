@@ -18,6 +18,7 @@ import type { ScriptCheck, ScriptEnd, ScriptRun, StackEntry } from './script';
 import { c64TextScreen, type ScriptScreen } from './script-screen';
 import { vicScreen, vicState, type VicScreen, type VicState } from './c64/vicscreen';
 import { h4 } from './util/hex';
+import { RasterLog, rasterSummary, type RasterSource, type RasterSummary } from './asm-raster';
 
 /** the PAL C64's clock (cycles a second), its raster lines and cycles a line */
 export const PAL_CLOCK = 985_248;
@@ -59,6 +60,10 @@ export class AsmC64 {
   /** the last frame drawn whole, and how many were */
   private frame: VicScreen | null = null;
   drawn = 0;
+  /** each interrupt taken since the program started, on the raster (Raster time, asm-raster.ts) */
+  readonly raster: RasterLog;
+  /** the bytes the program's sources write: an instruction there (RAM, not a ROM over it) is the program's own */
+  private readonly written: Uint8Array;
 
   constructor(c: Pick<AsmCheck, 'ok' | 'entry' | 'entryFrom' | 'asm' | 'check'>, o: AsmC64Options) {
     if (!c.ok || c.entry == null) throw new Error('The program does not assemble in Mimir, so it cannot run in the C64.');
@@ -69,6 +74,9 @@ export class AsmC64 {
       m.attachDrive(driveWith(o.roms.drive, o.disk));
     }
     this.m = m; this.cpu = m.cpu; this.check = c.check;
+    this.written = c.asm.written;
+    // (the start's interrupts logged too, then left out: a new log from the program's first instruction)
+    this.raster = new RasterLog(m.cycles, m.vic.line, m.vic.lineCycle);
     // the program as LOAD leaves it: the PRG its assembler makes (the gaps between its parts zeros), not over the CPU's
     // port at $0000-$0001
     const prg = c.asm.prg, load = prg && prg.length > 2 ? prg[0] | (prg[1] << 8) : 0;
@@ -93,7 +101,18 @@ export class AsmC64 {
     this.frames.clear(); this.ints.clear();
     this.startS = this.cpu.s;
     this.c0 = m.cycles; this.i0 = m.icount;
+    this.raster = new RasterLog(m.cycles, m.vic.line, m.vic.lineCycle);
   }
+
+  /** what asked for the IRQ the CPU takes now: the VIC's raster compare, a sprite collision or its light pen, CIA 1 */
+  private irqSource(): RasterSource {
+    const v = this.m.vic, f = v.flags & v.regs[0x1a];
+    if (v.irq) return f & 1 ? 'raster' : f & 6 ? 'sprite' : f & 8 ? 'lightpen' : 'other';
+    return this.m.cia1.irq ? 'cia1' : 'other';
+  }
+
+  /** the instruction at `pc` is the program's (its sources write the byte, and the CPU sees RAM there, not a ROM) */
+  private ownAt(pc: Addr): boolean { const a = pc & 0xffff; return !!this.written[a] && this.m.peek(a) === this.m.ram[a]; }
 
   /** instructions and cycles since the program started */
   get instructions(): number { return this.m.icount - this.i0; }
@@ -114,12 +133,22 @@ export class AsmC64 {
     m.icount++;
     if (cpu.jammed) { this.end = 'jam'; return false; }
     m.advance(n);
-    const op = cpu.lastOp;
+    const op = cpu.lastOp, r = this.raster;
+    // (raster time: an instruction run in an interrupt, the interrupts taken and returned from)
+    if (r.busy) r.ran(this.at, this.ownAt(this.at), m.cycles);
     if (op === 0x20) { this.pushed(s0, 2); this.frames.set(s0, true); }
     else if (op === 0x60) this.frames.delete(cpu.s);
-    else if (op === 0x40) this.ints.delete(cpu.s);
-    if (m.irqDue() && !(op === 0x40 ? cpu.i : iWas)) { this.pushed(cpu.s, 3); this.ints.add(cpu.s); m.advance(m.takeIrq()); }
-    if (m.nmiDue()) { this.pushed(cpu.s, 3); this.ints.add(cpu.s); m.advance(m.takeNmi()); }
+    else if (op === 0x40) { this.ints.delete(cpu.s); r.returned(cpu.s, m.cycles); }
+    if (m.irqDue() && !(op === 0x40 ? cpu.i : iWas)) {
+      const source = this.irqSource(), asked = m.irqSince, s = cpu.s;
+      this.pushed(s, 3); this.ints.add(s); m.advance(m.takeIrq());
+      r.taken('irq', source, cpu.pc, s, m.cycles, asked, source === 'raster' ? m.vic.compare : null);
+    }
+    if (m.nmiDue()) {
+      const asked = m.nmiSince, s = cpu.s;
+      this.pushed(s, 3); this.ints.add(s); m.advance(m.takeNmi());
+      r.taken('nmi', 'cia2', cpu.pc, s, m.cycles, asked, null);
+    }
     this.tick();
     return true;
   }
@@ -128,6 +157,12 @@ export class AsmC64 {
    *  another way than RTS or RTI, as an interrupt handler that never returns, leaves them behind) */
   private pushed(s: number, n: number): void {
     for (let i = 0; i < n; i++) { this.frames.delete((s - i) & 0xff); this.ints.delete((s - i) & 0xff); }
+    this.raster.dropped(s, n);
+  }
+
+  /** the raster time of the last frames (the interrupts' routines named by `name`) */
+  rasterTime(name: (a: Addr) => string | null = () => null): RasterSummary {
+    return rasterSummary(this.raster.spans, this.raster.frameAt(this.m.cycles), name);
   }
 
   /** a new raster line: its registers kept for the picture; a new frame: the picture drawn */

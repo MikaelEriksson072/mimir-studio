@@ -2,8 +2,9 @@
  * you type, and what the assembler found in the last build), Build (the last build's command and what it wrote), Last
  * run (how the last run in Mimir's 6510 ended, its registers and what it printed) and KERNAL (every KERNAL call, put in
  * the code at the caret: AsmKernal.tsx). */
-import { h2, h4, type Addr, type AsmCheck, type CyclePath, type HwRoutine, type ScriptLang, type ScriptRun, type VicScreen } from '@mimir/core';
+import { h2, h4, type Addr, type AsmCheck, type CyclePath, type HwRoutine, type RasterSummary, type ScriptLang, type ScriptRun, type VicScreen } from '@mimir/core';
 import { AsmKernalPane, type AsmCallInsert } from './AsmKernal';
+import { RasterPane, type AsmRasterView } from './AsmRaster';
 import { Icon } from '../lib/icons';
 import { cx, fmtBytes } from '../lib/util';
 import type { AsmOutTab } from '../store/assembler';
@@ -37,7 +38,11 @@ export interface AsmCycles {
   onToggle: (pc: Addr) => void;
 }
 /** a run in Mimir's 6510 that ended (Debug to its end), with how it ended in words */
-export interface AsmRunKept { run: ScriptRun; text: string; ok: boolean; at: number; /** the whole C64's picture as it was stopped */ picture?: VicScreen }
+export interface AsmRunKept { run: ScriptRun; text: string; ok: boolean; at: number; /** the whole C64's picture as it was stopped */ picture?: VicScreen;
+  /** the whole C64's raster time as it was stopped */
+  raster?: RasterSummary;
+  /** the check of the program that run was of (its routines' lines and names) */
+  rasterOf?: AsmCheck }
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
@@ -60,11 +65,14 @@ interface AsmOutputProps {
   /** the project's assembler, and a KERNAL call put in the code at the caret */
   lang: ScriptLang;
   onInsertCall: (r: HwRoutine, o: AsmCallInsert) => void;
+  /** the raster time of the run in the whole C64 (running, or as it was stopped); null: none yet */
+  raster: AsmRasterView | null;
 }
 /** a C64 check's finding at its line (file '': no line writes the byte) */
 export interface AsmNote { file: string; line: number; level: 'warning' | 'info'; msg: string }
 
-export function AsmOutput({ check, build, kept, tab, folded, height, onTab, onFold, onGo, onScreen, cycles, notes, lang, onInsertCall }: AsmOutputProps) {
+export function AsmOutput({ check, build, kept, tab, folded, height, onTab, onFold, onGo, onScreen, cycles, notes, lang, onInsertCall, raster }: AsmOutputProps) {
+  const rasterWarned = raster?.summary.warnings.length ?? 0;
   const own = check?.problems.length ?? 0, built = build?.problems.length ?? 0, warned = notes.filter(n => n.level === 'warning').length + (check?.warnings.length ?? 0);
   const builtErrors = build?.problems.filter(p => p.severity === 'error').length ?? 0;
   const tabs: { k: AsmOutTab; label: string; tip: string; badge: React.ReactNode }[] = [
@@ -77,6 +85,8 @@ export function AsmOutput({ check, build, kept, tab, folded, height, onTab, onFo
     ...(cycles ? [{ k: 'cycles' as const, label: 'Cycles', tip: 'The 6510 cycles of the lines chosen in the editor, along one path with the branches marked as taken',
       badge: cycles.path && cycles.path.instructions > 0 && <span className="count">{cycles.path.total}</span> }] : []),
     { k: 'kernal', label: 'KERNAL', tip: 'Every KERNAL routine a program calls, with what it is called with and gives back: a double-click (or Insert) puts jsr … in the code at the caret', badge: null },
+    { k: 'raster', label: 'Raster time', tip: 'How long each interrupt takes on the raster while the program runs in the whole C64 (Runs in: Whole C64, Debug, Continue): the line it starts on, the raster lines and cycles it takes',
+      badge: raster && raster.summary.routines.length > 0 && <span className={cx('count', rasterWarned ? 'warn' : '')}>{rasterWarned || raster.summary.routines.length}</span> },
   ];
   const label = tabs.find(t => t.k === tab)?.label ?? 'Output';
   return (
@@ -99,6 +109,7 @@ export function AsmOutput({ check, build, kept, tab, folded, height, onTab, onFo
         {tab === 'run' && <RunPane kept={kept} onScreen={onScreen} />}
         {tab === 'cycles' && cycles && <CyclesPane c={cycles} onGo={onGo} />}
         {tab === 'kernal' && <AsmKernalPane lang={lang} onInsert={onInsertCall} />}
+        {tab === 'raster' && <RasterPane view={raster} onGo={onGo} />}
       </div>}
     </>
   );
