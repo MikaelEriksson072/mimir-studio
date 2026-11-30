@@ -10,13 +10,14 @@
  * (AssemblerHome) makes a new Assembler project, or makes one of a folder of sources. */
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
-import { AsmC64, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, asmRoutineAt, asmTestLines, runAsmTests, asmZeroPage, type ZpMap, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type Roms, type VicScreen } from '@mimir/core';
+import { AsmC64, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, asmRoutineAt, asmTestLines, runAsmTests, asmZeroPage, type ZpMap, asmLint, type AsmLint, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type Roms, type VicScreen } from '@mimir/core';
 import type { ScriptAssemblerData, ScriptAssemblerRequest, ScriptDebugRequest } from '@mimir/core';
 import { ASM_SOURCE, ASM_TEXT, asmAddrOf, asmDiskImage, asmImportInMain, asmArgLibdirs, asmDropPath, asmCallSite, asmEndText, asmLineAt, asmMachine, checkAsm, dataFiles, endedWell, h4, LANG_TITLE, mainFile, splitArgs, splitLabel, type Addr, type AsmCheck, type ScriptLang, type ScriptMachine } from '@mimir/core';
 import type { AsmChangeRequest, AsmEntry, AsmFolder, AsmStartInfo, BuildResult, GitVersion } from '../../shared/ipc';
 import { projectFileName, projectNameProblem } from '../../shared/projects';
 import type { MenuItem } from '../lib/types';
 import { Icon } from '../lib/icons';
+import { LINT_SOURCE } from '../lib/assembler';
 import { cx, errorText, fmtBytes } from '../lib/util';
 import { NO_TABS, useAssembler, type AsmMachineKind, type AsmSplit, type AsmTabs } from '../store/assembler';
 import { useAsmLink, type AsmBuilt, type AsmDropped, type AsmInsert } from '../store/asmlink';
@@ -465,6 +466,13 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     if (!loaded || !main || !(main in quiet)) return null;
     try { return checkAsm({ ...quiet, ...bins, ...outside }, main, lang, { args }); } catch { return null; }
   }, [quiet, bins, outside, main, lang, loaded, args]);
+  // the likely mistakes (spec 10.7, asm-lint.ts): of the last check that assembled, in the project's own sources
+  const lintLast = useRef<AsmLint[] | null>(null);
+  const lint = useMemo(() => {
+    if (!check?.ok) return lintLast.current;
+    const files = Object.entries(quiet).filter(([p, t]) => ASM_SOURCE.test(p) && typeof t === 'string').map(([path, text]) => ({ path, text: text as string }));
+    try { return (lintLast.current = asmLint(check, files, lang)); } catch { return lintLast.current; }
+  }, [check]); // eslint-disable-line react-hooks/exhaustive-deps
   // the program's use of the zero page (spec 10.7, asm-zp.ts): the last check that assembled; the bytes free for it to
   // the editor, which suggests them where a name is given an address
   const zpLast = useRef<ZpMap | null>(null);
@@ -956,6 +964,11 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       monaco.editor.setModelMarkers(m, 'asm-c64', notes.filter(x => x.file === p && on(x.line)).map(x => ({
         severity: x.level === 'warning' ? monaco.MarkerSeverity.Warning : monaco.MarkerSeverity.Info, message: x.msg, source: 'Mimir\'s C64 check', startLineNumber: x.line, startColumn: 1, endLineNumber: x.line, endColumn: m.getLineMaxColumn(x.line),
       })));
+      // the likely mistakes (asm-lint.ts): a quick fix puts the # in or marks the line @ok (providers.ts)
+      monaco.editor.setModelMarkers(m, 'asm-lint', (lint ?? []).filter(x => x.file === p && on(x.line)).map(x => ({
+        severity: x.level === 'warning' ? monaco.MarkerSeverity.Warning : monaco.MarkerSeverity.Info, message: x.msg, source: LINT_SOURCE, code: x.kind,
+        startLineNumber: x.line, startColumn: x.col ?? 1, endLineNumber: x.line, endColumn: m.getLineMaxColumn(x.line),
+      })));
       monaco.editor.setModelMarkers(m, 'asm-blocks', blocks.warnings.filter(x => x.file === p && on(x.line)).map(x => ({
         severity: monaco.MarkerSeverity.Warning, message: x.msg, source: 'Mimir', startLineNumber: x.line, startColumn: 1, endLineNumber: x.line, endColumn: m.getLineMaxColumn(x.line),
       })));
@@ -974,7 +987,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
         startLineNumber: x.line, startColumn: Math.max(1, x.column || 1), endLineNumber: x.line, endColumn: m.getLineMaxColumn(x.line),
       })));
     }
-  }, [check, build, state, texts, blocks, notes]);
+  }, [check, build, state, texts, blocks, notes, lint]);
   const blockDecos = useRef<Record<string, string[]>>({});
   // the Profile's heat (spec 10.7): the lines that ran coloured in the margin, the hottest the hottest, what each took in
   // its hover (Heat in the code; the last run's profile until another run)
@@ -2514,7 +2527,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
           }} />}
           <AsmOutput check={check} build={build} kept={kept} tab={ui.outTab} folded={ui.outFolded} height={ui.outH} lang={lang} onInsertCall={(r, o) => void insertCall(r, o)}
             onTab={t => ui.set({ outTab: t })} onFold={v => ui.set({ outFolded: v })} onGo={(f, l) => { if (paths.has(f) || f === '<command line>' || f in outside || isOutsidePath(f)) openFile(f, { line: l || 1 }); }} onScreen={() => setC64({ open: true })} cycles={cycles} notes={notes} raster={rasterView()}
-            profile={profileView()} heat={ui.heat} onHeat={v => ui.set({ heat: v })} tests={tests} onAddTest={addTest} zp={zpMap} />
+            profile={profileView()} heat={ui.heat} onHeat={v => ui.set({ heat: v })} tests={tests} onAddTest={addTest} zp={zpMap} lint={lint} />
         </div>
       </div>
       {exporting && main && <AsmExportModal check={check} main={main} lang={lang} file={exporting.file} fileBytes={exporting.bytes} vfs={exportVfs} args={args} start={exporting.start}

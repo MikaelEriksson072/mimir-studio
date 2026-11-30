@@ -6,6 +6,7 @@ import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
 import { jsMembers } from '../lib/jsmembers';
 import { asmNameRefs, asmNames, asmRenameProblem, driveSymbol, findBlock, h4, kindInfo, OPC, padName, padStoreAt, padStoreLine, SYM, TASS_ALL_MNEMONICS, asmPriorIns, cyclesWords, flagStrip, mnemonicInfo, MODE_NAMES, modeShape, opcodeInfo, opcodesOf, operandMode, type Cycles, type InstructionInfo, type ZpByte, hwContext, hwInfo, hwInfoAt, hwMarkdown, type HwContext, type AnalysisResult, type RenderResult, type ScriptLang, type ScriptPad } from '@mimir/core';
 import { KICKASS } from './kickass-language';
+import { LINT_SOURCE } from '../lib/assembler';
 import { TASS64 } from './tass-language';
 
 /** The analysis shown in the editor; SourceView keeps it current. */
@@ -443,6 +444,30 @@ export function registerProviders(monaco: typeof Monaco): void {
         ],
         dispose() { },
       };
+    },
+  }, { providedCodeActionKinds: ['quickfix'] });
+  // the Assembler's likely mistakes (asm-lint.ts): a value read as an address gets its #; any of them can be marked as
+  // meant with @ok in the line's comment, which leaves the line alone from then on
+  for (const lang of [KICKASS, TASS64]) monaco.languages.registerCodeActionProvider(lang, {
+    provideCodeActions(model, _range, ctx) {
+      const none = { actions: [], dispose() { } };
+      if (model.uri.scheme !== 'asm') return none;
+      const actions: Monaco.languages.CodeAction[] = [];
+      for (const mk of ctx.markers.filter(x => x.source === LINT_SOURCE)) {
+        const line = mk.startLineNumber, text = model.getLineContent(line), code = typeof mk.code === 'string' ? mk.code : mk.code?.value;
+        if (code === 'immediate') actions.push({
+          title: 'Put # before the value: read the value itself, not the byte at that address', kind: 'quickfix', diagnostics: [mk], isPreferred: true,
+          edit: { edits: [{ resource: model.uri, versionId: model.getVersionId(), textEdit: { range: new monaco.Range(line, mk.startColumn, line, mk.startColumn), text: '#' } }] },
+        });
+        // (after the comment the line has, else a comment of the language's own)
+        const c = lang === TASS64 ? ';' : '//', has = lang === TASS64 ? text.includes(';') : text.includes('//');
+        const end = model.getLineMaxColumn(line), add = has ? ' @ok' : `${/\s$/.test(text) || !text ? '' : ' '}${c} @ok`;
+        actions.push({
+          title: 'It is meant: mark the line // @ok', kind: 'quickfix', diagnostics: [mk],
+          edit: { edits: [{ resource: model.uri, versionId: model.getVersionId(), textEdit: { range: new monaco.Range(line, end, line, end), text: add } }] },
+        });
+      }
+      return { actions, dispose() { } };
     },
   }, { providedCodeActionKinds: ['quickfix'] });
   // the Assembler's names (spec 10.7): where one is written in any of the folder's sources, its rename in all of them,

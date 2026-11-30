@@ -4624,6 +4624,27 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   - **Förslag i editorn.** Där ett namn får en adress (Kick `.label namn = `, `.const`, `.var`; 64tass `namn = `, `:=`)
     föreslås de lediga byten, de fria först, med vem de är fria från och om byten efter också är ledig (en pekares två
     byte). Tab tar ett förslag.
+- **Troliga misstag** (`asm-lint.ts`, 2026-11-30): det som assemblerar men ändå troligen är fel, från den senaste
+  kontrollen som assemblerade (byten och raderna som gjorde dem) och källornas text.
+  - **Kontrollerna:**
+    - Ett värde läst som en adress (`#` glömt): en läsning med ett decimalt tal som adress (`lda 5` läser $05), eller
+      med ett namn som programmet också använder som värde (`lda #COLOR` någon annanstans, `lda COLOR` här) och som
+      inte är någon adress i programmet.
+    - Kod som fortsätter in i data utan `rts`, `rti` eller `jmp` före. Undantag: en gren som flaggorna före alltid tar
+      (`clc`/`bcc`, `lda #1`/`bne`) räknas som ett hopp; `.byte $2c` och `$24` (BIT-hoppet) räknas som kod; och data
+      som läses som dokumenterade instruktioner utan BRK fram till nästa kod (en fördröjning skriven som `.byte`) räknas
+      också som kod, liksom en odokumenterad opkod skriven som `.byte` på en egen rad.
+    - Kod som aldrig körs: efter ett `jmp`, `rts`, `rti` eller en gren som alltid tas, och som inget hopp, ingen gren,
+      inget anrop, inget av programmets namn och inget ord i dess byte pekar på.
+    - `jmp ($xxff)`, som tar adressens höga byte från $xx00.
+    - `sed` utan någon `cld` i programmet (info).
+    - En etikett som aldrig används (info; konstanter räknas inte, och en etikett som ett test anropar räknas som
+      använd).
+  - **Där det syns:** i Problems under *Likely mistakes*, där varningarna räknas med, och som markeringar på raderna.
+  - **Snabbfixar (Ctrl+.):** *Put # before the value* sätter in `#`, och *It is meant* lägger `@ok` i radens kommentar.
+    En rad vars kommentar säger `@ok` lämnas i fred.
+  - **Prövat** på användarens två egna projekt och på re-assemblerns export av fixture-programmen: inga falsklarm utom
+    oanvända etiketter. I spindle-demon hittades riktig död kod efter `clc`/`bcc`.
 - **Debuggerns rad** (2026-11-25): raden programräknaren står på markeras i koden (▶ och bandet, rött på en brytpunkt),
   och editorns markör sätts på den (fokus stannar där det är), så att markörens radmarkering inte ser ut som en andra
   rad. Står körningen där ingen rad i källorna är (i KERNAL:s CHROUT efter en Step in i en `jsr $ffd2`, i ett avbrott,

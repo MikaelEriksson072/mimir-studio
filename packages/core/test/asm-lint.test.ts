@@ -1,0 +1,49 @@
+/* Likely mistakes (asm-lint.ts, spec 10.7): what assembles and is still most likely wrong. */
+import { describe, expect, it } from 'vitest';
+import { asmLint } from '../src/asm-lint';
+import { checkAsm } from '../src/asm-project';
+
+const lint = (src: string, lang: 'kickass' | '64tass' = 'kickass') => {
+  const c = checkAsm({ 'main.asm': src }, 'main.asm', lang);
+  expect(c.ok, c.problems.map(p => p.msg).join('; ')).toBe(true);
+  return asmLint(c, [{ path: 'main.asm', text: src }], lang).map(l => `${l.line} ${l.kind}${l.col ? `@${l.col}` : ''}: ${l.msg}`);
+};
+
+describe('likely mistakes', () => {
+  it('a value read as an address: a decimal number, a name used as a value elsewhere', () => {
+    expect(lint(['BasicUpstart2(start)', '.const COLOR = 5', '.label ptr = $fb', 'start:', '  lda #COLOR', '  sta $d020', '  lda COLOR', '  cmp 0', '  lda $02', '  lda ptr', '  rts', ''].join('\n'))).toEqual([
+      '7 immediate@7: lda COLOR reads the byte at $05, and COLOR is a value elsewhere (#COLOR): did you mean lda #COLOR?',
+      '8 immediate@7: cmp 0 reads the byte at $00: did you mean cmp #0? (an address is written in hex; // @ok leaves it)',
+    ]);
+  });
+
+  it('code that runs on into data, but not a BIT that skips or a branch always taken', () => {
+    expect(lint(['BasicUpstart2(start)', 'start:', '  lda $d012', '  bne more', '  sta $d020', 'more:', '  jsr sub', '  rts', 'sub:', '  lda table', 'table: .byte 1, 2, 3', ''].join('\n'))).toEqual([
+      '10 into-data: After lda the code runs on into data (line 11): no rts, rti or jmp before it',
+    ]);
+    // (a branch the load before it always takes: what follows it never runs)
+    expect(lint(['BasicUpstart2(start)', 'start:', '  lda #1', '  bne more', '  sta $d020', 'more:', '  rts', ''].join('\n'))).toEqual([
+      '5 never-runs: This never runs: nothing jumps, branches or calls here, and the bne on line 4 comes before it',
+    ]);
+    // clc / bcc before data, and .byte $2c
+    expect(lint(['BasicUpstart2(start)', 'start:', '  jsr a', '  jsr b', '  rts', 'a:', '  clc', '  bcc done', 'b:', '  lda #1', '  .byte $2c', '  lda #2', 'done:', '  rts', '  .byte 0', ''].join('\n'))).toEqual([]);
+  });
+
+  it('code that never runs after a jmp, rts or rti; jmp ($xxff); sed with no cld; a label never used', () => {
+    expect(lint(['BasicUpstart2(start)', 'start:', '  sed', '  jsr go', '  rts', '  inc $d020', 'go:', '  jmp ($03ff)', 'unused:', '  rts', ''].join('\n'))).toEqual([
+      '3 sed: sed and no cld in the program: ADC and SBC count in decimal digits from here on, also in the routines it calls and an IRQ\'s',
+      '6 never-runs: This never runs: nothing jumps, branches or calls here, and the rts on line 5 comes before it',
+      '8 jmp-ind: jmp ($03ff) takes its address\'s high byte from $0300, not from $0400: the 6502 does not carry into the next page here',
+      '9 unused: unused is never used',
+    ]);
+  });
+
+  it('leaves a line alone that says @ok, a label a test calls, and a clean program', () => {
+    expect(lint(['BasicUpstart2(start)', 'start:', '  lda 0 // @ok: the 6510\'s port direction', '  rts', '// @test add A=1', '// @expect A=1', 'add:', '  rts', ''].join('\n'))).toEqual([]);
+    expect(lint(['BasicUpstart2(start)', '.label border = $d020', 'start:', '  ldx #0', 'loop:', '  lda text,x', '  beq done', '  sta $0400,x', '  inx', '  bne loop', 'done:', '  lda #1', '  sta border', '  rts', 'text: .text "HI"', '  .byte 0', ''].join('\n'))).toEqual([]);
+    // 64tass
+    expect(lint(['* = $c000', 'start', '  lda 5', '  rts', ''].join('\n'), '64tass')).toEqual([
+      '3 immediate@7: lda 5 reads the byte at $05: did you mean lda #5? (an address is written in hex; // @ok leaves it)',
+    ]);
+  });
+});

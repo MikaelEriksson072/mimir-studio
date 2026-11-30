@@ -17,3 +17,6 @@ export const asmWords = (asm: AssemblerId) => (asm === '64tass'
 /** an instruction's mnemonic with its forced addressing as the source writes it: `lda.abs`, or `lda` with `@w ` before
  *  the operand (64tass) */
 export const insHead = (mn: string, ext: ForcedMode, asm: AssemblerId): { mn: string; pre: string } => forcedMnemonic(mn, ext, asm);
+
+/** the source of the Assembler's markers of likely mistakes (asm-lint.ts): the editor's quick fixes are for them */
+export const LINT_SOURCE = 'Mimir: likely mistake';

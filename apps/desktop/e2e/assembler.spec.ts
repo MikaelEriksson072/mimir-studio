@@ -614,6 +614,55 @@ test('Zero page in the Assembler: who uses each byte on a C64, the bytes the pro
   await expect(editor.locator('.view-line', { hasText: /^\.label\stmp\s=\s\$02$/ })).toHaveCount(1);
 });
 
+test('Likely mistakes in the Assembler: a value read as an address, code that runs into data, a label never used; in Problems and the code, put right or marked @ok with a quick fix', async ({ workDir: work, app, page }) => {
+  const dir = join(work, 'lint');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'main.asm'), ['BasicUpstart2(start)', '.const COLOR = 5', 'start:', '  lda #COLOR', '  sta $d020', '  lda COLOR', '  jsr sub', '  rts',
+    'sub:', '  lda #1', 'table: .byte 1, 2, 3', ''].join('\n'));
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  const editor = page.locator('.scr-editor');
+  await page.getByRole('tab', { name: /^Problems/ }).click();
+  const list = page.getByRole('list', { name: 'Likely mistakes' });
+  await expect(list.getByRole('listitem')).toHaveText([
+    /main\.asm:6.*lda COLOR reads the byte at \$05, and COLOR is a value elsewhere \(#COLOR\): did you mean lda #COLOR\?/,
+    /main\.asm:10.*After lda the code runs on into data \(line 11\): no rts, rti or jmp before it/,
+    /main\.asm:11.*table is never used/,
+  ]);
+  await expect(page.getByRole('tab', { name: /^Problems/ }).locator('.count.warn')).toHaveText('2');
+  // in the code: a warning on each line, an info on the label
+  await expect(editor.locator('.squiggly-warning')).toHaveCount(2);
+  await shot(page, '52-asm-lint');
+
+  /** the quick fix (Ctrl+.) on the line with `text`, the one whose title starts with `title` */
+  const quickFix = async (text: string, title: string) => {
+    await editor.locator('.view-lines').click();
+    await page.keyboard.press('Control+f');
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type(text);
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Control+.');
+    // (with the keys: the menu's rows are under a layer that takes the pointer)
+    const w = page.locator('.action-widget');
+    await expect(w.getByText(title)).toBeVisible();
+    for (let i = 0; i < 6 && !((await w.locator('.focused').textContent()) ?? '').includes(title); i++) await page.keyboard.press('ArrowDown');
+    await expect(w.locator('.focused')).toContainText(title);
+    await page.keyboard.press('Enter');
+  };
+  // the # put in: lda #COLOR, the warning gone
+  await quickFix('lda COLOR', 'Put # before the value');
+  await expect(editor.locator('.view-line', { hasText: /^\s+lda\s#COLOR$/ })).toHaveCount(2);
+  await expect(list.getByRole('listitem')).toHaveCount(2, { timeout: 10_000 });
+  // meant: the line marked // @ok, left alone from then on
+  await quickFix('lda #1', 'It is meant');
+  await expect(editor.locator('.view-line', { hasText: /^\s+lda\s#1\s\/\/\s@ok$/ })).toHaveCount(1);
+  await expect(list.getByRole('listitem')).toHaveText([/table is never used/], { timeout: 10_000 });
+  await expect(editor.locator('.squiggly-warning')).toHaveCount(0);
+});
+
 test('an Assembler project in the project window: the program its sources make in the Explorer, Graphics and Memory, back to its line in the sources, no analysis', async ({ workDir: work, app, page }) => {
   const dir = join(work, 'sprite');
   mkdirSync(dir);

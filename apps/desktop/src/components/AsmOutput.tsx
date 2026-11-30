@@ -2,7 +2,7 @@
  * you type, and what the assembler found in the last build), Build (the last build's command and what it wrote), Last
  * run (how the last run in Mimir's 6510 ended, its registers and what it printed) and KERNAL (every KERNAL call, put in
  * the code at the caret: AsmKernal.tsx). */
-import { h2, h4, type Addr, type AsmCheck, type CyclePath, type HwRoutine, type RasterSummary, type ScriptLang, type ZpMap, type ScriptRun, type VicScreen } from '@mimir/core';
+import { h2, h4, type Addr, type AsmCheck, type CyclePath, type HwRoutine, type RasterSummary, type ScriptLang, type ZpMap, type AsmLint, type ScriptRun, type VicScreen } from '@mimir/core';
 import { AsmKernalPane, type AsmCallInsert } from './AsmKernal';
 import { RasterPane, type AsmRasterView } from './AsmRaster';
 import { ProfilePane, type AsmProfileView } from './AsmProfile';
@@ -79,15 +79,18 @@ interface AsmOutputProps {
   onAddTest: () => void;
   /** the program's use of the zero page (the last check that assembled; null: none yet) */
   zp: ZpMap | null;
+  /** the likely mistakes (asm-lint.ts) of the last check that assembled */
+  lint: AsmLint[] | null;
 }
 /** a C64 check's finding at its line (file '': no line writes the byte) */
 export interface AsmNote { file: string; line: number; level: 'warning' | 'info'; msg: string }
 
-export function AsmOutput({ check, build, kept, tab, folded, height, onTab, onFold, onGo, onScreen, cycles, notes, lang, onInsertCall, raster, profile, heat, onHeat, tests, onAddTest, zp }: AsmOutputProps) {
+export function AsmOutput({ check, build, kept, tab, folded, height, onTab, onFold, onGo, onScreen, cycles, notes, lang, onInsertCall, raster, profile, heat, onHeat, tests, onAddTest, zp, lint }: AsmOutputProps) {
   const rasterWarned = raster?.summary.warnings.length ?? 0;
   // (a test that fails: one of the problems too, at its line)
   const testFails = (tests?.results ?? []).filter(r => !r.ok).flatMap(r => r.fails.map(f => ({ file: r.test.file, line: f.line, msg: `Test ${r.test.name}: ${f.msg}` })));
-  const own = (check?.problems.length ?? 0) + testFails.length, built = build?.problems.length ?? 0, warned = notes.filter(n => n.level === 'warning').length + (check?.warnings.length ?? 0);
+  const lints = lint ?? [];
+  const own = (check?.problems.length ?? 0) + testFails.length, built = build?.problems.length ?? 0, warned = notes.filter(n => n.level === 'warning').length + (check?.warnings.length ?? 0) + lints.filter(l => l.level === 'warning').length;
   const builtErrors = build?.problems.filter(p => p.severity === 'error').length ?? 0;
   const tabs: { k: AsmOutTab; label: string; tip: string; badge: React.ReactNode }[] = [
     { k: 'problems', label: 'Problems', tip: 'What Mimir\'s check finds in the sources as you type, what the assembler found in the last build, and what the C64 does with the program that the assembler cannot see',
@@ -123,7 +126,7 @@ export function AsmOutput({ check, build, kept, tab, folded, height, onTab, onFo
           <Icon name="down" size={14} className={folded ? 'flip' : ''} /></button>
       </div>
       {!folded && <div className={cx('scr-out', `asm-out-${tab}`)} id="asm-out" role="tabpanel" aria-labelledby={`asm-tab-${tab}`} aria-label={label} style={{ height, maxHeight: height }}>
-        {tab === 'problems' && <ProblemsPane check={check} build={build} notes={notes} testFails={testFails} onGo={onGo} />}
+        {tab === 'problems' && <ProblemsPane check={check} build={build} notes={notes} testFails={testFails} lints={lints} onGo={onGo} />}
         {tab === 'build' && <BuildPane build={build} onGo={onGo} />}
         {tab === 'run' && <RunPane kept={kept} onScreen={onScreen} />}
         {tab === 'cycles' && cycles && <CyclesPane c={cycles} onGo={onGo} />}
@@ -159,7 +162,7 @@ function ProblemRow({ file, line, msg, level, onGo }: { file: string; line: numb
   );
 }
 
-function ProblemsPane({ check, build, notes, testFails, onGo }: { check: AsmCheck | null; build: AsmBuild | null; notes: AsmNote[]; testFails: { file: string; line: number; msg: string }[]; onGo: (file: string, line: number) => void }) {
+function ProblemsPane({ check, build, notes, testFails, lints, onGo }: { check: AsmCheck | null; build: AsmBuild | null; notes: AsmNote[]; testFails: { file: string; line: number; msg: string }[]; lints: AsmLint[]; onGo: (file: string, line: number) => void }) {
   return (
     <section className="scr-pane asm-problems" aria-label="Problems">
       <div className="scr-pane-body asm-pane-scroll">
@@ -169,6 +172,10 @@ function ProblemsPane({ check, build, notes, testFails, onGo }: { check: AsmChec
             : <p className="small asm-out-p"><Icon name="check" size={12} className="scr-tab-ok" /> The program assembles: {plural(check.bytes, 'byte')}{check.programFile ? /\.d64$/i.test(check.programFile) ? ` (the first program on ${check.programFile}, the disk the sources' .disk writes)` : ` (${check.programFile}, which the sources' segments write)` : ''}{check.entry != null ? `, a run starts at $${h4(check.entry)}${check.entryFrom === 'basic' ? ' (the SYS of its BASIC line)' : check.entryFrom === 'label' ? ` (its label ${check.check.labels.get(check.entry) ?? ''})` : ' (its first byte)'}` : ''}.</p>}
         {!!check?.warnings.length && <ul className="asm-problem-list" aria-label="What the check warns of">{check.warnings.map((p, i) => <ProblemRow key={i} file={p.file} line={p.line} msg={p.msg} level="warning" onGo={onGo} />)}</ul>}
         {!!check?.problems.length && <p className="muted small asm-out-p">Mimir's assembler knows most of what Kick Assembler and 64tass do (macros, functions, segments, disks and sections too), not all: where it cannot follow a line, Run still builds with the real assembler, and that build's problems are the ones that count.</p>}
+        {lints.length > 0 && <>
+          <h4 className="asm-out-head">Likely mistakes <span className="muted small">what assembles and is still most likely wrong: a quick fix (Ctrl+.) on the line puts it right or marks it // @ok</span></h4>
+          <ul className="asm-problem-list" aria-label="Likely mistakes">{lints.map((l, i) => <ProblemRow key={i} file={l.file} line={l.line} msg={l.msg} level={l.level} onGo={onGo} />)}</ul>
+        </>}
         {testFails.length > 0 && <>
           <h4 className="asm-out-head">Tests <span className="muted small">the routines&apos; tests that failed (Tests has them all)</span></h4>
           <ul className="asm-problem-list" aria-label="The tests that failed">{testFails.map((f, i) => <ProblemRow key={i} file={f.file} line={f.line} msg={f.msg} level="error" onGo={onGo} />)}</ul>
