@@ -8,7 +8,7 @@ import { expect, test } from './fixtures';
 import { goTo, listing, stubDialogs, waitForListing } from './helpers';
 
 /** a screenshot for a person looking at the work (MIMIR_E2E_SHOTS: the folder they go in) */
-const shot = async (page: Page, name: string) => { if (process.env.MIMIR_E2E_SHOTS) await page.screenshot({ path: join(process.env.MIMIR_E2E_SHOTS, `${name}.png`) }); };
+const shot = async (page: Page, name: string) => { if (process.env.MIMIR_E2E_SHOTS) await page.waitForTimeout(400); if (process.env.MIMIR_E2E_SHOTS) await page.screenshot({ path: join(process.env.MIMIR_E2E_SHOTS, `${name}.png`) }); };
 
 test('the listing: the pointer resting on a hardware address in an operand (an I/O register, a vector, a ROM routine) shows what it is and what the line writes', async ({ page }) => {
   await waitForListing(page);
@@ -298,5 +298,84 @@ test.describe('the Assembler', () => {
     await expect(r).toContainText('$a474 READY · BASIC routine: BASIC\'s READY.');
     await expect(r).toContainText('Call: jmp $a474');
     await expect(r).toContainText('It goes through the vector at $0302 (IMAIN).');
+  });
+
+  test('the hover on an instruction: what it does, the flags it changes and how, those it reads, its opcode, mode, bytes and cycles as the line assembled; an undocumented one in detail', async ({ workDir: work, app, page }) => {
+    const dir = join(work, 'ins');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'main.asm'), [
+      'BasicUpstart2(start)', '.label table = $c010', '.label ptr = $fb', 'start:', '  ldx #0', 'loop:',
+      '  lda table,x', '  adc #1', '  lax ptr', '  sta $d020', '  inx', '  bne loop', '  jmp ($0314)', ''].join('\n'));
+    await page.getByRole('button', { name: 'Assembler…' }).click();
+    await stubDialogs(app, { open: [dir] });
+    await page.getByRole('button', { name: 'Open folder…' }).click();
+    await page.locator('.scr-editor .view-lines').waitFor();
+    /** Monaco's hover on the mnemonic of the line with `text` (Ctrl+K Ctrl+I, as the pointer) */
+    const hoverMn = async (text: string) => {
+      await page.keyboard.press('Escape');
+      await page.locator('.scr-editor .view-lines').click();
+      await page.keyboard.press('Control+f');
+      await page.keyboard.press('Control+a');
+      await page.keyboard.type(text);
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Home');
+      await page.keyboard.press('Control+k');
+      await page.keyboard.press('Control+i');
+      return page.locator('.monaco-hover:not(.hidden)');
+    };
+
+    // as the line assembled (once the check has run): the opcode, its mode, bytes and cycles; each flag with how
+    await expect(async () => {
+      const h = await hoverMn('lda table,x');
+      await expect(h).toContainText('lda — load A', { timeout: 2000 });
+      await expect(h).toContainText('$bd absolute,x · 3 bytes · cycles 4, 5 when the index crosses a page', { timeout: 2000 });
+    }).toPass({ timeout: 30_000 });
+    const h = page.locator('.monaco-hover:not(.hidden)');
+    await expect(h).toContainText('Loads A with the value.');
+    await expect(h).toContainText('A = M');
+    await expect(h).toContainText('Flags: N·····Z·');
+    await expect(h).toContainText('N bit 7 of the result');
+    await expect(h).toContainText('Z set when the result is 0');
+    await expect(h).not.toContainText('Reads');
+    await shot(page, '45-asm-instruction-hover');
+
+    // the carry and overflow of an addition, and the flags it reads
+    const a = await hoverMn('adc #1');
+    await expect(a).toContainText('adc — add with carry');
+    await expect(a).toContainText('$69 immediate · 2 bytes · cycles 2');
+    await expect(a).toContainText('Flags: NV····ZC');
+    await expect(a).toContainText('V set when the signed result is past -128..127');
+    await expect(a).toContainText('C set when the sum is past $ff (the carry out)');
+    await expect(a).toContainText('Reads: C D');
+    await expect(a).toContainText('Clear the carry (CLC) before an addition');
+
+    // an undocumented one: its opcode exactly (zero page, by ptr's value), what it does, its other names
+    const l = await hoverMn('lax ptr');
+    await expect(l).toContainText('lax — undocumented opcode');
+    await expect(l).toContainText('$a7 zero page · 2 bytes · cycles 3');
+    await expect(l).toContainText('Loads A and X with the same byte.');
+    await expect(l).toContainText('A = X = M');
+    await expect(l).toContainText('Flags: N·····Z·');
+    await expect(l).toContainText('N bit 7 of the result');
+    await shot(page, '46-asm-undocumented-hover');
+
+    // a store changes none
+    const s = await hoverMn('sta $d020');
+    await expect(s).toContainText('sta — store A');
+    await expect(s).toContainText('$8d absolute · 3 bytes · cycles 4');
+    await expect(s).toContainText('Flags: none change');
+
+    // a branch: the flag it reads, the cycles to its target (in the same page)
+    const b = await hoverMn('bne loop');
+    await expect(b).toContainText('bne — branch if not equal');
+    await expect(b).toContainText('$d0 relative · 2 bytes · cycles 2, 3 when it branches');
+    await expect(b).not.toContainText('another page');
+    await expect(b).toContainText('Reads: Z');
+
+    // jmp through a pointer: the 6502's page bug
+    const j = await hoverMn('jmp ($0314)');
+    await expect(j).toContainText('$6c indirect · 3 bytes · cycles 5');
+    await expect(j).toContainText('takes the high byte of the address from $xx00');
   });
 });

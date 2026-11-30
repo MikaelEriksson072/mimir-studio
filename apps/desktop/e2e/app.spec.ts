@@ -562,9 +562,12 @@ test('pointing at an undocumented opcode says what it does and the flags it chan
     await page.keyboard.press('Control+k');
     await page.keyboard.press('Control+i');
     const hover = page.locator('.monaco-hover').filter({ hasText: 'undocumented opcode' });
-    await expect(hover).toContainText('dcp - undocumented opcode, also called dcm', { timeout: 10_000 });
+    await expect(hover).toContainText('dcp — undocumented opcode, also called dcm', { timeout: 10_000 });
+    // (the opcode by the operand's label: var_0930 is $0930, absolute)
+    await expect(hover).toContainText('$cf absolute · 3 bytes · cycles 6');
     await expect(hover).toContainText('Decrements the memory (DEC), then compares A with it (CMP).');
-    await expect(hover).toContainText('Flags: N Z C');
+    await expect(hover).toContainText('Flags: N·····ZC');
+    await expect(hover).toContainText('C set when A >= M (unsigned)');
   });
 });
 

@@ -10,7 +10,7 @@
  * (AssemblerHome) makes a new Assembler project, or makes one of a folder of sources. */
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
-import { AsmC64, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLinesRange, asmProgram, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type Roms, type VicScreen } from '@mimir/core';
+import { AsmC64, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProgram, instructionCycles, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type Roms, type VicScreen } from '@mimir/core';
 import type { ScriptAssemblerData, ScriptAssemblerRequest, ScriptDebugRequest } from '@mimir/core';
 import { ASM_SOURCE, ASM_TEXT, asmAddrOf, asmDiskImage, asmImportInMain, asmArgLibdirs, asmDropPath, asmCallSite, asmEndText, asmLineAt, asmMachine, checkAsm, dataFiles, endedWell, h4, LANG_TITLE, mainFile, splitArgs, splitLabel, type Addr, type AsmCheck, type ScriptLang, type ScriptMachine } from '@mimir/core';
 import type { AsmChangeRequest, AsmEntry, AsmFolder, AsmStartInfo, BuildResult, GitVersion } from '../../shared/ipc';
@@ -486,6 +486,21 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     window.addEventListener('focus', again);
     return () => window.removeEventListener('focus', again);
   });
+  // the instructions each line assembled to, for the hover on an instruction (its opcode, mode and cycles, spec 7.2): the
+  // last check that assembled; a line that writes no instruction gives its first byte (a `.byte` of an undocumented one)
+  useEffect(() => {
+    if (!check || !check.files.length) return;
+    const spans = asmLineSpans(check), { mem, ops, lines } = check.asm;
+    const opsAt = (file: string, line: number) => {
+      const s = spans.get(file)?.get(line), f = check.files.indexOf(file) + 1;
+      if (!s || !f) return [];
+      const out: { op: number; cycles: ReturnType<typeof instructionCycles> }[] = [];
+      for (let a = s.start; a < s.end; a++) if (ops[a] && check.fileOf[a] === f && lines[a] === line) out.push({ op: mem[a], cycles: instructionCycles(mem, a) });
+      return out.length ? out : [{ op: mem[s.start], cycles: instructionCycles(mem, s.start) }];
+    };
+    void import('../monaco/providers').then(({ asmContext }) => { asmContext.opsAt = opsAt; });
+  }, [check]);
+  useEffect(() => () => { void import('../monaco/providers').then(({ asmContext }) => { asmContext.opsAt = () => []; }); }, []);
   // the names the editor suggests and the hover says: the program's labels and constants (the last check that had them)
   useEffect(() => {
     if (!check?.names.size) return;

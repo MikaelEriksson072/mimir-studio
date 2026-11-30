@@ -8,10 +8,11 @@ export { h2, h4, $2, $4, word } from './util/hex';
 
 export { OPC, ENC, MODE_LEN, KICK_ILLEGAL, TASS_ENC, TASS_NAMES, tassName } from './cpu/opcodes';
 export { undocumentedOpcode, undocumentedText, type UndocumentedInfo } from './cpu/undocumented';
+export { cyclesWords, flagStrip, FLAG_NAMES, FLAGS, instructionText, mnemonicInfo, MODE_NAMES, modeShape, opcodeInfo, opcodesOf, operandMode, type Flag, type InstructionInfo } from './cpu/instructions';
 export type { OpcodeInfo, AddrMode, Flow, Access } from './cpu/opcodes';
 export { decode } from './cpu/decode';
 export type { Decoded } from './cpu/decode';
-export { branchTarget, cyclePath, cycleText, instructionCycles, type CycleBranch, type CyclePath, type Cycles, type CycleStep } from './cpu/cycles';
+export { branchTarget, cyclePath, cycleText, instructionCycles, opcodeCycles, type CycleBranch, type CyclePath, type Cycles, type CycleStep } from './cpu/cycles';
 
 export { SYM, hwSymbol, isIO } from './c64/symbols';
 export { ioRegister, ioRegisterHead, ioRegisterMarkdown, bitsText, fieldValue, storedValue, storedLoad, callRegs, listingStoredValue, listingPrior, asmPriorIns, type CallRegs, type HwRegister, type HwBits, type IoChip, type PriorIns } from './c64/ioregs';

@@ -388,6 +388,23 @@ Principen: allt som har mer än en möjlig kodning, eller vars beteende är inst
 instabila, varför. I listningen sitter den på mnemonic och, för en opkod som skrivs som `.byte`, på `.byte` och
 kommentaren. I källkodsfliken visar Monaco samma text när pekaren står på mnemonic, också i en kommentar.
 
+**Alla instruktioner i hovern:** i Monaco (Assemblerns källor, källkodsfliken, ett skript) säger hovern på en mnemonic
+vad varje instruktion gör, dokumenterad eller inte (`packages/core/src/cpu/instructions.ts`). Den visar:
+- namnet (`lda — load A`), vad den gör i en mening och som formel;
+- vilka flaggor den ändrar som en remsa i registrets ordning (`NV····ZC`), med hur varje flagga ändras (`C set when
+  A >= M (unsigned)`), eller *none change*;
+- vilka flaggor den läser (`Reads: C D` för ADC, `Z` för BNE);
+- anteckningar (CLC före ADC, `jmp ($xxff)`-buggen, BRK-vektorn) och, för de instabila, varför.
+
+Opkoden, adresseringsläget, antal bytes och cykler visas också:
+- I Assemblern tas de från den byte raden assemblerades till i senaste kontrollen, som listningen gör i re-assemblern
+  (`asmContext.opsAt`). Cyklerna är radens egna: en gren till samma sida `2, 3 when it branches`, ett index från
+  `$xx00` utan sidkorsning.
+- Annars, eller när raden ändrats till ett annat läge sedan dess, läses läget ur operanden (`operandMode`): `#`,
+  `(…,x)`, `(…),y`, `,x`/`,y`, Kicks `.zp`/`.abs`, 64tass `@b`/`@w`. Zero page eller absolut avgörs av värdet: ett tal,
+  `<`/`>`, eller ett namn som programmet, källkodsflikens etiketter eller hårdvaran har.
+- Utan läge visas bara mnemonicen (en `lax` är aldrig den instabila `lax #`).
+
 ### 7.3 Kantfall
 
 | Fall | Hantering |

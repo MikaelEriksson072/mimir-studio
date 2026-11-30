@@ -56,6 +56,15 @@ export function instructionCycles(mem: Uint8Array, pc: Addr): Cycles {
   return { base: CYCLES[op], page };
 }
 
+/** The cycles of the opcode `op` without its operand: a branch's taken one 3 (4 into another page), an indexed read's
+ *  one more across a page. */
+export function opcodeCycles(op: number): Cycles {
+  const o = OPC[op & 0xff];
+  if (o.jam) return { base: 0, page: false, jam: true };
+  if (o.flow === 'br') return { base: 2, page: false, taken: 3 };
+  return { base: CYCLES[op & 0xff], page: PAGE.has(op & 0xff) };
+}
+
 /** `4`, `4+` (one more across a page), `2/3` (a branch: not taken / taken), `—` (JAM) */
 export const cycleText = (c: Cycles): string => (c.jam ? '—' : c.taken != null ? `${c.base}/${c.taken}` : `${c.base}${c.page ? '+' : ''}`);
 

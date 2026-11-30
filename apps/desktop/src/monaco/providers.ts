@@ -4,7 +4,7 @@
  * (Ctrl+Shift+O). */
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
 import { jsMembers } from '../lib/jsmembers';
-import { asmNameRefs, asmNames, asmRenameProblem, driveSymbol, findBlock, h4, kindInfo, OPC, padName, tassName, padStoreAt, padStoreLine, SYM, TASS_ALL_MNEMONICS, undocumentedText, asmPriorIns, hwContext, hwInfo, hwInfoAt, hwMarkdown, type HwContext, type AnalysisResult, type RenderResult, type ScriptLang, type ScriptPad } from '@mimir/core';
+import { asmNameRefs, asmNames, asmRenameProblem, driveSymbol, findBlock, h4, kindInfo, OPC, padName, padStoreAt, padStoreLine, SYM, TASS_ALL_MNEMONICS, asmPriorIns, cyclesWords, flagStrip, mnemonicInfo, MODE_NAMES, modeShape, opcodeInfo, opcodesOf, operandMode, type Cycles, type InstructionInfo, hwContext, hwInfo, hwInfoAt, hwMarkdown, type HwContext, type AnalysisResult, type RenderResult, type ScriptLang, type ScriptPad } from '@mimir/core';
 import { KICKASS } from './kickass-language';
 import { TASS64 } from './tass-language';
 
@@ -30,7 +30,45 @@ export const asmContext: { names: ReadonlyMap<string, number>; kinds: ReadonlyMa
   notify: (msg: string) => void;
   /** the macro library's macros of the project's assembler (those the project defines itself left out), and a macro of
    *  them chosen in the suggestions: the project gets it (its macro file) */
-  macros: readonly AsmLibMacro[]; useMacro: (name: string) => void } = { names: new Map(), kinds: new Map(), notify: () => { }, macros: [], useMacro: () => { } };
+  macros: readonly AsmLibMacro[]; useMacro: (name: string) => void;
+  /** the instructions a line of a file assembled to in the last check, in order (their opcodes and cycles): the hover's */
+  opsAt: (file: string, line: number) => readonly { op: number; cycles: Cycles }[] } = { names: new Map(), kinds: new Map(), notify: () => { }, macros: [], useMacro: () => { }, opsAt: () => [] };
+
+/** The instruction a mnemonic in a source is (null: the word is none): in the Assembler the opcode its line assembled
+ *  to, the k-th with that mnemonic as the word is the k-th on the line (a `.byte` line's first byte: the re-assembler
+ *  writes an undocumented opcode so, with its mnemonic in the comment), unless the line was edited since into another
+ *  mode; else the mode its operand is written in (`valueOf` the names known: zero page or absolute by them), else the
+ *  mnemonic alone. */
+function instructionAt(model: Monaco.editor.ITextModel, line: number, w: Monaco.editor.IWordAtPosition, lang: ScriptLang, valueOf: (n: string) => number | undefined): InstructionInfo | null {
+  const ops = opcodesOf(w.word, lang);
+  if (!ops.length) return null;
+  const text = model.getLineContent(line);
+  // (Kick Assembler's extension on a mnemonic: lda.abs)
+  const ext = lang === 'kickass' ? /^\.\w+/.exec(text.slice(w.endColumn - 1))?.[0] ?? '' : '';
+  const mode = operandMode(w.word + ext, text.slice(w.endColumn - 1 + ext.length), lang, valueOf);
+  if (model.uri.scheme === 'asm') {
+    const mn = ops[0].mn, done = asmContext.opsAt(model.uri.path.replace(/^\//, ''), line).filter(x => OPC[x.op].mn === mn);
+    const k = (text.slice(0, w.startColumn - 1).match(new RegExp(`\\b${w.word}\\b`, 'gi')) ?? []).length;
+    const x = done[Math.min(k, done.length - 1)];
+    if (x && (!mode || modeShape(mode) === modeShape(OPC[x.op].mode))) return opcodeInfo(x.op, x.cycles);
+  }
+  return mnemonicInfo(w.word, lang, mode);
+}
+
+/** an instruction as the hover says it: its name and opcode, what it does, the flags it changes (each with how) and
+ *  reads, its notes */
+function instructionContents(word: string, i: InstructionInfo): Monaco.IMarkdownString[] {
+  const head = `**${word.toLowerCase()}** — ${i.name}${i.also.length ? `, also called ${i.also.join(', ').toLowerCase()}` : ''}`;
+  const at = i.op != null && i.mode && i.cycles ? `  \n\`$${i.op.toString(16).padStart(2, '0')}\` ${MODE_NAMES[i.mode]} · ${i.bytes} byte${i.bytes === 1 ? '' : 's'} · cycles ${cyclesWords(i.cycles, i.cyclesKnown)}` : '';
+  const does = `${i.does[0].toUpperCase()}${i.does.slice(1)}.${i.formula ? `  \n\`${i.formula}\`` : ''}`;
+  const detailed = i.flags.some(f => f.how);
+  const flags = !i.flags.length ? '**Flags:** none change'
+    : detailed ? `**Flags:** \`${flagStrip(i)}\`${i.flags.map(f => `  \n**${f.flag}** ${f.how}`).join('')}`
+    : `**Flags:** ${i.flags.map(f => f.flag).join(' ')} \`${flagStrip(i)}\``;
+  const reads = i.reads.length ? `  \n**Reads:** ${i.reads.join(' ')}` : '';
+  const notes = [...i.notes, ...(i.unstable ? [`⚠ Unstable: ${i.unstable}.`] : [])];
+  return [{ value: head + at }, { value: does }, { value: flags + reads }, ...(notes.length ? [{ value: notes.join('  \n') }] : [])];
+}
 
 /** the command a library macro chosen in the suggestions runs (asmContext.useMacro) */
 export const USE_MACRO_CMD = 'mimir.codeLib.useMacro';
@@ -343,14 +381,16 @@ export function registerProviders(monaco: typeof Monaco): void {
       // in a script: any name its code may use (a zero-page variable, or a label before the source tab was opened)
       const known = model.uri.scheme === 'script' ? scriptContext.names.get(name) : undefined;
       if (known != null) return { contents: [{ value: `**${name}** — $${h4(known)}` }, { value: 'a name of the program' }] };
-      // a mnemonic; an undocumented one (also in a `.byte` line's comment) with what it does, as the first opcode of it
-      // Kick Assembler writes (an `lax` instruction is never the unstable `lax #`)
-      // (64tass's names too: isb is ISC, asr ALR, sbx AXS …)
-      const ops = OPC.filter(o => o.mn.toLowerCase() === name.toLowerCase() || (model.getLanguageId() === TASS64 && tassName(o.mn).toLowerCase() === name.toLowerCase()));
-      const op = ops.find(o => !o.ill) ?? ops.find(o => o.kick) ?? ops[0];
-      const text = op && op.ill ? undocumentedText(op.op, true) : null;
-      if (text) { const [head, ...rest] = text.split('\n'); return { contents: [{ value: `**${head}**` }, { value: rest.join('  \n') }] }; }
-      if (op) return { contents: [{ value: `**${op.mn}**` }] };
+      // an instruction (spec 7.2): what it does, each flag it changes and how, the flags it reads; as the opcode the line
+      // assembled to (the Assembler's last check, as the re-assembler's listing has the byte) with its mode, bytes and
+      // cycles, else as the mode its operand is written in (an undocumented one also in a `.byte` line's comment; an
+      // `lax` is never the unstable `lax #` unless written so); 64tass's names too (isb is ISC, asr ALR, sbx AXS …)
+      // (the operand's names: the program's, the source tab's labels, the hardware's)
+      const valueOf = (n: string) => ownNames?.get(n)
+        ?? (R && !drive && model.uri.scheme !== 'asm' ? [...(R.fileLabels ?? R.labels)].find(([, l]) => l.name === n)?.[0] : undefined)
+        ?? (drive ? undefined : [...SYM.exact.values()].find(s => s.name === n)?.addr);
+      const ins = instructionAt(model, pos.lineNumber, w, lang, valueOf);
+      if (ins) return { contents: instructionContents(name, ins) };
       return null;
     },
   });
