@@ -51,6 +51,9 @@ export interface Cartridge {
   /** the .crt file's name */
   name: string;
   crt: Uint8Array;
+  /** what was wrong with the image as its file had it, in a sentence: it was put right as it was opened (repairCrt),
+   *  and `crt` is the corrected image. Missing: the image is as its file had it. */
+  repaired?: string;
 }
 
 /** a field of a struct block: `count` bytes, words (low byte first; `addr`: written as the label they point at) or
@@ -643,7 +646,7 @@ export interface SerializedProject {
   /** the user's scripts, a scratchpad's bytes as base64; missing in project files from before scripts, and without one */
   userScripts?: (Omit<UserScript, 'id' | 'pads'> & { id?: string; pads: (Omit<ScriptPad, 'bytes' | 'data'> & { bytes?: string; data?: string })[] })[];
   /** the cartridge image as base64; missing in project files from before cartridges, and without one */
-  cart?: { name: string; data: string };
+  cart?: { name: string; data: string; repaired?: string };
   /** an Assembler project's (Project.asm); missing in the others */
   asm?: AsmProjectInfo;
   settings: Partial<Settings>;

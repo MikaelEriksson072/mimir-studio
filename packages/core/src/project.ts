@@ -74,7 +74,7 @@ export function serializeProject(p: Project): SerializedProject {
     ...(p.breakConds && Object.keys(p.breakConds).length ? { breakConds: p.breakConds } : {}),
     ...(p.patches?.length ? { patches: p.patches.map(({ id: _, bytes, old, ...q }) => ({ ...q, bytes: b64enc(bytes), old: b64enc(old) })) } : {}),
     ...(p.userScripts?.length ? { userScripts: p.userScripts.map(({ pads, ...u }) => ({ ...u, pads: pads.map(({ bytes, data, ...d }) => ({ ...d, ...(bytes ? { bytes: b64enc(bytes) } : {}), ...(data ? { data: b64enc(data) } : {}) })) })) } : {}),
-    ...(p.cart ? { cart: { name: p.cart.name, data: b64enc(p.cart.crt) } } : {}),
+    ...(p.cart ? { cart: { name: p.cart.name, data: b64enc(p.cart.crt), ...(p.cart.repaired ? { repaired: p.cart.repaired } : {}) } } : {}),
     ...(p.asm ? { asm: (({ lang, main, args, bookmarks, macros }) => ({ lang, ...(main ? { main } : {}), ...(args ? { args } : {}), ...(bookmarks ? { bookmarks } : {}), ...(macros ? { macros } : {}) }))(asmInfo(p.asm)) } : {}),
     settings: p.settings,
   };
@@ -98,7 +98,7 @@ export function deserializeProject(o: SerializedProject): Project {
     ...(o.breakConds && Object.keys(o.breakConds).length ? { breakConds: o.breakConds } : {}),
     patches: (o.patches || []).map(q => ({ ...q, id: newId(), bytes: b64dec(q.bytes), old: b64dec(q.old) })),
     ...(o.userScripts?.length ? { userScripts: o.userScripts.map(u => ({ ...u, id: u.id || newId(), pads: u.pads.map(({ bytes, data, ...d }) => ({ ...d, ...(bytes != null ? { bytes: b64dec(bytes) } : {}), ...(data != null ? { data: b64dec(data) } : {}) })) })) } : {}),
-    cart: o.cart ? { name: o.cart.name, crt: b64dec(o.cart.data) } : null,
+    cart: o.cart ? { name: o.cart.name, crt: b64dec(o.cart.data), ...(o.cart.repaired ? { repaired: o.cart.repaired } : {}) } : null,
     ...(o.asm ? { asm: asmInfo(o.asm) } : {}),
     settings: Object.assign({}, DEFAULT_SETTINGS, o.settings || {}),
   };

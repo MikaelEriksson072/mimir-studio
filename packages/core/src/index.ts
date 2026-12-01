@@ -33,7 +33,7 @@ export { isVsf, openC64File, parseVsf, patchSnapshot, snapshotConfig, snapshotVi
 export { snapshotVicState, vicFrame, vicScreen, vicState, VIC_BANK, VIC_SCREEN, type VicMode, type VicScreen, type VicSprite, type VicState, type VicWrite, type VicCarry } from './c64/vicscreen';
 export {
   bankFiles, bootBank, cartMode, cartModeName, cartridgeSource, chipAddress, chipFromPrg, chipName, chipTypeName, compareCrt, crtBanks, crtBase, crtMode, crtOffsetText, crtOutputName, crtSourceName, crtTypeName, CRT_TYPES, projectCartMode,
-  cartImageLines, cartLineText, describeCrt, isCrt, makeCrt, openCartridge, parseCrt, rebuildCrt, type CartLine, type CartSourceOptions, type ChipFile, type Crt, type CrtChip,
+  cartImageLines, cartLineText, describeCrt, isCrt, makeCrt, openCartridge, parseCrt, rebuildCrt, repairCrt, type CartLine, type CartSourceOptions, type ChipFile, type Crt, type CrtChip,
 } from './c64/crt';
 export { d64FileName, diskSectors, isDiskImage, looseChains, makeD64, parseD64, pastEndText, petsciiName, readD64File, sectorsOnTrack, writeDiskFile, type D64File, type D64FileType, type D64Image, type LooseChain } from './c64/d64';
 export { nextSides } from './c64/sides';

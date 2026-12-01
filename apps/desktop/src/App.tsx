@@ -695,6 +695,9 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       try { what = `: ${describeCrt(parseCrt(cart.crt, cart.name))}`; } catch { /* the files say enough */ }
       const chips = files.filter(f => f.chip != null);
       toast(`Opened the cartridge ${cart.name}${what}; ${chips.length > 4 ? `${chips.length} chips, every bank in the listing` : chips.map(f => `${f.name} at $${h4(f.load)}`).join(', ')}${add ? ' (a project holds one cartridge, so it is a project of its own)' : ''}${leftNote}`, 'ok');
+      // (an image that was put right as it was opened: what was wrong with its file, and that the project has the
+      // corrected one)
+      if (cart.repaired) toast(cart.repaired, 'warn');
       return;
     }
     // a snapshot is kept with its file: Build & Run restarts it as it was

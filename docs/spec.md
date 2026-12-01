@@ -8185,6 +8185,17 @@ läses med `parseCrt` (`packages/core/src/c64/crt.ts`), VICE:s format:
 - **CHIP-paket:** typ (ROM, RAM, Flash, EEPROM), bank, laddadress och storlek. Ett paket vars data går förbi filens slut
   avvisas med orsaken, som VICE:s `cartconv` gör (*cut short: … says it holds 16384 bytes, but the file ends after 8192*).
   Byte mellan paketen och efter det sista behålls.
+- **En avkortad avbild lagas när den öppnas** (`repairCrt`, i `openCartridge`), när det som finns är ett helt ROM:
+  det sista paketet säger fler byte än filen har, och det som finns är 4 KB eller mer och en tvåpotens. Paketets
+  storlek och längd blir det som finns. En vanlig cartridge (typ 0) i 16K-läge som då inte har något ROM för
+  `$a000–$bfff` får GAME hög: den 8K-cartridge den är, med BASIC kvar, inte 16K-läge med tomt där. Sådana filer finns:
+  ett konverteringsverktyg har skrivit ett 16K-huvud (EXROM och GAME låga, ett CHIP på `$4000` byte) över ett ROM på
+  8 KB, och VICE fäster dem inte (*CART: could not attach*). En fil som är avkortad någon annanstans är skadad och
+  avvisas som förut. `Cartridge.repaired` säger vad som var fel, i en mening, och sparas i projektfilen; avbilden
+  projektet behåller (`Cartridge.crt`) är den lagade, så verifieringen, exporten (`original/` och `out/`), Build &
+  Run och Debug i Mimir går på en avbild VICE tar emot. Fönstret säger det i en varnings-toast när cartridgen öppnas
+  och i en ruta i Explorerns *Cartridge* (*Repaired when it was opened: …*); CLI:t skriver det som `warning:` på
+  stderr.
 
 **Minneskarta.** EXROM och GAME ger läget (`CartMode`, `c64/memconfig.ts`): 8K (ROML på `$8000–$9fff` där BASIC skulle
 synas, alltså med LORAM och HIRAM), 16K (dessutom ROMH på `$a000–$bfff` där HIRAM är satt) och Ultimax (ROML på `$8000`,
@@ -8243,6 +8254,13 @@ ombyggda avbilden i riktiga x64sc, som byter till bank 1 och avslutar med dess f
 via dialogen, verifierar, byter bank och ångrar, exporterar och kör Build & Run med ett program som ersätter VICE.
 Mot användarens arkiv (309 cartridges: normala 8K och 16K, Ultimax, Ocean, Magic Desk, System 3, Dinamic, Fun Play,
 Zaxxon och EasyFlash) verifierades 299 byte för byte; de 10 andra är avkortade filer som `cartconv` också kallar trasiga.
+De tio är alla av samma slag (8 KB ROM under ett 16K-huvud: Pipes, Facemaker, Jukebox, Up for Grabs, Alien Sidestep,
+Bug Crusher, Fraction Fever, Kindercomp, Maze Man och Tyler's Dungeons) och öppnas sedan 2026-12-01 lagade: avbilden
+Mimir behåller är byte för byte den som x64sc 3.10 startar (alla tio visar sin titelskärm), och den startar i Sindris
+C64. Lagningen testas i `crt.test.ts` (lagad avbild lika med den en 8K-cartridge görs som, linjerna kvar när det finns
+ROMH eller egen logik, avvisad när resten inte är ett helt ROM, sparad i projektfilen), mot riktiga VICE i
+`sindri-cart.integration.test.ts` (filen som den var fästs inte, den lagade kör till samma kontrollsumma som i
+Sindri), i CLI:ts test och i e2e *a cartridge image cut short opens repaired*.
 Ett urval av alla typerna, upp till en EasyFlash på 1 MB, byggdes om med KickAss.jar till identiska avbilder.
 
 ### 13.9b Bankerna som adressrum

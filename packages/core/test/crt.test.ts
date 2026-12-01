@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   analyze, areaAt, bankFiles, builtCartridge, cartMode, cartridgeFiles, cartridgeSource, chipAddress, compareCrt, createProject, crtBanks, deserializeProject, describeCrt, expectedCartridge, exportFiles,
-  isCrt, lineText, makeCrt, openCartridge, parseCrt, planPatch, portText, reaches, rebuildCrt, render, serializeProject, spaceRender, spaceView, verify, withPatch, DEFAULT_SETTINGS, fileSpaces, splitProject, type FileInput, type ListingLine, type ProjectInput, type SpaceCache,
+  isCrt, lineText, makeCrt, openCartridge, parseCrt, planPatch, portText, reaches, rebuildCrt, repairCrt, render, serializeProject, spaceRender, spaceView, verify, withPatch, DEFAULT_SETTINGS, fileSpaces, splitProject, type FileInput, type ListingLine, type ProjectInput, type SpaceCache,
 } from '../src';
 import { fromSource } from './helpers/programs';
 
@@ -457,5 +457,79 @@ describe('the cartridge fixture', () => {
     const path = join(__dirname, '../../../fixtures/crt/mimir-demo.crt'), b = demoCartridge();
     if (process.env.WRITE_FIXTURES) writeFileSync(path, b);
     expect(new Uint8Array(readFileSync(path))).toEqual(b);
+  });
+});
+
+describe('an image whose last CHIP packet says more than the file has', () => {
+  /** an 8 KB ROM as a converter wrote it: a header for 16K (EXROM and GAME low), a CHIP of $4000 bytes, and the file
+   *  ends after 8 KB of them (ten of the cartridges in a collection of 198 are like this; VICE does not attach them) */
+  const rom8 = () => { const b = new Uint8Array(0x2000).fill(0xea); b.set([0x09, 0x80, 0x09, 0x80, 0xc3, 0xc2, 0xcd, 0x38, 0x30, 0x4c, 0x09, 0x80]); return b; };
+  const cut16 = () => {
+    const whole = makeCrt({ name: 'CUT', hw: 0, exrom: 0, game: 0, chips: [{ bank: 0, load: 0x8000, bytes: Uint8Array.from([...rom8(), ...new Uint8Array(0x2000)]) }] });
+    return whole.slice(0, whole.length - 0x2000);
+  };
+
+  it('is put right: the packet holds what the file has, and a plain 16K header with no ROM for $a000 is 8K', () => {
+    const b = cut16();
+    expect(() => parseCrt(b, 'cut.crt')).toThrow('cut.crt is cut short: its CHIP packet 0 (bank 0) says it holds 16384 bytes, but the file ends after 8192 of them');
+    const fixed = repairCrt(b, 'cut.crt')!;
+    expect(fixed.bytes.length).toBe(b.length);
+    expect(fixed.note).toBe('cut.crt says its CHIP packet 0 holds 16 KB, but the file ends after 8 KB of them: it is opened with the 8 KB it has, as the 8K cartridge it is (GAME high: the header\'s 16K mode has no ROM for $a000). VICE does not attach the file as it is; the project keeps the corrected image, and the export and Build & Run write it');
+    const c = parseCrt(fixed.bytes, 'cut.crt');
+    expect(c.chips).toHaveLength(1);
+    expect(c.chips[0].data).toEqual(rom8());
+    expect(c.chips[0].length).toBe(0x2010);
+    expect([c.exrom, c.game, c.mode]).toEqual([0, 1, '8k']);
+    // (what was given is not changed, and a repaired image has nothing more to repair)
+    expect(b[0x19]).toBe(0);
+    expect(repairCrt(fixed.bytes)).toBeNull();
+    // it is the image an 8 KB cartridge is made as
+    expect(fixed.bytes).toEqual(makeCrt({ name: 'CUT', hw: 0, exrom: 0, game: 1, chips: [{ bank: 0, load: 0x8000, bytes: rom8() }] }));
+  });
+
+  it('opens repaired, the cartridge saying what was wrong; the project file keeps that', () => {
+    const o = openCartridge('cut.crt', cut16());
+    expect(o.cart.repaired).toContain('it is opened with the 8 KB it has, as the 8K cartridge it is');
+    expect(o.cart.crt).toEqual(repairCrt(cut16())!.bytes);
+    expect(o.files).toHaveLength(1);
+    expect(o.files[0]).toMatchObject({ load: 0x8000, chip: 0 });
+    expect(o.files[0].bytes.length).toBe(0x2000);
+    const p = createProject({ files: o.files, cart: o.cart });
+    expect(cartMode(o.crt, p.files)).toBe('8k');
+    expect(analyze(p).entry).toBe(0x8009);
+    const back = deserializeProject(JSON.parse(JSON.stringify(serializeProject(p))));
+    expect(back.cart?.repaired).toBe(o.cart.repaired);
+    expect(back.cart?.crt).toEqual(o.cart.crt);
+    // an image that is right has nothing said about it
+    const whole = demoCartridge();
+    expect(repairCrt(whole)).toBeNull();
+    expect(openCartridge('demo.crt', whole).cart.repaired).toBeUndefined();
+    expect(serializeProject(createProject({ files: [], cart: openCartridge('demo.crt', whole).cart })).cart).not.toHaveProperty('repaired');
+  });
+
+  it('keeps the lines of a cartridge that has ROM for $a000, or logic of its own', () => {
+    // a 16K cartridge of two chips, the second (ROMH) cut from 8 KB to 4
+    const two = makeCrt({ hw: 0, exrom: 0, game: 0, chips: [{ bank: 0, load: 0x8000, bytes: rom8() }, { bank: 0, load: 0xa000, bytes: new Uint8Array(0x2000).fill(0x60) }] });
+    const a = repairCrt(two.slice(0, two.length - 0x1000))!;
+    expect(a.note).toContain('says its CHIP packet 1 holds 8 KB, but the file ends after 4 KB of them: it is opened with the 4 KB it has. VICE');
+    const ca = parseCrt(a.bytes);
+    expect([ca.exrom, ca.game, ca.chips[1].data.length]).toEqual([0, 0, 0x1000]);
+    // a Magic Desk's last bank
+    const md = makeCrt({ hw: 19, exrom: 0, game: 0, chips: [0, 1].map(bank => ({ bank, load: 0x8000, bytes: rom8() })) });
+    const m = parseCrt(repairCrt(md.slice(0, md.length - 0x1000))!.bytes);
+    expect([m.hw, m.exrom, m.game, m.chips[1].data.length]).toEqual([19, 0, 0, 0x1000]);
+  });
+
+  it('is left refused when what is there is no whole ROM, or nothing', () => {
+    const b = cut16();
+    for (const n of [1, 100, 0x1000 + 1, 0x1800]) {
+      const less = b.slice(0, b.length - n);
+      expect(repairCrt(less)).toBeNull();
+      expect(() => openCartridge('cut.crt', less)).toThrow('cut.crt is cut short');
+    }
+    expect(repairCrt(b.slice(0, 0x50))).toBeNull();
+    expect(repairCrt(new Uint8Array(100))).toBeNull();
+    // (4 KB of the 16 is a whole ROM)
+    expect(parseCrt(repairCrt(b.slice(0, b.length - 0x1000))!.bytes).chips[0].data.length).toBe(0x1000);
   });
 });

@@ -12,7 +12,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { C64, Cart, POWER_ON, type CartImage } from '@mimir/sindri';
-import { makeCrt } from '../src/c64/crt';
+import { makeCrt, parseCrt, repairCrt } from '../src/c64/crt';
 import { findC64Roms, findVice, prepareVice } from '../src/node';
 import { fromSource } from './helpers/programs';
 
@@ -219,11 +219,12 @@ function inSindri(image: CartImage, hang: number): number | null {
 }
 
 /** VICE's exit code with the cartridge in: what the runner wrote to $d7ff */
-async function inVice(image: CartImage): Promise<number | null> {
+// (`image`: the cartridge, or a .crt file's bytes as they are)
+async function inVice(image: CartImage | Uint8Array): Promise<number | null> {
   const dir = await mkdtemp(join(tmpdir(), 'mimir-cart-vice-'));
   try {
     const path = join(dir, 'test.crt');
-    await writeFile(path, makeCrt({ name: 'SINDRI TEST', hw: image.hw, exrom: image.exrom, game: image.game, chips: image.chips.map(c => ({ bank: c.bank, load: c.load, bytes: c.bytes })) }));
+    await writeFile(path, image instanceof Uint8Array ? image : makeCrt({ name: 'SINDRI TEST', hw: image.hw, exrom: image.exrom, game: image.game, chips: image.chips.map(c => ({ bank: c.bank, load: c.load, bytes: c.bytes })) }));
     const args = ['-config', join(dir, 'vice.ini'), '-default', '-console', '-sounddev', 'dummy', '+confirmonexit', '-debugcart', '-warp', '-limitcycles', '30000000'];
     const { argv } = await prepareVice({ args, prgPath: path, cart: true });
     return spawnSync(vice!, argv, { timeout: 120_000, windowsHide: true }).status;
@@ -244,4 +245,19 @@ describe.skipIf(!vice || !roms)(`a cartridge in Sindri's C64, as the real VICE s
       expect(sindri).toBe(real);
     }, 180_000);
   }
+
+  it('an 8 KB ROM under a header for 16 KB: VICE does not attach the file, and runs it once Mimir has repaired it', async () => {
+    const { bytes, hang } = runner([['s', 0x9000], ['s', 0xa000], ['s', 0xe000], ...port(0x36), ['s', 0x9000], ['s', 0xa000]]);
+    // as a converter wrote it: EXROM and GAME low, a CHIP of $4000 bytes, and the file ends after 8 KB of them
+    const whole = makeCrt({ name: 'CUT', hw: 0, exrom: 0, game: 0, chips: [{ bank: 0, load: 0x8000, bytes: Uint8Array.from([...startLo(bytes), ...new Uint8Array(0x2000)]) }] });
+    const cut = whole.slice(0, whole.length - 0x2000), fixed = repairCrt(cut);
+    expect(fixed).not.toBeNull();
+    const c = parseCrt(fixed!.bytes);
+    const sindri = inSindri({ hw: c.hw, exrom: c.exrom, game: c.game, chips: c.chips.map(x => ({ bank: x.bank, load: x.load, bytes: x.data })) }, hang);
+    const asItWas = await inVice(cut), real = await inVice(fixed!.bytes);
+    expect(real, 'VICE ran the runner to its end').not.toBe(1);
+    expect(sindri).toBe(real);
+    // (the file as it was: VICE ends at once, with no checksum of the runner's)
+    expect(asItWas).not.toBe(real);
+  }, 180_000);
 });

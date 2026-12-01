@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { main } from '../src/cli';
@@ -61,6 +61,25 @@ describe('mimir CLI', () => {
     c = capture(dir);
     expect(await main(['analyse', crt, '--bank', '7'], c.io)).toBe(2);
     expect(c.lines).toEqual(['ERR mimir: mimir-demo.crt has no bank 7']);
+  });
+
+  it('opens a cartridge image cut short repaired, and says what was wrong with it', async () => {
+    // an 8 KB ROM under a header for 16 KB: EXROM and GAME low, a CHIP of $4000 bytes, the file ends after 8 KB of them
+    const image = new Uint8Array(0x50 + 0x2000).fill(0xea, 0x50);
+    const text = (at: number, s: string) => { for (let i = 0; i < s.length; i++) image[at + i] = s.charCodeAt(i); };
+    text(0, 'C64 CARTRIDGE   '); image[0x13] = 0x40; image[0x14] = 1;
+    text(0x40, 'CHIP'); image[0x46] = 0x40; image[0x47] = 0x10; image[0x4c] = 0x80; image[0x4e] = 0x40;
+    image.set([0x09, 0x80, 0x09, 0x80, 0xc3, 0xc2, 0xcd, 0x38, 0x30, 0xee, 0x20, 0xd0, 0x4c, 0x09, 0x80], 0x50);
+    writeFileSync(join(dir, 'cut.crt'), image);
+    let c = capture(dir);
+    expect(await main(['verify', 'cut.crt'], c.io)).toBe(0);
+    expect(c.lines[0]).toMatch(/^ERR warning: cut\.crt says its CHIP packet 0 holds 16 KB, but the file ends after 8 KB of them: it is opened with the 8 KB it has, as the 8K cartridge it is/);
+    expect(c.lines.slice(1)).toEqual(['OK   bank00_8000.asm: 8192/8192 bytes identical to bank00_8000.prg (built-in assembler)', 'OK   cut.crt: 8272/8272 bytes identical to cut.crt (the cartridge rebuilt from the chips)']);
+    // the export writes the corrected image: an 8K cartridge (GAME high, a CHIP of $2000 bytes)
+    c = capture(dir);
+    expect(await main(['export', 'cut.crt', '-o', 'cutout'], c.io)).toBe(0);
+    const out = readFileSync(join(dir, 'cutout', 'out', 'cut.crt'));
+    expect([out.length, out[0x19], out[0x46], out[0x47], out[0x4e], out[0x4f]]).toEqual([0x2050, 1, 0x20, 0x10, 0x20, 0x00]);
   });
 
   it('says when a PRG is packed', async () => {

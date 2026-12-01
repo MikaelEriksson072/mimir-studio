@@ -101,6 +101,8 @@ function loadProject(inputs: string[], io: Io, sets: [string, string][], bank?: 
     if (cart) throw new Error(`${basename(path)}: a project holds one cartridge`);
     const o = openCartridge(basename(path), bytes);
     cart = o.cart;
+    // (an image put right as it was opened: what was wrong with its file)
+    if (cart.repaired) io.err(`warning: ${cart.repaired}`);
     if (bank == null) return o.files;
     const chips = bankFiles(o.crt, bank);
     if (!chips.length) throw new Error(`${o.cart.name} has no bank ${bank}`);

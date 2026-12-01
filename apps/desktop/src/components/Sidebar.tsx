@@ -628,6 +628,7 @@ function CartridgeSection({ crt, name, project, onOpenBank, onOneSource }: { crt
       <div className="disk-head mono small" title={`${name}: ${crtTypeName(crt.hw)} (type ${crt.hw}), EXROM ${crt.exrom} GAME ${crt.game}, ${crt.chips.length} CHIP packet${crt.chips.length === 1 ? '' : 's'}`}>
         <Icon name="chip" size={13} /><span className="disk-title">{crt.name ? `"${crt.name}"` : name}</span><span className="muted">{crtTypeName(crt.hw)}</span>
       </div>
+      {project.cart?.repaired && <div className="side-hint cart-repaired" role="note" aria-label="The image was repaired"><Icon name="warn" size={12} /> Repaired when it was opened: {project.cart.repaired}.</div>}
       <div className="disk-list" role="list" aria-label={`Banks of ${name}`}>
         {banks.map(({ bank, chips }) => {
           const on = chips.some(c => open.has(c.index));

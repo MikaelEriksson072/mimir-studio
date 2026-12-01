@@ -249,7 +249,8 @@ export const serializedProjectSchema = z.object({
   // conditions on breakpoints, by address (spec 13.2c)
   breakConds: breakConds.optional(),
   // project files from before cartridges, and those without one, have none
-  cart: z.object({ name: fileName, data: z.string() }).optional(),
+  // (`repaired`: what was wrong with the image as its file had it, when it was put right as it was opened)
+  cart: z.object({ name: fileName, data: z.string(), repaired: z.string().max(2000).optional() }).optional(),
   // an Assembler project's (spec 10.7); the others have none
   asm: asmInfo.optional(),
   settings: settingsSchema.default({}),
@@ -291,7 +292,7 @@ export const projectSchema = z.object({
   accessStops: accessStops.optional(),
   // conditions on breakpoints, by address (spec 13.2c)
   breakConds: breakConds.optional(),
-  cart: z.object({ name: fileName, crt: crtBytes }).nullable().optional(),
+  cart: z.object({ name: fileName, crt: crtBytes, repaired: z.string().max(2000).optional() }).nullable().optional(),
   asm: asmInfo.nullable().optional(),
   settings: settingsSchema,
 });

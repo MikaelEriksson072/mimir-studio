@@ -12348,3 +12348,34 @@ test('a JavaScript script builds and starts: the last build read, Verify and a p
     await expect(toast(page, /^VICE started/)).toBeVisible({ timeout: 120_000 });
   });
 });
+
+test('a cartridge image cut short opens repaired: an 8 KB ROM under a header for 16 KB is the 8K cartridge it is, and the Explorer says what was wrong', async ({ workDir: work, app, page }) => {
+  // as a converter wrote it (ten cartridges of a collection of 198 are like this, and VICE does not attach them): the
+  // header's EXROM and GAME low, a CHIP packet of $4000 bytes, and the file ends after 8 KB of them
+  const rom = new Uint8Array(0x2000).fill(0xea);
+  rom.set([0x09, 0x80, 0x09, 0x80, 0xc3, 0xc2, 0xcd, 0x38, 0x30, 0xee, 0x20, 0xd0, 0x4c, 0x09, 0x80]);
+  const image = new Uint8Array(0x50 + 0x2000);
+  const text = (at: number, s: string) => { for (let i = 0; i < s.length; i++) image[at + i] = s.charCodeAt(i); };
+  text(0, 'C64 CARTRIDGE   '); image[0x13] = 0x40; image[0x14] = 1; text(0x20, 'CUT');
+  text(0x40, 'CHIP'); image[0x46] = 0x40; image[0x47] = 0x10; image[0x4c] = 0x80; image[0x4e] = 0x40;
+  image.set(rom, 0x50);
+  const file = join(work, 'cut.crt');
+  writeFileSync(file, image);
+  await waitForListing(page);
+  await stubDialogs(app, { open: [file] });
+  await fromFileMenu(page, 'Open a cartridge (.crt)…');
+  await expect(toast(page, 'Opened the cartridge cut.crt: Normal cartridge, 8 KB, 8K mode; bank00_8000.prg at $8000')).toBeVisible();
+  await expect(toast(page, /^cut\.crt says its CHIP packet 0 holds 16 KB, but the file ends after 8 KB of them: it is opened with the 8 KB it has, as the 8K cartridge it is/)).toBeVisible();
+  await waitForListing(page);
+  // the Explorer keeps saying it, with the cartridge
+  const note = page.getByRole('note', { name: 'The image was repaired' });
+  await expect(note).toContainText('Repaired when it was opened: cut.crt says its CHIP packet 0 holds 16 KB');
+  await expect(note).toContainText('VICE does not attach the file as it is');
+  if (process.env.MIMIR_E2E_SHOTS) await page.screenshot({ path: join(process.env.MIMIR_E2E_SHOTS, 'cart-repaired.png') });
+  // the listing has the cartridge's start, and the image the project keeps is rebuilt byte for byte
+  await expect(listing(page).locator('.row.k-ins', { has: page.locator('.adr', { hasText: /^8009$/ }) })).toContainText('inc');
+  await page.keyboard.press('F7');
+  await expect(statusBar(page)).toContainText('✓ round-trip verified', { timeout: 90_000 });
+  await page.getByRole('tab', { name: 'Build output' }).click();
+  await expect(page.locator('.build-log')).toContainText('Built-in cartridge OK: cut.crt 8272 / 8272 bytes identical to cut.crt');
+});

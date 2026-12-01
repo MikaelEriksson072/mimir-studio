@@ -107,6 +107,41 @@ export function parseCrt(b: Uint8Array, name = 'cartridge'): Crt {
   };
 }
 
+/**
+ * A cartridge image whose last CHIP packet says it holds more bytes than the file has, put right: the packet's size
+ * and length become what is there, when that is a whole ROM (4 KB or more, a power of two: a file cut off anywhere
+ * else is damaged, and stays refused). Converters have written such files: an 8 KB ROM under a header for 16 KB
+ * (EXROM and GAME low, a CHIP of $4000 bytes), which VICE refuses to attach. A plain cartridge left with no ROM for
+ * $a000-$bfff then gets GAME high: the 8 KB cartridge it is, with BASIC where it belongs, not 16K mode with nothing
+ * there. Null: nothing to repair (an image that is right, one that cannot be put right, or no image at all).
+ * `note`: what was wrong and what was done, in a sentence.
+ */
+export function repairCrt(b: Uint8Array, name = 'The image'): { bytes: Uint8Array; note: string } | null {
+  if (b.length < HEADER || text(b, 0, 16) !== MAGIC) return null;
+  const headerLength = Math.max(HEADER, be32(b, 0x10));
+  const kb = (n: number) => (n % 1024 ? `${n} bytes` : `${n / 1024} KB`);
+  /** a chip before this one is ROMH (it is at $a000 or above, or reaches past it) */
+  let romh = false;
+  for (let p = headerLength, n = 0; p + CHIP_HEADER <= b.length && text(b, p, 4) === 'CHIP'; n++) {
+    const length = be32(b, p + 4), load = be16(b, p + 12), size = be16(b, p + 14), dataOffset = p + CHIP_HEADER, have = b.length - dataOffset;
+    if (dataOffset + size > b.length) {
+      if (have < 0x1000 || (have & (have - 1)) !== 0) return null;
+      const out = b.slice();
+      const w16 = (at: number, v: number) => { out[at] = (v >> 8) & 0xff; out[at + 1] = v & 0xff; };
+      w16(p + 4, (CHIP_HEADER + have) >>> 16); w16(p + 6, (CHIP_HEADER + have) & 0xffff); w16(p + 14, have);
+      const was16k = be16(b, 0x16) === 0 && b[0x18] === 0 && b[0x19] === 0, now8k = was16k && !romh && load < 0xa000 && load + have <= 0xa000;
+      if (now8k) out[0x19] = 1;
+      return {
+        bytes: out,
+        note: `${name} says its CHIP packet ${n} holds ${kb(size)}, but the file ends after ${kb(have)} of them: it is opened with the ${kb(have)} it has${now8k ? ', as the 8K cartridge it is (GAME high: the header\'s 16K mode has no ROM for $a000)' : ''}. VICE does not attach the file as it is; the project keeps the corrected image, and the export and Build & Run write it`,
+      };
+    }
+    if (load >= 0xa000 || load + size > 0xa000) romh = true;
+    p += Math.min(b.length - p, Math.max(length, CHIP_HEADER + size));
+  }
+  return null;
+}
+
 /** The bank the C64 starts in: the first (bank 0 on every cartridge in practice). */
 export const bootBank = (c: Crt): number => Math.min(...c.chips.map(x => x.bank));
 
@@ -162,10 +197,12 @@ export function bankFiles(c: Crt, bank = bootBank(c)): ChipFile[] {
 }
 
 /** A cartridge image opened: the image kept with the project, and every chip as a file, bank by bank (each bank is
- *  a space of its own in the analysis, spec 13.9b) */
+ *  a space of its own in the analysis, spec 13.9b). An image cut short in a way that can be put right is (repairCrt):
+ *  the cartridge then says what was wrong (`cart.repaired`), and its image is the corrected one. */
 export function openCartridge(name: string, bytes: Uint8Array): { cart: Cartridge; crt: Crt; files: ChipFile[] } {
-  const crt = parseCrt(bytes, name);
-  return { cart: { name, crt: bytes.slice() }, crt, files: crtBanks(crt).flatMap(b => bankFiles(crt, b.bank)) };
+  const fixed = repairCrt(bytes, name), image = fixed ? fixed.bytes : bytes.slice();
+  const crt = parseCrt(image, name);
+  return { cart: { name, crt: image, ...(fixed ? { repaired: fixed.note } : {}) }, crt, files: crtBanks(crt).flatMap(b => bankFiles(crt, b.bank)) };
 }
 
 /**
