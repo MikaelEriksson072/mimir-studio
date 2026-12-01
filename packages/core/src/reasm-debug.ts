@@ -12,22 +12,32 @@
  *  - the project's program start (Project.entryPoint, set by hand or by Unpack), with the $01 and the I/O kept with it;
  *  - the SYS of a BASIC line at $0801: RUN typed at READY, stopped where the SYS goes;
  *  - the start the analysis found, else the first file's first byte: SYS and it.
- * A BASIC program with no SYS has no 6510 code to start in, and a cartridge's banks are not run here.
+ * A BASIC program with no SYS has no 6510 code to start in.
+ *
+ * A cartridge project (Project.cart, its chips the files) runs in the whole C64 only, with the cartridge in the
+ * expansion port (Sindri's Cart: the kinds it has, cart.ts) and from the C64's reset: the KERNAL's start-up finds the
+ * cartridge, or an Ultimax cartridge's own reset vector does, and the debugger stands where the first instruction of
+ * its ROM is about to run. The image is the project's with its chips as the files have them now. The banks share
+ * addresses, so the run's places are the listing's: an address in a bank is its bank address (spaces.ts), which
+ * AsmC64.here gives for the CPU's address as memory is mapped. The program's maps (ScriptCheck's mem, written, ops)
+ * are as long as the listing's spaces then, and what ran, the trace and the profile are kept by bank address.
  * ===================================================================== */
-import { vsfMachine, type MachineState, type Roms, type StartIo } from '@mimir/sindri';
+import { Cart, CART_TYPES, vsfMachine, type MachineState, type Roms, type StartIo } from '@mimir/sindri';
 import type { AccessStop, Addr, AnalysisResult, BlockKind, Cartridge, FileInput } from './types';
 import { findBlock } from './analyze/classify';
 import { maskRanges, SCRIPT_LIMIT, ScriptMachine, type ScriptCheck, type StackEntry } from './script';
 import { SCREEN_C64, type ScreenSize } from './script-screen';
-import { AsmC64, type AsmC64Program } from './asm-c64';
+import { AsmC64, type AsmC64Cart, type AsmC64Program } from './asm-c64';
+import { crtTypeName, parseCrt, rebuildCrt, type Crt } from './c64/crt';
+import { fileSpaces, SPACE } from './spaces';
 import { OPC } from './cpu/opcodes';
 import { RunTrace } from './run-trace';
 import { asmProfile, Profile, type ProfileSummary } from './asm-profile';
 import { h4 } from './util/hex';
 
-/** how a debugged program starts: RUN typed at READY (its BASIC line's SYS), SYS and its start typed, or a snapshot's
- *  machine gone on with */
-export type ReasmStart = 'run' | 'sys' | 'snapshot';
+/** how a debugged program starts: RUN typed at READY (its BASIC line's SYS), SYS and its start typed, a snapshot's
+ *  machine gone on with, or the C64's reset with the project's cartridge in its port */
+export type ReasmStart = 'run' | 'sys' | 'snapshot' | 'reset';
 
 /** The re-assembler's program as a debugger's run takes it. */
 export interface ReasmDebugProgram extends AsmC64Program {
@@ -41,6 +51,9 @@ export interface ReasmDebugProgram extends AsmC64Program {
   io: StartIo | null;
   /** the snapshot's machine to go on from (its PC is `entry`); null: the program starts from READY */
   resume: MachineState | null;
+  /** a cartridge project's cartridge, for the whole C64's expansion port (`files` are then the files that are not
+   *  chips, `entry` where the cartridge is read to start: the machine finds the real one); null: none */
+  cart: AsmC64Cart | null;
 }
 
 /** what of a project says where its program starts */
@@ -53,7 +66,7 @@ export interface ReasmDebugProject { entryPoint?: Addr | null; entryPort?: numbe
  */
 export function reasmDebugProgram(A: Pick<AnalysisResult, 'insLen' | 'basics' | 'entry'> & { files: readonly FileInput[] }, project: ReasmDebugProject,
   o: { from?: Addr | null; labels?: ReadonlyMap<Addr, string> } = {}): ReasmDebugProgram | { problem: string } {
-  if (project.cart || A.files.some(f => f.chip != null)) return { problem: 'A cartridge\'s banks are not debugged in Mimir: Build & Run (F5) starts the cartridge in VICE, Shift+F5 in a debugger' };
+  if (A.files.some(f => f.chip != null)) return project.cart ? cartProgram(A, project.cart, o) : { problem: 'The project\'s files are chips of a cartridge, but it has no cartridge image to run them in' };
   if (!A.files.length) return { problem: 'There is no program to debug: open a PRG or a snapshot first' };
   const mem = new Uint8Array(0x10000), written = new Uint8Array(0x10000);
   const files = A.files.map(f => ({ load: f.load, bytes: f.bytes }));
@@ -90,7 +103,62 @@ export function reasmDebugProgram(A: Pick<AnalysisResult, 'insLen' | 'basics' | 
     ok: true, problems: [], entry, code, bytes, place: 'own', prints: [],
     mem, written, lines: new Int32Array(0x10000), starts: ops, ops, labels, uses: [], access: [], actions: [],
   };
-  return { ok: true, entry, entryFrom: start === 'run' ? 'basic' : 'label', start, asm: { prg: null, written }, check, files, port, io, resume };
+  return { ok: true, entry, entryFrom: start === 'run' ? 'basic' : 'label', start, asm: { prg: null, written }, check, files, port, io, resume, cart: null };
+}
+
+/** A cartridge project's program: the cartridge for the C64's port, and the listing's maps by bank address. */
+function cartProgram(A: Pick<AnalysisResult, 'insLen'> & { files: readonly FileInput[] }, cart: Cartridge,
+  o: { from?: Addr | null; labels?: ReadonlyMap<Addr, string> }): ReasmDebugProgram | { problem: string } {
+  if (o.from != null) return { problem: 'A cartridge starts from the C64\'s reset, not at an address: Run to here (Alt+F8) starts it and runs on to the instruction' };
+  let crt: Crt, image: Crt;
+  try {
+    crt = parseCrt(cart.crt, cart.name);
+    // the image with the project's chips as they are now (the patches that are on)
+    image = parseCrt(rebuildCrt(crt, new Map(A.files.flatMap(f => (f.chip != null ? [[f.chip, f.bytes] as [number, Uint8Array]] : [])))).crt, cart.name);
+  } catch (e) { return { problem: `The cartridge image cannot be read: ${e instanceof Error ? e.message : String(e)}` }; }
+  if (!CART_TYPES.has(crt.hw)) return { problem: `Mimir's C64 has no cartridge of this kind (${crtTypeName(crt.hw)}): Build & Run (F5) starts the cartridge in VICE, Shift+F5 in a debugger` };
+  const layout = fileSpaces({ files: A.files, cart });
+  const size = Math.max(SPACE, A.insLen.length);
+  const mem = new Uint8Array(size), written = new Uint8Array(size), ram = new Uint8Array(SPACE);
+  const files: { load: Addr; bytes: Uint8Array }[] = [];
+  const bases = new Map<number, { lo: Addr; hi: Addr }>();
+  A.files.forEach((f, i) => {
+    const off = (layout?.spaces[i] ?? 0) * SPACE, n = Math.max(0, Math.min(f.bytes.length, SPACE - f.load));
+    if (off + f.load + n > size) return;
+    mem.set(f.bytes.subarray(0, n), off + f.load); written.fill(1, off + f.load, off + f.load + n);
+    const chip = f.chip != null ? crt.chips[f.chip] : undefined;
+    // (a file that is no chip is in RAM as the C64 is powered on)
+    if (!chip) { files.push({ load: f.load, bytes: f.bytes }); ram.fill(1, f.load, f.load + n); return; }
+    const key = Cart.bankOf(crt.hw, chip.bank), b = bases.get(key) ?? { lo: -1, hi: -1 };
+    // a chip from $8000 is ROML, and past its first 8 KB ROMH too; one at $a000 (or $e000, where an Ultimax
+    // cartridge's boot bank has it) is ROMH
+    if (f.load < 0xa000) { b.lo = off + 0x8000; if (f.load + n > 0xa000) b.hi = off + 0xa000; }
+    else b.hi = off + (f.load >= 0xe000 ? 0xe000 : 0xa000);
+    bases.set(key, b);
+  });
+  // (an Ocean cartridge shows a bank's one chip as ROML and as ROMH)
+  if (crt.hw === 5) for (const b of bases.values()) { if (b.hi < 0) b.hi = b.lo; if (b.lo < 0) b.lo = b.hi; }
+  // where the cartridge is read to start (for the program's entry: the machine runs from reset and finds it): an
+  // Ultimax cartridge's reset vector, else CBM80's start vector at $8000
+  const boot = bases.get(Cart.bankOf(crt.hw, Math.min(...crt.chips.map(c => c.bank))));
+  const inBoot = (a: Addr): Addr => (a >= 0x8000 && a < 0xa000 && boot && boot.lo >= 0 ? boot.lo + (a & 0x1fff) : a >= 0xa000 && a < 0xc000 && boot && boot.hi >= 0 ? boot.hi + (a & 0x1fff) : a >= 0xe000 && boot && boot.hi >= 0 ? boot.hi + (a & 0x1fff) : a);
+  const word = (at: Addr) => mem[at] | (mem[at + 1] << 8);
+  let entry: Addr = boot && boot.lo >= 0 ? boot.lo : boot && boot.hi >= 0 ? boot.hi : 0x8000;
+  if (boot && boot.hi >= 0 && (boot.hi & 0xffff) === 0xe000 && written[boot.hi + 0x1ffc]) entry = inBoot(word(boot.hi + 0x1ffc));
+  else if (boot && boot.lo >= 0 && [0xc3, 0xc2, 0xcd, 0x38, 0x30].every((v, k) => mem[boot.lo + 4 + k] === v)) entry = inBoot(word(boot.lo));
+  const ops = new Uint8Array(size);
+  for (let a = 0; a < size; a++) if (written[a] && A.insLen[a]) ops[a] = 1;
+  const code = maskRanges(written, 0, size), bytes = code.reduce((n, r) => n + r.end - r.start, 0);
+  const labels = new Map<Addr, string>();
+  for (const [a, n] of o.labels ?? []) if (a >= 0 && a < size && written[a]) labels.set(a, n);
+  const check: ScriptCheck = {
+    ok: true, problems: [], entry, code, bytes, place: 'own', prints: [],
+    mem, written, lines: new Int32Array(size), starts: ops, ops, labels, uses: [], access: [], actions: [],
+  };
+  return {
+    ok: true, entry, entryFrom: 'label', start: 'reset', asm: { prg: null, written }, check, files, port: null, io: null, resume: null,
+    cart: { image: { hw: image.hw, exrom: image.exrom, game: image.game, chips: image.chips.map(c => ({ bank: c.bank, load: c.load, bytes: c.data })) }, bases, ram },
+  };
 }
 
 /**
@@ -98,6 +166,7 @@ export function reasmDebugProgram(A: Pick<AnalysisResult, 'insLen' | 'basics' | 
  * every code sees. A snapshot's run starts with the registers it was saved with.
  */
 export function reasmMachine(p: ReasmDebugProgram, screen: Partial<ScreenSize> = SCREEN_C64, limit = SCRIPT_LIMIT): ScriptMachine {
+  if (p.cart) throw new Error('A cartridge runs in the whole C64: memory only has no expansion port, and no reset to start the cartridge from.');
   if (!p.check.written[p.entry]) throw new Error(`The run starts at $${h4(p.entry)}, which is not in the program's bytes (${p.entry >= 0xe000 ? 'the KERNAL' : p.entry >= 0xa000 && p.entry < 0xc000 ? 'BASIC' : 'not opened'}): memory only has no ROMs, run it in the whole C64.`);
   const m = new ScriptMachine({ files: [], names: new Map() }, { source: '', pads: [] }, p.check, limit, screen);
   for (let a = 0; a < 0x10000; a++) if (m.mine[a]) m.mine[a] = 2;
@@ -112,9 +181,9 @@ export function reasmMachine(p: ReasmDebugProgram, screen: Partial<ScreenSize> =
  *  instruction; a snapshot's goes on from its machine. `disk`: the disk in drive 8 (the ROMs must have the 1541's). */
 // (`tape`: a .tap in the datasette with PLAY down, wound to `at`: a program that goes on loading from tape finds it)
 export function reasmC64(p: ReasmDebugProgram, o: { roms: Roms; disk?: Uint8Array | null; tape?: { tap: Uint8Array; at?: number } | null }): AsmC64 {
-  const m = new AsmC64(p, { roms: o.roms, disk: o.disk ?? null, tape: o.tape ?? null, also: p.files, port: p.port, io: p.io, resume: p.resume });
-  // (from its first instruction: the start from READY ran before this)
-  m.cover = new Uint16Array(0x10000);
+  const m = new AsmC64(p, { roms: o.roms, disk: o.disk ?? null, tape: o.tape ?? null, also: p.files, port: p.port, io: p.io, resume: p.resume, cart: p.cart });
+  // (from its first instruction: the start from READY ran before this; a cartridge's banks by bank address)
+  m.cover = new Uint16Array(p.check.written.length);
   m.trace = new RunTrace();
   return m;
 }
@@ -123,14 +192,16 @@ export function reasmC64(p: ReasmDebugProgram, o: { roms: Roms; disk?: Uint8Arra
  * Where a run whose program counter is outside the program's instructions (the KERNAL's CHROUT, BASIC, code it copied
  * elsewhere) is in them: the innermost JSR of the program whose routine is running, or the instruction an interrupt
  * came before (the whole C64). From the stack's return addresses, a JSR's checked to be one. Null: none of them.
+ * `at` is the listing's address (in a cartridge's bank, the bank address as memory is mapped now: m.here).
  */
-export function reasmCallSite(p: Pick<ReasmDebugProgram, 'check'>, m: { stack(): StackEntry[]; peek(a: Addr): number }): { at: Addr; by: 'jsr' | 'interrupt' } | null {
+export function reasmCallSite(p: Pick<ReasmDebugProgram, 'check'>, m: { stack(): StackEntry[]; peek(a: Addr): number; here?(a: Addr): Addr }): { at: Addr; by: 'jsr' | 'interrupt' } | null {
   const stack = m.stack();
   for (let i = stack.length - 1; i >= 0; i--) {
     const r = stack[i].ret;
     if (!r || r.by === 'start') continue;
-    const by = r.by === 'interrupt' ? 'interrupt' : 'jsr', at = by === 'jsr' ? (r.to - 3) & 0xffff : r.to & 0xffff;
-    if (by === 'jsr' && m.peek(at) !== 0x20) continue;
+    const by = r.by === 'interrupt' ? 'interrupt' : 'jsr', cpu = by === 'jsr' ? (r.to - 3) & 0xffff : r.to & 0xffff;
+    if (by === 'jsr' && m.peek(cpu) !== 0x20) continue;
+    const at = m.here ? m.here(cpu) : cpu;
     if (p.check.written[at]) return { at, by };
   }
   return null;
@@ -221,37 +292,39 @@ const RAN_MIN = 8;
  * bytes that the listing has as an instruction is nothing new; one in a code block at another place than the listing's
  * instructions (a BIT that skips, code that overlaps) is left alone; code where a relocated block runs is the listing's.
  */
-export function reasmRunFindings(p: Pick<ReasmDebugProgram, 'check'>, cover: Uint16Array, mem: Uint8Array,
+export function reasmRunFindings(p: Pick<ReasmDebugProgram, 'check'> & { cart?: AsmC64Cart | null }, cover: Uint16Array, mem: Uint8Array,
   A: Pick<AnalysisResult, 'insLen' | 'blocks' | 'relocs'>): RunFinding[] {
-  const { written, mem: loaded } = p.check;
+  const { written, mem: loaded } = p.check, size = cover.length;
   // each byte of an instruction that ran: 1 the files' own where the listing has no instruction, 2 not the files'
-  const cls = new Uint8Array(0x10000);
-  for (let a = 0; a < 0x10000; a++) {
+  // (a cartridge's banks by bank address: an instruction ends in its own 64 KB)
+  const cls = new Uint8Array(size);
+  for (let a = 0; a < size; a++) {
     const c = cover[a];
     if (!c) continue;
-    const op = c & 0xff, end = Math.min(0x10000, a + OPC[op].len);
+    const op = c & 0xff, end = Math.min((Math.floor(a / SPACE) + 1) * SPACE, a + OPC[op].len);
     if (written[a] && loaded[a] === op) {
       if (A.insLen[a]) continue;
       const b = findBlock(A.blocks, a);
       if (!b || b.type === 'code') continue;
       cls.fill(1, a, end);
-    } else if (!A.relocs.some(x => a >= x.to && a < x.to + (x.end - x.start))) {
+    } else if (!A.relocs.some(x => { const to = a < SPACE ? x.to % SPACE : x.to; return a >= to && a < to + (x.end - x.start); })) {
       for (let k = a; k < end; k++) if (cls[k] !== 1) cls[k] = 2;
     }
   }
   const out: RunFinding[] = [];
-  for (let a = 0; a < 0x10000; a++) {
+  for (let a = 0; a < size; a++) {
     const k = cls[a];
     if (!k) continue;
     const start = a;
     // (a run of code in data ends with its block: the next block has its own type)
-    const stop = k === 1 ? findBlock(A.blocks, start)?.end ?? 0x10000 : 0x10000;
+    const stop = k === 1 ? findBlock(A.blocks, start)?.end ?? size : size;
     while (a < stop && cls[a] === k) a++;
     const end = a; a--;
     if (k === 1) { out.push({ kind: 'code', start, end, type: findBlock(A.blocks, start)!.type }); continue; }
     if (end - start < RAN_MIN) continue;
     const from = findBytes(loaded, written, mem, start, end);
-    out.push(from != null ? { kind: 'copied', start, end, from } : { kind: 'written', start, end, over: !!written[start] });
+    // (in a cartridge project the RAM the files have is the files that are not chips: a bank's ROM is over it)
+    out.push(from != null ? { kind: 'copied', start, end, from } : { kind: 'written', start, end, over: !!(p.cart ? p.cart.ram?.[start] : written[start]) });
   }
   return out;
 }
@@ -259,7 +332,7 @@ export function reasmRunFindings(p: Pick<ReasmDebugProgram, 'check'>, cover: Uin
 /** where the files have the bytes `mem` has at start..end (somewhere else than there), or null */
 function findBytes(loaded: Uint8Array, written: Uint8Array, mem: Uint8Array, start: Addr, end: Addr): Addr | null {
   const n = end - start, first = mem[start];
-  for (let a = 0; a + n <= 0x10000; a++) {
+  for (let a = 0; a + n <= loaded.length; a++) {
     if (loaded[a] !== first || !written[a] || a === start) continue;
     let k = 1;
     while (k < n && written[a + k] && loaded[a + k] === mem[start + k]) k++;
@@ -299,7 +372,7 @@ export function writtenAround(wrote: (a: Addr) => boolean, at: Addr, gap = 4): {
 export const PROFILE_LISTING = 'listing';
 /** an instruction's address as the profile's line number, and back (a line number is 1 or more) */
 export const profileLineOf = (a: Addr): number => a + 1;
-export const profileAddrOf = (line: number): Addr => (line - 1) & 0xffff;
+export const profileAddrOf = (line: number): Addr => Math.max(0, line - 1);
 
 /**
  * The profile of a debugger's run of the re-assembler's program (the machines' `profile`), summed up as the
@@ -309,9 +382,9 @@ export const profileAddrOf = (line: number): Addr => (line - 1) & 0xffff;
  * summary's totals only.
  */
 export function reasmProfile(p: Pick<ReasmDebugProgram, 'check'>, profile: Profile, routines: ReadonlyMap<Addr, string>): ProfileSummary {
-  const { written } = p.check, fileOf = new Uint16Array(0x10000), lines = new Int32Array(0x10000);
-  for (let a = 0; a < 0x10000; a++) if (written[a]) { fileOf[a] = 1; lines[a] = profileLineOf(a); }
+  const { written } = p.check, size = written.length, fileOf = new Uint16Array(size), lines = new Int32Array(size);
+  for (let a = 0; a < size; a++) if (written[a]) { fileOf[a] = 1; lines[a] = profileLineOf(a); }
   const labels = new Map<Addr, string>();
-  for (const [a, n] of routines) if (a >= 0 && a < 0x10000 && written[a]) labels.set(a, n);
+  for (const [a, n] of routines) if (a >= 0 && a < size && written[a]) labels.set(a, n);
   return asmProfile({ files: [PROFILE_LISTING], fileOf, asm: { written, lines }, check: { labels } }, profile);
 }

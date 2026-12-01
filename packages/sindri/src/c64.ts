@@ -10,10 +10,13 @@
 import { Cpu, type Bus } from './cpu.ts';
 import { DRIVE_RATIO, type Drive } from './drive.ts';
 import type { Datasette } from './tape.ts';
+import type { Cart } from './cart.ts';
 import { CYCLES, OPCODES } from './opcodes.ts';
 
 /** what a 256-byte page reads from */
 export const RAM = 0, ZP = 1, BASIC = 2, KERNAL = 3, CHAR = 4, IO = 5;
+/** with a cartridge in the expansion port (cart.ts): its ROML and ROMH, and in Ultimax mode what nothing drives */
+export const ROML = 6, ROMH = 7, OPEN = 8;
 
 /** layer tags: written while the C64 started, and the bytes of the loaded file */
 export const BOOT = -2, LOADED = -1;
@@ -639,6 +642,11 @@ export class C64 implements Bus {
   private driveStart = 0;
   /** the datasette with its tape, PLAY held down: its pulses reach CIA1's FLAG line while the motor runs */
   tape: Datasette | null = null;
+  /** the cartridge in the expansion port (attachCart): its lines say what the PLA shows, its ROM is read at ROML and
+   *  ROMH, its logic sees the I/O at $de00-$dfff. It is not part of the state save() keeps. */
+  cart: Cart | null = null;
+  /** Ultimax mode (GAME low, EXROM high): only RAM $0000-$0fff, ROML, the I/O and ROMH are there */
+  private ultimax = false;
   /** told of each write to the VIC's registers (`reg` $00-$3f) and of each to CIA 2's port A or its direction
    *  (`reg` VIC_BANK_REG, `value` the VIC's bank 0-3), with the cycle it is made in and the CPU's PC after it (the
    *  next instruction's): a picture drawn cycle by cycle (Mimir's C64 screen) plays them back */
@@ -768,12 +776,47 @@ export class C64 implements Bus {
     const map = this.map;
     map.fill(RAM);
     map[0] = ZP;
-    const basic = (m & 3) === 3 ? BASIC : RAM;
+    const c = this.cart;
+    if (c) c.changed = false;
+    this.ultimax = !!c && c.exrom === 1 && c.game === 0;
+    if (this.ultimax) {
+      // Ultimax: whatever $01 says, RAM to $0fff, ROML at $8000, the I/O at $d000 and ROMH at $e000; nothing else
+      for (let p = 0x10; p < 0x100; p++) map[p] = OPEN;
+      for (let p = 0x80; p < 0xa0; p++) map[p] = ROML;
+      for (let p = 0xd0; p < 0xe0; p++) map[p] = IO;
+      for (let p = 0xe0; p < 0x100; p++) map[p] = ROMH;
+      return;
+    }
+    // 16 KB (GAME and EXROM low): ROMH in BASIC's place while HIRAM is set, and with it no character ROM unless
+    // HIRAM is; 8 KB (EXROM low) and 16 KB: ROML at $8000 while LORAM and HIRAM are both set
+    const k16 = !!c && c.exrom === 0 && c.game === 0, k8 = !!c && c.exrom === 0;
+    const basic = k16 ? (m & 2 ? ROMH : RAM) : (m & 3) === 3 ? BASIC : RAM;
     for (let p = 0xa0; p < 0xc0; p++) map[p] = basic;
-    const d = (m & 3) === 0 ? RAM : m & 4 ? IO : CHAR;
+    const d = (m & 3) === 0 || (k16 && !(m & 2) && !(m & 4)) ? RAM : m & 4 ? IO : CHAR;
     for (let p = 0xd0; p < 0xe0; p++) map[p] = d;
     const kernal = m & 2 ? KERNAL : RAM;
     for (let p = 0xe0; p < 0x100; p++) map[p] = kernal;
+    if (k8 && (m & 3) === 3) for (let p = 0x80; p < 0xa0; p++) map[p] = ROML;
+  }
+
+  /** Put a cartridge in the expansion port (null: take it out); the memory map follows its lines from now on. */
+  attachCart(c: Cart | null): void {
+    this.cart = c;
+    this.updateMap();
+  }
+
+  /**
+   * The C64 switched on, or its reset line pulled: the processor port all inputs (every ROM in view), the cartridge as
+   * it starts, the CPU at the reset vector as the map now has it (the KERNAL's, or an Ultimax cartridge's own in
+   * ROMH). RAM stays as it is.
+   */
+  reset(): void {
+    this.ddr = 0; this.port = 0;
+    this.cart?.reset();
+    this.updateMap();
+    const c = this.cpu;
+    c.s = 0xfd; c.p = 0x24;
+    c.pc = this.peekWord(0xfffc);
   }
 
   /** the processor port as read at $01: pull-ups on bits 0-2, the cassette buttons on bit 4 (0 with PLAY held down on
@@ -822,6 +865,9 @@ export class C64 implements Bus {
       case BASIC: return this.basic[a - 0xa000];
       case KERNAL: return this.kernal[a - 0xe000];
       case CHAR: return this.chargen[a - 0xd000];
+      case ROML: return this.cart!.readLo(a);
+      case ROMH: return this.cart!.readHi(a);
+      case OPEN: return 0xff;
       default: return this.readIo(a, cycle);
     }
   }
@@ -832,12 +878,18 @@ export class C64 implements Bus {
       case BASIC: return this.basic[a - 0xa000];
       case KERNAL: return this.kernal[a - 0xe000];
       case CHAR: return this.chargen[a - 0xd000];
+      case ROML: return this.cart!.readLo(a);
+      case ROMH: return this.cart!.readHi(a);
+      case OPEN: return 0xff;
       default: return this.readIo(a, cycle);
     }
   }
 
   write(a: number, v: number): void {
-    if (this.map[a >> 8] === IO) { this.writeIo(a, v); return; }
+    const kind = this.map[a >> 8];
+    if (kind === IO) { this.writeIo(a, v); return; }
+    // (Ultimax: a write to a cartridge's ROM or to where nothing is goes nowhere; else RAM is under every ROM)
+    if (kind >= ROML && this.ultimax) return;
     if (a < 2) this.writePort(a, v);
     if (a >= 0x400 && this.wtime[a] < this.freshMark) {
       if (a - this.lastFresh === 1 || this.lastFresh - a === 1) this.fresh++;
@@ -875,6 +927,9 @@ export class C64 implements Bus {
       case KERNAL: return this.kernal[a - 0xe000];
       case CHAR: return this.chargen[a - 0xd000];
       case IO: return a >= 0xd800 && a < 0xdc00 ? this.color[a & 0x3ff] : 0;
+      case ROML: return this.cart!.readLo(a);
+      case ROMH: return this.cart!.readHi(a);
+      case OPEN: return 0xff;
       default: return a > 1 ? this.ram[a] : a === 0 ? this.ddr : this.readPort();
     }
   }
@@ -896,7 +951,12 @@ export class C64 implements Bus {
       if (this.drive && (a & 0x0d) === 0) this.syncDrive(this.cycles + at);
       return this.cia2.read(a & 0x0f, at);
     }
-    return 0;
+    // the expansion port's I/O: the cartridge's logic (a read can choose a bank)
+    const c = this.cart;
+    if (!c) return 0;
+    const v = c.readIo(a);
+    if (c.changed) this.updateMap();
+    return v;
   }
 
   private writeIo(a: number, v: number): void {
@@ -932,6 +992,11 @@ export class C64 implements Bus {
       this.timerStart(this.cia2);
       if (serial) this.serialOut();
       if ((a & 0x0d) === 0) this.onVicWrite?.(VIC_BANK_REG, this.vicBank, this.writeCycle(a), this.cpu.pc);
+    }
+    else if (this.cart) {
+      // the expansion port's I/O: the cartridge's bank and lines
+      this.cart.writeIo(a, v);
+      if (this.cart.changed) this.updateMap();
     }
   }
 

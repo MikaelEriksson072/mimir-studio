@@ -13,7 +13,7 @@
  * what they do in VICE; the keys pressed go into the keyboard matrix (c64Key says where a key of the PC's keyboard is
  * on the C64's).
  * ===================================================================== */
-import { applyIo, Datasette, driveWith, readyC64, tapPulses, VIC_BANK_REG, type C64, type Cpu, type MachineState, type Roms, type StartIo } from '@mimir/sindri';
+import { applyIo, C64, Cart, Datasette, driveWith, POWER_ON, readyC64, ROMH, ROML, tapPulses, VIC_BANK_REG, type CartImage, type Cpu, type MachineState, type Roms, type StartIo } from '@mimir/sindri';
 import type { Addr } from './types';
 import type { AsmCheck } from './asm-project';
 import type { AssembleResult } from './types';
@@ -32,6 +32,18 @@ export const LINE_CYCLES = 63;
 export const FRAME_CYCLES = PAL_LINES * LINE_CYCLES;
 /** the C64's time the start may take (RUN typed at READY, BASIC running the line and its SYS) */
 const START_CYCLES = 3 * PAL_CLOCK;
+/** over an address: it is in a bank of the cartridge that the listing does not have (AsmC64.here) */
+export const NOWHERE = 0x1000_0000;
+
+/** A cartridge for the whole C64's expansion port (the re-assembler's cartridge project, reasm-debug.ts): its image,
+ *  and where the listing has each bank's ROM, by the bank's number in Sindri's cartridge (Cart.bankOf of the image's):
+ *  the listing's address of ROML's first byte and of ROMH's (-1: the listing has no such ROM in the bank; a bank it
+ *  has none of is missing). `ram`: the bytes of RAM that are the program's own (files that are not chips). */
+export interface AsmC64Cart {
+  image: CartImage;
+  bases: ReadonlyMap<number, { lo: Addr; hi: Addr }>;
+  ram?: Uint8Array | null;
+}
 
 /** What a run in the whole C64 needs: VICE's ROMs (with the 1541's DOS ROM for a disk), and a disk for drive 8. The
  *  re-assembler's program (reasm-debug.ts) has more: `also`, the files it has besides the PRG (each put in RAM where
@@ -46,6 +58,9 @@ export interface AsmC64Options {
   /** a tape (.tap) for the datasette, PLAY held down, wound to pulse `at` (missing: its start): a program that goes
    *  on loading from tape finds it there. It is put in as the program is about to run its first instruction. */
   tape?: { tap: Uint8Array; at?: number } | null;
+  /** a cartridge in the expansion port: the C64 is powered on with it and started from its reset (nothing is typed),
+   *  and stands where the first instruction of the cartridge's ROM is about to run */
+  cart?: AsmC64Cart | null;
 }
 
 /** What a run in the whole C64 takes of a program: its PRG, the bytes that are its own, where it starts and how (RUN
@@ -97,7 +112,7 @@ export class AsmC64 {
   /** each interrupt taken since the program started, on the raster (Raster time, asm-raster.ts) */
   readonly raster: RasterLog;
   /** where the time goes since the program started (or Reset): the cycles at each address (Profile, asm-profile.ts) */
-  readonly profile = new Profile();
+  readonly profile: Profile;
   /** what ran in RAM (the re-assembler's debugger, reasm-debug.ts): at each address an instruction started at, its
    *  opcode with $100 over it (0: none ran there); null: not kept. What ran in a ROM or the I/O is not counted. */
   cover: Uint16Array | null = null;
@@ -106,11 +121,29 @@ export class AsmC64 {
   trace: RunTrace | null = null;
   /** the bytes the program's sources write: an instruction there (RAM, not a ROM over it) is the program's own */
   private readonly written: Uint8Array;
+  /** the cartridge in the expansion port (null: none), where the listing has its banks, and the RAM that is the
+   *  program's own beside it */
+  readonly cart: Cart | null = null;
+  private readonly bases: ReadonlyMap<number, { lo: Addr; hi: Addr }> | null = null;
+  private readonly ramOwn: Uint8Array | null = null;
+  /** where the listing has the instruction run last (`at`, or its bank address in a cartridge's bank: here()) */
+  atHere: Addr;
 
   constructor(c: AsmC64Program, o: AsmC64Options) {
     if (!c.ok || c.entry == null) throw new Error('The program does not assemble in Mimir, so it cannot run in the C64.');
-    const m = readyC64(o.roms);
+    let m: C64 | null;
+    if (o.cart) {
+      // a C64 powered on with the cartridge in its port: its reset runs the KERNAL's start-up, which finds the
+      // cartridge (CBM80 at $8004), or the cartridge's own reset vector does (Ultimax)
+      m = new C64(o.roms);
+      m.ram.set(POWER_ON);
+      this.cart = new Cart(o.cart.image);
+      this.bases = o.cart.bases; this.ramOwn = o.cart.ram ?? new Uint8Array(0x10000);
+      m.attachCart(this.cart);
+      m.reset();
+    } else m = readyC64(o.roms);
     if (!m) throw new Error('The C64 did not start with these ROMs: a run in the whole C64 needs the ROM files of VICE (Settings → Toolchain).');
+    this.profile = new Profile(c.asm.written.length);
     if (o.disk) {
       if (!o.roms.drive) throw new Error('The ROMs have no 1541 DOS ROM, so the disk cannot be used: it is with VICE (Settings → Toolchain).');
       m.attachDrive(driveWith(o.roms.drive, o.disk));
@@ -143,7 +176,26 @@ export class AsmC64 {
       this.startS = -8;
       // (the count from 1: a byte never written has 0)
       m.icount++;
-      this.c0 = m.cycles; this.i0 = m.icount; this.at = this.cpu.pc;
+      this.c0 = m.cycles; this.i0 = m.icount; this.at = this.atHere = this.cpu.pc;
+      this.w0 = this.wmark = m.icount;
+      this.putTape(o);
+      return;
+    }
+    // a cartridge: from the reset on to the first instruction of its ROM
+    if (this.cart) {
+      this.typed = '';
+      this.startS = -8;
+      m.icount++;
+      this.c0 = m.cycles; this.i0 = m.icount; this.at = this.atHere = this.cpu.pc;
+      const inCart = () => { const k = m.map[this.cpu.pc >> 8]; return k === ROML || k === ROMH; };
+      while (!inCart()) {
+        if (m.cycles - this.c0 > START_CYCLES) throw new Error(`The cartridge did not start: ${START_CYCLES / PAL_CLOCK} seconds of the C64's time after its reset the CPU had not run an instruction of the cartridge's ROM (it was at $${h4(this.cpu.pc)}). The KERNAL starts a cartridge that has CBM80 at $8004, an Ultimax cartridge has the reset vector itself.`);
+        if (!this.step()) throw new Error(`The C64 jammed at $${h4(this.at)} before the cartridge started.`);
+      }
+      this.frames.clear(); this.ints.clear();
+      this.c0 = m.cycles; this.i0 = m.icount;
+      this.raster = new RasterLog(m.cycles, m.vic.line, m.vic.lineCycle);
+      this.profile.reset();
       this.w0 = this.wmark = m.icount;
       this.putTape(o);
       return;
@@ -155,7 +207,7 @@ export class AsmC64 {
     const keys = [...`${this.typed}\r`].map(ch => (ch === '\r' ? 0x0d : ch.charCodeAt(0)));
     m.ram.set(keys, 0x0277); m.ram[0xc6] = keys.length;
     m.icount++;
-    this.c0 = m.cycles; this.i0 = m.icount; this.at = this.cpu.pc;
+    this.c0 = m.cycles; this.i0 = m.icount; this.at = this.atHere = this.cpu.pc;
     while (this.cpu.pc !== c.entry) {
       if (m.cycles - this.c0 > START_CYCLES) throw new Error(`The program did not start: ${this.typed} was typed at READY, and after ${START_CYCLES / PAL_CLOCK} seconds of the C64's time it had not got to $${h4(c.entry)} (it was at $${h4(this.cpu.pc)}).`);
       if (!this.step()) throw new Error(`The C64 jammed at $${h4(this.at)} before the program started.`);
@@ -212,9 +264,32 @@ export class AsmC64 {
   /** where the code at `pc` is: the program's own (RAM its sources write), the KERNAL's or BASIC's ROM, other RAM */
   private whereAt(pc: Addr): ProfileWhere {
     const a = pc & 0xffff, k = this.m.map[a >> 8];
-    // (Sindri's memory map: 0 RAM, 1 the zero page, 2 BASIC, 3 KERNAL, 4 the character ROM, 5 I/O)
-    if (k <= 1) return this.written[a] ? 'own' : 'other';
+    // (Sindri's memory map: 0 RAM, 1 the zero page, 2 BASIC, 3 KERNAL, 4 the character ROM, 5 I/O, 6 and 7 a
+    // cartridge's ROML and ROMH)
+    if (k <= 1) return (this.ramOwn ?? this.written)[a] ? 'own' : 'other';
+    if (k === ROML || k === ROMH) return this.written[this.here(a)] ? 'own' : 'other';
     return k === 3 ? 'kernal' : k === 2 ? 'basic' : 'other';
+  }
+
+  /**
+   * Where the listing has the CPU's address `a` as memory is mapped now (the PC when not given): the address itself,
+   * or, with a cartridge's ROM there, the bank address the listing has that byte of the bank shown at (a bank is a
+   * space of the listing: spaces.ts). A bank the listing does not have gives the address with NOWHERE over it.
+   */
+  here(a: Addr = this.cpu.pc): Addr {
+    const c = this.cart;
+    if (!c) return a;
+    const k = this.m.map[a >> 8];
+    if (k !== ROML && k !== ROMH) return a;
+    const b = this.bases!.get(c.bank), base = b ? (k === ROML ? b.lo : b.hi) : -1;
+    return base < 0 ? NOWHERE + a : base + (a & 0x1fff);
+  }
+
+  /** the listing's space of the bank the cartridge shows now (0: its first bank, no cartridge, or a bank the listing
+   *  does not have) */
+  get space(): number {
+    const b = this.cart ? this.bases!.get(this.cart.bank) : undefined;
+    return b ? Math.floor(Math.max(b.lo, b.hi, 0) / 0x10000) : 0;
   }
 
   /** instructions and cycles since the program started */
@@ -227,20 +302,23 @@ export class AsmC64 {
   step(): boolean {
     if (this.end) return false;
     const m = this.m, cpu = this.cpu, s0 = cpu.s, iWas = cpu.i, c0 = m.cycles;
-    this.at = cpu.pc;
-    if (this.trace) { const pc = cpu.pc; this.trace.add(pc, m.peek(pc), m.peek((pc + 1) & 0xffff), m.peek((pc + 2) & 0xffff), cpu); }
+    // (where the instruction is, as memory is mapped before it runs: it may change the map, or a cartridge's bank)
+    const pc = cpu.pc, at = this.cart ? this.here(pc) : pc, where = this.whereAt(pc), k0 = m.map[pc >> 8];
+    this.at = pc; this.atHere = at;
+    if (this.trace) this.trace.add(at, m.peek(pc), m.peek((pc + 1) & 0xffff), m.peek((pc + 2) & 0xffff), cpu);
     m.dmaWait();
     const n = cpu.step();
     m.icount++;
     if (cpu.jammed) { this.end = 'jam'; return false; }
     m.advance(n);
-    const op = cpu.lastOp, r = this.raster, where = this.whereAt(this.at);
-    if (this.cover && m.map[this.at >> 8] <= 1) this.cover[this.at] = 0x100 | op;
+    const op = cpu.lastOp, r = this.raster;
+    // (what ran: in RAM by its address, in a cartridge's ROM that the listing has by its bank address)
+    if (this.cover) { if (k0 <= 1) this.cover[pc] = 0x100 | op; else if ((k0 === ROML || k0 === ROMH) && where === 'own') this.cover[at] = 0x100 | op; }
     // (the profile: the instruction's cycles, with those the VIC held it up; raster time: one run in an interrupt, the
     // interrupts taken and returned from)
-    this.profile.add(this.at, m.cycles - c0, where);
-    if (r.busy) r.ran(this.at, where === 'own', m.cycles);
-    if (op === 0x20) { this.pushed(s0, 2); this.frames.set(s0, true); this.profile.call(cpu.pc); }
+    this.profile.add(at, m.cycles - c0, where);
+    if (r.busy) r.ran(at, where === 'own', m.cycles);
+    if (op === 0x20) { this.pushed(s0, 2); this.frames.set(s0, true); this.profile.call(this.here()); }
     else if (op === 0x60) this.frames.delete(cpu.s);
     else if (op === 0x40) { this.ints.delete(cpu.s); r.returned(cpu.s, m.cycles); }
     if (m.irqDue() && !(op === 0x40 ? cpu.i : iWas)) {
@@ -248,15 +326,15 @@ export class AsmC64 {
       this.pushed(s, 3); this.ints.add(s); m.advance(m.takeIrq());
       this.trace?.mark(1);
       // (its 7 cycles to the routine it goes to)
-      this.profile.add(cpu.pc, m.cycles - t, this.whereAt(cpu.pc), false);
-      r.taken('irq', source, cpu.pc, s, m.cycles, asked, source === 'raster' ? m.vic.compare : null);
+      this.profile.add(this.here(), m.cycles - t, this.whereAt(cpu.pc), false);
+      r.taken('irq', source, this.here(), s, m.cycles, asked, source === 'raster' ? m.vic.compare : null);
     }
     if (m.nmiDue()) {
       const asked = m.nmiSince, s = cpu.s, t = m.cycles;
       this.pushed(s, 3); this.ints.add(s); m.advance(m.takeNmi());
       this.trace?.mark(2);
-      this.profile.add(cpu.pc, m.cycles - t, this.whereAt(cpu.pc), false);
-      r.taken('nmi', 'cia2', cpu.pc, s, m.cycles, asked, null);
+      this.profile.add(this.here(), m.cycles - t, this.whereAt(cpu.pc), false);
+      r.taken('nmi', 'cia2', this.here(), s, m.cycles, asked, null);
     }
     this.tick();
     return true;
@@ -342,6 +420,12 @@ export class AsmC64 {
   poke(a: Addr, v: number): void { this.m.write(a & 0xffff, v & 0xff); }
   /** a byte as the CPU sees it now (the ROMs and the I/O where they are banked in) */
   peek(a: Addr): number { return this.m.peek(a & 0xffff); }
+  /** the 64 KB as the CPU sees them now: the RAM, with a cartridge's ROM where it is mapped (the bank it shows) */
+  memory(): Uint8Array {
+    const m = this.m, mem = m.ram.slice();
+    if (this.cart) for (let p = 0x80; p < 0x100; p++) { const k = m.map[p]; if (k === ROML || k === ROMH) for (let a = p << 8, e = a + 0x100; a < e; a++) mem[a] = m.peek(a); }
+    return mem;
+  }
   /** the program's line at an address (the debugger names lines by file itself: asmLineAt) */
   lineAt(pc: Addr = this.cpu.pc): number | null { return this.check.lines[pc & 0xffff] || null; }
   callLine(): number | null { return null; }

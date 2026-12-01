@@ -164,11 +164,12 @@ export function readyConds(conds: Readonly<Record<number, BreakCond>> | undefine
 /**
  * The run is at the breakpoint `c` is on: whether it stops there. Its expression must hold (one that could not be read
  * holds), and of the times it does, `hits` counts this one and every `every`-th stops. A breakpoint with no condition
- * (`c` undefined) is counted and stops.
+ * (`c` undefined) is counted and stops. `at`: the breakpoint's address the times are counted by (the listing's, where
+ * it is not the PC: a bank of a cartridge).
  */
-export function condStops(c: ReadyCond | undefined, ctx: CondContext, hits: Map<Addr, number>): boolean {
+export function condStops(c: ReadyCond | undefined, ctx: CondContext, hits: Map<Addr, number>, at: Addr = ctx.pc): boolean {
   if (c?.fn && !c.fn(ctx)) return false;
-  const n = (hits.get(ctx.pc) ?? 0) + 1;
-  hits.set(ctx.pc, n);
+  const n = (hits.get(at) ?? 0) + 1;
+  hits.set(at, n);
   return !c || c.every <= 1 || n % c.every === 0;
 }

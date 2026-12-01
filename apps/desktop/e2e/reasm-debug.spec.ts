@@ -594,3 +594,143 @@ test('a joystick and a tape in the debugger\'s whole C64: the arrow keys and Rig
     await expect(panel).toBeHidden();
   });
 });
+
+/** A Magic Desk cartridge of three banks of 8 KB. Bank 0 is started by the KERNAL (CBM80): it copies a routine to
+ *  $0340 that shows bank 2, calls that bank's routine at $8003, shows bank 0 again and comes back to count the border
+ *    8009 sei / 800a ldx #$ff / 800c txs / 800d ldx #13 / 800f lda $801d,x / 8012 sta $0340,x / 8015 dex / 8016 bpl $800f
+ *    8018 lda #2 / 801a jmp $0340
+ *    801d sta $de00 / 8020 jsr $8003 / 8023 lda #0 / 8025 sta $de00 / 8028 jmp $802b   (the routine copied)
+ *    802b inc $d020 / 802e jmp $802e
+ *  Banks 1 and 2: three bytes of data, then 8003 lda #mark / 8005 sta $0401 / 8008 rts */
+const cartridge = (): Uint8Array => {
+  const bank0 = [0x09, 0x80, 0x09, 0x80, 0xc3, 0xc2, 0xcd, 0x38, 0x30,
+    0x78, 0xa2, 0xff, 0x9a, 0xa2, 0x0d, 0xbd, 0x1d, 0x80, 0x9d, 0x40, 0x03, 0xca, 0x10, 0xf7, 0xa9, 0x02, 0x4c, 0x40, 0x03,
+    0x8d, 0x00, 0xde, 0x20, 0x03, 0x80, 0xa9, 0x00, 0x8d, 0x00, 0xde, 0x4c, 0x2b, 0x80,
+    0xee, 0x20, 0xd0, 0x4c, 0x2e, 0x80];
+  const other = (mark: number) => [0x01, 0x01, 0x01, 0xa9, mark, 0x8d, 0x01, 0x04, 0x60];
+  const banks = [bank0, other(0x11), other(0x22)];
+  const out = new Uint8Array(0x40 + banks.length * (0x10 + 0x2000)).fill(0xff);
+  const text = (at: number, s: string) => { for (let i = 0; i < s.length; i++) out[at + i] = s.charCodeAt(i); };
+  out.fill(0, 0, 0x40);
+  // the header: the signature, its length, version 1.0, hardware type 19 (Magic Desk), EXROM low and GAME high (8K)
+  text(0, 'C64 CARTRIDGE   '); out[0x13] = 0x40; out[0x14] = 1; out[0x17] = 19; out[0x18] = 0; out[0x19] = 1; text(0x20, 'BANKS');
+  banks.forEach((b, i) => {
+    const p = 0x40 + i * 0x2010;
+    out.fill(0, p, p + 0x10);
+    // a CHIP packet: its length, a ROM, the bank, loaded at $8000, 8 KB
+    text(p, 'CHIP'); out[p + 6] = 0x20; out[p + 7] = 0x10; out[p + 11] = i; out[p + 12] = 0x80; out[p + 14] = 0x20;
+    out.set(b, p + 0x10);
+  });
+  return out;
+};
+
+test('a cartridge debugged in Mimir: the whole C64 from its reset with the cartridge in its port, the listing at the bank the code runs in, a breakpoint in another bank', async ({ app, page, workDir }) => {
+  const file = join(workDir, 'banks.crt');
+  writeFileSync(file, cartridge());
+  await waitForListing(page);
+  await stubDialogs(app, { open: [file] });
+  await fromFileMenu(page, 'Open a cartridge (.crt)…');
+  await expect(toast(page, /^Opened the cartridge banks\.crt: Magic Desk/)).toBeVisible();
+  await waitForListing(page);
+  const panel = page.getByRole('complementary', { name: 'Debugger' });
+  const bar = page.getByRole('group', { name: 'Debugging' });
+  const status = panel.getByRole('status');
+  const tab = page.getByRole('tab', { name: /^Debugger/ });
+
+  await test.step('Debug: the C64 starts from its reset and stands at the cartridge\'s first instruction, in bank 0', async () => {
+    // (what Debug runs in is not asked for: a cartridge runs in the whole C64)
+    await page.getByRole('button', { name: 'What Debug runs in' }).click();
+    await expect(page.getByRole('menu')).toContainText('A cartridge runs in the whole C64, from its reset');
+    await expect(page.getByRole('menuitemcheckbox', { name: /memory only/ })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await page.getByRole('group', { name: 'Debug in Mimir' }).getByRole('button', { name: /^Debug/ }).click();
+    await expect(bar).toContainText('the whole C64 from its reset, the cartridge in its expansion port', { timeout: 30_000 });
+    await expect(pcAdr(page)).toContainText('8009');
+    await expect(status).toContainText('0:$8009');
+    await expect(status).toContainText('the cartridge shows bank 0, 8K mode');
+    await page.keyboard.press('F8');
+    await expect(pcAdr(page)).toContainText('800a');
+    await shot(page, 'reasm-cart-1-start');
+  });
+
+  await test.step('Continue, then Pause: it ran through the routine in RAM and bank 2, and what ran that the listing has as data is a finding at its bank address', async () => {
+    await page.keyboard.press('Control+Enter');
+    await expect(bar.getByRole('button', { name: 'Pause' })).toBeVisible();
+    await page.waitForTimeout(400);
+    await bar.getByRole('button', { name: 'Pause' }).click();
+    // (it hangs in bank 0's last jump, which nothing in the listing's code goes to: only the copy in RAM does)
+    await expect(status).toContainText('802e');
+    await expect(status).toContainText('the cartridge shows bank 0');
+    await bar.getByRole('button', { name: '3 findings' }).click();
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    const rows = page.getByRole('table', { name: 'Findings of the debugger\'s run' }).locator('tbody tr');
+    await expect(rows).toHaveCount(3);
+    await expect(rows.nth(0)).toContainText('$0340–$034d');
+    await expect(rows.nth(0)).toContainText('Code the program copied there: the bytes the file has at 0:$801d–$802a');
+    await expect(rows.nth(1)).toContainText('0:$802b–$8030');
+    await expect(rows.nth(2)).toContainText('2:$8003–$8008');
+    await expect(rows.nth(2)).toContainText('Code: the listing has it as');
+    await shot(page, 'reasm-cart-2-findings');
+    // marked as code, bank 2's routine is instructions in the listing, at its bank address
+    await rows.nth(2).getByRole('button', { name: 'Mark as code' }).click();
+    await expect(rows).toHaveCount(2);
+    await rows.nth(1).getByRole('button', { name: 'Mark as code' }).click();
+    await expect(rows).toHaveCount(1);
+    await page.keyboard.press('Control+Shift+F5');
+    await expect(bar).toBeHidden();
+  });
+
+  await test.step('a breakpoint in bank 2 stops the next Debug there: the listing is at the bank\'s line, the panel says which bank is shown', async () => {
+    await goTo(page, '2:8003');
+    await expect(listing(page).locator('.row.cur')).toContainText('lda');
+    await page.keyboard.press('F8');
+    await page.keyboard.press('Control+F5');
+    await expect(pcAdr(page)).toContainText('8009', { timeout: 30_000 });
+    await expect(panel.getByRole('table', { name: 'Breakpoints' })).toContainText('2:$8003');
+    await page.keyboard.press('Control+Enter');
+    await expect(status).toContainText('the cartridge shows bank 2, 8K mode');
+    await expect(status).toContainText('2:$8003');
+    await expect(pcRow(page)).toContainText('lda');
+    await expect(pcRow(page)).toHaveClass(/at-pc-bp/);
+    // (the next instructions are the bank's own: its lda, not bank 0's bytes at the address)
+    await expect(panel).toContainText('lda #$22');
+    await shot(page, 'reasm-cart-3-bank2');
+    // the trace has the instructions at their places: the copy in RAM that called, then bank 2's
+    await page.keyboard.press('F8');
+    await expect(status).toContainText('2:$8005');
+    await tab.click();
+    await page.getByRole('tab', { name: /^Trace/ }).click();
+    const trace = page.getByRole('table', { name: 'Trace of the run' });
+    await expect(trace.locator('tr', { hasText: '2:$8003' })).toContainText('lda #$22');
+    await expect(trace.locator('tr', { hasText: '$0343' })).toContainText('jsr');
+    await shot(page, 'reasm-cart-4-trace');
+    // Memory has what the CPU sees: bank 2's ROM at $8000, the routine copied to $0340
+    await page.getByRole('tab', { name: 'Memory' }).click();
+    await expect(page.locator('.gfxv-live')).toContainText('the cartridge\'s ROM where it is mapped');
+    await shot(page, 'reasm-cart-5-memory');
+    // the source tab shows bank 2's source, the line of the instruction that runs next marked in it
+    await page.getByRole('tab', { name: /bank0\d.*\.asm/ }).click();
+    const code = page.locator('.source .mon-host');
+    await expect(code.locator('.scr-pc-line')).toHaveCount(1);
+    await expect.poll(() => code.evaluate(el => {
+      const mark = el.querySelector<HTMLElement>('.scr-pc-line')?.parentElement;
+      const line = mark && [...el.querySelectorAll<HTMLElement>('.view-line')].find(l => l.style.top === mark.style.top);
+      return (line?.textContent ?? '').trim();
+    })).toMatch(/^sta\sSCREEN_RAM\+1/);
+    await shot(page, 'reasm-cart-6-source');
+    await page.getByRole('tab', { name: 'Listing' }).click();
+    // out of the bank's routine: back in the copy in RAM, which the listing does not have
+    await page.keyboard.press('Shift+F6');
+    await expect(status).toContainText('$0346');
+  });
+
+  await test.step('Run to the cursor goes to an instruction of a bank: bank 0\'s, marked as code from the run', async () => {
+    await goTo(page, '0:802b');
+    await expect(listing(page).locator('.row.cur')).toContainText('inc');
+    await page.keyboard.press('Alt+F8');
+    await expect(pcAdr(page)).toContainText('802b');
+    await expect(status).toContainText('the cartridge shows bank 0');
+    await page.keyboard.press('Control+Shift+F5');
+    await expect(bar).toBeHidden();
+  });
+});

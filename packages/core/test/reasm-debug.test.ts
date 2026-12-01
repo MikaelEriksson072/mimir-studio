@@ -56,7 +56,8 @@ describe('the re-assembler\'s program for a debugger', () => {
 
   it('says why a program cannot be debugged', () => {
     expect(programOf([COUNT], {}, { from: 0x4000 })).toEqual({ problem: expect.stringContaining('$4000 is not in the program\'s bytes') });
-    expect(programOf([COUNT], { cart: { name: 'x.crt', crt: new Uint8Array(0) } })).toEqual({ problem: expect.stringContaining('cartridge') });
+    // (a chip of a cartridge whose image cannot be read; a cartridge project is in reasm-debug-cart.test.ts)
+    expect(programOf([{ ...COUNT, chip: 0 }], { cart: { name: 'x.crt', crt: new Uint8Array(0) } })).toEqual({ problem: expect.stringContaining('The cartridge image cannot be read') });
     const basic = fromSource('basic.prg', '.pc = $0801\n.byte $0b, $08, $0a, $00, $99, $22, $48, $49, $22, $00, $00, $00\n');
     expect(programOf([basic])).toEqual({ problem: expect.stringContaining('BASIC with no SYS') });
   });

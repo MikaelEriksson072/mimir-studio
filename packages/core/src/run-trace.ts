@@ -15,14 +15,15 @@ export const TRACE_SIZE = 1024;
 export interface TraceEntry { n: number; pc: Addr; op: number; b1: number; b2: number; a: number; x: number; y: number; s: number; p: number; irq: 0 | 1 | 2 }
 
 export class RunTrace {
-  private readonly pcs: Uint16Array;
+  /** (wider than the CPU's addresses: an instruction in a cartridge's bank is where the listing has it, a bank address) */
+  private readonly pcs: Uint32Array;
   private readonly bytes: Uint8Array;
   /** how many instructions were added in all (the trace has the last `size` of them) */
   count = 0;
   private pending: 0 | 1 | 2 = 0;
 
   constructor(readonly size = TRACE_SIZE) {
-    this.pcs = new Uint16Array(size);
+    this.pcs = new Uint32Array(size);
     // (per instruction: op, b1, b2, a, x, y, s, p, irq)
     this.bytes = new Uint8Array(size * 9);
   }

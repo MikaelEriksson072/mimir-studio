@@ -15,26 +15,35 @@ export type ProfileWhere = 'own' | 'kernal' | 'basic' | 'other';
 
 export class Profile {
   /** the cycles of the program's own instructions at each address, and how many times each ran */
-  readonly cycles = new Float64Array(0x10000);
-  readonly runs = new Uint32Array(0x10000);
+  readonly cycles: Float64Array;
+  readonly runs: Uint32Array;
   /** the JSRs to each address (from any code) */
-  readonly calls = new Uint32Array(0x10000);
+  readonly calls: Uint32Array;
+  /** addresses are counted as they are given, not as the CPU's 16 bits: a cartridge's banks, each where the listing
+   *  has it (a bank address) */
+  private readonly wide: boolean;
   /** the cycles outside the program's own code: the KERNAL's ROM, BASIC's, other code */
   kernal = 0; basic = 0; other = 0;
   /** all the cycles counted */
   total = 0;
 
+  /** `size`: how many addresses are counted (more than the CPU's 64 KB: a cartridge's banks, by bank address) */
+  constructor(size = 0x10000) {
+    this.cycles = new Float64Array(size); this.runs = new Uint32Array(size); this.calls = new Uint32Array(size);
+    this.wide = size > 0x10000;
+  }
+
   /** an instruction at `pc` ran for `cycles` (`ran` false: the cycles of an interrupt taken, given to its first one) */
   add(pc: Addr, cycles: number, where: ProfileWhere, ran = true): void {
     this.total += cycles;
-    if (where === 'own') { const a = pc & 0xffff; this.cycles[a] += cycles; if (ran) this.runs[a]++; }
+    if (where === 'own') { const a = this.wide ? pc : pc & 0xffff; this.cycles[a] += cycles; if (ran) this.runs[a]++; }
     else if (where === 'kernal') this.kernal += cycles;
     else if (where === 'basic') this.basic += cycles;
     else this.other += cycles;
   }
 
   /** a JSR to `target` */
-  call(target: Addr): void { this.calls[target & 0xffff]++; }
+  call(target: Addr): void { const a = this.wide ? target : target & 0xffff; if (a < this.calls.length) this.calls[a]++; }
 
   /** counting starts again (Reset) */
   reset(): void {
@@ -78,7 +87,7 @@ export function asmProfile(c: ProfiledProgram, p: Profile): ProfileSummary {
   const lines: ProfileLine[] = [];
   let own = 0;
   // the program's labels in order (a routine runs from one to the next)
-  const labels = [...c.check.labels].filter(([a]) => a >= 0 && a < 0x10000 && c.asm.written[a]).sort((x, y) => x[0] - y[0]);
+  const labels = [...c.check.labels].filter(([a]) => a >= 0 && a < c.asm.written.length && c.asm.written[a]).sort((x, y) => x[0] - y[0]);
   const routineAt = (a: Addr): number => {
     let lo = 0, hi = labels.length - 1, k = -1;
     while (lo <= hi) { const mid = (lo + hi) >> 1; if (labels[mid][0] <= a) { k = mid; lo = mid + 1; } else hi = mid - 1; }
@@ -86,7 +95,7 @@ export function asmProfile(c: ProfiledProgram, p: Profile): ProfileSummary {
   };
   const routines = new Map<number, ProfileRoutine>();
   const where = (a: Addr) => { const f = c.fileOf[a], l = c.asm.lines[a]; return f && l ? { file: c.files[f - 1], line: l } : null; };
-  for (let a = 0; a < 0x10000; a++) {
+  for (let a = 0; a < p.cycles.length; a++) {
     const cy = p.cycles[a];
     if (!cy && !p.runs[a]) continue;
     own += cy;

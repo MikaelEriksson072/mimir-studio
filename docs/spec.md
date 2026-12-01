@@ -5547,8 +5547,38 @@ som är på ligger i deras byte), var och en där den laddas.
 4. BASIC-radens `SYS` på `$0801`: `RUN` skrivs vid READY.
 5. Den start analysen hittade, annars första filens första byte: `SYS` och den.
 
-Ett BASIC-program utan `SYS` har ingen 6510-kod att starta i, och en cartridges banker körs inte här: en toast säger
-det (Build & Run startar cartridgen i VICE).
+Ett BASIC-program utan `SYS` har ingen 6510-kod att starta i: en toast säger det.
+
+**Cartridgeprojekt** (13.9b) körs alltid i hela C64:an, med cartridgen i expansionsporten och från C64:ans reset
+(`ReasmStart` `reset`, inget skrivs vid READY): KERNAL:ns start hittar cartridgen (`CBM80` på `$8004`), eller så
+har en Ultimax-cartridge själv resetvektorn, och debuggern står där den första instruktionen i cartridgens ROM ska
+köras. Avbilden är projektets, med chipen som filerna har dem nu (patchar som är på). Valet *Debug runs in* visas
+inte för en cartridge, och *Debug from here* finns inte (den startar från reset): *Run to here* (`Alt+F8`) startar
+och kör fram till instruktionen.
+
+- **Sindris cartridge** (`packages/sindri/src/cart.ts`, `C64.attachCart`): ROM i banker om 8 KB (ROML, ROMH),
+  linjerna EXROM och GAME som PLA:n mappar efter (`C64.updateMap`: 8K, 16K, Ultimax med öppet minne utanför), och
+  cartridgens egen logik på `$de00`–`$dfff`. Typerna: 0 (vanlig 8K, 16K, Ultimax), 5 Ocean, 7 Fun Play, 8 Super
+  Games, 15 C64 Games System, 17 Dinamic, 19 Magic Desk och 32 EasyFlash (dess flash är läsbar men skrivs inte). Var
+  och en är mätt mot VICE 3.10 (`sindri-cart.integration.test.ts`: en testcartridge läser genom en lista av bank-
+  och lägesbyten, och kontrollsumman är VICE:s avslutningskod och Sindris). Andra typer (Action Replay, Final
+  Cartridge …) körs inte: en toast säger vilken typ det är, och Build & Run startar cartridgen i VICE.
+- **Bankerna delar adresser**, så körningens platser är listningens: en instruktion i en bank står på sin
+  bankadress (`AsmC64.here`: CPU:ns adress som minnet är mappat nu → rymd × `$10000` + adress; `placeOf` i
+  fönstret). Brytpunkter, *Run to here*, raden som markeras i listningen och källfliken, trace, profil, raster time
+  och det körningen visar (*Debug run*) går alla på bankadressen, så en brytpunkt på `2:$8003` stoppar bara när
+  bank 2 visas. Programmets kartor (`ScriptCheck`: `mem`, `written`, `ops`) är då lika långa som listningens
+  rymder, liksom `cover` och `Profile`. Rader visar bankadresser som `2:$8003`.
+- **Panelen** säger vilken bank cartridgen visar och vilket läge linjerna ger (*the cartridge shows bank 2, 8K
+  mode*), och läser nästa instruktioner med den bankens namn. Kod i en bank som projektet inte har filer för sägs
+  vara det. *Set the PC here* flyttar bara PC till en instruktion i banken som visas nu.
+- **Memory och Graphics** visar de 64 KB CPU:n ser: RAM, och cartridgens ROM där det är mappat (`AsmC64.memory`); med
+  flera banker bankens ROM som vyn står i, och i vyn med alla banker maskinens minne där ingen bank har ROM.
+- Kod en cartridge kopierar till RAM och kör där hittas som annars (*Code the program copied there*, med var
+  banken har byten), och det som körs i en bank där listningen har data kan märkas som kod. Ett block som en annan
+  bank än den första har relokerat till RAM visas på sin plats när den banken visas.
+- Inte byggt: stopp på minnesåtkomst i en viss bank (ett stopp gäller CPU:ns adress, vilken bank som än visas),
+  och VIC:en ser inte cartridgens ROM i Ultimax-läge.
 
 **Raden över listningen** (också över Memory och Graphics medan det debuggas):
 
@@ -5746,9 +5776,12 @@ avbrottsmärke, minne skrivet för hand, överlämningen till kopierad och till 
 var n:te gång, en körning som stannar först när villkoret gäller) och e2e
 `reasm-debug.spec.ts`.
 
-Inte byggt: värme i listningen från profilen, och cartridges. Sindris C64 har ingen cartridge i sin minneskarta
-(inga GAME- och EXROM-linjer, ingen ROML/ROMH, inga bankregister på `$de00`), så en cartridge vägras med en förklaring
-och startas i VICE med Build & Run.
+Cartridges testas i `reasm-debug-cart.test.ts` (programmet av ett cartridgeprojekt, starten från reset, en banks kod
+på sin bankadress i det som körde, trace, profil och fynd, en Ultimax-cartridge, en bank listningen inte har),
+`sindri-cart.integration.test.ts` (varje cartridgetyp mot riktiga VICE) och e2e *a cartridge debugged in Mimir*.
+
+Inte byggt: värme i listningen från profilen, och de cartridgetyper Sindris C64 inte har (frysarna och andra med egen
+logik: de vägras med en förklaring och startas i VICE med Build & Run).
 
 ### 13.3 VICE binary monitor (M3)
 
