@@ -81,8 +81,8 @@ describe('a cartridge project for the debugger', () => {
   it('says why it cannot be debugged: from an address, a kind of cartridge Mimir\'s C64 does not have, memory only', () => {
     const { A, p } = cartProject(MAGIC);
     expect(reasmDebugProgram(A, { cart: p.cart }, { from: 0x8009 })).toEqual({ problem: expect.stringContaining('starts from the C64\'s reset') });
-    const other = cartProject(makeCrt({ hw: 1, exrom: 0, game: 0, chips: [{ bank: 0, load: 0x8000, bytes: BANK0 }] }));
-    expect(other.program).toEqual({ problem: expect.stringContaining('no cartridge of this kind (Action Replay') });
+    const other = cartProject(makeCrt({ hw: 2, exrom: 0, game: 0, chips: [{ bank: 0, load: 0x8000, bytes: BANK0 }] }));
+    expect(other.program).toEqual({ problem: expect.stringContaining('no cartridge of this kind (KCS Power Cartridge') });
     expect(() => reasmMachine(ok(cartProject(MAGIC).program))).toThrow(/whole C64/);
     expect(reasmDebugProgram(A, {})).toEqual({ problem: expect.stringContaining('no cartridge image') });
   });
@@ -163,5 +163,50 @@ describe.skipIf(!roms)('a cartridge debugged in the whole C64', () => {
     m2.poke(0xde00, 1);
     expect(m2.here(0x8003)).toBe(NOWHERE + 0x8003);
     expect(m2.space).toBe(0);
+  });
+});
+
+describe.skipIf(!roms)('a freezer debugged in the whole C64', () => {
+  it('the freeze button: the cartridge takes the machine as the CPU takes the NMI, its routine where the listing has the bank', () => {
+    // an Action Replay: bank 0 starts (CBM80) and counts a byte of the screen; its NMI routine, at $e300 in Ultimax
+    // mode (the bank's $8300), ends the freeze
+    const b0 = chip(`.pc = $8000
+        .word start, start
+        .byte $c3, $c2, $cd, $38, $30
+start:  sei
+loop:   inc $0400
+        jmp loop
+`);
+    b0.set(fromSource('nmi.prg', `.pc = $e300
+        lda #$40
+        sta $de00
+`).bytes, 0x300);
+    b0.set([0x00, 0xe3], 0x1ffa);
+    const { program } = cartProject(makeCrt({ hw: 1, exrom: 0, game: 1, chips: [0, 1, 2, 3].map(bank => ({ bank, load: 0x8000, bytes: bank ? bankN(bank) : b0 })) }));
+    const p = ok(program), m = reasmC64(p, { roms: roms! });
+    expect(m.cpu.pc).toBe(0x8009);
+    expect(m.canFreeze).toBe(true);
+    m.runUntil(null, 10);
+    expect(m.freeze()).toBe(true);
+    // (the NMI is taken after the instruction it is in)
+    m.step();
+    expect(m.cpu.pc).toBe(0xe300);
+    expect(m.here()).toBe(0x8300);
+    expect([m.cart!.frozen, m.cart!.ramAtLo, m.cart!.exrom, m.cart!.game]).toEqual([true, true, 1, 0]);
+    expect(m.stack().some(e => e.ret?.by === 'interrupt')).toBe(true);
+    // its RAM is at $8000 now: what would run there is no chip's
+    expect(m.here(0x8009)).toBe(NOWHERE + 0x8009);
+    expect(m.freeze()).toBe(false);
+    // what ran in the bank at $e300 is kept where the listing has it
+    m.step();
+    expect(m.cover![0x8300]).toBe(0x1a9);
+    // sta $de00: the freeze ends, an 8 KB cartridge again
+    m.step();
+    expect([m.cart!.frozen, m.cart!.ramAtLo, m.here(0x8009), m.canFreeze]).toEqual([false, false, 0x8009, true]);
+  });
+
+  it('a plain cartridge has no freeze button', () => {
+    const m = reasmC64(ok(cartProject(MAGIC).program), { roms: roms! });
+    expect([m.canFreeze, m.freeze()]).toEqual([false, false]);
   });
 });

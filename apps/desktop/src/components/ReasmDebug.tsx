@@ -167,6 +167,10 @@ export interface ReasmDebugger {
   setPcAt: (a: Addr) => void;
   poke: (a: Addr, bytes: readonly number[]) => void;
   step: () => void; over: () => void; out: () => void; loop: () => void; cont: () => void; pause: () => void;
+  /** the cartridge in the whole C64's port has a freeze button that works now, and the button pressed: the CPU takes
+   *  its NMI after the instruction it is in, and the cartridge has the machine from there */
+  canFreeze: boolean;
+  freeze: () => void;
   /** stop debugging where it is (`quiet`: nothing is said, the program in the window is another now) */
   stop: (quiet?: boolean) => void;
   /** the condition of the breakpoint at `a` as it is now: null when it has none, else whether it holds (an
@@ -428,6 +432,17 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     go(() => at(m) === a, false, false);
   };
   const pause = () => { pauseReq.current = true; };
+  const freeze = () => {
+    const d = dbgRef.current, m = d?.m;
+    if (!d || !(m instanceof AsmC64)) return;
+    if (!m.freeze()) {
+      h.current.toast(!m.canFreeze ? 'The cartridge has no freeze button that works now' : m.cart?.frozen ? 'The cartridge is frozen already: its own software ends the freeze'
+        : 'The freeze button does nothing now: the NMI line is held low already (a program that locks the NMI out)', 'warn');
+      return;
+    }
+    // (running, the NMI is taken at once; stopped, by the next instruction that runs)
+    if (!busyRef.current) { h.current.toast('The freeze button is pressed: the CPU takes its NMI after the next instruction (Step, or Continue), and the cartridge has the machine from there', 'info'); setTick(t => t + 1); }
+  };
   const heldKeys = useRef(new Map<string, C64Key>());
   const stop = (quiet = false) => {
     pauseReq.current = true;
@@ -470,6 +485,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   return {
     on: !!dbg, busy, whole: dbg?.m instanceof AsmC64, pc, site, atBp: pc != null && host.breakpoints.has(pc), kind, setKind, live, seen, joy, setJoy, stopWritten, setStopWritten, entered, takeMemory,
     start, runTo, setReg, setPcAt, poke, condNow, resetProfile, step, over, out, loop, cont, pause, stop, d: dbg, host, c64Keys, c64Release,
+    canFreeze: dbg?.m instanceof AsmC64 && dbg.m.canFreeze, freeze,
   };
 }
 
@@ -493,6 +509,7 @@ export function ReasmDebugBar({ g, onToCursor, findings, onFindings }: { g: Reas
         <button className="btn small" disabled={g.busy} onClick={g.out} title="Run until the routine it is in returns (Shift+F6)">Out<kbd>Shift+F6</kbd></button>
         <button className="btn small" disabled={g.busy} onClick={g.loop} title="Run the loop it is in to its end: on until it leaves the loop (from the branch or JMP after it that goes back to it or before it, the innermost); the routines the loop calls and interrupts run as they are, a breakpoint stops it, Pause too (Ctrl+F6)">Loop<kbd>Ctrl+F6</kbd></button>
         <button className="btn small" disabled={g.busy} onClick={onToCursor} title="Run on to the instruction the listing's cursor is on, without a breakpoint; a breakpoint or a stop on access before it stops the run there (Alt+F8)">To cursor<kbd>Alt+F8</kbd></button>
+        {g.canFreeze && <button className="btn small" onClick={g.freeze} title="Press the cartridge's freeze button: the CPU takes its NMI after the instruction it is in, and the cartridge has the machine from there (its freezer's menu, with Continue). Stopped, the next Step goes into the cartridge's NMI routine">Freeze</button>}
         <button className="btn small" onClick={() => g.stop()} title="Stop debugging where it is (Ctrl+Shift+F5)"><Icon name="x" size={13} />Stop</button>
       </div>
       <span className="reasm-dbg-note muted small" role="note"><Icon name="info" size={13} />Debugging in {how}. {g.stopWritten ? 'It stops where it jumps into code the program wrote. ' : ''}A breakpoint is set on the cursor's instruction with <kbd>Ctrl+F8</kbd> or a right-click; the project can be edited as usual, the run keeps the bytes it started with.</span>
@@ -626,7 +643,8 @@ export function ReasmDebugSide({ g, names: plain, rowWidth }: { g: ReasmDebugger
     : g.site ? `At ${names.get(cpc) ? `${names.get(cpc)} ($${h4(cpc)})` : `$${h4(cpc)}`} in ${out}, ${g.site.by === 'jsr' ? `inside the JSR at ${named(g.site.at)}` : `in an interrupt that came before ${named(g.site.at)}`}`
     : `At ${names.get(cpc) ? `${names.get(cpc)} ($${h4(cpc)})` : `$${h4(cpc)}`}, in ${out}`;
   // (what the cartridge shows now: its bank, and the memory map its EXROM and GAME lines give)
-  const where = cart ? `${at} · the cartridge shows bank ${cart.bank}, ${cartModeName(crtMode(cart.exrom, cart.game))}` : at;
+  // (a freezer: frozen, it holds the NMI line low until its software ends it; its RAM can be in the ROM's place)
+  const where = cart ? `${at} · the cartridge shows bank ${cart.bank}, ${cartModeName(crtMode(cart.exrom, cart.game))}${cart.ramAtLo ? ', its RAM at $8000' : cart.ramAtHi ? ', its RAM at $a000' : ''}${cart.frozen ? ', frozen' : ''}` : at;
   // the instruction that runs next makes an access that stops the run: said (it stopped before it, or was stepped to)
   const acc = g.busy || !accessStops.length ? null : nextAccess(a => m.peek(a), m.cpu);
   const hit = acc && accessStops.find(s => acc.addr >= s.start && acc.addr < s.end && (s.on === 'access' || acc.how !== 'read'));

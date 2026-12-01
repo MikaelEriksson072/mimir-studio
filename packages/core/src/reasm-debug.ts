@@ -35,6 +35,10 @@ import { RunTrace } from './run-trace';
 import { asmProfile, Profile, type ProfileSummary } from './asm-profile';
 import { h4 } from './util/hex';
 
+/** the cartridges whose one 8 KB chip of a bank shows as ROML and as ROMH: Ocean, Action Replay, Atomic Power, Retro
+ *  Replay (Sindri's cart.ts) */
+const MIRRORED: ReadonlySet<number> = new Set([5, 1, 9, 36]);
+
 /** how a debugged program starts: RUN typed at READY (its BASIC line's SYS), SYS and its start typed, a snapshot's
  *  machine gone on with, or the C64's reset with the project's cartridge in its port */
 export type ReasmStart = 'run' | 'sys' | 'snapshot' | 'reset';
@@ -136,8 +140,8 @@ function cartProgram(A: Pick<AnalysisResult, 'insLen'> & { files: readonly FileI
     else b.hi = off + (f.load >= 0xe000 ? 0xe000 : 0xa000);
     bases.set(key, b);
   });
-  // (an Ocean cartridge shows a bank's one chip as ROML and as ROMH)
-  if (crt.hw === 5) for (const b of bases.values()) { if (b.hi < 0) b.hi = b.lo; if (b.lo < 0) b.lo = b.hi; }
+  // (an Ocean cartridge, an Action Replay and its kin show a bank's one chip as ROML and as ROMH)
+  if (MIRRORED.has(crt.hw)) for (const b of bases.values()) { if (b.hi < 0) b.hi = b.lo; if (b.lo < 0) b.lo = b.hi; }
   // where the cartridge is read to start (for the program's entry: the machine runs from reset and finds it): an
   // Ultimax cartridge's reset vector, else CBM80's start vector at $8000
   const boot = bases.get(Cart.bankOf(crt.hw, Math.min(...crt.chips.map(c => c.bank))));

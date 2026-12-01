@@ -248,6 +248,13 @@ export class AsmC64 {
     return t ? { pos: t.pos, length: t.length, motor: t.motor } : null;
   }
 
+  /** the cartridge in the port has a freeze button that works now */
+  get canFreeze(): boolean { return !!this.cart?.canFreeze; }
+  /** The cartridge's freeze button (Sindri's C64.freeze): the CPU takes its NMI after the instruction it is in, and
+   *  the cartridge has the machine from there. False when nothing happens (no freezer, frozen already, or the NMI
+   *  line held low). */
+  freeze(): boolean { return this.m.freeze(); }
+
   /** a joystick's switches held: bit 0 up, 1 down, 2 left, 3 right, 4 fire; port 2 is the one most games read */
   setJoy(port: 1 | 2, bits: number): void { if (port === 1) this.m.input.joy1 = bits & 0x1f; else this.m.input.joy2 = bits & 0x1f; }
 
@@ -281,6 +288,8 @@ export class AsmC64 {
     if (!c) return a;
     const k = this.m.map[a >> 8];
     if (k !== ROML && k !== ROMH) return a;
+    // (a freezer's RAM in the ROM's place: what runs there is in no chip)
+    if (k === ROML ? c.ramAtLo : c.ramAtHi) return NOWHERE + a;
     const b = this.bases!.get(c.bank), base = b ? (k === ROML ? b.lo : b.hi) : -1;
     return base < 0 ? NOWHERE + a : base + (a & 0x1fff);
   }

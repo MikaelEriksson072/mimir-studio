@@ -647,6 +647,8 @@ export class C64 implements Bus {
   cart: Cart | null = null;
   /** Ultimax mode (GAME low, EXROM high): only RAM $0000-$0fff, ROML, the I/O and ROMH are there */
   private ultimax = false;
+  /** the cartridge's freeze button was pressed (freeze): the NMI it asked for is not taken yet */
+  private freezing = false;
   /** told of each write to the VIC's registers (`reg` $00-$3f) and of each to CIA 2's port A or its direction
    *  (`reg` VIC_BANK_REG, `value` the VIC's bank 0-3), with the cycle it is made in and the CPU's PC after it (the
    *  next instruction's): a picture drawn cycle by cycle (Mimir's C64 screen) plays them back */
@@ -813,6 +815,7 @@ export class C64 implements Bus {
   reset(): void {
     this.ddr = 0; this.port = 0;
     this.cart?.reset();
+    this.freezing = false; this.nmiPending = false;
     this.updateMap();
     const c = this.cpu;
     c.s = 0xfd; c.p = 0x24;
@@ -865,7 +868,7 @@ export class C64 implements Bus {
       case BASIC: return this.basic[a - 0xa000];
       case KERNAL: return this.kernal[a - 0xe000];
       case CHAR: return this.chargen[a - 0xd000];
-      case ROML: return this.cart!.readLo(a);
+      case ROML: return this.cart!.readLo(a, this.ram[a]);
       case ROMH: return this.cart!.readHi(a);
       case OPEN: return 0xff;
       default: return this.readIo(a, cycle);
@@ -878,7 +881,7 @@ export class C64 implements Bus {
       case BASIC: return this.basic[a - 0xa000];
       case KERNAL: return this.kernal[a - 0xe000];
       case CHAR: return this.chargen[a - 0xd000];
-      case ROML: return this.cart!.readLo(a);
+      case ROML: return this.cart!.readLo(a, this.ram[a]);
       case ROMH: return this.cart!.readHi(a);
       case OPEN: return 0xff;
       default: return this.readIo(a, cycle);
@@ -888,6 +891,8 @@ export class C64 implements Bus {
   write(a: number, v: number): void {
     const kind = this.map[a >> 8];
     if (kind === IO) { this.writeIo(a, v); return; }
+    // (a freezer's RAM where the cartridge's ROM shows takes the write itself)
+    if ((kind === ROML || kind === ROMH) && this.cart!.writeRom(a, v, kind === ROMH)) return;
     // (Ultimax: a write to a cartridge's ROM or to where nothing is goes nowhere; else RAM is under every ROM)
     if (kind >= ROML && this.ultimax) return;
     if (a < 2) this.writePort(a, v);
@@ -927,7 +932,7 @@ export class C64 implements Bus {
       case KERNAL: return this.kernal[a - 0xe000];
       case CHAR: return this.chargen[a - 0xd000];
       case IO: return a >= 0xd800 && a < 0xdc00 ? this.color[a & 0x3ff] : 0;
-      case ROML: return this.cart!.readLo(a);
+      case ROML: return this.cart!.readLo(a, this.ram[a]);
       case ROMH: return this.cart!.readHi(a);
       case OPEN: return 0xff;
       default: return a > 1 ? this.ram[a] : a === 0 ? this.ddr : this.readPort();
@@ -954,7 +959,7 @@ export class C64 implements Bus {
     // the expansion port's I/O: the cartridge's logic (a read can choose a bank)
     const c = this.cart;
     if (!c) return 0;
-    const v = c.readIo(a);
+    const v = c.readIo(a, this.cycles);
     if (c.changed) this.updateMap();
     return v;
   }
@@ -968,6 +973,21 @@ export class C64 implements Bus {
     // $DC0D/$DD0D with #$81 and the flag up, then NOPs: the return address is the second NOP)
     if (!irqWas && this.irqLine) this.irqSince = this.busCycle;
     if (!nmiWas && this.cia2.irq) this.nmiEdge(this.busCycle);
+  }
+
+  /**
+   * The freeze button of the cartridge in the port (a freezer's: Cart.canFreeze): it pulls the NMI line low, and as
+   * the CPU takes that NMI, after the instruction it is in, the cartridge goes into Ultimax mode: the NMI's vector is
+   * read from the cartridge's ROM, which has the machine from there, and the cartridge holds the line low until its
+   * software lets go. False when nothing happens: no freezer is in the port, it is frozen already, or the NMI line
+   * is low as it is (CIA 2 holds it: a program that locks the NMI out), so that there is no edge for the CPU to see.
+   */
+  freeze(): boolean {
+    const c = this.cart;
+    if (!c || !c.canFreeze || c.nmi || this.cia2.irq) return false;
+    this.freezing = true;
+    this.nmiPending = true; this.nmiSince = this.cycles;
+    return true;
   }
 
   private writeChip(a: number, v: number): void {
@@ -995,8 +1015,11 @@ export class C64 implements Bus {
     }
     else if (this.cart) {
       // the expansion port's I/O: the cartridge's bank and lines
-      this.cart.writeIo(a, v);
-      if (this.cart.changed) this.updateMap();
+      const c = this.cart;
+      c.writeIo(a, v);
+      if (c.changed) this.updateMap();
+      // (a register that pulls the NMI line low: the CPU sees the edge, unless CIA 2 holds the line low already)
+      if (c.nmiAsk) { c.nmiAsk = false; if (!this.cia2.irq) { this.nmiPending = true; this.nmiSince = this.busCycle; } }
     }
   }
 
@@ -1127,14 +1150,15 @@ export class C64 implements Bus {
     return this.irqLine && this.irqSince <= this.cycles - (this.cpu.quickBranch ? 3 : 2);
   }
 
-  /** CIA 2's interrupt output, the NMI line (low while true) */
-  get nmiLine(): boolean { return this.cia2.irq; }
+  /** the NMI line (low while true): CIA 2's interrupt output, and a freezer cartridge that holds it */
+  get nmiLine(): boolean { return this.cia2.irq || !!this.cart?.nmi; }
 
   /** the 6510 saw the NMI line go low and has not taken the NMI yet; nmiSince: the cycle it went low */
   private nmiPending = false;
   nmiSince = 0;
 
-  private nmiEdge(at: number): void { this.nmiPending = true; this.nmiSince = at; }
+  // (CIA 2's line going low is no edge while a cartridge holds the NMI line low already)
+  private nmiEdge(at: number): void { if (this.cart?.nmi) return; this.nmiPending = true; this.nmiSince = at; }
 
   /**
    * After an instruction: whether the CPU takes an NMI now. The 6510 latches the line's edge and takes the NMI as it
@@ -1152,6 +1176,8 @@ export class C64 implements Bus {
     this.nmiPending = false;
     const wait = this.baWait(7, INTERRUPT_WRITES);
     if (wait) this.advance(wait);
+    // the freeze button's NMI: the cartridge takes the machine as the CPU takes it, before it reads the vector
+    if (this.freezing) { this.freezing = false; this.cart?.freeze(this.cycles); this.updateMap(); }
     return this.cpu.nmi();
   }
 

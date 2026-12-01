@@ -5559,10 +5559,34 @@ och kör fram till instruktionen.
 - **Sindris cartridge** (`packages/sindri/src/cart.ts`, `C64.attachCart`): ROM i banker om 8 KB (ROML, ROMH),
   linjerna EXROM och GAME som PLA:n mappar efter (`C64.updateMap`: 8K, 16K, Ultimax med öppet minne utanför), och
   cartridgens egen logik på `$de00`–`$dfff`. Typerna: 0 (vanlig 8K, 16K, Ultimax), 5 Ocean, 7 Fun Play, 8 Super
-  Games, 15 C64 Games System, 17 Dinamic, 19 Magic Desk och 32 EasyFlash (dess flash är läsbar men skrivs inte). Var
-  och en är mätt mot VICE 3.10 (`sindri-cart.integration.test.ts`: en testcartridge läser genom en lista av bank-
-  och lägesbyten, och kontrollsumman är VICE:s avslutningskod och Sindris). Andra typer (Action Replay, Final
-  Cartridge …) körs inte: en toast säger vilken typ det är, och Build & Run startar cartridgen i VICE.
+  Games, 15 C64 Games System, 17 Dinamic, 19 Magic Desk och 32 EasyFlash (dess flash är läsbar men skrivs inte), och
+  frysarna nedan. Var och en är mätt mot VICE 3.10 (`sindri-cart.integration.test.ts`: en testcartridge läser genom
+  en lista av bank- och lägesbyten, och kontrollsumman är VICE:s avslutningskod och Sindris). Andra typer (KCS Power,
+  Expert, Final Cartridge I, de äldre Action Replay …) körs inte: en toast säger vilken typ det är, och Build & Run
+  startar cartridgen i VICE.
+- **Frysarna** (`CART_FREEZERS`): 1 Action Replay (4.2–6 och 7:orna på samma hårdvara), 9 Atomic Power, 20 Super
+  Snapshot V5, 3 The Final Cartridge III och 36 Retro Replay (som den kommer, utan byglar; flashen läses bara,
+  klockporten finns inte). De har eget RAM (8 KB, Retro Replay 32 KB i banker) som registret lägger i ROM:ets ställe
+  på `$8000` (Atomic Power också på `$a000`), register som kan tas bort tills nästa reset eller frysning, och
+  sidor av banken i I/O-området. Registrens bitar står i `cart.ts`. Två saker var tvärtom mot vad VICE:s källkod
+  tycktes säga och är satta efter mätningen: en Action Replays RAM skrivs på `$8000` också i 8K-läge (C64:ans RAM
+  under får byten också), en Retro Replays bara i Ultimax-läge.
+- **Frysknappen** (`C64.freeze`, `AsmC64.freeze`): knappen drar NMI-linjen låg, och när CPU:n tar den NMI:n, efter
+  instruktionen den är i, går cartridgen till Ultimax-läge, så att NMI-vektorn läses ur cartridgens ROM, som har
+  maskinen därifrån. Registret är tillbaka, banken är 0 (Final Cartridge III behåller sin), RAM:et ligger på
+  `$8000` (Action Replay, Atomic Power, Super Snapshot), och cartridgen håller NMI-linjen låg tills dess egen
+  programvara avslutar frysningen med sitt register. Mätt mot VICE genom fjärrmonitorns `cartfreeze`: en
+  testcartridge kör en första lista (en bank vald, registret borttaget) och hänger, knappen trycks, och NMI-rutinen
+  kör en andra lista vars kontrollsumma är avslutningskoden; lika i VICE och Sindri för alla fem. Knappen gör
+  ingenting när NMI-linjen redan är låg (ett program som låser ute NMI genom CIA 2: i VICE kraschar det då, här
+  sägs det), när cartridgen redan är fryst, eller på en Retro Replay vars `$de01` sagt nej.
+- **I debuggern** har raden över listningen knappen *Freeze* när cartridgen har en frysknapp (paletten: *Debug:
+  press the cartridge's freeze button*). Stoppad tas NMI:n av nästa instruktion som körs (*Step* går in i
+  cartridgens NMI-rutin), under *Continue* genast. Panelen säger *frozen* och var RAM:et ligger (*its RAM at
+  $8000*). En frysares bank visas både som ROML och ROMH, så kod som kör på `$e000` i Ultimax-läge står i
+  listningen där banken har den (`$8000`–`$9fff`); kod som kör i cartridgens RAM finns inte i något chip och sägs
+  ligga utanför listningen. De riktiga Action Replay 5.1 och 7.5 och Super Snapshot V5 startar med sina menyer, och
+  *Freeze* tar fram frysmenyn.
 - **Bankerna delar adresser**, så körningens platser är listningens: en instruktion i en bank står på sin
   bankadress (`AsmC64.here`: CPU:ns adress som minnet är mappat nu → rymd × `$10000` + adress; `placeOf` i
   fönstret). Brytpunkter, *Run to here*, raden som markeras i listningen och källfliken, trace, profil, raster time
@@ -5780,8 +5804,14 @@ Cartridges testas i `reasm-debug-cart.test.ts` (programmet av ett cartridgeproje
 på sin bankadress i det som körde, trace, profil och fynd, en Ultimax-cartridge, en bank listningen inte har),
 `sindri-cart.integration.test.ts` (varje cartridgetyp mot riktiga VICE) och e2e *a cartridge debugged in Mimir*.
 
-Inte byggt: värme i listningen från profilen, och de cartridgetyper Sindris C64 inte har (frysarna och andra med egen
-logik: de vägras med en förklaring och startas i VICE med Build & Run).
+Frysarna testas i Sindris `cart.test.ts` (registren, RAM:et och frysknappen för var och en av de fem, med värdena
+som mättes i VICE), `sindri-cart.integration.test.ts` (registren och frysknappen mot riktiga VICE),
+`reasm-debug-cart.test.ts` (en Action Replay fryst i debuggerns C64: NMI-rutinen där listningen har banken) och e2e
+*a freezer cartridge debugged in Mimir*.
+
+Inte byggt: värme i listningen från profilen, och de cartridgetyper Sindris C64 inte har (de vägras med en förklaring
+och startas i VICE med Build & Run). Av en frysare: en läsning av en Action Replays register, som på hårdvaran lägger
+det som står på bussen i registret, ändrar ingenting; en Retro Replays flash skrivs inte och dess klockport finns inte.
 
 ### 13.3 VICE binary monitor (M3)
 

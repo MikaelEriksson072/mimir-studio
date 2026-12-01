@@ -4754,6 +4754,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       { id: 'debug-out', label: 'Debug: out, run until the routine returns', key: 'Shift+F6', run: () => reasmDbg.out() },
       { id: 'debug-loop', label: 'Debug: run the loop it is in to its end', key: 'Ctrl+F6', run: () => reasmDbg.loop() },
       { id: 'debug-pause', label: 'Debug: pause the run where it is', run: () => reasmDbg.pause() },
+      ...(reasmDbg.canFreeze ? [{ id: 'debug-freeze', label: 'Debug: press the cartridge\'s freeze button', run: () => reasmDbg.freeze() }] : []),
       { id: 'debug-stop', label: 'Debug: stop debugging', key: 'Ctrl+Shift+F5', run: () => reasmDbg.stop() },
     ] : [
       { id: 'debug', label: `Debug in Mimir: run the program ${reasmDbg.kind === 'c64' ? 'in the whole C64' : 'in Mimir\'s 6510, memory only'} an instruction at a time, stopped before its first`, key: 'Ctrl+F5', run: () => startDebug() },

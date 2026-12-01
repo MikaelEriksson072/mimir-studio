@@ -648,6 +648,8 @@ test('a cartridge debugged in Mimir: the whole C64 from its reset with the cartr
     await expect(pcAdr(page)).toContainText('8009');
     await expect(status).toContainText('0:$8009');
     await expect(status).toContainText('the cartridge shows bank 0, 8K mode');
+    // (a Magic Desk is no freezer: the bar has no freeze button)
+    await expect(bar.getByRole('button', { name: 'Freeze' })).toHaveCount(0);
     await page.keyboard.press('F8');
     await expect(pcAdr(page)).toContainText('800a');
     await shot(page, 'reasm-cart-1-start');
@@ -730,6 +732,74 @@ test('a cartridge debugged in Mimir: the whole C64 from its reset with the cartr
     await page.keyboard.press('Alt+F8');
     await expect(pcAdr(page)).toContainText('802b');
     await expect(status).toContainText('the cartridge shows bank 0');
+    await page.keyboard.press('Control+Shift+F5');
+    await expect(bar).toBeHidden();
+  });
+});
+
+/** An Action Replay of four banks of 8 KB (hardware type 1). Bank 0 starts (CBM80) and counts a byte of the screen:
+ *    8009 sei / 800a inc $0400 / 800d jmp $800a
+ *  Its NMI routine, where the vector at the bank's end says, is at $e300 in Ultimax mode (the bank's $8300): it ends
+ *  the freeze
+ *    e300 lda #$40 / e302 sta $de00 */
+const freezer = (): Uint8Array => {
+  const out = new Uint8Array(0x40 + 4 * (0x10 + 0x2000)).fill(0xff);
+  const text = (at: number, s: string) => { for (let i = 0; i < s.length; i++) out[at + i] = s.charCodeAt(i); };
+  out.fill(0, 0, 0x40);
+  text(0, 'C64 CARTRIDGE   '); out[0x13] = 0x40; out[0x14] = 1; out[0x17] = 1; out[0x18] = 0; out[0x19] = 1; text(0x20, 'FREEZER');
+  for (let i = 0; i < 4; i++) {
+    const p = 0x40 + i * 0x2010;
+    out.fill(0, p, p + 0x10);
+    text(p, 'CHIP'); out[p + 6] = 0x20; out[p + 7] = 0x10; out[p + 11] = i; out[p + 12] = 0x80; out[p + 14] = 0x20;
+  }
+  const rom = 0x50;
+  out.set([0x09, 0x80, 0x09, 0x80, 0xc3, 0xc2, 0xcd, 0x38, 0x30, 0x78, 0xee, 0x00, 0x04, 0x4c, 0x0a, 0x80], rom);
+  out.set([0xa9, 0x40, 0x8d, 0x00, 0xde], rom + 0x300);
+  out.set([0x00, 0xe3], rom + 0x1ffa);
+  return out;
+};
+
+test('a freezer cartridge debugged in Mimir: the Freeze button has the cartridge take the machine in Ultimax mode, and its own software ends the freeze', async ({ app, page, workDir }) => {
+  const file = join(workDir, 'freezer.crt');
+  writeFileSync(file, freezer());
+  await waitForListing(page);
+  await stubDialogs(app, { open: [file] });
+  await fromFileMenu(page, 'Open a cartridge (.crt)…');
+  await expect(toast(page, /^Opened the cartridge freezer\.crt: Action Replay V5/)).toBeVisible();
+  await waitForListing(page);
+  const panel = page.getByRole('complementary', { name: 'Debugger' });
+  const bar = page.getByRole('group', { name: 'Debugging' });
+  const status = panel.getByRole('status');
+
+  await test.step('Debug: an Action Replay starts as an 8 KB cartridge, and the bar has its freeze button', async () => {
+    await page.getByRole('group', { name: 'Debug in Mimir' }).getByRole('button', { name: /^Debug/ }).click();
+    await expect(bar).toContainText('the whole C64 from its reset, the cartridge in its expansion port', { timeout: 30_000 });
+    await expect(pcAdr(page)).toContainText('8009');
+    await expect(status).toContainText('the cartridge shows bank 0, 8K mode');
+    await expect(bar.getByRole('button', { name: 'Freeze' })).toBeVisible();
+    await page.keyboard.press('F8');
+    await expect(pcAdr(page)).toContainText('800a');
+  });
+
+  await test.step('Freeze: the next instruction that runs is followed by the cartridge\'s NMI routine, the bank at $e000 and its RAM at $8000', async () => {
+    await bar.getByRole('button', { name: 'Freeze' }).click();
+    await expect(toast(page, /^The freeze button is pressed: the CPU takes its NMI after the next instruction/)).toBeVisible();
+    await page.keyboard.press('F8');
+    // (the routine is the bank's $8300 in the listing; the CPU is at $e300)
+    await expect(status).toContainText('8300');
+    await expect(status).toContainText('the cartridge shows bank 0, Ultimax mode, its RAM at $8000, frozen');
+    await expect(panel.getByRole('table', { name: 'Stack' })).toContainText('interrupt');
+    await shot(page, 'reasm-freezer-1-frozen');
+    // frozen, the button does nothing more
+    await bar.getByRole('button', { name: 'Freeze' }).click();
+    await expect(toast(page, 'The cartridge is frozen already: its own software ends the freeze')).toBeVisible();
+  });
+
+  await test.step('the cartridge\'s software ends the freeze with its register: an 8 KB cartridge again', async () => {
+    await page.keyboard.press('F8');
+    await page.keyboard.press('F8');
+    await expect(status).toContainText('the cartridge shows bank 0, 8K mode');
+    await expect(status).not.toContainText('frozen');
     await page.keyboard.press('Control+Shift+F5');
     await expect(bar).toBeHidden();
   });
