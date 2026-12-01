@@ -113,6 +113,41 @@ test('the re-assembler\'s debugger: the program stepped in Mimir\'s 6510 beside 
     await expect(panel).toBeHidden();
   });
 
+  await test.step('Alt+F8 runs to the cursor (it starts the debugger); a stop on a byte being written stops the run before the instruction that writes it', async () => {
+    await goTo(page, '0816');
+    await page.keyboard.press('Alt+F8');
+    await expect(pcAdr(page)).toHaveText('0816');
+    await expect(panel.getByRole('table', { name: 'Registers' })).toContainText('$03');
+    await page.keyboard.press('Control+Shift+F5');
+    await expect(panel).toBeHidden();
+    // the byte the routine stores X in: a stop when it is written, from the line's menu
+    await goTo(page, '0821');
+    await listing(page).locator('.row.k-dat', { has: page.locator('.adr', { hasText: /^0821$/ }) }).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Block', exact: true }).hover();
+    await page.getByRole('menuitemcheckbox', { name: 'Stop when $0821 is written' }).click();
+    await expect(toast(page, /stops before an instruction writes \$0821/)).toBeVisible();
+    await expect(listing(page).locator('.stop-tag')).toHaveText('stop: write');
+    await page.keyboard.press('Control+F5');
+    await expect(pcAdr(page)).toHaveText('080d');
+    await page.getByRole('button', { name: /^Continue/ }).click();
+    await expect(panel).toContainText('Stopped before it writes var_0821 ($0821)');
+    await expect(pcAdr(page)).toHaveText('081d');
+    await expect(panel.getByRole('table', { name: 'Stops on access' })).toContainText('$0821');
+    await shot(page, 'reasm-2b-stop-on-write');
+    // the next round of the loop stops there again, X one more
+    await page.getByRole('button', { name: /^Continue/ }).click();
+    await expect(panel.getByRole('table', { name: 'Registers' })).toContainText('$02');
+    await expect(pcAdr(page)).toHaveText('081d');
+    // To cursor in the row of buttons: on to the instruction after the loop, past the stop taken away in the panel
+    await panel.getByRole('button', { name: 'Remove the stop on $0821' }).click();
+    await expect(listing(page).locator('.stop-tag')).toHaveCount(0);
+    await goTo(page, '0818');
+    await bar.getByRole('button', { name: /^To cursor/ }).click();
+    await expect(pcAdr(page)).toHaveText('0818');
+    await page.keyboard.press('Control+Shift+F5');
+    await expect(panel).toBeHidden();
+  });
+
   await test.step('Debug from here: the run starts at the line right-clicked', async () => {
     await goTo(page, '081c');
     await listing(page).locator('.row.k-ins', { has: page.locator('.adr', { hasText: /^081c$/ }) }).click({ button: 'right' });
@@ -193,4 +228,82 @@ test('the re-assembler\'s debugger goes on from a VICE snapshot: the whole C64 a
   await expect(page.getByRole('button', { name: /^Continue/ })).toBeVisible();
   await bar.getByRole('button', { name: 'Stop' }).click();
   await expect(toast(page, /^Debugging stopped\. Stopped at \$/)).toBeVisible();
+});
+
+test('a debugger\'s run shows what the listing does not have: data that ran is marked as code, code the program copied is relocated, code it made is said', async ({ app, page, workDir }) => {
+  // 10 SYS2061: a routine called (marked as bytes below), ten bytes copied to $c000 and run there, eight NOPs and an RTS
+  // made at $c100 and run
+  //   080d jsr $0831 / 0810 ldx #9 / 0812 lda $0835,x / 0815 sta $c000,x / 0818 dex / 0819 bpl $0812 / 081b jsr $c000
+  //   081e ldx #7 / 0820 lda #$ea / 0822 sta $c100,x / 0825 dex / 0826 bpl $0822 / 0828 lda #$60 / 082a sta $c108
+  //   082d jsr $c100 / 0830 rts / 0831 inc $c200 / 0834 rts / 0835 inc $c201 / inc $c202 / inc $c203 / rts
+  const prg = [0x01, 0x08, 0x0b, 0x08, 0x0a, 0x00, 0x9e, 0x32, 0x30, 0x36, 0x31, 0x00, 0x00, 0x00,
+    0x20, 0x31, 0x08, 0xa2, 0x09, 0xbd, 0x35, 0x08, 0x9d, 0x00, 0xc0, 0xca, 0x10, 0xf7, 0x20, 0x00, 0xc0,
+    0xa2, 0x07, 0xa9, 0xea, 0x9d, 0x00, 0xc1, 0xca, 0x10, 0xfa, 0xa9, 0x60, 0x8d, 0x08, 0xc1, 0x20, 0x00, 0xc1, 0x60,
+    0xee, 0x00, 0xc2, 0x60,
+    0xee, 0x01, 0xc2, 0xee, 0x02, 0xc2, 0xee, 0x03, 0xc2, 0x60];
+  const file = join(workDir, 'run.prg');
+  writeFileSync(file, Uint8Array.from(prg));
+  await waitForListing(page);
+  await stubDialogs(app, { open: [file] });
+  await page.keyboard.press('Control+o');
+  await expect(toast(page, 'Loaded run.prg at $0801')).toBeVisible();
+  await waitForListing(page);
+  // the routine at $0831 as bytes: the listing has no instruction there any more
+  await goTo(page, '0831');
+  await page.keyboard.press('d');
+  await expect(listing(page).locator('.row.k-dat', { has: page.locator('.adr', { hasText: /^0831$/ }) })).toHaveCount(1);
+  const tab = page.getByRole('tab', { name: /^Debug run/ });
+  await expect(tab).toHaveCount(0);
+
+  await test.step('the run to its end: the Debug run tab comes forward with what ran that the listing does not have', async () => {
+    await runsIn(page, /memory only/);
+    await page.keyboard.press('Control+F5');
+    await expect(pcAdr(page)).toHaveText('080d');
+    await page.getByRole('button', { name: /^Continue/ }).click();
+    await expect(toast(page, /^Returned with an RTS/)).toBeVisible();
+    await expect(toast(page, 'The run showed 3 things the listing does not have as code: the Debug run tab lists them')).toBeVisible();
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    await expect(tab.locator('.count')).toHaveText('3');
+    const rows = page.getByRole('table', { name: 'Findings of the debugger\'s run' }).locator('tbody tr');
+    await expect(rows).toHaveCount(3);
+    await expect(rows.nth(0)).toContainText('$0831–$0834');
+    await expect(rows.nth(0)).toContainText('Code: the listing has it as');
+    await expect(rows.nth(1)).toContainText('$c000–$c009');
+    await expect(rows.nth(1)).toContainText('Code the program copied there: the bytes the file has at $0835–$083e');
+    await expect(rows.nth(2)).toContainText('$c100–$c108');
+    await expect(rows.nth(2)).toContainText('Code the program made');
+    await shot(page, 'reasm-6-findings');
+  });
+
+  await test.step('Mark as code: the listing has the routine again, and the finding is gone', async () => {
+    const rows = page.getByRole('table', { name: 'Findings of the debugger\'s run' }).locator('tbody tr');
+    await rows.nth(0).getByRole('button', { name: 'Mark as code' }).click();
+    await expect(rows).toHaveCount(2);
+    await expect(tab.locator('.count')).toHaveText('2');
+    await expect(listing(page).locator('.row.k-ins', { has: page.locator('.adr', { hasText: /^0831$/ }) })).toContainText('inc');
+  });
+
+  await test.step('Relocate…: the dialog has where the bytes are loaded and where they ran; relocated, the finding is gone', async () => {
+    const rows = page.getByRole('table', { name: 'Findings of the debugger\'s run' }).locator('tbody tr');
+    await rows.nth(0).getByRole('button', { name: 'Relocate…' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByLabel('Start (loaded at)')).toHaveValue(/0835/);
+    await expect(dialog.getByLabel('End (included)')).toHaveValue(/083e/);
+    await expect(dialog.getByLabel('Runs at')).toHaveValue(/c000/i);
+    await dialog.getByRole('button', { name: 'Relocate', exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await expect(toast(page, /^\$0835–\$083e runs at \$c000–\$c009/)).toBeVisible();
+    await expect(rows).toHaveCount(1);
+    await expect(rows.nth(0)).toContainText('Code the program made');
+    // the code it made is in no file: nothing to do about it once the run is over
+    await expect(rows.nth(0).getByRole('button')).toHaveCount(0);
+  });
+
+  await test.step('a new Debug starts the findings anew, and they come as the run stops', async () => {
+    await page.keyboard.press('Control+F5');
+    await expect(pcAdr(page)).toHaveText('080d');
+    await expect(tab.locator('.count')).toHaveText('0');
+    await page.keyboard.press('Control+Shift+F5');
+    await expect(toast(page, 'Debugging stopped')).toBeVisible();
+  });
 });

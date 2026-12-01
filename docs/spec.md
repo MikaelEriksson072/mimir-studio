@@ -5559,15 +5559,33 @@ det (Build & Run startar cartridgen i VICE).
 | *Over* | `F6` | nästa instruktion; en `JSR` körs tills den returnerar |
 | *Out* | `Shift+F6` | tills rutinen den är i returnerar |
 | *Loop* | `Ctrl+F6` | loopen den är i körs klart (`asmLoopAt`, som i Assemblern) |
+| *To cursor* | `Alt+F8` | kör fram till instruktionen markören står på, utan brytpunkt |
 | *Stop* | `Ctrl+Shift+F5` | slutar debugga |
 
 `Ctrl+F5` startar från programmets start. Tangenterna gäller i listningen, Memory och Graphics när ingen dialog är
 öppen och inget fält har fokus.
 
+**Kör till markören.** `Alt+F8`, *To cursor* i raden eller högerklick → *Block* → *Run to here* kör tills PC är på
+radens instruktion. En brytpunkt eller ett stopp på åtkomst på vägen stoppar där i stället. När det inte debuggas
+startar samma kommando debuggern från programmets start och kör dit (*Debug and run to here*).
+
 **Brytpunkter och watches** är projektets egna (13.2b): samma som `Shift+F5` ger en extern debugger. `F8` på en rad
 sätter en brytpunkt när det inte debuggas; medan det debuggas stegar `F8`, och `Ctrl+F8` är brytpunktens tangent
 (den fungerar alltid). En brytpunkt som sätts medan programmet kör stoppar det. Watches (`Shift+F8`) listas i panelen
 med sina värden, och det ett steg ändrade markeras.
+
+**Stopp på minnesåtkomst** (`Project.accessStops`, sparas i projektfilen): ett område `start`–`end` som stoppar
+körningen när en instruktion ska skriva i det (*written*: en store eller en read-modify-write som `INC`) eller läsa
+eller skriva i det (*read or written*). De sätts med högerklick → *Block* → *Stop when … is written* / *… is read or
+written*, för markeringens byte, den valda byten eller en datarads byte, och för det en instruktions operand pekar ut
+(`zp` och `abs`, inte ett indexerat områdes bas). En watch har en knapp **W** i panelen som sätter ett skrivstopp på
+just den byten. Panelen listar stoppen under *Stops on access* med en knapp som tar bort vart och ett, och
+listningen märker raderna med *stop: write* eller *stop: access*.
+
+Körningen stannar *före* instruktionen som gör åtkomsten: adressen räknas ut ur adresseringssättet och registren som
+de är just då (`accessOf`: `zp`, `zp,x`, `zp,y`, `abs`, `abs,x`, `abs,y`, `(zp,x)`, `(zp),y`), så raden som
+markeras är den som ska skriva eller läsa, och panelen säger det (*Stopped before it writes var_0821 ($0821)*).
+Stackens push och pull räknas inte. Stoppen gäller Mimirs debugger; en extern debugger (`Shift+F5`) får dem inte.
 
 **Listningen** markerar raden för instruktionen som körs härnäst (röd när den stannade på en brytpunkt), flyttar
 markören dit och rullar dit när raden är utom synhåll; ett hopfällt block fälls upp. Är körningen utanför programmets
@@ -5586,10 +5604,29 @@ programmet som det laddas igen.
 Projektet kan redigeras som vanligt medan det debuggas (namn, kommentarer, blocktyper, patchar); körningen behåller
 de byte den startade med. Ett annat program i fönstret avslutar den.
 
-Kärnan: `packages/core/src/reasm-debug.ts` (`reasmDebugProgram`, `reasmMachine`, `reasmC64`, `reasmCallSite`);
+**Det körningen visar som listningen inte har** (fliken *Debug run* i bottenpanelen). Maskinerna räknar vad som
+körs (`cover`: opkoden på varje adress en instruktion startade på; i hela C64:an bara det som körs i RAM, och från
+programmets första instruktion). `reasmRunFindings` jämför det med analysen som den är nu:
+
+| Fynd | Vad det är | Vad man gör |
+|---|---|---|
+| *Code: the listing has it as …* | filernas egna byte kördes som instruktioner där listningen har ett block av annan typ | *Mark as code* |
+| *Code the program copied there* | instruktioner kördes utanför filerna (eller över deras byte) som är samma byte som filerna har på en annan adress | *Relocate…* öppnar dialogen (8.1b) med var byten är laddade och var de kördes |
+| *Code the program made* | instruktioner kördes som inte finns i någon fil (uppackat, genererat, eller kod programmet ändrat) | inget att märka; *Show in Memory* medan det debuggas |
+
+Det som redan är kod i listningen är inget fynd. Kod i ett kodblock på annan plats än listningens instruktioner (en
+`BIT` som hoppar över, överlappande kod) lämnas, liksom kod där ett relokerat block körs. Körd kod utanför filerna
+kortare än 8 byte räknas inte (en opkod programmet byter medan det kör). Fynden räknas om när analysen ändras, så det
+som märkts eller relokerats försvinner ur listan. De kommer vid varje stopp, fliken kommer fram med en toast när
+debuggern slutar med fynd, raden över listningen har en knapp med antalet, och de ligger kvar till nästa *Debug*.
+En körning visar bara koden den kom till: det som inte kördes sägs inte vara data.
+
+Kärnan: `packages/core/src/reasm-debug.ts` (`reasmDebugProgram`, `reasmMachine`, `reasmC64`, `reasmCallSite`,
+`accessOf`, `accessMask`, `toggleAccessStop`, `reasmRunFindings`);
 `AsmC64` tar för detta fler filer (`also`), `$01` och I/O vid start (`port`, `io`) och en maskin att fortsätta från
 (`resume`). Fönstret: `components/ReasmDebug.tsx` (`useReasmDebug`, raden, panelen). Tester:
-`test/reasm-debug.test.ts` (start med RUN, SYS och från en snapshot, stegning, loop, flera filer, `$01`) och e2e
+`test/reasm-debug.test.ts` (start med RUN, SYS och från en snapshot, stegning, loop, flera filer, `$01`, åtkomst per
+adresseringssätt, stopp före en skrivning, fynden och att de försvinner när listningen har dem) och e2e
 `reasm-debug.spec.ts`.
 
 Inte byggt: debuggerns rad i källfliken (.asm), raster time och profil som i Assemblern, och cartridges.

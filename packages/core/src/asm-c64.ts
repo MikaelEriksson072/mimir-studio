@@ -91,6 +91,9 @@ export class AsmC64 {
   readonly raster: RasterLog;
   /** where the time goes since the program started (or Reset): the cycles at each address (Profile, asm-profile.ts) */
   readonly profile = new Profile();
+  /** what ran in RAM (the re-assembler's debugger, reasm-debug.ts): at each address an instruction started at, its
+   *  opcode with $100 over it (0: none ran there); null: not kept. What ran in a ROM or the I/O is not counted. */
+  cover: Uint16Array | null = null;
   /** the bytes the program's sources write: an instruction there (RAM, not a ROM over it) is the program's own */
   private readonly written: Uint8Array;
 
@@ -197,6 +200,7 @@ export class AsmC64 {
     if (cpu.jammed) { this.end = 'jam'; return false; }
     m.advance(n);
     const op = cpu.lastOp, r = this.raster, where = this.whereAt(this.at);
+    if (this.cover && m.map[this.at >> 8] <= 1) this.cover[this.at] = 0x100 | op;
     // (the profile: the instruction's cycles, with those the VIC held it up; raster time: one run in an interrupt, the
     // interrupts taken and returned from)
     this.profile.add(this.at, m.cycles - c0, where);

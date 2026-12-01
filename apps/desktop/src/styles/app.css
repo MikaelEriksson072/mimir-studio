@@ -2812,3 +2812,8 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .row.at-pc.at-pc-bp { background: color-mix(in srgb, var(--err) 30%, transparent); box-shadow: inset 3px 0 0 var(--err); }
 .row.at-call { background: color-mix(in srgb, var(--hint) 14%, transparent); box-shadow: inset 3px 0 0 var(--hint); }
 .reasm-dbg-watch tr.chg td { color: var(--warn); }
+.zp-tag.stop-tag { color: #fff; background: color-mix(in srgb, var(--warn) 80%, #000); border-color: transparent; }
+.dbg-stop-btn { border: 1px solid var(--line-2); background: none; color: var(--fg-3); border-radius: 4px; padding: 0 5px; font: 10.5px/16px var(--font-code); cursor: pointer; }
+.dbg-stop-btn:hover { color: var(--fg); border-color: var(--fg-3); }
+.dbg-stop-btn.on { color: #fff; background: color-mix(in srgb, var(--warn) 80%, #000); border-color: transparent; }
+.reasm-dbg-stops td:last-child, .reasm-dbg-watch td:last-child { text-align: right; padding-right: 0; }

@@ -479,6 +479,8 @@ export interface Project {
   breakpoints?: Addr[];
   /** memory a debugger shows in its watch list (spec 13.2b): addresses, sorted. Missing: none */
   watches?: Addr[];
+  /** memory whose access stops Mimir's own debugger (spec 13.2c): ranges, sorted by start. Missing: none */
+  accessStops?: AccessStop[];
   bookmarks: Record<Addr, Bookmark>; // the user's notes on addresses (the Bookmarks list); not written to the source
   /** zero-page bytes the user joined into a 16-bit variable, by the low byte's address: true, `$a` low and `$a+1` high
    *  (written `name` and `name+1`); false, two variables even where the analysis made a pointer. Missing: none */
@@ -619,6 +621,8 @@ export interface SerializedProject {
   /** missing in project files from before a debugger's breakpoints and watches, and in those without any */
   breakpoints?: Addr[];
   watches?: Addr[];
+  /** missing in project files from before Mimir's debugger stopped on memory access, and in those without any */
+  accessStops?: AccessStop[];
   /** missing in project files from before bookmarks */
   bookmarks?: Record<Addr, Bookmark>;
   /** missing in project files from before zero-page pairs, and in those without one */
@@ -1235,6 +1239,11 @@ export interface ExcludedRange { start: Addr; end: Addr; file: number; name: str
 
 /** Bytes the user called junk (spec 11.7): `start`..`end`, end excluded. */
 export interface JunkArea { start: Addr; end: Addr }
+
+/** Memory whose access stops Mimir's own debugger (spec 13.2c): the bytes `start`..`end` (end excluded), when an
+ *  instruction is about to write one of them (`write`: a store, or a read-modify-write as INC), or to read or write
+ *  one (`access`). */
+export interface AccessStop { start: Addr; end: Addr; on: 'write' | 'access' }
 
 /** A view offset (spec 10.4): the bytes loaded at `start`..`end` (end excluded) are shown at `to` in the listing, with
  *  the addresses and labels they would have there, and references to `to`.. go to them. Nothing else sees it. */

@@ -681,6 +681,9 @@ export class ScriptMachine implements ScriptMemory {
   /** where the time goes (the Assembler's Profile, asm-profile.ts): the cycles at each address of the code that is the
    *  run's own (`mine`), the rest by where a ROM would be; null: not counted (a script's run, the fastest way) */
   profile: Profile | null = null;
+  /** what ran (the re-assembler's debugger, reasm-debug.ts): at each address an instruction started at, its opcode
+   *  with $100 over it (0: none ran there); null: not kept */
+  cover: Uint16Array | null = null;
 
   constructor(readonly env: ScriptEnv, readonly script: Pick<UserScript, 'source' | 'pads' | 'init'> & Partial<Pick<UserScript, 'lang'>>, readonly check: ScriptCheck = checkScript(env, script), readonly limit = SCRIPT_LIMIT, screen: Partial<ScreenSize> = SCREEN_C64) {
     if (!check.ok || check.entry == null) throw new Error(check.problems.find(p => p.level === 'error')?.msg ?? 'The script has no code to run.');
@@ -712,6 +715,7 @@ export class ScriptMachine implements ScriptMemory {
     this.cycles += n; this.instructions++;
     if (cpu.jammed) { this.end = 'jam'; return false; }
     const op = cpu.lastOp;
+    if (this.cover) this.cover[at] = 0x100 | op;
     if (this.profile) { this.profile.add(at, n, mine[at] ? 'own' : profileWhereOf(at)); if (op === 0x20) this.profile.call(cpu.pc); }
     if (op === 0x00) { this.end = 'brk'; return false; }
     if (op === 0x60 && cpu.s === 0xff && cpu.pc === DONE) { this.end = 'rts'; return false; }
@@ -740,7 +744,7 @@ export class ScriptMachine implements ScriptMemory {
    * or 'more' (call again to go on).
    */
   runUntil(stop: ((m: ScriptMachine) => boolean) | null, max = Infinity): 'stopped' | 'ended' | 'more' {
-    if (stop || this.profile) {
+    if (stop || this.profile || this.cover) {
       for (let n = 0; n < max; n++) {
         if (!this.step()) return 'ended';
         if (stop?.(this)) return 'stopped';

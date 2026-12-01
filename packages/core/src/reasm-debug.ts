@@ -15,10 +15,12 @@
  * A BASIC program with no SYS has no 6510 code to start in, and a cartridge's banks are not run here.
  * ===================================================================== */
 import { vsfMachine, type MachineState, type Roms, type StartIo } from '@mimir/sindri';
-import type { Addr, AnalysisResult, Cartridge, FileInput } from './types';
+import type { AccessStop, Addr, AnalysisResult, BlockKind, Cartridge, FileInput } from './types';
+import { findBlock } from './analyze/classify';
 import { maskRanges, SCRIPT_LIMIT, ScriptMachine, type ScriptCheck, type StackEntry } from './script';
 import { SCREEN_C64, type ScreenSize } from './script-screen';
 import { AsmC64, type AsmC64Program } from './asm-c64';
+import { OPC } from './cpu/opcodes';
 import { h4 } from './util/hex';
 
 /** how a debugged program starts: RUN typed at READY (its BASIC line's SYS), SYS and its start typed, or a snapshot's
@@ -98,13 +100,17 @@ export function reasmMachine(p: ReasmDebugProgram, screen: Partial<ScreenSize> =
   const m = new ScriptMachine({ files: [], names: new Map() }, { source: '', pads: [] }, p.check, limit, screen);
   for (let a = 0; a < 0x10000; a++) if (m.mine[a]) m.mine[a] = 2;
   if (p.resume) { const c = p.resume.cpu; m.cpu.a = c.a; m.cpu.x = c.x; m.cpu.y = c.y; m.cpu.p = c.p | 0x20; if (p.check.written[0x100 + c.s]) m.cpu.s = c.s; }
+  m.cover = new Uint16Array(0x10000);
   return m;
 }
 
 /** The program in the whole C64 (AsmC64): loaded and started from READY as `p.start` says, stopped before its first
  *  instruction; a snapshot's goes on from its machine. `disk`: the disk in drive 8 (the ROMs must have the 1541's). */
 export function reasmC64(p: ReasmDebugProgram, o: { roms: Roms; disk?: Uint8Array | null }): AsmC64 {
-  return new AsmC64(p, { roms: o.roms, disk: o.disk ?? null, also: p.files, port: p.port, io: p.io, resume: p.resume });
+  const m = new AsmC64(p, { roms: o.roms, disk: o.disk ?? null, also: p.files, port: p.port, io: p.io, resume: p.resume });
+  // (from its first instruction: the start from READY ran before this)
+  m.cover = new Uint16Array(0x10000);
+  return m;
 }
 
 /**
@@ -120,6 +126,138 @@ export function reasmCallSite(p: Pick<ReasmDebugProgram, 'check'>, m: { stack():
     const by = r.by === 'interrupt' ? 'interrupt' : 'jsr', at = by === 'jsr' ? (r.to - 3) & 0xffff : r.to & 0xffff;
     if (by === 'jsr' && m.peek(at) !== 0x20) continue;
     if (p.check.written[at]) return { at, by };
+  }
+  return null;
+}
+
+/* ---- memory whose access stops the debugger (Project.accessStops) ---- */
+
+/** the bits of accessOf's number over the address: the instruction writes the byte, reads it */
+export const ACCESS_WRITE = 0x10000;
+export const ACCESS_READ = 0x20000;
+
+/**
+ * The byte of memory the instruction at the program counter is about to read or write, from its addressing mode and
+ * the registers as they are now: the address with ACCESS_WRITE and ACCESS_READ over it (a read-modify-write as INC has
+ * both), or -1 when it reads and writes none (implied, immediate, a branch, a jump; the stack's pushes and pulls are
+ * not counted). `peek`: a byte as the CPU sees it.
+ */
+export function accessOf(peek: (a: Addr) => number, cpu: { pc: number; x: number; y: number }): number {
+  const pc = cpu.pc, o = OPC[peek(pc) & 0xff];
+  if (!o.access) return -1;
+  const lo = peek((pc + 1) & 0xffff);
+  let a: number;
+  switch (o.mode) {
+    case 'zp': a = lo; break;
+    case 'zpx': a = (lo + cpu.x) & 0xff; break;
+    case 'zpy': a = (lo + cpu.y) & 0xff; break;
+    case 'abs': a = lo | (peek((pc + 2) & 0xffff) << 8); break;
+    case 'abx': a = ((lo | (peek((pc + 2) & 0xffff) << 8)) + cpu.x) & 0xffff; break;
+    case 'aby': a = ((lo | (peek((pc + 2) & 0xffff) << 8)) + cpu.y) & 0xffff; break;
+    case 'izx': { const p = (lo + cpu.x) & 0xff; a = peek(p) | (peek((p + 1) & 0xff) << 8); break; }
+    case 'izy': a = ((peek(lo) | (peek((lo + 1) & 0xff) << 8)) + cpu.y) & 0xffff; break;
+    default: return -1;
+  }
+  return a | (o.access === 'read' ? ACCESS_READ : o.access === 'write' ? ACCESS_WRITE : ACCESS_WRITE | ACCESS_READ);
+}
+
+/** Which access of each byte stops the debugger: ACCESS_WRITE >> 16 (1) and ACCESS_READ >> 16 (2) per address; null
+ *  when nothing does. */
+export function accessMask(stops: readonly AccessStop[]): Uint8Array | null {
+  if (!stops.length) return null;
+  const m = new Uint8Array(0x10000);
+  for (const s of stops) for (let a = Math.max(0, s.start); a < Math.min(0x10000, s.end); a++) m[a] |= s.on === 'access' ? 3 : 1;
+  return m;
+}
+
+/** the instruction about to run (accessOf's number) makes an access that stops the debugger */
+export const accessStops = (mask: Uint8Array, access: number): boolean => access >= 0 && (mask[access & 0xffff] & (access >> 16)) !== 0;
+
+/** What the instruction at the program counter is about to do to memory, for the debugger's panel: the address, and
+ *  whether it reads it, writes it or both. Null: it reads and writes none. */
+export function nextAccess(peek: (a: Addr) => number, cpu: { pc: number; x: number; y: number }): { addr: Addr; how: 'read' | 'write' | 'rmw' } | null {
+  const n = accessOf(peek, cpu);
+  if (n < 0) return null;
+  return { addr: n & 0xffff, how: (n & ACCESS_WRITE) && (n & ACCESS_READ) ? 'rmw' : n & ACCESS_WRITE ? 'write' : 'read' };
+}
+
+/** The project's stops on access with `range` switched: taken away when it is there as it is (`on` too), else put in
+ *  (in place of one with the same range), sorted by start. */
+export function toggleAccessStop(stops: readonly AccessStop[], range: { start: Addr; end: Addr }, on: AccessStop['on']): AccessStop[] {
+  const same = (s: AccessStop) => s.start === range.start && s.end === range.end;
+  const had = stops.find(same), rest = stops.filter(s => !same(s));
+  return had?.on === on ? rest : [...rest, { start: range.start, end: range.end, on }].sort((a, b) => a.start - b.start || a.end - b.end);
+}
+
+/* ---- what a run shows of the program that the analysis did not find (spec 13.2c) ---- */
+
+/**
+ * What a debugger's run found that the listing does not have, each with what can be done about it:
+ *  - `code`: bytes of the files ran as instructions where the listing has data (a block of another type): they can
+ *    be marked as code;
+ *  - `copied`: instructions ran outside the files (or over their bytes) that are the same bytes as the files have at
+ *    `from`: the program copied them there, and they can be relocated to be read where they run;
+ *  - `written`: instructions ran that are in no file (the program made them: unpacked, generated, or code it changed
+ *    over its own, `over`). Nothing in the project is the code, so there is nothing to mark.
+ * `start`..`end` (end excluded): the bytes of the instructions that ran, next to each other.
+ */
+export type RunFinding =
+  | { kind: 'code'; start: Addr; end: Addr; type: BlockKind }
+  | { kind: 'copied'; start: Addr; end: Addr; from: Addr }
+  | { kind: 'written'; start: Addr; end: Addr; over: boolean };
+
+/** the fewest bytes of code that ran outside the files that count (fewer: an opcode the program changes as it runs) */
+const RAN_MIN = 8;
+
+/**
+ * A run's findings: `cover` is what ran (the machines' `cover`), `mem` the machine's memory as it is now, `A` the
+ * analysis as it is now (what was marked or relocated since is no finding any more). An instruction of the files' own
+ * bytes that the listing has as an instruction is nothing new; one in a code block at another place than the listing's
+ * instructions (a BIT that skips, code that overlaps) is left alone; code where a relocated block runs is the listing's.
+ */
+export function reasmRunFindings(p: Pick<ReasmDebugProgram, 'check'>, cover: Uint16Array, mem: Uint8Array,
+  A: Pick<AnalysisResult, 'insLen' | 'blocks' | 'relocs'>): RunFinding[] {
+  const { written, mem: loaded } = p.check;
+  // each byte of an instruction that ran: 1 the files' own where the listing has no instruction, 2 not the files'
+  const cls = new Uint8Array(0x10000);
+  for (let a = 0; a < 0x10000; a++) {
+    const c = cover[a];
+    if (!c) continue;
+    const op = c & 0xff, end = Math.min(0x10000, a + OPC[op].len);
+    if (written[a] && loaded[a] === op) {
+      if (A.insLen[a]) continue;
+      const b = findBlock(A.blocks, a);
+      if (!b || b.type === 'code') continue;
+      cls.fill(1, a, end);
+    } else if (!A.relocs.some(x => a >= x.to && a < x.to + (x.end - x.start))) {
+      for (let k = a; k < end; k++) if (cls[k] !== 1) cls[k] = 2;
+    }
+  }
+  const out: RunFinding[] = [];
+  for (let a = 0; a < 0x10000; a++) {
+    const k = cls[a];
+    if (!k) continue;
+    const start = a;
+    // (a run of code in data ends with its block: the next block has its own type)
+    const stop = k === 1 ? findBlock(A.blocks, start)?.end ?? 0x10000 : 0x10000;
+    while (a < stop && cls[a] === k) a++;
+    const end = a; a--;
+    if (k === 1) { out.push({ kind: 'code', start, end, type: findBlock(A.blocks, start)!.type }); continue; }
+    if (end - start < RAN_MIN) continue;
+    const from = findBytes(loaded, written, mem, start, end);
+    out.push(from != null ? { kind: 'copied', start, end, from } : { kind: 'written', start, end, over: !!written[start] });
+  }
+  return out;
+}
+
+/** where the files have the bytes `mem` has at start..end (somewhere else than there), or null */
+function findBytes(loaded: Uint8Array, written: Uint8Array, mem: Uint8Array, start: Addr, end: Addr): Addr | null {
+  const n = end - start, first = mem[start];
+  for (let a = 0; a + n <= 0x10000; a++) {
+    if (loaded[a] !== first || !written[a] || a === start) continue;
+    let k = 1;
+    while (k < n && written[a + k] && loaded[a + k] === mem[start + k]) k++;
+    if (k === n) return a;
   }
   return null;
 }

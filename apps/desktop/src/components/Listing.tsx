@@ -1,7 +1,7 @@
 /* Listing — virtualized, interactive view of the shared line model (spec 6, "one line model, two views"). */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type MutableRefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { findBlock, h2, h4, hwContext, hwInfoAt, isLabelDefinition, listingPrior, kindInfo, lineMove, loadAddress, monitorChar, offsetText, OPC, patchAt, patchEnd, relocAt, shiftText, SPACE, viewOffsetAt, typeInfo, TOP_LEVEL_DIRECTIVES, instructionCycles, mnemonicInfo, opcodeInfo, type InstructionInfo, type Addr, type AnalysisResult, type Block, type Bookmark, type ByteMove, type Line, type ListingLine, type Patch, type Token, type HwContext } from '@mimir/core';
+import { type AccessStop, findBlock, h2, h4, hwContext, hwInfoAt, isLabelDefinition, listingPrior, kindInfo, lineMove, loadAddress, monitorChar, offsetText, OPC, patchAt, patchEnd, relocAt, shiftText, SPACE, viewOffsetAt, typeInfo, TOP_LEVEL_DIRECTIVES, instructionCycles, mnemonicInfo, opcodeInfo, type InstructionInfo, type Addr, type AnalysisResult, type Block, type Bookmark, type ByteMove, type Line, type ListingLine, type Patch, type Token, type HwContext } from '@mimir/core';
 import { cx, groupOfKind, groupOfType, ROW } from '../lib/util';
 import { cellParts, type Cell } from '../lib/cells';
 import { asmWords, commentStart, insHead, useAssembler } from '../lib/assembler';
@@ -187,6 +187,8 @@ interface ListingProps {
    *  stopped there on a breakpoint), and with the run outside the program (the KERNAL, an interrupt) the instruction of
    *  the program it is running for (`callAt`: the JSR whose routine runs, or the one an interrupt came before) */
   pc?: Addr | null; pcBp?: boolean; callAt?: Addr | null;
+  /** memory whose access stops Mimir's debugger (spec 13.2c): the lines with its bytes say so */
+  accessStops?: readonly AccessStop[];
   /** cycle counting on: the cycles column and the counted range */
   cycles?: CycleView | null;
   /** the user's patches: the bytes they wrote over are marked (spec 10.2) */
@@ -267,7 +269,7 @@ function ScriptTag({ marks, onOpen }: { marks: ScriptMark[]; onOpen?: (id: strin
     <Icon name="prompt" size={11} />{marks[0].name}{marks.length > 1 ? ` +${marks.length - 1}` : ''}</span>;
 }
 
-export function Listing({ lines, lineNo, folded, hidden, onToggleFold, excluded, A, lineOf, cursor, picked, sel, onClickLine, onDragTo, onDragCells, onMove, onToken, onContext, scrollReq, editing, onCommitEdit, onCancelEdit, labelError, setLabelError, listRef, gutter, bookmarks, onBookmark, breakpoints, watches, pc = null, pcBp = false, callAt = null, cycles, patches = [], keepView, holdView, offsetAt, changed, find, names, startAt, onView, onPeekPick, onSprites, onWidth, scriptMarks, onScriptMark, xrefs, onXref, onXrefClose, onXrefPanel }: ListingProps) {
+export function Listing({ lines, lineNo, folded, hidden, onToggleFold, excluded, A, lineOf, cursor, picked, sel, onClickLine, onDragTo, onDragCells, onMove, onToken, onContext, scrollReq, editing, onCommitEdit, onCancelEdit, labelError, setLabelError, listRef, gutter, bookmarks, onBookmark, breakpoints, watches, pc = null, pcBp = false, callAt = null, accessStops, cycles, patches = [], keepView, holdView, offsetAt, changed, find, names, startAt, onView, onPeekPick, onSprites, onWidth, scriptMarks, onScriptMark, xrefs, onXref, onXrefClose, onXrefPanel }: ListingProps) {
   const words = asmWords(useAssembler());
   const box = useRef<HTMLDivElement | null>(null);
   const [top, setTop] = useState(0);
@@ -698,6 +700,7 @@ export function Listing({ lines, lineNo, folded, hidden, onToggleFold, excluded,
     const pt = n > 0 && patches.length ? patchAt(patches, l.a) : undefined;
     const sm = marksOf(l, i);
     const bp = l.k === 'ins' && !!breakpoints?.has(l.a), wt = n > 0 && watches?.length ? watches.filter(w => w >= l.a && w < l.a + n) : [];
+    const st = n > 0 && accessStops?.length ? accessStops.find(s => s.start < l.a + n && s.end > l.a) : undefined;
     const ptTip = pt && (pt.script ? `Changed by the script "${pt.name}" when it ran: $${h4(pt.start)}-$${h4(patchEnd(pt) - 1)} (the Scripts tab runs it again or takes it out)` : `Patched: "${pt.name}" wrote $${h4(pt.start)}-$${h4(patchEnd(pt) - 1)} over the original (P edits it)`);
     rows.push(
       <div key={i} data-i={i} className={cx('row', `k-${l.k}`, isSel && 'sel', i === curLine && 'cur', 'preview' in l && l.preview && 'preview', 'delay' in l && l.delay && 'delay', blk && excluded.has(blk.start) && 'excluded', cycles && steps.get(l.a) && !steps.get(l.a)!.counted && l.k === 'ins' && 'cy-skip', mv && 'movable', drop && 'drop-into', moving?.from === i && 'moving-src', pt && 'patched', bp && 'bp', i === pcLine && 'at-pc', i === pcLine && pcBp && 'at-pc-bp', i === callLine && 'at-call', marks.has(i) && 'bm', run && 'in-reloc', voffAt(l.a) && 'in-voff', hit(l), !editing && xrefs?.line === i && 'xref-at')} style={{ top: i * ROW, ...tint(i) }}
@@ -706,7 +709,7 @@ export function Listing({ lines, lineNo, folded, hidden, onToggleFold, excluded,
         {offCell(n > 0 || l.k === 'lbl' ? l.a : null)}<span className={cx('adr', byLine && 'lno', !byLine && (n > 0 || l.k === 'lbl') && voffAt(l.a) && 'shifted')} title={tip ?? runTip ?? (byLine || !(n > 0 || l.k === 'lbl') ? undefined : voffTip(l.a))}>{byLine ? lineNo[i] : n > 0 || l.k === 'lbl' ? adrText(l.a) : ''}</span>
         <span className="hex" title={pt ? [ptTip, tip].filter(Boolean).join('\n\n') : tip}>{bytes}</span>
         {cycles && <CycleCell l={l} A={A} step={steps.get(l.a)} taken={cycles.taken} onToggle={cycles.onToggle} />}
-        <span className="src"><LineBody l={l} onToken={onToken} mem={A.mem} cells={cellMarks} ctx={l.k === 'ins' ? () => hwContext(listingPrior(lines, i)) : undefined} />{l.k === 'dir' && l.zp != null && <span className="zp-tag" title={`Zero-page variable $${h2(l.zp)}: double-click or N renames it everywhere; ; / * comment it`}>zero page</span>}{'delay' in l && l.delay && <span className="zp-tag delay-tag" title="Timing code: a branch that a timer sets goes part of the way into these instructions, so they only take time (their operands are no data)">delay</span>}{pt && pt.start === l.a && <span className="zp-tag patch-tag" title={ptTip || undefined}>{pt.script ? 'script' : 'patch'} {pt.name}</span>}{bp && <span className="zp-tag bp-tag" title={`Breakpoint: a debugger started with Shift+F5 stops here, before $${h4(l.a)} runs (F8 removes it)`}>break</span>}{wt.length > 0 && <span className="zp-tag watch-tag" title={`Watched: a debugger started with Shift+F5 shows ${wt.map(w => `$${h4(w)}`).join(', ')} in its watch list (Shift+F8 removes it)`}>watch</span>}{sm && <ScriptTag marks={sm} onOpen={onScriptMark} />}</span>
+        <span className="src"><LineBody l={l} onToken={onToken} mem={A.mem} cells={cellMarks} ctx={l.k === 'ins' ? () => hwContext(listingPrior(lines, i)) : undefined} />{l.k === 'dir' && l.zp != null && <span className="zp-tag" title={`Zero-page variable $${h2(l.zp)}: double-click or N renames it everywhere; ; / * comment it`}>zero page</span>}{'delay' in l && l.delay && <span className="zp-tag delay-tag" title="Timing code: a branch that a timer sets goes part of the way into these instructions, so they only take time (their operands are no data)">delay</span>}{pt && pt.start === l.a && <span className="zp-tag patch-tag" title={ptTip || undefined}>{pt.script ? 'script' : 'patch'} {pt.name}</span>}{bp && <span className="zp-tag bp-tag" title={`Breakpoint: Mimir's Debug (Ctrl+F5) and a debugger started with Shift+F5 stop here, before $${h4(l.a)} runs (F8 removes it, Ctrl+F8 while Mimir debugs)`}>break</span>}{st && <span className="zp-tag stop-tag" title={`Mimir's Debug (Ctrl+F5) stops before an instruction ${st.on === 'access' ? 'reads or writes' : 'writes'} $${h4(st.start)}${st.end - st.start > 1 ? `-$${h4(st.end - 1)}` : ''} (a right-click, Block, takes the stop away)`}>{st.on === 'access' ? 'stop: access' : 'stop: write'}</span>}{wt.length > 0 && <span className="zp-tag watch-tag" title={`Watched: a debugger started with Shift+F5 shows ${wt.map(w => `$${h4(w)}`).join(', ')} in its watch list (Shift+F8 removes it)`}>watch</span>}{sm && <ScriptTag marks={sm} onOpen={onScriptMark} />}</span>
         {textCols && n > 0 && !(l.k === 'dir' && l.reloc) && <TextCols A={A} a={l.a} n={n} lower={lower} sel={sel && !isSel && sel.start < l.a + n && sel.end > l.a ? sel : null} />}
       </div>);
   }

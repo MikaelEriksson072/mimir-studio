@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { analyze, asmLoopAt, asmLoopLeft, createProject, openC64File, reasmC64, reasmCallSite, reasmDebugProgram, reasmMachine, FRAME_CYCLES, type FileInput, type ReasmDebugProgram } from '../src';
+import { ACCESS_READ, ACCESS_WRITE, accessMask, accessOf, accessStops, deserializeProject, nextAccess, serializeProject, toggleAccessStop, asmMachineMemory, reasmRunFindings, analyze, asmLoopAt, asmLoopLeft, createProject, openC64File, reasmC64, reasmCallSite, reasmDebugProgram, reasmMachine, FRAME_CYCLES, type FileInput, type ReasmDebugProgram } from '../src';
 import { findC64Roms } from '../src/node';
 import { fromSource } from './helpers/programs';
 
@@ -139,5 +139,159 @@ describe.skipIf(!roms)('the re-assembler\'s program in the whole C64', () => {
     const q = ok(reasmDebugProgram(A, {}, { from: at }));
     expect(q).toMatchObject({ start: 'snapshot', entry: at });
     expect(reasmC64(q, { roms: roms! }).cpu.pc).toBe(at);
+  });
+});
+
+describe('memory whose access stops the debugger', () => {
+  /** a memory with these bytes at $1000, and the rest zeros but for what `put` sets */
+  const peekOf = (code: number[], put: Record<number, number> = {}) => (a: number) => (a >= 0x1000 && a < 0x1000 + code.length ? code[a - 0x1000] : put[a] ?? 0);
+  const cpu = (x = 0, y = 0) => ({ pc: 0x1000, x, y });
+
+  it('says what the next instruction reads or writes, by its addressing mode and the registers', () => {
+    // sta $d020 / lda $fb / inc $0821
+    expect(nextAccess(peekOf([0x8d, 0x20, 0xd0]), cpu())).toEqual({ addr: 0xd020, how: 'write' });
+    expect(nextAccess(peekOf([0xa5, 0xfb]), cpu())).toEqual({ addr: 0xfb, how: 'read' });
+    expect(nextAccess(peekOf([0xee, 0x21, 0x08]), cpu())).toEqual({ addr: 0x0821, how: 'rmw' });
+    // sta $0400,x / lda $0400,y / stx $f0,y / lda $f0,x (the zero page wraps)
+    expect(nextAccess(peekOf([0x9d, 0x00, 0x04]), cpu(5))).toEqual({ addr: 0x0405, how: 'write' });
+    expect(nextAccess(peekOf([0xb9, 0x00, 0x04]), cpu(0, 0x28))).toEqual({ addr: 0x0428, how: 'read' });
+    expect(nextAccess(peekOf([0x96, 0xf0]), cpu(0, 0x20))).toEqual({ addr: 0x10, how: 'write' });
+    expect(nextAccess(peekOf([0xb5, 0xf0]), cpu(0x11))).toEqual({ addr: 0x01, how: 'read' });
+    // sta ($fb),y / lda ($f0,x): through the pointer as it is now
+    expect(nextAccess(peekOf([0x91, 0xfb], { 0xfb: 0x00, 0xfc: 0x60 }), cpu(0, 3))).toEqual({ addr: 0x6003, how: 'write' });
+    expect(nextAccess(peekOf([0xa1, 0xf0], { 0xf4: 0x34, 0xf5: 0x12 }), cpu(4))).toEqual({ addr: 0x1234, how: 'read' });
+    // nothing of memory: lda #, inx, bne, jmp, jsr, asl a, pha
+    for (const code of [[0xa9, 1], [0xe8], [0xd0, 2], [0x4c, 0, 0x20], [0x20, 0, 0x20], [0x0a], [0x48]]) {
+      expect(nextAccess(peekOf(code), cpu())).toBeNull();
+      expect(accessOf(peekOf(code), cpu())).toBe(-1);
+    }
+  });
+
+  it('stops on a write, or on any access, of the bytes of its ranges', () => {
+    expect(accessMask([])).toBeNull();
+    const mask = accessMask([{ start: 0x0400, end: 0x0410, on: 'write' }, { start: 0xfb, end: 0xfd, on: 'access' }])!;
+    const hit = (code: number[], x = 0, put: Record<number, number> = {}) => accessStops(mask, accessOf(peekOf(code, put), cpu(x)));
+    expect(hit([0x9d, 0x00, 0x04], 0x0f)).toBe(true);
+    expect(hit([0x9d, 0x00, 0x04], 0x10)).toBe(false);
+    // a read of a range that stops on writes does not stop; a read-modify-write does
+    expect(hit([0xbd, 0x00, 0x04], 1)).toBe(false);
+    expect(hit([0xee, 0x00, 0x04])).toBe(true);
+    expect(hit([0xa5, 0xfb])).toBe(true);
+    expect(hit([0x85, 0xfc])).toBe(true);
+    expect(hit([0xa5, 0xfd])).toBe(false);
+    expect(hit([0xe8])).toBe(false);
+    expect(ACCESS_WRITE >> 16).toBe(1);
+    expect(ACCESS_READ >> 16).toBe(2);
+  });
+
+  it('are switched by range: put in, changed, taken away', () => {
+    const one = toggleAccessStop([], { start: 0x0900, end: 0x0a00 }, 'write');
+    expect(one).toEqual([{ start: 0x0900, end: 0x0a00, on: 'write' }]);
+    const two = toggleAccessStop(one, { start: 0x00fb, end: 0x00fc }, 'access');
+    expect(two.map(s => s.start)).toEqual([0xfb, 0x0900]);
+    // the same range with the other kind is changed, with the same kind it goes
+    expect(toggleAccessStop(two, { start: 0x0900, end: 0x0a00 }, 'access')).toContainEqual({ start: 0x0900, end: 0x0a00, on: 'access' });
+    expect(toggleAccessStop(two, { start: 0x0900, end: 0x0a00 }, 'write')).toEqual([{ start: 0xfb, end: 0xfc, on: 'access' }]);
+  });
+
+  it('stop a run before the instruction that writes: the program\'s store into $c000, each round of its loop', () => {
+    const p = ok(programOf([COUNT]));
+    const m = reasmMachine(p), mask = accessMask([{ start: 0xc000, end: 0xc001, on: 'write' }])!;
+    const stop = (x: { cpu: { pc: number; x: number; y: number } }) => accessStops(mask, accessOf(a => m.peek(a), x.cpu));
+    expect(m.runUntil(stop, 1000)).toBe('stopped');
+    expect(m.cpu.pc).toBe(0x081d);
+    expect(m.cpu.x).toBe(1);
+    expect(m.peek(0xc000)).toBe(0);
+    expect(m.runUntil(stop, 1000)).toBe('stopped');
+    expect(m.cpu.x).toBe(2);
+    expect(m.peek(0xc000)).toBe(1);
+  });
+
+  it('are kept in the project file', () => {
+    const project = { ...createProject({ name: 'p', files: [COUNT] }), accessStops: [{ start: 0xc000, end: 0xc001, on: 'write' as const }] };
+    expect(deserializeProject(JSON.parse(JSON.stringify(serializeProject(project)))).accessStops).toEqual(project.accessStops);
+    expect(serializeProject(createProject({ name: 'p', files: [COUNT] }))).not.toHaveProperty('accessStops');
+  });
+});
+
+describe('what a run shows that the analysis did not find', () => {
+  /** code the listing has as data (marked so), a block copied to $c000 and run there, and code made at $c100 */
+  const src = `${STUB}.pc = $080d
+start:  jsr hidden
+        ldx #9
+copy:   lda block,x
+        sta $c000,x
+        dex
+        bpl copy
+        jsr $c000
+        ldx #7
+        lda #$ea
+make:   sta $c100,x
+        dex
+        bpl make
+        lda #$60
+        sta $c108
+        jsr $c100
+        rts
+hidden: inc $c200
+        rts
+block:  inc $c201
+        inc $c202
+        inc $c203
+        rts
+`;
+  const prg = fromSource('run.prg', src);
+  const at = (hex: number[]) => { for (let i = 0; i + hex.length <= prg.bytes.length; i++) if (hex.every((b, k) => prg.bytes[i + k] === b)) return prg.load + i; throw new Error('not found'); };
+  const hidden = at([0xee, 0x00, 0xc2, 0x60]), block = at([0xee, 0x01, 0xc2]);
+  const projectOf = (more: Partial<ReturnType<typeof createProject>> = {}) => ({ ...createProject({ name: 'run', files: [prg] }), overrides: [{ start: hidden, end: hidden + 4, type: 'data' as const }], ...more });
+  const run = (project: ReturnType<typeof projectOf>) => {
+    const A = analyze(project), p = ok(reasmDebugProgram(A, {}));
+    const m = reasmMachine(p);
+    expect(m.runUntil(null, 10000)).toBe('ended');
+    expect(m.end).toBe('rts');
+    return { A, p, m, mem: asmMachineMemory(m) };
+  };
+
+  it('code the listing has as data, code the program copied elsewhere, and code it made', () => {
+    const { A, p, m, mem } = run(projectOf());
+    expect(A.insLen[hidden]).toBe(0);
+    expect(reasmRunFindings(p, m.cover!, mem, A)).toEqual([
+      { kind: 'code', start: hidden, end: hidden + 4, type: 'data' },
+      { kind: 'copied', start: 0xc000, end: 0xc00a, from: block },
+      { kind: 'written', start: 0xc100, end: 0xc109, over: false },
+    ]);
+  });
+
+  it('are gone once the listing has them: the data marked as code, the block relocated to where it runs', () => {
+    const { p, m, mem } = run(projectOf());
+    const marked = analyze(projectOf({ overrides: [] }));
+    expect(marked.insLen[hidden]).toBeGreaterThan(0);
+    expect(reasmRunFindings(p, m.cover!, mem, marked).map(f => f.kind)).toEqual(['copied', 'written']);
+    const relocated = analyze(projectOf({ overrides: [], relocs: [{ start: block, end: block + 10, to: 0xc000 }] }));
+    expect(relocated.relocs).toHaveLength(1);
+    expect(reasmRunFindings(p, m.cover!, mem, relocated).map(f => f.kind)).toEqual(['written']);
+  });
+
+  it('nothing in a run of code the listing has', () => {
+    const A = analyze(createProject({ name: 'p', files: [COUNT] })), p = ok(reasmDebugProgram(A, {}));
+    const m = reasmMachine(p);
+    m.runUntil(null, 1000);
+    expect(m.cover![0x080d]).toBe(0x1a2);
+    expect(m.cover![0x080e]).toBe(0);
+    expect(reasmRunFindings(p, m.cover!, asmMachineMemory(m), A)).toEqual([]);
+  });
+});
+
+describe.skipIf(!roms)('what a run in the whole C64 shows', () => {
+  it('counts what ran in RAM from the program\'s first instruction, not the ROMs', () => {
+    const A = analyze(createProject({ name: 'p', files: [COUNT] })), p = ok(reasmDebugProgram(A, {}));
+    const m = reasmC64(p, { roms: roms! });
+    expect(m.cover!.some(x => x !== 0)).toBe(false);
+    expect(m.runFor(FRAME_CYCLES * 4, null)).toBe('more');
+    expect(m.cover![0x080d]).toBe(0x1a2);
+    expect(m.cover![0x0818]).toBe(0x120);
+    // the KERNAL's CHROUT ran in ROM: not counted, and no finding
+    expect(m.cover![0xffd2]).toBe(0);
+    expect(reasmRunFindings(p, m.cover!, m.m.ram, A)).toEqual([]);
   });
 });
