@@ -2836,3 +2836,9 @@ button.dbg-flag.dbg-flag-set:hover { border-color: var(--accent-hi); }
 .reasm-dbg-entered { margin: 8px 0 2px; padding: 7px 9px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--ok) 45%, var(--line)); background: color-mix(in srgb, var(--ok) 9%, transparent); }
 .reasm-dbg-entered p { margin: 0 0 6px; color: var(--fg-2); }
 .reasm-dbg-entered-btns { display: flex; flex-wrap: wrap; gap: 5px; }
+.dbg-cond { border: 0; background: none; padding: 0; font: inherit; color: var(--fg); cursor: pointer; text-align: left; }
+.dbg-cond:hover { text-decoration: underline; }
+.dbg-cond.off { color: var(--fg-3); }
+.dbg-cond.bad { color: var(--err); }
+.reasm-dbg-breaks td:last-child { text-align: right; padding-right: 0; }
+.break-cond .field { margin-bottom: 8px; }

@@ -5574,6 +5574,33 @@ sätter en brytpunkt när det inte debuggas; medan det debuggas stegar `F8`, och
 (den fungerar alltid). En brytpunkt som sätts medan programmet kör stoppar det. Watches (`Shift+F8`) listas i panelen
 med sina värden, och det ett steg ändrade markeras.
 
+**Villkor på brytpunkter** (`Project.breakConds`, per brytpunktens adress, sparas i projektfilen). En brytpunkt med
+villkor stoppar Mimirs debugger bara när uttrycket gäller just när instruktionen ska köras (*Stop when*), och bara
+var n:te gång det gör det (*Every*). Högerklick → *Block* → *Breakpoint with a condition…* (eller paletten) öppnar
+dialogen, som sätter brytpunkten om den inte finns; pennan i panelens lista *Breakpoints* öppnar samma dialog. Tas
+brytpunkten bort följer villkoret med. En extern debugger (`Shift+F5`) får brytpunkten utan villkor.
+
+I uttrycket (`break-cond.ts`, `compileCond`):
+
+| Skrivs | Betyder |
+|---|---|
+| `a x y s p pc` | registren (`pc`: brytpunktens egen adress) |
+| `n v b d i z c` | flaggorna, 1 eller 0 |
+| `raster`, `cycle` | VIC:ens rasterrad och cykeln i den (hela C64:an; 0 i memory only) |
+| `mem(e)` eller `[e]`, `word(e)` | en byte på en adress som CPU:n ser den; två byte, låg först |
+| `$d020 %1010 53280`, ett namn | tal; ett namn i programmet eller hårdvaran är dess adress |
+| `== = != < <= > >=`, `&& || !` | jämförelser (1 eller 0), och, eller, inte |
+| `+ - * & | ^ << >> ~ ( )` | räkning, bitar, parenteser |
+
+Register och flaggor läses oavsett skiftläge. Uttrycket läses medan det skrivs, och dialogen säger vad som är fel; ett
+som inte går att läsa sparas inte. Blir ett sparat uttryck oläsligt senare (ett namn som bytts) stoppar brytpunkten
+varje gång, och panelen säger varför.
+
+Träffarna räknas per brytpunkt från att *Debug* startar, bara de gånger uttrycket gäller: *Every* 10 stoppar den 10:e,
+20:e … gången. Panelens lista visar villkoret, om det gäller nu, och antalet (*×3*). Listningens märke säger
+villkoret (*break when x == 3*). Stegar man till en brytpunkt vars villkor inte gäller säger panelen det i stället
+för att kalla det ett stopp.
+
 **Stopp på minnesåtkomst** (`Project.accessStops`, sparas i projektfilen): ett område `start`–`end` som stoppar
 körningen när en instruktion ska skriva i det (*written*: en store eller en read-modify-write som `INC`) eller läsa
 eller skriva i det (*read or written*). De sätts med högerklick → *Block* → *Stop when … is written* / *… is read or
@@ -5669,12 +5696,13 @@ skrivning till `$d020` byter kantfärgen från den cykel körningen står på), 
 
 Kärnan: `packages/core/src/reasm-debug.ts` (`reasmDebugProgram`, `reasmMachine`, `reasmC64`, `reasmCallSite`,
 `accessOf`, `accessMask`, `toggleAccessStop`, `reasmRunFindings`, `entersWritten`, `writtenAround`) och
-`run-trace.ts` (`RunTrace`);
+`run-trace.ts` (`RunTrace`) och `break-cond.ts` (`compileCond`, `readyConds`, `condStops`);
 `AsmC64` tar för detta fler filer (`also`), `$01` och I/O vid start (`port`, `io`) och en maskin att fortsätta från
 (`resume`). Fönstret: `components/ReasmDebug.tsx` (`useReasmDebug`, raden, panelen). Tester:
 `test/reasm-debug.test.ts` (start med RUN, SYS och från en snapshot, stegning, loop, flera filer, `$01`, åtkomst per
 adresseringssätt, stopp före en skrivning, fynden och att de försvinner när listningen har dem, spårets ring och
-avbrottsmärke, minne skrivet för hand, överlämningen till kopierad och till genererad kod i båda maskinerna) och e2e
+avbrottsmärke, minne skrivet för hand, överlämningen till kopierad och till genererad kod i båda maskinerna), `test/break-cond.test.ts` (uttrycken, felen,
+var n:te gång, en körning som stannar först när villkoret gäller) och e2e
 `reasm-debug.spec.ts`.
 
 Inte byggt: debuggerns rad i källfliken (.asm), raster time och profil som i Assemblern, och cartridges.

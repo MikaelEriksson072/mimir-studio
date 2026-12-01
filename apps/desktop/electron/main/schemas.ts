@@ -161,6 +161,8 @@ const bankZone = z.object({ start: at, end: at, port: z.number().int().min(0).ma
 /** bytes the program copies elsewhere to run there (spec 8.1b): loaded at start-end (end excluded), run at `to` */
 const reloc = z.object({ start: at, end: at, to: at }).refine(r => r.start < r.end && r.end - r.start <= 0x10000, 'a relocated block needs at least one byte');
 /** bytes the user called junk (spec 11.7): start-end, end excluded */
+/** conditions on breakpoints (spec 13.2c): by the breakpoint's address, the expression that must hold and every n-th time */
+const breakConds = z.record(z.string().regex(/^\d{1,9}$/), z.object({ when: z.string().max(400).optional(), every: z.number().int().min(2).max(1000000000).optional() }));
 /** memory whose access stops Mimir's own debugger (spec 13.2c): start-end, end excluded */
 const accessStops = z.array(z.object({ start: at, end: at, on: z.enum(['write', 'access']) }).refine(s => s.start < s.end && s.end - s.start <= 0x10000, 'a stop on access needs at least one byte')).max(4096);
 const junk = z.array(z.object({ start: at, end: at }).refine(j => j.start < j.end && j.end - j.start <= 0x10000, 'a junk area needs at least one byte')).max(65536);
@@ -244,6 +246,8 @@ export const serializedProjectSchema = z.object({
   watches: z.array(at).max(4096).optional(),
   // memory whose access stops Mimir's own debugger (spec 13.2c)
   accessStops: accessStops.optional(),
+  // conditions on breakpoints, by address (spec 13.2c)
+  breakConds: breakConds.optional(),
   // project files from before cartridges, and those without one, have none
   cart: z.object({ name: fileName, data: z.string() }).optional(),
   // an Assembler project's (spec 10.7); the others have none
@@ -285,6 +289,8 @@ export const projectSchema = z.object({
   watches: z.array(at).max(4096).optional(),
   // memory whose access stops Mimir's own debugger (spec 13.2c)
   accessStops: accessStops.optional(),
+  // conditions on breakpoints, by address (spec 13.2c)
+  breakConds: breakConds.optional(),
   cart: z.object({ name: fileName, crt: crtBytes }).nullable().optional(),
   asm: asmInfo.nullable().optional(),
   settings: settingsSchema,

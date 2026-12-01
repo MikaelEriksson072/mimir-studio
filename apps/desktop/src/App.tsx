@@ -13,7 +13,7 @@ import {
   addReloc, loadAddress, loadRange, moveReloc, relocAt, relocLoadedAt, removeReloc, type Reloc,
   addJunk, junkPlan, removeJunk, type JunkArea,
   removeViewOffset, setViewOffset, shiftText, shownAddress, shownTarget, viewOffsetAt, type ViewOffset,
-  assemblerRequestText, debugRequestText, checkScript, loadScripts, runChangeText, withRunChanges, scriptFits, runResults, setScriptParams, planScriptActions, DiskEdit, diskKindOf, planScriptsRequests, SCRIPTS_RUN_CHAIN, type ScriptsPlan, scriptBlocksData, endedWell, scriptStopAt, type Roms, type ScriptCheck, type ScriptEnv, callScript, cryptScript, cryptStepsText, cryptWhereText, findCryptLoops, type CryptLoop, lineComment, filePad, fileRunPlan, fileRunResults, type ScriptFileResult, asmOfLang, langOf, templateSource, LANG_TITLE, patchLang, OPC, type ScriptTemplate, linkName, SYM, toggleAccessStop, reasmRunFindings, type AccessStop, type MusicField, musicNames, newId, newScript, padName, scriptPlace, scriptEndText, scriptEnv, scriptName, scriptPatches, withoutScriptPatches, writeScriptRun, type ScriptRun, type ScriptLoaderData, type ScriptExportData, type ScriptExportRequest, applyExportRequest, type ScriptBuildData, type ScriptBuildRequest, buildRequestText, type ScriptSidData, type ScriptSidRequest, sidRequestText, type ScriptLibraryData, type ScriptLibraryRequest, type UserScript,
+  assemblerRequestText, debugRequestText, checkScript, loadScripts, runChangeText, withRunChanges, scriptFits, runResults, setScriptParams, planScriptActions, DiskEdit, diskKindOf, planScriptsRequests, SCRIPTS_RUN_CHAIN, type ScriptsPlan, scriptBlocksData, endedWell, scriptStopAt, type Roms, type ScriptCheck, type ScriptEnv, callScript, cryptScript, cryptStepsText, cryptWhereText, findCryptLoops, type CryptLoop, lineComment, filePad, fileRunPlan, fileRunResults, type ScriptFileResult, asmOfLang, langOf, templateSource, LANG_TITLE, patchLang, OPC, type ScriptTemplate, linkName, SYM, toggleAccessStop, reasmRunFindings, condText, tidyCond, type AccessStop, type BreakCond, type MusicField, musicNames, newId, newScript, padName, scriptPlace, scriptEndText, scriptEnv, scriptName, scriptPatches, withoutScriptPatches, writeScriptRun, type ScriptRun, type ScriptLoaderData, type ScriptExportData, type ScriptExportRequest, applyExportRequest, type ScriptBuildData, type ScriptBuildRequest, buildRequestText, type ScriptSidData, type ScriptSidRequest, sidRequestText, type ScriptLibraryData, type ScriptLibraryRequest, type UserScript,
   BLOCK_PAD_FORM, blockPad, padText, scriptNames, type BlockPad, type ScriptPad,
   bankFiles, bootBank, builtCartridge, cartBuild, cartridgeFiles, chipAddress, crtBanks, loadedRanges, compareCrt, describeCrt, expectedCartridge, fileOffsetBases, isCrt, openCartridge, parseCrt, SPACE, spaceAddr, spaceOf, spaceRender, spaceView, type Crt,
   type Addr, type AnalysisResult, type Block, type SpriteColors, type DriveCode, type Bookmark, type AsmBookmark, type BuildScript, type ByteMove, type D64File, type PirateSlayerDisk, type PirateSlayerFile, type ParaProtectDisk, type ParaProtectFile, type DiskSpeedDisk, type DiskSpeedFile, type NumberFormat, type Override, type PackingInfo, type PackPrefs, type KickProblem, type ListingLine, type LoadedFile, type FileInput, type Patch, type PatchPlan, type Project, type RenderResult,
@@ -65,7 +65,7 @@ import { ActivityBar } from './components/ActivityBar';
 import { StatusBar } from './components/StatusBar';
 import { Sidebar, tapeOpens } from './components/Sidebar';
 import { Listing, type ListingFind, type ScriptMark, type XrefBox } from './components/Listing';
-import { ReasmDebugBar, ReasmDebugSide, ReasmRunPanel, ReasmTracePanel, useReasmDebug } from './components/ReasmDebug';
+import { BreakCondModal, ReasmDebugBar, ReasmDebugSide, ReasmRunPanel, ReasmTracePanel, useReasmDebug } from './components/ReasmDebug';
 import { initValue } from './lib/scriptinit';
 import { FindBar } from './components/FindBar';
 import { Inspector } from './components/Inspector';
@@ -180,6 +180,7 @@ const ALL_LOADED = new Int16Array(0x10000);
 /** (a project with no watches: the same list each time) */
 const NO_WATCHES: readonly Addr[] = [];
 const NO_STOPS: readonly AccessStop[] = [];
+const NO_CONDS: Readonly<Record<number, BreakCond>> = {};
 /** an Assembler project's commands: those that are not of the analysis, the re-assembly or the listing (its own Run,
  *  Build and Debug come first) */
 const ASM_COMMANDS = new Set(['mount', 'tape', 'side-panel', 'inspector-show', 'inspector-mode', 'panel', 'library-show', 'library-add', 'save', 'save-copy', 'openproj', 'reveal', 'start-screen', 'settings', 'theme', 'undo', 'redo', 'tab-gfx', 'tab-mem', 'tab-scripts', 'script-full', 'tab-git', 'script-new', 'tab-spec', 'pack-view', 'pack-run', 'pack-save', 'gfx-pictures']);
@@ -2048,7 +2049,11 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     const l = R.lines.find(x => x.k === 'ins' && a >= x.a && a < x.a + x.n);
     if (!l) { toast('A breakpoint goes on an instruction: put the cursor on a line of code', 'warn'); return; }
     const at = l.a, on = !!project.breakpoints?.includes(at);
-    update(`${on ? 'Remove' : 'Set'} breakpoint $${h4(at)}`, d => { const rest = (d.breakpoints ?? []).filter(x => x !== at), next = on ? rest : [...rest, at].sort((x, y) => x - y); d.breakpoints = next.length ? next : undefined; });
+    update(`${on ? 'Remove' : 'Set'} breakpoint $${h4(at)}`, d => {
+      const rest = (d.breakpoints ?? []).filter(x => x !== at), next = on ? rest : [...rest, at].sort((x, y) => x - y); d.breakpoints = next.length ? next : undefined;
+      // (its condition goes with it)
+      if (on && d.breakConds?.[at]) { const { [at]: _, ...others } = d.breakConds; d.breakConds = Object.keys(others).length ? others : undefined; }
+    });
     toast(on ? `Breakpoint $${h4(at)} removed` : `Breakpoint at $${h4(at)}: Mimir's Debug (Ctrl+F5) stops there, and ${debuggerName} when Shift+F5 starts it`, 'ok');
   };
   /** the address `a` is put on the debugger's watch list, or taken off it */
@@ -2059,8 +2064,27 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   };
   const clearDebugMarks = () => {
     const b = project.breakpoints?.length ?? 0, w = project.watches?.length ?? 0, s = project.accessStops?.length ?? 0; if (!b && !w && !s) return;
-    update('Remove all breakpoints and watches', d => { d.breakpoints = undefined; d.watches = undefined; d.accessStops = undefined; });
+    update('Remove all breakpoints and watches', d => { d.breakpoints = undefined; d.watches = undefined; d.accessStops = undefined; d.breakConds = undefined; });
     toast(`${b} breakpoint${b === 1 ? '' : 's'} and ${w} watch${w === 1 ? '' : 'es'}${s ? ` and ${s} stop${s === 1 ? '' : 's'} on access` : ''} removed (Ctrl+Z brings them back)`, 'ok');
+  };
+  /** the breakpoint whose condition the dialog is open for (spec 13.2c) */
+  const [condAsk, setCondAsk] = useState<Addr | null>(null);
+  /** the dialog for the condition of the breakpoint on the instruction at `a` (one is set there when Save is pressed) */
+  const openBreakCond = (a: Addr) => {
+    const l = R.lines.find(x => x.k === 'ins' && a >= x.a && a < x.a + x.n);
+    if (!l) { toast('A breakpoint goes on an instruction: put the cursor on a line of code', 'warn'); return; }
+    setCondAsk(l.a);
+  };
+  /** the condition of the breakpoint at `a` kept (null: taken away); the breakpoint is set when there is none */
+  const setBreakCond = (a: Addr, c: BreakCond | null) => {
+    const had = !!project.breakpoints?.includes(a);
+    update(c ? `Breakpoint $${h4(a)}: ${condText(c)}` : `Breakpoint $${h4(a)} without a condition`, d => {
+      if (!d.breakpoints?.includes(a)) d.breakpoints = [...(d.breakpoints ?? []), a].sort((x, y) => x - y);
+      const { [a]: _, ...others } = d.breakConds ?? {};
+      const next = c ? { ...others, [a]: c } : others;
+      d.breakConds = Object.keys(next).length ? next : undefined;
+    });
+    toast(c ? `${had ? 'The breakpoint' : 'A breakpoint'} at $${h4(a)} stops Mimir's Debug ${condText(c)}` : `The breakpoint at $${h4(a)} stops every time`, 'ok');
   };
   /** memory whose access stops Mimir's debugger (spec 13.2c): the stop on `r` put in, or taken away when it is there
    *  as it is (`on` too); one with the same range and the other `on` is changed */
@@ -2071,13 +2095,15 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     toast(off ? `${what} no longer stops the debugger` : `Mimir's Debug (Ctrl+F5) stops before an instruction ${on === 'access' ? 'reads or writes' : 'writes'} ${what}`, 'ok');
   };
   const breakpointSet = useMemo(() => new Set(project.breakpoints ?? []), [project.breakpoints]);
+  /** the names a debugger's values and conditions may use: the program's labels and zero-page variables, the hardware's */
+  const scriptsNames = useMemo(() => scriptEnv(project, R, S, A.blocks, A.music).names, [project.files, project.cart, R, A, S.hexCase]); // eslint-disable-line react-hooks/exhaustive-deps
   /* ---- the debugger in Mimir (spec 13.2c): the program run an instruction at a time beside the listing, as the
      Assembler's Debug runs a program written there; its breakpoints and watches are the project's ---- */
   const dbgLabels = useMemo(() => { const m = new Map<Addr, string>(); for (const [a, l] of R.labels) if (a >= 0 && a < 0x10000) m.set(a, l.name); return m; }, [R]);
   // (the debugger's panel names the C64's own addresses too: the KERNAL's routines, the hardware's registers)
   const dbgNames = useMemo(() => new Map<Addr, string>([...[...SYM.exact.values()].map(x => [x.addr, x.name] as [Addr, string]), ...dbgLabels]), [dbgLabels]);
   const reasmDbg = useReasmDebug({
-    A, project, labels: dbgLabels, nameOf: a => linkName(R, A, a).name, breakpoints: breakpointSet, watches: project.watches ?? NO_WATCHES, accessStops: project.accessStops ?? NO_STOPS, onAccessStop: switchAccessStop, valueOf: t => initValue(t, scriptsEnv.names), disk: disk?.bytes ?? null, toast,
+    A, project, labels: dbgLabels, nameOf: a => linkName(R, A, a).name, breakpoints: breakpointSet, breakConds: project.breakConds ?? NO_CONDS, names: scriptsNames, onBreakCond: openBreakCond, watches: project.watches ?? NO_WATCHES, accessStops: project.accessStops ?? NO_STOPS, onAccessStop: switchAccessStop, valueOf: t => initValue(t, scriptsNames), disk: disk?.bytes ?? null, toast,
     // the memory the run wrote, as a file: with the files the project has, or a project of its own that starts where
     // the run jumped to (the debugger stops: the program in the window is another)
     onTakeMemory: (m, add) => {
@@ -4673,6 +4699,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     { id: 'debug-machine', label: reasmDbg.kind === 'c64' ? 'Debug runs in: Mimir\'s 6510, memory only (now the whole C64)' : 'Debug runs in: the whole C64 (now Mimir\'s 6510, memory only)', run: () => { reasmDbg.setKind(reasmDbg.kind === 'c64' ? 'memory' : 'c64'); toast(reasmDbg.kind === 'c64' ? 'Debug runs in Mimir\'s 6510 with the program\'s memory only: no ROMs or I/O' : 'Debug runs in the whole C64 (Sindri with VICE\'s ROMs)', 'ok'); } },
     { id: 'watch', label: 'Watch / stop watching the address at the cursor (in the debugger\'s watch list)', key: 'Shift+F8', run: () => { if (cursor != null) toggleWatch(cursor); } },
     ...(project.breakpoints?.length || project.watches?.length || project.accessStops?.length ? [{ id: 'debug-clear', label: `Remove all breakpoints, watches and stops on access (${project.breakpoints?.length ?? 0}, ${project.watches?.length ?? 0} and ${project.accessStops?.length ?? 0})`, run: clearDebugMarks }] : []),
+    { id: 'breakpoint-cond', label: 'Breakpoint condition… on the instruction at the cursor (Mimir\'s Debug stops there only when an expression holds, or every n-th time)', run: () => { if (cursor != null) openBreakCond(cursor); } },
     { id: 'debug-to', label: reasmDbg.on ? 'Debug: run to the instruction at the cursor' : 'Debug in Mimir and run to the instruction at the cursor', key: 'Alt+F8', run: debugToCursor },
     { id: 'exclude', label: 'Exclude / include the block at the cursor in the build', run: () => { if (cursor != null) toggleExcluded(cursor); } },
     { id: 'junk', label: 'Mark the selection or the block at the cursor as junk (left out of everything)', run: () => { const r = sel && sel.multi && sel.end > sel.start ? sel : cursor != null ? findBlock(A.blocks, cursor) : null; if (r) markJunk({ start: r.start, end: r.end }); } },
@@ -4793,7 +4820,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     ...allCommands.filter(c => ASM_COMMANDS.has(c.id) || c.id.startsWith('script-run-')),
   ] : allCommands;
   // the dialogs of "The work is not saved" hold the keys too
-  const dialog = modal ?? (unsavedAsk || saveFirst || closeAsk ? 'project' : null);
+  const dialog = modal ?? (unsavedAsk || saveFirst || closeAsk ? 'project' : condAsk != null ? 'project' : null);
   /** Pack a file over the work (Smart attach gave it a source): the work's keys wait until it goes back */
   const overWork = !!packSource;
   /* ---- the overview of the analysis (14.1b): it opens once the analysis of the files just loaded is in (the deep one
@@ -5106,6 +5133,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       ...(b ? [{ label: 'Block size… (start and end)', key: 'L', run: () => openBlockSize(l.a) }] : []),
       { sep: true },
       ...(l.k === 'ins' ? [{ label: project.breakpoints?.includes(l.a) ? 'Remove breakpoint' : 'Set breakpoint (a debugger stops here)', key: reasmDbg.on ? 'Ctrl+F8' : 'F8', run: () => toggleBreakpoint(l.a) }] : []),
+      ...(l.k === 'ins' && !project.cart ? [{ label: tidyCond(project.breakConds?.[l.a]) ? `Breakpoint condition… (${condText(tidyCond(project.breakConds?.[l.a])!)})` : 'Breakpoint with a condition…', run: () => openBreakCond(l.a) }] : []),
       ...(l.k === 'ins' && !reasmDbg.on && !project.cart ? [{ label: `Debug from here ($${h4(l.a)})`, run: () => startDebug(l.a) }] : []),
       ...(l.k === 'ins' && reasmDbg.on && !reasmDbg.busy ? [{ label: `Set the PC here ($${h4(l.a)}): this instruction runs next`, run: () => reasmDbg.setReg('pc', l.a) }] : []),
       ...(l.k === 'ins' && !project.cart ? [{ label: reasmDbg.on ? `Run to here ($${h4(l.a)})` : `Debug and run to here ($${h4(l.a)})`, key: 'Alt+F8', run: () => { if (!reasmDbg.on && useUi.getState().tab !== 'listing') setUi({ tab: 'listing' }); reasmDbg.runTo(l.a); } }] : []),
@@ -5611,7 +5639,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
                   pickCell({ a, n: 1 }, extend, far); listRef.current?.focus();
                 }}
                 scrollReq={scrollReq} editing={editing} onCommitEdit={commitEdit} onCancelEdit={() => { setEditing(null); listRef.current?.focus(); }}
-                labelError={labelError} setLabelError={setLabelError} listRef={listRef} gutter={gutter} offsetAt={offsets ? offsetAt : null} breakpoints={breakpointSet} watches={project.watches} accessStops={project.accessStops} bookmarks={project.bookmarks} onBookmark={a => showBookmarks(a)}
+                labelError={labelError} setLabelError={setLabelError} listRef={listRef} gutter={gutter} offsetAt={offsets ? offsetAt : null} breakpoints={breakpointSet} watches={project.watches} accessStops={project.accessStops} breakConds={project.breakConds} bookmarks={project.bookmarks} onBookmark={a => showBookmarks(a)}
                 patches={patchesOn(project.patches)} keepView={`${dataAsCode}/${gfxPictures}`} holdView={swaps} onSprites={setSprites} onWidth={setListW} cycles={cycles ? { path, taken, onToggle: toggleTaken } : null} changed={changed} find={listingFind} names={R} scriptMarks={scriptMarks} onScriptMark={openUserScript}
                 xrefs={xrefBox} onXref={goXref} onXrefClose={() => { closeXref(); listRef.current?.focus(); }} onXrefPanel={() => { closeXref(); setUi({ bottom: 'xrefs', panelOpen: true }); listRef.current?.focus(); }}
                 startAt={viewAt.current} onView={seeAt} />
@@ -5743,6 +5771,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       {modal === 'palette' && <CommandPalette commands={commands} onClose={() => setModal(null)} />}
       {modal === 'library' && libDraft && <LibraryAddModal draft={libDraft} findSame={libSame} onAdd={a => void addToLibrary(a)}
         onShow={i => { setModal(null); setLibDraft(null); showLibrary({ kind: i.kind, file: i.file }); }} onClose={() => { setModal(null); setLibDraft(null); }} />}
+      {condAsk != null && <BreakCondModal addr={condAsk} name={linkName(R, A, condAsk).name} cond={tidyCond(project.breakConds?.[condAsk])} names={scriptsNames}
+        onSave={c => { setBreakCond(condAsk, c); setCondAsk(null); listRef.current?.focus(); }} onClose={() => { setCondAsk(null); listRef.current?.focus(); }} />}
       {modal === 'junk' && <JunkRangeModal A={A} R={R} junk={project.junk} init={junkInit} onJunk={r => { setModal(null); markJunk(r); }} onClose={() => setModal(null)} />}
       {modal === 'merge' && <MergeRangeModal A={A} R={R} cursor={cursor} sel={sel} onMerge={mergeRangeInto} onClose={() => setModal(null)} />}
       {modal === 'size' && sizeAt != null && <BlockSizeModal A={A} R={R} at={sizeAt} onResize={resizeInto} onClose={() => { setModal(null); setSizeAt(null); }} />}

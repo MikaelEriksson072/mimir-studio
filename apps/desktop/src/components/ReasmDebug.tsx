@@ -9,7 +9,8 @@
  * row of buttons, ReasmDebugSide the panel beside the listing. */
 import { useEffect, useRef, useState } from 'react';
 import { create } from 'zustand';
-import { disassembleBytes, entersWritten, kindInfo, writtenAround, type RunFinding, type RunTrace } from '@mimir/core';
+import { compileCond, condStops, condText, disassembleBytes, entersWritten, kindInfo, readyConds, tidyCond, writtenAround, type BreakCond, type CondContext, type ReadyCond, type RunFinding, type RunTrace } from '@mimir/core';
+import { Modal } from './Modal';
 import { accessMask, accessOf, accessStops as stopsAccess, nextAccess, AsmC64, asmC64Text, asmEndText, asmLoopAt, asmLoopLeft, asmMachineMemory, c64Held, c64Key, endedWell, FRAME_CYCLES, h2, h4, LINE_CYCLES, PAL_CLOCK, reasmC64, reasmCallSite, reasmDebugProgram, reasmMachine,
   type AccessStop, type Addr, type AnalysisResult, type C64Key, type ReasmDebugProgram, type ReasmDebugProject, type Roms, type ScriptMachine, type VicScreen } from '@mimir/core';
 import type { ToastKind } from '../lib/types';
@@ -45,6 +46,8 @@ interface Debugging {
   /** the registers, and the watched bytes, before the last step: what it changed is marked */
   prev: DebugRegs | null;
   watched: Map<Addr, number> | null;
+  /** how many times the run was at each breakpoint with its condition holding (a stop or not: every n-th stops) */
+  hits: Map<Addr, number>;
 }
 
 /** What a run has shown so far, for its findings (reasmRunFindings): the program it ran, what ran (the machine's own
@@ -63,6 +66,11 @@ export interface ReasmDebugHost {
   labels: ReadonlyMap<Addr, string>;
   nameOf: (a: Addr) => string;
   breakpoints: ReadonlySet<Addr>;
+  /** the breakpoints' conditions (the project's, by address), the names an expression may use, and the dialog for
+   *  the one at `a` asked for */
+  breakConds: Readonly<Record<number, BreakCond>>;
+  names: ReadonlyMap<string, number>;
+  onBreakCond: (a: Addr) => void;
   watches: readonly Addr[];
   /** the memory whose access stops the run (the project's), and one of them switched (put in, or taken away) */
   accessStops: readonly AccessStop[];
@@ -113,6 +121,9 @@ export interface ReasmDebugger {
   step: () => void; over: () => void; out: () => void; loop: () => void; cont: () => void; pause: () => void;
   /** stop debugging where it is (`quiet`: nothing is said, the program in the window is another now) */
   stop: (quiet?: boolean) => void;
+  /** the condition of the breakpoint at `a` as it is now: null when it has none, else whether it holds (an
+   *  expression that cannot be read: `error`, and it holds) */
+  condNow: (a: Addr) => { holds: boolean; error?: string } | null;
   /** (the bar and the side panel read these) */
   d: Debugging | null;
   host: ReasmDebugHost;
@@ -165,6 +176,11 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     setLive(l => ({ mem, pc: d.m.cpu.pc, whole, running, n: (l?.n ?? 0) + 1 }));
     if (!running) see(d, mem);
   };
+  /** the breakpoints' conditions read into functions (read again when the project's conditions or its names change) */
+  const conded = useRef<{ of: Readonly<Record<number, BreakCond>> | null; names: ReadonlyMap<string, number> | null; map: Map<Addr, ReadyCond> }>({ of: null, names: null, map: new Map() });
+  const condsOf = () => { const { breakConds, names } = h.current; if (conded.current.of !== breakConds || conded.current.names !== names) conded.current = { of: breakConds, names, map: readyConds(breakConds, names) }; return conded.current.map; };
+  /** what a condition reads of the machine as it stands */
+  const condCtx = (m: ScriptMachine | AsmC64): CondContext => { const c = m.cpu; return { a: c.a, x: c.x, y: c.y, s: c.s, p: c.p, pc: c.pc, peek: a => m.peek(a), raster: m instanceof AsmC64 ? m.m.vic.line : 0, cycle: m instanceof AsmC64 ? m.m.vic.lineCycle : 0 }; };
   /** which access of each byte stops the run (made again when the project's stops change) */
   const masked = useRef<{ of: readonly AccessStop[]; mask: Uint8Array | null }>({ of: [], mask: null });
   const maskOf = (stops: readonly AccessStop[]) => { if (masked.current.of !== stops) masked.current = { of: stops, mask: accessMask(stops) }; return masked.current.mask; };
@@ -214,7 +230,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     } else {
       try { m = reasmMachine(p, runScreenSize()); } catch (e) { toast(errorText(e), 'err'); return; }
     }
-    const d: Debugging = { m, p, prev: null, watched: null };
+    const d: Debugging = { m, p, prev: null, watched: null, hits: new Map() };
     setSeen(null);
     setDbg(d); dbgRef.current = d;
     stopped(d);
@@ -228,12 +244,14 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     const d = dbgRef.current; if (!d || busyRef.current) return;
     const mach = d.m, peek = (a: Addr) => mach.peek(a);
     const at = () => {
-      const bps = h.current.breakpoints, mask = maskOf(h.current.accessStops), written = writtenRef.current;
+      const bps = h.current.breakpoints, mask = maskOf(h.current.accessStops), written = writtenRef.current, conds = condsOf();
       if (!stop && !bps.size && !mask && !written) return null;
+      // a breakpoint: with a condition only when it holds, and every n-th time (the times are counted)
+      const atBreak = (m: Pick<ScriptMachine, 'cpu'>) => bps.has(m.cpu.pc) && condStops(conds.get(m.cpu.pc), condCtx(mach), d.hits);
       // (an access that stops it: the instruction that is about to make it is the next one; a hand-over to code the
       // program wrote: the instruction it jumped to)
-      if (mask || written) return (m: Pick<ScriptMachine, 'cpu'>) => (stop ? stop(m) : false) || bps.has(m.cpu.pc) || (mask ? stopsAccess(mask, accessOf(peek, m.cpu)) : false) || (written && handOver(d));
-      return (m: Pick<ScriptMachine, 'cpu'>) => (stop ? stop(m) : false) || bps.has(m.cpu.pc);
+      if (mask || written) return (m: Pick<ScriptMachine, 'cpu'>) => (stop ? stop(m) : false) || atBreak(m) || (mask ? stopsAccess(mask, accessOf(peek, m.cpu)) : false) || (written && handOver(d));
+      return (m: Pick<ScriptMachine, 'cpu'>) => (stop ? stop(m) : false) || atBreak(m);
     };
     if (!keepPrev) before(d);
     left();
@@ -350,12 +368,17 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   };
   const c64Release = () => { heldKeys.current.clear(); const m = dbgRef.current?.m; if (m instanceof AsmC64) m.setKeys([]); };
 
+  const condNow = (a: Addr) => {
+    const d = dbgRef.current, c = condsOf().get(a);
+    if (!d || !c) return null;
+    return { holds: !c.fn || !!c.fn({ ...condCtx(d.m), pc: a }), ...(c.error ? { error: c.error } : {}) };
+  };
   const idle = dbg && !busy ? dbg : null;
   const pc = idle ? idle.m.cpu.pc : null;
   const site = idle && !host.has(idle.m.cpu.pc) ? reasmCallSite(idle.p, idle.m) : null;
   return {
     on: !!dbg, busy, whole: dbg?.m instanceof AsmC64, pc, site, atBp: pc != null && host.breakpoints.has(pc), kind, setKind, live, seen, stopWritten, setStopWritten, entered, takeMemory,
-    start, runTo, setReg, poke, step, over, out, loop, cont, pause, stop, d: dbg, host, c64Keys, c64Release,
+    start, runTo, setReg, poke, condNow, step, over, out, loop, cont, pause, stop, d: dbg, host, c64Keys, c64Release,
   };
 }
 
@@ -408,6 +431,33 @@ function WatchRows({ g, d }: { g: ReasmDebugger; d: Debugging }) {
 }
 
 const spanText = (s: { start: Addr; end: Addr }) => `$${h4(s.start)}${s.end - s.start > 1 ? `-$${h4(s.end - 1)}` : ''}`;
+
+/** The breakpoints: each with its condition (a click on it, or on the pen, opens the dialog that changes it), whether
+ *  it holds now, and how many times the run was at it with its condition holding. A click on the address shows it in
+ *  the listing. */
+function BreakRows({ g, d }: { g: ReasmDebugger; d: Debugging }) {
+  const { breakpoints, breakConds, nameOf, onPlace, onBreakCond } = g.host;
+  if (!breakpoints.size) return null;
+  const list = [...breakpoints].sort((a, b) => a - b);
+  return (
+    <>
+      <h4>Breakpoints <span className="muted small">{list.length}</span></h4>
+      <table className="dbg-stack reasm-dbg-breaks" aria-label="Breakpoints">
+        <tbody>{list.map(a => {
+          const c = tidyCond(breakConds[a]), now = c && !g.busy ? g.condNow(a) : null, n = d.hits.get(a) ?? 0;
+          return (
+            <tr key={a}>
+              <td className="mono"><button className="addr-link" title={`Show ${nameOf(a)} in the listing`} onClick={() => onPlace(a)}>${h4(a)}</button></td>
+              <td className="dbg-note">{c
+                ? <button className={cx('dbg-cond', now && !now.holds && 'off', now?.error && 'bad')} onClick={() => onBreakCond(a)} title={now?.error ? `The condition cannot be read (${now.error}): the breakpoint stops every time. A click changes it` : `${now ? (now.holds ? 'It holds now. ' : 'It does not hold now. ') : ''}A click changes the condition`}>{condText(c)}</button>
+                : <span className="dim">{nameOf(a)}</span>}{n > 0 && <span className="dim" title={`The run was here ${n} time${n === 1 ? '' : 's'}${c ? ' with the condition holding' : ''}`}> ×{n}</span>}</td>
+              <td><button className="dbg-stop-btn" aria-label={`Condition of the breakpoint at $${h4(a)}`} title={c ? 'Change or remove the condition' : 'Give the breakpoint a condition: stop only when an expression holds, or every n-th time'} onClick={() => onBreakCond(a)}>{c ? '✎' : 'if'}</button></td>
+            </tr>);
+        })}</tbody>
+      </table>
+    </>
+  );
+}
 
 /** the memory whose access stops the run, each with what stops it and a button that takes it away */
 function StopRows({ g }: { g: ReasmDebugger }) {
@@ -478,19 +528,21 @@ export function ReasmDebugSide({ g, names, rowWidth }: { g: ReasmDebugger; names
   // the instruction that runs next makes an access that stops the run: said (it stopped before it, or was stepped to)
   const acc = g.busy || !accessStops.length ? null : nextAccess(a => m.peek(a), m.cpu);
   const hit = acc && accessStops.find(s => acc.addr >= s.start && acc.addr < s.end && (s.on === 'access' || acc.how !== 'read'));
+  // at a breakpoint whose condition does not hold now (stepped onto it): said so, not as a stop at it
+  const cond = g.atBp ? tidyCond(g.host.breakConds[pc]) : null, condHolds = cond ? g.condNow(pc)?.holds !== false : true;
   const ent = g.busy ? null : g.entered;
   const wrote = ent ? writtenAround(a => m.wroteAt(a), ent.at) : null;
   const noteOf = ent ? `Stopped where the run jumped into code the program wrote: ${named(ent.at)}, from ${named(ent.from)}` : null;
-  const note = noteOf ?? (acc && hit ? `Stopped before it ${acc.how === 'read' ? 'reads' : acc.how === 'write' ? 'writes' : 'reads and writes'} ${named(acc.addr)}: ${spanText(hit)} stops the run when it is ${hit.on === 'access' ? 'read or written' : 'written'}` : null);
+  const note = noteOf ?? (cond && !condHolds ? `At the breakpoint on $${h4(pc)}, which does not stop the run now: its condition (${condText(cond)}) does not hold` : null) ?? (acc && hit ? `Stopped before it ${acc.how === 'read' ? 'reads' : acc.how === 'write' ? 'writes' : 'reads and writes'} ${named(acc.addr)}: ${spanText(hit)} stops the run when it is ${hit.on === 'access' ? 'read or written' : 'written'}` : null);
   return (
     <div className="reasm-dbg-side">
-      <DebugPanel m={m} prev={d.prev} names={names} busy={g.busy} atBp={g.atBp ? `the instruction at $${h4(pc)}` : null} where={where} note={note} more={<>{ent && wrote && <div className="reasm-dbg-entered" role="group" aria-label="Code the program wrote">
+      <DebugPanel m={m} prev={d.prev} names={names} busy={g.busy} atBp={g.atBp && condHolds ? `the instruction at $${h4(pc)}${cond ? ` (${condText(cond)})` : ''}` : null} where={where} note={note} more={<>{ent && wrote && <div className="reasm-dbg-entered" role="group" aria-label="Code the program wrote">
           <p className="small">The run wrote <b className="mono">{spanText(wrote)}</b> ({(wrote.end - wrote.start).toLocaleString('en-US')} bytes) around it. As a file it is re-assembled like any program, its start where the run jumped to. Debugging ends.</p>
           <div className="reasm-dbg-entered-btns">
             <button className="btn small" onClick={() => g.takeMemory(true)} title="The memory as a file of this project, beside the files it has: the analysis reads the code where the run jumped to">Add to this project</button>
             <button className="btn small" onClick={() => g.takeMemory(false)} title="The memory as a program of its own, in a project of its own, its start the instruction the run jumped to">Open as a new project</button>
           </div>
-        </div>}<StopRows g={g} /><PokeForm g={g} /></>} onReg={g.setReg} parse={g.host.valueOf}
+        </div>}<BreakRows g={g} d={d} /><StopRows g={g} /><PokeForm g={g} /></>} onReg={g.setReg} parse={g.host.valueOf}
         lineOf={a => (d.p.check.written[a] ? labels.get(a) ?? null : null)} watch={watches.length ? <WatchRows g={g} d={d} /> : null} />
       {c64.open && <>
         <Splitter dir="v" onDrag={dx => setC64({ width: Math.max(240, Math.min(rowWidth() - 500, useScripts.getState().c64.width - dx)) })} />
@@ -591,5 +643,41 @@ export function ReasmTracePanel({ trace, n, on, names, inProgram, onNavigate }: 
         </tbody></table>
       ) : <div className="empty small">No instruction has run yet: Step (F8) or Continue (Ctrl+Enter).</div>}
     </div>
+  );
+}
+
+/**
+ * The condition of a breakpoint (spec 13.2c): the expression that must hold for Mimir's debugger to stop there, and
+ * every n-th time. The expression is read as it is typed, and what is wrong with it is said; Save keeps it with the
+ * breakpoint in the project (the breakpoint is set when it is not), Remove the condition makes it a plain one.
+ */
+export function BreakCondModal({ addr, name, cond, names, onSave, onClose }: {
+  addr: Addr; name: string; cond: BreakCond | null; names: ReadonlyMap<string, number>; onSave: (c: BreakCond | null) => void; onClose: () => void;
+}) {
+  const [when, setWhen] = useState(cond?.when ?? '');
+  const [every, setEvery] = useState(cond?.every && cond.every > 1 ? String(cond.every) : '');
+  const read = compileCond(when, names);
+  const n = every.trim() ? Number(every.trim()) : 1;
+  const everyBad = !Number.isInteger(n) || n < 1 || n > 1_000_000_000;
+  const error = 'error' in read ? read.error : everyBad ? 'Every: a whole number, 1 or more (1 is every time)' : null;
+  const next = error ? null : tidyCond({ when, every: n });
+  const go = () => { if (!error) onSave(next); };
+  const enter = (e: React.KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
+  return (
+    <Modal title={`Breakpoint condition: $${h4(addr)}`} onClose={onClose}>
+      <div className="modal-body merge-range break-cond">
+        <p className="muted small">Mimir's Debug stops at <span className="mono">{name === `$${h4(addr)}` ? name : `${name} ($${h4(addr)})`}</span> only when this holds as the instruction is about to run. A debugger started with Shift+F5 gets the breakpoint without it.</p>
+        <label className="field"><span>Stop when</span><input id="cond-when" className="mono" value={when} spellCheck={false} autoFocus onChange={e => setWhen(e.target.value)} onKeyDown={enter} placeholder="a == $20 && x < 3" aria-invalid={'error' in read} /></label>
+        <label className="field"><span>Every</span><input id="cond-every" className="mono" value={every} spellCheck={false} inputMode="numeric" onChange={e => setEvery(e.target.value)} onKeyDown={enter} placeholder="1" aria-invalid={everyBad} /></label>
+        {error ? <div className="err-text small" role="alert">{error}</div>
+          : <div className="merge-sum"><p className="small">{next ? <>Stops <b>{condText(next)}</b>.</> : 'No condition: it stops every time the run gets there.'}</p></div>}
+        <p className="muted small">In the expression: the registers <span className="mono">a x y s p pc</span>, the flags <span className="mono">n v b d i z c</span>, <span className="mono">mem($d012)</span> or <span className="mono">[$d012]</span> for a byte and <span className="mono">word($fb)</span> for two, <span className="mono">raster</span> and <span className="mono">cycle</span> (the whole C64), numbers (<span className="mono">$20 %1010 32</span>) and the program's names; <span className="mono">== != &lt; &lt;= &gt; &gt;= && || ! + - * &amp; | ^ &lt;&lt; &gt;&gt; ( )</span>. Every: the n-th time it holds, counted from when Debug starts.</p>
+      </div>
+      <div className="modal-foot">
+        {cond && <button className="btn" onClick={() => onSave(null)} title="The breakpoint stays, and stops every time">Remove the condition</button>}
+        <span className="grow" /><button className="btn" onClick={onClose}>Cancel</button>
+        <button className="btn primary" disabled={!!error} onClick={go}>Save</button>
+      </div>
+    </Modal>
   );
 }

@@ -4,6 +4,7 @@
  * ===================================================================== */
 
 import type { CartMode } from './c64/memconfig';
+import type { BreakCond } from './break-cond';
 import type { StartIo } from '@mimir/sindri';
 
 export type Addr = number; // 0x0000–0xffff
@@ -481,6 +482,9 @@ export interface Project {
   watches?: Addr[];
   /** memory whose access stops Mimir's own debugger (spec 13.2c): ranges, sorted by start. Missing: none */
   accessStops?: AccessStop[];
+  /** conditions on breakpoints, by the breakpoint's address (spec 13.2c, break-cond.ts): Mimir's own debugger stops
+   *  there only when they hold. Missing: none */
+  breakConds?: Record<Addr, BreakCond>;
   bookmarks: Record<Addr, Bookmark>; // the user's notes on addresses (the Bookmarks list); not written to the source
   /** zero-page bytes the user joined into a 16-bit variable, by the low byte's address: true, `$a` low and `$a+1` high
    *  (written `name` and `name+1`); false, two variables even where the analysis made a pointer. Missing: none */
@@ -623,6 +627,8 @@ export interface SerializedProject {
   watches?: Addr[];
   /** missing in project files from before Mimir's debugger stopped on memory access, and in those without any */
   accessStops?: AccessStop[];
+  /** missing in project files from before breakpoints had conditions, and in those without any */
+  breakConds?: Record<Addr, BreakCond>;
   /** missing in project files from before bookmarks */
   bookmarks?: Record<Addr, Bookmark>;
   /** missing in project files from before zero-page pairs, and in those without one */

@@ -212,6 +212,60 @@ test('the re-assembler\'s debugger: the program stepped in Mimir\'s 6510 beside 
     await expect(rows).toHaveCount(2);
   });
 
+  await test.step('a breakpoint with a condition stops only when it holds, or every n-th time; the breakpoint taken away takes its condition', async () => {
+    const regs = panel.getByRole('table', { name: 'Registers' });
+    const dialog = page.getByRole('dialog', { name: 'Breakpoint condition: $081d' });
+    await goTo(page, '081d');
+    await listing(page).locator('.row.k-ins', { has: page.locator('.adr', { hasText: /^081d$/ }) }).click({ button: 'right' });
+    await fromSubmenu(page, 'Block', 'Breakpoint with a condition…');
+    // what cannot be read is said, and is not saved
+    await dialog.getByLabel('Stop when').fill('x ==');
+    await expect(dialog.getByRole('alert')).toHaveText('The condition ends where a value is expected');
+    await expect(dialog.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await dialog.getByLabel('Stop when').fill('x == 3');
+    await expect(dialog).toContainText('Stops when x == 3.');
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(toast(page, 'A breakpoint at $081d stops Mimir\'s Debug when x == 3')).toBeVisible();
+    await expect(listing(page).locator('.bp-tag')).toHaveText('break when x == 3');
+    // the run passes it twice and stops the third time, X 3
+    await page.keyboard.press('Control+F5');
+    await expect(pcAdr(page)).toHaveText('080d');
+    await page.getByRole('button', { name: /^Continue/ }).click();
+    await expect(panel).toContainText('Stopped at the breakpoint on the instruction at $081d (when x == 3)');
+    await expect(regs.locator('tr', { hasText: /^X/ })).toContainText('$03');
+    const breaks = panel.getByRole('table', { name: 'Breakpoints' }).locator('tr', { hasText: '$081d' });
+    await expect(breaks).toContainText('when x == 3');
+    await expect(breaks).toContainText('×1');
+    await shot(page, 'reasm-2d-condition');
+    // changed from the panel to every second time: a new run stops with X 2
+    await panel.getByRole('button', { name: 'Condition of the breakpoint at $081d' }).click();
+    await dialog.getByLabel('Stop when').fill('');
+    await dialog.getByLabel('Every').fill('2');
+    await expect(dialog).toContainText('Stops every 2nd time.');
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await expect(toast(page, 'The breakpoint at $081d stops Mimir\'s Debug every 2nd time')).toBeVisible();
+    await page.keyboard.press('Control+Shift+F5');
+    await expect(panel).toBeHidden();
+    await page.keyboard.press('Control+F5');
+    await expect(pcAdr(page)).toHaveText('080d');
+    await page.getByRole('button', { name: /^Continue/ }).click();
+    await expect(pcAdr(page)).toHaveText('081d');
+    await expect(regs.locator('tr', { hasText: /^X/ })).toContainText('$02');
+    await expect(panel.getByRole('table', { name: 'Breakpoints' }).locator('tr', { hasText: '$081d' })).toContainText('×2');
+    await page.keyboard.press('Control+Shift+F5');
+    await expect(panel).toBeHidden();
+    // F8 takes the breakpoint away, and its condition with it: set again, it is a plain one
+    await goTo(page, '081d');
+    await page.keyboard.press('F8');
+    await expect(toast(page, 'Breakpoint $081d removed')).toBeVisible();
+    await expect(listing(page).locator('.bp-tag')).toHaveCount(0);
+    await page.keyboard.press('F8');
+    await expect(listing(page).locator('.bp-tag')).toHaveText('break');
+    await page.keyboard.press('F8');
+    await expect(listing(page).locator('.bp-tag')).toHaveCount(0);
+  });
+
   await test.step('Debug from here: the run starts at the line right-clicked', async () => {
     await goTo(page, '081c');
     await listing(page).locator('.row.k-ins', { has: page.locator('.adr', { hasText: /^081c$/ }) }).click({ button: 'right' });

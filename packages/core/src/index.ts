@@ -125,6 +125,7 @@ export { ASM_BLOCK_INFO, ASM_BLOCK_KINDS, ASM_MARK_CHOICES, ASM_MARK_WORDS, asmA
 export { RELEASE_KINDS, releaseImage, releaseStarts, type ReleaseKind } from './asm-release';
 export { AsmC64, asmC64Text, c64Held, c64Key, C64_KEYS, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, PAL_LINES, type AsmC64Options, type AsmC64Program, type C64Key } from './asm-c64';
 export { RunTrace, TRACE_SIZE, type TraceEntry } from './run-trace';
+export { compileCond, condStops, condText, readyConds, tidyCond, type BreakCond, type CondContext, type CondFn, type ReadyCond } from './break-cond';
 export { reasmC64, reasmCallSite, reasmDebugProgram, reasmMachine, type ReasmDebugProgram, type ReasmDebugProject, type ReasmStart } from './reasm-debug';
 export { ACCESS_READ, ACCESS_WRITE, accessMask, accessOf, accessStops, nextAccess, reasmRunFindings, toggleAccessStop, entersWritten, writtenAround, type RunFinding } from './reasm-debug';
 export { RASTER_FRAMES, RasterLog, rasterEndLine, rasterSourceText, rasterSummary, type RasterKind, type RasterRoutine, type RasterSource, type RasterSpan, type RasterSummary } from './asm-raster';
