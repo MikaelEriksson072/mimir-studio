@@ -334,7 +334,7 @@ test('the Assembler in the whole C64: RUN typed at READY, stopped at the program
   await expect(editor.locator('.scr-call-line')).toHaveCount(1);
   await expect(editor.locator('.scr-call-glyph')).toHaveCount(1);
   // Out: back after it, on the next line
-  await page.getByRole('button', { name: 'Out Shift+F6' }).click();
+  await page.getByRole('button', { name: /^Out\b/ }).click();
   await expect(dbgPanel.getByRole('status')).toContainText('main.asm line 7');
   await expect(editor.locator('.scr-call-line')).toHaveCount(0);
   await expect(editor.locator('.scr-pc-line')).toHaveCount(1);
@@ -367,6 +367,55 @@ test('the Assembler in the whole C64: RUN typed at READY, stopped at the program
   await page.getByRole('button', { name: 'Stop' }).click();
   await expect(page.getByRole('tabpanel', { name: 'Last run' })).toContainText(/Stopped at \$.* s of the C64's time\)\./);
   await expect(screen.getByRole('img')).toBeVisible();
+  await page.getByRole('combobox', { name: 'Runs in' }).selectOption('memory');
+});
+
+test('Loop in the Assembler\'s debugger: the loop the PC is in run to its end (Ctrl+F6 and the button), the routine it calls run in it; a raster wait in the whole C64; none where the PC is in no loop', async ({ workDir: work, app, page }) => {
+  const dir = join(work, 'loops');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'main.asm'), [
+    'BasicUpstart2(start)', 'start:', '        ldx #5', 'loop:   jsr count', '        dex', '        bne loop', '        ldy #3',
+    'wait:   lda $d012', '        cmp #$80', '        bne wait', '        rts', 'count:  inc $c000', '        rts', '',
+  ].join('\n'));
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  const dbgPanel = page.getByRole('complementary', { name: 'Debugger' });
+  const status = dbgPanel.getByRole('status'), regs = dbgPanel.getByRole('table', { name: 'Registers' });
+  // memory only: into the loop (the jsr on line 4), then Ctrl+F6 in the code: on to line 7, X counted down to 0
+  await page.getByRole('combobox', { name: 'Runs in' }).selectOption('memory');
+  await page.getByRole('button', { name: /^Debug/ }).click();
+  await expect(status).toContainText('main.asm line 3');
+  await page.getByRole('button', { name: /^Step/ }).click();
+  await expect(status).toContainText('main.asm line 4');
+  await page.locator('.scr-editor .view-lines').click();
+  await page.keyboard.press('Control+F6');
+  await expect(status).toContainText('main.asm line 7');
+  await expect(regs.getByRole('row', { name: /^X/ })).toContainText('$00');
+  // on the ldy: no loop around it (the one after it does not go back to it)
+  await page.getByRole('button', { name: /^Loop\b/ }).click();
+  await expect(toast(page, /is in no loop/)).toBeVisible();
+  await expect(status).toContainText('main.asm line 7');
+  await page.getByRole('button', { name: 'Stop' }).click();
+
+  // the whole C64: the loop (interrupts come and go in it), then a wait for raster line $80 run to its end
+  await page.getByRole('combobox', { name: 'Runs in' }).selectOption('c64');
+  await page.getByRole('button', { name: /^Debug/ }).click();
+  await expect(status).toContainText('main.asm line 3', { timeout: 30_000 });
+  await page.getByRole('button', { name: /^Step/ }).click();
+  await page.getByRole('button', { name: /^Loop\b/ }).click();
+  await expect(status).toContainText('main.asm line 7');
+  await page.getByRole('button', { name: /^Step/ }).click();
+  await expect(status).toContainText('main.asm line 8');
+  await page.getByRole('button', { name: /^Loop\b/ }).click();
+  // (the debugger's buttons all in the toolbar: Stop not pushed out of it)
+  const bar = page.locator('.scr-main .toolbar').first();
+  expect(await bar.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await expect(status).toContainText('main.asm line 11');
+  await expect(regs.getByRole('row', { name: /^A/ })).toContainText('$80');
+  await shot(page, '54-asm-loop');
+  await page.getByRole('button', { name: 'Stop' }).click();
   await page.getByRole('combobox', { name: 'Runs in' }).selectOption('memory');
 });
 
@@ -717,6 +766,9 @@ test('Templates in Macros and code: a raster IRQ with its line set and music wit
   await list.getByRole('textbox', { name: 'Song' }).fill('2');
   await expect(preview).toContainText('.const MUSIC_SONG = 1');
   await expect(preview).toContainText('.import binary "tune.sid", $7e');
+  // (closed first: the last row open, the click that closes it would move the list under the pointer)
+  await list.getByRole('button', { name: /^Music in an IRQ/ }).click();
+  await expect(list.getByRole('button', { name: /^Music in an IRQ/ })).toHaveAttribute('aria-expanded', 'false');
   await list.getByRole('button', { name: /^Music in an IRQ/ }).dblclick();
   await expect(toast(page, /Music in an IRQ: music\.asm added, main\.asm imports it/)).toBeVisible();
   expect(readFileSync(join(dir, 'music.asm'), 'utf8')).toContain('.const MUSIC_SONG = 1');

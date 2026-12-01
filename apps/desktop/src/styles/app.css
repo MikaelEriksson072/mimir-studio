@@ -2006,6 +2006,8 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .gd-flash { animation: gd-flash 1.6s ease-out; }
 @keyframes gd-flash { from { background: color-mix(in srgb, var(--accent) 32%, transparent); } to { background: transparent; } }
 @container gd (max-width: 340px) { .gd-head .gd-title { display: none; } }
+/* (debugging: Continue, Step, Over, Out, Loop and Stop with their keys need the room; the keys are in their titles) */
+@container scrmain (max-width: 1400px) { .scr-main .scr-dbg-tools kbd { display: none; } }
 @container scrmain (max-width: 980px) {
   .scr-main .toolbar kbd { display: none; }
   .scr-main .toolbar .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

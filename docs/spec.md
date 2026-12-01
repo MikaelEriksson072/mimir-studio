@@ -4527,6 +4527,20 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   körningen stannar. Panelen bredvid koden säger fil och rad, registren, stacken och nästa instruktioner. Maskinen har
   inga ROM eller I/O: KERNAL:s och BASIC:s utskriftsrutiner görs på C64-skärmen (10.3), ett anrop till något annat i
   ROM:en stoppar körningen och säger det.
+  - ***Loop*** (`Ctrl+F6` och knappen efter Out; `asm-loop.ts`, 2026-12-01) kör färdigt loopen PC står i.
+    - **Loopen** är den innersta runt PC (`asmLoopAt`). Koden läses från PC som CPU:n går genom den, till den första
+      branch eller JMP som går tillbaka till PC eller före den. Den stänger loopen, från sitt mål till sig själv. En
+      som går tillbaka till efter PC stänger en inre loop som PC inte är i och hoppas över.
+    - **Läsningen** fortsätter förbi en RTS, RTI eller JMP som en branch före den går förbi (en utgång mitt i loopen).
+      Där koden tar slut utan en sådan, eller efter 2 KB, finns ingen loop, och debuggern säger det (*$xxxx is in no
+      loop*).
+    - **Körningen** går som Over och Out tills PC är utanför loopen med stacken där den var eller högre
+      (`asmLoopLeft`). Rutiner som loopen anropar och avbrott körs alltså i den. En RTS ut ur rutinen loopen är i
+      räknas som att lämna den. En brytpunkt stoppar körningen; en loop utan väg ut går tills Pause.
+    - **Prövat:** core `test/asm-loop.test.ts` och e2e *Loop in the Assembler's debugger*: loopen med en JSR körs
+      färdigt till raden efter, och i hela C64:an en väntan på rasterrad $80 till sin RTS.
+  - **Verktygsraden** under felsökning döljer tangenterna på knapparna när den är smalare än 1400 px, så att Stop
+    får plats; tangenterna står i knapparnas tips.
 - **Runs in: Whole C64** (`asm-c64.ts`, `AsmC64`, 2026-11-24): valet bredvid Debug (*Memory only* / *Whole C64*, sparas per
   mapp i `kr.asmMachine`). I hela C64:an kör Debug programmet i Sindris C64 med VICE:s ROM (BASIC, KERNAL, VIC, CIA,
   avbrott, tangentbordet): programmet läggs i RAM som LOAD gör (PRG:n assemblern gör, och ett BASIC-programs slut där RUN
