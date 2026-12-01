@@ -183,6 +183,10 @@ interface ListingProps {
   bookmarks: Record<Addr, Bookmark>; onBookmark: (a: Addr) => void;
   /** where a debugger stops and what it watches (spec 13.2b): their lines say so */
   breakpoints?: ReadonlySet<Addr>; watches?: readonly Addr[];
+  /** Mimir's own debugger (spec 13.2c): the address of the instruction that runs next (its line is marked; `pcBp`: it
+   *  stopped there on a breakpoint), and with the run outside the program (the KERNAL, an interrupt) the instruction of
+   *  the program it is running for (`callAt`: the JSR whose routine runs, or the one an interrupt came before) */
+  pc?: Addr | null; pcBp?: boolean; callAt?: Addr | null;
   /** cycle counting on: the cycles column and the counted range */
   cycles?: CycleView | null;
   /** the user's patches: the bytes they wrote over are marked (spec 10.2) */
@@ -263,7 +267,7 @@ function ScriptTag({ marks, onOpen }: { marks: ScriptMark[]; onOpen?: (id: strin
     <Icon name="prompt" size={11} />{marks[0].name}{marks.length > 1 ? ` +${marks.length - 1}` : ''}</span>;
 }
 
-export function Listing({ lines, lineNo, folded, hidden, onToggleFold, excluded, A, lineOf, cursor, picked, sel, onClickLine, onDragTo, onDragCells, onMove, onToken, onContext, scrollReq, editing, onCommitEdit, onCancelEdit, labelError, setLabelError, listRef, gutter, bookmarks, onBookmark, breakpoints, watches, cycles, patches = [], keepView, holdView, offsetAt, changed, find, names, startAt, onView, onPeekPick, onSprites, onWidth, scriptMarks, onScriptMark, xrefs, onXref, onXrefClose, onXrefPanel }: ListingProps) {
+export function Listing({ lines, lineNo, folded, hidden, onToggleFold, excluded, A, lineOf, cursor, picked, sel, onClickLine, onDragTo, onDragCells, onMove, onToken, onContext, scrollReq, editing, onCommitEdit, onCancelEdit, labelError, setLabelError, listRef, gutter, bookmarks, onBookmark, breakpoints, watches, pc = null, pcBp = false, callAt = null, cycles, patches = [], keepView, holdView, offsetAt, changed, find, names, startAt, onView, onPeekPick, onSprites, onWidth, scriptMarks, onScriptMark, xrefs, onXref, onXrefClose, onXrefPanel }: ListingProps) {
   const words = asmWords(useAssembler());
   const box = useRef<HTMLDivElement | null>(null);
   const [top, setTop] = useState(0);
@@ -566,6 +570,8 @@ export function Listing({ lines, lineNo, folded, hidden, onToggleFold, excluded,
     keep.current = null;
   }, [lines]); // eslint-disable-line react-hooks/exhaustive-deps
   const curLine = picked ?? (cursor != null ? lineOf[cursor] : -1);
+  // the debugger's line: the one its address is on (in a folded block, the block's header), and the line it runs for
+  const pcLine = pc != null && pc < lineOf.length ? lineOf[pc] : -1, callLine = callAt != null && callAt < lineOf.length ? lineOf[callAt] : -1;
   // the counted range's instructions, by address
   const steps = useMemo(() => new Map((cycles?.path?.steps ?? []).map(s => [s.pc, s])), [cycles?.path]);
   // the line each bookmark is on (a folded block's header holds the bookmarks inside it)
@@ -694,7 +700,7 @@ export function Listing({ lines, lineNo, folded, hidden, onToggleFold, excluded,
     const bp = l.k === 'ins' && !!breakpoints?.has(l.a), wt = n > 0 && watches?.length ? watches.filter(w => w >= l.a && w < l.a + n) : [];
     const ptTip = pt && (pt.script ? `Changed by the script "${pt.name}" when it ran: $${h4(pt.start)}-$${h4(patchEnd(pt) - 1)} (the Scripts tab runs it again or takes it out)` : `Patched: "${pt.name}" wrote $${h4(pt.start)}-$${h4(patchEnd(pt) - 1)} over the original (P edits it)`);
     rows.push(
-      <div key={i} data-i={i} className={cx('row', `k-${l.k}`, isSel && 'sel', i === curLine && 'cur', 'preview' in l && l.preview && 'preview', 'delay' in l && l.delay && 'delay', blk && excluded.has(blk.start) && 'excluded', cycles && steps.get(l.a) && !steps.get(l.a)!.counted && l.k === 'ins' && 'cy-skip', mv && 'movable', drop && 'drop-into', moving?.from === i && 'moving-src', pt && 'patched', bp && 'bp', marks.has(i) && 'bm', run && 'in-reloc', voffAt(l.a) && 'in-voff', hit(l), !editing && xrefs?.line === i && 'xref-at')} style={{ top: i * ROW, ...tint(i) }}
+      <div key={i} data-i={i} className={cx('row', `k-${l.k}`, isSel && 'sel', i === curLine && 'cur', 'preview' in l && l.preview && 'preview', 'delay' in l && l.delay && 'delay', blk && excluded.has(blk.start) && 'excluded', cycles && steps.get(l.a) && !steps.get(l.a)!.counted && l.k === 'ins' && 'cy-skip', mv && 'movable', drop && 'drop-into', moving?.from === i && 'moving-src', pt && 'patched', bp && 'bp', i === pcLine && 'at-pc', i === pcLine && pcBp && 'at-pc-bp', i === callLine && 'at-call', marks.has(i) && 'bm', run && 'in-reloc', voffAt(l.a) && 'in-voff', hit(l), !editing && xrefs?.line === i && 'xref-at')} style={{ top: i * ROW, ...tint(i) }}
         onMouseDown={e => down(l, i, e)} onDoubleClick={e => onClickLine(l, i, e, true)} onContextMenu={e => onContext(e, l, cellOf(e))}>
         <span className="gut" style={g ? { background: `var(--g-${g})` } : undefined} />{stripe(i)}{mark(i)}
         {offCell(n > 0 || l.k === 'lbl' ? l.a : null)}<span className={cx('adr', byLine && 'lno', !byLine && (n > 0 || l.k === 'lbl') && voffAt(l.a) && 'shifted')} title={tip ?? runTip ?? (byLine || !(n > 0 || l.k === 'lbl') ? undefined : voffTip(l.a))}>{byLine ? lineNo[i] : n > 0 || l.k === 'lbl' ? adrText(l.a) : ''}</span>

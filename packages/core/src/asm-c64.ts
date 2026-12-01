@@ -13,9 +13,10 @@
  * what they do in VICE; the keys pressed go into the keyboard matrix (c64Key says where a key of the PC's keyboard is
  * on the C64's).
  * ===================================================================== */
-import { driveWith, readyC64, VIC_BANK_REG, type C64, type Cpu, type Roms } from '@mimir/sindri';
+import { applyIo, driveWith, readyC64, VIC_BANK_REG, type C64, type Cpu, type MachineState, type Roms, type StartIo } from '@mimir/sindri';
 import type { Addr } from './types';
 import type { AsmCheck } from './asm-project';
+import type { AssembleResult } from './types';
 import type { ScriptCheck, ScriptEnd, ScriptRun, StackEntry } from './script';
 import { c64TextScreen, type ScriptScreen } from './script-screen';
 import { vicFrame, VIC_BANK, type VicCarry, type VicScreen, type VicWrite } from './c64/vicscreen';
@@ -31,8 +32,27 @@ export const FRAME_CYCLES = PAL_LINES * LINE_CYCLES;
 /** the C64's time the start may take (RUN typed at READY, BASIC running the line and its SYS) */
 const START_CYCLES = 3 * PAL_CLOCK;
 
-/** What a run in the whole C64 needs: VICE's ROMs (with the 1541's DOS ROM for a disk), and a disk for drive 8. */
-export interface AsmC64Options { roms: Roms; disk?: Uint8Array | null }
+/** What a run in the whole C64 needs: VICE's ROMs (with the 1541's DOS ROM for a disk), and a disk for drive 8. The
+ *  re-assembler's program (reasm-debug.ts) has more: `also`, the files it has besides the PRG (each put in RAM where
+ *  it loads, later over earlier); `port` and `io`, $01 and the I/O the program starts in when they are not READY's
+ *  (set as its first instruction is about to run); `resume`, a machine to go on from where it was (a VICE snapshot's:
+ *  nothing is typed, the program's bytes are put in its RAM and it stands at the snapshot's PC). */
+export interface AsmC64Options {
+  roms: Roms; disk?: Uint8Array | null;
+  also?: readonly { load: Addr; bytes: Uint8Array }[];
+  port?: number | null; io?: StartIo | null;
+  resume?: MachineState | null;
+}
+
+/** What a run in the whole C64 takes of a program: its PRG, the bytes that are its own, where it starts and how (RUN
+ *  for a BASIC line, else SYS), its names. An Assembler's check (AsmCheck) is one. */
+export interface AsmC64Program {
+  ok: boolean;
+  entry: Addr | null;
+  entryFrom: AsmCheck['entryFrom'];
+  asm: Pick<AssembleResult, 'prg' | 'written'>;
+  check: ScriptCheck;
+}
 
 export class AsmC64 {
   readonly m: C64;
@@ -45,7 +65,7 @@ export class AsmC64 {
   end: ScriptEnd | null = null;
   /** the address of the instruction run last */
   at: Addr;
-  /** what was typed at READY to start it */
+  /** what was typed at READY to start it ('': nothing, it goes on from a snapshot) */
   readonly typed: string;
   /** where its start's return into BASIC is on the stack */
   private readonly startS: number;
@@ -74,7 +94,7 @@ export class AsmC64 {
   /** the bytes the program's sources write: an instruction there (RAM, not a ROM over it) is the program's own */
   private readonly written: Uint8Array;
 
-  constructor(c: Pick<AsmCheck, 'ok' | 'entry' | 'entryFrom' | 'asm' | 'check'>, o: AsmC64Options) {
+  constructor(c: AsmC64Program, o: AsmC64Options) {
     if (!c.ok || c.entry == null) throw new Error('The program does not assemble in Mimir, so it cannot run in the C64.');
     const m = readyC64(o.roms);
     if (!m) throw new Error('The C64 did not start with these ROMs: a run in the whole C64 needs the ROM files of VICE (Settings → Toolchain).');
@@ -82,6 +102,8 @@ export class AsmC64 {
       if (!o.roms.drive) throw new Error('The ROMs have no 1541 DOS ROM, so the disk cannot be used: it is with VICE (Settings → Toolchain).');
       m.attachDrive(driveWith(o.roms.drive, o.disk));
     }
+    // (a snapshot's machine: its RAM, registers, VIC and CIAs as they were saved)
+    if (o.resume) m.restore(o.resume);
     this.m = m; this.cpu = m.cpu; this.check = c.check;
     this.written = c.asm.written;
     // the VIC's registers as this frame started (taken to be as they are now), and the writes to them from now on
@@ -94,13 +116,23 @@ export class AsmC64 {
     // port at $0000-$0001
     const prg = c.asm.prg, load = prg && prg.length > 2 ? prg[0] | (prg[1] << 8) : 0;
     let end = 0;
-    if (prg && prg.length > 2) {
-      const from = Math.max(0, 2 - load);
-      m.ram.set(prg.subarray(2 + from, 2 + Math.max(from, 0x10000 - load)), load + from);
-      end = Math.min(0x10000, load + prg.length - 2);
+    const put = (at: Addr, bytes: Uint8Array) => {
+      const from = Math.max(0, 2 - at);
+      m.ram.set(bytes.subarray(from, Math.max(from, 0x10000 - at)), at + from);
+    };
+    if (prg && prg.length > 2) { put(load, prg.subarray(2)); end = Math.min(0x10000, load + prg.length - 2); }
+    // (the re-assembler's other files, each where it loads)
+    let basicEnd = load === 0x0801 ? end : 0;
+    for (const f of o.also ?? []) { put(f.load, f.bytes); if (f.load === 0x0801) basicEnd = Math.min(0x10000, f.load + f.bytes.length); }
+    // a snapshot's machine goes on from where it was: nothing is typed, its PC is the debugger's start
+    if (o.resume) {
+      this.typed = '';
+      this.startS = -8;
+      this.c0 = m.cycles; this.i0 = m.icount; this.at = this.cpu.pc;
+      return;
     }
     // a BASIC program's end, where LOAD puts it: RUN keeps its variables after the program
-    if (load === 0x0801) for (const p of [0x2d, 0x2f, 0x31, 0xae]) { m.ram[p] = end & 0xff; m.ram[p + 1] = (end >> 8) & 0xff; }
+    if (basicEnd) for (const p of [0x2d, 0x2f, 0x31, 0xae]) { m.ram[p] = basicEnd & 0xff; m.ram[p + 1] = (basicEnd >> 8) & 0xff; }
     // started as from READY: RUN for its BASIC line, else SYS and its start; stopped where its first instruction is
     this.typed = c.entryFrom === 'basic' ? 'RUN' : `SYS${c.entry}`;
     const keys = [...`${this.typed}\r`].map(ch => (ch === '\r' ? 0x0d : ch.charCodeAt(0)));
@@ -111,6 +143,18 @@ export class AsmC64 {
       if (m.cycles - this.c0 > START_CYCLES) throw new Error(`The program did not start: ${this.typed} was typed at READY, and after ${START_CYCLES / PAL_CLOCK} seconds of the C64's time it had not got to $${h4(c.entry)} (it was at $${h4(this.cpu.pc)}).`);
       if (!this.step()) throw new Error(`The C64 jammed at $${h4(this.at)} before the program started.`);
     }
+    // a start with SYS over a program that has bytes where BASIC and the KERNAL wrote since (READY. and the SYS line on
+    // the screen, the keyboard's buffer): the program's bytes back, as Sindri's own start puts them; then $01 and the
+    // I/O it starts in
+    // (not the stack, which holds the SYS's return into BASIC)
+    if (c.entryFrom !== 'basic' && o.also) {
+      const stack = m.ram.slice(0x100, 0x200);
+      if (prg && prg.length > 2) put(load, prg.subarray(2));
+      for (const f of o.also) put(f.load, f.bytes);
+      m.ram.set(stack, 0x100);
+    }
+    if (o.io) applyIo(m, o.io);
+    if (o.port != null) m.write(1, o.port & 0xff);
     this.frames.clear(); this.ints.clear();
     this.startS = this.cpu.s;
     this.c0 = m.cycles; this.i0 = m.icount;

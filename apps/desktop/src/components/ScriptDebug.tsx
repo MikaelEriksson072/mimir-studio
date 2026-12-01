@@ -50,8 +50,9 @@ function StackRow({ e, top, names, lineAt, lineOf }: { e: StackEntry; top: boole
 }
 
 /** `lineOf`: an address's file and line (the Assembler's run, whose code is the sources'); `atBp` then names the
- *  breakpoint's file and line, `via` the line of the sources a run at no line of them is running for (whereText) */
-export function DebugPanel({ m, prev, names: program, busy, atBp = null, watch = null, lineOf, via = null }: { m: DebugMachine; prev: DebugRegs | null; names: ReadonlyMap<Addr, string>; busy: boolean; atBp?: number | string | null; watch?: React.ReactNode; lineOf?: (a: Addr) => string | null; via?: string | null }) {
+ *  breakpoint's file and line, `via` the line of the sources a run at no line of them is running for (whereText);
+ *  `where`: where the run is, in words, in place of whereText's (the re-assembler's run, whose code is the listing's) */
+export function DebugPanel({ m, prev, names: program, busy, atBp = null, watch = null, lineOf, via = null, where }: { m: DebugMachine; prev: DebugRegs | null; names: ReadonlyMap<Addr, string>; busy: boolean; atBp?: number | string | null; watch?: React.ReactNode; lineOf?: (a: Addr) => string | null; via?: string | null; where?: string }) {
   const r = regsOf(m);
   // the script's code names its own addresses by its own labels, the program's code by the program's names
   const names = m.inScript && m.check.labels.size ? new Map([...program, ...m.check.labels]) : program;
@@ -65,7 +66,7 @@ export function DebugPanel({ m, prev, names: program, busy, atBp = null, watch =
   const lineAt = (a: Addr) => m.lineAt(a);
   return (
     <aside className="scr-debug" aria-label="Debugger">
-      <div className="dbg-where" role="status">{busy ? 'Running…' : whereText(m, names, lineOf, via)}</div>
+      <div className="dbg-where" role="status">{busy ? 'Running…' : where ?? whereText(m, names, lineOf, via)}</div>
       {!busy && atBp != null && <div className="dbg-bp" role="note"><span className="dbg-bp-dot" />Stopped at the breakpoint on {typeof atBp === 'string' ? atBp : `line ${atBp}`}</div>}
       <div className="dbg-count muted small">{m.instructions.toLocaleString('en-US')} instruction{m.instructions === 1 ? '' : 's'} · {m.cycles.toLocaleString('en-US')} cycles</div>
       <table className="dbg-regs" aria-label="Registers">

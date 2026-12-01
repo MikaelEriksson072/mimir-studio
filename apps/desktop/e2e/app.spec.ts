@@ -5998,7 +5998,7 @@ test('Build & Run in a debugger (Shift+F5): Settings picks Retro Debugger or C64
     await goTo(page, '0810');
     const row = listing(page).locator('.row.k-ins', { has: page.locator('.adr', { hasText: /^0810$/ }) });
     await page.keyboard.press('F8');
-    await expect(toast(page, /^Breakpoint at \$0810: Retro Debugger stops there/)).toBeVisible();
+    await expect(toast(page, /^Breakpoint at \$0810: Mimir's Debug \(Ctrl\+F5\) stops there, and Retro Debugger when Shift\+F5 starts it/)).toBeVisible();
     await expect(row).toHaveClass(/\bbp\b/);
     await expect(row.locator('.bp-tag')).toHaveText('break');
     await page.keyboard.press('Shift+F8');

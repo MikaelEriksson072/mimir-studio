@@ -5522,6 +5522,78 @@ programmets systemområde tillbaka efter KERNAL-anropen, och `load"*",8,1` med R
 omskrivna snapshoten så som VICE 3.1 gör: modulerna och deras versioner, RAM, CPU och klockor, stationen med sitt RAM,
 disken som GCR-spår (spår 18 avkodat tillbaka till D64:ans BAM), klockor flyttade tillbaka, och det som vägras.
 
+### 13.2c Debug i Mimir (Ctrl+F5)
+
+Re-assemblern har ett debugläge som liknar Assemblerns (10.7): programmet som projektet har körs i Mimir, en instruktion
+i taget, bredvid listningen. Inget byggs och ingen emulator startas. Programmet är projektets filer som de är (patchar
+som är på ligger i deras byte), var och en där den laddas.
+
+**Var det körs.** Pilen bredvid *Debug* (och paletten, *Debug runs in*) väljer, och valet minns (`kr.reasmMachine`):
+
+- *The whole C64* (standard): Sindris C64 med VICE:s ROM:ar, VIC, CIA:erna och deras avbrott, tangentbordet, och den
+  monterade disken i station 8 när ROM:arna har 1541:ans. Programmet läggs i RAM som LOAD lämnar det och startas från
+  READY; maskinen stannar före programmets första instruktion. Utan VICE:s ROM:ar säger en toast det.
+- *Mimir's 6510, memory only*: bara programmets minne, inga ROM:ar och ingen I/O. KERNAL:s utskriftsrutiner görs på
+  C64-skärmen, som i Assemblern. Körningen slutar när programmet returnerar (toasten säger hur).
+
+**Var det startar** (`reasmDebugProgram`), det första som gäller:
+
+1. *Debug from here* (högerklick → *Block*, eller pilens *Debug from the cursor*): `SYS` och den adressen.
+2. En VICE-snapshot (.vsf): hela C64:an fortsätter från snapshotens maskin (register, `$01`, VIC och CIA:er som de
+   sparades) med projektets byte i RAM; inget skrivs vid READY. Memory only startar på snapshotens PC med dess register.
+3. Projektets programstart (*Program start*, satt för hand eller av Unpack), med det `$01` och den I/O som hör till den
+   (sätts när första instruktionen ska köras). Programmets byte som BASIC och KERNAL skrev över när `SYS` skrevs
+   (READY. och SYS-raden på skärmen) läggs tillbaka först, utom stacken.
+4. BASIC-radens `SYS` på `$0801`: `RUN` skrivs vid READY.
+5. Den start analysen hittade, annars första filens första byte: `SYS` och den.
+
+Ett BASIC-program utan `SYS` har ingen 6510-kod att starta i, och en cartridges banker körs inte här: en toast säger
+det (Build & Run startar cartridgen i VICE).
+
+**Raden över listningen** (också över Memory och Graphics medan det debuggas):
+
+| Knapp | Tangent | Gör |
+|---|---|---|
+| *Continue* / *Pause* | `Ctrl+Enter` | vidare till nästa brytpunkt; hela C64:an i sin egen tid med skärmen levande |
+| *Step* | `F8` | nästa instruktion, in i en `JSR` |
+| *Over* | `F6` | nästa instruktion; en `JSR` körs tills den returnerar |
+| *Out* | `Shift+F6` | tills rutinen den är i returnerar |
+| *Loop* | `Ctrl+F6` | loopen den är i körs klart (`asmLoopAt`, som i Assemblern) |
+| *Stop* | `Ctrl+Shift+F5` | slutar debugga |
+
+`Ctrl+F5` startar från programmets start. Tangenterna gäller i listningen, Memory och Graphics när ingen dialog är
+öppen och inget fält har fokus.
+
+**Brytpunkter och watches** är projektets egna (13.2b): samma som `Shift+F5` ger en extern debugger. `F8` på en rad
+sätter en brytpunkt när det inte debuggas; medan det debuggas stegar `F8`, och `Ctrl+F8` är brytpunktens tangent
+(den fungerar alltid). En brytpunkt som sätts medan programmet kör stoppar det. Watches (`Shift+F8`) listas i panelen
+med sina värden, och det ett steg ändrade markeras.
+
+**Listningen** markerar raden för instruktionen som körs härnäst (röd när den stannade på en brytpunkt), flyttar
+markören dit och rullar dit när raden är utom synhåll; ett hopfällt block fälls upp. Är körningen utanför programmets
+byte (KERNAL, BASIC, ett avbrott) markeras i stället den `JSR` i programmet vars rutin körs, eller instruktionen ett
+avbrott kom före, och panelen säger det (*At CHROUT ($ffd2) in the KERNAL, inside the JSR at …*).
+
+**Bredvid listningen**: panelen med var körningen är, registren och flaggorna (det sista steget ändrade är markerat),
+watches, stacken med returadresserna utpekade, och de nästa instruktionerna; och C64-skärmen (*C64 screen* i raden
+öppnar och stänger den): hela C64:ans bild som VIC ritar den, och tangenter som skrivs på den går till C64:ans
+tangentbord. I en rad som är för smal för alla tre ligger skärmen över panelen. Listningen behåller minst 420 px.
+
+**Memory och Graphics** visar maskinens minne som det är nu, hela (också det programmet inte laddade), med en rad som
+säger var körningen står. Bara byte som projektets filer har kan markeras där. När debuggningen slutar visas
+programmet som det laddas igen.
+
+Projektet kan redigeras som vanligt medan det debuggas (namn, kommentarer, blocktyper, patchar); körningen behåller
+de byte den startade med. Ett annat program i fönstret avslutar den.
+
+Kärnan: `packages/core/src/reasm-debug.ts` (`reasmDebugProgram`, `reasmMachine`, `reasmC64`, `reasmCallSite`);
+`AsmC64` tar för detta fler filer (`also`), `$01` och I/O vid start (`port`, `io`) och en maskin att fortsätta från
+(`resume`). Fönstret: `components/ReasmDebug.tsx` (`useReasmDebug`, raden, panelen). Tester:
+`test/reasm-debug.test.ts` (start med RUN, SYS och från en snapshot, stegning, loop, flera filer, `$01`) och e2e
+`reasm-debug.spec.ts`.
+
+Inte byggt: debuggerns rad i källfliken (.asm), raster time och profil som i Assemblern, och cartridges.
+
 ### 13.3 VICE binary monitor (M3)
 
 Med `-binarymonitor` (TCP 6502) kan appen: sätta brytpunkter från listningen, läsa minne och register live, synka listningsmarkören med PC vid stopp, och "hot reload" genom att skriva om ett minnesområde utan omstart. Det ger också dynamisk täckning: adresser som körs i VICE men inte hittats statiskt kan föreslås som nya startpunkter.

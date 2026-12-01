@@ -123,7 +123,8 @@ export { C64_RGB, rgbCharset, rgbPicture, rgbSprites, type Rgba, type RgbCells }
 export { asmC64Notes, type AsmC64Note } from './asm-c64check';
 export { ASM_BLOCK_INFO, ASM_BLOCK_KINDS, ASM_MARK_CHOICES, ASM_MARK_WORDS, asmApplyLineEdits, asmBlockBytes, asmBlockMarks, asmBlockText, asmLabel, asmMarkAt, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, assemblerSources, libraryLabel, type AsmLineEdit, type AsmTypeTarget, type AssemblerSources, type AsmBlockInfo, type AsmBlockKind, type AsmBlockMark, type AsmBlockRequest, type AsmBlockText } from './asm-blocks';
 export { RELEASE_KINDS, releaseImage, releaseStarts, type ReleaseKind } from './asm-release';
-export { AsmC64, asmC64Text, c64Held, c64Key, C64_KEYS, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, PAL_LINES, type AsmC64Options, type C64Key } from './asm-c64';
+export { AsmC64, asmC64Text, c64Held, c64Key, C64_KEYS, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, PAL_LINES, type AsmC64Options, type AsmC64Program, type C64Key } from './asm-c64';
+export { reasmC64, reasmCallSite, reasmDebugProgram, reasmMachine, type ReasmDebugProgram, type ReasmDebugProject, type ReasmStart } from './reasm-debug';
 export { RASTER_FRAMES, RasterLog, rasterEndLine, rasterSourceText, rasterSummary, type RasterKind, type RasterRoutine, type RasterSource, type RasterSpan, type RasterSummary } from './asm-raster';
 export { asmProfile, Profile, profileShare, profileWhereOf, type ProfileLine, type ProfileRoutine, type ProfileSummary, type ProfileWhere } from './asm-profile';
 export { ASM_TEST_LIMIT, asmRoutineAt, asmTestLines, asmTests, runAsmTest, runAsmTests, type AsmTest, type AsmTestFail, type AsmTestItem, type AsmTestMachine, type AsmTestResult, type AsmTestTarget } from './asm-tests';
