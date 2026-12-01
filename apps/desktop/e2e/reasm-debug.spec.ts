@@ -148,6 +148,70 @@ test('the re-assembler\'s debugger: the program stepped in Mimir\'s 6510 beside 
     await expect(panel).toBeHidden();
   });
 
+  await test.step('while it stands a register, a flag, a watched byte and memory are changed and the PC is moved; the Trace tab has the instructions that ran', async () => {
+    await page.keyboard.press('Control+F5');
+    await expect(pcAdr(page)).toHaveText('080d');
+    await page.keyboard.press('F8');
+    await expect(pcAdr(page)).toHaveText('080f');
+    const regs = panel.getByRole('table', { name: 'Registers' });
+    // X: a click makes its value a field, Enter takes what is typed; what is no byte is not taken
+    await panel.getByRole('button', { name: 'Register X' }).click();
+    await panel.getByLabel('Register X').fill('$1ff');
+    await panel.getByLabel('Register X').press('Enter');
+    await expect(panel.getByLabel('Register X')).toHaveAttribute('aria-invalid', 'true');
+    await panel.getByLabel('Register X').fill('$02');
+    await panel.getByLabel('Register X').press('Enter');
+    await expect(regs.locator('tr', { hasText: /^X/ })).toContainText('$02');
+    await expect(regs.locator('tr', { hasText: /^X/ })).toHaveClass(/\bchg\b/);
+    // a flag by a click
+    const carry = panel.getByRole('button', { name: 'Flag C' });
+    await expect(carry).toHaveAttribute('aria-pressed', 'false');
+    await carry.click();
+    await expect(carry).toHaveAttribute('aria-pressed', 'true');
+    // the watched byte, and memory by its name
+    const watch = panel.getByRole('table', { name: 'Watch' }).locator('tr', { hasText: '$0821' });
+    await panel.getByRole('button', { name: 'The byte at $0821' }).click();
+    await panel.getByLabel('The byte at $0821').fill('7f');
+    await panel.getByLabel('The byte at $0821').press('Enter');
+    await expect(watch).toContainText('7f');
+    const poke = panel.getByRole('form', { name: 'Change memory' });
+    await poke.getByLabel('Address to write at').fill('nowhere');
+    await poke.getByLabel('Bytes to write').fill('01');
+    await poke.getByRole('button', { name: 'Write' }).click();
+    await expect(panel.getByRole('alert')).toContainText('The address is $hex, a number or a name');
+    await poke.getByLabel('Address to write at').fill('var_0821');
+    await poke.getByRole('button', { name: 'Write' }).click();
+    await expect(watch).toContainText('01');
+    await expect(panel.getByRole('alert')).toHaveCount(0);
+    // the PC moved to another instruction: it is the one that runs next
+    await listing(page).locator('.row.k-ins', { has: page.locator('.adr', { hasText: /^0816$/ }) }).click({ button: 'right' });
+    await fromSubmenu(page, 'Block', 'Set the PC here ($0816)');
+    await expect(pcAdr(page)).toHaveText('0816');
+    await expect(status).toContainText('$0816');
+    await page.keyboard.press('F8');
+    await expect(pcAdr(page)).toHaveText('0818');
+    // the Trace tab: the two instructions that ran, with the registers each was about to run with
+    const trace = page.getByRole('tab', { name: /^Trace/ });
+    await expect(trace.locator('.count')).toHaveText('2');
+    await trace.click();
+    const rows = page.getByRole('table', { name: 'Trace of the run' }).locator('tbody tr');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0)).toContainText('$080d');
+    await expect(rows.nth(0)).toContainText('ldx #$00');
+    await expect(rows.nth(1)).toContainText('$0816');
+    await expect(rows.nth(1)).toContainText('lda #$41');
+    // (X as it was set by hand, before the second instruction ran)
+    await expect(rows.nth(1).locator('td').nth(4)).toHaveText('02');
+    await shot(page, 'reasm-2c-trace');
+    // a click on a line of the trace goes to it in the listing
+    await rows.nth(0).click();
+    await expect(listing(page).locator('.row.cur .adr')).toHaveText('080d');
+    await page.keyboard.press('Control+Shift+F5');
+    await expect(panel).toBeHidden();
+    // the trace stays until the next Debug
+    await expect(rows).toHaveCount(2);
+  });
+
   await test.step('Debug from here: the run starts at the line right-clicked', async () => {
     await goTo(page, '081c');
     await listing(page).locator('.row.k-ins', { has: page.locator('.adr', { hasText: /^081c$/ }) }).click({ button: 'right' });
@@ -305,5 +369,35 @@ test('a debugger\'s run shows what the listing does not have: data that ran is m
     await expect(tab.locator('.count')).toHaveText('0');
     await page.keyboard.press('Control+Shift+F5');
     await expect(toast(page, 'Debugging stopped')).toBeVisible();
+  });
+
+  await test.step('Stop when it jumps into code it wrote: at the copied code, then at the code it made, whose memory opens as a project of its own', async () => {
+    const panel = page.getByRole('complementary', { name: 'Debugger' });
+    const bar = page.getByRole('group', { name: 'Debugging' });
+    await runsIn(page, /Stop when it jumps into code it wrote/);
+    await page.keyboard.press('Control+F5');
+    await expect(pcAdr(page)).toHaveText('080d');
+    await expect(bar).toContainText('It stops where it jumps into code the program wrote');
+    await page.getByRole('button', { name: /^Continue/ }).click();
+    // the JSR into the ten bytes it copied to $c000 (the listing has them there since they were relocated)
+    await expect(panel).toContainText(/Stopped where the run jumped into code the program wrote: .*\$c000.*, from .*\$081b/);
+    await expect(pcAdr(page)).toHaveText('c000');
+    const wrote = panel.getByRole('group', { name: 'Code the program wrote' });
+    await expect(wrote).toContainText('$c000-$c009');
+    await expect(wrote).toContainText('10 bytes');
+    // on: what was written so far is known, the next hand-over is the code it made at $c100
+    await page.getByRole('button', { name: /^Continue/ }).click();
+    await expect(panel).toContainText(/Stopped where the run jumped into code the program wrote: \$c100, from .*\$082d/);
+    await expect(wrote).toContainText('$c100-$c108');
+    await shot(page, 'reasm-7-written');
+    await wrote.getByRole('button', { name: 'Open as a new project' }).click();
+    // (the work has changes in no project: Mimir asks before another program takes its place)
+    await page.getByRole('dialog', { name: 'The work is not saved' }).getByRole('button', { name: 'Do not save' }).click();
+    await expect(toast(page, /the memory the debugged run wrote, which it jumped into at \$c100\) opened as a new project/)).toBeVisible();
+    await expect(panel).toBeHidden();
+    await waitForListing(page);
+    // the project is the nine bytes, read as code from where the run jumped to
+    await expect(listing(page).locator('.row.k-ins', { has: page.locator('.adr', { hasText: /^c100$/ }) })).toContainText('nop');
+    await expect(listing(page).locator('.row.k-ins', { has: page.locator('.adr', { hasText: /^c108$/ }) })).toContainText('rts');
   });
 });

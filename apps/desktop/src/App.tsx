@@ -65,7 +65,8 @@ import { ActivityBar } from './components/ActivityBar';
 import { StatusBar } from './components/StatusBar';
 import { Sidebar, tapeOpens } from './components/Sidebar';
 import { Listing, type ListingFind, type ScriptMark, type XrefBox } from './components/Listing';
-import { ReasmDebugBar, ReasmDebugSide, ReasmRunPanel, useReasmDebug } from './components/ReasmDebug';
+import { ReasmDebugBar, ReasmDebugSide, ReasmRunPanel, ReasmTracePanel, useReasmDebug } from './components/ReasmDebug';
+import { initValue } from './lib/scriptinit';
 import { FindBar } from './components/FindBar';
 import { Inspector } from './components/Inspector';
 import { AsmBlockType } from './components/AsmBlockType';
@@ -2076,7 +2077,17 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   // (the debugger's panel names the C64's own addresses too: the KERNAL's routines, the hardware's registers)
   const dbgNames = useMemo(() => new Map<Addr, string>([...[...SYM.exact.values()].map(x => [x.addr, x.name] as [Addr, string]), ...dbgLabels]), [dbgLabels]);
   const reasmDbg = useReasmDebug({
-    A, project, labels: dbgLabels, nameOf: a => linkName(R, A, a).name, breakpoints: breakpointSet, watches: project.watches ?? NO_WATCHES, accessStops: project.accessStops ?? NO_STOPS, onAccessStop: switchAccessStop, disk: disk?.bytes ?? null, toast,
+    A, project, labels: dbgLabels, nameOf: a => linkName(R, A, a).name, breakpoints: breakpointSet, watches: project.watches ?? NO_WATCHES, accessStops: project.accessStops ?? NO_STOPS, onAccessStop: switchAccessStop, valueOf: t => initValue(t, scriptsEnv.names), disk: disk?.bytes ?? null, toast,
+    // the memory the run wrote, as a file: with the files the project has, or a project of its own that starts where
+    // the run jumped to (the debugger stops: the program in the window is another)
+    onTakeMemory: (m, add) => {
+      const name = unpackedName(project.files[0]?.name ?? 'program.prg'), entry = m.entry >= m.start && m.entry < m.start + m.bytes.length ? m.entry : undefined;
+      const what = `$${h4(m.start)}-$${h4(m.start + m.bytes.length - 1)}, ${m.bytes.length} bytes: the memory the debugged run wrote${entry != null ? `, which it jumped into at $${h4(entry)}` : ''}`;
+      try {
+        addFiles([{ ...withId(parsePrg(name, makePrg(m.start, m.bytes))), ...(entry != null ? { start: entry, entries: [entry] } : {}) }], add, { note: `${name} (${what}) ${add ? 'added to the project' : 'opened as a new project'}`, show: true });
+      } catch (e) { toast(errorText(e), 'err'); }
+    },
+    has: a => a >= 0 && a < A.owner.length && A.owner[a] >= 0,
     // the listing at the debugger's instruction: its block unfolded, the cursor on it, scrolled to when out of view
     onPlace: a => {
       if (a >= A.owner.length || A.owner[a] < 0) return;
@@ -4658,6 +4669,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       { id: 'debug', label: `Debug in Mimir: run the program ${reasmDbg.kind === 'c64' ? 'in the whole C64' : 'in Mimir\'s 6510, memory only'} an instruction at a time, stopped before its first`, key: 'Ctrl+F5', run: () => startDebug() },
       { id: 'debug-here', label: 'Debug in Mimir from the instruction at the cursor', run: () => { const a = debugHere(); if (a == null) toast('Debug from here starts at an instruction: put the cursor on a line of code', 'warn'); else startDebug(a); } },
     ]),
+    { id: 'debug-written', label: reasmDbg.stopWritten ? 'Debug: do not stop where the run jumps into code the program wrote' : 'Debug: stop where the run jumps into code the program wrote (an unpacker handing over)', run: () => { reasmDbg.setStopWritten(!reasmDbg.stopWritten); toast(reasmDbg.stopWritten ? 'Debug no longer stops where the run jumps into code the program wrote' : 'Debug stops where the run jumps into code the program wrote: at an unpacker\'s hand-over, the memory can be taken into the project', 'ok'); } },
     { id: 'debug-machine', label: reasmDbg.kind === 'c64' ? 'Debug runs in: Mimir\'s 6510, memory only (now the whole C64)' : 'Debug runs in: the whole C64 (now Mimir\'s 6510, memory only)', run: () => { reasmDbg.setKind(reasmDbg.kind === 'c64' ? 'memory' : 'c64'); toast(reasmDbg.kind === 'c64' ? 'Debug runs in Mimir\'s 6510 with the program\'s memory only: no ROMs or I/O' : 'Debug runs in the whole C64 (Sindri with VICE\'s ROMs)', 'ok'); } },
     { id: 'watch', label: 'Watch / stop watching the address at the cursor (in the debugger\'s watch list)', key: 'Shift+F8', run: () => { if (cursor != null) toggleWatch(cursor); } },
     ...(project.breakpoints?.length || project.watches?.length || project.accessStops?.length ? [{ id: 'debug-clear', label: `Remove all breakpoints, watches and stops on access (${project.breakpoints?.length ?? 0}, ${project.watches?.length ?? 0} and ${project.accessStops?.length ?? 0})`, run: clearDebugMarks }] : []),
@@ -5095,6 +5107,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       { sep: true },
       ...(l.k === 'ins' ? [{ label: project.breakpoints?.includes(l.a) ? 'Remove breakpoint' : 'Set breakpoint (a debugger stops here)', key: reasmDbg.on ? 'Ctrl+F8' : 'F8', run: () => toggleBreakpoint(l.a) }] : []),
       ...(l.k === 'ins' && !reasmDbg.on && !project.cart ? [{ label: `Debug from here ($${h4(l.a)})`, run: () => startDebug(l.a) }] : []),
+      ...(l.k === 'ins' && reasmDbg.on && !reasmDbg.busy ? [{ label: `Set the PC here ($${h4(l.a)}): this instruction runs next`, run: () => reasmDbg.setReg('pc', l.a) }] : []),
       ...(l.k === 'ins' && !project.cart ? [{ label: reasmDbg.on ? `Run to here ($${h4(l.a)})` : `Debug and run to here ($${h4(l.a)})`, key: 'Alt+F8', run: () => { if (!reasmDbg.on && useUi.getState().tab !== 'listing') setUi({ tab: 'listing' }); reasmDbg.runTo(l.a); } }] : []),
       ...('n' in l && l.n > 0 ? [{ label: project.watches?.includes(l.a) ? `Stop watching $${h4(l.a)}` : `Watch $${h4(l.a)} in the debugger`, key: 'Shift+F8', run: () => toggleWatch(l.a) }] : []),
       // memory whose access stops Mimir's debugger: the selection's bytes, the byte picked or a data line's, and what
@@ -5279,7 +5292,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     ...packing.flatMap((p, i) => (p ? [{ lvl: 'warn' as const, msg: `${A.files[i].name} ${p.verdict === 'packed' ? 'is packed' : 'may be packed'}${p.signature ? ` (${p.signature})` : ''}: ${p.reasons.join('; ')}. Unpack it (${unpackLabel}) to see the program.`, addr: p.decruncher, cat: 'packing' }] : [])),
   ], [A, R, kickProblems, packing, unpackLabel]);
   // the Spindle script tab is there when the analysis found Spindle's drivers
-  const bottomTabs = BOTTOM_TABS.filter(([k]) => (!asmMode || k === 'messages' || k === 'tape') && (k !== 'run' || !!runSeen) && (k !== 'spindle' || A.spindle.length > 0 || !!disk?.spindle) && (k !== 'bitfire' || !!disk?.bitfire) && (k !== 'booze' || !!A.booze?.steps.length || !!disk?.booze) && (k !== 'sparkle' || !!disk?.sparkle) && (k !== 'krill' || !!disk?.krill || !!A.krill?.steps.length) && (k !== 'covert' || !!disk?.covert) && (k !== 'dloc' || !!disk?.dloc) && (k !== 'iffl' || !!disk?.iffl) && (k !== 'pirateslayer' || !!disk?.pirateslayer) && (k !== 'paraprotect' || !!disk?.paraprotect) && (k !== 'diskspeed' || !!disk?.diskspeed) && (k !== 'tape' || !!tape));
+  const bottomTabs = BOTTOM_TABS.filter(([k]) => (!asmMode || k === 'messages' || k === 'tape') && (k !== 'run' || !!runSeen) && (k !== 'trace' || !!runSeen?.trace) && (k !== 'spindle' || A.spindle.length > 0 || !!disk?.spindle) && (k !== 'bitfire' || !!disk?.bitfire) && (k !== 'booze' || !!A.booze?.steps.length || !!disk?.booze) && (k !== 'sparkle' || !!disk?.sparkle) && (k !== 'krill' || !!disk?.krill || !!A.krill?.steps.length) && (k !== 'covert' || !!disk?.covert) && (k !== 'dloc' || !!disk?.dloc) && (k !== 'iffl' || !!disk?.iffl) && (k !== 'pirateslayer' || !!disk?.pirateslayer) && (k !== 'paraprotect' || !!disk?.paraprotect) && (k !== 'diskspeed' || !!disk?.diskspeed) && (k !== 'tape' || !!tape));
   const shownBottom = bottomTabs.some(([k]) => k === bottom) ? bottom : asmMode ? 'messages' : 'log';
   /** a tab the mounted disk's own load script fills is marked, and comes in anew (it pulses) with each disk mounted:
    *  the disk's number is in its key */
@@ -5496,6 +5509,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
                       { label: 'The whole C64 (Sindri, VICE\'s ROMs)', checked: reasmDbg.kind === 'c64', run: () => reasmDbg.setKind('c64') },
                       { label: 'Mimir\'s 6510, memory only', checked: reasmDbg.kind === 'memory', run: () => reasmDbg.setKind('memory') },
                       { sep: true },
+                      { label: 'Stop when it jumps into code it wrote', checked: reasmDbg.stopWritten, run: () => reasmDbg.setStopWritten(!reasmDbg.stopWritten) },
+                      { sep: true },
                       ...(reasmDbg.on ? [{ label: 'Stop debugging', key: 'Ctrl+Shift+F5', run: () => reasmDbg.stop() }] : [
                         { label: 'Debug from the start', key: 'Ctrl+F5', run: () => startDebug() },
                         { label: here != null ? `Debug from the cursor ($${h4(here)})` : 'Debug from the cursor: put it on an instruction first', run: () => { if (here != null) startDebug(here); else toast('Debug from the cursor starts at an instruction: put the cursor on a line of code', 'warn'); } },
@@ -5650,7 +5665,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         {tab !== 'spec' && tab !== 'guide' && panelOpen && <Splitter dir="h" onDrag={d => { const s = useUi.getState().sizes; setUi({ sizes: { ...s, bottom: Math.max(120, Math.min(520, Math.min(s.bottom, bottomRef.current?.offsetHeight ?? s.bottom) - d)) } }); }} />}
         {tab !== 'spec' && tab !== 'guide' && <section ref={bottomRef} className={cx('bottom', !panelOpen && 'collapsed')} aria-label="Panels">
           <div className="tabs small" role="tablist">
-            {bottomTabs.map(([k, l]) => { const n = k === 'log' ? A.log.length : k === 'messages' ? messages.length : k === 'problems' ? problems.length : k === 'irqs' ? A.raster.length : k === 'relocs' ? relocCount : k === 'run' ? runFindings.length : k === 'spindle' ? A.spindle.length + (disk?.spindle?.jobs.length ?? 0) : k === 'bitfire' ? (disk?.bitfire?.files.length ?? 0) : k === 'booze' ? (A.booze?.steps.filter(s => s.kind === 'load').length ?? 0) + (disk?.booze?.files.length ?? 0) : k === 'sparkle' ? (disk?.sparkle?.bundles.length ?? 0) : k === 'krill' ? (A.krill?.steps.length ?? 0) + (disk?.krill?.files.length ?? 0) : k === 'covert' ? (disk?.covert?.files.length ?? 0) : k === 'dloc' ? (disk?.dloc?.files.length ?? 0) : k === 'iffl' ? (disk?.iffl?.files.reduce((a, f) => a + f.parts.length, 0) ?? 0) : k === 'tape' ? (tape?.img.files.length ?? 0) : null; return (
+            {bottomTabs.map(([k, l]) => { const n = k === 'log' ? A.log.length : k === 'messages' ? messages.length : k === 'problems' ? problems.length : k === 'irqs' ? A.raster.length : k === 'relocs' ? relocCount : k === 'run' ? runFindings.length : k === 'trace' ? (runSeen?.trace?.length ?? 0) : k === 'spindle' ? A.spindle.length + (disk?.spindle?.jobs.length ?? 0) : k === 'bitfire' ? (disk?.bitfire?.files.length ?? 0) : k === 'booze' ? (A.booze?.steps.filter(s => s.kind === 'load').length ?? 0) + (disk?.booze?.files.length ?? 0) : k === 'sparkle' ? (disk?.sparkle?.bundles.length ?? 0) : k === 'krill' ? (A.krill?.steps.length ?? 0) + (disk?.krill?.files.length ?? 0) : k === 'covert' ? (disk?.covert?.files.length ?? 0) : k === 'dloc' ? (disk?.dloc?.files.length ?? 0) : k === 'iffl' ? (disk?.iffl?.files.reduce((a, f) => a + f.parts.length, 0) ?? 0) : k === 'tape' ? (tape?.img.files.length ?? 0) : null; return (
               <button key={disk && diskScriptTab(k) ? `${k}:${diskNo(disk)}` : k} role="tab" aria-selected={shownBottom === k} className={cx('tab', shownBottom === k && 'on', diskScriptTab(k) && 'disk-script')} title={disk && diskScriptTab(k) ? `Read from the mounted disk ${disk.name}` : undefined} onClick={() => setUi({ bottom: k, panelOpen: true })}>{l}{n != null && <span className={cx('count', k === 'problems' && problems.some(p => p.lvl === 'err') && 'bad')}>{n}</span>}</button>); })}
             <span className="grow" />
             <button className="icon-btn panel-toggle" onClick={() => setUi({ panelOpen: !panelOpen })} aria-label={panelOpen ? 'Collapse panel' : 'Expand panel'} title={panelOpen ? 'Collapse panel' : 'Expand panel'}><Icon name="down" size={14} className={panelOpen ? '' : 'flip'} /></button>
@@ -5661,6 +5676,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
             {shownBottom === 'problems' && <ProblemsPanel items={problems} onNavigate={nav} deep={A.deep} on={!!project.settings.deepAnalysis} busy={busy} deepBusy={deepBusy} onDeep={on => update(on ? 'Deep analysis on' : 'Deep analysis off', d => { d.settings.deepAnalysis = on; })} />}
             {shownBottom === 'xrefs' && <XrefPanel A={A} R={R} cursor={cursor} onNavigate={nav} S={S} />}
             {shownBottom === 'irqs' && <RasterPanel A={A} R={R} onNavigate={nav} />}
+            {shownBottom === 'trace' && runSeen?.trace && <ReasmTracePanel trace={runSeen.trace} n={runSeen.n} on={reasmDbg.on} names={dbgNames} inProgram={a => a < A.owner.length && A.owner[a] >= 0} onNavigate={nav} />}
             {shownBottom === 'run' && <ReasmRunPanel findings={runFindings} on={reasmDbg.on} nameOf={a => linkName(R, A, a).name} onNavigate={nav}
               onMarkCode={f => mark('code', { start: f.start, end: f.end })}
               onRelocate={f => { setRelocDraft({ start: f.from, end: f.from + f.end - f.start, to: f.start, copyAt: null }); setModal('reloc'); }}

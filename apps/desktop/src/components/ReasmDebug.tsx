@@ -9,7 +9,7 @@
  * row of buttons, ReasmDebugSide the panel beside the listing. */
 import { useEffect, useRef, useState } from 'react';
 import { create } from 'zustand';
-import { kindInfo, type RunFinding } from '@mimir/core';
+import { disassembleBytes, entersWritten, kindInfo, writtenAround, type RunFinding, type RunTrace } from '@mimir/core';
 import { accessMask, accessOf, accessStops as stopsAccess, nextAccess, AsmC64, asmC64Text, asmEndText, asmLoopAt, asmLoopLeft, asmMachineMemory, c64Held, c64Key, endedWell, FRAME_CYCLES, h2, h4, LINE_CYCLES, PAL_CLOCK, reasmC64, reasmCallSite, reasmDebugProgram, reasmMachine,
   type AccessStop, type Addr, type AnalysisResult, type C64Key, type ReasmDebugProgram, type ReasmDebugProject, type Roms, type ScriptMachine, type VicScreen } from '@mimir/core';
 import type { ToastKind } from '../lib/types';
@@ -17,7 +17,7 @@ import { Icon } from '../lib/icons';
 import { cx, errorText, store } from '../lib/util';
 import { runScreenSize, useScripts } from '../store/scripts';
 import { Splitter } from './Splitter';
-import { DebugPanel, regsOf, type DebugRegs } from './ScriptDebug';
+import { DebugPanel, DebugValue, regsOf, type DebugRegs } from './ScriptDebug';
 import { ScriptScreenPanel } from './ScriptScreen';
 
 const kr = window.kr;
@@ -26,6 +26,8 @@ const kr = window.kr;
  *  program's memory only */
 export type ReasmMachineKind = 'c64' | 'memory';
 const KIND_KEY = 'kr.reasmMachine';
+/** Debug stops where the run jumps into code the program wrote (an unpacker's hand-over); off until it is asked for */
+const WRITTEN_KEY = 'kr.reasmStopWritten';
 const readKind = (): ReasmMachineKind => (store.get<string | null>(KIND_KEY, null) === 'memory' ? 'memory' : 'c64');
 
 /** What changes as the program runs on: the whole C64's picture (`n` tells one from the next) and a count of the parts
@@ -46,9 +48,10 @@ interface Debugging {
 }
 
 /** What a run has shown so far, for its findings (reasmRunFindings): the program it ran, what ran (the machine's own
- *  count, filled as it goes) and the machine's memory at its last stop; `n` tells one stop from the next. It is kept
+ *  count, filled as it goes), the machine's memory at its last stop, and the trace of its last instructions (the
+ *  machine's own too); `n` tells one stop from the next. It is kept
  *  when the debugger stops, until the next Debug. */
-export interface ReasmSeen { p: ReasmDebugProgram; cover: Uint16Array; mem: Uint8Array; n: number }
+export interface ReasmSeen { p: ReasmDebugProgram; cover: Uint16Array; mem: Uint8Array; trace: RunTrace | null; n: number }
 
 /** the machine's memory for Memory and Graphics, as it is now */
 export interface ReasmLive { mem: Uint8Array; pc: Addr; whole: boolean; running: boolean; n: number }
@@ -64,11 +67,18 @@ export interface ReasmDebugHost {
   /** the memory whose access stops the run (the project's), and one of them switched (put in, or taken away) */
   accessStops: readonly AccessStop[];
   onAccessStop: (range: { start: Addr; end: Addr }, on: AccessStop['on']) => void;
+  /** a number or an address as typed in the panel: $hex, %binary, decimal, a name of the program's (`loop+2`) */
+  valueOf: (text: string) => number | null;
+  /** memory the run wrote, to be a file of the project (`add`) or a project of its own: its bytes from `start`, the
+   *  instruction the run jumped to in it (`entry`), and $01 as it was then (the whole C64; null: not known) */
+  onTakeMemory: (m: { start: Addr; bytes: Uint8Array; entry: Addr; port: number | null }, add: boolean) => void;
   /** the disk mounted (it goes into drive 8 of the whole C64); null: none */
   disk: Uint8Array | null;
   toast: (msg: string, kind?: ToastKind) => void;
   /** the debugger stopped at this address of the program (or is running for it): the listing shows it */
   onPlace: (a: Addr) => void;
+  /** the listing has the address: the files' bytes, and where a relocated block runs */
+  has: (a: Addr) => boolean;
 }
 
 export interface ReasmDebugger {
@@ -85,10 +95,21 @@ export interface ReasmDebugger {
   setKind: (k: ReasmMachineKind) => void;
   live: ReasmLive | null;
   seen: ReasmSeen | null;
+  /** the run stops where it jumps into code the program wrote (kept for the next Debug too), and where it stopped
+   *  for that: the instruction it jumped to and the one that jumped (null: it did not) */
+  stopWritten: boolean;
+  setStopWritten: (on: boolean) => void;
+  entered: { at: Addr; from: Addr } | null;
+  /** the memory the run wrote around where it jumped to, into the project (`add`) or as a project of its own */
+  takeMemory: (add: boolean) => void;
   /** start debugging (`from`: at this address instead of the program's start; `go`: and run on to a breakpoint) */
   start: (from?: Addr | null, go?: boolean) => Promise<void>;
   /** run on to the instruction at `a` (not debugging yet: Debug from the start, and on to it) */
   runTo: (a: Addr) => void;
+  /** stopped: a register given another value (the PC: the instruction that runs next), and bytes written into memory
+   *  from `a` on, as the CPU writes them */
+  setReg: (reg: keyof DebugRegs, value: number) => void;
+  poke: (a: Addr, bytes: readonly number[]) => void;
   step: () => void; over: () => void; out: () => void; loop: () => void; cont: () => void; pause: () => void;
   /** stop debugging where it is (`quiet`: nothing is said, the program in the window is another now) */
   stop: (quiet?: boolean) => void;
@@ -106,6 +127,19 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   const h = useRef(host); h.current = host;
   const setC64 = useScripts(s => s.setC64);
   const [kind, setKindState] = useState<ReasmMachineKind>(readKind);
+  const [stopWritten, setStopWrittenState] = useState<boolean>(() => store.get<boolean>(WRITTEN_KEY, false) === true);
+  const writtenRef = useRef(stopWritten); writtenRef.current = stopWritten;
+  const setStopWritten = (on: boolean) => { store.set(WRITTEN_KEY, on); setStopWrittenState(on); };
+  const [entered, setEntered] = useState<{ at: Addr; from: Addr } | null>(null);
+  const enteredRef = useRef<{ at: Addr; from: Addr } | null>(null);
+  /** the run is at an instruction it jumped to in code the program wrote: said, and what is written so far is known
+   *  from here (the next hand-over, a second stage's, is found the same way) */
+  const handOver = (d: Debugging): boolean => {
+    if (!entersWritten(d.m)) return false;
+    enteredRef.current = { at: d.m.cpu.pc, from: d.m.at };
+    d.m.markWrites();
+    return true;
+  };
   const setKind = (k: ReasmMachineKind) => { store.set(KIND_KEY, k); setKindState(k); };
   const [dbg, setDbg] = useState<Debugging | null>(null);
   const dbgRef = useRef(dbg); dbgRef.current = dbg;
@@ -121,7 +155,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   const [seen, setSeen] = useState<ReasmSeen | null>(null);
   const memOf = (d: Debugging) => (d.m instanceof AsmC64 ? d.m.m.ram.slice() : asmMachineMemory(d.m));
   /** what the run has shown as it stands now (each stop, and as it ends) */
-  const see = (d: Debugging, mem = memOf(d)) => { const cover = d.m.cover; if (cover) setSeen(s => ({ p: d.p, cover, mem, n: (s?.n ?? 0) + 1 })); };
+  const see = (d: Debugging, mem = memOf(d)) => { const cover = d.m.cover; if (cover) setSeen(s => ({ p: d.p, cover, mem, trace: d.m.trace, n: (s?.n ?? 0) + 1 })); };
   const liveAt = useRef(0);
   const publishLive = (d: Debugging, running: boolean) => {
     const now = performance.now();
@@ -136,6 +170,8 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   const maskOf = (stops: readonly AccessStop[]) => { if (masked.current.of !== stops) masked.current = { of: stops, mask: accessMask(stops) }; return masked.current.mask; };
   const watchedNow = (d: Debugging) => new Map(h.current.watches.map(a => [a, d.m.peek(a)] as [Addr, number]));
   const before = (d: Debugging) => { d.prev = regsOf(d.m); d.watched = watchedNow(d); };
+  /** (the run goes on, or is changed by hand: it no longer stands where it jumped into written code) */
+  const left = () => { if (enteredRef.current) { enteredRef.current = null; setEntered(null); } };
   /** how a run that ended (or was stopped in the whole C64) stands, in a sentence */
   const endText = (d: Debugging): { text: string; ok: boolean } => {
     const where = (a: Addr) => (d.p.check.written[a] ? h.current.nameOf(a) : null);
@@ -145,6 +181,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   };
   const finish = (d: Debugging) => {
     setDbg(null); dbgRef.current = null; setLive(null);
+    enteredRef.current = null; setEntered(null);
     see(d);
     const { text, ok } = endText(d);
     h.current.toast(text, ok ? 'ok' : 'warn');
@@ -156,7 +193,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     publishLive(d, false);
     setTick(t => t + 1);
     if (d.m instanceof AsmC64) showPic(d.m, true);
-    const pc = d.m.cpu.pc, at = d.p.check.written[pc] ? pc : reasmCallSite(d.p, d.m)?.at;
+    const pc = d.m.cpu.pc, at = h.current.has(pc) ? pc : reasmCallSite(d.p, d.m)?.at;
     if (at != null) h.current.onPlace(at);
   };
   const start = async (from: Addr | null = null, andGo = false, until: Addr | null = null) => {
@@ -191,15 +228,17 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     const d = dbgRef.current; if (!d || busyRef.current) return;
     const mach = d.m, peek = (a: Addr) => mach.peek(a);
     const at = () => {
-      const bps = h.current.breakpoints, mask = maskOf(h.current.accessStops);
-      if (!stop && !bps.size && !mask) return null;
-      // (an access that stops it: the instruction that is about to make it is the next one)
-      if (mask) return (m: Pick<ScriptMachine, 'cpu'>) => (stop ? stop(m) : false) || bps.has(m.cpu.pc) || stopsAccess(mask, accessOf(peek, m.cpu));
+      const bps = h.current.breakpoints, mask = maskOf(h.current.accessStops), written = writtenRef.current;
+      if (!stop && !bps.size && !mask && !written) return null;
+      // (an access that stops it: the instruction that is about to make it is the next one; a hand-over to code the
+      // program wrote: the instruction it jumped to)
+      if (mask || written) return (m: Pick<ScriptMachine, 'cpu'>) => (stop ? stop(m) : false) || bps.has(m.cpu.pc) || (mask ? stopsAccess(mask, accessOf(peek, m.cpu)) : false) || (written && handOver(d));
       return (m: Pick<ScriptMachine, 'cpu'>) => (stop ? stop(m) : false) || bps.has(m.cpu.pc);
     };
     if (!keepPrev) before(d);
+    left();
     pauseReq.current = false; busyRef.current = true; setBusy(true);
-    const done = () => { busyRef.current = false; setBusy(false); stopped(d); };
+    const done = () => { busyRef.current = false; setBusy(false); setEntered(enteredRef.current); stopped(d); };
     const c64m = d.m instanceof AsmC64 ? d.m : null;
     if (c64m && inTime) {
       let last = performance.now();
@@ -227,7 +266,11 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   };
   const step = () => {
     const d = dbgRef.current; if (!d || busyRef.current) return;
-    before(d); d.m.step(); stopped(d);
+    before(d); left();
+    d.m.step();
+    // (a step into code the program wrote says so too)
+    if (writtenRef.current && !d.m.end && handOver(d)) setEntered(enteredRef.current);
+    stopped(d);
   };
   const over = () => {
     const d = dbgRef.current; if (!d || busyRef.current) return;
@@ -248,6 +291,34 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     go(asmLoopLeft(l, m.cpu.s));
   };
   const cont = () => { const d = dbgRef.current; if (d) go(null, false, d.m instanceof AsmC64); };
+  /** the machine was changed by hand while it stands: what shows it is drawn again (the listing stays where it is) */
+  const changed = (d: Debugging) => { publishLive(d, false); setTick(t => t + 1); if (d.m instanceof AsmC64) showPic(d.m, true); };
+  const setReg = (reg: keyof DebugRegs, value: number) => {
+    const d = dbgRef.current; if (!d || busyRef.current) return;
+    before(d); left();
+    const c = d.m.cpu;
+    if (reg === 'pc') {
+      c.pc = value & 0xffff;
+      // (memory only: whose code runs follows the PC)
+      if (!(d.m instanceof AsmC64)) d.m.inScript = !!d.m.mine[c.pc];
+      stopped(d);
+      return;
+    }
+    // (bit 5 of the flags is always set)
+    if (reg === 'p') c.p = (value & 0xff) | 0x20; else c[reg] = value & 0xff;
+    changed(d);
+  };
+  const takeMemory = (add: boolean) => {
+    const d = dbgRef.current, e = enteredRef.current; if (!d || !e || busyRef.current) return;
+    const r = writtenAround(a => d.m.wroteAt(a), e.at); if (!r) return;
+    h.current.onTakeMemory({ start: r.start, bytes: memOf(d).slice(r.start, r.end), entry: e.at, port: d.m instanceof AsmC64 ? d.m.peek(1) : null }, add);
+  };
+  const poke = (a: Addr, bytes: readonly number[]) => {
+    const d = dbgRef.current; if (!d || busyRef.current || !bytes.length) return;
+    before(d);
+    bytes.forEach((b, i) => d.m.poke((a + i) & 0xffff, b & 0xff));
+    changed(d);
+  };
   const runTo = (a: Addr) => {
     const d = dbgRef.current;
     if (!d) { void start(null, false, a); return; }
@@ -262,6 +333,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     const d = dbgRef.current;
     if (!d) return;
     setDbg(null); dbgRef.current = null; busyRef.current = false; setBusy(false); heldKeys.current.clear(); setLive(null);
+    enteredRef.current = null; setEntered(null);
     // (another program in the window: what this run showed is not about it)
     if (quiet) setSeen(null); else see(d);
     if (!quiet) h.current.toast(d.m instanceof AsmC64 ? `Debugging stopped. ${endText(d).text}` : 'Debugging stopped', 'info');
@@ -280,10 +352,10 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
 
   const idle = dbg && !busy ? dbg : null;
   const pc = idle ? idle.m.cpu.pc : null;
-  const site = idle && !idle.p.check.written[idle.m.cpu.pc] ? reasmCallSite(idle.p, idle.m) : null;
+  const site = idle && !host.has(idle.m.cpu.pc) ? reasmCallSite(idle.p, idle.m) : null;
   return {
-    on: !!dbg, busy, whole: dbg?.m instanceof AsmC64, pc, site, atBp: pc != null && host.breakpoints.has(pc), kind, setKind, live, seen,
-    start, runTo, step, over, out, loop, cont, pause, stop, d: dbg, host, c64Keys, c64Release,
+    on: !!dbg, busy, whole: dbg?.m instanceof AsmC64, pc, site, atBp: pc != null && host.breakpoints.has(pc), kind, setKind, live, seen, stopWritten, setStopWritten, entered, takeMemory,
+    start, runTo, setReg, poke, step, over, out, loop, cont, pause, stop, d: dbg, host, c64Keys, c64Release,
   };
 }
 
@@ -309,7 +381,7 @@ export function ReasmDebugBar({ g, onToCursor, findings, onFindings }: { g: Reas
         <button className="btn small" disabled={g.busy} onClick={onToCursor} title="Run on to the instruction the listing's cursor is on, without a breakpoint; a breakpoint or a stop on access before it stops the run there (Alt+F8)">To cursor<kbd>Alt+F8</kbd></button>
         <button className="btn small" onClick={() => g.stop()} title="Stop debugging where it is (Ctrl+Shift+F5)"><Icon name="x" size={13} />Stop</button>
       </div>
-      <span className="reasm-dbg-note muted small" role="note"><Icon name="info" size={13} />Debugging in {how}. A breakpoint is set on the cursor's instruction with <kbd>Ctrl+F8</kbd> or a right-click; the project can be edited as usual, the run keeps the bytes it started with.</span>
+      <span className="reasm-dbg-note muted small" role="note"><Icon name="info" size={13} />Debugging in {how}. {g.stopWritten ? 'It stops where it jumps into code the program wrote. ' : ''}A breakpoint is set on the cursor's instruction with <kbd>Ctrl+F8</kbd> or a right-click; the project can be edited as usual, the run keeps the bytes it started with.</span>
       <span className="grow" />
       {findings > 0 && <button className="btn small ghost reasm-dbg-found" onClick={onFindings} title="What ran that the listing does not have as code (data that ran, code the program copied elsewhere or made): the Debug run tab lists it, with what can be done about each">{findings} finding{findings === 1 ? '' : 's'}</button>}
       <button className={cx('btn small ghost', c64.open && 'on')} aria-pressed={c64.open} onClick={() => setC64({ open: !c64.open })}
@@ -327,7 +399,7 @@ function WatchRows({ g, d }: { g: ReasmDebugger; d: Debugging }) {
     <table className="dbg-stack reasm-dbg-watch" aria-label="Watch">
       <tbody>{watches.map(a => {
         const v = d.m.peek(a), was = d.watched?.get(a);
-        return <tr key={a} className={cx(was != null && was !== v && 'chg')}><td className="mono">${h4(a)}</td><td className="mono">{h2(v)}</td><td className="dbg-note">{nameOf(a)}{was != null && was !== v ? <span className="dim"> was {h2(was)}</span> : null}</td>
+        return <tr key={a} className={cx(was != null && was !== v && 'chg')}><td className="mono">${h4(a)}</td><td className="mono">{g.busy ? h2(v) : <DebugValue text={h2(v)} label={`The byte at $${h4(a)}`} max={0xff} parse={t => g.host.valueOf(/^[0-9a-f]{1,2}$/i.test(t.trim()) ? `$${t.trim()}` : t)} onSet={x => g.poke(a, [x])} />}</td><td className="dbg-note">{nameOf(a)}{was != null && was !== v ? <span className="dim"> was {h2(was)}</span> : null}</td>
           <td><button className={cx('dbg-stop-btn', stopOn(a) && 'on')} aria-pressed={!!stopOn(a)} aria-label={`Stop when $${h4(a)} is written`} onClick={() => onAccessStop({ start: a, end: a + 1 }, 'write')}
             title={stopOn(a) ? `The run stops before an instruction ${stopOn(a) === 'access' ? 'reads or writes' : 'writes'} $${h4(a)}: a click takes the stop away` : `Stop the run before an instruction writes $${h4(a)}`}>W</button></td></tr>;
       })}</tbody>
@@ -355,6 +427,37 @@ function StopRows({ g }: { g: ReasmDebugger }) {
   );
 }
 
+/** Memory written by hand while the run stands: an address (or a name) and the bytes to put there, the first at the
+ *  address and the rest after it. They are written as the CPU writes them: in the whole C64 a hardware register takes
+ *  them when the I/O is banked in. */
+function PokeForm({ g }: { g: ReasmDebugger }) {
+  const [at, setAt] = useState(''), [bytes, setBytes] = useState(''), [bad, setBad] = useState<string | null>(null);
+  const { valueOf } = g.host;
+  const go = (e: React.FormEvent) => {
+    e.preventDefault();
+    const a = valueOf(at);
+    if (a == null) { setBad('The address is $hex, a number or a name of the program'); return; }
+    const parts = bytes.trim().split(/[\s,]+/).filter(Boolean);
+    // (bytes are typed as in the panel: two hex digits need no $)
+    const vs = parts.map(t => valueOf(/^[0-9a-f]{1,2}$/i.test(t) ? `$${t}` : t));
+    if (!vs.length || vs.some(v => v == null || v > 0xff)) { setBad('The bytes are hex ($01 or 01), each a byte, with spaces between'); return; }
+    setBad(null);
+    g.poke(a, vs as number[]);
+    setBytes('');
+  };
+  return (
+    <>
+      <h4>Change memory</h4>
+      <form className="reasm-dbg-poke" aria-label="Change memory" onSubmit={go}>
+        <input className="mono" aria-label="Address to write at" placeholder="$d020 or a name" value={at} spellCheck={false} disabled={g.busy} onChange={e => { setAt(e.target.value); setBad(null); }} onKeyDown={e => e.stopPropagation()} />
+        <input className="mono" aria-label="Bytes to write" placeholder="00 01 …" value={bytes} spellCheck={false} disabled={g.busy} onChange={e => { setBytes(e.target.value); setBad(null); }} onKeyDown={e => e.stopPropagation()} />
+        <button className="btn small" type="submit" disabled={g.busy || !at.trim() || !bytes.trim()} title="Write the bytes into the machine's memory from the address on, as the CPU writes them (the run goes on with them; the project's files are not changed)">Write</button>
+      </form>
+      {bad && <p className="reasm-dbg-poke-bad small" role="alert">{bad}</p>}
+    </>
+  );
+}
+
 /** Beside the listing while the program is debugged: where the run is, the registers, the flags, the watches, the stack
  *  and the next instructions; and the C64's screen (the whole C64's picture as its VIC draws it, the keys typed on it
  *  going to its keyboard); in a row too narrow for the three, the screen is over the panel. `rowWidth`: the width the
@@ -367,7 +470,7 @@ export function ReasmDebugSide({ g, names, rowWidth }: { g: ReasmDebugger; names
   const d = g.d;
   if (!d) return null;
   const { nameOf, labels, toast, watches, accessStops } = g.host;
-  const m = d.m, pc = m.cpu.pc, own = !!d.p.check.written[pc];
+  const m = d.m, pc = m.cpu.pc, own = g.host.has(pc);
   const named = (a: Addr) => { const n = nameOf(a); return n.startsWith('$') ? n : `${n} ($${h4(a)})`; };
   const where = own ? named(pc)
     : g.site ? `At ${names.get(pc) ? `${names.get(pc)} ($${h4(pc)})` : `$${h4(pc)}`} in ${outside(pc)}, ${g.site.by === 'jsr' ? `inside the JSR at ${named(g.site.at)}` : `in an interrupt that came before ${named(g.site.at)}`}`
@@ -375,10 +478,19 @@ export function ReasmDebugSide({ g, names, rowWidth }: { g: ReasmDebugger; names
   // the instruction that runs next makes an access that stops the run: said (it stopped before it, or was stepped to)
   const acc = g.busy || !accessStops.length ? null : nextAccess(a => m.peek(a), m.cpu);
   const hit = acc && accessStops.find(s => acc.addr >= s.start && acc.addr < s.end && (s.on === 'access' || acc.how !== 'read'));
-  const note = acc && hit ? `Stopped before it ${acc.how === 'read' ? 'reads' : acc.how === 'write' ? 'writes' : 'reads and writes'} ${named(acc.addr)}: ${spanText(hit)} stops the run when it is ${hit.on === 'access' ? 'read or written' : 'written'}` : null;
+  const ent = g.busy ? null : g.entered;
+  const wrote = ent ? writtenAround(a => m.wroteAt(a), ent.at) : null;
+  const noteOf = ent ? `Stopped where the run jumped into code the program wrote: ${named(ent.at)}, from ${named(ent.from)}` : null;
+  const note = noteOf ?? (acc && hit ? `Stopped before it ${acc.how === 'read' ? 'reads' : acc.how === 'write' ? 'writes' : 'reads and writes'} ${named(acc.addr)}: ${spanText(hit)} stops the run when it is ${hit.on === 'access' ? 'read or written' : 'written'}` : null);
   return (
     <div className="reasm-dbg-side">
-      <DebugPanel m={m} prev={d.prev} names={names} busy={g.busy} atBp={g.atBp ? `the instruction at $${h4(pc)}` : null} where={where} note={note} more={<StopRows g={g} />}
+      <DebugPanel m={m} prev={d.prev} names={names} busy={g.busy} atBp={g.atBp ? `the instruction at $${h4(pc)}` : null} where={where} note={note} more={<>{ent && wrote && <div className="reasm-dbg-entered" role="group" aria-label="Code the program wrote">
+          <p className="small">The run wrote <b className="mono">{spanText(wrote)}</b> ({(wrote.end - wrote.start).toLocaleString('en-US')} bytes) around it. As a file it is re-assembled like any program, its start where the run jumped to. Debugging ends.</p>
+          <div className="reasm-dbg-entered-btns">
+            <button className="btn small" onClick={() => g.takeMemory(true)} title="The memory as a file of this project, beside the files it has: the analysis reads the code where the run jumped to">Add to this project</button>
+            <button className="btn small" onClick={() => g.takeMemory(false)} title="The memory as a program of its own, in a project of its own, its start the instruction the run jumped to">Open as a new project</button>
+          </div>
+        </div>}<StopRows g={g} /><PokeForm g={g} /></>} onReg={g.setReg} parse={g.host.valueOf}
         lineOf={a => (d.p.check.written[a] ? labels.get(a) ?? null : null)} watch={watches.length ? <WatchRows g={g} d={d} /> : null} />
       {c64.open && <>
         <Splitter dir="v" onDrag={dx => setC64({ width: Math.max(240, Math.min(rowWidth() - 500, useScripts.getState().c64.width - dx)) })} />
@@ -430,6 +542,54 @@ export function ReasmRunPanel({ findings, on, nameOf, onNavigate, onMarkCode, on
           ))}
         </tbody></table>
       ) : <div className="empty small">Nothing new: every instruction that ran {on ? 'so far ' : ''}is code in the listing.</div>}
+    </div>
+  );
+}
+
+const FLAG_LETTERS = 'NV-BDIZC';
+/** the flags as letters, those set in capitals and the others as dots */
+const flagText = (p: number) => [...FLAG_LETTERS].map((f, i) => (p & (0x80 >> i) ? f : '.')).join('');
+/** how many instructions the Trace tab shows until all are asked for */
+const TRACE_SHOWN = 200;
+
+/**
+ * The Trace tab of the bottom panel (spec 13.2c): the last instructions the run made, the oldest first, each with the
+ * registers it was about to run with (what the one before it changed is marked), so that how the run got to where it
+ * stands can be read back. An instruction an interrupt was taken before is the handler's first, and says so. A click
+ * on one of the program's goes to it in the listing. `on`: the debugger is on (the trace is as of its last stop).
+ */
+export function ReasmTracePanel({ trace, n, on, names, inProgram, onNavigate }: {
+  trace: RunTrace; n: number; on: boolean; names: ReadonlyMap<Addr, string>; inProgram: (a: Addr) => boolean; onNavigate: (a: Addr) => void;
+}) {
+  const [all, setAll] = useState(false);
+  const rows = trace.last(all ? trace.size : TRACE_SHOWN + 1);
+  // (one more than shown is read: the first row's marks need the one before it)
+  const shown = all || rows.length <= TRACE_SHOWN ? rows : rows.slice(1);
+  const before = (i: number) => rows[rows.indexOf(shown[i]) - 1];
+  const end = useRef<HTMLTableRowElement | null>(null);
+  useEffect(() => { end.current?.scrollIntoView({ block: 'nearest' }); }, [n, all]);
+  const have = trace.length;
+  return (
+    <div className="xref relocs reasm-trace">
+      <div className="xref-head">{shown.length === have ? `The last ${have.toLocaleString('en-US')} instruction${have === 1 ? '' : 's'} of the run` : `The last ${shown.length} of the ${have.toLocaleString('en-US')} instructions kept`}
+        <span className="muted"> · of {trace.count.toLocaleString('en-US')} in all, the oldest first; the registers are as each was about to run{on ? ', as of the run\'s last stop' : ''}</span>
+        {have > TRACE_SHOWN && <button className="btn small reloc-new" onClick={() => setAll(v => !v)}>{all ? `Show the last ${TRACE_SHOWN}` : `Show all ${have.toLocaleString('en-US')}`}</button>}</div>
+      {shown.length > 0 ? (
+        <table className="tbl" aria-label="Trace of the run"><thead><tr><th>#</th><th>At</th><th>Instruction</th><th>A</th><th>X</th><th>Y</th><th>S</th><th>Flags</th></tr></thead><tbody>
+          {shown.map((t, i) => {
+            const was = before(i), text = disassembleBytes([t.op, t.b1, t.b2], t.pc, names)[0]?.text ?? '';
+            const c = (k: 'a' | 'x' | 'y' | 's' | 'p') => cx('mono', was && was[k] !== t[k] && 'chg');
+            const own = inProgram(t.pc);
+            return (
+              <tr key={t.n} ref={i === shown.length - 1 ? end : undefined} className={cx(t.irq !== 0 && 'trace-irq', !own && 'trace-out')} onClick={() => { if (own) onNavigate(t.pc); }}>
+                <td className="mono muted">{t.n.toLocaleString('en-US')}</td>
+                <td className="mono">{own ? <button className="addr-link" onClick={e => { e.stopPropagation(); onNavigate(t.pc); }}>${h4(t.pc)}</button> : `$${h4(t.pc)}`}{names.get(t.pc) ? <span className="muted"> {names.get(t.pc)}</span> : null}</td>
+                <td className="mono">{text}{t.irq ? <span className="trace-tag" title={`${t.irq === 2 ? 'An NMI' : 'An IRQ'} was taken before this instruction: it is the first of the interrupt's routine`}>{t.irq === 2 ? 'NMI' : 'IRQ'}</span> : null}</td>
+                <td className={c('a')}>{h2(t.a)}</td><td className={c('x')}>{h2(t.x)}</td><td className={c('y')}>{h2(t.y)}</td><td className={c('s')}>{h2(t.s)}</td><td className={c('p')}>{flagText(t.p)}</td>
+              </tr>);
+          })}
+        </tbody></table>
+      ) : <div className="empty small">No instruction has run yet: Step (F8) or Continue (Ctrl+Enter).</div>}
     </div>
   );
 }

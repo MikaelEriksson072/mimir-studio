@@ -23,6 +23,7 @@ import { vicFrame, VIC_BANK, type VicCarry, type VicScreen, type VicWrite } from
 import { h4 } from './util/hex';
 import { RasterLog, rasterSummary, type RasterSource, type RasterSummary } from './asm-raster';
 import { Profile, type ProfileWhere } from './asm-profile';
+import type { RunTrace } from './run-trace';
 
 /** the PAL C64's clock (cycles a second), its raster lines and cycles a line */
 export const PAL_CLOCK = 985_248;
@@ -71,6 +72,9 @@ export class AsmC64 {
   private readonly startS: number;
   private readonly c0: number;
   private readonly i0: number;
+  /** the instruction count the program started at, and the one the writes were last marked at (wroteAt, freshAt) */
+  private readonly w0: number;
+  private wmark: number;
   private readonly t0 = Date.now();
   /** who made each JSR whose return address is on the stack, by the stack pointer before it */
   private readonly frames = new Map<number, boolean>();
@@ -94,6 +98,9 @@ export class AsmC64 {
   /** what ran in RAM (the re-assembler's debugger, reasm-debug.ts): at each address an instruction started at, its
    *  opcode with $100 over it (0: none ran there); null: not kept. What ran in a ROM or the I/O is not counted. */
   cover: Uint16Array | null = null;
+  /** the last instructions that ran, with the registers each was about to run with, and the interrupts taken before
+   *  them (run-trace.ts); null: not kept */
+  trace: RunTrace | null = null;
   /** the bytes the program's sources write: an instruction there (RAM, not a ROM over it) is the program's own */
   private readonly written: Uint8Array;
 
@@ -131,7 +138,10 @@ export class AsmC64 {
     if (o.resume) {
       this.typed = '';
       this.startS = -8;
+      // (the count from 1: a byte never written has 0)
+      m.icount++;
       this.c0 = m.cycles; this.i0 = m.icount; this.at = this.cpu.pc;
+      this.w0 = this.wmark = m.icount;
       return;
     }
     // a BASIC program's end, where LOAD puts it: RUN keeps its variables after the program
@@ -163,6 +173,7 @@ export class AsmC64 {
     this.c0 = m.cycles; this.i0 = m.icount;
     this.raster = new RasterLog(m.cycles, m.vic.line, m.vic.lineCycle);
     this.profile.reset();
+    this.w0 = this.wmark = m.icount;
   }
 
   /** what asked for the IRQ the CPU takes now: the VIC's raster compare, a sprite collision or its light pen, CIA 1 */
@@ -194,6 +205,7 @@ export class AsmC64 {
     if (this.end) return false;
     const m = this.m, cpu = this.cpu, s0 = cpu.s, iWas = cpu.i, c0 = m.cycles;
     this.at = cpu.pc;
+    if (this.trace) { const pc = cpu.pc; this.trace.add(pc, m.peek(pc), m.peek((pc + 1) & 0xffff), m.peek((pc + 2) & 0xffff), cpu); }
     m.dmaWait();
     const n = cpu.step();
     m.icount++;
@@ -211,6 +223,7 @@ export class AsmC64 {
     if (m.irqDue() && !(op === 0x40 ? cpu.i : iWas)) {
       const source = this.irqSource(), asked = m.irqSince, s = cpu.s, t = m.cycles;
       this.pushed(s, 3); this.ints.add(s); m.advance(m.takeIrq());
+      this.trace?.mark(1);
       // (its 7 cycles to the routine it goes to)
       this.profile.add(cpu.pc, m.cycles - t, this.whereAt(cpu.pc), false);
       r.taken('irq', source, cpu.pc, s, m.cycles, asked, source === 'raster' ? m.vic.compare : null);
@@ -218,6 +231,7 @@ export class AsmC64 {
     if (m.nmiDue()) {
       const asked = m.nmiSince, s = cpu.s, t = m.cycles;
       this.pushed(s, 3); this.ints.add(s); m.advance(m.takeNmi());
+      this.trace?.mark(2);
       this.profile.add(cpu.pc, m.cycles - t, this.whereAt(cpu.pc), false);
       r.taken('nmi', 'cia2', cpu.pc, s, m.cycles, asked, null);
     }
@@ -293,6 +307,16 @@ export class AsmC64 {
     return 'more';
   }
 
+  /** the program wrote the byte at `a` in RAM since it started (a debugger: code the program wrote); freshAt: since
+   *  markWrites() was last called (or since its start), which says that what is written so far is known. From Sindri's
+   *  own count: the instruction that wrote each byte last. */
+  wroteAt(a: Addr): boolean { return this.m.wtime[a & 0xffff] >= this.w0; }
+  freshAt(a: Addr): boolean { return this.m.wtime[a & 0xffff] >= this.wmark; }
+  markWrites(): void { this.wmark = this.m.icount; }
+
+  /** a byte written as the CPU writes it now (a debugger's change of memory): into the I/O where it is banked in (a
+   *  VIC register changes the picture from the cycle it stands at), else into RAM, under a ROM too */
+  poke(a: Addr, v: number): void { this.m.write(a & 0xffff, v & 0xff); }
   /** a byte as the CPU sees it now (the ROMs and the I/O where they are banked in) */
   peek(a: Addr): number { return this.m.peek(a & 0xffff); }
   /** the program's line at an address (the debugger names lines by file itself: asmLineAt) */

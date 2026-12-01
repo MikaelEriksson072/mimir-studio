@@ -21,6 +21,7 @@ import { maskRanges, SCRIPT_LIMIT, ScriptMachine, type ScriptCheck, type StackEn
 import { SCREEN_C64, type ScreenSize } from './script-screen';
 import { AsmC64, type AsmC64Program } from './asm-c64';
 import { OPC } from './cpu/opcodes';
+import { RunTrace } from './run-trace';
 import { h4 } from './util/hex';
 
 /** how a debugged program starts: RUN typed at READY (its BASIC line's SYS), SYS and its start typed, or a snapshot's
@@ -101,6 +102,7 @@ export function reasmMachine(p: ReasmDebugProgram, screen: Partial<ScreenSize> =
   for (let a = 0; a < 0x10000; a++) if (m.mine[a]) m.mine[a] = 2;
   if (p.resume) { const c = p.resume.cpu; m.cpu.a = c.a; m.cpu.x = c.x; m.cpu.y = c.y; m.cpu.p = c.p | 0x20; if (p.check.written[0x100 + c.s]) m.cpu.s = c.s; }
   m.cover = new Uint16Array(0x10000);
+  m.trace = new RunTrace();
   return m;
 }
 
@@ -110,6 +112,7 @@ export function reasmC64(p: ReasmDebugProgram, o: { roms: Roms; disk?: Uint8Arra
   const m = new AsmC64(p, { roms: o.roms, disk: o.disk ?? null, also: p.files, port: p.port, io: p.io, resume: p.resume });
   // (from its first instruction: the start from READY ran before this)
   m.cover = new Uint16Array(0x10000);
+  m.trace = new RunTrace();
   return m;
 }
 
@@ -260,4 +263,29 @@ function findBytes(loaded: Uint8Array, written: Uint8Array, mem: Uint8Array, sta
     if (k === n) return a;
   }
   return null;
+}
+
+/* ---- code the program wrote (spec 13.2c): the run stopped where it jumps into it ---- */
+
+/**
+ * The run is about to run an instruction it jumped to (not the one after the last one) at a byte written since the
+ * writes were last marked, from code that was not written since: the program hands over to code it wrote, as an
+ * unpacker does to what it unpacked, or a loader to what it loaded. Code that only changes an instruction it then runs
+ * into is not that (no jump), nor is a jump inside the written code. The machines' `markWrites()` says that what is
+ * written so far is known, so that the next hand-over (a second stage) is found the same way.
+ */
+export function entersWritten(m: { cpu: { pc: number; lastOp: number }; at: Addr; freshAt(a: Addr): boolean }): boolean {
+  const pc = m.cpu.pc;
+  if (!m.freshAt(pc)) return false;
+  return pc !== ((m.at + OPC[m.cpu.lastOp & 0xff].len) & 0xffff) && !m.freshAt(m.at);
+}
+
+/** The stretch of memory the run wrote around `at`: the written bytes next to each other, over gaps of at most `gap`
+ *  bytes it did not write; null when it did not write `at`. */
+export function writtenAround(wrote: (a: Addr) => boolean, at: Addr, gap = 4): { start: Addr; end: Addr } | null {
+  if (!wrote(at)) return null;
+  let start = at, end = at + 1;
+  for (let a = at - 1, miss = 0; a >= 0 && miss <= gap; a--) { if (wrote(a)) { start = a; miss = 0; } else miss++; }
+  for (let a = at + 1, miss = 0; a < 0x10000 && miss <= gap; a++) { if (wrote(a)) { end = a + 1; miss = 0; } else miss++; }
+  return { start, end };
 }

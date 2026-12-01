@@ -5621,12 +5621,60 @@ som märkts eller relokerats försvinner ur listan. De kommer vid varje stopp, f
 debuggern slutar med fynd, raden över listningen har en knapp med antalet, och de ligger kvar till nästa *Debug*.
 En körning visar bara koden den kom till: det som inte kördes sägs inte vara data.
 
+**Stopp där programmet hoppar in i kod det skrivit** (pilen bredvid *Debug* → *Stop when it jumps into code it
+wrote*, eller paletten; av tills det väljs, och valet minns i `kr.reasmStopWritten`). Det är överlämningen från en
+uppackare till det den packat upp, eller från en laddare till det den laddat. Körningen stannar på instruktionen den
+hoppade till när (`entersWritten`):
+
+- instruktionen ligger på en byte som skrivits sedan skrivningarna senast märktes (eller sedan starten),
+- den nåddes med ett hopp (`JMP`, `JSR`, `RTS`, `RTI`, en tagen gren, ett avbrott), inte genom att köra vidare
+  från instruktionen före, och
+- instruktionen som hoppade inte själv ligger i sådan kod.
+
+Kod som bara ändrar en opkod den sedan kör in i stoppar alltså inte, och inte heller hopp inom den skrivna koden. Vid
+stoppet märks allt som skrivits hittills som känt (`markWrites`), så nästa överlämning (ett andra steg) hittas på
+samma sätt. Vad som skrivits kommer ur maskinerna själva: Sindris räkning av vilken instruktion som sist skrev varje
+byte i hela C64:an (`wtime`), bussens egen märkning i memory only.
+
+Panelen säger var och varifrån (*Stopped where the run jumped into code the program wrote: $c100, from …*) och visar
+området körningen skrev runt adressen (`writtenAround`: skrivna byte intill varandra, över luckor på högst 4 byte),
+med två knappar: *Add to this project* lägger minnet som en fil bland projektets, *Open as a new project* gör det
+till ett eget projekt som startar där körningen hoppade in. Båda avslutar debuggningen, och filen analyseras från
+hoppets adress. `$01` vid hoppet följer inte med till det nya projektet.
+
+**Spåret** (fliken *Trace* i bottenpanelen). Maskinerna håller de senaste 1024 instruktionerna i en ring
+(`RunTrace`): adressen, instruktionens tre byte som de var, och registren som de var när den skulle köras. Fliken
+visar dem med den äldsta först (de senaste 200 tills *Show all* trycks), instruktionen disassemblerad med
+programmets namn, A, X, Y, S och flaggorna, och det instruktionen före ändrade är markerat. I hela C64:an sägs var
+ett avbrott togs: första instruktionen i avbrottets rutin har märket *IRQ* eller *NMI*. Ett klick på en rad i
+programmet går dit i listningen; rader utanför programmet (KERNAL, BASIC) är gråa. Spåret är som vid körningens
+senaste stopp och ligger kvar till nästa *Debug*. Det går inte att stega bakåt: spåret visar vägen dit, inte minnet
+som det var.
+
+**Ändra medan körningen står.** Allt nedan gäller bara när debuggern står stilla, och körningen går vidare med det
+som skrevs. Projektets filer ändras inte.
+
+- *Register:* ett klick på värdet för PC, A, X, Y, S eller P i panelen gör det till ett fält; `Enter` tar det som
+  skrivits (`$hex`, `%binärt` eller decimalt; för PC också ett namn i programmet, `loop+2`), `Esc` lämnar det.
+  Ett värde som inte ryms tas inte, och fältet markeras.
+- *Flaggor:* ett klick på en flagga byter den (bit 5 är alltid satt).
+- *PC till en rad:* högerklick → *Block* → *Set the PC here*: den instruktionen körs härnäst.
+- *En bevakad byte:* ett klick på värdet i *Watch* (två hexsiffror behöver inget `$`).
+- *Minne:* *Change memory* i panelen tar en adress (eller ett namn) och en eller flera byte, som skrivs från adressen
+  och framåt.
+
+Byte skrivs som CPU:n skriver dem (`poke`): i hela C64:an tar ett hårdvaruregister emot dem när I/O är inkopplat (en
+skrivning till `$d020` byter kantfärgen från den cykel körningen står på), annars RAM, också under en ROM. Det som
+ändrades för hand markeras som ändrat i panelen, som efter ett steg.
+
 Kärnan: `packages/core/src/reasm-debug.ts` (`reasmDebugProgram`, `reasmMachine`, `reasmC64`, `reasmCallSite`,
-`accessOf`, `accessMask`, `toggleAccessStop`, `reasmRunFindings`);
+`accessOf`, `accessMask`, `toggleAccessStop`, `reasmRunFindings`, `entersWritten`, `writtenAround`) och
+`run-trace.ts` (`RunTrace`);
 `AsmC64` tar för detta fler filer (`also`), `$01` och I/O vid start (`port`, `io`) och en maskin att fortsätta från
 (`resume`). Fönstret: `components/ReasmDebug.tsx` (`useReasmDebug`, raden, panelen). Tester:
 `test/reasm-debug.test.ts` (start med RUN, SYS och från en snapshot, stegning, loop, flera filer, `$01`, åtkomst per
-adresseringssätt, stopp före en skrivning, fynden och att de försvinner när listningen har dem) och e2e
+adresseringssätt, stopp före en skrivning, fynden och att de försvinner när listningen har dem, spårets ring och
+avbrottsmärke, minne skrivet för hand, överlämningen till kopierad och till genererad kod i båda maskinerna) och e2e
 `reasm-debug.spec.ts`.
 
 Inte byggt: debuggerns rad i källfliken (.asm), raster time och profil som i Assemblern, och cartridges.

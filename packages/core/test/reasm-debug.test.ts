@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { ACCESS_READ, ACCESS_WRITE, accessMask, accessOf, accessStops, deserializeProject, nextAccess, serializeProject, toggleAccessStop, asmMachineMemory, reasmRunFindings, analyze, asmLoopAt, asmLoopLeft, createProject, openC64File, reasmC64, reasmCallSite, reasmDebugProgram, reasmMachine, FRAME_CYCLES, type FileInput, type ReasmDebugProgram } from '../src';
+import { ACCESS_READ, ACCESS_WRITE, accessMask, accessOf, accessStops, deserializeProject, nextAccess, serializeProject, toggleAccessStop, asmMachineMemory, reasmRunFindings, RunTrace, entersWritten, writtenAround, analyze, asmLoopAt, asmLoopLeft, createProject, openC64File, reasmC64, reasmCallSite, reasmDebugProgram, reasmMachine, FRAME_CYCLES, type FileInput, type ReasmDebugProgram } from '../src';
 import { findC64Roms } from '../src/node';
 import { fromSource } from './helpers/programs';
 
@@ -293,5 +293,114 @@ describe.skipIf(!roms)('what a run in the whole C64 shows', () => {
     // the KERNAL's CHROUT ran in ROM: not counted, and no finding
     expect(m.cover![0xffd2]).toBe(0);
     expect(reasmRunFindings(p, m.cover!, m.m.ram, A)).toEqual([]);
+  });
+});
+
+describe('the trace of a run, and the machine changed by hand', () => {
+  it('keeps the last instructions with their registers, the newest in the oldest\'s place', () => {
+    const t = new RunTrace(3);
+    expect(t.last()).toEqual([]);
+    for (let i = 0; i < 5; i++) { if (i === 4) t.mark(1); t.add(0x1000 + i, 0xea, i, 0, { a: i, x: 0, y: 0, s: 0xff, p: 0x20 }); }
+    expect(t.count).toBe(5);
+    expect(t.length).toBe(3);
+    expect(t.last().map(e => [e.n, e.pc, e.a, e.irq])).toEqual([[3, 0x1002, 2, 0], [4, 0x1003, 3, 0], [5, 0x1004, 4, 1]]);
+    expect(t.last(1)).toEqual([{ n: 5, pc: 0x1004, op: 0xea, b1: 4, b2: 0, a: 4, x: 0, y: 0, s: 0xff, p: 0x20, irq: 1 }]);
+  });
+
+  it('a run in Mimir\'s 6510 is traced: each instruction as it was, the registers before it', () => {
+    const m = reasmMachine(ok(programOf([COUNT])));
+    for (let i = 0; i < 4; i++) m.step();
+    expect(m.trace!.last().map(e => [e.pc, e.op, e.b1, e.b2, e.x])).toEqual([
+      [0x080d, 0xa2, 0x00, 0x20, 0], [0x080f, 0x20, 0x1c, 0x08, 0], [0x081c, 0xe8, 0x8e, 0x00, 0], [0x081d, 0x8e, 0x00, 0xc0, 1],
+    ]);
+  });
+
+  it('memory written by hand is what the run goes on with: a byte, and the program\'s own code', () => {
+    const m = reasmMachine(ok(programOf([COUNT])));
+    m.poke(0xc000, 0x7f);
+    expect(m.peek(0xc000)).toBe(0x7f);
+    // cpx #3 made cpx #5: the loop counts to 5
+    m.poke(0x0813, 5);
+    expect(m.peek(0x0813)).toBe(5);
+    expect(m.runUntil(null, 1000)).toBe('ended');
+    expect(m.peek(0xc000)).toBe(5);
+  });
+
+  it.skipIf(!roms)('in the whole C64 a write goes where the CPU writes (a hardware register), and the trace says where an interrupt was taken', () => {
+    const m = reasmC64(ok(programOf([COUNT])), { roms: roms! });
+    expect(m.trace!.count).toBe(0);
+    m.poke(0xd020, 0x01);
+    expect(m.m.vic.regs[0x20] & 0x0f).toBe(1);
+    m.poke(0xc000, 0x55);
+    expect(m.m.ram[0xc000]).toBe(0x55);
+    // back at READY the KERNAL's interrupt is taken every frame: the first instruction of its routine is marked
+    expect(m.runFor(FRAME_CYCLES * 3, () => m.trace!.last(1)[0].irq === 1)).toBe('stopped');
+    expect(m.trace!.last(1)[0].pc).toBe(0xff48);
+    expect(m.runFor(FRAME_CYCLES, null)).toBe('more');
+    expect(m.trace!.last()).toHaveLength(1024);
+    expect(m.trace!.count).toBeGreaterThan(1024);
+  });
+});
+
+describe('code the program wrote: the run stopped where it jumps into it', () => {
+  /** ten bytes copied to $c000 and called, an RTS made at $c100 and jumped to; and an opcode changed that it runs into */
+  const prg = fromSource('hand.prg', `${STUB}.pc = $080d
+start:  lda #$e8
+        sta here
+here:   nop
+        ldx #9
+copy:   lda block,x
+        sta $c000,x
+        dex
+        bpl copy
+        jsr $c000
+        lda #$60
+        sta $c100
+        jmp $c100
+block:  inc $c201
+        inc $c202
+        inc $c203
+        rts
+`);
+  const program = () => ok(programOf([prg]));
+
+  it('in Mimir\'s 6510: at the copied code, then at the code made after it; not where it only runs into a changed opcode', () => {
+    const m = reasmMachine(program());
+    const stop = () => entersWritten(m);
+    expect(m.runUntil(stop, 1000)).toBe('stopped');
+    expect(m.cpu.pc).toBe(0xc000);
+    expect(m.peek(m.at)).toBe(0x20);
+    // what it wrote around there, and that it wrote none of its own code but the opcode
+    expect(writtenAround(a => m.wroteAt(a), 0xc000)).toEqual({ start: 0xc000, end: 0xc00a });
+    expect(writtenAround(a => m.wroteAt(a), 0x0900)).toBeNull();
+    expect(m.wroteAt(0x0812)).toBe(true);
+    expect(m.wroteAt(0x080d)).toBe(false);
+    // known now: on to the next hand-over, the RTS it made
+    m.markWrites();
+    expect(m.freshAt(0xc000)).toBe(false);
+    expect(m.runUntil(stop, 1000)).toBe('stopped');
+    expect(m.cpu.pc).toBe(0xc100);
+    m.markWrites();
+    expect(m.runUntil(stop, 1000)).toBe('ended');
+  });
+
+  it('bridges small gaps in what was written, not large ones', () => {
+    const w = new Uint8Array(0x10000);
+    w.fill(1, 0x1000, 0x1010); w.fill(1, 0x1013, 0x1020); w.fill(1, 0x1030, 0x1040);
+    expect(writtenAround(a => !!w[a], 0x1005)).toEqual({ start: 0x1000, end: 0x1020 });
+    expect(writtenAround(a => !!w[a], 0x1035)).toEqual({ start: 0x1030, end: 0x1040 });
+    expect(writtenAround(a => !!w[a], 0x1005, 16)).toEqual({ start: 0x1000, end: 0x1040 });
+  });
+
+  it.skipIf(!roms)('in the whole C64: the same hand-over, from Sindri\'s own count of what was written', () => {
+    const m = reasmC64(program(), { roms: roms! });
+    expect(m.wroteAt(0x080d)).toBe(false);
+    expect(m.wroteAt(0x0400)).toBe(false);
+    expect(m.runUntil(() => entersWritten(m), 100000)).toBe('stopped');
+    expect(m.cpu.pc).toBe(0xc000);
+    expect(writtenAround(a => m.wroteAt(a), 0xc000)).toEqual({ start: 0xc000, end: 0xc00a });
+    m.markWrites();
+    expect(m.runUntil(() => entersWritten(m), 100000)).toBe('stopped');
+    expect(m.cpu.pc).toBe(0xc100);
   });
 });

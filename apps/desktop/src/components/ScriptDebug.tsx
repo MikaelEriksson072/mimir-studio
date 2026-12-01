@@ -3,6 +3,7 @@
  * the watch list as the run has it now (what the last step changed marked), and the stack from its top down to the
  * stack pointer, with the return addresses said. */
 import { disassembleBytes, h2, h4, type Addr, type ScriptCheck, type ScriptMachine, type StackEntry } from '@mimir/core';
+import { useState } from 'react';
 import { cx } from '../lib/util';
 
 /** the registers as they were before the last step, to mark what it changed */
@@ -49,18 +50,43 @@ function StackRow({ e, top, names, lineAt, lineOf }: { e: StackEntry; top: boole
   );
 }
 
+/** a number as typed: $hex, %binary or decimal (null: none of them) */
+const plainNumber = (t: string): number | null => { const u = t.trim(); return /^\$[0-9a-f]+$/i.test(u) ? parseInt(u.slice(1), 16) : /^%[01]+$/.test(u) ? parseInt(u.slice(1), 2) : /^[0-9]+$/.test(u) ? parseInt(u, 10) : null; };
+
+/** A value of the panel that can be changed (a debugger stopped): a click makes it a field, Enter takes what is typed
+ *  (`parse` reads it, `max` is the most it may be), Esc or leaving the field leaves it as it was. */
+export function DebugValue({ text, label, max, parse = plainNumber, onSet }: { text: string; label: string; max: number; parse?: (t: string) => number | null; onSet: (v: number) => void }) {
+  const [v, setV] = useState<string | null>(null);
+  const [bad, setBad] = useState(false);
+  if (v == null) return <button className="dbg-edit" aria-label={label} title={`${label}: click to change it`} onClick={() => { setBad(false); setV(text); }}>{text}</button>;
+  return <input className={cx('dbg-edit-in mono', bad && 'bad')} aria-label={label} aria-invalid={bad} autoFocus value={v} spellCheck={false} size={Math.max(4, v.length + 1)}
+    onFocus={e => e.target.select()} onChange={e => { setBad(false); setV(e.target.value); }} onBlur={() => setV(null)}
+    onKeyDown={e => {
+      e.stopPropagation();
+      if (e.key === 'Escape') { setV(null); return; }
+      if (e.key !== 'Enter') return;
+      const n = parse(v);
+      if (n == null || n < 0 || n > max) { setBad(true); return; }
+      onSet(n); setV(null);
+    }} />;
+}
+
 /** `lineOf`: an address's file and line (the Assembler's run, whose code is the sources'); `atBp` then names the
  *  breakpoint's file and line, `via` the line of the sources a run at no line of them is running for (whereText);
  *  `where`: where the run is, in words, in place of whereText's (the re-assembler's run, whose code is the listing's);
  *  `note`: why it stopped when not on a breakpoint (an access of memory that stops it), `more`: what comes after the
- *  watches (the stops on access) */
-export function DebugPanel({ m, prev, names: program, busy, atBp = null, watch = null, lineOf, via = null, where, note = null, more = null }: { m: DebugMachine; prev: DebugRegs | null; names: ReadonlyMap<Addr, string>; busy: boolean; atBp?: number | string | null; watch?: React.ReactNode; lineOf?: (a: Addr) => string | null; via?: string | null; where?: string; note?: string | null; more?: React.ReactNode }) {
+ *  watches (the stops on access); `onReg`: the registers and the flags can be changed (a click on a value, on a
+ *  flag), `parse` reads what is typed for one (names too, for the PC) */
+export function DebugPanel({ m, prev, names: program, busy, atBp = null, watch = null, lineOf, via = null, where, note = null, more = null, onReg, parse }: { m: DebugMachine; prev: DebugRegs | null; names: ReadonlyMap<Addr, string>; busy: boolean; atBp?: number | string | null; watch?: React.ReactNode; lineOf?: (a: Addr) => string | null; via?: string | null; where?: string; note?: string | null; more?: React.ReactNode; onReg?: (reg: keyof DebugRegs, value: number) => void; parse?: (t: string) => number | null }) {
   const r = regsOf(m);
   // the script's code names its own addresses by its own labels, the program's code by the program's names
   const names = m.inScript && m.check.labels.size ? new Map([...program, ...m.check.labels]) : program;
   const chg = (k: keyof DebugRegs) => !!prev && prev[k] !== r[k];
+  const set = !busy ? onReg : undefined;
+  /** a register's value: a field to change it when the registers can be */
+  const val = (k: keyof DebugRegs, label: string, text: string) => (set ? <DebugValue text={text} label={`Register ${label}`} max={k === 'pc' ? 0xffff : 0xff} parse={k === 'pc' ? parse : undefined} onSet={v => set(k, v)} /> : text);
   const reg = (k: 'a' | 'x' | 'y', label: string) => (
-    <tr className={cx(chg(k) && 'chg')}><th>{label}</th><td className="mono">{$2(r[k])}</td><td className="mono dim">{r[k]}</td><td className="mono dim">%{r[k].toString(2).padStart(8, '0')}</td></tr>
+    <tr className={cx(chg(k) && 'chg')}><th>{label}</th><td className="mono">{val(k, label, $2(r[k]))}</td><td className="mono dim">{r[k]}</td><td className="mono dim">%{r[k].toString(2).padStart(8, '0')}</td></tr>
   );
   const bytes = Array.from({ length: 24 }, (_, i) => m.peek(r.pc + i));
   const next = disassembleBytes(bytes, r.pc, names).slice(0, 4);
@@ -73,11 +99,13 @@ export function DebugPanel({ m, prev, names: program, busy, atBp = null, watch =
       <div className="dbg-count muted small">{m.instructions.toLocaleString('en-US')} instruction{m.instructions === 1 ? '' : 's'} · {m.cycles.toLocaleString('en-US')} cycles</div>
       <table className="dbg-regs" aria-label="Registers">
         <tbody>
-          <tr className={cx(chg('pc') && 'chg')}><th>PC</th><td className="mono" colSpan={3}>{$4(r.pc)}{names.has(r.pc) ? <span className="dim"> {names.get(r.pc)}</span> : null}</td></tr>
+          <tr className={cx(chg('pc') && 'chg')}><th>PC</th><td className="mono" colSpan={3}>{val('pc', 'PC', $4(r.pc))}{names.has(r.pc) ? <span className="dim"> {names.get(r.pc)}</span> : null}</td></tr>
           {reg('a', 'A')}{reg('x', 'X')}{reg('y', 'Y')}
-          <tr className={cx(chg('s') && 'chg')}><th>S</th><td className="mono">{$2(r.s)}</td><td className="mono dim" colSpan={2}>{r.s === 0xff ? 'the stack is empty' : `the stack: ${$4(0x101 + r.s)}–$01ff`}</td></tr>
-          <tr className={cx(chg('p') && 'chg')}><th>P</th><td className="mono">{$2(r.p)}</td><td colSpan={2} className="dbg-flags" aria-label="Flags">
-            {FLAGS.map(([f, bit, what]) => <span key={f} className={cx('dbg-flag', (r.p & bit) !== 0 && 'on', !!prev && ((prev.p ^ r.p) & bit) !== 0 && 'chg')} title={`${f}: ${what}, ${r.p & bit ? 'set' : 'clear'}`}>{f}</span>)}
+          <tr className={cx(chg('s') && 'chg')}><th>S</th><td className="mono">{val('s', 'S', $2(r.s))}</td><td className="mono dim" colSpan={2}>{r.s === 0xff ? 'the stack is empty' : `the stack: ${$4(0x101 + r.s)}–$01ff`}</td></tr>
+          <tr className={cx(chg('p') && 'chg')}><th>P</th><td className="mono">{val('p', 'P', $2(r.p))}</td><td colSpan={2} className="dbg-flags" aria-label="Flags">
+            {FLAGS.map(([f, bit, what]) => (set && bit !== 0x20
+              ? <button key={f} className={cx('dbg-flag dbg-flag-set', (r.p & bit) !== 0 && 'on', !!prev && ((prev.p ^ r.p) & bit) !== 0 && 'chg')} aria-pressed={(r.p & bit) !== 0} aria-label={`Flag ${f}`} title={`${f}: ${what}, ${r.p & bit ? 'set' : 'clear'} (a click changes it)`} onClick={() => set('p', r.p ^ bit)}>{f}</button>
+              : <span key={f} className={cx('dbg-flag', (r.p & bit) !== 0 && 'on', !!prev && ((prev.p ^ r.p) & bit) !== 0 && 'chg')} title={`${f}: ${what}, ${r.p & bit ? 'set' : 'clear'}`}>{f}</span>))}
           </td></tr>
         </tbody>
       </table>

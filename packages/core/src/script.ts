@@ -27,6 +27,7 @@ import { SYM } from './c64/symbols';
 import { findBlock } from './analyze/classify';
 import { h2, h4 } from './util/hex';
 import { profileWhereOf, type Profile } from './asm-profile';
+import type { RunTrace } from './run-trace';
 
 export interface ScriptRange { start: Addr; end: Addr }
 
@@ -632,7 +633,9 @@ class ScriptBus implements Bus {
     /** the script's code bytes, and how many times the script wrote over each (a check: code that changes itself) */
     private readonly code: Uint8Array, readonly overCode: Uint32Array,
     /** which bytes the run wrote: of the program's memory, and of the script's own */
-    private readonly wrote: Uint8Array, private readonly wroteOwn: Uint8Array) { }
+    private readonly wrote: Uint8Array, private readonly wroteOwn: Uint8Array,
+    /** the bytes written since they were last marked (ScriptMachine.markWrites), in either memory */
+    private readonly fresh: Uint8Array) { }
   /** the instruction running (the script's, at ctx.at) reaches memory through a pointer */
   private viaPointer(): boolean { const m = OPC[this.own[this.ctx.at]].mode; return m === 'izy' || m === 'izx'; }
   /** whether an access at `a` goes to the script's own memory: the script's code at its own addresses, and anyone's at
@@ -640,6 +643,7 @@ class ScriptBus implements Bus {
   private ownAt(a: number): boolean { const m = this.mine[a]; return m !== 0 && (m === 2 || (this.ctx.script && !(this.code[a] && this.viaPointer()))); }
   read(a: number): number { return this.ownAt(a) ? this.own[a] : this.mem[a]; }
   write(a: number, v: number): void {
+    this.fresh[a] = 1;
     if (this.ownAt(a)) { this.own[a] = v; this.wroteOwn[a] = 1; if (this.code[a]) this.overCode[a]++; } else { this.mem[a] = v; this.wrote[a] = 1; }
   }
   fetch(a: number): number { const m = this.mine[a]; return m !== 0 && (m === 2 || this.ctx.script) ? this.own[a] : this.mem[a]; }
@@ -674,6 +678,8 @@ export class ScriptMachine implements ScriptMemory {
   /** which bytes the run wrote: of the program's memory, and of the script's own (its scratchpads) */
   private readonly wrote = new Uint8Array(0x10000);
   private readonly wroteOwn = new Uint8Array(0x10000);
+  /** the bytes the run wrote since markWrites() (or its start) */
+  private readonly fresh = new Uint8Array(0x10000);
   /** the run's C64 screen: what CHROUT and the other printing routines print (script-screen.ts) */
   readonly screen: TextScreen;
   /** where the run does the KERNAL's and BASIC's printing routines itself: where the program has no bytes */
@@ -684,6 +690,8 @@ export class ScriptMachine implements ScriptMemory {
   /** what ran (the re-assembler's debugger, reasm-debug.ts): at each address an instruction started at, its opcode
    *  with $100 over it (0: none ran there); null: not kept */
   cover: Uint16Array | null = null;
+  /** the last instructions that ran, with the registers each was about to run with (run-trace.ts); null: not kept */
+  trace: RunTrace | null = null;
 
   constructor(readonly env: ScriptEnv, readonly script: Pick<UserScript, 'source' | 'pads' | 'init'> & Partial<Pick<UserScript, 'lang'>>, readonly check: ScriptCheck = checkScript(env, script), readonly limit = SCRIPT_LIMIT, screen: Partial<ScreenSize> = SCREEN_C64) {
     if (!check.ok || check.entry == null) throw new Error(check.problems.find(p => p.level === 'error')?.msg ?? 'The script has no code to run.');
@@ -693,7 +701,7 @@ export class ScriptMachine implements ScriptMemory {
     this.screen = new TextScreen(screen, screenMemory(mem, env.files, script.pads));
     this.traps = screenTraps(env.files, mine);
     this.inScript = !!mine[check.entry];
-    const bus = new ScriptBus(mem, own, mine, ctx, this.code, this.overCode, this.wrote, this.wroteOwn);
+    const bus = new ScriptBus(mem, own, mine, ctx, this.code, this.overCode, this.wrote, this.wroteOwn, this.fresh);
     const cpu = this.cpu = new Cpu(bus);
     // called like SYS (the stack holds its return); the registers and the flags the script's init gives (else A, X
     // and Y 0 and interrupts off)
@@ -711,6 +719,7 @@ export class ScriptMachine implements ScriptMemory {
     const cpu = this.cpu, mine = this.mine;
     this.at = this.ctx.at = cpu.pc;
     const s0 = cpu.s, was = this.inScript, at = cpu.pc;
+    if (this.trace) this.trace.add(at, this.peek(at), this.peek(at + 1), this.peek(at + 2), cpu);
     const n = cpu.step();
     this.cycles += n; this.instructions++;
     if (cpu.jammed) { this.end = 'jam'; return false; }
@@ -744,7 +753,7 @@ export class ScriptMachine implements ScriptMemory {
    * or 'more' (call again to go on).
    */
   runUntil(stop: ((m: ScriptMachine) => boolean) | null, max = Infinity): 'stopped' | 'ended' | 'more' {
-    if (stop || this.profile || this.cover) {
+    if (stop || this.profile || this.cover || this.trace) {
       for (let n = 0; n < max; n++) {
         if (!this.step()) return 'ended';
         if (stop?.(this)) return 'stopped';
@@ -778,6 +787,16 @@ export class ScriptMachine implements ScriptMemory {
 
   /** a byte as the code running now sees it (or as the script's code or the program's does) */
   peek(a: Addr, script = this.inScript): number { const m = this.mine[a & 0xffff]; return m && (script || m === 2) ? this.own[a & 0xffff] : this.mem[a & 0xffff]; }
+
+  /** the run wrote the byte at `a` (a debugger: code the program wrote); freshAt: since markWrites() was last called
+   *  (or since its start), which says that what is written so far is known */
+  wroteAt(a: Addr): boolean { const i = a & 0xffff; return this.wrote[i] !== 0 || this.wroteOwn[i] !== 0; }
+  freshAt(a: Addr): boolean { return this.fresh[a & 0xffff] !== 0; }
+  markWrites(): void { this.fresh.fill(0); }
+
+  /** a byte written as the code running now would write it (a debugger's change of memory): into the run's own memory
+   *  where that code sees it, else the program's */
+  poke(a: Addr, v: number): void { const i = a & 0xffff, m = this.mine[i]; if (m && (this.inScript || m === 2)) this.own[i] = v & 0xff; else this.mem[i] = v & 0xff; }
 
   /** the line of the script's code at `pc` (null: not the script's code, or no line) */
   lineAt(pc: Addr = this.cpu.pc): number | null { return this.mine[pc] && this.check.lines[pc] ? this.check.lines[pc] : null; }
