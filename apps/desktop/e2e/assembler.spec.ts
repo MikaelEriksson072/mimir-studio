@@ -419,6 +419,72 @@ test('Loop in the Assembler\'s debugger: the loop the PC is in run to its end (C
   await page.getByRole('combobox', { name: 'Runs in' }).selectOption('memory');
 });
 
+test('a macro\'s own code in the Assembler\'s debugger: Step goes into it (its file at its line, the call\'s line marked), Over runs the rest, a breakpoint in its body stops in it', async ({ workDir: work, app, page }) => {
+  const dir = join(work, 'macros');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'main.asm'), ['#import "border.asm"', 'BasicUpstart2(start)', 'start:', '        ldx #3', '        :SetBorder(2)', '        dex', '        rts', ''].join('\n'));
+  writeFileSync(join(dir, 'border.asm'), ['.macro SetBorder(c) {', '        lda #c', '        sta $d020', '}', ''].join('\n'));
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  await page.getByRole('combobox', { name: 'Runs in' }).selectOption('memory');
+  const dbgPanel = page.getByRole('complementary', { name: 'Debugger' }), status = dbgPanel.getByRole('status');
+  const editor = page.locator('.scr-editor').first();
+  await page.getByRole('button', { name: /^Debug/ }).click();
+  await expect(status).toContainText('main.asm line 4');
+  // Step: into the macro, its own line shown in its file
+  await page.getByRole('button', { name: /^Step/ }).click();
+  await expect(status).toContainText('border.asm line 2, in SetBorder() (called on main.asm line 5)');
+  await expect(page.getByLabel('File name')).toHaveValue('border.asm');
+  await expect(editor.locator('.line-numbers.active-line-number')).toHaveText('2');
+  await expect(editor.locator('.scr-pc-line')).toHaveCount(1);
+  await page.getByRole('button', { name: /^Step/ }).click();
+  await expect(status).toContainText('border.asm line 3, in SetBorder()');
+  // the line that calls it marked in main.asm
+  await page.getByRole('tab', { name: /^main\.asm/ }).click();
+  await expect(editor.locator('.scr-call-line')).toHaveCount(1);
+  await expect(editor.locator('.scr-pc-line')).toHaveCount(0);
+  await shot(page, '55-asm-macro-debug');
+  await page.getByRole('button', { name: 'Stop' }).click();
+
+  // Over in its code: the rest of it, back after the call (A as the macro left it)
+  await page.getByRole('button', { name: /^Debug/ }).click();
+  await page.getByRole('button', { name: /^Step/ }).click();
+  await expect(status).toContainText('border.asm line 2');
+  await page.getByRole('button', { name: /^Over/ }).click();
+  await expect(status).toContainText('main.asm line 6');
+  await expect(dbgPanel.getByRole('table', { name: 'Registers' }).getByRole('row', { name: /^A/ })).toContainText('$02');
+  await page.getByRole('button', { name: 'Stop' }).click();
+
+  // a breakpoint on the macro's sta: Continue stops there
+  await page.getByRole('tab', { name: /^border\.asm/ }).click();
+  const box = await editor.locator('.line-numbers', { hasText: /^3$/ }).boundingBox();
+  const glyph = await editor.locator('.glyph-margin').boundingBox();
+  await page.mouse.click(glyph!.x + glyph!.width / 2, box!.y + box!.height / 2);
+  await expect(editor.locator('.scr-bp')).toHaveCount(1);
+  await page.getByRole('button', { name: /^Debug/ }).click();
+  await expect(status).toContainText('main.asm line 4');
+  await page.getByRole('button', { name: /^Continue/ }).click();
+  await expect(dbgPanel).toContainText('Stopped at the breakpoint on border.asm line 3, in SetBorder()');
+  await page.getByRole('button', { name: 'Stop' }).click();
+
+  // (the breakpoint stays: nothing calls SetBorder any more) a macro of a file outside the folder (a library of macros imported by its path): its code shown read only
+  const lib = join(work, 'maclib');
+  mkdirSync(lib);
+  writeFileSync(join(lib, 'colours.asm'), ['.macro Black() {', '        lda #0', '        sta $d021', '}', ''].join('\n'));
+  await page.getByRole('tab', { name: /^main\.asm/ }).click();
+  writeFileSync(join(dir, 'main.asm'), [`#import "${join(lib, 'colours.asm').replace(/\\/g, '/')}"`, '#import "border.asm"', 'BasicUpstart2(start)', 'start:', '        :Black()', '        rts', ''].join('\n'));
+  await expect.poll(() => editorText(page)).toContain(':Black()');
+  // (checked again with the file from outside: the BASIC line, lda #0, sta $d021, rts)
+  await expect(page.locator('.scr-check')).toContainText('18 bytes', { timeout: 15_000 });
+  await page.getByRole('button', { name: /^Debug/ }).click();
+  await expect(status).toContainText('colours.asm line 2, in Black() (called on main.asm line 5)');
+  await expect(editor.locator('.scr-pc-line')).toHaveCount(1);
+  await expect(editor.locator('.line-numbers.active-line-number')).toHaveText('2');
+  await page.getByRole('button', { name: 'Stop' }).click();
+});
+
 test('Raster time in the Assembler: a raster IRQ measured as the program runs in the whole C64, the line it starts on, its raster lines and cycles, its routine\'s line; kept as the run was stopped', async ({ workDir: work, app, page }) => {
   const vice = 'C:\\C64\\VICE';
   const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };

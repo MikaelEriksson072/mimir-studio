@@ -611,6 +611,9 @@ export function assemble(vfs: Vfs, entryPath: string, opts: AssembleOptions = {}
   // (those of the segment the code writes in: the Default segment's are the ones above)
   let lines: Int32Array = lines0, starts: Uint8Array = starts0, ops: Uint8Array = ops0, fileOf: Uint16Array | undefined = fileOf0;
   const fileNo = (file: string) => { let i = fileNames.indexOf(file); if (i < 0) i = fileNames.push(file) - 1; return i + 1; };
+  // (allFiles: a byte a macro or pseudo command writes, the line of its body that writes it, its file, and the macro)
+  const macroLines = all ? new Int32Array(0x10000) : undefined, macroFileOf = all ? new Uint16Array(0x10000) : undefined, macroOf = all ? new Uint16Array(0x10000) : undefined, macroNames: string[] = [];
+  const macroNo = (name: string) => { let i = macroNames.indexOf(name); if (i < 0) i = macroNames.push(name) - 1; return i + 1; };
   const mine = (st: Stmt) => all || st.file === entryPath;
   /** the line a byte is said to come from: a macro's is the line that calls it (the outermost call) */
   const site = (st: Stmt) => calls.length ? calls[0].st : st;
@@ -642,7 +645,10 @@ export function assemble(vfs: Vfs, entryPath: string, opts: AssembleOptions = {}
     if (seg.first < 0) { seg.first = a; seg.firstN = emitted; }
     emitted++;
     const at = site(st);
-    if (pass === 'final' && mine(at)) { lines[a] = at.line; if (fresh) starts[a] = 1; if (fileOf) fileOf[a] = fileNo(at.file); }
+    if (pass === 'final' && mine(at)) {
+      lines[a] = at.line; if (fresh) starts[a] = 1; if (fileOf) fileOf[a] = fileNo(at.file);
+      if (macroLines && calls.length) { macroLines[a] = st.line; macroFileOf![a] = fileNo(st.file); macroOf![a] = macroNo(calls[calls.length - 1].name); }
+    }
     fresh = false;
     mem[a] = b; written[a] = 1; pc++;
   };
@@ -1201,6 +1207,7 @@ export function assemble(vfs: Vfs, entryPath: string, opts: AssembleOptions = {}
   return {
     mem: out.mem, written: out.written, min, max, errors: once, prg, blocks: blockList, symbols: syms, vars: new Map(root.vars), prints, first: out.first, external,
     lines: out.lines, starts: out.starts, ops: out.ops, ...(out.fileOf ? { fileOf: out.fileOf, fileNames } : {}),
+    ...(macroLines && macroNames.length ? { macroLines, macroFileOf, macroOf, macroNames } : {}),
     ...(warnings.length ? { warnings } : {}), ...(usesSegs ? { files, programFile } : {}),
   };
 }

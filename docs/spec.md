@@ -4528,6 +4528,23 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   körningen stannar. Panelen bredvid koden säger fil och rad, registren, stacken och nästa instruktioner. Maskinen har
   inga ROM eller I/O: KERNAL:s och BASIC:s utskriftsrutiner görs på C64-skärmen (10.3), ett anrop till något annat i
   ROM:en stoppar körningen och säger det.
+  - **Makrons kod** (2026-12-01) visas när den körs.
+    - **Vad som sparas.** Mimirs Kick- och 64tass-assembler sparar för varje byte som ett makro skriver vilken rad i
+      dess kropp som skrev den, och vilket makro det var (`macroLines`, `macroFileOf`, `macroOf`, `macroNames` i
+      AssembleResult, med `allFiles`). Det gäller makron, pseudokommandon och 64tass `.macro`/`.function`, och i nästlade
+      makron det innersta. Raden som anropar är som förut den yttersta anropets (`lines`).
+    - **I debuggern** (`asmMacroAt`) står körningen då på makrots egen rad:
+      - Dess fil öppnas vid raden: en källa i mappen, Mimirs `macros.asm` eller ett makrobibliotek utanför mappen, de två
+        senare som läsbara.
+      - Raden som anropar makrot markeras som en JSR:s rad (↳, *The debugger is in the code of …*).
+      - Statusen säger *border.asm line 3, in SetBorder() (called on main.asm line 5)*, och NEXT-listan och stacken
+        likaså.
+    - **Stegen.** *Step* (F8) går in i makrot, en instruktion i taget. *Over* (F6) i makrots kod kör resten av det,
+      tillbaka efter raden som anropar, med rutiner som det anropar körda i det.
+    - **Brytpunkter** på en rad i makrots kropp stannar i varje anrop av det (`asmMacroAddrs`).
+    - **Prövat:** core `test/asm-macro-debug.test.ts` (Kick med nästlade makron, och 64tass) och e2e *a macro's own code
+      in the Assembler's debugger* (Step in, raden som anropar markerad, Over, en brytpunkt i kroppen, ett makro från en
+      fil utanför mappen).
   - ***Loop*** (`Ctrl+F6` och knappen efter Out; `asm-loop.ts`, 2026-12-01) kör färdigt loopen PC står i.
     - **Loopen** är den innersta runt PC (`asmLoopAt`). Koden läses från PC som CPU:n går genom den, till den första
       branch eller JMP som går tillbaka till PC eller före den. Den stänger loopen, från sitt mål till sig själv. En

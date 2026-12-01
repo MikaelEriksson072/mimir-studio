@@ -773,6 +773,9 @@ export function assembleTass(vfs: Vfs, entryPath: string, opts: AssembleOptions 
   // (allFiles: every file's lines, and whose each byte is: its index in fileNames + 1)
   const all = !!opts.allFiles, fileOf = all ? new Uint16Array(0x10000) : undefined, fileNames: string[] = [];
   const fileNo = (file: string) => { let i = fileNames.indexOf(file); if (i < 0) i = fileNames.push(file) - 1; return i + 1; };
+  // (allFiles: a byte a macro or function writes, the line of its body that writes it, its file, and the macro)
+  const macroLines = all ? new Int32Array(0x10000) : undefined, macroFileOf = all ? new Uint16Array(0x10000) : undefined, macroOf = all ? new Uint16Array(0x10000) : undefined, macroNames: string[] = [];
+  const macroNo = (name: string) => { let i = macroNames.indexOf(name); if (i < 0) i = macroNames.push(name) - 1; return i + 1; };
   const mine = (st: Stmt) => all || st.file === entryPath;
   /** the line a byte is said to come from: a macro's is the line that calls it (the outermost call) */
   const site = (st: Stmt) => calls.length ? calls[0].st : st;
@@ -796,7 +799,10 @@ export function assembleTass(vfs: Vfs, entryPath: string, opts: AssembleOptions 
     if (written[a] && pass === 'final' && !aggs.some(x => x.kind === 'union')) E(`memory at $${h4(a)} written twice`, st);
     if (first < 0) first = a;
     const at = site(st);
-    if (pass === 'final' && mine(at)) { lines[a] = at.line; if (fresh) starts[a] = 1; if (fileOf) fileOf[a] = fileNo(at.file); }
+    if (pass === 'final' && mine(at)) {
+      lines[a] = at.line; if (fresh) starts[a] = 1; if (fileOf) fileOf[a] = fileNo(at.file);
+      if (macroLines && calls.length) { macroLines[a] = st.line; macroFileOf![a] = fileNo(st.file); macroOf![a] = macroNo(calls[calls.length - 1].name); }
+    }
     fresh = false;
     mem[a] = b; written[a] = 1; pc++;
   };
@@ -1555,5 +1561,5 @@ export function assembleTass(vfs: Vfs, entryPath: string, opts: AssembleOptions 
   const once = errors.filter(e => { const k = `${e.file}:${e.line}:${e.msg}`; if (said.has(k)) return false; said.add(k); return true; });
   // the memory map: each `* =` with a name as its comment (`* = $0810 ; Code`), to the next one
   const blockList = blocks.filter(b => b.name).map((b, i, arr) => ({ start: b.start, name: b.name, end: i + 1 < arr.length ? arr[i + 1].start - 1 : max }));
-  return { mem, written, min, max, errors: once, prg, blocks: blockList, symbols: syms, prints, first, external, lines, starts, ops, linePcs, endPc, ...(fileOf ? { fileOf, fileNames } : {}), warnings: [...warnings], ...(cpusUsed.length ? { cpus: [...cpusUsed] } : {}) };
+  return { mem, written, min, max, errors: once, prg, blocks: blockList, symbols: syms, prints, first, external, lines, starts, ops, linePcs, endPc, ...(fileOf ? { fileOf, fileNames } : {}), ...(macroLines && macroNames.length ? { macroLines, macroFileOf, macroOf, macroNames } : {}), warnings: [...warnings], ...(cpusUsed.length ? { cpus: [...cpusUsed] } : {}) };
 }

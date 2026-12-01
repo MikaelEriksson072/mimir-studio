@@ -267,6 +267,26 @@ export function asmCallSite(c: Pick<AsmCheck, 'files' | 'fileOf' | 'asm'>, m: { 
   return null;
 }
 
+/** A macro's own code (the Assembler's debugger, spec 10.7): the macro (a pseudo command, 64tass's .macro or .function)
+ *  that wrote the byte at `a`, the line of its body that wrote it, and the line that calls it (the outermost call,
+ *  asmLineAt's). Null: no macro wrote it. */
+export interface AsmMacroPlace { name: string; file: string; line: number; call: { file: string; line: number } }
+export function asmMacroAt(c: Pick<AsmCheck, 'files' | 'fileOf' | 'asm'>, a: Addr): AsmMacroPlace | null {
+  const m = c.asm, i = a & 0xffff, f = m.macroFileOf?.[i], line = m.macroLines?.[i], k = m.macroOf?.[i];
+  if (!f || !line || !k) return null;
+  const call = asmLineAt(c, i);
+  return call ? { name: m.macroNames![k - 1], file: c.files[f - 1], line, call } : null;
+}
+
+/** the addresses of the instructions a line of a macro's body writes, in every call of it (a breakpoint there stops in
+ *  each) */
+export function asmMacroAddrs(c: Pick<AsmCheck, 'files' | 'fileOf' | 'asm'>, file: string, line: number): Addr[] {
+  const f = c.files.indexOf(file) + 1, m = c.asm, out: Addr[] = [];
+  if (!f || !m.macroLines || !m.macroFileOf) return out;
+  for (let a = 0; a < 0x10000; a++) if (m.macroFileOf[a] === f && m.macroLines[a] === line && c.asm.starts[a]) out.push(a);
+  return out;
+}
+
 /** the address of a statement's first byte on `line` of `file` (a breakpoint's address), or null */
 export function asmAddrOf(c: Pick<AsmCheck, 'files' | 'fileOf' | 'asm'>, file: string, line: number): Addr | null {
   const f = c.files.indexOf(file) + 1;

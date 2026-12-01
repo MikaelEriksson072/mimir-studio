@@ -12,7 +12,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } 
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
 import { AsmC64, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, asmRoutineAt, asmTestLines, asmLoopAt, asmLoopLeft,runAsmTests, asmZeroPage, type ZpMap, asmLint, type AsmLint, ASM_TEMPLATES, asmTemplateText, type AsmTemplateId, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type Roms, type VicScreen } from '@mimir/core';
 import type { ScriptAssemblerData, ScriptAssemblerRequest, ScriptDebugRequest } from '@mimir/core';
-import { ASM_SOURCE, ASM_TEXT, asmAddrOf, asmDiskImage, asmImportInMain, asmArgLibdirs, asmDropPath, asmCallSite, asmEndText, asmLineAt, asmMachine, checkAsm, dataFiles, endedWell, h4, LANG_TITLE, mainFile, splitArgs, splitLabel, type Addr, type AsmCheck, type ScriptLang, type ScriptMachine } from '@mimir/core';
+import { ASM_SOURCE, ASM_TEXT, asmAddrOf, asmDiskImage, asmImportInMain, asmArgLibdirs, asmDropPath, asmCallSite, asmEndText, asmLineAt, asmMacroAt, asmMacroAddrs, asmMachine, checkAsm, dataFiles, endedWell, h4, LANG_TITLE, mainFile, splitArgs, splitLabel, type Addr, type AsmCheck, type ScriptLang, type ScriptMachine } from '@mimir/core';
 import type { AsmChangeRequest, AsmEntry, AsmFolder, AsmStartInfo, BuildResult, GitVersion } from '../../shared/ipc';
 import { projectFileName, projectNameProblem } from '../../shared/projects';
 import type { MenuItem } from '../lib/types';
@@ -1204,8 +1204,12 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   /** the whole C64's picture shown, and a count that tells one from the next */
   const [pic, setPic] = useState<{ p: VicScreen; n: number } | null>(null);
   const showPic = (m: AsmC64, now: boolean) => setPic(x => ({ p: m.picture(now), n: (x?.n ?? 0) + 1 }));
-  /** an address's file and line, in words */
-  const lineText = (c: AsmCheck, a: Addr): string | null => { const l = asmLineAt(c, a); return l ? `${l.file} line ${l.line}` : null; };
+  /** an address's file and line, in words (a macro's code: the line of its body, the macro and the line that calls it) */
+  const lineText = (c: AsmCheck, a: Addr): string | null => {
+    const mc = asmMacroAt(c, a);
+    if (mc) return `${mc.file} line ${mc.line}, in ${mc.name} (called on ${mc.call.file === mc.file ? '' : `${mc.call.file} `}line ${mc.call.line})`;
+    const l = asmLineAt(c, a); return l ? `${l.file} line ${l.line}` : null;
+  };
   // the breakpoints of each file, as decorations (they move with the lines as the code is edited)
   const bpIds = useRef<Record<string, string[]>>({});
   const bpLines = (p: string): number[] => {
@@ -1231,7 +1235,8 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   /** the addresses of the breakpoints' lines in a checked program */
   const bpAddrs = (c: AsmCheck): Set<Addr> => {
     const out = new Set<Addr>();
-    for (const p of Object.keys(models.current)) for (const l of bpLines(p)) { const a = asmAddrOf(c, p, l); if (a != null) out.add(a); }
+    // (a line of a macro's body: in every call of it)
+    for (const p of Object.keys(models.current)) for (const l of bpLines(p)) { const a = asmAddrOf(c, p, l); if (a != null) out.add(a); for (const m of asmMacroAddrs(c, p, l)) out.add(m); }
     return out;
   };
 
@@ -1347,7 +1352,8 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     publishLive(d, false);
     setTick(t => t + 1);
     if (d.m instanceof AsmC64) showPic(d.m, true);
-    const l = asmLineAt(d.c, d.m.cpu.pc) ?? asmCallSite(d.c, d.m);
+    // (a macro's code: the line of its body; the line that calls it is marked)
+    const l = asmMacroAt(d.c, d.m.cpu.pc) ?? asmLineAt(d.c, d.m.cpu.pc) ?? asmCallSite(d.c, d.m);
     if (l) openFile(l.file, { line: l.line, col: 1, soft: true });
   };
   /** the run kept as the last run: how it ended (or where it was stopped), its registers, its screen */
@@ -1459,7 +1465,14 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     const d = dbgRef.current; if (!d) { void startDebug(); return; }
     if (busyRef.current) return;
     const m = d.m;
-    if (m.peek(m.cpu.pc) !== 0x20) { stepDbg(); return; }
+    if (m.peek(m.cpu.pc) !== 0x20) {
+      // in a macro's code: on to the end of the call (back after the line that calls it), routines it calls run in it
+      const mc = asmMacroAt(d.c, m.cpu.pc);
+      if (!mc) { stepDbg(); return; }
+      const s0 = m.cpu.s, inCall = (a: Addr) => { const l = asmLineAt(d.c, a); return !!l && l.file === mc.call.file && l.line === mc.call.line && !!asmMacroAt(d.c, a); };
+      go(x => !inCall(x.cpu.pc) && x.cpu.s >= s0);
+      return;
+    }
     const s0 = m.cpu.s, back = (m.cpu.pc + 3) & 0xffff;
     d.prev = regsOf(m); m.step();
     if (m.end || (m.cpu.s === s0 && m.cpu.pc === back)) { stopped(d); return; }
@@ -2357,7 +2370,9 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   const pcDeco = useRef<Monaco.editor.IEditorDecorationsCollection | null>(null);
   const pcDeco2 = useRef<Monaco.editor.IEditorDecorationsCollection | null>(null);
   const atBp = dbg && !dbgBusy && bpAddrs(dbg.c).has(dbg.m.cpu.pc) ? lineText(dbg.c, dbg.m.cpu.pc) : null;
-  const pcLine = dbg && !dbgBusy ? asmLineAt(dbg.c, dbg.m.cpu.pc) : null;
+  // (a macro's code: the line of its body is the debugger's, the line that calls it marked as the JSR's is)
+  const pcMacro = dbg && !dbgBusy ? asmMacroAt(dbg.c, dbg.m.cpu.pc) : null;
+  const pcLine = dbg && !dbgBusy ? pcMacro ?? asmLineAt(dbg.c, dbg.m.cpu.pc) : null;
   const site = dbg && !dbgBusy && !pcLine ? asmCallSite(dbg.c, dbg.m) : null;
   const via = site ? `inside ${site.by === 'jsr' ? 'the JSR on' : 'an interrupt that came before'} ${site.file} line ${site.line}` : null;
   useEffect(() => {
@@ -2373,11 +2388,15 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
           glyphMarginHoverMessage: { value: site.by === 'jsr' ? `The debugger is at ${at}, inside this line's JSR: the run comes back after this line once the routine returns (Out, Shift+F6, runs until the routine it is in returns)` : `The debugger is at ${at}, in an interrupt that came before this line ran: its RTI comes back here` } } }]);
         return;
       }
-      const l = pcLine;
-      if (!l || l.file !== file) { deco.clear(); return; }
-      deco.set([{ range: new monaco.Range(l.line, 1, l.line, 1), options: atBp
+      const l = pcLine, out: Monaco.editor.IModelDeltaDecoration[] = [];
+      if (pcMacro && pcMacro.call.file === file && !(pcMacro.file === file && pcMacro.line === pcMacro.call.line)) {
+        out.push({ range: new monaco.Range(pcMacro.call.line, 1, pcMacro.call.line, 1), options: { isWholeLine: true, className: 'scr-call-line', glyphMarginClassName: 'scr-call-glyph',
+          glyphMarginHoverMessage: { value: `The debugger is in the code of ${pcMacro.name}, which this line calls: ${pcMacro.file} line ${pcMacro.line}. Over (F6) runs the rest of it, back after this line` } } });
+      }
+      if (l && l.file === file) out.push({ range: new monaco.Range(l.line, 1, l.line, 1), options: atBp
         ? { isWholeLine: true, className: 'scr-pc-line scr-pc-bp', linesDecorationsClassName: 'scr-pc-bp-bar', glyphMarginClassName: 'scr-pc-bp-glyph', overviewRuler: { color: '#ff5a6e', position: monaco.editor.OverviewRulerLane.Full } }
-        : { isWholeLine: true, className: 'scr-pc-line', glyphMarginClassName: 'scr-pc-glyph' } }]);
+        : { isWholeLine: true, className: 'scr-pc-line', glyphMarginClassName: 'scr-pc-glyph' } });
+      if (out.length) deco.set(out); else deco.clear();
     };
     paint(ed.current, pcDeco, shown); paint(ed2.current, pcDeco2, side);
   });
@@ -2498,8 +2517,8 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
             {dbgBusy
               ? <button className="btn" onClick={() => { pauseReq.current = true; }} title="Stop where it is now, and go on debugging from there">Pause</button>
               : <button className="btn primary" onClick={contDbg} title={dbg?.m instanceof AsmC64 ? 'Go on in the C64\'s own time, the screen beside the code live, to the next breakpoint or until Pause (Ctrl+Enter)' : 'Go on to the end of the run, or to the next breakpoint (Ctrl+Enter)'}><Icon name="play" />Continue<kbd>Ctrl+Enter</kbd></button>}
-            <button className="btn" disabled={dbgBusy} onClick={stepDbg} title="Run the next instruction; into a JSR (F8)">Step<kbd>F8</kbd></button>
-            <button className="btn" disabled={dbgBusy} onClick={overDbg} title="Run the next instruction; a JSR runs until it returns (F6)">Over<kbd>F6</kbd></button>
+            <button className="btn" disabled={dbgBusy} onClick={stepDbg} title="Run the next instruction; into a JSR, and into a macro: its own code is shown, the line that calls it marked (F8)">Step<kbd>F8</kbd></button>
+            <button className="btn" disabled={dbgBusy} onClick={overDbg} title="Run the next instruction; a JSR runs until it returns, a macro (in its code) to its end: back after the line that calls it (F6)">Over<kbd>F6</kbd></button>
             <button className="btn" disabled={dbgBusy} onClick={outDbg} title="Run until the routine it is in returns (Shift+F6)">Out<kbd>Shift+F6</kbd></button>
             <button className="btn" disabled={dbgBusy} onClick={loopDbg} title="Run the loop it is in to its end: on until it leaves the loop (from the branch or JMP after it that goes back to it or before it, the innermost); the routines the loop calls and interrupts run as they are, a breakpoint stops it, Pause too (Ctrl+F6)">Loop<kbd>Ctrl+F6</kbd></button>
             <button className="btn" onClick={() => stopDbg()} title="Stop debugging where it is"><Icon name="x" />Stop</button>

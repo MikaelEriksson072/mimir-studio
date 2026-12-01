@@ -1275,6 +1275,14 @@ export interface AssembleResult {
    *  `starts` and `ops` then cover every file the code imports */
   fileOf?: Uint16Array;
   fileNames?: string[];
+  /** (allFiles) a byte a macro (a pseudo command, 64tass's .macro or .function) wrote: `lines` and `fileOf` say the line
+   *  that calls it (the outermost call), these the line of its body that wrote it (`macroFileOf` as `fileOf` counts
+   *  files, 0: no macro wrote it) and the innermost macro (`macroNames[macroOf[a] - 1]`, `Name()` for a Kick Assembler
+   *  macro); missing when no macro wrote a byte */
+  macroLines?: Int32Array;
+  macroFileOf?: Uint16Array;
+  macroOf?: Uint16Array;
+  macroNames?: string[];
   /** what is not an error but likely a mistake (Kick Assembler: a segment with bytes that no file has) */
   warnings?: AsmError[];
   /** (Kick Assembler's segments) the files the build writes besides <main>.prg (.file, outPrg, outBin), and the one the
