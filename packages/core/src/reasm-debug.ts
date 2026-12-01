@@ -36,8 +36,8 @@ import { asmProfile, Profile, type ProfileSummary } from './asm-profile';
 import { h4 } from './util/hex';
 
 /** the cartridges whose one 8 KB chip of a bank shows as ROML and as ROMH: Ocean, Action Replay, Atomic Power, Retro
- *  Replay (Sindri's cart.ts) */
-const MIRRORED: ReadonlySet<number> = new Set([5, 1, 9, 36]);
+ *  Replay, the Action Replays MK2 to MK4, Freeze Frame, Snapshot 64, and an Expert's RAM (Sindri's cart.ts) */
+const MIRRORED: ReadonlySet<number> = new Set([5, 1, 9, 36, 50, 35, 30, 45, 47, 6]);
 
 /** how a debugged program starts: RUN typed at READY (its BASIC line's SYS), SYS and its start typed, a snapshot's
  *  machine gone on with, or the C64's reset with the project's cartridge in its port */

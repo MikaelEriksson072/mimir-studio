@@ -9,6 +9,8 @@ import { standInRoms } from '../src/standin.ts';
 
 /** `n` bytes of ROM that all say `v` */
 const rom = (v: number, n = 0x2000) => new Uint8Array(n).fill(v);
+/** RAM as a test machine starts with it (the stand-ins' C64 has it all zero) */
+const POWER = new Uint8Array(0x10000);
 
 /** a C64 with the cartridge in its port, after a reset, with $01 = $37 */
 function machine(image: CartImage): C64 {
@@ -83,7 +85,7 @@ describe('the memory map with a cartridge', () => {
 
   it('refuses a kind of cartridge it does not have', () => {
     expect(CART_TYPES.has(19)).toBe(true);
-    expect(() => new Cart({ hw: 2, exrom: 0, game: 0, chips: [] })).toThrow(/hardware type 2/);
+    expect(() => new Cart({ hw: 29, exrom: 0, game: 0, chips: [] })).toThrow(/hardware type 29/);
   });
 });
 
@@ -350,6 +352,181 @@ describe('the freezers: their registers and their RAM', () => {
   });
 });
 
+describe('the older freezers: their registers', () => {
+  const banks8 = (n: number) => Array.from({ length: n }, (_, b) => ({ bank: b, load: 0x8000, bytes: rom(0x40 + b) }));
+  const banks16 = (n: number) => Array.from({ length: n }, (_, b) => { const bytes = rom(0x40 + b, 0x4000); bytes.fill(0x80 + b, 0x2000); return { bank: b, load: 0x8000, bytes }; });
+
+  it('KCS Power: a read of I/O 1 is 8K (or none), a write 16K (or Ultimax), by bit 1 of the address; 128 bytes of RAM in I/O 2', () => {
+    const m = machine({ hw: 2, exrom: 0, game: 0, chips: [{ bank: 0, load: 0x8000, bytes: rom(0x40) }, { bank: 0, load: 0xa000, bytes: rom(0x80) }] });
+    expect([m.read(0x9000), m.read(0xa000)]).toEqual([0x40, 0x80]);
+    // (a read gives the ROM's page at $9e00, and switches)
+    expect([m.read(0xde10), m.map[0x80], m.map[0xa0]]).toEqual([0x40, ROML, 2]);
+    m.write(0xde02, 0);
+    expect([m.read(0x9000), m.read(0xe000), m.map[0x10]]).toEqual([0x40, 0x80, OPEN]);
+    m.write(0xde00, 0);
+    expect([m.map[0xa0], m.map[0xe0]]).toEqual([ROMH, 3]);
+    m.write(0xdf10, 0x5a); m.write(0xdf90, 0x77);
+    expect([m.read(0xdf10), m.read(0xdf80)]).toEqual([0x5a, 0x00]);
+    m.ram[0x9000] = 0x21;
+    m.read(0xde02);
+    expect([m.read(0x9000), m.read(0xdf80)]).toEqual([0x21, 0xc0]);
+  });
+
+  it('Action Replay MK2: bank 1, the last page at ROML the C64\'s RAM; 162 accesses of I/O 2 take it away, 65 of I/O 1 bring it back', () => {
+    const m = machine({ hw: 50, exrom: 0, game: 1, chips: banks8(2) });
+    m.ram[0x9f10] = 0x33; m.ram[0x9000] = 0x21;
+    expect([m.read(0x9000), m.read(0x9f10), m.read(0xdf10)]).toEqual([0x41, 0x33, 0x41]);
+    // an access of I/O 1 between them starts the count of I/O 2 again
+    for (let i = 0; i < 160; i++) m.read(0xdf00);
+    m.write(0xde00, 0);
+    for (let i = 0; i < 161; i++) m.read(0xdf00);
+    expect(m.read(0x9000)).toBe(0x41);
+    m.write(0xdf00, 0);
+    expect(m.read(0x9000)).toBe(0x21);
+    for (let i = 0; i < 64; i++) m.read(0xde00);
+    expect(m.read(0x9000)).toBe(0x21);
+    m.read(0xde00);
+    expect(m.read(0x9000)).toBe(0x41);
+  });
+
+  it('Action Replay MK3: bit 0 the bank, bit 3 the cartridge in, bit 2 takes the register away', () => {
+    const m = machine({ hw: 35, exrom: 0, game: 1, chips: banks8(2) });
+    expect([m.read(0x9000), m.read(0xdf10)]).toEqual([0x41, 0x41]);
+    m.write(0xde00, 0x08);
+    expect([m.read(0x9000), m.read(0xdf10)]).toEqual([0x40, 0x40]);
+    m.ram[0x9000] = 0x21;
+    m.write(0xde00, 0x01);
+    expect(m.read(0x9000)).toBe(0x21);
+    m.write(0xde00, 0x0d);
+    m.write(0xde00, 0x08);
+    expect([m.read(0x9000), m.read(0xdf10)]).toEqual([0x41, 0]);
+  });
+
+  it('Action Replay MK4: bits 0 and 4 the bank, bit 1 GAME high, bit 3 EXROM low, bit 2 takes the register away', () => {
+    const m = machine({ hw: 30, exrom: 0, game: 1, chips: banks8(4) });
+    expect(m.read(0x9000)).toBe(0x41);
+    m.write(0xde00, 0x0a);
+    expect(m.read(0x9000)).toBe(0x40);
+    m.write(0xde00, 0x1b);
+    expect([m.read(0x9000), m.read(0xdf10)]).toEqual([0x43, 0x43]);
+    m.write(0xde00, 0x18);
+    expect([m.read(0x9000), m.read(0xa000)]).toEqual([0x42, 0x42]);
+    m.write(0xde00, 0x10);
+    expect([m.read(0xe000), m.map[0x10]]).toEqual([0x42, OPEN]);
+    m.ram[0x9000] = 0x21;
+    m.write(0xde00, 0x02);
+    expect(m.read(0x9000)).toBe(0x21);
+    m.write(0xde00, 0x0e);
+    m.write(0xde00, 0x1b);
+    expect(m.read(0x9000)).toBe(0x40);
+  });
+
+  it('The Final Cartridge: any access of I/O 1 takes it away, any of I/O 2 brings it back', () => {
+    const m = machine({ hw: 13, exrom: 0, game: 0, chips: banks16(1) });
+    m.ram[0x9000] = 0x21;
+    expect([m.read(0x9000), m.read(0xa000)]).toEqual([0x40, 0x80]);
+    expect([m.read(0xde10), m.read(0x9000)]).toEqual([0x40, 0x21]);
+    expect([m.read(0xdf10), m.read(0x9000), m.read(0xa000)]).toEqual([0x40, 0x40, 0x80]);
+    m.write(0xde80, 0);
+    expect(m.read(0x9000)).toBe(0x21);
+    m.write(0xdf80, 0);
+    expect(m.read(0x9000)).toBe(0x40);
+  });
+
+  it('Freeze Frame: a read of $de00 is 16K mode, of $df00 no cartridge; nothing else switches', () => {
+    const m = machine({ hw: 45, exrom: 0, game: 1, chips: banks8(1) });
+    m.ram[0x9000] = 0x21;
+    expect([m.read(0x9000), m.map[0xa0]]).toEqual([0x40, 2]);
+    m.read(0xde00);
+    expect([m.read(0x9000), m.read(0xa000)]).toEqual([0x40, 0x40]);
+    m.read(0xde01); m.read(0xdf01); m.write(0xdf00, 0);
+    expect(m.read(0xa000)).toBe(0x40);
+    m.read(0xdf00);
+    expect(m.read(0x9000)).toBe(0x21);
+    m.write(0xde00, 0);
+    expect(m.read(0x9000)).toBe(0x21);
+  });
+
+  it('Freeze Machine: a read of I/O 1 is 16K with the half\'s second chip at ROML too; each reset shows the other half', () => {
+    const m = machine({ hw: 46, exrom: 0, game: 1, chips: banks16(2) });
+    m.ram[0x9000] = 0x21;
+    expect([m.read(0x9000), m.map[0xa0]]).toEqual([0x40, 2]);
+    m.read(0xde10);
+    expect([m.read(0x9000), m.read(0xa000)]).toEqual([0x80, 0x80]);
+    m.read(0xdf00);
+    expect(m.read(0x9000)).toBe(0x21);
+    m.reset();
+    m.write(0, 0x2f); m.write(1, 0x37);
+    expect(m.read(0x9000)).toBe(0x41);
+    m.reset();
+    m.write(0, 0x2f); m.write(1, 0x37);
+    expect(m.read(0x9000)).toBe(0x40);
+  });
+
+  it('Super Snapshot V4: $df00 the mode and the bank, $df01 the RAM in and out, the RAM\'s page at $9e00 in I/O 1', () => {
+    const m = machine({ hw: 40, exrom: 0, game: 0, chips: banks16(2) });
+    expect([m.read(0x9000), m.read(0xa000), m.read(0xdf10), m.read(0xdf01)]).toEqual([0x41, 0x81, 0x41, 0xff]);
+    m.write(0xde10, 0x5a);
+    expect(m.read(0xde10)).toBe(0x5a);
+    m.write(0xdf00, 0x01);
+    expect([m.read(0x9000), m.map[0xa0]]).toEqual([0x40, 2]);
+    m.write(0xdf00, 0x84);
+    expect([m.read(0x9000), m.read(0xa000)]).toEqual([0x41, 0x81]);
+    // none of bits 0, 1 and 7: Ultimax with the RAM in
+    m.write(0xdf00, 0x00);
+    m.write(0x9000, 0x6b);
+    expect([m.read(0x9000), m.read(0xe000), m.read(0x9e10)]).toEqual([0x6b, 0x80, 0x5a]);
+    m.write(0xdf01, 0xfe);
+    expect([m.read(0xdf01), m.read(0x9000)]).toEqual([0xfe, 0x6b]);
+    m.write(0xdf01, 0xff);
+    expect([m.read(0x9000), m.read(0xa000)]).toEqual([0x40, 0x80]);
+    m.ram[0x9000] = 0x21;
+    m.write(0xdf00, 0x08);
+    expect(m.read(0x9000)).toBe(0x21);
+  });
+
+  it('Game Killer: its ROM at $e000 over the C64\'s own memory; the second write to its I/O takes it away', () => {
+    const m = machine({ hw: 42, exrom: 1, game: 0, chips: [{ bank: 0, load: 0xe000, bytes: rom(0x80) }] });
+    expect([m.read(0xe000), m.map[0x10], m.map[0xa0]]).toEqual([0x80, 0, 2]);
+    m.write(0x9000, 0x21);
+    expect(m.read(0x9000)).toBe(0x21);
+    m.write(0xde00, 0x55);
+    expect(m.read(0xe000)).toBe(0x80);
+    m.write(0xdf00, 0x55);
+    expect(m.map[0xe0]).toBe(3);
+  });
+
+  it('Snapshot 64: not there until its button', () => {
+    const m = machine({ hw: 47, exrom: 1, game: 1, chips: [{ bank: 0, load: 0x8000, bytes: rom(0x40, 0x1000) }] });
+    expect([m.map[0x80], m.map[0xe0]]).toEqual([0, 3]);
+  });
+
+  it('Expert: the image is its RAM, at $8000 and $e000; an access of $de00 or $de01 takes it out or brings it in, and stops writes to it', () => {
+    const m = machine({ hw: 6, exrom: 1, game: 0, chips: [{ bank: 0, load: 0x8000, bytes: rom(0x33) }] });
+    expect([m.read(0x9000), m.read(0xf000), m.map[0x10], m.map[0xa0]]).toEqual([0x33, 0x33, 0, 2]);
+    m.write(0x9000, 0x5a);
+    expect([m.read(0x9000), m.read(0xf000), m.ram[0x9000]]).toEqual([0x5a, 0x5a, POWER[0x9000]]);
+    m.read(0xde00);
+    expect([m.map[0x80], m.map[0xe0]]).toEqual([0, 3]);
+    m.write(0x9000, 0x21);
+    m.write(0xde01, 0);
+    expect(m.read(0x9000)).toBe(0x5a);
+    m.write(0x9000, 0x99);
+    expect([m.read(0x9000), m.ram[0x9000]]).toEqual([0x5a, 0x99]);
+    m.read(0xde02);
+    expect(m.read(0x9000)).toBe(0x5a);
+    // out again; any NMI the CPU takes brings it in, written again
+    m.read(0xde00);
+    m.ram.set([0xea, 0x4c, 0x00, 0x02], 0x0200);
+    m.cpu.pc = 0x0200;
+    m.write(0xdd04, 0x10); m.write(0xdd05, 0x00); m.write(0xdd0d, 0x81); m.write(0xdd0e, 0x11);
+    for (let k = 0; k < 20; k++) { m.dmaWait(); m.advance(m.cpu.step()); if (m.nmiDue()) m.advance(m.takeNmi()); }
+    expect([m.map[0x80], m.map[0xe0]]).toEqual([ROML, ROMH]);
+    m.write(0x9000, 0x44);
+    expect(m.read(0x9000)).toBe(0x44);
+  });
+});
+
 describe('the freeze button', () => {
   /** run n instructions, taking IRQs and NMIs as the session does */
   const run = (m: C64, n: number): void => {
@@ -362,38 +539,62 @@ describe('the freeze button', () => {
       if (m.nmiDue()) m.advance(m.takeNmi());
     }
   };
-  /** 8 KB that say `v`, with the NMI's vector to $e300 at their end, where an endless loop is */
-  const frozen = (v: number) => { const b = rom(v); b.set([0x4c, 0x00, 0xe3], 0x300); b.set([0x00, 0xe3], 0x1ffa); return b; };
-  const KINDS: { name: string; hw: number; image: CartImage; before: [number, number]; bank: number; ram: boolean; end: [number, number] }[] = [
-    { name: 'Action Replay', hw: 1, image: { hw: 1, exrom: 0, game: 1, chips: [0, 1, 2, 3].map(b => ({ bank: b, load: 0x8000, bytes: frozen(0x40 + b) })) }, before: [0xde00, 0x1c], bank: 0, ram: true, end: [0xde00, 0x48] },
-    { name: 'Atomic Power', hw: 9, image: { hw: 9, exrom: 0, game: 1, chips: [0, 1, 2, 3].map(b => ({ bank: b, load: 0x8000, bytes: frozen(0x40 + b) })) }, before: [0xde00, 0x1c], bank: 0, ram: true, end: [0xde00, 0x48] },
-    { name: 'Super Snapshot V5', hw: 20, image: { hw: 20, exrom: 0, game: 0, chips: [0, 1, 2, 3].map(b => ({ bank: b, load: 0x8000, bytes: Uint8Array.from([...rom(0x40 + b), ...frozen(0x80 + b)]) })) }, before: [0xde00, 0x1e], bank: 0, ram: true, end: [0xde00, 0x07] },
-    { name: 'The Final Cartridge III', hw: 3, image: { hw: 3, exrom: 0, game: 0, chips: [0, 1, 2, 3].map(b => ({ bank: b, load: 0x8000, bytes: Uint8Array.from([...rom(0x40 + b), ...frozen(0x80 + b)]) })) }, before: [0xdfff, 0xc1], bank: 1, ram: false, end: [0xdfff, 0x62] },
-    { name: 'Retro Replay', hw: 36, image: { hw: 36, exrom: 0, game: 1, chips: [0, 1, 2, 3, 4, 5, 6, 7].map(b => ({ bank: b, load: 0x8000, bytes: frozen(0x40 + b) })) }, before: [0xde00, 0x08], bank: 0, ram: false, end: [0xde00, 0x48] },
+  /** ROM that says `v`, with the NMI's vector to $e300 at its end, where an endless loop is */
+  const frozen = (v: number, size = 0x2000) => { const b = rom(v, size); b.set([0x4c, 0x00, 0xe3], 0x300); b.set([0x00, 0xe3], size - 6); return b; };
+  const mirrored = (hw: number, banks: number): CartImage => ({ hw, exrom: 0, game: 1, chips: Array.from({ length: banks }, (_, b) => ({ bank: b, load: 0x8000, bytes: frozen(0x40 + b) })) });
+  const halves = (hw: number, banks: number): CartImage => ({ hw, exrom: 0, game: 0, chips: Array.from({ length: banks }, (_, b) => ({ bank: b, load: 0x8000, bytes: Uint8Array.from([...rom(0x40 + b), ...frozen(0x80 + b)]) })) });
+  /**
+   * Each freezer: `before`, a write that chooses a bank and takes the register away (or hides it); the bank the freeze
+   * shows and whether its RAM is at ROML; `held`: the cartridge holds the NMI line low until `end`, a write of its
+   * register (those that do not let the line go at once: the cartridge has the machine until its software switches
+   * it away); `then`: the lines after `end` (EXROM, GAME)
+   */
+  const KINDS: { name: string; image: CartImage; before?: [number, number]; bank: number; ram: boolean; held: boolean; end: ['r' | 'w', number, number]; then: [number, number] }[] = [
+    { name: 'Action Replay', image: mirrored(1, 4), before: [0xde00, 0x1c], bank: 0, ram: true, held: true, end: ['w', 0xde00, 0x48], then: [0, 1] },
+    { name: 'Atomic Power', image: mirrored(9, 4), before: [0xde00, 0x1c], bank: 0, ram: true, held: true, end: ['w', 0xde00, 0x48], then: [0, 1] },
+    { name: 'Super Snapshot V5', image: halves(20, 4), before: [0xde00, 0x1e], bank: 0, ram: true, held: true, end: ['w', 0xde00, 0x07], then: [0, 1] },
+    { name: 'The Final Cartridge III', image: halves(3, 4), before: [0xdfff, 0xc1], bank: 1, ram: false, held: true, end: ['w', 0xdfff, 0x62], then: [0, 1] },
+    { name: 'Retro Replay', image: mirrored(36, 8), before: [0xde00, 0x08], bank: 0, ram: false, held: true, end: ['w', 0xde00, 0x48], then: [0, 1] },
+    { name: 'KCS Power', image: { hw: 2, exrom: 0, game: 0, chips: [{ bank: 0, load: 0x8000, bytes: rom(0x40) }, { bank: 0, load: 0xa000, bytes: frozen(0x80) }] }, bank: 0, ram: false, held: false, end: ['r', 0xde00, 0], then: [0, 1] },
+    { name: 'Action Replay MK2', image: mirrored(50, 2), bank: 0, ram: false, held: false, end: ['r', 0xdf00, 0], then: [1, 0] },
+    { name: 'Action Replay MK3', image: mirrored(35, 2), before: [0xde00, 0x0d], bank: 0, ram: false, held: true, end: ['w', 0xde00, 0x0c], then: [0, 1] },
+    { name: 'Action Replay MK4', image: mirrored(30, 4), before: [0xde00, 0x1f], bank: 0, ram: false, held: true, end: ['w', 0xde00, 0x0e], then: [0, 1] },
+    { name: 'The Final Cartridge', image: halves(13, 1), bank: 0, ram: false, held: false, end: ['r', 0xdf00, 0], then: [0, 0] },
+    { name: 'Freeze Frame', image: mirrored(45, 1), bank: 0, ram: false, held: false, end: ['r', 0xdf00, 0], then: [1, 1] },
+    { name: 'Freeze Machine', image: { ...halves(46, 2), game: 1 }, bank: 0, ram: false, held: false, end: ['r', 0xdf00, 0], then: [1, 1] },
+    { name: 'Super Snapshot V4', image: halves(40, 2), bank: 0, ram: true, held: true, end: ['w', 0xdf00, 0x03], then: [0, 1] },
+    { name: 'Game Killer', image: { hw: 42, exrom: 1, game: 0, chips: [{ bank: 0, load: 0xe000, bytes: frozen(0x80) }] }, before: [0xde00, 0], bank: 0, ram: false, held: false, end: ['w', 0xdf00, 0], then: [1, 0] },
+    { name: 'Snapshot 64', image: { hw: 47, exrom: 1, game: 1, chips: [{ bank: 0, load: 0x8000, bytes: frozen(0x40, 0x1000) }] }, bank: 0, ram: false, held: false, end: ['w', 0xdf00, 0], then: [1, 1] },
+    { name: 'Expert', image: { hw: 6, exrom: 1, game: 0, chips: [{ bank: 0, load: 0x8000, bytes: frozen(0x33) }] }, before: [0xde00, 0], bank: 0, ram: false, held: false, end: ['r', 0xde02, 0], then: [1, 0] },
   ];
 
+  it('every freezer is in the list', () => {
+    expect(KINDS.map(k => k.image.hw).sort((a, b) => a - b)).toEqual([...CART_FREEZERS].sort((a, b) => a - b));
+  });
+
   for (const k of KINDS) {
-    it(`${k.name}: the CPU takes the NMI from the cartridge's ROM in Ultimax mode, and its software ends the freeze`, () => {
-      expect(CART_FREEZERS.has(k.hw)).toBe(true);
+    it(`${k.name}: the CPU takes the NMI from the cartridge in Ultimax mode${k.held ? ', and its software ends the freeze' : ''}`, () => {
       const m = machine(k.image), cart = m.cart!;
       // a program in RAM, a bank chosen and the register taken away (or hidden)
       m.ram.set([0xea, 0x4c, 0x00, 0x02], 0x0200);
       m.cpu.pc = 0x0200;
-      m.write(k.before[0], k.before[1]);
+      if (k.before) m.write(k.before[0], k.before[1]);
+      const was = [cart.exrom, cart.game];
       expect(cart.canFreeze).toBe(true);
       expect(m.freeze()).toBe(true);
       // (nothing changes until the CPU takes the NMI, after the instruction it is in)
-      expect([cart.frozen, cart.exrom === 1 && cart.game === 0]).toEqual([false, false]);
+      expect([cart.frozen, cart.exrom, cart.game]).toEqual([false, ...was]);
       run(m, 2);
       expect(m.cpu.pc).toBe(0xe300);
-      expect([cart.frozen, cart.nmi, m.nmiLine, cart.exrom, cart.game, cart.bank, cart.ramAtLo]).toEqual([true, true, true, 1, 0, k.bank, k.ram]);
+      expect([cart.frozen, cart.nmi, m.nmiLine, cart.exrom, cart.game, cart.bank, cart.ramAtLo]).toEqual([k.held, k.held, k.held, 1, 0, k.bank, k.ram]);
       // its return address is the program's, on the stack in the C64's RAM
       expect(m.ram[0x100 + ((m.cpu.s + 3) & 0xff)]).toBe(0x02);
-      // frozen, the button does nothing more
-      expect(m.freeze()).toBe(false);
-      // the register is back: the cartridge's software ends the freeze, and the NMI line is let go
-      m.write(k.end[0], k.end[1]);
-      expect([cart.frozen, cart.nmi, m.nmiLine, cart.exrom, cart.game]).toEqual([false, false, false, 0, 1]);
+      // frozen, the button does nothing more (one that lets the line go at once can be pressed again)
+      if (k.held) expect(m.freeze()).toBe(false);
+      // the register is back: the cartridge's software ends the freeze, or switches the cartridge away
+      if (k.end[0] === 'w') m.write(k.end[1], k.end[2]); else m.read(k.end[1]);
+      expect([cart.frozen, cart.nmi, m.nmiLine]).toEqual([false, false, false]);
+      if (k.name !== 'Action Replay MK2' && k.name !== 'Game Killer' && k.name !== 'Expert') expect([cart.exrom, cart.game]).toEqual(k.then);
       expect(m.freeze()).toBe(true);
     });
   }

@@ -81,8 +81,8 @@ describe('a cartridge project for the debugger', () => {
   it('says why it cannot be debugged: from an address, a kind of cartridge Mimir\'s C64 does not have, memory only', () => {
     const { A, p } = cartProject(MAGIC);
     expect(reasmDebugProgram(A, { cart: p.cart }, { from: 0x8009 })).toEqual({ problem: expect.stringContaining('starts from the C64\'s reset') });
-    const other = cartProject(makeCrt({ hw: 2, exrom: 0, game: 0, chips: [{ bank: 0, load: 0x8000, bytes: BANK0 }] }));
-    expect(other.program).toEqual({ problem: expect.stringContaining('no cartridge of this kind (KCS Power Cartridge') });
+    const other = cartProject(makeCrt({ hw: 29, exrom: 0, game: 0, chips: [{ bank: 0, load: 0x8000, bytes: BANK0 }] }));
+    expect(other.program).toEqual({ problem: expect.stringContaining('no cartridge of this kind (Final Cartridge Plus') });
     expect(() => reasmMachine(ok(cartProject(MAGIC).program))).toThrow(/whole C64/);
     expect(reasmDebugProgram(A, {})).toEqual({ problem: expect.stringContaining('no cartridge image') });
   });
@@ -208,5 +208,43 @@ loop:   inc $0400
   it('a plain cartridge has no freeze button', () => {
     const m = reasmC64(ok(cartProject(MAGIC).program), { roms: roms! });
     expect([m.canFreeze, m.freeze()]).toEqual([false, false]);
+  });
+});
+
+describe.skipIf(!roms)('an older freezer debugged in the whole C64', () => {
+  it('an Expert: the image is its RAM, and its code at $e000 over the C64\'s own memory is where the listing has the file', () => {
+    // $e100: sei / jmp $e101, the reset vector to it
+    const ram = new Uint8Array(0x2000).fill(0xea);
+    ram.set([0x78, 0x4c, 0x01, 0xe1], 0x100);
+    ram.set([0x00, 0xe1, 0x00, 0xe1, 0x00, 0xe1], 0x1ffa);
+    const p = ok(cartProject(makeCrt({ hw: 6, exrom: 1, game: 0, chips: [{ bank: 0, load: 0x8000, bytes: ram }] })).program);
+    const m = reasmC64(p, { roms: roms! });
+    expect(m.cpu.pc).toBe(0xe100);
+    expect(m.here()).toBe(0x8100);
+    expect(m.canFreeze).toBe(true);
+    m.step();
+    expect(m.cover![0x8100]).toBe(0x178);
+    // (the C64's RAM is where it is: Ultimax by the lines only)
+    m.poke(0x4000, 0x5a);
+    expect(m.peek(0x4000)).toBe(0x5a);
+  });
+
+  it('an Action Replay MK4 starts with bank 1, and its freeze shows bank 0', () => {
+    const b1 = chip(`.pc = $8000
+        .word start, start
+        .byte $c3, $c2, $cd, $38, $30
+start:  sei
+loop:   inc $0400
+        jmp loop
+`);
+    const b0 = bankN(0x10);
+    b0.set([0xea, 0x4c, 0x00, 0xe3], 0x300);
+    b0.set([0x00, 0xe3], 0x1ffa);
+    const { program } = cartProject(makeCrt({ hw: 30, exrom: 0, game: 1, chips: [b0, b1, bankN(0x12), bankN(0x13)].map((bytes, bank) => ({ bank, load: 0x8000, bytes })) }));
+    const m = reasmC64(ok(program), { roms: roms! });
+    expect([m.cpu.pc, m.cart!.bank, m.here()]).toEqual([0x8009, 1, SPACE + 0x8009]);
+    expect(m.freeze()).toBe(true);
+    m.step();
+    expect([m.cpu.pc, m.cart!.bank, m.here(), m.cart!.frozen]).toEqual([0xe300, 0, 0x8300, true]);
   });
 });

@@ -21,8 +21,9 @@ const vice = process.env.VICE || findVice();
 const roms = findC64Roms();
 
 /** a step of the runner: write `v` to `a`, read `a` (and drop what it gives), or sample `a` into the checksum */
-type Step = ['w', number, number] | ['r', number] | ['s', number];
-const KIND = { s: 2, r: 1, w: 0 } as const;
+// ('n': read `a` that many times)
+type Step = ['w', number, number] | ['r', number] | ['s', number] | ['n', number, number];
+const KIND = { s: 2, r: 1, w: 0, n: 3 } as const;
 
 /** the runner at $0200, its steps after it (four bytes each: the kind, the address, the value) and $ff at their end */
 // (`quiet`: it ends without writing the checksum: the run goes on, with the freeze button)
@@ -38,10 +39,12 @@ next:   lda steps,y
         sta ptr+1
         sta ptr2+1
         sta ptr3+1
+        sta ptr4+1
         lda steps+2,y
         sta ptr+2
         sta ptr2+2
         sta ptr3+2
+        sta ptr4+2
         lda steps+3,y
         iny
         iny
@@ -51,6 +54,8 @@ next:   lda steps,y
         beq write
         cpx #1
         beq read
+        cpx #3
+        beq many
 ptr:    lda $ffff
         sta tmp
         lda sum
@@ -65,6 +70,11 @@ ptr2:   sta $ffff
 read:
 ptr3:   bit $ffff
         jmp next
+many:   tax
+ptr4:   bit $ffff
+        dex
+        bne ptr4
+        jmp next
 done:   lda sum
 ${quiet ? '' : '        sta $d7ff'}
 hang:   jmp hang
@@ -72,9 +82,10 @@ sum:    .byte 0
 tmp:    .byte 0
 steps:
 `).bytes;
-  const table = steps.flatMap(s => [KIND[s[0]], s[1] & 0xff, s[1] >> 8, s[0] === 'w' ? s[2] : 0]);
+  const table = steps.flatMap(s => [KIND[s[0]], s[1] & 0xff, s[1] >> 8, s[0] === 'w' || s[0] === 'n' ? s[2] : 0]);
   const bytes = Uint8Array.from([...code, ...table, 0xff]);
-  if (bytes.length > 0x100) throw new Error(`the runner and its ${steps.length} steps are ${bytes.length} bytes: more than the 256 the cartridge copies`);
+  // (the steps are indexed by a byte, and the cartridge copies two pages)
+  if (table.length >= 0x100 || bytes.length > 0x200) throw new Error(`the runner and its ${steps.length} steps are ${bytes.length} bytes: more than the cartridge copies, or more steps than 63`);
   // (the jmp to itself: where the run ends)
   let hang = -1;
   for (let i = 0; i + 2 < code.length; i++) if (code[i] === 0x4c && (code[i + 1] | (code[i + 2] << 8)) === 0x0200 + i) hang = 0x0200 + i;
@@ -84,7 +95,7 @@ steps:
 /** 8 KB of a bank's ROM: a marker a 4 KB that says which bank and which of ROML (base $40) and ROMH (base $80) */
 const rom = (base: number, bank: number) => Uint8Array.from({ length: 0x2000 }, (_, o) => (base + bank * 4 + (o >> 12)) & 0xff);
 
-/** the code that copies the runner (256 bytes after it, at `at` + $100) to $0200 and starts it, assembled at `at` */
+/** the code that copies the runner (512 bytes after it, at `at` + $100) to $0200 and starts it, assembled at `at` */
 const boot = (at: number, head: string) => fromSource('boot.prg', `.pc = $${at.toString(16)}
 ${head}
 start:  sei
@@ -93,14 +104,17 @@ start:  sei
         ldx #0
 copy:   lda $${(at + 0x100).toString(16)},x
         sta $0200,x
+        lda $${(at + 0x200).toString(16)},x
+        sta $0300,x
         inx
         bne copy
         jmp $0200
 `).bytes;
 
 /** bank 0's ROML with the CBM80 start (the KERNAL's reset jumps to it) and the runner */
-function startLo(run: Uint8Array): Uint8Array {
-  const b = rom(0x40, 0);
+// (`bank`: the bank it is, for its markers: some cartridges start with another than the first)
+function startLo(run: Uint8Array, bank = 0): Uint8Array {
+  const b = rom(0x40, bank);
   b.set(boot(0x8000, '.word start, start\n.byte $c3, $c2, $cd, $38, $30'), 0);
   b.set(run, 0x100);
   return b;
@@ -275,6 +289,100 @@ const CASES: Case[] = [
       ['w', 0xde00, 0x00], ...port(0x36), ['s', 0x9000], ...port(0x37),
       ['w', 0xde00, 0x0c], ['s', 0x9000], ['w', 0xde00, 0x00], ['s', 0x9000]],
   },
+  // ---- the older freezers ----
+  {
+    name: 'KCS Power',
+    image: run => ({ hw: 2, exrom: 0, game: 0, chips: [{ bank: 0, load: 0x8000, bytes: startLo(run) }, { bank: 0, load: 0xa000, bytes: rom(0x80, 0) }] }),
+    // a read of I/O 1 is 8K (bit 1 of the address: none), a write 16K (bit 1: Ultimax); a sample of it is a read
+    steps: [['s', 0x9000], ['s', 0xb000],
+      ['r', 0xde00], ['s', 0x9000], ['s', 0xa000],
+      ['w', 0xde02, 0], ['s', 0x9000], ['s', 0xf000],
+      ['w', 0xde00, 0], ['s', 0xb000],
+      ['s', 0xde10], ['s', 0xa000],
+      ['w', 0xdf10, 0x5a], ['s', 0xdf10],
+      ['r', 0xde02], ['w', 0x9000, 0x21], ['s', 0x9000]],
+  },
+  {
+    name: 'Action Replay MK2',
+    image: run => ({ hw: 50, exrom: 0, game: 1, chips: [{ bank: 0, load: 0x8000, bytes: rom(0x40, 0) }, { bank: 1, load: 0x8000, bytes: startLo(run, 1) }] }),
+    // bank 1; its last page at ROML is the C64's RAM; 162 accesses of I/O 2 take it away, 65 of I/O 1 bring it back
+    steps: [['s', 0x9000], ['s', 0xdf10], ['w', 0x9f10, 0x33], ['s', 0x9f10],
+      ['n', 0xdf00, 161], ['w', 0x9000, 0x21], ['s', 0x9000], ['s', 0xa000],
+      ['n', 0xde00, 64], ['s', 0x9000], ['r', 0xde00], ['s', 0x9000]],
+  },
+  {
+    name: 'Action Replay MK3',
+    image: run => ({ hw: 35, exrom: 0, game: 1, chips: [{ bank: 0, load: 0x8000, bytes: rom(0x40, 0) }, { bank: 1, load: 0x8000, bytes: startLo(run, 1) }] }),
+    steps: [['s', 0x9000], ['s', 0xdf10],
+      ['w', 0xde00, 0x08], ['s', 0x9000], ['s', 0xdf10],
+      ['w', 0xde00, 0x01], ['w', 0x9000, 0x21], ['s', 0x9000],
+      ['w', 0xde00, 0x0d], ['s', 0x9000], ['w', 0xde00, 0x08], ['s', 0x9000]],
+  },
+  {
+    name: 'Action Replay MK4',
+    image: run => ({ hw: 30, exrom: 0, game: 1, chips: [0, 1, 2, 3].map(b => ({ bank: b, load: 0x8000, bytes: b === 1 ? startLo(run, 1) : rom(0x40, b) })) }),
+    steps: [['s', 0x9000], ['s', 0xdf10],
+      ['w', 0xde00, 0x0a], ['s', 0x9000],
+      ['w', 0xde00, 0x1b], ['s', 0x9000], ['s', 0xdf10],
+      ['w', 0xde00, 0x18], ['s', 0x9000], ['s', 0xb000],
+      ['w', 0xde00, 0x10], ['s', 0x9000], ['s', 0xf000],
+      ['w', 0xde00, 0x02], ['w', 0x9000, 0x21], ['s', 0x9000],
+      ['w', 0xde00, 0x0e], ['s', 0x9000], ['w', 0xde00, 0x1b], ['s', 0x9000]],
+  },
+  {
+    name: 'The Final Cartridge',
+    image: run => ({ hw: 13, exrom: 0, game: 0, chips: [{ bank: 0, load: 0x8000, bytes: lo16(0, startLo(run)) }] }),
+    // any access of I/O 1 takes it away, any of I/O 2 brings it back
+    steps: [['s', 0x9000], ['s', 0xb000],
+      ['s', 0xde10], ['w', 0x9000, 0x21], ['s', 0x9000],
+      ['s', 0xdf10], ['s', 0x9000], ['s', 0xb000],
+      ['w', 0xde00, 0], ['s', 0x9000], ['w', 0xdf00, 0], ['s', 0xb000]],
+  },
+  {
+    name: 'Freeze Frame',
+    image: run => ({ hw: 45, exrom: 0, game: 1, chips: [{ bank: 0, load: 0x8000, bytes: startLo(run) }] }),
+    steps: [['s', 0x9000], ['s', 0xa000],
+      ['r', 0xde00], ['s', 0x9000], ['s', 0xb000],
+      ['r', 0xde01], ['r', 0xdf01], ['s', 0x9000],
+      ['r', 0xdf00], ['w', 0x9000, 0x21], ['s', 0x9000],
+      ['w', 0xde00, 0], ['s', 0x9000], ['r', 0xde00], ['s', 0x9000]],
+  },
+  {
+    name: 'Freeze Machine',
+    image: run => ({ hw: 46, exrom: 0, game: 1, chips: [0, 1].map(b => ({ bank: b, load: 0x8000, bytes: lo16(b, startLo(run, b)) })) }),
+    steps: [['s', 0x9000], ['s', 0xa000],
+      ['r', 0xde00], ['s', 0x9000], ['s', 0xb000],
+      ['r', 0xdf00], ['w', 0x9000, 0x21], ['s', 0x9000],
+      ['r', 0xde10], ['s', 0x9000]],
+  },
+  {
+    name: 'Super Snapshot V4',
+    image: run => ({ hw: 40, exrom: 0, game: 0, chips: [0, 1].map(b => ({ bank: b, load: 0x8000, bytes: lo16(b, b ? startLo(run, 1) : undefined) })) }),
+    steps: [['s', 0x9000], ['s', 0xb000], ['s', 0xdf10], ['w', 0xde10, 0x5a], ['s', 0xde10], ['s', 0xdf01],
+      ['w', 0xdf00, 0x01], ['s', 0x9000], ['s', 0xa000],
+      ['w', 0xdf00, 0x84], ['s', 0x9000], ['s', 0xb000],
+      ['w', 0xdf00, 0x00], ['w', 0x9000, 0x6b], ['s', 0x9000], ['s', 0xf000], ['s', 0x9e10],
+      ['w', 0xdf01, 0xfe], ['s', 0xdf01], ['s', 0x9000],
+      ['w', 0xdf01, 0xff], ['s', 0x9000], ['s', 0xb000],
+      ['w', 0xdf00, 0x08], ['w', 0x9000, 0x21], ['s', 0x9000]],
+  },
+  {
+    name: 'Game Killer',
+    image: run => ({ hw: 42, exrom: 1, game: 0, chips: [{ bank: 0, load: 0xe000, bytes: startHi(run) }] }),
+    // its ROM at $e000 with the C64's own memory under it; the second write to its I/O takes it away
+    steps: [['s', 0xf000], ['w', 0x9000, 0x21], ['s', 0x9000], ['s', 0xa000],
+      ['w', 0xde00, 0x55], ['s', 0xf000], ['w', 0xdf00, 0x55], ['s', 0xf000], ['s', 0xe000]],
+  },
+  {
+    name: 'Expert',
+    image: run => ({ hw: 6, exrom: 1, game: 0, chips: [{ bank: 0, load: 0x8000, bytes: startHi(run) }] }),
+    // its RAM (what the image holds) at $8000 and $e000; an access of $de00 or $de01 takes it out, or brings it in,
+    // and from then it is not written
+    steps: [['s', 0xf000], ['s', 0x9000], ['w', 0x9000, 0x5a], ['s', 0x9000], ['s', 0xf000], ['s', 0xa000],
+      ['r', 0xde00], ['s', 0xf000], ['w', 0x9000, 0x21], ['s', 0x9000],
+      ['w', 0xde01, 0], ['s', 0x9000], ['w', 0x9000, 0x99], ['s', 0x9000],
+      ['r', 0xde02], ['s', 0x9000], ['r', 0xde00], ['s', 0x9000]],
+  },
 ];
 
 /** the checksum Sindri's C64 ends with: the cartridge in, reset, run until the runner hangs */
@@ -358,7 +466,8 @@ describe.skipIf(!vice || !roms)(`a cartridge in Sindri's C64, as the real VICE s
 
 /** 8 KB a bank shows as ROMH in Ultimax mode, with the NMI's vector, the code it goes to at $e300 and the second
  *  runner at $e400 */
-function frozenRom(b: Uint8Array, run2: Uint8Array): Uint8Array {
+// (a Snapshot 64's ROM is 4 KB: its vector is at the end of those)
+function frozenRom(b: Uint8Array, run2: Uint8Array, size = 0x2000): Uint8Array {
   const out = b.slice();
   out.set(fromSource('nmi.prg', `.pc = $e300
         ldx #0
@@ -369,11 +478,12 @@ copy:   lda $e400,x
         jmp $0200
 `).bytes, 0x300);
   out.set(run2, 0x400);
-  out.set([0x00, 0xe3], 0x1ffa);
+  out.set([0x00, 0xe3], size - 6);
   return out;
 }
 
-interface FreezeCase { name: string; image: (run1: Uint8Array, run2: Uint8Array) => CartImage; before: Step[]; after: Step[] }
+// (`idle`: the cartridge does not start by itself: the button is pressed with the C64 at READY)
+interface FreezeCase { name: string; image: (run1: Uint8Array, run2: Uint8Array) => CartImage; before: Step[]; after: Step[]; idle?: boolean }
 
 const replay = (hw: number, banks: number) => (r1: Uint8Array, r2: Uint8Array): CartImage =>
   ({ hw, exrom: 0, game: 1, chips: Array.from({ length: banks }, (_, b) => ({ bank: b, load: 0x8000, bytes: frozenRom(b ? rom(0x40, b) : startLo(r1), r2) })) });
@@ -413,6 +523,77 @@ const FREEZES: FreezeCase[] = [
     // (frozen, its register says the button was pressed, and the lines stay Ultimax's until bit 6 ends it)
     after: [['s', 0xf000], ['s', 0xde00], ['w', 0xde00, 0x20], ['s', 0xf000], ['w', 0xde00, 0x48], ['s', 0x9000], ['s', 0xde01], ['s', 0xa000]],
   },
+  // ---- the older freezers ----
+  {
+    name: 'KCS Power',
+    image: (r1, r2) => ({ hw: 2, exrom: 0, game: 0, chips: [{ bank: 0, load: 0x8000, bytes: startLo(r1) }, { bank: 0, load: 0xa000, bytes: frozenRom(rom(0x80, 0), r2) }] }),
+    before: [],
+    after: [['s', 0xf000], ['s', 0x9000], ['r', 0xde00], ['s', 0x9000], ['s', 0xa000]],
+  },
+  {
+    name: 'Action Replay MK2',
+    image: (r1, r2) => ({ hw: 50, exrom: 0, game: 1, chips: [0, 1].map(b => ({ bank: b, load: 0x8000, bytes: frozenRom(b ? startLo(r1, 1) : rom(0x40, 0), r2) })) }),
+    before: [],
+    // bank 0 in Ultimax mode, until I/O 1 has been accessed 65 times
+    after: [['s', 0xf000], ['s', 0x9000], ['n', 0xde00, 65], ['s', 0x9000], ['s', 0xa000]],
+  },
+  {
+    name: 'Action Replay MK3',
+    image: (r1, r2) => ({ hw: 35, exrom: 0, game: 1, chips: [0, 1].map(b => ({ bank: b, load: 0x8000, bytes: frozenRom(b ? startLo(r1, 1) : rom(0x40, 0), r2) })) }),
+    before: [['w', 0xde00, 0x0d]],
+    after: [['s', 0xf000], ['s', 0x9000], ['w', 0xde00, 0x0c], ['s', 0x9000], ['s', 0xa000]],
+  },
+  {
+    name: 'Action Replay MK4',
+    image: (r1, r2) => ({ hw: 30, exrom: 0, game: 1, chips: [0, 1, 2, 3].map(b => ({ bank: b, load: 0x8000, bytes: frozenRom(b === 1 ? startLo(r1, 1) : rom(0x40, b), r2) })) }),
+    before: [['w', 0xde00, 0x1f]],
+    after: [['s', 0xf000], ['s', 0x9000], ['s', 0xdf10], ['w', 0xde00, 0x0e], ['s', 0x9000], ['s', 0xa000]],
+  },
+  {
+    name: 'The Final Cartridge',
+    image: (r1, r2) => ({ hw: 13, exrom: 0, game: 0, chips: [{ bank: 0, load: 0x8000, bytes: Uint8Array.from([...startLo(r1), ...frozenRom(rom(0x80, 0), r2)]) }] }),
+    before: [],
+    after: [['s', 0xf000], ['s', 0x9000], ['r', 0xdf00], ['s', 0x9000], ['s', 0xb000], ['s', 0xe000]],
+  },
+  {
+    name: 'Freeze Frame',
+    image: (r1, r2) => ({ hw: 45, exrom: 0, game: 1, chips: [{ bank: 0, load: 0x8000, bytes: frozenRom(startLo(r1), r2) }] }),
+    before: [],
+    after: [['s', 0xf000], ['s', 0x9000], ['r', 0xdf00], ['w', 0x9000, 0x21], ['s', 0x9000], ['s', 0xa000]],
+  },
+  {
+    name: 'Freeze Machine',
+    image: (r1, r2) => ({ hw: 46, exrom: 0, game: 1, chips: [0, 1].map(b => ({ bank: b, load: 0x8000, bytes: Uint8Array.from([...startLo(r1, b), ...frozenRom(rom(0x80, b), r2)]) })) }),
+    before: [],
+    after: [['s', 0xf000], ['s', 0x9000], ['r', 0xdf00], ['w', 0x9000, 0x21], ['s', 0x9000], ['s', 0xa000]],
+  },
+  {
+    name: 'Super Snapshot V4',
+    image: (r1, r2) => ({ hw: 40, exrom: 0, game: 0, chips: [0, 1].map(b => ({ bank: b, load: 0x8000, bytes: Uint8Array.from([...(b ? startLo(r1, 1) : rom(0x40, 0)), ...frozenRom(rom(0x80, b), r2)]) })) }),
+    before: [],
+    after: [['s', 0xf000], ['w', 0x9000, 0x5a], ['s', 0x9000], ['w', 0xdf00, 0x03], ['s', 0x9000], ['s', 0xa000]],
+  },
+  {
+    name: 'Game Killer',
+    image: (r1, r2) => ({ hw: 42, exrom: 1, game: 0, chips: [{ bank: 0, load: 0xe000, bytes: frozenRom(startHi(r1), r2) }] }),
+    // taken away by its two writes: the button brings it back
+    before: [['w', 0xde00, 1], ['w', 0xdf00, 1], ['w', 0x9000, 0x21]],
+    after: [['s', 0xf000], ['s', 0x9000], ['w', 0xde00, 0], ['s', 0xf000], ['w', 0xde00, 0], ['s', 0xf000]],
+  },
+  {
+    name: 'Snapshot 64',
+    image: (_r1, r2) => ({ hw: 47, exrom: 1, game: 1, chips: [{ bank: 0, load: 0x8000, bytes: frozenRom(rom(0x40, 0).slice(0, 0x1000), r2, 0x1000) }] }),
+    before: [], idle: true,
+    // its 4 KB twice at $8000 and twice at $e000, until any write to I/O 2
+    after: [['s', 0xe800], ['s', 0x8800], ['s', 0xf800], ['s', 0x9800], ['w', 0xdf00, 0], ['w', 0x9000, 0x21], ['s', 0x9000], ['s', 0xa000]],
+  },
+  {
+    name: 'Expert',
+    image: (r1, r2) => ({ hw: 6, exrom: 1, game: 0, chips: [{ bank: 0, load: 0x8000, bytes: frozenRom(startHi(r1), r2) }] }),
+    // its RAM taken out: the button brings it in, and it can be written again
+    before: [['r', 0xde00], ['w', 0x9000, 0x21]],
+    after: [['s', 0xf000], ['w', 0x9000, 0x5a], ['s', 0x9000], ['r', 0xde00], ['s', 0x9000], ['s', 0xa000]],
+  },
 ];
 
 /** Sindri's C64 through both runners, the freeze button pressed where the first hangs */
@@ -423,7 +604,8 @@ function frozenInSindri(image: CartImage, hang1: number, hang2: number): number 
   m.reset();
   let pressed = false;
   for (let n = 0; n < 4_000_000; n++) {
-    if (!pressed && cpu.pc === hang1 && m.map[hang1 >> 8] <= 1) { if (!m.freeze()) return null; pressed = true; }
+    // (hang1 < 0: nothing of the cartridge runs by itself: the button after three seconds at READY)
+    if (!pressed && (hang1 < 0 ? m.cycles > 3_000_000 : cpu.pc === hang1 && m.map[hang1 >> 8] <= 1)) { if (!m.freeze()) return null; pressed = true; }
     else if (pressed && m.cart!.frozen === false && cpu.pc === hang2 && m.map[hang2 >> 8] <= 1) return m.sidRegs[0x1f];
     const iWas = cpu.i;
     m.dmaWait();
@@ -472,12 +654,13 @@ describe.skipIf(!vice || !roms)(`a freezer's freeze button in Sindri's C64, as t
     it(`${c.name}: what the cartridge shows as its NMI runs, and after its software ends the freeze`, async () => {
       const one = runner(c.before, true), two = runner(c.after);
       const image = c.image(one.bytes, two.bytes);
-      const sindri = frozenInSindri(image, one.hang, two.hang), real = await frozenInVice(image);
+      const h1 = c.idle ? -1 : one.hang;
+      const sindri = frozenInSindri(image, h1, two.hang), real = await frozenInVice(image);
       if (process.env.CART_TRACE) console.log('FREEZE', c.name, 'vice', real, 'sindri', sindri);
       if (process.env.CART_STEPS && sindri !== real) {
         for (let n = 1; n <= c.after.length; n++) {
           const part = runner(c.after.slice(0, n)), img = c.image(one.bytes, part.bytes);
-          const s = frozenInSindri(img, one.hang, part.hang), v = await frozenInVice(img);
+          const s = frozenInSindri(img, h1, part.hang), v = await frozenInVice(img);
           if (s !== v) { console.log('FREEZE', c.name, 'differs after step', n, JSON.stringify(c.after[n - 1].map((x, i) => (i ? `$${(x as number).toString(16)}` : x))), 'vice', v, 'sindri', s); break; }
         }
       }

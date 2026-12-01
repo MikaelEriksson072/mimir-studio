@@ -780,7 +780,9 @@ export class C64 implements Bus {
     map[0] = ZP;
     const c = this.cart;
     if (c) c.changed = false;
-    this.ultimax = !!c && c.exrom === 1 && c.game === 0;
+    // (a cartridge that leaves the C64's own memory where it is in Ultimax mode shows only its windows: further down)
+    const soft = !!c && c.exrom === 1 && c.game === 0 && c.soft;
+    this.ultimax = !!c && c.exrom === 1 && c.game === 0 && !soft;
     if (this.ultimax) {
       // Ultimax: whatever $01 says, RAM to $0fff, ROML at $8000, the I/O at $d000 and ROMH at $e000; nothing else
       for (let p = 0x10; p < 0x100; p++) map[p] = OPEN;
@@ -799,6 +801,10 @@ export class C64 implements Bus {
     const kernal = m & 2 ? KERNAL : RAM;
     for (let p = 0xe0; p < 0x100; p++) map[p] = kernal;
     if (k8 && (m & 3) === 3) for (let p = 0x80; p < 0xa0; p++) map[p] = ROML;
+    if (soft) {
+      if (c!.showsLo) for (let p = 0x80; p < 0xa0; p++) map[p] = ROML;
+      if (c!.showsHi) for (let p = 0xe0; p < 0x100; p++) map[p] = ROMH;
+    }
   }
 
   /** Put a cartridge in the expansion port (null: take it out); the memory map follows its lines from now on. */
@@ -1178,6 +1184,8 @@ export class C64 implements Bus {
     if (wait) this.advance(wait);
     // the freeze button's NMI: the cartridge takes the machine as the CPU takes it, before it reads the vector
     if (this.freezing) { this.freezing = false; this.cart?.freeze(this.cycles); this.updateMap(); }
+    // (an Expert comes in at any NMI)
+    else if (this.cart) { this.cart.nmiTaken(); if (this.cart.changed) this.updateMap(); }
     return this.cpu.nmi();
   }
 

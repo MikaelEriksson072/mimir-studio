@@ -456,6 +456,17 @@ from its reset vector with the cartridge as it powers on, so the KERNAL's start-
 | 9 | Atomic Power (Nordic Power) | an Action Replay, but RAM with EXROM high is 16K with the ROM at ROML and the RAM at `$a000` |
 | 20 | Super Snapshot V5 | a freezer: 4 banks of 16 KB, 8 KB of RAM; `$de00`: bit 0 GAME high (and the freeze ends), bit 1 EXROM low (clear: the RAM at ROML), bits 2 and 4 the bank, bit 3 takes the register away; it starts in Ultimax mode |
 | 3 | The Final Cartridge III | a freezer: 4 banks of 16 KB; `$dfff` alone: bits 0-1 the bank, bit 4 EXROM, bit 5 GAME, bit 6 the NMI line, bit 7 hides the register; the bank's pages at `$9e00` and `$9f00` in I/O 1 and 2 |
+| 2 | KCS Power | a freezer: 16 KB, 128 bytes of RAM at `$df00`; an access of I/O 1 switches by bit 1 of its address: a read to 8K (set: none), a write to 16K (set: Ultimax) |
+| 50 | Action Replay MK2 | a freezer: 2 banks, the last page at ROML the C64's RAM; 162 accesses of I/O 2 take it away, 65 of I/O 1 bring it back |
+| 35 | Action Replay MK3 | a freezer: 2 banks; `$de00`: bit 0 the bank, bit 3 the cartridge in, bit 2 takes the register away |
+| 30 | Action Replay MK4 | a freezer: 4 banks; `$de00`: bits 0 and 4 the bank, bit 1 GAME high, bit 3 EXROM low, bit 2 takes the register away |
+| 13 | The Final Cartridge | a freezer: 16 KB; any access of I/O 1 takes it away, any of I/O 2 brings it back |
+| 45 | Freeze Frame | a freezer: 8 KB as ROML and as ROMH; a read of `$de00` is 16K mode, of `$df00` no cartridge |
+| 46 | Freeze Machine | a freezer: one or two halves of 16 KB, the other half after each reset; a read of I/O 1 is 16K mode, of I/O 2 no cartridge |
+| 40 | Super Snapshot V4 | a freezer: 2 banks of 16 KB, 8 KB of RAM; `$df00` the mode and the bank, `$df01` the RAM in and out |
+| 42 | Game Killer | a freezer: 8 KB at `$e000` over the C64's own memory; the second write to its I/O takes it away |
+| 47 | Snapshot 64 | a freezer: 4 KB, not there until its button; a write to I/O 2 takes it away |
+| 6 | Expert (its switch at ON) | a freezer: 8 KB of RAM, which the image fills, at `$8000` and `$e000` over the C64's own memory; an access of `$de00` takes it out or brings it in; any NMI brings it in |
 | 36 | Retro Replay (no jumper set) | a freezer: an Action Replay with 8 banks (bit 7 the third bank bit) and 32 KB of RAM in banks; `$de01` has the bank bits and, once, bit 1 (the RAM's bank in the I/O), bit 2 (no freeze) and bit 6 (the page in I/O 1); its flash is read only |
 
 A freezer has a freeze button: `C64.freeze()`. It pulls the NMI line low, and as the CPU takes that NMI, after the
@@ -464,15 +475,17 @@ has the machine from there (its register back, bank 0 but for a Final Cartridge 
 cartridge holds the NMI line low until its own software ends the freeze through its register. The button does nothing
 (`freeze()` is false) with no freezer in the port, when the cartridge is frozen already, and when the NMI line is low
 as it is: a program that locks the NMI out with CIA 2 leaves no edge for the CPU to see. The real Action Replay 5.1
-and 7.5 and Super Snapshot V5 start with their menus here, and the button brings their freezers' menus.
+and 7.5 and Super Snapshot V5 start with their menus here, and the button brings their freezers' menus. Most of the
+older freezers let the NMI line go as soon as the CPU has taken the button's NMI: nothing of theirs ends a freeze,
+the cartridge has the machine until its software switches it away. A Game Killer and an Expert are in Ultimax mode by
+their lines only: the C64's own memory stays where it is under their 8 KB.
 
 Each kind was measured against VICE 3.10 with a test cartridge that reads through a list of bank and mode changes and
 ends with a checksum of what it read (in Mimir Studio's tests, which have a cartridge image writer and start VICE); the
 freeze button too, pressed in VICE with its monitor's `cartfreeze`. Where a freezer's RAM takes a write is as
 measured: an Action Replay's at ROML whenever it is in (the C64's RAM gets the byte too outside Ultimax mode), a Super
 Snapshot's and a Retro Replay's in Ultimax mode only.
-Other kinds (KCS Power, Expert, the older Action Replays, the first Final Cartridge) are refused when the cartridge is
-made.
+Other kinds (Capture, the Final Cartridge Plus, Simons' BASIC and the rest) are refused when the cartridge is made.
 
 ## Use
 
@@ -721,7 +734,7 @@ with an end of `$c3c6`, one past its bytes, 0 entries said used and a slot of te
 `PART2` with LOAD from the tape, once after it and once before it on the T64, with the stand-ins and the ROMs.
 The cartridge tests check the memory map of an 8 KB, a 16 KB and an Ultimax cartridge by the lines and `$01`, and what
 each kind of cartridge does with its banks and lines when its I/O is read or written, as measured in VICE; for the
-five freezers also where their RAM shows and is written, and the freeze button: the NMI taken from the cartridge's ROM
+sixteen freezers also where their RAM shows and is written, and the freeze button: the NMI taken from the cartridge's ROM
 in Ultimax mode after the running instruction, the line held until the cartridge's register ends the freeze.
 
 ## Limits
@@ -749,8 +762,9 @@ in Ultimax mode after the running instruction, the line held until the cartridge
   runs.
 - Of a cartridge, an EasyFlash's and a Retro Replay's flash is read only (a write to it does nothing), a Retro
   Replay has no clock port, and the VIC does not see a cartridge's ROM in Ultimax mode. A read of an Action Replay's
-  register, which on the hardware puts what is on the bus into it, changes nothing. Other freezers (KCS Power, Expert,
-  the older Action Replays) are not there.
+  register, which on the hardware puts what is on the bus into it, changes nothing. An Expert's switch is at ON (PRG
+  and OFF are not there), and VICE never lets the NMI line go after a freeze of an Action Replay MK3 or MK4, where
+  here the write that ends the freeze does. Capture and the Final Cartridge Plus are not there.
 - An intro that waits for something other than the keys it tries stays where it is; `-e` can start the program behind
   it. A trainer menu that shows an answer only in colour, or with fewer than eight characters in a row (a marker that
   moves, a YES), is taken as one that does not react: each key is pressed once there.
