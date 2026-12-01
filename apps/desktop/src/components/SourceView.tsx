@@ -9,6 +9,7 @@ import { templateKey } from './BuildTemplates';
 import type { Changed, NavOptions } from '../lib/types';
 import { LineBody, lineScriptMarks, scriptMarkTip, type ScriptMark } from './Listing';
 import { selCountText, sourceSelCount } from '../lib/selcount';
+import { sourceLineOf, type SourceDebug, type SourceDebugKey } from '../lib/sourcedebug';
 
 type MonacoNs = typeof Monaco;
 
@@ -34,6 +35,8 @@ interface SourceViewProps {
   onLinkMenu?: (a: Addr, x: number, y: number) => void;
   /** the menu that copies the program's bytes start..end (the selected lines') into a script's scratchpad */
   onPadMenu?: (start: Addr, end: Addr, x: number, y: number) => void;
+  /** Mimir's debugger: its line and the breakpoints marked in the code, its keys taken there */
+  debug?: SourceDebug | null;
 }
 
 const isScript = (p: string): p is BuildScript => (BUILD_SCRIPTS as readonly string[]).includes(p);
@@ -60,7 +63,7 @@ function linkAddrAt(R: RenderResult, line: Line | undefined, word: string | null
   return line.k === 'lbl' || ('n' in line && line.n > 0) ? line.a : null;
 }
 
-export function SourceView({ R, A, S, path, setPath, cursor, onNavigate, theme, extraFiles, problems, onCopy, onExport, scripts, onEditScript, template = null, templates = [], cart = false, onUseTemplate, onTemplates, changed, findReq = 0, scriptMarks, onScriptMark, onLinkMenu, onPadMenu }: SourceViewProps) {
+export function SourceView({ R, A, S, path, setPath, cursor, onNavigate, theme, extraFiles, problems, onCopy, onExport, scripts, onEditScript, template = null, templates = [], cart = false, onUseTemplate, onTemplates, changed, findReq = 0, scriptMarks, onScriptMark, onLinkMenu, onPadMenu, debug = null }: SourceViewProps) {
   const host = useRef<HTMLDivElement>(null);
   const monacoRef = useRef<MonacoNs | null>(null);
   const ed = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
@@ -82,6 +85,10 @@ export function SourceView({ R, A, S, path, setPath, cursor, onNavigate, theme, 
   const padRef = useRef(onPadMenu); padRef.current = onPadMenu;
   const markRef = useRef(onScriptMark); markRef.current = onScriptMark;
   const ctxAt = useRef<{ x: number; y: number } | null>(null);
+  const debugRef = useRef(debug); debugRef.current = debug;
+  const dbgDeco = useRef<Monaco.editor.IEditorDecorationsCollection | null>(null);
+  /** set while the debugger is on: its keys are the code's then (F8 steps; else F8 is the breakpoint's key) */
+  const dbgOn = useRef<Monaco.editor.IContextKey<boolean> | null>(null);
   /** places the count of the selected lines' bytes again (the file's lines changed) */
   const placeCountRef = useRef<() => void>(() => { });
   /** the scripts marked after each line of the file shown (by line number) */
@@ -118,6 +125,18 @@ export function SourceView({ R, A, S, path, setPath, cursor, onNavigate, theme, 
         const l = lines && lines[ev.position.lineNumber - 1];
         if (l && l.a != null && (('n' in l && l.n > 0) || l.k === 'lbl')) onNavigateRef.current(l.a, { fromSource: true });
       });
+      // Mimir's debugger in the code (spec 13.2c): its keys as in the listing. They are actions, each this editor's own
+      // (a command's key would be every Monaco editor's: the script editor and the Assembler have F8 too)
+      dbgOn.current = editor.createContextKey<boolean>('mimirSourceDebug', false);
+      const K = monaco.KeyCode, M = monaco.KeyMod;
+      const dbgKeys: [SourceDebugKey, string, number, string | undefined][] = [
+        ['step', 'Debug: Step', K.F8, 'mimirSourceDebug'], ['over', 'Debug: Over', K.F6, 'mimirSourceDebug'], ['out', 'Debug: Out', M.Shift | K.F6, 'mimirSourceDebug'],
+        ['loop', 'Debug: Loop', M.CtrlCmd | K.F6, 'mimirSourceDebug'], ['cont', 'Debug: Continue', M.CtrlCmd | K.Enter, 'mimirSourceDebug'],
+        ['to', 'Debug: Run to this line', M.Alt | K.F8, undefined], ['bp', 'Breakpoint on this line', M.CtrlCmd | K.F8, undefined],
+      ];
+      for (const [k, label, key, when] of dbgKeys) editor.addAction({ id: `mimir.debug-${k}`, label, keybindings: [key], ...(when ? { precondition: when } : {}), run: () => debugRef.current?.onKey(k) });
+      // (not debugging: F8 sets and removes the breakpoint, as in the listing)
+      editor.addAction({ id: 'mimir.debug-bp-f8', label: 'Breakpoint on this line (F8)', keybindings: [K.F8], precondition: '!mimirSourceDebug', run: () => debugRef.current?.onKey('bp') });
       // a right-click's Link to a script (spec 10.3): the name under the pointer, else the line's; the menu opens where
       // the editor's menu was
       editor.onContextMenu(ev => { ctxAt.current = { x: ev.event.posx, y: ev.event.posy }; });
@@ -249,6 +268,28 @@ export function SourceView({ R, A, S, path, setPath, cursor, onNavigate, theme, 
     if (!on || on.a == null || cursor < on.a || cursor >= on.a + Math.max(1, 'n' in on ? on.n : 0)) e.setPosition({ lineNumber: idx + 1, column: 1 });
     e.revealLineInCenterIfOutsideViewport(idx + 1, monaco.editor.ScrollType.Immediate); suppress.current = false;
   }, [state, cursor, cur?.path, R]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Mimir's debugger (spec 13.2c): the breakpoints' lines marked beside the line numbers, the line of the instruction
+  // that runs next (on a breakpoint: in its colour), and outside the program the line it runs for
+  useEffect(() => {
+    const monaco = monacoRef.current, e = ed.current;
+    if (state !== 'ready' || !monaco || !e) return;
+    dbgOn.current?.set(!!debug?.on);
+    if (!dbgDeco.current) dbgDeco.current = e.createDecorationsCollection();
+    const lines = cur && debug ? R.fileLines[cur.path] : undefined;
+    if (!lines || !debug) { dbgDeco.current.clear(); return; }
+    const out: Monaco.editor.IModelDeltaDecoration[] = [];
+    const whole = (i: number) => new monaco.Range(i + 1, 1, i + 1, 1);
+    for (const a of debug.breakpoints) {
+      const i = sourceLineOf(lines, a); if (i < 0) continue;
+      const c = debug.condOf(a);
+      out.push({ range: whole(i), options: { isWholeLine: true, linesDecorationsClassName: 'mon-bp-gut', linesDecorationsTooltip: `Breakpoint${c ? `: Mimir's Debug stops here only ${c}` : ": Mimir's Debug (Ctrl+F5) and a debugger started with Shift+F5 stop here"} (F8 on the line removes it, Ctrl+F8 while Mimir debugs)` } });
+    }
+    const pcAt = debug.pc != null ? sourceLineOf(lines, debug.pc) : -1, callAt = debug.callAt != null ? sourceLineOf(lines, debug.callAt) : -1;
+    if (pcAt >= 0) out.push({ range: whole(pcAt), options: { isWholeLine: true, className: debug.pcBp ? 'scr-pc-line scr-pc-bp' : 'scr-pc-line', linesDecorationsClassName: 'mon-pc-gut', overviewRuler: { color: debug.pcBp ? '#e5484d' : '#7c8cff', position: monaco.editor.OverviewRulerLane.Full } } });
+    if (callAt >= 0 && callAt !== pcAt) out.push({ range: whole(callAt), options: { isWholeLine: true, className: 'scr-call-line', linesDecorationsClassName: 'mon-call-gut' } });
+    dbgDeco.current.set(out);
+  }, [state, debug?.on, debug?.pc, debug?.pcBp, debug?.callAt, debug?.breakpoints, cur?.path, cur?.text, R]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // the scripts at the file's lines (spec 10.3): their name after the line, what each does with it in the hover
   useEffect(() => {

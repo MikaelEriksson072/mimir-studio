@@ -268,6 +268,58 @@ test('the re-assembler\'s debugger: the program stepped in Mimir\'s 6510 beside 
     await expect(listing(page).locator('.bp-tag')).toHaveCount(0);
   });
 
+  await test.step('in the source tab: the debugger\'s line and the breakpoints marked in the .asm, its panel beside the code, its keys in the code', async () => {
+    await page.getByRole('tab', { name: /count\.asm/ }).click();
+    const code = page.locator('.source .mon-host');
+    // (the tab opens at the listing's cursor: the program's code is in view)
+    await expect(code.locator('.view-lines')).toContainText(/ldx\s#\$00/);
+    // Ctrl+F5 from the source tab starts it there: the tab stays, the line of the first instruction is marked
+    await page.keyboard.press('Control+F5');
+    await expect(status).toContainText('$080d');
+    await expect(page.getByRole('tab', { name: /count\.asm/ })).toHaveAttribute('aria-selected', 'true');
+    await expect(bar).toBeVisible();
+    await expect(code.locator('.scr-pc-line')).toHaveCount(1);
+    /** the text of the line the debugger's mark is on (Monaco draws the mark and the text apart: by their place) */
+    const pcText = () => code.evaluate(el => {
+      const mark = el.querySelector<HTMLElement>('.scr-pc-line')?.parentElement;
+      const line = mark && [...el.querySelectorAll<HTMLElement>('.view-line')].find(l => l.style.top === mark.style.top);
+      return (line?.textContent ?? '').replace(/ /g, ' ').trim();
+    });
+    await expect.poll(pcText).toMatch(/^ldx #\$00/);
+    // F8 with the focus outside the code, then in it
+    await page.keyboard.press('F8');
+    await expect(status).toContainText('$080f');
+    await expect.poll(pcText).toMatch(/^jsr sub_081c/);
+    await code.locator('.view-lines').click();
+    await page.keyboard.press('F8');
+    await expect(status).toContainText('$081c');
+    await expect.poll(pcText).toMatch(/^inx/);
+    // Shift+F6 in the code: out of the routine
+    await page.keyboard.press('Shift+F6');
+    await expect(status).toContainText('$0812');
+    await expect.poll(pcText).toMatch(/^cpx #\$03/);
+    await shot(page, 'reasm-2e-source');
+    // Ctrl+F8 in the code sets a breakpoint on the caret's line (the debugger's): its dot beside the line numbers
+    await page.keyboard.press('Control+F8');
+    await expect(toast(page, /^Breakpoint at \$0812/)).toBeVisible();
+    await expect(code.locator('.mon-bp-gut')).toHaveCount(1);
+    await page.keyboard.press('Control+Enter');
+    await expect(panel).toContainText('Stopped at the breakpoint on the instruction at $0812');
+    await expect(code.locator('.scr-pc-line.scr-pc-bp')).toHaveCount(1);
+    await page.keyboard.press('Control+F8');
+    await expect(code.locator('.mon-bp-gut')).toHaveCount(0);
+    await page.keyboard.press('Control+Shift+F5');
+    await expect(panel).toBeHidden();
+    await expect(code.locator('.scr-pc-line')).toHaveCount(0);
+    // not debugging, F8 in the code is the breakpoint's key, as in the listing
+    await code.locator('.view-lines').click();
+    await page.keyboard.press('F8');
+    await expect(code.locator('.mon-bp-gut')).toHaveCount(1);
+    await page.keyboard.press('F8');
+    await expect(code.locator('.mon-bp-gut')).toHaveCount(0);
+    await page.getByRole('tab', { name: 'Listing' }).click();
+  });
+
   await test.step('Debug from here: the run starts at the line right-clicked', async () => {
     await goTo(page, '081c');
     await listing(page).locator('.row.k-ins', { has: page.locator('.adr', { hasText: /^081c$/ }) }).click({ button: 'right' });

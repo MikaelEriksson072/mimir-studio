@@ -2843,8 +2843,12 @@ button.dbg-flag.dbg-flag-set:hover { border-color: var(--accent-hi); }
 .reasm-dbg-breaks td:last-child { text-align: right; padding-right: 0; }
 .break-cond .field { margin-bottom: 8px; }
 /* the Debugger tab of the bottom panel: tabs of its own over what the run left */
-.reasm-dbg-tabs { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.reasm-dbg-tabs > .reasm-dbg-tablist { height: 26px; background: var(--bg); }
+.reasm-dbg-tabs { display: flex; flex-direction: column; min-height: 100%; }
+/* (the panel's body scrolls: its tabs stay at the top, also when the trace goes to its last line) */
+.reasm-dbg-tabs > .reasm-dbg-tablist { height: 26px; background: var(--bg); position: sticky; top: 0; z-index: 2; }
 .reasm-dbg-tabs > .reasm-dbg-tablist .tab { font-size: 11.5px; padding: 0 10px; }
-.reasm-dbg-tabs > .xref, .reasm-dbg-tabs > .scr-pane { flex: 1; min-height: 0; overflow: auto; }
-.reasm-dbg-tabs > .scr-pane { overflow: hidden; }
+/* Mimir's debugger in the source tab: the code beside the panel, a breakpoint's dot, the line it is at and the one it runs for */
+.reasm-dbg-row > .source { min-width: 0; }
+.monaco-editor .mon-bp-gut { width: 9px !important; height: 9px !important; margin: 5px 0 0 2px; border-radius: 50%; background: var(--err); }
+.monaco-editor .mon-pc-gut { background: var(--accent); width: 3px !important; margin-left: 3px; }
+.monaco-editor .mon-call-gut { background: var(--hint); width: 3px !important; margin-left: 3px; }

@@ -65,6 +65,7 @@ import { ActivityBar } from './components/ActivityBar';
 import { StatusBar } from './components/StatusBar';
 import { Sidebar, tapeOpens } from './components/Sidebar';
 import { Listing, type ListingFind, type ScriptMark, type XrefBox } from './components/Listing';
+import { sourceLineOf, type SourceDebugKey } from './lib/sourcedebug';
 import { BreakCondModal, ReasmDebugBar, ReasmDebugSide, ReasmDebugTabs, useReasmDebug, type ReasmDebugTab } from './components/ReasmDebug';
 import { initValue } from './lib/scriptinit';
 import { FindBar } from './components/FindBar';
@@ -318,8 +319,9 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     });
   }, [asmMode]);
   const [scrollReq, setScrollReq] = useState<ScrollReq | null>(null);
-  /** the row the listing and the debugger's panel share */
+  /** the row the listing and the debugger's panel share, and the one the source and it share */
   const dbgRow = useRef<HTMLDivElement | null>(null);
+  const srcRow = useRef<HTMLDivElement | null>(null);
   const [heatMode, setHeatMode] = useState<HeatMode>('type');
   /** the page Settings opens at this time (the Assembler's settings button: Assembler project); none: the one it was last on */
   const [settingsPage, setSettingsPage] = useState<SettingsPage | undefined>();
@@ -2097,6 +2099,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   const breakpointSet = useMemo(() => new Set(project.breakpoints ?? []), [project.breakpoints]);
   /** the names a debugger's values and conditions may use: the program's labels and zero-page variables, the hardware's */
   const scriptsNames = useMemo(() => scriptEnv(project, R, S, A.blocks, A.music).names, [project.files, project.cart, R, A, S.hexCase]); // eslint-disable-line react-hooks/exhaustive-deps
+  const srcPathRef = useRef(srcPath); srcPathRef.current = srcPath;
   /* ---- the debugger in Mimir (spec 13.2c): the program run an instruction at a time beside the listing, as the
      Assembler's Debug runs a program written there; its breakpoints and watches are the project's ---- */
   const dbgLabels = useMemo(() => { const m = new Map<Addr, string>(); for (const [a, l] of R.labels) if (a >= 0 && a < 0x10000) m.set(a, l.name); return m; }, [R]);
@@ -2120,6 +2123,9 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       const b = findBlock(A.blocks, a);
       unfold([...(b && a !== b.start ? [b.start] : []), ...relocsAround(a)]);
       setCursor(a); setSel(null); setScrollReq({ addr: a, center: false, n: Date.now() });
+      // the source tab shows the file the instruction is in (a project of several sources)
+      const here = srcPathRef.current, has = (p: string | null | undefined) => !!p && sourceLineOf(R.fileLines[p], a) >= 0;
+      if (!has(here ?? R.main)) { const f = Object.keys(R.fileLines).find(p => p.endsWith('.asm') && has(p)); if (f) setSrcPath(f); }
     },
   });
   // (another program in the window: the run was the one before's)
@@ -2153,18 +2159,28 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     if (dbgWasOn.current && !reasmDbg.on && runFindings.length) { setDbgTab('run'); setUi({ bottom: 'debug', panelOpen: true }); toast(`The run showed ${runFindings.length} thing${runFindings.length === 1 ? '' : 's'} the listing does not have as code: the Debug run tab lists ${runFindings.length === 1 ? 'it' : 'them'}`, 'info'); }
     dbgWasOn.current = reasmDbg.on;
   }, [reasmDbg.on]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** the debugger is used beside the listing or the source: from another tab, the listing is shown */
+  const showDebugTab = () => { const t = useUi.getState().tab; if (t !== 'listing' && t !== 'source') setUi({ tab: 'listing' }); };
   /** Debug (Ctrl+F5): the program from its start, or from an address (Debug from here) */
   const startDebug = (from: Addr | null = null) => {
     if (reasmDbg.on) { toast('The program is being debugged already: Stop (Ctrl+Shift+F5) first', 'info'); return; }
-    if (useUi.getState().tab !== 'listing') setUi({ tab: 'listing' });
+    showDebugTab();
     void reasmDbg.start(from);
   };
   /** To cursor (Alt+F8): on to the instruction the cursor's line is; not debugging yet, Debug and on to it */
   const debugToCursor = () => {
     const a = debugHere();
     if (a == null) { toast('Run to the cursor goes to an instruction: put the cursor on a line of code', 'warn'); return; }
-    if (!reasmDbg.on && useUi.getState().tab !== 'listing') setUi({ tab: 'listing' });
+    if (!reasmDbg.on) showDebugTab();
     reasmDbg.runTo(a);
+  };
+  /** the debugger's keys pressed in the source tab's code: the commands the listing's keys run */
+  const SRC_KEYS: Record<SourceDebugKey, string> = { step: 'debug-step', over: 'debug-over', out: 'debug-out', loop: 'debug-loop', cont: 'debug-continue', to: 'debug-to', bp: 'breakpoint' };
+  const srcDebug = {
+    on: reasmDbg.on, pc: reasmDbg.pc, pcBp: reasmDbg.atBp, callAt: reasmDbg.site?.at ?? null, breakpoints: breakpointSet,
+    condOf: (a: Addr) => { const c = tidyCond(project.breakConds?.[a]); return c ? condText(c) : null; },
+    // (a moment later: the caret's line is the window's cursor only after the editor's own move is taken)
+    onKey: (k: SourceDebugKey) => setTimeout(() => keyRef.current.commands.find(c => c.id === SRC_KEYS[k])?.run(), 0),
   };
   /** the instruction the cursor's line is (Debug from here), or null */
   const debugHere = (): Addr | null => { const l = cursor != null ? R.lines.find(x => x.k === 'ins' && cursor >= x.a && cursor < x.a + x.n) : undefined; return l ? l.a : null; };
@@ -4936,7 +4952,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       // over a JSR (Shift: out of the routine, Ctrl: the loop to its end) and Ctrl+Enter goes on, in the listing and in
       // Memory and Graphics (which show the machine's memory); Ctrl+F8 is then the breakpoint's key
       if (!k.asm && e.key === 'F5' && ctrl && !e.altKey) { if (!k.modal) run(e.shiftKey ? 'debug-stop' : 'debug'); e.preventDefault(); return; }
-      if (k.dbg && !typing && !k.modal && !k.editing && !e.altKey && (k.tab === 'listing' || k.tab === 'mem' || k.tab === 'gfx')) {
+      if (k.dbg && !typing && !k.modal && !k.editing && !e.altKey && (k.tab === 'listing' || k.tab === 'source' || k.tab === 'mem' || k.tab === 'gfx')) {
         if (e.key === 'F8' && !ctrl && !e.shiftKey) return run('debug-step');
         if (e.key === 'F6') return run(ctrl ? 'debug-loop' : e.shiftKey ? 'debug-out' : 'debug-over');
         if (e.key === 'Enter' && ctrl && !e.shiftKey) return run('debug-continue');
@@ -5145,7 +5161,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       ...(l.k === 'ins' && !project.cart ? [{ label: tidyCond(project.breakConds?.[l.a]) ? `Breakpoint condition… (${condText(tidyCond(project.breakConds?.[l.a])!)})` : 'Breakpoint with a condition…', run: () => openBreakCond(l.a) }] : []),
       ...(l.k === 'ins' && !reasmDbg.on && !project.cart ? [{ label: `Debug from here ($${h4(l.a)})`, run: () => startDebug(l.a) }] : []),
       ...(l.k === 'ins' && reasmDbg.on && !reasmDbg.busy ? [{ label: `Set the PC here ($${h4(l.a)}): this instruction runs next`, run: () => reasmDbg.setReg('pc', l.a) }] : []),
-      ...(l.k === 'ins' && !project.cart ? [{ label: reasmDbg.on ? `Run to here ($${h4(l.a)})` : `Debug and run to here ($${h4(l.a)})`, key: 'Alt+F8', run: () => { if (!reasmDbg.on && useUi.getState().tab !== 'listing') setUi({ tab: 'listing' }); reasmDbg.runTo(l.a); } }] : []),
+      ...(l.k === 'ins' && !project.cart ? [{ label: reasmDbg.on ? `Run to here ($${h4(l.a)})` : `Debug and run to here ($${h4(l.a)})`, key: 'Alt+F8', run: () => { if (!reasmDbg.on) showDebugTab(); reasmDbg.runTo(l.a); } }] : []),
       ...('n' in l && l.n > 0 ? [{ label: project.watches?.includes(l.a) ? `Stop watching $${h4(l.a)}` : `Watch $${h4(l.a)} in the debugger`, key: 'Shift+F8', run: () => toggleWatch(l.a) }] : []),
       // memory whose access stops Mimir's debugger: the selection's bytes, the byte picked or a data line's, and what
       // an instruction's operand names (its own address, not an indexed one's range)
@@ -5596,7 +5612,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         </div>
         <div className="editor">
           <ErrorBoundary>
-            {reasmDbg.on && (tab === 'listing' || tab === 'mem' || tab === 'gfx') && <ReasmDebugBar g={reasmDbg} onToCursor={debugToCursor} findings={runFindings.length} onFindings={() => { setDbgTab('run'); setUi({ bottom: 'debug', panelOpen: true }); }} />}
+            {reasmDbg.on && (tab === 'listing' || tab === 'source' || tab === 'mem' || tab === 'gfx') && <ReasmDebugBar g={reasmDbg} onToCursor={debugToCursor} findings={runFindings.length} onFindings={() => { setDbgTab('run'); setUi({ bottom: 'debug', panelOpen: true }); }} />}
             {asmMode && home && stored.asm && <AssemblerTab key={home.dir} dir={home.dir} name={home.name} info={stored.asm} active={tab === 'asm'} toast={toast} onMenu={(x, y, items) => setMenu({ x, y, items })} onRelease={() => setAsmRelease(true)}
               toolArgs={{ kick: toolchain.kickArgs, tass: toolchain.tassArgs }} onSettings={asmSettings}
               // (an item clicked before the analysis has the program the check drew it from: nothing to go to yet)
@@ -5660,14 +5676,14 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
             <Suspense fallback={<div className="empty">Loading…</div>}>
               {tab === 'drive' && <DriveView A={A} S={S} name={project.files.length === 1 ? project.files[0].name : project.name} theme={theme} onCopy={t => void copyText(t)} onSave={D => void saveDrive(D)}
                 onShow={a => navigate(a, { center: true, listing: true })} findReq={srcFind} />}
-              {tab === 'source' && <SourceView R={R} A={A} S={S} path={srcPath && (R.files[srcPath] != null || extraFiles[srcPath] != null) ? srcPath : R.main ?? `${R.fileNames[0]}.asm`} setPath={setSrcPath} cursor={cursor} onNavigate={(a, o) => navigate(a, o)} theme={theme} extraFiles={extraFiles} problems={kickProblems} onCopy={t => void copyText(t)} onExport={() => void exportProject()}
+              {tab === 'source' && <div className="reasm-dbg-row" ref={srcRow}><SourceView debug={asmMode || project.cart ? null : srcDebug} R={R} A={A} S={S} path={srcPath && (R.files[srcPath] != null || extraFiles[srcPath] != null) ? srcPath : R.main ?? `${R.fileNames[0]}.asm`} setPath={setSrcPath} cursor={cursor} onNavigate={(a, o) => navigate(a, o)} theme={theme} extraFiles={extraFiles} problems={kickProblems} onCopy={t => void copyText(t)} onExport={() => void exportProject()}
                 scripts={project.scripts ?? {}} onEditScript={setScript} template={project.buildTemplate ?? null} templates={tplLibrary} cart={!!project.cart}
                 onUseTemplate={key => { const t = key ? templateOf(key) : null; if (key && !t) return; applyTemplate(t); }} onTemplates={() => openTemplates()} changed={changed} findReq={srcFind} scriptMarks={scriptMarks} onScriptMark={openUserScript} onLinkMenu={(a, x, y) => { const m = linkMenu(a); setMenu({ x, y, items: 'children' in m ? [{ header: m.label }, ...m.children] : [m] }); }}
                 onPadMenu={(s, e, x, y) => {
                   // the bytes as they are, and after them the block the line is in, written as its type is
                   const b = findBlock(A.blocks, s), bm = b ? blockCopyMenu(b.start) : null, m = padCopyMenu(s, e);
                   setMenu({ x, y, items: [...('children' in m ? [{ header: m.label }, ...m.children] : [m]), ...(bm ? [{ sep: true }, bm] satisfies MenuItem[] : [])] });
-                }} />}
+                }} /><ReasmDebugSide g={reasmDbg} names={dbgNames} rowWidth={() => srcRow.current?.offsetWidth ?? 1200} /></div>}
               {tab === 'spec' && <SpecView />}
               {tab === 'guide' && <ScriptGuide wide onClose={closeGuideTab} onSwitch={guideBesideCode} onCopy={(t, what) => void copyText(t, what ? `Copied ${what}` : undefined)}
                 onExample={x => { addTemplateScript(exampleTemplate(x), 'guide'); setUi({ tab: 'scripts' }); }} onSavePdf={kr ? saveScriptGuidePdf : null} />}

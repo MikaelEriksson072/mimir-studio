@@ -5619,6 +5619,17 @@ markören dit och rullar dit när raden är utom synhåll; ett hopfällt block f
 byte (KERNAL, BASIC, ett avbrott) markeras i stället den `JSR` i programmet vars rutin körs, eller instruktionen ett
 avbrott kom före, och panelen säger det (*At CHROUT ($ffd2) in the KERNAL, inside the JSR at …*).
 
+**Källfliken** (.asm) visar samma sak som listningen: raden för instruktionen som körs härnäst är markerad (i
+brytpunktens färg när den stannade på en), brytpunkterna har en röd punkt bredvid radnumren (med villkoret i
+tooltipen), och är körningen utanför programmet markeras raden den körs för. Markören följer med, och består
+projektet av flera källfiler byter fliken till filen instruktionen ligger i. Raden med knappar och panelen visas där
+också, och `Ctrl+F5` från källfliken startar debuggern där i stället för att byta till listningen. Tangenterna
+gäller i koden (`F8`, `F6`, `Shift+F6`, `Ctrl+F6`, `Ctrl+Enter`, `Alt+F8` och `Ctrl+F8` för radens brytpunkt);
+när det inte debuggas sätter `F8` i koden en brytpunkt på radens instruktion, som i listningen. De är Monaco-actions
+med ett eget villkor (`mimirSourceDebug`), inte kommandon: en kommandotangent hade gällt alla Monaco-editorer, och
+skripteditorn och Assemblern har egna `F8`. Källan är fortfarande skrivskyddad; var en instruktion ligger kommer
+ur `RenderResult.fileLines` (`sourceLineOf`).
+
 **Bredvid listningen**: panelen med var körningen är, registren och flaggorna (det sista steget ändrade är markerat),
 watches, stacken med returadresserna utpekade, och de nästa instruktionerna; och C64-skärmen (*C64 screen* i raden
 öppnar och stänger den): hela C64:ans bild som VIC ritar den, och tangenter som skrivs på den går till C64:ans
@@ -5723,7 +5734,7 @@ avbrottsmärke, minne skrivet för hand, överlämningen till kopierad och till 
 var n:te gång, en körning som stannar först när villkoret gäller) och e2e
 `reasm-debug.spec.ts`.
 
-Inte byggt: debuggerns rad i källfliken (.asm), värme i listningen från profilen, och cartridges.
+Inte byggt: värme i listningen från profilen, joystick och band i hela C64:an, och cartridges.
 
 ### 13.3 VICE binary monitor (M3)
 
