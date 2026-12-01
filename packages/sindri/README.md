@@ -430,6 +430,33 @@ checked, the program was the one unpacking the original file twice gives (95-100
 from the snapshot: one taken while a program loads from disk stays in the KERNAL's wait for the drive (60 of 270), and
 trackmos that load their next part while a part runs go wrong (2 of 85 demo snapshots unpacked, 23 in a JAM).
 
+## A cartridge in the expansion port
+
+The C64 can have a cartridge in its expansion port (`src/cart.ts`, `C64.attachCart`). It is for programs that use
+the machine: the unpacker and its CLI take no cartridge image. A cartridge is its ROM in 8 KB banks (ROML, which the
+C64 can show at `$8000`-`$9fff`, and ROMH, at `$a000`-`$bfff` or in Ultimax mode at `$e000`-`$ffff`), the EXROM and
+GAME lines that tell the PLA what to show, and its own logic at the expansion port's I/O (`$de00`-`$dfff`), which
+chooses a bank or changes the lines. The memory map follows the lines and `$01` as the PLA has it: 8K (ROML while
+LORAM and HIRAM are high), 16K (ROMH in BASIC's place while HIRAM is high) and Ultimax (ROMH with the reset vector at
+`$e000`, nothing from `$1000` to `$7fff`: a read gives `$ff` and a write is lost). `C64.reset()` starts the machine
+from its reset vector with the cartridge as it powers on, so the KERNAL's start-up finds a cartridge by `CBM80` at
+`$8004`, and an Ultimax cartridge starts by its own vector.
+
+| type | cartridge | what its I/O does |
+|---|---|---|
+| 0 | plain 8 KB, 16 KB or Ultimax | nothing: the lines stay as the image has them |
+| 5 | Ocean | a write to `$de00` chooses the bank (bits 0-5); ROML and ROMH show the same bank |
+| 7 | Fun Play | a write to `$de00` chooses the bank (bits 3-5 and bit 0: the image numbers its chips by this value), `$86` takes the cartridge away |
+| 8 | Super Games | a write to `$df00` chooses a 16 KB bank (bits 0-1), bit 2 takes the cartridge away, bit 3 locks the register |
+| 15 | C64 Games System (System 3) | a write to `$de00`+n chooses bank n, and so does a read of it |
+| 17 | Dinamic | a read of `$de00`+n chooses bank n |
+| 19 | Magic Desk | a write to `$de00` chooses the bank (bits 0-6), bit 7 takes the cartridge away |
+| 32 | EasyFlash | `$de00` is the bank, `$de02` the mode (EXROM and GAME), 256 bytes of RAM at `$df00`; it starts in Ultimax mode |
+
+Each kind was measured against VICE 3.10 with a test cartridge that reads through a list of bank and mode changes and
+ends with a checksum of what it read (in Mimir Studio's tests, which have a cartridge image writer and start VICE).
+Other kinds (freezers such as Action Replay, Final Cartridge) are refused when the cartridge is made.
+
 ## Use
 
 ```
@@ -619,7 +646,7 @@ saved with it.
 ## API
 
 ```ts
-import { notPacked, unpack } from './src/index.ts';
+import { C64, Cart, notPacked, unpack } from './src/index.ts';
 import { findRoms } from './src/node.ts';
 
 const result = unpack(prg, { roms: findRoms() });
@@ -629,6 +656,11 @@ result.layers;                              // the report per layer
 result.save(2);                             // another layer's PRG
 notPacked(result);                          // one layer that ended settled or at READY, without a BRK (result.brk)
 result.fileUse[a] & FILE_RAN;               // what the run did with the loaded byte at a
+
+// the machine itself, with a cartridge in its port (hw: the .crt file's hardware type; 0: the line is pulled low)
+const c64 = new C64(findRoms());
+c64.attachCart(new Cart({ hw: 19, exrom: 0, game: 1, chips: [{ bank: 0, load: 0x8000, bytes: rom }] }));
+c64.reset();                                // the KERNAL's start-up finds the cartridge
 ```
 
 `fileUse` tells, for every address, what the run did with the loaded file's byte there while it still held what was
@@ -669,6 +701,8 @@ loaded (with the ROMs); and from a 192-byte block of which the header says 12 by
 with a gap nothing wrote has `$00` there and the `$ff` it wrote where the RAM powered on with `$ff`. A T64's tests read a directory
 with an end of `$c3c6`, one past its bytes, 0 entries said used and a slot of text, and run a boot file that loads
 `PART2` with LOAD from the tape, once after it and once before it on the T64, with the stand-ins and the ROMs.
+The cartridge tests check the memory map of an 8 KB, a 16 KB and an Ultimax cartridge by the lines and `$01`, and what
+each kind of cartridge does with its banks and lines when its I/O is read or written, as measured in VICE.
 
 ## Limits
 
@@ -693,6 +727,8 @@ with an end of `$c3c6`, one past its bytes, 0 entries said used and a slot of te
   (Konami, tape) did while Sindri's LOAD from the tape printed none of the KERNAL's messages: READY. landed on row 8
   of the screen, not on row 14 as in VICE, over the boot file's bytes there, which its loader copies to `$7000` and
   runs.
+- Of a cartridge, an EasyFlash's flash is read only (a write to it does nothing), and the VIC does not see a
+  cartridge's ROM in Ultimax mode. Freezers and other cartridges with logic of their own are not there.
 - An intro that waits for something other than the keys it tries stays where it is; `-e` can start the program behind
   it. A trainer menu that shows an answer only in colour, or with fewer than eight characters in a row (a marker that
   moves, a YES), is taken as one that does not react: each key is pressed once there.
