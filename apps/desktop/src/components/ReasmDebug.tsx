@@ -30,6 +30,13 @@ const kr = window.kr;
  *  program's memory only */
 export type ReasmMachineKind = 'c64' | 'memory';
 const KIND_KEY = 'kr.reasmMachine';
+/** the joystick the PC's keys are on the C64's screen (0: none, the keys are the keyboard's only) */
+export type ReasmJoy = 0 | 1 | 2;
+const JOY_KEY = 'kr.reasmJoy';
+/** the PC's keys that are a joystick's switches when one is chosen: the arrow keys (and 8 2 4 6 of the number pad) its
+ *  directions, Right Ctrl and the number pad's 0 its fire button (bit 0 up, 1 down, 2 left, 3 right, 4 fire) */
+const JOY_BITS: Readonly<Record<string, number>> = { ArrowUp: 1, ArrowDown: 2, ArrowLeft: 4, ArrowRight: 8, ControlRight: 16, Numpad8: 1, Numpad2: 2, Numpad4: 4, Numpad6: 8, Numpad0: 16 };
+
 /** Debug stops where the run jumps into code the program wrote (an unpacker's hand-over); off until it is asked for */
 const WRITTEN_KEY = 'kr.reasmStopWritten';
 const readKind = (): ReasmMachineKind => (store.get<string | null>(KIND_KEY, null) === 'memory' ? 'memory' : 'c64');
@@ -51,6 +58,8 @@ interface Debugging {
   watched: Map<Addr, number> | null;
   /** how many times the run was at each breakpoint with its condition holding (a stop or not: every n-th stops) */
   hits: Map<Addr, number>;
+  /** what the whole C64 was given besides the program, in words (the disk in drive 8, the tape in the datasette) */
+  has: string[];
 }
 
 /** What a run has shown so far, for its findings (reasmRunFindings): the program it ran, what ran (the machine's own
@@ -90,6 +99,8 @@ export interface ReasmDebugHost {
   /** memory the run wrote, to be a file of the project (`add`) or a project of its own: its bytes from `start`, the
    *  instruction the run jumped to in it (`entry`), and $01 as it was then (the whole C64; null: not known) */
   onTakeMemory: (m: { start: Addr; bytes: Uint8Array; entry: Addr; port: number | null }, add: boolean) => void;
+  /** the tape mounted (a .tap: it goes into the datasette of the whole C64, PLAY down, wound to pulse `at`); null: none */
+  tape: { tap: Uint8Array; at: number } | null;
   /** the disk mounted (it goes into drive 8 of the whole C64); null: none */
   disk: Uint8Array | null;
   toast: (msg: string, kind?: ToastKind) => void;
@@ -113,6 +124,9 @@ export interface ReasmDebugger {
   setKind: (k: ReasmMachineKind) => void;
   live: ReasmLive | null;
   seen: ReasmSeen | null;
+  /** the joystick the PC's keys are on the C64's screen (the whole C64; kept for the next Debug too) */
+  joy: ReasmJoy;
+  setJoy: (j: ReasmJoy) => void;
   /** the run stops where it jumps into code the program wrote (kept for the next Debug too), and where it stopped
    *  for that: the instruction it jumped to and the one that jumped (null: it did not) */
   stopWritten: boolean;
@@ -153,6 +167,17 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   const [stopWritten, setStopWrittenState] = useState<boolean>(() => store.get<boolean>(WRITTEN_KEY, false) === true);
   const writtenRef = useRef(stopWritten); writtenRef.current = stopWritten;
   const setStopWritten = (on: boolean) => { store.set(WRITTEN_KEY, on); setStopWrittenState(on); };
+  const [joy, setJoyState] = useState<ReasmJoy>(() => { const v = store.get<number>(JOY_KEY, 0); return v === 1 || v === 2 ? v : 0; });
+  const joyRef = useRef(joy); joyRef.current = joy;
+  /** the joystick's switches held now */
+  const joyHeld = useRef(0);
+  const setJoy = (j: ReasmJoy) => {
+    // (the other port's switches are let go)
+    const m = dbgRef.current?.m;
+    if (m instanceof AsmC64) { m.setJoy(1, 0); m.setJoy(2, 0); }
+    joyHeld.current = 0;
+    store.set(JOY_KEY, j); setJoyState(j);
+  };
   const [entered, setEntered] = useState<{ at: Addr; from: Addr } | null>(null);
   const enteredRef = useRef<{ at: Addr; from: Addr } | null>(null);
   /** the run is at an instruction it jumped to in code the program wrote: said, and what is written so far is known
@@ -235,19 +260,24 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     const p = reasmDebugProgram(A, project, { from, labels });
     if ('problem' in p) { toast(p.problem, 'warn'); return; }
     let m: ScriptMachine | AsmC64;
+    const has: string[] = [];
     if (kind === 'c64') {
       starting.current = true;
       try {
         if (roms.current === undefined) roms.current = (await kr?.c64Roms().catch(() => null)) ?? null;
         if (!roms.current) { toast('Debugging in the whole C64 needs the ROMs of VICE: set VICE in Settings → Toolchain, or debug in memory only (the arrow beside Debug)', 'err'); return; }
         // (the disk in drive 8 when the ROMs have the 1541's: a program that loads more finds it there)
-        m = reasmC64(p, { roms: roms.current, disk: disk && roms.current.drive ? disk : null });
+        // (and the tape in the datasette, PLAY down, where the program's file ended on it)
+        const inDrive = disk && roms.current.drive ? disk : null, tape = h.current.tape;
+        m = reasmC64(p, { roms: roms.current, disk: inDrive, tape });
+        if (inDrive) has.push('the disk in drive 8');
+        if (tape) has.push('the tape in the datasette with PLAY down');
         setC64({ open: true });
       } catch (e) { toast(errorText(e), 'err'); return; } finally { starting.current = false; }
     } else {
       try { m = reasmMachine(p, runScreenSize()); } catch (e) { toast(errorText(e), 'err'); return; }
     }
-    const d: Debugging = { m, p, prev: null, watched: null, hits: new Map() };
+    const d: Debugging = { m, p, prev: null, watched: null, hits: new Map(), has };
     setSeen(null);
     setDbg(d); dbgRef.current = d;
     stopped(d);
@@ -377,6 +407,14 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   // the keys typed on the C64's screen go into its keyboard matrix (the PC's held, each where it is on the C64)
   const c64Keys = (e: React.KeyboardEvent, down: boolean) => {
     const m = dbgRef.current?.m;
+    // a joystick's keys first (its fire button is Right Ctrl, which is held with the arrow keys)
+    const port = joyRef.current, bit = port ? JOY_BITS[e.code] : 0;
+    if (m instanceof AsmC64 && port && bit) {
+      e.preventDefault(); e.stopPropagation();
+      joyHeld.current = down ? joyHeld.current | bit : joyHeld.current & ~bit;
+      m.setJoy(port, joyHeld.current);
+      return;
+    }
     if (!(m instanceof AsmC64) || e.ctrlKey && e.code !== 'ControlLeft' && e.code !== 'ControlRight' && !/^Key|^Digit/.test(e.code)) return;
     const k = c64Key(e.code, e.key);
     if (!k) return;
@@ -384,7 +422,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     if (down) heldKeys.current.set(e.code, k); else heldKeys.current.delete(e.code);
     m.setKeys(c64Held([...heldKeys.current].map(([code, key]) => ({ code, key }))));
   };
-  const c64Release = () => { heldKeys.current.clear(); const m = dbgRef.current?.m; if (m instanceof AsmC64) m.setKeys([]); };
+  const c64Release = () => { heldKeys.current.clear(); joyHeld.current = 0; const m = dbgRef.current?.m; if (m instanceof AsmC64) { m.setKeys([]); m.setJoy(1, 0); m.setJoy(2, 0); } };
 
   const condNow = (a: Addr) => {
     const d = dbgRef.current, c = condsOf().get(a);
@@ -395,7 +433,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   const pc = idle ? idle.m.cpu.pc : null;
   const site = idle && !host.has(idle.m.cpu.pc) ? reasmCallSite(idle.p, idle.m) : null;
   return {
-    on: !!dbg, busy, whole: dbg?.m instanceof AsmC64, pc, site, atBp: pc != null && host.breakpoints.has(pc), kind, setKind, live, seen, stopWritten, setStopWritten, entered, takeMemory,
+    on: !!dbg, busy, whole: dbg?.m instanceof AsmC64, pc, site, atBp: pc != null && host.breakpoints.has(pc), kind, setKind, live, seen, joy, setJoy, stopWritten, setStopWritten, entered, takeMemory,
     start, runTo, setReg, poke, condNow, resetProfile, step, over, out, loop, cont, pause, stop, d: dbg, host, c64Keys, c64Release,
   };
 }
@@ -407,7 +445,7 @@ export function ReasmDebugBar({ g, onToCursor, findings, onFindings }: { g: Reas
   if (!d) return null;
   const whole = d.m instanceof AsmC64;
   const how = d.m instanceof AsmC64
-    ? (d.p.start === 'snapshot' ? 'the whole C64, gone on with from the snapshot' : `the whole C64: ${d.m.typed} typed at READY`)
+    ? `${d.p.start === 'snapshot' ? 'the whole C64, gone on with from the snapshot' : `the whole C64: ${d.m.typed} typed at READY`}${d.has.length ? `, ${d.has.join(' and ')}` : ''}`
     : 'Mimir\'s 6510, memory only: no ROMs or I/O';
   return (
     <div className="reasm-dbg-bar" role="group" aria-label="Debugging">
@@ -425,6 +463,10 @@ export function ReasmDebugBar({ g, onToCursor, findings, onFindings }: { g: Reas
       <span className="reasm-dbg-note muted small" role="note"><Icon name="info" size={13} />Debugging in {how}. {g.stopWritten ? 'It stops where it jumps into code the program wrote. ' : ''}A breakpoint is set on the cursor's instruction with <kbd>Ctrl+F8</kbd> or a right-click; the project can be edited as usual, the run keeps the bytes it started with.</span>
       <span className="grow" />
       {findings > 0 && <button className="btn small ghost reasm-dbg-found" onClick={onFindings} title="What ran that the listing does not have as code (data that ran, code the program copied elsewhere or made): the Debug run tab lists it, with what can be done about each">{findings} finding{findings === 1 ? '' : 's'}</button>}
+      {whole && <select className="reasm-dbg-joy" aria-label="Keys on the C64 screen" value={g.joy} onChange={e => g.setJoy(Number(e.target.value) as ReasmJoy)}
+        title="What the PC's keys are when the C64's screen has the focus: its keyboard, or with a joystick the arrow keys (or 8 2 4 6 on the number pad) its directions and Right Ctrl (or 0 on the number pad) its fire button; the other keys stay the keyboard's. Most games read the joystick in port 2">
+        <option value={0}>Keyboard</option><option value={2}>Joystick 2</option><option value={1}>Joystick 1</option>
+      </select>}
       <button className={cx('btn small ghost', c64.open && 'on')} aria-pressed={c64.open} onClick={() => setC64({ open: !c64.open })}
         title={c64.open ? 'Close the C64 screen beside the listing' : 'Open the C64 screen beside the listing: what the program shows while it is debugged'}><Icon name="screen" size={13} />C64 screen</button>
     </div>
@@ -567,7 +609,7 @@ export function ReasmDebugSide({ g, names, rowWidth }: { g: ReasmDebugger; names
         <div className="scr-screen-col" style={{ width: c64.width }}>
           <ScriptScreenPanel screen={m instanceof AsmC64 ? m.text() : m.screen.state()} live extended={c64.extended} zoom={c64.zoom} mag={c64.mag} size={c64.size}
             picture={m instanceof AsmC64 ? pic?.p ?? null : null} frame={pic?.n ?? 0}
-            keys={m instanceof AsmC64 ? { onKey: g.c64Keys, onBlur: g.c64Release, hint: g.busy ? 'Click the screen and type: the keys go to the C64\'s keyboard (Esc is RUN/STOP, Alt is C=, Tab is CTRL).' : `Stopped on raster line ${m.m.vic.line}, cycle ${m.m.vic.lineCycle}: the picture down to that line is this frame's, below it the VIC's registers as they are now. Continue (Ctrl+Enter) runs the C64; click the screen and type for its keyboard.` } : null}
+            keys={m instanceof AsmC64 ? { onKey: g.c64Keys, onBlur: g.c64Release, hint: g.busy ? `Click the screen and type: the keys go to the C64's keyboard (Esc is RUN/STOP, Alt is C=, Tab is CTRL).${g.joy ? ` The arrow keys are the joystick in port ${g.joy}, Right Ctrl its fire button.` : ''}` : `Stopped on raster line ${m.m.vic.line}, cycle ${m.m.vic.lineCycle}: the picture down to that line is this frame's, below it the VIC's registers as they are now. Continue (Ctrl+Enter) runs the C64; click the screen and type for its keyboard.` } : null}
             onExtended={v => setC64({ extended: v })} onZoom={z => setC64({ zoom: z })} onMag={x => setC64({ mag: x })} onSize={sz => setC64({ size: sz })}
             onCopy={t => void navigator.clipboard.writeText(t).then(() => toast('Copied the screen\'s text', 'ok'))} onClose={() => setC64({ open: false })} />
         </div>

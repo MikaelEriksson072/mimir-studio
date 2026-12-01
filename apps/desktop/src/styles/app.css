@@ -2852,3 +2852,5 @@ button.dbg-flag.dbg-flag-set:hover { border-color: var(--accent-hi); }
 .monaco-editor .mon-bp-gut { width: 9px !important; height: 9px !important; margin: 5px 0 0 2px; border-radius: 50%; background: var(--err); }
 .monaco-editor .mon-pc-gut { background: var(--accent); width: 3px !important; margin-left: 3px; }
 .monaco-editor .mon-call-gut { background: var(--hint); width: 3px !important; margin-left: 3px; }
+/* the debugger's row: what the PC's keys are on the C64's screen */
+.reasm-dbg-joy { height: 22px; font-size: 11.5px; padding: 0 4px; border: 1px solid var(--line-2); border-radius: 4px; background: var(--bg); color: var(--fg-2); flex: none; }

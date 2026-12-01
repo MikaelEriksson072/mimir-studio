@@ -441,3 +441,54 @@ describe('where a run\'s time goes, by the listing\'s routines and instructions'
     expect(r.routines[0].own).toBe(false);
   });
 });
+
+describe.skipIf(!roms)('a joystick and a tape in the whole C64', () => {
+  /** reads both joystick ports for ever: port 2 ($dc00) into $c000, port 1 ($dc01) into $c001 */
+  const joy = fromSource('joy.prg', `${STUB}.pc = $080d
+start:  sei
+loop:   lda $dc00
+        and #$1f
+        sta $c000
+        lda $dc01
+        and #$1f
+        sta $c001
+        jmp loop
+`);
+
+  it('the switches held are read low at the CIA: port 2 at $dc00, port 1 at $dc01', () => {
+    const m = reasmC64(ok(programOf([joy])), { roms: roms! });
+    const read = () => { m.runUntil(null, 200); return [m.m.ram[0xc000], m.m.ram[0xc001]]; };
+    expect(read()).toEqual([0x1f, 0x1f]);
+    // up and fire in port 2
+    m.setJoy(2, 1 | 16);
+    expect(read()).toEqual([0x0e, 0x1f]);
+    // right in port 1 too, then all let go
+    m.setJoy(1, 8);
+    expect(read()).toEqual([0x0e, 0x17]);
+    m.setJoy(1, 0); m.setJoy(2, 0);
+    expect(read()).toEqual([0x1f, 0x1f]);
+  });
+
+  it('a tape is in the datasette with PLAY down, wound to where it is to go on, and runs when the program starts the motor', () => {
+    const tap = new Uint8Array(readFileSync(fileURLToPath(new URL('../../../fixtures/tap/loader-start-demo.tap', import.meta.url))));
+    const p = ok(programOf([joy]));
+    const none = reasmC64(p, { roms: roms! });
+    expect(none.tapeAt).toBeNull();
+    // (the cassette's sense line at bit 4 of $01: high with no button down)
+    expect(none.peek(1) & 0x10).toBe(0x10);
+    const m = reasmC64(p, { roms: roms!, tape: { tap, at: 100 } });
+    expect(m.tapeAt).toMatchObject({ pos: 100, motor: false });
+    expect(m.tapeAt!.length).toBeGreaterThan(1000);
+    expect(m.peek(1) & 0x10).toBe(0);
+    // the motor on (bit 5 of $01 low): the tape runs with the C64's time
+    m.poke(1, m.peek(1) & ~0x20);
+    expect(m.tapeAt!.motor).toBe(true);
+    m.runFor(FRAME_CYCLES, null);
+    expect(m.tapeAt!.pos).toBeGreaterThan(100);
+    // and stops with it
+    m.poke(1, m.peek(1) | 0x20);
+    const at = m.tapeAt!.pos;
+    m.runFor(FRAME_CYCLES, null);
+    expect(m.tapeAt).toMatchObject({ pos: at, motor: false });
+  });
+});

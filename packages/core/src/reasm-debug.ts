@@ -110,8 +110,9 @@ export function reasmMachine(p: ReasmDebugProgram, screen: Partial<ScreenSize> =
 
 /** The program in the whole C64 (AsmC64): loaded and started from READY as `p.start` says, stopped before its first
  *  instruction; a snapshot's goes on from its machine. `disk`: the disk in drive 8 (the ROMs must have the 1541's). */
-export function reasmC64(p: ReasmDebugProgram, o: { roms: Roms; disk?: Uint8Array | null }): AsmC64 {
-  const m = new AsmC64(p, { roms: o.roms, disk: o.disk ?? null, also: p.files, port: p.port, io: p.io, resume: p.resume });
+// (`tape`: a .tap in the datasette with PLAY down, wound to `at`: a program that goes on loading from tape finds it)
+export function reasmC64(p: ReasmDebugProgram, o: { roms: Roms; disk?: Uint8Array | null; tape?: { tap: Uint8Array; at?: number } | null }): AsmC64 {
+  const m = new AsmC64(p, { roms: o.roms, disk: o.disk ?? null, tape: o.tape ?? null, also: p.files, port: p.port, io: p.io, resume: p.resume });
   // (from its first instruction: the start from READY ran before this)
   m.cover = new Uint16Array(0x10000);
   m.trace = new RunTrace();

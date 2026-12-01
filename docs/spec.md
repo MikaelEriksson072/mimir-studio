@@ -5619,6 +5619,18 @@ markören dit och rullar dit när raden är utom synhåll; ett hopfällt block f
 byte (KERNAL, BASIC, ett avbrott) markeras i stället den `JSR` i programmet vars rutin körs, eller instruktionen ett
 avbrott kom före, och panelen säger det (*At CHROUT ($ffd2) in the KERNAL, inside the JSR at …*).
 
+**Joystick och band i hela C64:an.** *Keys on the C64 screen* i raden över listningen väljer vad PC:ns tangenter är
+när C64-skärmen har fokus, och valet minns (`kr.reasmJoy`): *Keyboard*, *Joystick 2* eller *Joystick 1*. Med en
+joystick är piltangenterna (eller 8 2 4 6 på sifferdelen) riktningarna och höger `Ctrl` (eller 0 på sifferdelen)
+avfyrningsknappen; övriga tangenter går fortfarande till C64:ans tangentbord. Brytarna läses låga på CIA 1: port 2
+på `$dc00`, port 1 på `$dc01` (`AsmC64.setJoy`). När skärmen tappar fokus släpps de.
+
+Ett monterat band (.tap) sitter i datasetten med PLAY nere när *Debug* startar, och raden säger det. Kommer
+projektets fil från bandet står det där filen slutade, annars vid början. Motorn följer bit 5 i `$01`, så ett
+program som laddar vidare från band (en turbo-laddare) hittar bandet där, och pulserna kommer i C64:ans egen tid. Ett
+T64-arkiv har inga pulser och sätts inte i. Bandet sätts i när programmets första instruktion ska köras, så starten
+från READY är densamma som utan.
+
 **Källfliken** (.asm) visar samma sak som listningen: raden för instruktionen som körs härnäst är markerad (i
 brytpunktens färg när den stannade på en), brytpunkterna har en röd punkt bredvid radnumren (med villkoret i
 tooltipen), och är körningen utanför programmet markeras raden den körs för. Markören följer med, och består
@@ -5734,7 +5746,9 @@ avbrottsmärke, minne skrivet för hand, överlämningen till kopierad och till 
 var n:te gång, en körning som stannar först när villkoret gäller) och e2e
 `reasm-debug.spec.ts`.
 
-Inte byggt: värme i listningen från profilen, joystick och band i hela C64:an, och cartridges.
+Inte byggt: värme i listningen från profilen, och cartridges. Sindris C64 har ingen cartridge i sin minneskarta
+(inga GAME- och EXROM-linjer, ingen ROML/ROMH, inga bankregister på `$de00`), så en cartridge vägras med en förklaring
+och startas i VICE med Build & Run.
 
 ### 13.3 VICE binary monitor (M3)
 

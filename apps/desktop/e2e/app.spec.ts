@@ -10318,8 +10318,11 @@ test('a selection shows how many bytes it takes in, in the right margin beside i
     // and the .fill line: 3 more
     await page.keyboard.press('Shift+End');
     await expect(src).toHaveText('15 bytes ($0f)');
-    const line = (await editor.locator('.view-line', { hasText: 'BasicUpstart2(start)' }).boundingBox())!, c = (await src.boundingBox())!;
-    expect(Math.abs(c.y - line.y)).toBeLessThan(4);
+    // (measured until both are there: the count is placed again as the editor lays itself out, and is hidden a moment)
+    await expect.poll(async () => {
+      const line = await editor.locator('.view-line', { hasText: 'BasicUpstart2(start)' }).boundingBox(), c = await src.boundingBox();
+      return line && c ? Math.abs(c.y - line.y) : 99;
+    }).toBeLessThan(4);
     await page.keyboard.press('ArrowRight');
     await expect(src).toBeHidden();
   });

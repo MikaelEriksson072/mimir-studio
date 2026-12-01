@@ -13,7 +13,7 @@
  * what they do in VICE; the keys pressed go into the keyboard matrix (c64Key says where a key of the PC's keyboard is
  * on the C64's).
  * ===================================================================== */
-import { applyIo, driveWith, readyC64, VIC_BANK_REG, type C64, type Cpu, type MachineState, type Roms, type StartIo } from '@mimir/sindri';
+import { applyIo, Datasette, driveWith, readyC64, tapPulses, VIC_BANK_REG, type C64, type Cpu, type MachineState, type Roms, type StartIo } from '@mimir/sindri';
 import type { Addr } from './types';
 import type { AsmCheck } from './asm-project';
 import type { AssembleResult } from './types';
@@ -43,6 +43,9 @@ export interface AsmC64Options {
   also?: readonly { load: Addr; bytes: Uint8Array }[];
   port?: number | null; io?: StartIo | null;
   resume?: MachineState | null;
+  /** a tape (.tap) for the datasette, PLAY held down, wound to pulse `at` (missing: its start): a program that goes
+   *  on loading from tape finds it there. It is put in as the program is about to run its first instruction. */
+  tape?: { tap: Uint8Array; at?: number } | null;
 }
 
 /** What a run in the whole C64 takes of a program: its PRG, the bytes that are its own, where it starts and how (RUN
@@ -142,6 +145,7 @@ export class AsmC64 {
       m.icount++;
       this.c0 = m.cycles; this.i0 = m.icount; this.at = this.cpu.pc;
       this.w0 = this.wmark = m.icount;
+      this.putTape(o);
       return;
     }
     // a BASIC program's end, where LOAD puts it: RUN keeps its variables after the program
@@ -174,7 +178,26 @@ export class AsmC64 {
     this.raster = new RasterLog(m.cycles, m.vic.line, m.vic.lineCycle);
     this.profile.reset();
     this.w0 = this.wmark = m.icount;
+    this.putTape(o);
   }
+
+  /** the tape into the datasette with PLAY down, wound to where it is to go on (the motor as $01 has it now) */
+  private putTape(o: AsmC64Options): void {
+    if (!o.tape) return;
+    const m = this.m, d = new Datasette(tapPulses(o.tape.tap));
+    d.seek(o.tape.at ?? 0);
+    m.tape = d;
+    d.motor = (m.ddr & m.port & 0x20) === 0;
+  }
+
+  /** the tape in the datasette: the pulse it is at, how many it has, and whether the motor runs; null: none */
+  get tapeAt(): { pos: number; length: number; motor: boolean } | null {
+    const t = this.m.tape;
+    return t ? { pos: t.pos, length: t.length, motor: t.motor } : null;
+  }
+
+  /** a joystick's switches held: bit 0 up, 1 down, 2 left, 3 right, 4 fire; port 2 is the one most games read */
+  setJoy(port: 1 | 2, bits: number): void { if (port === 1) this.m.input.joy1 = bits & 0x1f; else this.m.input.joy2 = bits & 0x1f; }
 
   /** what asked for the IRQ the CPU takes now: the VIC's raster compare, a sprite collision or its light pen, CIA 1 */
   private irqSource(): RasterSource {

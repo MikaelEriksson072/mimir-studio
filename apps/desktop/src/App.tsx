@@ -2107,6 +2107,9 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   const dbgNames = useMemo(() => new Map<Addr, string>([...[...SYM.exact.values()].map(x => [x.addr, x.name] as [Addr, string]), ...dbgLabels]), [dbgLabels]);
   const reasmDbg = useReasmDebug({
     A, project, labels: dbgLabels, nameOf: a => linkName(R, A, a).name, breakpoints: breakpointSet, breakConds: project.breakConds ?? NO_CONDS, names: scriptsNames, onBreakCond: openBreakCond, watches: project.watches ?? NO_WATCHES, accessStops: project.accessStops ?? NO_STOPS, onAccessStop: switchAccessStop, valueOf: t => initValue(t, scriptsNames), disk: disk?.bytes ?? null, toast,
+    // the tape mounted (a .tap, not a T64, which has no pulses) in the datasette: wound to where the program's file
+    // ended on it when the file came from it, else at its start
+    tape: tape && !tape.img.t64 ? { tap: tape.bytes, at: project.files.map(f => tapeOf.current.get(f.id)).find(t => !!t && t.tap === tape.bytes && !t.header)?.file.to ?? 0 } : null,
     // the memory the run wrote, as a file: with the files the project has, or a project of its own that starts where
     // the run jumped to (the debugger stops: the program in the window is another)
     onTakeMemory: (m, add) => {

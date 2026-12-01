@@ -529,3 +529,68 @@ test('a debugger\'s run shows what the listing does not have: data that ran is m
     await expect(listing(page).locator('.row.k-ins', { has: page.locator('.adr', { hasText: /^c108$/ }) })).toContainText('rts');
   });
 });
+
+test('a joystick and a tape in the debugger\'s whole C64: the arrow keys and Right Ctrl are the joystick the program reads, the mounted tape is in the datasette', async ({ app, page, workDir }) => {
+  const vice = 'C:/C64/VICE';
+  const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };
+  test.skip(!process.env.C64_ROMS && !found(), 'needs VICE\'s ROMs');
+  // 10 SYS2061: the joystick in port 2 read for ever into the byte after the code
+  //   080d sei / 080e lda $dc00 / 0811 and #$1f / 0813 sta $0819 / 0816 jmp $080e / 0819 .byte 0
+  const prg = [0x01, 0x08, 0x0b, 0x08, 0x0a, 0x00, 0x9e, 0x32, 0x30, 0x36, 0x31, 0x00, 0x00, 0x00,
+    0x78, 0xad, 0x00, 0xdc, 0x29, 0x1f, 0x8d, 0x19, 0x08, 0x4c, 0x0e, 0x08, 0x00];
+  const file = join(workDir, 'joy.prg');
+  writeFileSync(file, Uint8Array.from(prg));
+  await waitForListing(page);
+  await stubDialogs(app, { open: [file] });
+  await page.keyboard.press('Control+o');
+  await expect(toast(page, 'Loaded joy.prg at $0801')).toBeVisible();
+  await waitForListing(page);
+  const panel = page.getByRole('complementary', { name: 'Debugger' });
+  const bar = page.getByRole('group', { name: 'Debugging' });
+  // the byte it stores what it reads in: watched, so that the panel has its value as the run goes on
+  await goTo(page, '0819');
+  await page.keyboard.press('Shift+F8');
+  await expect(toast(page, /^\$0819 is watched/)).toBeVisible();
+  await page.keyboard.press('Control+F5');
+  await expect(bar).toContainText('the whole C64: RUN typed at READY', { timeout: 30_000 });
+  const watch = panel.getByRole('table', { name: 'Watch' }).locator('tr', { hasText: '$0819' });
+
+  await test.step('Joystick 2: the keys held are the switches the program reads at $dc00', async () => {
+    const keys = bar.getByLabel('Keys on the C64 screen');
+    await expect(keys).toHaveValue('0');
+    await keys.selectOption('2');
+    await page.getByRole('button', { name: /^Continue/ }).click();
+    await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
+    await expect(watch).toContainText('1f');
+    await page.getByRole('region', { name: 'C64 screen' }).getByLabel('The C64: keys typed here go to its keyboard').click();
+    await page.keyboard.down('ArrowUp');
+    await expect(watch).toContainText('1e');
+    await page.keyboard.down('ControlRight');
+    await expect(watch).toContainText('0e');
+    await page.keyboard.up('ArrowUp');
+    await expect(watch).toContainText('0f');
+    await page.keyboard.up('ControlRight');
+    await expect(watch).toContainText('1f');
+    // the keyboard only: the arrow keys are the C64's cursor keys again, and the joystick's switches are open
+    await keys.selectOption('0');
+    await page.getByRole('region', { name: 'C64 screen' }).getByLabel('The C64: keys typed here go to its keyboard').click();
+    await page.keyboard.down('ControlRight');
+    await expect(watch).toContainText('1f');
+    await page.keyboard.up('ControlRight');
+    await shot(page, 'reasm-8-joystick');
+    await page.getByRole('button', { name: 'Pause' }).click();
+    await bar.getByRole('button', { name: 'Stop' }).click();
+    await expect(panel).toBeHidden();
+  });
+
+  await test.step('a tape inserted is in the datasette, PLAY down, when the next Debug starts', async () => {
+    await stubDialogs(app, { open: [join(repoDir, 'fixtures/tap/loader-start-demo.tap')] });
+    await fromFileMenu(page, 'Insert tape image (TAP, T64)…');
+    await expect(toast(page, /^Inserted loader-start-demo\.tap/)).toBeVisible();
+    await page.keyboard.press('Control+F5');
+    await expect(bar).toContainText('the whole C64: RUN typed at READY, the tape in the datasette with PLAY down', { timeout: 30_000 });
+    await expect(pcAdr(page)).toHaveText('080d');
+    await bar.getByRole('button', { name: 'Stop' }).click();
+    await expect(panel).toBeHidden();
+  });
+});
