@@ -3995,8 +3995,9 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
 - **I projektfönstret** är flikarna *Assembler* (först), *Graphics*, *Memory*, *Scripts*, *Git* och *SPEC.md* (och
   *Library*); *Listing*, *Drive code* och den genererade källan finns inte. Assembler-fliken tar fönstret som
   Scripts-fliken gör (sidopanelen, panelen under och inspektorn fälls in och kommer tillbaka på en annan flik) och står
-  öppen bakom de andra flikarna, med sina filer och sin debugger. Titelraden har *Terminal* och *Run* (F5 på vilken flik
-  som helst), inte översikten, Verify, Export eller Editor; *File* monterar en D64 och sätter i en TAP. Kommandopaletten har
+  öppen bakom de andra flikarna, med sina filer och sin debugger. Titelraden har *Terminal*, inte översikten, Verify,
+  Export, Editor eller *Run* (2026-12-01; den fanns där också, en gång för mycket: *Run* står i Assemblerns egen
+  verktygsrad, och F5 kör på vilken flik som helst); *File* monterar en D64 och sätter i en TAP. Kommandopaletten har
   Assemblerns *Run*, *Build* och *Debug* och de kommandon som inte hör till analysen eller listningen. En PRG, en
   snapshot eller en cartridge som öppnas eller släpps tas inte in (det säger ett meddelande); disketter och band
   monteras. Ett skripts ändringar av programmet görs inte, de räknas bara ut som i safe mode, men det skriptet ber om

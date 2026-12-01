@@ -240,7 +240,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   /** an Assembler project: its Assembler tab, Graphics, Memory, Scripts and Git, none of the analysis, the re-assembly
    *  and the listing */
   const asmMode = !!asmProject;
-  const asmBuilding = useAsmLink(s => s.building), asmMain = useAsmLink(s => s.main);
+  const asmMain = useAsmLink(s => s.main);
   // the memory of the program being debugged in the Assembler: Memory and Graphics show it (all of it, loaded or not)
   const asmLive = useAsmLink(s => s.live);
   const liveA = useMemo(() => (asmMode && asmLive ? { ...A, mem: asmLive.mem, owner: ALL_LOADED } : null), [asmMode, asmLive, A]);
@@ -5304,7 +5304,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   return (
     <AssemblerContext.Provider value={asm}>
     <div className={cx('app', drawer && `drawer-${drawer}`, !sidePanel && 'side-closed', inspector === 'auto' && 'insp-auto', scriptsFull && 'scripts-full')} style={{ '--side-w': sizes.side + 'px', '--insp-w': sizes.insp + 'px', '--bottom-h': sizes.bottom + 'px' } as React.CSSProperties}>
-      <TitleBar asm={asmMode ? { tool: asmTool2, building: asmBuilding, onRun: () => asmAsk('run') } : null} asmTool={asmTool} projectName={project.name} home={home?.name ?? null} changed={unsavedChanges} onProject={projectMenu} undoLabel={undoLabel} canRedo={!!future.length} theme={theme} busy={!!buildBusy} snapshot={project.files.some(f => f.vsf)} cartridge={!!project.cart}
+      <TitleBar asm={asmMode} asmTool={asmTool} projectName={project.name} home={home?.name ?? null} changed={unsavedChanges} onProject={projectMenu} undoLabel={undoLabel} canRedo={!!future.length} theme={theme} busy={!!buildBusy} snapshot={project.files.some(f => f.vsf)} cartridge={!!project.cart}
         verifyState={build && !stale ? (build.ok ? 'ok' : 'bad') : null}
         onFile={fileMenu} fileOpen={menu?.owner === 'file'} onUndo={undo} onRedo={redo} onPalette={() => setModal('palette')}
         onVerify={() => void runVerify()} onExport={() => void exportProject()} onBuild={() => void runBuild()} onTerminal={() => void openTerminal()}

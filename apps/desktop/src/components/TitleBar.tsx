@@ -26,9 +26,9 @@ interface TitleBarProps {
   onToggleSide: () => void; onToggleInspector: () => void;
   /** the Analysis overview (14.1b) opened again, as after a load; without files to analyse there is none */
   onOverview: () => void; canOverview: boolean;
-  /** an Assembler project (spec 10.7): no overview, verify, export or external editor, and Run builds its main file with
-   *  KickAss.jar or 64tass (`tool`) and starts it in VICE; null: another project */
-  asm?: { tool: string; building: boolean; onRun: () => void } | null;
+  /** an Assembler project (spec 10.7): no overview, verify, export, external editor or Run here (the Assembler tab has
+   *  its own Run, F5 and Ctrl+Enter); false: another project */
+  asm?: boolean;
 }
 
 export function TitleBar(p: TitleBarProps) {
@@ -51,7 +51,6 @@ export function TitleBar(p: TitleBarProps) {
       <span className="grow" />
       {p.asm ? <div className="tb-group">
         <button className="btn" onClick={p.onTerminal} aria-label="Terminal" title="Open a terminal in the project folder: VICE (x64sc) is on PATH and kickass <file.asm> runs Kick Assembler"><Icon name="prompt" /><span className="hide-narrow hide-mid">Terminal</span></button>
-        <button className="btn primary" onClick={p.asm.onRun} disabled={p.asm.building} title={`Run: build the main file with ${p.asm.tool} and start it in VICE (F5); what is not written yet is written first`}><Icon name="play" /><span className="hide-narrow">{p.asm.building ? 'Building…' : 'Run'}</span></button>
         <button className="icon-btn" onClick={p.onTheme} aria-label="Toggle theme" title="Toggle light/dark theme"><Icon name={p.theme === 'dark' ? 'sun' : 'moon'} /></button>
         <button className="icon-btn" onClick={p.onSettings} aria-label="Settings" title="Settings (Ctrl+,)"><Icon name="sliders" /></button>
         <button className="icon-btn only-narrow" aria-label="Toggle inspector" onClick={p.onToggleInspector}><Icon name="panel" /></button>

@@ -799,7 +799,10 @@ test('an Assembler project in the project window: the program its sources make i
   await expect(tabs.getByRole('tab')).toHaveText(['Assembler', 'Graphics', 'Memory', 'Scripts', 'Git', 'SPEC.md']);
   await expect(page.locator('.titlebar').getByRole('button', { name: /Verify/ })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Analysis overview' })).toHaveCount(0);
-  await expect(page.locator('.titlebar').getByRole('button', { name: /^Run/ })).toBeVisible();
+  // (Run only in the Assembler's own toolbar, not in the title bar too)
+  await expect(page.locator('.titlebar').getByRole('button', { name: /^Run/ })).toHaveCount(0);
+  await expect(page.locator('.titlebar').getByRole('button', { name: 'Terminal' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Run/ })).toHaveCount(1);
 
   // Graphics: the program's bytes, the Explorer with its file and memory map (the Assembler tab folded them in)
   await tabs.getByRole('tab', { name: 'Graphics' }).click();
