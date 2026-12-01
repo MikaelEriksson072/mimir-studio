@@ -190,7 +190,9 @@ test('the re-assembler\'s debugger: the program stepped in Mimir\'s 6510 beside 
     await expect(status).toContainText('$0816');
     await page.keyboard.press('F8');
     await expect(pcAdr(page)).toHaveText('0818');
-    // the Trace tab: the two instructions that ran, with the registers each was about to run with
+    // the Trace tab (under the bottom panel's Debugger tab): the two instructions that ran, with the registers each
+    // was about to run with
+    await page.getByRole('tab', { name: /^Debugger/ }).click();
     const trace = page.getByRole('tab', { name: /^Trace/ });
     await expect(trace.locator('.count')).toHaveText('2');
     await trace.click();
@@ -307,6 +309,13 @@ test('the re-assembler\'s debugger: the program stepped in Mimir\'s 6510 beside 
     await expect.poll(async () => ((await page.getByLabel('Text on the C64 screen').textContent()) ?? '').split('READY.').length - 1, { timeout: 15_000 }).toBe(2);
     await page.getByRole('button', { name: 'Pause' }).click();
     await expect(page.getByRole('button', { name: /^Continue/ })).toBeVisible();
+    // Raster time: at READY the KERNAL's own interrupt comes every frame, with no code of the program in it
+    await page.getByRole('tab', { name: /^Debugger/ }).click();
+    await page.getByRole('tab', { name: /^Raster time/ }).click();
+    const irqs = page.getByRole('table', { name: 'Interrupts' });
+    await expect(irqs.locator('tbody tr')).toHaveCount(1);
+    await expect(irqs).toContainText('the ROM\'s');
+    await expect(page.getByRole('region', { name: 'Raster time' }).getByRole('status')).toContainText('Stopped');
     await shot(page, 'reasm-4-c64-ready');
     await bar.getByRole('button', { name: 'Stop' }).click();
     await expect(toast(page, /^Debugging stopped\. Stopped at \$.* s of the C64's time\)\./)).toBeVisible();
@@ -391,6 +400,19 @@ test('a debugger\'s run shows what the listing does not have: data that ran is m
     await expect(rows.nth(2)).toContainText('$c100–$c108');
     await expect(rows.nth(2)).toContainText('Code the program made');
     await shot(page, 'reasm-6-findings');
+    // Profile: where the time went, by routine and by instruction (an instruction is its address); a click goes there
+    await page.getByRole('tab', { name: /^Profile/ }).click();
+    const profile = page.getByRole('region', { name: 'Profile' });
+    await expect(profile.getByRole('status')).toContainText(/^Stopped · \d+ cycles$/);
+    await expect(profile.getByRole('table', { name: 'Routines' })).toContainText('start');
+    const lines = profile.getByRole('table', { name: 'Lines' });
+    await expect(lines.locator('thead')).toContainText('Instruction');
+    await expect(lines.locator('tr', { hasText: '$0812' })).toContainText('lda');
+    await lines.getByRole('button', { name: '$0812' }).click();
+    await expect(listing(page).locator('.row.cur .adr')).toHaveText('0812');
+    await shot(page, 'reasm-6b-profile');
+    await tab.click();
+    await expect(rows).toHaveCount(3);
   });
 
   await test.step('Mark as code: the listing has the routine again, and the finding is gone', async () => {

@@ -13,7 +13,7 @@ import {
   addReloc, loadAddress, loadRange, moveReloc, relocAt, relocLoadedAt, removeReloc, type Reloc,
   addJunk, junkPlan, removeJunk, type JunkArea,
   removeViewOffset, setViewOffset, shiftText, shownAddress, shownTarget, viewOffsetAt, type ViewOffset,
-  assemblerRequestText, debugRequestText, checkScript, loadScripts, runChangeText, withRunChanges, scriptFits, runResults, setScriptParams, planScriptActions, DiskEdit, diskKindOf, planScriptsRequests, SCRIPTS_RUN_CHAIN, type ScriptsPlan, scriptBlocksData, endedWell, scriptStopAt, type Roms, type ScriptCheck, type ScriptEnv, callScript, cryptScript, cryptStepsText, cryptWhereText, findCryptLoops, type CryptLoop, lineComment, filePad, fileRunPlan, fileRunResults, type ScriptFileResult, asmOfLang, langOf, templateSource, LANG_TITLE, patchLang, OPC, type ScriptTemplate, linkName, SYM, toggleAccessStop, reasmRunFindings, condText, tidyCond, type AccessStop, type BreakCond, type MusicField, musicNames, newId, newScript, padName, scriptPlace, scriptEndText, scriptEnv, scriptName, scriptPatches, withoutScriptPatches, writeScriptRun, type ScriptRun, type ScriptLoaderData, type ScriptExportData, type ScriptExportRequest, applyExportRequest, type ScriptBuildData, type ScriptBuildRequest, buildRequestText, type ScriptSidData, type ScriptSidRequest, sidRequestText, type ScriptLibraryData, type ScriptLibraryRequest, type UserScript,
+  assemblerRequestText, debugRequestText, checkScript, loadScripts, runChangeText, withRunChanges, scriptFits, runResults, setScriptParams, planScriptActions, DiskEdit, diskKindOf, planScriptsRequests, SCRIPTS_RUN_CHAIN, type ScriptsPlan, scriptBlocksData, endedWell, scriptStopAt, type Roms, type ScriptCheck, type ScriptEnv, callScript, cryptScript, cryptStepsText, cryptWhereText, findCryptLoops, type CryptLoop, lineComment, filePad, fileRunPlan, fileRunResults, type ScriptFileResult, asmOfLang, langOf, templateSource, LANG_TITLE, patchLang, OPC, type ScriptTemplate, linkName, SYM, toggleAccessStop, reasmRunFindings, reasmProfile, condText, tidyCond, type AccessStop, type BreakCond, type MusicField, musicNames, newId, newScript, padName, scriptPlace, scriptEndText, scriptEnv, scriptName, scriptPatches, withoutScriptPatches, writeScriptRun, type ScriptRun, type ScriptLoaderData, type ScriptExportData, type ScriptExportRequest, applyExportRequest, type ScriptBuildData, type ScriptBuildRequest, buildRequestText, type ScriptSidData, type ScriptSidRequest, sidRequestText, type ScriptLibraryData, type ScriptLibraryRequest, type UserScript,
   BLOCK_PAD_FORM, blockPad, padText, scriptNames, type BlockPad, type ScriptPad,
   bankFiles, bootBank, builtCartridge, cartBuild, cartridgeFiles, chipAddress, crtBanks, loadedRanges, compareCrt, describeCrt, expectedCartridge, fileOffsetBases, isCrt, openCartridge, parseCrt, SPACE, spaceAddr, spaceOf, spaceRender, spaceView, type Crt,
   type Addr, type AnalysisResult, type Block, type SpriteColors, type DriveCode, type Bookmark, type AsmBookmark, type BuildScript, type ByteMove, type D64File, type PirateSlayerDisk, type PirateSlayerFile, type ParaProtectDisk, type ParaProtectFile, type DiskSpeedDisk, type DiskSpeedFile, type NumberFormat, type Override, type PackingInfo, type PackPrefs, type KickProblem, type ListingLine, type LoadedFile, type FileInput, type Patch, type PatchPlan, type Project, type RenderResult,
@@ -65,7 +65,7 @@ import { ActivityBar } from './components/ActivityBar';
 import { StatusBar } from './components/StatusBar';
 import { Sidebar, tapeOpens } from './components/Sidebar';
 import { Listing, type ListingFind, type ScriptMark, type XrefBox } from './components/Listing';
-import { BreakCondModal, ReasmDebugBar, ReasmDebugSide, ReasmRunPanel, ReasmTracePanel, useReasmDebug } from './components/ReasmDebug';
+import { BreakCondModal, ReasmDebugBar, ReasmDebugSide, ReasmDebugTabs, useReasmDebug, type ReasmDebugTab } from './components/ReasmDebug';
 import { initValue } from './lib/scriptinit';
 import { FindBar } from './components/FindBar';
 import { Inspector } from './components/Inspector';
@@ -2138,10 +2138,19 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   /** what the run showed that the listing does not have (spec 13.2c), as the analysis is now: the Debug run tab */
   const runSeen = reasmDbg.seen;
   const runFindings = useMemo(() => (runSeen && !asmMode ? reasmRunFindings(runSeen.p, runSeen.cover, runSeen.mem, A) : []), [runSeen, A, asmMode]);
+  /** the debugger's tab shown in the bottom panel's Debugger tab */
+  const [dbgTab, setDbgTab] = useState<ReasmDebugTab>('run');
+  /** where the routines of the profile start: the labels the analysis says start one (every label when it says none) */
+  const routineNames = useMemo(() => {
+    const m = new Map<Addr, string>();
+    for (const [a, n] of dbgLabels) if (startsRoutine(A.entryKind.get(a)) || a === A.entry) m.set(a, n);
+    return m.size ? m : dbgLabels;
+  }, [dbgLabels, A]);
+  const runProfile = useMemo(() => (runSeen?.profile && !asmMode ? reasmProfile(runSeen.p, runSeen.profile, routineNames) : null), [runSeen, routineNames, asmMode]);
   // the debugger stopped (or the run ended) with findings: the tab that lists them comes forward
   const dbgWasOn = useRef(false);
   useEffect(() => {
-    if (dbgWasOn.current && !reasmDbg.on && runFindings.length) { setUi({ bottom: 'run', panelOpen: true }); toast(`The run showed ${runFindings.length} thing${runFindings.length === 1 ? '' : 's'} the listing does not have as code: the Debug run tab lists ${runFindings.length === 1 ? 'it' : 'them'}`, 'info'); }
+    if (dbgWasOn.current && !reasmDbg.on && runFindings.length) { setDbgTab('run'); setUi({ bottom: 'debug', panelOpen: true }); toast(`The run showed ${runFindings.length} thing${runFindings.length === 1 ? '' : 's'} the listing does not have as code: the Debug run tab lists ${runFindings.length === 1 ? 'it' : 'them'}`, 'info'); }
     dbgWasOn.current = reasmDbg.on;
   }, [reasmDbg.on]); // eslint-disable-line react-hooks/exhaustive-deps
   /** Debug (Ctrl+F5): the program from its start, or from an address (Debug from here) */
@@ -5320,7 +5329,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     ...packing.flatMap((p, i) => (p ? [{ lvl: 'warn' as const, msg: `${A.files[i].name} ${p.verdict === 'packed' ? 'is packed' : 'may be packed'}${p.signature ? ` (${p.signature})` : ''}: ${p.reasons.join('; ')}. Unpack it (${unpackLabel}) to see the program.`, addr: p.decruncher, cat: 'packing' }] : [])),
   ], [A, R, kickProblems, packing, unpackLabel]);
   // the Spindle script tab is there when the analysis found Spindle's drivers
-  const bottomTabs = BOTTOM_TABS.filter(([k]) => (!asmMode || k === 'messages' || k === 'tape') && (k !== 'run' || !!runSeen) && (k !== 'trace' || !!runSeen?.trace) && (k !== 'spindle' || A.spindle.length > 0 || !!disk?.spindle) && (k !== 'bitfire' || !!disk?.bitfire) && (k !== 'booze' || !!A.booze?.steps.length || !!disk?.booze) && (k !== 'sparkle' || !!disk?.sparkle) && (k !== 'krill' || !!disk?.krill || !!A.krill?.steps.length) && (k !== 'covert' || !!disk?.covert) && (k !== 'dloc' || !!disk?.dloc) && (k !== 'iffl' || !!disk?.iffl) && (k !== 'pirateslayer' || !!disk?.pirateslayer) && (k !== 'paraprotect' || !!disk?.paraprotect) && (k !== 'diskspeed' || !!disk?.diskspeed) && (k !== 'tape' || !!tape));
+  const bottomTabs = BOTTOM_TABS.filter(([k]) => (!asmMode || k === 'messages' || k === 'tape') && (k !== 'debug' || !!runSeen) && (k !== 'spindle' || A.spindle.length > 0 || !!disk?.spindle) && (k !== 'bitfire' || !!disk?.bitfire) && (k !== 'booze' || !!A.booze?.steps.length || !!disk?.booze) && (k !== 'sparkle' || !!disk?.sparkle) && (k !== 'krill' || !!disk?.krill || !!A.krill?.steps.length) && (k !== 'covert' || !!disk?.covert) && (k !== 'dloc' || !!disk?.dloc) && (k !== 'iffl' || !!disk?.iffl) && (k !== 'pirateslayer' || !!disk?.pirateslayer) && (k !== 'paraprotect' || !!disk?.paraprotect) && (k !== 'diskspeed' || !!disk?.diskspeed) && (k !== 'tape' || !!tape));
   const shownBottom = bottomTabs.some(([k]) => k === bottom) ? bottom : asmMode ? 'messages' : 'log';
   /** a tab the mounted disk's own load script fills is marked, and comes in anew (it pulses) with each disk mounted:
    *  the disk's number is in its key */
@@ -5587,7 +5596,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         </div>
         <div className="editor">
           <ErrorBoundary>
-            {reasmDbg.on && (tab === 'listing' || tab === 'mem' || tab === 'gfx') && <ReasmDebugBar g={reasmDbg} onToCursor={debugToCursor} findings={runFindings.length} onFindings={() => setUi({ bottom: 'run', panelOpen: true })} />}
+            {reasmDbg.on && (tab === 'listing' || tab === 'mem' || tab === 'gfx') && <ReasmDebugBar g={reasmDbg} onToCursor={debugToCursor} findings={runFindings.length} onFindings={() => { setDbgTab('run'); setUi({ bottom: 'debug', panelOpen: true }); }} />}
             {asmMode && home && stored.asm && <AssemblerTab key={home.dir} dir={home.dir} name={home.name} info={stored.asm} active={tab === 'asm'} toast={toast} onMenu={(x, y, items) => setMenu({ x, y, items })} onRelease={() => setAsmRelease(true)}
               toolArgs={{ kick: toolchain.kickArgs, tass: toolchain.tassArgs }} onSettings={asmSettings}
               // (an item clicked before the analysis has the program the check drew it from: nothing to go to yet)
@@ -5693,7 +5702,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         {tab !== 'spec' && tab !== 'guide' && panelOpen && <Splitter dir="h" onDrag={d => { const s = useUi.getState().sizes; setUi({ sizes: { ...s, bottom: Math.max(120, Math.min(520, Math.min(s.bottom, bottomRef.current?.offsetHeight ?? s.bottom) - d)) } }); }} />}
         {tab !== 'spec' && tab !== 'guide' && <section ref={bottomRef} className={cx('bottom', !panelOpen && 'collapsed')} aria-label="Panels">
           <div className="tabs small" role="tablist">
-            {bottomTabs.map(([k, l]) => { const n = k === 'log' ? A.log.length : k === 'messages' ? messages.length : k === 'problems' ? problems.length : k === 'irqs' ? A.raster.length : k === 'relocs' ? relocCount : k === 'run' ? runFindings.length : k === 'trace' ? (runSeen?.trace?.length ?? 0) : k === 'spindle' ? A.spindle.length + (disk?.spindle?.jobs.length ?? 0) : k === 'bitfire' ? (disk?.bitfire?.files.length ?? 0) : k === 'booze' ? (A.booze?.steps.filter(s => s.kind === 'load').length ?? 0) + (disk?.booze?.files.length ?? 0) : k === 'sparkle' ? (disk?.sparkle?.bundles.length ?? 0) : k === 'krill' ? (A.krill?.steps.length ?? 0) + (disk?.krill?.files.length ?? 0) : k === 'covert' ? (disk?.covert?.files.length ?? 0) : k === 'dloc' ? (disk?.dloc?.files.length ?? 0) : k === 'iffl' ? (disk?.iffl?.files.reduce((a, f) => a + f.parts.length, 0) ?? 0) : k === 'tape' ? (tape?.img.files.length ?? 0) : null; return (
+            {bottomTabs.map(([k, l]) => { const n = k === 'log' ? A.log.length : k === 'messages' ? messages.length : k === 'problems' ? problems.length : k === 'irqs' ? A.raster.length : k === 'relocs' ? relocCount : k === 'debug' ? runFindings.length : k === 'spindle' ? A.spindle.length + (disk?.spindle?.jobs.length ?? 0) : k === 'bitfire' ? (disk?.bitfire?.files.length ?? 0) : k === 'booze' ? (A.booze?.steps.filter(s => s.kind === 'load').length ?? 0) + (disk?.booze?.files.length ?? 0) : k === 'sparkle' ? (disk?.sparkle?.bundles.length ?? 0) : k === 'krill' ? (A.krill?.steps.length ?? 0) + (disk?.krill?.files.length ?? 0) : k === 'covert' ? (disk?.covert?.files.length ?? 0) : k === 'dloc' ? (disk?.dloc?.files.length ?? 0) : k === 'iffl' ? (disk?.iffl?.files.reduce((a, f) => a + f.parts.length, 0) ?? 0) : k === 'tape' ? (tape?.img.files.length ?? 0) : null; return (
               <button key={disk && diskScriptTab(k) ? `${k}:${diskNo(disk)}` : k} role="tab" aria-selected={shownBottom === k} className={cx('tab', shownBottom === k && 'on', diskScriptTab(k) && 'disk-script')} title={disk && diskScriptTab(k) ? `Read from the mounted disk ${disk.name}` : undefined} onClick={() => setUi({ bottom: k, panelOpen: true })}>{l}{n != null && <span className={cx('count', k === 'problems' && problems.some(p => p.lvl === 'err') && 'bad')}>{n}</span>}</button>); })}
             <span className="grow" />
             <button className="icon-btn panel-toggle" onClick={() => setUi({ panelOpen: !panelOpen })} aria-label={panelOpen ? 'Collapse panel' : 'Expand panel'} title={panelOpen ? 'Collapse panel' : 'Expand panel'}><Icon name="down" size={14} className={panelOpen ? '' : 'flip'} /></button>
@@ -5704,8 +5713,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
             {shownBottom === 'problems' && <ProblemsPanel items={problems} onNavigate={nav} deep={A.deep} on={!!project.settings.deepAnalysis} busy={busy} deepBusy={deepBusy} onDeep={on => update(on ? 'Deep analysis on' : 'Deep analysis off', d => { d.settings.deepAnalysis = on; })} />}
             {shownBottom === 'xrefs' && <XrefPanel A={A} R={R} cursor={cursor} onNavigate={nav} S={S} />}
             {shownBottom === 'irqs' && <RasterPanel A={A} R={R} onNavigate={nav} />}
-            {shownBottom === 'trace' && runSeen?.trace && <ReasmTracePanel trace={runSeen.trace} n={runSeen.n} on={reasmDbg.on} names={dbgNames} inProgram={a => a < A.owner.length && A.owner[a] >= 0} onNavigate={nav} />}
-            {shownBottom === 'run' && <ReasmRunPanel findings={runFindings} on={reasmDbg.on} nameOf={a => linkName(R, A, a).name} onNavigate={nav}
+            {shownBottom === 'debug' && runSeen && <ReasmDebugTabs tab={dbgTab} onTab={setDbgTab} seen={runSeen} findings={runFindings} profile={runProfile} on={reasmDbg.on}
+              names={dbgNames} nameOf={a => linkName(R, A, a).name} inProgram={a => a < A.owner.length && A.owner[a] >= 0} onNavigate={nav} onResetProfile={reasmDbg.resetProfile}
               onMarkCode={f => mark('code', { start: f.start, end: f.end })}
               onRelocate={f => { setRelocDraft({ start: f.from, end: f.from + f.end - f.start, to: f.start, copyAt: null }); setModal('reloc'); }}
               onMemory={a => { setMemGo({ addr: a, n: Date.now() }); setUi({ tab: 'mem' }); }} />}

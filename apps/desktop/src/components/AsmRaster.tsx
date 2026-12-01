@@ -14,6 +14,8 @@ export interface AsmRasterView {
   live: boolean;
   lineOf: (a: Addr) => { file: string; line: number } | null;
   name: (a: Addr) => string | null;
+  /** what a routine's link says it shows (missing: the file and the line, as the Assembler's sources have them) */
+  showText?: (file: string, line: number) => string;
 }
 
 /** the PAL frame's raster lines, and the lines of the screen's 25 rows (the border above and below them) */
@@ -63,7 +65,7 @@ function Row({ r, i, v, onGo }: { r: RasterRoutine; i: number; v: AsmRasterView;
   const who = <><span className="rt-swatch" style={{ background: rasterColour(i) }} /><span className="mono">{n ?? `$${h4(r.addr)}`}</span>{!r.own && <span className="muted small"> the ROM&apos;s</span>}</>;
   return (
     <tr>
-      <td>{at ? <button className="linkish rt-who" onClick={() => onGo(at.file, at.line)} title={`Show ${at.file} line ${at.line}`}>{who}</button> : <span className="rt-who" title={r.own ? undefined : 'No code of the program runs in it: the ROM\'s handler alone (the KERNAL\'s IRQ for CIA 1\'s timer)'}>{who}</span>}</td>
+      <td>{at ? <button className="linkish rt-who" onClick={() => onGo(at.file, at.line)} title={v.showText?.(at.file, at.line) ?? `Show ${at.file} line ${at.line}`}>{who}</button> : <span className="rt-who" title={r.own ? undefined : 'No code of the program runs in it: the ROM\'s handler alone (the KERNAL\'s IRQ for CIA 1\'s timer)'}>{who}</span>}</td>
       <td>{rasterSourceText(r)}</td>
       <td className="mono">{r.lines.slice(0, 4).map(lineText).join(', ')}{r.lines.length > 4 ? ' …' : ''}</td>
       <td className="mono num">{range(r.spanLines)}</td>

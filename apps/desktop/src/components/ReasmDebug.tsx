@@ -11,6 +11,9 @@ import { useEffect, useRef, useState } from 'react';
 import { create } from 'zustand';
 import { compileCond, condStops, condText, disassembleBytes, entersWritten, kindInfo, readyConds, tidyCond, writtenAround, type BreakCond, type CondContext, type ReadyCond, type RunFinding, type RunTrace } from '@mimir/core';
 import { Modal } from './Modal';
+import { profileAddrOf, profileLineOf, type Profile, type ProfileSummary, type RasterSummary } from '@mimir/core';
+import { RasterPane } from './AsmRaster';
+import { ProfilePane } from './AsmProfile';
 import { accessMask, accessOf, accessStops as stopsAccess, nextAccess, AsmC64, asmC64Text, asmEndText, asmLoopAt, asmLoopLeft, asmMachineMemory, c64Held, c64Key, endedWell, FRAME_CYCLES, h2, h4, LINE_CYCLES, PAL_CLOCK, reasmC64, reasmCallSite, reasmDebugProgram, reasmMachine,
   type AccessStop, type Addr, type AnalysisResult, type C64Key, type ReasmDebugProgram, type ReasmDebugProject, type Roms, type ScriptMachine, type VicScreen } from '@mimir/core';
 import type { ToastKind } from '../lib/types';
@@ -54,7 +57,14 @@ interface Debugging {
  *  count, filled as it goes), the machine's memory at its last stop, and the trace of its last instructions (the
  *  machine's own too); `n` tells one stop from the next. It is kept
  *  when the debugger stops, until the next Debug. */
-export interface ReasmSeen { p: ReasmDebugProgram; cover: Uint16Array; mem: Uint8Array; trace: RunTrace | null; n: number }
+export interface ReasmSeen {
+  p: ReasmDebugProgram; cover: Uint16Array; mem: Uint8Array; trace: RunTrace | null; n: number;
+  /** where the time went (the machine's own count, filled as it goes), the C64's time it covers (null: memory only),
+   *  and the raster time of the last frames (the whole C64; null: memory only) */
+  profile: Profile | null; seconds: number | null; raster: RasterSummary | null;
+  /** the run is going on (what is here is as of a moment ago) */
+  running: boolean;
+}
 
 /** the machine's memory for Memory and Graphics, as it is now */
 export interface ReasmLive { mem: Uint8Array; pc: Addr; whole: boolean; running: boolean; n: number }
@@ -114,6 +124,8 @@ export interface ReasmDebugger {
   start: (from?: Addr | null, go?: boolean) => Promise<void>;
   /** run on to the instruction at `a` (not debugging yet: Debug from the start, and on to it) */
   runTo: (a: Addr) => void;
+  /** the profile counts again from where the run is (what ran before is left out) */
+  resetProfile: () => void;
   /** stopped: a register given another value (the PC: the instruction that runs next), and bytes written into memory
    *  from `a` on, as the CPU writes them */
   setReg: (reg: keyof DebugRegs, value: number) => void;
@@ -166,7 +178,11 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   const [seen, setSeen] = useState<ReasmSeen | null>(null);
   const memOf = (d: Debugging) => (d.m instanceof AsmC64 ? d.m.m.ram.slice() : asmMachineMemory(d.m));
   /** what the run has shown as it stands now (each stop, and as it ends) */
-  const see = (d: Debugging, mem = memOf(d)) => { const cover = d.m.cover; if (cover) setSeen(s => ({ p: d.p, cover, mem, trace: d.m.trace, n: (s?.n ?? 0) + 1 })); };
+  const see = (d: Debugging, mem = memOf(d), running = false) => {
+    const cover = d.m.cover; if (!cover) return;
+    const whole = d.m instanceof AsmC64 ? d.m : null, names = h.current.labels;
+    setSeen(s => ({ p: d.p, cover, mem, trace: d.m.trace, n: (s?.n ?? 0) + 1, profile: d.m.profile, seconds: whole ? whole.seconds : null, raster: whole ? whole.rasterTime(a => names.get(a) ?? null) : null, running }));
+  };
   const liveAt = useRef(0);
   const publishLive = (d: Debugging, running: boolean) => {
     const now = performance.now();
@@ -174,7 +190,8 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     liveAt.current = now;
     const whole = d.m instanceof AsmC64, mem = memOf(d);
     setLive(l => ({ mem, pc: d.m.cpu.pc, whole, running, n: (l?.n ?? 0) + 1 }));
-    if (!running) see(d, mem);
+    // (what the run shows, a few times a second while it goes on)
+    see(d, mem, running);
   };
   /** the breakpoints' conditions read into functions (read again when the project's conditions or its names change) */
   const conded = useRef<{ of: Readonly<Record<number, BreakCond>> | null; names: ReadonlyMap<string, number> | null; map: Map<Addr, ReadyCond> }>({ of: null, names: null, map: new Map() });
@@ -331,6 +348,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     const r = writtenAround(a => d.m.wroteAt(a), e.at); if (!r) return;
     h.current.onTakeMemory({ start: r.start, bytes: memOf(d).slice(r.start, r.end), entry: e.at, port: d.m instanceof AsmC64 ? d.m.peek(1) : null }, add);
   };
+  const resetProfile = () => { const d = dbgRef.current; if (!d?.m.profile) return; d.m.profile.reset(); see(d, memOf(d), busyRef.current); };
   const poke = (a: Addr, bytes: readonly number[]) => {
     const d = dbgRef.current; if (!d || busyRef.current || !bytes.length) return;
     before(d);
@@ -378,7 +396,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   const site = idle && !host.has(idle.m.cpu.pc) ? reasmCallSite(idle.p, idle.m) : null;
   return {
     on: !!dbg, busy, whole: dbg?.m instanceof AsmC64, pc, site, atBp: pc != null && host.breakpoints.has(pc), kind, setKind, live, seen, stopWritten, setStopWritten, entered, takeMemory,
-    start, runTo, setReg, poke, condNow, step, over, out, loop, cont, pause, stop, d: dbg, host, c64Keys, c64Release,
+    start, runTo, setReg, poke, condNow, resetProfile, step, over, out, loop, cont, pause, stop, d: dbg, host, c64Keys, c64Release,
   };
 }
 
@@ -679,5 +697,46 @@ export function BreakCondModal({ addr, name, cond, names, onSave, onClose }: {
         <button className="btn primary" disabled={!!error} onClick={go}>Save</button>
       </div>
     </Modal>
+  );
+}
+
+/** the debugger's tabs in the bottom panel */
+export type ReasmDebugTab = 'run' | 'trace' | 'raster' | 'profile';
+
+/**
+ * The Debugger tab of the bottom panel (spec 13.2c): what a debugger's run leaves to read, under tabs of its own. Debug
+ * run: what ran that the listing does not have as code; Trace: the last instructions; Raster time: each interrupt of a
+ * run in the whole C64 on the raster (the Assembler's, spec 10.7); Profile: where the time went, by routine and by
+ * instruction (the Assembler's too). They are as of the run's last stop, a few times a second while it goes on, and
+ * stay until the next Debug.
+ */
+export function ReasmDebugTabs({ tab, onTab, seen, findings, profile, on, names, nameOf, inProgram, onNavigate, onMarkCode, onRelocate, onMemory, onResetProfile }: {
+  tab: ReasmDebugTab; onTab: (t: ReasmDebugTab) => void; seen: ReasmSeen; findings: readonly RunFinding[]; profile: ProfileSummary | null; on: boolean;
+  names: ReadonlyMap<Addr, string>; nameOf: (a: Addr) => string; inProgram: (a: Addr) => boolean; onNavigate: (a: Addr) => void;
+  onMarkCode: (f: RunFinding & { kind: 'code' }) => void; onRelocate: (f: RunFinding & { kind: 'copied' }) => void; onMemory: (a: Addr) => void; onResetProfile: (() => void) | null;
+}) {
+  const tabs: [ReasmDebugTab, string, number | null][] = [['run', 'Debug run', findings.length], ['trace', 'Trace', seen.trace?.length ?? 0], ['raster', 'Raster time', seen.raster ? seen.raster.routines.length : null], ['profile', 'Profile', null]];
+  const shown = tabs.some(([k]) => k === tab) ? tab : 'run';
+  const mem = seen.p.check.mem;
+  const goLine = (_file: string, line: number) => onNavigate(profileAddrOf(line));
+  const showText = (_file: string, line: number) => `Show ${nameOf(profileAddrOf(line))} in the listing`;
+  return (
+    <div className="reasm-dbg-tabs">
+      <div className="tabs small reasm-dbg-tablist" role="tablist" aria-label="The debugger's run">
+        {tabs.map(([k, label, n]) => <button key={k} role="tab" aria-selected={shown === k} className={cx('tab', shown === k && 'on')} onClick={() => onTab(k)}>{label}{n != null && <span className="count">{n}</span>}</button>)}
+      </div>
+      {shown === 'run' && <ReasmRunPanel findings={findings} on={on} nameOf={nameOf} onNavigate={onNavigate} onMarkCode={onMarkCode} onRelocate={onRelocate} onMemory={onMemory} />}
+      {shown === 'trace' && (seen.trace ? <ReasmTracePanel trace={seen.trace} n={seen.n} on={on} names={names} inProgram={inProgram} onNavigate={onNavigate} /> : <div className="empty small">This run kept no trace.</div>)}
+      {shown === 'raster' && (seen.raster
+        ? <RasterPane view={{ summary: seen.raster, live: seen.running, name: a => names.get(a) ?? null, lineOf: a => (inProgram(a) ? { file: nameOf(a), line: profileLineOf(a) } : null), showText }} onGo={goLine} />
+        : <div className="empty small">Raster time is measured in the whole C64: the arrow beside Debug picks what Debug runs in. Each interrupt's routine then shows here with the raster lines and the cycles it takes.</div>)}
+      {shown === 'profile' && (profile
+        ? <ProfilePane heat={null} onHeat={() => { }} onGo={goLine} view={{
+          summary: profile, live: seen.running, seconds: seen.seconds, onReset: on ? onResetProfile : null, lineHead: 'Instruction', showText,
+          lineLabel: (_f, line) => `$${h4(profileAddrOf(line))}`,
+          code: (_f, line) => { const a = profileAddrOf(line); return disassembleBytes([mem[a], mem[(a + 1) & 0xffff], mem[(a + 2) & 0xffff]], a, names)[0]?.text ?? ''; },
+        }} />
+        : <div className="empty small">Nothing was counted in this run.</div>)}
+    </div>
   );
 }

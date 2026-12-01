@@ -63,8 +63,17 @@ export interface ProfileSummary {
   byFile: Map<string, Map<number, ProfileLine>>;
 }
 
+/** what a profile is summed up by: whose line each byte's is, the bytes that are the program's, and its labels (an
+ *  Assembler's check is one; the re-assembler makes one of its listing, reasm-debug.ts) */
+export interface ProfiledProgram {
+  files: AsmCheck['files'];
+  fileOf: AsmCheck['fileOf'];
+  asm: Pick<AsmCheck['asm'], 'written' | 'lines'>;
+  check: Pick<AsmCheck['check'], 'labels'>;
+}
+
 /** The profile `p` of a run of the program `c`, by line and by routine. */
-export function asmProfile(c: Pick<AsmCheck, 'files' | 'fileOf' | 'asm' | 'check'>, p: Profile): ProfileSummary {
+export function asmProfile(c: ProfiledProgram, p: Profile): ProfileSummary {
   const byFile = new Map<string, Map<number, ProfileLine>>();
   const lines: ProfileLine[] = [];
   let own = 0;

@@ -22,6 +22,7 @@ import { SCREEN_C64, type ScreenSize } from './script-screen';
 import { AsmC64, type AsmC64Program } from './asm-c64';
 import { OPC } from './cpu/opcodes';
 import { RunTrace } from './run-trace';
+import { asmProfile, Profile, type ProfileSummary } from './asm-profile';
 import { h4 } from './util/hex';
 
 /** how a debugged program starts: RUN typed at READY (its BASIC line's SYS), SYS and its start typed, or a snapshot's
@@ -103,6 +104,7 @@ export function reasmMachine(p: ReasmDebugProgram, screen: Partial<ScreenSize> =
   if (p.resume) { const c = p.resume.cpu; m.cpu.a = c.a; m.cpu.x = c.x; m.cpu.y = c.y; m.cpu.p = c.p | 0x20; if (p.check.written[0x100 + c.s]) m.cpu.s = c.s; }
   m.cover = new Uint16Array(0x10000);
   m.trace = new RunTrace();
+  m.profile = new Profile();
   return m;
 }
 
@@ -288,4 +290,27 @@ export function writtenAround(wrote: (a: Addr) => boolean, at: Addr, gap = 4): {
   for (let a = at - 1, miss = 0; a >= 0 && miss <= gap; a--) { if (wrote(a)) { start = a; miss = 0; } else miss++; }
   for (let a = at + 1, miss = 0; a < 0x10000 && miss <= gap; a++) { if (wrote(a)) { end = a + 1; miss = 0; } else miss++; }
   return { start, end };
+}
+
+/* ---- where the time goes (spec 13.2c): the Assembler's profile, by the listing's instructions and routines ---- */
+
+/** the name the profile's lines have for their file: the listing has no files, an instruction is its address */
+export const PROFILE_LISTING = 'listing';
+/** an instruction's address as the profile's line number, and back (a line number is 1 or more) */
+export const profileLineOf = (a: Addr): number => a + 1;
+export const profileAddrOf = (line: number): Addr => (line - 1) & 0xffff;
+
+/**
+ * The profile of a debugger's run of the re-assembler's program (the machines' `profile`), summed up as the
+ * Assembler's is (asmProfile): by instruction (a line of the summary is one instruction of the files' bytes, its line
+ * number profileLineOf of its address) and by routine, from one of `routines` (the addresses routines start at, with
+ * their names) to the next. Code that is not the files' own bytes (a ROM, code the program copied or made) is in the
+ * summary's totals only.
+ */
+export function reasmProfile(p: Pick<ReasmDebugProgram, 'check'>, profile: Profile, routines: ReadonlyMap<Addr, string>): ProfileSummary {
+  const { written } = p.check, fileOf = new Uint16Array(0x10000), lines = new Int32Array(0x10000);
+  for (let a = 0; a < 0x10000; a++) if (written[a]) { fileOf[a] = 1; lines[a] = profileLineOf(a); }
+  const labels = new Map<Addr, string>();
+  for (const [a, n] of routines) if (a >= 0 && a < 0x10000 && written[a]) labels.set(a, n);
+  return asmProfile({ files: [PROFILE_LISTING], fileOf, asm: { written, lines }, check: { labels } }, profile);
 }

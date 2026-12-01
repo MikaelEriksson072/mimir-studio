@@ -5631,7 +5631,25 @@ programmet som det laddas igen.
 Projektet kan redigeras som vanligt medan det debuggas (namn, kommentarer, blocktyper, patchar); körningen behåller
 de byte den startade med. Ett annat program i fönstret avslutar den.
 
-**Det körningen visar som listningen inte har** (fliken *Debug run* i bottenpanelen). Maskinerna räknar vad som
+**Fliken *Debugger* i bottenpanelen** samlar det en körning lämnar efter sig under egna flikar: *Debug run*,
+*Trace*, *Raster time* och *Profile*. Den finns från första *Debug* och ligger kvar till nästa. Innehållet är som vid
+körningens senaste stopp, och uppdateras några gånger i sekunden medan den kör.
+
+**Raster time** (hela C64:an) är Assemblerns (10.7): varje avbrott körningen tog, på rastret. En bild av ramen med
+varje rutins rader, och en rad per rutin med vad som bad om avbrottet, raderna det startar på, rasterrader och cykler
+det tar till sitt `RTI`, programmets egna cykler i det, jitter och hur ofta det kommer; därefter varningar. Rutinens
+namn är listningens, och ett klick går dit. Ett avbrott utan någon av programmets kod i sig (KERNAL:s för CIA 1) sägs
+vara ROM:ens. I memory only finns ingen raster.
+
+**Profile** är också Assemblerns: cyklerna räknas per adress medan programmet kör (`Profile`), i hela C64:an med
+de cykler en badline eller en sprites hämtningar höll CPU:n. `reasmProfile` summerar dem per rutin och per
+instruktion. En rutin går från en av listningens etiketter som analysen säger startar en rutin (`startsRoutine`,
+och programmets start) till nästa; säger analysen ingen används alla etiketter. Fliken visar andelen för programmets
+egen kod, KERNAL, BASIC och annan kod, rutinerna med tid, cykler, körda instruktioner och anrop, och de hetaste
+instruktionerna med sin kod. Ett klick går till raden i listningen, *Reset* räknar om från där körningen står. Kod
+som inte är filernas egna byte (också där ett relokerat block körs) räknas som annan kod. Listningen färgas inte.
+
+**Det körningen visar som listningen inte har** (fliken *Debug run*). Maskinerna räknar vad som
 körs (`cover`: opkoden på varje adress en instruktion startade på; i hela C64:an bara det som körs i RAM, och från
 programmets första instruktion). `reasmRunFindings` jämför det med analysen som den är nu:
 
@@ -5669,7 +5687,7 @@ med två knappar: *Add to this project* lägger minnet som en fil bland projekte
 till ett eget projekt som startar där körningen hoppade in. Båda avslutar debuggningen, och filen analyseras från
 hoppets adress. `$01` vid hoppet följer inte med till det nya projektet.
 
-**Spåret** (fliken *Trace* i bottenpanelen). Maskinerna håller de senaste 1024 instruktionerna i en ring
+**Spåret** (fliken *Trace*). Maskinerna håller de senaste 1024 instruktionerna i en ring
 (`RunTrace`): adressen, instruktionens tre byte som de var, och registren som de var när den skulle köras. Fliken
 visar dem med den äldsta först (de senaste 200 tills *Show all* trycks), instruktionen disassemblerad med
 programmets namn, A, X, Y, S och flaggorna, och det instruktionen före ändrade är markerat. I hela C64:an sägs var
@@ -5695,7 +5713,7 @@ skrivning till `$d020` byter kantfärgen från den cykel körningen står på), 
 ändrades för hand markeras som ändrat i panelen, som efter ett steg.
 
 Kärnan: `packages/core/src/reasm-debug.ts` (`reasmDebugProgram`, `reasmMachine`, `reasmC64`, `reasmCallSite`,
-`accessOf`, `accessMask`, `toggleAccessStop`, `reasmRunFindings`, `entersWritten`, `writtenAround`) och
+`accessOf`, `accessMask`, `toggleAccessStop`, `reasmRunFindings`, `entersWritten`, `writtenAround`, `reasmProfile`) och
 `run-trace.ts` (`RunTrace`) och `break-cond.ts` (`compileCond`, `readyConds`, `condStops`);
 `AsmC64` tar för detta fler filer (`also`), `$01` och I/O vid start (`port`, `io`) och en maskin att fortsätta från
 (`resume`). Fönstret: `components/ReasmDebug.tsx` (`useReasmDebug`, raden, panelen). Tester:
@@ -5705,7 +5723,7 @@ avbrottsmärke, minne skrivet för hand, överlämningen till kopierad och till 
 var n:te gång, en körning som stannar först när villkoret gäller) och e2e
 `reasm-debug.spec.ts`.
 
-Inte byggt: debuggerns rad i källfliken (.asm), raster time och profil som i Assemblern, och cartridges.
+Inte byggt: debuggerns rad i källfliken (.asm), värme i listningen från profilen, och cartridges.
 
 ### 13.3 VICE binary monitor (M3)
 

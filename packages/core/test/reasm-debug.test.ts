@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { ACCESS_READ, ACCESS_WRITE, accessMask, accessOf, accessStops, deserializeProject, nextAccess, serializeProject, toggleAccessStop, asmMachineMemory, reasmRunFindings, RunTrace, entersWritten, writtenAround, analyze, asmLoopAt, asmLoopLeft, createProject, openC64File, reasmC64, reasmCallSite, reasmDebugProgram, reasmMachine, FRAME_CYCLES, type FileInput, type ReasmDebugProgram } from '../src';
+import { ACCESS_READ, ACCESS_WRITE, accessMask, accessOf, accessStops, deserializeProject, nextAccess, serializeProject, toggleAccessStop, asmMachineMemory, reasmRunFindings, RunTrace, entersWritten, writtenAround, reasmProfile, profileAddrOf, profileLineOf, PROFILE_LISTING, analyze, asmLoopAt, asmLoopLeft, createProject, openC64File, reasmC64, reasmCallSite, reasmDebugProgram, reasmMachine, FRAME_CYCLES, type FileInput, type ReasmDebugProgram } from '../src';
 import { findC64Roms } from '../src/node';
 import { fromSource } from './helpers/programs';
 
@@ -402,5 +402,42 @@ block:  inc $c201
     m.markWrites();
     expect(m.runUntil(() => entersWritten(m), 100000)).toBe('stopped');
     expect(m.cpu.pc).toBe(0xc100);
+  });
+});
+
+describe('where a run\'s time goes, by the listing\'s routines and instructions', () => {
+  it('in Mimir\'s 6510: the routine called three times, each instruction a line of its own', () => {
+    const p = ok(programOf([COUNT]));
+    const m = reasmMachine(p);
+    expect(m.runUntil(null, 1000)).toBe('ended');
+    const s = reasmProfile(p, m.profile!, new Map([[0x080d, 'start'], [0x081c, 'bump']]));
+    expect(s.total).toBe(m.cycles);
+    // bump: inx 2 + stx 4 + rts 6, three times; the JSRs to it counted
+    const bump = s.routines.find(r => r.name === 'bump')!;
+    expect(bump).toMatchObject({ addr: 0x081c, cycles: 36, runs: 9, calls: 3, file: PROFILE_LISTING, line: profileLineOf(0x081c) });
+    expect(s.routines.map(r => r.name).sort()).toEqual(['bump', 'start']);
+    // an instruction is a line: its number is its address, and back
+    const stx = s.lines.find(l => profileAddrOf(l.line) === 0x081d)!;
+    expect(stx).toMatchObject({ file: PROFILE_LISTING, cycles: 12, runs: 3 });
+    expect(s.lines.every(l => l.file === PROFILE_LISTING && p.check.written[profileAddrOf(l.line)])).toBe(true);
+    // the program's own share and the rest add up
+    expect(s.own + s.kernal + s.basic + s.other).toBe(s.total);
+    // with no routine named, all of it is one, from the first instruction that ran
+    const one = reasmProfile(p, m.profile!, new Map());
+    expect(one.routines).toHaveLength(1);
+    expect(one.routines[0]).toMatchObject({ addr: 0x080d, name: null });
+  });
+
+  it.skipIf(!roms)('in the whole C64: the program\'s share beside the ROMs\', and the raster time of the KERNAL\'s interrupt', () => {
+    const p = ok(programOf([COUNT]));
+    const m = reasmC64(p, { roms: roms! });
+    expect(m.runFor(FRAME_CYCLES * 8, null)).toBe('more');
+    const s = reasmProfile(p, m.profile, new Map([[0x080d, 'start']]));
+    expect(s.own).toBeGreaterThan(0);
+    expect(s.kernal).toBeGreaterThan(s.own);
+    expect(s.routines[0].name).toBe('start');
+    const r = m.rasterTime();
+    expect(r.routines).toHaveLength(1);
+    expect(r.routines[0].own).toBe(false);
   });
 });
