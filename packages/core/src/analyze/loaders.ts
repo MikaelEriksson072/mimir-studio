@@ -193,7 +193,7 @@ const KNOWN: Known[] = [
     // code, the first version's send and receive and its LOAD are on other publishers' disks as well (Firebird's
     // "Software Turbo", Odin's Heartland, Europress' Fun School 4), so those count only with what is Ocean's own: the
     // boot file, the check of the protection's sector and the second version's send and receive
-    id: 'oceandisk', name: "Ocean's disk loader (Ocean/Imagine)",
+    id: 'oceandisk', name: "Ocean's disk loader (Ocean/Imagine)", claims: ['softwareturbo'],
     how: "a fast loader for the disk's own files, behind a copy protection: the boot file LOADER (1 block) loads over the KERNAL's vectors and starts through CHROUT's ($0326) as LOAD prints, then loads the loader file with the KERNAL. That file asks the DOS for sector 22/10 (U1:2,0,22,10), which has a read error on the original: an answer that starts with \"2\" lets the loader store with all of the RAM in ($30), anything else sends it into the stack page at $0150. A file is opened by its name, so that the DOS finds its first sector ($18/$19 in the drive); then the drive code goes to $0600 with M-W, 32 bytes at a time, and is started with M-E. It reads each sector of the file's chain (the DOS finds the header and decodes the GCR bytes it read) and sends all 256 bytes, the link first: a track of 0 ends the file, and the sector byte is then the number of the last byte. The C64 gets two bits at a time on CLK and DATA from code in the stack page, the border flashing, and stores from the file's load address or where LOAD was told. The first version (Mag Max, Top Gun) puts itself in the LOAD vector ($0330; a name that starts with $ goes to the KERNAL) and sends each byte inverted; the second (Rastan, Typhoon, The Untouchables) loads its picture and the game itself, sends each bit pair from a table, and the games keep it for their levels",
     signs: [
       { pat: pat('78 A9 37 85 01 A9 F1 8D 27 03 A9 CA 8D 26 03 A9 00 85 9D 58'), role: 'install', what: "the boot file LOADER: it loads over the KERNAL's vectors and starts through CHROUT's ($0326) as LOAD prints; it puts CHROUT back and loads the loader file with the KERNAL" },
@@ -214,6 +214,31 @@ const KNOWN: Known[] = [
       { pat: pat('86 C3 84 C4 85 93 A0 00 8C A1 02 8C 15 D0 B1 BB C9 24 D0 03 4C A7 F4'), role: 'resident', what: 'its LOAD (the first version; the vector at $0330 points here): a name that starts with $ goes to the KERNAL, any other file is opened, so that the DOS finds its first sector, and loaded by the drive code', weak: true },
       { pat: pat('B9 .. .. 20 DD ED C8 C0 03 D0 F5 A5 05 20 DD ED A5 06 20 DD ED A9 20 20 DD ED'), role: 'install', what: 'sends the drive code: M-W, the address and 32 bytes at a time to $0600-$06ff, through the KERNAL\'s own serial routines ($eddd), then M-E', weak: true },
       { pat: pat('4D 2D 57 4D 2D 45 .. 06'), role: 'command', what: 'the drive commands M-W and M-E as the loader keeps them: the letters of both, then where M-E starts the drive code (M-W\'s address and length come from the loop that sends it)', weak: true },
+    ],
+  },
+  {
+    // The disk turbo that Firebird's two-game disks of 1986 call SOFTWARE TURBO in their menu (Microrhythm and Freak
+    // Factory, Olli & Lissa and Mad Nurse), read from their MENU files, unpacked. Odin's Heartland (1986) has it with
+    // the letters of M-W in a table, behind LOAD's vector and a check of a read error on sector 22/10; Ocean's first
+    // disk loader (Mag Max, Top Gun) is that build with Ocean's own check and boot, so Ocean's takes this one's parts
+    // (claims); Europress' Fun School 4 (1992) has Firebird's build. Who wrote it is not known: it is named by what
+    // Firebird's menu calls it. Electric Dreams' Spindizzy (1986) has Heartland's receive with Firebird's M-W, and
+    // other disks have builds with another handshake (Boing, The Secret Diary of Adrian Mole: CLK, not ATN) but the
+    // same receive, which is the family's own. The drive's start and the M-W loop are in Ocean's second version too,
+    // and the OPEN that finds the file is in loaders made from this one (the Strider crack's): weak here
+    id: 'softwareturbo', name: 'Software Turbo (British disks of 1986-92)',
+    how: "a fast LOAD of one file: the C64 opens the file with the KERNAL, so that the DOS finds its first sector (left in the drive at $18/$19), sends 256 bytes of drive code to $0600 with M-W, 32 bytes at a time through the KERNAL's own serial routines ($eddd), and starts it with M-E at $06d5. The drive code runs a job in the buffer at $0600: it has the DOS find the sector ($f50a), reads the GCR bytes itself, has the DOS decode them ($f8e0) and sends the sector's 256 bytes, then goes on to the sector its link names (a new job when that is on another track); of the last sector it sends only as many bytes as the link counts. A byte goes two bits at a time on CLK and DATA: the C64 pulls ATN, the drive answers by letting DATA go, the C64 lets ATN go and reads $dd00 four times at set times (asl / php / asl / rol / plp / rol), inverts the byte and stores it; the first two bytes of the file are where it loads, unless LOAD was given an address. The screen is off meanwhile, and at the file's end the C64 sends I to the drive. Firebird's two-game disks of 1986 call it SOFTWARE TURBO in their menu, beside NORMAL LOAD, and run it from the screen's pages ($0400-$06ff); Heartland (Odin, 1986) has it behind LOAD's vector, switched on when sector 22/10 gives a read error; Ocean's first disk loader (Mag Max, Top Gun) is that build; Fun School 4 (Europress, 1992) has Firebird's. Who wrote it is not known",
+    signs: [
+      // the drive code, 256 bytes sent to $0600: all of it first, so that it is one part
+      { pat: pat(OCEAN_DRIVE + ' ..'.repeat(0x86 - 36) + ' 85 85 2C 00 18 10 FB A9 10 8D 00 18'), role: 'drivecode', what: "code for the 1541 at $0600: a job that has the DOS find the sector's header ($f50a), reads the GCR bytes itself, has the DOS decode them ($f8e0), sends the sector's 256 bytes, two bits at a time (asl $85 / rol / asl), and goes on to the sector its link names; M-E starts it at $06d5 with the file's first sector, which OPEN left at $18/$19", span: [0, 0xfc] },
+      // the send alone, as a packed menu keeps it
+      { pat: pat('85 85 2C 00 18 10 FB A9 10 8D 00 18 2C 00 18 30 FB A9 00 06 85 2A 0A 06 85 2A 0A 8D 00 18'), role: 'drivecode', what: 'code for the 1541: it sends a byte when the C64 pulls ATN, two bits at a time on CLK and DATA (asl $85 / rol / asl / asl $85 / rol / asl / sta $1800)' },
+      { pat: pat('AD 00 DD 0A 08 0A 26 .. 28 26 .. AD 00 DD 0A 08 0A 26 .. 28 26 ..'), role: 'resident', what: 'receives a byte: reads CLK and DATA four times (lda $dd00 / asl / php / asl / rol / plp / rol) and inverts the byte, the border flashing' },
+      { pat: pat('A6 B9 86 02 A9 60 85 B9 20 C0 FF A5 BA 20 09 ED A5 B9 20 C7 ED 20 13 EE A5 BA 20 C3 FF'), role: 'install', what: "finds the file: it opens it with the KERNAL (secondary address $60), so that the DOS finds its first sector, takes a byte and closes it; the secondary address LOAD was called with is kept in $02 (0: load where LOAD was told)", weak: true },
+      { pat: pat('A9 4D 20 DD ED A9 2D 20 DD ED A9 57 20 DD ED A5 05 20 DD ED A5 06 20 DD ED A9 20 20 DD ED'), role: 'install', what: "sends the drive code: M-W, the address and 32 bytes at a time to $0600-$06ff, through the KERNAL's own serial routines ($eddd)", weak: true },
+      { pat: pat('B9 .. .. 20 DD ED C8 C0 03 D0 F5 A5 05 20 DD ED A5 06 20 DD ED A9 20 20 DD ED'), role: 'install', what: "sends the drive code: M-W from a table, the address and 32 bytes at a time to $0600-$06ff, through the KERNAL's own serial routines ($eddd), then M-E", weak: true },
+      { pat: pat('A9 4D 20 DD ED A9 2D 20 DD ED A9 45 20 DD ED A9 .. 20 DD ED A9 06 20 DD ED 20 FE ED'), role: 'install', what: "starts the drive code: M-E $06d5, through the KERNAL's own serial routines ($eddd)", weak: true },
+      { pat: pat('20 00 C1 A5 18 A6 19 85 0C 86 0D 8D 00 03 8E 01 03 A9 E0 85 03 A5 03 30 FC C9 02 90 F4 C9 7F F0 03 4C 0A E6 4C 9E C1'), role: 'drivecode', what: "code for the 1541, where M-E starts it: the file's first track and sector, which OPEN left at $18/$19, go to the job ($e0 for the buffer at $0600); it runs the job again for each new track and goes back to the DOS at the file's end", weak: true },
     ],
   },
   {
@@ -780,7 +805,9 @@ export function findLoaders(ctx: Ctx, blocks: Block[], copies: readonly RelocCop
     const i = findings.findIndex(x => x.id === id);
     if (i < 0 || !findings.includes(f)) continue;
     const name = BY_ID.get(id)!.name.replace(/ \(.*\)$/, '');
-    f.parts.push(...findings[i].parts.map(p => ({ ...p, what: `${p.what} (the ${name}'s code)` })));
+    // (what the claiming loader has found itself, by its own description of that code, stays as it is)
+    const mine = f.parts.slice();
+    f.parts.push(...findings[i].parts.filter(p => !mine.some(q => q.start < p.end && q.end > p.start)).map(p => ({ ...p, what: `${p.what} (the ${name}'s code)` })));
     f.parts.sort((x, y) => x.start - y.start);
     findings.splice(i, 1);
   }

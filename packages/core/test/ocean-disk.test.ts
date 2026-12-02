@@ -2,7 +2,7 @@
  * it loads, the loader's version, the files the loader loads by name, the sector its copy protection reads and what
  * the image has there, a game's own copy of the loader), and the loader in a file (analyze/loaders.ts): named by its
  * boot, its check and the second version's own routines, its drive code re-assembled at $0600; the first version's
- * drive code and routines alone, which other publishers' disks have too, are not named. The disks are made here
+ * drive code and routines alone, which other publishers' disks have too, are the Software Turbo. The disks are made here
  * (helpers/ocean-disk.ts). */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -118,10 +118,23 @@ describe("Ocean's disk loader in a file", () => {
     expect(ids(found('lay', copy.load, copy.bytes))).toEqual(['oceandisk']);
   });
 
-  it("is not named by the first version's drive code and routines alone: a fast loader that is not one of the known ones", () => {
+  it("is not named by the first version's drive code and routines alone: they are the Software Turbo, whose parts Ocean's takes", () => {
+    // (Firebird's menus, Heartland, Spindizzy: the same drive code and receive with no check and no boot of Ocean's)
     const f = oceanLoaderFile({ version: 1, load: 0xc000, loads: ['GAME'], check: false });
     const l = found('menu', f.load, f.bytes);
-    expect(ids(l)).toEqual(['fastloader?']);
+    expect(ids(l)).toEqual(['softwareturbo']);
+    const drive = l[0].parts.find(p => p.role === 'drivecode')!;
+    expect([drive.start, drive.end]).toEqual([f.drive, f.drive + 0xfc]);
+    expect(drive.what).toMatch(/^code for the 1541 at \$0600: a job that has the DOS find the sector's header/);
+    const A = analyze({ name: 'menu', files: [{ name: 'menu.prg', load: f.load, bytes: f.bytes }] });
+    const D = driveCode(A, DEFAULT_SETTINGS, 'menu.prg')!;
+    expect(D.segments.map(g => g.run)).toContain(0x0600);
+    expect(D.check.ok).toBe(true);
+    // with Ocean's check the same code is Ocean's first version, in Ocean's own words, and no part is there twice
+    const o = found('f', 0x4000, oceanLoaderFile({ version: 1, loads: ['GAME'] }).bytes);
+    expect(ids(o)).toEqual(['oceandisk']);
+    expect(o[0].parts.some(p => /Software Turbo/.test(p.what))).toBe(false);
+    expect(o[0].parts.every((p, i) => i === 0 || p.start >= o[0].parts[i - 1].end)).toBe(true);
   });
 });
 

@@ -4,7 +4,8 @@
  * disk copier and the split freeze loader, by what their code does (written here from the cartridges' ROMs and the files
  * they save, a few instructions each); TurboDisk, SSI's fast loader and Kwik-Load by the code of the files games load
  * (Silent Service's FAST.PRG, Champions of Krynn's FASTL.O and PIC64, Alien's ALI3); US Gold's disk protection, which has the
- * DOS run sector 5/5 by its boot's plain start and by the stage cracks keep (Italy 1990's BOOT, 1943); other disk loaders by drive
+ * DOS run sector 5/5 by its boot's plain start and by the stage cracks keep (Italy 1990's BOOT, 1943); the Software Turbo by
+ * its receive and its drive code's send (the MENU of Firebird's two-game disks, Heartland's A); other disk loaders by drive
  * code, drive commands and a receive loop; tape and KERNAL loading; and the marks in the source. The programs below are
  * those loops (illegal opcodes as .byte), with a BASIC start that reaches them where the loader is called. */
 import { describe, expect, it } from 'vitest';
@@ -1339,6 +1340,71 @@ describe("US Gold's disk protection", () => {
     expect(s).toMatchObject({ id: 'usgold-protection', sure: 'match' });
     expect(s.parts).toEqual([expect.objectContaining({ start: 0x2000, end: 0x200f, role: 'drivecode' })]);
     expect(s.parts[0].what).toMatch(/^code for the 1541 at \$0300: a sector the DOS runs after B-E/);
+  });
+});
+
+/** The Software Turbo's receive of a byte, with the byte in `zp`: Firebird's menus and Fun School 4 have $fa, Heartland,
+ *  Spindizzy and Ocean's first version $a4, the build with a handshake on CLK (Boing, Adrian Mole) $ab. */
+const turboReceive = (zp: string): string => ` jsr receive
+ rts
+receive: sta $d020
+ lda #$0b
+ sta $dd00
+wait: lda $dd00
+ bpl wait
+ lda #$03
+ sta $dd00
+ jsr delay
+${` lda $dd00\n asl\n php\n asl\n rol ${zp}\n plp\n rol ${zp}\n`.repeat(4)} lda ${zp}
+ eor #$ff
+ rts
+delay: nop
+ nop
+ nop
+ rts
+`;
+/** what a packed menu keeps of its drive code: the send of a byte (sta $85 / bit $1800 / bpl / lda #$10 / sta $1800 /
+ *  bit $1800 / bmi, then lda #$00 / asl $85 / rol / asl / asl $85 / rol / asl / sta $1800 four times) */
+const TURBO_SEND = ` rts
+.pc = $2000
+ .byte $85,$85,$2c,$00,$18,$10,$fb,$a9,$10,$8d,$00,$18,$2c,$00,$18,$30,$fb
+${' .byte $a9,$00,$06,$85,$2a,$0a,$06,$85,$2a,$0a,$8d,$00,$18\n'.repeat(4)} .byte $ea,$ea,$ea,$a9,$0f,$8d,$00,$18,$60
+`;
+/** what loaders made from it have too: the M-W of 32 bytes at a time with the letters as immediates, the M-E, the OPEN
+ *  that has the DOS find the file, and where M-E starts the drive code */
+const TURBO_WEAK = [
+  '$a9,$4d,$20,$dd,$ed,$a9,$2d,$20,$dd,$ed,$a9,$57,$20,$dd,$ed,$a5,$05,$20,$dd,$ed,$a5,$06,$20,$dd,$ed,$a9,$20,$20,$dd,$ed',
+  '$a9,$4d,$20,$dd,$ed,$a9,$2d,$20,$dd,$ed,$a9,$45,$20,$dd,$ed,$a9,$d5,$20,$dd,$ed,$a9,$06,$20,$dd,$ed,$20,$fe,$ed',
+  '$a6,$b9,$86,$02,$a9,$60,$85,$b9,$20,$c0,$ff,$a5,$ba,$20,$09,$ed,$a5,$b9,$20,$c7,$ed,$20,$13,$ee,$a5,$ba,$20,$c3,$ff',
+  '$20,$00,$c1,$a5,$18,$a6,$19,$85,$0c,$86,$0d,$8d,$00,$03,$8e,$01,$03,$a9,$e0,$85,$03,$a5,$03,$30,$fc,$c9,$02,$90,$f4,$c9,$7f,$f0,$03,$4c,$0a,$e6,$4c,$9e,$c1',
+];
+
+describe('the Software Turbo', () => {
+  it('is known by its receive of a byte, whatever zero page byte a build keeps it in', () => {
+    for (const zp of ['$fa', '$a4', '$ab']) {
+      const [l, ...more] = loaders(turboReceive(zp));
+      expect(more).toEqual([]);
+      expect(l).toMatchObject({ id: 'softwareturbo', name: 'Software Turbo (British disks of 1986-92)', sure: 'match' });
+      expect(l.how).toMatch(/^a fast LOAD of one file/);
+      expect(l.parts.map(p => [p.role, p.what.split(':')[0]])).toEqual([['resident', 'receives a byte']]);
+    }
+    // two reads of $dd00 with a shift between them are any loader's
+    expect(ids(turboReceive('$fa').replace(/ php\n| plp\n/g, ''))).not.toContain('softwareturbo');
+  });
+
+  it('is known by the send of a byte in its drive code, which a packed menu keeps where it has not the whole of it', () => {
+    const [l, ...more] = loaders(TURBO_SEND);
+    expect(more).toEqual([]);
+    expect(l).toMatchObject({ id: 'softwareturbo', sure: 'match' });
+    expect(l.parts[0]).toMatchObject({ start: 0x2000, role: 'drivecode' });
+    expect(l.parts[0].what).toMatch(/^code for the 1541: it sends a byte when the C64 pulls ATN/);
+  });
+
+  it('is not known by what loaders made from it have too: its M-W, its M-E, its OPEN, the start of its drive code', () => {
+    for (const bytes of TURBO_WEAK) expect(ids(` rts\n.pc = $2000\n .byte ${bytes}\n`)).not.toContain('softwareturbo');
+    // with its receive they are its parts
+    const l = loaders(turboReceive('$fa') + TURBO_WEAK.map((b, i) => `.pc = $${(0x2000 + i * 0x100).toString(16)}\n .byte ${b}\n`).join('')).find(x => x.id === 'softwareturbo')!;
+    expect(l.parts.map(p => p.what.split(':')[0])).toEqual(['receives a byte', 'sends the drive code', 'starts the drive code', 'finds the file', 'code for the 1541, where M-E starts it']);
   });
 });
 
