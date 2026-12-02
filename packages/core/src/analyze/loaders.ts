@@ -279,6 +279,14 @@ const KNOWN: Known[] = [
     ],
   },
   {
+    id: 'melbourne', name: "Melbourne House's tape loader",
+    how: 'tape: Freeload\'s bit reading (an IRQ on the FLAG line, bit 1 of CIA1\'s timer A high byte, the top bit first) into a byte in memory (rol abs), the IRQ a state machine that writes its own branch; a pilot of $80 found bit by bit, then $40, the number of the file asked for, start, end and the data, stored under the ROMs and the I/O, with no sum. Melbourne House\'s Double Dragon (the boot and the game\'s levels), Hi-Tec\'s Poseidon and Augie Doggie',
+    signs: [
+      { pat: pat('AD 05 DC A0 19 8C 0E DC 49 02 4A 4A 2E'), role: 'tape', what: 'reads a bit in its IRQ: bit 1 of CIA1\'s timer A high byte, into the byte in memory (rol)', weak: true },
+      { pat: pat('C9 80 D0 .. A9 .. 8D .. .. 4C .. .. C9 80 F0 .. C9 40 F0'), role: 'tape', what: 'finds the pilot byte $80 bit by bit, takes more of them and then $40, changing its own branch as it goes' },
+    ],
+  },
+  {
     id: 'cyberload', name: 'Cyberload',
     how: 'tape: a pulse on the FLAG line, then whether CIA1\'s timer A, one shot from about 500 cycles, has run out, the top bit first, a pilot of $0f bytes before each sync byte; four stages, each loading the next: the loader in the tape header stores bytes with a bit after each, the code it leaves in the zero page reads the third stage (XOR keys), which reads blocks with an address of their own in an IRQ, and the fourth, in the game too, loads files by name. Thalamus, Activision, Hewson, System 3, Silverbird, Virgin, Elite, Accolade, Microprose … (TapeTool\'s bit reading is the same)',
     signs: [

@@ -325,7 +325,7 @@ fixtures/crt     mimir-demo.crt, a Magic Desk cartridge of 2 banks made from sou
   program loaded up to `$a000` or beyond leaves none: `open15,8,15,"i"` stopped there with ?OUT OF MEMORY. See spec 13.5.
 - **Tape images.** *File → Insert tape image (TAP, T64)…* (or drop a `.tap` or `.t64`) puts a tape in the datasette, beside the disk:
   the Explorer's *Tape* section lists its files (`packages/core/src/c64/tap.ts`: KERNAL, Turbo Tape 64, Freeload, US
-  Gold's, Mega-Save, Burner, Novaload's files and the pages its boot loader reads, Ocean's blocks, Cyberload's four stages, Firebird's first
+  Gold's, Mega-Save, Melbourne House's (Double Dragon), Burner, Novaload's files and the pages its boot loader reads, Ocean's blocks, Cyberload's four stages, Firebird's first
   stage and second loader, TapeTool; and where this side is blank, files of the tape's other side read backwards,
   `backwardsFiles`, marked ◂) and the *Tape* tab everything on it. A file opens with the tape in Sindri's datasette (the
   renderer's `tapeOf` map, as `diskOf` for disks); a KERNAL boot file with code in its header opens with the header as
@@ -434,7 +434,7 @@ fixtures/crt     mimir-demo.crt, a Magic Desk cartridge of 2 banks made from sou
 - **Loaders.** `findLoaders()` (`packages/core/src/analyze/loaders.ts`) names the loader a program uses: Spindle (2 and
   3), Krill's loader, Bitfire, Sparkle, the Covert Bitops loader and DLoC's loader by their own receive loops and install commands (the
   byte patterns come from their sources), the Action Replay's fastload, Warp*25, tape backups and turbo tape, Novaload,
-  the big tape publishers' loaders (Freeload, US Gold's, Mega-Save, Cyberload, Interceptor Micros', Mastertronic's, Burner, Ocean's, Firebird's,
+  the big tape publishers' loaders (Freeload, US Gold's, Mega-Save, Melbourne House's, Cyberload, Interceptor Micros', Mastertronic's, Burner, Ocean's, Firebird's,
   Novaload's IRQ version, learned from the code Sindri ran from their tapes), the Super Snapshot's turbo and copiers
   and the split freeze loader by their code (the patterns come from the
   cartridges' ROMs and what they ran and saved in VICE; a `span` sign marks code the ROM keeps for the drive or the stack

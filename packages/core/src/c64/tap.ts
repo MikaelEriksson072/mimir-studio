@@ -21,6 +21,8 @@
  * - Freeload (Ocean's) and US Gold's loader: a pilot byte, a sync byte, [a name,] start, end, the data and their XOR;
  * - Mega-Save (Palace's, Hewson's, Level 9's, Alligata's …): a pilot of $63, the sync bytes $64 … $ff, a byte, a header
  *   of 10 bytes (start, end, …), the data and their XOR;
+ * - the loader of Melbourne House's Double Dragon (and Hi-Tec's Poseidon, Augie Doggie): a pilot of $80, then $40, the
+ *   file's number, start, end and the data, with no sum (melbourneFiles);
  * - Burner (Mastertronic's, Mirrorsoft's, Domark's, PSS' …): the boot file's loader in its tape header (encrypted) has the
  *   pilot byte, the sync byte and the bit order; then start, end and the data, with no sum (burnerFiles);
  * - Novaload (Novagen's, Elite's, Encore's, US Gold's Americana …): the lowest bit first, a pilot of 0 bits, a 1 and $aa;
@@ -106,7 +108,7 @@ export function tapPulses(u8: Uint8Array): TapPulses {
 }
 
 /** `t64`: a file of a T64 tape archive (t64.ts), which holds the files, not the pulses */
-export type TapeFormat = 'cbm' | 'tapetool' | 'turbotape' | 'freeload' | 'usgold' | 'megasave' | 'burner' | 'novaload' | 'ocean' | 'wildload' | 'microload' | 'cyberload' | 'firebird' | 't64';
+export type TapeFormat = 'cbm' | 'tapetool' | 'turbotape' | 'freeload' | 'usgold' | 'megasave' | 'melbourne' | 'burner' | 'novaload' | 'ocean' | 'wildload' | 'microload' | 'cyberload' | 'firebird' | 't64';
 /** CBM: a program (type 3, loads where it was saved), a BASIC program (type 1, relocatable: LOAD puts it at the start
  *  of BASIC), a SEQ file (type 4, its data in type 2 blocks), the end-of-tape marker (type 5), or data without a header */
 export type TapeFileType = 'PRG' | 'BASIC' | 'SEQ' | 'END' | 'DATA';
@@ -796,6 +798,47 @@ function megaSaveFiles(p: TapPulses, bits: Uint8Array, base: number): TapeFile[]
     k = at - 1; reg = 0;
   }
   return out;
+}
+
+/* ---- Melbourne House's loader (Double Dragon) ---- */
+
+/* The loader of Melbourne House's Double Dragon (no name of its own is known here; Hi-Tec's Poseidon and Augie Doggie
+ * have the same code): Freeload's bit reading (an IRQ on the FLAG line, bit 1 of CIA1's timer A high byte, one shot from
+ * $0368: a pulse of more than 360 cycles is a 1), the top bit first, into a byte the IRQ rotates (rol $0343). It finds
+ * the pilot byte $80 bit by bit, takes more of them, then $40, then the number of the file it was asked for (Double
+ * Dragon's boot asks for $09, the game for its levels "0" to "8"; another number sends it back to the pilot), start
+ * and end (exclusive), and the data, stored under the ROMs and the I/O ($01 = $04). There is no sum. Each file is a
+ * stretch of its own, and the IRQ takes the last bit at the next pulse, which is the pause after the stretch: the
+ * timer ran out and stands at its start, a 0. Learned from Double Dragon's boot file ($0326, started through CHROUT's
+ * vector) and checked against the memory it fills in Sindri. */
+
+/** the pilot bytes a file needs here (the tapes have 128 or 253; the loader takes one), and how far from its stretch's
+ *  start the pilot begins and from its end the data ends at most (Augie Doggie's files have 16 bytes after them). With
+ *  no sum, this is what tells a file from another loader's data: 32 bytes of $80 and a $40 are in many a picture, and
+ *  on 38 tapes of the archive a file was read from the middle of a Freeload or Mega-Save file before the stretch's
+ *  ends counted */
+const MH_PILOT = 32;
+const MH_EDGE = 256;
+
+function melbourneFiles(p: TapPulses, bits: Uint8Array, base: number): TapeFile[] {
+  // the pilot, where the stretch starts
+  let k = 0;
+  while (k < MH_EDGE && !(bits[k] && msbByte(bits, k) === 0x80)) k++;
+  if (k >= MH_EDGE) return [];
+  let at = k, n = 0;
+  while (msbByte(bits, at) === 0x80) { at += 8; n++; }
+  if (n < MH_PILOT || msbByte(bits, at) !== 0x40) return [];
+  const head = Array.from({ length: 5 }, (_, i) => msbByte(bits, at + 8 + 8 * i));
+  if (head.includes(-1)) return [];
+  const id = head[0], start = head[1] | (head[2] << 8), stop = head[3] | (head[4] << 8) || 0x10000;
+  const from = at + 48, end = from + (stop - start) * 8, short = end - bits.length;
+  // the data, to where the stretch ends
+  if (stop <= start || -short > MH_EDGE) return [];
+  const data = new Uint8Array(stop - start);
+  // (the bits past the stretch are 0: the pause after it is the last bit, as the loader's timer has it)
+  for (let i = 0; i < data.length && from + 8 * i < bits.length; i++) { let v = 0; for (let b = 0; b < 8; b++) v = (v << 1) | (bits[from + 8 * i + b] ?? 0); data[i] = v; }
+  const errors = short > 7 ? ['the data runs past the end of the turbo stretch'] : short > 1 ? [`the last byte's last ${short} bits are not on the tape (read as 0)`] : [];
+  return [{ format: 'melbourne', name: `file_${hex2(id)}`, type: 'PRG', load: start, end: stop, data, note: `the loader's file number $${hex2(id)}`, at: base + k, offset: p.offsets[base + k] ?? 0, seconds: (p.times[base + k] ?? 0) / TAPE_CLOCK, to: base + Math.min(end, bits.length), errors }];
 }
 
 /* ---- Burner ---- */
@@ -1756,7 +1799,8 @@ export function readTape(u8: Uint8Array): TapeImage {
       // Burner's files and Ocean's take theirs
       const taking = [...burner, ...ocean];
       const notBurner = (f: { at: number; to: number }) => !taking.some(w => w.at < f.to && f.at < w.to);
-      const wm = wildAndMicro(p, bits, r.from).filter(notBurner);
+      // (and Melbourne House's files, a stretch each after a long pilot, theirs)
+      const wm = [...wildAndMicro(p, bits, r.from), ...melbourneFiles(p, bits, r.from)].filter(notBurner);
       const own = (f: { at: number; to: number }) => notBurner(f) && !wm.some(w => w.at < f.to && f.at < w.to);
       found.push(...taking, ...[...turboTapeFiles(p, bits, r.from), ...pilot.files, ...megaSaveFiles(p, bits, r.from), ...novaFiles(p, bits, r.from)].filter(own), ...wm, ...cyberNamedFiles(p, bits, r, (two.short + two.long) / 2).filter(own));
       // Cyberload's first stage in the stretch after its boot file, and the second after it with the keys it holds

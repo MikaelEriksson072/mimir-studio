@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { makePrg, makeTap, notPacked, readTape, replaceTapeFile, tapeBoot, tapeFileName, tapeToolRle, tapeToolScript, tapPulses, unpackLog, unpackPrg, unpackSummary, type TapeFile } from '../src';
 import { findC64Roms } from '../src/node';
 import { fakePack } from './helpers/fake-packer';
-import { blockFile, bootLoader, burnerDemoTape, burnerFile, burnerHeader, demoTape,firebirdChain, firebirdDemoTape, firebirdFile, firebirdPause, loaderStartTape, megaSaveDemoTape, megaSaveFile, novaFile, novaloadDemoTape, novaPages, oceanBlocks, oceanDemoTape, oceanPages, pilotFile, rle, runs, sineTable, tinyFile, tinyLoader, turboTapeFile, TurboWriter, microFile, microloadDemoTape, wildChain, wildloadDemoTape, withTurbo } from './helpers/tapetool-tape';
+import { blockFile, bootLoader, burnerDemoTape, burnerFile, burnerHeader, demoTape,firebirdChain, firebirdDemoTape, firebirdFile, firebirdPause, loaderStartTape, megaSaveDemoTape, megaSaveFile, melbourneDemoTape, melbourneFile, novaFile, novaloadDemoTape, novaPages, oceanBlocks, oceanDemoTape, oceanPages, pilotFile, rle, runs, sineTable, tinyFile, tinyLoader, turboTapeFile, TurboWriter, microFile, microloadDemoTape, wildChain, wildloadDemoTape, withTurbo } from './helpers/tapetool-tape';
 import { cyberBlocks, cyberFirstStage, cyberloadDemoTape, cyberNamedFile, cyberPause, cyberSecondStage, otherSideDemoTape, secondStageCode } from './helpers/cyberload-tape';
 
 const bytes = (n: number, seed = 1) => Uint8Array.from({ length: n }, (_, i) => (i * 31 + seed * 7) & 0xff);
@@ -304,6 +304,91 @@ describe('Freeload and US Gold\'s loader', () => {
     const bad = tape(xor ^ 0x10);
     expect(bad.files.map(f => f.name)).toEqual(['A1']);
     expect(bad.unknown).toHaveLength(1);
+  });
+});
+
+describe('Melbourne House\'s loader (Double Dragon)', () => {
+  const PAUSE = [0, 0x20, 0x4e, 0];
+  // (a last byte with its lowest bit 0: the pause after the stretch is that bit)
+  const even = (n: number, seed: number) => { const d = bytes(n, seed); d[n - 1] &= 0xfe; return d; };
+
+  it('reads its files, a stretch each: a pilot of $80, then $40, the file\'s number, start, end and the data', () => {
+    // Double Dragon's pulses: a 0 of 272 cycles, a 1 of 544
+    const w = new TurboWriter(34, 68);
+    melbourneFile(w, { id: 0x09, load: 0x0801, data: even(3000, 2) });
+    w.pulses.push(...PAUSE);
+    melbourneFile(w, { id: 0x30, load: 0x8e00, data: even(2000, 3) });
+    w.pulses.push(...PAUSE);
+    // (the same place as the one before, another number; an end of $0000: to the top of memory)
+    melbourneFile(w, { id: 0x31, load: 0x8e00, data: even(0x7200, 4), pilot: 253 });
+    w.pulses.push(...PAUSE);
+    const img = readTape(withTurbo(makeTap({ files: [] }), w.pulses));
+    expect(img.files.map(f => [f.format, f.name, f.type, f.load, f.end, f.note, f.errors])).toEqual([
+      ['melbourne', 'file_09', 'PRG', 0x0801, 0x0801 + 3000, 'the loader\'s file number $09', []],
+      ['melbourne', 'file_30', 'PRG', 0x8e00, 0x8e00 + 2000, 'the loader\'s file number $30', []],
+      ['melbourne', 'file_31', 'PRG', 0x8e00, 0x10000, 'the loader\'s file number $31', []],
+    ]);
+    expect(img.files[0].data).toEqual(even(3000, 2));
+    expect(img.files[2].data).toEqual(even(0x7200, 4));
+    expect(img.unknown).toEqual([]);
+    expect(tapeFileName(img.files[1])).toBe('file_30.prg');
+    // each file is its stretch: the tape goes on after it
+    expect(img.files[0].to).toBeLessThanOrEqual(img.files[1].at);
+  });
+
+  it('needs a long pilot, as it has no sum; says when the tape ends inside the last byte, or before it', () => {
+    for (const [pilot, n] of [[31, 0], [32, 1]]) {
+      const s = new TurboWriter(34, 68);
+      melbourneFile(s, { id: 1, load: 0x2000, data: even(600, 10), pilot });
+      const img = readTape(withTurbo(makeTap({ files: [] }), s.pulses));
+      expect(img.files).toHaveLength(n);
+      expect(img.unknown).toHaveLength(1 - n);
+    }
+    // a file is its whole stretch: the same pilot, $40 and header in the middle of another loader's data (a picture's
+    // bytes), or with more of the stretch after its data than a few bytes, is no file
+    for (const [before, after] of [[400, 0], [0, 400]]) {
+      const s = new TurboWriter(34, 68);
+      s.bytes(bytes(before, 12));
+      melbourneFile(s, { id: 1, load: 0x2000, data: even(600, 10), cut: 0 });
+      s.bytes(bytes(after, 13));
+      const img = readTape(withTurbo(makeTap({ files: [] }), s.pulses));
+      expect(img.files).toEqual([]);
+      expect(img.unknown).toHaveLength(1);
+    }
+    // 16 bytes after it, as Augie Doggie's files have: a file
+    const a = new TurboWriter(34, 68);
+    melbourneFile(a, { id: 0x41, load: 0x2000, data: bytes(600, 10), cut: 0 });
+    a.bytes([0, 1, 2, 4, 8, 16, 32, 64, 128, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77]);
+    expect(readTape(withTurbo(makeTap({ files: [] }), a.pulses)).files.map(f => [f.name, f.errors, f.data])).toEqual([['file_41', [], bytes(600, 10)]]);
+    // three bits of the last byte are not on the tape (Poseidon's last file): read as 0
+    const data = bytes(600, 11);
+    data[599] = 0xa8;
+    const c = new TurboWriter(34, 68);
+    melbourneFile(c, { id: 1, load: 0x2000, data, cut: 3 });
+    const [f] = readTape(withTurbo(makeTap({ files: [] }), c.pulses)).files;
+    expect(f.errors).toEqual(['the last byte\'s last 3 bits are not on the tape (read as 0)']);
+    expect(f.data).toEqual(data);
+    // cut in the middle of the data
+    const m = new TurboWriter(34, 68);
+    melbourneFile(m, { id: 1, load: 0x2000, data, cut: 800 });
+    const [g] = readTape(withTurbo(makeTap({ files: [] }), m.pulses)).files;
+    expect([g.load, g.end, g.errors]).toEqual([0x2000, 0x2000 + 600, ['the data runs past the end of the turbo stretch']]);
+    expect(g.data.subarray(0, 500)).toEqual(data.subarray(0, 500));
+  });
+
+  it('is fixtures/tap/melbourne-demo.tap, which the e2e tests insert: the demo, then a table', () => {
+    const tape = melbourneDemoTape(demo);
+    const path = join(__dirname, '../../../fixtures/tap/melbourne-demo.tap');
+    if (process.env.WRITE_FIXTURES) writeFileSync(path, tape);
+    expect(new Uint8Array(readFileSync(path))).toEqual(tape);
+    const img = readTape(tape);
+    expect(img.unknown).toEqual([]);
+    expect(img.files.map(f => [f.format, f.name, f.load, f.end, f.note, f.errors])).toEqual([
+      ['cbm', 'DRAGON DEMO', 0x02a7, 0x02a7 + 93, undefined, []],
+      ['melbourne', 'file_09', 0x0801, 0x0801 + demo.length - 1, 'the loader\'s file number $09', []],
+      ['melbourne', 'file_30', 0xc000, 0xc000 + 600, 'the loader\'s file number $30', []],
+    ]);
+    expect(img.files[1].data.subarray(0, demo.length - 2)).toEqual(demo.subarray(2));
   });
 });
 

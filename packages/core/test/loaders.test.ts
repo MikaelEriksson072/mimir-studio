@@ -630,6 +630,14 @@ describe("the Action Replay's loaders", () => {
     expect(ids(irq(freeBit, ' cmp #$20\n beq end\n cmp #$ff\n beq end'))).toEqual(['usgold']);
     // the bit reading alone, which both have: a tape loader, not named
     expect(ids(irq(freeBit, ' nop'))).toEqual(['tape?']);
+    // Melbourne House's (Double Dragon's boot at $03d6): the same bit read into a byte in memory, and a state machine
+    // that writes its own branch: the pilot $80 found bit by bit, more of them, then $40
+    const mhBit = ' lda $dc05\n ldy #$19\n sty $dc0e\n eor #$02\n lsr\n lsr\n rol $0343';
+    const mhStates = ' lda $0343\nbr: bcc s0\n jmp end\ns0: cmp #$80\n bne end\n lda #$26\n sta br+1\n jmp next\n cmp #$80\n beq next\n cmp #$40\n beq s2\n lda #$1a\n sta br+1\n jmp next\ns2: lda #$3e\n sta br+1\nnext: lda #$fe\n sta $0343';
+    const mh = loaders(irq(mhBit, mhStates));
+    expect(mh.map(l => [l.id, l.name])).toEqual([['melbourne', "Melbourne House's tape loader"]]);
+    // its bit reading alone: a tape loader, not named
+    expect(ids(irq(mhBit, ' nop'))).toEqual(['tape?']);
     // Interceptor Micros': the same bit read the lowest bit first, the border flashing, the pilot $a0
     expect(ids(irq(' lda $dc05\n ldy #$11\n sty $dc0e\n ldy #$0b\n sty $d020\n eor #$02\n lsr\n lsr\n ror $ae', ' cmp #$a0\n bne end\n lda #$27\n sta $0119\n lda #$07\n sta $a9'))).toEqual(['interceptor']);
     // Firebird's: the FLAG line, then CIA2's timer A

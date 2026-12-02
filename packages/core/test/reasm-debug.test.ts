@@ -121,6 +121,25 @@ describe.skipIf(!roms)('the re-assembler\'s program in the whole C64', () => {
     expect(set.peek(0xffd2)).toBe(0x60);
   });
 
+  it('a file over the KERNAL\'s vectors and the screen is put there when the SYS has got to its start', () => {
+    // an unpacked game as Sindri saves it: all of memory from $0326 up, its own bytes where CHROUT's vector is, started
+    // in the middle (Double Dragon, $0326-$ffef from $81d0). Put there before SYS was typed, the first character the
+    // KERNAL printed went through the vector into the game's bytes, and the SYS never got to the start
+    const bytes = new Uint8Array(0x10000 - 0x0326).fill(0x02);
+    bytes.set([0xee, 0x20, 0xd0, 0x4c, 0xd0, 0x81], 0x81d0 - 0x0326);
+    const game: FileInput = { name: 'game.prg', load: 0x0326, bytes };
+    const m = reasmC64(ok(programOf([game], { entryPoint: 0x81d0 })), { roms: roms! });
+    expect(m.typed).toBe('SYS33232');
+    expect(m.cpu.pc).toBe(0x81d0);
+    // its bytes are all there: the vectors, the screen the line was typed on, the RAM under the ROMs
+    for (const a of [0x0326, 0x0333, 0x0400, 0x07e7, 0x0801, 0xa000, 0xd020, 0xe000, 0xffff]) expect([a, m.m.ram[a]]).toEqual([a, 0x02]);
+    // and it runs from there
+    const border = m.m.vic.regs[0x20] & 15;
+    m.step();
+    expect(m.cpu.pc).toBe(0x81d3);
+    expect(m.m.vic.regs[0x20] & 15).toBe((border + 1) & 15);
+  });
+
   it('goes on from a snapshot\'s machine, at its PC or where it is asked to', () => {
     const vsf = new Uint8Array(readFileSync(fileURLToPath(new URL('../../../fixtures/vsf/raster-demo.vsf', import.meta.url))));
     const f = openC64File('raster-demo.vsf', vsf);

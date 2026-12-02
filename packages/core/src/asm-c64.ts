@@ -166,10 +166,16 @@ export class AsmC64 {
       const from = Math.max(0, 2 - at);
       m.ram.set(bytes.subarray(from, Math.max(from, 0x10000 - at)), at + from);
     };
-    if (prg && prg.length > 2) { put(load, prg.subarray(2)); end = Math.min(0x10000, load + prg.length - 2); }
+    // The re-assembler's files started with SYS are put where they load once the SYS has got to their start, not
+    // before it is typed: a file can have its bytes where BASIC and the KERNAL work as the line is typed (an unpacked
+    // game from $0326 up has its own bytes over the KERNAL's vectors at $0326-$0333, and the first character printed
+    // went through CHROUT's vector into them: the SYS never got to the start). A snapshot's files and a cartridge's
+    // are in memory as the machine starts, and a BASIC line is there for RUN to read.
+    const held = !!o.also && !o.resume && !o.cart && c.entryFrom !== 'basic';
+    if (prg && prg.length > 2) { if (!held) put(load, prg.subarray(2)); end = Math.min(0x10000, load + prg.length - 2); }
     // (the re-assembler's other files, each where it loads)
     let basicEnd = load === 0x0801 ? end : 0;
-    for (const f of o.also ?? []) { put(f.load, f.bytes); if (f.load === 0x0801) basicEnd = Math.min(0x10000, f.load + f.bytes.length); }
+    for (const f of o.also ?? []) { if (!held) put(f.load, f.bytes); if (f.load === 0x0801) basicEnd = Math.min(0x10000, f.load + f.bytes.length); }
     // a snapshot's machine goes on from where it was: nothing is typed, its PC is the debugger's start
     if (o.resume) {
       this.typed = '';
@@ -212,15 +218,15 @@ export class AsmC64 {
       if (m.cycles - this.c0 > START_CYCLES) throw new Error(`The program did not start: ${this.typed} was typed at READY, and after ${START_CYCLES / PAL_CLOCK} seconds of the C64's time it had not got to $${h4(c.entry)} (it was at $${h4(this.cpu.pc)}).`);
       if (!this.step()) throw new Error(`The C64 jammed at $${h4(this.at)} before the program started.`);
     }
-    // a start with SYS over a program that has bytes where BASIC and the KERNAL wrote since (READY. and the SYS line on
-    // the screen, the keyboard's buffer): the program's bytes back, as Sindri's own start puts them; then $01 and the
-    // I/O it starts in
-    // (not the stack, which holds the SYS's return into BASIC)
-    if (c.entryFrom !== 'basic' && o.also) {
-      const stack = m.ram.slice(0x100, 0x200);
+    // a start with SYS: the files' bytes now, so that none of them is what BASIC and the KERNAL wrote as the line was
+    // typed (READY. and the SYS line on the screen, the keyboard's buffer), as Sindri's own start puts them back; then
+    // $01 and the I/O it starts in
+    // (not the stack in use, which holds the SYS's return into BASIC)
+    if (held && o.also) {
+      const used = 0x101 + this.cpu.s, stack = m.ram.slice(used, 0x200);
       if (prg && prg.length > 2) put(load, prg.subarray(2));
       for (const f of o.also) put(f.load, f.bytes);
-      m.ram.set(stack, 0x100);
+      m.ram.set(stack, used);
     }
     if (o.io) applyIo(m, o.io);
     if (o.port != null) m.write(1, o.port & 0xff);

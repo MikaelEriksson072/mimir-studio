@@ -7534,6 +7534,29 @@ test('a Mega-Save tape: its files are listed and open, as Tazz\'s and Cauldron\'
   await expect(listing(page).locator('.row', { hasText: 'BasicUpstart2(start)' }).first()).toBeVisible();
 });
 
+test('a tape of Melbourne House\'s loader: its files are listed and open, as Double Dragon\'s do', async ({ app, page }) => {
+  // fixtures/tap/melbourne-demo.tap (packages/core/test/tap.test.ts): a KERNAL boot file, then the raster demo and a
+  // table in the format of Double Dragon's loader, a stretch each
+  await waitForListing(page);
+  await openSection(page, 'Files');
+  await stubDialogs(app, { open: [join(repoDir, 'fixtures/tap/melbourne-demo.tap')] });
+  await fromFileMenu(page, 'Insert tape image (TAP, T64)…');
+  await expect(toast(page, /^Inserted melbourne-demo\.tap \(\d+ s\): 3 files \(1 KERNAL, 2 Melbourne House\)$/)).toBeVisible();
+  const files = page.getByRole('list', { name: 'Files on melbourne-demo.tap' });
+  await expect(files.getByRole('listitem')).toHaveText([/0:00\s*"DRAGON DEMO"\s*\+header\s*PRG/, /"file_09"\s*Melbourne House/, /"file_30"\s*Melbourne House/]);
+  // every stretch read: nothing left for Sindri alone
+  await expect(page.locator('.disk-spindle')).toHaveCount(0);
+
+  await page.getByRole('tab', { name: /^Tape/ }).click();
+  const table = page.getByRole('table', { name: 'Tape files' });
+  await expect(table.locator('tbody tr td:nth-child(3)')).toHaveText(['KERNAL PRG', 'Melbourne House', 'Melbourne House']);
+  await expect(table.locator('tbody tr td:nth-child(5)')).toHaveText(['$02a7–$0303', /^\$0801–\$[0-9a-f]{4}$/, '$c000–$c257']);
+  await expect(table.locator('tbody tr td:nth-child(7)')).toHaveText([/header 2×, data 2×/, 'the loader\'s file number $09', 'the loader\'s file number $30']);
+  await table.getByRole('row', { name: /"file_09"/ }).click();
+  await expect(toast(page, 'Loaded file_09.prg at $0801')).toBeVisible();
+  await expect(listing(page).locator('.row', { hasText: 'BasicUpstart2(start)' }).first()).toBeVisible();
+});
+
 test('a Burner tape: the files its boot file\'s loader reads are listed and open, as Star Wars\' (Domark) are', async ({ app, page }) => {
   // fixtures/tap/burner-demo.tap (packages/core/test/tap.test.ts): a KERNAL boot file whose tape header says what
   // Burner's loader would (pilot $e3, sync $ed, the lowest bit first, 2 files, then RUN), then a table and the raster

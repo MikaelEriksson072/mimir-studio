@@ -1854,6 +1854,7 @@ beror på var koden ligger finns med, och `..` står för valfri byte:
 | Freeload (Ocean) | bitläsningen i avbrottet: bit 1 i CIA1:s timer A:s höga byte (`lda $dc05 / ldy #$19 / sty $dc0e / eor #$02 / lsr / lsr / rol`, delad med US Golds laddare och räknas bara med det egna), och väntan på ledaren `$40` och synken `$5a` (`cmp #$40 / beq / cmp #$5a / beq`). Ocean, Imagine, Mastertronic, Domark, CRL, Gremlin (texten FREELOAD i minnet) |
 | US Golds bandladdare | Freeloads bitläsning med ledaren `$20` och synken `$ff` (`cmp #$20 / beq / cmp #$ff / beq`): 720, Masters of the Universe, Super Huey II, Turbo Out Run |
 | Mega-Save | väntan på ledaren `$63` och synkbyten `$64`…`$ff` i laddaren i bandhuvudet (`cmp #$63 / bne / ldy #$64 / jsr … / cmp #$63 / beq / cpy zp / bne`), och bitläsningen i bootfilen (`lda $dc0d / and #$10 / beq / lda $dd0d / stx $dd07 / lsr / lsr / lda #$19 / sta $dd0f / rts`: en puls startar om CIA2:s timer B, svag). Palace (Cauldron), Hewson, Level 9, Alligata, Llamasoft, CRL (TAPCleans namn; Final TAP kallade den CHR, efter Cauldron, Hewson och Rainbird) |
+| Melbourne Houses bandladdare | Freeloads bitläsning in i en byte i minnet (`lda $dc05 / ldy #$19 / sty $dc0e / eor #$02 / lsr / lsr / rol abs`, svag), och avbrottets sökande efter ledaren `$80` bit för bit, fler `$80` och sedan `$40`, där det skriver om sin egen gren (`cmp #$80 / bne / lda #… / sta … / jmp … / cmp #$80 / beq / cmp #$40 / beq`). Double Dragon (bootfilen och spelets nivåladdare), Hi-Tecs Poseidon och Augie Doggie |
 | Cyberload | bitläsningen `lda #$10 / bit $dc0d / beq / lda $dc04 / cmp $dc04 / beq / clc / lda #$19 / sta $dc0e / php` (TapeTool har samma utan `php`, och med `pha` före), och bootfilens dekryptering av laddaren i bandhuvudet (`ldy #… / eor $0350,y / sta $0350,y / dey / bne / eor #… / sta $dc0d`). Tredje och fjärde steget läser bandet i ett avbrott: bitläsningen `lda $dc0d / lsr / lda #$11 / sta $dc0e` (svag) och sökandet efter ledarbyten `$0f` bit för bit innan det går över till hela byte genom att skriva om sina egna grenar (`cmp #$0f / bne / lda #$18 / sta … / lda #$00 / sta … / lda #$01 / sta zp`), så att Tuskers `$f800` och `$fd00` också heter Cyberload. Thalamus, Activision, Hewson, System 3, Silverbird, Virgin, Elite, Accolade, MicroProse (texten "CYBERLOAD NOW LOADING …" i skärmkoder i bootfilen). Bandformaten i 13.5e |
 | Wildload (Interceptor Micros) | bitläsningen `sty $d020 / eor #$02 / lsr / lsr / ror`, minst signifikanta biten först, väntan på ledaren `$a0` (`cmp #$a0 / bne / lda #$27 / sta $0119`), och bootkoden i bandhuvudet som läser laddaren med KERNAL:ns `$f84a` och dekrypterar den till stacksidan (`lda $00ff,y / eor …,y / sta $00ff,y / dey / bne`). Activision, Thalamus Hits, Electric Dreams, Domark, Image Works, Incentive, Mirrorsoft (texten "WILD SAVE (C) INTERCEPTOR MICROS 1987 WRITTEN BY ANDREW CHALLIS JANUARY 1987" i bandbufferten, som varje kedjas första block fyller). Formatet heter Wildload i TAPClean och läses i 13.5e; Interceptors egna spel har ett annat, Microload |
 | Microload | avbrottet i bandhuvudet (`$0351`): bitläsningen `lda #$91 / sta $dd0e / lda $dd0d / lsr / lda $dc0d / ror zp` (CIA2:s timer A startas om vid varje puls; svag) och väntan på ledaren `$a0` och synken `$0a`…`$01` genom grenar den skriver om (`cmp #$a0 / bne / lda # / sta / bne / cmp #$a0 / beq / cmp #$0a / beq`; svag), och lagringen som räknar upp den negativa längden (`sta (zp),y / eor zp / sta zp / inc zp / bne +4 / inc zp / dec zp`). Rainbow Arts, Magic Bytes och Golden Goblins bootfiler har de två svaga (så de heter inte Microload). Interceptor Micros egna spel, Electric Dreams, Epyx, Players. Bandformatet i 13.5e |
@@ -5542,8 +5543,12 @@ som är på ligger i deras byte), var och en där den laddas.
 2. En VICE-snapshot (.vsf): hela C64:an fortsätter från snapshotens maskin (register, `$01`, VIC och CIA:er som de
    sparades) med projektets byte i RAM; inget skrivs vid READY. Memory only startar på snapshotens PC med dess register.
 3. Projektets programstart (*Program start*, satt för hand eller av Unpack), med det `$01` och den I/O som hör till den
-   (sätts när första instruktionen ska köras). Programmets byte som BASIC och KERNAL skrev över när `SYS` skrevs
-   (READY. och SYS-raden på skärmen) läggs tillbaka först, utom stacken.
+   (sätts när första instruktionen ska köras). Filernas byte läggs i minnet först när `SYS` har kommit fram till
+   starten, inte innan raden skrivs: en fil kan ha sina byte där BASIC och KERNAL arbetar medan raden skrivs (ett
+   uppackat spel från `$0326` har egna byte över KERNAL:ns vektorer på `$0326-$0333`, och första tecknet som skrevs ut
+   gick genom CHROUT:s vektor in i dem: Double Dragon, `$0326-$ffef` från `$81d0`, kom aldrig fram, "The program did not
+   start"). Då finns heller inget av READY. och SYS-raden kvar i programmets byte. Stacken som används (SYS:ens retur
+   till BASIC) rörs inte.
 4. BASIC-radens `SYS` på `$0801`: `RUN` skrivs vid READY.
 5. Den start analysen hittade, annars första filens första byte: `SYS` och den.
 
@@ -6374,6 +6379,25 @@ fönstret på en gång. `readTape()` (`packages/core/src/c64/tap.ts`) läser avb
   två till), datan och en XOR-kontrollsumma. Filen heter `file_<start>`; Tape-flikens anteckning säger vad laddaren gör
   sedan: går vidare till nästa fil, startar den på adressen, eller RUN (BASIC länkas om och RUN skrivs i
   tangentbordsbufferten). Formatet lästes ur Tazz bootkod; en fil vars summa inte stämmer behålls, med felet.
+- **Melbourne Houses laddare** (Double Dragon; samma kod på Hi-Tecs Poseidon och Augie Doggie; inget eget namn är känt
+  här, formatet heter `melbourne`): Freeloads bitläsning (avbrott på FLAG-linjen, bit 1 i CIA1:s timer A:s höga byte,
+  one-shot från `$0368`: en puls över 360 cykler är en 1), högsta biten först, in i en byte som avbrottet roterar
+  (`rol $0343`). Avbrottet är en tillståndsmaskin som skriver om sin egen gren: det söker ledarbyten `$80` bit för bit,
+  tar fler, sedan `$40`, sedan numret på filen som efterfrågas (Double Dragons boot ber om `$09`, spelet om nivåerna
+  `"0"` till `"8"`; ett annat nummer skickar det tillbaka till ledaren), start och slut (ett förbi, `$0000` till
+  minnets slut) och datan, lagrad under ROM och I/O (`$01` = `$04`). Ingen kontrollsumma finns, så läsaren kräver en
+  ledare på minst 32 byte (banden har 128 eller 253; laddaren nöjer sig med en) och att filen är hela sin sträcka:
+  ledaren börjar inom 256 bitar från sträckans början och datan slutar inom 256 bitar från dess slut (Augie Doggies
+  filer har 16 byte efter sig). Utan den regeln lästes 32 `$80` och ett `$40` mitt i andra laddares data som filer på
+  38 av arkivets band (bilddata i Freeload- och Mega-Save-filer); med den läses tre band annorlunda än förut (1 931
+  band, läsaren före och efter jämförda): Double Dragon, Poseidon och Augie Doggie, 14 filer, okända sträckor
+  8 521 → 8 507. Sista
+  biten tar avbrottet vid nästa puls, som är pausen efter sträckan: timern har löpt ut och står på sitt startvärde, en
+  0. Filen heter `file_<nummer>`. Saknas fler än en bit av sista byten (Poseidons sista fil: bandet slutar tre bitar
+  för tidigt) sägs det som fel, och bitarna läses som 0; slutar sträckan mitt i datan behålls filen med felet. Formatet
+  lästes ur Double Dragons bootfil (`$0326`, startad genom CHROUT:s vektor) och den första filen är byte för byte det
+  laddaren lägger i minnet i Sindri (`$0801-$9d5b`). Bandet hade före detta en KERNAL-fil och tio okända sträckor; nu
+  spelet och dess nio nivåfiler.
 - **Burner** (Mastertronics, och Mirrorsofts, Domarks, PSS, Beyonds, Quicksilvas …; Star Wars, Spitfire 40, Jungle
   Story, Sorcerer Lord; TAPCleans namn): bootfilen vid `$02a7`, startad genom `$0302`, gör sitt `jmp $03a2` till
   `jmp $0351` (`lsr $02c8`), dekrypterar bandhuvudet från `$0351` med byten vid `$0308` och `$0317` (`$a7 ^ $fe` =

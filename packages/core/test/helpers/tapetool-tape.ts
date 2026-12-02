@@ -108,6 +108,35 @@ export function megaSaveFile(w: TurboWriter, o: { load: number; data: Uint8Array
   for (let i = 0; i < 16; i++) w.byte(0);
 }
 
+/** A file of Melbourne House's loader (Double Dragon): a short pulse, a pilot of $80, then $40, the file's number,
+ *  start, end and the data, with no sum; the last bit is not written (`cut`: how many bits are not): the pause after
+ *  the stretch is it. */
+export function melbourneFile(w: TurboWriter, o: { id: number; load: number; data: Uint8Array; pilot?: number; cut?: number }): void {
+  w.bit(0);
+  for (let i = 0; i < (o.pilot ?? 128); i++) w.byte(0x80);
+  const end = (o.load + o.data.length) & 0xffff;
+  w.bytes([0x40, o.id, o.load & 0xff, o.load >> 8, end & 0xff, end >> 8]);
+  w.bytes(o.data);
+  w.pulses.length -= o.cut ?? 1;
+}
+
+/** fixtures/tap/melbourne-demo.tap: a KERNAL boot file "DRAGON DEMO" (bytes of our own, no loader), then two files of
+ *  Melbourne House's loader at Double Dragon's speed, a stretch each: `demo` (a PRG) as file $09 and a table at $c000
+ *  as file $30. */
+export function melbourneDemoTape(demo: Uint8Array): Uint8Array {
+  const kernal = makeTap({ files: [{ name: 'DRAGON DEMO', load: 0x02a7, data: Uint8Array.from({ length: 93 }, (_, i) => (i * 13 + 7) & 0xff), header: Uint8Array.from({ length: 171 }, (_, i) => (i * 17 + 3) & 0xff) }] });
+  const w = new TurboWriter(34, 68), pause = [0, 0x20, 0x4e, 0];
+  // (the pause after a stretch is the last bit of its file, a 0: the files end in a byte whose lowest bit is 0)
+  const body = new Uint8Array(demo.length - 1);
+  body.set(demo.subarray(2));
+  w.pulses.push(...pause);
+  melbourneFile(w, { id: 0x09, load: demo[0] | (demo[1] << 8), data: body });
+  w.pulses.push(...pause);
+  melbourneFile(w, { id: 0x30, load: 0xc000, data: Uint8Array.from({ length: 600 }, (_, i) => (i * 6) & 0xff) });
+  w.pulses.push(...pause);
+  return withTurbo(kernal, w.pulses);
+}
+
 /** fixtures/tap/megasave-demo.tap: a KERNAL boot file "MEGA DEMO" (bytes of our own in its header, no loader), then
  *  two Mega-Save files at Tazz's speed: a table at $c000 (the loader goes on) and `demo` (a PRG), which it RUNs. */
 export function megaSaveDemoTape(demo: Uint8Array): Uint8Array {
