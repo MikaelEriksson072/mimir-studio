@@ -7,7 +7,8 @@
  * version text its installer keeps (GoatLight's boot); BoozeLoader's
  * (HCL) come from Booze Design's demos, 2008 to 2025, as its source is not public; Pirate Slayer's (Electronic Arts) from
  * the drive code and loaders its boots upload and run (Sindri with the G64s of four EA disks); TurboDisk's (COMPUTE!),
- * SSI's and Kwik-Load's (Datamost) from the loader files on the games' disks, 133 disks of the archive. The Action
+ * Mindscape's, SSI's and Kwik-Load's (Datamost) from the loader files on the games' disks, 133 disks of the archive
+ * and the cracks of Mindscape's games. The Action
  * Replay's loaders (Datel) come from its ROMs (5.1, 7.2 and 7.5 keep the same code in other places; 7.2's turbo tape differs), the backups and loader files
  * they saved in VICE, and the MK4's loader file; Novaload is in the 7.2, whose Nova transfer reads such tapes with
  * Novaload's own code. TapeTool's loaders (Martin Piper) come from its sources (TapeLoaderCIACommon.a, TapeLoaderCIAIRQ.a,
@@ -248,6 +249,27 @@ const KNOWN: Known[] = [
       { pat: pat('A0 00 BD .. .. 91 AE C8 E8 D0 F7 18 98 65 AE 85 AE'), role: 'resident', what: 'stores a block: the bytes after the link go to where the file loads ($ae/$af), which then moves on', weak: true },
     ],
     text: 'TURBODISK',
+  },
+  {
+    // Mindscape's fast loader of 1988-89: read from the file C64 ($c800) of Sgt Slaughter's Mat Wars and Combat Course
+    // and from Gauntlet II's FILE7B. A TurboDisk made over: its LOAD, block handling and start with UC, with a
+    // transfer of one bit on each edge of CLK, the drive code sent 16 bytes at a time (once; then only the name), and
+    // a check of the disk on track 1 before the first file. Sgt Slaughter's build keeps the sectors inverted on the
+    // disk (the drive inverts the link to follow the chain, the C64 does not invert what it gets); Gauntlet II's has
+    // an RTS before the jump to the check, and inverts in the C64
+    id: 'mindscape', name: "Mindscape's fast loader",
+    how: "Mindscape's fast LOAD of 1988-89 (Gauntlet II, Combat Course, Sgt Slaughter's Mat Wars), made from TurboDisk: it puts itself in the LOAD vector ($0330); a verify or a name that starts with $ goes to the KERNAL ($f4a5). The first time it sends its drive code to $04a0-$06ff with 38 M-W commands of 16 bytes, after that only the file's name (padded with $a0), and starts it with the user command UC (a jump to $0500). Before its first file the drive code checks the disk: on track 1 it reads the 16 bytes after a sync twice and wants $d5 … $aa $d4 with three bytes between them that do not read the same both times, which no copy has; then it writes an RTS over the jump to the check. It finds the file in the directory from 18/1 on (* and ? in the name, locked or not), finds each sector's header (the DOS makes its GCR bytes, $f934) and reads the sector itself, has the DOS decode and sum it ($f8e0, $f5e9) and sends all 256 bytes of each sector of the file's chain, the link first: a track of 0 ends the file (the sector byte is then the number of its last byte), $fe says the file was not found and $ff an error. The C64 drives CLK and takes one bit of DATA on each edge (lda $dd00 / sty $dd00 / asl / ror $95), then stores from the file's load address, or where LOAD was told. One build keeps the sectors inverted on the disk, links too, so that the DOS cannot follow the files",
+    signs: [
+      // the 608 bytes for the drive first, so that they are one part
+      { pat: pat('A9 01 A0 00 8C FB 04 20 .. 06 4C B0 04 20 .. 06 20 .. 06 A0 F0 50 FE B8 AD 01 1C 99 11 02'), role: 'drivecode', what: "code for the 1541 at $04a0: the check of the disk on track 1 (16 bytes after a sync, read twice: $d5 … $aa $d4 and three bytes that differ), then from $0500, where UC starts it, the search of the directory, the read of each sector of the file's chain and the send of its 256 bytes, a bit on each edge of CLK", span: [0, 0x260] },
+      { pat: pat('AD 02 03 C9 D5 D0 .. AD 07 03 C9 AA D0 .. AD 08 03 C9 D4 D0'), role: 'drivecode', what: 'code for the 1541: the check of the disk, which wants $d5 … $aa $d4 in the 16 bytes it read after a sync on track 1' },
+      { pat: pat('B9 00 03 0A A8 29 02 AA A9 04 2C 00 18 D0 FB 8E 00 18 98 6A A8 29 02 AA A9 04 2C 00 18 F0 FB 8E 00 18'), role: 'drivecode', what: 'code for the 1541: it sends a byte, one bit on DATA each time the C64 changes CLK' },
+      { pat: pat('AD 00 DD 8C 00 DD 0A 66 95 A5 95 A5 95 AC .. .. AD 00 DD 8C 00 DD 0A 66 95 C6 93 D0'), role: 'resident', what: 'receives a block of 256 bytes: changes CLK and takes one bit of DATA each time (lda $dd00 / sty $dd00 / asl / ror $95), eight times a byte' },
+      // TurboDisk's code as this one has it
+      { pat: pat('A0 00 85 90 B1 BB C9 24 F0 .. A2 10 A9 A0 9D .. .. CA 10 FA'), role: 'resident', what: "its LOAD (the vector at $0330 points here), as TurboDisk's: a verify or a name that starts with $ goes to the KERNAL ($f4a5); the name of any other file, padded with $a0, goes into the drive code", weak: true },
+      { pat: pat('A0 00 B9 .. .. 20 A8 FF C8 C0 06 D0 F5 A0 00 B1 F0|FB 20 A8 FF C8 C0 10 90 F6'), role: 'install', what: 'sends the drive code, or only the name of the file: M-W, the address, the length and 16 bytes at a time through CIOUT', weak: true },
+      { pat: pat('A9 55 20 A8 FF A9 43 20 A8 FF 20 AE FF 78'), role: 'install', what: 'starts the drive code with the user command UC (a jump to $0500 in the drive), then takes the file with the interrupts off', weak: true },
+    ],
   },
   {
     // SSI's fast loader of 1988-91 (FASTL.O with the drive code in PIC64 in the Gold Box games, QSSI.O in Demon's

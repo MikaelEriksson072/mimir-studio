@@ -978,6 +978,81 @@ next: lda $0200,x
  sta $ae
  rts
 `;
+/** Mindscape's fast loader, as Gauntlet II's FILE7B has it: TurboDisk's LOAD with the name into the drive code, the
+ *  drive code sent 16 bytes at a time, the start with UC, the receive of a bit on each edge of CLK, and the start of
+ *  the drive code, which checks the disk on track 1 */
+const MINDSCAPE = ` jsr load
+ rts
+load: sta $93
+ lda $93
+ bne kernal
+ ldy #0
+ sta $90
+ lda ($bb),y
+ cmp #$24
+ beq kernal
+ ldx #$10
+ lda #$a0
+pad: sta $2864,x
+ dex
+ bpl pad
+ jsr send
+ jsr start
+ jsr block
+ rts
+kernal: lda $93
+ jmp $f4a5
+send: ldy #0
+cmd: lda mw,y
+ jsr $ffa8
+ iny
+ cpy #6
+ bne cmd
+ ldy #0
+code: lda ($f0),y
+ jsr $ffa8
+ iny
+ cpy #$10
+ bcc code
+ jsr $ffae
+ rts
+start: lda #$55
+ jsr $ffa8
+ lda #$43
+ jsr $ffa8
+ jsr $ffae
+ sei
+ rts
+block: ldx #0
+byte: lda #4
+ sta $93
+bits: lda $95
+ lda $95
+ ldy $0416
+ lda $dd00
+ sty $dd00
+ asl
+ ror $95
+ lda $95
+ lda $95
+ ldy $0417
+ lda $dd00
+ sty $dd00
+ asl
+ ror $95
+ dec $93
+ bne bits
+ lda $95
+ eor #$ff
+ sta $0200,x
+ inx
+ bne byte
+ rts
+mw: .byte $4d,$2d,$57,$a0,$04,$10
+.pc = $2000
+ .byte $a9,$01,$a0,$00,$8c,$fb,$04,$20,$0a,$06,$4c,$b0,$04,$20,$90,$06,$20,$cc,$06,$a0,$f0,$50,$fe,$b8,$ad,$01,$1c,$99,$11,$02
+ .byte $c8,$d0,$f4,$ad,$02,$03,$c9,$d5,$d0,$e5,$ad,$07,$03,$c9,$aa,$d0,$de,$ad,$08,$03,$c9,$d4,$d0,$d7,$60
+`;
 /** SSI's fast loader, as Champions of Krynn's FASTL.O and PIC64 have it: the LOAD vector set, TurboDisk's start of LOAD,
  *  its own receive, its commands, and the start of the drive code after the 16 bytes of the name */
 const SSI = ` jsr install
@@ -1112,6 +1187,21 @@ describe('the fast LOADs of American disk games', () => {
     expect(ids(' jsr start\n jsr copy\n rts\nstart: lda #$55\n jsr $ffa8\n lda #$43\n jsr $ffa8\n jsr $ffae\n sei\n rts\n' + TURBODISK_COPY)).not.toContain('turbodisk');
     // nor is its name: a program that only says TURBODISK (Dinosaurs' menu) has no loader
     expect(ids(' rts\n.pc = $2000\n .text "TURBODISK"\n')).toEqual([]);
+  });
+
+  it("know Mindscape's fast loader by its receive on the edges of CLK and its drive code's check of the disk", () => {
+    const [l, ...more] = loaders(MINDSCAPE);
+    expect(more).toEqual([]);
+    expect(l).toMatchObject({ id: 'mindscape', name: "Mindscape's fast loader", sure: 'match' });
+    expect(l.parts.find(p => p.role === 'drivecode')).toMatchObject({ start: 0x2000 });
+    expect(l.parts.find(p => p.role === 'drivecode')!.what).toMatch(/^code for the 1541 at \$04a0: the check of the disk on track 1/);
+    expect(l.parts.some(p => p.role === 'resident' && /^receives a block of 256 bytes: changes CLK/.test(p.what))).toBe(true);
+    expect(l.parts.some(p => p.role === 'install' && /16 bytes at a time/.test(p.what))).toBe(true);
+    // the drive code alone (a part saved apart) is it too, by its check of the disk
+    expect(ids(' rts\n' + MINDSCAPE.slice(MINDSCAPE.indexOf('.pc = $2000')))).toEqual(['mindscape']);
+    // what it has of TurboDisk's and its 16 bytes at a time alone are neither loader's
+    const c64 = MINDSCAPE.slice(0, MINDSCAPE.indexOf('.pc = $2000')).replace(/bits: [^]*?bne bits\n/, 'bits: lda $dd00\n asl\n ror $95\n dec $93\n bne bits\n');
+    expect(ids(c64).filter(x => x === 'mindscape' || x === 'turbodisk')).toEqual([]);
   });
 
   it("know SSI's fast loader by its vector set, its receive, its commands and its drive code, with TurboDisk's LOAD in it", () => {
