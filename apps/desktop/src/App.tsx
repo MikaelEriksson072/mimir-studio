@@ -5728,7 +5728,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
               <div className="reasm-dbg-row" ref={dbgRow}>
               <div className="listing-wrap">
               <ReasmLiveCode g={reasmDbg} names={dbgNames} onMemory={a => { setMemGo({ addr: a, n: Date.now() }); setUi({ tab: 'mem' }); }} />
-              <Listing pc={reasmDbg.pc} pcBp={reasmDbg.atBp} callAt={reasmDbg.site?.at ?? null} lines={view.lines} lineNo={view.lineNo} folded={folded} hidden={view.hidden} onToggleFold={toggleFold} excluded={excludedSet} A={A} lineOf={lineOf} cursor={cursor} picked={pickedLine} sel={sel} onClickLine={onClickLine} onDragTo={l => { if (extendTo(l)) setCursor(l.a); }} onDragCells={dragCells} onMove={moveInto} onToken={onToken} onContext={onContext}
+              <Listing pc={reasmDbg.pc} pcBp={reasmDbg.atBp} pcCopy={reasmDbg.pc != null && reasmDbg.place?.kind === 'copy' ? reasmDbg.place.at : null} callAt={reasmDbg.site?.at ?? null} lines={view.lines} lineNo={view.lineNo} folded={folded} hidden={view.hidden} onToggleFold={toggleFold} excluded={excludedSet} A={A} lineOf={lineOf} cursor={cursor} picked={pickedLine} sel={sel} onClickLine={onClickLine} onDragTo={l => { if (extendTo(l)) setCursor(l.a); }} onDragCells={dragCells} onMove={moveInto} onToken={onToken} onContext={onContext}
                 onPeekPick={(a, extend) => {
                   // into another block: a folded one is unfolded, and the jump goes in the history (Esc goes back)
                   const b = findBlock(A.blocks, a), far = !extend && cursor != null && b !== findBlock(A.blocks, cursor);

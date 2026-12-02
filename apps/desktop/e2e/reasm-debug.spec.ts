@@ -4,7 +4,7 @@
  * shows the machine's memory. */
 import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, repoDir, test } from './fixtures';
 import { fromFileMenu, fromSubmenu, goTo, listing, stubDialogs, toast, waitForListing } from './helpers';
 
@@ -209,6 +209,20 @@ test('the re-assembler\'s debugger: the program stepped in Mimir\'s 6510 beside 
     await page.keyboard.press('F8');
     await expect(pcAdr(page)).toHaveText('080f');
     const regs = panel.getByRole('table', { name: 'Registers' });
+    // the panel is dense: the registers on two lines (decimal and binary in the tooltips), where the run is on one
+    // line (a click shows all of it), and its sections fold
+    await expect(regs.locator('tr')).toHaveCount(2);
+    await expect(regs.locator('td[title^="X = $"]')).toHaveAttribute('title', /^X = \$\w\w = \d+ = %[01]{8}$/);
+    await expect(status).toHaveClass(/\bone\b/);
+    await status.click();
+    await expect(status).not.toHaveClass(/\bone\b/);
+    await status.click();
+    const stackHead = panel.getByRole('button', { name: /^Stack/ });
+    await expect(stackHead).toHaveAttribute('aria-expanded', 'true');
+    await stackHead.click();
+    await expect(panel.getByRole('table', { name: 'Stack' })).toHaveCount(0);
+    await stackHead.click();
+    await expect(panel.getByRole('table', { name: 'Stack' })).toBeVisible();
     // X: a click makes its value a field, Enter takes what is typed; what is no byte is not taken
     await panel.getByRole('button', { name: 'Register X' }).click();
     await panel.getByLabel('Register X').fill('$1ff');
@@ -216,8 +230,8 @@ test('the re-assembler\'s debugger: the program stepped in Mimir\'s 6510 beside 
     await expect(panel.getByLabel('Register X')).toHaveAttribute('aria-invalid', 'true');
     await panel.getByLabel('Register X').fill('$02');
     await panel.getByLabel('Register X').press('Enter');
-    await expect(regs.locator('tr', { hasText: /^X/ })).toContainText('$02');
-    await expect(regs.locator('tr', { hasText: /^X/ })).toHaveClass(/\bchg\b/);
+    await expect(regs.locator('td[title^="X = "]')).toContainText('$02');
+    await expect(regs.locator('td[title^="X = "]')).toHaveClass(/\bchg\b/);
     // a flag by a click
     const carry = panel.getByRole('button', { name: 'Flag C' });
     await expect(carry).toHaveAttribute('aria-pressed', 'false');
@@ -229,7 +243,10 @@ test('the re-assembler\'s debugger: the program stepped in Mimir\'s 6510 beside 
     await panel.getByLabel('The byte at $0821').fill('7f');
     await panel.getByLabel('The byte at $0821').press('Enter');
     await expect(watch).toContainText('7f');
+    // (Change memory is folded away until its heading is clicked)
     const poke = panel.getByRole('form', { name: 'Change memory' });
+    await expect(poke).toHaveCount(0);
+    await panel.getByRole('button', { name: 'Change memory' }).click();
     await poke.getByLabel('Address to write at').fill('nowhere');
     await poke.getByLabel('Bytes to write').fill('01');
     await poke.getByRole('button', { name: 'Write' }).click();
@@ -290,7 +307,7 @@ test('the re-assembler\'s debugger: the program stepped in Mimir\'s 6510 beside 
     await expect(pcAdr(page)).toHaveText('080d');
     await page.getByRole('button', { name: /^Continue/ }).click();
     await expect(panel).toContainText('Stopped at the breakpoint on the instruction at $081d (when x == 3)');
-    await expect(regs.locator('tr', { hasText: /^X/ })).toContainText('$03');
+    await expect(regs.locator('td[title^="X = "]')).toContainText('$03');
     const breaks = panel.getByRole('table', { name: 'Breakpoints' }).locator('tr', { hasText: '$081d' });
     await expect(breaks).toContainText('when x == 3');
     await expect(breaks).toContainText('×1');
@@ -308,7 +325,7 @@ test('the re-assembler\'s debugger: the program stepped in Mimir\'s 6510 beside 
     await expect(pcAdr(page)).toHaveText('080d');
     await page.getByRole('button', { name: /^Continue/ }).click();
     await expect(pcAdr(page)).toHaveText('081d');
-    await expect(regs.locator('tr', { hasText: /^X/ })).toContainText('$02');
+    await expect(regs.locator('td[title^="X = "]')).toContainText('$02');
     await expect(panel.getByRole('table', { name: 'Breakpoints' }).locator('tr', { hasText: '$081d' })).toContainText('×2');
     await page.keyboard.press('Control+Shift+F5');
     await expect(panel).toBeHidden();
@@ -900,8 +917,10 @@ test('the debugger follows code the program moved or made: a copy is shown at th
     await page.keyboard.press('F8');
     await expect(pcAdr(page)).toHaveText('082a');
     await expect(status).toContainText('At $0203');
-    // the row says it is a copy, and of what
+    // the row says it is a copy, and of what; the listing's line is marked as the copy's, with where it runs
     await expect(where).toHaveText(/COPY\s*\$0203\s*of \$082a/);
+    await expect(pcRow(page)).toHaveClass(/\bat-pc-copy\b/);
+    await expect(pcRow(page).locator('.copy-tag')).toHaveText('runs as a copy at $0203');
     await shot(page, 'reasm-live-1-copy');
     // a breakpoint on the listing's sta stops the run in the copy, at $0205
     await goTo(page, '082c');
@@ -930,13 +949,36 @@ test('the debugger follows code the program moved or made: a copy is shown at th
     await expect(live.locator('tr', { hasText: '0303' })).toContainText('lda #$42');
     await page.keyboard.press('F8');
     await expect(at).toContainText('0303');
-    // live is said in the row and over the code, in its own colour; the listing under it is said to be the listing
+    // live is said in the row and over the code, in its own colour
     await expect(where).toHaveText(/LIVE\s*\$0303\s*not in the listing/);
     await expect(where).toHaveClass(/\bk-live\b/);
-    await expect(live.locator('.reasm-live-head .where-tag')).toHaveText('LIVE');
-    await expect(live.getByRole('note')).toHaveText(/LISTING\s*The program as its files have it: the run is not here now/);
-    expect(await where.locator('.where-tag').evaluate((e, l) => getComputedStyle(e).backgroundColor === getComputedStyle(l!).backgroundColor, await live.locator('.reasm-live-head .where-tag').elementHandle())).toBe(true);
+    const pick = live.getByRole('radiogroup', { name: 'Shown in the listing\'s place' });
+    const liveOn = pick.getByRole('radio', { name: 'LIVE' }), listingOn = pick.getByRole('radio', { name: 'LISTING' });
+    await expect(liveOn).toBeChecked();
+    expect(await where.locator('.where-tag').evaluate((e, l) => getComputedStyle(e).backgroundColor === getComputedStyle(l!).backgroundColor, await liveOn.elementHandle())).toBe(true);
+    // the live code has the listing's whole place: one of the two is in view at a time
+    const wrap = page.locator('.listing-wrap');
+    const high = async (l: Locator) => (await l.boundingBox())!.height;
+    expect(await high(live)).toBeGreaterThan(await high(wrap) - 2);
     await shot(page, 'reasm-live-2-live');
+    // LISTING shows the listing, with the head left over it saying where the run is; LIVE brings the live code back
+    await listingOn.click();
+    await expect(listingOn).toBeChecked();
+    await expect(live.locator('table')).toHaveCount(0);
+    await expect(live).toContainText('The listing, the program as its files have it: the run is not here but at $0303, in live code');
+    expect(await high(live)).toBeLessThan(80);
+    await shot(page, 'reasm-live-3-listing');
+    // (a step in live code keeps what was picked)
+    await page.keyboard.press('F8');
+    await expect(where).toHaveText(/LIVE\s*\$0305/);
+    await expect(listingOn).toBeChecked();
+    await liveOn.click();
+    await expect(at).toContainText('0305');
+    // (back to where the next step expects the run: $0303, by the PC)
+    await panel.getByRole('button', { name: 'Register PC' }).click();
+    await panel.getByLabel('Register PC').fill('$0303');
+    await panel.getByLabel('Register PC').press('Enter');
+    await expect(at).toContainText('0303');
   });
 
   await test.step('a breakpoint in the live code stops the run there; a double click runs on to a line; Show in Memory goes there', async () => {

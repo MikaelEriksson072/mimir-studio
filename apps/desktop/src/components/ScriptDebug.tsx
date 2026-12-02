@@ -3,7 +3,7 @@
  * the watch list as the run has it now (what the last step changed marked), and the stack from its top down to the
  * stack pointer, with the return addresses said. */
 import { disassembleBytes, h2, h4, type Addr, type ScriptCheck, type ScriptMachine, type StackEntry } from '@mimir/core';
-import { useState } from 'react';
+import { createContext, useContext, useState } from 'react';
 import { cx } from '../lib/util';
 
 /** the registers as they were before the last step, to mark what it changed */
@@ -71,13 +71,36 @@ export function DebugValue({ text, label, max, parse = plainNumber, onSet }: { t
     }} />;
 }
 
+/** The panel's sections that fold (the re-assembler's debugger): the ones closed now, and one switched. With no
+ *  provider a section is a plain heading over what it has, always there. */
+export interface DebugFolds { closed: ReadonlySet<string>; toggle: (id: string) => void }
+export const DebugFoldsCtx = createContext<DebugFolds | null>(null);
+
+/** A section of the panel under its heading (`count`: beside the title, small); where the panel's sections fold, the
+ *  heading is a button that closes and opens it. */
+export function DebugSection({ id, title, count, children }: { id: string; title: string; count?: React.ReactNode; children: React.ReactNode }) {
+  const f = useContext(DebugFoldsCtx);
+  const more = count != null ? <> <span className="muted small">{count}</span></> : null;
+  if (!f) return <><h4>{title}{more}</h4>{children}</>;
+  const open = !f.closed.has(id);
+  return (
+    <>
+      <h4 className="dbg-fold"><button type="button" aria-expanded={open} onClick={() => f.toggle(id)} title={open ? `Fold ${title} away` : `Show ${title}`}><span className="dbg-fold-mark" aria-hidden="true">{open ? '▾' : '▸'}</span>{title}{more}</button></h4>
+      {open && children}
+    </>
+  );
+}
+
 /** `lineOf`: an address's file and line (the Assembler's run, whose code is the sources'); `atBp` then names the
  *  breakpoint's file and line, `via` the line of the sources a run at no line of them is running for (whereText);
  *  `where`: where the run is, in words, in place of whereText's (the re-assembler's run, whose code is the listing's);
  *  `note`: why it stopped when not on a breakpoint (an access of memory that stops it), `more`: what comes after the
  *  watches (the stops on access); `onReg`: the registers and the flags can be changed (a click on a value, on a
- *  flag), `parse` reads what is typed for one (names too, for the PC) */
-export function DebugPanel({ m, prev, names: program, busy, atBp = null, watch = null, lineOf, via = null, where, note = null, more = null, onReg, parse }: { m: DebugMachine; prev: DebugRegs | null; names: ReadonlyMap<Addr, string>; busy: boolean; atBp?: number | string | null; watch?: React.ReactNode; lineOf?: (a: Addr) => string | null; via?: string | null; where?: string; note?: string | null; more?: React.ReactNode; onReg?: (reg: keyof DebugRegs, value: number) => void; parse?: (t: string) => number | null }) {
+ *  flag), `parse` reads what is typed for one (names too, for the PC); `dense`: the registers on two lines (their
+ *  values in decimal and binary are in the tooltips) and where the run is on one line, cut short (a click shows all
+ *  of it), for a panel that shares a small window with the listing */
+export function DebugPanel({ m, prev, names: program, busy, atBp = null, watch = null, lineOf, via = null, where, note = null, more = null, onReg, parse, dense = false }: { m: DebugMachine; prev: DebugRegs | null; names: ReadonlyMap<Addr, string>; busy: boolean; atBp?: number | string | null; watch?: React.ReactNode; lineOf?: (a: Addr) => string | null; via?: string | null; where?: string; note?: string | null; more?: React.ReactNode; onReg?: (reg: keyof DebugRegs, value: number) => void; parse?: (t: string) => number | null; dense?: boolean }) {
+  const [whole, setWhole] = useState(false);
   const r = regsOf(m);
   // the script's code names its own addresses by its own labels, the program's code by the program's names
   const names = m.inScript && m.check.labels.size ? new Map([...program, ...m.check.labels]) : program;
@@ -92,34 +115,52 @@ export function DebugPanel({ m, prev, names: program, busy, atBp = null, watch =
   const next = disassembleBytes(bytes, r.pc, names).slice(0, 4);
   const stack = m.stack();
   const lineAt = (a: Addr) => m.lineAt(a);
+  const flags = FLAGS.map(([f, bit, what]) => (set && bit !== 0x20
+    ? <button key={f} className={cx('dbg-flag dbg-flag-set', (r.p & bit) !== 0 && 'on', !!prev && ((prev.p ^ r.p) & bit) !== 0 && 'chg')} aria-pressed={(r.p & bit) !== 0} aria-label={`Flag ${f}`} title={`${f}: ${what}, ${r.p & bit ? 'set' : 'clear'} (a click changes it)`} onClick={() => set('p', r.p ^ bit)}>{f}</button>
+    : <span key={f} className={cx('dbg-flag', (r.p & bit) !== 0 && 'on', !!prev && ((prev.p ^ r.p) & bit) !== 0 && 'chg')} title={`${f}: ${what}, ${r.p & bit ? 'set' : 'clear'}`}>{f}</span>));
+  const stackText = r.s === 0xff ? 'the stack is empty' : `the stack: ${$4(0x101 + r.s)}–$01ff`;
+  /** a register of the dense panel: its name and its value, what it is in decimal and binary in the tooltip */
+  const cell = (k: 'a' | 'x' | 'y' | 's', label: string) => (
+    <><th className={cx(chg(k) && 'chg')}>{label}</th><td className={cx('mono', chg(k) && 'chg')} title={k === 's' ? `S = ${$2(r.s)}: ${stackText}` : `${label} = ${$2(r[k])} = ${r[k]} = %${r[k].toString(2).padStart(8, '0')}`}>{val(k, label, $2(r[k]))}</td></>
+  );
+  const whereNow = busy ? 'Running…' : where ?? whereText(m, names, lineOf, via);
   return (
-    <aside className="scr-debug" aria-label="Debugger">
-      <div className="dbg-where" role="status">{busy ? 'Running…' : where ?? whereText(m, names, lineOf, via)}</div>
+    <aside className={cx('scr-debug', dense && 'dense')} aria-label="Debugger">
+      {dense
+        ? <div className={cx('dbg-where', !whole && 'one')} role="status" title={whole ? 'A click shows it on one line' : `${whereNow} (a click shows all of it)`} onClick={() => setWhole(w => !w)}>{whereNow}</div>
+        : <div className="dbg-where" role="status">{whereNow}</div>}
       {!busy && atBp != null && <div className="dbg-bp" role="note"><span className="dbg-bp-dot" />Stopped at the breakpoint on {typeof atBp === 'string' ? atBp : `line ${atBp}`}</div>}
       <div className="dbg-count muted small">{m.instructions.toLocaleString('en-US')} instruction{m.instructions === 1 ? '' : 's'} · {m.cycles.toLocaleString('en-US')} cycles</div>
-      <table className="dbg-regs" aria-label="Registers">
-        <tbody>
-          <tr className={cx(chg('pc') && 'chg')}><th>PC</th><td className="mono" colSpan={3}>{val('pc', 'PC', $4(r.pc))}{names.has(r.pc) ? <span className="dim"> {names.get(r.pc)}</span> : null}</td></tr>
-          {reg('a', 'A')}{reg('x', 'X')}{reg('y', 'Y')}
-          <tr className={cx(chg('s') && 'chg')}><th>S</th><td className="mono">{val('s', 'S', $2(r.s))}</td><td className="mono dim" colSpan={2}>{r.s === 0xff ? 'the stack is empty' : `the stack: ${$4(0x101 + r.s)}–$01ff`}</td></tr>
-          <tr className={cx(chg('p') && 'chg')}><th>P</th><td className="mono">{val('p', 'P', $2(r.p))}</td><td colSpan={2} className="dbg-flags" aria-label="Flags">
-            {FLAGS.map(([f, bit, what]) => (set && bit !== 0x20
-              ? <button key={f} className={cx('dbg-flag dbg-flag-set', (r.p & bit) !== 0 && 'on', !!prev && ((prev.p ^ r.p) & bit) !== 0 && 'chg')} aria-pressed={(r.p & bit) !== 0} aria-label={`Flag ${f}`} title={`${f}: ${what}, ${r.p & bit ? 'set' : 'clear'} (a click changes it)`} onClick={() => set('p', r.p ^ bit)}>{f}</button>
-              : <span key={f} className={cx('dbg-flag', (r.p & bit) !== 0 && 'on', !!prev && ((prev.p ^ r.p) & bit) !== 0 && 'chg')} title={`${f}: ${what}, ${r.p & bit ? 'set' : 'clear'}`}>{f}</span>))}
-          </td></tr>
-        </tbody>
-      </table>
+      {dense ? (
+        <table className="dbg-regs dense" aria-label="Registers">
+          <tbody>
+            <tr><th className={cx(chg('pc') && 'chg')}>PC</th><td className={cx('mono', chg('pc') && 'chg')} title={names.has(r.pc) ? `PC = ${$4(r.pc)}: ${names.get(r.pc)}` : undefined}>{val('pc', 'PC', $4(r.pc))}</td>{cell('a', 'A')}{cell('x', 'X')}{cell('y', 'Y')}{cell('s', 'S')}</tr>
+            <tr><th className={cx(chg('p') && 'chg')}>P</th><td className={cx('mono', chg('p') && 'chg')}>{val('p', 'P', $2(r.p))}</td><td className="dbg-flags" aria-label="Flags">{flags}</td><td className="dbg-pc-name mono dim" title={names.get(r.pc) ? `The PC is at ${names.get(r.pc)}` : undefined}>{names.get(r.pc) ?? ''}</td></tr>
+          </tbody>
+        </table>
+      ) : (
+        <table className="dbg-regs" aria-label="Registers">
+          <tbody>
+            <tr className={cx(chg('pc') && 'chg')}><th>PC</th><td className="mono" colSpan={3}>{val('pc', 'PC', $4(r.pc))}{names.has(r.pc) ? <span className="dim"> {names.get(r.pc)}</span> : null}</td></tr>
+            {reg('a', 'A')}{reg('x', 'X')}{reg('y', 'Y')}
+            <tr className={cx(chg('s') && 'chg')}><th>S</th><td className="mono">{val('s', 'S', $2(r.s))}</td><td className="mono dim" colSpan={2}>{stackText}</td></tr>
+            <tr className={cx(chg('p') && 'chg')}><th>P</th><td className="mono">{val('p', 'P', $2(r.p))}</td><td colSpan={2} className="dbg-flags" aria-label="Flags">{flags}</td></tr>
+          </tbody>
+        </table>
+      )}
       {!busy && atBp == null && note && <div className="dbg-bp" role="note"><span className="dbg-bp-dot" />{note}</div>}
-      {watch && <><h4>Watch</h4>{watch}</>}
+      {watch && <DebugSection id="watch" title="Watch">{watch}</DebugSection>}
       {more}
-      <h4>Stack <span className="muted small">{0xff - r.s} byte{0xff - r.s === 1 ? '' : 's'}</span></h4>
-      <table className="dbg-stack" aria-label="Stack">
-        <tbody>{stack.map((e, i) => <StackRow key={e.addr} e={e} top={i === stack.length - 1} names={names} lineAt={lineAt} lineOf={lineOf} />)}</tbody>
-      </table>
-      <h4>Next</h4>
-      <ol className="dbg-next mono" aria-label="Next instructions">
-        {next.map((l, i) => <li key={l.a} className={cx(i === 0 && 'cur')}><span className="dbg-pc">{i === 0 ? '▶' : ''}</span><span className="dim">{$4(l.a)}</span> {l.text}{lineOf ? (lineOf(l.a) ? <span className="dim"> · {lineOf(l.a)}</span> : null) : m.inScript && m.lineAt(l.a) ? <span className="dim"> · line {m.lineAt(l.a)}</span> : null}</li>)}
-      </ol>
+      <DebugSection id="stack" title="Stack" count={`${0xff - r.s} byte${0xff - r.s === 1 ? '' : 's'}`}>
+        <table className="dbg-stack" aria-label="Stack">
+          <tbody>{stack.map((e, i) => <StackRow key={e.addr} e={e} top={i === stack.length - 1} names={names} lineAt={lineAt} lineOf={lineOf} />)}</tbody>
+        </table>
+      </DebugSection>
+      <DebugSection id="next" title="Next">
+        <ol className="dbg-next mono" aria-label="Next instructions">
+          {next.map((l, i) => <li key={l.a} className={cx(i === 0 && 'cur')}><span className="dbg-pc">{i === 0 ? '▶' : ''}</span><span className="dim">{$4(l.a)}</span> {l.text}{lineOf ? (lineOf(l.a) ? <span className="dim"> · {lineOf(l.a)}</span> : null) : m.inScript && m.lineAt(l.a) ? <span className="dim"> · line {m.lineAt(l.a)}</span> : null}</li>)}
+        </ol>
+      </DebugSection>
     </aside>
   );
 }

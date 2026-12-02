@@ -9,7 +9,7 @@
  *
  * useReasmDebug holds the run and what moves it (Step, Over, Out, Loop, Continue, Pause, Stop); ReasmDebugBar is its
  * row of buttons, ReasmDebugSide the panel beside the listing. */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { create } from 'zustand';
 import { compileCond, condStops, condText, disassembleBytes, entersWritten, kindInfo, readyConds, tidyCond, writtenAround, type BreakCond, type CondContext, type ReadyCond, type RunFinding, type RunTrace } from '@mimir/core';
 import { Modal } from './Modal';
@@ -24,7 +24,7 @@ import { Icon } from '../lib/icons';
 import { cx, errorText, store } from '../lib/util';
 import { runScreenSize, useScripts } from '../store/scripts';
 import { Splitter } from './Splitter';
-import { DebugPanel, DebugValue, regsOf, type DebugRegs } from './ScriptDebug';
+import { DebugFoldsCtx, DebugPanel, DebugSection, DebugValue, regsOf, type DebugFolds, type DebugRegs } from './ScriptDebug';
 import { ScriptScreenPanel } from './ScriptScreen';
 
 const kr = window.kr;
@@ -42,6 +42,12 @@ const JOY_BITS: Readonly<Record<string, number>> = { ArrowUp: 1, ArrowDown: 2, A
 
 /** Debug stops where the run jumps into code the program wrote (an unpacker's hand-over); off until it is asked for */
 const WRITTEN_KEY = 'kr.reasmStopWritten';
+/** the sections of the panel beside the listing that are folded away (their ids) */
+const FOLDS_KEY = 'kr.reasmDbgFolds';
+const readFolds = (): ReadonlySet<string> => {
+  const v = store.get<unknown>(FOLDS_KEY, null);
+  return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : ['poke']);
+};
 const readKind = (): ReasmMachineKind => (store.get<string | null>(KIND_KEY, null) === 'memory' ? 'memory' : 'c64');
 
 /** What changes as the program runs on: the whole C64's picture (`n` tells one from the next) and a count of the parts
@@ -656,8 +662,7 @@ function BreakRows({ g, d }: { g: ReasmDebugger; d: Debugging }) {
   if (!breakpoints.size) return null;
   const list = [...breakpoints].sort((a, b) => a - b);
   return (
-    <>
-      <h4>Breakpoints <span className="muted small">{list.length}</span></h4>
+    <DebugSection id="breaks" title="Breakpoints" count={list.length}>
       <table className="dbg-stack reasm-dbg-breaks" aria-label="Breakpoints">
         <tbody>{list.map(a => {
           const c = tidyCond(breakConds[a]), now = c && !g.busy ? g.condNow(a) : null, n = d.hits.get(a) ?? 0;
@@ -671,7 +676,7 @@ function BreakRows({ g, d }: { g: ReasmDebugger; d: Debugging }) {
             </tr>);
         })}</tbody>
       </table>
-    </>
+    </DebugSection>
   );
 }
 
@@ -680,8 +685,7 @@ function StopRows({ g }: { g: ReasmDebugger }) {
   const { accessStops, onAccessStop, nameOf } = g.host;
   if (!accessStops.length) return null;
   return (
-    <>
-      <h4>Stops on access <span className="muted small">{accessStops.length}</span></h4>
+    <DebugSection id="stops" title="Stops on access" count={accessStops.length}>
       <table className="dbg-stack reasm-dbg-stops" aria-label="Stops on access">
         <tbody>{accessStops.map(s => <tr key={`${s.start}-${s.end}`}>
           <td className="mono">{spanText(s)}</td>
@@ -689,7 +693,7 @@ function StopRows({ g }: { g: ReasmDebugger }) {
           <td><button className="dbg-stop-btn" aria-label={`Remove the stop on ${spanText(s)}`} title="Take this stop away" onClick={() => onAccessStop(s, s.on)}>×</button></td>
         </tr>)}</tbody>
       </table>
-    </>
+    </DebugSection>
   );
 }
 
@@ -712,15 +716,14 @@ function PokeForm({ g }: { g: ReasmDebugger }) {
     setBytes('');
   };
   return (
-    <>
-      <h4>Change memory</h4>
+    <DebugSection id="poke" title="Change memory">
       <form className="reasm-dbg-poke" aria-label="Change memory" onSubmit={go}>
         <input className="mono" aria-label="Address to write at" placeholder="$d020 or a name" value={at} spellCheck={false} disabled={g.busy} onChange={e => { setAt(e.target.value); setBad(null); }} onKeyDown={e => e.stopPropagation()} />
         <input className="mono" aria-label="Bytes to write" placeholder="00 01 …" value={bytes} spellCheck={false} disabled={g.busy} onChange={e => { setBytes(e.target.value); setBad(null); }} onKeyDown={e => e.stopPropagation()} />
         <button className="btn small" type="submit" disabled={g.busy || !at.trim() || !bytes.trim()} title="Write the bytes into the machine's memory from the address on, as the CPU writes them (the run goes on with them; the project's files are not changed)">Write</button>
       </form>
       {bad && <p className="reasm-dbg-poke-bad small" role="alert">{bad}</p>}
-    </>
+    </DebugSection>
   );
 }
 
@@ -730,6 +733,12 @@ function PokeForm({ g }: { g: ReasmDebugger }) {
  *  listing and these share. */
 export function ReasmDebugSide({ g, names: plain, rowWidth }: { g: ReasmDebugger; names: ReadonlyMap<Addr, string>; rowWidth: () => number }) {
   const { c64, setC64 } = useScripts();
+  // the panel's sections fold, and which are closed is kept (Change memory is, until it is opened)
+  const [closed, setClosed] = useState<ReadonlySet<string>>(readFolds);
+  const folds = useMemo<DebugFolds>(() => ({
+    closed,
+    toggle: id => { const n = new Set(closed); if (!n.delete(id)) n.add(id); store.set(FOLDS_KEY, [...n]); setClosed(n); },
+  }), [closed]);
   // (drawn again as the run goes on: its picture, and the count of its parts)
   const pic = useRun(s => s.pic);
   useRun(s => s.tick);
@@ -761,7 +770,8 @@ export function ReasmDebugSide({ g, names: plain, rowWidth }: { g: ReasmDebugger
   const note = noteOf ?? (cond && !condHolds ? `At the breakpoint on ${addrText(pc)}, which does not stop the run now: its condition (${condText(cond)}) does not hold` : null) ?? (acc && hit ? `Stopped before it ${acc.how === 'read' ? 'reads' : acc.how === 'write' ? 'writes' : 'reads and writes'} ${named(acc.addr)}: ${spanText(hit)} stops the run when it is ${hit.on === 'access' ? 'read or written' : 'written'}` : null);
   return (
     <div className="reasm-dbg-side">
-      <DebugPanel m={m} prev={d.prev} names={names} busy={g.busy} atBp={g.atBp && condHolds ? `the instruction at ${addrText(pc)}${cond ? ` (${condText(cond)})` : ''}` : null} where={where} note={note} more={<>{ent && wrote && <div className="reasm-dbg-entered" role="group" aria-label="Code the program wrote">
+      <DebugFoldsCtx.Provider value={folds}>
+      <DebugPanel dense m={m} prev={d.prev} names={names} busy={g.busy} atBp={g.atBp && condHolds ? `the instruction at ${addrText(pc)}${cond ? ` (${condText(cond)})` : ''}` : null} where={where} note={note} more={<>{ent && wrote && <div className="reasm-dbg-entered" role="group" aria-label="Code the program wrote">
           <p className="small">The run wrote <b className="mono">{spanText(wrote)}</b> ({(wrote.end - wrote.start).toLocaleString('en-US')} bytes) around it. As a file it is re-assembled like any program, its start where the run jumped to. Debugging ends.</p>
           <div className="reasm-dbg-entered-btns">
             <button className="btn small" onClick={() => g.takeMemory(true)} title="The memory as a file of this project, beside the files it has: the analysis reads the code where the run jumped to">Add to this project</button>
@@ -769,6 +779,7 @@ export function ReasmDebugSide({ g, names: plain, rowWidth }: { g: ReasmDebugger
           </div>
         </div>}<BreakRows g={g} d={d} /><StopRows g={g} /><PokeForm g={g} /></>} onReg={g.setReg} parse={g.host.valueOf}
         lineOf={a => { const l = placeOf(m, g.host.has, a); return d.p.check.written[l] ? labels.get(l) ?? null : null; }} watch={watches.length ? <WatchRows g={g} d={d} /> : null} />
+      </DebugFoldsCtx.Provider>
       {c64.open && <>
         <Splitter dir="v" onDrag={dx => setC64({ width: Math.max(240, Math.min(rowWidth() - 500, useScripts.getState().c64.width - dx)) })} />
         <div className="scr-screen-col" style={{ width: c64.width }}>
@@ -792,26 +803,37 @@ const LIVE_BEFORE = 0x60, LIVE_AFTER = 0x200;
  * read as code (liveLines: made to agree with the instructions that ran), the line that runs next marked. A click in
  * the margin puts a breakpoint on the address (kept with the project's), a double click runs on to the line. What the
  * run wrote around it can be made a file: of this project, or a project of its own (debugging ends).
+ * It has the whole place of the listing, so that one of the two is in view at a time: the switch in its head (LISTING |
+ * LIVE) shows the listing instead, with the head left over it; a run that comes into live code shows the live code.
  */
 export function ReasmLiveCode({ g, names, onMemory }: { g: ReasmDebugger; names: ReadonlyMap<Addr, string>; onMemory: (a: Addr) => void }) {
   useRun(s => s.tick);
-  const at = g.liveAt, d = g.d;
+  const at = g.liveAt, d = g.d, on = !!d && at != null;
   const row = useRef<HTMLTableRowElement | null>(null);
-  useEffect(() => { row.current?.scrollIntoView({ block: 'center' }); }, [at, d]);
+  const [view, setView] = useState<'live' | 'listing'>('live');
+  // (the run came into live code: it is what is shown)
+  useEffect(() => { if (on) setView('live'); }, [on]);
+  useEffect(() => { row.current?.scrollIntoView({ block: 'center' }); }, [at, d, view]);
   if (!d || at == null) return null;
   const m = d.m, { breakpoints, onBreakpoint } = g.host;
-  const lines = liveLines(a => m.peek(a), m.cover, at, at - LIVE_BEFORE, at + LIVE_AFTER, names);
+  const lines = view === 'live' ? liveLines(a => m.peek(a), m.cover, at, at - LIVE_BEFORE, at + LIVE_AFTER, names) : [];
   const wrote = writtenAround(a => m.wroteAt(a), at);
   return (
-    <section className="reasm-live" aria-label="Live code">
+    <section className={cx('reasm-live', view === 'live' ? 'over' : 'under')} aria-label="Live code">
       <div className="reasm-live-head">
-        <span className="small" title="The run stands in memory the listing does not have, or no longer has as it is: a part the program loaded, code it unpacked, copied or made. The lines below are the machine's memory as it is now, read as code from the instructions that ran"><WhereTag kind="live">LIVE</WhereTag> Live code at <b className="mono">${h4(at)}</b>, not in the listing{wrote ? <>: the program put <b className="mono">{spanText(wrote)}</b> there ({(wrote.end - wrote.start).toLocaleString('en-US')} bytes)</> : null}</span>
+        <div className="reasm-live-pick" role="radiogroup" aria-label="Shown in the listing's place">
+          <button type="button" role="radio" aria-checked={view === 'listing'} className={cx('k-listing', view === 'listing' && 'on')} onClick={() => setView('listing')} title="Show the listing: the program as its files have it. The run is not there now">LISTING</button>
+          <button type="button" role="radio" aria-checked={view === 'live'} className={cx('k-live', view === 'live' && 'on')} onClick={() => setView('live')} title="Show the live code: the machine's memory where the run stands, read as code">LIVE</button>
+        </div>
+        {view === 'live'
+          ? <span className="small" title="The run stands in memory the listing does not have, or no longer has as it is: a part the program loaded, code it unpacked, copied or made. The lines below are the machine's memory as it is now, read as code from the instructions that ran">Live code at <b className="mono">${h4(at)}</b>, not in the listing{wrote ? <>: the program put <b className="mono">{spanText(wrote)}</b> there ({(wrote.end - wrote.start).toLocaleString('en-US')} bytes)</> : null}</span>
+          : <span className="small" title="The lines below are the listing: the program as its files have it. The run stands in memory the listing does not have, which LIVE shows">The listing, the program as its files have it: the run is not here but at <b className="mono">${h4(at)}</b>, in live code</span>}
         <span className="grow" />
         <button className="btn small ghost" onClick={() => onMemory(at)} title="Show this address in Memory, which has the machine's memory while the program is debugged">Show in Memory</button>
         {wrote && <button className="btn small" onClick={() => g.takeMemory(true)} title="The memory the run wrote around here as a file of this project, beside the files it has: the analysis reads the code from where the run stands. Debugging ends">Add to this project</button>}
         {wrote && <button className="btn small" onClick={() => g.takeMemory(false)} title="The memory the run wrote around here as a program of its own, in a project of its own, its start where the run stands. Debugging ends">Open as a new project</button>}
       </div>
-      <div className="reasm-live-code">
+      {view === 'live' && <div className="reasm-live-code">
         <table aria-label="The machine's memory as code"><tbody>
           {lines.map(l => {
             const bp = breakpoints.has(l.a);
@@ -825,8 +847,7 @@ export function ReasmLiveCode({ g, names, onMemory }: { g: ReasmDebugger; names:
               </tr>);
           })}
         </tbody></table>
-      </div>
-      <div className="reasm-live-foot small" role="note" title="Below this line is the listing: the program as its files have it. The run is not there now; the lines above are the machine's memory"><WhereTag kind="listing">LISTING</WhereTag> The program as its files have it: the run is not here now</div>
+      </div>}
     </section>
   );
 }

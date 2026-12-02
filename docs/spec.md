@@ -5750,10 +5750,26 @@ ett ord i sin färg, PC och vad som finns där (`WhereChip`, grupp *Where the ru
 `COPY $0203 of $082a`, `LIVE $0303 not in the listing`, `ROM $ffd2 KERNAL`, och `RUNNING` medan det körs. Färgerna
 är desamma överallt (`WhereTag`, `.where-tag.k-…`): listningen har accentfärgen, som raden PC står på; maskinens
 minne har en egen färg (`--live`, orange), som också *Live code* har (ton, kantstreck, raden som körs härnäst och
-etiketten `LIVE`), kopians ruta (streckad) och raden över Memory och Graphics medan det debuggas; ROM har
-anropsradens färg. Under *Live code* säger en rad `LISTING · The program as its files have it: the run is not here
-now`, så att det syns var maskinens minne slutar och filen börjar. Texten om hur det debuggas (*Debugging in …*) är
-en ikon med texten som tooltip (och i ord, `6510, memory only` / `The whole C64`, i ett brett fönster).
+växelns `LIVE`), kopians ruta (streckad) och raden över Memory och Graphics medan det debuggas; ROM har
+anropsradens färg. Texten om hur det debuggas (*Debugging in …*) är en ikon med texten som tooltip (och i ord,
+`6510, memory only` / `The whole C64`, i ett brett fönster).
+
+**En av de två i taget.** *Live code* har hela listningens plats (`.reasm-live.over`, över listningen, som ligger
+kvar under med sin rullning), så att maskinens minne och filen aldrig står under varandra. Växeln i dess huvud
+(`LISTING | LIVE`, radiogrupp *Shown in the listing's place*) visar listningen i stället, med huvudet kvar över den:
+*The listing, the program as its files have it: the run is not here but at $0303, in live code*. Stegning i levande
+kod behåller valet; kommer körningen in i levande kod på nytt visas den levande koden.
+
+**Raden för en kopia.** När körningen står i en kopia har listningens rad en egen stil (`at-pc-copy`: live-färgen,
+streckad kant) och etiketten *runs as a copy at $0203* (`Listing` `pcCopy`), så att den inte ser ut som raden där
+PC själv står.
+
+**Panelen bredvid listningen är tät** (`DebugPanel` `dense`; Scripts och Assemblerns paneler är som förut):
+registren står på två rader (`PC A X Y S`, och `P` med flaggorna; decimalt och binärt värde, och stackens omfång,
+i tooltipen), var körningen står på en rad som kortas av (ett klick visar hela), och sektionerna *Watch*,
+*Breakpoints*, *Stops on access*, *Change memory*, *Stack* och *Next* fälls ihop med ett klick på rubriken
+(`DebugSection`, `DebugFoldsCtx`). Vilka som är hopfällda minns i `kr.reasmDbgFolds`; *Change memory* är hopfälld
+tills den öppnas.
 
 Mätt på Breadbin of Horror (The Pumpkins): startfilen hoppar till `$0200`, där 256 byte av filen från `$0990`
 ligger (listningen har dem som data, så de visas som levande kod), och dess laddare hämtar sedan 45–64 KB från disken

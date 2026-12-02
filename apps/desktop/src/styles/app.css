@@ -2030,6 +2030,21 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .dbg-regs td { padding: 1px 6px 1px 0; white-space: nowrap; }
 .dbg-regs tr.chg td, .dbg-regs tr.chg th { color: var(--warn); }
 .scr-debug .dim { color: var(--fg-3); }
+/* the dense panel (the re-assembler's): the registers on two lines, where the run is on one, sections that fold */
+.dbg-where.one { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.scr-debug.dense .dbg-where { cursor: pointer; }
+.scr-debug.dense .dbg-count { margin: 1px 0 5px; }
+.dbg-regs.dense, .dbg-regs.dense tbody { display: block; }
+.dbg-regs.dense tr { display: flex; align-items: center; min-width: 0; }
+.dbg-regs.dense th { width: auto; flex: none; padding: 1px 4px 1px 0; }
+.dbg-regs.dense td { flex: none; padding: 1px 9px 1px 0; }
+.dbg-regs.dense .chg { color: var(--warn); }
+.dbg-regs.dense .dbg-flags { padding-right: 8px; }
+.dbg-regs.dense .dbg-pc-name { flex: 1 1 0; min-width: 0; padding-right: 0; overflow: hidden; text-overflow: ellipsis; }
+.scr-debug h4.dbg-fold { margin: 6px 0 2px; }
+.scr-debug h4.dbg-fold button { display: flex; align-items: baseline; gap: 6px; width: 100%; padding: 1px 0; border: 0; background: none; font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; cursor: pointer; text-align: left; }
+.scr-debug h4.dbg-fold button:hover { color: var(--fg); }
+.dbg-fold-mark { flex: none; width: 9px; margin-right: -2px; font-size: 10px; }
 .dbg-flags { display: flex; gap: 2px; }
 .dbg-flag { display: inline-grid; place-items: center; width: 15px; height: 17px; border-radius: 3px; font: 600 11px var(--font-code); color: var(--fg-3); background: var(--bg); border: 1px solid var(--line); }
 .dbg-flag.on { color: var(--accent-ink); background: var(--accent); border-color: var(--accent); }
@@ -2832,11 +2847,20 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 }
 /* the debugger's live code over the listing: the machine's memory around the PC, where the listing has nothing */
 /* (it has most of the listing's column while it shows: the listing has nothing of where the run is) */
-.reasm-live { flex: 3 1 0; min-height: 0; display: flex; flex-direction: column; background: color-mix(in srgb, var(--live) 5%, var(--editor)); box-shadow: inset 3px 0 0 var(--live); }
+/* the live code has the listing's whole place (over it), or with the listing picked only its head is left, over the listing */
+.reasm-live { flex: none; min-height: 0; display: flex; flex-direction: column; background: color-mix(in srgb, var(--live) 5%, var(--editor)); box-shadow: inset 3px 0 0 var(--live); }
+.reasm-live.over { position: absolute; inset: 0; z-index: 6; }
+.reasm-live.under { background: var(--panel); box-shadow: inset 3px 0 0 var(--accent); }
+.reasm-live.under .reasm-live-head { background: color-mix(in srgb, var(--accent) 9%, transparent); border-bottom-color: color-mix(in srgb, var(--accent) 35%, var(--line)); }
+.reasm-live-pick { flex: none; display: inline-flex; margin-right: 4px; border-radius: 5px; overflow: hidden; border: 1px solid var(--line-2); }
+.reasm-live-pick button { border: 0; padding: 0 8px; background: var(--bg); color: var(--fg-3); font: 700 10px/20px var(--font-ui); letter-spacing: 0.07em; cursor: pointer; }
+.reasm-live-pick button:hover { color: var(--fg); }
+.reasm-live-pick button.on.k-live { background: var(--live); color: var(--bg); }
+.reasm-live-pick button.on.k-listing { background: var(--accent); color: var(--accent-ink); }
+/* the listing's PC line when the run is in a copy of it: the live colour, dashed, and where the copy runs */
+.row.at-pc.at-pc-copy { background: color-mix(in srgb, var(--live) 14%, transparent); box-shadow: inset 3px 0 0 var(--live); outline: 1px dashed var(--live); outline-offset: -1px; }
+.zp-tag.copy-tag { color: var(--bg); background: var(--live); border-color: transparent; text-transform: none; letter-spacing: 0; font-weight: 600; }
 .reasm-live-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 4px 10px 4px 12px; border-bottom: 1px solid color-mix(in srgb, var(--live) 35%, var(--line)); background: color-mix(in srgb, var(--live) 14%, transparent); color: var(--fg); }
-.reasm-live-head .where-tag { margin-right: 4px; }
-/* the line between the machine's memory and the listing: what is under it is said */
-.reasm-live-foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 3px 10px 3px 12px; border-top: 2px solid var(--live); background: var(--panel); color: var(--fg-2); box-shadow: inset 3px 0 0 var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .reasm-live-head svg { vertical-align: -2px; }
 .reasm-live-code { flex: 1; min-height: 0; overflow: auto; font: 13px/20px var(--font-code); font-variant-ligatures: none; }
 .reasm-live-code table { border-collapse: collapse; width: 100%; }
