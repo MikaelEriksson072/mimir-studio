@@ -5,7 +5,9 @@
  * they save, a few instructions each); TurboDisk, SSI's fast loader and Kwik-Load by the code of the files games load
  * (Silent Service's FAST.PRG, Champions of Krynn's FASTL.O and PIC64, Alien's ALI3); US Gold's disk protection, which has the
  * DOS run sector 5/5 by its boot's plain start and by the stage cracks keep (Italy 1990's BOOT, 1943); the Software Turbo by
- * its receive and its drive code's send (the MENU of Firebird's two-game disks, Heartland's A); other disk loaders by drive
+ * its receive and its drive code's send (the MENU of Firebird's two-game disks, Heartland's A); Interplay's sector loader
+ * (Bard's Tale III's 2.0, Borrowed Time's 1.0), Chessmaster 2000's boot and copy protection and the Kwik sector routines
+ * (KWIKBASROT.O, Chessmaster's pages from track 19) by the bytes of their own code; other disk loaders by drive
  * code, drive commands and a receive loop; tape and KERNAL loading; and the marks in the source. The programs below are
  * those loops (illegal opcodes as .byte), with a BASIC start that reaches them where the loader is called. */
 import { describe, expect, it } from 'vitest';
@@ -1405,6 +1407,109 @@ describe('the Software Turbo', () => {
     // with its receive they are its parts
     const l = loaders(turboReceive('$fa') + TURBO_WEAK.map((b, i) => `.pc = $${(0x2000 + i * 0x100).toString(16)}\n .byte ${b}\n`).join('')).find(x => x.id === 'softwareturbo')!;
     expect(l.parts.map(p => p.what.split(':')[0])).toEqual(['receives a byte', 'sends the drive code', 'starts the drive code', 'finds the file', 'code for the 1541, where M-E starts it']);
+  });
+});
+
+/** bytes at an address, after a program that only returns: what a loader keeps as data or copies elsewhere */
+const dataAt = (addr: number, hex: string): string => `.pc = $${addr.toString(16)}\n .byte ${hex.trim().split(/\s+/).map(b => `$${b}`).join(',')}\n`;
+const withData = (...hex: string[]): string => ' rts\n' + hex.map((h, i) => dataAt(0x2000 + i * 0x200, h)).join('');
+
+/** Interplay's sector loader: its send of a request's byte (2.0: asl, 1.0: lsr; the bits of $dd00 by the VIC bank), its
+ *  receive, and what other loaders have too */
+const IP_SEND = (shift: string, zp: string, bank: number): string => {
+  const v = (n: number) => (n | bank).toString(16).padStart(2, '0');
+  return `2C 00 DD 50 F9 85 ${zp} A0 04 EA EA EA A9 ${v(0x14)} ${shift} ${zp} 90 02 A9 ${v(0x34)} 8D 00 DD EA EA EA EA A9 ${v(0x04)} ${shift} ${zp} 90 02 A9 ${v(0x24)} 8D 00 DD`;
+};
+const IP_READS = 'AD 00 DD 4A 4A EA 4D 00 DD 4A 4A EA 4D 00 DD 4A 4A EA 4D 00 DD 8C 00 DD';
+const IP_RECEIVE = `AC 12 D0 B1 3B F0 F7 2D 00 DD 8D 00 DD 09 20 A8 EA EA EA EA ${IP_READS} 45 39 A8 B9 00 C0`;
+const IP_BE = '42 2D 45 20 32 20 30 20 31 38 20 31 33';
+const IP_STUB = '78 D8 A9 08 8D 00 18 A9 60 8D 00 03 20 00 03 BA BD 00 01 85 15 A0 00 84 14 B1 14 99 00 07 C8 D0 F8 4C 24 07';
+const TWO_BIT_SEND = 'A9 01 8D 00 18 2C 00 18 D0 FB 8E 00 18 8A 0A 29 0F 8D 00 18';
+
+describe("Interplay's sector loader", () => {
+  it('is known by its send of a request, in each version and VIC bank', () => {
+    for (const [shift, zp, bank] of [['06', '3A', 3], ['06', 'F8', 2], ['46', 'FD', 3]] as const) {
+      const l = loaders(withData(IP_SEND(shift, zp, bank))).find(x => x.id === 'interplay')!;
+      expect(l).toMatchObject({ name: "Interplay's sector loader (Bard's Tale III, Wasteland, Neuromancer, Battle Chess)", sure: 'match' });
+      expect(l.how).toMatch(/^a sector loader for a disk whose directory has only the boot and the loader itself/);
+      expect(l.parts[0]).toMatchObject({ start: 0x2000, role: 'resident' });
+      expect(l.parts[0].what).toMatch(/^the transfer: sends a request's bytes to the drive/);
+    }
+  });
+
+  it('is known by its receive of a byte, which waits for a raster line of its table; the four reads alone are other loaders too', () => {
+    const l = loaders(withData(IP_RECEIVE)).find(x => x.id === 'interplay')!;
+    expect(l.parts[0].what).toMatch(/^receives a byte: waits for a raster line that its table allows/);
+    expect(ids(withData(IP_READS))).not.toContain('interplay');
+  });
+
+  it('is not known by its B-E command, the stub that B-E starts or the send in its drive code, which other disks have', () => {
+    for (const bytes of [IP_BE, IP_STUB, TWO_BIT_SEND]) expect(ids(withData(bytes))).not.toContain('interplay');
+    // with its own code they are its parts
+    const l = loaders(withData(IP_RECEIVE, IP_BE, IP_STUB, TWO_BIT_SEND)).find(x => x.id === 'interplay')!;
+    expect(l.parts.map(p => p.what.split(':')[0])).toEqual(['receives a byte', 'drive command B-E 2 0 18 and a sector', 'code for the 1541, where B-E starts it', 'code for the 1541']);
+  });
+});
+
+describe('Pirate Slayer', () => {
+  it('is not known by the send in its drive code alone, which Terrorpods and Security Alert have too', () => {
+    expect(ids(withData(TWO_BIT_SEND))).not.toContain('pirateslayer');
+  });
+});
+
+/** Chessmaster 2000: the boot's fetch of a page, its M-E, the code in the BAM sector and the check of track 29 */
+const CM_FETCH = '20 A8 FF CA 10 F7 20 AE FF A0 00 A5 BA 20 B4 FF A9 FF 20 96 FF A0 00 20 A5 FF 99 00 09 C8 D0 F7 20 AB FF';
+const CM_ME = '07 A8 45 2D 4D';
+const CM_BAM = '78 A9 00 8D 00 18 A2 12 86 06 86 08 CA 86 09 CA 86 07 A9 80 85 01 85 00 58 24 01 30 FC 4C 00 03';
+const CM_CHECK = 'A0 00 A2 40 A9 88 B8 50 FE B8 CD 01 1C F0 09 88 D0 F5 CA D0 F2';
+
+describe("Chessmaster 2000's boot and copy protection", () => {
+  it('is known by the fetch of a page from the command channel after an M-E, and its M-E is then its part', () => {
+    const l = loaders(withData(CM_FETCH, CM_ME)).find(x => x.id === 'chessmaster')!;
+    expect(l).toMatchObject({ name: "Chessmaster 2000's boot and copy protection (The Software Toolworks)", sure: 'match' });
+    expect(l.how).toMatch(/^a copy protection in front of the game's loader/);
+    expect(l.parts.map(p => [p.role, p.what.split(':')[0]])).toEqual([['install', 'takes the loader from the drive, a page a turn'], ['command', 'drive command M-E $07a8, stored backwards']]);
+    expect(ids(withData(CM_ME))).not.toContain('chessmaster');
+  });
+
+  it('is known by its drive code: the BAM sector\'s, which the Drive code tab has at $07a8, and the check of track 29', () => {
+    const l = loaders(withData(CM_BAM, CM_CHECK)).find(x => x.id === 'chessmaster')!;
+    expect(l.parts.map(p => p.role)).toEqual(['drivecode', 'drivecode']);
+    expect(l.parts[0].what).toMatch(/^code for the 1541 at \$07a8, in the BAM sector/);
+    expect(l.parts[1].what).toMatch(/^code for the 1541, the copy protection's check: on track 29/);
+  });
+});
+
+/** the Kwik sector routines: the receive, the start of the drive code (377 bytes with it), and what other loaders have */
+const KS_RECEIVE = 'AD 00 DD 8C 00 DD 0A 26 57 A0 03 88 D0 FD A0 07 AD 00 DD 8C 00 DD 0A 26 57';
+const KS_DRIVE = 'A9 05 85 31 A5 11 30 53 A5 02 F0 51 C9 31 F0 61 C9 01 F0 06' + ' EA'.repeat(0x17a - 20);
+const KS_WEAK = [
+  'A2 08 49 10 06 57 90 02 09 20 8D 00 DD 29 17 A0 02 88 D0 FD CA D0 EB',
+  '0A B0 02 A0 03 8C 00 18 CC 00 18 F0 FB A0 04 0A B0 02 A0 07 8C 00 18 CC 00 18 F0 FB',
+  'AD 00 18 29 04 F0 F9 AD 00 18 4A 26 10 AD 00 18 29 04 D0 F9 AD 00 18 4A 26 10',
+  'B9 AA 8B 20 A8 FF 88 10 F7 A0 20 BD B5 8B 20 A8 FF E8 88 D0 F6 20 AE FF',
+];
+
+describe('the Kwik sector routines', () => {
+  it('are known by the receive of a byte, a bit each time the C64 turns CLK', () => {
+    const l = loaders(withData(KS_RECEIVE)).find(x => x.id === 'kwiksector')!;
+    expect(l).toMatchObject({ name: 'Kwik sector routines (KWIKBASROT.O; Chessmaster 2000)', sure: 'match' });
+    expect(l.how).toMatch(/^sector routines for a program's own loader, not a LOAD/);
+    expect(l.parts[0].what).toMatch(/^receives a byte: turns CLK and reads DATA eight times/);
+    // Kwik-Load's LOAD of whole files is another loader
+    expect(ids(withData(KS_RECEIVE))).not.toContain('kwikload');
+  });
+
+  it('are known by their drive code, one part that the Drive code tab has at $0300', () => {
+    const l = loaders(withData(KS_DRIVE)).find(x => x.id === 'kwiksector')!;
+    expect(l.parts[0]).toMatchObject({ start: 0x2000, end: 0x2000 + 0x179, role: 'drivecode' });
+    expect(l.parts[0].what).toMatch(/^code for the 1541 at \$0300: a job in the buffer/);
+  });
+
+  it('are not known by the send, the two halves of the drive\'s handshake or the M-W loop, which other loaders have', () => {
+    for (const bytes of KS_WEAK) expect(ids(withData(bytes))).not.toContain('kwiksector');
+    const l = loaders(withData(KS_RECEIVE, ...KS_WEAK)).find(x => x.id === 'kwiksector')!;
+    expect(l.parts.map(p => p.what.split(':')[0])).toEqual(['receives a byte', 'sends a byte to the drive', 'code for the 1541', 'code for the 1541', 'sends the drive code']);
   });
 });
 

@@ -132,12 +132,63 @@ const KNOWN: Known[] = [
     signs: [
       { pat: pat('50 FE B8 AD 01 1C C9 D7 D0 .. 50 FE B8 AD 01 1C C9 D7 F0 .. C9 EB D0'), role: 'drivecode', what: 'code for the 1541: it looks for the key on the track with no SYNC (D7 … D7, EB, CC AD 512 times, then 12 bytes)', span: [0, 0x48] },
       { pat: pat('55 AE 9B 55 AD 55 CB AE 6B AB AD AF'), role: 'drivecode', what: "the key's last 12 bytes, which the drive code compares" },
-      { pat: pat('A9 01 8D 00 18 2C 00 18 D0 FB 8E 00 18 8A 0A 29 0F 8D 00 18'), role: 'drivecode', what: 'code for the 1541: it sends a byte, waiting for the C64 to let DATA go, then two bits at a time on DATA and CLK' },
+      // (the send is other publishers' too: Interplay's sector loader, Terrorpods, Security Alert, Double Dragon)
+      { pat: pat('A9 01 8D 00 18 2C 00 18 D0 FB 8E 00 18 8A 0A 29 0F 8D 00 18'), role: 'drivecode', what: 'code for the 1541: it sends a byte, waiting for the C64 to let DATA go, then two bits at a time on DATA and CLK', weak: true },
       { pat: pat('38 A6 02 AD 12 D0 E9 .. 90 04 29 07 F0 F5 8E 00 DD'), role: 'resident', what: 'receives a byte: waits for a line that is not just before a badline, lets DATA go and reads the serial bus four times' },
       // the stack-page boots (Chuck Yeager's Advanced Flight Trainer, Demon Stalkers) and their games
       { pat: pat('AD 00 DD 29 07 09 08 8D 00 DD AD 00 DD 30 .. 88 F0 .. 2C 00 DD 70 F8 88 F0 .. 2C 00 DD 50 F8'), role: 'resident', what: 'starts a transfer: pulls ATN and gives the drive a while to answer on DATA and then CLK' },
     ],
     text: 'PIRATESLAYER',
+  },
+  {
+    // Interplay's sector loader, on the disks Interplay wrote for Activision (Borrowed Time, 1985: file 1.0; Tass Times
+    // in Tonetown: 1.1), for Electronic Arts (Bard's Tale III, Wasteland: file 2.0) and under its own name (Neuromancer,
+    // Battle Chess, Dragon Wars, whose C64 part is not in a file as it is). The directory
+    // has only the boot and the loader; the drive's part is in sectors of track 18 that no file owns (18/13-18/17 in
+    // 2.0), so a file has only the C64's part. The drive's send is the one Pirate Slayer has too, and the stub that
+    // B-E starts is on Epyx's and other publishers' disks: both weak
+    id: 'interplay', name: "Interplay's sector loader (Bard's Tale III, Wasteland, Neuromancer, Battle Chess)",
+    how: "a sector loader for a disk whose directory has only the boot and the loader itself, a file named by its version: 1.0 on Borrowed Time (1985), 1.1 on Tass Times in Tonetown, 2.0 on Bard's Tale III, Wasteland and Battle Chess (Neuromancer has it in a file named A). The boot (1 block, over BASIC's vectors) loads the loader with the KERNAL; the loader opens a buffer (\"#\" on channel 2) and sends B-E 2 0 18 and a sector (13 in Bard's Tale III and Battle Chess, 9 in 1.0), so the DOS reads that sector and runs it. The code there finds out where it is (a JSR to an RTS of its own, then the return address from the stack), copies itself to $0700 and has the DOS read the next sectors of track 18 into the buffers at $0300-$06ff: the drive's part, which then serves sectors until the drive is reset. A request is three bytes, the command, the track and the sector, which the C64 sends a bit on each edge of CLK, the bit on DATA: 1 reads the sector (the drive reads the GCR bytes itself, has the DOS decode them, and tries again when the checksum is wrong) and sends its 256 bytes and a status byte; 2 takes 256 bytes from the C64 and writes the sector; in Bard's Tale III's, 3 formats the whole disk. The C64 takes a byte two bits at a time (lda $dd00 / lsr / lsr / eor $dd00, three times), starting each on a raster line that a table of the lines allows, so that no badline comes in the middle, and puts the bits in their places with a table of 256 bytes. Bard's Tale III has a ProDOS disk on top of it: a block of 512 bytes is two sectors, the directory starts in block 2, and the loader finds BARD64.SYSTEM there by its name",
+    signs: [
+      { pat: pat('AC 12 D0 B1 .. F0 .. 2D 00 DD 8D 00 DD 09 20 A8 EA EA EA EA AD 00 DD 4A 4A EA 4D 00 DD 4A 4A EA 4D 00 DD 4A 4A EA 4D 00 DD 8C 00 DD 45 .. A8 B9 00 ..'), role: 'resident', what: 'receives a byte: waits for a raster line that its table allows (not just before a badline), lets DATA go, reads the serial bus four times (lda $dd00 / lsr / lsr / eor $dd00) and puts the bits in their places with a table of 256 bytes' },
+      { pat: pat('2C 00 DD 50 .. 85 .. A0 04 EA EA EA A9 .. 06|46 .. 90 02 A9 .. 8D 00 DD EA EA EA EA A9 .. 06|46 .. 90 02 A9 .. 8D 00 DD'), role: 'resident', what: "the transfer: sends a request's bytes to the drive, a bit on DATA at each edge of CLK, and receives a byte two bits at a time (lda $dd00 / lsr / lsr / eor $dd00), each started on a raster line that its table allows and its bits put in their places with a table of 256 bytes" },
+      { pat: pat('AD 11 D0 29 07 49 07 85 .. A9 .. 85 .. A9 .. 8D 00 DD AD 00 DD 4A 4A 29 03 4D 00 DD 29 0F 49 FF 85 ..'), role: 'resident', what: "starts a request: sets the table of raster lines by the screen's vertical scroll ($d011), keeps what the serial bus reads at rest, and sends the command, the track and the sector" },
+      { pat: pat('E8 E0 23 F0 0B E0 12 90 01 E8 8E .. .. 4C'), role: 'resident', what: 'works out the track and sector of a ProDOS block: two sectors a block, the tracks counted by their number of sectors, track 18 left out' },
+      { pat: pat('A9 04 2C 00 18 F0 FB AD 00 18 4A 26 14 A9 04 2C 00 18 D0 FB AD 00 18 4A 26 14'), role: 'drivecode', what: 'code for the 1541: it takes a byte of a request, a bit on DATA at each edge of CLK' },
+      { pat: pat('42 2D 45 20 32 20 30 20 31 38 20'), role: 'command', what: 'drive command B-E 2 0 18 and a sector: the DOS reads that sector of track 18 into the buffer of channel 2 and runs it', weak: true },
+      { pat: pat('78 D8 A9 08 8D 00 18 A9 60 8D 00 03 20 00 03 BA BD 00 01 85 15 A0 00 84 14 B1 14 99 00 07 C8 D0 F8 4C 24 07'), role: 'drivecode', what: "code for the 1541, where B-E starts it: it finds out where it is (a JSR to an RTS, then the return address from the stack), copies itself to $0700 and has the DOS read the drive's part into the buffers", weak: true },
+      { pat: pat('A9 01 8D 00 18 2C 00 18 D0 FB 8E 00 18 8A 0A 29 0F 8D 00 18'), role: 'drivecode', what: 'code for the 1541: it sends a byte, waiting for the C64 to let DATA go, then two bits at a time on DATA and CLK', weak: true },
+    ],
+  },
+  {
+    // Chessmaster 2000 (The Software Toolworks, published by Electronic Arts, 1986): a boot in the stack page, drive
+    // code in the BAM sector and in 18/16, a check of track 29, and five pages from sectors of track 19, which are
+    // the Kwik sector routines (the next entry). Only the boot is a file; the drive's code is here for a memory dump
+    id: 'chessmaster', name: "Chessmaster 2000's boot and copy protection (The Software Toolworks)",
+    how: "a copy protection in front of the game's loader. The directory's one file (1 block) loads over the stack page, so that LOAD's own return starts it. It sends I, so that the DOS has the BAM sector in its buffer at $0700, and M-E $07a8: the bytes after the disk's name in that sector are code, which has the DOS read 18/16 and 18/17 to $0300 and runs them. That code steps to track 29 and reads the bytes as they come until one is $88, and stays there if none comes (the track has no sectors: a D64 says so with an error 20 for each, and has none of its bytes); then it reads a sector of track 19 and leaves it in the buffer of the command channel, where the C64 takes it with the KERNAL (TALK with secondary address 15, 256 bytes). Five such pages, from $0900 on, are the loader: the Kwik sector routines, with which it loads the game as three stretches of sectors, each sector four back from the last on its track and the next track when that comes to 0",
+    signs: [
+      { pat: pat('20 A8 FF CA 10 F7 20 AE FF A0 00 A5 BA 20 B4 FF A9 FF 20 96 FF A0 00 20 A5 FF 99 00 .. C8 D0 F7 20 AB FF'), role: 'install', what: 'takes the loader from the drive, a page a turn: M-E $07a8 through the KERNAL (CIOUT, UNLSN), then TALK with secondary address 15 and the 256 bytes that the drive code left in the buffer of the command channel' },
+      { pat: pat('07 A8 45 2D 4D'), role: 'command', what: "drive command M-E $07a8, stored backwards: the code is in the BAM sector (18/0, after the disk's name), which the DOS has in its buffer at $0700", weak: true },
+      { pat: pat('78 A9 00 8D 00 18 A2 12 86 06 86 08 CA 86 09 CA 86 07 A9 80 85 01 85 00 58 24 01 30 FC 4C 00 03'), role: 'drivecode', what: 'code for the 1541 at $07a8, in the BAM sector: it has the DOS read 18/16 and 18/17 into the buffers at $0300 and $0400 and jumps there' },
+      { pat: pat('A0 00 A2 40 A9 88 B8 50 FE B8 CD 01 1C F0 09 88 D0 F5 CA D0 F2'), role: 'drivecode', what: "code for the 1541, the copy protection's check: on track 29 it reads the bytes as they come until one is $88, and stays in a loop if none of 16 384 is" },
+    ],
+  },
+  {
+    // The sector routines that are a file of their own, KWIKBASROT.O at $8a00, on Great American Folk Heroes and
+    // Strange Encounters, and inside the program on Mabel's Mansion, Scooby Doo and Chessmaster 2000 (the five pages its
+    // protection hands over). Caveman Ugh-Lympics has the C64's part with other drive code. The send and the drive's
+    // two halves of the handshake are in other loaders too (The Cave of Time, MicroLeague Wrestling, Right Again):
+    // weak. Not Kwik-Load's LOAD of whole files (kwikload), though of that family by its name
+    id: 'kwiksector', name: 'Kwik sector routines (KWIKBASROT.O; Chessmaster 2000)',
+    how: "sector routines for a program's own loader, not a LOAD: a call reads or writes one sector. The first call sends two pages of drive code to $0300 with M-W, 32 bytes at a time through the KERNAL, and starts them with M-E $0433; after that a request is three bytes, the command (0 reads, 2 writes), the track and the sector, sent a bit on DATA at each edge of CLK. The drive's code runs as a job in its buffer and has the DOS read or write the sector; it sends the 256 bytes a bit at a time on DATA, each when the C64 turns CLK (lda $dd00 / sty $dd00 / asl / rol), and a status byte last. Where it is a file of its own it is KWIKBASROT.O, at $8a00, which follows a file's chain of sectors (Great American Folk Heroes, Strange Encounters); Mabel's Mansion has it in its program, Chessmaster 2000 in the pages its copy protection hands over, and Caveman Ugh-Lympics has a build with other drive code. By its name it is of the Kwik-Load family (Datamost), whose LOAD of whole files is another loader",
+    signs: [
+      { pat: pat('A9 05 85 31 A5 11 30 53 A5 02 F0 51 C9 31 F0 61 C9 01 F0 06'), role: 'drivecode', what: 'code for the 1541 at $0300: a job in the buffer that takes a request (the command, the track, the sector), has the DOS read or write the sector and sends its 256 bytes, a bit at a time on DATA, each when the C64 turns CLK; M-E starts it at $0433', span: [0, 0x179] },
+      { pat: pat('0A B0 02 A0 03 8C 00 18 CC 00 18 F0 FB A0 04 0A B0 02 A0 07 8C 00 18 CC 00 18 F0 FB'), role: 'drivecode', what: 'code for the 1541: it sends a byte, a bit on DATA each time the C64 turns CLK', weak: true },
+      { pat: pat('AD 00 18 29 04 F0 F9 AD 00 18 4A 26 10 AD 00 18 29 04 D0 F9 AD 00 18 4A 26 10'), role: 'drivecode', what: 'code for the 1541: it takes a byte of a request, a bit on DATA at each edge of CLK', weak: true },
+      { pat: pat('AD 00 DD 8C 00 DD 0A 26 .. A0 03 88 D0 FD A0 07 AD 00 DD 8C 00 DD 0A 26 ..'), role: 'resident', what: 'receives a byte: turns CLK and reads DATA eight times (lda $dd00 / sty $dd00 / asl / rol)' },
+      { pat: pat('A2 08 49 10 06 .. 90 02 09 20 8D 00 DD 29 17 A0 02 88 D0 FD CA D0 EB'), role: 'resident', what: 'sends a byte to the drive: a bit on DATA at each edge of CLK', weak: true },
+      { pat: pat('B9 .. .. 20 A8 FF 88 10 F7 A0 20 BD .. .. 20 A8 FF E8 88 D0 F6 20 AE FF'), role: 'install', what: 'sends the drive code: M-W, the address and 32 bytes at a time, through the KERNAL (CIOUT, UNLSN)', weak: true },
+    ],
   },
   {
     // Para-Protect V2 (Paranoid, 1987-88) on System 3's, Elite's, Electra's, Digital Integration's, Screen 7's and
