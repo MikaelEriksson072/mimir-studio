@@ -126,6 +126,49 @@ fail:  inc $d020
 name:  .text "PART2"
 `);
 
+/** A loader the boot file loads as PART2 (Ocean's disk loader in Rastan): it loads a picture (LOAD "PIC",8,1) unless
+ *  `load` is false, runs `before`, waits for SPACE with the keyboard matrix alone, then loads the game and starts it. */
+const pictureLoader = (o: { load?: boolean; before?: string } = {}) => asm(`
+* = $c000
+${o.load === false ? '' : `       lda #3
+       ldx #<pic
+       ldy #>pic
+       jsr $ffbd
+       lda #1
+       ldx #8
+       ldy #1
+       jsr $ffba
+       lda #0
+       jsr $ffd5`}
+${o.before ?? ''}
+wait:  lda #$7f
+       sta $dc00
+       lda $dc01
+       cmp #$ef
+       bne wait
+       lda #4
+       ldx #<game
+       ldy #>game
+       jsr $ffbd
+       lda #1
+       ldx #8
+       ldy #1
+       jsr $ffba
+       lda #0
+       jsr $ffd5
+       jmp $2000
+irq:   jmp $ea31
+pic:   .text "PIC"
+game:  .text "GAME"
+`);
+const PICTURE = asm(`* = $4000\n${byteLines(noise(900, 5))}`);
+const GAME = asm(`
+* = $2000
+loop:  inc $d020
+       jmp loop
+${byteLines(noise(600, 7))}
+`);
+
 /** side 1's boot file: it asks for the other side, waits for a key and loads PART2 from it (LOAD "PART2",8,1), and
  *  asks again while the file is not there (Tower Power: "INSERT DISKSIDE 2 AND PRESS SPACE") */
 const TURN_BOOT = asm(`${SYS_LINE}
@@ -510,6 +553,29 @@ describe.skipIf(!withDrive)('programs that load from the disk', () => {
     expect(r.layers.map(l => l.entry)).toEqual([0x080d, 0xc000]);
     expect(r.saved).toMatchObject({ entry: 0xc000, start: 0xc000, end: PART2.end });
     expect([...r.saved!.prg]).toEqual([...PART2.prg]);
+  });
+
+  it('presses space for a loader that loaded from the disk and then only asks for a key (a loading picture), and loads on', () => {
+    // Rastan: the boot loads the loader, the loader loads the picture and waits for SPACE in a loop of its own. The
+    // loader is the second layer, where a waiting program is otherwise the unpacked one and gets no keys
+    const files = (loader: { prg: Uint8Array }) => makeD64([{ name: 'BOOT', prg: KERNAL_BOOT.prg }, { name: 'PART2', prg: loader.prg }, { name: 'PIC', prg: PICTURE.prg }, { name: 'GAME', prg: GAME.prg }]);
+    const r = unpack(KERNAL_BOOT.prg, { roms, disk: files(pictureLoader()) });
+    expect(r.layers.map(l => l.entry)).toEqual([0x080d, 0xc000, 0x2000]);
+    expect(r.layers.map(l => l.presses.map(p => p.replace(/ at .*/, '')))).toEqual([[], ['space + fire'], []]);
+    expect(r.saved).toMatchObject({ entry: 0x2000, start: 0x2000 });
+    // with no keys asked for, it stays at the picture
+    expect(unpack(KERNAL_BOOT.prg, { roms, disk: files(pictureLoader()), keys: false }).layers.map(l => l.entry)).toEqual([0x080d, 0xc000]);
+
+    // a program that waits for a key and loaded nothing itself is the unpacked program (a game at its title): no keys
+    const title = unpack(KERNAL_BOOT.prg, { roms, disk: files(pictureLoader({ load: false })) });
+    expect(title.layers.map(l => l.entry)).toEqual([0x080d, 0xc000]);
+    expect(title.layers[1].presses).toEqual([]);
+    expect(title.stop.reason).toBe('settled');
+
+    // and so is one that loaded and has an interrupt handler of its own running while it waits (music, a raster split)
+    const own = unpack(KERNAL_BOOT.prg, { roms, disk: files(pictureLoader({ before: '       sei\n       lda #<irq\n       sta $0314\n       lda #>irq\n       sta $0315\n       cli' })) });
+    expect(own.layers.map(l => l.entry)).toEqual([0x080d, 0xc000]);
+    expect(own.layers[1].presses).toEqual([]);
   });
 
   it('turns to the next side when the program asks for it and waits, and goes on loading from that one', () => {

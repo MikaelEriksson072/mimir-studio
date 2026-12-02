@@ -15,7 +15,8 @@
  * crashes or runs out of time. With a disk, a 1541 is on the serial bus and loading goes on: the KERNAL's and fast
  * loaders' alike. With a tape, the datasette plays it from where the file ended: the program's own tape loader reads
  * it, and the KERNAL's LOAD from the tape reads on from there (a T64's files only LOAD reads). Then the newest layer is
- * the unpacked program. An intro that waits before anything was unpacked gets keys pressed (space and fire first). */
+ * the unpacked program. An intro that waits before anything was unpacked gets keys pressed (space and fire first), and
+ * so does a loader that loaded from the disk and then only asks for a key (a loading picture's "press space"). */
 import { BASIC, BOOT, C64, KERNAL, LOADED, POWER_ON, RAN_BRK, READ_CLOCK, READ_INPUT, READ_IO, READ_IRQ, READ_NEXT, ZP, type MachineState, type Roms } from './c64.ts';
 import { OP_IRQ, OP_NMI } from './cpu.ts';
 import { LEN } from './opcodes.ts';
@@ -76,7 +77,8 @@ export interface UnpackOptions {
   maxCycles?: number;
   /** a layer has settled when it writes no new memory for this many cycles (default 1.5 million) */
   settleCycles?: number;
-  /** press keys and fire when an intro waits before anything is unpacked (default true) */
+  /** press keys and fire when an intro waits before anything is unpacked, or a loader that loaded from the disk only
+   *  asks for a key before it loads on (default true) */
   keys?: boolean;
   /** press keys whenever a layer waits, and keep going (past intros after the decrunching) */
   deep?: boolean;
@@ -1481,6 +1483,7 @@ class Session {
   private settled(): void {
     const m = this.m;
     const first = !this.started || this.layers.length === 1;
+    const loader = !first && this.loaderWaits();
     const k = this.pressMark, rows = this.screenRows();
     if (k) {
       const fresh = this.freshSum + m.fresh - k.fresh;
@@ -1498,7 +1501,7 @@ class Session {
         this.trace(`answered with ${PRESSES[k.index].name} (${fresh} fresh writes, ${k.quiet} before it)`);
       }
     }
-    if ((first || this.o.deep) && this.o.keys !== false && this.pressCount < MAX_PRESSES + this.answers && this.pressQueue.length) {
+    if ((first || loader || this.o.deep) && this.o.keys !== false && this.pressCount < MAX_PRESSES + this.answers && this.pressQueue.length) {
       const index = this.pressQueue.shift()!, p = PRESSES[index];
       this.pressCount++;
       for (const row of rows) this.rowsSeen.add(row);
@@ -1521,6 +1524,24 @@ class Session {
     }
     if (this.drive && this.turned < (this.o.disks?.length ?? 0) && TURN_DISK.test(this.screenText())) { this.turnDisk(); return; }
     this.stop('settled', `waits at ${hex4(m.cpu.pc)}`);
+  }
+
+  /**
+   * A loader waits for a key before it loads on: the newest layer loaded from the disk since it started (LOADS), no
+   * interrupt handler of the program's own runs, and since it last made progress its code outside the interrupts only
+   * asked for a key: in every window it read the keyboard or a joystick and wrote at most COUNTERS bytes of RAM.
+   * Ocean's disk loader shows the loading picture and waits for SPACE before it loads the game (Rastan), in the layer
+   * after its boot file. A game at its title did its loading in the layer before it, or has an interrupt handler of
+   * its own (music, a raster split): it is the unpacked program, and gets no keys.
+   */
+  private loaderWaits(): boolean {
+    const m = this.m, L = this.cur;
+    if (!L || !this.drive || this.busChanges() - L.driveBus < LOADS) return false;
+    // interrupts off, or the KERNAL's own handler; with the KERNAL banked out, no interrupt source on
+    const own = m.map[0xff] === KERNAL ? this.ownIrq() : (m.cia1.mask & 1) !== 0 || (m.vic.regs[0x1a] & 1) !== 0;
+    if (!m.cpu.i && own) return false;
+    const third = this.settleCycles / 3, since = this.windowFresh.filter(w => w.at + third > this.progressAt);
+    return since.length > 0 && since.every(w => (w.reads & READ_INPUT) !== 0 && w.written <= COUNTERS);
   }
 
   /** the text screen in lower case (screen codes of either character set, reversed or not; others as spaces) */

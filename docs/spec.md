@@ -1729,7 +1729,7 @@ en loader eller en känd start.
 
 Sindri kör sedan den uppackade filen från programstarten som *Unpack* satte. Ett program som väntar på en tangent
 framför mer packning, som trainermenyn i ett crackat spel framför det packade spelet, är där den första körningen
-stannar (inga tangenter när något redan packats upp), men från sin start trycker Sindri sig förbi det, och nästa
+stannar (inga tangenter när något redan packats upp, utom åt en laddare som väntar, se nedan), men från sin start trycker Sindri sig förbi det, och nästa
 *Unpack* tar nästa lager. Cybernoid II +17HDF blir spelet efter tre: trainermenyn på `$2000` (`$03dc-$f700`), ett lager till på
 `$080d` (`$0200-$e000`) och spelet på `$1400` (`$0208-$ffff`). Förut kördes den uppackade filen från laddadressen
 `$03dc` och Sindri hittade inget där. E2e-testet packar upp `fixtures/prg/packed-menu.prg` (demon packad två gånger
@@ -1754,6 +1754,28 @@ Wolf, Night Breed, Count Duckula, Ball Fever, Genloc …); fyra av sex som prova
 för att menyn nu får N där den fick Y, så att trainerns ändringar inte står i spelet. C64-tiden är 2,6 % längre.
 Testerna `test/unpack.test.ts` i Sindri: en meny med tolv J/N-frågor och en sifferfråga, och en meny som bara klagar
 på fel tangent (Sindri går vidare till nästa tangent i stället för att trycka samma igen).
+
+**En laddare som väntar på en tangent.** Tangenter trycks annars bara åt det första programmet: det som väntar efter
+att något packats upp är det uppackade programmet, och ett spel vid sin titelbild ska inte startas. Undantaget är en
+laddare som visar en laddbild och väntar på en tangent innan den laddar vidare, när den själv är ett senare lager.
+Rastans laddare (Oceans disk-loader, 13.5q) laddas av bootfilen, laddar bilden `PICCY` och står sedan i `lda #$7f /
+sta $dc00 / lda $dc01 / cmp #$ef / bne` på `$11FC`: Sindri stannade där, med laddaren som "program". Regeln
+(`loaderWaits` i `session.ts`): det nyaste lagret får tangenter när det har laddat från disken sedan det startade
+(driven har ändrat sina linjer minst 256 gånger, samma mått som för delar ett lager laddat), ingen egen
+avbrottsrutin går (avbrotten av, eller KERNAL:ns egen; med KERNAL:n urbankad ingen avbrottskälla på) och koden utanför
+avbrotten sedan den senast gjorde något bara har frågat efter en tangent: i varje fönster läste den tangentbordet
+eller en joystick och skrev högst åtta byte RAM. Ett spel vid sin titel har gjort sin laddning i lagret före, eller
+har en egen avbrottsrutin (musik, rastersplit), och får inga tangenter. Rastan får nu mellanslag efter 27,5 s, laddar
+spelet och startar det på `$82F6` (`$0316-$FFF7`). Mätt mot regeln avstängd på 1 366 diskar, första programmet med
+disken i driven (284 original ur `Preservers\Disc`, 184 ur CSDB:s Games Top200, 898 ur C64com): regeln slår till i 25
+körningar. Sju kommer längre: Rastan och Gryzor (Oceans laddare till spelet), The Tracer Sanction (två avbilder:
+laddaren på `$B400` till spelet på `$0800`), Scramble Infinity (två: *ENTERING SCRAMBLE SYSTEM* på `$9000` till spelet
+på `$0820`) och Mindroll (crackens *BOOTING MENU* på `$C0C0` till spelet på `$0334`). Arton sparar samma byte som
+förut, de flesta Infocoms textäventyr, som laddar sin berättelse och sedan väntar på en tangent: de får tangenter i
+onödan (upp till 21 tryck) och några slutar då i KERNAL:ns radinmatning (`$E5CD`, som räknas som READY) i stället för
+i sin egen väntan. Ingen sparar något annat i samma lager. C64-tiden över alla körningarna är 2,6 % längre. Testet i
+Sindris `test/drive.test.ts`: en bootfil laddar en laddare som laddar en bild och väntar på mellanslag (tre lager, ett
+tryck), samma program utan egen laddning (inga tryck) och med en egen avbrottsrutin (inga tryck).
 
 **Program som väntar på tiden.** Ett program som inte skriver något nytt på 1,5 s vilar, men ett som väntar på tiden
 får en halv minut från sitt senaste framsteg: dess kod utanför avbrottsrutinerna läser klockan (KERNAL:ns jiffy-klocka
@@ -7978,11 +8000,12 @@ Filer som behåller laddaren räknas upp (högst tre vid namn). Knappen **Loader
 **Sindri** kör laddaren som den är, utan något eget för den: Sindris 1541 ger felet på 22/10 ur avbildens felbyte, så
 kontrollen klaras, och drivkoden körs i driven. **Unpack** på `LOADER` (med disken i driven) ger Mag Max från `$4800`,
 Top Gun från `$B700` vidare till `$0680`, Typhoon från `$0400` och The Untouchables (G64) från `$814E`. Rastans
-säkerhetskopia utan felbyte hamnar i `$0150` och tillbaka vid READY, som på en riktig C64.
+säkerhetskopia utan felbyte hamnar i `$0150` och tillbaka vid READY, som på en riktig C64. Rastans och Gryzors laddare
+visar laddbilden och väntar på mellanslag (`lda $dc01 / cmp #$ef` på `$11FC`) innan spelet laddas: Sindri trycker det
+åt en laddare som laddat från disken och sedan bara frågar efter en tangent (8.11b, *En laddare som väntar på en
+tangent*), så Rastan blir spelet från `$82F6` och Gryzor från `$0F88`.
 
-Inte gjort: Rastans laddare visar bilden och väntar på mellanslag (`lda $dc01 / cmp #$ef` på `$11FC`). Sindri trycker
-bara tangenter åt det första programmet (8.11b), och laddaren är här det andra lagret, så Unpack på `LOADER` stannar
-vid laddaren med bilden laddad; spelet öppnas då som fil (`DAVE'S ROUTINES`). Senare Ocean-spel (1990–92: The Addams
+Inte gjort: senare Ocean-spel (1990–92: The Addams
 Family, Hook, Terminator 2, The Simpsons) har samma boot och kontroll men en annan laddare efter den: analysen kallar
 dem Oceans på bootet och kontrollen, läsaren vid montering säger inget om dem, och laddaren är inte utredd.
 
