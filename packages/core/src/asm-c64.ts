@@ -32,6 +32,11 @@ export const LINE_CYCLES = 63;
 export const FRAME_CYCLES = PAL_LINES * LINE_CYCLES;
 /** the C64's time the start may take (RUN typed at READY, BASIC running the line and its SYS) */
 const START_CYCLES = 3 * PAL_CLOCK;
+/** the C64's time a LOAD from tape may take, over the time the file's pulses take: the KERNAL's wait at FOUND, and
+ *  the time it types and searches */
+const LOAD_SPARE = 30 * PAL_CLOCK;
+/** where the KERNAL waits for a key at READY ($e5cd: lda $c6 / sta $cc / sta $0292 / beq $e5cd) */
+const READY_WAIT = 0xe5cd;
 /** over an address: it is in a bank of the cartridge that the listing does not have (AsmC64.here) */
 export const NOWHERE = 0x1000_0000;
 
@@ -58,6 +63,14 @@ export interface AsmC64Options {
   /** a tape (.tap) for the datasette, PLAY held down, wound to pulse `at` (missing: its start): a program that goes
    *  on loading from tape finds it there. It is put in as the program is about to run its first instruction. */
   tape?: { tap: Uint8Array; at?: number } | null;
+  /** The program's file is on this tape (.tap), a KERNAL file that starts itself as it loads (it loads over the
+   *  system's vectors: a tape's boot file whose loader takes over through the STOP vector while the KERNAL is still
+   *  reading it). The C64 loads it as a C64 does: LOAD typed at READY with the datasette at `at`, PLAY down; the
+   *  KERNAL reads the tape's pulses, and the machine stands where the first instruction of the file's bytes is about
+   *  to run, in the middle of the KERNAL's LOAD, the tape where it then is. A file that loads and does not start
+   *  itself is started as any other (RUN, or SYS and its start), the tape after it. `to`: the pulse after the file,
+   *  which says how long the load may take (the tape's time from `at` to there, and half a minute). */
+  load?: { tap: Uint8Array; at: number; to: number } | null;
   /** a cartridge in the expansion port: the C64 is powered on with it and started from its reset (nothing is typed),
    *  and stands where the first instruction of the cartridge's ROM is about to run */
   cart?: AsmC64Cart | null;
@@ -86,6 +99,12 @@ export class AsmC64 {
   at: Addr;
   /** what was typed at READY to start it ('': nothing, it goes on from a snapshot) */
   readonly typed: string;
+  /** the program started itself as the KERNAL loaded its file from tape (AsmC64Options.load): the machine stands in
+   *  the middle of that LOAD */
+  byLoad = false;
+  /** the KERNAL could not load the program's file from its tape (why, in words): the machine is one that has the
+   *  program put in memory and started instead (reasmC64); null: it was not tried, or went well */
+  loadFailed: string | null = null;
   /** where its start's return into BASIC is on the stack */
   private readonly startS: number;
   private readonly c0: number;
@@ -206,11 +225,45 @@ export class AsmC64 {
       this.putTape(o);
       return;
     }
+    // a file that starts itself as it loads from tape: LOAD typed at READY, the KERNAL reading the tape's pulses, on
+    // until an instruction of the file's bytes is about to run, or READY is back (the file loaded and did not start)
+    let loaded = false;
+    if (o.load) {
+      const pulses = tapPulses(o.load.tap), d = new Datasette(pulses);
+      let limit = LOAD_SPARE;
+      for (let i = Math.max(0, o.load.at); i < Math.min(o.load.to, pulses.length); i++) limit += pulses[i];
+      d.seek(o.load.at);
+      m.tape = d;
+      d.motor = (m.ddr & m.port & 0x20) === 0;
+      const typed = [...'LOAD\r'].map(ch => (ch === '\r' ? 0x0d : ch.charCodeAt(0)));
+      m.ram.set(typed, 0x0277); m.ram[0xc6] = typed.length;
+      m.icount++;
+      this.c0 = m.cycles; this.i0 = m.icount; this.at = this.atHere = this.cpu.pc;
+      const own = () => { const pc = this.cpu.pc; return m.map[pc >> 8] <= 1 && !!this.written[pc]; };
+      const ready = () => this.cpu.pc === READY_WAIT && m.ram[0xc6] === 0 && m.cycles - this.c0 > PAL_CLOCK;
+      while (!own() && !ready()) {
+        if (m.cycles - this.c0 > limit) throw new Error(`the KERNAL had not loaded it after ${Math.round(limit / PAL_CLOCK)} seconds of the C64's time (it was at $${h4(this.cpu.pc)}, the tape at pulse ${d.pos})`);
+        if (!this.step()) throw new Error(`the C64 jammed at $${h4(this.at)} as the KERNAL loaded it`);
+      }
+      if (own()) {
+        this.typed = 'LOAD';
+        this.byLoad = true;
+        this.startS = -8;
+        this.frames.clear(); this.ints.clear();
+        this.c0 = m.cycles; this.i0 = m.icount;
+        this.raster = new RasterLog(m.cycles, m.vic.line, m.vic.lineCycle);
+        this.profile.reset();
+        this.w0 = this.wmark = m.icount;
+        return;
+      }
+      loaded = true;
+    }
     // a BASIC program's end, where LOAD puts it: RUN keeps its variables after the program
     if (basicEnd) for (const p of [0x2d, 0x2f, 0x31, 0xae]) { m.ram[p] = basicEnd & 0xff; m.ram[p + 1] = (basicEnd >> 8) & 0xff; }
     // started as from READY: RUN for its BASIC line, else SYS and its start; stopped where its first instruction is
-    this.typed = c.entryFrom === 'basic' ? 'RUN' : `SYS${c.entry}`;
-    const keys = [...`${this.typed}\r`].map(ch => (ch === '\r' ? 0x0d : ch.charCodeAt(0)));
+    const line = c.entryFrom === 'basic' ? 'RUN' : `SYS${c.entry}`;
+    this.typed = loaded ? `LOAD, then ${line}` : line;
+    const keys = [...`${line}\r`].map(ch => (ch === '\r' ? 0x0d : ch.charCodeAt(0)));
     m.ram.set(keys, 0x0277); m.ram[0xc6] = keys.length;
     m.icount++;
     this.c0 = m.cycles; this.i0 = m.icount; this.at = this.atHere = this.cpu.pc;
@@ -241,7 +294,8 @@ export class AsmC64 {
 
   /** the tape into the datasette with PLAY down, wound to where it is to go on (the motor as $01 has it now) */
   private putTape(o: AsmC64Options): void {
-    if (!o.tape) return;
+    // (a file the KERNAL loaded from the tape: the tape is in already, where the load left it)
+    if (!o.tape || o.load) return;
     const m = this.m, d = new Datasette(tapPulses(o.tape.tap));
     d.seek(o.tape.at ?? 0);
     m.tape = d;

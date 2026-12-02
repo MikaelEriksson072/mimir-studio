@@ -5714,6 +5714,21 @@ program som laddar vidare från band (en turbo-laddare) hittar bandet där, och 
 T64-arkiv har inga pulser och sätts inte i. Bandet sätts i när programmets första instruktion ska köras, så starten
 från READY är densamma som utan.
 
+**En startfil som startar sig själv medan den laddas** läggs inte i minnet: hela C64:an laddar den som en C64 gör.
+Det gäller en KERNAL-fil från bandet i datasetten som laddas över systemets vektorer (`$028f-$0333`): laddaren tar
+över genom en av dem – STOP-vektorn `$0328`, som KERNAL går igenom hela tiden medan den laddar – innan filen är
+inläst (Novaload: Deep Strike startar på `$02ed` när 155 av filens 512 byte är inne). Lagd i minnet och startad med
+`SYS` står en sådan laddare med bandet efter sin egen fil, i en maskin som inte är mitt i en LOAD, och hittar aldrig
+det den väntar på: laddningen stannar. I stället skrivs `LOAD` vid READY med bandet vid filens början (slutet på filen
+före), KERNAL läser bandets pulser (SEARCHING, FOUND, LOADING), och debuggern står på filens första instruktion som
+körs, mitt i KERNALs LOAD: raden säger *LOAD typed at READY with the tape at the program's file, which started itself
+as the KERNAL loaded it*, och resten av filen finns kvar på bandet. Har projektet ändrat filen (en patch) skrivs den
+om på bandet från projektets byte, som Build & Run gör. En fil som laddas utan att starta sig själv startas efteråt
+som vanligt (*LOAD, then RUN* eller *LOAD, then SYS…*). Får KERNAL inte in filen – C64:an fastnar, eller tiden går
+ut (bandets tid för filen och en halv minut) – läggs programmet i minnet och startas som förut, och en rad säger
+varför. Valet görs inte med *Debug from here*, en egen startadress i projektet eller *memory only*
+(`reasmTapeLoad`, `ReasmDebugProgram.load`, `AsmC64Options.load`, `AsmC64.byLoad`/`loadFailed`).
+
 **Källfliken** (.asm) visar samma sak som listningen: raden för instruktionen som körs härnäst är markerad (i
 brytpunktens färg när den stannade på en), brytpunkterna har en röd punkt bredvid radnumren (med villkoret i
 tooltipen), och är körningen utanför programmet markeras raden den körs för. Markören följer med, och består

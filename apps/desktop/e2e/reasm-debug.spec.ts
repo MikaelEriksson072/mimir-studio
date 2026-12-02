@@ -6,7 +6,7 @@ import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import { expect, repoDir, test } from './fixtures';
-import { fromFileMenu, fromSubmenu, goTo, listing, statusBar, stubDialogs, toast, waitForListing } from './helpers';
+import { fromFileMenu, fromSubmenu, goTo, listing, openSection, statusBar, stubDialogs, toast, waitForListing } from './helpers';
 
 /** a screenshot for a person looking at the work (MIMIR_E2E_SHOTS: the folder they go in) */
 const shot = async (page: Page, name: string) => { if (process.env.MIMIR_E2E_SHOTS) await page.screenshot({ path: join(process.env.MIMIR_E2E_SHOTS, `${name}.png`) }); };
@@ -1071,5 +1071,47 @@ test('the debugger follows code the program moved or made: a copy is shown at th
     await page.keyboard.press('Control+Shift+F5');
     await expect(bar).toBeHidden();
     await expect(live).toHaveCount(0);
+  });
+});
+
+test('a tape\'s boot file that starts itself as it loads is loaded by the KERNAL for Debug: LOAD typed at READY, the run at the file\'s first instruction in the middle of the load', async ({ app, page }) => {
+  const vice = 'C:/C64/VICE';
+  const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };
+  test.skip(!process.env.C64_ROMS && !found(), 'needs VICE\'s ROMs');
+  // fixtures/tap/vector-start-demo.tap (packages/core/test/reasm-debug-tape.test.ts): a KERNAL file from $02c0 over the
+  // system's vectors, as a C64 has them, up to STOP's, which it points at its own code
+  //   02c0 sei / 02c1 inc $d020 / 02c4 jmp $02c1
+  await waitForListing(page);
+  await openSection(page, 'Files');
+  await stubDialogs(app, { open: [join(repoDir, 'fixtures/tap/vector-start-demo.tap')] });
+  await fromFileMenu(page, 'Insert tape image (TAP, T64)…');
+  await expect(toast(page, /^Inserted vector-start-demo\.tap/)).toBeVisible();
+  await page.getByRole('list', { name: 'Files on vector-start-demo.tap' }).getByRole('listitem').filter({ hasText: 'VECTOR BOOT' }).click();
+  await expect(toast(page, 'Loaded VECTOR BOOT.prg at $02c0')).toBeVisible();
+  await waitForListing(page);
+  const panel = page.getByRole('complementary', { name: 'Debugger' });
+  const bar = page.getByRole('group', { name: 'Debugging' });
+
+  await test.step('Debug in the whole C64: the KERNAL loads the file, which takes over through the STOP vector', async () => {
+    await page.keyboard.press('Control+F5');
+    await expect(bar).toContainText('the whole C64: LOAD typed at READY with the tape at the program\'s file, which started itself as the KERNAL loaded it', { timeout: 60_000 });
+    await expect(bar).toContainText('the tape in the datasette with PLAY down');
+    await shot(page, 'reasm-tape-1-load');
+    await expect(pcAdr(page)).toHaveText('02c0');
+    await page.keyboard.press('F8');
+    await expect(pcAdr(page)).toHaveText('02c1');
+    await page.keyboard.press('F8');
+    await expect(pcAdr(page)).toHaveText('02c4');
+    await bar.getByRole('button', { name: 'Stop' }).click();
+    await expect(panel).toBeHidden();
+  });
+
+  await test.step('memory only: the file is put in memory and started, as before', async () => {
+    await runsIn(page, /memory only/);
+    await page.keyboard.press('Control+F5');
+    await expect(bar).toBeVisible();
+    await expect(bar).not.toContainText('LOAD typed at READY');
+    await bar.getByRole('button', { name: 'Stop' }).click();
+    await expect(panel).toBeHidden();
   });
 });
