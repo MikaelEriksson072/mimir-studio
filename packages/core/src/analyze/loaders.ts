@@ -6,7 +6,8 @@
  * 2.05 to 2.29 and 3.x, checked against the test programs its releases come with); version 146 of Krill's loader by the
  * version text its installer keeps (GoatLight's boot); BoozeLoader's
  * (HCL) come from Booze Design's demos, 2008 to 2025, as its source is not public; Pirate Slayer's (Electronic Arts) from
- * the drive code and loaders its boots upload and run (Sindri with the G64s of four EA disks). The Action
+ * the drive code and loaders its boots upload and run (Sindri with the G64s of four EA disks); TurboDisk's (COMPUTE!),
+ * SSI's and Kwik-Load's (Datamost) from the loader files on the games' disks, 133 disks of the archive. The Action
  * Replay's loaders (Datel) come from its ROMs (5.1, 7.2 and 7.5 keep the same code in other places; 7.2's turbo tape differs), the backups and loader files
  * they saved in VICE, and the MK4's loader file; Novaload is in the 7.2, whose Nova transfer reads such tapes with
  * Novaload's own code. TapeTool's loaders (Martin Piper) come from its sources (TapeLoaderCIACommon.a, TapeLoaderCIAIRQ.a,
@@ -38,6 +39,9 @@ interface Sign {
   span?: [number, number];
   /** other loaders have it too: it counts only with the loader's own code */
   weak?: boolean;
+  /** a weak part that keeps its text when the loader's own code is found inside it (drive code that other loaders have
+   *  builds of, whose text says where it runs) */
+  keep?: boolean;
 }
 interface Known {
   id: LoaderId; name: string; how: string; signs: Sign[];
@@ -221,6 +225,79 @@ const KNOWN: Known[] = [
       { pat: pat('B9 01 06 29 83 C9 82 D0'), role: 'drivecode', what: 'code for the 1541: it looks for the file in the directory, a closed PRG whose name starts with the bytes the C64 sent', weak: true },
       // the same ZX0 unpacking code is in Six's self-extracting files
       { pat: pat('A0 FF 84 .. 84 .. C8 84 .. A2 40 A9 01 85 .. 8A 0A 90 .. 20 .. .. 98 E5 .. B0 .. 38 6A 85'), role: 'resident', what: 'ZX0 unpacker (the first format), which unpacks a file while it loads', weak: true },
+    ],
+  },
+  {
+    // TurboDisk (COMPUTE!, 1985): read from TURBODISK.OBJ as the magazine's program writes it (kept on Dinosaurs' disk,
+    // with its texts "TURBODISK ACTIVATED" and "TURBODISK DISABLED") and from the copies games load (Silent Service's
+    // FAST.PRG, Aliants, Shark's PROPRIETARY, Fay That Math Woman's QL). The block copy, the loop that sends the drive
+    // code and the start with UC are in other loaders too (Mindscape's C64 of Gauntlet II, Combat Course and Sgt
+    // Slaughter's Mat Wars has them with drive code of its own), and SSI's loader below starts its LOAD the same, so
+    // they count only with its receive and its drive code
+    id: 'turbodisk', name: 'TurboDisk (COMPUTE!, 1985)',
+    how: "a fast LOAD for the disk's own files: it puts itself in the LOAD vector ($0330); a verify or a name that starts with $ goes to the KERNAL ($f4a5). For any other file it puts the name, padded to 16 with $a0, into its drive code, sends that to $0500-$06ff with 16 M-W commands of 32 bytes and starts it with the user command UC (a jump to $0500). The drive code finds the file in the directory (* and ? in the name as the DOS has them), finds each sector's header and reads the GCR bytes itself, has the DOS decode them ($f8e0) and sends all 256 bytes of each sector of the file's chain, the link first: a track of 0 ends the file (the sector byte is then the number of its last byte) and $ff says the file was not found. The C64 has the screen off, pulls CLK for each byte and reads CLK and DATA four times (lda $dd00 / asl / php / asl / rol $95 / plp / rol $95), each byte inverted, and stores from the file's load address, or where LOAD was told",
+    signs: [
+      // the 512 bytes for the drive first, so that they are one part
+      { pat: pat('20 42 D0 78 A9 15 8D 07 1C A9 12 A0 01 8D 00 03 8C 01 03'), role: 'drivecode', what: "code for the 1541 at $0500: it finds the file in the directory from 18/1 on, reads each sector of its chain itself (the header's bytes found on the track, 325 GCR bytes that the DOS decodes at $f8e0) and sends its 256 bytes, two bits at a time on CLK and DATA; UC starts it", span: [0, 0x200] },
+      { pat: pat('B9 00 03 85 85 A9 02 8D 00 18 AD 00 18 29 04 F0 F9 A9 00 8D 00 18 A2 04 A9 00 06 85 2A 0A 06 85 2A 0A 8D 00 18'), role: 'drivecode', what: 'code for the 1541: it sends a byte when the C64 has pulled CLK, two bits at a time (asl $85 / rol / asl / asl $85 / rol / asl / sta $1800)' },
+      // its own receive before what others have too, so that the routine it is in is named by it
+      { pat: pat('AD 00 DD 0A 08 0A 26 95 28 26 95 CA D0 F2 A5 95 49 FF 99'), role: 'resident', what: 'receives a block of 256 bytes: pulls CLK for each byte, then reads CLK and DATA four times (lda $dd00 / asl / php / asl / rol $95 / plp / rol $95) and inverts the byte' },
+      { pat: pat('85 93 A5 93 D0 .. A0 00 B1 BB C9 24 F0'), role: 'resident', what: 'its LOAD (the vector at $0330 points here): a verify or a name that starts with $ goes to the KERNAL ($f4a5), any other file is loaded by the drive code', weak: true },
+      { pat: pat('A9 55 20 A8 FF A9 43 20 A8 FF 20 AE FF 78'), role: 'install', what: 'starts the drive code with the user command UC (a jump to $0500 in the drive), then takes the file with the interrupts off', weak: true },
+      { pat: pat('A0 00 B9 .. .. 20 A8 FF C8 C0 06 D0 F5 A0 00 B1 FB 20 A8 FF C8 C0 20 90 F6'), role: 'install', what: 'sends the drive code: M-W, the address, the length and 32 bytes at a time through CIOUT', weak: true },
+      { pat: pat('A0 00 BD .. .. 91 AE C8 E8 D0 F7 18 98 65 AE 85 AE'), role: 'resident', what: 'stores a block: the bytes after the link go to where the file loads ($ae/$af), which then moves on', weak: true },
+    ],
+    text: 'TURBODISK',
+  },
+  {
+    // SSI's fast loader of 1988-91 (FASTL.O with the drive code in PIC64 in the Gold Box games, QSSI.O in Demon's
+    // Winter, FASTL1.O and FASTL2.O in Battles of Napoleon, Z0 in Hillsfar, QJOHN.O in First over Germany): TurboDisk's
+    // LOAD and block handling with another transfer and other drive code. Other publishers' games have builds of the
+    // same drive code: Arachnophobia (Disney, its file MK: the Gold Box games' with another search of the directory)
+    // and Street Rod (California Dreams, its file B, under a C64 side of its own). So the drive code's start and its
+    // send count only with SSI's own, which is its C64 side and its drive code's search of the directory
+    id: 'ssi', name: "SSI's fast loader (Strategic Simulations)",
+    how: "SSI's fast LOAD of 1988-91 (the Gold Box games, Battles of Napoleon, Hillsfar), made from TurboDisk: it puts itself in the LOAD vector ($0330) and sends its drive code to $0400-$06ff once, with 24 M-W commands of 32 bytes. For each file (a verify or a name that starts with $ goes to the KERNAL) it sends the name, padded to 16 with $a0, to $0400 with M-W and starts the drive code with M-E ($0410; $0411 where a flag byte follows the name). The drive code finds where the head is from a header it reads, looks for a closed PRG of that name in the directory from 18/1 on, steps the head and sets the speed itself, reads and decodes the GCR bytes with tables of its own and sends all 256 bytes of each sector of the file's chain, the link first: a track of 0 ends the file (the sector byte is then the number of its last byte) and $ff says the file was not found. The C64 pulls CLK for each block's bytes, waits for a line that is not just before a badline and reads with the classic 2-bit loop (lda $dd00 / lsr / lsr / ora $dd00 … eor $dd00), then stores from the file's load address, or where LOAD was told",
+    signs: [
+      // the drive code from where M-E starts it, first, so that it is one part (and keeps this text, with where it
+      // runs, when its search of the directory is found in it): 5 tries at a header in the older builds, which have a
+      // flag byte after the name, 20 in the Gold Box games
+      { pat: pat('78 A9 7A 8D 02 18 AD 00 1C 09 0C 8D 00 1C 20 .. .. A9 EE 8D 0C 1C A2 05 8E .. 04 20 .. .. 50 FE B8 AD 01 1C C9 52 D0 F3 85 24'), role: 'drivecode', what: "code for the 1541 at $0411, where M-E starts it (the file's name is at $0400, a flag byte at $0410): it reads a header to know where the head is, finds the file in the directory, steps the head, reads and decodes each sector itself and sends its 256 bytes", span: [0, 0x2ef], weak: true, keep: true },
+      { pat: pat('78 A9 7A 8D 02 18 AD 00 1C 09 0C 8D 00 1C 20 .. .. A9 EE 8D 0C 1C A2 .. 8E .. 04 20 .. .. 50 FE B8 AD 01 1C C9 52 D0 F3 85 24'), role: 'drivecode', what: "code for the 1541 at $0410, where M-E starts it (the file's name is at $0400): it reads a header to know where the head is, finds the file in the directory, steps the head, reads and decodes each sector itself and sends its 256 bytes", span: [0, 0x2f0], weak: true, keep: true },
+      { pat: pat('B1 3B C9 82 D0 .. A0 03 B9 FD 03 D1 3B D0'), role: 'drivecode', what: 'code for the 1541: it looks for the file in the directory, a closed PRG whose 16 name bytes are those the C64 sent to $0400' },
+      { pat: pat('AE 00 03 8A 4A 4A 4A A8 8A 29 0F A2 00 8E 00 18 AE 00 18 D0 FB 8D 00 18 29 07 0A EA 8D 00 18'), role: 'drivecode', what: 'code for the 1541: it sends a byte when the C64 has let the lines go, with four writes to $1800', weak: true },
+      { pat: pat('38 AD 12 D0 E9 32 90 04 29 07 F0 F5 8C 00 DD A9 10 05 02 A8'), role: 'resident', what: 'receives a block of 256 bytes: pulls CLK, waits for the drive and for a line that is not just before a badline, then reads the serial bus four times (lda $dd00 / lsr / lsr / ora $dd00 … eor $dd00)' },
+      { pat: pat('8D 30 03 A9 .. 8D 31 03 A9 3F 8D 02 DD'), role: 'install', what: 'puts its LOAD in the vector at $0330, sets the serial port ($dd02) and sends the drive code to $0400-$06ff, 32 bytes at a time' },
+      { pat: pat('4D 2D 57 .. .. .. 04 10|11 45 2D 4D'), role: 'command', what: 'the drive commands as the loader keeps them: M-W with its address and length, which it changes as it sends (the drive code, then the name of each file), and M-E $0410 or $0411 stored backwards', weak: true },
+      // TurboDisk's code, which it is made from
+      { pat: pat('85 93 A5 93 D0 .. A0 00 B1 BB C9 24 F0'), role: 'resident', what: "its LOAD (the vector at $0330 points here), as TurboDisk's starts: a verify or a name that starts with $ goes to the KERNAL ($f4a5), any other file is loaded by the drive code", weak: true },
+      { pat: pat('A0 00 B9 .. .. 20 A8 FF C8 C0 06 D0 F5 A0 00 B1 FB 20 A8 FF C8 C0 20 90 F6'), role: 'install', what: "sends the drive code as TurboDisk does: M-W, the address, the length and 32 bytes at a time through CIOUT", weak: true },
+      { pat: pat('A0 00 BD .. .. 91 AE C8 E8 D0 F7 18 98 65 AE 85 AE'), role: 'resident', what: "stores a block as TurboDisk does: the bytes after the link go to where the file loads ($ae/$af), which then moves on", weak: true },
+    ],
+  },
+  {
+    // Kwik-Load (Datamost, 1984): read from the files that keep its name ("KWIK-LOAD READY!" stored backwards in
+    // KWIK, KLOAD and KL on Random House's and Scott Adams' disks) and the same code in SSI's wargames of 1984-88
+    // (FAST, FL, Q.O, FASTLOAD.O, FASTL.PAL.O, whose later builds send names that start with $ to the KERNAL and take
+    // the delay out on PAL), Alien, Movie Creator and others. The routines that send its drive commands (M, - and a
+    // letter; M-W of 30 bytes; M-E) are in other programs too, on hundreds of disks (crackers' loaders, Copy II 64,
+    // X-Ample's games of 1990), a LOAD that checks the device so is ApSoft-64's and its receive loop is Diskmaker's:
+    // they count only with its drive code (or the start of SSI's later LOAD)
+    id: 'kwikload', name: 'Kwik-Load (Datamost, 1984)',
+    how: "a fast LOAD for the disk's own files, in many American games of 1984-88 (SSI's wargames, Random House, Spinnaker, Scott Adams): it puts itself in the LOAD vector ($0330); a device other than 8-11 or no name goes to the KERNAL. For a file it turns the screen, CIA1's timer and (later builds) the sprites off, puts the name, padded to 16 with $a0, into its drive code, sends I to the drive and then the code to $0400 with 10 or 11 M-W commands of 30 bytes, and starts it with M-E. The drive code runs as a job of the DOS: it finds the file in the directory from 18/0 on (a * in the name ends the comparison), has the DOS find each sector's header ($f50a), reads the GCR bytes itself, has the DOS decode them ($f8e0) and sends all 256 bytes of each sector of the file's chain, the link first: a track of 0 ends the file (the sector byte is then the number of its last byte), a negative first byte is an error. The C64 waits for DATA before each byte and reads CLK and DATA four times (lda $dd00 / asl / rol $ff / asl / rol $ff), then stores from the file's load address, or where LOAD was told",
+    signs: [
+      // the drive code first, so that it is one part (10 M-W of 30 bytes in the first builds, 11 later)
+      { pat: pat('A9 03 85 31 A5 22 C5 08 D0 .. 20 0A F5 50 FE B8 AD 01 1C 91 30 C8 D0 F5 A0 BA'), role: 'drivecode', what: "code for the 1541 at $0400: a job that has the DOS find the sector's header ($f50a), reads the 325 GCR bytes itself and has the DOS decode them ($f8e0); around it the code that finds the file in the directory and sends each sector's 256 bytes, two bits at a time from a table; M-E starts it", span: [0, 0x12c] },
+      { pat: pat('A9 02 8D 00 18 A9 .. 8D .. 04 A9 12 85 08 A9 00 85 23 85 09 A9 E0 85 01'), role: 'drivecode', what: 'code for the 1541, where M-E starts it: it reads the directory from 18/0 on with its own job ($e0 for the buffer at $0400)' },
+      { pat: pat('B9 02 03 C9 82 D0 .. BD .. 05 C9 2A F0'), role: 'drivecode', what: 'code for the 1541: it looks for the file in the directory, a closed PRG whose name is the one the C64 put into the code (a * ends the comparison)' },
+      { pat: pat('06 21 2A 06 21 2A A8 B9 .. 04 8D 00 18 CA D0 EE'), role: 'drivecode', what: 'code for the 1541: it sends a byte, two bits at a time from a table (asl $21 / rol / asl $21 / rol / tay / lda table,y / sta $1800)' },
+      { pat: pat('85 93 20 DD FD A5 B7 F0 .. A0 00 84 90 B1 BB C9 24 F0'), role: 'resident', what: "its LOAD in SSI's later builds (the vector at $0330 points here): no name, a name that starts with $ or a device other than 8-11 goes to the KERNAL ($f4a5), any other file is loaded by the drive code" },
+      { pat: pat('A5 BA C9 08 90 04 C9 0C 90 05 A5 93 4C'), role: 'resident', what: 'its LOAD (the vector at $0330 points here): a device other than 8-11 goes to the KERNAL, any other file is loaded by the drive code', weak: true },
+      { pat: pat('A9 57 20 .. .. 8A 20 A8 FF A9 00|04 20 A8 FF A9 1E A8 20 A8 FF'), role: 'install', what: 'sends the drive code to $0400: M-W, the address and 30 bytes at a time through CIOUT', weak: true },
+      { pat: pat('A9 45 20 .. .. A9 .. 20 A8 FF A9 04 20 A8 FF 20 AE FF'), role: 'install', what: 'starts the drive code with M-E ($04d0 in the first builds, $04da later)', weak: true },
+      { pat: pat('A9 4D 20 A8 FF A9 2D 20 A8 FF 68 4C A8 FF'), role: 'install', what: 'sends the start of a drive command: M, - and the letter in A (W or E)', weak: true },
+      { pat: pat('AD 00 DD 0A 26 FF 0A 26 FF EA EA EA EA CA D0 F0 A5 FF 99'), role: 'resident', what: 'receives a block of 256 bytes: waits for DATA before each byte, then reads CLK and DATA four times (lda $dd00 / asl / rol $ff / asl / rol $ff)', weak: true },
+      { pat: pat('21 59 44 41 45 52 20 44 41 4F 4C 2D 4B 49 57 4B'), role: 'text', what: 'its name, "KWIK-LOAD READY!", stored backwards (it prints it from the end)', weak: true },
     ],
   },
   // the Action Replay: its ROM holds the code it copies to the stack page and the drive, and the loader file it saves
@@ -515,7 +592,7 @@ export function findLoaders(ctx: Ctx, blocks: Block[], copies: readonly RelocCop
   for (const k of KNOWN) {
     const parts: LoaderPart[] = [];
     let own = false;
-    const weak = new Set<LoaderPart>();
+    const weak = new Set<LoaderPart>(), kept = new Set<LoaderPart>();
     for (const s of k.signs) {
       for (const a of find(s.pat)) {
         // (its own code counts even inside a routine that also has what other loaders have)
@@ -524,10 +601,10 @@ export function findLoaders(ctx: Ctx, blocks: Block[], copies: readonly RelocCop
           : s.span && (s.role === 'drivecode' || !inCode(a)) ? spanned(a, s.span) : around(a, s.pat.length);
         const there = parts.find(p => p.start < end && p.end > start);
         // a routine found by what others have too is named by what is its own
-        if (there) { if (!s.weak && weak.has(there)) { there.what = s.what; weak.delete(there); } continue; }
+        if (there) { if (!s.weak && weak.has(there)) { if (!kept.has(there)) there.what = s.what; weak.delete(there); } continue; }
         const part: LoaderPart = { start, end, role: s.role, what: s.what };
         parts.push(part);
-        if (s.weak) weak.add(part);
+        if (s.weak) { weak.add(part); if (s.keep) kept.add(part); }
       }
     }
     // what other loaders have too counts only with its own code

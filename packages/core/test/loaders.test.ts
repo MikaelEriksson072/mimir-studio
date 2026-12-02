@@ -2,7 +2,8 @@
  * 2.3's spin.exe, Krill's loader v194 hal-c64-c128.inc and install.s, Bitfire resident.asm, Sparkle sl.asm, Covert Bitops
  * loader v3 loader.s); the Action Replay's fastload, Warp*25 and tape loaders, Novaload, the Super Snapshot's turbo and
  * disk copier and the split freeze loader, by what their code does (written here from the cartridges' ROMs and the files
- * they save, a few instructions each); other disk loaders by drive
+ * they save, a few instructions each); TurboDisk, SSI's fast loader and Kwik-Load by the code of the files games load
+ * (Silent Service's FAST.PRG, Champions of Krynn's FASTL.O and PIC64, Alien's ALI3); other disk loaders by drive
  * code, drive commands and a receive loop; tape and KERNAL loading; and the marks in the source. The programs below are
  * those loops (illegal opcodes as .byte), with a BASIC start that reaches them where the loader is called. */
 import { describe, expect, it } from 'vitest';
@@ -912,6 +913,251 @@ describe("the Super Snapshot's loaders", () => {
     const A = analyze(createProject({ files: o.files, cart: o.cart }));
     // bank 0's, bank 2's and bank 3's addresses; bank 1 only reads the drive
     expect(A.loaders.map(l => [l.id, l.parts[0].start.toString(16)])).toEqual([['ss-turbo', '8007'], ['freezer-split', '28df2'], ['ss-copier', '38006']]);
+  });
+});
+
+/** TurboDisk (COMPUTE!, 1985), as Silent Service's FAST.PRG has it: its LOAD, the start of the drive code with UC, the
+ *  receive of a block and the first bytes of the drive code */
+const TURBODISK = ` jsr load
+ rts
+load: sta $93
+ lda $93
+ bne kernal
+ ldy #0
+ lda ($bb),y
+ cmp #$24
+ beq kernal
+ jsr start
+ jsr block
+ rts
+kernal: lda $93
+ jmp $f4a5
+start: lda #$55
+ jsr $ffa8
+ lda #$43
+ jsr $ffa8
+ jsr $ffae
+ sei
+ rts
+block: ldy #0
+byte: lda #$17
+ sta $dd00
+wait: lda $dd00
+ bpl wait
+ lda #$07
+ sta $dd00
+ ldx #4
+bits: lda $dd00
+ asl
+ php
+ asl
+ rol $95
+ plp
+ rol $95
+ dex
+ bne bits
+ lda $95
+ eor #$ff
+ sta $0200,y
+ iny
+ bne byte
+ rts
+.pc = $2000
+ .byte $20,$42,$d0,$78,$a9,$15,$8d,$07,$1c,$a9,$12,$a0,$01,$8d,$00,$03,$8c,$01,$03,$60
+`;
+/** what TurboDisk has that other loaders have too: the store of a block */
+const TURBODISK_COPY = `copy: ldy #0
+next: lda $0200,x
+ sta ($ae),y
+ iny
+ inx
+ bne next
+ clc
+ tya
+ adc $ae
+ sta $ae
+ rts
+`;
+/** SSI's fast loader, as Champions of Krynn's FASTL.O and PIC64 have it: the LOAD vector set, TurboDisk's start of LOAD,
+ *  its own receive, its commands, and the start of the drive code after the 16 bytes of the name */
+const SSI = ` jsr install
+ jsr load
+ rts
+install: lda #$40
+ sta $0330
+ lda #$08
+ sta $0331
+ lda #$3f
+ sta $dd02
+ rts
+load: sta $93
+ lda $93
+ bne kernal
+ ldy #0
+ lda ($bb),y
+ cmp #$24
+ beq kernal
+ jsr recv
+ rts
+kernal: lda $93
+ jmp $f4a5
+recv: sec
+line: lda $d012
+ sbc #$32
+ bcc go
+ and #$07
+ beq line
+go: sty $dd00
+ lda #$10
+ ora $02
+ tay
+ lda $dd00
+ lsr
+ lsr
+ nop
+ ora $dd00
+ lsr
+ lsr
+ nop
+ ora $dd00
+ lsr
+ lsr
+ nop
+ eor $dd00
+ eor $02
+ sty $dd00
+ rts
+cmds: .byte $4d,$2d,$57,$00,$04,$10,$04,$10,$45,$2d,$4d
+.pc = $2000
+ .byte $a0,$a0,$a0,$a0,$a0,$a0,$a0,$a0,$a0,$a0,$a0,$a0,$a0,$a0,$a0,$a0
+ .byte $78,$a9,$7a,$8d,$02,$18,$ad,$00,$1c,$09,$0c,$8d,$00,$1c,$20,$da,$06,$a9,$ee,$8d,$0c,$1c,$a2,$14,$8e,$aa,$04
+ .byte $20,$5f,$05,$50,$fe,$b8,$ad,$01,$1c,$c9,$52,$d0,$f3,$85,$24
+dir: .byte $b1,$3b,$c9,$82,$d0,$10,$a0,$03,$b9,$fd,$03,$d1,$3b,$d0,$08
+ .byte $60
+`;
+/** Kwik-Load (Datamost, 1984), as Alien's ALI3 has it: its LOAD's check of the device, the drive code sent 30 bytes at a
+ *  time, the receive of a block and the drive's read job */
+const KWIKLOAD = ` jsr load
+ rts
+load: sta $93
+ lda $b7
+ beq kernal
+ ldy #0
+ sty $90
+ lda $ba
+ cmp #$08
+ bcc kernal
+ cmp #$0c
+ bcc fast
+kernal: lda $93
+ jmp $f49e
+fast: lda #$57
+ jsr mw
+ txa
+ jsr $ffa8
+ lda #$04
+ jsr $ffa8
+ lda #$1e
+ tay
+ jsr $ffa8
+ jsr block
+ rts
+mw: pha
+ lda #$4d
+ jsr $ffa8
+ lda #$2d
+ jsr $ffa8
+ pla
+ jmp $ffa8
+block: ldy #0
+byte: bit $dd00
+ bpl byte
+ ldx #4
+bits: lda $dd00
+ asl
+ rol $ff
+ asl
+ rol $ff
+ nop
+ nop
+ nop
+ nop
+ dex
+ bne bits
+ lda $ff
+ sta $0200,y
+ iny
+ bne byte
+ rts
+.pc = $2000
+ .byte $a9,$03,$85,$31,$a5,$22,$c5,$08,$d0,$12,$20,$0a,$f5,$50,$fe,$b8,$ad,$01,$1c,$91,$30,$c8,$d0,$f5,$a0,$ba,$60
+`;
+
+describe('the fast LOADs of American disk games', () => {
+  it('know TurboDisk by its start with UC, its receive and its drive code', () => {
+    const [l, ...more] = loaders(TURBODISK);
+    expect(more).toEqual([]);
+    expect(l).toMatchObject({ id: 'turbodisk', name: 'TurboDisk (COMPUTE!, 1985)', sure: 'match' });
+    expect(l.parts.map(p => [p.start.toString(16), p.role, p.what.split(':')[0]])).toEqual([
+      ['811', 'resident', 'its LOAD (the vector at $0330 points here)'],
+      ['82b', 'install', 'starts the drive code with the user command UC (a jump to $0500 in the drive), then takes the file with the interrupts off'],
+      ['2000', 'drivecode', 'code for the 1541 at $0500'],
+    ]);
+    // the store of a block is other loaders' too (Jaws, Psycho, Street Rod): alone it names nothing, with a fast
+    // loader's code it is not TurboDisk
+    expect(ids(' jsr copy\n rts\n' + TURBODISK_COPY)).toEqual([]);
+    expect(ids(OTHER.replace(' jsr receive\n', ' jsr receive\n jsr copy\n').replace('mw: .byte', TURBODISK_COPY + 'mw: .byte'))).toEqual(['fastloader?']);
+    // nor is the start with UC: Mindscape's loader (Gauntlet II, Combat Course) has it and the store with a receive
+    // and drive code of its own
+    expect(ids(' jsr start\n jsr copy\n rts\nstart: lda #$55\n jsr $ffa8\n lda #$43\n jsr $ffa8\n jsr $ffae\n sei\n rts\n' + TURBODISK_COPY)).not.toContain('turbodisk');
+    // nor is its name: a program that only says TURBODISK (Dinosaurs' menu) has no loader
+    expect(ids(' rts\n.pc = $2000\n .text "TURBODISK"\n')).toEqual([]);
+  });
+
+  it("know SSI's fast loader by its vector set, its receive, its commands and its drive code, with TurboDisk's LOAD in it", () => {
+    const [l, ...more] = loaders(SSI);
+    expect(more).toEqual([]);
+    expect(l).toMatchObject({ id: 'ssi', name: "SSI's fast loader (Strategic Simulations)", sure: 'match' });
+    expect(l.parts.find(p => p.role === 'drivecode')).toMatchObject({ start: 0x2010 });
+    expect(l.parts.find(p => p.role === 'drivecode')!.what).toMatch(/^code for the 1541 at \$0410, where M-E starts it/);
+    expect(l.parts.map(p => [p.role, p.what.split(/[:,(]/)[0]])).toEqual([
+      ['install', 'puts its LOAD in the vector at $0330'],
+      ['resident', 'its LOAD '],
+      ['command', 'the drive commands as the loader keeps them'],
+      ['drivecode', 'code for the 1541 at $0410'],
+    ]);
+    // the older builds (Battles of Napoleon's FASTL2.O, Hillsfar's Z0) have a flag byte after the name and try 5 times
+    const old = loaders(SSI.replace('$a2,$14,$8e,$aa,$04', '$a2,$05,$8e,$bb,$04').replace('.pc = $2000\n', '.pc = $2000\n .byte $00\n'));
+    expect(old.map(x => x.id)).toEqual(['ssi']);
+    expect(old[0].parts.find(p => p.role === 'drivecode')!.what).toMatch(/^code for the 1541 at \$0411, where M-E starts it/);
+    // the drive code file alone (PIC64, FASTL2.O): SSI's by its search of the directory, and the part still says where
+    // the drive code runs
+    const drive = loaders(' rts\n' + SSI.slice(SSI.indexOf('.pc = $2000')));
+    expect(drive.map(x => x.id)).toEqual(['ssi']);
+    expect(drive[0].parts.map(p => [p.start, p.what.split(',')[0]])).toEqual([[0x2010, 'code for the 1541 at $0410']]);
+    // other publishers have builds of the drive code: Arachnophobia's MK is the Gold Box games' with another search of
+    // the directory, Street Rod's keeps its count elsewhere ($06e2) under a C64 side of its own. Neither is SSI's
+    const others = SSI.slice(SSI.indexOf('.pc = $2000')).replace(/dir: .*\n/, '');
+    expect(ids(' rts\n' + others)).not.toContain('ssi');
+    expect(ids(' rts\n' + others.replace('$8e,$aa,$04', '$8e,$e2,$06'))).not.toContain('ssi');
+    // nor are the commands alone, M-W and a backwards M-E $0410 (a crack of Bubble Mania has them)
+    expect(ids(' rts\n.pc = $2000\n .byte $4d,$2d,$57,$00,$04,$10,$04,$10,$45,$2d,$4d\n')).not.toContain('ssi');
+  });
+
+  it("know Kwik-Load by its LOAD's check of the device, its M-W of 30 bytes, its receive and its drive code", () => {
+    const [l, ...more] = loaders(KWIKLOAD);
+    expect(more).toEqual([]);
+    expect(l).toMatchObject({ id: 'kwikload', name: 'Kwik-Load (Datamost, 1984)', sure: 'match' });
+    expect(l.parts.find(p => p.role === 'drivecode')).toMatchObject({ start: 0x2000 });
+    expect(l.parts.find(p => p.role === 'drivecode')!.what).toMatch(/^code for the 1541 at \$0400/);
+    expect(l.parts.some(p => p.role === 'resident' && /a device other than 8-11 goes to the KERNAL/.test(p.what))).toBe(true);
+    // its C64 side without its drive code is not enough: a LOAD that checks the device so, the M-W of 30 bytes and
+    // the receive loop are in other programs too (ApSoft-64, Copy II 64, Diskmaker)
+    expect(ids(KWIKLOAD.slice(0, KWIKLOAD.indexOf('.pc = $2000')))).not.toContain('kwikload');
+    // the routine that sends M, - and a letter is in hundreds of other programs (crackers' loaders, copy programs)
+    expect(ids(' lda #$57\n jsr mw\n rts\nmw: pha\n lda #$4d\n jsr $ffa8\n lda #$2d\n jsr $ffa8\n pla\n jmp $ffa8\n')).not.toContain('kwikload');
+    // its name alone, stored backwards as it prints it, is a text
+    expect(ids(' rts\n.pc = $2000\n .byte $21,$59,$44,$41,$45,$52,$20,$44,$41,$4f,$4c,$2d,$4b,$49,$57,$4b\n')).toEqual([]);
   });
 });
 
