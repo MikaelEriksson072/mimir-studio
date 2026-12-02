@@ -2441,8 +2441,8 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .asm-block .ab-preview pre { margin: 4px 0 0; padding: 8px 10px; background: var(--editor); border: 1px solid var(--line); border-radius: 6px; max-height: 220px; overflow: auto; white-space: pre; }
 .asm-block .ab-sid { margin: 0; }
 /* Memory and Graphics while the Assembler debugs: the machine's memory, said over it */
-.gfxv-live { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; padding: 4px 10px; border-radius: 6px; color: var(--fg); background: color-mix(in srgb, var(--ok) 16%, transparent); border: 1px solid color-mix(in srgb, var(--ok) 45%, transparent); }
-.gfxv-live .icon { color: var(--ok); flex: none; }
+.gfxv-live { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; padding: 4px 10px; border-radius: 6px; color: var(--fg); background: color-mix(in srgb, var(--live) 13%, transparent); border: 1px solid color-mix(in srgb, var(--live) 45%, transparent); }
+.gfxv-live .where-tag { align-self: flex-start; margin-top: 1px; }
 /* the Assembler's C64 checks under Problems */
 .asm-problem.info .icon { color: var(--hint); }
 .scr-out-tabs .count.warn { color: var(--warn); }
@@ -2799,9 +2799,23 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 @keyframes reasm-dbg-lit-still { 0%, 98% { opacity: 1; } 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .reasm-dbg-lit { animation-name: reasm-dbg-lit-still; } }
 .reasm-dbg-bar .scr-dbg-tools kbd { margin-left: 4px; }
-.reasm-dbg-note { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.reasm-dbg-note .icon { color: var(--hint); position: relative; top: 2px; margin-right: 5px; }
-@media (max-width: 1500px) { .reasm-dbg-bar .scr-dbg-tools kbd { display: none; } }
+.reasm-dbg-note { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; overflow: hidden; white-space: nowrap; cursor: help; }
+.reasm-dbg-how { overflow: hidden; text-overflow: ellipsis; }
+/* a kind of place in a word (WhereTag): the listing's the accent's, the machine's memory the live colour, a ROM the call site's */
+.where-tag { flex: none; display: inline-block; padding: 0 5px; border-radius: 4px; font: 700 10px/16px var(--font-ui); letter-spacing: 0.07em; color: var(--bg); background: var(--fg-3); }
+.where-tag.k-listing { background: var(--accent); color: var(--accent-ink); }
+.where-tag.k-live, .where-tag.k-copy { background: var(--live); }
+.where-tag.k-rom { background: var(--hint); }
+/* where the run is: the tag, the PC, and what it is there */
+.reasm-dbg-where { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px 0 4px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--bg); font-size: 12px; white-space: nowrap; overflow: hidden; cursor: help; }
+.reasm-dbg-where b { font-weight: 600; color: var(--fg); }
+.reasm-dbg-where-tail { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg-2); }
+.reasm-dbg-where.k-listing { border-color: color-mix(in srgb, var(--accent) 55%, var(--line-2)); }
+.reasm-dbg-where.k-live { border-color: var(--live); background: color-mix(in srgb, var(--live) 16%, var(--bg)); }
+.reasm-dbg-where.k-copy { border: 1px dashed var(--live); background: color-mix(in srgb, var(--live) 8%, var(--bg)); }
+.reasm-dbg-where.k-rom { border-color: color-mix(in srgb, var(--hint) 60%, var(--line-2)); }
+.reasm-dbg-note .icon { color: var(--hint); flex: none; margin-right: 5px; }
+@media (max-width: 1500px) { .reasm-dbg-bar .scr-dbg-tools kbd, .reasm-dbg-how { display: none; } .reasm-dbg-note .icon { margin-right: 0; } }
 .reasm-dbg-row { flex: 1; min-height: 0; display: flex; container: dbgrow / inline-size; }
 .reasm-dbg-row > .listing-wrap { min-width: 0; }
 /* the panel and the screen beside the listing, which keeps 420px; a row too narrow for the three has the screen over the panel */
@@ -2818,8 +2832,11 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 }
 /* the debugger's live code over the listing: the machine's memory around the PC, where the listing has nothing */
 /* (it has most of the listing's column while it shows: the listing has nothing of where the run is) */
-.reasm-live { flex: 3 1 0; min-height: 0; display: flex; flex-direction: column; border-bottom: 2px solid color-mix(in srgb, var(--accent) 45%, var(--line)); background: var(--editor); }
-.reasm-live-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 4px 10px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--accent) 9%, transparent); color: var(--fg-2); }
+.reasm-live { flex: 3 1 0; min-height: 0; display: flex; flex-direction: column; background: color-mix(in srgb, var(--live) 5%, var(--editor)); box-shadow: inset 3px 0 0 var(--live); }
+.reasm-live-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 4px 10px 4px 12px; border-bottom: 1px solid color-mix(in srgb, var(--live) 35%, var(--line)); background: color-mix(in srgb, var(--live) 14%, transparent); color: var(--fg); }
+.reasm-live-head .where-tag { margin-right: 4px; }
+/* the line between the machine's memory and the listing: what is under it is said */
+.reasm-live-foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 3px 10px 3px 12px; border-top: 2px solid var(--live); background: var(--panel); color: var(--fg-2); box-shadow: inset 3px 0 0 var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .reasm-live-head svg { vertical-align: -2px; }
 .reasm-live-code { flex: 1; min-height: 0; overflow: auto; font: 13px/20px var(--font-code); font-variant-ligatures: none; }
 .reasm-live-code table { border-collapse: collapse; width: 100%; }
@@ -2833,7 +2850,7 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .reasm-live-code .live-text.ill { color: var(--warn-fg, var(--bm-amber)); }
 .live-row.data .live-text { color: var(--fg-3); }
 .live-row.ran .live-adr { color: var(--fg-1); }
-.live-row.at-pc { background: color-mix(in srgb, var(--accent) 26%, transparent); box-shadow: inset 3px 0 0 var(--accent); }
+.live-row.at-pc { background: color-mix(in srgb, var(--live) 28%, transparent); box-shadow: inset 3px 0 0 var(--live); }
 .live-row.at-pc.at-pc-bp { background: color-mix(in srgb, var(--err) 30%, transparent); box-shadow: inset 3px 0 0 var(--err); }
 .row.at-pc { background: color-mix(in srgb, var(--accent) 26%, transparent); box-shadow: inset 3px 0 0 var(--accent); }
 .row.at-pc.at-pc-bp { background: color-mix(in srgb, var(--err) 30%, transparent); box-shadow: inset 3px 0 0 var(--err); }

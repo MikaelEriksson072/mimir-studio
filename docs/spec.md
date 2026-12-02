@@ -5640,6 +5640,13 @@ och kör fram till instruktionen.
 två pulser i accentfärgen; stilla sken med *reduced motion*), så att det syns att den finns där. Kommer den
 tillbaka från en annan flik i samma körning lyser den inte igen.
 
+**Fönstret medan det debuggas.** Listningen och debuggerns panel får platsen: raderna över listningen (tangenterna,
+*is packed*, uppackarens resultat, animationsdata) visas inte, och inspectorn fälls in till sin remsa i högerkanten
+(ett klick på remsan öppnar den över editorn, som när den är infälld annars; nålen i dess huvud håller den öppen
+bredvid editorn resten av körningen). När debuggningen slutar är allt som det var. Valet finns i menyn vid
+Debug-pilen (*Tidy the window while debugging*) och i paletten (`debug-tidy`), är på tills det väljs bort och minns
+i `kr.reasmTidy`.
+
 **Kör till markören.** `Alt+F8`, *To cursor* i raden eller högerklick → *Block* → *Run to here* kör tills PC är på
 radens instruktion. En brytpunkt eller ett stopp på åtkomst på vägen stoppar där i stället. När det inte debuggas
 startar samma kommando debuggern från programmets start och kör dit (*Debug and run to here*).
@@ -5737,6 +5744,16 @@ adress:
   this project*, *Open as a new project*; debuggningen slutar). Stegning, *Over*, *Out*, *Loop* och *Continue*
   fungerar som i listningen.
 - **ROM**: KERNAL, BASIC, en bank projektet inte har: som förut, med anropet i programmet markerat.
+
+**Var körningen står, i raden.** Efter knapparna har raden en ruta som alltid säger vilket av de fyra det är, med
+ett ord i sin färg, PC och vad som finns där (`WhereChip`, grupp *Where the run is*): `LISTING $082a skip_0827+3`,
+`COPY $0203 of $082a`, `LIVE $0303 not in the listing`, `ROM $ffd2 KERNAL`, och `RUNNING` medan det körs. Färgerna
+är desamma överallt (`WhereTag`, `.where-tag.k-…`): listningen har accentfärgen, som raden PC står på; maskinens
+minne har en egen färg (`--live`, orange), som också *Live code* har (ton, kantstreck, raden som körs härnäst och
+etiketten `LIVE`), kopians ruta (streckad) och raden över Memory och Graphics medan det debuggas; ROM har
+anropsradens färg. Under *Live code* säger en rad `LISTING · The program as its files have it: the run is not here
+now`, så att det syns var maskinens minne slutar och filen börjar. Texten om hur det debuggas (*Debugging in …*) är
+en ikon med texten som tooltip (och i ord, `6510, memory only` / `The whole C64`, i ett brett fönster).
 
 Mätt på Breadbin of Horror (The Pumpkins): startfilen hoppar till `$0200`, där 256 byte av filen från `$0990`
 ligger (listningen har dem som data, så de visas som levande kod), och dess laddare hämtar sedan 45–64 KB från disken

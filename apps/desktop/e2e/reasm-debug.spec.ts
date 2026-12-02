@@ -39,9 +39,11 @@ test('the re-assembler\'s debugger: the program stepped in Mimir\'s 6510 beside 
   const panel = page.getByRole('complementary', { name: 'Debugger' });
   const bar = page.getByRole('group', { name: 'Debugging' });
   const status = panel.getByRole('status');
+  const where = bar.getByRole('group', { name: 'Where the run is' });
 
   await test.step('Debug in memory only: stopped before the first instruction, its line marked in the listing', async () => {
     await runsIn(page, /memory only/);
+    await expect(page.locator('.welcome')).toHaveCount(1);
     await page.getByRole('group', { name: 'Debug in Mimir' }).getByRole('button', { name: /^Debug/ }).click();
     await expect(status).toContainText('$080d');
     await expect(bar).toContainText('Mimir\'s 6510, memory only');
@@ -51,6 +53,14 @@ test('the re-assembler\'s debugger: the program stepped in Mimir\'s 6510 beside 
     const lit = bar.locator('.reasm-dbg-lit');
     await expect(lit).toHaveCount(1);
     expect(await lit.evaluate(e => { const s = getComputedStyle(e); return [s.animationName.replace(/-still$/, ''), s.pointerEvents, s.position]; })).toEqual(['reasm-dbg-lit', 'none', 'absolute']);
+    // where the run is, said in the row: at an instruction of the listing
+    await expect(where).toContainText('LISTING');
+    await expect(where).toContainText('$080d');
+    await expect(where.locator('.where-tag')).toHaveClass(/\bk-listing\b/);
+    // the window is tidied while it is debugged: the note of keys over the listing is left out, the inspector is a strip
+    await expect(page.locator('.welcome')).toHaveCount(0);
+    await expect(page.locator('.insp-col')).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Inspector', exact: true })).toBeVisible();
     await shot(page, 'reasm-1-debug');
     // back from another tab in the same run it is not lit again
     await page.getByRole('tab', { name: 'Scripts' }).click();
@@ -97,6 +107,39 @@ test('the re-assembler\'s debugger: the program stepped in Mimir\'s 6510 beside 
     await expect(panel).toBeHidden();
     await expect(bar).toBeHidden();
     await expect(pcRow(page)).toHaveCount(0);
+    // the window is as it was: the note over the listing, the inspector beside the editor
+    await expect(page.locator('.welcome')).toHaveCount(1);
+    await expect(page.locator('.insp-col')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Inspector', exact: true })).toHaveCount(0);
+  });
+
+  await test.step('the inspector folded in by the debugger is pinned open for the run; the window is left as it is when that is chosen', async () => {
+    const rail = page.getByRole('button', { name: 'Inspector', exact: true });
+    await page.keyboard.press('Control+F5');
+    await expect(pcAdr(page)).toHaveText('080d');
+    await rail.click();
+    await expect(page.locator('.insp-col')).toBeVisible();
+    await page.getByRole('button', { name: 'Keep the inspector open' }).click();
+    await expect(rail).toHaveCount(0);
+    await expect(page.locator('.insp-col')).toBeVisible();
+    await expect(page.locator('.welcome')).toHaveCount(0);
+    await bar.getByRole('button', { name: /^Stop/ }).click();
+    await expect(bar).toBeHidden();
+    // (the next run folds it in again)
+    await page.keyboard.press('Control+F5');
+    await expect(pcAdr(page)).toHaveText('080d');
+    await expect(rail).toBeVisible();
+    await page.keyboard.press('Control+Shift+F5');
+    await expect(bar).toBeHidden();
+    await runsIn(page, /Tidy the window while debugging/);
+    await page.keyboard.press('Control+F5');
+    await expect(pcAdr(page)).toHaveText('080d');
+    await expect(page.locator('.welcome')).toHaveCount(1);
+    await expect(page.locator('.insp-col')).toBeVisible();
+    await expect(rail).toHaveCount(0);
+    await page.keyboard.press('Control+Shift+F5');
+    await expect(bar).toBeHidden();
+    await runsIn(page, /Tidy the window while debugging/);
   });
 
   await test.step('a breakpoint and a watch of the project: Ctrl+F5 starts, Continue stops at the breakpoint, the watch has its value', async () => {
@@ -361,6 +404,7 @@ test('the re-assembler\'s debugger: the program stepped in Mimir\'s 6510 beside 
     await page.keyboard.press('Control+F8');
     await page.getByRole('button', { name: /^Step/ }).click();
     await expect(status).toContainText(/^At CHROUT \(\$ffd2\) in the KERNAL, inside the JSR at .*\$0818/);
+    await expect(where).toHaveText(/ROM\s*\$ffd2\s*KERNAL/);
     await expect(pcRow(page)).toHaveCount(0);
     await expect(listing(page).locator('.row.at-call .adr')).toHaveText('0818');
     await shot(page, 'reasm-3-c64');
@@ -837,6 +881,7 @@ test('the debugger follows code the program moved or made: a copy is shown at th
   const panel = page.getByRole('complementary', { name: 'Debugger' });
   const bar = page.getByRole('group', { name: 'Debugging' });
   const status = panel.getByRole('status');
+  const where = bar.getByRole('group', { name: 'Where the run is' });
   const live = page.getByRole('region', { name: 'Live code' });
 
   await test.step('the routine runs at $0200: the listing marks the instruction it was copied from, and a breakpoint there stops the copy', async () => {
@@ -855,6 +900,8 @@ test('the debugger follows code the program moved or made: a copy is shown at th
     await page.keyboard.press('F8');
     await expect(pcAdr(page)).toHaveText('082a');
     await expect(status).toContainText('At $0203');
+    // the row says it is a copy, and of what
+    await expect(where).toHaveText(/COPY\s*\$0203\s*of \$082a/);
     await shot(page, 'reasm-live-1-copy');
     // a breakpoint on the listing's sta stops the run in the copy, at $0205
     await goTo(page, '082c');
@@ -883,6 +930,12 @@ test('the debugger follows code the program moved or made: a copy is shown at th
     await expect(live.locator('tr', { hasText: '0303' })).toContainText('lda #$42');
     await page.keyboard.press('F8');
     await expect(at).toContainText('0303');
+    // live is said in the row and over the code, in its own colour; the listing under it is said to be the listing
+    await expect(where).toHaveText(/LIVE\s*\$0303\s*not in the listing/);
+    await expect(where).toHaveClass(/\bk-live\b/);
+    await expect(live.locator('.reasm-live-head .where-tag')).toHaveText('LIVE');
+    await expect(live.getByRole('note')).toHaveText(/LISTING\s*The program as its files have it: the run is not here now/);
+    expect(await where.locator('.where-tag').evaluate((e, l) => getComputedStyle(e).backgroundColor === getComputedStyle(l!).backgroundColor, await live.locator('.reasm-live-head .where-tag').elementHandle())).toBe(true);
     await shot(page, 'reasm-live-2-live');
   });
 

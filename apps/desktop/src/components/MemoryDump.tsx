@@ -368,7 +368,7 @@ export function MemoryDump({ source = false, live = null, A, R, cursor, sel, onC
   </>;
   return (
     <div className="gfxv monv" aria-label="Memory as the VICE monitor shows it">
-      {live && <p className="gfxv-live small" role="status"><Icon name="play" size={12} />{live}</p>}
+      {live && <p className="gfxv-live small" role="status"><span className="where-tag k-live">LIVE</span>{live}</p>}
       <ViewModes label="Show memory as" modes={MODES} value={mode} onChange={k => set({ mode: k })} now={now}
         aside={<>{bank && <BankPick {...bank} />}<form className="gfxv-go" onSubmit={e => { e.preventDefault(); run(); }}>
           <input aria-label="Monitor command" className={cx('mono', cmdErr && 'bad')} value={cmd} title={cmdErr ?? 'A VICE monitor command (m 0801 08ff, i 0801, ii 0400 07e7), or an address or label'} placeholder="m 0801 08ff" spellCheck={false}

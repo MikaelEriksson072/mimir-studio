@@ -495,7 +495,7 @@ export function MemoryGfx({ source = false, live = null, onDraw, A, R, cursor, s
   </>;
   return (
     <div className="gfxv" tabIndex={-1} onKeyDown={key} aria-label="Memory as graphics">
-      {live && <p className="gfxv-live small" role="status"><Icon name="play" size={12} />{live}</p>}
+      {live && <p className="gfxv-live small" role="status"><span className="where-tag k-live">LIVE</span>{live}</p>}
       <ViewModes label="Show memory as" modes={modes} value={kind} onChange={k => set({ kind: k })} now={now}
         aside={(bank || kind !== 'fontrows') && <>{bank && <BankPick {...bank} />}{kind !== 'fontrows' && <form className="gfxv-go" onSubmit={e => { e.preventDefault(); go(); }}>
           <input aria-label="Go to address, label or range" className={cx('mono', gotoErr && 'bad')} value={goto} title={gotoErr ?? 'Go to an address, a label or a range ($2000-$27ff)'} placeholder="$3000, label, range" spellCheck={false} onChange={e => { setGoto(e.target.value); setGotoErr(null); }} />

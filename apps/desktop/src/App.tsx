@@ -4684,6 +4684,19 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   };
   /** the inspector always open beside the editor, or folded in until it is needed (also Settings → General) */
   const setInspector = (m: InspectorMode) => { closeInspector(); setUi({ inspector: m }); };
+  // The window tidied while the program is debugged (spec 13.2c): the notes over the listing (the keys, packed,
+  // unpacked, animation data) are left out and the inspector folds into its strip, so the listing and the debugger's
+  // panel get the room; all of it is back as it was when debugging stops. `dbgInsp`: the inspector was pinned open in
+  // this run. The choice is kept (the Debug arrow's menu).
+  const [dbgTidyOn, setDbgTidyOn] = useState<boolean>(() => store.get<boolean>('kr.reasmTidy', true) !== false);
+  const setDbgTidy = (on: boolean) => { store.set('kr.reasmTidy', on); setDbgTidyOn(on); };
+  const [dbgInsp, setDbgInsp] = useState(false);
+  const dbgTidy = reasmDbg.on && dbgTidyOn;
+  const dbgFolds = dbgTidy && !dbgInsp && inspector === 'open';
+  /** how the inspector is shown now: as set, or folded in by the debugger */
+  const inspMode: InspectorMode = dbgFolds ? 'auto' : inspector;
+  // (debugging over: the inspector opened from its strip meanwhile is beside the editor again, not a drawer)
+  useEffect(() => { if (!reasmDbg.on) { setDbgInsp(false); if (inspector === 'open') setDrawer(d => (d === 'insp' ? null : d)); } }, [reasmDbg.on]); // eslint-disable-line react-hooks/exhaustive-deps
   // The Scripts tab gets the window (spec 10.3): opening it folds in the side panel (Explorer, …), the inspector and the
   // bottom panel (the analysis log, …); another tab brings back each as it was, unless it was opened or closed by hand
   // meanwhile. What they were is kept until then (also over a restart in the Scripts tab). The Assembler and the
@@ -4770,6 +4783,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       { id: 'debug', label: `Debug in Mimir: run the program ${reasmDbg.kind === 'c64' ? 'in the whole C64' : 'in Mimir\'s 6510, memory only'} an instruction at a time, stopped before its first`, key: 'Ctrl+F5', run: () => startDebug() },
       { id: 'debug-here', label: 'Debug in Mimir from the instruction at the cursor', run: () => { const a = debugHere(); if (a == null) toast('Debug from here starts at an instruction: put the cursor on a line of code', 'warn'); else startDebug(a); } },
     ]),
+    { id: 'debug-tidy', label: dbgTidyOn ? 'Debug: keep the window as it is while debugging (the notes over the listing, the inspector)' : 'Debug: tidy the window while debugging (the notes over the listing and the inspector fold away)', run: () => { setDbgTidy(!dbgTidyOn); toast(dbgTidyOn ? 'The window stays as it is while the program is debugged' : 'While the program is debugged, the notes over the listing are left out and the inspector folds into its strip: both are back when debugging stops', 'ok'); } },
     { id: 'debug-written', label: reasmDbg.stopWritten ? 'Debug: do not stop where the run jumps into code the program wrote' : 'Debug: stop where the run jumps into code the program wrote (an unpacker handing over)', run: () => { reasmDbg.setStopWritten(!reasmDbg.stopWritten); toast(reasmDbg.stopWritten ? 'Debug no longer stops where the run jumps into code the program wrote' : 'Debug stops where the run jumps into code the program wrote: at an unpacker\'s hand-over, the memory can be taken into the project', 'ok'); } },
     { id: 'debug-machine', label: reasmDbg.kind === 'c64' ? 'Debug runs in: Mimir\'s 6510, memory only (now the whole C64)' : 'Debug runs in: the whole C64 (now Mimir\'s 6510, memory only)', run: () => { reasmDbg.setKind(reasmDbg.kind === 'c64' ? 'memory' : 'c64'); toast(reasmDbg.kind === 'c64' ? 'Debug runs in Mimir\'s 6510 with the program\'s memory only: no ROMs or I/O' : 'Debug runs in the whole C64 (Sindri with VICE\'s ROMs)', 'ok'); } },
     { id: 'watch', label: 'Watch / stop watching the address at the cursor (in the debugger\'s watch list)', key: 'Shift+F8', run: () => { if (cursor != null) toggleWatch(cursor); } },
@@ -4810,7 +4824,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     { id: 'codelib', label: 'Show the re-assembler code library (pieces of code taken from listings, apart from your own Macros and Code)', run: () => showCodeLib() },
     { id: 'codelib-search', label: 'Search the re-assembler code library', key: 'Ctrl+Shift+M', run: () => showCodeLib(true) },
     { id: 'side-panel', label: 'Toggle side panel (Explorer, Blocks, Symbols, Bookmarks, Pack)', key: 'Ctrl+Shift+B', run: () => toggleSide() },
-    ...(inspector === 'auto' ? [{ id: 'inspector-show', label: 'Show the inspector (the memory map, the block at the cursor, its preview)', run: () => setDrawer('insp') }] : []),
+    ...(inspMode === 'auto' ? [{ id: 'inspector-show', label: 'Show the inspector (the memory map, the block at the cursor, its preview)', run: () => setDrawer('insp') }] : []),
     { id: 'inspector-mode', label: inspector === 'auto' ? 'Keep the inspector open beside the editor' : 'Fold in the inspector (a strip at the right edge opens it when you need it)', run: () => setInspector(inspector === 'auto' ? 'open' : 'auto') },
     { id: 'panel', label: 'Toggle bottom panel', key: 'Ctrl+J', run: () => setUi({ panelOpen: !useUi.getState().panelOpen }) },
     { id: 'verify', label: 'Verify round-trip (re-assemble and compare)', key: 'F7', run: () => void runVerify() },
@@ -5084,7 +5098,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     if (l.k === 'hdr') {
       navigate(l.a, { noHistory: true }); const b = A.blocks[l.blk]; if (b) setSel({ start: b.start, end: b.end, multi: true, anchor: b.start, anchorEnd: b.end });
       // the inspector folded in opens over the editor with the block clicked
-      if (inspector === 'auto' && !window.matchMedia?.('(max-width: 900px)').matches) setDrawer('insp');
+      if (inspMode === 'auto' && !window.matchMedia?.('(max-width: 900px)').matches) setDrawer('insp');
       return;
     }
     if (l.a == null) return;
@@ -5415,7 +5429,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   // the inspector opened from its strip folds in again at a click outside it, which still does what it does (menus
   // and dialogs over everything do not count, nor a block's header, which shows its block there); on a narrow window
   // the drawer's backdrop takes the click
-  const inspOut = inspector === 'auto' && drawer === 'insp' && !narrow;
+  const inspOut = inspMode === 'auto' && drawer === 'insp' && !narrow;
   useEffect(() => {
     if (!inspOut) return;
     const down = (e: PointerEvent) => { if (!(e.target as Element | null)?.closest?.('.insp-col, .insp-rail, .ctx, .modal-back, .listing .row.hdr')) setDrawer(null); };
@@ -5525,7 +5539,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
 
   return (
     <AssemblerContext.Provider value={asm}>
-    <div className={cx('app', drawer && `drawer-${drawer}`, !sidePanel && 'side-closed', inspector === 'auto' && 'insp-auto', scriptsFull && 'scripts-full')} style={{ '--side-w': sizes.side + 'px', '--insp-w': sizes.insp + 'px', '--bottom-h': sizes.bottom + 'px' } as React.CSSProperties}>
+    <div className={cx('app', drawer && `drawer-${drawer}`, !sidePanel && 'side-closed', inspMode === 'auto' && 'insp-auto', scriptsFull && 'scripts-full')} style={{ '--side-w': sizes.side + 'px', '--insp-w': sizes.insp + 'px', '--bottom-h': sizes.bottom + 'px' } as React.CSSProperties}>
       <TitleBar asm={asmMode} asmTool={asmTool} projectName={project.name} home={home?.name ?? null} changed={unsavedChanges} onProject={projectMenu} undoLabel={undoLabel} canRedo={!!future.length} theme={theme} busy={!!buildBusy} snapshot={project.files.some(f => f.vsf)} cartridge={!!project.cart}
         verifyState={build && !stale ? (build.ok ? 'ok' : 'bad') : null}
         onFile={fileMenu} fileOpen={menu?.owner === 'file'} onUndo={undo} onRedo={redo} onPalette={() => setModal('palette')}
@@ -5618,6 +5632,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
                         { sep: true } as MenuItem,
                       ]),
                       { label: 'Stop when it jumps into code it wrote', checked: reasmDbg.stopWritten, run: () => reasmDbg.setStopWritten(!reasmDbg.stopWritten) },
+                      { label: 'Tidy the window while debugging (the notes over the listing and the inspector fold away)', checked: dbgTidyOn, run: () => setDbgTidy(!dbgTidyOn) },
                       { sep: true },
                       ...(reasmDbg.on ? [{ label: 'Stop debugging', key: 'Ctrl+Shift+F5', run: () => reasmDbg.stop() }] : [
                         { label: project.cart ? 'Debug from the C64\'s reset' : 'Debug from the start', key: 'Ctrl+F5', run: () => startDebug() },
@@ -5688,21 +5703,21 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
               <p className="muted small">Or drop the files on the window.</p>
             </div>}
             {tab === 'listing' && project.files.length > 0 && <>
-              {welcome && <div className="welcome">
+              {welcome && !dbgTidy && <div className="welcome">
                 <div><b>{project.cart && A.spaces ? `${project.cart.name} (${A.spaces.length} banks)` : project.files.map(f => f.name).join(', ')}</b> is analysed: {A.blocks.length} blocks, {A.labels.size} labels, {A.music.length ? 'SID music, ' : ''}{A.gfx.length ? `${A.gfx.length} graphics block${A.gfx.length > 1 ? 's' : ''}, ` : ''}{A.stats.illegal} undocumented opcodes.</div>
                 <div className="welcome-keys"><kbd>N</kbd> rename <kbd>;</kbd> comment <kbd>/</kbd><kbd>*</kbd> comment line/block above <kbd>Shift+Enter</kbd> empty line <kbd>B</kbd> bookmark<kbd>C</kbd><kbd>D</kbd><kbd>W</kbd><kbd>T</kbd> mark as code/bytes/words/text <kbd>G</kbd> go to or select a range <kbd>Ctrl+F</kbd> find <kbd>Ctrl+↓</kbd><kbd>Ctrl+↑</kbd> next/previous block <kbd>Ctrl</kbd> held over a line shows its block as bytes or as code <kbd>V</kbd> bytes as text · drag or <kbd>Shift</kbd>+click to select <kbd>X</kbd> xrefs <kbd>F</kbd> fold <kbd>F7</kbd> verify <kbd>F5</kbd> build &amp; run <kbd>Ctrl+F5</kbd> debug in Mimir · right-click for more</div>
                 <button className="icon-btn" aria-label="Dismiss" onClick={() => setUi({ welcome: false })}><Icon name="x" size={14} /></button>
               </div>}
-              {packing.map((p, i) => p && !packHidden.has(project.files[i]?.id ?? String(i)) && <div key={`pack-${i}`} className="welcome preview-bar pack-bar" role="status">
+              {!dbgTidy && packing.map((p, i) => p && !packHidden.has(project.files[i]?.id ?? String(i)) && <div key={`pack-${i}`} className="welcome preview-bar pack-bar" role="status">
                 <div><b>{project.files[i]?.name} {p.verdict === 'packed' ? 'is packed' : 'may be packed'}{p.signature ? ` (${p.signature})` : ''}.</b> {p.reasons.join('; ')}. The listing shows the decruncher{p.decruncher != null ? ` at $${h4(p.decruncher)}` : ''} and the packed data, not the program.</div>
                 <button className="btn small primary" disabled={!!buildBusy} onClick={() => void unpackFile(i)}>{unpackLabel}</button>
                 <button className="icon-btn" aria-label="Dismiss the packed notice" onClick={() => setPackHidden(s => new Set([...s, project.files[i]?.id ?? String(i)]))}><Icon name="x" size={14} /></button>
               </div>)}
-              {animData.map((d, i) => d && !packHidden.has(project.files[i]?.id ?? String(i)) && <div key={`anim-${i}`} className="welcome preview-bar anim-data-bar" role="status">
+              {!dbgTidy && animData.map((d, i) => d && !packHidden.has(project.files[i]?.id ?? String(i)) && <div key={`anim-${i}`} className="welcome preview-bar anim-data-bar" role="status">
                 <div><b>{project.files[i]?.name} is animation data, not packed:</b> {animDataText(d)}. There is nothing to unpack.</div>
                 <button className="icon-btn" aria-label="Dismiss the animation data notice" onClick={() => setPackHidden(s => new Set([...s, project.files[i]?.id ?? String(i)]))}><Icon name="x" size={14} /></button>
               </div>)}
-              {unpacked && <div className={cx('welcome preview-bar unpack-bar', !unpacked.ok && 'bad')} role="status">
+              {unpacked && !dbgTidy && <div className={cx('welcome preview-bar unpack-bar', !unpacked.ok && 'bad')} role="status">
                 <div><b>{unpacked.title}</b><details><summary>{unpacked.label}</summary><pre className="unpack-log">{unpacked.output}</pre></details></div>
                 <button className="icon-btn" aria-label="Dismiss the unpacker result" onClick={() => setUnpacked(null)}><Icon name="x" size={14} /></button>
               </div>}
@@ -5813,8 +5828,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       <Splitter dir="v" className="insp-split" onDrag={d => setUi({ sizes: { ...useUi.getState().sizes, insp: Math.max(260, Math.min(520, useUi.getState().sizes.insp - d)) } })} />
       <aside className="insp-col">
         <div className="insp-head"><span>Inspector</span><span className="grow" />
-          {inspector === 'auto'
-            ? <button className="icon-btn insp-mode" onClick={() => setInspector('open')} aria-label="Keep the inspector open" title="Keep the inspector open beside the editor (Settings → General)"><Icon name="pin" size={15} /></button>
+          {inspMode === 'auto'
+            ? <button className="icon-btn insp-mode" onClick={() => { if (dbgFolds) { closeInspector(); setDbgInsp(true); } else setInspector('open'); }} aria-label="Keep the inspector open" title={dbgFolds ? 'Keep the inspector open beside the editor for the rest of this debugging: it is folded in while the program is debugged (the arrow beside Debug has the choice)' : 'Keep the inspector open beside the editor (Settings → General)'}><Icon name="pin" size={15} /></button>
             : <button className="icon-btn insp-mode" onClick={() => setInspector('auto')} aria-label="Fold in the inspector" title="Fold the inspector into a strip at the right edge: the listing gets its room, and a click on the strip opens it when you need it (Settings → General)"><Icon name="insp-hide" size={16} /></button>}
         </div>
         <ErrorBoundary>
@@ -5825,7 +5840,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
           zpVar={pickedDef?.zp && pickedDef.at === cursor ? pickedDef.addr : null} onZpNote={(a, t) => setNote(a, t, !!project.notes[a]?.block)} onZpPair={pairZp} onZpComment={(a, t) => { if ((project.comments[a] || '') !== t) setComment(a, t); }} onClearOverride={b => clearOverride({ start: b.start, end: b.end })}
           cycles={cycles && path ? { path, onToggle: toggleTaken } : null} />
       </ErrorBoundary></aside>
-      {inspector === 'auto' && <button className={cx('insp-rail', drawer === 'insp' && 'on')} onClick={() => (drawer === 'insp' ? closeInspector() : setDrawer('insp'))} aria-label="Inspector" aria-expanded={drawer === 'insp'}
+      {inspMode === 'auto' && <button className={cx('insp-rail', drawer === 'insp' && 'on')} onClick={() => (drawer === 'insp' ? closeInspector() : setDrawer('insp'))} aria-label="Inspector" aria-expanded={drawer === 'insp'}
         title={drawer === 'insp' ? 'Fold in the inspector (a click outside it or Esc does too)' : 'Open the inspector: the memory map, the block at the cursor and its preview'}><Icon name="panel" size={16} /><span>Inspector</span></button>}
 
       <StatusBar asm={asmMode ? stored.asm?.lang ?? null : null} A={A} fileCount={project.files.length} cursor={cursor} shown={cursor != null ? shownAddress(R.viewOffsets, cursor) : null} bank={bankAt(cursor)} curLabel={curLabel} blk={blk} sel={sel} renderMs={renderMs} busy={busy} deepBusy={deepBusy} cycles={path && path.instructions ? path.total : null}

@@ -532,6 +532,49 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   };
 }
 
+/** The kinds of place a run is shown at, in a word: the tag of the bar's chip, the live code and the listing under
+ *  it, and the machine's memory in Memory and Graphics. Each kind has its colour (`.where-tag.k-…`): the listing's is
+ *  the accent's, as the row of its PC; live (the machine's memory, a copy too) its own; a ROM's the call site's. */
+export function WhereTag({ kind, children }: { kind: RunPlace['kind'] | 'run'; children: string }) {
+  return <span className={`where-tag k-${kind}`}>{children}</span>;
+}
+
+/** Where the run is, in the row of buttons (spec 13.2c): the kind of place in a word and its colour, the PC, and what
+ *  it is there. One place to look for whether the listing shows what runs: `LISTING $082a`, `COPY $0203 of $082a`,
+ *  `LIVE $0303 not in the listing`, `ROM $ffd2 KERNAL`, `RUNNING`. */
+function WhereChip({ g, d }: { g: ReasmDebugger; d: Debugging }) {
+  const { nameOf, addrText } = g.host, place = g.place, m = d.m;
+  const cpu = `$${h4(m.cpu.pc)}`;
+  // (a name of the program's for the place, when it has one: `loop+3`)
+  const named = (a: Addr) => { const n = nameOf(a); return n.startsWith('$') ? null : n; };
+  let kind: RunPlace['kind'] | 'run' = 'run', tag = 'RUNNING', at: string | null = null, tail: string | null = null;
+  let title = 'The program is running: Pause stops it where it is, and a breakpoint or a stop on access stops it too';
+  if (!g.busy && place) {
+    kind = place.kind;
+    if (place.kind === 'listing') {
+      tag = 'LISTING'; at = addrText(place.addr); tail = named(place.addr);
+      title = 'The run stands at an instruction the listing has, and memory still has it as the listing shows it: the marked line of the listing runs next';
+    } else if (place.kind === 'copy') {
+      tag = 'COPY'; at = cpu; tail = `of ${addrText(place.addr)}`;
+      title = `The run stands at ${cpu}, in a copy the program made of the listing's ${nameOf(place.addr)}: the listing marks the instruction it was copied from, and breakpoints go by it`;
+    } else if (place.kind === 'live') {
+      tag = 'LIVE'; at = cpu; tail = 'not in the listing';
+      title = `The run stands at ${cpu}, in memory the listing does not have, or no longer has as it is (loaded, unpacked or made by the program): the live code over the listing shows the machine's memory there`;
+    } else {
+      const cart = m instanceof AsmC64 ? m.cart : null, a = m.cpu.pc;
+      tag = 'ROM'; at = cpu; tail = cart && a >= 0x8000 && place.addr >= SPACE ? 'a bank the project does not have' : a >= 0xe000 ? 'KERNAL' : a >= 0xa000 && a < 0xc000 ? 'BASIC' : null;
+      title = `The run stands at ${cpu}, in ROM the project does not have: the listing marks the instruction of the program that called it, or that an interrupt came before`;
+    }
+  }
+  return (
+    <span className={`reasm-dbg-where k-${kind}`} role="group" aria-label="Where the run is" title={title}>
+      <WhereTag kind={kind}>{tag}</WhereTag>
+      {at && <b className="mono">{at}</b>}
+      {tail && <span className="reasm-dbg-where-tail">{tail}</span>}
+    </span>
+  );
+}
+
 /** the machine of the run whose row of buttons was last lit up as it came up: a row that comes back (from another
  * tab) in the same run is not lit again */
 let litFor: object | null = null;
@@ -553,6 +596,7 @@ export function ReasmDebugBar({ g, onToCursor, findings, onFindings }: { g: Reas
   const how = d.m instanceof AsmC64
     ? `${d.p.start === 'reset' ? 'the whole C64 from its reset, the cartridge in its expansion port' : d.p.start === 'snapshot' ? 'the whole C64, gone on with from the snapshot' : `the whole C64: ${d.m.typed} typed at READY`}${d.has.length ? `, ${d.has.join(' and ')}` : ''}`
     : 'Mimir\'s 6510, memory only: no ROMs or I/O';
+  const written = g.stopWritten ? 'It stops where it jumps into code the program wrote. ' : '';
   return (
     <div className="reasm-dbg-bar" role="group" aria-label="Debugging">
       {lit > 0 && <span key={lit} className="reasm-dbg-lit" aria-hidden="true" />}
@@ -568,7 +612,11 @@ export function ReasmDebugBar({ g, onToCursor, findings, onFindings }: { g: Reas
         {g.canFreeze && <button className="btn small" onClick={g.freeze} title="Press the cartridge's freeze button: the CPU takes its NMI after the instruction it is in, and the cartridge has the machine from there (its freezer's menu, with Continue). Stopped, the next Step goes into the cartridge's NMI routine">Freeze</button>}
         <button className="btn small" onClick={() => g.stop()} title="Stop debugging where it is (Ctrl+Shift+F5)"><Icon name="x" size={13} />Stop</button>
       </div>
-      <span className="reasm-dbg-note muted small" role="note"><Icon name="info" size={13} />Debugging in {how}. {g.stopWritten ? 'It stops where it jumps into code the program wrote. ' : ''}A breakpoint is set on the cursor's instruction with <kbd>Ctrl+F8</kbd> or a right-click; the project can be edited as usual, the run keeps the bytes it started with.</span>
+      <WhereChip g={g} d={d} />
+      <span className="reasm-dbg-note muted small" role="note" title={`Debugging in ${how}. ${written}A breakpoint is set on the cursor's instruction with Ctrl+F8 or a right-click; the project can be edited as usual, the run keeps the bytes it started with.`}>
+        <Icon name="info" size={13} /><span className="reasm-dbg-how" aria-hidden="true">{whole ? 'The whole C64' : '6510, memory only'}</span>
+        <span className="sr-only">Debugging in {how}. {written}A breakpoint is set on the cursor's instruction with <kbd>Ctrl+F8</kbd> or a right-click; the project can be edited as usual, the run keeps the bytes it started with.</span>
+      </span>
       <span className="grow" />
       {findings > 0 && <button className="btn small ghost reasm-dbg-found" onClick={onFindings} title="What ran that the listing does not have as code (data that ran, code the program copied elsewhere or made): the Debug run tab lists it, with what can be done about each">{findings} finding{findings === 1 ? '' : 's'}</button>}
       {whole && <select className="reasm-dbg-joy" aria-label="Keys on the C64 screen" value={g.joy} onChange={e => g.setJoy(Number(e.target.value) as ReasmJoy)}
@@ -757,7 +805,7 @@ export function ReasmLiveCode({ g, names, onMemory }: { g: ReasmDebugger; names:
   return (
     <section className="reasm-live" aria-label="Live code">
       <div className="reasm-live-head">
-        <span className="small" title="The run stands in memory the listing does not have, or no longer has as it is: a part the program loaded, code it unpacked, copied or made. The lines below are the machine's memory as it is now, read as code from the instructions that ran"><Icon name="info" size={13} /> Live code at <b className="mono">${h4(at)}</b>, not in the listing{wrote ? <>: the program put <b className="mono">{spanText(wrote)}</b> there ({(wrote.end - wrote.start).toLocaleString('en-US')} bytes)</> : null}</span>
+        <span className="small" title="The run stands in memory the listing does not have, or no longer has as it is: a part the program loaded, code it unpacked, copied or made. The lines below are the machine's memory as it is now, read as code from the instructions that ran"><WhereTag kind="live">LIVE</WhereTag> Live code at <b className="mono">${h4(at)}</b>, not in the listing{wrote ? <>: the program put <b className="mono">{spanText(wrote)}</b> there ({(wrote.end - wrote.start).toLocaleString('en-US')} bytes)</> : null}</span>
         <span className="grow" />
         <button className="btn small ghost" onClick={() => onMemory(at)} title="Show this address in Memory, which has the machine's memory while the program is debugged">Show in Memory</button>
         {wrote && <button className="btn small" onClick={() => g.takeMemory(true)} title="The memory the run wrote around here as a file of this project, beside the files it has: the analysis reads the code from where the run stands. Debugging ends">Add to this project</button>}
@@ -778,6 +826,7 @@ export function ReasmLiveCode({ g, names, onMemory }: { g: ReasmDebugger; names:
           })}
         </tbody></table>
       </div>
+      <div className="reasm-live-foot small" role="note" title="Below this line is the listing: the program as its files have it. The run is not there now; the lines above are the machine's memory"><WhereTag kind="listing">LISTING</WhereTag> The program as its files have it: the run is not here now</div>
     </section>
   );
 }
