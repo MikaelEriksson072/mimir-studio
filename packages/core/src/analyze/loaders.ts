@@ -164,7 +164,11 @@ const KNOWN: Known[] = [
     signs: [
       // waits out badlines, then pulls CLK and reads with the classic loop (which older loaders use too)
       { pat: pat('AD 11 D0 18 ED 12 D0 29 07 F0 .. A9 10 0D 00 DD 8D 00 DD'), role: 'resident', what: 'receive loop (waits for no badline, then lda $dd00 / lsr / lsr / eor $dd00 …)' },
-      { pat: pat('.. 04|05|06|07 .. 57 2D 4D'), role: 'command', what: 'drive command M-W, stored backwards (its installer sends it from the end)' },
+      // its installer's two commands as it keeps them: 32, the address (high byte first, in the drive's buffers), "W-M",
+      // then M-E's address and "E-M" ($0404 in the releases of version 3, $0452 in Metal Warrior 2 and 4, $0500 and
+      // $0661 in Hessian and Steel Ranger). A backwards M-W alone is other loaders' too (Jingle Disk's: 1F 06 00 "W-M"),
+      // and so is the pair with another length or at $0300 (old builds of Krill's loader: 00 07 00, 23 03 00)
+      { pat: pat('20 04|05|06|07 .. 57 2D 4D 04|05|06|07 .. 45 2D 4D'), role: 'command', what: 'drive commands M-W (32 bytes at a time) and M-E, stored backwards: its installer sends them from the end' },
       // version 2 (2.05 to 2.29) and 3.02 on: lda $dd00 / ora #$10 where 3.0 and 3.01 have lda #$10 / ora $dd00
       { pat: pat('AD 11 D0 18 ED 12 D0 29 07 F0 .. AD 00 DD 09 10 8D 00 DD'), role: 'resident', what: 'receive loop (waits for no badline, pulls CLK with lda $dd00 / ora #$10, then lda $dd00 / lsr / lsr / eor $dd00 …)' },
       { pat: pat('A9 10 4D 00 DD 8D 00 DD 0A 6E|7E'), role: 'resident', what: 'receive loop of version 2, 1-bit (lda #$10 / eor $dd00 / sta $dd00 / asl / ror: a bit each time CLK turns)', weak: true },

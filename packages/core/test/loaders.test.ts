@@ -181,7 +181,7 @@ eor: eor #$00
  sta $0500,x
  rts
 .pc = $2000
- .byte $20,$04,$04,$57,$2d,$4d
+ .byte $20,$04,$04,$57,$2d,$4d,$04,$5b,$45,$2d,$4d
 `;
 
 /** a fast loader of no known kind: an installer, its drive code, the M-W/M-E commands and a 1-bit receive loop */
@@ -315,8 +315,10 @@ done: rts
     expect(covert.map(l => l.id)).toEqual(['covert']);
     expect(covert[0].parts.map(p => [p.role, p.what])).toEqual([
       ['resident', 'receive loop (waits for no badline, then lda $dd00 / lsr / lsr / eor $dd00 …)'],
-      ['command', 'drive command M-W, stored backwards (its installer sends it from the end)'],
+      ['command', 'drive commands M-W (32 bytes at a time) and M-E, stored backwards: its installer sends them from the end'],
     ]);
+    // the installer's commands alone, as Hessian and Steel Ranger keep them (their receive loop is another)
+    expect(ids(' rts\n.pc = $2000\n .byte $20,$05,$00,$57,$2d,$4d,$06,$61,$45,$2d,$4d\n')).toEqual(['covert']);
     // version 2 (2.05 to 2.29, and 3.02 on): lda $dd00 / ora #$10; version 2's installer keeps M-W and M-E backwards
     const v2 = loaders(' jsr fill\n rts\n.pc = $0400\nfill: lda $d011\n clc\n sbc $d012\n and #$07\n beq fill\n lda $dd00\n ora #$10\n sta $dd00\n rts\n'
       + 'cmds: .byte $20,$00,$00,$57,$2d,$4d,$05,$00,$45,$2d,$4d\n');
@@ -325,8 +327,16 @@ done: rts
       ['resident', 'receive loop (waits for no badline, pulls CLK with lda $dd00 / ora #$10, then lda $dd00 / lsr / lsr / eor $dd00 …)'],
       ['command', "drive commands M-W (32 bytes at a time) and M-E $0500, stored backwards: version 2's installer sends them from the end"],
     ]);
+    // a backwards M-W alone is other loaders' too: Jingle Disk's FLOAD3.EXE (Thoughtware) keeps 1F 06 00 "W-M" and sends
+    // it from its end, and is a fast loader of no known kind
+    const jingle = loaders(OTHER.replace('mw: .byte $4d,$2d,$57,$00,$05,$20\n', 'mw: .byte $1f,$06,$00,$57,$2d,$4d\n'));
+    expect(jingle.map(l => l.id)).toEqual(['fastloader']);
+    expect(jingle[0].parts.map(p => p.what)).toContain('drive command M-W $0600, stored backwards (sent from its end)');
+    // nor is the pair with another length or address: old builds of Krill's loader keep 23 03 00 "W-M" 03 00 "E-M"
+    expect(ids(OTHER.replace('mw: .byte $4d,$2d,$57,$00,$05,$20\n', 'mw: .byte $23,$03,$00,$57,$2d,$4d,$03,$00,$45,$2d,$4d\n'))).not.toContain('covert');
+    expect(ids(OTHER.replace('mw: .byte $4d,$2d,$57,$00,$05,$20\n', 'mw: .byte $20,$03,$00,$57,$2d,$4d,$03,$00,$45,$2d,$4d\n'))).not.toContain('covert');
     // the classic loop alone is many loaders'
-    const classic = loaders(' jsr r\n rts\nr: lda $dd00\n lsr\n lsr\n eor $dd00\n lsr\n lsr\n eor $dd00\n lsr\n lsr\n eor $dd00\n rts\n');
+    const classic =loaders(' jsr r\n rts\nr: lda $dd00\n lsr\n lsr\n eor $dd00\n lsr\n lsr\n eor $dd00\n lsr\n lsr\n eor $dd00\n rts\n');
     expect(classic.map(l => `${l.id}${l.sure}`)).toEqual(['fastloaderlikely']);
     expect(classic[0].parts[0].what).toMatch(/^receive loop: the classic 2-bit loop .* as in the Covert Bitops loader and many older loaders$/);
   });
