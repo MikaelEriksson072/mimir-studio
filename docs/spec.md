@@ -5701,7 +5701,8 @@ markören dit och rullar dit när raden är utom synhåll; ett hopfällt block f
 byte (KERNAL, BASIC, ett avbrott) markeras i stället den `JSR` i programmet vars rutin körs, eller instruktionen ett
 avbrott kom före, och panelen säger det (*At CHROUT ($ffd2) in the KERNAL, inside the JSR at …*).
 
-**Joystick och band i hela C64:an.** *Keys on the C64 screen* i raden över listningen väljer vad PC:ns tangenter är
+**Joystick och band i hela C64:an.** *Keys on the C64 screen* i C64-skärmens eget huvud (`ScriptScreenPanel`
+`tools`; det hör till skärmen, inte till raden med knappar) väljer vad PC:ns tangenter är
 när C64-skärmen har fokus, och valet minns (`kr.reasmJoy`): *Keyboard*, *Joystick 2* eller *Joystick 1*. Med en
 joystick är piltangenterna (eller 8 2 4 6 på sifferdelen) riktningarna och höger `Ctrl` (eller 0 på sifferdelen)
 avfyrningsknappen; övriga tangenter går fortfarande till C64:ans tangentbord. Brytarna läses låga på CIA 1: port 2
@@ -5752,7 +5753,21 @@ ett ord i sin färg, PC och vad som finns där (`WhereChip`, grupp *Where the ru
 minne har en egen färg (`--live`, orange), som också *Live code* har (ton, kantstreck, raden som körs härnäst och
 växelns `LIVE`), kopians ruta (streckad) och raden över Memory och Graphics medan det debuggas; ROM har
 anropsradens färg. Texten om hur det debuggas (*Debugging in …*) är en ikon med texten som tooltip (och i ord,
-`6510, memory only` / `The whole C64`, i ett brett fönster).
+`6510, memory only` / `The whole C64`, i en bred rad).
+
+**Raden efter sin egen bredd.** Varje knapp har en ikon och sitt ord (`stepin`, `stepover`, `stepout`, `loop`,
+`tocursor`, `freeze`, `pause` i `icon-paths.ts`). Raden mäter sig själv (`container: dbgbar`), inte fönstret: från
+1300 px har knapparna också sina tangenter och texten om hur det debuggas; smalare än så faller de bort; smalare än
+1000 px är knapparna bara sina ikoner, 28 px breda (också *C64 screen*). Orden ligger kvar som knapparnas namn
+(dolda för ögat, inte för en skärmläsare) och står i deras tooltips. Rutan *Where the run is* kortar sin sista del
+med "…" när inte ens det räcker.
+
+**Meddelanden täcker inte panelen.** Medan programmet debuggas är ett meddelande (*info*, *ok*: en brytpunkt satt
+eller borttagen, en watch, *Copied…*) en rad i statusraden i stället för en ruta i fönstrets hörn, där den låg över
+panelens stack och nästa instruktioner: `.sb-notice` efter statusradens vänstra del, det nyaste, med sin ikon, kortat
+med "…" (hela texten i tooltipen), tänt ett ögonblick när det kommer, borta efter samma tid som rutan; ett klick
+öppnar *Messages*, som har alla. Varningar och fel är rutor som förut, och när debuggningen slutar är allt rutor igen
+(*Debugging stopped…*). `App`: `cornerToasts`, `dbgNotice`.
 
 **En av de två i taget.** *Live code* har hela listningens plats (`.reasm-live.over`, över listningen, som ligger
 kvar under med sin rullning), så att maskinens minne och filen aldrig står under varandra. Växeln i dess huvud
@@ -5778,7 +5793,16 @@ ligger (listningen har dem som data, så de visas som levande kod), och dess lad
 **Bredvid listningen**: panelen med var körningen är, registren och flaggorna (det sista steget ändrade är markerat),
 watches, stacken med returadresserna utpekade, och de nästa instruktionerna; och C64-skärmen (*C64 screen* i raden
 öppnar och stänger den): hela C64:ans bild som VIC ritar den, och tangenter som skrivs på den går till C64:ans
-tangentbord. I en rad som är för smal för alla tre ligger skärmen över panelen. Listningen behåller minst 420 px.
+tangentbord. Listningen behåller minst 420 px.
+
+**Flikar i en smal rad.** I en rad som är för smal för alla tre (under 1150 px) är panelen och skärmen flikar i en
+kolumn på 320 px (`Registers | C64 screen`, tablist *Beside the listing*, piltangenterna byter), en i taget med hela
+kolumnens höjd, i stället för skärmen staplad över panelen. Debug börjar på *Registers*. *Continue* i hela C64:an
+(körning i C64:ans egen tid) visar skärmen, och när körningen stannar (brytpunkt, *Pause*) visas panelen igen; ett
+klick på en flik väljer den andra till nästa sådant byte. *Step*, *Over*, *Out*, *Loop* och *To cursor* byter inte.
+*C64 screen* i raden öppnar skärmen på sin flik. I skärmens huvud utelämnas där storleken och *now*, och
+*Extended* (som en C64-bild aldrig kan ha) utelämnas i debuggerns skärm överallt, så att hela huvudet får plats.
+(`useRun.side`, `showSide`; flikarna finns bara när skärmen är öppen, och döljs med CSS i en bred rad.)
 
 **Memory och Graphics** visar maskinens minne som det är nu, hela (också det programmet inte laddade), med en rad som
 säger var körningen står. Bara byte som projektets filer har kan markeras där. När debuggningen slutar visas

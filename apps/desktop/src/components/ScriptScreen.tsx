@@ -45,6 +45,8 @@ export interface ScriptScreenProps {
   frame?: number;
   /** the keys typed with the screen in focus go to a C64 (down, then up); `hint` says so under it */
   keys?: { onKey: (e: React.KeyboardEvent, down: boolean) => void; onBlur: () => void; hint: string } | null;
+  /** more for the screen's head, before its own buttons (the re-assembler's debugger: what the PC's keys are on it) */
+  tools?: React.ReactNode;
 }
 
 /** the display's pixels a C64 pixel takes at a size in CSS pixels: whole ones, so that the letters stay sharp */
@@ -126,7 +128,7 @@ function Picture({ base, cursor, scale, dpr, label }: { base: HTMLCanvasElement;
   );
 }
 
-export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, size, live, onExtended, onZoom, onMag, onSize, onCopy, onClose, picture = null, frame = 0, keys = null }: ScriptScreenProps) {
+export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, size, live, onExtended, onZoom, onMag, onSize, onCopy, onClose, picture = null, frame = 0, keys = null, tools = null }: ScriptScreenProps) {
   // (a C64's picture is the VIC's: never extended)
   const extended = wantExtended && !picture;
   const [font, setFont] = useState<FontState>({ rom: null, state: null });
@@ -282,6 +284,7 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
         <span className="pill c64s-size" aria-label="Screen size" title={extended ? `Extended mode: ${sizeText} characters, as many as the panel has room for (never fewer than 40×25). A run gets the size the screen has when it starts` : 'The C64\'s 40 columns and 25 rows'}>{sizeText}</span>
         {live && <span className="pill c64s-live" title="Debugging: the screen as the run has it now">now</span>}
         <span className="grow" />
+        {tools}
         <label className={cx('c64s-ext', extended && 'on')} title="Extended mode: the screen gets more columns and rows than the C64's 40×25, as many as the panel has room for at the size of a C64 pixel picked beside it (never fewer than 40×25). Drag the panel's edge for more">
           <input type="checkbox" role="switch" className="switch" aria-label="Extended mode" checked={extended} disabled={!!picture} onChange={e => onExtended(e.target.checked)} />
           <span className="lbl">Extended</span>

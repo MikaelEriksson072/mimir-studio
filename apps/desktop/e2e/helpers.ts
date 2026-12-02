@@ -17,7 +17,8 @@ export interface ListingRow {
 
 export const listing = (page: Page): Locator => page.getByLabel('Disassembly listing');
 export const statusBar = (page: Page): Locator => page.locator('footer.statusbar');
-export const toast = (page: Page, text: string | RegExp): Locator => page.locator('.toasts .toast', { hasText: text });
+/** a notice: a box in the window's corner, or (while the re-assembler's debugger is on) the status bar's line */
+export const toast = (page: Page, text: string | RegExp): Locator => page.locator('.toasts .toast, footer.statusbar .sb-notice', { hasText: text });
 /** column `col` of a loader tab's rows marked as a file in the project (`aria-current`, a line on the left) */
 export const inProject = (table: Locator, col: number): Locator => table.locator('tbody tr[aria-current="true"]').locator(`td:nth-child(${col})`);
 

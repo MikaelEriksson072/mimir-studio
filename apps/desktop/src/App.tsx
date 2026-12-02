@@ -4692,6 +4692,10 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   const setDbgTidy = (on: boolean) => { store.set('kr.reasmTidy', on); setDbgTidyOn(on); };
   const [dbgInsp, setDbgInsp] = useState(false);
   const dbgTidy = reasmDbg.on && dbgTidyOn;
+  // while the program is debugged a notice is a line of the status bar, not a box in the window's corner over the
+  // debugger's panel (the newest of them; the Messages tab keeps all). A warning and an error are boxes as ever
+  const cornerToasts = reasmDbg.on ? toasts.filter(t => t.kind === 'err' || t.kind === 'warn') : toasts;
+  const dbgNotice = reasmDbg.on ? toasts.filter(t => t.kind !== 'err' && t.kind !== 'warn').pop() ?? null : null;
   const dbgFolds = dbgTidy && !dbgInsp && inspector === 'open';
   /** how the inspector is shown now: as set, or folded in by the debugger */
   const inspMode: InspectorMode = dbgFolds ? 'auto' : inspector;
@@ -5845,7 +5849,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
 
       <StatusBar asm={asmMode ? stored.asm?.lang ?? null : null} A={A} fileCount={project.files.length} cursor={cursor} shown={cursor != null ? shownAddress(R.viewOffsets, cursor) : null} bank={bankAt(cursor)} curLabel={curLabel} blk={blk} sel={sel} renderMs={renderMs} busy={busy} deepBusy={deepBusy} cycles={path && path.instructions ? path.total : null}
         verify={build && !stale ? { ok: build.ok, kick: build.kick ? build.kick.ok : null } : null}
-        messages={{ count: messages.length, errors: messages.filter(m => m.kind === 'err').length }}
+        messages={{ count: messages.length, errors: messages.filter(m => m.kind === 'err').length }} notice={dbgNotice}
         actions={{ onFiles: () => showSection('files'), onGoto: () => setModal('goto'), onLog: () => setUi({ bottom: 'log', panelOpen: true }),
           onMessages: () => setUi({ bottom: 'messages', panelOpen: true }), onVerify: () => void runVerify(), onSettings: () => setModal('settings') }} />
 
@@ -5899,7 +5903,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       {closeAsk?.kind === 'save' && <CreateProjectModal name={project.name} moving={movingText()} submit="Create project, then close Mimir" onCreate={saveThenClose} onClose={() => setCloseAsk(null)} />}
       {closeAsk?.kind === 'failed' && <CloseNotSavedModal name={closeAsk.home.name} file={closeAsk.home.file} error={closeAsk.error} onRetry={() => { setCloseAsk(null); void tryClose(); }} onClose={() => closeUnsaved()} onCancel={() => setCloseAsk(null)} />}
       {modal === 'patch' && patchDraft && <PatchModal A={A} R={R} project={project} draft={patchDraft} onApply={savePatchPlan} onClose={closePatch} />}
-      <div className="toasts" aria-live="polite">{toasts.map(t => <div key={t.id} className={cx('toast', `t-${t.kind}`)}><Icon name={LVL_ICON[t.kind] || 'info'} size={15} /><span className="toast-msg">{t.msg}</span>
+      <div className="toasts" aria-live="polite">{cornerToasts.map(t => <div key={t.id} className={cx('toast', `t-${t.kind}`)}><Icon name={LVL_ICON[t.kind] || 'info'} size={15} /><span className="toast-msg">{t.msg}</span>
         {t.kind === 'err' && <button className="icon-btn toast-x" aria-label="Dismiss the message" title="Dismiss (the Messages tab keeps it)" onClick={() => dismissToast(t.id)}><Icon name="x" size={13} /></button>}</div>)}</div>
     </div>
     </AssemblerContext.Provider>

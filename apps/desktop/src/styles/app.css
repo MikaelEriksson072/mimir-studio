@@ -979,6 +979,16 @@ main.main { container: editor / inline-size; }
 .sb-btn:hover { background: color-mix(in srgb, var(--accent-ink) 14%, transparent); }
 .sb-btn.ok:hover { background: color-mix(in srgb, var(--ok) 85%, #fff 15%); } .sb-btn.bad:hover { background: color-mix(in srgb, var(--err) 85%, #fff 15%); }
 .sb-btn:focus-visible { outline: 1px solid var(--accent-ink); outline-offset: -2px; }
+/* a notice in the status bar, while the re-assembler's debugger is on (spec 13.2c): what a box in the window's corner
+   would say over the debugger's panel. It is lit for a moment as it comes */
+.sb-notice-wrap { flex: 0 1 auto; min-width: 0; height: 100%; display: flex; align-items: center; }
+.sb-item.sb-notice { min-width: 0; height: 20px; margin: 0 4px; padding: 0 8px 0 6px; border-radius: 4px; background: var(--bg); color: var(--fg); animation: sb-notice-in 1.6s ease-out; }
+.sb-item.sb-notice:hover { background: var(--panel-2); }
+.sb-notice .icon { flex: none; color: var(--accent-hi); }
+.sb-notice.t-ok .icon { color: var(--ok); }
+.sb-notice-msg { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+@keyframes sb-notice-in { 0%, 30% { background: var(--fg); color: var(--bg); } 100% { background: var(--bg); color: var(--fg); } }
+@media (prefers-reduced-motion: reduce) { .sb-item.sb-notice { animation: none; } }
 .sb-err { font-weight: 600; }
 
 /* ---------- overlays ---------- */
@@ -2807,7 +2817,7 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .dbg-seg { display: inline-flex; align-items: center; margin-right: 4px; }
 .dbg-seg .dbg-start.on { color: var(--err); }
 .dbg-seg .icon-btn.dbg-more { width: 16px; min-width: 16px; padding: 0; }
-.reasm-dbg-bar { display: flex; align-items: center; gap: 10px; padding: 5px 10px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--accent) 8%, var(--panel)); flex: none; min-width: 0; position: relative; }
+.reasm-dbg-bar { display: flex; align-items: center; gap: 10px; padding: 5px 10px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--accent) 8%, var(--panel)); flex: none; min-width: 0; position: relative; container: dbgbar / inline-size; }
 /* the row lit up for a moment as it comes up with a new run: over the row, so nothing in it moves */
 .reasm-dbg-lit { position: absolute; inset: 0; z-index: 1; pointer-events: none; opacity: 0; background: color-mix(in srgb, var(--accent) 34%, transparent); box-shadow: inset 0 0 0 2px var(--accent); animation: reasm-dbg-lit 2.4s ease-out; }
 @keyframes reasm-dbg-lit { 0% { opacity: 0; } 8%, 20% { opacity: 1; } 32% { opacity: 0.35; } 44%, 58% { opacity: 1; } 100% { opacity: 0; } }
@@ -2830,21 +2840,36 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .reasm-dbg-where.k-copy { border: 1px dashed var(--live); background: color-mix(in srgb, var(--live) 8%, var(--bg)); }
 .reasm-dbg-where.k-rom { border-color: color-mix(in srgb, var(--hint) 60%, var(--line-2)); }
 .reasm-dbg-note .icon { color: var(--hint); flex: none; margin-right: 5px; }
-@media (max-width: 1500px) { .reasm-dbg-bar .scr-dbg-tools kbd, .reasm-dbg-how { display: none; } .reasm-dbg-note .icon { margin-right: 0; } }
+/* the row by its own width: with the keys on the buttons where there is room for them, then without them, and in a
+   narrow row the buttons are their icons (the words stay their names, and are in their tooltips) */
+@container dbgbar (max-width: 1300px) { .reasm-dbg-bar .scr-dbg-tools kbd, .reasm-dbg-how { display: none; } .reasm-dbg-note .icon { margin-right: 0; } }
+@container dbgbar (max-width: 1000px) {
+  .reasm-dbg-bar .btn .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .reasm-dbg-bar .scr-dbg-tools { gap: 4px; }
+  .reasm-dbg-bar .scr-dbg-tools .btn, .reasm-dbg-bar .reasm-dbg-screen { width: 28px; padding: 0; justify-content: center; }
+}
 .reasm-dbg-row { flex: 1; min-height: 0; display: flex; container: dbgrow / inline-size; }
 .reasm-dbg-row > .listing-wrap { min-width: 0; }
 /* the panel and the screen beside the listing, which keeps 420px; a row too narrow for the three has the screen over the panel */
 .reasm-dbg-side { display: flex; flex: none; min-width: 0; max-width: calc(100% - 420px); }
 .reasm-dbg-side > .splitter.v { width: 4px; flex: none; display: block; }
 .reasm-dbg-side > .scr-screen-col { flex: 0 1 auto; min-width: 220px; max-width: none; }
+/* (the two as tabs, where the row is too narrow for both: one of them at a time, each with the column's whole height) */
+.reasm-dbg-side-tabs { display: none; }
 @container dbgrow (max-width: 1150px) {
-  .reasm-dbg-side { flex-direction: column-reverse; width: 320px; max-width: 50%; }
+  .reasm-dbg-side { flex-direction: column; width: 320px; max-width: 50%; }
+  .reasm-dbg-side > .tabs.reasm-dbg-side-tabs { display: flex; height: 26px; border-left: 1px solid var(--line); }
+  .reasm-dbg-side-tabs .tab { flex: 1; justify-content: center; padding: 0 8px; font-size: 11.5px; }
+  .reasm-dbg-side-tabs .tab:last-child { border-right: 0; }
   .reasm-dbg-side > .splitter.v { display: none; }
-  .reasm-dbg-side > .scr-screen-col { width: auto !important; height: min(300px, 55%); flex: none; min-width: 0; border-left: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .reasm-dbg-side > .scr-screen-col { width: auto !important; flex: 1; min-width: 0; min-height: 0; border-left: 1px solid var(--line); }
   .reasm-dbg-side > .scr-debug { width: auto; flex: 1; min-height: 0; }
-  /* (the room is the picture's: what the note says is in Continue's tooltip) */
-  .reasm-dbg-side .c64s-note.c64s-keys { display: none; }
+  .reasm-dbg-side.t-screen > .scr-debug, .reasm-dbg-side.t-regs > .scr-screen-col { display: none; }
+  /* (the head's room is for what the screen is used with: its size and "now" are left out) */
+  .reasm-dbg-side .c64s-head :is(.c64s-size, .c64s-live) { display: none; }
 }
+/* (a C64's picture is never extended: the switch that cannot be used is left out of the debugger's screen) */
+.reasm-dbg-side .c64s-ext:has(input:disabled) { display: none; }
 /* the debugger's live code over the listing: the machine's memory around the PC, where the listing has nothing */
 /* (it has most of the listing's column while it shows: the listing has nothing of where the run is) */
 /* the live code has the listing's whole place (over it), or with the listing picked only its head is left, over the listing */

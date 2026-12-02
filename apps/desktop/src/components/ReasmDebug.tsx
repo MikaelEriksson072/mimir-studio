@@ -53,7 +53,12 @@ const readKind = (): ReasmMachineKind => (store.get<string | null>(KIND_KEY, nul
 /** What changes as the program runs on: the whole C64's picture (`n` tells one from the next) and a count of the parts
  *  run. Kept apart from the window's own state, so that a run draws only the panel and the screen beside the listing
  *  each frame, not the window. */
-const useRun = create<{ pic: { p: VicScreen; n: number } | null; tick: number }>(() => ({ pic: null, tick: 0 }));
+const useRun = create<{ pic: { p: VicScreen; n: number } | null; tick: number; side: SideTab }>(() => ({ pic: null, tick: 0, side: 'regs' }));
+/** which of the two a row too narrow for both shows beside the listing: the panel (the registers, the stack, the next
+ *  instructions) or the C64's screen. A run in the C64's own time shows the screen, a stop the panel; a click on a tab
+ *  picks the other until the next of them. */
+type SideTab = 'regs' | 'screen';
+const showSide = (side: SideTab) => useRun.setState({ side });
 const ticked = () => useRun.setState(s => ({ tick: s.tick + 1 }));
 
 /** instructions run before the window draws again (Continue, Over, Out and Loop go on in parts) */
@@ -353,6 +358,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
       try { m = reasmMachine(p, runScreenSize()); } catch (e) { toast(errorText(e), 'err'); return; }
     }
     const d: Debugging = { m, p, prev: null, watched: null, hits: new Map(), has, copies: new Map() };
+    showSide('regs');
     setSeen(null);
     setDbg(d); dbgRef.current = d;
     stopped(d);
@@ -379,9 +385,10 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     if (!keepPrev) before(d);
     left();
     pauseReq.current = false; busyRef.current = true; setBusy(true);
-    const done = () => { busyRef.current = false; setBusy(false); setEntered(enteredRef.current); stopped(d); };
     const c64m = d.m instanceof AsmC64 ? d.m : null;
+    const done = () => { busyRef.current = false; setBusy(false); setEntered(enteredRef.current); if (c64m && inTime) showSide('regs'); stopped(d); };
     if (c64m && inTime) {
+      showSide('screen');
       let last = performance.now();
       const frame = (t: number) => {
         if (dbgRef.current !== d) return;
@@ -608,15 +615,15 @@ export function ReasmDebugBar({ g, onToCursor, findings, onFindings }: { g: Reas
       {lit > 0 && <span key={lit} className="reasm-dbg-lit" aria-hidden="true" />}
       <div className="scr-dbg-tools">
         {g.busy
-          ? <button className="btn small" onClick={g.pause} title="Stop where it is now, and go on debugging from there">Pause</button>
-          : <button className="btn small primary" onClick={g.cont} title={whole ? 'Go on in the C64\'s own time, the screen beside the listing live, to the next breakpoint or until Pause (Ctrl+Enter). Click the screen and type to use the C64\'s keyboard: Esc is RUN/STOP, Alt is C=, Tab is CTRL' : 'Go on to the end of the run, or to the next breakpoint (Ctrl+Enter)'}><Icon name="play" size={13} />Continue<kbd>Ctrl+Enter</kbd></button>}
-        <button className="btn small" disabled={g.busy} onClick={g.step} title="Run the next instruction, into a JSR (F8)">Step<kbd>F8</kbd></button>
-        <button className="btn small" disabled={g.busy} onClick={g.over} title="Run the next instruction; a JSR runs until it returns (F6)">Over<kbd>F6</kbd></button>
-        <button className="btn small" disabled={g.busy} onClick={g.out} title="Run until the routine it is in returns (Shift+F6)">Out<kbd>Shift+F6</kbd></button>
-        <button className="btn small" disabled={g.busy} onClick={g.loop} title="Run the loop it is in to its end: on until it leaves the loop (from the branch or JMP after it that goes back to it or before it, the innermost); the routines the loop calls and interrupts run as they are, a breakpoint stops it, Pause too (Ctrl+F6)">Loop<kbd>Ctrl+F6</kbd></button>
-        <button className="btn small" disabled={g.busy} onClick={onToCursor} title="Run on to the instruction the listing's cursor is on, without a breakpoint; a breakpoint or a stop on access before it stops the run there (Alt+F8)">To cursor<kbd>Alt+F8</kbd></button>
-        {g.canFreeze && <button className="btn small" onClick={g.freeze} title="Press the cartridge's freeze button: the CPU takes its NMI after the instruction it is in, and the cartridge has the machine from there (its freezer's menu, with Continue). Stopped, the next Step goes into the cartridge's NMI routine">Freeze</button>}
-        <button className="btn small" onClick={() => g.stop()} title="Stop debugging where it is (Ctrl+Shift+F5)"><Icon name="x" size={13} />Stop</button>
+          ? <button className="btn small" onClick={g.pause} title="Stop where it is now, and go on debugging from there"><Icon name="pause" size={13} /><span className="lbl">Pause</span></button>
+          : <button className="btn small primary" onClick={g.cont} title={whole ? 'Go on in the C64\'s own time, the screen beside the listing live, to the next breakpoint or until Pause (Ctrl+Enter). Click the screen and type to use the C64\'s keyboard: Esc is RUN/STOP, Alt is C=, Tab is CTRL' : 'Go on to the end of the run, or to the next breakpoint (Ctrl+Enter)'}><Icon name="play" size={13} /><span className="lbl">Continue</span><kbd>Ctrl+Enter</kbd></button>}
+        <button className="btn small" disabled={g.busy} onClick={g.step} title="Run the next instruction, into a JSR (F8)"><Icon name="stepin" size={13} /><span className="lbl">Step</span><kbd>F8</kbd></button>
+        <button className="btn small" disabled={g.busy} onClick={g.over} title="Run the next instruction; a JSR runs until it returns (F6)"><Icon name="stepover" size={13} /><span className="lbl">Over</span><kbd>F6</kbd></button>
+        <button className="btn small" disabled={g.busy} onClick={g.out} title="Run until the routine it is in returns (Shift+F6)"><Icon name="stepout" size={13} /><span className="lbl">Out</span><kbd>Shift+F6</kbd></button>
+        <button className="btn small" disabled={g.busy} onClick={g.loop} title="Run the loop it is in to its end: on until it leaves the loop (from the branch or JMP after it that goes back to it or before it, the innermost); the routines the loop calls and interrupts run as they are, a breakpoint stops it, Pause too (Ctrl+F6)"><Icon name="loop" size={13} /><span className="lbl">Loop</span><kbd>Ctrl+F6</kbd></button>
+        <button className="btn small" disabled={g.busy} onClick={onToCursor} title="Run on to the instruction the listing's cursor is on, without a breakpoint; a breakpoint or a stop on access before it stops the run there (Alt+F8)"><Icon name="tocursor" size={13} /><span className="lbl">To cursor</span><kbd>Alt+F8</kbd></button>
+        {g.canFreeze && <button className="btn small" onClick={g.freeze} title="Press the cartridge's freeze button: the CPU takes its NMI after the instruction it is in, and the cartridge has the machine from there (its freezer's menu, with Continue). Stopped, the next Step goes into the cartridge's NMI routine"><Icon name="freeze" size={13} /><span className="lbl">Freeze</span></button>}
+        <button className="btn small" onClick={() => g.stop()} title="Stop debugging where it is (Ctrl+Shift+F5)"><Icon name="x" size={13} /><span className="lbl">Stop</span></button>
       </div>
       <WhereChip g={g} d={d} />
       <span className="reasm-dbg-note muted small" role="note" title={`Debugging in ${how}. ${written}A breakpoint is set on the cursor's instruction with Ctrl+F8 or a right-click; the project can be edited as usual, the run keeps the bytes it started with.`}>
@@ -625,12 +632,8 @@ export function ReasmDebugBar({ g, onToCursor, findings, onFindings }: { g: Reas
       </span>
       <span className="grow" />
       {findings > 0 && <button className="btn small ghost reasm-dbg-found" onClick={onFindings} title="What ran that the listing does not have as code (data that ran, code the program copied elsewhere or made): the Debug run tab lists it, with what can be done about each">{findings} finding{findings === 1 ? '' : 's'}</button>}
-      {whole && <select className="reasm-dbg-joy" aria-label="Keys on the C64 screen" value={g.joy} onChange={e => g.setJoy(Number(e.target.value) as ReasmJoy)}
-        title="What the PC's keys are when the C64's screen has the focus: its keyboard, or with a joystick the arrow keys (or 8 2 4 6 on the number pad) its directions and Right Ctrl (or 0 on the number pad) its fire button; the other keys stay the keyboard's. Most games read the joystick in port 2">
-        <option value={0}>Keyboard</option><option value={2}>Joystick 2</option><option value={1}>Joystick 1</option>
-      </select>}
-      <button className={cx('btn small ghost', c64.open && 'on')} aria-pressed={c64.open} onClick={() => setC64({ open: !c64.open })}
-        title={c64.open ? 'Close the C64 screen beside the listing' : 'Open the C64 screen beside the listing: what the program shows while it is debugged'}><Icon name="screen" size={13} />C64 screen</button>
+      <button className={cx('btn small ghost reasm-dbg-screen', c64.open && 'on')} aria-pressed={c64.open} onClick={() => { if (!c64.open) showSide('screen'); setC64({ open: !c64.open }); }}
+        title={c64.open ? 'Close the C64 screen beside the listing' : `Open the C64 screen beside the listing: what the program shows while it is debugged${whole ? '; what the PC\'s keys are on it (its keyboard, or a joystick) is picked in its head' : ''}`}><Icon name="screen" size={13} /><span className="lbl">C64 screen</span></button>
     </div>
   );
 }
@@ -729,8 +732,9 @@ function PokeForm({ g }: { g: ReasmDebugger }) {
 
 /** Beside the listing while the program is debugged: where the run is, the registers, the flags, the watches, the stack
  *  and the next instructions; and the C64's screen (the whole C64's picture as its VIC draws it, the keys typed on it
- *  going to its keyboard); in a row too narrow for the three, the screen is over the panel. `rowWidth`: the width the
- *  listing and these share. */
+ *  going to its keyboard, or with a joystick picked in its head to the joystick). In a row too narrow for the three
+ *  the panel and the screen are tabs (Registers | C64 screen), one of them at a time: a run in the C64's own time shows
+ *  the screen, its stop the panel (useRun's `side`). `rowWidth`: the width the listing and these share. */
 export function ReasmDebugSide({ g, names: plain, rowWidth }: { g: ReasmDebugger; names: ReadonlyMap<Addr, string>; rowWidth: () => number }) {
   const { c64, setC64 } = useScripts();
   // the panel's sections fold, and which are closed is kept (Change memory is, until it is opened)
@@ -742,9 +746,18 @@ export function ReasmDebugSide({ g, names: plain, rowWidth }: { g: ReasmDebugger
   // (drawn again as the run goes on: its picture, and the count of its parts)
   const pic = useRun(s => s.pic);
   useRun(s => s.tick);
+  const side = useRun(s => s.side);
   const d = g.d;
   if (!d) return null;
   const { nameOf, addrText, labels, toast, watches, accessStops } = g.host;
+  // the tabs' keys: the arrows go to the other tab, as in a row of tabs
+  const tabKey = (e: React.KeyboardEvent) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    e.preventDefault(); e.stopPropagation();
+    showSide(side === 'regs' ? 'screen' : 'regs');
+    const tabs = e.currentTarget.parentElement?.querySelectorAll<HTMLElement>('[role="tab"]');
+    tabs?.[side === 'regs' ? 1 : 0]?.focus();
+  };
   // (`pc`: where the listing has the instruction, a bank address in a cartridge's bank; `cpc`: the CPU's own PC)
   const place = g.place, m = d.m, cpc = m.cpu.pc, pc = place ? place.addr : placeOf(m, g.host.has), own = !!place && (place.kind === 'listing' || place.kind === 'copy');
   const cart = m instanceof AsmC64 ? m.cart : null;
@@ -769,7 +782,13 @@ export function ReasmDebugSide({ g, names: plain, rowWidth }: { g: ReasmDebugger
   const noteOf = ent ? `Stopped where the run jumped into code the program wrote: ${named(ent.at)}, from ${named(ent.from)}` : null;
   const note = noteOf ?? (cond && !condHolds ? `At the breakpoint on ${addrText(pc)}, which does not stop the run now: its condition (${condText(cond)}) does not hold` : null) ?? (acc && hit ? `Stopped before it ${acc.how === 'read' ? 'reads' : acc.how === 'write' ? 'writes' : 'reads and writes'} ${named(acc.addr)}: ${spanText(hit)} stops the run when it is ${hit.on === 'access' ? 'read or written' : 'written'}` : null);
   return (
-    <div className="reasm-dbg-side">
+    <div className={cx('reasm-dbg-side', c64.open && `t-${side}`)}>
+      {c64.open && <div className="tabs small reasm-dbg-side-tabs" role="tablist" aria-label="Beside the listing">
+        <button role="tab" aria-selected={side === 'regs'} tabIndex={side === 'regs' ? 0 : -1} className={cx('tab', side === 'regs' && 'on')} onClick={() => showSide('regs')} onKeyDown={tabKey}
+          title="The registers, the flags, the watches, the stack and the next instructions. A stop of a run in the C64's own time shows them">Registers</button>
+        <button role="tab" aria-selected={side === 'screen'} tabIndex={side === 'screen' ? 0 : -1} className={cx('tab', side === 'screen' && 'on')} onClick={() => showSide('screen')} onKeyDown={tabKey}
+          title="The C64's screen: what the program shows. Continue in the whole C64 shows it while the program runs">C64 screen</button>
+      </div>}
       <DebugFoldsCtx.Provider value={folds}>
       <DebugPanel dense m={m} prev={d.prev} names={names} busy={g.busy} atBp={g.atBp && condHolds ? `the instruction at ${addrText(pc)}${cond ? ` (${condText(cond)})` : ''}` : null} where={where} note={note} more={<>{ent && wrote && <div className="reasm-dbg-entered" role="group" aria-label="Code the program wrote">
           <p className="small">The run wrote <b className="mono">{spanText(wrote)}</b> ({(wrote.end - wrote.start).toLocaleString('en-US')} bytes) around it. As a file it is re-assembled like any program, its start where the run jumped to. Debugging ends.</p>
@@ -785,6 +804,10 @@ export function ReasmDebugSide({ g, names: plain, rowWidth }: { g: ReasmDebugger
         <div className="scr-screen-col" style={{ width: c64.width }}>
           <ScriptScreenPanel screen={m instanceof AsmC64 ? m.text() : m.screen.state()} live extended={c64.extended} zoom={c64.zoom} mag={c64.mag} size={c64.size}
             picture={m instanceof AsmC64 ? pic?.p ?? null : null} frame={pic?.n ?? 0}
+            tools={m instanceof AsmC64 ? <select className="reasm-dbg-joy" aria-label="Keys on the C64 screen" value={g.joy} onChange={e => g.setJoy(Number(e.target.value) as ReasmJoy)}
+              title="What the PC's keys are when the C64's screen has the focus: its keyboard, or with a joystick the arrow keys (or 8 2 4 6 on the number pad) its directions and Right Ctrl (or 0 on the number pad) its fire button; the other keys stay the keyboard's. Most games read the joystick in port 2">
+              <option value={0}>Keyboard</option><option value={2}>Joystick 2</option><option value={1}>Joystick 1</option>
+            </select> : null}
             keys={m instanceof AsmC64 ? { onKey: g.c64Keys, onBlur: g.c64Release, hint: g.busy ? `Click the screen and type: the keys go to the C64's keyboard (Esc is RUN/STOP, Alt is C=, Tab is CTRL).${g.joy ? ` The arrow keys are the joystick in port ${g.joy}, Right Ctrl its fire button.` : ''}` : `Stopped on raster line ${m.m.vic.line}, cycle ${m.m.vic.lineCycle}: the picture down to that line is this frame's, below it the VIC's registers as they are now. Continue (Ctrl+Enter) runs the C64; click the screen and type for its keyboard.` } : null}
             onExtended={v => setC64({ extended: v })} onZoom={z => setC64({ zoom: z })} onMag={x => setC64({ mag: x })} onSize={sz => setC64({ size: sz })}
             onCopy={t => void navigator.clipboard.writeText(t).then(() => toast('Copied the screen\'s text', 'ok'))} onClose={() => setC64({ open: false })} />

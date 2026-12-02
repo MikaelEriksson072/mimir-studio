@@ -6,7 +6,7 @@ import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import { expect, repoDir, test } from './fixtures';
-import { fromFileMenu, fromSubmenu, goTo, listing, stubDialogs, toast, waitForListing } from './helpers';
+import { fromFileMenu, fromSubmenu, goTo, listing, statusBar, stubDialogs, toast, waitForListing } from './helpers';
 
 /** a screenshot for a person looking at the work (MIMIR_E2E_SHOTS: the folder they go in) */
 const shot = async (page: Page, name: string) => { if (process.env.MIMIR_E2E_SHOTS) await page.screenshot({ path: join(process.env.MIMIR_E2E_SHOTS, `${name}.png`) }); };
@@ -160,11 +160,36 @@ test('the re-assembler\'s debugger: the program stepped in Mimir\'s 6510 beside 
     await shot(page, 'reasm-2-breakpoint');
     // while it debugs, F8 steps and Ctrl+F8 is the breakpoint's key
     await page.keyboard.press('Control+F8');
-    await expect(toast(page, 'Breakpoint $0816 removed')).toBeVisible();
+    // (what is said while it debugs is a line of the status bar, not a box over the debugger's panel)
+    const notice = statusBar(page).locator('.sb-notice');
+    await expect(notice).toHaveText('Breakpoint $0816 removed');
+    await expect(notice).toHaveAttribute('title', /^Breakpoint \$0816 removed\n\nSaid here while the program is debugged/);
+    await expect(page.locator('.toasts .toast')).toHaveCount(0);
+    await shot(page, 'reasm-2b-notice');
     await page.keyboard.press('F8');
     await expect(pcAdr(page)).toHaveText('0818');
+    // a narrow row of buttons: each is its icon, with its name still its own; a wide one has the keys too
+    const step = bar.getByRole('button', { name: /^Step/ }), width = async (l: Locator) => (await l.boundingBox())?.width ?? 0;
+    await expect(step.locator('.lbl')).toBeVisible();
+    expect(await width(step)).toBeGreaterThan(40);
+    await expect(step.locator('kbd')).toBeHidden();
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1180, 920));
+    await expect.poll(() => width(step)).toBeLessThanOrEqual(30);
+    await expect(bar.getByRole('button', { name: /^(Continue|Step|Over|Out|Loop|To cursor|Stop)$/ })).toHaveCount(7);
+    await expect(bar.getByRole('group', { name: 'Where the run is' })).toHaveText(/LISTING\s*\$0818/);
+    expect(await bar.evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
+    await shot(page, 'reasm-2c-narrow-bar');
+    await step.click();
+    await expect(pcAdr(page)).toHaveText('081b');
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1920, 920));
+    await expect(step.locator('kbd')).toBeVisible();
+    await expect(step.locator('kbd')).toHaveText('F8');
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1480, 920));
+    await expect(step.locator('kbd')).toBeHidden();
     await page.keyboard.press('Control+Shift+F5');
-    await expect(toast(page, 'Debugging stopped')).toBeVisible();
+    // (the debugger gone, a notice is a box in the corner again)
+    await expect(page.locator('.toasts .toast', { hasText: 'Debugging stopped' })).toBeVisible();
+    await expect(notice).toHaveCount(0);
     await expect(panel).toBeHidden();
   });
 
@@ -410,14 +435,46 @@ test('the re-assembler\'s debugger: the program stepped in Mimir\'s 6510 beside 
     await page.keyboard.press('Control+F5');
     await expect(bar).toContainText('the whole C64: RUN typed at READY', { timeout: 30_000 });
     await expect(pcAdr(page)).toHaveText('080d');
+    // the row is too narrow for the panel and the screen beside the listing: they are tabs, the panel first
+    const tabs = page.getByRole('tablist', { name: 'Beside the listing' });
+    const regsTab = tabs.getByRole('tab', { name: 'Registers' }), screenTab = tabs.getByRole('tab', { name: 'C64 screen' });
     const screen = page.getByRole('region', { name: 'C64 screen' });
+    await expect(regsTab).toHaveAttribute('aria-selected', 'true');
+    await expect(panel).toBeVisible();
+    await expect(screen).toBeHidden();
+    await screenTab.click();
+    await expect(screenTab).toHaveAttribute('aria-selected', 'true');
+    await expect(panel).toBeHidden();
     await expect(screen.getByRole('img')).toBeVisible();
     await expect(page.getByLabel('Text on the C64 screen')).toContainText('READY.');
+    // (what the PC's keys are on it is picked in its head, all of which is in view)
+    await expect(screen.getByLabel('Keys on the C64 screen')).toBeVisible();
+    await expect(screen.getByRole('button', { name: 'Close the C64 screen' })).toBeVisible();
+    expect(await screen.locator('.c64s-head').evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
+    await shot(page, 'reasm-3a-screen-tab');
+    // the arrow keys go from one tab to the other
+    await page.keyboard.press('ArrowLeft');
+    await expect(regsTab).toBeFocused();
+    await expect(panel).toBeVisible();
+    await page.keyboard.press('ArrowRight');
+    await expect(screenTab).toBeFocused();
+    await expect(screen).toBeVisible();
+    // a window wide enough has the two beside each other, and no tabs
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1920, 920));
+    await expect(tabs).toBeHidden();
+    await expect(panel).toBeVisible();
+    await expect(screen).toBeVisible();
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1480, 920));
+    await expect(tabs).toBeVisible();
+    await expect(panel).toBeHidden();
     // on to the JSR into the KERNAL, and into it: no line of the listing, the JSR's is marked
     await goTo(page, '0818');
     await page.keyboard.press('Control+F8');
     await page.getByRole('button', { name: /^Continue/ }).click();
     await expect(panel).toContainText('Stopped at the breakpoint on the instruction at $0818', { timeout: 15_000 });
+    // (a run in the C64's own time that stops shows the panel)
+    await expect(regsTab).toHaveAttribute('aria-selected', 'true');
+    await expect(panel).toBeVisible();
     await page.keyboard.press('Control+F8');
     await page.getByRole('button', { name: /^Step/ }).click();
     await expect(status).toContainText(/^At CHROUT \(\$ffd2\) in the KERNAL, inside the JSR at .*\$0818/);
@@ -431,9 +488,14 @@ test('the re-assembler\'s debugger: the program stepped in Mimir\'s 6510 beside 
     await expect(page.getByLabel('Text on the C64 screen')).toContainText('A');
     // on: back in BASIC, which says READY again; Pause, then Stop
     await page.getByRole('button', { name: /^Continue/ }).click();
+    // (running in the C64's own time, its screen is what is shown; stopped, the panel again)
+    await expect(screenTab).toHaveAttribute('aria-selected', 'true');
+    await expect(screen.getByRole('img')).toBeVisible();
     await expect.poll(async () => ((await page.getByLabel('Text on the C64 screen').textContent()) ?? '').split('READY.').length - 1, { timeout: 15_000 }).toBe(2);
     await page.getByRole('button', { name: 'Pause' }).click();
     await expect(page.getByRole('button', { name: /^Continue/ })).toBeVisible();
+    await expect(regsTab).toHaveAttribute('aria-selected', 'true');
+    await expect(panel).toBeVisible();
     // Raster time: at READY the KERNAL's own interrupt comes every frame, with no code of the program in it
     await page.getByRole('tab', { name: /^Debugger/ }).click();
     await page.getByRole('tab', { name: /^Raster time/ }).click();
@@ -467,6 +529,7 @@ test('the re-assembler\'s debugger goes on from a VICE snapshot: the whole C64 a
   await expect(pcAdr(page)).toHaveText('08c7');
   await expect(panel.getByRole('table', { name: 'Registers' })).toContainText('$08c7');
   // nothing was typed: the screen is the demo's, not READY's
+  await page.getByRole('tab', { name: 'C64 screen', exact: true }).click();
   await expect(page.getByRole('region', { name: 'C64 screen' }).getByRole('img')).toBeVisible();
   await expect(page.getByLabel('Text on the C64 screen')).not.toContainText('READY.');
   await page.keyboard.press('F8');
@@ -475,6 +538,9 @@ test('the re-assembler\'s debugger goes on from a VICE snapshot: the whole C64 a
   // on in the C64's own time: its raster interrupts go on; Pause stops it somewhere, Stop ends it
   await page.getByRole('button', { name: /^Continue/ }).click();
   await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
+  // (the screen is shown while it runs; the panel's tab has the count of what ran)
+  await expect(panel).toBeHidden();
+  await page.getByRole('tab', { name: 'Registers', exact: true }).click();
   await expect(panel.locator('.dbg-count')).toContainText(/\d{2},\d{3} instructions/, { timeout: 15_000 });
   await page.getByRole('button', { name: 'Pause' }).click();
   await expect(page.getByRole('button', { name: /^Continue/ })).toBeVisible();
@@ -629,7 +695,12 @@ test('a joystick and a tape in the debugger\'s whole C64: the arrow keys and Rig
   const watch = panel.getByRole('table', { name: 'Watch' }).locator('tr', { hasText: '$0819' });
 
   await test.step('Joystick 2: the keys held are the switches the program reads at $dc00', async () => {
-    const keys = bar.getByLabel('Keys on the C64 screen');
+    // (what the PC's keys are is picked in the head of the C64's screen; a window wide enough for the panel and the
+    // screen beside each other, so that the watch is read while the keys are held on the screen)
+    await expect(bar.getByLabel('Keys on the C64 screen')).toHaveCount(0);
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1920, 920));
+    await expect(page.getByRole('tablist', { name: 'Beside the listing' })).toBeHidden();
+    const keys = page.getByRole('region', { name: 'C64 screen' }).getByLabel('Keys on the C64 screen');
     await expect(keys).toHaveValue('0');
     await keys.selectOption('2');
     await page.getByRole('button', { name: /^Continue/ }).click();
@@ -654,6 +725,7 @@ test('a joystick and a tape in the debugger\'s whole C64: the arrow keys and Rig
     await page.getByRole('button', { name: 'Pause' }).click();
     await bar.getByRole('button', { name: 'Stop' }).click();
     await expect(panel).toBeHidden();
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1480, 920));
   });
 
   await test.step('a tape inserted is in the datasette, PLAY down, when the next Debug starts', async () => {

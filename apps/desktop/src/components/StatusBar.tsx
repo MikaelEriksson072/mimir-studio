@@ -3,9 +3,9 @@
  * Analysis log, the messages their tab, the round-trip Verify and the assembler the toolchain settings. */
 import type { ReactNode } from 'react';
 import { ALL_PORTS, describePorts, h4, kindInfo, portName, portsOf, type Addr, type AnalysisResult, type Block } from '@mimir/core';
-import { Icon } from '../lib/icons';
+import { Icon, LVL_ICON } from '../lib/icons';
 import { cx, fmtBytes } from '../lib/util';
-import type { Sel } from '../lib/types';
+import type { Sel, ToastKind } from '../lib/types';
 import { useAssembler } from '../lib/assembler';
 
 /** what the status bar's items do when clicked */
@@ -29,6 +29,9 @@ interface StatusBarProps {
   shown?: Addr | null;
   /** the toasts of this run (the Messages tab), and the errors among them */
   messages: { count: number; errors: number };
+  /** a notice shown here in place of a box in the window's corner (the re-assembler's debugger is on: the box would
+   *  be over its panel); `id` tells one from the next. Null: none now */
+  notice?: { id: string; msg: string; kind: ToastKind } | null;
   actions: StatusActions;
 }
 
@@ -36,7 +39,7 @@ interface StatusBarProps {
 const Item = ({ onClick, title, className, children }: { onClick: () => void; title: string; className?: string; children: ReactNode }) =>
   <button type="button" className={cx('sb-item sb-btn', className)} title={title} onClick={onClick}>{children}</button>;
 
-export function StatusBar({ A, fileCount, cursor, curLabel, blk, sel, renderMs, busy, deepBusy, verify, cycles, bank, shown, messages, actions, asm }: StatusBarProps) {
+export function StatusBar({ A, fileCount, cursor, curLabel, blk, sel, renderMs, busy, deepBusy, verify, cycles, bank, shown, messages, notice = null, actions, asm }: StatusBarProps) {
   // the project's assembler (spec 11.8; an Assembler project's own, 10.7)
   const own = useAssembler() === '64tass', tass = asm ? asm === '64tass' : own;
   // the memory configuration the instruction at the cursor runs with
@@ -49,6 +52,9 @@ export function StatusBar({ A, fileCount, cursor, curLabel, blk, sel, renderMs, 
       {port > 0 && <span className="sb-item mono hide-narrow" title={`Memory configuration here: ${describePorts(port, (A.spaces?.find(s => cursor != null && s.space === Math.floor(cursor / 0x10000))?.cart) ?? A.mcfg?.cart)}`}>$01 {port === ALL_PORTS ? '?' : portsOf(port).map(portName).join('/')}</span>}
       {sel && sel.multi && <span className="sb-item mono hide-narrow">sel ${h4(sel.start)}–${h4(sel.end - 1)} ({sel.end - sel.start} B)</span>}
       {cycles != null && <span className="sb-item mono" title="Cycles of the selection (or the code block at the cursor) on the path in the Cycles section">{cycles} cycles</span>}
+      <span className="sb-notice-wrap" role="status">{notice && <button key={notice.id} type="button" className={cx('sb-item sb-btn sb-notice', `t-${notice.kind}`)} onClick={actions.onMessages}
+        title={`${notice.msg}\n\nSaid here while the program is debugged, where it covers nothing of the debugger. A click shows the messages of this run in the Messages tab`}>
+        <Icon name={LVL_ICON[notice.kind] || 'info'} size={12} /><span className="sb-notice-msg">{notice.msg}</span></button>}</span>
       <span className="grow" />
       {messages.count > 0 && <Item className={cx('hide-narrow', messages.errors > 0 && 'sb-err')} title={`Show the messages of this run (${messages.count}${messages.errors ? `, ${messages.errors} error${messages.errors === 1 ? '' : 's'}` : ''}) in the Messages tab`} onClick={actions.onMessages}>
         <Icon name={messages.errors ? 'err' : 'info'} size={12} />{messages.count}</Item>}
