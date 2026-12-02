@@ -16,6 +16,7 @@ import { Modal } from './Modal';
 import { profileAddrOf, profileLineOf, type Profile, type ProfileSummary, type RasterSummary } from '@mimir/core';
 import { RasterPane } from './AsmRaster';
 import { ProfilePane } from './AsmProfile';
+import { asListed, copiedFrom, liveLines } from '@mimir/core';
 import { accessMask, accessOf, accessStops as stopsAccess, nextAccess, AsmC64, asmC64Text, asmEndText, asmLoopAt, asmLoopLeft, asmMachineMemory, c64Held, c64Key, cartModeName, crtMode, endedWell, FRAME_CYCLES, h2, h4, LINE_CYCLES, PAL_CLOCK, reasmC64, reasmCallSite, reasmDebugProgram, reasmMachine, SPACE,
   type AccessStop, type Addr, type AnalysisResult, type C64Key, type ReasmDebugProgram, type ReasmDebugProject, type Roms, type ScriptMachine, type VicScreen } from '@mimir/core';
 import type { ToastKind } from '../lib/types';
@@ -62,6 +63,36 @@ interface Debugging {
   hits: Map<Addr, number>;
   /** what the whole C64 was given besides the program, in words (the disk in drive 8, the tape in the datasette) */
   has: string[];
+  /** where the files have the bytes that are at an address outside them, when the program copied them there (-1: they
+   *  are no copy), with the bytes the answer was for (`sig`: asked again when they are others) */
+  copies: Map<Addr, { sig: number; from: number }>;
+}
+
+/**
+ * Where a run is shown (spec 13.2c). `at` is the CPU's address, `addr` what the debugger goes by (the breakpoints,
+ * the listing's mark):
+ *  - `listing`: the listing's instruction there (a cartridge's bank: its bank address), still what memory has;
+ *  - `copy`: memory outside the files that holds a copy of the files' bytes (a mover put its code at $0200 and
+ *    jumped to it): `addr` is the instruction it was copied from;
+ *  - `live`: RAM the listing does not have, or no longer has as it is (a part the program loaded, code it unpacked
+ *    or made, also over its own), or has as data: shown as the memory is now, `addr` is the address itself;
+ *  - `rom`: the KERNAL, BASIC, a bank the project does not have.
+ */
+export interface RunPlace { at: Addr; addr: Addr; kind: 'listing' | 'copy' | 'live' | 'rom' }
+
+function whereOf(d: Debugging, has: (a: Addr) => boolean, a?: Addr): RunPlace {
+  const m = d.m, at = (a ?? m.cpu.pc) & 0xffff, listed = placeOf(m, has, at);
+  const ram = !(m instanceof AsmC64) || m.m.map[at >> 8] <= 1, peek = (x: Addr) => m.peek(x);
+  // the listing has it: a cartridge's ROM and a relocated block's place as they are, the files' own bytes while
+  // memory still has them and the listing has an instruction there
+  const { written, ops } = d.p.check;
+  if (has(listed) && (!ram || listed !== at || !written[at] || (!!ops[at] && asListed(d.p.check, peek, at)))) return { at, addr: listed, kind: 'listing' };
+  if (!ram) return { at, addr: listed, kind: 'rom' };
+  const sig = peek(at) | (peek((at + 1) & 0xffff) << 8) | (peek((at + 2) & 0xffff) << 16), was = d.copies.get(at);
+  let from = was && was.sig === sig ? was.from : -2;
+  if (from === -2) { from = copiedFrom(d.p.check, peek, at) ?? -1; d.copies.set(at, { sig, from }); }
+  // (a copy of bytes the listing has as an instruction: else the memory is shown as it is)
+  return from >= 0 && has(from) && ops[from] ? { at, addr: from, kind: 'copy' } : { at, addr: at, kind: 'live' };
 }
 
 /** What a run has shown so far, for its findings (reasmRunFindings): the program it ran, what ran (the machine's own
@@ -105,6 +136,8 @@ export interface ReasmDebugHost {
    *  CPU's address) */
   namesIn: (space: number) => ReadonlyMap<Addr, string>;
   breakpoints: ReadonlySet<Addr>;
+  /** a breakpoint put on (or taken off) an address the listing has no instruction at: the live code's */
+  onBreakpoint: (a: Addr) => void;
   /** the breakpoints' conditions (the project's, by address), the names an expression may use, and the dialog for
    *  the one at `a` asked for */
   breakConds: Readonly<Record<number, BreakCond>>;
@@ -135,9 +168,13 @@ export interface ReasmDebugger {
   on: boolean;
   busy: boolean;
   whole: boolean;
-  /** stopped: the address of the instruction that runs next; `site`: with it outside the program's bytes, the JSR of
-   *  the program whose routine is running (or the instruction an interrupt came before); `atBp`: on a breakpoint */
+  /** stopped: the listing's address of the instruction that runs next (null: the listing does not have it); `site`:
+   *  with it outside the program's bytes, the JSR of the program whose routine is running (or the instruction an
+   *  interrupt came before); `atBp`: on a breakpoint. `place`: where the run is and how it is shown, running or
+   *  stopped; `liveAt`: stopped in memory the listing does not have, the address (the live code shows it) */
   pc: Addr | null;
+  place: RunPlace | null;
+  liveAt: Addr | null;
   site: { at: Addr; by: 'jsr' | 'interrupt' } | null;
   atBp: boolean;
   kind: ReasmMachineKind;
@@ -228,8 +265,9 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   const [live, setLive] = useState<ReasmLive | null>(null);
   const [seen, setSeen] = useState<ReasmSeen | null>(null);
   const memOf = (d: Debugging) => (d.m instanceof AsmC64 ? d.m.m.ram.slice() : asmMachineMemory(d.m));
-  /** where the listing has the machine's PC (or its address `a`) */
-  const at = (m: ScriptMachine | AsmC64, a?: Addr) => placeOf(m, h.current.has, a);
+  /** what the debugger goes by for the machine's PC (or its address `a`): the listing's address of it, the one a copy
+   *  was made from, else the address itself (whereOf) */
+  const at = (m: ScriptMachine | AsmC64, a?: Addr) => { const d = dbgRef.current; return d && d.m === m ? whereOf(d, h.current.has, a).addr : placeOf(m, h.current.has, a); };
   /** what the run has shown as it stands now (each stop, and as it ends) */
   const see = (d: Debugging, mem = memOf(d), running = false) => {
     const cover = d.m.cover; if (!cover) return;
@@ -280,7 +318,8 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     publishLive(d, false);
     setTick(t => t + 1);
     if (d.m instanceof AsmC64) showPic(d.m, true);
-    const pc = at(d.m), place = h.current.has(pc) ? pc : reasmCallSite(d.p, d.m)?.at;
+    // (live code where the listing has bytes of its own, data or what was there before: the listing goes there too)
+    const w = whereOf(d, h.current.has), place = w.kind === 'listing' || w.kind === 'copy' ? w.addr : w.kind === 'live' ? (h.current.has(w.at) ? w.at : null) : reasmCallSite(d.p, d.m)?.at;
     if (place != null) h.current.onPlace(place);
   };
   const start = async (from: Addr | null = null, andGo = false, until: Addr | null = null) => {
@@ -307,7 +346,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     } else {
       try { m = reasmMachine(p, runScreenSize()); } catch (e) { toast(errorText(e), 'err'); return; }
     }
-    const d: Debugging = { m, p, prev: null, watched: null, hits: new Map(), has };
+    const d: Debugging = { m, p, prev: null, watched: null, hits: new Map(), has, copies: new Map() };
     setSeen(null);
     setDbg(d); dbgRef.current = d;
     stopped(d);
@@ -412,7 +451,10 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     setReg('pc', cpu);
   };
   const takeMemory = (add: boolean) => {
-    const d = dbgRef.current, e = enteredRef.current; if (!d || !e || busyRef.current) return;
+    const d = dbgRef.current; if (!d || busyRef.current) return;
+    // (where the run jumped into what it wrote, or where it stands in memory the listing does not have)
+    const here = whereOf(d, h.current.has), e = enteredRef.current ?? (here.kind === 'live' ? { at: here.at } : null);
+    if (!e) return;
     const r = writtenAround(a => d.m.wroteAt(a), e.at); if (!r) return;
     h.current.onTakeMemory({ start: r.start, bytes: memOf(d).slice(r.start, r.end), entry: e.at, port: d.m instanceof AsmC64 ? d.m.peek(1) : null }, add);
   };
@@ -480,10 +522,11 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     return { holds: !c.fn || !!c.fn({ ...condCtx(d.m), pc: a % SPACE }), ...(c.error ? { error: c.error } : {}) };
   };
   const idle = dbg && !busy ? dbg : null;
-  const pc = idle ? placeOf(idle.m, host.has) : null;
-  const site = idle && pc != null && !host.has(pc) ? reasmCallSite(idle.p, idle.m) : null;
+  const place = dbg ? whereOf(dbg, host.has) : null, shown = !!place && (place.kind === 'listing' || place.kind === 'copy');
+  const pc = idle && shown ? place!.addr : null;
+  const site = idle && place?.kind === 'rom' ? reasmCallSite(idle.p, idle.m) : null;
   return {
-    on: !!dbg, busy, whole: dbg?.m instanceof AsmC64, pc, site, atBp: pc != null && host.breakpoints.has(pc), kind, setKind, live, seen, joy, setJoy, stopWritten, setStopWritten, entered, takeMemory,
+    on: !!dbg, busy, whole: dbg?.m instanceof AsmC64, pc, site, place, liveAt: idle && place?.kind === 'live' ? place.at : null, atBp: !!idle && !!place && host.breakpoints.has(place.addr), kind, setKind, live, seen, joy, setJoy, stopWritten, setStopWritten, entered, takeMemory,
     start, runTo, setReg, setPcAt, poke, condNow, resetProfile, step, over, out, loop, cont, pause, stop, d: dbg, host, c64Keys, c64Release,
     canFreeze: dbg?.m instanceof AsmC64 && dbg.m.canFreeze, freeze,
   };
@@ -633,13 +676,14 @@ export function ReasmDebugSide({ g, names: plain, rowWidth }: { g: ReasmDebugger
   if (!d) return null;
   const { nameOf, addrText, labels, toast, watches, accessStops } = g.host;
   // (`pc`: where the listing has the instruction, a bank address in a cartridge's bank; `cpc`: the CPU's own PC)
-  const m = d.m, cpc = m.cpu.pc, pc = placeOf(m, g.host.has), own = g.host.has(pc);
+  const place = g.place, m = d.m, cpc = m.cpu.pc, pc = place ? place.addr : placeOf(m, g.host.has), own = !!place && (place.kind === 'listing' || place.kind === 'copy');
   const cart = m instanceof AsmC64 ? m.cart : null;
   // a cartridge: the names of the bank it shows (the banks share addresses)
   const names = cart && m instanceof AsmC64 ? g.host.namesIn(m.space) : plain;
   const named = (a: Addr) => { const n = nameOf(a); return n.startsWith('$') ? n : `${n} (${addrText(a)})`; };
   const out = cart && cpc >= 0x8000 && pc >= SPACE && !own ? 'a bank of the cartridge the project does not have' : outside(cpc);
-  const at = own ? named(pc)
+  const at = own ? (place!.kind === 'copy' ? `At $${h4(cpc)}, in a copy the program made of ${named(pc)}: the listing marks the instruction it was copied from` : named(pc))
+    : place?.kind === 'live' ? `At ${names.get(cpc) ? `${names.get(cpc)} ($${h4(cpc)})` : `$${h4(cpc)}`}, in memory the listing does not have${m.wroteAt(cpc) ? ': the program put it there (loaded, unpacked or made)' : ''}. The live code over the listing shows it`
     : g.site ? `At ${names.get(cpc) ? `${names.get(cpc)} ($${h4(cpc)})` : `$${h4(cpc)}`} in ${out}, ${g.site.by === 'jsr' ? `inside the JSR at ${named(g.site.at)}` : `in an interrupt that came before ${named(g.site.at)}`}`
     : `At ${names.get(cpc) ? `${names.get(cpc)} ($${h4(cpc)})` : `$${h4(cpc)}`}, in ${out}`;
   // (what the cartridge shows now: its bank, and the memory map its EXROM and GAME lines give)
@@ -675,6 +719,53 @@ export function ReasmDebugSide({ g, names: plain, rowWidth }: { g: ReasmDebugger
         </div>
       </>}
     </div>
+  );
+}
+
+/** how far before and after the PC the live code reads memory */
+const LIVE_BEFORE = 0x60, LIVE_AFTER = 0x200;
+
+/**
+ * The live code (spec 13.2c): over the listing while the run stands in memory the listing does not have, or no longer
+ * has as it is: a part the program loaded from its disk, code it unpacked or made. The machine's memory around the PC
+ * read as code (liveLines: made to agree with the instructions that ran), the line that runs next marked. A click in
+ * the margin puts a breakpoint on the address (kept with the project's), a double click runs on to the line. What the
+ * run wrote around it can be made a file: of this project, or a project of its own (debugging ends).
+ */
+export function ReasmLiveCode({ g, names, onMemory }: { g: ReasmDebugger; names: ReadonlyMap<Addr, string>; onMemory: (a: Addr) => void }) {
+  useRun(s => s.tick);
+  const at = g.liveAt, d = g.d;
+  const row = useRef<HTMLTableRowElement | null>(null);
+  useEffect(() => { row.current?.scrollIntoView({ block: 'center' }); }, [at, d]);
+  if (!d || at == null) return null;
+  const m = d.m, { breakpoints, onBreakpoint } = g.host;
+  const lines = liveLines(a => m.peek(a), m.cover, at, at - LIVE_BEFORE, at + LIVE_AFTER, names);
+  const wrote = writtenAround(a => m.wroteAt(a), at);
+  return (
+    <section className="reasm-live" aria-label="Live code">
+      <div className="reasm-live-head">
+        <span className="small" title="The run stands in memory the listing does not have, or no longer has as it is: a part the program loaded, code it unpacked, copied or made. The lines below are the machine's memory as it is now, read as code from the instructions that ran"><Icon name="info" size={13} /> Live code at <b className="mono">${h4(at)}</b>, not in the listing{wrote ? <>: the program put <b className="mono">{spanText(wrote)}</b> there ({(wrote.end - wrote.start).toLocaleString('en-US')} bytes)</> : null}</span>
+        <span className="grow" />
+        <button className="btn small ghost" onClick={() => onMemory(at)} title="Show this address in Memory, which has the machine's memory while the program is debugged">Show in Memory</button>
+        {wrote && <button className="btn small" onClick={() => g.takeMemory(true)} title="The memory the run wrote around here as a file of this project, beside the files it has: the analysis reads the code from where the run stands. Debugging ends">Add to this project</button>}
+        {wrote && <button className="btn small" onClick={() => g.takeMemory(false)} title="The memory the run wrote around here as a program of its own, in a project of its own, its start where the run stands. Debugging ends">Open as a new project</button>}
+      </div>
+      <div className="reasm-live-code">
+        <table aria-label="The machine's memory as code"><tbody>
+          {lines.map(l => {
+            const bp = breakpoints.has(l.a);
+            return (
+              <tr key={l.a} ref={l.a === at ? row : undefined} className={cx('live-row', l.a === at && 'at-pc', l.a === at && bp && 'at-pc-bp', l.data && 'data', l.ran && 'ran')}
+                onDoubleClick={() => { if (!l.data && l.a !== at) g.runTo(l.a); }} title={l.data ? undefined : l.a === at ? 'This instruction runs next' : 'Double-click: run on to this instruction'}>
+                <td className="live-bp">{!l.data && <button className={cx('live-bp-btn', bp && 'on')} aria-pressed={bp} aria-label={`Breakpoint at $${h4(l.a)}`} title={bp ? 'Remove the breakpoint' : 'Set a breakpoint here: the run stops when it gets to this address'} onClick={() => onBreakpoint(l.a)} />}</td>
+                <td className="live-adr">{h4(l.a)}</td>
+                <td className="live-bytes">{l.bytes.map(b => h2(b)).join(' ')}</td>
+                <td className={cx('live-text', l.ill && 'ill')}>{l.text}{names.get(l.a) ? <span className="dim"> · {names.get(l.a)}</span> : null}</td>
+              </tr>);
+          })}
+        </tbody></table>
+      </div>
+    </section>
   );
 }
 

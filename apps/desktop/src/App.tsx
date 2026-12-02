@@ -66,7 +66,7 @@ import { StatusBar } from './components/StatusBar';
 import { Sidebar, tapeOpens } from './components/Sidebar';
 import { Listing, type ListingFind, type ScriptMark, type XrefBox } from './components/Listing';
 import { sourceLineOf, type SourceDebugKey } from './lib/sourcedebug';
-import { BreakCondModal, ReasmDebugBar, ReasmDebugSide, ReasmDebugTabs, useReasmDebug, type ReasmDebugTab } from './components/ReasmDebug';
+import { BreakCondModal, ReasmDebugBar, ReasmDebugSide, ReasmDebugTabs, ReasmLiveCode, useReasmDebug, type ReasmDebugTab } from './components/ReasmDebug';
 import { initValue } from './lib/scriptinit';
 import { FindBar } from './components/FindBar';
 import { Inspector } from './components/Inspector';
@@ -2061,6 +2061,16 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     });
     toast(on ? `Breakpoint $${h4(at)} removed` : `Breakpoint at $${h4(at)}: Mimir's Debug (Ctrl+F5) stops there, and ${debuggerName} when Shift+F5 starts it`, 'ok');
   };
+  /** a breakpoint on an address the listing has no instruction at: the debugger's live code (a part the program
+   *  loaded, code it made), by the address alone */
+  const toggleLiveBreakpoint = (at: Addr) => {
+    const on = !!project.breakpoints?.includes(at);
+    update(`${on ? 'Remove' : 'Set'} breakpoint $${h4(at)}`, d => {
+      const rest = (d.breakpoints ?? []).filter(x => x !== at), next = on ? rest : [...rest, at].sort((x, y) => x - y); d.breakpoints = next.length ? next : undefined;
+      if (on && d.breakConds?.[at]) { const { [at]: _, ...others } = d.breakConds; d.breakConds = Object.keys(others).length ? others : undefined; }
+    });
+    toast(on ? `Breakpoint $${h4(at)} removed` : `Breakpoint at $${h4(at)}, in memory the listing does not have: Mimir's Debug stops when the run gets there`, 'ok');
+  };
   /** the address `a` is put on the debugger's watch list, or taken off it */
   const toggleWatch = (a: Addr) => {
     const on = !!project.watches?.includes(a);
@@ -2128,7 +2138,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   /** an address of the listing as the debugger's rows show it: a cartridge's bank with it where there are several */
   const dbgAddr = (a: Addr) => (A.spaces && a >= 0 && a < A.owner.length && A.owner[a] >= 0 ? bankText(a) : `$${h4(a)}`);
   const reasmDbg = useReasmDebug({
-    A, project, labels: dbgLabels, addrText: dbgAddr, namesIn: dbgNamesIn, nameOf: a => linkName(R, A, a).name, breakpoints: breakpointSet, breakConds: project.breakConds ?? NO_CONDS, names: scriptsNames, onBreakCond: openBreakCond, watches: project.watches ?? NO_WATCHES, accessStops: project.accessStops ?? NO_STOPS, onAccessStop: switchAccessStop, valueOf: t => initValue(t, scriptsNames), disk: disk?.bytes ?? null, toast,
+    A, project, labels: dbgLabels, addrText: dbgAddr, namesIn: dbgNamesIn, nameOf: a => linkName(R, A, a).name, breakpoints: breakpointSet, onBreakpoint: toggleLiveBreakpoint, breakConds: project.breakConds ?? NO_CONDS, names: scriptsNames, onBreakCond: openBreakCond, watches: project.watches ?? NO_WATCHES, accessStops: project.accessStops ?? NO_STOPS, onAccessStop: switchAccessStop, valueOf: t => initValue(t, scriptsNames), disk: disk?.bytes ?? null, toast,
     // the tape mounted (a .tap, not a T64, which has no pulses) in the datasette: wound to where the program's file
     // ended on it when the file came from it, else at its start
     tape: tape && !tape.img.t64 ? { tap: tape.bytes, at: project.files.map(f => tapeOf.current.get(f.id)).find(t => !!t && t.tap === tape.bytes && !t.header)?.file.to ?? 0 } : null,
@@ -5702,6 +5712,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
               </div>}
               <div className="reasm-dbg-row" ref={dbgRow}>
               <div className="listing-wrap">
+              <ReasmLiveCode g={reasmDbg} names={dbgNames} onMemory={a => { setMemGo({ addr: a, n: Date.now() }); setUi({ tab: 'mem' }); }} />
               <Listing pc={reasmDbg.pc} pcBp={reasmDbg.atBp} callAt={reasmDbg.site?.at ?? null} lines={view.lines} lineNo={view.lineNo} folded={folded} hidden={view.hidden} onToggleFold={toggleFold} excluded={excludedSet} A={A} lineOf={lineOf} cursor={cursor} picked={pickedLine} sel={sel} onClickLine={onClickLine} onDragTo={l => { if (extendTo(l)) setCursor(l.a); }} onDragCells={dragCells} onMove={moveInto} onToken={onToken} onContext={onContext}
                 onPeekPick={(a, extend) => {
                   // into another block: a folded one is unfolded, and the jump goes in the history (Esc goes back)

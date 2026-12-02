@@ -804,3 +804,93 @@ test('a freezer cartridge debugged in Mimir: the Freeze button has the cartridge
     await expect(bar).toBeHidden();
   });
 });
+
+/** 10 SYS2061: a routine copied to $0200 as it is and to $0300 with a byte changed, then run at $0200, which goes on
+ *  to $0300 and stays there (the branch is not taken, $fb being 0: it makes the routine code in the listing)
+ *    080d lda $fb / 080f bne $0827 / 0811 ldx #11 / 0813 lda $0827,x / 0816 sta $0200,x / 0819 sta $0300,x / 081c dex
+ *    081d bpl $0813 / 081f lda #$42 / 0821 sta $0304 / 0824 jmp $0200
+ *    0827 inc $d020 / 082a lda #$41 / 082c sta $0400 / 082f jmp $0300 / 0832 nop */
+const MOVER = [0x01, 0x08, 0x0b, 0x08, 0x0a, 0x00, 0x9e, 0x32, 0x30, 0x36, 0x31, 0x00, 0x00, 0x00,
+  0xa5, 0xfb, 0xd0, 0x16, 0xa2, 0x0b, 0xbd, 0x27, 0x08, 0x9d, 0x00, 0x02, 0x9d, 0x00, 0x03, 0xca, 0x10, 0xf4, 0xa9, 0x42, 0x8d, 0x04, 0x03, 0x4c, 0x00, 0x02,
+  0xee, 0x20, 0xd0, 0xa9, 0x41, 0x8d, 0x00, 0x04, 0x4c, 0x00, 0x03, 0xea];
+
+test('the debugger follows code the program moved or made: a copy is shown at the instruction it was copied from, other code as the machine has it, live over the listing', async ({ app, page, workDir }) => {
+  const file = join(workDir, 'mover.prg');
+  writeFileSync(file, Uint8Array.from(MOVER));
+  await waitForListing(page);
+  await stubDialogs(app, { open: [file] });
+  await page.keyboard.press('Control+o');
+  await expect(toast(page, 'Loaded mover.prg at $0801')).toBeVisible();
+  await waitForListing(page);
+  const panel = page.getByRole('complementary', { name: 'Debugger' });
+  const bar = page.getByRole('group', { name: 'Debugging' });
+  const status = panel.getByRole('status');
+  const live = page.getByRole('region', { name: 'Live code' });
+
+  await test.step('the routine runs at $0200: the listing marks the instruction it was copied from, and a breakpoint there stops the copy', async () => {
+    await runsIn(page, /memory only/);
+    await page.keyboard.press('Control+F5');
+    await expect(pcAdr(page)).toHaveText('080d');
+    await goTo(page, '0824');
+    await page.keyboard.press('Alt+F8');
+    await expect(pcAdr(page)).toHaveText('0824');
+    // jmp $0200: the code there is the routine's
+    await page.keyboard.press('F8');
+    await expect(pcAdr(page)).toHaveText('0827');
+    await expect(status).toContainText('At $0200, in a copy the program made of');
+    await expect(status).toContainText('the listing marks the instruction it was copied from');
+    await expect(live).toHaveCount(0);
+    await page.keyboard.press('F8');
+    await expect(pcAdr(page)).toHaveText('082a');
+    await expect(status).toContainText('At $0203');
+    await shot(page, 'reasm-live-1-copy');
+    // a breakpoint on the listing's sta stops the run in the copy, at $0205
+    await goTo(page, '082c');
+    await page.keyboard.press('Control+F8');
+    await goTo(page, '0811');
+    await page.keyboard.press('Control+Enter');
+    await expect(pcAdr(page)).toHaveText('082c');
+    await expect(pcRow(page)).toHaveClass(/at-pc-bp/);
+    await expect(status).toContainText('At $0205');
+    await page.keyboard.press('Control+F8');
+  });
+
+  await test.step('the code at $0300 is no copy any more: the live code shows the machine\'s memory, the line that runs next marked', async () => {
+    await page.keyboard.press('F8');
+    await expect(pcAdr(page)).toHaveText('082f');
+    await page.keyboard.press('F8');
+    await expect(live).toBeVisible();
+    await expect(pcRow(page)).toHaveCount(0);
+    // ($0300 is one of the KERNAL's vectors, and named)
+    await expect(status).toContainText('($0300), in memory the listing does not have: the program put it there');
+    await expect(live).toContainText('Live code at $0300, not in the listing: the program put $0300-$030b there (12 bytes)');
+    const at = live.locator('tr.at-pc');
+    await expect(at).toContainText('0300');
+    await expect(at).toContainText('inc');
+    // (the byte the program changed: lda #$42, where the listing's routine has #$41)
+    await expect(live.locator('tr', { hasText: '0303' })).toContainText('lda #$42');
+    await page.keyboard.press('F8');
+    await expect(at).toContainText('0303');
+    await shot(page, 'reasm-live-2-live');
+  });
+
+  await test.step('a breakpoint in the live code stops the run there; a double click runs on to a line; Show in Memory goes there', async () => {
+    await live.getByRole('button', { name: 'Breakpoint at $0308' }).click();
+    await expect(toast(page, 'Breakpoint at $0308, in memory the listing does not have: Mimir\'s Debug stops when the run gets there')).toBeVisible();
+    await page.keyboard.press('Control+Enter');
+    const at = live.locator('tr.at-pc');
+    await expect(at).toContainText('0308');
+    await expect(at).toHaveClass(/at-pc-bp/);
+    await expect(at).toContainText('jmp');
+    await expect(panel.getByRole('table', { name: 'Breakpoints' })).toContainText('$0308');
+    await live.locator('tr', { hasText: '0303' }).dblclick();
+    await expect(at).toContainText('0303');
+    await live.getByRole('button', { name: 'Show in Memory' }).click();
+    await expect(page.getByRole('tab', { name: 'Memory' })).toHaveAttribute('aria-selected', 'true');
+    await page.getByRole('tab', { name: 'Listing' }).click();
+    await expect(live).toBeVisible();
+    await page.keyboard.press('Control+Shift+F5');
+    await expect(bar).toBeHidden();
+    await expect(live).toHaveCount(0);
+  });
+});

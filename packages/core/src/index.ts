@@ -127,6 +127,7 @@ export { AsmC64, asmC64Text, c64Held, c64Key, C64_KEYS, FRAME_CYCLES, LINE_CYCLE
 export { RunTrace, TRACE_SIZE, type TraceEntry } from './run-trace';
 export { compileCond, condStops, condText, readyConds, tidyCond, type BreakCond, type CondContext, type CondFn, type ReadyCond } from './break-cond';
 export { reasmC64, reasmCallSite, reasmDebugProgram, reasmMachine, type ReasmDebugProgram, type ReasmDebugProject, type ReasmStart } from './reasm-debug';
+export { asListed, copiedFrom, liveLines, type LiveLine } from './reasm-debug';
 export { ACCESS_READ, ACCESS_WRITE, accessMask, accessOf, accessStops, nextAccess, reasmRunFindings, toggleAccessStop, entersWritten, writtenAround, reasmProfile, profileAddrOf, profileLineOf, PROFILE_LISTING, type RunFinding } from './reasm-debug';
 export { RASTER_FRAMES, RasterLog, rasterEndLine, rasterSourceText, rasterSummary, type RasterKind, type RasterRoutine, type RasterSource, type RasterSpan, type RasterSummary } from './asm-raster';
 export { asmProfile, Profile, profileShare, profileWhereOf, type ProfileLine, type ProfileRoutine, type ProfileSummary, type ProfileWhere } from './asm-profile';

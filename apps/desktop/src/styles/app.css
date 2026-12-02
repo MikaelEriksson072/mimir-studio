@@ -2811,6 +2811,25 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
   /* (the room is the picture's: what the note says is in Continue's tooltip) */
   .reasm-dbg-side .c64s-note.c64s-keys { display: none; }
 }
+/* the debugger's live code over the listing: the machine's memory around the PC, where the listing has nothing */
+/* (it has most of the listing's column while it shows: the listing has nothing of where the run is) */
+.reasm-live { flex: 3 1 0; min-height: 0; display: flex; flex-direction: column; border-bottom: 2px solid color-mix(in srgb, var(--accent) 45%, var(--line)); background: var(--editor); }
+.reasm-live-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 4px 10px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--accent) 9%, transparent); color: var(--fg-2); }
+.reasm-live-head svg { vertical-align: -2px; }
+.reasm-live-code { flex: 1; min-height: 0; overflow: auto; font: 13px/20px var(--font-code); font-variant-ligatures: none; }
+.reasm-live-code table { border-collapse: collapse; width: 100%; }
+.reasm-live-code td { padding: 0 8px 0 0; white-space: pre; vertical-align: top; }
+.reasm-live-code .live-bp { width: 22px; padding: 0 2px 0 6px; }
+.live-bp-btn { width: 12px; height: 12px; border-radius: 50%; border: 1px solid transparent; background: transparent; padding: 0; cursor: pointer; vertical-align: -1px; }
+.live-row:hover .live-bp-btn { border-color: color-mix(in srgb, var(--err) 55%, transparent); }
+.live-bp-btn.on { background: var(--err); border-color: var(--err); }
+.reasm-live-code .live-adr { color: var(--fg-3); width: 5ch; }
+.reasm-live-code .live-bytes { color: var(--fg-3); width: 10ch; }
+.reasm-live-code .live-text.ill { color: var(--warn-fg, var(--bm-amber)); }
+.live-row.data .live-text { color: var(--fg-3); }
+.live-row.ran .live-adr { color: var(--fg-1); }
+.live-row.at-pc { background: color-mix(in srgb, var(--accent) 26%, transparent); box-shadow: inset 3px 0 0 var(--accent); }
+.live-row.at-pc.at-pc-bp { background: color-mix(in srgb, var(--err) 30%, transparent); box-shadow: inset 3px 0 0 var(--err); }
 .row.at-pc { background: color-mix(in srgb, var(--accent) 26%, transparent); box-shadow: inset 3px 0 0 var(--accent); }
 .row.at-pc.at-pc-bp { background: color-mix(in srgb, var(--err) 30%, transparent); box-shadow: inset 3px 0 0 var(--err); }
 .row.at-call { background: color-mix(in srgb, var(--hint) 14%, transparent); box-shadow: inset 3px 0 0 var(--hint); }

@@ -25,7 +25,7 @@
 import { Cart, CART_TYPES, vsfMachine, type MachineState, type Roms, type StartIo } from '@mimir/sindri';
 import type { AccessStop, Addr, AnalysisResult, BlockKind, Cartridge, FileInput } from './types';
 import { findBlock } from './analyze/classify';
-import { maskRanges, SCRIPT_LIMIT, ScriptMachine, type ScriptCheck, type StackEntry } from './script';
+import { disassembleBytes, maskRanges, SCRIPT_LIMIT, ScriptMachine, type ScriptCheck, type StackEntry } from './script';
 import { SCREEN_C64, type ScreenSize } from './script-screen';
 import { AsmC64, type AsmC64Cart, type AsmC64Program } from './asm-c64';
 import { crtTypeName, parseCrt, rebuildCrt, type Crt } from './c64/crt';
@@ -391,4 +391,72 @@ export function reasmProfile(p: Pick<ReasmDebugProgram, 'check'>, profile: Profi
   const labels = new Map<Addr, string>();
   for (const [a, n] of routines) if (a >= 0 && a < size && written[a]) labels.set(a, n);
   return asmProfile({ files: [PROFILE_LISTING], fileOf, asm: { written, lines }, check: { labels } }, profile);
+}
+
+/* ---- where a run is shown (spec 13.2c): the listing, a copy of the listing's bytes, or memory as it is ---- */
+
+/**
+ * The instruction the machine has at `at` is the one the listing has at `listed`: its bytes in memory (the opcode and
+ * what follows it) are the files' bytes there. A program that loads its next part over itself, or unpacks over its own
+ * code, leaves the listing with instructions that are no longer what runs.
+ */
+export function asListed(check: Pick<ScriptCheck, 'mem' | 'written'>, peek: (a: Addr) => number, at: Addr, listed: Addr = at): boolean {
+  const { mem, written } = check;
+  if (listed < 0 || listed >= written.length || !written[listed]) return false;
+  const n = OPC[mem[listed]].len;
+  for (let k = 0; k < n; k++) if (listed + k >= written.length || !written[listed + k] || mem[listed + k] !== (peek((at + k) & 0xffff) & 0xff)) return false;
+  return true;
+}
+
+/**
+ * Where the files have the bytes the machine has around `at`, when the program copied them there (a mover that puts
+ * its depacker at $0200 and jumps to it): the address in the files of the byte that is at `at`, or null. The longest
+ * run of bytes around `at` that the files have somewhere else counts, when it is RAN_MIN bytes or more and has the
+ * whole instruction at `at` in it.
+ */
+export function copiedFrom(check: Pick<ScriptCheck, 'mem' | 'written'>, peek: (a: Addr) => number, at: Addr): Addr | null {
+  const { mem, written } = check, first = peek(at) & 0xff, need = OPC[first].len;
+  let best = -1, most = 0;
+  for (let a = 0; a < written.length; a++) {
+    if (!written[a] || mem[a] !== first || a === at) continue;
+    let fwd = 1, back = 0;
+    while (a + fwd < written.length && at + fwd < 0x10000 && written[a + fwd] && mem[a + fwd] === (peek(at + fwd) & 0xff) && fwd < 0x400) fwd++;
+    if (fwd < need) continue;
+    while (a - back - 1 >= 0 && at - back - 1 >= 0 && written[a - back - 1] && mem[a - back - 1] === (peek(at - back - 1) & 0xff) && back < 0x400) back++;
+    if (fwd + back > most) { most = fwd + back; best = a; }
+  }
+  return most >= RAN_MIN ? best : null;
+}
+
+/** A line of the machine's memory read as code (liveLines): an instruction, or a byte that is none (`data`). `ran`:
+ *  the run executed an instruction that starts here. */
+export interface LiveLine { a: Addr; n: number; bytes: number[]; text: string; ill: boolean; data: boolean; ran: boolean }
+
+/**
+ * The machine's memory from `from` to `to` (excluded) read as code, for the debugger when the run is where the
+ * listing has nothing (a part the program loaded, code it unpacked or made): an instruction a line, read from one
+ * instruction to the next, and made to agree with what the run shows: the instructions that ran (`cover`, the
+ * machines') and the one at `pc` start a line, and bytes left before one of them that are no whole instruction are
+ * bytes. `names`: for the addresses the instructions use.
+ */
+export function liveLines(peek: (a: Addr) => number, cover: Uint16Array | null, pc: Addr, from: Addr, to: Addr, names?: ReadonlyMap<Addr, string>): LiveLine[] {
+  const lo = Math.max(0, from), hi = Math.min(0x10000, to), out: LiveLine[] = [];
+  const ran = (a: Addr) => !!cover && a < cover.length && cover[a] !== 0 && (cover[a] & 0xff) === (peek(a) & 0xff);
+  const starts = (a: Addr) => a === pc || ran(a);
+  for (let a = lo; a < hi;) {
+    const op = peek(a) & 0xff, n = OPC[op].len;
+    // (an instruction that is known to start inside this one: these bytes are none)
+    let inside = false;
+    for (let k = 1; k < n; k++) if (a + k < hi && starts(a + k)) { inside = true; break; }
+    if (inside || a + n > hi) {
+      out.push({ a, n: 1, bytes: [op], text: `.byte $${op.toString(16).padStart(2, '0')}`, ill: false, data: true, ran: false });
+      a++;
+      continue;
+    }
+    const bytes = Array.from({ length: n }, (_, k) => peek(a + k) & 0xff);
+    const d = disassembleBytes(bytes, a, names)[0];
+    out.push({ a, n, bytes, text: d.text, ill: d.ill, data: false, ran: ran(a) });
+    a += n;
+  }
+  return out;
 }

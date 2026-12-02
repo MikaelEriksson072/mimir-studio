@@ -5715,6 +5715,31 @@ med ett eget villkor (`mimirSourceDebug`), inte kommandon: en kommandotangent ha
 skripteditorn och Assemblern har egna `F8`. Källan är fortfarande skrivskyddad; var en instruktion ligger kommer
 ur `RenderResult.fileLines` (`sourceLineOf`).
 
+**Var körningen visas när den lämnar listningen** (`whereOf` i `ReasmDebug.tsx`, `RunPlace`). Ett program som
+flyttar sin kod, packar upp sig eller laddar nästa del kör snart något annat än filerna som de laddades, och då har
+listningen inte raden. Debuggern går efter fyra fall, och brytpunkter, *Run to here* och PC-markeringen följer samma
+adress:
+- **listningen**: listningens instruktion på adressen, så länge minnet fortfarande har den (`asListed`: instruktionens
+  byte i minnet är filens). Ett program som laddar eller packar upp över sin egen kod lämnar rader som inte längre är
+  det som körs: de markeras inte.
+- **en kopia**: minne utanför filerna som är en kopia av filernas byte (`copiedFrom`: den längsta följden runt PC som
+  filerna har någon annanstans, minst 8 byte och med hela instruktionen): en flyttare som lägger sin kod på `$0200`
+  och hoppar dit. Listningen markerar instruktionen den kopierades från, en brytpunkt där stoppar kopian, och panelen
+  säger *At $0200, in a copy the program made of …*. Gäller när listningen har stället som en instruktion.
+- **levande kod**: RAM som listningen inte har, inte längre har som det är, eller har som data (en del programmet
+  laddat från disken, kod det packat upp eller gjort). Över listningen visas då *Live code*: maskinens minne runt PC
+  läst som kod (`liveLines`: från en instruktion till nästa, rättat efter instruktionerna som faktiskt körts,
+  `cover`, så att raderna börjar där koden gör det), med raden som körs härnäst markerad. Ett klick i marginalen
+  sätter en brytpunkt på adressen (sparas med projektets, `toggleLiveBreakpoint`), ett dubbelklick kör fram till
+  raden, *Show in Memory* går dit i Memory, och det körningen skrivit runt stället kan göras till en fil (*Add to
+  this project*, *Open as a new project*; debuggningen slutar). Stegning, *Over*, *Out*, *Loop* och *Continue*
+  fungerar som i listningen.
+- **ROM**: KERNAL, BASIC, en bank projektet inte har: som förut, med anropet i programmet markerat.
+
+Mätt på Breadbin of Horror (The Pumpkins): startfilen hoppar till `$0200`, där 256 byte av filen från `$0990`
+ligger (listningen har dem som data, så de visas som levande kod), och dess laddare hämtar sedan 45–64 KB från disken
+över hela minnet, också över startfilen; debuggern följer körningen där.
+
 **Bredvid listningen**: panelen med var körningen är, registren och flaggorna (det sista steget ändrade är markerat),
 watches, stacken med returadresserna utpekade, och de nästa instruktionerna; och C64-skärmen (*C64 screen* i raden
 öppnar och stänger den): hela C64:ans bild som VIC ritar den, och tangenter som skrivs på den går till C64:ans
@@ -5822,6 +5847,10 @@ var n:te gång, en körning som stannar först när villkoret gäller) och e2e
 Cartridges testas i `reasm-debug-cart.test.ts` (programmet av ett cartridgeprojekt, starten från reset, en banks kod
 på sin bankadress i det som körde, trace, profil och fynd, en Ultimax-cartridge, en bank listningen inte har),
 `sindri-cart.integration.test.ts` (varje cartridgetyp mot riktiga VICE) och e2e *a cartridge debugged in Mimir*.
+
+Var körningen visas testas i `reasm-debug-live.test.ts` (en kopia hittas där filen har den, en kopia med en ändrad
+byte är ingen kopia, listningens instruktion gäller tills programmet skriver över den, minnet läst som kod följer det
+som körts) och e2e *the debugger follows code the program moved or made*.
 
 Frysarna testas i Sindris `cart.test.ts` (registren, RAM:et och frysknappen för var och en av de sexton, med värdena
 som mättes i VICE), `sindri-cart.integration.test.ts` (registren och frysknappen mot riktiga VICE),
