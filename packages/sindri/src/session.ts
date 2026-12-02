@@ -24,8 +24,8 @@ import { initStandIn, KERNAL_VECTORS, standInRoms } from './standin.ts';
 import { activity, fingerprintId, identify, strings, type Activity, type Kind, type Range } from './analyze.ts';
 import { buildPrg, contentMask, keptParts, loadedParts, saveRange, type KeptPart } from './output.ts';
 import { Drive, type DriveState } from './drive.ts';
-import { d64ToDisk } from './gcr.ts';
-import { g64ToD64, g64ToDisk, isG64 } from './g64.ts';
+import { g64ToD64, isG64 } from './g64.ts';
+import { driveDisk } from './weak.ts';
 import { d64NameOf } from './d64.ts';
 import { Datasette, isT64, t64Files, tapeFiles, tapeNameMatches, tapPulses, type TapeFile } from './tape.ts';
 import { basicLines, evaluate, findSys, listLine, statements, T } from './basic.ts';
@@ -594,8 +594,8 @@ class Session {
     const rom = this.o.roms?.drive;
     if (!this.real) { this.driveNote = 'the stand-ins have no serial bus: the disk was not used'; return; }
     if (!rom) { this.driveNote = 'no 1541 DOS ROM: the disk was not used'; return; }
-    const disk = isG64(this.o.disk!) ? g64ToDisk(this.o.disk!) : d64ToDisk(this.o.disk!);
     this.d64 = isG64(this.o.disk!) ? g64ToD64(this.o.disk!) : this.o.disk!;
+    const { disk, note } = driveDisk(this.o.disk!, this.d64);
     const key = checksum(rom);
     if (!driveCache.has(key)) driveCache.set(key, bootDrive(rom));
     const d = new Drive(rom);
@@ -603,7 +603,8 @@ class Session {
     d.insert(disk);
     this.drive = d;
     this.m.attachDrive(d);
-    this.driveNote = `1541 with "${disk.name}" ${disk.id}`;
+    this.driveNote = `1541 with "${disk.name}" ${disk.id}${note ? `, ${note}` : ''}`;
+    if (note) this.trace(`the disk: ${note}`);
   }
 
   /** The datasette with the tape, PLAY held down, wound to where the file ended (or to tapeAt). A T64 sends no
@@ -1555,11 +1556,11 @@ class Session {
   /** The next of options.disks goes into the drive; the program has its time again, and the keys are tried again. */
   private turnDisk(): void {
     const m = this.m, bytes = this.o.disks![this.turned++];
-    const disk = isG64(bytes) ? g64ToDisk(bytes) : d64ToDisk(bytes);
     this.d64 = isG64(bytes) ? g64ToD64(bytes) : bytes;
+    const { disk, note } = driveDisk(bytes, this.d64);
     this.drive!.change(disk);
     const when = ((m.cycles - this.startCycle) / 985248).toFixed(1);
-    this.driveNote += `, then "${disk.name}"${disk.id.trim() ? ` ${disk.id}` : ""} at ${when} s`;
+    this.driveNote += `, then "${disk.name}"${disk.id.trim() ? ` ${disk.id}` : ""} at ${when} s${note ? `, ${note}` : ''}`;
     this.trace(`waiting at ${hex4(m.cpu.pc)}: turned to disk ${this.turned + 1} ("${disk.name}"), the screen says ${JSON.stringify(this.screenText().replace(/\s+/g, ' ').trim().slice(0, 80))}`);
     this.pressQueue = PRESSES.map((_, i) => i);
     this.pressCount = 0;
@@ -2122,7 +2123,7 @@ export function driveWith(rom: Uint8Array, image: Uint8Array): Drive {
   if (!driveCache.has(key)) driveCache.set(key, bootDrive(rom));
   const d = new Drive(rom);
   d.restore(driveCache.get(key)!);
-  d.insert(isG64(image) ? g64ToDisk(image) : d64ToDisk(image));
+  d.insert(driveDisk(image).disk);
   return d;
 }
 

@@ -230,8 +230,9 @@ export class Drive implements Bus {
     this.rot += n * 8;
     if (this.rot < per) return;
     const t = this.track();
-    if (!this.disk?.halves) {
-      // a D64's tracks are whole bytes after every SYNC: the head reads them a byte at a time
+    if (!this.disk?.halves && !(t && this.disk?.weak?.has(t))) {
+      // a D64's tracks are whole bytes after every SYNC: the head reads them a byte at a time (but for a track with
+      // weak bits put back on it, which is read bit by bit as a G64's)
       while (this.rot >= per * 8) { this.rot -= per * 8; if (t && t.length) this.nextByte(t); else this.noByte(); }
       return;
     }
@@ -291,7 +292,18 @@ export class Drive implements Bus {
       this.syncless.delete(t);
       return;
     }
-    const v = (t[i >> 3] >> (7 - (i & 7))) & 1;
+    let v = (t[i >> 3] >> (7 - (i & 7))) & 1;
+    const weak = this.disk!.weak?.get(t);
+    if (weak && weak.some(([from, to]) => i >= from && i < to)) {
+      // no flux here: the amplifier reads noise. A flux change it thinks it sees is a 1 and restarts the bit clock,
+      // which loses the cell after it half of the times, and the clock runs free into the stretch, at any phase of a
+      // byte: other bits on every pass, and not the same number of them
+      const r = this.noise();
+      v = r & 1;
+      if (!this.inWeak) this.bit += (r >> 2) & 7;
+      else if (v && r & 2) this.bit++;
+      this.inWeak = true;
+    } else this.inWeak = false;
     if (v) {
       // SYNC: ten 1 bits in a row and more; meanwhile no byte is ready, and the next one starts after it
       if (++this.ones >= 10) { this.sync = true; this.count = 0; return; }
@@ -303,6 +315,17 @@ export class Drive implements Bus {
     this.latch = this.shift;
     this.bytesRead++;
     this.ready();
+  }
+
+  /** the noise the head reads where the disk has no flux (weak bits): a random number that is the same in every run,
+   *  so that a run can be done again */
+  private seed = 0x15411541;
+  private inWeak = false;
+  private noise(): number {
+    let x = this.seed;
+    x ^= x << 13; x ^= x >>> 17; x ^= x << 5;
+    this.seed = x >>> 0;
+    return this.seed >>> 9;
   }
 
   /** the track has no SYNC anywhere */

@@ -3,7 +3,8 @@
  * loader v3 loader.s); the Action Replay's fastload, Warp*25 and tape loaders, Novaload, the Super Snapshot's turbo and
  * disk copier and the split freeze loader, by what their code does (written here from the cartridges' ROMs and the files
  * they save, a few instructions each); TurboDisk, SSI's fast loader and Kwik-Load by the code of the files games load
- * (Silent Service's FAST.PRG, Champions of Krynn's FASTL.O and PIC64, Alien's ALI3); other disk loaders by drive
+ * (Silent Service's FAST.PRG, Champions of Krynn's FASTL.O and PIC64, Alien's ALI3); US Gold's disk protection, which has the
+ * DOS run sector 5/5 by its boot's plain start and by the stage cracks keep (Italy 1990's BOOT, 1943); other disk loaders by drive
  * code, drive commands and a receive loop; tape and KERNAL loading; and the marks in the source. The programs below are
  * those loops (illegal opcodes as .byte), with a BASIC start that reaches them where the loader is called. */
 import { describe, expect, it } from 'vitest';
@@ -1248,6 +1249,96 @@ describe('the fast LOADs of American disk games', () => {
     expect(ids(' lda #$57\n jsr mw\n rts\nmw: pha\n lda #$4d\n jsr $ffa8\n lda #$2d\n jsr $ffa8\n pla\n jmp $ffa8\n')).not.toContain('kwikload');
     // its name alone, stored backwards as it prints it, is a text
     expect(ids(' rts\n.pc = $2000\n .byte $21,$59,$44,$41,$45,$52,$20,$44,$41,$4f,$4c,$2d,$4b,$49,$57,$4b\n')).toEqual([]);
+  });
+});
+
+// US Gold's disk protection, which has the DOS run sector 5/5 (Italy 1990, Gauntlet, Out Run, Black Tiger).
+// The boot's first 56 bytes as they are in the file (they are the key of what follows, and change their own operands):
+const USGOLD_BOOT = ` rts
+.pc = $2000
+ .byte $a9,$0b,$8d,$11,$d0,$a9,$00,$8d,$20,$d0,$85,$fb,$a0,$00,$b9,$00,$e0,$99,$00,$e0,$ee,$40,$03,$ee,$43,$03,$ad,$43,$03,$d0,$ed
+ .byte $a0,$37,$ad,$68,$03,$59,$30,$03,$8d,$68,$03,$88,$10,$f4,$ee,$52,$03,$ee,$58,$03,$ad,$58,$03,$d0,$e7
+`;
+// The stage that talks to the drive, as the cracks of 1943 keep it (it stores at $0900 there, at $0330 in the boot)
+const USGOLD_STAGE = ` jsr stage
+ rts
+stage: lda #2
+ ldx #<name
+ ldy #>name
+ jsr $ffbd
+ lda #2
+ ldx #8
+ tay
+ jsr $ffba
+ jsr $ffc0
+ ldx #$0f
+ jsr $ffc9
+ ldy #0
+be: lda run,y
+ jsr $ffd2
+ iny
+ cpy #$0c
+ bne be
+ jsr $ffcc
+ ldx #$0f
+ jsr $ffc9
+ ldy #0
+bp: lda point,y
+ jsr $ffd2
+ iny
+ cpy #$08
+ bne bp
+ jsr $ffcc
+ ldx #3
+ jsr $ffc6
+ ldy #0
+get: jsr $ffcf
+ eor $0316
+ eor $0317
+ sta $0900,y
+ iny
+ bne get
+ jsr $ffcc
+ rts
+name: .byte $23,$30
+run: .byte $42,$2d,$45,$3a,$32,$20,$30,$20,$35,$20,$35,$ea
+point: .byte $42,$2d,$50,$3a,$33,$20,$30,$40
+`;
+// A sector the drive runs: its first 15 bytes are plain, the rest is encrypted on the disk
+const USGOLD_SECTOR = ` rts
+.pc = $2000
+ .byte $a0,$0f,$b9,$00,$03,$45,$38,$45,$39,$99,$00,$03,$c8,$d0,$f3,$2f,$0f,$ce,$a6,$0f,$8a,$34,$a6,$0c,$8a,$8f,$a6,$0e
+`;
+
+describe("US Gold's disk protection", () => {
+  it("is known by the boot's plain start", () => {
+    const [l, ...more] = loaders(USGOLD_BOOT);
+    expect(more).toEqual([]);
+    expect(l).toMatchObject({ id: 'usgold-protection', name: "US Gold's disk protection (B-E:2 0 5 5)", sure: 'match' });
+    expect(l.how).toMatch(/^a copy protection, not a loader/);
+    expect(l.parts.map(p => [p.start, p.end, p.role, p.what.split(':')[0]])).toEqual([[0x2000, 0x2038, 'install', "the boot's plain start"]]);
+    // half of it (another program's copy of the KERNAL to the RAM under it) is nothing
+    expect(ids(USGOLD_BOOT.slice(0, USGOLD_BOOT.lastIndexOf(' .byte')))).toEqual([]);
+  });
+
+  it('is known by the stage that takes the next one from the drive, where a crack kept it, and by a sector the drive runs', () => {
+    const [l, ...more] = loaders(USGOLD_STAGE).filter(x => x.id !== 'kernal');
+    expect(more).toEqual([]);
+    expect(l).toMatchObject({ id: 'usgold-protection', sure: 'match' });
+    expect(l.parts.some(p => p.role === 'install' && /^takes the next stage from the drive/.test(p.what))).toBe(true);
+    expect(l.parts.filter(p => p.role === 'command').map(p => p.what.split(':')[0] + ':' + p.what.split(':')[1])).toEqual([
+      'drive command B-E:2 0 and a track and sector', 'drive command B-P:3 0',
+    ]);
+    // the two commands alone are a program that runs a sector in the drive, not this protection
+    expect(ids(' rts\n' + USGOLD_STAGE.slice(USGOLD_STAGE.indexOf('name:')))).not.toContain('usgold-protection');
+    // it loads nothing itself: a fast loader in the same file (the crack of Strider keeps both) is a loader of its own
+    expect(ids(OTHER + '.pc = $6000\n .byte $20,$cf,$ff,$4d,$16,$03,$4d,$17,$03,$99,$30,$03,$c8,$d0,$f1\n').sort()).toEqual(['fastloader?', 'usgold-protection']);
+    // a sector the drive runs: only its first loop is code here, at $0300 in the drive
+    const [s, ...rest] = loaders(USGOLD_SECTOR);
+    expect(rest).toEqual([]);
+    expect(s).toMatchObject({ id: 'usgold-protection', sure: 'match' });
+    expect(s.parts).toEqual([expect.objectContaining({ start: 0x2000, end: 0x200f, role: 'drivecode' })]);
+    expect(s.parts[0].what).toMatch(/^code for the 1541 at \$0300: a sector the DOS runs after B-E/);
   });
 });
 

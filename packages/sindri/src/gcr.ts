@@ -29,6 +29,9 @@ export interface Disk {
   /** a G64's tracks by half track (2 = track 1, 3 = track 1.5, … 85): when given, the head reads these, half tracks
    *  too; a D64 has whole tracks only */
   halves?: (Uint8Array | null)[];
+  /** stretches with no flux on the original (weak bits, weak.ts), by the track's bytes: bits [from, to) that the head
+   *  reads as noise, different on every pass; such a track is read bit by bit on a D64's disk too */
+  weak?: Map<Uint8Array, [number, number][]>;
   /** the disk name and ID from the BAM, for the report */
   name: string;
   id: string;

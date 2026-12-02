@@ -55,6 +55,8 @@ interface Known {
   claims?: LoaderId[];
   /** it loads through the KERNAL: drive code and drive commands are not its */
   kernal?: boolean;
+  /** a copy protection that loads nothing itself: a fast loader's code beside it is a loader of its own */
+  protection?: boolean;
 }
 
 /** how the drive code of Ocean's disk loader starts, in both its versions: the job that reads a sector (lda #$03 / sta $31 /
@@ -167,6 +169,23 @@ const KNOWN: Known[] = [
       { pat: pat('42 2D 45 20 32 20 30 20 31 34 20 30'), role: 'command', what: 'drive command B-E 2 0 14 0: the DOS reads 14/0 into buffer 2 and runs it', weak: true },
     ],
     text: 'DISK-SPEED',
+  },
+  {
+    // The copy protection of US Gold's disks 1986-90 (its own games and those it published for Sega, Lucasfilm, Data
+    // East and Capcom, its labels Americana and All American Adventures; Gremlin's and Ocean's Miami Vice have it too):
+    // the DOS runs sector 5/5. Read from the boot files and from the stages as they ran in Sindri (Italy 1990, Indiana
+    // Jones and the Last Crusade, Gauntlet, Warriors of Ras). On the disk only the boot's first 56 bytes and the first
+    // 15 of the drive's sectors are plain; the stage that talks to the drive is found where a crack kept it decrypted
+    // (1943, Black Tiger, Strider). Who made it is not known: it is named by the disks it is on
+    id: 'usgold-protection', name: "US Gold's disk protection (B-E:2 0 5 5)", protection: true,
+    how: "a copy protection, not a loader: the boot file (3 blocks) loads over BASIC's vector at $0302, so it starts as LOAD ends. It copies the KERNAL to the RAM under it and decrypts itself stage by stage, the first with its own first 56 bytes as the key, the next with the return address its own call left on the stack, so a boot that is changed or moved decrypts to nothing. The last stage, at $1000, opens the drive's buffers 0 and 1 (\"#0\", \"#1\") and sends B-E:2 0 5 5: the DOS reads sector 5/5 into buffer 0 and runs it at $0300. That code decrypts itself with the DOS's two block markers ($38 eor $39), has the DOS read sector 3/0 into buffer 1, decrypts it and runs it - the check - and then has the DOS read the C64's next stage into buffer 1: sector 2/0 when the check passed, 5/7 when it did not. There are three checks, by the disk's age: a read of sector 22/10 that must give a checksum error (23 READ ERROR; Ollie's Follies, Warriors of Ras), which a D64 with error bytes holds; a byte $56 at a set place after the data block of sector 40/16, on a track past the 35 of a D64 (Gauntlet, Infiltrator, Miami Vice, Breakthru), which a G64 holds; and two reads of the bytes after the data block of sector 32/1 that must differ (bits that read differently each time; Out Run, Thunder Blade, Indiana Jones and the Last Crusade, Italy 1990), which no image holds as it is: the originals have 58 bits with no flux there, which the head reads as noise (Unpack puts them back on its drive's disk, so the boot runs from a D64 or a G64). The C64 sets the channel to the buffer's start with B-P:3 0, reads its 256 bytes, EORs each with the BRK vector's two bytes and jumps to them at $0330. 5/7's code fills the memory with spaces and resets the C64; 2/0's has the drive run the sectors 2/2 and on the same way, one a turn, and takes what each hands back as a page of the program's own loader, which it then starts",
+    signs: [
+      { pat: pat('A9 0B 8D 11 D0 A9 00 8D 20 D0 85 FB A0 00 B9 00 E0 99 00 E0 EE 40 03 EE 43 03 AD 43 03 D0 ED A0 37 AD 68 03 59 30 03 8D 68 03 88 10 F4 EE 52 03 EE 58 03 AD 58 03 D0 E7'), role: 'install', what: "the boot's plain start: blanks the screen, copies the KERNAL to the RAM under it and decrypts the rest of its page ($0368-$03FF), each byte EORed with all 56 bytes of this code; the stages after it are encrypted in the file" },
+      { pat: pat('20 CF FF 4D 16 03 4D 17 03 99 .. .. C8 D0 F1'), role: 'install', what: "takes the next stage from the drive: the 256 bytes of buffer 1, each EORed with the BRK vector's two bytes ($0316, $0317); the drive read them from one sector when its check of the disk passed and from another when it did not" },
+      { pat: pat('A0 0F B9 00 03 45 38 45 39 99 00 03 C8 D0 F3'), role: 'drivecode', what: "code for the 1541 at $0300: a sector the DOS runs after B-E; it decrypts the rest of itself with the DOS's two block markers ($38 eor $39, $0f after a good read), so what follows is encrypted here" },
+      { pat: pat('42 2D 45 3A 32 20 30 20 30|31|32|33|34|35|36|37|38|39'), role: 'command', what: 'drive command B-E:2 0 and a track and sector: the DOS reads the sector into buffer 0 and runs it at $0300 (5/5 for the check, then 2/2 and on)', weak: true },
+      { pat: pat('42 2D 50 3A 33 20 30'), role: 'command', what: 'drive command B-P:3 0: the next read of channel 3 starts at the first byte of buffer 1', weak: true },
+    ],
   },
   {
     // Ocean's and Imagine's disk loader (1987-89): read from the loader files of Mag Max and Top Gun (the first
@@ -746,7 +765,7 @@ export function findLoaders(ctx: Ctx, blocks: Block[], copies: readonly RelocCop
   if (evidence.length) {
     // one known disk loader, or loaders of one make (the Action Replay's): these are its parts; otherwise they are a
     // loader of their own
-    const disk = findings.filter(f => { const k = BY_ID.get(f.id); return !k?.kernal && !claimed.has(f.id) && !k?.signs.every(s => s.role === 'tape'); });
+    const disk = findings.filter(f => { const k = BY_ID.get(f.id); return !k?.kernal && !k?.protection && !claimed.has(f.id) && !k?.signs.every(s => s.role === 'tape'); });
     const makes = new Set(disk.map(f => BY_ID.get(f.id)?.group ?? f.id));
     const known = makes.size === 1 ? disk.find(f => BY_ID.get(f.id)?.main) ?? disk[0] : null;
     const keep = evidence.filter(p => !(known && p.role === 'resident' && known.parts.some(q => q.role === 'resident')));
