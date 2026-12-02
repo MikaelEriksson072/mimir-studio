@@ -1843,6 +1843,7 @@ beror på var koden ligger finns med, och `..` står för valfri byte:
 | Pirate Slayer (Electronic Arts) | drivkodens nyckelkontroll `bvc * / clv / lda $1c01 / cmp #$d7 / bne / bvc * / clv / lda $1c01 / cmp #$d7 / beq / cmp #$eb / bne` (`50 FE B8 AD 01 1C C9 D7 D0 .. 50 FE B8 AD 01 1C C9 D7 F0 .. C9 EB D0`) och nyckelns 12 sista byte `55 AE 9B 55 AD 55 CB AE 6B AB AD AF`; drivens sändrutin `lda #1 / sta $1800 / bit $1800 / bne / stx $1800 / txa / asl / and #$0f / sta $1800`; C64:ans mottagarloop `sec / ldx $02 / lda $d012 / sbc #$32 / bcc / and #$07 / beq / stx $dd00` och stack-bootens handskakning `lda $dd00 / and #$07 / ora #$08 / sta $dd00 / lda $dd00 / bmi / dey / beq / bit $dd00 / bvs …`; texten `PIRATESLAYER`. Mönstren kommer ur drivkoden och laddarna som bootarna på fyra EA-skivor laddade upp och körde (Sindri med deras G64:or, 13.5h). Super Snapshot-kopierarens tecken `lda $1c00 / ora #$0c / sta $1c00 / lda #$ee / sta $1c0c` (motor och lampa på) räknas nu bara med kopierarens egen kod: Pirate Slayers drivkod börjar likadant |
 | Para-Protect (Paranoid) | laddarstubben `sei / lda dest,x / sta $8f / lda sidor,x / pha / lda spår,x / pha / ldy sektor,x` (`78 BD .. 02 85 8F BD .. 02 48 BD .. 02 48 BC .. 02`); C64:ans mottagning `bit $dd00 / bpl / sec / lda $d012 / sbc #$31 / bcc / and #7 / cmp #2 / bcc / lda $90` och sändning av en halvbyte i taget; drivens steg `jsr $f24b / lda tabell,x / sta $c2 / clc / lda sektor / adc #steg / cmp $c2` (eller med DOS:ens antal, `A5 0A 20 4B F2 85 C2 18 A5 0B 69 08 C5 C2`); bootets STOP-kod `lda $af / cmp #3 / bne / lda $ae / cmp #$3b / bne`; svagt namnet `D0 41 52 41 2D D0 52 4F 54 45 43 54` ("Para-Protect" i PETSCII). Mönstren kommer ur Bangkok Knights, Thundercats och Better Dead than Alien körda från sina G64:or i Sindri (13.5o) |
 | Disk-Speed (Morse Technology) | C64:ans mottagning av en byte `lda #$27 / sta $dd00 / bit $dd00 / bvc / lda #$03 / sta $dd00 / ldx #$07 / dex / bpl` (`A9 27 8D 00 DD 2C 00 DD 50 FB A9 03 8D 00 DD A2 07 CA 10 FD`) och av 128 byte (`A0 80 A9 27 8D 00 DD 2C 00 DD 50 FB A9 03 8D 00 DD A2 0A CA D0 FD`); tabellens mottagning (`20 00 04 85 BE 20 00 04 85 FB 20 00 04 85 FC`); öppningen av buffert 2 (`A9 08 20 0C ED A9 F2 20 B9 ED A9 23 20 DD ED`); svagt drivkommandot `B-E 2 0 14 0`. Bootet avkodar sig självt först, så mönstren finns i det Sindri avkodar (lager 1). De kommer ur Elite och Fighter Pilot körda från sina G64:or (13.5p) |
+| Oceans disk-loader (Ocean/Imagine) | bootfilen `LOADER`, som sätter tillbaka CHROUT:s vektor (`78 A9 37 85 01 A9 F1 8D 27 03 A9 CA 8D 26 03 A9 00 85 9D 58`); kopieringsskyddets kontroll av DOS-svaret (`cmp #"2" / bne / lda #$30 / sta … / bne / lda #$37 / sta … / jmp $0150`, `C9 32 D0 07 A9 30 8D .. .. D0 08 A9 37 8D .. .. 4C 50 01`); andra versionens drivkod (hela delen, 243 byte för `$0600`, och sändningen `bit $1800 / bpl / ldy #$10 / sty $1800 / and #$03 / tay / lda tabell,y`), dess del för stacksidan (`A0 00 A2 04 20 82 01 F0 …`, 216 byte) och dess mottagning `lda $dd00 / asl / ror $a4 / asl / ror $a4`. **Svagt** (räknas bara med något av det starka): första versionens drivkod (252 byte), dess mottagning `lda $dd00 / asl / php / asl / rol $a4 / plp / rol $a4`, dess del för stacksidan och dess LOAD-krok, drivkodens start vid M-E (`jsr $c100 / lda $18 / ldx $19 / …`), slingan som skickar `M-W` 32 byte i taget genom `$eddd`, bokstäverna `M-WM-E` med M-E:s adress och drivkommandot `U1:2,0,22,10`. Den koden finns också på andra utgivares diskar (Firebirds turbo, Heartland, Fun School 4), som inte ska heta Oceans. Läst ur Mag Max, Top Gun, Rastan, Typhoon och The Untouchables (13.5q) |
 | Covert Bitops loader (Cadaver) | badline-väntan `lda $d011 / clc / sbc $d012 / and #$07 / beq` följd av `lda #$10 / ora $dd00 / sta $dd00` (3.0–3.01) eller `lda $dd00 / ora #$10 / sta $dd00` (version 2 och 3.02–3.06), installerarens `M-W` och `M-E` lagrade baklänges (`20 hi lo "W-M" hi lo "E-M"` med adresserna i drivens buffertar, `$04`–`$07`; ett ensamt `"W-M"` räknas inte, det har andra loaders också, t.ex. Jingle Disks), version 2:s `20 00 00 "W-M" 05 00 "E-M"` och dess 1-bitsloop `lda #$10 / eor $dd00 / sta $dd00 / asl / ror` (räknas bara med koden); läst ur loader.s i alla releaser 2.05–3.06 och prövat på deras testprogram (13.5l) |
 | Action Replay fastload (Datel) | byten tas emot på en rad utan badline: `bit $dd00 / bvc / sec / lda $d012 / sbc $aa / bcc / and #$07 / beq` (MK4: `cmp #$31 / bcc / and #$06 / cmp #$02 / beq`); ett block till `$0200` (`… ora $dd00 / sta $0200,y`); stackkoden som kopierar blocken med cartridgen avbankad (`lda #$23 / sta $de00`, 128 byte till `$013f`); drivkoden: starten vid `$0150` (`sei / jsr $01xx / lda #$7a / sta $1802`), 1541-koden vid `$0300`, 1581-koden vid `$0500` (`sta $4001`); installationen som skickar `M-`, `-` och `W`/`E`/`R` var för sig |
 | Action Replay Warp*25 (Datel) | mottagarloopen som lägger tre byte per varv på stacken (`… eor $dd00 / pha / lda $dd00 …`); avkodningen `inc $01 / pla / eor #$f9 / dey / sta ($ae),y` (MK4 `dec $01`); stackkoden (`ldx #$20 / stx $de00`); 1541-koden vid `$0400` (768 byte); `B-E 2 0 18 5/6` i loaderfilen, som bara räknas med koden (andra loaders har samma B-E) |
@@ -7905,6 +7906,85 @@ till), och FILE1 flyttar sig själv (`$7596`, som PATCH anropar: `$4000-$55FF` t
 och ger det färdiga spelet, `$0308-$FFFF` med start `$886F` och `$01 = $3C`, som Unpack på `GAME` gör, med I/O-läget
 spelet startade i (8.11b): Build & Run visar då titelbilden som när spelet laddas från disken. Inte gjort: spåren 37-40 på G64:orna (brus) är inte
 utredda, och inte heller om spelet kontrollerar skivan igen senare.
+
+### 13.5q Oceans disk-loader (Ocean och Imagine 1987–89) – Mag Max, Top Gun, Rastan, Typhoon
+
+Oceans och Imagines diskspel från 1987–89 har en egen snabbladdare bakom ett kopieringsskydd. Filerna är katalogens
+egna och laddas med namn: det finns inget på disken som katalogen inte visar, och därför ingen egen flik. Det Mimir gör
+är att känna igen laddaren i analysen (8.11c), ge drivkoden sin adress i fliken *Drive code* och säga vid montering hur
+disken startar och om avbilden har det läsfel skyddet vill ha (`readOceanDisk`, `packages/core/src/c64/ocean-disk.ts`).
+
+**Så fungerar den** (läst ur Mag Max, Top Gun, Rastan, Typhoon och The Untouchables i `Preservers\Disc`):
+
+- **Bootfilen** `LOADER` (1 block) laddas på `$0314` eller `$0316`, över KERNAL:ns vektorer. CHROUT:s vektor (`$0326`)
+  pekar på bootets kod på `$0363`, så det startar när LOAD skriver ut. Koden sätter tillbaka CHROUT (`$F1CA`), laddar
+  laddarfilen (`F`, i Typhoon `Z`) med KERNAL:n och hoppar till den (`$4000` i första versionen, `$1000` i andra).
+- **Kopieringsskyddet:** laddarfilen skickar `I0:`, öppnar en buffert (`#`) på kanal 2 och skickar `U1:2,0,22,10`:
+  DOS:en läser sektor 22/10, som har ett läsfel på originalen (fel 23, datablockets kontrollsumma). Börjar svaret på
+  kommandokanalen med `2` (20–29) lagrar laddaren det den laddar med hela RAM inne (`$30`). Annars sätter den `$37` och
+  hoppar till `$0150`, mitt i en instruktion: en kopia utan felet kraschar.
+- **Drivkoden** är 256 byte som skickas till `$0600` med `M-W`, 32 byte i taget genom KERNAL:ns egen seriella rutin
+  (`$EDDD`), och startas med `M-E` (`$06D5` i första versionen, `$06CC` i andra). Filen öppnas först med sitt namn, så
+  DOS:en har hittat dess första sektor (`$18/$19` i driven). Drivkoden läser varje sektor i kedjan (DOS:en hittar
+  huvudet, `$F50A`, och avkodar GCR-byten koden läst, `$F8E0`), prövar kontrollsumman (`$F5E9`) och skickar alla 256
+  byte, länken först: spår 0 är filens sista sektor, och sektorbyten är då antalet byte.
+- **C64:an** tar emot två bitar i taget med kod laddaren kopierat till stacksidan (`$0100`).
+- **Första versionen** (1987: Mag Max, Top Gun, Arkanoid, Short Circuit) lägger sig i LOAD-vektorn (`$0330`) och laddar
+  spelet med KERNAL:ns LOAD; ett namn som börjar med `$` går till KERNAL:n. Driven skickar varje byte inverterad
+  (`eor #$ff` i mottagningen). Efter laddningen startar den spelet (`$4800` i Mag Max, `$B700` i Top Gun).
+- **Andra versionen** (1988–89: Rastan, Typhoon, Combat School, Gryzor, Platoon, Batman, WEC Le Mans, Robocop,
+  Operation Wolf med flera) har en egen laddrutin med namnet i `$B7/$BB/$BC`, laddar en bild (`PICCY`) och sedan
+  spelet, och driven skickar bitparen ur en tabell. Spelen behåller laddaren för sina nivåer (Rastans
+  `DAVE'S ROUTINES`, Typhoons `LAY`). The Untouchables har andra versionen i själva bootfilen, utan laddarfil och utan
+  kontroll där.
+
+**Analysen** (`oceandisk` i `analyze/loaders.ts`, 8.11c) känner laddaren på bootet, kontrollen och andra versionens
+egna rutiner. Första versionens drivkod, mottagning och LOAD-krok räknas bara tillsammans med dem: samma kod finns på
+andra utgivares diskar (Firebirds turbo på Microrhythm och Olli & Lissa, Odins Heartland, Europress Fun School 4), och
+de heter fortfarande *A fast loader (not one of the known ones)*. Varifrån den gemensamma koden kommer är inte känt.
+Drivkodens del säger *code for the 1541 at $0600*, så fliken *Drive code* (13.5k) lägger den där och den
+återassemblerar till samma byte. Crackergruppernas `'FAST' BY MATT` (TDF), som ligger först på många crackade diskar,
+är Oceans andra version i eget omslag och heter därför Oceans också.
+
+**Vid montering** (`readOceanDisk`) letas bootet (koden ovan), filen det namnger (`lda #längd / ldx / ldy / jsr
+SETNAM`), och i den kontrollen, versionen, sektorn ur `U1:`-kommandot, filerna den laddar (SETNAM, eller andra
+versionens `sta $b7 … sta $bb … sta $bc`) och, i första versionen, spelets start (`… cld / sei / jmp`). Utan boot tas
+första filen med kontrollen, annars en fil med andra versionens sändning eller mottagning och `M-WM-E`. Ett namn
+jämförs som DOS:en gör (`*` för resten, `?` för ett tecken, blanksteg efter namnet räknas inte). Sektorns fel läses
+ur avbildens felbyte (en D64:s, eller en G64:s avkodade sektorer): 20–29 är det laddaren vill ha. Toasten och en rad i
+Explorer (*Disk*) säger t.ex. *Ocean's disk loader: the first version: "LOADER" starts through CHROUT's vector ($0363)
+and loads "F", which loads "MAG MAX" and starts it at $4800; its copy protection's sector 22/10 has the read error it
+wants on this image (error 23)*. Har avbilden inget fel där (ofta: inga felbyte alls) står det att laddaren stannar vid
+sin kontroll *unless a crack has it go round the check*: crackade kopior har kvar kontrollens kod och går förbi den
+på egna sätt (Excess Batman sätter `$30` och hoppar över den), så det går inte att säga mer än vad kontrollen vill ha.
+Filer som behåller laddaren räknas upp (högst tre vid namn). Knappen **Loader file** på raden öppnar laddarfilen.
+`mimir disks` räknar disken som `oceandisk`.
+
+**Kontrollen:**
+- Hela `Archives\Games` (139 036 D64/G64): 632 avbilder har något av laddarens egna kännetecken, och 560 läses som
+  Oceans vid montering (resten har bara lösa bitar, t.ex. `'FAST' BY MATT` packad, eller bootet utan laddarfil).
+  Ingen läses som Oceans utan ett eget kännetecken, och läsaren ger inget fel på någon av de 1 811 avbilder som har
+  någon bit av koden. Drivkoden ensam, eller med första versionens mottagning, finns på drygt 1 000 avbilder till.
+- De fem originalen i `Preservers\Disc`: Mag Max och Top Gun (första versionen, fel 23 på 22/10), Rastan och Typhoon
+  sida 1 (andra, med `PICCY` och spelet), Typhoon sida 2 (bara `LAY`, som laddar `A`), The Untouchables (bootet har
+  laddaren); Rastans säkerhetskopia utan felbyte får raden om att kontrollen inte klaras. Heartland, Firebirds
+  disketter och Fun School 4 läses inte som Oceans.
+- **Tester:** `packages/core/test/ocean-disk.test.ts` bygger egna diskar (`test/helpers/ocean-disk.ts`: bootet,
+  laddarfilen i båda versionerna satt ihop av de rutiner laddaren känns på, med och utan kontroll, D64 med och utan
+  felbyte) och prövar läsaren, namnen med `*`, laddaren i bootet, analysen av filerna med drivkoden på `$0600` och att
+  första versionens kod ensam inte får namnet; `fixtures/d64/ocean-demo.d64` monteras av e2e-testet (toasten, raden,
+  *Loader file*, Loaders och *Drive code*).
+
+**Sindri** kör laddaren som den är, utan något eget för den: Sindris 1541 ger felet på 22/10 ur avbildens felbyte, så
+kontrollen klaras, och drivkoden körs i driven. **Unpack** på `LOADER` (med disken i driven) ger Mag Max från `$4800`,
+Top Gun från `$B700` vidare till `$0680`, Typhoon från `$0400` och The Untouchables (G64) från `$814E`. Rastans
+säkerhetskopia utan felbyte hamnar i `$0150` och tillbaka vid READY, som på en riktig C64.
+
+Inte gjort: Rastans laddare visar bilden och väntar på mellanslag (`lda $dc01 / cmp #$ef` på `$11FC`). Sindri trycker
+bara tangenter åt det första programmet (8.11b), och laddaren är här det andra lagret, så Unpack på `LOADER` stannar
+vid laddaren med bilden laddad; spelet öppnas då som fil (`DAVE'S ROUTINES`). Senare Ocean-spel (1990–92: The Addams
+Family, Hook, Terminator 2, The Simpsons) har samma boot och kontroll men en annan laddare efter den: analysen kallar
+dem Oceans på bootet och kontrollen, läsaren vid montering säger inget om dem, och laddaren är inte utredd.
 
 ### 13.6 Terminal
 

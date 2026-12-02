@@ -126,6 +126,7 @@ export { RELEASE_KINDS, releaseImage, releaseStarts, type ReleaseKind } from './
 export { AsmC64, asmC64Text, c64Held, c64Key, C64_KEYS, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, PAL_LINES, NOWHERE, type AsmC64Cart, type AsmC64Options, type AsmC64Program, type C64Key } from './asm-c64';
 export { RunTrace, TRACE_SIZE, type TraceEntry } from './run-trace';
 export { compileCond, condStops, condText, readyConds, tidyCond, type BreakCond, type CondContext, type CondFn, type ReadyCond } from './break-cond';
+export { readOceanDisk, type OceanDisk, type OceanDiskFile } from './c64/ocean-disk';
 export { reasmC64, reasmCallSite, reasmDebugProgram, reasmMachine, reasmTapeLoad, type ReasmDebugProgram, type ReasmDebugProject, type ReasmStart } from './reasm-debug';
 export { asListed, copiedFrom, liveLines, type LiveLine } from './reasm-debug';
 export { ACCESS_READ, ACCESS_WRITE, accessMask, accessOf, accessStops, nextAccess, reasmRunFindings, toggleAccessStop, entersWritten, writtenAround, reasmProfile, profileAddrOf, profileLineOf, PROFILE_LISTING, type RunFinding } from './reasm-debug';

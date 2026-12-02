@@ -52,6 +52,10 @@ interface Known {
   kernal?: boolean;
 }
 
+/** how the drive code of Ocean's disk loader starts, in both its versions: the job that reads a sector (lda #$03 / sta $31 /
+ *  jsr $f50a, then the GCR bytes into $0300 and $01ba, and jsr $f8e0) */
+const OCEAN_DRIVE = 'A9 03 85 31 20 0A F5 50 FE B8 AD 01 1C 99 00 03 C8 D0 F4 A0 BA 50 FE B8 AD 01 1C 99 00 01 C8 D0 F4 20 E0 F8';
+
 const KNOWN: Known[] = [
   {
     id: 'spindle', name: 'Spindle (lft)', how: '2-bit + ATN, synchronous; one resident page that the program calls with jsr, the VIC bank set through $dd02',
@@ -158,6 +162,35 @@ const KNOWN: Known[] = [
       { pat: pat('42 2D 45 20 32 20 30 20 31 34 20 30'), role: 'command', what: 'drive command B-E 2 0 14 0: the DOS reads 14/0 into buffer 2 and runs it', weak: true },
     ],
     text: 'DISK-SPEED',
+  },
+  {
+    // Ocean's and Imagine's disk loader (1987-89): read from the loader files of Mag Max and Top Gun (the first
+    // version) and of Rastan and Typhoon (the second, which the games keep too: "DAVE'S ROUTINES", "LAY"). The drive
+    // code, the first version's send and receive and its LOAD are on other publishers' disks as well (Firebird's
+    // "Software Turbo", Odin's Heartland, Europress' Fun School 4), so those count only with what is Ocean's own: the
+    // boot file, the check of the protection's sector and the second version's send and receive
+    id: 'oceandisk', name: "Ocean's disk loader (Ocean/Imagine)",
+    how: "a fast loader for the disk's own files, behind a copy protection: the boot file LOADER (1 block) loads over the KERNAL's vectors and starts through CHROUT's ($0326) as LOAD prints, then loads the loader file with the KERNAL. That file asks the DOS for sector 22/10 (U1:2,0,22,10), which has a read error on the original: an answer that starts with \"2\" lets the loader store with all of the RAM in ($30), anything else sends it into the stack page at $0150. A file is opened by its name, so that the DOS finds its first sector ($18/$19 in the drive); then the drive code goes to $0600 with M-W, 32 bytes at a time, and is started with M-E. It reads each sector of the file's chain (the DOS finds the header and decodes the GCR bytes it read) and sends all 256 bytes, the link first: a track of 0 ends the file, and the sector byte is then the number of the last byte. The C64 gets two bits at a time on CLK and DATA from code in the stack page, the border flashing, and stores from the file's load address or where LOAD was told. The first version (Mag Max, Top Gun) puts itself in the LOAD vector ($0330; a name that starts with $ goes to the KERNAL) and sends each byte inverted; the second (Rastan, Typhoon, The Untouchables) loads its picture and the game itself, sends each bit pair from a table, and the games keep it for their levels",
+    signs: [
+      { pat: pat('78 A9 37 85 01 A9 F1 8D 27 03 A9 CA 8D 26 03 A9 00 85 9D 58'), role: 'install', what: "the boot file LOADER: it loads over the KERNAL's vectors and starts through CHROUT's ($0326) as LOAD prints; it puts CHROUT back and loads the loader file with the KERNAL" },
+      { pat: pat('C9 32 D0 07 A9 30 8D .. .. D0 08 A9 37 8D .. .. 4C 50 01'), role: 'install', what: 'the copy protection\'s check: the DOS has read sector 22/10, which has a read error on the original; an answer that starts with "2" lets the loader store with all of the RAM in ($30), anything else sends it into the stack page at $0150' },
+      { pat: pat('55 31 3A 32 2C 30 2C 32 32 2C 31 30'), role: 'command', what: 'drive command U1:2,0,22,10: the DOS reads sector 22/10 through channel 2, the sector with the read error that the copy protection checks', weak: true },
+      // the drive code, 256 bytes sent to $0600: all of it first, so that it is one part (a routine found inside a part
+      // is that part's); the second version's is Ocean's own, the first version's other publishers' too
+      { pat: pat(OCEAN_DRIVE + ' ..'.repeat(0x80 - 36) + ' 85 85 86 82 AA 2C 00 18 10 FB A0 10 8C 00 18'), role: 'drivecode', what: "code for the 1541 at $0600 (the second version): a job that has the DOS find the sector's header ($f50a), reads the 325 GCR bytes itself, has the DOS decode them ($f8e0) and check the sum, sends the sector's 256 bytes, two bits at a time from a table, and goes on to the sector its link names; M-E starts it at $06cc with the file's first sector, which OPEN left at $18/$19", span: [0, 0xf3] },
+      { pat: pat(OCEAN_DRIVE + ' ..'.repeat(0x86 - 36) + ' 85 85 2C 00 18 10 FB A9 10 8D 00 18'), role: 'drivecode', what: "code for the 1541 at $0600 (the first version): a job that has the DOS find the sector's header ($f50a), reads the 325 GCR bytes itself, has the DOS decode them ($f8e0) and check the sum, sends the sector's 256 bytes, two bits at a time (asl $85 / rol / asl), and goes on to the sector its link names; M-E starts it at $06d5 with the file's first sector, which OPEN left at $18/$19", span: [0, 0xfc], weak: true },
+      // the drive code of a game's own copy, put together another way (The Untouchables)
+      { pat: pat('2C 00 18 10 FB A0 10 8C 00 18 29 03 A8 B9 .. .. 2C 00 18 30 FB 8D 00 18'), role: 'drivecode', what: 'code for the 1541 (the second version): it sends a byte, two bits at a time from a table, when the C64 has let DATA go' },
+      { pat: pat('20 00 C1 A5 18 A6 19 85 0C 86 0D 8D 00 03 8E 01 03 A9 E0 85 03 A5 03 30 FC C9 02 90 F4 C9 7F F0 03 4C 0A E6 4C 9E C1'), role: 'drivecode', what: "code for the 1541, where M-E starts it: the file's first track and sector, which OPEN left at $18/$19, go to the job ($e0 for the buffer at $0600); it runs the job again for each sector and goes back to the DOS at the file's end", weak: true },
+      // the part the loader copies to the stack page, all of it first; then the receive loop alone, as a game keeps it
+      { pat: pat('A0 00 A2 04 20 82 01 F0 .. 20 82 01 E0 02 F0 03 20 67 01'), role: 'resident', what: 'the loader\'s own part (the second version), which it copies to the stack page ($0100-$01d7): it takes the sectors the drive sends (a link of 0 ends the file), each byte with four reads of CLK and DATA (lda $dd00 / asl / ror $a4 / asl / ror $a4), and stores them with all of the RAM in from the file\'s load address, or where it was told', span: [0, 0xd8] },
+      { pat: pat('4C 00 01 20 8B 01 85 AE 20 8B 01 85 AF A5 02 D0 08'), role: 'resident', what: 'the loader\'s own part (the first version), which it copies to the stack page ($0100-$01e6): it takes the sectors the drive sends (a link of 0 ends the file), each byte with four reads of CLK and DATA (lda $dd00 / asl / php / asl / rol $a4 / plp / rol $a4) and inverted, stores them from the file\'s load address or where LOAD was told, and starts the game', span: [0, 0xe7], weak: true },
+      { pat: pat('AD 00 DD 0A 66 A4 0A 66 A4 AD 00 DD 0A 66 A4 0A 66 A4'), role: 'resident', what: 'receives a byte (the second version): waits for the drive on DATA, then reads CLK and DATA four times (lda $dd00 / asl / ror $a4 / asl / ror $a4), the border flashing' },
+      { pat: pat('AD 00 DD 0A 08 0A 26 A4 28 26 A4 AD 00 DD 0A 08 0A 26 A4 28 26 A4'), role: 'resident', what: 'receives a byte (the first version): reads CLK and DATA four times (lda $dd00 / asl / php / asl / rol $a4 / plp / rol $a4) and inverts the byte, the border flashing', weak: true },
+      { pat: pat('86 C3 84 C4 85 93 A0 00 8C A1 02 8C 15 D0 B1 BB C9 24 D0 03 4C A7 F4'), role: 'resident', what: 'its LOAD (the first version; the vector at $0330 points here): a name that starts with $ goes to the KERNAL, any other file is opened, so that the DOS finds its first sector, and loaded by the drive code', weak: true },
+      { pat: pat('B9 .. .. 20 DD ED C8 C0 03 D0 F5 A5 05 20 DD ED A5 06 20 DD ED A9 20 20 DD ED'), role: 'install', what: 'sends the drive code: M-W, the address and 32 bytes at a time to $0600-$06ff, through the KERNAL\'s own serial routines ($eddd), then M-E', weak: true },
+      { pat: pat('4D 2D 57 4D 2D 45 .. 06'), role: 'command', what: 'the drive commands M-W and M-E as the loader keeps them: the letters of both, then where M-E starts the drive code (M-W\'s address and length come from the loop that sends it)', weak: true },
+    ],
   },
   {
     id: 'covert', name: 'Covert Bitops loader (Cadaver)', how: '2-bit, the C64 reads $dd00 four times per byte (lsr / lsr / eor $dd00), or 1-bit (version 2); files by a name of two letters (version 3: two hex digits), loaded as they are or unpacked with Exomizer or Pucrunch while they load',

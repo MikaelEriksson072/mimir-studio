@@ -1,4 +1,4 @@
-import type { Addr, BitfireDisk, BoozeDisk, CovertDisk, D64Image, DlocDisk, IfflDisk, KickProblem, DiskSpeedDisk, KrillDisk, ListingLine, LogLevel, ParaProtectDisk, PirateSlayerDisk, ProblemCode, SparkleDisk, SpindleDisk, TapeImage, VerifyResult } from '@mimir/core';
+import type { Addr, BitfireDisk, BoozeDisk, CovertDisk, D64Image, DlocDisk, IfflDisk, KickProblem, DiskSpeedDisk, KrillDisk, OceanDisk, ListingLine, LogLevel, ParaProtectDisk, PirateSlayerDisk, ProblemCode, SparkleDisk, SpindleDisk, TapeImage, VerifyResult } from '@mimir/core';
 import type { IconName } from './icon-paths';
 
 /** The mounted .d64 or .g64: its directory is listed in the Explorer, and a copy goes into VICE's drive 8 on Build &
@@ -9,7 +9,7 @@ import type { IconName } from './icon-paths';
  *  on it or they are packed as that loader reads them (the Covert script tab lists them); `dloc`: its directory's files, when DLoC's loader's code is on it or they are packed with ZX0 as that loader reads them (the DLoC script tab lists them); `iffl`: its IFFL files, each one file holding a game's parts (the IFFL tab lists them); `pirateslayer`: Electronic Arts' copy protection on it (the Pirate Slayer tab); `paraprotect`: Para-Protect's boot on it, the files its loader and the game read (the Para-Protect tab); `diskspeed`: Disk-Speed's boot and drive code on it, the files of its loader's table (the Disk-Speed tab); `sides`: the
  *  release's next disks or sides from its folder (or dropped with it), in order: Sindri turns to them when the program
  *  asks */
-export interface MountedDisk { name: string; path: string | null; bytes: Uint8Array; img: D64Image; spindle: SpindleDisk | null; bitfire: BitfireDisk | null; booze: BoozeDisk | null; sparkle: SparkleDisk | null; krill: KrillDisk | null; covert: CovertDisk | null; dloc: DlocDisk | null; iffl: IfflDisk | null; pirateslayer: PirateSlayerDisk | null; paraprotect: ParaProtectDisk | null; diskspeed: DiskSpeedDisk | null; sides: DiskSide[] }
+export interface MountedDisk { name: string; path: string | null; bytes: Uint8Array; img: D64Image; spindle: SpindleDisk | null; bitfire: BitfireDisk | null; booze: BoozeDisk | null; sparkle: SparkleDisk | null; krill: KrillDisk | null; covert: CovertDisk | null; dloc: DlocDisk | null; iffl: IfflDisk | null; pirateslayer: PirateSlayerDisk | null; paraprotect: ParaProtectDisk | null; diskspeed: DiskSpeedDisk | null; ocean: OceanDisk | null; sides: DiskSide[] }
 /** one of a mounted disk's next sides: its file name and bytes */
 export interface DiskSide { name: string; bytes: Uint8Array }
 

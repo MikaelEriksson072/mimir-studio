@@ -7320,6 +7320,52 @@ test('a mounted Disk-Speed disk: the boot, the drive code\'s key and the files o
   });
 });
 
+test('a mounted disk with Ocean\'s disk loader: how it starts and its copy protection\'s sector in the Explorer, the loader file with its drive code at $0600', async ({ app, page }) => {
+  // fixtures/d64/ocean-demo.d64 (packages/core/test/ocean-disk.test.ts): the boot LOADER over the KERNAL's vectors,
+  // the loader file F (the second version) with its check of sector 22/10, which has a data checksum error in the
+  // image's error bytes, a picture, the raster demo as the game and a file that keeps the loader
+  await waitForListing(page);
+  await openSection(page, 'Files');
+  await stubDialogs(app, { open: [join(repoDir, 'fixtures/d64/ocean-demo.d64')] });
+  await fromFileMenu(page, 'Mount disk image (D64, G64)…');
+  const summary = '"LOADER" starts through CHROUT\'s vector ($0363) and loads "F", which loads "PICCY" and "GAME"; its copy protection\'s sector 22/10 has the read error it wants on this image (error 23); "LAY" keeps the loader too';
+  await expect(toast(page, `Mounted ocean-demo.d64: "OCEAN DEMO", 5 files; Ocean's disk loader (the second version): ${summary}`)).toBeVisible();
+  await openSection(page, 'Disk');
+  // the files are the directory's own: no tab for the disk, a line in the Explorer
+  await expect(page.getByRole('list', { name: 'Files on ocean-demo.d64' }).getByRole('listitem')).toHaveCount(5);
+  await expect(page.locator('.disk-spindle')).toHaveText(new RegExp(`^Ocean's disk loader: the second version: ${summary.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*Loader file$`));
+
+  await test.step('Loader file opens the file with the loader: the Explorer names it, with its parts', async () => {
+    const button = page.locator('.disk-spindle').getByRole('button', { name: 'Loader file' });
+    await expect(button).toHaveAttribute('title', 'Open "F", the file with the loader: its drive code is in the Drive code tab');
+    await button.click();
+    await expect(toast(page, 'Loaded F.prg at $1000')).toBeVisible();
+    const loader = page.getByRole('region', { name: 'Loaders', exact: true }).getByLabel("Ocean's disk loader (Ocean/Imagine)");
+    await expect(loader).toBeVisible();
+    await expect(loader).toContainText("a fast loader for the disk's own files, behind a copy protection");
+    await expect(loader.locator('li')).toHaveText([/installer$/, /drive command$/, /^\$106a–\$115c\s*drive code$/, /drive command$/, /installer$/, /^\$118d–\$1264\s*on the C64$/]);
+  });
+
+  await test.step('the Drive code tab has the drive code where it runs in the 1541, at $0600, and the same bytes again', async () => {
+    await page.getByRole('tab', { name: 'Drive code' }).click();
+    await expect(page.locator('.drive-check')).toHaveText('Re-assembles to the same 243 bytes');
+    await expect(page.locator('.drive .monaco-editor')).toContainText('$106a-$115c  runs at $0600-$06f2');
+    await page.getByRole('tab', { name: 'Listing' }).click();
+  });
+
+  await test.step('the boot file is the loader\'s too', async () => {
+    await page.getByRole('list', { name: 'Files on ocean-demo.d64' }).getByRole('listitem').filter({ hasText: 'LOADER' }).click();
+    await expect(toast(page, 'Loaded LOADER.prg at $0316')).toBeVisible();
+    const loader = page.getByRole('region', { name: 'Loaders', exact: true }).getByLabel("Ocean's disk loader (Ocean/Imagine)");
+    await expect(loader.locator('li')).toHaveText([/^\$0363–\$0394\s*installer$/]);
+  });
+
+  await test.step('ejecting the disk takes the line away', async () => {
+    await page.getByRole('button', { name: 'Eject disk' }).click();
+    await expect(page.locator('.disk-spindle')).toHaveCount(0);
+  });
+});
+
 test('a tape in the datasette: its files in the Explorer and the Tape tab, TapeTool\'s command lines, the boot file with its header, Build & Run and Sindri reading the tape', async ({ app, page, workDir }) => {
   // fixtures/tap/mimir-demo.tap (packages/core/test/tap.test.ts): a KERNAL boot file whose loader, in the tape buffer,
   // reads the raster demo (TapeTool's TinyHeader format) from the tape and starts it; a sine table in two blocks in

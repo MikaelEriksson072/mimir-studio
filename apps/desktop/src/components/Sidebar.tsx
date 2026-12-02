@@ -785,6 +785,16 @@ function DiskSection({ disk, open, onEject, onOpenFromDisk, onFileMenu, onShowSp
           </div>
         );
       })()}
+      {disk.ocean && (() => {
+        // the loader loads the directory's own files: no tab, the file with the loader opens from here
+        const p = disk.ocean, f = img.files.find(x => x.name === p.loader.name && x.track === p.loader.track && x.sector === p.loader.sector);
+        return (
+          <div className="disk-spindle tall">
+            <span><b>Ocean's disk loader:</b> {p.summary.replace(/^Ocean's disk loader \((.+?)\): /, '$1: ')}</span>
+            {f && <button className="btn small" title={`Open "${f.name}", the file with the loader: its drive code is in the Drive code tab`} onClick={() => onOpenFromDisk(f, false)}>Loader file</button>}
+          </div>
+        );
+      })()}
       <div className="side-hint">{c64 ? '' : `${img.freeBlocks} blocks free · `}{img.tracks !== 35 ? `${img.tracks} tracks · ` : ''}{img.format === 'G64' ? 'G64 (GCR tracks) · ' : ''}in drive 8 on Build &amp; Run</div>
     </SideSection>
   );
