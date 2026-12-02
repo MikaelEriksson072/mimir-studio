@@ -5636,7 +5636,9 @@ och kör fram till instruktionen.
 | *Stop* | `Ctrl+Shift+F5` | slutar debugga |
 
 `Ctrl+F5` startar från programmets start. Tangenterna gäller i listningen, Memory och Graphics när ingen dialog är
-öppen och inget fält har fokus.
+öppen och inget fält har fokus. När raden kommer upp med en ny körning lyser den upp en stund (ett par sekunder,
+två pulser i accentfärgen; stilla sken med *reduced motion*), så att det syns att den finns där. Kommer den
+tillbaka från en annan flik i samma körning lyser den inte igen.
 
 **Kör till markören.** `Alt+F8`, *To cursor* i raden eller högerklick → *Block* → *Run to here* kör tills PC är på
 radens instruktion. En brytpunkt eller ett stopp på åtkomst på vägen stoppar där i stället. När det inte debuggas

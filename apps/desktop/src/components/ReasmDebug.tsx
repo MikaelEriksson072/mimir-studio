@@ -532,10 +532,22 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   };
 }
 
-/** The debugger's row of buttons, above the listing while the program is debugged. */
+/** the machine of the run whose row of buttons was last lit up as it came up: a row that comes back (from another
+ * tab) in the same run is not lit again */
+let litFor: object | null = null;
+
+/** The debugger's row of buttons, above the listing while the program is debugged. It is lit up for a moment as it
+ * comes up with a new run, so that it is seen to be there. */
 export function ReasmDebugBar({ g, onToCursor, findings, onFindings }: { g: ReasmDebugger; onToCursor: () => void; findings: number; onFindings: () => void }) {
   const { c64, setC64 } = useScripts();
   const d = g.d;
+  const machine = d?.m ?? null;
+  const [lit, setLit] = useState(0);
+  useEffect(() => {
+    if (!machine || litFor === machine) return;
+    litFor = machine;
+    setLit(n => n + 1);
+  }, [machine]);
   if (!d) return null;
   const whole = d.m instanceof AsmC64;
   const how = d.m instanceof AsmC64
@@ -543,6 +555,7 @@ export function ReasmDebugBar({ g, onToCursor, findings, onFindings }: { g: Reas
     : 'Mimir\'s 6510, memory only: no ROMs or I/O';
   return (
     <div className="reasm-dbg-bar" role="group" aria-label="Debugging">
+      {lit > 0 && <span key={lit} className="reasm-dbg-lit" aria-hidden="true" />}
       <div className="scr-dbg-tools">
         {g.busy
           ? <button className="btn small" onClick={g.pause} title="Stop where it is now, and go on debugging from there">Pause</button>

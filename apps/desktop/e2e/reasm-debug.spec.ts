@@ -47,7 +47,18 @@ test('the re-assembler\'s debugger: the program stepped in Mimir\'s 6510 beside 
     await expect(bar).toContainText('Mimir\'s 6510, memory only');
     await expect(pcAdr(page)).toHaveText('080d');
     await expect(panel.getByRole('table', { name: 'Stack' })).toContainText('the end of the run');
+    // the row of buttons is lit up as it comes up, over the row and out of the pointer's way
+    const lit = bar.locator('.reasm-dbg-lit');
+    await expect(lit).toHaveCount(1);
+    expect(await lit.evaluate(e => { const s = getComputedStyle(e); return [s.animationName.replace(/-still$/, ''), s.pointerEvents, s.position]; })).toEqual(['reasm-dbg-lit', 'none', 'absolute']);
     await shot(page, 'reasm-1-debug');
+    // back from another tab in the same run it is not lit again
+    await page.getByRole('tab', { name: 'Scripts' }).click();
+    await expect(bar).toBeHidden();
+    await page.getByRole('tab', { name: 'Listing' }).click();
+    await expect(bar).toBeVisible();
+    await expect(lit).toHaveCount(0);
+    await expect(pcAdr(page)).toHaveText('080d');
   });
 
   await test.step('F8 steps into the routine, Shift+F6 runs out of it, F6 goes over it, Ctrl+F6 runs the loop to its end', async () => {
@@ -97,6 +108,7 @@ test('the re-assembler\'s debugger: the program stepped in Mimir\'s 6510 beside 
     await expect(toast(page, /^\$0821 is watched/)).toBeVisible();
     await page.keyboard.press('Control+F5');
     await expect(pcAdr(page)).toHaveText('080d');
+    await expect(bar.locator('.reasm-dbg-lit')).toHaveCount(1);
     await expect(panel.getByRole('table', { name: 'Watch' })).toContainText('$0821');
     await page.getByRole('button', { name: /^Continue/ }).click();
     await expect(panel).toContainText('Stopped at the breakpoint on the instruction at $0816');
