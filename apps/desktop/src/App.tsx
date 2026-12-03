@@ -5004,7 +5004,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       const k = keyRef.current;
       if (k.overWork) return;
       const t = e.target as HTMLElement | null;
-      const typing = !!t?.closest?.('input, textarea, select, .monaco-editor');
+      // (a switch or a check box is not typed in: the window's keys work with one in focus, as F8 after Raster view)
+      const typing = !!t?.closest?.('input:not([type=checkbox]):not([type=radio]), textarea, select, .monaco-editor');
       const ctrl = e.ctrlKey || e.metaKey;
       const run = (id: string) => { const c = k.commands.find(x => x.id === id); if (c) { e.preventDefault(); c.run(); } };
       if (ctrl && e.shiftKey && e.key.toLowerCase() === 'p') { e.preventDefault(); setModal('palette'); return; }

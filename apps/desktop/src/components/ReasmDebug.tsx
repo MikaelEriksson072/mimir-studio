@@ -18,7 +18,7 @@ import { RasterPane } from './AsmRaster';
 import { ProfilePane } from './AsmProfile';
 import { asListed, copiedFrom, liveLines } from '@mimir/core';
 import { accessMask, accessOf, accessStops as stopsAccess, nextAccess, AsmC64, asmC64Text, asmEndText, asmLoopAt, asmLoopLeft, asmMachineMemory, c64Held, c64Key, cartModeName, crtMode, endedWell, FRAME_CYCLES, h2, h4, LINE_CYCLES, PAL_CLOCK, reasmC64, reasmCallSite, reasmDebugProgram, reasmMachine, SPACE,
-  type AccessStop, type Addr, type AnalysisResult, type C64Key, type ReasmDebugProgram, type ReasmDebugProject, type Roms, type ScriptMachine, type VicScreen } from '@mimir/core';
+  type AccessStop, type Addr, type AnalysisResult, type C64Key, type ReasmDebugProgram, type ReasmDebugProject, type RasterBeam, type Roms, type ScriptMachine, type VicScreen } from '@mimir/core';
 import type { ToastKind } from '../lib/types';
 import { Icon } from '../lib/icons';
 import { cx, errorText, store } from '../lib/util';
@@ -50,10 +50,10 @@ const readFolds = (): ReadonlySet<string> => {
 };
 const readKind = (): ReasmMachineKind => (store.get<string | null>(KIND_KEY, null) === 'memory' ? 'memory' : 'c64');
 
-/** What changes as the program runs on: the whole C64's picture (`n` tells one from the next) and a count of the parts
- *  run. Kept apart from the window's own state, so that a run draws only the panel and the screen beside the listing
- *  each frame, not the window. */
-const useRun = create<{ pic: { p: VicScreen; n: number } | null; tick: number; side: SideTab }>(() => ({ pic: null, tick: 0, side: 'regs' }));
+/** What changes as the program runs on: the whole C64's picture (`n` tells one from the next; `beam`: where the raster
+ *  beam was as it was drawn) and a count of the parts run. Kept apart from the window's own state, so that a run draws
+ *  only the panel and the screen beside the listing each frame, not the window. */
+const useRun = create<{ pic: { p: VicScreen; n: number; beam: RasterBeam } | null; tick: number; side: SideTab }>(() => ({ pic: null, tick: 0, side: 'regs' }));
 /** which of the two a row too narrow for both shows beside the listing: the panel (the registers, the stack, the next
  *  instructions) or the C64's screen. A run in the C64's own time shows the screen, a stop the panel; a click on a tab
  *  picks the other until the next of them. */
@@ -279,7 +279,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   useEffect(() => () => { pauseReq.current = true; dbgRef.current = null; }, []);
   /** VICE's ROMs for the whole C64 (asked for once; null: there are none) */
   const roms = useRef<Roms | null | undefined>(undefined);
-  const showPic = (m: AsmC64, now: boolean) => useRun.setState(s => ({ pic: { p: m.picture(now), n: (s.pic?.n ?? 0) + 1 } }));
+  const showPic = (m: AsmC64, now: boolean) => useRun.setState(s => ({ pic: { p: m.picture(now), n: (s.pic?.n ?? 0) + 1, beam: m.beam() } }));
   const [live, setLive] = useState<ReasmLive | null>(null);
   const [seen, setSeen] = useState<ReasmSeen | null>(null);
   const memOf = (d: Debugging) => (d.m instanceof AsmC64 ? d.m.m.ram.slice() : asmMachineMemory(d.m));
@@ -813,6 +813,7 @@ export function ReasmDebugSide({ g, names: plain, rowWidth }: { g: ReasmDebugger
         <div className="scr-screen-col" style={{ width: c64.width }}>
           <ScriptScreenPanel screen={m instanceof AsmC64 ? m.text() : m.screen.state()} live extended={c64.extended} zoom={c64.zoom} mag={c64.mag} size={c64.size}
             picture={m instanceof AsmC64 ? pic?.p ?? null : null} frame={pic?.n ?? 0}
+            beam={m instanceof AsmC64 ? pic?.beam ?? null : null} raster={c64.raster} onRaster={v => setC64({ raster: v })}
             tools={m instanceof AsmC64 ? <select className="reasm-dbg-joy" aria-label="Keys on the C64 screen" value={g.joy} onChange={e => g.setJoy(Number(e.target.value) as ReasmJoy)}
               title="What the PC's keys are when the C64's screen has the focus: its keyboard, or with a joystick the arrow keys (or 8 2 4 6 on the number pad) its directions and Right Ctrl (or 0 on the number pad) its fire button; the other keys stay the keyboard's. Most games read the joystick in port 2">
               <option value={0}>Keyboard</option><option value={2}>Joystick 2</option><option value={1}>Joystick 1</option>

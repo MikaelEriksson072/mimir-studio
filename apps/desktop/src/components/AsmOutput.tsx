@@ -2,7 +2,7 @@
  * you type, and what the assembler found in the last build), Build (the last build's command and what it wrote), Last
  * run (how the last run in Mimir's 6510 ended, its registers and what it printed) and KERNAL (every KERNAL call, put in
  * the code at the caret: AsmKernal.tsx). */
-import { h2, h4, type Addr, type AsmCheck, type CyclePath, type HwRoutine, type RasterSummary, type ScriptLang, type ZpMap, type AsmLint, type ScriptRun, type VicScreen } from '@mimir/core';
+import { h2, h4, type Addr, type AsmCheck, type CyclePath, type HwRoutine, type RasterSummary, type ScriptLang, type ZpMap, type AsmLint, type ScriptRun, type RasterBeam, type VicScreen } from '@mimir/core';
 import { AsmKernalPane, type AsmCallInsert } from './AsmKernal';
 import { RasterPane, type AsmRasterView } from './AsmRaster';
 import { ProfilePane, type AsmProfileView } from './AsmProfile';
@@ -41,7 +41,7 @@ export interface AsmCycles {
   onToggle: (pc: Addr) => void;
 }
 /** a run in Mimir's 6510 that ended (Debug to its end), with how it ended in words */
-export interface AsmRunKept { run: ScriptRun; text: string; ok: boolean; at: number; /** the whole C64's picture as it was stopped */ picture?: VicScreen;
+export interface AsmRunKept { run: ScriptRun; text: string; ok: boolean; at: number; /** the whole C64's picture as it was stopped, and where its raster beam was */ picture?: VicScreen; beam?: RasterBeam;
   /** the whole C64's raster time as it was stopped */
   raster?: RasterSummary;
   /** the check of the program that run was of (its routines' lines and names) */

@@ -4,10 +4,12 @@
  * moves it, Ctrl+wheel zooms at the pointer), and Show large shows it as big as the window has room for, over the
  * window, until a click or Esc. In extended mode the screen has as many columns and rows as the panel has room for at
  * the size of a C64 pixel picked (never fewer than 40×25); a run gets the size the screen has when it starts. While a
- * script is debugged it shows the screen as the run has it now. */
+ * script is debugged it shows the screen as the run has it now. A whole C64's picture (the Assembler's run, the
+ * re-assembler's debugger) can show where the VIC's raster beam is now (Raster in its head): a line on the line $D012
+ * reads, bit 7 of $D011 its ninth bit, the cycle it has got to marked on it. */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { C64_BACKGROUND, C64_BORDER, C64_TEXT, SCREEN_C64, screenRowText, screenSize, type ScreenSize, type ScriptScreen, type VicScreen } from '@mimir/core';
+import { beamPixel, C64_BACKGROUND, C64_BORDER, C64_TEXT, h2, SCREEN_C64, screenRowText, screenSize, VIC_SCREEN, type RasterBeam, type ScreenSize, type ScriptScreen, type VicScreen } from '@mimir/core';
 import { charRom } from '../lib/charrom';
 import { builtinFont } from '../lib/gfxview';
 import { Icon } from '../lib/icons';
@@ -47,6 +49,37 @@ export interface ScriptScreenProps {
   keys?: { onKey: (e: React.KeyboardEvent, down: boolean) => void; onBlur: () => void; hint: string } | null;
   /** more for the screen's head, before its own buttons (the re-assembler's debugger: what the PC's keys are on it) */
   tools?: React.ReactNode;
+  /** where the whole C64's raster beam is now (AsmC64.beam): given with `picture` and `onRaster`, the head has the
+   *  Raster switch, and with it on (`raster`) a line over the picture shows the beam's line (what $D012 and bit 7 of
+   *  $D011 read) and its cycle */
+  beam?: RasterBeam | null;
+  raster?: boolean;
+  onRaster?: (on: boolean) => void;
+}
+
+/** the raster beam in words, in two parts: its line as $D012 and bit 7 of $D011 read it; its cycle, and where it is
+ *  when the picture does not show it */
+const beamParts = (b: RasterBeam): [string, string] => {
+  const { x, y } = beamPixel(b);
+  const off = y < 0 ? ', above the picture' : y >= VIC_SCREEN.height ? ', below the picture' : x < 0 ? ', left of the picture' : x >= VIC_SCREEN.width ? ', right of the picture' : '';
+  return [`Line ${b.line}: $D012 $${h2(b.line & 0xff).toUpperCase()}, $D011 bit 7 ${b.line >> 8}`, `cycle ${b.cycle}${off}`];
+};
+
+/** The raster beam over the picture: a line across it on the beam's line (at its edge, dashed, when the line is in a
+ *  blank the picture does not show), the beam's cycle marked on it (eight pixels, the cycle's), and its words beside
+ *  it, on the side away from the mark (under the line near the top). */
+function RasterLine({ beam, scale, pw, ph }: { beam: RasterBeam; scale: number; pw: number; ph: number }) {
+  const { x, y } = beamPixel(beam), parts = beamParts(beam), text = parts.join(' · ');
+  const vOut = y < 0 || y >= ph, hOut = x < 0 || x >= pw;
+  const yy = Math.max(0, Math.min(ph - 1, y)), xx = Math.max(0, Math.min(pw - 8, x));
+  // (a C64 pixel high, at least a CSS pixel; the mark five, at least six CSS pixels, and at least eight wide)
+  const h = Math.max(1, scale), mark = Math.max(6, 5 * scale);
+  return (
+    <div className={cx('c64s-raster', vOut && 'out')} role="group" aria-label={`Raster beam. ${text}`} style={{ top: yy * scale, height: h }}>
+      <span className={cx('c64s-raster-mark', hOut && 'out')} style={{ left: xx * scale, width: Math.max(8, 8 * scale), height: mark, top: (h - mark) / 2 }} />
+      <span className={cx('c64s-raster-tag', yy < 24 && 'below', xx > pw / 2 ? 'left' : 'right')} aria-hidden="true"><span>{parts[0]}</span> <span>· {parts[1]}</span></span>
+    </div>
+  );
 }
 
 /** the display's pixels a C64 pixel takes at a size in CSS pixels: whole ones, so that the letters stay sharp */
@@ -102,7 +135,7 @@ export const screenLines = (s: ScriptScreen, cols = s.cols, rows = s.rows): stri
 type CursorPic = { col: number; row: number; glyph: HTMLCanvasElement };
 
 /** The screen's picture (a C64 pixel a canvas pixel in `base`) at a scale, with the blinking cursor. */
-function Picture({ base, cursor, scale, dpr, label }: { base: HTMLCanvasElement; cursor: CursorPic | null; scale: number; dpr: number; label: string }) {
+function Picture({ base, cursor, scale, dpr, label, beam = null }: { base: HTMLCanvasElement; cursor: CursorPic | null; scale: number; dpr: number; label: string; beam?: RasterBeam | null }) {
   const pw = base.width, ph = base.height, { k, pixelated } = drawing(scale, dpr, pw, ph);
   const cv = useRef<HTMLCanvasElement>(null), cc = useRef<HTMLCanvasElement>(null);
   useLayoutEffect(() => {
@@ -124,13 +157,16 @@ function Picture({ base, cursor, scale, dpr, label }: { base: HTMLCanvasElement;
       <canvas ref={cv} width={pw * k} height={ph * k} role="img" aria-label={label} style={{ width: pw * scale, height: ph * scale, imageRendering: rendering }} />
       {cursor && <canvas ref={cc} className="c64-cursor" width={8 * k} height={8 * k} aria-hidden="true"
         style={{ left: (BX + cursor.col * 8) * scale, top: (BY + cursor.row * 8) * scale, width: 8 * scale, height: 8 * scale, imageRendering: rendering }} />}
+      {beam && <RasterLine beam={beam} scale={scale} pw={pw} ph={ph} />}
     </div>
   );
 }
 
-export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, size, live, onExtended, onZoom, onMag, onSize, onCopy, onClose, picture = null, frame = 0, keys = null, tools = null }: ScriptScreenProps) {
+export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, size, live, onExtended, onZoom, onMag, onSize, onCopy, onClose, picture = null, frame = 0, keys = null, tools = null, beam = null, raster = false, onRaster }: ScriptScreenProps) {
   // (a C64's picture is the VIC's: never extended)
   const extended = wantExtended && !picture;
+  // the raster beam over the VIC's picture, while the Raster switch is on
+  const canRaster = !!picture && !!onRaster, shownBeam = canRaster && raster ? beam : null;
   const [font, setFont] = useState<FontState>({ rom: null, state: null });
   useEffect(() => { let on = true; void charRom().then(r => { if (on) setFont({ rom: r?.found ? r.bytes : null, state: r?.found ? 'rom' : 'none' }); }); return () => { on = false; }; }, []);
   const lower = !!screen?.lower;
@@ -285,6 +321,10 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
         {live && <span className="pill c64s-live" title="Debugging: the screen as the run has it now">now</span>}
         <span className="grow" />
         {tools}
+        {canRaster && <label className={cx('c64s-ext c64s-rast', raster && 'on')} title="Raster view: a line over the picture where the VIC's raster beam is now, on the line $D012 reads (its ninth bit is bit 7 of $D011), the cycle it has got to marked on it. Stopped, the picture above the line and left of the mark is this frame's; running, it is the last frame drawn whole and the line is where the beam was as it was shown">
+          <input type="checkbox" role="switch" className="switch" aria-label="Raster view" checked={raster} onChange={e => onRaster!(e.target.checked)} />
+          <span className="lbl">Raster</span>
+        </label>}
         <label className={cx('c64s-ext', extended && 'on')} title="Extended mode: the screen gets more columns and rows than the C64's 40×25, as many as the panel has room for at the size of a C64 pixel picked beside it (never fewer than 40×25). Drag the panel's edge for more">
           <input type="checkbox" role="switch" className="switch" aria-label="Extended mode" checked={extended} disabled={!!picture} onChange={e => onExtended(e.target.checked)} />
           <span className="lbl">Extended</span>
@@ -312,7 +352,7 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
         }}
         onPointerMove={e => { const p = pan.current; if (!p || !body) return; body.scrollLeft = p.left - (e.clientX - p.x); body.scrollTop = p.top - (e.clientY - p.y); }}
         onPointerUp={() => { pan.current = null; }} onPointerCancel={() => { pan.current = null; }} onDoubleClick={() => setLarge(true)}>
-        <Picture base={base} cursor={cursor} scale={scale} dpr={room.dpr} label={label} />
+        <Picture base={base} cursor={cursor} scale={scale} dpr={room.dpr} label={label} beam={shownBeam} />
       </div>
       <pre className="sr-only" aria-label="Text on the C64 screen">{lines.join('\n')}</pre>
       {keys && <p className="c64s-note c64s-keys">{keys.hint}</p>}
@@ -330,7 +370,7 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
             <button ref={bigClose} className="icon-btn" aria-label="Close the large screen" title="Put the screen back beside the code (Esc)" onClick={closeLarge}><Icon name="x" size={14} /></button>
           </div>
           <div className="c64s-large-body" ref={setBigBody} onClick={closeLarge}>
-            {bigRoom.w > 0 && <Picture base={base} cursor={cursor} scale={fitScale(bigRoom.w, bigRoom.h, pw, ph, bigRoom.dpr)} dpr={bigRoom.dpr} label={`${label}, large`} />}
+            {bigRoom.w > 0 && <Picture base={base} cursor={cursor} scale={fitScale(bigRoom.w, bigRoom.h, pw, ph, bigRoom.dpr)} dpr={bigRoom.dpr} label={`${label}, large`} beam={shownBeam} />}
           </div>
         </div>,
         document.body,

@@ -532,14 +532,30 @@ test('the re-assembler\'s debugger goes on from a VICE snapshot: the whole C64 a
   await page.getByRole('tab', { name: 'C64 screen', exact: true }).click();
   await expect(page.getByRole('region', { name: 'C64 screen' }).getByRole('img')).toBeVisible();
   await expect(page.getByLabel('Text on the C64 screen')).not.toContainText('READY.');
+  // Raster view: the beam where the snapshot's C64 had it, on the line $D012 and bit 7 of $D011 read
+  const screen = page.getByRole('region', { name: 'C64 screen' });
+  const beam = screen.getByRole('group', { name: /^Raster beam\./ });
+  await expect(beam).toHaveCount(0);
+  await screen.getByRole('switch', { name: 'Raster view' }).check();
+  // (the narrow column's head keeps the switch's word, and its last button is not cut off)
+  await expect(screen.locator('.c64s-rast .lbl')).toBeVisible();
+  const head = await screen.locator('.c64s-head').boundingBox(), close = await screen.getByRole('button', { name: 'Close the C64 screen' }).boundingBox();
+  expect(close!.x + close!.width).toBeLessThanOrEqual(head!.x + head!.width);
+  const [, line, cycle] = /Stopped on raster line (\d+), cycle (\d+)/.exec((await screen.textContent()) ?? '')!;
+  const n = Number(line);
+  await expect(beam).toHaveAttribute('aria-label', new RegExp(`^Raster beam\\. Line ${n}: \\$D012 \\$${(n & 0xff).toString(16).toUpperCase().padStart(2, '0')}, \\$D011 bit 7 ${n >> 8} · cycle ${cycle}(,|$)`));
+  const beamWas = await beam.getAttribute('aria-label');
   await page.keyboard.press('F8');
   await expect(pcAdr(page)).not.toHaveText('08c7');
+  await expect(beam).not.toHaveAttribute('aria-label', beamWas!);
   await shot(page, 'reasm-5-snapshot');
   // on in the C64's own time: its raster interrupts go on; Pause stops it somewhere, Stop ends it
   await page.getByRole('button', { name: /^Continue/ }).click();
   await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
   // (the screen is shown while it runs; the panel's tab has the count of what ran)
   await expect(panel).toBeHidden();
+  // (the beam shown as each frame is: it moves as the C64 runs)
+  await expect.poll(async () => new Set(await Promise.all([0, 1, 2, 3, 4].map(async k => { await page.waitForTimeout(k * 60); return beam.getAttribute('aria-label'); }))).size, { timeout: 15_000 }).toBeGreaterThan(1);
   await page.getByRole('tab', { name: 'Registers', exact: true }).click();
   await expect(panel.locator('.dbg-count')).toContainText(/\d{2},\d{3} instructions/, { timeout: 15_000 });
   await page.getByRole('button', { name: 'Pause' }).click();

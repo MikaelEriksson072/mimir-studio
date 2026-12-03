@@ -4799,6 +4799,16 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     registren som de är nu. Raden under skärmen säger vilken rasterrad och cykel den stannade på. Klickar man på skärmen och skriver går tangenterna till C64:ans
   tangentbordsmatris (`c64Key`, `c64Held`: bokstäver, siffror och tangenter efter platsen, skiljetecken efter tecknet; Esc
   är RUN/STOP, Alt C=, Tab CTRL, F2 SHIFT och F1, uppåt och vänster SHIFT och nedåt och höger).
+  - **Rastervyn** (2026-12-03, användarens önskan): brytaren *Raster* i skärmens huvud (av från början, sparad med
+    skärmens inställningar som `raster`, gemensam för Assemblern och re-assemblerns debugger, 13.2c) lägger en linje
+    över bilden där VIC:ens rasterstråle är just nu: på raden `$D012` läser, med bit 7 i `$D011` som nionde bit
+    (`AsmC64.beam()` = Sindris `vic.line` och `vic.lineCycle`), och cykeln den hunnit till markerad på linjen (cykelns
+    åtta pixlar, `beamPixel`: y = rad − 16, x = 8 × cykel − 96 i bilden). Bredvid står t.ex. *Line 226: $D012 $E2,
+    $D011 bit 7 0 · cycle 0, left of the picture*. En rad eller cykel som bilden inte visar (rad 0–15 och 288–311,
+    cykel 0–11 och 60–62) ritas streckad vid bildens kant. Stillastående är bilden ovanför linjen och till vänster om
+    markeringen den här bildrutans; medan C64:an kör visar linjen var strålen var när bilden visades. Den sparade
+    bilden efter Stop behåller strålen där körningen stannade. Brytaren är en kryssruta, så F8, F6 och Ctrl+Enter
+    fungerar med fokus på den (fönstrens tangenter hoppar inte längre över kryssrutor och brytare).
 - **Under koden** flikarna *Problems* (kontrollens problem medan man skriver, det senaste byggets, och vad `.print`
   skrev), *Build* (kommandoraden och vad assemblern skrev) och *Last run* (hur den senaste körningen i Mimir slutade,
   registren); raden till höger säger det senaste bygget och om VICE startades.
@@ -5892,8 +5902,10 @@ kolumn på 320 px (`Registers | C64 screen`, tablist *Beside the listing*, pilta
 kolumnens höjd, i stället för skärmen staplad över panelen. Debug börjar på *Registers*. *Continue* i hela C64:an
 (körning i C64:ans egen tid) visar skärmen, och när körningen stannar (brytpunkt, *Pause*) visas panelen igen; ett
 klick på en flik väljer den andra till nästa sådant byte. *Step*, *Over*, *Out*, *Loop* och *To cursor* byter inte.
-*C64 screen* i raden öppnar skärmen på sin flik. I skärmens huvud utelämnas där storleken och *now*, och
-*Extended* (som en C64-bild aldrig kan ha) utelämnas i debuggerns skärm överallt, så att hela huvudet får plats.
+*C64 screen* i raden öppnar skärmen på sin flik. I skärmens huvud utelämnas där storleken, *now* och skärmikonen
+(fliken säger vad det är), med mindre mellanrum, så att *Raster* (rastervyn, 10.7) behåller sitt ord; först under
+300 px står brytaren ensam. *Extended* (som en C64-bild aldrig kan ha) utelämnas i debuggerns skärm överallt, så att
+hela huvudet får plats. Rastervyns text delas på två rader (registren, cykeln) där en är för smal.
 (`useRun.side`, `showSide`; flikarna finns bara när skärmen är öppen, och döljs med CSS i en bred rad.)
 
 **Memory och Graphics** visar maskinens minne som det är nu, hela (också det programmet inte laddade), med en rad som

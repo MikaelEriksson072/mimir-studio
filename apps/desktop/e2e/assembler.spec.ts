@@ -332,6 +332,20 @@ test('the Assembler in the whole C64: RUN typed at READY, stopped at the program
   await page.getByRole('button', { name: /^Step/ }).click();
   await expect(dbgPanel.getByRole('status')).toContainText('main.asm line 6');
   await expect(screen).toContainText(/Stopped on raster line \d+/);
+  // Raster view: a line over the picture where the beam is, on the line $D012 (and bit 7 of $D011) reads, its cycle marked
+  const rasterSwitch = screen.getByRole('switch', { name: 'Raster view' });
+  await expect(rasterSwitch).not.toBeChecked();
+  const beam = screen.getByRole('group', { name: /^Raster beam\./ });
+  await expect(beam).toHaveCount(0);
+  await rasterSwitch.check();
+  await expect(beam).toBeVisible();
+  const [, line, cycle] = /Stopped on raster line (\d+), cycle (\d+)/.exec((await screen.textContent()) ?? '')!;
+  const n = Number(line), d012 = (n & 0xff).toString(16).toUpperCase().padStart(2, '0');
+  await expect(beam).toHaveAttribute('aria-label', `Raster beam. Line ${n}: $D012 $${d012}, $D011 bit 7 ${n >> 8} · cycle ${cycle}${n < 16 ? ', above the picture' : n >= 288 ? ', below the picture' : Number(cycle) < 12 ? ', left of the picture' : Number(cycle) >= 60 ? ', right of the picture' : ''}`);
+  // (on the beam's row of the picture: line 16 is its first)
+  const img = await screen.getByRole('img').boundingBox(), at = await beam.boundingBox();
+  if (n >= 16 && n < 288) expect(Math.abs((at!.y - img!.y) / (img!.width / 384) - (n - 16))).toBeLessThan(1);
+  const beamWas = await beam.getAttribute('aria-label');
   // the debugger's line marked in the code, the cursor on it (its line number the one lit)
   const editor = page.locator('.scr-editor');
   await expect(editor.locator('.scr-pc-line')).toHaveCount(1);
@@ -340,6 +354,8 @@ test('the Assembler in the whole C64: RUN typed at READY, stopped at the program
   // a step into the KERNAL's GETIN, where no line of the sources is: the JSR's line is marked, and the status says it
   await page.getByRole('button', { name: /^Step/ }).click();
   await expect(dbgPanel.getByRole('status')).toContainText('At GETIN ($ffe4), inside the JSR on main.asm line 6');
+  // (the JSR's six cycles moved the beam on)
+  await expect(beam).not.toHaveAttribute('aria-label', beamWas!);
   await expect(editor.locator('.scr-pc-line')).toHaveCount(0);
   await expect(editor.locator('.scr-call-line')).toHaveCount(1);
   await expect(editor.locator('.scr-call-glyph')).toHaveCount(1);
@@ -377,6 +393,10 @@ test('the Assembler in the whole C64: RUN typed at READY, stopped at the program
   await page.getByRole('button', { name: 'Stop' }).click();
   await expect(page.getByRole('tabpanel', { name: 'Last run' })).toContainText(/Stopped at \$.* s of the C64's time\)\./);
   await expect(screen.getByRole('img')).toBeVisible();
+  // the kept picture keeps where the beam was as the run stopped; Raster view off takes the line away
+  await expect(beam).toHaveAttribute('aria-label', /^Raster beam\. Line \d+: \$D012 \$[0-9A-F]{2}, \$D011 bit 7 [01] · cycle \d+/);
+  await rasterSwitch.uncheck();
+  await expect(beam).toHaveCount(0);
   await page.getByRole('combobox', { name: 'Runs in' }).selectOption('memory');
 });
 

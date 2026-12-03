@@ -1931,8 +1931,10 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .scr-screen-col { flex: none; display: flex; min-width: 0; max-width: 75%; }
 .scr-screen-col > .c64s { flex: 1; border-left: 0; }
 .c64s { flex: none; display: flex; flex-direction: column; min-width: 240px; min-height: 0; border-left: 1px solid var(--line); background: var(--bg); container: c64s / inline-size; }
-/* a narrow panel: its head keeps its buttons, leaving out Extended's word, then the title, then the size */
-@container c64s (max-width: 430px) { .c64s-head .c64s-ext .lbl { display: none; } }
+/* a narrow panel: its head keeps its buttons, leaving out Extended's word (Raster's only below 300px: a switch alone
+   there says too little), then the title, then the size */
+@container c64s (max-width: 430px) { .c64s-head .c64s-ext:not(.c64s-rast) .lbl { display: none; } }
+@container c64s (max-width: 300px) { .c64s-head .c64s-rast .lbl { display: none; } }
 @container c64s (max-width: 350px) { .c64s-head .c64s-title { display: none; } }
 @container c64s (max-width: 280px) { .c64s-head .c64s-size { display: none; } }
 .c64s-head { display: flex; align-items: center; gap: 6px; flex: none; height: 30px; padding: 0 6px 0 8px; border-bottom: 1px solid var(--line); background: var(--panel); color: var(--fg-2); font-size: 12px; white-space: nowrap; overflow: hidden; }
@@ -1959,6 +1961,19 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .c64s-large-hint { color: #8d8aa3; }
 .c64s-large-body { flex: 1; min-height: 0; display: flex; overflow: hidden; margin: 0 16px 16px; cursor: zoom-out; }
 .c64s-pic canvas { display: block; }
+/* the raster beam over a whole C64's picture (Raster in the head; ScriptScreen.tsx): a line on the beam's line, white
+   edged with black so that it shows on every colour (dashed at the picture's edge when the line is in a blank it does
+   not show), the beam's cycle marked on it in the accent colour, its words beside it on the side away from the mark */
+.c64s-raster { position: absolute; left: 0; right: 0; z-index: 1; pointer-events: none; background: #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.7); }
+.c64s-raster.out { background: repeating-linear-gradient(90deg, #fff 0 6px, transparent 6px 10px); box-shadow: none; filter: drop-shadow(0 0 1px #000); }
+.c64s-raster-mark { position: absolute; box-sizing: border-box; background: var(--accent); border: 1px solid #000; box-shadow: 0 0 0 1px #fff; }
+.c64s-raster-mark.out { opacity: 0.7; }
+/* (its two parts, the registers and the cycle, on two lines where one is too narrow for them) */
+.c64s-raster-tag { position: absolute; bottom: calc(100% + 3px); width: max-content; max-width: calc(100% - 8px); padding: 1px 5px; border-radius: 4px; background: rgb(0 0 0 / 0.72); color: #fff; font: 10.5px/1.35 var(--font-code); overflow: hidden; }
+.c64s-raster-tag > span { white-space: nowrap; }
+.c64s-raster-tag.below { bottom: auto; top: calc(100% + 3px); }
+.c64s-raster-tag.right { right: 4px; }
+.c64s-raster-tag.left { left: 4px; }
 .c64s-note { flex: none; margin: 0; padding: 5px 8px; border-top: 1px solid var(--line); color: var(--fg-2); font-size: 11.5px; line-height: 1.45; }
 .c64s-note code { font: 11px var(--font-code); color: var(--fg); }
 .btn.scr-screen-btn[aria-pressed="true"] { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--line-2)); }
@@ -2868,8 +2883,12 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
   .reasm-dbg-side > .scr-screen-col { width: auto !important; flex: 1; min-width: 0; min-height: 0; border-left: 1px solid var(--line); }
   .reasm-dbg-side > .scr-debug { width: auto; flex: 1; min-height: 0; }
   .reasm-dbg-side.t-screen > .scr-debug, .reasm-dbg-side.t-regs > .scr-screen-col { display: none; }
-  /* (the head's room is for what the screen is used with: its size and "now" are left out) */
+  /* (the head's room is for what the screen is used with: its size and "now" are left out, and its icon (the tab names
+     it), with smaller gaps, so that Raster keeps its word) */
   .reasm-dbg-side .c64s-head :is(.c64s-size, .c64s-live) { display: none; }
+  .reasm-dbg-side .c64s-head { gap: 4px; padding: 0 4px 0 6px; }
+  .reasm-dbg-side .c64s-head > svg:first-child { display: none; }
+  .reasm-dbg-side .c64s-head .c64s-ext { padding: 0 4px; }
 }
 /* (a C64's picture is never extended: the switch that cannot be used is left out of the debugger's screen) */
 .reasm-dbg-side .c64s-ext:has(input:disabled) { display: none; }

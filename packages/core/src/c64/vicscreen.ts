@@ -83,6 +83,15 @@ export const snapshotVicState = (s: Snapshot): VicState | null => (s.vic ? vicSt
 /** VICE's PAL screen with normal borders */
 export const VIC_SCREEN = { width: 384, height: 272, firstLine: 16, firstX: -8 } as const;
 
+/** Where a running C64's raster beam is: its line (the VIC's raster counter, nine bits: what $D012 reads, the ninth in
+ *  bit 7 of $D011) and the cycle of that line it has got to (0-62, as Sindri counts them: Bauer's minus one). */
+export interface RasterBeam { line: number; cycle: number }
+
+/** The beam's place in VIC_SCREEN's picture: the row its line is drawn in and the first pixel of its cycle (x = 8 ×
+ *  cycle − 104, as vicFrame draws a cycle's eight pixels). Below 0 or past the picture's size it is in a blank the
+ *  picture does not show: lines 0-15 above it and 288-311 below, cycles 0-11 left of it and 60-62 right. */
+export const beamPixel = (b: RasterBeam): { x: number; y: number } => ({ x: 8 * b.cycle - 104 - VIC_SCREEN.firstX, y: b.line - VIC_SCREEN.firstLine });
+
 export interface VicScreen {
   width: number; height: number;
   /** a C64 colour (0-15) per pixel, row by row */

@@ -19,7 +19,7 @@ import type { AsmCheck } from './asm-project';
 import type { AssembleResult } from './types';
 import type { ScriptCheck, ScriptEnd, ScriptRun, StackEntry } from './script';
 import { c64TextScreen, type ScriptScreen } from './script-screen';
-import { vicFrame, VIC_BANK, type VicCarry, type VicScreen, type VicWrite } from './c64/vicscreen';
+import { vicFrame, VIC_BANK, type RasterBeam, type VicCarry, type VicScreen, type VicWrite } from './c64/vicscreen';
 import { h4 } from './util/hex';
 import { RasterLog, rasterSummary, type RasterSource, type RasterSummary } from './asm-raster';
 import { Profile, type ProfileWhere } from './asm-profile';
@@ -451,6 +451,10 @@ export class AsmC64 {
     if (!now && this.frame) return this.frame;
     return this.draw(this.frameAt, this.writes);
   }
+
+  /** where the raster beam is now: the line $D012 reads (its ninth bit in bit 7 of $D011) and the cycle of it the C64
+   *  has got to, which picture(true) is drawn up to (beamPixel: where that is in the picture) */
+  beam(): RasterBeam { return { line: this.m.vic.line, cycle: this.m.vic.lineCycle }; }
 
   /** the text screen the VIC shows (its characters and colours), for the screen's text */
   text(): ScriptScreen { return c64TextScreen(this.m, true); }

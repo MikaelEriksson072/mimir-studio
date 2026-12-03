@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { AsmC64, FRAME_CYCLES } from '../src/asm-c64';
 import { findC64Roms } from '../src/node';
-import { vicFrame, VIC_BANK, VIC_SCREEN, type VicWrite } from '../src/c64/vicscreen';
+import { beamPixel, vicFrame, VIC_BANK, VIC_SCREEN, type VicWrite } from '../src/c64/vicscreen';
 import type { AsmC64Options } from '../src/asm-c64';
 import { readPng } from './helpers/png';
 
@@ -40,6 +40,38 @@ describe.skipIf(!roms)('a running C64\'s screen against VICE', () => {
 
   it('FLI: a bad line on every line from its $d011 in cycle 13, the screen fetched again each line, the first three columns $ff', () => {
     expect(differing('fli')).toBe(0);
+  });
+
+  it('says where the raster beam is: the line $D012 and bit 7 of $D011 read, on either side of line 255', () => {
+    const prg = fixture('fld.prg');
+    const c = { ok: true, entry: 0x080e, entryFrom: 'basic', asm: { prg, written: new Uint8Array(0x10000) }, check: { names: new Map(), lines: [] } };
+    const m = new AsmC64(c as unknown as ConstructorParameters<typeof AsmC64>[0], { roms: roms! } as AsmC64Options);
+    const seen = new Set<number>();
+    for (let k = 0; k < 40; k++) {
+      m.runFor(FRAME_CYCLES / 7, null);
+      const b = m.beam(), vic = m.m.vic;
+      expect(b).toEqual({ line: vic.line, cycle: vic.lineCycle });
+      expect(vic.read(0x12)).toBe(b.line & 0xff);
+      expect(vic.read(0x11) >> 7).toBe(b.line >> 8);
+      seen.add(b.line >> 8);
+    }
+    // (the beam was found both above line 256 and below it)
+    expect([...seen].sort()).toEqual([0, 1]);
+  });
+});
+
+describe('beamPixel', () => {
+  it('puts a line and a cycle where vicFrame draws them: the first text column\'s first pixel is cycle 16 of line 51', () => {
+    expect(beamPixel({ line: 51, cycle: 16 })).toEqual({ x: 32, y: 35 });
+    // (the colour written in cycle 30 shows from screen x 144: the test of vicFrame below)
+    expect(beamPixel({ line: 20, cycle: 30 }).x).toBe(144);
+  });
+
+  it('is outside the picture in the blanks VICE does not show', () => {
+    expect(beamPixel({ line: 15, cycle: 12 })).toEqual({ x: 0, y: -1 });
+    expect(beamPixel({ line: 16, cycle: 11 }).x).toBe(-8);
+    expect(beamPixel({ line: 287, cycle: 59 })).toEqual({ x: 376, y: 271 });
+    expect(beamPixel({ line: 288, cycle: 60 })).toEqual({ x: 384, y: 272 });
   });
 });
 
