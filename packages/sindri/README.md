@@ -280,6 +280,27 @@ With a disk (a D64 or G64 image, given instead of the file or with `--disk`) a 1
   all (a copy protection's key) the framing slips a bit every turn, as it moves on a real disk whose bits in a turn
   are rarely a multiple of 8. Electronic Arts' Pirate Slayer boots get through with it, into the games.
 
+Weak bits are what neither image holds. A stretch of a track with no flux changes on it is read as noise by the 1541's
+amplifier: other bits on every turn, and not the same number of them. A copy protection reads the place twice and
+wants two answers; a copy has ordinary bits there and gives the same one twice. A D64 has no such stretch, and a G64
+has what the bit copier happened to read (Thunder Blade's has the 58 bits as zeros, Out Run's as the noise of one
+turn, Indiana Jones and the Last Crusade's has the stretch cut short). So Sindri puts the stretch back where it knows
+that a protection looks for it (`src/weak.ts`; `driveDisk` makes the drive's disk of a D64 or a G64). The one
+protection it knows is US Gold's, whose boot has the DOS run sector 5/5 with `B-E:2 0 5 5`: the sector with the
+stretch is read from the check's own code on the disk (sector 5/5 starts with the stub that decodes it, and sector
+3/0, EORed with `$0f`, has the job on the sector and the compare of two reads; the protection's older checks, a read
+error or a byte on track 40, have no compare and give nothing). From 20 bits before the data block's end (its two
+last bytes, which the DOS does not check) come 58 bits with no flux and then a gap of `1010...`, 44 bits at least, up
+to the next sector's SYNC; what the image had there is replaced, so the track gets a few bits longer or shorter, and
+every sector reads as before. A track with such a stretch is read bit by bit on a D64's disk too, and the head reads
+random bits there, the same sequence in every run so that a run can be done again: the bit clock goes into the
+stretch at any phase and loses the cell after a 1 half of the times, so what follows the stretch is framed
+differently on every turn. The run's report says it of the disk: `weak bits after sector 32/1 (US Gold's protection
+reads them twice; no image holds them)`. US Gold's check (two reads that must differ in one of four tries) gets
+through with 32 of 32 noise seeds, 25 in the first try, 5 in the second and 2 in the third, and Out Run, Thunder
+Blade, Indiana Jones and the Last Crusade and Italy 1990 load their game from the originals' images, D64 and G64
+alike. A disk without the protection, or with one of its older checks, is left as it is.
+
 The drive runs behind the C64 at its own 1 MHz. Whenever the C64 reads or writes the serial port it first catches up
 to that cycle, running every instruction whose bus access comes before the C64's; its reads of the head, the timers
 and the overflow flag see them as they are in the cycle of the access. What the C64 does to ATN, CLK and DATA reaches
@@ -703,7 +724,9 @@ once it was written (nothing after that is of the loaded byte). A disassembler c
 code, what was only read is most likely data. A run covers the paths it took, so an untouched byte proves nothing.
 
 `src/index.ts` has no file-system access; `src/node.ts` finds and reads the ROM files, and `src/d64.ts` lists a D64's
-directory and reads its files.
+directory and reads its files. `driveDisk(image)` gives the drive's disk of a D64 or a G64 with the weak bits put back
+(see The disk drive) and a line for the report when it did; `usGoldWeakSector`, `weakAfter` and `restoreWeakBits` are
+its steps.
 
 ## Tests
 
@@ -727,6 +750,10 @@ own with `M-W`, starts it with `M-E` and receives a sector over the serial bus b
 music and plays it is saved with the music as the run left it, and a part that only makes code of its own after the
 load is saved as it started. A boot file that reads the drive's clock with `M-R` and runs it as code gets the same
 layers, stop and saved program in the first run in a process, which starts the C64 and the drive up, and in the next.
+The weak-bit tests read the sector from a check built as US Gold's (and none from a disk without it or with an older
+check), put the stretch on a D64's and a G64's track, and, with the 1541's ROM, have drive code read the place after
+the sector as the check does: the same bytes on every pass where the disk has its ordinary gap, other bytes on other
+passes over the stretch, the track's sectors as before, and the line in the run's report.
 The datasette tests build a tape (a KERNAL boot file with a loader in its header, then a program as turbo data) and run
 its boot file with the stand-ins and the ROMs, started through `$0302` and through the IRQ vector at `$029f`: its loader
 reads the program from the tape and starts it, with the pointers a tape LOAD leaves, and starts it after a pause of
@@ -751,7 +778,9 @@ in Ultimax mode after the running instruction, the line held until the cartridge
 - A program on several disks waits when it asks for the next one (its drive code reads track 18 again and again to see
   the disk change): only one disk is in the drive.
 - Copy protections that check what a D64 cannot hold (custom formats, half tracks, timing on the disk) need the
-  disk's G64; a G64 holds whole bytes a track, so bit counts per turn and weak bits are not there. The VIC takes the
+  disk's G64; a G64 holds whole bytes a track, so bit counts per turn are not there. No image holds weak bits: they
+  are put back for the one protection Sindri knows (US Gold's), so another protection that reads a place twice and
+  wants two answers does not get through. The VIC takes the
   bus in its badlines' and sprite fetches' cycles, but draws nothing: a program that reads what is on the screen (a
   sprite collision, the light pen) or relies on the VIC's own odd states (sprite crunching, the DMA delay shifting the
   screen) may not get through; CIA timers are read in the instruction's last cycle (fetched as an opcode or operand, or
