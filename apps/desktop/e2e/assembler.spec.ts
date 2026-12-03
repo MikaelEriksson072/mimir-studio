@@ -762,6 +762,32 @@ test('Profile in the Assembler: where a run\'s time goes by routine and line, th
   await expect(editor.locator('.asm-heat')).toHaveCount(0);
   await pane.getByRole('checkbox', { name: 'Heat in the code' }).click();
   await expect(editor.locator('.asm-heat')).toHaveCount(6);
+
+  // the link in a heated line's hover hides the heat; the box ticked again shows it
+  await lines.first().getByRole('button').click();
+  await expect(editor.locator('.line-numbers.active-line-number')).toHaveText('13');
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Control+k');
+  await page.keyboard.press('Control+i');
+  await page.locator('.monaco-hover:not(.hidden)').getByRole('link', { name: 'Hide the heat' }).click();
+  await expect(editor.locator('.asm-heat')).toHaveCount(0);
+  await expect(pane.getByRole('checkbox', { name: 'Heat in the code' })).toBeChecked();
+  await pane.getByRole('checkbox', { name: 'Heat in the code' }).click();
+  await pane.getByRole('checkbox', { name: 'Heat in the code' }).click();
+  await expect(editor.locator('.asm-heat')).toHaveCount(6);
+
+  // the code changed: the lines are no longer the ones that ran, the heat goes (the tab keeps its numbers); the next
+  // run shows it again
+  await editor.locator('.view-line').first().click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('// more');
+  await expect(editor.locator('.asm-heat')).toHaveCount(0);
+  await expect(lines.first().locator('td:first-child')).toHaveText('main.asm:13');
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  await page.getByRole('button', { name: /^Debug/ }).click();
+  await page.getByRole('button', { name: /^Continue/ }).click();
+  await expect(dbgPanel).toContainText('Stopped at the breakpoint on main.asm line 7', { timeout: 15_000 });
+  await expect(editor.locator('.asm-heat')).toHaveCount(3);
 });
 
 test('Tests of routines in the Assembler: @test and @expect comments run after each check, passed with its cycles, failed with what it got on its line and in Problems; Add a test above the routine at the caret', async ({ workDir: work, app, page }) => {

@@ -4685,7 +4685,9 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     körningen står.
   - ***Heat in the code*** (sparas, på från början) färgar raderna som kördes: en stapel i marginalen från gult till
     rött, raden tonad ju hetare den är, och de hetaste markerade i rullningslisten. Hovern säger radens andel, cykler,
-    antal körningar och cykler per gång. Profilen står kvar efter körningen tills nästa.
+    antal körningar och cykler per gång. Profilen står kvar efter körningen tills nästa. Färgerna går bort när koden
+    ändras (raderna är då inte längre de som kördes) och med länken *Hide the heat* i hovern; nästa körning visar dem
+    igen, och rutan när den kryssas i på nytt. Fliken behåller siffrorna.
 - **Tests** (`asm-tests.ts`, 2026-11-30): tester av rutiner skrivs som kommentarer i källorna, så inget av dem hamnar i
   programmet:
   ```

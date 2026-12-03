@@ -33,7 +33,7 @@ import { AsmExportModal, type AsmExportWhat } from './AsmExport';
 import { AsmImport, type AsmImportResult } from './AsmImport';
 import type { AsmCallInsert } from './AsmKernal';
 import type { AsmRasterView } from './AsmRaster';
-import { HEAT_COLOURS, type AsmProfileView } from './AsmProfile';
+import { HEAT_COLOURS, HIDE_HEAT_CMD, type AsmProfileView } from './AsmProfile';
 import type { AsmTestsView } from './AsmTests';
 import { AsmDiskExport, type AsmDiskChoice } from './AsmDiskExport';
 import { Modal } from './Modal';
@@ -750,6 +750,8 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       // a moment after the last key
       m.onDidChangeContent(() => {
         if (applying.current || m.isDisposed()) return;
+        // (the code is no longer what the last run's profile counted: its heat goes)
+        setHeatHidden(true);
         setTexts(t => ({ ...t, [p]: m.getValue() }));
         schedule(p);
         keys.current.bmSync();
@@ -1007,14 +1009,22 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   }, [check, build, state, texts, blocks, notes, lint]);
   const blockDecos = useRef<Record<string, string[]>>({});
   // the Profile's heat (spec 10.7): the lines that ran coloured in the margin, the hottest the hottest, what each took in
-  // its hover (Heat in the code; the last run's profile until another run)
+  // its hover (Heat in the code; the last run's profile until another run, or until the code is changed: the lines are
+  // then no longer the ones that ran; the link in the hover hides it at once)
   const heatDecos = useRef<Record<string, string[]>>({});
   /** where the time of the last run went (running: a few times a second), the program it was of, the C64's time */
   const [prof, setProf] = useState<{ s: ProfileSummary; c: AsmCheck; live: boolean; seconds: number | null } | null>(null);
+  /** the heat of this profile is hidden: the code was changed after its run, or the hover's link hid it (a new run
+   *  shows the heat again, and Heat in the code ticked again) */
+  const [heatHidden, setHeatHidden] = useState(false);
+  useEffect(() => {
+    void import('../monaco/providers').then(({ asmContext }) => { asmContext.hideHeat = () => setHeatHidden(true); });
+    return () => { void import('../monaco/providers').then(({ asmContext }) => { asmContext.hideHeat = () => { }; }); };
+  }, []);
   useEffect(() => {
     const monaco = monacoRef.current;
     if (state !== 'ready' || !monaco) return;
-    const by = ui.heat && prof ? prof.s.byFile : null, total = prof?.s.total ?? 0;
+    const by = ui.heat && prof && !heatHidden ? prof.s.byFile : null, total = prof?.s.total ?? 0;
     for (const [p, m] of Object.entries(models.current)) {
       if (m.isDisposed()) continue;
       const n = m.getLineCount(), lines = by?.get(p);
@@ -1023,11 +1033,12 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
         options: {
           isWholeLine: true, className: `asm-heat-line h${l.heat}`, linesDecorationsClassName: `asm-heat h${l.heat}`,
           ...(l.heat >= 5 ? { overviewRuler: { color: HEAT_COLOURS[l.heat - 1], position: monaco.editor.OverviewRulerLane.Left } } : {}),
-          hoverMessage: { value: `**${profileShare(l.cycles, total)}** of the run's cycles on this line: ${Math.round(l.cycles).toLocaleString('en-US')} cycles, run ${l.runs.toLocaleString('en-US')} time${l.runs === 1 ? '' : 's'}${l.runs > 1 ? ` (${(l.cycles / l.runs).toFixed(1)} cycles a time)` : ''}` },
+          // (the link: a command, which Monaco runs only from a trusted text)
+          hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of the run's cycles on this line: ${Math.round(l.cycles).toLocaleString('en-US')} cycles, run ${l.runs.toLocaleString('en-US')} time${l.runs === 1 ? '' : 's'}${l.runs > 1 ? ` (${(l.cycles / l.runs).toFixed(1)} cycles a time)` : ''} · [Hide the heat](command:${HIDE_HEAT_CMD} "Take the colours of the last run's profile away (they go when the code is changed too); the next run shows them again")` },
         },
       })) : []);
     }
-  }, [prof, ui.heat, state, shown, side]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [prof, ui.heat, heatHidden, state, shown, side]); // eslint-disable-line react-hooks/exhaustive-deps
   // the tests at their lines: a failed one's errors on the lines that say what failed, and on each @test line whether
   // it passed (its cycles) or failed, after the comment
   const testDecos = useRef<Record<string, string[]>>({});
@@ -1455,6 +1466,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     }
     const d: Debugging = { m, c, prev: null };
     setDbg(d); dbgRef.current = d;
+    setHeatHidden(false);
     stopped(d);
     if (andGo) go(null, false, m instanceof AsmC64);
   };
@@ -2711,7 +2723,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
           }} />}
           <AsmOutput check={check} build={build} kept={kept} tab={ui.outTab} folded={ui.outFolded} height={ui.outH} lang={lang} onInsertCall={(r, o) => void insertCall(r, o)}
             onTab={t => ui.set({ outTab: t })} onFold={v => ui.set({ outFolded: v })} onGo={(f, l) => { if (paths.has(f) || f === '<command line>' || f in outside || isOutsidePath(f)) openFile(f, { line: l || 1 }); }} onScreen={() => setC64({ open: true })} cycles={cycles} notes={notes} raster={rasterView()}
-            profile={profileView()} heat={ui.heat} onHeat={v => ui.set({ heat: v })} tests={tests} onAddTest={addTest} zp={zpMap} lint={lint} />
+            profile={profileView()} heat={ui.heat} onHeat={v => { ui.set({ heat: v }); if (v) setHeatHidden(false); }} tests={tests} onAddTest={addTest} zp={zpMap} lint={lint} />
         </div>
       </div>
       {exporting && main && <AsmExportModal check={check} main={main} lang={lang} file={exporting.file} fileBytes={exporting.bytes} vfs={exportVfs} args={args} start={exporting.start}

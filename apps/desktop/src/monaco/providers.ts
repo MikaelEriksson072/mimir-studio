@@ -7,6 +7,7 @@ import { jsMembers } from '../lib/jsmembers';
 import { asmNameRefs, asmNames, asmRenameProblem, driveSymbol, findBlock, h4, kindInfo, OPC, padName, padStoreAt, padStoreLine, SYM, TASS_ALL_MNEMONICS, asmPriorIns, cyclesWords, flagStrip, mnemonicInfo, MODE_NAMES, modeShape, opcodeInfo, opcodesOf, operandMode, type Cycles, type InstructionInfo, type ZpByte, hwContext, hwInfo, hwInfoAt, hwMarkdown, type HwContext, type AnalysisResult, type RenderResult, type ScriptLang, type ScriptPad } from '@mimir/core';
 import { KICKASS } from './kickass-language';
 import { LINT_SOURCE } from '../lib/assembler';
+import { HIDE_HEAT_CMD } from '../components/AsmProfile';
 import { TASS64 } from './tass-language';
 
 /** The analysis shown in the editor; SourceView keeps it current. */
@@ -32,10 +33,12 @@ export const asmContext: { names: ReadonlyMap<string, number>; kinds: ReadonlyMa
   /** the macro library's macros of the project's assembler (those the project defines itself left out), and a macro of
    *  them chosen in the suggestions: the project gets it (its macro file) */
   macros: readonly AsmLibMacro[]; useMacro: (name: string) => void;
+  /** the Profile's heat in the code hidden (the link in a heated line's hover) */
+  hideHeat: () => void;
   /** the instructions a line of a file assembled to in the last check, in order (their opcodes and cycles): the hover's */
   opsAt: (file: string, line: number) => readonly { op: number; cycles: Cycles }[];
   /** the zero page's bytes free for the program (asm-zp.ts), suggested where a name is given an address */
-  zpFree: readonly ZpByte[] } = { names: new Map(), kinds: new Map(), notify: () => { }, macros: [], useMacro: () => { }, opsAt: () => [], zpFree: [] };
+  zpFree: readonly ZpByte[] } = { names: new Map(), kinds: new Map(), notify: () => { }, macros: [], useMacro: () => { }, hideHeat: () => { }, opsAt: () => [], zpFree: [] };
 
 /** A name given an address on the line before the caret (Kick Assembler's `.label ptr = `, `.const`, `.var`; 64tass's
  *  `ptr = `, `ptr := `): where the value typed so far starts (a column, 1-based); null: none. */
@@ -296,6 +299,7 @@ export function registerProviders(monaco: typeof Monaco): void {
   // a script's code: what fits where the cursor is (scriptSuggestions); Tab takes one, Enter always ends the line
   // (a library macro chosen: the project gets it)
   monaco.editor.registerCommand(USE_MACRO_CMD, (_: unknown, name: string) => asmContext.useMacro(name));
+  monaco.editor.registerCommand(HIDE_HEAT_CMD, () => asmContext.hideHeat());
   // the suggestions' details (a library macro's description and what choosing it does, a name's address) open from the
   // start, not only after Ctrl+Space: Monaco keeps that in its storage, one for all its editors, so it is set once, by
   // the first editor's suggestion box (Ctrl+Space still closes them, and they stay closed then)
