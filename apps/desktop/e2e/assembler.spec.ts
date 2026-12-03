@@ -786,6 +786,8 @@ test('Profile in the Assembler: where a run\'s time goes by routine and line, th
   // a line's hover says what it took; a click on a line in the tab shows it
   await lines.first().getByRole('button').click();
   await expect(editor.locator('.line-numbers.active-line-number')).toHaveText('13');
+  // (the keys are the editor's once it has the focus, which the click gives it a moment later)
+  await expect(editor.locator('.inputarea')).toBeFocused();
   await page.keyboard.press('Home');
   await page.keyboard.press('Control+k');
   await page.keyboard.press('Control+i');
@@ -801,6 +803,8 @@ test('Profile in the Assembler: where a run\'s time goes by routine and line, th
   // the link in a heated line's hover hides the heat; the box ticked again shows it
   await lines.first().getByRole('button').click();
   await expect(editor.locator('.line-numbers.active-line-number')).toHaveText('13');
+  // (the caret is on line 13 already: only the focus says the click has been taken)
+  await expect(editor.locator('.inputarea')).toBeFocused();
   await page.keyboard.press('Home');
   await page.keyboard.press('Control+k');
   await page.keyboard.press('Control+i');
