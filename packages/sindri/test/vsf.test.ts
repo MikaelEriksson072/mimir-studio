@@ -49,6 +49,28 @@ describe.skipIf(!roms)('VICE snapshots', () => {
     expect(() => vsfMachine(new Uint8Array(100))).toThrow('not a VICE snapshot');
   });
 
+  it('read the first cycle of a frame as line 0: VICE\'s raster counter still holds the last line there, with its start of frame set', () => {
+    const vsf = writeVsf({ ...state!, vic: { ...state!.vic, line: 311, lineCycle: 0 } });
+    expect(vsfMachine(vsf).vic).toMatchObject({ line: 311, lineCycle: 0 });
+    // (the VIC-II module's data: 22 bytes after its name; "start of frame" 77 bytes in)
+    const name = [...'VIC-II'].map(c => c.charCodeAt(0));
+    const at = vsf.findIndex((_, i) => name.every((c, k) => vsf[i + k] === c) && vsf[i + name.length] === 0);
+    vsf[at + 22 + 77] = 1;
+    expect(vsfMachine(vsf).vic).toMatchObject({ line: 0, lineCycle: 0 });
+  });
+
+  it('say what the VIC was in beyond its registers: border flip-flops, counters, line buffer and sprites', () => {
+    const screen = {
+      vborder: false, mainBorder: true, idle: false, den: true, rc: 5, vc: 0x1a3, vcbase: 0x190, vmli: 19,
+      screen: Uint8Array.from({ length: 40 }, (_, i) => i * 3), colors: Uint8Array.from({ length: 40 }, (_, i) => i & 15),
+      sprites: { dma: 0x81, display: 0x80, flop: 0x7f, mc: [3, 0, 0, 0, 0, 0, 0, 45], base: [0, 0, 0, 0, 0, 0, 0, 42], pointer: [0xc0, 1, 2, 3, 4, 5, 6, 0xc7], data: [0x123456, 0, 0, 0, 0, 0, 0, 0xfedcba] },
+    };
+    const m = vsfMachine(writeVsf({ ...state!, vic: { ...state!.vic, screen } }));
+    expect(m.vic.screen).toEqual(screen);
+    // and Sindri's own count of the sprites' DMA: the ones on, MCBASE, MC after the line's three bytes
+    expect(m.vic.sprites).toEqual({ on: 0x81, before: 0x81, flop: 0x7f, base: [0, 0, 0, 0, 0, 0, 0, 42], mc: [3, 0, 0, 0, 0, 0, 0, 45] });
+  });
+
   it('go on where they were taken: past the wait for a key to the program packed behind it', () => {
     const m = vsfMachine(writeVsf(state!));
     const file = Uint8Array.from([0x00, 0x02, ...m.ram.subarray(0x0200)]);

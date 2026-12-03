@@ -76,7 +76,15 @@ once from empty RAM, and the bytes that end otherwise are the ones the start-up 
 Raster code that times itself to the cycle needs the CPU to take an IRQ in the same cycle as a C64 does, measured in
 VICE 3.10 with test programs after a cycle-exact raster sync (`test/timing.test.ts`). The 6510 polls the IRQ line in
 an instruction's last cycle with the level it had a cycle before, so a raster IRQ that comes in the last cycle waits
-for the next instruction, and a taken branch that stays in its page polls a cycle earlier still. A CIA timer started
+for the next instruction, and a taken branch that stays in its page polls a cycle earlier still: held by the VIC in
+its last cycle (the sprites' fetches at a line's end), it has polled already, and an interrupt that comes while it
+waits is taken an instruction later, where any other instruction goes on polling while it waits (3 December 2026,
+from VICE's trace of The Pumpkins' Breadbin of Horror, whose main loop of `LDA` and `BEQ` is held at the end of
+every line under the logo's sprites: three scenes, 15 000 instructions each, now have VICE's PC, line and cycle at
+every instruction). The VIC compares the raster line in every cycle and raises its flag as a match begins, so the line
+the beam is on, written to `$D012` or completed by bit 7 of `$D011`, raises it at once, once; until then the flag
+came up only where a line began, and the same demo's chain of raster interrupts, which sets its next line inside that
+line, stopped at line 185. A CIA timer started
 by a write counts from the third cycle after it, and from the fourth when the write also loads it (force load); an
 indexed read across a page reads I/O in its extra last cycle. A write to a control register that loads a running timer
 again or stops it keeps an underflow the old count reached up to two cycles after the write (a load) or one (a stop):
@@ -112,7 +120,13 @@ stops at its next read until BA is high again, and its writes go on. BA is low i
 as it is in each cycle, so a `$d011` write in the middle of a line makes it a badline from the next cycle on (the CPU
 waits until cycle 54) and one before cycle 11 undoes it; and for each sprite whose DMA is on, in its two fetch cycles and
 the three before them (sprite 0 in cycles 54-58, sprite 7 in 5-9 of the next line; all eight cost 19 cycles a line).
-A sprite's DMA goes on in cycle 54 of the line whose low byte is its Y, if it is enabled, for 21 lines (42 Y-expanded).
+A sprite's DMA goes on in cycle 54 or 55 of the line whose low byte is its Y, if it is enabled, and stays on as the VIC
+counts the sprite's rows: in cycle 15 MCBASE takes MC where the Y expansion flip-flop is set, and the DMA ends when it
+comes to 63; in cycle 55 the flip-flop turns for a sprite whose `$D017` bit is set, and clearing the bit sets it. That
+is 21 lines, 42 Y-expanded, and as many as the program makes of it: `$D017` cleared and set again in every line holds
+the sprite's row (a stretched sprite) and cleared in cycle 14 with the flip-flop clear it makes MC of MC and MCBASE (a
+sprite crunch), as VICE has them. Until 3 December 2026 the DMA was 21 or 42 lines from its start, and the code of
+Breadbin of Horror's second side, timed under stretched sprites, ran ahead of the raster beam.
 Before each instruction Sindri knows how many cycles it takes (page crossing and taken branch counted) and which of them
 write, and walks them against BA. Until 16 November 2026 a line was a badline or not from its start, a badline took 40
 cycles from the instruction that read in it, and sprites took nothing: Continuum's main program got the cycles of the
@@ -442,7 +456,8 @@ A VICE snapshot (`.vsf`, as x64sc writes it; recognised by its header, whatever 
 Sindri goes on from the machine it holds, where it was taken (`vsfMachine()` in `src/vsf.ts`, the `resume` option).
 It reads the RAM (all of it counts as loaded, a depacker in the zero page and the data it has yet to unpack too), the
 colour RAM, the CPU's registers and port, the VIC-II's registers, raster line and cycle, compare line and interrupt
-flags, and both CIAs (ports, timers, latches, control registers, interrupt mask and flags), from the modules `C64MEM`,
+flags (and what the VIC was in beyond them: its border flip-flops, counters and line buffer, and the sprites' DMA, MC,
+MCBASE and Y expansion flip-flops, so that sprites on when it was taken go on taking their cycles), and both CIAs (ports, timers, latches, control registers, interrupt mask and flags), from the modules `C64MEM`,
 `MAINCPU`, `VIC-II` (1.3; `VIC-IISC` from 1.4) and `CIA1`/`CIA2` (2.x). The run then goes on as any other: layers, and
 keys when the program waits before anything was unpacked. The file is the snapshot's RAM from `$0200`, and the report
 says where the CPU was. It needs the ROMs.

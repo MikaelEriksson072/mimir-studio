@@ -4,7 +4,7 @@
  * in the middle of a line) and sprites. Demos time their raster code by them (The Wild Bunch corrects its IRQ jitter
  * with CIA timer A, and taken a few cycles early it branches past the end of its delay into a JAM). */
 import { describe, expect, it } from 'vitest';
-import { C64 } from '../src/c64.ts';
+import { C64, Vic } from '../src/c64.ts';
 import { standInRoms } from '../src/standin.ts';
 import { asm } from './asm.ts';
 
@@ -33,7 +33,7 @@ function run(m: C64, n: number): void {
 describe('raster IRQs', () => {
   /** a chain of `instr` from $c000, the raster IRQ for line 100 with the CPU starting at `cycle` of line 99: the low
    *  byte of the address the IRQ interrupted */
-  const interrupted = (instr: string, cycle: number): number => {
+  const interrupted = (instr: string, cycle: number, sprites = 0): number => {
     const m = machine(`
 * = $c000
 ${Array(30).fill(instr).join('\n')}
@@ -47,6 +47,8 @@ irq:   pla
 .word irq
 `, 0xc000);
     m.vic.line = 99; m.vic.lineCycle = cycle; m.vic.compare = 100; m.vic.regs[0x1a] = 1;
+    // (sprites: their DMA goes on in cycle 54 of line 99)
+    if (sprites) { for (let i = 0; i < 8; i++) m.vic.write(1 + 2 * i, 99); m.vic.write(0x15, sprites); }
     m.cpu.i = 0; m.cpu.z = 0;
     run(m, 40);
     return m.ram[0xc200];
@@ -65,6 +67,76 @@ irq:   pla
     // BNE *+2, three cycles: the line starts in the second cycle of the first branch, which polls in it as a
     // two-cycle instruction does: after the second branch
     expect(interrupted('bne *+2', 62)).toBe(0x04);
+  });
+
+  it('wait one instruction more when such a branch is held by the VIC in its last cycle, having polled before it', () => {
+    // all eight sprites: BA is low from cycle 54 of line 99 to cycle 9 of line 100, where the interrupt's line starts.
+    // LDA $C000 from cycle 51 is held in its fourth cycle and polls while it waits: the interrupt comes after it
+    expect(interrupted('lda $c000', 51, 0xff)).toBe(0x03);
+    // BNE *+2 from cycle 52 is held in its third, and polled in its second (cycle 53): after the branch that follows
+    expect(interrupted('bne *+2', 52, 0xff)).toBe(0x04);
+    // held in its second cycle it polls there, when the wait is over: after itself
+    expect(interrupted('bne *+2', 53, 0xff)).toBe(0x02);
+  });
+
+  it('come at once when the line the beam is on is written to $D012, or completed by bit 7 of $D011, once', () => {
+    const m = machine(`
+* = $c000
+       lda #50
+       sta $d012
+       lda $d019
+       sta $c200
+       lda #$01
+       sta $d019
+       lda #50
+       sta $d012
+       lda $d019
+       sta $c201
+       jmp *
+`, 0xc000);
+    m.vic.line = 50; m.vic.lineCycle = 20; m.vic.compare = 200;
+    run(m, 10);
+    // the flag is raised by the write, and not again by the same line written again
+    expect([m.ram[0xc200] & 1, m.ram[0xc201] & 1]).toEqual([1, 0]);
+    // line 300: its low byte alone is not it, bit 7 of $D011 makes it
+    const n = machine(`
+* = $c000
+       lda #$2c
+       sta $d012
+       lda $d019
+       sta $c200
+       lda #$9b
+       sta $d011
+       lda $d019
+       sta $c201
+       jmp *
+`, 0xc000);
+    n.vic.line = 300; n.vic.lineCycle = 20; n.vic.compare = 200;
+    run(n, 8);
+    expect([n.ram[0xc200] & 1, n.ram[0xc201] & 1]).toEqual([0, 1]);
+  });
+
+  it('written for the line the beam is on are taken after the next instruction', () => {
+    const m = machine(`
+* = $c000
+       lda #50
+       sta $d012
+       nop
+       nop
+       nop
+       jmp *
+* = $c100
+irq:   pla
+       pla
+       sta $c200
+       jmp *
+* = $fffe
+.word irq
+`, 0xc000);
+    m.vic.line = 50; m.vic.lineCycle = 20; m.vic.compare = 200; m.vic.regs[0x1a] = 1;
+    m.cpu.i = 0;
+    run(m, 12);
+    expect(m.ram[0xc200]).toBe(0x06);
   });
 });
 
@@ -515,6 +587,59 @@ ${[1, 3, 5, 7, 9, 11, 13, 15].map(r => `       sta $d0${r.toString(16).padStart(
     expect(lost(64, sprites(0x80, 0x6b), read)).toBe('0-63:0');
     expect(lost(64, sprites(0x80, 0x57, 0x80), read)).toBe('0-36:0 37-63:5');
     expect(lost(64, sprites(0x80, 0x56, 0x80), read)).toBe('0-63:0');
+  });
+
+  /** the lines at whose end sprite 0, at Y 100, has its DMA on (it fetches there), `poke` called before each cycle */
+  const fetched = (expand: number, poke: (v: Vic, line: number, cycle: number) => void = () => {}): number[] => {
+    const v = new C64(standInRoms()).vic;
+    v.line = 99; v.lineCycle = 0;
+    v.write(0x01, 100); v.write(0x17, expand); v.write(0x15, 1);
+    const out: number[] = [];
+    for (let k = 0; k < 63 * 120; k++) {
+      poke(v, v.line, v.lineCycle);
+      if (v.lineCycle === 62 && v.spriteState.on & 1) out.push(v.line);
+      v.advance(1);
+    }
+    return out;
+  };
+  const span = (from: number, n: number) => Array.from({ length: n }, (_, k) => from + k);
+
+  it('goes on fetching a sprite while the program holds its rows with $D017 (stretched), as the VIC counts them', () => {
+    expect(fetched(0)).toEqual(span(100, 21));
+    expect(fetched(1)).toEqual(span(100, 42));
+    // Y expansion off and on again after cycle 15 of lines 101-130: the flip-flop is clear at every cycle 15, so
+    // MCBASE stays, and the 42 lines go on from 131
+    expect(fetched(1, (v, line, cycle) => {
+      if (line < 101 || line > 130) return;
+      if (cycle === 20) v.write(0x17, 0); else if (cycle === 30) v.write(0x17, 1);
+    })).toEqual(span(100, 72));
+    // the write comes at the end of its instruction: one that starts in cycle 12 writes after the VIC's cycle 15
+    expect(fetched(1, (v, line, cycle) => {
+      if (line < 101 || line > 130) return;
+      if (cycle === 12) v.write(0x17, 0, 3); else if (cycle === 30) v.write(0x17, 1);
+    })).toEqual(span(100, 72));
+  });
+
+  it('makes MC of MC and MCBASE when Y expansion goes off in cycle 14 with the flip-flop clear (a sprite crunch)', () => {
+    // line 101: MCBASE 0, MC 3, crunched to 1; from there 1, 4 ... 61, 0, 3 ... 63: 43 lines of fetches
+    expect(fetched(1, (v, line, cycle) => { if (line === 101 && cycle === 14) v.write(0x17, 0); })).toEqual(span(100, 43));
+    // a cycle earlier or later it only sets the flip-flop: 21 rows, the first taking two lines
+    expect(fetched(1, (v, line, cycle) => { if (line === 101 && cycle === 13) v.write(0x17, 0); })).toEqual(span(100, 21));
+    expect(fetched(1, (v, line, cycle) => { if (line === 101 && cycle === 16) v.write(0x17, 0); })).toEqual(span(100, 22));
+  });
+
+  it('keeps the sprites\' state with a saved machine', () => {
+    const m = new C64(standInRoms()), v = m.vic;
+    v.line = 99; v.lineCycle = 0;
+    v.write(0x01, 100); v.write(0x17, 1); v.write(0x15, 1);
+    for (let k = 0; k < 63 * 5 + 20; k++) v.advance(1);
+    const s = m.save(), was = v.spriteState;
+    expect(was).toMatchObject({ on: 1, before: 1, next: 54 });
+    expect(was.base![0]).toBe(6);
+    for (let k = 0; k < 63 * 60; k++) v.advance(1);
+    expect(v.spriteState.on).toBe(0);
+    m.restore(s);
+    expect(v.spriteState).toEqual(was);
   });
 
   it('knows how many cycles the next instruction takes, a page crossing and a taken branch included', () => {

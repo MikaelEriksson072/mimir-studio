@@ -1,0 +1,441 @@
+/* The VIC-II of a running C64, cycle by cycle (spec 10.7): what it fetches in each cycle of each raster line, from memory
+ * as it is in that cycle, and the eight pixels the beam draws in it, as VICE (x64sc) draws a PAL screen (VIC_SCREEN).
+ * A whole C64's run (AsmC64) takes it along with the CPU: before the CPU writes to memory or to a register of the VIC,
+ * the VIC has done its own of that cycle, so that a program that changes the screen, a character set, a sprite's
+ * pointer or its picture while the beam is on its way down is drawn as the beam found each of them. */
+import { VIC_SCREEN, type VicScreen } from './vicscreen';
+
+/** A write to the VIC during a frame: register `reg` ($00-$3f), or its bank (`reg` VIC_BANK, `value` 0-3), made in
+ *  cycle `at` of the frame (raster line × 63 + the line's cycle, 0-62, as Sindri counts them) */
+export interface VicWrite {
+  at: number; reg: number; value: number;
+  /** the CPU's PC after the write (the next instruction's) */
+  pc?: number;
+  /** (AsmC64's marks of the writes, vicWrites) the instruction that wrote it: its address as the listing has it, and
+   *  its bytes (three, the first lowest) */
+  ins?: number; code?: number;
+  /** a write the picture does not take ($d012, $d019, $d01a): kept for the marks only, left out of vicFrame */
+  markOnly?: boolean;
+}
+/** VicWrite's `reg` for the VIC's bank (CIA 2's port A), and the bank's place in a frame's registers (vicFrame) */
+export const VIC_BANK = 0x40;
+
+/** What the VIC is in at the end of a frame, which the next starts with (vicFrame's `carry`): its border flip-flops (a
+ *  border opened stays open over the top of the next frame), display or idle state, RC, its line buffer, the byte at
+ *  the CPU's PC after the last write, and its sprites (those on over the frame's end). */
+export interface VicCarry {
+  vborder: boolean; mainBorder: boolean; display: boolean; rc: number; vmlCode: Uint8Array; vmlColor: Uint8Array; pcByte: number;
+  sprites?: VicSpriteCarry;
+  /** (a VIC taken up in the middle of a frame, from a snapshot) VC, VCBASE and VMLI, and whether the frame has bad
+   *  lines (DEN was set on line $30) */
+  vc?: number; vcbase?: number; vmli?: number; den?: boolean;
+}
+/** the sprites' part of VicCarry: the DMA and display bits, the Y expansion flip-flops, each sprite's MC and MCBASE,
+ *  its pointer and the three bytes fetched last */
+export interface VicSpriteCarry { dma: number; display: number; exp: number; mc: Uint8Array; mcBase: Uint8Array; ptr: Uint8Array; data: Int32Array }
+
+/** the memory the VIC reads: the C64's RAM (64 KB), the colour RAM (1000 nybbles), the character ROM (4 KB, at
+ *  $1000-$1fff of banks 0 and 2; null: zeros) */
+export interface VicMemory { ram: Uint8Array; color: ArrayLike<number>; chars: Uint8Array | null }
+
+/** a PAL frame: raster lines and cycles a line */
+const LINES = 312, CYCLES = 63, FRAME = LINES * CYCLES;
+/** the first of each sprite's two fetch cycles (its pointer and first byte; the other two bytes in the next) */
+const SPRITE_CYCLE = [57, 59, 61, 0, 2, 4, 6, 8];
+/** by cycle: the sprite whose first fetch cycle it is, and the one whose second (-1: none) */
+const FIRST_OF = new Int8Array(CYCLES).fill(-1), SECOND_OF = new Int8Array(CYCLES).fill(-1);
+SPRITE_CYCLE.forEach((c, n) => { FIRST_OF[c] = n; SECOND_OF[c + 1] = n; });
+
+/**
+ * The VIC-II's sequencer and its picture, a cycle at a time.
+ *
+ * Each cycle has two parts. The first is the VIC's own (its fetches, in the cycle's first half, and what its counters
+ * do): bad line or not with $D011 as it is, the video counter VC loaded from VCBASE and VMLI cleared in cycle 13, RC
+ * cleared there on a bad line; on a bad line (DEN set in some cycle of line $30, lines $30-$f7, YSCROLL equal to the
+ * line's low bits) the VIC is in display state at once and reads the screen's 40 bytes and their colours into its line
+ * buffer in cycles 14-53, the first three cycles after BA went low reading $ff (the CPU still has the bus; the colour
+ * is the low bits of the byte at the CPU's PC, as VICE has it); the 40 graphics fetches in cycles 15-54, in display state
+ * the buffer's character (the bitmap: VC) at RC, in idle state $3fff ($39ff with ECM); in cycle 57 RC 7 makes it idle
+ * and VCBASE takes VC, else RC is counted. A line that is no bad line reads no screen and the buffer keeps what it had:
+ * FLD, line crunch, FLI and a line buffer shown under charsets switched every eighth line come out as in VICE.
+ *
+ * The sprites as the 6569 runs them: in cycles 54 and 55 a sprite that is enabled and has its Y on the line gets its
+ * DMA on (MCBASE 0), in cycle 55 the Y expansion flip-flop is turned over for the expanded ones, in cycle 57 MC takes
+ * MCBASE and a sprite with DMA whose Y is the line is displayed (one without DMA no more); each sprite's pointer is
+ * read in its own cycle of every line (sprite 0's 57, 1's 59, 2's 61, 3's 0 of the next line ... 7's 8) and with DMA
+ * its three bytes there and in the next cycle, at MC; in cycle 15 MCBASE takes MC where the flip-flop is set, and 63
+ * ends the DMA. So a sprite is drawn from the pointer, the bytes and the position the VIC had as the beam was there:
+ * sprites used again lower down (a multiplexer), stretched with $D017, or put in an opened border.
+ *
+ * The second part is the cycle's eight pixels (x = 8 × cycle − 104), drawn after the CPU's write of the cycle: a colour
+ * written in a cycle shows from its first pixel, which is light grey where that register's colour is drawn (as VICE
+ * draws a 8565's); ECM, BMM and XSCROLL from the next cycle; MCM off from the cycle's fifth pixel, on from its seventh.
+ * The graphics go through a shift register loaded where the pixel's number in the cycle is XSCROLL, with the byte
+ * fetched the cycle before; each sprite through its own, started where the beam's X is the sprite's, a pixel shifted
+ * out every pixel (every second X-expanded), two bits at a time in multicolour. The border's flip-flops: the vertical
+ * one set on the bottom line and cleared on the top one with DEN (at the left edge and in cycle 62), the main one
+ * cleared at the left edge when the vertical is clear and set at the right one, with RSEL and CSEL as they are then
+ * (borders opened that way stay open); the border covers the sprites.
+ *
+ * `pixels` is the picture as a screen has it: this frame down to the beam, the frame before below it. `frame` is the
+ * last frame drawn whole.
+ */
+export class VicBeam {
+  /** the registers ($00-$3f) and the bank (at VIC_BANK) as the VIC has them now */
+  readonly regs = new Uint8Array(VIC_BANK + 1);
+  /** the picture being drawn: a C64 colour a pixel (VIC_SCREEN) */
+  pixels = new Uint8Array(VIC_SCREEN.width * VIC_SCREEN.height);
+  /** the last frame drawn whole (null: none yet), and how many were */
+  frame: Uint8Array | null = null;
+  frames = 0;
+  /** where the beam is: the cycle (counted as the C64's) whose first part comes next, or (`half`) is done */
+  private clock: number;
+  line: number;
+  cycle: number;
+  private half = false;
+  // the sequencer
+  private vcbase = 0;
+  private vc = 0;
+  private rc = 0;
+  private vmli = 0;
+  private display = false;
+  private den = false;
+  private vborder = true;
+  private mainBorder = true;
+  private baFrom = -1;
+  private vmlCode = new Uint8Array(40);
+  private vmlColor = new Uint8Array(40);
+  private pcByte = 0xff;
+  // the graphics on their way to the pixels: fetched in this cycle (0) and the one before (1), and the shift register
+  // with its character's screen byte and colour, the pixel it is at since it was loaded, the pair of bits taken last
+  private g0 = 0; private code0 = 0; private col0 = 0;
+  private g1 = 0; private code1 = 0; private col1 = 0;
+  private gbuf = 0; private gcode = 0; private gcol = 0; private gphase = 0; private gpair = 0;
+  /** $d011 and $d016 as they were before the cycle's write, and the colour registers written in it (a bit each) */
+  private d011b = 0;
+  private d016b = 0;
+  private grey = 0;
+  // the sprites (a bit each): DMA on, displayed, waiting for their X on the line, shifting out; the Y expansion
+  // flip-flops, and each one's X expansion and multicolour flip-flops
+  private sDma = 0;
+  private sDisplay = 0;
+  private sPending = 0;
+  private sActive = 0;
+  private sExp = 0xff;
+  private sXFlop = 0;
+  private sMcFlop = 0;
+  private sMc = new Uint8Array(8);
+  private sMcBase = new Uint8Array(8);
+  private sPtr = new Uint8Array(8);
+  /** the three bytes fetched for each sprite, its shift register, and the pixel (two bits) it shows */
+  private sData = new Int32Array(8);
+  private sReg = new Int32Array(8);
+  private sPix = new Uint8Array(8);
+  private sX = new Int32Array(8);
+
+  /**
+   * `mem`: the memory it reads (as it is when it reads); `regs`: its registers ($00-$3f) and bank (at VIC_BANK) now;
+   * `at`: where the beam is, and the C64's cycle count there; `carry`: what it was in as the frame before ended (at
+   * the start of a frame) or is in now (a snapshot's), else it is taken to be as the registers have it.
+   */
+  constructor(private readonly mem: VicMemory, regs: ArrayLike<number>, at: { clock: number; line: number; cycle: number }, carry: VicCarry | null = null) {
+    for (let i = 0; i <= VIC_BANK; i++) this.regs[i] = regs[i] ?? 0;
+    this.regs[VIC_BANK] &= 3;
+    this.clock = at.clock; this.line = at.line; this.cycle = at.cycle;
+    if (carry) {
+      this.vborder = carry.vborder; this.mainBorder = carry.mainBorder; this.display = carry.display; this.rc = carry.rc;
+      this.vmlCode.set(carry.vmlCode); this.vmlColor.set(carry.vmlColor); this.pcByte = carry.pcByte;
+      const s = carry.sprites;
+      if (s) { this.sDma = s.dma; this.sDisplay = this.sPending = s.display; this.sExp = s.exp; this.sMc.set(s.mc); this.sMcBase.set(s.mcBase); this.sPtr.set(s.ptr); this.sData.set(s.data); }
+      if (carry.vc != null) this.vc = carry.vc;
+      if (carry.vcbase != null) this.vcbase = carry.vcbase;
+      if (carry.vmli != null) this.vmli = carry.vmli;
+      if (carry.den != null) this.den = carry.den;
+    } else if (at.line || at.cycle) {
+      // in the middle of a frame: the frame's DEN and the vertical border as the registers say
+      const d011 = this.regs[0x11], on = (d011 & 0x10) !== 0, rsel = (d011 & 8) !== 0;
+      this.den = on && at.line >= 0x30;
+      this.vborder = !(on && at.line >= (rsel ? 51 : 55) && at.line < (rsel ? 251 : 247));
+    }
+  }
+
+  /** what the next frame starts with (at the end of a frame) */
+  carry(): VicCarry {
+    return {
+      vborder: this.vborder, mainBorder: this.mainBorder, display: this.display, rc: this.rc, vmlCode: this.vmlCode.slice(), vmlColor: this.vmlColor.slice(), pcByte: this.pcByte,
+      sprites: { dma: this.sDma, display: this.sDisplay, exp: this.sExp, mc: this.sMc.slice(), mcBase: this.sMcBase.slice(), ptr: this.sPtr.slice(), data: this.sData.slice() },
+    };
+  }
+
+  /** a VIC of its own in the same state, reading the same memory (to draw on from here without the run) */
+  clone(): VicBeam {
+    const b = Object.create(VicBeam.prototype) as Record<string, unknown>, me = this as unknown as Record<string, unknown>;
+    for (const k of Object.keys(me)) {
+      const v = me[k];
+      b[k] = k !== 'frame' && ArrayBuffer.isView(v) ? (v as Uint8Array).slice() : v;
+    }
+    return b as unknown as VicBeam;
+  }
+
+  /** the cycle (counted as the C64's) the frame being drawn started in */
+  get frameStart(): number { return this.clock - (this.line * CYCLES + this.cycle); }
+
+  /** All of the cycles before cycle `clock` done: their fetches and their pixels. */
+  run(clock: number): void {
+    while (this.clock < clock) {
+      if (!this.half) this.fetch();
+      this.draw();
+      this.next();
+    }
+  }
+
+  /** On to the end of the frame being drawn; its picture. */
+  finish(): Uint8Array {
+    const n = this.frames;
+    while (this.frames === n) { if (!this.half) this.fetch(); this.draw(); this.next(); }
+    return this.frame!;
+  }
+
+  /** The CPU is about to write to memory in cycle `clock`: the VIC's own of that cycle (and all before it) first. */
+  touch(clock: number): void {
+    if (clock < this.clock) return;
+    this.run(clock);
+    if (!this.half) { this.fetch(); this.half = true; }
+  }
+
+  /** The CPU writes `value` to register `reg` ($00-$3f, or VIC_BANK: the bank) in cycle `clock`; `pcByte`: the byte at
+   *  its PC after the write. The fetches of that cycle came first, its pixels come after. */
+  write(clock: number, reg: number, value: number, pcByte?: number): void {
+    this.touch(clock);
+    const r = this.regs;
+    if (pcByte != null) this.pcByte = pcByte;
+    if (reg === VIC_BANK) { r[VIC_BANK] = value & 3; return; }
+    if (reg >= 0x20 && reg <= 0x2e) this.grey |= 1 << (reg - 0x20);
+    else if (reg === 0x17) {
+      // Y expansion taken off: the flip-flop is set; in cycle 14 with the flip-flop clear, MC is made of it and
+      // MCBASE (the sprite crunch, as VICE has it)
+      for (let n = 0; n < 8; n++) {
+        const m = 1 << n;
+        if (value & m || this.sExp & m) continue;
+        if (this.cycle === 14) { const mc = this.sMc[n], base = this.sMcBase[n]; this.sMc[n] = (0x2a & base & mc) | (0x15 & (base | mc)); }
+        this.sExp |= m;
+      }
+    }
+    r[reg & 0x3f] = value;
+  }
+
+  private next(): void {
+    this.half = false;
+    this.clock++;
+    if (++this.cycle < CYCLES) return;
+    this.cycle = 0;
+    if (++this.line < LINES) return;
+    this.line = 0;
+    this.frame = this.pixels.slice();
+    this.frames++;
+  }
+
+  /** a byte as the VIC reads it now: 14 bits in its bank, the character ROM at $1000-$1fff of banks 0 and 2 */
+  private vr(a14: number): number {
+    const a = a14 & 0x3fff, bank = this.regs[VIC_BANK];
+    if (!(bank & 1) && (a & 0x3000) === 0x1000) { const ch = this.mem.chars; return ch ? ch[a & 0x0fff] : 0; }
+    return this.mem.ram[(bank << 14) | a];
+  }
+
+  /** the first part of the cycle: the VIC's fetches and counters, with the registers as they are before the CPU's
+   *  write of the cycle */
+  private fetch(): void {
+    const r = this.regs, s = this.cycle, L = this.line;
+    // (the mode a graphics byte is fetched in is $D011's of a cycle before, VICE's reg11_delay: ECM and BMM written in
+    // a cycle count from the fetch after the next)
+    const d011 = r[0x11], gmode = this.d011b;
+    this.d011b = d011; this.d016b = r[0x16];
+    if (s === 0) { this.baFrom = -1; if (L === 0) this.vcbase = 0; }
+    if (L === 0x30 && (s === 0 || !this.den)) this.den = (d011 & 0x10) !== 0;
+    const bad = this.den && L >= 0x30 && L <= 0xf7 && (L & 7) === (d011 & 7);
+    if (bad) this.display = true;
+    if (s >= 11 && s <= 53) { if (bad) { if (this.baFrom < 0) this.baFrom = s; } else this.baFrom = -1; }
+    if (s === 13) { this.vc = this.vcbase; this.vmli = 0; if (bad) this.rc = 0; }
+    // the graphics fetch (the first half of the cycle), into the pipe the pixels take them from a cycle later
+    this.g1 = this.g0; this.code1 = this.code0; this.col1 = this.col0;
+    this.g0 = 0; this.code0 = 0; this.col0 = 0;
+    if (s >= 15 && s <= 54) {
+      const ecm = (gmode & 0x40) !== 0;
+      if (this.display) {
+        const code = this.vmlCode[this.vmli];
+        this.code0 = code; this.col0 = this.vmlColor[this.vmli];
+        this.g0 = gmode & 0x20 ? this.vr(((r[0x18] & 8) << 10) | (this.vc << 3) | this.rc) : this.vr(((r[0x18] & 0x0e) << 10) | ((ecm ? code & 0x3f : code) << 3) | this.rc);
+        this.vc = (this.vc + 1) & 0x3ff; this.vmli = (this.vmli + 1) & 0x3f;
+      } else this.g0 = this.vr(ecm ? 0x39ff : 0x3fff);
+    }
+    // the screen's byte and colour (the second half), on a bad line: $ff until BA has been low three cycles
+    if (s >= 14 && s <= 53 && bad && this.vmli < 40) {
+      if (s - this.baFrom >= 3) { this.vmlCode[this.vmli] = this.vr(((r[0x18] & 0xf0) << 6) | this.vc); this.vmlColor[this.vmli] = this.mem.color[this.vc] & 15; }
+      else { this.vmlCode[this.vmli] = 0xff; this.vmlColor[this.vmli] = this.pcByte & 15; }
+    }
+    if (s === 57) {
+      if (this.rc === 7) { this.vcbase = this.vc; this.display = false; }
+      if (bad) this.display = true;
+      if (this.display) this.rc = (this.rc + 1) & 7;
+    }
+    // the sprites
+    if (s === 15) {
+      if (this.sDma) for (let n = 0; n < 8; n++) {
+        const m = 1 << n;
+        if (!(this.sExp & m)) continue;
+        this.sMcBase[n] = this.sMc[n];
+        if (this.sMcBase[n] === 63) this.sDma &= ~m;
+      }
+    } else if (s === 54 || s === 55) {
+      const on = r[0x15] & ~this.sDma;
+      if (on) for (let n = 0; n < 8; n++) {
+        const m = 1 << n;
+        if (on & m && r[1 + 2 * n] === (L & 0xff)) { this.sDma |= m; this.sMcBase[n] = 0; this.sExp |= m; }
+      }
+      if (s === 55) this.sExp ^= this.sDma & r[0x17];
+    } else if (s === 57) {
+      const en = r[0x15];
+      for (let n = 0; n < 8; n++) {
+        const m = 1 << n;
+        this.sMc[n] = this.sMcBase[n];
+        if (this.sDma & m) { if (en & m && r[1 + 2 * n] === (L & 0xff)) this.sDisplay |= m; }
+        else this.sDisplay &= ~m;
+      }
+      this.sPending = this.sDisplay;
+    }
+    const first = FIRST_OF[s];
+    if (first >= 0) {
+      const p = this.vr(((r[0x18] & 0xf0) << 6) | 0x3f8 | first);
+      this.sPtr[first] = p;
+      if (this.sDma >> first & 1) {
+        const mc = this.sMc[first];
+        this.sData[first] = (this.sData[first] & 0x00ffff) | (this.vr((p << 6) | mc) << 16);
+        this.sMc[first] = (mc + 1) & 63;
+      }
+    } else {
+      const n = SECOND_OF[s];
+      if (n >= 0 && this.sDma >> n & 1) {
+        const p = this.sPtr[n], mc = this.sMc[n];
+        this.sData[n] = (this.sData[n] & 0xff0000) | (this.vr((p << 6) | mc) << 8) | this.vr((p << 6) | ((mc + 1) & 63));
+        this.sMc[n] = (mc + 2) & 63;
+      }
+    }
+  }
+
+  /** the second part of the cycle: the border's flip-flops and the eight pixels, with the registers as the CPU's
+   *  write of the cycle left them */
+  private draw(): void {
+    const r = this.regs, s = this.cycle, L = this.line;
+    const d011 = this.d011b, d016 = this.d016b;
+    // the border: the vertical flip-flop at the left edge (and the main one cleared there), the main one set at the
+    // right edge, as RSEL and CSEL were when the beam got there
+    let flipAt = -1, flipTo = false;
+    if (s === 16 || s === 62) {
+      const rsel = (d011 & 8) !== 0, top = rsel ? 51 : 55, bottom = rsel ? 251 : 247;
+      if (L === bottom) this.vborder = true; else if (L === top && d011 & 0x10) this.vborder = false;
+      if (s === 16 && !this.vborder && this.mainBorder) flipAt = d016 & 8 ? 0 : 7;
+    } else if (s === 54) { if (!(d016 & 8) && !this.mainBorder) { flipAt = 7; flipTo = true; } }
+    else if (s === 56) { if (d016 & 8 && !this.mainBorder) { flipAt = 0; flipTo = true; } }
+    const grey = this.grey;
+    this.grey = 0;
+    const visible = L >= VIC_SCREEN.firstLine && L < VIC_SCREEN.firstLine + VIC_SCREEN.height;
+    if (!visible) this.sActive = 0;
+    const sprites = visible ? this.sPending | this.sActive : 0;
+    if (!visible || ((s < 12 || s > 59) && !sprites)) {
+      if (flipAt >= 0) this.mainBorder = flipTo;
+      return;
+    }
+    const width = VIC_SCREEN.width, row = (L - VIC_SCREEN.firstLine) * width, x0 = 8 * s - 96;
+    const pixels = this.pixels;
+    const border = r[0x20] & 15, bg0 = r[0x21] & 15;
+    const ecm = (d011 & 0x40) !== 0, bmm = (d011 & 0x20) !== 0, mcBefore = (d016 & 0x10) !== 0, mcAfter = (r[0x16] & 0x10) !== 0, xs = d016 & 7;
+    let mb = this.mainBorder, gbuf = this.gbuf, gcode = this.gcode, gcol = this.gcol, gphase = this.gphase, gpair = this.gpair;
+    let pending = this.sPending, active = this.sActive;
+    const sX = this.sX;
+    if (sprites) for (let n = 0; n < 8; n++) sX[n] = r[n * 2] | (r[0x10] >> n & 1 ? 0x100 : 0);
+    for (let p = 0; p < 8; p++) {
+      if (p === flipAt) mb = flipTo;
+      // the graphics: the shift register loaded where the pixel's number is XSCROLL
+      if (p === xs) { gbuf = this.g1; gcode = this.code1; gcol = this.col1; gphase = 0; }
+      // the pixel's two bits, as the VIC takes them from the shift register: a multicolour pair at every second
+      // pixel, else the bit shifted out (3 where MCM is on, 2 where it is off). MCM written in this cycle counts for
+      // the colours they are shown in from its fifth pixel; so it does for the bits when it goes on, but going off
+      // they are taken as pairs for two pixels more, and a pair is then shown as a bit (measured in VICE:
+      // fixtures/vic-frames/sprites.asm)
+      const mcTake = p < 4 ? mcBefore : p < 6 ? mcBefore || mcAfter : mcAfter, mcShow = p < 4 ? mcBefore : mcAfter;
+      if (!mcTake) gpair = gbuf >> 7 ? 2 : 0;
+      else if (!(bmm || gcol & 8)) gpair = gbuf >> 7 ? 3 : 0;
+      else if (!(gphase & 1)) gpair = gbuf >> 6;
+      // (src: the colour register the colour comes from, -1 none)
+      let c: number, src = -1;
+      const f = gpair >= 2;
+      if (mcShow) {
+        if (bmm) { c = gpair === 0 ? bg0 : gpair === 1 ? gcode >> 4 : gpair === 2 ? gcode & 15 : gcol; if (gpair === 0) src = 1; }
+        else if (gpair === 3) c = gcol & 7;
+        else { c = r[0x21 + gpair] & 15; src = 1 + gpair; }
+      } else if (bmm) c = f ? gcode >> 4 : gcode & 15;
+      else if (f) c = gcol;
+      else if (ecm) { c = r[0x21 + (gcode >> 6)] & 15; src = 1 + (gcode >> 6); }
+      else { c = bg0; src = 1; }
+      // (the invalid modes are black)
+      if (ecm && (bmm || mcShow)) { c = 0; src = -1; }
+      gbuf = (gbuf << 1) & 0xff; gphase++;
+      // the sprites: each started where the beam's X is its own, the lowest number with a pixel here wins
+      if (pending | active) {
+        const X = x0 - 8 + p, bx = X < 0 ? X + 504 : X;
+        let won = -1, pix = 0;
+        for (let n = 7; n >= 0; n--) {
+          const m = 1 << n;
+          if (pending & m && bx === sX[n]) {
+            this.sReg[n] = this.sData[n]; this.sPix[n] = 0;
+            this.sXFlop |= m; this.sMcFlop |= m;
+            active |= m; pending &= ~m;
+          }
+          if (!(active & m)) continue;
+          let reg = this.sReg[n];
+          if (!reg && !this.sPix[n]) { active &= ~m; continue; }
+          if (this.sXFlop & m) {
+            if (r[0x1c] & m) {
+              if (this.sMcFlop & m) this.sPix[n] = (reg >> 22) & 3;
+              this.sMcFlop ^= m;
+            } else this.sPix[n] = ((reg >> 23) & 1) << 1;
+            reg = (reg << 1) & 0xffffff;
+            this.sReg[n] = reg;
+          }
+          if (r[0x1d] & m) this.sXFlop ^= m; else this.sXFlop |= m;
+          if (this.sPix[n]) { won = n; pix = this.sPix[n]; }
+        }
+        // (behind the graphics it gives way to their foreground)
+        if (won >= 0 && !(r[0x1b] >> won & 1 && f)) {
+          if (pix === 1) { c = r[0x25] & 15; src = 5; } else if (pix === 3) { c = r[0x26] & 15; src = 6; } else { c = r[0x27 + won] & 15; src = 7 + won; }
+        }
+      }
+      const sx = x0 + p;
+      if (sx < 0 || sx >= width) continue;
+      // (a colour register written in this cycle: light grey at its first pixel where that colour is drawn)
+      if (mb) pixels[row + sx] = p === 0 && grey & 1 ? 15 : border;
+      else pixels[row + sx] = p === 0 && src >= 0 && grey >> src & 1 ? 15 : c;
+    }
+    this.mainBorder = mb;
+    this.gbuf = gbuf; this.gcode = gcode; this.gcol = gcol; this.gphase = gphase; this.gpair = gpair;
+    this.sPending = pending; this.sActive = active;
+  }
+}
+
+/**
+ * A frame of a C64 as the VIC-II makes it, cycle by cycle (VICE's picture, VIC_SCREEN; VicBeam): `start` is its
+ * registers ($00-$3f, and the bank at VIC_BANK) as the frame began, `writes` what the program wrote to them during it, in
+ * the order made; `ram`, `colorRam` and `chars` (the character ROM) as they are now, for the whole frame (a running
+ * C64's VicBeam reads them as they are in each cycle). `carry` is the VIC's state as the frame before ended (its border
+ * flip-flops, display state, RC, line buffer, sprites), which the result gives for the next.
+ */
+export function vicFrame(start: ArrayLike<number>, writes: readonly VicWrite[], ram: Uint8Array, colorRam: ArrayLike<number>, chars: Uint8Array | null = null, carry: VicCarry | null = null): VicScreen & { carry: VicCarry } {
+  const beam = new VicBeam({ ram, color: colorRam, chars }, start, { clock: 0, line: 0, cycle: 0 }, carry);
+  for (const w of writes) {
+    if (w.markOnly) continue;
+    if (w.at >= FRAME) break;
+    beam.write(w.at, w.reg, w.value, w.pc != null ? ram[w.pc & 0xffff] : undefined);
+  }
+  beam.run(FRAME);
+  return { width: VIC_SCREEN.width, height: VIC_SCREEN.height, pixels: beam.frame!, carry: beam.carry() };
+}

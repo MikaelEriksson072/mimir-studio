@@ -4768,11 +4768,18 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   ett avbrott kom före). `AsmC64` håller reda på avbrottens återhopp (`ints`, tas bort vid RTI) och stacken visar dem
   (*the interrupt's return to …* och flaggorna under), och en push över gamla återhopp tar bort dem.
 - **C64-skärmen i hela C64:an** är VIC:ens bild som VICE ritar den, 384 × 272 (`vicFrame`, 2026-11-30; före det
-  rad för rad med registren varje rasterrad började med, och teckenraderna räknade ur YSCROLL).
+  rad för rad med registren varje rasterrad började med, och teckenraderna räknade ur YSCROLL). Sedan 2026-12-03
+  (användarens önskan: *kan du göra timingen bättre (vic2, speciella effekter)*, med The Pumpkins' Breadbin of Horror
+  som exempel) ritas den av `VicBeam` (`c64/vic-beam.ts`), som går cykel för cykel i takt med C64:an och läser
+  minnet som det är i den cykel VIC:en hämtar ur det.
   - **Skrivningarna.** Sindris C64 berättar om varje skrivning till VIC:ens register och till dess bank (`$dd00`/`$dd02`)
     med cykeln den görs i och CPU:ns PC efter den (`onVicWrite`). En läs-ändra-skriv-instruktions första skrivning,
-    det lästa värdet tillbaka, ligger cykeln före. `AsmC64` samlar en bildrutas skrivningar och spelar upp dem i
-    `vicFrame`.
+    det lästa värdet tillbaka, ligger cykeln före. `AsmC64` ger varje skrivning till sin `VicBeam` i dess cykel,
+    och före varje skrivning till RAM och färgminnet (`C64.onMemWrite`) ritar `VicBeam` fram till den cykeln
+    (`touch`): tecken, bitmap, spritepekare och spritedata är de som stod i minnet när VIC:en läste dem, inte de som
+    står där när bildrutan är slut (en multiplexer byter pekare och en animation skriver om data mitt i bildrutan).
+    Skrivningarna samlas också per bildruta för rastervyns märken. `vicFrame` finns kvar: en hel bildruta ur
+    startregistren och en lista skrivningar, med minnet som det är (testerna, snapshots).
   - **Sekvenseraren** följer Christian Bauers beskrivning, cykel för cykel:
     - VC, VCBASE, RC och VMLI.
     - Display- och idle-läge.
@@ -4789,14 +4796,45 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     början, och likaså radbufferten.
   - **Tidpunkterna inom cykeln.** VIC:ens läsningar i en cykel kommer före CPU:ns skrivning i den. En färgskrivning syns
     från pixlarna i sin egen cykel (x = 8 × cykel − 104), och den första är ljusgrå där registrets färg ritas, som VICE
-    ritar det. ECM och BMM gäller från nästa cykel. MCM släcks från cykelns femte pixel och tänds från dess sjunde; de
-    enstaka övergångspixlarna när MCM växlar mitt i ett tecken är inte exakt som i VICE.
-  - **Spriterna** ritas med registren som deras rad började med.
+    ritar det. ECM och BMM gäller pixlarna från nästa cykel, men grafikbytet hämtas i det läge `$D011` hade en cykel
+    tidigare (VICE:s `reg11_delay`): BMM skrivet i en cykel räknas från hämtningen efter nästa. MCM skrivet i en cykel
+    gäller färgerna från cykelns femte pixel; tänds det läses bitarna som par från samma pixel, släcks det läses de som
+    par i två pixlar till och visas då som bitar. Uppmätt mot VICE med `fixtures/vic-frames/sprites.asm`.
+  - **Spriterna** ritas cykel för cykel som VIC:en gör dem (Bauer, VICE:s viciisc):
+    - DMA slås på i cykel 54 och 55 för en påslagen sprite vars Y är radens låga byte, med MCBASE 0 och
+      expansionsvippan satt. I cykel 55 vänder vippan för en sprite med Y-expansion. I cykel 57 blir MC MCBASE och
+      spriten visas från nästa rad. I cykel 15 tar MCBASE MC där vippan är satt, och DMA slutar när MCBASE är 63.
+    - Pekaren och de tre databytena läses i spritens egna cykler (sprite 0 i 57–58, 1 i 59–60, 2 i 61–62, 3–7 i
+      0–9 på nästa rad), ur minnet och med `$D018` och banken som de är då.
+    - `$D017` skrivet med en sprites bit släckt sätter vippan. Skrivet varje rad efter cykel 15 och tänt igen före
+      cykel 55 håller det kvar spritens rad (utsträckt sprite); skrivet i cykel 14 med vippan nollställd görs MC av MC
+      och MCBASE (sprite crunch).
+    - Varje sprite har sitt skiftregister, som startar där strålens X är spritens, med vippor för X-expansion och
+      multicolour. Lägst nummer med en pixel vinner, och en sprite bakom grafiken ger vika för dess förgrund. X,
+      färgerna, `$D01C`, `$D01D` och `$D01B` gäller som de är i varje cykel.
+    - Inte emulerat: kollisionsregistren `$D01E`/`$D01F`.
   - **Prövat mot VICE (x64sc 3.10), pixel för pixel**, utan en enda skillnad:
     - användarens program;
-    - tre testprogram i `fixtures/vic-frames` (`test/vicframe.test.ts`): FLD med rasterstaplar, öppnad undre kant med en
-      sprite i, radbufferten kvar med teckensetbyten mitt på raden, och FLI;
-    - de två snapshotscenerna.
+    - fyra testprogram i `fixtures/vic-frames` (`test/vicframe.test.ts`): FLD med rasterstaplar, öppnad undre kant med en
+      sprite i, radbufferten kvar med teckensetbyten mitt på raden, FLI, och (2026-12-03) `sprites`: åtta spritar
+      visade två gånger i bildrutan med andra former, utsträckta med `$D017`, cyklerna de tar från koden, MCM, ECM och
+      BMM bytta mitt i rader, och rasteravbrottet för en rad som skrivs till `$D012` medan strålen är på den;
+    - de två snapshotscenerna;
+    - Breadbin of Horror (The Pumpkins), alla fem sidorna: 135 ögonblick ur VICE (en snapshot var 10–15:e sekund, körd
+      2,3 bildrutor vidare i båda och jämförd med VICE:s skärmbild). I de 99 där CPU:n efteråt står på VICE:s
+      PC, rad och cykel är bilden lika pixel för pixel. De övriga 36 togs medan demots laddare arbetar (diskdriven
+      finns inte i en snapshot, så körningarna går isär); i 27 av dem är bilden ändå lika. CPU:n följdes också instruktion för instruktion mot VICE:s spår (PC, rad och cykel) över
+      fyra scener.
+  - **Från en snapshot** (`AsmC64` med `resume`) börjar `VicBeam` i det tillstånd snapshoten säger att VIC:en var
+    i (`MachineState.vic.screen`, `VicSnapshot`, läst av `vsfMachine` ur VIC-II-modulen efter VICE:s
+    vicii-snapshot.c): kantvipporna (en kant som stod öppen över bildrutegränsen förblir öppen), idle eller display,
+    om bildrutan har bad lines, RC, VC, VCBASE, VMLI, radbufferten och spritarna (DMA, visade, expansionsvippor, MC,
+    MCBASE, pekare och de senast hämtade bytena). Sindris egen räkning av spritarnas DMA börjar ur samma uppgifter.
+  - **Det som var fel i Breadbin of Horror** (Sindris C64, `packages/sindri/README.md`): rasterjämförelsen höjde
+    bara sin flagga där en rad började, så en avbrottskedja som skriver strålens egen rad till `$D012` dog;
+    en tagen gren som VIC:en höll i sin sista cykel tog avbrottet en instruktion för tidigt (logons spritar en pixel
+    fel); och en sprites DMA räknades som 21 eller 42 rader från starten, så utsträckta spritar tog inga cykler från
+    koden efter det och koden sprang före strålen.
   - När körningen står still är bilden den här bildens rader ned till strålen, uppspelade cykel för cykel, och därunder
     registren som de är nu. Raden under skärmen säger vilken rasterrad och cykel den stannade på. Klickar man på skärmen och skriver går tangenterna till C64:ans
   tangentbordsmatris (`c64Key`, `c64Held`: bokstäver, siffror och tangenter efter platsen, skiljetecken efter tecknet; Esc

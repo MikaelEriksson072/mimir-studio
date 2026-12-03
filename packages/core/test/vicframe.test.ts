@@ -7,7 +7,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { AsmC64, C64Pace, c64Speed, c64SpeedText, C64_SPEEDS, C64_TURBO, FRAME_CYCLES, PAL_CLOCK } from '../src/asm-c64';
 import { findC64Roms } from '../src/node';
-import { beamPixel, vicFrame, VIC_BANK, VIC_SCREEN, type VicWrite } from '../src/c64/vicscreen';
+import { beamPixel, VIC_SCREEN } from '../src/c64/vicscreen';
+import { VicBeam, vicFrame, VIC_BANK, type VicWrite } from '../src/c64/vic-beam';
 import { baCycles, badCycles, baRuns } from '../src/c64/vic-lines';
 import type { AsmC64Options } from '../src/asm-c64';
 import { readPng } from './helpers/png';
@@ -41,6 +42,10 @@ describe.skipIf(!roms)('a running C64\'s screen against VICE', () => {
 
   it('FLI: a bad line on every line from its $d011 in cycle 13, the screen fetched again each line, the first three columns $ff', () => {
     expect(differing('fli')).toBe(0);
+  });
+
+  it('sprites: eight shown twice in a frame with other shapes, stretched with $d017, the cycles they take from the code; MCM, ECM and BMM changed in the middle of lines; the interrupt of a raster line written while the beam is on it', () => {
+    expect(differing('sprites')).toBe(0);
   });
 
   it('says where the raster beam is: the line $D012 and bit 7 of $D011 read, on either side of line 255', () => {
@@ -244,6 +249,78 @@ describe('C64Pace', () => {
   });
 });
 
+describe('VicBeam', () => {
+  // sprite 0 (white, X 100, Y 100) and sprite 1 (red, X 200, Y 100) from pointers at $07f8: shape $c0 all set, $c1
+  // every other pixel
+  const scene = () => {
+    const ram = new Uint8Array(0x10000), color = new Uint8Array(0x400);
+    ram.fill(0x20, 0x0400, 0x07e8); ram.fill(0xff, 0x3000, 0x303f); ram.fill(0xaa, 0x3040, 0x307f);
+    ram[0x07f8] = 0xc0; ram[0x07f9] = 0xc0;
+    const regs = new Array(VIC_BANK + 1).fill(0);
+    Object.assign(regs, { 0x00: 100, 0x01: 100, 0x02: 200, 0x03: 100, 0x11: 0x1b, 0x15: 0x03, 0x16: 0x08, 0x18: 0x18, 0x20: 14, 0x21: 6, 0x27: 1, 0x28: 2 });
+    return { ram, beam: new VicBeam({ ram, color, chars: null }, regs, { clock: 0, line: 0, cycle: 0 }) };
+  };
+  const at = (line: number, cycle: number) => line * 63 + cycle;
+  /** eight pixels of the last frame from a sprite's X on a raster line (X 24 is the picture's column 32) */
+  const sprite = (b: VicBeam, line: number, x: number) => [...b.frame!.subarray((line - 16) * 384 + x + 8, (line - 16) * 384 + x + 16)].join('');
+  /** the raster lines sprite pixels of colour c are on at column X + 8 */
+  const lines = (b: VicBeam, x: number, c: number) => { const out: number[] = []; for (let L = 16; L < 288; L++) if (b.frame![(L - 16) * 384 + x + 8] === c) out.push(L); return out; };
+  const span = (from: number, n: number) => Array.from({ length: n }, (_, k) => from + k);
+
+  it('draws a sprite from the line after its Y for 21 lines, 42 twice as tall', () => {
+    const { beam } = scene();
+    beam.write(at(50, 10), 0x17, 0x02);
+    beam.run(FRAME_CYCLES);
+    expect(lines(beam, 100, 1)).toEqual(span(101, 21));
+    expect(lines(beam, 200, 2)).toEqual(span(101, 42));
+    expect(sprite(beam, 110, 100)).toBe('11111111');
+  });
+
+  it('reads a sprite\'s pointer and bytes when the VIC fetches them: a pointer changed in the frame shows from that line', () => {
+    const { ram, beam } = scene();
+    // (the VIC's own part of the cycle first, then the program's write to memory)
+    beam.touch(at(110, 20)); ram[0x07f8] = 0xc1;
+    beam.touch(at(115, 20)); ram.fill(0x0f, 0x3000, 0x303f);
+    beam.run(FRAME_CYCLES);
+    // sprite 0: the pointer read at the end of line 110 is $c1's, shown from line 111
+    expect([sprite(beam, 110, 100), sprite(beam, 111, 100)]).toEqual(['11111111', '16161616']);
+    // sprite 1 keeps $c0, whose bytes changed under it: fetched at the end of line 115, shown on 116
+    expect([sprite(beam, 115, 200), sprite(beam, 116, 200)]).toEqual(['22222222', '66662222']);
+  });
+
+  it('shows a sprite again in the frame when its Y is written after it has ended (a multiplexer)', () => {
+    const { beam } = scene();
+    beam.write(at(130, 10), 0x01, 150);
+    beam.write(at(130, 14), 0x00, 60);
+    beam.run(FRAME_CYCLES);
+    expect(lines(beam, 100, 1)).toEqual(span(101, 21));
+    expect(lines(beam, 60, 1)).toEqual(span(151, 21));
+  });
+
+  it('holds a sprite\'s rows while the program sets the Y expansion flip-flop after cycle 15 of each line (stretched)', () => {
+    const { beam } = scene();
+    beam.write(at(50, 10), 0x17, 0x01);
+    // lines 101-130: expansion off (the flip-flop set) and on again, so that it is clear again after cycle 55 and
+    // MCBASE stays; left alone from 131, the sprite goes on for its 42 lines
+    for (let L = 101; L <= 130; L++) { beam.write(at(L, 20), 0x17, 0x00); beam.write(at(L, 30), 0x17, 0x01); }
+    beam.run(FRAME_CYCLES);
+    expect(lines(beam, 100, 1)).toEqual(span(101, 72));
+    expect(lines(beam, 200, 2)).toEqual(span(101, 21));
+  });
+
+  it('is the picture as the beam draws it: this frame down to the beam, the frame before under it', () => {
+    const { beam } = scene();
+    beam.run(FRAME_CYCLES);
+    beam.write(at(312 + 20, 10), 0x20, 2);
+    beam.run(at(312 + 100, 0));
+    const px = (L: number) => beam.pixels[(L - 16) * 384 + 4];
+    expect([px(30), px(99), px(101), px(200), beam.frame![(30 - 16) * 384 + 4], beam.frames]).toEqual([2, 2, 14, 14, 14, 1]);
+    // a copy goes on by itself
+    const copy = beam.clone().finish();
+    expect([copy[(200 - 16) * 384 + 4], px(200)]).toEqual([2, 14]);
+  });
+});
+
 describe('beamPixel', () => {
   it('puts a line and a cycle where vicFrame draws them: the first text column\'s first pixel is cycle 16 of line 51', () => {
     expect(beamPixel({ line: 51, cycle: 16 })).toEqual({ x: 32, y: 35 });
@@ -292,6 +369,34 @@ describe('vicFrame', () => {
     // a background colour written in the border: no grey pixel
     const q = vicFrame(start(), [{ at: at(20, 30), reg: 0x21, value: 2 }], ram, color);
     expect(q.pixels[(20 - 16) * 384 + 144]).toBe(14);
+  });
+
+  it('fetches a graphics byte in the mode $D011 had a cycle before: BMM written in a cycle counts from the fetch after the next', () => {
+    // line 53 (RC 2 of row 0), bitmap mode written in cycle 33: column 19, fetched in 34, is still the character's
+    // byte (its code, 20), shown as a bitmap's with the code's nibbles as colours (1 and 4); column 20 is the bitmap's
+    // byte (the charset is where the bitmap is: character 20's byte, 20) under code 21
+    const p = vicFrame(start(), [{ at: at(53, 33), reg: 0x11, value: 0x3b }], ram, color);
+    const line = p.pixels.subarray((53 - 16) * 384, (54 - 16) * 384);
+    expect([...line.subarray(32 + 19 * 8, 32 + 20 * 8)]).toEqual([4, 4, 4, 1, 4, 1, 4, 4]);
+    expect([...line.subarray(32 + 20 * 8, 32 + 21 * 8)]).toEqual([5, 5, 5, 1, 5, 1, 5, 5]);
+    // (column 18, fetched and shown before the write counts, is the text's: white on blue)
+    expect([...line.subarray(32 + 17 * 8, 32 + 18 * 8)]).toEqual([6, 6, 6, 1, 6, 6, 1, 6]);
+  });
+
+  it('MCM written in the middle of a character: on, its bits are pairs from the cycle\'s fifth pixel; off, pairs for two pixels more, shown as bits', () => {
+    // multicolour characters (colour 13) on line 53; $d022 red, $d023 cyan
+    const mc = new Uint8Array(0x400).fill(13);
+    const regs = () => { const r = start(); r[0x22] = 2; r[0x23] = 3; return r; };
+    const cell = (writes: VicWrite[], col: number) => [...vicFrame(regs(), writes, ram, mc).pixels.subarray((53 - 16) * 384 + 32 + col * 8, (53 - 16) * 384 + 40 + col * 8)];
+    // column 19 (character 20, %00010100) is drawn in cycle 35. Plain: 0 0 0 1 0 1 0 0 as light green on blue
+    expect(cell([], 19)).toEqual([6, 6, 6, 13, 6, 13, 6, 6]);
+    // in multicolour: the pairs 00 01 01 00
+    expect(cell([{ at: at(53, 20), reg: 0x16, value: 0x18 }], 19)).toEqual([6, 6, 2, 2, 2, 2, 6, 6]);
+    // on in cycle 35: four pixels as bits, then the pairs 01 and 00
+    expect(cell([{ at: at(53, 35), reg: 0x16, value: 0x18 }], 19)).toEqual([6, 6, 6, 13, 2, 2, 6, 6]);
+    // off in cycle 35: the pairs 00 01, then 01 taken as a pair and shown as a bit (its high bit clear: background),
+    // then bits
+    expect(cell([{ at: at(53, 20), reg: 0x16, value: 0x18 }, { at: at(53, 35), reg: 0x16, value: 0x08 }], 19)).toEqual([6, 6, 2, 2, 6, 6, 6, 6]);
   });
 
   it('keeps a border opened into the next frame (carry), and its idle byte shows there', () => {

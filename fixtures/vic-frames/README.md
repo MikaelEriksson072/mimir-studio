@@ -1,12 +1,13 @@
 # VIC frames drawn cycle by cycle, against VICE
 
-Three programs whose picture depends on what the VIC-II does in each cycle, with the screenshots VICE (x64sc 3.10,
+Four programs whose picture depends on what the VIC-II does in each cycle, with the screenshots VICE (x64sc 3.10,
 `-default`) made of them. `packages/core/test/vicframe.test.ts` runs each PRG in Mimir's whole C64 (AsmC64, with VICE's
 ROMs) and checks that Mimir's C64 screen (`vicFrame`) is the same, pixel for pixel.
 
 The sources are Kick Assembler. Each one's timed part is straight-line code that starts in `stable_code` of the stable
 raster IRQ template (`asm-templates.ts`), on cycle 9 of the line after `STABLE_LINE`. Every write is placed in the
-cycle it was meant for, padded with `nop` and `bit $ea`. No bad line or sprite takes cycles there, except in `fli.asm`.
+cycle it was meant for, padded with `nop` and `bit $ea`. No bad line or sprite takes cycles there, except in `fli.asm`
+and `sprites.asm`, where the cycles the VIC takes are part of what is tested.
 
 - `fld.asm`: covers lines 50-149.
   - No bad lines: each line's YSCROLL is the line + 2.
@@ -25,6 +26,19 @@ cycle it was meant for, padded with `nop` and `bit $ea`. No bad line or sprite t
   - Every line is a bad line. Its `$d011` is written in cycle 13, and the CPU waiting for the VIC's fetches keeps the
     loop on that cycle.
   - `$d018` points each line at one of eight screens in bank 1. The first three columns show the FLI bug.
+
+- `sprites.asm`: the sprites, and what is written in the middle of a line.
+  - All eight sprites at Y 60 (two twice as wide, two multicolour, two behind the characters, one twice as tall), and
+    again from Y 112 with the other shape: a multiplexer. The pointers and the Y positions are written in the frame, so
+    the picture is right only when the VIC reads them in its own cycles.
+  - From line 117, `$d017` is cleared and set again on each of 30 lines, which holds the sprites' rows (stretched
+    sprites). The loop waits for each line with `cmp $d012`, and the sprites' fetches take 19 cycles of every line from
+    it: a CPU that waits a cycle more or less writes in other cycles.
+  - From line 196, `$d011` (BMM, ECM, both) and then `$d016` (MCM, XSCROLL, 38 columns) are written and written back,
+    eight cycles later on each line, across bad lines. This shows the cycle a graphics byte's mode is taken in and the
+    pixels MCM goes on and off at.
+  - On line 222 the raster interrupt's line is set to the line the beam is on. The interrupt comes at once and makes
+    the border red from where it is taken.
 
 Made with:
 

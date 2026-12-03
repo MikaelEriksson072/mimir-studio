@@ -7,11 +7,12 @@
  * goes an instruction at a time, or on in the C64's own time (a frame at a time) until a breakpoint or a pause; it does
  * not end by itself (a program that returns goes back to BASIC, as on a C64), only a JAM stops it.
  *
- * Its picture is the VIC's frame as VICE draws it (vicFrame): the VIC's sequencer cycle by cycle, with each write to its
- * registers (and its bank) played back in the cycle it was made in, so that raster bars and splits show, and bad lines
- * a program brings, moves or keeps away (FLD, FLI, a line buffer shown under charsets switched every eighth line) do
- * what they do in VICE; the keys pressed go into the keyboard matrix (c64Key says where a key of the PC's keyboard is
- * on the C64's).
+ * Its picture is the VIC's as VICE draws it (VicBeam): the VIC's sequencer run cycle by cycle along with the CPU, each
+ * write to its registers (and its bank) taken in the cycle it is made in and memory read as it is when the VIC fetches
+ * from it, so that raster bars and splits show, bad lines a program brings, moves or keeps away (FLD, FLI, a line
+ * buffer shown under charsets switched every eighth line) do what they do in VICE, and sprites are drawn from the
+ * pointers, pictures and positions they had as the beam passed (a multiplexer's, sprites in an opened border); the
+ * keys pressed go into the keyboard matrix (c64Key says where a key of the PC's keyboard is on the C64's).
  * ===================================================================== */
 import { applyIo, C64, Cart, Datasette, disassemble, driveWith, POWER_ON, readyC64, ROMH, ROML, tapPulses, VIC_BANK_REG, type CartImage, type Cpu, type MachineState, type Roms, type StartIo } from '@mimir/sindri';
 import type { Addr } from './types';
@@ -19,7 +20,8 @@ import type { AsmCheck } from './asm-project';
 import type { AssembleResult } from './types';
 import type { ScriptCheck, ScriptEnd, ScriptRun, StackEntry } from './script';
 import { c64TextScreen, type ScriptScreen } from './script-screen';
-import { beamPixel, vicFrame, VIC_BANK, type RasterBeam, type VicCarry, type VicScreen, type VicWrite, type VicWriteMark } from './c64/vicscreen';
+import { VIC_SCREEN, type RasterBeam, type VicScreen, type VicWriteMark } from './c64/vicscreen';
+import { VicBeam, VIC_BANK, type VicCarry, type VicWrite } from './c64/vic-beam';
 import { h4 } from './util/hex';
 import { RasterLog, rasterSummary, type RasterSource, type RasterSummary } from './asm-raster';
 import { VicLineLog, type VicLineUse } from './c64/vic-lines';
@@ -177,13 +179,12 @@ export class AsmC64 {
   private readonly frames = new Map<number, boolean>();
   /** the interrupts taken whose return address is on the stack, by the stack pointer before each */
   private readonly ints = new Set<number>();
-  /** the frame the VIC is drawing: the cycle it started in (line 0, cycle 0), its registers and bank then (vicFrame's
-   *  `start`), and the writes to them since, each with its cycle (counted as the C64's) */
+  /** the VIC that draws the picture, taken along with the run cycle by cycle */
+  private readonly drawer: VicBeam;
+  /** the frame the VIC is drawing: the cycle it started in (line 0, cycle 0), and the writes to its registers and
+   *  bank since, each with its cycle (counted as the C64's), for the marks of the writes */
   private frameAt = 0;
-  private readonly frameRegs = new Uint8Array(VIC_BANK + 1);
   private writes: VicWrite[] = [];
-  /** the VIC's state as this frame started (the last one's end: a border opened stays open, the line buffer) */
-  private carry: VicCarry | null = null;
   private lastLine = -1;
   /** the last frame drawn whole: the cycle it started in and the writes made in it (vicWrites) */
   private lastFrameAt = 0;
@@ -236,14 +237,28 @@ export class AsmC64 {
     if (o.resume) m.restore(o.resume);
     this.m = m; this.cpu = m.cpu; this.check = c.check;
     this.written = c.asm.written;
-    // the VIC's registers as this frame started (taken to be as they are now), and the writes to them from now on
+    // the VIC that draws the picture, from where the beam is now with the registers as they are: before each write to
+    // memory it does its own of that cycle, and it takes each write to its registers in the cycle it is made in
     this.frameAt = m.cycles - (m.vic.line * LINE_CYCLES + m.vic.lineCycle);
-    this.frameRegs.set(m.vic.regs.subarray(0, 0x40)); this.frameRegs[VIC_BANK] = m.vicBank;
-    // (with the instruction that made each, for the marks of the writes; $d012, $d019 and $d01a for the marks only)
+    const regs = new Uint8Array(VIC_BANK + 1);
+    regs.set(m.vic.regs.subarray(0, 0x40)); regs[VIC_BANK] = m.vicBank;
+    // (a VICE snapshot says what its VIC was in: an opened border, the line buffer, the sprites on their way)
+    const z = o.resume?.vic.screen;
+    const carry: VicCarry | null = z ? {
+      vborder: z.vborder, mainBorder: z.mainBorder, display: !z.idle, rc: z.rc, vmlCode: z.screen, vmlColor: z.colors, pcByte: 0xff,
+      vc: z.vc, vcbase: z.vcbase, vmli: z.vmli, den: z.den,
+      sprites: { dma: z.sprites.dma, display: z.sprites.display, exp: z.sprites.flop, mc: Uint8Array.from(z.sprites.mc), mcBase: Uint8Array.from(z.sprites.base), ptr: Uint8Array.from(z.sprites.pointer), data: Int32Array.from(z.sprites.data) },
+    } : null;
+    const drawer = this.drawer = new VicBeam({ ram: m.ram, color: m.color, chars: m.chargen }, regs, { clock: m.cycles, line: m.vic.line, cycle: m.vic.lineCycle }, carry);
+    m.onMemWrite = at => drawer.touch(at);
+    // (the writes kept with the instruction that made each, for the marks of the writes; $d012, $d019 and $d01a for
+    // the marks only)
     m.onVicWrite = (reg, value, at, pc) => {
       if (reg !== VIC_BANK_REG && reg >= 0x2f) return;
       const ip = this.at, code = m.peek(ip) | (m.peek((ip + 1) & 0xffff) << 8) | (m.peek((ip + 2) & 0xffff) << 16);
-      this.writes.push({ at, reg: reg === VIC_BANK_REG ? VIC_BANK : reg, value, pc, ins: this.atHere, code, markOnly: reg === 0x12 || reg === 0x19 || reg === 0x1a || undefined });
+      const markOnly = reg === 0x12 || reg === 0x19 || reg === 0x1a;
+      this.writes.push({ at, reg: reg === VIC_BANK_REG ? VIC_BANK : reg, value, pc, ins: this.atHere, code, markOnly: markOnly || undefined });
+      if (!markOnly) drawer.write(at, reg === VIC_BANK_REG ? VIC_BANK : reg, value, m.ram[pc & 0xffff]);
     };
     // (the start's interrupts logged too, then left out: a new log from the program's first instruction)
     this.raster = new RasterLog(m.cycles, m.vic.line, m.vic.lineCycle);
@@ -536,17 +551,17 @@ export class AsmC64 {
     return [...marks(this.writes, this.frameAt, false), ...(last ? marks(last, this.lastFrameAt, true, v.line * LINE_CYCLES + v.lineCycle) : [])];
   }
 
-  /** a new frame: the one before drawn (the writes made in it played back), its registers as it ended the new one's start */
+  /** after an instruction: the VIC's cycles up to now drawn; a new frame: the writes of the one before kept for
+   *  their marks */
   private tick(): void {
-    const line = this.m.vic.line;
+    const m = this.m, d = this.drawer, n0 = d.frames;
+    d.run(m.cycles);
+    if (d.frames !== n0) { this.frame = { width: VIC_SCREEN.width, height: VIC_SCREEN.height, pixels: d.frame! }; this.drawn += d.frames - n0; }
+    const line = m.vic.line;
     if (line === this.lastLine) return;
     if (line < this.lastLine) {
-      const m = this.m, at = m.cycles - (line * LINE_CYCLES + m.vic.lineCycle);
+      const at = m.cycles - (line * LINE_CYCLES + m.vic.lineCycle);
       const n = this.writes.findIndex(w => w.at >= at), done = n < 0 ? this.writes : this.writes.slice(0, n);
-      const f = this.draw(this.frameAt, done);
-      this.frame = f; this.carry = f.carry;
-      this.drawn++;
-      for (const w of done) if (!w.markOnly) this.frameRegs[w.reg] = w.value;
       this.lastWrites = done; this.lastFrameAt = this.frameAt;
       this.writes = n < 0 ? [] : this.writes.slice(n);
       this.frameAt = at;
@@ -554,34 +569,19 @@ export class AsmC64 {
     this.lastLine = line;
   }
 
-  /** the frame that started in cycle `at` with frameRegs, these writes made in it played back (the RAM as it is now) */
-  private draw(at: number, writes: readonly VicWrite[]): VicScreen & { carry: VicCarry } {
-    const m = this.m;
-    const played: VicWrite[] = [];
-    for (const w of writes) if (!w.markOnly) played.push({ ...w, at: w.at - at });
-    return vicFrame(this.frameRegs, played, m.ram, m.color, m.chargen, this.carry);
-  }
-
-  /** The VIC's picture: running, the last frame drawn whole; stopped (`now`), this frame as far as the raster beam has
-   *  got, played back cycle by cycle, and on from there with the registers as they are now (what a step changed shows
-   *  at once). */
+  /** The VIC's picture: running, the last frame drawn whole; stopped (`now`), this frame as the VIC drew it as far as
+   *  the raster beam has got, and on from there with the registers and the memory as they are now (what a step
+   *  changed shows at once). */
   picture(now = false): VicScreen {
     if (!now && this.frame) return this.frame;
-    return this.draw(this.frameAt, this.writes);
+    return { width: VIC_SCREEN.width, height: VIC_SCREEN.height, pixels: this.drawer.clone().finish() };
   }
 
-  /** The picture as a screen has it while the beam draws: this frame down to the raster beam (played back cycle by
-   *  cycle), and after the beam the frame before, which the beam has not drawn over yet. A run slower than the C64
-   *  shows it, so that the picture is seen being made. */
+  /** The picture as a screen has it while the beam draws: this frame down to the raster beam, and after the beam the
+   *  frame before, which the beam has not drawn over yet. A run slower than the C64 shows it, so that the picture is
+   *  seen being made. */
   pictureSoFar(): VicScreen {
-    const now = this.draw(this.frameAt, this.writes), old = this.frame;
-    if (!old) return now;
-    const { width, height } = now, b = beamPixel(this.beam());
-    // (the first pixel the beam has not drawn: in a blank above or left of the picture, the row's start)
-    const from = b.y < 0 ? 0 : b.y >= height ? width * height : b.y * width + Math.max(0, Math.min(width, b.x));
-    const pixels = now.pixels.slice();
-    pixels.set(old.pixels.subarray(from), from);
-    return { width, height, pixels };
+    return { width: VIC_SCREEN.width, height: VIC_SCREEN.height, pixels: this.drawer.pixels.slice() };
   }
 
   /** where the raster beam is now: the line $D012 reads (its ninth bit in bit 7 of $D011) and the cycle of it the C64

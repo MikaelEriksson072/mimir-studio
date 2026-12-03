@@ -114,6 +114,23 @@ const BAD_BA = cycleBits(11, 54);
 const SPRITE_END_BA = [cycleBits(54, 59), cycleBits(56, 61), cycleBits(58, 63), cycleBits(60, 63), cycleBits(62, 63), [0, 0], [0, 0], [0, 0]];
 const SPRITE_START_BA = [[0, 0], [0, 0], [0, 0], cycleBits(0, 2), cycleBits(0, 4), cycleBits(1, 6), cycleBits(3, 8), cycleBits(5, 10)];
 
+/** the sprites' DMA: those on (a bit each), the Y expansion flip-flops (a bit each), each one's MCBASE and MC */
+interface SpriteDma { on: number; flop: number; base: Uint8Array; mc: Uint8Array }
+/** the sprites' DMA of a saved machine: `before` the ones on at the end of the line before, `next` the line's next
+ *  sprite event */
+export interface SpriteState { on: number; before: number; flop?: number; base?: number[]; mc?: number[]; next?: number }
+/** What a VICE snapshot says of the VIC beyond its registers (vsfMachine), for a picture drawn on from it (core's
+ *  VicBeam): the border flip-flops, idle or display state, whether the frame has bad lines, RC, VC, VCBASE and VMLI,
+ *  the line buffer (40 screen bytes and their colours), and the sprites (DMA, shown, the Y expansion flip-flops as
+ *  bits; each one's MC, MCBASE, pointer and the three bytes fetched last). */
+export interface VicSnapshot {
+  vborder: boolean; mainBorder: boolean; idle: boolean; den: boolean; rc: number; vc: number; vcbase: number; vmli: number;
+  screen: Uint8Array; colors: Uint8Array;
+  sprites: { dma: number; display: number; flop: number; mc: number[]; base: number[]; pointer: number[]; data: number[] };
+}
+/** the sprite event after the one in a cycle (15, 54, 55), 63: the line has no more */
+const SPRITE_EVENT_AFTER: Record<number, number> = { 15: 54, 54: 55, 55: CYCLES_PER_LINE };
+
 /** C64.onVicWrite's `reg` for a change of the VIC's bank */
 export const VIC_BANK_REG = 0x40;
 
@@ -127,9 +144,18 @@ export class Vic {
   private den = true;
   /** in the last advance: the cycle (counted from its start) in which the raster compare raised its flag, else -1 */
   rose = -1;
-  /** the sprites whose DMA is on (a bit each), and how many lines of fetches each has left */
-  sprites = 0;
-  private readonly spriteLines = new Uint8Array(8);
+  /** the raster compare has matched this line and raised its flag for it: the VIC compares in every cycle and raises the
+   *  flag as the match begins, so a line written to $D012 (or the ninth bit to $D011) while the beam is on it raises
+   *  it at once (VICE's raster_irq_triggered), once */
+  matched = false;
+  /** the last write raised the raster compare's flag (C64.writeIo: the IRQ line goes low the cycle after the write) */
+  wroteMatch = false;
+  /** the sprites: those whose DMA is on, the Y expansion flip-flops, each one's MCBASE and MC */
+  private readonly spr: SpriteDma = { on: 0, flop: 0xff, base: new Uint8Array(8), mc: new Uint8Array(8) };
+  private readonly sim: SpriteDma = { on: 0, flop: 0xff, base: new Uint8Array(8), mc: new Uint8Array(8) };
+  /** the next of this line's sprite events (cycles 15, 54 and 55) not made yet, 63 with none left: a write to a
+   *  sprite's register makes the ones before it first, the write coming at the end of its instruction */
+  private spriteNext = 15;
   /** the sprites that were on at the end of the line before: they fetch in this line's cycles 0-9 */
   private spritesBefore = 0;
   /** the BA bits of this line and the next while their keys are the version they were made for */
@@ -139,7 +165,6 @@ export class Vic {
   private ba1Key = -1;
   /** bumped by every write and event that changes when BA is low */
   private baVersion = 0;
-  private readonly simLines = new Uint8Array(8);
 
   /** register r as the CPU reads it `at` cycles into the instruction (the raster line may have moved on) */
   read(r: number, at = 0): number {
@@ -158,68 +183,101 @@ export class Vic {
     return this.regs[r];
   }
 
-  write(r: number, v: number): void {
+  /** the CPU writes register r, `at` cycles into the instruction */
+  write(r: number, v: number, at = 0): void {
     switch (r) {
       case 0x11:
         this.regs[0x11] = v; this.compare = (this.compare & 0xff) | ((v & 0x80) << 1);
+        this.compared();
         // (DEN set in any cycle of line $30 lets the frame have badlines)
         if (this.line === 0x30 && v & 0x10) this.den = true;
         this.baVersion++;
         return;
-      case 0x12: this.compare = (this.compare & 0x100) | v; return;
+      case 0x12: this.compare = (this.compare & 0x100) | v; this.compared(); return;
       case 0x19: this.flags &= ~v & 0x0f; return;
       case 0x1e: case 0x1f: return;
     }
+    // sprite Y positions, enable and Y expansion: what the VIC did with them before the write's cycle comes first
+    if ((r < 0x10 && r & 1) || r === 0x15 || r === 0x17) {
+      const w = Math.min(this.lineCycle + at, CYCLES_PER_LINE - 1), s = this.spr;
+      while (this.spriteNext <= w) { this.spriteEvent(s, this.spriteNext, this.line); this.spriteNext = SPRITE_EVENT_AFTER[this.spriteNext]; }
+      if (r === 0x17) {
+        // Y expansion taken off sets the flip-flop; in cycle 14 with the flip-flop clear, MC is made of itself and
+        // MCBASE (the sprite crunch, as VICE has it)
+        const off = ~v & ~s.flop & 0xff;
+        if (off && w === 14) for (let i = 0; i < 8; i++) if (off >> i & 1) s.mc[i] = (0x2a & s.base[i] & s.mc[i]) | (0x15 & (s.base[i] | s.mc[i]));
+        s.flop |= off;
+      }
+      this.baVersion++;
+    }
     if (r < 0x2f) this.regs[r] = v;
-    // sprite Y positions, enable and Y expansion
-    if ((r < 0x10 && r & 1) || r === 0x15 || r === 0x17) this.baVersion++;
+  }
+
+  /**
+   * What the VIC does with a sprite's DMA in a line (cycles as Sindri counts them, Bauer's less one; VICE's viciisc):
+   * in cycle 15 MCBASE takes MC where the Y expansion flip-flop is set, and a sprite whose MCBASE came to 63 has its
+   * DMA off; in cycles 54 and 55 an enabled sprite whose Y is the line's low byte and whose DMA is off has it on, its
+   * MCBASE 0 and its flip-flop set; in 55 the flip-flop of a sprite with Y expansion turns, and MC is MCBASE and the
+   * three bytes fetched at the line's end. So a sprite takes its cycles for 21 lines, 42 expanded, and as long as the
+   * program holds it with $D017 (a stretched sprite) or as short as a crunch leaves it.
+   */
+  private spriteEvent(s: SpriteDma, at: number, line: number): void {
+    const r = this.regs;
+    if (at === 15) {
+      const up = s.on & s.flop;
+      if (up) for (let i = 0; i < 8; i++) if (up >> i & 1) { s.base[i] = s.mc[i]; if (s.base[i] === 63) s.on &= ~(1 << i); }
+      return;
+    }
+    const off = r[0x15] & ~s.on;
+    if (off) for (let i = 0; i < 8; i++) if (off >> i & 1 && r[1 + 2 * i] === (line & 0xff)) { s.on |= 1 << i; s.base[i] = 0; s.flop |= 1 << i; }
+    if (at === 55) {
+      s.flop ^= s.on & r[0x17];
+      for (let i = 0; i < 8; i++) s.mc[i] = (s.base[i] + (s.on >> i & 1 ? 3 : 0)) & 63;
+    }
+  }
+
+  /** the compare line was written: a match that begins now raises the flag (line 0 is compared from its second cycle
+   *  on, where the raster counter becomes 0) */
+  private compared(): void {
+    if (this.line !== this.compare) { this.matched = false; return; }
+    if (this.matched || (this.line === 0 && this.lineCycle === 0)) return;
+    this.matched = true; this.flags |= 1; this.wroteMatch = true;
   }
 
   get irq(): boolean { return (this.flags & this.regs[0x1a] & 0x0f) !== 0; }
 
   /**
    * Let n cycles pass. The VIC's own bus cycles are not in them: the CPU waits for those before an instruction
-   * (C64.dmaWait), as BA tells it. Here the sprites' DMA goes on in cycle 54 (Y equal to the line's low byte, the sprite
-   * enabled) for 21 lines of fetches (42 Y-expanded), counted down in cycle 15.
+   * (C64.dmaWait), as BA tells it. Here the sprites' DMA goes on and off (spriteEvent).
    */
   advance(n: number): number {
     this.rose = -1;
     const c0 = this.lineCycle;
     // (no event in these cycles: most of the time)
-    if (c0 + n < (c0 < 15 ? 15 : c0 < 54 ? 54 : CYCLES_PER_LINE)) { this.lineCycle = c0 + n; return 0; }
+    if (c0 + n < (c0 < 15 ? 15 : c0 < 54 ? 54 : c0 < 55 ? 55 : CYCLES_PER_LINE)) { this.lineCycle = c0 + n; return 0; }
     let done = 0;
     while (done < n) {
       const c = this.lineCycle;
-      const next = c < 15 ? 15 : c < 54 ? 54 : CYCLES_PER_LINE;
+      const next = c < 15 ? 15 : c < 54 ? 54 : c < 55 ? 55 : CYCLES_PER_LINE;
       const step = Math.min(n - done, next - c);
       this.lineCycle += step; done += step;
       if (this.lineCycle !== next) break;
-      if (next === 15) {
-        if (this.sprites) for (let i = 0; i < 8; i++) if (this.sprites >> i & 1 && --this.spriteLines[i] === 0) this.sprites &= ~(1 << i);
-      } else if (next === 54) {
-        this.sprites = this.spritesOn(this.sprites, this.spriteLines, this.line);
+      if (next < CYCLES_PER_LINE) {
+        if (this.spriteNext === next) { this.spriteEvent(this.spr, next, this.line); this.spriteNext = SPRITE_EVENT_AFTER[next]; }
       } else {
         this.lineCycle = 0;
-        this.spritesBefore = this.sprites;
+        this.spritesBefore = this.spr.on;
+        this.spriteNext = 15;
         const line = this.line = this.line === LINES - 1 ? 0 : this.line + 1;
         if (line === 0x30) this.den = (this.regs[0x11] & 0x10) !== 0;
         // the compare matches in the line's first cycle (line 0: its second, as in VICE)
-        if (line === this.compare) { if (!(this.flags & 1)) this.rose = done + (line ? 0 : 1); this.flags |= 1; }
-        // (the sprites counted down in cycle 15 and turned on in 54 are what the BA bits already took them to be)
+        if (line === this.compare) { if (!(this.flags & 1)) this.rose = done + (line ? 0 : 1); this.flags |= 1; this.matched = true; }
+        else this.matched = false;
+        // (the sprites as cycles 15, 54 and 55 left them are what the BA bits already took them to be)
         this.baVersion++;
       }
     }
     return 0;
-  }
-
-  /** the sprites on after cycle 54 of `line`: those enabled whose Y is the line's low byte go on */
-  private spritesOn(on: number, lines: Uint8Array, line: number): number {
-    const r = this.regs, enabled = r[0x15] & ~on;
-    if (!enabled) return on;
-    for (let i = 0; i < 8; i++) {
-      if (enabled >> i & 1 && r[1 + 2 * i] === (line & 0xff)) { on |= 1 << i; lines[i] = r[0x17] >> i & 1 ? 42 : 21; }
-    }
-    return on;
   }
 
   /** whether line L is a badline with DEN as latched for its frame and YSCROLL as it is now */
@@ -247,7 +305,7 @@ export class Vic {
   }
 
   private lineBits(ahead: number, out: Int32Array): void {
-    if (!this.sprites && !this.spritesBefore && !this.regs[0x15]) {
+    if (!this.spr.on && !this.spritesBefore && !this.regs[0x15]) {
       // (no sprites: only the badline)
       let line = this.line, den = this.den;
       for (let k = 0; k < ahead; k++) { line = line === LINES - 1 ? 0 : line + 1; if (line === 0x30) den = (this.regs[0x11] & 0x10) !== 0; }
@@ -255,19 +313,19 @@ export class Vic {
       out[0] = bad ? BAD_BA[0] : 0; out[1] = bad ? BAD_BA[1] : 0;
       return;
     }
-    const lines = this.simLines;
-    lines.set(this.spriteLines);
-    let on = this.sprites, before = this.spritesBefore, line = this.line, den = this.den, c = this.lineCycle;
+    const s = this.sim, now = this.spr;
+    s.on = now.on; s.flop = now.flop; s.base.set(now.base); s.mc.set(now.mc);
+    let before = this.spritesBefore, line = this.line, den = this.den, next = this.spriteNext;
     for (let k = 0; ; k++) {
       if (k > 0) {
-        before = on; c = 0;
+        before = s.on; next = 15;
         line = line === LINES - 1 ? 0 : line + 1;
         if (line === 0x30) den = (this.regs[0x11] & 0x10) !== 0;
       }
-      if (c < 15 && on) for (let i = 0; i < 8; i++) if (on >> i & 1 && --lines[i] === 0) on &= ~(1 << i);
-      if (c < 54) on = this.spritesOn(on, lines, line);
+      for (; next < CYCLES_PER_LINE; next = SPRITE_EVENT_AFTER[next]) this.spriteEvent(s, next, line);
       if (k === ahead) break;
     }
+    const on = s.on;
     let lo = 0, hi = 0;
     if (this.badline(line, den)) { lo = BAD_BA[0]; hi = BAD_BA[1]; }
     for (let i = 3; i < 8; i++) if (before >> i & 1) { lo |= SPRITE_START_BA[i][0]; hi |= SPRITE_START_BA[i][1]; }
@@ -280,11 +338,16 @@ export class Vic {
   get spritesLineBefore(): number { return this.spritesBefore; }
 
   /** the VIC's state beyond the registers, for a saved machine */
-  get spriteState(): { on: number; before: number; lines: number[] } {
-    return { on: this.sprites, before: this.spritesBefore, lines: [...this.spriteLines] };
+  get spriteState(): SpriteState {
+    const s = this.spr;
+    return { on: s.on, before: this.spritesBefore, flop: s.flop, base: [...s.base], mc: [...s.mc], next: this.spriteNext };
   }
-  set spriteState(s: { on: number; before: number; lines: number[] }) {
-    this.sprites = s.on; this.spritesBefore = s.before; this.spriteLines.set(s.lines); this.baVersion++;
+  set spriteState(v: SpriteState) {
+    const s = this.spr, c = this.lineCycle;
+    s.on = v.on; this.spritesBefore = v.before; s.flop = v.flop ?? 0xff;
+    s.base.set(v.base ?? [0, 0, 0, 0, 0, 0, 0, 0]); s.mc.set(v.mc ?? [0, 0, 0, 0, 0, 0, 0, 0]);
+    this.spriteNext = v.next ?? (c < 15 ? 15 : c < 54 ? 54 : c < 55 ? 55 : CYCLES_PER_LINE);
+    this.baVersion++;
   }
 }
 
@@ -492,7 +555,7 @@ export interface Roms {
 export interface MachineState {
   ram: Uint8Array; color: Uint8Array; ddr: number; port: number;
   cpu: { a: number; x: number; y: number; s: number; pc: number; p: number };
-  vic: { regs: Uint8Array; line: number; lineCycle: number; compare: number; flags: number; sprites?: Vic['spriteState'] };
+  vic: { regs: Uint8Array; line: number; lineCycle: number; compare: number; flags: number; sprites?: SpriteState; screen?: VicSnapshot };
   cia: [Cia, Cia];
   cycles: number;
 }
@@ -657,6 +720,9 @@ export class C64 implements Bus {
    *  (`reg` VIC_BANK_REG, `value` the VIC's bank 0-3), with the cycle it is made in and the CPU's PC after it (the
    *  next instruction's): a picture drawn cycle by cycle (Mimir's C64 screen) plays them back */
   onVicWrite: ((reg: number, value: number, at: number, pc: number) => void) | null = null;
+  /** called before each write to RAM or to the colour RAM, with the cycle it is made in (a VIC drawn along with the
+   *  run does its fetches of that cycle first, from memory as it was) */
+  onMemWrite: ((at: number) => void) | null = null;
 
   // --- tracking ---------------------------------------------------------------------------------------------------
   /** the layer that wrote each RAM byte last (BOOT, LOADED or a layer id) */
@@ -921,6 +987,7 @@ export class C64 implements Bus {
     this.wtime[a] = this.icount;
     if (!this.firstWrite[a]) this.firstWrite[a] = this.icount;
     if (!this.firstTouch[a]) this.firstTouch[a] = this.icount;
+    this.onMemWrite?.(this.busCycle);
     this.ram[a] = v;
   }
 
@@ -981,7 +1048,9 @@ export class C64 implements Bus {
     // a write that lets an interrupt through (its enable bit set while its flag is up) pulls the line low in its own
     // cycle, the last of the instruction: the CPU takes it after the next one (measured in VICE: STA $D01A or STA
     // $DC0D/$DD0D with #$81 and the flag up, then NOPs: the return address is the second NOP)
-    if (!irqWas && this.irqLine) this.irqSince = this.busCycle;
+    // (a raster compare that matches from this write on: the VIC finds it in its next cycle)
+    if (!irqWas && this.irqLine) this.irqSince = this.busCycle + (this.vic.wroteMatch ? 1 : 0);
+    this.vic.wroteMatch = false;
     if (!nmiWas && this.cia2.irq) this.nmiEdge(this.busCycle);
   }
 
@@ -1001,14 +1070,14 @@ export class C64 implements Bus {
   }
 
   private writeChip(a: number, v: number): void {
-    if (a < 0xd400) { this.vic.write(a & 0x3f, v); this.onVicWrite?.(a & 0x3f, v, this.writeCycle(a), this.cpu.pc); }
+    if (a < 0xd400) { const at = this.writeCycle(a); this.vic.write(a & 0x3f, v, at - this.cycles); this.onVicWrite?.(a & 0x3f, v, at, this.cpu.pc); }
     else if (a < 0xd800) {
       const r = a & 0x1f;
       // (voice 2's and 3's registers: oscillator 3 runs up to the write's cycle first)
       if (r >= 0x07 && r <= 0x12) this.osc3.write(r, v, this.busCycle);
       else this.sidRegs[r] = v;
     }
-    else if (a < 0xdc00) this.color[a & 0x3ff] = v & 0x0f;
+    else if (a < 0xdc00) { this.onMemWrite?.(this.busCycle); this.color[a & 0x3ff] = v & 0x0f; }
     else if (a < 0xdd00) { this.cia1.write(a & 0x0f, v, this.lastCycle); this.timerStart(this.cia1); }
     else if (a < 0xde00) {
       const serial = this.drive && (a & 0x0d) === 0;
@@ -1065,6 +1134,7 @@ export class C64 implements Bus {
    * raster sync, a timer and a read moved one cycle at a time (test/timing.test.ts).
    */
   dmaWait(): void {
+    this.lateWait = 0;
     const v = this.vic, c = v.lineCycle, bits = v.baBits(0);
     // (most of the time BA stays high through the instruction, 9 cycles at most)
     if (c < CYCLES_PER_LINE - 9) {
@@ -1072,26 +1142,41 @@ export class C64 implements Bus {
       const lo = c < 32 ? bits[0] >>> c : 0, hi = c > 23 ? (c < 32 ? bits[1] << (32 - c) : bits[1] >>> (c - 32)) : 0;
       if (!((lo | hi) & 0x1ff)) return;
     } else if (!(bits[1] >>> (c - 32)) && !(v.baBits(1)[0] & ((1 << (c + 9 - CYCLES_PER_LINE)) - 1))) return;
-    const op = this.peek(this.cpu.pc);
-    const wait = this.baWait(this.nextCycles(op), WRITE_CYCLES[op]);
+    const op = this.peek(this.cpu.pc), n = this.nextCycles(op);
+    // (a taken branch that stays in its page polls the interrupt lines in its second cycle, not in its last)
+    const wait = this.baWait(n, WRITE_CYCLES[op], (op & 0x1f) === 0x10 && n === 3 ? 1 : n);
     if (wait) this.advance(wait);
   }
 
-  /** The cycles n cycles of the CPU (bit k of `writes` set: cycle k writes) wait for BA from now on. */
-  baWait(n: number, writes: number): number {
+  /** The cycles n cycles of the CPU (bit k of `writes` set: cycle k writes) wait for BA from now on. `poll`: the
+   *  cycle of them the interrupt lines are polled in; the cycles waited in the ones after it are kept in lateWait. */
+  baWait(n: number, writes: number, poll = n): number {
     const v = this.vic;
-    let c = v.lineCycle, ahead = 0, bits = v.baBits(0), wait = 0;
+    let c = v.lineCycle, ahead = 0, bits = v.baBits(0), wait = 0, late = 0;
     for (let k = 0; k < n; k++) {
       if (!(writes >> k & 1)) {
         while ((c < 32 ? bits[0] >>> c : bits[1] >>> (c - 32)) & 1) {
           wait++;
+          if (k > poll) late++;
           if (++c === CYCLES_PER_LINE) { c = 0; bits = v.baBits(++ahead); }
         }
       }
       if (++c === CYCLES_PER_LINE) { c = 0; bits = v.baBits(++ahead); }
     }
+    this.lateWait = late;
     return wait;
   }
+
+  /**
+   * The cycles a taken branch that stays in its page waited for BA in its last cycle. The 6510 goes on polling the
+   * interrupt lines while it waits in an instruction's last cycle, so that an interrupt that comes then is taken
+   * after the instruction (irqDue's rule holds with the time the wait took), but such a branch polls in its second
+   * cycle only: an interrupt that comes while it is held in its third (by the sprites' fetches at the end of a line,
+   * the raster interrupt at the start of the next) is taken an instruction later. As VICE's x64sc has them,
+   * instruction by instruction (The Pumpkins' Breadbin of Horror: the logo's sprites over a chain of raster
+   * interrupts, where a main loop of LDA and BEQ is held at the end of every line).
+   */
+  private lateWait = 0;
 
   /**
    * The cycles the instruction at PC takes (op: its opcode), a page crossing and a taken branch included, as Cpu.step
@@ -1157,7 +1242,7 @@ export class C64 implements Bus {
    * from the cycle of its underflow (measured in VICE with one-shot timers before chains of NOP, BNE, BIT and INC).
    */
   irqDue(): boolean {
-    return this.irqLine && this.irqSince <= this.cycles - (this.cpu.quickBranch ? 3 : 2);
+    return this.irqLine && this.irqSince <= this.cycles - (this.cpu.quickBranch ? 3 : 2) - this.lateWait;
   }
 
   /** the NMI line (low while true): CIA 2's interrupt output, and a freezer cartridge that holds it */
@@ -1178,7 +1263,7 @@ export class C64 implements Bus {
    * reads a value one higher than any it has code for, jumps into data and crashes.
    */
   nmiDue(): boolean {
-    return this.nmiPending && this.nmiSince <= this.cycles - (this.cpu.quickBranch ? 3 : 2);
+    return this.nmiPending && this.nmiSince <= this.cycles - (this.cpu.quickBranch ? 3 : 2) - this.lateWait;
   }
 
   /** The CPU takes the NMI (nmiDue): its cycles, to pass with advance. */
@@ -1212,8 +1297,13 @@ export class C64 implements Bus {
     const c = this.cpu;
     c.a = s.cpu.a; c.x = s.cpu.x; c.y = s.cpu.y; c.s = s.cpu.s; c.pc = s.cpu.pc; c.p = s.cpu.p;
     this.vic.regs.set(s.vic.regs); this.vic.line = s.vic.line; this.vic.lineCycle = s.vic.lineCycle;
-    this.vic.compare = s.vic.compare; this.vic.flags = s.vic.flags;
-    this.vic.spriteState = s.vic.sprites ?? { on: 0, before: 0, lines: [0, 0, 0, 0, 0, 0, 0, 0] };
+    this.vic.compare = s.vic.compare; this.vic.flags = s.vic.flags; this.vic.matched = s.vic.line === s.vic.compare;
+    // (saved in the first cycle of line 0, which is compared from its second cycle on: the flag is still to come)
+    if (s.vic.line === 0 && s.vic.lineCycle === 0 && s.vic.compare === 0 && !(s.vic.flags & 1)) {
+      this.vic.flags |= 1;
+      if (this.vic.irq && !this.cia1.irq) this.irqSince = s.cycles + 1;
+    }
+    this.vic.spriteState = s.vic.sprites ?? { on: 0, before: 0 };
     for (const [mine, saved] of [[this.cia1, s.cia[0]], [this.cia2, s.cia[1]]] as const) {
       const { inputA, inputB } = mine;
       Object.assign(mine, saved, { tod: saved.tod.slice(), inputA, inputB });
