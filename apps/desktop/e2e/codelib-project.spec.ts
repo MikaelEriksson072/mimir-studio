@@ -252,3 +252,89 @@ test('the macro library\'s macros in the Assembler\'s suggestions: one chosen is
   await page.keyboard.type('\n.macro irq_save() {nop}\n        irq_');
   await expect(suggest).toBeHidden();
 });
+
+test('a macro of the macro file where it is written: the debugger\'s Step and F12 go to the library\'s file at its line, read only in a tab of its own, not to what Mimir built of it; a breakpoint there stops in the macro', async ({ workDir: work, userData, app, page }) => {
+  const dir = join(work, 'proj'), macros = join(userData, 'library', 'Macros');
+  mkdirSync(dir); mkdirSync(macros, { recursive: true });
+  // (on disk: line 1 Mimir's own, SetBorder on 6-9, Back on 11-14)
+  writeFileSync(join(macros, 'raster.asm'), `${head({ collection: true })}#importonce
+.const BORDER = $d020
+
+// Sets the border's colour
+.macro SetBorder(c) {
+    lda #c
+    sta BORDER
+}
+
+.macro Back(c) {
+    lda #c
+    sta $d021
+}
+`);
+  writeFileSync(join(dir, 'main.asm'), ['BasicUpstart2(start)', 'start:', '        ldx #3', '        SetBorder(2)', '        Back(5)', '        rts', ''].join('\n'));
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  const file = () => { try { return readFileSync(join(dir, 'macros.asm'), 'utf8'); } catch { return ''; } };
+  await page.getByRole('button', { name: /^Macros and code/ }).click();
+  await page.getByRole('button', { name: 'Build macros.asm' }).click();
+  await expect.poll(file).toContain('.macro Back(c) {');
+  // (the main source imports it: two lines more at its top, ldx on line 5)
+  await expect.poll(() => readFileSync(join(dir, 'main.asm'), 'utf8')).toMatch(/^#import "macros\.asm"\n\nBasicUpstart2\(start\)/);
+  // (the BASIC line's 12 bytes, ldx, two macros of 5, rts)
+  await expect(page.locator('.scr-check')).toContainText('25 bytes', { timeout: 15_000 });
+  await page.getByRole('combobox', { name: 'Runs in' }).selectOption('memory');
+  const dbgPanel = page.getByRole('complementary', { name: 'Debugger' }), status = dbgPanel.getByRole('status');
+  const editor = page.locator('.scr-editor').first();
+  const text = () => editor.locator('.view-lines').evaluate(el => [...el.querySelectorAll<HTMLElement>('.view-line')].map(l => (l.textContent ?? '').replace(/ /g, ' ')).join('\n'));
+
+  // Step into the macro: the library's file, its line there (not macros.asm's)
+  await page.getByRole('button', { name: /^Debug/ }).click();
+  await expect(status).toContainText('main.asm line 5');
+  await page.getByRole('button', { name: /^Step/ }).click();
+  await expect(status).toContainText('raster.asm line 7, in SetBorder() (called on main.asm line 6)');
+  await expect(page.getByRole('tab', { name: /^raster\.asm/ })).toBeVisible();
+  await expect(page.locator('.asm-outside-file')).toHaveText('raster.asm');
+  await expect(editor.locator('.line-numbers.active-line-number')).toHaveText('7');
+  await expect(editor.locator('.scr-pc-line')).toHaveCount(1);
+  // (the file as it is on disk, Mimir's line at its top; nothing of what Mimir writes in macros.asm)
+  await expect.poll(text).toContain('// mimir-library {');
+  expect(await text()).not.toContain('---- raster ----');
+  await page.getByRole('button', { name: /^Step/ }).click();
+  await expect(status).toContainText('raster.asm line 8, in SetBorder()');
+  await expect(editor.locator('.line-numbers.active-line-number')).toHaveText('8');
+  await shot(page, '49-codelib-macro-original');
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+
+  // a breakpoint on a line of the library's file: Continue stops in the macro, on that line
+  const box = await editor.locator('.line-numbers', { hasText: /^13$/ }).boundingBox();
+  const glyph = await editor.locator('.glyph-margin').boundingBox();
+  await page.mouse.click(glyph!.x + glyph!.width / 2, box!.y + box!.height / 2);
+  await expect(editor.locator('.scr-bp')).toHaveCount(1);
+  await page.getByRole('button', { name: /^Debug/ }).click();
+  await expect(status).toContainText('main.asm line 5');
+  await page.getByRole('button', { name: /^Continue/ }).click();
+  await expect(dbgPanel).toContainText('Stopped at the breakpoint on raster.asm line 13, in Back()');
+  await expect(page.locator('.asm-outside-file')).toHaveText('raster.asm');
+  await expect(editor.locator('.line-numbers.active-line-number')).toHaveText('13');
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+
+  // F12 on a call: the macro where it is written, the library's file
+  await page.getByRole('tab', { name: /^main\.asm/ }).click();
+  const all = editor.locator('.view-line');
+  const at = () => all.evaluateAll(ls => ls.findIndex(l => (l.textContent ?? '').replace(/ /g, ' ').trim() === 'Back(5)'));
+  await expect.poll(at).toBeGreaterThanOrEqual(0);
+  await all.nth(await at()).click();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('F12');
+  await expect(page.locator('.asm-outside-file')).toHaveText('raster.asm');
+  await expect(editor.locator('.line-numbers.active-line-number')).toHaveText('11');
+
+  // the list of macros.asm's macros: one opened where it is written
+  await page.getByRole('region', { name: 'The project\'s macro file' }).getByRole('button', { name: 'Open macros.asm' }).click();
+  const panel = page.getByRole('region', { name: 'The macros of macros.asm' });
+  await panel.getByRole('button', { name: /^SetBorder\(c\)/ }).hover();
+  await panel.getByRole('button', { name: 'Open SetBorder in its file' }).click();
+  await expect(page.locator('.asm-outside-file')).toHaveText('raster.asm');
+  await expect(editor.locator('.line-numbers.active-line-number')).toHaveText('6');
+});

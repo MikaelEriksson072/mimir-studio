@@ -50,7 +50,7 @@ export function AsmMacroZone({ built, file, open, lineHeight, onToggle, onOpenFi
 
 /** The macro file opened: its macros as a folded list under their collections (a click unfolds a macro's code; a
  *  file's own lines with it), pointing at one shows its description below; what is added, called or used. */
-export function AsmMacroPanel({ built, file }: { built: CodeLibBuilt; file: string }) {
+export function AsmMacroPanel({ built, file, onGo }: { built: CodeLibBuilt; file: string; onGo: (line: number) => void }) {
   const [hover, setHover] = useState<CodeLibBuiltMacro | null>(null);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const [shut, setShut] = useState<ReadonlySet<string>>(new Set());
@@ -70,6 +70,7 @@ export function AsmMacroPanel({ built, file }: { built: CodeLibBuilt; file: stri
               <div key={name} className={cx('am-prow', on && 'open')} onMouseEnter={() => setHover(m)}>
                 <button type="button" className="am-prow-head" aria-expanded={on} title={tipOf(m)} onClick={() => flip(setOpen, name)}>
                   <Icon name="chevron" size={10} className={cx('cl-chev', on && 'on')} /><span className="mono am-sig">{m.sig}</span><span className={cx('am-why', m.why)}>{m.why}</span></button>
+                <button type="button" className="am-go" aria-label={`Open ${m.name} in its file`} title={`Open ${m.name} where it is written${m.in ? `: ${m.in}, its file of the macro library` : ''} (read only)`} onClick={() => onGo(m.line)}><Icon name="doc" size={11} /></button>
                 {on && <pre className="cl-code mono am-code" aria-label={`The code of ${m.name}`}>{m.code}</pre>}
               </div>); })}
           </div>); })}

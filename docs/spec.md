@@ -4960,6 +4960,18 @@ mapparna läses och skrivs bara av huvudprocessen (`electron/main/code-library.t
   text är som den är: bara importraden. Filen själv öppnad är samma lista som en sida (filernas egna rader med; ett
   klick fäller ut ett makros kod, att peka visar beskrivningen nedanför), och *Show the code* visar koden Mimir skriver
   (skrivskyddad), *Show the list* listan igen.
+- **Ett makro där det är skrivet** (`CodeLibBuilt.from`; originalet, inte det Mimir byggt av det): varje rad i
+  makrofilen som kommer ur biblioteket (ett makros definition, en fils egna rader) vet vilken fil i makrobiblioteket
+  och vilken rad där den är, som filen ligger på disk (dess `mimir-library`-rad räknad; raderna Mimir själv skriver,
+  filnamnsraden och beskrivningens kommentarer, är från ingen). Bibliotekets filer som makrofilen är byggd av läses som
+  de ligger (igen när biblioteket ändras och när fönstret kommer tillbaka) och visas skrivskyddade i en egen flik, som
+  en fil utifrån mappen; kontrollen och bygget läser dem inte, de läser makrofilen. Dit går allt som annars hade gått
+  till en rad i makrofilen: felsökarens rad när den stegar in i ett makros kod (*Step*; statusraden, NEXT och stacken
+  säger `raster.asm line 7, in SetBorder()`, och anropets rad märks som förut), F12 och Ctrl+klick på ett anrop, en rad
+  i Problems, Profile och Raster time, och knappen på ett makro i makrofilens lista (*Open … in its file*). En
+  brytpunkt på en rad i bibliotekets fil gäller makrofilens rad, i varje anrop av makrot. En rad räknas bara medan
+  båda filerna har samma text på den (biblioteket ändrat medan programmet felsöks: makrofilens egen rad, dess kod
+  visad i stället för listan). Ändra makrot gör man fortfarande i biblioteket (*Macros and code*).
 - **I editorns förslag** (`asmMacroSuggestions`, `asmContext.macros`): där en instruktion står föreslås
   makrobibliotekets makron för projektets assembler (`codeLibAllMacros`, ett per namn; Kick Assemblers pseudokommandon
   med) vars namn börjar med det som skrivs (från två bokstäver också en del efter `_`: `sav` hittar `irq_save`), bland

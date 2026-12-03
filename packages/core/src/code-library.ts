@@ -515,20 +515,34 @@ export function codeLibRest(code: string, lang: ScriptLang): string {
   const keep = lines.filter((l, i) => !subs.some(s => i + 1 >= s.top && i + 1 <= s.end) && !/^\s*#importonce\b/.test(l) && !SUB_HEAD.test(l) && !HEAD.test(l));
   return keep.join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
+/** the lines of `code` (from 1) that codeLibRest's lines are, one for each of them (empty: they could not be told) */
+function codeLibRestLines(code: string, lang: ScriptLang): number[] {
+  const subs = codeLibSubs(code, lang), lines = code.replace(/\r\n/g, '\n').split('\n');
+  const all = lines.map((l, i) => ({ l, n: i + 1 })).filter(({ l, n }) => !subs.some(s => n >= s.top && n <= s.end) && !/^\s*#importonce\b/.test(l) && !SUB_HEAD.test(l) && !HEAD.test(l));
+  // (of a run of empty lines one stays; none at the ends)
+  const keep = all.filter((k, i) => !(k.l === '' && i > 0 && all[i - 1].l === ''));
+  while (keep.length && !keep[0].l.trim()) keep.shift();
+  while (keep.length && !keep[keep.length - 1].l.trim()) keep.pop();
+  const rest = codeLibRest(code, lang);
+  return rest && rest.split('\n').length === keep.length ? keep.map(k => k.n) : [];
+}
 
 /** why a file of the library is in a project's macro file: added to it, a macro of it called by the code, or a macro of
  *  it used by a macro of another file in it */
 export type CodeLibWhy = 'added' | 'called' | 'used';
 /** a macro of a project's macro file as the editor shows it: its name, its file (`in`), why its file is there, its call
- *  as the list shows it (`sig`), its description and its definition */
-export interface CodeLibBuiltMacro { name: string; in: string | null; why: CodeLibWhy; sig: string; description: string; code: string }
+ *  as the list shows it (`sig`), its description, its definition and the line of the file it starts on */
+export interface CodeLibBuiltMacro { name: string; in: string | null; why: CodeLibWhy; sig: string; description: string; code: string; line: number }
 /** what a project's macro file was built of: its text; each macro; the files of the library in it (their macros, all of
  *  them: macros that belong together), each with why and with the macros of it the project defines itself (`own`: left
  *  out, they would be defined twice); the groups it has (a file's own lines and its macros; whether the file is a
  *  collection, a file of several macros) in its order; the names added that the library has not; all the macros the
- *  project defines itself */
+ *  project defines itself; `from`: where each line of the text is from (line n at n - 1), the library's file and the line
+ *  of it that it is, as the file is on disk (its mimir-library line counted), null for a line Mimir writes (the lines
+ *  at the top, a file's name, a description's comments) */
 export interface CodeLibBuilt {
   text: string;
+  from: ({ file: string; line: number } | null)[];
   macros: CodeLibBuiltMacro[];
   files: { file: string; name: string; why: CodeLibWhy; count: number; own: string[] }[];
   groups: { in: string | null; rest: string; macros: string[]; collection: boolean }[];
@@ -538,8 +552,9 @@ export interface CodeLibBuilt {
 
 /** a macro of the macro library as a source can use it: its name, parameters and kind, its definition alone, its
  *  description, its file (`item`), the file whose own lines go with it (`coll`: one of several macros, or one with
- *  lines of its own, .const …; null: a macro alone in its file), and where it is in the library's order */
-export interface CodeLibLibMacro { name: string; params: string[]; how: CodeLibMacro['how']; code: string; description: string; decor?: CodeLibSub['decor']; item: CodeLibItem; coll: CodeLibItem | null; order: number }
+ *  lines of its own, .const …; null: a macro alone in its file), where it is in the library's order, and the line of
+ *  its file's code its definition starts on (`line`, from 1) */
+export interface CodeLibLibMacro { name: string; params: string[]; how: CodeLibMacro['how']; line: number; code: string; description: string; decor?: CodeLibSub['decor']; item: CodeLibItem; coll: CodeLibItem | null; order: number }
 /** Every macro of the macro library written for `lang`, once by name (the first of a name in the library's order),
  *  each file's macros. */
 export function codeLibAllMacros(items: readonly CodeLibItem[], lang: ScriptLang): CodeLibLibMacro[] {
@@ -552,7 +567,7 @@ export function codeLibAllMacros(items: readonly CodeLibItem[], lang: ScriptLang
       const o = order++;
       if (seen.has(s.name)) continue;
       seen.add(s.name);
-      out.push({ name: s.name, params: s.params, how: s.how, code: s.code, description: one ? i.description || s.description : s.description, ...(s.decor ? { decor: s.decor } : {}), item: i, coll, order: o });
+      out.push({ name: s.name, params: s.params, how: s.how, line: s.line, code: s.code, description: one ? i.description || s.description : s.description, ...(s.decor ? { decor: s.decor } : {}), item: i, coll, order: o });
     }
   }
   return out;
@@ -597,30 +612,37 @@ export function codeLibProjectFile(items: readonly CodeLibItem[], want: { macros
   const inFile = lib.filter(e => used.has(e.item)).sort((a, b) => a.order - b.order);
   const chosen = inFile.filter(e => !own.has(e.name));
   const c = tass ? ';' : '//';
-  const out: string[] = [
-    `${c} ${file}: built by Mimir from the macro library (Macros and code): the files of macros this project uses, all of`,
-    `${c} each file's macros (they belong together). Mimir writes it again as they change: change them in the library.`,
-    ...(tass ? [] : ['#importonce']),
-  ];
+  // (each line with where it is from: a line of a library's file as it is on disk, its mimir-library line the first)
+  const out: string[] = [], from: CodeLibBuilt['from'] = [];
+  const put = (text: string, at?: (i: number) => { file: string; line: number } | null) => text.split('\n').forEach((l, i) => { out.push(l); from.push(at?.(i) ?? null); });
+  const onDisk = (f: CodeLibItem, line: number) => ({ file: f.file, line: line + (f.own ? 0 : 1) });
+  put(`${c} ${file}: built by Mimir from the macro library (Macros and code): the files of macros this project uses, all of`);
+  put(`${c} each file's macros (they belong together). Mimir writes it again as they change: change them in the library.`);
+  if (!tass) put('#importonce');
   let group: CodeLibItem | undefined;
-  const groups: CodeLibBuilt['groups'] = [];
+  const groups: CodeLibBuilt['groups'] = [], lineOf = new Map<string, number>();
   for (const e of chosen) {
     if (e.item !== group) {
-      group = e.item;
-      out.push('', `${c} ---- ${group.name} ----`);
-      const rest = codeLibRest(group.code, lang);
-      if (rest) out.push(rest);
-      groups.push({ in: group.name, rest, macros: [], collection: !!group.collection || (group.macros ?? codeLibSubs(group.code, lang)).length > 1 });
+      const g = group = e.item;
+      put(''); put(`${c} ---- ${g.name} ----`);
+      const rest = codeLibRest(g.code, lang);
+      if (rest) { const at = codeLibRestLines(g.code, lang); put(rest, i => (at.length ? onDisk(g, at[i]) : null)); }
+      groups.push({ in: g.name, rest, macros: [], collection: !!g.collection || (g.macros ?? codeLibSubs(g.code, lang)).length > 1 });
     }
     groups[groups.length - 1].macros.push(e.name);
-    out.push('', codeLibSubText({ code: e.code, description: e.description }, lang, e.decor));
+    put('');
+    // (its definition is the last lines of its text: the lines of its file's code from its first on)
+    const text = codeLibSubText({ code: e.code, description: e.description }, lang, e.decor);
+    const above = text.split('\n').length - e.code.replace(/\r\n/g, '\n').replace(/\s+$/, '').split('\n').length;
+    lineOf.set(e.name, out.length + above + 1);
+    put(text, i => (i >= above ? onDisk(e.item, e.line + i - above) : null));
   }
   const files = codeLibOrder([...used.keys()]).map(f => ({
     file: f.file, name: f.name, why: used.get(f)!, count: chosen.filter(e => e.item === f).length, own: inFile.filter(e => e.item === f && own.has(e.name)).map(e => e.name),
   }));
   return {
-    text: `${out.join('\n')}\n`,
-    macros: chosen.map(e => ({ name: e.name, in: e.item.name, why: used.get(e.item)!, sig: codeLibSignature(e, lang), description: e.description, code: e.code })),
+    text: `${out.join('\n')}\n`, from,
+    macros: chosen.map(e => ({ name: e.name, in: e.item.name, why: used.get(e.item)!, sig: codeLibSignature(e, lang), description: e.description, code: e.code, line: lineOf.get(e.name)! })),
     files, groups, missing, own: inFile.filter(e => own.has(e.name)).map(e => e.name),
   };
 }

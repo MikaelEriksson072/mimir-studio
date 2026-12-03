@@ -457,15 +457,24 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   // what the sources import from outside the folder (`#import "C:\lib\irq.asm"`, `../lib`, a library folder of the
   // arguments: -libdir, -I), read as the build reads it, by the names the sources give them; read again when the window
   // comes back (they may have been changed in another editor)
-  const [outside, setOutside] = useState<Record<string, string | Uint8Array>>({});
+  const [imported, setImported] = useState<Record<string, string | Uint8Array>>({});
+  const importedRef = useRef(imported); importedRef.current = imported;
+  /** the files of the macro library the project's macro file is built from, read as they are on disk (by their paths):
+   *  shown read only where a line of the macro file is from, the original and not what Mimir built of it */
+  const [libRead, setLibRead] = useState<Record<string, string>>({});
+  /** what the editor shows from outside the folder: what the sources import, and those files of the library (which the
+   *  check and the build do not read: they read the macro file) */
+  const outside = useMemo<Record<string, string | Uint8Array>>(() => (Object.keys(libRead).length ? { ...libRead, ...imported } : imported), [libRead, imported]);
   const outsideRef = useRef(outside); outsideRef.current = outside;
+  /** a line of the macro file → the line of the library's file it is from (`to`), and back (`back`); null: none */
+  const libLines = useRef<{ to: (path: string, line: number) => { file: string; line: number } | null; back: (path: string, line: number) => { file: string; line: number } | null }>({ to: () => null, back: () => null });
   /** the names asked for already (found or not), and where each was found */
   const askedOut = useRef(new Set<string>()), foundOut = useRef<Record<string, string>>({});
   const libdirs = useMemo(() => asmArgLibdirs(lang, args), [lang, args]);
   const check = useMemo<AsmCheck | null>(() => {
     if (!loaded || !main || !(main in quiet)) return null;
-    try { return checkAsm({ ...quiet, ...bins, ...outside }, main, lang, { args }); } catch { return null; }
-  }, [quiet, bins, outside, main, lang, loaded, args]);
+    try { return checkAsm({ ...quiet, ...bins, ...imported }, main, lang, { args }); } catch { return null; }
+  }, [quiet, bins, imported, main, lang, loaded, args]);
   // the likely mistakes (spec 10.7, asm-lint.ts): of the last check that assembled, in the project's own sources
   const lintLast = useRef<AsmLint[] | null>(null);
   const lint = useMemo(() => {
@@ -496,7 +505,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     void Promise.all(names.map(k => kr!.assemblerReadOutside({ dir, path: k, libdirs }).then(r => [k, r] as const, () => null))).then(rs => {
       const got: Record<string, string | Uint8Array> = {};
       for (const r of rs) { const d = r?.[1]; if (!r || !d?.found) continue; foundOut.current[r[0]] = d.found; const v = d.text ?? d.bytes; if (v != null) got[r[0]] = v; }
-      if (Object.keys(got).length) setOutside(o => {
+      if (Object.keys(got).length) setImported(o => {
         // (only what changed: the same texts take no new check)
         const n = { ...o }; let changed = false;
         for (const [k, v] of Object.entries(got)) if (typeof v === 'string' ? n[k] !== v : !(n[k] instanceof Uint8Array && n[k].length === v.length && n[k].every((b, i) => b === v[i]))) { n[k] = v; changed = true; }
@@ -506,11 +515,11 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   };
   useEffect(() => {
     // (another library folder: what was not found is looked for again; before the check's files are asked for, below)
-    askedOut.current = new Set(Object.keys(outside));
+    askedOut.current = new Set(Object.keys(imported));
   }, [libdirs.join('\n')]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { readOutside((check?.missing ?? []).filter(k => !askedOut.current.has(k) && !paths.has(k))); }, [check]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    const again = () => { askedOut.current = new Set(); readOutside([...new Set([...Object.keys(outside), ...(check?.missing ?? []).filter(k => !paths.has(k))])]); };
+    const again = () => { askedOut.current = new Set(); readOutside([...new Set([...Object.keys(imported), ...(check?.missing ?? []).filter(k => !paths.has(k))])]); };
     window.addEventListener('focus', again);
     return () => window.removeEventListener('focus', again);
   });
@@ -841,6 +850,9 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   /** a file in the split (the split opened when it is not: beside the first editor, at the place the first shows it
    *  when it is that file), at a line; the split is the editor used then */
   const showSide = (path: string, o: OpenAt & { focus?: boolean } = {}) => {
+    // (a line of the macro file Mimir builds: the line of the library's file it is from)
+    const from = o.line ? libLines.current.to(path, o.line) : null;
+    if (from) { path = from.file; o = { ...o, line: from.line }; }
     if (!(path in textsRef.current) && typeof outsideRef.current[path] !== 'string') { toast(`${baseName(path)} is not a text file the editor opens: the split shows the folder's sources and text files`, 'info'); return; }
     const sp = splitRef.current;
     // (the first editor's place in the file: the split starts as a second view of it)
@@ -881,6 +893,10 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   const openFile = (path: string, o: OpenAt = {}) => {
     // (a problem in the arguments: they are in Settings)
     if (path === '<command line>') { onSettings(); return; }
+    // (a line of the macro file Mimir builds: the line of the library's file it is from, the original, read only in a
+    // tab of its own)
+    const from = o.line ? libLines.current.to(path, o.line) : null;
+    if (from) { path = from.file; o = { ...o, line: from.line }; }
     // (a line of the file the split shows, while the split is the editor used: shown there)
     if (o.line && pane.current === 'side' && ed2.current && splitRef.current?.path === path) { showSide(path, o); return; }
     // (a file the sources import from outside the folder: a source is shown read only in a tab of its own; data, or one
@@ -1214,7 +1230,8 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   /** an address's file and line, in words (a macro's code: the line of its body, the macro and the line that calls it) */
   const lineText = (c: AsmCheck, a: Addr): string | null => {
     const mc = asmMacroAt(c, a);
-    if (mc) return `${mc.file} line ${mc.line}, in ${mc.name} (called on ${mc.call.file === mc.file ? '' : `${mc.call.file} `}line ${mc.call.line})`;
+    // (a macro of the macro file: its line in the library's file it is from)
+    if (mc) { const g = libLines.current.to(mc.file, mc.line); return `${g ? baseName(g.file) : mc.file} line ${g ? g.line : mc.line}, in ${mc.name} (called on ${mc.call.file === mc.file ? '' : `${mc.call.file} `}line ${mc.call.line})`; }
     const l = asmLineAt(c, a); return l ? `${l.file} line ${l.line}` : null;
   };
   // the breakpoints of each file, as decorations (they move with the lines as the code is edited)
@@ -1243,7 +1260,8 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   const bpAddrs = (c: AsmCheck): Set<Addr> => {
     const out = new Set<Addr>();
     // (a line of a macro's body: in every call of it)
-    for (const p of Object.keys(models.current)) for (const l of bpLines(p)) { const a = asmAddrOf(c, p, l); if (a != null) out.add(a); for (const m of asmMacroAddrs(c, p, l)) out.add(m); }
+    // (a line of a file of the macro library: the line of the macro file that is built from it)
+    for (const p of Object.keys(models.current)) for (const l of bpLines(p)) { const b = libLines.current.back(p, l) ?? { file: p, line: l }; const a = asmAddrOf(c, b.file, b.line); if (a != null) out.add(a); for (const m of asmMacroAddrs(c, b.file, b.line)) out.add(m); }
     return out;
   };
 
@@ -1361,6 +1379,9 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     if (d.m instanceof AsmC64) showPic(d.m, true);
     // (a macro's code: the line of its body; the line that calls it is marked)
     const l = asmMacroAt(d.c, d.m.cpu.pc) ?? asmLineAt(d.c, d.m.cpu.pc) ?? asmCallSite(d.c, d.m);
+    // (a line of the macro file Mimir builds goes to the library's file it is from, openFile; one that is from none:
+    // the macro file's code, not the list of its macros)
+    if (l && info.macros && l.file === info.macros.file && !libLines.current.to(l.file, l.line)) setMacroCode(true);
     if (l) openFile(l.file, { line: l.line, col: 1, soft: true });
   };
   /** the run kept as the last run: how it ended (or where it was stopped), its registers, its screen */
@@ -1592,7 +1613,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       titleAt: (f, l) => { const label = splitLabel(lineOf(f, l), langRef.current).label; return label && !/^[!+-]/.test(label) ? label : `${f}:${l}`; },
       // (the folder's sources and those imported from outside it)
       macroDefined: n => {
-        for (const f of [...Object.keys(textsRef.current), ...Object.keys(outsideRef.current)]) { const t = textOf(f) ?? (typeof outsideRef.current[f] === 'string' ? outsideRef.current[f] as string : null); if (t != null && ASM_SOURCE.test(f) && definesMacro(t, langRef.current, n)) return f; }
+        for (const f of [...Object.keys(textsRef.current), ...Object.keys(importedRef.current)]) { const t = textOf(f) ?? (typeof importedRef.current[f] === 'string' ? importedRef.current[f] as string : null); if (t != null && ASM_SOURCE.test(f) && definesMacro(t, langRef.current, n)) return f; }
         return null;
       },
     });
@@ -1606,7 +1627,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     const now: Record<string, string> = { ...textsRef.current };
     for (const [p, m] of Object.entries(models.current)) if (!m.isDisposed() && p in now) now[p] = m.getValue();
     const link = useAsmLink.getState();
-    return { name, lang, main: main ?? null, args, files: { ...now, ...bins }, paths: files.map(f => ({ path: f.path, size: f.size })), outside: { ...outside }, caret: link.caret, selection: link.selection };
+    return { name, lang, main: main ?? null, args, files: { ...now, ...bins }, paths: files.map(f => ({ path: f.path, size: f.size })), outside: { ...imported }, caret: link.caret, selection: link.selection };
   };
   const scriptDataRef = useRef(scriptData); scriptDataRef.current = scriptData;
   useEffect(() => { useAsmLink.getState().set({ scriptData: () => scriptDataRef.current() }); return () => useAsmLink.getState().set({ scriptData: () => null }); }, []);
@@ -1777,7 +1798,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
 
   /* ---- Export: the program, an address range or a file of the list, as .bin, .prg, .asm, VICE labels … ---- */
   const [exporting, setExporting] = useState<{ file: string | null; start: AsmExportWhat; bytes?: Uint8Array | null } | null>(null);
-  const exportVfs = useMemo(() => ({ ...quiet, ...bins, ...outside }), [quiet, bins, outside]);
+  const exportVfs = useMemo(() => ({ ...quiet, ...bins, ...imported }), [quiet, bins, imported]);
   /** the dialog, with `file` the one chosen (a data file's bytes read when the check has not) */
   const openExport = (file: string | null, start: AsmExportWhat) => {
     const data = !!file && !ASM_SOURCE.test(file) && !(file in textsRef.current);
@@ -2284,7 +2305,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   /** the files from outside the folder the sources (`own`: path and text) import now, or one of those imports (read once
    *  are kept: one no source imports any more does not count) */
   const importedOutside = (own: [string, string][]): [string, string][] => {
-    const out = Object.entries(outside).filter((e): e is [string, string] => typeof e[1] === 'string');
+    const out = Object.entries(imported).filter((e): e is [string, string] => typeof e[1] === 'string');
     const live = out.filter(([k]) => own.some(([q, s]) => importsOf(q, s, k).length));
     for (let grew = true; grew;) {
       grew = false;
@@ -2320,7 +2341,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     if (paths.has(mf.file) || mf.file in textsRef.current) { putText(mf.file, built.text); return; }
     makingMacros.current = true;
     void change({ dir, op: 'file', path: mf.file, text: built.text }).finally(() => { makingMacros.current = false; });
-  }, [quiet, codeLib, mf, lang, outside, loaded, dbg, paths]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [quiet, codeLib, mf, lang, imported, loaded, dbg, paths]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => useAsmLink.getState().set({ macroFile: null }), []);
   // what the editor shows of it: the file opened is a folded list of its macros (its code on request), and a source
   // that imports it has the list under the import line, one line that unfolds (a view zone: what the user sees is not
@@ -2328,6 +2349,48 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   const macroBuilt = useAsmLink(s => s.macroFile);
   const [macroCode, setMacroCode] = useState(false);
   const macroList = shownMacros && !macroCode && !!macroBuilt;
+  /* ---- a line of the macro file is a line of a file of the macro library (CodeLibBuilt.from): the debugger's line in a
+   * macro's code, a definition (F12), a problem's line go to the library's file, the original, read only in a tab of its
+   * own, and not to what Mimir built of it. The library's files are read as they are on disk (again when the library
+   * changes and when the window comes back); a line counts only while both files have the same text on it ---- */
+  const libDir = codeLib?.folders.macro ?? null;
+  const libKey = (file: string) => `${libDir}${libDir?.includes('\\') ? '\\' : '/'}${file}`;
+  const libFiles = mf && macroBuilt ? [...new Set(macroBuilt.from.flatMap(f => (f ? [f.file] : [])))].sort().join('\n') : '';
+  useEffect(() => {
+    if (!kr || !libDir || !libFiles) { setLibRead(o => (Object.keys(o).length ? {} : o)); return; }
+    let alive = true;
+    const keys = libFiles.split('\n').map(libKey);
+    const read = () => void Promise.all(keys.map(k => kr.assemblerReadOutside({ dir, path: k, libdirs: [] }).then(r => [k, r.found ? r.text : undefined] as const, () => [k, undefined] as const))).then(rs => {
+      if (!alive) return;
+      const n: Record<string, string> = {};
+      for (const [k, t] of rs) if (typeof t === 'string') n[k] = t;
+      setLibRead(o => (Object.keys(o).length === Object.keys(n).length && Object.entries(n).every(([k, t]) => o[k] === t) ? o : n));
+    });
+    read();
+    window.addEventListener('focus', read);
+    return () => { alive = false; window.removeEventListener('focus', read); };
+  }, [libFiles, libDir, codeLib, dir]); // eslint-disable-line react-hooks/exhaustive-deps
+  const macroText = mf ? texts[mf.file] : undefined;
+  const libMap = useMemo(() => {
+    const to = new Map<number, { file: string; line: number }>(), back = new Map<string, number>();
+    if (!macroBuilt || macroText == null || !libDir) return { to, back };
+    const mine = macroText.split('\n'), theirs = new Map<string, string[] | null>();
+    macroBuilt.from.forEach((f, i) => {
+      if (!f || mine[i] == null) return;
+      const key = libKey(f.file);
+      if (!theirs.has(key)) { const t = libRead[key]; theirs.set(key, typeof t === 'string' ? t.split('\n') : null); }
+      const their = theirs.get(key)?.[f.line - 1];
+      if (their == null || their.replace(/\r$/, '').trim() !== mine[i].replace(/\r$/, '').trim()) return;
+      to.set(i + 1, { file: key, line: f.line }); back.set(`${key}\n${f.line}`, i + 1);
+    });
+    return { to, back };
+  }, [macroBuilt, macroText, libRead, libDir]); // eslint-disable-line react-hooks/exhaustive-deps
+  libLines.current = {
+    to: (p, l) => (mf && p === mf.file ? libMap.to.get(l) ?? null : null),
+    back: (p, l) => { const n = mf ? libMap.back.get(`${p}\n${l}`) : undefined; return n ? { file: mf!.file, line: n } : null; },
+  };
+  /** whether a file shown from outside the folder is one of the macro library's (the macro file is built from it) */
+  const ofLibrary = (p: string | null) => !!p && typeof libRead[p] === 'string' && !(p in imported);
   const [zoneOpen, setZoneOpen] = useState<Record<string, boolean>>({});
   // (in each editor: the first's file, and the split's; components/AsmEditorZones.tsx)
   const zoneAt = { monaco: monacoRef.current, ready: state === 'ready', file: mf?.file ?? null, built: macroBuilt };
@@ -2374,7 +2437,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       note: inFile.has(e.name) ? `In ${file} already (with its file, ${e.item.file}).` : mf ? (mf.called !== false ? `Called, its file (${e.item.file}, all its macros) goes in ${file}.` : `Chosen, its file (${e.item.file}, all its macros) is added to ${file}.`) : `Chosen, Mimir builds ${file} with its file (${e.item.file}, all its macros), and the main source imports it once.`,
     }));
     void import('../monaco/providers').then(({ asmContext }) => { asmContext.macros = macros; asmContext.useMacro = n => useMacroRef.current(n); });
-  }, [codeLib, lang, mf, macroBuilt, quiet, outside]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [codeLib, lang, mf, macroBuilt, quiet, imported]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { void import('../monaco/providers').then(({ asmContext }) => { asmContext.macros = []; }); }, []);
   // (the library read when the Assembler opens: its macros are suggested)
   useEffect(() => { if (!useCodeLib.getState().listing) void useCodeLib.getState().load(); }, []);
@@ -2383,18 +2446,22 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     const ro = (e: Monaco.editor.IStandaloneCodeEditor | null, p: string | null) => {
       if (!e) return;
       const out = !!p && typeof outside[p] === 'string', macros = !!mf && p === mf.file;
-      e.updateOptions({ readOnly: !!dbg || out || macros, readOnlyMessage: { value: out ? `${foundOut.current[p!] ?? p} is outside the project's folder: Mimir's check and the build read it from there, edit it where it is (or copy it into the folder)` : macros ? `${p} is built by Mimir from the macro library: change the macros there (Macros and code), or add one to it` : 'The program is being debugged: Stop to edit' } });
+      e.updateOptions({ readOnly: !!dbg || out || macros, readOnlyMessage: { value: ofLibrary(p) ? `${baseName(p!)} is a file of the macro library (${p}): ${mf?.file ?? 'the macro file'} is built from it. Change its macros in Macros and code` : out ? `${foundOut.current[p!] ?? p} is outside the project's folder: Mimir's check and the build read it from there, edit it where it is (or copy it into the folder)` : macros ? `${p} is built by Mimir from the macro library: change the macros there (Macros and code), or add one to it` : 'The program is being debugged: Stop to edit' } });
     };
     ro(ed.current, shown); ro(ed2.current, side);
-  }, [dbg, state, shownOutside, shownMacros, shown, side, ed2Gen, mf?.file]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [dbg, state, shownOutside, shownMacros, shown, side, ed2Gen, mf?.file, libRead]); // eslint-disable-line react-hooks/exhaustive-deps
   // the debugger's line, in each editor's file; at no line of the sources (the KERNAL's CHROUT, an interrupt, code copied
   // elsewhere), the line it is running for: the JSR's, or the line an interrupt came before
   const pcDeco = useRef<Monaco.editor.IEditorDecorationsCollection | null>(null);
   const pcDeco2 = useRef<Monaco.editor.IEditorDecorationsCollection | null>(null);
   const atBp = dbg && !dbgBusy && bpAddrs(dbg.c).has(dbg.m.cpu.pc) ? lineText(dbg.c, dbg.m.cpu.pc) : null;
   // (a macro's code: the line of its body is the debugger's, the line that calls it marked as the JSR's is)
-  const pcMacro = dbg && !dbgBusy ? asmMacroAt(dbg.c, dbg.m.cpu.pc) : null;
-  const pcLine = dbg && !dbgBusy ? pcMacro ?? asmLineAt(dbg.c, dbg.m.cpu.pc) : null;
+  // (a line of the macro file: the line of the library's file it is from; `pcBuilt`: the line as the program has it,
+  // marked too when the macro file's code is shown)
+  const original = <T extends { file: string; line: number }>(l: T | null): T | null => { const g = l ? libLines.current.to(l.file, l.line) : null; return g ? { ...l!, file: g.file, line: g.line } : l; };
+  const pcBuilt = dbg && !dbgBusy ? asmMacroAt(dbg.c, dbg.m.cpu.pc) ?? asmLineAt(dbg.c, dbg.m.cpu.pc) : null;
+  const pcMacro = dbg && !dbgBusy ? original(asmMacroAt(dbg.c, dbg.m.cpu.pc)) : null;
+  const pcLine = original(pcBuilt);
   const site = dbg && !dbgBusy && !pcLine ? asmCallSite(dbg.c, dbg.m) : null;
   const via = site ? `inside ${site.by === 'jsr' ? 'the JSR on' : 'an interrupt that came before'} ${site.file} line ${site.line}` : null;
   useEffect(() => {
@@ -2410,10 +2477,10 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
           glyphMarginHoverMessage: { value: site.by === 'jsr' ? `The debugger is at ${at}, inside this line's JSR: the run comes back after this line once the routine returns (Out, Shift+F6, runs until the routine it is in returns)` : `The debugger is at ${at}, in an interrupt that came before this line ran: its RTI comes back here` } } }]);
         return;
       }
-      const l = pcLine, out: Monaco.editor.IModelDeltaDecoration[] = [];
+      const l = pcLine && pcLine.file !== file && pcBuilt?.file === file ? pcBuilt : pcLine, out: Monaco.editor.IModelDeltaDecoration[] = [];
       if (pcMacro && pcMacro.call.file === file && !(pcMacro.file === file && pcMacro.line === pcMacro.call.line)) {
         out.push({ range: new monaco.Range(pcMacro.call.line, 1, pcMacro.call.line, 1), options: { isWholeLine: true, className: 'scr-call-line', glyphMarginClassName: 'scr-call-glyph',
-          glyphMarginHoverMessage: { value: `The debugger is in the code of ${pcMacro.name}, which this line calls: ${pcMacro.file} line ${pcMacro.line}. Over (F6) runs the rest of it, back after this line` } } });
+          glyphMarginHoverMessage: { value: `The debugger is in the code of ${pcMacro.name}, which this line calls: ${baseName(pcMacro.file)} line ${pcMacro.line}. Over (F6) runs the rest of it, back after this line` } } });
       }
       if (l && l.file === file) out.push({ range: new monaco.Range(l.line, 1, l.line, 1), options: atBp
         ? { isWholeLine: true, className: 'scr-pc-line scr-pc-bp', linesDecorationsClassName: 'scr-pc-bp-bar', glyphMarginClassName: 'scr-pc-bp-glyph', overviewRuler: { color: '#ff5a6e', position: monaco.editor.OverviewRulerLane.Full } }
@@ -2513,7 +2580,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       {!ui.listFolded && <Splitter dir="v" className="asm-list-split" onDrag={d => ui.set({ listW: Math.max(160, Math.min(700, useAssembler.getState().listW + d)) })} />}
       <div className="scr-main">
         <div className="toolbar">
-          {shown && shownOutside ? <span className="asm-outside-name mono" title={`${foundOut.current[shown] ?? shown}: outside the project's folder, read only (Mimir's check and the build read it from there)`}><Icon name="lock" size={13} /><span className="asm-outside-file">{baseName(shown)}</span><span className="muted small">read only</span></span>
+          {shown && shownOutside ? <span className="asm-outside-name mono" title={ofLibrary(shown) ? `${shown}: a file of the macro library, read only (${mf?.file ?? 'the macro file'} is built from it: change its macros in Macros and code)` : `${foundOut.current[shown] ?? shown}: outside the project's folder, read only (Mimir's check and the build read it from there)`}><Icon name="lock" size={13} /><span className="asm-outside-file">{baseName(shown)}</span><span className="muted small">read only</span></span>
             : shown ? <FileNameField key={shown} path={shown} dirty={dirty.has(shown)} onRename={n => void named(n, { kind: 'rename', path: shown })} /> : <span className="muted small">No file open</span>}
           {check && <span className={cx('pill scr-check', check.ok ? 'hi' : 'lo')} role="status" onClick={() => { if (first?.file && first.line) openFile(first.file, { line: first.line }); }}
             title={[...errors.map(p => `${p.file}${p.line ? ` line ${p.line}` : ''}: ${p.msg}`), check.ok ? `Mimir's own assembler assembles the program: ${check.ranges.slice(0, 4).map(r => `$${h4(r.start)}-$${h4(r.end - 1)}`).join(', ')}${check.entry != null ? `; a run starts at $${h4(check.entry)}` : ''}.` : 'What Mimir\'s own assembler finds as you type. It knows most of Kick Assembler and 64tass, not all: Run builds with the real one all the same.'].join('\n')}>
@@ -2583,7 +2650,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
                 </div>}
                 <div className="asm-pane-body">
                   <div className="mon-host scr-editor" ref={host} aria-label="Code" style={{ display: state === 'ready' && shownText && !macroList ? 'block' : 'none' }} />
-                  {macroList && macroBuilt && <AsmMacroPanel built={macroBuilt} file={mf!.file} />}
+                  {macroList && macroBuilt && <AsmMacroPanel built={macroBuilt} file={mf!.file} onGo={line => { if (!libLines.current.to(mf!.file, line)) setMacroCode(true); openFile(mf!.file, { line }); }} />}
                   {state === 'fallback' && shownText && <textarea className="fallback-code scr-fallback" aria-label="Code" value={shownOutside ? String(outside[shown!]) : texts[shown!]} readOnly={!!dbg || shownOutside} onChange={e => { const p = shown!; if (shownOutside) return; setTexts(t => ({ ...t, [p]: e.target.value })); schedule(p); }} />}
                   {shown && !shownText && <div className="asm-binary" role="note">
                     <Icon name={shownEntry?.dir ? 'folder' : fileIcon(shown)} size={28} />

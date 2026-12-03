@@ -80,6 +80,27 @@ describe('the project\'s macro file', () => {
     const inline = checkAsm({ 'main.asm': '* = $1000\nstart:\n!:  lda $d012\n    cmp #100\n    bne !-\n    pha\n    txa\n    pha\n    lda #2\n    sta $d020\n        rts\n' }, 'main.asm', 'kickass');
     expect(a.problems).toEqual([]);
     expect([...a.asm.mem.slice(0x1000, 0x1000 + inline.bytes)]).toEqual([...inline.asm.mem.slice(0x1000, 0x1000 + inline.bytes)]);
+    // where each line is from: the same line of the library's file as it is on disk (its mimir-library line the first),
+    // a macro's definition and a file's own lines; the lines Mimir writes from nowhere
+    const disk: Record<string, string[]> = {
+      'raster.asm': codeLibFileText({ lang: 'kickass', description: '', created: 1, collection: true }, RASTER).split('\n'),
+      'Black.asm': codeLibFileText({ lang: 'kickass', description: 'Border and background black', created: 1 }, '.macro Black() {\n    lda #0\n    sta $d020\n    sta $d021\n}').split('\n'),
+    };
+    const lines = b.text.split('\n');
+    expect(b.from).toHaveLength(lines.length - 1);
+    b.from.forEach((f, i) => { if (f) expect(disk[f.file][f.line - 1]).toBe(lines[i]); });
+    const at = (l: string) => b.from[lines.indexOf(l)];
+    expect(at('.macro SetBorder(c) {')).toEqual({ file: 'raster.asm', line: 8 });
+    expect(at('    SetBorder(c)')).toEqual({ file: 'raster.asm', line: 19 });
+    expect(at('.const BORDER = $d020')).toEqual({ file: 'raster.asm', line: 3 });
+    expect(at('    sta $d021')).toEqual({ file: 'Black.asm', line: 5 });
+    expect(at('// ---- raster ----')).toBeNull();
+    expect(at('// Waits for a line, then the border')).toBeNull();
+    expect(b.from.filter(Boolean)).toHaveLength(5 + 1 + 4 + 7 + 1 + 1);
+    expect(b.macros.map(m => lines[m.line - 1])).toEqual(['.macro Black() {', '.macro SetBorder(c) {', '.macro WaitAndSet(line, c) {', '.macro save() {pha;txa;pha}', '.macro Unused() {nop}']);
+    // (a file put there by hand has no such line: its lines as they are)
+    const hand = codeLibProjectFile([readCodeLibFile('macro', 'hand.asm', '// by hand\n.macro Hand() {\n    nop\n}\n', { changed: 2 })!], { macros: [], collections: ['hand'], called: false }, [], 'kickass', 'macros.asm');
+    expect(hand.from[hand.text.split('\n').indexOf('    nop')]).toEqual({ file: 'hand.asm', line: 3 });
     // a macro named (as a suggestion chosen does): its whole file
     expect(codeLibProjectFile(lib, { macros: ['save'], collections: [], called: false }, ['* = $1000'], 'kickass', 'macros.asm').files.map(f => [f.name, f.why, f.count])).toEqual([['raster', 'added', 4]]);
   });
