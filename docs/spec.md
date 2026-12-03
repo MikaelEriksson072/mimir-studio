@@ -4827,6 +4827,21 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     klicks är hela pixlar och kan hamna en rad fel när en C64-rad är mindre än en pixel. Medan programmet kör är ett
     klick på skärmen fortfarande bara fokus för tangentbordet. Stillastående med *Raster* på öppnar ett dubbelklick inte
     den stora skärmen (knappen gör det), och ett drag som panorerar en inzoomad skärm är inget klick.
+  - **Bad lines och cykler per rad** (samma dag, användarens önskan): med *Raster* på visar staplar över bildens vänstra
+    ram hur många cykler VIC:en tar av varje rad, 63 cykler över 24 pixlar: en bad lines del röd (BA låg i cykel
+    11–53 för de 40 teckenhämtningarna) och spritarnas cyan. Rader från bildrutan före (stillastående: från strålens
+    rad och nedåt) är bleka. Linjen under pekaren, nu också medan programmet kör (*Raster line N* i stället för *Click:
+    run to raster line N*), säger radens siffror, t.ex. *bad line: BA low in cycles 11–53, 43 cycles · the CPU waited
+    43 of 63*, *sprite 0: BA low in cycles 54–58, 5 cycles* eller *the VIC took no cycles: the CPU had all 63*. Gruppen
+    runt staplarna säger hela bildrutan: antal bad lines, rader med spritehämtningar och cyklerna CPU:n väntade.
+    Siffrorna är körningens egna: före varje instruktion och avbrott skriver `AsmC64` upp BA som Sindris VIC har det
+    för resten av raden (`VicLineLog`, `c64/vic-lines.ts`; en `$D011`-skrivning som ger eller tar bort en bad line mitt på
+    raden räknas från cykeln CPU:n står i, som Sindris egen väntan på BA), och cyklerna CPU:n väntade. Spritarna på en
+    rad är de som hämtas i den: 3–7 i cykel 0–9 (på sedan raden före, Sindris `Vic.spritesLineBefore`) och 0–2 i
+    57–62. `AsmC64.vicLines(now)`: medan det kör den senast hela bildrutan som bilden, stillastående den här ovanför
+    strålens rad och den förra därifrån. Prövat mot fixturerna: KERNAL:s skärm 25 bad lines (51, 59 … 243, CPU:n väntar
+    43 i en `jmp`-loop), FLI en bad line på varje rad från 52 (BA låg från cykel 15, efter `$D011` i cykel 13), FLD
+    ingen på raderna 50–149, och spriten i den öppnade nedre ramen på sina 21 rader (cykel 54–58).
   - **Hastigheten** (2026-12-03, användarens önskan: långsammare än en C64, C64:ans sanna hastighet och turbo): valet
     *Speed* i skärmens huvud (`C64_SPEEDS`: 1 %, 5 %, 10 %, 25 %, 50 %, 100 %, 200 % och *Turbo*; 100 % från början,
     sparat med skärmens inställningar som `speed`, gemensamt för Assemblern och re-assemblerns debugger, 13.2c) säger

@@ -22,6 +22,7 @@ import { c64TextScreen, type ScriptScreen } from './script-screen';
 import { beamPixel, vicFrame, VIC_BANK, type RasterBeam, type VicCarry, type VicScreen, type VicWrite } from './c64/vicscreen';
 import { h4 } from './util/hex';
 import { RasterLog, rasterSummary, type RasterSource, type RasterSummary } from './asm-raster';
+import { VicLineLog, type VicLineUse } from './c64/vic-lines';
 import { Profile, type ProfileWhere } from './asm-profile';
 import type { RunTrace } from './run-trace';
 
@@ -189,6 +190,8 @@ export class AsmC64 {
   drawn = 0;
   /** each interrupt taken since the program started, on the raster (Raster time, asm-raster.ts) */
   readonly raster: RasterLog;
+  /** what the VIC took of each raster line of this frame and the one before (vicLines) */
+  private readonly lines = new VicLineLog();
   /** where the time goes since the program started (or Reset): the cycles at each address (Profile, asm-profile.ts) */
   readonly profile: Profile;
   /** what ran in RAM (the re-assembler's debugger, reasm-debug.ts): at each address an instruction started at, its
@@ -434,7 +437,11 @@ export class AsmC64 {
     const pc = cpu.pc, at = this.cart ? this.here(pc) : pc, where = this.whereAt(pc), k0 = m.map[pc >> 8];
     this.at = pc; this.atHere = at;
     if (this.trace) this.trace.add(at, m.peek(pc), m.peek((pc + 1) & 0xffff), m.peek((pc + 2) & 0xffff), cpu);
+    // (BA as the VIC has it for the rest of the line, and the cycles the CPU waits for it: vicLines)
+    const v = m.vic, wl = v.line, wc = v.lineCycle, w0 = m.cycles;
+    this.lines.at(v);
     m.dmaWait();
+    if (m.cycles !== w0) this.lines.waited(wl, wc, m.cycles - w0);
     const n = cpu.step();
     m.icount++;
     if (cpu.jammed) { this.end = 'jam'; return false; }
@@ -451,7 +458,7 @@ export class AsmC64 {
     else if (op === 0x40) { this.ints.delete(cpu.s); r.returned(cpu.s, m.cycles); }
     if (m.irqDue() && !(op === 0x40 ? cpu.i : iWas)) {
       const source = this.irqSource(), asked = m.irqSince, s = cpu.s, t = m.cycles;
-      this.pushed(s, 3); this.ints.add(s); m.advance(m.takeIrq());
+      this.pushed(s, 3); this.ints.add(s); m.advance(this.waitForVic(() => m.takeIrq()));
       this.trace?.mark(1);
       // (its 7 cycles to the routine it goes to)
       this.profile.add(this.here(), m.cycles - t, this.whereAt(cpu.pc), false);
@@ -459,7 +466,7 @@ export class AsmC64 {
     }
     if (m.nmiDue()) {
       const asked = m.nmiSince, s = cpu.s, t = m.cycles;
-      this.pushed(s, 3); this.ints.add(s); m.advance(m.takeNmi());
+      this.pushed(s, 3); this.ints.add(s); m.advance(this.waitForVic(() => m.takeNmi()));
       this.trace?.mark(2);
       this.profile.add(this.here(), m.cycles - t, this.whereAt(cpu.pc), false);
       r.taken('nmi', 'cia2', this.here(), s, m.cycles, asked, null);
@@ -479,6 +486,21 @@ export class AsmC64 {
   rasterTime(name: (a: Addr) => string | null = () => null): RasterSummary {
     return rasterSummary(this.raster.spans, this.raster.frameAt(this.m.cycles), name);
   }
+
+  /** `wait` lets the cycles pass the CPU waits for BA before an instruction or an interrupt (and returns the
+   *  interrupt's): the line's BA as the VIC has it now, and the wait, kept for vicLines */
+  private waitForVic(wait: () => number): number {
+    const m = this.m, v = m.vic;
+    this.lines.at(v);
+    const line = v.line, cycle = v.lineCycle, t = m.cycles, n = wait();
+    if (m.cycles !== t) this.lines.waited(line, cycle, m.cycles - t);
+    return n;
+  }
+
+  /** What the VIC took of each raster line (0-311) from the CPU: its bad lines and sprite fetches (BA low) and the
+   *  cycles the CPU waited for it. Running, the last frame the VIC drew whole (as picture()); stopped (`now`), this
+   *  frame above the raster beam's line and the frame before from there on (VicLineUse.before). */
+  vicLines(now = false): (VicLineUse | null)[] { return this.lines.lines(now ? this.m.vic.line : null); }
 
   /** a new frame: the one before drawn (the writes made in it played back), its registers as it ended the new one's start */
   private tick(): void {

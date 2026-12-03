@@ -275,6 +275,10 @@ export class Vic {
     out[0] = lo; out[1] = hi;
   }
 
+  /** the sprites that were on at the end of the line before (a bit each): sprites 3-7 of them fetch in this line's
+   *  cycles 0-9 */
+  get spritesLineBefore(): number { return this.spritesBefore; }
+
   /** the VIC's state beyond the registers, for a saved machine */
   get spriteState(): { on: number; before: number; lines: number[] } {
     return { on: this.sprites, before: this.spritesBefore, lines: [...this.spriteLines] };

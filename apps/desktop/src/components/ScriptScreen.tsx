@@ -7,12 +7,13 @@
  * script is debugged it shows the screen as the run has it now. A whole C64's picture (the Assembler's run, the
  * re-assembler's debugger) can show where the VIC's raster beam is now (Raster in its head): a line on the line $D012
  * reads, bit 7 of $D011 its ninth bit, the cycle it has got to marked on it; and a second line, the raster
- * interrupt's, on the line written to $D012 and bit 7 of $D011. Debugging, a click on a line of it runs on to that
- * raster line (the line under the pointer shown as it moves). Speed in its head is how fast a whole C64 goes when it
+ * interrupt's, on the line written to $D012 and bit 7 of $D011; bars over its left border are the cycles the VIC takes
+ * of each line (a bad line's, the sprites'), and the line under the pointer says its numbers. Debugging, a click on a
+ * line of it runs on to that raster line. Speed in its head is how fast a whole C64 goes when it
  * runs on in its time: slower than a C64, as a C64, or Turbo. */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { beamPixel, c64SpeedText, C64_SPEEDS, C64_TURBO, C64_BACKGROUND, C64_BORDER, C64_TEXT, h2, SCREEN_C64, screenRowText, screenSize, VIC_SCREEN, type RasterBeam, type ScreenSize, type ScriptScreen, type VicScreen } from '@mimir/core';
+import { baCycles, badCycles, baRuns, beamPixel, c64SpeedText, C64_SPEEDS, C64_TURBO, C64_BACKGROUND, C64_BORDER, C64_TEXT, h2, SCREEN_C64, screenRowText, screenSize, VIC_SCREEN, type RasterBeam, type ScreenSize, type ScriptScreen, type VicLineUse, type VicScreen } from '@mimir/core';
 import { charRom } from '../lib/charrom';
 import { builtinFont } from '../lib/gfxview';
 import { Icon } from '../lib/icons';
@@ -56,6 +57,9 @@ export interface ScriptScreenProps {
    *  Raster switch, and with it on (`raster`) a line over the picture shows the beam's line (what $D012 and bit 7 of
    *  $D011 read) and its cycle, and a second the raster interrupt's line (`compare`: written to them) */
   beam?: RasterBeam | null;
+  /** what the VIC took of each raster line (0-311) of the frame shown (AsmC64.vicLines): with Raster on, bars at the
+   *  picture's left edge (a bad line's cycles red, sprites' cyan), and the line under the pointer says its numbers */
+  lines?: (VicLineUse | null)[] | null;
   raster?: boolean;
   onRaster?: (on: boolean) => void;
   /** debugging in the whole C64, stopped: with Raster on, a click on a line of the picture runs on to that raster line
@@ -176,21 +180,72 @@ export const screenLines = (s: ScriptScreen, cols = s.cols, rows = s.rows): stri
 /** where the cursor is and its character as it blinks (8×8) */
 type CursorPic = { col: number; row: number; glyph: HTMLCanvasElement };
 
-/** where a click on the picture runs to (Raster on, debugging): the raster line under the pointer, dashed in the accent
- *  colour, its words on the side away from the pointer (`x`: the pointer's pixel) */
-type RasterAim = { line: number; x: number };
-function AimLine({ aim, scale, pw }: { aim: RasterAim; scale: number; pw: number }) {
-  const y = aim.line - VIC_SCREEN.firstLine;
-  const text = `Click: run to raster line ${aim.line} · $D012 $${h2(aim.line & 0xff).toUpperCase()}, $D011 bit 7 ${aim.line >> 8}`;
+/** what the VIC took of a raster line in words: a bad line's and the sprites' cycles of BA low, and how many the CPU
+ *  waited (null: no instruction of the run ran in the line yet) */
+export const lineUseText = (u: VicLineUse | null | undefined): string => {
+  if (!u) return 'no instruction of the run in it yet';
+  const ba = baCycles(u), was = u.before ? ' (the frame before)' : '';
+  if (!ba) return `the VIC took no cycles: the CPU had all 63${was}`;
+  const sprites = [0, 1, 2, 3, 4, 5, 6, 7].filter(i => u.sprites >> i & 1);
+  const what = [u.bad ? 'bad line' : '', sprites.length ? `sprite${sprites.length > 1 ? 's' : ''} ${sprites.join(', ')}` : ''].filter(Boolean).join(' and ');
+  const runs = baRuns(u).map(([a, b]) => (a === b ? `${a}` : `${a}–${b}`)).join(', ');
+  return `${what ? `${what}: ` : ''}BA low in cycle${ba > 1 ? 's' : ''} ${runs}, ${ba} cycle${ba > 1 ? 's' : ''} · the CPU waited ${u.waited} of 63${was}`;
+};
+
+/** the cycle strip's width in C64 pixels (a line's 63 cycles across it) */
+const STRIP = 24;
+const BAD_RGB = '#ff5a6e', SPRITE_RGB = '#3fd3ea';
+
+/** The cycles the VIC took of each line, as bars over the picture's left border: as long as the cycles BA was low in
+ *  (63 across the strip), a bad line's part red and the sprites' cyan; a line of the frame before (stopped, from the
+ *  beam's line on) faint. */
+function CycleStrip({ lines, scale, ph }: { lines: (VicLineUse | null)[]; scale: number; ph: number }) {
+  const cv = useRef<HTMLCanvasElement>(null);
+  useLayoutEffect(() => {
+    const ctx = cv.current?.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, 63, ph);
+    for (let y = 0; y < ph; y++) {
+      const u = lines[y + VIC_SCREEN.firstLine];
+      const ba = u ? baCycles(u) : 0;
+      if (!u || !ba) continue;
+      const bad = badCycles(u);
+      ctx.globalAlpha = u.before ? 0.45 : 1;
+      if (bad) { ctx.fillStyle = BAD_RGB; ctx.fillRect(0, y, bad, 1); }
+      if (ba > bad) { ctx.fillStyle = SPRITE_RGB; ctx.fillRect(bad, y, ba - bad, 1); }
+    }
+    ctx.globalAlpha = 1;
+  }, [lines, ph]);
+  let bad = 0, sprites = 0, waited = 0;
+  for (const u of lines) if (u) { if (u.bad) bad++; if (u.sprites) sprites++; waited += u.waited; }
+  const label = `Cycles the VIC took, line by line (bars at the picture's left edge: red a bad line, cyan sprites): ${bad} bad line${bad === 1 ? '' : 's'}, sprite fetches on ${sprites} line${sprites === 1 ? '' : 's'}, the CPU waited ${waited.toLocaleString('en-US')} cycles in the frame`;
   return (
-    <div className="c64s-raster aim" role="group" aria-label={text} style={{ top: y * scale, height: Math.max(1, scale) }}>
-      <span className={cx('c64s-raster-tag', y < 24 && 'below', aim.x > pw / 2 ? 'left' : 'right')} aria-hidden="true">{text}</span>
+    <div className="c64s-cycles" role="group" aria-label={label} style={{ width: STRIP * scale, height: ph * scale }}>
+      <canvas ref={cv} width={63} height={ph} aria-hidden="true" />
+    </div>
+  );
+}
+
+/** the raster line under the pointer (Raster on), dashed in the accent colour, its words on the side away from the
+ *  pointer (`x`: the pointer's pixel): its $D012 and bit 7 of $D011, what the VIC took of it (`use`; false: not
+ *  known), and debugging (`click`) that a click runs to it */
+type RasterAim = { line: number; x: number };
+function AimLine({ aim, scale, pw, click, use }: { aim: RasterAim; scale: number; pw: number; click: boolean; use: VicLineUse | null | undefined | false }) {
+  const y = aim.line - VIC_SCREEN.firstLine;
+  const parts = [`${click ? 'Click: run to raster line' : 'Raster line'} ${aim.line} · $D012 $${h2(aim.line & 0xff).toUpperCase()}, $D011 bit 7 ${aim.line >> 8}`];
+  if (use !== false) parts.push(lineUseText(use));
+  return (
+    <div className="c64s-raster aim" role="group" aria-label={parts.join(' · ')} style={{ top: y * scale, height: Math.max(1, scale) }}>
+      <span className={cx('c64s-raster-tag', y < 24 && 'below', aim.x > pw / 2 ? 'left' : 'right')} aria-hidden="true">
+        {/* (each part unbroken, the tag wrapping between them) */}
+        {parts.join(' · ').split(' · ').map((t, i) => <Fragment key={i}>{i ? ' ' : ''}<span>{i ? `· ${t}` : t}</span></Fragment>)}
+      </span>
     </div>
   );
 }
 
 /** The screen's picture (a C64 pixel a canvas pixel in `base`) at a scale, with the blinking cursor. */
-function Picture({ base, cursor, scale, dpr, label, beam = null, aim = null }: { base: HTMLCanvasElement; cursor: CursorPic | null; scale: number; dpr: number; label: string; beam?: RasterBeam | null; aim?: RasterAim | null }) {
+function Picture({ base, cursor, scale, dpr, label, beam = null, lines = null, aim = null, click = false }: { base: HTMLCanvasElement; cursor: CursorPic | null; scale: number; dpr: number; label: string; beam?: RasterBeam | null; lines?: (VicLineUse | null)[] | null; aim?: RasterAim | null; click?: boolean }) {
   const pw = base.width, ph = base.height, { k, pixelated } = drawing(scale, dpr, pw, ph);
   const cv = useRef<HTMLCanvasElement>(null), cc = useRef<HTMLCanvasElement>(null);
   useLayoutEffect(() => {
@@ -212,23 +267,25 @@ function Picture({ base, cursor, scale, dpr, label, beam = null, aim = null }: {
       <canvas ref={cv} width={pw * k} height={ph * k} role="img" aria-label={label} style={{ width: pw * scale, height: ph * scale, imageRendering: rendering }} />
       {cursor && <canvas ref={cc} className="c64-cursor" width={8 * k} height={8 * k} aria-hidden="true"
         style={{ left: (BX + cursor.col * 8) * scale, top: (BY + cursor.row * 8) * scale, width: 8 * scale, height: 8 * scale, imageRendering: rendering }} />}
+      {beam && lines && <CycleStrip lines={lines} scale={scale} ph={ph} />}
       {beam && <RasterLines beam={beam} scale={scale} pw={pw} ph={ph} />}
-      {aim && <AimLine aim={aim} scale={scale} pw={pw} />}
+      {aim && <AimLine aim={aim} scale={scale} pw={pw} click={click} use={lines ? lines[aim.line] : false} />}
     </div>
   );
 }
 
-export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, size, live, onExtended, onZoom, onMag, onSize, onCopy, onClose, picture = null, frame = 0, keys = null, tools = null, beam = null, raster = false, onRaster, onRasterLine = null, speed = 1, onSpeed, rate = null }: ScriptScreenProps) {
+export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, size, live, onExtended, onZoom, onMag, onSize, onCopy, onClose, picture = null, frame = 0, keys = null, tools = null, beam = null, lines: vicLines = null, raster = false, onRaster, onRasterLine = null, speed = 1, onSpeed, rate = null }: ScriptScreenProps) {
   // (a C64's picture is the VIC's: never extended)
   const extended = wantExtended && !picture;
   // the raster beam over the VIC's picture, while the Raster switch is on; debugging, a click on a line runs to it
   const canRaster = !!picture && !!onRaster, shownBeam = canRaster && raster ? beam : null;
-  const aimOn = !!shownBeam && !!onRasterLine;
+  // (the line under the pointer shown with Raster on; debugging, stopped, a click runs to it)
+  const hoverOn = !!shownBeam, aimOn = hoverOn && !!onRasterLine, shownLines = shownBeam ? vicLines : null;
   const [aim, setAim] = useState<RasterAim | null>(null);
   /** the aim the pointer last showed: a click runs to that line (a click's own coordinates are whole pixels, the pointer's are not, and may be a line off) */
   const aimRef = useRef<RasterAim | null>(null);
   const aimTo = (a: RasterAim | null) => { aimRef.current = a; setAim(o => (o?.line === a?.line && o?.x === a?.x ? o : a)); };
-  useEffect(() => { if (!aimOn) aimTo(null); }, [aimOn]);
+  useEffect(() => { if (!hoverOn) aimTo(null); }, [hoverOn]);
   /** where the pointer went down (a drag that pans a zoomed screen is no click) */
   const downAt = useRef<{ x: number; y: number } | null>(null);
   /** the raster line under the pointer, and its pixel across; null off the picture */
@@ -398,7 +455,7 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
             {C64_SPEEDS.map(s => <option key={s} value={s}>{c64SpeedText(s)}</option>)}
           </select>
         </>}
-        {canRaster && <label className={cx('c64s-ext c64s-rast', raster && 'on')} title="Raster view: a line over the picture where the VIC's raster beam is now, on the line $D012 reads (its ninth bit is bit 7 of $D011), the cycle it has got to marked on it; and an amber line where the raster interrupt comes, on the line written to $D012 (and bit 7 of $D011), faint while $D01A does not enable it. Stopped, the picture above the beam's line and left of its mark is this frame's; running, it is the last frame drawn whole and the line is where the beam was as it was shown">
+        {canRaster && <label className={cx('c64s-ext c64s-rast', raster && 'on')} title="Raster view: a line over the picture where the VIC's raster beam is now, on the line $D012 reads (its ninth bit is bit 7 of $D011), the cycle it has got to marked on it; and an amber line where the raster interrupt comes, on the line written to $D012 (and bit 7 of $D011), faint while $D01A does not enable it. The bars at the picture's left edge are the cycles the VIC takes of each line (red: a bad line's character fetches, cyan: sprites; 63 cycles across), and the line under the pointer says its numbers. Stopped, the picture above the beam's line and left of its mark is this frame's; running, it is the last frame drawn whole and the line is where the beam was as it was shown">
           <input type="checkbox" role="switch" className="switch" aria-label="Raster view" checked={raster} onChange={e => onRaster!(e.target.checked)} />
           <span className="lbl">Raster</span>
         </label>}
@@ -431,7 +488,7 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
         onPointerMove={e => {
           const p = pan.current;
           if (p && body) { body.scrollLeft = p.left - (e.clientX - p.x); body.scrollTop = p.top - (e.clientY - p.y); }
-          if (aimOn) aimTo(aimAt(e));
+          if (hoverOn) aimTo(aimAt(e));
         }}
         onPointerLeave={() => aimTo(null)}
         onPointerUp={() => { pan.current = null; }} onPointerCancel={() => { pan.current = null; }}
@@ -443,10 +500,10 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
           if (a) onRasterLine!(a.line);
         }}
         onDoubleClick={() => { if (!aimOn) setLarge(true); }}>
-        <Picture base={base} cursor={cursor} scale={scale} dpr={room.dpr} label={label} beam={shownBeam} aim={aimOn ? aim : null} />
+        <Picture base={base} cursor={cursor} scale={scale} dpr={room.dpr} label={label} beam={shownBeam} lines={shownLines} aim={hoverOn ? aim : null} click={aimOn} />
       </div>
       <pre className="sr-only" aria-label="Text on the C64 screen">{lines.join('\n')}</pre>
-      {keys && <p className="c64s-note c64s-keys">{keys.hint}{aimOn ? ' With Raster on, a click on a line of the picture runs on to that raster line, fast (a breakpoint stops it first).' : ''}</p>}
+      {keys && <p className="c64s-note c64s-keys">{keys.hint}{aimOn ? ' With Raster on, a click on a line of the picture runs on to that raster line, fast (a breakpoint stops it first).' : ''}{shownLines ? ' The bars at its left edge are the cycles the VIC takes of each line (red: a bad line, cyan: sprites); point at a line for its numbers.' : ''}</p>}
       {!screen ? <p className="c64s-note">Nothing printed yet. In JavaScript: <code>screen.print("HELLO")</code>; in assembler: <code>lda #'H'</code> <code>jsr $ffd2</code>, or a screen code into <code>$0400</code> and its colour into <code>$d800</code>, as on a C64.{font.state === 'none' ? ' The letters are Mimir\'s own: VICE\'s character ROM was not found (Settings → Toolchain → VICE).' : ''}</p>
         : other ? <p className="c64s-note">Printed on {screen.cols}×{screen.rows}{screen.c64 ? ' (the whole C64\'s screen)' : ''}: shown from its top left. The next run gets {sizeText}.</p>
         : font.state === 'none' && !screen.font ? <p className="c64s-note">The letters are Mimir's own, without the graphics: VICE's character ROM was not found (Settings → Toolchain → VICE).</p> : null}
@@ -461,7 +518,7 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
             <button ref={bigClose} className="icon-btn" aria-label="Close the large screen" title="Put the screen back beside the code (Esc)" onClick={closeLarge}><Icon name="x" size={14} /></button>
           </div>
           <div className="c64s-large-body" ref={setBigBody} onClick={closeLarge}>
-            {bigRoom.w > 0 && <Picture base={base} cursor={cursor} scale={fitScale(bigRoom.w, bigRoom.h, pw, ph, bigRoom.dpr)} dpr={bigRoom.dpr} label={`${label}, large`} beam={shownBeam} />}
+            {bigRoom.w > 0 && <Picture base={base} cursor={cursor} scale={fitScale(bigRoom.w, bigRoom.h, pw, ph, bigRoom.dpr)} dpr={bigRoom.dpr} label={`${label}, large`} beam={shownBeam} lines={shownLines} />}
           </div>
         </div>,
         document.body,

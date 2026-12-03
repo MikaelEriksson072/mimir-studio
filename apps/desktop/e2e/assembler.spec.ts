@@ -378,7 +378,7 @@ test('the Assembler in the whole C64: RUN typed at READY, stopped at the program
     await expect(aim).toBeVisible();
     const n = Number(/line (\d+)/.exec((await aim.getAttribute('aria-label'))!)![1]);
     expect(Math.abs(n - l)).toBeLessThanOrEqual(1);
-    await expect(aim).toHaveAttribute('aria-label', `Click: run to raster line ${n} · $D012 $${hx(n)}, $D011 bit 7 ${n >> 8}`);
+    expect(await aim.getAttribute('aria-label')).toContain(`Click: run to raster line ${n} · $D012 $${hx(n)}, $D011 bit 7 ${n >> 8} · `);
     await page.mouse.click(...onLine(l));
     return n;
   };
@@ -394,6 +394,18 @@ test('the Assembler in the whole C64: RUN typed at READY, stopped at the program
   expect(hit >> 8).toBe(1);
   await expect(screen).toContainText(`Stopped on raster line ${hit}, cycle`);
   await expect(beam).toHaveAttribute('aria-label', beamOn(hit));
+  // what the VIC takes of each line: the KERNAL's screen has 25 bad lines (51, 59 … 243), BA low in cycles 11-53 of
+  // each; the line under the pointer says its numbers (one pixel at a time to a bad line: a line can be under a pixel)
+  await expect(screen.getByRole('group', { name: /^Cycles the VIC took, line by line/ })).toHaveAttribute('aria-label', /: 25 bad lines, sprite fetches on 0 lines, the CPU waited [\d,]+ cycles in the frame$/);
+  await expect(screen).toContainText('The bars at its left edge are the cycles the VIC takes of each line (red: a bad line, cyan: sprites)');
+  let badLine = '';
+  for (let dy = -2; dy <= 3 && !badLine; dy++) {
+    await page.mouse.move(onLine(99)[0], onLine(99)[1] + dy);
+    const label = (await aim.getAttribute('aria-label'))!, n = Number(/line (\d+)/.exec(label)![1]);
+    if ((n - 51) % 8 === 0) badLine = label;
+    else expect(label).toContain(' · the VIC took no cycles: the CPU had all 63');
+  }
+  expect(badLine).toMatch(/ · bad line: BA low in cycles 11–53, 43 cycles · the CPU waited \d+ of 63$/);
   await page.mouse.move(0, 0);
 
   // Continue: it waits for a key in the C64's own time; a breakpoint on the store, a key typed on the screen

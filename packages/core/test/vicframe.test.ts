@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { AsmC64, C64Pace, c64Speed, c64SpeedText, C64_SPEEDS, C64_TURBO, FRAME_CYCLES, PAL_CLOCK } from '../src/asm-c64';
 import { findC64Roms } from '../src/node';
 import { beamPixel, vicFrame, VIC_BANK, VIC_SCREEN, type VicWrite } from '../src/c64/vicscreen';
+import { baCycles, badCycles, baRuns } from '../src/c64/vic-lines';
 import type { AsmC64Options } from '../src/asm-c64';
 import { readPng } from './helpers/png';
 
@@ -86,6 +87,46 @@ describe.skipIf(!roms)('a running C64\'s screen against VICE', () => {
     m.runFor(FRAME_CYCLES, null);
     expect(m.cpu.pc).toBe(0x081e);
     expect(m.beam()).toMatchObject({ compare: 0x120, irq: true });
+  });
+
+  it('says what the VIC takes of each raster line: bad lines, sprite fetches, the cycles the CPU waited', () => {
+    const run = (prg: Uint8Array, frames: number) => {
+      const c = { ok: true, entry: 0x080e, entryFrom: 'basic', asm: { prg, written: new Uint8Array(0x10000) }, check: { names: new Map(), lines: [] } };
+      const m = new AsmC64(c as unknown as ConstructorParameters<typeof AsmC64>[0], { roms: roms! } as AsmC64Options);
+      m.runFor(frames * FRAME_CYCLES, null);
+      return m;
+    };
+    const taking = (ls: ReturnType<AsmC64['vicLines']>) => ls.flatMap((u, L) => (u && (u.lo || u.hi) ? [L] : []));
+    // 10 SYS2062: jmp * under the KERNAL's screen: 25 bad lines (YSCROLL 3), BA low in cycles 11-53, the loop's reads
+    // held all 43
+    const loop = run(new Uint8Array([0x01, 0x08, 0x0b, 0x08, 0x0a, 0x00, 0x9e, 0x32, 0x30, 0x36, 0x32, 0x00, 0x00, 0x00, 0x00, 0x4c, 0x0e, 0x08]), 3);
+    const ready = loop.vicLines();
+    expect(ready).toHaveLength(312);
+    expect(ready.every(u => u && !u.before)).toBe(true);
+    expect(taking(ready)).toEqual(Array.from({ length: 25 }, (_, k) => 51 + 8 * k));
+    for (const L of taking(ready)) {
+      expect(ready[L]).toMatchObject({ bad: true, sprites: 0, waited: 43 });
+      expect(baRuns(ready[L]!)).toEqual([[11, 53]]);
+      expect([baCycles(ready[L]!), badCycles(ready[L]!)]).toEqual([43, 43]);
+    }
+    expect(ready[52]).toMatchObject({ lo: 0, hi: 0, bad: false, waited: 0 });
+    // FLI: a bad line on every line from 52 to 147 (YSCROLL 3's after it), its $d011 written in cycle 13 (BA low from
+    // the CPU's next cycle on)
+    const fli = run(fixture('fli.prg'), 60).vicLines();
+    for (let L = 53; L < 148; L++) { expect(fli[L]!.bad).toBe(true); expect(baRuns(fli[L]!)).toEqual([[15, 53]]); expect(fli[L]!.waited).toBe(39); }
+    // FLD: no bad line in lines 50-149; the sprite in the opened bottom border fetched on its 21 lines (sprite 0: BA
+    // low in cycles 54-58)
+    const fld = run(fixture('fld.prg'), 60).vicLines();
+    expect(taking(fld).filter(L => L >= 50 && L < 150)).toEqual([]);
+    const sprite = fld.flatMap((u, L) => (u?.sprites ? [L] : []));
+    expect(sprite).toEqual(Array.from({ length: 21 }, (_, k) => 252 + k));
+    for (const L of sprite) { expect(fld[L]).toMatchObject({ bad: false, sprites: 1 }); expect(baRuns(fld[L]!)).toEqual([[54, 58]]); }
+    // stopped: this frame's lines above the beam, the frame before's from its line on
+    loop.runUntil(loop.untilLine(120), 100_000);
+    const now = loop.vicLines(true);
+    expect(now.slice(0, 120).every(u => u && !u.before)).toBe(true);
+    expect(now.slice(120).every(u => u && u.before)).toBe(true);
+    expect(taking(now)).toEqual(taking(ready));
   });
 
   it('shows the picture as the beam draws it: this frame down to the beam, the frame before after it', () => {
