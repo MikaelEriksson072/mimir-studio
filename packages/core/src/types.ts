@@ -1120,13 +1120,15 @@ export interface SpaceInfo {
   entry: Addr | null;
 }
 
-export type LoaderId = 'spindle' | 'krill' | 'bitfire' | 'sparkle' | 'boozeloader' | 'pirateslayer' | 'interplay' | 'chessmaster' | 'kwiksector' | 'sublogic' | 'escapeloader' | 'speedrumbler' | 'gma' | 'magneticscrolls' | 'livesay' | 'infocom' | 'pickell' | 'magicbytes' | 'datadup' |'paraprotect' | 'diskspeed' | 'usgold-protection' | 'oceandisk' | 'softwareturbo' | 'covert' | 'dloc' | 'turbodisk' | 'mindscape' | 'ssi' | 'kwikload' | 'ar-fastload' | 'ar-warp' | 'ar-tape' | 'ar-turbotape' | 'novaload' | 'freeload' | 'usgold' | 'megasave' | 'melbourne' | 'cyberload' | 'interceptor' | 'microload' | 'mastertronic' | 'burner' | 'ocean' | 'firebird' | 'tapetool' | 'ss-turbo' | 'ss-copier' | 'freezer-split' | 'fastloader' | 'tape' | 'kernal';
+export type LoaderId = 'spindle' | 'krill' | 'bitfire' | 'sparkle' | 'boozeloader' | 'pirateslayer' | 'interplay' | 'chessmaster' | 'kwiksector' | 'sublogic' | 'escapeloader' | 'speedrumbler' | 'gma' | 'magneticscrolls' | 'livesay' | 'infocom' | 'pickell' | 'magicbytes' | 'datadup' | 'westwood' | 'paraprotect' | 'diskspeed' | 'usgold-protection' | 'oceandisk' | 'softwareturbo' | 'covert' | 'dloc' | 'turbodisk' | 'mindscape' | 'ssi' | 'kwikload' | 'ar-fastload' | 'ar-warp' | 'ar-tape' | 'ar-turbotape' | 'novaload' | 'freeload' | 'usgold' | 'megasave' | 'melbourne' | 'cyberload' | 'interceptor' | 'microload' | 'mastertronic' | 'burner' | 'ocean' | 'firebird' | 'tapetool' | 'ss-turbo' | 'ss-copier' | 'freezer-split' | 'fastloader' | 'tape' | 'kernal';
 /** part of a loader: the code on the C64 that receives the data (resident), the code that runs in the drive, the drive
  *  commands that upload and start it, the code that sends them, a tape loader's code, a KERNAL LOAD call, or its name */
 export interface LoaderPart {
   start: Addr; end: Addr; role: 'resident' | 'drivecode' | 'command' | 'install' | 'tape' | 'kernal' | 'text'; what: string;
   /** in a snapshot's zero page or stack, which the project does not open (only the snapshot holds it) */
   outside?: boolean;
+  /** not one with the part of the same kind that ends where it starts (drive code for another address) */
+  apart?: boolean;
 }
 export interface LoaderFinding {
   id: LoaderId; name: string;

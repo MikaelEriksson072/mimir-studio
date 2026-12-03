@@ -43,6 +43,9 @@ interface Sign {
   /** a weak part that keeps its text when the loader's own code is found inside it (drive code that other loaders have
    *  builds of, whose text says where it runs) */
   keep?: boolean;
+  /** the part is not one with the part of the same kind that ends where it starts (a second piece of drive code, for
+   *  another address, kept right after the first) */
+  apart?: boolean;
 }
 interface Known {
   id: LoaderId; name: string; how: string; signs: Sign[];
@@ -402,6 +405,40 @@ const KNOWN: Known[] = [
       { pat: pat('04 01 14 01 60 04 15 10 0C 09 03 01 14 09 0F 0E 60 04 09 13 0B 60 10 12 0F 14 05 03'), role: 'text', what: 'its name, DATA DUPLICATION DISK PROTECTION …, EOR $40 as the file keeps it', weak: true },
       { pat: pat('A9 01 8D 05 DD A9 81 8D 0D DD A9 11 8D 0E DD 80 40 A2 FE 9A'), role: 'install', what: 'starts a CIA 2 timer NMI with the NMI vector at an RTI: RESTORE is dead', weak: true },
       { pat: pat('4D 2D 52 B7 05'), role: 'command', what: "drive command M-R $05b7: the check's result", weak: true },
+    ],
+  },
+  {
+    // Westwood Associates' loader in SSI's Hillsfar (1989): read from the file WESTWOOD, which the boot BY loads to
+    // $5000, and from the game's program CG0, which has the same routines. Its drive code is started by the DOS's
+    // user commands (U3 jumps to $0500, U4 to $0503), so there is no M-E, and each pair of bits is a handshake on ATN
+    // The same code is in BattleTech: The Crescent Hawk's Inception (files WESTWOOD, BOOT, CREATE, VERIFY) and Mars
+    // Saga (LOADER, WA); Questron II (MAIN.OBJ, FRONT) has an earlier build with one piece of drive code, started
+    // with U3 too, whose turns have no second handshake: it shares the split of a byte and the joining of the readings
+    id: 'westwood', name: "Westwood's disk loader (Questron II, BattleTech, Mars Saga, Hillsfar)",
+    how: "Westwood Associates' loader of 1988-89, in the games it wrote for other publishers: BattleTech: The Crescent Hawk's Inception, Mars Saga and Hillsfar (whose boot loads a file named WESTWOOD; the game's program has the same routines), and an earlier build with one piece of drive code in Questron II. What follows is Hillsfar's build. It sends two pieces of drive code with M-W commands of 32 bytes through LISTEN and CIOUT: seven to $0500 and five to $0400. No M-E starts them: the DOS's user commands do, as U3 jumps to $0500 and U4 to $0503, where the code has a jump table (U6, $0509, ends it). For a file by its name the C64 writes the 16 name bytes to $0407 with M-W and sends U4: the drive code reads the directory from 18/1 on, leaves the file's first track and sector in $0300/$0301 and answers on the bus (CLK and DATA pulled: found; CLK alone: no such file). A chain can also be asked for by its track and sector, which the C64 then writes to $0300 and $0301 with two M-W commands of one byte. U3 sends the chain: each sector is read by the DOS as a job ($80, three tries, the header's ID taken after a wrong one) and all its 256 bytes are sent, the link first (of the last sector only as far as its last byte; a track of $ff is an error, with its number as the sector). A byte goes in four turns of two bits on CLK and DATA, and each turn is a handshake on ATN: the C64 pulls ATN, the drive lets the lines go, the C64 lets ATN go, the drive puts the two bits out, the C64 reads $dd00 after a short wait and pulls ATN again, and the drive pulls both lines until ATN is let go. The C64 turns the sprites off for a load and stores the bytes where its caller points ($fb/$fc), with or without the file's load address. After the chain the drive code runs the DOS's own start-up of its buffer and channel tables ($eb4b-$ebc1, copied to $0300) and goes back to the idle loop ($ebe7); it stays in the drive for the next file",
+    signs: [
+      // the pieces of drive code from their starts, first, so that each is one part with where it runs: a lead for each
+      // build (Hillsfar's, which Mars Saga and BattleTech's BOOT have too; BattleTech's WESTWOOD; its CREATE and VERIFY;
+      // Questron II's MAIN.OBJ; its FRONT), the code for $0500 and then the code for $0400, which lies right after it
+      { pat: pat('18 90 09 4C 00 04 4C 04 04 18 90 46 78 A9 00 85 85 20 18 C1 AD 00 03 D0 04 A9 07 D0'), role: 'drivecode', what: "code for the 1541 at $0500, where the DOS's U3 starts it (a jump table: U4 and U5 go on to $0400, U6 ends), as BattleTech's WESTWOOD has it: it reads the sector whose track and sector are in $0300/$0301 as a job (five tries), sends its bytes two bits a turn with a handshake on ATN, follows the link and returns to the DOS after the chain", span: [0, 0xb3] },
+      { pat: pat('18 90 0C 4C 00 04 4C 00 04 18 90 4D 18 90 3E 78 A9 00 85 85 20 18 C1 AD 00 03 D0 04 A9 07 D0'), role: 'drivecode', what: "code for the 1541 at $0500, where the DOS's U3 starts it (a jump table of five: U4 and U5 go on to $0400, which writes a sector), as BattleTech's CREATE and VERIFY have it: it reads the sector whose track and sector are in $0300/$0301 as a job, sends its 256 bytes two bits a turn with a handshake on ATN, then runs the DOS's start-up of its tables and goes back to the idle loop", span: [0, 0xbf] },
+      { pat: pat('78 A9 00 85 85 AD 00 1C 09 08 8D 00 1C A9 .. 8D 00 03 A9 .. 8D 01 03 AD 01 03 85 07'), role: 'drivecode', what: "code for the 1541 at $0500, where the DOS's U3 starts it, as Questron II's MAIN.OBJ has it (the C64 sends it anew for each chain, with the track and sector written into it): it turns the LED on, reads each sector as a job, sends its bytes two bits a turn, each after ATN, and follows the link", span: [0, 0xa7] },
+      { pat: pat('78 A9 00 85 85 F0 01 00 20 18 C1 A9 00 F0 09 AD 00 03 D0 0E A9 07 D0'), role: 'drivecode', what: "code for the 1541 at $0500, where the DOS's U3 starts it, as Questron II's FRONT has it (the track and sector are in the code, or in $0300/$0301 when the C64 has set its flag): it reads each sector as a job, sends its bytes two bits a turn, each after ATN, and follows the link", span: [0, 0xc7] },
+      { pat: pat('18 90 09 4C 00 04 4C 04 04 18 90 4A 78 A9 00 85 85 20 18 C1 AD 00 03 D0 04 A9 07 D0'), role: 'drivecode', what: "code for the 1541 at $0500, where the DOS's U3 starts it (a jump table: U4 and U5 go on to $0400, U6 ends): it reads the sector whose track and sector are in $0300/$0301 as a job, sends its bytes two bits a turn with a handshake on ATN, follows the link and, after the chain, runs the DOS's start-up of its tables and goes back to the idle loop", span: [0, 0xcb] },
+      { pat: pat('78 18 90 14 18 90 66 .. .. .. .. .. .. .. .. .. .. .. .. .. .. .. .. .. A9 10 8D 00 18 A9 12 8D 00 03 A9 01 8D 01 03'), role: 'drivecode', what: "code for the 1541 at $0400, where the DOS's U4 starts it through $0503 (the file's name is at $0407): it reads the directory from 18/1 on, looks for the name and leaves the file's first track and sector in $0300/$0301; CLK and DATA pulled say the file is there, CLK alone that it is not", span: [0, 0x9d], apart: true },
+      { pat: pat('78 18 90 14 18 90 64 .. .. .. .. .. .. .. .. .. .. .. .. .. .. .. .. .. A9 10 8D 00 18 A9 12 8D 00 03 A9 01 8D 01 03'), role: 'drivecode', what: "code for the 1541 at $0400, where the DOS's U4 starts it through $0503 (the file's name is at $0407), as BattleTech's WESTWOOD has it: it reads the directory from 18/1 on, looks for the name and leaves the file's first track and sector in $0300/$0301; CLK and DATA pulled say the file is there, CLK alone that it is not", span: [0, 0xa0], apart: true },
+      { pat: pat('78 AD FE 04 F0 20 85 06 AD FF 04 85 07 20 18 C1 A2 03 A9 90 85 00 58 A5 00 30 FC'), role: 'drivecode', what: "code for the 1541 at $0400, where the DOS's U4 or U5 starts it through the jump table, as BattleTech's CREATE and VERIFY have it: it writes the buffer at $0300 to the track and sector in $04fe/$04ff as a job ($90, three tries) and ends through $0509", span: [0, 0x29], apart: true },
+      { pat: pat('A2 03 2C 00 18 10 FB A9 10 8D 00 18 BD .. .. 29 0F 2C 00 18 30 FB 8D 00 18 2C 00 18 10 FB A9 0F 8D 00 18 2C 00 18 30 FB CA 10 D7'), role: 'drivecode', what: 'code for the 1541: it sends a byte in four turns: waits for ATN, lets the lines go, waits for ATN to go, puts two bits on CLK and DATA, waits for ATN again and pulls both lines' },
+      { pat: pat('AA 4A 4A 4A 8D .. .. 4A 8D .. .. 8A 8D .. .. 0A 8D .. .. A2 03 2C 00 18'), role: 'drivecode', what: 'code for the 1541: it splits a byte into the four pairs of bits it sends (the byte shifted right three and four times, as it is, and shifted left)' },
+      { pat: pat('A2 76 BD 4B EB 9D 00 03 CA 10 F7 A9 60 8D 77 03 20 00 03 4C E7 EB'), role: 'drivecode', what: "code for the 1541, its end: it copies the DOS's start-up of its buffer and channel tables ($eb4b-$ebc1) to $0300, puts an RTS after it, runs it and jumps to the DOS's idle loop ($ebe7)" },
+      { pat: pat('BD 07 04 D0 0D E0 10 F0 12 B9 05 03 C9 A0 D0 .. F0 09 D9 05 03 D0 .. C8 E8 D0 E5'), role: 'drivecode', what: 'code for the 1541: it compares the name at $0407 (ended by a 0, or 16 bytes) with a directory entry, which may only have padding ($a0) after it' },
+      { pat: pat('A9 .. 8D 00 DD AD 00 DD 10 FB A9 .. 8D 00 DD A9 01 38 E9 01 10 FC AD 00 DD 9D .. .. AD .. .. 8D 00 DD AD 00 DD 30 FB AD .. .. 8D 00 DD CA 10 D0'), role: 'resident', what: 'receives a byte in four turns: pulls ATN, waits for the drive to let DATA go, lets ATN go, reads CLK and DATA from $dd00 after a short wait, pulls ATN again and waits for the drive to pull DATA' },
+      { pat: pat('AD .. .. 0A 90 02 09 20 29 A0 8D .. .. AD .. .. 10 02 09 10 29 50 0D .. .. 8D'), role: 'resident', what: 'puts the four readings of $dd00 together to a byte (asl / bcc / ora #$20 / and #$a0, then bpl / ora #$10 / and #$50 … eor #$ff)' },
+      { pat: pat('18 69 33 8D .. .. 20 .. .. A9 55 20 A8 FF A9 33 20 A8 FF'), role: 'install', what: "starts the drive code with one of the DOS's user commands, U and the digit 3 + A: U3 (jmp $0500) sends a chain, U4 (jmp $0503) looks for a file" },
+      { pat: pat('A9 .. 85 FB A9 .. 85 FC A0 00 A2 05 A9 .. 20 .. .. A9 .. 85 FB A9 .. 85 FC A0 00 A2 04 A9 .. 20 .. .. 60'), role: 'install', what: 'sends the two pieces of drive code with M-W commands of 32 bytes: first those to $0500 (seven in Hillsfar), then those to $0400 (five)' },
+      { pat: pat('A9 11 8D .. .. A2 04 A0 07 20'), role: 'install', what: "loads a file by its name: M-W of the 16 name bytes to $0407, U4 to have the drive look for it, then U3 to have its chain sent", weak: true },
+      { pat: pat('AD 00 DD 29 C0 F0 06 C9 80 F0 05 D0 F3'), role: 'resident', what: "waits for the drive's answer to a name: CLK and DATA pulled when the file is there, CLK alone when it is not", weak: true },
+      { pat: pat('4D 2D 57 00 05 20'), role: 'command', what: 'drive command M-W $0500 with 32 bytes: the loader changes its address and length as it sends', weak: true },
     ],
   },
   {
@@ -934,6 +971,7 @@ export function findLoaders(ctx: Ctx, blocks: Block[], copies: readonly RelocCop
         // a routine found by what others have too is named by what is its own
         if (there) { if (!s.weak && weak.has(there)) { if (!kept.has(there)) there.what = s.what; weak.delete(there); } continue; }
         const part: LoaderPart = { start, end, role: s.role, what: s.what };
+        if (s.apart) part.apart = true;
         parts.push(part);
         if (s.weak) { weak.add(part); if (s.keep) kept.add(part); }
       }
@@ -1121,7 +1159,7 @@ function merged(parts: LoaderPart[]): LoaderPart[] {
   for (const p of [...parts].sort((x, y) => x.start - y.start || y.end - x.end)) {
     const gap = p.role === 'resident' ? 32 : p.role === 'command' || p.role === 'text' || p.role === 'kernal' ? -1 : 0;
     const q = [...out].reverse().find(x => x.role === p.role && !x.outside === !p.outside);
-    if (q && p.start <= q.end + gap) { q.end = Math.max(q.end, p.end); continue; }
+    if (q && p.start <= q.end + gap && !(p.apart && p.start >= q.end)) { q.end = Math.max(q.end, p.end); continue; }
     out.push({ ...p });
   }
   return out;

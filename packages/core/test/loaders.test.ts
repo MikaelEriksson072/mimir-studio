@@ -10,7 +10,7 @@
  * (KWIKBASROT.O, Chessmaster's pages from track 19) and SubLogic's disk routines (Flight Simulator II's boot file and
  * its pages from track 1) by the bytes of their own code, and so the loaders and protections of single titles (the
  * escape-byte file loader, The Speed Rumbler's, GMA's, Magnetic Scrolls', Livesay's, Infocom's first interpreter,
- * K. Pickell's, Vampire's Empire's and Data Duplication's protections); other disk loaders by drive
+ * K. Pickell's, Vampire's Empire's and Data Duplication's protections, Westwood's loader in Hillsfar); other disk loaders by drive
  * code, drive commands and a receive loop; tape and KERNAL loading; and the marks in the source. The programs below are
  * those loops (illegal opcodes as .byte), with a BASIC start that reaches them where the loader is called. */
 import { describe, expect, it } from 'vitest';
@@ -1600,6 +1600,13 @@ const SINGLES: { id: string; name: RegExp; how: RegExp; own: string[]; shared: s
     own: ['AF FF 01 A2 FF 87 02 AF 00 01 A2 FF 87 03 E8 80 2C 80 2C BD .. .. 45 02 80 2C 9D .. .. 80 2C BD .. .. 80 2C 45 03', '50 FE B8 AD 01 1C C9 AC F0 1F C9 56 F0 1B C9 2B F0 17 C9 95 F0 13 C9 CA F0 0F C9 65 F0 0B C9 B2 F0 07 C9 59 F0 03 A9 FF 60 A9 00 60'],
     shared: ['A9 01 8D 05 DD A9 81 8D 0D DD A9 11 8D 0E DD 80 40 A2 FE 9A', '4D 2D 52 B7 05'],
   },
+  {
+    // Hillsfar's WESTWOOD (BattleTech and Mars Saga have the same code): the receive of a byte in four turns on ATN,
+    // the drive's send and the start with U3 / U4
+    id: 'westwood', name: /^Westwood's disk loader \(Questron II, BattleTech, Mars Saga, Hillsfar\)/, how: /^Westwood Associates' loader of 1988-89/,
+    own: ['A9 .. 8D 00 DD AD 00 DD 10 FB A9 .. 8D 00 DD A9 01 38 E9 01 10 FC AD 00 DD 9D .. .. AD .. .. 8D 00 DD AD 00 DD 30 FB AD .. .. 8D 00 DD CA 10 D0', 'A2 03 2C 00 18 10 FB A9 10 8D 00 18 BD .. .. 29 0F 2C 00 18 30 FB 8D 00 18 2C 00 18 10 FB A9 0F 8D 00 18 2C 00 18 30 FB CA 10 D7', '18 69 33 8D .. .. 20 .. .. A9 55 20 A8 FF A9 33 20 A8 FF'],
+    shared: ['AD 00 DD 29 C0 F0 06 C9 80 F0 05 D0 F3', 'A9 11 8D .. .. A2 04 A0 07 20'],
+  },
 ];
 
 describe('the loaders and protections of single titles', () => {
@@ -1627,6 +1634,43 @@ describe('the loaders and protections of single titles', () => {
     expect(l.parts[0]).toMatchObject({ role: 'drivecode', start: 0x2000 });
     expect(l.parts[0].end).toBeGreaterThanOrEqual(0x2000 + 0x1a6 - 1);
     expect(l.parts[0].what).toMatch(/^code for the 1541 at \$0500, where M-E starts it/);
+  });
+
+  it("Westwood's two pieces of drive code are a part each, with the address a user command starts them at", () => {
+    const at500 = '18 90 09 4C 00 04 4C 04 04 18 90 4A 78 A9 00 85 85 20 18 C1 AD 00 03 D0 04 A9 07 D0';
+    const at400 = fill('78 18 90 14 18 90 66 .. .. .. .. .. .. .. .. .. .. .. .. .. .. .. .. .. A9 10 8D 00 18 A9 12 8D 00 03 A9 01 8D 01 03');
+    // as the file keeps them: the code for $0500 ($cb bytes) and, right after it, the code for $0400 ($9d bytes)
+    const pad = (h: string, n: number) => h + ' EA'.repeat(n - h.split(' ').length);
+    const l = loaders(withData(pad(at500, 0xcb) + ' ' + pad(at400, 0x9d))).find(x => x.id === 'westwood')!;
+    expect(l).toMatchObject({ sure: 'match' });
+    expect(l.parts).toHaveLength(2);
+    expect(l.parts[0]).toMatchObject({ role: 'drivecode', start: 0x2000, end: 0x2000 + 0xcb });
+    expect(l.parts[0].what).toMatch(/^code for the 1541 at \$0500, where the DOS's U3 starts it/);
+    expect(l.parts[1]).toMatchObject({ role: 'drivecode', start: 0x2000 + 0xcb });
+    expect(l.parts[1].what).toMatch(/^code for the 1541 at \$0400, where the DOS's U4 starts it/);
+  });
+
+  it("the other builds of Westwood's drive code are known from their starts, each with its length and address", () => {
+    // [the code for $0500, its length, who has it, the code for $0400 after it and its length]
+    const builds: [string, number, RegExp, string?, number?][] = [
+      ['18 90 09 4C 00 04 4C 04 04 18 90 46 78 A9 00 85 85 20 18 C1 AD 00 03 D0 04 A9 07 D0', 0xb3, /as BattleTech's WESTWOOD has it/, '78 18 90 14 18 90 64 .. .. .. .. .. .. .. .. .. .. .. .. .. .. .. .. .. A9 10 8D 00 18 A9 12 8D 00 03 A9 01 8D 01 03', 0xa0],
+      ['18 90 0C 4C 00 04 4C 00 04 18 90 4D 18 90 3E 78 A9 00 85 85 20 18 C1 AD 00 03 D0 04 A9 07 D0', 0xbf, /as BattleTech's CREATE and VERIFY have it/, '78 AD FE 04 F0 20 85 06 AD FF 04 85 07 20 18 C1 A2 03 A9 90 85 00 58 A5 00 30 FC', 0x29],
+      ['78 A9 00 85 85 AD 00 1C 09 08 8D 00 1C A9 .. 8D 00 03 A9 .. 8D 01 03 AD 01 03 85 07', 0xa7, /as Questron II's MAIN\.OBJ has it/],
+      ['78 A9 00 85 85 F0 01 00 20 18 C1 A9 00 F0 09 AD 00 03 D0 0E A9 07 D0', 0xc7, /as Questron II's FRONT has it/],
+    ];
+    const pad = (h: string, n: number) => fill(h) + ' EA'.repeat(n - h.split(' ').length);
+    for (const [at500, n500, who, at400, n400] of builds) {
+      const l = loaders(withData(pad(at500, n500) + (at400 ? ' ' + pad(at400, n400!) : '') + ' 00 00')).find(x => x.id === 'westwood')!;
+      expect(l).toMatchObject({ sure: 'match' });
+      expect(l.parts).toHaveLength(at400 ? 2 : 1);
+      expect(l.parts[0]).toMatchObject({ role: 'drivecode', start: 0x2000, end: 0x2000 + n500 });
+      expect(l.parts[0].what).toMatch(/^code for the 1541 at \$0500, where the DOS's U3 starts it/);
+      expect(l.parts[0].what).toMatch(who);
+      if (at400) {
+        expect(l.parts[1]).toMatchObject({ role: 'drivecode', start: 0x2000 + n500, end: 0x2000 + n500 + n400! });
+        expect(l.parts[1].what).toMatch(/^code for the 1541 at \$0400, where the DOS's U4 /);
+      }
+    }
   });
 });
 
