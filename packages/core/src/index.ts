@@ -31,7 +31,7 @@ export {
 export { snapshotForC64Debugger, type DebuggerSnapshot, type DebuggerSnapshotOptions } from './c64/vsf-c64d';
 export { isVsf, openC64File, parseVsf, patchSnapshot, snapshotConfig, snapshotVicBank, SNAPSHOT_LOAD, SNAPSHOT_ZP_LOAD, type OpenedFile, type OpenOptions, type Snapshot, type SnapshotVic, type VsfModule } from './c64/vsf';
 export { baCycles, badCycles, baRuns, VicLineLog, type VicLineUse } from './c64/vic-lines';
-export { beamPixel, snapshotVicState, vicFrame, vicScreen, vicState, VIC_BANK, VIC_SCREEN, type RasterBeam, type VicMode, type VicScreen, type VicSprite, type VicState, type VicWrite, type VicCarry } from './c64/vicscreen';
+export { beamPixel, snapshotVicState, vicFrame, vicScreen, vicState, VIC_BANK, VIC_SCREEN, type RasterBeam, type VicWriteMark, type VicMode, type VicScreen, type VicSprite, type VicState, type VicWrite, type VicCarry } from './c64/vicscreen';
 export {
   bankFiles, bootBank, cartMode, cartModeName, cartridgeSource, chipAddress, chipFromPrg, chipName, chipTypeName, compareCrt, crtBanks, crtBase, crtMode, crtOffsetText, crtOutputName, crtSourceName, crtTypeName, CRT_TYPES, projectCartMode,
   cartImageLines, cartLineText, describeCrt, isCrt, makeCrt, openCartridge, parseCrt, rebuildCrt, repairCrt, type CartLine, type CartSourceOptions, type ChipFile, type Crt, type CrtChip,

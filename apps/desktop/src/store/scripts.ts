@@ -47,7 +47,7 @@ const SCREEN_KEY = 'kr.scriptScreen';
  *  bigger), the panel's width, the size extended mode last had (what a run gets), and whether a whole C64's picture
  *  shows its raster beam (`raster`: the Assembler's and the re-assembler's debugger's), and the speed a whole C64
  *  runs at when it goes on in its time (`speed`: a share of the C64's own, core's C64_SPEEDS; 0 is Turbo). */
-export interface ScreenPrefs { open: boolean; extended: boolean; zoom: number; mag: number; width: number; size: ScreenSize; raster: boolean; speed: number }
+export interface ScreenPrefs { open: boolean; extended: boolean; zoom: number; mag: number; width: number; size: ScreenSize; raster: boolean; speed: number; /** with Raster on: the program's writes to the VIC as dots */ writes: boolean }
 /** the sizes of a C64 pixel extended mode has: CSS pixels, made whole pixels of the display (ScriptScreen.tsx) */
 export const SCREEN_ZOOMS = [1, 2, 3, 4] as const;
 /** the zooms of the 40×25 screen besides Fit: a C64 pixel's size in CSS pixels, made whole pixels of the display */
@@ -55,7 +55,7 @@ export const SCREEN_MAGS = [1, 2, 3, 4, 5, 6, 8] as const;
 const readScreenPrefs = (): ScreenPrefs => {
   const v = store.get<Partial<ScreenPrefs> | null>(SCREEN_KEY, null) ?? {};
   const zoom = SCREEN_ZOOMS.includes(v.zoom as 1) ? v.zoom! : 1, mag = SCREEN_MAGS.includes(v.mag as 1) ? v.mag! : 0;
-  return { open: v.open === true, extended: v.extended === true, zoom, mag, width: Number.isFinite(v.width) ? Math.max(240, Math.min(2000, v.width!)) : 520, size: screenSize(v.size), raster: v.raster === true, speed: c64Speed(v.speed) };
+  return { open: v.open === true, extended: v.extended === true, zoom, mag, width: Number.isFinite(v.width) ? Math.max(240, Math.min(2000, v.width!)) : 520, size: screenSize(v.size), raster: v.raster === true, speed: c64Speed(v.speed), writes: v.writes !== false };
 };
 const GUIDE_KEY = 'kr.scriptGuide';
 /** The scripting guide beside a script's code (kept by the app): shown or not, and its width (the edge dragged). */

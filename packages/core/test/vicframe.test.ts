@@ -129,6 +129,41 @@ describe.skipIf(!roms)('a running C64\'s screen against VICE', () => {
     expect(taking(now)).toEqual(taking(ready));
   });
 
+  it('says where each write to the VIC was made in the frame, and by which instruction', () => {
+    const run = (name: string) => {
+      const c = { ok: true, entry: 0x080e, entryFrom: 'basic', asm: { prg: fixture(`${name}.prg`), written: new Uint8Array(0x10000) }, check: { names: new Map(), lines: [] } };
+      const m = new AsmC64(c as unknown as ConstructorParameters<typeof AsmC64>[0], { roms: roms! } as AsmC64Options);
+      m.runFor(60 * FRAME_CYCLES, null);
+      return m;
+    };
+    // FLD: $d011 early in each line, then $d021 and $d020 in a cycle that moves on from line to line
+    const fld = run('fld'), ws = fld.vicWrites();
+    expect(ws.every(w => w.line >= 0 && w.line < 312 && w.cycle >= 0 && w.cycle < 63 && !w.before)).toBe(true);
+    const on60 = ws.filter(w => w.line === 60);
+    expect(on60.map(w => [w.reg, w.ins])).toEqual([[0x11, 'sta $d011'], [0x21, 'sta $d021'], [0x20, 'sta $d020']]);
+    expect(on60[0].cycle).toBeLessThan(on60[1].cycle);
+    expect(on60[1].cycle).toBeLessThan(on60[2].cycle);
+    expect(ws.find(w => w.line === 61 && w.reg === 0x20)!.cycle).toBeGreaterThan(on60[2].cycle);
+    // (the instruction's address: the program's own code)
+    expect(on60.every(w => w.at >= 0x0801 && w.at < 0x2000)).toBe(true);
+    // the raster IRQ's registers marked too, not played back into the picture (which stays VICE's); a read-modify-
+    // write's two writes one mark: the value read written back, then the new one
+    const buffer = run('buffer').vicWrites();
+    expect(buffer.some(w => w.reg === 0x12 && w.ins === 'sta $d012')).toBe(true);
+    const ack = buffer.find(w => w.reg === 0x19)!;
+    expect(ack.ins).toBe('asl $d019');
+    expect(ack.first).toBeDefined();
+    expect(ack.value).toBe((ack.first! << 1) & 0xff);
+    expect(buffer.filter(w => w.reg === 0x19 && w.line === ack.line)).toHaveLength(1);
+    // stopped: this frame's writes above the beam, the frame before's from it on
+    fld.runUntil(fld.untilLine(100), 100_000);
+    const b = fld.beam(), now = fld.vicWrites(true), t = (w: { line: number; cycle: number }) => w.line * 63 + w.cycle;
+    expect(now.filter(w => !w.before).every(w => t(w) < t(b))).toBe(true);
+    expect(now.filter(w => w.before).every(w => t(w) >= t(b))).toBe(true);
+    expect(now.filter(w => w.line === 60).map(w => w.reg)).toEqual([0x11, 0x21, 0x20]);
+    expect(now.filter(w => w.line === 200 && w.before).map(w => w.reg)).toEqual(ws.filter(w => w.line === 200).map(w => w.reg));
+  });
+
   it('shows the picture as the beam draws it: this frame down to the beam, the frame before after it', () => {
     const prg = fixture('fld.prg');
     const c = { ok: true, entry: 0x080e, entryFrom: 'basic', asm: { prg, written: new Uint8Array(0x10000) }, check: { names: new Map(), lines: [] } };

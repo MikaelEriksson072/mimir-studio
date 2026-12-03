@@ -4842,6 +4842,20 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     strålens rad och den förra därifrån. Prövat mot fixturerna: KERNAL:s skärm 25 bad lines (51, 59 … 243, CPU:n väntar
     43 i en `jmp`-loop), FLI en bad line på varje rad från 52 (BA låg från cykel 15, efter `$D011` i cykel 13), FLD
     ingen på raderna 50–149, och spriten i den öppnade nedre ramen på sina 21 rader (cykel 54–58).
+  - **Registerskrivningar på bilden** (samma dag, användarens önskan): med *Raster* på har huvudet brytaren *Writes*
+    (på från början, sparad som `writes` med skärmens inställningar). Den lägger en prick över bilden för varje
+    skrivning programmet gjort till VIC:ens register i bildrutan, där strålen var när den gjordes: på skrivcykelns
+    första pixel, eftersom bilden visar skrivningen därifrån. Färgen säger vad den ändrar: gul `$D011`/`$D016`, grön
+    `$D018` och VIC:ens bank (`$DD00`), rosa färgerna, cyan spritarna, bärnstensgul rasteravbrottets `$D012`, `$D019`
+    och `$D01A`. En skrivning i en blank del som bilden inte visar är en ring vid kanten, och skrivningar från
+    bildrutan före (stillastående: efter strålen) är bleka. Pekaren på en prick visar t.ex. *$D020 = $00 · Border colour · line 225,
+    cycle 62 · sta $d020 at $0810 (main.asm line 4) · Click: show it in the code*. Ett klick på den visar
+    instruktionen i koden (Assemblern: källraden, re-assemblern: listningen) i stället för att köra till raden. En
+    read-modify-write (`inc`, `asl $d019`) är en prick med båda värdena. Gruppen runt prickarna räknar bildrutans
+    skrivningar per register. `AsmC64.vicWrites(now)` (`VicWriteMark`) tar skrivningarna som bilden spelas upp med,
+    nu med instruktionens adress och bytes, och `$D012`, `$D019` och `$D01A`, som bilden inte använder
+    (`markOnly`). Medan det kör gäller det den senast hela bildrutan, stillastående den här och den förras efter
+    strålen. Bilderna är fortfarande VICE:s pixel för pixel.
   - **Hastigheten** (2026-12-03, användarens önskan: långsammare än en C64, C64:ans sanna hastighet och turbo): valet
     *Speed* i skärmens huvud (`C64_SPEEDS`: 1 %, 5 %, 10 %, 25 %, 50 %, 100 %, 200 % och *Turbo*; 100 % från början,
     sparat med skärmens inställningar som `speed`, gemensamt för Assemblern och re-assemblerns debugger, 13.2c) säger

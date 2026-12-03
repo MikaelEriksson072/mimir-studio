@@ -581,6 +581,9 @@ test('the re-assembler\'s debugger goes on from a VICE snapshot: the whole C64 a
   await expect(screen).toContainText(`Stopped on raster line ${hit}, cycle`);
   // (what the VIC took of each line: the strip at the picture's left edge, and the line under the pointer says it)
   await expect(screen.getByRole('group', { name: /^Cycles the VIC took, line by line .*: \d+ bad lines?, sprite fetches on \d+ lines?, the CPU waited [\d,]+ cycles in the frame$/ })).toBeAttached();
+  // (the program's writes to the VIC as dots, Writes on with Raster)
+  await expect(screen.getByRole('switch', { name: 'Register writes' })).toBeChecked();
+  await expect(screen.getByRole('group', { name: /^Writes to the VIC in the frame .*: \d+/ })).toBeAttached();
   await expect(aim).toHaveAttribute('aria-label', / · (the VIC took no cycles: the CPU had all 63|.*BA low in cycles? [\d–, ]+, \d+ cycles? · the CPU waited \d+ of 63)( \(the frame before\))?$/);
   await bar.getByRole('button', { name: 'Stop' }).click();
   await expect(toast(page, /^Debugging stopped\. Stopped at \$/)).toBeVisible();

@@ -10,7 +10,7 @@
  * (AssemblerHome) makes a new Assembler project, or makes one of a folder of sources. */
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
-import { AsmC64, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, asmRoutineAt, asmTestLines, asmLoopAt, asmLoopLeft,runAsmTests, asmZeroPage, type ZpMap, asmLint, type AsmLint, ASM_TEMPLATES, asmTemplateText, type AsmTemplateId, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, C64Pace, C64_TURBO, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type RasterBeam, type VicLineUse, type Roms, type VicScreen } from '@mimir/core';
+import { AsmC64, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, asmRoutineAt, asmTestLines, asmLoopAt, asmLoopLeft,runAsmTests, asmZeroPage, type ZpMap, asmLint, type AsmLint, ASM_TEMPLATES, asmTemplateText, type AsmTemplateId, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, C64Pace, C64_TURBO, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type RasterBeam, type VicLineUse, type VicWriteMark, type Roms, type VicScreen } from '@mimir/core';
 import type { ScriptAssemblerData, ScriptAssemblerRequest, ScriptDebugRequest } from '@mimir/core';
 import { ASM_SOURCE, ASM_TEXT, asmAddrOf, asmDiskImage, asmImportInMain, asmArgLibdirs, asmDropPath, asmCallSite, asmEndText, asmLineAt, asmMacroAt, asmMacroAddrs, asmMachine, checkAsm, dataFiles, endedWell, h4, LANG_TITLE, mainFile, splitArgs, splitLabel, type Addr, type AsmCheck, type ScriptLang, type ScriptMachine } from '@mimir/core';
 import type { AsmChangeRequest, AsmEntry, AsmFolder, AsmStartInfo, BuildResult, GitVersion } from '../../shared/ipc';
@@ -1232,10 +1232,10 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
    *  runs in memory only without them */
   const roms = useRef<Roms | null | undefined>(undefined), toldNoRoms = useRef(false);
   /** the whole C64's picture shown, and a count that tells one from the next */
-  const [pic, setPic] = useState<{ p: VicScreen; n: number; beam: RasterBeam; lines: (VicLineUse | null)[] } | null>(null);
+  const [pic, setPic] = useState<{ p: VicScreen; n: number; beam: RasterBeam; lines: (VicLineUse | null)[]; writes: VicWriteMark[] } | null>(null);
   /** (stopped, `now`: this frame as far as the beam has got; running, the last frame drawn whole, or slower than the
    *  C64, `slow`: the picture as the beam draws it, the frame before after the beam) */
-  const showPic = (m: AsmC64, now: boolean, slow = false) => setPic(x => ({ p: slow ? m.pictureSoFar() : m.picture(now), n: (x?.n ?? 0) + 1, beam: m.beam(), lines: m.vicLines(now || slow) }));
+  const showPic = (m: AsmC64, now: boolean, slow = false) => setPic(x => ({ p: slow ? m.pictureSoFar() : m.picture(now), n: (x?.n ?? 0) + 1, beam: m.beam(), lines: m.vicLines(now || slow), writes: m.vicWrites(now || slow) }));
   /** the speed a run in the C64's time goes at, measured (null: none goes on) */
   const [rate, setRate] = useState<number | null>(null);
   /** an address's file and line, in words (a macro's code: the line of its body, the macro and the line that calls it) */
@@ -1401,7 +1401,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     const r = d.m.result();
     if (d.m instanceof AsmC64) {
       const text = asmC64Text(d.m, a => lineText(d.c, a));
-      setKept({ run: r, text, ok: !d.m.end, at: Date.now(), picture: d.m.picture(true), beam: d.m.beam(), lines: d.m.vicLines(true), raster: d.m.rasterTime(a => d.c.check.labels.get(a) ?? null), rasterOf: d.c });
+      setKept({ run: r, text, ok: !d.m.end, at: Date.now(), picture: d.m.picture(true), beam: d.m.beam(), lines: d.m.vicLines(true), writes: d.m.vicWrites(true), raster: d.m.rasterTime(a => d.c.check.labels.get(a) ?? null), rasterOf: d.c });
       return { text, ok: !d.m.end };
     }
     const ok = endedWell(r.end), text = asmEndText(r, a => lineText(d.c, a), a => !!d.c.asm.written[a]);
@@ -1421,6 +1421,10 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   };
   /** the raster time for its tab (spec 10.7): the run in the whole C64 as it goes (live while it runs), else the last
    *  one as it was stopped */
+  /** a write to the VIC on the C64 screen (spec 10.7): its instruction's place in the sources, and going there */
+  const writeLine = (a: Addr) => { const c = dbg?.m instanceof AsmC64 ? dbg.c : kept?.rasterOf; return c ? asmLineAt(c, a) : null; };
+  const writeWhere = (a: Addr) => { const l = writeLine(a); return l ? `${l.file} line ${l.line}` : null; };
+  const writeGo = (a: Addr) => { const l = writeLine(a); if (l && (paths.has(l.file) || l.file in outside || isOutsidePath(l.file))) openFile(l.file, { line: l.line || 1 }); };
   const rasterView = (): AsmRasterView | null => {
     const d = dbg?.m instanceof AsmC64 ? dbg : null;
     const c = d ? d.c : kept?.rasterOf, name = (a: Addr) => c?.check.labels.get(a) ?? null;
@@ -2708,7 +2712,9 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
               <div className="scr-screen-col" style={{ width: c64.width }}>
                 <ScriptScreenPanel screen={dbg ? (dbg.m instanceof AsmC64 ? dbg.m.text() : dbg.m.screen.state()) : kept?.run.screen ?? null} live={!!dbg} extended={c64.extended} zoom={c64.zoom} mag={c64.mag} size={c64.size}
                   picture={dbg ? (dbg.m instanceof AsmC64 ? pic?.p ?? null : null) : kept?.picture ?? null} frame={pic?.n ?? 0}
-                  beam={dbg ? (dbg.m instanceof AsmC64 ? pic?.beam ?? null : null) : kept?.beam ?? null} lines={dbg ? (dbg.m instanceof AsmC64 ? pic?.lines ?? null : null) : kept?.lines ?? null} raster={c64.raster} onRaster={v => setC64({ raster: v })} onRasterLine={dbg?.m instanceof AsmC64 && !dbgBusy ? runToLine : null}
+                  beam={dbg ? (dbg.m instanceof AsmC64 ? pic?.beam ?? null : null) : kept?.beam ?? null} lines={dbg ? (dbg.m instanceof AsmC64 ? pic?.lines ?? null : null) : kept?.lines ?? null}
+                  writes={dbg ? (dbg.m instanceof AsmC64 ? pic?.writes ?? null : null) : kept?.writes ?? null} writesOn={c64.writes} onWritesOn={v => setC64({ writes: v })} writeWhere={writeWhere} onWrite={writeGo}
+                  raster={c64.raster} onRaster={v => setC64({ raster: v })} onRasterLine={dbg?.m instanceof AsmC64 && !dbgBusy ? runToLine : null}
                   speed={c64.speed} onSpeed={(dbg ? dbg.m instanceof AsmC64 : machineKind === 'c64') ? v => setC64({ speed: v }) : undefined} rate={rate}
                   keys={dbg?.m instanceof AsmC64 ? { onKey: c64Keys, onBlur: c64Release, hint: dbgBusy ? 'Click the screen and type: the keys go to the C64\'s keyboard (Esc is RUN/STOP, Alt is C=, Tab is CTRL).' : `Stopped on raster line ${dbg.m.m.vic.line}, cycle ${dbg.m.m.vic.lineCycle}: the picture down to that line is this frame's, below it the VIC's registers as they are now. Continue (Ctrl+Enter) runs the C64; click the screen and type for its keyboard.` } : null}
                   onExtended={v => setC64({ extended: v })} onZoom={z => setC64({ zoom: z })} onMag={m => setC64({ mag: m })} onSize={sz => setC64({ size: sz })}

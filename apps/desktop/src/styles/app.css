@@ -1931,10 +1931,10 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .scr-screen-col { flex: none; display: flex; min-width: 0; max-width: 75%; }
 .scr-screen-col > .c64s { flex: 1; border-left: 0; }
 .c64s { flex: none; display: flex; flex-direction: column; min-width: 240px; min-height: 0; border-left: 1px solid var(--line); background: var(--bg); container: c64s / inline-size; }
-/* a narrow panel: its head keeps its buttons, leaving out Extended's word (Raster's only below 300px: a switch alone
-   there says too little), then the title, then the size */
-@container c64s (max-width: 430px) { .c64s-head .c64s-ext:not(.c64s-rast) .lbl { display: none; } }
-@container c64s (max-width: 300px) { .c64s-head .c64s-rast .lbl { display: none; } }
+/* a narrow panel: its head keeps its buttons, leaving out Extended's word (Raster's and Writes' only below 300px: a
+   switch alone there says too little), then the title, then the size */
+@container c64s (max-width: 430px) { .c64s-head .c64s-ext:not(.c64s-rast):not(.c64s-wrt) .lbl { display: none; } }
+@container c64s (max-width: 300px) { .c64s-head :is(.c64s-rast, .c64s-wrt) .lbl { display: none; } }
 @container c64s (max-width: 350px) { .c64s-head .c64s-title { display: none; } }
 @container c64s (max-width: 280px) { .c64s-head .c64s-size { display: none; } }
 /* (a head too narrow for its parts goes on on a second row, from the right: nothing of it is cut off) */
@@ -1991,6 +1991,18 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 /* the cycles the VIC takes of each line, as bars over the picture's left border (63 cycles across) */
 .c64s-cycles { position: absolute; left: 0; top: 0; pointer-events: none; }
 .c64s-pic .c64s-cycles canvas { width: 100%; height: 100%; image-rendering: pixelated; }
+/* the program's writes to the VIC, a dot each where the beam was; the one under the pointer ringed, its words beside it */
+.c64s-writes { position: absolute; left: 0; top: 0; z-index: 1; pointer-events: none; }
+.c64s-pic .c64s-writes canvas { width: 100%; height: 100%; }
+.c64s-body.on-write:not(.pan) { cursor: pointer; }
+.c64s-write { position: absolute; width: 0; height: 0; z-index: 3; pointer-events: none; }
+.c64s-write::before { content: ''; position: absolute; left: -8px; top: -8px; width: 16px; height: 16px; box-sizing: border-box; border: 2px solid var(--wr, #fff); border-radius: 50%; box-shadow: 0 0 0 1px #000, inset 0 0 0 1px #000; }
+.c64s-write-tag { position: absolute; width: max-content; max-width: min(380px, 80cqw); padding: 1px 5px; border-radius: 4px; border-left: 3px solid var(--wr, #fff); background: rgb(14 14 18 / 0.97); box-shadow: 0 1px 4px rgb(0 0 0 / 0.5); color: #fff; font: 10.5px/1.35 var(--font-code); }
+.c64s-write-tag > span { white-space: nowrap; }
+.c64s-write-tag.above { bottom: 11px; }
+.c64s-write-tag.below { top: 11px; }
+.c64s-write-tag.right { left: 6px; }
+.c64s-write-tag.left { right: 6px; }
 .c64s-raster-tag.right { right: 4px; }
 .c64s-raster-tag.left { left: 4px; }
 .c64s-note { flex: none; margin: 0; padding: 5px 8px; border-top: 1px solid var(--line); color: var(--fg-2); font-size: 11.5px; line-height: 1.45; }

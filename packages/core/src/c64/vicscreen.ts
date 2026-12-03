@@ -90,6 +90,23 @@ export const VIC_SCREEN = { width: 384, height: 272, firstLine: 16, firstX: -8 }
  *  the raster interrupt is enabled (bit 0 of $D01A). */
 export interface RasterBeam { line: number; cycle: number; compare?: number; irq?: boolean }
 
+/** A write to the VIC's registers (or to CIA 2's port A, the VIC's bank) in a frame, where the raster beam was as it
+ *  was made (AsmC64.vicWrites): the picture shows it from that line and cycle on. */
+export interface VicWriteMark {
+  line: number;
+  cycle: number;
+  /** the register: $00-$2e ($d000 + reg), or VIC_BANK for the bank ($dd00) */
+  reg: number;
+  value: number;
+  /** a read-modify-write's (INC, ASL …): the value it wrote back first, a cycle before `value` */
+  first?: number;
+  /** the instruction that wrote it: its address as the listing has it, and its text (`sta $d020`) */
+  at: number;
+  ins: string;
+  /** from the frame before: stopped, the writes after the raster beam are the frame before's */
+  before: boolean;
+}
+
 /** The beam's place in VIC_SCREEN's picture: the row its line is drawn in and the first pixel of its cycle (x = 8 ×
  *  cycle − 104, as vicFrame draws a cycle's eight pixels). Below 0 or past the picture's size it is in a blank the
  *  picture does not show: lines 0-15 above it and 288-311 below, cycles 0-11 left of it and 60-62 right. */
@@ -193,7 +210,16 @@ function spritePixels(st: VicState, line: number, vr: (a14: number) => number): 
 
 /** A write to the VIC during a frame: register `reg` ($00-$3f), or its bank (`reg` VIC_BANK, `value` 0-3), made in
  *  cycle `at` of the frame (raster line × 63 + the line's cycle, 0-62, as Sindri counts them) */
-export interface VicWrite { at: number; reg: number; value: number; /** the CPU's PC after the write (the next instruction's) */ pc?: number }
+export interface VicWrite {
+  at: number; reg: number; value: number;
+  /** the CPU's PC after the write (the next instruction's) */
+  pc?: number;
+  /** (AsmC64's marks of the writes, vicWrites) the instruction that wrote it: its address as the listing has it, and
+   *  its bytes (three, the first lowest) */
+  ins?: number; code?: number;
+  /** a write the picture does not take ($d012, $d019, $d01a): kept for the marks only, left out of vicFrame */
+  markOnly?: boolean;
+}
 /** VicWrite's `reg` for the VIC's bank (CIA 2's port A), and the bank's place in a frame's registers (vicFrame) */
 export const VIC_BANK = 0x40;
 /** what the VIC is in at the end of a frame, which the next starts with (vicFrame's `carry`): its border flip-flops (a

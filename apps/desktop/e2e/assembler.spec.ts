@@ -355,6 +355,29 @@ test('the Assembler in the whole C64: RUN typed at READY, stopped at the program
   const editor = page.locator('.scr-editor');
   await expect(editor.locator('.scr-pc-line')).toHaveCount(1);
   await expect(editor.locator('.line-numbers.active-line-number')).toHaveText('6');
+  // the program's writes to the VIC as dots where the beam was: the one write so far, the STA to $D020 just stepped
+  // over (its last cycle, the one before the beam's)
+  const writesSwitch = screen.getByRole('switch', { name: 'Register writes' });
+  await expect(writesSwitch).toBeChecked();
+  const dots = screen.getByRole('group', { name: /^Writes to the VIC in the frame/ });
+  await expect(dots).toHaveAttribute('aria-label', /: 1, \$D020 ×1$/);
+  const wrote = screen.getByRole('group', { name: /^VIC write\./ }), s = img!.width / 384;
+  for (let k = 1; k <= 4 && !(await wrote.count()); k++) {
+    // (k cycles before the beam: on the line before when the beam is at the start of its line)
+    const t = n * 63 + Number(cycle) - k, c = t % 63, x = Math.max(0, Math.min(383, 8 * c - 96)), y = Math.max(0, Math.min(271, Math.floor(t / 63) - 16));
+    await page.mouse.move(img!.x + (x + 0.5) * s, img!.y + (y + 0.5) * s);
+  }
+  await expect(wrote).toHaveAttribute('aria-label', /^VIC write\. \$D020 = \$00 · Border colour · line \d+, cycle \d+ · sta \$d020 at \$[0-9a-f]{4} \(main\.asm line 4\) · Click: show it in the code$/);
+  // (a click on it: its instruction in the code)
+  await page.mouse.down(); await page.mouse.up();
+  await expect(editor.locator('.line-numbers.active-line-number')).toHaveText('4');
+  await page.mouse.move(0, 0);
+  await expect(wrote).toHaveCount(0);
+  // (Writes off: no dots)
+  await writesSwitch.uncheck();
+  await expect(dots).toHaveCount(0);
+  await writesSwitch.check();
+  await expect(dots).toHaveCount(1);
   await shot(page, '9-c64-debug');
   // a step into the KERNAL's GETIN, where no line of the sources is: the JSR's line is marked, and the status says it
   await page.getByRole('button', { name: /^Step/ }).click();
