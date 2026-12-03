@@ -1500,6 +1500,12 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     if (!loop) { toast(`$${h4(pc)} is in no loop: no branch or JMP after it goes back to it or before it, before the code ends`, 'info'); return; }
     go(asmLoopLeft(loop, m.cpu.s), false, false);
   };
+  /** stopped in the whole C64: on, fast, to the first instruction on raster `line` (on it now: its next time round),
+   *  a click on the C64 screen's line with Raster on; a breakpoint stops it first */
+  const runToLine = (line: number) => {
+    const d = dbgRef.current; if (!d || !(d.m instanceof AsmC64) || busyRef.current) return;
+    go(d.m.untilLine(line), false, false);
+  };
   /** Continue: on to a breakpoint (the whole C64: in its own time, the screen live); not debugging, Debug and on */
   startDebugRef.current = go => startDebug(go);
   const contDbg = () => { const d = dbgRef.current; if (!d) void startDebug(true); else go(null, false, d.m instanceof AsmC64); };
@@ -2618,7 +2624,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
               <div className="scr-screen-col" style={{ width: c64.width }}>
                 <ScriptScreenPanel screen={dbg ? (dbg.m instanceof AsmC64 ? dbg.m.text() : dbg.m.screen.state()) : kept?.run.screen ?? null} live={!!dbg} extended={c64.extended} zoom={c64.zoom} mag={c64.mag} size={c64.size}
                   picture={dbg ? (dbg.m instanceof AsmC64 ? pic?.p ?? null : null) : kept?.picture ?? null} frame={pic?.n ?? 0}
-                  beam={dbg ? (dbg.m instanceof AsmC64 ? pic?.beam ?? null : null) : kept?.beam ?? null} raster={c64.raster} onRaster={v => setC64({ raster: v })}
+                  beam={dbg ? (dbg.m instanceof AsmC64 ? pic?.beam ?? null : null) : kept?.beam ?? null} raster={c64.raster} onRaster={v => setC64({ raster: v })} onRasterLine={dbg?.m instanceof AsmC64 && !dbgBusy ? runToLine : null}
                   keys={dbg?.m instanceof AsmC64 ? { onKey: c64Keys, onBlur: c64Release, hint: dbgBusy ? 'Click the screen and type: the keys go to the C64\'s keyboard (Esc is RUN/STOP, Alt is C=, Tab is CTRL).' : `Stopped on raster line ${dbg.m.m.vic.line}, cycle ${dbg.m.m.vic.lineCycle}: the picture down to that line is this frame's, below it the VIC's registers as they are now. Continue (Ctrl+Enter) runs the C64; click the screen and type for its keyboard.` } : null}
                   onExtended={v => setC64({ extended: v })} onZoom={z => setC64({ zoom: z })} onMag={m => setC64({ mag: m })} onSize={sz => setC64({ size: sz })}
                   onCopy={t => void navigator.clipboard.writeText(t).then(() => toast('Copied the screen\'s text', 'ok'))} onClose={() => setC64({ open: false })} />

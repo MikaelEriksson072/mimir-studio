@@ -7,7 +7,8 @@
  * script is debugged it shows the screen as the run has it now. A whole C64's picture (the Assembler's run, the
  * re-assembler's debugger) can show where the VIC's raster beam is now (Raster in its head): a line on the line $D012
  * reads, bit 7 of $D011 its ninth bit, the cycle it has got to marked on it; and a second line, the raster
- * interrupt's, on the line written to $D012 and bit 7 of $D011. */
+ * interrupt's, on the line written to $D012 and bit 7 of $D011. Debugging, a click on a line of it runs on to that
+ * raster line (the line under the pointer shown as it moves). */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { beamPixel, C64_BACKGROUND, C64_BORDER, C64_TEXT, h2, SCREEN_C64, screenRowText, screenSize, VIC_SCREEN, type RasterBeam, type ScreenSize, type ScriptScreen, type VicScreen } from '@mimir/core';
@@ -56,6 +57,9 @@ export interface ScriptScreenProps {
   beam?: RasterBeam | null;
   raster?: boolean;
   onRaster?: (on: boolean) => void;
+  /** debugging in the whole C64, stopped: with Raster on, a click on a line of the picture runs on to that raster line
+   *  (the line under the pointer shown as it moves). Null while it runs: a click is then the keyboard's focus only */
+  onRasterLine?: ((line: number) => void) | null;
 }
 
 /** the raster beam in words, in two parts: its line as $D012 and bit 7 of $D011 read it; its cycle, and where it is
@@ -162,8 +166,21 @@ export const screenLines = (s: ScriptScreen, cols = s.cols, rows = s.rows): stri
 /** where the cursor is and its character as it blinks (8×8) */
 type CursorPic = { col: number; row: number; glyph: HTMLCanvasElement };
 
+/** where a click on the picture runs to (Raster on, debugging): the raster line under the pointer, dashed in the accent
+ *  colour, its words on the side away from the pointer (`x`: the pointer's pixel) */
+type RasterAim = { line: number; x: number };
+function AimLine({ aim, scale, pw }: { aim: RasterAim; scale: number; pw: number }) {
+  const y = aim.line - VIC_SCREEN.firstLine;
+  const text = `Click: run to raster line ${aim.line} · $D012 $${h2(aim.line & 0xff).toUpperCase()}, $D011 bit 7 ${aim.line >> 8}`;
+  return (
+    <div className="c64s-raster aim" role="group" aria-label={text} style={{ top: y * scale, height: Math.max(1, scale) }}>
+      <span className={cx('c64s-raster-tag', y < 24 && 'below', aim.x > pw / 2 ? 'left' : 'right')} aria-hidden="true">{text}</span>
+    </div>
+  );
+}
+
 /** The screen's picture (a C64 pixel a canvas pixel in `base`) at a scale, with the blinking cursor. */
-function Picture({ base, cursor, scale, dpr, label, beam = null }: { base: HTMLCanvasElement; cursor: CursorPic | null; scale: number; dpr: number; label: string; beam?: RasterBeam | null }) {
+function Picture({ base, cursor, scale, dpr, label, beam = null, aim = null }: { base: HTMLCanvasElement; cursor: CursorPic | null; scale: number; dpr: number; label: string; beam?: RasterBeam | null; aim?: RasterAim | null }) {
   const pw = base.width, ph = base.height, { k, pixelated } = drawing(scale, dpr, pw, ph);
   const cv = useRef<HTMLCanvasElement>(null), cc = useRef<HTMLCanvasElement>(null);
   useLayoutEffect(() => {
@@ -186,15 +203,31 @@ function Picture({ base, cursor, scale, dpr, label, beam = null }: { base: HTMLC
       {cursor && <canvas ref={cc} className="c64-cursor" width={8 * k} height={8 * k} aria-hidden="true"
         style={{ left: (BX + cursor.col * 8) * scale, top: (BY + cursor.row * 8) * scale, width: 8 * scale, height: 8 * scale, imageRendering: rendering }} />}
       {beam && <RasterLines beam={beam} scale={scale} pw={pw} ph={ph} />}
+      {aim && <AimLine aim={aim} scale={scale} pw={pw} />}
     </div>
   );
 }
 
-export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, size, live, onExtended, onZoom, onMag, onSize, onCopy, onClose, picture = null, frame = 0, keys = null, tools = null, beam = null, raster = false, onRaster }: ScriptScreenProps) {
+export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, size, live, onExtended, onZoom, onMag, onSize, onCopy, onClose, picture = null, frame = 0, keys = null, tools = null, beam = null, raster = false, onRaster, onRasterLine = null }: ScriptScreenProps) {
   // (a C64's picture is the VIC's: never extended)
   const extended = wantExtended && !picture;
-  // the raster beam over the VIC's picture, while the Raster switch is on
+  // the raster beam over the VIC's picture, while the Raster switch is on; debugging, a click on a line runs to it
   const canRaster = !!picture && !!onRaster, shownBeam = canRaster && raster ? beam : null;
+  const aimOn = !!shownBeam && !!onRasterLine;
+  const [aim, setAim] = useState<RasterAim | null>(null);
+  /** the aim the pointer last showed: a click runs to that line (a click's own coordinates are whole pixels, the pointer's are not, and may be a line off) */
+  const aimRef = useRef<RasterAim | null>(null);
+  const aimTo = (a: RasterAim | null) => { aimRef.current = a; setAim(o => (o?.line === a?.line && o?.x === a?.x ? o : a)); };
+  useEffect(() => { if (!aimOn) aimTo(null); }, [aimOn]);
+  /** where the pointer went down (a drag that pans a zoomed screen is no click) */
+  const downAt = useRef<{ x: number; y: number } | null>(null);
+  /** the raster line under the pointer, and its pixel across; null off the picture */
+  const aimAt = (e: React.MouseEvent): RasterAim | null => {
+    const pic = body?.querySelector<HTMLElement>('.c64s-pic');
+    if (!pic || !picture) return null;
+    const r = pic.getBoundingClientRect(), x = Math.floor((e.clientX - r.left) / scale), y = Math.floor((e.clientY - r.top) / scale);
+    return x < 0 || x >= picture.width || y < 0 || y >= picture.height ? null : { line: y + VIC_SCREEN.firstLine, x };
+  };
   const [font, setFont] = useState<FontState>({ rom: null, state: null });
   useEffect(() => { let on = true; void charRom().then(r => { if (on) setFont({ rom: r?.found ? r.bytes : null, state: r?.found ? 'rom' : 'none' }); }); return () => { on = false; }; }, []);
   const lower = !!screen?.lower;
@@ -365,25 +398,39 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
             <option value={0}>Fit</option>
             {SCREEN_MAGS.map(m => <option key={m} value={m}>{m}×</option>)}
           </select>}
-        <button ref={largeBtn} className="icon-btn" aria-label="Show the screen large" aria-pressed={large} title="Show the screen large: as big as the window has room for, over it (a click or Esc puts it back; a double-click on the screen does the same). While debugging it shows the run as it goes" onClick={() => setLarge(true)}><Icon name="zoomin" size={14} /></button>
+        <button ref={largeBtn} className="icon-btn" aria-label="Show the screen large" aria-pressed={large} title="Show the screen large: as big as the window has room for, over it (a click or Esc puts it back; a double-click on the screen does the same, but where a click on it runs to a raster line). While debugging it shows the run as it goes" onClick={() => setLarge(true)}><Icon name="zoomin" size={14} /></button>
         <button className="icon-btn" aria-label="Copy the screen as text" title="Copy what is on the screen as text" disabled={!screen}
           onClick={() => { if (!screen) return; const l = [...lines]; while (l.length && !l[l.length - 1]) l.pop(); onCopy(l.join('\n'), 'the screen\'s text'); }}><Icon name="copy" size={13} /></button>
         <button className="icon-btn" aria-label="Close the C64 screen" title="Close the C64 screen (what the run printed is kept: open it again to see it)" onClick={onClose}><Icon name="x" size={13} /></button>
       </div>
-      <div className={cx('c64s-body', zoomed && 'zoomed', scrolls && 'pan', keys && 'keys')} ref={setBody}
+      <div className={cx('c64s-body', zoomed && 'zoomed', scrolls && 'pan', keys && 'keys', aimOn && 'aim')} ref={setBody}
         {...(keys ? { tabIndex: 0, 'aria-label': 'The C64: keys typed here go to its keyboard', onKeyDown: (e: React.KeyboardEvent) => keys.onKey(e, true), onKeyUp: (e: React.KeyboardEvent) => keys.onKey(e, false), onBlur: keys.onBlur } : {})}
         onPointerDown={e => {
+          downAt.current = { x: e.clientX, y: e.clientY };
           if (!scrolls || e.button !== 0 || !body) return;
           pan.current = { x: e.clientX, y: e.clientY, left: body.scrollLeft, top: body.scrollTop };
           body.setPointerCapture(e.pointerId);
           e.preventDefault();
         }}
-        onPointerMove={e => { const p = pan.current; if (!p || !body) return; body.scrollLeft = p.left - (e.clientX - p.x); body.scrollTop = p.top - (e.clientY - p.y); }}
-        onPointerUp={() => { pan.current = null; }} onPointerCancel={() => { pan.current = null; }} onDoubleClick={() => setLarge(true)}>
-        <Picture base={base} cursor={cursor} scale={scale} dpr={room.dpr} label={label} beam={shownBeam} />
+        onPointerMove={e => {
+          const p = pan.current;
+          if (p && body) { body.scrollLeft = p.left - (e.clientX - p.x); body.scrollTop = p.top - (e.clientY - p.y); }
+          if (aimOn) aimTo(aimAt(e));
+        }}
+        onPointerLeave={() => aimTo(null)}
+        onPointerUp={() => { pan.current = null; }} onPointerCancel={() => { pan.current = null; }}
+        onClick={e => {
+          // (one click, not a drag that panned: the second of a double click does nothing more)
+          const d = downAt.current;
+          if (!aimOn || e.detail > 1 || (d && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4)) return;
+          const a = aimRef.current ?? aimAt(e);
+          if (a) onRasterLine!(a.line);
+        }}
+        onDoubleClick={() => { if (!aimOn) setLarge(true); }}>
+        <Picture base={base} cursor={cursor} scale={scale} dpr={room.dpr} label={label} beam={shownBeam} aim={aimOn ? aim : null} />
       </div>
       <pre className="sr-only" aria-label="Text on the C64 screen">{lines.join('\n')}</pre>
-      {keys && <p className="c64s-note c64s-keys">{keys.hint}</p>}
+      {keys && <p className="c64s-note c64s-keys">{keys.hint}{aimOn ? ' With Raster on, a click on a line of the picture runs on to that raster line, fast (a breakpoint stops it first).' : ''}</p>}
       {!screen ? <p className="c64s-note">Nothing printed yet. In JavaScript: <code>screen.print("HELLO")</code>; in assembler: <code>lda #'H'</code> <code>jsr $ffd2</code>, or a screen code into <code>$0400</code> and its colour into <code>$d800</code>, as on a C64.{font.state === 'none' ? ' The letters are Mimir\'s own: VICE\'s character ROM was not found (Settings → Toolchain → VICE).' : ''}</p>
         : other ? <p className="c64s-note">Printed on {screen.cols}×{screen.rows}{screen.c64 ? ' (the whole C64\'s screen)' : ''}: shown from its top left. The next run gets {sizeText}.</p>
         : font.state === 'none' && !screen.font ? <p className="c64s-note">The letters are Mimir's own, without the graphics: VICE's character ROM was not found (Settings → Toolchain → VICE).</p> : null}

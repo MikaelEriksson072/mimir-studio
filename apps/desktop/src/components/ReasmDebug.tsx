@@ -211,6 +211,9 @@ export interface ReasmDebugger {
   start: (from?: Addr | null, go?: boolean) => Promise<void>;
   /** run on to the instruction at `a` (not debugging yet: Debug from the start, and on to it) */
   runTo: (a: Addr) => void;
+  /** stopped in the whole C64: on, fast, to the first instruction on raster `line` (on it now: its next time round);
+   *  a breakpoint stops it first */
+  runToLine: (line: number) => void;
   /** the profile counts again from where the run is (what ran before is left out) */
   resetProfile: () => void;
   /** stopped: a register given another value (the PC: the instruction that runs next), and bytes written into memory
@@ -495,6 +498,10 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     if (at(m) === a) { h.current.toast(`The run is at ${h.current.addrText(a)} already: Continue goes on to the next time it gets there, with a breakpoint on it`, 'info'); return; }
     go(() => at(m) === a, false, false);
   };
+  const runToLine = (line: number) => {
+    const d = dbgRef.current; if (!d || !(d.m instanceof AsmC64) || busyRef.current) return;
+    go(d.m.untilLine(line), false, false);
+  };
   const pause = () => { pauseReq.current = true; };
   const freeze = () => {
     const d = dbgRef.current, m = d?.m;
@@ -549,7 +556,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   const site = idle && place?.kind === 'rom' ? reasmCallSite(idle.p, idle.m) : null;
   return {
     on: !!dbg, busy, whole: dbg?.m instanceof AsmC64, pc, site, place, liveAt: idle && place?.kind === 'live' ? place.at : null, atBp: !!idle && !!place && host.breakpoints.has(place.addr), kind, setKind, live, seen, joy, setJoy, stopWritten, setStopWritten, entered, takeMemory,
-    start, runTo, setReg, setPcAt, poke, condNow, resetProfile, step, over, out, loop, cont, pause, stop, d: dbg, host, c64Keys, c64Release,
+    start, runTo, runToLine, setReg, setPcAt, poke, condNow, resetProfile, step, over, out, loop, cont, pause, stop, d: dbg, host, c64Keys, c64Release,
     canFreeze: dbg?.m instanceof AsmC64 && dbg.m.canFreeze, freeze,
   };
 }
@@ -813,7 +820,7 @@ export function ReasmDebugSide({ g, names: plain, rowWidth }: { g: ReasmDebugger
         <div className="scr-screen-col" style={{ width: c64.width }}>
           <ScriptScreenPanel screen={m instanceof AsmC64 ? m.text() : m.screen.state()} live extended={c64.extended} zoom={c64.zoom} mag={c64.mag} size={c64.size}
             picture={m instanceof AsmC64 ? pic?.p ?? null : null} frame={pic?.n ?? 0}
-            beam={m instanceof AsmC64 ? pic?.beam ?? null : null} raster={c64.raster} onRaster={v => setC64({ raster: v })}
+            beam={m instanceof AsmC64 ? pic?.beam ?? null : null} raster={c64.raster} onRaster={v => setC64({ raster: v })} onRasterLine={m instanceof AsmC64 && !g.busy ? g.runToLine : null}
             tools={m instanceof AsmC64 ? <select className="reasm-dbg-joy" aria-label="Keys on the C64 screen" value={g.joy} onChange={e => g.setJoy(Number(e.target.value) as ReasmJoy)}
               title="What the PC's keys are when the C64's screen has the focus: its keyboard, or with a joystick the arrow keys (or 8 2 4 6 on the number pad) its directions and Right Ctrl (or 0 on the number pad) its fire button; the other keys stay the keyboard's. Most games read the joystick in port 2">
               <option value={0}>Keyboard</option><option value={2}>Joystick 2</option><option value={1}>Joystick 1</option>

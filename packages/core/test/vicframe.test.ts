@@ -59,6 +59,22 @@ describe.skipIf(!roms)('a running C64\'s screen against VICE', () => {
     expect([...seen].sort()).toEqual([0, 1]);
   });
 
+  it('runs on to a raster line: the first instruction on it, and from that line its next time round, a frame on', () => {
+    const prg = fixture('fld.prg');
+    const c = { ok: true, entry: 0x080e, entryFrom: 'basic', asm: { prg, written: new Uint8Array(0x10000) }, check: { names: new Map(), lines: [] } };
+    const m = new AsmC64(c as unknown as ConstructorParameters<typeof AsmC64>[0], { roms: roms! } as AsmC64Options);
+    m.runFor(3 * FRAME_CYCLES, null);
+    for (const line of [100, 300, 0, 299]) {
+      expect(m.runUntil(m.untilLine(line), 100_000)).toBe('stopped');
+      expect(m.beam().line).toBe(line);
+    }
+    // (on the line already: its next time round)
+    const t = m.m.cycles;
+    expect(m.runUntil(m.untilLine(299), 100_000)).toBe('stopped');
+    expect(m.beam().line).toBe(299);
+    expect(Math.abs(m.m.cycles - t - FRAME_CYCLES)).toBeLessThan(63);
+  });
+
   it('says where the raster interrupt\'s line is: the line written to $D012 with bit 7 of $D011, and whether $D01A enables it', () => {
     // 10 SYS2062: sei, $D011 $9b (bit 7 set), $D012 $20: line $120 = 288; $D01A 1; jmp *
     const prg = new Uint8Array([0x01, 0x08, 0x0b, 0x08, 0x0a, 0x00, 0x9e, 0x32, 0x30, 0x36, 0x32, 0x00, 0x00, 0x00, 0x00,

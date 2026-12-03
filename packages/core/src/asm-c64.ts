@@ -457,6 +457,18 @@ export class AsmC64 {
    *  interrupt's line written to $D012 (and bit 7 of $D011), and whether $D01A enables it */
   beam(): RasterBeam { const v = this.m.vic; return { line: v.line, cycle: v.lineCycle, compare: v.compare, irq: (v.regs[0x1a] & 1) !== 0 }; }
 
+  /** a stop for runUntil: it holds after the first instruction that leaves the raster beam on `line` (0-311), once
+   *  the beam has been on another line, so that from the line it is on now it holds on that line's next time round, a
+   *  frame on (a debugger's run to a raster line) */
+  untilLine(line: number): () => boolean {
+    const vic = this.m.vic;
+    let away = vic.line !== line;
+    return () => {
+      if (vic.line !== line) { away = true; return false; }
+      return away;
+    };
+  }
+
   /** the text screen the VIC shows (its characters and colours), for the screen's text */
   text(): ScriptScreen { return c64TextScreen(this.m, true); }
 

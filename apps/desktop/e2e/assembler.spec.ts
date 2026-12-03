@@ -369,6 +369,32 @@ test('the Assembler in the whole C64: RUN typed at READY, stopped at the program
   await expect(dbgPanel.getByRole('status')).toContainText('main.asm line 7');
   await expect(editor.locator('.scr-call-line')).toHaveCount(0);
   await expect(editor.locator('.scr-pc-line')).toHaveCount(1);
+  // stopped with Raster on: the line under the pointer is the one a click runs to, fast, and the beam is then on it
+  const pic = (await screen.getByRole('img').boundingBox())!, onLine = (l: number) => [pic.x + pic.width * 0.3, pic.y + (l - 16 + 0.5) * pic.width / 384] as const;
+  const aim = screen.getByRole('group', { name: /^Click: run to raster line/ }), hx = (n: number) => (n & 0xff).toString(16).toUpperCase().padStart(2, '0');
+  /** points at line l, takes the line the aim shows (a C64 line can be less than a pixel), clicks there; the line clicked */
+  const clickLine = async (l: number) => {
+    await page.mouse.move(...onLine(l));
+    await expect(aim).toBeVisible();
+    const n = Number(/line (\d+)/.exec((await aim.getAttribute('aria-label'))!)![1]);
+    expect(Math.abs(n - l)).toBeLessThanOrEqual(1);
+    await expect(aim).toHaveAttribute('aria-label', `Click: run to raster line ${n} · $D012 $${hx(n)}, $D011 bit 7 ${n >> 8}`);
+    await page.mouse.click(...onLine(l));
+    return n;
+  };
+  // (the first instruction on the line: the beam in one of its first cycles, left of the picture before cycle 12)
+  const beamOn = (n: number) => new RegExp(`^Raster beam\\. Line ${n}: \\$D012 \\$${hx(n)}, \\$D011 bit 7 ${n >> 8} · cycle \\d\\b`);
+  await page.mouse.move(...onLine(100));
+  await expect(screen).toContainText('a click on a line of the picture runs on to that raster line');
+  let hit = await clickLine(100);
+  await expect(screen).toContainText(`Stopped on raster line ${hit}, cycle`);
+  await expect(beam).toHaveAttribute('aria-label', beamOn(hit));
+  // (a line past 255: bit 7 of $D011 is set)
+  hit = await clickLine(270);
+  expect(hit >> 8).toBe(1);
+  await expect(screen).toContainText(`Stopped on raster line ${hit}, cycle`);
+  await expect(beam).toHaveAttribute('aria-label', beamOn(hit));
+  await page.mouse.move(0, 0);
 
   // Continue: it waits for a key in the C64's own time; a breakpoint on the store, a key typed on the screen
   const box = await editor.locator('.line-numbers', { hasText: /^8$/ }).boundingBox();

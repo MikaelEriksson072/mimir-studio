@@ -4816,6 +4816,15 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     311 kommer aldrig (*never reached*). Vid READY är det KERNAL:s rad 311 (`$37` med bit 7) och avbrottet av. Ligger
     linjerna nära varandra står den övres text ovanför och den nedres under (samma rad: IRQ-linjens ovanför, eftersom
     en avbrottsrutin körs på eller efter sin rad), och texterna står på var sin sida.
+  - **Klick på en rasterrad** (samma dag, användarens önskan): med *Raster* på och debuggern stillastående (i hela
+    C64:an) kör ett klick på en rad i bilden programmet fram till den rasterraden, snabbt och inte i C64:ans egen tid:
+    det stannar på första instruktionen som börjar på raden (`AsmC64.untilLine(rad)`, samma körning som Continue).
+    Står strålen redan på raden kör det till nästa gång den kommer dit, en bildruta senare. En brytpunkt stoppar det
+    först. Under pekaren visar en streckad linje i accentfärgen vilken rad ett klick kör till (*Click: run to raster
+    line 120 · $D012 $78, $D011 bit 7 0*), och klicket kör till just den raden: pekarens koordinater har decimaler, ett
+    klicks är hela pixlar och kan hamna en rad fel när en C64-rad är mindre än en pixel. Medan programmet kör är ett
+    klick på skärmen fortfarande bara fokus för tangentbordet. Stillastående med *Raster* på öppnar ett dubbelklick inte
+    den stora skärmen (knappen gör det), och ett drag som panorerar en inzoomad skärm är inget klick.
 - **Under koden** flikarna *Problems* (kontrollens problem medan man skriver, det senaste byggets, och vad `.print`
   skrev), *Build* (kommandoraden och vad assemblern skrev) och *Last run* (hur den senaste körningen i Mimir slutade,
   registren); raden till höger säger det senaste bygget och om VICE startades.

@@ -565,6 +565,18 @@ test('the re-assembler\'s debugger goes on from a VICE snapshot: the whole C64 a
   await expect(panel.locator('.dbg-count')).toContainText(/\d{2},\d{3} instructions/, { timeout: 15_000 });
   await page.getByRole('button', { name: 'Pause' }).click();
   await expect(page.getByRole('button', { name: /^Continue/ })).toBeVisible();
+  // stopped: a click on a line of the picture runs on to that raster line, the beam then on it
+  await page.getByRole('tab', { name: 'C64 screen', exact: true }).click();
+  const pic = (await screen.getByRole('img').boundingBox())!, at = [pic.x + pic.width / 2, pic.y + (200 - 16 + 0.5) * pic.width / 384] as const;
+  // (the line the aim shows under the pointer: a C64 line can be less than a pixel)
+  await page.mouse.move(...at);
+  const aim = screen.getByRole('group', { name: /^Click: run to raster line/ });
+  await expect(aim).toBeVisible();
+  const hit = Number(/line (\d+)/.exec((await aim.getAttribute('aria-label'))!)![1]);
+  expect(Math.abs(hit - 200)).toBeLessThanOrEqual(1);
+  await page.mouse.click(...at);
+  await expect(beam).toHaveAttribute('aria-label', new RegExp(`^Raster beam\\. Line ${hit}: \\$D012 \\$${hit.toString(16).toUpperCase()}, \\$D011 bit 7 0 · cycle \\d+`));
+  await expect(screen).toContainText(`Stopped on raster line ${hit}, cycle`);
   await bar.getByRole('button', { name: 'Stop' }).click();
   await expect(toast(page, /^Debugging stopped\. Stopped at \$/)).toBeVisible();
 });
