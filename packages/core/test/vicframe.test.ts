@@ -50,13 +50,26 @@ describe.skipIf(!roms)('a running C64\'s screen against VICE', () => {
     for (let k = 0; k < 40; k++) {
       m.runFor(FRAME_CYCLES / 7, null);
       const b = m.beam(), vic = m.m.vic;
-      expect(b).toEqual({ line: vic.line, cycle: vic.lineCycle });
+      expect(b).toMatchObject({ line: vic.line, cycle: vic.lineCycle });
       expect(vic.read(0x12)).toBe(b.line & 0xff);
       expect(vic.read(0x11) >> 7).toBe(b.line >> 8);
       seen.add(b.line >> 8);
     }
     // (the beam was found both above line 256 and below it)
     expect([...seen].sort()).toEqual([0, 1]);
+  });
+
+  it('says where the raster interrupt\'s line is: the line written to $D012 with bit 7 of $D011, and whether $D01A enables it', () => {
+    // 10 SYS2062: sei, $D011 $9b (bit 7 set), $D012 $20: line $120 = 288; $D01A 1; jmp *
+    const prg = new Uint8Array([0x01, 0x08, 0x0b, 0x08, 0x0a, 0x00, 0x9e, 0x32, 0x30, 0x36, 0x32, 0x00, 0x00, 0x00, 0x00,
+      0x78, 0xa9, 0x9b, 0x8d, 0x11, 0xd0, 0xa9, 0x20, 0x8d, 0x12, 0xd0, 0xa9, 0x01, 0x8d, 0x1a, 0xd0, 0x4c, 0x1e, 0x08]);
+    const c = { ok: true, entry: 0x080e, entryFrom: 'basic', asm: { prg, written: new Uint8Array(0x10000) }, check: { names: new Map(), lines: [] } };
+    const m = new AsmC64(c as unknown as ConstructorParameters<typeof AsmC64>[0], { roms: roms! } as AsmC64Options);
+    // (at READY the KERNAL's: line $137 (311) from its VIC table, the raster interrupt off)
+    expect(m.beam()).toMatchObject({ compare: 0x137, irq: false });
+    m.runFor(FRAME_CYCLES, null);
+    expect(m.cpu.pc).toBe(0x081e);
+    expect(m.beam()).toMatchObject({ compare: 0x120, irq: true });
   });
 });
 

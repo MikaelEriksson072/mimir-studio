@@ -346,6 +346,11 @@ test('the Assembler in the whole C64: RUN typed at READY, stopped at the program
   const img = await screen.getByRole('img').boundingBox(), at = await beam.boundingBox();
   if (n >= 16 && n < 288) expect(Math.abs((at!.y - img!.y) / (img!.width / 384) - (n - 16))).toBeLessThan(1);
   const beamWas = await beam.getAttribute('aria-label');
+  // the second line, the raster interrupt's: the KERNAL's line 311 ($D012 $37 with bit 7 of $D011), not enabled
+  const irqLine = screen.getByRole('group', { name: /^Raster IRQ line\./ });
+  await expect(irqLine).toHaveAttribute('aria-label', 'Raster IRQ line. IRQ line 311: $D012 $37, $D011 bit 7 1 · raster IRQ off ($D01A bit 0 is 0), below the picture');
+  // (both lines across the whole picture: no class of the listing's, as its .off column, narrows one)
+  for (const l of [beam, irqLine]) expect(Math.abs((await l.boundingBox())!.width - img!.width)).toBeLessThan(1);
   // the debugger's line marked in the code, the cursor on it (its line number the one lit)
   const editor = page.locator('.scr-editor');
   await expect(editor.locator('.scr-pc-line')).toHaveCount(1);
@@ -397,6 +402,7 @@ test('the Assembler in the whole C64: RUN typed at READY, stopped at the program
   await expect(beam).toHaveAttribute('aria-label', /^Raster beam\. Line \d+: \$D012 \$[0-9A-F]{2}, \$D011 bit 7 [01] · cycle \d+/);
   await rasterSwitch.uncheck();
   await expect(beam).toHaveCount(0);
+  await expect(screen.getByRole('group', { name: /^Raster IRQ line\./ })).toHaveCount(0);
   await page.getByRole('combobox', { name: 'Runs in' }).selectOption('memory');
 });
 

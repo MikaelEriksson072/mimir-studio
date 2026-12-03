@@ -4809,6 +4809,13 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     markeringen den här bildrutans; medan C64:an kör visar linjen var strålen var när bilden visades. Den sparade
     bilden efter Stop behåller strålen där körningen stannade. Brytaren är en kryssruta, så F8, F6 och Ctrl+Enter
     fungerar med fokus på den (fönstrens tangenter hoppar inte längre över kryssrutor och brytare).
+  - **IRQ-linjen** (samma dag, användarens önskan): en andra linje, bärnstensgul, där rasteravbrottet kommer: raden som
+    skrivits till `$D012`, med nionde biten skriven till bit 7 i `$D011` (Sindris `vic.compare`; `RasterBeam.compare`),
+    t.ex. *IRQ line 98: $D012 $62, $D011 bit 7 0 · raster IRQ on*. Den är blek när bit 0 i `$D01A` inte slår på
+    avbrottet (*raster IRQ off ($D01A bit 0 is 0)*), streckad vid kanten när bilden inte visar raden, och en rad över
+    311 kommer aldrig (*never reached*). Vid READY är det KERNAL:s rad 311 (`$37` med bit 7) och avbrottet av. Ligger
+    linjerna nära varandra står den övres text ovanför och den nedres under (samma rad: IRQ-linjens ovanför, eftersom
+    en avbrottsrutin körs på eller efter sin rad), och texterna står på var sin sida.
 - **Under koden** flikarna *Problems* (kontrollens problem medan man skriver, det senaste byggets, och vad `.print`
   skrev), *Build* (kommandoraden och vad assemblern skrev) och *Last run* (hur den senaste körningen i Mimir slutade,
   registren); raden till höger säger det senaste bygget och om VICE startades.

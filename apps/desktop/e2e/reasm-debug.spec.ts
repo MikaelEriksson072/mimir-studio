@@ -545,6 +545,11 @@ test('the re-assembler\'s debugger goes on from a VICE snapshot: the whole C64 a
   const n = Number(line);
   await expect(beam).toHaveAttribute('aria-label', new RegExp(`^Raster beam\\. Line ${n}: \\$D012 \\$${(n & 0xff).toString(16).toUpperCase().padStart(2, '0')}, \\$D011 bit 7 ${n >> 8} · cycle ${cycle}(,|$)`));
   const beamWas = await beam.getAttribute('aria-label');
+  // the second line: the demo's raster interrupt, enabled, on a line the picture shows
+  const irq = screen.getByRole('group', { name: /^Raster IRQ line\./ });
+  const [, irqLine, irqLo, irqHi] = /^Raster IRQ line\. IRQ line (\d+): \$D012 \$([0-9A-F]{2}), \$D011 bit 7 ([01]) · raster IRQ on$/.exec((await irq.getAttribute('aria-label')) ?? '')!;
+  expect(Number(irqLine)).toBe(parseInt(irqLo, 16) + 256 * Number(irqHi));
+  expect(Number(irqLine)).toBeGreaterThanOrEqual(16);
   await page.keyboard.press('F8');
   await expect(pcAdr(page)).not.toHaveText('08c7');
   await expect(beam).not.toHaveAttribute('aria-label', beamWas!);

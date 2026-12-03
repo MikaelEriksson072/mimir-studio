@@ -84,8 +84,11 @@ export const snapshotVicState = (s: Snapshot): VicState | null => (s.vic ? vicSt
 export const VIC_SCREEN = { width: 384, height: 272, firstLine: 16, firstX: -8 } as const;
 
 /** Where a running C64's raster beam is: its line (the VIC's raster counter, nine bits: what $D012 reads, the ninth in
- *  bit 7 of $D011) and the cycle of that line it has got to (0-62, as Sindri counts them: Bauer's minus one). */
-export interface RasterBeam { line: number; cycle: number }
+ *  bit 7 of $D011) and the cycle of that line it has got to (0-62, as Sindri counts them: Bauer's minus one). A running
+ *  machine's (AsmC64.beam) also has the raster interrupt's line, `compare`: what was written to $D012, its ninth bit
+ *  written to bit 7 of $D011, whose start raises the interrupt's flag (lines past 311 never come); and `irq`, whether
+ *  the raster interrupt is enabled (bit 0 of $D01A). */
+export interface RasterBeam { line: number; cycle: number; compare?: number; irq?: boolean }
 
 /** The beam's place in VIC_SCREEN's picture: the row its line is drawn in and the first pixel of its cycle (x = 8 ×
  *  cycle − 104, as vicFrame draws a cycle's eight pixels). Below 0 or past the picture's size it is in a blank the

@@ -6,7 +6,8 @@
  * the size of a C64 pixel picked (never fewer than 40×25); a run gets the size the screen has when it starts. While a
  * script is debugged it shows the screen as the run has it now. A whole C64's picture (the Assembler's run, the
  * re-assembler's debugger) can show where the VIC's raster beam is now (Raster in its head): a line on the line $D012
- * reads, bit 7 of $D011 its ninth bit, the cycle it has got to marked on it. */
+ * reads, bit 7 of $D011 its ninth bit, the cycle it has got to marked on it; and a second line, the raster
+ * interrupt's, on the line written to $D012 and bit 7 of $D011. */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { beamPixel, C64_BACKGROUND, C64_BORDER, C64_TEXT, h2, SCREEN_C64, screenRowText, screenSize, VIC_SCREEN, type RasterBeam, type ScreenSize, type ScriptScreen, type VicScreen } from '@mimir/core';
@@ -51,7 +52,7 @@ export interface ScriptScreenProps {
   tools?: React.ReactNode;
   /** where the whole C64's raster beam is now (AsmC64.beam): given with `picture` and `onRaster`, the head has the
    *  Raster switch, and with it on (`raster`) a line over the picture shows the beam's line (what $D012 and bit 7 of
-   *  $D011 read) and its cycle */
+   *  $D011 read) and its cycle, and a second the raster interrupt's line (`compare`: written to them) */
   beam?: RasterBeam | null;
   raster?: boolean;
   onRaster?: (on: boolean) => void;
@@ -65,20 +66,47 @@ const beamParts = (b: RasterBeam): [string, string] => {
   return [`Line ${b.line}: $D012 $${h2(b.line & 0xff).toUpperCase()}, $D011 bit 7 ${b.line >> 8}`, `cycle ${b.cycle}${off}`];
 };
 
+/** the raster interrupt's line in words, in two parts: the line written to $D012, its ninth bit written to bit 7 of
+ *  $D011; whether $D01A enables the interrupt, and where the line is when the picture does not show it */
+const irqParts = (compare: number, on: boolean): [string, string] => {
+  const y = compare - VIC_SCREEN.firstLine;
+  const off = compare >= 312 ? ', never reached (a frame has 312 lines)' : y < 0 ? ', above the picture' : y >= VIC_SCREEN.height ? ', below the picture' : '';
+  return [`IRQ line ${compare}: $D012 $${h2(compare & 0xff).toUpperCase()}, $D011 bit 7 ${compare >> 8}`, `${on ? 'raster IRQ on' : 'raster IRQ off ($D01A bit 0 is 0)'}${off}`];
+};
+
+/** a row of the picture for a raster line, kept inside it (a line the picture does not show at its edge) */
+const rowOf = (line: number, ph: number): { y: number; out: boolean } => {
+  const y = line - VIC_SCREEN.firstLine;
+  return { y: Math.max(0, Math.min(ph - 1, y)), out: y < 0 || y >= ph };
+};
+
 /** The raster beam over the picture: a line across it on the beam's line (at its edge, dashed, when the line is in a
  *  blank the picture does not show), the beam's cycle marked on it (eight pixels, the cycle's), and its words beside
- *  it, on the side away from the mark (under the line near the top). */
-function RasterLine({ beam, scale, pw, ph }: { beam: RasterBeam; scale: number; pw: number; ph: number }) {
-  const { x, y } = beamPixel(beam), parts = beamParts(beam), text = parts.join(' · ');
-  const vOut = y < 0 || y >= ph, hOut = x < 0 || x >= pw;
-  const yy = Math.max(0, Math.min(ph - 1, y)), xx = Math.max(0, Math.min(pw - 8, x));
+ *  it, on the side away from the mark. A second line, amber, is the raster interrupt's (the line written to $D012 and
+ *  bit 7 of $D011; faint while $D01A does not enable it), its words on the other side. Each line's words are above it
+ *  (under it near the top); two lines close together have the upper's above and the lower's under. */
+function RasterLines({ beam, scale, pw, ph }: { beam: RasterBeam; scale: number; pw: number; ph: number }) {
+  const { x } = beamPixel(beam), parts = beamParts(beam);
+  const { y: yy, out: vOut } = rowOf(beam.line, ph), hOut = x < 0 || x >= pw;
+  const xx = Math.max(0, Math.min(pw - 8, x)), beamLeft = xx > pw / 2;
   // (a C64 pixel high, at least a CSS pixel; the mark five, at least six CSS pixels, and at least eight wide)
   const h = Math.max(1, scale), mark = Math.max(6, 5 * scale);
+  const irq = beam.compare == null ? null : { ...rowOf(beam.compare, ph), parts: irqParts(beam.compare, !!beam.irq) };
+  // where the words go: above the line, under it near the top; the two lines close together, the upper's above
+  // (the interrupt's, when they are the same line: a handler runs on or after its line) and the lower's under
+  const near = !!irq && Math.abs(irq.y - yy) < 24;
+  const beamBelow = near ? yy > irq!.y : yy < 24, irqBelow = near ? !beamBelow : !!irq && irq.y < 24;
+  const tag = (p: [string, string]) => <><span>{p[0]}</span> <span>· {p[1]}</span></>;
   return (
-    <div className={cx('c64s-raster', vOut && 'out')} role="group" aria-label={`Raster beam. ${text}`} style={{ top: yy * scale, height: h }}>
-      <span className={cx('c64s-raster-mark', hOut && 'out')} style={{ left: xx * scale, width: Math.max(8, 8 * scale), height: mark, top: (h - mark) / 2 }} />
-      <span className={cx('c64s-raster-tag', yy < 24 && 'below', xx > pw / 2 ? 'left' : 'right')} aria-hidden="true"><span>{parts[0]}</span> <span>· {parts[1]}</span></span>
-    </div>
+    <>
+      {irq && <div className={cx('c64s-raster irq', irq.out && 'out', !beam.irq && 'irq-off')} role="group" aria-label={`Raster IRQ line. ${irq.parts.join(' · ')}`} style={{ top: irq.y * scale, height: h }}>
+        <span className={cx('c64s-raster-tag', irqBelow && 'below', beamLeft ? 'right' : 'left')} aria-hidden="true">{tag(irq.parts)}</span>
+      </div>}
+      <div className={cx('c64s-raster', vOut && 'out')} role="group" aria-label={`Raster beam. ${parts.join(' · ')}`} style={{ top: yy * scale, height: h }}>
+        <span className={cx('c64s-raster-mark', hOut && 'out')} style={{ left: xx * scale, width: Math.max(8, 8 * scale), height: mark, top: (h - mark) / 2 }} />
+        <span className={cx('c64s-raster-tag', beamBelow && 'below', beamLeft ? 'left' : 'right')} aria-hidden="true">{tag(parts)}</span>
+      </div>
+    </>
   );
 }
 
@@ -157,7 +185,7 @@ function Picture({ base, cursor, scale, dpr, label, beam = null }: { base: HTMLC
       <canvas ref={cv} width={pw * k} height={ph * k} role="img" aria-label={label} style={{ width: pw * scale, height: ph * scale, imageRendering: rendering }} />
       {cursor && <canvas ref={cc} className="c64-cursor" width={8 * k} height={8 * k} aria-hidden="true"
         style={{ left: (BX + cursor.col * 8) * scale, top: (BY + cursor.row * 8) * scale, width: 8 * scale, height: 8 * scale, imageRendering: rendering }} />}
-      {beam && <RasterLine beam={beam} scale={scale} pw={pw} ph={ph} />}
+      {beam && <RasterLines beam={beam} scale={scale} pw={pw} ph={ph} />}
     </div>
   );
 }
@@ -321,7 +349,7 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
         {live && <span className="pill c64s-live" title="Debugging: the screen as the run has it now">now</span>}
         <span className="grow" />
         {tools}
-        {canRaster && <label className={cx('c64s-ext c64s-rast', raster && 'on')} title="Raster view: a line over the picture where the VIC's raster beam is now, on the line $D012 reads (its ninth bit is bit 7 of $D011), the cycle it has got to marked on it. Stopped, the picture above the line and left of the mark is this frame's; running, it is the last frame drawn whole and the line is where the beam was as it was shown">
+        {canRaster && <label className={cx('c64s-ext c64s-rast', raster && 'on')} title="Raster view: a line over the picture where the VIC's raster beam is now, on the line $D012 reads (its ninth bit is bit 7 of $D011), the cycle it has got to marked on it; and an amber line where the raster interrupt comes, on the line written to $D012 (and bit 7 of $D011), faint while $D01A does not enable it. Stopped, the picture above the beam's line and left of its mark is this frame's; running, it is the last frame drawn whole and the line is where the beam was as it was shown">
           <input type="checkbox" role="switch" className="switch" aria-label="Raster view" checked={raster} onChange={e => onRaster!(e.target.checked)} />
           <span className="lbl">Raster</span>
         </label>}
