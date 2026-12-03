@@ -19,7 +19,7 @@ import type { AsmCheck } from './asm-project';
 import type { AssembleResult } from './types';
 import type { ScriptCheck, ScriptEnd, ScriptRun, StackEntry } from './script';
 import { c64TextScreen, type ScriptScreen } from './script-screen';
-import { vicFrame, VIC_BANK, type RasterBeam, type VicCarry, type VicScreen, type VicWrite } from './c64/vicscreen';
+import { beamPixel, vicFrame, VIC_BANK, type RasterBeam, type VicCarry, type VicScreen, type VicWrite } from './c64/vicscreen';
 import { h4 } from './util/hex';
 import { RasterLog, rasterSummary, type RasterSource, type RasterSummary } from './asm-raster';
 import { Profile, type ProfileWhere } from './asm-profile';
@@ -30,6 +30,65 @@ export const PAL_CLOCK = 985_248;
 export const PAL_LINES = 312;
 export const LINE_CYCLES = 63;
 export const FRAME_CYCLES = PAL_LINES * LINE_CYCLES;
+
+/** Turbo: the whole C64 run as fast as the computer manages (C64_SPEEDS' last) */
+export const C64_TURBO = 0;
+/** The speeds a run in the whole C64 can go at (the C64 screen's Speed): shares of the C64's own speed, slower than
+ *  it, its own (1) and faster, and C64_TURBO. */
+export const C64_SPEEDS: readonly number[] = [0.01, 0.05, 0.1, 0.25, 0.5, 1, 2, C64_TURBO];
+/** a speed kept in the settings, as one of C64_SPEEDS (the C64's own when it is none of them) */
+export const c64Speed = (v: unknown): number => (typeof v === 'number' && C64_SPEEDS.includes(v) ? v : 1);
+/** a speed in words: '25%', '100%', 'Turbo' */
+export const c64SpeedText = (s: number): string => (s === C64_TURBO ? 'Turbo' : `${Math.round(s * 1000) / 10}%`);
+/** the longest time between two animation frames that is made up for, in ms (three of the C64's frames): a window that
+ *  was busy, or hidden, does not race on */
+const PACE_GAP_MS = 60;
+/** the part of an animation frame Turbo runs the C64 in, in ms: the rest is the window's, to draw in */
+const TURBO_MS = 11;
+/** how often the speed the run goes at is measured, in ms */
+const PACE_MEASURE_MS = 500;
+
+/**
+ * The pace of a run in the whole C64 that is shown as it goes: each animation frame, the C64 runs the cycles the time
+ * since the last one is at the speed picked (a share of the C64's own PAL clock; what is left of a cycle, and what the
+ * last instruction ran past, is carried over, so 1% of the speed is 1%). Turbo runs whole frames of the C64 until the
+ * animation frame's time is used. `rate` is the speed it went at over the last half second, as a share of the C64's
+ * (null until measured): at Turbo what the computer manages, else the speed picked unless the computer is too slow.
+ */
+export class C64Pace {
+  private last: number;
+  private owed = 0;
+  private mAt: number;
+  private mCycles = 0;
+  rate: number | null = null;
+  /** `now`: the clock as the run starts, in ms */
+  constructor(now: number) { this.last = now; this.mAt = now; }
+
+  /** One animation frame at `now` ms of the clock (`clock` reads it again as the frame goes, for Turbo): the C64 on at
+   *  `speed` (C64_SPEEDS) until `stop` holds or it ends, as runFor. */
+  frame(m: Pick<AsmC64, 'runFor' | 'cycles'>, now: number, speed: number, stop: ((m: AsmC64) => boolean) | null, clock: () => number = () => now): 'stopped' | 'ended' | 'more' {
+    const dt = Math.max(0, Math.min(PACE_GAP_MS, now - this.last)), c0 = m.cycles;
+    this.last = now;
+    let r: 'stopped' | 'ended' | 'more' = 'more';
+    if (speed === C64_TURBO) {
+      this.owed = 0;
+      const until = clock() + TURBO_MS;
+      do r = m.runFor(FRAME_CYCLES, stop); while (r === 'more' && clock() < until);
+    } else {
+      this.owed += dt * speed * PAL_CLOCK / 1000;
+      const n = Math.floor(this.owed);
+      if (n > 0) r = m.runFor(n, stop);
+      this.owed -= m.cycles - c0;
+    }
+    this.mCycles += m.cycles - c0;
+    if (now - this.mAt >= PACE_MEASURE_MS) {
+      this.rate = this.mCycles * 1000 / ((now - this.mAt) * PAL_CLOCK);
+      this.mAt = now; this.mCycles = 0;
+    }
+    return r;
+  }
+}
+
 /** the C64's time the start may take (RUN typed at READY, BASIC running the line and its SYS) */
 const START_CYCLES = 3 * PAL_CLOCK;
 /** the C64's time a LOAD from tape may take, over the time the file's pulses take: the KERNAL's wait at FOUND, and
@@ -450,6 +509,20 @@ export class AsmC64 {
   picture(now = false): VicScreen {
     if (!now && this.frame) return this.frame;
     return this.draw(this.frameAt, this.writes);
+  }
+
+  /** The picture as a screen has it while the beam draws: this frame down to the raster beam (played back cycle by
+   *  cycle), and after the beam the frame before, which the beam has not drawn over yet. A run slower than the C64
+   *  shows it, so that the picture is seen being made. */
+  pictureSoFar(): VicScreen {
+    const now = this.draw(this.frameAt, this.writes), old = this.frame;
+    if (!old) return now;
+    const { width, height } = now, b = beamPixel(this.beam());
+    // (the first pixel the beam has not drawn: in a blank above or left of the picture, the row's start)
+    const from = b.y < 0 ? 0 : b.y >= height ? width * height : b.y * width + Math.max(0, Math.min(width, b.x));
+    const pixels = now.pixels.slice();
+    pixels.set(old.pixels.subarray(from), from);
+    return { width, height, pixels };
   }
 
   /** where the raster beam is now: the line $D012 reads (its ninth bit in bit 7 of $D011) and the cycle of it the C64

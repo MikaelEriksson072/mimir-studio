@@ -17,7 +17,7 @@ import { profileAddrOf, profileLineOf, type Profile, type ProfileSummary, type R
 import { RasterPane } from './AsmRaster';
 import { ProfilePane } from './AsmProfile';
 import { asListed, copiedFrom, liveLines } from '@mimir/core';
-import { accessMask, accessOf, accessStops as stopsAccess, nextAccess, AsmC64, asmC64Text, asmEndText, asmLoopAt, asmLoopLeft, asmMachineMemory, c64Held, c64Key, cartModeName, crtMode, endedWell, FRAME_CYCLES, h2, h4, LINE_CYCLES, PAL_CLOCK, reasmC64, reasmCallSite, reasmDebugProgram, reasmMachine, SPACE,
+import { accessMask, accessOf, accessStops as stopsAccess, nextAccess, AsmC64, asmC64Text, asmEndText, asmLoopAt, asmLoopLeft, asmMachineMemory, c64Held, c64Key, C64Pace, C64_TURBO, cartModeName, crtMode, endedWell, h2, h4, reasmC64, reasmCallSite, reasmDebugProgram, reasmMachine, SPACE,
   type AccessStop, type Addr, type AnalysisResult, type C64Key, type ReasmDebugProgram, type ReasmDebugProject, type RasterBeam, type Roms, type ScriptMachine, type VicScreen } from '@mimir/core';
 import type { ToastKind } from '../lib/types';
 import { Icon } from '../lib/icons';
@@ -53,7 +53,7 @@ const readKind = (): ReasmMachineKind => (store.get<string | null>(KIND_KEY, nul
 /** What changes as the program runs on: the whole C64's picture (`n` tells one from the next; `beam`: where the raster
  *  beam was as it was drawn) and a count of the parts run. Kept apart from the window's own state, so that a run draws
  *  only the panel and the screen beside the listing each frame, not the window. */
-const useRun = create<{ pic: { p: VicScreen; n: number; beam: RasterBeam } | null; tick: number; side: SideTab }>(() => ({ pic: null, tick: 0, side: 'regs' }));
+const useRun = create<{ pic: { p: VicScreen; n: number; beam: RasterBeam } | null; tick: number; side: SideTab; rate: number | null }>(() => ({ pic: null, tick: 0, side: 'regs', rate: null }));
 /** which of the two a row too narrow for both shows beside the listing: the panel (the registers, the stack, the next
  *  instructions) or the C64's screen. A run in the C64's own time shows the screen, a stop the panel; a click on a tab
  *  picks the other until the next of them. */
@@ -282,7 +282,11 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   useEffect(() => () => { pauseReq.current = true; dbgRef.current = null; }, []);
   /** VICE's ROMs for the whole C64 (asked for once; null: there are none) */
   const roms = useRef<Roms | null | undefined>(undefined);
-  const showPic = (m: AsmC64, now: boolean) => useRun.setState(s => ({ pic: { p: m.picture(now), n: (s.pic?.n ?? 0) + 1, beam: m.beam() } }));
+  /** the C64's picture shown: stopped (`now`) this frame as far as the beam has got; running, the last frame drawn
+   *  whole, or slower than the C64 (`slow`) the picture as the beam draws it, the frame before after the beam */
+  const showPic = (m: AsmC64, now: boolean, slow = false) => useRun.setState(s => ({ pic: { p: slow ? m.pictureSoFar() : m.picture(now), n: (s.pic?.n ?? 0) + 1, beam: m.beam() } }));
+  /** the speed a run in the C64's time goes at, measured (null: none goes on) */
+  const showRate = (rate: number | null) => { if (useRun.getState().rate !== rate) useRun.setState({ rate }); };
   const [live, setLive] = useState<ReasmLive | null>(null);
   const [seen, setSeen] = useState<ReasmSeen | null>(null);
   const memOf = (d: Debugging) => (d.m instanceof AsmC64 ? d.m.m.ram.slice() : asmMachineMemory(d.m));
@@ -375,10 +379,11 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     setDbg(d); dbgRef.current = d;
     stopped(d);
     if (until != null && at(m) !== until) go(() => at(m) === until);
-    else if (andGo) go(null);
+    else if (andGo) go(null, false, m instanceof AsmC64);
   };
   /** on until `stop` holds, a breakpoint's instruction is next, or the run ends; in parts, so the window keeps drawing
-   *  (the whole C64 with `live`: in the C64's own time, a frame of it an animation frame, its picture drawn each time).
+   *  (the whole C64 with `inTime`: in the C64's time at the speed picked in its screen's head, slower than it, its own
+   *  or Turbo, which can be changed as it goes; its picture drawn each animation frame).
    *  The breakpoints are read as each part starts: one set while it runs stops it. */
   const go = (stop: ((m: Pick<ScriptMachine, 'cpu'>) => boolean) | null, keepPrev = false, inTime = false) => {
     const d = dbgRef.current; if (!d || busyRef.current) return;
@@ -398,18 +403,18 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     left();
     pauseReq.current = false; busyRef.current = true; setBusy(true);
     const c64m = d.m instanceof AsmC64 ? d.m : null;
-    const done = () => { busyRef.current = false; setBusy(false); setEntered(enteredRef.current); if (c64m && inTime) showSide('regs'); stopped(d); };
+    const done = () => { busyRef.current = false; setBusy(false); showRate(null); setEntered(enteredRef.current); if (c64m && inTime) showSide('regs'); stopped(d); };
     if (c64m && inTime) {
       showSide('screen');
-      let last = performance.now();
+      const pace = new C64Pace(performance.now());
       const frame = (t: number) => {
-        if (dbgRef.current !== d) return;
+        if (dbgRef.current !== d) { showRate(null); return; }
         if (pauseReq.current) { done(); return; }
-        // the C64's time since the last frame (at most three of its frames: a window that was busy does not race on)
-        const cycles = Math.min(3 * FRAME_CYCLES, Math.max(LINE_CYCLES, Math.round((t - last) * PAL_CLOCK / 1000)));
-        last = t;
-        const r = c64m.runFor(cycles, stops());
-        showPic(c64m, false); ticked(); publishLive(d, true);
+        // the C64's time since the last frame at the speed picked (C64Pace: at most three of its frames' time is made
+        // up for, so a window that was busy does not race on; Turbo: as many frames as the animation frame has time for)
+        const speed = useScripts.getState().c64.speed;
+        const r = pace.frame(c64m, t, speed, stops(), () => performance.now());
+        showPic(c64m, false, speed !== C64_TURBO && speed < 1); showRate(pace.rate); ticked(); publishLive(d, true);
         if (r === 'more') { requestAnimationFrame(frame); return; }
         done();
       };
@@ -632,7 +637,7 @@ export function ReasmDebugBar({ g, onToCursor, findings, onFindings }: { g: Reas
       <div className="scr-dbg-tools">
         {g.busy
           ? <button className="btn small" onClick={g.pause} title="Stop where it is now, and go on debugging from there"><Icon name="pause" size={13} /><span className="lbl">Pause</span></button>
-          : <button className="btn small primary" onClick={g.cont} title={whole ? 'Go on in the C64\'s own time, the screen beside the listing live, to the next breakpoint or until Pause (Ctrl+Enter). Click the screen and type to use the C64\'s keyboard: Esc is RUN/STOP, Alt is C=, Tab is CTRL' : 'Go on to the end of the run, or to the next breakpoint (Ctrl+Enter)'}><Icon name="play" size={13} /><span className="lbl">Continue</span><kbd>Ctrl+Enter</kbd></button>}
+          : <button className="btn small primary" onClick={g.cont} title={whole ? 'Go on in the C64\'s time at the speed picked in its screen\'s head (Speed: slower than a C64, a C64\'s own, or Turbo), the screen beside the listing live, to the next breakpoint or until Pause (Ctrl+Enter). Click the screen and type to use the C64\'s keyboard: Esc is RUN/STOP, Alt is C=, Tab is CTRL' : 'Go on to the end of the run, or to the next breakpoint (Ctrl+Enter)'}><Icon name="play" size={13} /><span className="lbl">Continue</span><kbd>Ctrl+Enter</kbd></button>}
         <button className="btn small" disabled={g.busy} onClick={g.step} title="Run the next instruction, into a JSR (F8)"><Icon name="stepin" size={13} /><span className="lbl">Step</span><kbd>F8</kbd></button>
         <button className="btn small" disabled={g.busy} onClick={g.over} title="Run the next instruction; a JSR runs until it returns (F6)"><Icon name="stepover" size={13} /><span className="lbl">Over</span><kbd>F6</kbd></button>
         <button className="btn small" disabled={g.busy} onClick={g.out} title="Run until the routine it is in returns (Shift+F6)"><Icon name="stepout" size={13} /><span className="lbl">Out</span><kbd>Shift+F6</kbd></button>
@@ -762,7 +767,7 @@ export function ReasmDebugSide({ g, names: plain, rowWidth }: { g: ReasmDebugger
   // (drawn again as the run goes on: its picture, and the count of its parts)
   const pic = useRun(s => s.pic);
   useRun(s => s.tick);
-  const side = useRun(s => s.side);
+  const side = useRun(s => s.side), rate = useRun(s => s.rate);
   const d = g.d;
   if (!d) return null;
   const { nameOf, addrText, labels, toast, watches, accessStops } = g.host;
@@ -821,6 +826,7 @@ export function ReasmDebugSide({ g, names: plain, rowWidth }: { g: ReasmDebugger
           <ScriptScreenPanel screen={m instanceof AsmC64 ? m.text() : m.screen.state()} live extended={c64.extended} zoom={c64.zoom} mag={c64.mag} size={c64.size}
             picture={m instanceof AsmC64 ? pic?.p ?? null : null} frame={pic?.n ?? 0}
             beam={m instanceof AsmC64 ? pic?.beam ?? null : null} raster={c64.raster} onRaster={v => setC64({ raster: v })} onRasterLine={m instanceof AsmC64 && !g.busy ? g.runToLine : null}
+            speed={c64.speed} onSpeed={v => setC64({ speed: v })} rate={rate}
             tools={m instanceof AsmC64 ? <select className="reasm-dbg-joy" aria-label="Keys on the C64 screen" value={g.joy} onChange={e => g.setJoy(Number(e.target.value) as ReasmJoy)}
               title="What the PC's keys are when the C64's screen has the focus: its keyboard, or with a joystick the arrow keys (or 8 2 4 6 on the number pad) its directions and Right Ctrl (or 0 on the number pad) its fire button; the other keys stay the keyboard's. Most games read the joystick in port 2">
               <option value={0}>Keyboard</option><option value={2}>Joystick 2</option><option value={1}>Joystick 1</option>

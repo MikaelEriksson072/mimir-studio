@@ -432,6 +432,89 @@ test('the Assembler in the whole C64: RUN typed at READY, stopped at the program
   await page.getByRole('combobox', { name: 'Runs in' }).selectOption('memory');
 });
 
+test('the speed of the whole C64: 100% is the C64\'s own time, 10% a tenth of it with the picture shown as the beam draws it, Turbo faster; picked in the screen\'s head, changed as it runs, kept', async ({ workDir: work, app, page }) => {
+  const vice = 'C:\\C64\\VICE';
+  const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };
+  test.skip(!process.env.C64_ROMS && !found(), 'needs VICE\'s ROMs');
+  const dir = join(work, 'speed');
+  mkdirSync(dir);
+  // the border's colour counted up for ever
+  writeFileSync(join(dir, 'main.asm'), 'BasicUpstart2(start)\nstart:\n  inc $d020\n  jmp start\n');
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  await page.getByRole('combobox', { name: 'Runs in' }).selectOption('c64');
+  const dbgPanel = page.getByRole('complementary', { name: 'Debugger' });
+  const screen = page.getByRole('region', { name: 'C64 screen' });
+  const speed = screen.getByRole('combobox', { name: 'Speed' });
+  const now = screen.getByLabel('Speed now');
+  /** Debug, on for `ms` at the speed picked, Stop: the C64's time the run took, in seconds */
+  const ran = async (ms: number) => {
+    await page.getByRole('button', { name: /^Debug/ }).click();
+    await expect(dbgPanel.getByRole('status')).toContainText('main.asm line 3', { timeout: 30_000 });
+    await page.getByRole('button', { name: /^Continue/ }).click();
+    await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
+    await page.waitForTimeout(ms);
+    await page.getByRole('button', { name: 'Stop' }).click();
+    const last = page.getByRole('tabpanel', { name: 'Last run' });
+    await expect(last).toContainText(/s of the C64's time\)\./);
+    return Number(/([\d.]+) s of the C64's time/.exec((await last.textContent()) ?? '')![1]);
+  };
+
+  // the C64's own speed from the start: about as long as the clock's
+  await page.getByRole('button', { name: /^Debug/ }).click();
+  await expect(dbgPanel.getByRole('status')).toContainText('main.asm line 3', { timeout: 30_000 });
+  await expect(speed).toHaveValue('1');
+  await expect(speed.locator('option')).toHaveText(['1%', '5%', '10%', '25%', '50%', '100%', '200%', 'Turbo']);
+  // (the head has room for it: its last button is not cut off)
+  const head = await screen.locator('.c64s-head').boundingBox(), close = await screen.getByRole('button', { name: 'Close the C64 screen' }).boundingBox();
+  expect(close!.x + close!.width).toBeLessThanOrEqual(head!.x + head!.width);
+  await page.getByRole('button', { name: 'Stop' }).click();
+  const own = await ran(2000);
+  expect(own).toBeGreaterThan(1.2);
+  expect(own).toBeLessThan(3);
+
+  // a tenth of it; the picture is shown as the beam draws it, so the beam's line moves down the frame it is in
+  await speed.selectOption({ label: '10%' });
+  await screen.getByRole('switch', { name: 'Raster view' }).check();
+  await page.getByRole('button', { name: /^Debug/ }).click();
+  await expect(dbgPanel.getByRole('status')).toContainText('main.asm line 3', { timeout: 30_000 });
+  await page.getByRole('button', { name: /^Continue/ }).click();
+  await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
+  const beam = screen.getByRole('group', { name: /^Raster beam\./ });
+  const lineNow = async () => Number(/Line (\d+):/.exec((await beam.getAttribute('aria-label')) ?? '')![1]);
+  // (a frame takes a fifth of a second: lines 60 to 250 take over a tenth, and the beam is seen on its way)
+  await expect.poll(lineNow, { timeout: 15_000, intervals: [15] }).toBeGreaterThan(60);
+  await expect.poll(lineNow, { timeout: 15_000, intervals: [15] }).toBeLessThan(250);
+  await shot(page, '10b-c64-slow');
+  await page.getByRole('button', { name: 'Stop' }).click();
+  await screen.getByRole('switch', { name: 'Raster view' }).uncheck();
+  const slow = await ran(2000);
+  expect(slow).toBeGreaterThan(0.1);
+  expect(slow).toBeLessThan(0.35);
+
+  // Turbo: more than the C64's own, and the head says how fast; changed while it runs, back to the C64's own
+  await speed.selectOption({ label: 'Turbo' });
+  await page.getByRole('button', { name: /^Debug/ }).click();
+  await expect(dbgPanel.getByRole('status')).toContainText('main.asm line 3', { timeout: 30_000 });
+  await page.getByRole('button', { name: /^Continue/ }).click();
+  await expect(now).toHaveText(/^\d+%$/, { timeout: 15_000 });
+  expect(parseInt((await now.textContent())!, 10)).toBeGreaterThan(130);
+  await speed.selectOption({ label: '100%' });
+  await expect(now).toHaveCount(0, { timeout: 15_000 });
+  await speed.selectOption({ label: 'Turbo' });
+  await page.getByRole('button', { name: 'Stop' }).click();
+  await expect(now).toHaveCount(0);
+  const turbo = await ran(2000);
+  expect(turbo).toBeGreaterThan(own * 1.3);
+  // the choice is kept with the screen's settings
+  await expect(speed).toHaveValue('0');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('kr.scriptScreen') ?? '{}').speed)).toBe(0);
+  await speed.selectOption({ label: '100%' });
+  await page.getByRole('combobox', { name: 'Runs in' }).selectOption('memory');
+});
+
 test('Loop in the Assembler\'s debugger: the loop the PC is in run to its end (Ctrl+F6 and the button), the routine it calls run in it; a raster wait in the whole C64; none where the PC is in no loop', async ({ workDir: work, app, page }) => {
   const dir = join(work, 'loops');
   mkdirSync(dir);

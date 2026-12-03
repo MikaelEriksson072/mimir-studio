@@ -123,7 +123,7 @@ export { C64_RGB, rgbCharset, rgbPicture, rgbSprites, type Rgba, type RgbCells }
 export { asmC64Notes, type AsmC64Note } from './asm-c64check';
 export { ASM_BLOCK_INFO, ASM_BLOCK_KINDS, ASM_MARK_CHOICES, ASM_MARK_WORDS, asmApplyLineEdits, asmBlockBytes, asmBlockMarks, asmBlockText, asmLabel, asmMarkAt, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, assemblerSources, libraryLabel, type AsmLineEdit, type AsmTypeTarget, type AssemblerSources, type AsmBlockInfo, type AsmBlockKind, type AsmBlockMark, type AsmBlockRequest, type AsmBlockText } from './asm-blocks';
 export { RELEASE_KINDS, releaseImage, releaseStarts, type ReleaseKind } from './asm-release';
-export { AsmC64, asmC64Text, c64Held, c64Key, C64_KEYS, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, PAL_LINES, NOWHERE, type AsmC64Cart, type AsmC64Options, type AsmC64Program, type C64Key } from './asm-c64';
+export { AsmC64, asmC64Text, c64Held, c64Key, C64_KEYS, C64Pace, c64Speed, c64SpeedText, C64_SPEEDS, C64_TURBO, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, PAL_LINES, NOWHERE, type AsmC64Cart, type AsmC64Options, type AsmC64Program, type C64Key } from './asm-c64';
 export { RunTrace, TRACE_SIZE, type TraceEntry } from './run-trace';
 export { compileCond, condStops, condText, readyConds, tidyCond, type BreakCond, type CondContext, type CondFn, type ReadyCond } from './break-cond';
 export { readOceanDisk, type OceanDisk, type OceanDiskFile } from './c64/ocean-disk';

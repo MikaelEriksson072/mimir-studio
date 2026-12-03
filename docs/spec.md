@@ -4825,6 +4825,21 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     klicks är hela pixlar och kan hamna en rad fel när en C64-rad är mindre än en pixel. Medan programmet kör är ett
     klick på skärmen fortfarande bara fokus för tangentbordet. Stillastående med *Raster* på öppnar ett dubbelklick inte
     den stora skärmen (knappen gör det), och ett drag som panorerar en inzoomad skärm är inget klick.
+  - **Hastigheten** (2026-12-03, användarens önskan: långsammare än en C64, C64:ans sanna hastighet och turbo): valet
+    *Speed* i skärmens huvud (`C64_SPEEDS`: 1 %, 5 %, 10 %, 25 %, 50 %, 100 %, 200 % och *Turbo*; 100 % från början,
+    sparat med skärmens inställningar som `speed`, gemensamt för Assemblern och re-assemblerns debugger, 13.2c) säger
+    hur fort hela C64:an går när den kör vidare i sin tid (*Continue*). 100 % är en riktig C64:s hastighet (PAL,
+    985 248 cykler i sekunden, 50 bildrutor). Lägre är en andel av den: `C64Pace` ger C64:an tiden sedan förra
+    animationsrutan gånger hastigheten och bär med sig resten av en cykel och det den sista instruktionen gick över,
+    så 1 % är 1 % (ungefär två och en halv rasterrad per animationsruta). Långsammare än 100 % visas bilden som
+    strålen ritar den (`AsmC64.pictureSoFar()`): den här bildrutan ned till strålen och efter strålen bildrutan före,
+    som en bildskärm har den, så att man ser bilden bli till (med *Raster* på följer linjen med). *Turbo* kör hela
+    C64-bildrutor så länge animationsrutan har tid (11 ms av den) och huvudet säger då hur fort det går mot en riktig
+    C64 (*Speed now*, t.ex. *1400%*; samma bricka, i varningsfärg, när datorn inte hinner med den valda hastigheten).
+    Högst tre C64-bildrutors tid tas igen efter en animationsruta som dröjde. Valet kan ändras medan C64:an kör. En
+    körning som startar på en gång (*Continue* utan debugger igång, ett skripts `debug.open({ go: true })`) går också
+    i den valda hastigheten; förut gick den för fullt. *Step*, *Over*, *Out*, *Loop*, *To cursor* och klick på en
+    rasterrad kör alltid direkt, så fort det går, och körning i enbart minnet har ingen tid att hålla.
 - **Under koden** flikarna *Problems* (kontrollens problem medan man skriver, det senaste byggets, och vad `.print`
   skrev), *Build* (kommandoraden och vad assemblern skrev) och *Last run* (hur den senaste körningen i Mimir slutade,
   registren); raden till höger säger det senaste bygget och om VICE startades.
@@ -5730,7 +5745,7 @@ och kör fram till instruktionen.
 
 | Knapp | Tangent | Gör |
 |---|---|---|
-| *Continue* / *Pause* | `Ctrl+Enter` | vidare till nästa brytpunkt; hela C64:an i sin egen tid med skärmen levande |
+| *Continue* / *Pause* | `Ctrl+Enter` | vidare till nästa brytpunkt; hela C64:an i sin tid med skärmen levande, i hastigheten som *Speed* i skärmens huvud säger (10.7) |
 | *Step* | `F8` | nästa instruktion, in i en `JSR` |
 | *Over* | `F6` | nästa instruktion; en `JSR` körs tills den returnerar |
 | *Out* | `Shift+F6` | tills rutinen den är i returnerar |
@@ -5920,8 +5935,9 @@ kolumnens höjd, i stället för skärmen staplad över panelen. Debug börjar p
 klick på en flik väljer den andra till nästa sådant byte. *Step*, *Over*, *Out*, *Loop* och *To cursor* byter inte.
 *C64 screen* i raden öppnar skärmen på sin flik. I skärmens huvud utelämnas där storleken, *now* och skärmikonen
 (fliken säger vad det är), med mindre mellanrum, så att *Raster* (rastervyn, 10.7) behåller sitt ord; först under
-300 px står brytaren ensam. *Extended* (som en C64-bild aldrig kan ha) utelämnas i debuggerns skärm överallt, så att
-hela huvudet får plats. Rastervyns text delas på två rader (registren, cykeln) där en är för smal.
+300 px står brytaren ensam. *Extended* (som en C64-bild aldrig kan ha) utelämnas i skärmens huvud överallt där
+C64:ans egen bild visas, och ett huvud som ändå är för smalt för sina delar (med *Speed*, 10.7) fortsätter på en
+andra rad från höger, så att inget skärs av. Rastervyns text delas på två rader (registren, cykeln) där en är för smal.
 (`useRun.side`, `showSide`; flikarna finns bara när skärmen är öppen, och döljs med CSS i en bred rad.)
 
 **Memory och Graphics** visar maskinens minne som det är nu, hela (också det programmet inte laddade), med en rad som

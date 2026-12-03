@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { AsmC64, FRAME_CYCLES } from '../src/asm-c64';
+import { AsmC64, C64Pace, c64Speed, c64SpeedText, C64_SPEEDS, C64_TURBO, FRAME_CYCLES, PAL_CLOCK } from '../src/asm-c64';
 import { findC64Roms } from '../src/node';
 import { beamPixel, vicFrame, VIC_BANK, VIC_SCREEN, type VicWrite } from '../src/c64/vicscreen';
 import type { AsmC64Options } from '../src/asm-c64';
@@ -86,6 +86,85 @@ describe.skipIf(!roms)('a running C64\'s screen against VICE', () => {
     m.runFor(FRAME_CYCLES, null);
     expect(m.cpu.pc).toBe(0x081e);
     expect(m.beam()).toMatchObject({ compare: 0x120, irq: true });
+  });
+
+  it('shows the picture as the beam draws it: this frame down to the beam, the frame before after it', () => {
+    const prg = fixture('fld.prg');
+    const c = { ok: true, entry: 0x080e, entryFrom: 'basic', asm: { prg, written: new Uint8Array(0x10000) }, check: { names: new Map(), lines: [] } };
+    const m = new AsmC64(c as unknown as ConstructorParameters<typeof AsmC64>[0], { roms: roms! } as AsmC64Options);
+    m.runFor(50 * FRAME_CYCLES, null);
+    m.runUntil(m.untilLine(150), 100_000);
+    m.runFor(20, null);
+    const b = beamPixel(m.beam()), w = VIC_SCREEN.width;
+    expect(b.y).toBe(150 - VIC_SCREEN.firstLine);
+    const cut = b.y * w + Math.max(0, Math.min(w, b.x));
+    const now = m.picture(true), last = m.picture(), so = m.pictureSoFar();
+    expect([so.width, so.height]).toEqual([VIC_SCREEN.width, VIC_SCREEN.height]);
+    expect(Array.from(so.pixels.subarray(0, cut))).toEqual(Array.from(now.pixels.subarray(0, cut)));
+    expect(Array.from(so.pixels.subarray(cut))).toEqual(Array.from(last.pixels.subarray(cut)));
+    // (neither picture is changed by it)
+    expect(Array.from(m.picture().pixels)).toEqual(Array.from(last.pixels));
+  });
+});
+
+describe('C64Pace', () => {
+  /** a machine that only counts: runFor runs instructions of 3 cycles (so it runs up to 2 cycles past what was asked) */
+  const counter = (cost = 0) => {
+    const m = { cycles: 0, calls: 0, clock: 0, runFor(n: number, stop: unknown) { void stop; m.calls++; const until = m.cycles + n; while (m.cycles < until) m.cycles += 3; m.clock += cost; return 'more' as const; } };
+    return m;
+  };
+
+  it('has the speeds: slower than the C64, its own, faster, and Turbo', () => {
+    expect(C64_SPEEDS).toContain(1);
+    expect(C64_SPEEDS.some(s => s > 0 && s < 1)).toBe(true);
+    expect(C64_SPEEDS[C64_SPEEDS.length - 1]).toBe(C64_TURBO);
+    expect(C64_SPEEDS.map(c64SpeedText)).toEqual(['1%', '5%', '10%', '25%', '50%', '100%', '200%', 'Turbo']);
+    expect([c64Speed(0.25), c64Speed(C64_TURBO), c64Speed(0.3), c64Speed(undefined), c64Speed('1')]).toEqual([0.25, C64_TURBO, 1, 1, 1]);
+  });
+
+  it('runs in the time of the C64 at 100%: a second of animation frames is a second of its clock', () => {
+    const m = counter(), p = new C64Pace(0);
+    for (let k = 1; k <= 60; k++) p.frame(m, k * 1000 / 60, 1, null);
+    expect(Math.abs(m.cycles - PAL_CLOCK)).toBeLessThan(4);
+    expect(p.rate).toBeCloseTo(1, 2);
+  });
+
+  it('runs a share of it slower and faster: 1% is 1% (what is left of the cycles of a frame is carried over), 200% twice', () => {
+    for (const speed of [0.01, 0.05, 0.5, 2]) {
+      const m = counter(), p = new C64Pace(0);
+      // (144 animation frames a second: 68 cycles a frame at 1%, never a whole number)
+      for (let k = 1; k <= 288; k++) p.frame(m, k * 1000 / 144, speed, null);
+      expect(Math.abs(m.cycles - 2 * speed * PAL_CLOCK)).toBeLessThan(4);
+      expect(p.rate).toBeCloseTo(speed, 3);
+    }
+  });
+
+  it('does not make up for a window that was busy: at most three frames of the C64 for one animation frame', () => {
+    const m = counter(), p = new C64Pace(0);
+    p.frame(m, 5000, 1, null);
+    expect(m.cycles).toBeLessThanOrEqual(Math.ceil(0.06 * PAL_CLOCK) + 3);
+    expect(m.cycles).toBeGreaterThan(2.9 * FRAME_CYCLES);
+  });
+
+  it('Turbo runs whole frames of the C64 for the time of an animation frame, and says how fast that was', () => {
+    // (a frame of the C64 takes 2 ms of the computer's time: 6 of them fit, 60 times a second is 360 frames for 50)
+    const m = counter(2), p = new C64Pace(0);
+    for (let k = 1; k <= 60; k++) { m.clock = k * 1000 / 60; p.frame(m, m.clock, C64_TURBO, null, () => m.clock); }
+    expect(m.calls).toBe(60 * 6);
+    expect(p.rate!).toBeGreaterThan(7);
+    // back at the C64's own speed, nothing of it is owed
+    const c = m.cycles;
+    p.frame(m, 1000 + 1000 / 60, 1, null);
+    expect(m.cycles - c).toBeLessThan(FRAME_CYCLES);
+  });
+
+  it('stops where the run stops', () => {
+    const p = new C64Pace(0);
+    const stopping = { cycles: 0, runFor: () => 'stopped' as const };
+    expect(p.frame(stopping, 20, 1, null)).toBe('stopped');
+    expect(p.frame(stopping, 40, C64_TURBO, null)).toBe('stopped');
+    const ended = { cycles: 0, runFor: () => 'ended' as const };
+    expect(p.frame(ended, 60, 0.5, null)).toBe('ended');
   });
 });
 

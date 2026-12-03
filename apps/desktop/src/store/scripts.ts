@@ -2,7 +2,7 @@
  * (its scratchpads and its changes to the program are kept in the project, the rest of a run is not), the one running
  * and the output's height; and the library of scripts, which every project can take a copy of (kept by the app). */
 import { create } from 'zustand';
-import { readScriptFile, scriptFileName, scriptFileText, b64dec, b64enc, tidyInit, SCREEN_C64, screenSize, type ScreenSize, type Patch, type ScriptInit, type ScriptLang, type ScriptPad, type ScriptPadSource, type ScriptRun, type ScriptWatchEntry, type ScriptWriteFailure, type ScriptZpInit, type UserScript } from '@mimir/core';
+import { c64Speed, readScriptFile, scriptFileName, scriptFileText, b64dec, b64enc, tidyInit, SCREEN_C64, screenSize, type ScreenSize, type Patch, type ScriptInit, type ScriptLang, type ScriptPad, type ScriptPadSource, type ScriptRun, type ScriptWatchEntry, type ScriptWriteFailure, type ScriptZpInit, type UserScript } from '@mimir/core';
 import { store } from '../lib/util';
 
 /** the output's tabs (spec 10.3): what the runs start with, the watch list, what the script changed in the program,
@@ -45,8 +45,9 @@ const SCREEN_KEY = 'kr.scriptScreen';
  *  the C64's 40×25, as many as the panel has room for), how big a C64 pixel is there (SCREEN_ZOOMS), the zoom of the
  *  40×25 screen (`mag`: 0 is Fit, as big as the panel has room for; else SCREEN_MAGS, the panel scrolling when it is
  *  bigger), the panel's width, the size extended mode last had (what a run gets), and whether a whole C64's picture
- *  shows its raster beam (`raster`: the Assembler's and the re-assembler's debugger's). */
-export interface ScreenPrefs { open: boolean; extended: boolean; zoom: number; mag: number; width: number; size: ScreenSize; raster: boolean }
+ *  shows its raster beam (`raster`: the Assembler's and the re-assembler's debugger's), and the speed a whole C64
+ *  runs at when it goes on in its time (`speed`: a share of the C64's own, core's C64_SPEEDS; 0 is Turbo). */
+export interface ScreenPrefs { open: boolean; extended: boolean; zoom: number; mag: number; width: number; size: ScreenSize; raster: boolean; speed: number }
 /** the sizes of a C64 pixel extended mode has: CSS pixels, made whole pixels of the display (ScriptScreen.tsx) */
 export const SCREEN_ZOOMS = [1, 2, 3, 4] as const;
 /** the zooms of the 40×25 screen besides Fit: a C64 pixel's size in CSS pixels, made whole pixels of the display */
@@ -54,7 +55,7 @@ export const SCREEN_MAGS = [1, 2, 3, 4, 5, 6, 8] as const;
 const readScreenPrefs = (): ScreenPrefs => {
   const v = store.get<Partial<ScreenPrefs> | null>(SCREEN_KEY, null) ?? {};
   const zoom = SCREEN_ZOOMS.includes(v.zoom as 1) ? v.zoom! : 1, mag = SCREEN_MAGS.includes(v.mag as 1) ? v.mag! : 0;
-  return { open: v.open === true, extended: v.extended === true, zoom, mag, width: Number.isFinite(v.width) ? Math.max(240, Math.min(2000, v.width!)) : 520, size: screenSize(v.size), raster: v.raster === true };
+  return { open: v.open === true, extended: v.extended === true, zoom, mag, width: Number.isFinite(v.width) ? Math.max(240, Math.min(2000, v.width!)) : 520, size: screenSize(v.size), raster: v.raster === true, speed: c64Speed(v.speed) };
 };
 const GUIDE_KEY = 'kr.scriptGuide';
 /** The scripting guide beside a script's code (kept by the app): shown or not, and its width (the edge dragged). */

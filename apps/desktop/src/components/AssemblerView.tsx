@@ -10,7 +10,7 @@
  * (AssemblerHome) makes a new Assembler project, or makes one of a folder of sources. */
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
-import { AsmC64, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, asmRoutineAt, asmTestLines, asmLoopAt, asmLoopLeft,runAsmTests, asmZeroPage, type ZpMap, asmLint, type AsmLint, ASM_TEMPLATES, asmTemplateText, type AsmTemplateId, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type RasterBeam, type Roms, type VicScreen } from '@mimir/core';
+import { AsmC64, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, asmRoutineAt, asmTestLines, asmLoopAt, asmLoopLeft,runAsmTests, asmZeroPage, type ZpMap, asmLint, type AsmLint, ASM_TEMPLATES, asmTemplateText, type AsmTemplateId, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, C64Pace, C64_TURBO, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type RasterBeam, type Roms, type VicScreen } from '@mimir/core';
 import type { ScriptAssemblerData, ScriptAssemblerRequest, ScriptDebugRequest } from '@mimir/core';
 import { ASM_SOURCE, ASM_TEXT, asmAddrOf, asmDiskImage, asmImportInMain, asmArgLibdirs, asmDropPath, asmCallSite, asmEndText, asmLineAt, asmMacroAt, asmMacroAddrs, asmMachine, checkAsm, dataFiles, endedWell, h4, LANG_TITLE, mainFile, splitArgs, splitLabel, type Addr, type AsmCheck, type ScriptLang, type ScriptMachine } from '@mimir/core';
 import type { AsmChangeRequest, AsmEntry, AsmFolder, AsmStartInfo, BuildResult, GitVersion } from '../../shared/ipc';
@@ -1206,7 +1206,11 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   const roms = useRef<Roms | null | undefined>(undefined), toldNoRoms = useRef(false);
   /** the whole C64's picture shown, and a count that tells one from the next */
   const [pic, setPic] = useState<{ p: VicScreen; n: number; beam: RasterBeam } | null>(null);
-  const showPic = (m: AsmC64, now: boolean) => setPic(x => ({ p: m.picture(now), n: (x?.n ?? 0) + 1, beam: m.beam() }));
+  /** (stopped, `now`: this frame as far as the beam has got; running, the last frame drawn whole, or slower than the
+   *  C64, `slow`: the picture as the beam draws it, the frame before after the beam) */
+  const showPic = (m: AsmC64, now: boolean, slow = false) => setPic(x => ({ p: slow ? m.pictureSoFar() : m.picture(now), n: (x?.n ?? 0) + 1, beam: m.beam() }));
+  /** the speed a run in the C64's time goes at, measured (null: none goes on) */
+  const [rate, setRate] = useState<number | null>(null);
   /** an address's file and line, in words (a macro's code: the line of its body, the macro and the line that calls it) */
   const lineText = (c: AsmCheck, a: Addr): string | null => {
     const mc = asmMacroAt(c, a);
@@ -1431,28 +1435,29 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     const d: Debugging = { m, c, prev: null };
     setDbg(d); dbgRef.current = d;
     stopped(d);
-    if (andGo) go(null);
+    if (andGo) go(null, false, m instanceof AsmC64);
   };
   /** on until `stop` holds, a breakpoint's line is next, or the run ends; in parts, so the window keeps drawing (the
-   *  whole C64 with `live`: in the C64's own time, a frame of it an animation frame, its picture drawn each time) */
+   *  whole C64 with `live`: in the C64's time at the speed picked in its screen's head, slower than it, its own or
+   *  Turbo, which can be changed as it goes; its picture drawn each animation frame) */
   const go = (stop: ((m: Pick<ScriptMachine, 'cpu'>) => boolean) | null, keepPrev = false, live = false) => {
     const d = dbgRef.current; if (!d || busyRef.current) return;
     const bps = bpAddrs(d.c);
     const at = (m: Pick<ScriptMachine, 'cpu'>) => (stop ? stop(m) : false) || (bps.size > 0 && bps.has(m.cpu.pc));
     if (!keepPrev) d.prev = regsOf(d.m);
     pauseReq.current = false; busyRef.current = true; setDbgBusy(true);
-    const done = () => { busyRef.current = false; setDbgBusy(false); stopped(d); };
+    const done = () => { busyRef.current = false; setDbgBusy(false); setRate(null); stopped(d); };
     const c64m = d.m instanceof AsmC64 ? d.m : null;
     if (c64m && live) {
-      let last = performance.now();
+      const pace = new C64Pace(performance.now());
       const frame = (t: number) => {
-        if (dbgRef.current !== d) return;
+        if (dbgRef.current !== d) { setRate(null); return; }
         if (pauseReq.current) { done(); return; }
-        // the C64's time since the last frame (at most three of its frames: a window that was busy does not race on)
-        const cycles = Math.min(3 * FRAME_CYCLES, Math.max(LINE_CYCLES, Math.round((t - last) * PAL_CLOCK / 1000)));
-        last = t;
-        const r = c64m.runFor(cycles, at);
-        showPic(c64m, false); setTick(n => n + 1); publishLive(d, true);
+        // the C64's time since the last frame at the speed picked (C64Pace: at most three of its frames' time is made
+        // up for, so a window that was busy does not race on; Turbo: as many frames as the animation frame has time for)
+        const speed = useScripts.getState().c64.speed;
+        const r = pace.frame(c64m, t, speed, at, () => performance.now());
+        showPic(c64m, false, speed !== C64_TURBO && speed < 1); setRate(pace.rate); setTick(n => n + 1); publishLive(d, true);
         if (r === 'more') { requestAnimationFrame(frame); return; }
         done();
       };
@@ -2534,7 +2539,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
           {dbg ? <div className="scr-dbg-tools" role="group" aria-label="Debugging">
             {dbgBusy
               ? <button className="btn" onClick={() => { pauseReq.current = true; }} title="Stop where it is now, and go on debugging from there">Pause</button>
-              : <button className="btn primary" onClick={contDbg} title={dbg?.m instanceof AsmC64 ? 'Go on in the C64\'s own time, the screen beside the code live, to the next breakpoint or until Pause (Ctrl+Enter)' : 'Go on to the end of the run, or to the next breakpoint (Ctrl+Enter)'}><Icon name="play" />Continue<kbd>Ctrl+Enter</kbd></button>}
+              : <button className="btn primary" onClick={contDbg} title={dbg?.m instanceof AsmC64 ? 'Go on in the C64\'s time at the speed picked in its screen\'s head (Speed: slower than a C64, a C64\'s own, or Turbo), the screen beside the code live, to the next breakpoint or until Pause (Ctrl+Enter)' : 'Go on to the end of the run, or to the next breakpoint (Ctrl+Enter)'}><Icon name="play" />Continue<kbd>Ctrl+Enter</kbd></button>}
             <button className="btn" disabled={dbgBusy} onClick={stepDbg} title="Run the next instruction; into a JSR, and into a macro: its own code is shown, the line that calls it marked (F8)">Step<kbd>F8</kbd></button>
             <button className="btn" disabled={dbgBusy} onClick={overDbg} title="Run the next instruction; a JSR runs until it returns, a macro (in its code) to its end: back after the line that calls it (F6)">Over<kbd>F6</kbd></button>
             <button className="btn" disabled={dbgBusy} onClick={outDbg} title="Run until the routine it is in returns (Shift+F6)">Out<kbd>Shift+F6</kbd></button>
@@ -2562,7 +2567,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
             <Icon name="sliders" size={14} /></button>
         </div>
         {dbg && (dbg.m instanceof AsmC64
-          ? <p className="scr-howto scr-dbg-note" role="note"><Icon name="info" size={13} /><span>Debugging in the whole C64 (Sindri, VICE's ROMs): {dbg.m.typed} was typed at READY and the program stopped at its first instruction. <b>Continue</b> runs it in the C64's own time with the screen live; click the screen and type to use the C64's keyboard. The code cannot be changed until you stop; a click left of a line number sets a breakpoint.</span></p>
+          ? <p className="scr-howto scr-dbg-note" role="note"><Icon name="info" size={13} /><span>Debugging in the whole C64 (Sindri, VICE's ROMs): {dbg.m.typed} was typed at READY and the program stopped at its first instruction. <b>Continue</b> runs it in the C64's time (at the Speed picked in the screen's head) with the screen live; click the screen and type to use the C64's keyboard. The code cannot be changed until you stop; a click left of a line number sets a breakpoint.</span></p>
           : <p className="scr-howto scr-dbg-note" role="note"><Icon name="info" size={13} /><span>Debugging in Mimir's 6510{machineKind === 'c64' ? ', memory only, as VICE\'s ROMs were not found (set VICE in Settings → Toolchain for the whole C64)' : ''}: the code cannot be changed until you stop. A click left of a line number sets a breakpoint. It has no ROMs or I/O: the KERNAL's printing routines are done on the C64 screen.</span></p>)}
         <div className="scr-body">
           <div className="scr-edit-row" ref={editRow}>
@@ -2625,6 +2630,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
                 <ScriptScreenPanel screen={dbg ? (dbg.m instanceof AsmC64 ? dbg.m.text() : dbg.m.screen.state()) : kept?.run.screen ?? null} live={!!dbg} extended={c64.extended} zoom={c64.zoom} mag={c64.mag} size={c64.size}
                   picture={dbg ? (dbg.m instanceof AsmC64 ? pic?.p ?? null : null) : kept?.picture ?? null} frame={pic?.n ?? 0}
                   beam={dbg ? (dbg.m instanceof AsmC64 ? pic?.beam ?? null : null) : kept?.beam ?? null} raster={c64.raster} onRaster={v => setC64({ raster: v })} onRasterLine={dbg?.m instanceof AsmC64 && !dbgBusy ? runToLine : null}
+                  speed={c64.speed} onSpeed={(dbg ? dbg.m instanceof AsmC64 : machineKind === 'c64') ? v => setC64({ speed: v }) : undefined} rate={rate}
                   keys={dbg?.m instanceof AsmC64 ? { onKey: c64Keys, onBlur: c64Release, hint: dbgBusy ? 'Click the screen and type: the keys go to the C64\'s keyboard (Esc is RUN/STOP, Alt is C=, Tab is CTRL).' : `Stopped on raster line ${dbg.m.m.vic.line}, cycle ${dbg.m.m.vic.lineCycle}: the picture down to that line is this frame's, below it the VIC's registers as they are now. Continue (Ctrl+Enter) runs the C64; click the screen and type for its keyboard.` } : null}
                   onExtended={v => setC64({ extended: v })} onZoom={z => setC64({ zoom: z })} onMag={m => setC64({ mag: m })} onSize={sz => setC64({ size: sz })}
                   onCopy={t => void navigator.clipboard.writeText(t).then(() => toast('Copied the screen\'s text', 'ok'))} onClose={() => setC64({ open: false })} />

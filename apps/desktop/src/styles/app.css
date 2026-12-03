@@ -1937,7 +1937,8 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 @container c64s (max-width: 300px) { .c64s-head .c64s-rast .lbl { display: none; } }
 @container c64s (max-width: 350px) { .c64s-head .c64s-title { display: none; } }
 @container c64s (max-width: 280px) { .c64s-head .c64s-size { display: none; } }
-.c64s-head { display: flex; align-items: center; gap: 6px; flex: none; height: 30px; padding: 0 6px 0 8px; border-bottom: 1px solid var(--line); background: var(--panel); color: var(--fg-2); font-size: 12px; white-space: nowrap; overflow: hidden; }
+/* (a head too narrow for its parts goes on on a second row, from the right: nothing of it is cut off) */
+.c64s-head { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px 6px; flex: none; min-height: 30px; padding: 2px 6px 2px 8px; border-bottom: 1px solid var(--line); background: var(--panel); color: var(--fg-2); font-size: 12px; white-space: nowrap; overflow: hidden; }
 .c64s-title { font-weight: 600; color: var(--fg); cursor: help; }
 .c64s-size { font: 11px/1 var(--font-code); flex: none; }
 .c64s-live { flex: none; color: var(--accent); }
@@ -1945,6 +1946,10 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .c64s-ext:hover { background: var(--row-hover); color: var(--fg); }
 .c64s-ext.on { color: var(--accent); }
 .c64s-zoom { flex: none; height: 22px; font-size: 11.5px; }
+.c64s-speed.on { color: var(--accent); border-color: var(--accent); }
+.c64s-rate { flex: none; margin-left: 0; font-variant-numeric: tabular-nums; }
+.c64s-rate.behind { color: var(--warn); }
+@container c64s (max-width: 430px) { .c64s-head .c64s-rate { display: none; } }
 /* the picture in the middle while it fits (margin: auto, so that a zoomed one bigger than the panel scrolls from its
    top left); a zoomed one scrolls, and moves with a drag */
 .c64s-body { flex: 1; min-height: 0; position: relative; overflow: hidden; display: flex; }
@@ -2897,12 +2902,12 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
   /* (the head's room is for what the screen is used with: its size and "now" are left out, and its icon (the tab names
      it), with smaller gaps, so that Raster keeps its word) */
   .reasm-dbg-side .c64s-head :is(.c64s-size, .c64s-live) { display: none; }
-  .reasm-dbg-side .c64s-head { gap: 4px; padding: 0 4px 0 6px; }
+  .reasm-dbg-side .c64s-head { gap: 2px 4px; padding: 2px 4px 2px 6px; }
   .reasm-dbg-side .c64s-head > svg:first-child { display: none; }
   .reasm-dbg-side .c64s-head .c64s-ext { padding: 0 4px; }
 }
-/* (a C64's picture is never extended: the switch that cannot be used is left out of the debugger's screen) */
-.reasm-dbg-side .c64s-ext:has(input:disabled) { display: none; }
+/* (a C64's picture is never extended: the switch that cannot be used is left out of the screen's head) */
+.c64s-head .c64s-ext:has(input:disabled) { display: none; }
 /* the debugger's live code over the listing: the machine's memory around the PC, where the listing has nothing */
 /* (it has most of the listing's column while it shows: the listing has nothing of where the run is) */
 /* the live code has the listing's whole place (over it), or with the listing picked only its head is left, over the listing */
