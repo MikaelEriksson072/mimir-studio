@@ -1483,7 +1483,11 @@ sida B): disken glider ut förbi skrivskyddssensorn, stationen står tom en halv
 ser en ny disk; sedan provas tangenterna igen. Lagerrapportens rad *Drive* säger när (`then "IT'S SHOWTIME!" at
 23.6 s`). Av årsettorna i CSDB:s Year-top20 packas Mathematica (1995) upp så, från sida A: SuperCrunch och introt på
 `$b000`; Tower Power 100% (1994) når sitt program på `$902d`, och Edge of Disgraces disk 0 går vidare till första
-delen på disk 1A. Void och Neon vänder sida i slutet av sida 1 men sparar samma program som förut.
+delen på disk 1A. Void och Neon vänder sida i slutet av sida 1 men sparar samma program som förut. Ber skärmen om
+disken programmet startade från, nämnd som vad den är (bootdisken eller bootsidan, disk 1, sida A, speldisken), medan en
+annan sitter i, sätts den första i igen (`put disk 1 back in`), högst fyra gånger under en körning: Questron II läser
+karaktärsdisken och vill sedan ha bootsidan tillbaka ("INSERT THE BOOT SIDE OF THE QUESTRON II DISK AND PRESS A KEY").
+Skärmens text läses rad för rad, så att en disk som nämns sist på en rad känns igen.
 
 **Timing.** Kod som tajmar sig till cykeln behöver att C64:an tar ett avbrott i samma cykel som en riktig gör, mätt i
 VICE 3.10 med testprogram (Sindris `test/timing.test.ts`): ett rasteravbrott som kommer i en instruktions sista cykel

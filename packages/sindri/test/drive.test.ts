@@ -197,6 +197,57 @@ text:  .text "TURN DISK AND PRESS SPACE"
 name:  .text "PART2"
 `);
 
+/** side 1's boot file of a game that wants its first disk again: it asks for side 2 and loads DATA from it, then asks
+ *  for the disk it started from (in `words`) and loads PART2 from that one, asking again while a file is not there
+ *  (Questron II: "INSERT THE BOOT SIDE OF THE QUESTRON II DISK AND PRESS A KEY") */
+const backBoot = (words: string) => asm(`${SYS_LINE}
+ask:   ldx #0
+show:  lda text,x
+       beq wait
+       jsr $ffd2
+       inx
+       bne show
+wait:  jsr $ffe4
+       beq wait
+       lda #4
+       ldx #<data
+       ldy #>data
+       jsr $ffbd
+       lda #1
+       ldx #8
+       ldy #1
+       jsr $ffba
+       lda #0
+       jsr $ffd5
+       bcs ask
+ask2:  ldx #0
+show2: lda text2,x
+       beq wait2
+       jsr $ffd2
+       inx
+       bne show2
+wait2: jsr $ffe4
+       beq wait2
+       lda #5
+       ldx #<name
+       ldy #>name
+       jsr $ffbd
+       lda #1
+       ldx #8
+       ldy #1
+       jsr $ffba
+       lda #0
+       jsr $ffd5
+       bcs ask2
+       jmp $c000
+text:  .text "INSERT SIDE 2 AND PRESS A KEY"
+       .byte 13, 0
+text2: .text "${words}"
+       .byte 13, 0
+data:  .text "DATA"
+name:  .text "PART2"
+`);
+
 /** a backup saved as two files, as the Super Snapshot and the Action Replay write them: the first copies the page it
  *  holds to $d000 under the I/O, puts a "1" in front of the name it was loaded by and loads that file over itself,
  *  going on at $080d */
@@ -589,6 +640,39 @@ describe.skipIf(!withDrive)('programs that load from the disk', () => {
     const s = r.saved!;
     expect(s.entry).toBe(0xc000);
     expect([...s.prg.subarray(2 + 0xc000 - s.start, 2 + PART2.end + 1 - s.start)]).toEqual([...PART2.prg.subarray(2)]);
+  });
+
+  it('puts the disk it started from back in when the program asks for it by what it is, and not when it only asks for a disk', () => {
+    const sides = (boot: Uint8Array) => [
+      makeD64([{ name: 'BOOT', prg: boot }, { name: 'PART2', prg: PART2.prg }], [], 'SIDE 1', 'S1'),
+      makeD64([{ name: 'DATA', prg: PICTURE.prg }], [], 'SIDE 2', 'S2'),
+    ];
+    const boot = backBoot('INSERT THE BOOT SIDE AND PRESS A KEY');
+    const [side1, side2] = sides(boot.prg);
+    const lines: string[] = [];
+    const r = unpack(boot.prg, { roms, disk: side1, disks: [side2], trace: l => lines.push(l) });
+    expect(r.drive).toMatch(/^1541 with "SIDE 1" S1, then "SIDE 2" S2 at \d+\.\d s, then "SIDE 1" S1 at \d+\.\d s, \d+ bytes read$/);
+    expect(lines.filter(l => /turned to disk|back in/.test(l)).map(l => l.replace(/^waiting at \$[0-9a-f]{4}: /, '').replace(/, the screen says.*/, '')))
+      .toEqual(['turned to disk 2 ("SIDE 2")', 'put disk 1 back in ("SIDE 1")']);
+    expect(r.layers.map(l => l.entry)).toEqual([0x080d, 0xc000]);
+    expect(r.saved!.entry).toBe(0xc000);
+
+    // each row of the screen is a line of its text, with nothing put between the rows (a disk named at the end of a
+    // row is read as that)
+    expect(lines.find(l => /turned to disk 2/.test(l))).toMatch(/the screen says "commodore 64 basic v2 64k ram system 38911 basic bytes free ready/);
+
+    // "disk 1", "side A" and "the game disk" are that disk too
+    for (const words of ['INSERT DISK 1 AND PRESS A KEY', 'PUT SIDE A IN THE DRIVE AND PRESS A KEY', 'INSERT THE GAME DISK NOW']) {
+      const b = backBoot(words), [s1, s2] = sides(b.prg);
+      expect(unpack(b.prg, { roms, disk: s1, disks: [s2] }).layers.map(l => l.entry)).toEqual([0x080d, 0xc000]);
+    }
+
+    // a program that only asks for a disk, with every disk of the release tried, keeps the last one
+    const plain = backBoot('INSERT A DISK AND PRESS A KEY'), [p1, p2] = sides(plain.prg);
+    const q = unpack(plain.prg, { roms, disk: p1, disks: [p2] });
+    expect(q.drive).toMatch(/^1541 with "SIDE 1" S1, then "SIDE 2" S2 at \d+\.\d s, \d+ bytes read$/);
+    expect(q.layers.map(l => l.entry)).toEqual([0x080d]);
+    expect(q.stop.reason).toBe('settled');
   });
 
   it('loads the file by its name on the disk, as LOAD"name",8,1 leaves it: a split freeze loads "1" and the name', () => {

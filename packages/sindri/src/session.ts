@@ -43,7 +43,9 @@ export interface UnpackOptions {
    * the release's other disks or sides, in order (D64 or G64): when the program waits with the disk in the drive and
    * nothing it reacts to (the keys tried), the next goes in, as its owner turns the disk when the screen asks for it
    * (Mathematica's "PLEASE TURN DISK...", Tower Power's "INSERT DISKSIDE 2 AND PRESS SPACE"), and the keys are tried
-   * again
+   * again. When the screen asks for the disk it started from by what it is (the boot disk or side, disk 1, side A,
+   * the game disk) while another is in the drive, that one goes back in (Questron II, once it has read the character
+   * disk)
    */
   disks?: Uint8Array[];
   /**
@@ -286,6 +288,13 @@ const MAX_PRESSES = 24;
  *  side A", "flip the disk"): only then does the next of options.disks go in (a trackmo's part that just runs a while
  *  stays, whatever its scroll text says about the inside of a border or a return) */
 const TURN_DISK = /(turn|flip)\s*(the\s+)?(dis[kc]|side|over)|insert|dis[kc]\s*(side\s*)?[0-9a-d]\b|side\s*[0-9a-d]\b/;
+/** the text screen asks for the disk the program started from by what it is (Questron II, once the character disk
+ *  is read: "INSERT THE BOOT SIDE OF THE QUESTRON II DISK AND PRESS A KEY"): the first disk goes back in when another
+ *  is in the drive */
+const BOOT_DISK = /\bboot\s*(dis[kc]|side)|\b(dis[kc]|side)\s*(1|one|a)\b|\b(game|program|master)\s*(dis[kc]|side)/;
+/** how many times an earlier disk is put back (a program that asks for a disk the release does not have, a save disk
+ *  say, is not given the same ones for ever) */
+const MAX_BACK = 4;
 const MAX_ANSWERS = 32;
 /** a press the program took as an answer wrote this many fresh bytes at least (a short line of text): a trainer menu
  *  that asks one question after another puts the next one up */
@@ -475,6 +484,9 @@ class Session {
   private driveNote: string | null = null;
   /** the disks of options.disks put in so far */
   private turned = 0;
+  /** the disk in the drive (0: options.disk, n: options.disks[n - 1]) and how many times an earlier one was put back */
+  private inDrive = 0;
+  private backs = 0;
   /** since when the drive's motor runs without the program getting new data */
   private driveBusy = 0;
   /** the file's name as LOAD left it below $a000 (with a disk), what was there before, and whether the program loaded
@@ -1523,7 +1535,14 @@ class Session {
       this.stop('not-started', `no machine code ran${at}`);
       return;
     }
-    if (this.drive && this.turned < (this.o.disks?.length ?? 0) && TURN_DISK.test(this.screenText())) { this.turnDisk(); return; }
+    if (this.drive && this.o.disks?.length) {
+      const text = this.screenText();
+      if (TURN_DISK.test(text)) {
+        // the disk it started from, asked for by what it is while another is in the drive; else the next one
+        if (this.inDrive !== 0 && this.backs < MAX_BACK && BOOT_DISK.test(text)) { this.backs++; this.turnDisk(0); return; }
+        if (this.turned < this.o.disks.length) { this.turnDisk(++this.turned); return; }
+      }
+    }
     this.stop('settled', `waits at ${hex4(m.cpu.pc)}`);
   }
 
@@ -1545,23 +1564,27 @@ class Session {
     return since.length > 0 && since.every(w => (w.reads & READ_INPUT) !== 0 && w.written <= COUNTERS);
   }
 
-  /** the text screen in lower case (screen codes of either character set, reversed or not; others as spaces) */
+  /** the text screen in lower case, a line a row (screen codes of either character set, reversed or not; others as
+   *  spaces) */
   private screenText(): string {
-    return this.screenRows().join('\n').replace(/[\s\S]/g, ch => {
+    return this.screenRows().map(row => row.replace(/[\s\S]/g, ch => {
       const c = ch.charCodeAt(0) & 0x7f;
       return c >= 1 && c <= 26 ? String.fromCharCode(c + 96) : c >= 65 && c <= 90 ? String.fromCharCode(c + 32) : c >= 0x30 && c <= 0x39 ? ch : ' ';
-    });
+    })).join('\n');
   }
 
-  /** The next of options.disks goes into the drive; the program has its time again, and the keys are tried again. */
-  private turnDisk(): void {
-    const m = this.m, bytes = this.o.disks![this.turned++];
+  /** Another disk goes into the drive (0: the one the program started from, back again; n: options.disks[n - 1]); the
+   *  program has its time again, and the keys are tried again. */
+  private turnDisk(index: number): void {
+    const m = this.m, bytes = index ? this.o.disks![index - 1] : this.o.disk!;
+    const back = index < this.inDrive;
+    this.inDrive = index;
     this.d64 = isG64(bytes) ? g64ToD64(bytes) : bytes;
     const { disk, note } = driveDisk(bytes, this.d64);
     this.drive!.change(disk);
     const when = ((m.cycles - this.startCycle) / 985248).toFixed(1);
     this.driveNote += `, then "${disk.name}"${disk.id.trim() ? ` ${disk.id}` : ""} at ${when} s${note ? `, ${note}` : ''}`;
-    this.trace(`waiting at ${hex4(m.cpu.pc)}: turned to disk ${this.turned + 1} ("${disk.name}"), the screen says ${JSON.stringify(this.screenText().replace(/\s+/g, ' ').trim().slice(0, 80))}`);
+    this.trace(`waiting at ${hex4(m.cpu.pc)}: ${back ? `put disk ${index + 1} back in` : `turned to disk ${index + 1}`} ("${disk.name}"), the screen says ${JSON.stringify(this.screenText().replace(/\s+/g, ' ').trim().slice(0, 80))}`);
     this.pressQueue = PRESSES.map((_, i) => i);
     this.pressCount = 0;
     this.pressMark = null;

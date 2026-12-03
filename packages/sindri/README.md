@@ -323,7 +323,10 @@ flip the disk, insert one, disk 2, side B): the disk in the drive slides out pas
 stands empty half a second, and the next slides in, so the DOS sees a new disk; then the keys are tried again. Mathematica (#1 of 1995) waits for
 side B after its first file and unpacks with it (SuperCrunch, the intro at `$b000`); Tower Power 100% (#1 of 1994)
 gets to its program at `$902d`; Edge of Disgrace's disk 0 goes on to disk 1A, and a part that just runs a while with
-no such text on the screen keeps its disk.
+no such text on the screen keeps its disk. When the screen asks for the disk the program started from by what it is
+(the boot disk or side, disk 1, side A, the game disk) while another is in the drive, the first one goes back in (the
+trace says `put disk 1 back in`; four times in a run at most): Questron II reads its character disk and then wants
+the boot side again ("INSERT THE BOOT SIDE OF THE QUESTRON II DISK AND PRESS A KEY").
 
 In such a demo the part that settles keeps what earlier parts left that it runs (see above): Fairlight's 1337 is saved
 as `$0200-$ffff`, with the loader at `$0200` and the music at `$1000` that the first part loaded, where it was
