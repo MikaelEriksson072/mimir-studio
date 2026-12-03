@@ -83,14 +83,19 @@ export async function expectFiles(page: Page, names: (string | RegExp)[]): Promi
   }).toPass({ timeout: 30_000 });
 }
 
-/** G opens "Go to address, label or range"; Enter jumps there, or selects the range ("$2000-$27ff"). */
+/** G opens "Go to address, label or range"; Enter jumps there, or selects the range ("$2000-$27ff"). A label that a
+ *  change has just made (a script's .name) is the dialog's once the analysis has run again, as it looks names up in the
+ *  rendered listing: until then the dialog says there is no such label and stays open, and Enter is pressed again. */
 export async function goTo(page: Page, target: string): Promise<void> {
   await page.keyboard.press('g');
   const dialog = page.getByRole('dialog', { name: 'Go to address, label or range' });
   const input = dialog.getByLabel('Address (hex), label or range');
   await input.fill(target);
   await input.press('Enter');
-  await expect(dialog).toBeHidden();
+  await expect(async () => {
+    if (await dialog.locator('.err-text').isVisible()) await input.press('Enter', { timeout: 1000 });
+    await expect(dialog).toBeHidden({ timeout: 1000 });
+  }).toPass({ timeout: 15_000 });
 }
 
 /** The header row of the block that starts at `adr` (lower-case hex, as the listing shows it). */
