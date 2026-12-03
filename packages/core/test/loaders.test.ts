@@ -7,7 +7,10 @@
  * DOS run sector 5/5 by its boot's plain start and by the stage cracks keep (Italy 1990's BOOT, 1943); the Software Turbo by
  * its receive and its drive code's send (the MENU of Firebird's two-game disks, Heartland's A); Interplay's sector loader
  * (Bard's Tale III's 2.0, Borrowed Time's 1.0), Chessmaster 2000's boot and copy protection and the Kwik sector routines
- * (KWIKBASROT.O, Chessmaster's pages from track 19) by the bytes of their own code; other disk loaders by drive
+ * (KWIKBASROT.O, Chessmaster's pages from track 19) and SubLogic's disk routines (Flight Simulator II's boot file and
+ * its pages from track 1) by the bytes of their own code, and so the loaders and protections of single titles (the
+ * escape-byte file loader, The Speed Rumbler's, GMA's, Magnetic Scrolls', Livesay's, Infocom's first interpreter,
+ * K. Pickell's, Vampire's Empire's and Data Duplication's protections); other disk loaders by drive
  * code, drive commands and a receive loop; tape and KERNAL loading; and the marks in the source. The programs below are
  * those loops (illegal opcodes as .byte), with a BASIC start that reaches them where the loader is called. */
 import { describe, expect, it } from 'vitest';
@@ -1510,6 +1513,120 @@ describe('the Kwik sector routines', () => {
     for (const bytes of KS_WEAK) expect(ids(withData(bytes))).not.toContain('kwiksector');
     const l = loaders(withData(KS_RECEIVE, ...KS_WEAK)).find(x => x.id === 'kwiksector')!;
     expect(l.parts.map(p => p.what.split(':')[0])).toEqual(['receives a byte', 'sends a byte to the drive', 'code for the 1541', 'code for the 1541', 'sends the drive code']);
+  });
+});
+
+/** SubLogic's disk routines: the boot's fetch of a sector with U1, the check of the tracks' status, Flight Simulator
+ *  II's copies of the KERNAL's send and receive (zero page $b9, $bb, $bd), and its command strings */
+const SL_FETCH = 'A2 0F 20 C9 FF B0 38 A0 00 B9 36 03 20 D2 FF C8 C0 0A 90 F5 20 CC FF A2 02 20 C6 FF B0 21 A0 00 20 CF FF 91 FB C8 D0 F8 20 CC FF E6 FC EE 3F 03';
+const SL_CHECK = '20 A1 75 C9 74 D0 02 A9 21 AE 35 78 38 FD 37 78 18 6D 26 73 8D 26 73 E8 E8 8E 35 78 E0 12 90 CA';
+const SL_SEND = 'AD 00 DD CD 00 DD D0 F8 0A 90 3F 66 B9 B0 05';
+const SL_TAKE = 'AD 00 DD CD 00 DD D0 F8 0A 10 F5 66 BD AD 00 DD CD 00 DD D0 F8 0A 30 F5 C6 BB D0 E4';
+const SL_U1 = '55 31 3A 32 20 30 20 31 20 30';
+const SL_COMMANDS = '55 32 3A 32 20 30 20 30 31 20 30 30 49 30 23 4E 30 3A';
+
+describe("SubLogic's disk routines", () => {
+  it('are known by the boot that takes them from track 1 with U1, and its command is then its part', () => {
+    const l = loaders(withData(SL_FETCH, SL_U1)).find(x => x.id === 'sublogic')!;
+    expect(l).toMatchObject({ name: "SubLogic's disk routines (Flight Simulator II, Jet, Stealth Mission)", sure: 'match' });
+    expect(l.how).toMatch(/^a sector loader with no drive code, and a copy protection/);
+    expect(l.parts.map(p => [p.role, p.what.split(':')[0]])).toEqual([['install', "takes the program's disk routines from track 1, a sector a turn"], ['command', 'drive command U1']]);
+  });
+
+  it('are known by the check of the tracks\' status and by their own copies of the KERNAL\'s serial routines', () => {
+    const l = loaders(withData(SL_CHECK, SL_SEND, SL_TAKE)).find(x => x.id === 'sublogic')!;
+    expect(l.parts.map(p => p.what.split(':')[0])).toEqual(["the copy protection's check", 'sends a byte on the serial bus', 'takes a byte from the serial bus']);
+    // the KERNAL's own send, with its own zero page byte, is a copy of the KERNAL and nothing of SubLogic's
+    expect(ids(withData(SL_SEND.replace('66 B9', '66 95')))).not.toContain('sublogic');
+  });
+
+  it('are not known by their command strings alone', () => {
+    for (const bytes of [SL_U1, SL_COMMANDS]) expect(ids(withData(bytes))).not.toContain('sublogic');
+  });
+});
+
+/** The loaders and protections of single titles (The Addams Family and Elvira, The Speed Rumbler, Ghostbusters II, The
+ *  Guild of Thieves, Security Alert, Suspended, Test Drive, Vampire's Empire, Football Manager 2 Expansion Kit): for
+ *  each, bytes of its own code that make it known (the signs' wildcards filled in) and pieces that other loaders have
+ *  too, which alone do not */
+const fill = (p: string) => p.replace(/\.\./g, '12').replace(/([0-9A-F]{2})\|[0-9A-F]{2}/g, (_, a: string) => a);
+const SINGLES: { id: string; name: RegExp; how: RegExp; own: string[]; shared: string[] }[] = [
+  {
+    id: 'escapeloader', name: /^A file loader with an escape byte/, how: /^a fast loader of whole files with drive code that stays in the drive/,
+    own: ['BE 00 .. E0 .. D0 05 20 .. .. A2 .. 20 .. .. C8 CC .. .. D0 EB AD 00 .. F0 12 A2 .. 20 .. .. A2 C3 20 .. .. A9 08 8D 00 18 4C', 'C9 .. D0 .. 20 .. .. C9 .. F0 0E C9 FF F0 .. C9 F7 F0'],
+    // Epyx's own send of a byte, and the read of a sector with a bump on the third try
+    shared: ['46 14 A2 02 90 02 A2 00 2C 00 18 D0 FB 8E 00 18 46 14 A2 02 90 02 A2 00 2C 00 18 F0 FB 8E 00 18', 'C0 02 D0 04 A9 C0 85 .. A5 16 85 12 A5 17 85 13 A5 .. 30 FC 10'],
+  },
+  {
+    id: 'speedrumbler', name: /^The Speed Rumbler's disk loader/, how: /^a fast LOAD of a file that the DOS keeps reading/,
+    own: ['B1 30 48 29 0F AA BD .. .. AA A9 00 8D 00 18 A9 05 2C 00 18 D0 FB 8E 00 18 8A 0A 29 0F 8D 00 18 68 4A 4A 4A 4A AA BD .. .. 8D 00 18 0A 29 0F EA 8D 00 18 C8 D0 CA', 'AD 00 DD 29 C7 8D 00 DD A9 40 2C 00 DD D0 FB AD 00 DD 29 80 D0 06 68 68 28 A9 1D 60'],
+    shared: ['AD 12 D0 38 E9 31 29 07 F0 F6 C9 03 90 F2', '4D 2D 57 00 06 20 4D 2D 45 00 06 4D 2D 52 FC FF 01'],
+  },
+  {
+    id: 'gma', name: /^GMA's loader \(Graeme Ashton/, how: /^a fast loader with drive code, and a copy protection/,
+    own: ['20 42 D0 A9 .. 85 06 A9 .. 85 07 A9 E0 85 00 A5 00 30 FC C9 7F F0 02 90 F2 4C 48 D0', 'AE 00 DD BD 00 01 EA AE 00 DD 1D 08 01 EA AE 00 DD 1D 10 01 EA AE 00 DD 1D 18 01 60'],
+    // the two-bit send after ATN is in Game Set Match's, Atomix's and Mystery of the Mummy's loaders too, and the read
+    // of a sector's GCR bytes in Where in Europe is Carmen Sandiego's
+    shared: ['2C 00 18 10 FB A9 10 8D 00 18 2C 00 18 30 FB 8A 4A 4A 4A 4A 8D 00 18 0A 29 0F', 'A9 06 85 31 20 0A F5 50 FE B8 AD 01 1C 99 00 06 C8 D0 F4 A0 BA 50 FE B8 AD 01 1C 99 00 01 C8 D0 F4 20 E0 F8'],
+  },
+  {
+    id: 'magneticscrolls', name: /^Magnetic Scrolls' disk loader/, how: /^a sector loader with drive code that is not in any file/,
+    own: ['38 2C 00 DD 50 FB 8E 00 DD 10 01 18 2C 00 DD 70 FB 8C 00 DD 2A 38 2C 00 DD 50 FB 8E 00 DD 10 01 18', '55 31 3A 35 20 30 20 31 20 30 8D 4D 2D 52 00 03 02 8D 4D 2D 45 02 03 8D'],
+    shared: ['20 CF FF C9 4D D0 .. 20 CF FF C9 53 D0'],
+  },
+  {
+    id: 'livesay', name: /^Livesay Technologies' disk system/, how: /^a disk system of its own/,
+    own: ['A9 04 8D 00 18 2C 00 18 D0 FB 8E 00 18 8A 0A 29 0F 8D 00 18 68 EA EA 8D 00 18 EA 0A 29 0F 8D 00 18', 'AD 00 DD EA 4A 4A 0D 00 DD EA EA 4A 4A 0D 00 DD EA 4A 4A EA 4D 00 DD 8E 00 DD 45 FE 49 FF'],
+    shared: ['4D 2D 57 00 00 20 00', 'A9 57 8D .. .. 20 .. .. A0 00 B9 .. .. 20 A8 FF C8 C0 20 90 F5 20 AE FF'],
+  },
+  {
+    id: 'infocom', name: /^Infocom's interpreter/, how: /^a sector loader through the DOS, with no drive code/,
+    own: ['A2 0F 20 C9 FF A0 00 B9 .. .. 20 D2 FF C8 C0 0F 90 F5 20 CC FF A2 0F 20 C9 FF A0 00 B9 .. .. 20 D2 FF C8 C0 08 90 F5 20 CC FF A2 02 20 C6 FF A0 00 20 CF FF 91 FD C8 D0 F8'],
+    // the later interpreter (Leather Goddesses of Phobos) has the command's text and none of this one's code
+    shared: ['55 2A 3A 32 2C 30 2C 2A 2A 2A 2C 2A 2A 2A 0D', '55 31 3A 32 2C 30 2C 30 30 30 2C 30 30 30 0D 42 2D 50 3A 32 2C 30 0D'],
+  },
+  {
+    id: 'pickell', name: /^K\. Pickell's sector loader/, how: /^a sector loader: the C64 asks for sectors/,
+    own: ['A9 FE 85 .. AD 00 DD 09 20 2C 00 DD 50 1D 30 F9 49 30 8D 00 DD 38 26 .. 2C 00 DD 10 FB 29 CF 8D 00 DD B0 E3', 'AB B9 16 F8 23 83 31 9B 3A 96 BF 93 8B 43 68 1D 93 8B 3A 92 43 9D 31 91 3A 96 BF 93 8B 43 68 1D 93 8B 3A 97'],
+    shared: ['20 E4 FF 48 20 CC FF 68 C9 67 F0', '4D 2D 52 FE FF 01'],
+  },
+  {
+    id: 'magicbytes', name: /^Vampire's Empire's disk protection/, how: /^a copy protection, and files that are not in the directory/,
+    own: ['20 .. .. A2 05 BD .. .. 20 A8 FF CA 10 F7 20 AE FF 20 .. .. A2 06 BD .. .. 20 A8 FF CA 10 F7'],
+    shared: ['01 02 6F 57 2D 4D', '4D 2D 57 7E 00 01'],
+  },
+  {
+    id: 'datadup', name: /^Data Duplication's disk protection/, how: /^a copy protection \(it names itself/,
+    own: ['AF FF 01 A2 FF 87 02 AF 00 01 A2 FF 87 03 E8 80 2C 80 2C BD .. .. 45 02 80 2C 9D .. .. 80 2C BD .. .. 80 2C 45 03', '50 FE B8 AD 01 1C C9 AC F0 1F C9 56 F0 1B C9 2B F0 17 C9 95 F0 13 C9 CA F0 0F C9 65 F0 0B C9 B2 F0 07 C9 59 F0 03 A9 FF 60 A9 00 60'],
+    shared: ['A9 01 8D 05 DD A9 81 8D 0D DD A9 11 8D 0E DD 80 40 A2 FE 9A', '4D 2D 52 B7 05'],
+  },
+];
+
+describe('the loaders and protections of single titles', () => {
+  for (const s of SINGLES) {
+    it(`${s.id} is known by its own code, and what other loaders have too is then its part`, () => {
+      const l = loaders(withData(...s.own.map(fill), ...s.shared.map(fill))).find(x => x.id === s.id)!;
+      expect(l).toMatchObject({ sure: 'match' });
+      expect(l.name).toMatch(s.name);
+      expect(l.how).toMatch(s.how);
+      expect(l.parts.length).toBe(s.own.length + s.shared.length);
+      for (const one of s.own) expect(ids(withData(fill(one)))).toContain(s.id);
+    });
+
+    it(`${s.id} is not known by the pieces other loaders have alone`, () => {
+      for (const one of s.shared) expect(ids(withData(fill(one)))).not.toContain(s.id);
+      expect(ids(withData(...s.shared.map(fill)))).not.toContain(s.id);
+    });
+  }
+
+  it("the escape-byte loader's drive code is one part with its 1541 address, as each title has it", () => {
+    const lead = fill('20 .. 06 20 .. 05 A5 0E 8D .. 06 A5 0F 8D .. 06 A0 01 A2 12 86 0E 84 0F 20 .. .. A0 02 B9 00 07 29 83 C9 82');
+    // the drive code's bytes after its start: the part is all $1a6 of them
+    const l = loaders(withData(lead + ' EA'.repeat(0x1a6 - lead.split(' ').length))).find(x => x.id === 'escapeloader')!;
+    expect(l.parts).toHaveLength(1);
+    expect(l.parts[0]).toMatchObject({ role: 'drivecode', start: 0x2000 });
+    expect(l.parts[0].end).toBeGreaterThanOrEqual(0x2000 + 0x1a6 - 1);
+    expect(l.parts[0].what).toMatch(/^code for the 1541 at \$0500, where M-E starts it/);
   });
 });
 
