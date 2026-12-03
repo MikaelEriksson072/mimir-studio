@@ -19,7 +19,7 @@ import type { MenuItem } from '../lib/types';
 import { Icon } from '../lib/icons';
 import { LINT_SOURCE } from '../lib/assembler';
 import { cx, errorText, fmtBytes } from '../lib/util';
-import { NO_TABS, useAssembler, type AsmMachineKind, type AsmSplit, type AsmTabs } from '../store/assembler';
+import { asmMachineOf, NO_TABS, useAssembler, type AsmMachineKind, type AsmSplit, type AsmTabs } from '../store/assembler';
 import { useAsmLink, type AsmBuilt, type AsmDropped, type AsmInsert, type AsmSidChoice } from '../store/asmlink';
 import { runScreenSize, useScripts } from '../store/scripts';
 import { useUi } from '../store/ui';
@@ -1191,16 +1191,19 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   };
 
   /* ---- the debugger: the program in Mimir's 6510 (memory only) or in the whole C64 (Sindri), an instruction at a time ---- */
-  const machineKind: AsmMachineKind = ui.machines[dir] ?? 'memory';
+  const machineKind: AsmMachineKind = asmMachineOf(ui.machines, dir);
   const [dbg, setDbg] = useState<Debugging | null>(null);
-  const dbgRef = useRef(dbg); dbgRef.current = dbg;
+  // (set only where dbg is set, never from a render: a render of a store's update before React has taken setDbg's,
+  // as setC64's when the whole C64 starts, would put the old value back and a run started at once would stop there)
+  const dbgRef = useRef<Debugging | null>(null);
   const [, setTick] = useState(0);
   const [dbgBusy, setDbgBusy] = useState(false);
   const busyRef = useRef(false), pauseReq = useRef(false), starting = useRef(false);
   const [kept, setKept] = useState<AsmRunKept | null>(null);
   useEffect(() => () => { pauseReq.current = true; }, []);
-  /** VICE's ROMs for the whole C64 (asked for once; null: there are none) */
-  const roms = useRef<Roms | null | undefined>(undefined);
+  /** VICE's ROMs for the whole C64 (asked for until found; null: there are none), and whether Debug has said that it
+   *  runs in memory only without them */
+  const roms = useRef<Roms | null | undefined>(undefined), toldNoRoms = useRef(false);
   /** the whole C64's picture shown, and a count that tells one from the next */
   const [pic, setPic] = useState<{ p: VicScreen; n: number } | null>(null);
   const showPic = (m: AsmC64, now: boolean) => setPic(x => ({ p: m.picture(now), n: (x?.n ?? 0) + 1 }));
@@ -1403,15 +1406,23 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     if (check.cpus.length) { toast(`The program is written for the ${check.cpus.join(' and ')} (.cpu): Mimir's debugger runs a 6510, as the C64 has`, 'warn'); return; }
     let m: ScriptMachine | AsmC64;
     const c = check;
-    if (machineKind === 'c64') {
+    let kind = machineKind;
+    if (kind === 'c64') {
       starting.current = true;
+      // (asked again while there are none: VICE may have been set in Settings since; main keeps them per VICE path)
+      try { if (!roms.current) roms.current = (await kr?.c64Roms().catch(() => null)) ?? null; } finally { starting.current = false; }
+      // no VICE: memory only, said once (the note under the toolbar says it while it runs)
+      if (!roms.current) {
+        kind = 'memory';
+        if (!toldNoRoms.current) { toldNoRoms.current = true; toast('VICE\'s ROMs were not found, so Debug runs in Mimir\'s 6510, memory only: set VICE in Settings → Toolchain for the whole C64', 'warn'); }
+      }
+    }
+    if (kind === 'c64') {
       try {
-        if (roms.current === undefined) roms.current = (await kr?.c64Roms().catch(() => null)) ?? null;
-        if (!roms.current) { toast('A run in the whole C64 needs the ROMs of VICE: set VICE in Settings → Toolchain, or run in memory only', 'err'); return; }
         // started as from READY (RUN or SYS typed), stopped at its first instruction; the screen beside the code shows it
-        m = new AsmC64(c, { roms: roms.current });
+        m = new AsmC64(c, { roms: roms.current! });
         setC64({ open: true });
-      } catch (e) { toast(errorText(e), 'err'); return; } finally { starting.current = false; }
+      } catch (e) { toast(errorText(e), 'err'); return; }
     } else {
       try { m = asmMachine(c, lang, runScreenSize()); } catch (e) { toast(errorText(e), 'err'); return; }
       // (where the time goes: counted at each address, the Profile tab's)
@@ -2533,10 +2544,10 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
                 : check.cpus.length ? `The program is written for the ${check.cpus.join(' and ')} (.cpu): Mimir's debugger runs a 6510, as the C64 has. Run builds it with 64tass`
                 : machineKind === 'c64' ? 'Debug in the whole C64: Sindri\'s C64 with VICE\'s ROMs, the VIC, the CIAs and their interrupts. The program is loaded as LOAD does, started with RUN (or SYS) typed at READY and stopped before its first instruction; then an instruction at a time (F8), over a JSR (F6), a loop to its end (Ctrl+F6), or on in the C64\'s own time with the screen live (Ctrl+Enter) to a breakpoint (click left of a line number).'
                 : 'Debug: start the program in Mimir\'s 6510 and stop before its first instruction, then go an instruction at a time (F8), over a JSR (F6), a loop to its end (Ctrl+F6) or on to a breakpoint (click left of a line number). Memory only: no ROMs or I/O, the KERNAL\'s printing routines are done on the C64 screen (Runs in: Whole C64 has the rest)'}>Debug<kbd>F8</kbd></button>
-            <select className="asm-machine" aria-label="Runs in" value={machineKind} onChange={e => ui.setMachine(dir, e.target.value === 'c64' ? 'c64' : 'memory')}
-              title="What Debug runs the program in: Mimir's 6510 with the program's memory only (fast, the KERNAL's printing routines done on the C64 screen), or the whole C64 (Sindri, with VICE's ROMs: BASIC, the KERNAL, the VIC, the CIAs, interrupts, the keyboard; the screen as the VIC draws it, live)">
-              <option value="memory">Memory only</option>
+            <select className="asm-machine" aria-label="Runs in" value={machineKind} onChange={e => ui.setMachine(dir, e.target.value === 'memory' ? 'memory' : 'c64')}
+              title="What Debug runs the program in: the whole C64 (Sindri, with VICE's ROMs: BASIC, the KERNAL, the VIC, the CIAs, interrupts, the keyboard; the screen as the VIC draws it, live), or Mimir's 6510 with the program's memory only (no VICE needed, Continue runs a routine to its end at once, no interrupts while stepping; the KERNAL's printing routines done on the C64 screen). Without VICE's ROMs Debug runs in memory only">
               <option value="c64">Whole C64</option>
+              <option value="memory">Memory only</option>
             </select>
           </>}
           <button className="icon-btn asm-settings" aria-label="Assembler project settings" onClick={onSettings}
@@ -2545,7 +2556,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
         </div>
         {dbg && (dbg.m instanceof AsmC64
           ? <p className="scr-howto scr-dbg-note" role="note"><Icon name="info" size={13} /><span>Debugging in the whole C64 (Sindri, VICE's ROMs): {dbg.m.typed} was typed at READY and the program stopped at its first instruction. <b>Continue</b> runs it in the C64's own time with the screen live; click the screen and type to use the C64's keyboard. The code cannot be changed until you stop; a click left of a line number sets a breakpoint.</span></p>
-          : <p className="scr-howto scr-dbg-note" role="note"><Icon name="info" size={13} /><span>Debugging in Mimir's 6510: the code cannot be changed until you stop. A click left of a line number sets a breakpoint. It has no ROMs or I/O: the KERNAL's printing routines are done on the C64 screen.</span></p>)}
+          : <p className="scr-howto scr-dbg-note" role="note"><Icon name="info" size={13} /><span>Debugging in Mimir's 6510{machineKind === 'c64' ? ', memory only, as VICE\'s ROMs were not found (set VICE in Settings → Toolchain for the whole C64)' : ''}: the code cannot be changed until you stop. A click left of a line number sets a breakpoint. It has no ROMs or I/O: the KERNAL's printing routines are done on the C64 screen.</span></p>)}
         <div className="scr-body">
           <div className="scr-edit-row" ref={editRow}>
             {/* the first editor with its tabs, and the split beside it or under it (each with what it shows at its top) */}

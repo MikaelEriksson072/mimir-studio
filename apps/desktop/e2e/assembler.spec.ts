@@ -77,10 +77,18 @@ test('the Assembler: a new project with a program, its files beside the code, ch
   writeFileSync(join(dir, 'main.asm'), readFileSync(join(dir, 'main.asm'), 'utf8').replace('BORDR', 'BORDER'));
   await expect(page.locator('.scr-check')).toContainText('Ready', { timeout: 10_000 });
 
+  // Debug runs in the whole C64 unless memory only is picked; without VICE's ROMs (main answers with none here) it runs
+  // in memory only and says so (the whole C64 has a test of its own)
+  const runsIn = page.getByRole('combobox', { name: 'Runs in' });
+  await expect(runsIn).toHaveValue('c64');
+  await expect(runsIn.locator('option')).toHaveText(['Whole C64', 'Memory only']);
+  await app.evaluate(({ ipcMain }) => { ipcMain.removeHandler('toolchain:roms'); ipcMain.handle('toolchain:roms', () => null); });
   // Debug: the program in Mimir's 6510, stopped before its first instruction (line 7, lda #BORDER)
   await page.getByRole('button', { name: /^Debug/ }).click();
   const debugger_ = page.getByRole('complementary', { name: 'Debugger' });
   await expect(debugger_.getByRole('status')).toContainText('main.asm line 7');
+  await expect(toast(page, /^VICE's ROMs were not found, so Debug runs in Mimir's 6510, memory only/)).toBeVisible();
+  await expect(page.getByRole('note').filter({ hasText: 'Debugging in Mimir\'s 6510, memory only, as VICE\'s ROMs were not found' })).toBeVisible();
   await page.getByRole('button', { name: /^Step/ }).click();
   await expect(debugger_.getByRole('table', { name: 'Registers' })).toContainText('$06');
   await page.getByRole('button', { name: /C64 screen/ }).click();
@@ -167,6 +175,8 @@ test('the Assembler: a folder opened as it is, its main file found, a breakpoint
   await page.mouse.click(glyph!.x + glyph!.width / 2, box!.y + box!.height / 2);
   await expect(editor.locator('.scr-bp')).toHaveCount(1);
   await tree(page).getByRole('treeitem', { name: 'main.asm' }).click();
+  await page.getByRole('combobox', { name: 'Runs in' }).selectOption('memory');
+  await page.locator('.scr-editor .view-lines').click();
   await page.keyboard.press('F8');
   const status = page.getByRole('complementary', { name: 'Debugger' }).getByRole('status');
   await expect(status).toContainText('src/main.asm line 4');
@@ -1391,7 +1401,8 @@ test('debugging in the Assembler: Memory shows the memory of the program being d
     }).toPass({ timeout: 30_000 });
   };
 
-  // Debug: stopped at the first instruction; Memory says it shows the machine's memory
+  // Debug in memory only: stopped at the first instruction; Memory says it shows the machine's memory
+  await page.getByRole('combobox', { name: 'Runs in' }).selectOption('memory');
   await page.getByRole('button', { name: /^Debug/ }).click();
   await expect(page.getByRole('complementary', { name: 'Debugger' })).toBeVisible();
   await tabs.getByRole('tab', { name: 'Memory' }).click();
@@ -1701,13 +1712,15 @@ test('the Assembler project\'s settings: its button opens them in Settings, -def
   await expect(settings.locator('#set-asmMain option')).toHaveText(['main.asm (found)', 'main.asm', 'tables.asm']);
   await expect(settings.locator('#set-asmArgs-help')).toContainText('-define DEBUG');
   await settings.locator('#set-asmArgs').fill('-define DEBUG');
-  await settings.locator('#set-asmMachine').selectOption('c64');
+  // where Debug runs: the whole C64 until another is picked
+  await expect(settings.locator('#set-asmMachine')).toHaveValue('c64');
+  await settings.locator('#set-asmMachine').selectOption('memory');
   await shot(page, '31-asm-settings');
   await settings.getByRole('button', { name: 'Save settings' }).click();
   await expect(settings).toBeHidden();
   // the check takes the define: the #if DEBUG lines are in the program
   await expect(problems).toContainText('The program assembles: 19 bytes');
-  await expect(page.locator('select.asm-machine')).toHaveValue('c64');
+  await expect(page.locator('select.asm-machine')).toHaveValue('memory');
   await expect(page.getByRole('button', { name: 'Assembler project settings' })).toHaveAttribute('title', /now -define DEBUG/);
   // Build gives KickAss.jar the argument after the toolchain's: the same program
   await page.getByRole('button', { name: 'Build', exact: true }).click();
@@ -1725,7 +1738,7 @@ test('the Assembler project\'s settings: its button opens them in Settings, -def
   await q.press('Enter');
   await expect(settings.getByRole('tab', { name: 'Assembler project' })).toHaveAttribute('aria-selected', 'true');
   await expect(settings.locator('#set-asmArgs')).toHaveValue('-define DEBUG');
-  await expect(settings.locator('#set-asmMachine')).toHaveValue('c64');
+  await expect(settings.locator('#set-asmMachine')).toHaveValue('memory');
   await settings.locator('#set-asmArgs').fill('');
   await settings.getByRole('button', { name: 'Save settings' }).click();
   await expect(problems).toContainText('The program assembles: 13 bytes');

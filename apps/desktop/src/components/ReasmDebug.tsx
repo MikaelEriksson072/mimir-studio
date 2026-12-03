@@ -269,7 +269,9 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   };
   const setKind = (k: ReasmMachineKind) => { store.set(KIND_KEY, k); setKindState(k); };
   const [dbg, setDbg] = useState<Debugging | null>(null);
-  const dbgRef = useRef(dbg); dbgRef.current = dbg;
+  // (set only where dbg is set, never from a render: a render of a store's update before React has taken setDbg's would
+  // put the old value back, and a run started at once, as Debug from here's, would stop there)
+  const dbgRef = useRef<Debugging | null>(null);
   const [, setTick] = useState(0);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false), pauseReq = useRef(false), starting = useRef(false);

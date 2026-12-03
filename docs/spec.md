@@ -4338,7 +4338,7 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
 - **Projektets inställningar** (2026-11-26). I ett Assembler-projekt har Settings sidan *Assembler project* i gruppen
   Project i stället för *Analysis* och *Assembler output* (de gäller ett återassemblerat program): **språket**,
   **huvudfilen** (källorna i mappen, eller den Mimir hittar), **fler argument** till assemblern för just det här
-  projektet och var **Debug** kör (*Memory only* / *Whole C64*, sparas per mapp som valet bredvid Debug). Språket,
+  projektet och var **Debug** kör (*Whole C64* / *Memory only*, sparas per mapp som valet bredvid Debug). Språket,
   huvudfilen och argumenten sparas i projektfilen (`asm: { lang, main, args }`); knappen längst till höger i Assemblerns
   verktygsrad och paletten (*Assembler project settings*) öppnar sidan. Argumenten kommer efter verktygskedjans (Toolchain →
   Assemblers) i Run, Build, Release, Shift+F5 och de `build.bat`/`build.sh` Mimir skriver (`BuildRequest.args`), och
@@ -4629,8 +4629,16 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
       färdigt till raden efter, och i hela C64:an en väntan på rasterrad $80 till sin RTS.
   - **Verktygsraden** under felsökning döljer tangenterna på knapparna när den är smalare än 1400 px, så att Stop
     får plats; tangenterna står i knapparnas tips.
-- **Runs in: Whole C64** (`asm-c64.ts`, `AsmC64`, 2026-11-24): valet bredvid Debug (*Memory only* / *Whole C64*, sparas per
-  mapp i `kr.asmMachine`). I hela C64:an kör Debug programmet i Sindris C64 med VICE:s ROM (BASIC, KERNAL, VIC, CIA,
+- **Runs in: Whole C64** (`asm-c64.ts`, `AsmC64`, 2026-11-24): valet bredvid Debug (*Whole C64* / *Memory only*, sparas per
+  mapp i `kr.asmMachine`). Hela C64:an är standard sedan 2026-12-03, som i re-assemblern; bara *Memory only* sparas
+  (`asmMachineOf`: en mapp utan val, eller med `'c64'` sparat förut, kör i hela C64:an). Saknas VICE:s ROM kör Debug i
+  *Memory only* i stället: en varning sägs första gången, och raden under verktygsraden säger det medan det körs.
+  *Memory only* är kvar för det hela C64:an inte gör: det går utan VICE, *Continue* kör en rutin som räknar (en tabell,
+  en decruncher) till dess RTS på en gång i stället för i C64:ans takt, och inga avbrott kommer in mellan stegen.
+  En körning som startar på en gång i hela C64:an (ett skripts `debug.open({ go: true })`) fastnade förut på
+  *Running…* utan en instruktion: debuggerns ref sattes om från varje render, och renderingen som `setC64` ger kom
+  före den med det nya läget. Refen sätts nu bara där läget sätts (i Assemblern och i re-assemblerns debugger).
+  I hela C64:an kör Debug programmet i Sindris C64 med VICE:s ROM (BASIC, KERNAL, VIC, CIA,
   avbrott, tangentbordet): programmet läggs i RAM som LOAD gör (PRG:n assemblern gör, och ett BASIC-programs slut där RUN
   har sina variabler), `RUN` (eller `SYS` och starten) skrivs i tangentbordsbufferten vid READY, och maskinen stannar där
   programmets första instruktion ska köras; startens återhopp till BASIC står överst på stacken. Step, Over, Out och

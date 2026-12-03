@@ -171,11 +171,11 @@ export function SettingsModal({ settings, prefs: prefs0, desktop, editors, asm: 
           control: <input id="set-asmArgs" className="mono" value={a.args} placeholder={kick ? '-define DEBUG' : '-D DEBUG=1'} aria-describedby="set-asmArgs-help" onChange={e => put({ args: e.target.value })} spellCheck={false} /> },
       ] },
       { title: 'Debugging', items: [
-        { id: 'asmMachine', label: 'Debug runs in', help: 'Memory only: Mimir\'s 6510 with the program\'s memory. Whole C64: Sindri\'s C64 with VICE\'s ROMs.',
-          more: 'Memory only is fast; the KERNAL\'s printing routines are done on the C64 screen beside the code, and there are no ROMs or I/O. The whole C64 has BASIC, the KERNAL, the VIC, the CIAs and their interrupts, the keyboard and the screen as the VIC draws it, live. The Runs in box beside Debug in the Assembler switches it too.',
+        { id: 'asmMachine', label: 'Debug runs in', help: 'Whole C64 (the default): Sindri\'s C64 with VICE\'s ROMs. Memory only: Mimir\'s 6510 with the program\'s memory.',
+          more: 'The whole C64 has BASIC, the KERNAL, the VIC, the CIAs and their interrupts, the keyboard and the screen as the VIC draws it, live. Memory only needs no VICE, runs a routine to its end at once with Continue and has no interrupts while you step; the KERNAL\'s printing routines are done on the C64 screen beside the code, and there are no ROMs or I/O. Without VICE\'s ROMs Debug runs in memory only. The Runs in box beside Debug in the Assembler switches it too.',
           words: 'memory only whole c64 sindri',
-          control: <select id="set-asmMachine" value={a.machine} aria-describedby="set-asmMachine-help" onChange={e => put({ machine: e.target.value === 'c64' ? 'c64' : 'memory' })}>
-            <option value="memory">Memory only</option><option value="c64">Whole C64</option></select> },
+          control: <select id="set-asmMachine" value={a.machine} aria-describedby="set-asmMachine-help" onChange={e => put({ machine: e.target.value === 'memory' ? 'memory' : 'c64' })}>
+            <option value="c64">Whole C64</option><option value="memory">Memory only</option></select> },
       ] },
     ] };
   };

@@ -13,6 +13,9 @@ const MAINS_KEY = 'kr.asmMain', LANGS_KEY = 'kr.asmLang', OPEN_KEY = 'kr.asmOpen
 
 /** what a run in Mimir runs in: Mimir's 6510 with the program's memory only, or the whole C64 (Sindri, VICE's ROMs) */
 export type AsmMachineKind = 'memory' | 'c64';
+/** what a folder's runs in: the whole C64 unless memory only was picked for it (without VICE's ROMs Debug falls back to
+ *  memory only, AssemblerView's startDebug) */
+export const asmMachineOf = (machines: Record<string, AsmMachineKind>, dir: string): AsmMachineKind => machines[dir] === 'memory' ? 'memory' : 'c64';
 
 /** a folder's tabs: the files open in the editor, in their order, and the one that is a preview (a click in the list
  *  opens a file there, and the next click puts another in its place; typing in it or a double-click keeps it) */
@@ -58,7 +61,7 @@ interface AsmState extends Layout {
   bps: Record<string, number[]>;
   /** the tabs of each folder (by the folder's path) */
   tabs: Record<string, AsmTabs>;
-  /** what each folder's runs in Mimir run in (missing: memory only) */
+  /** what each folder's runs in Mimir run in (missing: the whole C64, `asmMachineOf`) */
   machines: Record<string, AsmMachineKind>;
   /** each folder's split editor (missing: none) */
   splits: Record<string, AsmSplit>;
@@ -91,7 +94,8 @@ export const useAssembler = create<AsmState>((set, get) => ({
   setLang: (dir, lang) => { const langs = lang ? { ...get().langs, [dir]: lang } : without(get().langs, dir); store.set(LANGS_KEY, langs); set({ langs }); },
   setShown: (dir, path) => { const shown = path ? { ...get().shown, [dir]: path } : without(get().shown, dir); store.set(OPEN_KEY, shown); set({ shown }); },
   setExpanded: (dir, paths) => set({ expanded: { ...get().expanded, [dir]: paths } }),
-  setMachine: (dir, kind) => { const machines = kind === 'c64' ? { ...get().machines, [dir]: kind } : without(get().machines, dir); store.set(MACHINE_KEY, machines); set({ machines }); },
+  // (memory only is kept; the whole C64, the default, is not: a folder whose stored choice was 'c64' reads the same)
+  setMachine: (dir, kind) => { const machines = kind === 'memory' ? { ...get().machines, [dir]: kind } : without(get().machines, dir); store.set(MACHINE_KEY, machines); set({ machines }); },
   setSplit: (dir, sp) => {
     const was = get().splits[dir];
     if (sp ? was && was.path === sp.path && was.side === sp.side && was.size === sp.size : !was) return;
