@@ -4984,6 +4984,25 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     då tas alla märken bort. Tidslinjen får banan *Memory* med områdena om 16 byte eller fler i filens färg, märkta
     med adresserna där de får plats; pekaren säger t.ex. *Memory: $c000–$c260 (609 bytes) from "PART2" off the drive*,
     och ett klick visar adressen i listningen, eller i *Memory* när listningen inte har den.
+  - **Stationens CPU** (2026-12-04, användarens önskan: ett spår som visar vilken kod stationens 6502 kör,
+    DOS-rutiner i ROM eller snabbladdarens egen kod i stationens RAM, och ett klick som visar den koden): under
+    *Disk 8* står banan *CPU*, där varje kolumn visar hur stor del av tiden stationens CPU var i varje del, staplade
+    nerifrån: dess egen kod i RAM (PC under `$1800`, orange), DOS-ROM:ets diskkontroller (jobbslingan och avbrottet,
+    `$F259`–`$FEF2`, grön), seriebussen (`$E853`–`$EA9F` och `$FEF3`–`$FF00`, turkos), resten av DOS:en (lila) och dess
+    tomgångsslinga (`$EBE7`–`$EC9D`, svag). Core:s `MediaLog` tittar på stationens PC på varje rasterrad, när stationen
+    hunnit ifatt C64:an (`driveCpuPart` i c64/drive-cpu.ts), och räknar per skiva (`dCpu`: fem räknare, `dPages`: sidorna
+    med egen kod). När PC:n är i RAM sparas koden (`driveCode`, `DriveCodeSnap`: tiden från och till, stationens RAM,
+    hur ofta PC:n sågs vid varje adress, sidorna): en ny bild när mer än 32 byte av PC:ns sida ändrats sedan den förra,
+    annars uppdateras den; högst 64. Pekaren säger t.ex. *Drive CPU: its own code in RAM ($0500–$05ff) 100%*, och
+    sammanfattningen *drive 8 ran its own code ($0500–$05ff)*. Ett klick i banan där stationen körde egen kod öppnar
+    *The drive's own code* (DriveCodeModal.tsx): koden disassemblerad från början av varje sida PC:n sågs i
+    (`driveCodeLines`; en instruktion över en adress där PC:n sågs kapas till `.byte`, åtta eller fler lika byte där den
+    aldrig sågs blir en `.fill`). Varje rad har hur ofta PC:n var där som stapel och procent; den hetaste är markerad och
+    syns när dialogen öppnas. VIA-registren är namngivna (*VIA1_PB: serial bus*), liksom ROM-rutinerna koden hoppar till
+    (*1541 ROM: waits for a SYNC*), och rader PC:n aldrig sågs vid är svaga. *Copy* lägger koden som text på urklipp
+    (`driveCodeText`). Testdisken `fixtures/d64/fast-load.d64` (BOOT: en BASIC-rad och snabbladdaren från core-testet,
+    som skickar sin stationskod med M-W, startar den med M-E och laddar FAST till `$4000`) skrivs av core-testet med
+    `WRITE_FIXTURES=1` och används av e2e.
   - **Hastigheten** (2026-12-03, användarens önskan: långsammare än en C64, C64:ans sanna hastighet och turbo): valet
     *Speed* i skärmens huvud (`C64_SPEEDS`: 1 %, 5 %, 10 %, 25 %, 50 %, 100 %, 200 % och *Turbo*; 100 % från början,
     sparat med skärmens inställningar som `speed`, gemensamt för Assemblern och re-assemblerns debugger, 13.2c) säger

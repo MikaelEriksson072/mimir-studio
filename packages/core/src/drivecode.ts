@@ -94,6 +94,11 @@ export function driveSymbol(name: string): { addr: Addr; desc: string } | null {
   for (const [addr, v] of VIA_SYM) if (v.name === name) return { addr, desc: v.desc };
   return null;
 }
+/** a 1541 VIA register at `a`: its name (VIA1_PB …) and a short word of what it is for ('' when there is none) */
+export function via1541(a: Addr): { name: string; short: string } | null { const v = VIA_SYM.get(a); return v ? { name: v.name, short: v.short } : null; }
+/** the 1541 DOS ROM routine at `a` a fast loader calls, in words (null: not one known) */
+export function rom1541Routine(a: Addr): string | null { return ROM_1541[a] ?? null; }
+
 /** 1541 DOS ROM routines fast loaders call (the drive code around the calls shows what they do) */
 const ROM_1541: Record<number, string> = {
   0xf50a: 'waits for the data block after its header',

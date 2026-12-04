@@ -1161,7 +1161,7 @@ test('several disks mounted: the one put in while the whole C64 is debugged goes
   // fixtures/d64/turn-disk-a.d64: BOOT prints TURN DISK AND PRESS SPACE, waits for a key and loads PART2 (its loop at
   // $c000), which only turn-disk-b.d64 has: without it the LOAD fails and BOOT asks again
   const vice = 'C:\\C64\\VICE';
-  const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'DRIVES'))); } catch { return false; } };
+  const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };
   test.skip(!process.env.C64_ROMS && !found(), 'needs VICE\'s ROMs');
   const panel = page.getByRole('complementary', { name: 'Debugger' });
   const bar = page.getByRole('group', { name: 'Debugging' });
@@ -1232,6 +1232,7 @@ test('several disks mounted: the one put in while the whole C64 is debugged goes
     const tag = screen.getByRole('group', { name: /^At \d/ });
     await expect(tag).toBeVisible();
     await expect(tag).toContainText('Disk: ');
+    await expect(tag).toContainText('Drive CPU: ');
     await page.mouse.move(box.x + 5, box.y - 200);
     const loadsOn = screen.getByRole('switch', { name: 'Disk and tape timeline' });
     await loadsOn.click();
@@ -1259,7 +1260,7 @@ test('several disks mounted: the one put in while the whole C64 is debugged goes
     // where PART2's bytes went: the Memory lane under the drive's (found by the pointer's words), and a click on it
     // shows $c000 in Memory (BOOT's listing does not have it)
     await expect(loads).toHaveAttribute('aria-label', /; \d+ bytes of memory written with what they brought$/);
-    const memY = box.y + 13 + 34 + 6;
+    const memY = box.y + 13 + 34 + 12 + 6;
     let mx = box.x + box.width - 4;
     for (; mx > box.x + 42; mx -= 2) {
       await page.mouse.move(mx, memY);
@@ -1301,4 +1302,76 @@ test('several disks mounted: the one put in while the whole C64 is debugged goes
     await bar.getByRole('button', { name: 'Stop' }).click();
     await expect(panel).toBeHidden();
   });
+});
+
+test("a fast loader in the whole C64: the drive's CPU in its own code on the timeline, the code in a dialog, where the file went", async ({ app, page }) => {
+  // fixtures/d64/fast-load.d64 (core media-log.test.ts): BOOT sends drive code to $0500 with M-W and starts it with
+  // M-E; it sends FAST's sectors a bit at a time on DATA as the C64 turns CLK over, and BOOT stores the file at $4000
+  const vice = 'C:\\C64\\VICE';
+  const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };
+  test.skip(!process.env.C64_ROMS && !found(), 'needs VICE\'s ROMs');
+  const bar = page.getByRole('group', { name: 'Debugging' });
+  const screen = page.getByRole('region', { name: 'C64 screen' });
+  await waitForListing(page);
+  await openSection(page, 'Files');
+  await stubDialogs(app, { open: [join(repoDir, 'fixtures/d64/fast-load.d64')] });
+  await fromFileMenu(page, 'Mount disk images (D64, G64)…');
+  await expect(toast(page, /^Mounted fast-load\.d64/)).toBeVisible();
+  await openSection(page, 'Disk');
+  await page.getByRole('list', { name: 'Files on fast-load.d64' }).getByRole('listitem').filter({ hasText: 'BOOT' }).click();
+  await expect(toast(page, /^Loaded BOOT\.prg at \$0801/)).toBeVisible();
+  await waitForListing(page);
+  // (BOOT's own listing: Debug runs the analysis it has)
+  await expect(listing(page)).toContainText('SETLFS', { timeout: 30_000 });
+  await runsIn(page, /whole C64/);
+  await page.keyboard.press('Control+F5');
+  await expect(bar).toContainText('the whole C64: RUN typed at READY, the disk in drive 8', { timeout: 30_000 });
+  await page.getByRole('button', { name: /^Continue/ }).click();
+  // (the timeline is live while it runs: on until the file is in)
+  const screenTab = page.getByRole('tablist', { name: 'Beside the listing' }).getByRole('tab', { name: 'C64 screen' });
+  if (await screenTab.isVisible()) await screenTab.click();
+  const loads = screen.getByRole('group', { name: /^Disk and tape timeline/ });
+  await expect(loads).toHaveAttribute('aria-label', /; drive 8 ran its own code \(\$0500–\$05ff\); 1000 bytes of memory written with what they brought$/, { timeout: 60_000 });
+  await page.getByRole('button', { name: 'Pause' }).click();
+  await expect(page.getByRole('button', { name: /^Continue/ })).toBeVisible();
+  if (await screenTab.isVisible()) await screenTab.click();
+  await expect(loads).toBeVisible();
+  const box = (await loads.boundingBox())!;
+  const tag = screen.getByRole('group', { name: /^At \d/ });
+  // the Drive CPU lane (under the KERNAL's OPEN and Disk 8): its own code in RAM, found by the pointer's words
+  const cpuY = box.y + 13 + 34 + 6;
+  let x = box.x + box.width - 4;
+  for (; x > box.x + 42; x -= 3) {
+    await page.mouse.move(x, cpuY);
+    if (/Drive CPU: its own code in RAM \(\$0500–\$05ff\) \d+%/.test((await tag.textContent({ timeout: 500 }).catch(() => '')) ?? '')) break;
+  }
+  expect(x).toBeGreaterThan(box.x + 42);
+  await shot(page, 'reasm-drive-cpu');
+  // a click shows the code: its lines from $0500, the bus's register named, how often the PC was at each
+  await page.mouse.click(x, cpuY);
+  const dialog = page.getByRole('dialog', { name: /^The drive's own code, / });
+  await expect(dialog).toBeVisible();
+  const code = dialog.getByRole('table', { name: 'Drive code' });
+  await expect(code.getByRole('row').first()).toContainText('$0500');
+  await expect(code.getByRole('row').first()).toContainText('sei');
+  await expect(code.getByRole('row').filter({ hasText: 'lda $1800' }).first()).toContainText('VIA1_PB: serial bus');
+  await expect(code.locator('tr.hot')).toContainText('%');
+  await expect(dialog).toContainText('($0500–$05ff)');
+  await shot(page, 'reasm-drive-code');
+  await dialog.getByRole('button', { name: 'Copy' }).click();
+  await expect(dialog.getByRole('button', { name: 'Copied' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  // the Memory lane: FAST's 1000 bytes at $4000, a click on it shows them in Memory
+  const memY = box.y + 13 + 34 + 12 + 6;
+  for (x = box.x + box.width - 4; x > box.x + 42; x -= 3) {
+    await page.mouse.move(x, memY);
+    if (/Memory: \$4000–\$43e7 \(1000 bytes\) from "FAST" off the drive/.test((await tag.textContent({ timeout: 500 }).catch(() => '')) ?? '')) break;
+  }
+  expect(x).toBeGreaterThan(box.x + 42);
+  await page.mouse.click(x, memY);
+  await expect(page.getByRole('tab', { name: 'Memory' })).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('tab', { name: 'Listing' }).click();
+  await bar.getByRole('button', { name: 'Stop' }).click();
+  await expect(bar).toBeHidden();
 });

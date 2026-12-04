@@ -11,6 +11,7 @@ import { decodeGcr, syncEnds, type C64, type Datasette, type Disk } from '@mimir
 import { petsciiName, sectorOwners, type SectorOwner } from './d64';
 import { readTape, tapeFileName } from './tap';
 import { LoadFlow, type MediaMem } from './load-flow';
+import { DRIVE_CPU_PARTS, driveCpuPart, type DriveCodeSnap } from './drive-cpu';
 
 /** the C64's cycles in a slice of the log: a PAL frame (312 lines of 63 cycles) */
 export const MEDIA_SLICE = 312 * 63;
@@ -27,6 +28,11 @@ const BLOCK_BITS = 325 * 8;
 const MAX_RECORDS = 200_000;
 
 type Drive = NonNullable<C64['drive']>;
+/** the drive's own code taken as new when more bytes than this of the page its PC is in changed (fewer: it changed
+ *  its own code, or bytes it keeps there), and the most kept */
+const CODE_CHANGED = 32, MAX_CODES = 64;
+/** each part of what the drive's CPU runs: its place in a slice's counts (dCpu) */
+const CPU_AT = new Map(DRIVE_CPU_PARTS.map((p, k) => [p, k]));
 
 /** a sector whose data block the drive's CPU read */
 export interface MediaSector {
@@ -92,6 +98,12 @@ export interface MediaTimeline {
   tapeSpans: readonly MediaTapeSpan[];
   /** the memory the run wrote with the bytes loads brought (LoadFlow) */
   mems: readonly MediaMem[];
+  /** what drive 8's CPU ran: for each slice, the raster lines its PC was in each part (five a slice, in the order of
+   *  DRIVE_CPU_PARTS: its own code, the disk controller, the serial bus, the DOS, the idle loop), and the pages of
+   *  its RAM its own code ran in (bit n: page n); the own code it ran, each as it was in its RAM */
+  dCpu: Uint16Array;
+  dPages: Uint8Array;
+  driveCode: readonly DriveCodeSnap[];
 }
 
 /**
@@ -234,6 +246,11 @@ export class MediaLog {
   private tEdges = new Uint16Array(256);
   private tPos = new Uint32Array(256);
   private tLen = new Uint32Array(256);
+  private dCpu = new Uint16Array(256 * DRIVE_CPU_PARTS.length);
+  private dPages = new Uint8Array(256);
+  private readonly codes: DriveCodeSnap[] = [];
+  /** the drive's own code it runs now (null: it has not run any yet) */
+  private code: DriveCodeSnap | null = null;
   private readonly sectors: MediaSector[] = [];
   private readonly calls: MediaCall[] = [];
   private readonly changes: MediaChange[] = [];
@@ -336,6 +353,10 @@ export class MediaLog {
       add(this.dRead, i, this.reads - this.readsWas); this.readsWas = this.reads;
       add(this.dWrite, i, d.bytesWritten - this.wroteWas); this.wroteWas = d.bytesWritten;
       add(this.dBus, i, d.busChanges - this.busWas); this.busWas = d.busChanges;
+      // what its CPU runs now (a raster line's sample), and its own code as it is
+      const pc = d.cpu.pc, part = driveCpuPart(pc), k = i * DRIVE_CPU_PARTS.length + CPU_AT.get(part)!;
+      if (this.dCpu[k] < 0xffff) this.dCpu[k]++;
+      if (part === 'own') this.ownCode(d, pc, t, i);
       this.hadDrive = true;
     }
     const tp = m.tape;
@@ -348,6 +369,27 @@ export class MediaLog {
       this.tPos[i] = tp.pos; this.tLen[i] = tp.length;
       this.hadTape = true;
     }
+  }
+
+  /** the drive's PC in its own code at `pc`: the code as it is in its RAM kept (again when the page it runs in is
+   *  another code now), the sample counted at its address */
+  private ownCode(d: Drive, pc: number, t: number, i: number): void {
+    const a = pc & 0x7ff, page = a >> 8, o = page << 8, ram = d.ram;
+    this.dPages[i] |= 1 << page;
+    let s = this.code;
+    if (s) {
+      let diff = 0;
+      for (let j = 0; j < 256; j++) if (s.ram[o + j] !== ram[o + j]) diff++;
+      if (diff > CODE_CHANGED) s = null;
+      else if (diff) s.ram.set(ram.subarray(o, o + 256), o);
+    }
+    if (!s) {
+      // (at the most kept, the last one goes on with the code as it is now)
+      if (this.codes.length >= MAX_CODES) { s = this.codes[this.codes.length - 1]; s.ram.set(ram.subarray(0, 0x800)); }
+      else { s = { at: t, to: t, ram: ram.slice(0, 0x800), heat: new Uint32Array(0x800), pages: 0, samples: 0 }; this.codes.push(s); }
+      this.code = s;
+    }
+    s.heat[a]++; s.pages |= 1 << page; s.to = t; s.samples++;
   }
 
   /** a drive to watch (the first, or one put on the bus since): its counts from now, its head's reads told */
@@ -520,6 +562,7 @@ export class MediaLog {
       dRead: this.dRead.subarray(0, n), dWrite: this.dWrite.subarray(0, n), dBus: this.dBus.subarray(0, n),
       tState: this.tState.subarray(0, n), tEdges: this.tEdges.subarray(0, n), tPos: this.tPos.subarray(0, n), tLen: this.tLen.subarray(0, n),
       sectors: this.sectors, calls: this.calls, changes: this.changes, tapeSpans: this.spans, mems: this.flow.memsNow(),
+      dCpu: this.dCpu.subarray(0, n * DRIVE_CPU_PARTS.length), dPages: this.dPages.subarray(0, n), driveCode: this.codes,
     };
   }
 
@@ -531,6 +574,8 @@ export class MediaLog {
       this.dState = more(this.dState); this.dLo = more(this.dLo); this.dHi = more(this.dHi);
       this.dRead = more(this.dRead); this.dWrite = more(this.dWrite); this.dBus = more(this.dBus);
       this.tState = more(this.tState); this.tEdges = more(this.tEdges); this.tPos = more(this.tPos); this.tLen = more(this.tLen);
+      this.dPages = more(this.dPages);
+      const cpu = new Uint16Array(size * DRIVE_CPU_PARTS.length); cpu.set(this.dCpu); this.dCpu = cpu;
     }
     this.n = n;
   }

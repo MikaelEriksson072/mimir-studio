@@ -4,19 +4,21 @@
  * and LED, the track its head is on, the sectors whose data block its CPU read, coloured by the file they are of, the
  * bytes read and written, its talk on the serial bus); the datasette (its motor, the pulses the C64 heard, the
  * stretches of tape by the file of the tape they are in, where the tape stands); the memory the run wrote with the
- * bytes they brought (core's LoadFlow: a fast loader's too), by the file. Disks and tapes put in or taken out
- * are lines across. The whole run shows; the wheel zooms at the pointer (the right edge goes on with the run while it
+ * bytes they brought (core's LoadFlow: a fast loader's too), by the file; what the drive's CPU ran (its own code in
+ * RAM, the DOS ROM's disk controller, serial bus, the rest of the DOS, its idle loop), a click on its own code showing
+ * that code (DriveCodeModal). Disks and tapes put in or taken out are lines across. The whole run shows; the wheel zooms at the pointer (the right edge goes on with the run while it
  * is there), a drag moves it, a double click shows the whole run again. The pointer says what happened at its time;
  * a click on a LOAD or on memory a load wrote shows that address; a right-click offers stops on the loads there
  * (onMenu). */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { h4, MEDIA_SLICE, mediaSeconds, type MediaCall, type MediaMem, type MediaSector, type MediaTapeSpan, type MediaTimeline } from '@mimir/core';
+import { DRIVE_CPU_PARTS, DRIVE_CPU_WORDS, h4, MEDIA_SLICE, mediaSeconds, type DriveCodeSnap, type DriveCpuPart, type MediaCall, type MediaMem, type MediaSector, type MediaTapeSpan, type MediaTimeline } from '@mimir/core';
+import { DriveCodeModal, pagesText } from './DriveCodeModal';
 import { cx } from '../lib/util';
 
 /** the C64's cycles in a second (PAL) */
 const SECOND = 985_248;
 /** the label column at the left, and the lanes' heights (CSS pixels) */
-const LEFT = 42, CALLS_H = 13, DISK_H = 34, TAPE_H = 22, MEM_H = 13, AXIS_H = 13;
+const LEFT = 42, CALLS_H = 13, DISK_H = 34, CPU_H = 12, TAPE_H = 22, MEM_H = 13, AXIS_H = 13;
 /** the narrowest time across: four frames */
 const MIN_SPAN = 4 * MEDIA_SLICE;
 
@@ -24,6 +26,7 @@ const MIN_SPAN = 4 * MEDIA_SLICE;
 const COL = {
   motor: 'rgba(110, 150, 255, 0.20)', led: '#ff5a5a', head: '#e9d48a', read: '#62d394', write: '#ff6b6b', bus: '#4fd2e0',
   tapeMotor: 'rgba(255, 170, 80, 0.18)', edges: '#ffb050', pos: '#ffe2b0', load: '#e6b450', save: '#e57aa0', open: '#7fb2ff',
+  cpu: { own: '#ffa64d', disk: '#62d394', bus: '#4fd2e0', dos: '#a08cff', idle: 'rgba(255, 255, 255, 0.10)' } as Record<DriveCpuPart, string>,
   change: 'rgba(255, 255, 255, 0.75)', axis: 'rgba(255, 255, 255, 0.45)', text: 'rgba(255, 255, 255, 0.82)', faint: 'rgba(255, 255, 255, 0.07)',
 };
 
@@ -125,15 +128,17 @@ export function LoadTimeline({ t, onAddr = null, onMenu = null }: {
   const cv = useRef<HTMLCanvasElement>(null);
   const [zoom, setZoom] = useState<Zoom>(null);
   const [hover, setHover] = useState<number | null>(null);
+  /** the drive's own code shown (a click on the Drive CPU lane) */
+  const [codeOpen, setCodeOpen] = useState<DriveCodeSnap | null>(null);
   const drag = useRef<{ x: number; end: number; moved: boolean } | null>(null);
   const hasCalls = t.calls.length > 0, hasMems = t.mems.length > 0;
   /** the pointer's height in the timeline (which lane a click is in) */
   const pointerY = useRef(0);
   const lanes = useMemo(() => {
-    const out: { kind: 'calls' | 'disk' | 'tape' | 'mem'; y: number; h: number }[] = [];
+    const out: { kind: 'calls' | 'disk' | 'cpu' | 'tape' | 'mem'; y: number; h: number }[] = [];
     let y = 0;
     if (hasCalls) { out.push({ kind: 'calls', y, h: CALLS_H }); y += CALLS_H; }
-    if (t.drive) { out.push({ kind: 'disk', y, h: DISK_H }); y += DISK_H; }
+    if (t.drive) { out.push({ kind: 'disk', y, h: DISK_H }); y += DISK_H; out.push({ kind: 'cpu', y, h: CPU_H }); y += CPU_H; }
     if (t.tape) { out.push({ kind: 'tape', y, h: TAPE_H }); y += TAPE_H; }
     if (hasMems) { out.push({ kind: 'mem', y, h: MEM_H }); y += MEM_H; }
     return out;
@@ -179,7 +184,7 @@ export function LoadTimeline({ t, onAddr = null, onMenu = null }: {
     for (const l of lanes) {
       g.fillStyle = COL.faint; g.fillRect(LEFT, l.y + l.h - 1, plotW, 1);
       g.fillStyle = COL.text;
-      g.fillText(l.kind === 'calls' ? 'KERNAL' : l.kind === 'disk' ? 'Disk 8' : l.kind === 'tape' ? 'Tape' : 'Memory', 3, l.y + l.h / 2);
+      g.fillText(l.kind === 'calls' ? 'KERNAL' : l.kind === 'disk' ? 'Disk 8' : l.kind === 'cpu' ? 'CPU' : l.kind === 'tape' ? 'Tape' : 'Memory', 3, l.y + l.h / 2);
     }
     for (const l of lanes) {
       if (l.kind === 'disk') {
@@ -237,6 +242,24 @@ export function LoadTimeline({ t, onAddr = null, onMenu = null }: {
         for (let i = firstFrom(t.tapeSpans, from); i < t.tapeSpans.length && t.tapeSpans[i].at <= end; i++) {
           const s = t.tapeSpans[i], x0 = xOf(s.at), x1 = xOf(s.to + t.slice);
           g.fillStyle = tapeColour(s); g.fillRect(x0, stripY, Math.max(2, x1 - x0), 4);
+        }
+      } else if (l.kind === 'cpu') {
+        // what the drive's CPU ran: each part's share of the column, from the bottom (its own code first)
+        const parts = DRIVE_CPU_PARTS.length, sum = new Array<number>(parts);
+        for (let x = LEFT; x < w; x++) {
+          const [a, b] = colSlices(x);
+          if (a >= b) continue;
+          sum.fill(0);
+          let all = 0;
+          for (let i = a; i < b; i++) for (let k = 0; k < parts; k++) { const v = t.dCpu[i * parts + k]; sum[k] += v; all += v; }
+          if (!all) continue;
+          let y = l.y + l.h - 1;
+          for (let k = 0; k < parts; k++) {
+            if (!sum[k]) continue;
+            const hgt = ((l.h - 2) * sum[k]) / all;
+            g.fillStyle = COL.cpu[DRIVE_CPU_PARTS[k]]; g.fillRect(x, y - hgt, 1, hgt);
+            y -= hgt;
+          }
         }
       } else if (l.kind === 'mem') {
         // the memory written with a load's bytes, from its first write to its last, in the file's colour, named by
@@ -331,9 +354,17 @@ export function LoadTimeline({ t, onAddr = null, onMenu = null }: {
     return t.mems.find(s => s.at <= at + near && s.to >= at - near) ?? null;
   };
   const clickAt = (y: number): number | null => memAt(y)?.from ?? callAt?.start ?? null;
+  // (the Drive CPU lane: the drive's own code it ran then, the nearest within a few pixels)
+  const cpuLane = lanes.find(l => l.kind === 'cpu');
+  const codeAt = (y: number): DriveCodeSnap | null => {
+    if (at == null || !cpuLane || y < cpuLane.y || y >= cpuLane.y + cpuLane.h) return null;
+    const near = (3 * span) / plotW;
+    return t.driveCode.find(s => s.at <= at + near && s.to >= at - near) ?? null;
+  };
   const label = summary(t);
   return (
-    <div className={cx('c64s-loads', onAddr && clickAt(pointerY.current) != null && 'on-call', drag.current?.moved && 'dragging')} ref={setBox} role="group" aria-label={label} style={{ height }}
+    <>
+    <div className={cx('c64s-loads', ((onAddr && clickAt(pointerY.current) != null) || codeAt(pointerY.current)) && 'on-call', drag.current?.moved && 'dragging')} ref={setBox} role="group" aria-label={label} style={{ height }}
       title="The disk drive's and the datasette's work since the run started: KERNAL, its LOAD, SAVE and OPEN calls; Disk 8, the motor (blue), the LED (red), the track the head is on (yellow), the sectors read in their file's colour, the bytes read (green) and the bus's talk (cyan); Tape, the motor, the pulses heard, the stretches of tape in their file's colour, where the tape stands; Memory, where the bytes the drive or the tape brought were stored, in the file's colour. The wheel zooms, a drag moves, a double click shows the whole run; a click on a LOAD or on Memory shows that address; a right-click stops the run on a load"
       onPointerDown={e => { if (e.button !== 0) return; drag.current = { x: e.clientX, end, moved: false }; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); }}
       onPointerMove={e => {
@@ -349,8 +380,11 @@ export function LoadTimeline({ t, onAddr = null, onMenu = null }: {
       onPointerUp={() => {
         const d = drag.current;
         drag.current = null;
+        if (!d || d.moved) return;
+        const code = codeAt(pointerY.current);
+        if (code) { setCodeOpen(code); return; }
         const a = clickAt(pointerY.current);
-        if (d && !d.moved && a != null && onAddr) onAddr(a);
+        if (a != null && onAddr) onAddr(a);
       }}
       onPointerCancel={() => { drag.current = null; }}
       onPointerLeave={() => setHover(null)}
@@ -366,6 +400,8 @@ export function LoadTimeline({ t, onAddr = null, onMenu = null }: {
         {tag.map((p, i) => <div key={i}>{p}</div>)}
       </div>}
     </div>
+    {codeOpen && <DriveCodeModal snap={codeOpen} onClose={() => setCodeOpen(null)} />}
+    </>
   );
 }
 
@@ -396,6 +432,7 @@ function summary(t: MediaTimeline): string {
   if (t.tape) { const heard = t.tapeSpans.filter(s => s.file).length; parts.push(`tape: ${heard} stretch${heard === 1 ? '' : 'es'} of its files heard`); }
   const loads = t.calls.filter(c => c.kind !== 'open').length;
   if (loads) parts.push(`${loads} KERNAL call${loads === 1 ? '' : 's'}`);
+  if (t.driveCode.length) parts.push(`drive 8 ran its own code (${pagesText(t.driveCode.reduce((a, s) => a | s.pages, 0))})`);
   if (t.mems.length) { const b = t.mems.reduce((a, s) => a + s.upto - s.from, 0); parts.push(`${b} bytes of memory written with what they brought`); }
   return parts.join('; ');
 }
@@ -423,6 +460,15 @@ function hoverParts(t: MediaTimeline, at: number, near: number): string[] | null
       if (t.dBus[i]) d.push(`${t.dBus[i]} changes on the serial bus`);
     }
     out.push(`Disk: ${d.join(', ')}`);
+    // what its CPU ran then: each part's share, its own code's pages
+    const parts = DRIVE_CPU_PARTS.length, a0 = Math.max(0, Math.floor((at - near) / t.slice)), a1 = Math.min(t.n, Math.max(a0 + 1, Math.floor((at + near) / t.slice) + 1));
+    const sum = new Array<number>(parts).fill(0);
+    let all = 0, pages = 0;
+    for (let k = a0; k < a1; k++) { pages |= t.dPages[k]; for (let p = 0; p < parts; p++) { sum[p] += t.dCpu[k * parts + p]; all += t.dCpu[k * parts + p]; } }
+    if (all) {
+      const shares = DRIVE_CPU_PARTS.map((p, k) => ({ p, n: sum[k] })).filter(x => x.n > 0).sort((x, y) => y.n - x.n);
+      out.push(`Drive CPU: ${shares.map(({ p, n }) => `${DRIVE_CPU_WORDS[p]}${p === 'own' && pages ? ` (${pagesText(pages)})` : ''} ${Math.round((100 * n) / all)}%`).join(', ')}`);
+    }
   }
   if (t.tape && i >= 0) {
     const st = t.tState[i], d: string[] = [];

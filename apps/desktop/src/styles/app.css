@@ -2012,6 +2012,20 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .c64s-loads.on-call { cursor: pointer; }
 .c64s-loads.dragging { cursor: grabbing; }
 .c64s-loads-tag { position: absolute; left: 0; bottom: calc(100% + 4px); z-index: 6; width: max-content; max-width: min(460px, calc(100% - 4px)); padding: 2px 6px; border-radius: 4px; border-left: 3px solid #62d394; background: rgb(14 14 18 / 0.97); box-shadow: 0 1px 4px rgb(0 0 0 / 0.5); color: #fff; font: 10.5px/1.4 var(--font-code); pointer-events: none; }
+/* the drive's own code (DriveCodeModal.tsx, a click on the timeline's CPU lane): address, bytes, instruction, how often
+   the PC was there as a bar, the register or the ROM routine it uses */
+.modal.drive-code-modal { width: min(780px, 100%); height: min(720px, calc(100vh - 32px)); }
+.drv-code { width: 100%; border-collapse: collapse; font-size: 11.5px; line-height: 1.5; }
+.drv-code td { padding: 0 8px 0 0; white-space: nowrap; vertical-align: middle; }
+.drv-code .drv-adr { color: var(--fg-2); }
+.drv-code .drv-bytes { color: var(--fg-2); opacity: 0.8; width: 9ch; }
+.drv-code .drv-ins { width: 16ch; color: var(--fg); }
+.drv-code .drv-heat { width: 110px; }
+.drv-code .drv-heat span { display: inline-block; height: 7px; margin-right: 5px; border-radius: 1px; background: #ffa64d; vertical-align: middle; }
+.drv-code .drv-heat em { font-style: normal; color: var(--fg-2); font-size: 10.5px; }
+.drv-code .drv-note { color: var(--fg-2); white-space: normal; }
+.drv-code tr.not-ran td { opacity: 0.45; }
+.drv-code tr.hot td { background: color-mix(in srgb, #ffa64d 14%, transparent); }
 .c64s-note { flex: none; margin: 0; padding: 5px 8px; border-top: 1px solid var(--line); color: var(--fg-2); font-size: 11.5px; line-height: 1.45; }
 .c64s-note code { font: 11px var(--font-code); color: var(--fg); }
 .btn.scr-screen-btn[aria-pressed="true"] { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--line-2)); }
