@@ -6,8 +6,7 @@ import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
 import { jsMembers } from '../lib/jsmembers';
 import { asmNameRefs, asmNames, asmRenameProblem, driveSymbol, findBlock, h4, kindInfo, OPC, padName, padStoreAt, padStoreLine, SYM, TASS_ALL_MNEMONICS, asmPriorIns, cyclesWords, flagStrip, mnemonicInfo, MODE_NAMES, modeShape, opcodeInfo, opcodesOf, operandMode, type Cycles, type InstructionInfo, type ZpByte, hwContext, hwInfo, hwInfoAt, hwMarkdown, type HwContext, type AnalysisResult, type RenderResult, type ScriptLang, type ScriptPad } from '@mimir/core';
 import { KICKASS } from './kickass-language';
-import { LINT_SOURCE } from '../lib/assembler';
-import { HIDE_HEAT_CMD } from '../components/AsmProfile';
+import { HIDE_HEAT_CMD, LINT_SOURCE } from '../lib/assembler';
 import { TASS64 } from './tass-language';
 
 /** The analysis shown in the editor; SourceView keeps it current. */

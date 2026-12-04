@@ -253,7 +253,6 @@ export class VicBeam {
     if (s === 0) { this.baFrom = -1; if (L === 0) this.vcbase = 0; }
     if (L === 0x30 && (s === 0 || !this.den)) this.den = (d011 & 0x10) !== 0;
     const bad = this.den && L >= 0x30 && L <= 0xf7 && (L & 7) === (d011 & 7);
-    if (bad) this.display = true;
     if (s >= 11 && s <= 53) { if (bad) { if (this.baFrom < 0) this.baFrom = s; } else this.baFrom = -1; }
     if (s === 13) { this.vc = this.vcbase; this.vmli = 0; if (bad) this.rc = 0; }
     // the graphics fetch (the first half of the cycle), into the pipe the pixels take them from a cycle later
@@ -268,6 +267,12 @@ export class VicBeam {
         this.vc = (this.vc + 1) & 0x3ff; this.vmli = (this.vmli + 1) & 0x3f;
       } else this.g0 = this.vr(ecm ? 0x39ff : 0x3fff);
     }
+    // A bad line puts the VIC in display state after the cycle's graphics fetch: a line made a bad line by a write to
+    // $D011 in cycle w is one from cycle w+1, and its first fetch in display state, the first that counts VC, is
+    // cycle w+2's (VICE's order: the fetch in the cycle's first half, the bad line's check in its second). A screen
+    // moved sideways by a bad line made in the middle of the line (VSP) depends on it: with the fetch of cycle w+1
+    // counted too, the picture stood a character to the left of where it is.
+    if (bad) this.display = true;
     // the screen's byte and colour (the second half), on a bad line: $ff until BA has been low three cycles
     if (s >= 14 && s <= 53 && bad && this.vmli < 40) {
       if (s - this.baFrom >= 3) { this.vmlCode[this.vmli] = this.vr(((r[0x18] & 0xf0) << 6) | this.vc); this.vmlColor[this.vmli] = this.mem.color[this.vc] & 15; }
@@ -294,14 +299,16 @@ export class VicBeam {
       }
       if (s === 55) this.sExp ^= this.sDma & r[0x17];
     } else if (s === 57) {
-      const en = r[0x15];
+      const en = r[0x15], was = this.sDisplay;
       for (let n = 0; n < 8; n++) {
         const m = 1 << n;
         this.sMc[n] = this.sMcBase[n];
         if (this.sDma & m) { if (en & m && r[1 + 2 * n] === (L & 0xff)) this.sDisplay |= m; }
         else this.sDisplay &= ~m;
       }
-      this.sPending = this.sDisplay;
+      // (a sprite waits for its X from where its bytes are fetched, below; one shown from this line on waits from
+      // here, and one shown no more does not wait)
+      this.sPending = (this.sPending | (this.sDisplay & ~was)) & this.sDisplay;
     }
     const first = FIRST_OF[s];
     if (first >= 0) {
@@ -318,6 +325,11 @@ export class VicBeam {
         const p = this.sPtr[n], mc = this.sMc[n];
         this.sData[n] = (this.sData[n] & 0xff0000) | (this.vr((p << 6) | mc) << 8) | this.vr((p << 6) | ((mc + 1) & 63));
         this.sMc[n] = (mc + 2) & 63;
+        // The sprite waits for the beam to come to its X again once its three bytes are in: it is started once for
+        // each fetch. A sprite far to the right (the beam at its X after cycle 57) that the program moves to the left
+        // in the next line is started twice in a row with one fetch between: waiting from cycle 57 for all sprites,
+        // its start at the right took the wait of the line after, and its row there was not drawn.
+        if (this.sDisplay >> n & 1) this.sPending |= 1 << n;
       }
     }
   }

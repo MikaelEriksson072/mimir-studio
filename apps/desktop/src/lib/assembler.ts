@@ -20,3 +20,8 @@ export const insHead = (mn: string, ext: ForcedMode, asm: AssemblerId): { mn: st
 
 /** the source of the Assembler's markers of likely mistakes (asm-lint.ts): the editor's quick fixes are for them */
 export const LINT_SOURCE = 'Mimir: likely mistake';
+
+/** the command the link in a heated line's hover runs (Monaco's, registered with the providers): the heat hidden until
+ *  the next run (asmContext.hideHeat). Here and not with the Profile's component, which the providers must not import:
+ *  the tests of the node side read them, with no JSX */
+export const HIDE_HEAT_CMD = 'mimir.asm.hideHeat';

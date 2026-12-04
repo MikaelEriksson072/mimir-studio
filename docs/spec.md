@@ -4800,6 +4800,10 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     tidigare (VICE:s `reg11_delay`): BMM skrivet i en cykel räknas från hämtningen efter nästa. MCM skrivet i en cykel
     gäller färgerna från cykelns femte pixel; tänds det läses bitarna som par från samma pixel, släcks det läses de som
     par i två pixlar till och visas då som bitar. Uppmätt mot VICE med `fixtures/vic-frames/sprites.asm`.
+    En bad line som `$D011` gör mitt på en rad (VSP: bilden flyttas i sidled) gäller från cykeln efter skrivningen,
+    men den cykelns grafikhämtning är ännu en idle-hämtning: VIC:en går till display-läget efter den, som i VICE
+    (grafikhämtningen först, sedan bad line-kontrollen). Den första hämtningen som räknar VC är alltså den i
+    skrivningens cykel + 2. Ett tecken tidigare stod Codeboys & Endians VSP-bilder ett tecken för långt åt vänster.
   - **Spriterna** ritas cykel för cykel som VIC:en gör dem (Bauer, VICE:s viciisc):
     - DMA slås på i cykel 54 och 55 för en påslagen sprite vars Y är radens låga byte, med MCBASE 0 och
       expansionsvippan satt. I cykel 55 vänder vippan för en sprite med Y-expansion. I cykel 57 blir MC MCBASE och
@@ -4812,6 +4816,10 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     - Varje sprite har sitt skiftregister, som startar där strålens X är spritens, med vippor för X-expansion och
       multicolour. Lägst nummer med en pixel vinner, och en sprite bakom grafiken ger vika för dess förgrund. X,
       färgerna, `$D01C`, `$D01D` och `$D01B` gäller som de är i varje cykel.
+    - En sprite startas en gång för varje hämtning av sina bytes: den väntar på sitt X från sin andra datahämtning
+      (och från cykel 57 på raden där den börjar visas). En sprite långt till höger (strålen vid dess X efter cykel
+      57) som programmet flyttar åt vänster till nästa rad visas därmed på båda raderna; när alla spritar började
+      vänta i cykel 57 tog starten till höger nästa rads väntan, och raden efter ritades inte.
     - Inte emulerat: kollisionsregistren `$D01E`/`$D01F`.
   - **Prövat mot VICE (x64sc 3.10), pixel för pixel**, utan en enda skillnad:
     - användarens program;
@@ -4825,6 +4833,20 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
       PC, rad och cykel är bilden lika pixel för pixel. De övriga 36 togs medan demots laddare arbetar (diskdriven
       finns inte i en snapshot, så körningarna går isär); i 27 av dem är bilden ändå lika. CPU:n följdes också instruktion för instruktion mot VICE:s spår (PC, rad och cykel) över
       fyra scener.
+    - Codeboys & Endians (Booze Design 2025, 2026-12-04), sida 1: 29 ögonblick ur VICE (30–410 s), bilden lika pixel
+      för pixel i alla; i de 24 där laddaren inte arbetar står CPU:n också på VICE:s PC, rad och cykel, och över
+      20 + 3 bildrutor från två av dem är alla 103 907 instruktioner lika (PC, A, X, Y, SP och klockan). (VICE lägger
+      en rasterrad i sin skärmbild när raden är slut: raden skärmbilden togs på jämförs med bildrutan före.) Demot
+      kraschade förut efter 12 sekunder i hela C64:an. Det lägger sin NMI-rutin i CIA 2:s register (`$DD04`: timer
+      A:s låga byte `$4C`, timer B som hoppets mål, `$DD0C` med `$40` som RTI), öppnar sidokanten, sträcker
+      spritar och flyttar bilden med VSP. Sju saker var fel, alla rättade efter VICE: NMI går före IRQ när båda
+      väntar; en NMI som kommer i de första cyklerna av ett IRQ-förlopp tar över det (NMI-vektorn, samma tre
+      bytes på stacken); ingen NMI tas direkt efter ett avbrottsförlopp eller en BRK (rutinens första instruktion
+      går först); kod i CIA:ns register väntar på bussen som den instruktion som står där (en RTI i `$DD0C`
+      räknades som BRK, vars skrivningar går vidare med BA låg); en läsning av `$DD0D` som ser timerns utlöp i
+      samma instruktion tar flaggan men NMI:n kommer ändå (demot hittar sin cykel så, med NMI-rutinen som koden
+      direkt efter, som drar tre bytes av stacken); samt de två VIC-reglerna ovan. Sindris `test/timing.test.ts`
+      har CPU- och CIA-fallen, uppmätta i VICE med testprogram.
   - **Från en snapshot** (`AsmC64` med `resume`) börjar `VicBeam` i det tillstånd snapshoten säger att VIC:en var
     i (`MachineState.vic.screen`, `VicSnapshot`, läst av `vsfMachine` ur VIC-II-modulen efter VICE:s
     vicii-snapshot.c): kantvipporna (en kant som stod öppen över bildrutegränsen förblir öppen), idle eller display,

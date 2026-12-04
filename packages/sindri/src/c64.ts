@@ -7,7 +7,7 @@
  * It also records, for every RAM address, which layer wrote it last and when, and when it was last read as data.
  * Sindri finds the layers of a packed program from that. And from the moment the file is loaded, when each byte was
  * first run, read and written: what the program did with the loaded bytes (`UnpackResult.fileUse`). */
-import { Cpu, type Bus } from './cpu.ts';
+import { Cpu, OP_IRQ, OP_NMI, type Bus } from './cpu.ts';
 import { DRIVE_RATIO, type Drive } from './drive.ts';
 import type { Datasette } from './tape.ts';
 import type { Cart } from './cart.ts';
@@ -370,6 +370,31 @@ export class Cia {
   /** a read of the ICR saw an underflow in the reading instruction's own cycles (and cleared it): the advance for that
    *  instruction does not raise the flag again */
   private ackA = false; private ackB = false;
+  /** a read of the ICR came in the cycle before a timer's underflow: the interrupt of that underflow comes a cycle
+   *  late (measured in VICE 3.10: LDA $DD0D or $DC0D reading the cycle before a one-shot timer A runs out, the
+   *  interrupt is taken where it is with a latch one higher) */
+  private lateA = false; private lateB = false;
+  /** the interrupt line was low already as the instruction's read of the ICR came, in cycle readAt of it */
+  private lowAtRead = false;
+  private readAt = -1;
+  /**
+   * in the last advance: the cycle in which the instruction's read of the ICR let the interrupt line go, which was low
+   * until then (from before the instruction: heldLow, or from an underflow in it: pulse), else -1
+   */
+  letGo = -1;
+  heldLow = false;
+  /**
+   * in the last advance: the cycle (counted from its start) in which an underflow pulled the interrupt line low that
+   * the instruction's own read of the ICR then let go again (the read saw the flag and took it), else -1. The line
+   * was low for those cycles all the same: the 6510 has the NMI's edge, and takes an IRQ when the line was low in
+   * the cycle it looks at it (C64.advance). Measured in VICE 3.10 with timer A one-shot started by STX $DD0E, STA
+   * $DD0D (#$81) and LDA $DD0D: read in the underflow's cycle or after it the NMI comes as with no read at all,
+   * while the IRQ of CIA 1 comes only when the underflow was in a cycle before the read's, also when it was in the
+   * instruction before (the line low when the reading instruction began). Codeboys & Endians
+   * (Booze Design 2025) finds the cycle it is in so: the NMI's routine is the code right after, which pulls the
+   * three bytes off the stack, and with no NMI taken the stack pointer was three too high from there on.
+   */
+  pulse = -1;
   /** TOD: tenths, seconds, minutes, hours (BCD) */
   readonly tod = new Uint8Array([0, 0, 0, 1]);
   private todCycles = 0;
@@ -388,7 +413,7 @@ export class Cia {
 
   advance(n: number): void {
     const was = this.irq;
-    let underflowsA = 0, atA = -1, atB = -1;
+    let underflowsA = 0, atA = -1, atB = -1, tookA = false, tookB = false;
     const nb = n - Math.min(n, this.waitB);
     this.waitB -= n - nb;
     if (this.cra & 1 && !(this.cra & 0x20)) {
@@ -399,7 +424,7 @@ export class Cia {
       this.ta -= na;
       while (this.ta < 0) {
         underflowsA++;
-        if (this.ackA) this.ackA = false; else this.icr |= 1;
+        if (this.ackA) { this.ackA = false; tookA = true; } else this.icr |= 1;
         if (this.cra & 8) { this.cra &= ~1; this.ta = this.tal; break; }
         this.ta += this.tal + 1;
       }
@@ -419,7 +444,7 @@ export class Cia {
         }
         this.tb -= count;
         while (this.tb < 0) {
-          if (this.ackB) this.ackB = false; else this.icr |= 2;
+          if (this.ackB) { this.ackB = false; tookB = true; } else this.icr |= 2;
           if (this.crb & 8) { this.crb &= ~1; this.tb = this.tbl; break; }
           this.tb += this.tbl + 1;
         }
@@ -428,9 +453,18 @@ export class Cia {
     this.ackA = this.ackB = false;
     this.rose = -1;
     if (!was && this.irq) {
-      const a = this.mask & 1 && atA >= 0 ? atA : n, b = this.mask & 2 && atB >= 0 ? atB : n;
-      if (Math.min(a, b) < n) this.rose = Math.min(a, b);
+      // (an underflow a read of the ICR came a cycle before pulls the line low a cycle late)
+      const a = this.mask & 1 && atA >= 0 ? atA + (this.lateA ? 1 : 0) : Infinity, b = this.mask & 2 && atB >= 0 ? atB + (this.lateB ? 1 : 0) : Infinity;
+      if (Math.min(a, b) < Infinity) this.rose = Math.min(a, b);
     }
+    // the line an underflow pulled low and the instruction's own read of the ICR let go
+    const pa = tookA && this.mask & 1 ? atA : Infinity, pb = tookB && this.mask & 2 ? atB : Infinity;
+    this.pulse = !this.lowAtRead && Math.min(pa, pb) < Infinity ? Math.min(pa, pb) : -1;
+    this.heldLow = this.lowAtRead;
+    this.letGo = this.lowAtRead || this.pulse >= 0 ? this.readAt : -1;
+    this.lowAtRead = false; this.readAt = -1;
+    if (atA >= 0) this.lateA = false;
+    if (atB >= 0) this.lateB = false;
     this.todCycles += n;
     if (this.todCycles >= CLOCK / 10) { this.todCycles -= CLOCK / 10; this.tickTod(); }
   }
@@ -482,8 +516,15 @@ export class Cia {
         // one-shot from 562 started by STA $DD0E, LDA $DD0D reading 565 cycles or more after that write shows it;
         // Sindri saw it from 569, the flag then coming up after the read and staying for the next one)
         let icr = this.icr;
-        if (this.cra & 1 && !(this.cra & 0x20) && this.underflowsIn(this.ta, this.waitA, at + 1)) { icr |= 1; this.ackA = true; }
-        if (this.crb & 1 && !(this.crb & 0x60) && this.underflowsIn(this.tb, this.waitB, at + 1)) { icr |= 2; this.ackB = true; }
+        this.lowAtRead = this.irq; this.readAt = at;
+        if (this.cra & 1 && !(this.cra & 0x20)) {
+          if (this.underflowsIn(this.ta, this.waitA, at + 1)) { icr |= 1; this.ackA = true; }
+          else if (this.underflowsIn(this.ta, this.waitA, at + 2)) this.lateA = true;
+        }
+        if (this.crb & 1 && !(this.crb & 0x60)) {
+          if (this.underflowsIn(this.tb, this.waitB, at + 1)) { icr |= 2; this.ackB = true; }
+          else if (this.underflowsIn(this.tb, this.waitB, at + 2)) this.lateB = true;
+        }
         this.icr = 0;
         return icr | (icr & this.mask & 0x1f ? 0x80 : 0);
       }
@@ -517,10 +558,12 @@ export class Cia {
       case 0xe:
         if (this.cra & 1 && !(this.cra & 0x20) && (v & 0x10 || !(v & 1)) && this.underflowsIn(this.ta, this.waitA, at + (v & 1 ? 3 : 2))) this.icr |= 1;
         if (v & 0x10) this.ta = this.tal;
+        this.lateA = false;
         this.startedA = v & 0x10 ? 2 : v & 1 && !(this.cra & 1) ? 1 : 0; this.cra = v & 0xef; return;
       default:
         if (this.crb & 1 && !(this.crb & 0x60) && (v & 0x10 || !(v & 1)) && this.underflowsIn(this.tb, this.waitB, at + (v & 1 ? 3 : 2))) this.icr |= 2;
         if (v & 0x10) this.tb = this.tbl;
+        this.lateB = false;
         this.startedB = v & 0x10 ? 2 : v & 1 && !(this.crb & 1) ? 1 : 0; this.crb = v & 0xef;
     }
   }
@@ -1018,6 +1061,23 @@ export class C64 implements Bus {
 
   peekWord(a: number): number { return this.peek(a) | (this.peek((a + 1) & 0xffff) << 8); }
 
+  /**
+   * The byte the CPU fetches at `a` as code, `at` cycles on, with nothing done to the chips: as peek, and in the I/O
+   * area what a CIA's register reads (its data directions, timers, serial register and control registers; not the
+   * ports, the clock and the interrupt register, whose reads do something or wait for the drive). A program can
+   * have code there: Codeboys & Endians' (Booze Design 2025) NMI routine is CIA 2's registers from $DD04, a JMP
+   * through timer B, and it ends in an RTI that is the serial register at $DD0C. The wait for the VIC before an
+   * instruction (dmaWait) goes by its opcode: read as the RAM under the I/O area, that RTI was a BRK, whose three
+   * pushes go on while BA is low, and it waited three cycles less than it does before the sprites' fetches.
+   */
+  peekCode(a: number, at = 0): number {
+    if (this.map[a >> 8] === IO && a >= 0xdc00 && a < 0xde00) {
+      const r = a & 0x0f;
+      if (r === 2 || r === 3 || (r >= 4 && r < 8) || r === 0x0c || r >= 0x0e) return (a < 0xdd00 ? this.cia1 : this.cia2).read(r, at);
+    }
+    return this.peek(a);
+  }
+
   private readIo(a: number, cycle?: number): number {
     // the timers and the raster line as they are in the cycle the instruction reads them: its last one, or (a fetch, an
     // indirect jump's pointer) the one the CPU names. Rust (Onslaught 2013) points its IRQ vector at $dc05: timer A's
@@ -1142,7 +1202,7 @@ export class C64 implements Bus {
       const lo = c < 32 ? bits[0] >>> c : 0, hi = c > 23 ? (c < 32 ? bits[1] << (32 - c) : bits[1] >>> (c - 32)) : 0;
       if (!((lo | hi) & 0x1ff)) return;
     } else if (!(bits[1] >>> (c - 32)) && !(v.baBits(1)[0] & ((1 << (c + 9 - CYCLES_PER_LINE)) - 1))) return;
-    const op = this.peek(this.cpu.pc), n = this.nextCycles(op);
+    const op = this.peekCode(this.cpu.pc), n = this.nextCycles(op);
     // (a taken branch that stays in its page polls the interrupt lines in its second cycle, not in its last)
     const wait = this.baWait(n, WRITE_CYCLES[op], (op & 0x1f) === 0x10 && n === 3 ? 1 : n);
     if (wait) this.advance(wait);
@@ -1188,25 +1248,54 @@ export class C64 implements Bus {
     if (PAGE_CROSS[op]) {
       const mode = OPCODES[op].mode;
       let base: number, index: number;
-      if (mode === 'izy') { const p = this.peek((pc + 1) & 0xffff); base = this.peek(p) | (this.peek((p + 1) & 0xff) << 8); index = cpu.y; }
-      else { base = this.peekWord((pc + 1) & 0xffff); index = mode === 'abx' ? cpu.x : cpu.y; }
+      if (mode === 'izy') { const p = this.peekCode((pc + 1) & 0xffff, 1); base = this.peek(p) | (this.peek((p + 1) & 0xff) << 8); index = cpu.y; }
+      else { base = this.peekCode((pc + 1) & 0xffff, 1) | (this.peekCode((pc + 2) & 0xffff, 2) << 8); index = mode === 'abx' ? cpu.x : cpu.y; }
       if (((base + index) ^ base) & 0xff00) n++;
     } else if ((op & 0x1f) === 0x10) {
       // BPL BMI BVC BVS BCC BCS BNE BEQ: N, V, C or Z, clear or set
       const flag = op < 0x40 ? cpu.n : op < 0x80 ? cpu.v : op < 0xc0 ? cpu.c : cpu.z, taken = op & 0x20 ? flag !== 0 : flag === 0;
       if (taken) {
-        const next = (pc + 2) & 0xffff, to = (next + ((this.peek((pc + 1) & 0xffff) ^ 0x80) - 0x80)) & 0xffff;
+        const next = (pc + 2) & 0xffff, to = (next + ((this.peekCode((pc + 1) & 0xffff, 1) ^ 0x80) - 0x80)) & 0xffff;
         n += (to ^ next) & 0xff00 ? 2 : 1;
       }
     }
     return n;
   }
 
-  /** The CPU takes an IRQ (irqDue, the I flag clear): its cycles, the wait for BA first, to pass with advance. */
+  /**
+   * The CPU takes an IRQ (irqDue, the I flag clear): the cycles left of it to pass with advance, the wait for BA and
+   * its first five cycles having passed here.
+   *
+   * An NMI that comes in while the sequence is on its way takes it over: the 6510 chooses the vector after its three
+   * pushes, and with the NMI's edge two cycles old or more by then (in the sequence's first four cycles, or before
+   * it and too late for the poll) it reads $FFFA. The return address and the flags pushed are the IRQ's, the NMI is
+   * taken with that (`hijacked`), and the IRQ, its line still low, waits for the I flag (VICE's DO_IRQBRK; a BRK
+   * does the same there, which is not done here). Codeboys & Endians (Booze Design 2025) has an NMI every other
+   * raster line whose routine, at $DD04, is a JMP through CIA 2's timer B to code for the cycle it came in: taken
+   * as an NMI of its own after the IRQ's seven cycles, it came seven cycles later than any that demo has code for.
+   */
   takeIrq(): number {
     const wait = this.baWait(7, INTERRUPT_WRITES);
+    this.baWaited = wait;
     if (wait) this.advance(wait);
-    return this.cpu.irq();
+    this.advance(5);
+    this.hijacked = this.nmiPending && this.nmiSince <= this.cycles - 2;
+    if (this.hijacked) this.nmiTaken();
+    return this.cpu.irq(this.hijacked ? 0xfffa : 0xfffe) - 5;
+  }
+
+  /** the IRQ taken last went to the NMI's routine: an NMI came in its first cycles (takeIrq) */
+  hijacked = false;
+  /** the cycles the interrupt taken last waited for BA before it began (takeIrq, takeNmi) */
+  baWaited = 0;
+
+  /** the CPU reads the NMI's vector: the edge is taken, and a cartridge that comes in with an NMI does */
+  private nmiTaken(): void {
+    this.nmiPending = false;
+    // the freeze button's NMI: the cartridge takes the machine as the CPU takes it, before it reads the vector
+    if (this.freezing) { this.freezing = false; this.cart?.freeze(this.cycles); this.updateMap(); }
+    // (an Expert comes in at any NMI)
+    else if (this.cart) { this.cart.nmiTaken(); if (this.cart.changed) this.updateMap(); }
   }
 
   /** Let the cycles of one instruction pass; returns them plus the cycles badlines stole. */
@@ -1225,8 +1314,22 @@ export class C64 implements Bus {
       this.irqSince = t0 + (Math.min(v, c) < Infinity ? Math.min(v, c) : 0);
     }
     if (!nmiWas && this.cia2.irq) this.nmiEdge(t0 + Math.max(0, this.cia2.rose));
+    // CIA 2's line low for some cycles until the instruction's own read of $DD0D let it go: the 6510 has the edge
+    else if (!nmiWas && this.cia2.pulse >= 0) this.nmiEdge(t0 + this.cia2.pulse);
+    // CIA 1's: the 6510 takes the IRQ when the line was low in the cycle it looked at it, the one before the
+    // instruction's last, though the read of $DC0D in the last cycle let it go (irqDue): low from before the
+    // instruction (irqSince is that time still), or from an underflow in it, a cycle or more before the read
+    this.irqSeen = false;
+    const c1 = this.cia1;
+    if (!this.irqLine && c1.letGo >= n - 1) {
+      if (c1.heldLow) this.irqSeen = true;
+      else if (c1.pulse <= n - 2) { this.irqSeen = true; this.irqSince = t0 + c1.pulse; }
+    }
     return total;
   }
+
+  /** the IRQ line was low in the cycle the 6510 looked at it in the last instruction, and is not now (Cia.pulse) */
+  private irqSeen = false;
 
   /** the cycle the IRQ line went low (while it is) */
   irqSince = 0;
@@ -1240,9 +1343,16 @@ export class C64 implements Bus {
    * with raster IRQs after a cycle-exact sync: The Wild Bunch's IRQ handler times itself by CIA timer A, and taken a
    * few cycles early it branches past the end of its delay into a JAM). The same holds for a CIA timer's IRQ, counted
    * from the cycle of its underflow (measured in VICE with one-shot timers before chains of NOP, BNE, BIT and INC).
+   *
+   * An NMI due at the same poll goes first: the CPU takes the NMI alone, and the IRQ, its line still low, waits for
+   * the I flag to clear again (the NMI handler's RTI). Taken the other way round, the IRQ's seven cycles and then the
+   * NMI's, the NMI handler starts seven cycles late: Codeboys & Endians' (Booze Design 2025) NMI vector is $DD04,
+   * a JMP through CIA 2's timer B to code for the cycle it came in, which then read a value below any it has code
+   * for and jumped into empty memory (seen against VICE's trace from the same snapshot).
    */
   irqDue(): boolean {
-    return this.irqLine && this.irqSince <= this.cycles - (this.cpu.quickBranch ? 3 : 2) - this.lateWait;
+    if (this.nmiDue()) return false;
+    return (this.irqLine || this.irqSeen) && this.irqSince <= this.cycles - (this.cpu.quickBranch ? 3 : 2) - this.lateWait;
   }
 
   /** the NMI line (low while true): CIA 2's interrupt output, and a freezer cartridge that holds it */
@@ -1263,6 +1373,10 @@ export class C64 implements Bus {
    * reads a value one higher than any it has code for, jumps into data and crashes.
    */
   nmiDue(): boolean {
+    // (not straight after an interrupt's sequence or a BRK: those do not poll the lines, and the first instruction
+    // of the routine they went to runs before the NMI is taken; as VICE, whose check lets a BRK delay it an opcode)
+    const op = this.cpu.lastOp;
+    if (op === OP_IRQ || op === OP_NMI || op === 0x00) return false;
     return this.nmiPending && this.nmiSince <= this.cycles - (this.cpu.quickBranch ? 3 : 2) - this.lateWait;
   }
 
@@ -1270,11 +1384,9 @@ export class C64 implements Bus {
   takeNmi(): number {
     this.nmiPending = false;
     const wait = this.baWait(7, INTERRUPT_WRITES);
+    this.baWaited = wait;
     if (wait) this.advance(wait);
-    // the freeze button's NMI: the cartridge takes the machine as the CPU takes it, before it reads the vector
-    if (this.freezing) { this.freezing = false; this.cart?.freeze(this.cycles); this.updateMap(); }
-    // (an Expert comes in at any NMI)
-    else if (this.cart) { this.cart.nmiTaken(); if (this.cart.changed) this.updateMap(); }
+    this.nmiTaken();
     return this.cpu.nmi();
   }
 

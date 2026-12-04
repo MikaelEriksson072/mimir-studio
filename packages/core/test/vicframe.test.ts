@@ -308,6 +308,20 @@ describe('VicBeam', () => {
     expect(lines(beam, 200, 2)).toEqual(span(101, 21));
   });
 
+  it('starts a sprite once for each fetch of its bytes: far right on one line and moved left for the next, it shows on both', () => {
+    // sprite 7 (green) at X 368, which the beam reaches in cycle 60: after cycle 57 and before the sprite's fetch in
+    // cycles 9-10 of the line after. Written to X 140 in cycle 5 of line 110, it is on that line too, with the bytes
+    // fetched there. (Armed for all sprites in cycle 57, the far right start had used the next line's up, and the
+    // sprites of Codeboys & Endians' border part lost a row each time they moved left)
+    const { ram, beam } = scene();
+    ram[0x07ff] = 0xc0;
+    beam.write(at(10, 10), 0x0f, 100); beam.write(at(10, 14), 0x0e, 368 & 0xff); beam.write(at(10, 18), 0x10, 0x80);
+    beam.write(at(10, 22), 0x2e, 5); beam.write(at(10, 26), 0x15, 0x83);
+    beam.write(at(110, 4), 0x10, 0x00); beam.write(at(110, 5), 0x0e, 140);
+    beam.run(FRAME_CYCLES);
+    expect(lines(beam, 140, 5)).toEqual(span(110, 12));
+  });
+
   it('is the picture as the beam draws it: this frame down to the beam, the frame before under it', () => {
     const { beam } = scene();
     beam.run(FRAME_CYCLES);
@@ -397,6 +411,18 @@ describe('vicFrame', () => {
     // off in cycle 35: the pairs 00 01, then 01 taken as a pair and shown as a bit (its high bit clear: background),
     // then bits
     expect(cell([{ at: at(53, 20), reg: 0x16, value: 0x18 }, { at: at(53, 35), reg: 0x16, value: 0x08 }], 19)).toEqual([6, 6, 2, 2, 6, 6, 6, 6]);
+  });
+
+  it('a bad line made in the middle of a line shows from the fetch after the next: the cycle after the write is idle still', () => {
+    // YSCROLL 7: lines 48-54 are idle. Written to 4 in cycle 30 of line 52, the line is a bad line from cycle 31, whose
+    // graphics fetch is an idle one still (the VIC goes to its display state after it): column 16 is the background,
+    // and the screen's first characters show from column 17 on, the three fetched before the VIC had the bus as $ff,
+    // then characters 4 and 5 in columns 20 and 21. (A character earlier, Codeboys & Endians' pictures moved
+    // sideways by such lines, VSP, stood a character to the left)
+    const p = vicFrame(Object.assign(start(), { 0x11: 0x1f }), [{ at: at(52, 30), reg: 0x11, value: 0x1c }], ram, color);
+    const line = p.pixels.subarray((52 - 16) * 384, (53 - 16) * 384);
+    const column = (c: number) => [...line.subarray(32 + c * 8, 40 + c * 8)].map(v => v === 6 ? '.' : '#').join('');
+    expect([column(15), column(16), column(17), column(19), column(20), column(21)]).toEqual(['........', '........', '########', '########', '.....#..', '.....#.#']);
   });
 
   it('keeps a border opened into the next frame (carry), and its idle byte shows there', () => {

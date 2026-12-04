@@ -459,7 +459,8 @@ export class AsmC64 {
     // (where the instruction is, as memory is mapped before it runs: it may change the map, or a cartridge's bank)
     const pc = cpu.pc, at = this.cart ? this.here(pc) : pc, where = this.whereAt(pc), k0 = m.map[pc >> 8];
     this.at = pc; this.atHere = at;
-    if (this.trace) this.trace.add(at, m.peek(pc), m.peek((pc + 1) & 0xffff), m.peek((pc + 2) & 0xffff), cpu);
+    // (code in a CIA's registers, a timer as the JMP of an NMI routine, is traced as the CPU fetches it)
+    if (this.trace) this.trace.add(at, m.peekCode(pc), m.peekCode((pc + 1) & 0xffff, 1), m.peekCode((pc + 2) & 0xffff, 2), cpu);
     // (BA as the VIC has it for the rest of the line, and the cycles the CPU waits for it: vicLines)
     const v = m.vic, wl = v.line, wc = v.lineCycle, w0 = m.cycles;
     this.lines.at(v);
@@ -482,10 +483,13 @@ export class AsmC64 {
     if (m.irqDue() && !(op === 0x40 ? cpu.i : iWas)) {
       const source = this.irqSource(), asked = m.irqSince, s = cpu.s, t = m.cycles;
       this.pushed(s, 3); this.ints.add(s); m.advance(this.waitForVic(() => m.takeIrq()));
-      this.trace?.mark(1);
+      // (an NMI that came in the sequence's first cycles took it over: it went to the NMI's routine)
+      const nmi = m.hijacked;
+      this.trace?.mark(nmi ? 2 : 1);
       // (its 7 cycles to the routine it goes to)
       this.profile.add(this.here(), m.cycles - t, this.whereAt(cpu.pc), false);
-      r.taken('irq', source, this.here(), s, m.cycles, asked, source === 'raster' ? m.vic.compare : null);
+      if (nmi) r.taken('nmi', 'cia2', this.here(), s, m.cycles, m.nmiSince, null);
+      else r.taken('irq', source, this.here(), s, m.cycles, asked, source === 'raster' ? m.vic.compare : null);
     }
     if (m.nmiDue()) {
       const asked = m.nmiSince, s = cpu.s, t = m.cycles;
@@ -515,8 +519,9 @@ export class AsmC64 {
   private waitForVic(wait: () => number): number {
     const m = this.m, v = m.vic;
     this.lines.at(v);
-    const line = v.line, cycle = v.lineCycle, t = m.cycles, n = wait();
-    if (m.cycles !== t) this.lines.waited(line, cycle, m.cycles - t);
+    const line = v.line, cycle = v.lineCycle, n = wait();
+    // (the cycles it waited for BA, not those of the sequence that passed as it was taken)
+    if (m.baWaited) this.lines.waited(line, cycle, m.baWaited);
     return n;
   }
 

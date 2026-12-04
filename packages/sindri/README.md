@@ -175,6 +175,25 @@ SSDPCM1 Super does so for 78 NMIs, until its loader gets an answer from the 1541
 drive's disk turns in another phase), and later it ends on a JAM where a copy into the stack page meets its own return
 address, which in VICE it does not.
 
+An NMI and an IRQ that are both due after an instruction: the NMI is taken first. An NMI whose line goes low in the
+first cycles of an IRQ's sequence takes the sequence over: the three bytes pushed are the IRQ's, the vector is the
+NMI's (`C64.takeIrq`, `hijacked`), and the IRQ is taken once the NMI's routine has returned. One that comes later in
+the sequence is not taken right after it: an interrupt's sequence and a BRK do not look at the lines, so the first
+instruction of the routine runs first (`nmiDue`). Code that stands in a CIA's registers waits for the VIC as the
+instruction it is (`peekCode`): an RTI in `$dd0c` was taken for the BRK a zero would be, whose three writes go on
+with BA low, and waited three cycles too few. A read of a CIA's ICR that sees a timer's underflow in the reading
+instruction's own cycles takes the flag, but the line was low for those cycles: the 6510 has the NMI's edge and takes
+the NMI as with no read, and it takes CIA 1's IRQ when the line was low a cycle or more before the read (`Cia.pulse`,
+`letGo`); a read in the cycle before the underflow makes the interrupt a cycle late. All of it measured in VICE 3.10
+with test programs (`test/timing.test.ts`: an NMI from 4 cycles before an IRQ to 7 after it; a one-shot timer from
+latch 2 to 13 read 8, 10 and 11 cycles after its start, on both CIAs). Codeboys & Endians (Booze Design 2025) needs
+every one: its NMI routine is CIA 2 itself (`$dd04` timer A's low byte `$4c`, timer B's value the jump's target,
+`$dd0c` an RTI) beside a raster IRQ, and it finds the cycle it is in by starting a one-shot timer and reading
+`$dd0d` as it runs out, the NMI's routine being the code that follows, which pulls the three bytes off the stack.
+Before 4 December 2026 it ran 12 seconds in the whole C64 and jumped into a BRK; with the first four it ran 195
+seconds, until the read of `$dd0d` swallowed that NMI and the stack pointer was three too high. It now runs both
+sides, the CPU where VICE's is over 103 907 traced instructions.
+
 For every byte of RAM it records which layer wrote it last and when, when it was last read as data and when it was
 last run. **A new layer begins when the CPU jumps into code that the running layer wrote and has not run yet**: the
 depacker a stub copied to `$0100`, the program a decruncher wrote, the code a decoder decrypted. Jumping into BASIC's

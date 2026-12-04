@@ -63,7 +63,8 @@ export class Cpu {
   }
 
   /** take an IRQ (the caller checks the I flag); returns the cycles */
-  irq(): number { this.interrupt(0xfffe, 0); this.lastOp = OP_IRQ; return 7; }
+  /** (`vector` $fffa: an NMI that came in the sequence's first cycles took it over, and it goes to the NMI's routine) */
+  irq(vector = 0xfffe): number { this.interrupt(vector, 0); this.lastOp = vector === 0xfffa ? OP_NMI : OP_IRQ; return 7; }
   nmi(): number { this.interrupt(0xfffa, 0); this.lastOp = OP_NMI; return 7; }
 
   private interrupt(vector: number, b: number): void {

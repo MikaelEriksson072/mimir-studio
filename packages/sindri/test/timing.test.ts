@@ -807,3 +807,251 @@ ramrti: .byte 0
     expect(after('ramrti')).toBe(1);
   });
 });
+
+/** the program from $c000 run until `done`: what it left in the four rows of twelve at $c800, $c810, $c820 and $c830 */
+function rowsOf(source: string): string[] {
+  const code = asm(source);
+  const m = new C64(standInRoms());
+  m.ram.set(code.prg.subarray(2), code.prg[0] | (code.prg[1] << 8));
+  m.write(0, 0x2f); m.write(1, 0x37);
+  m.cpu.pc = 0xc000;
+  for (let k = 0; k < 3_000_000 && m.cpu.pc !== code.labels.done; k++) run(m, 1);
+  expect(m.cpu.pc).toBe(code.labels.done);
+  return [0xc800, 0xc810, 0xc820, 0xc830].map(a => Array.from(m.ram.subarray(a, a + 12), v => v.toString(16).padStart(2, '0')).join(' '));
+}
+
+/** the screen off from the next frame's first line on (no badlines), RAM under the ROMs */
+const QUIET = `
+       sei
+       lda #$35
+       sta $01
+       lda #0
+       sta $d011
+w1:    bit $d011
+       bpl w1
+w2:    bit $d011
+       bmi w2
+       lda #$7f
+       sta $dd0d
+       sta $dc0d
+       lda $dc0d
+       lda $dd0d`;
+
+describe('a read of the ICR at a timer\'s underflow', () => {
+  /**
+   * A CIA's timer A one-shot from latch 2, 3 ... 13, started and loaded by STX $DD0E/$DC0E, its interrupt let through
+   * by STA $DD0D/$DC0D right after, then `gap` and `read` (the ICR read in the last cycle of it, 8 cycles after the
+   * start with no gap) and `after` and a chain of NOPs. For each latch: whether the interrupt came, the offset from
+   * `read` of the address it returned to, what `read` gave, and what a second read of the ICR gave after the chain.
+   * With a BASIC line in front, the same programs gave the same rows in VICE 3.10 (x64sc), and so did the ones with
+   * a gap of NOP or BIT $EA and with CIA 1 in the other cases.
+   */
+  const reads = (cia: '$dc' | '$dd', read: string, gap = '', after = '       nop') => rowsOf(`
+* = $c000
+${QUIET}
+       lda #<int
+       sta ${cia === '$dc' ? '$fffe' : '$fffa'}
+       lda #>int
+       sta ${cia === '$dc' ? '$ffff' : '$fffb'}
+       ${cia === '$dc' ? 'cli' : 'nop'}
+       ldy #0
+loop:  lda #0
+       sta $c800,y
+       sta $c810,y
+       tya
+       clc
+       adc #2
+       sta ${cia}04
+       lda #0
+       sta ${cia}05
+       lda #$81
+       ldx #$19
+       stx ${cia}0e
+       sta ${cia}0d
+${gap}
+chain: ${read}
+${after}
+       nop
+       nop
+       nop
+       nop
+       nop
+       sta $c820,y
+       lda ${cia}0d
+       sta $c830,y
+       lda #$7f
+       sta ${cia}0d
+       iny
+       cpy #12
+       bne loop
+done:  jmp done
+int:   pha
+       txa
+       pha
+       tsx
+       lda $0104,x
+       sec
+       sbc #<chain
+       sta $c810,y
+       lda #1
+       sta $c800,y
+       ${cia === '$dc' ? 'bit $dc0d' : 'nop'}
+       pla
+       tax
+       pla
+       rti
+`);
+
+  it('leaves the NMI as it is: the read sees the flag and takes it, and the 6510 has the edge all the same', () => {
+    // (with no read of the ICR: LDA $DD0D,X with X = $19 reads timer B)
+    expect(reads('$dd', 'lda $dd0d,x')).toEqual([
+      '01 01 01 01 01 01 01 01 01 01 01 01',
+      '03 03 03 04 04 05 05 06 06 07 07 08',
+      'ff ff ff ff ff ff ff ff ff ff ff ff',
+      '81 81 81 81 81 81 81 81 81 81 81 81']);
+    // latches 2-5 run out up to the read's own cycle: it shows $81 and the second read nothing, and the NMI comes
+    // where it does with no read. (Codeboys & Endians' NMI routine is the code that follows, pulling three bytes)
+    expect(reads('$dd', 'lda $dd0d')).toEqual([
+      '01 01 01 01 01 01 01 01 01 01 01 01',
+      '03 03 03 04 05 05 05 06 06 07 07 08',
+      '81 81 81 81 00 00 00 00 00 00 00 00',
+      '00 00 00 00 81 81 81 81 81 81 81 81']);
+  });
+
+  it('a cycle before the underflow makes the interrupt a cycle late', () => {
+    // latch 6 runs out in the cycle after the read: the NMI is taken where latch 7's is (above: after the second NOP,
+    // not the first), by one cycle and not two (after a BIT $EA of three cycles where latch 5's and 6's are with no read)
+    expect(reads('$dd', 'lda $dd0d', '', '       bit $ea')[1]).toBe('03 03 03 05 05 05 06 06 07 07 08 08');
+    expect(reads('$dd', 'lda $dd0d,x', '', '       bit $ea')[1]).toBe('03 03 03 05 05 05 06 06 07 07 08 08');
+    expect(reads('$dd', 'lda $dd0d', '       bit $ea')[1]).toBe('00 00 03 03 03 03 04 05 05 05 06 06');
+  });
+
+  it('takes the IRQ only when the line was low in a cycle before the read\'s', () => {
+    // latches 2-4: low a cycle or more before the read let it go in the instruction's last cycle, where the 6510 had
+    // looked already: taken after the read. Latch 5, in the read's own cycle: no IRQ at all. Latch 6: a cycle late
+    expect(reads('$dc', 'lda $dc0d')).toEqual([
+      '01 01 01 00 01 01 01 01 01 01 01 01',
+      '03 03 03 00 05 05 05 06 06 07 07 08',
+      '81 81 81 81 00 00 00 00 00 00 00 00',
+      '00 00 00 00 00 00 00 00 00 00 00 00']);
+    // (a NOP first: latch 3 runs out in the NOP's last cycle, the line low as the reading instruction begins)
+    expect(reads('$dc', 'lda $dc0d', '       nop').slice(0, 2)).toEqual([
+      '01 01 01 01 01 00 01 01 01 01 01 01',
+      '00 03 03 03 03 00 05 05 05 06 06 07']);
+  });
+});
+
+describe('an NMI and an IRQ close together', () => {
+  /**
+   * CIA 1's timer A (IRQ, one-shot from 30) and CIA 2's (NMI, from 22, 23 ... 33) started four cycles apart before a
+   * chain of NOPs, so the NMI's line goes low from four cycles before the IRQ's to seven after it. For each: the
+   * address the NMI returned to (low and high byte), the stack pointer in its routine and the number of IRQs taken.
+   * The IRQ's routine at $c200 begins with `first`. The same program gave the same rows in VICE 3.10 (x64sc), the
+   * stack pointers nine lower there (BASIC's SYS).
+   */
+  const order = (first: string) => rowsOf(`
+* = $c000
+${QUIET}
+       lda #<irq
+       sta $fffe
+       lda #>irq
+       sta $ffff
+       lda #<nmi
+       sta $fffa
+       lda #>nmi
+       sta $fffb
+       ldy #0
+loop:  lda #0
+       sta $c800,y
+       sta $c810,y
+       sta $c820,y
+       sta $c830,y
+       lda #30
+       sta $dc04
+       tya
+       clc
+       adc #22
+       sta $dd04
+       lda #0
+       sta $dc05
+       sta $dd05
+       lda #$81
+       sta $dc0d
+       sta $dd0d
+       cli
+       lda #$19
+       sta $dc0e
+       sta $dd0e
+${'       nop\n'.repeat(24)}       sei
+       lda #$7f
+       sta $dc0d
+       sta $dd0d
+       lda $dc0d
+       lda $dd0d
+       iny
+       cpy #12
+       bne loop
+done:  jmp done
+* = $c200
+irq:   ${first}
+       pha
+       lda $dc0d
+       lda $c830,y
+       clc
+       adc #1
+       sta $c830,y
+       pla
+       rti
+* = $c300
+nmi:   pha
+       txa
+       pha
+       tsx
+       lda $0104,x
+       sta $c800,y
+       lda $0105,x
+       sta $c810,y
+       txa
+       sta $c820,y
+       lda $dd0d
+       pla
+       tax
+       pla
+       rti
+`);
+
+  it('takes the NMI first, lets it take over an IRQ\'s sequence it comes into, and else runs one instruction of the IRQ\'s routine before it', () => {
+    // the first ten: the NMI interrupts the chain (stack pointer $fa in its routine: one sequence's three bytes and
+    // its own two), also where the IRQ's line went low first: at the same instruction the NMI goes first, and one
+    // that comes in the first cycles of the IRQ's sequence takes the sequence over (its vector, the same three
+    // bytes); the IRQ is taken once the NMI's routine has returned. The last two come too late for that: the NMI is
+    // taken in the IRQ's routine, after its first instruction and not before it
+    expect(order('nop')).toEqual([
+      '78 79 79 7a 7a 7a 7a 7a 7a 7a 01 01',
+      'c0 c0 c0 c0 c0 c0 c0 c0 c0 c0 c2 c2',
+      'fa fa fa fa fa fa fa fa fa fa f7 f7',
+      '01 01 01 01 01 01 01 01 01 01 01 01']);
+    expect(order('bit $ea')[0]).toBe('78 79 79 7a 7a 7a 7a 7a 7a 7a 02 02');
+  });
+});
+
+describe('code in a CIA\'s registers and the VIC', () => {
+  it('waits for the bus as the instruction that is there: an RTI in $dd0c stops at its first read with BA low', () => {
+    // (the serial data register holding $40: Codeboys & Endians ends its NMI routines with JMP $DD0C. Taken for the
+    // BRK a zero would be, whose three writes go on with BA low, it waited three cycles too few)
+    const cycles = (pc: number): number => {
+      const m = machine('* = $c000\n       rti\n', pc);
+      m.cia2.sdr = 0x40;
+      m.vic.line = 99; m.vic.lineCycle = 52;
+      // (sprite 0 on line 99: BA low from cycle 54, the bus back in 59)
+      m.vic.write(1, 99); m.vic.write(0x15, 1);
+      m.cpu.s = 0xf0; m.ram[0x1f1] = 0x24; m.ram[0x1f2] = 0x00; m.ram[0x1f3] = 0xc1;
+      const t0 = m.cycles;
+      run(m, 1);
+      expect(m.cpu.pc).toBe(0xc100);
+      return m.cycles - t0;
+    };
+    expect(cycles(0xc000)).toBe(11);
+    expect(cycles(0xdd0c)).toBe(11);
+  });
+});
