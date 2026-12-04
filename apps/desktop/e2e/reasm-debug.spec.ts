@@ -22,6 +22,19 @@ const PRG = [0x01, 0x08, 0x0b, 0x08, 0x0a, 0x00, 0x9e, 0x32, 0x30, 0x36, 0x31, 0
 /** the address of the listing's line the debugger is at ('' when none is marked) */
 const pcRow = (page: Page) => listing(page).locator('.row.at-pc');
 const pcAdr = (page: Page) => pcRow(page).locator('.adr');
+/** an element's box once it stays where it is: the C64 screen's picture is drawn once at 1× as its tab opens and then
+ *  fitted to its column, and a place worked out from the box of that first frame is another line of the fitted one
+ *  (line 224 for line 200 in a column 319 pixels wide) */
+const settledBox = async (el: Locator) => {
+  const got = { box: null as Awaited<ReturnType<Locator['boundingBox']>>, was: '' };
+  await expect.poll(async () => {
+    got.box = await el.boundingBox();
+    const now = JSON.stringify(got.box), same = !!got.box && now === got.was;
+    got.was = now;
+    return same;
+  }, { intervals: [60], timeout: 10_000 }).toBe(true);
+  return got.box!;
+};
 /** what Debug runs in, picked from the menu beside it */
 const runsIn = async (page: Page, what: RegExp) => {
   await page.getByRole('button', { name: 'What Debug runs in' }).click();
@@ -569,7 +582,8 @@ test('the re-assembler\'s debugger goes on from a VICE snapshot: the whole C64 a
   await expect(page.getByRole('button', { name: /^Continue/ })).toBeVisible();
   // stopped: a click on a line of the picture runs on to that raster line, the beam then on it
   await page.getByRole('tab', { name: 'C64 screen', exact: true }).click();
-  const pic = (await screen.getByRole('img').boundingBox())!, at = [pic.x + pic.width / 2, pic.y + (200 - 16 + 0.5) * pic.width / 384] as const;
+  // (the picture's box as it stays: the tab has just opened, and its first frame is not fitted to the column yet)
+  const pic = await settledBox(screen.getByRole('img')), at = [pic.x + pic.width / 2, pic.y + (200 - 16 + 0.5) * pic.width / 384] as const;
   // (the line the aim shows under the pointer: a C64 line can be less than a pixel)
   await page.mouse.move(...at);
   const aim = screen.getByRole('group', { name: /^Click: run to raster line/ });
@@ -1174,8 +1188,12 @@ test('a disk\'s boot file that starts itself through the system\'s vectors is lo
   await page.getByRole('list', { name: 'Files on vector-start-demo.d64' }).getByRole('listitem').filter({ hasText: 'BOOT' }).click();
   await expect(toast(page, /^Loaded BOOT\.prg at \$0302/)).toBeVisible();
   await waitForListing(page);
-  // (BOOT's own listing: the vectors are words, and the program starts where the main loop's leads)
-  await expect(listing(page)).toContainText('kernal_vectors', { timeout: 30_000 });
+  // (BOOT's own listing: the vectors are words, and the program starts where the main loop's leads. The listing draws
+  // only the rows in view, and how many of them are over the program's start is the window's and the screen's to say:
+  // it is taken to the label, which is there once BOOT's analysis is)
+  await goTo(page, 'kernal_vectors');
+  await expect(listing(page).locator('.row', { hasText: 'kernal_vectors:' })).toBeVisible();
+  await expect(listing(page).locator('.row', { hasText: /0314.*\.word/ }).first()).toBeVisible();
   const panel = page.getByRole('complementary', { name: 'Debugger' });
   const bar = page.getByRole('group', { name: 'Debugging' });
 
