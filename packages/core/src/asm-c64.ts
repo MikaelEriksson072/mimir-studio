@@ -14,7 +14,7 @@
  * pointers, pictures and positions they had as the beam passed (a multiplexer's, sprites in an opened border); the
  * keys pressed go into the keyboard matrix (c64Key says where a key of the PC's keyboard is on the C64's).
  * ===================================================================== */
-import { applyIo, C64, Cart, Datasette, disassemble, driveDisk, driveWith, POWER_ON, readyC64, ROMH, ROML, tapPulses, VIC_BANK_REG, type CartImage, type Cpu, type MachineState, type Roms, type StartIo } from '@mimir/sindri';
+import { applyIo, C64, Cart, Datasette, disassemble, driveDisk, driveWith, POWER_ON, readyC64, ROMH, ROML, tapPulses, TYPED_BACK, VIC_BANK_REG, type CartImage, type Cpu, type MachineState, type Roms, type StartIo } from '@mimir/sindri';
 import type { Addr } from './types';
 import type { AsmCheck } from './asm-project';
 import type { AssembleResult } from './types';
@@ -22,7 +22,7 @@ import type { ScriptCheck, ScriptEnd, ScriptRun, StackEntry } from './script';
 import { c64TextScreen, type ScriptScreen } from './script-screen';
 import { VIC_SCREEN, type RasterBeam, type VicScreen, type VicWriteMark } from './c64/vicscreen';
 import { VicBeam, VIC_BANK, type VicCarry, type VicWrite } from './c64/vic-beam';
-import { h4 } from './util/hex';
+import { h2, h4 } from './util/hex';
 import { RasterLog, rasterSummary, type RasterSource, type RasterSummary } from './asm-raster';
 import { VicLineLog, type VicLineUse } from './c64/vic-lines';
 import { Profile, type ProfileWhere } from './asm-profile';
@@ -115,6 +115,20 @@ export interface AsmC64Cart {
   ram?: Uint8Array | null;
 }
 
+/** A file of the program's that the whole C64 loads as a C64 does, LOAD typed at READY (AsmC64Options.load): from a
+ *  tape (the .tap, the pulse it is wound to and the pulse after the file), or from a disk. */
+export type AsmC64Load = AsmC64TapeLoad | AsmC64DiskLoad;
+export interface AsmC64TapeLoad { tap: Uint8Array; at: number; to: number }
+/**
+ * A file the KERNAL loads from the disk in drive 8, LOAD"name",8,1 typed at READY: a file that starts itself as it
+ * loads (it loads over the system's vectors: BASIC's main loop goes through $0302 when the LOAD is done, the KERNAL
+ * through the STOP vector for each byte of it). `disk`: the image the file is loaded from (the one in the drive as the
+ * run starts: the mounted disk, or a copy of it with the file written again from the project's bytes); `name`: the
+ * file's name there, in PETSCII with no padding, and `shown`, as a directory shows it; `blocks`: its blocks, which say
+ * how long the load may take; `end`: the address after its last byte, where the KERNAL's LOAD ends.
+ */
+export interface AsmC64DiskLoad { disk: Uint8Array; name: Uint8Array; shown: string; blocks: number; end: Addr }
+
 /** What a run in the whole C64 needs: VICE's ROMs (with the 1541's DOS ROM for a disk), and a disk for drive 8. The
  *  re-assembler's program (reasm-debug.ts) has more: `also`, the files it has besides the PRG (each put in RAM where
  *  it loads, later over earlier); `port` and `io`, $01 and the I/O the program starts in when they are not READY's
@@ -135,7 +149,7 @@ export interface AsmC64Options {
    *  to run, in the middle of the KERNAL's LOAD, the tape where it then is. A file that loads and does not start
    *  itself is started as any other (RUN, or SYS and its start), the tape after it. `to`: the pulse after the file,
    *  which says how long the load may take (the tape's time from `at` to there, and half a minute). */
-  load?: { tap: Uint8Array; at: number; to: number } | null;
+  load?: AsmC64Load | null;
   /** a cartridge in the expansion port: the C64 is powered on with it and started from its reset (nothing is typed),
    *  and stands where the first instruction of the cartridge's ROM is about to run */
   cart?: AsmC64Cart | null;
@@ -164,10 +178,10 @@ export class AsmC64 {
   at: Addr;
   /** what was typed at READY to start it ('': nothing, it goes on from a snapshot) */
   readonly typed: string;
-  /** the program started itself as the KERNAL loaded its file from tape (AsmC64Options.load): the machine stands in
-   *  the middle of that LOAD */
+  /** the program started itself as the KERNAL loaded its file from tape or disk (AsmC64Options.load): the machine
+   *  stands in the middle of that LOAD, or where BASIC went on after it through its vector at $0302 */
   byLoad = false;
-  /** the KERNAL could not load the program's file from its tape (why, in words): the machine is one that has the
+  /** the KERNAL could not load the program's file from its tape or disk (why, in words): the machine is one that has the
    *  program put in memory and started instead (reasmC64); null: it was not tried, or went well */
   loadFailed: string | null = null;
   /** where its start's return into BASIC is on the stack */
@@ -243,16 +257,21 @@ export class AsmC64 {
     } else m = readyC64(o.roms);
     if (!m) throw new Error('The C64 did not start with these ROMs: a run in the whole C64 needs the ROM files of VICE (Settings → Toolchain).');
     this.profile = new Profile(c.asm.written.length);
-    if (o.disk) {
+    const tapeLoad = o.load && 'tap' in o.load ? o.load : null, diskLoad = o.load && 'disk' in o.load ? o.load : null;
+    // (a file the KERNAL loads from the disk: the image it is loaded from is the one in the drive)
+    const inDrive = diskLoad?.disk ?? o.disk;
+    if (inDrive) {
       if (!o.roms.drive) throw new Error('The ROMs have no 1541 DOS ROM, so the disk cannot be used: it is with VICE (Settings → Toolchain).');
-      m.attachDrive(driveWith(o.roms.drive, o.disk));
+      m.attachDrive(driveWith(o.roms.drive, inDrive));
     }
     // (a snapshot's machine: its RAM, registers, VIC and CIAs as they were saved)
     if (o.resume) m.restore(o.resume);
     this.m = m; this.cpu = m.cpu; this.check = c.check;
     this.driveRom = o.roms.drive ?? null;
-    this.diskIn = o.disk ?? null;
-    this.tapeIn = o.load?.tap ?? o.tape?.tap ?? null;
+    // (the disk the host mounted is the one it knows the drive's by, also when the drive has a copy with the file
+    // written again)
+    this.diskIn = o.disk ?? diskLoad?.disk ?? null;
+    this.tapeIn = tapeLoad?.tap ?? o.tape?.tap ?? null;
     this.written = c.asm.written;
     // the VIC that draws the picture, from where the beam is now with the registers as they are: before each write to
     // memory it does its own of that cycle, and it takes each write to its registers in the cycle it is made in
@@ -348,28 +367,49 @@ export class AsmC64 {
       this.startMedia();
       return;
     }
-    // a file that starts itself as it loads from tape: LOAD typed at READY, the KERNAL reading the tape's pulses, on
-    // until an instruction of the file's bytes is about to run, or READY is back (the file loaded and did not start)
+    // a file that starts itself as it loads from tape or disk: LOAD typed at READY, the KERNAL reading the tape's
+    // pulses or taking the file from the drive over the serial bus, on until an instruction of the file's bytes is
+    // about to run, or READY is back (the file loaded and did not start)
     let loaded = false;
     if (o.load) {
-      const pulses = tapPulses(o.load.tap), d = new Datasette(pulses);
-      let limit = LOAD_SPARE;
-      for (let i = Math.max(0, o.load.at); i < Math.min(o.load.to, pulses.length); i++) limit += pulses[i];
-      d.seek(o.load.at);
-      m.tape = d;
-      d.motor = (m.ddr & m.port & 0x20) === 0;
-      const typed = [...'LOAD\r'].map(ch => (ch === '\r' ? 0x0d : ch.charCodeAt(0)));
-      m.ram.set(typed, 0x0277); m.ram[0xc6] = typed.length;
+      const text = (s: string) => [...s].map(ch => ch.charCodeAt(0));
+      let limit = LOAD_SPARE, d: Datasette | null = null, keys: number[], line = 'LOAD';
+      if (tapeLoad) {
+        const pulses = tapPulses(tapeLoad.tap);
+        d = new Datasette(pulses);
+        for (let i = Math.max(0, tapeLoad.at); i < Math.min(tapeLoad.to, pulses.length); i++) limit += pulses[i];
+        d.seek(tapeLoad.at);
+        m.tape = d;
+        d.motor = (m.ddr & m.port & 0x20) === 0;
+        keys = [...text('LOAD'), 0x0d];
+      } else {
+        // (the KERNAL's own serial LOAD takes about 400 bytes a second: a second for each block is well over it; a
+        // byte of the name that typing does not give back is typed as ?, which the drive takes for any character)
+        limit += diskLoad!.blocks * PAL_CLOCK;
+        keys = [...text('LOAD"'), ...[...diskLoad!.name].map(b => (TYPED_BACK[b] ? b : 0x3f)), ...text('",8,1'), 0x0d];
+        line = `LOAD"${diskLoad!.shown}",8,1`;
+      }
+      // (the keyboard's buffer holds ten keys: the line's next ten each time the screen editor has taken the last)
+      const feed = () => { const n = Math.min(10, keys.length); m.ram.set(keys.splice(0, n), 0x0277); m.ram[0xc6] = n; };
+      feed();
       m.icount++;
       this.c0 = m.cycles; this.i0 = m.icount; this.at = this.atHere = this.cpu.pc;
       const own = () => { const pc = this.cpu.pc; return m.map[pc >> 8] <= 1 && !!this.written[pc]; };
-      const ready = () => this.cpu.pc === READY_WAIT && m.ram[0xc6] === 0 && m.cycles - this.c0 > PAL_CLOCK;
+      const waits = () => this.cpu.pc === READY_WAIT && m.ram[0xc6] === 0;
+      const ready = () => waits() && !keys.length && m.cycles - this.c0 > PAL_CLOCK;
       while (!own() && !ready()) {
-        if (m.cycles - this.c0 > limit) throw new Error(`the KERNAL had not loaded it after ${Math.round(limit / PAL_CLOCK)} seconds of the C64's time (it was at $${h4(this.cpu.pc)}, the tape at pulse ${d.pos})`);
+        if (keys.length && waits()) feed();
+        if (m.cycles - this.c0 > limit) throw new Error(`the KERNAL had not loaded it after ${Math.round(limit / PAL_CLOCK)} seconds of the C64's time (it was at $${h4(this.cpu.pc)}${d ? `, the tape at pulse ${d.pos}` : ''})`);
         if (!this.step()) throw new Error(`the C64 jammed at $${h4(this.at)} as the KERNAL loaded it`);
       }
+      // (READY back after a LOAD from the disk: the file is in memory when the KERNAL's LOAD ended after its last byte
+      // with no error, else the drive did not have it, or the load broke off)
+      if (diskLoad && !own()) {
+        const end = m.ram[0xae] | (m.ram[0xaf] << 8), st = m.ram[0x90];
+        if (end !== (diskLoad.end & 0xffff) || (st & 0xbf)) throw new Error(`${line} at READY did not get it into memory (the KERNAL's LOAD ended at $${h4(end)} with the status $${h2(st)}: the file ends at $${h4(diskLoad.end & 0xffff)})`);
+      }
       if (own()) {
-        this.typed = 'LOAD';
+        this.typed = line;
         this.byLoad = true;
         this.startS = -8;
         this.frames.clear(); this.ints.clear();
@@ -386,7 +426,7 @@ export class AsmC64 {
     if (basicEnd) for (const p of [0x2d, 0x2f, 0x31, 0xae]) { m.ram[p] = basicEnd & 0xff; m.ram[p + 1] = (basicEnd >> 8) & 0xff; }
     // started as from READY: RUN for its BASIC line, else SYS and its start; stopped where its first instruction is
     const line = c.entryFrom === 'basic' ? 'RUN' : `SYS${c.entry}`;
-    this.typed = loaded ? `LOAD, then ${line}` : line;
+    this.typed = loaded ? `${diskLoad ? `LOAD"${diskLoad.shown}",8,1` : 'LOAD'}, then ${line}` : line;
     const keys = [...`${line}\r`].map(ch => (ch === '\r' ? 0x0d : ch.charCodeAt(0)));
     m.ram.set(keys, 0x0277); m.ram[0xc6] = keys.length;
     m.icount++;
@@ -430,7 +470,7 @@ export class AsmC64 {
   /** the tape into the datasette with PLAY down, wound to where it is to go on (the motor as $01 has it now) */
   private putTape(o: AsmC64Options): void {
     // (a file the KERNAL loaded from the tape: the tape is in already, where the load left it)
-    if (!o.tape || o.load) return;
+    if (!o.tape || (o.load && 'tap' in o.load)) return;
     const m = this.m, d = new Datasette(tapPulses(o.tape.tap));
     d.seek(o.tape.at ?? 0);
     m.tape = d;

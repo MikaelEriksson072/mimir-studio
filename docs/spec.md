@@ -491,6 +491,17 @@ och körs på en annan, och koden i dem är skriven för den andra (`jmp $2000`,
 2. **En cartridges vektorer** (13.9): i 8K och 16K kallstarten på `$8000` (`start`) och varmstarten på `$8002`
    (`warm_start`, NMI) när `CBM80` står på `$8004`; i Ultimax CPU:ns vektorer för återställning, NMI och IRQ på
    `$fffa–$ffff`. Laddadressen används då inte.
+2b. **Systemets vektorer som filen laddas över** (5.3c, `analyze/vectors.ts`): en första fil som laddas från
+   `$0200–$0333` och når BASIC:s och KERNAL:s vektorer i RAM (`$0300–$0333`) startar sig själv genom dem, utan `RUN`
+   eller `SYS`: KERNAL går genom STOP-vektorn för varje byte den laddar, och BASIC genom sin huvudloops vektor
+   (`$0302`) när laddningen är klar. Varje vektor som filen ger ett annat värde än C64:ans eget, och som pekar in i de
+   laddade byten, är en ingång. Den C64:an går igenom först blir `start` (i ordningen STOP `$0328`, CLALL `$032c`,
+   CHROUT `$0326`, huvudloopen `$0302`, felvektorn `$0300`, sedan övriga i adressordning); IRQ, BRK och NMI
+   (`$0314–$0319`) spåras som avbrott, resten som rutiner. Vektorerna blir ordblock (`basic_vectors` `$0300–$030b`,
+   `kernal_vectors` `$0314–$0333`, fram till där filens egen kod börjar bland dem), och laddadressen, som är en vektors
+   byte, används inte. Loggen säger vilka vektorer som leder vart. Oceans Miami Vice (en fil på tre block från `$0302`,
+   huvudloopens vektor `$0330`): koden på `$0330` är programmets start, förut lästes vektortabellen som kod från
+   `$0302` och koden som data. En fil lägre än `$0200` (en kopia av minnet) eller en snapshot räknas inte så.
 3. Annars: första filens laddadress.
 4. Användarens startpunkter (`E`) och kod-overrides (`C`).
 4. Dynamiskt upptäckta: IRQ/NMI/BRK-vektorer, hopptabeller (8.5).
@@ -6064,6 +6075,22 @@ som vanligt (*LOAD, then RUN* eller *LOAD, then SYS…*). Får KERNAL inte in fi
 ut (bandets tid för filen och en halv minut) – läggs programmet i minnet och startas som förut, och en rad säger
 varför. Valet görs inte med *Debug from here*, en egen startadress i projektet eller *memory only*
 (`reasmTapeLoad`, `ReasmDebugProgram.load`, `AsmC64Options.load`, `AsmC64.byLoad`/`loadFailed`).
+
+Detsamma gäller en programfil från **disken** i station 8 som laddas över vektorerna (`$028f-$0333`): den har ingen
+start som `SYS` kan gå till, för dess första byte är vektorerna, och koden de leder till vill ha maskinen som LOAD
+lämnade den (Oceans Miami Vice: skivans enda fil, tre block från `$0302`, startar på `$0330` genom BASIC:s
+huvudloopsvektor när laddningen är klar; med `SYS770` kördes vektortabellen som kod och ingenting startade). I stället
+skrivs `LOAD"namn",8,1` vid READY, tio tangenter i taget som tangentbufferten tar dem (en byte i namnet som inte går
+att skriva blir `?`), KERNAL hämtar filen från 1541:an över seriebussen (SEARCHING FOR, LOADING), och debuggern står
+på filens första instruktion som körs: raden säger *LOAD"MIAMI VICE",8,1 typed at READY, and the program's file
+started itself as the KERNAL loaded it from the disk*. Nollsidan är laddningens egen (`$ba` = 8, `$ae/$af` filens
+slut). Har projektet ändrat filen (en patch) laddas den från en kopia av disken där filen skrivits om längs sina egna
+sektorer, som Build & Run gör (går inte byten in i filens block läggs den i minnet som förut); stationens disk är
+för appen fortfarande den monterade. En fil som laddas utan att starta sig själv startas efteråt (*LOAD"…",8,1, then
+SYS…*), och hittar stationen inte filen, eller går tiden ut (en sekund per block och en halv minut), läggs programmet i
+minnet och startas som förut med en rad om varför. Kräver 1541:ans DOS-ROM (VICE); utan den, med *Debug from here*,
+en egen startadress eller *memory only* startas filen där analysen säger att den startar (8.2, punkt 2b)
+(`reasmDiskLoad`, `AsmC64DiskLoad`).
 
 **Källfliken** (.asm) visar samma sak som listningen: raden för instruktionen som körs härnäst är markerad (i
 brytpunktens färg när den stannade på en), brytpunkterna har en röd punkt bredvid radnumren (med villkoret i

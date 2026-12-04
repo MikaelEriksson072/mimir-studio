@@ -66,7 +66,8 @@ export function classify(ctx: Ctx, music: MusicInfo[], gfx: GfxCandidate[], mcfg
   }
   // a cartridge's vectors and signature (5.3b), where no code was traced over them
   const known = new Map<Addr, { props: BlockProps; reason: string }>();
-  for (const k of ctx.cartStart?.blocks ?? []) {
+  // (and the system's vectors a file loads over, 5.3c)
+  for (const k of [...ctx.cartStart?.blocks ?? [], ...ctx.vectorStart?.blocks ?? []]) {
     let free = true; for (let a = k.start; a < k.end; a++) if (tm[a] !== T.DATA) free = false;
     if (!free) continue;
     for (let a = k.start; a < k.end; a++) tm[a] = k.type;

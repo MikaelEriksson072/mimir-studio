@@ -14,6 +14,10 @@
  *  - the start the analysis found, else the first file's first byte: SYS and it.
  * A BASIC program with no SYS has no 6510 code to start in.
  *
+ * A file that starts itself as it loads (it loads over the system's vectors at $028f-$0333) is not put in memory and
+ * started: the whole C64 loads it as a C64 does, LOAD typed at READY, from its tape (reasmTapeLoad) or from its disk
+ * (reasmDiskLoad), and the debugger stands at the first of its instructions that runs.
+ *
  * A cartridge project (Project.cart, its chips the files) runs in the whole C64 only, with the cartridge in the
  * expansion port (Sindri's Cart: the kinds it has, cart.ts) and from the C64's reset: the KERNAL's start-up finds the
  * cartridge, or an Ultimax cartridge's own reset vector does, and the debugger stands where the first instruction of
@@ -27,7 +31,7 @@ import type { AccessStop, Addr, AnalysisResult, BlockKind, Cartridge, FileInput 
 import { findBlock } from './analyze/classify';
 import { disassembleBytes, maskRanges, SCRIPT_LIMIT, ScriptMachine, type ScriptCheck, type StackEntry } from './script';
 import { SCREEN_C64, type ScreenSize } from './script-screen';
-import { AsmC64, type AsmC64Cart, type AsmC64Program } from './asm-c64';
+import { AsmC64, type AsmC64Cart, type AsmC64DiskLoad, type AsmC64Load, type AsmC64Program, type AsmC64TapeLoad } from './asm-c64';
 import { crtTypeName, parseCrt, rebuildCrt, type Crt } from './c64/crt';
 import { fileSpaces, SPACE } from './spaces';
 import { OPC } from './cpu/opcodes';
@@ -35,6 +39,8 @@ import { RunTrace } from './run-trace';
 import { asmProfile, Profile, type ProfileSummary } from './asm-profile';
 import { h4 } from './util/hex';
 import { readTape, replaceTapeFile, type TapeFile } from './c64/tap';
+import { readD64File, writeDiskFile, type D64File } from './c64/d64';
+import { makePrg } from './c64/prg';
 
 /** the cartridges whose one 8 KB chip of a bank shows as ROML and as ROMH: Ocean, Action Replay, Atomic Power, Retro
  *  Replay, the Action Replays MK2 to MK4, Freeze Frame, Snapshot 64, and an Expert's RAM (Sindri's cart.ts) */
@@ -56,9 +62,9 @@ export interface ReasmDebugProgram extends AsmC64Program {
   io: StartIo | null;
   /** the snapshot's machine to go on from (its PC is `entry`); null: the program starts from READY */
   resume: MachineState | null;
-  /** the tape the program's file is on, a KERNAL file that starts itself as it loads (AsmC64Options.load): the whole
-   *  C64 loads it with LOAD, and stands at the first of its instructions that runs; null: it is put in memory */
-  load: { tap: Uint8Array; at: number; to: number } | null;
+  /** the tape or the disk the program's file is on, a file that starts itself as it loads (AsmC64Options.load): the
+   *  whole C64 loads it with LOAD, and stands at the first of its instructions that runs; null: it is put in memory */
+  load: AsmC64Load | null;
   /** a cartridge project's cartridge, for the whole C64's expansion port (`files` are then the files that are not
    *  chips, `entry` where the cartridge is read to start: the machine finds the real one); null: none */
   cart: AsmC64Cart | null;
@@ -73,7 +79,7 @@ export interface ReasmDebugProject { entryPoint?: Addr | null; entryPort?: numbe
  * sentence.
  */
 export function reasmDebugProgram(A: Pick<AnalysisResult, 'insLen' | 'basics' | 'entry'> & { files: readonly FileInput[] }, project: ReasmDebugProject,
-  o: { from?: Addr | null; labels?: ReadonlyMap<Addr, string>; load?: { tap: Uint8Array; at: number; to: number } | null } = {}): ReasmDebugProgram | { problem: string } {
+  o: { from?: Addr | null; labels?: ReadonlyMap<Addr, string>; load?: AsmC64Load | null } = {}): ReasmDebugProgram | { problem: string } {
   if (A.files.some(f => f.chip != null)) return project.cart ? cartProgram(A, project.cart, o) : { problem: 'The project\'s files are chips of a cartridge, but it has no cartridge image to run them in' };
   if (!A.files.length) return { problem: 'There is no program to debug: open a PRG or a snapshot first' };
   const mem = new Uint8Array(0x10000), written = new Uint8Array(0x10000);
@@ -111,7 +117,7 @@ export function reasmDebugProgram(A: Pick<AnalysisResult, 'insLen' | 'basics' | 
     ok: true, problems: [], entry, code, bytes, place: 'own', prints: [],
     mem, written, lines: new Int32Array(0x10000), starts: ops, ops, labels, uses: [], access: [], actions: [],
   };
-  // (a file the KERNAL loads from its tape: not when the start is asked for, a snapshot's, or the project's own)
+  // (a file the KERNAL loads from its tape or its disk: not when the start is asked for, a snapshot's, or the project's own)
   const load = o.load && o.from == null && !resume && !ours(project.entryPoint) ? o.load : null;
   return { ok: true, entry, entryFrom: start === 'run' ? 'basic' : 'label', start, asm: { prg: null, written }, check, files, port, io, resume, cart: null, load };
 }
@@ -206,7 +212,7 @@ export function reasmMachine(p: ReasmDebugProgram, screen: Partial<ScreenSize> =
  * patch), as Build & Run does, and is the first on its tape.
  */
 export function reasmTapeLoad(tape: { bytes: Uint8Array; files: readonly TapeFile[] }, file: TapeFile, program: Pick<FileInput, 'load' | 'bytes'>,
-  header: Pick<FileInput, 'bytes'> | null): { tap: Uint8Array; at: number; to: number } | null {
+  header: Pick<FileInput, 'bytes'> | null): AsmC64TapeLoad | null {
   if (file.format !== 'cbm' || !file.header) return null;
   if (!(program.load < 0x0334 && program.load + program.bytes.length > 0x028f)) return null;
   const same = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((v, i) => v === b[i]);
@@ -221,13 +227,46 @@ export function reasmTapeLoad(tape: { bytes: Uint8Array; files: readonly TapeFil
   return { tap: again, at: 0, to: readTape(again).files[0]?.to ?? 0x20000 };
 }
 
+/**
+ * The disk the debugger's whole C64 loads the program's first file from, LOAD"name",8,1 typed at READY
+ * (ReasmDebugProgram.load), or null when the file is put in memory and started.
+ *
+ * It is loaded when it is a program file of the disk that loads over the system's vectors ($028f-$0333): a boot file
+ * that starts itself through one of them, most often BASIC's main loop vector at $0302, which BASIC goes through when
+ * the LOAD is done (Ocean's Miami Vice: one file of three blocks at $0302, its code from $0330), or the STOP vector,
+ * which the KERNAL goes through for each byte it takes. Such a file has no start a SYS can go to: its first bytes are
+ * the vectors, and the code they lead to wants the machine as the LOAD left it.
+ *
+ * `disk`: the image in the drive; `file`: the disk's file the program's first file came from; `program`: that file as
+ * the project has it now. While the project's bytes are the disk's, the disk is used as it is; else the file is
+ * written again along its own sectors in a copy of the disk (a patch), as Build & Run does, and null when the bytes
+ * do not fill the blocks the file has there.
+ */
+export function reasmDiskLoad(disk: Uint8Array, file: Pick<D64File, 'name' | 'raw' | 'type' | 'blocks' | 'track' | 'sector'>, program: Pick<FileInput, 'load' | 'bytes'>): AsmC64DiskLoad | null {
+  if (file.type !== 'PRG' || !file.track) return null;
+  const end = program.load + program.bytes.length;
+  if (!(program.load < 0x0334 && end > 0x028f)) return null;
+  // (the name as the directory has it, without its padding of shifted spaces)
+  let n = file.raw.length;
+  while (n > 0 && file.raw[n - 1] === 0xa0) n--;
+  if (!n) return null;
+  const prg = makePrg(program.load, program.bytes);
+  let image = disk;
+  try {
+    const there = readD64File(disk, file);
+    if (!(there.length === prg.length && there.every((v, i) => v === prg[i]))) image = writeDiskFile(disk, file, prg);
+  } catch { return null; }
+  return { disk: image, name: file.raw.slice(0, n), shown: file.name, blocks: Math.max(1, file.blocks), end };
+}
+
 export function reasmC64(p: ReasmDebugProgram, o: { roms: Roms; disk?: Uint8Array | null; tape?: { tap: Uint8Array; at?: number } | null }): AsmC64 {
   const options = { roms: o.roms, disk: o.disk ?? null, tape: o.tape ?? null, also: p.files, port: p.port, io: p.io, resume: p.resume, cart: p.cart };
-  // a file the KERNAL is to load from its tape: when that does not get it into memory (a file whose bytes over the
-  // system's vectors are not ones a C64 survives: the load jams, or never ends), the program is put in memory and
-  // started as any other, and the machine says why
+  // a file the KERNAL is to load from its tape or its disk: when that does not get it into memory (a file whose bytes
+  // over the system's vectors are not ones a C64 survives: the load jams, or never ends; a disk whose file the drive
+  // does not find), the program is put in memory and started as any other, and the machine says why. A disk's needs
+  // the 1541's DOS ROM: without it the program is started as before.
   let m: AsmC64;
-  if (p.load) {
+  if (p.load && ('tap' in p.load || o.roms.drive)) {
     try { m = new AsmC64(p, { ...options, load: p.load }); }
     catch (e) { m = new AsmC64(p, options); m.loadFailed = e instanceof Error ? e.message : String(e); }
   } else m = new AsmC64(p, options);

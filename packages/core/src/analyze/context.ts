@@ -73,6 +73,8 @@ export interface Ctx {
   cart: CartMode;
   /** its start vectors in the loaded chips (5.3b) */
   cartStart: CartStart | null;
+  /** the start of a first file that loads over the system's vectors and starts itself through them (5.3c) */
+  vectorStart: CartStart | null;
   // entry points and tracing
   basics: BasicInfo[];
   insLen: Uint8Array;
@@ -164,7 +166,7 @@ export function createContext(project: ProjectInput, deep: Deep | null = null): 
   const ctx = {
     project, S, files: project.files, mem, owner, log: [], logged: new Set(), loaded, relocs: [],
     ov, ovList: [], ovProps: new Map(), joined: new Uint8Array(0x10000), forcedData: (a: Addr) => ov[a] !== 0 && ov[a] !== T.CODE,
-    cart: projectCartMode(project.cart, project.files), cartStart: null,
+    cart: projectCartMode(project.cart, project.files), cartStart: null, vectorStart: null,
     basics: [], insLen: new Uint8Array(0x10000), codeOwner: new Int32Array(0x10000).fill(-1), skip: new Set(), xrefs: new Map(),
     entryKind: new Map(), queue: [],
     ijumps: [], inlineCalls: new Set(), entry: null,

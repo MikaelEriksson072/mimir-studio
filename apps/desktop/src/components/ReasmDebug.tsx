@@ -18,7 +18,7 @@ import { RasterPane } from './AsmRaster';
 import { ProfilePane } from './AsmProfile';
 import { asListed, copiedFrom, liveLines, loadStopChoices, loadStopText, sameLoadStop, type LoadStop, type MediaTimeline, type VicLineUse, type VicWriteMark } from '@mimir/core';
 import { accessMask, accessOf, accessStops as stopsAccess, nextAccess, AsmC64, asmC64Text, asmEndText, asmLoopAt, asmLoopLeft, asmMachineMemory, c64Held, c64Key, C64Pace, C64_TURBO, cartModeName, crtMode, endedWell, h2, h4, reasmC64, reasmCallSite, reasmDebugProgram, reasmMachine, SPACE,
-  type AccessStop, type Addr, type AnalysisResult, type C64Key, type ReasmDebugProgram, type ReasmDebugProject, type RasterBeam, type Roms, type ScriptMachine, type VicScreen } from '@mimir/core';
+  type AccessStop, type Addr, type AnalysisResult, type AsmC64DiskLoad, type AsmC64TapeLoad, type C64Key, type ReasmDebugProgram, type ReasmDebugProject, type RasterBeam, type Roms, type ScriptMachine, type VicScreen } from '@mimir/core';
 import type { MenuItem, ToastKind } from '../lib/types';
 import { Icon } from '../lib/icons';
 import { cx, errorText, store } from '../lib/util';
@@ -175,7 +175,12 @@ export interface ReasmDebugHost {
    *  loads (it loads over the system's vectors: a boot file whose loader takes over through one of them while the
    *  KERNAL is still reading it): Debug in the whole C64 has the KERNAL load it, LOAD typed at READY. Null: the
    *  program is put in memory and started. Asked for as Debug starts. */
-  loadFromTape: () => { tap: Uint8Array; at: number; to: number } | null;
+  loadFromTape: () => AsmC64TapeLoad | null;
+  /** The disk the program's file is on, when it is a file that starts itself as it loads (it loads over the system's
+   *  vectors: BASIC goes on through one of them when the LOAD is done, the KERNAL through another for each byte):
+   *  Debug in the whole C64 has the KERNAL load it, LOAD"name",8,1 typed at READY. Null: the program is put in memory
+   *  and started. Asked for as Debug starts. */
+  loadFromDisk: () => AsmC64DiskLoad | null;
   /** the disk in drive 8 now (null: none): another put in while the whole C64 is debugged goes into its drive, as a
    *  hand changes it */
   disk: Uint8Array | null;
@@ -402,8 +407,8 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   const start = async (from: Addr | null = null, andGo = false, until: Addr | null = null) => {
     if (dbgRef.current || starting.current) return;
     const { A, project, labels, toast } = h.current;
-    // (a tape's boot file that starts itself as it loads: the whole C64 loads it, as a C64 does)
-    const p = reasmDebugProgram(A, project, { from, labels, load: from == null && kind === 'c64' ? h.current.loadFromTape() : null });
+    // (a tape's or a disk's boot file that starts itself as it loads: the whole C64 loads it, as a C64 does)
+    const p = reasmDebugProgram(A, project, { from, labels, load: from == null && kind === 'c64' ? h.current.loadFromTape() ?? h.current.loadFromDisk() : null });
     if ('problem' in p) { toast(p.problem, 'warn'); return; }
     let m: ScriptMachine | AsmC64;
     const has: string[] = [];
@@ -425,7 +430,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
         m.media?.setStops(loadStopsRef.current);
         if (inDrive) has.push('the disk in drive 8');
         if (tape) has.push('the tape in the datasette with PLAY down');
-        if (m.loadFailed) toast(`The program's file was not loaded from the tape as a C64 loads it: ${m.loadFailed}. It is put in memory and started with ${m.typed} instead`, 'warn');
+        if (m.loadFailed) toast(`The program's file was not loaded from the ${p.load && 'disk' in p.load ? 'disk' : 'tape'} as a C64 loads it: ${m.loadFailed}. It is put in memory and started with ${m.typed} instead`, 'warn');
         setC64({ open: true });
       } catch (e) { toast(errorText(e), 'err'); return; } finally { starting.current = false; }
     } else {
@@ -715,7 +720,7 @@ export function ReasmDebugBar({ g, onToCursor, findings, onFindings }: { g: Reas
   if (!d) return null;
   const whole = d.m instanceof AsmC64;
   const how = d.m instanceof AsmC64
-    ? `${d.p.start === 'reset' ? 'the whole C64 from its reset, the cartridge in its expansion port' : d.p.start === 'snapshot' ? 'the whole C64, gone on with from the snapshot' : d.m.byLoad ? 'the whole C64: LOAD typed at READY with the tape at the program\'s file, which started itself as the KERNAL loaded it (the rest of the file is still on the tape)' : `the whole C64: ${d.m.typed} typed at READY`}${d.has.length ? `, ${d.has.join(' and ')}` : ''}`
+    ? `${d.p.start === 'reset' ? 'the whole C64 from its reset, the cartridge in its expansion port' : d.p.start === 'snapshot' ? 'the whole C64, gone on with from the snapshot' : d.m.byLoad && d.p.load && 'disk' in d.p.load ? `the whole C64: ${d.m.typed} typed at READY, and the program's file started itself as the KERNAL loaded it from the disk` : d.m.byLoad ? 'the whole C64: LOAD typed at READY with the tape at the program\'s file, which started itself as the KERNAL loaded it (the rest of the file is still on the tape)' : `the whole C64: ${d.m.typed} typed at READY`}${d.has.length ? `, ${d.has.join(' and ')}` : ''}`
     : 'Mimir\'s 6510, memory only: no ROMs or I/O';
   const written = g.stopWritten ? 'It stops where it jumps into code the program wrote. ' : '';
   return (

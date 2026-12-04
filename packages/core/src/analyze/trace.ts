@@ -9,7 +9,8 @@ import { decode } from '../cpu/decode';
 import { $4, h2 } from '../util/hex';
 import { inlineAfter } from './strings';
 
-/** The program start set by the user, BASIC SYS targets, the first file's load address, user entries and code overrides. */
+/** The program start set by the user, BASIC SYS targets, a cartridge's vectors, the system's vectors a file loads over,
+ *  the first file's load address, user entries and code overrides. */
 export function seedEntries(ctx: Ctx): void {
   const { basics, files, ov, project, enqueue, loaded, L } = ctx;
   // a start the user set replaces the detected one; a BASIC stub's SYS target is still code, the load address no longer is
@@ -20,9 +21,14 @@ export function seedEntries(ctx: Ctx): void {
   // a cartridge starts where its vectors point (5.3b), not at its first byte
   const cart = ctx.cartStart?.entries.filter(e => loaded(e.a)) ?? [];
   for (const e of cart) { enqueue(e.a, e.kind); if (e.kind === 'entry') ctx.entry = ctx.entry ?? e.a; }
+  // a file that loads over the system's vectors starts where the ones it changes lead (5.3c), not at its first byte,
+  // which is a vector's; a start the user set stands, and what the vectors lead to is code all the same
+  const vectors = ctx.vectorStart?.entries ?? [];
+  for (const e of vectors) { enqueue(e.a, userStart && e.kind === 'entry' ? 'sub' : e.kind); if (e.kind === 'entry') ctx.entry = ctx.entry ?? e.a; }
+  const byVector = vectors.some(e => e.kind === 'entry');
   // a bank the C64 does not start in (13.9b) is traced from what calls it, its own vectors and the code marked
   if (project.bank != null && !userStart && !cart.length) L('info', `Bank ${project.bank} has no start of its own: it is traced from what other banks call in it and from the code you mark (C)`, null, 'entry');
-  else if (files.length && !userStart && !cart.length && !basics.some(b => b.file === 0) && !ov[files[0].load]) {
+  else if (files.length && !userStart && !cart.length && !byVector && !basics.some(b => b.file === 0) && !ov[files[0].load]) {
     // a deep analysis traces the load address on trial, like any guess (`settle`)
     if (ctx.deep) ctx.pending.push({ a: files[0].load, kind: 'entry' });
     else loadEntry(ctx);

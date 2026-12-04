@@ -1157,6 +1157,54 @@ test('a tape\'s boot file that starts itself as it loads is loaded by the KERNAL
   });
 });
 
+test('a disk\'s boot file that starts itself through the system\'s vectors is loaded by the KERNAL for Debug: LOAD"name",8,1 typed at READY, the run at the code its vector leads to', async ({ app, page }) => {
+  const vice = 'C:/C64/VICE';
+  const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };
+  test.skip(!process.env.C64_ROMS && !found(), 'needs VICE\'s ROMs');
+  // fixtures/d64/vector-start-demo.d64 (packages/core/test/reasm-debug-disk.test.ts): BOOT loads from $0302 over the
+  // system's vectors, as a C64 has them, but BASIC's main loop's, which it points at its own code (as Ocean's Miami
+  // Vice does)
+  //   0334 lda #2 / 0336 sta $d020 / 0339 inc $c000 / 033c jmp $0339
+  await waitForListing(page);
+  await openSection(page, 'Files');
+  await stubDialogs(app, { open: [join(repoDir, 'fixtures/d64/vector-start-demo.d64')] });
+  await fromFileMenu(page, 'Mount disk images (D64, G64)…');
+  await expect(toast(page, /^Mounted vector-start-demo\.d64/)).toBeVisible();
+  await openSection(page, 'Disk');
+  await page.getByRole('list', { name: 'Files on vector-start-demo.d64' }).getByRole('listitem').filter({ hasText: 'BOOT' }).click();
+  await expect(toast(page, /^Loaded BOOT\.prg at \$0302/)).toBeVisible();
+  await waitForListing(page);
+  // (BOOT's own listing: the vectors are words, and the program starts where the main loop's leads)
+  await expect(listing(page)).toContainText('kernal_vectors', { timeout: 30_000 });
+  const panel = page.getByRole('complementary', { name: 'Debugger' });
+  const bar = page.getByRole('group', { name: 'Debugging' });
+
+  await test.step('Debug in the whole C64: the KERNAL loads the file from the disk, and BASIC goes through its vector into it', async () => {
+    await runsIn(page, /whole C64/);
+    await page.keyboard.press('Control+F5');
+    await expect(bar).toContainText('the whole C64: LOAD"BOOT",8,1 typed at READY, and the program\'s file started itself as the KERNAL loaded it from the disk', { timeout: 60_000 });
+    await expect(bar).toContainText('the disk in drive 8');
+    await shot(page, 'reasm-disk-1-load');
+    await expect(pcAdr(page)).toHaveText('0334');
+    await page.keyboard.press('F8');
+    await expect(pcAdr(page)).toHaveText('0336');
+    await page.keyboard.press('F8');
+    await expect(pcAdr(page)).toHaveText('0339');
+    await bar.getByRole('button', { name: 'Stop' }).click();
+    await expect(panel).toBeHidden();
+  });
+
+  await test.step('memory only: the file is put in memory and started where its vector leads', async () => {
+    await runsIn(page, /memory only/);
+    await page.keyboard.press('Control+F5');
+    await expect(bar).toBeVisible();
+    await expect(bar).not.toContainText('typed at READY');
+    await expect(pcAdr(page)).toHaveText('0334');
+    await bar.getByRole('button', { name: 'Stop' }).click();
+    await expect(panel).toBeHidden();
+  });
+});
+
 test('several disks mounted: the one put in while the whole C64 is debugged goes into its drive, as the program asks; Debug starts with the program\'s own again', async ({ app, page }) => {
   // fixtures/d64/turn-disk-a.d64: BOOT prints TURN DISK AND PRESS SPACE, waits for a key and loads PART2 (its loop at
   // $c000), which only turn-disk-b.d64 has: without it the LOAD fails and BOOT asks again

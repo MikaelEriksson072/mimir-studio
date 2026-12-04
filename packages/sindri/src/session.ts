@@ -314,7 +314,7 @@ const KEYS_SCANNED = 0xea7e;
  * RETURN ($0d, $8d) the line, shift RUN/STOP ($83) types LOAD and RUN; $60-$7f, $de and $e0-$fe show as the characters
  * of other codes and come back as those ($c0-$df, $ff, $a0-$be). Control codes come back: quote mode shows them reversed.
  */
-const TYPED_BACK = Uint8Array.from({ length: 256 }, (_, b) =>
+export const TYPED_BACK = Uint8Array.from({ length: 256 }, (_, b) =>
   (b === 0 || b === 0x0d || b === 0x14 || b === 0x22 || (b >= 0x60 && b < 0x80) || b === 0x83 || b === 0x8d || b === 0xde || (b >= 0xe0 && b < 0xff) ? 0 : 1));
 /** RETURN in the keyboard matrix: column 0 (PA0), row 1 (PB1) */
 const RETURN_KEY = [0, 1] as const;
