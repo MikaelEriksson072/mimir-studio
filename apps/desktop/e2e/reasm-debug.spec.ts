@@ -1299,12 +1299,24 @@ test('several disks mounted: the one put in while the whole C64 is debugged goes
     await page.waitForTimeout(1000);
     await press('Space');
     await expect(toast(page, /^Stopped: the drive reads "PART2", block 1 of \d+ \(track \d+, sector \d+\)$/)).toBeVisible({ timeout: 30_000 });
+    // the disk map: a button for each disk the drive had in this run, the one in it now pressed; side A's sectors read
+    const tab = page.getByRole('tablist', { name: 'Beside the listing' }).getByRole('tab', { name: 'C64 screen' });
+    if (await tab.isVisible()) await tab.click();
+    const mapButton = screen.getByRole('group', { name: /^Disk and tape timeline/ }).getByRole('button', { name: 'Disk map' });
+    if ((await mapButton.getAttribute('aria-pressed')) !== 'true') await mapButton.click();
+    const mapB = screen.getByRole('group', { name: /^Disk map of turn-disk-b\.d64: \d+ of 683 sectors read$/ });
+    await expect(mapB.getByRole('button', { name: 'turn-disk-b.d64' })).toHaveAttribute('aria-pressed', 'true');
+    await mapB.getByRole('button', { name: 'turn-disk-a.d64' }).click();
+    await expect(screen.getByRole('group', { name: /^Disk map of turn-disk-a\.d64: [1-9]\d* of 683 sectors read$/ })).toBeVisible();
+    await shot(page, 'reasm-disk-map-disks');
+    await mapButton.click();
+    await expect(mapButton).toHaveAttribute('aria-pressed', 'false');
     await bar.getByRole('button', { name: 'Stop' }).click();
     await expect(panel).toBeHidden();
   });
 });
 
-test("a fast loader in the whole C64: the drive's CPU in its own code on the timeline, the code in a dialog, the screen as it was, where the file went", async ({ app, page }) => {
+test("a fast loader in the whole C64: the drive's CPU in its own code on the timeline, the code in a dialog, the screen as it was, where the file went, the disk map", async ({ app, page }) => {
   // fixtures/d64/fast-load.d64 (core media-log.test.ts): BOOT sends drive code to $0500 with M-W and starts it with
   // M-E; it sends FAST's sectors a bit at a time on DATA as the C64 turns CLK over, and BOOT stores the file at $4000
   const vice = 'C:\\C64\\VICE';
@@ -1388,6 +1400,27 @@ test("a fast loader in the whole C64: the drive's CPU in its own code on the tim
   await page.mouse.click(x, memY);
   await expect(page.getByRole('tab', { name: 'Memory' })).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('tab', { name: 'Listing' }).click();
+  // the disk map under the timeline (Map at its lower left): FAST's sectors on track 17 read, the pointer's words on
+  // its second block, a click showing that read on the timeline
+  if (await screenTab.isVisible()) await screenTab.click();
+  const mapButton = loads.getByRole('button', { name: 'Disk map' });
+  if ((await mapButton.getAttribute('aria-pressed')) !== 'true') await mapButton.click();
+  const map = screen.getByRole('group', { name: /^Disk map of fast-load\.d64: \d+ of 683 sectors read$/ });
+  await expect(map).toBeVisible();
+  const grid = (await map.locator('canvas').boundingBox())!;
+  const cw = Math.max(4, Math.floor((grid.width - 42 - 6) / 35));
+  const cell = { x: grid.x + 42 + 16 * cw + cw / 2, y: grid.y + 10 * 6 + 2 };
+  await page.mouse.move(cell.x, cell.y);
+  await expect(map.getByRole('group', { name: /^Track 17, sector 10 · "FAST", block 2 of 4 · read \d+(st|nd|rd|th) of \d+, at \d+\.\d\d s/ })).toBeVisible();
+  await shot(page, 'reasm-disk-map');
+  await page.mouse.click(cell.x, cell.y);
+  await expect(loads.getByRole('note', { name: /^Track 17, sector 10, read at \d+\.\d\d s$/ })).toBeVisible();
+  // Order: the sectors read coloured by when they were first read
+  await map.getByRole('button', { name: 'Order' }).click();
+  await expect(map.getByRole('button', { name: 'Order' })).toHaveAttribute('aria-pressed', 'true');
+  await shot(page, 'reasm-disk-map-order');
+  await mapButton.click();
+  await expect(map).toBeHidden();
   await bar.getByRole('button', { name: 'Stop' }).click();
   await expect(bar).toBeHidden();
 });

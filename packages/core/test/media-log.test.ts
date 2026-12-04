@@ -522,11 +522,22 @@ describe.skipIf(!roms?.drive)('the log of the whole C64\'s drive and datasette',
     const m = new AsmC64(c, { roms: roms!, disk: one });
     m.media!.name(two, 'two.d64');
     m.runFor(1000, null);
+    expect(m.media!.timeline(m.m.cycles).diskNow).toBe(0);
     expect(m.changeDisk(two)).toBe(true);
+    expect(m.media!.timeline(m.m.cycles).diskNow).toBe(1);
     expect(m.changeDisk(null)).toBe(true);
     const t = m.media!.timeline(m.m.cycles);
+    // the disks the drive had, in the order they went in, with their files' sectors; none in it now
+    expect(t.disks.map(d => [d.name, d.tracks, [...new Set([...d.owners.values()].filter(o => o.kind === 'file').map(o => o.name))]])).toEqual([[null, 35, ['ONE']], ['two.d64', 35, ['TWO']]]);
+    expect(t.disks[0].owners.get(18 * 256)).toMatchObject({ kind: 'bam' });
+    expect(t.diskNow).toBe(-1);
     expect(t.changes.map(x => ({ kind: x.kind, name: x.name, out: x.out }))).toEqual([{ kind: 'disk', name: 'two.d64', out: false }, { kind: 'disk', name: null, out: true }]);
     expect(t.changes[0].at).toBeGreaterThanOrEqual(1000);
+    // (a copy of the first disk put in again is that disk)
+    expect(m.changeDisk(one.slice())).toBe(true);
+    const again = m.media!.timeline(m.m.cycles);
+    expect(again.disks).toHaveLength(2);
+    expect(again.diskNow).toBe(0);
   });
 
   it('logs a LOAD from the tape: the motor, the pulses heard, each stretch in the file it is in, and where it loaded', () => {

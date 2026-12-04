@@ -2026,6 +2026,21 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .drv-code .drv-note { color: var(--fg-2); white-space: normal; }
 .drv-code tr.not-ran td { opacity: 0.45; }
 .drv-code tr.hot td { background: color-mix(in srgb, #ffa64d 14%, transparent); }
+/* the read of a sector picked in the disk map, on the timeline; Map at its lower left */
+.c64s-focus { position: absolute; top: 0; box-sizing: border-box; min-width: 2px; border-left: 1px solid #ffd666; border-right: 1px solid #ffd666; background: rgb(255 214 102 / 0.22); pointer-events: none; }
+.c64s-map-btn { position: absolute; left: 3px; bottom: 1px; height: 11px; padding: 0 4px; border: 1px solid rgb(255 255 255 / 0.28); border-radius: 3px; background: none; color: rgb(255 255 255 / 0.65); font: 8.5px/9px system-ui, sans-serif; cursor: pointer; }
+.c64s-map-btn:hover { color: #fff; border-color: rgb(255 255 255 / 0.5); }
+.c64s-map-btn.on { color: #ffd666; border-color: #ffd666; }
+/* the disk map under the timeline (DiskMap.tsx): its disk (a button each with several), File or Order, the grid */
+.c64s-dmap { flex: none; position: relative; border-top: 1px solid var(--line); background: #0d0c12; user-select: none; }
+.c64s-dmap > canvas { display: block; }
+.c64s-dmap > canvas.on-read { cursor: pointer; }
+.dmap-head { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 4px; padding: 3px 4px 3px 6px; color: var(--fg-2); font-size: 10.5px; white-space: nowrap; }
+.dmap-name { color: var(--fg); font-family: var(--font-code); overflow: hidden; text-overflow: ellipsis; }
+.dmap-sum { margin-left: 6px; }
+.dmap-btn { height: 17px; padding: 0 6px; border: 1px solid var(--line-2); border-radius: 4px; background: none; color: var(--fg-2); font: inherit; cursor: pointer; }
+.dmap-btn:hover { color: var(--fg); }
+.dmap-btn.on { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--line-2)); }
 /* (the screen as it was then, at the top of the words: half the C64's picture) */
 .c64s-loads-tag .c64s-shot { display: block; width: 192px; height: 136px; margin: 2px 0 3px; border-radius: 2px; }
 .c64s-note { flex: none; margin: 0; padding: 5px 8px; border-top: 1px solid var(--line); color: var(--fg-2); font-size: 11.5px; line-height: 1.45; }

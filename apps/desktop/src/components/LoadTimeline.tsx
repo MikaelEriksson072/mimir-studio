@@ -7,12 +7,14 @@
  * bytes they brought (core's LoadFlow: a fast loader's too), by the file; what the drive's CPU ran (its own code in
  * RAM, the DOS ROM's disk controller, serial bus, the rest of the DOS, its idle loop), a click on its own code showing
  * that code (DriveCodeModal); and a film strip of the screen, a picture a second (MediaShots), the pointer showing the
- * screen as it was then bigger over the timeline. Disks and tapes put in or taken out are lines across. The whole run shows; the wheel zooms at the pointer (the right edge goes on with the run while it
+ * screen as it was then bigger over the timeline. Disks and tapes put in or taken out are lines across. Map at the lower
+ * left shows the disk map under it (DiskMap): a click on a sector there shows its read here. The whole run shows; the wheel zooms at the pointer (the right edge goes on with the run while it
  * is there), a drag moves it, a double click shows the whole run again. The pointer says what happened at its time;
  * a click on a LOAD or on memory a load wrote shows that address; a right-click offers stops on the loads there
  * (onMenu). */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { DRIVE_CPU_PARTS, DRIVE_CPU_WORDS, h4, MEDIA_SLICE, mediaSeconds, type DriveCodeSnap, type DriveCpuPart, type MediaCall, type MediaShot, type MediaMem, type MediaSector, type MediaTapeSpan, type MediaTimeline } from '@mimir/core';
+import { DRIVE_CPU_PARTS, DRIVE_CPU_WORDS, h4, MEDIA_SLICE, mediaSeconds, type DriveCodeSnap, type DriveCpuPart, type MediaCall, type MediaShot, type MediaMem, type MediaSector, type MediaTapeSpan, type MediaTimeline, type SectorOwner } from '@mimir/core';
+import { DiskMap } from './DiskMap';
 import { DriveCodeModal, pagesText } from './DriveCodeModal';
 import { C64, hexRgb } from '../lib/palette';
 import { cx } from '../lib/util';
@@ -33,8 +35,9 @@ const COL = {
 };
 
 /** a file's colour, the same each time for the same name (the directory's and the BAM's grey) */
-function fileColour(s: MediaSector): string {
-  const o = s.owner;
+const fileColour = (s: MediaSector): string => ownerColour(s.owner);
+/** the colour of the file a sector is in (core's sectorOwners), the same each time for the same name */
+export function ownerColour(o: SectorOwner | null): string {
   if (!o) return 'rgba(220, 220, 230, 0.55)';
   if (o.kind === 'bam' || o.kind === 'directory') return '#8d93a8';
   let h = 0;
@@ -167,6 +170,14 @@ export function LoadTimeline({ t, onAddr = null, onMenu = null }: {
   const [hover, setHover] = useState<number | null>(null);
   /** the drive's own code shown (a click on the Drive CPU lane) */
   const [codeOpen, setCodeOpen] = useState<DriveCodeSnap | null>(null);
+  /** the disk map under the timeline (kept), and the read of a sector picked in it, shown here */
+  const [mapOn, setMapOn] = useState(() => { try { return localStorage.getItem('kr.diskMap') === '1'; } catch { return false; } });
+  const [focus, setFocus] = useState<MediaSector | null>(null);
+  const setMap = (on: boolean) => {
+    setMapOn(on);
+    if (!on) setFocus(null);
+    try { localStorage.setItem('kr.diskMap', on ? '1' : '0'); } catch { /* (no storage) */ }
+  };
   const drag = useRef<{ x: number; end: number; moved: boolean } | null>(null);
   const hasCalls = t.calls.length > 0, hasMems = t.mems.length > 0, hasShots = t.shots.length > 0;
   /** the pointer's height in the timeline (which lane a click is in) */
@@ -416,6 +427,17 @@ export function LoadTimeline({ t, onAddr = null, onMenu = null }: {
     return t.driveCode.find(s => s.at <= at + near && s.to >= at - near) ?? null;
   };
   const label = summary(t);
+  // the sector read where the pointer is, outlined in the disk map
+  const atSector = at != null && tag && mapOn ? placeAt(t, at, span / plotW).sector ?? null : null;
+  // a sector picked in the disk map: its read shown, the timeline moved to it when it is out of sight
+  const pickRead = (s: MediaSector) => {
+    setFocus(s);
+    if (zoom && (s.to < from || s.at > end)) {
+      const e2 = Math.min(Math.max(t.now, span), Math.max(span, (s.at + s.to) / 2 + span / 2));
+      setZoom({ span, end: e2 >= t.now ? null : e2 });
+    }
+  };
+  const fx0 = focus ? Math.max(LEFT, xOf(focus.at)) : 0, fx1 = focus ? Math.min(w, Math.max(xOf(focus.at) + 2, xOf(focus.to))) : 0;
   return (
     <>
     <div className={cx('c64s-loads', ((onAddr && clickAt(pointerY.current) != null) || codeAt(pointerY.current)) && 'on-call', drag.current?.moved && 'dragging')} ref={setBox} role="group" aria-label={label} style={{ height }}
@@ -450,11 +472,15 @@ export function LoadTimeline({ t, onAddr = null, onMenu = null }: {
       }}
       onDoubleClick={() => setZoom(null)}>
       <canvas ref={cv} aria-hidden="true" style={{ width: w || '100%', height }} />
+      {focus && fx1 > fx0 && <div className="c64s-focus" role="note" aria-label={`Track ${focus.track}, sector ${focus.sector}, read at ${secondsText(focus.at)}`} style={{ left: fx0, width: fx1 - fx0, height: height - AXIS_H }} />}
+      {t.drive && <button className={cx('c64s-map-btn', mapOn && 'on')} aria-pressed={mapOn} aria-label="Disk map" title="The disk map: the disk in drive 8 as a grid of its tracks and sectors, which the drive read and in which order"
+        onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()} onClick={() => setMap(!mapOn)}>Map</button>}
       {tag && hover != null && <div ref={tagRef} className="c64s-loads-tag" role="group" aria-label={`At ${tag.join(' · ')}`}>
         {shot && <ShotPicture shot={shot} />}
         {tag.map((p, i) => <div key={i}>{p}</div>)}
       </div>}
     </div>
+    {mapOn && t.drive && <DiskMap t={t} w={w} dpr={dpr} at={atSector} focus={focus} onPick={pickRead} />}
     {codeOpen && <DriveCodeModal snap={codeOpen} onClose={() => setCodeOpen(null)} />}
     </>
   );

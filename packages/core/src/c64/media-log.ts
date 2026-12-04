@@ -8,7 +8,7 @@
  * file of the tape it is in), the KERNAL's LOAD, SAVE, VERIFY and OPEN calls (the file's name, the device, where it
  * loaded to), and the disks and tapes put in and taken out. Times are the C64's cycles since the run started. */
 import { decodeGcr, syncEnds, type C64, type Datasette, type Disk } from '@mimir/sindri';
-import { petsciiName, sectorOwners, type SectorOwner } from './d64';
+import { parseD64, petsciiName, sectorOwners, type SectorOwner } from './d64';
 import { readTape, tapeFileName } from './tap';
 import { LoadFlow, type MediaMem } from './load-flow';
 import { DRIVE_CPU_PARTS, driveCpuPart, type DriveCodeSnap } from './drive-cpu';
@@ -67,6 +67,21 @@ export interface MediaCall {
 /** a disk or a tape put in, or taken out (`name` null when the debugger did not name it) */
 export interface MediaChange { kind: 'disk' | 'tape'; at: number; name: string | null; out: boolean }
 
+/** a disk the drive had in the run: its name as the debugger gave it (MediaLog.name; its sectors' `disk`), the owner of
+ *  each of its sectors (track × 256 + sector, sectorOwners) and its tracks (35, 40 or 42) */
+export interface MediaDisk { name: string | null; owners: ReadonlyMap<number, SectorOwner>; tracks: number }
+
+const diskTracks = new WeakMap<Uint8Array, number>();
+/** the tracks of a disk image (35 when it cannot be read) */
+function tracksOf(image: Uint8Array): number {
+  let n = diskTracks.get(image);
+  if (n == null) {
+    try { n = parseD64(image).tracks; } catch { n = 35; }
+    diskTracks.set(image, n);
+  }
+  return n;
+}
+
 /** a stretch of the tape the C64 heard: the pulses that reached it with the motor on, all in one file of the tape (or
  *  between files, `file` null; `unknown`: in data no format Mimir knows reads) */
 export interface MediaTapeSpan {
@@ -107,6 +122,9 @@ export interface MediaTimeline {
   driveCode: readonly DriveCodeSnap[];
   /** pictures of the screen, one a second (further apart in a long run; MediaShots) */
   shots: readonly MediaShot[];
+  /** the disks drive 8 had, in the order they went in, and the one in it now (its index; -1: none) */
+  disks: readonly MediaDisk[];
+  diskNow: number;
 }
 
 /**
@@ -282,6 +300,9 @@ export class MediaLog {
   private readonly disks = new WeakMap<Disk, Uint8Array>();
   private readonly tapes = new WeakMap<Datasette, Uint8Array>();
   private readonly names = new WeakMap<Uint8Array, string>();
+  /** the disk images the drive had, in the order they went in, and the one in it now (-1: none) */
+  private readonly images: Uint8Array[] = [];
+  private imageNow = -1;
 
   /** the stops on loads the run is to stop on (setStops), and what the first one met says (null: none met) */
   private stopList: readonly LoadStop[] = [];
@@ -326,13 +347,23 @@ export class MediaLog {
   name(image: Uint8Array | null, name: string | null): void { if (image && name) this.names.set(image, name); }
 
   /** the disk in the drive (Sindri's GCR disk) is this image */
-  diskIs(disk: Disk | null | undefined, image: Uint8Array | null): void { if (disk && image) this.disks.set(disk, image); }
+  diskIs(disk: Disk | null | undefined, image: Uint8Array | null): void {
+    if (!disk || !image) return;
+    this.disks.set(disk, image);
+    // (a copy of a disk it had is that disk: the debugger may give the drive the Explorer's own or the run's copy)
+    let k = this.images.findIndex(x => x === image || (x.length === image.length && x.every((v, i) => v === image[i])));
+    if (k < 0) { k = this.images.length; this.images.push(image); }
+    const name = this.names.get(image);
+    if (name && !this.names.has(this.images[k])) this.names.set(this.images[k], name);
+    this.imageNow = k;
+  }
   /** the tape in this datasette is this image */
   tapeIs(d: Datasette | null | undefined, tap: Uint8Array | null): void { if (d && tap) this.tapes.set(d, tap); }
 
   /** A disk or a tape put in (`image`), or taken out (null), at the C64's cycle `at`. */
   change(kind: 'disk' | 'tape', image: Uint8Array | null, at: number): void {
     this.changes.push({ kind, at: Math.max(0, at - this.c0), name: image ? this.names.get(image) ?? null : null, out: !image });
+    if (kind === 'disk' && !image) this.imageNow = -1;
   }
 
   /** whether a KERNAL call is under way (after each instruction: returned) */
@@ -569,6 +600,7 @@ export class MediaLog {
       sectors: this.sectors, calls: this.calls, changes: this.changes, tapeSpans: this.spans, mems: this.flow.memsNow(),
       dCpu: this.dCpu.subarray(0, n * DRIVE_CPU_PARTS.length), dPages: this.dPages.subarray(0, n), driveCode: this.codes,
       shots: this.shots.list,
+      disks: this.images.map(img => ({ name: this.names.get(img) ?? null, owners: sectorOwners(img), tracks: tracksOf(img) })), diskNow: this.imageNow,
     };
   }
 

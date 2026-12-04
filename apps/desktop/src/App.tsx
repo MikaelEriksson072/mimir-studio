@@ -2296,8 +2296,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     diskForRun: () => {
       const { disks: set, disk: cur } = mediaNow.current;
       const own = project.files.map(f => diskOf.current.get(f.id) ?? diskBootOf.current.get(f.id)?.disk).find(b => !!b && set.some(d => d.bytes === b));
-      if (own && own !== cur?.bytes) { putDisk(set.findIndex(d => d.bytes === own), ', the one the program was loaded from'); return own; }
-      return cur?.bytes ?? null;
+      if (own && own !== cur?.bytes) { const i = set.findIndex(d => d.bytes === own); putDisk(i, ', the one the program was loaded from'); return { bytes: own, name: set[i]?.name ?? null }; }
+      return cur ? { bytes: cur.bytes, name: cur.name } : null;
     },
     // the tape in the datasette (a .tap, not a T64, which has no pulses): the one the program's file came from when it
     // is there, wound to where the file ended on it; else the one in, at its start

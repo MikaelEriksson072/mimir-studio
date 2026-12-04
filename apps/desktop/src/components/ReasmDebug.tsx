@@ -180,8 +180,8 @@ export interface ReasmDebugHost {
    *  hand changes it */
   disk: Uint8Array | null;
   /** the disk a run of the whole C64 starts with in drive 8; asked for as Debug starts (it may put another in: the one
-   *  the program was loaded from) */
-  diskForRun: () => Uint8Array | null;
+   *  the program was loaded from), with its name (the one put in is not in `media` yet) */
+  diskForRun: () => { bytes: Uint8Array; name: string | null } | null;
   /** the disks and the tapes mounted, for the buttons beside the C64's screen */
   media: ReasmMedia;
   toast: (msg: string, kind?: ToastKind) => void;
@@ -415,12 +415,12 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
         if (!roms.current) { toast('Debugging in the whole C64 needs the ROMs of VICE: set VICE in Settings → Toolchain, or debug in memory only (the arrow beside Debug)', 'err'); return; }
         // (the disk in drive 8 when the ROMs have the 1541's: a program that loads more finds it there)
         // (and the tape in the datasette, PLAY down, where the program's file ended on it)
-        const inDrive = roms.current.drive ? h.current.diskForRun() : null, tape = h.current.tapeForRun();
+        const forRun = roms.current.drive ? h.current.diskForRun() : null, inDrive = forRun?.bytes ?? null, tape = h.current.tapeForRun();
         tapePos.current = new Map();
         m = reasmC64(p, { roms: roms.current, disk: inDrive, tape });
         // (the disk's and the tape's names, for the timeline of loads)
         const media = h.current.media;
-        m.media?.name(inDrive, media.disks[media.diskAt] ?? null);
+        m.media?.name(inDrive, forRun?.name ?? null);
         m.media?.name(tape?.tap ?? null, media.tapes[media.tapeAt] ?? null);
         m.media?.setStops(loadStopsRef.current);
         if (inDrive) has.push('the disk in drive 8');

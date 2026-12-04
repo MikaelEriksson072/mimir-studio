@@ -5013,6 +5013,23 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     bilderna vid sina tider (31 × 22 punkter): bilden vid vänsterkanten först (skärmen som den var där) och sedan varje
     bild där den togs, när det finns plats efter den förra. Var pekaren än står på tidslinjen visar rutan med vad som
     hände då överst skärmen som den var (den senaste bilden då eller före, 192 × 136 punkter, `The screen at 0.32 s`).
+  - **Diskkartan** (2026-12-04, användarens önskan: spår × sektorer i ett rutnät, färgat efter fil och efter i vilken
+    ordning de lästes, och ett klick på en sektor som visar när den lästes på tidslinjen): knappen *Map* längst ned
+    till vänster på tidslinjen (sparad som `kr.diskMap`) visar diskkartan under den (DiskMap.tsx). Disken i station 8
+    ritas som ett rutnät med spåren åt höger (35, eller 40 och 42 när disken har dem) och deras sektorer nedåt (21, 19,
+    18, 17); katalogspåret 18 är lite ljusare. *File* (från början) färgar varje sektor efter filen den hör till, som
+    tidslinjens sektorer (BAM:en och katalogen grå): stark där stationen läste den, svag där den inte gjorde det. *Order*
+    färgar de lästa sektorerna efter när de lästes första gången, från den första (violett) till den sista (gul). En
+    sektor som lästs mer än en gång har en vit prick i hörnet. Pekaren säger spår och sektor, vems den är
+    (*"FAST", block 2 of 4*, *the directory*, *the BAM*, *in no file*) och när den lästes (*read 3rd of 5, at 0.93 s, and
+    2 more times (the last at 1.80 s)*, eller *not read*). Ett klick på en läst sektor visar läsningen på tidslinjen som
+    ett gult band (tidslinjen flyttas dit när den är inzoomad någon annanstans), och nästa klick visar dess nästa läsning;
+    sektorn som lästes där tidslinjens pekare står ramas in i kartan. Har stationen haft fler diskar än en finns en
+    knapp för var och en (disken som sitter i nu är vald). Core:s `MediaTimeline.disks` har diskarna i den ordning de
+    sattes i, med namn, varje sektors ägare (`sectorOwners`) och antalet spår, och `diskNow` den som sitter i nu; en
+    kopia av en disk som stationen redan haft räknas som samma disk. Debuggern namnger nu disken en körning startar med
+    efter disken den faktiskt får (`diskForRun` ger namnet med): förut fick programmets egen disk, när Debug bytte
+    tillbaka till den, namnet på disken som satt i Utforskarens station.
   - **Hastigheten** (2026-12-03, användarens önskan: långsammare än en C64, C64:ans sanna hastighet och turbo): valet
     *Speed* i skärmens huvud (`C64_SPEEDS`: 1 %, 5 %, 10 %, 25 %, 50 %, 100 %, 200 % och *Turbo*; 100 % från början,
     sparat med skärmens inställningar som `speed`, gemensamt för Assemblern och re-assemblerns debugger, 13.2c) säger
