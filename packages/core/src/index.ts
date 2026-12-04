@@ -33,6 +33,7 @@ export { isVsf, openC64File, parseVsf, patchSnapshot, snapshotConfig, snapshotVi
 export { baCycles, badCycles, baRuns, VicLineLog, type VicLineUse } from './c64/vic-lines';
 export { loadStopChoices, loadStopText, MediaLog, MEDIA_SLICE, mediaSeconds, sameLoadStop, type LoadStop, type MediaCall, type MediaChange, type MediaSector, type MediaTapeSpan, type MediaTimeline } from './c64/media-log';
 export { LoadFlow, type MediaMem } from './c64/load-flow';
+export { MAX_SHOTS, MediaShots, packScreen, shotPixel, type MediaShot } from './c64/media-shots';
 export { DRIVE_CPU_PARTS, DRIVE_CPU_WORDS, driveCodeBytes, driveCodeLines, driveCodeText, driveCpuPart, type DriveCodeLine, type DriveCodeSnap, type DriveCpuPart } from './c64/drive-cpu';
 export { beamPixel, snapshotVicState, vicScreen, vicState, VIC_SCREEN, type RasterBeam, type VicWriteMark, type VicMode, type VicScreen, type VicSprite, type VicState } from './c64/vicscreen';
 export { VicBeam, vicFrame, VIC_BANK, type VicWrite, type VicCarry, type VicSpriteCarry, type VicMemory } from './c64/vic-beam';

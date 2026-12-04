@@ -5003,6 +5003,16 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     (`driveCodeText`). Testdisken `fixtures/d64/fast-load.d64` (BOOT: en BASIC-rad och snabbladdaren från core-testet,
     som skickar sin stationskod med M-W, startar den med M-E och laddar FAST till `$4000`) skrivs av core-testet med
     `WRITE_FIXTURES=1` och används av e2e.
+  - **Bildremsan** (2026-12-04, användarens önskan: en liten bild av skärmen ungefär varannan sekund, och när pekaren
+    står på tidslinjen syns vad som var på skärmen då, så att man ser vilken del av demon eller spelet som laddade
+    vad): core:s `MediaShots` (c64/media-shots.ts, `MediaLog.frameDone`, som `AsmC64.tick` anropar med varje färdig
+    bildruta, VicBeams som VICE ritar den) tar den första bildrutan och sedan den första som är klar en sekund eller mer
+    efter den förra, hela bilden (384 × 272) med två pixlar per byte (`packScreen`, `shotPixel`); en bild som är
+    likadan som den förra delar dess byte. Över 240 bilder tas varannan bort och resten ligger dubbelt så tätt isär,
+    så en lång körning håller sig inom ungefär 12 MB. Tidslinjen får banan *Screen* längst ned, över tidsaxeln, med
+    bilderna vid sina tider (31 × 22 punkter): bilden vid vänsterkanten först (skärmen som den var där) och sedan varje
+    bild där den togs, när det finns plats efter den förra. Var pekaren än står på tidslinjen visar rutan med vad som
+    hände då överst skärmen som den var (den senaste bilden då eller före, 192 × 136 punkter, `The screen at 0.32 s`).
   - **Hastigheten** (2026-12-03, användarens önskan: långsammare än en C64, C64:ans sanna hastighet och turbo): valet
     *Speed* i skärmens huvud (`C64_SPEEDS`: 1 %, 5 %, 10 %, 25 %, 50 %, 100 %, 200 % och *Turbo*; 100 % från början,
     sparat med skärmens inställningar som `speed`, gemensamt för Assemblern och re-assemblerns debugger, 13.2c) säger

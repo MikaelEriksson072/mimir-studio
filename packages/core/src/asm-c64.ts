@@ -680,7 +680,7 @@ export class AsmC64 {
   private tick(): void {
     const m = this.m, d = this.drawer, n0 = d.frames;
     d.run(m.cycles);
-    if (d.frames !== n0) { this.frame = { width: VIC_SCREEN.width, height: VIC_SCREEN.height, pixels: d.frame! }; this.drawn += d.frames - n0; }
+    if (d.frames !== n0) { this.frame = { width: VIC_SCREEN.width, height: VIC_SCREEN.height, pixels: d.frame! }; this.drawn += d.frames - n0; this.media?.frameDone(d.frame!, m.cycles); }
     const line = m.vic.line;
     if (line === this.lastLine) return;
     if (this.tapeDue) this.tapeIntoDatasette();

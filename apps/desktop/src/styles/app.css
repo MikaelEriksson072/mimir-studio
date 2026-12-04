@@ -2026,6 +2026,8 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .drv-code .drv-note { color: var(--fg-2); white-space: normal; }
 .drv-code tr.not-ran td { opacity: 0.45; }
 .drv-code tr.hot td { background: color-mix(in srgb, #ffa64d 14%, transparent); }
+/* (the screen as it was then, at the top of the words: half the C64's picture) */
+.c64s-loads-tag .c64s-shot { display: block; width: 192px; height: 136px; margin: 2px 0 3px; border-radius: 2px; }
 .c64s-note { flex: none; margin: 0; padding: 5px 8px; border-top: 1px solid var(--line); color: var(--fg-2); font-size: 11.5px; line-height: 1.45; }
 .c64s-note code { font: 11px var(--font-code); color: var(--fg); }
 .btn.scr-screen-btn[aria-pressed="true"] { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--line-2)); }

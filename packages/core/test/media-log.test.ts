@@ -8,6 +8,7 @@ import { loadStopChoices, loadStopText, MEDIA_SLICE, sameLoadStop, type LoadStop
 import { makeTap, readTape, tapeFileName } from '../src/c64/tap';
 import { parseD64, sectorOwners } from '../src/c64/d64';
 import { DRIVE_CPU_PARTS, driveCodeLines, driveCodeText, driveCpuPart, type DriveCpuPart } from '../src/c64/drive-cpu';
+import { MAX_SHOTS, MediaShots, packScreen, shotPixel } from '../src/c64/media-shots';
 
 /** the raster lines the drive's PC was in each part, from slice `a` up to `b` */
 const cpuIn = (t: { dCpu: Uint16Array }, a: number, b: number): Record<DriveCpuPart, number> => {
@@ -297,6 +298,36 @@ describe('what the 1541\'s CPU runs', () => {
   });
 });
 
+describe('pictures of the screen as a run goes on', () => {
+  const FRAME = 312 * 63, SECOND = 985_248;
+  it('keeps one a second, two pixels a byte, the same bytes for the same picture', () => {
+    const s = new MediaShots(), a = new Uint8Array(384 * 272).fill(14), b = a.slice();
+    b[384 * 100 + 33] = 1;
+    // three seconds of frames: the first, then the first a second or more after the last; it changes after 1.5 s
+    for (let f = 0; f * FRAME < 3.2 * SECOND; f++) s.frame(f * FRAME < 1.5 * SECOND ? a : b, f * FRAME);
+    expect(s.list.map(x => Math.round(x.at / FRAME))).toEqual([0, 51, 102, 153]);
+    expect(s.list[0]).toMatchObject({ width: 384, height: 272 });
+    expect(s.list[0].nibbles).toHaveLength(384 * 272 / 2);
+    expect(s.list[1].nibbles).toBe(s.list[0].nibbles);
+    expect(s.list[2].nibbles).not.toBe(s.list[1].nibbles);
+    expect(s.list[3].nibbles).toBe(s.list[2].nibbles);
+    expect([shotPixel(s.list[2], 384 * 100 + 32), shotPixel(s.list[2], 384 * 100 + 33), shotPixel(s.list[1], 384 * 100 + 33)]).toEqual([14, 1, 14]);
+    expect([...packScreen(Uint8Array.from([1, 2, 15]))]).toEqual([0x21, 0x0f]);
+  });
+
+  it('keeps at most MAX_SHOTS: past them every other one goes and the rest are twice as far apart', () => {
+    const s = new MediaShots(), px = new Uint8Array(384 * 272);
+    for (let k = 0; k <= MAX_SHOTS; k++) s.frame(px, k * SECOND);
+    expect(s.list).toHaveLength(MAX_SHOTS / 2 + 1);
+    expect(s.list.slice(0, 3).map(x => x.at / SECOND)).toEqual([0, 2, 4]);
+    // (a second after the last: not yet)
+    s.frame(px, (MAX_SHOTS + 1) * SECOND);
+    expect(s.list).toHaveLength(MAX_SHOTS / 2 + 1);
+    s.frame(px, (MAX_SHOTS + 2) * SECOND);
+    expect(s.list[s.list.length - 1].at).toBe((MAX_SHOTS + 2) * SECOND);
+  });
+});
+
 describe('whose each sector of a disk is', () => {
   it('names the BAM, the directory and each file\'s blocks in chain order', () => {
     const disk = diskOf([{ name: 'ONE', size: 600 }, { name: 'TWO', size: 10 }]);
@@ -411,6 +442,12 @@ describe.skipIf(!roms?.drive)('the log of the whole C64\'s drive and datasette',
     const sending = cpuIn(t, Math.floor(t.mems[0].at / t.slice) + 1, Math.floor(t.mems[0].to / t.slice));
     expect(sending.own).toBeGreaterThan(sending.disk + sending.bus + sending.dos + sending.idle);
     expect(t.dPages.some(p => p === 1 << 5)).toBe(true);
+    // pictures of the screen: one a second from the first frame, as the whole C64 drew it (the blue screen in its
+    // light blue border)
+    expect(t.shots.length).toBe(Math.floor(t.now / 985_248) + 1);
+    expect(t.shots[0].at).toBeLessThan(312 * 63 * 2);
+    const last = t.shots[t.shots.length - 1];
+    expect([shotPixel(last, 384 * 4 + 4), shotPixel(last, 384 * 150 + 200)]).toEqual([14, 6]);
   });
 
   it('is fixtures/d64/fast-load.d64, which the e2e tests mount: FAST at $4000, and BOOT, a BASIC line and the fast loader that loads it', () => {

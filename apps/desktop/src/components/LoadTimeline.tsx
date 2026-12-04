@@ -6,19 +6,21 @@
  * stretches of tape by the file of the tape they are in, where the tape stands); the memory the run wrote with the
  * bytes they brought (core's LoadFlow: a fast loader's too), by the file; what the drive's CPU ran (its own code in
  * RAM, the DOS ROM's disk controller, serial bus, the rest of the DOS, its idle loop), a click on its own code showing
- * that code (DriveCodeModal). Disks and tapes put in or taken out are lines across. The whole run shows; the wheel zooms at the pointer (the right edge goes on with the run while it
+ * that code (DriveCodeModal); and a film strip of the screen, a picture a second (MediaShots), the pointer showing the
+ * screen as it was then bigger over the timeline. Disks and tapes put in or taken out are lines across. The whole run shows; the wheel zooms at the pointer (the right edge goes on with the run while it
  * is there), a drag moves it, a double click shows the whole run again. The pointer says what happened at its time;
  * a click on a LOAD or on memory a load wrote shows that address; a right-click offers stops on the loads there
  * (onMenu). */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { DRIVE_CPU_PARTS, DRIVE_CPU_WORDS, h4, MEDIA_SLICE, mediaSeconds, type DriveCodeSnap, type DriveCpuPart, type MediaCall, type MediaMem, type MediaSector, type MediaTapeSpan, type MediaTimeline } from '@mimir/core';
+import { DRIVE_CPU_PARTS, DRIVE_CPU_WORDS, h4, MEDIA_SLICE, mediaSeconds, type DriveCodeSnap, type DriveCpuPart, type MediaCall, type MediaShot, type MediaMem, type MediaSector, type MediaTapeSpan, type MediaTimeline } from '@mimir/core';
 import { DriveCodeModal, pagesText } from './DriveCodeModal';
+import { C64, hexRgb } from '../lib/palette';
 import { cx } from '../lib/util';
 
 /** the C64's cycles in a second (PAL) */
 const SECOND = 985_248;
 /** the label column at the left, and the lanes' heights (CSS pixels) */
-const LEFT = 42, CALLS_H = 13, DISK_H = 34, CPU_H = 12, TAPE_H = 22, MEM_H = 13, AXIS_H = 13;
+const LEFT = 42, CALLS_H = 13, DISK_H = 34, CPU_H = 12, TAPE_H = 22, MEM_H = 13, SHOTS_H = 26, AXIS_H = 13;
 /** the narrowest time across: four frames */
 const MIN_SPAN = 4 * MEDIA_SLICE;
 
@@ -118,6 +120,41 @@ type Zoom = { span: number; end: number | null } | null;
  *  sector the drive read then, the stretch of tape heard then */
 export interface LoadPlace { call?: MediaCall; sector?: MediaSector; tape?: MediaTapeSpan }
 
+/** each picture of the screen as a canvas of its size, a pixel a C64 pixel (pictures the same share theirs) */
+const shotCanvases = new WeakMap<Uint8Array, HTMLCanvasElement>();
+const PALETTE = C64.map(hexRgb);
+function shotCanvas(s: MediaShot): HTMLCanvasElement {
+  let cv = shotCanvases.get(s.nibbles);
+  if (cv) return cv;
+  cv = document.createElement('canvas');
+  cv.width = s.width; cv.height = s.height;
+  const g = cv.getContext('2d');
+  if (g) {
+    const img = g.createImageData(s.width, s.height), px = img.data;
+    for (let i = 0, n = s.width * s.height; i < n; i++) {
+      const [r, gr, b] = PALETTE[(s.nibbles[i >> 1] >> ((i & 1) << 2)) & 15], o = i * 4;
+      px[o] = r; px[o + 1] = gr; px[o + 2] = b; px[o + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+  }
+  shotCanvases.set(s.nibbles, cv);
+  return cv;
+}
+
+/** the picture of the screen at `at`: the last one taken then or before it (before the first, the first) */
+export function shotAt(shots: readonly MediaShot[], at: number): MediaShot | null {
+  let lo = 0, hi = shots.length - 1, k = 0;
+  while (lo <= hi) { const mid = (lo + hi) >> 1; if (shots[mid].at <= at) { k = mid; lo = mid + 1; } else hi = mid - 1; }
+  return shots[k] ?? null;
+}
+
+/** the screen as it was, over the timeline under the pointer: the picture as big as half the C64's */
+function ShotPicture({ shot }: { shot: MediaShot }) {
+  const cv = useRef<HTMLCanvasElement>(null);
+  useEffect(() => { cv.current?.getContext('2d')?.drawImage(shotCanvas(shot), 0, 0); }, [shot]);
+  return <canvas ref={cv} className="c64s-shot" width={shot.width} height={shot.height} role="img" aria-label={`The screen at ${secondsText(shot.at, 2)}`} />;
+}
+
 export function LoadTimeline({ t, onAddr = null, onMenu = null }: {
   t: MediaTimeline; onAddr?: ((a: number) => void) | null;
   /** a right-click: at the screen's `x`, `y`, what is there (nothing found: an empty place) */
@@ -131,18 +168,19 @@ export function LoadTimeline({ t, onAddr = null, onMenu = null }: {
   /** the drive's own code shown (a click on the Drive CPU lane) */
   const [codeOpen, setCodeOpen] = useState<DriveCodeSnap | null>(null);
   const drag = useRef<{ x: number; end: number; moved: boolean } | null>(null);
-  const hasCalls = t.calls.length > 0, hasMems = t.mems.length > 0;
+  const hasCalls = t.calls.length > 0, hasMems = t.mems.length > 0, hasShots = t.shots.length > 0;
   /** the pointer's height in the timeline (which lane a click is in) */
   const pointerY = useRef(0);
   const lanes = useMemo(() => {
-    const out: { kind: 'calls' | 'disk' | 'cpu' | 'tape' | 'mem'; y: number; h: number }[] = [];
+    const out: { kind: 'calls' | 'disk' | 'cpu' | 'tape' | 'mem' | 'shots'; y: number; h: number }[] = [];
     let y = 0;
     if (hasCalls) { out.push({ kind: 'calls', y, h: CALLS_H }); y += CALLS_H; }
     if (t.drive) { out.push({ kind: 'disk', y, h: DISK_H }); y += DISK_H; out.push({ kind: 'cpu', y, h: CPU_H }); y += CPU_H; }
     if (t.tape) { out.push({ kind: 'tape', y, h: TAPE_H }); y += TAPE_H; }
     if (hasMems) { out.push({ kind: 'mem', y, h: MEM_H }); y += MEM_H; }
+    if (hasShots) { out.push({ kind: 'shots', y, h: SHOTS_H }); y += SHOTS_H; }
     return out;
-  }, [hasCalls, t.drive, t.tape, hasMems]);
+  }, [hasCalls, t.drive, t.tape, hasMems, hasShots]);
   const height = lanes.reduce((a, l) => a + l.h, 0) + AXIS_H;
   const plotW = Math.max(1, w - LEFT);
 
@@ -184,7 +222,7 @@ export function LoadTimeline({ t, onAddr = null, onMenu = null }: {
     for (const l of lanes) {
       g.fillStyle = COL.faint; g.fillRect(LEFT, l.y + l.h - 1, plotW, 1);
       g.fillStyle = COL.text;
-      g.fillText(l.kind === 'calls' ? 'KERNAL' : l.kind === 'disk' ? 'Disk 8' : l.kind === 'cpu' ? 'CPU' : l.kind === 'tape' ? 'Tape' : 'Memory', 3, l.y + l.h / 2);
+      g.fillText(l.kind === 'calls' ? 'KERNAL' : l.kind === 'disk' ? 'Disk 8' : l.kind === 'cpu' ? 'CPU' : l.kind === 'tape' ? 'Tape' : l.kind === 'mem' ? 'Memory' : 'Screen', 3, l.y + l.h / 2);
     }
     for (const l of lanes) {
       if (l.kind === 'disk') {
@@ -261,6 +299,21 @@ export function LoadTimeline({ t, onAddr = null, onMenu = null }: {
             y -= hgt;
           }
         }
+      } else if (l.kind === 'shots') {
+        // the pictures of the screen at their times, as many as have room: the one at the left edge first (the screen
+        // as it was there), then each one where it was taken once there is room after the one before
+        const th = l.h - 4, tw = Math.round((th * 384) / 272), first = shotAt(t.shots, from);
+        g.save(); g.beginPath(); g.rect(LEFT, l.y, plotW, l.h); g.clip();
+        g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+        let free = -Infinity;
+        for (let k = first ? t.shots.indexOf(first) : 0; k < t.shots.length && t.shots[k].at <= end; k++) {
+          const s = t.shots[k], x = Math.max(LEFT, Math.round(xOf(s.at)));
+          if (x < free) continue;
+          g.drawImage(shotCanvas(s), x, l.y + 2, tw, th);
+          g.fillStyle = COL.faint; g.fillRect(x, l.y + 2, 1, th);
+          free = x + tw + 2;
+        }
+        g.restore();
       } else if (l.kind === 'mem') {
         // the memory written with a load's bytes, from its first write to its last, in the file's colour, named by
         // its addresses where there is room
@@ -345,6 +398,7 @@ export function LoadTimeline({ t, onAddr = null, onMenu = null }: {
   });
   const at = hover != null ? tOf(hover) : null;
   const tag = at != null ? hoverParts(t, at, span / plotW) : null;
+  const shot = at != null && tag ? shotAt(t.shots, at) : null;
   const callAt = at != null ? t.calls.find(c => c.kind !== 'open' && c.start != null && c.at <= at && (c.to ?? t.now) >= at) ?? null : null;
   // (the memory lane: memory a load wrote then, the nearest within a few pixels)
   const memLane = lanes.find(l => l.kind === 'mem');
@@ -365,7 +419,7 @@ export function LoadTimeline({ t, onAddr = null, onMenu = null }: {
   return (
     <>
     <div className={cx('c64s-loads', ((onAddr && clickAt(pointerY.current) != null) || codeAt(pointerY.current)) && 'on-call', drag.current?.moved && 'dragging')} ref={setBox} role="group" aria-label={label} style={{ height }}
-      title="The disk drive's and the datasette's work since the run started: KERNAL, its LOAD, SAVE and OPEN calls; Disk 8, the motor (blue), the LED (red), the track the head is on (yellow), the sectors read in their file's colour, the bytes read (green) and the bus's talk (cyan); Tape, the motor, the pulses heard, the stretches of tape in their file's colour, where the tape stands; Memory, where the bytes the drive or the tape brought were stored, in the file's colour. The wheel zooms, a drag moves, a double click shows the whole run; a click on a LOAD or on Memory shows that address; a right-click stops the run on a load"
+      title="The disk drive's and the datasette's work since the run started: KERNAL, its LOAD, SAVE and OPEN calls; Disk 8, the motor (blue), the LED (red), the track the head is on (yellow), the sectors read in their file's colour, the bytes read (green) and the bus's talk (cyan); Tape, the motor, the pulses heard, the stretches of tape in their file's colour, where the tape stands; Memory, where the bytes the drive or the tape brought were stored, in the file's colour; Screen, the C64's screen each second, the pointer showing it as it was then. The wheel zooms, a drag moves, a double click shows the whole run; a click on a LOAD or on Memory shows that address; a right-click stops the run on a load"
       onPointerDown={e => { if (e.button !== 0) return; drag.current = { x: e.clientX, end, moved: false }; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); }}
       onPointerMove={e => {
         const r = e.currentTarget.getBoundingClientRect(), x = e.clientX - r.left, d = drag.current;
@@ -397,6 +451,7 @@ export function LoadTimeline({ t, onAddr = null, onMenu = null }: {
       onDoubleClick={() => setZoom(null)}>
       <canvas ref={cv} aria-hidden="true" style={{ width: w || '100%', height }} />
       {tag && hover != null && <div ref={tagRef} className="c64s-loads-tag" role="group" aria-label={`At ${tag.join(' · ')}`}>
+        {shot && <ShotPicture shot={shot} />}
         {tag.map((p, i) => <div key={i}>{p}</div>)}
       </div>}
     </div>

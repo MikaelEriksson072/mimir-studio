@@ -1304,7 +1304,7 @@ test('several disks mounted: the one put in while the whole C64 is debugged goes
   });
 });
 
-test("a fast loader in the whole C64: the drive's CPU in its own code on the timeline, the code in a dialog, where the file went", async ({ app, page }) => {
+test("a fast loader in the whole C64: the drive's CPU in its own code on the timeline, the code in a dialog, the screen as it was, where the file went", async ({ app, page }) => {
   // fixtures/d64/fast-load.d64 (core media-log.test.ts): BOOT sends drive code to $0500 with M-W and starts it with
   // M-E; it sends FAST's sectors a bit at a time on DATA as the C64 turns CLK over, and BOOT stores the file at $4000
   const vice = 'C:\\C64\\VICE';
@@ -1362,6 +1362,22 @@ test("a fast loader in the whole C64: the drive's CPU in its own code on the tim
   await expect(dialog.getByRole('button', { name: 'Copied' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
+  // the Screen lane at the bottom: a picture of the screen each second; the pointer anywhere on the timeline shows the
+  // screen as it was then, over it
+  await page.mouse.move(box.x + 60, box.y + box.height - 13 - 13);
+  const pic = tag.getByRole('img', { name: /^The screen at \d+\.\d\d s$/ });
+  await expect(pic).toBeVisible();
+  expect(await pic.evaluate((c: HTMLCanvasElement) => [c.width, c.height])).toEqual([384, 272]);
+  // (drawn: the light blue of the border and the letters, the screen's blue)
+  expect(await pic.evaluate((c: HTMLCanvasElement) => {
+    const d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data, seen = new Set<number>();
+    for (let i = 0; i < d.length; i += 4) seen.add((d[i] << 16) | (d[i + 1] << 8) | d[i + 2]);
+    return seen.size;
+  })).toBeGreaterThanOrEqual(2);
+  await shot(page, 'reasm-screen-strip');
+  // (and in another lane, where the drive ran its own code)
+  await page.mouse.move(x, box.y + 20);
+  await expect(pic).toBeVisible();
   // the Memory lane: FAST's 1000 bytes at $4000, a click on it shows them in Memory
   const memY = box.y + 13 + 34 + 12 + 6;
   for (x = box.x + box.width - 4; x > box.x + 42; x -= 3) {

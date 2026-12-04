@@ -12,6 +12,7 @@ import { petsciiName, sectorOwners, type SectorOwner } from './d64';
 import { readTape, tapeFileName } from './tap';
 import { LoadFlow, type MediaMem } from './load-flow';
 import { DRIVE_CPU_PARTS, driveCpuPart, type DriveCodeSnap } from './drive-cpu';
+import { MediaShots, type MediaShot } from './media-shots';
 
 /** the C64's cycles in a slice of the log: a PAL frame (312 lines of 63 cycles) */
 export const MEDIA_SLICE = 312 * 63;
@@ -104,6 +105,8 @@ export interface MediaTimeline {
   dCpu: Uint16Array;
   dPages: Uint8Array;
   driveCode: readonly DriveCodeSnap[];
+  /** pictures of the screen, one a second (further apart in a long run; MediaShots) */
+  shots: readonly MediaShot[];
 }
 
 /**
@@ -290,6 +293,8 @@ export class MediaLog {
 
   /** where the bytes of loads end up in memory (AsmC64 tells it each instruction while it follows them) */
   readonly flow: LoadFlow;
+  /** pictures of the screen as the run goes on */
+  private readonly shots = new MediaShots();
 
   constructor(c0: number) { this.c0 = c0; this.flow = new LoadFlow(c0, s => this.fileNow(s)); }
 
@@ -563,8 +568,13 @@ export class MediaLog {
       tState: this.tState.subarray(0, n), tEdges: this.tEdges.subarray(0, n), tPos: this.tPos.subarray(0, n), tLen: this.tLen.subarray(0, n),
       sectors: this.sectors, calls: this.calls, changes: this.changes, tapeSpans: this.spans, mems: this.flow.memsNow(),
       dCpu: this.dCpu.subarray(0, n * DRIVE_CPU_PARTS.length), dPages: this.dPages.subarray(0, n), driveCode: this.codes,
+      shots: this.shots.list,
     };
   }
+
+  /** a frame of the screen done (VIC_SCREEN's pixels, AsmC64's) at the C64's cycle `cycles`: a picture of it kept
+   *  each second */
+  frameDone(pixels: Uint8Array, cycles: number): void { this.shots.frame(pixels, cycles - this.c0); }
 
   /** room for `n` slices (the arrays twice as long when they are full) */
   private grow(n: number): void {
