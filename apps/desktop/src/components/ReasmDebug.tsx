@@ -16,16 +16,17 @@ import { Modal } from './Modal';
 import { profileAddrOf, profileLineOf, type Profile, type ProfileSummary, type RasterSummary } from '@mimir/core';
 import { RasterPane } from './AsmRaster';
 import { ProfilePane } from './AsmProfile';
-import { asListed, copiedFrom, liveLines, type MediaTimeline, type VicLineUse, type VicWriteMark } from '@mimir/core';
+import { asListed, copiedFrom, liveLines, loadStopChoices, loadStopText, sameLoadStop, type LoadStop, type MediaTimeline, type VicLineUse, type VicWriteMark } from '@mimir/core';
 import { accessMask, accessOf, accessStops as stopsAccess, nextAccess, AsmC64, asmC64Text, asmEndText, asmLoopAt, asmLoopLeft, asmMachineMemory, c64Held, c64Key, C64Pace, C64_TURBO, cartModeName, crtMode, endedWell, h2, h4, reasmC64, reasmCallSite, reasmDebugProgram, reasmMachine, SPACE,
   type AccessStop, type Addr, type AnalysisResult, type C64Key, type ReasmDebugProgram, type ReasmDebugProject, type RasterBeam, type Roms, type ScriptMachine, type VicScreen } from '@mimir/core';
-import type { ToastKind } from '../lib/types';
+import type { MenuItem, ToastKind } from '../lib/types';
 import { Icon } from '../lib/icons';
 import { cx, errorText, store } from '../lib/util';
 import { runScreenSize, useScripts } from '../store/scripts';
 import { Splitter } from './Splitter';
 import { DebugFoldsCtx, DebugPanel, DebugSection, DebugValue, regsOf, type DebugFolds, type DebugRegs } from './ScriptDebug';
 import { ScriptScreenPanel } from './ScriptScreen';
+import type { LoadPlace } from './LoadTimeline';
 import { MediaSwitch } from './MediaSwitch';
 
 const kr = window.kr;
@@ -184,6 +185,10 @@ export interface ReasmDebugHost {
   /** the disks and the tapes mounted, for the buttons beside the C64's screen */
   media: ReasmMedia;
   toast: (msg: string, kind?: ToastKind) => void;
+  /** a context menu at the screen's `x`, `y` (the timeline of loads' stops) */
+  onMenu: (x: number, y: number, items: MenuItem[]) => void;
+  /** the machine's memory at `a` in the Memory tab (memory a load wrote that the listing does not have) */
+  onMemory: (a: Addr) => void;
   /** the debugger stopped at this address of the program (or is running for it): the listing shows it */
   onPlace: (a: Addr) => void;
   /** the listing has the address: the files' bytes, and where a relocated block runs */
@@ -223,6 +228,12 @@ export interface ReasmDebugger {
   stopWritten: boolean;
   setStopWritten: (on: boolean) => void;
   entered: { at: Addr; from: Addr } | null;
+  /** the whole C64's stops on loads (the timeline's right-click; kept for the next Debug while the window is open): one
+   *  put in or taken away, all taken away, and the menu of those that fit a place of the timeline */
+  loadStops: readonly LoadStop[];
+  switchLoadStop: (s: LoadStop) => void;
+  clearLoadStops: () => void;
+  loadMenu: (x: number, y: number, at: LoadPlace) => void;
   /** the memory the run wrote around where it jumped to, into the project (`add`) or as a project of its own */
   takeMemory: (add: boolean) => void;
   /** start debugging (`from`: at this address instead of the program's start; `go`: and run on to a breakpoint) */
@@ -280,6 +291,26 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   };
   const [entered, setEntered] = useState<{ at: Addr; from: Addr } | null>(null);
   const enteredRef = useRef<{ at: Addr; from: Addr } | null>(null);
+  // the stops on loads: the run's MediaLog has them as they change (a run going on reads them at its next instruction)
+  const [loadStops, setLoadStopsState] = useState<readonly LoadStop[]>([]);
+  const loadStopsRef = useRef<readonly LoadStop[]>([]);
+  const setLoadStops = (next: readonly LoadStop[]) => {
+    loadStopsRef.current = next; setLoadStopsState(next);
+    const m = dbgRef.current?.m;
+    if (m instanceof AsmC64) m.media?.setStops(next);
+  };
+  const switchLoadStop = (s: LoadStop) => {
+    const cur = loadStopsRef.current, on = cur.some(x => sameLoadStop(x, s));
+    setLoadStops(on ? cur.filter(x => !sameLoadStop(x, s)) : [...cur, s]);
+    h.current.toast(on ? `The run no longer stops ${loadStopText(s)}` : `The run stops ${loadStopText(s)}${dbgRef.current?.m instanceof AsmC64 ? '' : ' (in the whole C64)'}`, 'info');
+  };
+  const clearLoadStops = () => setLoadStops([]);
+  const loadMenu = (x: number, y: number, at: LoadPlace) => {
+    const cur = loadStopsRef.current;
+    const items: MenuItem[] = [{ header: 'Stop the run' }, ...loadStopChoices(at).map(s => ({ label: upFirst(loadStopText(s)), checked: cur.some(x => sameLoadStop(x, s)), run: () => switchLoadStop(s) }))];
+    if (cur.length) items.push({ sep: true }, { label: `Take away all ${cur.length} stop${cur.length === 1 ? '' : 's'} on loads`, run: clearLoadStops });
+    h.current.onMenu(x, y, items);
+  };
   /** the run is at an instruction it jumped to in code the program wrote: said, and what is written so far is known
    *  from here (the next hand-over, a second stage's, is found the same way) */
   const handOver = (d: Debugging): boolean => {
@@ -358,6 +389,9 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   const stopped = (d: Debugging) => {
     if (dbgRef.current !== d) return;
     if (d.m.end) { finish(d); return; }
+    // (a stop on loads met: what it was)
+    const hit = d.m instanceof AsmC64 ? d.m.media?.takeHit() : null;
+    if (hit) h.current.toast(`Stopped: ${hit}`, 'info');
     publishLive(d, false);
     setTick(t => t + 1);
     if (d.m instanceof AsmC64) showPic(d.m, true);
@@ -388,6 +422,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
         const media = h.current.media;
         m.media?.name(inDrive, media.disks[media.diskAt] ?? null);
         m.media?.name(tape?.tap ?? null, media.tapes[media.tapeAt] ?? null);
+        m.media?.setStops(loadStopsRef.current);
         if (inDrive) has.push('the disk in drive 8');
         if (tape) has.push('the tape in the datasette with PLAY down');
         if (m.loadFailed) toast(`The program's file was not loaded from the tape as a C64 loads it: ${m.loadFailed}. It is put in memory and started with ${m.typed} instead`, 'warn');
@@ -411,15 +446,20 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   const go = (stop: ((m: Pick<ScriptMachine, 'cpu'>) => boolean) | null, keepPrev = false, inTime = false) => {
     const d = dbgRef.current; if (!d || busyRef.current) return;
     const mach = d.m, peek = (a: Addr) => mach.peek(a);
+    // (a stop on loads met before, by a Step: not this run's)
+    if (mach instanceof AsmC64) mach.media?.takeHit();
     const stops = () => {
       const bps = h.current.breakpoints, mask = maskOf(h.current.accessStops), written = writtenRef.current, conds = condsOf();
-      if (!stop && !bps.size && !mask && !written) return null;
+      // (the whole C64's stops on loads: one met stops the run after the instruction that met it)
+      const ml = mach instanceof AsmC64 && mach.media?.stopping ? mach.media : null;
+      if (!stop && !bps.size && !mask && !written && !ml) return null;
       // a breakpoint (on the listing's instruction the PC is at): with a condition only when it holds, and every n-th
       // time (the times are counted)
       const atBreak = () => { if (!bps.size) return false; const l = at(mach); return bps.has(l) && condStops(conds.get(l), condCtx(mach), d.hits, l); };
       // (an access that stops it: the instruction that is about to make it is the next one; a hand-over to code the
       // program wrote: the instruction it jumped to)
-      if (mask || written) return (m: Pick<ScriptMachine, 'cpu'>) => (stop ? stop(m) : false) || atBreak() || (mask ? stopsAccess(mask, accessOf(peek, m.cpu)) : false) || (written && handOver(d));
+      if (mask || written) return (m: Pick<ScriptMachine, 'cpu'>) => (stop ? stop(m) : false) || atBreak() || (mask ? stopsAccess(mask, accessOf(peek, m.cpu)) : false) || (written && handOver(d)) || (ml != null && ml.hit != null);
+      if (ml) return (m: Pick<ScriptMachine, 'cpu'>) => (stop ? stop(m) : false) || atBreak() || ml.hit != null;
       return (m: Pick<ScriptMachine, 'cpu'>) => (stop ? stop(m) : false) || atBreak();
     };
     if (!keepPrev) before(d);
@@ -607,6 +647,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   const site = idle && place?.kind === 'rom' ? reasmCallSite(idle.p, idle.m) : null;
   return {
     on: !!dbg, busy, whole: dbg?.m instanceof AsmC64, pc, site, place, liveAt: idle && place?.kind === 'live' ? place.at : null, atBp: !!idle && !!place && host.breakpoints.has(place.addr), kind, setKind, live, seen, joy, setJoy, stopWritten, setStopWritten, entered, takeMemory,
+    loadStops, switchLoadStop, clearLoadStops, loadMenu,
     start, runTo, runToLine, setReg, setPcAt, poke, condNow, resetProfile, step, over, out, loop, cont, pause, stop, d: dbg, host, c64Keys, c64Release,
     canFreeze: dbg?.m instanceof AsmC64 && dbg.m.canFreeze, freeze,
   };
@@ -767,6 +808,26 @@ function StopRows({ g }: { g: ReasmDebugger }) {
   );
 }
 
+/** the stops on loads (the timeline's right-click), each with a button that takes it away */
+function LoadStopRows({ g }: { g: ReasmDebugger }) {
+  const { loadStops, switchLoadStop, clearLoadStops } = g;
+  if (!loadStops.length) return null;
+  return (
+    <DebugSection id="loadstops" title="Stops on loads" count={loadStops.length}>
+      <table className="dbg-stack reasm-dbg-stops" aria-label="Stops on loads">
+        <tbody>{loadStops.map(s => <tr key={loadStopText(s)}>
+          <td className="dbg-note">{upFirst(loadStopText(s))}</td>
+          <td><button className="dbg-stop-btn" aria-label={`Remove the stop ${loadStopText(s)}`} title="Take this stop away" onClick={() => switchLoadStop(s)}>×</button></td>
+        </tr>)}</tbody>
+      </table>
+      {loadStops.length > 1 && <button className="btn small" onClick={clearLoadStops}>Take all away</button>}
+    </DebugSection>
+  );
+}
+
+/** a sentence's first letter in capitals */
+const upFirst = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1);
+
 /** Memory written by hand while the run stands: an address (or a name) and the bytes to put there, the first at the
  *  address and the rest after it. They are written as the CPU writes them: in the whole C64 a hardware register takes
  *  them when the I/O is banked in. */
@@ -863,7 +924,7 @@ export function ReasmDebugSide({ g, names: plain, rowWidth }: { g: ReasmDebugger
             <button className="btn small" onClick={() => g.takeMemory(true)} title="The memory as a file of this project, beside the files it has: the analysis reads the code where the run jumped to">Add to this project</button>
             <button className="btn small" onClick={() => g.takeMemory(false)} title="The memory as a program of its own, in a project of its own, its start the instruction the run jumped to">Open as a new project</button>
           </div>
-        </div>}<BreakRows g={g} d={d} /><StopRows g={g} /><PokeForm g={g} /></>} onReg={g.setReg} parse={g.host.valueOf}
+        </div>}<BreakRows g={g} d={d} /><StopRows g={g} /><LoadStopRows g={g} /><PokeForm g={g} /></>} onReg={g.setReg} parse={g.host.valueOf}
         lineOf={a => { const l = placeOf(m, g.host.has, a); return d.p.check.written[l] ? labels.get(l) ?? null : null; }} watch={watches.length ? <WatchRows g={g} d={d} /> : null} />
       </DebugFoldsCtx.Provider>
       {c64.open && <>
@@ -872,7 +933,7 @@ export function ReasmDebugSide({ g, names: plain, rowWidth }: { g: ReasmDebugger
           <ScriptScreenPanel screen={m instanceof AsmC64 ? m.text() : m.screen.state()} live extended={c64.extended} zoom={c64.zoom} mag={c64.mag} size={c64.size}
             picture={m instanceof AsmC64 ? pic?.p ?? null : null} frame={pic?.n ?? 0}
             beam={m instanceof AsmC64 ? pic?.beam ?? null : null} lines={m instanceof AsmC64 ? pic?.lines ?? null : null}
-            media={m instanceof AsmC64 ? pic?.media ?? null : null} loadsOn={c64.loads} onLoadsOn={v => setC64({ loads: v })} onLoadAddr={a => g.host.onPlace(a)}
+            media={m instanceof AsmC64 ? pic?.media ?? null : null} loadsOn={c64.loads} onLoadsOn={v => setC64({ loads: v })} onLoadAddr={a => { if (g.host.has(a)) g.host.onPlace(a); else g.host.onMemory(a); }} onLoadMenu={g.loadMenu}
             writes={m instanceof AsmC64 ? pic?.writes ?? null : null} writesOn={c64.writes} onWritesOn={v => setC64({ writes: v })} writeWhere={a => { const n = g.host.nameOf(a); return n.startsWith('$') ? null : n; }} onWrite={a => g.host.onPlace(a)}
             raster={c64.raster} onRaster={v => setC64({ raster: v })} onRasterLine={m instanceof AsmC64 && !g.busy ? g.runToLine : null}
             speed={c64.speed} onSpeed={v => setC64({ speed: v })} rate={rate}

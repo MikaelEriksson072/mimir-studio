@@ -23,7 +23,7 @@ import { C64, hexRgb } from '../lib/palette';
 import { cx } from '../lib/util';
 import { SCREEN_MAGS, SCREEN_ZOOMS } from '../store/scripts';
 import { builtinLower } from './C64Screen';
-import { LoadTimeline } from './LoadTimeline';
+import { LoadTimeline, type LoadPlace } from './LoadTimeline';
 
 /** the border round the characters, in C64 pixels (VICE shows 32 at each side, 35 above and 37 below) */
 const BX = 32, BY = 36;
@@ -91,6 +91,8 @@ export interface ScriptScreenProps {
   loadsOn?: boolean;
   onLoadsOn?: (on: boolean) => void;
   onLoadAddr?: ((a: number) => void) | null;
+  /** a right-click on the timeline: what is there, for the stops on loads (none: no menu) */
+  onLoadMenu?: ((x: number, y: number, at: LoadPlace) => void) | null;
 }
 
 /** a measured speed in words: '37%', '412%' */
@@ -371,7 +373,7 @@ function Picture({ base, cursor, scale, dpr, label, beam = null, lines = null, a
   );
 }
 
-export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, size, live, onExtended, onZoom, onMag, onSize, onCopy, onClose, picture = null, frame = 0, keys = null, tools = null, bar = null, beam = null, lines: vicLines = null, writes = null, writesOn = true, onWritesOn, writeWhere = null, onWrite = null, raster = false, onRaster, onRasterLine = null, speed = 1, onSpeed, rate = null, media = null, loadsOn = true, onLoadsOn, onLoadAddr = null }: ScriptScreenProps) {
+export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, size, live, onExtended, onZoom, onMag, onSize, onCopy, onClose, picture = null, frame = 0, keys = null, tools = null, bar = null, beam = null, lines: vicLines = null, writes = null, writesOn = true, onWritesOn, writeWhere = null, onWrite = null, raster = false, onRaster, onRasterLine = null, speed = 1, onSpeed, rate = null, media = null, loadsOn = true, onLoadsOn, onLoadAddr = null, onLoadMenu = null }: ScriptScreenProps) {
   // (a C64's picture is the VIC's: never extended)
   const extended = wantExtended && !picture;
   // the raster beam over the VIC's picture, while the Raster switch is on; debugging, a click on a line runs to it
@@ -637,7 +639,7 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
         <Picture base={base} cursor={cursor} scale={scale} dpr={room.dpr} label={label} beam={shownBeam} lines={shownLines} aim={hoverOn ? aim : null} click={aimOn}
           writes={shownWrites} hot={shownWrites ? hot : null} hotWhere={hot && writeWhere ? writeWhere(hot.at) : null} hotClick={!!onWrite} />
       </div>
-      {shownMedia && <LoadTimeline t={shownMedia} onAddr={onLoadAddr} />}
+      {shownMedia && <LoadTimeline t={shownMedia} onAddr={onLoadAddr} onMenu={onLoadMenu} />}
       <pre className="sr-only" aria-label="Text on the C64 screen">{lines.join('\n')}</pre>
       {keys && <p className="c64s-note c64s-keys">{keys.hint}{aimOn ? ' With Raster on, a click on a line of the picture runs on to that raster line, fast (a breakpoint stops it first).' : ''}{shownLines ? ' The bars at its left edge are the cycles the VIC takes of each line (red: a bad line, cyan: sprites); point at a line for its numbers.' : ''}{shownWrites ? ' The dots are the program\'s writes to the VIC, where the beam was: point at one for the write, click it for its instruction.' : ''}</p>}
       {!screen ? <p className="c64s-note">Nothing printed yet. In JavaScript: <code>screen.print("HELLO")</code>; in assembler: <code>lda #'H'</code> <code>jsr $ffd2</code>, or a screen code into <code>$0400</code> and its colour into <code>$d800</code>, as on a C64.{font.state === 'none' ? ' The letters are Mimir\'s own: VICE\'s character ROM was not found (Settings → Toolchain → VICE).' : ''}</p>

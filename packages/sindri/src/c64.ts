@@ -766,6 +766,9 @@ export class C64 implements Bus {
   /** called before each write to RAM or to the colour RAM, with the cycle it is made in (a VIC drawn along with the
    *  run does its fetches of that cycle first, from memory as it was) */
   onMemWrite: ((at: number) => void) | null = null;
+  /** told of each read of a CIA's register by the CPU (`a` $dc00-$ddff): what a load reads off the serial bus or the
+   *  tape, followed to where it is stored (Mimir's log of loads) */
+  onCiaRead: ((a: number) => void) | null = null;
 
   // --- tracking ---------------------------------------------------------------------------------------------------
   /** the layer that wrote each RAM byte last (BOOT, LOADED or a layer id) */
@@ -1087,10 +1090,11 @@ export class C64 implements Bus {
     if (a < 0xd400) return this.vic.read(a & 0x3f, at);
     if (a < 0xd800) return this.readSid(a & 0x1f, at);
     if (a < 0xdc00) return this.color[a & 0x3ff] & 0x0f;
-    if (a < 0xdd00) return this.cia1.read(a & 0x0f, at);
+    if (a < 0xdd00) { this.onCiaRead?.(a); return this.cia1.read(a & 0x0f, at); }
     if (a < 0xde00) {
       // ($dd00 and $dd02, the serial port and its data direction: the drive catches up first)
       if (this.drive && (a & 0x0d) === 0) this.syncDrive(this.cycles + at);
+      this.onCiaRead?.(a);
       return this.cia2.read(a & 0x0f, at);
     }
     // the expansion port's I/O: the cartridge's logic (a read can choose a bank)

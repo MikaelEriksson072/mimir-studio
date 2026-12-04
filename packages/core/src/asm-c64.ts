@@ -420,6 +420,8 @@ export class AsmC64 {
   /** the log of the drive's and the datasette's work from the program's start (media) */
   private startMedia(): void {
     const ml = this.media = new MediaLog(this.c0), m = this.m;
+    // (what the CPU reads of the CIAs: a load's bytes, followed to where they are stored)
+    m.onCiaRead = a => ml.flow.ciaRead(m, a);
     ml.diskIs(m.drive?.disk, this.diskIn);
     ml.tapeIs(m.tape, this.tapeIn);
     ml.sample(m);
@@ -561,7 +563,7 @@ export class AsmC64 {
   /** Run one instruction (and an interrupt that is due); false once it has ended (a JAM). */
   step(): boolean {
     if (this.end) return false;
-    const m = this.m, cpu = this.cpu, s0 = cpu.s, iWas = cpu.i, c0 = m.cycles;
+    const m = this.m, cpu = this.cpu, s0 = cpu.s, x0 = cpu.x, y0 = cpu.y, iWas = cpu.i, c0 = m.cycles;
     // (where the instruction is, as memory is mapped before it runs: it may change the map, or a cartridge's bank)
     const pc = cpu.pc, at = this.cart ? this.here(pc) : pc, where = this.whereAt(pc), k0 = m.map[pc >> 8];
     this.at = pc; this.atHere = at;
@@ -580,6 +582,9 @@ export class AsmC64 {
     if (cpu.jammed) { this.end = 'jam'; return false; }
     m.advance(n);
     const op = cpu.lastOp, r = this.raster;
+    // (a load's bytes moved by the instruction: where they end up in memory)
+    const fl = ml?.flow;
+    if (fl && (fl.active || fl.src)) fl.after(m, cpu, pc, x0, y0, s0);
     if (ml?.calling) ml.returned(m, op);
     // (what ran: in RAM by its address, in a cartridge's ROM that the listing has by its bank address)
     if (this.cover) { if (k0 <= 1) this.cover[pc] = 0x100 | op; else if ((k0 === ROML || k0 === ROMH) && where === 'own') this.cover[at] = 0x100 | op; }
@@ -592,6 +597,7 @@ export class AsmC64 {
     else if (op === 0x40) { this.ints.delete(cpu.s); r.returned(cpu.s, m.cycles); }
     if (m.irqDue() && !(op === 0x40 ? cpu.i : iWas)) {
       const source = this.irqSource(), asked = m.irqSince, s = cpu.s, t = m.cycles;
+      if (fl?.active) fl.interrupted(s);
       this.pushed(s, 3); this.ints.add(s); m.advance(this.waitForVic(() => m.takeIrq()));
       // (an NMI that came in the sequence's first cycles took it over: it went to the NMI's routine)
       const nmi = m.hijacked;
@@ -603,11 +609,14 @@ export class AsmC64 {
     }
     if (m.nmiDue()) {
       const asked = m.nmiSince, s = cpu.s, t = m.cycles;
+      if (fl?.active) fl.interrupted(s);
       this.pushed(s, 3); this.ints.add(s); m.advance(this.waitForVic(() => m.takeNmi()));
       this.trace?.mark(2);
       this.profile.add(this.here(), m.cycles - t, this.whereAt(cpu.pc), false);
       r.taken('nmi', 'cia2', this.here(), s, m.cycles, asked, null);
     }
+    // (a stop on the KERNAL's LOAD as it is called: met before its first instruction runs)
+    if (ml?.callStops && cpu.pc === 0xffd5 && m.map[0xff] === 3) ml.callDue(m);
     this.tick();
     return true;
   }

@@ -4956,6 +4956,34 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     sekundäradressen, adressen den laddar till (X/Y vid sekundäradress 0, annars vid meddelandet LOADING, `$F5D2`:
     `$AE/$AF` från en station, `$C1/$C2` från bandet), slutet (X/Y vid returen) och felet (A med carry). Debuggern
     namnger disken och bandet med filernas namn (`MediaLog.name`), också de som sätts i under körningen.
+  - **Stopp vid laddningar** (2026-12-04, användarens önskan: högerklick på tidslinjen för att stanna när en fil eller
+    en sektor läses eller en LOAD börjar): ett högerklick på tidslinjen ger en meny med de stopp som passar platsen
+    (`loadStopChoices`): *At the next KERNAL LOAD* alltid; vid en LOAD eller VERIFY *At the next KERNAL LOAD of "NAMN"*
+    och *When the KERNAL's LOAD of "NAMN" returns*; vid en sektor av en fil *When the drive reads "NAMN"* (ett block av
+    den efter två sekunder utan) och *When the drive has read all of "NAMN"*, och *When the drive reads track T, sector
+    S*; vid en sträcka av bandet *When the tape plays "FIL"* och *At the end of "FIL" on the tape*. Ett val sätter
+    stoppet eller tar bort det (bocken visar vilka som är satta). Stoppen gäller hela C64:an i re-assemblerns debugger,
+    står i sidopanelens *Stops on loads* med en knapp var som tar bort dem (*Take all away* när de är flera) och finns
+    kvar till nästa *Debug* så länge fönstret är öppet (de sparas inte i projektet). Kärnans `MediaLog` har dem
+    (`setStops`): ett stopp på anropet möts när CPU:n står på `$FFD5` med KERNAL:s ROM inkopplad innan dess första
+    instruktion körts, de andra efter instruktionen som mötte dem; körningen stannar där och debuggern säger vad det var
+    (*Stopped: the drive reads "PART2", block 1 of 3 (track 1, sector 10)*). Bandets *plays* möts en gång per fil, inte
+    igen när KERNAL stannat motorn mellan huvudet och data.
+  - **Var laddningen hamnade** (2026-12-04, samma önskan: för snabbladdare följa vad C64-koden skriver efter att ha läst
+    `$DD00`): kärnans `LoadFlow` (`c64/load-flow.ts`, `MediaLog.flow`) följer byten en laddning för med sig genom
+    CPU:n. Det CPU:n läser av seriebussen (`$DD00`, CIA 2:s port A, medan en station pratar på den: dess motor går
+    eller den ändrat sina linjer den senaste tiondels sekunden) eller hör från bandet (CIA 1:s avbrottsregister och
+    timrar med motorn på) märks; märket följer med när byten laddas, skiftas, slås ihop, slås upp i en tabell (ett
+    märkt index märker det som läses) och lagras, genom A, X, Y, carry, stacken och minnet (Sindris nya
+    `C64.onCiaRead` säger när en CIA läses; `AsmC64.step` ger varje instruktion med registren före den). En lagring av
+    ett märkt byte i RAM från `$0200` är en skrivning av laddningen; skrivningar intill varandra blir ett område med
+    sin första och sista tid, källan och filen som laddades då (KERNAL:s LOAD som pågår, annars filen vars sektor
+    stationen läste sist eller bandets fil). Grenar följs inte: KERNAL:s bandladdare väljer varje bit med en gren, så
+    dess byten märks inte (dess LOAD har ändå sina adresser). Följandet börjar vid första läsningen och slutar två
+    sekunder efter den sista (högst tio medan märkta byten fortfarande lagras, som en uppackare gör direkt efteråt);
+    då tas alla märken bort. Tidslinjen får banan *Memory* med områdena om 16 byte eller fler i filens färg, märkta
+    med adresserna där de får plats; pekaren säger t.ex. *Memory: $c000–$c260 (609 bytes) from "PART2" off the drive*,
+    och ett klick visar adressen i listningen, eller i *Memory* när listningen inte har den.
   - **Hastigheten** (2026-12-03, användarens önskan: långsammare än en C64, C64:ans sanna hastighet och turbo): valet
     *Speed* i skärmens huvud (`C64_SPEEDS`: 1 %, 5 %, 10 %, 25 %, 50 %, 100 %, 200 % och *Turbo*; 100 % från början,
     sparat med skärmens inställningar som `speed`, gemensamt för Assemblern och re-assemblerns debugger, 13.2c) säger

@@ -2287,6 +2287,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   const dbgAddr = (a: Addr) => (A.spaces && a >= 0 && a < A.owner.length && A.owner[a] >= 0 ? bankText(a) : `$${h4(a)}`);
   const reasmDbg = useReasmDebug({
     A, project, labels: dbgLabels, addrText: dbgAddr, namesIn: dbgNamesIn, nameOf: a => linkName(R, A, a).name, breakpoints: breakpointSet, onBreakpoint: toggleLiveBreakpoint, breakConds: project.breakConds ?? NO_CONDS, names: scriptsNames, onBreakCond: openBreakCond, watches: project.watches ?? NO_WATCHES, accessStops: project.accessStops ?? NO_STOPS, onAccessStop: switchAccessStop, valueOf: t => initValue(t, scriptsNames), disk: disk?.bytes ?? null, toast,
+    onMenu: (x, y, items) => setMenu({ x, y, items }),
+    onMemory: a => { setMemGo({ addr: a, n: Date.now() }); setUi({ tab: 'mem' }); },
     // (the tape in the datasette, a .tap: a T64 has no pulses)
     tapeNow: tape && !tape.img.t64 ? tape.bytes : null,
     // the disk a run of the whole C64 starts with in drive 8: the one the program was loaded from when it is mounted (a

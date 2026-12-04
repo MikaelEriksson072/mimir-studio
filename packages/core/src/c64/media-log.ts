@@ -10,6 +10,7 @@
 import { decodeGcr, syncEnds, type C64, type Datasette, type Disk } from '@mimir/sindri';
 import { petsciiName, sectorOwners, type SectorOwner } from './d64';
 import { readTape, tapeFileName } from './tap';
+import { LoadFlow, type MediaMem } from './load-flow';
 
 /** the C64's cycles in a slice of the log: a PAL frame (312 lines of 63 cycles) */
 export const MEDIA_SLICE = 312 * 63;
@@ -89,7 +90,70 @@ export interface MediaTimeline {
   calls: readonly MediaCall[];
   changes: readonly MediaChange[];
   tapeSpans: readonly MediaTapeSpan[];
+  /** the memory the run wrote with the bytes loads brought (LoadFlow) */
+  mems: readonly MediaMem[];
 }
+
+/**
+ * What a run can stop on in the log of loads (the debugger's stops on loads): the KERNAL's LOAD (or VERIFY) of a file
+ * by its name (null: of any), as the program calls it (the CPU at $FFD5, the KERNAL's code not run yet) or as it
+ * returns; the drive reading a file of its disk (`start`: a block of it, after none was read for two seconds; `end`:
+ * the last of its blocks not read yet in that time); the drive reading a sector's data block; the tape playing a file
+ * of its (its first pulses, or its last).
+ */
+export type LoadStop =
+  | { kind: 'call'; name: string | null; at: 'call' | 'return' }
+  | { kind: 'file'; name: string; at: 'start' | 'end' }
+  | { kind: 'sector'; track: number; sector: number }
+  | { kind: 'tape'; file: string; at: 'start' | 'end' };
+
+/** two stops on loads are the same */
+export function sameLoadStop(a: LoadStop, b: LoadStop): boolean {
+  if (a.kind !== b.kind) return false;
+  switch (a.kind) {
+    case 'call': { const o = b as typeof a; return o.name === a.name && o.at === a.at; }
+    case 'file': { const o = b as typeof a; return o.name === a.name && o.at === a.at; }
+    case 'sector': { const o = b as typeof a; return o.track === a.track && o.sector === a.sector; }
+    case 'tape': { const o = b as typeof a; return o.file === a.file && o.at === a.at; }
+  }
+}
+
+/** a stop on loads in words, after "Stop": "at the next KERNAL LOAD of "PART2"", "when the drive reads "PART2"" */
+export function loadStopText(s: LoadStop): string {
+  switch (s.kind) {
+    case 'call': return s.at === 'call' ? `at the next KERNAL LOAD${s.name != null ? ` of "${s.name}"` : ''}` : `when ${s.name != null ? `the KERNAL's LOAD of "${s.name}"` : 'a KERNAL LOAD'} returns`;
+    case 'file': return s.at === 'start' ? `when the drive reads "${s.name}"` : `when the drive has read all of "${s.name}"`;
+    case 'sector': return `when the drive reads track ${s.track}, sector ${s.sector}`;
+    case 'tape': return s.at === 'start' ? `when the tape plays "${s.file}"` : `at the end of "${s.file}" on the tape`;
+  }
+}
+
+/** The stops on loads that fit what is at a place of the timeline: always the next KERNAL LOAD; a LOAD's, its next
+ *  call and its return; a sector's, its file's start and end and the sector itself; a stretch of tape's, its file's
+ *  start and end. */
+export function loadStopChoices(at: { call?: MediaCall | null; sector?: MediaSector | null; tape?: MediaTapeSpan | null }): LoadStop[] {
+  const out: LoadStop[] = [{ kind: 'call', name: null, at: 'call' }];
+  const c = at.call;
+  if (c && (c.kind === 'load' || c.kind === 'verify')) out.push({ kind: 'call', name: c.name, at: 'call' }, { kind: 'call', name: c.name, at: 'return' });
+  const s = at.sector;
+  if (s?.owner?.kind === 'file') out.push({ kind: 'file', name: s.owner.name, at: 'start' }, { kind: 'file', name: s.owner.name, at: 'end' });
+  if (s) out.push({ kind: 'sector', track: s.track, sector: s.sector });
+  const t = at.tape;
+  if (t?.file) out.push({ kind: 'tape', file: t.file, at: 'start' }, { kind: 'tape', file: t.file, at: 'end' });
+  return out;
+}
+
+/** a sector read in words: "PART2", block 2 of 3 (track 1, sector 10) */
+function sectorWords(s: MediaSector): string {
+  const o = s.owner, ts = `track ${s.track}, sector ${s.sector}`;
+  if (!o) return ts;
+  if (o.kind === 'file') return `"${o.name}", block ${o.block} of ${o.blocks} (${ts})`;
+  if (o.kind === 'chain') return `${ts} (a chain no file lists from ${o.name}, block ${o.block} of ${o.blocks})`;
+  return `${ts} (${o.kind === 'bam' ? 'the BAM' : `the directory, block ${o.block} of ${o.blocks}`})`;
+}
+
+/** the C64's cycles in a second (PAL) */
+const SECOND = 985_248;
 
 /** where the data blocks of a track are: each one's first bit (after its SYNC), and the track and the sector of the
  *  header before it */
@@ -175,7 +239,7 @@ export class MediaLog {
   private readonly changes: MediaChange[] = [];
   private readonly spans: MediaTapeSpan[] = [];
   /** (each tape stretch's datasette and part of the tape, to go on with it) */
-  private readonly spanKeys: { d: Datasette; part: number }[] = [];
+  private readonly spanKeys: { d: Datasette; part: number; ended: boolean }[] = [];
   private hadDrive = false;
   private hadTape = false;
   /** the drive and the datasette watched, and their counts at the last look */
@@ -199,7 +263,42 @@ export class MediaLog {
   private readonly tapes = new WeakMap<Datasette, Uint8Array>();
   private readonly names = new WeakMap<Uint8Array, string>();
 
-  constructor(c0: number) { this.c0 = c0; }
+  /** the stops on loads the run is to stop on (setStops), and what the first one met says (null: none met) */
+  private stopList: readonly LoadStop[] = [];
+  hit: string | null = null;
+  /** a stop on the KERNAL's LOAD as it is called: AsmC64 looks at each instruction the CPU is about to run (callDue) */
+  callStops = false;
+  /** each file of a disk read lately: the blocks of it read, and when the last was */
+  private readonly fileRuns = new Map<string, { blocks: Set<number>; last: number; done: boolean }>();
+
+  /** where the bytes of loads end up in memory (AsmC64 tells it each instruction while it follows them) */
+  readonly flow: LoadFlow;
+
+  constructor(c0: number) { this.c0 = c0; this.flow = new LoadFlow(c0, s => this.fileNow(s)); }
+
+  /** the file being loaded now from the drive or the tape: the KERNAL's LOAD going on, else the file of the sector the
+   *  drive read last (in the last two seconds), or of the stretch of tape heard last (in the last second) */
+  private fileNow(source: 'disk' | 'tape'): string | null {
+    for (let i = this.open.length - 1; i >= 0; i--) { const c = this.open[i].c; if (c.kind === 'load' || c.kind === 'verify') return c.name; }
+    if (source === 'disk') {
+      const s = this.sectors[this.sectors.length - 1];
+      return s && this.now - s.to < 2 * SECOND && s.owner?.kind === 'file' ? s.owner.name : null;
+    }
+    const t = this.spans[this.spans.length - 1];
+    return t && this.now - t.to < SECOND ? t.file : null;
+  }
+
+  /** The stops on loads the run stops on from now (a debugger's). */
+  setStops(stops: readonly LoadStop[]): void {
+    this.stopList = stops;
+    this.callStops = stops.some(s => s.kind === 'call' && s.at === 'call');
+  }
+  /** the run has stops on loads */
+  get stopping(): boolean { return this.stopList.length > 0; }
+  /** What stopped the run, in words, taken (null: no stop on loads was met). */
+  takeHit(): string | null { const h = this.hit; this.hit = null; return h; }
+  /** a stop was met: the first one met says why */
+  private met(text: string): void { if (this.hit == null) this.hit = text; }
 
   /** The name a disk or tape image goes by in the log (the debugger's: its file's). */
   name(image: Uint8Array | null, name: string | null): void { if (image && name) this.names.set(image, name); }
@@ -221,6 +320,7 @@ export class MediaLog {
   sample(m: C64): void {
     const t = m.cycles - this.c0;
     if (t < 0) return;
+    this.flow.sample(m);
     const i = Math.floor(t / MEDIA_SLICE);
     if (i >= this.n) this.grow(i + 1);
     this.now = t;
@@ -278,10 +378,31 @@ export class MediaLog {
           owner: image ? sectorOwners(image).get(track * 256 + sector) ?? null : null, disk: image ? this.names.get(image) ?? null : null,
         };
         this.sectors.push(p.rec);
+        this.sectorRead(p.rec);
       }
       return;
     }
     this.pass = { t, k, n: 1, first: now, last: now, disk: d.disk, rec: null };
+  }
+
+  /** a sector the drive reads: a file's run of blocks goes on (or a new one starts), and the stops on it are met */
+  private sectorRead(s: MediaSector): void {
+    const o = s.owner;
+    let started = false, ended = false;
+    if (o?.kind === 'file') {
+      const key = `${s.disk ?? ''}\u0000${o.name}`;
+      let r = this.fileRuns.get(key);
+      if (!r || s.at - r.last > 2 * SECOND) { r = { blocks: new Set(), last: s.at, done: false }; this.fileRuns.set(key, r); started = true; }
+      r.blocks.add(o.block); r.last = s.to;
+      if (!r.done && r.blocks.size >= o.blocks) { r.done = true; ended = true; }
+    }
+    for (const st of this.stopList) {
+      if (st.kind === 'sector' && st.track === s.track && st.sector === s.sector) this.met(`the drive reads ${sectorWords(s)}`);
+      else if (st.kind === 'file' && o?.kind === 'file' && o.name === st.name && (st.at === 'start' ? started : ended)) {
+        this.met(st.at === 'start' ? `the drive reads ${sectorWords(s)}`
+          : `the drive has read all ${o.blocks} block${o.blocks === 1 ? '' : 's'} of "${o.name}" (the last: track ${s.track}, sector ${s.sector}); the C64 may still be being sent it`);
+      }
+    }
   }
 
   /** a drive cycle as the C64's cycles since the run started */
@@ -293,13 +414,38 @@ export class MediaLog {
     // (the pulse heard last)
     const pos = Math.max(0, tp.pos - 1), part = tm ? tapePartAt(tm, pos) : -1;
     const last = this.spans.length - 1, key = this.spanKeys[last];
+    const file = tm && part >= 0 ? tm.name[part] : null;
     if (key && key.d === tp && key.part === part && t - this.spans[last].to < 2 * MEDIA_SLICE) {
       this.spans[last].to = t; this.spans[last].upto = tp.pos;
+      if (file != null && !key.ended && tp.pos >= tm!.to[part]) { key.ended = true; this.tapeMet(file, 'end'); }
       return;
     }
     if (this.spans.length >= MAX_RECORDS) return;
-    this.spans.push({ at: t, to: t, from: pos, upto: tp.pos, file: tm && part >= 0 ? tm.name[part] : null, ...(tm && part >= 0 && tm.unknown[part] ? { unknown: true } : {}), tape: tap ? this.names.get(tap) ?? null : null });
-    this.spanKeys.push({ d: tp, part });
+    this.spans.push({ at: t, to: t, from: pos, upto: tp.pos, file, ...(tm && part >= 0 && tm.unknown[part] ? { unknown: true } : {}), tape: tap ? this.names.get(tap) ?? null : null });
+    // (the same part played on after the motor stopped a while, as the KERNAL does after a header: the file has not started again)
+    const same = key && key.d === tp && key.part === part && pos >= this.spans[last].from ? key : null;
+    this.spanKeys.push({ d: tp, part, ended: same?.ended ?? false });
+    if (file != null && !same) this.tapeMet(file, 'start');
+  }
+
+  /** the tape plays a file of its, or has played it to its end: the stops on it are met */
+  private tapeMet(file: string, at: 'start' | 'end'): void {
+    if (this.stopList.some(s => s.kind === 'tape' && s.file === file && s.at === at)) this.met(at === 'start' ? `the tape plays "${file}"` : `the tape has played "${file}" to its end`);
+  }
+
+  /** the name SETNAM gave the KERNAL ($B7 long at $BB/$BC), as text */
+  private nameNow(m: C64): string {
+    const len = m.peek(0xb7), p = m.peek(0xbb) | (m.peek(0xbc) << 8), raw = new Uint8Array(Math.min(len, 64));
+    for (let i = 0; i < raw.length; i++) raw[i] = m.peek((p + i) & 0xffff);
+    return petsciiName(raw);
+  }
+
+  /** The CPU is about to run the KERNAL's LOAD at $FFD5 (after the JSR to it): a stop on that call is met (the stop
+   *  stands before the KERNAL's code runs). */
+  callDue(m: C64): void {
+    const name = this.nameNow(m);
+    if (!this.stopList.some(s => s.kind === 'call' && s.at === 'call' && (s.name == null || s.name === name))) return;
+    this.met(`the program calls the KERNAL's ${m.cpu.a ? 'VERIFY' : 'LOAD'} of "${name}" (device ${m.peek(0xba)}, secondary address ${m.peek(0xb9)})`);
   }
 
   /**
@@ -324,9 +470,7 @@ export class MediaLog {
       if (c) { c.to = at; this.opened.delete(cpu.a); }
       return;
     }
-    const len = m.peek(0xb7), p = m.peek(0xbb) | (m.peek(0xbc) << 8), raw = new Uint8Array(Math.min(len, 64));
-    for (let i = 0; i < raw.length; i++) raw[i] = m.peek((p + i) & 0xffff);
-    const name = petsciiName(raw), device = m.peek(0xba), secondary = m.peek(0xb9);
+    const name = this.nameNow(m), device = m.peek(0xba), secondary = m.peek(0xb9);
     if (pc === 0xffc0) {
       const file = m.peek(0xb8), c: MediaCall = { kind: 'open', at, to: null, name, device, secondary, file, start: null, end: null, error: null };
       if (this.calls.length < MAX_RECORDS) this.calls.push(c);
@@ -355,7 +499,13 @@ export class MediaLog {
     } else if (cpu.s > o.s + 2) {
       this.open.pop();
       o.c.to = at; o.c.gone = true;
-    }
+    } else return;
+    const c = o.c;
+    if (c.kind === 'save' || !this.stopList.some(s => s.kind === 'call' && s.at === 'return' && (s.name == null || s.name === c.name))) return;
+    const what = `the KERNAL's ${c.kind === 'verify' ? 'VERIFY' : 'LOAD'} of "${c.name}"`;
+    this.met(c.gone ? `${what} never returned: the program's own code took the stack back past it`
+      : c.error != null ? `${what} returned with error ${c.error}`
+        : `${what} returned: ${c.start != null ? `$${hex4(c.start)}–` : 'up to '}$${hex4((c.end! - 1) & 0xffff)} loaded`);
   }
 
   /** The log so far, for the timeline, up to the C64's cycle `at` (the machine's now; the arrays are the log's own:
@@ -369,7 +519,7 @@ export class MediaLog {
       dState: this.dState.subarray(0, n), dLo: this.dLo.subarray(0, n), dHi: this.dHi.subarray(0, n),
       dRead: this.dRead.subarray(0, n), dWrite: this.dWrite.subarray(0, n), dBus: this.dBus.subarray(0, n),
       tState: this.tState.subarray(0, n), tEdges: this.tEdges.subarray(0, n), tPos: this.tPos.subarray(0, n), tLen: this.tLen.subarray(0, n),
-      sectors: this.sectors, calls: this.calls, changes: this.changes, tapeSpans: this.spans,
+      sectors: this.sectors, calls: this.calls, changes: this.changes, tapeSpans: this.spans, mems: this.flow.memsNow(),
     };
   }
 
@@ -385,6 +535,8 @@ export class MediaLog {
     this.n = n;
   }
 }
+
+const hex4 = (v: number) => v.toString(16).padStart(4, '0');
 
 /** a count into a slice, kept at the most a Uint16 holds */
 function add(a: Uint16Array, i: number, v: number): void { if (v > 0) a[i] = Math.min(0xffff, a[i] + v); }

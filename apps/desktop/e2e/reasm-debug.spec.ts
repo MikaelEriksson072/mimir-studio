@@ -1239,6 +1239,37 @@ test('several disks mounted: the one put in while the whole C64 is debugged goes
     await loadsOn.click();
     await expect(loads).toBeVisible();
     await shot(page, 'reasm-disk-change');
+    // a right-click where the drive read PART2 (found by the pointer's words, from the right): stops on loads there
+    let x = box.x + box.width - 4;
+    for (; x > box.x + 42; x -= 2) {
+      await page.mouse.move(x, box.y + 30);
+      if (/reading "PART2"/.test((await tag.textContent({ timeout: 500 }).catch(() => '')) ?? '')) break;
+    }
+    expect(x).toBeGreaterThan(box.x + 42);
+    await page.mouse.click(x, box.y + 30, { button: 'right' });
+    const fileStop = page.getByRole('menuitemcheckbox', { name: 'When the drive reads "PART2"' });
+    await expect(fileStop).toHaveAttribute('aria-checked', 'false');
+    await expect(page.getByRole('menuitemcheckbox', { name: /^When the drive reads track \d+, sector \d+$/ })).toBeVisible();
+    await fileStop.click();
+    await expect(toast(page, 'The run stops when the drive reads "PART2"')).toBeVisible();
+    await page.mouse.click(x, box.y + 30, { button: 'right' });
+    await expect(page.getByRole('menuitemcheckbox', { name: 'When the drive reads "PART2"' })).toHaveAttribute('aria-checked', 'true');
+    await page.getByRole('menuitemcheckbox', { name: 'At the next KERNAL LOAD of "PART2"' }).click();
+    await expect(toast(page, 'The run stops at the next KERNAL LOAD of "PART2"')).toBeVisible();
+    // where PART2's bytes went: the Memory lane under the drive's (found by the pointer's words), and a click on it
+    // shows $c000 in Memory (BOOT's listing does not have it)
+    await expect(loads).toHaveAttribute('aria-label', /; \d+ bytes of memory written with what they brought$/);
+    const memY = box.y + 13 + 34 + 6;
+    let mx = box.x + box.width - 4;
+    for (; mx > box.x + 42; mx -= 2) {
+      await page.mouse.move(mx, memY);
+      const tx = (await tag.textContent({ timeout: 500 }).catch(() => '')) ?? '';
+      if (/Memory: \$c000–\$c260 \(609 bytes\) from "PART2" off the drive/.test(tx)) break;
+    }
+    expect(mx).toBeGreaterThan(box.x + 42);
+    await page.mouse.click(mx, memY);
+    await expect(page.getByRole('tab', { name: 'Memory' })).toHaveAttribute('aria-selected', 'true');
+    await page.getByRole('tab', { name: 'Listing' }).click();
     await bar.getByRole('button', { name: 'Stop' }).click();
     await expect(panel).toBeHidden();
   });
@@ -1248,6 +1279,25 @@ test('several disks mounted: the one put in while the whole C64 is debugged goes
     await expect(toast(page, /^Drive 8: disk 1 of 2, the one the program was loaded from, turn-disk-a\.d64/)).toBeVisible({ timeout: 30_000 });
     await expect(bar).toContainText('the disk in drive 8');
     await expect(explorer.getByRole('button', { name: 'Disk 1: turn-disk-a.d64' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  await test.step('the stops on loads, kept for this run: BOOT calling LOAD of PART2 stops it, and the drive reading PART2 off side B', async () => {
+    await page.getByRole('button', { name: /^Continue/ }).click();
+    await expect.poll(asks, { timeout: 30_000 }).toBe(1);
+    await press('Space');
+    await expect(toast(page, `Stopped: the program calls the KERNAL's LOAD of "PART2" (device 8, secondary address 1)`)).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('button', { name: /^Continue/ })).toBeVisible();
+    const list = panel.getByRole('table', { name: 'Stops on loads' });
+    await expect(list.getByRole('row')).toHaveCount(2);
+    await list.getByRole('button', { name: 'Remove the stop at the next KERNAL LOAD of "PART2"' }).click();
+    await expect(list.getByRole('row')).toHaveCount(1);
+    // (side A has no PART2: the LOAD fails and BOOT asks again; side B in, and a key)
+    await page.getByRole('button', { name: /^Continue/ }).click();
+    await expect.poll(asks, { timeout: 30_000 }).toBe(2);
+    await screen.getByRole('group', { name: 'Disks mounted' }).getByRole('button', { name: 'Disk 2: turn-disk-b.d64' }).click();
+    await page.waitForTimeout(1000);
+    await press('Space');
+    await expect(toast(page, /^Stopped: the drive reads "PART2", block 1 of \d+ \(track \d+, sector \d+\)$/)).toBeVisible({ timeout: 30_000 });
     await bar.getByRole('button', { name: 'Stop' }).click();
     await expect(panel).toBeHidden();
   });

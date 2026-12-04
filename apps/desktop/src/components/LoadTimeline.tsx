@@ -3,18 +3,20 @@
  * them: the KERNAL's LOAD, SAVE, VERIFY and OPEN calls (each from its call to its return, named); drive 8 (its motor
  * and LED, the track its head is on, the sectors whose data block its CPU read, coloured by the file they are of, the
  * bytes read and written, its talk on the serial bus); the datasette (its motor, the pulses the C64 heard, the
- * stretches of tape by the file of the tape they are in, where the tape stands). Disks and tapes put in or taken out
+ * stretches of tape by the file of the tape they are in, where the tape stands); the memory the run wrote with the
+ * bytes they brought (core's LoadFlow: a fast loader's too), by the file. Disks and tapes put in or taken out
  * are lines across. The whole run shows; the wheel zooms at the pointer (the right edge goes on with the run while it
  * is there), a drag moves it, a double click shows the whole run again. The pointer says what happened at its time;
- * a click on a LOAD shows where it loaded to in the code. */
+ * a click on a LOAD or on memory a load wrote shows that address; a right-click offers stops on the loads there
+ * (onMenu). */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { h4, MEDIA_SLICE, mediaSeconds, type MediaCall, type MediaSector, type MediaTapeSpan, type MediaTimeline } from '@mimir/core';
+import { h4, MEDIA_SLICE, mediaSeconds, type MediaCall, type MediaMem, type MediaSector, type MediaTapeSpan, type MediaTimeline } from '@mimir/core';
 import { cx } from '../lib/util';
 
 /** the C64's cycles in a second (PAL) */
 const SECOND = 985_248;
 /** the label column at the left, and the lanes' heights (CSS pixels) */
-const LEFT = 42, CALLS_H = 13, DISK_H = 34, TAPE_H = 22, AXIS_H = 13;
+const LEFT = 42, CALLS_H = 13, DISK_H = 34, TAPE_H = 22, MEM_H = 13, AXIS_H = 13;
 /** the narrowest time across: four frames */
 const MIN_SPAN = 4 * MEDIA_SLICE;
 
@@ -36,10 +38,22 @@ function fileColour(s: MediaSector): string {
 }
 function tapeColour(s: MediaTapeSpan): string {
   if (!s.file) return s.unknown ? 'rgba(200, 200, 210, 0.45)' : 'rgba(255, 255, 255, 0.12)';
+  return tapeFileColour(s.file);
+}
+function tapeFileColour(file: string): string {
   let h = 7;
-  for (const ch of s.file) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  for (const ch of file) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return `hsl(${h % 360} 62% 62%)`;
 }
+/** memory a load wrote: the colour of the file it came from, on the disk or the tape */
+function memColour(s: MediaMem): string {
+  if (!s.file) return 'rgba(220, 220, 230, 0.55)';
+  return s.source === 'tape' ? tapeFileColour(s.file) : fileColour({ owner: { kind: 'file', name: s.file, block: 1, blocks: 1 } } as MediaSector);
+}
+
+/** memory a load wrote in words: $2000–$2BB7 (3000 bytes) from "BIG" off the drive */
+export const memText = (s: MediaMem): string =>
+  `$${h4(s.from)}–$${h4((s.upto - 1) & 0xffff)} (${s.upto - s.from} bytes${s.writes > s.upto - s.from ? `, ${s.writes} writes` : ''})${s.file ? ` from "${s.file}"` : ''} ${s.source === 'tape' ? 'off the tape' : 'off the drive'}`;
 
 /** seconds in words: 12.48 s, 1:05.2 */
 export const secondsText = (cycles: number, digits = 2): string => {
@@ -97,22 +111,33 @@ function useWidth(el: HTMLElement | null): { w: number; dpr: number } {
  *  the whole run (null) */
 type Zoom = { span: number; end: number | null } | null;
 
-export function LoadTimeline({ t, onAddr = null }: { t: MediaTimeline; onAddr?: ((a: number) => void) | null }) {
+/** what is at a time of the timeline, for its stops (core's loadStopChoices): the KERNAL's LOAD or VERIFY then, the
+ *  sector the drive read then, the stretch of tape heard then */
+export interface LoadPlace { call?: MediaCall; sector?: MediaSector; tape?: MediaTapeSpan }
+
+export function LoadTimeline({ t, onAddr = null, onMenu = null }: {
+  t: MediaTimeline; onAddr?: ((a: number) => void) | null;
+  /** a right-click: at the screen's `x`, `y`, what is there (nothing found: an empty place) */
+  onMenu?: ((x: number, y: number, at: LoadPlace) => void) | null;
+}) {
   const [box, setBox] = useState<HTMLDivElement | null>(null);
   const { w, dpr } = useWidth(box);
   const cv = useRef<HTMLCanvasElement>(null);
   const [zoom, setZoom] = useState<Zoom>(null);
   const [hover, setHover] = useState<number | null>(null);
   const drag = useRef<{ x: number; end: number; moved: boolean } | null>(null);
-  const hasCalls = t.calls.length > 0;
+  const hasCalls = t.calls.length > 0, hasMems = t.mems.length > 0;
+  /** the pointer's height in the timeline (which lane a click is in) */
+  const pointerY = useRef(0);
   const lanes = useMemo(() => {
-    const out: { kind: 'calls' | 'disk' | 'tape'; y: number; h: number }[] = [];
+    const out: { kind: 'calls' | 'disk' | 'tape' | 'mem'; y: number; h: number }[] = [];
     let y = 0;
     if (hasCalls) { out.push({ kind: 'calls', y, h: CALLS_H }); y += CALLS_H; }
     if (t.drive) { out.push({ kind: 'disk', y, h: DISK_H }); y += DISK_H; }
     if (t.tape) { out.push({ kind: 'tape', y, h: TAPE_H }); y += TAPE_H; }
+    if (hasMems) { out.push({ kind: 'mem', y, h: MEM_H }); y += MEM_H; }
     return out;
-  }, [hasCalls, t.drive, t.tape]);
+  }, [hasCalls, t.drive, t.tape, hasMems]);
   const height = lanes.reduce((a, l) => a + l.h, 0) + AXIS_H;
   const plotW = Math.max(1, w - LEFT);
 
@@ -154,7 +179,7 @@ export function LoadTimeline({ t, onAddr = null }: { t: MediaTimeline; onAddr?: 
     for (const l of lanes) {
       g.fillStyle = COL.faint; g.fillRect(LEFT, l.y + l.h - 1, plotW, 1);
       g.fillStyle = COL.text;
-      g.fillText(l.kind === 'calls' ? 'KERNAL' : l.kind === 'disk' ? 'Disk 8' : 'Tape', 3, l.y + l.h / 2);
+      g.fillText(l.kind === 'calls' ? 'KERNAL' : l.kind === 'disk' ? 'Disk 8' : l.kind === 'tape' ? 'Tape' : 'Memory', 3, l.y + l.h / 2);
     }
     for (const l of lanes) {
       if (l.kind === 'disk') {
@@ -212,6 +237,19 @@ export function LoadTimeline({ t, onAddr = null }: { t: MediaTimeline; onAddr?: 
         for (let i = firstFrom(t.tapeSpans, from); i < t.tapeSpans.length && t.tapeSpans[i].at <= end; i++) {
           const s = t.tapeSpans[i], x0 = xOf(s.at), x1 = xOf(s.to + t.slice);
           g.fillStyle = tapeColour(s); g.fillRect(x0, stripY, Math.max(2, x1 - x0), 4);
+        }
+      } else if (l.kind === 'mem') {
+        // the memory written with a load's bytes, from its first write to its last, in the file's colour, named by
+        // its addresses where there is room
+        for (const s of t.mems) {
+          if (s.to < from || s.at > end) continue;
+          const x0 = Math.max(LEFT, xOf(s.at)), x1 = Math.min(w, Math.max(xOf(s.to), xOf(s.at) + 2));
+          g.fillStyle = memColour(s);
+          g.fillRect(x0, l.y + 2, x1 - x0, l.h - 4);
+          // (the whole range where it fits, else where it starts)
+          const whole = `$${h4(s.from)}–$${h4((s.upto - 1) & 0xffff)}`, short = `$${h4(s.from)}`;
+          const label = g.measureText(whole).width + 6 <= x1 - x0 ? whole : g.measureText(short).width + 6 <= x1 - x0 ? short : null;
+          if (label) { g.fillStyle = '#16141c'; g.fillText(label, x0 + 3, l.y + l.h / 2 + 0.5); }
         }
       } else {
         for (const c of t.calls) {
@@ -285,10 +323,18 @@ export function LoadTimeline({ t, onAddr = null }: { t: MediaTimeline; onAddr?: 
   const at = hover != null ? tOf(hover) : null;
   const tag = at != null ? hoverParts(t, at, span / plotW) : null;
   const callAt = at != null ? t.calls.find(c => c.kind !== 'open' && c.start != null && c.at <= at && (c.to ?? t.now) >= at) ?? null : null;
+  // (the memory lane: memory a load wrote then, the nearest within a few pixels)
+  const memLane = lanes.find(l => l.kind === 'mem');
+  const memAt = (y: number) => {
+    if (at == null || !memLane || y < memLane.y || y >= memLane.y + memLane.h) return null;
+    const near = (3 * span) / plotW;
+    return t.mems.find(s => s.at <= at + near && s.to >= at - near) ?? null;
+  };
+  const clickAt = (y: number): number | null => memAt(y)?.from ?? callAt?.start ?? null;
   const label = summary(t);
   return (
-    <div className={cx('c64s-loads', callAt && onAddr && 'on-call', drag.current?.moved && 'dragging')} ref={setBox} role="group" aria-label={label} style={{ height }}
-      title="The disk drive's and the datasette's work since the run started: KERNAL, its LOAD, SAVE and OPEN calls; Disk 8, the motor (blue), the LED (red), the track the head is on (yellow), the sectors read in their file's colour, the bytes read (green) and the bus's talk (cyan); Tape, the motor, the pulses heard, the stretches of tape in their file's colour, where the tape stands. The wheel zooms, a drag moves, a double click shows the whole run; a click on a LOAD shows where it loaded to"
+    <div className={cx('c64s-loads', onAddr && clickAt(pointerY.current) != null && 'on-call', drag.current?.moved && 'dragging')} ref={setBox} role="group" aria-label={label} style={{ height }}
+      title="The disk drive's and the datasette's work since the run started: KERNAL, its LOAD, SAVE and OPEN calls; Disk 8, the motor (blue), the LED (red), the track the head is on (yellow), the sectors read in their file's colour, the bytes read (green) and the bus's talk (cyan); Tape, the motor, the pulses heard, the stretches of tape in their file's colour, where the tape stands; Memory, where the bytes the drive or the tape brought were stored, in the file's colour. The wheel zooms, a drag moves, a double click shows the whole run; a click on a LOAD or on Memory shows that address; a right-click stops the run on a load"
       onPointerDown={e => { if (e.button !== 0) return; drag.current = { x: e.clientX, end, moved: false }; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); }}
       onPointerMove={e => {
         const r = e.currentTarget.getBoundingClientRect(), x = e.clientX - r.left, d = drag.current;
@@ -297,15 +343,23 @@ export function LoadTimeline({ t, onAddr = null }: { t: MediaTimeline; onAddr?: 
           const e2 = Math.max(span, Math.min(Math.max(t.now, span), d.end - ((e.clientX - d.x) / plotW) * span));
           setZoom({ span, end: e2 >= t.now ? null : e2 });
         }
+        pointerY.current = e.clientY - r.top;
         setHover(x >= LEFT ? x : null);
       }}
       onPointerUp={() => {
         const d = drag.current;
         drag.current = null;
-        if (d && !d.moved && callAt && onAddr) onAddr(callAt.start!);
+        const a = clickAt(pointerY.current);
+        if (d && !d.moved && a != null && onAddr) onAddr(a);
       }}
       onPointerCancel={() => { drag.current = null; }}
       onPointerLeave={() => setHover(null)}
+      onContextMenu={e => {
+        if (!onMenu) return;
+        e.preventDefault();
+        const r = e.currentTarget.getBoundingClientRect(), x = e.clientX - r.left;
+        onMenu(e.clientX, e.clientY, x >= LEFT ? placeAt(t, tOf(x), span / plotW) : {});
+      }}
       onDoubleClick={() => setZoom(null)}>
       <canvas ref={cv} aria-hidden="true" style={{ width: w || '100%', height }} />
       {tag && hover != null && <div ref={tagRef} className="c64s-loads-tag" role="group" aria-label={`At ${tag.join(' · ')}`}>
@@ -315,6 +369,26 @@ export function LoadTimeline({ t, onAddr = null }: { t: MediaTimeline; onAddr?: 
   );
 }
 
+/** what is at the C64's cycle `at` (`near`: the time a pixel is): the LOAD or VERIFY going on then (else the last
+ *  one before it), the sector read nearest to it, the stretch of tape heard then */
+export function placeAt(t: MediaTimeline, at: number, near: number): LoadPlace {
+  const out: LoadPlace = {};
+  const loads = t.calls.filter(c => c.kind === 'load' || c.kind === 'verify');
+  const call = loads.find(c => c.at <= at + near && (c.to ?? t.now) >= at - near) ?? loads.filter(c => c.at <= at).pop();
+  if (call) out.call = call;
+  if (t.drive) {
+    const k = firstFrom(t.sectors, at - near), s = t.sectors[k];
+    // (a sector within three pixels: a bar a pixel wide is hard to hit)
+    if (s && s.at <= at + 3 * near) out.sector = s;
+    else if (k > 0 && t.sectors[k - 1].to >= at - 3 * near) out.sector = t.sectors[k - 1];
+  }
+  if (t.tape) {
+    const k = firstFrom(t.tapeSpans, at - near - t.slice), s = t.tapeSpans[k];
+    if (s && s.at <= at + near && s.file) out.tape = s;
+  }
+  return out;
+}
+
 /** what the timeline holds, in words (its label) */
 function summary(t: MediaTimeline): string {
   const parts = [`Disk and tape timeline: ${secondsText(t.now, 1)}`];
@@ -322,6 +396,7 @@ function summary(t: MediaTimeline): string {
   if (t.tape) { const heard = t.tapeSpans.filter(s => s.file).length; parts.push(`tape: ${heard} stretch${heard === 1 ? '' : 'es'} of its files heard`); }
   const loads = t.calls.filter(c => c.kind !== 'open').length;
   if (loads) parts.push(`${loads} KERNAL call${loads === 1 ? '' : 's'}`);
+  if (t.mems.length) { const b = t.mems.reduce((a, s) => a + s.upto - s.from, 0); parts.push(`${b} bytes of memory written with what they brought`); }
   return parts.join('; ');
 }
 
@@ -362,5 +437,9 @@ function hoverParts(t: MediaTimeline, at: number, near: number): string[] | null
     out.push(`Tape: ${d.join(', ')}`);
   }
   for (const ch of t.changes) if (Math.abs(ch.at - at) <= Math.max(near * 3, t.slice)) out.push(`${ch.kind === 'disk' ? 'Disk' : 'Tape'} ${ch.out ? 'taken out' : `${ch.name ?? (ch.kind === 'disk' ? 'another disk' : 'another tape')} put in`}`);
+  // the memory written with a load's bytes then (the first three)
+  const mems = t.mems.filter(s => s.at <= at + 3 * near && s.to >= at - 3 * near);
+  for (const s of mems.slice(0, 3)) out.push(`Memory: ${memText(s)}`);
+  if (mems.length > 3) out.push(`Memory: and ${mems.length - 3} more`);
   return out;
 }
