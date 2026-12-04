@@ -3003,3 +3003,18 @@ button.dbg-flag.dbg-flag-set:hover { border-color: var(--accent-hi); }
 .monaco-editor .mon-call-gut { background: var(--hint); width: 3px !important; margin-left: 3px; }
 /* the debugger's row: what the PC's keys are on the C64's screen */
 .reasm-dbg-joy { height: 22px; font-size: 11.5px; padding: 0 4px; border: 1px solid var(--line-2); border-radius: 4px; background: var(--bg); color: var(--fg-2); flex: none; }
+
+/* ---- the disks and tapes mounted together (spec 13.5r, MediaSwitch): a button for each, the one in pressed, Next ---- */
+.media-switch { display: flex; align-items: center; gap: 5px; min-width: 0; color: var(--fg-2); font-size: 12px; }
+.media-switch > .icon { flex: none; color: var(--fg-3); }
+.media-btns { display: flex; flex-wrap: wrap; gap: 3px; }
+.media-btn { min-width: 22px; height: 20px; padding: 0 5px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--fg-2); font-size: 11.5px; line-height: 18px; cursor: pointer; }
+.media-btn:hover { border-color: var(--accent); color: var(--fg); }
+.media-btn.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 24%, transparent); color: var(--fg); font-weight: 600; }
+.media-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.media-switch .media-next { flex: none; height: 20px; gap: 2px; padding: 0 6px; }
+.media-name { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-3); }
+.side-media { flex-wrap: wrap; margin: 0 0 6px; }
+/* over the whole C64's screen while it is debugged: the disks' row and the tapes' */
+.c64s-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; flex: none; padding: 3px 8px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.c64s-bar > .media-switch { flex: 1 1 auto; }

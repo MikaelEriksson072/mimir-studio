@@ -54,6 +54,8 @@ export interface ScriptScreenProps {
   keys?: { onKey: (e: React.KeyboardEvent, down: boolean) => void; onBlur: () => void; hint: string } | null;
   /** more for the screen's head, before its own buttons (the re-assembler's debugger: what the PC's keys are on it) */
   tools?: React.ReactNode;
+  /** a row under the head (the re-assembler's debugger: the disks and the tapes mounted, a button for each) */
+  bar?: React.ReactNode;
   /** where the whole C64's raster beam is now (AsmC64.beam): given with `picture` and `onRaster`, the head has the
    *  Raster switch, and with it on (`raster`) a line over the picture shows the beam's line (what $D012 and bit 7 of
    *  $D011 read) and its cycle, and a second the raster interrupt's line (`compare`: written to them) */
@@ -360,7 +362,7 @@ function Picture({ base, cursor, scale, dpr, label, beam = null, lines = null, a
   );
 }
 
-export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, size, live, onExtended, onZoom, onMag, onSize, onCopy, onClose, picture = null, frame = 0, keys = null, tools = null, beam = null, lines: vicLines = null, writes = null, writesOn = true, onWritesOn, writeWhere = null, onWrite = null, raster = false, onRaster, onRasterLine = null, speed = 1, onSpeed, rate = null }: ScriptScreenProps) {
+export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, size, live, onExtended, onZoom, onMag, onSize, onCopy, onClose, picture = null, frame = 0, keys = null, tools = null, bar = null, beam = null, lines: vicLines = null, writes = null, writesOn = true, onWritesOn, writeWhere = null, onWrite = null, raster = false, onRaster, onRasterLine = null, speed = 1, onSpeed, rate = null }: ScriptScreenProps) {
   // (a C64's picture is the VIC's: never extended)
   const extended = wantExtended && !picture;
   // the raster beam over the VIC's picture, while the Raster switch is on; debugging, a click on a line runs to it
@@ -588,6 +590,7 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
           onClick={() => { if (!screen) return; const l = [...lines]; while (l.length && !l[l.length - 1]) l.pop(); onCopy(l.join('\n'), 'the screen\'s text'); }}><Icon name="copy" size={13} /></button>
         <button className="icon-btn" aria-label="Close the C64 screen" title="Close the C64 screen (what the run printed is kept: open it again to see it)" onClick={onClose}><Icon name="x" size={13} /></button>
       </div>
+      {bar && <div className="c64s-bar">{bar}</div>}
       <div className={cx('c64s-body', zoomed && 'zoomed', scrolls && 'pan', keys && 'keys', aimOn && 'aim', hot && onWrite && 'on-write')} ref={setBody}
         {...(keys ? { tabIndex: 0, 'aria-label': 'The C64: keys typed here go to its keyboard', onKeyDown: (e: React.KeyboardEvent) => keys.onKey(e, true), onKeyUp: (e: React.KeyboardEvent) => keys.onKey(e, false), onBlur: keys.onBlur } : {})}
         onPointerDown={e => {

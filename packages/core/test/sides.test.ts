@@ -1,6 +1,6 @@
 /* A release's next disks or sides by their file names (nextSides): names as the archive's top demos have them. */
 import { describe, expect, it } from 'vitest';
-import { nextSides } from '../src';
+import { nextSides, releaseOrder } from '../src';
 
 describe('nextSides', () => {
   it('finds the sides after the disk, in order, whatever the side mark looks like', () => {
@@ -26,5 +26,21 @@ describe('nextSides', () => {
     expect(nextSides('demo.d64', ['demo.g64', 'demo.prg', 'demo2.txt'])).toEqual([]);
     expect(nextSides('final.d64', ['finbl.d64'])).toEqual([]);
     expect(nextSides('demo.prg', ['demo2.d64'])).toEqual([]);
+  });
+});
+
+describe('releaseOrder', () => {
+  it('puts images picked together in the order they go into the drive: the release\'s first side and those after it', () => {
+    expect(releaseOrder(['image3.d64', 'image1.d64', 'image4.d64', 'image2.d64'])).toEqual(['image1.d64', 'image2.d64', 'image3.d64', 'image4.d64']);
+    expect(releaseOrder(['Mathematical_SideB.D64', 'Mathematical_SideA.D64'])).toEqual(['Mathematical_SideA.D64', 'Mathematical_SideB.D64']);
+    expect(releaseOrder(['EdgeOfDisgrace_1b.d64', 'EdgeOfDisgrace_0.d64', 'EdgeOfDisgrace_1a.d64'])).toEqual(['EdgeOfDisgrace_0.d64', 'EdgeOfDisgrace_1a.d64', 'EdgeOfDisgrace_1b.d64']);
+  });
+
+  it('puts the release with the most sides first, the others after it by name (numbers as numbers), tapes too', () => {
+    expect(releaseOrder(['zork.d64', 'image2.d64', 'image10.d64', 'image1.d64', 'alpha.d64']))
+      .toEqual(['image1.d64', 'image2.d64', 'image10.d64', 'alpha.d64', 'zork.d64']);
+    expect(releaseOrder(['Game - Side B.tap', 'Game - Side A.tap'])).toEqual(['Game - Side A.tap', 'Game - Side B.tap']);
+    expect(releaseOrder(['b.d64', 'a.g64'])).toEqual(['a.g64', 'b.d64']);
+    expect(releaseOrder([])).toEqual([]);
   });
 });

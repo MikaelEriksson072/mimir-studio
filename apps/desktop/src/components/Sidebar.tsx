@@ -17,11 +17,19 @@ import { BookmarksView, type BookmarkEditing } from './Bookmarks';
 import { AsmBookmarksView, type AsmBookmarkEditing } from './AsmBookmarks';
 import { C64Screen, screenItems } from './C64Screen';
 import { DiskScreen } from './DiskScreen';
+import { MediaSwitch } from './MediaSwitch';
 import { MemoryStrip, type CanvasColors } from './Heatmap';
 import { PackView, type PackViewProps } from './Pack';
 import { LibraryView, type LibraryViewProps } from './LibraryView';
 import { CodeLibView, type CodeLibViewProps } from './CodeLibView';
 import { SideSection } from './SideSection';
+
+/** The disks (or tapes) mounted together (spec 13.5r): their names in order, the one in drive 8 or the datasette, and
+ *  one put in, the next, more added (a dialog), and the menu of one (put it in, take it out) */
+export interface MediaSet {
+  names: readonly string[]; at: number;
+  onPut: (i: number) => void; onNext: () => void; onAdd: () => void; onMenu: (i: number, x: number, y: number) => void;
+}
 
 interface SidebarProps {
   view: Activity; A: AnalysisResult; R: RenderResult; project: Project; colors: CanvasColors; cursor: Addr | null;
@@ -44,10 +52,10 @@ interface SidebarProps {
   onAdd: () => void;
   /** set the program start (null: back to the detected one) */
   onSetStart: (a: Addr | null) => void;
-  /** the mounted disk (the File menu mounts one) */
-  disk: MountedDisk | null; onEject: () => void;
-  /** the tape in the datasette (the File menu inserts one) */
-  tape: MountedTape | null; onEjectTape: () => void;
+  /** the mounted disk (the File menu mounts one), the one in drive 8 of the disks mounted (`disks`, spec 13.5r) */
+  disk: MountedDisk | null; onEject: () => void; disks?: MediaSet;
+  /** the tape in the datasette (the File menu inserts one), the one in of the tapes there (`tapes`) */
+  tape: MountedTape | null; onEjectTape: () => void; tapes?: MediaSet;
   /** open a file from the tape (`add`: add it to the project), and the Tape tab (every block, the TapeTool script) */
   onOpenFromTape: (f: TapeFile, add: boolean) => void; onShowTape: () => void;
   /** a right-click on a file of the disk or the tape in the Explorer's list: the app's menu for it (Run a script on it…) */
@@ -172,7 +180,7 @@ interface QuicksaveProps {
   onFavouriteKept: (q: QuicksaveEntry, on: boolean) => void;
 }
 
-export function Sidebar({ asm, asmBm, view, A, R, project, colors, cursor, onNavigate, onLabel, onAdd, onDemo, onRemoveFile, onSetStart, disk, onEject, tape, onEjectTape, onOpenFromTape, onShowTape, onDiskFileMenu, onTapeFileMenu, diskOpen, tapeOpen, cart, onOpenBank, onOneSource, fileAddr, bankView, onShowSpindle, onShowBitfire, onShowBooze, onShowSparkle, onShowKrill, onShowCovert, onShowDloc, onShowIffl, onShowPirateSlayer, onShowParaProtect, onShowDiskSpeed, onOpenFromDisk, packing, bmSel, onBmSelect, onBmGo, onBmAdd, onBmEdit, onBmDelete, bmEditing, pack, quicksave, patches, junk, viewOffsets, scripts, onPlayMusic, musicPlayer = 'vice', onShowBlock, library, codelib }: SidebarProps) {
+export function Sidebar({ asm, asmBm, view, A, R, project, colors, cursor, onNavigate, onLabel, onAdd, onDemo, onRemoveFile, onSetStart, disk, onEject, disks, tape, onEjectTape, tapes, onOpenFromTape, onShowTape, onDiskFileMenu, onTapeFileMenu, diskOpen, tapeOpen, cart, onOpenBank, onOneSource, fileAddr, bankView, onShowSpindle, onShowBitfire, onShowBooze, onShowSparkle, onShowKrill, onShowCovert, onShowDloc, onShowIffl, onShowPirateSlayer, onShowParaProtect, onShowDiskSpeed, onOpenFromDisk, packing, bmSel, onBmSelect, onBmGo, onBmAdd, onBmEdit, onBmDelete, bmEditing, pack, quicksave, patches, junk, viewOffsets, scripts, onPlayMusic, musicPlayer = 'vice', onShowBlock, library, codelib }: SidebarProps) {
   const [q, setQ] = useState('');
   const [symTab, setSymTab] = useState<'labels' | 'hw'>('labels');
   if (view === 'explorer') {
@@ -215,8 +223,8 @@ export function Sidebar({ asm, asmBm, view, A, R, project, colors, cursor, onNav
           <p className="side-hint">The File menu opens a new program, a cartridge, a snapshot, a D64 or a TAP. Dropped on the window with Shift, files are added.</p>
         </SideSection>}
         {!asm && cart && project.cart && <CartridgeSection crt={cart} name={project.cart.name} project={project} onOpenBank={onOpenBank} onOneSource={onOneSource} />}
-        {disk && <DiskSection disk={disk} open={diskOpen} onEject={onEject} onOpenFromDisk={onOpenFromDisk} onFileMenu={onDiskFileMenu} onShowSpindle={onShowSpindle} onShowBitfire={onShowBitfire} onShowBooze={onShowBooze} onShowSparkle={onShowSparkle} onShowKrill={onShowKrill} onShowCovert={onShowCovert} onShowDloc={onShowDloc} onShowIffl={onShowIffl} onShowPirateSlayer={onShowPirateSlayer} onShowParaProtect={onShowParaProtect} onShowDiskSpeed={onShowDiskSpeed} />}
-        {tape && <TapeSection tape={tape} open={tapeOpen} onEject={onEjectTape} onOpenFromTape={onOpenFromTape} onShowTape={onShowTape} onFileMenu={onTapeFileMenu} />}
+        {disk && <DiskSection disk={disk} set={disks} open={diskOpen} onEject={onEject} onOpenFromDisk={onOpenFromDisk} onFileMenu={onDiskFileMenu} onShowSpindle={onShowSpindle} onShowBitfire={onShowBitfire} onShowBooze={onShowBooze} onShowSparkle={onShowSparkle} onShowKrill={onShowKrill} onShowCovert={onShowCovert} onShowDloc={onShowDloc} onShowIffl={onShowIffl} onShowPirateSlayer={onShowPirateSlayer} onShowParaProtect={onShowParaProtect} onShowDiskSpeed={onShowDiskSpeed} />}
+        {tape && <TapeSection tape={tape} set={tapes} open={tapeOpen} onEject={onEjectTape} onOpenFromTape={onOpenFromTape} onShowTape={onShowTape} onFileMenu={onTapeFileMenu} />}
         {!asm && <>
           <QuicksaveSection {...quicksave} />
           {patches.list.length > 0 && <PatchesSection {...patches} />}
@@ -661,7 +669,7 @@ function CartridgeSection({ crt, name, project, onOpenBank, onOneSource }: { crt
  *  screen after LOAD"$",8 and LIST, where Aa switches the character set. A PRG opens with a click or Enter; + adds it
  *  to the project. Enter's default is prevented: it would also press the button a dialog the opening shows has focused
  *  ("The work is not saved" → Save as a project…) */
-function DiskSection({ disk, open, onEject, onOpenFromDisk, onFileMenu, onShowSpindle, onShowBitfire, onShowBooze, onShowSparkle, onShowKrill, onShowCovert, onShowDloc, onShowIffl, onShowPirateSlayer, onShowParaProtect, onShowDiskSpeed }: { disk: MountedDisk; open: ReadonlySet<D64File>; onEject: () => void; onOpenFromDisk: (f: D64File, add: boolean) => void; onFileMenu?: (f: D64File, x: number, y: number) => void; onShowSpindle: () => void; onShowBitfire: () => void; onShowBooze: () => void; onShowSparkle: () => void; onShowKrill: () => void; onShowCovert: () => void; onShowDloc: () => void; onShowIffl: () => void; onShowPirateSlayer: () => void; onShowParaProtect: () => void; onShowDiskSpeed: () => void }) {
+function DiskSection({ disk, set, open, onEject, onOpenFromDisk, onFileMenu, onShowSpindle, onShowBitfire, onShowBooze, onShowSparkle, onShowKrill, onShowCovert, onShowDloc, onShowIffl, onShowPirateSlayer, onShowParaProtect, onShowDiskSpeed }: { disk: MountedDisk; set?: MediaSet; open: ReadonlySet<D64File>; onEject: () => void; onOpenFromDisk: (f: D64File, add: boolean) => void; onFileMenu?: (f: D64File, x: number, y: number) => void; onShowSpindle: () => void; onShowBitfire: () => void; onShowBooze: () => void; onShowSparkle: () => void; onShowKrill: () => void; onShowCovert: () => void; onShowDloc: () => void; onShowIffl: () => void; onShowPirateSlayer: () => void; onShowParaProtect: () => void; onShowDiskSpeed: () => void }) {
   const { img } = disk;
   // Settings → General: the directory as a C64 lists it, and its character set switched as Commodore+Shift does (for
   // this disk; null: as the listing leaves it)
@@ -677,10 +685,12 @@ function DiskSection({ disk, open, onEject, onOpenFromDisk, onFileMenu, onShowSp
     {c64 && <button className={cx('icon-btn c64-case', lowerNow && 'on')} aria-pressed={!!lowerNow}
       title={lowerNow ? 'Upper case and graphics, as Commodore+Shift switches the C64 back' : 'Lower and upper case, as Commodore+Shift switches the C64'}
       aria-label="Lower case character set" onClick={() => setLower({ bytes: disk.bytes, lower: !(lowerNow ?? false) })}>Aa</button>}
-    <button className="icon-btn" title={`Eject ${disk.name}`} aria-label="Eject disk" onClick={onEject}><Icon name="eject" size={14} /></button>
+    {set && <button className="icon-btn" title={`Add disk images beside ${set.names.length > 1 ? 'the disks mounted' : disk.name}: they are mounted after ${set.names.length > 1 ? 'them' : 'it'}, ready to go into drive 8 when a game or a demo asks for its next disk (several can be picked)`} aria-label="Add disk images" onClick={set.onAdd}><Icon name="plus" size={14} /></button>}
+    <button className="icon-btn" title={set && set.names.length > 1 ? `Eject ${disk.name} and the other ${set.names.length - 1} disk${set.names.length === 2 ? '' : 's'} mounted` : `Eject ${disk.name}`} aria-label="Eject disk" onClick={onEject}><Icon name="eject" size={14} /></button>
   </>;
   return (
-    <SideSection id="disk" title="Disk" summary={`"${img.name}"`} actions={actions}>
+    <SideSection id="disk" title="Disk" summary={set && set.names.length > 1 ? `"${img.name}" ${set.at + 1}/${set.names.length}` : `"${img.name}"`} actions={actions}>
+      {set && set.names.length > 1 && <MediaSwitch kind="disk" names={set.names} at={set.at} onPut={set.onPut} onNext={set.onNext} onMenu={set.onMenu} className="side-media" />}
       {c64 ? <DiskScreen disk={disk} open={open} lower={lowerNow} onOpenFromDisk={onOpenFromDisk} listKeys={listKeys} titleOf={titleOf} kindOf={kindOf} /> : <>
       <div className="disk-head mono small" title={disk.path ?? disk.name}><Icon name="disk" size={13} /><span className="disk-title">"{img.name}"</span><span className="muted">{img.id} {img.dosType}</span></div>
       <div className="disk-list" role="list" aria-label={`Files on ${disk.name}`}>
@@ -706,7 +716,7 @@ function DiskSection({ disk, open, onEject, onOpenFromDisk, onFileMenu, onShowSp
           Cut short: this image holds {img.tracks} tracks, and {cut.map(f => `"${f.name}"`).join(', ')} go{cut.length === 1 ? 'es' : ''} on past them
         </div>
       )}
-      {disk.sides.length > 0 && (
+      {!set && disk.sides.length > 0 && (
         <div className="disk-sides muted small" title="The release's next disks or sides, from the disk's folder (or dropped with it): Sindri turns to them, in this order, when the program asks for another side and waits">
           Then {disk.sides.map(s => s.name).join(', ')}
         </div>
@@ -824,7 +834,7 @@ const TAPE_FORMAT: Record<TapeFile['format'], string> = { cbm: 'KERNAL', tapetoo
  *  the directory they would make on a disk, as LOAD"$",8 and LIST list it (core's tapeDirectory), the turbo loaders'
  *  too; FOUND switches to the lines LOAD prints as it searches the tape (core's tapeScreen), where a turbo loader's
  *  files, which the KERNAL does not see, are listed under the screen; Aa switches the character set. */
-function TapeSection({ tape, open, onEject, onOpenFromTape, onShowTape, onFileMenu }: { tape: MountedTape; open: ReadonlySet<TapeFile>; onEject: () => void; onOpenFromTape: (f: TapeFile, add: boolean) => void; onShowTape: () => void; onFileMenu?: (f: TapeFile, x: number, y: number) => void }) {
+function TapeSection({ tape, set, open, onEject, onOpenFromTape, onShowTape, onFileMenu }: { tape: MountedTape; set?: MediaSet; open: ReadonlySet<TapeFile>; onEject: () => void; onOpenFromTape: (f: TapeFile, add: boolean) => void; onShowTape: () => void; onFileMenu?: (f: TapeFile, x: number, y: number) => void }) {
   const { img } = tape;
   const tt = img.files.filter(f => f.format === 'tapetool').length;
   const t64 = img.t64;
@@ -869,13 +879,15 @@ function TapeSection({ tape, open, onEject, onOpenFromTape, onShowTape, onFileMe
     {shown && <button className={cx('icon-btn c64-case', lowerNow && 'on')} aria-pressed={!!lowerNow}
       title={lowerNow ? 'Upper case and graphics, as Commodore+Shift switches the C64 back' : 'Lower and upper case, as Commodore+Shift switches the C64'}
       aria-label="Lower case character set" onClick={() => setLower({ bytes: tape.bytes, lower: !lowerNow })}>Aa</button>}
-    <button className="icon-btn" title={`Eject ${tape.name}`} aria-label="Eject tape" onClick={onEject}><Icon name="eject" size={14} /></button>
+    {set && <button className="icon-btn" title={`Add tape images beside ${set.names.length > 1 ? 'the tapes there' : tape.name}: they go after ${set.names.length > 1 ? 'them' : 'it'}, ready to go into the datasette when a game asks for its next tape or side (several can be picked)`} aria-label="Add tape images" onClick={set.onAdd}><Icon name="plus" size={14} /></button>}
+    <button className="icon-btn" title={set && set.names.length > 1 ? `Eject ${tape.name} and the other ${set.names.length - 1} tape${set.names.length === 2 ? '' : 's'}` : `Eject ${tape.name}`} aria-label="Eject tape" onClick={onEject}><Icon name="eject" size={14} /></button>
   </>;
   const why = (f: TapeFile) => (dir ? 'names that control codes in other names printed over' : f.format === 't64' ? (f.load == null ? 'C64S snapshots, which VICE does not find' : 'names that control codes in other names printed over')
     : f.format !== 'cbm' ? 'files in a turbo loader’s format, which the KERNAL does not see' : f.type === 'DATA' ? 'data without a header' : 'names that control codes in other names printed over');
   const offWhy = [...new Set(off.map(why))].join('; ');
   return (
-    <SideSection id="tape" title="Tape" summary={tape.name} actions={actions}>
+    <SideSection id="tape" title="Tape" summary={set && set.names.length > 1 ? `${tape.name} ${set.at + 1}/${set.names.length}` : tape.name} actions={actions}>
+      {set && set.names.length > 1 && <MediaSwitch kind="tape" names={set.names} at={set.at} onPut={set.onPut} onNext={set.onNext} onMenu={set.onMenu} className="side-media" />}
       {shown ? <>
         {dir ? <C64Screen rows={dir.rows} lower={!!lowerNow} cursor={dir.cursor} items={items} label={`Files on ${tape.name}, as a C64 lists them`}
           open={open} onOpen={onOpenFromTape} listKeys={listKeys} titleOf={titleOf} labelOf={dirLabel} nameOf={f => f.name} />

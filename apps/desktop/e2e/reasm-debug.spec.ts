@@ -771,7 +771,7 @@ test('a joystick and a tape in the debugger\'s whole C64: the arrow keys and Rig
 
   await test.step('a tape inserted is in the datasette, PLAY down, when the next Debug starts', async () => {
     await stubDialogs(app, { open: [join(repoDir, 'fixtures/tap/loader-start-demo.tap')] });
-    await fromFileMenu(page, 'Insert tape image (TAP, T64)…');
+    await fromFileMenu(page, 'Insert tape images (TAP, T64)…');
     await expect(toast(page, /^Inserted loader-start-demo\.tap/)).toBeVisible();
     await page.keyboard.press('Control+F5');
     await expect(bar).toContainText('the whole C64: RUN typed at READY, the tape in the datasette with PLAY down', { timeout: 30_000 });
@@ -1125,7 +1125,7 @@ test('a tape\'s boot file that starts itself as it loads is loaded by the KERNAL
   await waitForListing(page);
   await openSection(page, 'Files');
   await stubDialogs(app, { open: [join(repoDir, 'fixtures/tap/vector-start-demo.tap')] });
-  await fromFileMenu(page, 'Insert tape image (TAP, T64)…');
+  await fromFileMenu(page, 'Insert tape images (TAP, T64)…');
   await expect(toast(page, /^Inserted vector-start-demo\.tap/)).toBeVisible();
   await page.getByRole('list', { name: 'Files on vector-start-demo.tap' }).getByRole('listitem').filter({ hasText: 'VECTOR BOOT' }).click();
   await expect(toast(page, 'Loaded VECTOR BOOT.prg at $02c0')).toBeVisible();
@@ -1152,6 +1152,83 @@ test('a tape\'s boot file that starts itself as it loads is loaded by the KERNAL
     await page.keyboard.press('Control+F5');
     await expect(bar).toBeVisible();
     await expect(bar).not.toContainText('LOAD typed at READY');
+    await bar.getByRole('button', { name: 'Stop' }).click();
+    await expect(panel).toBeHidden();
+  });
+});
+
+test('several disks mounted: the one put in while the whole C64 is debugged goes into its drive, as the program asks; Debug starts with the program\'s own again', async ({ app, page }) => {
+  // fixtures/d64/turn-disk-a.d64: BOOT prints TURN DISK AND PRESS SPACE, waits for a key and loads PART2 (its loop at
+  // $c000), which only turn-disk-b.d64 has: without it the LOAD fails and BOOT asks again
+  const vice = 'C:\\C64\\VICE';
+  const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'DRIVES'))); } catch { return false; } };
+  test.skip(!process.env.C64_ROMS && !found(), 'needs VICE\'s ROMs');
+  const panel = page.getByRole('complementary', { name: 'Debugger' });
+  const bar = page.getByRole('group', { name: 'Debugging' });
+  const where = bar.getByRole('group', { name: 'Where the run is' });
+  const screen = page.getByRole('region', { name: 'C64 screen' });
+  const text = page.getByLabel('Text on the C64 screen');
+  const asks = async () => ((await text.textContent()) ?? '').split('TURN DISK AND PRESS SPACE').length - 1;
+  const press = async (key: string) => {
+    await screen.getByLabel('The C64: keys typed here go to its keyboard').click();
+    await page.keyboard.down(key);
+    await page.waitForTimeout(300);
+    await page.keyboard.up(key);
+  };
+  await waitForListing(page);
+  await openSection(page, 'Files');
+  // the two picked together: side A in the drive, side B mounted after it
+  await stubDialogs(app, { open: [join(repoDir, 'fixtures/d64/turn-disk-b.d64'), join(repoDir, 'fixtures/d64/turn-disk-a.d64')] });
+  await fromFileMenu(page, 'Mount disk images (D64, G64)…');
+  await expect(toast(page, /^Mounted turn-disk-a\.d64: "SIDE 1", 1 file; turn-disk-b\.d64 mounted after it, ready to go into drive 8/)).toBeVisible();
+  const explorer = await openSection(page, 'Disk');
+  await expect(explorer.getByRole('button', { name: 'Disk 1: turn-disk-a.d64' })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('list', { name: 'Files on turn-disk-a.d64' }).getByRole('listitem').filter({ hasText: 'BOOT' }).click();
+  await expect(toast(page, /^Loaded BOOT\.prg at \$0801/)).toBeVisible();
+  await waitForListing(page);
+  // (BOOT's own listing: Debug runs the analysis it has, the demo's until this one is done)
+  await expect(listing(page)).toContainText('GETIN', { timeout: 30_000 });
+  await runsIn(page, /whole C64/);
+  await page.keyboard.press('Control+F5');
+  await expect(bar).toContainText('the whole C64: RUN typed at READY, the disk in drive 8', { timeout: 30_000 });
+
+  await test.step('it asks for the other side: a key with side A in the drive, and it asks again', async () => {
+    await page.getByRole('button', { name: /^Continue/ }).click();
+    await expect.poll(asks, { timeout: 30_000 }).toBe(1);
+    // (the disks over the C64's screen: side A in)
+    const switcher = screen.getByRole('group', { name: 'Disks mounted' });
+    await expect(switcher.getByRole('button', { name: 'Disk 1: turn-disk-a.d64' })).toHaveAttribute('aria-pressed', 'true');
+    await press('Space');
+    await expect.poll(asks, { timeout: 30_000 }).toBe(2);
+  });
+
+  await test.step('side B put in with its button over the screen: the drive has it, the Explorer too, and the LOAD finds PART2', async () => {
+    await screen.getByRole('group', { name: 'Disks mounted' }).getByRole('button', { name: 'Disk 2: turn-disk-b.d64' }).click();
+    await expect(toast(page, /^Drive 8: disk 2 of 2, turn-disk-b\.d64: "SIDE 2"/)).toBeVisible();
+    await expect(explorer.getByRole('button', { name: 'Disk 2: turn-disk-b.d64' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('list', { name: 'Files on turn-disk-b.d64' })).toContainText('PART2');
+    // (the disk slides in half a second after the old one began to come out)
+    await page.waitForTimeout(1000);
+    await press('Space');
+    // on in PART2's loop at $c000, memory the listing does not have (an interrupt of the KERNAL's: Out of it)
+    await page.waitForTimeout(4000);
+    await page.getByRole('button', { name: 'Pause' }).click();
+    await expect(page.getByRole('button', { name: /^Continue/ })).toBeVisible();
+    await expect(async () => {
+      if (/ROM/.test((await where.textContent()) ?? '')) await page.getByRole('button', { name: /^Out\b/ }).click();
+      await expect(where).toHaveText(/LIVE\s*\$c00[0-8]/, { timeout: 2000 });
+    }).toPass({ timeout: 20_000 });
+    expect(await asks()).toBe(2);
+    await shot(page, 'reasm-disk-change');
+    await bar.getByRole('button', { name: 'Stop' }).click();
+    await expect(panel).toBeHidden();
+  });
+
+  await test.step('Debug again: the disk the program was loaded from goes back into drive 8', async () => {
+    await page.keyboard.press('Control+F5');
+    await expect(toast(page, /^Drive 8: disk 1 of 2, the one the program was loaded from, turn-disk-a\.d64/)).toBeVisible({ timeout: 30_000 });
+    await expect(bar).toContainText('the disk in drive 8');
+    await expect(explorer.getByRole('button', { name: 'Disk 1: turn-disk-a.d64' })).toHaveAttribute('aria-pressed', 'true');
     await bar.getByRole('button', { name: 'Stop' }).click();
     await expect(panel).toBeHidden();
   });

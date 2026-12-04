@@ -95,28 +95,33 @@ export class Drive implements Bus {
   /** the spindle motor runs (VIA 2 port B bit 2): the drive is loading or about to */
   get motorOn(): boolean { return (this.via2.outB & 0x04) !== 0; }
 
-  /** a disk change under way: the disk that goes in, and the drive cycle the one in the drive began to come out */
-  private changing: { disk: Disk; at: number } | null = null;
+  /** a disk change under way: the disk that goes in (null: none, the drive is left empty), the drive cycle the one in
+   *  the drive began to come out, and whether there was one (an empty drive has none to slide out) */
+  private changing: { disk: Disk | null; at: number; out: boolean } | null = null;
 
   /**
    * Take the disk out and put another in, as a hand does (a demo's next side): the old one slides out past the write
    * protect sensor (covered, then light), the drive stands empty half a second, and the new one slides in (covered
    * again) and sits. The DOS tells a new disk by the sensor; a loader of the demo's own reads on from the new one.
+   * `null`: the disk is taken out and none goes in; into an empty drive the new one slides in at once.
    */
-  change(disk: Disk): void { this.changing = { disk, at: this.cycles }; }
+  change(disk: Disk | null): void { this.changing = { disk, at: this.cycles - (this.disk ? 0 : CHANGE_IN), out: !!this.disk }; }
+
+  /** the disk in the drive, or the one going in when a change is under way (null: the drive is or will be empty) */
+  get diskComing(): Disk | null { return this.changing ? this.changing.disk : this.disk; }
 
   /** the write protect sensor is covered: a protected disk, or one sliding in or out */
   private get sensorCovered(): boolean {
     const c = this.changing;
     if (!c) return this.disk?.writeProtected ?? false;
     const t = this.cycles - c.at;
-    return t < CHANGE_OUT || (t >= CHANGE_IN && t < CHANGE_IN + CHANGE_OUT);
+    return (c.out && t < CHANGE_OUT) || (!!c.disk && t >= CHANGE_IN && t < CHANGE_IN + CHANGE_OUT);
   }
 
   /** a disk change goes on: the old disk is gone once it is out, the new one there once it is in */
   private changeStep(): void {
     const c = this.changing!, t = this.cycles - c.at;
-    if (t >= CHANGE_IN + CHANGE_OUT) { this.disk = c.disk; this.changing = null; }
+    if (t >= (c.disk ? CHANGE_IN + CHANGE_OUT : CHANGE_OUT)) { this.disk = c.disk; this.changing = null; }
     else if (t >= CHANGE_OUT) this.disk = null;
   }
 

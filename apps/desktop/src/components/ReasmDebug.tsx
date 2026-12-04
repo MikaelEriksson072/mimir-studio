@@ -26,6 +26,7 @@ import { runScreenSize, useScripts } from '../store/scripts';
 import { Splitter } from './Splitter';
 import { DebugFoldsCtx, DebugPanel, DebugSection, DebugValue, regsOf, type DebugFolds, type DebugRegs } from './ScriptDebug';
 import { ScriptScreenPanel } from './ScriptScreen';
+import { MediaSwitch } from './MediaSwitch';
 
 const kr = window.kr;
 
@@ -163,20 +164,37 @@ export interface ReasmDebugHost {
   /** memory the run wrote, to be a file of the project (`add`) or a project of its own: its bytes from `start`, the
    *  instruction the run jumped to in it (`entry`), and $01 as it was then (the whole C64; null: not known) */
   onTakeMemory: (m: { start: Addr; bytes: Uint8Array; entry: Addr; port: number | null }, add: boolean) => void;
-  /** the tape mounted (a .tap: it goes into the datasette of the whole C64, PLAY down, wound to pulse `at`); null: none */
-  tape: { tap: Uint8Array; at: number } | null;
+  /** the tape in the datasette now (a .tap; null: none, or a T64, which has no pulses): another put in while the whole
+   *  C64 is debugged goes into its datasette */
+  tapeNow: Uint8Array | null;
+  /** the tape a run of the whole C64 starts with in the datasette, PLAY down, wound to pulse `at` (null: none); asked
+   *  for as Debug starts (it may put another in: the one the program's file came from) */
+  tapeForRun: () => { tap: Uint8Array; at: number } | null;
   /** The tape the program's file is on and where its file starts, when it is a KERNAL file that starts itself as it
    *  loads (it loads over the system's vectors: a boot file whose loader takes over through one of them while the
    *  KERNAL is still reading it): Debug in the whole C64 has the KERNAL load it, LOAD typed at READY. Null: the
    *  program is put in memory and started. Asked for as Debug starts. */
   loadFromTape: () => { tap: Uint8Array; at: number; to: number } | null;
-  /** the disk mounted (it goes into drive 8 of the whole C64); null: none */
+  /** the disk in drive 8 now (null: none): another put in while the whole C64 is debugged goes into its drive, as a
+   *  hand changes it */
   disk: Uint8Array | null;
+  /** the disk a run of the whole C64 starts with in drive 8; asked for as Debug starts (it may put another in: the one
+   *  the program was loaded from) */
+  diskForRun: () => Uint8Array | null;
+  /** the disks and the tapes mounted, for the buttons beside the C64's screen */
+  media: ReasmMedia;
   toast: (msg: string, kind?: ToastKind) => void;
   /** the debugger stopped at this address of the program (or is running for it): the listing shows it */
   onPlace: (a: Addr) => void;
   /** the listing has the address: the files' bytes, and where a relocated block runs */
   has: (a: Addr) => boolean;
+}
+
+/** The disks mounted (spec 13.5r) by their file names and the one in drive 8 (-1: none), the tapes and the one in the
+ *  datasette; one of them put in, or the next (after the last, the first) */
+export interface ReasmMedia {
+  disks: readonly string[]; diskAt: number; onDisk: (i: number) => void; onNextDisk: () => void;
+  tapes: readonly string[]; tapeAt: number; onTape: (i: number) => void; onNextTape: () => void;
 }
 
 export interface ReasmDebugger {
@@ -349,7 +367,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   };
   const start = async (from: Addr | null = null, andGo = false, until: Addr | null = null) => {
     if (dbgRef.current || starting.current) return;
-    const { A, project, labels, toast, disk } = h.current;
+    const { A, project, labels, toast } = h.current;
     // (a tape's boot file that starts itself as it loads: the whole C64 loads it, as a C64 does)
     const p = reasmDebugProgram(A, project, { from, labels, load: from == null && kind === 'c64' ? h.current.loadFromTape() : null });
     if ('problem' in p) { toast(p.problem, 'warn'); return; }
@@ -363,7 +381,8 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
         if (!roms.current) { toast('Debugging in the whole C64 needs the ROMs of VICE: set VICE in Settings → Toolchain, or debug in memory only (the arrow beside Debug)', 'err'); return; }
         // (the disk in drive 8 when the ROMs have the 1541's: a program that loads more finds it there)
         // (and the tape in the datasette, PLAY down, where the program's file ended on it)
-        const inDrive = disk && roms.current.drive ? disk : null, tape = h.current.tape;
+        const inDrive = roms.current.drive ? h.current.diskForRun() : null, tape = h.current.tapeForRun();
+        tapePos.current = new Map();
         m = reasmC64(p, { roms: roms.current, disk: inDrive, tape });
         if (inDrive) has.push('the disk in drive 8');
         if (tape) has.push('the tape in the datasette with PLAY down');
@@ -519,6 +538,27 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     // (running, the NMI is taken at once; stopped, by the next instruction that runs)
     if (!busyRef.current) { h.current.toast('The freeze button is pressed: the CPU takes its NMI after the next instruction (Step, or Continue), and the cartridge has the machine from there', 'info'); setTick(t => t + 1); }
   };
+  // The disk in drive 8 and the tape in the datasette are the Explorer's (spec 13.5r): another put in while the whole
+  // C64 is debugged (its buttons beside the C64's screen, the Explorer's, Alt+N) goes into its drive as a hand changes
+  // it (the old one out, the drive empty half a second, the new one in), and into its datasette (PLAY up, half a
+  // second, the new tape in with PLAY down, wound to where it was when it last came out of this run)
+  const tapePos = useRef(new Map<Uint8Array, number>());
+  useEffect(() => {
+    const d = dbgRef.current, m = d?.m;
+    if (!d || !(m instanceof AsmC64) || m.diskIn === host.disk) return;
+    if (!m.changeDisk(host.disk)) { h.current.toast('The ROMs have no 1541 DOS ROM, so no disk can go into the C64\'s drive: it is with VICE (Settings → Toolchain)', 'warn'); return; }
+    if (host.disk && !d.has.includes('the disk in drive 8')) d.has.push('the disk in drive 8');
+    setTick(t => t + 1);
+  }, [host.disk]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const d = dbgRef.current, m = d?.m;
+    if (!d || !(m instanceof AsmC64) || m.tapeIn === host.tapeNow) return;
+    const old = m.tapeIn, next = host.tapeNow;
+    const was = m.changeTape(next, next ? tapePos.current.get(next) ?? 0 : 0);
+    if (old && was != null) tapePos.current.set(old, was);
+    if (next && !d.has.includes('the tape in the datasette with PLAY down')) d.has.push('the tape in the datasette with PLAY down');
+    setTick(t => t + 1);
+  }, [host.tapeNow]); // eslint-disable-line react-hooks/exhaustive-deps
   const heldKeys = useRef(new Map<string, C64Key>());
   const stop = (quiet = false) => {
     pauseReq.current = true;
@@ -829,6 +869,7 @@ export function ReasmDebugSide({ g, names: plain, rowWidth }: { g: ReasmDebugger
             writes={m instanceof AsmC64 ? pic?.writes ?? null : null} writesOn={c64.writes} onWritesOn={v => setC64({ writes: v })} writeWhere={a => { const n = g.host.nameOf(a); return n.startsWith('$') ? null : n; }} onWrite={a => g.host.onPlace(a)}
             raster={c64.raster} onRaster={v => setC64({ raster: v })} onRasterLine={m instanceof AsmC64 && !g.busy ? g.runToLine : null}
             speed={c64.speed} onSpeed={v => setC64({ speed: v })} rate={rate}
+            bar={m instanceof AsmC64 && (g.host.media.disks.length > 1 || g.host.media.tapes.length > 1) ? <MediaBar media={g.host.media} /> : null}
             tools={m instanceof AsmC64 ? <select className="reasm-dbg-joy" aria-label="Keys on the C64 screen" value={g.joy} onChange={e => g.setJoy(Number(e.target.value) as ReasmJoy)}
               title="What the PC's keys are when the C64's screen has the focus: its keyboard, or with a joystick the arrow keys (or 8 2 4 6 on the number pad) its directions and Right Ctrl (or 0 on the number pad) its fire button; the other keys stay the keyboard's. Most games read the joystick in port 2">
               <option value={0}>Keyboard</option><option value={2}>Joystick 2</option><option value={1}>Joystick 1</option>
@@ -840,6 +881,17 @@ export function ReasmDebugSide({ g, names: plain, rowWidth }: { g: ReasmDebugger
       </>}
     </div>
   );
+}
+
+/** The disks and the tapes mounted, over the whole C64's screen while it is debugged (spec 13.5r): with two or more of
+ *  either, a button for each and Next; a click puts it into the C64's drive 8 (or its datasette) as a hand changes it,
+ *  when the program asks for its next disk. */
+function MediaBar({ media }: { media: ReasmMedia }) {
+  const disks = media.disks.length > 1, tapes = media.tapes.length > 1;
+  return <>
+    {disks && <MediaSwitch kind="disk" names={media.disks} at={media.diskAt} onPut={media.onDisk} onNext={media.onNextDisk} />}
+    {tapes && <MediaSwitch kind="tape" names={media.tapes} at={media.tapeAt} onPut={media.onTape} onNext={media.onNextTape} />}
+  </>;
 }
 
 /** how far before and after the PC the live code reads memory */

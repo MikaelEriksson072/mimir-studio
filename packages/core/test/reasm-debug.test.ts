@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { ACCESS_READ, ACCESS_WRITE, accessMask, accessOf, accessStops, deserializeProject, nextAccess, serializeProject, toggleAccessStop, asmMachineMemory, reasmRunFindings, RunTrace, entersWritten, writtenAround, reasmProfile, profileAddrOf, profileLineOf, PROFILE_LISTING, analyze, asmLoopAt, asmLoopLeft, createProject, openC64File, reasmC64, reasmCallSite, reasmDebugProgram, reasmMachine, FRAME_CYCLES, type FileInput, type ReasmDebugProgram } from '../src';
+import { ACCESS_READ, ACCESS_WRITE, accessMask, accessOf, accessStops, deserializeProject, nextAccess, serializeProject, toggleAccessStop, asmMachineMemory, reasmRunFindings, findBlock, RunTrace, entersWritten, writtenAround, reasmProfile, profileAddrOf, profileLineOf, PROFILE_LISTING, analyze, asmLoopAt, asmLoopLeft, createProject, openC64File, reasmC64, reasmCallSite, reasmDebugProgram, reasmMachine, FRAME_CYCLES, type FileInput, type ReasmDebugProgram } from '../src';
 import { findC64Roms } from '../src/node';
 import { fromSource } from './helpers/programs';
 
@@ -280,6 +280,14 @@ block:  inc $c201
       { kind: 'copied', start: 0xc000, end: 0xc00a, from: block },
       { kind: 'written', start: 0xc100, end: 0xc109, over: false },
     ]);
+  });
+
+  it('an instruction that reaches past its block into no block: its bytes there are no finding (no throw)', () => {
+    const { A, p, m, mem } = run(projectOf());
+    // the data block ends in the middle of the INC (an analysis from before the run, or one with a gap)
+    const blocks = A.blocks.map(b => (b.start === hidden ? { ...b, end: hidden + 2 } : b)).filter(b => !(b.start > hidden && b.start < hidden + 4));
+    expect(findBlock(blocks, hidden + 2)).toBeNull();
+    expect(reasmRunFindings(p, m.cover!, mem, { ...A, blocks })[0]).toEqual({ kind: 'code', start: hidden, end: hidden + 2, type: 'data' });
   });
 
   it('are gone once the listing has them: the data marked as code, the block relocated to where it runs', () => {

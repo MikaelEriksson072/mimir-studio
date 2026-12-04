@@ -1252,7 +1252,7 @@ test('open a PRG, save and export through stubbed file dialogs', async ({ workDi
   await test.step('File → Open PRG files… opens a PRG; the File button closes its menu too', async () => {
     await file.click();
     await expect(file).toHaveAttribute('aria-expanded', 'true');
-    await expect(menu.getByRole('menuitem')).toHaveText(['Smart attach…', 'Open PRG files…Ctrl+O', 'Open a cartridge (.crt)…', 'Open a VICE snapshot (.vsf)…', 'Mount disk image (D64, G64)…', 'Insert tape image (TAP, T64)…', 'Continue in the Assembler…', 'Save: create a project from this work…Ctrl+S']);
+    await expect(menu.getByRole('menuitem')).toHaveText(['Smart attach…', 'Open PRG files…Ctrl+O', 'Open a cartridge (.crt)…', 'Open a VICE snapshot (.vsf)…', 'Mount disk images (D64, G64)…', 'Insert tape images (TAP, T64)…', 'Continue in the Assembler…', 'Save: create a project from this work…Ctrl+S']);
     await file.click();
     await expect(menu).toBeHidden();
     await expect(file).toHaveAttribute('aria-expanded', 'false');
@@ -1331,9 +1331,9 @@ test('the File menu opens each kind of file with a dialog of its own, and the Ex
     await page.getByRole('menu').getByRole('menuitem', { name: item }).click();
   };
 
-  await test.step('Mount disk image (D64, G64)…: the Explorer, with the disk open', async () => {
+  await test.step('Mount disk images (D64, G64)…: the Explorer, with the disk open', async () => {
     await elsewhere();
-    await choose('Mount disk image (D64, G64)…', join(repoDir, 'fixtures/d64/mimir-demo.d64'));
+    await choose('Mount disk images (D64, G64)…', join(repoDir, 'fixtures/d64/mimir-demo.d64'));
     await expect(toast(page, 'Mounted mimir-demo.d64')).toBeVisible();
     await expect(explorer).toHaveAttribute('aria-pressed', 'true');
     await expect(expanded('Disk')).toHaveAttribute('aria-expanded', 'true');
@@ -1529,10 +1529,10 @@ test('mount a .d64 and open its PRG files', async ({ app, page }) => {
   await waitForListing(page);
   const files = page.getByRole('list', { name: 'Files on mimir-demo.d64' });
 
-  await test.step('File → Mount disk image (D64, G64)… lists the directory', async () => {
+  await test.step('File → Mount disk images (D64, G64)… lists the directory', async () => {
     await openSection(page, 'Files');
     await stubDialogs(app, { open: [join(repoDir, 'fixtures/d64/mimir-demo.d64')] });
-    await fromFileMenu(page, 'Mount disk image (D64, G64)…');
+    await fromFileMenu(page, 'Mount disk images (D64, G64)…');
     await expect(toast(page, 'Mounted mimir-demo.d64: "MIMIR DEMO", 3 files')).toBeVisible();
     await openSection(page, 'Disk');
     await expect(page.locator('.disk-head')).toContainText('"MIMIR DEMO"');
@@ -1609,7 +1609,7 @@ test('a disk cut short (a 40-track disk kept as 35 tracks): the files that go on
   await waitForListing(page);
   await openSection(page, 'Files');
   await stubDialogs(app, { open: [cutDisk] });
-  await fromFileMenu(page, 'Mount disk image (D64, G64)…');
+  await fromFileMenu(page, 'Mount disk images (D64, G64)…');
   await expect(toast(page, 'Mounted cut.d64: "MIMIR DEMO", 3 files')).toBeVisible();
   await openSection(page, 'Disk');
   const rows = page.getByRole('list', { name: 'Files on cut.d64' }).getByRole('listitem');
@@ -1632,7 +1632,7 @@ test('the disk as a C64 lists it (Settings → General), and Mimir\'s list again
   await waitForListing(page);
   await openSection(page, 'Files');
   await stubDialogs(app, { open: [join(repoDir, 'fixtures/d64/mimir-demo.d64')] });
-  await fromFileMenu(page, 'Mount disk image (D64, G64)…');
+  await fromFileMenu(page, 'Mount disk images (D64, G64)…');
   await expect(toast(page, 'Mounted mimir-demo.d64: "MIMIR DEMO", 3 files')).toBeVisible();
   await openSection(page, 'Disk');
   const settings = page.getByRole('dialog', { name: 'Settings' });
@@ -2467,7 +2467,7 @@ test('a file opened from a mounted disk is unpacked with the disk in a 1541', as
   await waitForListing(page);
   await openSection(page, 'Files');
   await stubDialogs(app, { open: [join(repoDir, 'fixtures/d64/kernal-load.d64')] });
-  await fromFileMenu(page, 'Mount disk image (D64, G64)…');
+  await fromFileMenu(page, 'Mount disk images (D64, G64)…');
   await openSection(page, 'Disk');
   await page.getByRole('list', { name: 'Files on kernal-load.d64' }).getByRole('listitem').filter({ hasText: 'BOOT' }).click();
   const bar = page.locator('.pack-bar');
@@ -2506,10 +2506,10 @@ test('a disk mounted with its next side in the folder: Sindri turns to it when t
   await waitForListing(page);
   await openSection(page, 'Files');
   await stubDialogs(app, { open: [join(repoDir, 'fixtures/d64/turn-disk-a.d64')] });
-  await fromFileMenu(page, 'Mount disk image (D64, G64)…');
-  await expect(toast(page, 'then turn-disk-b.d64, which Sindri turns to when the program asks')).toBeVisible();
-  await openSection(page, 'Disk');
-  await expect(page.locator('.disk-sides')).toHaveText('Then turn-disk-b.d64');
+  await fromFileMenu(page, 'Mount disk images (D64, G64)…');
+  await expect(toast(page, 'turn-disk-b.d64 mounted after it, ready to go into drive 8 when the program asks (the Disk section\'s buttons, Alt+N the next; Sindri turns to them itself)')).toBeVisible();
+  const section = await openSection(page, 'Disk');
+  await expect(section.getByRole('group', { name: 'Disks mounted' }).getByRole('button')).toHaveText(['1', '2', 'Next']);
   await page.getByRole('list', { name: 'Files on turn-disk-a.d64' }).getByRole('listitem').filter({ hasText: 'BOOT' }).click();
   const bar = page.locator('.pack-bar');
   await expect(bar).toContainText('the program starts at $c000', { timeout: 60_000 });
@@ -2518,6 +2518,72 @@ test('a disk mounted with its next side in the folder: Sindri turns to it when t
   await expect(done).toContainText('starting at $c000', { timeout: 60_000 });
   await done.getByText('Layer report').click();
   await expect(done.locator('.unpack-log')).toContainText(/Drive: 1541 with "SIDE 1" S1, then "SIDE 2" S2 at \d+\.\d s, \d+ bytes read/);
+});
+
+test('several disks and tapes mounted: a button puts a specific one or the next into drive 8 (or the datasette), Alt+N and the palette too; one taken out, more added', async ({ app, page }) => {
+  await waitForListing(page);
+  await openSection(page, 'Files');
+  const d64 = (n: string) => join(repoDir, 'fixtures/d64', n), tap = (n: string) => join(repoDir, 'fixtures/tap', n);
+  await stubDialogs(app, { open: [d64('mimir-demo.d64'), d64('turn-disk-b.d64'), d64('turn-disk-a.d64')] });
+  await fromFileMenu(page, 'Mount disk images (D64, G64)…');
+  // in the order they go in: the release's first side and its next, then the others by name
+  await expect(toast(page, /^Mounted turn-disk-a\.d64: "SIDE 1", 1 file; turn-disk-b\.d64, mimir-demo\.d64 mounted after it/)).toBeVisible();
+  const section = await openSection(page, 'Disk');
+  const disks = section.getByRole('group', { name: 'Disks mounted' });
+  const disk = (n: number, name: string) => disks.getByRole('button', { name: `Disk ${n}: ${name}` });
+  await expect(disks.getByRole('button')).toHaveText(['1', '2', '3', 'Next']);
+  await expect(disk(1, 'turn-disk-a.d64')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('list', { name: 'Files on turn-disk-a.d64' })).toContainText('BOOT');
+
+  // a specific one: its directory in the Explorer
+  await disk(3, 'mimir-demo.d64').click();
+  await expect(toast(page, /^Drive 8: disk 3 of 3, mimir-demo\.d64: "MIMIR DEMO", 3 files/)).toBeVisible();
+  await expect(disk(3, 'mimir-demo.d64')).toHaveAttribute('aria-pressed', 'true');
+  await expect(disk(1, 'turn-disk-a.d64')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByRole('list', { name: 'Files on mimir-demo.d64' })).toBeVisible();
+  // the next (after the last, the first): Next, Alt+N, Alt+Shift+N the one before, and the palette
+  await disks.getByRole('button', { name: 'Next' }).click();
+  await expect(disk(1, 'turn-disk-a.d64')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Alt+n');
+  await expect(disk(2, 'turn-disk-b.d64')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('list', { name: 'Files on turn-disk-b.d64' })).toContainText('PART2');
+  await page.keyboard.press('Alt+Shift+N');
+  await expect(disk(1, 'turn-disk-a.d64')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Control+Shift+P');
+  const q = page.getByRole('textbox', { name: 'Command' });
+  await q.fill('Disk 3 into drive 8');
+  await q.press('Enter');
+  await expect(disk(3, 'mimir-demo.d64')).toHaveAttribute('aria-pressed', 'true');
+
+  // one taken out (a right-click): the others stay, the one in the drive too
+  await disk(2, 'turn-disk-b.d64').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Take turn-disk-b.d64 out of the disks mounted' }).click();
+  await expect(disks.getByRole('button')).toHaveText(['1', '2', 'Next']);
+  await expect(disk(2, 'mimir-demo.d64')).toHaveAttribute('aria-pressed', 'true');
+  // more added beside them (+): after them, the one in the drive stays
+  await stubDialogs(app, { open: [d64('turn-disk-b.d64')] });
+  await section.getByRole('button', { name: 'Add disk images' }).click();
+  await expect(toast(page, /^Added turn-disk-b\.d64: 3 disks mounted, mimir-demo\.d64 stays in drive 8/)).toBeVisible();
+  await expect(disk(3, 'turn-disk-b.d64')).toHaveAttribute('aria-pressed', 'false');
+  await expect(disk(2, 'mimir-demo.d64')).toHaveAttribute('aria-pressed', 'true');
+
+  // tapes picked together: the first in the datasette, the other after it (the disks go out, as one tape takes them)
+  await stubDialogs(app, { open: [tap('novaload-demo.tap'), tap('mimir-demo.tap')] });
+  await fromFileMenu(page, 'Insert tape images (TAP, T64)…');
+  await expect(toast(page, /^Inserted mimir-demo\.tap \(\d+ s\): .*; novaload-demo\.tap after it, ready to go into the datasette .*; ejected mimir-demo\.d64 and the other disks$/)).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Disk', exact: true })).toHaveCount(0);
+  const tapeSection = await openSection(page, 'Tape');
+  const tapes = tapeSection.getByRole('group', { name: 'Tapes there' });
+  await expect(tapes.getByRole('button', { name: 'Tape 1: mimir-demo.tap' })).toHaveAttribute('aria-pressed', 'true');
+  await tapes.getByRole('button', { name: 'Tape 2: novaload-demo.tap' }).click();
+  await expect(toast(page, /^Datasette: tape 2 of 2, novaload-demo\.tap \(\d+ s\)/)).toBeVisible();
+  await expect(tapes.getByRole('button', { name: 'Tape 2: novaload-demo.tap' })).toHaveAttribute('aria-pressed', 'true');
+  await tapes.getByRole('button', { name: 'Next' }).click();
+  await expect(tapes.getByRole('button', { name: 'Tape 1: mimir-demo.tap' })).toHaveAttribute('aria-pressed', 'true');
+  // Eject: all of them
+  await tapeSection.getByRole('button', { name: 'Eject tape' }).click();
+  await expect(toast(page, 'Ejected mimir-demo.tap and the 1 other tape')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Tape', exact: true })).toHaveCount(0);
 });
 
 test('file dialogs open in the folder they were last used in', async ({ app, page, userData }) => {
@@ -2530,20 +2596,20 @@ test('file dialogs open in the folder they were last used in', async ({ app, pag
   await expect(toast(page, 'Loaded packed-demo.prg at $0801')).toBeVisible();
   // the disk dialog has no folder of its own yet: it starts where the PRG came from
   await stubDialogs(app, { open: [join(diskDir, 'mimir-demo.d64')] });
-  await fromFileMenu(page, 'Mount disk image (D64, G64)…');
+  await fromFileMenu(page, 'Mount disk images (D64, G64)…');
   await expect(toast(page, 'Mounted mimir-demo.d64')).toBeVisible();
   await stubDialogs(app, { open: [join(prgDir, 'raster-demo.prg')] });
   await page.keyboard.press('Control+o');
   await expect(toast(page, 'Loaded raster-demo.prg at $0801')).toBeVisible();
   await stubDialogs(app, { open: [join(diskDir, 'mimir-demo.d64')] });
-  await fromFileMenu(page, 'Mount disk image (D64, G64)…');
+  await fromFileMenu(page, 'Mount disk images (D64, G64)…');
   await expect(toast(page, 'Mounted mimir-demo.d64')).toHaveCount(2);
 
   expect(await dialogOptions(app)).toEqual([
     { title: 'Open PRG files', defaultPath: undefined },
-    { title: 'Mount disk image (D64, G64; a D81 for scripts)', defaultPath: prgDir },
+    { title: 'Mount disk images (D64, G64; a D81 for scripts): pick several for a game or a demo on more disks', defaultPath: prgDir },
     { title: 'Open PRG files', defaultPath: prgDir },
-    { title: 'Mount disk image (D64, G64; a D81 for scripts)', defaultPath: diskDir },
+    { title: 'Mount disk images (D64, G64; a D81 for scripts): pick several for a game or a demo on more disks', defaultPath: diskDir },
   ]);
   // kept for the next start of the app
   expect(JSON.parse(readFileSync(join(userData, 'recent-folders.json'), 'utf8'))).toEqual({ prg: prgDir, disk: diskDir, last: diskDir });
@@ -6899,7 +6965,7 @@ test('a mounted Spindle 3 disk: its load script in the Spindle script tab, each 
   await waitForListing(page);
   await openSection(page, 'Files');
   await stubDialogs(app, { open: [join(repoDir, 'fixtures/d64/spindle-demo.d64')] });
-  await fromFileMenu(page, 'Mount disk image (D64, G64)…');
+  await fromFileMenu(page, 'Mount disk images (D64, G64)…');
   await expect(toast(page, 'Mounted spindle-demo.d64: "SPINDLE DEMO", 1 file, a Spindle 3 disk with 4 jobs')).toBeVisible();
   await openSection(page, 'Disk');
   await expect(page.locator('.disk-spindle')).toContainText('Spindle 3 disk: 4 jobs the loader reads, not files');
@@ -7003,7 +7069,7 @@ test('a Spindle job whose code plays a PETSCII animation: the file with its fram
   await waitForListing(page);
   await openSection(page, 'Files');
   await stubDialogs(app, { open: [join(repoDir, 'fixtures/d64/petscii-anim.d64')] });
-  await fromFileMenu(page, 'Mount disk image (D64, G64)…');
+  await fromFileMenu(page, 'Mount disk images (D64, G64)…');
   await expect(toast(page, /^Mounted petscii-anim\.d64: .*a Spindle 3 disk with 2 jobs/)).toBeVisible();
   await openSection(page, 'Disk');
   await page.locator('.disk-spindle').getByRole('button', { name: 'Load script' }).click();
@@ -7041,7 +7107,7 @@ test('Spindle jobs that are animation data another job\'s player stores frame by
   await waitForListing(page);
   await openSection(page, 'Files');
   await stubDialogs(app, { open: [join(repoDir, 'fixtures/d64/store-anim.d64')] });
-  await fromFileMenu(page, 'Mount disk image (D64, G64)…');
+  await fromFileMenu(page, 'Mount disk images (D64, G64)…');
   await expect(toast(page, /^Mounted store-anim\.d64: .*a Spindle 3 disk with 3 jobs/)).toBeVisible();
   await openSection(page, 'Disk');
   await page.locator('.disk-spindle').getByRole('button', { name: 'Load script' }).click();
@@ -7078,7 +7144,7 @@ test('a mounted Bitfire disk: its files in the Bitfire script tab, unpacked, and
   await waitForListing(page);
   await openSection(page, 'Files');
   await stubDialogs(app, { open: [join(repoDir, 'fixtures/d64/bitfire-demo.d64')] });
-  await fromFileMenu(page, 'Mount disk image (D64, G64)…');
+  await fromFileMenu(page, 'Mount disk images (D64, G64)…');
   await expect(toast(page, 'Mounted bitfire-demo.d64: "BITFIRE DEMO", 2 files, a Bitfire disk with 3 files of its own')).toBeVisible();
   await openSection(page, 'Disk');
   await expect(page.locator('.disk-spindle')).toContainText('Bitfire disk: 3 files the loader reads, not in the directory');
@@ -7143,7 +7209,7 @@ test('a mounted Pirate Slayer disk: the files outside its directory in the Pirat
   await waitForListing(page);
   await openSection(page, 'Files');
   await stubDialogs(app, { open: [join(repoDir, 'fixtures/d64/pirateslayer-demo.d64')] });
-  await fromFileMenu(page, 'Mount disk image (D64, G64)…');
+  await fromFileMenu(page, 'Mount disk images (D64, G64)…');
   await expect(toast(page, 'Mounted pirateslayer-demo.d64: "ELECTRONIC ARTS", 2 files; Pirate Slayer V2 (Electronic Arts): no key track (a D64 has none: the check fails); boot EA → LOADER; 2 files outside the directory')).toBeVisible();
   await openSection(page, 'Disk');
   await expect(page.locator('.disk-spindle')).toContainText('Pirate Slayer: a D64 has no key track: the boot fails its check; boot EA → LOADER; 2 files outside the directory');
@@ -7204,7 +7270,7 @@ test('a mounted Para-Protect disk: its loader\'s files, a page past track 35 and
   await waitForListing(page);
   await openSection(page, 'Files');
   await stubDialogs(app, { open: [join(repoDir, 'fixtures/d64/paraprotect-demo.g64')] });
-  await fromFileMenu(page, 'Mount disk image (D64, G64)…');
+  await fromFileMenu(page, 'Mount disk images (D64, G64)…');
   await expect(toast(page, 'Mounted paraprotect-demo.g64: "PARA" (G64), 1 file; Para-Protect V2 1987 (Paranoid): boot "PARA" at $0400; 1 loader file (data blocks marked with their sector number); 1 page past track 35; 1 file in the game\'s own directory (11/0) (the Para-Protect tab)')).toBeVisible();
   await openSection(page, 'Disk');
   await expect(page.locator('.disk-spindle')).toContainText("Para-Protect: the boot's loader reads 1 file by track and sector, the game 1 page past track 35; 1 file in the game's own directory at 11/0");
@@ -7267,7 +7333,7 @@ test('a mounted Disk-Speed disk: the boot, the drive code\'s key and the files o
   await waitForListing(page);
   await openSection(page, 'Files');
   await stubDialogs(app, { open: [join(repoDir, 'fixtures/d64/diskspeed-demo.d64')] });
-  await fromFileMenu(page, 'Mount disk image (D64, G64)…');
+  await fromFileMenu(page, 'Mount disk images (D64, G64)…');
   await expect(toast(page, /^Mounted diskspeed-demo\.d64: "DISKSPEED DEMO", 1 file; Disk-Speed \(Morse Technology\): 3 files from the table at 14\/4, the program starting at \$0810; .* \(the Disk-Speed tab\)$/)).toBeVisible();
   await openSection(page, 'Disk');
   await expect(page.locator('.disk-spindle')).toContainText("Disk-Speed: the loader's table at 14/4 has 3 files the directory does not list; the key $05 from the checksum errors of 14/3 and 14/14");
@@ -7327,7 +7393,7 @@ test('a mounted disk with Ocean\'s disk loader: how it starts and its copy prote
   await waitForListing(page);
   await openSection(page, 'Files');
   await stubDialogs(app, { open: [join(repoDir, 'fixtures/d64/ocean-demo.d64')] });
-  await fromFileMenu(page, 'Mount disk image (D64, G64)…');
+  await fromFileMenu(page, 'Mount disk images (D64, G64)…');
   const summary = '"LOADER" starts through CHROUT\'s vector ($0363) and loads "F", which loads "PICCY" and "GAME"; its copy protection\'s sector 22/10 has the read error it wants on this image (error 23); "LAY" keeps the loader too';
   await expect(toast(page, `Mounted ocean-demo.d64: "OCEAN DEMO", 5 files; Ocean's disk loader (the second version): ${summary}`)).toBeVisible();
   await openSection(page, 'Disk');
@@ -7374,7 +7440,7 @@ test('a tape in the datasette: its files in the Explorer and the Tape tab, TapeT
   await waitForListing(page);
   await openSection(page, 'Files');
   await stubDialogs(app, { open: [join(repoDir, 'fixtures/tap/mimir-demo.tap')] });
-  await fromFileMenu(page, 'Insert tape image (TAP, T64)…');
+  await fromFileMenu(page, 'Insert tape images (TAP, T64)…');
   await expect(toast(page, /^Inserted mimir-demo\.tap \(\d+ s\): 4 files \(1 KERNAL, 3 TapeTool\)$/)).toBeVisible();
   const files = page.getByRole('list', { name: 'Files on mimir-demo.tap' });
 
@@ -7469,8 +7535,8 @@ test('a disk mounted takes the tape out of the datasette and a tape put in takes
   const tapeFiles = page.getByRole('list', { name: 'Files on mimir-demo.tap' });
   const diskFiles = page.getByRole('list', { name: 'Files on mimir-demo.d64' });
   const tapeTab = page.getByRole('tab', { name: /^Tape/ });
-  const insert = async () => { await stubDialogs(app, { open: [join(repoDir, 'fixtures/tap/mimir-demo.tap')] }); await fromFileMenu(page, 'Insert tape image (TAP, T64)…'); };
-  const mount = async () => { await stubDialogs(app, { open: [join(repoDir, 'fixtures/d64/mimir-demo.d64')] }); await fromFileMenu(page, 'Mount disk image (D64, G64)…'); };
+  const insert = async () => { await stubDialogs(app, { open: [join(repoDir, 'fixtures/tap/mimir-demo.tap')] }); await fromFileMenu(page, 'Insert tape images (TAP, T64)…'); };
+  const mount = async () => { await stubDialogs(app, { open: [join(repoDir, 'fixtures/d64/mimir-demo.d64')] }); await fromFileMenu(page, 'Mount disk images (D64, G64)…'); };
   const drop = async (...names: string[]) => {
     const files = names.map(n => ({ name: n.replace(/.*\//, ''), b64: readFileSync(join(repoDir, n)).toString('base64') }));
     await page.evaluate(fs => {
@@ -7538,7 +7604,7 @@ test('a Cyberload tape: its four stages read as files in the Explorer and the Ta
   await waitForListing(page);
   await openSection(page, 'Files');
   await stubDialogs(app, { open: [join(repoDir, 'fixtures/tap/cyberload-demo.tap')] });
-  await fromFileMenu(page, 'Insert tape image (TAP, T64)…');
+  await fromFileMenu(page, 'Insert tape images (TAP, T64)…');
   await expect(toast(page, /^Inserted cyberload-demo\.tap \(\d+ s\): 5 files \(1 KERNAL, 4 Cyberload\)$/)).toBeVisible();
   const files = page.getByRole('list', { name: 'Files on cyberload-demo.tap' });
   await expect(files.getByRole('listitem')).toHaveText([/0:00\s*"CYBER DEMO"\s*\+header\s*PRG/, /"file_0002"\s*Cyberload/, /"file_c000"\s*Cyberload/, /"file_e000"\s*Cyberload/, /"DEMO"\s*Cyberload/]);
@@ -7563,7 +7629,7 @@ test('a Mega-Save tape: its files are listed and open, as Tazz\'s and Cauldron\'
   await waitForListing(page);
   await openSection(page, 'Files');
   await stubDialogs(app, { open: [join(repoDir, 'fixtures/tap/megasave-demo.tap')] });
-  await fromFileMenu(page, 'Insert tape image (TAP, T64)…');
+  await fromFileMenu(page, 'Insert tape images (TAP, T64)…');
   await expect(toast(page, /^Inserted megasave-demo\.tap \(\d+ s\): 3 files \(1 KERNAL, 2 Mega-Save\)$/)).toBeVisible();
   const files = page.getByRole('list', { name: 'Files on megasave-demo.tap' });
   await expect(files.getByRole('listitem')).toHaveText([/0:00\s*"MEGA DEMO"\s*\+header\s*PRG/, /"file_c000"\s*Mega-Save/, /"file_0801"\s*Mega-Save/]);
@@ -7586,7 +7652,7 @@ test('a tape of Melbourne House\'s loader: its files are listed and open, as Dou
   await waitForListing(page);
   await openSection(page, 'Files');
   await stubDialogs(app, { open: [join(repoDir, 'fixtures/tap/melbourne-demo.tap')] });
-  await fromFileMenu(page, 'Insert tape image (TAP, T64)…');
+  await fromFileMenu(page, 'Insert tape images (TAP, T64)…');
   await expect(toast(page, /^Inserted melbourne-demo\.tap \(\d+ s\): 3 files \(1 KERNAL, 2 Melbourne House\)$/)).toBeVisible();
   const files = page.getByRole('list', { name: 'Files on melbourne-demo.tap' });
   await expect(files.getByRole('listitem')).toHaveText([/0:00\s*"DRAGON DEMO"\s*\+header\s*PRG/, /"file_09"\s*Melbourne House/, /"file_30"\s*Melbourne House/]);
@@ -7610,7 +7676,7 @@ test('a Burner tape: the files its boot file\'s loader reads are listed and open
   await waitForListing(page);
   await openSection(page, 'Files');
   await stubDialogs(app, { open: [join(repoDir, 'fixtures/tap/burner-demo.tap')] });
-  await fromFileMenu(page, 'Insert tape image (TAP, T64)…');
+  await fromFileMenu(page, 'Insert tape images (TAP, T64)…');
   await expect(toast(page, /^Inserted burner-demo\.tap \(\d+ s\): 3 files \(1 KERNAL, 2 Burner\)$/)).toBeVisible();
   const files = page.getByRole('list', { name: 'Files on burner-demo.tap' });
   await expect(files.getByRole('listitem')).toHaveText([/0:00\s*"BURNER DEMO"\s*\+header\s*PRG/, /"file_c000"\s*Burner/, /"file_0801"\s*Burner/]);
@@ -7633,7 +7699,7 @@ test('a Novaload tape: the pages its boot file\'s loader reads and the files its
   await waitForListing(page);
   await openSection(page, 'Files');
   await stubDialogs(app, { open: [join(repoDir, 'fixtures/tap/novaload-demo.tap')] });
-  await fromFileMenu(page, 'Insert tape image (TAP, T64)…');
+  await fromFileMenu(page, 'Insert tape images (TAP, T64)…');
   await expect(toast(page, /^Inserted novaload-demo\.tap \(\d+ s\): 4 files \(1 KERNAL, 3 Novaload\)$/)).toBeVisible();
   const files = page.getByRole('list', { name: 'Files on novaload-demo.tap' });
   await expect(files.getByRole('listitem')).toHaveText([/0:00\s*"NOVA DEMO"\s*\+header/, /"file_c000"\s*Novaload/, /"file_e000"\s*Novaload/, /"DEMO"\s*Novaload/]);
@@ -7656,7 +7722,7 @@ test('an Ocean tape: the blocks its boot file\'s loader reads are listed as file
   await waitForListing(page);
   await openSection(page, 'Files');
   await stubDialogs(app, { open: [join(repoDir, 'fixtures/tap/ocean-demo.tap')] });
-  await fromFileMenu(page, 'Insert tape image (TAP, T64)…');
+  await fromFileMenu(page, 'Insert tape images (TAP, T64)…');
   await expect(toast(page, /^Inserted ocean-demo\.tap \(\d+ s\): 4 files \(1 KERNAL, 3 Ocean\)$/)).toBeVisible();
   const files = page.getByRole('list', { name: 'Files on ocean-demo.tap' });
   await expect(files.getByRole('listitem')).toHaveText([/0:00\s*"OCEAN DEMO"/, /"file_c000"\s*Ocean/, /"file_d800"\s*Ocean/, /"file_0800"\s*Ocean/]);
@@ -7680,7 +7746,7 @@ test('a Wildload tape: the blocks of its chains are listed and open, as Delta\'s
   await waitForListing(page);
   await openSection(page, 'Files');
   await stubDialogs(app, { open: [join(repoDir, 'fixtures/tap/wildload-demo.tap')] });
-  await fromFileMenu(page, 'Insert tape image (TAP, T64)…');
+  await fromFileMenu(page, 'Insert tape images (TAP, T64)…');
   await expect(toast(page, /^Inserted wildload-demo\.tap \(\d+ s\): 6 files \(1 KERNAL, 5 Wildload\)$/)).toBeVisible();
   const files = page.getByRole('list', { name: 'Files on wildload-demo.tap' });
   await expect(files.getByRole('listitem')).toHaveText([/0:00\s*"WILD DEMO"\s*\+header/, /"file_033c"\s*Wildload/, /"file_d011"\s*Wildload/, /"file_d800"\s*Wildload/, /"file_0801"\s*Wildload/, /"file_c000"\s*Wildload/]);
@@ -7709,7 +7775,7 @@ test('a Microload tape: its files are listed and open, as Bigtop Barney\'s are',
   await waitForListing(page);
   await openSection(page, 'Files');
   await stubDialogs(app, { open: [join(repoDir, 'fixtures/tap/microload-demo.tap')] });
-  await fromFileMenu(page, 'Insert tape image (TAP, T64)…');
+  await fromFileMenu(page, 'Insert tape images (TAP, T64)…');
   await expect(toast(page, /^Inserted microload-demo\.tap \(\d+ s\): 4 files \(1 KERNAL, 3 Microload\)$/)).toBeVisible();
   const files = page.getByRole('list', { name: 'Files on microload-demo.tap' });
   await expect(files.getByRole('listitem')).toHaveText([/0:00\s*"MICRO DEMO"\s*\+header/, /"file_e000"\s*Microload/, /"file_0801"\s*Microload/, /"file_c000"\s*Microload/]);
@@ -7732,7 +7798,7 @@ test('Unpack on a turbo file its loader starts elsewhere runs the tape from its 
   await waitForListing(page);
   await openSection(page, 'Files');
   await stubDialogs(app, { open: [join(repoDir, 'fixtures/tap/loader-start-demo.tap')] });
-  await fromFileMenu(page, 'Insert tape image (TAP, T64)…');
+  await fromFileMenu(page, 'Insert tape images (TAP, T64)…');
   await expect(toast(page, /^Inserted loader-start-demo\.tap \(\d+ s\): 3 files \(1 KERNAL, 2 TapeTool\)$/)).toBeVisible();
   await page.getByRole('tab', { name: /^Tape/ }).click();
   const table = page.getByRole('table', { name: 'Tape files' });
@@ -7763,7 +7829,7 @@ test('a tape with Firebird\'s loader: its first stage\'s chain and a file of the
   await waitForListing(page);
   await openSection(page, 'Files');
   await stubDialogs(app, { open: [join(repoDir, 'fixtures/tap/firebird-demo.tap')] });
-  await fromFileMenu(page, 'Insert tape image (TAP, T64)…');
+  await fromFileMenu(page, 'Insert tape images (TAP, T64)…');
   await expect(toast(page, /^Inserted firebird-demo\.tap \(\d+ s\): 5 files \(1 KERNAL, 4 Firebird\)$/)).toBeVisible();
   const files = page.getByRole('list', { name: 'Files on firebird-demo.tap' });
   await expect(files.getByRole('listitem')).toHaveText([/0:00\s*"FIREBIRD DEMO"\s*\+header\s*PRG/, /"file_0200"\s*Firebird/, /"file_0801"\s*Firebird/, /"file_bf00"\s*Firebird/, /"file_c000"\s*Firebird/]);
@@ -7786,7 +7852,7 @@ test('a file of the tape\'s other side, heard backwards where this side is blank
   await waitForListing(page);
   await openSection(page, 'Files');
   await stubDialogs(app, { open: [join(repoDir, 'fixtures/tap/other-side-demo.tap')] });
-  await fromFileMenu(page, 'Insert tape image (TAP, T64)…');
+  await fromFileMenu(page, 'Insert tape images (TAP, T64)…');
   await expect(toast(page, /^Inserted other-side-demo\.tap \(\d+ s\): 3 files \(1 KERNAL, 1 Freeload, 1 Cyberload\)$/)).toBeVisible();
   const files = page.getByRole('list', { name: 'Files on other-side-demo.tap' });
   await expect(files.getByRole('listitem')).toHaveText([/0:00\s*"SIDE A"\s*PRG/, /"file_c000"\s*Freeload/, /"DEMO"\s*Cyberload ◂/]);
@@ -7811,7 +7877,7 @@ test('the tape as a C64 lists its files as a directory, FOUND shows LOAD\'s sear
   await waitForListing(page);
   await openSection(page, 'Files');
   await stubDialogs(app, { open: [join(repoDir, 'fixtures/tap/cyberload-demo.tap')] });
-  await fromFileMenu(page, 'Insert tape image (TAP, T64)…');
+  await fromFileMenu(page, 'Insert tape images (TAP, T64)…');
   await expect(toast(page, /^Inserted cyberload-demo\.tap/)).toBeVisible();
   const settings = page.getByRole('dialog', { name: 'Settings' });
   const look = async (value: 'c64' | 'mimir') => {
@@ -7901,7 +7967,7 @@ test('a T64 in the datasette: its directory in the Explorer and the Tape tab, Sa
   await waitForListing(page);
   await openSection(page, 'Files');
   await stubDialogs(app, { open: [join(repoDir, 'fixtures/t64/mimir-demo.t64')] });
-  await fromFileMenu(page, 'Insert tape image (TAP, T64)…');
+  await fromFileMenu(page, 'Insert tape images (TAP, T64)…');
   await expect(toast(page, 'Inserted mimir-demo.t64 (a T64, "MIMIR T64"): 3 files')).toBeVisible();
   const files = page.getByRole('list', { name: 'Files on mimir-demo.t64' });
 
@@ -7989,7 +8055,7 @@ test('a mounted BoozeLoader disk: its files in the Booze script tab, unpacked, s
   await waitForListing(page);
   await openSection(page, 'Files');
   await stubDialogs(app, { open: [join(repoDir, 'fixtures/d64/booze-demo.d64')] });
-  await fromFileMenu(page, 'Mount disk image (D64, G64)…');
+  await fromFileMenu(page, 'Mount disk images (D64, G64)…');
   await expect(toast(page, 'Mounted booze-demo.d64: "BOOZE DEMO", 1 file, a BoozeLoader disk with 3 files of its own')).toBeVisible();
   await openSection(page, 'Disk');
   await expect(page.locator('.disk-spindle')).toContainText('BoozeLoader disk: 3 files the loader reads, not in the directory');
@@ -8074,7 +8140,7 @@ test('a mounted Sparkle disk: its bundles in the Sparkle script tab, their files
   await waitForListing(page);
   await openSection(page, 'Files');
   await stubDialogs(app, { open: [join(repoDir, 'fixtures/d64/sparkle-demo.d64')] });
-  await fromFileMenu(page, 'Mount disk image (D64, G64)…');
+  await fromFileMenu(page, 'Mount disk images (D64, G64)…');
   await expect(toast(page, 'Mounted sparkle-demo.d64: "SPARKLE DEMO", 1 file, a Sparkle disk with 3 bundles of files (side 1)')).toBeVisible();
   await openSection(page, 'Disk');
   await expect(page.locator('.disk-spindle')).toContainText('Sparkle disk: 3 bundles of files the loader reads, not in the directory');
@@ -8188,7 +8254,7 @@ test("a mounted disk for Krill's loader: its files in the Krill script tab, unpa
   await waitForListing(page);
   await openSection(page, 'Files');
   await stubDialogs(app, { open: [join(repoDir, 'fixtures/d64/krill-demo.d64')] });
-  await fromFileMenu(page, 'Mount disk image (D64, G64)…');
+  await fromFileMenu(page, 'Mount disk images (D64, G64)…');
   await expect(toast(page, 'Mounted krill-demo.d64: "KRILL DEMO", 4 files, a disk for Krill\'s loader with 2 files packed with its ZX0')).toBeVisible();
   await openSection(page, 'Disk');
   await expect(page.locator('.disk-spindle')).toContainText("Krill's loader: 2 files packed with its ZX0, loaded in the directory's order");
@@ -8254,7 +8320,7 @@ test('a mounted disk with an IFFL file: the file opens as its parts in the IFFL 
   await waitForListing(page);
   await openSection(page, 'Files');
   await stubDialogs(app, { open: [join(repoDir, 'fixtures/d64/iffl-demo.d64')] });
-  await fromFileMenu(page, 'Mount disk image (D64, G64)…');
+  await fromFileMenu(page, 'Mount disk images (D64, G64)…');
   await expect(toast(page, 'Mounted iffl-demo.d64: "IFFL DEMO", 2 files; "IFFLDATA" is an IFFL file with 3 parts (the IFFL parts tab)')).toBeVisible();
   await openSection(page, 'Disk');
   await expect(page.locator('.disk-spindle')).toContainText('IFFL: "IFFLDATA" is no program but 3 parts in one file, which the game loads by number');
@@ -8307,7 +8373,7 @@ test("a mounted disk for Krill's loader built with TinyCrunch (revision 166): it
   await waitForListing(page);
   await openSection(page, 'Files');
   await stubDialogs(app, { open: [join(repoDir, 'fixtures/d64/krill-tc-demo.d64')] });
-  await fromFileMenu(page, 'Mount disk image (D64, G64)…');
+  await fromFileMenu(page, 'Mount disk images (D64, G64)…');
   await expect(toast(page, 'Mounted krill-tc-demo.d64: "TINY CRUNCH", 3 files, a disk for Krill\'s loader with 2 files packed with TinyCrunch')).toBeVisible();
   await openSection(page, 'Disk');
   await expect(page.locator('.disk-spindle')).toContainText("Krill's loader: 2 files packed with TinyCrunch, loaded in the directory's order");
@@ -8350,7 +8416,7 @@ test("Krill's loader loading by track and sector: the program's script, the file
   await expect(toast(page, 'Loaded krill-ts-script.prg at $0200')).toBeVisible();
   await openSection(page, 'Files');
   await stubDialogs(app, { open: [join(repoDir, 'fixtures/d64/krill-ts-demo.d64')] });
-  await fromFileMenu(page, 'Mount disk image (D64, G64)…');
+  await fromFileMenu(page, 'Mount disk images (D64, G64)…');
   await expect(toast(page, 'Mounted krill-ts-demo.d64: "TS DEMO", 7 files, a disk for Krill\'s loader with 6 files packed with Exomizer 2, loaded by track and sector (1 not in the directory)')).toBeVisible();
   await openSection(page, 'Disk');
   await expect(page.locator('.disk-spindle')).toContainText("Krill's loader: 6 files packed with Exomizer 2, loaded by their track and sector (1 not in the directory)");
@@ -8421,7 +8487,7 @@ test('a mounted disk for the Covert Bitops loader: its files in the Covert scrip
   await waitForListing(page);
   await openSection(page, 'Files');
   await stubDialogs(app, { open: [join(repoDir, 'fixtures/d64/covert-demo.d64')] });
-  await fromFileMenu(page, 'Mount disk image (D64, G64)…');
+  await fromFileMenu(page, 'Mount disk images (D64, G64)…');
   await expect(toast(page, 'Mounted covert-demo.d64: "COVERT DEMO", 5 files, a disk for the Covert Bitops loader (version 2, 3 files packed (Exomizer 1/2, Exomizer 3, Pucrunch), 1 load call read from the code)')).toBeVisible();
   await openSection(page, 'Disk');
   await expect(page.locator('.disk-spindle')).toContainText('Covert Bitops loader: version 2, 3 files packed (Exomizer 1/2, Exomizer 3, Pucrunch), 1 load call read from the code; files loaded by name, laid out by makedisk');
@@ -8489,7 +8555,7 @@ test("a mounted disk for DLoC's loader: its files in the order they load, the pa
   await waitForListing(page);
   await openSection(page, 'Files');
   await stubDialogs(app, { open: [join(repoDir, 'fixtures/d64/dloc-demo.d64')] });
-  await fromFileMenu(page, 'Mount disk image (D64, G64)…');
+  await fromFileMenu(page, 'Mount disk images (D64, G64)…');
   await expect(toast(page, `Mounted dloc-demo.d64: "DLOC DEMO", 5 files, a disk for DLoC's loader (${summary})`)).toBeVisible();
   await openSection(page, 'Disk');
   await expect(page.locator('.disk-spindle')).toContainText(`DLoC's loader: ${summary}; files loaded by name`);
@@ -10401,7 +10467,7 @@ test('scripts and files: a file of the disk into a scratchpad, the script run on
   // fixtures/d64/mimir-demo.d64: "RASTER DEMO" (the demo), "SPRITE" at $c000, "NOTES" (SEQ)
   await waitForListing(page);
   await stubDialogs(app, { open: [join(repoDir, 'fixtures/d64/mimir-demo.d64')] });
-  await fromFileMenu(page, 'Mount disk image (D64, G64)…');
+  await fromFileMenu(page, 'Mount disk images (D64, G64)…');
   await expect(toast(page, 'Mounted mimir-demo.d64: "MIMIR DEMO", 3 files')).toBeVisible();
   // the file as the disk has it: its bytes after the load address
   const sprite = [...readFileSync(join(repoDir, 'fixtures/d64/mimir-demo.d64'))];
@@ -10590,7 +10656,7 @@ test('scripts in the whole C64: a script loads a file from the mounted disk with
   test.skip(!process.env.C64_ROMS && !drives(), 'needs VICE\'s ROMs');
   await waitForListing(page);
   await stubDialogs(app, { open: [join(repoDir, 'fixtures/d64/kernal-load.d64')] });
-  await fromFileMenu(page, 'Mount disk image (D64, G64)…');
+  await fromFileMenu(page, 'Mount disk images (D64, G64)…');
   await expect(toast(page, /^Mounted kernal-load\.d64/)).toBeVisible();
   await page.getByRole('tab', { name: 'Scripts' }).click();
   await page.getByRole('button', { name: 'New script' }).first().click();
@@ -10774,7 +10840,7 @@ test('scripts in JavaScript: mem, the program\'s own code called, what is printe
 
   await test.step('the mounted disk is there as disk', async () => {
     await stubDialogs(app, { open: [join(repoDir, 'fixtures/d64/mimir-demo.d64')] });
-    await fromFileMenu(page, 'Mount disk image (D64, G64)…');
+    await fromFileMenu(page, 'Mount disk images (D64, G64)…');
     await expect(toast(page, 'Mounted mimir-demo.d64: "MIMIR DEMO", 3 files')).toBeVisible();
     await run(['print(disk.name + ": " + disk.files.map(f => f.name).join(","));', 'print(disk.read("SPRITE").length);']);
     await expect(page.locator('.scr-end')).toContainText('Ran to its end');
@@ -11746,7 +11812,7 @@ test('a JavaScript script has the loader of the mounted disk: its groups and fil
 
   await test.step('on a Sparkle disk it lists the bundles and their files as the Sparkle script tab does', async () => {
     await stubDialogs(app, { open: [join(repoDir, 'fixtures/d64/sparkle-demo.d64')] });
-    await fromFileMenu(page, 'Mount disk image (D64, G64)…');
+    await fromFileMenu(page, 'Mount disk images (D64, G64)…');
     await expect(toast(page, /^Mounted sparkle-demo\.d64: /)).toBeVisible();
     await page.getByRole('tab', { name: 'Scripts', exact: true }).click();
     await runIt();

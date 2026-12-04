@@ -14,7 +14,7 @@ import type { RecentFolders, RecentKind } from './recent';
 import type { SettingsStore } from './settings';
 import { createProjectFolder, gatherWork, homeOf, nearestFolder, type ProjectStore } from './projects';
 import { PROJECT_FOLDERS } from '../../shared/projects';
-import { createBuildFolder, readDiskImage, readPrgFiles, readTapeImage, readProjectFile, writeExportFolder, writeProjectFile, type ExportWatcher } from './project-fs';
+import { createBuildFolder, readDiskImage, readDiskImages, readPrgFiles, readTapeImage, readTapeImages, readProjectFile, writeExportFolder, writeProjectFile, type ExportWatcher } from './project-fs';
 import { buildWithAssembler, c64Roms, currentEditor, identifyWithTool, keepPacked, openInEditor, openTerminal, packWithBrokkr, packWithExomizer, runInDebugger, runInVice, unpackWithTool } from './toolchain';
 import { viceAttach, viceCommand } from './vice-monitor';
 import { quicksaveFileName, quicksaveFiles, quicksaveInfo, readQuicksave, type QuicksaveHistory, type QuicksaveWatcher } from './quicksave';
@@ -227,24 +227,25 @@ export function registerIpc(deps: IpcDeps): void {
     return readPrgFiles(paths, { zeroPage: req.zeroPage });
   });
 
+  // (several picked: mounted together, the drive's first and the others ready to go in when the program asks)
   handle(CHANNELS.diskOpen, diskOpenSchema, async (req, e) => {
-    let path = req.path ? policy.assert(req.path, 'Disk image') : null;
-    if (!path) {
-      [path] = await pick(e, 'disk', { title: 'Mount disk image (D64, G64; a D81 for scripts)', properties: ['openFile'], filters: [{ name: 'C64 disk images', extensions: ['d64', 'D64', 'g64', 'G64', 'd81', 'D81'] }, { name: 'All files', extensions: ['*'] }] });
-      if (!path) return null;
-      chose(dirname(path), 'disk');
+    let paths = req.path ? [policy.assert(req.path, 'Disk image')] : [];
+    if (!paths.length) {
+      paths = await pick(e, 'disk', { title: req.add ? 'Add disk images (D64, G64) to the disks mounted' : 'Mount disk images (D64, G64; a D81 for scripts): pick several for a game or a demo on more disks', properties: ['openFile', 'multiSelections'], filters: [{ name: 'C64 disk images', extensions: ['d64', 'D64', 'g64', 'G64', 'd81', 'D81'] }, { name: 'All files', extensions: ['*'] }] });
+      if (!paths.length) return null;
+      chose(dirname(paths[0]), 'disk');
     }
-    return readDiskImage(path);
+    return readDiskImages(paths, !!req.add);
   });
 
   handle(CHANNELS.tapeOpen, tapeOpenSchema, async (req, e) => {
-    let path = req.path ? policy.assert(req.path, 'Tape image') : null;
-    if (!path) {
-      [path] = await pick(e, 'tape', { title: 'Insert tape image (TAP, T64)', properties: ['openFile'], filters: [{ name: 'C64 tape images (TAP, T64)', extensions: ['tap', 'TAP', 't64', 'T64'] }, { name: 'All files', extensions: ['*'] }] });
-      if (!path) return null;
-      chose(dirname(path), 'tape');
+    let paths = req.path ? [policy.assert(req.path, 'Tape image')] : [];
+    if (!paths.length) {
+      paths = await pick(e, 'tape', { title: req.add ? 'Add tape images (TAP, T64) to the tapes there' : 'Insert tape images (TAP, T64): pick several for a game on more tapes or sides', properties: ['openFile', 'multiSelections'], filters: [{ name: 'C64 tape images (TAP, T64)', extensions: ['tap', 'TAP', 't64', 'T64'] }, { name: 'All files', extensions: ['*'] }] });
+      if (!paths.length) return null;
+      chose(dirname(paths[0]), 'tape');
     }
-    return readTapeImage(path);
+    return readTapeImages(paths);
   });
 
   // Smart attach: every kind of file in one dialog, each read as its extension says (shared/smart-attach.ts); the

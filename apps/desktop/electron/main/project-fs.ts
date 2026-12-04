@@ -3,8 +3,8 @@ import { watch, type FSWatcher } from 'node:fs';
 import { mkdtemp, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative } from 'node:path';
-import { diskKindOf, deserializeProject, isCrt, isT64, isTap, nextSides, openC64File, openCartridge, parseD64, serializeProject, withId, type OpenedFile, type OpenOptions, type Project, type SerializedProject, type Settings } from '@mimir/core';
-import type { DiskOpenResult, DiskSide, OpenedPrg } from '../../shared/ipc';
+import { diskKindOf, deserializeProject, isCrt, isT64, isTap, nextSides, openC64File, releaseOrder, openCartridge, parseD64, serializeProject, withId, type OpenedFile, type OpenOptions, type Project, type SerializedProject, type Settings } from '@mimir/core';
+import type { DiskOpenResult, DiskSide, OpenedPrg, TapeOpenResult } from '../../shared/ipc';
 import { writeVfs } from '@mimir/core/node';
 import { serializedProjectSchema } from './schemas';
 
@@ -52,9 +52,25 @@ export async function readDiskImage(path: string): Promise<DiskOpenResult> {
   let names: string[] = [];
   try { names = await readdir(dirname(path)); } catch { /* the disk alone */ }
   for (const name of nextSides(basename(path), names)) {
-    try { sides.push({ name, bytes: await readImage(join(dirname(path), name)) }); } catch { /* not a disk image */ }
+    try { sides.push({ name, path: join(dirname(path), name), bytes: await readImage(join(dirname(path), name)) }); } catch { /* not a disk image */ }
   }
   return { path, name: basename(path), bytes, sides };
+}
+
+/** Disk images picked together: the first in the order they go into the drive (core's releaseOrder), the others as
+ *  its sides, in that order. One picked to mount: with the release's next sides in its folder (readDiskImage); with
+ *  `add` (to go beside the disks mounted already), only what was picked. */
+export async function readDiskImages(paths: string[], add = false): Promise<DiskOpenResult> {
+  if (paths.length === 1 && !add) return readDiskImage(paths[0]);
+  const [first, ...rest] = inOrder(paths), sides: DiskSide[] = [];
+  for (const p of rest) sides.push({ name: basename(p), path: p, bytes: await readImage(p) });
+  return { path: first, name: basename(first), bytes: await readImage(first), sides };
+}
+
+/** paths in the order their files go into the drive or the datasette (releaseOrder of their names) */
+function inOrder(paths: string[]): string[] {
+  const byName = new Map(paths.map(p => [basename(p), p] as const));
+  return releaseOrder([...byName.keys()]).map(n => byName.get(n)!);
 }
 
 async function readImage(path: string): Promise<Uint8Array> {
@@ -74,6 +90,14 @@ export async function readTapeImage(path: string): Promise<{ path: string; name:
   const bytes = new Uint8Array(await readFile(path));
   if (!isTap(bytes) && !isT64(bytes)) throw new Error(`${basename(path)} is not ${what}: it starts neither with C64-TAPE-RAW (a TAP) nor with a T64's "C64S tape image file" or "C64 tape image file"`);
   return { path, name: basename(path), bytes };
+}
+
+/** Tape images picked together: the first in the order they go into the datasette (side A before side B), the
+ *  others after it (`more`). */
+export async function readTapeImages(paths: string[]): Promise<TapeOpenResult> {
+  const [first, ...rest] = inOrder(paths), more: DiskSide[] = [];
+  for (const p of rest) more.push(await readTapeImage(p));
+  return { ...await readTapeImage(first), ...(more.length ? { more } : {}) };
 }
 
 export async function createBuildFolder(name: string): Promise<string> {

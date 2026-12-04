@@ -14,7 +14,7 @@
  * pointers, pictures and positions they had as the beam passed (a multiplexer's, sprites in an opened border); the
  * keys pressed go into the keyboard matrix (c64Key says where a key of the PC's keyboard is on the C64's).
  * ===================================================================== */
-import { applyIo, C64, Cart, Datasette, disassemble, driveWith, POWER_ON, readyC64, ROMH, ROML, tapPulses, VIC_BANK_REG, type CartImage, type Cpu, type MachineState, type Roms, type StartIo } from '@mimir/sindri';
+import { applyIo, C64, Cart, Datasette, disassemble, driveDisk, driveWith, POWER_ON, readyC64, ROMH, ROML, tapPulses, VIC_BANK_REG, type CartImage, type Cpu, type MachineState, type Roms, type StartIo } from '@mimir/sindri';
 import type { Addr } from './types';
 import type { AsmCheck } from './asm-project';
 import type { AssembleResult } from './types';
@@ -97,6 +97,8 @@ const START_CYCLES = 3 * PAL_CLOCK;
 /** the C64's time a LOAD from tape may take, over the time the file's pulses take: the KERNAL's wait at FOUND, and
  *  the time it types and searches */
 const LOAD_SPARE = 30 * PAL_CLOCK;
+/** how long a tape is out of the datasette while another goes in (changeTape): half a second */
+const TAPE_CHANGE = Math.round(PAL_CLOCK / 2);
 /** where the KERNAL waits for a key at READY ($e5cd: lda $c6 / sta $cc / sta $0292 / beq $e5cd) */
 const READY_WAIT = 0xe5cd;
 /** over an address: it is in a bank of the cartridge that the listing does not have (AsmC64.here) */
@@ -213,6 +215,14 @@ export class AsmC64 {
   private readonly ramOwn: Uint8Array | null = null;
   /** where the listing has the instruction run last (`at`, or its bank address in a cartridge's bank: here()) */
   atHere: Addr;
+  /** the 1541's DOS ROM (null: the ROMs have none, and no disk can go in) */
+  private readonly driveRom: Uint8Array | null;
+  /** the disk image in drive 8, or the one going in (changeDisk); null: none */
+  diskIn: Uint8Array | null;
+  /** the tape (.tap) in the datasette, or the one going in (changeTape); null: none */
+  tapeIn: Uint8Array | null;
+  /** a tape going into the datasette (changeTape): the datasette with it, and the C64's cycle it is in at */
+  private tapeDue: { d: Datasette; at: number } | null = null;
 
   constructor(c: AsmC64Program, o: AsmC64Options) {
     if (!c.ok || c.entry == null) throw new Error('The program does not assemble in Mimir, so it cannot run in the C64.');
@@ -236,6 +246,9 @@ export class AsmC64 {
     // (a snapshot's machine: its RAM, registers, VIC and CIAs as they were saved)
     if (o.resume) m.restore(o.resume);
     this.m = m; this.cpu = m.cpu; this.check = c.check;
+    this.driveRom = o.roms.drive ?? null;
+    this.diskIn = o.disk ?? null;
+    this.tapeIn = o.load?.tap ?? o.tape?.tap ?? null;
     this.written = c.asm.written;
     // the VIC that draws the picture, from where the beam is now with the registers as they are: before each write to
     // memory it does its own of that cycle, and it takes each write to its registers in the cycle it is made in
@@ -412,6 +425,57 @@ export class AsmC64 {
     return t ? { pos: t.pos, length: t.length, motor: t.motor } : null;
   }
 
+  /**
+   * Another disk into drive 8, as a hand changes it (Sindri's Drive.change: the one in it slides out past the write
+   * protect sensor, the drive stands empty half a second, the new one slides in), when a game or a demo asks for its
+   * next disk or side; null: the disk is taken out, the drive left empty. A C64 that had no drive gets one, with the
+   * disk in it. False when the ROMs have no 1541 DOS ROM (nothing changes).
+   */
+  changeDisk(image: Uint8Array | null): boolean {
+    if (image === this.diskIn) return true;
+    const m = this.m;
+    if (!m.drive) {
+      if (image) {
+        if (!this.driveRom) return false;
+        m.attachDrive(driveWith(this.driveRom, image));
+      }
+    } else {
+      // (the drive caught up with the C64 first: the change starts now, in its time too)
+      m.syncDrive();
+      m.drive.change(image ? driveDisk(image).disk : null);
+    }
+    this.diskIn = image;
+    return true;
+  }
+
+  /**
+   * Another tape into the datasette, as a hand changes it: the one in it comes out at once (PLAY up: the sense line
+   * goes high), and the new one goes in half a second later, wound to pulse `at`, with PLAY down; null: the tape is
+   * taken out, the datasette left empty. The pulse the tape taken out was at is returned (null: none was in), so that
+   * it can go back in where it was.
+   */
+  changeTape(tap: Uint8Array | null, at = 0): number | null {
+    const m = this.m, was = m.tape ? m.tape.pos : this.tapeDue ? this.tapeDue.d.pos : null;
+    m.tape = null;
+    this.tapeDue = null;
+    this.tapeIn = tap;
+    if (tap) {
+      const d = new Datasette(tapPulses(tap));
+      d.seek(at);
+      this.tapeDue = { d, at: m.cycles + TAPE_CHANGE };
+    }
+    return was;
+  }
+
+  /** the tape going in (changeTape) is in once its time has come: PLAY down, the motor as $01 has it now */
+  private tapeIntoDatasette(): void {
+    const due = this.tapeDue!, m = this.m;
+    if (m.cycles < due.at) return;
+    this.tapeDue = null;
+    m.tape = due.d;
+    due.d.motor = (m.ddr & m.port & 0x20) === 0;
+  }
+
   /** the cartridge in the port has a freeze button that works now */
   get canFreeze(): boolean { return !!this.cart?.canFreeze; }
   /** The cartridge's freeze button (Sindri's C64.freeze): the CPU takes its NMI after the instruction it is in, and
@@ -583,6 +647,7 @@ export class AsmC64 {
     if (d.frames !== n0) { this.frame = { width: VIC_SCREEN.width, height: VIC_SCREEN.height, pixels: d.frame! }; this.drawn += d.frames - n0; }
     const line = m.vic.line;
     if (line === this.lastLine) return;
+    if (this.tapeDue) this.tapeIntoDatasette();
     if (line < this.lastLine) {
       const at = m.cycles - (line * LINE_CYCLES + m.vic.lineCycle);
       const n = this.writes.findIndex(w => w.at >= at), done = n < 0 ? this.writes : this.writes.slice(0, n);

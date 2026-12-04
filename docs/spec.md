@@ -3401,7 +3401,7 @@ $06, $08` i `.asm`-filen efter en körning.
     (`ScriptRun.disk`, `ScriptDiskRequest`), vilket görs när körningen slutat väl (`finishScriptRun`,
     `mountBytes`); i safe mode monteras ingenting och *Last run* visar *Would mount*, annars *Mounted*.
   - **En D81 för skript:** Mimirs egen disk (Explorer, filerna, laddarna, Sindris drive) är en D64 eller G64. En
-    .d81 som monteras (*Mount disk image…* tar den) behålls bara för skript (`scriptD81` i `App.tsx`):
+    .d81 som monteras (*Mount disk images…* tar den) behålls bara för skript (`scriptD81` i `App.tsx`):
     `disks.mounted` är då den, och den disk som var monterad står kvar. Den släpps när en D64/G64 monteras eller
     disken matas ut. Bara JavaScript.
 - **Skripten i ett JavaScript-skript** (`script-scripts.ts`, `scriptsApi`, `planScriptsRequests`, 2026-11-24): ett
@@ -5765,7 +5765,7 @@ som är på ligger i deras byte), var och en där den laddas.
 **Var det körs.** Pilen bredvid *Debug* (och paletten, *Debug runs in*) väljer, och valet minns (`kr.reasmMachine`):
 
 - *The whole C64* (standard): Sindris C64 med VICE:s ROM:ar, VIC, CIA:erna och deras avbrott, tangentbordet, och den
-  monterade disken i station 8 när ROM:arna har 1541:ans. Programmet läggs i RAM som LOAD lämnar det och startas från
+  monterade disken i station 8 när ROM:arna har 1541:ans (med flera monterade den programmet laddades från, 13.5r). Programmet läggs i RAM som LOAD lämnar det och startas från
   READY; maskinen stannar före programmets första instruktion. Utan VICE:s ROM:ar säger en toast det.
 - *Mimir's 6510, memory only*: bara programmets minne, inga ROM:ar och ingen I/O. KERNAL:s utskriftsrutiner görs på
   C64-skärmen, som i Assemblern. Körningen slutar när programmet returnerar (toasten säger hur).
@@ -5945,7 +5945,8 @@ Ett monterat band (.tap) sitter i datasetten med PLAY nere när *Debug* startar,
 projektets fil från bandet står det där filen slutade, annars vid början. Motorn följer bit 5 i `$01`, så ett
 program som laddar vidare från band (en turbo-laddare) hittar bandet där, och pulserna kommer i C64:ans egen tid. Ett
 T64-arkiv har inga pulser och sätts inte i. Bandet sätts i när programmets första instruktion ska köras, så starten
-från READY är densamma som utan.
+från READY är densamma som utan. Med flera diskar eller band monterade står knappar för dem över C64-skärmen, och den som
+läggs i går in i den körande maskinens station eller datasett som en hand byter den (13.5r).
 
 **En startfil som startar sig själv medan den laddas** läggs inte i minnet: hela C64:an laddar den som en C64 gör.
 Det gäller en KERNAL-fil från bandet i datasetten som laddas över systemets vektorer (`$028f-$0333`): laddaren tar
@@ -6290,7 +6291,7 @@ projekt) går tillbaka till det. Dialogen öppnas där Smart attach senast anvä
 
 ### 13.5 Diskavbilder (.d64, .g64)
 
-**Mount disk image (D64, G64)…** (titelradens File-meny, kommandopaletten, eller dra och släpp en `.d64` eller `.g64`) läser en 1541-avbild med 35, 40 eller 42 spår,
+**Mount disk images (D64, G64)…** (titelradens File-meny, kommandopaletten, eller dra och släpp en `.d64` eller `.g64`; flera på en gång: 13.5r) läser en 1541-avbild med 35, 40 eller 42 spår,
 med eller utan felbyte per sektor (`packages/core/src/c64/d64.ts`). En G64 (spåren som GCR-bitar, som en bitkopierare
 läste dem, halvspår och kopieringsskydd med) läses genom sina vanliga sektorer: Sindri avkodar dem till en D64 med en
 felbyte per sektor (`diskSectors`, `g64ToD64`; ett spår utan sektorer, ett skydds, läses som fel), så katalogen,
@@ -6303,8 +6304,8 @@ låst), och "blocks free" (spår 1–35 utom katalogspåret). Tomma och raderade
 skiljer sig från diskens bara i sidmärket, i ordning (`nextSides()` i `packages/core/src/c64/sides.ts`:
 `Mathematical_SideA` → `_SideB`, `-a` → `-b`, `image1` → `image2`, `EdgeOfDisgrace_0` → `_1a`, `_1b`, `Disk1` →
 `Disk2`). En annan version i samma mapp skiljer sig i mer än så och tas inte med (`e2ira_A` får `e2ira_B` och
-`e2ira_C`, inte `e2ira_101_B`), och inte heller sidor före disken. Släpps flera diskar samtidigt monteras den första
-sidan med de andra som nästa. Toasten och raden *Then …* under katalogen i Explorer säger vilka, och en fil som öppnas
+`e2ira_C`, inte `e2ira_101_B`), och inte heller sidor före disken. Väljs eller släpps flera diskar samtidigt monteras just de,
+i den ordning de ska i (13.5r). Toasten och knapparna överst i sektionen *Disk* säger vilka, och en fil som öppnas
 från disken får dem med till Sindri (8.11b), liksom `mimir unpack disk.d64`. På årsettorna i CSDB:s Year-top20 hittas
 rätt sidor i varje mapp med flera; Royal Artes ena par, vars namn skiljer sig i ett skrivfel (`)` mot `]`), och
 Desert Dreams `0-intro`/`1-parti` hittas inte.
@@ -6664,13 +6665,13 @@ och en fil packad på plats.
 
 ### 13.5e Bandavbilder (.tap)
 
-**Insert tape image (TAP, T64)…** (File-menyn, kommandopaletten, knappen *Insert TAP/T64…* på den tomma startsidan, Smart attach,
+**Insert tape images (TAP, T64)…** (File-menyn, kommandopaletten, knappen *Insert TAP/T64…* på den tomma startsidan, Smart attach,
 eller dra och släpp en `.tap`) lägger ett band i datasetten. Bandet är ett eget tillstånd bredvid den monterade
 disken, med en egen sektion *Tape* i Explorer (under *Disk*) och en egen utmatningsknapp, men det som laddas sist är
 det man arbetar med: ett band som läggs i matar ut disken, och en disk som monteras matar ut bandet (toasten slutar
 då med *; ejected spel.tap*), så att Explorer, bottenpanelens flikar och Build & Run inte har kvar ett medium från
 förut. Båda ligger kvar bara när de kommer i samma steg: Smart attach med en disk och ett band, eller båda släppta på
-fönstret på en gång. `readTape()` (`packages/core/src/c64/tap.ts`) läser avbilden:
+fönstret på en gång. Flera band (ett spel på två, ett bands båda sidor) läggs i som flera diskar monteras (13.5r). `readTape()` (`packages/core/src/c64/tap.ts`) läser avbilden:
 
 - **Pulserna.** En TAP (`C64-TAPE-RAW`) har längden på varje puls som datasettens läshuvud skickar till CIA1:s
   FLAG-linje, från en fallande flank till nästa: version 0 en byte per puls i enheter om 8 cykler (0 = en paus),
@@ -7465,7 +7466,7 @@ rasterdemot som första bundle, en bundle med en fil under I/O-området och en l
 ### 13.5j T64-arkiv (.t64)
 
 En T64 är emulatorn C64S:s bandarkiv: ett bands filer, inte dess pulser. Den läggs i datasetten som en TAP (13.5e):
-**Insert tape image (TAP, T64)…** (File-menyn, kommandopaletten, *Insert TAP/T64…* på den tomma startsidan, Smart
+**Insert tape images (TAP, T64)…** (File-menyn, kommandopaletten, *Insert TAP/T64…* på den tomma startsidan, Smart
 attach, eller dra och släpp en `.t64`), och `readTape()` läser den med `readT64()` (`packages/core/src/c64/t64.ts`)
 när huvudet är en T64:s. En fil som heter `.t64` men är en TAP (`C64-TAPE-RAW`) läses som en TAP.
 
@@ -8223,6 +8224,52 @@ tangent*), så Rastan blir spelet från `$82F6` och Gryzor från `$0F88`.
 Inte gjort: senare Ocean-spel (1990–92: The Addams
 Family, Hook, Terminator 2, The Simpsons) har samma boot och kontroll men en annan laddare efter den: analysen kallar
 dem Oceans på bootet och kontrollen, läsaren vid montering säger inget om dem, och laddaren är inte utredd.
+
+### 13.5r Flera diskar och band (byt när spelet eller demot ber om det)
+
+Ett spel eller ett demo på flera diskar, sidor eller band ber om nästa (*INSERT DISK 2*, *TURN DISK AND PRESS SPACE*).
+Flera avbilder kan därför vara monterade på en gång, och en knapp lägger den som behövs i station 8 eller i
+datasetten: en bestämd, eller nästa (`MediaSwitch.tsx`, `disks` och `tapes` i `App.tsx`, typen `MediaImage`).
+
+- **Montera flera.** *Mount disk images (D64, G64)…* och *Insert tape images (TAP, T64)…* (File-menyn, paletten) tar
+  flera filer i dialogen (`multiSelections`). Väljs en enda disk tas utgåvans nästa sidor i mappen med som förut
+  (13.5); väljs flera tas just de, i den ordning de ska i (`releaseOrder()` i `packages/core/src/c64/sides.ts`): den
+  första sidan i den utgåva som har flest av dem, dess sidor i ordning (`nextSides`:s sidmärken), sedan resten efter
+  namn med tal som tal (`image2` före `image10`). Den första läggs i, de andra står på tur. Detsamma när flera släpps
+  på fönstret; med **Shift** nedtryckt läggs de till. En D81 bland dem tas inte med (station 8 är en 1541:a).
+  Toasten säger *Mounted A.d64: …; B.d64 mounted after it, ready to go into drive 8 when the program asks*.
+- **Lägg till.** **+** i sektionerna *Disk* och *Tape* (och paletten: *Add disk images beside the disks mounted…*,
+  *Add tape images beside the tapes there…*) lägger fler efter dem som redan är monterade; den som sitter i står kvar.
+  En avbild som redan finns (samma byte eller samma fil) läggs inte till igen.
+- **Knapparna.** Med fler än en visar sektionen en rad överst: en numrerad knapp per avbild i ordningen (den som
+  sitter i nedtryckt, `aria-pressed`, aria-label *Disk 2: namn*), **Next** (den efter; efter den sista den första) och
+  namnet på den som sitter i. Sektionens sammanfattning säger vilken av hur många (`"SIDE 1" 1/2`). Högerklick på en
+  knapp: *Put X into drive 8* och *Take X out of the disks mounted* (tas den som sitter i ut läggs nästa i). *Eject*
+  matar ut alla, och toasten säger hur många.
+- **Tangenter och palett.** **Alt+N** lägger nästa disk i, **Alt+Shift+N** den före. Paletten har *Next disk into
+  drive 8*, *The disk before into drive 8* och en post per disk, *Disk 2 into drive 8: namn*; för band *Next tape into
+  the datasette* och *Tape 2 into the datasette: namn*.
+- **I Explorer** byts disken som om den monterats: katalogen, filerna och laddarna är den nya diskens, och toasten
+  säger *Drive 8: disk 2 of 2, namn: …*. Diskarna efter den som sitter i är de Sindri vänder till när programmet ber om
+  en annan sida (8.11b), som utgåvans nästa sidor. En disk som monteras matar ut banden och tvärtom, som förut (13.5e).
+- **I hela C64:an** (13.2c) står samma knappar över C64-skärmen medan den debuggas, när fler än en disk eller ett band
+  är monterade. En disk som läggs i går in i den körande maskinens station 8 som en hand byter den
+  (`AsmC64.changeDisk`, Sindris `Drive.change`): den gamla glider ut, stationen står tom en halv sekund och den nya
+  glider in, och skrivskyddssensorn täcks och släpps som när en disk byts, så en laddare som tittar på den ser bytet.
+  Hade körningen ingen station (ingen disk när den startade) kopplas en in, om ROM:arna har 1541:ans DOS; annars säger
+  en toast det. Ett band som läggs i tas ur datasetten genast (PLAY upp, sense-linjen i `$01` hög) och det nya sätts i
+  en halv sekund senare med PLAY nere (`AsmC64.changeTape`), spolat till där det stod när det senast togs ut.
+  Explorer följer med.
+- **Debug igen** startar med programmets egen disk: har en annan lagts i under körningen läggs disken programmet
+  laddades från tillbaka (toasten *Drive 8: disk 1 of 2, the one the program was loaded from*), och bandet likaså, spolat
+  till där programmets fil slutar.
+
+Testat: `packages/core/test/asm-c64.test.ts` (en LOAD hittar den andra diskens fil efter bytet, en station kopplas in
+och matas ut, bandets tid och sense-linje), `sides.test.ts` (`releaseOrder`), e2e *several disks and tapes mounted*
+(`app.spec.ts`) och *several disks mounted: the one put in while the whole C64 is debugged…* (`reasm-debug.spec.ts`:
+`fixtures/d64/turn-disk-a.d64` ber om sidan, en tangent med sida A i frågar igen, sida B med knappen över skärmen och
+PART2:s slinga vid `$c000` körs).
+
 
 ### 13.6 Terminal
 

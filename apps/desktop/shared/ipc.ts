@@ -143,15 +143,21 @@ export interface PrgOpenRequest { paths?: string[]; zeroPage?: boolean; kind?: P
  *  cartridge (`chip`) the image it is from (the same object for every chip of it); `path`: the file it was read from */
 export type OpenedPrg = LoadedFile & { entries?: number[]; snapshot?: string; start?: number; cart?: Cartridge; path?: string };
 
-/** A .d64 or .g64 disk image to mount. `path` given: read it (in a folder the user picked); otherwise a file dialog. */
-export interface DiskOpenRequest { path?: string }
-/** `sides`: the release's next disks or sides in the same folder (core's nextSides: Mathematical_SideA's
- *  Mathematical_SideB), read, in order; Sindri turns to them when the program asks for them */
+/** A .d64 or .g64 disk image to mount. `path` given: read it (in a folder the user picked); otherwise a file dialog,
+ *  where several can be picked: they are mounted together, one in the drive and the others ready to go in when a game
+ *  or a demo asks for them. `add`: they go beside the disks mounted already (the dialog's title says so). */
+export interface DiskOpenRequest { path?: string; add?: boolean }
+/** `sides`: the disks that go after it, read, in order: the others picked with it (core's releaseOrder), or, with one
+ *  picked to mount (not `add`), the release's next disks or sides in its folder (core's nextSides: Mathematical_SideA's
+ *  Mathematical_SideB); Sindri turns to them when the program asks for them */
 export interface DiskOpenResult { path: string; name: string; bytes: Uint8Array; sides: DiskSide[] }
-export interface DiskSide { name: string; bytes: Uint8Array }
-/** A .tap tape image (or a .t64 tape archive) to put in the datasette, as disk:open does it for a disk. */
-export interface TapeOpenRequest { path?: string }
-export interface TapeOpenResult { path: string; name: string; bytes: Uint8Array }
+/** a disk image (or a tape image) mounted with another: its file name, where it was read from, and its bytes */
+export interface DiskSide { name: string; bytes: Uint8Array; path?: string }
+/** A .tap tape image (or a .t64 tape archive) to put in the datasette, as disk:open does it for a disk: several can be
+ *  picked, `add` puts them beside the tapes there already. */
+export interface TapeOpenRequest { path?: string; add?: boolean }
+/** `more`: the other tapes picked with it, in order (core's releaseOrder: side A before side B) */
+export interface TapeOpenResult { path: string; name: string; bytes: Uint8Array; more?: DiskSide[] }
 
 /** Smart attach: a dialog for every kind of file Mimir opens (shared/smart-attach.ts says what each is opened as).
  *  `zeroPage` as for prg:open. */

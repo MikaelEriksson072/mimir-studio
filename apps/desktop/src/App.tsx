@@ -5,7 +5,7 @@
  * ===================================================================== */
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import {
-  asmC64Notes, asmPlaceAt, assemblerSources, bankRange, buildScripts, comparePrg, createProject, releaseImage, releaseStarts, cyclePath, d64FileName, detectPacking, makePrg, mergeOverride, nextSides, portName, portText, deserializeProject, exportFiles, findBlock, h2, h4, kindInfo, lineMove, lineText, MARK_AS, markOverride, MAX_BLANKS, moveBlockKeys, resizeBlock,
+  asmC64Notes, asmPlaceAt, assemblerSources, bankRange, buildScripts, comparePrg, createProject, releaseImage, releaseStarts, cyclePath, d64FileName, detectPacking, makePrg, mergeOverride, releaseOrder, isT64, portName, portText, deserializeProject, exportFiles, findBlock, h2, h4, kindInfo, lineMove, lineText, MARK_AS, markOverride, MAX_BLANKS, moveBlockKeys, resizeBlock,
   gfxToData, keepCutTypes, markIdOf, moveFrom, splitBlock, type BlockResize,
   formatOverride, openC64File, reasmTapeLoad, readOceanDisk, type OceanDisk, overwritesSystemArea, coversReadyScreen, parseVsf, patchSnapshot, editRanges, showcaseProject, parseD64, parsePrg, pastEndText, projectNameFor, unpackedName, rangeCover, bitfireFileName, boozeFileName, readBitfireDisk, readBoozeDisk, readCovertDisk, readIfflDisk, IFFL_PACKER, ifflPartName, ifflPieceName, ifflPiecePrg, covertDiskFile, covertFileName, covertFilePrg, covertScript, covertScriptText, covertSummary, covertUnpackedName, dlocFileName, dlocFilePrg, dlocScript, dlocScriptText, dlocSummary, dlocUnpackedName, readDlocDisk, readD64File, readKrillDisk, cc1541Script, krillPackerName, krillScriptText, krillDiskPrg, krillFileName, krillFilePrg, krillUnpackedName, readSparkleDisk, sparkleChunkName, sparkleChunkPrg, sparkleScript, pirateSlayerFileList, pirateSlayerFileName, pirateSlayerPrg, readPirateSlayerDisk, paraProtectFileList, paraProtectPrg, readParaProtectDisk, diskSpeedFileList, diskSpeedPrg, readDiskSpeedDisk, writeDiskFile, readSpindleDisk, readTape, replaceTapeFile, tapeBoot, tapeFileName, tapeToolScript, writeT64, spinChunkName, spinScript, d64writeScript, boozeFileList, projectTextFiles, shellWord, SYSTEM_AREA, READY_SCREEN, START_STUB, textLabel, TOOLCHAIN_KEYS, validLabel, withId, ASSEMBLERS, assemblerOf, isLabelDefinition, labelFor,
   patchAt, patchEnd, patchesOn, patchFileName, patchPrg, switchPatch, withoutPatch, withPatch, notPacked, packedData, packerNames, unpackLog, ioSummary, sidPlayer, musicPlayData, musicSidFile, decode, zpPairable,
@@ -59,7 +59,7 @@ import { unpackBuiltIn } from './lib/unpack';
 import { animDataText, chunkAnimData, type AnimData } from './lib/storeanim';
 import { packDefaults, packKeyOf } from './lib/pack';
 import { Icon, LVL_ICON } from './lib/icons';
-import type { BuildState, CartCheck, Changed, Command, ContextMenuState, DiskSide, Editing, KickBuild, MenuItem, Message, MountedDisk, MountedTape, NavOptions, ScrollReq, Sel, Toast, ToastKind, UiProblem, ViewAt } from './lib/types';
+import type { BuildState, CartCheck, Changed, Command, ContextMenuState, DiskSide, Editing, KickBuild, MediaImage, MenuItem, Message, MountedDisk, MountedTape, NavOptions, ScrollReq, Sel, Toast, ToastKind, UiProblem, ViewAt } from './lib/types';
 import { TitleBar } from './components/TitleBar';
 import { ActivityBar } from './components/ActivityBar';
 import { StatusBar } from './components/StatusBar';
@@ -350,6 +350,13 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   const [dropping, setDropping] = useState(false);
   const [disk, setDisk] = useState<MountedDisk | null>(null);
   const [tape, setTape] = useState<MountedTape | null>(null);
+  /** the disks mounted, in order (spec 13.5r): `disk` is the one in drive 8, the others are ready to go in when a game
+   *  or a demo asks for its next disk (the Disk section's buttons, Alt+N); the tapes and the datasette the same */
+  const [disks, setDisks] = useState<MediaImage[]>([]);
+  const [tapes, setTapes] = useState<MediaImage[]>([]);
+  /** (as they are now, for what runs after a dialog's answer or in the debugger's start) */
+  const mediaNow = useRef({ disk, tape, disks, tapes });
+  mediaNow.current = { disk, tape, disks, tapes };
   /** the folder of the last Kick Assembler export in this session (the terminal opens there) */
   const [exportDir, setExportDir] = useState<string | null>(null);
   /** the files that export was of (their ids): it moves into a project made from the work only while they are the work's */
@@ -830,50 +837,49 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   const [scriptD81, setScriptD81] = useState<{ name: string; bytes: Uint8Array } | null>(null);
   const scriptD81Ref = useRef(scriptD81);
   scriptD81Ref.current = scriptD81;
-  /** a disk mounted takes the tape out of the datasette, and a tape put in takes the disk out (the one loaded last is
-   *  the one worked on, and Build & Run gives VICE no medium left from before); both stay when they come together
-   *  (`keepOther`: Smart attach or a drop with both) */
-  const mountBytes = (name: string, path: string | null, bytes: Uint8Array, sides: DiskSide[] = [], keepOther = false) => {
-    // a 1581 disk is for scripts (disks.mounted): Mimir's own disk is a 1541's, and stays as it is
-    if (diskKindOf(bytes) === 'd81') {
-      const d = new DiskEdit(bytes);
-      setScriptD81({ name, bytes });
-      toast(`${name}: "${d.name}", a D81 with ${d.files.length} file${d.files.length === 1 ? '' : 's'}, kept for scripts: disks.mounted in a JavaScript script is this disk${disk ? ` (${disk.name} stays mounted)` : ''}. Mimir's own disk, with its files and loaders, is a D64 or a G64`, 'ok');
-      return;
+  /** what each disk image is (its directory, the loaders it is for), read once: a disk put in again is not read again */
+  const diskRead = useRef(new WeakMap<Uint8Array, Omit<MountedDisk, 'name' | 'path' | 'sides'>>());
+  /** a disk of the ones mounted as the Explorer has it in drive 8, with the ones after it (Sindri's next sides) */
+  const readDisk = (e: MediaImage, after: readonly MediaImage[]): MountedDisk => {
+    let r = diskRead.current.get(e.bytes);
+    if (!r) {
+      const bytes = e.bytes;
+      const img = parseD64(bytes);
+      let pirateslayer: PirateSlayerDisk | null = null;
+      try { pirateslayer = readPirateSlayerDisk(bytes); } catch { /* not one */ }
+      let paraprotect: ParaProtectDisk | null = null;
+      try { paraprotect = readParaProtectDisk(bytes); } catch { /* not one */ }
+      let diskspeed: DiskSpeedDisk | null = null;
+      try { diskspeed = readDiskSpeedDisk(bytes); } catch { /* not one */ }
+      // Ocean's disk loader loads the directory's own files: the disk has no tab of its own, the Explorer says how it
+      // starts and whether the image keeps the read error its copy protection wants
+      let ocean: OceanDisk | null = null;
+      try { ocean = readOceanDisk(bytes); } catch { /* not one */ }
+      let spindle: SpindleDisk | null = null;
+      try { spindle = readSpindleDisk(bytes); } catch { /* not one */ }
+      let bitfire: BitfireDisk | null = null;
+      try { if (!spindle) bitfire = readBitfireDisk(bytes); } catch { /* not one */ }
+      let booze: BoozeDisk | null = null;
+      try { if (!spindle && !bitfire) booze = readBoozeDisk(bytes); } catch { /* not one */ }
+      let sparkle: SparkleDisk | null = null;
+      try { if (!spindle && !bitfire && !booze) sparkle = readSparkleDisk(bytes); } catch { /* not one */ }
+      let krill: KrillDisk | null = null;
+      try { if (!spindle && !bitfire && !booze && !sparkle) krill = readKrillDisk(bytes); } catch { /* not one */ }
+      let covert: CovertDisk | null = null;
+      try { if (!spindle && !bitfire && !booze && !sparkle && !krill) covert = readCovertDisk(bytes); } catch { /* not one */ }
+      let dloc: DlocDisk | null = null;
+      try { if (!spindle && !bitfire && !booze && !sparkle && !krill && !covert) dloc = readDlocDisk(bytes); } catch { /* not one */ }
+      // an IFFL file is beside whatever else the disk is: one file holding the parts a game loads
+      let iffl: IfflDisk | null = null;
+      try { iffl = readIfflDisk(bytes); } catch { /* none */ }
+      r = { bytes, img, spindle, bitfire, booze, sparkle, krill, covert, dloc, iffl, pirateslayer, paraprotect, diskspeed, ocean };
+      diskRead.current.set(bytes, r);
     }
-    setScriptD81(null);
-    const img = parseD64(bytes);
-    let pirateslayer: PirateSlayerDisk | null = null;
-    try { pirateslayer = readPirateSlayerDisk(bytes); } catch { /* not one */ }
-    let paraprotect: ParaProtectDisk | null = null;
-    try { paraprotect = readParaProtectDisk(bytes); } catch { /* not one */ }
-    let diskspeed: DiskSpeedDisk | null = null;
-    try { diskspeed = readDiskSpeedDisk(bytes); } catch { /* not one */ }
-    // Ocean's disk loader loads the directory's own files: the disk has no tab of its own, the Explorer says how it
-    // starts and whether the image keeps the read error its copy protection wants
-    let ocean: OceanDisk | null = null;
-    try { ocean = readOceanDisk(bytes); } catch { /* not one */ }
-    let spindle: SpindleDisk | null = null;
-    try { spindle = readSpindleDisk(bytes); } catch { /* not one */ }
-    let bitfire: BitfireDisk | null = null;
-    try { if (!spindle) bitfire = readBitfireDisk(bytes); } catch { /* not one */ }
-    let booze: BoozeDisk | null = null;
-    try { if (!spindle && !bitfire) booze = readBoozeDisk(bytes); } catch { /* not one */ }
-    let sparkle: SparkleDisk | null = null;
-    try { if (!spindle && !bitfire && !booze) sparkle = readSparkleDisk(bytes); } catch { /* not one */ }
-    let krill: KrillDisk | null = null;
-    try { if (!spindle && !bitfire && !booze && !sparkle) krill = readKrillDisk(bytes); } catch { /* not one */ }
-    let covert: CovertDisk | null = null;
-    try { if (!spindle && !bitfire && !booze && !sparkle && !krill) covert = readCovertDisk(bytes); } catch { /* not one */ }
-    let dloc: DlocDisk | null = null;
-    try { if (!spindle && !bitfire && !booze && !sparkle && !krill && !covert) dloc = readDlocDisk(bytes); } catch { /* not one */ }
-    // an IFFL file is beside whatever else the disk is: one file holding the parts a game loads
-    let iffl: IfflDisk | null = null;
-    try { iffl = readIfflDisk(bytes); } catch { /* none */ }
-    setDisk({ name, path, bytes, img, spindle, bitfire, booze, sparkle, krill, covert, dloc, iffl, pirateslayer, paraprotect, diskspeed, ocean, sides });
-    const out = !keepOther && tape ? `; ejected ${tape.name}` : '';
-    if (!keepOther) setTape(null);
-    showSection('disk');
+    return { name: e.name, path: e.path, ...r, sides: after.map(s => ({ name: s.name, bytes: s.bytes, ...(s.path ? { path: s.path } : {}) })) };
+  };
+  /** what a disk is, in words, for the toast that says it is in the drive */
+  const diskWords = (d: MountedDisk) => {
+    const { img, spindle, bitfire, booze, sparkle, krill, covert, dloc, pirateslayer, paraprotect, diskspeed, ocean, iffl } = d;
     const kind = spindle ? `, a Spindle 3 disk with ${spindle.jobs.length} job${spindle.jobs.length === 1 ? '' : 's'}`
       : bitfire ? `, a Bitfire disk with ${bitfire.files.length} file${bitfire.files.length === 1 ? '' : 's'} of its own`
       : booze ? `, a BoozeLoader disk with ${booze.files.length} file${booze.files.length === 1 ? '' : 's'} of its own`
@@ -886,33 +892,165 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       : diskspeed ? `; ${diskspeed.summary} (the Disk-Speed tab)`
       : ocean ? `; ${ocean.summary}` : '';
     const ifflText = iffl ? `; ${iffl.files.map(f => `"${f.name}"`).join(', ')} ${iffl.files.length === 1 ? 'is an IFFL file' : 'are IFFL files'} with ${iffl.files.reduce((a, f) => a + f.parts.length, 0)} parts (the IFFL parts tab)` : '';
-    const then = sides.length ? `; then ${sides.map(s => s.name).join(', ')}, which Sindri turns to when the program asks` : '';
-    toast(`Mounted ${name}: "${img.name}"${img.format === 'G64' ? ' (G64)' : ''}, ${img.files.length} file${img.files.length === 1 ? '' : 's'}${kind}${ifflText}${then}${out}`, 'ok');
+    return `"${img.name}"${img.format === 'G64' ? ' (G64)' : ''}, ${img.files.length} file${img.files.length === 1 ? '' : 's'}${kind}${ifflText}`;
   };
-  const mountDisk = async () => {
+  /** two images are the same one: the same bytes, or the same file */
+  const sameImage = (a: MediaImage, b: MediaImage) => a.bytes === b.bytes || (!!a.path && a.path === b.path) || (a.name === b.name && a.bytes.length === b.bytes.length && a.bytes.every((v, i) => v === b.bytes[i]));
+  /** a disk mounted takes the tape out of the datasette, and a tape put in takes the disk out (the one loaded last is
+   *  the one worked on, and Build & Run gives VICE no medium left from before); both stay when they come together
+   *  (`keepOther`: Smart attach or a drop with both). `sides`: the disks mounted after it, ready to go into drive 8
+   *  when the program asks for them; `add`: they all go after the disks mounted already, the one in drive 8 stays */
+  const mountBytes = (name: string, path: string | null, bytes: Uint8Array, sides: DiskSide[] = [], keepOther = false, add = false) => {
+    const now = mediaNow.current;
+    // a 1581 disk is for scripts (disks.mounted): Mimir's own disk is a 1541's, and stays as it is
+    if (diskKindOf(bytes) === 'd81') {
+      const d = new DiskEdit(bytes);
+      setScriptD81({ name, bytes });
+      toast(`${name}: "${d.name}", a D81 with ${d.files.length} file${d.files.length === 1 ? '' : 's'}, kept for scripts: disks.mounted in a JavaScript script is this disk${now.disk ? ` (${now.disk.name} stays mounted)` : ''}. Mimir's own disk, with its files and loaders, is a D64 or a G64`, 'ok');
+      return;
+    }
+    // (a D81 picked with the others is left out: drive 8 is a 1541)
+    const set: MediaImage[] = [{ name, path, bytes }, ...sides.filter(x => diskKindOf(x.bytes) !== 'd81').map(x => ({ name: x.name, path: x.path ?? null, bytes: x.bytes }))];
+    if (add && now.disk) {
+      const fresh = set.filter(e => !now.disks.some(d => sameImage(d, e)));
+      if (!fresh.length) { toast(`${set.map(e => e.name).join(', ')} ${set.length === 1 ? 'is' : 'are'} mounted already`, 'info'); return; }
+      const all = [...now.disks, ...fresh], at = all.findIndex(d => d.bytes === now.disk!.bytes);
+      setDisks(all);
+      setDisk({ ...now.disk, sides: readDisk(now.disk, all.slice(at + 1)).sides });
+      showSection('disk');
+      toast(`Added ${fresh.map(e => e.name).join(', ')}: ${all.length} disks mounted, ${now.disk.name} stays in drive 8. The Disk section's buttons put another in, Alt+N the next`, 'ok');
+      return;
+    }
+    setScriptD81(null);
+    const d = readDisk(set[0], set.slice(1));
+    setDisks(set); setDisk(d);
+    const out = !keepOther && now.tape ? `; ejected ${now.tape.name}${now.tapes.length > 1 ? ` and the other tape${now.tapes.length > 2 ? 's' : ''}` : ''}` : '';
+    if (!keepOther) { setTape(null); setTapes([]); }
+    showSection('disk');
+    const then = set.length > 1 ? `; ${set.slice(1).map(e => e.name).join(', ')} mounted after it, ready to go into drive 8 when the program asks (the Disk section's buttons, Alt+N the next; Sindri turns to them itself)` : '';
+    toast(`Mounted ${name}: ${diskWords(d)}${then}${out}`, 'ok');
+  };
+  /** (`add`: beside the disks mounted already) */
+  const mountDisk = async (add = false) => {
     if (!kr) return needDesktop();
-    try { const r = await kr.openDisk(); if (r) mountBytes(r.name, r.path, r.bytes, r.sides); } catch (e) { toast(errorText(e), 'err'); }
+    try { const r = await kr.openDisk(add ? { add: true } : undefined); if (r) mountBytes(r.name, r.path, r.bytes, r.sides, false, add); } catch (e) { toast(errorText(e), 'err'); }
   };
-  const ejectDisk = () => { if (disk) toast(`Ejected ${disk.name}`, 'info'); setDisk(null); setScriptD81(null); };
+  /** Disk `i` of the ones mounted into drive 8, as a hand changes it: the Explorer shows it, and a run of the whole C64
+   *  being debugged gets it in its drive (`why`: said in the toast) */
+  const putDisk = (i: number, why = '') => {
+    const { disks: set, disk: cur } = mediaNow.current, e = set[i];
+    if (!e || cur?.bytes === e.bytes) return;
+    try {
+      const d = readDisk(e, set.slice(i + 1));
+      setDisk(d);
+      toast(`Drive 8: disk ${i + 1} of ${set.length}${why}, ${e.name}: ${diskWords(d)}`, 'info');
+    } catch (err) { toast(`${e.name}: ${errorText(err)}`, 'err'); }
+  };
+  /** the next disk mounted into drive 8 (`step` -1: the one before); after the last, the first */
+  const nextDisk = (step = 1) => {
+    const { disks: set, disk: cur } = mediaNow.current;
+    if (set.length < 2) { toast(set.length ? `${set[0].name} is the only disk mounted: Add disk images… mounts more beside it` : 'No disk is mounted: Mount disk images… mounts one, or several for a game or a demo on more disks', 'info'); return; }
+    const at = cur ? set.findIndex(d => d.bytes === cur.bytes) : -1;
+    putDisk((((at < 0 && step < 0 ? 0 : at) + step) % set.length + set.length) % set.length);
+  };
+  /** disk `i` taken out of the ones mounted (the one in drive 8: the next goes in) */
+  const removeDisk = (i: number) => {
+    const { disks: set, disk: cur } = mediaNow.current, e = set[i];
+    if (!e) return;
+    const left = set.filter((_, k) => k !== i);
+    if (!left.length) { ejectDisk(); return; }
+    setDisks(left);
+    try {
+      if (cur?.bytes === e.bytes) {
+        const j = Math.min(i, left.length - 1);
+        setDisk(readDisk(left[j], left.slice(j + 1)));
+        toast(`Took ${e.name} out: ${left[j].name} is in drive 8`, 'info');
+      } else if (cur) {
+        setDisk({ ...cur, sides: readDisk(cur, left.slice(left.findIndex(d => d.bytes === cur.bytes) + 1)).sides });
+        toast(`Took ${e.name} out of the disks mounted`, 'info');
+      }
+    } catch (err) { toast(errorText(err), 'err'); }
+  };
+  const ejectDisk = () => {
+    const { disk: d, disks: set } = mediaNow.current;
+    if (d) toast(`Ejected ${d.name}${set.length > 1 ? ` and the ${set.length - 1} other disk${set.length === 2 ? '' : 's'} mounted` : ''}`, 'info');
+    setDisk(null); setDisks([]); setScriptD81(null);
+  };
   /* ---- the tape in the datasette (13.5e) ---- */
-  /** (the disk goes out, as `mountBytes` says, unless `keepOther`) */
-  const insertTapeBytes = (name: string, path: string | null, bytes: Uint8Array, keepOther = false) => {
-    const img = readTape(bytes);
-    setTape({ name, path, bytes, img });
-    const out = !keepOther && disk ? `; ejected ${disk.name}` : '';
-    if (!keepOther) setDisk(null);
-    showSection('tape');
+  /** what each tape image holds, read once */
+  const tapeRead = useRef(new WeakMap<Uint8Array, MountedTape['img']>());
+  const readTapeOf = (e: MediaImage): MountedTape => {
+    let img = tapeRead.current.get(e.bytes);
+    if (!img) { img = readTape(e.bytes); tapeRead.current.set(e.bytes, img); }
+    return { name: e.name, path: e.path, bytes: e.bytes, img };
+  };
+  /** what a tape holds, in words, for the toast that says it is in the datasette: `(612 s): 5 files (…)` */
+  const tapeWords = (t: MountedTape) => {
+    const { img } = t;
     // a T64 tape archive (13.5j): its directory's files, no pulses
-    if (img.t64) { toast(`Inserted ${name} (a T64${img.t64.name ? `, "${img.t64.name}"` : ''}): ${img.files.length} file${img.files.length === 1 ? '' : 's'}${out}`, 'ok'); return; }
+    if (img.t64) return `(a T64${img.t64.name ? `, "${img.t64.name}"` : ''}): ${img.files.length} file${img.files.length === 1 ? '' : 's'}`;
     const LABEL: Record<TapeFile['format'], string> = { cbm: 'KERNAL', tapetool: 'TapeTool', turbotape: 'Turbo Tape', freeload: 'Freeload', usgold: 'US Gold', megasave: 'Mega-Save', melbourne: 'Melbourne House', burner: 'Burner', novaload: 'Novaload', ocean: 'Ocean', wildload: 'Wildload', microload: 'Microload', cyberload: 'Cyberload', firebird: 'Firebird', t64: 'T64' };
     const kinds = (Object.keys(LABEL) as TapeFile['format'][]).map(k => { const n = img.files.filter(f => f.format === k).length; return n ? `${n} ${LABEL[k]}` : ''; }).filter(Boolean).join(', ');
-    toast(`Inserted ${name} (${Math.round(img.seconds)} s): ${img.files.length} file${img.files.length === 1 ? '' : 's'}${kinds ? ` (${kinds})` : ''}${img.unknown.length ? `, and turbo data of a loader Sindri runs` : ''}${out}`, 'ok');
+    return `(${Math.round(img.seconds)} s): ${img.files.length} file${img.files.length === 1 ? '' : 's'}${kinds ? ` (${kinds})` : ''}${img.unknown.length ? `, and turbo data of a loader Sindri runs` : ''}`;
   };
-  const insertTape = async () => {
+  /** (the disk goes out, as `mountBytes` says, unless `keepOther`; `more`: the tapes after it, ready to go into the
+   *  datasette; `add`: they all go after the tapes there already, the one in the datasette stays) */
+  const insertTapeBytes = (name: string, path: string | null, bytes: Uint8Array, keepOther = false, add = false, more: DiskSide[] = []) => {
+    const now = mediaNow.current;
+    const set: MediaImage[] = [{ name, path, bytes }, ...more.map(x => ({ name: x.name, path: x.path ?? null, bytes: x.bytes }))];
+    if (add && now.tape) {
+      const fresh = set.filter(e => !now.tapes.some(d => sameImage(d, e)));
+      if (!fresh.length) { toast(`${set.map(e => e.name).join(', ')} ${set.length === 1 ? 'is' : 'are'} there already`, 'info'); return; }
+      setTapes([...now.tapes, ...fresh]);
+      showSection('tape');
+      toast(`Added ${fresh.map(e => e.name).join(', ')}: ${now.tapes.length + fresh.length} tapes, ${now.tape.name} stays in the datasette. The Tape section's buttons put another in`, 'ok');
+      return;
+    }
+    const t = readTapeOf(set[0]);
+    setTapes(set); setTape(t);
+    const out = !keepOther && now.disk ? `; ejected ${now.disk.name}${now.disks.length > 1 ? ` and the other disk${now.disks.length > 2 ? 's' : ''}` : ''}` : '';
+    if (!keepOther) { setDisk(null); setDisks([]); }
+    showSection('tape');
+    const then = set.length > 1 ? `; ${set.slice(1).map(e => e.name).join(', ')} after it, ready to go into the datasette (the Tape section's buttons)` : '';
+    toast(`Inserted ${name} ${tapeWords(t)}${then}${out}`, 'ok');
+  };
+  const insertTape = async (add = false) => {
     if (!kr) return needDesktop();
-    try { const r = await kr.openTape(); if (r) insertTapeBytes(r.name, r.path, r.bytes); } catch (e) { toast(errorText(e), 'err'); }
+    try { const r = await kr.openTape(add ? { add: true } : undefined); if (r) insertTapeBytes(r.name, r.path, r.bytes, false, add, r.more ?? []); } catch (e) { toast(errorText(e), 'err'); }
   };
-  const ejectTape = () => { if (tape) toast(`Ejected ${tape.name}`, 'info'); setTape(null); };
+  /** tape `i` of the ones there into the datasette (a run of the whole C64 being debugged gets it too) */
+  const putTape = (i: number, why = '') => {
+    const { tapes: set, tape: cur } = mediaNow.current, e = set[i];
+    if (!e || cur?.bytes === e.bytes) return;
+    try {
+      const t = readTapeOf(e);
+      setTape(t);
+      toast(`Datasette: tape ${i + 1} of ${set.length}${why}, ${e.name} ${tapeWords(t)}`, 'info');
+    } catch (err) { toast(`${e.name}: ${errorText(err)}`, 'err'); }
+  };
+  const nextTape = (step = 1) => {
+    const { tapes: set, tape: cur } = mediaNow.current;
+    if (set.length < 2) { toast(set.length ? `${set[0].name} is the only tape: Add tape images… puts more beside it` : 'No tape is in the datasette', 'info'); return; }
+    const at = cur ? set.findIndex(d => d.bytes === cur.bytes) : -1;
+    putTape((((at < 0 && step < 0 ? 0 : at) + step) % set.length + set.length) % set.length);
+  };
+  const removeTape = (i: number) => {
+    const { tapes: set, tape: cur } = mediaNow.current, e = set[i];
+    if (!e) return;
+    const left = set.filter((_, k) => k !== i);
+    if (!left.length) { ejectTape(); return; }
+    setTapes(left);
+    if (cur?.bytes === e.bytes) {
+      const j = Math.min(i, left.length - 1);
+      try { setTape(readTapeOf(left[j])); } catch (err) { toast(errorText(err), 'err'); }
+      toast(`Took ${e.name} out: ${left[j].name} is in the datasette`, 'info');
+    } else toast(`Took ${e.name} out of the tapes`, 'info');
+  };
+  const ejectTape = () => {
+    const { tape: t, tapes: set } = mediaNow.current;
+    if (t) toast(`Ejected ${t.name}${set.length > 1 ? ` and the ${set.length - 1} other tape${set.length === 2 ? '' : 's'}` : ''}`, 'info');
+    setTape(null); setTapes([]);
+  };
   /** the tape each file opened from it came from, and where it stood after the file: Sindri plays it on from there.
    *  `header`: the file is a KERNAL file's header (the tape buffer), not a program Sindri runs; `boot`: the KERNAL
    *  program whose loader loads it, for a file of a turbo loader (tapeBoot: Sindri runs the tape from it when the file
@@ -1743,7 +1881,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   const openDroppedProject = (p: Project, name: string) => { leaveProject(); replace(p); resetView(); toast(`Opened project ${name} as work without a project: Save creates a project from it`, 'ok'); };
   const readDropped = async (list: FileList, add: boolean, at: string | null = null) => {
     const prgs: OpenedPrg[] = [];
-    const disks: DiskSide[] = [];
+    const disks: DiskSide[] = [], tapes: DiskSide[] = [];
     // a disk and a tape dropped together both stay (else the one dropped takes the other out)
     const both = Array.from(list).some(f => /\.[dg]64$/i.test(f.name)) && Array.from(list).some(f => /\.t(ap|64)$/i.test(f.name));
     // an Assembler project: the files are copied into its folder (a disk or a tape is put in the drive, as before)
@@ -1762,7 +1900,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
           continue;
         }
         if (/\.[dg]64$/i.test(f.name)) { disks.push({ name: f.name, bytes: buf }); continue; }
-        if (/\.t(ap|64)$/i.test(f.name)) { insertTapeBytes(f.name, null, buf, both); continue; }
+        if (/\.t(ap|64)$/i.test(f.name)) { tapes.push({ name: f.name, bytes: buf }); continue; }
         // a cartridge image (known by its header): the chips of its boot bank, with the image
         if (isCrt(buf)) { const o = openCartridge(f.name, buf); prgs.push(...o.files.map(x => ({ ...withId(x), cart: o.cart }))); continue; }
         // a .prg, or a VICE snapshot (known by its header)
@@ -1770,11 +1908,16 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         prgs.push({ ...withId(o), ...(o.entries ? { entries: o.entries } : {}), ...(o.snapshot ? { snapshot: o.snapshot } : {}), ...(o.start != null ? { start: o.start } : {}) });
       } catch (e) { toast(errorText(e), 'err'); }
     }
+    // several disks (or tapes): all mounted, in the order they go in (a release's first side in the drive, the others
+    // after it, then the rest by name), ready for the program to ask for them; with Shift, beside the ones mounted
+    const inOrder = (list: DiskSide[]) => releaseOrder(list.map(d => d.name)).map(n => list.find(d => d.name === n)!);
+    if (tapes.length) {
+      const [first, ...more] = inOrder(tapes);
+      try { insertTapeBytes(first.name, null, first.bytes, both, add, more); } catch (e) { toast(`${first.name}: ${errorText(e)}`, 'err'); }
+    }
     if (disks.length) {
-      // (several disks of one release: its first side, the others after it; else the last one, as before)
-      const names = disks.map(d => d.name), sidesAfter = (d: DiskSide) => nextSides(d.name, names);
-      const first = disks.reduce((a, d) => (sidesAfter(d).length >= sidesAfter(a).length ? d : a));
-      try { mountBytes(first.name, null, first.bytes, sidesAfter(first).map(n => disks.find(d => d.name === n)!), both); } catch (e) { toast(`${first.name}: ${errorText(e)}`, 'err'); }
+      const [first, ...sides] = inOrder(disks);
+      try { mountBytes(first.name, null, first.bytes, sides, both, add); } catch (e) { toast(`${first.name}: ${errorText(e)}`, 'err'); }
     }
     if (copied.length) useAsmLink.getState().request('drop', { files: copied, at });
     addFiles(prgs, add);
@@ -2144,19 +2287,40 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   const dbgAddr = (a: Addr) => (A.spaces && a >= 0 && a < A.owner.length && A.owner[a] >= 0 ? bankText(a) : `$${h4(a)}`);
   const reasmDbg = useReasmDebug({
     A, project, labels: dbgLabels, addrText: dbgAddr, namesIn: dbgNamesIn, nameOf: a => linkName(R, A, a).name, breakpoints: breakpointSet, onBreakpoint: toggleLiveBreakpoint, breakConds: project.breakConds ?? NO_CONDS, names: scriptsNames, onBreakCond: openBreakCond, watches: project.watches ?? NO_WATCHES, accessStops: project.accessStops ?? NO_STOPS, onAccessStop: switchAccessStop, valueOf: t => initValue(t, scriptsNames), disk: disk?.bytes ?? null, toast,
-    // the tape mounted (a .tap, not a T64, which has no pulses) in the datasette: wound to where the program's file
-    // ended on it when the file came from it, else at its start
-    tape: tape && !tape.img.t64 ? { tap: tape.bytes, at: project.files.map(f => tapeOf.current.get(f.id)).find(t => !!t && t.tap === tape.bytes && !t.header)?.file.to ?? 0 } : null,
-    // A KERNAL file of the tape in the datasette that loads over the system's vectors ($028f-$0333) starts itself as it
-    // loads: a boot file whose loader takes over through the STOP vector while the KERNAL is still reading it
-    // (Novaload). Debug has the C64 load it with LOAD, from the end of the file before it: the tape as it is while the
-    // project's bytes are the tape's, else with the file written again from them (a patch), as Build & Run does.
+    // (the tape in the datasette, a .tap: a T64 has no pulses)
+    tapeNow: tape && !tape.img.t64 ? tape.bytes : null,
+    // the disk a run of the whole C64 starts with in drive 8: the one the program was loaded from when it is mounted (a
+    // run before it may have left another in, as the program asked), else the one in
+    diskForRun: () => {
+      const { disks: set, disk: cur } = mediaNow.current;
+      const own = project.files.map(f => diskOf.current.get(f.id) ?? diskBootOf.current.get(f.id)?.disk).find(b => !!b && set.some(d => d.bytes === b));
+      if (own && own !== cur?.bytes) { putDisk(set.findIndex(d => d.bytes === own), ', the one the program was loaded from'); return own; }
+      return cur?.bytes ?? null;
+    },
+    // the tape in the datasette (a .tap, not a T64, which has no pulses): the one the program's file came from when it
+    // is there, wound to where the file ended on it; else the one in, at its start
+    tapeForRun: () => {
+      const { tapes: set, tape: cur } = mediaNow.current;
+      const own = project.files.map(f => tapeOf.current.get(f.id)).find(t => !!t && !t.header && set.some(x => x.bytes === t.tap));
+      if (own && own.tap !== cur?.bytes) putTape(set.findIndex(x => x.bytes === own.tap), ', the one the program was loaded from');
+      const tap = own?.tap ?? cur?.bytes ?? null;
+      if (!tap || isT64(tap)) return null;
+      return { tap, at: own?.tap === tap ? own.file.to : 0 };
+    },
+    // A KERNAL file of a tape there that loads over the system's vectors ($028f-$0333) starts itself as it loads: a
+    // boot file whose loader takes over through the STOP vector while the KERNAL is still reading it (Novaload). Debug
+    // has the C64 load it with LOAD, from the end of the file before it: the tape as it is while the project's bytes
+    // are the tape's, else with the file written again from them (a patch), as Build & Run does.
     loadFromTape: () => {
       const f0 = A.files[0], t0 = tapeOf.current.get(project.files[0]?.id ?? '');
-      if (!tape || tape.img.t64 || !f0 || !t0 || t0.header || t0.tap !== tape.bytes) return null;
+      const there = t0 && mediaNow.current.tapes.find(x => x.bytes === t0.tap);
+      if (!there || isT64(there.bytes) || !f0 || !t0 || t0.header) return null;
       const hi = project.files.findIndex(f => { const t = tapeOf.current.get(f.id); return !!t?.header && t.file === t0.file; });
-      return reasmTapeLoad({ bytes: tape.bytes, files: tape.img.files }, t0.file, f0, hi >= 0 ? A.files[hi] : null);
+      return reasmTapeLoad({ bytes: there.bytes, files: readTapeOf(there).img.files }, t0.file, f0, hi >= 0 ? A.files[hi] : null);
     },
+    // the disks and the tapes there, for the buttons beside the C64's screen
+    media: { disks: disks.map(d => d.name), diskAt: disk ? disks.findIndex(d => d.bytes === disk.bytes) : -1, onDisk: i => putDisk(i), onNextDisk: () => nextDisk(1),
+      tapes: tapes.map(t => t.name), tapeAt: tape ? tapes.findIndex(t => t.bytes === tape.bytes) : -1, onTape: i => putTape(i), onNextTape: () => nextTape(1) },
     // the memory the run wrote, as a file: with the files the project has, or a project of its own that starts where
     // the run jumped to (the debugger stops: the program in the window is another)
     onTakeMemory: (m, add) => {
@@ -4751,15 +4915,26 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     { id: 'add', label: 'Add PRG files to the project…', run: () => void openPrgs(project.files.length > 0, 'add') },
     { id: 'open-crt', label: 'Open a cartridge (.crt)…', run: () => void openPrgs(false, 'crt') },
     { id: 'open-vsf', label: 'Open a VICE snapshot (.vsf)…', run: () => void openPrgs(false, 'vsf') },
-    { id: 'mount', label: 'Mount disk image (D64, G64)…', run: () => void mountDisk() },
-    { id: 'tape', label: 'Insert tape image (TAP, T64) in the datasette…', run: () => void insertTape() },
+    { id: 'mount', label: 'Mount disk images (D64, G64; several for a game or a demo on more disks)…', run: () => void mountDisk() },
+    { id: 'mount-add', label: 'Add disk images beside the disks mounted…', run: () => void mountDisk(true) },
+    { id: 'tape', label: 'Insert tape images (TAP, T64) in the datasette…', run: () => void insertTape() },
+    { id: 'tape-add', label: 'Add tape images beside the tapes there…', run: () => void insertTape(true) },
+    ...(disks.length > 1 ? [
+      { id: 'disk-next', label: 'Next disk into drive 8 (after the last: the first)', key: 'Alt+N', run: () => nextDisk(1) },
+      { id: 'disk-prev', label: 'The disk before into drive 8', key: 'Alt+Shift+N', run: () => nextDisk(-1) },
+      ...disks.map((d, i) => ({ id: `disk-put-${i}`, label: `Disk ${i + 1} into drive 8: ${d.name}`, run: () => putDisk(i) })),
+    ] : []),
+    ...(tapes.length > 1 ? [
+      { id: 'tape-next', label: 'Next tape into the datasette (after the last: the first)', run: () => nextTape(1) },
+      ...tapes.map((t, i) => ({ id: `tape-put-${i}`, label: `Tape ${i + 1} into the datasette: ${t.name}`, run: () => putTape(i) })),
+    ] : []),
     { id: 'quicksave', label: 'Open the VICE quicksave snapshot (Alt+F11 in VICE saves one)', key: 'F9', run: () => void openQuicksave() },
     { id: 'quicksave-follow', label: followQuicksave ? 'Stop opening each new VICE quicksave' : 'Open each new VICE quicksave (Alt+F11 in VICE) by itself', run: () => setUi({ followQuicksave: !followQuicksave }) },
     ...packing.flatMap((p, i) => (p ? [{ id: `unpack-${i}`, label: external ? `Unpack ${project.files[i]?.name} with ${unpackerName}` : `Unpack ${project.files[i]?.name}`, run: () => void unpackFile(i) }] : [])),
     { id: 'terminal', label: 'Open a terminal in the project folder (VICE on PATH, kickass runs Kick Assembler)', run: () => void openTerminal() },
     { id: 'editor', label: `Open the export in ${editors?.current?.name ?? 'an external editor'} (its folder, with ${mainSource(R)} open)`, run: () => void openEditor() },
-    ...(disk ? [{ id: 'eject', label: `Eject ${disk.name}`, run: ejectDisk }] : []),
-    ...(tape ? [{ id: 'eject-tape', label: `Eject the tape ${tape.name}`, run: ejectTape }] : []),
+    ...(disk ? [{ id: 'eject', label: disks.length > 1 ? `Eject ${disk.name} and the other disks mounted` : `Eject ${disk.name}`, run: ejectDisk }] : []),
+    ...(tape ? [{ id: 'eject-tape', label: tapes.length > 1 ? `Eject the tape ${tape.name} and the other tapes` : `Eject the tape ${tape.name}`, run: ejectTape }] : []),
     { id: 'demo', label: 'Load the showcase demo (every block type, with a guided tour)', run: () => loadDemo() },
     { id: 'goto', label: 'Go to address, label or range…', key: 'G', run: () => setModal('goto') },
     { id: 'medium-next', label: 'Open the next program on the disk (or the tape)', key: 'Alt+↓', run: () => openNextFrom(1) },
@@ -5030,6 +5205,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       if (ctrl && !e.shiftKey && !typing && !k.modal && !k.editing && e.key.toLowerCase() === 'c' && k.tab === 'listing' && (t?.closest?.('.listing') || !window.getSelection()?.toString())) return run('copy-lines');
       // Alt+Enter: the script editor in full screen and back (in its code Monaco's command does it)
       if (e.altKey && !ctrl && !e.shiftKey && e.key === 'Enter' && k.tab === 'scripts' && !k.modal && !e.defaultPrevented) { e.preventDefault(); toggleScriptsFull(); return; }
+      // Alt+N (Alt+Shift+N): the next disk into drive 8 (the one before), as VICE has them
+      if (e.altKey && !ctrl && !k.modal && e.code === 'KeyN') { const c = k.commands.find(x => x.id === (e.shiftKey ? 'disk-prev' : 'disk-next')); if (c) { e.preventDefault(); c.run(); return; } }
       if (e.altKey && !ctrl && !e.shiftKey && !k.modal && /^[1-9]$/.test(e.key)) { const c = k.commands.find(x => x.key === `Alt+${e.key}` && x.id.startsWith('script-run-')); if (c) { e.preventDefault(); c.run(); return; } }
       // (an Assembler project's Shift+F5: its build in the debugger)
       // Mimir's own debugger (spec 13.2c): Ctrl+F5 starts it, Ctrl+Shift+F5 stops it; while it debugs, F8 steps, F6 goes
@@ -5531,8 +5708,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     if (menu?.owner === 'file') { setMenu(null); return; }
     const r = e.currentTarget.getBoundingClientRect();
     setMenu({ owner: 'file', x: r.left, y: r.bottom + 2, items: asmMode ? [
-      { label: 'Mount disk image (D64, G64)…', run: () => void mountDisk() },
-      { label: 'Insert tape image (TAP, T64)…', run: () => void insertTape() },
+      { label: 'Mount disk images (D64, G64)…', run: () => void mountDisk() },
+      { label: 'Insert tape images (TAP, T64)…', run: () => void insertTape() },
       { sep: true },
       { label: 'Save project', key: 'Ctrl+S', run: () => void saveProject() },
     ] : [
@@ -5541,8 +5718,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       { label: 'Open PRG files…', key: 'Ctrl+O', run: () => void openPrgs(false, 'prg') },
       { label: 'Open a cartridge (.crt)…', run: () => void openPrgs(false, 'crt') },
       { label: 'Open a VICE snapshot (.vsf)…', run: () => void openPrgs(false, 'vsf') },
-      { label: 'Mount disk image (D64, G64)…', run: () => void mountDisk() },
-      { label: 'Insert tape image (TAP, T64)…', run: () => void insertTape() },
+      { label: 'Mount disk images (D64, G64)…', run: () => void mountDisk() },
+      { label: 'Insert tape images (TAP, T64)…', run: () => void insertTape() },
       { sep: true },
       { label: 'Continue in the Assembler…', run: () => void startContinue() },
       { sep: true },
@@ -5596,8 +5773,10 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
           scripts={{ list: userScripts, checks: scriptChecks, patches: project.patches, onNew: () => newUserScript(), onOpen: id => { openUserScript(id); setDrawer(null); }, onRun: id => void runUserScript(id), onRemove: removeUserScript, onAdd: addLibraryScript, onGuide: () => { openScriptGuide(); setDrawer(null); } }}
           cart={crt} onOpenBank={(bank, leave) => { openBank(bank, leave); setDrawer(null); }}
           onOneSource={oneSource} fileAddr={fileAddr} bankView={{ A: As, base, cursor: vCursor }} onPlayMusic={a => void playMusic(a)} musicPlayer={toolchain.musicPlayer} onShowBlock={b => { showBlock(b); setDrawer(null); }}
-          disk={disk} packing={packing} onEject={ejectDisk} onShowSpindle={() => setUi({ bottom: 'spindle', panelOpen: true })} onShowBitfire={() => setUi({ bottom: 'bitfire', panelOpen: true })} onShowBooze={() => setUi({ bottom: 'booze', panelOpen: true })} onShowSparkle={() => setUi({ bottom: 'sparkle', panelOpen: true })} onShowKrill={() => setUi({ bottom: 'krill', panelOpen: true })} onShowCovert={() => setUi({ bottom: 'covert', panelOpen: true })} onShowDloc={() => setUi({ bottom: 'dloc', panelOpen: true })} onShowIffl={() => setUi({ bottom: 'iffl', panelOpen: true })} onShowPirateSlayer={() => setUi({ bottom: 'pirateslayer', panelOpen: true })} onShowParaProtect={() => setUi({ bottom: 'paraprotect', panelOpen: true })} onShowDiskSpeed={() => setUi({ bottom: 'diskspeed', panelOpen: true })} onOpenFromDisk={(f, add) => { openFromDisk(f, add); setDrawer(null); }} diskOpen={diskOpen} tapeOpen={tapeOpen}
-          tape={tape} onEjectTape={ejectTape} onShowTape={() => setUi({ bottom: 'tape', panelOpen: true })} onOpenFromTape={(f, add) => { openFromTape(f, add); setDrawer(null); }}
+          disk={disk} disks={{ names: disks.map(d => d.name), at: disk ? disks.findIndex(d => d.bytes === disk.bytes) : -1, onPut: i => putDisk(i), onNext: () => nextDisk(1), onAdd: () => void mountDisk(true),
+            onMenu: (i, x, y) => setMenu({ x, y, items: [{ label: `Put ${disks[i]?.name} into drive 8`, run: () => putDisk(i) }, { label: `Take ${disks[i]?.name} out of the disks mounted`, run: () => removeDisk(i) }] }) }} packing={packing} onEject={ejectDisk} onShowSpindle={() => setUi({ bottom: 'spindle', panelOpen: true })} onShowBitfire={() => setUi({ bottom: 'bitfire', panelOpen: true })} onShowBooze={() => setUi({ bottom: 'booze', panelOpen: true })} onShowSparkle={() => setUi({ bottom: 'sparkle', panelOpen: true })} onShowKrill={() => setUi({ bottom: 'krill', panelOpen: true })} onShowCovert={() => setUi({ bottom: 'covert', panelOpen: true })} onShowDloc={() => setUi({ bottom: 'dloc', panelOpen: true })} onShowIffl={() => setUi({ bottom: 'iffl', panelOpen: true })} onShowPirateSlayer={() => setUi({ bottom: 'pirateslayer', panelOpen: true })} onShowParaProtect={() => setUi({ bottom: 'paraprotect', panelOpen: true })} onShowDiskSpeed={() => setUi({ bottom: 'diskspeed', panelOpen: true })} onOpenFromDisk={(f, add) => { openFromDisk(f, add); setDrawer(null); }} diskOpen={diskOpen} tapeOpen={tapeOpen}
+          tape={tape} tapes={{ names: tapes.map(t => t.name), at: tape ? tapes.findIndex(t => t.bytes === tape.bytes) : -1, onPut: i => putTape(i), onNext: () => nextTape(1), onAdd: () => void insertTape(true),
+            onMenu: (i, x, y) => setMenu({ x, y, items: [{ label: `Put ${tapes[i]?.name} into the datasette`, run: () => putTape(i) }, { label: `Take ${tapes[i]?.name} out of the tapes`, run: () => removeTape(i) }] }) }} onEjectTape={ejectTape} onShowTape={() => setUi({ bottom: 'tape', panelOpen: true })} onOpenFromTape={(f, add) => { openFromTape(f, add); setDrawer(null); }}
           onDiskFileMenu={(f, x, y) => fileScriptMenu(`dir/${f.track}/${f.sector}`, f.name, x, y)} onTapeFileMenu={(f, x, y) => fileScriptMenu(`tape/${tape?.img.files.indexOf(f)}`, f.name, x, y)}
           asmBm={asmMode ? { bookmarks: asmBms, selected: asmBmSel, onSelect: setAsmBmSel, onGo: id => asmAsk2('bmGo', { id }), onAdd: () => asmAsk2('bmAdd'), onEdit: editAsmBookmark, onDelete: deleteAsmBookmark,
             editing: asmBmEdit ? { ...asmBmEdit, onSave: saveAsmBookmark, onCancel: () => setAsmBmEdit(null), onPreview: (file, line, end) => asmAsk2('line', { at: file, line, end }) } : null } : null}

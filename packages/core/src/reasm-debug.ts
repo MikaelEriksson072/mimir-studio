@@ -369,7 +369,8 @@ export function reasmRunFindings(p: Pick<ReasmDebugProgram, 'check'> & { cart?: 
     const stop = k === 1 ? findBlock(A.blocks, start)?.end ?? size : size;
     while (a < stop && cls[a] === k) a++;
     const end = a; a--;
-    if (k === 1) { out.push({ kind: 'code', start, end, type: findBlock(A.blocks, start)!.type }); continue; }
+    // (an instruction that reaches past its block's end into no block at all: the bytes there are no block's to mark)
+    if (k === 1) { const b = findBlock(A.blocks, start); if (b) out.push({ kind: 'code', start, end, type: b.type }); continue; }
     if (end - start < RAN_MIN) continue;
     const from = findBytes(loaded, written, mem, start, end);
     // (in a cartridge project the RAM the files have is the files that are not chips: a bank's ROM is over it)

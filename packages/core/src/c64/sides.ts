@@ -44,13 +44,39 @@ const order = (a: Mark, b: Mark) => a.num - b.num || a.letter - b.letter;
  * itself, the sides before it and those of another version are left out.
  */
 export function nextSides(name: string, names: readonly string[]): string[] {
-  if (!IMAGE.test(name)) return [];
-  const stem = name.replace(IMAGE, '');
+  return IMAGE.test(name) ? later(name, names, IMAGE).slice(0, 8) : [];
+}
+
+/** the names in `names` that end as `ext` matches and come after `name` in its release, in order */
+function later(name: string, names: readonly string[], ext: RegExp): string[] {
+  const stem = name.replace(ext, '');
   const found: { name: string; mark: Mark }[] = [];
   for (const other of names) {
-    if (!IMAGE.test(other) || other.toLowerCase() === name.toLowerCase()) continue;
-    const m = marks(stem, other.replace(IMAGE, ''));
+    if (!ext.test(other) || other.toLowerCase() === name.toLowerCase()) continue;
+    const m = marks(stem, other.replace(ext, ''));
     if (m && order(m[1], m[0]) > 0) found.push({ name: other, mark: m[1] });
   }
-  return found.sort((a, b) => order(a.mark, b.mark)).slice(0, 8).map(f => f.name);
+  return found.sort((a, b) => order(a.mark, b.mark)).map(f => f.name);
+}
+
+const byName = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
+
+/** a file name's extension (`.d64`), or '' */
+const extOf = (n: string) => /\.[a-z0-9]+$/i.exec(n)?.[0] ?? '';
+
+/**
+ * Disk or tape images picked (or dropped) together, in the order they go into the drive or the datasette: the first
+ * side of the release that has the most of them, the sides after it in their order, then the others by their names
+ * (numbers in them as numbers: image2 before image10). Images of one kind are taken as a release (the same extension).
+ */
+export function releaseOrder(names: readonly string[]): string[] {
+  const sorted = [...names].sort(byName.compare);
+  const after = (n: string) => {
+    const e = extOf(n);
+    return e ? later(n, sorted, new RegExp(`\\${e}$`, 'i')) : [];
+  };
+  if (!sorted.length) return [];
+  const first = sorted.reduce((a, n) => (after(n).length > after(a).length ? n : a), sorted[0]);
+  const go = [first, ...after(first)];
+  return [...go, ...sorted.filter(n => !go.includes(n))];
 }

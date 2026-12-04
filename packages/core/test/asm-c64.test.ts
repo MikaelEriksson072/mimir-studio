@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { AsmC64, asmC64Text, c64Held, c64Key, C64_KEYS, FRAME_CYCLES } from '../src/asm-c64';
 import { asmCallSite, asmLineAt, checkAsm } from '../src/asm-project';
 import { VIC_SCREEN } from '../src/c64/vicscreen';
+import { DiskEdit } from '../src/c64/diskedit';
 import { findC64Roms } from '../src/node';
 
 const roms = findC64Roms();
@@ -160,5 +161,101 @@ describe('the PC\'s keys on the C64\'s keyboard', () => {
     expect(c64Held([shift, { code: 'KeyA', key: c64Key('KeyA', 'A')! }])).toEqual([C64_KEYS.LSHIFT, C64_KEYS.A]);
     expect(c64Held([shift, { code: 'Backslash', key: c64Key('Backslash', '*')! }])).toEqual([C64_KEYS['*']]);
     expect(c64Held([{ code: 'Quote', key: c64Key('Quote', '"')! }])).toEqual([C64_KEYS[2], C64_KEYS.LSHIFT]);
+  });
+});
+
+/** LOAD"<name>",8,1 with the KERNAL's routines, then a JMP to itself at `done`, with the status in $02 */
+const loadFrom = (name: string) => `* = $c000
+start:
+  lda #1
+  ldx #8
+  ldy #1
+  jsr $ffba
+  lda #${name.length}
+  ldx #<name
+  ldy #>name
+  jsr $ffbd
+  lda #0
+  jsr $ffd5
+  lda $90
+  sta $02
+done:
+  jmp done
+name:
+  .text "${name}"
+`;
+
+/** a D64 with one file, `name`, of a byte at $2000, and its ID */
+function diskWith(name: string, byte: number, id: string): Uint8Array {
+  const d = DiskEdit.format('d64', name, id);
+  d.add(name, Uint8Array.of(0x00, 0x20, byte));
+  return d.bytes;
+}
+
+describe.skipIf(!roms?.drive)('disks and tapes changed in the whole C64', () => {
+  const done = (c: ReturnType<typeof checkAsm>) => c.check.labels.get('done') ?? [...c.check.labels].find(([, n]) => n === 'done')?.[0];
+
+  it('takes the disk out and puts another in, as a hand does: the drive is empty half a second, then LOAD reads the new one', () => {
+    const one = diskWith('ONE', 0x11, '01'), two = diskWith('TWO', 0x22, '02');
+    const c = checkAsm({ 'main.asm': loadFrom('TWO') }, 'main.asm', 'kickass');
+    const m = new AsmC64(c, { roms: roms!, disk: one });
+    const drive = m.m.drive!;
+    expect(drive.disk?.name.trim()).toBe('ONE');
+    expect(m.changeDisk(two)).toBe(true);
+    expect(m.diskIn).toBe(two);
+    // (out after a tenth of a second, the new one in half a second after the old one began to come out)
+    m.runFor(Math.round(0.3 * 985248), null);
+    m.m.syncDrive();
+    expect(drive.disk).toBeNull();
+    m.runFor(Math.round(0.4 * 985248), null);
+    m.m.syncDrive();
+    expect(drive.disk?.name.trim()).toBe('TWO');
+    // the program's LOAD finds TWO on the new disk
+    const at = done(c);
+    expect(m.runUntil(x => x.cpu.pc === at, 20_000_000)).toBe('stopped');
+    expect(m.m.ram[0x2000]).toBe(0x22);
+    expect(m.m.ram[0x02] & 0x80).toBe(0);
+  });
+
+  it('gives a C64 with no disk a drive with the one put in, and takes it out again', () => {
+    const two = diskWith('TWO', 0x22, '02');
+    const c = checkAsm({ 'main.asm': loadFrom('TWO') }, 'main.asm', 'kickass');
+    const m = new AsmC64(c, { roms: roms! });
+    expect(m.m.drive).toBeNull();
+    expect(m.changeDisk(two)).toBe(true);
+    expect(m.m.drive?.disk?.name.trim()).toBe('TWO');
+    const at = done(c);
+    expect(m.runUntil(x => x.cpu.pc === at, 20_000_000)).toBe('stopped');
+    expect(m.m.ram[0x2000]).toBe(0x22);
+    expect(m.changeDisk(null)).toBe(true);
+    expect(m.diskIn).toBeNull();
+    // (the drive catches up with the C64 when it is looked at: it runs as the serial bus is used)
+    m.runFor(Math.round(0.2 * 985248), null);
+    m.m.syncDrive();
+    expect(m.m.drive!.disk).toBeNull();
+  });
+
+  it('takes the tape out at once and puts the next in half a second later, PLAY down, where it was wound to', () => {
+    const tapOf = (n: number) => {
+      const tap = new Uint8Array(20 + n);
+      tap.set([...'C64-TAPE-RAW'].map(ch => ch.charCodeAt(0))); tap[12] = 1; tap[16] = n; tap.fill(0x30, 20);
+      return tap;
+    };
+    const a = tapOf(10), b = tapOf(40);
+    const c = checkAsm({ 'main.asm': BARS }, 'main.asm', 'kickass');
+    const m = new AsmC64(c, { roms: roms!, tape: { tap: a, at: 4 } });
+    expect(m.tapeAt?.pos).toBe(4);
+    // (PLAY down: the sense line, bit 4 of $01, reads low)
+    expect(m.m.read(0x01) & 0x10).toBe(0);
+    expect(m.changeTape(b, 25)).toBe(4);
+    expect(m.tapeIn).toBe(b);
+    expect(m.tapeAt).toBeNull();
+    expect(m.m.read(0x01) & 0x10).toBe(0x10);
+    m.runFor(Math.round(0.6 * 985248), null);
+    expect(m.tapeAt).toEqual({ pos: 25, length: 40, motor: false });
+    expect(m.m.read(0x01) & 0x10).toBe(0);
+    expect(m.changeTape(null)).toBe(25);
+    expect(m.tapeAt).toBeNull();
+    expect(m.tapeIn).toBeNull();
   });
 });
