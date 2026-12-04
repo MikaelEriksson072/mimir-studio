@@ -1607,6 +1607,30 @@ const SINGLES: { id: string; name: RegExp; how: RegExp; own: string[]; shared: s
     own: ['A9 .. 8D 00 DD AD 00 DD 10 FB A9 .. 8D 00 DD A9 01 38 E9 01 10 FC AD 00 DD 9D .. .. AD .. .. 8D 00 DD AD 00 DD 30 FB AD .. .. 8D 00 DD CA 10 D0', 'A2 03 2C 00 18 10 FB A9 10 8D 00 18 BD .. .. 29 0F 2C 00 18 30 FB 8D 00 18 2C 00 18 10 FB A9 0F 8D 00 18 2C 00 18 30 FB CA 10 D7', '18 69 33 8D .. .. 20 .. .. A9 55 20 A8 FF A9 33 20 A8 FF'],
     shared: ['AD 00 DD 29 C0 F0 06 C9 80 F0 05 D0 F3', 'A9 11 8D .. .. A2 04 A0 07 20'],
   },
+  {
+    // The Simpsons' TT: the installer's wait for the bus, its M-W and M-E, the load loop, the raster table from the
+    // sprites, the byte for the bus at rest, and the drive's walk through the directory and take of a request;
+    // Project Space Station's four M-W commands. Shared: the drive's send (Interplay's, Pirate Slayer's), the two-bit
+    // send to the drive (Double Dragon's), the receive's start in both forms and its end (Interplay's), the wait for
+    // CLK (Mag Max's, Cobra's, Gauntlet II's) and the raster table's start (Heart of Africa's)
+    id: 'stackboot', name: /^A loader started in the drive's stack page \(Project Space Station, Sentinel Worlds I, Blades of Steel, Double Dribble, The Simpsons\)/, how: /^a fast loader whose drive code starts in the 1541's stack page/,
+    own: ['A2 00 AD 00 DD 85 90 0A 0A 45 90 49 C0 29 C0 F0 09 88 D0 EE CA D0 EB 4C', 'A9 4D 20 A8 FF A9 2D 20 A8 FF A9 57 20 A8 FF A5 AE 38 ED .. .. 08 18 20 A8 FF 28 A5 AF ED .. .. 18 20 A8 FF A9 19 20 A8 FF', '4D 2D 57 80 01 19 4D 2D 57 99 01 19 4D 2D 57 B2 01 19 4D 2D 57 CB 01 19', '4D 2D 45 A9 01 0D',
+      '20 .. .. 2C|8D .. .. 20 .. .. 2C|8D .. .. CA CA 8E .. .. A2 00 20 .. .. 9D .. .. E8 E0 .. D0 F5 8A 18 6D .. .. 8D .. .. 90 03 EE', 'A2 0F BD .. .. 2D 15 D0 F0 .. BC 00 D0 86 .. BD .. .. 2D 17 D0 F0 03 A2 2A', 'AD 00 DD 4A 4A 29 03 4D 00 DD 29 0F 49 FF 85 .. 60',
+      'BD 00 03|06 C9 82 D0 .. BD 03 03|06 D9 .. .. D0 .. BD 04 03|06 D9 .. .. D0 .. BD 01 03|06 99 .. .. BD 02 03|06 99', '20 80 01 85 1B 0A A8 B9 .. .. 85 06 B9 .. .. 85 07 20 80 01 D0'],
+    shared: ['A9 01 8D 00 18 2C 00 18 D0 FB 8E 00 18 8A 0A 29 0F 8D 00 18', 'AD 00 DD 29 0F 09 10 46 .. 90 02 09 20 8D 00 DD', '85 .. 20 .. .. 20 .. .. 20 .. .. 20 .. .. AD 00 DD 29 0F 09 20 8D 00 DD 60', 'AC 12 D0 B1 .. F0 .. 2D 00 DD 8D 00 DD 09 20 A8', 'AC 12 D0 B9 .. .. F0 .. 2D 00 DD 8D 00 DD 09 20 A8',
+      '4D 00 DD 8C 00 DD 45 .. A8 B9 .. .. 60', 'A9 40 2C 00 DD F0 FB A9 7F 4A B0 FD', 'AD 11 D0 29 07 49 07 18 69 .. 85 .. A9 .. 69 00 85'],
+  },
+  {
+    // Jingle Disk's FLOAD3.EXE: the drive's read ahead, its take and send of a byte, the installer's M-W and U3, the
+    // request for a sector, the store of its bytes and the buffer's name with B-P. Shared: the two transfer routines
+    // (Infocom's later interpreters have them; Advance to Boardwalk's build keeps the VIC bank at 0: and #$ec) and
+    // the M-W stored backwards
+    id: 'fload', name: /^FLOAD \(Jingle Disk, Advance to Boardwalk\)/, how: /^a sector loader with its drive code in one of the DOS's own buffers/,
+    own: ['BD 00 04 9D 00 03 E8 D0 F7 AD 00 03 85 B5 F0 11 85 08 AD 01 03 85 B6 85 09 A9 05 85 BC A9 80 85 01', 'A9 80 85 B9 20 80 05 A8 29 04 F0 F8 78 98 09 02 8D 00 18 20 89 05 AD 00 18 29 FD 8D 00 18', '98 46 B9 90 02 09 02 8D 00 18 AD 00 18 A8 29 04 D0 F8 98 29 FD 8D 00 18 CA D0 DD 58 60',
+      'A0 05 B9 .. .. 20 D2 FF 88 10 F7 A0 00 B9 .. .. 20 D2 FF C8 CC .. .. D0 F4 20 CC FF A2 0F 20 C9 FF A9 55 20 D2 FF A9 33 20 D2 FF', 'A9 01 20 .. .. A5 .. 20 .. .. A5 .. 20 .. .. 20 .. .. 85 .. 20 .. .. 85 .. 20 .. .. 85', 'A6 .. D0 0A AA A5 .. 49 FF C5 .. B0 05 8A A0 00 91 .. E6 .. D0 02 E6 .. C6 .. D0', '23 32 42 2D 50 3A 20 32 20 30 00'],
+    shared: ['A9 80 85 .. AD 00 DD 09 10 8D 00 DD AD 00 DD A8 29 80 D0 F8 98 29 EF 8D 00 DD AD 00 DD A8 29 80 F0 F8 98 09 10 8D 00 DD A2 07 CA D0 FD AD 00 DD A8 29 EF 8D 00 DD 98 0A 66 .. 90 E6 A5 .. 49 FF 60', 'A9 80 85 .. AD 00 DD 09 10 8D 00 DD AD 00 DD A8 29 80 D0 F8 98 29 EC 8D 00 DD AD 00 DD A8 29 80 F0 F8 98 09 10 8D 00 DD A2 07 CA D0 FD AD 00 DD A8 29 EC 8D 00 DD 98 0A 66 .. 90 E6 A5 .. 49 FF 60',
+      '85 .. A2 08 20 .. .. 20 .. .. 29 80 D0 F9 20 .. .. 20 .. .. A8 29 80 F0 F8 98 09 10 46 .. 90 02 09 20 8D 00 DD A0 07 88 D0 FD 20 .. .. CA D0 D4 60', '1F 06 00 57 2D 4D'],
+  },
 ];
 
 describe('the loaders and protections of single titles', () => {
@@ -1671,6 +1695,46 @@ describe('the loaders and protections of single titles', () => {
         expect(l.parts[1].what).toMatch(/^code for the 1541 at \$0400, where the DOS's U4 /);
       }
     }
+  });
+
+  it("the stack-page loader's bootstrap and main drive code are a part each, with where each build runs", () => {
+    const boot = 'A0 04 A9 04 2C 00 18 30 1D F0 F9 AD 00 18 4A 66 14 A9 04 2C 00 18 30 0E D0 F9 AD 00 18 4A 66 14 88 D0 DF A5 14 60 68 68 60 78 A9 08 8D 00 18 A9 01 2C 00 18 F0 FB 8D 00 18 A2 00 20 80 01 9D 00';
+    const main = 'A9 08 8D 00 18 AD 00 1C 09 08 8D 00 1C A9 01 85 1C A9 08 8D 00 18 AD 07 1C A0 01 8C 05 1C 8D 07 1C A0 0A 84 8B 58 A9 B0 85 00 A5 00 30 FC 58 A9 80 85 00 A5 00 30 FC C9 01 F0 18 C6 8B 30 E4 D0 04 A9 C0 85 00 A5 16 85 12 A5 17 85 13 A5 00 30 FC 10 DB 78';
+    const two = ' 04 20 80 01 9D 00 05 E8 D0 F1 4C CB 04', four = ' 04 20 80 01 9D 00 05 20 80 01 9D 00 06 20 80 01 9D 00 07 E8 D0 E5';
+    // [the bootstrap's end and length, the main code's own bytes and length, the pages and who has the build]
+    const builds: [string, number, string, number, RegExp][] = [
+      [two, 0x4d, ' A5 23 30 07 C5 17 F0 11 4C C0 04', 0x200, /^code for the 1541 at \$0400, two pages, as The Simpsons has it/],
+      [two, 0x4d, ' AE 01 03 86 07 AD 00 03 85 06', 0x200, /^code for the 1541 at \$0400, two pages, as Blades of Steel has it/],
+      [four, 0x69, ' A5 23 C5 17 F0 03 4C E7 04', 0x3fe, /^code for the 1541 at \$0400, four pages, as Sentinel Worlds I has it/],
+    ];
+    const pad = (h: string, n: number) => h + ' EA'.repeat(n - h.split(' ').length);
+    for (const [bootEnd, nBoot, own, nMain, what] of builds) {
+      // as the files keep them: the bootstrap and, right after it, the main code
+      const l = loaders(withData(pad(boot + bootEnd, nBoot) + ' ' + pad(main + own, nMain) + ' 00 00')).find(x => x.id === 'stackboot')!;
+      expect(l).toMatchObject({ sure: 'match' });
+      expect(l.parts).toHaveLength(2);
+      expect(l.parts[0]).toMatchObject({ role: 'drivecode', start: 0x2000, end: 0x2000 + nBoot });
+      expect(l.parts[0].what).toMatch(/^code for the 1541 at \$0180, in its stack page/);
+      expect(l.parts[1]).toMatchObject({ role: 'drivecode', start: 0x2000 + nBoot, end: 0x2000 + nBoot + nMain });
+      expect(l.parts[1].what).toMatch(what);
+    }
+    // Project Space Station: the main code (a page for $0500) and the bootstrap are apart in its file
+    const pss = loaders(withData(pad('20 80 01 AA 86 A3 38 B0 06 20 80 01 9D 00 02 CA 10 F7 A9 08 8D 00 18 AD 00 1C 09 08 8D 00 1C', 0xee) + ' 00 00', boot + ' 05 E8 D0 F7 E8 86 1C 4C 00 05 00 00')).find(x => x.id === 'stackboot')!;
+    expect(pss.parts).toHaveLength(2);
+    expect(pss.parts[0]).toMatchObject({ role: 'drivecode', start: 0x2000, end: 0x2000 + 0xee });
+    expect(pss.parts[0].what).toMatch(/^code for the 1541 at \$0500, a page, as Project Space Station has it/);
+    expect(pss.parts[1]).toMatchObject({ role: 'drivecode', start: 0x2200, end: 0x2200 + 0x4a });
+    expect(pss.parts[1].what).toMatch(/^code for the 1541 at \$0180, in its stack page, where four M-W commands/);
+  });
+
+  it("FLOAD's drive code is one part with the address the DOS's U3 starts it at", () => {
+    const lead = fill('A9 00 85 B5 A9 10 8D 00 18 20 91 05 58 C9 01 F0 01 60 20 91 05 85 B7 20 91 05 85 B8 C5 B6 D0 .. A5 B7 C5 B5 D0');
+    // the drive code's bytes after its start: the part is all $10a of them, $0500-$0609 in the drive
+    const l = loaders(withData(lead + ' EA'.repeat(0x10a - lead.split(' ').length) + ' 00 00')).find(x => x.id === 'fload')!;
+    expect(l).toMatchObject({ sure: 'match' });
+    expect(l.parts).toHaveLength(1);
+    expect(l.parts[0]).toMatchObject({ role: 'drivecode', start: 0x2000, end: 0x2000 + 0x10a });
+    expect(l.parts[0].what).toMatch(/^code for the 1541 at \$0500, where the DOS's U3 starts it/);
   });
 });
 

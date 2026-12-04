@@ -172,4 +172,18 @@ describe('drive code', () => {
     expect(L.check.ok).toBe(true);
     expect(driveCode(analyze(demoProject()), DEFAULT_SETTINGS, 'demo.prg')).toBeNull();
   });
+
+  it('does not give the bytes after a table of M-W commands to the last of them: the loader says where they run', () => {
+    // Project Space Station's installer: four M-W commands back to back ($0180, $0199, $01b2, $01cb, 25 bytes each),
+    // which it sends one a turn with the next 25 bytes of the bootstrap that lies after them
+    const table = '4D 2D 57 80 01 19 4D 2D 57 99 01 19 4D 2D 57 B2 01 19 4D 2D 57 CB 01 19';
+    const boot = 'A0 04 A9 04 2C 00 18 30 1D F0 F9 AD 00 18 4A 66 14 A9 04 2C 00 18 30 0E D0 F9 AD 00 18 4A 66 14 88 D0 DF A5 14 60 68 68 60 '
+      + '78 A9 08 8D 00 18 A9 01 2C 00 18 F0 FB 8D 00 18 A2 00 20 80 01 9D 00 05 E8 D0 F7 E8 86 1C 4C 00 05';
+    const bytes = (table + ' ' + boot + ' 00 00').split(' ').map(b => '$' + b).join(',');
+    const f = fromSource('pss.prg', BASIC + ' rts\n.pc = $2000\n.byte ' + bytes + '\n');
+    const P = driveCode(analyze({ name: 'pss', files: [f] }), DEFAULT_SETTINGS, 'pss.prg')!;
+    expect(P.segments).toHaveLength(1);
+    expect(P.segments[0]).toMatchObject({ start: 0x2018, end: 0x2018 + 0x4a, run: 0x0180, found: 'loader' });
+    expect(P.check.ok).toBe(true);
+  });
 });

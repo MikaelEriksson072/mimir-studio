@@ -173,6 +173,9 @@ export function driveCode(A: AnalysisResult, S: LineTextSettings & { hexCase?: '
   const loaderOf = (s: Addr, e: Addr) => inPart(s, e)?.loader ?? parts[0].loader;
   for (const c of cmds) {
     if (c.kind !== 'M-W' || !c.forward || c.n <= 4) continue;
+    // a table of M-W commands back to back, which the installer picks from as it sends the code in pieces (Project
+    // Space Station's four for its bootstrap): the bytes after the last one are the first piece, not that command's
+    if (cmds.some(x => x.kind === 'M-W' && x.forward && x.n > 4 && x.end === c.at)) continue;
     const s = c.end, e = s + c.n;
     if (e > 0x10000 || owner[s] < 0 || owner[e - 1] !== owner[c.at]) continue;
     let mixed = false;
