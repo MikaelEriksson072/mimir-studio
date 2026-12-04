@@ -112,6 +112,35 @@ describe.skipIf(!roms)('the Assembler\'s program in the whole C64', () => {
     expect(m.typed).toBe('SYS49152');
     expect(m.cpu.pc).toBe(0xc000);
   });
+
+  // (the bytes VICE 3.10 has at a program's first instruction after LOAD"*",8,1 and RUN, with true drive emulation;
+  // Next Level's loader silenced the drive that was not the one in $ba, which was 0, and waited for ever)
+  it('has the zero page as the LOAD that got the program into memory left it: device 8 in $ba, with RUN and with SYS', () => {
+    for (const source of [BARS, '* = $c000\nstart:\n  inc $d020\n  rts\n']) {
+      const c = checkAsm({ 'main.asm': source }, 'main.asm', 'kickass');
+      const m = new AsmC64(c, { roms: roms! }), ram = m.m.ram, prg = c.asm.prg!;
+      expect(m.cpu.pc).toBe(c.entry);
+      // the device, the channel LOAD read on, the file, the status (EOI) and the serial bus's flags and bytes
+      expect([ram[0xba], ram[0xb9], ram[0xb8], ram[0x90], ram[0x94], ram[0x95], ram[0xa3]]).toEqual([8, 0x60, 1, 0x40, 0x40, 0xff, 0x40]);
+      // the last byte the drive sent, the name "*" where BASIC keeps a string typed at READY, the start BASIC gave
+      expect(ram[0xa4]).toBe(prg[prg.length - 1]);
+      expect([ram[0xb7], ram[0xbb] | (ram[0xbc] << 8), ram[0x9fff]]).toEqual([1, 0x9fff, 0x2a]);
+      expect(ram[0xc3] | (ram[0xc4] << 8)).toBe(0x0801);
+    }
+  });
+
+  it('leaves a program\'s own bytes in the zero page as they are, and says device 1 for a tape with no disk', () => {
+    // (a file of the re-assembler's beside the program, with three bytes there)
+    const c = checkAsm({ 'main.asm': BARS }, 'main.asm', 'kickass');
+    const m = new AsmC64(c, { roms: roms!, also: [{ load: 0xb9, bytes: Uint8Array.of(0x11, 0x22, 0x33) }] });
+    expect(m.cpu.pc).toBe(c.entry);
+    expect(Array.from(m.m.ram.subarray(0xb8, 0xbd))).toEqual([1, 0x11, 0x22, 0x33, 0x9f]);
+    // (a tape of one pulse: nothing is loaded from it, the program is put in memory)
+    const tap = new Uint8Array(21);
+    tap.set([...'C64-TAPE-RAW'].map(ch => ch.charCodeAt(0))); tap[12] = 1; tap[16] = 1; tap[20] = 0x30;
+    const t = new AsmC64(checkAsm({ 'main.asm': BARS }, 'main.asm', 'kickass'), { roms: roms!, tape: { tap } });
+    expect([t.m.ram[0xba], t.m.ram[0xb9], t.m.ram[0x90]]).toEqual([1, 0, 0]);
+  });
 });
 
 describe('the PC\'s keys on the C64\'s keyboard', () => {

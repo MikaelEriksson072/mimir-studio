@@ -276,6 +276,25 @@ export class AsmC64 {
     // went through CHROUT's vector into them: the SYS never got to the start). A snapshot's files and a cartridge's
     // are in memory as the machine starts, and a BASIC line is there for RUN to read.
     const held = !!o.also && !o.resume && !o.cart && c.entryFrom !== 'basic';
+    // The zero page as the LOAD that got the program into memory left it, which RUN and SYS leave alone: on a C64 no
+    // program is in memory without one. Above all the device it came from in $ba: a loader of the program's own asks
+    // it which drive to send its drive code to (Next Level's silences each drive from 8 to 11 that is not
+    // the one in $ba and installs itself in that one: with the 0 the KERNAL's reset leaves there it silenced drive 8
+    // and waited for device 0 for ever). From the drive, device 8, as LOAD"*",8,1 leaves it in VICE: the status EOI,
+    // the serial bus's flags and last bytes, the name's length and where BASIC kept it (the top of its strings), file
+    // 1 on channel $60, and the start BASIC gave the KERNAL; from a tape with no disk in the drive, device 1 alone. Put
+    // before the program's files, so that a file with bytes of its own there keeps them.
+    if (!o.resume && !o.cart && !o.load) {
+      if (o.tape && !o.disk) m.ram[0xba] = 1;
+      else {
+        const basic = o.also?.find(f => f.load === 0x0801)?.bytes, bytes = prg && prg.length > 2 ? prg : basic ?? o.also?.[0]?.bytes;
+        m.ram[0x90] = 0x40; m.ram[0x94] = 0x40; m.ram[0x95] = 0xff; m.ram[0xa3] = 0x40;
+        if (bytes?.length) m.ram[0xa4] = bytes[bytes.length - 1];
+        m.ram[0xb7] = 1; m.ram[0xb8] = 1; m.ram[0xb9] = 0x60; m.ram[0xba] = 8;
+        m.ram[0xbb] = 0xff; m.ram[0xbc] = 0x9f; m.ram[0x9fff] = 0x2a;
+        m.ram[0xc3] = 0x01; m.ram[0xc4] = 0x08;
+      }
+    }
     if (prg && prg.length > 2) { if (!held) put(load, prg.subarray(2)); end = Math.min(0x10000, load + prg.length - 2); }
     // (the re-assembler's other files, each where it loads)
     let basicEnd = load === 0x0801 ? end : 0;

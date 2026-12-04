@@ -4641,7 +4641,19 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   I hela C64:an kör Debug programmet i Sindris C64 med VICE:s ROM (BASIC, KERNAL, VIC, CIA,
   avbrott, tangentbordet): programmet läggs i RAM som LOAD gör (PRG:n assemblern gör, och ett BASIC-programs slut där RUN
   har sina variabler), `RUN` (eller `SYS` och starten) skrivs i tangentbordsbufferten vid READY, och maskinen stannar där
-  programmets första instruktion ska köras; startens återhopp till BASIC står överst på stacken. Step, Over, Out och
+  programmets första instruktion ska köras; startens återhopp till BASIC står överst på stacken. Nollsidan är som den
+  LOAD som fick dit programmet lämnar den (2026-12-04), för på en C64 finns inget program i minnet utan en: enheten 8 i
+  `$BA`, kanalen `$60` i `$B9`, fil 1 i `$B8`, status EOI (`$40`) i `$90`, seriebussens flaggor och byte
+  (`$94`, `$95`, `$A3`, och i `$A4` filens sista byte), namnet `*` med längden 1 i `$B7` och pekaren i
+  `$BB/$BC` till `$9FFF` där BASIC lägger en sträng skriven vid READY, och starten `$0801` i `$C3/$C4`: som i
+  VICE 3.10 vid programmets första instruktion efter `LOAD"*",8,1` och `RUN`. RUN och SYS rör dem inte. De läggs dit
+  före programmets filer, så en fil med egna byte där behåller dem; med ett band i bandspelaren och ingen disk är det
+  bara enheten 1 i `$BA`, och en fil som KERNAL själv läser från bandet, en snapshot och en cartridge lämnas som de
+  är. Förut stod KERNAL:s nollor från reset där. Next Level (Performers) fastnade då i sin laddare
+  direkt efter starten: installeraren sparar `$BA` som enheten programmet kom från, skickar till var och en av
+  enheterna 8–11 som inte är den en rutin som håller den borta från bussen (`JMP ($1800)` genom en tabell på
+  `$0400`, som följer ATN med ATNA), och installerar sin drivkod i den sparade. Med 0 i `$BA` tystades enhet 8, och
+  C64:an väntade för alltid på att enhet 0 skulle dra DATA låg. Nu går sida 1 igenom till diskbytet. Step, Over, Out och
   brytpunkter som annars; *Continue* kör i C64:ans egen takt (PAL, 985 248 cykler i sekunden, en bild i taget, högst tre
   bilder per bildruta i fönstret) med skärmen levande, tills en brytpunkt, *Pause* eller *Stop*. Körningen slutar inte av
   sig själv (ett program som går tillbaka hamnar i BASIC och READY, som på en C64), bara en JAM stoppar den; *Stop*
