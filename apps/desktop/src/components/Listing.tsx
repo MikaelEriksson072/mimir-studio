@@ -506,6 +506,9 @@ export function Listing({ lines, lineNo, folded, hidden, onToggleFold, excluded,
     const ci = cursor != null ? lineOf[cursor] : -1;
     onView({ addr: lines[t].a, end: lines[b].a + 1, n: Date.now(), top: el.scrollTop, lines }, ci >= t && ci <= b ? cursor! : lines[t].a);
   };
+  /** the line kept in view while the lines change (Data as code, the pictures, the deep reading of the program): put
+   *  back where it was on screen once the new lines are there (below) */
+  const keep = useRef<{ addr: Addr; y: number; at: number } | null>(null);
   const opened = useRef(false);
   useLayoutEffect(() => {
     // opening the listing: where the editor was in memory, unless a jump since then is newer
@@ -515,6 +518,9 @@ export function Listing({ lines, lineNo, folded, hidden, onToggleFold, excluded,
     // a find hit is the line itself; an address shows the labels and comments above its line too
     const i = scrollReq.line ? lines.indexOf(scrollReq.line) : lineOf[scrollReq.addr];
     if (i < 0) return;
+    // the jump wins over a line kept in view for new lines: the deep reading can land in the render that has the jump
+    // (the debugger stopping at its PC as it lands), and the kept line, put back after this, would scroll the jump away
+    keep.current = null;
     let j = i; while (!scrollReq.line && j > 0 && lines[j - 1].a === lines[i].a && ['lbl', 'hdr', 'dir', 'cmt'].includes(lines[j - 1].k) && i - j < 6) j--;
     const el = box.current, vis = el.clientHeight;
     const y = j * ROW;
@@ -533,7 +539,6 @@ export function Listing({ lines, lineNo, folded, hidden, onToggleFold, excluded,
   // is the cursor's line when it is in view, else the top line with bytes; its place on screen is taken before the
   // change (the bar above the listing comes and goes with it) and kept until the new lines are there.
   const boxTop = useRef(0);
-  const keep = useRef<{ addr: Addr; y: number; at: number } | null>(null);
   const keptOnce = useRef(false);
   const place = () => {
     const el = box.current, k = keep.current; if (!el || !k) return;
