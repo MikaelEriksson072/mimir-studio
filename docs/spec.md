@@ -4062,7 +4062,7 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   (projektfilen skrivs i den, språket är huvudfilens). Mapparna som öppnats listas under *Opened before*
   (`assembler.json` i användarmappen) och öppnas igen utan dialog; en mapp som inte finns längre är överstruken.
   Projektet står också bland *Recent projects* och öppnas där som vilket projekt som helst; projektmenyn stänger det.
-- **I projektfönstret** är flikarna *Assembler* (först), *Graphics*, *Memory*, *Scripts*, *Git* och *SPEC.md* (och
+- **I projektfönstret** är flikarna *Assembler* (först), *Graphics*, *Memory*, *Scripts* och *Git* (och
   *Library*); *Listing*, *Drive code* och den genererade källan finns inte. Assembler-fliken tar fönstret som
   Scripts-fliken gör (sidopanelen, panelen under och inspektorn fälls in och kommer tillbaka på en annan flik) och står
   öppen bakom de andra flikarna, med sina filer och sin debugger. Titelraden har *Terminal*, inte översikten, Verify,
@@ -9186,9 +9186,10 @@ sidopanelen och inspektorn tar sin del:
   *Offset*, *Cycles*, vänsterkolumnen *Adr*/*Line*) visar bara sina ikoner. Namnen finns kvar för skärmläsare och i
   verktygstipsen.
 - **Under 1245 px:** flikarna blir smalare (5 px på var sida om innehållet, flikarna med bara en ikon 4 px), och
-  knapparna för föregående och nästa block lämnar raden (`Ctrl+↑` / `Ctrl+↓` och kommandopaletten finns kvar). SPEC.md
-  visar bara sin ikon (aktivitetsfältet öppnar den också), Scripts och Git likaså när de inte är valda, och källfliken
-  början av sitt namn.
+  knapparna för föregående och nästa block lämnar raden (`Ctrl+↑` / `Ctrl+↓` och kommandopaletten finns kvar). Scripts
+  och Git visar bara sina ikoner när de inte är valda, och källfliken början av sitt namn.
+- **SPEC.md** har varken en flik i raden eller en knapp i aktivitetsfältet: kommandopaletten (*Open the technical
+  specification*) öppnar den, och fliken står i raden bara medan den är öppen.
 - **Under 820 px:** verktygen flyttar in i menyn **⋯** (*Listing tools*). Där är *Data as code*, *Cycles* och
   vänsterkolumnens val bockade när de är på, och samma knapp stänger menyn.
 

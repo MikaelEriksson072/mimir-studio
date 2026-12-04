@@ -2,7 +2,7 @@
 
 How the project is built and tested, what every feature does in the code, the end-to-end tests flow by flow, and the
 deliberate changes from the prototype engine. For what the app is and how to use it, see the [README](../README.md).
-The full technical specification (Swedish) is in [spec.md](spec.md); it is also shown in the app (SPEC.md tab).
+The full technical specification (Swedish) is in [spec.md](spec.md); it is also shown in the app (the command palette's Open the technical specification).
 
 ## Requirements
 

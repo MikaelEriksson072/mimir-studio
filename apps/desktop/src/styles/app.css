@@ -310,8 +310,8 @@ main.main { display: flex; flex-direction: column; min-width: 0; min-height: 0; 
    hints and then their labels first, then the tabs get narrower and the block buttons go (Ctrl+↓ / Ctrl+↑ stay), then
    the tools move into the ⋯ menu and the other tabs show only their icons. The widths are measured with the demo's
    tabs (Drive code and Git among them) and a little more for a longer name; the default window (1480 px) has the tools in the
-   row, as the narrow tabs make room for them: SPEC.md shows its icon (the activity bar opens it too), the source its
-   name's start */
+   row, as the narrow tabs make room for them: the source shows its name's start (SPEC.md is in the row only while the
+   command palette has it open) */
 main.main { container: editor / inline-size; }
 .main-tabs .tab-label { overflow: hidden; text-overflow: ellipsis; max-width: 12em; }
 .main-tabs .tab-tools kbd { margin-left: 2px; }

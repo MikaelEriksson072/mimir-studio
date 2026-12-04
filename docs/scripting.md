@@ -777,5 +777,5 @@ exporter.write();                           // asked: written when the run has e
 - **Limits** of a run (instructions, cycles, files, requests): [Limits](scripting-api.md#api-limits).
 - **Every member** of every value: the [API reference](scripting-api.md).
 - **How scripts are made** in Mimir's code, and the design behind each part: the technical specification, chapter
-  10.3 (Swedish), in the SPEC.md tab.
+  10.3 (Swedish), opened by the command palette's *Open the technical specification*.
 - **How games encrypt** their code and data, which the decryption templates follow: `docs/encryption.md`.

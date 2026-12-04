@@ -1072,7 +1072,7 @@ test('an Assembler project in the project window: the program its sources make i
   await expect(tree(page).getByRole('treeitem', { name: 'sprite.mimir.json' })).toHaveCount(0);
   // its tabs and title bar: the Assembler first, none of the listing, the re-assembly or the analysis
   const tabs = page.locator('.main-tabs');
-  await expect(tabs.getByRole('tab')).toHaveText(['Assembler', 'Graphics', 'Memory', 'Scripts', 'Git', 'SPEC.md']);
+  await expect(tabs.getByRole('tab')).toHaveText(['Assembler', 'Graphics', 'Memory', 'Scripts', 'Git']);
   await expect(page.locator('.titlebar').getByRole('button', { name: /Verify/ })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Analysis overview' })).toHaveCount(0);
   // (Run only in the Assembler's own toolbar, not in the title bar too)
