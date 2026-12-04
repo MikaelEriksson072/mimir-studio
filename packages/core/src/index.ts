@@ -31,13 +31,14 @@ export {
 export { snapshotForC64Debugger, type DebuggerSnapshot, type DebuggerSnapshotOptions } from './c64/vsf-c64d';
 export { isVsf, openC64File, parseVsf, patchSnapshot, snapshotConfig, snapshotVicBank, SNAPSHOT_LOAD, SNAPSHOT_ZP_LOAD, type OpenedFile, type OpenOptions, type Snapshot, type SnapshotVic, type VsfModule } from './c64/vsf';
 export { baCycles, badCycles, baRuns, VicLineLog, type VicLineUse } from './c64/vic-lines';
+export { MediaLog, MEDIA_SLICE, mediaSeconds, type MediaCall, type MediaChange, type MediaSector, type MediaTapeSpan, type MediaTimeline } from './c64/media-log';
 export { beamPixel, snapshotVicState, vicScreen, vicState, VIC_SCREEN, type RasterBeam, type VicWriteMark, type VicMode, type VicScreen, type VicSprite, type VicState } from './c64/vicscreen';
 export { VicBeam, vicFrame, VIC_BANK, type VicWrite, type VicCarry, type VicSpriteCarry, type VicMemory } from './c64/vic-beam';
 export {
   bankFiles, bootBank, cartMode, cartModeName, cartridgeSource, chipAddress, chipFromPrg, chipName, chipTypeName, compareCrt, crtBanks, crtBase, crtMode, crtOffsetText, crtOutputName, crtSourceName, crtTypeName, CRT_TYPES, projectCartMode,
   cartImageLines, cartLineText, describeCrt, isCrt, makeCrt, openCartridge, parseCrt, rebuildCrt, repairCrt, type CartLine, type CartSourceOptions, type ChipFile, type Crt, type CrtChip,
 } from './c64/crt';
-export { d64FileName, diskSectors, isDiskImage, looseChains, makeD64, parseD64, pastEndText, petsciiName, readD64File, sectorsOnTrack, writeDiskFile, type D64File, type D64FileType, type D64Image, type LooseChain } from './c64/d64';
+export { d64FileName, diskSectors, isDiskImage, looseChains, makeD64, parseD64, pastEndText, petsciiName, readD64File, sectorOwners, sectorsOnTrack, writeDiskFile, type D64File, type D64FileType, type D64Image, type LooseChain, type SectorOwner } from './c64/d64';
 export { nextSides, releaseOrder } from './c64/sides';
 export { C64_BACKGROUND, C64_BORDER, C64_TEXT, directoryProgram, directoryScreen, screenRowText, type DirPart, type DirScreen, type DirScreenRow } from './c64/dirlist';
 export { tapeDirectory, tapeDirEntry, tapeScreen, type TapeDirEntry, type TapePart, type TapeScreen } from './c64/tapelist';

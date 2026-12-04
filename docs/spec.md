@@ -4928,6 +4928,34 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     nu med instruktionens adress och bytes, och `$D012`, `$D019` och `$D01A`, som bilden inte använder
     (`markOnly`). Medan det kör gäller det den senast hela bildrutan, stillastående den här och den förras efter
     strålen. Bilderna är fortfarande VICE:s pixel för pixel.
+  - **Tidslinjen för laddningar** (2026-12-04, användarens önskan: under C64-fönstret en tidslinje för diskens och
+    bandets laddningar): under hela C64:ans bild ritar `LoadTimeline.tsx` vad diskettstationen och datasetten gjort
+    sedan körningen började, på en tidsaxel i C64:ans sekunder, när körningen har en station eller ett band (i dag
+    re-assemblerns debugger; Assemblerns hela C64 har ingen). Huvudets brytare *Loads* (på från början, sparad som
+    `loads` med skärmens inställningar) visar och döljer den. Banor efter vad som finns: *KERNAL*, anropen till LOAD
+    och VERIFY (`$FFD5`), SAVE (`$FFD8`) och OPEN (`$FFC0`, till sin CLOSE) från anrop till retur med filens namn
+    (ett misslyckat eller ett som aldrig återvände blekt); *Disk 8*, motorn (blå botten), lampan (röd kant, den blinkar
+    efter ett fel som på en 1541), spåret huvudet står på (gul linje, en sökning syns som en lutning), sektorerna vars
+    datablock stationens CPU läst i färgen för filen de hör till (en fils sektorer i följd en stapel, varje sektors
+    början ett streck när det finns plats; BAM och katalog grå), byten lästa och skrivna (gröna och röda staplar) och
+    pratet på seriebussen (cyan); *Tape*, motorn, pulserna C64:an hört, sträckorna av bandet i färgen för bandets fil
+    de ligger i och var bandet står. En disk eller ett band som sätts i eller tas ut är en streckad linje tvärs över.
+    Hela körningen syns (minst fem sekunder); hjulet zoomar vid pekaren (högerkanten följer körningen så länge den
+    står där), ett drag flyttar, ett dubbelklick visar allt igen. Pekaren säger vad som hände då, t.ex. *4.66 s ·
+    LOAD "PART2",8,1 $c000–$c260 (2.5 s) · Disk: motor on, LED lit, head on track 1, 250 changes on the serial
+    bus* (och *reading "NAMN" block 3 of 12 (track T, sector S)* medan en sektor läses), och ett klick på en LOAD visar adressen den
+    laddade till i koden. Loggen är kärnans `MediaLog` (`c64/media-log.ts`, `AsmC64.media`): körningen i skivor om
+    en PAL-bildruta, där varje skiva för station 8 har motor och lampa, de halvspår huvudet stod på, byten dess CPU
+    läste av huvudet (`Drive.onHeadRead`, nytt i Sindri, vid läsning av VIA 2:s port A) och skrev och bytena på
+    bussen, och för datasetten motorn, pulserna och bandets plats. Stationen hinns i fatt vid varje rasterrad
+    (`syncDrive`, samma instruktioner som annars, bara tidigare). En sektor räknas som läst när CPU:n läst minst 32
+    byte av dess datablock i ett svep (spåret läses av sina SYNC:ar: varje datablock efter sitt huvud, så också på en
+    G64); vems den är säger `sectorOwners` (`c64/d64.ts`: katalogens filer och deras block i kedjeordning, BAM,
+    katalogen, kedjor ingen fil listar). Bandets sträckor får sin fil av `readTape` (alla format kärnan läser).
+    KERNAL-anropen fångas när CPU:n står på ingången med KERNAL:s ROM inkopplad: namnet (`$B7`, `$BB/$BC`), enheten,
+    sekundäradressen, adressen den laddar till (X/Y vid sekundäradress 0, annars vid meddelandet LOADING, `$F5D2`:
+    `$AE/$AF` från en station, `$C1/$C2` från bandet), slutet (X/Y vid returen) och felet (A med carry). Debuggern
+    namnger disken och bandet med filernas namn (`MediaLog.name`), också de som sätts i under körningen.
   - **Hastigheten** (2026-12-03, användarens önskan: långsammare än en C64, C64:ans sanna hastighet och turbo): valet
     *Speed* i skärmens huvud (`C64_SPEEDS`: 1 %, 5 %, 10 %, 25 %, 50 %, 100 %, 200 % och *Turbo*; 100 % från början,
     sparat med skärmens inställningar som `speed`, gemensamt för Assemblern och re-assemblerns debugger, 13.2c) säger

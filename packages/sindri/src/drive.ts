@@ -69,6 +69,9 @@ export class Drive implements Bus {
   /** times the drive changed its own DATA or CLK line: it talks on the serial bus (sends what it read, answers the
    *  C64) */
   busChanges = 0;
+  /** told each time the drive's CPU reads the byte under the head (VIA 2's port A, $1c01 or $1c0f), before it does:
+   *  Mimir's log of what the drive read (which sector's data block the head was in then: underHead, headBit) */
+  onHeadRead: (() => void) | null = null;
   private lines = 0;
 
   constructor(rom: Uint8Array) {
@@ -94,6 +97,12 @@ export class Drive implements Bus {
 
   /** the spindle motor runs (VIA 2 port B bit 2): the drive is loading or about to */
   get motorOn(): boolean { return (this.via2.outB & 0x04) !== 0; }
+  /** the LED on the front is lit (VIA 2 port B bit 3) */
+  get ledOn(): boolean { return (this.via2.outB & 0x08) !== 0; }
+  /** the track under the head (its GCR bytes; null: none, unformatted, or a D64's half track), and the bit of it the
+   *  head is at */
+  get underHead(): Uint8Array | null { return this.track(); }
+  get headBit(): number { return this.bit; }
 
   /** a disk change under way: the disk that goes in (null: none, the drive is left empty), the drive cycle the one in
    *  the drive began to come out, and whether there was one (an empty drive has none to slide out) */
@@ -154,7 +163,10 @@ export class Drive implements Bus {
     if (a < 0x8000) a &= 0x1fff;
     if (a < 0x1800) return this.ram[a & 0x7ff];
     if (a < 0x1c00) return this.via1.read(a & 0x0f);
-    if (a < 0x2000) return this.via2.read(a & 0x0f);
+    if (a < 0x2000) {
+      if (this.onHeadRead && ((a & 0x0f) === 1 || (a & 0x0f) === 15)) this.onHeadRead();
+      return this.via2.read(a & 0x0f);
+    }
     if (a >= 0x8000) return this.rom[a & 0x3fff];
     return a >> 8;
   }

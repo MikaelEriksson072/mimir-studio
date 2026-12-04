@@ -16,7 +16,7 @@ import { Modal } from './Modal';
 import { profileAddrOf, profileLineOf, type Profile, type ProfileSummary, type RasterSummary } from '@mimir/core';
 import { RasterPane } from './AsmRaster';
 import { ProfilePane } from './AsmProfile';
-import { asListed, copiedFrom, liveLines, type VicLineUse, type VicWriteMark } from '@mimir/core';
+import { asListed, copiedFrom, liveLines, type MediaTimeline, type VicLineUse, type VicWriteMark } from '@mimir/core';
 import { accessMask, accessOf, accessStops as stopsAccess, nextAccess, AsmC64, asmC64Text, asmEndText, asmLoopAt, asmLoopLeft, asmMachineMemory, c64Held, c64Key, C64Pace, C64_TURBO, cartModeName, crtMode, endedWell, h2, h4, reasmC64, reasmCallSite, reasmDebugProgram, reasmMachine, SPACE,
   type AccessStop, type Addr, type AnalysisResult, type C64Key, type ReasmDebugProgram, type ReasmDebugProject, type RasterBeam, type Roms, type ScriptMachine, type VicScreen } from '@mimir/core';
 import type { ToastKind } from '../lib/types';
@@ -54,7 +54,7 @@ const readKind = (): ReasmMachineKind => (store.get<string | null>(KIND_KEY, nul
 /** What changes as the program runs on: the whole C64's picture (`n` tells one from the next; `beam`: where the raster
  *  beam was as it was drawn) and a count of the parts run. Kept apart from the window's own state, so that a run draws
  *  only the panel and the screen beside the listing each frame, not the window. */
-const useRun = create<{ pic: { p: VicScreen; n: number; beam: RasterBeam; lines: (VicLineUse | null)[]; writes: VicWriteMark[] } | null; tick: number; side: SideTab; rate: number | null }>(() => ({ pic: null, tick: 0, side: 'regs', rate: null }));
+const useRun = create<{ pic: { p: VicScreen; n: number; beam: RasterBeam; lines: (VicLineUse | null)[]; writes: VicWriteMark[]; media: MediaTimeline | null } | null; tick: number; side: SideTab; rate: number | null }>(() => ({ pic: null, tick: 0, side: 'regs', rate: null }));
 /** which of the two a row too narrow for both shows beside the listing: the panel (the registers, the stack, the next
  *  instructions) or the C64's screen. A run in the C64's own time shows the screen, a stop the panel; a click on a tab
  *  picks the other until the next of them. */
@@ -302,7 +302,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   const roms = useRef<Roms | null | undefined>(undefined);
   /** the C64's picture shown: stopped (`now`) this frame as far as the beam has got; running, the last frame drawn
    *  whole, or slower than the C64 (`slow`) the picture as the beam draws it, the frame before after the beam */
-  const showPic = (m: AsmC64, now: boolean, slow = false) => useRun.setState(s => ({ pic: { p: slow ? m.pictureSoFar() : m.picture(now), n: (s.pic?.n ?? 0) + 1, beam: m.beam(), lines: m.vicLines(now || slow), writes: m.vicWrites(now || slow) } }));
+  const showPic = (m: AsmC64, now: boolean, slow = false) => useRun.setState(s => ({ pic: { p: slow ? m.pictureSoFar() : m.picture(now), n: (s.pic?.n ?? 0) + 1, beam: m.beam(), lines: m.vicLines(now || slow), writes: m.vicWrites(now || slow), media: m.media?.timeline(m.m.cycles) ?? null } }));
   /** the speed a run in the C64's time goes at, measured (null: none goes on) */
   const showRate = (rate: number | null) => { if (useRun.getState().rate !== rate) useRun.setState({ rate }); };
   const [live, setLive] = useState<ReasmLive | null>(null);
@@ -384,6 +384,10 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
         const inDrive = roms.current.drive ? h.current.diskForRun() : null, tape = h.current.tapeForRun();
         tapePos.current = new Map();
         m = reasmC64(p, { roms: roms.current, disk: inDrive, tape });
+        // (the disk's and the tape's names, for the timeline of loads)
+        const media = h.current.media;
+        m.media?.name(inDrive, media.disks[media.diskAt] ?? null);
+        m.media?.name(tape?.tap ?? null, media.tapes[media.tapeAt] ?? null);
         if (inDrive) has.push('the disk in drive 8');
         if (tape) has.push('the tape in the datasette with PLAY down');
         if (m.loadFailed) toast(`The program's file was not loaded from the tape as a C64 loads it: ${m.loadFailed}. It is put in memory and started with ${m.typed} instead`, 'warn');
@@ -546,6 +550,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   useEffect(() => {
     const d = dbgRef.current, m = d?.m;
     if (!d || !(m instanceof AsmC64) || m.diskIn === host.disk) return;
+    m.media?.name(host.disk, host.media.disks[host.media.diskAt] ?? null);
     if (!m.changeDisk(host.disk)) { h.current.toast('The ROMs have no 1541 DOS ROM, so no disk can go into the C64\'s drive: it is with VICE (Settings → Toolchain)', 'warn'); return; }
     if (host.disk && !d.has.includes('the disk in drive 8')) d.has.push('the disk in drive 8');
     setTick(t => t + 1);
@@ -554,6 +559,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     const d = dbgRef.current, m = d?.m;
     if (!d || !(m instanceof AsmC64) || m.tapeIn === host.tapeNow) return;
     const old = m.tapeIn, next = host.tapeNow;
+    m.media?.name(next, host.media.tapes[host.media.tapeAt] ?? null);
     const was = m.changeTape(next, next ? tapePos.current.get(next) ?? 0 : 0);
     if (old && was != null) tapePos.current.set(old, was);
     if (next && !d.has.includes('the tape in the datasette with PLAY down')) d.has.push('the tape in the datasette with PLAY down');
@@ -866,6 +872,7 @@ export function ReasmDebugSide({ g, names: plain, rowWidth }: { g: ReasmDebugger
           <ScriptScreenPanel screen={m instanceof AsmC64 ? m.text() : m.screen.state()} live extended={c64.extended} zoom={c64.zoom} mag={c64.mag} size={c64.size}
             picture={m instanceof AsmC64 ? pic?.p ?? null : null} frame={pic?.n ?? 0}
             beam={m instanceof AsmC64 ? pic?.beam ?? null : null} lines={m instanceof AsmC64 ? pic?.lines ?? null : null}
+            media={m instanceof AsmC64 ? pic?.media ?? null : null} loadsOn={c64.loads} onLoadsOn={v => setC64({ loads: v })} onLoadAddr={a => g.host.onPlace(a)}
             writes={m instanceof AsmC64 ? pic?.writes ?? null : null} writesOn={c64.writes} onWritesOn={v => setC64({ writes: v })} writeWhere={a => { const n = g.host.nameOf(a); return n.startsWith('$') ? null : n; }} onWrite={a => g.host.onPlace(a)}
             raster={c64.raster} onRaster={v => setC64({ raster: v })} onRasterLine={m instanceof AsmC64 && !g.busy ? g.runToLine : null}
             speed={c64.speed} onSpeed={v => setC64({ speed: v })} rate={rate}

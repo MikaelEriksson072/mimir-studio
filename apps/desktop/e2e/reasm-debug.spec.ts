@@ -1219,6 +1219,25 @@ test('several disks mounted: the one put in while the whole C64 is debugged goes
       await expect(where).toHaveText(/LIVE\s*\$c00[0-8]/, { timeout: 2000 });
     }).toPass({ timeout: 20_000 });
     expect(await asks()).toBe(2);
+    // the timeline of loads under the screen: the drive's sectors read, the KERNAL's LOADs of PART2 (the first, with
+    // side A in, failed), the disk put in; the pointer says what happened then, the Loads switch hides and shows it
+    // (in a narrow row the screen is a tab beside the listing, the panel's shown when the run stops)
+    const screenTab = page.getByRole('tablist', { name: 'Beside the listing' }).getByRole('tab', { name: 'C64 screen' });
+    if (await screenTab.isVisible()) await screenTab.click();
+    const loads = screen.getByRole('group', { name: /^Disk and tape timeline/ });
+    await expect(loads).toBeVisible();
+    await expect(loads).toHaveAttribute('aria-label', /drive 8: [1-9]\d* sectors? read; 2 KERNAL calls/);
+    const box = (await loads.boundingBox())!;
+    await page.mouse.move(box.x + box.width * 0.7, box.y + box.height - 20);
+    const tag = screen.getByRole('group', { name: /^At \d/ });
+    await expect(tag).toBeVisible();
+    await expect(tag).toContainText('Disk: ');
+    await page.mouse.move(box.x + 5, box.y - 200);
+    const loadsOn = screen.getByRole('switch', { name: 'Disk and tape timeline' });
+    await loadsOn.click();
+    await expect(loads).toBeHidden();
+    await loadsOn.click();
+    await expect(loads).toBeVisible();
     await shot(page, 'reasm-disk-change');
     await bar.getByRole('button', { name: 'Stop' }).click();
     await expect(panel).toBeHidden();

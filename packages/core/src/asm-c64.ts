@@ -26,6 +26,7 @@ import { h4 } from './util/hex';
 import { RasterLog, rasterSummary, type RasterSource, type RasterSummary } from './asm-raster';
 import { VicLineLog, type VicLineUse } from './c64/vic-lines';
 import { Profile, type ProfileWhere } from './asm-profile';
+import { MediaLog } from './c64/media-log';
 import type { RunTrace } from './run-trace';
 
 /** the PAL C64's clock (cycles a second), its raster lines and cycles a line */
@@ -223,6 +224,9 @@ export class AsmC64 {
   tapeIn: Uint8Array | null;
   /** a tape going into the datasette (changeTape): the datasette with it, and the C64's cycle it is in at */
   private tapeDue: { d: Datasette; at: number } | null = null;
+  /** what the drive and the datasette did since the program started, and the KERNAL's loads (the timeline under the
+   *  screen); null until the program starts */
+  media: MediaLog | null = null;
 
   constructor(c: AsmC64Program, o: AsmC64Options) {
     if (!c.ok || c.entry == null) throw new Error('The program does not assemble in Mimir, so it cannot run in the C64.');
@@ -321,6 +325,7 @@ export class AsmC64 {
       this.c0 = m.cycles; this.i0 = m.icount; this.at = this.atHere = this.cpu.pc;
       this.w0 = this.wmark = m.icount;
       this.putTape(o);
+      this.startMedia();
       return;
     }
     // a cartridge: from the reset on to the first instruction of its ROM
@@ -340,6 +345,7 @@ export class AsmC64 {
       this.profile.reset();
       this.w0 = this.wmark = m.icount;
       this.putTape(o);
+      this.startMedia();
       return;
     }
     // a file that starts itself as it loads from tape: LOAD typed at READY, the KERNAL reading the tape's pulses, on
@@ -371,6 +377,7 @@ export class AsmC64 {
         this.raster = new RasterLog(m.cycles, m.vic.line, m.vic.lineCycle);
         this.profile.reset();
         this.w0 = this.wmark = m.icount;
+        this.startMedia();
         return;
       }
       loaded = true;
@@ -407,6 +414,15 @@ export class AsmC64 {
     this.profile.reset();
     this.w0 = this.wmark = m.icount;
     this.putTape(o);
+    this.startMedia();
+  }
+
+  /** the log of the drive's and the datasette's work from the program's start (media) */
+  private startMedia(): void {
+    const ml = this.media = new MediaLog(this.c0), m = this.m;
+    ml.diskIs(m.drive?.disk, this.diskIn);
+    ml.tapeIs(m.tape, this.tapeIn);
+    ml.sample(m);
   }
 
   /** the tape into the datasette with PLAY down, wound to where it is to go on (the motor as $01 has it now) */
@@ -437,14 +453,19 @@ export class AsmC64 {
     if (!m.drive) {
       if (image) {
         if (!this.driveRom) return false;
-        m.attachDrive(driveWith(this.driveRom, image));
+        const d = driveWith(this.driveRom, image);
+        m.attachDrive(d);
+        this.media?.diskIs(d.disk, image);
       }
     } else {
       // (the drive caught up with the C64 first: the change starts now, in its time too)
       m.syncDrive();
-      m.drive.change(image ? driveDisk(image).disk : null);
+      const disk = image ? driveDisk(image).disk : null;
+      this.media?.diskIs(disk, image);
+      m.drive.change(disk);
     }
     this.diskIn = image;
+    this.media?.change('disk', image, m.cycles);
     return true;
   }
 
@@ -463,7 +484,9 @@ export class AsmC64 {
       const d = new Datasette(tapPulses(tap));
       d.seek(at);
       this.tapeDue = { d, at: m.cycles + TAPE_CHANGE };
+      this.media?.tapeIs(d, tap);
     }
+    this.media?.change('tape', tap, m.cycles);
     return was;
   }
 
@@ -542,6 +565,9 @@ export class AsmC64 {
     // (where the instruction is, as memory is mapped before it runs: it may change the map, or a cartridge's bank)
     const pc = cpu.pc, at = this.cart ? this.here(pc) : pc, where = this.whereAt(pc), k0 = m.map[pc >> 8];
     this.at = pc; this.atHere = at;
+    // (the KERNAL's LOAD, SAVE, OPEN and CLOSE, and LOAD's LOADING, for the log of loads)
+    const ml = this.media;
+    if (ml && pc >= 0xf5d2 && k0 === 3 && (pc === 0xffd5 || pc === 0xffd8 || pc === 0xffc0 || pc === 0xffc3 || pc === 0xf5d2)) ml.kernal(m, pc);
     // (code in a CIA's registers, a timer as the JMP of an NMI routine, is traced as the CPU fetches it)
     if (this.trace) this.trace.add(at, m.peekCode(pc), m.peekCode((pc + 1) & 0xffff, 1), m.peekCode((pc + 2) & 0xffff, 2), cpu);
     // (BA as the VIC has it for the rest of the line, and the cycles the CPU waits for it: vicLines)
@@ -554,6 +580,7 @@ export class AsmC64 {
     if (cpu.jammed) { this.end = 'jam'; return false; }
     m.advance(n);
     const op = cpu.lastOp, r = this.raster;
+    if (ml?.calling) ml.returned(m, op);
     // (what ran: in RAM by its address, in a cartridge's ROM that the listing has by its bank address)
     if (this.cover) { if (k0 <= 1) this.cover[pc] = 0x100 | op; else if ((k0 === ROML || k0 === ROMH) && where === 'own') this.cover[at] = 0x100 | op; }
     // (the profile: the instruction's cycles, with those the VIC held it up; raster time: one run in an interrupt, the
@@ -648,6 +675,7 @@ export class AsmC64 {
     const line = m.vic.line;
     if (line === this.lastLine) return;
     if (this.tapeDue) this.tapeIntoDatasette();
+    this.media?.sample(m);
     if (line < this.lastLine) {
       const at = m.cycles - (line * LINE_CYCLES + m.vic.lineCycle);
       const n = this.writes.findIndex(w => w.at >= at), done = n < 0 ? this.writes : this.writes.slice(0, n);

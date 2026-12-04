@@ -245,6 +245,49 @@ export function looseChains(image: Uint8Array): LooseChain[] {
   return out;
 }
 
+/** Whose a sector of a disk is: a file the directory lists (its name, and which of its blocks it is), the directory
+ *  (the BAM at 18/0, the directory's own sectors), or a sector chain no file lists (looseChains: named by where it
+ *  starts). */
+export interface SectorOwner {
+  kind: 'file' | 'bam' | 'directory' | 'chain';
+  /** the file's name; a chain's start as "17/0"; '' for the BAM and the directory */
+  name: string;
+  /** the block it is in the file or the chain (from 1), and how many there are */
+  block: number;
+  blocks: number;
+}
+
+/** The owner of each sector of a disk image (track × 256 + sector), as its directory and its sector chains say; an
+ *  image that is no disk has none. Worked out once per image. */
+export function sectorOwners(image: Uint8Array): ReadonlyMap<number, SectorOwner> {
+  let out = owners.get(image);
+  if (out) return out;
+  out = new Map<number, SectorOwner>();
+  owners.set(image, out);
+  try {
+    const u8 = diskSectors(image), { tracks } = sizeInfo(u8);
+    const chain = (t: number, s: number): [number, number][] => {
+      const at: [number, number][] = [], seen = new Set<number>();
+      while (t !== 0 && t <= tracks && s < sectorsOnTrack(t) && !seen.has(t * 256 + s)) {
+        seen.add(t * 256 + s);
+        at.push([t, s]);
+        const off = sectorOffset(t, s, tracks);
+        [t, s] = [u8[off], u8[off + 1]];
+      }
+      return at;
+    };
+    const put = (ts: [number, number][], kind: SectorOwner['kind'], name: string) =>
+      ts.forEach(([t, s], i) => { if (!out!.has(t * 256 + s)) out!.set(t * 256 + s, { kind, name, block: i + 1, blocks: ts.length }); });
+    put([[DIR_TRACK, 0]], 'bam', '');
+    const { bam } = diskBam(u8);
+    put(chain(DIR_TRACK, bam[0] === DIR_TRACK && bam[1] < sectorsOnTrack(DIR_TRACK) ? bam[1] : 1), 'directory', '');
+    for (const f of parseD64(image).files) if (f.track) put(chain(f.track, f.sector), 'file', f.name);
+    for (const c of looseChains(image)) put(c.sectors.map(x => [x.track, x.sector]), 'chain', `${c.track}/${c.sector}`);
+  } catch { /* not a disk the directory of can be read: no owners */ }
+  return out;
+}
+const owners = new WeakMap<Uint8Array, Map<number, SectorOwner>>();
+
 /** The bytes of a file (for a PRG, its load address first), following its sector chain. */
 export function readD64File(image: Uint8Array, f: Pick<D64File, 'name' | 'track' | 'sector'>): Uint8Array {
   const u8 = diskSectors(image);

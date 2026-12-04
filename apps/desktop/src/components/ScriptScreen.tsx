@@ -11,10 +11,11 @@
  * of each line (a bad line's, the sprites'), and the line under the pointer says its numbers; with Writes on, a dot
  * for each write the program made to the VIC where the beam was, the one under the pointer said and a click on it its
  * instruction in the code. Debugging, a click on a line of it runs on to that raster line. Speed in its head is how fast a whole C64 goes when it
- * runs on in its time: slower than a C64, as a C64, or Turbo. */
+ * runs on in its time: slower than a C64, as a C64, or Turbo. Under the picture of a whole C64 with a disk drive or a
+ * datasette, the timeline of what they did (LoadTimeline: Loads in its head). */
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { baCycles, badCycles, baRuns, beamPixel, c64SpeedText, h4, ioRegister, VIC_BANK, C64_SPEEDS, C64_TURBO, C64_BACKGROUND, C64_BORDER, C64_TEXT, h2, SCREEN_C64, screenRowText, screenSize, VIC_SCREEN, type RasterBeam, type ScreenSize, type ScriptScreen, type VicLineUse, type VicScreen, type VicWriteMark } from '@mimir/core';
+import { baCycles, badCycles, baRuns, beamPixel, c64SpeedText, h4, ioRegister, VIC_BANK, C64_SPEEDS, C64_TURBO, C64_BACKGROUND, C64_BORDER, C64_TEXT, h2, SCREEN_C64, screenRowText, screenSize, VIC_SCREEN, type RasterBeam, type MediaTimeline, type ScreenSize, type ScriptScreen, type VicLineUse, type VicScreen, type VicWriteMark } from '@mimir/core';
 import { charRom } from '../lib/charrom';
 import { builtinFont } from '../lib/gfxview';
 import { Icon } from '../lib/icons';
@@ -22,6 +23,7 @@ import { C64, hexRgb } from '../lib/palette';
 import { cx } from '../lib/util';
 import { SCREEN_MAGS, SCREEN_ZOOMS } from '../store/scripts';
 import { builtinLower } from './C64Screen';
+import { LoadTimeline } from './LoadTimeline';
 
 /** the border round the characters, in C64 pixels (VICE shows 32 at each side, 35 above and 37 below) */
 const BX = 32, BY = 36;
@@ -82,6 +84,13 @@ export interface ScriptScreenProps {
   speed?: number;
   onSpeed?: (speed: number) => void;
   rate?: number | null;
+  /** what the whole C64's disk drive and datasette did since the run started (AsmC64.media): with a drive or a tape
+   *  and `loadsOn`, a timeline under the picture (LoadTimeline), the head's Loads switch turning it on and off; a
+   *  click on a LOAD in it goes to where it loaded (`onLoadAddr`) */
+  media?: MediaTimeline | null;
+  loadsOn?: boolean;
+  onLoadsOn?: (on: boolean) => void;
+  onLoadAddr?: ((a: number) => void) | null;
 }
 
 /** a measured speed in words: '37%', '412%' */
@@ -362,7 +371,7 @@ function Picture({ base, cursor, scale, dpr, label, beam = null, lines = null, a
   );
 }
 
-export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, size, live, onExtended, onZoom, onMag, onSize, onCopy, onClose, picture = null, frame = 0, keys = null, tools = null, bar = null, beam = null, lines: vicLines = null, writes = null, writesOn = true, onWritesOn, writeWhere = null, onWrite = null, raster = false, onRaster, onRasterLine = null, speed = 1, onSpeed, rate = null }: ScriptScreenProps) {
+export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, size, live, onExtended, onZoom, onMag, onSize, onCopy, onClose, picture = null, frame = 0, keys = null, tools = null, bar = null, beam = null, lines: vicLines = null, writes = null, writesOn = true, onWritesOn, writeWhere = null, onWrite = null, raster = false, onRaster, onRasterLine = null, speed = 1, onSpeed, rate = null, media = null, loadsOn = true, onLoadsOn, onLoadAddr = null }: ScriptScreenProps) {
   // (a C64's picture is the VIC's: never extended)
   const extended = wantExtended && !picture;
   // the raster beam over the VIC's picture, while the Raster switch is on; debugging, a click on a line runs to it
@@ -372,6 +381,8 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
   // the writes to the VIC as dots (Raster and Writes on); the one under the pointer said, a click on it going to its
   // instruction
   const shownWrites = shownBeam && writesOn ? writes : null;
+  // the timeline of loads under the picture: with a drive or a tape in the run, and the Loads switch on
+  const canLoads = !!picture && !!media && (media.drive || media.tape), shownMedia = canLoads && loadsOn ? media : null;
   const [hot, setHot] = useState<VicWriteMark | null>(null);
   const hotRef = useRef<VicWriteMark | null>(null);
   const hotTo = (w: VicWriteMark | null) => { hotRef.current = w; setHot(o => (o === w ? o : w)); };
@@ -573,6 +584,10 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
           <input type="checkbox" role="switch" className="switch" aria-label="Register writes" checked={writesOn} onChange={e => onWritesOn(e.target.checked)} />
           <span className="lbl">Writes</span>
         </label>}
+        {canLoads && onLoadsOn && <label className={cx('c64s-ext c64s-lds', loadsOn && 'on')} title="Loads: a timeline under the picture of what the disk drive and the datasette did since the run started: the KERNAL's LOAD, SAVE and OPEN calls, drive 8's motor, LED, head and the sectors it read (in the colour of their file), the datasette's motor, the pulses heard and the files of the tape they are in. Point at it for what happened then; the wheel zooms, a drag moves it, a double click shows the whole run">
+          <input type="checkbox" role="switch" className="switch" aria-label="Disk and tape timeline" checked={loadsOn} onChange={e => onLoadsOn(e.target.checked)} />
+          <span className="lbl">Loads</span>
+        </label>}
         <label className={cx('c64s-ext', extended && 'on')} title="Extended mode: the screen gets more columns and rows than the C64's 40×25, as many as the panel has room for at the size of a C64 pixel picked beside it (never fewer than 40×25). Drag the panel's edge for more">
           <input type="checkbox" role="switch" className="switch" aria-label="Extended mode" checked={extended} disabled={!!picture} onChange={e => onExtended(e.target.checked)} />
           <span className="lbl">Extended</span>
@@ -622,6 +637,7 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
         <Picture base={base} cursor={cursor} scale={scale} dpr={room.dpr} label={label} beam={shownBeam} lines={shownLines} aim={hoverOn ? aim : null} click={aimOn}
           writes={shownWrites} hot={shownWrites ? hot : null} hotWhere={hot && writeWhere ? writeWhere(hot.at) : null} hotClick={!!onWrite} />
       </div>
+      {shownMedia && <LoadTimeline t={shownMedia} onAddr={onLoadAddr} />}
       <pre className="sr-only" aria-label="Text on the C64 screen">{lines.join('\n')}</pre>
       {keys && <p className="c64s-note c64s-keys">{keys.hint}{aimOn ? ' With Raster on, a click on a line of the picture runs on to that raster line, fast (a breakpoint stops it first).' : ''}{shownLines ? ' The bars at its left edge are the cycles the VIC takes of each line (red: a bad line, cyan: sprites); point at a line for its numbers.' : ''}{shownWrites ? ' The dots are the program\'s writes to the VIC, where the beam was: point at one for the write, click it for its instruction.' : ''}</p>}
       {!screen ? <p className="c64s-note">Nothing printed yet. In JavaScript: <code>screen.print("HELLO")</code>; in assembler: <code>lda #'H'</code> <code>jsr $ffd2</code>, or a screen code into <code>$0400</code> and its colour into <code>$d800</code>, as on a C64.{font.state === 'none' ? ' The letters are Mimir\'s own: VICE\'s character ROM was not found (Settings → Toolchain → VICE).' : ''}</p>
