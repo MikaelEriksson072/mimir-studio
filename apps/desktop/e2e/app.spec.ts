@@ -10502,10 +10502,13 @@ test('a selection shows how many bytes it takes in, in the right margin beside i
     await page.keyboard.press('Shift+End');
     await expect(src).toHaveText('15 bytes ($0f)');
     // (measured until both are there: the count is placed again as the editor lays itself out, and is hidden a moment)
+    // A pixel below its line's top, and never less than 4 below the editor's top, as for a line scrolled out above it:
+    // where the find leaves the line differs from run to run, and now and then it is the editor's top line.
+    const ed = page.locator('.mon-host .monaco-editor').first();
     await expect.poll(async () => {
-      const line = await editor.locator('.view-line', { hasText: 'BasicUpstart2(start)' }).boundingBox(), c = await src.boundingBox();
-      return line && c ? Math.abs(c.y - line.y) : 99;
-    }).toBeLessThan(4);
+      const line = await editor.locator('.view-line', { hasText: 'BasicUpstart2(start)' }).boundingBox(), c = await src.boundingBox(), e = await ed.boundingBox();
+      return line && c && e ? Math.abs(c.y - Math.max(line.y + 1, e.y + 4)) : 99;
+    }).toBeLessThan(2);
     await page.keyboard.press('ArrowRight');
     await expect(src).toBeHidden();
   });
