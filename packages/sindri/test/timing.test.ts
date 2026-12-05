@@ -5,6 +5,7 @@
  * with CIA timer A, and taken a few cycles early it branches past the end of its delay into a JAM). */
 import { describe, expect, it } from 'vitest';
 import { C64, Vic } from '../src/c64.ts';
+import { ioState, ioSteps } from '../src/io.ts';
 import { standInRoms } from '../src/standin.ts';
 import { asm } from './asm.ts';
 
@@ -1154,6 +1155,16 @@ irq:   pla
     k.input.keys[7] = 0x10; k.vic.line = 60; k.vic.lineCycle = 30;
     run(k, 4);
     expect([k.vic.read(0x14), k.vic.flags & 8]).toEqual([60, 8]);
+  });
+
+  it('is no I/O a program started in: its latches are read only, so the steps from READY leave $D013 and $D014 out', () => {
+    // (the fire button Sindri presses to get past a wait latches them: an unpacked program was saved with "1 VIC register")
+    const m = machine('* = $c000\n       jmp *\n', 0xc000);
+    const ready = ioState(m);
+    m.vic.regs[0x13] = 0xd1; m.vic.regs[0x14] = 0x3c;
+    expect(ioSteps(ioState(m), ready)).toEqual([]);
+    m.vic.regs[0x20] = 2;
+    expect(ioSteps(ioState(m), ready)).toEqual([{ at: 0xd020, value: 2 }]);
   });
 });
 

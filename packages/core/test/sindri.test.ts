@@ -64,6 +64,8 @@ for (const [mode, r] of modes) {
       expect(second.layers[0].presses.length).toBeGreaterThan(0);
       expect(second.saved).toMatchObject({ start: 0x0801, end: 0x37ff, entry: 0x0810 });
       expect(second.saved!.prg).toEqual(demo);
+      // the fire button pressed latched the light pen ($d013, $d014): read only, so no I/O the program started in
+      expect(second.saved!.io ?? null).toBeNull();
     });
 
     it('finds the plain demo not packed', () => {

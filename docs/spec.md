@@ -1676,7 +1676,8 @@ VIC-bank 1, och spelets init, som avkodaren anropar, sätter bitmappsläge och r
 `$886F`. Startat från READY med bara minnet tittade VIC i bank 0, KERNAL:ns timeravbrott gick in i spelets
 rasterrutin, och skärmen blev skräp. Sindri jämför därför I/O-läget när det sparade lagret startade med läget vid READY
 (maskinen Sindri startar från) och sparar skillnaden som steg från READY: CIA-avbrott som ska bort stängs av först
-(`$7F` till ICR), sedan skrivs registren (VIC:s `$D000-$D02E` utom avbrottsflaggor och kollisioner, `$D011`:s
+(`$7F` till ICR), sedan skrivs registren (VIC:s `$D000-$D02E` utom avbrottsflaggor, kollisioner och ljuspennans lås
+`$D013`/`$D014`, som bara går att läsa och som fire-knappen Sindri trycker sätter, `$D011`:s
 nionde bit och `$D012` som rasterjämförelsen, CIA:ornas tidslatchar och kontrollregister med force load, CIA 2:s
 portar och båda CIA:ornas riktningsregister, SID:s filter och volym `$D415-$D418`), sedan kvitteras det som väntar
 (läsning av ICR, `$0F` till `$D019`) och sist slås programmets avbrott på (CIA 2:s är NMI, som SEI inte håller

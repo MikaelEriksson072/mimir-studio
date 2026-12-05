@@ -6,7 +6,8 @@
  * that take a C64 at READY there (StartIo), which Build & Run's start code and a run of Sindri started at an address
  * carry out before the program's first instruction.
  *
- * What is set: the VIC's registers (not its interrupt flags and collisions), each CIA's interrupt mask, timer latches
+ * What is set: the VIC's registers (not its interrupt flags, its collisions and the light pen's latches, which a
+ * program cannot write), each CIA's interrupt mask, timer latches
  * and control (loaded anew, running or not as the program had them), CIA 2's ports and both CIAs' port directions
  * (not CIA 1's port bits: a program sets the keyboard column it reads itself), and the SID's filter and volume (not
  * its voices: the program's music sets them), and the colour RAM when it is not as READY leaves it (Elite's init colours
@@ -51,8 +52,9 @@ export function startIo(now: IoState, ready: IoState, interrupts: boolean): Star
   return { steps, interrupts, ...(color != null ? { color } : {}) };
 }
 
-/** the VIC registers set apart (raster compare, interrupt mask) or not at all (interrupt flags, collisions) */
-const VIC_APART = new Set([0x11, 0x12, 0x19, 0x1a, 0x1e, 0x1f]);
+/** the VIC registers set apart (raster compare, interrupt mask) or not at all (interrupt flags, collisions, and the
+ *  light pen's latches $d013 and $d014: read only, and the fire button Sindri presses latches them) */
+const VIC_APART = new Set([0x11, 0x12, 0x13, 0x14, 0x19, 0x1a, 0x1e, 0x1f]);
 
 /**
  * The steps that take a C64 at the READY prompt (`ready`) to `now`, in an order a start routine can run them with
