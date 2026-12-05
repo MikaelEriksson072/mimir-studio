@@ -55,6 +55,8 @@ export const ICONS = {
   film: 'M4 4h16v16H4zM8 4v16M16 4v16M4 8h4M4 12h4M4 16h4M16 8h4M16 12h4M16 16h4',
   // a padlock: read only (a file the Assembler shows from outside the project's folder)
   lock: 'M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3',
+  // a speedometer: the whole C64's CPU speed (the screen's head in the debuggers)
+  gauge: 'M5 18a8 8 0 1 1 14 0M12 14l3.5-4M12 14h.01M7.6 9.6l1 1M12 7.5V9',
 } as const;
 
 export type IconName = keyof typeof ICONS;

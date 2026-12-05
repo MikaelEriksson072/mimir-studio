@@ -5117,7 +5117,9 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     efter disken den faktiskt får (`diskForRun` ger namnet med): förut fick programmets egen disk, när Debug bytte
     tillbaka till den, namnet på disken som satt i Utforskarens station.
   - **Hastigheten** (2026-12-03, användarens önskan: långsammare än en C64, C64:ans sanna hastighet och turbo): valet
-    *Speed* i skärmens huvud (`C64_SPEEDS`: 1 %, 5 %, 10 %, 25 %, 50 %, 100 %, 200 % och *Turbo*; 100 % från början,
+    *CPU speed* i skärmens huvud (en hastighetsmätare och orden *CPU speed* före procenten, sedan 2026-12-05: förut
+    stod bara *100%* där och man såg inte vad det gällde; orden står kvar i ett smalt huvud, där *CPU 100%* ensamt
+    lästes som datorns belastning, och bara i ett mycket smalt står mätaren ensam) (`C64_SPEEDS`: 1 %, 5 %, 10 %, 25 %, 50 %, 100 %, 200 % och *Turbo*; 100 % från början,
     sparat med skärmens inställningar som `speed`, gemensamt för Assemblern och re-assemblerns debugger, 13.2c) säger
     hur fort hela C64:an går när den kör vidare i sin tid (*Continue*). 100 % är en riktig C64:s hastighet (PAL,
     985 248 cykler i sekunden, 50 bildrutor). Lägre är en andel av den: `C64Pace` ger C64:an tiden sedan förra
@@ -5126,7 +5128,7 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     strålen ritar den (`AsmC64.pictureSoFar()`): den här bildrutan ned till strålen och efter strålen bildrutan före,
     som en bildskärm har den, så att man ser bilden bli till (med *Raster* på följer linjen med). *Turbo* kör hela
     C64-bildrutor så länge animationsrutan har tid (11 ms av den) och huvudet säger då hur fort det går mot en riktig
-    C64 (*Speed now*, t.ex. *1400%*; samma bricka, i varningsfärg, när datorn inte hinner med den valda hastigheten).
+    C64 (*CPU speed now*, efter valet, t.ex. *1400%*; samma bricka, i varningsfärg, när datorn inte hinner med den valda hastigheten).
     Högst tre C64-bildrutors tid tas igen efter en animationsruta som dröjde. Valet kan ändras medan C64:an kör. En
     körning som startar på en gång (*Continue* utan debugger igång, ett skripts `debug.open({ go: true })`) går också
     i den valda hastigheten; förut gick den för fullt. *Step*, *Over*, *Out*, *Loop*, *To cursor* och klick på en

@@ -1475,7 +1475,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     if (andGo) go(null, false, m instanceof AsmC64);
   };
   /** on until `stop` holds, a breakpoint's line is next, or the run ends; in parts, so the window keeps drawing (the
-   *  whole C64 with `live`: in the C64's time at the speed picked in its screen's head, slower than it, its own or
+   *  whole C64 with `live`: in the C64's time at the CPU speed picked in its screen's head, slower than it, its own or
    *  Turbo, which can be changed as it goes; its picture drawn each animation frame) */
   const go = (stop: ((m: Pick<ScriptMachine, 'cpu'>) => boolean) | null, keepPrev = false, live = false) => {
     const d = dbgRef.current; if (!d || busyRef.current) return;
@@ -2622,7 +2622,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
           {dbg ? <div className="scr-dbg-tools" role="group" aria-label="Debugging">
             {dbgBusy
               ? <button className="btn" onClick={() => { pauseReq.current = true; }} title="Stop where it is now, and go on debugging from there">Pause</button>
-              : <button className="btn primary" onClick={contDbg} title={dbg?.m instanceof AsmC64 ? 'Go on in the C64\'s time at the speed picked in its screen\'s head (Speed: slower than a C64, a C64\'s own, or Turbo), the screen beside the code live, to the next breakpoint or until Pause (Ctrl+Enter)' : 'Go on to the end of the run, or to the next breakpoint (Ctrl+Enter)'}><Icon name="play" />Continue<kbd>Ctrl+Enter</kbd></button>}
+              : <button className="btn primary" onClick={contDbg} title={dbg?.m instanceof AsmC64 ? 'Go on in the C64\'s time at the CPU speed picked in its screen\'s head (Speed: slower than a C64, a C64\'s own, or Turbo), the screen beside the code live, to the next breakpoint or until Pause (Ctrl+Enter)' : 'Go on to the end of the run, or to the next breakpoint (Ctrl+Enter)'}><Icon name="play" />Continue<kbd>Ctrl+Enter</kbd></button>}
             <button className="btn" disabled={dbgBusy} onClick={stepDbg} title="Run the next instruction; into a JSR, and into a macro: its own code is shown, the line that calls it marked (F8)">Step<kbd>F8</kbd></button>
             <button className="btn" disabled={dbgBusy} onClick={overDbg} title="Run the next instruction; a JSR runs until it returns, a macro (in its code) to its end: back after the line that calls it (F6)">Over<kbd>F6</kbd></button>
             <button className="btn" disabled={dbgBusy} onClick={outDbg} title="Run until the routine it is in returns (Shift+F6)">Out<kbd>Shift+F6</kbd></button>
@@ -2650,7 +2650,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
             <Icon name="sliders" size={14} /></button>
         </div>
         {dbg && (dbg.m instanceof AsmC64
-          ? <p className="scr-howto scr-dbg-note" role="note"><Icon name="info" size={13} /><span>Debugging in the whole C64 (Sindri, VICE's ROMs): {dbg.m.typed} was typed at READY and the program stopped at its first instruction. <b>Continue</b> runs it in the C64's time (at the Speed picked in the screen's head) with the screen live; click the screen and type to use the C64's keyboard. The code cannot be changed until you stop; a click left of a line number sets a breakpoint.</span></p>
+          ? <p className="scr-howto scr-dbg-note" role="note"><Icon name="info" size={13} /><span>Debugging in the whole C64 (Sindri, VICE's ROMs): {dbg.m.typed} was typed at READY and the program stopped at its first instruction. <b>Continue</b> runs it in the C64's time (at the CPU speed picked in the screen's head) with the screen live; click the screen and type to use the C64's keyboard. The code cannot be changed until you stop; a click left of a line number sets a breakpoint.</span></p>
           : <p className="scr-howto scr-dbg-note" role="note"><Icon name="info" size={13} /><span>Debugging in Mimir's 6510{machineKind === 'c64' ? ', memory only, as VICE\'s ROMs were not found (set VICE in Settings → Toolchain for the whole C64)' : ''}: the code cannot be changed until you stop. A click left of a line number sets a breakpoint. It has no ROMs or I/O: the KERNAL's printing routines are done on the C64 screen.</span></p>)}
         <div className="scr-body">
           <div className="scr-edit-row" ref={editRow}>

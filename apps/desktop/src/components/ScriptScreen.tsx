@@ -86,7 +86,7 @@ export interface ScriptScreenProps {
    *  (the line under the pointer shown as it moves). Null while it runs: a click is then the keyboard's focus only */
   onRasterLine?: ((line: number) => void) | null;
   /** how fast a whole C64 goes when it runs on in its time (Continue): a share of the C64's own speed (C64_SPEEDS; 1
-   *  is the C64's, C64_TURBO as fast as the computer manages). Given with `onSpeed`, the head has the Speed choice;
+   *  is the C64's, C64_TURBO as fast as the computer manages). Given with `onSpeed`, the head has the CPU speed choice;
    *  `rate` is the speed the run goes at now, measured (null: it does not run) */
   speed?: number;
   onSpeed?: (speed: number) => void;
@@ -628,10 +628,14 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
         <span className="grow" />
         {tools}
         {onSpeed && <>
-          {rate != null && (speed === C64_TURBO || Math.abs(rate - speed) > 0.03 * speed) && <span className={cx('pill c64s-rate', speed !== C64_TURBO && 'behind')} aria-label="Speed now" title={speed === C64_TURBO ? 'Turbo: how fast the C64 goes now, against a real C64 (100%)' : `The C64 goes at ${rateText(rate)} of a real C64's speed now, not the ${c64SpeedText(speed)} picked: the computer does not manage more`}>{rateText(rate)}</span>}
-          <select className={cx('c64s-zoom c64s-speed', speed !== 1 && 'on')} aria-label="Speed" value={speed} onChange={e => onSpeed(+e.target.value)} title="How fast the C64 goes when it runs on in its time (Continue): 100% is a real C64's speed (PAL, 50 frames a second); less is slower, and the picture is then shown as the raster beam draws it; Turbo is as fast as the computer manages. It can be changed while the C64 runs. Step, Over, Out, Loop, To cursor and a click on a raster line always run at once, as fast as they can">
-            {C64_SPEEDS.map(s => <option key={s} value={s}>{c64SpeedText(s)}</option>)}
-          </select>
+          <label className={cx('c64s-spd', speed !== 1 && 'on')} title="CPU speed: how fast the C64 goes when it runs on in its time (Continue), the 6510 and with it the whole machine (the VIC, the SID, the CIAs and the disk drive). 100% is a real C64's speed (PAL, 985 248 cycles and 50 frames a second); less is slower, and the picture is then shown as the raster beam draws it; Turbo is as fast as the computer manages. It can be changed while the C64 runs. Step, Over, Out, Loop, To cursor and a click on a raster line always run at once, as fast as they can">
+            <Icon name="gauge" size={14} />
+            <span className="lbl">CPU speed</span>
+            <select className={cx('c64s-zoom c64s-speed', speed !== 1 && 'on')} aria-label="CPU speed" value={speed} onChange={e => onSpeed(+e.target.value)}>
+              {C64_SPEEDS.map(s => <option key={s} value={s}>{c64SpeedText(s)}</option>)}
+            </select>
+          </label>
+          {rate != null && (speed === C64_TURBO || Math.abs(rate - speed) > 0.03 * speed) && <span className={cx('pill c64s-rate', speed !== C64_TURBO && 'behind')} aria-label="CPU speed now" title={speed === C64_TURBO ? 'Turbo: the CPU speed the C64 goes at now, against a real C64 (100%)' : `The C64 goes at ${rateText(rate)} of a real C64's CPU speed now, not the ${c64SpeedText(speed)} picked: the computer does not manage more`}>{rateText(rate)}</span>}
         </>}
         {canRaster && <label className={cx('c64s-ext c64s-rast', raster && 'on')} title="Raster view: a line over the picture where the VIC's raster beam is now, on the line $D012 reads (its ninth bit is bit 7 of $D011), the cycle it has got to marked on it; and an amber line where the raster interrupt comes, on the line written to $D012 (and bit 7 of $D011), faint while $D01A does not enable it. The bars at the picture's left edge are the cycles the VIC takes of each line (red: a bad line's character fetches, cyan: sprites; 63 cycles across), and the line under the pointer says its numbers. Stopped, the picture above the beam's line and left of its mark is this frame's; running, it is the last frame drawn whole and the line is where the beam was as it was shown">
           <input type="checkbox" role="switch" className="switch" aria-label="Raster view" checked={raster} onChange={e => onRaster!(e.target.checked)} />

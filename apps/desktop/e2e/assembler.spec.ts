@@ -569,8 +569,8 @@ test('the speed of the whole C64: 100% is the C64\'s own time, 10% a tenth of it
   await page.getByRole('combobox', { name: 'Runs in' }).selectOption('c64');
   const dbgPanel = page.getByRole('complementary', { name: 'Debugger' });
   const screen = page.getByRole('region', { name: 'C64 screen' });
-  const speed = screen.getByRole('combobox', { name: 'Speed' });
-  const now = screen.getByLabel('Speed now');
+  const speed = screen.getByRole('combobox', { name: 'CPU speed' });
+  const now = screen.getByLabel('CPU speed now');
   /** Debug, on for `ms` at the speed picked, Stop: the C64's time the run took, in seconds */
   const ran = async (ms: number) => {
     await page.getByRole('button', { name: /^Debug/ }).click();
@@ -589,6 +589,9 @@ test('the speed of the whole C64: 100% is the C64\'s own time, 10% a tenth of it
   await expect(dbgPanel.getByRole('status')).toContainText('main.asm line 3', { timeout: 30_000 });
   await expect(speed).toHaveValue('1');
   await expect(speed.locator('option')).toHaveText(['1%', '5%', '10%', '25%', '50%', '100%', '200%', 'Turbo']);
+  // (the head says what the percentage is: the CPU's speed)
+  await expect(screen.locator('.c64s-spd .lbl')).toBeVisible();
+  await expect(screen.locator('.c64s-spd .lbl')).toHaveText('CPU speed');
   // (the head has room for it: its last button is not cut off)
   const head = await screen.locator('.c64s-head').boundingBox(), close = await screen.getByRole('button', { name: 'Close the C64 screen' }).boundingBox();
   expect(close!.x + close!.width).toBeLessThanOrEqual(head!.x + head!.width);
@@ -623,6 +626,7 @@ test('the speed of the whole C64: 100% is the C64\'s own time, 10% a tenth of it
   await page.getByRole('button', { name: /^Continue/ }).click();
   await expect(now).toHaveText(/^\d+%$/, { timeout: 15_000 });
   expect(parseInt((await now.textContent())!, 10)).toBeGreaterThan(130);
+  await shot(page, '10c-c64-turbo');
   await speed.selectOption({ label: '100%' });
   await expect(now).toHaveCount(0, { timeout: 15_000 });
   await speed.selectOption({ label: 'Turbo' });

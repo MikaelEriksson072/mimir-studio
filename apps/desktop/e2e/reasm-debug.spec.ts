@@ -556,8 +556,11 @@ test('the re-assembler\'s debugger goes on from a VICE snapshot: the whole C64 a
   await screen.getByRole('switch', { name: 'Sprite view' }).check();
   await expect(screen.locator('.c64s-spr .lbl')).toBeVisible();
   await expect(screen.getByRole('group', { name: /^Sprites on the picture \(.*\): (none shown|\d+ shown, sprites? [\d ×,]+)$/ })).toBeAttached();
-  // (and the Speed choice is there, at the C64's own speed)
-  await expect(screen.getByRole('combobox', { name: 'Speed' })).toHaveValue('1');
+  // (and the CPU speed choice is there, at the C64's own speed)
+  await expect(screen.getByRole('combobox', { name: 'CPU speed' })).toHaveValue('1');
+  // (its words whole in this narrow head: "CPU 100%" alone would read as the CPU's load)
+  await expect(screen.locator('.c64s-spd .lbl')).toBeVisible();
+  await expect(screen.locator('.c64s-spd .lbl')).toHaveText('CPU speed');
   const head = await screen.locator('.c64s-head').boundingBox(), close = await screen.getByRole('button', { name: 'Close the C64 screen' }).boundingBox();
   expect(close!.x + close!.width).toBeLessThanOrEqual(head!.x + head!.width);
   const [, line, cycle] = /Stopped on raster line (\d+), cycle (\d+)/.exec((await screen.textContent()) ?? '')!;

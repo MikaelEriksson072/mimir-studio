@@ -445,7 +445,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     else if (andGo) go(null, false, m instanceof AsmC64);
   };
   /** on until `stop` holds, a breakpoint's instruction is next, or the run ends; in parts, so the window keeps drawing
-   *  (the whole C64 with `inTime`: in the C64's time at the speed picked in its screen's head, slower than it, its own
+   *  (the whole C64 with `inTime`: in the C64's time at the CPU speed picked in its screen's head, slower than it, its own
    *  or Turbo, which can be changed as it goes; its picture drawn each animation frame).
    *  The breakpoints are read as each part starts: one set while it runs stops it. */
   const go = (stop: ((m: Pick<ScriptMachine, 'cpu'>) => boolean) | null, keepPrev = false, inTime = false) => {
@@ -729,7 +729,7 @@ export function ReasmDebugBar({ g, onToCursor, findings, onFindings }: { g: Reas
       <div className="scr-dbg-tools">
         {g.busy
           ? <button className="btn small" onClick={g.pause} title="Stop where it is now, and go on debugging from there"><Icon name="pause" size={13} /><span className="lbl">Pause</span></button>
-          : <button className="btn small primary" onClick={g.cont} title={whole ? 'Go on in the C64\'s time at the speed picked in its screen\'s head (Speed: slower than a C64, a C64\'s own, or Turbo), the screen beside the listing live, to the next breakpoint or until Pause (Ctrl+Enter). Click the screen and type to use the C64\'s keyboard: Esc is RUN/STOP, Alt is C=, Tab is CTRL' : 'Go on to the end of the run, or to the next breakpoint (Ctrl+Enter)'}><Icon name="play" size={13} /><span className="lbl">Continue</span><kbd>Ctrl+Enter</kbd></button>}
+          : <button className="btn small primary" onClick={g.cont} title={whole ? 'Go on in the C64\'s time at the CPU speed picked in its screen\'s head (Speed: slower than a C64, a C64\'s own, or Turbo), the screen beside the listing live, to the next breakpoint or until Pause (Ctrl+Enter). Click the screen and type to use the C64\'s keyboard: Esc is RUN/STOP, Alt is C=, Tab is CTRL' : 'Go on to the end of the run, or to the next breakpoint (Ctrl+Enter)'}><Icon name="play" size={13} /><span className="lbl">Continue</span><kbd>Ctrl+Enter</kbd></button>}
         <button className="btn small" disabled={g.busy} onClick={g.step} title="Run the next instruction, into a JSR (F8)"><Icon name="stepin" size={13} /><span className="lbl">Step</span><kbd>F8</kbd></button>
         <button className="btn small" disabled={g.busy} onClick={g.over} title="Run the next instruction; a JSR runs until it returns (F6)"><Icon name="stepover" size={13} /><span className="lbl">Over</span><kbd>F6</kbd></button>
         <button className="btn small" disabled={g.busy} onClick={g.out} title="Run until the routine it is in returns (Shift+F6)"><Icon name="stepout" size={13} /><span className="lbl">Out</span><kbd>Shift+F6</kbd></button>

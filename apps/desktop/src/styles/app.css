@@ -1946,6 +1946,11 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .c64s-ext:hover { background: var(--row-hover); color: var(--fg); }
 .c64s-ext.on { color: var(--accent); }
 .c64s-zoom { flex: none; height: 22px; font-size: 11.5px; }
+/* the CPU speed: a speedometer and its words before the choice, whole in a narrow head too ("CPU 100%" alone reads as
+   the CPU's load); the speedometer alone only in a very narrow one */
+.c64s-spd { display: inline-flex; align-items: center; gap: 5px; flex: none; height: 24px; padding-left: 4px; }
+.c64s-spd.on { color: var(--accent); }
+@container c64s (max-width: 300px) { .c64s-head .c64s-spd .lbl { display: none; } }
 .c64s-speed.on { color: var(--accent); border-color: var(--accent); }
 .c64s-rate { flex: none; margin-left: 0; font-variant-numeric: tabular-nums; }
 .c64s-rate.behind { color: var(--warn); }
