@@ -224,6 +224,7 @@ mimir-studio/
 │  ├─ src/script-actions.ts        skriptens egna direktiv: .mark, .name, .note och .junk (10.3)
 │  ├─ src/script-js.ts             skript i JavaScript: mem, addr, pad, cpu.call, disk; motorn som JavaScript och Python delar (runCode, ScriptEngine) (10.3)
 │  ├─ src/script-py.ts             skript i Python 3.15 (Pyodide): bryggan PY_PRELUDE, runPy, setPython (10.3)
+│  ├─ src/script-gui.ts            skriptens egna fönster: `gui` (fönster, widgetar, dialoger, timers, canvas, C64-grafik som bilder, Mimirs eget fönster), sagt till en värd (ScriptGuiHost) (10.3)
 │  ├─ src/script-params.ts         skriptets inställningar ur koden, och en tabell av värden att köra med (10.3)
 │  ├─ src/script-file.ts           ett skript som fil: koden med en huvudrad, och om det passar ett program (10.3)
 │  ├─ src/script-hooks.ts          skriptets tangent, och körning på det byggda programmet före Build & Run (10.3)
@@ -4031,6 +4032,85 @@ $06, $08` i `.asm`-filen efter en körning.
     (Pyodide laddad i Node, `test/helpers/python.ts`), skrivbordets `guide.test.ts`, och e2e *scripts in Python: …*
     (`app.spec.ts`), som kör Python i den byggda appen.
 
+- **Skriptens egna fönster** (`script-gui.ts`, `gui`, 2026-12-05): ett JavaScript- eller Python-skript bygger
+  **fönster i Mimir**: knappar, fält, listor, tabeller, träd, en hexvy, en canvas att rita på; dialoger som skriptet
+  väntar på; timers; bilder av C64:ans grafik; och Mimirs eget fönster läst och styrt (`gui.app`). Ett
+  assemblerskript har inga fönster.
+  - **Körningen lever medan den har fönster öppna.** En körning är fortfarande *ett* synkront anrop i workern
+    (`runCode`): när skriptets kod har gått till sitt slut anropar motorn `gui.run()` (`ScriptEngine.run(given,
+    source, show, after)`; `after` är `guiApi(…).finish`, i Python anropad inne i bryggans `run` så att skriptets
+    funktioner lever), och den hanterar det som görs i fönstren tills det sista är stängt. Varje händelse (ett klick,
+    ett ändrat värde, en timer) kör skriptets funktion till slut innan nästa: inget i ett skript körs samtidigt med
+    något annat i det. Sedan slutar körningen som alla körningar: `mem`:s ändringar blir skriptets patchar, det
+    markerade och det begärda görs, *Last run* har utskrifterna. *Stop* avslutar workern och tar fönstren; då skrivs
+    inget. `gui.update()` (visa, hantera det som gjorts, vänta inte) och `gui.sleep(ms)` är för skriptets egna
+    loopar; `gui.after(ms, fn)` och `gui.every(ms, fn)` är timers (`GUI_TIMERS` 64).
+  - **Värden** (`ScriptGuiHost`): kärnan vet inget om React. Den håller ett träd av widgetar och säger vad som
+    ändrats till den som visar dem (`post(GuiOut)`): `window` (ett helt fönster med sitt träd), `frame` (titel,
+    status, storlek, menyer), `set` (en widgets egenskaper), `draw` (en canvas nya ritkommandon, `epoch` byts vid
+    `clear()`), `close`, `focus`, `dialog`, `app`, `toast`, `progress`. Det som görs kommer tillbaka med
+    `wait(ms)` → `GuiIn`: `event` (en widgets `click`, `change`, `enter`, `open`, `select`, `toggle`, och canvasens
+    `down`, `move`, `up`, `wheel`), `close`, `menu`, `key`, `frame` (användaren flyttade eller ändrade storlek),
+    `answer` (svaret på en dialog eller en fråga till appen). Utan värd (`extras.gui` null: tester, körningar
+    utanför appens fönster) är `gui.available` false, och `gui.window` och dialogerna kastar.
+  - **Widgetarna**: behållarna `row`, `column`, `group`, `grid`, `tabs`/`tab`; `label`, `heading`, `text` (flera
+    rader, `append`), `button`, `link`, `checkbox`, `radio`, `select`, `input`, `textarea`, `number` (hex, min, max),
+    `address` (hex eller ett av programmets namn), `slider`, `progress`, `list`, `table` (sorterbar), `tree`, `hex`
+    (programmets minne, visat på nytt när skriptet ändrar det, eller skriptets egna byte), `canvas`, `image`,
+    `separator`, `space`. Varje alternativ är en medlem som kan sättas senare; `id` namnger en widget
+    (`window.find`, `values()`, `set()`). En funktion får det som ändrades först och widgeten sist. Ett tal eller en
+    adress skickas som **den skrivna texten**: kärnan läser den (`guiNumber`, `addr`) och säger värdet tillbaka som
+    det skrivs, eller `error`; `rev` räknas upp när skriptet sätter ett värde, så att fönstret byter det som står
+    skrivet. Fönstret har menyrad (`menu().item(text, fn, { key })`), statusrad, `modal`, `onClose` (false håller
+    det öppet), `onKey`, `onResize`, `onMove`. Gränser: `GUI_WINDOWS` 12, `GUI_WIDGETS` 4 000 i ett fönster,
+    `GUI_ROWS` 20 000, `GUI_TEXT` 400 000 tecken, `GUI_CANVAS` 4 096 pixlar per sida, `GUI_DRAW` 200 000 ritkommandon
+    mellan två `clear()`.
+  - **Dialoger** väntar på svaret: `gui.alert`, `confirm`, `prompt`, `choose`, `form` (ett fält per värde efter vad
+    det är: text, tal, kryssruta, val), `openFile` (`file:pick`, högst 16 MB per fil), `saveFile` (`file:save`, högst
+    4 MB), `menu` (en meny vid pekaren). Det som görs i fönstren medan en dialog väntar hanteras efter svaret.
+    `gui.toast` och `gui.progress` (en rad längst ner med *Stop*) väntar inte på något.
+  - **C64:ans grafik**: `gui.sprite`, `gui.chars`, `gui.bitmap` och `gui.image` ger bilder (`{ width, height,
+    pixels, palette }`, en färg per pixel, 255 är inget) som VIC-II ritar dem, hires eller multicolor; en bild läggs
+    på en canvas (`canvas.image`) eller i ett fönster (`image`). En färg är en av C64:ans sexton (0–15 eller namnet)
+    eller `"#rrggbb"`.
+  - **Mimirs eget fönster** (`gui.app`): `tab` (läst och satt; `GUI_APP_TABS`), `address` (markören), `selection`,
+    `theme`, `width`, `height`, `project`, `file`, och `show(tab)`, `goto(adress)`, `select(start, slut)`. Appen
+    svarar ur sitt tillstånd när skriptet frågar (`setGuiHandlers` i `App.tsx`; ändringarna görs med `flushSync`
+    så att nästa fråga ser dem).
+  - **I appen**: workern kan inte ta emot meddelanden medan den kör synkron kod, så det som görs i fönstren läggs i
+    **minne som fönstret och workern delar** (`lib/scriptgui-wire.ts`: en `SharedArrayBuffer` som växer, 64 KB till
+    96 MB; ord 0 är 1 medan något väntar, sedan JSON och efter den filers byte) och workern väntar på ordet med
+    `Atomics.wait` (`readGui`). Fönstret skriver nästa omgång när workern har sagt att den tog den förra
+    (`{ mimirGuiTook }`); en pekares rörelser och en dragen slider ersätter sin förra händelse i kön (`sendGui(ev,
+    key)`). Det körningen säger kommer som vanliga meddelanden bredvid Comlinks (`{ mimirGui }`,
+    `lib/scriptrun.ts`). `SharedArrayBuffer` finns i renderaren för att main slår på den
+    (`app.commandLine.appendSwitch('enable-features', 'SharedArrayBuffer')`); utan den har skript inga fönster
+    (`guiMemory()` ger null). `lib/scriptgui.ts` för det körningen säger till lagret (`store/scriptgui.ts`: fönstren
+    med plats och ordning, dialogerna, förloppet; en canvas ritkommandon hålls utanför React) eller gör det själv
+    (toast, fildialogerna, frågorna till appen), och `components/ScriptWindows.tsx` ritar fönstren över appens
+    (flyttas i huvudet, storleksändras i hörnet, `×` frågar skriptet), dialogerna och förloppet. Tangenter som
+    trycks i ett skriptfönster stannar där (menyns tangenter, `onKey`); Mimirs egna verkar inte på programmet
+    bakom.
+  - **Följder att känna till**: bara ett skript körs åt gången, så inget annat skript körs medan ett fönster är
+    öppet; `mem` är körningens egen kopia av programmets minne (det som görs i Mimir under tiden syns inte i
+    skriptet, och skriptets ändringar syns i listningen först när körningen har slutat); `print` visas under *Last
+    run* när körningen har slutat (ett fönster visar löpande text med `text().append`). Fönstren är alltså
+    verktyg för ett jobb, öppnade och stängda, inte paneler som står kvar.
+  - **Editorn** föreslår allt efter punkten (`jsmembers.ts`: `gui`, `guiWindow`, `guiBox`, `guiTabs`, `guiWidget`,
+    `guiField`, `guiChoice`, `guiList`, `guiTable`, `guiTree`, `guiHex`, `guiText`, `guiCanvas`, `guiMenu`,
+    `guiMenuItem`, `guiApp`, `guiPicture`, `guiTimer`; `GUI_MAKES` säger vad varje metod ger), guiden har kapitlet
+    *Windows of the script's own* (`g-gui`), API-referensen avsnittet `gui` och gränserna, och det finns tre mallar i
+    båda språken: *Try XOR keys in a window* (`gui_xor`), *Sprites in a window* (`gui_sprites`) och *Find bytes,
+    with dialogs* (`gui_find`), 34 mallar i allt per språk.
+  - **Inte gjort**: inga egna OS-fönster och ingen dockning i Mimirs paneler (fönstren flyter i appens fönster);
+    inga fönster som lever efter körningen; `mem` följer inte det som ändras i appen under körningen; utskrifter
+    visas inte löpande; inga bilder ur filer (PNG) på en canvas; ingen dra-och-släpp; assemblerskript har inget
+    `gui`.
+  - Tester: `packages/core/test/script-gui.test.ts` (19, med en ställföreträdande värd, `test/helpers/gui-stage.ts`;
+    tre i Python), mallarnas tester i `script-templates-js.test.ts` och `script-templates-py.test.ts`, skrivbordets
+    `guide.test.ts`, och e2e *scripts with windows of their own: …* (`app.spec.ts`), som öppnar fönster i den byggda
+    appen från JavaScript och Python.
+
 ### 10.4 Visningsoffset (bara i editorn)
 
 En visningsoffset (`Project.viewOffsets`: `start`–`end` i filen visas på `to`) är till för manuell analys: kod som
@@ -6577,6 +6657,7 @@ Med `-binarymonitor` (TCP 6502) kan appen: sätta brytpunkter från listningen, 
 | `vice:chargen` | renderer → main | → `{ found, path, bytes? }`: C64-tecken-ROM:en (4 KB) ur den VICE som står i inställningarna, för skärmar i Graphics (14.5); sökvägen kommer aldrig från renderaren |
 | `vice:quicksaved` | main → renderer | `{ path, saved }`: VICE skrev en ny quicksave |
 | `file:save` | renderer → main | `{ name, bytes, title? }` → `{ path }` med en spara-dialog (`null` om den avbryts) |
+| `file:pick` | renderer → main | `{ title?, many?, filters? }` → `{ files: [{ name, bytes }], skipped }` med en öppna-dialog (`null` om den avbryts): filer ett skript ber om med `gui.openFile` (10.3); högst 16 MB per fil och 48 MB i allt, det som är större står i `skipped` |
 | `guide:pdf` | renderer → main | `{ html, name }` → `{ path, pages }` eller `null`: skriptguiden som PDF dit spara-dialogen säger (10.3); sidan skrivs ut i ett dolt fönster utan skript, i en session som bara laddar den |
 | `terminal:open` | renderer → main | `{ dir? }` → `{ dir }`: ett terminalfönster (13.6) |
 | `vice:attach` / `vice:command` | renderer → main | monitorkommandon → svar |

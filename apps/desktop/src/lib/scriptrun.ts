@@ -4,10 +4,13 @@
 import * as Comlink from 'comlink';
 import type { ScriptEnv, ScriptRun, UserScript } from '@mimir/core';
 import type { ScriptApi, ScriptRunOpts } from '../workers/script.worker';
+import { guiEnd, guiSaid, guiStart, guiTook } from './scriptgui';
+import { guiMemory } from './scriptgui-wire';
 export type { ScriptRunOpts };
 
 type Kind = 'py' | 'other';
-const workers: Partial<Record<Kind, { worker: Worker; remote: Comlink.Remote<ScriptApi> }>> = {};
+/** `gui`: the memory the worker shares with the window, for what is done in a script's windows (null: none here) */
+const workers: Partial<Record<Kind, { worker: Worker; remote: Comlink.Remote<ScriptApi>; gui: SharedArrayBuffer | null }>> = {};
 /** the worker a run is going on in */
 let running: Kind | null = null;
 let reject: ((e: Error) => void) | null = null;
@@ -18,7 +21,13 @@ const workerOf = (kind: Kind) => {
     // (the options are written out twice: the bundler reads them as they stand)
     const worker = kind === 'py' ? new Worker(new URL('../workers/script.worker.ts', import.meta.url), { type: 'module', name: 'mimir-python' })
       : new Worker(new URL('../workers/script.worker.ts', import.meta.url), { type: 'module', name: 'mimir-script' });
-    w = workers[kind] = { worker, remote: Comlink.wrap<ScriptApi>(worker) };
+    // what a run says about its windows comes as messages beside Comlink's own (which have an id, and these none)
+    worker.addEventListener('message', (e: MessageEvent) => {
+      const d = e.data as { mimirGui?: unknown; mimirGuiTook?: boolean } | null;
+      if (running !== kind || !d) return;
+      if (d.mimirGui) guiSaid(d.mimirGui as Parameters<typeof guiSaid>[0]); else if (d.mimirGuiTook) guiTook();
+    });
+    w = workers[kind] = { worker, remote: Comlink.wrap<ScriptApi>(worker), gui: guiMemory() };
   }
   return w;
 };
@@ -33,13 +42,15 @@ export function warmPython(): void {
 
 /** Run a script that checked ok; rejects with "stopped" when stopScript() ends the run. */
 export function runScriptInWorker(env: ScriptEnv, script: Pick<UserScript, 'source' | 'lang' | 'code' | 'pads' | 'init'>, opts: ScriptRunOpts = {}): Promise<ScriptRun> {
-  const kind: Kind = script.code === 'py' ? 'py' : 'other', { remote } = workerOf(kind);
+  const kind: Kind = script.code === 'py' ? 'py' : 'other', { remote, gui } = workerOf(kind);
   if (kind === 'py') opts = { ...opts, python: pythonUrl() };
+  // a JavaScript or Python script has windows (gui): what is done in them goes to this run
+  if (script.code && gui) { opts = { ...opts, gui }; guiStart(gui); }
   const files = env.files.map(f => ({ load: f.load, bytes: f.bytes }));
   return new Promise<ScriptRun>((ok, fail) => {
     reject = fail; running = kind;
     remote.run({ files, names: new Map(env.names) }, { source: script.source, lang: script.lang, ...(script.code ? { code: script.code } : {}), pads: script.pads.map(({ bytes: _, ...p }) => p), ...(script.init ? { init: script.init } : {}) }, opts)
-      .then(r => { reject = null; running = null; ok(r); }, e => { reject = null; running = null; fail(e instanceof Error ? e : new Error(String(e))); });
+      .then(r => { reject = null; running = null; guiEnd(); ok(r); }, e => { reject = null; running = null; guiEnd(); fail(e instanceof Error ? e : new Error(String(e))); });
   });
 }
 
@@ -48,5 +59,6 @@ export function stopScript(): void {
   const kind = running ?? 'other';
   workers[kind]?.worker.terminate(); delete workers[kind];
   const r = reject; reject = null; running = null;
+  guiEnd();
   r?.(new Error('stopped'));
 }

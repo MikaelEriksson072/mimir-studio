@@ -45,6 +45,7 @@ Addresses are numbers (`0xc000`) or names in quotes (`"tbl_001"`, a label, a var
 | [`exporter`](#api-g-exporter) | the export: exporter.files, exporter.read("name"), exporter.add("name", content), exporter.edit("name", text => …), exporter.remove("name"), exporter.write() to have it written |
 | [`scripts`](#api-g-scripts) | the scripts: scripts.all, scripts.library and scripts.templates; scripts.call("name", { setting: value }) runs another JavaScript script's code here and gives what it returns (a library); scripts.add, scripts.edit and scripts.run are done when the run has ended |
 | [`snapshot`](#api-g-snapshot) | the VICE snapshot the project was opened from, or null: snapshot.cpu, port, ram, cia1, cia2, sid, vic (registers, colour RAM, sprites) and drive (its CPU, RAM, VIAs and head) as they were saved, read and set; snapshot.write() has the project keep it as changed |
+| [`gui`](#api-g-gui) | windows of the script's own in Mimir: gui.window("Title") with buttons, fields, lists, tables, a hex view and a canvas (w.button("Go", () => …)); the run goes on until the windows are closed. Dialogs the script waits for: gui.alert, confirm, prompt, choose, form, openFile, saveFile, menu. Timers (gui.every), gui.toast, gui.progress, pictures of sprites, characters and bitmaps, and Mimir's own window (gui.app) |
 
 ## Functions
 
@@ -1764,6 +1765,519 @@ From `snapshot.modules[i]`.
 | <a id="api-t-snapModule-size"></a>`size` | how many bytes it has |  |
 | <a id="api-t-snapModule-offset"></a>`offset` | where its bytes start in the file |  |
 
+## <a id="api-g-gui"></a>gui
+
+Windows of the script's own in Mimir: gui.window("Title") with buttons, fields, lists, tables, a hex view and a canvas (w.button("Go", () => …)); the run goes on until the windows are closed. Dialogs the script waits for: gui.alert, confirm, prompt, choose, form, openFile, saveFile, menu. Timers (gui.every), gui.toast, gui.progress, pictures of sprites, characters and bitmaps, and Mimir's own window (gui.app).
+
+<a id="api-t-gui"></a>
+
+| Member | What it is | Gives |
+|---|---|---|
+| <a id="api-t-gui-available"></a>`available` | whether windows can be shown here (false: a run with nobody to show them, as a run on files) |  |
+| <a id="api-t-gui-window"></a>`window(title, { width, height, x, y, modal, resizable, closable, status, pad, gap, scroll, onClose, onKey })` | a window of the script's own; the run goes on until its windows are closed | [window](#api-t-guiWindow) |
+| <a id="api-t-gui-windows"></a>`windows` | the windows that are open | a list of [window](#api-t-guiWindow) |
+| <a id="api-t-gui-app"></a>`app` | Mimir's own window: the tab shown, the cursor's address, the selection; goto(address), select(start, end), show(tab) | [mimir's own window](#api-t-guiApp) |
+| <a id="api-t-gui-run"></a>`run()` | what is done in the windows is handled until they are all closed (done by itself at the script's end) |  |
+| <a id="api-t-gui-update"></a>`update()` | shows what changed and handles what was done since, without waiting; false when no window is left (for a loop of the script's own) |  |
+| <a id="api-t-gui-sleep"></a>`sleep(ms)` | waits, with the windows alive |  |
+| <a id="api-t-gui-after"></a>`after(ms, fn)` | fn is called once, in ms milliseconds; gives a timer with cancel() | [timer](#api-t-guiTimer) |
+| <a id="api-t-gui-every"></a>`every(ms, fn)` | fn is called every ms milliseconds until the timer's cancel() | [timer](#api-t-guiTimer) |
+| <a id="api-t-gui-quit"></a>`quit()` | closes all the windows (the run ends when the code that called it returns) |  |
+| <a id="api-t-gui-alert"></a>`alert(text, { title, ok })` | a message, waited for until it is closed |  |
+| <a id="api-t-gui-confirm"></a>`confirm(text, { title, yes, no })` | a question; true for yes |  |
+| <a id="api-t-gui-prompt"></a>`prompt(text, value)` | a line of text asked for; null when it was cancelled | [text](#api-t-text) |
+| <a id="api-t-gui-choose"></a>`choose(text, items)` | one of a list asked for; gives the item, or null |  |
+| <a id="api-t-gui-form"></a>`form(title, { key: value, … })` | several values asked for at once: a text, a number, true/false, a list to choose from, or { label, value, hex, min, max, type }; gives { key: value }, or null |  |
+| <a id="api-t-gui-openFile"></a>`openFile({ title, filters, many })` | a file of the user's choice: { name, bytes } (a list with many), or null |  |
+| <a id="api-t-gui-saveFile"></a>`saveFile(name, bytes, { title })` | the bytes saved where the user chooses; gives the file's name, or null |  |
+| <a id="api-t-gui-menu"></a>`menu(items, { x, y })` | a menu at the pointer: texts, "-" for a line, { text, checked, enabled, children }; gives the index chosen (or its value), or null |  |
+| <a id="api-t-gui-toast"></a>`toast(text, kind)` | a message in the corner of Mimir's window ("info", "ok", "warn", "err") |  |
+| <a id="api-t-gui-progress"></a>`progress(value, text)` | how far the script has come, 0 to 1, shown at the bottom with Stop (null: going on); progress() takes it away |  |
+| <a id="api-t-gui-sprite"></a>`sprite(bytes, { multicolor, color, mc1, mc2, background })` | the 63 bytes of a sprite as a picture of 24×21 | [picture](#api-t-guiPicture) |
+| <a id="api-t-gui-chars"></a>`chars(bytes, { columns, multicolor, color, mc1, mc2, background })` | characters (8 bytes each) as a picture | [picture](#api-t-guiPicture) |
+| <a id="api-t-gui-bitmap"></a>`bitmap(bytes, { screen, colors, multicolor, background })` | a bitmap of 8000 bytes as a picture of 320×200 (160×200 in multicolour) | [picture](#api-t-guiPicture) |
+| <a id="api-t-gui-image"></a>`image(width, height, pixels, { palette })` | a picture of the script's own, a colour a pixel (255: nothing) | [picture](#api-t-guiPicture) |
+| <a id="api-t-gui-rgb"></a>`rgb(r, g, b)` | a colour as "#rrggbb" | [text](#api-t-text) |
+| <a id="api-t-gui-color"></a>`color(value)` | which of the C64's 16 colours a name is ("light blue" is 14) | [text](#api-t-text) |
+| <a id="api-t-gui-colors"></a>`colors` | the names of the C64's 16 colours, in their order: "black", "white", "red" … | [a list](#api-t-list) of [texts](#api-t-text) |
+
+### <a id="api-t-guiWindow"></a>A window
+
+From `gui.window(…)`, `gui.window(…).focus(…)`, `gui.window(…).center(…)`, `gui.window(…).find(…).window`.
+
+| Member | What it is | Gives |
+|---|---|---|
+| <a id="api-t-guiWindow-title"></a>`title` | its title | [text](#api-t-text) |
+| <a id="api-t-guiWindow-status"></a>`status` | the line at its bottom ("": none) | [text](#api-t-text) |
+| <a id="api-t-guiWindow-width"></a>`width` | its width |  |
+| <a id="api-t-guiWindow-height"></a>`height` | its height, or null: as high as what is in it |  |
+| <a id="api-t-guiWindow-x"></a>`x` | where it is from the left of Mimir's window, or null: in the middle |  |
+| <a id="api-t-guiWindow-y"></a>`y` | where it is from the top |  |
+| <a id="api-t-guiWindow-modal"></a>`modal` | whether nothing behind it can be used while it is open |  |
+| <a id="api-t-guiWindow-resizable"></a>`resizable` | whether its corner sizes it |  |
+| <a id="api-t-guiWindow-closable"></a>`closable` | whether it has a close button |  |
+| <a id="api-t-guiWindow-open"></a>`open` | whether it is still open |  |
+| <a id="api-t-guiWindow-gap"></a>`gap` | the room between its widgets |  |
+| <a id="api-t-guiWindow-pad"></a>`pad` | the room around them |  |
+| <a id="api-t-guiWindow-scroll"></a>`scroll` | whether what does not fit scrolls |  |
+| <a id="api-t-guiWindow-align"></a>`align` | how its widgets are placed across: "stretch", "start", "center", "end" |  |
+| <a id="api-t-guiWindow-close"></a>`close()` | the window is closed (the run ends when the last one is) |  |
+| <a id="api-t-guiWindow-focus"></a>`focus(widget)` | it comes to the front, the keys going to the widget | [window](#api-t-guiWindow) |
+| <a id="api-t-guiWindow-center"></a>`center()` | back to the middle | [window](#api-t-guiWindow) |
+| <a id="api-t-guiWindow-menu"></a>`menu(title)` | a menu in a row under its title: item(text, fn, { key, checked, enabled }), separator(), submenu(text) | [menu of a window](#api-t-guiMenu) |
+| <a id="api-t-guiWindow-find"></a>`find(name)` | the widget with the name (its option id), or null | [label, a heading, a button, a link, a progress or an image](#api-t-guiWidget) |
+| <a id="api-t-guiWindow-values"></a>`values()` | { name: value } of every widget with a name and a value |  |
+| <a id="api-t-guiWindow-set"></a>`set({ name: value })` | values given to the widgets with those names |  |
+| <a id="api-t-guiWindow-on"></a>`on(event, fn)` | fn is told of "close", "key", "resize" or "move" |  |
+| <a id="api-t-guiWindow-onClose"></a>`onClose` | a function asked when the user closes it: giving false keeps it open |  |
+| <a id="api-t-guiWindow-onKey"></a>`onKey` | a function told of the keys pressed in it: { key, shift, ctrl, alt } |  |
+| <a id="api-t-guiWindow-onResize"></a>`onResize` | a function told when the user has sized it: (width, height) |  |
+| <a id="api-t-guiWindow-onMove"></a>`onMove` | a function told when the user has moved it: (x, y) |  |
+| <a id="api-t-guiWindow-row"></a>`row({ gap, align, justify, wrap })` | widgets beside each other | [row, a column, a group, a grid or a tab](#api-t-guiBox) |
+| <a id="api-t-guiWindow-column"></a>`column({ gap, pad, scroll, align })` | widgets under each other | [row, a column, a group, a grid or a tab](#api-t-guiBox) |
+| <a id="api-t-guiWindow-group"></a>`group(title, { gap })` | a frame with a title around widgets | [row, a column, a group, a grid or a tab](#api-t-guiBox) |
+| <a id="api-t-guiWindow-grid"></a>`grid(columns, { gap })` | widgets in columns (a number, or widths: ["120px", "1fr"]); span on a widget takes several | [row, a column, a group, a grid or a tab](#api-t-guiBox) |
+| <a id="api-t-guiWindow-tabs"></a>`tabs({ selected, onChange })` | pages with a tab each: tabs.tab(title) makes one | [tabs](#api-t-guiTabs) |
+| <a id="api-t-guiWindow-label"></a>`label(text, { bold, dim, mono, color, wrap })` | a line of text | [label, a heading, a button, a link, a progress or an image](#api-t-guiWidget) |
+| <a id="api-t-guiWindow-heading"></a>`heading(text)` | a heading | [label, a heading, a button, a link, a progress or an image](#api-t-guiWidget) |
+| <a id="api-t-guiWindow-text"></a>`text(text, { lines, mono, wrap })` | text of several lines, in a box that scrolls when it has lines; append() adds a line | [text of several lines](#api-t-guiText) |
+| <a id="api-t-guiWindow-button"></a>`button(text, fn, { primary, danger })` | a button; fn(button) is called when it is pressed | [label, a heading, a button, a link, a progress or an image](#api-t-guiWidget) |
+| <a id="api-t-guiWindow-link"></a>`link(text, fn)` | a text that is pressed as a button | [label, a heading, a button, a link, a progress or an image](#api-t-guiWidget) |
+| <a id="api-t-guiWindow-checkbox"></a>`checkbox(text, { value, onChange })` | a box to tick; value is true or false | [field: a checkbox, an input, a number, an address, a text area or a slider](#api-t-guiField) |
+| <a id="api-t-guiWindow-radio"></a>`radio(label, options, { value, row, onChange })` | one of several, all shown; an option is a text or { text, value } | [choice: radio buttons or a select](#api-t-guiChoice) |
+| <a id="api-t-guiWindow-select"></a>`select(label, options, { value, onChange })` | one of several, in a list that drops down | [choice: radio buttons or a select](#api-t-guiChoice) |
+| <a id="api-t-guiWindow-input"></a>`input(label, { value, placeholder, password, mono, onChange, onEnter })` | a line of text to type | [field: a checkbox, an input, a number, an address, a text area or a slider](#api-t-guiField) |
+| <a id="api-t-guiWindow-number"></a>`number(label, { value, min, max, step, hex, digits, onChange })` | a number to type, as $5a with hex; kept within min and max | [field: a checkbox, an input, a number, an address, a text area or a slider](#api-t-guiField) |
+| <a id="api-t-guiWindow-address"></a>`address(label, { value, onChange })` | an address to type, as hex or a name of the program's; value is the address or null | [field: a checkbox, an input, a number, an address, a text area or a slider](#api-t-guiField) |
+| <a id="api-t-guiWindow-textarea"></a>`textarea(label, { value, lines, mono, onChange })` | several lines of text to type | [field: a checkbox, an input, a number, an address, a text area or a slider](#api-t-guiField) |
+| <a id="api-t-guiWindow-slider"></a>`slider(label, { value, min, max, step, show, onChange })` | a number set by dragging | [field: a checkbox, an input, a number, an address, a text area or a slider](#api-t-guiField) |
+| <a id="api-t-guiWindow-progress"></a>`progress(value, { text })` | how far something has come, 0 to 1 (null: going on, how far is not known) | [label, a heading, a button, a link, a progress or an image](#api-t-guiWidget) |
+| <a id="api-t-guiWindow-list"></a>`list(items, { selected, lines, mono, onChange, onOpen })` | a list to choose a row in; an item is a text or anything with text or name | [list](#api-t-guiList) |
+| <a id="api-t-guiWindow-table"></a>`table(columns, rows, { selected, lines, sortable, onSelect, onOpen })` | rows in columns; a column is a title or { title, key, width, align, mono } | [table](#api-t-guiTable) |
+| <a id="api-t-guiWindow-tree"></a>`tree(nodes, { lines, onSelect, onOpen })` | nodes in nodes: { text, open, children } with anything else of the script's own | [tree](#api-t-guiTree) |
+| <a id="api-t-guiWindow-hex"></a>`hex(start, length, { columns, text, lines, onSelect })` | bytes of the program's memory as hex and text, shown anew as the script changes them; or bytes of the script's own | [hex view](#api-t-guiHex) |
+| <a id="api-t-guiWindow-canvas"></a>`canvas(width, height, { scale, background, cursor, onClick, onMove, onDown, onUp, onWheel })` | a picture the script draws: pixel, line, rect, circle, text, image | [canvas](#api-t-guiCanvas) |
+| <a id="api-t-guiWindow-image"></a>`image(picture, { scale, onClick })` | a picture (gui.sprite, gui.chars, gui.bitmap, gui.image) | [label, a heading, a button, a link, a progress or an image](#api-t-guiWidget) |
+| <a id="api-t-guiWindow-separator"></a>`separator()` | a line across | [label, a heading, a button, a link, a progress or an image](#api-t-guiWidget) |
+| <a id="api-t-guiWindow-space"></a>`space(size)` | empty room, in pixels | [label, a heading, a button, a link, a progress or an image](#api-t-guiWidget) |
+| <a id="api-t-guiWindow-children"></a>`children` | the widgets in it, in order |  |
+| <a id="api-t-guiWindow-clear"></a>`clear()` | everything in it is taken out |  |
+
+### <a id="api-t-guiMenu"></a>A menu of a window
+
+From `gui.window(…).menu(…)`, `gui.window(…).menu(…).separator(…)`, `gui.window(…).menu(…).submenu(…)`, `gui.window(…).menu(…).clear(…)`.
+
+| Member | What it is | Gives |
+|---|---|---|
+| <a id="api-t-guiMenu-item"></a>`item(text, fn, { key, checked, enabled })` | an item; fn is called when it is chosen, or its key ("Ctrl+S") pressed in the window | [menu item](#api-t-guiMenuItem) |
+| <a id="api-t-guiMenu-separator"></a>`separator()` | a line between items | [menu of a window](#api-t-guiMenu) |
+| <a id="api-t-guiMenu-submenu"></a>`submenu(text)` | a menu in the menu | [menu of a window](#api-t-guiMenu) |
+| <a id="api-t-guiMenu-clear"></a>`clear()` | no items | [menu of a window](#api-t-guiMenu) |
+| <a id="api-t-guiMenu-text"></a>`text` | its title |  |
+| <a id="api-t-guiMenu-enabled"></a>`enabled` | whether it can be opened |  |
+
+### <a id="api-t-guiMenuItem"></a>A menu item
+
+From `gui.window(…).menu(…).item(…)`.
+
+| Member | What it is | Gives |
+|---|---|---|
+| <a id="api-t-guiMenuItem-text"></a>`text` | its text |  |
+| <a id="api-t-guiMenuItem-key"></a>`key` | the key that does the same in the window ("Ctrl+S") |  |
+| <a id="api-t-guiMenuItem-enabled"></a>`enabled` | whether it can be chosen |  |
+| <a id="api-t-guiMenuItem-checked"></a>`checked` | true or false: shown with a tick (null: none) |  |
+| <a id="api-t-guiMenuItem-onClick"></a>`onClick` | the function called when it is chosen |  |
+
+### <a id="api-t-guiWidget"></a>A label, a heading, a button, a link, a progress or an image
+
+From `gui.window(…).find(…)`, `gui.window(…).row(…).label(…)`, `gui.window(…).row(…).heading(…)`, `gui.window(…).row(…).button(…)`.
+
+| Member | What it is | Gives |
+|---|---|---|
+| <a id="api-t-guiWidget-text"></a>`text` | the text it shows (a label, a heading, a button, a link, a progress) |  |
+| <a id="api-t-guiWidget-value"></a>`value` | what it holds, when it holds something |  |
+| <a id="api-t-guiWidget-onClick"></a>`onClick` | a function called when it is pressed (a button, a link, an image) |  |
+| <a id="api-t-guiWidget-primary"></a>`primary` | a button: the one meant to be pressed |  |
+| <a id="api-t-guiWidget-danger"></a>`danger` | a button: one that removes or overwrites |  |
+| <a id="api-t-guiWidget-bold"></a>`bold` | a label: in bold |  |
+| <a id="api-t-guiWidget-dim"></a>`dim` | a label: less bright |  |
+| <a id="api-t-guiWidget-mono"></a>`mono` | a label: in the code's letters |  |
+| <a id="api-t-guiWidget-color"></a>`color` | a label: its colour |  |
+| <a id="api-t-guiWidget-image"></a>`image` | an image: its picture |  |
+| <a id="api-t-guiWidget-scale"></a>`scale` | an image: how many times enlarged |  |
+| <a id="api-t-guiWidget-enabled"></a>`enabled` | whether it can be used (false: shown greyed) |  |
+| <a id="api-t-guiWidget-visible"></a>`visible` | whether it is shown |  |
+| <a id="api-t-guiWidget-tooltip"></a>`tooltip` | the text shown when the pointer rests on it |  |
+| <a id="api-t-guiWidget-width"></a>`width` | its width in pixels, or null: as wide as it needs or is given |  |
+| <a id="api-t-guiWidget-height"></a>`height` | its height in pixels, or null |  |
+| <a id="api-t-guiWidget-grow"></a>`grow` | how much of the room left over in its row or column it takes (0: none) |  |
+| <a id="api-t-guiWidget-span"></a>`span` | how many columns of a grid it takes |  |
+| <a id="api-t-guiWidget-name"></a>`name` | its name (the option id): window.find(name) gives it, window.values() has its value under it |  |
+| <a id="api-t-guiWidget-kind"></a>`kind` | what it is: "button", "input", "list" … |  |
+| <a id="api-t-guiWidget-window"></a>`window` | the window it is in | [window](#api-t-guiWindow) |
+| <a id="api-t-guiWidget-parent"></a>`parent` | what it is in: a row, a column, a group, a grid, a tab, or the window |  |
+| <a id="api-t-guiWidget-focus"></a>`focus()` | the keys go to it |  |
+| <a id="api-t-guiWidget-remove"></a>`remove()` | it is taken out of its window |  |
+| <a id="api-t-guiWidget-on"></a>`on(event, fn)` | fn is told of "click", "change", "enter", "open", "select" … (the same as setting onClick, onChange …) |  |
+
+### <a id="api-t-guiBox"></a>A row, a column, a group, a grid or a tab
+
+From `gui.window(…).row(…)`, `gui.window(…).row(…).row(…)`, `gui.window(…).row(…).column(…)`, `gui.window(…).row(…).group(…)`.
+
+| Member | What it is | Gives |
+|---|---|---|
+| <a id="api-t-guiBox-row"></a>`row({ gap, align, justify, wrap })` | widgets beside each other | [row, a column, a group, a grid or a tab](#api-t-guiBox) |
+| <a id="api-t-guiBox-column"></a>`column({ gap, pad, scroll, align })` | widgets under each other | [row, a column, a group, a grid or a tab](#api-t-guiBox) |
+| <a id="api-t-guiBox-group"></a>`group(title, { gap })` | a frame with a title around widgets | [row, a column, a group, a grid or a tab](#api-t-guiBox) |
+| <a id="api-t-guiBox-grid"></a>`grid(columns, { gap })` | widgets in columns (a number, or widths: ["120px", "1fr"]); span on a widget takes several | [row, a column, a group, a grid or a tab](#api-t-guiBox) |
+| <a id="api-t-guiBox-tabs"></a>`tabs({ selected, onChange })` | pages with a tab each: tabs.tab(title) makes one | [tabs](#api-t-guiTabs) |
+| <a id="api-t-guiBox-label"></a>`label(text, { bold, dim, mono, color, wrap })` | a line of text | [label, a heading, a button, a link, a progress or an image](#api-t-guiWidget) |
+| <a id="api-t-guiBox-heading"></a>`heading(text)` | a heading | [label, a heading, a button, a link, a progress or an image](#api-t-guiWidget) |
+| <a id="api-t-guiBox-text"></a>`text(text, { lines, mono, wrap })` | text of several lines, in a box that scrolls when it has lines; append() adds a line | [text of several lines](#api-t-guiText) |
+| <a id="api-t-guiBox-button"></a>`button(text, fn, { primary, danger })` | a button; fn(button) is called when it is pressed | [label, a heading, a button, a link, a progress or an image](#api-t-guiWidget) |
+| <a id="api-t-guiBox-link"></a>`link(text, fn)` | a text that is pressed as a button | [label, a heading, a button, a link, a progress or an image](#api-t-guiWidget) |
+| <a id="api-t-guiBox-checkbox"></a>`checkbox(text, { value, onChange })` | a box to tick; value is true or false | [field: a checkbox, an input, a number, an address, a text area or a slider](#api-t-guiField) |
+| <a id="api-t-guiBox-radio"></a>`radio(label, options, { value, row, onChange })` | one of several, all shown; an option is a text or { text, value } | [choice: radio buttons or a select](#api-t-guiChoice) |
+| <a id="api-t-guiBox-select"></a>`select(label, options, { value, onChange })` | one of several, in a list that drops down | [choice: radio buttons or a select](#api-t-guiChoice) |
+| <a id="api-t-guiBox-input"></a>`input(label, { value, placeholder, password, mono, onChange, onEnter })` | a line of text to type | [field: a checkbox, an input, a number, an address, a text area or a slider](#api-t-guiField) |
+| <a id="api-t-guiBox-number"></a>`number(label, { value, min, max, step, hex, digits, onChange })` | a number to type, as $5a with hex; kept within min and max | [field: a checkbox, an input, a number, an address, a text area or a slider](#api-t-guiField) |
+| <a id="api-t-guiBox-address"></a>`address(label, { value, onChange })` | an address to type, as hex or a name of the program's; value is the address or null | [field: a checkbox, an input, a number, an address, a text area or a slider](#api-t-guiField) |
+| <a id="api-t-guiBox-textarea"></a>`textarea(label, { value, lines, mono, onChange })` | several lines of text to type | [field: a checkbox, an input, a number, an address, a text area or a slider](#api-t-guiField) |
+| <a id="api-t-guiBox-slider"></a>`slider(label, { value, min, max, step, show, onChange })` | a number set by dragging | [field: a checkbox, an input, a number, an address, a text area or a slider](#api-t-guiField) |
+| <a id="api-t-guiBox-progress"></a>`progress(value, { text })` | how far something has come, 0 to 1 (null: going on, how far is not known) | [label, a heading, a button, a link, a progress or an image](#api-t-guiWidget) |
+| <a id="api-t-guiBox-list"></a>`list(items, { selected, lines, mono, onChange, onOpen })` | a list to choose a row in; an item is a text or anything with text or name | [list](#api-t-guiList) |
+| <a id="api-t-guiBox-table"></a>`table(columns, rows, { selected, lines, sortable, onSelect, onOpen })` | rows in columns; a column is a title or { title, key, width, align, mono } | [table](#api-t-guiTable) |
+| <a id="api-t-guiBox-tree"></a>`tree(nodes, { lines, onSelect, onOpen })` | nodes in nodes: { text, open, children } with anything else of the script's own | [tree](#api-t-guiTree) |
+| <a id="api-t-guiBox-hex"></a>`hex(start, length, { columns, text, lines, onSelect })` | bytes of the program's memory as hex and text, shown anew as the script changes them; or bytes of the script's own | [hex view](#api-t-guiHex) |
+| <a id="api-t-guiBox-canvas"></a>`canvas(width, height, { scale, background, cursor, onClick, onMove, onDown, onUp, onWheel })` | a picture the script draws: pixel, line, rect, circle, text, image | [canvas](#api-t-guiCanvas) |
+| <a id="api-t-guiBox-image"></a>`image(picture, { scale, onClick })` | a picture (gui.sprite, gui.chars, gui.bitmap, gui.image) | [label, a heading, a button, a link, a progress or an image](#api-t-guiWidget) |
+| <a id="api-t-guiBox-separator"></a>`separator()` | a line across | [label, a heading, a button, a link, a progress or an image](#api-t-guiWidget) |
+| <a id="api-t-guiBox-space"></a>`space(size)` | empty room, in pixels | [label, a heading, a button, a link, a progress or an image](#api-t-guiWidget) |
+| <a id="api-t-guiBox-children"></a>`children` | the widgets in it, in order |  |
+| <a id="api-t-guiBox-clear"></a>`clear()` | everything in it is taken out |  |
+| <a id="api-t-guiBox-gap"></a>`gap` | the room between its widgets |  |
+| <a id="api-t-guiBox-pad"></a>`pad` | the room around them (a column, a tab) |  |
+| <a id="api-t-guiBox-align"></a>`align` | how its widgets are placed across |  |
+| <a id="api-t-guiBox-title"></a>`title` | its title (a group, a tab) |  |
+| <a id="api-t-guiBox-enabled"></a>`enabled` | whether it can be used (false: shown greyed) |  |
+| <a id="api-t-guiBox-visible"></a>`visible` | whether it is shown |  |
+| <a id="api-t-guiBox-tooltip"></a>`tooltip` | the text shown when the pointer rests on it |  |
+| <a id="api-t-guiBox-width"></a>`width` | its width in pixels, or null: as wide as it needs or is given |  |
+| <a id="api-t-guiBox-height"></a>`height` | its height in pixels, or null |  |
+| <a id="api-t-guiBox-grow"></a>`grow` | how much of the room left over in its row or column it takes (0: none) |  |
+| <a id="api-t-guiBox-span"></a>`span` | how many columns of a grid it takes |  |
+| <a id="api-t-guiBox-name"></a>`name` | its name (the option id): window.find(name) gives it, window.values() has its value under it |  |
+| <a id="api-t-guiBox-kind"></a>`kind` | what it is: "button", "input", "list" … |  |
+| <a id="api-t-guiBox-window"></a>`window` | the window it is in | [window](#api-t-guiWindow) |
+| <a id="api-t-guiBox-parent"></a>`parent` | what it is in: a row, a column, a group, a grid, a tab, or the window |  |
+| <a id="api-t-guiBox-focus"></a>`focus()` | the keys go to it |  |
+| <a id="api-t-guiBox-remove"></a>`remove()` | it is taken out of its window |  |
+| <a id="api-t-guiBox-on"></a>`on(event, fn)` | fn is told of "click", "change", "enter", "open", "select" … (the same as setting onClick, onChange …) |  |
+
+### <a id="api-t-guiTabs"></a>Tabs
+
+From `gui.window(…).row(…).tabs(…)`, `gui.window(…).tabs(…)`.
+
+| Member | What it is | Gives |
+|---|---|---|
+| <a id="api-t-guiTabs-tab"></a>`tab(title, { pad, gap, scroll })` | a new page, to put widgets in | [row, a column, a group, a grid or a tab](#api-t-guiBox) |
+| <a id="api-t-guiTabs-selected"></a>`selected` | which page is shown (0 is the first) |  |
+| <a id="api-t-guiTabs-pages"></a>`pages` | its pages |  |
+| <a id="api-t-guiTabs-onChange"></a>`onChange` | a function told when another page is chosen: (index) |  |
+| <a id="api-t-guiTabs-enabled"></a>`enabled` | whether it can be used (false: shown greyed) |  |
+| <a id="api-t-guiTabs-visible"></a>`visible` | whether it is shown |  |
+| <a id="api-t-guiTabs-tooltip"></a>`tooltip` | the text shown when the pointer rests on it |  |
+| <a id="api-t-guiTabs-width"></a>`width` | its width in pixels, or null: as wide as it needs or is given |  |
+| <a id="api-t-guiTabs-height"></a>`height` | its height in pixels, or null |  |
+| <a id="api-t-guiTabs-grow"></a>`grow` | how much of the room left over in its row or column it takes (0: none) |  |
+| <a id="api-t-guiTabs-span"></a>`span` | how many columns of a grid it takes |  |
+| <a id="api-t-guiTabs-name"></a>`name` | its name (the option id): window.find(name) gives it, window.values() has its value under it |  |
+| <a id="api-t-guiTabs-kind"></a>`kind` | what it is: "button", "input", "list" … |  |
+| <a id="api-t-guiTabs-window"></a>`window` | the window it is in | [window](#api-t-guiWindow) |
+| <a id="api-t-guiTabs-parent"></a>`parent` | what it is in: a row, a column, a group, a grid, a tab, or the window |  |
+| <a id="api-t-guiTabs-focus"></a>`focus()` | the keys go to it |  |
+| <a id="api-t-guiTabs-remove"></a>`remove()` | it is taken out of its window |  |
+| <a id="api-t-guiTabs-on"></a>`on(event, fn)` | fn is told of "click", "change", "enter", "open", "select" … (the same as setting onClick, onChange …) |  |
+
+### <a id="api-t-guiText"></a>A text of several lines
+
+From `gui.window(…).row(…).text(…)`, `gui.window(…).row(…).text(…).append(…)`, `gui.window(…).row(…).text(…).clear(…)`, `gui.window(…).text(…)`.
+
+| Member | What it is | Gives |
+|---|---|---|
+| <a id="api-t-guiText-text"></a>`text` | its text | [text](#api-t-text) |
+| <a id="api-t-guiText-append"></a>`append(...values)` | a line more at the end, which is scrolled to | [text of several lines](#api-t-guiText) |
+| <a id="api-t-guiText-clear"></a>`clear()` | no text | [text of several lines](#api-t-guiText) |
+| <a id="api-t-guiText-lines"></a>`lines` | how many lines high its box is (0: as high as its text) |  |
+| <a id="api-t-guiText-mono"></a>`mono` | in the code's letters |  |
+| <a id="api-t-guiText-wrap"></a>`wrap` | whether long lines go on on the next |  |
+| <a id="api-t-guiText-tail"></a>`tail` | whether it stays scrolled to its end |  |
+| <a id="api-t-guiText-enabled"></a>`enabled` | whether it can be used (false: shown greyed) |  |
+| <a id="api-t-guiText-visible"></a>`visible` | whether it is shown |  |
+| <a id="api-t-guiText-tooltip"></a>`tooltip` | the text shown when the pointer rests on it |  |
+| <a id="api-t-guiText-width"></a>`width` | its width in pixels, or null: as wide as it needs or is given |  |
+| <a id="api-t-guiText-height"></a>`height` | its height in pixels, or null |  |
+| <a id="api-t-guiText-grow"></a>`grow` | how much of the room left over in its row or column it takes (0: none) |  |
+| <a id="api-t-guiText-span"></a>`span` | how many columns of a grid it takes |  |
+| <a id="api-t-guiText-name"></a>`name` | its name (the option id): window.find(name) gives it, window.values() has its value under it |  |
+| <a id="api-t-guiText-kind"></a>`kind` | what it is: "button", "input", "list" … |  |
+| <a id="api-t-guiText-window"></a>`window` | the window it is in | [window](#api-t-guiWindow) |
+| <a id="api-t-guiText-parent"></a>`parent` | what it is in: a row, a column, a group, a grid, a tab, or the window |  |
+| <a id="api-t-guiText-focus"></a>`focus()` | the keys go to it |  |
+| <a id="api-t-guiText-remove"></a>`remove()` | it is taken out of its window |  |
+| <a id="api-t-guiText-on"></a>`on(event, fn)` | fn is told of "click", "change", "enter", "open", "select" … (the same as setting onClick, onChange …) |  |
+
+### <a id="api-t-guiField"></a>A field: a checkbox, an input, a number, an address, a text area or a slider
+
+From `gui.window(…).row(…).checkbox(…)`, `gui.window(…).row(…).input(…)`, `gui.window(…).row(…).number(…)`, `gui.window(…).row(…).address(…)`.
+
+| Member | What it is | Gives |
+|---|---|---|
+| <a id="api-t-guiField-value"></a>`value` | what it holds; setting it shows the new value |  |
+| <a id="api-t-guiField-label"></a>`label` | the text over it |  |
+| <a id="api-t-guiField-text"></a>`text` | a checkbox: the text beside it |  |
+| <a id="api-t-guiField-error"></a>`error` | a number or an address: why what was typed is none ("" when it is one) |  |
+| <a id="api-t-guiField-min"></a>`min` | a number, a slider: the least |  |
+| <a id="api-t-guiField-max"></a>`max` | the most |  |
+| <a id="api-t-guiField-step"></a>`step` | how much an arrow key or a notch changes it |  |
+| <a id="api-t-guiField-hex"></a>`hex` | a number: shown and typed as hex |  |
+| <a id="api-t-guiField-digits"></a>`digits` | a number in hex: at least so many digits |  |
+| <a id="api-t-guiField-placeholder"></a>`placeholder` | the text shown while it is empty |  |
+| <a id="api-t-guiField-lines"></a>`lines` | a text area: how many lines high |  |
+| <a id="api-t-guiField-onChange"></a>`onChange` | a function told when it is changed: (value, widget) |  |
+| <a id="api-t-guiField-onEnter"></a>`onEnter` | a function called when Enter is pressed in it |  |
+| <a id="api-t-guiField-enabled"></a>`enabled` | whether it can be used (false: shown greyed) |  |
+| <a id="api-t-guiField-visible"></a>`visible` | whether it is shown |  |
+| <a id="api-t-guiField-tooltip"></a>`tooltip` | the text shown when the pointer rests on it |  |
+| <a id="api-t-guiField-width"></a>`width` | its width in pixels, or null: as wide as it needs or is given |  |
+| <a id="api-t-guiField-height"></a>`height` | its height in pixels, or null |  |
+| <a id="api-t-guiField-grow"></a>`grow` | how much of the room left over in its row or column it takes (0: none) |  |
+| <a id="api-t-guiField-span"></a>`span` | how many columns of a grid it takes |  |
+| <a id="api-t-guiField-name"></a>`name` | its name (the option id): window.find(name) gives it, window.values() has its value under it |  |
+| <a id="api-t-guiField-kind"></a>`kind` | what it is: "button", "input", "list" … |  |
+| <a id="api-t-guiField-window"></a>`window` | the window it is in | [window](#api-t-guiWindow) |
+| <a id="api-t-guiField-parent"></a>`parent` | what it is in: a row, a column, a group, a grid, a tab, or the window |  |
+| <a id="api-t-guiField-focus"></a>`focus()` | the keys go to it |  |
+| <a id="api-t-guiField-remove"></a>`remove()` | it is taken out of its window |  |
+| <a id="api-t-guiField-on"></a>`on(event, fn)` | fn is told of "click", "change", "enter", "open", "select" … (the same as setting onClick, onChange …) |  |
+
+### <a id="api-t-guiChoice"></a>A choice: radio buttons or a select
+
+From `gui.window(…).row(…).radio(…)`, `gui.window(…).row(…).select(…)`, `gui.window(…).radio(…)`, `gui.window(…).select(…)`.
+
+| Member | What it is | Gives |
+|---|---|---|
+| <a id="api-t-guiChoice-value"></a>`value` | the option chosen: its value (its text when it has no other), or null |  |
+| <a id="api-t-guiChoice-index"></a>`index` | which option is chosen (-1: none) |  |
+| <a id="api-t-guiChoice-text"></a>`text` | the text of the option chosen | [text](#api-t-text) |
+| <a id="api-t-guiChoice-options"></a>`options` | the options: texts, or { text, value } |  |
+| <a id="api-t-guiChoice-label"></a>`label` | the text over it |  |
+| <a id="api-t-guiChoice-onChange"></a>`onChange` | a function told when another is chosen: (value, widget) |  |
+| <a id="api-t-guiChoice-enabled"></a>`enabled` | whether it can be used (false: shown greyed) |  |
+| <a id="api-t-guiChoice-visible"></a>`visible` | whether it is shown |  |
+| <a id="api-t-guiChoice-tooltip"></a>`tooltip` | the text shown when the pointer rests on it |  |
+| <a id="api-t-guiChoice-width"></a>`width` | its width in pixels, or null: as wide as it needs or is given |  |
+| <a id="api-t-guiChoice-height"></a>`height` | its height in pixels, or null |  |
+| <a id="api-t-guiChoice-grow"></a>`grow` | how much of the room left over in its row or column it takes (0: none) |  |
+| <a id="api-t-guiChoice-span"></a>`span` | how many columns of a grid it takes |  |
+| <a id="api-t-guiChoice-name"></a>`name` | its name (the option id): window.find(name) gives it, window.values() has its value under it |  |
+| <a id="api-t-guiChoice-kind"></a>`kind` | what it is: "button", "input", "list" … |  |
+| <a id="api-t-guiChoice-window"></a>`window` | the window it is in | [window](#api-t-guiWindow) |
+| <a id="api-t-guiChoice-parent"></a>`parent` | what it is in: a row, a column, a group, a grid, a tab, or the window |  |
+| <a id="api-t-guiChoice-focus"></a>`focus()` | the keys go to it |  |
+| <a id="api-t-guiChoice-remove"></a>`remove()` | it is taken out of its window |  |
+| <a id="api-t-guiChoice-on"></a>`on(event, fn)` | fn is told of "click", "change", "enter", "open", "select" … (the same as setting onClick, onChange …) |  |
+
+### <a id="api-t-guiList"></a>A list
+
+From `gui.window(…).row(…).list(…)`, `gui.window(…).row(…).list(…).add(…)`, `gui.window(…).list(…)`.
+
+| Member | What it is | Gives |
+|---|---|---|
+| <a id="api-t-guiList-items"></a>`items` | its items |  |
+| <a id="api-t-guiList-selected"></a>`selected` | which row is chosen (-1: none) |  |
+| <a id="api-t-guiList-value"></a>`value` | the item chosen, or null |  |
+| <a id="api-t-guiList-add"></a>`add(item)` | one more at the end | [list](#api-t-guiList) |
+| <a id="api-t-guiList-lines"></a>`lines` | how many rows high |  |
+| <a id="api-t-guiList-onChange"></a>`onChange` | a function told when a row is chosen: (item, index) |  |
+| <a id="api-t-guiList-onOpen"></a>`onOpen` | a function told when a row is double-clicked or Enter is pressed: (item, index) |  |
+| <a id="api-t-guiList-enabled"></a>`enabled` | whether it can be used (false: shown greyed) |  |
+| <a id="api-t-guiList-visible"></a>`visible` | whether it is shown |  |
+| <a id="api-t-guiList-tooltip"></a>`tooltip` | the text shown when the pointer rests on it |  |
+| <a id="api-t-guiList-width"></a>`width` | its width in pixels, or null: as wide as it needs or is given |  |
+| <a id="api-t-guiList-height"></a>`height` | its height in pixels, or null |  |
+| <a id="api-t-guiList-grow"></a>`grow` | how much of the room left over in its row or column it takes (0: none) |  |
+| <a id="api-t-guiList-span"></a>`span` | how many columns of a grid it takes |  |
+| <a id="api-t-guiList-name"></a>`name` | its name (the option id): window.find(name) gives it, window.values() has its value under it |  |
+| <a id="api-t-guiList-kind"></a>`kind` | what it is: "button", "input", "list" … |  |
+| <a id="api-t-guiList-window"></a>`window` | the window it is in | [window](#api-t-guiWindow) |
+| <a id="api-t-guiList-parent"></a>`parent` | what it is in: a row, a column, a group, a grid, a tab, or the window |  |
+| <a id="api-t-guiList-focus"></a>`focus()` | the keys go to it |  |
+| <a id="api-t-guiList-remove"></a>`remove()` | it is taken out of its window |  |
+| <a id="api-t-guiList-on"></a>`on(event, fn)` | fn is told of "click", "change", "enter", "open", "select" … (the same as setting onClick, onChange …) |  |
+
+### <a id="api-t-guiTable"></a>A table
+
+From `gui.window(…).row(…).table(…)`, `gui.window(…).row(…).table(…).add(…)`, `gui.window(…).table(…)`.
+
+| Member | What it is | Gives |
+|---|---|---|
+| <a id="api-t-guiTable-columns"></a>`columns` | its columns |  |
+| <a id="api-t-guiTable-rows"></a>`rows` | its rows: lists, or things with the columns' keys |  |
+| <a id="api-t-guiTable-selected"></a>`selected` | which row is chosen (-1: none) |  |
+| <a id="api-t-guiTable-value"></a>`value` | the row chosen, or null |  |
+| <a id="api-t-guiTable-add"></a>`add(row)` | one more at the end | [table](#api-t-guiTable) |
+| <a id="api-t-guiTable-lines"></a>`lines` | how many rows high |  |
+| <a id="api-t-guiTable-sortable"></a>`sortable` | whether a click on a column's title sorts by it |  |
+| <a id="api-t-guiTable-onSelect"></a>`onSelect` | a function told when a row is chosen: (row, index) |  |
+| <a id="api-t-guiTable-onOpen"></a>`onOpen` | a function told when a row is double-clicked: (row, index) |  |
+| <a id="api-t-guiTable-enabled"></a>`enabled` | whether it can be used (false: shown greyed) |  |
+| <a id="api-t-guiTable-visible"></a>`visible` | whether it is shown |  |
+| <a id="api-t-guiTable-tooltip"></a>`tooltip` | the text shown when the pointer rests on it |  |
+| <a id="api-t-guiTable-width"></a>`width` | its width in pixels, or null: as wide as it needs or is given |  |
+| <a id="api-t-guiTable-height"></a>`height` | its height in pixels, or null |  |
+| <a id="api-t-guiTable-grow"></a>`grow` | how much of the room left over in its row or column it takes (0: none) |  |
+| <a id="api-t-guiTable-span"></a>`span` | how many columns of a grid it takes |  |
+| <a id="api-t-guiTable-name"></a>`name` | its name (the option id): window.find(name) gives it, window.values() has its value under it |  |
+| <a id="api-t-guiTable-kind"></a>`kind` | what it is: "button", "input", "list" … |  |
+| <a id="api-t-guiTable-window"></a>`window` | the window it is in | [window](#api-t-guiWindow) |
+| <a id="api-t-guiTable-parent"></a>`parent` | what it is in: a row, a column, a group, a grid, a tab, or the window |  |
+| <a id="api-t-guiTable-focus"></a>`focus()` | the keys go to it |  |
+| <a id="api-t-guiTable-remove"></a>`remove()` | it is taken out of its window |  |
+| <a id="api-t-guiTable-on"></a>`on(event, fn)` | fn is told of "click", "change", "enter", "open", "select" … (the same as setting onClick, onChange …) |  |
+
+### <a id="api-t-guiTree"></a>A tree
+
+From `gui.window(…).row(…).tree(…)`, `gui.window(…).tree(…)`.
+
+| Member | What it is | Gives |
+|---|---|---|
+| <a id="api-t-guiTree-nodes"></a>`nodes` | its nodes: { text, open, children } and anything else of the script's own |  |
+| <a id="api-t-guiTree-value"></a>`value` | the node chosen, or null |  |
+| <a id="api-t-guiTree-lines"></a>`lines` | how many rows high |  |
+| <a id="api-t-guiTree-onSelect"></a>`onSelect` | a function told when a node is chosen: (node) |  |
+| <a id="api-t-guiTree-onOpen"></a>`onOpen` | a function told when a node is double-clicked: (node) |  |
+| <a id="api-t-guiTree-enabled"></a>`enabled` | whether it can be used (false: shown greyed) |  |
+| <a id="api-t-guiTree-visible"></a>`visible` | whether it is shown |  |
+| <a id="api-t-guiTree-tooltip"></a>`tooltip` | the text shown when the pointer rests on it |  |
+| <a id="api-t-guiTree-width"></a>`width` | its width in pixels, or null: as wide as it needs or is given |  |
+| <a id="api-t-guiTree-height"></a>`height` | its height in pixels, or null |  |
+| <a id="api-t-guiTree-grow"></a>`grow` | how much of the room left over in its row or column it takes (0: none) |  |
+| <a id="api-t-guiTree-span"></a>`span` | how many columns of a grid it takes |  |
+| <a id="api-t-guiTree-name"></a>`name` | its name (the option id): window.find(name) gives it, window.values() has its value under it |  |
+| <a id="api-t-guiTree-kind"></a>`kind` | what it is: "button", "input", "list" … |  |
+| <a id="api-t-guiTree-window"></a>`window` | the window it is in | [window](#api-t-guiWindow) |
+| <a id="api-t-guiTree-parent"></a>`parent` | what it is in: a row, a column, a group, a grid, a tab, or the window |  |
+| <a id="api-t-guiTree-focus"></a>`focus()` | the keys go to it |  |
+| <a id="api-t-guiTree-remove"></a>`remove()` | it is taken out of its window |  |
+| <a id="api-t-guiTree-on"></a>`on(event, fn)` | fn is told of "click", "change", "enter", "open", "select" … (the same as setting onClick, onChange …) |  |
+
+### <a id="api-t-guiHex"></a>A hex view
+
+From `gui.window(…).row(…).hex(…)`, `gui.window(…).hex(…)`.
+
+| Member | What it is | Gives |
+|---|---|---|
+| <a id="api-t-guiHex-show"></a>`show(start, length)` | other bytes of the program's memory, or bytes of the script's own |  |
+| <a id="api-t-guiHex-bytes"></a>`bytes` | the bytes shown | [bytes](#api-t-bytes) |
+| <a id="api-t-guiHex-start"></a>`start` | the address of the first |  |
+| <a id="api-t-guiHex-columns"></a>`columns` | how many bytes a row |  |
+| <a id="api-t-guiHex-text"></a>`text` | the text column: "petscii", "screen", "ascii" or "none" |  |
+| <a id="api-t-guiHex-selected"></a>`selected` | the address of the byte chosen, or null |  |
+| <a id="api-t-guiHex-lines"></a>`lines` | how many rows high |  |
+| <a id="api-t-guiHex-onSelect"></a>`onSelect` | a function told when a byte is clicked: (address) |  |
+| <a id="api-t-guiHex-enabled"></a>`enabled` | whether it can be used (false: shown greyed) |  |
+| <a id="api-t-guiHex-visible"></a>`visible` | whether it is shown |  |
+| <a id="api-t-guiHex-tooltip"></a>`tooltip` | the text shown when the pointer rests on it |  |
+| <a id="api-t-guiHex-width"></a>`width` | its width in pixels, or null: as wide as it needs or is given |  |
+| <a id="api-t-guiHex-height"></a>`height` | its height in pixels, or null |  |
+| <a id="api-t-guiHex-grow"></a>`grow` | how much of the room left over in its row or column it takes (0: none) |  |
+| <a id="api-t-guiHex-span"></a>`span` | how many columns of a grid it takes |  |
+| <a id="api-t-guiHex-name"></a>`name` | its name (the option id): window.find(name) gives it, window.values() has its value under it |  |
+| <a id="api-t-guiHex-kind"></a>`kind` | what it is: "button", "input", "list" … |  |
+| <a id="api-t-guiHex-window"></a>`window` | the window it is in |  |
+| <a id="api-t-guiHex-parent"></a>`parent` | what it is in: a row, a column, a group, a grid, a tab, or the window |  |
+| <a id="api-t-guiHex-focus"></a>`focus()` | the keys go to it |  |
+| <a id="api-t-guiHex-remove"></a>`remove()` | it is taken out of its window |  |
+| <a id="api-t-guiHex-on"></a>`on(event, fn)` | fn is told of "click", "change", "enter", "open", "select" … (the same as setting onClick, onChange …) |  |
+
+### <a id="api-t-guiCanvas"></a>A canvas
+
+From `gui.window(…).row(…).canvas(…)`, `gui.window(…).row(…).canvas(…).clear(…)`, `gui.window(…).row(…).canvas(…).pixel(…)`, `gui.window(…).row(…).canvas(…).line(…)`.
+
+| Member | What it is | Gives |
+|---|---|---|
+| <a id="api-t-guiCanvas-clear"></a>`clear(color)` | everything drawn is taken away (to its background, or the colour) | [canvas](#api-t-guiCanvas) |
+| <a id="api-t-guiCanvas-pixel"></a>`pixel(x, y, color)` | one pixel | [canvas](#api-t-guiCanvas) |
+| <a id="api-t-guiCanvas-line"></a>`line(x1, y1, x2, y2, color, { width })` | a line | [canvas](#api-t-guiCanvas) |
+| <a id="api-t-guiCanvas-rect"></a>`rect(x, y, width, height, color, { fill, width })` | a rectangle | [canvas](#api-t-guiCanvas) |
+| <a id="api-t-guiCanvas-fill"></a>`fill(x, y, width, height, color)` | a filled rectangle | [canvas](#api-t-guiCanvas) |
+| <a id="api-t-guiCanvas-circle"></a>`circle(x, y, radius, color, { fill, width })` | a circle | [canvas](#api-t-guiCanvas) |
+| <a id="api-t-guiCanvas-text"></a>`text(x, y, text, color, { size, mono, bold, align })` | text | [canvas](#api-t-guiCanvas) |
+| <a id="api-t-guiCanvas-image"></a>`image(x, y, picture, { scale })` | a picture (gui.sprite, gui.chars, gui.bitmap, gui.image) | [canvas](#api-t-guiCanvas) |
+| <a id="api-t-guiCanvas-scale"></a>`scale` | how many times enlarged it is shown |  |
+| <a id="api-t-guiCanvas-background"></a>`background` | its colour where nothing is drawn |  |
+| <a id="api-t-guiCanvas-cursor"></a>`cursor` | the pointer over it: "default", "crosshair", "pointer", "move" … |  |
+| <a id="api-t-guiCanvas-smooth"></a>`smooth` | whether it is smoothed when enlarged (false: sharp pixels) |  |
+| <a id="api-t-guiCanvas-onClick"></a>`onClick` | a function told of a click: ({ x, y, button, shift, ctrl, alt }) in the canvas' own pixels |  |
+| <a id="api-t-guiCanvas-onDown"></a>`onDown` | a function told when a button goes down |  |
+| <a id="api-t-guiCanvas-onMove"></a>`onMove` | a function told as the pointer moves (buttons says which are held) |  |
+| <a id="api-t-guiCanvas-onUp"></a>`onUp` | a function told when a button is let go |  |
+| <a id="api-t-guiCanvas-onWheel"></a>`onWheel` | a function told of the wheel: delta is -1 or 1 |  |
+| <a id="api-t-guiCanvas-enabled"></a>`enabled` | whether it can be used (false: shown greyed) |  |
+| <a id="api-t-guiCanvas-visible"></a>`visible` | whether it is shown |  |
+| <a id="api-t-guiCanvas-tooltip"></a>`tooltip` | the text shown when the pointer rests on it |  |
+| <a id="api-t-guiCanvas-width"></a>`width` | its width in pixels, or null: as wide as it needs or is given |  |
+| <a id="api-t-guiCanvas-height"></a>`height` | its height in pixels, or null |  |
+| <a id="api-t-guiCanvas-grow"></a>`grow` | how much of the room left over in its row or column it takes (0: none) |  |
+| <a id="api-t-guiCanvas-span"></a>`span` | how many columns of a grid it takes |  |
+| <a id="api-t-guiCanvas-name"></a>`name` | its name (the option id): window.find(name) gives it, window.values() has its value under it |  |
+| <a id="api-t-guiCanvas-kind"></a>`kind` | what it is: "button", "input", "list" … |  |
+| <a id="api-t-guiCanvas-window"></a>`window` | the window it is in | [window](#api-t-guiWindow) |
+| <a id="api-t-guiCanvas-parent"></a>`parent` | what it is in: a row, a column, a group, a grid, a tab, or the window |  |
+| <a id="api-t-guiCanvas-focus"></a>`focus()` | the keys go to it |  |
+| <a id="api-t-guiCanvas-remove"></a>`remove()` | it is taken out of its window |  |
+| <a id="api-t-guiCanvas-on"></a>`on(event, fn)` | fn is told of "click", "change", "enter", "open", "select" … (the same as setting onClick, onChange …) |  |
+
+### <a id="api-t-guiApp"></a>Mimir's own window
+
+From `gui.app`.
+
+| Member | What it is | Gives |
+|---|---|---|
+| <a id="api-t-guiApp-tab"></a>`tab` | the tab Mimir shows: "listing", "source", "gfx", "mem", "scripts" …; setting it shows another | [text](#api-t-text) |
+| <a id="api-t-guiApp-tabs"></a>`tabs` | the tabs' names | [a list](#api-t-list) of [texts](#api-t-text) |
+| <a id="api-t-guiApp-address"></a>`address` | where the cursor is, or null |  |
+| <a id="api-t-guiApp-selection"></a>`selection` | what is selected: { start, end } (end the address after the last byte), or null |  |
+| <a id="api-t-guiApp-theme"></a>`theme` | "dark" or "light" | [text](#api-t-text) |
+| <a id="api-t-guiApp-width"></a>`width` | the width of Mimir's window in pixels |  |
+| <a id="api-t-guiApp-height"></a>`height` | its height |  |
+| <a id="api-t-guiApp-project"></a>`project` | the project's name | [text](#api-t-text) |
+| <a id="api-t-guiApp-file"></a>`file` | the name of the program's first file | [text](#api-t-text) |
+| <a id="api-t-guiApp-show"></a>`show(tab)` | the tab is shown |  |
+| <a id="api-t-guiApp-goto"></a>`goto(address)` | the cursor goes there, in the listing |  |
+| <a id="api-t-guiApp-select"></a>`select(start, end)` | the bytes are selected in the listing |  |
+
+### <a id="api-t-guiTimer"></a>A timer
+
+From `gui.after(…)`, `gui.every(…)`.
+
+| Member | What it is | Gives |
+|---|---|---|
+| <a id="api-t-guiTimer-active"></a>`active` | whether it will still call its function |  |
+| <a id="api-t-guiTimer-cancel"></a>`cancel()` | it calls no more |  |
+
+### <a id="api-t-guiPicture"></a>A picture
+
+From `gui.sprite(…)`, `gui.chars(…)`, `gui.bitmap(…)`, `gui.image(…)`.
+
+| Member | What it is | Gives |
+|---|---|---|
+| <a id="api-t-guiPicture-width"></a>`width` | its width in pixels |  |
+| <a id="api-t-guiPicture-height"></a>`height` | its height |  |
+| <a id="api-t-guiPicture-pixels"></a>`pixels` | a colour each pixel, row by row (255: nothing there) | [bytes](#api-t-bytes) |
+| <a id="api-t-guiPicture-palette"></a>`palette` | the colours the pixels' numbers stand for, or null: the C64's 16 |  |
+
 ## <a id="api-templates"></a>Templates
 
 The scripts Mimir comes with, under **Templates** in the Scripts tab's list: `+` adds a copy to the project, with its settings on the Settings tab. Each starts with a comment that says what it does.
@@ -1816,6 +2330,9 @@ Written in Kick Assembler (a 64tass project gets them in 64tass). The decryption
 | Ask the debugger | `debug_live` | The app's own debugger read as it stands (where it is, the registers, the calls, the last instructions, the breakpoints' hits) and told what to do next: step, run to an address, continue; or started. | `showTrace`, `showCalls`, `memoryAt`, `showScreen`, `thenDo`, `times`, `runTo`, `startIt` |
 | Show a screen | `screen_show` | A screen of the program's (1000 screen codes, their colours, its own character set) shown on the C64 screen as the C64 shows it. | `screenAt`, `colorsAt`, `charsetAt`, `lowerCase`, `textColor`, `border`, `background` |
 | Hex dump on the screen | `screen_hexdump` | Memory as a hex dump on the C64 screen: addresses, bytes and their text, as many bytes a row as the screen is wide (extended mode gives more). | `start`, `screenCodes` |
+| Try XOR keys in a window | `gui_xor` | A window of the script's own: the key set with a field or a slider, the bytes shown decrypted as it changes, the keys that give most text listed, and a button that writes the result into the program. | `source`, `length`, `key`, `screenCodes` |
+| Sprites in a window | `gui_sprites` | A window that draws the sprites from an address on a canvas: a click chooses one, its bytes are shown, the colours and multicolour are set in the window, and buttons page through memory, go to the sprite in the listing and mark the sprites. | `start`, `count`, `multicolor`, `color`, `color1`, `color2` |
+| Find bytes, with dialogs | `gui_find` | A dialog asks for the bytes to look for, and a window lists where they are in a table: a row chosen shows the bytes around it, a double click goes there in the listing, and the places can be given names. | `pattern`, `most`, `prefix` |
 
 ### Python
 
@@ -1854,6 +2371,9 @@ The JavaScript templates written in Python, one for one: each does what the Java
 | Ask the debugger | `debug_live` | The app's own debugger read as it stands (where it is, the registers, the calls, the last instructions, the breakpoints' hits) and told what to do next: step, run to an address, continue; or started. | `SHOW_TRACE`, `SHOW_CALLS`, `MEMORY_AT`, `SHOW_SCREEN`, `THEN_DO`, `TIMES`, `RUN_TO`, `START_IT` |
 | Show a screen | `screen_show` | A screen of the program's (1000 screen codes, their colours, its own character set) shown on the C64 screen as the C64 shows it. | `SCREEN_AT`, `COLORS_AT`, `CHARSET_AT`, `LOWER_CASE`, `TEXT_COLOR`, `BORDER`, `BACKGROUND` |
 | Hex dump on the screen | `screen_hexdump` | Memory as a hex dump on the C64 screen: addresses, bytes and their text, as many bytes a row as the screen is wide (extended mode gives more). | `START`, `SCREEN_CODES` |
+| Try XOR keys in a window | `gui_xor` | A window of the script's own: the key set with a field or a slider, the bytes shown decrypted as it changes, the keys that give most text listed, and a button that writes the result into the program. | `SOURCE`, `LENGTH`, `KEY`, `SCREEN_CODES` |
+| Sprites in a window | `gui_sprites` | A window that draws the sprites from an address on a canvas: a click chooses one, its bytes are shown, the colours and multicolour are set in the window, and buttons page through memory, go to the sprite in the listing and mark the sprites. | `START`, `COUNT`, `MULTICOLOR`, `COLOR`, `COLOR1`, `COLOR2` |
+| Find bytes, with dialogs | `gui_find` | A dialog asks for the bytes to look for, and a window lists where they are in a table: a row chosen shows the bytes around it, a double click goes there in the listing, and the places can be given names. | `PATTERN`, `MOST`, `PREFIX` |
 
 ## <a id="api-limits"></a>Limits
 
@@ -1876,6 +2396,10 @@ The JavaScript templates written in Python, one for one: each does what the Java
 | Files a run writes in an Assembler project (`assembler.write`) | 200 new files, 4 MB each |
 | Breakpoints, watches and stops on access of a debugger session | 256 |
 | Commands a run gives the app's debugger (`debug.live`) | 64, each waiting 30 seconds at most for the run before it to stop |
+| Windows a script has open at once (`gui.window`), and widgets in one | 12 windows, 4,000 widgets |
+| Rows of a list, a table or a tree, and timers going (`gui.every`) | 20,000 rows, 64 timers |
+| A canvas: its sides, and what is drawn on it before the next `clear()` | 4,096 pixels a side, 200,000 drawing commands |
+| A file a script opens (`gui.openFile`) or saves (`gui.saveFile`) | 16 MB opened, 4 MB saved |
 | Fields of a struct, and its size | 64 fields, 4,096 bytes a record |
 | A script's file in the library | 2 MB |
 | Keys a script can have | Alt+1 to Alt+9 |

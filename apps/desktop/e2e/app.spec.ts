@@ -11023,7 +11023,7 @@ test('scripts in Python: mem and its slices, the program\'s own code called, wha
   await test.step('the templates have a tab for Python: a copy is a Python script with its settings in capitals, and decrypts into its scratchpad', async () => {
     const settings = page.getByRole('region', { name: 'Settings' });
     await page.getByRole('tablist', { name: 'Templates in' }).getByRole('tab', { name: 'Python' }).click();
-    await expect(page.getByRole('list', { name: 'Python templates' }).getByRole('listitem')).toHaveCount(31);
+    await expect(page.getByRole('list', { name: 'Python templates' }).getByRole('listitem')).toHaveCount(34);
     await page.getByRole('button', { name: 'Add the template XOR key byte to the project' }).click();
     await expect(page.getByRole('option', { name: 'xor_py' })).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByLabel('Language')).toHaveText('Python');
@@ -11371,7 +11371,7 @@ test('the JavaScript templates have a tab of their own: one is added with its se
     await expect(tabs.getByRole('tab', { name: 'Assembler' })).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByRole('list', { name: 'Templates', exact: true }).getByRole('listitem')).toHaveCount(6);
     await tabs.getByRole('tab', { name: 'JavaScript' }).click();
-    await expect(page.getByRole('list', { name: 'JavaScript templates' }).getByRole('listitem')).toHaveText([/^XOR key byte/, /^Find text/, /^Find bytes/, /^Name a jump table/, /^Unpack RLE/, /^Read the disk/, /^Call a routine/, /^Unpack with Sindri/, /^Run in a C64/, /^Pack with Brokkr/, /^List the loader's files/, /^Export with a header and a file list/, /^Pack and start/, /^List the music and make \.sid files/, /^Print the notes a tune plays/, /^List the library and add the music/, /^List the blocks and mark a table of records/, /^Print the snapshot and change it/, /^List the scripts and use one as a library/, /^Make a disk of the program/, /^Make a tape of the program/, /^Make a cartridge of the program/, /^Make a cartridge of a standard structure/, /^List the cartridge/, /^Check the Assembler project/, /^Step through code/, /^Profile code/, /^Debug in a whole C64/, /^Ask the debugger/, /^Show a screen/, /^Hex dump on the screen/]);
+    await expect(page.getByRole('list', { name: 'JavaScript templates' }).getByRole('listitem')).toHaveText([/^XOR key byte/, /^Find text/, /^Find bytes/, /^Name a jump table/, /^Unpack RLE/, /^Read the disk/, /^Call a routine/, /^Unpack with Sindri/, /^Run in a C64/, /^Pack with Brokkr/, /^List the loader's files/, /^Export with a header and a file list/, /^Pack and start/, /^List the music and make \.sid files/, /^Print the notes a tune plays/, /^List the library and add the music/, /^List the blocks and mark a table of records/, /^Print the snapshot and change it/, /^List the scripts and use one as a library/, /^Make a disk of the program/, /^Make a tape of the program/, /^Make a cartridge of the program/, /^Make a cartridge of a standard structure/, /^List the cartridge/, /^Check the Assembler project/, /^Step through code/, /^Profile code/, /^Debug in a whole C64/, /^Ask the debugger/, /^Show a screen/, /^Hex dump on the screen/, /^Try XOR keys in a window/, /^Sprites in a window/, /^Find bytes, with dialogs/]);
   });
 
   await test.step('XOR key byte is added as JavaScript with its settings shown; set, it decrypts the block into its scratchpad', async () => {
@@ -12706,4 +12706,244 @@ test('a cartridge image cut short opens repaired: an 8 KB ROM under a header for
   await expect(statusBar(page)).toContainText('✓ round-trip verified', { timeout: 90_000 });
   await page.getByRole('tab', { name: 'Build output' }).click();
   await expect(page.locator('.build-log')).toContainText('Built-in cartridge OK: cut.crt 8272 / 8272 bytes identical to cut.crt');
+});
+
+test('scripts with windows of their own: a window with widgets a click, a key and a menu act on, moved by its head; dialogs the script waits for; Mimir\'s own window steered; the run ends when the window is closed and its changes go into the program; Stop takes the windows away; the same from Python, with a timer and a canvas', async ({ workDir, app, page }) => {
+  // the program of the JavaScript test: xorit at $0818 EORs the 32 bytes at $0840 with $5a
+  const TEXT = 'HELLO FROM THE DECRYPTED BLOCK!!';
+  const code = [0x0b, 0x08, 0x0a, 0x00, 0x9e, 0x32, 0x30, 0x36, 0x31, 0x00, 0x00, 0x00,
+    0xa9, 0x03, 0xa2, 0x20, 0x20, 0x28, 0x08, 0x20, 0x18, 0x08, 0x60,
+    0xa2, 0x00, 0xbd, 0x40, 0x08, 0x49, 0x5a, 0x9d, 0x40, 0x08, 0xe8, 0xe0, 0x20, 0xd0, 0xf3, 0x60,
+    0x8d, 0x20, 0xd0, 0x8e, 0x21, 0xd0, 0x60];
+  const prg = [0x01, 0x08, ...code, ...Array(0x0840 - 0x0801 - code.length).fill(0), ...[...TEXT].map(c => c.charCodeAt(0) ^ 0x5a)];
+  const file = join(workDir, 'crypt-demo.prg');
+  writeFileSync(file, Uint8Array.from(prg));
+  await waitForListing(page);
+  await stubDialogs(app, { open: [file] });
+  await page.keyboard.press('Control+o');
+  await expect(toast(page, 'Loaded crypt-demo.prg at $0801')).toBeVisible();
+  const overview = page.getByRole('dialog', { name: 'Analysis overview' });
+  if (await overview.isVisible()) await page.keyboard.press('Escape');
+  await page.getByRole('tab', { name: 'Scripts' }).click();
+  const editor = page.locator('.scr-editor');
+  const printed = page.getByLabel('What the run printed');
+  const shown = async () => (await editor.locator('.view-lines').innerText()).replace(/ /g, ' ');
+  const write = async (lines: string[]) => {
+    await page.getByRole('tab', { name: 'Scripts' }).click();
+    await page.keyboard.press('Escape');
+    await editor.locator('.view-lines').click();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('Delete');
+    await editor.locator('textarea.inputarea').evaluate((ta, text) => {
+      const dt = new DataTransfer();
+      dt.setData('text/plain', text);
+      ta.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    }, lines.join('\n'));
+    const last = lines.filter(l => l.trim()).pop();
+    if (last) await expect.poll(shown).toContain(last);
+  };
+  const run = async (lines: string[]) => { await write(lines); await page.keyboard.press('Control+Enter'); };
+  const win = (title: string) => page.locator('.sg-win').filter({ has: page.locator('.sg-title', { hasText: title }) });
+
+  await page.getByRole('button', { name: 'New JavaScript script' }).first().click();
+  await expect(page.locator('.scr-check')).toHaveText('Ready to run');
+
+  await test.step('a window of the script\'s own: its widgets, a click that changes what it shows, and the program\'s bytes in it', async () => {
+    await run([
+      'const w = gui.window("XOR key", { width: 360, status: "Ready" });',
+      'const key = w.number("Key", { value: 0x5a, min: 0, max: 255, hex: true, digits: 2 });',
+      'const who = w.input("Name", { id: "who" });',
+      'const fast = w.checkbox("Fast");',
+      'const out = w.text("nothing yet", { id: "out" });',
+      'const view = w.hex(0x0840, 16, { lines: 2 });',
+      'const file = w.menu("File");',
+      'file.item("Say hello", () => { out.text = "hello " + who.value; }, { key: "Ctrl+H" });',
+      'const row = w.row();',
+      'row.button("Try", () => { for (let i = 0; i < 32; i++) mem[0x0840 + i] ^= key.value; out.text = "key " + hex(key.value, 2) + " " + fast.value; w.status = "Tried"; }, { primary: true });',
+      'row.button("Ask", () => { const n = gui.prompt("Your name?", who.value); if (gui.confirm("Sure?", { yes: "Do it" })) out.text = "asked " + n; });',
+      'row.button("Go", () => { gui.app.goto(0x0818); print(gui.app.tab, hex(gui.app.address)); gui.app.select(0x0840, 0x0850); gui.toast("went"); });',
+      'row.button("Done", () => { print("done", key.value, who.value, fast.value); w.close(); });',
+      'print("built", gui.available);',
+    ]);
+    const w = win('XOR key');
+    await expect(w).toBeVisible({ timeout: 30_000 });
+    await expect(w.locator('.sg-status')).toHaveText('Ready');
+    await expect(w.locator('[data-name="out"]')).toHaveText('nothing yet');
+    await expect(w.getByLabel('Key')).toHaveValue('$5a');
+    // the bytes are the program's as they are (encrypted)
+    await expect(w.locator('.sg-hex-row').first()).toContainText('0840');
+    await expect(w.locator('.sg-hex-b').first()).toHaveText((0x48 ^ 0x5a).toString(16).padStart(2, '0'));
+    // the run goes on: the Scripts tab says a script is running
+    await w.getByLabel('Name').fill('World');
+    await w.getByLabel('Fast').check();
+    await w.getByRole('button', { name: 'Try' }).click();
+    await expect(w.locator('[data-name="out"]')).toHaveText('key $5a true');
+    await expect(w.locator('.sg-status')).toHaveText('Tried');
+    await expect(w.locator('.sg-hex-text').first()).toHaveText(TEXT.slice(0, 16));
+  });
+
+  await test.step('a number typed is read when the field is left, and one that is none is said', async () => {
+    const w = win('XOR key'), key = w.getByLabel('Key');
+    await key.fill('300');
+    await key.press('Enter');
+    await expect(key).toHaveValue('$ff');
+    await key.fill('zz');
+    await key.press('Enter');
+    await expect(key).toHaveAttribute('aria-invalid', 'true');
+    await key.fill('$5a');
+    await key.press('Enter');
+    await expect(key).toHaveAttribute('aria-invalid', 'false');
+    await key.press('ArrowDown');
+    await expect(key).toHaveValue('$59');
+    await key.press('ArrowUp');
+    await expect(key).toHaveValue('$5a');
+  });
+
+  await test.step('its menu, and the menu item\'s key in the window (Mimir\'s own keys do not act there)', async () => {
+    const w = win('XOR key');
+    await w.getByRole('menuitem', { name: 'File' }).click();
+    await page.getByRole('menuitem', { name: /^Say hello/ }).click();
+    await expect(w.locator('[data-name="out"]')).toHaveText('hello World');
+    await w.getByLabel('Name').fill('Key');
+    await page.keyboard.press('Control+h');
+    await expect(w.locator('[data-name="out"]')).toHaveText('hello Key');
+    await expect(page.getByRole('tab', { name: 'Scripts' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  await test.step('it is moved by its head', async () => {
+    const w = win('XOR key'), before = (await w.boundingBox())!;
+    const head = (await w.locator('.sg-title').boundingBox())!;
+    await page.mouse.move(head.x + 20, head.y + 8);
+    await page.mouse.down();
+    await page.mouse.move(head.x + 80, head.y + 48, { steps: 4 });
+    await page.mouse.up();
+    const after = (await w.boundingBox())!;
+    expect(Math.round(after.x - before.x)).toBe(60);
+    expect(Math.round(after.y - before.y)).toBe(40);
+  });
+
+  await test.step('dialogs: the script waits for the answer', async () => {
+    const w = win('XOR key');
+    await w.getByRole('button', { name: 'Ask' }).click();
+    const prompt = page.locator('[data-gui-dialog="prompt"]');
+    await expect(prompt).toContainText('Your name?');
+    await expect(prompt.locator('input')).toHaveValue('Key');
+    await prompt.locator('input').fill('Mimir');
+    await page.keyboard.press('Enter');
+    const confirm = page.locator('[data-gui-dialog="confirm"]');
+    await expect(confirm).toContainText('Sure?');
+    await confirm.getByRole('button', { name: 'Do it' }).click();
+    await expect(w.locator('[data-name="out"]')).toHaveText('asked Mimir');
+    // Escape is no
+    await w.getByRole('button', { name: 'Ask' }).click();
+    await expect(prompt).toBeVisible();
+    await page.keyboard.press('Enter');
+    await expect(confirm).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(confirm).toBeHidden();
+    await expect(w.locator('[data-name="out"]')).toHaveText('asked Mimir');
+  });
+
+  await test.step('Mimir\'s own window: the script goes to an address and selects bytes', async () => {
+    const w = win('XOR key');
+    await w.getByRole('button', { name: 'Go' }).click();
+    await expect(toast(page, 'went')).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'Listing' })).toHaveAttribute('aria-selected', 'true');
+    await expect(w).toBeVisible();
+  });
+
+  await test.step('the run ends when its window is closed: what it printed and changed is the run\'s', async () => {
+    const w = win('XOR key');
+    await w.getByRole('button', { name: 'Done' }).click();
+    await expect(w).toBeHidden();
+    await expect(toast(page, /It changed 32 bytes of the program in 1 place/)).toBeVisible();
+    await page.getByRole('tab', { name: 'Scripts' }).click();
+    await expect(page.locator('.scr-end')).toContainText('Ran to its end');
+    await outTab(page, 'Last run');
+    await expect(printed).toHaveText('built true\nlisting $0818\ndone 90 Key true');
+  });
+
+  await test.step('the window\'s own X closes it (the script is asked), and Stop takes a window away', async () => {
+    await run([
+      'const w = gui.window("Stay", { width: 240 });',
+      'let asked = 0;',
+      'w.label("still here", { id: "l" });',
+      'w.onClose = () => { asked++; w.find("l").text = "asked " + asked; return asked > 1; };',
+    ]);
+    const w = win('Stay');
+    await expect(w).toBeVisible({ timeout: 30_000 });
+    await w.getByRole('button', { name: 'Close the window' }).click();
+    await expect(w.locator('[data-name="l"]')).toHaveText('asked 1');
+    await w.getByRole('button', { name: 'Close the window' }).click();
+    await expect(w).toBeHidden();
+    await expect(page.locator('.scr-end')).toContainText('Ran to its end');
+    // one that never closes: Stop ends its run
+    await run(['const w = gui.window("Forever");', 'w.onClose = () => false;', 'w.label("no way out");']);
+    await expect(win('Forever')).toBeVisible({ timeout: 30_000 });
+    await win('Forever').getByRole('button', { name: 'Close the window' }).click();
+    await expect(win('Forever')).toBeVisible();
+    await page.getByRole('button', { name: 'Stop', exact: true }).first().click();
+    await expect(win('Forever')).toBeHidden();
+  });
+
+  await test.step('the same from Python: a timer counts, a canvas is drawn on and says where it was clicked', async () => {
+    await page.getByRole('button', { name: 'New Python script' }).first().click();
+    await expect(page.locator('.scr-check')).toHaveText('Ready to run');
+    await run([
+      'w = gui.window("Count", width=300)',
+      'n = w.label("0", id="n")',
+      'count = 0',
+      'def tick():',
+      '    global count',
+      '    count += 1',
+      '    n.text = str(count)',
+      '    if count == 3:',
+      '        timer.cancel()',
+      'timer = gui.every(30, tick)',
+      'c = w.canvas(40, 20, scale=4, background="blue", id="c")',
+      'c.clear("black").rect(0, 0, 10, 10, "white", fill=True)',
+      'def clicked(at):',
+      '    c.pixel(at.x, at.y, 2)',
+      '    w.status = f"at {at.x} {at.y}"',
+      'c.on_click = clicked',
+      'w.button("Bye", on_click=lambda b: (print("bye", count, b.text), w.close()))',
+    ]);
+    const w = win('Count');
+    await expect(w).toBeVisible({ timeout: 60_000 });
+    await expect(w.locator('[data-name="n"]')).toHaveText('3');
+    const canvas = w.locator('canvas[data-name="c"]');
+    const pixel = (x: number, y: number) => canvas.evaluate((el, at) => Array.from((el as HTMLCanvasElement).getContext('2d')!.getImageData(at.x, at.y, 1, 1).data), { x, y });
+    await expect.poll(() => pixel(5, 5)).toEqual([255, 255, 255, 255]);
+    await expect.poll(() => pixel(20, 15)).toEqual([0, 0, 0, 255]);
+    const box = (await canvas.boundingBox())!;
+    expect(Math.round(box.width)).toBe(160);
+    await page.mouse.click(box.x + 20 * 4 + 2, box.y + 15 * 4 + 2);
+    await expect(w.locator('.sg-status')).toHaveText('at 20 15');
+    await expect.poll(() => pixel(20, 15)).toEqual([0x68, 0x37, 0x2b, 255]);
+    await w.getByRole('button', { name: 'Bye' }).click();
+    await expect(w).toBeHidden();
+    await expect(page.locator('.scr-end')).toContainText('Ran to its end');
+    await outTab(page, 'Last run');
+    await expect(printed).toHaveText('bye 3 Bye');
+  });
+
+  await test.step('a template with a window, in Python: the keys that give most text are listed, and one chosen is shown', async () => {
+    await page.getByRole('tablist', { name: 'Templates in' }).getByRole('tab', { name: 'Python' }).click();
+    await page.getByRole('button', { name: 'Add the template Try XOR keys in a window to the project' }).click();
+    await expect(page.getByRole('option', { name: 'gui_xor' })).toHaveAttribute('aria-selected', 'true');
+    await page.locator('button.scr-run').click();
+    const w = win('XOR key for $0801');
+    await expect(w).toBeVisible({ timeout: 60_000 });
+    await expect(w.getByLabel('Key')).toHaveValue('$00');
+    await expect(w.locator('.sg-list .sg-row')).toHaveCount(8);
+    const second = (await w.locator('.sg-list .sg-row').nth(1).innerText()).trim();
+    const key = /^Key (\$[0-9a-f]{2}):/.exec(second)![1];
+    await w.locator('.sg-list .sg-row').nth(1).click();
+    await expect(w.getByLabel('Key')).toHaveValue(key);
+    await expect(w.locator('.sg-status')).toHaveText(new RegExp('^Key \\' + key + ': \\d+ of 256 bytes read as text$'));
+    // the window has a button Close of its own beside the one in its head
+    await w.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(w).toBeHidden();
+    await expect(page.locator('.scr-end')).toContainText('Ran to its end');
+  });
 });

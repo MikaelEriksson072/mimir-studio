@@ -223,6 +223,7 @@ export const JS_API: readonly { label: string; insert: string; detail: string }[
   { label: 'brokkr', insert: 'brokkr', detail: 'Brokkr, Mimir\'s cruncher: brokkr.pack(prg) for a file that unpacks itself, brokkr.crunch(bytes), brokkr.decrunch(stream), brokkr.mem(bytes, start)' },
   { label: 'sindri', insert: 'sindri', detail: 'Sindri, Mimir\'s C64 and unpacker: sindri.unpack(prg), sindri.c64(), sindri.disassemble(at), sindri.basic()' },
   { label: 'screen', insert: 'screen', detail: 'the script\'s C64 screen (Scripts → C64 screen): screen.print("HELLO"), screen.at(col, row), screen.color = "white", screen.poke(col, row, code); also in mem at $0400 (characters), $d800 (colours), $d020/$d021 (border, background)' },
+  { label: 'gui', insert: 'gui', detail: 'windows of the script\'s own in Mimir: gui.window("Title") with buttons, fields, lists, tables, a hex view and a canvas (w.button("Go", () => …)); the run goes on until the windows are closed. Dialogs the script waits for: gui.alert, confirm, prompt, choose, form, openFile, saveFile, menu. Timers (gui.every), gui.toast, gui.progress, pictures of sprites, characters and bitmaps, and Mimir\'s own window (gui.app)' },
   { label: 'save', insert: 'save(', detail: 'save("name.prg", bytes, load): a file the run made, listed under Last run (To the project…, Save…)' },
 ];
 

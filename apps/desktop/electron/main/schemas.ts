@@ -352,6 +352,14 @@ export const deepSidPlaySchema = z.object({
 /** the guide's page to print (some MB of HTML at most) and the name the dialog suggests */
 export const guidePdfSchema = z.object({ html: z.string().min(1).max(16 * 1024 * 1024), name: fileName.refine(n => /\.pdf$/i.test(n), 'not a .pdf') });
 export const fileSaveSchema = z.object({ name: fileName, bytes: z.instanceof(Uint8Array).refine(b => b.length > 0 && b.length <= 4 * 1024 * 1024, 'empty or larger than 4 MB'), title: z.string().max(200).optional() });
+/** files a script asks for (gui.openFile): the dialog's title and kinds of file, and whether several may be picked */
+export const filePickSchema = z.object({
+  title: z.string().max(200).optional(), many: z.boolean().optional(),
+  filters: z.array(z.object({ name: z.string().min(1).max(60), extensions: z.array(z.string().regex(/^(\*|[a-z0-9]{1,12})$/)).min(1).max(40) }).strict()).max(20).optional(),
+}).strict().default({});
+/** the most of a file, and of all the files picked at once, that a script is given */
+export const FILE_PICK_MAX = 16 * 1024 * 1024;
+export const FILE_PICK_TOTAL = 48 * 1024 * 1024;
 /** VICE's quicksave snapshot: `zeroPage` opens it from $0002 */
 export const quicksaveSchema = z.object({ zeroPage: z.boolean().optional() }).strict().default({});
 /** one of the kept quicksaves, by the id the list gave (13.7b) */

@@ -31,6 +31,7 @@ export const CHANNELS = {
   toolchainPack: 'toolchain:pack',
   packFolder: 'pack:folder',
   fileSave: 'file:save',
+  filePick: 'file:pick',
   guidePdf: 'guide:pdf',
   viceAttach: 'vice:attach',
   viceCommand: 'vice:command',
@@ -330,6 +331,11 @@ export interface PackResponse {
 /** Save a file with a save dialog (the packed PRG); null: the dialog was cancelled. */
 export interface FileSaveRequest { name: string; bytes: Uint8Array; title?: string }
 export interface FileSaveResult { path: string }
+/** Files picked in a dialog and read (a script's gui.openFile, spec 10.3): `many`: several may be picked; `filters`: the
+ *  kinds of file the dialog offers (All files is always there). null: the dialog was cancelled. `skipped`: what was
+ *  not read (larger than a script is given), by name. */
+export interface FilePickRequest { title?: string; many?: boolean; filters?: { name: string; extensions: string[] }[] }
+export interface FilePickResult { files: { name: string; bytes: Uint8Array }[]; skipped: string[] }
 
 /** The scripting guide saved as a PDF (spec 10.3): the page to print (lib/guide.ts guidePrintPage) and the file's
  *  name the save dialog suggests; the result says where it went and how many pages it has (null: cancelled). */
@@ -579,6 +585,8 @@ export interface KrApi {
   /** the folder for the packed file, allowed for this session; null: the dialog was cancelled */
   packFolder(req: PackFolderRequest): Promise<PackFolderResult | null>;
   saveFile(req: FileSaveRequest): Promise<FileSaveResult | null>;
+  /** files picked in a dialog and read, for a script that asked for them (gui.openFile); null: cancelled */
+  pickFiles(req?: FilePickRequest): Promise<FilePickResult | null>;
   /** the scripting guide printed as a PDF, where the save dialog says */
   saveGuidePdf(req: GuidePdfRequest): Promise<GuidePdfResult | null>;
   /** a music block's .sid playing in DeepSID, in a window of its own */

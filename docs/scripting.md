@@ -43,8 +43,9 @@ Scripts live in three places:
   script can do, each of them in Python too. See [Templates](scripting-api.md#api-templates).
 
 A script can also run by itself: [after a file is loaded, before Build & Run, on a key](#g-starts). A JavaScript
-or Python script can [use another as a library of functions](#g-script-libraries). Together that is Mimir's extension system:
-there is no other plugin format.
+or Python script can [use another as a library of functions](#g-script-libraries), and make
+[windows of its own](#g-gui) in Mimir: a tool with buttons, fields, lists and a canvas. Together that is Mimir's
+extension system: there is no other plugin format.
 
 > **Run only scripts you trust.** A JavaScript or Python script runs in a worker of its own, with the network and the
 > file system's names taken away, so that a mistake cannot reach them. That is a guard against mistakes, not a wall
@@ -472,6 +473,7 @@ Each is in the [API reference](scripting-api.md) with all its members; the edito
 | [`build`](scripting-api.md#api-g-build) | the last build, and a verify, a Build & Run or a start of a PRG of the script's own asked for |
 | [`exporter`](scripting-api.md#api-g-exporter) | the export's files read and changed, and the export asked for |
 | [`scripts`](scripting-api.md#api-g-scripts) | the project's scripts, the library's and the templates; another script used as a library, added, changed or run |
+| [`gui`](scripting-api.md#api-g-gui) | windows of the script's own in Mimir, with buttons, fields, lists, tables, a hex view and a canvas; dialogs the script waits for; timers; pictures of sprites, characters and bitmaps; Mimir's own window read and steered: [Windows of the script's own](#g-gui) |
 | [`snapshot`](scripting-api.md#api-g-snapshot) | the VICE snapshot the project was opened from: the CPU, the VIC-II, the CIAs, the SID and the disk drive, read and changed |
 
 Some of them are filled in for a run only when its code names them (they cost time to make): the files of `loader`,
@@ -700,6 +702,184 @@ What a Python library returns is what it is in Python (here a dict, so `lib["tot
 **JavaScript** script as well: what that returns is a thing of Mimir's (`lib.sum(d, d + 16)`), and it can be handed a
 Python function. A JavaScript script calls only JavaScript scripts. `scripts.add("name", source)` makes a Python
 script from a Python script; `code="js"` or `code="asm"` makes another kind.
+
+## <a id="g-gui"></a>Windows of the script's own
+
+A JavaScript or Python script can make **windows** in Mimir with `gui`: a tool of your own, with buttons, fields,
+lists, tables, a hex view and a canvas to draw on. The window floats over Mimir's own: it is moved by its head, sized
+by its corner and closed with its ×. An assembler script has no windows.
+
+```js norun
+const w = gui.window("XOR key", { width: 360 });
+const key = w.number("Key", { value: 0x5a, min: 0, max: 255, hex: true });
+const view = w.hex("data", 32);                       // the program's bytes, shown anew as the script changes them
+w.button("Decrypt", () => {
+  const d = addr("data");
+  for (let i = 0; i < 32; i++) mem[d + i] ^= key.value;
+  w.status = "Decrypted with " + hex(key.value, 2);
+});
+w.button("Close", () => w.close());
+```
+
+### <a id="g-gui-run"></a>How a run with windows goes
+
+A script with windows is **running until its last window is closed**. When the code has come to its end, Mimir goes
+on handling what is done in the windows (`gui.run()`, called for you): a click calls the button's function, a typed
+value its field's `onChange`, a timer its function. Each is run to its end before the next: nothing in a script runs
+at the same time as anything else in it. When the last window is closed the run ends as any run does: what it changed
+in `mem` goes into the program, what it marked, named and asked for is done, and **Last run** has what it printed.
+**Stop** ends it at once and takes the windows away; nothing of it is then written.
+
+While it runs, no other script does (one runs at a time), and `mem` is the run's own copy of the program's memory:
+what you do in Mimir's own window meanwhile is not seen by the script, and the script's changes are not in the
+listing until the run has ended. So a window is a tool for one job, opened and closed, not a panel left open.
+
+A script that wants a loop of its own calls `gui.update()` in it: it shows what changed, handles what was done since
+and gives `false` when no window is left. `gui.sleep(ms)` waits with the windows alive; `gui.after(ms, fn)` and
+`gui.every(ms, fn)` are timers (`cancel()` ends one).
+
+```js norun
+const w = gui.window("Working");
+const bar = w.progress(0, { text: "0 of 1000" });
+let stop = false;
+w.button("Cancel", () => { stop = true; });
+for (let i = 0; i < 1000 && !stop && gui.update(); i++) {
+  // ... a piece of the work ...
+  if (i % 10 === 0) { bar.value = i / 1000; bar.text = i + " of 1000"; }
+}
+w.close();
+```
+
+Every run in Mimir's window can show windows: [Run on files](#g-run-on-files) and a script that runs
+[by itself](#g-starts) too (a window for each file is seldom what one wants: ask `gui.confirm` once instead, or
+print). `gui.available` is `false` only where there is nobody to show a window, and there `gui.window` and the
+dialogs throw.
+
+### <a id="g-gui-widgets"></a>What goes in a window
+
+A window lays what is put in it out **under each other**. `row()` puts things beside each other, `grid(columns)` in
+columns, `group("Title")` in a frame, and `tabs()` on pages (`tabs.tab("Title")` makes one). Each of them takes the
+same widgets as the window:
+
+| Made with | What it is | Its value, and what it tells |
+|---|---|---|
+| `label(text)`, `heading(text)` | text | `text`; options `bold`, `dim`, `mono`, `color`, `wrap` |
+| `text(text, { lines })` | text of several lines, in a box that scrolls | `text`, `append(…)`, `clear()` |
+| `button(text, fn)`, `link(text, fn)` | something to press | `onClick` (the function); options `primary`, `danger` |
+| `checkbox(text)` | a box to tick | `value` true or false; `onChange` |
+| `input(label)`, `textarea(label)` | text to type | `value`; `onChange`, `onEnter` |
+| `number(label, { min, max, hex })` | a number to type: `$5a`, `0x5a`, `%1010` or decimal (with `hex`, digits alone are hex) | `value`; `error` when what is typed is none |
+| `address(label)` | an address to type: hex, or a name of the program's | `value` (the address, or null); `error` |
+| `slider(label, { min, max })` | a number set by dragging | `value`; `onChange` |
+| `select(label, options)`, `radio(label, options)` | one of several | `value`, `index`, `text`; `onChange` |
+| `list(items)` | rows to choose among | `selected`, `value` (the item); `onChange`, `onOpen` (double click, Enter) |
+| `table(columns, rows)` | rows in columns, sorted by a click on a title with `sortable` | `selected`, `value` (the row); `onSelect`, `onOpen` |
+| `tree(nodes)` | nodes in nodes (`{ text, open, children }`) | `value` (the node); `onSelect`, `onOpen` |
+| `hex(start, length)` | bytes as hex and text: the program's memory, or bytes of your own | `selected` (an address); `onSelect`; `show(start, length)` |
+| `canvas(width, height, { scale })` | a picture the script draws | `onClick`, `onDown`, `onMove`, `onUp`, `onWheel` |
+| `image(picture, { scale })` | a picture (a sprite, characters, a bitmap) | `onClick` |
+| `progress(value)` | how far something has come, 0 to 1 | `value` (null: going on), `text` |
+| `separator()`, `space(size)` | a line, empty room | |
+
+What is in the first row of a call is what must be said; the rest are options in a last `{ }`, and every option is a
+member that can be set later (`button.enabled = false`, `label.text = "Done"`, `list.items = found`). All widgets
+have `enabled`, `visible`, `tooltip`, `width`, `height`, `grow` (takes the room left over) and `remove()`. The option
+`id` names a widget: `w.find("key")` gives it, `w.values()` gives every named widget's value as `{ key: 90, … }`, and
+`w.set({ key: 1 })` sets them.
+
+A function a widget calls is given **what changed first, the widget last**: `onChange(value, widget)`, a list's
+`onChange(item, index)`, a table's `onSelect(row, index)`, a button's `onClick(button)`. An error in one ends the run
+as an error anywhere does, with its line.
+
+A window has a **menu** (`w.menu("File").item("Save", fn, { key: "Ctrl+S" })`: the key works while the window has
+the keys), a **status line** (`w.status`), and tells of `onClose` (give `false` to keep it open), `onKey`,
+`onResize` and `onMove`. `modal: true` keeps what is behind it from being used.
+
+### <a id="g-gui-dialogs"></a>Dialogs
+
+A dialog **waits**: the script's next line runs when it has been answered.
+
+```js norun
+gui.alert("Done: 3 files written");
+if (!gui.confirm("Overwrite the table?", { yes: "Overwrite" })) return;
+const name = gui.prompt("Name of the routine", "irq_music");             // null when it was cancelled
+const how = gui.choose("How is it packed?", ["RLE", "Exomizer", "LZ"]);  // the item, or null
+const f = gui.form("Decrypt", {
+  from: { label: "From", value: 0x0801, hex: true },
+  length: 256,
+  key: { label: "Key byte", value: 0x5a, hex: true, min: 0, max: 255 },
+  inPlace: true,
+  method: ["EOR", "ADD", "SUB"],
+});
+if (f) print(hex(f.from), f.length, hex(f.key, 2), f.inPlace, f.method);
+const file = gui.openFile({ filters: [{ name: "Binary", extensions: ["bin", "prg"] }] });   // { name, bytes }, or null
+if (file) gui.saveFile("copy-" + file.name, file.bytes);
+const chosen = gui.menu(["Cut", "Copy", "-", "Paste"]);                   // a menu at the pointer: 0, 1, 3, or null
+```
+
+`gui.form` makes a field of each value by what it is: a text, a number, true or false (a box), a list (a choice), or
+`{ label, value, … }` to say more. `gui.toast(text, kind)` is a message in the corner that waits for nothing, and
+`gui.progress(0.4, "Reading…")` shows how far the script has come at the bottom of Mimir's window, with **Stop**
+(`gui.progress()` takes it away). Dialogs, toasts and the progress need no window of the script's.
+
+### <a id="g-gui-canvas"></a>Drawing, and the C64's graphics
+
+A canvas is `width` × `height` pixels of its own, shown `scale` times enlarged with sharp pixels. It is drawn on with
+`clear(color)`, `pixel(x, y, color)`, `line`, `rect`, `fill`, `circle`, `text` and `image`, each giving the canvas so
+that they chain. A colour is one of the C64's sixteen (0 to 15, or its name: `"light blue"`) or any other as
+`"#rrggbb"`. What is told of the pointer is in the canvas' own pixels: `{ x, y, button, buttons, shift, ctrl, alt }`.
+
+`gui.sprite(bytes)`, `gui.chars(bytes)` and `gui.bitmap(bytes)` make **pictures** of the C64's graphics as the VIC-II
+draws them (hires or `multicolor`, with the colours you give); the bytes are bytes of your own, or an address or a
+name in the program. A picture goes on a canvas with `canvas.image(x, y, picture)` or in a window as `image(picture)`.
+
+```js norun
+const w = gui.window("Sprite 0");
+const c = w.canvas(24, 21, { scale: 8, background: "blue", cursor: "crosshair" });
+const at = addr("sprites");
+const draw = () => c.clear().image(0, 0, gui.sprite(at, { color: "white" }));
+c.onClick = e => {                                    // a click turns a pixel on or off, in the program's bytes
+  mem[at + e.y * 3 + (e.x >> 3)] ^= 0x80 >> (e.x & 7);
+  draw();
+};
+draw();
+```
+
+### <a id="g-gui-app"></a>Mimir's own window
+
+`gui.app` is Mimir's window as it is when the script asks: `tab` (the tab shown; set it, or `show("gfx")`, to show
+another), `address` (where the cursor is), `selection` (`{ start, end }`, or null), `theme`, `project` and `file`.
+`gui.app.goto(address)` puts the cursor on an address in the listing and `gui.app.select(start, end)` selects bytes
+there: a table of what a script found becomes a list to jump from.
+
+```js norun
+const places = [0x0810, 0x0900, 0x0940];
+const w = gui.window("Places");
+w.list(places.map(a => ({ text: hex(a), at: a })), { onOpen: item => gui.app.goto(item.at) });
+```
+
+### <a id="g-gui-python"></a>In Python
+
+The same, as Python writes it: options by name, `on_click` for `onClick`, a function for what a widget tells.
+
+```py norun
+w = gui.window("XOR key", width=360)
+key = w.number("Key", value=0x5a, min=0, max=255, hex=True)
+out = w.text("", lines=4, mono=True)
+
+def decrypt(button):
+    d = addr("data")
+    mem[d:d + 32] = bytes(b ^ key.value for b in mem[d:d + 32])
+    out.append(mem[d:d + 32].decode("ascii", "replace"))
+    w.status = f"Decrypted with ${key.value:02x}"
+
+w.button("Decrypt", decrypt, primary=True)
+w.button("Close", lambda: w.close())
+```
+
+The templates *Try XOR keys in a window* (`gui_xor`), *Sprites in a window* (`gui_sprites`) and *Find bytes, with
+dialogs* (`gui_find`) are whole tools made this way, in both languages. Every member is in the
+[API reference](scripting-api.md#api-g-gui).
 
 ## <a id="g-changes"></a>What a run changes
 

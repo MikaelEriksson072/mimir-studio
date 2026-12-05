@@ -548,8 +548,9 @@ def _message(e):
     return f'{type(e).__name__}: {inside}{text}' if text or inside else type(e).__name__
 
 
-def run(given, source, tools):
-    """Run a script's code with what Mimir gives it. Gives None, or the error that ended it: { msg, line }."""
+def run(given, source, tools, after=None):
+    """Run a script's code with what Mimir gives it, and then after() (what is done in the windows the code left open is
+    handled there, by the script's functions). Gives None, or the error that ended it: { msg, line }."""
     global _tools, _state
     _tools = tools
     base = {'__name__': '__main__', '__builtins__': builtins}
@@ -576,6 +577,8 @@ def run(given, source, tools):
     error = None
     try:
         _exec(source, '<script>', dict(base))
+        if after is not None:
+            after()
     except BaseException as e:
         line = _line(e, '<script>')
         error = {'msg': _message(e)}
@@ -608,7 +611,7 @@ def call(name, source):
 `;
 
 interface Entry {
-  run(given: unknown, source: string, tools: unknown): { msg: string; line?: number } | null | undefined;
+  run(given: unknown, source: string, tools: unknown, after: () => void): { msg: string; line?: number } | null | undefined;
   call(name: string, source: string): unknown;
 }
 const entries = new WeakMap<object, Entry>();
@@ -661,8 +664,8 @@ const toolsFor = (show: (v: unknown) => string) => ({
 export function pythonEngine(py: PythonRuntime): ScriptEngine {
   return {
     code: 'py', calls: ['py', 'js'],
-    run(given, source, show) {
-      const e = entryOf(py).run(given, source, toolsFor(show));
+    run(given, source, show, after) {
+      const e = entryOf(py).run(given, source, toolsFor(show), after);
       return e ? { msg: String(e.msg), ...(e.line ? { line: Number(e.line) } : {}) } : undefined;
     },
     call: (name, source, code, js) => (code === 'js' ? js(name, source) : entryOf(py).call(name, source)),

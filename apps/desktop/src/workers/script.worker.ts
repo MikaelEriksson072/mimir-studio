@@ -1,7 +1,8 @@
 /* Script worker (spec 10.3): a user script's run off the UI thread. A run takes at most some seconds (the limit of
  * instructions); Stop ends the worker itself, and the next run starts a new one. */
 import * as Comlink from 'comlink';
-import { pythonGlobals, pythonLoaded, runJs, runPy, runScript, runScriptInC64, setPython, type JsExtras, type PythonRuntime, type Addr, type Roms, type ScriptLoaderData, type ScriptExportData, type ScriptBuildData, type ScriptSidData, type ScriptBlocksData, type ScriptSnapshotData, type ScriptScriptsData, type ScriptDisksData, type ScriptTapesData, type ScriptCartridgesData, type ScriptAssemblerData, type ScriptDebugData, type ScriptLibraryData, type ScreenSize, type ScriptC64, type ScriptEnv, type ScriptRun, type UserScript } from '@mimir/core';
+import { pythonGlobals, pythonLoaded, runJs, runPy, runScript, runScriptInC64, setPython, type JsExtras, type PythonRuntime, type Addr, type Roms, type ScriptLoaderData, type ScriptExportData, type ScriptBuildData, type ScriptSidData, type ScriptBlocksData, type ScriptSnapshotData, type ScriptScriptsData, type ScriptDisksData, type ScriptTapesData, type ScriptCartridgesData, type ScriptAssemblerData, type ScriptDebugData, type ScriptLibraryData, type ScreenSize, type ScriptC64, type ScriptEnv, type ScriptRun, type UserScript, type GuiIn, type GuiOut, type ScriptGuiHost } from '@mimir/core';
+import { readGui } from '../lib/scriptgui-wire';
 
 /** how a run is to go beyond the script itself: in the whole C64 (its ROMs, and the disk in its 1541), and the address
  *  it stops at */
@@ -39,9 +40,34 @@ export interface ScriptRunOpts { c64?: ScriptC64; stopAt?: Addr | null;
   /** the size of the script's C64 screen: 40×25, or what the screen's extended mode gives (a run in the whole C64 has
    *  the C64's own) */
   screen?: ScreenSize;
+  /** the memory this worker shares with the window, where what is done in the script's windows is put (`gui`:
+   *  lib/scriptgui-wire.ts); left out: the run has no windows */
+  gui?: SharedArrayBuffer | null;
   /** where Python's files are (the folder pyodide/ of the renderer, a URL that ends with /), for a script in Python:
    *  loaded from there when the first one runs */
   python?: string }
+
+/** a message to the window (kept from before the worker is closed; a script's code does not have it) */
+const say = (self as unknown as { postMessage(m: unknown): void }).postMessage.bind(self);
+/** The one that shows a run's windows, from the worker: what the run says goes to the window as messages
+ *  ({ mimirGui }, beside Comlink's own), and what is done in the windows is waited for on the memory shared with it. */
+function guiHost(sab: SharedArrayBuffer): ScriptGuiHost {
+  const queue: GuiIn[] = [];
+  return {
+    post(msg: GuiOut) { say({ mimirGui: msg }); },
+    wait(ms) {
+      if (!queue.length) {
+        const got = readGui(sab, ms);
+        if (!got) return null;
+        queue.push(...got);
+        // (taken: the window writes what was done since)
+        say({ mimirGuiTook: true });
+      }
+      return queue.shift() ?? null;
+    },
+    now: () => performance.now(),
+  };
+}
 
 /** what a JavaScript script is not to reach from the worker: gone before the first one runs (the worker needs none of
  *  it; Comlink keeps its own message port) */
@@ -71,7 +97,7 @@ function loadPython(url: string | undefined): Promise<void> {
 }
 
 /** what a JavaScript or Python script's run is given, from how the run is to go */
-const extrasOf = (opts: ScriptRunOpts): JsExtras => ({ disk: opts.disk ?? null, roms: opts.roms ?? null, loaders: opts.loaders ?? [], export: opts.export ?? null, build: opts.build ?? null, sid: opts.sid ?? null, library: opts.library ?? null, blocks: opts.blocks ?? null, snapshot: opts.snapshot ?? null, scripts: opts.scripts ?? null, disks: opts.disks ?? null, tapes: opts.tapes ?? null, cartridges: opts.cartridges ?? null, assembler: opts.assembler ?? null, debug: opts.debug ?? null, screen: opts.screen ?? null });
+const extrasOf = (opts: ScriptRunOpts): JsExtras => ({ disk: opts.disk ?? null, roms: opts.roms ?? null, loaders: opts.loaders ?? [], export: opts.export ?? null, build: opts.build ?? null, sid: opts.sid ?? null, library: opts.library ?? null, blocks: opts.blocks ?? null, snapshot: opts.snapshot ?? null, scripts: opts.scripts ?? null, disks: opts.disks ?? null, tapes: opts.tapes ?? null, cartridges: opts.cartridges ?? null, assembler: opts.assembler ?? null, debug: opts.debug ?? null, screen: opts.screen ?? null, gui: opts.gui ? guiHost(opts.gui) : null });
 
 const api = {
   /** Python loaded ahead of a run (a Python script is opened): its first run then starts at once. Gives its version. */

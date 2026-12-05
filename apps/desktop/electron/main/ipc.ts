@@ -8,7 +8,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { assertEntryName, type PathPolicy } from './paths';
 import { z, type ZodTypeAny } from 'zod';
-import { CHANNELS, type AsmPickDataRequest, type AsmPickDataResult, type AsmPickImportResult, type AsmPickResult, type InvokeChannel, type ExportWriteResult, type LocateResult, type FileSaveResult, type GuidePdfResult, type PackFolderResult, type ProjectCreateResult, type ProjectHome, type ProjectOpenResult, type ProjectParentResult, type ProjectSaveResult, type PrgOpenKind, type SmartAttachResult } from '../../shared/ipc';
+import { CHANNELS, type AsmPickDataRequest, type AsmPickDataResult, type AsmPickImportResult, type AsmPickResult, type InvokeChannel, type ExportWriteResult, type LocateResult, type FileSaveResult, type FilePickResult, type GuidePdfResult, type PackFolderResult, type ProjectCreateResult, type ProjectHome, type ProjectOpenResult, type ProjectParentResult, type ProjectSaveResult, type PrgOpenKind, type SmartAttachResult } from '../../shared/ipc';
 import { SMART_EXTENSIONS, smartPlan } from '../../shared/smart-attach';
 import type { RecentFolders, RecentKind } from './recent';
 import type { SettingsStore } from './settings';
@@ -37,7 +37,7 @@ import type { ScriptStore } from './scripts';
 import { initRepository, type GitService } from './git';
 import { answerClose } from './closing';
 import { changeInFolder, createAsmFolder, inFolder, listFolder, readInFolder, readOutside, writeInFolder, type AsmStore } from './assembler';
-import { ASM_DATA_MAX, ASM_IMPORT_MAX, ASM_IMPORT_TOTAL, asmPickImportSchema, asmChangeSchema, asmCreateSchema, asmDirSchema, asmOpenSchema, asmPickDataSchema, asmOutsideSchema, asmReadSchema, asmRevealSchema, asmWriteSchema } from './schemas';
+import { FILE_PICK_MAX, FILE_PICK_TOTAL, filePickSchema, ASM_DATA_MAX, ASM_IMPORT_MAX, ASM_IMPORT_TOTAL, asmPickImportSchema, asmChangeSchema, asmCreateSchema, asmDirSchema, asmOpenSchema, asmPickDataSchema, asmOutsideSchema, asmReadSchema, asmRevealSchema, asmWriteSchema } from './schemas';
 
 export interface IpcDeps {
   policy: PathPolicy;
@@ -342,6 +342,21 @@ export function registerIpc(deps: IpcDeps): void {
     chose(dirname(r.filePath), 'pack');
     await writeFile(r.filePath, req.bytes);
     return { path: r.filePath };
+  });
+  // files a script asks for (gui.openFile, 10.3): picked in a dialog and read; the script gets their names and bytes
+  handle(CHANNELS.filePick, filePickSchema, async (req, e): Promise<FilePickResult | null> => {
+    const paths = await pick(e, 'script', { title: req.title ?? 'Open a file', properties: req.many ? ['openFile', 'multiSelections'] : ['openFile'], filters: [...(req.filters ?? []).filter(f => !f.extensions.includes('*')), { name: 'All files', extensions: ['*'] }] });
+    if (!paths.length) return null;
+    recent.remember('script', dirname(paths[0]));
+    const files: FilePickResult['files'] = [], skipped: string[] = [];
+    let total = 0;
+    for (const path of paths) {
+      const s = statSync(path);
+      if (!s.isFile() || s.size > FILE_PICK_MAX || total + s.size > FILE_PICK_TOTAL) { skipped.push(basename(path)); continue; }
+      total += s.size;
+      files.push({ name: basename(path), bytes: new Uint8Array(await readFile(path)) });
+    }
+    return { files, skipped };
   });
   // the scripting guide as a PDF (10.3): where the save dialog says, printed from the page the renderer made
   handle(CHANNELS.guidePdf, guidePdfSchema, async (req, e): Promise<GuidePdfResult | null> => {

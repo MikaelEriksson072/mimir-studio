@@ -22,6 +22,10 @@ import { SettingsStore } from './settings';
 // the settings of KickReasm Studio, as Mimir Studio was called, come along once (before the window opens its storage)
 bringOldSettings(app.getPath('appData'), app.getPath('userData'), app.getName());
 
+// a script's windows (spec 10.3): its run is in a worker that waits, on memory it shares with the window, for what is
+// done in them; that memory (SharedArrayBuffer) is there for a page that is not cross-origin isolated only with this
+app.commandLine.appendSwitch('enable-features', 'SharedArrayBuffer');
+
 const devUrl = process.env.ELECTRON_RENDERER_URL;
 const rendererFile = join(__dirname, '../renderer/index.html');
 const rendererUrl = pathToFileURL(rendererFile).href;

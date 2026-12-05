@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { CrtEdit, makeCrt, makeTap, readTape, readT64, DiskEdit, makeD64, openC64File, parseVsf, analyze, createProject, render, scriptBlocksData, libraryHash, makePsid, musicPlayData, parsePsid, checkScript, DEFAULT_PACK, debugLiveData, reasmDebugProgram, reasmMachine, type ReasmDebugProgram, JS_TEMPLATES, makeDemo, packWithBrokkr, parsePrg, parseD64, readD64File, runJs, scriptParams, setScriptParams, templateSource, type ScriptEnv, type ScriptTemplate } from '../src';
 import { findC64Roms } from '../src/node';
 import { fromSource } from './helpers/programs';
+import { find, stage } from './helpers/gui-stage';
 
 const KEY = 0x5a, TEXT = 'HELLO FROM THE GAME', SCREEN = 'GAME OVER';
 const plain = [...TEXT].map(c => c.charCodeAt(0));
@@ -44,8 +45,8 @@ const run = (t: ScriptTemplate, values: Record<string, string> = {}, extras = {}
 };
 
 describe('the JavaScript templates', () => {
-  it('are thirty-one, each JavaScript with a comment that says what it does and settings the Settings tab shows', () => {
-    expect(JS_TEMPLATES.map(t => t.name)).toEqual(['xor_js', 'find_text', 'find_bytes', 'jump_table', 'rle_unpack', 'disk_files', 'call_many', 'sindri_unpack', 'sindri_run', 'brokkr_pack', 'loader_files', 'export_own', 'build_packed', 'sid_files', 'sid_notes', 'library_items', 'block_records', 'snapshot_state', 'script_tools', 'disk_make', 'tape_make', 'cart_program', 'cart_make', 'cart_list', 'asm_check', 'debug_trace', 'debug_profile', 'debug_c64', 'debug_live', 'screen_show', 'screen_hexdump']);
+  it('are thirty-four, each JavaScript with a comment that says what it does and settings the Settings tab shows', () => {
+    expect(JS_TEMPLATES.map(t => t.name)).toEqual(['xor_js', 'find_text', 'find_bytes', 'jump_table', 'rle_unpack', 'disk_files', 'call_many', 'sindri_unpack', 'sindri_run', 'brokkr_pack', 'loader_files', 'export_own', 'build_packed', 'sid_files', 'sid_notes', 'library_items', 'block_records', 'snapshot_state', 'script_tools', 'disk_make', 'tape_make', 'cart_program', 'cart_make', 'cart_list', 'asm_check', 'debug_trace', 'debug_profile', 'debug_c64', 'debug_live', 'screen_show', 'screen_hexdump', 'gui_xor', 'gui_sprites', 'gui_find']);
     for (const t of JS_TEMPLATES) {
       expect(t.code).toBe('js');
       expect(t.source.startsWith(`// ${'='.repeat(76)}\n//  `)).toBe(true);
@@ -757,5 +758,105 @@ describe('the JavaScript template for the blocks', () => {
     ]);
     expect(go({ table: '"nowhere"' }).error?.msg).toMatch(/"nowhere" is not a name/);
     expect(go({ table: '0x0940', fields: '"x: float"' }).error?.msg).toMatch(/^TypeError: struct: "float" is no type of a field/);
+  });
+});
+
+describe('the JavaScript templates with windows of their own', () => {
+  /** the template run with someone at its windows: `user` is told what the run says and does things there */
+  const go = (name: string, values: Record<string, string>, user: Parameters<typeof stage>[0]) => {
+    const s = stage(user);
+    return { r: runJs(env, { source: setScriptParams(template(name).source, { code: 'js' }, values).source, pads: [] }, { gui: s.host }), s };
+  };
+  const h4 = (v: number) => v.toString(16).padStart(4, '0');
+
+  it('Try XOR keys in a window lists the likeliest keys, shows the bytes with the key chosen and writes them into the program', () => {
+    let done = false;
+    const { r, s } = go('gui_xor', { source: '"crypted"', length: String(plain.length) }, (msg, st) => {
+      // the window is there: the user chooses the first key of the list and writes the result
+      if (msg.t === 'window' && !done) { done = true; st.change('list', 0); st.click('Write to the program'); }
+    });
+    expect(r.error).toBeUndefined();
+    const first = s.said[0];
+    if (first.t !== 'window') throw new Error('no window');
+    expect(first.win.title).toBe('XOR key for $0920');
+    // the likeliest key is the one the text was encrypted with
+    expect((find(first.win, 'list').props.items as string[])[0]).toBe(`Key $5a:  ${plain.length} of ${plain.length} bytes read as text`);
+    // with key 0 the bytes are shown as they are
+    expect([...find(first.win, 'hex').props.bytes as Uint8Array]).toEqual(plain.map(b => b ^ KEY));
+    const hexId = find(first.win, 'hex').id, shown = s.said.filter(m => m.t === 'set' && m.node === hexId);
+    expect([...(shown[shown.length - 1] as unknown as { props: { bytes: Uint8Array } }).props.bytes]).toEqual(plain);
+    const frames = s.said.filter(m => m.t === 'frame');
+    expect((frames[frames.length - 1] as unknown as { frame: { status: string } }).frame.status).toBe(`Key $5a: ${plain.length} of ${plain.length} bytes read as text`);
+    expect(r.prints).toEqual([`$0920-$${h4(0x0920 + plain.length - 1)} EOR $5a, written to the program`]);
+    expect(r.changes).toHaveLength(1);
+    expect([...r.changes[0].bytes]).toEqual(plain);
+    // closed without writing: the program is as it was
+    let closed = false;
+    const none = go('gui_xor', { source: '"crypted"', length: String(plain.length), key: '0x5a' }, (msg, st) => { if (msg.t === 'window' && !closed) { closed = true; st.change('Key', '$11'); st.click('Close'); } });
+    expect(none.r.error).toBeUndefined();
+    expect(none.r.changes).toEqual([]);
+    expect(none.r.prints).toBeUndefined();
+    // a run with nobody to show a window says so
+    expect(run(template('gui_xor')).error?.msg).toMatch(/^Error: gui\.window: this run has no window to show it in/);
+  });
+
+  it('Sprites in a window draws the sprites, chooses the one clicked and marks them', () => {
+    let done = false;
+    const { r, s } = go('gui_sprites', { start: '0x0900', count: '4' }, (msg, st) => {
+      if (msg.t === 'app') st.push({ t: 'answer', id: msg.id, value: true });
+      if (msg.t !== 'window' || done) return;
+      done = true;
+      // a click in the second sprite's cell (each 26 × 23), then the buttons
+      st.push({ t: 'event', win: msg.win.id, node: find(msg.win, 'canvas').id, name: 'click', at: { x: 30, y: 5, button: 0, buttons: 0, shift: false, ctrl: false, alt: false } });
+      st.click('Go to it'); st.click('Mark as sprites'); st.click('Close');
+    });
+    expect(r.error).toBeUndefined();
+    const first = s.said[0];
+    if (first.t !== 'window') throw new Error('no window');
+    const canvas = find(first.win, 'canvas');
+    expect(canvas.props).toMatchObject({ width: 4 * 26, height: 23, scale: 3 });
+    // four sprites drawn and a frame around the first; after the click around the second
+    expect(canvas.draw!.cmds.filter(c => c[0] === 'image')).toHaveLength(4);
+    expect(canvas.draw!.cmds.filter(c => c[0] === 'rect')).toEqual([['rect', 0, 0, 26, 23, 7, false, 1]]);
+    const draws = s.said.filter(m => m.t === 'draw');
+    expect((draws[draws.length - 1] as unknown as { cmds: unknown[][] }).cmds.filter(c => c[0] === 'rect')).toEqual([['rect', 26, 0, 26, 23, 7, false, 1]]);
+    const label = s.said.filter(m => m.t === 'set' && typeof m.props.text === 'string' && m.props.text.startsWith('Sprite 1'));
+    expect((label[0] as unknown as { props: { text: string } }).props.text).toBe('Sprite 1 at $0940, shown by the pointer value $25');
+    expect(s.said.filter(m => m.t === 'app')).toMatchObject([{ ask: 'goto', args: [0x0940] }]);
+    expect(s.said.filter(m => m.t === 'toast')).toEqual([{ t: 'toast', text: 'Marked when the window is closed', kind: 'ok' }]);
+    expect(r.prints).toEqual(['$0900-$09ff marked as 4 sprites']);
+    expect(r.actions).toMatchObject([{ kind: 'mark', start: 0x0900, end: 0x0a00, as: 'sprite' }]);
+    expect(go('gui_sprites', { count: '0' }, () => undefined).r.error?.msg).toBe('Error: count is 1 to 256 sprites');
+  });
+
+  it('Find bytes, with dialogs asks for the pattern until it is one, lists the places, goes to one and names them', () => {
+    const asked: string[] = [];
+    let done = false;
+    const { r, s } = go('gui_find', { pattern: '"zz"' }, (msg, st) => {
+      if (msg.t === 'dialog') {
+        asked.push(msg.dialog.kind);
+        // what the dialog starts with is no pattern: it is told, and asks again
+        const forms = asked.filter(k => k === 'form').length;
+        st.push({ t: 'answer', id: msg.id, value: msg.dialog.kind === 'form' ? { pattern: forms === 1 ? 'zz' : 'a9 ?? 60' } : true });
+      } else if (msg.t === 'app') st.push({ t: 'answer', id: msg.id, value: true });
+      else if (msg.t === 'window' && !done) {
+        done = true;
+        st.push({ t: 'event', win: msg.win.id, node: find(msg.win, 'table').id, name: 'open', value: 1 });
+        st.click('Name them');
+      }
+    });
+    expect(r.error).toBeUndefined();
+    expect(asked).toEqual(['form', 'alert', 'form', 'confirm']);
+    const win = s.said.find(m => m.t === 'window');
+    if (win?.t !== 'window') throw new Error('no window');
+    expect(win.win).toMatchObject({ title: 'Find bytes: a9 ?? 60', status: '2 places' });
+    expect(find(win.win, 'table').props).toMatchObject({ rows: [['$0812', 'a9 00 60'], ['$0815', 'a9 01 60']], selected: 0 });
+    expect(s.said.filter(m => m.t === 'app')).toMatchObject([{ ask: 'goto', args: [0x0815] }]);
+    expect(r.prints).toEqual(['2 places named found_00 on']);
+    expect(r.actions).toMatchObject([{ kind: 'name', at: 0x0812, name: 'found_00' }, { kind: 'name', at: 0x0815, name: 'found_01' }]);
+    // the dialog cancelled: nothing is looked for
+    const none = go('gui_find', {}, (msg, st) => { if (msg.t === 'dialog') st.push({ t: 'answer', id: msg.id, value: null }); });
+    expect(none.r.prints).toEqual(['Nothing was looked for']);
+    expect(none.s.said.some(m => m.t === 'window')).toBe(false);
   });
 });

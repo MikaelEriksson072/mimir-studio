@@ -4,6 +4,7 @@
  * toolchain access go through the typed `window.kr` bridge.
  * ===================================================================== */
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
+import { flushSync } from 'react-dom';
 import {
   asmC64Notes, asmPlaceAt, assemblerSources, bankRange, buildScripts, comparePrg, createProject, releaseImage, releaseStarts, cyclePath, d64FileName, detectPacking, makePrg, mergeOverride, releaseOrder, isT64, portName, portText, deserializeProject, exportFiles, findBlock, h2, h4, kindInfo, lineMove, lineText, MARK_AS, markOverride, MAX_BLANKS, moveBlockKeys, resizeBlock,
   gfxToData, keepCutTypes, markIdOf, moveFrom, splitBlock, type BlockResize,
@@ -32,6 +33,7 @@ import { exampleTemplate } from './lib/guide';
 import { useRoutines } from './store/routines';
 import { useBuildTemplates } from './store/buildTemplates';
 import { runScriptInWorker, stopScript, type ScriptRunOpts } from './lib/scriptrun';
+import { setGuiHandlers, type GuiAppHandlers } from './lib/scriptgui';
 import { RunOnFilesModal, RunValuesModal, type FilesRunBusy, type FilesRunThen, type ScriptFileChoice } from './components/ScriptFiles';
 import { exportWorker, useAnalysis, verifyInWorker } from './lib/analysis';
 import { PROJECT_FOLDERS } from '../shared/projects';
@@ -99,6 +101,7 @@ import { bookmarkList, bookmarkSpan } from './components/Bookmarks';
 import { asmBookmarkSpan, newBookmarkId } from './components/AsmBookmarks';
 import type { PackProgress, PackResult } from './components/Pack';
 import { ContextMenu } from './components/ContextMenu';
+import { ScriptWindows } from './components/ScriptWindows';
 import { Splitter } from './components/Splitter';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { CloseNotSavedModal, CloseUnsavedModal, CreateProjectModal, gitNote, ignoreOut, StartScreen, UnsavedWorkModal } from './components/Start';
@@ -5787,6 +5790,38 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     navigate(a, { center: true, listing: true, keepSel: true });
     setSel({ start: a, end: b, multi: true, anchor: a, anchorEnd: b });
   };
+  /** What a script's windows have of Mimir's own window (gui.app, and gui.toast): what it shows now, and a tab, an
+   *  address and a selection set (spec 10.3). As the window is when the script asks. */
+  const guiApp = useRef<GuiAppHandlers | null>(null);
+  guiApp.current = {
+    toast,
+    app(ask, args) {
+      switch (ask) {
+        case 'state': return { tab: ui.tab, address: cursor, selection: sel ? { start: sel.start, end: sel.end } : null, theme, width: window.innerWidth, height: window.innerHeight, project: project.name || null, file: project.files[0]?.name ?? null };
+        // (at once: the script may ask what the window shows in its next line)
+        case 'tab': flushSync(() => setUi({ tab: String(args[0]) as EditorTab })); return true;
+        case 'goto': {
+          const a = Number(args[0]);
+          if (!(a >= 0 && a < A.owner.length) || A.owner[a] < 0) throw new Error(`$${h4(a)} is not part of any loaded file`);
+          flushSync(() => navigate(a, { center: true, listing: true }));
+          return true;
+        }
+        case 'select': {
+          const s = Number(args[0]), e = Number(args[1]);
+          let any = false;
+          for (let a = s; a < e && !any; a++) any = A.owner[a] >= 0;
+          if (!any) throw new Error(`$${h4(s)}-$${h4(e - 1)} holds no loaded bytes`);
+          flushSync(() => selectRange(s, e));
+          return true;
+        }
+        default: throw new Error(`gui.app: "${ask}" is not known here`);
+      }
+    },
+  };
+  useEffect(() => {
+    setGuiHandlers({ toast: (t, k) => guiApp.current?.toast(t, k), app: (ask, args) => guiApp.current?.app(ask, args) });
+    return () => setGuiHandlers(null);
+  }, []);
   /** Shift+click on a block in the Blocks view: the block selected in its type's own view (lib/blockfolders
    *  `blockView`), the cursor on its first byte. Graphics draws it as its type (multicolour as the block is, a bitmap as
    *  high as it is, the grid moved so that a cell starts at it) and Memory as the text or the bytes it is, each with its
@@ -6171,6 +6206,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       {dropping && (asmMode
         ? <div className="drop asm-drop"><div><Icon name="upload" size={28} /><p>Drop files to copy them into the project's folder: on a folder in the file list into it, else by kind (a SID in music, sprites in sprites, a picture in bitmaps, a source beside the main file, the rest in data)</p><small>A .d64, .g64, .tap or .t64 goes in the drive or the datasette, as Run takes it</small></div></div>
         : <div className="drop"><div><Icon name="upload" size={28} /><p>Drop .prg files, VICE snapshots (.vsf) or a cartridge (.crt) to open them, a .d64 or .g64 to mount it or a .tap or .t64 to put it in the datasette</p><small>Hold Shift to add them to the current project</small></div></div>)}
+      <ScriptWindows onStop={stopScript} />
       {menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}
       {packSource && <div className="pack-over" role="dialog" aria-label="Pack a file">
         <QuickPack source={packSource} onBack={() => setPackSource(null)} back={{ label: home ? `Back to ${home.name}` : 'Back to the work', title: 'Back to the work, as it was' }} />

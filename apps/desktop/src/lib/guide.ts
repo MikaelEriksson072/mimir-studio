@@ -8,7 +8,7 @@
  * every heading and a bar on every example, `guideSections` what its search looks through, and `guideTopic` what the
  * guide says about the word at the cursor in a script's code (Shift+F1). */
 import {
-  ASSEMBLER_FILE_MAX, ASSEMBLER_WRITES, BUILD_REQUESTS, DEBUG_BREAKS, DEBUG_COMMANDS, JS_CALL_LIMIT, JS_RUN_LIMIT, JS_TEMPLATES, LIBRARY_REQUESTS, PY_TEMPLATES, SCRIPT_C64_CYCLES, SCRIPT_FILE_MAX,
+  ASSEMBLER_FILE_MAX, ASSEMBLER_WRITES, BUILD_REQUESTS, DEBUG_BREAKS, DEBUG_COMMANDS, GUI_CANVAS, GUI_DRAW, GUI_ROWS, GUI_TIMERS, GUI_WIDGETS, GUI_WINDOWS, JS_CALL_LIMIT, JS_RUN_LIMIT, JS_TEMPLATES, LIBRARY_REQUESTS, PY_TEMPLATES, SCRIPT_C64_CYCLES, SCRIPT_FILE_MAX,
   SCRIPT_KEYS, SCRIPT_LIMIT, SCRIPT_TEMPLATES, scriptParams, SCRIPTS_CALL_DEPTH, SCRIPTS_REQUESTS, SCRIPTS_RUN_CHAIN, SID_REQUESTS, SID_RUN_DEFAULT, SID_RUN_FRAMES,
   SINDRI_BUDGET, SINDRI_RUN_CYCLES, STRUCT_FIELDS, STRUCT_SIZE, type ScriptTemplate,
 } from '@mimir/core';
@@ -24,6 +24,9 @@ import { ELEMENT, JS_MEMBERS, jsTypeOf, LIST, pyTypeOf, tailExpression, type JsM
 export const TYPE_TITLE: Partial<Record<JsType, string>> = {
   bytes: 'Bytes', text: 'A text', file: 'A stretch of memory', list: 'A list',
   disk: 'The mounted disk', diskFile: 'A file of the mounted disk', cpu: 'The 6510', regs: 'What a call leaves in the registers',
+  gui: 'Windows of the script\'s own', guiWindow: 'A window', guiBox: 'A row, a column, a group, a grid or a tab', guiTabs: 'Tabs', guiWidget: 'A label, a heading, a button, a link, a progress or an image', guiField: 'A field: a checkbox, an input, a number, an address, a text area or a slider',
+  guiChoice: 'A choice: radio buttons or a select', guiList: 'A list', guiTable: 'A table', guiTree: 'A tree', guiHex: 'A hex view', guiText: 'A text of several lines', guiCanvas: 'A canvas', guiMenu: 'A menu of a window', guiMenuItem: 'A menu item',
+  guiApp: 'Mimir\'s own window', guiPicture: 'A picture', guiTimer: 'A timer',
   debug: 'The debugger', dbgSession: 'A debugger session', dbgC64: 'A debugger session in a whole C64', dbgLive: 'The app\'s debugger as it stands', dbgStop: 'Why a session stopped', dbgTrace: 'An instruction that ran', dbgProfile: 'Where a run\'s time went',
   assembler: 'The Assembler', asmChecked: 'A checked program', asmFileRow: 'A file of the Assembler project', asmProblem: 'A problem a check found', asmCycles: 'The cycles along a path',
   cartridges: 'Cartridge images', cartImage: 'A cartridge image', cartChip: 'A chip of a cartridge', cartLayout: 'A standard cartridge structure', cartStart: 'How a cartridge starts',
@@ -167,6 +170,10 @@ export const LIMITS: readonly [string, string][] = [
   ['Files a run writes in an Assembler project (`assembler.write`)', `${ASSEMBLER_WRITES} new files, ${MB(ASSEMBLER_FILE_MAX)} each`],
   ['Breakpoints, watches and stops on access of a debugger session', `${DEBUG_BREAKS}`],
   ['Commands a run gives the app\'s debugger (`debug.live`)', `${DEBUG_COMMANDS}, each waiting 30 seconds at most for the run before it to stop`],
+  ['Windows a script has open at once (`gui.window`), and widgets in one', `${GUI_WINDOWS} windows, ${n(GUI_WIDGETS)} widgets`],
+  ['Rows of a list, a table or a tree, and timers going (`gui.every`)', `${n(GUI_ROWS)} rows, ${GUI_TIMERS} timers`],
+  ['A canvas: its sides, and what is drawn on it before the next `clear()`', `${n(GUI_CANVAS)} pixels a side, ${n(GUI_DRAW)} drawing commands`],
+  ['A file a script opens (`gui.openFile`) or saves (`gui.saveFile`)', '16 MB opened, 4 MB saved'],
   ['Fields of a struct, and its size', `${STRUCT_FIELDS} fields, ${n(STRUCT_SIZE)} bytes a record`],
   ['A script\'s file in the library', MB(SCRIPT_FILE_MAX)],
   ['Keys a script can have', `${SCRIPT_KEYS[0]} to ${SCRIPT_KEYS[SCRIPT_KEYS.length - 1]}`],

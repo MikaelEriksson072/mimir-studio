@@ -74,6 +74,11 @@
  *                            the top left 40×25 at $0400 (mem[0x0400 + 40 * row + col]), their colours at $d800, the
  *                            border at $d020 and the background at $d021 (where no file and no scratchpad is), so that
  *                            what the script or the program's code writes there is on it
+ *   gui                      windows of the script's own in Mimir (script-gui.ts): gui.window("title") with buttons,
+ *                            fields, lists, tables, a canvas and the rest in it, each told what is done to it by a
+ *                            function; the run goes on until its windows are closed. gui.alert, confirm, prompt,
+ *                            choose, form, openFile and saveFile ask and wait for the answer; gui.app is Mimir's own
+ *                            window (the tab shown, the address the cursor is at, goto, select)
  *
  * It runs in the scripts' worker, which has no network and no file system to give; the names that would reach out of
  * it (fetch, importScripts, self, …) are not there for the script. An error it throws ends the run and is said with
@@ -101,6 +106,7 @@ import { ASSEMBLER_PROJECT_CHECK, assemblerApi, scriptCheckOf, type ScriptAssemb
 import { debugApi, type ScriptDebugData, type ScriptDebugRequest } from './script-debug';
 import { libraryApi, type ScriptLibraryData, type ScriptLibraryRequest } from './script-library';
 import { sidApi, type ScriptSidData, type ScriptSidRequest } from './script-sid';
+import { guiApi, type ScriptGuiHost } from './script-gui';
 import { SCREEN_C64, screenApi, screenMemory, screenRanges, screenRoutine, screenTraps, TextScreen, type ScreenSize } from './script-screen';
 import type { Addr, ScriptCode, UserScript } from './types';
 import { diskSectors, parseD64, readD64File, sectorOffset, type D64File } from './c64/d64';
@@ -140,7 +146,9 @@ export interface JsExtras { disk?: Uint8Array | null;
    *  debug.c64), for `debug` (null: the run is not given it) */
   debug?: ScriptDebugData | null;
   /** the size of the script's C64 screen (40×25 when not said) */
-  screen?: Partial<ScreenSize> | null }
+  screen?: Partial<ScreenSize> | null;
+  /** the one that shows the run's windows, for `gui` (null: the run has none, and gui.available is false) */
+  gui?: ScriptGuiHost | null }
 
 /** the instructions one cpu.call may take, and all of a run's together */
 export const JS_CALL_LIMIT = 50_000_000;
@@ -159,8 +167,10 @@ export interface ScriptEngine {
   /** the languages whose scripts scripts.call runs in a run of this one */
   calls: readonly ScriptCode[];
   /** Run a script's code with what it is given, to its end. Gives the error that ended it, when one did. `show`: a
-   *  value as print writes it. */
-  run(given: Readonly<Record<string, unknown>>, source: string, show: (v: unknown) => string): ScriptRun['error'] | undefined;
+   *  value as print writes it. `after`: called when the code has ended without an error, while what the code handed
+   *  over (its functions) still holds: what is done in the windows it left open is handled there, and an error from
+   *  it ends the run as one of the code's own. */
+  run(given: Readonly<Record<string, unknown>>, source: string, show: (v: unknown) => string, after: () => void): ScriptRun['error'] | undefined;
   /** Another script's code run in this run (scripts.call): gives what it returns. `js` runs a JavaScript script's
    *  code with what this run is given. */
   call(name: string, source: string, code: ScriptCode, js: (name: string, source: string) => unknown): unknown;
@@ -187,13 +197,14 @@ function errorLine(e: unknown): number | undefined {
 /** JavaScript's engine: the script is the body of a function, with what it is given as its arguments. */
 export const JS_ENGINE: ScriptEngine = {
   code: 'js', calls: ['js'],
-  run(given, source) {
+  run(given, source, _show, after) {
     try {
       // the code in a block of its own: a name it declares (const screen = …) is its own, in place of the one it is given,
       // as it was before the name was given (the block's brace is on the first line: the lines keep their numbers)
       // eslint-disable-next-line @typescript-eslint/no-implied-eval
       const fn = new Function(...Object.keys(given), ...HIDDEN, `"use strict";{${source}\n}`) as (...a: unknown[]) => unknown;
       fn(...Object.values(given));
+      after();
       return undefined;
     } catch (e) {
       const line = errorLine(e);
@@ -328,6 +339,7 @@ export function runCode(env: ScriptEnv, script: Pick<UserScript, 'source' | 'pad
   })();
 
   let error: ScriptRun['error'];
+  const windows = guiApi(extras.gui ?? null, { mem, addr, show });
   try {
     const files = env.files.map(f => ({ start: f.load, end: Math.min(0x10000, f.load + f.bytes.length) })).filter(f => f.end > f.start);
     // (the cycles a run may run in a C64: Sindri's machines and the debugger's sessions together)
@@ -386,12 +398,14 @@ export function runCode(env: ScriptEnv, script: Pick<UserScript, 'source' | 'pad
     }, r => { debugAsked = r; });
     const cartridges = cartridgesApi(extras.cartridges ?? null, { addr, save: saveImage }, r => { cartAsked = r; });
     const screen = screenApi(scr, { mem, addr, show, machine: v => sindriMachine(v) ?? debugC64Machine(v) });
-    given = { mem, addr, pad, cpu, print, hex, word, setWord, ...api, files, disk, sindri, brokkr, loader, loaders, exporter, build, sid, library, blocks, snapshot, scripts, disks, tapes, cartridges, assembler, debug, save, screen };
-    error = engine.run(given, script.source, show);
+    given = { mem, addr, pad, cpu, print, hex, word, setWord, ...api, files, disk, sindri, brokkr, loader, loaders, exporter, build, sid, library, blocks, snapshot, scripts, disks, tapes, cartridges, assembler, debug, save, screen, gui: windows.gui };
+    error = engine.run(given, script.source, show, windows.finish);
   } catch (e) {
     const line = errorLine(e);
     error = { msg: e instanceof Error ? `${e.name}: ${e.message}` : String(e), ...(line ? { line } : {}) };
   }
+  // the windows it still has open go with the run
+  try { windows.end(); } catch { /* the one that shows them is gone */ }
   // what changed, taken as what the run wrote: of the program's memory (not the scratchpads), and of each scratchpad;
   // not the screen's memory (what is there is on the screen)
   scr.sync();
