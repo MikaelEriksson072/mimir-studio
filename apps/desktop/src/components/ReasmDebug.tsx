@@ -17,7 +17,7 @@ import { profileAddrOf, profileLineOf, type Profile, type ProfileSummary, type R
 import { RasterPane } from './AsmRaster';
 import { ProfilePane } from './AsmProfile';
 import { asListed, copiedFrom, liveLines, loadStopChoices, loadStopText, sameLoadStop, type LoadStop, type MediaTimeline, type VicLineUse, type VicSpriteShow, type VicWriteMark } from '@mimir/core';
-import { accessMask, accessOf, accessStops as stopsAccess, nextAccess, AsmC64, asmC64Text, asmEndText, asmLoopAt, asmLoopLeft, asmMachineMemory, c64Held, c64Key, C64Pace, C64_TURBO, cartModeName, crtMode, endedWell, h2, h4, reasmC64, reasmCallSite, reasmDebugProgram, reasmMachine, SPACE,
+import { accessMask, accessOf, accessStops as stopsAccess, nextAccess, AsmC64, asmC64Text, asmEndText, asmLoopAt, asmLoopLeft, asmMachineMemory, c64Held, c64Key, C64Pace, C64_TURBO, PAL_CLOCK, cartModeName, crtMode, endedWell, h2, h4, reasmC64, reasmCallSite, reasmDebugProgram, reasmMachine, SPACE,
   type AccessStop, type Addr, type AnalysisResult, type AsmC64DiskLoad, type AsmC64TapeLoad, type C64Key, type ReasmDebugProgram, type ReasmDebugProject, type RasterBeam, type Roms, type ScriptMachine, type VicScreen } from '@mimir/core';
 import type { MenuItem, ToastKind } from '../lib/types';
 import { Icon } from '../lib/icons';
@@ -26,7 +26,7 @@ import { runScreenSize, useScripts } from '../store/scripts';
 import { Splitter } from './Splitter';
 import { DebugFoldsCtx, DebugPanel, DebugSection, DebugValue, regsOf, type DebugFolds, type DebugRegs } from './ScriptDebug';
 import { ScriptScreenPanel } from './ScriptScreen';
-import type { LoadPlace } from './LoadTimeline';
+import { secondsText, type LoadPlace } from './LoadTimeline';
 import { MediaSwitch } from './MediaSwitch';
 
 const kr = window.kr;
@@ -205,6 +205,9 @@ export interface ReasmDebugHost {
 export interface ReasmMedia {
   disks: readonly string[]; diskAt: number; onDisk: (i: number) => void; onNextDisk: () => void;
   tapes: readonly string[]; tapeAt: number; onTape: (i: number) => void; onNextTape: () => void;
+  /** the whole C64 set back in time has this disk in its drive, this tape in its datasette: the one of those mounted
+   *  that it is goes in here too (none of them: nothing) */
+  onDiskIs: (bytes: Uint8Array) => void; onTapeIs: (bytes: Uint8Array) => void;
 }
 
 export interface ReasmDebugger {
@@ -239,6 +242,9 @@ export interface ReasmDebugger {
   switchLoadStop: (s: LoadStop) => void;
   clearLoadStops: () => void;
   loadMenu: (x: number, y: number, at: LoadPlace) => void;
+  /** the whole C64 set back (or, in what is recorded, forward) to `cycles` after the run started: a click in the
+   *  timeline, with the run's past kept (the C64 screen's Rewind) */
+  goToTime: (cycles: number) => void;
   /** the memory the run wrote around where it jumped to, into the project (`add`) or as a project of its own */
   takeMemory: (add: boolean) => void;
   /** start debugging (`from`: at this address instead of the program's start; `go`: and run on to a breakpoint;
@@ -320,7 +326,11 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   const loadMenu = (x: number, y: number, at: LoadPlace) => {
     const cur = loadStopsRef.current;
     const items: MenuItem[] = [{ header: 'Stop the run' }, ...loadStopChoices(at).map(s => ({ label: upFirst(loadStopText(s)), checked: cur.some(x => sameLoadStop(x, s)), run: () => switchLoadStop(s) }))];
+    const m = dbgRef.current?.m, time = at.time;
+    if (m instanceof AsmC64 && m.past && time != null) items.unshift({ label: `Set the C64 ${time > m.cycles ? 'on' : 'back'} to ${secondsText(time)}`, run: () => goToTime(time) }, { sep: true });
     if (cur.length) items.push({ sep: true }, { label: `Take away all ${cur.length} stop${cur.length === 1 ? '' : 's'} on loads`, run: clearLoadStops });
+    // (Rewind, as the switch in the screen's head where there is room for one: the run's past kept, or not)
+    if (m instanceof AsmC64) { const st = useScripts.getState(); items.push({ sep: true }, { label: 'Going back in time (Rewind)', checked: st.c64.back, run: () => st.setC64({ back: !st.c64.back }) }); }
     h.current.onMenu(x, y, items);
   };
   /** the run is at an instruction it jumped to in code the program wrote: said, and what is written so far is known
@@ -345,7 +355,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   const roms = useRef<Roms | null | undefined>(undefined);
   /** the C64's picture shown: stopped (`now`) this frame as far as the beam has got; running, the last frame drawn
    *  whole, or slower than the C64 (`slow`) the picture as the beam draws it, the frame before after the beam */
-  const showPic = (m: AsmC64, now: boolean, slow = false) => useRun.setState(s => ({ pic: { p: slow ? m.pictureSoFar() : m.picture(now), n: (s.pic?.n ?? 0) + 1, beam: m.beam(), lines: m.vicLines(now || slow), writes: m.vicWrites(now || slow), sprites: slow ? m.vicSpritesSoFar() : m.vicSprites(now), media: m.media?.timeline(m.m.cycles) ?? null } }));
+  const showPic = (m: AsmC64, now: boolean, slow = false) => useRun.setState(s => ({ pic: { p: slow ? m.pictureSoFar() : m.picture(now), n: (s.pic?.n ?? 0) + 1, beam: m.beam(), lines: m.vicLines(now || slow), writes: m.vicWrites(now || slow), sprites: slow ? m.vicSpritesSoFar() : m.vicSprites(now), media: m.timeline() } }));
   /** the speed a run in the C64's time goes at, measured (null: none goes on) */
   const showRate = (rate: number | null) => { if (useRun.getState().rate !== rate) useRun.setState({ rate }); };
   const [live, setLive] = useState<ReasmLive | null>(null);
@@ -438,6 +448,15 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
         m.media?.name(inDrive, forRun?.name ?? null);
         m.media?.name(tape?.tap ?? null, media.tapes[media.tapeAt] ?? null);
         m.media?.setStops(loadStopsRef.current);
+        // (a run set back in time that goes on puts the disks and tapes in again as they were changed: the Explorer's
+        // follow; set before the past is kept, which keeps the machine's fields as they are then)
+        const c64 = m;
+        m.onRedo = i => { if (!going.current && (i.kind === 'disk' || i.kind === 'tape')) mediaIs(c64); };
+        // (a key or a byte set in a run set back while it stands still: the timeline ends where it stands, at once)
+        m.onNewRun = () => queueMicrotask(() => { if (dbgRef.current?.m === c64 && !busyRef.current) showPic(c64, true); });
+        // (the run's past kept, to go back in time by the timeline: the C64 screen's Rewind, with its Loads on)
+        const prefs = useScripts.getState().c64;
+        m.keepPast(prefs.back && prefs.loads);
         if (inDrive) has.push('the disk in drive 8');
         if (tape) has.push('the tape in the datasette with PLAY down');
         if (m.loadFailed) toast(`The program's file was not loaded from the ${p.load && 'disk' in p.load ? 'disk' : 'tape'} as a C64 loads it: ${m.loadFailed}. It is put in memory and started with ${m.typed} instead`, 'warn');
@@ -543,14 +562,16 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     before(d); left();
     const c = d.m.cpu;
     if (reg === 'pc') {
-      c.pc = value & 0xffff;
+      // (the whole C64: said to the machine, which keeps what is done to it for going back in time)
+      if (d.m instanceof AsmC64) d.m.setReg('pc', value);
       // (memory only: whose code runs follows the PC)
-      if (!(d.m instanceof AsmC64)) d.m.inScript = !!d.m.mine[c.pc];
+      else { c.pc = value & 0xffff; d.m.inScript = !!d.m.mine[c.pc]; }
       stopped(d);
       return;
     }
     // (bit 5 of the flags is always set)
-    if (reg === 'p') c.p = (value & 0xff) | 0x20; else c[reg] = value & 0xff;
+    if (d.m instanceof AsmC64) d.m.setReg(reg, value);
+    else if (reg === 'p') c.p = (value & 0xff) | 0x20; else c[reg] = value & 0xff;
     changed(d);
   };
   const setPcAt = (a: Addr) => {
@@ -568,7 +589,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     const r = writtenAround(a => d.m.wroteAt(a), e.at); if (!r) return;
     h.current.onTakeMemory({ start: r.start, bytes: memOf(d).slice(r.start, r.end), entry: e.at, port: d.m instanceof AsmC64 ? d.m.peek(1) : null }, add);
   };
-  const resetProfile = () => { const d = dbgRef.current; if (!d?.m.profile) return; d.m.profile.reset(); see(d, memOf(d), busyRef.current); };
+  const resetProfile = () => { const d = dbgRef.current; if (!d?.m.profile) return; if (d.m instanceof AsmC64) d.m.resetProfile(); else d.m.profile.reset(); see(d, memOf(d), busyRef.current); };
   const poke = (a: Addr, bytes: readonly number[]) => {
     const d = dbgRef.current; if (!d || busyRef.current || !bytes.length) return;
     before(d);
@@ -588,6 +609,37 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     go(d.m.untilLine(line), false, false);
   };
   const pause = () => { pauseReq.current = true; };
+  // Going back in time (spec 10.7): the whole C64's past is kept while the C64 screen's Rewind and Loads are on, and a
+  // click in the timeline sets the machine back to that time (AsmC64.goTo), running or stopped. The debugger's own in
+  // the machine is put right after it (its stops on loads as they are now), and the Explorer's disk and tape follow
+  // the machine's.
+  const backOn = useScripts(s => s.c64.back && s.c64.loads);
+  const going = useRef(false);
+  const mediaIs = (m: AsmC64) => {
+    const { disk, tapeNow, media } = h.current;
+    if (m.diskIn && m.diskIn !== disk) media.onDiskIs(m.diskIn);
+    if (m.tapeIn && m.tapeIn !== tapeNow) media.onTapeIs(m.tapeIn);
+  };
+  const goToTime = (cycles: number) => {
+    const d = dbgRef.current, m = d?.m;
+    if (!d || !(m instanceof AsmC64) || !m.past) return;
+    const running = busyRef.current;
+    if (!running) { before(d); left(); }
+    going.current = true;
+    let at: number | null;
+    try { at = m.goTo(cycles); } finally { going.current = false; }
+    m.media?.setStops(loadStopsRef.current); m.media?.takeHit();
+    mediaIs(m);
+    if (at != null && at > cycles + PAL_CLOCK / 4) h.current.toast(`The C64 is back at ${secondsText(at)}, the earliest time kept: the older ones were let go for the memory they took`, 'info');
+    if (running) { showPic(m, false); return; }
+    stopped(d);
+  };
+  useEffect(() => {
+    const d = dbgRef.current, m = d?.m;
+    if (!d || !(m instanceof AsmC64) || !!m.past === backOn) return;
+    m.keepPast(backOn);
+    showPic(m, !busyRef.current);
+  }, [backOn, dbg]); // eslint-disable-line react-hooks/exhaustive-deps
   const freeze = () => {
     const d = dbgRef.current, m = d?.m;
     if (!d || !(m instanceof AsmC64)) return;
@@ -651,7 +703,8 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     if (down) heldKeys.current.set(e.code, k); else heldKeys.current.delete(e.code);
     m.setKeys(c64Held([...heldKeys.current].map(([code, key]) => ({ code, key }))));
   };
-  const c64Release = () => { heldKeys.current.clear(); joyHeld.current = 0; const m = dbgRef.current?.m; if (m instanceof AsmC64) { m.setKeys([]); m.setJoy(1, 0); m.setJoy(2, 0); } };
+  // (set back in time, the keys held are the ones recorded: let go when a key is pressed there, not by the focus)
+  const c64Release = () => { heldKeys.current.clear(); joyHeld.current = 0; const m = dbgRef.current?.m; if (m instanceof AsmC64 && !m.past?.back) { m.setKeys([]); m.setJoy(1, 0); m.setJoy(2, 0); } };
 
   const condNow = (a: Addr) => {
     const d = dbgRef.current, c = condsOf().get(a);
@@ -664,7 +717,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   const site = idle && place?.kind === 'rom' ? reasmCallSite(idle.p, idle.m) : null;
   return {
     on: !!dbg, busy, whole: dbg?.m instanceof AsmC64, pc, site, place, liveAt: idle && place?.kind === 'live' ? place.at : null, atBp: !!idle && !!place && host.breakpoints.has(place.addr), kind, setKind, live, seen, joy, setJoy, stopWritten, setStopWritten, entered, takeMemory,
-    loadStops, switchLoadStop, clearLoadStops, loadMenu,
+    loadStops, switchLoadStop, clearLoadStops, loadMenu, goToTime,
     start, now, steps, runTo, runToLine, setReg, setPcAt, poke, condNow, resetProfile, step, over, out, loop, cont, pause, stop, d: dbg, host, c64Keys, c64Release,
     canFreeze: dbg?.m instanceof AsmC64 && dbg.m.canFreeze, freeze,
   };
@@ -951,6 +1004,7 @@ export function ReasmDebugSide({ g, names: plain, rowWidth }: { g: ReasmDebugger
             picture={m instanceof AsmC64 ? pic?.p ?? null : null} frame={pic?.n ?? 0}
             beam={m instanceof AsmC64 ? pic?.beam ?? null : null} lines={m instanceof AsmC64 ? pic?.lines ?? null : null}
             media={m instanceof AsmC64 ? pic?.media ?? null : null} loadsOn={c64.loads} onLoadsOn={v => setC64({ loads: v })} onLoadAddr={a => { if (g.host.has(a)) g.host.onPlace(a); else g.host.onMemory(a); }} onLoadMenu={g.loadMenu}
+            backOn={c64.back} onBackOn={v => setC64({ back: v })} onLoadGo={m instanceof AsmC64 && m.past ? g.goToTime : null}
             writes={m instanceof AsmC64 ? pic?.writes ?? null : null} writesOn={c64.writes} onWritesOn={v => setC64({ writes: v })} writeWhere={a => { const n = g.host.nameOf(a); return n.startsWith('$') ? null : n; }} onWrite={a => g.host.onPlace(a)}
             sprites={m instanceof AsmC64 ? pic?.sprites ?? null : null} spritesOn={c64.sprites} onSpritesOn={v => setC64({ sprites: v })}
             raster={c64.raster} onRaster={v => setC64({ raster: v })} onRasterLine={m instanceof AsmC64 && !g.busy ? g.runToLine : null}

@@ -13,6 +13,7 @@ import { readTape, tapeFileName } from './tap';
 import { LoadFlow, type MediaMem } from './load-flow';
 import { DRIVE_CPU_PARTS, driveCpuPart, type DriveCodeSnap } from './drive-cpu';
 import { MediaShots, type MediaShot } from './media-shots';
+import { settle } from '../memento';
 
 /** the C64's cycles in a slice of the log: a PAL frame (312 lines of 63 cycles) */
 export const MEDIA_SLICE = 312 * 63;
@@ -125,6 +126,12 @@ export interface MediaTimeline {
   /** the disks drive 8 had, in the order they went in, and the one in it now (its index; -1: none) */
   disks: readonly MediaDisk[];
   diskNow: number;
+  /** The machine was set back in time (AsmC64.goTo): the C64's cycles since the run started it stands at, while the
+   *  log goes on to `now` as it was recorded. Missing: it stands at `now`. */
+  at?: number;
+  /** the run's past is kept (AsmC64.keepPast): the earliest time the machine can be set back to, in the C64's cycles
+   *  since the run started. Missing: it is not kept. */
+  back?: number;
 }
 
 /**
@@ -434,6 +441,7 @@ export class MediaLog {
     this.drive = d;
     this.readsWas = this.reads; this.wroteWas = d.bytesWritten; this.busWas = d.busChanges;
     this.pairC = m.cycles; this.pairD = d.cycles;
+    this.passOver();
     this.pass = null;
     d.onHeadRead = () => this.headRead(d);
   }
@@ -460,8 +468,13 @@ export class MediaLog {
       }
       return;
     }
+    this.passOver();
     this.pass = { t, k, n: 1, first: now, last: now, disk: d.disk, rec: null };
   }
+
+  /** the pass over a data block is over: the sector read in it is as it stays (a state kept of the machine does not
+   *  look into it again: memento.ts) */
+  private passOver(): void { if (this.pass?.rec) settle(this.pass.rec); }
 
   /** a sector the drive reads: a file's run of blocks goes on (or a new one starts), and the stops on it are met */
   private sectorRead(s: MediaSector): void {
@@ -587,11 +600,27 @@ export class MediaLog {
   }
 
   /** The log so far, for the timeline, up to the C64's cycle `at` (the machine's now; the arrays are the log's own:
-   *  read them before the run goes on). */
-  timeline(at = this.c0 + this.now): MediaTimeline {
+   *  read them before the run goes on). `own`: a copy that stays as it is whatever the log does after (the timeline as
+   *  recorded, shown while the machine is set back in time). */
+  timeline(at = this.c0 + this.now, own = false): MediaTimeline {
     const now = Math.max(this.now, at - this.c0);
     if (Math.floor(now / MEDIA_SLICE) >= this.n) this.grow(Math.floor(now / MEDIA_SLICE) + 1);
     const n = this.n;
+    if (own) {
+      const parts = DRIVE_CPU_PARTS.length;
+      return {
+        slice: MEDIA_SLICE, n, now, drive: this.hadDrive, tape: this.hadTape,
+        dState: this.dState.slice(0, n), dLo: this.dLo.slice(0, n), dHi: this.dHi.slice(0, n),
+        dRead: this.dRead.slice(0, n), dWrite: this.dWrite.slice(0, n), dBus: this.dBus.slice(0, n),
+        tState: this.tState.slice(0, n), tEdges: this.tEdges.slice(0, n), tPos: this.tPos.slice(0, n), tLen: this.tLen.slice(0, n),
+        sectors: this.sectors.map(s => ({ ...s })), calls: this.calls.map(c => ({ ...c })), changes: this.changes.map(c => ({ ...c })),
+        tapeSpans: this.spans.map(s => ({ ...s })), mems: this.flow.memsNow().map(s => ({ ...s })),
+        dCpu: this.dCpu.slice(0, n * parts), dPages: this.dPages.slice(0, n),
+        driveCode: this.codes.map(c => ({ ...c, ram: c.ram.slice(), heat: c.heat.slice() })),
+        shots: this.shots.list.slice(),
+        disks: this.images.map(img => ({ name: this.names.get(img) ?? null, owners: sectorOwners(img), tracks: tracksOf(img) })), diskNow: this.imageNow,
+      };
+    }
     return {
       slice: MEDIA_SLICE, n, now, drive: this.hadDrive, tape: this.hadTape,
       dState: this.dState.subarray(0, n), dLo: this.dLo.subarray(0, n), dHi: this.dHi.subarray(0, n),

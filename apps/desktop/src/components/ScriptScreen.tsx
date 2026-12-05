@@ -100,6 +100,12 @@ export interface ScriptScreenProps {
   onLoadAddr?: ((a: number) => void) | null;
   /** a right-click on the timeline: what is there, for the stops on loads (none: no menu) */
   onLoadMenu?: ((x: number, y: number, at: LoadPlace) => void) | null;
+  /** Going back in time: the head's Rewind switch (`backOn`, `onBackOn`) has the run's past kept, and with it kept
+   *  (`media.back`) the timeline shows for every run and a click in it sets the whole C64 back to that time
+   *  (`onLoadGo`, in the C64's cycles since the run started) */
+  backOn?: boolean;
+  onBackOn?: (on: boolean) => void;
+  onLoadGo?: ((cycles: number) => void) | null;
 }
 
 /** a measured speed in words: '37%', '412%' */
@@ -426,7 +432,7 @@ function Picture({ base, cursor, scale, dpr, label, beam = null, lines = null, a
   );
 }
 
-export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, size, live, onExtended, onZoom, onMag, onSize, onCopy, onClose, picture = null, frame = 0, keys = null, tools = null, bar = null, beam = null, lines: vicLines = null, writes = null, writesOn = true, onWritesOn, writeWhere = null, onWrite = null, raster = false, onRaster, sprites = null, spritesOn = false, onSpritesOn, onRasterLine = null, speed = 1, onSpeed, rate = null, media = null, loadsOn = true, onLoadsOn, onLoadAddr = null, onLoadMenu = null }: ScriptScreenProps) {
+export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, size, live, onExtended, onZoom, onMag, onSize, onCopy, onClose, picture = null, frame = 0, keys = null, tools = null, bar = null, beam = null, lines: vicLines = null, writes = null, writesOn = true, onWritesOn, writeWhere = null, onWrite = null, raster = false, onRaster, sprites = null, spritesOn = false, onSpritesOn, onRasterLine = null, speed = 1, onSpeed, rate = null, media = null, loadsOn = true, onLoadsOn, onLoadAddr = null, onLoadMenu = null, backOn = true, onBackOn, onLoadGo = null }: ScriptScreenProps) {
   // (a C64's picture is the VIC's: never extended)
   const extended = wantExtended && !picture;
   // the raster beam over the VIC's picture, while the Raster switch is on; debugging, a click on a line runs to it
@@ -438,8 +444,9 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
   const shownWrites = shownBeam && writesOn ? writes : null;
   // a box round each sprite the VIC drew (Sprites on, with Raster on or off)
   const canSprites = !!picture && !!onSpritesOn, shownSprites = canSprites && spritesOn ? sprites : null;
-  // the timeline of loads under the picture: with a drive or a tape in the run, and the Loads switch on
-  const canLoads = !!picture && !!media && (media.drive || media.tape), shownMedia = canLoads && loadsOn ? media : null;
+  // the timeline of loads under the picture: with a drive or a tape in the run, or its past kept (the time to go back
+  // to is clicked in it), and the Loads switch on
+  const canLoads = !!picture && !!media && (media.drive || media.tape || media.back != null), shownMedia = canLoads && loadsOn ? media : null;
   const [hot, setHot] = useState<VicWriteMark | null>(null);
   const hotRef = useRef<VicWriteMark | null>(null);
   const hotTo = (w: VicWriteMark | null) => { hotRef.current = w; setHot(o => (o === w ? o : w)); };
@@ -653,6 +660,10 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
           <input type="checkbox" role="switch" className="switch" aria-label="Disk and tape timeline" checked={loadsOn} onChange={e => onLoadsOn(e.target.checked)} />
           <span className="lbl">Loads</span>
         </label>}
+        {!!picture && !!media && onBackOn && <label className={cx('c64s-ext c64s-back', backOn && 'on')} title="Rewind: the run's past is kept, so that a click in the timeline under the picture (Loads) sets the whole C64 back to that time: its CPU, memory and screen, the disk drive in the middle of what it was loading, the tape where it stood. What was recorded after that time stays (dimmed) and can be gone forward to again, until a key is pressed or something else is done to the C64. It takes memory (128 MB at the most) and a little time twice a second of the C64's: turn it off on a slow computer">
+          <input type="checkbox" role="switch" className="switch" aria-label="Going back in time" checked={backOn} onChange={e => onBackOn(e.target.checked)} />
+          <span className="lbl">Rewind</span>
+        </label>}
         <label className={cx('c64s-ext', extended && 'on')} title="Extended mode: the screen gets more columns and rows than the C64's 40×25, as many as the panel has room for at the size of a C64 pixel picked beside it (never fewer than 40×25). Drag the panel's edge for more">
           <input type="checkbox" role="switch" className="switch" aria-label="Extended mode" checked={extended} disabled={!!picture} onChange={e => onExtended(e.target.checked)} />
           <span className="lbl">Extended</span>
@@ -702,7 +713,7 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
         <Picture base={base} cursor={cursor} scale={scale} dpr={room.dpr} label={label} beam={shownBeam} lines={shownLines} aim={hoverOn ? aim : null} click={aimOn}
           writes={shownWrites} hot={shownWrites ? hot : null} hotWhere={hot && writeWhere ? writeWhere(hot.at) : null} hotClick={!!onWrite} sprites={shownSprites} />
       </div>
-      {shownMedia && <LoadTimeline t={shownMedia} onAddr={onLoadAddr} onMenu={onLoadMenu} />}
+      {shownMedia && <LoadTimeline t={shownMedia} onAddr={onLoadAddr} onMenu={onLoadMenu} onGo={onLoadGo} />}
       <pre className="sr-only" aria-label="Text on the C64 screen">{lines.join('\n')}</pre>
       {keys && <p className="c64s-note c64s-keys">{keys.hint}{aimOn ? ' With Raster on, a click on a line of the picture runs on to that raster line, fast (a breakpoint stops it first).' : ''}{shownLines ? ' The bars at its left edge are the cycles the VIC takes of each line (red: a bad line, cyan: sprites); point at a line for its numbers.' : ''}{shownWrites ? ' The dots are the program\'s writes to the VIC, where the beam was: point at one for the write, click it for its instruction.' : ''}</p>}
       {!screen ? <p className="c64s-note">Nothing printed yet. In JavaScript or Python: <code>screen.print("HELLO")</code>; in assembler: <code>lda #'H'</code> <code>jsr $ffd2</code>, or a screen code into <code>$0400</code> and its colour into <code>$d800</code>, as on a C64.{font.state === 'none' ? ' The letters are Mimir\'s own: VICE\'s character ROM was not found (Settings → Toolchain → VICE).' : ''}</p>

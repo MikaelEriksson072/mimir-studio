@@ -31,6 +31,7 @@ export {
 export { snapshotForC64Debugger, type DebuggerSnapshot, type DebuggerSnapshotOptions } from './c64/vsf-c64d';
 export { isVsf, openC64File, parseVsf, patchSnapshot, snapshotConfig, snapshotVicBank, SNAPSHOT_LOAD, SNAPSHOT_ZP_LOAD, type OpenedFile, type OpenOptions, type Snapshot, type SnapshotVic, type VsfModule } from './c64/vsf';
 export { baCycles, badCycles, baRuns, VicLineLog, type VicLineUse } from './c64/vic-lines';
+export { C64Past, PAST_BUDGET, type PastInput } from './c64/time-travel';
 export { loadStopChoices, loadStopText, MediaLog, MEDIA_SLICE, mediaSeconds, sameLoadStop, type LoadStop, type MediaCall, type MediaChange, type MediaDisk, type MediaSector, type MediaTapeSpan, type MediaTimeline } from './c64/media-log';
 export { LoadFlow, type MediaMem } from './c64/load-flow';
 export { MAX_SHOTS, MediaShots, packScreen, shotPixel, type MediaShot } from './c64/media-shots';

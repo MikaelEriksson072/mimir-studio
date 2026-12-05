@@ -11,7 +11,9 @@
  * left shows the disk map under it (DiskMap): a click on a sector there shows its read here. The whole run shows; the wheel zooms at the pointer (the right edge goes on with the run while it
  * is there), a drag moves it, a double click shows the whole run again. The pointer says what happened at its time;
  * a click on a LOAD or on memory a load wrote shows that address; a right-click offers stops on the loads there
- * (onMenu). */
+ * (onMenu). With the run's past kept (`t.back`, AsmC64.keepPast) a click anywhere else sets the whole C64 back to that
+ * time (onGo; a drag over the whole run moves it along with the pointer): the line of where it stands goes there, what
+ * was recorded after it stays, dimmed, and a click in it goes forward again. */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { DRIVE_CPU_PARTS, DRIVE_CPU_WORDS, h4, MEDIA_SLICE, mediaSeconds, type DriveCodeSnap, type DriveCpuPart, type MediaCall, type MediaShot, type MediaMem, type MediaSector, type MediaTapeSpan, type MediaTimeline, type SectorOwner } from '@mimir/core';
 import { DiskMap } from './DiskMap';
@@ -121,7 +123,7 @@ type Zoom = { span: number; end: number | null } | null;
 
 /** what is at a time of the timeline, for its stops (core's loadStopChoices): the KERNAL's LOAD or VERIFY then, the
  *  sector the drive read then, the stretch of tape heard then */
-export interface LoadPlace { call?: MediaCall; sector?: MediaSector; tape?: MediaTapeSpan }
+export interface LoadPlace { call?: MediaCall; sector?: MediaSector; tape?: MediaTapeSpan; /** the time itself, in the C64's cycles since the run started (within what is recorded) */ time?: number }
 
 /** each picture of the screen as a canvas of its size, a pixel a C64 pixel (pictures the same share theirs) */
 const shotCanvases = new WeakMap<Uint8Array, HTMLCanvasElement>();
@@ -158,10 +160,13 @@ function ShotPicture({ shot }: { shot: MediaShot }) {
   return <canvas ref={cv} className="c64s-shot" width={shot.width} height={shot.height} role="img" aria-label={`The screen at ${secondsText(shot.at, 2)}`} />;
 }
 
-export function LoadTimeline({ t, onAddr = null, onMenu = null }: {
+export function LoadTimeline({ t, onAddr = null, onMenu = null, onGo = null }: {
   t: MediaTimeline; onAddr?: ((a: number) => void) | null;
   /** a right-click: at the screen's `x`, `y`, what is there (nothing found: an empty place) */
   onMenu?: ((x: number, y: number, at: LoadPlace) => void) | null;
+  /** the whole C64 set back (or forward again) to a time, in its cycles since the run started (a click where there is
+   *  nothing else to click, with the run's past kept: `t.back`) */
+  onGo?: ((cycles: number) => void) | null;
 }) {
   const [box, setBox] = useState<HTMLDivElement | null>(null);
   const { w, dpr } = useWidth(box);
@@ -179,6 +184,20 @@ export function LoadTimeline({ t, onAddr = null, onMenu = null }: {
     try { localStorage.setItem('kr.diskMap', on ? '1' : '0'); } catch { /* (no storage) */ }
   };
   const drag = useRef<{ x: number; end: number; moved: boolean } | null>(null);
+  // where the machine stands (set back in time: before the end of what is recorded), and whether it can be set back
+  const nowAt = t.at ?? t.now, canGo = !!onGo && t.back != null;
+  /** a click that goes to a time waits for the double click's time while the timeline is zoomed (a double click
+   *  shows the whole run again, and is no going back); a drag over the whole run goes there once an animation frame */
+  const goTimer = useRef<number | null>(null), goFrame = useRef<{ id: number; to: number } | null>(null);
+  useEffect(() => () => { if (goTimer.current != null) window.clearTimeout(goTimer.current); if (goFrame.current) cancelAnimationFrame(goFrame.current.id); }, []);
+  const goRef = useRef(onGo); goRef.current = onGo;
+  const goTo = (cycles: number) => goRef.current?.(Math.max(t.back ?? 0, Math.min(t.now, Math.round(cycles))));
+  const goSoon = (cycles: number) => {
+    if (goFrame.current) { goFrame.current.to = cycles; return; }
+    const f = { id: 0, to: cycles };
+    f.id = requestAnimationFrame(() => { goFrame.current = null; goTo(f.to); });
+    goFrame.current = f;
+  };
   const hasCalls = t.calls.length > 0, hasMems = t.mems.length > 0, hasShots = t.shots.length > 0;
   /** the pointer's height in the timeline (which lane a click is in) */
   const pointerY = useRef(0);
@@ -374,8 +393,16 @@ export function LoadTimeline({ t, onAddr = null, onMenu = null }: {
       const label = step < 1 ? `${s.toFixed(step < 0.1 ? 2 : 1)}s` : s >= 60 ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}` : `${Math.round(s)}s`;
       if (x + 22 < w) { g.fillStyle = COL.text; g.fillText(label, x + 2, lanesH + 2); }
     }
+    // what cannot be gone back to (the past kept starts later), and set back in time: what is recorded after where
+    // the machine stands, dimmed
+    if (t.back != null && t.back > from) { g.fillStyle = 'rgba(13, 12, 18, 0.5)'; g.fillRect(LEFT, 0, Math.min(w, xOf(t.back)) - LEFT, lanesH); }
+    if (t.at != null && t.at < end) { const x = Math.max(LEFT, xOf(t.at)); g.fillStyle = 'rgba(13, 12, 18, 0.55)'; g.fillRect(x, 0, Math.min(w, xOf(t.now)) - x, lanesH); }
     // now: where the run is
-    if (t.now >= from && t.now <= end) { g.fillStyle = '#ffffff'; g.fillRect(Math.min(w - 1, Math.round(xOf(t.now))), 0, 1, lanesH); }
+    if (nowAt >= from && nowAt <= end) {
+      const x = Math.min(w - 1, Math.round(xOf(nowAt)));
+      g.fillStyle = t.at != null ? '#ffd666' : '#ffffff'; g.fillRect(x, 0, 1, lanesH);
+      if (t.at != null) { g.beginPath(); g.moveTo(x - 4, 0); g.lineTo(x + 5, 0); g.lineTo(x + 0.5, 5); g.closePath(); g.fill(); }
+    }
     // the pointer's time
     if (hover != null) { g.fillStyle = 'rgba(255, 255, 255, 0.55)'; g.fillRect(Math.round(hover), 0, 1, lanesH); }
   }); // (drawn after each render: the log grows as the run goes on)
@@ -427,6 +454,8 @@ export function LoadTimeline({ t, onAddr = null, onMenu = null }: {
     return t.driveCode.find(s => s.at <= at + near && s.to >= at - near) ?? null;
   };
   const label = summary(t);
+  // a click there goes to that time: within what is recorded, no earlier than the past kept, and on nothing else to click
+  const goesAt = (y: number): number | null => (canGo && at != null && at <= t.now + (2 * span) / plotW && at >= t.back! - (2 * span) / plotW && clickAt(y) == null && !codeAt(y) ? Math.max(t.back!, Math.min(t.now, at)) : null);
   // the sector read where the pointer is, outlined in the disk map
   const atSector = at != null && tag && mapOn ? placeAt(t, at, span / plotW).sector ?? null : null;
   // a sector picked in the disk map: its read shown, the timeline moved to it when it is out of sight
@@ -441,14 +470,26 @@ export function LoadTimeline({ t, onAddr = null, onMenu = null }: {
   return (
     <>
     <div className={cx('c64s-loads', ((onAddr && clickAt(pointerY.current) != null) || codeAt(pointerY.current)) && 'on-call', drag.current?.moved && 'dragging')} ref={setBox} role="group" aria-label={label} style={{ height }}
-      title="The disk drive's and the datasette's work since the run started: KERNAL, its LOAD, SAVE and OPEN calls; Disk 8, the motor (blue), the LED (red), the track the head is on (yellow), the sectors read in their file's colour, the bytes read (green) and the bus's talk (cyan); Tape, the motor, the pulses heard, the stretches of tape in their file's colour, where the tape stands; Memory, where the bytes the drive or the tape brought were stored, in the file's colour; Screen, the C64's screen each second, the pointer showing it as it was then. The wheel zooms, a drag moves, a double click shows the whole run; a click on a LOAD or on Memory shows that address; a right-click stops the run on a load"
-      onPointerDown={e => { if (e.button !== 0) return; drag.current = { x: e.clientX, end, moved: false }; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); }}
+      title={`${canGo ? 'A click sets the whole C64 back to that time (its CPU, memory, screen, drive, tape); what was recorded after it stays, dimmed, and a click there goes forward again, until a key or something else is done to the C64 (Rewind in the right-click menu turns it off). ' : 'Going back in time is off (Rewind in the right-click menu). '}The disk drive's and the datasette's work since the run started: KERNAL, its LOAD, SAVE and OPEN calls; Disk 8, the motor (blue), the LED (red), the track the head is on (yellow), the sectors read in their file's colour, the bytes read (green) and the bus's talk (cyan); Tape, the motor, the pulses heard, the stretches of tape in their file's colour, where the tape stands; Memory, where the bytes the drive or the tape brought were stored, in the file's colour; Screen, the C64's screen each second, the pointer showing it as it was then. The wheel zooms, a drag moves, a double click shows the whole run; a click on a LOAD or on Memory shows that address; a right-click stops the run on a load`}
+      onPointerDown={e => {
+        if (e.button !== 0) return;
+        drag.current = { x: e.clientX, end, moved: false };
+        (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+        // (where the button went down is where the click is: a move just before it may not be drawn yet)
+        const r = e.currentTarget.getBoundingClientRect(), x = e.clientX - r.left;
+        pointerY.current = e.clientY - r.top;
+        setHover(x >= LEFT ? x : null);
+      }}
       onPointerMove={e => {
         const r = e.currentTarget.getBoundingClientRect(), x = e.clientX - r.left, d = drag.current;
         if (d && (d.moved || Math.abs(e.clientX - d.x) > 3) && zoom) {
           d.moved = true;
           const e2 = Math.max(span, Math.min(Math.max(t.now, span), d.end - ((e.clientX - d.x) / plotW) * span));
           setZoom({ span, end: e2 >= t.now ? null : e2 });
+        } else if (d && (d.moved || Math.abs(e.clientX - d.x) > 3) && canGo && x >= LEFT) {
+          // (the whole run shown: the drag takes the C64 along, back and forward in what is recorded)
+          d.moved = true;
+          goSoon(tOf(x));
         }
         pointerY.current = e.clientY - r.top;
         setHover(x >= LEFT ? x : null);
@@ -460,7 +501,12 @@ export function LoadTimeline({ t, onAddr = null, onMenu = null }: {
         const code = codeAt(pointerY.current);
         if (code) { setCodeOpen(code); return; }
         const a = clickAt(pointerY.current);
-        if (a != null && onAddr) onAddr(a);
+        if (a != null && onAddr) { onAddr(a); return; }
+        const to = goesAt(pointerY.current);
+        if (to == null) return;
+        if (!zoom) { goTo(to); return; }
+        if (goTimer.current != null) window.clearTimeout(goTimer.current);
+        goTimer.current = window.setTimeout(() => { goTimer.current = null; goTo(to); }, 260);
       }}
       onPointerCancel={() => { drag.current = null; }}
       onPointerLeave={() => setHover(null)}
@@ -468,9 +514,10 @@ export function LoadTimeline({ t, onAddr = null, onMenu = null }: {
         if (!onMenu) return;
         e.preventDefault();
         const r = e.currentTarget.getBoundingClientRect(), x = e.clientX - r.left;
-        onMenu(e.clientX, e.clientY, x >= LEFT ? placeAt(t, tOf(x), span / plotW) : {});
+        const time = tOf(x);
+        onMenu(e.clientX, e.clientY, x >= LEFT ? { ...placeAt(t, time, span / plotW), ...(time >= 0 && time <= t.now ? { time: Math.round(time) } : {}) } : {});
       }}
-      onDoubleClick={() => setZoom(null)}>
+      onDoubleClick={() => { if (goTimer.current != null) { window.clearTimeout(goTimer.current); goTimer.current = null; } setZoom(null); }}>
       <canvas ref={cv} aria-hidden="true" style={{ width: w || '100%', height }} />
       {focus && fx1 > fx0 && <div className="c64s-focus" role="note" aria-label={`Track ${focus.track}, sector ${focus.sector}, read at ${secondsText(focus.at)}`} style={{ left: fx0, width: fx1 - fx0, height: height - AXIS_H }} />}
       {t.drive && <button className={cx('c64s-map-btn', mapOn && 'on')} aria-pressed={mapOn} aria-label="Disk map" title="The disk map: the disk in drive 8 as a grid of its tracks and sectors, which the drive read and in which order"
@@ -478,6 +525,7 @@ export function LoadTimeline({ t, onAddr = null, onMenu = null }: {
       {tag && hover != null && <div ref={tagRef} className="c64s-loads-tag" role="group" aria-label={`At ${tag.join(' · ')}`}>
         {shot && <ShotPicture shot={shot} />}
         {tag.map((p, i) => <div key={i}>{p}</div>)}
+        {goesAt(pointerY.current) != null && <div className="c64s-loads-go">Click: the C64 {at! > nowAt ? 'on' : 'back'} to this time</div>}
       </div>}
     </div>
     {mapOn && t.drive && <DiskMap t={t} w={w} dpr={dpr} at={atSector} focus={focus} onPick={pickRead} />}
@@ -509,6 +557,7 @@ export function placeAt(t: MediaTimeline, at: number, near: number): LoadPlace {
 /** what the timeline holds, in words (its label) */
 function summary(t: MediaTimeline): string {
   const parts = [`Disk and tape timeline: ${secondsText(t.now, 1)}`];
+  if (t.at != null) parts.push(`the C64 set back to ${secondsText(t.at)}`);
   if (t.drive) parts.push(`drive 8: ${t.sectors.length} sector${t.sectors.length === 1 ? '' : 's'} read`);
   if (t.tape) { const heard = t.tapeSpans.filter(s => s.file).length; parts.push(`tape: ${heard} stretch${heard === 1 ? '' : 'es'} of its files heard`); }
   const loads = t.calls.filter(c => c.kind !== 'open').length;

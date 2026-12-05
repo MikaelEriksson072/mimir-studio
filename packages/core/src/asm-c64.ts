@@ -26,7 +26,9 @@ import { h2, h4 } from './util/hex';
 import { RasterLog, rasterSummary, type RasterSource, type RasterSummary } from './asm-raster';
 import { VicLineLog, type VicLineUse } from './c64/vic-lines';
 import { Profile, type ProfileWhere } from './asm-profile';
-import { MediaLog } from './c64/media-log';
+import { MediaLog, type MediaTimeline } from './c64/media-log';
+import { C64Past, type PastInput } from './c64/time-travel';
+import { settle } from './memento';
 import type { RunTrace } from './run-trace';
 
 /** the PAL C64's clock (cycles a second), its raster lines and cycles a line */
@@ -243,6 +245,17 @@ export class AsmC64 {
   /** what the drive and the datasette did since the program started, and the KERNAL's loads (the timeline under the
    *  screen); null until the program starts */
   media: MediaLog | null = null;
+  /** the run's past kept, so that the machine can be set back in time (keepPast; null: it is not kept) */
+  past: C64Past | null = null;
+  /** told of each thing done again to a machine set back in time as it runs on (C64Past.due): a debugger's own, as the
+   *  disk or the tape it shows mounted, follows */
+  onRedo: ((i: PastInput) => void) | null = null;
+  /** told when a machine set back in time has something else done to it than was done then (a key, a byte set): what
+   *  was recorded after where it stands is let go, the run is a new one from there (C64Past.note) */
+  onNewRun: (() => void) | null = null;
+  /** what the machine has that is not its own (the program's check, the ROMs, the disk and tape images it was given):
+   *  left as it is when the machine is set back */
+  private readonly foreign = new WeakSet<object>();
 
   constructor(c: AsmC64Program, o: AsmC64Options) {
     if (!c.ok || c.entry == null) throw new Error('The program does not assemble in Mimir, so it cannot run in the C64.');
@@ -275,6 +288,7 @@ export class AsmC64 {
     this.diskIn = o.disk ?? diskLoad?.disk ?? null;
     this.tapeIn = tapeLoad?.tap ?? o.tape?.tap ?? null;
     this.written = c.asm.written;
+    for (const x of [c.check, c.asm.written, o.roms.basic, o.roms.kernal, o.roms.chargen, o.roms.drive, o.cart?.bases, this.ramOwn, this.diskIn, inDrive, this.tapeIn]) if (x) this.foreign.add(x);
     // the VIC that draws the picture, from where the beam is now with the registers as they are: before each write to
     // memory it does its own of that cycle, and it takes each write to its registers in the cycle it is made in
     this.frameAt = m.cycles - (m.vic.line * LINE_CYCLES + m.vic.lineCycle);
@@ -389,7 +403,7 @@ export class AsmC64 {
       let limit = LOAD_SPARE, d: Datasette | null = null, keys: number[], line = 'LOAD';
       if (tapeLoad) {
         const pulses = tapPulses(tapeLoad.tap);
-        d = new Datasette(pulses);
+        d = new Datasette(settle(pulses));
         for (let i = Math.max(0, tapeLoad.at); i < Math.min(tapeLoad.to, pulses.length); i++) limit += pulses[i];
         d.seek(tapeLoad.at);
         m.tape = d;
@@ -484,7 +498,7 @@ export class AsmC64 {
   private putTape(o: AsmC64Options): void {
     // (a file the KERNAL loaded from the tape: the tape is in already, where the load left it)
     if (!o.tape || (o.load && 'tap' in o.load)) return;
-    const m = this.m, d = new Datasette(tapPulses(o.tape.tap));
+    const m = this.m, d = new Datasette(settle(tapPulses(o.tape.tap)));
     d.seek(o.tape.at ?? 0);
     m.tape = d;
     d.motor = (m.ddr & m.port & 0x20) === 0;
@@ -504,11 +518,17 @@ export class AsmC64 {
    */
   changeDisk(image: Uint8Array | null): boolean {
     if (image === this.diskIn) return true;
+    if (!this.m.drive && image && !this.driveRom) return false;
+    this.putDisk(image);
+    this.past?.note({ kind: 'disk', image });
+    return true;
+  }
+  private putDisk(image: Uint8Array | null): void {
     const m = this.m;
+    if (image) this.foreign.add(image);
     if (!m.drive) {
       if (image) {
-        if (!this.driveRom) return false;
-        const d = driveWith(this.driveRom, image);
+        const d = driveWith(this.driveRom!, image);
         m.attachDrive(d);
         this.media?.diskIs(d.disk, image);
       }
@@ -521,7 +541,6 @@ export class AsmC64 {
     }
     this.diskIn = image;
     this.media?.change('disk', image, m.cycles);
-    return true;
   }
 
   /**
@@ -532,17 +551,23 @@ export class AsmC64 {
    */
   changeTape(tap: Uint8Array | null, at = 0): number | null {
     const m = this.m, was = m.tape ? m.tape.pos : this.tapeDue ? this.tapeDue.d.pos : null;
+    this.putTapeIn(tap, at);
+    this.past?.note({ kind: 'tape', tap, at });
+    return was;
+  }
+  private putTapeIn(tap: Uint8Array | null, at: number): void {
+    const m = this.m;
+    if (tap) this.foreign.add(tap);
     m.tape = null;
     this.tapeDue = null;
     this.tapeIn = tap;
     if (tap) {
-      const d = new Datasette(tapPulses(tap));
+      const d = new Datasette(settle(tapPulses(tap)));
       d.seek(at);
       this.tapeDue = { d, at: m.cycles + TAPE_CHANGE };
       this.media?.tapeIs(d, tap);
     }
     this.media?.change('tape', tap, m.cycles);
-    return was;
   }
 
   /** the tape going in (changeTape) is in once its time has come: PLAY down, the motor as $01 has it now */
@@ -559,10 +584,80 @@ export class AsmC64 {
   /** The cartridge's freeze button (Sindri's C64.freeze): the CPU takes its NMI after the instruction it is in, and
    *  the cartridge has the machine from there. False when nothing happens (no freezer, frozen already, or the NMI
    *  line held low). */
-  freeze(): boolean { return this.m.freeze(); }
+  freeze(): boolean {
+    if (!this.m.freeze()) return false;
+    this.past?.note({ kind: 'freeze' });
+    return true;
+  }
 
   /** a joystick's switches held: bit 0 up, 1 down, 2 left, 3 right, 4 fire; port 2 is the one most games read */
-  setJoy(port: 1 | 2, bits: number): void { if (port === 1) this.m.input.joy1 = bits & 0x1f; else this.m.input.joy2 = bits & 0x1f; this.m.inputChanged(); }
+  setJoy(port: 1 | 2, bits: number): void {
+    const i = this.m.input;
+    if ((port === 1 ? i.joy1 : i.joy2) === (bits & 0x1f)) return;
+    this.joyIs(port, bits);
+    this.past?.note({ kind: 'joy', port, bits });
+  }
+  private joyIs(port: 1 | 2, bits: number): void { if (port === 1) this.m.input.joy1 = bits & 0x1f; else this.m.input.joy2 = bits & 0x1f; this.m.inputChanged(); }
+
+  /**
+   * The run's past kept from now on (`on`), so that the machine can be set back in time (goTo): the state of the whole
+   * machine at times, and what is done to it between them (C64Past). Off: what was kept is let go, and a machine set
+   * back stays where it is. It costs memory (up to C64Past's budget) and a little time each half second of the C64's.
+   */
+  keepPast(on: boolean): void {
+    if (on === !!this.past) return;
+    if (!on) { this.past = null; return; }
+    this.past = new C64Past(this, o => o === this.past || this.foreign.has(o));
+    this.past.start();
+  }
+
+  /**
+   * The whole machine as it was `cycles` after the program started (the timeline's time): the CPU, memory, the VIC and
+   * its picture, the CIAs, the drive and the disk under its head, the datasette, a cartridge, and the run's logs. No
+   * earlier than the past kept goes back, no later than what is recorded. What was recorded after that time stays (the
+   * timeline shows it, and the run going on from here plays it again) until something else is done to the machine.
+   * Returns the cycles since the program started it stands at; null: the past is not kept.
+   */
+  goTo(cycles: number): number | null {
+    if (!this.past) return null;
+    return this.past.goTo(this.c0 + Math.max(0, cycles)) - this.c0;
+  }
+
+  /** The timeline of loads now (MediaLog.timeline; null: the program has not started). With the past kept: `back`, how
+   *  far back the machine can be set; and set back, the timeline as recorded to its end, with `at` where the machine
+   *  stands in it. */
+  timeline(): MediaTimeline | null {
+    const ml = this.media, p = this.past;
+    if (!ml) return null;
+    if (!p) return ml.timeline(this.m.cycles);
+    const back = Math.max(0, p.from - this.c0), ahead = p.timeline;
+    return ahead ? { ...ahead, at: this.cycles, back } : { ...ml.timeline(this.m.cycles), back };
+  }
+
+  /** Something done to the machine then, done again (C64Past, as a machine set back in time runs on). */
+  redo(i: PastInput): void {
+    switch (i.kind) {
+      case 'keys': this.keysAre(i.keys); break;
+      case 'joy': this.joyIs(i.port, i.bits); break;
+      case 'disk': this.putDisk(i.image); break;
+      case 'tape': this.putTapeIn(i.tap, i.at); break;
+      case 'freeze': this.m.freeze(); break;
+      case 'poke': this.m.write(i.a, i.v); break;
+      case 'reg': this.cpu[i.reg] = i.value; break;
+      case 'mark': this.wmark = this.m.icount; break;
+      case 'profile': this.profile.reset(); break;
+    }
+  }
+
+  /** a register of the CPU given another value by hand (a debugger's; `p`: bit 5 is always set) */
+  setReg(reg: 'a' | 'x' | 'y' | 's' | 'p' | 'pc', value: number): void {
+    const v = reg === 'pc' ? value & 0xffff : reg === 'p' ? (value & 0xff) | 0x20 : value & 0xff;
+    this.cpu[reg] = v;
+    this.past?.note({ kind: 'reg', reg, value: v });
+  }
+
+  /** the profile counts again from where the run is */
+  resetProfile(): void { this.profile.reset(); this.past?.note({ kind: 'profile' }); }
 
   /** what asked for the IRQ the CPU takes now: the VIC's raster compare, a sprite collision or its light pen, CIA 1 */
   private irqSource(): RasterSource {
@@ -616,6 +711,8 @@ export class AsmC64 {
   /** Run one instruction (and an interrupt that is due); false once it has ended (a JAM). */
   step(): boolean {
     if (this.end) return false;
+    // (set back in time: what was done to the machine then, at this instruction, done again)
+    if (this.past?.back) this.past.due();
     const m = this.m, cpu = this.cpu, s0 = cpu.s, x0 = cpu.x, y0 = cpu.y, iWas = cpu.i, c0 = m.cycles;
     // (where the instruction is, as memory is mapped before it runs: it may change the map, or a cartridge's bank)
     const pc = cpu.pc, at = this.cart ? this.here(pc) : pc, where = this.whereAt(pc), k0 = m.map[pc >> 8];
@@ -745,7 +842,8 @@ export class AsmC64 {
     if (line === this.lastLine) return;
     if (this.tapeDue) this.tapeIntoDatasette();
     this.media?.sample(m);
-    if (line < this.lastLine) {
+    const wrapped = line < this.lastLine;
+    if (wrapped) {
       const at = m.cycles - (line * LINE_CYCLES + m.vic.lineCycle);
       const n = this.writes.findIndex(w => w.at >= at), done = n < 0 ? this.writes : this.writes.slice(0, n);
       this.lastWrites = done; this.lastFrameAt = this.frameAt;
@@ -753,6 +851,8 @@ export class AsmC64 {
       this.frameAt = at;
     }
     this.lastLine = line;
+    // (the past kept: the whole machine's state, when it is time for one)
+    if (wrapped) this.past?.frame();
   }
 
   /** The VIC's picture: running, the last frame drawn whole; stopped (`now`), this frame as the VIC drew it as far as
@@ -838,11 +938,11 @@ export class AsmC64 {
    *  own count: the instruction that wrote each byte last. */
   wroteAt(a: Addr): boolean { return this.m.wtime[a & 0xffff] >= this.w0; }
   freshAt(a: Addr): boolean { return this.m.wtime[a & 0xffff] >= this.wmark; }
-  markWrites(): void { this.wmark = this.m.icount; }
+  markWrites(): void { this.wmark = this.m.icount; this.past?.note({ kind: 'mark' }); }
 
   /** a byte written as the CPU writes it now (a debugger's change of memory): into the I/O where it is banked in (a
    *  VIC register changes the picture from the cycle it stands at), else into RAM, under a ROM too */
-  poke(a: Addr, v: number): void { this.m.write(a & 0xffff, v & 0xff); }
+  poke(a: Addr, v: number): void { this.m.write(a & 0xffff, v & 0xff); this.past?.note({ kind: 'poke', a: a & 0xffff, v: v & 0xff }); }
   /** a byte as the CPU sees it now (the ROMs and the I/O where they are banked in) */
   peek(a: Addr): number { return this.m.peek(a & 0xffff); }
   /** the 64 KB as the CPU sees them now: the RAM, with a cartridge's ROM where it is mapped (the bank it shows) */
@@ -880,6 +980,13 @@ export class AsmC64 {
 
   /** the keys held down, by where they are in the keyboard matrix: [column (CIA 1 port A bit), row (port B bit)] */
   setKeys(keys: readonly (readonly [number, number])[]): void {
+    const k = this.m.input.keys, next = new Uint8Array(8);
+    for (const [c, r] of keys) next[c & 7] |= 1 << (r & 7);
+    if (next.every((v, i) => v === k[i])) return;
+    this.keysAre(keys);
+    this.past?.note({ kind: 'keys', keys: keys.map(([c, r]) => [c, r] as const) });
+  }
+  private keysAre(keys: readonly (readonly [number, number])[]): void {
     const k = this.m.input.keys;
     k.fill(0);
     for (const [c, r] of keys) k[c & 7] |= 1 << (r & 7);

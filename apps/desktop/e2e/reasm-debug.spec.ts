@@ -1498,6 +1498,157 @@ test("a fast loader in the whole C64: the drive's CPU in its own code on the tim
   await expect(bar).toBeHidden();
 });
 
+test('the whole C64 set back in time: a click in the timeline puts the machine back there, what was recorded after it stays to go on to, a key makes it a new run, and Rewind turns it off', async ({ app, page }) => {
+  // fixtures/d64/fast-load.d64 again: BOOT's fast loader puts FAST's 1000 bytes at $4000, a few seconds into the run
+  const vice = 'C:\\C64\\VICE';
+  const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };
+  test.skip(!process.env.C64_ROMS && !found(), 'needs VICE\'s ROMs');
+  const bar = page.getByRole('group', { name: 'Debugging' });
+  const screen = page.getByRole('region', { name: 'C64 screen' });
+  await waitForListing(page);
+  await openSection(page, 'Files');
+  await stubDialogs(app, { open: [join(repoDir, 'fixtures/d64/fast-load.d64')] });
+  await fromFileMenu(page, 'Mount disk images (D64, G64)…');
+  await expect(toast(page, /^Mounted fast-load\.d64/)).toBeVisible();
+  await openSection(page, 'Disk');
+  await page.getByRole('list', { name: 'Files on fast-load.d64' }).getByRole('listitem').filter({ hasText: 'BOOT' }).click();
+  await expect(toast(page, /^Loaded BOOT\.prg at \$0801/)).toBeVisible();
+  await waitForListing(page);
+  await expect(listing(page)).toContainText('SETLFS', { timeout: 30_000 });
+  await runsIn(page, /whole C64/);
+  await page.keyboard.press('Control+F5');
+  await expect(bar).toContainText('the whole C64: RUN typed at READY, the disk in drive 8', { timeout: 30_000 });
+  await page.getByRole('button', { name: /^Continue/ }).click();
+  const screenTab = page.getByRole('tablist', { name: 'Beside the listing' }).getByRole('tab', { name: 'C64 screen' });
+  const toScreen = async () => { await page.getByRole('tab', { name: 'Listing' }).click(); if (await screenTab.isVisible()) await screenTab.click(); };
+  if (await screenTab.isVisible()) await screenTab.click();
+  const loads = screen.getByRole('group', { name: /^Disk and tape timeline/ });
+  await expect(loads).toHaveAttribute('aria-label', /1000 bytes of memory written with what they brought$/, { timeout: 60_000 });
+  await page.getByRole('button', { name: 'Pause' }).click();
+  await expect(page.getByRole('button', { name: /^Continue/ })).toBeVisible();
+  if (await screenTab.isVisible()) await screenTab.click();
+  // Rewind is on as it comes: in the timeline's right-click menu (and a switch in the screen's head where it is wide enough)
+  const rewind = page.getByRole('menuitemcheckbox', { name: 'Going back in time (Rewind)' });
+  const tag = screen.getByRole('group', { name: /^At \d/ });
+  /** the run's time in the timeline's label, the time the C64 is set back to (null: it is not), and the timeline's box */
+  const times = async () => {
+    const label = (await loads.getAttribute('aria-label'))!, back = /the C64 set back to (\d+\.\d+) s/.exec(label);
+    return { end: Number(/^Disk and tape timeline: (\d+\.\d+) s/.exec(label)![1]), back: back ? Number(back[1]) : null };
+  };
+  /** where a time is across the timeline (the whole run shows, five seconds at the least), in the Disk 8 lane */
+  const placeOf = async (seconds: number) => {
+    const box = (await loads.boundingBox())!, { end } = await times();
+    return { x: box.x + 42 + (seconds / Math.max(end, 5)) * (box.width - 42), y: box.y + 13 + 8 };
+  };
+  /** FAST's first bytes at $4000 in the machine's memory (the Memory tab, which shows the run's while it is debugged) */
+  const fastIn = async () => {
+    await page.getByRole('tab', { name: 'Memory' }).click();
+    // (the tab opens where the run stands: the monitor's command shows $4000)
+    await page.getByLabel('Monitor command').fill('m 4000');
+    await page.getByLabel('Monitor command').press('Enter');
+    const row = page.getByLabel('Memory dump').locator('.mon-row', { has: page.locator('.mon-adr', { hasText: /C:4000/ }) }).first();
+    await expect(row).toBeVisible();
+    const text = (await row.textContent()) ?? '';
+    await toScreen();
+    return /03 0a 11 18/i.test(text);
+  };
+  const end = (await times()).end;
+  expect(end).toBeGreaterThan(1.5);
+  // (the Memory lane's click shows $4000 in Memory: the file is there)
+  const box = (await loads.boundingBox())!;
+  let x = box.x + box.width - 4;
+  const memY = box.y + 13 + 34 + 12 + 6;
+  for (; x > box.x + 42; x -= 3) {
+    await page.mouse.move(x, memY);
+    if (/Memory: \$4000–\$43e7/.test((await tag.textContent({ timeout: 500 }).catch(() => '')) ?? '')) break;
+  }
+  expect(x).toBeGreaterThan(box.x + 42);
+  // (on Memory a click shows the address, as before: no going back is offered there)
+  await expect(tag).not.toContainText('Click: the C64');
+  await page.mouse.click(x, memY);
+  await expect(page.getByRole('tab', { name: 'Memory' })).toHaveAttribute('aria-selected', 'true');
+  await toScreen();
+  expect(await fastIn()).toBe(true);
+
+  await test.step('a click sets the C64 back to that time: before the file was loaded, memory has none of it', async () => {
+    const at = await placeOf(0.5);
+    await page.mouse.move(at.x, at.y);
+    await expect(tag).toContainText('Click: the C64 back to this time');
+    await page.mouse.click(at.x, at.y);
+    await expect(loads).toHaveAttribute('aria-label', /; the C64 set back to 0\.[45]\d s; /);
+    // (what was recorded stays: the timeline goes on to where the run had got to)
+    expect((await times()).end).toBe(end);
+    await expect(page.getByRole('button', { name: /^Continue/ })).toBeVisible();
+    await shot(page, 'reasm-back-in-time');
+    expect(await fastIn()).toBe(false);
+  });
+
+  await test.step('a click further on goes forward in what is recorded, and Continue plays the rest again', async () => {
+    const at = await placeOf(end - 0.1);
+    await page.mouse.move(at.x, at.y);
+    await expect(tag).toContainText('Click: the C64 on to this time');
+    await page.mouse.click(at.x, at.y);
+    await expect.poll(async () => (await times()).back).toBeGreaterThan(end - 0.3);
+    expect(await fastIn()).toBe(true);
+    // back again, and on with Continue: at the end of what is recorded the run is the one going on
+    const early = await placeOf(0.5);
+    await page.mouse.click(early.x, early.y);
+    await expect(loads).toHaveAttribute('aria-label', /; the C64 set back to 0\.[45]\d s; /);
+    await page.getByRole('button', { name: /^Continue/ }).click();
+    if (await screenTab.isVisible()) await screenTab.click();
+    await expect.poll(async () => { const t = await times(); return t.back == null && t.end > end; }, { timeout: 60_000 }).toBe(true);
+    await page.getByRole('button', { name: 'Pause' }).click();
+    await expect(page.getByRole('button', { name: /^Continue/ })).toBeVisible();
+    if (await screenTab.isVisible()) await screenTab.click();
+    expect(await fastIn()).toBe(true);
+  });
+
+  await test.step('the right-click menu has the time too', async () => {
+    const at = await placeOf(1);
+    await page.mouse.click(at.x, at.y, { button: 'right' });
+    await page.getByRole('menuitem', { name: /^Set the C64 back to (0\.9|1\.0)\d s$/ }).click();
+    await expect(loads).toHaveAttribute('aria-label', /; the C64 set back to (0\.9|1\.0)\d s; /);
+  });
+
+  await test.step('a key pressed on the C64 while it is set back: what was recorded after it is let go, the run is a new one', async () => {
+    await screen.getByLabel('The C64: keys typed here go to its keyboard').focus();
+    await page.keyboard.down('KeyA');
+    await page.keyboard.up('KeyA');
+    await expect.poll(async () => { const t = await times(); return t.back == null && t.end < 1.2; }).toBe(true);
+    await expect(loads).not.toHaveAttribute('aria-label', /set back/);
+    // (further back still goes)
+    const at = await placeOf(0.3);
+    await page.mouse.click(at.x, at.y);
+    await expect(loads).toHaveAttribute('aria-label', /; the C64 set back to 0\.[23]\d s/);
+  });
+
+  await test.step('Rewind off: the past is let go, a click goes nowhere; on again, from where the run is', async () => {
+    const menuAt = await placeOf(0.1);
+    await page.mouse.click(menuAt.x, menuAt.y, { button: 'right' });
+    await expect(rewind).toHaveAttribute('aria-checked', 'true');
+    await rewind.click();
+    await expect(loads).not.toHaveAttribute('aria-label', /set back/);
+    const was = (await times()).end;
+    const at = await placeOf(0.1);
+    await page.mouse.move(at.x, at.y);
+    await expect(tag).toBeVisible();
+    await expect(tag).not.toContainText('Click: the C64');
+    await page.mouse.click(at.x, at.y);
+    expect(await times()).toEqual({ end: was, back: null });
+    await page.mouse.click(at.x, at.y, { button: 'right' });
+    // (with it off the menu has no time to go to)
+    await expect(page.getByRole('menuitem', { name: /^Set the C64/ })).toHaveCount(0);
+    await expect(rewind).toHaveAttribute('aria-checked', 'false');
+    await rewind.click();
+    await page.mouse.move(at.x + 1, at.y);
+    // (before the time it was turned on at there is nothing to go back to)
+    await page.mouse.click(at.x, at.y);
+    expect(await times()).toEqual({ end: was, back: null });
+  });
+  await bar.getByRole('button', { name: 'Stop' }).click();
+  await expect(bar).toBeHidden();
+});
+
 test('a JavaScript script and the re-assembler\'s debugger: its breakpoints, stops and watches set and Debug started when the run has ended, the debugger read as it stands and told what to do, and a whole C64 of the script\'s own', async ({ app, page, workDir }) => {
   const file = join(workDir, 'count.prg');
   writeFileSync(file, Uint8Array.from(PRG));

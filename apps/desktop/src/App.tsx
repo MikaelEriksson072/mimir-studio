@@ -2347,7 +2347,10 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     },
     // the disks and the tapes there, for the buttons beside the C64's screen
     media: { disks: disks.map(d => d.name), diskAt: disk ? disks.findIndex(d => d.bytes === disk.bytes) : -1, onDisk: i => putDisk(i), onNextDisk: () => nextDisk(1),
-      tapes: tapes.map(t => t.name), tapeAt: tape ? tapes.findIndex(t => t.bytes === tape.bytes) : -1, onTape: i => putTape(i), onNextTape: () => nextTape(1) },
+      tapes: tapes.map(t => t.name), tapeAt: tape ? tapes.findIndex(t => t.bytes === tape.bytes) : -1, onTape: i => putTape(i), onNextTape: () => nextTape(1),
+      // (the whole C64 set back in time: the disk and the tape it had then go in here too)
+      onDiskIs: bytes => putDisk(mediaNow.current.disks.findIndex(d => d.bytes === bytes), ', as the C64 set back in time has it'),
+      onTapeIs: bytes => putTape(mediaNow.current.tapes.findIndex(t => t.bytes === bytes), ', as the C64 set back in time has it') },
     // the memory the run wrote, as a file: with the files the project has, or a project of its own that starts where
     // the run jumped to (the debugger stops: the program in the window is another)
     onTakeMemory: (m, add) => {

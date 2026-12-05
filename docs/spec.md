@@ -5347,6 +5347,40 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     kopia av en disk som stationen redan haft räknas som samma disk. Debuggern namnger nu disken en körning startar med
     efter disken den faktiskt får (`diskForRun` ger namnet med): förut fick programmets egen disk, när Debug bytte
     tillbaka till den, namnet på disken som satt i Utforskarens station.
+  - **Tillbaka i tiden** (2026-12-05, användarens önskan: ett klick i tidslinjen sätter hela C64:an tillbaka till den
+    tiden, laddaren också, och det ska gå att slå av på en långsam dator): ett klick i tidslinjen, var som helst där
+    det inte finns något annat att klicka på (en LOAD, *Memory*, stationens egen kod), sätter maskinen som den var
+    då: CPU:n, minnet, VIC:en och bilden, CIA:erna, 1541:an med sin egen CPU, sitt RAM, sitt huvud och disken under
+    det (en snabbladdare mitt i en byte), bandspelaren där bandet stod, en cartridge, och debuggerns egna loggar
+    (spåret, profilen, rastertiden, tidslinjen). Det som spelades in efter den tiden står kvar, nedtonat, med en gul
+    linje där maskinen står (*the C64 set back to 0.50 s* i tidslinjens namn): ett klick längre fram går framåt igen,
+    ett drag (när hela körningen visas) tar C64:an med sig, och *Continue* spelar resten på nytt, med tangenterna som
+    trycktes då. Rutan vid pekaren säger *Click: the C64 back to this time* (eller *on*), högerklicksmenyn har *Set
+    the C64 back to 1.00 s*. I en inzoomad tidslinje väntar klicket 260 ms på ett dubbelklick (som visar hela
+    körningen). Görs något annat med maskinen än då (en tangent, joysticken, en disk eller ett band, frysknappen, en
+    byte eller ett register satt för hand) släpps det som spelades in efter och körningen är en ny därifrån
+    (`AsmC64.onNewRun`, så att tidslinjen slutar där på en gång); debuggerns egna märken (`markWrites`, profilen
+    nollställd) ändrar inget programmet ser och lämnar inspelningen. Hur: core:s `memento.ts` (`keep`, `putBack`)
+    går igenom allt maskinen håller (objekt, listor, Map, Set, typade fält) och sparar vad vart och ett håller, och
+    skriver tillbaka det i samma objekt, så att allt som har ett av dem (en krok, en vy) fortsätter med det. En
+    sparad bild delar med den förra det som inte ändrats: typade fält i bitar om 4 KB, så den första kostar ungefär
+    6 MB och varje nästa ungefär 0,4 MB. Funktioner, WeakMap och det `settle()` sagt är färdigt (en avslutad
+    sektorläsning, en skärmbild, bandets pulser) gås inte igenom, och inte heller det som inte är maskinens eget
+    (ROM, disk- och bandbilderna, programmets kontroll: `AsmC64.foreign`). `C64Past` (c64/time-travel.ts,
+    `AsmC64.keepPast`, `goTo`, `past`) sparar en bild varje halv sekund av C64:ans tid, vid en bildrutas slut, och
+    loggar allt som görs med maskinen utifrån med instruktionsräknaren (`PastInput`). `goTo` lägger tillbaka närmaste
+    bild före tiden och kör därifrån fram till den, med loggens saker gjorda igen vid samma instruktion (`redo`,
+    `onRedo` så att Utforskarens disk och band följer med); maskinen är deterministisk, så det är körningen som den
+    var (testat: hela objektgrafen lika med en körning rakt dit). Ett hopp tar ungefär 35 ms. Bilderna har en budget
+    (`PAST_BUDGET`, 128 MB): över den släpps varannan och de ligger dubbelt så glest, och vid åtta sekunder isär
+    släpps de äldsta, så att man kan gå mindre långt tillbaka (tidslinjen är nedtonad före det och ett klick där
+    gör inget; menyns tid, om bilden hunnit släppas, går till den äldsta och säger det). *Rewind* slår av och på det: *Going back in time (Rewind)* i tidslinjens
+    högerklicksmeny, och en brytare *Rewind* bredvid *Loads* i skärmens huvud när det är bredare än 430 punkter
+    (i den smala sidopanelen fick den inte plats på huvudets två rader); sparat som `back` med skärmens
+    inställningar, på från början. Av: inget sparas och ett klick gör inget; på igen: från där körningen står.
+    Det förflutna sparas bara med *Loads* på. Inte gjort: bara re-assemblerns debugger (Assemblerns har ingen
+    tidslinje); det debuggern håller utanför maskinen (brytpunkter, projektets ändringar) sätts inte tillbaka; inget
+    steg bakåt en instruktion i taget.
   - **Hastigheten** (2026-12-03, användarens önskan: långsammare än en C64, C64:ans sanna hastighet och turbo): valet
     *CPU speed* i skärmens huvud (en hastighetsmätare och orden *CPU speed* före procenten, sedan 2026-12-05: förut
     stod bara *100%* där och man såg inte vad det gällde; orden står kvar i ett smalt huvud, där *CPU 100%* ensamt

@@ -3,6 +3,7 @@
  * AsmC64 draws (VicBeam's, as VICE has them), two pixels a byte; a picture the same as the one before shares its
  * bytes. Past MAX_SHOTS every other one goes and the rest are twice as far apart. */
 import { VIC_SCREEN } from './vicscreen';
+import { settle } from '../memento';
 
 /** a C64 second (PAL cycles) */
 const SECOND = 985_248;
@@ -47,7 +48,8 @@ export class MediaShots {
     const last = this.shots[this.shots.length - 1];
     if (last && at - last.at < this.every) return;
     const nibbles = packScreen(pixels);
-    this.shots.push({ at, width, height, nibbles: last && last.width === width && same(last.nibbles, nibbles) ? last.nibbles : nibbles });
+    // (a picture taken stays as it is: a state kept of the machine does not look into it again, memento.ts)
+    this.shots.push(settle({ at, width, height, nibbles: last && last.width === width && same(last.nibbles, nibbles) ? last.nibbles : settle(nibbles) }));
     if (this.shots.length > MAX_SHOTS) { this.shots = this.shots.filter((_, k) => k % 2 === 0); this.every *= 2; }
   }
 }

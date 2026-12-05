@@ -1939,6 +1939,8 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
    switch alone there says too little), then the title, then the size */
 @container c64s (max-width: 430px) { .c64s-head .c64s-ext:not(.c64s-rast):not(.c64s-wrt):not(.c64s-lds):not(.c64s-spr) .lbl { display: none; } }
 @container c64s (max-width: 300px) { .c64s-head :is(.c64s-rast, .c64s-wrt, .c64s-lds, .c64s-spr) .lbl { display: none; } }
+/* (Rewind: in the head where there is room for it; the timeline's right-click menu has it at every width) */
+@container c64s (max-width: 430px) { .c64s-head .c64s-back { display: none; } }
 @container c64s (max-width: 350px) { .c64s-head .c64s-title { display: none; } }
 @container c64s (max-width: 280px) { .c64s-head .c64s-size { display: none; } }
 /* (a head too narrow for its parts goes on on a second row, from the right: nothing of it is cut off) */
@@ -2057,6 +2059,7 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .dmap-btn:hover { color: var(--fg); }
 .dmap-btn.on { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--line-2)); }
 /* (the screen as it was then, at the top of the words: half the C64's picture) */
+.c64s-loads-tag .c64s-loads-go { color: #ffd666; }
 .c64s-loads-tag .c64s-shot { display: block; width: 192px; height: 136px; margin: 2px 0 3px; border-radius: 2px; }
 .c64s-note { flex: none; margin: 0; padding: 5px 8px; border-top: 1px solid var(--line); color: var(--fg-2); font-size: 11.5px; line-height: 1.45; }
 .c64s-note code { font: 11px var(--font-code); color: var(--fg); }
