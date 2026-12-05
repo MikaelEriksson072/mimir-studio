@@ -163,6 +163,9 @@ export class VicBeam {
    *  fetched are no pixels, so no sprite touches them in the top and bottom border */
   private gBorder = true;
   private gSet = true;
+  /** the byte the VIC read in the first half of the cycle being drawn (VICE's last_read_phi1): what the CPU reads
+   *  where nothing drives the bus in its half (openBus) */
+  private phi1 = 0xff;
 
   /**
    * `mem`: the memory it reads (as it is when it reads); `regs`: its registers ($00-$3f) and bank (at VIC_BANK) now;
@@ -259,6 +262,22 @@ export class VicBeam {
   }
 
   /**
+   * What the CPU reads in cycle `clock` where nothing drives the data bus in its half of the cycle (the expansion
+   * port's I/O at $DE00-$DFFF with no cartridge, the top four bits of colour RAM): the byte the VIC read in the first
+   * half of the same cycle, VICE's vicii_read_phi1. In each cycle the VIC reads one: in cycles 15-54 the graphics' byte
+   * (in idle state $3fff, $39ff with ECM), in a sprite's first cycle its pointer and in its second the middle one of
+   * its three bytes ($3fff with its DMA off), in cycles 10-14 the DRAM's refresh at $3f00 + a counter that goes down
+   * by one each time from $ff at the frame's start (five a line, eight bits), $3fff in cycles 55 and 56. Measured in
+   * VICE 3.10 (x64sc -default) with fixtures/vic-frames/openbus.asm: the read in each cycle of lines in the borders, in
+   * display state in text, ECM and bitmap, with sprites taking the CPU's cycles, and of colour RAM. Tarzan (Martech,
+   * 1986) reads $DE00 and $DF00 twice over and crashes itself where every byte read is the same: a cartridge there.
+   */
+  openBus(clock: number): number {
+    this.touch(clock);
+    return this.phi1;
+  }
+
+  /**
    * The CPU reads a collision register (`reg` $1e: the sprites that touched each other, $1f: those that touched the
    * graphics' foreground) in cycle `clock`: the collisions in the pixels of the cycles before it, since the register
    * was last read. The read clears it once the pixels of its own cycle are drawn, so a collision in those is lost
@@ -345,7 +364,9 @@ export class VicBeam {
         this.g0 = gmode & 0x20 ? this.vr(((r[0x18] & 8) << 10) | (this.vc << 3) | this.rc) : this.vr(((r[0x18] & 0x0e) << 10) | ((ecm ? code & 0x3f : code) << 3) | this.rc);
         this.vc = (this.vc + 1) & 0x3ff; this.vmli = (this.vmli + 1) & 0x3f;
       } else this.g0 = this.vr(ecm ? 0x39ff : 0x3fff);
-    }
+      this.phi1 = this.g0;
+    } else if (s >= 10 && s <= 14) this.phi1 = this.vr(0x3f00 | ((0xff - 5 * L - (s - 10)) & 0xff));
+    else if (s === 55 || s === 56) this.phi1 = this.vr(0x3fff);
     // The vertical border as the graphics have it (VICE's check_hborder, draw_graphics8 and the checks of each cycle,
     // in its order): at the left edge it takes what the bottom line set; the byte fetched is no pixels while it is
     // set; then the top line with DEN clears it at once, in any cycle, the bottom line sets it for the next left edge,
@@ -404,7 +425,7 @@ export class VicBeam {
     }
     const first = FIRST_OF[s];
     if (first >= 0) {
-      const p = this.vr(((r[0x18] & 0xf0) << 6) | 0x3f8 | first);
+      const p = this.phi1 = this.vr(((r[0x18] & 0xf0) << 6) | 0x3f8 | first);
       this.sPtr[first] = p;
       if (this.sDma >> first & 1) {
         const mc = this.sMc[first];
@@ -413,9 +434,11 @@ export class VicBeam {
       }
     } else {
       const n = SECOND_OF[s];
-      if (n >= 0 && this.sDma >> n & 1) {
-        const p = this.sPtr[n], mc = this.sMc[n];
-        this.sData[n] = (this.sData[n] & 0xff0000) | (this.vr((p << 6) | mc) << 8) | this.vr((p << 6) | ((mc + 1) & 63));
+      // (the middle byte in the first half of the cycle: phi1; with its DMA off the VIC reads $3fff there)
+      if (n >= 0 && !(this.sDma >> n & 1)) this.phi1 = this.vr(0x3fff);
+      else if (n >= 0) {
+        const p = this.sPtr[n], mc = this.sMc[n], mid = this.phi1 = this.vr((p << 6) | mc);
+        this.sData[n] = (this.sData[n] & 0xff0000) | (mid << 8) | this.vr((p << 6) | ((mc + 1) & 63));
         this.sMc[n] = (mc + 2) & 63;
         // The sprite waits for the beam to come to its X again once its three bytes are in: it is started once for
         // each fetch. A sprite far to the right (the beam at its X after cycle 57) that the program moves to the left

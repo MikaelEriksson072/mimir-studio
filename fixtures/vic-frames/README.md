@@ -53,6 +53,18 @@ and `sprites.asm`, where the cycles the VIC takes are part of what is tested.
     border, in 38 columns over the column the border covers, in the left border, over the picture's top edge, with the
     screen off, and two sprites on each other above the picture. The idle byte `$3fff` is `$ff`.
 
+- `openbus.asm`: the open bus, which makes no picture either: where nothing drives the data bus (`$de00-$dfff` with no
+  cartridge, the top four bits of colour RAM) the CPU reads the byte the VIC read in the cycle's first half. The
+  program keeps what it reads at `$4000-$41ff` and sets `$4f00` when it is done; `openbus.txt` is that memory as VICE
+  left it (`m 4000 41ff`).
+  - Eight phases of 63 frames: one read a frame, a cycle later each frame, from cycle 45 of the line after the stable
+    raster's to cycle 44 of the next (`$4000` + phase × `$40`).
+  - The phases: a line in the top border (the sprites' pointers, `$3fff`, the refresh at `$3f00` + its counter, the
+    idle graphics byte), the same with ECM (`$39ff`), a line in display state in text (`$dfff`), ECM and bitmap, with
+    sprites 1 and 4 taking the CPU's cycles, colour RAM at `$d9f0`, and the last row's last line with the bottom border.
+  - `$0400-$07ff` and `$2000-$3eff` hold their low byte EOR their page, `$3f00-$3ffe` their low byte, `$3fff` is `$5a`,
+    the sprites' pointers `$c0-$c7`, colour RAM 5.
+
 Made with:
 
 ```
@@ -60,8 +72,8 @@ java -jar KickAss.jar fld.asm -o fld.prg
 x64sc -config vice.ini -default -console -sounddev dummy +confirmonexit -warp -limitcycles 8000000 -autostartprgmode 1 -autostart fld.prg -exitscreenshot fld.png
 ```
 
-`collisions.txt` was made with VICE started the same way with `-remotemonitor` in place of `-limitcycles` and
-`-exitscreenshot`, and `m 4000 47ff` sent to the monitor once the program was done.
+`collisions.txt` and `openbus.txt` were made with VICE started the same way with `-remotemonitor` in place of
+`-limitcycles` and `-exitscreenshot`, and `m 4000 47ff` (`m 4000 41ff`) sent to the monitor once the program was done.
 
 The screenshots are 384 × 272 PNGs. Their row is the raster line − 16 and their column is X + 8, which is Mimir's
 `VIC_SCREEN`. Their colours are VICE's palette, so the test maps them to the C64's 16 colours.

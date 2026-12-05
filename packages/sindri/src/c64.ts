@@ -197,6 +197,38 @@ export class Vic {
     return this.regs[r];
   }
 
+  /**
+   * The byte the VIC reads in the first half of the cycle `at` cycles into the instruction (VICE's last_read_phi1),
+   * `vr` reading its memory (14 bits in its bank): in cycles 10-14 the DRAM's refresh at $3f00 + a counter that goes
+   * down by one each time from $ff at the frame's start (five a line, eight bits), in 55 and 56 $3fff, in a sprite's
+   * first cycle its pointer and in its second the middle one of its three bytes ($3fff with its DMA off), in 15-54
+   * the graphics' byte. This VIC fetches no graphics, so that one is worked out as on a screen of 25 rows: display
+   * state from the frame's first bad line to the end of its last row, VC and RC from the line, the character's code as
+   * the screen has it now (not FLD, a line buffer kept or FLI); else $3fff ($39ff with ECM). Core's VicBeam, which
+   * fetches as the VIC does, has the byte as it was (measured against VICE: fixtures/vic-frames/openbus.asm).
+   */
+  phi1(at: number, vr: (a14: number) => number): number {
+    let line = this.line, c = this.lineCycle + at;
+    while (c >= CYCLES_PER_LINE) { c -= CYCLES_PER_LINE; line = line === LINES - 1 ? 0 : line + 1; }
+    const r = this.regs, screen = (r[0x18] & 0xf0) << 6;
+    if (c >= 10 && c <= 14) return vr(0x3f00 | ((0xff - 5 * line - (c - 10)) & 0xff));
+    if (c >= 15 && c <= 54) {
+      const d011 = r[0x11], ecm = (d011 & 0x40) !== 0, y = d011 & 7;
+      if (!this.den || line < 0x30 + y || line > 0xf7 + y) return vr(ecm ? 0x39ff : 0x3fff);
+      const rows = line - 0x30 - y, rc = rows & 7, vc = 40 * (rows >> 3) + c - 15;
+      if (d011 & 0x20) return vr(((r[0x18] & 8) << 10) | (vc << 3) | rc);
+      const code = vr(screen | vc);
+      return vr(((r[0x18] & 0x0e) << 10) | ((ecm ? code & 0x3f : code) << 3) | rc);
+    }
+    if (c === 55 || c === 56) return vr(0x3fff);
+    // the sprites: 0-2 in cycles 57-62, 3-7 in 0-9 of the line after (with the DMA as the line before ended)
+    const end = c >= 57, n = end ? (c - 57) >> 1 : 3 + (c >> 1);
+    if (!((end ? c - 57 : c) & 1)) return vr(screen | 0x3f8 | n);
+    const on = end || line !== this.line ? this.spr.on : this.spritesBefore;
+    // (MC is MCBASE + 3 from cycle 55 here: the middle byte is MCBASE + 1)
+    return on >> n & 1 ? vr((vr(screen | 0x3f8 | n) << 6) | ((this.spr.mc[n] - 2) & 63)) : vr(0x3fff);
+  }
+
   /** the CPU writes register r, `at` cycles into the instruction */
   write(r: number, v: number, at = 0): void {
     switch (r) {
@@ -855,6 +887,10 @@ export class C64 implements Bus {
    *  value (the collisions since it was last read, which the read clears); null: read as the registers have it (a
    *  collision register reads 0 with no such VIC: Sindri by itself draws no pixels) */
   onVicRead: ((reg: number, at: number) => number | null) | null = null;
+  /** asked for the byte on the bus where nothing drives it in the CPU's half of cycle `at` (openBus): a VIC drawn
+   *  along with the run (Mimir's C64 screen) has the byte it read in the first half of that cycle; null: the one
+   *  this VIC works out (Vic.phi1) */
+  onOpenBus: ((at: number) => number) | null = null;
   /** told of each read of a CIA's register by the CPU (`a` $dc00-$ddff): what a load reads off the serial bus or the
    *  tape, followed to where it is stored (Mimir's log of loads) */
   onCiaRead: ((a: number) => void) | null = null;
@@ -1182,7 +1218,8 @@ export class C64 implements Bus {
       return this.vic.read(r, at);
     }
     if (a < 0xd800) return this.readSid(a & 0x1f, at);
-    if (a < 0xdc00) return this.color[a & 0x3ff] & 0x0f;
+    // (colour RAM has four bits: the bus's other four are the VIC's)
+    if (a < 0xdc00) return (this.color[a & 0x3ff] & 0x0f) | (this.openBus(at) & 0xf0);
     if (a < 0xdd00) { this.onCiaRead?.(a); return this.cia1.read(a & 0x0f, at); }
     if (a < 0xde00) {
       // ($dd00 and $dd02, the serial port and its data direction: the drive catches up first)
@@ -1190,13 +1227,31 @@ export class C64 implements Bus {
       this.onCiaRead?.(a);
       return this.cia2.read(a & 0x0f, at);
     }
-    // the expansion port's I/O: the cartridge's logic (a read can choose a bank)
+    // the expansion port's I/O: the cartridge's logic (a read can choose a bank); with none, nothing answers
     const c = this.cart;
-    if (!c) return 0;
+    if (!c) return this.openBus(at);
     const v = c.readIo(a, this.cycles);
     if (c.changed) this.updateMap();
     return v;
   }
+
+  /**
+   * What the CPU reads `at` cycles into the instruction where nothing drives the data bus in its half of the cycle:
+   * the byte the VIC read in the first half of the same cycle, which the bus still holds (VICE's vicii_read_phi1). So
+   * the expansion port's I/O at $DE00-$DFFF reads with no cartridge in the port, and the top four bits of a colour RAM
+   * read. A program can tell a cartridge by it: Tarzan (Martech, 1986) reads $DE00-$DFFF twice and takes every byte
+   * the same as a cartridge there, and crashes itself. With a VIC drawn along with the run its byte (onOpenBus), else
+   * this VIC's (Vic.phi1).
+   */
+  private openBus(at: number): number {
+    return this.onOpenBus ? this.onOpenBus(this.cycles + at) : this.vic.phi1(at, this.vicByte);
+  }
+
+  /** a byte as the VIC reads it: 14 bits in its bank, the character ROM at $1000-$1fff of banks 0 and 2 */
+  private readonly vicByte = (a14: number): number => {
+    const a = a14 & 0x3fff, bank = this.vicBank;
+    return !(bank & 1) && (a & 0x3000) === 0x1000 ? this.chargen[a & 0x0fff] : this.ram[(bank << 14) | a];
+  };
 
   private writeIo(a: number, v: number): void {
     this.ioWrites++;

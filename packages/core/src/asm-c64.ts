@@ -306,6 +306,9 @@ export class AsmC64 {
       drawer.run(at); drawer.collided(this.touched);
       return reg === 0x19 ? null : drawer.readCollisions(at, reg);
     };
+    // (where nothing drives the bus, $DE00-$DFFF with no cartridge and colour RAM's top four bits, the CPU reads the
+    // byte the VIC fetched in the first half of the cycle: the drawing VIC's, which fetches as the VIC does)
+    m.onOpenBus = at => drawer.openBus(at);
     // (the start's interrupts logged too, then left out: a new log from the program's first instruction)
     this.raster = new RasterLog(m.cycles, m.vic.line, m.vic.lineCycle);
     // the program as LOAD leaves it: the PRG its assembler makes (the gaps between its parts zeros), not over the CPU's

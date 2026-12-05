@@ -1215,3 +1215,66 @@ irq:   pla
     expect(taken(2, 1)).toBe(0);
   });
 });
+
+describe('the open bus', () => {
+  /** `LDA addr` with the CPU starting at `cycle` of `line` (the read in its fourth cycle), with the VIC's registers
+   *  `regs` written before: what it read. Each byte of $0400-$07ff and $2000-$3fff is its low byte EOR its page, as
+   *  fixtures/vic-frames/openbus.asm has it, where VICE 3.10 was measured: the byte the VIC read in the cycle's first
+   *  half (screen $0400, characters $2000) */
+  const read = (addr: number, line: number, cycle: number, regs: Record<number, number> = {}, set?: (m: C64) => void): number => {
+    const m = machine(`
+* = $c000
+       lda $${addr.toString(16)}
+       sta $c200
+       jmp *
+`, 0xc000);
+    for (let a = 0x0400; a < 0x0800; a++) m.ram[a] = (a & 0xff) ^ (a >> 8);
+    for (let a = 0x2000; a < 0x4000; a++) m.ram[a] = (a & 0xff) ^ (a >> 8);
+    m.write(0xd011, 0x1b); m.write(0xd018, 0x18);
+    for (const [r, v] of Object.entries(regs)) m.write(0xd000 + Number(r), v);
+    set?.(m);
+    m.vic.line = line; m.vic.lineCycle = cycle;
+    run(m, 2);
+    return m.ram[0xc200];
+  };
+
+  it('$DE00-$DFFF with no cartridge: the refresh in cycles 10-14 ($3f00 + a counter from $ff, five a line), $3fff in 55 and 56, a sprite\'s pointer, $3fff for one with no DMA', () => {
+    // line $1a: the counter is $ff - 5 * 26 = $7d in cycle 10, $79 in 14
+    expect(read(0xde00, 0x1a, 7)).toBe(0x7d ^ 0x3f);
+    expect(read(0xdf80, 0x1a, 11)).toBe(0x79 ^ 0x3f);
+    // (eight bits: line $86 is $61)
+    expect(read(0xde00, 0x86, 7)).toBe(0x61 ^ 0x3f);
+    expect(read(0xde00, 0x1a, 52)).toBe(0xff ^ 0x3f);
+    // sprite 0's pointer in cycle 57 ($07f8), its middle byte's cycle with no DMA $3fff; sprite 3's pointer in cycle 0
+    // of the next line
+    expect(read(0xde00, 0x1a, 54)).toBe(0xf8 ^ 0x07);
+    expect(read(0xde00, 0x1a, 55)).toBe(0xff ^ 0x3f);
+    expect(read(0xde00, 0x1a, 60)).toBe(0xfb ^ 0x07);
+  });
+
+  it('the graphics\' byte in cycles 15-54: in idle state $3fff ($39ff with ECM), in display state the character set\'s byte of the code at VC and RC, the bitmap\'s', () => {
+    // the top border: idle
+    expect(read(0xde00, 0x1a, 20)).toBe(0xff ^ 0x3f);
+    expect(read(0xde00, 0x1a, 20, { 0x11: 0x5b })).toBe(0xff ^ 0x39);
+    // line $85 with YSCROLL 3: row 10, RC 2; cycle 45: VC 430 ($05ae: code $ab), the character set's byte at $2000 +
+    // $ab * 8 + 2; with ECM the code's low six bits; the bitmap's at $2000 + 430 * 8 + 2 (VICE's first bytes of
+    // phases 2, 3 and 4 in openbus.txt)
+    expect(read(0xde00, 0x85, 42)).toBe(0x7f);
+    expect(read(0xde00, 0x85, 42, { 0x11: 0x5b })).toBe(0x7b);
+    expect(read(0xde00, 0x85, 42, { 0x11: 0x3b })).toBe(0x5f);
+    // a frame with the screen off: idle
+    expect(read(0xde00, 0x85, 42, {}, m => { (m.vic as unknown as { den: boolean }).den = false; })).toBe(0xff ^ 0x3f);
+  });
+
+  it('colour RAM: its four bits under the top four of the VIC\'s byte', () => {
+    expect(read(0xd9f0, 0x1a, 7, {}, m => { m.color[0x1f0] = 5; })).toBe(((0x7d ^ 0x3f) & 0xf0) | 5);
+    // (the four bits written are kept, the rest are the bus's)
+    expect(read(0xd9f0, 0x1a, 52, {}, m => { m.write(0xd9f0, 0xf9); })).toBe(((0xff ^ 0x3f) & 0xf0) | 9);
+  });
+
+  it('a VIC drawn along with the run gives the byte: onOpenBus is asked with the read\'s cycle', () => {
+    const asked: number[] = [];
+    expect(read(0xde00, 0x1a, 7, {}, m => { m.onOpenBus = at => { asked.push(at - m.cycles); return 0x99; }; })).toBe(0x99);
+    expect(asked).toEqual([3]);
+  });
+});

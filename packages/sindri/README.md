@@ -214,6 +214,21 @@ across lines and the frame's end (`test/timing.test.ts`). Arsenic's Incoherent N
 with it, PB4 driven low on line `$fe` until `$d014` says `$fe`; before 5 December 2026 the VIC latched nothing and it
 waited for ever with the screen black after its first part.
 
+Where nothing drives the data bus in the CPU's half of the cycle, the CPU reads the byte the VIC read in the first half
+of the same cycle (VICE's `vicii_read_phi1`): the expansion port's I/O at `$de00-$dfff` with no cartridge in the port,
+and the top four bits of a colour RAM read. The VIC reads one in every cycle: in cycles 15-54 the graphics' byte (in
+idle state `$3fff`, `$39ff` with ECM), in a sprite's first cycle its pointer and in its second the middle one of its
+three bytes (`$3fff` with its DMA off), in cycles 10-14 the DRAM's refresh at `$3f00` plus a counter that is `$ff` as
+the frame begins and goes down by one each time (five a line, eight bits), and `$3fff` in cycles 55 and 56. A host
+that fetches as the VIC does (core's `VicBeam`) gives the byte through `C64.onOpenBus`, asked with the read's cycle;
+by itself Sindri works it out from where the beam is (`Vic.phi1`), as VICE has it but for the graphics' byte in
+display state, which it takes as a screen of 25 rows with no tricks has it (not FLD, a line buffer kept or FLI).
+Measured in VICE 3.10 with `fixtures/vic-frames/openbus.asm` (a read in each cycle of lines in the borders, in display
+state in text, ECM and bitmap, with sprites taking cycles, and of colour RAM): Sindri by itself and with VicBeam give
+VICE's tables. Martech's Tarzan (1986) reads `$de00-$dfff` twice and takes every byte the same as a cartridge in the
+port; before 5 December 2026 they read 0, and it cleared the screen over its own code and crashed once the first part
+of its loader was done.
+
 For every byte of RAM it records which layer wrote it last and when, when it was last read as data and when it was
 last run. **A new layer begins when the CPU jumps into code that the running layer wrote and has not run yet**: the
 depacker a stub copied to `$0100`, the program a decruncher wrote, the code a decoder decrypted. Jumping into BASIC's

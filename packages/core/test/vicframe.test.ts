@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { AsmC64, C64Pace, c64Speed, c64SpeedText, C64_SPEEDS, C64_TURBO, FRAME_CYCLES, PAL_CLOCK } from '../src/asm-c64';
+import { readyC64 } from '@mimir/sindri';
 import { findC64Roms } from '../src/node';
 import { beamPixel, VIC_SCREEN } from '../src/c64/vicscreen';
 import { VicBeam, vicFrame, VIC_BANK, type VicWrite } from '../src/c64/vic-beam';
@@ -66,6 +67,35 @@ describe.skipIf(!roms)('a running C64\'s screen against VICE', () => {
     // C: a sprite in the top, bottom, right border, 38 columns' covered column, the left border, over the top edge,
     // the screen off, and two sprites above the picture: $D01F, $D01E, $D019
     for (const t of [0x4600, 0x4610, 0x4620]) expect(`${t.toString(16)}: ${row(mem, t, 8)}`).toBe(`${t.toString(16)}: ${row(vice, t - 0x4000, 8)}`);
+  });
+
+  it('the open bus as VICE has it: $DE00-$DFFF with no cartridge and colour RAM\'s top four bits read in each cycle are the byte the VIC read in the cycle\'s first half', () => {
+    // openbus.asm: its tables at $4000-$41ff as VICE left them (openbus.txt), $4f00 set when it is done. Eight phases of
+    // 63 reads, one a frame and a cycle later each frame: lines in the top border (idle, with ECM), in display state in
+    // text, ECM and bitmap, with two sprites taking the CPU's cycles, of colour RAM, and the last row's last line
+    const prg = fixture('openbus.prg');
+    const vice = new TextDecoder().decode(fixture('openbus.txt')).split('\n').flatMap(l => l.slice(l.indexOf(':') + 1).trim().split(/\s+/).filter(Boolean).map(x => parseInt(x, 16)));
+    expect(vice.length).toBe(0x200);
+    const row = (v: ArrayLike<number>, from: number) => Array.from({ length: 63 }, (_, i) => v[from + i].toString(16).padStart(2, '0')).join(' ');
+    const c = { ok: true, entry: 0x080e, entryFrom: 'basic', asm: { prg, written: new Uint8Array(0x10000) }, check: { names: new Map(), lines: [] } };
+    const m = new AsmC64(c as unknown as ConstructorParameters<typeof AsmC64>[0], { roms: roms! } as AsmC64Options);
+    for (let k = 0; k < 20 * 50 && m.peek(0x4f00) !== 1; k++) m.runFor(FRAME_CYCLES, null);
+    expect(m.peek(0x4f00)).toBe(1);
+    const mem = m.memory();
+    for (let p = 0; p < 8; p++) expect(`${p}: ${row(mem, 0x4000 + p * 0x40)}`).toBe(`${p}: ${row(vice, p * 0x40)}`);
+    // Sindri by itself (the unpacker: no VIC that fetches) works the byte out from where the beam is, which on a screen
+    // with no tricks, as this one, is VICE's too
+    const s = readyC64(roms!)!, cpu = s.cpu;
+    s.ram.set(prg.subarray(2), 0x0801); cpu.pc = 0x080e;
+    for (let n = 0; n < 40_000_000 && s.ram[0x4f00] !== 1; n++) {
+      const iWas = cpu.i;
+      s.dmaWait();
+      s.advance(cpu.step());
+      if (s.irqDue() && !(cpu.lastOp === 0x40 ? cpu.i : iWas)) s.advance(s.takeIrq());
+      if (s.nmiDue()) s.advance(s.takeNmi());
+    }
+    expect(s.ram[0x4f00]).toBe(1);
+    for (let p = 0; p < 8; p++) expect(`Sindri ${p}: ${row(s.ram, 0x4000 + p * 0x40)}`).toBe(`Sindri ${p}: ${row(vice, p * 0x40)}`);
   });
 
   it('says where the raster beam is: the line $D012 and bit 7 of $D011 read, on either side of line 255', () => {

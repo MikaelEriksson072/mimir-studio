@@ -4878,6 +4878,26 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     raster och PB4 låg en cykel senare varje bildruta, över radgränser och bildrutans slut (Sindris
     `test/timing.test.ts`). Arsenics Incoherent Nightmare (Year-top20 2016) synkar rastret så: PB4 låg på rad `$FE`
     tills `$D014` säger `$FE`. Utan ljuspennan väntade den för evigt med svart skärm efter första delen.
+  - **Den öppna bussen** (2026-12-05): där inget driver databussen i CPU:ns halva av cykeln läser CPU:n den byte som
+    VIC:en läste i samma cykels första halva (VICE:s `vicii_read_phi1`): expansionsportens I/O `$DE00-$DFFF` utan
+    cartridge, och de fyra övre bitarna vid en läsning av färg-RAM. VIC:en läser en byte i varje cykel: i cykel 15-54
+    grafikens (i idle-läge `$3FFF`, `$39FF` med ECM), i en sprites första cykel dess pekare och i den andra den
+    mittersta av dess tre bytes (`$3FFF` utan DMA), i cykel 10-14 DRAM:ens uppfräschning på `$3F00` + en räknare som är
+    `$FF` när bildrutan börjar och räknas ned ett steg varje gång (fem per rad, åtta bitar), och `$3FFF` i cykel 55 och
+    56.
+    - VicBeam har byten som den hämtades (`openBus(cykel)`); Sindris C64 frågar den genom `onOpenBus`, som AsmC64
+      sätter. Sindri för sig (uppackaren) räknar ut den ur strålens plats (`Vic.phi1`): som VICE för allt utom
+      grafikens byte i visningsläge, som den tar som på en skärm med 25 rader utan trick (inte FLD, en kvarhållen
+      radbuffert eller FLI), med koden som skärmminnet har den nu.
+    - Uppmätt mot VICE 3.10 (x64sc -default) med `fixtures/vic-frames/openbus.asm`: en läsning i varje cykel av rader i
+      övre och nedre bordern (idle, med ECM), i visningsläge i text, ECM och bitmap, med två spritar som tar CPU:ns
+      cykler, och av färg-RAM (VICE:s tabeller i `openbus.txt`): alla lika, i VicBeam och i Sindri för sig.
+    - Varför: Martechs Tarzan (1986, band) läser `$DE00-$DFFF` två gånger och jämför; är varje byte densamma tror den
+      att en cartridge sitter i och kör en skärmrensning över sin egen kod. Med 0 till svar kraschade den i Debug när
+      laddarens första del var klar (30 sekunder in); nu laddar den hela bandet och visar titelbilden, pixel för pixel
+      som VICE.
+    - Inte gjort: en cartridges I/O där den inte driver bussen (VICE ger phi1 även där) läser som förut, oftast 0, och
+      Ultimax-lägets tomma områden `$FF`.
   - **Prövat mot VICE (x64sc 3.10), pixel för pixel**, utan en enda skillnad:
     - användarens program;
     - fyra testprogram i `fixtures/vic-frames` (`test/vicframe.test.ts`): FLD med rasterstaplar, öppnad undre kant med en
