@@ -4849,6 +4849,14 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
       57) som programmet flyttar åt vänster till nästa rad visas därmed på båda raderna; när alla spritar började
       vänta i cykel 57 tog starten till höger nästa rads väntan, och raden efter ritades inte.
     - Inte emulerat: kollisionsregistren `$D01E`/`$D01F`.
+  - **Ljuspennan** (Sindris VIC, 2026-12-05): dess linje är CIA 1:s PB4 (portens egen utsignal, en tangent i dess rad
+    med kolumnen låg på port A, eller fire på joystickport 1). Cykeln efter att linjen går låg låser VIC:en X/2 + 1 i
+    `$D013` (hela cykler, 4 mer per cykel: `$01` i cykel 13, `$C9` i cykel 0) och rasterraden i `$D014`, och sätter bit 3
+    i `$D019` (avbrott med bit 3 i `$D01A`). En gång per bildruta; en linje som är låg när bildrutan börjar (rad 0,
+    cykel 1) låser `$D1` och rad 0; på sista raden låser bara dess första cykel. Uppmätt mot VICE med ett stabilt
+    raster och PB4 låg en cykel senare varje bildruta, över radgränser och bildrutans slut (Sindris
+    `test/timing.test.ts`). Arsenics Incoherent Nightmare (Year-top20 2016) synkar rastret så: PB4 låg på rad `$FE`
+    tills `$D014` säger `$FE`. Utan ljuspennan väntade den för evigt med svart skärm efter första delen.
   - **Prövat mot VICE (x64sc 3.10), pixel för pixel**, utan en enda skillnad:
     - användarens program;
     - fyra testprogram i `fixtures/vic-frames` (`test/vicframe.test.ts`): FLD med rasterstaplar, öppnad undre kant med en

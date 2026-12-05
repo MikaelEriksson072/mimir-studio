@@ -549,7 +549,7 @@ export class AsmC64 {
   freeze(): boolean { return this.m.freeze(); }
 
   /** a joystick's switches held: bit 0 up, 1 down, 2 left, 3 right, 4 fire; port 2 is the one most games read */
-  setJoy(port: 1 | 2, bits: number): void { if (port === 1) this.m.input.joy1 = bits & 0x1f; else this.m.input.joy2 = bits & 0x1f; }
+  setJoy(port: 1 | 2, bits: number): void { if (port === 1) this.m.input.joy1 = bits & 0x1f; else this.m.input.joy2 = bits & 0x1f; this.m.inputChanged(); }
 
   /** what asked for the IRQ the CPU takes now: the VIC's raster compare, a sprite collision or its light pen, CIA 1 */
   private irqSource(): RasterSource {
@@ -863,6 +863,8 @@ export class AsmC64 {
     const k = this.m.input.keys;
     k.fill(0);
     for (const [c, r] of keys) k[c & 7] |= 1 << (r & 7);
+    // (port 1's fire button and a key of PB4's row are the light pen's line too)
+    this.m.inputChanged();
   }
 
   /** the run as it stands: how far it got, its registers, its memory and its screen */

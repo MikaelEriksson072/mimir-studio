@@ -35,7 +35,44 @@ start:
   rts
 `;
 
+/** a sync to the raster by the light pen, as Arsenic's Incoherent Nightmare (2016) has it: PB4 driven low on line $FE
+ *  (PRB 0, DDRB $10 and 0 again) until the VIC latches that line, then $D013 kept; and the border one colour on */
+const LIGHT_PEN = `BasicUpstart2(start)
+start:
+  sei
+  ldx #0
+  lda #$10
+  stx $dc01
+!sync:
+  ldy #$ff
+!w:
+  cpy $d012
+  bne !w-
+  dey
+!w:
+  cpy $d012
+  bne !w-
+  sta $dc03
+  stx $dc03
+  cpy $d014
+  bne !sync-
+  lda $d013
+  sta $c000
+  inc $d020
+  jmp *
+`;
+
 describe.skipIf(!roms)('the Assembler\'s program in the whole C64', () => {
+  it('goes on from a sync to the raster by the light pen: the VIC latches the line PB4 is driven low on', () => {
+    const c = checkAsm({ 'main.asm': LIGHT_PEN }, 'main.asm', 'kickass');
+    const m = new AsmC64(c, { roms: roms! });
+    m.runFor(FRAME_CYCLES * 3, null);
+    // (without the light pen $D014 stayed 0, and the program waited for ever with the screen as it was)
+    expect(m.peek(m.cpu.pc)).toBe(0x4c);
+    expect(m.text().border).toBe(15);
+    expect([m.m.vic.read(0x14), m.peek(0xc000) & 3]).toEqual([0xfe, 1]);
+  });
+
   it('starts with RUN from READY and stops at its first instruction, the return into BASIC on the stack', () => {
     const c = checkAsm({ 'main.asm': BARS }, 'main.asm', 'kickass');
     const m = new AsmC64(c, { roms: roms! });

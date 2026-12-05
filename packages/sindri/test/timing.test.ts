@@ -1055,3 +1055,104 @@ describe('code in a CIA\'s registers and the VIC', () => {
     expect(cycles(0xdd0c)).toBe(11);
   });
 });
+
+describe('the light pen', () => {
+  /** PB4 driven low by STA $DC03 (PRB 0) writing in cycle `w` of `line` and let go again six cycles later, `more`
+   *  after it: what the VIC latched ($D013, $D014) and whether it raised its flag (bit 3 of $D019). The values were
+   *  measured in VICE 3.10 (x64sc -default) with a stable raster and the write one cycle later each frame. */
+  const latched = (line: number, w: number, more = ''): number[] => {
+    const m = machine(`
+* = $c000
+       lda #$10
+       sta $dc03
+       ldx #0
+       stx $dc03
+${more}
+       lda $d013
+       sta $c200
+       lda $d014
+       sta $c201
+       lda $d019
+       sta $c202
+       jmp *
+`, 0xc000);
+    m.cia1.prb = 0;
+    // (LDA # takes two cycles, the STA writes in its fourth)
+    const at = (line * 63 + w - 5 + 312 * 63) % (312 * 63);
+    m.vic.line = Math.floor(at / 63); m.vic.lineCycle = at % 63;
+    run(m, 20);
+    return [m.ram[0xc200], m.ram[0xc201], m.ram[0xc202] & 8];
+  };
+
+  it('latches the beam in the cycle after the write: X halved plus one, four more a cycle, and the raster line', () => {
+    expect(latched(129, 28)).toEqual([0x41, 0x81, 8]);
+    expect(latched(129, 44)).toEqual([0x81, 0x81, 8]);
+    expect(latched(129, 61)).toEqual([0xc5, 0x81, 8]);
+    // (the line's last cycle written: its next line's first latched)
+    expect(latched(129, 62)).toEqual([0xc9, 0x82, 8]);
+    expect(latched(130, 0)).toEqual([0xcd, 0x82, 8]);
+    expect(latched(130, 11)).toEqual([0xf9, 0x82, 8]);
+    expect(latched(130, 12)).toEqual([0x01, 0x82, 8]);
+    expect(latched(131, 38)).toEqual([0x69, 0x83, 8]);
+  });
+
+  it('latches once a frame: pulled low again in the same frame, it keeps what it has', () => {
+    expect(latched(129, 44, '       lda #$10\n       sta $dc03\n       stx $dc03')).toEqual([0x81, 0x81, 8]);
+  });
+
+  it('at the end of the frame: the last line only in its first cycle, and a line held low as the next begins latches $D1 and line 0', () => {
+    expect(latched(310, 61)).toEqual([0xc5, 0x36, 8]);
+    // (line 311's first cycle latched, its next ones nothing: no flag either)
+    expect(latched(310, 62)).toEqual([0xc9, 0x37, 8]);
+    for (const w of [0, 1, 2, 3]) expect(latched(311, w)).toEqual([0, 0, 0]);
+    // (written in the last cycles of line 311 and the first of line 0: still low in cycle 1 of line 0, where the
+    // frame begins)
+    for (const w of [61, 62]) expect(latched(311, w)).toEqual([0xd1, 0, 8]);
+    expect(latched(0, 0)).toEqual([0xd1, 0, 8]);
+    expect(latched(0, 1)).toEqual([0xd1, 0, 8]);
+    // (written after it: the cycle after the write, as anywhere)
+    expect(latched(0, 2)).toEqual([0xd5, 0, 8]);
+    expect(latched(0, 3)).toEqual([0xd9, 0, 8]);
+  });
+
+  it('is an interrupt with bit 3 of $D01A: taken as a raster IRQ that comes in the cycle after the write', () => {
+    const m = machine(`
+* = $c000
+       lda #$08
+       sta $d01a
+       lda #$10
+       sta $dc03
+       nop
+       nop
+       nop
+       jmp *
+* = $c100
+irq:   pla
+       pla
+       sta $c200
+       jmp *
+* = $fffe
+.word irq
+`, 0xc000);
+    m.cia1.prb = 0; m.vic.line = 129; m.vic.lineCycle = 20; m.cpu.i = 0;
+    run(m, 12);
+    // after the first NOP (measured in VICE: the line low in its first cycle, polled in its last)
+    expect(m.ram[0xc200]).toBe(0x0b);
+  });
+
+  it('cannot be written, and is pulled by joystick port 1\'s fire and by a key of PB4\'s row in a column driven low', () => {
+    const m = machine('* = $c000\n       lda #$55\n       sta $d013\n       sta $d014\n       jmp *\n', 0xc000);
+    run(m, 4);
+    expect([m.vic.read(0x13), m.vic.read(0x14)]).toEqual([0, 0]);
+    // fire: the line goes low as the program reads nothing, and latches the cycle after
+    m.vic.line = 129; m.vic.lineCycle = 40;
+    m.input.joy1 = 0x10; m.inputChanged();
+    run(m, 2);
+    expect([m.vic.read(0x13), m.vic.read(0x14), m.vic.flags & 8]).toEqual([0x71, 0x81, 8]);
+    // SPACE (column 7, row 4): as the keyboard is read with column 7 driven low (VICE's c64cia1.c)
+    const k = machine('* = $c000\n       lda #$ff\n       sta $dc02\n       lda #$7f\n       sta $dc00\n       jmp *\n', 0xc000);
+    k.input.keys[7] = 0x10; k.vic.line = 60; k.vic.lineCycle = 30;
+    run(k, 4);
+    expect([k.vic.read(0x14), k.vic.flags & 8]).toEqual([60, 8]);
+  });
+});

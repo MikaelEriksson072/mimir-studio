@@ -150,6 +150,20 @@ export class Vic {
   matched = false;
   /** the last write raised the raster compare's flag (C64.writeIo: the IRQ line goes low the cycle after the write) */
   wroteMatch = false;
+  /** the light pen's input is low: CIA 1's PB4 (a program drives it low through PRB and DDRB, or a key of its row
+   *  does) and joystick port 1's fire button pull it (C64.lightPenLine) */
+  lpLow = false;
+  /** the line as the VIC has it now, and the cycles from where the VIC is now to the write that gives it `lpLow`
+   *  (-1: it has it) */
+  private lpSeen = false;
+  private lpSeenAt = -1;
+  /** cycles from where the VIC is now to the light pen's trigger that the line going low asked for, -1: none */
+  private lpAt = -1;
+  /** frames begun so far (counted where line 0 begins), and the frame the light pen last latched in */
+  private frame = 0;
+  private lpFrame = -1;
+  /** in the last advance: the cycle (counted from its start) in which the light pen raised its flag, else -1 */
+  lpRose = -1;
   /** the sprites: those whose DMA is on, the Y expansion flip-flops, each one's MCBASE and MC */
   private readonly spr: SpriteDma = { on: 0, flop: 0xff, base: new Uint8Array(8), mc: new Uint8Array(8) };
   private readonly sim: SpriteDma = { on: 0, flop: 0xff, base: new Uint8Array(8), mc: new Uint8Array(8) };
@@ -194,6 +208,8 @@ export class Vic {
         this.baVersion++;
         return;
       case 0x12: this.compare = (this.compare & 0x100) | v; this.compared(); return;
+      // (the light pen's latches are read only)
+      case 0x13: case 0x14: return;
       case 0x19: this.flags &= ~v & 0x0f; return;
       case 0x1e: case 0x1f: return;
     }
@@ -246,11 +262,77 @@ export class Vic {
 
   get irq(): boolean { return (this.flags & this.regs[0x1a] & 0x0f) !== 0; }
 
+  /** in the last advance: the cycle (counted from its start) in which a flag that is let through to the interrupt
+   *  line rose (the raster compare's, the light pen's), Infinity: none */
+  get irqRose(): number {
+    const on = this.regs[0x1a];
+    return Math.min(on & 1 && this.rose >= 0 ? this.rose : Infinity, on & 8 && this.lpRose >= 0 ? this.lpRose : Infinity);
+  }
+
+  /**
+   * The light pen's line goes low or high, `at` cycles into the instruction (the cycle of its write to CIA 1). Going
+   * low, it latches the beam's place in the cycle after (measured in VICE 3.10, x64sc -default: PB4 driven low by
+   * STA $DC03 with PRB = 0, one cycle later each frame, $D013/$D014 read after it).
+   */
+  lightPen(low: boolean, at: number): void {
+    this.lpLow = low; this.lpSeenAt = at;
+    if (low) this.lpAt = at + 1;
+  }
+
+  /** the light pen's line as it is, put back with a saved machine (no trigger: it was so before) */
+  setLightPen(low: boolean): void { this.lpLow = this.lpSeen = low; this.lpSeenAt = this.lpAt = -1; }
+
+  /**
+   * The light pen latches where the beam is, once a frame (VICE's viciisc, vicii-lightpen.c): $D013 the X position
+   * halved in the cycle the line went low, plus one (a 6569; whole cycles only, so it goes up by 4 a cycle: $01 in
+   * cycle 13, $C9 in cycle 0), $D014 the raster line; and it raises its flag (bit 3 of $D019), an interrupt with bit
+   * 3 of $D01A. A line still low as a frame begins (line 0, cycle 1) latches $D1 and line 0 there (`again`). The first
+   * cycle of line 0 is still the last line's to the VIC, and on the last line only its first cycle latches anything.
+   * The demos that sync to the raster with it (Arsenic's Incoherent Nightmare, 2016: PB4 driven low on line $FE until
+   * $D014 says $FE, then a delay from $D013) waited for ever without it.
+   */
+  private lpLatch(again: boolean, at: number): void {
+    const first = this.line === 0 && this.lineCycle === 0;
+    const frame = this.frame - (first ? 1 : 0);
+    if (this.lpFrame === frame) return;
+    this.lpFrame = frame;
+    const y = first ? LINES - 1 : this.line, c = this.lineCycle;
+    if (y === LINES - 1 && c > 0) return;
+    this.regs[0x13] = again ? 0xd1 : (c >= 13 ? (c - 13) * 4 : 0xc8 + c * 4) + 1;
+    this.regs[0x14] = y & 0xff;
+    if (!(this.flags & 8) && this.lpRose < 0) this.lpRose = at;
+    this.flags |= 8;
+  }
+
   /**
    * Let n cycles pass. The VIC's own bus cycles are not in them: the CPU waits for those before an instruction
-   * (C64.dmaWait), as BA tells it. Here the sprites' DMA goes on and off (spriteEvent).
+   * (C64.dmaWait), as BA tells it. Here the sprites' DMA goes on and off (spriteEvent), and the light pen latches.
    */
   advance(n: number): number {
+    this.lpRose = -1;
+    if (this.lpAt < 0 && this.lpSeenAt < 0 && !this.lpSeen) return this.run(n);
+    // the light pen: up to the write that pulls its line or lets it go (in the write's cycle: a frame that begins
+    // in the instruction before it does not see it), up to its trigger, and over the start of a frame while the line
+    // is held low, in steps (measured in VICE: PB4 driven low in cycle 2 of line 0 latches cycle 3, not $D1)
+    let rose = -1, done = 0;
+    for (;;) {
+      if (this.lpSeenAt === 0) { this.lpSeenAt = -1; this.lpSeen = this.lpLow; }
+      if (this.lpSeen && this.line === 0 && this.lineCycle === 1) this.lpLatch(true, done);
+      if (this.lpAt === 0) { this.lpAt = -1; this.lpLatch(false, done); }
+      if (done === n) break;
+      const toFrame = this.lpSeen ? (CYCLES_PER_FRAME + 1 - this.line * CYCLES_PER_LINE - this.lineCycle) % CYCLES_PER_FRAME || CYCLES_PER_FRAME : Infinity;
+      const k = Math.min(n - done, this.lpAt >= 0 ? this.lpAt : Infinity, this.lpSeenAt >= 0 ? this.lpSeenAt : Infinity, toFrame);
+      this.run(k);
+      if (rose < 0 && this.rose >= 0) rose = done + this.rose;
+      if (this.lpAt > 0) this.lpAt -= k;
+      if (this.lpSeenAt > 0) this.lpSeenAt -= k;
+      done += k;
+    }
+    this.rose = rose;
+    return 0;
+  }
+
+  private run(n: number): number {
     this.rose = -1;
     const c0 = this.lineCycle;
     // (no event in these cycles: most of the time)
@@ -269,6 +351,7 @@ export class Vic {
         this.spritesBefore = this.spr.on;
         this.spriteNext = 15;
         const line = this.line = this.line === LINES - 1 ? 0 : this.line + 1;
+        if (line === 0) this.frame++;
         if (line === 0x30) this.den = (this.regs[0x11] & 0x10) !== 0;
         // the compare matches in the line's first cycle (line 0: its second, as in VICE)
         if (line === this.compare) { if (!(this.flags & 1)) this.rose = done + (line ? 0 : 1); this.flags |= 1; this.matched = true; }
@@ -1142,7 +1225,12 @@ export class C64 implements Bus {
       else this.sidRegs[r] = v;
     }
     else if (a < 0xdc00) { this.onMemWrite?.(this.busCycle); this.color[a & 0x3ff] = v & 0x0f; }
-    else if (a < 0xdd00) { this.cia1.write(a & 0x0f, v, this.lastCycle); this.timerStart(this.cia1); }
+    else if (a < 0xdd00) {
+      this.cia1.write(a & 0x0f, v, this.lastCycle);
+      this.timerStart(this.cia1);
+      // (the ports: PB4 is the light pen's line)
+      if ((a & 0x0c) === 0) this.lightPenLine(this.lastCycle);
+    }
     else if (a < 0xde00) {
       const serial = this.drive && (a & 0x0d) === 0;
       // what the C64 does to ATN, CLK and DATA reaches the drive a cycle after the write, as in VICE (maincpu_clk + 1):
@@ -1165,6 +1253,16 @@ export class C64 implements Bus {
       if (c.nmiAsk) { c.nmiAsk = false; if (!this.cia2.irq) { this.nmiPending = true; this.nmiSince = this.busCycle; } }
     }
   }
+
+  /** the light pen's line as CIA 1's PB4 has it, `at` cycles into the instruction: the port's own output, a key of
+   *  its row pressed in a column port A drives low, and joystick port 1's fire button (VICE's c64cia1.c) */
+  private lightPenLine(at: number): void {
+    const c = this.cia1, low = (((c.prb | ~c.ddrb) & c.inputB()) & 0x10) === 0;
+    if (low !== this.vic.lpLow) this.vic.lightPen(low, at);
+  }
+
+  /** the keys or the joysticks were changed from outside (`input`): the light pen's line as they leave it */
+  inputChanged(): void { this.lightPenLine(0); }
 
   /**
    * a timer the write started waits for the rest of this instruction (see Cia.waitA): the write is in its last
@@ -1314,7 +1412,7 @@ export class C64 implements Bus {
     // the IRQ line went low: in the cycle the raster compare matched or a CIA 1 timer underflowed (the earlier of
     // them), or (the tape) as at the start of the instruction
     if (!was && this.irqLine) {
-      const v = this.vic.irq && this.vic.rose >= 0 ? this.vic.rose : Infinity, c = this.cia1.irq && this.cia1.rose >= 0 ? this.cia1.rose : Infinity;
+      const v = this.vic.irq ? this.vic.irqRose : Infinity, c = this.cia1.irq && this.cia1.rose >= 0 ? this.cia1.rose : Infinity;
       this.irqSince = t0 + (Math.min(v, c) < Infinity ? Math.min(v, c) : 0);
     }
     if (!nmiWas && this.cia2.irq) this.nmiEdge(t0 + Math.max(0, this.cia2.rose));
@@ -1424,6 +1522,8 @@ export class C64 implements Bus {
       const { inputA, inputB } = mine;
       Object.assign(mine, saved, { tod: saved.tod.slice(), inputA, inputB });
     }
+    // (the light pen's line as the ports leave it: no trigger, it was low or high before)
+    this.vic.setLightPen((((this.cia1.prb | ~this.cia1.ddrb) & this.cia1.inputB()) & 0x10) === 0);
     this.cycles = s.cycles;
     // (the oscillators go on from here; the SID's state is not saved)
     this.osc3.at = s.cycles;

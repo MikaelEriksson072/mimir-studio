@@ -194,6 +194,16 @@ Before 4 December 2026 it ran 12 seconds in the whole C64 and jumped into a BRK;
 seconds, until the read of `$dd0d` swallowed that NMI and the stack pointer was three too high. It now runs both
 sides, the CPU where VICE's is over 103 907 traced instructions.
 
+The light pen latches where the beam is: its line is CIA 1's PB4 (driven low by the port's own output, a key of its row
+pressed in a column port A drives low, or joystick port 1's fire button), and in the cycle after it goes low the VIC
+puts the X position halved plus one in `$d013` (whole cycles: 4 more a cycle, `$01` in cycle 13, `$c9` in cycle 0)
+and the raster line in `$d014`, and raises bit 3 of `$d019`, an interrupt with bit 3 of `$d01a`. It latches once a
+frame; a line still low as a frame begins latches `$d1` and line 0 there, and on the last line only its first cycle
+latches. Measured in VICE 3.10 (x64sc -default) with a stable raster and PB4 driven low one cycle later each frame,
+across lines and the frame's end (`test/timing.test.ts`). Arsenic's Incoherent Nightmare (2016) syncs to the raster
+with it, PB4 driven low on line `$fe` until `$d014` says `$fe`; before 5 December 2026 the VIC latched nothing and it
+waited for ever with the screen black after its first part.
+
 For every byte of RAM it records which layer wrote it last and when, when it was last read as data and when it was
 last run. **A new layer begins when the CPU jumps into code that the running layer wrote and has not run yet**: the
 depacker a stub copied to `$0100`, the program a decruncher wrote, the code a decoder decrypted. Jumping into BASIC's
@@ -816,7 +826,7 @@ in Ultimax mode after the running instruction, the line held until the cartridge
   are put back for the one protection Sindri knows (US Gold's), so another protection that reads a place twice and
   wants two answers does not get through. The VIC takes the
   bus in its badlines' and sprite fetches' cycles, but draws nothing: a program that reads what is on the screen (a
-  sprite collision, the light pen) or relies on the VIC's own odd states (sprite crunching, the DMA delay shifting the
+  sprite collision) or relies on the VIC's own odd states (sprite crunching, the DMA delay shifting the
   screen) may not get through; CIA timers are read in the instruction's last cycle (fetched as an opcode or operand, or
   as an indirect jump's pointer, in their own) and never read 0; of the 6510's dummy accesses only a one-byte
   instruction's read of the byte after it is made, and only in I/O. What the drive writes stays in memory; the image is
