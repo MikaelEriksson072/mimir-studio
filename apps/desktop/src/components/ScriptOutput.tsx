@@ -589,7 +589,9 @@ function InitSection({ script, names, labels, problems, keysTaken, onEdit }: { s
         <span className="grow" />
         {!initEmpty(script.init) && <button className="btn ghost small" onClick={() => save({}, `Reset the init of "${script.name}"`)} title="A, X and Y back to 0, only I set, and no zero-page bytes"><Icon name="undo" size={13} />Reset</button>}
       </div>
-      {script.code === 'js' ? <div className="scr-pane-body"><p className="scr-note">A JavaScript script sets what it needs itself: the registers of a call in <span className="mono">cpu.call("routine", {'{'} a: 1, x: 2 {'}'})</span>, the zero page in <span className="mono">mem</span>. It runs in memory only, with the mounted disk as <span className="mono">disk</span>.</p>
+      {script.code === 'py' ? <div className="scr-pane-body"><p className="scr-note">A Python script sets what it needs itself: the registers of a call in <span className="mono">cpu.call("routine", a=1, x=2)</span>, the zero page in <span className="mono">mem</span>. It runs in memory only, with the mounted disk as <span className="mono">disk</span>.</p>
+        <StartsGroup script={script} keysTaken={keysTaken} onEdit={onEdit} /></div>
+      : script.code === 'js' ? <div className="scr-pane-body"><p className="scr-note">A JavaScript script sets what it needs itself: the registers of a call in <span className="mono">cpu.call("routine", {'{'} a: 1, x: 2 {'}'})</span>, the zero page in <span className="mono">mem</span>. It runs in memory only, with the mounted disk as <span className="mono">disk</span>.</p>
         <StartsGroup script={script} keysTaken={keysTaken} onEdit={onEdit} /></div>
       : <div className="scr-pane-body init-groups">
         <div className="init-group">

@@ -3,7 +3,9 @@
 <!-- Made by apps/desktop/src/lib/guide.ts from what the script editor suggests (monaco/providers.ts JS_API, lib/jsmembers.ts) and from core's
      templates and limits. Do not edit it by hand: `pnpm --filter @mimir/desktop docs:api` writes it again, and a test says when it is out of date. -->
 
-Everything a JavaScript script is given, with what each value has. The editor suggests the same as you type (after a dot, the members of the value before it). For what scripts are, how a run works and how to share them, read the [scripting guide](scripting.md).
+Everything a JavaScript or a Python script is given, with what each value has. The editor suggests the same as you type (after a dot, the members of the value before it). For what scripts are, how a run works and how to share them, read the [scripting guide](scripting.md).
+
+The members are written as JavaScript writes them. A Python script has the same names and the same members: what is given in a last `{ … }` is given by name (`cpu.call("decrypt", a=1)`), a name may be written the way Python writes names (`set_word` for `setWord`), a stretch of bytes is a slice (`mem[a:b]`), and `hex` is `mimir.hex`. [Python scripts](scripting.md#g-python) says the rest.
 
 Addresses are numbers (`0xc000`) or names in quotes (`"tbl_001"`, a label, a variable, a hardware register or a scratchpad); an `end` is always the address after the last byte. **Ask** in a description means the thing is done when the run has ended well, not during it (see [What a run asks for](scripting.md#g-requests)); in safe mode it is only listed.
 
@@ -1531,9 +1533,9 @@ The scripts: scripts.all, scripts.library and scripts.templates; scripts.call("n
 | <a id="api-t-scripts-find"></a>`find("name")` | a script of the project, or null | [script](#api-t-scriptOne) |
 | <a id="api-t-scripts-library"></a>`library` | the scripts of the library folder: a list, as all | a list of [script](#api-t-scriptOne) |
 | <a id="api-t-scripts-templates"></a>`templates` | the templates: a list of { name, title, about, code, source, safe, settings } | a list of [template](#api-t-scriptTemplate) |
-| <a id="api-t-scripts-call"></a>`call("name", { setting: value })` | another JavaScript script's code run here, in this run (the same mem and print); gives what its code returns |  |
+| <a id="api-t-scripts-call"></a>`call("name", { setting: value })` | another script's code run here, in this run (the same mem and print); gives what its code returns. A JavaScript script calls JavaScript scripts, a Python script both |  |
 | <a id="api-t-scripts-use"></a>`use("name")` | as call: a script that ends with return { … } is a library |  |
-| <a id="api-t-scripts-add"></a>`add("name", source, { code, safe, when, key })` | a new script in the project, when the run has ended well; code "js" or "asm" |  |
+| <a id="api-t-scripts-add"></a>`add("name", source, { code, safe, when, key })` | a new script in the project, when the run has ended well; code "js", "py" or "asm" (left out: the language of the script that adds it) |  |
 | <a id="api-t-scripts-edit"></a>`edit("name", { source, settings, safe, when, key, name })` | a script of the project changed, when the run has ended well |  |
 | <a id="api-t-scripts-run"></a>`run("name", { settings })` | another script run when this run has ended, as Run runs it |  |
 | <a id="api-t-scripts-requests"></a>`requests` | what the script has asked for so far, a text each | [a list](#api-t-list) of [texts](#api-t-text) |
@@ -1545,7 +1547,7 @@ From `scripts.all[i]`, `scripts.self`, `scripts.find(…)`, `scripts.library[i]`
 | Member | What it is | Gives |
 |---|---|---|
 | <a id="api-t-scriptOne-name"></a>`name` | its name | [text](#api-t-text) |
-| <a id="api-t-scriptOne-code"></a>`code` | what it is written in: "js" or "asm" | [text](#api-t-text) |
+| <a id="api-t-scriptOne-code"></a>`code` | what it is written in: "js", "py" or "asm" | [text](#api-t-text) |
 | <a id="api-t-scriptOne-lang"></a>`lang` | the assembler its assembler code is for: "kickass" or "64tass" | [text](#api-t-text) |
 | <a id="api-t-scriptOne-source"></a>`source` | its code | [text](#api-t-text) |
 | <a id="api-t-scriptOne-lines"></a>`lines` | how many lines its code is |  |
@@ -1580,7 +1582,7 @@ From `scripts.templates[i]`.
 | <a id="api-t-scriptTemplate-name"></a>`name` | the name a copy gets | [text](#api-t-text) |
 | <a id="api-t-scriptTemplate-title"></a>`title` | what the list of templates shows | [text](#api-t-text) |
 | <a id="api-t-scriptTemplate-about"></a>`about` | what it does, in a line | [text](#api-t-text) |
-| <a id="api-t-scriptTemplate-code"></a>`code` | "js" or "asm" | [text](#api-t-text) |
+| <a id="api-t-scriptTemplate-code"></a>`code` | "js", "py" or "asm" | [text](#api-t-text) |
 | <a id="api-t-scriptTemplate-source"></a>`source` | its code | [text](#api-t-text) |
 | <a id="api-t-scriptTemplate-lines"></a>`lines` | how many lines |  |
 | <a id="api-t-scriptTemplate-safe"></a>`safe` | true when a copy starts in safe mode |  |
@@ -1815,6 +1817,44 @@ Written in Kick Assembler (a 64tass project gets them in 64tass). The decryption
 | Show a screen | `screen_show` | A screen of the program's (1000 screen codes, their colours, its own character set) shown on the C64 screen as the C64 shows it. | `screenAt`, `colorsAt`, `charsetAt`, `lowerCase`, `textColor`, `border`, `background` |
 | Hex dump on the screen | `screen_hexdump` | Memory as a hex dump on the C64 screen: addresses, bytes and their text, as many bytes a row as the screen is wide (extended mode gives more). | `start`, `screenCodes` |
 
+### Python
+
+The JavaScript templates written in Python, one for one: each does what the JavaScript one does. Their settings are names in capitals.
+
+| Template | Added as | What it does | Settings |
+|---|---|---|---|
+| XOR key byte | `xor_py` | Every byte EORed with one key byte, into the scratchpad result (or in place). The same run encrypts. | `SOURCE`, `LENGTH`, `KEY`, `DEST` |
+| Find text | `find_text` | The texts in the program: every run of letters, digits and punctuation, with its address. It can mark them as text. | `MIN_LENGTH`, `SCREEN_CODES`, `MARK_THEM` |
+| Find bytes | `find_bytes` | Every place in the program where a pattern of bytes is, ?? for any byte: a routine's opcodes, an address, a value. | `PATTERN` |
+| Name a jump table | `jump_table` | The routines a table of addresses points at (low bytes and high bytes apart), printed, and named when asked. | `LO`, `HI`, `COUNT`, `PREFIX`, `PLUS_ONE`, `NAME_THEM` |
+| Unpack RLE | `rle_unpack` | Run-length data unpacked into the scratchpad result: a count and a byte at a time. The loop is the place to write your packer's format. | `SOURCE`, `DEST` |
+| Read the disk | `disk_files` | The mounted disk's directory with where each file loads, or one of its files copied into the scratchpad file. | `FILE_NAME` |
+| Call a routine | `call_many` | A routine of the program called with every value of A from first to last: what it gives back each time, printed. (starts in safe mode) | `ROUTINE`, `FIRST`, `LAST`, `X`, `Y` |
+| Unpack with Sindri | `sindri_unpack` | Sindri's unpacker run on the program's file or a file of the disk: what it went through, and the unpacked program as a file. | `FILE_NAME`, `SAVE_AS` |
+| Run in a C64 | `sindri_run` | The program started in a whole C64 of Sindri's and run for some seconds or to an address: the screen it leaves, and a stretch of its memory as a file. | `START`, `SECONDS`, `STOP_AT`, `SAVE_FROM`, `SAVE_TO` |
+| Pack with Brokkr | `brokkr_pack` | The program's file packed with Brokkr to a file that unpacks itself: its size in each format, checked by unpacking it with Sindri, and made a file. | `FORMAT`, `EFFECT`, `CHECK`, `SAVE_AS` |
+| List the loader's files | `loader_files` | The files the loader of the mounted disk or tape loads, as its loader tab lists them: each with its group, where it loads and its size; one or all of them made files. | `SAVE_FILE`, `SHOW_SCRIPT` |
+| Export with a header and a file list | `export_own` | The export written by a script: a comment line first in every source, a list of the export's files added, and the export written as Export writes it. | `HEADER`, `LIST_FILE`, `ELSEWHERE` |
+| Pack and start | `build_packed` | The program packed with Brokkr and the packed file started in VICE or the debugger, after the round-trip check. | `FORMAT`, `VERIFY_FIRST`, `IN_DEBUGGER` |
+| List the music and make .sid files | `sid_files` | The program's music listed, each tune made a .sid file, and one of them played in VICE or DeepSID. | `MAKE_FILES`, `AUTHOR`, `PLAY_TUNE`, `PLAY_SONG` |
+| Print the notes a tune plays | `sid_notes` | A player run frame by frame, and what it wrote to the SID printed: each voice's note, waveform and gate. | `TUNE`, `INIT`, `PLAY`, `SONG`, `FRAMES` |
+| List the library and add the music | `library_items` | The library's SIDs, sprites, charsets and bitmaps listed, and the program's music added to it. | `KIND`, `SEARCH`, `ADD_MUSIC`, `AUTHOR` |
+| List the blocks and mark a table of records | `block_records` | The program's blocks listed, and a table of records marked as a struct: a line a field in the listing. | `TYPE`, `TABLE`, `COUNT`, `TYPE_NAME`, `FIELDS` |
+| Print the snapshot and change it | `snapshot_state` | The C64, the VIC-II and the disk drive as the VICE snapshot saved them, printed; and the snapshot changed. | `SHOW_SPRITES`, `SHOW_DRIVE`, `BORDER`, `BACKGROUND`, `GO_ON_AT`, `TRACK` |
+| List the scripts and use one as a library | `script_tools` | The project's scripts listed with their settings; a script of helpers made and used from this one; another script run after. | `SHOW_SETTINGS`, `HELPERS`, `RUN_AFTER` |
+| Make a disk of the program | `disk_make` | A new D64 or D81 with the program's files on it, and the mounted disk's when wanted: listed, saved as a file, mounted. | `KIND`, `DISK_NAME`, `DISK_ID`, `FILE_NAME`, `COPY_MOUNTED`, `SAVE_AS`, `MOUNT_IT` |
+| Make a tape of the program | `tape_make` | A new TAP or T64 with the program's files on it, and the datasette's tape's when wanted: listed, saved as a file, put in the datasette. | `KIND`, `TAPE_NAME`, `FILE_NAME`, `COPY_MOUNTED`, `PAUSE`, `SAVE_AS`, `INSERT_IT` |
+| Make a cartridge of the program | `cart_program` | A Magic Desk cartridge that copies the program to where it loads and starts it: listed, saved as a .crt, started in VICE. | `CART_NAME`, `START_AT`, `SAVE_AS`, `RUN_IT` |
+| Make a cartridge of a standard structure | `cart_make` | A new cartridge with the structure of a hardware type (normal 8K or 16K, Ultimax, Ocean, Magic Desk, EasyFlash, …), the program's bytes in its boot bank: listed, saved as a .crt, started in VICE. | `STRUCTURE`, `ROM_SIZE`, `CART_NAME`, `FROM_MEMORY`, `COLD_START`, `LIST_STRUCTURES`, `SAVE_AS`, `RUN_IT` |
+| List the cartridge | `cart_list` | The project's cartridge: its header, its chips, how it starts and what each bank has; a copy of the image saved when wanted. | `MAX_BANKS`, `SAVE_AS` |
+| Check the Assembler project | `asm_check` | An Assembler project's files, the program its sources make, its problems and names, the cycles of the lines selected, an export of it; in another project: a routine assembled and called. | `LIST_NAMES`, `EXPORT_AS`, `SIZE_COMMENT`, `ROUTINE_AT` |
+| Step through code | `debug_trace` | Code started in the script's memory and stepped with the debugger: run to a breakpoint, then each instruction with the registers after it, a watched byte, the calls it is in. | `START_AT`, `BREAK_AT`, `STEPS`, `STEP_OVER`, `WATCH_AT`, `OPEN_DEBUG` |
+| Profile code | `debug_profile` | Code run in the script's memory with the debugger and where its time went: the routines, the lines and the hottest instructions, what ran, the last instructions with their registers. | `START_AT`, `MOST`, `BREAK_AT`, `BREAK_WHEN`, `STOP_ON_WRITE`, `TOP`, `SHOW_COVERAGE`, `SHOW_TRACE` |
+| Debug in a whole C64 | `debug_c64` | The program started in a whole C64 of the script's own, as Debug starts it: run to a breakpoint, a raster line or for some frames, then the screen, the interrupts' raster time and the chips. | `START_AT`, `BREAK_AT`, `BREAK_WHEN`, `RASTER_LINE`, `FRAMES`, `TYPE_TEXT`, `JOYSTICK`, `USE_BREAKPOINTS`, `SHOW_SCREEN`, `SHOW_RASTER`, `SHOW_CHIPS` |
+| Ask the debugger | `debug_live` | The app's own debugger read as it stands (where it is, the registers, the calls, the last instructions, the breakpoints' hits) and told what to do next: step, run to an address, continue; or started. | `SHOW_TRACE`, `SHOW_CALLS`, `MEMORY_AT`, `SHOW_SCREEN`, `THEN_DO`, `TIMES`, `RUN_TO`, `START_IT` |
+| Show a screen | `screen_show` | A screen of the program's (1000 screen codes, their colours, its own character set) shown on the C64 screen as the C64 shows it. | `SCREEN_AT`, `COLORS_AT`, `CHARSET_AT`, `LOWER_CASE`, `TEXT_COLOR`, `BORDER`, `BACKGROUND` |
+| Hex dump on the screen | `screen_hexdump` | Memory as a hex dump on the C64 screen: addresses, bytes and their text, as many bytes a row as the screen is wide (extended mode gives more). | `START`, `SCREEN_CODES` |
+
 ## <a id="api-limits"></a>Limits
 
 | What | The most |
@@ -1822,7 +1862,7 @@ Written in Kick Assembler (a 64tass project gets them in 64tass). The decryption
 | An assembler script's run in memory | 200,000,000 instructions (about 2.5 seconds) |
 | An assembler script's run in the whole C64 | 600,000,000 cycles (ten minutes of C64 time) |
 | One `cpu.call` (`cpu.limit`) | 50,000,000 instructions |
-| All the 6510 code a JavaScript run calls (`cpu.call`, `debug`) | 400,000,000 instructions |
+| All the 6510 code a JavaScript or Python run calls (`cpu.call`, `debug`) | 400,000,000 instructions |
 | One run of a Sindri machine (`machine.run()`) or of a debugger session in a whole C64 (`debug.c64`) | 20,000,000 cycles unless it says more |
 | All a run does in Sindri and in `debug.c64` together | 1,200,000,000 cycles (twenty minutes of C64 time) |
 | Files a run makes with `save` (and images saved) | 64 |

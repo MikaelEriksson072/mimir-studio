@@ -108,7 +108,7 @@ describe('scripts in a JavaScript script', () => {
     expect(bad.prints![0]).toMatch(/^scripts\.add: "a\/b" is no name of a script/);
     expect(bad.prints![1]).toBe('scripts.add: lib is in the project already: scripts.edit changes it');
     expect(bad.prints![2]).toBe('scripts.add: the code is wanted, a text');
-    expect(bad.prints![3]).toBe('scripts.add: code is "js" or "asm" (not "basic")');
+    expect(bad.prints![3]).toBe('scripts.add: code is "js", "py" or "asm" (not "basic")');
     expect(bad.prints![4]).toBe('scripts.add: when is "build", "load" or null (not "save")');
     expect(bad.prints![5]).toMatch(/^scripts\.add: key is one of Alt\+1, .*, or null \(not "F1"\)$/);
     expect(bad.prints![6]).toMatch(/^scripts\.edit: "nothing" is not a script of the project/);

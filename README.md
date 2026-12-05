@@ -30,11 +30,11 @@ or [64tass](https://sourceforge.net/projects/tass64/) project that assembles bac
   emulated C64 with a disk drive and a datasette.
 - **Edit anything, undo anything:** labels, comments, block types, splits and merges, relocation, patches (cycle
   counts kept if you like) and scripts that run in an emulated 6510 with a step debugger.
-- **Extend it with scripts** in assembler or JavaScript: decrypt and unpack with the program's own routines, mark
-  up blocks and structs, make disks, tapes and cartridges, drive Sindri, Brokkr, the export and the build, and share
-  them as plain files in your library. The [scripting guide](docs/scripting.md) and the
-  [API reference](docs/scripting-api.md) say it all, and are beside the code in the Scripts tab (`Shift+F1`), or saved
-  as one PDF.
+- **Extend it with scripts** in assembler, JavaScript or Python (3.15, built in): decrypt and unpack with the
+  program's own routines, mark up blocks and structs, make disks, tapes and cartridges, drive Sindri, Brokkr, the
+  export and the build, and share them as plain files in your library. The [scripting guide](docs/scripting.md) and
+  the [API reference](docs/scripting-api.md) say it all, and are beside the code in the Scripts tab (`Shift+F1`), or
+  saved as one PDF.
 - **Graphics and Memory tabs** to browse all 64 KB, mark what you find and save it (PNG, Koala, raw, source), and a
   **library** for the SID tunes, sprites, charsets and pictures you collect.
 - **The toolchain built in:** Build & Run in VICE (`F5`) or a debugger (`Shift+F5`), packing with

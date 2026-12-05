@@ -2,15 +2,15 @@
  * A script as a file (spec 10.3): the library of scripts is a folder (Scripts, in the library's folder), a file a
  * script, so that scripts can be shared, kept under version control and written with any editor.
  *
- * The file is the script's code, as it is: `decrypt.asm` for a script in assembler, `decrypt.js` for one in JavaScript;
- * the file's name is the script's. What a script is besides its code (its assembler, its scratchpads, what its runs
+ * The file is the script's code, as it is: `decrypt.asm` for a script in assembler, `decrypt.js` for one in JavaScript,
+ * `decrypt.py` for one in Python; the file's name is the script's. What a script is besides its code (its assembler, its scratchpads, what its runs
  * start with, safe mode, its table of values, the names of the program it needs) is one line at the top, a comment
  * to the assembler and to JavaScript:
  *
  *     // mimir-script {"lang":"kickass","pads":[{"name":"result","start":49152,"size":1024}]}
  *
- * (`; mimir-script …` in 64tass). A file without the line is a script too: its code alone, in Kick Assembler or, by
- * its extension, in JavaScript. What the line holds is read with care, as anything from outside is: what is not as it
+ * (`; mimir-script …` in 64tass, `# mimir-script …` in Python). A file without the line is a script too: its code
+ * alone, in Kick Assembler or, by its extension, in JavaScript or Python. What the line holds is read with care, as anything from outside is: what is not as it
  * should be is left out.
  * ===================================================================== */
 import type { ScriptInit, ScriptLang, ScriptPad, ScriptPadSource, ScriptWatchEntry, ScriptZpInit, UserScript } from './types';
@@ -30,16 +30,16 @@ export const SCRIPT_FOLDER = 'Scripts';
 /** the most a script's file may be */
 export const SCRIPT_FILE_MAX = 2 * 1024 * 1024;
 
-/** whether `file` is a plain name of a script's file: no folder in it, .asm or .js, not hidden */
-export const isScriptFileName = (file: string): boolean => /^[^\\/:*?"<>|\u0000-\u001f]{1,120}\.(asm|js)$/i.test(file) && !/^[.\-\s]/.test(file) && !file.includes('..');
+/** whether `file` is a plain name of a script's file: no folder in it, .asm, .js or .py, not hidden */
+export const isScriptFileName = (file: string): boolean => /^[^\\/:*?"<>|\u0000-\u001f]{1,120}\.(asm|js|py)$/i.test(file) && !/^[.\-\s]/.test(file) && !file.includes('..');
 
-/** The name of a script's file: its name with what a file name cannot hold made _, and .js or .asm. */
+/** The name of a script's file: its name with what a file name cannot hold made _, and .js, .py or .asm. */
 export function scriptFileName(s: Pick<StoredScript, 'name' | 'code'>): string {
   const stem = s.name.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').replace(/\.+$/, '').replace(/^[.\-\s]+/, '').slice(0, 100) || 'script';
-  return `${stem}.${s.code === 'js' ? 'js' : 'asm'}`;
+  return `${stem}.${s.code ?? 'asm'}`;
 }
 
-const HEAD = /^(?:\/\/|;)\s*mimir-script\s+(\{.*\})\s*$/;
+const HEAD = /^(?:\/\/|;|#)\s*mimir-script\s+(\{.*\})\s*$/;
 
 /** A script as its file's text: the line that says what it is besides its code, then the code. */
 export function scriptFileText(s: StoredScript): string {
@@ -49,7 +49,7 @@ export function scriptFileText(s: StoredScript): string {
     ...(s.safe ? { safe: true } : {}), ...(s.init ? { init: s.init } : {}), ...(s.machine ? { machine: s.machine } : {}), ...(s.stopAt ? { stopAt: s.stopAt } : {}),
     ...(s.watch?.length ? { watch: s.watch } : {}), ...(s.unwatch?.length ? { unwatch: s.unwatch } : {}), ...(s.table ? { table: s.table } : {}), ...(s.needs?.length ? { needs: s.needs } : {}), ...(s.when ? { when: s.when } : {}),
   };
-  const c = s.code !== 'js' && s.lang === '64tass' ? ';' : '//';
+  const c = s.code === 'py' ? '#' : !s.code && s.lang === '64tass' ? ';' : '//';
   return `${c} mimir-script ${JSON.stringify(meta)}\n${s.source.replace(/\r\n/g, '\n')}`;
 }
 
@@ -85,7 +85,7 @@ const strings = (v: unknown, max: number): string[] => (Array.isArray(v) ? v : [
  */
 export function readScriptFile(file: string, text: string): StoredScript | null {
   if (!isScriptFileName(file) || text.length > SCRIPT_FILE_MAX) return null;
-  const js = /\.js$/i.test(file), name = file.replace(/\.(asm|js)$/i, '');
+  const code = /\.js$/i.test(file) ? 'js' as const : /\.py$/i.test(file) ? 'py' as const : undefined, js = !!code, name = file.replace(/\.(asm|js|py)$/i, '');
   const nl = text.indexOf('\n'), first = (nl < 0 ? text : text.slice(0, nl)).replace(/\r$/, ''), m = HEAD.exec(first);
   let o: Record<string, unknown> = {};
   if (m) { try { const j: unknown = JSON.parse(m[1]); if (j && typeof j === 'object') o = j as Record<string, unknown>; } catch { /* a line that is no JSON: the code alone counts */ } }
@@ -93,7 +93,7 @@ export function readScriptFile(file: string, text: string): StoredScript | null 
   const lang: ScriptLang = o.lang === '64tass' ? '64tass' : 'kickass';
   const init = readInit(o.init), watch = readWatch(o.watch), unwatch = strings(o.unwatch, 300), needs = strings(o.needs, 64).filter(n => /^[A-Za-z_][\w.]*$/.test(n)), pads = readPads(o.pads);
   return {
-    name, lang, ...(js ? { code: 'js' as const } : {}), source, pads,
+    name, lang, ...(code ? { code } : {}), source, pads,
     ...(o.safe === true ? { safe: true } : {}), ...(init ? { init } : {}), ...(o.machine === 'c64' && !js ? { machine: 'c64' as const } : {}),
     ...(typeof o.stopAt === 'string' && o.stopAt.trim() && o.stopAt.length <= 200 ? { stopAt: o.stopAt } : {}),
     ...(watch.length ? { watch } : {}), ...(unwatch.length ? { unwatch } : {}), ...(typeof o.table === 'string' && o.table.length <= 65536 && o.table ? { table: o.table } : {}),

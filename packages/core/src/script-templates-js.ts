@@ -700,7 +700,7 @@ const scriptTools = js('script_tools', 'List the scripts and use one as a librar
   part('the scripts'),
   'print(scripts.all.length + " script" + (scripts.all.length === 1 ? "" : "s") + " in the project, " + scripts.library.length + " in the library, " + scripts.templates.length + " templates");',
   'for (const s of scripts.all) {',
-  '  print((s.self ? "> " : "  ") + s.name.padEnd(24) + (s.code === "js" ? "JavaScript" : "assembler").padEnd(11) + String(s.lines).padStart(5) + " lines" + (s.safe ? "  safe mode" : "") + (s.when ? "  runs on " + s.when : "") + (s.key ? "  " + s.key : ""));',
+  '  print((s.self ? "> " : "  ") + s.name.padEnd(24) + (s.code === "js" ? "JavaScript" : s.code === "py" ? "Python" : "assembler").padEnd(11) + String(s.lines).padStart(5) + " lines" + (s.safe ? "  safe mode" : "") + (s.when ? "  runs on " + s.when : "") + (s.key ? "  " + s.key : ""));',
   '  if (showSettings) for (const p of s.settings) print("      " + p.name + " = " + p.value + (p.comment ? "   " + p.comment : ""));',
   '}',
   '',

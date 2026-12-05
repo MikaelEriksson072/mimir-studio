@@ -13,7 +13,7 @@ import {
   addReloc, loadAddress, loadRange, moveReloc, relocAt, relocLoadedAt, removeReloc, type Reloc,
   addJunk, junkPlan, removeJunk, type JunkArea,
   removeViewOffset, setViewOffset, shiftText, shownAddress, shownTarget, viewOffsetAt, type ViewOffset,
-  assemblerRequestText, debugRequestText, checkScript, loadScripts, runChangeText, withRunChanges, scriptFits, runResults, setScriptParams, planScriptActions, DiskEdit, diskKindOf, planScriptsRequests, SCRIPTS_RUN_CHAIN, type ScriptsPlan, scriptBlocksData, endedWell, scriptStopAt, type Roms, type ScriptCheck, type ScriptEnv, callScript, cryptScript, cryptStepsText, cryptWhereText, findCryptLoops, type CryptLoop, lineComment, filePad, fileRunPlan, fileRunResults, type ScriptFileResult, asmOfLang, langOf, templateSource, LANG_TITLE, patchLang, OPC, type ScriptTemplate, linkName, SYM, toggleAccessStop, reasmRunFindings, reasmProfile, condText, tidyCond, type AccessStop, type BreakCond, type MusicField, musicNames, newId, newScript, padName, scriptPlace, scriptEndText, scriptEnv, scriptName, scriptPatches, withoutScriptPatches, writeScriptRun, type ScriptRun, type ScriptLoaderData, type ScriptExportData, type ScriptExportRequest, applyExportRequest, type ScriptBuildData, type ScriptBuildRequest, buildRequestText, type ScriptSidData, type ScriptSidRequest, sidRequestText, type ScriptLibraryData, type ScriptLibraryRequest, type UserScript,
+  assemblerRequestText, debugRequestText, checkScript, codeTitle, loadScripts, runChangeText, withRunChanges, scriptFits, runResults, setScriptParams, planScriptActions, DiskEdit, diskKindOf, planScriptsRequests, SCRIPTS_RUN_CHAIN, type ScriptsPlan, scriptBlocksData, endedWell, scriptStopAt, type Roms, type ScriptCheck, type ScriptEnv, callScript, cryptScript, cryptStepsText, cryptWhereText, findCryptLoops, type CryptLoop, lineComment, filePad, fileRunPlan, fileRunResults, type ScriptFileResult, asmOfLang, langOf, templateSource, LANG_TITLE, patchLang, OPC, type ScriptTemplate, linkName, SYM, toggleAccessStop, reasmRunFindings, reasmProfile, condText, tidyCond, type AccessStop, type BreakCond, type MusicField, musicNames, newId, newScript, padName, scriptPlace, scriptEndText, scriptEnv, scriptName, scriptPatches, withoutScriptPatches, writeScriptRun, type ScriptRun, type ScriptLoaderData, type ScriptExportData, type ScriptExportRequest, applyExportRequest, type ScriptBuildData, type ScriptBuildRequest, buildRequestText, type ScriptSidData, type ScriptSidRequest, sidRequestText, type ScriptLibraryData, type ScriptLibraryRequest, type UserScript,
   BLOCK_PAD_FORM, blockPad, padText, scriptNames, type BlockPad, type ScriptPad,
   bankFiles, bootBank, builtCartridge, cartBuild, cartridgeFiles, chipAddress, crtBanks, loadedRanges, compareCrt, describeCrt, expectedCartridge, fileOffsetBases, isCrt, openCartridge, parseCrt, SPACE, spaceAddr, spaceOf, spaceRender, spaceView, type Crt,
   type Addr, type AnalysisResult, type Block, type SpriteColors, type DriveCode, type Bookmark, type AsmBookmark, type BuildScript, type ByteMove, type D64File, type PirateSlayerDisk, type PirateSlayerFile, type ParaProtectDisk, type ParaProtectFile, type DiskSpeedDisk, type DiskSpeedFile, type NumberFormat, type Override, type PackingInfo, type PackPrefs, type KickProblem, type ListingLine, type LoadedFile, type FileInput, type Patch, type PatchPlan, type Project, type RenderResult,
@@ -919,7 +919,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     if (diskKindOf(bytes) === 'd81') {
       const d = new DiskEdit(bytes);
       setScriptD81({ name, bytes });
-      toast(`${name}: "${d.name}", a D81 with ${d.files.length} file${d.files.length === 1 ? '' : 's'}, kept for scripts: disks.mounted in a JavaScript script is this disk${now.disk ? ` (${now.disk.name} stays mounted)` : ''}. Mimir's own disk, with its files and loaders, is a D64 or a G64`, 'ok');
+      toast(`${name}: "${d.name}", a D81 with ${d.files.length} file${d.files.length === 1 ? '' : 's'}, kept for scripts: disks.mounted in a JavaScript or Python script is this disk${now.disk ? ` (${now.disk.name} stays mounted)` : ''}. Mimir's own disk, with its files and loaders, is a D64 or a G64`, 'ok');
       return;
     }
     // (a D81 picked with the others is left out: drive 8 is a 1541)
@@ -3061,6 +3061,11 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   /** a new script; `lines`: code of the listing it starts with (the selection); `links`: addresses linked to it */
   const newUserScript = (lines: string[] = [], links: Addr[] = [], code?: UserScript['code']) => {
     const s: UserScript = { ...newScript(userScripts, lines, newId(), codeLang, code), ...(links.length ? { links } : {}) };
+    if (code === 'py') {
+      addUserScript(s, 'New Python script');
+      toast(`Script "${s.name}" made, in Python. mem is the program's memory: what it changes there goes into the program and its .asm. Ctrl+Enter runs it`, 'ok');
+      return;
+    }
     if (code === 'js') {
       addUserScript(s, 'New JavaScript script');
       toast(`Script "${s.name}" made, in JavaScript. mem is the program's memory: what it changes there goes into the program and its .asm. Ctrl+Enter runs it`, 'ok');
@@ -3245,10 +3250,10 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       toast(`"${name}" added from the scripting guide${pads.length ? `, with the scratchpad${pads.length > 1 ? 's' : ''} ${pads.map(p => p.name).join(', ')}` : ''}: press Ctrl+Enter to run it`, 'ok');
       return;
     }
-    // a JavaScript template: its settings are the place to start
-    if (t.code === 'js') {
+    // a JavaScript or Python template: its settings are the place to start
+    if (t.code) {
       useScripts.getState().set({ outTab: 'settings', outFolded: false });
-      toast(`"${name}" added from the JavaScript templates: set its settings (the Settings tab) and press Ctrl+Enter${t.safe ? '. It is in safe mode: what the routine it calls writes is shown, not written' : ''}`, 'ok');
+      toast(`"${name}" added from the ${codeTitle(t.code)} templates: set its settings (the Settings tab) and press Ctrl+Enter${t.safe ? '. It is in safe mode: what the routine it calls writes is shown, not written' : ''}`, 'ok');
       return;
     }
     // what it decrypts goes into its scratchpad: the output shows the scratchpads
@@ -3551,7 +3556,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     const screen = runScreenSize();
     // JavaScript runs in its own way: no stop address, no C64 of the run's; it gets the mounted disk, and the ROMs when
     // its code uses Sindri (without them sindri.unpack runs on the stand-ins, and sindri.c64 says what it needs)
-    if (s.code === 'js') {
+    if (s.code) {
       // (the code that runs, which may be newer than the script's saved one)
       // (and for a debugger's session in a whole C64, debug.c64, which needs them too)
       const c64 = /\bsindri\b/.test(source) || (/\bdebug\b/.test(source) && /\bc64\b/.test(source));
@@ -3579,41 +3584,41 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     const opts = await scriptRunOpts(s, env, s.pads, c, source);
     if (!opts) return;
     // the export, for a script whose code names it (a run of the script itself: not one on files or with values)
-    if (s.code === 'js' && /\bexporter\b/.test(source)) { await analysisSettled(); opts.export = scriptExportData(); }
+    if (s.code && /\bexporter\b/.test(source)) { await analysisSettled(); opts.export = scriptExportData(); }
     // and the build: the last one, and what it may ask to be built and started
-    if (s.code === 'js' && /\bbuild\b/.test(source)) { await analysisSettled(); opts.build = scriptBuildData(); }
+    if (s.code && /\bbuild\b/.test(source)) { await analysisSettled(); opts.build = scriptBuildData(); }
     // and the program's music, with where it plays
-    if (s.code === 'js' && /\bsid\b/.test(source)) { await analysisSettled(); opts.sid = scriptSidData(); }
+    if (s.code && /\bsid\b/.test(source)) { await analysisSettled(); opts.sid = scriptSidData(); }
     // and the library of SIDs, sprites, charsets and bitmaps
-    if (s.code === 'js' && /\blibrary\b/.test(source)) opts.library = await scriptLibraryData();
+    if (s.code && /\blibrary\b/.test(source)) opts.library = await scriptLibraryData();
     // and the disk a script takes a copy of to change: the D81 mounted for scripts, else the mounted disk
-    if (s.code === 'js' && /\bdisks\b/.test(source)) opts.disks = scriptD81Ref.current ?? (disk ? { name: disk.name, bytes: disk.bytes } : null);
+    if (s.code && /\bdisks\b/.test(source)) opts.disks = scriptD81Ref.current ?? (disk ? { name: disk.name, bytes: disk.bytes } : null);
     // and the tape in the datasette, which a script takes a copy of to change
     // (a debugger's session in a whole C64 has it in its datasette)
-    if (s.code === 'js' && (/\btapes\b/.test(source) || (/\bdebug\b/.test(source) && /\bc64\b/.test(source)))) opts.tapes = tape ? { name: tape.name, bytes: tape.bytes } : null;
+    if (s.code && (/\btapes\b/.test(source) || (/\bdebug\b/.test(source) && /\bc64\b/.test(source)))) opts.tapes = tape ? { name: tape.name, bytes: tape.bytes } : null;
     // and the project's cartridge (the image it was opened from), which a script takes a copy of to change
     // and the Assembler project: its sources as the editor has them now, which a script reads and changes in its own copy
     // (a debug session of the project's program takes it from the Assembler too)
-    if (s.code === 'js' && /\b(assembler|debug)\b/.test(source)) opts.assembler = asmMode ? useAsmLink.getState().scriptData() : null;
+    if (s.code && /\b(assembler|debug)\b/.test(source)) opts.assembler = asmMode ? useAsmLink.getState().scriptData() : null;
     // and the app's debugger: the Assembler's breakpoints and where its Debug runs, or the re-assembler's breakpoints,
     // stops and watches; and the debugger as it stands, when it is on
-    if (s.code === 'js' && /\bdebug\b/.test(source)) {
+    if (s.code && /\bdebug\b/.test(source)) {
       const dir = asmMode ? home?.dir : undefined, as = useAssembler.getState();
       if (!asmMode) await analysisSettled();
       opts.debug = dir ? { kind: 'assembler', breakpoints: Object.entries(as.bps).filter(([k]) => k.startsWith(`${dir}|`)).flatMap(([k, lines]) => lines.map(line => ({ file: k.slice(dir.length + 1), line }))), machine: asmMachineOf(as.machines, dir), live: useAsmLink.getState().debugLive() }
         : asmMode ? null : scriptDebugData(source);
     }
-    if (s.code === 'js' && /\bcartridges\b/.test(source)) { const c = latest.current.project.cart; opts.cartridges = c ? { name: c.name, bytes: c.crt } : null; }
+    if (s.code && /\bcartridges\b/.test(source)) { const c = latest.current.project.cart; opts.cartridges = c ? { name: c.name, bytes: c.crt } : null; }
     // and the project's scripts, with the library's
-    if (s.code === 'js' && /\bscripts\b/.test(source)) opts.scripts = {
+    if (s.code && /\bscripts\b/.test(source)) opts.scripts = {
       self: s.name,
       scripts: (latest.current.project.userScripts ?? []).map(x => ({ name: x.name, lang: x.lang, code: x.code, source: x.id === id ? source : x.source, safe: x.safe, when: x.when, key: x.key, machine: x.machine, pads: x.pads.map(p => ({ name: p.name, start: p.start, size: p.size })) })),
       library: useScripts.getState().library.map(l => ({ name: l.name, lang: l.lang, code: l.code, source: l.source, when: l.when })),
     };
     // and the snapshot the project was opened from
-    if (s.code === 'js' && /\bsnapshot\b/.test(source)) { const f = latest.current.project.files.find(x => x.vsf); opts.snapshot = f?.vsf ? { name: f.name.replace(/\.prg$/i, '.vsf'), vsf: f.vsf } : null; }
+    if (s.code && /\bsnapshot\b/.test(source)) { const f = latest.current.project.files.find(x => x.vsf); opts.snapshot = f?.vsf ? { name: f.name.replace(/\.prg$/i, '.vsf'), vsf: f.vsf } : null; }
     // and the program's blocks, as the analysis has them now
-    if (s.code === 'js' && /\bblocks\b/.test(source)) { await analysisSettled(); const { A: a1, R: r1, project: p1 } = latest.current; opts.blocks = scriptBlocksData(a1, r1, p1); }
+    if (s.code && /\bblocks\b/.test(source)) { await analysisSettled(); const { A: a1, R: r1, project: p1 } = latest.current; opts.blocks = scriptBlocksData(a1, r1, p1); }
     useScripts.getState().set({ running: id });
     try {
       const r = await runScriptInWorker(env, { source, lang: s.lang, code: s.code, pads: s.pads, init: s.init }, opts);
@@ -5179,7 +5184,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     ...userScripts.map((s): Command => ({ id: `script-run-${s.id}`, label: `Run the script "${s.name}"${s.safe ? ' (safe mode: nothing goes into the program)' : ''}`, ...(s.key ? { key: s.key } : {}), run: () => void runUserScript(s.id) })),
     { id: 'script-new', label: sel && sel.multi && sel.end > sel.start ? 'New script from the selection (runs in Mimir on a copy of the program)' : `New script (${LANG_TITLE[codeLang]} code that runs in Mimir on a copy of the program)`, run: () => newUserScript(sel && sel.multi && sel.end > sel.start ? rangeLines(sel.start, sel.end) : []) },
     { id: 'tab-spec', label: 'Open the technical specification', run: () => setUi({ tab: 'spec' }) },
-    { id: 'script-guide', label: 'Open the scripting guide: scripts, the JavaScript API, templates and sharing', key: 'Shift+F1', run: () => openScriptGuide() },
+    { id: 'script-guide', label: 'Open the scripting guide: scripts, the API of JavaScript and Python, templates and sharing', key: 'Shift+F1', run: () => openScriptGuide() },
     { id: 'script-guide-tab', label: 'Open the scripting guide in a tab of its own: larger, with its contents beside it', run: () => openGuideTab() },
     { id: 'script-guide-pdf', label: 'Save the scripting guide as a PDF… (the guide and the API reference, where you choose)', run: () => void saveScriptGuidePdf() },
     { id: 'overview', label: 'Show the analysis overview: what the analysis found, with links to each part', run: () => setModal('overview') },
@@ -6074,7 +6079,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
                 onExample={x => { addTemplateScript(exampleTemplate(x), 'guide'); setUi({ tab: 'scripts' }); }} onSavePdf={kr ? saveScriptGuidePdf : null} />}
               {tab === 'git' && <GitView home={home} saveNow={saveNow} onCreateProject={() => setModal('project')} onTerminal={() => void openTerminal()} toast={toast} />}
               {tab === 'library' && <LibraryTab desktop={!!kr} player={toolchain.musicPlayer} onPlay={(i, o) => void playLibrary(i, o)} onReveal={ref => revealLibrary(ref)} onMenu={libraryMenu} toast={toast} />}
-              {tab === 'scripts' && <ScriptsView scripts={userScripts} lang={codeLang} env={scriptsEnv} envFor={scriptEnvFor} patches={project.patches} theme={theme} linkOf={scriptLinkOf} kinds={scriptKinds} onNew={() => newUserScript()} onNewJs={() => newUserScript([], [], 'js')} onAdd={addLibraryScript} onAddTemplate={addTemplateScript} onSaveGuidePdf={kr ? saveScriptGuidePdf : undefined} onGuideLarger={openGuideTab}
+              {tab === 'scripts' && <ScriptsView scripts={userScripts} lang={codeLang} env={scriptsEnv} envFor={scriptEnvFor} patches={project.patches} theme={theme} linkOf={scriptLinkOf} kinds={scriptKinds} onNew={() => newUserScript()} onNewJs={() => newUserScript([], [], 'js')} onNewPy={() => newUserScript([], [], 'py')} onAdd={addLibraryScript} onAddTemplate={addTemplateScript} onSaveGuidePdf={kr ? saveScriptGuidePdf : undefined} onGuideLarger={openGuideTab}
                 onEdit={editUserScript} onRemove={removeUserScript} onRun={runUserScript} onWrite={(id, text) => runUserScript(id, text, true)} onSafe={setScriptSafe} onFinish={finishScriptRun} onTakeOut={takeOutScript} onSwitchPatch={switchOnePatch}
                 onShow={(s, e) => { if (asmMode) { navigate(s, { listing: true }); return; } setUi({ tab: 'listing' }); selectRange(s, e); }} onCopy={(t, what) => void copyText(t, what ? `Copied ${what}` : undefined)}
                 onSave={(n, b, prg, load) => void saveScriptBytes(n, b, prg, load)} onSaveText={(n, t) => void saveScriptText(n, t)} toast={toast} onMenu={(x, y, items) => setMenu({ x, y, items })}

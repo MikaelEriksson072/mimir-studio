@@ -112,6 +112,7 @@ export {
 } from './build-template';
 export { SCRIPT_TEMPLATES, templateSource, type ScriptTemplate } from './script-templates';
 export { JS_TEMPLATES } from './script-templates-js';
+export { PY_TEMPLATES } from './script-templates-py';
 export { asmOfLang, assembleIn, codeLabels, codeLines, codeOfLine, commentAt, definedNames, LANG_TITLE, langIs, langOf, LANGS, lineComment, needsTassCpu, setsItsPlace, splitLabel, startsInBlockComment, usedWords, withoutComment } from './code-lang';
 export { asmDebugSources, asmMachineMemory } from './asm-project';
 export { ASM_SOURCE, ASM_TEXT, asmAddrOf, asmLineSpans, asmPlaceAt, type AsmLineSpan, asmArgCpu, asmArgDefines, asmArgLibdirs, asmCallSite, asmMacroAt, asmMacroAddrs, type AsmMacroPlace, asmDropPath, asmEndText, asmTemplate, asmLineAt, asmMachine, asmProgram, checkAsm, dataFiles, importsOf, mainFile, sourceLang, type AsmCheck, type AsmProblem, type AsmProgram } from './asm-project';
@@ -149,14 +150,15 @@ export { padStoreAt, padStoreLine, padStoreReach, type PadStore, type PadStoreFi
 export { callScript, cryptScript, cryptStepsText, cryptWhereText, findCryptLoops, type CallScript, type CryptLoop, type CryptScript, type CryptStep } from './script-suggest';
 export { runScriptInC64, SCRIPT_C64_CYCLES, type ScriptC64 } from './script-machine';
 export { MARK_NAMES, planScriptActions, scriptActions, scriptDirectives, type ActionsPlan, type ScriptAction, type ScriptDirective } from './script-actions';
-export { JS_CALL_LIMIT, JS_RUN_LIMIT, runJs, type JsExtras } from './script-js';
+export { JS_CALL_LIMIT, JS_RUN_LIMIT, runJs, type JsExtras, type ScriptEngine } from './script-js';
+export { PYODIDE_FILES, PYODIDE_VERSION, PYTHON_VERSION, pythonGlobals, pythonLoaded, runPy, setPython, type PythonRuntime } from './script-py';
 export { SINDRI_BUDGET, SINDRI_RUN_CYCLES, sindriApi, type SindriContext } from './script-sindri';
 export { BROKKR_FORMATS, brokkrApi, type BrokkrContext } from './script-brokkr';
 export { loaderApi, type ScriptLoaderData } from './script-loader';
 export { blocksApi, scriptBlocksData, type ScriptBlock, type ScriptBlocksData } from './script-blocks';
 export { decodeText, encodeText, fieldSize, fieldTypeText, readStruct, STRUCT_FIELDS, STRUCT_SIZE, STRUCT_TYPES, structFields, structSize, structText, validStruct } from './struct';
 export { snapshotApi, snapshotRequestText, type ScriptSnapshotData, type ScriptSnapshotRequest } from './script-snapshot';
-export { planScriptsRequests, scriptsApi, scriptsRequestText, SCRIPTS_CALL_DEPTH, SCRIPTS_REQUESTS, SCRIPTS_RUN_CHAIN, type ScriptInfo, type ScriptScriptsData, type ScriptScriptsRequest, type ScriptsPlan } from './script-scripts';
+export { codeTitle, planScriptsRequests, scriptsApi, scriptsRequestText, SCRIPTS_CALL_DEPTH, SCRIPTS_REQUESTS, SCRIPTS_RUN_CHAIN, type ScriptInfo, type ScriptScriptsData, type ScriptScriptsRequest, type ScriptsPlan } from './script-scripts';
 export { diskRequestText, disksApi, type ScriptDiskRequest, type ScriptDisksData } from './script-disks';
 export { tapeRequestText, tapesApi, type ScriptTapeRequest, type ScriptTapesData } from './script-tapes';
 export { debugApi, debugRequestText, DEBUG_BREAKS, DEBUG_COMMANDS, type ScriptDebugData, type ScriptDebugMarks, type ScriptDebugRequest } from './script-debug';

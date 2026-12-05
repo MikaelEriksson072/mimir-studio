@@ -1,31 +1,52 @@
 /* User scripts run in a worker of their own (spec 10.3), so that a script that loops does not stop the window; Stop
- * ends the worker. */
+ * ends the worker. Python scripts have a second one: Python (Pyodide) is loaded into it when the first one runs, or
+ * when one is opened (warmPython), and stays loaded until Stop ends that worker. */
 import * as Comlink from 'comlink';
 import type { ScriptEnv, ScriptRun, UserScript } from '@mimir/core';
 import type { ScriptApi, ScriptRunOpts } from '../workers/script.worker';
 export type { ScriptRunOpts };
 
-let worker: Worker | null = null;
-let remote: Comlink.Remote<ScriptApi> | null = null;
+type Kind = 'py' | 'other';
+const workers: Partial<Record<Kind, { worker: Worker; remote: Comlink.Remote<ScriptApi> }>> = {};
+/** the worker a run is going on in */
+let running: Kind | null = null;
 let reject: ((e: Error) => void) | null = null;
+
+const workerOf = (kind: Kind) => {
+  let w = workers[kind];
+  if (!w) {
+    // (the options are written out twice: the bundler reads them as they stand)
+    const worker = kind === 'py' ? new Worker(new URL('../workers/script.worker.ts', import.meta.url), { type: 'module', name: 'mimir-python' })
+      : new Worker(new URL('../workers/script.worker.ts', import.meta.url), { type: 'module', name: 'mimir-script' });
+    w = workers[kind] = { worker, remote: Comlink.wrap<ScriptApi>(worker) };
+  }
+  return w;
+};
+/** where Python's files are: the folder pyodide/ beside the page (electron.vite.config.ts puts them there) */
+const pythonUrl = (): string => new URL('pyodide/', document.baseURI).href;
+
+/** Load Python ahead of its first run (a Python script is shown): nothing is said when it fails, the run says it. */
+export function warmPython(): void {
+  if (running) return;
+  void workerOf('py').remote.python(pythonUrl()).catch(() => { /* the run says why */ });
+}
 
 /** Run a script that checked ok; rejects with "stopped" when stopScript() ends the run. */
 export function runScriptInWorker(env: ScriptEnv, script: Pick<UserScript, 'source' | 'lang' | 'code' | 'pads' | 'init'>, opts: ScriptRunOpts = {}): Promise<ScriptRun> {
-  if (!worker) {
-    worker = new Worker(new URL('../workers/script.worker.ts', import.meta.url), { type: 'module', name: 'mimir-script' });
-    remote = Comlink.wrap<ScriptApi>(worker);
-  }
+  const kind: Kind = script.code === 'py' ? 'py' : 'other', { remote } = workerOf(kind);
+  if (kind === 'py') opts = { ...opts, python: pythonUrl() };
   const files = env.files.map(f => ({ load: f.load, bytes: f.bytes }));
   return new Promise<ScriptRun>((ok, fail) => {
-    reject = fail;
-    remote!.run({ files, names: new Map(env.names) }, { source: script.source, lang: script.lang, ...(script.code ? { code: script.code } : {}), pads: script.pads.map(({ bytes: _, ...p }) => p), ...(script.init ? { init: script.init } : {}) }, opts)
-      .then(r => { reject = null; ok(r); }, e => { reject = null; fail(e instanceof Error ? e : new Error(String(e))); });
+    reject = fail; running = kind;
+    remote.run({ files, names: new Map(env.names) }, { source: script.source, lang: script.lang, ...(script.code ? { code: script.code } : {}), pads: script.pads.map(({ bytes: _, ...p }) => p), ...(script.init ? { init: script.init } : {}) }, opts)
+      .then(r => { reject = null; running = null; ok(r); }, e => { reject = null; running = null; fail(e instanceof Error ? e : new Error(String(e))); });
   });
 }
 
 /** End the run going on: its worker is ended (the next run starts another). */
 export function stopScript(): void {
-  worker?.terminate(); worker = null; remote = null;
-  const r = reject; reject = null;
+  const kind = running ?? 'other';
+  workers[kind]?.worker.terminate(); delete workers[kind];
+  const r = reject; reject = null; running = null;
   r?.(new Error('stopped'));
 }

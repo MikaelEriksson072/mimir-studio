@@ -1,10 +1,10 @@
 /* The scripting guide (spec 10.3): docs/scripting.md and the API reference docs/scripting-api.md, which is made from
  * what the script editor suggests (lib/guide.ts). The reference must be what apiReference() writes, every link of the
  * two must reach a place in them, every example must run, and Shift+F1 must find the place a word of the code is in. */
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { checkScript, endedWell, JS_TEMPLATES, runScript, SCRIPT_TEMPLATES, type ScriptEnv, type UserScript } from '@mimir/core';
+import { checkScript, endedWell, JS_TEMPLATES, PY_TEMPLATES, pythonGlobals, runScript, SCRIPT_TEMPLATES, setPython, type ScriptEnv, type UserScript } from '@mimir/core';
 import { apiGlobals, apiReference, apiTypes, exampleInfo, guidePrintPage, guideSections, guideTopic, headingId, memberAnchor, renderGuide, searchGuide, TYPE_TITLE, typeAnchor } from '../src/lib/guide';
 import { GUIDE_PDF_NAME, guideDate, guidePdfPage } from '../src/lib/guide-pdf';
 import { JS_MEMBERS, LIST, type JsType } from '../src/lib/jsmembers';
@@ -48,7 +48,7 @@ describe('the API reference', () => {
   });
 
   it('lists the templates with their settings, and the limits as core has them', () => {
-    for (const t of [...SCRIPT_TEMPLATES, ...JS_TEMPLATES]) expect(api).toContain(`| \`${t.name}\` |`);
+    for (const t of [...SCRIPT_TEMPLATES, ...JS_TEMPLATES, ...PY_TEMPLATES]) expect(api).toContain(`| \`${t.name}\` |`);
     expect(api).toContain('| `xor_js` | Every byte EORed with one key byte');
     expect(api).toMatch(/\| `xor_js` \|.*\| `source`, `length`, `key`, `dest` \|/);
     expect(api).toContain('| An assembler script\'s run in memory | 200,000,000 instructions');
@@ -83,7 +83,7 @@ describe('the guide', () => {
 
   it('names the anchors Shift+F1 goes to', () => {
     const ids = idsOf(guide);
-    for (const id of ['g-directives', 'g-asm-language', 'g-names', 'g-scratchpads', 'g-run-asm', 'g-run-js', 'g-c64-screen', 'g-settings', 'g-requests', 'g-init', 'g-script-libraries']) expect(ids.has(id), id).toBe(true);
+    for (const id of ['g-directives', 'g-asm-language', 'g-names', 'g-scratchpads', 'g-run-asm', 'g-run-js', 'g-c64-screen', 'g-settings', 'g-requests', 'g-init', 'g-script-libraries', 'g-python', 'g-python-libraries']) expect(ids.has(id), id).toBe(true);
   });
 
   it('renders with an id on every heading and a bar on every example', () => {
@@ -192,6 +192,21 @@ describe('Shift+F1 on a word of the code', () => {
     expect(guideTopic('   ', 1, '', 'js')).toBeNull();
   });
 
+  it('finds the same in a Python script, read as Python writes it, and what Python has of its own', () => {
+    const src = 'd = disks.create("d64", name="X")\nd.add("A", mem[0:2])\nfor f in d.files:\n    print(f.name)\nr = cpu.call("x", a=1)';
+    expect(guideTopic('d = disks.create("d64", name="X")', at('d = disks.create("d64", name="X")', 'create'), src, 'py')).toEqual({ anchor: 'api-t-disks-create' });
+    expect(guideTopic('d.add("A", mem[0:2])', at('d.add("A", mem[0:2])', 'add'), src, 'py')).toEqual({ anchor: 'api-t-diskImage-add' });
+    expect(guideTopic('    print(f.name)', at('    print(f.name)', 'name'), src, 'py')).toEqual({ anchor: 'api-t-diskEntry-name' });
+    expect(guideTopic('x = addr("x")', at('x = addr("x")', 'addr'), '', 'py')).toEqual({ anchor: 'api-g-addr' });
+    expect(guideTopic('set_word(a, 1)', 1, '', 'py')).toEqual({ anchor: 'api-g-setWord' });
+    expect(guideTopic('print(mimir.hex(a))', at('print(mimir.hex(a))', 'hex'), '', 'py')).toEqual({ anchor: 'api-g-hex' });
+    expect(guideTopic('import mimir', at('import mimir', 'mimir'), '', 'py')).toEqual({ anchor: 'g-python' });
+    expect(guideTopic('print(py(r))', at('print(py(r))', 'py'), '', 'py')).toEqual({ anchor: 'g-python' });
+    expect(guideTopic('KEY = 0x5a   # the key', 1, '', 'py')).toEqual({ anchor: 'g-settings' });
+    expect(guideTopic('return {"total": total}', 1, '', 'py')).toEqual({ anchor: 'g-python-libraries' });
+    expect(guideTopic('total = 0', 1, '', 'py')).toEqual({ search: 'total' });
+  });
+
   it('finds Mimir\'s directives, the assembler\'s, the scratchpads and the names of an assembler script', () => {
     expect(guideTopic('  .mark data, data + 16, "text"', 4, '', 'asm')).toEqual({ anchor: 'g-directives' });
     expect(guideTopic('  .for (var i = 0; i < 4; i++) {', 4, '', 'asm')).toEqual({ anchor: 'g-asm-language' });
@@ -221,8 +236,11 @@ const env: ScriptEnv = { files: [program], names: new Map([['decrypt', 0x0810], 
 describe('the guide\'s examples', () => {
   const { examples } = renderGuide(guide);
   const scripts = examples.filter(x => x.lang);
-  it('are many, in both languages', () => {
+  // (Python for the examples written in it: loaded here as the app's worker loads it)
+  beforeAll(async () => { const { loadPyodide } = await import('pyodide'); setPython(await loadPyodide({ jsglobals: pythonGlobals() })); });
+  it('are many, in every language', () => {
     expect(scripts.filter(x => x.lang === 'js').length).toBeGreaterThan(10);
+    expect(scripts.filter(x => x.lang === 'py').length).toBeGreaterThanOrEqual(8);
     expect(scripts.filter(x => x.lang === 'asm').length).toBeGreaterThanOrEqual(4);
   });
   for (const [i, x] of scripts.entries()) {
@@ -230,7 +248,7 @@ describe('the guide\'s examples', () => {
     it(`${x.lang} example ${i + 1} runs: ${x.code.split('\n')[0].slice(0, 60)}`, () => {
       let at = 0xc000;
       const pads = x.pads.map(p => { const s = { name: p.name, start: at, size: p.size }; at += p.size; return s; });
-      const s: UserScript = { id: 'x', name: 'example', lang: 'kickass', ...(x.lang === 'js' ? { code: 'js' as const } : {}), source: x.code, pads };
+      const s: UserScript = { id: 'x', name: 'example', lang: 'kickass', ...(x.lang === 'js' || x.lang === 'py' ? { code: x.lang } : {}), source: x.code, pads };
       const c = checkScript(env, s);
       expect(c.problems.filter(p => p.level === 'error'), 'it checks out').toEqual([]);
       const run = runScript(env, s, c);

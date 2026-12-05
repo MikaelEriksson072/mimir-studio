@@ -10902,6 +10902,148 @@ test('scripts in JavaScript: mem, the program\'s own code called, what is printe
   });
 });
 
+test('scripts in Python: mem and its slices, the program\'s own code called, what is printed and marked up; an error with its line; the mounted disk; its settings; what a value has after its dot; nothing to reach out with; the templates in Python', async ({ workDir, app, page }) => {
+  // the program of the JavaScript test: xorit at $0818 EORs the 32 bytes at $0840 with $5a
+  const TEXT = 'HELLO FROM THE DECRYPTED BLOCK!!';
+  const code = [0x0b, 0x08, 0x0a, 0x00, 0x9e, 0x32, 0x30, 0x36, 0x31, 0x00, 0x00, 0x00,
+    0xa9, 0x03, 0xa2, 0x20, 0x20, 0x28, 0x08, 0x20, 0x18, 0x08, 0x60,
+    0xa2, 0x00, 0xbd, 0x40, 0x08, 0x49, 0x5a, 0x9d, 0x40, 0x08, 0xe8, 0xe0, 0x20, 0xd0, 0xf3, 0x60,
+    0x8d, 0x20, 0xd0, 0x8e, 0x21, 0xd0, 0x60];
+  const prg = [0x01, 0x08, ...code, ...Array(0x0840 - 0x0801 - code.length).fill(0), ...[...TEXT].map(c => c.charCodeAt(0) ^ 0x5a)];
+  const file = join(workDir, 'crypt-demo.prg');
+  writeFileSync(file, Uint8Array.from(prg));
+  await waitForListing(page);
+  await stubDialogs(app, { open: [file] });
+  await page.keyboard.press('Control+o');
+  await expect(toast(page, 'Loaded crypt-demo.prg at $0801')).toBeVisible();
+  const overview = page.getByRole('dialog', { name: 'Analysis overview' });
+  if (await overview.isVisible()) await page.keyboard.press('Escape');
+  await page.getByRole('tab', { name: 'Scripts' }).click();
+  const editor = page.locator('.scr-editor');
+  const printed = page.getByLabel('What the run printed');
+  const shown = async () => (await editor.locator('.view-lines').innerText()).replace(/ /g, ' ');
+  /** the code replaced by `lines` (pasted, so that the editor indents nothing by itself) */
+  const write = async (lines: string[]) => {
+    await page.getByRole('tab', { name: 'Scripts' }).click();
+    await page.keyboard.press('Escape');
+    await editor.locator('.view-lines').click();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('Delete');
+    await editor.locator('textarea.inputarea').evaluate((ta, text) => {
+      const dt = new DataTransfer();
+      dt.setData('text/plain', text);
+      ta.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    }, lines.join('\n'));
+    const last = lines.filter(l => l.trim()).pop();
+    if (last) await expect.poll(shown).toContain(last);
+  };
+  const run = async (lines: string[]) => { await write(lines); await page.keyboard.press('Control+Enter'); };
+
+  await test.step('a new Python script says what it is, checks out and has no debugger', async () => {
+    await page.getByRole('button', { name: 'New Python script' }).first().click();
+    await expect(toast(page, /^Script "script" made, in Python\. mem is the program's memory/)).toBeVisible();
+    await expect(page.getByRole('option', { name: 'script', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByLabel('Language')).toHaveText('Python');
+    await expect(page.locator('.scr-check')).toHaveText('Ready to run');
+    await expect(page.getByRole('button', { name: /^Debug/ })).toBeDisabled();
+    await expect(editor.locator('.view-lines')).toContainText('Python that runs in Mimir');
+  });
+
+  await test.step('it is Python 3.15: it calls the program\'s own loop, reads the result as a slice of mem, prints it and says what the bytes are', async () => {
+    await run(['import sys', 'd = 0x0840', 'r = cpu.call(0x0818)', 'text = mem[d:d + 32].decode("ascii")', 'print(text)',
+      'print(sys.version_info[:2], type(mem[d:d + 2]).__name__, r.x, mimir.hex(d))',
+      'for i, b in enumerate(mem[d:d + 2]):', '    if b:', '        print(i, chr(b))',
+      'mark(d, d + 32, "text")', 'name(d, "secret")']);
+    await expect(page.locator('.scr-end')).toContainText('Ran to its end', { timeout: 30_000 });
+    await expect(toast(page, /It changed 32 bytes of the program in 1 place: the listing and the source have them\. It marked up 2 things/)).toBeVisible();
+    await outTab(page, 'Last run');
+    await expect(printed).toHaveText(`${TEXT}\n(3, 15) bytes 32 $0840\n0 H\n1 E`);
+    await expect(page.getByRole('list', { name: 'What the run marked up' }).getByRole('listitem')).toHaveText(['$0840-$085f marked as Text (PETSCII)', '$0840 named secret']);
+    await page.getByRole('tab', { name: 'Listing' }).click();
+    await goTo(page, 'secret');
+    await expect(listing(page)).toContainText('secret:');
+    await expect(listing(page)).toContainText(TEXT.slice(0, 16));
+  });
+
+  await test.step('what it raises ends the run and is said with its line; Python\'s own errors too', async () => {
+    await run(['d = 0x0840', 'mem[addr("nowhere")] = 1']);
+    await expect(page.locator('.scr-end')).toContainText('Stopped with an error on line 2: NameError: "nowhere" is not a name of the program or a scratchpad');
+    await outTab(page, 'Last run');
+    await expect(page.getByRole('button', { name: 'Line 2', exact: true })).toBeVisible();
+    await run(['def half(n):', '    return 10 // n', 'print(half(5))', 'print(half(0))']);
+    await expect(page.locator('.scr-end')).toContainText('Stopped with an error on line 2: ZeroDivisionError');
+    await run(['for i in range(3)', '    print(i)']);
+    await expect(page.locator('.scr-end')).toContainText(/Stopped with an error on line 1: SyntaxError/);
+  });
+
+  await test.step('the mounted disk is there as disk, with Python\'s loops; nothing of the worker to reach out with, and Python\'s library', async () => {
+    await stubDialogs(app, { open: [join(repoDir, 'fixtures/d64/mimir-demo.d64')] });
+    await fromFileMenu(page, 'Mount disk images (D64, G64)…');
+    await expect(toast(page, 'Mounted mimir-demo.d64: "MIMIR DEMO", 3 files')).toBeVisible();
+    await run(['import js, json', 'print(disk.name + ": " + ",".join(f.name for f in disk.files))', 'print(len(disk.read("SPRITE")), hasattr(js, "fetch"), hasattr(js, "postMessage"), json.dumps([1, 2]))']);
+    await expect(page.locator('.scr-end')).toContainText('Ran to its end');
+    await expect(page.getByRole('tablist', { name: 'Output of the script' }).getByRole('tab', { name: /^Last run/ })).toHaveAttribute('aria-selected', 'true');
+    await expect(printed).toHaveText(/^MIMIR DEMO: RASTER DEMO,SPRITE,NOTES\n\d+ False False \[1, 2\]$/);
+  });
+
+  await test.step('a name in capitals given one value is a setting: its field sets the line', async () => {
+    const settings = page.getByRole('region', { name: 'Settings' });
+    await write(['SOURCE = 0x0840      # where the bytes are', 'KEY = 0x00           # the key', 'for i in range(4):', '    mem[SOURCE + i] ^= KEY']);
+    await outTab(page, 'Settings');
+    await expect(settings.getByLabel('Setting KEY', { exact: true })).toHaveValue('0x00');
+    await expect(settings.getByRole('row').filter({ hasText: 'KEY' }).last()).toContainText('the key');
+    const f = settings.getByLabel('Setting KEY', { exact: true });
+    await f.fill('0x5a');
+    await f.press('Enter');
+    await expect.poll(shown).toMatch(/KEY = 0x5a +# the key/);
+    await page.getByRole('button', { name: /^Run/ }).first().click();
+    await expect(page.locator('.scr-end')).toContainText('Ran to its end');
+    await expect(toast(page, /It changed 4 bytes of the program in 1 place/)).toBeVisible();
+  });
+
+  await test.step('the editor lists what a value has after its dot, in Python\'s loops too', async () => {
+    const suggest = page.locator('.suggest-widget.visible');
+    const rows = () => suggest.locator('.monaco-list-row .label-name');
+    const type = async (lines: string[], typed: string) => {
+      await write(lines.length ? [...lines, ''] : ['']);
+      await page.keyboard.press('Control+End');
+      await page.keyboard.type(typed);
+    };
+    await type([], 'disk.');
+    await expect(rows()).toHaveText(['name', 'id', 'tracks', 'files', 'read', 'sector']);
+    await type(['r = cpu.call(0x0810, a=1)'], 'print(r.');
+    await expect(rows()).toHaveText(['a', 'x', 'y', 'p', 'c', 'z', 'n', 'brk']);
+    await type(['for f in disk.files:'], '    print(f.');
+    await expect(rows()).toHaveText(['name', 'type', 'blocks', 'track', 'sector']);
+    await type([], 'mimir.');
+    await expect(suggest).toContainText('hex');
+    await page.keyboard.press('Escape');
+  });
+
+  await test.step('the templates have a tab for Python: a copy is a Python script with its settings in capitals, and decrypts into its scratchpad', async () => {
+    const settings = page.getByRole('region', { name: 'Settings' });
+    await page.getByRole('tablist', { name: 'Templates in' }).getByRole('tab', { name: 'Python' }).click();
+    await expect(page.getByRole('list', { name: 'Python templates' }).getByRole('listitem')).toHaveCount(31);
+    await page.getByRole('button', { name: 'Add the template XOR key byte to the project' }).click();
+    await expect(page.getByRole('option', { name: 'xor_py' })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByLabel('Language')).toHaveText('Python');
+    await outTab(page, 'Settings');
+    await expect(settings.getByLabel('Setting KEY', { exact: true })).toHaveValue('0x77');
+    for (const [name, value] of [['SOURCE', '0x0844'], ['LENGTH', '28'], ['KEY', '0x5a']]) {
+      const f = settings.getByLabel(`Setting ${name}`, { exact: true });
+      await f.fill(value);
+      await f.press('Enter');
+    }
+    // (a click on a setting's name shows its line in the code)
+    await settings.getByRole('button', { name: 'KEY', exact: true }).click();
+    await expect.poll(shown).toMatch(/KEY = 0x5a +# the key byte/);
+    await page.getByRole('button', { name: /^Run/ }).first().click();
+    await expect(page.locator('.scr-end')).toContainText('Ran to its end');
+    await outTab(page, 'Last run');
+    await expect(printed).toHaveText(/^\$0844-\$085f EOR \$5a -> \$[0-9a-f]{4}$/);
+  });
+});
+
 test('scripts\' settings: the values at the top of the code are fields that set the code; Run with values runs the script once for each row of a table and saves what each run gives', async ({ workDir, app, page }) => {
   // the program of the suggestions test: 32 bytes at $0840 EORed with $5a
   const TEXT = 'HELLO FROM THE DECRYPTED BLOCK!!';
@@ -12356,7 +12498,7 @@ test('a JavaScript script has disks: it makes a D64 and a D81 with files on them
     await runIt();
     await expect(printed).toHaveText('d64 RELEASE GAME,EXTRA GAME,NOTE 2', { timeout: 30_000 });
     // a D81 is kept for scripts: the D64 stays mounted
-    await expect(toast(page, /big\.d81: "FOR SCRIPTS", a D81 with 1 file, kept for scripts: disks\.mounted in a JavaScript script is this disk \(release\.d64 stays mounted\)/)).toBeVisible({ timeout: 30_000 });
+    await expect(toast(page, /big\.d81: "FOR SCRIPTS", a D81 with 1 file, kept for scripts: disks\.mounted in a JavaScript or Python script is this disk \(release\.d64 stays mounted\)/)).toBeVisible({ timeout: 30_000 });
     await setCode(['const m = disks.mounted;', 'print(m.kind, m.name, m.read("one").join(), disk.name);']);
     await runIt();
     await expect(printed).toHaveText('d81 FOR SCRIPTS 1,2,3 RELEASE', { timeout: 30_000 });

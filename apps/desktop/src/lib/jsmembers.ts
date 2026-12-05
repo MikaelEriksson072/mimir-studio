@@ -2,7 +2,8 @@
  * the value before it. The values are those a script is given (script-js.ts): the disk, a file of its directory, the
  * CPU, what a call gives back, a file of the program, bytes (mem, a scratchpad, a file read from the disk), a list
  * and a text. What a name is, is read from the code: `const r = cpu.call(…)`, `for (const f of disk.files)`,
- * `disk.files.map(f => …)`. */
+ * `disk.files.map(f => …)`; in a Python script (the same values, core's script-py.ts) `r = cpu.call(…)`,
+ * `for f in disk.files:` (in a comprehension and with enumerate too), `disk.files.map(lambda f: …)`. */
 
 /** a property or a method of a value: its name, what is put in (a method with its `(`) and what it is */
 export interface JsMember { label: string; insert: string; detail: string }
@@ -273,15 +274,15 @@ export const JS_MEMBERS: Readonly<Record<JsType, readonly JsMember[]>> = {
     m('all', 'the project\'s scripts: a list of { name, code, source, settings, … }'), m('names', 'their names'), m('self', 'the script that runs'),
     m('find', 'find("name"): a script of the project, or null', true),
     m('library', 'the scripts of the library folder: a list, as all'), m('templates', 'the templates: a list of { name, title, about, code, source, safe, settings }'),
-    m('call', 'call("name", { setting: value }): another JavaScript script\'s code run here, in this run (the same mem and print); gives what its code returns', true),
+    m('call', 'call("name", { setting: value }): another script\'s code run here, in this run (the same mem and print); gives what its code returns. A JavaScript script calls JavaScript scripts, a Python script both', true),
     m('use', 'use("name"): as call: a script that ends with return { … } is a library', true),
-    m('add', 'add("name", source, { code, safe, when, key }): a new script in the project, when the run has ended well; code "js" or "asm"', true),
+    m('add', 'add("name", source, { code, safe, when, key }): a new script in the project, when the run has ended well; code "js", "py" or "asm" (left out: the language of the script that adds it)', true),
     m('edit', 'edit("name", { source, settings, safe, when, key, name }): a script of the project changed, when the run has ended well', true),
     m('run', 'run("name", { settings }): another script run when this run has ended, as Run runs it', true),
     m('requests', 'what the script has asked for so far, a text each'),
   ],
   scriptOne: [
-    m('name', 'its name'), m('code', 'what it is written in: "js" or "asm"'), m('lang', 'the assembler its assembler code is for: "kickass" or "64tass"'), m('source', 'its code'), m('lines', 'how many lines its code is'),
+    m('name', 'its name'), m('code', 'what it is written in: "js", "py" or "asm"'), m('lang', 'the assembler its assembler code is for: "kickass" or "64tass"'), m('source', 'its code'), m('lines', 'how many lines its code is'),
     m('safe', 'true when it runs in safe mode'), m('when', 'when it runs by itself: "build", "load" or null'), m('key', 'the key that runs it, or null'), m('machine', '"c64" when it runs in the whole C64, else null'),
     m('pads', 'its scratchpads: a list of { name, start, end, size }'), m('settings', 'its settings: a list of { name, value, line, comment }'), m('self', 'true for the script that runs'),
     m('setting', 'setting("name"): a setting\'s value as its code writes it, or null', true),
@@ -289,7 +290,7 @@ export const JS_MEMBERS: Readonly<Record<JsType, readonly JsMember[]>> = {
     m('call', 'call({ setting: value }): its code run here, in this run; gives what it returns (JavaScript only)', true),
   ],
   scriptSetting: [m('name', 'its name'), m('value', 'its value as the code writes it'), m('line', 'the line it is on'), m('comment', 'what its line says it is')],
-  scriptTemplate: [m('name', 'the name a copy gets'), m('title', 'what the list of templates shows'), m('about', 'what it does, in a line'), m('code', '"js" or "asm"'), m('source', 'its code'), m('lines', 'how many lines'), m('safe', 'true when a copy starts in safe mode'), m('settings', 'its settings: a list of { name, value, line, comment }')],
+  scriptTemplate: [m('name', 'the name a copy gets'), m('title', 'what the list of templates shows'), m('about', 'what it does, in a line'), m('code', '"js", "py" or "asm"'), m('source', 'its code'), m('lines', 'how many lines'), m('safe', 'true when a copy starts in safe mode'), m('settings', 'its settings: a list of { name, value, line, comment }')],
   snapshot: [
     m('name', 'the snapshot\'s file'), m('machine', 'the machine VICE ran: "C64SC" (x64sc) or "C64"'), m('vice', 'the VICE version that wrote it'), m('format', 'the snapshot format, "2.0"'), m('size', 'how many bytes the .vsf is'),
     m('cpu', 'the 6510 as it was: { pc, a, x, y, sp, status, flags }, read and set'), m('port', 'the 6510 port: { data ($01), dir ($00), config }'),
@@ -594,6 +595,10 @@ export const JS_MEMBERS: Readonly<Record<JsType, readonly JsMember[]>> = {
 export const ELEMENT: Partial<Record<JsType, JsType>> = { dbgTraces: 'dbgTrace', asmFileRows: 'asmFileRow', asmProblems: 'asmProblem', cartChips: 'cartChip', cartLayouts: 'cartLayout', diskFiles: 'diskFile', files: 'file', layers: 'layer', ranges: 'file', texts: 'text', areas: 'area', loaders: 'loader', loaderGroups: 'loaderGroup', loaderFiles: 'loaderFile', exportFiles: 'exportFile', builtFiles: 'builtFile', libItems: 'libItem', tapeEntries: 'tapeEntry', diskEntries: 'diskEntry', scriptList: 'scriptOne', scriptSettings: 'scriptSetting', scriptPads: 'file', scriptTemplates: 'scriptTemplate', snapSprites: 'snapSprite', snapModules: 'snapModule', blockList: 'block', structFields: 'structField', customTypes: 'customType', tunes: 'tune', dump: 'bytes', voices: 'voice' };
 const LIST_GIVES_ONE = /^(find|at)$/, LIST_GIVES_LIST = /^(filter|slice)$/, CALLBACKS = 'map|forEach|filter|find|some|every|findIndex';
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** whether the code read is Python (set for the time of one look-up: pyTypeOf) */
+let python = false;
+/** whether the code gives `name` a value of its own, in place of the one a script is given */
+const ownName = (name: string, source: string): boolean => (python ? new RegExp(`(?:^|\\n)[ \\t]*${name}\\s*=[^=]`).test(source) : new RegExp(`\\b(?:const|let|var)\\s+${name}\\b`).test(source));
 
 /** The expression that ends a text: names, dots, and whole (…) and […] groups, read from its end back. */
 export function tailExpression(text: string): string {
@@ -623,6 +628,19 @@ function firstPart(text: string, stop: string): string {
     if (ch === '(' || ch === '[' || ch === '{') depth++; else if (ch === ')' || ch === ']' || ch === '}') depth--;
   }
   return text;
+}
+
+/** a Python expression a loop goes over, from what follows its `in`: up to the colon, the `if` or the bracket that
+ *  ends it; of `enumerate(xs)` it is xs */
+function loopOver(text: string): string {
+  let t = firstPart(firstPart(text, ':'), '#').replace(/\s+if\s.*$/, '').trim();
+  // (a comprehension ends with its bracket, or with that of the call it is in)
+  for (let depth = 0, i = 0; i < t.length; i++) {
+    if (t[i] === '(' || t[i] === '[') depth++;
+    else if ((t[i] === ')' || t[i] === ']') && --depth < 0) { t = t.slice(0, i); break; }
+  }
+  const en = /^enumerate\((.*)\)$/.exec(t.trim());
+  return (en ? firstPart(en[1], ',') : t).trim();
 }
 
 /** the last part of an expression and what is before it: `disk.files[0]` → [`disk.files`, `[0]`] */
@@ -664,9 +682,25 @@ export function jsTypeOf(expr: string, source: string, depth = 0): JsType | null
   if (e === 'tapes') return 'tapes';
   if (e === 'cartridges') return 'cartridges';
   if (e === 'assembler') return 'assembler';
-  if (e === 'debug' && !/\b(?:const|let|var)\s+debug\b/.test(source)) return 'debug';
+  if (e === 'debug' && !ownName('debug', source)) return 'debug';
   if (e === 'loaders') return 'loaders';
-  if (e === 'screen' && !/\b(?:const|let|var)\s+screen\b/.test(source)) return 'screen';
+  if (e === 'screen' && !ownName('screen', source)) return 'screen';
+  if (python && /^[A-Za-z_]\w*$/.test(e)) {
+    const n = esc(e), V = String.raw`[\w.()\[\]"']+`;
+    // r = cpu.call(…)
+    const decl = new RegExp(String.raw`(?:^|\n)[ \t]*${n}\s*=(?!=)\s*([^\n]+)`).exec(source);
+    if (decl) { const t = jsTypeOf(firstPart(decl[1], '#').trim(), source, depth + 1); if (t) return t; }
+    // for f in disk.files:   [f.name for f in disk.files]   for i, f in enumerate(disk.files):
+    const loop = new RegExp(String.raw`\bfor\s+(?:[A-Za-z_]\w*\s*,\s*)?${n}\s+in\s+([^\n]+)`).exec(source);
+    if (loop) { const t = jsTypeOf(loopOver(loop[1]), source, depth + 1); if (t && ELEMENT[t]) return ELEMENT[t]!; }
+    // disk.files.map(lambda f: …)
+    const cb = new RegExp(String.raw`(${V})\.(?:${CALLBACKS})\(\s*lambda\s+${n}\b`).exec(source);
+    if (cb) { const t = jsTypeOf(tailExpression(cb[1]), source, depth + 1); if (t && ELEMENT[t]) return ELEMENT[t]!; }
+    // sorted(disk.files, key=lambda f: …), filter(lambda f: …, disk.files)
+    const key = new RegExp(String.raw`\b(?:sorted|max|min|filter|map)\(\s*(?:lambda\s+${n}\b[^,\n]*,\s*(${V})|(${V})\s*,\s*(?:key\s*=\s*)?lambda\s+${n}\b)`).exec(source);
+    if (key) { const t = jsTypeOf(tailExpression(key[1] ?? key[2]), source, depth + 1); if (t && ELEMENT[t]) return ELEMENT[t]!; }
+    return null;
+  }
   if (/^[A-Za-z_$][\w$]*$/.test(e)) {
     const n = esc(e);
     // const r = cpu.call(…)
@@ -811,9 +845,16 @@ export function jsTypeOf(expr: string, source: string, depth = 0): JsType | null
 
 /** What a value has, by the text before the dot the cursor is after: the members of its kind that start with what is
  *  typed after the dot (all of them with nothing typed). null: the value before the dot is not one Mimir knows. */
-export function jsMembers(beforeDot: string, typed: string, source: string): JsMember[] | null {
-  const t = jsTypeOf(tailExpression(beforeDot), source);
+export function jsMembers(beforeDot: string, typed: string, source: string, py = false): JsMember[] | null {
+  const t = py ? pyTypeOf(tailExpression(beforeDot), source) : jsTypeOf(tailExpression(beforeDot), source);
   if (!t) return null;
   const want = typed.toLowerCase();
   return JS_MEMBERS[t].filter(x => x.label.toLowerCase().startsWith(want) && x.label.length > typed.length);
+}
+
+/** What kind of value an expression is in a Python script's code: as jsTypeOf, with a name's value read the way
+ *  Python gives it one (an assignment, a `for … in`, a lambda's parameter). */
+export function pyTypeOf(expr: string, source: string): JsType | null {
+  python = true;
+  try { return jsTypeOf(expr, source); } finally { python = false; }
 }

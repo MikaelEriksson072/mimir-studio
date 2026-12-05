@@ -18,6 +18,7 @@ import { assembleIn, codeLabels, codeOfLine, langIs, langOf, lineComment, needsT
 import { planPatch, programNames, withoutPatch, withPatch } from './patch';
 import { scriptActions, scriptDirectives, type ScriptAction } from './script-actions';
 import { checkJs, runJs } from './script-js';
+import { runPy } from './script-py';
 import { SCREEN_C64, screenMemory, screenRanges, screenRoutine, screenTraps, startScreenMemory, TextScreen, type ScreenSize, type ScriptScreen } from './script-screen';
 import { fileSpaces } from './spaces';
 import { OPC } from './cpu/opcodes';
@@ -186,6 +187,16 @@ export const padName = (pads: readonly ScriptPad[]): string => { for (let i = 1;
  */
 export function newScript(taken: readonly { name: string }[], body: readonly string[] = [], id = Math.random().toString(36).slice(2, 10), lang: ScriptLang = 'kickass', code?: UserScript['code']): UserScript {
   const name = scriptName(taken);
+  if (code === 'py') return { id, name, lang: langIs(lang), code, pads: [], source: [
+    `# ${name}: Python that runs in Mimir. mem is the program's memory (a copy): what it`,
+    '# changes in the program\'s bytes goes into the program and its .asm; this code never does.',
+    '#   addr("label")             a label\'s address        pad("pad1")   a scratchpad\'s bytes',
+    '#   mem[a], mem[a:b]          a byte, bytes             mem[a] = v, mem[a:b] = data',
+    '#   cpu.call("label", a=1)    run the program\'s code   print(...)    a line under Last run',
+    '#   mark(start, end, "text"), name(a, "label"), note(a, "text"), junk(start, end)',
+    ...(body.length ? body : ['']),
+    '',
+  ].join('\n') };
   if (code === 'js') return { id, name, lang: langIs(lang), code, pads: [], source: [
     `// ${name}: JavaScript that runs in Mimir. mem is the program's memory (a copy): what`,
     '// it changes in the program\'s bytes goes into the program and its .asm; this code never does.',
@@ -393,8 +404,8 @@ export function checkScript(env: ScriptEnv, script: Pick<UserScript, 'source' | 
     if (p.data && p.data.length > p.size) problems.push({ level: 'warning', pad: i, msg: `Scratchpad "${p.name}" starts with ${p.data.length} bytes but holds ${p.size}: a run starts it with the first ${p.size}.` });
     good.push(p);
   });
-  // JavaScript: its scratchpads are all there is to check before it runs
-  if (script.code === 'js') return checkJs(problems);
+  // JavaScript and Python: the scratchpads are all there is to check before it runs
+  if (script.code) return checkJs(problems);
   const pads = good.map(p => ({ start: p.start, end: p.start + p.size }));
   const names = withAddressNames(scriptNames(env, script.pads), text);
   const at = (pc: number) => assembleIn(lang, { 'script.asm': text }, 'script.asm', { names, pc });
@@ -532,8 +543,10 @@ export interface ScriptRun {
   /** what a JavaScript script asked of the Assembler's debugger (script-debug.ts): its breakpoints set, its Debug
    *  started: done by the Assembler when the run has ended well; safe mode only says so */
   debug?: import('./script-debug').ScriptDebugRequest;
-  /** the run was a JavaScript script's: it has no RTS of its own, and its instructions are those of the program's code it called */
+  /** the run was a JavaScript or a Python script's: it has no RTS of its own, and its instructions are those of the program's code it called */
   js?: boolean;
+  /** and it was a Python script's */
+  py?: boolean;
   actions?: ScriptAction[];
   /** the program's memory the run wrote, from $0200 (also where it wrote the bytes that were there, and where no
    *  file has bytes) */
@@ -879,6 +892,7 @@ export function runChanges(mem: Uint8Array, before: Uint8Array, files: ScriptEnv
 /** Run a script that checked ok to its end (ScriptMachine), in one go; `stopAt`: the run ends when it gets to this
  *  address (before the instruction there runs). */
 export function runScript(env: ScriptEnv, script: Pick<UserScript, 'source' | 'pads' | 'init'> & Partial<Pick<UserScript, 'lang' | 'code'>>, check: ScriptCheck = checkScript(env, script), limit = SCRIPT_LIMIT, stopAt: Addr | null = null, screen: Partial<ScreenSize> = SCREEN_C64): ScriptRun {
+  if (script.code === 'py') return runPy(env, script, { screen });
   if (script.code === 'js') return runJs(env, script, { screen });
   const m = new ScriptMachine(env, script, check, limit, screen);
   if (stopAt == null) m.runUntil(null);

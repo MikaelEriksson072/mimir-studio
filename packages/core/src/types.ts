@@ -393,6 +393,9 @@ export interface ScriptZpInit { at: Addr; value: number; word?: boolean }
  */
 export interface ScriptInit { a?: number; x?: number; y?: number; p?: number; zp?: ScriptZpInit[] }
 
+/** the languages a script is written in besides the assemblers: JavaScript and Python (both are given the same API) */
+export type ScriptCode = 'js' | 'py';
+
 /**
  * A script the user writes in Mimir to work on the program's bytes (spec 10.3): assembled with the program's names
  * at hand and run on a copy of the program's memory in an emulated 6510. Its code is never in the export or Build &
@@ -403,9 +406,9 @@ export interface UserScript {
   /** unique in the project */
   name: string;
   lang: ScriptLang;
-  /** what its code is written in when that is not the assembler `lang` says: `js`, JavaScript (script-js.ts). `lang`
-   *  is then only what its scratchpads' start content is written in */
-  code?: 'js';
+  /** what its code is written in when that is not the assembler `lang` says: `js`, JavaScript (script-js.ts), or
+   *  `py`, Python (script-py.ts). `lang` is then only what its scratchpads' start content is written in */
+  code?: ScriptCode;
   source: string;
   pads: ScriptPad[];
   /** addresses of the program linked to the script from the listing or the source (a right-click): the editor shows

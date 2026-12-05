@@ -2,7 +2,7 @@
  * (its scratchpads and its changes to the program are kept in the project, the rest of a run is not), the one running
  * and the output's height; and the library of scripts, which every project can take a copy of (kept by the app). */
 import { create } from 'zustand';
-import { c64Speed, readScriptFile, scriptFileName, scriptFileText, b64dec, b64enc, tidyInit, SCREEN_C64, screenSize, type ScreenSize, type Patch, type ScriptInit, type ScriptLang, type ScriptPad, type ScriptPadSource, type ScriptRun, type ScriptWatchEntry, type ScriptWriteFailure, type ScriptZpInit, type UserScript } from '@mimir/core';
+import { c64Speed, readScriptFile, scriptFileName, scriptFileText, b64dec, b64enc, tidyInit, SCREEN_C64, screenSize, type ScreenSize, type Patch, type ScriptCode, type ScriptInit, type ScriptLang, type ScriptPad, type ScriptPadSource, type ScriptRun, type ScriptWatchEntry, type ScriptWriteFailure, type ScriptZpInit, type UserScript } from '@mimir/core';
 import { store } from '../lib/util';
 
 /** the output's tabs (spec 10.3): what the runs start with, the watch list, what the script changed in the program,
@@ -26,7 +26,7 @@ export interface ScriptRunKept { run: ScriptRun; source: string; at: number; fai
 
 /** a script in the library: its code and its scratchpads (without what they held), whether it runs in safe mode,
  *  what its runs start with and its watch list (what the user added and took off) */
-export interface LibraryScript { name: string; lang: ScriptLang; code?: 'js'; source: string; pads: Omit<ScriptPad, 'bytes'>[]; saved: number; safe?: boolean; init?: ScriptInit; machine?: 'c64'; stopAt?: string; watch?: ScriptWatchEntry[]; unwatch?: string[];
+export interface LibraryScript { name: string; lang: ScriptLang; code?: ScriptCode; source: string; pads: Omit<ScriptPad, 'bytes'>[]; saved: number; safe?: boolean; init?: ScriptInit; machine?: 'c64'; stopAt?: string; watch?: ScriptWatchEntry[]; unwatch?: string[];
   /** its table of values (Run with values…), and the names of the program its code needs (a routine the user named): where a program has them, the script fits it */
   table?: string; needs?: string[];
   /** when it runs by itself: `load`, it is added to every program opened and run there; `build`, before Build & Run */
@@ -78,7 +78,7 @@ export const runScreenSize = (): ScreenSize => { const p = useScripts.getState()
 const LIST_FOLDED_KEY = 'kr.scriptListFolded';
 const LIST_W_KEY = 'kr.scriptListW';
 /** the Scripts tab's list: how narrow and how wide its edge can be dragged, and its width at first */
-export const SCRIPT_LIST_W = { min: 120, max: 700, start: 150 } as const;
+export const SCRIPT_LIST_W = { min: 120, max: 700, start: 168 } as const;
 export const clampListW = (w: number) => Math.round(Math.max(SCRIPT_LIST_W.min, Math.min(SCRIPT_LIST_W.max, w)));
 const TEMPLATES_FOLDED_KEY = 'kr.scriptTemplatesFolded';
 const isPad = (p: unknown): p is Omit<ScriptPad, 'bytes'> => !!p && typeof (p as ScriptPad).name === 'string' && Number.isInteger((p as ScriptPad).start) && Number.isInteger((p as ScriptPad).size);
@@ -108,7 +108,7 @@ const readLibrary = (): LibraryScript[] => {
     .map(s => {
       const init = readInit(s.init), watch = readWatch(s.watch), unwatch = Array.isArray(s.unwatch) ? s.unwatch.filter((k): k is string => typeof k === 'string') : [];
       return {
-        name: s.name, lang: s.lang === '64tass' ? '64tass' : 'kickass', ...(s.code === 'js' ? { code: 'js' as const } : {}), source: s.source, saved: Number(s.saved) || 0, ...(s.safe === true ? { safe: true } : {}), ...(init ? { init } : {}), ...(s.machine === 'c64' ? { machine: 'c64' as const } : {}), ...(typeof s.stopAt === 'string' && s.stopAt.trim() ? { stopAt: s.stopAt.slice(0, 200) } : {}),
+        name: s.name, lang: s.lang === '64tass' ? '64tass' : 'kickass', ...(s.code === 'js' || s.code === 'py' ? { code: s.code } : {}), source: s.source, saved: Number(s.saved) || 0, ...(s.safe === true ? { safe: true } : {}), ...(init ? { init } : {}), ...(s.machine === 'c64' ? { machine: 'c64' as const } : {}), ...(typeof s.stopAt === 'string' && s.stopAt.trim() ? { stopAt: s.stopAt.slice(0, 200) } : {}),
         ...(watch.length ? { watch } : {}), ...(unwatch.length ? { unwatch } : {}),
         pads: s.pads.map(({ name, start, size, fill, data, src, role, load }) => {
           const d = readData(data), w = readSrc(src);

@@ -216,12 +216,14 @@ mimir-studio/
 │  ├─ src/script-brokkr.ts         Brokkr för ett JavaScript-skript: `brokkr` (packa, kruncha, avkruncha) (10.3)
 │  ├─ src/script-sindri.ts         Sindri för ett JavaScript-skript: `sindri` (uppackaren, en hel C64, disassemblering) (10.3)
 │  ├─ src/script-templates-js.ts   skriptmallarna i JavaScript: exempel på vad språket är bra på (10.3)
+│  ├─ src/script-templates-py.ts   samma mallar skrivna i Python (10.3)
 │  ├─ src/script-watch.ts          skriptets watch-lista: det koden skriver, hittat i koden, och värdena (10.3)
 │  ├─ src/script-files.ts          ett skript kört på filer: filen i en scratchpad, och vad körningen ger som filer (10.3)
 │  ├─ src/script-suggest.ts        skript som analysen föreslår: dekrypteringsloopar och rutinanrop (10.3)
 │  ├─ src/script-machine.ts        ett skript kört i hela C64:an: ROM, I/O, avbrott och 1541 med disken (10.3)
 │  ├─ src/script-actions.ts        skriptens egna direktiv: .mark, .name, .note och .junk (10.3)
-│  ├─ src/script-js.ts             skript i JavaScript: mem, addr, pad, cpu.call, disk (10.3)
+│  ├─ src/script-js.ts             skript i JavaScript: mem, addr, pad, cpu.call, disk; motorn som JavaScript och Python delar (runCode, ScriptEngine) (10.3)
+│  ├─ src/script-py.ts             skript i Python 3.15 (Pyodide): bryggan PY_PRELUDE, runPy, setPython (10.3)
 │  ├─ src/script-params.ts         skriptets inställningar ur koden, och en tabell av värden att köra med (10.3)
 │  ├─ src/script-file.ts           ett skript som fil: koden med en huvudrad, och om det passar ett program (10.3)
 │  ├─ src/script-hooks.ts          skriptets tangent, och körning på det byggda programmet före Build & Run (10.3)
@@ -263,8 +265,8 @@ interface Project {
 
 interface UserScript {                    // se 10.3
   id: string; name: string;               // namnet är unikt i projektet
-  lang: 'kickass';                        // Kick Assembler; fler språk (Python) kan komma
-  code?: 'js';                            // koden är JavaScript (script-js.ts); lang är då bara scratchpadsens språk
+  lang: 'kickass';                        // assemblern (Kick Assembler eller 64tass)
+  code?: 'js' | 'py';                     // koden är JavaScript (script-js.ts) eller Python (script-py.ts); lang är då bara scratchpadsens språk
   source: string;
   pads: ScriptPad[];                      // skriptets egna scratchpads (data utanför programmet, t.ex. en logg)
   links?: Addr[];                         // adresser i programmet länkade till skriptet (högerklick i .asm); visas med namnet (linkName)
@@ -3085,8 +3087,8 @@ $06, $08` i `.asm`-filen efter en körning.
     *Marked up* vad som gjordes; meddelandet efter körningen säger hur många. **I safe mode görs ingenting**: listan
     heter *Would mark up*, och *Write into the program* gör dem. De hör inte till skriptets patchar: *Take out* och en
     ny körning tar inte bort dem (Ctrl+Z gör det). *Run on files…* gör dem inte.
-- **Skript i JavaScript** (`script-js.ts`, `UserScript.code` = `'js'`, 2026-11-22; Python kan komma senare på samma
-  sätt): samma uppgift som ett skript i assembler (arbeta på programmets byte, och det som ändras blir skriptets
+- **Skript i JavaScript** (`script-js.ts`, `UserScript.code` = `'js'`, 2026-11-22; Python kom 2026-12-05 på samma
+  sätt, se *Skript i Python* sist i 10.3): samma uppgift som ett skript i assembler (arbeta på programmets byte, och det som ändras blir skriptets
   patchar), skrivet i ett språk med loopar, arrayer och strängar, som lånar programmets egna 6510-rutiner när det
   behövs. *JS*-knappen bredvid `+` i skriptlistan (och *JavaScript* i den tomma vyn) gör ett; `lang` är då bara
   språket scratchpadsens startinnehåll skrivs i.
@@ -3175,8 +3177,8 @@ $06, $08` i `.asm`-filen efter en körning.
   `disk.files.forEach((f, i) => …)`, `const first = disk.files[0]`; uttrycket framför punkten läses bakifrån över
   hela parenteser (`tailExpression`). Efter punkten på ett värde Mimir inte känner föreslås ingenting, och inte inuti
   en text.
-- **Mallar i JavaScript** (`script-templates-js.ts`, `JS_TEMPLATES`, 2026-11-22): listans *Templates* har två flikar,
-  *Assembler* (dekrypteringsmallarna, som förut) och *JavaScript* (vald flik sparas av appen,
+- **Mallar i JavaScript** (`script-templates-js.ts`, `JS_TEMPLATES`, 2026-11-22): listans *Templates* har flikarna
+  *Assembler* (dekrypteringsmallarna, som förut) och *JavaScript* (och sedan 2026-12-05 *Python*, se *Skript i Python*) (vald flik sparas av appen,
   `kr.scriptTemplatesTab`). JavaScript-mallarna är exempel på det språket är bra på i Mimir, var och en något man
   vill göra med ett program; en kopia läggs till som ett JavaScript-skript med *Settings* visad:
   - *XOR key byte* (`xor_js`): varje byte EOR:ad med en nyckel, till scratchpaden `result` eller på plats.
@@ -3948,6 +3950,86 @@ $06, $08` i `.asm`-filen efter en körning.
   scope vars etiketter koden utanför inte ser (varje varv i `.for` och `.while` sitt eget), medan `.pseudopc { }`
   inte gör det, `else` står på raden efter en `.if` utan block, och ett villkor måste vara sant eller falskt. Ett
   okänt namn är ett fel på raden som använder det. Testerna assemblerar samma kod med KickAss.jar och jämför byten.
+
+- **Skript i Python** (`script-py.ts`, `UserScript.code` = `'py'`, 2026-12-05): det tredje skriptspråket, med **hela
+  API:et** som ett JavaScript-skript får, under samma namn (`mem`, `addr`, `pad`, `cpu`, `files`, `screen`, `mark`,
+  `name`, `note`, `junk`, `save`, `disk`, `disks`, `tapes`, `cartridges`, `blocks`, `sid`, `library`, `loader`,
+  `sindri`, `brokkr`, `debug`, `assembler`, `build`, `exporter`, `scripts`, `snapshot`). *Py*-knappen bredvid *JS* i
+  skriptlistan (och *Python* i den tomma vyn) gör ett; `lang` är då bara scratchpadsens språk, som för JavaScript.
+  - **Python är CPython 3.15 byggd för WebAssembly** (Pyodide, npm-paketet `pyodide`, låst till
+    `PYODIDE_VERSION` = `315.0.0-alpha.3`, som har Python 3.15.2; stabila Pyodide var 314 = Python 3.14 när det här
+    gjordes, så 3.15 finns bara som alfa: när `315.0.0` kommer är det ett versionsbyte i de två `package.json`).
+    Den följer med Mimir: inget installeras och datorns egen Python används inte. Valt framför en `python.exe` som
+    körs utanför appen därför att API:et är synkrona JavaScript-objekt med funktioner (ett anrop över en processgräns
+    hade behövt hela API:et som meddelanden) och därför att skriptet då går i samma worker-sandlåda som JavaScript.
+  - **Motorn är delad** (`script-js.ts`): `runCode(env, script, extras, engine)` bygger allt ett skript får, och en
+    `ScriptEngine` (`code`, `calls`, `run`, `call`) kör källan; `JS_ENGINE` är JavaScript (`new Function`),
+    `pythonEngine(py)` är Python. `runJs` och `runPy` är `runCode` med var sin motor, så allt som läggs till i API:et
+    finns i båda språken utan mer arbete. Resultatet är samma `ScriptRun` (`js: true`, och `py: true` för Python).
+  - **Core laddar inte Python**: den som kör skript gör det och lämnar över den med `setPython(py)` (`PythonRuntime`:
+    `runPython`, `toPy`). Utan den slutar körningen med felet *Python is not loaded here …*. `pythonGlobals()` ges
+    som `jsglobals` till `loadPyodide`, så att skriptets `import js` inte når workerns (eller Nodes) globaler.
+  - **Bryggan** är `PY_PRELUDE`, Python-kod som körs en gång per laddad Python och ger `run` och `call`. Det skriptet
+    får är JavaScripts egna värden, vart och ett i ett Python-värde som beter sig som Pythons:
+    - **byte** (`mem`, en scratchpad, en fils byte: `Bytes`): `mem[a]` är ett tal, `mem[a:b]` en **kopia** som Pythons
+      `bytes`, `mem[a] = v` och `mem[a:b] = data` skriver (ett värde tas `& 0xff`, som en lagring på C64:an; en skiva
+      tar lika många byte som den har, annars `ValueError`); `len`, `in`, `==`, iteration, `find`, `index`, `count`,
+      `hex`, `decode`, `bytes(mem)` och buffertprotokollet (`struct.unpack_from("<H", mem, a)`); JavaScripts egna
+      metoder finns kvar (`mem.subarray(a, b)` är en vy, `fill`, `set`);
+    - **listor** (`disk.files`, `blocks.all`: `List`): index, skivor (en Python-`list`), loopar, `len`, `in`, och
+      JavaScripts metoder med en funktion eller en lambda (`filter`, `map`, `find`);
+    - **ting** (`disk`, `cpu`, en fil, ett block: `Obj`): medlemmar med punkt eller som nyckel, `dir()` listar dem;
+      ett namn är JavaScripts (`setWord`) eller skrivet på Pythons sätt (`set_word`, `break_at`), och ett av Pythons
+      ord får `_` efter sig (`debug.live.continue_()`); ett namn i versaler (en inställning) lämnas som det är;
+    - **funktioner** (`Fn`): det JavaScript ger i ett sista `{ … }` ges med namn (`cpu.call("x", a=1)`) eller som en
+      dict; `bytes`/`bytearray`/`memoryview` går in som `Uint8Array`, listor och tupler som arrayer, dict som objekt,
+      en funktion eller lambda som en funktion (anropad med högst så många värden som den tar);
+    - `null` och `undefined` är `None`; Mimirs fel är Pythons: `NameError` (ReferenceError), `ValueError`
+      (RangeError), `TypeError`, annars `RuntimeError`;
+    - `print` är Pythons egen (stdout, en rad under **Last run** per rad; stderr kastas, och `input()` har inget att
+      läsa: `EOFError`); `hex` är Pythons egen, Mimirs `$1a2b` är `mimir.hex(värde, siffror)`; `py(värde)` gör ett
+      av Mimirs värden till ren Python hela vägen ner (`bytes`, `list`, `dict`, en kopia);
+    - namnen finns också som modulen `mimir` (`import mimir`, `from mimir import mem, addr`).
+  - **Skriptet är en modul**, körd en gång uppifrån och ned (globaler är globaler, `def` ser dem). `return` överst
+    avslutar körningen där (källan skrivs om i AST:n till ett undantag av `BaseException`), liksom `exit()`. Bara
+    scratchpadsen kontrolleras före körningen; ett syntaxfel sägs av körningen med sin rad. Ett fel som avslutar
+    körningen sägs med typ, text och raden i skriptet (*Stopped with an error on line 2: NameError: …*).
+  - **Standardbiblioteket** finns (`struct`, `re`, `itertools`, `zlib`, `hashlib`, `json`, `dataclasses` …). Det som
+    inte finns: paket från PyPI (ingen `pip`, ingen `numpy`), nätverk, trådar, `asyncio.run` och datorns filer
+    (`open` når Pythons eget filsystem i minnet).
+  - **Inställningar** (`script-params.ts`): raderna vid vänsterkanten som ger ett **namn i versaler** ett värde
+    (`KEY = 0x77   # the key byte`); ett namn i gemener är kodens eget. Settings-fliken och *Run with values…* som
+    för de andra språken (`true`/`false` skrivs `True`/`False`).
+  - **Biblioteksfilen** är `namn.py`, med huvudraden `# mimir-script {json}` (`script-file.ts`).
+  - **Skript som bibliotek** (`script-scripts.ts`, `ScriptsRunner`): ett Python-skript anropar Python-skript
+    (`scripts.call("namn", KEY=1)`: det som skriptet returnerar överst ges tillbaka som det är i Python) **och
+    JavaScript-skript** (det som returneras är ett av Mimirs ting, och kan få en Python-funktion); ett
+    JavaScript-skript anropar bara JavaScript-skript (felet säger det). Ett fel i ett anropat skript sägs med dess
+    namn och rad (*in the script "x" (line 3): …*). `scripts.add` gör ett skript i det anropande skriptets språk om
+    inget annat sägs (`code="js"`, `"py"`, `"asm"`).
+  - **I appen**: skript-workern (`script.worker.ts`) laddar Pyodide första gången ett Python-skript körs
+    (`api.python(url)` laddar den i förväg, `warmPython()` i `scriptrun.ts`, när ett Python-skript visas) och stänger
+    sedan workern som för JavaScript (`closeWorker`). Python har **en egen worker** (`mimir-python`) bredvid den
+    för assembler och JavaScript (`mimir-script`), så att *Stop* på det ena inte tar det andra; efter *Stop* laddas
+    Python om vid nästa körning (ungefär en sekund). Pyodides filer (`PYODIDE_FILES`: `pyodide.asm.mjs`,
+    `pyodide.asm.wasm`, `python_stdlib.zip`, `pyodide-lock.json`, 13,8 MB) läggs i rendererns bygge som `pyodide/`
+    av en Vite-plugin (`electron.vite.config.ts` `pyodideFiles`), som också serverar dem i utvecklingsservern.
+  - **Editorn**: Monacos Python-färgning; förslagen är JavaScript-skriptets (`jsSuggestions(…, py)`): det skriptet
+    får, medlemmarna efter en punkt (typen läst ur koden som Python skriver den, `pyTypeOf`: tilldelningar,
+    `for x in`, `enumerate`, lambda), och Pythons egna (`mimir`, `mimir.hex`, `set_word`, `py`). `Shift+F1` går till
+    samma platser i guiden (`guideTopic(…, 'py')`), och Pythons egna ord till kapitlet *Python scripts*.
+  - **Mallar i Python** (`script-templates-py.ts`, `PY_TEMPLATES`): JavaScript-mallarna skrivna i Python, en för en
+    och i samma ordning; listans *Templates* har tre flikar, *Asm*, *JS* och *Python*. En mall gör det
+    JavaScript-mallen med samma namn gör (`xor_py` för `xor_js`; de andra har samma namn), med inställningarna i
+    versaler.
+  - **Guiden** (`docs/scripting.md`) har kapitlet *Python scripts* (`g-python`), och guidens Python-exempel körs av
+    `guide.test.ts` som JavaScript-exemplen; API-referensen gäller båda språken och listar Python-mallarna.
+  - **Inte gjort**: ingen kontroll av syntaxen före en körning (som JavaScript); ingen Debug-knapp och inga
+    Init-register (som JavaScript); ett JavaScript-skript kan inte anropa ett Python-skript; inga paket utöver
+    standardbiblioteket.
+  - Tester: `packages/core/test/script-py.test.ts`, `script-py-scripts.test.ts` och `script-templates-py.test.ts`
+    (Pyodide laddad i Node, `test/helpers/python.ts`), skrivbordets `guide.test.ts`, och e2e *scripts in Python: …*
+    (`app.spec.ts`), som kör Python i den byggda appen.
 
 ### 10.4 Visningsoffset (bara i editorn)
 

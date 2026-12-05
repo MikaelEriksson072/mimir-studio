@@ -1,16 +1,18 @@
 /* =====================================================================
- * The scripts for a JavaScript script (spec 10.3), as `scripts`: the project's scripts, the library's and the
+ * The scripts for a JavaScript or Python script (spec 10.3), as `scripts`: the project's scripts, the library's and the
  * templates, read; another script's code used as a library; and scripts made, changed and run.
  *
  *   scripts.all, scripts.self, scripts.find(name), scripts.names
- *                               the project's scripts: { name, code ("js" or "asm"), lang, source, lines, safe, when,
+ *                               the project's scripts: { name, code ("js", "py" or "asm"), lang, source, lines, safe, when,
  *                               key, machine, pads, settings } and what one does: setting(name),
  *                               withSettings(values), call(values)
  *   scripts.library             the scripts of the library folder: { name, code, source, when, settings }
  *   scripts.templates           the templates: { name, title, about, code, source, safe, settings }
  *   scripts.call(name, values)  runs another JavaScript script's code here, in this run: the same mem, the same
  *                               print; with its settings set to `values`. What its code returns is given back, so
- *                               a script that ends with `return { crc, find };` is a library: scripts.use(name)
+ *                               a script that ends with `return { crc, find };` is a library: scripts.use(name).
+ *                               A Python script calls Python scripts and JavaScript ones; a JavaScript script calls
+ *                               JavaScript ones (Python is not loaded in its run)
  *   scripts.add(name, source, { code, safe, when, key })    a new script in the project
  *   scripts.edit(name, { source, settings, safe, when, key, name })   a script of the project changed
  *   scripts.run(name, { settings })   another script run when this run has ended, as Run runs it (after this one's
@@ -20,11 +22,18 @@
  * Nothing of the project changes while the script runs: what add, edit and run ask for is done when the run has
  * ended well (not in safe mode), in the order asked, add and edit in the run's undo step.
  * ===================================================================== */
-import type { ScriptLang, UserScript } from './types';
+import type { ScriptCode, ScriptLang, UserScript } from './types';
 import { paramValueOk, scriptParams, setScriptParams } from './script-params';
 import { SCRIPT_KEYS } from './script-hooks';
 import { SCRIPT_TEMPLATES, type ScriptTemplate } from './script-templates';
 import { JS_TEMPLATES } from './script-templates-js';
+import { PY_TEMPLATES } from './script-templates-py';
+
+/** a language scripts are written in, as it is said */
+export const codeTitle = (code: ScriptCode | undefined): string => (code === 'js' ? 'JavaScript' : code === 'py' ? 'Python' : 'assembler');
+/** how `scripts` runs another script's code in the run going on: the language of the script that runs, the languages
+ *  whose scripts it can call, and the call */
+export interface ScriptsRunner { code: ScriptCode; calls: readonly ScriptCode[]; run(name: string, source: string, code: ScriptCode): unknown }
 
 /** a script as a script is given it */
 export interface ScriptInfo extends Pick<UserScript, 'name' | 'lang' | 'code' | 'source' | 'safe' | 'when' | 'key' | 'machine'> { pads?: { name: string; start: number; size: number }[] }
@@ -39,7 +48,7 @@ export interface ScriptScriptsData {
 
 /** what a script asked for with scripts.add, edit and run */
 export type ScriptScriptsRequest =
-  | { kind: 'add'; name: string; source: string; code?: 'js'; safe?: boolean; when?: UserScript['when']; key?: string }
+  | { kind: 'add'; name: string; source: string; code?: ScriptCode; safe?: boolean; when?: UserScript['when']; key?: string }
   | { kind: 'edit'; name: string; source?: string; rename?: string; safe?: boolean; when?: UserScript['when'] | null; key?: string | null }
   | { kind: 'run'; name: string; source?: string };
 
@@ -52,7 +61,7 @@ export const SCRIPTS_RUN_CHAIN = 8;
 const lineCount = (s: string) => s.split('\n').length;
 /** a request in a line: what would be (or was) done */
 export function scriptsRequestText(r: ScriptScriptsRequest): string {
-  if (r.kind === 'add') return `${r.name} added (${r.code === 'js' ? 'JavaScript' : 'assembler'}, ${lineCount(r.source)} line${lineCount(r.source) === 1 ? '' : 's'}${r.safe ? ', safe mode' : ''}${r.when ? `, runs on ${r.when}` : ''}${r.key ? `, ${r.key}` : ''})`;
+  if (r.kind === 'add') return `${r.name} added (${codeTitle(r.code)}, ${lineCount(r.source)} line${lineCount(r.source) === 1 ? '' : 's'}${r.safe ? ', safe mode' : ''}${r.when ? `, runs on ${r.when}` : ''}${r.key ? `, ${r.key}` : ''})`;
   if (r.kind === 'run') return `${r.name} run${r.source != null ? ' with settings of its own' : ''}`;
   const what = [r.source != null ? `its code (${lineCount(r.source)} line${lineCount(r.source) === 1 ? '' : 's'})` : null, r.rename ? `its name (${r.rename})` : null,
     r.safe != null ? `safe mode ${r.safe ? 'on' : 'off'}` : null, r.when !== undefined ? (r.when ? `runs on ${r.when}` : 'runs only when asked') : null, r.key !== undefined ? (r.key ? `its key (${r.key})` : 'no key') : null].filter(Boolean);
@@ -100,9 +109,9 @@ export function planScriptsRequests(scripts: readonly UserScript[], requests: re
   return { scripts: list, runs, done, failed, changed };
 }
 
-/** `scripts` for a script. `run` runs a JavaScript script's code in this run and gives what it returns; `asked` takes
+/** `scripts` for a script. `runner` runs another script's code in this run and gives what it returns; `asked` takes
  *  what add, edit and run ask for. */
-export function scriptsApi(data: ScriptScriptsData | null, lang: ScriptLang, run: (name: string, source: string) => unknown, asked: (r: ScriptScriptsRequest) => void): Record<string, unknown> {
+export function scriptsApi(data: ScriptScriptsData | null, lang: ScriptLang, runner: ScriptsRunner, asked: (r: ScriptScriptsRequest) => void): Record<string, unknown> {
   const made: ScriptScriptsRequest[] = [];
   let depth = 0;
   const ask = (r: ScriptScriptsRequest) => {
@@ -110,50 +119,52 @@ export function scriptsApi(data: ScriptScriptsData | null, lang: ScriptLang, run
     if (made.length >= SCRIPTS_REQUESTS) throw new RangeError(`scripts: a run asks for ${SCRIPTS_REQUESTS} things at most`);
     made.push(r); asked(r);
   };
-  const how = (s: { lang?: ScriptLang; code?: 'js' }) => ({ lang: s.lang ?? lang, code: s.code });
-  /** settings as a script gives them (a text, a number, true or false) as the code writes them */
-  const values = (v: unknown, what: string): Record<string, string> => {
+  const how = (s: { lang?: ScriptLang; code?: ScriptCode }) => ({ lang: s.lang ?? lang, code: s.code });
+  /** settings as a script gives them (a text, a number, true or false) as the code writes them (`py`: as Python
+   *  writes true and false) */
+  const values = (v: unknown, what: string, py = false): Record<string, string> => {
     if (v == null) return {};
     if (typeof v !== 'object') throw new TypeError(`${what}: the settings are wanted, a setting a key: { key: 0x5a, name: "text" }`);
     const out: Record<string, string> = {};
     for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
-      const t = typeof x === 'string' ? JSON.stringify(x) : typeof x === 'number' && Number.isFinite(x) ? String(x) : typeof x === 'boolean' ? String(x) : null;
+      const t = typeof x === 'string' ? JSON.stringify(x) : typeof x === 'number' && Number.isFinite(x) ? String(x) : typeof x === 'boolean' ? (py ? (x ? 'True' : 'False') : String(x)) : null;
       if (t == null || !paramValueOk(t)) throw new TypeError(`${what}: the setting ${k} takes a text (without "), a number, true or false (not ${typeof x === 'string' ? `"${x}"` : String(x)})`);
       out[k] = t;
     }
     return out;
   };
-  const withSettings = (s: { source: string; lang?: ScriptLang; code?: 'js'; name: string }, v: unknown, what: string): string => {
-    const vals = values(v, what);
+  const withSettings = (s: { source: string; lang?: ScriptLang; code?: ScriptCode; name: string }, v: unknown, what: string): string => {
+    const vals = values(v, what, s.code === 'py');
     if (!Object.keys(vals).length) return s.source;
     const r = setScriptParams(s.source, how(s), vals);
     if (r.skipped.length) throw new ReferenceError(`${what}: ${s.name} has no setting ${r.skipped.join(', ')} (it has ${scriptParams(s.source, how(s)).map(p => p.name).join(', ') || 'none'})`);
     return r.source;
   };
-  const settingsOf = (s: { source: string; lang?: ScriptLang; code?: 'js' }) => scriptParams(s.source, how(s)).map(p => ({ name: p.name, value: p.value, line: p.line, comment: p.comment }));
-  const call = (s: { source: string; lang?: ScriptLang; code?: 'js'; name: string }, v: unknown): unknown => {
-    if (s.code !== 'js') throw new TypeError(`scripts.call: ${s.name} is written in assembler: a JavaScript script's code can be run here (scripts.run runs any script when this run has ended)`);
+  const settingsOf = (s: { source: string; lang?: ScriptLang; code?: ScriptCode }) => scriptParams(s.source, how(s)).map(p => ({ name: p.name, value: p.value, line: p.line, comment: p.comment }));
+  const call = (s: { source: string; lang?: ScriptLang; code?: ScriptCode; name: string }, v: unknown): unknown => {
+    if (!s.code) throw new TypeError(`scripts.call: ${s.name} is written in assembler: a JavaScript or Python script's code can be run here (scripts.run runs any script when this run has ended)`);
+    if (!runner.calls.includes(s.code)) throw new TypeError(`scripts.call: ${s.name} is written in ${codeTitle(s.code)}, which a ${codeTitle(runner.code)} script's run does not have: a Python script calls Python and JavaScript scripts, a JavaScript script calls JavaScript ones (scripts.run runs any script when this run has ended)`);
     if (depth >= SCRIPTS_CALL_DEPTH) throw new RangeError(`scripts.call: scripts call scripts ${SCRIPTS_CALL_DEPTH} deep at most (does ${s.name} call itself?)`);
     const source = withSettings(s, v, 'scripts.call');
     depth++;
-    try { return run(s.name, source); } finally { depth--; }
+    try { return runner.run(s.name, source, s.code); } finally { depth--; }
   };
   const info = (s: ScriptInfo) => {
     const o = {
-      name: s.name, code: s.code === 'js' ? 'js' : 'asm', lang: s.lang, source: s.source, lines: lineCount(s.source), safe: !!s.safe, when: s.when ?? null, key: s.key ?? null, machine: s.machine ?? null,
+      name: s.name, code: s.code ?? 'asm', lang: s.lang, source: s.source, lines: lineCount(s.source), safe: !!s.safe, when: s.when ?? null, key: s.key ?? null, machine: s.machine ?? null,
       pads: (s.pads ?? []).map(p => ({ name: p.name, start: p.start, end: p.start + p.size, size: p.size })),
       self: !!data && sameName(s.name, data.self),
       setting(name: unknown) { const p = settingsOf(s).find(x => x.name === name); return p ? p.value : null; },
       withSettings: (v: unknown) => withSettings(s, v, 'withSettings'),
       call: (v?: unknown) => call(s, v),
-      toString: () => `${s.name} (${s.code === 'js' ? 'JavaScript' : 'assembler'}, ${lineCount(s.source)} lines)`,
+      toString: () => `${s.name} (${codeTitle(s.code)}, ${lineCount(s.source)} lines)`,
     };
     Object.defineProperty(o, 'settings', { enumerable: true, get: () => settingsOf(s) });
     return Object.freeze(o);
   };
   const all = (data?.scripts ?? []).map(info);
   const library = (data?.library ?? []).map(s => info({ ...s }));
-  const template = (t: ScriptTemplate) => Object.freeze({ name: t.name, title: t.title, about: t.about, code: t.code === 'js' ? 'js' : 'asm', source: t.source, lines: lineCount(t.source), safe: !!t.safe, settings: settingsOf({ source: t.source, code: t.code }) });
+  const template = (t: ScriptTemplate) => Object.freeze({ name: t.name, title: t.title, about: t.about, code: t.code ?? 'asm', source: t.source, lines: lineCount(t.source), safe: !!t.safe, settings: settingsOf({ source: t.source, code: t.code }) });
   const find = (name: unknown, what: string) => {
     const n = String(name ?? ''), s = (data?.scripts ?? []).find(x => sameName(x.name, n));
     if (!s) throw new ReferenceError(`${what}: "${n}" is not a script of the project (it has ${(data?.scripts ?? []).map(x => x.name).join(', ') || 'none'})`);
@@ -183,18 +194,19 @@ export function scriptsApi(data: ScriptScriptsData | null, lang: ScriptLang, run
 
   return {
     all, names: all.map(s => s.name), library,
-    templates: [...SCRIPT_TEMPLATES, ...JS_TEMPLATES].map(template),
+    templates: [...SCRIPT_TEMPLATES, ...JS_TEMPLATES, ...PY_TEMPLATES].map(template),
     self: all.find(s => s.self) ?? null,
     find(name: unknown) { const n = String(name ?? ''); return all.find(s => sameName(s.name, n)) ?? null; },
     call: (name: unknown, v?: unknown) => call(find(name, 'scripts.call'), v),
     use: (name: unknown, v?: unknown) => call(find(name, 'scripts.use'), v),
     add(name: unknown, source: unknown, opts?: unknown) {
       const o = (opts && typeof opts === 'object' ? opts : {}) as Record<string, unknown>, n = nameOk(name, 'scripts.add');
-      const code = String(o.code ?? 'js').toLowerCase();
-      if (!['js', 'javascript', 'asm', 'assembler'].includes(code)) throw new TypeError(`scripts.add: code is "js" or "asm" (not "${String(o.code)}")`);
+      // (a script adds one in its own language when it does not say)
+      const code = String(o.code ?? runner.code).toLowerCase();
+      if (!['js', 'javascript', 'py', 'python', 'asm', 'assembler'].includes(code)) throw new TypeError(`scripts.add: code is "js", "py" or "asm" (not "${String(o.code)}")`);
       if ((data?.scripts ?? []).some(x => sameName(x.name, n)) || made.some(r => r.kind === 'add' && sameName(r.name, n))) throw new RangeError(`scripts.add: ${n} is in the project already: scripts.edit changes it`);
       const when = whenOk(o.when, 'scripts.add'), key = keyOk(o.key, 'scripts.add');
-      ask({ kind: 'add', name: n, source: sourceOk(source, 'scripts.add'), ...(code.startsWith('j') ? { code: 'js' as const } : {}), ...(o.safe ? { safe: true } : {}), ...(when ? { when } : {}), ...(key ? { key } : {}) });
+      ask({ kind: 'add', name: n, source: sourceOk(source, 'scripts.add'), ...(code.startsWith('j') ? { code: 'js' as const } : code.startsWith('p') ? { code: 'py' as const } : {}), ...(o.safe ? { safe: true } : {}), ...(when ? { when } : {}), ...(key ? { key } : {}) });
     },
     edit(name: unknown, change: unknown) {
       const s = find(name, 'scripts.edit');

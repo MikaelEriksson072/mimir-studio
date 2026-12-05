@@ -8,6 +8,9 @@
  *     Kick Assembler   .var key     = $77        // the key byte
  *     64tass           key     = $77             ; the key byte
  *     JavaScript       const key = 0x77;         // the key byte      (const, at the left edge: a let is the code's own)
+ *     Python           KEY = 0x77                # the key byte       (a name in capitals, at the left edge: a
+ *                                                                      constant, as Python writes one; any other name
+ *                                                                      is the code's own)
  * The value is one word: a number ($77, 0x77, %1010, 119), a name (result, tbl_001, SUB, true) or a string. A line
  * whose value is worked out (`dest + length`, `step1 == ADD ? …`) is no setting. The comment on the line says what
  * the setting is.
@@ -26,12 +29,13 @@ type How = Partial<Pick<UserScript, 'lang' | 'code'>>;
 const VALUE = String.raw`"[^"\n]*"|'[^'\n]*'|-?[$%]?[A-Za-z0-9_][\w.]*`;
 /** a setting's line in each language: what is before the name, the name, what is between, the value, the gap after
  *  it and the comment (with what starts it) */
-const LINE: Record<'kickass' | '64tass' | 'js', RegExp> = {
+const LINE: Record<'kickass' | '64tass' | 'js' | 'py', RegExp> = {
   kickass: new RegExp(String.raw`^(\s*\.var\s+)([A-Za-z_]\w*)(\s*=\s*)(${VALUE})([ \t]*)(//.*)?$`),
   '64tass': new RegExp(String.raw`^()([A-Za-z_]\w*)(\s*:?=\s*)(${VALUE})([ \t]*)(;.*)?$`),
   js: new RegExp(String.raw`^(const\s+)([A-Za-z_$][\w$]*)(\s*=\s*)(${VALUE})([ \t]*;?[ \t]*)(//.*)?$`),
+  py: new RegExp(String.raw`^()([A-Z][A-Z0-9_]*)(\s*=\s*)(${VALUE})([ \t]*)(#.*)?$`),
 };
-const kindOf = (how: How): keyof typeof LINE => (how.code === 'js' ? 'js' : langIs(how.lang as ScriptLang | undefined));
+const kindOf = (how: How): keyof typeof LINE => (how.code === 'js' || how.code === 'py' ? how.code : langIs(how.lang as ScriptLang | undefined));
 
 /** The script's settings, in the order the code has them (a name set twice counts once: its first line). */
 export function scriptParams(source: string, how: How = {}): ScriptParam[] {
@@ -39,7 +43,7 @@ export function scriptParams(source: string, how: How = {}): ScriptParam[] {
   source.split('\n').forEach((raw, i) => {
     const m = re.exec(raw.replace(/\r$/, ''));
     if (!m || out.some(p => p.name === m[2])) return;
-    out.push({ name: m[2], value: m[4], line: i + 1, comment: (m[6] ?? '').replace(/^(\/\/|;)\s*/, '').trim() });
+    out.push({ name: m[2], value: m[4], line: i + 1, comment: (m[6] ?? '').replace(/^(\/\/|;|#)\s*/, '').trim() });
   });
   return out;
 }

@@ -7,11 +7,11 @@
  * be saved as a file. The library keeps scripts for every project. */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
-import { checkScript, LANG_TITLE, SCRIPT_TEMPLATES, JS_TEMPLATES, scriptIn64tass, type ScriptLang, type ScriptTemplate, h4, padName, padStoreAt, padStoreLine, padStoreReach, rangeText, scriptEndText, ScriptMachine, scriptNames, scriptPatches, scriptPlace, scriptStartMemory, scriptWatches, userWatches, watchEntryKey, watchView, withAddressNames, type Addr, type Patch, type ScriptCheck, type ScriptEnv, type ScriptLink, type ScriptMemory, type ScriptRun, type ScriptWatchEntry, type UserScript, type WatchSpot, cryptStepsText, cryptWhereText, type CryptLoop } from '@mimir/core';
+import { checkScript, codeTitle, LANG_TITLE, SCRIPT_TEMPLATES, JS_TEMPLATES, PY_TEMPLATES, scriptIn64tass, type ScriptLang, type ScriptTemplate, h4, padName, padStoreAt, padStoreLine, padStoreReach, rangeText, scriptEndText, ScriptMachine, scriptNames, scriptPatches, scriptPlace, scriptStartMemory, scriptWatches, userWatches, watchEntryKey, watchView, withAddressNames, type Addr, type Patch, type ScriptCheck, type ScriptEnv, type ScriptLink, type ScriptMemory, type ScriptRun, type ScriptWatchEntry, type UserScript, type WatchSpot, cryptStepsText, cryptWhereText, type CryptLoop } from '@mimir/core';
 import type { MenuItem } from '../lib/types';
 import { Icon } from '../lib/icons';
 import { cx, store } from '../lib/util';
-import { stopScript } from '../lib/scriptrun';
+import { stopScript, warmPython } from '../lib/scriptrun';
 import { initValue } from '../lib/scriptinit';
 import { GUIDE_W, runScreenSize, SCRIPT_LIST_W, useScripts, type LibraryScript } from '../store/scripts';
 import { exampleTemplate, guideTopic } from '../lib/guide';
@@ -51,6 +51,8 @@ export interface ScriptsViewProps {
   onNew: () => void;
   /** a new script written in JavaScript */
   onNewJs: () => void;
+  /** a new script written in Python */
+  onNewPy: () => void;
   /** a copy of a library script in the project */
   onAdd: (s: LibraryScript) => void;
   /** a copy of a template in the project (its scratchpads placed where there is room) */
@@ -109,7 +111,7 @@ export interface ScriptsViewProps {
 const $ = (a: number) => '$' + h4(a);
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
-export function ScriptsView({ scripts, lang, env, envFor, patches, theme, linkOf, kinds, onNew, onNewJs, onAdd, onAddTemplate, onSaveGuidePdf, onGuideLarger, onEdit, onRemove, onRun, onWrite, onSafe, onFinish, onTakeOut, onSwitchPatch, onShow, onCopy, onSave, onSaveText, toast, onMenu, blocks, cursorBlock, onCopyBlock, fits, userNames, onRevealLibrary, loops, onAddLoop, files, onRunOnFiles, onRunValues, onToProject }: ScriptsViewProps) {
+export function ScriptsView({ scripts, lang, env, envFor, patches, theme, linkOf, kinds, onNew, onNewJs, onNewPy, onAdd, onAddTemplate, onSaveGuidePdf, onGuideLarger, onEdit, onRemove, onRun, onWrite, onSafe, onFinish, onTakeOut, onSwitchPatch, onShow, onCopy, onSave, onSaveText, toast, onMenu, blocks, cursorBlock, onCopyBlock, fits, userNames, onRevealLibrary, loops, onAddLoop, files, onRunOnFiles, onRunValues, onToProject }: ScriptsViewProps) {
   const { selected, runs, running, pad, outH, dbgOutH, outFolded, library, gotoLine, set, saveToLibrary, removeFromLibrary, listFolded, setListFolded, listW, templatesFolded, setTemplatesFolded, c64, setC64, full, guide, setGuide } = useScripts();
   const cur = scripts.find(s => s.id === selected) ?? scripts[0] ?? null;
   /** the tab, and its list of the project's scripts and the library: the list's edge is dragged */
@@ -207,7 +209,7 @@ export function ScriptsView({ scripts, lang, env, envFor, patches, theme, linkOf
         keybindings: [monaco.KeyMod.Shift | monaco.KeyCode.F1],
         run: e => {
           const m = e.getModel(), pos = e.getPosition(), s = curRef.current;
-          const topic = m && pos && s ? guideTopic(m.getLineContent(pos.lineNumber), pos.column - 1, m.getValue(), s.code === 'js' ? 'js' : 'asm', s.pads.map(p => p.name)) : null;
+          const topic = m && pos && s ? guideTopic(m.getLineContent(pos.lineNumber), pos.column - 1, m.getValue(), s.code ?? 'asm', s.pads.map(p => p.name)) : null;
           useScripts.getState().openGuide(topic ?? undefined);
         },
       });
@@ -275,6 +277,8 @@ export function ScriptsView({ scripts, lang, env, envFor, patches, theme, linkOf
   }, [debugging, noteShown, state, outFolded]);
   // another script shown, or the tab left: the debugging stops
   useEffect(() => { if (dbgRef.current && dbgRef.current.id !== cur?.id) stopDbg(true); }, [cur?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // a Python script is shown: Python is loaded now, so that its first run does not wait for it
+  useEffect(() => { if (cur?.code === 'py') warmPython(); }, [cur?.id, cur?.code]);
   useEffect(() => () => { pauseReq.current = true; }, []);
   // F8, F6 and Shift+F6 outside the editor too (in it, its commands take them)
   useEffect(() => {
@@ -301,7 +305,7 @@ export function ScriptsView({ scripts, lang, env, envFor, patches, theme, linkOf
     if (pending.current && pending.current.id !== cur.id) flush();
     let m = models.current[cur.id];
     // (the highlighting, the hover and the suggestions of the script's language)
-    const language = cur.code === 'js' ? 'javascript' : cur.lang === '64tass' ? 'tass64' : 'kickass';
+    const language = cur.code === 'py' ? 'python' : cur.code === 'js' ? 'javascript' : cur.lang === '64tass' ? 'tass64' : 'kickass';
     if (!m) {
       m = monaco.editor.createModel(cur.source, language, monaco.Uri.parse(`script:///${cur.id}.asm`)); models.current[cur.id] = m;
       // the breakpoints it had when the tab was last open
@@ -578,7 +582,7 @@ ${cryptWhereText(l)}`}>
 
   // the scripting guide beside the code (or beside the empty tab's text): its button, and the panel with its edge
   const guideButton = <button className={cx('btn scr-guide-btn', guide.open && 'on')} aria-pressed={guide.open} onClick={() => setGuide({ open: !guide.open })}
-    title={guide.open ? 'Close the scripting guide beside the code' : 'The scripting guide beside the code: what scripts are, how a run works, every name a JavaScript script is given, the templates and how to share scripts. Shift+F1 on a word of the code opens it there'}>
+    title={guide.open ? 'Close the scripting guide beside the code' : 'The scripting guide beside the code: what scripts are, how a run works, every name a JavaScript or Python script is given, the templates and how to share scripts. Shift+F1 on a word of the code opens it there'}>
     <Icon name="guide" size={14} /><span className="lbl">Guide</span></button>;
   const guidePanel = guide.open && <>
     {/* the guide's edge: a drag gives it more or less of the tab (it has the tab's whole height, beside the editor and
@@ -600,7 +604,7 @@ ${cryptWhereText(l)}`}>
         <Icon name="prompt" size={30} />
         <h2>No scripts yet</h2>
         <p>A script is {LANG_TITLE[lang]} code (the project's assembler's) that runs here in Mimir on the program's bytes. Use the program's labels, variables and tables in it, call its routines or paste its code (a decryption loop, say): what it changes in the program's bytes goes into the program and the source, while the script's own code stays out of the export and Build &amp; Run.</p>
-        <div className="empty-actions"><button className="btn primary" onClick={onNew}><Icon name="plus" size={14} />New script</button><button className="btn" onClick={onNewJs} aria-label="New JavaScript script" title="A script written in JavaScript: loops, arrays and strings over the program's memory, and the program's own 6510 routines called with cpu.call"><Icon name="plus" size={14} />JavaScript</button>{guideButton}</div>
+        <div className="empty-actions"><button className="btn primary" onClick={onNew}><Icon name="plus" size={14} />New script</button><button className="btn" onClick={onNewJs} aria-label="New JavaScript script" title="A script written in JavaScript: loops, arrays and strings over the program's memory, and the program's own 6510 routines called with cpu.call"><Icon name="plus" size={14} />JavaScript</button><button className="btn" onClick={onNewPy} aria-label="New Python script" title="A script written in Python (3.15, it comes with Mimir): the same things a JavaScript script is given, with Python's lists, slices and standard library"><Icon name="plus" size={14} />Python</button>{guideButton}</div>
         <p className="muted small">Or select lines in the listing, right-click and pick <b>Program → New script from selection</b>, or add one from the library, or start from a template (a decryption: XOR with a key, a chain, add, several steps). The <b>Guide</b> says it all, with examples to start from.</p>
       </div>
       {guidePanel}
@@ -673,6 +677,7 @@ ${cryptWhereText(l)}`}>
         <button className="icon-btn" onClick={() => setListFolded(false)} aria-label="Unfold the script list" title="Unfold the list of the project's scripts and the library"><Icon name="side-show" size={16} /></button>
         <button className="icon-btn" onClick={onNew} aria-label="New script" title={`New script: ${LANG_TITLE[lang]} code that runs in Mimir`}><Icon name="plus" size={15} /></button>
           <button className="icon-btn scr-new-js" onClick={onNewJs} aria-label="New JavaScript script" title="New script in JavaScript: loops, arrays and strings over the program's memory, and the program's own 6510 routines called with cpu.call">JS</button>
+          <button className="icon-btn scr-new-js scr-new-py" onClick={onNewPy} aria-label="New Python script" title="New script in Python (3.15, it comes with Mimir): the same things a JavaScript script is given (mem, addr, cpu.call, the disk, Sindri …) with Python's lists, slices and standard library">Py</button>
         <span className="scr-rail-sep" />
         {scripts.map(s => (
           <button key={s.id} className={cx('icon-btn scr-rail-item', s.id === cur?.id && 'on')} aria-label={s.name} aria-pressed={s.id === cur?.id} onClick={() => { flush(); set({ selected: s.id, pad: 0, change: null }); }}
@@ -682,6 +687,7 @@ ${cryptWhereText(l)}`}>
         <div className="scr-list-head"><span>Project</span><span className="grow" />
           <button className="icon-btn" onClick={onNew} aria-label="New script" title={`New script: ${LANG_TITLE[lang]} code that runs in Mimir`}><Icon name="plus" size={15} /></button>
           <button className="icon-btn scr-new-js" onClick={onNewJs} aria-label="New JavaScript script" title="New script in JavaScript: loops, arrays and strings over the program's memory, and the program's own 6510 routines called with cpu.call">JS</button>
+          <button className="icon-btn scr-new-js scr-new-py" onClick={onNewPy} aria-label="New Python script" title="New script in Python (3.15, it comes with Mimir): the same things a JavaScript script is given (mem, addr, cpu.call, the disk, Sindri …) with Python's lists, slices and standard library">Py</button>
           <button className="icon-btn" onClick={() => setListFolded(true)} aria-label="Fold the script list" title="Fold the list in to a strip: the editor gets its room (the strip still switches scripts)"><Icon name="side-hide" size={15} /></button></div>
         <div role="listbox" aria-label="Scripts">
           {scripts.map(s => (
@@ -702,11 +708,13 @@ ${cryptWhereText(l)}`}>
             <Icon name={check.ok ? 'check' : 'err'} size={12} />{chip}
           </span>
           {/* the script's language; one in Kick Assembler in a 64tass project can be moved there */}
-          {cur.code === 'js' ? <span className="pill scr-lang other" aria-label="Language"
+          {cur.code === 'py' ? <span className="pill scr-lang other" aria-label="Language"
+            title="Written in Python 3.15, which comes with Mimir: mem is the program's memory with the scratchpads in it (mem[a] a byte, mem[a:b] bytes, both written too), addr(&quot;name&quot;) a name's address, pad(&quot;pad1&quot;) a scratchpad's bytes, cpu.call(&quot;name&quot;, a=1, x=2) runs the program's own code, print(...) writes a line under Last run, screen.print(...) a line on the C64 screen, and mark, name, note and junk say what the bytes are. Everything a JavaScript script is given is here, and Python's standard library">Python</span>
+          : cur.code === 'js' ? <span className="pill scr-lang other" aria-label="Language"
             title="Written in JavaScript: mem is the program's memory with the scratchpads in it, addr(&quot;name&quot;) a name's address, pad(&quot;pad1&quot;) a scratchpad's bytes, cpu.call(&quot;name&quot;, { a, x, y }) runs the program's own code, print(...) writes a line under Last run, screen.print(...) a line on the C64 screen, and mark, name, note and junk say what the bytes are">JavaScript</span>
           : <span className={cx('pill scr-lang', cur.lang !== lang && 'other')} aria-label="Language"
             title={cur.lang === lang ? `Written in ${LANG_TITLE[cur.lang]}, as the project's source is` : `Written in ${LANG_TITLE[cur.lang]}: it is assembled as ${LANG_TITLE[cur.lang]}, though the project's source is ${LANG_TITLE[lang]}`}>{LANG_TITLE[cur.lang]}</span>}
-          {cur.code !== 'js' && cur.lang === 'kickass' && lang === '64tass' && !dbg && <button className="btn small scr-move" onClick={moveTo64tass}
+          {!cur.code && cur.lang === 'kickass' && lang === '64tass' && !dbg && <button className="btn small scr-move" onClick={moveTo64tass}
             title="Write the script in 64tass, as the project's source is: its code and its scratchpads' start content converted, and only when they give the same bytes as now (Ctrl+Z takes it back)">Write in 64tass</button>}
           <span className="grow" />
           <label className={cx('scr-safe', cur.safe && 'on')} title={cur.safe
@@ -716,7 +724,7 @@ ${cryptWhereText(l)}`}>
             <Icon name="shield" size={14} /><span className="lbl">Safe mode</span>
           </label>
           <button className="btn scr-screen-btn" aria-pressed={c64.open} onClick={() => setC64({ open: !c64.open })}
-            title={c64.open ? 'Close the C64 screen beside the code' : 'Open a C64 screen beside the code, for the script to print on: screen.print(…) in JavaScript, JSR $FFD2 (CHROUT) in assembler. Its Extended mode gives it more columns and rows than 40×25'}>
+            title={c64.open ? 'Close the C64 screen beside the code' : 'Open a C64 screen beside the code, for the script to print on: screen.print(…) in JavaScript and Python, JSR $FFD2 (CHROUT) in assembler. Its Extended mode gives it more columns and rows than 40×25'}>
             <Icon name="screen" size={14} /><span className="lbl">C64 screen</span></button>
           {guideButton}
           <span className="tb-sep" />
@@ -735,11 +743,11 @@ ${cryptWhereText(l)}`}>
                 : cur.safe ? 'Run the script in safe mode (Ctrl+Enter in the editor): nothing goes into the program or its .asm; what it would change is listed under Would change'
                 : 'Run the script (Ctrl+Enter in the editor): it starts from the program without what its last run changed, and what it changes now goes into the program'}>
                 <Icon name="play" />Run<kbd>Ctrl+Enter</kbd></button>}
-            <button className="btn scr-debug-btn" disabled={!check.ok || !!running || cur.machine === 'c64' || cur.code === 'js'} onClick={startDebug} title={cur.code === 'js' ? 'Debug goes through assembler code an instruction at a time: this script is JavaScript (print(...) shows values under Last run)' : cur.machine === 'c64' ? 'Debug goes through a run in memory only: this script runs in the whole C64 (Init → Runs in)' : check.ok ? 'Debug: start the run and stop before its first instruction, then go an instruction at a time (F8), over a JSR (F6) or on to a breakpoint (click left of a line number). The registers and the stack show beside the code' : 'The script must check out before it can be debugged: see the errors'}>Debug<kbd>F8</kbd></button>
+            <button className="btn scr-debug-btn" disabled={!check.ok || !!running || cur.machine === 'c64' || !!cur.code} onClick={startDebug} title={cur.code ? `Debug goes through assembler code an instruction at a time: this script is ${codeTitle(cur.code)} (print(...) shows values under Last run)` : cur.machine === 'c64' ? 'Debug goes through a run in memory only: this script runs in the whole C64 (Init → Runs in)' : check.ok ? 'Debug: start the run and stop before its first instruction, then go an instruction at a time (F8), over a JSR (F6) or on to a breakpoint (click left of a line number). The registers and the stack show beside the code' : 'The script must check out before it can be debugged: see the errors'}>Debug<kbd>F8</kbd></button>
             <span className="tb-sep" />
             <button className="btn" onClick={() => { flush(); const s = scriptsRef.current.find(x => x.id === cur.id) ?? cur; const text = models.current[cur.id]?.getValue() ?? s.source;
               // the names of the program its code uses that the user gave: what it needs of another program
-              const used = s.code === 'js' ? [...text.matchAll(/["']([A-Za-z_][\w.]*)["']/g)].map(m => m[1]) : (check?.uses ?? []).map(u => u.name);
+              const used = s.code ? [...text.matchAll(/["']([A-Za-z_][\w.]*)["']/g)].map(m => m[1]) : (check?.uses ?? []).map(u => u.name);
               const had = saveToLibrary({ ...s, source: text, needs: [...new Set(used.filter(n => userNames.has(n)))] }); toast(had ? `"${cur.name}" in the library is replaced by this one` : `"${cur.name}" saved in the library: every project can add it`, 'ok'); }}
               title={inLibrary ? 'Save the script in the library again, in place of the one of the same name there' : 'Save a copy of the script in the library, so that other projects can add it'}><Icon name="bookmark" /><span className="lbl">{inLibrary ? 'Update library' : 'Save to library'}</span></button>
             <button className="icon-btn" aria-label="Delete script" title={`Delete the script "${cur.name}"${mine.length ? ', and take what it changed out of the program' : ''} (Ctrl+Z brings it back)`} onClick={() => { flush(); onRemove(cur.id); }}><Icon name="trash" size={15} /></button>
@@ -814,11 +822,11 @@ function LibraryList({ library, fits, onReveal, onAdd, onRemove }: { library: Li
   const sorted = [...library].sort((a, b) => +fits.has(b.name) - +fits.has(a.name));
   return <>
     <div className="scr-list-head scr-lib-head" title="Scripts kept by Mimir for every project: Save to library puts one here"><span>Library</span><span className="grow" /><span className="scr-lib-n">{library.length || ''}</span>
-      {onReveal && <button className="icon-btn" aria-label="Show the library's folder of scripts" title="Show the library's folder of scripts in the file manager: a file a script (.asm or .js), to share, to keep under version control or to write with another editor. A file put there shows here" onClick={onReveal}><Icon name="folder" size={13} /></button>}</div>
+      {onReveal && <button className="icon-btn" aria-label="Show the library's folder of scripts" title="Show the library's folder of scripts in the file manager: a file a script (.asm, .js or .py), to share, to keep under version control or to write with another editor. A file put there shows here" onClick={onReveal}><Icon name="folder" size={13} /></button>}</div>
     {!library.length && <p className="scr-lib-empty">Save to library keeps a script here for every project.</p>}
     <div role="list" aria-label="Library">
       {sorted.map(l => (
-        <div key={l.name} role="listitem" className={cx('scr-lib-item', fits.has(l.name) && 'fits')} title={`${l.name}${l.code === 'js' ? ' (JavaScript)' : ''}, saved ${new Date(l.saved).toLocaleString()}${l.needs?.length ? `\nIt needs ${l.needs.join(', ')}${fits.has(l.name) ? `: this program has ${l.needs.length === 1 ? 'it' : 'them'}${fits.get(l.name)!.naming.length ? ` (${fits.get(l.name)!.naming.join(', ')} known from another project: adding the script names ${fits.get(l.name)!.naming.length === 1 ? 'it' : 'them'})` : ''}` : ''}` : ''}\n\n${l.source.split('\n').slice(0, 12).join('\n')}`}>
+        <div key={l.name} role="listitem" className={cx('scr-lib-item', fits.has(l.name) && 'fits')} title={`${l.name}${l.code ? ` (${codeTitle(l.code)})` : ''}, saved ${new Date(l.saved).toLocaleString()}${l.needs?.length ? `\nIt needs ${l.needs.join(', ')}${fits.has(l.name) ? `: this program has ${l.needs.length === 1 ? 'it' : 'them'}${fits.get(l.name)!.naming.length ? ` (${fits.get(l.name)!.naming.join(', ')} known from another project: adding the script names ${fits.get(l.name)!.naming.length === 1 ? 'it' : 'them'})` : ''}` : ''}` : ''}\n\n${l.source.split('\n').slice(0, 12).join('\n')}`}>
           {fits.has(l.name) && <span className="scr-fits-dot" aria-label="fits this program" />}
           <span className="scr-item-name">{l.name}</span>
           <button className="icon-btn" aria-label={`Add ${l.name} to the project`} title="Add a copy to this project" onClick={() => onAdd(l)}><Icon name="plus" size={13} /></button>
@@ -839,23 +847,24 @@ const templateTip = (t: ScriptTemplate) => {
 };
 
 /** The templates Mimir comes with, each added to the project as a copy: a tab for those in assembler (decryptions the
- *  ways games do them, script-templates.ts) and one for those in JavaScript (examples of what it is good at,
- *  script-templates-js.ts). The heading folds the list in; the tab shown and the fold are kept by the app. */
+ *  ways games do them, script-templates.ts), one for those in JavaScript (examples of what it is good at,
+ *  script-templates-js.ts) and one for the same in Python (script-templates-py.ts). The heading folds the list in; the tab shown and the fold are kept by the app. */
 function TemplateList({ folded, onFold, onAdd }: { folded: boolean; onFold: (v: boolean) => void; onAdd: (t: ScriptTemplate) => void }) {
-  const [tab, setTabState] = useState<'asm' | 'js'>(() => (store.get<string>(TEMPLATES_TAB_KEY, 'asm') === 'js' ? 'js' : 'asm'));
-  const setTab = (k: 'asm' | 'js') => { store.set(TEMPLATES_TAB_KEY, k); setTabState(k); };
-  const list = tab === 'js' ? JS_TEMPLATES : SCRIPT_TEMPLATES;
+  const [tab, setTabState] = useState<'asm' | 'js' | 'py'>(() => { const k = store.get<string>(TEMPLATES_TAB_KEY, 'asm'); return k === 'js' || k === 'py' ? k : 'asm'; });
+  const setTab = (k: 'asm' | 'js' | 'py') => { store.set(TEMPLATES_TAB_KEY, k); setTabState(k); };
+  const list = tab === 'py' ? PY_TEMPLATES : tab === 'js' ? JS_TEMPLATES : SCRIPT_TEMPLATES;
   return <>
     <div className="scr-list-head scr-lib-head scr-tpl-head">
       <button className="scr-tpl-fold" onClick={() => onFold(!folded)} aria-expanded={!folded} aria-controls="scr-templates"
-        title={folded ? 'Show the templates: ready scripts in assembler (decryptions the ways games do them) and in JavaScript (examples of what it is good at)' : 'Fold the templates in'}>
+        title={folded ? 'Show the templates: ready scripts in assembler (decryptions the ways games do them) and in JavaScript and Python (examples of what they are good at)' : 'Fold the templates in'}>
         <Icon name={folded ? 'chevron' : 'down'} size={11} /><span>Templates</span></button>
       <span className="grow" /><span className="scr-lib-n">{list.length}</span></div>
     {!folded && <div className="scr-tpl-tabs" role="tablist" aria-label="Templates in">
-      <button role="tab" aria-selected={tab === 'asm'} className={cx(tab === 'asm' && 'on')} onClick={() => setTab('asm')} title="Templates in assembler (Kick Assembler or 64tass, as the project's is): decryptions and encryptions the ways C64 games do them">Assembler</button>
-      <button role="tab" aria-selected={tab === 'js'} className={cx(tab === 'js' && 'on')} onClick={() => setTab('js')} title="Templates in JavaScript: decrypt a block, find the texts, find a byte pattern, name a jump table, unpack run-length data, read the disk, call a routine with every value">JavaScript</button>
+      <button role="tab" aria-selected={tab === 'asm'} className={cx(tab === 'asm' && 'on')} onClick={() => setTab('asm')} title="Templates in assembler (Kick Assembler or 64tass, as the project's is): decryptions and encryptions the ways C64 games do them" aria-label="Assembler">Asm</button>
+      <button role="tab" aria-selected={tab === 'js'} className={cx(tab === 'js' && 'on')} onClick={() => setTab('js')} title="Templates in JavaScript: decrypt a block, find the texts, find a byte pattern, name a jump table, unpack run-length data, read the disk, call a routine with every value" aria-label="JavaScript">JS</button>
+      <button role="tab" aria-selected={tab === 'py'} className={cx(tab === 'py' && 'on')} onClick={() => setTab('py')} title="Templates in Python: the same as the JavaScript ones (decrypt a block, find the texts, name a jump table, read the disk, pack with Brokkr, a debugger's session …), written as Python is" aria-label="Python">Python</button>
     </div>}
-    {!folded && <div role="list" aria-label={tab === 'js' ? 'JavaScript templates' : 'Templates'} id="scr-templates">
+    {!folded && <div role="list" aria-label={tab === 'py' ? 'Python templates' : tab === 'js' ? 'JavaScript templates' : 'Templates'} id="scr-templates">
       {list.map(t => (
         <div key={t.name} role="listitem" className="scr-lib-item scr-tpl-item" title={templateTip(t)}>
           <span className="scr-item-name">{t.title}</span>

@@ -8,7 +8,7 @@ code never does. Saved in the library, a script is a file you can share: it show
 itself to the programs it fits and can run by itself after every load or before every Build & Run.
 
 This guide says what scripts are, how a run works and how to write, start and share them. The
-[API reference](scripting-api.md) lists everything a JavaScript script is given, member by member. In Mimir both are
+[API reference](scripting-api.md) lists everything a JavaScript or a Python script is given, member by member. In Mimir both are
 in the **Guide** beside the script editor (the book in the Scripts tab's toolbar, or `Shift+F1` on a word of the code).
 
 ## <a id="g-overview"></a>What a script is
@@ -19,16 +19,19 @@ become the script's patches: the listing and the `.asm` show the new bytes, and 
 With `my_table: .byte $01,$02,$03,$04` in the source and a script that doubles the table, the `.asm` has
 `.byte $02,$04,$06,$08` after a run. Ctrl+Z takes a run back.
 
-A script is written in one of two languages:
+A script is written in one of three languages:
 
-| | Assembler | JavaScript |
-|---|---|---|
-| **Written in** | Kick Assembler or 64tass, the project's assembler | JavaScript |
-| **Runs** | as 6510 code in Mimir's 6510 (Sindri's), or in a whole emulated C64 | as JavaScript, calling the program's 6510 code with `cpu.call` |
-| **Good for** | a loop cut out of the program, the program's own routines, code that needs the real machine | loops over memory, texts, lists, files and disk images, everything Mimir's tools do |
-| **Debugger** | Debug (F8): an instruction at a time, registers, stack, breakpoints | `print`, and the `debug` API: it steps 6510 code from the script (in memory, or in a whole C64), and reads and steers the app's own debuggers |
-| **Says what bytes are** | `.mark`, `.name`, `.note`, `.junk` | `mark`, `name`, `note`, `junk` and the whole `blocks` API |
-| **Reaches** | the program's memory and routines | the program and everything else: disks, tapes, cartridges, music, the library, the loader, Sindri, Brokkr, the export, the build, the Assembler, other scripts |
+| | Assembler | JavaScript | Python |
+|---|---|---|---|
+| **Written in** | Kick Assembler or 64tass, the project's assembler | JavaScript | Python 3.15 (it comes with Mimir: nothing to install) |
+| **Runs** | as 6510 code in Mimir's 6510 (Sindri's), or in a whole emulated C64 | as JavaScript, calling the program's 6510 code with `cpu.call` | as Python, calling the program's 6510 code with `cpu.call` |
+| **Good for** | a loop cut out of the program, the program's own routines, code that needs the real machine | loops over memory, texts, lists, files and disk images, everything Mimir's tools do | the same as JavaScript, with slices, `bytes`, `struct` and the rest of Python's standard library |
+| **Debugger** | Debug (F8): an instruction at a time, registers, stack, breakpoints | `print`, and the `debug` API: it steps 6510 code from the script (in memory, or in a whole C64), and reads and steers the app's own debuggers | the same as JavaScript |
+| **Says what bytes are** | `.mark`, `.name`, `.note`, `.junk` | `mark`, `name`, `note`, `junk` and the whole `blocks` API | the same as JavaScript |
+| **Reaches** | the program's memory and routines | the program and everything else: disks, tapes, cartridges, music, the library, the loader, Sindri, Brokkr, the export, the build, the Assembler, other scripts | the same as JavaScript: every name of the [API reference](scripting-api.md) |
+
+JavaScript and Python are two ways to write the same script: both are given the same things under the same names.
+Pick the one you write best. [Python scripts](#g-python) says what is different in Python.
 
 Scripts live in three places:
 
@@ -36,15 +39,15 @@ Scripts live in three places:
 - **The library.** *Save to library* writes the script to a file in the library folder
   (`Documents\Mimir\Library\Scripts`), and every project can add a copy. This is how a script is shared: the file
   is the plugin. See [The library](#g-library).
-- **The templates.** Ready scripts Mimir comes with: decryptions in assembler and examples of everything JavaScript
-  can do. See [Templates](scripting-api.md#api-templates).
+- **The templates.** Ready scripts Mimir comes with: decryptions in assembler and examples of everything a JavaScript
+  script can do, each of them in Python too. See [Templates](scripting-api.md#api-templates).
 
 A script can also run by itself: [after a file is loaded, before Build & Run, on a key](#g-starts). A JavaScript
-script can [use another as a library of functions](#g-script-libraries). Together that is Mimir's extension system:
+or Python script can [use another as a library of functions](#g-script-libraries). Together that is Mimir's extension system:
 there is no other plugin format.
 
-> **Run only scripts you trust.** A JavaScript script runs in a worker of its own, with the network and the file
-> system's names taken away, so that a mistake cannot reach them. That is a guard against mistakes, not a wall
+> **Run only scripts you trust.** A JavaScript or Python script runs in a worker of its own, with the network and the
+> file system's names taken away, so that a mistake cannot reach them. That is a guard against mistakes, not a wall
 > against code written to do harm.
 
 ## <a id="g-quick-start"></a>Quick start
@@ -85,12 +88,26 @@ print("doubled the table at " + hex(table));
 `mem` is the program's memory, `addr("…")` a name's address, `print` writes a line under **Last run** and `hex`
 writes a number as `$0900`. The same four bytes change, and go into the program the same way.
 
+### Your first Python script
+
+Press **Py** beside `JS` (or *Python* in the empty view), and write:
+
+```py
+table = addr("my_table")
+for i in range(4):
+    mem[table + i] = mem[table + i] * 2
+print("doubled the table at", mimir.hex(table))
+```
+
+The names are the ones a JavaScript script has (`mem`, `addr`, `cpu`, `disk` …), and `print` is Python's own. The
+first run of a Python script takes a second longer: Python is loaded then. [Python scripts](#g-python) has the rest.
+
 ### Start from a template
 
-The list on the left has **Templates**, in two tabs: *Assembler* (decryptions: XOR with a key, a key string, a rolling
-key, a chain, add or subtract, several steps) and *JavaScript* (find texts, find bytes, name a jump table, unpack RLE,
-read the disk, unpack with Sindri, pack with Brokkr, make a disk, a tape or a cartridge, list the music, step through
-code, and more). `+` adds a copy to the project. Its settings are on the **Settings** tab: change them there and press
+The list on the left has **Templates**, in three tabs: *Asm* (decryptions in assembler: XOR with a key, a key string,
+a rolling key, a chain, add or subtract, several steps), *JS* (JavaScript: find texts, find bytes, name a jump table,
+unpack RLE, read the disk, unpack with Sindri, pack with Brokkr, make a disk, a tape or a cartridge, list the music,
+step through code, and more) and *Python* (the same ones as JavaScript's, written in Python). `+` adds a copy to the project. Its settings are on the **Settings** tab: change them there and press
 `Ctrl+Enter`. Each template starts with a comment that says what it does.
 
 ## <a id="g-scripts-tab"></a>The Scripts tab
@@ -102,8 +119,8 @@ code, and more). `+` adds a copy to the project. Its settings are on the **Setti
 - **Links**: names of the program linked to the script (right-click a label in the listing or the source and pick
   *Link to a script*). A click writes the name where the cursor is; Shift+click shows it in the listing.
 - **The editor**: the code. It suggests the words that *start* with what you type (mnemonics, directives, the
-  script's links, its scratchpads, the program's labels and variables, hardware names; in JavaScript what a script is
-  given and, after a dot, the members of the value before it). **Tab** takes a suggestion, **Enter** always makes a
+  script's links, its scratchpads, the program's labels and variables, hardware names; in JavaScript and Python what a
+  script is given and, after a dot, the members of the value before it). **Tab** takes a suggestion, **Enter** always makes a
   new line, **Ctrl+Space** shows them all. Pointing at a name shows its address.
 - **The output** (below the editor), in tabs:
 
@@ -492,7 +509,8 @@ A JavaScript script that ends with `return { … }` is a library of functions. A
 `scripts.call("name", { setting: value })` (or `scripts.use("name")`), in the same run: the same `mem`, the same
 `print` and the rest, and gets back what it returns. Settings given are set in the called script's lines first. An
 error in the called script is said with its name and line. Scripts call scripts eight deep at most; an assembler
-script cannot be called (`scripts.run` runs it after).
+script cannot be called (`scripts.run` runs it after). A JavaScript script calls JavaScript scripts; a Python script
+calls both ([Scripts as libraries, in Python](#g-python-libraries)).
 
 ```js
 // helpers: a library of functions for other scripts (save it as "helpers")
@@ -509,6 +527,179 @@ print("checksum " + hex(sum(d, d + 16)));
 
 The template *List the scripts and use one as a library* (`script_tools`) makes such a script when the project has
 none.
+
+## <a id="g-python"></a>Python scripts
+
+A Python script is given **everything a JavaScript script is given, under the same names**: `mem`, `addr`, `pad`,
+`cpu`, `files`, `screen`, `mark`, `name`, `note`, `junk`, `save`, and `disk`, `disks`, `tapes`, `cartridges`,
+`blocks`, `sid`, `library`, `loader`, `sindri`, `brokkr`, `debug`, `assembler`, `build`, `exporter`, `scripts` and
+`snapshot` ([the table above](#g-api-overview)). The [API reference](scripting-api.md) is its reference too: a member
+written there as `disks.create("d64", { name, id })` is `disks.create("d64", name="GAME", id="01")` in Python. What a
+run changes, what it asks for, safe mode, the settings, the runs on files and the library work as they do for
+JavaScript. This chapter says what is different.
+
+### How a run works
+
+Python is **CPython 3.15**, built for WebAssembly (Pyodide) and part of Mimir: nothing is installed, and a Python on
+the computer is not used. It runs in a worker of its own and is loaded when a Python script is first shown or run
+(about a second); **Stop** ends the worker, and Python is loaded again for the next run.
+
+The code is a module, run once from top to bottom, with the names above there from the start. They are also the
+module `mimir`, for those who like to say where a name comes from (`import mimir`, `from mimir import mem, addr`).
+Python's **standard library** is there (`struct`, `re`, `itertools`, `collections`, `dataclasses`, `zlib`, `hashlib`,
+`json`, …). What is not: packages from PyPI (no `pip`, no `numpy`), the network, threads, `asyncio.run`, and the
+computer's files: `open` reaches a file system of Python's own, in memory, that is gone when Mimir closes (make a
+file with `save`). `input()` has nobody to ask and raises `EOFError`.
+
+Before a Python script runs only its scratchpads are checked; a syntax error is said by the run, with its line. An
+error the code raises ends the run (*Stopped with an error on line 2: NameError: …*, with a link to the line under
+**Last run**), and what it changed until then is still its result. Raise one yourself when a setting is wrong:
+
+```py
+LENGTH = 16   # how many bytes
+if LENGTH > 256:
+    raise ValueError("LENGTH is at most 256")
+```
+
+`return` at the top of the script ends the run there (Mimir lets a script return, as a JavaScript one does), and so
+does `exit()`. A loop that never ends is stopped with **Stop**.
+
+What a Python script does not have is what a JavaScript script does not have: the Debug button (use `print`, or the
+[`debug` API](scripting-api.md#api-g-debug)), Init's registers and flags (`cpu.call` takes them), *Runs in* and
+*Stop at*, and the light bulb for scratchpads.
+
+### The program's memory and its code
+
+```py
+d = addr("data")                                   # a name's address: a label, a variable, a scratchpad
+plain = bytes(b ^ 0x5a for b in mem[d:d + 16])     # a slice of mem is a copy, as Python's bytes
+print(plain.decode("ascii"))
+mem[d:d + 16] = plain                              # written back: 16 bytes changed in the program
+r = cpu.call("decrypt")                            # the program's own routine (it encrypts them again)
+print(f"A=${r.a:02x} X=${r.x:02x} carry {r.c}")
+print("the word at data:", mimir.hex(word(d)))
+```
+
+- **`mem[a]`** is a number, and `mem[a] = v` writes one; a value is taken `& 0xff`, as a store on the C64 is
+  (`mem[a] = mem[a] * 2` needs no mask). An address outside the 64 KB is an `IndexError`.
+- **`mem[a:b]`** is a **copy**, as Python's `bytes`: everything `bytes` has works on it (`decode`, `find`, `hex`,
+  `struct.unpack`, `zlib.decompress`), and changing memory does not change it. **`mem[a:b] = data`** writes: `bytes`, a
+  `bytearray`, a list of numbers or bytes of Mimir's, as many as the slice has (memory does not change its size).
+- `mem` itself has `len`, `in`, `==`, iteration, `find`, `index`, `count`, `hex` and `decode`, and is a buffer
+  (`bytes(mem)`, `struct.unpack_from("<H", mem, a)`). JavaScript's own methods are there too:
+  `mem.subarray(a, b)` is a **view** (writing in it writes in `mem`), `mem.fill(0, a, b)`, `mem.set(data, a)`.
+  A scratchpad (`pad("pad1")`), a file's bytes (`disk.read("NAME")`) and every other stretch of bytes Mimir gives are
+  the same kind of value.
+- A loop over a slice is fast; a loop that reads `mem[a]` an address at a time takes about a millisecond for 2,000
+  bytes. For a whole block, take the slice first.
+- **`cpu.call(where, a=1, x=2, c=True)`**: what JavaScript gives in braces is given by name. A dict is the same
+  (`cpu.call("add", {"a": 1})`). It gives the registers and flags: `r.a`, `r.x`, `r.y`, `r.p`, `r.c`, `r.z`, `r.n`,
+  `r.brk`.
+- **`print`** is Python's own (`sep`, `end`, f-strings), each line a line under **Last run**. **`hex`** is Python's
+  own too (`"0x1a2b"`): Mimir's `$1a2b` is **`mimir.hex(value, digits)`**.
+- `word(a)` and `set_word(a, v)` (or `setWord`) read and write 16 bits; `save("name.prg", data, load)` makes a file
+  of the run, with `bytes` or bytes of Mimir's.
+
+```py
+import struct
+t = addr("my_table")
+lo, hi = struct.unpack("<HH", mem[t:t + 4])        # two words, low byte first
+print(mimir.hex(lo), mimir.hex(hi), mem[t:t + 4].hex(" "))
+at = mem.find(bytes([0x20, 0xd2, 0xff]))           # the first JSR $FFD2 in memory, or -1
+print("CHROUT is called at", mimir.hex(at) if at >= 0 else "no place")
+```
+
+### Mimir's values in Python
+
+What Mimir gives is its own values, wrapped so that they read as Python's:
+
+| Mimir gives | In Python |
+|---|---|
+| bytes (`mem`, a scratchpad, a file) | as above: numbers by index, `bytes` by slice |
+| a list (`disk.files`, `blocks.all`, `files`) | indexed, sliced (a slice is a Python `list`), looped over, `len`, `in`, `sorted`; JavaScript's methods too, with a function or a lambda: `disk.files.filter(lambda f: f.type == "PRG")` |
+| a thing (`disk`, `cpu`, a file, a block, what `cpu.call` gives) | its members after a dot (`f.name`) or as a key (`f["name"]`); `dir(f)` lists them and a loop over it gives their names; `print(f)` and `str(f)` write what it says of itself (a session where it is, a cartridge what it is), `repr(f)` all of it |
+| a function | called as Python's: what JavaScript gives in a last `{ … }` is given by name (`blocks.mark(a, b, "bytes", row=40, fmt="dec")`) or as a dict |
+| `null`, `undefined` | `None`; a `None` you give is a value left out (`screen.show(at, None)`) |
+| `true`, `false` | `True`, `False` |
+| a number | an `int` when it is whole, else a `float` |
+
+- **Names** are JavaScript's (`setWord`, `breakAt`, `markRecords`) or written Python's way (`set_word`, `break_at`,
+  `mark_records`): both find the member. A member that is a word of Python's takes a `_` after it:
+  `debug.live.continue_()`, `packed.from_`.
+- **A member a thing does not have** is an `AttributeError` that lists what it has (JavaScript gives `undefined`).
+  For a member that is only sometimes there (a library item's `tune`, a stop's `address`), ask first:
+  `hasattr(item, "tune")` or `"tune" in item`.
+- **What you give Mimir**: `bytes`, a `bytearray` and a `memoryview` go in as bytes, a list or a tuple as a list, a
+  dict as a thing, a function or a lambda as a function (it is called with no more values than it takes).
+- **`py(value)`** makes a value of Mimir's plain Python, all the way down: `bytes`, `list` and `dict` (a copy). Use
+  it for `json.dumps`, for `==` with a dict, or to keep a value as it is now.
+- **Errors** of Mimir's are Python's: `NameError` for a name the program does not have (`addr("nowhere")`),
+  `ValueError` for a value out of range, `TypeError` for a value of the wrong kind, `RuntimeError` for the rest (the
+  code called did not return, the disk has no such file). `try` … `except` catches them:
+
+```py
+try:
+    start = addr("level_data")
+except NameError:
+    start = addr("data")            # this program calls it data
+print("the data is at", mimir.hex(start))
+```
+
+```py
+enemy = blocks.struct("enemy", ["x: byte", "y: byte", "hp: byte dec", "kind: byte"])
+enemy.mark_records("my_table", 1, label="enemies")   # one record of 4 bytes from my_table
+print(py(enemy.read(addr("my_table"))))              # {'x': 1, 'y': 2, 'hp': 3, 'kind': 4}
+```
+
+### Settings
+
+A Python script's settings are the lines at the left edge that give a **name in capitals** one value, with a comment
+that says what it is ([Settings](#g-settings)):
+
+```py pads=result:1024
+# ---- settings: change these ----
+SOURCE = "data"     # where the bytes are: a number, or a name in quotes
+LENGTH = 16         # how many bytes
+KEY = 0x5a          # the key byte
+DEST = "result"     # where they go: "result", a name of the program, or the same as SOURCE
+
+start, to = addr(SOURCE), addr(DEST)
+mem[to:to + LENGTH] = bytes(b ^ KEY for b in mem[start:start + LENGTH])
+if to != addr("result"):
+    mark(to, to + LENGTH, "text")
+print(mimir.hex(start), "EOR", mimir.hex(KEY, 2), "->", mimir.hex(to))
+```
+
+A name in small letters (`start = 0x0840`) is the code's own and no setting. The **Settings** tab and *Run with
+values…* work as for the other languages (the table's first line has the names as the code has them: `SOURCE, KEY`).
+
+### <a id="g-python-libraries"></a>Scripts as libraries, in Python
+
+A Python script that ends with `return` at its top is a library: another Python script runs it with
+`scripts.call("name")` (or `scripts.use("name")`) and gets what it returned, in the same run, with the same `mem`
+and `print`. Settings are given by name, and set in the called script's lines first: `scripts.call("crc", POLY=0x1021)`.
+
+```py
+# helpers_py: a library of functions for other scripts (save it as "helpers_py")
+def fill(start, end, value):
+    mem[start:end] = bytes([value]) * (end - start)
+
+def total(start, end):
+    return sum(mem[start:end]) & 0xffff
+
+return {"fill": fill, "total": total}
+```
+
+```py norun
+lib = scripts.call("helpers_py")
+d = addr("data")
+print("checksum", mimir.hex(lib["total"](d, d + 16)))
+```
+
+What a Python library returns is what it is in Python (here a dict, so `lib["total"]`). A Python script can call a
+**JavaScript** script as well: what that returns is a thing of Mimir's (`lib.sum(d, d + 16)`), and it can be handed a
+Python function. A JavaScript script calls only JavaScript scripts. `scripts.add("name", source)` makes a Python
+script from a Python script; `code="js"` or `code="asm"` makes another kind.
 
 ## <a id="g-changes"></a>What a run changes
 
@@ -545,10 +736,11 @@ each a line that gives a name one value, a number, a name or a string, with a co
 | Kick Assembler | `.var key = $77   // the key byte` |
 | 64tass | `key = $77   ; the key byte` |
 | JavaScript | `const key = 0x77;   // the key byte` (at the left edge: a `let`, or an indented `const`, is the code's own) |
+| Python | `KEY = 0x77   # the key byte` (at the left edge, the name in capitals: `key = 0x77` is the code's own) |
 
 A line whose value is worked out (`dest + length`) is no setting. The **Settings** tab shows them as fields: a value
-typed there is written on the line in the code (the comment stays), as a step to undo. In JavaScript an address in a
-setting is a number or a name in quotes (`"tbl_001"`), which `addr` takes:
+typed there is written on the line in the code (the comment stays), as a step to undo. In JavaScript and Python an
+address in a setting is a number or a name in quotes (`"tbl_001"`), which `addr` takes:
 
 ```js pads=result:1024
 // ---- settings: change these ----
@@ -625,8 +817,8 @@ for (let i = 0; i < 16; i++) mem[d + i] ^= 0x5a;
 ## <a id="g-library"></a>The library: sharing scripts
 
 The library is a folder: `Documents\Mimir\Library\Scripts`, or `Scripts` in the library folder Settings names. Each
-script is one file: `decrypt.asm` for a script in assembler, `decrypt.js` for one in JavaScript; the file's name is
-the script's name.
+script is one file: `decrypt.asm` for a script in assembler, `decrypt.js` for one in JavaScript, `decrypt.py` for one
+in Python; the file's name is the script's name.
 
 - **Save to library** writes the script's file (*Update library* when there is one of that name). The project keeps
   its own copy.
@@ -650,12 +842,12 @@ others. What a script is besides its code is **one line at the top**, a comment 
 ...
 ```
 
-(`; mimir-script …` in 64tass.) A file without the line is a script too: its code alone, in Kick Assembler or, by its
-extension, in JavaScript. The line is JSON; what is not as it should be is left out when the file is read:
+(`; mimir-script …` in 64tass, `# mimir-script …` in Python.) A file without the line is a script too: its code
+alone, in Kick Assembler or, by its extension, in JavaScript (`.js`) or Python (`.py`). The line is JSON; what is not as it should be is left out when the file is read:
 
 | Field | What it is |
 |---|---|
-| `lang` | the assembler: `"kickass"` or `"64tass"` (a JavaScript script's scratchpads' start content is written in it) |
+| `lang` | the assembler: `"kickass"` or `"64tass"` (a JavaScript or Python script's scratchpads' start content is written in it) |
 | `pads` | the scratchpads: `name`, `start`, `size`, and `fill`, `data` (start content, base64), `src` (how it was written: `{ form: "asm" \| "hex" \| "text", text }`), `role` (`"file"` or `"result"`), `load` |
 | `safe` | `true`: safe mode |
 | `init` | what a run starts with: `a`, `x`, `y`, `p` and `zp` (`[{ at, value, word }]`) |
@@ -674,10 +866,11 @@ A script others will use is easiest when it says what it does and asks for what 
 
 - **Start with a comment** that says what it does, what it needs (a mounted disk, a routine of the program) and what
   it writes. The templates' box comment is a good shape.
-- **Put its settings at the top**, one value a line with a comment (`const key = 0x5a;   // the key byte`), so that
-  the Settings tab shows them and *Run with values…* can take a table of them.
-- **Check them** and throw (`throw new Error("…")`, or `.error` in assembler) with a sentence that says what to
-  change.
+- **Put its settings at the top**, one value a line with a comment (`const key = 0x5a;   // the key byte`, or
+  `KEY = 0x5a   # the key byte` in Python), so that the Settings tab shows them and *Run with values…* can take a
+  table of them.
+- **Check them** and throw (`throw new Error("…")`, `raise ValueError("…")` in Python, or `.error` in assembler) with
+  a sentence that says what to change.
 - **Use names, not addresses**, for the program's routines and tables: the file then needs them, and fits only the
   programs that have them.
 - **Write into scratchpads, or start in safe mode**, when it explores: the user sees what it would do before it

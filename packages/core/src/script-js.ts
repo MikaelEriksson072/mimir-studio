@@ -78,6 +78,10 @@
  * It runs in the scripts' worker, which has no network and no file system to give; the names that would reach out of
  * it (fetch, importScripts, self, …) are not there for the script. An error it throws ends the run and is said with
  * its line. Nothing is checked before it runs but its scratchpads: a syntax error is said by the run.
+ *
+ * A script in Python (UserScript.code 'py', script-py.ts) is given the same things: what is made here for a run
+ * (runCode) is handed to a ScriptEngine, which runs the code: JavaScript's here (the function its code is the body
+ * of), Python's there.
  * ===================================================================== */
 import { Cpu, type Bus, type Roms } from '@mimir/sindri';
 import { SINDRI_BUDGET, sindriApi, sindriMachine } from './script-sindri';
@@ -98,7 +102,7 @@ import { debugApi, type ScriptDebugData, type ScriptDebugRequest } from './scrip
 import { libraryApi, type ScriptLibraryData, type ScriptLibraryRequest } from './script-library';
 import { sidApi, type ScriptSidData, type ScriptSidRequest } from './script-sid';
 import { SCREEN_C64, screenApi, screenMemory, screenRanges, screenRoutine, screenTraps, TextScreen, type ScreenSize } from './script-screen';
-import type { Addr, UserScript } from './types';
+import type { Addr, ScriptCode, UserScript } from './types';
 import { diskSectors, parseD64, readD64File, sectorOffset, type D64File } from './c64/d64';
 import { MARK_NAMES, type ScriptAction } from './script-actions';
 import { maskRanges, padStart, runChanges, SCRIPT_P, scriptNames, type ScriptCheck, type ScriptEnv, type ScriptProblem, type ScriptRun } from './script';
@@ -148,7 +152,21 @@ const HIDDEN = ['self', 'globalThis', 'window', 'fetch', 'XMLHttpRequest', 'WebS
 
 const NOTHING = new Uint8Array(0x10000), NO_LINES = new Int32Array(0x10000);
 
-/** A JavaScript script checked: its scratchpads looked at (`padProblems`: script.ts's check of them). Its code is not
+/** What runs the code of a script written in a language that is given the things above: JavaScript's (below), and
+ *  Python's (script-py.ts). */
+export interface ScriptEngine {
+  code: ScriptCode;
+  /** the languages whose scripts scripts.call runs in a run of this one */
+  calls: readonly ScriptCode[];
+  /** Run a script's code with what it is given, to its end. Gives the error that ended it, when one did. `show`: a
+   *  value as print writes it. */
+  run(given: Readonly<Record<string, unknown>>, source: string, show: (v: unknown) => string): ScriptRun['error'] | undefined;
+  /** Another script's code run in this run (scripts.call): gives what it returns. `js` runs a JavaScript script's
+   *  code with what this run is given. */
+  call(name: string, source: string, code: ScriptCode, js: (name: string, source: string) => unknown): unknown;
+}
+
+/** A JavaScript or Python script checked: its scratchpads looked at (`padProblems`: script.ts's check of them). Its code is not
  *  read before it runs, so it has no code addresses, labels or uses. */
 export function checkJs(problems: ScriptProblem[]): ScriptCheck {
   return {
@@ -166,11 +184,35 @@ function errorLine(e: unknown): number | undefined {
   return n >= 1 ? n : undefined;
 }
 
+/** JavaScript's engine: the script is the body of a function, with what it is given as its arguments. */
+export const JS_ENGINE: ScriptEngine = {
+  code: 'js', calls: ['js'],
+  run(given, source) {
+    try {
+      // the code in a block of its own: a name it declares (const screen = …) is its own, in place of the one it is given,
+      // as it was before the name was given (the block's brace is on the first line: the lines keep their numbers)
+      // eslint-disable-next-line @typescript-eslint/no-implied-eval
+      const fn = new Function(...Object.keys(given), ...HIDDEN, `"use strict";{${source}\n}`) as (...a: unknown[]) => unknown;
+      fn(...Object.values(given));
+      return undefined;
+    } catch (e) {
+      const line = errorLine(e);
+      return { msg: e instanceof Error ? `${e.name}: ${e.message}` : String(e), ...(line ? { line } : {}) };
+    }
+  },
+  call: (name, source, _code, js) => js(name, source),
+};
+
 /**
  * Run a JavaScript script to its end: the function its code is the body of, with the things above as its arguments. A
  * run that throws ends with 'error' and what was thrown; what it changed until then is still its result.
  */
 export function runJs(env: ScriptEnv, script: Pick<UserScript, 'source' | 'pads' | 'init'>, extras: JsExtras = {}): ScriptRun {
+  return runCode(env, script, extras, JS_ENGINE);
+}
+
+/** Run a script's code to its end with `engine` (JavaScript's, or Python's), given the things above. */
+export function runCode(env: ScriptEnv, script: Pick<UserScript, 'source' | 'pads' | 'init'>, extras: JsExtras, engine: ScriptEngine): ScriptRun {
   const t0 = Date.now();
   const mem = new Uint8Array(0x10000), own = new Uint8Array(0x10000);
   for (const f of env.files) mem.set(f.bytes.subarray(0, Math.max(0, 0x10000 - f.load)), f.load);
@@ -311,7 +353,7 @@ export function runJs(env: ScriptEnv, script: Pick<UserScript, 'source' | 'pads'
         throw e;
       }
     };
-    const scripts = scriptsApi(extras.scripts ?? null, 'kickass', runSource, r => { scriptsAsked.push(r); });
+    const scripts = scriptsApi(extras.scripts ?? null, 'kickass', { code: engine.code, calls: engine.calls, run: (name, source, code) => engine.call(name, source, code, runSource) }, r => { scriptsAsked.push(r); });
     const save = (name: unknown, bytes: unknown, load?: unknown) => {
       if (!(bytes instanceof Uint8Array) && !Array.isArray(bytes)) throw new TypeError('save: bytes are wanted (a Uint8Array, such as mem.subarray(…) or what sindri.unpack gave)');
       const n = String(name ?? '').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').replace(/^[.\-\s]+/, '').slice(0, 100) || 'file';
@@ -345,11 +387,7 @@ export function runJs(env: ScriptEnv, script: Pick<UserScript, 'source' | 'pads'
     const cartridges = cartridgesApi(extras.cartridges ?? null, { addr, save: saveImage }, r => { cartAsked = r; });
     const screen = screenApi(scr, { mem, addr, show, machine: v => sindriMachine(v) ?? debugC64Machine(v) });
     given = { mem, addr, pad, cpu, print, hex, word, setWord, ...api, files, disk, sindri, brokkr, loader, loaders, exporter, build, sid, library, blocks, snapshot, scripts, disks, tapes, cartridges, assembler, debug, save, screen };
-    // the code in a block of its own: a name it declares (const screen = …) is its own, in place of the one it is given,
-    // as it was before the name was given (the block's brace is on the first line: the lines keep their numbers)
-    // eslint-disable-next-line @typescript-eslint/no-implied-eval
-    const fn = new Function(...Object.keys(given), ...HIDDEN, `"use strict";{${script.source}\n}`) as (...a: unknown[]) => unknown;
-    fn(...Object.values(given));
+    error = engine.run(given, script.source, show);
   } catch (e) {
     const line = errorLine(e);
     error = { msg: e instanceof Error ? `${e.name}: ${e.message}` : String(e), ...(line ? { line } : {}) };
@@ -367,7 +405,7 @@ export function runJs(env: ScriptEnv, script: Pick<UserScript, 'source' | 'pads'
   const { changes, other } = runChanges(mem, before, env.files, skip);
   for (let a = 0; a < 0x10000; a++) if (own[a]) changed[a] = 0;
   return {
-    js: true, end: error ? 'error' : 'rts', at: regs.pc, instructions, cycles, regs, pads: padRuns, changes, other, mem, own: mem, wrote: maskRanges(changed, 0x200), ms: Date.now() - t0,
+    js: true, ...(engine.code === 'py' ? { py: true } : {}), end: error ? 'error' : 'rts', at: regs.pc, instructions, cycles, regs, pads: padRuns, changes, other, mem, own: mem, wrote: maskRanges(changed, 0x200), ms: Date.now() - t0,
     ...(error ? { error } : {}), ...(prints.length ? { prints } : {}), ...(actions.length ? { actions } : {}), ...(made.length ? { made } : {}), ...(exports && !error ? { exports } : {}), ...(builds.length && !error ? { builds } : {}), ...(sidPlays.length && !error ? { plays: sidPlays } : {}), ...(libraryAdds.length && !error ? { library: libraryAdds } : {}), ...(snapshotAsked && !error ? { snapshot: snapshotAsked } : {}), ...(scriptsAsked.length && !error ? { scripts: scriptsAsked } : {}), ...(diskAsked && !error ? { disk: diskAsked } : {}), ...(tapeAsked && !error ? { tape: tapeAsked } : {}), ...(cartAsked && !error ? { cartridge: cartAsked } : {}), ...(asmAsked && !error ? { assembler: asmAsked } : {}), ...(debugAsked && !error ? { debug: debugAsked } : {}),
     ...(scr.wrote ? { screen: scr.state() } : {}),
   };

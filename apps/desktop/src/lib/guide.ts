@@ -1,5 +1,5 @@
 /* The scripting guide (spec 10.3): docs/scripting.md says what scripts are, how they run and how to write and share
- * them, and docs/scripting-api.md is the reference of everything a JavaScript script is given. The reference is MADE
+ * them, and docs/scripting-api.md is the reference of everything a JavaScript or Python script is given. The reference is MADE
  * HERE from what the editor suggests (JS_API in monaco/providers.ts, JS_MEMBERS and jsTypeOf in lib/jsmembers.ts), the
  * templates Mimir comes with and the limits core has, so that it says what the editor and a run do; a test checks
  * that the file is what `apiReference()` writes (`pnpm --filter @mimir/desktop docs:api` writes it again).
@@ -8,13 +8,13 @@
  * every heading and a bar on every example, `guideSections` what its search looks through, and `guideTopic` what the
  * guide says about the word at the cursor in a script's code (Shift+F1). */
 import {
-  ASSEMBLER_FILE_MAX, ASSEMBLER_WRITES, BUILD_REQUESTS, DEBUG_BREAKS, DEBUG_COMMANDS, JS_CALL_LIMIT, JS_RUN_LIMIT, JS_TEMPLATES, LIBRARY_REQUESTS, SCRIPT_C64_CYCLES, SCRIPT_FILE_MAX,
+  ASSEMBLER_FILE_MAX, ASSEMBLER_WRITES, BUILD_REQUESTS, DEBUG_BREAKS, DEBUG_COMMANDS, JS_CALL_LIMIT, JS_RUN_LIMIT, JS_TEMPLATES, LIBRARY_REQUESTS, PY_TEMPLATES, SCRIPT_C64_CYCLES, SCRIPT_FILE_MAX,
   SCRIPT_KEYS, SCRIPT_LIMIT, SCRIPT_TEMPLATES, scriptParams, SCRIPTS_CALL_DEPTH, SCRIPTS_REQUESTS, SCRIPTS_RUN_CHAIN, SID_REQUESTS, SID_RUN_DEFAULT, SID_RUN_FRAMES,
   SINDRI_BUDGET, SINDRI_RUN_CYCLES, STRUCT_FIELDS, STRUCT_SIZE, type ScriptTemplate,
 } from '@mimir/core';
 import { Marked, type Token, type Tokens } from 'marked';
 import { JS_API } from '../monaco/providers';
-import { ELEMENT, JS_MEMBERS, jsTypeOf, LIST, tailExpression, type JsMember, type JsType } from './jsmembers';
+import { ELEMENT, JS_MEMBERS, jsTypeOf, LIST, pyTypeOf, tailExpression, type JsMember, type JsType } from './jsmembers';
 
 /* ---------------------------------------------------------------------------------------------------------------
  * The values a script works with, in words
@@ -153,7 +153,7 @@ export const LIMITS: readonly [string, string][] = [
   ['An assembler script\'s run in memory', `${n(SCRIPT_LIMIT)} instructions (about 2.5 seconds)`],
   ['An assembler script\'s run in the whole C64', `${n(SCRIPT_C64_CYCLES)} cycles (ten minutes of C64 time)`],
   ['One `cpu.call` (`cpu.limit`)', `${n(JS_CALL_LIMIT)} instructions`],
-  ['All the 6510 code a JavaScript run calls (`cpu.call`, `debug`)', `${n(JS_RUN_LIMIT)} instructions`],
+  ['All the 6510 code a JavaScript or Python run calls (`cpu.call`, `debug`)', `${n(JS_RUN_LIMIT)} instructions`],
   ['One run of a Sindri machine (`machine.run()`) or of a debugger session in a whole C64 (`debug.c64`)', `${n(SINDRI_RUN_CYCLES)} cycles unless it says more`],
   ['All a run does in Sindri and in `debug.c64` together', `${n(SINDRI_BUDGET)} cycles (twenty minutes of C64 time)`],
   ['Files a run makes with `save` (and images saved)', '64'],
@@ -187,7 +187,7 @@ const templateRows = (ts: readonly ScriptTemplate[]): string[] => [
   ...ts.map(t => `| ${cell(t.title)} | ${code(t.name)} | ${cell(t.about)}${t.safe ? ' (starts in safe mode)' : ''} | ${scriptParams(t.source, t.code ? { code: t.code } : { lang: 'kickass' }).map(p => code(p.name)).join(', ')} |`),
 ];
 
-/** The reference of everything a JavaScript script is given, as docs/scripting-api.md has it. */
+/** The reference of everything a JavaScript or Python script is given, as docs/scripting-api.md has it. */
 export function apiReference(): string {
   const all = apiTypes(), types = new Map(all.map(t => [t.type, t])), globals = apiGlobals();
   const L: string[] = [
@@ -196,7 +196,9 @@ export function apiReference(): string {
     '<!-- Made by apps/desktop/src/lib/guide.ts from what the script editor suggests (monaco/providers.ts JS_API, lib/jsmembers.ts) and from core\'s',
     '     templates and limits. Do not edit it by hand: `pnpm --filter @mimir/desktop docs:api` writes it again, and a test says when it is out of date. -->',
     '',
-    'Everything a JavaScript script is given, with what each value has. The editor suggests the same as you type (after a dot, the members of the value before it). For what scripts are, how a run works and how to share them, read the [scripting guide](scripting.md).',
+    'Everything a JavaScript or a Python script is given, with what each value has. The editor suggests the same as you type (after a dot, the members of the value before it). For what scripts are, how a run works and how to share them, read the [scripting guide](scripting.md).',
+    '',
+    'The members are written as JavaScript writes them. A Python script has the same names and the same members: what is given in a last `{ … }` is given by name (`cpu.call("decrypt", a=1)`), a name may be written the way Python writes names (`set_word` for `setWord`), a stretch of bytes is a slice (`mem[a:b]`), and `hex` is `mimir.hex`. [Python scripts](scripting.md#g-python) says the rest.',
     '',
     'Addresses are numbers (`0xc000`) or names in quotes (`"tbl_001"`, a label, a variable, a hardware register or a scratchpad); an `end` is always the address after the last byte. **Ask** in a description means the thing is done when the run has ended well, not during it (see [What a run asks for](scripting.md#g-requests)); in safe mode it is only listed.',
     '',
@@ -263,6 +265,12 @@ export function apiReference(): string {
     '',
     ...templateRows(JS_TEMPLATES),
     '',
+    '### Python',
+    '',
+    'The JavaScript templates written in Python, one for one: each does what the JavaScript one does. Their settings are names in capitals.',
+    '',
+    ...templateRows(PY_TEMPLATES),
+    '',
     '## <a id="api-limits"></a>Limits',
     '',
     '| What | The most |', '|---|---|',
@@ -286,21 +294,21 @@ export function headingId(raw: string, taken: Map<string, number>): string {
   return k ? `${base}-${k}` : base;
 }
 
-/** an example of the guide: its code, its language ('js' or 'asm'; '' for one that is no script), the scratchpads it
+/** an example of the guide: its code, its language ('js', 'py' or 'asm'; '' for one that is no script), the scratchpads it
  *  wants (` ```js pads=result:1024 `) and whether the test of the examples leaves it out (`norun`: one that needs
  *  a disk, Sindri's ROMs, the export, another script) */
-export interface GuideExample { code: string; lang: 'js' | 'asm' | ''; pads: { name: string; size: number }[]; norun?: true }
+export interface GuideExample { code: string; lang: 'js' | 'py' | 'asm' | ''; pads: { name: string; size: number }[]; norun?: true }
 export const exampleInfo = (info: string | undefined): Omit<GuideExample, 'code'> => {
   const [lang = '', ...rest] = (info ?? '').trim().split(/\s+/);
   const pads = rest.filter(w => w.startsWith('pads=')).flatMap(w => w.slice(5).split(',')).flatMap(p => {
     const [name, size] = p.split(':'), s = Number(size);
     return /^[A-Za-z_]\w*$/.test(name) && Number.isInteger(s) && s > 0 && s <= 0x10000 ? [{ name, size: s }] : [];
   });
-  return { lang: lang === 'js' || lang === 'javascript' ? 'js' : lang === 'asm' || lang === 'kickass' ? 'asm' : '', pads, ...(rest.includes('norun') ? { norun: true as const } : {}) };
+  return { lang: lang === 'js' || lang === 'javascript' ? 'js' : lang === 'py' || lang === 'python' ? 'py' : lang === 'asm' || lang === 'kickass' ? 'asm' : '', pads, ...(rest.includes('norun') ? { norun: true as const } : {}) };
 };
 /** a guide example as a template: what `+` on a template does adds it (its scratchpads placed away from the code) */
 export const exampleTemplate = (x: GuideExample): ScriptTemplate => ({
-  name: 'example', title: 'An example from the guide', about: 'An example from the scripting guide', source: x.code.endsWith('\n') ? x.code : `${x.code}\n`, pads: x.pads, ...(x.lang === 'js' ? { code: 'js' as const } : {}),
+  name: 'example', title: 'An example from the guide', about: 'An example from the scripting guide', source: x.code.endsWith('\n') ? x.code : `${x.code}\n`, pads: x.pads, ...(x.lang === 'js' || x.lang === 'py' ? { code: x.lang } : {}),
 });
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -318,7 +326,7 @@ export function renderGuide(md: string, { print = false } = {}): { html: string;
       },
       code(text: string, info: string | undefined) {
         const x: GuideExample = { code: text, ...exampleInfo(info) }, i = examples.push(x) - 1;
-        const lang = `<span class="gd-code-lang">${x.lang === 'js' ? 'JavaScript' : x.lang === 'asm' ? 'Kick Assembler' : esc((info ?? '').split(/\s+/)[0] || 'text')}</span>`;
+        const lang = `<span class="gd-code-lang">${x.lang === 'js' ? 'JavaScript' : x.lang === 'py' ? 'Python' : x.lang === 'asm' ? 'Kick Assembler' : esc((info ?? '').split(/\s+/)[0] || 'text')}</span>`;
         if (print) return `<div class="gd-code"><div class="gd-code-bar">${lang}</div><pre><code>${esc(text)}</code></pre></div>\n`;
         const bar = `<div class="gd-code-bar">${lang}`
           + `<button type="button" class="gd-code-btn" data-act="copy" data-x="${i}" title="Copy the example">Copy</button>`
@@ -413,7 +421,7 @@ export function guidePrintPage(guideMd: string, apiMd: string, date: string): st
 <section class="cover">
 <div class="cover-brand">Mimir Studio</div>
 <div class="cover-title">Scripting guide</div>
-<div class="cover-sub">Scripts in assembler and JavaScript, sharing them, and the API reference</div>
+<div class="cover-sub">Scripts in assembler, JavaScript and Python, sharing them, and the API reference</div>
 <div class="cover-date">${esc(date)}</div>
 </section>
 <nav class="toc">
@@ -482,7 +490,7 @@ export function searchSnippet(s: GuideSection, query: string, width = 120): stri
 
 /** the guide's own anchors that words of a script's code lead to */
 export const GUIDE_ANCHORS = {
-  directives: 'g-directives', asmLanguage: 'g-asm-language', names: 'g-names', scratchpads: 'g-scratchpads', runAsm: 'g-run-asm', runJs: 'g-run-js',
+  directives: 'g-directives', asmLanguage: 'g-asm-language', names: 'g-names', scratchpads: 'g-scratchpads', runAsm: 'g-run-asm', runJs: 'g-run-js', python: 'g-python', pythonLibraries: 'g-python-libraries',
   screen: 'g-c64-screen', settings: 'g-settings', requests: 'g-requests', init: 'g-init', libraries: 'g-script-libraries',
 } as const;
 const KICK_DIRECTIVES = /^\.(var|const|eval|for|while|if|else|print|printnow|error|errorif|byte|by|word|wo|dword|text|fill|fillword|align|pc|pseudopc|label|macro|function|return|enum|define|import|encoding|namespace|filenamespace|segment|segmentdef|cpu|assert|asserterror|lohifill|break|watch|zp|struct|plugin|modify|file|disk)$/i;
@@ -494,27 +502,34 @@ const KICK_DIRECTIVES = /^\.(var|const|eval|for|while|if|else|print|printnow|err
  * editor reads it), a name a script is given (`sindri`), a function (`addr`). Assembler: Mimir's own directives
  * (`.mark`), the assembler's (`.for`), a scratchpad's name, `start`, the names of the program a script has.
  */
-export function guideTopic(line: string, col: number, source: string, code: 'js' | 'asm', pads: readonly string[] = []): { anchor: string } | { search: string } | null {
-  const re = code === 'js' ? /[A-Za-z_$][\w$]*/g : /\.?[A-Za-z_][\w]*/g;
+export function guideTopic(line: string, col: number, source: string, code: 'js' | 'py' | 'asm', pads: readonly string[] = []): { anchor: string } | { search: string } | null {
+  // (Python: the same names and values as JavaScript, read from the code as Python writes it)
+  const py = code === 'py', typeOf = py ? pyTypeOf : jsTypeOf;
+  const re = code !== 'asm' ? /[A-Za-z_$][\w$]*/g : /\.?[A-Za-z_][\w]*/g;
   let word: RegExpExecArray | null = null;
   for (const m of line.matchAll(re)) if (col >= m.index! && col <= m.index! + m[0].length) { word = m as RegExpExecArray; break; }
   if (!word) return null;
   const w = word[0], before = line.slice(0, word.index);
-  if (code === 'js') {
+  if (code !== 'asm') {
     if (before.endsWith('.')) {
-      const head = tailExpression(before.slice(0, -1)), t = jsTypeOf(head, source);
+      // (Python's mimir.addr is addr; mimir.hex is the hex a JavaScript script has)
+      if (py && /(?:^|[^\w.])mimir\.$/.test(before)) return { anchor: apiGlobals().some(x => x.name === w) ? globalAnchor(w) : GUIDE_ANCHORS.python };
+      const head = tailExpression(before.slice(0, -1)), t = typeOf(head, source);
       if (t && JS_MEMBERS[t].some(m => m.label === w)) return { anchor: memberAnchor(t, w) };
       if (t) return { anchor: typeAnchor(one(t) ?? t) };
       return { search: w };
     }
-    const g = apiGlobals().find(x => x.name === w);
-    if (g && !(w === 'debug' && /\b(?:const|let|var)\s+debug\b/.test(source)) && !(w === 'screen' && /\b(?:const|let|var)\s+screen\b/.test(source))) {
+    // (what Python has of its own: the module, py(), its own hex and print; set_word is setWord)
+    if (py && (w === 'mimir' || w === 'py' || w === 'hex' || w === 'import')) return { anchor: GUIDE_ANCHORS.python };
+    const g = apiGlobals().find(x => x.name === (py && w === 'set_word' ? 'setWord' : w));
+    if (g && !((w === 'debug' || w === 'screen') && typeOf(w, source) !== w)) {
       const t = one(g.type);
-      return { anchor: g.call ? globalAnchor(w) : t && COMMON.includes(t) ? (w === 'mem' || w === 'files' ? globalAnchor(w) : typeAnchor(t)) : globalAnchor(w) };
+      return { anchor: g.call ? globalAnchor(g.name) : t && COMMON.includes(t) ? (w === 'mem' || w === 'files' ? globalAnchor(w) : typeAnchor(t)) : globalAnchor(w) };
     }
-    if (w === 'return' && /^\s*return\s*\{/.test(line)) return { anchor: GUIDE_ANCHORS.libraries };
+    if (w === 'return' && /^\s*return\s*\{/.test(line)) return { anchor: py ? GUIDE_ANCHORS.pythonLibraries : GUIDE_ANCHORS.libraries };
     if (w === 'const' && /^const\s/.test(line)) return { anchor: GUIDE_ANCHORS.settings };
-    const t = jsTypeOf(w, source);
+    if (py && /^[A-Z][A-Z0-9_]*$/.test(w) && line.startsWith(w) && /^\s*=[^=]/.test(line.slice(w.length))) return { anchor: GUIDE_ANCHORS.settings };
+    const t = typeOf(w, source);
     if (t) return { anchor: typeAnchor(one(t) ?? t) };
     return { search: w };
   }

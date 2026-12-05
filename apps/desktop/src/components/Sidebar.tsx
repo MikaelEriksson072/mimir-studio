@@ -476,7 +476,7 @@ function ScriptsSideView({ list, checks, patches, onNew, onOpen, onRun, onRemove
   return (
     <section className="side-inner scripts-side" aria-label="Scripts">
       <div className="side-title">Scripts <span className="muted">{list.length}</span><span className="grow" />
-        <button className="icon-btn" title="The scripting guide: what scripts are, how a run works, the API a JavaScript script has and how to share scripts (it opens beside the code in the Scripts tab; Shift+F1)" aria-label="Scripting guide" onClick={onGuide}><Icon name="guide" size={14} /></button>
+        <button className="icon-btn" title="The scripting guide: what scripts are, how a run works, the API a JavaScript or Python script has and how to share scripts (it opens beside the code in the Scripts tab; Shift+F1)" aria-label="Scripting guide" onClick={onGuide}><Icon name="guide" size={14} /></button>
         <button className="icon-btn" title={`New script: ${langName} code that runs in Mimir (it opens in the Scripts tab)`} aria-label="New script" onClick={onNew}><Icon name="plus" size={14} /></button></div>
       <div className="scripts-side-body">
         {!list.length && <p className="side-hint">A script is {langName} code that runs here in Mimir on the program's bytes: what it changes goes into the program and the source, its own code does not. + makes one.</p>}

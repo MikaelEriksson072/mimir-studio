@@ -1,7 +1,7 @@
 /* What a JavaScript script's values have (spec 10.3): after a dot the editor suggests the members of the value before
  * it, for the things a script is given and for the names the code gave such values. */
 import { describe, expect, it } from 'vitest';
-import { JS_MEMBERS, jsMembers, jsTypeOf, tailExpression } from '../src/lib/jsmembers';
+import { JS_MEMBERS, jsMembers, jsTypeOf, pyTypeOf, tailExpression } from '../src/lib/jsmembers';
 import { jsSuggestions } from '../src/monaco/providers';
 
 const labels = (before: string, typed = '', source = '') => jsMembers(before, typed, source)?.map(m => m.label) ?? null;
@@ -386,5 +386,53 @@ describe('what the build\'s values have', () => {
     expect(names('f', src)).toEqual(['name', 'source', 'ok', 'same', 'total', 'start', 'end', 'bytes', 'prg', 'errors']);
     expect(jsTypeOf('build.last.files[0].prg', src)).toBe('bytes');
     expect(jsTypeOf('build.requests[0]', src)).toBe('text');
+  });
+});
+
+describe('the members of a Python script\'s values', () => {
+  const PY = [
+    'r = cpu.call("decrypt", a=1)',
+    'data = disk.read("SPRITE")',
+    'for f in disk.files:',
+    '    print(f.name)',
+    'for i, part in enumerate(files):',
+    '    print(part.start)',
+    'first = disk.files[0]',
+    'big = disk.files.filter(lambda x: x.blocks > 10)',
+    'count = 8',
+    'd = disks.create("d64", name="X")',
+  ].join('\n');
+  const pyLabels = (before: string, typed = '', source = PY) => jsMembers(before, typed, source, true)?.map(m => m.label) ?? null;
+
+  it('are those of the names the code gave values, as Python writes it', () => {
+    expect(pyLabels('disk')).toEqual(['name', 'id', 'tracks', 'files', 'read', 'sector']);
+    expect(pyLabels('r')).toEqual(['a', 'x', 'y', 'p', 'c', 'z', 'n', 'brk']);
+    expect(pyTypeOf('data', PY)).toBe('bytes');
+    expect(pyLabels('    print(f')).toEqual(['name', 'type', 'blocks', 'track', 'sector']);
+    expect(pyLabels('part')).toEqual(pyLabels('files[0]'));
+    expect(pyLabels('first')).toEqual(['name', 'type', 'blocks', 'track', 'sector']);
+    expect(pyLabels('d')).toContain('add');
+    expect(pyLabels('count')).toBeNull();
+    // a lambda's value in a list's method is one of the list
+    expect(pyLabels('disk.files.filter(lambda x: x')).toEqual(['name', 'type', 'blocks', 'track', 'sector']);
+    // JavaScript's reading of the same code knows none of these names
+    expect(jsTypeOf('r', PY)).toBeNull();
+  });
+
+  it('come in the editor with what Python has of its own: mimir, mimir.hex, set_word and py', () => {
+    const s = (before: string, typed = '') => jsSuggestions(before, typed, new Map([['data', 0x0840]]), [{ name: 'pad1' }], PY, true);
+    expect(s('x = disk.').map(x => x.label)).toEqual(['name', 'id', 'tracks', 'files', 'read', 'sector']);
+    expect(s('', 'mi').map(x => x.label)).toEqual(['mimir']);
+    expect(s('', 'set').map(x => x.label)).toEqual(['setWord', 'set_word']);
+    expect(s('', 'p').map(x => x.label)).toContain('py');
+    // hex is Python's own: Mimir's is after mimir.
+    expect(s('', 'he').map(x => x.label)).toEqual([]);
+    expect(jsSuggestions('', 'he', new Map(), []).map(x => x.label)).toEqual(['hex']);
+    expect(s('print(mimir.', 'he').map(x => x.label)).toEqual(['hex']);
+    expect(s('mimir.', '').map(x => x.label)).toEqual(expect.arrayContaining(['hex', 'mem', 'addr', 'disk']));
+    // the program's names inside addr("…") and set_word("…"), a scratchpad inside pad("…")
+    expect(s('a = addr("', 'da').map(x => x.label)).toEqual(['data']);
+    expect(s('set_word("', 'da').map(x => x.label)).toEqual(['data']);
+    expect(s('p = pad("', 'pa').map(x => x.label)).toEqual(['pad1']);
   });
 });

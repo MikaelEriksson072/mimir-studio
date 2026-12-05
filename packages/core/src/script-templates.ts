@@ -5,7 +5,7 @@
  * `dest` (where the result goes: the scratchpad `result`, a label of the program or `source` itself), `length` and
  * the key. Adding one to a project makes a copy of it (and its scratchpads, placed where there is room).
  * ===================================================================== */
-import type { ScriptLang, ScriptPadSource } from './types';
+import type { ScriptCode, ScriptLang, ScriptPadSource } from './types';
 import { kickToTass } from './code-convert';
 
 export interface ScriptTemplate {
@@ -16,8 +16,9 @@ export interface ScriptTemplate {
   /** what it does, in a line */
   about: string;
   source: string;
-  /** written in JavaScript (script-templates-js.ts); missing: in assembler, Kick Assembler's or 64tass's as the project's is */
-  code?: 'js';
+  /** written in JavaScript (script-templates-js.ts) or Python (script-templates-py.ts); missing: in assembler, Kick
+   *  Assembler's or 64tass's as the project's is */
+  code?: ScriptCode;
   /** a copy of it starts in safe mode (it calls the program's code: what that writes is shown, not written) */
   safe?: boolean;
   /** its scratchpads, without a place: one is found when the template is added */
@@ -586,7 +587,7 @@ export const SCRIPT_TEMPLATES: readonly ScriptTemplate[] = [xorKey, xorString, x
 /** A template's source in a language: as it is written (Kick Assembler), or as 64tass (kickToTass; the tests check
  *  that each gives the same bytes in both). */
 export function templateSource(t: Pick<ScriptTemplate, 'source' | 'code'>, lang: ScriptLang = 'kickass'): string {
-  if (lang !== '64tass' || t.code === 'js') return t.source;
+  if (lang !== '64tass' || t.code) return t.source;
   const r = kickToTass(t.source);
   return 'source' in r ? r.source : t.source;
 }

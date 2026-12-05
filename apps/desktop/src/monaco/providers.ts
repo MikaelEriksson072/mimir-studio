@@ -226,24 +226,38 @@ export const JS_API: readonly { label: string; insert: string; detail: string }[
   { label: 'save', insert: 'save(', detail: 'save("name.prg", bytes, load): a file the run made, listed under Last run (To the project…, Save…)' },
 ];
 
+/** what a Python script has besides what a JavaScript script is given (core's script-py.ts) */
+export const PY_API: readonly { label: string; insert: string; detail: string }[] = [
+  { label: 'mimir', insert: 'mimir', detail: 'the module of everything Mimir gives a script (mimir.mem, mimir.addr …: the same as the names without it; import mimir works too), and mimir.hex(value, digits)' },
+  { label: 'mimir.hex', insert: 'mimir.hex(', detail: 'mimir.hex(value, digits): "$1a2b" (hex alone is Python\'s own: "0x1a2b")' },
+  { label: 'set_word', insert: 'set_word(', detail: 'set_word(address, value): a 16-bit value, low byte first (setWord, as Python writes it)' },
+  { label: 'py', insert: 'py(', detail: 'py(value): a value of Mimir\'s as plain Python, all the way down: bytes, lists and dicts (a copy)' },
+];
+
 /**
  * What a JavaScript script's code may write where the cursor is: inside the quotes of addr("…"), cpu.call("…") and the
  * others that take an address, the program's names that start with what is typed (a scratchpad's inside pad("…"));
  * after a dot the properties and methods of the value before it (lib/jsmembers.ts); elsewhere what the script is
  * given (JS_API) that starts with what is typed. `source`: the script's code, where a name's value is looked up.
  */
-export function jsSuggestions(before: string, typed: string, names: ReadonlyMap<string, number>, pads: readonly Pick<ScriptPad, 'name'>[], source = ''): { label: string; insert: string; detail: string; kind: 'name' | 'pad' | 'api' | 'member' }[] {
+export function jsSuggestions(before: string, typed: string, names: ReadonlyMap<string, number>, pads: readonly Pick<ScriptPad, 'name'>[], source = '', py = false): { label: string; insert: string; detail: string; kind: 'name' | 'pad' | 'api' | 'member' }[] {
   const starts = (s: string) => s.toLowerCase().startsWith(typed.toLowerCase()) && s.length > typed.length;
   if (/\bpad\(\s*["'][^"']*$/.test(before)) return pads.filter(p => starts(p.name)).map(p => ({ label: p.name, insert: p.name, detail: 'scratchpad', kind: 'pad' as const }));
-  if (/\b(?:addr|call|word|setWord|mark|name|note|junk)\((?:[^()"']*,)?\s*["'][^"']*$/.test(before))
+  if (/\b(?:addr|call|word|setWord|set_word|mark|name|note|junk)\((?:[^()"']*,)?\s*["'][^"']*$/.test(before))
     return [...names].filter(([n]) => starts(n)).slice(0, 200).map(([n, a]) => ({ label: n, insert: n, detail: `$${h4(a)}`, kind: 'name' as const }));
   if (/["'][^"']*$/.test(before.replace(/"[^"]*"|'[^']*'/g, ''))) return [];
   // after a dot: what the value before it has (disk., cpu., mem., a call's result, one of disk.files …); nothing for a
   // value Mimir does not know
-  if (before.endsWith('.')) return (jsMembers(before.slice(0, -1), typed, source) ?? []).map(x => ({ ...x, kind: 'member' as const }));
+  if (before.endsWith('.')) {
+    // (Python: Mimir's own module has what the script is given, and its hex)
+    if (py && /(?:^|[^\w.])mimir\.$/.test(before)) return [...PY_API.filter(x => x.label.startsWith('mimir.')).map(x => ({ ...x, label: x.label.slice(6), insert: x.insert.slice(6) })), ...JS_API.filter(x => x.label !== 'hex' && !x.label.includes('.'))]
+      .filter(x => x.label.toLowerCase().startsWith(typed.toLowerCase()) && x.label.length > typed.length).map(x => ({ ...x, kind: 'member' as const }));
+    return (jsMembers(before.slice(0, -1), typed, source, py) ?? []).map(x => ({ ...x, kind: 'member' as const }));
+  }
   if (!typed) return [];
   // (cpu.call is listed as cpu: its call comes after the dot)
-  return JS_API.filter(x => starts(x.label.split('.')[0]))
+  // (Python: hex is Python's own; Mimir's is mimir.hex)
+  return [...(py ? JS_API.filter(x => x.label !== 'hex') : JS_API), ...(py ? PY_API.filter(x => !x.label.includes('.')) : [])].filter(x => starts(x.label.split('.')[0]))
     .map(x => (x.label.includes('.') ? { label: 'cpu', insert: 'cpu', detail: 'the 6510: cpu.call("name", { a, x, y }) runs the program\'s code', kind: 'api' as const } : { ...x, kind: 'api' as const }));
 }
 
@@ -352,15 +366,15 @@ export function registerProviders(monaco: typeof Monaco): void {
       return { suggestions: [...scriptSuggestions(before, w.word, ctx.names, ctx.pads, { ...(asm ? { kinds: asmContext.kinds } : scriptContext), lang: l }).map(s => ({ label: s.label, kind: kind[s.kind], insertText: s.label, range, sortText: order[s.kind] + s.label, ...(s.detail ? { detail: s.detail } : {}) })), ...lib] };
     },
   });
-  // a script in JavaScript: what it is given, and the program's names inside addr("…")
-  monaco.languages.registerCompletionItemProvider('javascript', {
+  // a script in JavaScript or Python: what it is given, and the program's names inside addr("…")
+  for (const lang of ['javascript', 'python']) monaco.languages.registerCompletionItemProvider(lang, {
     triggerCharacters: ['.', '"'],
     provideCompletionItems(model, pos) {
       if (model.uri.scheme !== 'script') return { suggestions: [] };
       const w = model.getWordUntilPosition(pos), before = model.getLineContent(pos.lineNumber).slice(0, w.startColumn - 1);
       const range = new monaco.Range(pos.lineNumber, w.startColumn, pos.lineNumber, w.endColumn);
       const K = monaco.languages.CompletionItemKind, kind = { name: K.Variable, pad: K.Struct, api: K.Function } as const;
-      return { suggestions: jsSuggestions(before, w.word, scriptContext.names, scriptContext.pads, model.getValue()).map((s, i) => ({ label: s.label, kind: s.kind === 'member' ? (s.insert.endsWith('(') ? K.Method : K.Property) : kind[s.kind], insertText: s.insert, detail: s.detail, sortText: String(i).padStart(3, '0'), range })) };
+      return { suggestions: jsSuggestions(before, w.word, scriptContext.names, scriptContext.pads, model.getValue(), lang === 'python').map((s, i) => ({ label: s.label, kind: s.kind === 'member' ? (s.insert.endsWith('(') ? K.Method : K.Property) : kind[s.kind], insertText: s.insert, detail: s.detail, sortText: String(i).padStart(3, '0'), range })) };
     },
   });
   // (the hover and go-to-definition serve both assemblers' sources: Kick Assembler's and 64tass's, spec 11.8)

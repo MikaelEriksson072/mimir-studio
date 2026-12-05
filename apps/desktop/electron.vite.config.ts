@@ -1,4 +1,6 @@
-import { resolve } from 'node:path';
+import { createReadStream, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join, resolve } from 'node:path';
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite';
 import react from '@vitejs/plugin-react';
 import type { Plugin } from 'vite';
@@ -20,6 +22,31 @@ function devCsp(): Plugin {
   };
 }
 
+/**
+ * Python for scripts (spec 10.3): Pyodide's files (the interpreter, the standard library and their loader) come with
+ * the renderer as they are, in pyodide/, where the scripts' worker loads them from when a Python script first runs:
+ * written into the build, and served by the dev server. (The list is core's PYODIDE_FILES.)
+ */
+const PYODIDE_FILES = ['pyodide.asm.mjs', 'pyodide.asm.wasm', 'python_stdlib.zip', 'pyodide-lock.json'];
+function pyodideFiles(): Plugin {
+  const dir = dirname(createRequire(import.meta.url).resolve('pyodide/package.json'));
+  const type = (f: string) => (f.endsWith('.mjs') ? 'text/javascript' : f.endsWith('.wasm') ? 'application/wasm' : f.endsWith('.json') ? 'application/json' : 'application/zip');
+  return {
+    name: 'mimir-pyodide',
+    configureServer(server) {
+      server.middlewares.use('/pyodide', (req, res, next) => {
+        const f = PYODIDE_FILES.find(n => (req.url ?? '').split('?')[0] === `/${n}`);
+        if (!f) { next(); return; }
+        res.setHeader('Content-Type', type(f));
+        createReadStream(join(dir, f)).pipe(res);
+      });
+    },
+    generateBundle() {
+      for (const f of PYODIDE_FILES) this.emitFile({ type: 'asset', fileName: `pyodide/${f}`, source: readFileSync(join(dir, f)) });
+    },
+  };
+}
+
 export default defineConfig({
   main: {
     // @mimir/core is TypeScript source in the workspace: bundle it into the main process; Brokkr packs in a worker
@@ -33,7 +60,7 @@ export default defineConfig({
   },
   renderer: {
     root: resolve(__dirname, 'src'),
-    plugins: [react(), devCsp()],
+    plugins: [react(), devCsp(), pyodideFiles()],
     worker: { format: 'es' },
     build: { rollupOptions: { input: { index: resolve(__dirname, 'src/index.html') } } },
     server: { fs: { allow: [resolve(__dirname, '../..')] } },
