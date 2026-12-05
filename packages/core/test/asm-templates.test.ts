@@ -78,16 +78,25 @@ describe('the Assembler\'s templates', () => {
       expect(s.routines[0]).toMatchObject({ addr: c.names.get('irq_handler'), lines: [0x90], perFrame: 1, compares: [0x90] });
     });
 
-    it('the stable raster IRQ\'s code starts on the same cycle every frame, the main loop\'s jitter up to 7 cycles', () => {
-      const { c } = program('stable', 'kickass', {}, ['loop:', '  inc $c000,x', '  lda ($fb),y', '  inx', '  jmp loop']);
-      const m = new AsmC64(c, { roms: roms! });
-      const at = c.names.get('stable_code')!, seen = new Set<string>();
-      for (let f = 0; f < 40; f++) {
+    it('the stable raster IRQ\'s code runs once a frame, on the same cycle every frame, the main loop\'s jitter up to 7 cycles', () => {
+      for (const lang of ['kickass', '64tass'] as const) {
+        const { c } = program('stable', lang, {}, ['loop:', '  inc $c000,x', '  lda ($fb),y', '  inx', '  jmp loop']);
+        const m = new AsmC64(c, { roms: roms! });
+        const at = c.names.get('stable_code')!, hits: { cycles: number; at: string; s: number }[] = [];
         m.runUntil(x => x.cpu.pc === at, 2_000_000);
-        seen.add(`${m.m.vic.line}:${m.m.vic.lineCycle}`);
-        m.runFor(1000, null);
+        const jiffy = () => (m.m.ram[0xa0] << 16) | (m.m.ram[0xa1] << 8) | m.m.ram[0xa2], j0 = jiffy();
+        // each time stable_code is entered in 40 frames: once a frame, a frame apart, on the line's cycle 9, in the
+        // second interrupt (its jsr's return on the stack under the two interrupts' and the KERNAL's 12 bytes)
+        const record = (x: AsmC64) => { hits.push({ cycles: x.cycles, at: `${x.m.vic.line}:${x.m.vic.lineCycle}`, s: x.cpu.s }); };
+        record(m);
+        m.runFor(FRAME_CYCLES * 40 - 100, x => { if (x.cpu.pc === at) record(x); return false; });
+        expect(hits.map(h => h.at), lang).toEqual(Array(40).fill('129:9'));
+        expect(hits.slice(1).map((h, k) => h.cycles - hits[k].cycles), lang).toEqual(Array(39).fill(FRAME_CYCLES));
+        expect(new Set(hits.map(h => h.s)).size, lang).toBe(1);
+        // the KERNAL's interrupt (its jiffy clock) once a frame too: 40 times, the first frame's after stable_code
+        expect(jiffy() - j0, lang).toBe(40);
+        expect(m.end, lang).toBeNull();
       }
-      expect([...seen]).toEqual(['129:9']);
     });
 
     it('the multiplexer shows its 16 sprites with 8: each on its row in the picture, an interrupt for each reused slot', () => {

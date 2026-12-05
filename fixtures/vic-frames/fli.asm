@@ -70,7 +70,8 @@ stable_irq1:
         lda #<STABLE_LINE
         sta $d012
         asl $d019
-        tsx                    // the stack as it is now: the second interrupt's is dropped
+        tsx                    // the stack as it is now (the KERNAL's TSX in the second interrupt takes X)
+        stx stable_irq2 + 1    // kept in stable_irq2's ldx: there the second interrupt's bytes are dropped
         cli
         nop
         nop
@@ -117,12 +118,13 @@ stable_irq1:
 // Mimir's C64: the second read of $d012 is on the line's last cycle when the interrupt came early, on the next
 // line's first when late)
 stable_irq2:
-        txs
-        bit $00                // 15 cycles to the line's end
+        ldx #$00               // (the stack pointer stable_irq1 kept, written here)
+        txs                    // the second interrupt's bytes dropped: its rti is the first one's
+        bit $00                // 13 cycles to the line's end
         bit $00
         bit $00
-        bit $00
-        bit $00
+        nop
+        nop
         lda $d012
         cmp $d012              // the line changed between the two reads: no cycle more
         beq stable_go          // the same: one cycle more
