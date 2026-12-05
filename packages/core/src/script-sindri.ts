@@ -129,6 +129,30 @@ const machines = new WeakMap<object, C64>();
 /** The C64 of a machine a script got from sindri.c64(), or null when the value is none. */
 export const sindriMachine = (v: unknown): C64 | null => (v && typeof v === 'object' ? machines.get(v) ?? null : null);
 
+/** A C64's text screen as its 25 lines: where the VIC reads it (its bank, CIA 2's, and the matrix, $d018). */
+export function c64ScreenLines(c: Pick<C64, 'ram' | 'vic' | 'cia2'>): string[] {
+  const bank = 3 - ((c.cia2.pra | ~c.cia2.ddra) & 3), at = (bank << 14) | (((c.vic.regs[0x18] >> 4) & 15) << 10);
+  const lower = (c.vic.regs[0x18] & 2) !== 0, out: string[] = [];
+  for (let row = 0; row < 25; row++) {
+    let line = '';
+    for (let col = 0; col < 40; col++) line += monitorChar(c.ram[(at + row * 40 + col) & 0xffff], true, lower)?.ch ?? ' ';
+    out.push(line.replace(/\s+$/, ''));
+  }
+  return out;
+}
+
+/** A C64's I/O chips as a script reads them, with no read's side effect: the VIC's registers ($d000-$d02e) and the
+ *  SID's ($d400-$d418) as they were written, colour RAM, and the CIAs' ports, timers and interrupts. */
+export interface ScriptC64Io {
+  vic: Uint8Array; sid: Uint8Array; colour: Uint8Array;
+  cia1: ScriptCiaState; cia2: ScriptCiaState;
+}
+export interface ScriptCiaState { pra: number; prb: number; ddra: number; ddrb: number; timerA: number; timerB: number; latchA: number; latchB: number; cra: number; crb: number; icr: number; mask: number }
+export function c64IoState(c: Pick<C64, 'vic' | 'sidRegs' | 'color' | 'cia1' | 'cia2'>): ScriptC64Io {
+  const cia = (x: C64['cia1']): ScriptCiaState => ({ pra: x.pra, prb: x.prb, ddra: x.ddra, ddrb: x.ddrb, timerA: x.ta, timerB: x.tb, latchA: x.tal, latchB: x.tbl, cra: x.cra, crb: x.crb, icr: x.icr, mask: x.mask });
+  return { vic: c.vic.regs.slice(0, 0x2f), sid: c.sidRegs.slice(0, 0x19), colour: Uint8Array.from(c.color), cia1: cia(c.cia1), cia2: cia(c.cia2) };
+}
+
 /** One step of a machine as Sindri runs it; false when the CPU jammed. */
 function step(c: C64): boolean {
   const cpu = c.cpu, iWas = cpu.i;
@@ -186,17 +210,7 @@ function machine(c: C64, ctx: SindriContext): Record<string, unknown> {
       const keys = [...String(text)].map(ch => (ch === '\r' || ch === '\n' ? 0x0d : ch.toUpperCase().charCodeAt(0) & 0xff)).slice(0, 10);
       c.ram.set(keys, 0x0277); c.ram[0xc6] = keys.length;
     },
-    screen(): string[] {
-      // where the VIC reads its text screen: its bank (CIA 2) and the matrix ($d018)
-      const bank = 3 - ((c.cia2.pra | ~c.cia2.ddra) & 3), at = (bank << 14) | (((c.vic.regs[0x18] >> 4) & 15) << 10);
-      const lower = (c.vic.regs[0x18] & 2) !== 0, out: string[] = [];
-      for (let row = 0; row < 25; row++) {
-        let line = '';
-        for (let col = 0; col < 40; col++) line += monitorChar(c.ram[(at + row * 40 + col) & 0xffff], true, lower)?.ch ?? ' ';
-        out.push(line.replace(/\s+$/, ''));
-      }
-      return out;
-    },
+    screen: (): string[] => c64ScreenLines(c),
   };
   for (const r of ['a', 'x', 'y', 's', 'pc'] as const) Object.defineProperty(m, r, { enumerable: true, get: () => cpu[r], set: (v: number) => { cpu[r] = r === 'pc' ? v & 0xffff : v & 0xff; } });
   Object.defineProperty(m, 'p', { enumerable: true, get: () => cpu.p, set: (v: number) => { cpu.p = v & 0xff; } });

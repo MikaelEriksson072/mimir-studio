@@ -14,7 +14,7 @@ export type JsType = 'disk' | 'diskFile' | 'cpu' | 'regs' | 'file' | 'bytes' | '
   | 'snapshot' | 'snapCpu' | 'snapPort' | 'snapCia' | 'snapSid' | 'snapVic' | 'snapSprite' | 'snapSprites' | 'snapDrive' | 'snapVia' | 'snapModule' | 'snapModules'
   | 'scripts' | 'scriptOne' | 'scriptList' | 'scriptSetting' | 'scriptSettings' | 'scriptPads' | 'scriptTemplate' | 'scriptTemplates'
   | 'tapes' | 'tapeImage' | 'tapeEntry' | 'tapeEntries'
-  | 'debug' | 'dbgSession' | 'dbgStop'
+  | 'debug' | 'dbgSession' | 'dbgC64' | 'dbgLive' | 'dbgStop' | 'dbgTrace' | 'dbgTraces' | 'dbgProfile'
   | 'assembler' | 'asmChecked' | 'asmFileRow' | 'asmFileRows' | 'asmProblem' | 'asmProblems' | 'asmCycles'
   | 'cartridges' | 'cartImage' | 'cartChip' | 'cartChips' | 'cartLayout' | 'cartLayouts' | 'cartStart'
   | 'disks' | 'diskImage' | 'diskEntry' | 'diskEntries'
@@ -33,6 +33,30 @@ export const LIST: JsMember[] = [
   m('join', 'join(", "): one text of them all', true),
 ];
 
+/** what a debugger session has, in the script's memory (debug.start) and in a whole C64 (debug.c64) alike */
+const DBG_COMMON: JsMember[] = [
+  m('pc', 'the program counter (set too: an address or a name)'), m('a', 'A (set too)'), m('x', 'X (set too)'), m('y', 'Y (set too)'), m('sp', 'the stack pointer (set too)'), m('p', 'the status register (set too)'),
+  m('flags', 'the flags: { n, v, b, d, i, z, c }'), m('cycles', 'the cycles it has run'), m('instructions', 'the instructions it has run'), m('entry', 'where it started'),
+  m('ended', 'how the code ended: "rts", "brk", "jam", or null while it goes on'), m('stopped', 'why it stopped last: { why, pc, line, where, … }'),
+  m('line', 'the line of the source at the PC: { file, line }, or null'), m('where', 'the PC in words: its address, its label, its line'), m('next', 'the instruction at the PC'),
+  m('machine', 'what it runs in: "memory" (debug.start) or "c64" (debug.c64)'), m('loopAt', 'the loop the PC is in: { from, at, end } (its start, the branch back, the address after it), or null'),
+  m('step', 'step(n): run one instruction (or n); gives why it stopped', true), m('over', 'over(): one instruction, a call (JSR) with all it calls', true), m('out', 'out(): on until the routine it is in returns', true),
+  m('loop', 'loop(): on until the loop the PC is in is done (as the debugger\'s Loop button); null when it is in none', true),
+  m('run', 'run(max): on until a breakpoint, a watch, a stop or its end (at most max instructions; in a whole C64: cycles)', true), m('runFor', 'runFor(cycles): on for so many cycles (a breakpoint stops it sooner)', true),
+  m('runTo', 'runTo(address) or runTo(file, line): on until the PC is there', true),
+  m('breakAt', 'breakAt(address) or breakAt(file, line), with { when, every, once }: a breakpoint; when is s => … or a condition as the debugger writes them ("a == $20 && x > 2"), every: only each n-th time; gives its id', true),
+  m('watch', 'watch(address, length): stop after a byte there is written with another value; gives its id', true),
+  m('stopOnAccess', 'stopOnAccess(address, length, "write", "read" or "access"): stop before the instruction that writes (reads) there; gives its id', true),
+  m('stopOnWritten', 'true: stop where the code jumps into code it wrote itself (set too)'),
+  m('remove', 'remove(id or address): a breakpoint, a watch or a stop taken away', true), m('clear', 'clear(): all of them taken away', true),
+  m('breakpoints', 'its breakpoints: { id, address, file, line, once, hits, conditional, when, every }'), m('watches', 'its watches: { id, address, length, hits }'), m('stops', 'its stops on access: { id, address, length, on, hits }'),
+  m('peek', 'peek(address): a byte of the memory it runs in', true), m('get', 'get(address, length): bytes of it', true), m('poke', 'poke(address, value or bytes): set them', true),
+  m('stack', 'stack(): the stack from its top down to the stack pointer: { addr, value }', true), m('calls', 'calls(): the calls it is in, the outermost first: { from, to, returnsTo, line, name }', true),
+  m('code', 'code(address, count): instructions disassembled, a line each (at the PC when no address is given)', true), m('history', 'history(count): the addresses of the last instructions run', true),
+  m('trace', 'trace(count): the last instructions run with the registers they ran with: { n, pc, bytes, text, a, x, y, sp, p, interrupt }', true),
+  m('profile', 'profile(): where the time went: { total, own, kernal, basic, other, routines, lines, spots }', true), m('resetProfile', 'resetProfile(): count the time anew from here', true),
+  m('coverage', 'coverage(): what ran, as ranges: [{ start, end }]', true), m('ran', 'ran(address): whether the instruction there ran', true), m('written', 'written(): what the code wrote, as ranges: [{ start, end }]', true),
+];
 export const JS_MEMBERS: Readonly<Record<JsType, readonly JsMember[]>> = {
   disk: [
     m('name', 'the disk\'s name, as its directory heads it'), m('id', 'the disk\'s ID (two characters) and DOS type'), m('tracks', 'how many tracks the image holds (35, or 40)'),
@@ -73,25 +97,63 @@ export const JS_MEMBERS: Readonly<Record<JsType, readonly JsMember[]>> = {
   asmFileRows: LIST, asmProblems: LIST,
   debug: [
     m('start', 'start(where, { at, a, x, y, p, c, breakpoints, limit }): a session that steps code in the script\'s memory: where is an address or a name, a check (assembler.check(), assembler.assemble(text)), or nothing in an Assembler project (its program, with the Assembler\'s breakpoints)', true),
-    m('assembler', 'true in an Assembler project: its own debugger is there to ask'), m('breakpoints', 'the Assembler\'s breakpoints: { file, line }'), m('machine', 'where the Assembler\'s Debug runs: "memory" or "c64"'),
-    m('setBreakpoints', 'setBreakpoints([{ file, line }]): the Assembler\'s breakpoints, all of them, when the run has ended well', true),
-    m('addBreakpoint', 'addBreakpoint(file, line): one more of the Assembler\'s breakpoints', true), m('removeBreakpoint', 'removeBreakpoint(file, line): one taken away', true), m('clearBreakpoints', 'clearBreakpoints(file): all of them (a file\'s) taken away', true),
-    m('open', 'open({ go, machine }): start the Assembler\'s Debug when the run has ended well (go: run to the first breakpoint; machine: "memory" or "c64")', true),
+    m('c64', 'c64(where, { at, disk, tape, tapeAt, breakpoints, limit }): a session in a whole C64 of the script\'s own (the VIC, the SID, the CIAs, the drive, the datasette): where is nothing (the program from its start, as Debug starts it), an address or a name, or a check', true),
+    m('live', 'the app\'s debugger as it stood when the script started (debug.live.on: it is debugging), and what it is asked to do: step(), over(), continue(), runTo() …'),
+    m('project', 'whose debugger the app\'s is: "assembler", "reassembler", or null'),
+    m('assembler', 'true in an Assembler project: its own debugger is there to ask'), m('breakpoints', 'the app\'s breakpoints: { file, line } in an Assembler project, { address, when, every } in the re-assembler'), m('machine', 'where the app\'s Debug runs: "memory" or "c64"'),
+    m('accessStops', 'the re-assembler\'s stops on access: { start, end, on }'), m('watches', 'the re-assembler\'s watches: their addresses'), m('stopWritten', 'true: the re-assembler\'s Debug stops where the run jumps into code the program wrote'),
+    m('requests', 'what the script has asked of the app\'s debugger so far, in words'),
+    m('setBreakpoints', 'setBreakpoints([{ file, line }]) or ([address or { address, when, every }]): the app\'s breakpoints, all of them, when the run has ended well', true),
+    m('addBreakpoint', 'addBreakpoint(file, line) or (address, { when, every }): one more of the app\'s breakpoints', true), m('removeBreakpoint', 'removeBreakpoint(file, line) or (address): one taken away', true), m('clearBreakpoints', 'clearBreakpoints(file): all of them (a file\'s) taken away', true),
+    m('setCondition', 'setCondition(address, { when, every }): a breakpoint of the re-assembler\'s gets a condition (null: none)', true),
+    m('addAccessStop', 'addAccessStop(start, end, "write" or "access"): the re-assembler\'s Debug stops before a write (any access) to those bytes', true), m('removeAccessStop', 'removeAccessStop(start, end): one taken away', true), m('clearAccessStops', 'clearAccessStops(): all of them taken away', true),
+    m('addWatch', 'addWatch(address): a byte the re-assembler\'s debugger shows while it debugs', true), m('removeWatch', 'removeWatch(address): one taken away', true), m('clearWatches', 'clearWatches(): all of them taken away', true),
+    m('setStopWritten', 'setStopWritten(on): the re-assembler\'s Debug stops where the run jumps into code the program wrote', true),
+    m('open', 'open({ go, machine, from, to }): start the app\'s Debug when the run has ended well (go: run to the first breakpoint; machine: "memory" or "c64"; from: where it starts; to: an address, or { file, line }, it runs to)', true),
+    m('checkCondition', 'checkCondition(text): null when a breakpoint\'s condition can be read, else why not', true),
   ],
-  dbgSession: [
-    m('pc', 'the program counter (set too: an address or a name)'), m('a', 'A (set too)'), m('x', 'X (set too)'), m('y', 'Y (set too)'), m('sp', 'the stack pointer (set too)'), m('p', 'the status register (set too)'),
-    m('flags', 'the flags: { n, v, b, d, i, z, c }'), m('cycles', 'the cycles it has run'), m('instructions', 'the instructions it has run'), m('entry', 'where it started'),
-    m('ended', 'how the code ended: "rts", "brk", "jam", or null while it goes on'), m('stopped', 'why it stopped last: { why, pc, line, where, … }'),
-    m('line', 'the line of the source at the PC: { file, line }, or null'), m('where', 'the PC in words: its address, its label, its line'), m('next', 'the instruction at the PC'),
-    m('step', 'step(n): run one instruction (or n); gives why it stopped', true), m('over', 'over(): one instruction, a call (JSR) with all it calls', true), m('out', 'out(): on until the routine it is in returns', true),
-    m('run', 'run(max): on until a breakpoint, a watch or its end (or max instructions)', true), m('runTo', 'runTo(address) or runTo(file, line): on until the PC is there', true),
-    m('breakAt', 'breakAt(address) or breakAt(file, line), with { when: s => …, once }: a breakpoint; gives its id', true), m('watch', 'watch(address, length): stop when a byte there is written with another value; gives its id', true),
-    m('remove', 'remove(id or address): a breakpoint or a watch taken away', true), m('clear', 'clear(): all of them taken away', true), m('breakpoints', 'its breakpoints: { id, address, file, line, once, hits, conditional }'), m('watches', 'its watches: { id, address, length, hits }'),
-    m('peek', 'peek(address): a byte of the memory it runs in', true), m('get', 'get(address, length): bytes of it', true), m('poke', 'poke(address, value or bytes): set them', true),
-    m('stack', 'stack(): the stack from its top down to the stack pointer: { addr, value }', true), m('calls', 'calls(): the calls it is in, the outermost first: { from, to, returnsTo, line, name }', true),
-    m('code', 'code(address, count): instructions disassembled, a line each (at the PC when no address is given)', true), m('history', 'history(count): the addresses of the last instructions run', true),
+  dbgSession: [...DBG_COMMON, m('save', 'save(): the session as it stands (its memory, registers and counts), to go back to', true), m('restore', 'restore(state): back to what save() gave', true)],
+  dbgC64: [
+    ...DBG_COMMON,
+    m('seconds', 'the C64\'s time since it was switched on, in seconds'), m('raster', 'where the beam is: { line, cycle, compare, irq }'), m('port', 'the processor port ($01)'),
+    m('io', 'the chips with no read\'s side effect: { vic, sid, colour, cia1, cia2 } (peek gives 0 for a register)'), m('ram', 'the C64\'s RAM itself, under the ROMs and the I/O'),
+    m('typed', 'what was typed at READY to start the program ("RUN", "SYS 2064"), or null'), m('loadFailed', 'true: the program\'s own LOAD did not find its file'),
+    m('place', 'where the PC is: { kind: "listing", "copy", "live" or "rom", address, at }'), m('canFreeze', 'true: the cartridge has a freeze button'), m('frozen', 'true: the freeze button was pressed'),
+    m('disk', 'true: a disk is in the drive'), m('tape', 'the datasette: { pos, length, motor }, or null with no tape'),
+    m('runFrames', 'runFrames(n): on for n frames of the picture (a breakpoint stops it sooner)', true), m('runSeconds', 'runSeconds(s): on for s seconds of the C64\'s time', true), m('runToRaster', 'runToRaster(line): on until the beam is at the start of the raster line', true),
+    m('memory', 'memory(): the 64 KB as the CPU sees them now, a copy', true),
+    m('rasterTime', 'rasterTime(): the interrupts\' routines on the raster: { frames, routines, busy, warnings }', true), m('findings', 'findings(): what ran that the listing does not have as code', true),
+    m('screen', 'screen(): the text screen\'s 25 lines', true), m('picture', 'picture(): the VIC\'s picture: { width, height, pixels }, a C64 colour a pixel', true),
+    m('sprites', 'sprites(): the sprites as the VIC drew them in the last frame', true), m('vicLines', 'vicLines(): what the VIC had on each raster line of the last frame', true), m('vicWrites', 'vicWrites(): the writes to the VIC in the last frame, each with its line and cycle', true),
+    m('type', 'type(text): into the keyboard buffer (10 characters at most)', true), m('keys', 'keys(["a", "space"]): the keys held down from now on (none: let go)', true), m('press', 'press(keys, frames): the keys held for so many frames (5), then let go; gives why it stopped', true),
+    m('joystick', 'joystick(port, "up fire"): what the joystick in port 1 or 2 does from now on (nothing: let go)', true),
+    m('insertDisk', 'insertDisk(bytes or null): another disk in the drive', true), m('insertTape', 'insertTape(bytes or null, at): another tape in the datasette', true), m('loads', 'loads(): the loads and saves the KERNAL was asked for so far', true),
+    m('freeze', 'freeze(): press the cartridge\'s freeze button', true),
   ],
-  dbgStop: [m('why', '"step", "reached", "breakpoint", "watch", "ended" or "limit"'), m('pc', 'where it stopped'), m('line', 'the line there: { file, line }, or null'), m('where', 'the place in words'), m('ended', 'how the code ended (when it did)'), m('id', 'the breakpoint\'s or the watch\'s id'), m('hits', 'how many times the breakpoint has stopped it'), m('address', 'the byte written (a watch)'), m('value', 'what was written'), m('old', 'what was there'), m('by', 'the instruction that wrote it')],
+  dbgLive: [
+    m('on', 'true: the app\'s debugger was debugging when the script started'), m('running', 'true: its run was going on (what is read is as of that moment)'),
+    m('project', 'whose it is: "reassembler" or "assembler"'), m('machine', 'what it runs in: "memory" or "c64"'),
+    m('pc', 'the program counter'), m('a', 'A'), m('x', 'X'), m('y', 'Y'), m('sp', 'the stack pointer'), m('p', 'the status register'), m('flags', 'the flags: { n, v, b, d, i, z, c }'),
+    m('cycles', 'the cycles it has run'), m('instructions', 'the instructions it has run'), m('seconds', 'the C64\'s time in seconds (null in memory only)'), m('ended', 'how the run ended, or null while it goes on'),
+    m('where', 'the PC in words'), m('place', 'where the PC is: { kind: "listing", "copy", "live" or "rom", address, at }'), m('line', 'the line of the source at the PC: { file, line } (the Assembler), or null'), m('next', 'the instruction at the PC'),
+    m('raster', 'the whole C64: where the beam is, { line, cycle, compare, irq }'), m('port', 'the whole C64: the processor port ($01)'), m('io', 'the whole C64: the chips, { vic, sid, colour, cia1, cia2 }'),
+    m('mem', 'the machine\'s memory as the CPU sees it, a copy'), m('peek', 'peek(address): a byte of it', true), m('get', 'get(address, length): bytes of it', true), m('word', 'word(address): two bytes of it as an address', true),
+    m('stack', 'stack(): the stack from its top down to the stack pointer', true), m('calls', 'calls(): the calls it is in, the outermost first', true), m('code', 'code(address, count): the memory disassembled, a line each', true),
+    m('trace', 'trace(count): the last instructions that ran, with their registers', true), m('profile', 'profile(): where the time went, or null', true), m('rasterTime', 'rasterTime(): the whole C64: the interrupts\' routines on the raster, or null', true),
+    m('findings', 'findings(): the re-assembler: what ran that the listing does not have as code', true), m('coverage', 'coverage(): what ran, as ranges', true), m('ran', 'ran(address): whether the instruction there ran', true),
+    m('screen', 'screen(): the whole C64\'s text screen, its 25 lines (null in memory only)', true), m('loads', 'loads(): the loads and saves the KERNAL was asked for', true),
+    m('tape', 'the datasette: { pos, length, motor }, or null'), m('typed', 'what was typed to start the program, or null'), m('has', 'what the C64 was given: "disk", "tape", "cartridge" …'),
+    m('hits', 'how many times each breakpoint was reached: { address, hits }'), m('canFreeze', 'true: the cartridge has a freeze button'), m('frozen', 'true: it was pressed'),
+    m('step', 'step(n): the debugger steps one instruction (or n), when the run has ended well', true), m('over', 'over(): steps over a call', true), m('out', 'out(): runs out of the routine', true), m('loop', 'loop(): runs the loop it is in to its end', true),
+    m('continue', 'continue(): runs on (to a breakpoint)', true), m('pause', 'pause(): stops a run that goes on', true), m('stop', 'stop(): ends debugging', true),
+    m('runTo', 'runTo(address) or runTo(file, line): runs until the PC is there', true), m('runToRaster', 'runToRaster(line): the whole C64 runs until the beam is at the raster line', true),
+    m('set', 'set("a", value): a register set (pc, a, x, y, sp, p)', true), m('poke', 'poke(address, value or bytes): the machine\'s memory set', true), m('freeze', 'freeze(): the cartridge\'s freeze button pressed', true), m('resetProfile', 'resetProfile(): the time counted anew', true),
+    m('commands', 'what the script has asked it to do so far, in words'),
+  ],
+  dbgStop: [m('why', '"step", "reached", "loop", "raster", "cycles", "breakpoint", "watch", "access", "written", "ended" or "limit"'), m('pc', 'where it stopped'), m('line', 'the line there: { file, line }, or null'), m('where', 'the place in words'), m('ended', 'how the code ended (when it did)'), m('id', 'the breakpoint\'s, the watch\'s or the stop\'s id'), m('hits', 'how many times it has stopped the run'), m('address', 'the byte written or read (a watch, a stop on access)'), m('value', 'what was written'), m('old', 'what was there'), m('by', 'the instruction that wrote it'), m('on', '"write" or "read" (a stop on access)'), m('from', 'where the jump into written code came from'), m('raster', 'the raster line (a whole C64)'), m('cycle', 'the cycle of the line (a whole C64)'), m('seconds', 'the C64\'s time (a whole C64)')],
+  dbgTrace: [m('n', 'which instruction of the run it was'), m('pc', 'where it is'), m('bytes', 'its bytes'), m('text', 'the instruction'), m('a', 'A before it ran'), m('x', 'X'), m('y', 'Y'), m('sp', 'the stack pointer'), m('p', 'the status register'), m('interrupt', '"irq" or "nmi" when an interrupt was taken before it, else null')],
+  dbgTraces: LIST,
+  dbgProfile: [m('total', 'all the cycles counted'), m('own', 'those in the program\'s own code'), m('kernal', 'those in the KERNAL'), m('basic', 'those in BASIC'), m('other', 'those anywhere else'), m('routines', 'the routines, the heaviest first: { address, name, cycles, runs, calls, share, file, line }'), m('lines', 'the lines of the source, the heaviest first: { file, line, cycles, runs, share }'), m('spots', 'the hottest instructions: { address, cycles, runs, share }')],
   assembler: [
     m('open', 'true in an Assembler project (the project\'s things here are null or empty outside one; assemble() works in any)'),
     m('name', 'the project\'s name'), m('lang', 'its assembler: "kickass" or "64tass"'), m('main', 'its main file, which Run and Build build'), m('args', 'the arguments the build gives the assembler'),
@@ -529,7 +591,7 @@ export const JS_MEMBERS: Readonly<Record<JsType, readonly JsMember[]>> = {
 
 /** what one of a list is */
 /** what one of a list is (the list of a disk's files: a file of it) */
-export const ELEMENT: Partial<Record<JsType, JsType>> = { asmFileRows: 'asmFileRow', asmProblems: 'asmProblem', cartChips: 'cartChip', cartLayouts: 'cartLayout', diskFiles: 'diskFile', files: 'file', layers: 'layer', ranges: 'file', texts: 'text', areas: 'area', loaders: 'loader', loaderGroups: 'loaderGroup', loaderFiles: 'loaderFile', exportFiles: 'exportFile', builtFiles: 'builtFile', libItems: 'libItem', tapeEntries: 'tapeEntry', diskEntries: 'diskEntry', scriptList: 'scriptOne', scriptSettings: 'scriptSetting', scriptPads: 'file', scriptTemplates: 'scriptTemplate', snapSprites: 'snapSprite', snapModules: 'snapModule', blockList: 'block', structFields: 'structField', customTypes: 'customType', tunes: 'tune', dump: 'bytes', voices: 'voice' };
+export const ELEMENT: Partial<Record<JsType, JsType>> = { dbgTraces: 'dbgTrace', asmFileRows: 'asmFileRow', asmProblems: 'asmProblem', cartChips: 'cartChip', cartLayouts: 'cartLayout', diskFiles: 'diskFile', files: 'file', layers: 'layer', ranges: 'file', texts: 'text', areas: 'area', loaders: 'loader', loaderGroups: 'loaderGroup', loaderFiles: 'loaderFile', exportFiles: 'exportFile', builtFiles: 'builtFile', libItems: 'libItem', tapeEntries: 'tapeEntry', diskEntries: 'diskEntry', scriptList: 'scriptOne', scriptSettings: 'scriptSetting', scriptPads: 'file', scriptTemplates: 'scriptTemplate', snapSprites: 'snapSprite', snapModules: 'snapModule', blockList: 'block', structFields: 'structField', customTypes: 'customType', tunes: 'tune', dump: 'bytes', voices: 'voice' };
 const LIST_GIVES_ONE = /^(find|at)$/, LIST_GIVES_LIST = /^(filter|slice)$/, CALLBACKS = 'map|forEach|filter|find|some|every|findIndex';
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -639,8 +701,13 @@ export function jsTypeOf(expr: string, source: string, depth = 0): JsType | null
     if (on === 'scripts') return name === 'find' ? 'scriptOne' : null;
     if (on === 'disks') return name === 'create' || name === 'open' ? 'diskImage' : null;
     if (on === 'tapes') return name === 'create' || name === 'open' ? 'tapeImage' : null;
-    if (on === 'debug') return name === 'start' ? 'dbgSession' : null;
-    if (on === 'dbgSession') return name === 'step' || name === 'over' || name === 'out' || name === 'run' || name === 'runTo' ? 'dbgStop' : name === 'get' ? 'bytes' : name === 'code' ? 'texts' : name === 'stack' || name === 'calls' || name === 'history' ? 'list' : null;
+    if (on === 'debug') return name === 'start' ? 'dbgSession' : name === 'c64' ? 'dbgC64' : name === 'checkCondition' ? 'text' : null;
+    if (on === 'dbgSession' || on === 'dbgC64') {
+      if (/^(?:step|over|out|loop|run|runFor|runTo|runFrames|runSeconds|runToRaster|press)$/.test(name)) return 'dbgStop';
+      return name === 'get' || name === 'memory' ? 'bytes' : name === 'code' || name === 'screen' ? 'texts' : name === 'trace' ? 'dbgTraces' : name === 'profile' ? 'dbgProfile' : name === 'coverage' || name === 'written' ? 'ranges'
+        : name === 'stack' || name === 'calls' || name === 'history' || name === 'findings' || name === 'sprites' || name === 'vicLines' || name === 'vicWrites' || name === 'loads' ? 'list' : null;
+    }
+    if (on === 'dbgLive') return name === 'get' ? 'bytes' : name === 'code' || name === 'screen' ? 'texts' : name === 'trace' ? 'dbgTraces' : name === 'profile' ? 'dbgProfile' : name === 'coverage' ? 'ranges' : name === 'stack' || name === 'calls' || name === 'findings' || name === 'loads' ? 'list' : null;
     if (on === 'assembler') return name === 'check' || name === 'assemble' ? 'asmChecked' : name === 'read' || name === 'blockText' || name === 'template' || name === 'rename' || name === 'write' ? 'text' : name === 'lines' ? 'texts' : name === 'bytes' ? 'bytes' : null;
     if (on === 'asmChecked') return name === 'get' || name === 'lineBytes' || name === 'release' ? 'bytes' : name === 'cycles' ? 'asmCycles' : name === 'nameAt' ? 'text' : null;
     if (on === 'cartridges') return name === 'create' || name === 'open' || name === 'fromProgram' ? 'cartImage' : name === 'layout' ? 'cartLayout' : name === 'cbm80' ? 'bytes' : null;
@@ -677,9 +744,12 @@ export function jsTypeOf(expr: string, source: string, depth = 0): JsType | null
   if (on === 'library') return name === 'items' || name === 'sids' || name === 'sprites' || name === 'chars' || name === 'bitmaps' ? 'libItems' : name === 'requests' ? 'texts' : name === 'folder' ? 'text' : null;
   if (on === 'libItem') return name === 'bytes' || name === 'bitmap' || name === 'screen' || name === 'colorRam' ? 'bytes' : name === 'tune' ? 'sidFile' : name === 'from' ? 'libFrom' : name === 'colors' ? 'libColors' : name === 'name' || name === 'file' || name === 'kind' || name === 'hash' ? 'text' : null;
   if (on === 'tapes') return name === 'mounted' ? 'tapeImage' : name === 'kinds' ? 'texts' : null;
-  if (on === 'debug') return name === 'breakpoints' ? 'list' : name === 'machine' ? 'text' : null;
-  if (on === 'dbgSession') return name === 'stopped' ? 'dbgStop' : name === 'where' || name === 'next' || name === 'ended' ? 'text' : name === 'breakpoints' || name === 'watches' ? 'list' : null;
-  if (on === 'dbgStop') return name === 'why' || name === 'where' || name === 'ended' ? 'text' : null;
+  if (on === 'debug') return name === 'live' ? 'dbgLive' : name === 'breakpoints' || name === 'accessStops' || name === 'watches' ? 'list' : name === 'requests' ? 'texts' : name === 'machine' || name === 'project' ? 'text' : null;
+  if (on === 'dbgSession' || on === 'dbgC64') return name === 'stopped' ? 'dbgStop' : name === 'where' || name === 'next' || name === 'ended' || name === 'machine' || name === 'typed' ? 'text' : name === 'breakpoints' || name === 'watches' || name === 'stops' ? 'list' : name === 'ram' ? 'bytes' : null;
+  if (on === 'dbgLive') return name === 'where' || name === 'next' || name === 'ended' || name === 'machine' || name === 'project' || name === 'typed' ? 'text' : name === 'mem' ? 'bytes' : name === 'has' || name === 'commands' ? 'texts' : name === 'hits' ? 'list' : null;
+  if (on === 'dbgStop') return name === 'why' || name === 'where' || name === 'ended' || name === 'on' ? 'text' : null;
+  if (on === 'dbgTrace') return name === 'text' || name === 'interrupt' ? 'text' : null;
+  if (on === 'dbgProfile') return name === 'routines' || name === 'lines' || name === 'spots' ? 'list' : null;
   if (on === 'assembler') return name === 'files' ? 'asmFileRows' : name === 'sources' || name === 'outside' || name === 'changes' || name === 'langs' || name === 'blockKinds' || name === 'args' ? 'texts' : name === 'name' || name === 'lang' || name === 'main' || name === 'selectedText' ? 'text' : name === 'marks' ? 'list' : null;
   if (on === 'asmChecked') return name === 'problems' || name === 'warnings' ? 'asmProblems' : name === 'prg' || name === 'memory' ? 'bytes' : name === 'prints' || name === 'files' || name === 'cpus' || name === 'missing' ? 'texts' : name === 'ranges' || name === 'outputs' || name === 'exports' ? 'list' : name === 'lang' || name === 'main' || name === 'entryFrom' ? 'text' : null;
   if (on === 'asmFileRow') return name === 'path' || name === 'kind' ? 'text' : null;

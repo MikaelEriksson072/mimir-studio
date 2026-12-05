@@ -1497,3 +1497,115 @@ test("a fast loader in the whole C64: the drive's CPU in its own code on the tim
   await bar.getByRole('button', { name: 'Stop' }).click();
   await expect(bar).toBeHidden();
 });
+
+test('a JavaScript script and the re-assembler\'s debugger: its breakpoints, stops and watches set and Debug started when the run has ended, the debugger read as it stands and told what to do, and a whole C64 of the script\'s own', async ({ app, page, workDir }) => {
+  const file = join(workDir, 'count.prg');
+  writeFileSync(file, Uint8Array.from(PRG));
+  await waitForListing(page);
+  await stubDialogs(app, { open: [file] });
+  await page.keyboard.press('Control+o');
+  await expect(toast(page, 'Loaded count.prg at $0801')).toBeVisible();
+  await waitForListing(page);
+  await runsIn(page, /memory only/);
+  const panel = page.getByRole('complementary', { name: 'Debugger' });
+  const bar = page.getByRole('group', { name: 'Debugging' });
+  const editor = page.locator('.scr-editor:visible');
+  const printed = page.getByLabel('What the run printed');
+  const write = async (lines: string[]) => {
+    await page.getByRole('tab', { name: 'Scripts' }).click();
+    await editor.locator('.view-lines').click();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('Delete');
+    await page.keyboard.insertText(lines.join('\n') + '\n');
+  };
+  const runIt = () => page.locator('button.scr-run:visible').click();
+
+  await test.step('debug. lists the debugger\'s own; in safe mode what a script asks of it is only said', async () => {
+    await page.getByRole('tab', { name: 'Scripts' }).click();
+    await page.getByRole('button', { name: 'New JavaScript script' }).first().click();
+    await editor.locator('.view-lines').click();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('Delete');
+    await page.keyboard.type('debug.li');
+    await expect(page.locator('.suggest-widget.visible .monaco-list-row .label-name').first()).toHaveText('live');
+    await page.keyboard.press('Tab');
+    await page.keyboard.type('.runTo');
+    await expect(page.locator('.suggest-widget.visible .monaco-list-row .label-name')).toHaveText(['runTo', 'runToRaster']);
+    await page.keyboard.press('Escape');
+    await write([
+      'print(debug.project, debug.assembler, debug.machine, debug.live.on, debug.breakpoints.length);',
+      'debug.setBreakpoints([{ address: 0x081d, when: "x == 2" }]);',
+      'debug.addAccessStop(0x0821, 0x0822, "write");',
+      'debug.addWatch(0x0821);',
+      'debug.open({ go: true });',
+    ]);
+    await page.getByRole('switch', { name: 'Safe mode' }).click();
+    await runIt();
+    await expect(printed).toHaveText('reassembler false memory false 0', { timeout: 30_000 });
+    await expect(page.getByRole('list', { name: 'What the run would ask the debugger' }).getByRole('listitem')).toContainText(['breakpoints: $081d', 'stops on access: $0821 (written)', 'watches: $0821', 'Debug started']);
+    await expect(bar).toBeHidden();
+  });
+
+  await test.step('out of safe mode the project has them and Debug runs to the first stop: before the write of $0821', async () => {
+    await page.getByRole('switch', { name: 'Safe mode' }).click();
+    await runIt();
+    await expect(page.getByRole('list', { name: 'What the run asked the debugger' }).getByRole('listitem')).toHaveCount(4, { timeout: 30_000 });
+    // Debug is beside the listing: stopped at the STX, X 1
+    await expect(pcAdr(page)).toHaveText('081d', { timeout: 30_000 });
+    await expect(panel.getByRole('table', { name: 'Registers' })).toContainText('$01');
+    await expect(panel.getByRole('table', { name: 'Stops on access' })).toContainText('$0821');
+    await expect(listing(page).locator('.row.bp, .row .bp-dot, .row.has-bp').first()).toBeAttached();
+  });
+
+  await test.step('the debugger as it stands is read, and it does what it is told when the run has ended: on to the breakpoint\'s condition, A set, out of the routine', async () => {
+    await write([
+      'const l = debug.live;',
+      'print(l.on, l.running, l.project, l.machine, hex(l.pc), l.x, l.next, l.place.kind, l.calls().length, hex(l.calls()[0].from), l.trace(1)[0].text, l.ran(0x081c), l.ran(0x0816), l.peek(0x0821));',
+      'print(JSON.stringify(debug.breakpoints), debug.accessStops.length, debug.watches.length);',
+      'debug.clearAccessStops();',
+      'l.continue();',
+      'l.set("a", 0x55);',
+      'l.out();',
+    ]);
+    await runIt();
+    await expect(printed).toHaveText('true false reassembler memory $081d 1 stx var_0821 listing 1 $080f inx true false 0\n[{"address":2077,"when":"x == 2","every":1}] 1 1', { timeout: 30_000 });
+    await expect(page.getByRole('list', { name: 'What the run asked the debugger' }).getByRole('listitem')).toContainText(['breakpoints: $081d', 'watches: $0821', 'the debugger: continue, then A = $55, then step out']);
+    await page.getByRole('tab', { name: 'Listing' }).click();
+    // the condition held with X 2, and the routine was left
+    await expect(pcAdr(page)).toHaveText('0812', { timeout: 30_000 });
+    await expect(panel.getByRole('table', { name: 'Registers' })).toContainText('$55');
+    await expect(panel.getByRole('table', { name: 'Registers' })).toContainText('$02');
+    await expect(panel.getByRole('table', { name: 'Stops on access' })).toHaveCount(0);
+  });
+
+  await test.step('what cannot be done is said, and the rest is left: a raster line in memory only', async () => {
+    await write(['debug.live.runToRaster(100);', 'debug.live.step();']);
+    await runIt();
+    await expect(toast(page, /a raster line is the whole C64's: Debug runs in memory only, so raster line 100 was not run to \(and 1 more\)/)).toBeVisible({ timeout: 30_000 });
+    await page.getByRole('tab', { name: 'Listing' }).click();
+    await expect(pcAdr(page)).toHaveText('0812');
+  });
+
+  await test.step('stop() ends debugging; a session in a whole C64 of the script\'s own runs the program as Debug starts it', async () => {
+    const vice = 'C:\\C64\\VICE';
+    const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };
+    const roms = !!process.env.C64_ROMS || found();
+    await write([
+      'debug.live.stop();',
+      ...(roms ? [
+        'const c = debug.c64(null, { breakpoints: false });',
+        'c.breakAt(0x0818, { when: "x == 3" });',
+        'const s = c.run();',
+        'print(s.why, hex(c.pc), c.x, c.typed, c.machine, c.raster.line >= 0, c.peek(0x0821), c.ran(0x081c), c.profile().routines.some(r => r.address === 0x081c));',
+        'c.runFrames(3);',
+        'print(c.screen().filter(x => x).slice(-2).join("|"));',
+      ] : ['print("no ROMs")']),
+    ]);
+    await runIt();
+    if (roms) await expect(printed).toHaveText('breakpoint $0818 3 RUN c64 true 3 true true\nA|READY.', { timeout: 60_000 });
+    else test.info().annotations.push({ type: 'skipped step', description: 'the whole C64 needs VICE\'s ROMs' });
+    await page.getByRole('tab', { name: 'Listing' }).click();
+    await expect(bar).toBeHidden({ timeout: 30_000 });
+    await expect(pcRow(page)).toHaveCount(0);
+  });
+});

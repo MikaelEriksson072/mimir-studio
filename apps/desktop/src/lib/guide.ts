@@ -8,7 +8,7 @@
  * every heading and a bar on every example, `guideSections` what its search looks through, and `guideTopic` what the
  * guide says about the word at the cursor in a script's code (Shift+F1). */
 import {
-  ASSEMBLER_FILE_MAX, ASSEMBLER_WRITES, BUILD_REQUESTS, DEBUG_BREAKS, JS_CALL_LIMIT, JS_RUN_LIMIT, JS_TEMPLATES, LIBRARY_REQUESTS, SCRIPT_C64_CYCLES, SCRIPT_FILE_MAX,
+  ASSEMBLER_FILE_MAX, ASSEMBLER_WRITES, BUILD_REQUESTS, DEBUG_BREAKS, DEBUG_COMMANDS, JS_CALL_LIMIT, JS_RUN_LIMIT, JS_TEMPLATES, LIBRARY_REQUESTS, SCRIPT_C64_CYCLES, SCRIPT_FILE_MAX,
   SCRIPT_KEYS, SCRIPT_LIMIT, SCRIPT_TEMPLATES, scriptParams, SCRIPTS_CALL_DEPTH, SCRIPTS_REQUESTS, SCRIPTS_RUN_CHAIN, SID_REQUESTS, SID_RUN_DEFAULT, SID_RUN_FRAMES,
   SINDRI_BUDGET, SINDRI_RUN_CYCLES, STRUCT_FIELDS, STRUCT_SIZE, type ScriptTemplate,
 } from '@mimir/core';
@@ -24,7 +24,7 @@ import { ELEMENT, JS_MEMBERS, jsTypeOf, LIST, tailExpression, type JsMember, typ
 export const TYPE_TITLE: Partial<Record<JsType, string>> = {
   bytes: 'Bytes', text: 'A text', file: 'A stretch of memory', list: 'A list',
   disk: 'The mounted disk', diskFile: 'A file of the mounted disk', cpu: 'The 6510', regs: 'What a call leaves in the registers',
-  debug: 'The debugger', dbgSession: 'A debugger session', dbgStop: 'Why a session stopped',
+  debug: 'The debugger', dbgSession: 'A debugger session', dbgC64: 'A debugger session in a whole C64', dbgLive: 'The app\'s debugger as it stands', dbgStop: 'Why a session stopped', dbgTrace: 'An instruction that ran', dbgProfile: 'Where a run\'s time went',
   assembler: 'The Assembler', asmChecked: 'A checked program', asmFileRow: 'A file of the Assembler project', asmProblem: 'A problem a check found', asmCycles: 'The cycles along a path',
   cartridges: 'Cartridge images', cartImage: 'A cartridge image', cartChip: 'A chip of a cartridge', cartLayout: 'A standard cartridge structure', cartStart: 'How a cartridge starts',
   tapes: 'Tape images', tapeImage: 'A tape image', tapeEntry: 'A file on a tape',
@@ -154,8 +154,8 @@ export const LIMITS: readonly [string, string][] = [
   ['An assembler script\'s run in the whole C64', `${n(SCRIPT_C64_CYCLES)} cycles (ten minutes of C64 time)`],
   ['One `cpu.call` (`cpu.limit`)', `${n(JS_CALL_LIMIT)} instructions`],
   ['All the 6510 code a JavaScript run calls (`cpu.call`, `debug`)', `${n(JS_RUN_LIMIT)} instructions`],
-  ['One run of a Sindri machine (`machine.run()`)', `${n(SINDRI_RUN_CYCLES)} cycles unless it says more`],
-  ['All a run does in Sindri together', `${n(SINDRI_BUDGET)} cycles (twenty minutes of C64 time)`],
+  ['One run of a Sindri machine (`machine.run()`) or of a debugger session in a whole C64 (`debug.c64`)', `${n(SINDRI_RUN_CYCLES)} cycles unless it says more`],
+  ['All a run does in Sindri and in `debug.c64` together', `${n(SINDRI_BUDGET)} cycles (twenty minutes of C64 time)`],
   ['Files a run makes with `save` (and images saved)', '64'],
   ['Scripts calling scripts (`scripts.call`)', `${SCRIPTS_CALL_DEPTH} deep`],
   ['Scripts a run asks for (`scripts.add`, `edit`, `run`)', `${SCRIPTS_REQUESTS}`],
@@ -165,7 +165,8 @@ export const LIMITS: readonly [string, string][] = [
   ['Frames of `sid.run`', `${n(SID_RUN_FRAMES)} at most, ${n(SID_RUN_DEFAULT)} when it does not say`],
   ['Items a run adds to the library (`library.add`)', `${LIBRARY_REQUESTS}`],
   ['Files a run writes in an Assembler project (`assembler.write`)', `${ASSEMBLER_WRITES} new files, ${MB(ASSEMBLER_FILE_MAX)} each`],
-  ['Breakpoints and watches of a debugger session', `${DEBUG_BREAKS}`],
+  ['Breakpoints, watches and stops on access of a debugger session', `${DEBUG_BREAKS}`],
+  ['Commands a run gives the app\'s debugger (`debug.live`)', `${DEBUG_COMMANDS}, each waiting 30 seconds at most for the run before it to stop`],
   ['Fields of a struct, and its size', `${STRUCT_FIELDS} fields, ${n(STRUCT_SIZE)} bytes a record`],
   ['A script\'s file in the library', MB(SCRIPT_FILE_MAX)],
   ['Keys a script can have', `${SCRIPT_KEYS[0]} to ${SCRIPT_KEYS[SCRIPT_KEYS.length - 1]}`],

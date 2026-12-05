@@ -422,13 +422,17 @@ function RunPane({ script, kept, stale, onEdit, onMenu, onToProject, onSave, onG
         </ul>
         {!kept.sourced && <p className="small muted">Safe mode: the project's files are as they were. Switch safe mode off and run it again.</p>}
       </div> : null}
-      {run.debug && ranWell(run.end) ? <div className="scr-wrote scr-acted">
-        <h5 className="scr-group-h" title="What the script asked of the Assembler's debugger with debug.setBreakpoints, addBreakpoint, removeBreakpoint and debug.open(): done when the run has ended well. In safe mode nothing is done">{!kept.sourced ? 'Would ask the Assembler\'s debugger' : 'In the Assembler\'s debugger'}</h5>
-        <ul className="scr-acted-list" aria-label={!kept.sourced ? 'What the run would ask the Assembler\'s debugger' : 'What the run asked the Assembler\'s debugger'}>
-          {debugRequestText(run.debug).map((t, i) => <li key={i}><Icon name={!kept.sourced ? 'shield' : 'check'} size={12} className={!kept.sourced ? undefined : 'scr-tab-ok'} />{t}</li>)}
-        </ul>
-        {!kept.sourced && <p className="small muted">Safe mode: the Assembler's breakpoints are as they were, and its Debug is not started. Switch safe mode off and run it again.</p>}
-      </div> : null}
+      {run.debug && ranWell(run.end) ? (() => {
+        // (the debugger a script asks is the project's: the Assembler's, or the re-assembler's)
+        const did = !!(kept.debugged ?? kept.sourced);
+        return <div className="scr-wrote scr-acted">
+          <h5 className="scr-group-h" title="What the script asked of the debugger (the re-assembler's, or the Assembler's in an Assembler project) with debug.setBreakpoints, addBreakpoint, addAccessStop, addWatch, debug.open() and debug.live's step, over, runTo … : done when the run has ended well, the breakpoints and watches as one step to undo. In safe mode nothing is done">{!did ? 'Would ask the debugger' : 'In the debugger'}</h5>
+          <ul className="scr-acted-list" aria-label={!did ? 'What the run would ask the debugger' : 'What the run asked the debugger'}>
+            {debugRequestText(run.debug).map((t, i) => <li key={i}><Icon name={!did ? 'shield' : 'check'} size={12} className={!did ? undefined : 'scr-tab-ok'} />{t}</li>)}
+          </ul>
+          {!did && <p className="small muted">Safe mode: the debugger's breakpoints are as they were, and its Debug is not started. Switch safe mode off and run it again.</p>}
+        </div>;
+      })() : null}
       {run.cartridge && ranWell(run.end) ? <div className="scr-wrote scr-acted">
         <h5 className="scr-group-h" title="The cartridge image a cartridge's run() asked for: started in VICE when the run has ended well. In safe mode nothing is started">{kept.safe ? 'Would start in VICE' : 'Started in VICE'}</h5>
         <ul className="scr-acted-list" aria-label={kept.safe ? 'What the run would start in VICE' : 'What the run started in VICE'}>

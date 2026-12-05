@@ -3,7 +3,7 @@
  * Graphics, Memory, the inspector and the Explorer, show it); the window asks it to show an address's line in the
  * sources, to run or build, and to write what is not written yet before the window closes or the project does. */
 import { create } from 'zustand';
-import type { ScriptAssemblerData, ScriptAssemblerRequest, ScriptDebugRequest, Addr, AnalysisResult, AsmBlockKind, AsmByteChange, AsmC64Note, AsmCheck, AsmProgram, AsmTemplateId, AsmTypeTarget, BlockKind, CodeLibBuilt, CodeLibKind, ScriptLang } from '@mimir/core';
+import type { ScriptAssemblerData, ScriptAssemblerRequest, ScriptDebugLive, ScriptDebugRequest, Addr, AnalysisResult, AsmBlockKind, AsmByteChange, AsmC64Note, AsmCheck, AsmProgram, AsmTemplateId, AsmTypeTarget, BlockKind, CodeLibBuilt, CodeLibKind, ScriptLang } from '@mimir/core';
 import type { LibraryRef } from './library';
 
 /** what the window asks the Assembler tab for; `block`: Insert block, of a kind or with a library item; `log`: `text`
@@ -97,6 +97,8 @@ interface AsmLinkState {
   /** the project as a JavaScript script is given it (`assembler`): the sources as the editor has them now, the data
    *  read, the caret (the tab sets it; null: no folder open) */
   scriptData: () => ScriptAssemblerData | null;
+  /** the Assembler's debugger as a JavaScript script is given it (`debug.live`: the tab sets it; null: not debugging) */
+  debugLive: () => ScriptDebugLive | null;
   /** what is not written yet, written (the tab sets it) */
   flush: () => Promise<unknown>;
   /** the main file built (what is not written yet is written first); null: it was not (the tab said why) */
@@ -115,9 +117,9 @@ const noData = () => null;
 const NO_PLACE = { cursor: null, sel: null };
 const NO_TEXT = { textFiles: [], linesOf: () => null, titleAt: (file: string, line: number) => `${file}:${line}`, macroDefined: () => null, macroFile: null, tplSids: [], tplTaken: [], caret: null, selection: null, blockTarget: null };
 export const useAsmLink = create<AsmLinkState>(set => ({
-  program: null, check: null, assembles: false, show: null, ask: null, building: false, main: null, sources: [], found: null, ...NO_TEXT, tplWanted: false, notes: [], analysis: null, place: NO_PLACE, live: null, scriptData: noData, flush: none, buildPrg: noBuild,
+  program: null, check: null, assembles: false, show: null, ask: null, building: false, main: null, sources: [], found: null, ...NO_TEXT, tplWanted: false, notes: [], analysis: null, place: NO_PLACE, live: null, scriptData: noData, debugLive: noData, flush: none, buildPrg: noBuild,
   set: p => set(p),
   request: (what, o) => set(s => ({ ask: { what, n: (s.ask?.n ?? 0) + 1, ...o } })),
   showAddr: addr => set(s => ({ show: { addr, n: (s.show?.n ?? 0) + 1 } })),
-  reset: () => set({ program: null, check: null, assembles: false, show: null, ask: null, building: false, main: null, sources: [], found: null, ...NO_TEXT, notes: [], analysis: null, place: NO_PLACE, live: null, scriptData: noData, flush: none, buildPrg: noBuild }),
+  reset: () => set({ program: null, check: null, assembles: false, show: null, ask: null, building: false, main: null, sources: [], found: null, ...NO_TEXT, notes: [], analysis: null, place: NO_PLACE, live: null, scriptData: noData, debugLive: noData, flush: none, buildPrg: noBuild }),
 }));

@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { CrtEdit, makeCrt, makeTap, readTape, readT64, DiskEdit, makeD64, openC64File, parseVsf, analyze, createProject, render, scriptBlocksData, libraryHash, makePsid, musicPlayData, parsePsid, checkScript, DEFAULT_PACK, JS_TEMPLATES, makeDemo, packWithBrokkr, parsePrg, parseD64, readD64File, runJs, scriptParams, setScriptParams, templateSource, type ScriptEnv, type ScriptTemplate } from '../src';
+import { CrtEdit, makeCrt, makeTap, readTape, readT64, DiskEdit, makeD64, openC64File, parseVsf, analyze, createProject, render, scriptBlocksData, libraryHash, makePsid, musicPlayData, parsePsid, checkScript, DEFAULT_PACK, debugLiveData, reasmDebugProgram, reasmMachine, type ReasmDebugProgram, JS_TEMPLATES, makeDemo, packWithBrokkr, parsePrg, parseD64, readD64File, runJs, scriptParams, setScriptParams, templateSource, type ScriptEnv, type ScriptTemplate } from '../src';
 import { findC64Roms } from '../src/node';
 import { fromSource } from './helpers/programs';
 
@@ -44,8 +44,8 @@ const run = (t: ScriptTemplate, values: Record<string, string> = {}, extras = {}
 };
 
 describe('the JavaScript templates', () => {
-  it('are twenty-eight, each JavaScript with a comment that says what it does and settings the Settings tab shows', () => {
-    expect(JS_TEMPLATES.map(t => t.name)).toEqual(['xor_js', 'find_text', 'find_bytes', 'jump_table', 'rle_unpack', 'disk_files', 'call_many', 'sindri_unpack', 'sindri_run', 'brokkr_pack', 'loader_files', 'export_own', 'build_packed', 'sid_files', 'sid_notes', 'library_items', 'block_records', 'snapshot_state', 'script_tools', 'disk_make', 'tape_make', 'cart_program', 'cart_make', 'cart_list', 'asm_check', 'debug_trace', 'screen_show', 'screen_hexdump']);
+  it('are thirty-one, each JavaScript with a comment that says what it does and settings the Settings tab shows', () => {
+    expect(JS_TEMPLATES.map(t => t.name)).toEqual(['xor_js', 'find_text', 'find_bytes', 'jump_table', 'rle_unpack', 'disk_files', 'call_many', 'sindri_unpack', 'sindri_run', 'brokkr_pack', 'loader_files', 'export_own', 'build_packed', 'sid_files', 'sid_notes', 'library_items', 'block_records', 'snapshot_state', 'script_tools', 'disk_make', 'tape_make', 'cart_program', 'cart_make', 'cart_list', 'asm_check', 'debug_trace', 'debug_profile', 'debug_c64', 'debug_live', 'screen_show', 'screen_hexdump']);
     for (const t of JS_TEMPLATES) {
       expect(t.code).toBe('js');
       expect(t.source.startsWith(`// ${'='.repeat(76)}\n//  `)).toBe(true);
@@ -389,6 +389,109 @@ describe('the JavaScript template for the debugger', () => {
     ]);
     expect(go({}, false).error?.msg).toMatch(/^Error: Set startAt to where the code starts/);
     expect(go({ startAt: '0x0810', openDebug: 'true' }, false).error?.msg).toMatch(/^Error: openDebug is for an Assembler project/);
+  });
+
+  const tpl = (name: string, values: Record<string, string> = {}, extras: Record<string, unknown> = {}) =>
+    runJs(env, { source: setScriptParams(template(name).source, { code: 'js' }, values).source, pads: [] }, { assembler: asm, debug: { breakpoints: [], machine: 'memory' }, ...extras });
+
+  it('Profile code says where a run\'s time went, what ran and what it wrote; a condition and a stop on a write end it sooner', () => {
+    const r = tpl('debug_profile', { showTrace: '2', top: '3' });
+    expect(r.error).toBeUndefined();
+    expect(r.prints).toEqual([
+      'From $0810: 11 instructions, 43 cycles, ended (rts)',
+      'Routines:',
+      '  $0810 start                 35 cycles  81.4%  0 calls',
+      '  $081c sub                    8 cycles  18.6%  1 calls',
+      'Lines:',
+      '  main.asm:6                  12 cycles  27.9%  2 runs',
+      '  main.asm:9                   6 cycles  14.0%  1 runs',
+      '  main.asm:10                  6 cycles  14.0%  1 runs',
+      'Hottest instructions:',
+      '  $0812  ee 1f 08  inc count              12 cycles  27.9%  2 runs',
+      '  $0818  20 1c 08  jsr sub                 6 cycles  14.0%  1 runs',
+      '  $081b  60        rts                     6 cycles  14.0%  1 runs',
+      'Ran: $0810-$081e',
+      'Wrote: $01fc-$01fd, $081f-$081f',
+      'The last instructions:',
+      '  $081e  rts                A $41 X $00 Y $00 SP $fb',
+      '  $081b  rts                A $41 X $00 Y $00 SP $fd',
+    ]);
+    // the second time round the loop
+    expect(tpl('debug_profile', { breakAt: '"loop"', breakWhen: '"x == 1"' }).prints![0]).toBe('From $0810: 4 instructions, 13 cycles, stopped (breakpoint) at $0812 loop (main.asm line 6)');
+    expect(tpl('debug_profile', { stopOnWrite: '"count"', showCoverage: 'false' }).prints).toEqual([
+      'From $0810: 1 instructions, 2 cycles, stopped before a write of $081f at $0812 loop (main.asm line 6)',
+      'Routines:', '  $0810 start                  2 cycles 100.0%  0 calls', 'Lines:', '  main.asm:4                   2 cycles 100.0%  1 runs',
+      'Hottest instructions:', '  $0810  a2 02     ldx #$02                2 cycles 100.0%  1 runs',
+    ]);
+    expect(tpl('debug_profile', { breakAt: '"loop"', breakWhen: '"x =="' }).error?.msg).toMatch(/^Error: breakWhen: /);
+    // another project: the program in memory from a label
+    const o = runJs(env, { source: setScriptParams(template('debug_profile').source, { code: 'js' }, { startAt: '"double"' }).source, pads: [] }, {});
+    expect([o.error, o.prints![0], o.prints![2]]).toEqual([undefined, 'From $0810: 2 instructions, 8 cycles, ended (rts)', '  $0810 double                 8 cycles 100.0%  0 calls']);
+  });
+
+  const roms = findC64Roms();
+  it.skipIf(!roms)('Debug in a whole C64 starts the program as Debug does, runs it to a breakpoint, a raster line and for frames, and shows the screen, the interrupts and the chips', () => {
+    const c64 = { roms, debug: { breakpoints: [], machine: 'c64' } };
+    const r = tpl('debug_c64', { frames: '3', showChips: 'true' }, c64);
+    expect(r.error).toBeUndefined();
+    expect(r.prints!.slice(0, 9)).toEqual([
+      'Started at $0810 start (main.asm line 4), RUN typed at READY',
+      '3 frames: at $e5cd (raster line 224 cycle 45, 0.06 s)',
+      'the whole C64 at $e5cd: A $00 X $00 Y $0a SP $f2 P $22, raster line 224 cycle 45, 0.06 s',
+      'The screen:',
+      '      **** COMMODORE 64 BASIC V2 ****',
+      '   64K RAM SYSTEM  38911 BASIC BYTES FREE',
+      '  READY.',
+      '  RUN',
+      '  READY.',
+    ]);
+    expect(r.prints![9]).toMatch(/^Interrupts: 1 routines in \d+ frames, \d\.\d% of the frame's time$/);
+    expect(r.prints![10]).toMatch(/^ {2}\$ff48 irq \(cia1\) on line [\d, ]+: \d+-\d+ cycles, 1 a frame$/);
+    expect(r.prints![11]).toBe('$01 $37, raster line 224 cycle 45');
+    expect(r.prints![14]).toBe('  VIC  $d020: 0e 06 01 02 03 04 00 01 02 03 04 05 06 07 4c');
+    expect(r.prints![15]).toMatch(/^ {2}CIA1 port A \$7f port B \$ff, timer A \$[0-9a-f]{4} \(latch \$4025\), timer B \$ffff, interrupts \$00 of \$01$/);
+    // to a breakpoint with a condition, then to a raster line
+    const s = tpl('debug_c64', { breakAt: '"sub"', breakWhen: '"x == 0 && a == 0"', rasterLine: '100', frames: '0', showScreen: 'false', showRaster: 'false' }, c64);
+    expect([s.error, s.prints!.slice(0, 3)]).toEqual([undefined, [
+      'Started at $0810 start (main.asm line 4), RUN typed at READY',
+      'To the breakpoint: at $081c sub (main.asm line 12) (raster line 225 cycle 10, 0.00 s)',
+      'To raster line 100: at $e5cd (raster line 100 cycle 1, 0.01 s)',
+    ]]);
+    // the C64 is the script's own: nothing is asked of the app, nothing of the program is changed
+    expect([r.debug, r.changes, s.changes]).toEqual([undefined, [], []]);
+    expect(tpl('debug_c64').error?.msg).toMatch(/^Error: debug\.c64: a whole C64 needs the ROM files of VICE/);
+  });
+
+  it('Ask the debugger reads the app\'s debugger as it stands and tells it what to do; one that is not on is started', () => {
+    const off = tpl('debug_live', { startIt: 'true', thenDo: '"over"', times: '2' });
+    expect([off.error, off.prints, off.debug]).toEqual([undefined, [
+      'The Assembler\'s debugger, in memory: not debugging', '0 breakpoints', 'Debug is started when the run has ended', 'Asked: step over', 'Asked: step over',
+    ], { open: { go: false }, commands: [{ do: 'over' }, { do: 'over' }] }]);
+    expect(tpl('debug_live').debug).toBeUndefined();
+    expect(tpl('debug_live', { thenDo: '"jump"', startIt: 'true' }).error?.msg).toBe('Error: thenDo is step, over, out, loop, continue or stop, not jump');
+    expect(runJs(env, { source: template('debug_live').source, pads: [] }, {}).error?.msg).toMatch(/^Error: This run has no debugger to ask/);
+
+    // the re-assembler's Debug in memory, in a call
+    const hx = (n: number) => '$' + n.toString(16).padStart(4, '0');
+    const p = reasmDebugProgram(analyze(createProject({ name: 'game', files: [program] })), {}, { from: 0x0810 }) as ReasmDebugProgram, m = reasmMachine(p);
+    m.poke(0x0810, 0x20); m.poke(0x0811, R2 & 0xff); m.poke(0x0812, R2 >> 8);
+    m.step();
+    const live = debugLiveData(m, { in: 'reassembler', running: false, place: { kind: 'listing', address: m.cpu.pc, at: m.cpu.pc }, line: null, where: 'r2', hits: [[R2, 1], [0x0810, 0]], has: ['game.prg'] });
+    const marks = { breakpoints: [R2], conds: {}, accessStops: [{ start: 0xd020, end: 0xd021, on: 'write' as const }], watches: [0xd020, 0x0900] };
+    const on = runJs(env, { source: setScriptParams(template('debug_live').source, { code: 'js' }, { memoryAt: '"lo"', thenDo: '"step"', runTo: '"double"', showTrace: '1' }).source, pads: [] },
+      { debug: { kind: 'reassembler', breakpoints: [], machine: 'memory', marks, live } });
+    expect([on.error, on.prints, on.debug]).toEqual([undefined, [
+      'The re-assembler\'s debugger, in memory: stopped at r2',
+      '1 breakpoints, 1 stops on access, 2 watches',
+      'A $00 X $00 Y $00 SP $fb nvdIzc, 1 instructions, 6 cycles',
+      'Next: sta $d020',
+      'The breakpoint at ' + hx(R2) + ' was reached 1 times',
+      'In a call from $0810 to ' + hx(R2) + ', returns to $0813',
+      'The last instructions:',
+      '  $0810  jsr ' + hx(R2) + '          A $00 X $00 Y $00 SP $fd',
+      '$0900: ' + [...program.bytes.subarray(0x0900 - program.load, 0x0910 - program.load)].map(b => b.toString(16).padStart(2, '0')).join(' '),
+      'Asked: step', 'Asked: run to $0810',
+    ], { commands: [{ do: 'step', n: 1 }, { do: 'runTo', at: 0x0810 }] }]);
   });
 });
 

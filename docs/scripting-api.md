@@ -37,7 +37,7 @@ Addresses are numbers (`0xc000`) or names in quotes (`"tbl_001"`, a label, a var
 | [`loaders`](#api-g-loaders) | the loaders of the mounted disk and the tape: a list (empty when Mimir knows none) |
 | [`sindri`](#api-g-sindri) | Sindri, Mimir's C64 and unpacker: sindri.unpack(prg), sindri.c64(), sindri.disassemble(at), sindri.basic() |
 | [`brokkr`](#api-g-brokkr) | Brokkr, Mimir's cruncher: brokkr.pack(prg) for a file that unpacks itself, brokkr.crunch(bytes), brokkr.decrunch(stream), brokkr.mem(bytes, start) |
-| [`debug`](#api-g-debug) | a debugger: debug.start(address, a name or a check) gives a session that steps code in the script's memory: step(), over(), out(), run(), runTo(), breakAt(address or file, line), watch(address), the registers (pc, a, x, y, sp, p, flags), line, calls(), stack(), code(); in an Assembler project debug.breakpoints, setBreakpoints, addBreakpoint and debug.open({ go }) are the Assembler's own, done when the run has ended well |
+| [`debug`](#api-g-debug) | a debugger: debug.start(address, a name or a check) gives a session that steps code in the script's memory, debug.c64() one in a whole C64 of the script's own (the raster, the screen, keys, joystick, disk and tape): step(), over(), out(), loop(), run(), runTo(), breakAt(address or file, line, { when, every }), watch(address), stopOnAccess(address), the registers (pc, a, x, y, sp, p, flags), line, calls(), stack(), code(), trace(), profile(), coverage(); debug.live is the app's debugger as it stood (the re-assembler's, or the Assembler's) with step(), continue(), runTo() … for it to do; debug.breakpoints, setBreakpoints, addBreakpoint, addAccessStop, addWatch and debug.open({ go, machine, from, to }) are the app's own, done when the run has ended well |
 | [`assembler`](#api-g-assembler) | the Assembler: in an Assembler project its files (assembler.files, read, lines), changed in the script's copy and written when the run has ended well (write, insert, replaceLines, remove, rename, setMain), the program they make (assembler.check(): problems, names, lineAt, addrOf, cycles, export, release), patch(), names and refs, build() and run(); in any project assembler.assemble(text) assembles a source of the script's own |
 | [`build`](#api-g-build) | building and running: build.last (the last build), build.verify(), build.run({ debugger }), build.start(prg) for a file of the script's own in the emulator |
 | [`exporter`](#api-g-exporter) | the export: exporter.files, exporter.read("name"), exporter.add("name", content), exporter.edit("name", text => …), exporter.remove("name"), exporter.write() to have it written |
@@ -1004,21 +1004,37 @@ From `brokkr.mem(…)`.
 
 ## <a id="api-g-debug"></a>debug
 
-A debugger: debug.start(address, a name or a check) gives a session that steps code in the script's memory: step(), over(), out(), run(), runTo(), breakAt(address or file, line), watch(address), the registers (pc, a, x, y, sp, p, flags), line, calls(), stack(), code(); in an Assembler project debug.breakpoints, setBreakpoints, addBreakpoint and debug.open({ go }) are the Assembler's own, done when the run has ended well.
+A debugger: debug.start(address, a name or a check) gives a session that steps code in the script's memory, debug.c64() one in a whole C64 of the script's own (the raster, the screen, keys, joystick, disk and tape): step(), over(), out(), loop(), run(), runTo(), breakAt(address or file, line, { when, every }), watch(address), stopOnAccess(address), the registers (pc, a, x, y, sp, p, flags), line, calls(), stack(), code(), trace(), profile(), coverage(); debug.live is the app's debugger as it stood (the re-assembler's, or the Assembler's) with step(), continue(), runTo() … for it to do; debug.breakpoints, setBreakpoints, addBreakpoint, addAccessStop, addWatch and debug.open({ go, machine, from, to }) are the app's own, done when the run has ended well.
 
 <a id="api-t-debug"></a>
 
 | Member | What it is | Gives |
 |---|---|---|
 | <a id="api-t-debug-start"></a>`start(where, { at, a, x, y, p, c, breakpoints, limit })` | a session that steps code in the script's memory: where is an address or a name, a check (assembler.check(), assembler.assemble(text)), or nothing in an Assembler project (its program, with the Assembler's breakpoints) | [debugger session](#api-t-dbgSession) |
+| <a id="api-t-debug-c64"></a>`c64(where, { at, disk, tape, tapeAt, breakpoints, limit })` | a session in a whole C64 of the script's own (the VIC, the SID, the CIAs, the drive, the datasette): where is nothing (the program from its start, as Debug starts it), an address or a name, or a check | [debugger session in a whole c64](#api-t-dbgC64) |
+| <a id="api-t-debug-live"></a>`live` | the app's debugger as it stood when the script started (debug.live.on: it is debugging), and what it is asked to do: step(), over(), continue(), runTo() … | [app's debugger as it stands](#api-t-dbgLive) |
+| <a id="api-t-debug-project"></a>`project` | whose debugger the app's is: "assembler", "reassembler", or null | [text](#api-t-text) |
 | <a id="api-t-debug-assembler"></a>`assembler` | true in an Assembler project: its own debugger is there to ask |  |
-| <a id="api-t-debug-breakpoints"></a>`breakpoints` | the Assembler's breakpoints: { file, line } | [a list](#api-t-list) |
-| <a id="api-t-debug-machine"></a>`machine` | where the Assembler's Debug runs: "memory" or "c64" | [text](#api-t-text) |
-| <a id="api-t-debug-setBreakpoints"></a>`setBreakpoints([{ file, line }])` | the Assembler's breakpoints, all of them, when the run has ended well |  |
-| <a id="api-t-debug-addBreakpoint"></a>`addBreakpoint(file, line)` | one more of the Assembler's breakpoints |  |
-| <a id="api-t-debug-removeBreakpoint"></a>`removeBreakpoint(file, line)` | one taken away |  |
+| <a id="api-t-debug-breakpoints"></a>`breakpoints` | the app's breakpoints: { file, line } in an Assembler project, { address, when, every } in the re-assembler | [a list](#api-t-list) |
+| <a id="api-t-debug-machine"></a>`machine` | where the app's Debug runs: "memory" or "c64" | [text](#api-t-text) |
+| <a id="api-t-debug-accessStops"></a>`accessStops` | the re-assembler's stops on access: { start, end, on } | [a list](#api-t-list) |
+| <a id="api-t-debug-watches"></a>`watches` | the re-assembler's watches: their addresses | [a list](#api-t-list) |
+| <a id="api-t-debug-stopWritten"></a>`stopWritten` | true: the re-assembler's Debug stops where the run jumps into code the program wrote |  |
+| <a id="api-t-debug-requests"></a>`requests` | what the script has asked of the app's debugger so far, in words | [a list](#api-t-list) of [texts](#api-t-text) |
+| <a id="api-t-debug-setBreakpoints"></a>`setBreakpoints([{ file, line }]) or ([address or { address, when, every }])` | the app's breakpoints, all of them, when the run has ended well |  |
+| <a id="api-t-debug-addBreakpoint"></a>`addBreakpoint(file, line) or (address, { when, every })` | one more of the app's breakpoints |  |
+| <a id="api-t-debug-removeBreakpoint"></a>`removeBreakpoint(file, line) or (address)` | one taken away |  |
 | <a id="api-t-debug-clearBreakpoints"></a>`clearBreakpoints(file)` | all of them (a file's) taken away |  |
-| <a id="api-t-debug-open"></a>`open({ go, machine })` | start the Assembler's Debug when the run has ended well (go: run to the first breakpoint; machine: "memory" or "c64") |  |
+| <a id="api-t-debug-setCondition"></a>`setCondition(address, { when, every })` | a breakpoint of the re-assembler's gets a condition (null: none) |  |
+| <a id="api-t-debug-addAccessStop"></a>`addAccessStop(start, end, "write" or "access")` | the re-assembler's Debug stops before a write (any access) to those bytes |  |
+| <a id="api-t-debug-removeAccessStop"></a>`removeAccessStop(start, end)` | one taken away |  |
+| <a id="api-t-debug-clearAccessStops"></a>`clearAccessStops()` | all of them taken away |  |
+| <a id="api-t-debug-addWatch"></a>`addWatch(address)` | a byte the re-assembler's debugger shows while it debugs |  |
+| <a id="api-t-debug-removeWatch"></a>`removeWatch(address)` | one taken away |  |
+| <a id="api-t-debug-clearWatches"></a>`clearWatches()` | all of them taken away |  |
+| <a id="api-t-debug-setStopWritten"></a>`setStopWritten(on)` | the re-assembler's Debug stops where the run jumps into code the program wrote |  |
+| <a id="api-t-debug-open"></a>`open({ go, machine, from, to })` | start the app's Debug when the run has ended well (go: run to the first breakpoint; machine: "memory" or "c64"; from: where it starts; to: an address, or { file, line }, it runs to) |  |
+| <a id="api-t-debug-checkCondition"></a>`checkCondition(text)` | null when a breakpoint's condition can be read, else why not | [text](#api-t-text) |
 
 ### <a id="api-t-dbgSession"></a>A debugger session
 
@@ -1041,17 +1057,24 @@ From `debug.start(…)`.
 | <a id="api-t-dbgSession-line"></a>`line` | the line of the source at the PC: { file, line }, or null |  |
 | <a id="api-t-dbgSession-where"></a>`where` | the PC in words: its address, its label, its line | [text](#api-t-text) |
 | <a id="api-t-dbgSession-next"></a>`next` | the instruction at the PC | [text](#api-t-text) |
+| <a id="api-t-dbgSession-machine"></a>`machine` | what it runs in: "memory" (debug.start) or "c64" (debug.c64) | [text](#api-t-text) |
+| <a id="api-t-dbgSession-loopAt"></a>`loopAt` | the loop the PC is in: { from, at, end } (its start, the branch back, the address after it), or null |  |
 | <a id="api-t-dbgSession-step"></a>`step(n)` | run one instruction (or n); gives why it stopped | [why a session stopped](#api-t-dbgStop) |
 | <a id="api-t-dbgSession-over"></a>`over()` | one instruction, a call (JSR) with all it calls | [why a session stopped](#api-t-dbgStop) |
 | <a id="api-t-dbgSession-out"></a>`out()` | on until the routine it is in returns | [why a session stopped](#api-t-dbgStop) |
-| <a id="api-t-dbgSession-run"></a>`run(max)` | on until a breakpoint, a watch or its end (or max instructions) | [why a session stopped](#api-t-dbgStop) |
+| <a id="api-t-dbgSession-loop"></a>`loop()` | on until the loop the PC is in is done (as the debugger's Loop button); null when it is in none | [why a session stopped](#api-t-dbgStop) |
+| <a id="api-t-dbgSession-run"></a>`run(max)` | on until a breakpoint, a watch, a stop or its end (at most max instructions; in a whole C64: cycles) | [why a session stopped](#api-t-dbgStop) |
+| <a id="api-t-dbgSession-runFor"></a>`runFor(cycles)` | on for so many cycles (a breakpoint stops it sooner) | [why a session stopped](#api-t-dbgStop) |
 | <a id="api-t-dbgSession-runTo"></a>`runTo(address) or runTo(file, line)` | on until the PC is there | [why a session stopped](#api-t-dbgStop) |
-| <a id="api-t-dbgSession-breakAt"></a>`breakAt(address) or breakAt(file, line), with { when: s => …, once }` | a breakpoint; gives its id |  |
-| <a id="api-t-dbgSession-watch"></a>`watch(address, length)` | stop when a byte there is written with another value; gives its id |  |
-| <a id="api-t-dbgSession-remove"></a>`remove(id or address)` | a breakpoint or a watch taken away |  |
+| <a id="api-t-dbgSession-breakAt"></a>`breakAt(address) or breakAt(file, line), with { when, every, once }` | a breakpoint; when is s => … or a condition as the debugger writes them ("a == $20 && x > 2"), every: only each n-th time; gives its id |  |
+| <a id="api-t-dbgSession-watch"></a>`watch(address, length)` | stop after a byte there is written with another value; gives its id |  |
+| <a id="api-t-dbgSession-stopOnAccess"></a>`stopOnAccess(address, length, "write", "read" or "access")` | stop before the instruction that writes (reads) there; gives its id |  |
+| <a id="api-t-dbgSession-stopOnWritten"></a>`stopOnWritten` | true: stop where the code jumps into code it wrote itself (set too) |  |
+| <a id="api-t-dbgSession-remove"></a>`remove(id or address)` | a breakpoint, a watch or a stop taken away |  |
 | <a id="api-t-dbgSession-clear"></a>`clear()` | all of them taken away |  |
-| <a id="api-t-dbgSession-breakpoints"></a>`breakpoints` | its breakpoints: { id, address, file, line, once, hits, conditional } | [a list](#api-t-list) |
+| <a id="api-t-dbgSession-breakpoints"></a>`breakpoints` | its breakpoints: { id, address, file, line, once, hits, conditional, when, every } | [a list](#api-t-list) |
 | <a id="api-t-dbgSession-watches"></a>`watches` | its watches: { id, address, length, hits } | [a list](#api-t-list) |
+| <a id="api-t-dbgSession-stops"></a>`stops` | its stops on access: { id, address, length, on, hits } | [a list](#api-t-list) |
 | <a id="api-t-dbgSession-peek"></a>`peek(address)` | a byte of the memory it runs in |  |
 | <a id="api-t-dbgSession-get"></a>`get(address, length)` | bytes of it | [bytes](#api-t-bytes) |
 | <a id="api-t-dbgSession-poke"></a>`poke(address, value or bytes)` | set them |  |
@@ -1059,6 +1082,14 @@ From `debug.start(…)`.
 | <a id="api-t-dbgSession-calls"></a>`calls()` | the calls it is in, the outermost first: { from, to, returnsTo, line, name } | [a list](#api-t-list) |
 | <a id="api-t-dbgSession-code"></a>`code(address, count)` | instructions disassembled, a line each (at the PC when no address is given) | [a list](#api-t-list) of [texts](#api-t-text) |
 | <a id="api-t-dbgSession-history"></a>`history(count)` | the addresses of the last instructions run | [a list](#api-t-list) |
+| <a id="api-t-dbgSession-trace"></a>`trace(count)` | the last instructions run with the registers they ran with: { n, pc, bytes, text, a, x, y, sp, p, interrupt } | a list of [instruction that ran](#api-t-dbgTrace) |
+| <a id="api-t-dbgSession-profile"></a>`profile()` | where the time went: { total, own, kernal, basic, other, routines, lines, spots } | [where a run's time went](#api-t-dbgProfile) |
+| <a id="api-t-dbgSession-resetProfile"></a>`resetProfile()` | count the time anew from here |  |
+| <a id="api-t-dbgSession-coverage"></a>`coverage()` | what ran, as ranges: [{ start, end }] | [a list](#api-t-list) of [stretches of memory](#api-t-file) |
+| <a id="api-t-dbgSession-ran"></a>`ran(address)` | whether the instruction there ran |  |
+| <a id="api-t-dbgSession-written"></a>`written()` | what the code wrote, as ranges: [{ start, end }] | [a list](#api-t-list) of [stretches of memory](#api-t-file) |
+| <a id="api-t-dbgSession-save"></a>`save()` | the session as it stands (its memory, registers and counts), to go back to |  |
+| <a id="api-t-dbgSession-restore"></a>`restore(state)` | back to what save() gave |  |
 
 ### <a id="api-t-dbgStop"></a>Why a session stopped
 
@@ -1066,17 +1097,202 @@ From `debug.start(…).stopped`, `debug.start(…).step(…)`, `debug.start(…)
 
 | Member | What it is | Gives |
 |---|---|---|
-| <a id="api-t-dbgStop-why"></a>`why` | "step", "reached", "breakpoint", "watch", "ended" or "limit" | [text](#api-t-text) |
+| <a id="api-t-dbgStop-why"></a>`why` | "step", "reached", "loop", "raster", "cycles", "breakpoint", "watch", "access", "written", "ended" or "limit" | [text](#api-t-text) |
 | <a id="api-t-dbgStop-pc"></a>`pc` | where it stopped |  |
 | <a id="api-t-dbgStop-line"></a>`line` | the line there: { file, line }, or null |  |
 | <a id="api-t-dbgStop-where"></a>`where` | the place in words | [text](#api-t-text) |
 | <a id="api-t-dbgStop-ended"></a>`ended` | how the code ended (when it did) | [text](#api-t-text) |
-| <a id="api-t-dbgStop-id"></a>`id` | the breakpoint's or the watch's id |  |
-| <a id="api-t-dbgStop-hits"></a>`hits` | how many times the breakpoint has stopped it |  |
-| <a id="api-t-dbgStop-address"></a>`address` | the byte written (a watch) |  |
+| <a id="api-t-dbgStop-id"></a>`id` | the breakpoint's, the watch's or the stop's id |  |
+| <a id="api-t-dbgStop-hits"></a>`hits` | how many times it has stopped the run |  |
+| <a id="api-t-dbgStop-address"></a>`address` | the byte written or read (a watch, a stop on access) |  |
 | <a id="api-t-dbgStop-value"></a>`value` | what was written |  |
 | <a id="api-t-dbgStop-old"></a>`old` | what was there |  |
 | <a id="api-t-dbgStop-by"></a>`by` | the instruction that wrote it |  |
+| <a id="api-t-dbgStop-on"></a>`on` | "write" or "read" (a stop on access) | [text](#api-t-text) |
+| <a id="api-t-dbgStop-from"></a>`from` | where the jump into written code came from |  |
+| <a id="api-t-dbgStop-raster"></a>`raster` | the raster line (a whole C64) |  |
+| <a id="api-t-dbgStop-cycle"></a>`cycle` | the cycle of the line (a whole C64) |  |
+| <a id="api-t-dbgStop-seconds"></a>`seconds` | the C64's time (a whole C64) |  |
+
+### <a id="api-t-dbgTrace"></a>An instruction that ran
+
+From `debug.start(…).trace(…)[i]`, `debug.c64(…).trace(…)[i]`, `debug.live.trace(…)[i]`.
+
+| Member | What it is | Gives |
+|---|---|---|
+| <a id="api-t-dbgTrace-n"></a>`n` | which instruction of the run it was |  |
+| <a id="api-t-dbgTrace-pc"></a>`pc` | where it is |  |
+| <a id="api-t-dbgTrace-bytes"></a>`bytes` | its bytes |  |
+| <a id="api-t-dbgTrace-text"></a>`text` | the instruction | [text](#api-t-text) |
+| <a id="api-t-dbgTrace-a"></a>`a` | A before it ran |  |
+| <a id="api-t-dbgTrace-x"></a>`x` | X |  |
+| <a id="api-t-dbgTrace-y"></a>`y` | Y |  |
+| <a id="api-t-dbgTrace-sp"></a>`sp` | the stack pointer |  |
+| <a id="api-t-dbgTrace-p"></a>`p` | the status register |  |
+| <a id="api-t-dbgTrace-interrupt"></a>`interrupt` | "irq" or "nmi" when an interrupt was taken before it, else null | [text](#api-t-text) |
+
+### <a id="api-t-dbgProfile"></a>Where a run's time went
+
+From `debug.start(…).profile(…)`, `debug.c64(…).profile(…)`, `debug.live.profile(…)`.
+
+| Member | What it is | Gives |
+|---|---|---|
+| <a id="api-t-dbgProfile-total"></a>`total` | all the cycles counted |  |
+| <a id="api-t-dbgProfile-own"></a>`own` | those in the program's own code |  |
+| <a id="api-t-dbgProfile-kernal"></a>`kernal` | those in the KERNAL |  |
+| <a id="api-t-dbgProfile-basic"></a>`basic` | those in BASIC |  |
+| <a id="api-t-dbgProfile-other"></a>`other` | those anywhere else |  |
+| <a id="api-t-dbgProfile-routines"></a>`routines` | the routines, the heaviest first: { address, name, cycles, runs, calls, share, file, line } | [a list](#api-t-list) |
+| <a id="api-t-dbgProfile-lines"></a>`lines` | the lines of the source, the heaviest first: { file, line, cycles, runs, share } | [a list](#api-t-list) |
+| <a id="api-t-dbgProfile-spots"></a>`spots` | the hottest instructions: { address, cycles, runs, share } | [a list](#api-t-list) |
+
+### <a id="api-t-dbgC64"></a>A debugger session in a whole C64
+
+From `debug.c64(…)`.
+
+| Member | What it is | Gives |
+|---|---|---|
+| <a id="api-t-dbgC64-pc"></a>`pc` | the program counter (set too: an address or a name) |  |
+| <a id="api-t-dbgC64-a"></a>`a` | A (set too) |  |
+| <a id="api-t-dbgC64-x"></a>`x` | X (set too) |  |
+| <a id="api-t-dbgC64-y"></a>`y` | Y (set too) |  |
+| <a id="api-t-dbgC64-sp"></a>`sp` | the stack pointer (set too) |  |
+| <a id="api-t-dbgC64-p"></a>`p` | the status register (set too) |  |
+| <a id="api-t-dbgC64-flags"></a>`flags` | the flags: { n, v, b, d, i, z, c } |  |
+| <a id="api-t-dbgC64-cycles"></a>`cycles` | the cycles it has run |  |
+| <a id="api-t-dbgC64-instructions"></a>`instructions` | the instructions it has run |  |
+| <a id="api-t-dbgC64-entry"></a>`entry` | where it started |  |
+| <a id="api-t-dbgC64-ended"></a>`ended` | how the code ended: "rts", "brk", "jam", or null while it goes on | [text](#api-t-text) |
+| <a id="api-t-dbgC64-stopped"></a>`stopped` | why it stopped last: { why, pc, line, where, … } | [why a session stopped](#api-t-dbgStop) |
+| <a id="api-t-dbgC64-line"></a>`line` | the line of the source at the PC: { file, line }, or null |  |
+| <a id="api-t-dbgC64-where"></a>`where` | the PC in words: its address, its label, its line | [text](#api-t-text) |
+| <a id="api-t-dbgC64-next"></a>`next` | the instruction at the PC | [text](#api-t-text) |
+| <a id="api-t-dbgC64-machine"></a>`machine` | what it runs in: "memory" (debug.start) or "c64" (debug.c64) | [text](#api-t-text) |
+| <a id="api-t-dbgC64-loopAt"></a>`loopAt` | the loop the PC is in: { from, at, end } (its start, the branch back, the address after it), or null |  |
+| <a id="api-t-dbgC64-step"></a>`step(n)` | run one instruction (or n); gives why it stopped | [why a session stopped](#api-t-dbgStop) |
+| <a id="api-t-dbgC64-over"></a>`over()` | one instruction, a call (JSR) with all it calls | [why a session stopped](#api-t-dbgStop) |
+| <a id="api-t-dbgC64-out"></a>`out()` | on until the routine it is in returns | [why a session stopped](#api-t-dbgStop) |
+| <a id="api-t-dbgC64-loop"></a>`loop()` | on until the loop the PC is in is done (as the debugger's Loop button); null when it is in none | [why a session stopped](#api-t-dbgStop) |
+| <a id="api-t-dbgC64-run"></a>`run(max)` | on until a breakpoint, a watch, a stop or its end (at most max instructions; in a whole C64: cycles) | [why a session stopped](#api-t-dbgStop) |
+| <a id="api-t-dbgC64-runFor"></a>`runFor(cycles)` | on for so many cycles (a breakpoint stops it sooner) | [why a session stopped](#api-t-dbgStop) |
+| <a id="api-t-dbgC64-runTo"></a>`runTo(address) or runTo(file, line)` | on until the PC is there | [why a session stopped](#api-t-dbgStop) |
+| <a id="api-t-dbgC64-breakAt"></a>`breakAt(address) or breakAt(file, line), with { when, every, once }` | a breakpoint; when is s => … or a condition as the debugger writes them ("a == $20 && x > 2"), every: only each n-th time; gives its id |  |
+| <a id="api-t-dbgC64-watch"></a>`watch(address, length)` | stop after a byte there is written with another value; gives its id |  |
+| <a id="api-t-dbgC64-stopOnAccess"></a>`stopOnAccess(address, length, "write", "read" or "access")` | stop before the instruction that writes (reads) there; gives its id |  |
+| <a id="api-t-dbgC64-stopOnWritten"></a>`stopOnWritten` | true: stop where the code jumps into code it wrote itself (set too) |  |
+| <a id="api-t-dbgC64-remove"></a>`remove(id or address)` | a breakpoint, a watch or a stop taken away |  |
+| <a id="api-t-dbgC64-clear"></a>`clear()` | all of them taken away |  |
+| <a id="api-t-dbgC64-breakpoints"></a>`breakpoints` | its breakpoints: { id, address, file, line, once, hits, conditional, when, every } | [a list](#api-t-list) |
+| <a id="api-t-dbgC64-watches"></a>`watches` | its watches: { id, address, length, hits } | [a list](#api-t-list) |
+| <a id="api-t-dbgC64-stops"></a>`stops` | its stops on access: { id, address, length, on, hits } | [a list](#api-t-list) |
+| <a id="api-t-dbgC64-peek"></a>`peek(address)` | a byte of the memory it runs in |  |
+| <a id="api-t-dbgC64-get"></a>`get(address, length)` | bytes of it | [bytes](#api-t-bytes) |
+| <a id="api-t-dbgC64-poke"></a>`poke(address, value or bytes)` | set them |  |
+| <a id="api-t-dbgC64-stack"></a>`stack()` | the stack from its top down to the stack pointer: { addr, value } | [a list](#api-t-list) |
+| <a id="api-t-dbgC64-calls"></a>`calls()` | the calls it is in, the outermost first: { from, to, returnsTo, line, name } | [a list](#api-t-list) |
+| <a id="api-t-dbgC64-code"></a>`code(address, count)` | instructions disassembled, a line each (at the PC when no address is given) | [a list](#api-t-list) of [texts](#api-t-text) |
+| <a id="api-t-dbgC64-history"></a>`history(count)` | the addresses of the last instructions run | [a list](#api-t-list) |
+| <a id="api-t-dbgC64-trace"></a>`trace(count)` | the last instructions run with the registers they ran with: { n, pc, bytes, text, a, x, y, sp, p, interrupt } | a list of [instruction that ran](#api-t-dbgTrace) |
+| <a id="api-t-dbgC64-profile"></a>`profile()` | where the time went: { total, own, kernal, basic, other, routines, lines, spots } | [where a run's time went](#api-t-dbgProfile) |
+| <a id="api-t-dbgC64-resetProfile"></a>`resetProfile()` | count the time anew from here |  |
+| <a id="api-t-dbgC64-coverage"></a>`coverage()` | what ran, as ranges: [{ start, end }] | [a list](#api-t-list) of [stretches of memory](#api-t-file) |
+| <a id="api-t-dbgC64-ran"></a>`ran(address)` | whether the instruction there ran |  |
+| <a id="api-t-dbgC64-written"></a>`written()` | what the code wrote, as ranges: [{ start, end }] | [a list](#api-t-list) of [stretches of memory](#api-t-file) |
+| <a id="api-t-dbgC64-seconds"></a>`seconds` | the C64's time since it was switched on, in seconds |  |
+| <a id="api-t-dbgC64-raster"></a>`raster` | where the beam is: { line, cycle, compare, irq } |  |
+| <a id="api-t-dbgC64-port"></a>`port` | the processor port ($01) |  |
+| <a id="api-t-dbgC64-io"></a>`io` | the chips with no read's side effect: { vic, sid, colour, cia1, cia2 } (peek gives 0 for a register) |  |
+| <a id="api-t-dbgC64-ram"></a>`ram` | the C64's RAM itself, under the ROMs and the I/O | [bytes](#api-t-bytes) |
+| <a id="api-t-dbgC64-typed"></a>`typed` | what was typed at READY to start the program ("RUN", "SYS 2064"), or null | [text](#api-t-text) |
+| <a id="api-t-dbgC64-loadFailed"></a>`loadFailed` | true: the program's own LOAD did not find its file |  |
+| <a id="api-t-dbgC64-place"></a>`place` | where the PC is: { kind: "listing", "copy", "live" or "rom", address, at } |  |
+| <a id="api-t-dbgC64-canFreeze"></a>`canFreeze` | true: the cartridge has a freeze button |  |
+| <a id="api-t-dbgC64-frozen"></a>`frozen` | true: the freeze button was pressed |  |
+| <a id="api-t-dbgC64-disk"></a>`disk` | true: a disk is in the drive |  |
+| <a id="api-t-dbgC64-tape"></a>`tape` | the datasette: { pos, length, motor }, or null with no tape |  |
+| <a id="api-t-dbgC64-runFrames"></a>`runFrames(n)` | on for n frames of the picture (a breakpoint stops it sooner) | [why a session stopped](#api-t-dbgStop) |
+| <a id="api-t-dbgC64-runSeconds"></a>`runSeconds(s)` | on for s seconds of the C64's time | [why a session stopped](#api-t-dbgStop) |
+| <a id="api-t-dbgC64-runToRaster"></a>`runToRaster(line)` | on until the beam is at the start of the raster line | [why a session stopped](#api-t-dbgStop) |
+| <a id="api-t-dbgC64-memory"></a>`memory()` | the 64 KB as the CPU sees them now, a copy | [bytes](#api-t-bytes) |
+| <a id="api-t-dbgC64-rasterTime"></a>`rasterTime()` | the interrupts' routines on the raster: { frames, routines, busy, warnings } |  |
+| <a id="api-t-dbgC64-findings"></a>`findings()` | what ran that the listing does not have as code | [a list](#api-t-list) |
+| <a id="api-t-dbgC64-screen"></a>`screen()` | the text screen's 25 lines | [a list](#api-t-list) of [texts](#api-t-text) |
+| <a id="api-t-dbgC64-picture"></a>`picture()` | the VIC's picture: { width, height, pixels }, a C64 colour a pixel |  |
+| <a id="api-t-dbgC64-sprites"></a>`sprites()` | the sprites as the VIC drew them in the last frame | [a list](#api-t-list) |
+| <a id="api-t-dbgC64-vicLines"></a>`vicLines()` | what the VIC had on each raster line of the last frame | [a list](#api-t-list) |
+| <a id="api-t-dbgC64-vicWrites"></a>`vicWrites()` | the writes to the VIC in the last frame, each with its line and cycle | [a list](#api-t-list) |
+| <a id="api-t-dbgC64-type"></a>`type(text)` | into the keyboard buffer (10 characters at most) |  |
+| <a id="api-t-dbgC64-keys"></a>`keys(["a", "space"])` | the keys held down from now on (none: let go) |  |
+| <a id="api-t-dbgC64-press"></a>`press(keys, frames)` | the keys held for so many frames (5), then let go; gives why it stopped | [why a session stopped](#api-t-dbgStop) |
+| <a id="api-t-dbgC64-joystick"></a>`joystick(port, "up fire")` | what the joystick in port 1 or 2 does from now on (nothing: let go) |  |
+| <a id="api-t-dbgC64-insertDisk"></a>`insertDisk(bytes or null)` | another disk in the drive |  |
+| <a id="api-t-dbgC64-insertTape"></a>`insertTape(bytes or null, at)` | another tape in the datasette |  |
+| <a id="api-t-dbgC64-loads"></a>`loads()` | the loads and saves the KERNAL was asked for so far | [a list](#api-t-list) |
+| <a id="api-t-dbgC64-freeze"></a>`freeze()` | press the cartridge's freeze button |  |
+
+### <a id="api-t-dbgLive"></a>The app's debugger as it stands
+
+From `debug.live`.
+
+| Member | What it is | Gives |
+|---|---|---|
+| <a id="api-t-dbgLive-on"></a>`on` | true: the app's debugger was debugging when the script started |  |
+| <a id="api-t-dbgLive-running"></a>`running` | true: its run was going on (what is read is as of that moment) |  |
+| <a id="api-t-dbgLive-project"></a>`project` | whose it is: "reassembler" or "assembler" | [text](#api-t-text) |
+| <a id="api-t-dbgLive-machine"></a>`machine` | what it runs in: "memory" or "c64" | [text](#api-t-text) |
+| <a id="api-t-dbgLive-pc"></a>`pc` | the program counter |  |
+| <a id="api-t-dbgLive-a"></a>`a` | A |  |
+| <a id="api-t-dbgLive-x"></a>`x` | X |  |
+| <a id="api-t-dbgLive-y"></a>`y` | Y |  |
+| <a id="api-t-dbgLive-sp"></a>`sp` | the stack pointer |  |
+| <a id="api-t-dbgLive-p"></a>`p` | the status register |  |
+| <a id="api-t-dbgLive-flags"></a>`flags` | the flags: { n, v, b, d, i, z, c } |  |
+| <a id="api-t-dbgLive-cycles"></a>`cycles` | the cycles it has run |  |
+| <a id="api-t-dbgLive-instructions"></a>`instructions` | the instructions it has run |  |
+| <a id="api-t-dbgLive-seconds"></a>`seconds` | the C64's time in seconds (null in memory only) |  |
+| <a id="api-t-dbgLive-ended"></a>`ended` | how the run ended, or null while it goes on | [text](#api-t-text) |
+| <a id="api-t-dbgLive-where"></a>`where` | the PC in words | [text](#api-t-text) |
+| <a id="api-t-dbgLive-place"></a>`place` | where the PC is: { kind: "listing", "copy", "live" or "rom", address, at } |  |
+| <a id="api-t-dbgLive-line"></a>`line` | the line of the source at the PC: { file, line } (the Assembler), or null |  |
+| <a id="api-t-dbgLive-next"></a>`next` | the instruction at the PC | [text](#api-t-text) |
+| <a id="api-t-dbgLive-raster"></a>`raster` | the whole C64: where the beam is, { line, cycle, compare, irq } |  |
+| <a id="api-t-dbgLive-port"></a>`port` | the whole C64: the processor port ($01) |  |
+| <a id="api-t-dbgLive-io"></a>`io` | the whole C64: the chips, { vic, sid, colour, cia1, cia2 } |  |
+| <a id="api-t-dbgLive-mem"></a>`mem` | the machine's memory as the CPU sees it, a copy | [bytes](#api-t-bytes) |
+| <a id="api-t-dbgLive-peek"></a>`peek(address)` | a byte of it |  |
+| <a id="api-t-dbgLive-get"></a>`get(address, length)` | bytes of it | [bytes](#api-t-bytes) |
+| <a id="api-t-dbgLive-word"></a>`word(address)` | two bytes of it as an address |  |
+| <a id="api-t-dbgLive-stack"></a>`stack()` | the stack from its top down to the stack pointer | [a list](#api-t-list) |
+| <a id="api-t-dbgLive-calls"></a>`calls()` | the calls it is in, the outermost first | [a list](#api-t-list) |
+| <a id="api-t-dbgLive-code"></a>`code(address, count)` | the memory disassembled, a line each | [a list](#api-t-list) of [texts](#api-t-text) |
+| <a id="api-t-dbgLive-trace"></a>`trace(count)` | the last instructions that ran, with their registers | a list of [instruction that ran](#api-t-dbgTrace) |
+| <a id="api-t-dbgLive-profile"></a>`profile()` | where the time went, or null | [where a run's time went](#api-t-dbgProfile) |
+| <a id="api-t-dbgLive-rasterTime"></a>`rasterTime()` | the whole C64: the interrupts' routines on the raster, or null |  |
+| <a id="api-t-dbgLive-findings"></a>`findings()` | the re-assembler: what ran that the listing does not have as code | [a list](#api-t-list) |
+| <a id="api-t-dbgLive-coverage"></a>`coverage()` | what ran, as ranges | [a list](#api-t-list) of [stretches of memory](#api-t-file) |
+| <a id="api-t-dbgLive-ran"></a>`ran(address)` | whether the instruction there ran |  |
+| <a id="api-t-dbgLive-screen"></a>`screen()` | the whole C64's text screen, its 25 lines (null in memory only) | [a list](#api-t-list) of [texts](#api-t-text) |
+| <a id="api-t-dbgLive-loads"></a>`loads()` | the loads and saves the KERNAL was asked for | [a list](#api-t-list) |
+| <a id="api-t-dbgLive-tape"></a>`tape` | the datasette: { pos, length, motor }, or null |  |
+| <a id="api-t-dbgLive-typed"></a>`typed` | what was typed to start the program, or null | [text](#api-t-text) |
+| <a id="api-t-dbgLive-has"></a>`has` | what the C64 was given: "disk", "tape", "cartridge" … | [a list](#api-t-list) of [texts](#api-t-text) |
+| <a id="api-t-dbgLive-hits"></a>`hits` | how many times each breakpoint was reached: { address, hits } | [a list](#api-t-list) |
+| <a id="api-t-dbgLive-canFreeze"></a>`canFreeze` | true: the cartridge has a freeze button |  |
+| <a id="api-t-dbgLive-frozen"></a>`frozen` | true: it was pressed |  |
+| <a id="api-t-dbgLive-step"></a>`step(n)` | the debugger steps one instruction (or n), when the run has ended well |  |
+| <a id="api-t-dbgLive-over"></a>`over()` | steps over a call |  |
+| <a id="api-t-dbgLive-out"></a>`out()` | runs out of the routine |  |
+| <a id="api-t-dbgLive-loop"></a>`loop()` | runs the loop it is in to its end |  |
+| <a id="api-t-dbgLive-continue"></a>`continue()` | runs on (to a breakpoint) |  |
+| <a id="api-t-dbgLive-pause"></a>`pause()` | stops a run that goes on |  |
+| <a id="api-t-dbgLive-stop"></a>`stop()` | ends debugging |  |
+| <a id="api-t-dbgLive-runTo"></a>`runTo(address) or runTo(file, line)` | runs until the PC is there |  |
+| <a id="api-t-dbgLive-runToRaster"></a>`runToRaster(line)` | the whole C64 runs until the beam is at the raster line |  |
+| <a id="api-t-dbgLive-set"></a>`set("a", value)` | a register set (pc, a, x, y, sp, p) |  |
+| <a id="api-t-dbgLive-poke"></a>`poke(address, value or bytes)` | the machine's memory set |  |
+| <a id="api-t-dbgLive-freeze"></a>`freeze()` | the cartridge's freeze button pressed |  |
+| <a id="api-t-dbgLive-resetProfile"></a>`resetProfile()` | the time counted anew |  |
+| <a id="api-t-dbgLive-commands"></a>`commands` | what the script has asked it to do so far, in words | [a list](#api-t-list) of [texts](#api-t-text) |
 
 ## <a id="api-g-assembler"></a>assembler
 
@@ -1593,6 +1809,9 @@ Written in Kick Assembler (a 64tass project gets them in 64tass). The decryption
 | List the cartridge | `cart_list` | The project's cartridge: its header, its chips, how it starts and what each bank has; a copy of the image saved when wanted. | `maxBanks`, `saveAs` |
 | Check the Assembler project | `asm_check` | An Assembler project's files, the program its sources make, its problems and names, the cycles of the lines selected, an export of it; in another project: a routine assembled and called. | `listNames`, `exportAs`, `sizeComment`, `routineAt` |
 | Step through code | `debug_trace` | Code started in the script's memory and stepped with the debugger: run to a breakpoint, then each instruction with the registers after it, a watched byte, the calls it is in. | `startAt`, `breakAt`, `steps`, `stepOver`, `watchAt`, `openDebug` |
+| Profile code | `debug_profile` | Code run in the script's memory with the debugger and where its time went: the routines, the lines and the hottest instructions, what ran, the last instructions with their registers. | `startAt`, `most`, `breakAt`, `breakWhen`, `stopOnWrite`, `top`, `showCoverage`, `showTrace` |
+| Debug in a whole C64 | `debug_c64` | The program started in a whole C64 of the script's own, as Debug starts it: run to a breakpoint, a raster line or for some frames, then the screen, the interrupts' raster time and the chips. | `startAt`, `breakAt`, `breakWhen`, `rasterLine`, `frames`, `typeText`, `joystick`, `useBreakpoints`, `showScreen`, `showRaster`, `showChips` |
+| Ask the debugger | `debug_live` | The app's own debugger read as it stands (where it is, the registers, the calls, the last instructions, the breakpoints' hits) and told what to do next: step, run to an address, continue; or started. | `showTrace`, `showCalls`, `memoryAt`, `showScreen`, `thenDo`, `times`, `runTo`, `startIt` |
 | Show a screen | `screen_show` | A screen of the program's (1000 screen codes, their colours, its own character set) shown on the C64 screen as the C64 shows it. | `screenAt`, `colorsAt`, `charsetAt`, `lowerCase`, `textColor`, `border`, `background` |
 | Hex dump on the screen | `screen_hexdump` | Memory as a hex dump on the C64 screen: addresses, bytes and their text, as many bytes a row as the screen is wide (extended mode gives more). | `start`, `screenCodes` |
 
@@ -1604,8 +1823,8 @@ Written in Kick Assembler (a 64tass project gets them in 64tass). The decryption
 | An assembler script's run in the whole C64 | 600,000,000 cycles (ten minutes of C64 time) |
 | One `cpu.call` (`cpu.limit`) | 50,000,000 instructions |
 | All the 6510 code a JavaScript run calls (`cpu.call`, `debug`) | 400,000,000 instructions |
-| One run of a Sindri machine (`machine.run()`) | 20,000,000 cycles unless it says more |
-| All a run does in Sindri together | 1,200,000,000 cycles (twenty minutes of C64 time) |
+| One run of a Sindri machine (`machine.run()`) or of a debugger session in a whole C64 (`debug.c64`) | 20,000,000 cycles unless it says more |
+| All a run does in Sindri and in `debug.c64` together | 1,200,000,000 cycles (twenty minutes of C64 time) |
 | Files a run makes with `save` (and images saved) | 64 |
 | Scripts calling scripts (`scripts.call`) | 8 deep |
 | Scripts a run asks for (`scripts.add`, `edit`, `run`) | 16 |
@@ -1615,7 +1834,8 @@ Written in Kick Assembler (a 64tass project gets them in 64tass). The decryption
 | Frames of `sid.run` | 30,000 at most, 500 when it does not say |
 | Items a run adds to the library (`library.add`) | 32 |
 | Files a run writes in an Assembler project (`assembler.write`) | 200 new files, 4 MB each |
-| Breakpoints and watches of a debugger session | 256 |
+| Breakpoints, watches and stops on access of a debugger session | 256 |
+| Commands a run gives the app's debugger (`debug.live`) | 64, each waiting 30 seconds at most for the run before it to stop |
 | Fields of a struct, and its size | 64 fields, 4,096 bytes a record |
 | A script's file in the library | 2 MB |
 | Keys a script can have | Alt+1 to Alt+9 |

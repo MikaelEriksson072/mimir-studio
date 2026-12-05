@@ -26,7 +26,7 @@ A script is written in one of two languages:
 | **Written in** | Kick Assembler or 64tass, the project's assembler | JavaScript |
 | **Runs** | as 6510 code in Mimir's 6510 (Sindri's), or in a whole emulated C64 | as JavaScript, calling the program's 6510 code with `cpu.call` |
 | **Good for** | a loop cut out of the program, the program's own routines, code that needs the real machine | loops over memory, texts, lists, files and disk images, everything Mimir's tools do |
-| **Debugger** | Debug (F8): an instruction at a time, registers, stack, breakpoints | `print`, and the `debug` API that steps 6510 code from the script |
+| **Debugger** | Debug (F8): an instruction at a time, registers, stack, breakpoints | `print`, and the `debug` API: it steps 6510 code from the script (in memory, or in a whole C64), and reads and steers the app's own debuggers |
 | **Says what bytes are** | `.mark`, `.name`, `.note`, `.junk` | `mark`, `name`, `note`, `junk` and the whole `blocks` API |
 | **Reaches** | the program's memory and routines | the program and everything else: disks, tapes, cartridges, music, the library, the loader, Sindri, Brokkr, the export, the build, the Assembler, other scripts |
 
@@ -450,7 +450,7 @@ Each is in the [API reference](scripting-api.md) with all its members; the edito
 | [`loader`](scripting-api.md#api-g-loader) | the loader of the mounted disk or tape, as its loader tab shows it: its groups and files, unpacked; a file loaded into `mem` |
 | [`sindri`](scripting-api.md#api-g-sindri) | Sindri: the unpacker on a file, a whole C64 to run, type into and read the screen of, the disassembler, BASIC lines |
 | [`brokkr`](scripting-api.md#api-g-brokkr) | Brokkr: a program packed to a file that unpacks itself, streams crunched and decrunched |
-| [`debug`](scripting-api.md#api-g-debug) | a debugger over the script's memory: step, over, out, breakpoints with conditions, watches, the stack and the calls; the Assembler's own debugger asked |
+| [`debug`](scripting-api.md#api-g-debug) | a debugger over the script's memory (`debug.start`) or in a whole C64 of the script's own (`debug.c64`): step, over, out, loop, breakpoints with conditions, watches, stops on access, the stack and the calls, the trace, the profile, what ran, the raster, the screen, keys and joystick; the app's own debugger (the re-assembler's, the Assembler's) read as it stands and told what to do (`debug.live`), its breakpoints, stops and watches set, its Debug started |
 | [`assembler`](scripting-api.md#api-g-assembler) | the Assembler project's files read and changed, its program checked (names, lines, cycles, exports, releases), a source of the script's own assembled |
 | [`build`](scripting-api.md#api-g-build) | the last build, and a verify, a Build & Run or a start of a PRG of the script's own asked for |
 | [`exporter`](scripting-api.md#api-g-exporter) | the export's files read and changed, and the export asked for |
@@ -472,7 +472,7 @@ when the run **has ended well** (to its end, or at its *Stop at*), never when it
 |---|---|
 | `mark`, `name`, `note`, `junk`, `blocks.mark` and the rest of `blocks` | in the same step to undo as the bytes the run changed |
 | `assembler.write`, `insert`, `replaceLines`, `remove`, `rename`, `setMain`, `setLang`, `patch`, `build()`, `run()`, `show()` | the Assembler takes the changes, each file a step to undo, then builds, runs or shows a line when asked |
-| `debug.setBreakpoints(…)`, `addBreakpoint`, `debug.open()` | the Assembler's own debugger gets the breakpoints, and starts |
+| `debug.setBreakpoints(…)`, `addBreakpoint`, `setCondition`, `addAccessStop`, `addWatch`, `setStopWritten`, `debug.open()`, and `debug.live`'s `step()`, `over()`, `continue()`, `runTo()` … | the project's own debugger (the re-assembler's, or the Assembler's in an Assembler project) gets the breakpoints, the stops and the watches as one step to undo, starts, and then does what it was told, in order |
 | `exporter.write()` | the export is verified and written, with the script's files laid over it |
 | `build.verify()`, `build.run()`, `build.start(prg)` | after the export, in order; one that fails ends the rest |
 | `library.add(…)` | after the builds (bytes the library has already are skipped) |
@@ -750,6 +750,77 @@ const s = debug.start("decrypt");
 for (let i = 0; i < 5; i++) { s.step(); print(s.where + "   A=" + hex(s.a, 2) + " X=" + hex(s.x, 2)); }
 s.run();
 print("it ended with " + s.ended + " after " + s.instructions + " instructions");
+```
+
+### Where a routine's time goes
+
+A session counts the cycles of every instruction it runs: `profile()` sums them by routine, by line of the source and
+by instruction, `coverage()` says what ran, `written()` what the code wrote, and `trace()` gives the last instructions
+with the registers they ran with. A breakpoint's condition is a function of the session, or a text as the debugger's
+own conditions are written.
+
+```js
+const s = debug.start("decrypt");
+s.breakAt("decrypt", { when: "x == 0", every: 2 });   // every second time X is 0 there
+s.run(100000);
+const p = s.profile();
+for (const r of p.routines.slice(0, 5)) print(hex(r.address) + " " + (r.name || "") + ": " + r.cycles + " cycles, " + (r.share * 100).toFixed(1) + "%");
+for (const h of p.spots.slice(0, 5)) print(s.code(h.address)[0] + "   " + h.cycles + " cycles, " + h.runs + " runs");
+print("ran: " + s.coverage().map(r => hex(r.start) + "-" + hex(r.end - 1)).join(", "));
+```
+
+### Debug in a whole C64
+
+`debug.c64()` starts the program in a whole C64 that is the script's own, as the debugger's Debug starts it (RUN or SYS
+typed at READY, a snapshot gone on from, a cartridge from the C64's reset), with the mounted disk and tape. It has
+what a session in memory has, and the C64's own: the raster, the interrupts' raster time, the text screen and the
+VIC's picture, keys and the joystick, the chips' registers. Nothing of the program or of the script's memory changes.
+It needs VICE's ROMs (Settings → Toolchain).
+
+```js norun
+const c = debug.c64();                          // the program from its start
+c.breakAt("irq", { when: "raster >= 100", once: true });
+print(c.run().where + ", raster line " + c.raster.line + " cycle " + c.raster.cycle);
+c.joystick(2, "fire");                          // held from now on
+c.runFrames(100);
+c.joystick(2);
+for (const line of c.screen()) if (line) print(line);
+const t = c.rasterTime();
+for (const r of t.routines) print(hex(r.addr) + " " + r.kind + " on line " + r.lines.join(", ") + ": " + (r.cycles ? r.cycles[1] : "?") + " cycles at most");
+print("border " + (c.io.vic[0x20] & 15) + ", CIA1 timer A " + hex(c.io.cia1.timerA));
+c.stopOnAccess(0xd020, 1, "write");             // who writes the border colour?
+const w = c.run();
+if (w.why === "access") print("written by " + c.code()[0]);
+```
+
+### Read the app's debugger, and tell it what to do
+
+`debug.live` is the project's own debugger (the re-assembler's Debug, or the Assembler's) as it stood when the script
+started: `debug.live.on` says whether it was debugging. What a script tells it (`step()`, `over()`, `out()`,
+`loop()`, `continue()`, `pause()`, `runTo()`, `runToRaster()`, `set()`, `poke()`, `stop()`) is done in the window
+when the run has ended well, in order, each when the one before it has stopped.
+
+```js norun
+const l = debug.live;
+if (!l.on) { debug.open({ go: true }); print("Debug is started when the run has ended"); }
+else {
+  print("at " + l.where + ", next " + l.next + ", A " + hex(l.a, 2) + " X " + hex(l.x, 2) + " Y " + hex(l.y, 2));
+  for (const t of l.trace(5)) print(hex(t.pc) + "  " + t.text);
+  for (const c of l.calls()) print("in a call from " + (c.from != null ? hex(c.from) : "an interrupt"));
+  if (l.raster) print("raster line " + l.raster.line + ", screen: " + l.screen()[0]);
+  l.over(); l.over(); l.runTo("done");          // asked: done when the run has ended
+}
+```
+
+### Set the re-assembler's breakpoints, stops and watches
+
+```js norun
+debug.clearBreakpoints();
+debug.addBreakpoint("decrypt", { when: "a == $20", every: 3 });   // a condition, as the debugger writes them
+debug.addAccessStop(0xd020, 0xd021, "write");   // Debug stops before a write of the border colour
+debug.addWatch("counter");
+debug.setStopWritten(true);                     // and where the run jumps into code the program wrote
+debug.open({ go: true, machine: "c64", to: "main" });   // the whole C64, run to main
 ```
 
 ### Unpack with Sindri, pack with Brokkr

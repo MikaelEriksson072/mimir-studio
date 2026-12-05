@@ -58,8 +58,11 @@
  *                            (check(): problems, names, lines and addresses, cycles, export, release), a source of the
  *                            script's own assembled (assemble(text)), patch(), names and refs, blockText, build() and run()
  *   debug                    a debugger (script-debug.ts): debug.start(address or a check) gives a session that steps code in
- *                            the script's memory (step, over, out, run, runTo, breakAt, watch, registers, stack, code);
- *                            in an Assembler project debug.breakpoints, setBreakpoints and open() are the Assembler's own
+ *                            the script's memory (step, over, out, loop, run, runTo, breakAt, watch, stopOnAccess, trace,
+ *                            profile, coverage); debug.c64() one in a whole C64 of the script's own (script-debug-c64.ts:
+ *                            raster, picture, keys, disk and tape); debug.live the app's debugger as it stands, and what
+ *                            it is asked to do (script-debug-live.ts); debug.breakpoints, setBreakpoints, addAccessStop,
+ *                            addWatch and open() are the app's own debugger's, the re-assembler's or the Assembler's
  *   save(name, bytes, load)  a file the run made, listed under Last run (To the project…, Save…); load: where it
  *                            loads, left out for a file without a load address
  *   disk                     the mounted disk, or null: { name, id, tracks, files: [{ name, type, blocks, track,
@@ -78,6 +81,8 @@
  * ===================================================================== */
 import { Cpu, type Bus, type Roms } from '@mimir/sindri';
 import { SINDRI_BUDGET, sindriApi, sindriMachine } from './script-sindri';
+import { debugC64Machine } from './script-debug-c64';
+import { isT64 } from '@mimir/sindri';
 import { brokkrApi } from './script-brokkr';
 import { loaderApi, type ScriptLoaderData } from './script-loader';
 import { exportApi, type ScriptExportData, type ScriptExportRequest } from './script-export';
@@ -127,7 +132,8 @@ export interface JsExtras { disk?: Uint8Array | null;
   cartridges?: ScriptCartridgesData | null;
   /** the Assembler project, for `assembler` (null: the project is not one, or the run is not given it) */
   assembler?: ScriptAssemblerData | null;
-  /** the Assembler's debugger (its breakpoints), for `debug` (null: the project is not an Assembler project) */
+  /** the app's debugger, the re-assembler's or the Assembler's (its breakpoints, how it stands, the program for
+   *  debug.c64), for `debug` (null: the run is not given it) */
   debug?: ScriptDebugData | null;
   /** the size of the script's C64 screen (40×25 when not said) */
   screen?: Partial<ScreenSize> | null }
@@ -282,7 +288,9 @@ export function runJs(env: ScriptEnv, script: Pick<UserScript, 'source' | 'pads'
   let error: ScriptRun['error'];
   try {
     const files = env.files.map(f => ({ start: f.load, end: Math.min(0x10000, f.load + f.bytes.length) })).filter(f => f.end > f.start);
-    const sindri = sindriApi({ mem, addr, files, roms: extras.roms ?? null, disk: extras.disk ?? null, budget: { left: SINDRI_BUDGET } });
+    // (the cycles a run may run in a C64: Sindri's machines and the debugger's sessions together)
+    const c64Budget = { left: SINDRI_BUDGET };
+    const sindri = sindriApi({ mem, addr, files, roms: extras.roms ?? null, disk: extras.disk ?? null, budget: c64Budget });
     const brokkr = brokkrApi({ mem, addr, files });
     const { loader, loaders } = loaderApi(extras.loaders ?? [], { mem, addr });
     const exporter = exportApi(extras.export ?? null, r => { exports = r; });
@@ -326,9 +334,16 @@ export function runJs(env: ScriptEnv, script: Pick<UserScript, 'source' | 'pads'
       limit: () => Math.max(1, Math.min(Number(cpu.limit) || JS_CALL_LIMIT, JS_RUN_LIMIT - instructions)),
       regs: r => { regs = r; },
       checkOf: scriptCheckOf, project: () => (assembler as unknown as Record<symbol, () => ReturnType<typeof scriptCheckOf>>)[ASSEMBLER_PROJECT_CHECK](),
+      names: () => names,
+      // a whole C64 of the script's own (debug.c64): the ROMs, the mounted disk and tape, the program as the app has it
+      c64: {
+        roms: extras.roms ?? null, disk: extras.disk ?? null,
+        tape: extras.tapes && !isT64(extras.tapes.bytes) ? { tap: extras.tapes.bytes, at: 0 } : null,
+        program: extras.debug?.program ?? null, files: env.files, budget: c64Budget,
+      },
     }, r => { debugAsked = r; });
     const cartridges = cartridgesApi(extras.cartridges ?? null, { addr, save: saveImage }, r => { cartAsked = r; });
-    const screen = screenApi(scr, { mem, addr, show, machine: sindriMachine });
+    const screen = screenApi(scr, { mem, addr, show, machine: v => sindriMachine(v) ?? debugC64Machine(v) });
     given = { mem, addr, pad, cpu, print, hex, word, setWord, ...api, files, disk, sindri, brokkr, loader, loaders, exporter, build, sid, library, blocks, snapshot, scripts, disks, tapes, cartridges, assembler, debug, save, screen };
     // the code in a block of its own: a name it declares (const screen = …) is its own, in place of the one it is given,
     // as it was before the name was given (the block's brace is on the first line: the lines keep their numbers)

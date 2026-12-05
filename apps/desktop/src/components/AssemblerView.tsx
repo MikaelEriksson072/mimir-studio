@@ -10,7 +10,7 @@
  * (AssemblerHome) makes a new Assembler project, or makes one of a folder of sources. */
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
-import { AsmC64, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, asmRoutineAt, asmTestLines, asmLoopAt, asmLoopLeft,runAsmTests, asmZeroPage, type ZpMap, asmLint, type AsmLint, ASM_TEMPLATES, asmTemplateText, type AsmTemplateId, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, C64Pace, C64_TURBO, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type RasterBeam, type VicLineUse, type VicWriteMark, type VicSpriteShow, type Roms, type VicScreen } from '@mimir/core';
+import { AsmC64, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, asmRoutineAt, asmTestLines, asmLoopAt, asmLoopLeft, debugLiveData, profileRows, RunTrace, type ScriptDebugLive, runAsmTests, asmZeroPage, type ZpMap, asmLint, type AsmLint, ASM_TEMPLATES, asmTemplateText, type AsmTemplateId, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, C64Pace, C64_TURBO, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type RasterBeam, type VicLineUse, type VicWriteMark, type VicSpriteShow, type Roms, type VicScreen } from '@mimir/core';
 import type { ScriptAssemblerData, ScriptAssemblerRequest, ScriptDebugRequest } from '@mimir/core';
 import { ASM_SOURCE, ASM_TEXT, asmAddrOf, asmDiskImage, asmImportInMain, asmArgLibdirs, asmDropPath, asmCallSite, asmEndText, asmLineAt, asmMacroAt, asmMacroAddrs, asmMachine, checkAsm, dataFiles, endedWell, h4, LANG_TITLE, mainFile, splitArgs, splitLabel, type Addr, type AsmCheck, type ScriptLang, type ScriptMachine } from '@mimir/core';
 import type { AsmChangeRequest, AsmEntry, AsmFolder, AsmStartInfo, BuildResult, GitVersion } from '../../shared/ipc';
@@ -20,6 +20,7 @@ import { Icon } from '../lib/icons';
 import { LINT_SOURCE } from '../lib/assembler';
 import { cx, errorText, fmtBytes } from '../lib/util';
 import { asmMachineOf, NO_TABS, useAssembler, type AsmMachineKind, type AsmSplit, type AsmTabs } from '../store/assembler';
+import { runDebugCommands } from '../lib/scriptdebug';
 import { useAsmLink, type AsmBuilt, type AsmDropped, type AsmInsert, type AsmSidChoice } from '../store/asmlink';
 import { runScreenSize, useScripts } from '../store/scripts';
 import { useUi } from '../store/ui';
@@ -382,7 +383,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   const flushRef = useRef(writeAll); flushRef.current = writeAll;
   useEffect(() => { useAsmLink.getState().set({ flush: () => flushRef.current(), buildPrg: () => buildRef.current() }); }, []);
   const buildRef = useRef<() => Promise<AsmBuilt | null>>(() => Promise.resolve(null));
-  const thenRef = useRef<{ run: () => Promise<unknown>; build: () => Promise<unknown>; debug: (go: boolean) => Promise<unknown> }>({ run: () => Promise.resolve(), build: () => Promise.resolve(), debug: () => Promise.resolve() });
+  const thenRef = useRef<{ run: () => Promise<unknown>; build: () => Promise<unknown>; debug: (go: boolean, until?: Addr | null) => Promise<unknown> }>({ run: () => Promise.resolve(), build: () => Promise.resolve(), debug: () => Promise.resolve() });
   const schedule = (path: string) => {
     clearTimeout(timers.current[path]);
     timers.current[path] = setTimeout(() => void write(path), WRITE_MS);
@@ -1182,7 +1183,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     } finally { building.current = false; }
   };
   buildRef.current = () => doBuild(true);
-  thenRef.current = { run: () => run(), build: () => doBuild(false), debug: go => startDebugRef.current(go) };
+  thenRef.current = { run: () => run(), build: () => doBuild(false), debug: (go, until) => startDebugRef.current(go, until) };
   /** the build in Retro Debugger or C64 Debugger (Settings → Toolchain), as Build & Run's Shift+F5 (spec 13.2b): with
    *  the sources (their lines and the bytes each made), the labels and the breakpoints */
   const runInDebugger = async () => {
@@ -1438,8 +1439,8 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     ui.set({ outTab: 'run', outFolded: false });
     toast(text, ok ? 'ok' : 'warn');
   };
-  const startDebugRef = useRef<(go: boolean) => Promise<unknown>>(() => Promise.resolve());
-  const startDebug = async (andGo = false) => {
+  const startDebugRef = useRef<(go: boolean, until?: Addr | null) => Promise<unknown>>(() => Promise.resolve());
+  const startDebug = async (andGo = false, until: Addr | null = null) => {
     if (dbgRef.current || building.current || starting.current) return;
     if (!check) { toast('There is no main file to debug: + makes a source', 'warn'); return; }
     if (!check.ok) { const p = check.problems[0]; toast(`The program does not assemble in Mimir${p ? `: ${p.file}${p.line ? ` line ${p.line}` : ''}: ${p.msg}` : ''}`, 'warn'); if (p?.file && p.line) openFile(p.file, { line: p.line }); return; }
@@ -1468,11 +1469,15 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       // (where the time goes: counted at each address, the Profile tab's)
       m.profile = new Profile();
     }
+    // (the trace of the last instructions and what ran: a script reads them, debug.live)
+    m.cover ??= new Uint16Array(c.asm.written.length);
+    m.trace ??= new RunTrace();
     const d: Debugging = { m, c, prev: null };
     setDbg(d); dbgRef.current = d;
     setHeatHidden(false);
     stopped(d);
-    if (andGo) go(null, false, m instanceof AsmC64);
+    if (until != null && m.cpu.pc !== until) go(x => x.cpu.pc === until);
+    else if (andGo) go(null, false, m instanceof AsmC64);
   };
   /** on until `stop` holds, a breakpoint's line is next, or the run ends; in parts, so the window keeps drawing (the
    *  whole C64 with `live`: in the C64's time at the CPU speed picked in its screen's head, slower than it, its own or
@@ -1549,7 +1554,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     go(d.m.untilLine(line), false, false);
   };
   /** Continue: on to a breakpoint (the whole C64: in its own time, the screen live); not debugging, Debug and on */
-  startDebugRef.current = go => startDebug(go);
+  startDebugRef.current = (go, until) => startDebug(go, until);
   const contDbg = () => { const d = dbgRef.current; if (!d) void startDebug(true); else go(null, false, d.m instanceof AsmC64); };
   /** stop debugging where it is (`quiet`: leaving; the whole C64's run is kept as the last run, with its screen) */
   const stopDbg = (quiet = false) => {
@@ -1649,9 +1654,52 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   useEffect(() => { useAsmLink.getState().set({ scriptData: () => scriptDataRef.current() }); return () => useAsmLink.getState().set({ scriptData: () => null }); }, []);
   /** the files a script wrote and removed, the main file and the assembler it set, the line it asked to see, then its
    *  build or run */
-  /** what a script asked of the debugger: the breakpoints as they are to be (every file's), then Debug started */
+  /** the debugger as a JavaScript script is given it (debug.live): the machine as it stands, the line it is on */
+  const debugLive = (): ScriptDebugLive | null => {
+    const d = dbgRef.current; if (!d) return null;
+    const pc = d.m.cpu.pc, l = asmLineAt(d.c, pc), name = (a: Addr) => d.c.check.labels.get(a) ?? null;
+    const kind = d.c.asm.written[pc] ? 'listing' as const : d.m instanceof AsmC64 && d.m.m.map[pc >> 8] > 1 ? 'rom' as const : 'live' as const;
+    return debugLiveData(d.m, {
+      in: 'assembler', running: busyRef.current, place: { kind, address: pc, at: pc }, line: l,
+      where: `$${h4(pc)}${name(pc) ? ` ${name(pc)}` : ''}${l ? ` (${l.file} line ${l.line})` : ''}`,
+      profile: d.m.profile ? profileRows(d.m.profile, d.c.check.labels, a => asmLineAt(d.c, a), d.c.entry != null ? [d.c.entry] : []) : null, name,
+    });
+  };
+  const debugLiveRef = useRef(debugLive); debugLiveRef.current = debugLive;
+  useEffect(() => { useAsmLink.getState().set({ debugLive: () => debugLiveRef.current() }); return () => useAsmLink.getState().set({ debugLive: () => null }); }, []);
+  /** what a script told the debugger that is on to do (debug.live's step, over, runTo …), in order */
+  const debugAsk = useRef(0);
+  const debugCommands = (r: ScriptDebugRequest, by: string) => {
+    const n = ++debugAsk.current;
+    return runDebugCommands(by, r.commands ?? [], {
+      on: () => !!dbgRef.current, busy: () => busyRef.current || starting.current, pause: () => { pauseReq.current = true; },
+      run: c => {
+        const d = dbgRef.current!, m = d.m, whole = m instanceof AsmC64;
+        const changed = () => { publishLive(d, false); setTick(t => t + 1); if (m instanceof AsmC64) showPic(m, true); };
+        switch (c.do) {
+          case 'step': if (c.n <= 1) stepDbg(); else { let left = c.n; go(() => --left <= 0); } return;
+          case 'over': overDbg(); return;
+          case 'out': outDbg(); return;
+          case 'loop': if (!asmLoopAt(a => m.peek(a), m.cpu.pc)) return `$${h4(m.cpu.pc)} is in no loop, so the debugger did not run one to its end`; loopDbg(); return;
+          case 'continue': contDbg(); return;
+          case 'stop': stopDbg(); return;
+          case 'runTo': if (m.cpu.pc !== c.at) go(x => x.cpu.pc === c.at); return;
+          case 'runToLine': { const a = asmAddrOf(d.c, c.file, c.line); if (a == null) return `${c.file} line ${c.line} writes no byte of the program, so it was not run to`; if (m.cpu.pc !== a) go(x => x.cpu.pc === a); return; }
+          case 'runToRaster': if (!whole) return `a raster line is the whole C64's: Debug runs in memory only, so raster line ${c.line} was not run to`; runToLine(c.line); return;
+          case 'set': d.prev = regsOf(m); if (c.reg === 'p') m.cpu.p = (c.value & 0xff) | 0x20; else if (c.reg === 'pc') m.cpu.pc = c.value & 0xffff; else m.cpu[c.reg] = c.value & 0xff; if (c.reg === 'pc') stopped(d); else changed(); return;
+          case 'poke': c.bytes.forEach((b, i) => m.poke((c.at + i) & 0xffff, b & 0xff)); changed(); return;
+          case 'freeze': return 'an Assembler project has no cartridge, so there is no freeze button to press';
+          case 'resetProfile': if (m.profile) { m.profile.reset(); takeProfile(d, false); } return;
+        }
+      },
+    }, msg => toast(msg, 'warn'), () => debugAsk.current === n);
+  };
+  /** what a script asked of the debugger: the breakpoints as they are to be (every file's), then Debug started, and
+   *  then what the debugger is to do */
   const debugAsked = (r: ScriptDebugRequest, by: string) => {
     if (r.breakpoints) {
+      // (a Debug that is on is started anew when that is asked too; else its breakpoints are left as they are)
+      if (dbgRef.current && r.open) stopDbg(true);
       if (dbgRef.current) { toast(`"${by}": stop debugging first: the breakpoints a script sets are for the next Debug`, 'warn'); return; }
       const want = new Map<string, number[]>();
       for (const b of r.breakpoints) want.set(b.file, [...(want.get(b.file) ?? []), b.line]);
@@ -1669,10 +1717,21 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     if (r.open) {
       const o = r.open;
       if (o.machine) useAssembler.getState().setMachine(dir, o.machine);
-      // (the machine and the breakpoints are the tab's a moment later)
-      setTimeout(() => void thenRef.current.debug(o.go), 150);
+      const to = o.to != null && typeof o.to === 'object' ? o.to : null;
+      // (the machine and the breakpoints are the tab's a moment later; a Debug that is on is started anew)
+      setTimeout(() => void (async () => {
+        if (dbgRef.current) { stopDbg(true); await new Promise(ok => setTimeout(ok, 60)); }
+        const c = useAsmLink.getState().check, until = to && c ? asmAddrOf(c, to.file, to.line) : null;
+        if (to && until == null) toast(`"${by}": ${to.file} line ${to.line} writes no byte of the program: Debug is started and not run to it`, 'warn');
+        await thenRef.current.debug(o.go && !to, until);
+        await new Promise(ok => setTimeout(ok, 60));
+        if (r.commands?.length && dbgRef.current) await cmdRef.current(r, by);
+      })(), 150);
+      return;
     }
+    if (r.commands?.length) void debugCommands(r, by);
   };
+  const cmdRef = useRef(debugCommands); cmdRef.current = debugCommands;
   const scriptAsked = async (r: ScriptAssemblerRequest, by: string) => {
     if (dbgRef.current) { toast(`"${by}": stop debugging first: the sources cannot change while the program is debugged`, 'warn'); return; }
     const monaco = monacoRef.current, done: string[] = [];

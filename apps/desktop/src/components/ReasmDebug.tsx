@@ -66,7 +66,7 @@ const ticked = () => useRun.setState(s => ({ tick: s.tick + 1 }));
 /** instructions run before the window draws again (Continue, Over, Out and Loop go on in parts) */
 const DEBUG_SLICE = 400_000;
 
-interface Debugging {
+export interface Debugging {
   m: ScriptMachine | AsmC64;
   p: ReasmDebugProgram;
   /** the registers, and the watched bytes, before the last step: what it changed is marked */
@@ -241,8 +241,14 @@ export interface ReasmDebugger {
   loadMenu: (x: number, y: number, at: LoadPlace) => void;
   /** the memory the run wrote around where it jumped to, into the project (`add`) or as a project of its own */
   takeMemory: (add: boolean) => void;
-  /** start debugging (`from`: at this address instead of the program's start; `go`: and run on to a breakpoint) */
-  start: (from?: Addr | null, go?: boolean) => Promise<void>;
+  /** start debugging (`from`: at this address instead of the program's start; `go`: and run on to a breakpoint;
+   *  `until`: and run on to this address; `as`: in this machine, which Debug is then set to run in) */
+  start: (from?: Addr | null, go?: boolean, until?: Addr | null, as?: ReasmMachineKind) => Promise<void>;
+  /** the debugger as it is this moment, whatever render the caller is from (a script's requests, done one after the
+   *  other: App): the run debugged (null: none), and whether it runs on or is being started */
+  now: () => { d: Debugging | null; busy: boolean };
+  /** stopped: `n` instructions on (a breakpoint stops it first) */
+  steps: (n: number) => void;
   /** run on to the instruction at `a` (not debugging yet: Debug from the start, and on to it) */
   runTo: (a: Addr) => void;
   /** stopped in the whole C64: on, fast, to the first instruction on raster `line` (on it now: its next time round);
@@ -279,7 +285,8 @@ const outside = (a: Addr): string => (a >= 0xe000 ? 'the KERNAL' : a >= 0xa000 &
 export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   const h = useRef(host); h.current = host;
   const setC64 = useScripts(s => s.setC64);
-  const [kind, setKindState] = useState<ReasmMachineKind>(readKind);
+  const [kindNow, setKindState] = useState<ReasmMachineKind>(readKind);
+  const kind = kindNow;
   const [stopWritten, setStopWrittenState] = useState<boolean>(() => store.get<boolean>(WRITTEN_KEY, false) === true);
   const writtenRef = useRef(stopWritten); writtenRef.current = stopWritten;
   const setStopWritten = (on: boolean) => { store.set(WRITTEN_KEY, on); setStopWrittenState(on); };
@@ -404,9 +411,12 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     const w = whereOf(d, h.current.has), place = w.kind === 'listing' || w.kind === 'copy' ? w.addr : w.kind === 'live' ? (h.current.has(w.at) ? w.at : null) : reasmCallSite(d.p, d.m)?.at;
     if (place != null) h.current.onPlace(place);
   };
-  const start = async (from: Addr | null = null, andGo = false, until: Addr | null = null) => {
+  const start = async (from: Addr | null = null, andGo = false, until: Addr | null = null, as?: ReasmMachineKind) => {
     if (dbgRef.current || starting.current) return;
     const { A, project, labels, toast } = h.current;
+    // (a script's Debug in a machine it names: Debug is set to it, as the arrow beside Debug sets it)
+    const kind = as ?? kindNow;
+    if (as && as !== kindNow) setKind(as);
     // (a tape's or a disk's boot file that starts itself as it loads: the whole C64 loads it, as a C64 does)
     const p = reasmDebugProgram(A, project, { from, labels, load: from == null && kind === 'c64' ? h.current.loadFromTape() ?? h.current.loadFromDisk() : null });
     if ('problem' in p) { toast(p.problem, 'warn'); return; }
@@ -515,6 +525,8 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     go(x => x.cpu.s === s0 && x.cpu.pc === back, true);
   };
   const out = () => { const d = dbgRef.current; if (!d || busyRef.current) return; const s0 = d.m.cpu.s; go(x => x.cpu.lastOp === 0x60 && x.cpu.s > s0); };
+  const steps = (n: number) => { if (n <= 1) { step(); return; } let left = n; go(() => --left <= 0); };
+  const now = () => ({ d: dbgRef.current, busy: busyRef.current || starting.current });
   /** Loop: on until the PC has left the loop it is in (the innermost, asmLoopAt), the routines it calls and
    *  interrupts run as they are; a breakpoint stops it, and a loop with no way out runs on until Pause */
   const loop = () => {
@@ -653,7 +665,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   return {
     on: !!dbg, busy, whole: dbg?.m instanceof AsmC64, pc, site, place, liveAt: idle && place?.kind === 'live' ? place.at : null, atBp: !!idle && !!place && host.breakpoints.has(place.addr), kind, setKind, live, seen, joy, setJoy, stopWritten, setStopWritten, entered, takeMemory,
     loadStops, switchLoadStop, clearLoadStops, loadMenu,
-    start, runTo, runToLine, setReg, setPcAt, poke, condNow, resetProfile, step, over, out, loop, cont, pause, stop, d: dbg, host, c64Keys, c64Release,
+    start, now, steps, runTo, runToLine, setReg, setPcAt, poke, condNow, resetProfile, step, over, out, loop, cont, pause, stop, d: dbg, host, c64Keys, c64Release,
     canFreeze: dbg?.m instanceof AsmC64 && dbg.m.canFreeze, freeze,
   };
 }

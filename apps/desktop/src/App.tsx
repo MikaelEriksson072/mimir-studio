@@ -19,6 +19,7 @@ import {
   type Addr, type AnalysisResult, type Block, type SpriteColors, type DriveCode, type Bookmark, type AsmBookmark, type BuildScript, type ByteMove, type D64File, type PirateSlayerDisk, type PirateSlayerFile, type ParaProtectDisk, type ParaProtectFile, type DiskSpeedDisk, type DiskSpeedFile, type NumberFormat, type Override, type PackingInfo, type PackPrefs, type KickProblem, type ListingLine, type LoadedFile, type FileInput, type Patch, type PatchPlan, type Project, type RenderResult,
   type BitfireDisk, type BitfireFile, type ScriptLang, type BoozeDisk, type BoozeFile, type CovertDisk, type CovertFile, type DlocDisk, type DlocFile, type IfflDisk, type IfflFile, type IfflPart, type KrillDisk, type KrillFile, type SparkleBundle, type SparkleChunk, type SparkleDisk, type SerializedProject, type Settings, type SpindleChunk, type SpindleDisk, type SpindleJob, type TapeFile, type Token, type StartIo, type ToolchainSettings, type UnpackDiskBoot, type UnpackRun, type VerifyResult,
   debugSources, asmLineAt, type AsmProgram,
+  AsmC64, asmLoopAt, debugLiveData, profileRows, type ScriptDebugData, type ScriptDebugLive, type ScriptDebugRequest,
   knownRoutines, learnProject, learnRoutine, routineAt, routineSuggestions, startsRoutine, type RoutineMatch,
   builtInTemplate, originalTemplate, renderTemplate, sfxEntry, templateScripts, templateText, type BuildTemplate, type BuiltInTemplateId,
   codeLibCall, codeLibNeeds, type CodeLibEntry, type CodeLibKind,
@@ -74,6 +75,7 @@ import { AsmBlockType } from './components/AsmBlockType';
 import { BitfirePanel, BoozePanel, BOTTOM_TABS, BuildPanel, CovertPanel, DlocPanel, IfflPanel, KrillPanel, LogList, MessagesPanel, DiskSpeedPanel, ParaProtectPanel, PirateSlayerPanel, ProblemsPanel, RasterPanel, RelocPanel, SparklePanel, SpindlePanel, StatsPanel, TapePanel, XrefPanel } from './components/BottomPanel';
 import { SettingsModal, type AppPrefs, type AsmSettings, type SettingsPage } from './components/Settings';
 import { asmMachineOf, useAssembler } from './store/assembler';
+import { runDebugCommands } from './lib/scriptdebug';
 import { CommandPalette, GotoModal } from './components/CommandPalette';
 import { MergeRangeModal } from './components/MergeRange';
 import { JunkRangeModal } from './components/JunkRange';
@@ -2417,6 +2419,84 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     showDebugTab();
     void reasmDbg.start(from);
   };
+  /* ---- a JavaScript script's `debug` (spec 10.3): the re-assembler's debugger as a script is given it, and what a
+     script asked of it done (the Assembler's own: AssemblerView) ---- */
+  // (a script's requests are done after its run, one after the other: the debugger as the latest render has it)
+  const reasmDbgRef = useRef(reasmDbg); reasmDbgRef.current = reasmDbg;
+  /** the debugger for a script: the project's breakpoints, stops and watches, where Debug runs, how it stands when it
+   *  is on, and (for debug.c64) the program as it is analysed */
+  const scriptDebugData = (source: string): ScriptDebugData => {
+    const { A: a1, project: p1 } = latest.current;
+    const g = reasmDbgRef.current, { d, busy } = g.now();
+    let live: ScriptDebugLive | null = null;
+    if (d) {
+      const pl = g.place, name = (a: Addr) => dbgLabels.get(a) ?? null;
+      const where = pl ? `${dbgAddr(pl.addr)}${name(pl.addr) ? ` ${name(pl.addr)}` : ''}${pl.kind === 'copy' ? ` (a copy of it at $${h4(pl.at)})` : pl.kind === 'live' ? ' (memory the listing does not have)' : pl.kind === 'rom' ? ' (a ROM)' : ''}` : `$${h4(d.m.cpu.pc)}`;
+      live = debugLiveData(d.m, {
+        in: 'reassembler', running: busy, place: pl ? { kind: pl.kind, address: pl.addr, at: pl.at } : null, line: null, where,
+        profile: d.m.profile ? profileRows(d.m.profile, dbgLabels, () => null, [...routineNames.keys()]) : null,
+        findings: runFindings, has: [...d.has], hits: [...d.hits], name,
+      });
+    }
+    return {
+      kind: 'reassembler', breakpoints: [], machine: g.kind,
+      marks: { breakpoints: [...(p1.breakpoints ?? [])], conds: { ...(p1.breakConds ?? {}) }, accessStops: (p1.accessStops ?? []).map(s => ({ ...s })), watches: [...(p1.watches ?? [])] },
+      stopWritten: g.stopWritten, live,
+      // (the analysis is large: only a script that names a C64 gets it)
+      ...(/\bc64\b/.test(source) ? { program: { insLen: a1.insLen, basics: a1.basics, entry: a1.entry, blocks: a1.blocks, relocs: a1.relocs, files: a1.files, project: { entryPoint: p1.entryPoint, entryPort: p1.entryPort, entryIo: p1.entryIo, cart: p1.cart } } } : {}),
+    };
+  };
+  /** what a script asked of the re-assembler's debugger: its breakpoints, stops on access and watches as they are to
+   *  be (one step to undo), its stop at written code, Debug started, and then what the debugger is to do, in order */
+  const debugAsk = useRef(0);
+  const doDebugRequest = async (by: string, r: ScriptDebugRequest) => {
+    const g = () => reasmDbgRef.current, n = ++debugAsk.current, wait = (ms: number) => new Promise<void>(ok => setTimeout(ok, ms));
+    if (r.marks) {
+      const m = r.marks;
+      update(`"${by}": breakpoints and watches`, d => {
+        d.breakpoints = m.breakpoints.length ? [...m.breakpoints] : undefined;
+        const conds = Object.fromEntries(Object.entries(m.conds).filter(([a]) => m.breakpoints.includes(+a)));
+        d.breakConds = Object.keys(conds).length ? conds : undefined;
+        d.accessStops = m.accessStops.length ? m.accessStops.map(s => ({ ...s })) : undefined;
+        d.watches = m.watches.length ? [...m.watches] : undefined;
+      });
+    }
+    if (r.stopWritten != null) g().setStopWritten(r.stopWritten);
+    if (!r.open && !r.commands?.length) return;
+    // (the debugger reads the breakpoints of the render that has them)
+    await wait(60);
+    if (r.open) {
+      const o = r.open;
+      if (g().now().d) { g().stop(true); await wait(60); }
+      showDebugTab();
+      await g().start(o.from ?? null, o.go && o.to == null, typeof o.to === 'number' ? o.to : null, o.machine);
+      await wait(60);
+      // (it did not start: why was said)
+      if (!g().now().d) return;
+    }
+    if (!r.commands?.length || debugAsk.current !== n) return;
+    await runDebugCommands(by, r.commands, {
+      on: () => !!g().now().d, busy: () => g().now().busy, pause: () => g().pause(),
+      run: c => {
+        const d = g().now().d!, whole = d.m instanceof AsmC64;
+        switch (c.do) {
+          case 'step': g().steps(c.n); return;
+          case 'over': g().over(); return;
+          case 'out': g().out(); return;
+          case 'loop': if (!asmLoopAt(a => d.m.peek(a), d.m.cpu.pc)) return `$${h4(d.m.cpu.pc)} is in no loop, so the debugger did not run one to its end`; g().loop(); return;
+          case 'continue': g().cont(); return;
+          case 'stop': g().stop(); return;
+          case 'runTo': g().runTo(c.at); return;
+          case 'runToLine': return `a file and a line are the Assembler's: ${c.file} line ${c.line} was not run to`;
+          case 'runToRaster': if (!whole) return `a raster line is the whole C64's: Debug runs in memory only, so raster line ${c.line} was not run to`; g().runToLine(c.line); return;
+          case 'set': g().setReg(c.reg, c.value); return;
+          case 'poke': g().poke(c.at, c.bytes); return;
+          case 'freeze': if (!whole || !(d.m as AsmC64).canFreeze) return 'there is no cartridge with a freeze button that works now, so it was not pressed'; g().freeze(); return;
+          case 'resetProfile': g().resetProfile(); return;
+        }
+      },
+    }, msg => toast(msg, 'warn'), () => debugAsk.current === n);
+  };
   /** To cursor (Alt+F8): on to the instruction the cursor's line is; not debugging yet, Debug and on to it */
   const debugToCursor = () => {
     const a = debugHere();
@@ -3294,7 +3374,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     // mode, and said; the rest it asks for, files, disks, tapes, the library, is done)
     const w = safe || asmMode ? ranSafely(id, r, text) : ranUserScript(id, r, text);
     const st = useScripts.getState();
-    st.set({ runs: { ...st.runs, [id]: { run: r, source: text, at: Date.now(), failed: w?.failed ?? [], ...(w?.acted ? { acted: w.acted } : {}), ...(safe || asmMode ? { safe: true, would: w?.written ?? [] } : {}), ...((r.assembler || r.debug) && !safe && asmMode && endedWell(r.end) ? { sourced: true } : {}) } } });
+    st.set({ runs: { ...st.runs, [id]: { run: r, source: text, at: Date.now(), failed: w?.failed ?? [], ...(w?.acted ? { acted: w.acted } : {}), ...(safe || asmMode ? { safe: true, would: w?.written ?? [] } : {}), ...((r.assembler || r.debug) && !safe && asmMode && endedWell(r.end) ? { sourced: true } : {}), ...(r.debug && !safe && endedWell(r.end) ? { debugged: true } : {}) } } });
     // the script the Scripts tab shows: the one picked, else its first (as ScriptsView picks it)
     const list = latest.current.project.userScripts ?? [], shown = (list.find(x => x.id === st.selected) ?? list[0])?.id === id;
     // In the program shows the first change the run made (or would make, in safe mode) beside its list
@@ -3307,6 +3387,9 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     // what it asked of the Assembler (files written and removed, the main file, a build or a run): done by the Assembler's
     // tab when the run has ended well
     if ((r.assembler || r.debug) && !safe && asmMode && endedWell(r.end)) useAsmLink.getState().request('script', { ...(r.assembler ? { script: r.assembler } : {}), ...(r.debug ? { debug: r.debug } : {}), text: s.name });
+    // what it asked of the re-assembler's debugger (its breakpoints, stops and watches, Debug started, what the debugger
+    // that is on is to do): done here when the run has ended well
+    if (r.debug && !safe && !asmMode && endedWell(r.end)) void doDebugRequest(s.name, r.debug);
     // the disk it asked to be mounted (a disk's mount()), when the run has ended well
     if (r.disk && !safe && endedWell(r.end)) { try { mountBytes(r.disk.name, null, r.disk.bytes); } catch (e) { toast(`"${s.name}": ${r.disk.name} was not mounted: ${errorText(e)}`, 'err'); } }
     // the tape it asked to be put in the datasette (a tape's insert()), when the run has ended well
@@ -3327,7 +3410,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     const scripted = r.scripts?.length && endedWell(r.end) ? (safe ? ` It would add, change or run ${r.scripts.length} script${r.scripts.length === 1 ? '' : 's'} (Scripts → Last run).`
       : `${w?.scripts?.done.length ? ` Scripts: ${w.scripts.done.slice(0, 2).join('; ')}${w.scripts.done.length > 2 ? '; …' : ''}.` : ''}${w?.scripts?.failed.length ? ` Not done: ${w.scripts.failed.join('; ')}.` : ''}`) : '';
     const sourced = r.assembler && endedWell(r.end) ? (safe ? ` It would change the Assembler project (Scripts → Last run): ${assemblerRequestText(r.assembler).slice(0, 2).join('; ')}${assemblerRequestText(r.assembler).length > 2 ? '; …' : ''}.` : '') : '';
-    const debugged = r.debug && endedWell(r.end) && safe ? ` It would ask the Assembler's debugger (Scripts → Last run): ${debugRequestText(r.debug).join('; ')}.` : '';
+    const debugTexts = r.debug && endedWell(r.end) ? debugRequestText(r.debug) : [];
+    const debugged = !debugTexts.length ? '' : safe ? ` It would ask the debugger (Scripts → Last run): ${debugTexts.slice(0, 2).join('; ')}${debugTexts.length > 2 ? '; …' : ''}.` : asmMode ? '' : ` It asked the debugger: ${debugTexts.slice(0, 2).join('; ')}${debugTexts.length > 2 ? '; …' : ''}.`;
     const mounting = `${r.disk && endedWell(r.end) && safe ? ` It would mount ${r.disk.name} (Scripts → Last run).` : ''}${r.tape && endedWell(r.end) && safe ? ` It would put ${r.tape.name} in the datasette (Scripts → Last run).` : ''}${r.cartridge && endedWell(r.end) ? (safe ? ` It would start the cartridge ${r.cartridge.name} in VICE (Scripts → Last run).` : ` It asked for the cartridge ${r.cartridge.name} to be started in VICE.`) : ''}`;
     const snapped = r.snapshot && endedWell(r.end) ? (safe ? ' It would change the snapshot (Scripts → Last run).' : r.snapshot.changes.length ? ` It changed the snapshot (${r.snapshot.changes[0]}${r.snapshot.changes.length > 1 ? ', …' : ''}): Build & Run restarts it so.` : ' It asked for the snapshot to be kept, with nothing changed in it.') : '';
     const made = r.made?.length ? ` It made ${r.made.length} file${r.made.length === 1 ? '' : 's'} (Scripts → Last run): ${r.made[0].name}${r.made.length > 1 ? ', …' : ''}.` : '';
@@ -3469,9 +3553,11 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     // its code uses Sindri (without them sindri.unpack runs on the stand-ins, and sindri.c64 says what it needs)
     if (s.code === 'js') {
       // (the code that runs, which may be newer than the script's saved one)
-      if (/\bsindri\b/.test(source)) scriptRoms.current ??= await (kr?.c64Roms() ?? Promise.resolve(null)).catch(() => null);
+      // (and for a debugger's session in a whole C64, debug.c64, which needs them too)
+      const c64 = /\bsindri\b/.test(source) || (/\bdebug\b/.test(source) && /\bc64\b/.test(source));
+      if (c64) scriptRoms.current ??= await (kr?.c64Roms() ?? Promise.resolve(null)).catch(() => null);
       // the loader's files are read (and unpacked) only for a script whose code names the loader
-      return { disk: disk?.bytes ?? null, roms: /\bsindri\b/.test(source) ? scriptRoms.current : null, ...(/\bloaders?\b/.test(source) ? { loaders: scriptLoaders() } : {}), screen };
+      return { disk: disk?.bytes ?? null, roms: c64 ? scriptRoms.current : null, ...(/\bloaders?\b/.test(source) ? { loaders: scriptLoaders() } : {}), screen };
     }
     if (stop != null && typeof stop === 'object') { toast(`"${s.name}": its Stop at is no address: ${stop.error} (Scripts → Init)`, 'warn'); return null; }
     if (s.machine !== 'c64') return { stopAt: stop, screen };
@@ -3503,15 +3589,19 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     // and the disk a script takes a copy of to change: the D81 mounted for scripts, else the mounted disk
     if (s.code === 'js' && /\bdisks\b/.test(source)) opts.disks = scriptD81Ref.current ?? (disk ? { name: disk.name, bytes: disk.bytes } : null);
     // and the tape in the datasette, which a script takes a copy of to change
-    if (s.code === 'js' && /\btapes\b/.test(source)) opts.tapes = tape ? { name: tape.name, bytes: tape.bytes } : null;
+    // (a debugger's session in a whole C64 has it in its datasette)
+    if (s.code === 'js' && (/\btapes\b/.test(source) || (/\bdebug\b/.test(source) && /\bc64\b/.test(source)))) opts.tapes = tape ? { name: tape.name, bytes: tape.bytes } : null;
     // and the project's cartridge (the image it was opened from), which a script takes a copy of to change
     // and the Assembler project: its sources as the editor has them now, which a script reads and changes in its own copy
     // (a debug session of the project's program takes it from the Assembler too)
     if (s.code === 'js' && /\b(assembler|debug)\b/.test(source)) opts.assembler = asmMode ? useAsmLink.getState().scriptData() : null;
-    // and the Assembler's breakpoints and where its Debug runs
+    // and the app's debugger: the Assembler's breakpoints and where its Debug runs, or the re-assembler's breakpoints,
+    // stops and watches; and the debugger as it stands, when it is on
     if (s.code === 'js' && /\bdebug\b/.test(source)) {
       const dir = asmMode ? home?.dir : undefined, as = useAssembler.getState();
-      opts.debug = dir ? { breakpoints: Object.entries(as.bps).filter(([k]) => k.startsWith(`${dir}|`)).flatMap(([k, lines]) => lines.map(line => ({ file: k.slice(dir.length + 1), line }))), machine: asmMachineOf(as.machines, dir) } : null;
+      if (!asmMode) await analysisSettled();
+      opts.debug = dir ? { kind: 'assembler', breakpoints: Object.entries(as.bps).filter(([k]) => k.startsWith(`${dir}|`)).flatMap(([k, lines]) => lines.map(line => ({ file: k.slice(dir.length + 1), line }))), machine: asmMachineOf(as.machines, dir), live: useAsmLink.getState().debugLive() }
+        : asmMode ? null : scriptDebugData(source);
     }
     if (s.code === 'js' && /\bcartridges\b/.test(source)) { const c = latest.current.project.cart; opts.cartridges = c ? { name: c.name, bytes: c.crt } : null; }
     // and the project's scripts, with the library's

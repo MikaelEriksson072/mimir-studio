@@ -193,7 +193,10 @@ mimir-studio/
 │  ├─ src/asm-c64check.ts          Assemblern: C64-kontrollerna av programmet (VIC-bank, tecken-ROM, I/O, ROM) (10.7)
 │  ├─ src/code-library.ts          makro- och kodbiblioteken: filformatet, makrona i en kod, kod gjord till makro, anropen, bokstavsgrupperna, sökningen (10.8)
 │  ├─ src/script-templates.ts      skriptmallarna: dekryptering och kryptering som spelen gör (10.3)
-│  ├─ src/script-debug.ts          en debugger för ett JavaScript-skript: `debug` (en session som stegar kod i skriptets minne, brytpunkter, bevakningar; Assemblerns egna brytpunkter och Debug) (10.3)
+│  ├─ src/script-debug.ts          en debugger för ett JavaScript-skript: `debug` (en session som stegar kod i skriptets minne, brytpunkter med villkor, bevakningar, stopp vid åtkomst, spår, profil; appens egna debuggers brytpunkter och Debug) (10.3)
+│  ├─ src/script-debug-c64.ts      `debug.c64`: en session i en hel C64 som är skriptets egen (raster, skärm, tangenter, joystick, disk och band) (10.3)
+│  ├─ src/script-debug-live.ts     `debug.live`: appens debugger som den stod när skriptet startade (`debugLiveData`), och kommandona till den (10.3)
+│  ├─ src/script-debug-tools.ts    det sessionerna delar: spårets rader, profilen summerad, vad som kördes, villkor (10.3)
 │  ├─ src/script-assembler.ts      Assemblern för ett JavaScript-skript: `assembler` (ett Assembler-projekts källor lästa och ändrade, programmet kontrollerat, egen källa assemblerad) (10.3, 10.7)
 │  ├─ src/script-cartridges.ts     cartridge-avbilder för ett JavaScript-skript: `cartridges` (skapa och ändra .crt, standardstrukturer som mallar, spara, starta i VICE) (10.3)
 │  ├─ src/script-tapes.ts          bandavbilder för ett JavaScript-skript: `tapes` (skapa och ändra TAP och T64, spara, lägga i datasetten) (10.3)
@@ -3278,8 +3281,73 @@ $06, $08` i `.asm`-filen efter en körning.
     `ScriptRun.debug` (`ScriptDebugRequest`) och görs av Assembler-fliken när körningen slutat väl (`debugAsked`, med
     samma `asmlink`-fråga som `assembler`: filerna först): brytpunkterna sätts i marginalen och i `useAssembler`,
     maskinen väljs, och Debug startas (`go`: kört till första brytpunkten). I safe mode visar *Last run* *Would ask
-    the Assembler's debugger*, annars *In the Assembler's debugger*. Bara JavaScript; sessionen kör Mimirs 6510 i
-    minnet, inte hela C64:an (den har `sindri.c64`).
+    the debugger*, annars *In the debugger*. Bara JavaScript; sessionen kör Mimirs 6510 i minnet (hela C64:an har
+    `debug.c64`, nedan).
+- **Debuggrarnas nya funktioner i ett JavaScript-skript** (2026-12-05): det re-assemblerns debugger (13.2c) och
+  Assemblerns (10.7) har fått sedan `debug` skrevs finns för ett skript, på fyra sätt.
+  - **En session i minnet har mer** (`debug.start`): `loop()` (kör loopen PC står i till dess slut, som knappen
+    *Loop*; `loopAt` säger vilken: `{ from, at, end }`), `runFor(cykler)`, brytpunkter med villkor som text så som
+    debuggerns egna skrivs (`breakAt(adress, { when: "a == $20 && x > 2", every: 3, once })`, `compileCond`;
+    `debug.checkCondition(text)` säger varför en text inte går att läsa) eller som funktion av sessionen,
+    `stopOnAccess(adress, längd, "write" | "read" | "access")` (stannar före instruktionen som gör åtkomsten:
+    `why: "access"`, `address`, `on`), `stopOnWritten` (stannar där koden hoppar in i kod den själv skrev:
+    `why: "written"`), `stops`, `trace(antal)` (de senaste instruktionerna med registren de kördes med: `{ n, pc,
+    bytes, text, a, x, y, sp, p, interrupt }`), `profile()` (`{ total, own, kernal, basic, other, routines, lines,
+    spots }`: rutiner från varje anrops mål, källans rader, de hetaste instruktionerna; `share` är andelen 0–1),
+    `resetProfile()`, `coverage()` och `ran(adress)` (vad som kördes), `written()` (vad koden skrev) samt
+    `save()`/`restore(tillstånd)` (sessionen som den står, att gå tillbaka till). `machine` är `"memory"`.
+  - **En session i hela C64:an** (`debug.c64(var, { at, disk, tape, tapeAt, breakpoints, limit })`,
+    `script-debug-c64.ts`): maskinen appens debuggers kör i (`AsmC64`: Sindris C64 med VICE:s ROM, VIC:en ritad
+    cykel för cykel, diskdrive och bandspelare), skriptets egen. `var` är inget (programmet från sin start som Debug
+    startar det: RUN eller SYS skrivet vid READY, en snapshot fortsatt, en cartridge från reset; `reasmDebugProgram`
+    + `reasmC64` med appens analys, som skriptet får som `ScriptDebugData.program` när källan nämner `c64`), en
+    adress eller ett namn, eller en kontroll (`assembler.check()`, i ett Assembler-projekt projektets program).
+    Disk och band är de monterade om inget annat sägs (`false`: inga). Sessionen har det en minnessession har (utom
+    `save`/`restore`) och C64:ans eget: `seconds`, `raster` (`{ line, cycle, compare, irq }`), `port`, `io`
+    (chipens register utan läsningens sidoeffekt: `{ vic, sid, colour, cia1, cia2 }`, `c64IoState`; `peek` ger 0 för
+    ett register), `ram`, `memory()`, `typed`, `place`, `runFrames(n)`, `runSeconds(s)`, `runToRaster(rad)`,
+    `rasterTime()` (avbrottens rutiner på rastret), `findings()` (vad som kördes som listningen inte har som kod),
+    `screen()`, `picture()`, `sprites()`, `vicLines()`, `vicWrites()`, `type(text)`, `keys(namn)`, `press(namn,
+    bildrutor)`, `joystick(port, "up fire")`, `insertDisk`, `insertTape`, `disk`, `tape`, `loads()`, `freeze()`,
+    `canFreeze`, `frozen`. Ett villkor har också `raster` och `cycle`; ett stopp har `raster`, `cycle` och
+    `seconds`, och `why` kan även vara `"raster"` och `"cycles"`. Appens brytpunkter gäller (Assemblerns rader för
+    projektets eget program, re-assemblerns med villkor och stopp vid åtkomst) om inte `breakpoints: false`. Ett
+    `run()` tar högst `SINDRI_RUN_CYCLES` (20 miljoner cykler) om inget annat sägs, och cyklerna räknas ihop med
+    Sindris (`SINDRI_BUDGET`). Ingenting av programmet eller skriptets minne ändras; `screen.show(session)` visar
+    dess skärm. Kräver VICE:s ROM (appen läser dem när källan nämner `debug` och `c64`).
+  - **Appens debugger som den står** (`debug.live`, `script-debug-live.ts`): renderaren bygger en ögonblicksbild
+    (`debugLiveData`) av debuggern som är igång när skriptet startar, re-assemblerns (`App.scriptDebugData`) eller
+    Assemblerns (`AssemblerView.debugLive` via `asmlink.debugLive`): `on`, `running`, `project`, `machine`,
+    registren, `flags`, `cycles`, `instructions`, `seconds`, `ended`, `where`, `place` (`{ kind: "listing" |
+    "copy" | "live" | "rom", address, at }`), `line`, `next`, `raster`, `port`, `io`, `mem` (minnet som CPU:n ser
+    det), `peek`, `get`, `word`, `stack()`, `calls()`, `code()`, `trace()`, `profile()`, `rasterTime()`,
+    `findings()`, `coverage()`, `ran()`, `screen()`, `loads()`, `tape`, `typed`, `has`, `hits` (hur många
+    gånger varje brytpunkt nåtts), `canFreeze`, `frozen`. Det skriptet säger åt den (`step(n)`, `over()`,
+    `out()`, `loop()`, `continue()`, `pause()`, `stop()`, `runTo(adress)` eller `runTo(fil, rad)`,
+    `runToRaster(rad)`, `set(register, värde)`, `poke(adress, bytes)`, `freeze()`, `resetProfile()`) blir
+    `ScriptDebugRequest.commands` (högst `DEBUG_COMMANDS`, 64) och görs i fönstret när körningen slutat väl, i
+    ordning, vart och ett när det förra har stannat (`lib/scriptdebug.ts` `runDebugCommands`: väntar högst 30 s på
+    en körning som pågår, `pause()` stoppar en; det som inte gick att göra sägs i en toast och resten lämnas).
+    Assemblerns Debug för nu spår och täckning (`m.trace`, `m.cover`) så att `trace()` och `coverage()` har dem.
+  - **Appens brytpunkter och Debug även i re-assemblern:** `debug.project` säger vems debuggern är
+    (`"assembler"`, `"reassembler"`, `null`). I re-assemblern är `debug.breakpoints` `{ address, when, every }`
+    och `setBreakpoints([adress | { address, when, every }])`, `addBreakpoint(adress, { when, every })`,
+    `removeBreakpoint(adress)`, `clearBreakpoints()`, `setCondition(adress, { when, every } | null)`,
+    `accessStops` med `addAccessStop(start, slut, "write" | "access")`, `removeAccessStop`, `clearAccessStops`,
+    `watches` med `addWatch(adress)`, `removeWatch`, `clearWatches`, och `stopWritten` med
+    `setStopWritten(på)` ändrar projektets märken (`ScriptDebugRequest.marks`, `stopWritten`); `debug.open({ go,
+    machine, from, to })` startar Debug (`from`: från en adress, bara re-assemblern; `to`: kört till en adress, i
+    ett Assembler-projekt `{ file, line }`; en Debug som är igång startas om). `App.doDebugRequest` gör det när
+    körningen slutat väl: märkena i ett steg att ångra, sedan start, sedan kommandona. `debug.requests` säger vad
+    som bett om hittills (`debugRequestText`), och *Last run* visar det under *In the debugger* (safe mode: *Would
+    ask the debugger*, ingenting görs).
+  - Editorn föreslår det (`jsmembers.ts`: `dbgC64`, `dbgLive`, `dbgTrace`, `dbgProfile`), guiden har exempel
+    (`docs/scripting.md`) och tre mallar: *Profile code* (`debug_profile`), *Debug in a whole C64* (`debug_c64`)
+    och *Ask the debugger* (`debug_live`).
+  - Inte byggt: `debug.c64` låter inte KERNAL ladda programmets fil från band eller disk (den läggs i minnet som
+    Debug gör); `save`/`restore` finns inte i C64-sessionen; re-assemblerns bevakningar (`addWatch`) är bytes som
+    visas, inga stopp; `debug.live` är som debuggern stod när skriptet startade (kommandona görs efter körningen,
+    så skriptet ser inte deras resultat i samma körning); `freeze()` finns inte i ett Assembler-projekt.
 - **Assemblern i ett JavaScript-skript** (`script-assembler.ts`, `assemblerApi`, 2026-11-29): ett skript får
   `assembler`, med vilket det läser och ändrar ett Assembler-projekts källor (10.7), kontrollerar programmet de ger
   med Mimirs egen assembler och assemblerar en egen källa. `assembler.open` säger om projektet är ett
@@ -5138,6 +5206,10 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   registren); raden till höger säger det senaste bygget och om VICE startades.
 - **C64-skärmen** bredvid koden är skripteditorns (samma inställningar): vad programmet skriver ut och skriver till
   skärmminnet medan det körs i Mimir.
+- **Från ett skript** (10.3, `debug`): ett JavaScript-skript läser debuggern som den står (`debug.live`: register,
+  rad, spår, profil, rastertid) och säger åt den att stega, köra till en rad eller en rasterrad och fortsätta, sätter
+  brytpunkterna och startar Debug (`debug.open({ go, machine, to })`), och kör programmet i en egen hel C64
+  (`debug.c64`).
 
 ### 10.8 Makro- och kodbiblioteken
 
@@ -6373,6 +6445,12 @@ Frysarna testas i Sindris `cart.test.ts` (registren, RAM:et och frysknappen för
 som mättes i VICE), `sindri-cart.integration.test.ts` (registren och frysknappen mot riktiga VICE),
 `reasm-debug-cart.test.ts` (en Action Replay fryst i debuggerns C64: NMI-rutinen där listningen har banken) och e2e
 *a freezer cartridge debugged in Mimir*.
+
+**Från ett skript** (10.3, `debug`): ett JavaScript-skript sätter brytpunkterna med villkor, stoppen vid åtkomst,
+bevakningarna och stoppet vid skriven kod, startar Debug (`debug.open({ go, machine, from, to })`), läser debuggern
+som den står (`debug.live`: register, plats, minne, spår, profil, fynd, rastertid, skärm, brytpunkternas träffar) och
+säger åt den att stega, köra en loop till slut, köra till en adress eller en rasterrad, sätta register och minne och
+trycka på frysknappen; `debug.c64` kör programmet i en egen hel C64 så som Debug startar det.
 
 Inte byggt: värme i listningen från profilen, och de cartridgetyper Sindris C64 inte har (de vägras med en förklaring
 och startas i VICE med Build & Run): bland frysarna Capture och Final Cartridge Plus, som har egna fönster av RAM och
