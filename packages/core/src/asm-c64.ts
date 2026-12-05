@@ -198,6 +198,8 @@ export class AsmC64 {
   private readonly ints = new Set<number>();
   /** the VIC that draws the picture, taken along with the run cycle by cycle */
   private readonly drawer: VicBeam;
+  /** takes a collision the drawing VIC found (VicBeam.collided): its flag of $D019 into the C64's VIC */
+  private readonly touched: (flag: number, at: number) => void;
   /** the frame the VIC is drawing: the cycle it started in (line 0, cycle 0), and the writes to its registers and
    *  bank since, each with its cycle (counted as the C64's), for the marks of the writes */
   private frameAt = 0;
@@ -295,6 +297,14 @@ export class AsmC64 {
       const markOnly = reg === 0x12 || reg === 0x19 || reg === 0x1a;
       this.writes.push({ at, reg: reg === VIC_BANK_REG ? VIC_BANK : reg, value, pc, ins: this.atHere, code, markOnly: markOnly || undefined });
       if (!markOnly) drawer.write(at, reg === VIC_BANK_REG ? VIC_BANK : reg, value, m.ram[pc & 0xffff]);
+    };
+    // The sprites' collisions are the drawing VIC's, which has the pixels: a read of $D01E or $D01F gets them as they
+    // are in its cycle, and their flags of $D019 (with $D01A, the IRQ) are raised as the VIC finds them (touched, after
+    // each instruction), so before a read of $D019 too
+    this.touched = (flag, at) => m.collided(flag, at);
+    m.onVicRead = (reg, at) => {
+      drawer.run(at); drawer.collided(this.touched);
+      return reg === 0x19 ? null : drawer.readCollisions(at, reg);
     };
     // (the start's interrupts logged too, then left out: a new log from the program's first instruction)
     this.raster = new RasterLog(m.cycles, m.vic.line, m.vic.lineCycle);
@@ -621,6 +631,8 @@ export class AsmC64 {
     m.icount++;
     if (cpu.jammed) { this.end = 'jam'; return false; }
     m.advance(n);
+    // (sprites that touched in the instruction's cycles: their flags, and the IRQ they ask for, before it is looked for)
+    this.drawer.run(m.cycles); this.drawer.collided(this.touched);
     const op = cpu.lastOp, r = this.raster;
     // (a load's bytes moved by the instruction: where they end up in memory)
     const fl = ml?.flow;
@@ -720,6 +732,8 @@ export class AsmC64 {
   private tick(): void {
     const m = this.m, d = this.drawer;
     d.run(m.cycles);
+    // (the collision registers as a read would find them now, for a look at the VIC's registers)
+    d.collided(this.touched); m.vic.regs[0x1e] = d.spriteSprite; m.vic.regs[0x1f] = d.spriteGraphics;
     // (a write of the instruction draws the VIC up to its cycle first: a frame can have ended there, before this; when
     // that was not counted, a program that writes as each frame ends, as Incoherent Nightmare's zoom does, kept the
     // picture of the frame before it began)

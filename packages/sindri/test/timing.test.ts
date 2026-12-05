@@ -1156,3 +1156,62 @@ irq:   pla
     expect([k.vic.read(0x14), k.vic.flags & 8]).toEqual([60, 8]);
   });
 });
+
+describe('the sprites\' collisions', () => {
+  const READS = '* = $c000\n       lda $d01f\n       sta $c200\n       lda $d01e\n       sta $c201\n       lda $d019\n       sta $c202\n       jmp *\n';
+
+  it('reads $D01E and $D01F as 0 by itself: Sindri draws no pixels', () => {
+    const m = machine(READS, 0xc000);
+    run(m, 6);
+    expect([m.ram[0xc200], m.ram[0xc201], m.ram[0xc202]]).toEqual([0, 0, 0x70]);
+  });
+
+  it('asks a VIC that draws the picture (onVicRead) with the register and the cycle of the read, also before $D019 is read', () => {
+    const m = machine(READS, 0xc000), asked: number[][] = [], c0 = m.cycles;
+    m.onVicRead = (reg, at) => {
+      asked.push([reg, at - c0]);
+      // (before $D019: a collision found by then raises its flag; the register is read as it is)
+      if (reg === 0x19) { m.collided(2, at - 1); return null; }
+      return reg === 0x1f ? 0x81 : 0x03;
+    };
+    run(m, 6);
+    expect([m.ram[0xc200], m.ram[0xc201], m.ram[0xc202]]).toEqual([0x81, 0x03, 0x72]);
+    // (LDA abs reads in its fourth cycle, STA abs takes four)
+    expect(asked).toEqual([[0x1f, 3], [0x1e, 11], [0x19, 19]]);
+  });
+
+  /** NOPs from $c006 with $D01A 2; a collision told after the first, its flag up from `back` cycles before the NOP's
+   *  end: the low byte of the address the IRQ returns to */
+  const taken = (back: number, mask = 2): number => {
+    const m = machine(`
+* = $c000
+       lda #${mask}
+       sta $d01a
+       cli
+       nop
+       nop
+       nop
+       nop
+       jmp *
+* = $c100
+irq:   pla
+       pla
+       sta $c200
+       jmp *
+* = $fffe
+.word irq
+`, 0xc000);
+    run(m, 4);
+    m.collided(2, m.cycles - back);
+    if (m.irqDue() && !m.cpu.i) m.advance(m.takeIrq());
+    run(m, 6);
+    return m.ram[0xc200];
+  };
+
+  it('takes the IRQ of a collision that $D01A lets through as the raster\'s: low two cycles before an instruction ends, after it; later, after the next', () => {
+    expect(taken(2)).toBe(0x07);
+    expect(taken(1)).toBe(0x08);
+    // ($D01A's bit clear: the flag is up, no IRQ)
+    expect(taken(2, 1)).toBe(0);
+  });
+});

@@ -40,12 +40,28 @@ and `sprites.asm`, where the cycles the VIC takes are part of what is tested.
   - On line 222 the raster interrupt's line is set to the line the beam is on. The interrupt comes at once and makes
     the border red from where it is taken.
 
+- `collisions.asm`: the sprites' collisions, which make no picture: the program keeps what it reads in tables at
+  `$4000-$47ff` and sets `$4f00` when it is done. `collisions.txt` is that memory as VICE left it (`m 4000 47ff` over
+  its remote monitor); the test compares the tables.
+  - A, 200 frames: two sprites of one pixel at X 216-223 on a line of characters that are all foreground. `$d01f` is
+    read in a cycle that moves from 29 to 53 of the line and `$d01e` nine cycles later (`$4000`, `$4100`), both again
+    later (`$4200`, `$4300`: what came after the first read cleared them), then `$d019` (`$4400`). The pixel at X 216
+    is in cycle 40: a read in cycle 41 sees it, one in cycle 40 clears it unseen.
+  - B, 48 frames: `$d01a` is 2 and one sprite of one pixel is at X 120-143. The collision's IRQ comes in NOPs of either
+    phase and reads timer A, started at a fixed cycle (`$4500`), and `$d019` (`$4580`).
+  - C, once each (`$4600`, `$4610`, `$4620`: `$d01f`, `$d01e`, `$d019`): a sprite in the top, the bottom and the right
+    border, in 38 columns over the column the border covers, in the left border, over the picture's top edge, with the
+    screen off, and two sprites on each other above the picture. The idle byte `$3fff` is `$ff`.
+
 Made with:
 
 ```
 java -jar KickAss.jar fld.asm -o fld.prg
 x64sc -config vice.ini -default -console -sounddev dummy +confirmonexit -warp -limitcycles 8000000 -autostartprgmode 1 -autostart fld.prg -exitscreenshot fld.png
 ```
+
+`collisions.txt` was made with VICE started the same way with `-remotemonitor` in place of `-limitcycles` and
+`-exitscreenshot`, and `m 4000 47ff` sent to the monitor once the program was done.
 
 The screenshots are 384 × 272 PNGs. Their row is the raster line − 16 and their column is X + 8, which is Mimir's
 `VIC_SCREEN`. Their colours are VICE's palette, so the test maps them to the C64's 16 colours.

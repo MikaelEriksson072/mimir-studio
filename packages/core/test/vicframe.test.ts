@@ -48,6 +48,26 @@ describe.skipIf(!roms)('a running C64\'s screen against VICE', () => {
     expect(differing('sprites')).toBe(0);
   });
 
+  it('sprite collisions as VICE has them: $D01E and $D01F read in each cycle round a sprite\'s pixel and what the read clears, their flags of $D019, the cycle their IRQ is taken in, and the borders', () => {
+    // collisions.asm: its tables at $4000-$47ff as VICE left them (collisions.txt), $4f00 set when it is done
+    const prg = fixture('collisions.prg');
+    const c = { ok: true, entry: 0x080e, entryFrom: 'basic', asm: { prg, written: new Uint8Array(0x10000) }, check: { names: new Map(), lines: [] } };
+    const m = new AsmC64(c as unknown as ConstructorParameters<typeof AsmC64>[0], { roms: roms! } as AsmC64Options);
+    for (let k = 0; k < 20 * 50 && m.peek(0x4f00) !== 1; k++) m.runFor(FRAME_CYCLES, null);
+    expect(m.peek(0x4f00)).toBe(1);
+    const vice = new TextDecoder().decode(fixture('collisions.txt')).split('\n').flatMap(l => l.slice(l.indexOf(':') + 1).trim().split(/\s+/).filter(Boolean).map(x => parseInt(x, 16)));
+    expect(vice.length).toBe(0x800);
+    const mem = m.memory(), row = (v: ArrayLike<number>, from: number, n: number) => Array.from({ length: n }, (_, i) => v[from + i].toString(16).padStart(2, '0')).join(' ');
+    // A: two sprites of one pixel on the characters, X 216-223: $D01F read in cycles 29-53 of the line and $D01E nine
+    // cycles later, then both again (what came after the first read's clear), and $D019
+    for (const t of [0x4000, 0x4100, 0x4200, 0x4300, 0x4400]) expect(`${t.toString(16)}: ${row(mem, t, 200)}`).toBe(`${t.toString(16)}: ${row(vice, t - 0x4000, 200)}`);
+    // B: $D01A 2, one sprite at X 120-143: timer A's low byte in the collision's IRQ (from NOPs of either phase), $D019
+    for (const t of [0x4500, 0x4580]) expect(`${t.toString(16)}: ${row(mem, t, 48)}`).toBe(`${t.toString(16)}: ${row(vice, t - 0x4000, 48)}`);
+    // C: a sprite in the top, bottom, right border, 38 columns' covered column, the left border, over the top edge,
+    // the screen off, and two sprites above the picture: $D01F, $D01E, $D019
+    for (const t of [0x4600, 0x4610, 0x4620]) expect(`${t.toString(16)}: ${row(mem, t, 8)}`).toBe(`${t.toString(16)}: ${row(vice, t - 0x4000, 8)}`);
+  });
+
   it('says where the raster beam is: the line $D012 and bit 7 of $D011 read, on either side of line 255', () => {
     const prg = fixture('fld.prg');
     const c = { ok: true, entry: 0x080e, entryFrom: 'basic', asm: { prg, written: new Uint8Array(0x10000) }, check: { names: new Map(), lines: [] } };
@@ -406,6 +426,107 @@ describe('VicBeam', () => {
     // a copy goes on by itself
     const copy = beam.clone().finish();
     expect([copy[(200 - 16) * 384 + 4], px(200)]).toEqual([2, 14]);
+  });
+
+  // the collisions: character $20 all foreground (the screen is full of it), or the sprites one pixel each (row 0)
+  const solid = (ram: Uint8Array) => ram.fill(0xff, 0x2100, 0x2108);
+  const dot = (ram: Uint8Array) => { ram.fill(0, 0x3000, 0x303f); ram[0x3000] = 0x80; };
+
+  it('says which sprites touched: each other where two have a pixel ($D01E), the graphics\' foreground ($D01F)', () => {
+    // apart, over a screen of background: nothing
+    const a = scene();
+    a.beam.run(FRAME_CYCLES);
+    expect([a.beam.spriteSprite, a.beam.spriteGraphics]).toEqual([0, 0]);
+    // sprite 1 moved onto sprite 0
+    const b = scene();
+    b.beam.write(at(50, 10), 0x02, 110);
+    b.beam.run(FRAME_CYCLES);
+    expect([b.beam.spriteSprite, b.beam.spriteGraphics]).toEqual([3, 0]);
+    // apart, over characters that are all foreground; sprite 1 in the right border touches none (the 40 columns end
+    // at X 344), but in 38 columns it touches the column the border covers
+    const c = scene();
+    solid(c.ram);
+    c.beam.write(at(50, 10), 0x10, 0x02); c.beam.write(at(50, 14), 0x02, 350 - 256);
+    c.beam.run(FRAME_CYCLES);
+    expect([c.beam.spriteSprite, c.beam.spriteGraphics]).toEqual([0, 1]);
+    const d = scene();
+    solid(d.ram);
+    d.beam.write(at(50, 10), 0x10, 0x02); d.beam.write(at(50, 14), 0x02, 336 - 256); d.beam.write(at(50, 18), 0x16, 0x00);
+    d.beam.run(FRAME_CYCLES);
+    expect(d.beam.spriteGraphics).toBe(3);
+  });
+
+  it('has no graphics for a sprite to touch in the top and bottom border (the idle byte $3fff set), nor with the screen off', () => {
+    const top = scene();
+    solid(top.ram); top.ram[0x3fff] = 0xff;
+    top.beam.write(at(5, 10), 0x01, 20); top.beam.write(at(5, 14), 0x03, 252);
+    top.beam.run(FRAME_CYCLES);
+    expect(top.beam.spriteGraphics).toBe(0);
+    // over the picture's top edge (lines 46-66), sprite 0 does
+    const edge = scene();
+    solid(edge.ram);
+    edge.beam.write(at(5, 10), 0x01, 45); edge.beam.write(at(5, 14), 0x03, 252);
+    edge.beam.run(FRAME_CYCLES);
+    expect(edge.beam.spriteGraphics).toBe(1);
+    const off = scene();
+    solid(off.ram); off.ram[0x3fff] = 0xff;
+    off.beam.write(at(5, 10), 0x11, 0x0b);
+    off.beam.run(FRAME_CYCLES);
+    expect(off.beam.spriteGraphics).toBe(0);
+  });
+
+  it('touches above and below the picture too: two sprites on line 6', () => {
+    // (one pixel each, in row 0: line 6 only, which is above the picture's first line, 16)
+    const { ram, beam } = scene();
+    dot(ram);
+    beam.write(at(2, 10), 0x01, 5); beam.write(at(2, 14), 0x03, 5); beam.write(at(2, 18), 0x02, 100);
+    beam.run(at(40, 0));
+    expect(beam.spriteSprite).toBe(3);
+  });
+
+  it('reads a collision register as the pixels of the cycles before the read left it, and clears it after the pixels of the read\'s own cycle', () => {
+    // sprite 0's one pixel at X 216 is the first of cycle 40 on line 101 (measured in VICE: collisions.asm)
+    const one = () => { const s = scene(); solid(s.ram); dot(s.ram); s.beam.write(at(50, 10), 0x00, 216); s.beam.write(at(50, 14), 0x15, 0x01); return s.beam; };
+    // read in the pixel's cycle: not there yet, and cleared with it
+    const a = one();
+    expect([a.readCollisions(at(101, 40), 0x1f), a.readCollisions(at(101, 50), 0x1f)]).toEqual([0, 0]);
+    // in the cycle after: there
+    const b = one();
+    expect([b.readCollisions(at(101, 41), 0x1f), b.readCollisions(at(101, 50), 0x1f)]).toEqual([1, 0]);
+    // in the cycle before: the pixel comes after the clear and stays
+    const c = one();
+    expect([c.readCollisions(at(101, 39), 0x1f), c.readCollisions(at(101, 50), 0x1f)]).toEqual([0, 1]);
+    // $D01E the same way, and a read of one leaves the other
+    const two = () => { const s = scene(); solid(s.ram); dot(s.ram); s.beam.write(at(50, 10), 0x00, 216); s.beam.write(at(50, 14), 0x02, 216); return s.beam; };
+    const d = two();
+    expect([d.readCollisions(at(101, 40), 0x1e), d.readCollisions(at(101, 50), 0x1e), d.readCollisions(at(101, 52), 0x1f)]).toEqual([0, 0, 3]);
+    const e = two();
+    expect([e.readCollisions(at(101, 41), 0x1e), e.readCollisions(at(101, 50), 0x1e)]).toEqual([3, 0]);
+  });
+
+  it('tells of a collision that began (its register was 0), once, with the cycle after its pixels; one that goes on begins anew after a read', () => {
+    const s = scene();
+    solid(s.ram); dot(s.ram);
+    s.beam.write(at(50, 10), 0x00, 216); s.beam.write(at(50, 14), 0x15, 0x01);
+    const got: number[][] = [], take = (flag: number, cycle: number) => { got.push([flag, cycle]); };
+    s.beam.run(at(101, 40)); s.beam.collided(take);
+    expect(got).toEqual([]);
+    s.beam.run(at(101, 41)); s.beam.collided(take);
+    expect(got).toEqual([[2, at(101, 41)]]);
+    // not read: the next frame's pixel is no new collision
+    s.beam.run(FRAME_CYCLES + at(200, 0)); s.beam.collided(take);
+    expect(got.length).toBe(1);
+    // read: the frame after's is
+    expect(s.beam.readCollisions(FRAME_CYCLES + at(200, 0), 0x1f)).toBe(1);
+    s.beam.run(2 * FRAME_CYCLES + at(200, 0)); s.beam.collided(take);
+    expect(got).toEqual([[2, at(101, 41)], [2, 2 * FRAME_CYCLES + at(101, 41)]]);
+    // two sprites: both flags, sprite and graphics, sprite and sprite
+    const t = scene();
+    solid(t.ram);
+    t.beam.write(at(50, 10), 0x02, 100);
+    const both: number[] = [];
+    t.beam.run(FRAME_CYCLES); t.beam.collided(flag => { both.push(flag); });
+    expect(both).toEqual([2, 4]);
   });
 });
 

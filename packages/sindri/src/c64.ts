@@ -849,6 +849,12 @@ export class C64 implements Bus {
   /** called before each write to RAM or to the colour RAM, with the cycle it is made in (a VIC drawn along with the
    *  run does its fetches of that cycle first, from memory as it was) */
   onMemWrite: ((at: number) => void) | null = null;
+  /** asked before the CPU reads $D019 (the VIC's interrupt flags) or a collision register, $D01E or $D01F (`reg`
+   *  $19, $1e, $1f), in cycle `at`: a VIC drawn along with the run (Mimir's C64 screen) is the one that knows which
+   *  sprites have touched, so it tells of the collisions up to that cycle first (collided) and gives the register's
+   *  value (the collisions since it was last read, which the read clears); null: read as the registers have it (a
+   *  collision register reads 0 with no such VIC: Sindri by itself draws no pixels) */
+  onVicRead: ((reg: number, at: number) => number | null) | null = null;
   /** told of each read of a CIA's register by the CPU (`a` $dc00-$ddff): what a load reads off the serial bus or the
    *  tape, followed to where it is stored (Mimir's log of loads) */
   onCiaRead: ((a: number) => void) | null = null;
@@ -1170,7 +1176,11 @@ export class C64 implements Bus {
     // high byte, $6c, is JMP (ind) and timer B's value, fetched in cycles 1 and 2, its pointer into a table of entries
     // that take away the IRQ's jitter
     const at = cycle ?? this.lastCycle;
-    if (a < 0xd400) return this.vic.read(a & 0x3f, at);
+    if (a < 0xd400) {
+      const r = a & 0x3f;
+      if (this.onVicRead && (r === 0x19 || r === 0x1e || r === 0x1f)) { const v = this.onVicRead(r, this.cycles + at); if (v != null) return v; }
+      return this.vic.read(r, at);
+    }
     if (a < 0xd800) return this.readSid(a & 0x1f, at);
     if (a < 0xdc00) return this.color[a & 0x3ff] & 0x0f;
     if (a < 0xdd00) { this.onCiaRead?.(a); return this.cia1.read(a & 0x0f, at); }
@@ -1428,6 +1438,19 @@ export class C64 implements Bus {
       else if (c1.pulse <= n - 2) { this.irqSeen = true; this.irqSince = t0 + c1.pulse; }
     }
     return total;
+  }
+
+  /**
+   * Sprites touched: the VIC raises the flags `bits` of $D019 (2: a sprite and the graphics' foreground, 4: two
+   * sprites), and with their bits of $D01A the IRQ line is low from cycle `at` on. Told by the VIC that draws the
+   * picture (onVicRead), which finds a collision as it draws the pixels of a cycle: the flag is up in the cycle after,
+   * as the raster compare's is in the cycle after the line's last (VICE's vicii_cycle: the cycle's pixels, then the
+   * flags of the collisions that began in them).
+   */
+  collided(bits: number, at: number): void {
+    const was = this.irqLine;
+    this.vic.flags |= bits & 6;
+    if (!was && this.irqLine) this.irqSince = at;
   }
 
   /** the IRQ line was low in the cycle the 6510 looked at it in the last instruction, and is not now (Cia.pulse) */

@@ -77,6 +77,13 @@ SPRITE_CYCLE.forEach((c, n) => { FIRST_OF[c] = n; SECOND_OF[c + 1] = n; });
  * cleared at the left edge when the vertical is clear and set at the right one, with RSEL and CSEL as they are then
  * (borders opened that way stay open); the border covers the sprites.
  *
+ * The sprites' collisions come of the pixels: at each pixel the sprites that have one there touch each other where
+ * they are two or more (`spriteSprite`, $D01E) and the graphics where its pixel is foreground (`spriteGraphics`,
+ * $D01F), on every line, under the side borders too; in the top and bottom border and with the screen off there are no
+ * graphics to touch. A read (readCollisions) gets the collisions of the cycles before its own and clears the register
+ * after its own cycle's pixels; a collision that began is told once for its flag of $D019 (collided). All as VICE has
+ * them, measured with fixtures/vic-frames/collisions.asm.
+ *
  * `pixels` is the picture as a screen has it: this frame down to the beam, the frame before below it. `frame` is the
  * last frame drawn whole. Where the sprites were drawn is kept the same way: `showing` this frame's so far, `shown` the
  * last frame's (VicSpriteShow: a box each time a sprite's DMA starts, as wide and as high as the rows it drew).
@@ -141,6 +148,21 @@ export class VicBeam {
   private sDmaRun = new Int32Array(8);
   private sShow = new Int16Array(8).fill(-1);
   private sShowRun = new Int32Array(8);
+  /** the sprites that have touched (a bit each) since the register was last read: each other ($D01E), and the
+   *  graphics' foreground ($D01F) */
+  spriteSprite = 0;
+  spriteGraphics = 0;
+  /** the collision register read in this cycle ($1e, $1f; 0: none): cleared once the cycle's pixels are drawn */
+  private clear = 0;
+  /** collisions that began (the register was 0) and are not taken yet (collided): their flags of $D019 (2: with the
+   *  graphics, 4: two sprites), and the cycle (counted as the C64's) whose pixels each began in */
+  private began = 0;
+  private beganGraphics = 0;
+  private beganSprites = 0;
+  /** the vertical border as the graphics have it (VICE's vborder and set_vborder): while it is set the graphics
+   *  fetched are no pixels, so no sprite touches them in the top and bottom border */
+  private gBorder = true;
+  private gSet = true;
 
   /**
    * `mem`: the memory it reads (as it is when it reads); `regs`: its registers ($00-$3f) and bank (at VIC_BANK) now;
@@ -166,6 +188,7 @@ export class VicBeam {
       this.den = on && at.line >= 0x30;
       this.vborder = !(on && at.line >= (rsel ? 51 : 55) && at.line < (rsel ? 251 : 247));
     }
+    this.gBorder = this.gSet = this.vborder;
   }
 
   /** what the next frame starts with (at the end of a frame) */
@@ -235,6 +258,32 @@ export class VicBeam {
     r[reg & 0x3f] = value;
   }
 
+  /**
+   * The CPU reads a collision register (`reg` $1e: the sprites that touched each other, $1f: those that touched the
+   * graphics' foreground) in cycle `clock`: the collisions in the pixels of the cycles before it, since the register
+   * was last read. The read clears it once the pixels of its own cycle are drawn, so a collision in those is lost
+   * (VICE's vicii_cycle: the cycle's pixels, then the clear).
+   */
+  readCollisions(clock: number, reg: number): number {
+    this.run(clock);
+    this.clear = reg;
+    return reg === 0x1e ? this.spriteSprite : this.spriteGraphics;
+  }
+
+  /**
+   * The collisions that began in the cycles drawn so far and were not told of yet: `take(flag, at)` is called for
+   * each kind, `flag` its bit of $D019 (2: a sprite and the graphics, 4: two sprites), `at` the cycle the VIC raises
+   * it in, the one after the pixels it began in. A collision begins when its register is 0: one that goes on begins
+   * anew in the cycle after a read.
+   */
+  collided(take: (flag: number, at: number) => void): void {
+    const b = this.began;
+    if (!b) return;
+    this.began = 0;
+    if (b & 2) take(2, this.beganGraphics + 1);
+    if (b & 4) take(4, this.beganSprites + 1);
+  }
+
   private next(): void {
     this.half = false;
     this.clock++;
@@ -296,6 +345,19 @@ export class VicBeam {
         this.g0 = gmode & 0x20 ? this.vr(((r[0x18] & 8) << 10) | (this.vc << 3) | this.rc) : this.vr(((r[0x18] & 0x0e) << 10) | ((ecm ? code & 0x3f : code) << 3) | this.rc);
         this.vc = (this.vc + 1) & 0x3ff; this.vmli = (this.vmli + 1) & 0x3f;
       } else this.g0 = this.vr(ecm ? 0x39ff : 0x3fff);
+    }
+    // The vertical border as the graphics have it (VICE's check_hborder, draw_graphics8 and the checks of each cycle,
+    // in its order): at the left edge it takes what the bottom line set; the byte fetched is no pixels while it is
+    // set; then the top line with DEN clears it at once, in any cycle, the bottom line sets it for the next left edge,
+    // and a line's first cycle takes that too. Under the border nothing of it is seen, but a sprite there touches no
+    // graphics, and with the side border opened on such a line the background is shown.
+    {
+      const rsel = (d011 & 8) !== 0, top = rsel ? 51 : 55, bottom = rsel ? 251 : 247;
+      if (s === (r[0x16] & 8 ? 16 : 17)) { if (L === bottom) this.gSet = true; this.gBorder = this.gSet; }
+      if (this.gBorder) this.g0 = 0;
+      if (L === top && d011 & 0x10) this.gBorder = this.gSet = false;
+      if (L === bottom) this.gSet = true;
+      if (s === 0) this.gBorder = this.gSet;
     }
     // A bad line puts the VIC in display state after the cycle's graphics fetch: a line made a bad line by a write to
     // $D011 in cycle w is one from cycle w+1, and its first fetch in display state, the first that counts VC, is
@@ -364,9 +426,20 @@ export class VicBeam {
     }
   }
 
-  /** the second part of the cycle: the border's flip-flops and the eight pixels, with the registers as the CPU's
-   *  write of the cycle left them */
+  /** the second part of the cycle: its pixels (paint), then the collision register read in the cycle is cleared, and
+   *  a collision that began in the cycle's pixels (its register was 0 before them) is kept for its flag of $D019 */
   private draw(): void {
+    const ss = this.spriteSprite, sg = this.spriteGraphics;
+    this.paint();
+    if (this.clear) { if (this.clear === 0x1e) this.spriteSprite = 0; else this.spriteGraphics = 0; this.clear = 0; }
+    if (!ss && this.spriteSprite && !(this.began & 4)) { this.began |= 4; this.beganSprites = this.clock; }
+    if (!sg && this.spriteGraphics && !(this.began & 2)) { this.began |= 2; this.beganGraphics = this.clock; }
+  }
+
+  /** the border's flip-flops and the cycle's eight pixels, with the registers as the CPU's write of the cycle left
+   *  them. The sprites are run on every line, also those above and below the picture, where they can touch each other
+   *  (and the graphics, with the border opened). */
+  private paint(): void {
     const r = this.regs, s = this.cycle, L = this.line;
     const d011 = this.d011b, d016 = this.d016b;
     // the border: the vertical flip-flop at the left edge (and the main one cleared there), the main one set at the
@@ -381,9 +454,8 @@ export class VicBeam {
     const grey = this.grey;
     this.grey = 0;
     const visible = L >= VIC_SCREEN.firstLine && L < VIC_SCREEN.firstLine + VIC_SCREEN.height;
-    if (!visible) this.sActive = 0;
-    const sprites = visible ? this.sPending | this.sActive : 0;
-    if (!visible || ((s < 12 || s > 59) && !sprites)) {
+    const sprites = this.sPending | this.sActive;
+    if ((!visible || s < 12 || s > 59) && !sprites) {
       if (flipAt >= 0) this.mainBorder = flipTo;
       return;
     }
@@ -392,7 +464,7 @@ export class VicBeam {
     const border = r[0x20] & 15, bg0 = r[0x21] & 15;
     const ecm = (d011 & 0x40) !== 0, bmm = (d011 & 0x20) !== 0, mcBefore = (d016 & 0x10) !== 0, mcAfter = (r[0x16] & 0x10) !== 0, xs = d016 & 7;
     let mb = this.mainBorder, gbuf = this.gbuf, gcode = this.gcode, gcol = this.gcol, gphase = this.gphase, gpair = this.gpair;
-    let pending = this.sPending, active = this.sActive;
+    let pending = this.sPending, active = this.sActive, touchedSprites = 0, touchedGraphics = 0;
     const sX = this.sX;
     if (sprites) for (let n = 0; n < 8; n++) sX[n] = r[n * 2] | (r[0x10] >> n & 1 ? 0x100 : 0);
     for (let p = 0; p < 8; p++) {
@@ -425,14 +497,14 @@ export class VicBeam {
       // the sprites: each started where the beam's X is its own, the lowest number with a pixel here wins
       if (pending | active) {
         const X = x0 - 8 + p, bx = X < 0 ? X + 504 : X;
-        let won = -1, pix = 0;
+        let won = -1, pix = 0, here = 0;
         for (let n = 7; n >= 0; n--) {
           const m = 1 << n;
           if (pending & m && bx === sX[n]) {
             this.sReg[n] = this.sData[n]; this.sPix[n] = 0;
             this.sXFlop |= m; this.sMcFlop |= m;
             active |= m; pending &= ~m;
-            this.shownAt(n, L, x0 + p);
+            if (visible) this.shownAt(n, L, x0 + p);
           }
           if (!(active & m)) continue;
           let reg = this.sReg[n];
@@ -446,15 +518,17 @@ export class VicBeam {
             this.sReg[n] = reg;
           }
           if (r[0x1d] & m) this.sXFlop ^= m; else this.sXFlop |= m;
-          if (this.sPix[n]) { won = n; pix = this.sPix[n]; }
+          if (this.sPix[n]) { won = n; pix = this.sPix[n]; here |= m; }
         }
+        // (the sprites with a pixel here touch the graphics' foreground, and each other where they are two or more)
+        if (here) { if (f) touchedGraphics |= here; if (here & (here - 1)) touchedSprites |= here; }
         // (behind the graphics it gives way to their foreground)
         if (won >= 0 && !(r[0x1b] >> won & 1 && f)) {
           if (pix === 1) { c = r[0x25] & 15; src = 5; } else if (pix === 3) { c = r[0x26] & 15; src = 6; } else { c = r[0x27 + won] & 15; src = 7 + won; }
         }
       }
       const sx = x0 + p;
-      if (sx < 0 || sx >= width) continue;
+      if (!visible || sx < 0 || sx >= width) continue;
       // (a colour register written in this cycle: light grey at its first pixel where that colour is drawn)
       if (mb) pixels[row + sx] = p === 0 && grey & 1 ? 15 : border;
       else pixels[row + sx] = p === 0 && src >= 0 && grey >> src & 1 ? 15 : c;
@@ -462,6 +536,7 @@ export class VicBeam {
     this.mainBorder = mb;
     this.gbuf = gbuf; this.gcode = gcode; this.gcol = gcol; this.gphase = gphase; this.gpair = gpair;
     this.sPending = pending; this.sActive = active;
+    this.spriteSprite |= touchedSprites; this.spriteGraphics |= touchedGraphics;
   }
 }
 

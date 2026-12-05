@@ -4848,7 +4848,28 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
       (och från cykel 57 på raden där den börjar visas). En sprite långt till höger (strålen vid dess X efter cykel
       57) som programmet flyttar åt vänster till nästa rad visas därmed på båda raderna; när alla spritar började
       vänta i cykel 57 tog starten till höger nästa rads väntan, och raden efter ritades inte.
-    - Inte emulerat: kollisionsregistren `$D01E`/`$D01F`.
+    - **Kollisionerna** (2026-12-05): för varje pixel tar VIC:en de spritar som har en pixel där. Är de två eller
+      fler sätts deras bitar i `$D01E`; är grafikens pixel förgrund sätts de i `$D01F`. Det sker på alla rader, även
+      ovanför och nedanför bilden, och under sidoborderna (i 38 kolumner även i kolumnen bordern täcker). I övre
+      och nedre bordern, och med skärmen av, finns ingen grafik att röra vid: den hämtade byten är inga pixlar medan
+      den vertikala bordervippan är satt (VICE:s `vborder`: nollställs på översta raden med DEN i vilken cykel som
+      helst, sätts vid vänsterkanten och i radens första cykel av det nedersta raden bad om).
+      - En läsning i cykel c ger kollisionerna i pixlarna till och med cykel c − 1, och registret nollställs när
+        cykel c:s pixlar är ritade: en kollision i läsningens egen cykel går förlorad.
+      - En kollision som börjar (registret var 0) sätter sin flagga i `$D019` (bit 1 grafik, bit 2 sprite) i cykeln
+        efter sina pixlar, och ger avbrott med samma bit i `$D01A`; en som fortsätter börjar om i cykeln efter en
+        läsning.
+      - Pixlarna har bara den VIC som ritar bilden (VicBeam). Sindris C64 frågar den genom `onVicRead` före en
+        läsning av `$D019`, `$D01E` eller `$D01F` och får flaggorna genom `collided(flaggor, cykel)`; AsmC64 kör
+        dessutom VicBeam ikapp efter varje instruktion, så att avbrottet tas i rätt cykel. Sindri för sig (uppackaren)
+        ritar inga pixlar och läser `$D01E`/`$D01F` som 0.
+      - Uppmätt mot VICE 3.10 med `fixtures/vic-frames/collisions.asm`: två spritar med en pixel var och `$D01F`
+        respektive `$D01E` lästa en cykel senare för varje bildruta (vad läsningen ser och vad den nollställer),
+        `$D019`, timer A läst i kollisionens avbrott (cykeln det tas i, från NOP:ar i båda faser) och åtta lägen i
+        och utanför borderna: alla tabeller lika.
+      - Varför: lft:s Lunatico (Year-top20 2016) läser `$D01F` på varje rasterrad i hälsningsdelen (cirklar med
+        bokstäver som rullar uppåt) och väljer `$D017` efter svaret; med 0 till svar ritades delen som åtta spritar
+        överst och skräp under.
   - **Ljuspennan** (Sindris VIC, 2026-12-05): dess linje är CIA 1:s PB4 (portens egen utsignal, en tangent i dess rad
     med kolumnen låg på port A, eller fire på joystickport 1). Cykeln efter att linjen går låg låser VIC:en X/2 + 1 i
     `$D013` (hela cykler, 4 mer per cykel: `$01` i cykel 13, `$C9` i cykel 0) och rasterraden i `$D014`, och sätter bit 3

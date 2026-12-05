@@ -194,6 +194,16 @@ Before 4 December 2026 it ran 12 seconds in the whole C64 and jumped into a BRK;
 seconds, until the read of `$dd0d` swallowed that NMI and the stack pointer was three too high. It now runs both
 sides, the CPU where VICE's is over 103 907 traced instructions.
 
+The sprites' collisions (`$d01e`, `$d01f`, and their flags, bits 1 and 2 of `$d019`) need the picture's pixels, which
+Sindri does not draw: by itself it reads the two registers as 0. A host that draws the VIC along with the run (Mimir's
+C64 screen, core's `VicBeam`) sets `C64.onVicRead`, asked before each read of `$d019`, `$d01e` or `$d01f` with the
+register and the cycle of the read, and gives the collision register's value (null: read as the registers have it); it
+tells of a collision that began with `C64.collided(flags, cycle)`, which raises the flags and, with their bits of
+`$d01a`, pulls the IRQ line low from that cycle. Measured in VICE 3.10 with `fixtures/vic-frames/collisions.asm`: a
+read sees the pixels of the cycles before its own, clears the register after the pixels of its own cycle, and the
+flag is up in the cycle after the pixels the collision began in. lft's Lunatico (2016) reads `$d01f` on every raster
+line of its greetings part and picks its `$d017` by the answer.
+
 The light pen latches where the beam is: its line is CIA 1's PB4 (driven low by the port's own output, a key of its row
 pressed in a column port A drives low, or joystick port 1's fire button), and in the cycle after it goes low the VIC
 puts the X position halved plus one in `$d013` (whole cycles: 4 more a cycle, `$01` in cycle 13, `$c9` in cycle 0)
@@ -826,7 +836,7 @@ in Ultimax mode after the running instruction, the line held until the cartridge
   are put back for the one protection Sindri knows (US Gold's), so another protection that reads a place twice and
   wants two answers does not get through. The VIC takes the
   bus in its badlines' and sprite fetches' cycles, but draws nothing: a program that reads what is on the screen (a
-  sprite collision) or relies on the VIC's own odd states (sprite crunching, the DMA delay shifting the
+  sprite collision, unless the host draws the picture and answers through `onVicRead`) or relies on the VIC's own odd states (sprite crunching, the DMA delay shifting the
   screen) may not get through; CIA timers are read in the instruction's last cycle (fetched as an opcode or operand, or
   as an indirect jump's pointer, in their own) and never read 0; of the 6510's dummy accesses only a one-byte
   instruction's read of the byte after it is made, and only in I/O. What the drive writes stays in memory; the image is
