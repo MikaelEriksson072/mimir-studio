@@ -20,7 +20,7 @@ import type { AsmCheck } from './asm-project';
 import type { AssembleResult } from './types';
 import type { ScriptCheck, ScriptEnd, ScriptRun, StackEntry } from './script';
 import { c64TextScreen, type ScriptScreen } from './script-screen';
-import { VIC_SCREEN, type RasterBeam, type VicScreen, type VicWriteMark } from './c64/vicscreen';
+import { VIC_SCREEN, type RasterBeam, type VicScreen, type VicSpriteShow, type VicWriteMark } from './c64/vicscreen';
 import { VicBeam, VIC_BANK, type VicCarry, type VicWrite } from './c64/vic-beam';
 import { h2, h4 } from './util/hex';
 import { RasterLog, rasterSummary, type RasterSource, type RasterSummary } from './asm-raster';
@@ -748,6 +748,27 @@ export class AsmC64 {
    *  seen being made. */
   pictureSoFar(): VicScreen {
     return { width: VIC_SCREEN.width, height: VIC_SCREEN.height, pixels: this.drawer.pixels.slice() };
+  }
+
+  /** Where the sprites were drawn in the picture (VicSpriteShow: a box each time a sprite's DMA starts, so a sprite
+   *  used again further down has one for each), as picture() has it: running, the last frame drawn whole; stopped
+   *  (`now`), this frame as the VIC drew it as far as the raster beam and on from there as it is now. */
+  vicSprites(now = false): VicSpriteShow[] {
+    if (!now && this.frame) return this.drawer.shown;
+    const d = this.drawer.clone();
+    d.finish();
+    return d.shown;
+  }
+
+  /** The sprites as pictureSoFar has them: this frame's down to the raster beam (as far as they are drawn), and the
+   *  frame before's below its line (`before`, the part above the beam's line left out). */
+  vicSpritesSoFar(): VicSpriteShow[] {
+    const d = this.drawer, row = d.line - VIC_SCREEN.firstLine, out = d.showing.map(s => ({ ...s }));
+    for (const s of d.shown) {
+      const top = Math.max(s.y, row + 1), h = s.y + s.h - top;
+      if (h > 0) out.push({ ...s, y: top, h, before: true });
+    }
+    return out;
   }
 
   /** where the raster beam is now: the line $D012 reads (its ninth bit in bit 7 of $D011) and the cycle of it the C64

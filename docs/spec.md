@@ -4944,6 +4944,27 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     nu med instruktionens adress och bytes, och `$D012`, `$D019` och `$D01A`, som bilden inte använder
     (`markOnly`). Medan det kör gäller det den senast hela bildrutan, stillastående den här och den förras efter
     strålen. Bilderna är fortfarande VICE:s pixel för pixel.
+  - **Spritevyn** (2026-12-05, användarens önskan: "i debug läge och i c64 screen, låt användaren slå på/av sprite
+    view, visar vad som är sprites på skärmen med rutor. I rutans ena hörn skall det visas en siffra vilket sprite
+    nummer som spriten har"): brytaren *Sprites* i skärmens huvud (av från början, sparad som `sprites` med skärmens
+    inställningar, gemensam för Assemblern och re-assemblerns debugger; den behöver inte *Raster*) ritar en ruta runt
+    varje sprite som VIC:en ritat i bildrutan, med spritens nummer (0–7) i rutans övre vänstra hörn. Varje nummer har
+    en egen färg (rutan och siffran; inte spritens egen färg, som kan vara bakgrundens), kantad med svart så att den
+    syns på alla C64:ans färger. Rutorna kommer från VIC:ens egen ritning (`VicBeam`): där en sprite startar på sin
+    X på en rad (skiftregistret laddas) växer dess ruta med den raden, och en ny ruta börjar när spritens DMA startar
+    igen. Så får en sprite som används igen längre ned (en multiplexer) en ruta varje gång, en sprite som flyttas i
+    sidled på vägen ned en ruta så bred som alla dess rader, en sträckt sprite (`$D017` växlad, sprite crunch) så hög
+    som raderna den faktiskt ritade, och en sprite långt till höger (X efter cykel 57) står en rad högre, som på en
+    riktig C64. En ruta skärs vid bildens kant, och en sprite i en ram som inte öppnats syns inte men har sin ruta.
+    Lägre nummer ligger överst, som VIC:en ritar dem; ligger två spritar i samma hörn (lagda över varandra) står
+    siffrorna bredvid varandra. Varje ruta säger t.ex. *Sprite 1 · X 160 ($0A0), Y 80 ($50) · pointer $C0:
+    $3000-$303E · 48×21 pixels · colour 2, twice as wide* (för skärmläsare och testerna), och gruppen *Sprites on the
+    picture …: 4 shown, sprites 0 ×2, 1, 2*. `VicSpriteShow` (`c64/vicscreen.ts`): rutan i bildens pixlar och spritens
+    register när dess första rad ritades. `AsmC64.vicSprites(now)`: medan det kör den senast hela bildrutan som
+    bilden (`VicBeam.shown`); stillastående så som `picture(true)` ritar den (den här bildrutan till strålen och vidare
+    med registren som de är nu, en kopia av `VicBeam` som ritar klart); `vicSpritesSoFar()` som `pictureSoFar()`
+    (långsammare än C64:an): den här bildrutans rutor så långt de ritats och den förras under strålens rad, bleka.
+    Rutorna syns också i den stora skärmen och i den sparade bilden efter Stop.
   - **Tidslinjen för laddningar** (2026-12-04, användarens önskan: under C64-fönstret en tidslinje för diskens och
     bandets laddningar): under hela C64:ans bild ritar `LoadTimeline.tsx` vad diskettstationen och datasetten gjort
     sedan körningen började, på en tidsaxel i C64:ans sekunder, när körningen har en station eller ett band (i dag

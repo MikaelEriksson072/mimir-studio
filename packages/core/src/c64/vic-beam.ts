@@ -3,7 +3,7 @@
  * A whole C64's run (AsmC64) takes it along with the CPU: before the CPU writes to memory or to a register of the VIC,
  * the VIC has done its own of that cycle, so that a program that changes the screen, a character set, a sprite's
  * pointer or its picture while the beam is on its way down is drawn as the beam found each of them. */
-import { VIC_SCREEN, type VicScreen } from './vicscreen';
+import { VIC_SCREEN, type VicScreen, type VicSpriteShow } from './vicscreen';
 
 /** A write to the VIC during a frame: register `reg` ($00-$3f), or its bank (`reg` VIC_BANK, `value` 0-3), made in
  *  cycle `at` of the frame (raster line × 63 + the line's cycle, 0-62, as Sindri counts them) */
@@ -78,7 +78,8 @@ SPRITE_CYCLE.forEach((c, n) => { FIRST_OF[c] = n; SECOND_OF[c + 1] = n; });
  * (borders opened that way stay open); the border covers the sprites.
  *
  * `pixels` is the picture as a screen has it: this frame down to the beam, the frame before below it. `frame` is the
- * last frame drawn whole.
+ * last frame drawn whole. Where the sprites were drawn is kept the same way: `showing` this frame's so far, `shown` the
+ * last frame's (VicSpriteShow: a box each time a sprite's DMA starts, as wide and as high as the rows it drew).
  */
 export class VicBeam {
   /** the registers ($00-$3f) and the bank (at VIC_BANK) as the VIC has them now */
@@ -132,6 +133,14 @@ export class VicBeam {
   private sReg = new Int32Array(8);
   private sPix = new Uint8Array(8);
   private sX = new Int32Array(8);
+  /** where the sprites were drawn: this frame's so far, and the last frame drawn whole's */
+  showing: VicSpriteShow[] = [];
+  shown: VicSpriteShow[] = [];
+  /** each sprite's DMA starts counted (a box ends where its DMA starts anew), and its box being drawn: its place in
+   *  `showing` (-1 none) and the count it was started at */
+  private sDmaRun = new Int32Array(8);
+  private sShow = new Int16Array(8).fill(-1);
+  private sShowRun = new Int32Array(8);
 
   /**
    * `mem`: the memory it reads (as it is when it reads); `regs`: its registers ($00-$3f) and bank (at VIC_BANK) now;
@@ -174,6 +183,8 @@ export class VicBeam {
       const v = me[k];
       b[k] = k !== 'frame' && ArrayBuffer.isView(v) ? (v as Uint8Array).slice() : v;
     }
+    // (the boxes being drawn grow as the beam goes on: its own; the last frame's are done and kept as they are)
+    b.showing = this.showing.map(s => ({ ...s }));
     return b as unknown as VicBeam;
   }
 
@@ -233,6 +244,25 @@ export class VicBeam {
     this.line = 0;
     this.frame = this.pixels.slice();
     this.frames++;
+    this.shown = this.showing; this.showing = [];
+    this.sShow.fill(-1);
+  }
+
+  /** Sprite `n` is started on line `L` at the picture's pixel `x` (its row's first): its box grows to take the row in,
+   *  or a new one is started where its DMA started anew since the box was begun. */
+  private shownAt(n: number, L: number, x: number): void {
+    const r = this.regs, m = 1 << n, w = r[0x1d] & m ? 48 : 24, y = L - VIC_SCREEN.firstLine, i = this.sShow[n];
+    if (i >= 0 && this.sShowRun[n] === this.sDmaRun[n]) {
+      const o = this.showing[i], right = Math.max(o.x + o.w, x + w);
+      o.x = Math.min(o.x, x); o.w = right - o.x; o.h = Math.max(o.h, y - o.y + 1);
+      return;
+    }
+    this.sShow[n] = this.showing.length; this.sShowRun[n] = this.sDmaRun[n];
+    const ptr = this.sPtr[n];
+    this.showing.push({
+      n, x, y, w, h: 1, sx: this.sX[n], sy: r[1 + 2 * n], ptr, addr: (r[VIC_BANK] << 14) | (ptr << 6),
+      color: r[0x27 + n] & 15, mc: (r[0x1c] & m) !== 0, wide: w === 48, tall: (r[0x17] & m) !== 0, behind: (r[0x1b] & m) !== 0,
+    });
   }
 
   /** a byte as the VIC reads it now: 14 bits in its bank, the character ROM at $1000-$1fff of banks 0 and 2 */
@@ -295,7 +325,7 @@ export class VicBeam {
       const on = r[0x15] & ~this.sDma;
       if (on) for (let n = 0; n < 8; n++) {
         const m = 1 << n;
-        if (on & m && r[1 + 2 * n] === (L & 0xff)) { this.sDma |= m; this.sMcBase[n] = 0; this.sExp |= m; }
+        if (on & m && r[1 + 2 * n] === (L & 0xff)) { this.sDma |= m; this.sMcBase[n] = 0; this.sExp |= m; this.sDmaRun[n]++; }
       }
       if (s === 55) this.sExp ^= this.sDma & r[0x17];
     } else if (s === 57) {
@@ -402,6 +432,7 @@ export class VicBeam {
             this.sReg[n] = this.sData[n]; this.sPix[n] = 0;
             this.sXFlop |= m; this.sMcFlop |= m;
             active |= m; pending &= ~m;
+            this.shownAt(n, L, x0 + p);
           }
           if (!(active & m)) continue;
           let reg = this.sReg[n];

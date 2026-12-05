@@ -552,6 +552,10 @@ test('the re-assembler\'s debugger goes on from a VICE snapshot: the whole C64 a
   await screen.getByRole('switch', { name: 'Raster view' }).check();
   // (the narrow column's head keeps the switch's word, and its last button is not cut off)
   await expect(screen.locator('.c64s-rast .lbl')).toBeVisible();
+  // Sprites: a box round each sprite the snapshot's C64 drew, its number in the corner (the switch's word kept too)
+  await screen.getByRole('switch', { name: 'Sprite view' }).check();
+  await expect(screen.locator('.c64s-spr .lbl')).toBeVisible();
+  await expect(screen.getByRole('group', { name: /^Sprites on the picture \(.*\): (none shown|\d+ shown, sprites? [\d ×,]+)$/ })).toBeAttached();
   // (and the Speed choice is there, at the C64's own speed)
   await expect(screen.getByRole('combobox', { name: 'Speed' })).toHaveValue('1');
   const head = await screen.locator('.c64s-head').boundingBox(), close = await screen.getByRole('button', { name: 'Close the C64 screen' }).boundingBox();

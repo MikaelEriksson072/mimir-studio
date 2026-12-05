@@ -467,6 +467,93 @@ test('the Assembler in the whole C64: RUN typed at READY, stopped at the program
   await page.getByRole('combobox', { name: 'Runs in' }).selectOption('memory');
 });
 
+test('the sprite view of the whole C64\'s screen: a box round each sprite the VIC drew, its number in the corner; a sprite used again further down a box each time, sprites laid over each other their numbers side by side', async ({ workDir: work, app, page }) => {
+  const vice = 'C:\\C64\\VICE';
+  const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };
+  test.skip(!process.env.C64_ROMS && !found(), 'needs VICE\'s ROMs');
+  const dir = join(work, 'sprites');
+  mkdirSync(dir);
+  // three sprites of one shape (all set): 0 at X 100, Y 80, and again from Y 150 once the beam is past line 120 (a
+  // multiplexer); 1 twice as wide at X 160, Y 80, and 2 laid over it
+  writeFileSync(join(dir, 'main.asm'), ['BasicUpstart2(start)', 'start:', '  sei', '  ldx #62', '  lda #$ff', '!fill:', '  sta $3000,x', '  dex', '  bpl !fill-',
+    '  lda #$c0', '  sta $07f8', '  sta $07f9', '  sta $07fa', '  lda #1', '  sta $d027', '  lda #2', '  sta $d028', '  lda #5', '  sta $d029',
+    '  lda #100', '  sta $d000', '  lda #160', '  sta $d002', '  sta $d004', '  lda #80', '  sta $d003', '  sta $d005', '  lda #0', '  sta $d010',
+    '  lda #%00000010', '  sta $d01d', '  lda #%00000111', '  sta $d015',
+    'loop:', '  lda #80', '  sta $d001', '!w:', '  lda $d012', '  cmp #120', '  bne !w-', '  lda #150', '  sta $d001', '!w:', '  lda $d012', '  cmp #200', '  bne !w-', '  jmp loop', ''].join('\n'));
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  await page.getByRole('combobox', { name: 'Runs in' }).selectOption('c64');
+  await page.getByRole('button', { name: /^Debug/ }).click();
+  const dbgPanel = page.getByRole('complementary', { name: 'Debugger' });
+  await expect(dbgPanel.getByRole('status')).toContainText('main.asm line 3', { timeout: 30_000 });
+  const screen = page.getByRole('region', { name: 'C64 screen' });
+  await expect(screen.getByRole('img')).toBeVisible();
+
+  // off at first: no boxes (and it does not need Raster)
+  const sw = screen.getByRole('switch', { name: 'Sprite view' });
+  await expect(sw).not.toBeChecked();
+  await expect(screen.getByRole('switch', { name: 'Raster view' })).not.toBeChecked();
+  const all = screen.getByRole('group', { name: /^Sprites on the picture/ });
+  await expect(all).toHaveCount(0);
+  await sw.check();
+  await expect(all).toHaveAttribute('aria-label', /: none shown$/);
+
+  // running: the last frame drawn whole, the four boxes
+  await page.getByRole('button', { name: /^Continue/ }).click();
+  await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
+  await expect(all).toHaveAttribute('aria-label', 'Sprites on the picture (a box round each where the VIC drew it, its number in the corner): 4 shown, sprites 0 ×2, 1, 2', { timeout: 15_000 });
+  const box = (name: string) => screen.getByRole('group', { name, exact: true });
+  const zero = box('Sprite 0 · X 100 ($064), Y 80 ($50) · pointer $C0: $3000-$303E · 24×21 pixels · colour 1');
+  const again = box('Sprite 0 · X 100 ($064), Y 150 ($96) · pointer $C0: $3000-$303E · 24×21 pixels · colour 1');
+  const one = box('Sprite 1 · X 160 ($0A0), Y 80 ($50) · pointer $C0: $3000-$303E · 48×21 pixels · colour 2, twice as wide');
+  const two = box('Sprite 2 · X 160 ($0A0), Y 80 ($50) · pointer $C0: $3000-$303E · 24×21 pixels · colour 5');
+  for (const b of [zero, again, one, two]) await expect(b).toBeVisible();
+  // where the sprite's pixels are: X + 8 across, from the line after its Y (line 16 the picture's first)
+  const img = (await screen.getByRole('img').boundingBox())!, k = img.width / 384;
+  const near = async (b: typeof zero, x: number, y: number, w: number, h: number) => {
+    const r = (await b.boundingBox())!;
+    expect([r.x - img.x, r.y - img.y, r.width, r.height].map((v, i) => Math.abs(v - [x, y, w, h][i] * k) < 1.5)).toEqual([true, true, true, true]);
+  };
+  await near(zero, 108, 81 - 16, 24, 21);
+  await near(again, 108, 151 - 16, 24, 21);
+  await near(one, 168, 81 - 16, 48, 21);
+  await near(two, 168, 81 - 16, 24, 21);
+  // (the white sprite's pixel in its box's middle)
+  const px = await screen.getByRole('img').evaluate((cv: HTMLCanvasElement) => { const s = cv.width / 384, d = cv.getContext('2d')!.getImageData(Math.floor(120 * s), Math.floor(75 * s), 1, 1).data; return [d[0], d[1], d[2]]; });
+  expect(px).toEqual([255, 255, 255]);
+  // the number in the top left corner of each; 1 and 2 in the same corner, side by side
+  const tag = (b: typeof zero) => b.locator('.c64s-sbox-n');
+  for (const [b, n] of [[zero, '0'], [again, '0'], [one, '1'], [two, '2']] as const) await expect(tag(b)).toHaveText(n);
+  const z = (await zero.boundingBox())!, t0 = (await tag(zero).boundingBox())!;
+  expect(Math.abs(t0.x - z.x)).toBeLessThan(2);
+  expect(Math.abs(t0.y - z.y)).toBeLessThan(2);
+  const t1 = (await tag(one).boundingBox())!, t2 = (await tag(two).boundingBox())!;
+  expect(Math.abs(t1.y - t2.y)).toBeLessThan(1);
+  expect(t2.x - t1.x).toBeGreaterThanOrEqual(t1.width - 1);
+  await shot(page, '10c-c64-sprites');
+
+  // shown large too
+  await screen.getByRole('button', { name: 'Show the screen large' }).click();
+  const large = page.getByRole('dialog', { name: 'The C64 screen, large' });
+  await expect(large.getByRole('group', { name: /^Sprites on the picture.*: 4 shown/ })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(large).toHaveCount(0);
+
+  // stopped and the run ended: the kept picture keeps them; the switch off takes them away, and it is kept
+  await page.getByRole('button', { name: 'Pause' }).click();
+  await expect(page.getByRole('button', { name: /^Continue/ })).toBeVisible();
+  await expect(one).toBeVisible();
+  await page.getByRole('button', { name: 'Stop' }).click();
+  await expect(page.getByRole('tabpanel', { name: 'Last run' })).toContainText(/Stopped at \$/);
+  await expect(one).toBeVisible();
+  await sw.uncheck();
+  await expect(all).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('kr.scriptScreen') ?? '{}').sprites)).toBe(false);
+  await page.getByRole('combobox', { name: 'Runs in' }).selectOption('memory');
+});
+
 test('the speed of the whole C64: 100% is the C64\'s own time, 10% a tenth of it with the picture shown as the beam draws it, Turbo faster; picked in the screen\'s head, changed as it runs, kept', async ({ workDir: work, app, page }) => {
   const vice = 'C:\\C64\\VICE';
   const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };

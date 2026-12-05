@@ -107,6 +107,26 @@ export interface VicWriteMark {
   before: boolean;
 }
 
+/** A sprite shown in a frame (AsmC64.vicSprites): the box of VIC_SCREEN's picture it was drawn in, from the first pixel
+ *  of its first row to the last of its last (`x` and `y` the box's top left, less than 0 where it starts in a blank the
+ *  picture does not show; `w` and `h` its size, 24 or 48 pixels wide and 21 or 42 high when the program leaves it
+ *  alone), and its registers as its first row was drawn. A sprite the VIC shows again further down the frame (a
+ *  multiplexer: its DMA started anew) is a box of its own each time; one moved sideways on its way down has a box as
+ *  wide as all of its rows. */
+export interface VicSpriteShow {
+  /** its number, 0-7 */
+  n: number;
+  x: number; y: number; w: number; h: number;
+  /** its position registers: X (9 bits, the ninth in $D010) and Y */
+  sx: number; sy: number;
+  /** its pointer (the screen's $3f8 + n) and where its 63 bytes are in the 64 KB (the VIC's bank added) */
+  ptr: number; addr: number;
+  /** its colour ($d027 + n), multicolour ($d01c), wide ($d01d), tall ($d017), behind the graphics ($d01b) */
+  color: number; mc: boolean; wide: boolean; tall: boolean; behind: boolean;
+  /** from the frame before: below the raster beam while a picture is being drawn (pictureSoFar) */
+  before?: boolean;
+}
+
 /** The beam's place in VIC_SCREEN's picture: the row its line is drawn in and the first pixel of its cycle (x = 8 ×
  *  cycle − 104, as vicFrame draws a cycle's eight pixels). Below 0 or past the picture's size it is in a blank the
  *  picture does not show: lines 0-15 above it and 288-311 below, cycles 0-11 left of it and 60-62 right. */

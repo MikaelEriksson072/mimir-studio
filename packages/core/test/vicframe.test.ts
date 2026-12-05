@@ -186,6 +186,40 @@ describe.skipIf(!roms)('a running C64\'s screen against VICE', () => {
     // (neither picture is changed by it)
     expect(Array.from(m.picture().pixels)).toEqual(Array.from(last.pixels));
   });
+
+  it('says where the sprites were drawn: sprites.asm\'s eight at Y 60, and again from Y 112 (a multiplexer)', () => {
+    const prg = fixture('sprites.prg');
+    const c = { ok: true, entry: 0x080e, entryFrom: 'basic', asm: { prg, written: new Uint8Array(0x10000) }, check: { names: new Map(), lines: [] } };
+    const m = new AsmC64(c as unknown as ConstructorParameters<typeof AsmC64>[0], { roms: roms! } as AsmC64Options);
+    m.runFor(100 * FRAME_CYCLES, null);
+    const shows = m.vicSprites();
+    // the first eight from line 61 (row 45), X + 8 across; 1 and 2 twice as wide, 3 twice as tall; their pointers
+    // written from sprite 7's down, $c0 and $c1 by turns
+    const X = [40, 76, 112, 148, 184, 220, 256, 292];
+    expect(shows.slice(0, 8).map(s => [s.n, s.x, s.y, s.w, s.h, s.ptr])).toEqual(X.map((x, n) => [n, x + 8, 45, n === 1 || n === 2 ? 48 : 24, n === 3 ? 42 : 21, n & 1 ? 0xc0 : 0xc1]));
+    expect(shows.slice(0, 8).map(s => [s.mc, s.behind])).toEqual(X.map((_, n) => [n === 4 || n === 5, n === 0 || n === 6]));
+    // and again from line 113, all twice as tall and stretched: 65 high
+    expect(shows.slice(8).map(s => [s.n, s.x, s.y, s.h, s.sy, s.tall])).toEqual(X.map((x, n) => [n, x + 8, 97, 65, 112, true]));
+    // (every row of both shapes has pixels set: sprite 3's, purple, are on the rows of its two boxes from the first to
+    // the last, within its columns)
+    const span = (from: number, n: number) => Array.from({ length: n }, (_, k) => from + k);
+    const pic = m.picture(), rows: number[] = [];
+    for (let y = 0; y < pic.height; y++) for (let x = 156; x < 180; x++) if (pic.pixels[y * pic.width + x] === 4) { rows.push(y); break; }
+    expect(rows).toEqual([...span(45, 42), ...span(97, 65)]);
+    // stopped on line 150, as picture(true) draws it: the stretching is not done yet there, and the rest of the frame
+    // is drawn with $d017 as it is now, so the second boxes are shorter; they are where picture(true)'s pixels are
+    m.runUntil(m.untilLine(150), 100_000);
+    const now = m.vicSprites(true), npic = m.picture(true), nrows: number[] = [];
+    for (let y = 0; y < npic.height; y++) for (let x = 156; x < 180; x++) if (npic.pixels[y * npic.width + x] === 4) { nrows.push(y); break; }
+    expect(now.map(s => [s.n, s.y])).toEqual(shows.map(s => [s.n, s.y]));
+    const h3 = now[11].h;
+    expect(h3).toBeLessThan(65);
+    expect(nrows).toEqual([...span(45, 42), ...span(97, h3)]);
+    // as the beam draws: this frame's down to it (line 149: on 150 it has not got to them), the frame before's below
+    const so = m.vicSpritesSoFar();
+    expect(so.filter(s => !s.before).map(s => [s.n, s.y, s.h])).toEqual(shows.map(s => [s.n, s.y, s.y < 97 ? s.h : 150 - 16 - s.y]));
+    expect(so.filter(s => s.before).map(s => [s.n, s.y, s.h])).toEqual(shows.slice(8).map(s => [s.n, 150 - 15, s.y + s.h - 135]));
+  });
 });
 
 describe('C64Pace', () => {
@@ -320,6 +354,46 @@ describe('VicBeam', () => {
     beam.write(at(110, 4), 0x10, 0x00); beam.write(at(110, 5), 0x0e, 140);
     beam.run(FRAME_CYCLES);
     expect(lines(beam, 140, 5)).toEqual(span(110, 12));
+  });
+
+  it('says where each sprite was drawn: a box from its first row to its last, 24 or 48 wide, with its registers', () => {
+    const { beam } = scene();
+    beam.write(at(50, 10), 0x17, 0x02); beam.write(at(50, 14), 0x1d, 0x01); beam.write(at(50, 18), 0x1c, 0x02);
+    beam.run(FRAME_CYCLES);
+    expect(beam.showing).toEqual([]);
+    expect(beam.shown).toEqual([
+      { n: 0, x: 108, y: 85, w: 48, h: 21, sx: 100, sy: 100, ptr: 0xc0, addr: 0x3000, color: 1, mc: false, wide: true, tall: false, behind: false },
+      { n: 1, x: 208, y: 85, w: 24, h: 42, sx: 200, sy: 100, ptr: 0xc0, addr: 0x3000, color: 2, mc: true, wide: false, tall: true, behind: false },
+    ]);
+    // (the box is where its pixels are: sprite 0 is all set)
+    const s = beam.shown[0], f = beam.frame!;
+    for (let y = s.y - 1; y <= s.y + s.h; y++) for (const x of [s.x - 1, s.x, s.x + s.w - 1, s.x + s.w]) {
+      const inside = y >= s.y && y < s.y + s.h && x >= s.x && x < s.x + s.w;
+      expect(f[y * 384 + x] === 1).toBe(inside);
+    }
+  });
+
+  it('gives a sprite used again further down a box each time (its DMA started anew), and a box as wide as a sprite moved on its way down', () => {
+    const { beam } = scene();
+    // sprite 1 four pixels to the right from line 110
+    beam.write(at(109, 20), 0x02, 204);
+    beam.write(at(130, 10), 0x01, 150);
+    beam.write(at(130, 14), 0x00, 60);
+    beam.run(FRAME_CYCLES);
+    expect(beam.shown.map(s => [s.n, s.x, s.y, s.w, s.h, s.sx, s.sy])).toEqual([
+      [0, 108, 85, 24, 21, 100, 100], [1, 208, 85, 28, 21, 200, 100], [0, 68, 135, 24, 21, 60, 150]]);
+  });
+
+  it('keeps the boxes of a copy that goes on by itself apart from its own', () => {
+    const { beam } = scene();
+    beam.run(FRAME_CYCLES);
+    // (lines 101-109 drawn; on line 110 the beam has not got to the sprites yet)
+    beam.run(at(312 + 110, 0));
+    expect(beam.showing.map(s => [s.n, s.h])).toEqual([[0, 9], [1, 9]]);
+    const copy = beam.clone();
+    copy.finish();
+    expect(copy.shown.map(s => [s.n, s.h])).toEqual([[0, 21], [1, 21]]);
+    expect(beam.showing.map(s => [s.n, s.h])).toEqual([[0, 9], [1, 9]]);
   });
 
   it('is the picture as the beam draws it: this frame down to the beam, the frame before under it', () => {

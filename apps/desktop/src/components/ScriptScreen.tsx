@@ -10,12 +10,14 @@
  * interrupt's, on the line written to $D012 and bit 7 of $D011; bars over its left border are the cycles the VIC takes
  * of each line (a bad line's, the sprites'), and the line under the pointer says its numbers; with Writes on, a dot
  * for each write the program made to the VIC where the beam was, the one under the pointer said and a click on it its
- * instruction in the code. Debugging, a click on a line of it runs on to that raster line. Speed in its head is how fast a whole C64 goes when it
+ * instruction in the code. Debugging, a click on a line of it runs on to that raster line. With Sprites on (in its
+ * head, Raster on or off), a box round each sprite the VIC drew in the frame, its number in the box's top left corner (a
+ * sprite used again further down, a box each time). Speed in its head is how fast a whole C64 goes when it
  * runs on in its time: slower than a C64, as a C64, or Turbo. Under the picture of a whole C64 with a disk drive or a
  * datasette, the timeline of what they did (LoadTimeline: Loads in its head). */
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { baCycles, badCycles, baRuns, beamPixel, c64SpeedText, h4, ioRegister, VIC_BANK, C64_SPEEDS, C64_TURBO, C64_BACKGROUND, C64_BORDER, C64_TEXT, h2, SCREEN_C64, screenRowText, screenSize, VIC_SCREEN, type RasterBeam, type MediaTimeline, type ScreenSize, type ScriptScreen, type VicLineUse, type VicScreen, type VicWriteMark } from '@mimir/core';
+import { baCycles, badCycles, baRuns, beamPixel, c64SpeedText, h4, ioRegister, VIC_BANK, C64_SPEEDS, C64_TURBO, C64_BACKGROUND, C64_BORDER, C64_TEXT, h2, SCREEN_C64, screenRowText, screenSize, VIC_SCREEN, type RasterBeam, type MediaTimeline, type ScreenSize, type ScriptScreen, type VicLineUse, type VicScreen, type VicSpriteShow, type VicWriteMark } from '@mimir/core';
 import { charRom } from '../lib/charrom';
 import { builtinFont } from '../lib/gfxview';
 import { Icon } from '../lib/icons';
@@ -75,6 +77,11 @@ export interface ScriptScreenProps {
   onWrite?: ((at: number) => void) | null;
   raster?: boolean;
   onRaster?: (on: boolean) => void;
+  /** where the VIC drew the sprites in the frame shown (AsmC64.vicSprites): given with `picture` and `onSpritesOn`, the
+   *  head has the Sprites switch, and with it on (`spritesOn`) a box round each, its number in the box's corner */
+  sprites?: VicSpriteShow[] | null;
+  spritesOn?: boolean;
+  onSpritesOn?: (on: boolean) => void;
   /** debugging in the whole C64, stopped: with Raster on, a click on a line of the picture runs on to that raster line
    *  (the line under the pointer shown as it moves). Null while it runs: a click is then the keyboard's focus only */
   onRasterLine?: ((line: number) => void) | null;
@@ -323,6 +330,51 @@ function WriteTag({ w, scale, pw, ph, where, click }: { w: VicWriteMark; scale: 
   );
 }
 
+/** each sprite number's colour for its boxes (not the sprite's own, which may be the background's): bright, edged with
+ *  black so that it shows on any of the C64's colours */
+export const SPRITE_BOX_RGB = ['#ff5252', '#ffa630', '#ffe14d', '#5ee86a', '#3fd3ea', '#6f9bff', '#c77dff', '#ff7ad9'];
+
+/** a sprite shown, in words: its number, its position registers, its pointer and bytes, its size and what is set */
+export const spriteText = (s: VicSpriteShow): string => {
+  const set = [s.mc && 'multicolour', s.wide && 'twice as wide', s.tall && 'twice as tall', s.behind && 'behind the graphics'].filter(Boolean);
+  return [
+    `Sprite ${s.n}`, `X ${s.sx} ($${s.sx.toString(16).toUpperCase().padStart(3, '0')}), Y ${s.sy} ($${h2(s.sy).toUpperCase()})`,
+    `pointer $${h2(s.ptr).toUpperCase()}: $${h4(s.addr).toUpperCase()}-$${h4(s.addr + 62).toUpperCase()}`, `${s.w}×${s.h} pixels`,
+    `colour ${s.color}${set.length ? `, ${set.join(', ')}` : ''}`, ...(s.before ? ['the frame before'] : []),
+  ].join(' · ');
+};
+
+/** The sprites the VIC drew in the frame shown: a box round each where its rows were drawn (cut at the picture's edge),
+ *  in its number's colour, the number in its top left corner; one from the frame before (the picture as the beam
+ *  draws it) faint. Lower numbers are on top, as the VIC draws them; numbers in the same corner (sprites laid over each
+ *  other) go side by side. */
+function SpriteBoxes({ shows, scale, pw, ph }: { shows: VicSpriteShow[]; scale: number; pw: number; ph: number }) {
+  const boxes = shows.flatMap(s => {
+    const l = Math.max(0, s.x), t = Math.max(0, s.y), r = Math.min(pw, s.x + s.w), b = Math.min(ph, s.y + s.h);
+    return r > l && b > t ? [{ s, l, t, r, b }] : [];
+  });
+  // (the numbers in one corner: the lowest first)
+  const nth = new Map<typeof boxes[number], number>(), at = new Map<string, number>();
+  for (const o of [...boxes].sort((a, b) => a.s.n - b.s.n)) {
+    const k = `${o.l},${o.t}`, i = at.get(k) ?? 0;
+    at.set(k, i + 1); nth.set(o, i);
+  }
+  const now = boxes.filter(o => !o.s.before);
+  const by = [0, 1, 2, 3, 4, 5, 6, 7].map(n => now.filter(o => o.s.n === n).length);
+  const said = by.flatMap((k, n) => (k ? [k > 1 ? `${n} ×${k}` : `${n}`] : []));
+  const label = `Sprites on the picture (a box round each where the VIC drew it, its number in the corner): ${now.length ? `${now.length} shown, sprite${said.length > 1 ? 's' : ''} ${said.join(', ')}` : 'none shown'}`;
+  return (
+    <div className="c64s-sprites" role="group" aria-label={label} style={{ width: pw * scale, height: ph * scale }}>
+      {[...boxes].sort((a, b) => b.s.n - a.s.n || Number(!!a.s.before) - Number(!!b.s.before)).map(o => (
+        <div key={`${o.s.n},${o.s.x},${o.s.y},${o.s.before ? 1 : 0}`} className={cx('c64s-sbox', o.s.before && 'before')} role="group" aria-label={spriteText(o.s)}
+          style={{ left: o.l * scale, top: o.t * scale, width: (o.r - o.l) * scale, height: (o.b - o.t) * scale, ['--sc' as string]: SPRITE_BOX_RGB[o.s.n] }}>
+          <span className="c64s-sbox-n" aria-hidden="true" style={{ left: nth.get(o)! * 12 - 1 }}>{o.s.n}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** the raster line under the pointer (Raster on), dashed in the accent colour, its words on the side away from the
  *  pointer (`x`: the pointer's pixel): its $D012 and bit 7 of $D011, what the VIC took of it (`use`; false: not
  *  known), and debugging (`click`) that a click runs to it */
@@ -342,7 +394,7 @@ function AimLine({ aim, scale, pw, click, use }: { aim: RasterAim; scale: number
 }
 
 /** The screen's picture (a C64 pixel a canvas pixel in `base`) at a scale, with the blinking cursor. */
-function Picture({ base, cursor, scale, dpr, label, beam = null, lines = null, aim = null, click = false, writes = null, hot = null, hotWhere = null, hotClick = false }: { base: HTMLCanvasElement; cursor: CursorPic | null; scale: number; dpr: number; label: string; beam?: RasterBeam | null; lines?: (VicLineUse | null)[] | null; aim?: RasterAim | null; click?: boolean; writes?: VicWriteMark[] | null; hot?: VicWriteMark | null; hotWhere?: string | null; hotClick?: boolean }) {
+function Picture({ base, cursor, scale, dpr, label, beam = null, lines = null, aim = null, click = false, writes = null, hot = null, hotWhere = null, hotClick = false, sprites = null }: { base: HTMLCanvasElement; cursor: CursorPic | null; scale: number; dpr: number; label: string; beam?: RasterBeam | null; lines?: (VicLineUse | null)[] | null; aim?: RasterAim | null; click?: boolean; writes?: VicWriteMark[] | null; hot?: VicWriteMark | null; hotWhere?: string | null; hotClick?: boolean; sprites?: VicSpriteShow[] | null }) {
   const pw = base.width, ph = base.height, { k, pixelated } = drawing(scale, dpr, pw, ph);
   const cv = useRef<HTMLCanvasElement>(null), cc = useRef<HTMLCanvasElement>(null);
   useLayoutEffect(() => {
@@ -364,6 +416,7 @@ function Picture({ base, cursor, scale, dpr, label, beam = null, lines = null, a
       <canvas ref={cv} width={pw * k} height={ph * k} role="img" aria-label={label} style={{ width: pw * scale, height: ph * scale, imageRendering: rendering }} />
       {cursor && <canvas ref={cc} className="c64-cursor" width={8 * k} height={8 * k} aria-hidden="true"
         style={{ left: (BX + cursor.col * 8) * scale, top: (BY + cursor.row * 8) * scale, width: 8 * scale, height: 8 * scale, imageRendering: rendering }} />}
+      {sprites && <SpriteBoxes shows={sprites} scale={scale} pw={pw} ph={ph} />}
       {beam && lines && <CycleStrip lines={lines} scale={scale} ph={ph} />}
       {beam && <RasterLines beam={beam} scale={scale} pw={pw} ph={ph} />}
       {writes && <WriteDots writes={writes} scale={scale} dpr={dpr} pw={pw} ph={ph} />}
@@ -373,7 +426,7 @@ function Picture({ base, cursor, scale, dpr, label, beam = null, lines = null, a
   );
 }
 
-export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, size, live, onExtended, onZoom, onMag, onSize, onCopy, onClose, picture = null, frame = 0, keys = null, tools = null, bar = null, beam = null, lines: vicLines = null, writes = null, writesOn = true, onWritesOn, writeWhere = null, onWrite = null, raster = false, onRaster, onRasterLine = null, speed = 1, onSpeed, rate = null, media = null, loadsOn = true, onLoadsOn, onLoadAddr = null, onLoadMenu = null }: ScriptScreenProps) {
+export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, size, live, onExtended, onZoom, onMag, onSize, onCopy, onClose, picture = null, frame = 0, keys = null, tools = null, bar = null, beam = null, lines: vicLines = null, writes = null, writesOn = true, onWritesOn, writeWhere = null, onWrite = null, raster = false, onRaster, sprites = null, spritesOn = false, onSpritesOn, onRasterLine = null, speed = 1, onSpeed, rate = null, media = null, loadsOn = true, onLoadsOn, onLoadAddr = null, onLoadMenu = null }: ScriptScreenProps) {
   // (a C64's picture is the VIC's: never extended)
   const extended = wantExtended && !picture;
   // the raster beam over the VIC's picture, while the Raster switch is on; debugging, a click on a line runs to it
@@ -383,6 +436,8 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
   // the writes to the VIC as dots (Raster and Writes on); the one under the pointer said, a click on it going to its
   // instruction
   const shownWrites = shownBeam && writesOn ? writes : null;
+  // a box round each sprite the VIC drew (Sprites on, with Raster on or off)
+  const canSprites = !!picture && !!onSpritesOn, shownSprites = canSprites && spritesOn ? sprites : null;
   // the timeline of loads under the picture: with a drive or a tape in the run, and the Loads switch on
   const canLoads = !!picture && !!media && (media.drive || media.tape), shownMedia = canLoads && loadsOn ? media : null;
   const [hot, setHot] = useState<VicWriteMark | null>(null);
@@ -586,6 +641,10 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
           <input type="checkbox" role="switch" className="switch" aria-label="Register writes" checked={writesOn} onChange={e => onWritesOn(e.target.checked)} />
           <span className="lbl">Writes</span>
         </label>}
+        {canSprites && <label className={cx('c64s-ext c64s-spr', spritesOn && 'on')} title="Sprites: a box round each sprite the VIC drew in the frame, where its rows were drawn, in a colour of its own number's and the number (0-7) in its top left corner. A sprite used again further down the screen (a multiplexer) has a box each time; one moved sideways on its way down a box as wide as all of its rows; one in a border the VIC does not open is hidden there, its box shown. Stopped, the picture above the raster beam is this frame's and below it as the VIC's registers are now">
+          <input type="checkbox" role="switch" className="switch" aria-label="Sprite view" checked={spritesOn} onChange={e => onSpritesOn!(e.target.checked)} />
+          <span className="lbl">Sprites</span>
+        </label>}
         {canLoads && onLoadsOn && <label className={cx('c64s-ext c64s-lds', loadsOn && 'on')} title="Loads: a timeline under the picture of what the disk drive and the datasette did since the run started: the KERNAL's LOAD, SAVE and OPEN calls, drive 8's motor, LED, head and the sectors it read (in the colour of their file), the datasette's motor, the pulses heard and the files of the tape they are in. Point at it for what happened then; the wheel zooms, a drag moves it, a double click shows the whole run">
           <input type="checkbox" role="switch" className="switch" aria-label="Disk and tape timeline" checked={loadsOn} onChange={e => onLoadsOn(e.target.checked)} />
           <span className="lbl">Loads</span>
@@ -637,7 +696,7 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
         }}
         onDoubleClick={() => { if (!aimOn) setLarge(true); }}>
         <Picture base={base} cursor={cursor} scale={scale} dpr={room.dpr} label={label} beam={shownBeam} lines={shownLines} aim={hoverOn ? aim : null} click={aimOn}
-          writes={shownWrites} hot={shownWrites ? hot : null} hotWhere={hot && writeWhere ? writeWhere(hot.at) : null} hotClick={!!onWrite} />
+          writes={shownWrites} hot={shownWrites ? hot : null} hotWhere={hot && writeWhere ? writeWhere(hot.at) : null} hotClick={!!onWrite} sprites={shownSprites} />
       </div>
       {shownMedia && <LoadTimeline t={shownMedia} onAddr={onLoadAddr} onMenu={onLoadMenu} />}
       <pre className="sr-only" aria-label="Text on the C64 screen">{lines.join('\n')}</pre>
@@ -656,7 +715,7 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
             <button ref={bigClose} className="icon-btn" aria-label="Close the large screen" title="Put the screen back beside the code (Esc)" onClick={closeLarge}><Icon name="x" size={14} /></button>
           </div>
           <div className="c64s-large-body" ref={setBigBody} onClick={closeLarge}>
-            {bigRoom.w > 0 && <Picture base={base} cursor={cursor} scale={fitScale(bigRoom.w, bigRoom.h, pw, ph, bigRoom.dpr)} dpr={bigRoom.dpr} label={`${label}, large`} beam={shownBeam} lines={shownLines} writes={shownWrites} />}
+            {bigRoom.w > 0 && <Picture base={base} cursor={cursor} scale={fitScale(bigRoom.w, bigRoom.h, pw, ph, bigRoom.dpr)} dpr={bigRoom.dpr} label={`${label}, large`} beam={shownBeam} lines={shownLines} writes={shownWrites} sprites={shownSprites} />}
           </div>
         </div>,
         document.body,

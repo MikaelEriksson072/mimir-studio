@@ -1933,8 +1933,8 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .c64s { flex: none; display: flex; flex-direction: column; min-width: 240px; min-height: 0; border-left: 1px solid var(--line); background: var(--bg); container: c64s / inline-size; }
 /* a narrow panel: its head keeps its buttons, leaving out Extended's word (Raster's and Writes' only below 300px: a
    switch alone there says too little), then the title, then the size */
-@container c64s (max-width: 430px) { .c64s-head .c64s-ext:not(.c64s-rast):not(.c64s-wrt):not(.c64s-lds) .lbl { display: none; } }
-@container c64s (max-width: 300px) { .c64s-head :is(.c64s-rast, .c64s-wrt, .c64s-lds) .lbl { display: none; } }
+@container c64s (max-width: 430px) { .c64s-head .c64s-ext:not(.c64s-rast):not(.c64s-wrt):not(.c64s-lds):not(.c64s-spr) .lbl { display: none; } }
+@container c64s (max-width: 300px) { .c64s-head :is(.c64s-rast, .c64s-wrt, .c64s-lds, .c64s-spr) .lbl { display: none; } }
 @container c64s (max-width: 350px) { .c64s-head .c64s-title { display: none; } }
 @container c64s (max-width: 280px) { .c64s-head .c64s-size { display: none; } }
 /* (a head too narrow for its parts goes on on a second row, from the right: nothing of it is cut off) */
@@ -2005,6 +2005,12 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .c64s-write-tag.left { right: 6px; }
 .c64s-raster-tag.right { right: 4px; }
 .c64s-raster-tag.left { left: 4px; }
+/* the sprites the VIC drew (Sprites in the head): a box round each in its number's colour (--sc), edged with black so
+   that it shows on any colour, the number in its top left corner; one from the frame before faint */
+.c64s-sprites { position: absolute; left: 0; top: 0; z-index: 1; pointer-events: none; }
+.c64s-sbox { position: absolute; box-sizing: border-box; border: 1px solid var(--sc, #fff); box-shadow: 0 0 0 1px rgb(0 0 0 / 0.65), inset 0 0 0 1px rgb(0 0 0 / 0.65); }
+.c64s-sbox.before { opacity: 0.45; }
+.c64s-sbox-n { position: absolute; top: -1px; min-width: 12px; box-sizing: border-box; padding: 0 2px; border-radius: 0 0 3px 0; background: var(--sc, #fff); color: #000; font: 600 10px/12px var(--font-code); text-align: center; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.65); }
 /* the timeline of loads under the whole C64's picture (LoadTimeline.tsx): drawn on a canvas, what the pointer is at
    said over it */
 .c64s-loads { flex: none; position: relative; border-top: 1px solid var(--line); background: #0d0c12; user-select: none; touch-action: none; }
