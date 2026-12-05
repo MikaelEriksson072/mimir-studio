@@ -206,7 +206,7 @@ export class AsmC64 {
   /** the last frame drawn whole: the cycle it started in and the writes made in it (vicWrites) */
   private lastFrameAt = 0;
   private lastWrites: VicWrite[] | null = null;
-  /** the last frame drawn whole, and how many were */
+  /** the last frame drawn whole, and how many were (the drawer's own count: those it finished in a write too) */
   private frame: VicScreen | null = null;
   drawn = 0;
   /** each interrupt taken since the program started, on the raster (Raster time, asm-raster.ts) */
@@ -718,9 +718,12 @@ export class AsmC64 {
   /** after an instruction: the VIC's cycles up to now drawn; a new frame: the writes of the one before kept for
    *  their marks */
   private tick(): void {
-    const m = this.m, d = this.drawer, n0 = d.frames;
+    const m = this.m, d = this.drawer;
     d.run(m.cycles);
-    if (d.frames !== n0) { this.frame = { width: VIC_SCREEN.width, height: VIC_SCREEN.height, pixels: d.frame! }; this.drawn += d.frames - n0; this.media?.frameDone(d.frame!, m.cycles); }
+    // (a write of the instruction draws the VIC up to its cycle first: a frame can have ended there, before this; when
+    // that was not counted, a program that writes as each frame ends, as Incoherent Nightmare's zoom does, kept the
+    // picture of the frame before it began)
+    if (d.frames !== this.drawn) { this.frame = { width: VIC_SCREEN.width, height: VIC_SCREEN.height, pixels: d.frame! }; this.drawn = d.frames; this.media?.frameDone(d.frame!, m.cycles); }
     const line = m.vic.line;
     if (line === this.lastLine) return;
     if (this.tapeDue) this.tapeIntoDatasette();

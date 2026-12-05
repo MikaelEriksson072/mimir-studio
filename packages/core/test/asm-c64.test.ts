@@ -73,6 +73,32 @@ describe.skipIf(!roms)('the Assembler\'s program in the whole C64', () => {
     expect([m.m.vic.read(0x14), m.peek(0xc000) & 3]).toEqual([0xfe, 1]);
   });
 
+  it('has each frame drawn whole as its picture when the program writes as a frame ends (Incoherent Nightmare\'s zoom)', () => {
+    // every instruction but the JMP writes in its last two cycles, so a frame mostly ends in the middle of one, and the
+    // write draws the VIC up to its cycle before the instruction is done
+    const c = checkAsm({ 'main.asm': `BasicUpstart2(start)
+start:
+  sei
+  lda #$7f
+  sta $dc0d
+!loop:
+  .for (var i = 0; i < 8; i++) inc $d020
+  jmp !loop-
+` }, 'main.asm', 'kickass');
+    const m = new AsmC64(c, { roms: roms! });
+    m.runFor(FRAME_CYCLES * 2, null);
+    const n0 = m.drawn;
+    m.runFor(FRAME_CYCLES * 50, null);
+    // (the frames that ended in such a write were drawn but not taken as the picture: it stayed as it was)
+    expect(m.drawn - n0).toBeGreaterThanOrEqual(49);
+    expect(m.drawn - n0).toBeLessThanOrEqual(51);
+    for (let k = 0; k < 6; k++) {
+      const before = m.picture().pixels;
+      m.runFor(FRAME_CYCLES, null);
+      expect(m.picture().pixels).not.toEqual(before);
+    }
+  });
+
   it('starts with RUN from READY and stops at its first instruction, the return into BASIC on the stack', () => {
     const c = checkAsm({ 'main.asm': BARS }, 'main.asm', 'kickass');
     const m = new AsmC64(c, { roms: roms! });
