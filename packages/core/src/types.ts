@@ -1187,14 +1187,16 @@ export type Line =
   | { k: 'ins'; a: Addr; n: number; mn: string; ext: ForcedMode; tok: Token[]; cmt: string; ill?: boolean; userCmt?: boolean; preview?: boolean; delay?: boolean }
   | { k: 'dat'; a: Addr; n: number; dir: '.byte' | '.word' | '.text'; tok: Token[]; cmt: string; mn?: string; ill?: boolean; userCmt?: boolean; preview?: boolean }
   /** `reloc`: the `.pseudopc … {` line of a relocated block (`open`: it holds the block's loaded bytes) and its `}`
-   *  (`close`); where a block relocated from inside it comes, the `}` that pauses it and the `.pseudopc` it goes on with */
-  | { k: 'dir'; a: Addr; n: number; tok: Token[]; cmt?: string; zp?: Addr; userCmt?: boolean; head?: HeadPart; reloc?: 'open' | 'close' | 'pause' | 'resume' }
+   *  (`close`); where a block relocated from inside it comes, the `}` that pauses it and the `.pseudopc` it goes on with;
+   *  `basic`: its comment is the BASIC line it writes (BasicUpstart2) */
+  | { k: 'dir'; a: Addr; n: number; tok: Token[]; cmt?: string; zp?: Addr; userCmt?: boolean; head?: HeadPart; reloc?: 'open' | 'close' | 'pause' | 'resume'; basic?: boolean }
   /** `raw`: written as it is (the lines of a block comment); `note`: part of a user Note; `zp`: the note is on the
    *  zero-page variable at this address (its `.label` line in the file head, whose `a` is the file's load address);
    *  `blockCmt`: part of the comment the user gave the block starting at `a` (Project.blockComments), under its header;
    *  `mark`: a mark the analysis made (where a loader part starts or ends); `reloc`: where a relocated block ends when
-   *  its .pseudopc was paused for one relocated from inside it, and not opened again */
-  | { k: 'cmt'; a: Addr; text: string; raw?: boolean; note?: boolean; zp?: Addr; blockCmt?: boolean; mark?: boolean; head?: HeadPart; reloc?: 'close' }
+   *  its .pseudopc was paused for one relocated from inside it, and not opened again; `basic`: a line of a BASIC
+   *  program as LIST shows it, above the bytes of that line (`a`: where the line starts) */
+  | { k: 'cmt'; a: Addr; text: string; raw?: boolean; note?: boolean; zp?: Addr; blockCmt?: boolean; mark?: boolean; head?: HeadPart; reloc?: 'close'; basic?: boolean }
   /** `user`: one of the empty lines the user inserted above this address (Project.blanks); `under`: one of those under
    *  its comment line or block (Note.below) */
   | { k: 'blank'; a: Addr; head?: HeadPart; user?: boolean; under?: boolean };

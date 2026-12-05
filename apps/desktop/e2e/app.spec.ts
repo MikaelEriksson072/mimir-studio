@@ -939,6 +939,54 @@ test('fold and unfold blocks', async ({ page }) => {
   });
 });
 
+test('a BASIC program is listed a line at a time, in its own colour, and is folded when it opens', async ({ app, page, workDir }) => {
+  await waitForListing(page);
+  // BasicUpstart2's comment is the BASIC line it writes, in the BASIC colour; that one line is not folded
+  const upstart = listing(page).locator('.row', { hasText: 'BasicUpstart2(start)' }).first();
+  await expect(upstart.locator('.cmt.basic')).toHaveText('// 10 SYS2064 ($0810)');
+
+  // 10 PRINT"{CLR}HELLO"  20 POKE53280,0  30 SYS2088, then inc $d020 / rts
+  const ascii = (s: string) => [...s].map(c => c.charCodeAt(0));
+  const lines: [number, number[]][] = [[10, [0x99, 0x22, 0x93, ...ascii('HELLO"')]], [20, [0x97, ...ascii('53280,0')]], [30, [0x9e, ...ascii('2088')]]];
+  const bytes: number[] = [];
+  let a = 0x0801;
+  for (const [n, t] of lines) { const next = a + 4 + t.length + 1; bytes.push(next & 0xff, next >> 8, n, 0, ...t, 0); a = next; }
+  const file = join(workDir, 'hello.prg');
+  writeFileSync(file, Uint8Array.from([0x01, 0x08, ...bytes, 0x00, 0x00, 0xee, 0x20, 0xd0, 0x60]));
+  await stubDialogs(app, { open: [file] });
+  await page.keyboard.press('Control+o');
+  const basic = listing(page).locator('.row .syn-comment.basic');
+
+  await test.step('the program opens with its BASIC block folded', async () => {
+    await expect(headerRow(page, '0801')).toContainText('BASIC · $0801-$0827');
+    await expect(headerRow(page, '0801').locator('.hdr-folded')).toContainText('lines folded');
+    await expect(basic).toHaveCount(0);
+    await expect(statusBar(page)).toContainText('$0828 · start');
+  });
+
+  await test.step('unfolded, each line stands above its bytes as LIST shows it, in the BASIC colour', async () => {
+    await headerRow(page, '0801').getByRole('button', { name: 'Unfold block' }).click();
+    await expect(basic).toHaveText(['// 10 PRINT"{clr}HELLO"', '// 20 POKE53280,0', '// 30 SYS2088 ($0828)']);
+    const rows = await listingRows(page);
+    const at = rows.findIndex(r => r.text === '// 20 POKE53280,0');
+    expect(rows[at + 1]).toMatchObject({ adr: '080f', text: expect.stringMatching(/\.byte \$1c, \$08, \$14, \$00, \$97/) });
+    const color = (l: Locator) => l.evaluate(e => getComputedStyle(e).color);
+    const end = listing(page).locator('.row .cmt', { hasText: 'the end of the BASIC program' });
+    expect(await color(basic.first())).not.toBe(await color(end));
+    expect(await color(basic.first())).toBe(await page.evaluate(() => { const s = document.createElement('span'); s.style.color = 'var(--syn-basic)'; document.body.append(s); const c = getComputedStyle(s).color; s.remove(); return c; }));
+  });
+
+  await test.step('a new analysis leaves the block unfolded', async () => {
+    const toggle = page.getByRole('button', { name: 'Data as code' });
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await expect(basic).toHaveCount(3);
+    await expect(headerRow(page, '0801').locator('.hdr-folded')).toHaveCount(0);
+  });
+});
+
 test('find text in the listing: every match marked, Enter and F3 step through them, a folded block opens', async ({ page }) => {
   await waitForListing(page);
   const input = page.getByRole('textbox', { name: 'Find in the listing' });

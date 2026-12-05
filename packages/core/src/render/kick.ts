@@ -477,6 +477,29 @@ function renderWith(A: AnalysisResult, project: ProjectInput, opts: RenderOption
     }
   }
 
+  /** A BASIC program a line at a time: the line as LIST shows it (a comment line of its own, `basic`, which the
+   *  listing colours), then the line's bytes (its link, its number, its tokens and the 0 that ends it), and the two
+   *  bytes that end the program after the last line. Bytes in the block that are in no line (the block made longer
+   *  than the program, or one marked as BASIC where no program was read) are plain rows. */
+  function basicRows(out: Line[], b: Block, ctx: RenderCtx) {
+    const bs = A.basics.find(x => x.start <= b.start && b.start < x.end);
+    const lines = bs ? bs.lines.filter(l => l.addr >= b.start && l.addr < b.end) : [];
+    const label = (a: Addr) => { const l = labelAt(a); if (l) out.push({ k: 'lbl', a, name: l.name }); };
+    const rows = (s: Addr, e: Addr, cmt = '') => { if (s >= e) return; if (s !== b.start) label(s); dataRows(out, s, e, ctx, { row: S.bytesPerRow, cmt: p => (p === s ? cmt : '') }); };
+    let p = b.start;
+    lines.forEach((l, i) => {
+      rows(p, l.addr);
+      if (l.addr !== b.start) label(l.addr);
+      out.push({ k: 'cmt', a: l.addr, text: basicLineComment(l, n4), basic: true });
+      // a line goes to the next one; the last to the 0 that ends it (a stub cut short where its code starts: there)
+      const end = Math.min(b.end, i + 1 < lines.length ? lines[i + 1].addr : l.addr + 4 + l.toks.length + 1);
+      dataRows(out, l.addr, end, ctx, { row: S.bytesPerRow });
+      p = end;
+    });
+    if (bs && bs.end > p && bs.end - 2 <= p) { const e = Math.min(b.end, bs.end); rows(p, e, 'the end of the BASIC program'); p = e; }
+    rows(p, b.end);
+  }
+
   function textRows(out: Line[], s: Addr, e: Addr, enc: TextEncoding, ctx: RenderCtx, opt: { noEnc?: boolean; cmt?: string } = {}) {
     const te = textEncoding(enc), pet = enc === 'petscii' || enc === 'petscii-mixed';
     // the characters of the assembler's table (64tass's with -a: the unshifted letters as a-z)
@@ -657,16 +680,16 @@ function renderWith(A: AnalysisResult, project: ProjectInput, opts: RenderOption
             // marker `+`, line 10, SYS and the start's digits)
             const kw = (s: string): Token => ({ t: 'dir', s });
             out.push(pcLine(asm, b.start, [numT(n4(b.start))], 'Basic'));
-            out.push({ k: 'dir', a: b.start, n: 4, tok: [kw('.word'), { t: 'p', s: ' (+), 10' }], cmt: text });
+            out.push({ k: 'dir', a: b.start, n: 4, tok: [kw('.word'), { t: 'p', s: ' (+), 10' }], cmt: text, basic: true });
             out.push({ k: 'dir', a: b.start + 4, n: b.end - b.start - 6, tok: [kw('.null'), { t: 'p', s: ' ' }, numT(n2(0x9e)), { t: 'p', s: ', ' }, { t: 'kw', s: 'format' }, { t: 'p', s: '(' }, { t: 'str', s: '"%d"' }, { t: 'p', s: ', ' }, ...tk, { t: 'p', s: ')' }] });
             out.push({ k: 'dir', a: b.end - 2, n: 0, tok: [{ t: 'def', s: '+' }] });
             out.push({ k: 'dir', a: b.end - 2, n: 2, tok: [kw('.word'), { t: 'p', s: ' ' }, numT('0')], cmt: 'the end of the BASIC program' });
-          } else out.push({ k: 'dir', a: b.start, n: b.end - b.start, tok: [{ t: 'kw', s: 'BasicUpstart2' }, { t: 'p', s: '(' }, ...tk, { t: 'p', s: ')' }], cmt: text });
+          } else out.push({ k: 'dir', a: b.start, n: b.end - b.start, tok: [{ t: 'kw', s: 'BasicUpstart2' }, { t: 'p', s: '(' }, ...tk, { t: 'p', s: ')' }], cmt: text, basic: true });
           ctx.needSeg = true;
         } else {
           seg('Basic');
           label(b.start);
-          dataRows(out, b.start, b.end, ctx, { cmt: p => { const l = bs && bs.lines.find(x => x.addr === p); return l ? basicLineComment(l, n4) : ''; }, row: S.bytesPerRow });
+          basicRows(out, b, ctx);
         }
         break;
       }
@@ -931,7 +954,8 @@ function renderWith(A: AnalysisResult, project: ProjectInput, opts: RenderOption
       };
       for (const l of body) {
         // a .pseudopc line holds the block's loaded bytes, but the lines inside it show them
-        const last = l.k === 'lbl' || (l.k === 'dir' && l.reloc === 'open') ? lpos(l.a) : 'n' in l && l.n > 0 ? lpos(l.a + l.n - 1) : -1;
+        // (a BASIC line's text stands above its bytes: a note on the line's first byte goes above it)
+        const last = l.k === 'lbl' || (l.k === 'dir' && l.reloc === 'open') || (l.k === 'cmt' && l.basic) ? lpos(l.a) : 'n' in l && l.n > 0 ? lpos(l.a + l.n - 1) : -1;
         while (k < noteAddrs.length && lpos(noteAddrs[k]) <= last) put(noteAddrs[k++]);
         withNotes.push(l);
       }

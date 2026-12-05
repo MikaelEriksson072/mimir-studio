@@ -89,6 +89,7 @@ export interface CellMarks { sel: { start: Addr; end: Addr } | null; cur: Addr |
 
 /** the tooltip of the user's comment at the end of a line */
 const USER_CMT_TIP = 'Your comment: ; edits it, Delete with the pointer here removes it';
+const BASIC_TIP = 'A line of the BASIC program, as LIST shows it (a control code by its name in braces, {clr})';
 
 /** A line's text. `mem`: the memory it is in, to name an instruction's opcode and cycles exactly in the box on its
  *  mnemonic; `cells`: write each byte of a data line as a cell of its own (a click on it picks that byte). */
@@ -103,9 +104,11 @@ export function LineBody({ l, onToken, mem, cells, ctx }: { l: ListingLine; onTo
   const illDat = l.k === 'dat' && l.ill && /^\$[0-9a-f]{2}$/i.test(l.tok[0]?.s ?? '');
   const datWord = illDat ? (/^\s*([a-z]{3})\b/i.exec(('cmt' in l && l.cmt) || '')?.[1] ?? OPC[parseInt(l.tok[0].s.slice(1), 16)].mn) : '';
   const user = 'userCmt' in l && !!l.userCmt;
+  // (BasicUpstart2's comment is the BASIC line it writes, in the BASIC lines' colour)
+  const basic = !user && l.k === 'dir' && !!l.basic;
   const cmt = 'cmt' in l && l.cmt ? (illDat
     ? <HoverCard className={cx('syn-comment', 'cmt', user && 'user', 'ill-tip')} card={insCard(datWord)}>{cs} {l.cmt}</HoverCard>
-    : <span className={cx('syn-comment', 'cmt', user && 'user')} title={user ? USER_CMT_TIP : undefined}>{cs} {l.cmt}</span>) : null;
+    : <span className={cx('syn-comment', 'cmt', user && 'user', basic && 'basic')} title={user ? USER_CMT_TIP : basic ? BASIC_TIP : undefined}>{cs} {l.cmt}</span>) : null;
   switch (l.k) {
     case 'lbl': return <span className="syn-label def">{l.name}<span className="syn-p">:</span></span>;
     case 'ins': { const h = insHead(l.mn, l.ext, asm); return <><span className="cp">{ind}<HoverCard className={cx(l.ill ? 'syn-ill' : 'syn-mn', l.ill && 'ill-tip')} card={insCard(h.mn)}>{h.mn}</HoverCard>{l.tok.length ? ' ' : ''}{h.pre && l.tok.length ? <span className="syn-p">{h.pre}</span> : null}<Toks tok={l.tok} onToken={onToken} operand={l.mn.toLowerCase()} ctx={ctx} /></span>{cmt}</>; }
@@ -118,7 +121,7 @@ export function LineBody({ l, onToken, mem, cells, ctx }: { l: ListingLine; onTo
       return <><span className="cp">{ind}{illDat ? <HoverCard className="syn-dir ill-tip" card={insCard(datWord)}>{l.dir}</HoverCard> : <span className="syn-dir">{l.dir}</span>} {op}</span>{cmt}</>;
     }
     case 'dir': { const top = !!l.tok[0] && (TOP_LEVEL_DIRECTIVES.includes(l.tok[0].s) || l.tok[0].t === 'def'); return <><span className="cp">{!top && ind}<Toks tok={l.tok} onToken={onToken} /></span>{cmt}</>; }
-    case 'cmt': return <span className={cx('syn-comment', l.note && 'note', l.blockCmt && 'block-cmt', l.mark && 'mark')} title={l.note ? 'Double-click to edit; Delete with the pointer here removes it' : l.blockCmt ? 'The block\'s comment (Comment in the inspector); Delete with the pointer here removes it' : l.mark ? 'Marked by the analysis: a part of a loader (Explorer → Loaders)' : undefined}>{l.raw ? l.text : l.text ? `${cs} ${l.text}` : cs}</span>;
+    case 'cmt': return <span className={cx('syn-comment', l.note && 'note', l.blockCmt && 'block-cmt', l.mark && 'mark', l.basic && 'basic')} title={l.note ? 'Double-click to edit; Delete with the pointer here removes it' : l.blockCmt ? 'The block\'s comment (Comment in the inspector); Delete with the pointer here removes it' : l.mark ? 'Marked by the analysis: a part of a loader (Explorer → Loaders)' : l.basic ? BASIC_TIP : undefined}>{l.raw ? l.text : l.text ? `${cs} ${l.text}` : cs}</span>;
     default: return null;
   }
 }

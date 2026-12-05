@@ -62,7 +62,44 @@ describe('entry points', () => {
     expect(basicLineComment(line(10, '~(2061):~ 4096'), hex)).toBe('10 SYS(2061) ($080d):SYS 4096 ($1000)');
     // no number after SYS, and a colour code ($9e) inside quotes
     expect(basicLineComment(line(20, '~A'), hex)).toBe('20 SYSA');
-    expect(basicLineComment(line(30, '"~1"'), hex)).toBe('30 "SYS1"');
+    expect(basicLineComment(line(30, '"~1"'), hex)).toBe('30 "{yellow}1"');
+  });
+
+  it('writes a BASIC program a line at a time: the line as LIST shows it above its bytes', () => {
+    // 10 PRINT"{CLR}HELLO"  20 POKE53280,0:REM =£  30 SYS2093, the code after the program
+    const enc = (s: string) => [...s].map(c => (c === '£' ? 0x5c : c.charCodeAt(0)));
+    const lines: [number, number[]][] = [[10, [0x99, 0x22, 0x93, ...enc('HELLO"')]], [20, [0x97, ...enc('53280,0:'), 0x8f, 0x20, 0xb2, ...enc('£')]], [30, [0x9e, ...enc('2093')]]];
+    let a = 0x0801;
+    const bytes: number[] = [];
+    for (const [n, t] of lines) { const next = a + 4 + t.length + 1; bytes.push(next & 255, next >> 8, n, 0, ...t, 0); a = next; }
+    bytes.push(0, 0);
+    const prog = `.pc = $0801\n.byte ${bytes.map(b => `$${b.toString(16)}`).join(',')}\n.pc = $082d\n inc $d020\n rts`;
+    const { A, R, src, V } = run(fromSource('p.prg', prog));
+    expect(A.entry).toBe(0x082d);
+    expect(A.basics[0].lines.map(l => l.text)).toEqual(['10 PRINT"{clr}HELLO"', '20 POKE53280,0:REM =£', '30 SYS2093']);
+    expect(V.ok).toBe(true);
+    const at = (s: string) => src.split('\n').findIndex(l => l.startsWith(s));
+    expect(src.split('\n').slice(at('// 10'), at('// ---- Code'))).toEqual([
+      '// 10 PRINT"{clr}HELLO"',
+      '        .byte $0f, $08, $0a, $00, $99, $22, $93, $48',
+      '        .byte $45, $4c, $4c, $4f, $22, $00',
+      '// 20 POKE53280,0:REM =£',
+      '        .byte $21, $08, $14, $00, $97, $35, $33, $32',
+      '        .byte $38, $30, $2c, $30, $3a, $8f, $20, $b2',
+      '        .byte $5c, $00',
+      '// 30 SYS2093 ($082d)',
+      '        .byte $2b, $08, $1e, $00, $9e, $32, $30, $39',
+      '        .byte $33, $00',
+      '        .byte $00, $00                  // the end of the BASIC program',
+      '',
+    ]);
+    // the listing's lines say which are BASIC (the listing colours them)
+    expect(R.lines.filter(l => l.k === 'cmt' && l.basic).map(l => [l.a, (l as { text: string }).text])).toEqual([[0x0801, '10 PRINT"{clr}HELLO"'], [0x080f, '20 POKE53280,0:REM =£'], [0x0821, '30 SYS2093 ($082d)']]);
+    // in 64tass too, and a label in the program stays on its line (above the line's text), a note of the user's above it
+    const t = run(fromSource('p.prg', prog), { settings: { assembler: '64tass' }, labels: { [0x080f]: 'second' }, notes: { [0x080f]: { text: 'the colours' } } });
+    expect(t.V.ok).toBe(true);
+    const ls = t.src.split('\n');
+    expect(ls.slice(ls.indexOf('; the colours'), ls.indexOf('; the colours') + 4)).toEqual(['; the colours', 'second:', '; 20 POKE53280,0:REM =£', '        .byte $21, $08, $14, $00, $97, $35, $33, $32']);
   });
 
   it('works out a SYS expression as BASIC does', () => {

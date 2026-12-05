@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { detectMusic } from '../../src/analyze/music';
 import { CHAR_OUT, d018Case, handedText, inlineAfter, inlineString, popsReturn, printCase, printers, printLoop, sentCase, stringLen, stringSwitch } from '../../src/analyze/strings';
 import { petsciiControl, petsciiDefinitions, textTokens } from '../../src/c64/text';
-import { basicLineComment } from '../../src/c64/basic';
+import { basicLineComment, lineText } from '../../src/c64/basic';
 
 export interface Edit { find: string; replace: string }
 export interface Deviation { why: string; edits: Edit[] }
@@ -321,6 +321,24 @@ export const DEVIATIONS: Deviation[] = [
       { find: "return l ? l.text : ''; }, row: S.bytesPerRow });", replace: "return l ? strs.basicLineComment(l, n4) : ''; }, row: S.bytesPerRow });" },
     ],
   },
+  {
+    why: 'A BASIC program that is not BasicUpstart2\'s one line was .byte rows with a line\'s text as the comment of the row it starts in, so a program of several lines showed few of them. Each line is now a comment line of its own as LIST shows it (`basic`, the listing colours it) above that line\'s bytes, and the two bytes that end the program say so; BasicUpstart2\'s line is `basic` too. A line\'s text is as LIST shows it: in quotes a byte from $80 is a character, not a token, a control code is written by name ({clr}), and $5c $5e $5f are £ ↑ ← (production code, `basicRows`, `lineText`)',
+    edits: [
+      { find: "toks, text: num + ' ' + toks.map(t => t >= 0x80 && t <= 0xcb ? BASIC_TOKENS[t - 0x80] : t >= 0x20 && t < 0x60 ? String.fromCharCode(t) : `{${h2(t)}}`).join('') });", replace: "toks, text: num + ' ' + strs.lineText(toks) });" },
+      { find: "cmt: bs.lines.map(l => strs.basicLineComment(l, n4)).join(' : ') });", replace: "cmt: bs.lines.map(l => strs.basicLineComment(l, n4)).join(' : '), basic: true });" },
+      {
+        find: "dataRows(out, b.start, b.end, ctx, { cmt: p => { const l = bs && bs.lines.find(x => x.addr === p); return l ? strs.basicLineComment(l, n4) : ''; }, row: S.bytesPerRow });",
+        replace: [
+          'const bb = A.basics.find(x => x.start <= b.start && b.start < x.end), ls = bb ? bb.lines.filter(l => l.addr >= b.start && l.addr < b.end) : [];',
+          "const rows = (s, e, c = '') => { if (s >= e) return; if (s !== b.start) label(s); dataRows(out, s, e, ctx, { row: S.bytesPerRow, cmt: q => (q === s ? c : '') }); };",
+          'let p = b.start;',
+          "ls.forEach((l, i) => { rows(p, l.addr); if (l.addr !== b.start) label(l.addr); out.push({ k: 'cmt', a: l.addr, text: strs.basicLineComment(l, n4), basic: true }); const e = Math.min(b.end, i + 1 < ls.length ? ls[i + 1].addr : l.addr + 4 + l.toks.length + 1); dataRows(out, l.addr, e, ctx, { row: S.bytesPerRow }); p = e; });",
+          "if (bb && bb.end > p && bb.end - 2 <= p) { const e = Math.min(b.end, bb.end); rows(p, e, 'the end of the BASIC program'); p = e; }",
+          'rows(p, b.end);',
+        ].join('\n'),
+      },
+    ],
+  },
 ];
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -339,7 +357,7 @@ export function loadReference(): ReferenceKR {
   // The prototype is an IIFE that installs itself on `window` or `globalThis`: hand it a private root
   // (same realm, so typed arrays and Maps compare normally), the production music detection and print routines.
   const root: { KR?: ReferenceKR } = {};
-  new Function('window', 'globalThis', 'detectMusic', 'strs', src)(undefined, root, detectMusic, { printers, printLoop, handedText, CHAR_OUT, stringLen, sentCase, d018Case, stringSwitch, printCase, popsReturn, inlineString, inlineAfter, petsciiControl, petsciiDefinitions, textTokens, basicLineComment });
+  new Function('window', 'globalThis', 'detectMusic', 'strs', src)(undefined, root, detectMusic, { printers, printLoop, handedText, CHAR_OUT, stringLen, sentCase, d018Case, stringSwitch, printCase, popsReturn, inlineString, inlineAfter, petsciiControl, petsciiDefinitions, textTokens, basicLineComment, lineText });
   cached = root.KR;
   return cached;
 }

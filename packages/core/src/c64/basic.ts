@@ -1,10 +1,30 @@
 /* BASIC stub parsing: line links, tokens, SYS address, BasicUpstart2 match. */
 import type { Addr, BasicInfo, BasicLine } from '../types';
 import { h2, word } from '../util/hex';
+import { petsciiControl } from './text';
 
 export const BASIC_TOKENS = ('END FOR NEXT DATA INPUT# INPUT DIM READ LET GOTO RUN IF RESTORE GOSUB RETURN REM STOP ON WAIT LOAD SAVE VERIFY DEF POKE PRINT# PRINT CONT LIST CLR CMD SYS OPEN CLOSE GET NEW TAB( TO FN SPC( THEN NOT STEP + - * / ^ AND OR > = < SGN INT ABS USR FRE POS SQR RND LOG EXP COS SIN TAN ATN PEEK LEN STR$ VAL ASC CHR$ LEFT$ RIGHT$ MID$ GO').split(' ');
 
-const tokText = (t: number): string => t >= 0x80 && t <= 0xcb ? BASIC_TOKENS[t - 0x80] : t >= 0x20 && t < 0x60 ? String.fromCharCode(t) : t === 0xff ? 'π' : `{${h2(t)}}`;
+/** A byte of a line as LIST shows it: outside quotes a byte from $80 is a token, its keyword; inside quotes it is a
+ *  character (`"{clr}HELLO"`, not `"LOADHELLO"`). A control code is written by its name in braces (`{clr}`,
+ *  `{light green}`), £ ↑ ← as the C64 shows them, π for $ff, any other byte in hex (`{a0}`). */
+function tokText(t: number, quoted = false): string {
+  if (!quoted && t >= 0x80 && t <= 0xcb) return BASIC_TOKENS[t - 0x80];
+  if (t === 0x5c) return '£';
+  if (t === 0x5e) return '↑';
+  if (t === 0x5f) return '←';
+  if (t >= 0x20 && t < 0x60) return String.fromCharCode(t);
+  if (t === 0xff) return 'π';
+  const c = petsciiControl(t);
+  return c ? `{${c.name.slice(4).toLowerCase().replace(/_/g, ' ')}}` : `{${h2(t)}}`;
+}
+
+/** a line's bytes after its number, as LIST shows them (`"` goes in and out of quotes) */
+export function lineText(t: readonly number[]): string {
+  let s = '', quoted = false;
+  for (const c of t) { s += tokText(c, quoted); if (c === 0x22) quoted = !quoted; }
+  return s;
+}
 
 /** The line as the listing's comment shows it: each SYS address also in hex, after its expression, `1999 SYS2065 ($0811)
  *  ABC` (`hex` writes the number as the listing writes its numbers). A $9e inside quotes is a colour code, not SYS. */
@@ -13,12 +33,12 @@ export function basicLineComment(l: BasicLine, hex: (v: number) => string): stri
   let s = l.num + ' ', quoted = false;
   for (let i = 0; i < t.length;) {
     const c = t[i++];
-    s += tokText(c);
+    s += tokText(c, quoted);
     if (c === 0x22) quoted = !quoted;
     if (c !== 0x9e || quoted) continue;
     const r = sysTarget(t, i);
     if (!r) continue;
-    s += t.slice(i, r.end).map(tokText).join('') + ` (${hex(r.addr)})`;
+    s += lineText(t.slice(i, r.end)) + ` (${hex(r.addr)})`;
     i = r.end;
   }
   return s;
@@ -142,7 +162,7 @@ export function parseBasic(mem: Uint8Array, owner: Int16Array, start: Addr): Bas
   const lines = r.lines.filter(l => l.addr < r.sys!).map(l => {
     if (l.addr + 4 + l.toks.length <= r.sys!) return l;
     const toks = l.toks.slice(0, Math.max(0, r.sys! - l.addr - 4));
-    return { ...l, toks, text: l.num + ' ' + toks.map(tokText).join('') };
+    return { ...l, toks, text: l.num + ' ' + lineText(toks) };
   });
   const sysLine = lines.find(l => l.addr === r.sysLine?.addr) ?? null;
   return { ...r, end: r.sys, lines, sysLine };
@@ -183,7 +203,7 @@ function readLines(mem: Uint8Array, owner: Int16Array, start: Addr, relink: bool
       if (p !== link - 1 || mem[p] !== 0) return null;
       next = link;
     }
-    lines.push({ addr: a, num, toks, text: num + ' ' + toks.map(tokText).join('') });
+    lines.push({ addr: a, num, toks, text: num + ' ' + lineText(toks) });
     a = next;
   }
   return null;

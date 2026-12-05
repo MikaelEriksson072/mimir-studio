@@ -384,6 +384,17 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
 
   // folded blocks (by start address) show only their header; the view maps addresses to the visible lines
   const [folded, setFolded] = useState<ReadonlySet<Addr>>(() => new Set());
+  // a BASIC program written as its lines (BasicUpstart2's one line is not) is folded when the program opens: its header
+  // says it is there, and F or its arrow shows the lines. Once, with the first analysis of the program opened (resetView
+  // asks for it again, and so does the start: a program the app opens with); later analyses leave the folds as they are
+  const foldBasic = useRef(true);
+  useEffect(() => {
+    if (!foldBasic.current || rProject !== project || !project.files.length) return;
+    foldBasic.current = false;
+    const starts = new Set<Addr>();
+    for (const l of R.lines) if (l.k === 'cmt' && l.basic) { const b = findBlock(A.blocks, l.a); if (b?.type === 'basic') starts.add(b.start); }
+    if (starts.size) setFolded(f => new Set([...f, ...starts]));
+  }, [A]); // eslint-disable-line react-hooks/exhaustive-deps
   // the listing's lines: the source's, with sprites, charsets and bitmaps as pictures when that is on (lib/gfxlines),
   // as many characters and sprites a row as the listing has room for (left of the picture: the gutter, the address,
   // the bytes, and the offset and cycles columns when they are on)
@@ -589,7 +600,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   /** the relocated blocks the bytes at `a` run in, the innermost first (where each one is loaded) */
   const relocsAround = (a: Addr): Addr[] => { const out: Addr[] = []; for (let r = relocAt(A, a); r && out.length < 64; r = relocAt(A, r.start)) out.push(r.start); return out; };
   const unfold = (starts: Addr[]) => { const shut = starts.filter(s => folded.has(s)); if (shut.length) setFolded(f => { const n = new Set(f); for (const s of shut) n.delete(s); return n; }); };
-  const resetView = () => { setCursor(null); setBuild(null); setSel(null); setFolded(new Set()); navHist.current = { back: [], fwd: [] }; viewAt.current = null; setViewSpace(null); setGfxGo(null); setMemGo(null); };
+  const resetView = () => { setCursor(null); setBuild(null); setSel(null); setFolded(new Set()); foldBasic.current = true; navHist.current = { back: [], fwd: [] }; viewAt.current = null; setViewSpace(null); setGfxGo(null); setMemGo(null); };
   /** fold or unfold the block that starts at (or contains) `a` */
   const toggleFold = (a: Addr) => { const b = findBlock(A.blocks, a); if (!b) return; setFolded(f => { const n = new Set(f); if (n.has(b.start)) n.delete(b.start); else n.add(b.start); return n; }); if (cursor != null && cursor > b.start && cursor < b.end) setCursor(b.start); };
   // a relocated block holds code too: it is no block of data to fold
