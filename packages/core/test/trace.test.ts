@@ -67,7 +67,7 @@ describe('entry points', () => {
 
   it('works out a SYS expression as BASIC does', () => {
     const hex = (v: number) => '$' + h4(v);
-    const ops: Record<string, number> = { '~': 0x9e, '+': 0xaa, '-': 0xab, '*': 0xac, '/': 0xad, '^': 0xae };
+    const ops: Record<string, number> = { '~': 0x9e, '+': 0xaa, '-': 0xab, '*': 0xac, '/': 0xad, '^': 0xae, 'π': 0xff };
     const toks = (s: string) => [...s].map(c => ops[c] ?? c.charCodeAt(0));
     const sysOfLine = (s: string) => {
       const prog = [0, 0, 0xcf, 0x07, ...toks(s), 0, 0, 0];
@@ -81,11 +81,20 @@ describe('entry points', () => {
     expect(sysOfLine('~9*4096')).toBe(0x9000);
     expect(sysOfLine('~ 9*4096+12*256-60')).toBe(0x9bc4);
     expect(sysOfLine('~2^13+2679')).toBe(10871);
+    // ^ goes from the left, and a sign is weaker than it
+    expect(sysOfLine('~2^3^2+2000')).toBe(2064);
+    expect(sysOfLine('~3000+-2^2')).toBe(2996);
     // a decimal point, an E without digits and the spaces in a number change nothing
     expect(sysOfLine('~2088 .SANDOR')).toBe(2088);
     expect(sysOfLine('~2072 EAGLE')).toBe(2072);
     expect(sysOfLine('~20 72')).toBe(2072);
     expect(sysOfLine('~2E3')).toBe(2000);
+    // π is a number of BASIC's (Reflex's Mathematica starts with this line: 2262.34, the middle of a row of NOPs);
+    // a result that BASIC's own arithmetic could put on either side of a whole number is not taken
+    expect(sysOfLine('~ (π*π/(π^π))*π*π*π*π*π*π*π*π-π*π*π*π*π')).toBe(2262);
+    expect(sysOfLine('~π*652')).toBe(2048);
+    expect(sysOfLine('~π/π*2061:~2064')).toBe(2064);
+    expect(basicLineComment({ addr: 0x0801, num: 20, text: '', toks: toks('~ (π*π/(π^π))*π*π*π*π*π*π*π*π-π*π*π*π*π') }, hex)).toBe('20 SYS (π*π/(π^π))*π*π*π*π*π*π*π*π-π*π*π*π*π ($08d6)');
     // nothing BASIC knows before the program runs, or out of range: the next SYS
     expect(sysOfLine('~A:~2061')).toBe(2061);
     expect(sysOfLine('~SR+16:~2061')).toBe(2061);

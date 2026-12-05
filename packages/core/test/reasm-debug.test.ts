@@ -108,6 +108,21 @@ describe.skipIf(!roms)('the re-assembler\'s program in the whole C64', () => {
     expect([...m.m.ram.subarray(0x0400, 0x0800)]).toContain(0x01);
   });
 
+  it('a BASIC line whose SYS is an expression with π starts where BASIC itself works it out', () => {
+    // Reflex's Mathematica, side A: 20 SYS (π*π/(π^π))*π*π*π*π*π*π*π*π-π*π*π*π*π, which is 2262.34: into a row of NOPs
+    const P = 0xff, MUL = 0xac, DIV = 0xad, POW = 0xae, MINUS = 0xab;
+    const line = [0x9e, 0x20, 0x28, P, MUL, P, DIV, 0x28, P, POW, P, 0x29, 0x29, ...Array(8).fill([MUL, P]).flat(), MINUS, P, ...Array(4).fill([MUL, P]).flat()];
+    const bytes = new Uint8Array(0x0910 - 0x0801);
+    bytes.set([(0x0801 + 4 + line.length + 1) & 0xff, 0x08, 20, 0, ...line, 0, 0, 0]);
+    bytes.fill(0xea, 0x0880 - 0x0801, 0x0900 - 0x0801);
+    bytes.set([0xee, 0x20, 0xd0, 0x4c, 0x00, 0x09], 0x0900 - 0x0801);
+    const p = ok(programOf([{ name: 'pi.prg', load: 0x0801, bytes }]));
+    expect([p.start, p.entry]).toEqual(['run', 2262]);
+    const m = reasmC64(p, { roms: roms! });
+    // (BASIC's own number for the SYS is in $14-$15)
+    expect([m.typed, m.cpu.pc, m.peek(0x14) | (m.peek(0x15) << 8)]).toEqual(['RUN', 2262, 2262]);
+  });
+
   it('started with SYS where it is asked to, $01 as the project keeps it with the program start', () => {
     const here = reasmC64(ok(programOf([COUNT], {}, { from: 0x081d })), { roms: roms! });
     expect(here.typed).toBe('SYS2077');

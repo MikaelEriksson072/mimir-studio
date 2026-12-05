@@ -4,7 +4,7 @@ import { h2, word } from '../util/hex';
 
 export const BASIC_TOKENS = ('END FOR NEXT DATA INPUT# INPUT DIM READ LET GOTO RUN IF RESTORE GOSUB RETURN REM STOP ON WAIT LOAD SAVE VERIFY DEF POKE PRINT# PRINT CONT LIST CLR CMD SYS OPEN CLOSE GET NEW TAB( TO FN SPC( THEN NOT STEP + - * / ^ AND OR > = < SGN INT ABS USR FRE POS SQR RND LOG EXP COS SIN TAN ATN PEEK LEN STR$ VAL ASC CHR$ LEFT$ RIGHT$ MID$ GO').split(' ');
 
-const tokText = (t: number): string => t >= 0x80 && t <= 0xcb ? BASIC_TOKENS[t - 0x80] : t >= 0x20 && t < 0x60 ? String.fromCharCode(t) : `{${h2(t)}}`;
+const tokText = (t: number): string => t >= 0x80 && t <= 0xcb ? BASIC_TOKENS[t - 0x80] : t >= 0x20 && t < 0x60 ? String.fromCharCode(t) : t === 0xff ? 'π' : `{${h2(t)}}`;
 
 /** The line as the listing's comment shows it: each SYS address also in hex, after its expression, `1999 SYS2065 ($0811)
  *  ABC` (`hex` writes the number as the listing writes its numbers). A $9e inside quotes is a colour code, not SYS. */
@@ -24,18 +24,20 @@ export function basicLineComment(l: BasicLine, hex: (v: number) => string): stri
   return s;
 }
 
-const PLUS = 0xaa, MINUS = 0xab, TIMES = 0xac, DIVIDE = 0xad, POWER = 0xae;
+const PLUS = 0xaa, MINUS = 0xab, TIMES = 0xac, DIVIDE = 0xad, POWER = 0xae, PI = 0xff;
 const isDigit = (c: number) => c >= 0x30 && c <= 0x39;
 
 /**
  * Where a SYS goes, its expression worked out as BASIC works it out (`SYS2069-2MHZ!` goes to 2067: the expression ends
  * at the M; `SYS9*4096` to 36864): numbers (spaces in them skipped, a decimal point, FIN's exponent), + - * / ^ and
- * brackets. It ends at the first byte that does not go on with it. `i`: the byte after the SYS token; `end`: the byte
- * after the expression. Null without a number in it, with a variable (`SYSSR+16`: the program sets SR before), a
- * function (PEEK …) or anything else BASIC only knows as the program runs, or outside 0-65535 (?ILLEGAL QUANTITY).
+ * brackets, and π ($ff: `SYS (π*π/(π^π))*π*π*π*π*π*π*π*π-π*π*π*π*π` goes to 2262, Reflex's Mathematica). It ends at the
+ * first byte that does not go on with it. `i`: the byte after the SYS token; `end`: the byte after the expression. Null
+ * without a number in it, with a variable (`SYSSR+16`: the program sets SR before), a function (PEEK …) or anything else
+ * BASIC only knows as the program runs, or outside 0-65535 (?ILLEGAL QUANTITY); and with π when the result is so close
+ * to a whole number that BASIC's own arithmetic (32 bits of mantissa) could end on either side of it.
  */
 function sysTarget(t: number[], i: number): { addr: number; end: number } | null {
-  let nums = 0;
+  let nums = 0, pi = false;
   const sp = () => { let j = i; while (t[j] === 0x20) j++; return j; };
   const number = (): number => {
     let s = '', dot = false;
@@ -62,6 +64,7 @@ function sysTarget(t: number[], i: number): { addr: number; end: number } | null
   const primary = (): number | null => {
     const j = sp(), c = t[j];
     if (isDigit(c) || c === 0x2e) return number();
+    if (c === PI) { i = j + 1; nums++; pi = true; return Math.PI; }
     if (c === 0x28) {
       i = j + 1;
       const v = sum(), k = sp();
@@ -78,7 +81,8 @@ function sysTarget(t: number[], i: number): { addr: number; end: number } | null
     let v = primary();
     for (let k = sp(); v != null && t[k] === POWER; k = sp()) {
       i = k + 1;
-      const r = unary();
+      // (^ goes from the left, 2^3^2 is 64; a sign before the exponent takes what follows it, 2^-3^2 is 2^-9)
+      const s = t[sp()], r = s === MINUS || s === PLUS ? unary() : primary();
       v = r == null ? null : v ** r;
     }
     return v;
@@ -102,7 +106,9 @@ function sysTarget(t: number[], i: number): { addr: number; end: number } | null
     return v;
   };
   const v = sum();
-  return v == null || !nums || !(v >= 0 && v < 65536) ? null : { addr: Math.floor(v), end: i };
+  if (v == null || !nums || !(v >= 0 && v < 65536)) return null;
+  if (pi && Math.abs(v - Math.round(v)) < 1e-3) return null;
+  return { addr: Math.floor(v), end: i };
 }
 
 /** Where the first SYS on the line goes that BASIC can work out before the program runs (`SYS2072`, `SYS (2072)`,

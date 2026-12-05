@@ -8,7 +8,7 @@ const TOKENS = [
   '*', '/', '^', 'AND', 'OR', '>', '=', '<', 'SGN', 'INT', 'ABS', 'USR', 'FRE', 'POS', 'SQR', 'RND', 'LOG', 'EXP',
   'COS', 'SIN', 'TAN', 'ATN', 'PEEK', 'LEN', 'STR$', 'VAL', 'ASC', 'CHR$', 'LEFT$', 'RIGHT$', 'MID$', 'GO',
 ];
-export const T = { END: 0x80, REM: 0x8f, STOP: 0x90, POKE: 0x97, PRINT: 0x99, CLR: 0x9c, SYS: 0x9e, NEW: 0xa2, PLUS: 0xaa, MINUS: 0xab, TIMES: 0xac, DIVIDE: 0xad, PEEK: 0xc2 } as const;
+export const T = { END: 0x80, REM: 0x8f, STOP: 0x90, POKE: 0x97, PRINT: 0x99, CLR: 0x9c, SYS: 0x9e, NEW: 0xa2, PLUS: 0xaa, MINUS: 0xab, TIMES: 0xac, DIVIDE: 0xad, POWER: 0xae, PEEK: 0xc2, PI: 0xff } as const;
 
 export interface BasicLine { addr: number; next: number; number: number; bytes: number[] }
 
@@ -64,15 +64,31 @@ export function statements(bytes: number[]): number[][] {
   return out;
 }
 
-/** Evaluate a numeric expression (numbers, + - * /, brackets, PEEK); null if it holds anything else. */
+/** Evaluate a numeric expression (numbers, π, + - * / ^, brackets, PEEK); null if it holds anything else. */
 export function evaluate(bytes: number[], peek: (a: number) => number): { value: number; rest: number[] } | null {
   let i = 0;
   const skip = () => { while (bytes[i] === 0x20) i++; };
+  // (a sign is weaker than ^, as in BASIC: -2^2 is -4; and ^ goes from the left: 2^3^2 is 64, but 2^-3^2 is 2^-9)
+  const signed = (): number | null => {
+    skip();
+    const b = bytes[i];
+    if (b === T.MINUS) { i++; const v = signed(); return v == null ? null : -v; }
+    if (b === T.PLUS) { i++; return signed(); }
+    let v = primary();
+    for (;;) {
+      skip();
+      if (v == null || bytes[i] !== T.POWER) return v;
+      i++;
+      skip();
+      const r = bytes[i] === T.MINUS || bytes[i] === T.PLUS ? signed() : primary();
+      if (r == null) return null;
+      v = v ** r;
+    }
+  };
   const primary = (): number | null => {
     skip();
     const b = bytes[i];
-    if (b === T.MINUS) { i++; const v = primary(); return v == null ? null : -v; }
-    if (b === T.PLUS) { i++; return primary(); }
+    if (b === T.PI) { i++; return Math.PI; }
     if (b === 0x28) { i++; const v = sum(); skip(); if (v == null || bytes[i] !== 0x29) return null; i++; return v; }
     if (b === T.PEEK) {
       i++; skip();
@@ -91,11 +107,11 @@ export function evaluate(bytes: number[], peek: (a: number) => number): { value:
     return text && !Number.isNaN(Number(text)) ? Number(text) : null;
   };
   const product = (): number | null => {
-    let v = primary();
+    let v = signed();
     for (;;) {
       skip();
       if (v == null || (bytes[i] !== T.TIMES && bytes[i] !== T.DIVIDE)) return v;
-      const op = bytes[i++], r = primary();
+      const op = bytes[i++], r = signed();
       if (r == null) return null;
       v = op === T.TIMES ? v * r : v / r;
     }
