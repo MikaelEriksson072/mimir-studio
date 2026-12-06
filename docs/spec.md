@@ -5392,7 +5392,19 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     steget landar, en åt gången vid sidan av de andra (`near`), och stegen efter det börjar där: ett steg kostar då
     högst en bildrutas körning, och bara vart sextusende steg en halv sekunds. Knappen är grå när det förflutna inte
     sparas (*Rewind* av eller *Loads* av) eller inte når längre bak; tangenten säger då varför. Körning i enbart
-    minnet har inget steg bakåt. Inte gjort: *Over* och *Out* bakåt, och skriptens `debug` har inget steg bakåt.
+    minnet har inget steg bakåt.
+    **Over och Out bakåt** (2026-12-06, användarens önskan): *Back over* (`Ctrl+Shift+F6`) och *Back out*
+    (`Ctrl+Alt+F6`) efter *Back* i debuggerns rad; de tre bakåtknapparna står nu efter *Out*. *Back over* är ett
+    steg bakåt, och när instruktionen det går tillbaka över är en rutins `RTS` eller ett avbrotts `RTI` går det
+    tillbaka över hela rutinen: till dess `JSR`, eller till instruktionen avbrottet togs efter (som *Over* kör en
+    `JSR` tills den returnerar). *Back out* går till före rutinen PC står i anropades: till dess `JSR`, eller till
+    instruktionen dess avbrott togs efter (som *Out* kör tills rutinen returnerar). Det letas inte: `AsmC64` håller
+    redan reda på varje `JSR` och avbrott vars returadress ligger på stacken (`frames`, `ints`, per stackpekare,
+    för stackvisningen), och sparar nu instruktionsräknaren före var och en, så `overBack` och `outBack` går rakt
+    dit med `C64Past.backTo(n)`. `calledAt` är räknaren för den innersta rutinen PC står i, `canOutBack` säger om
+    den ligger inom det sparade förflutna. *Back out* är grå i huvudlinjen (ingen rutin anropad) och när rutinen
+    anropades före det sparade förflutna; tangenten säger då vilket. En rutin som inte anropats med `JSR` (ett hopp
+    via stacken) stegas in i vid sitt slut av *Back over*. Inte gjort: skriptens `debug` har inga steg bakåt.
   - **Hastigheten** (2026-12-03, användarens önskan: långsammare än en C64, C64:ans sanna hastighet och turbo): valet
     *CPU speed* i skärmens huvud (en hastighetsmätare och orden *CPU speed* före procenten, sedan 2026-12-05: förut
     stod bara *100%* där och man såg inte vad det gällde; orden står kvar i ett smalt huvud, där *CPU 100%* ensamt
@@ -6334,6 +6346,8 @@ och kör fram till instruktionen.
 | *Continue* / *Pause* | `Ctrl+Enter` | vidare till nästa brytpunkt; hela C64:an i sin tid med skärmen levande, i hastigheten som *Speed* i skärmens huvud säger (10.7) |
 | *Step* | `F8` | nästa instruktion, in i en `JSR` |
 | *Back* | `Ctrl+Shift+F8` | ett steg bakåt: hela C64:an som den var före instruktionen den körde sist (bara hela C64:an, med *Rewind* på; 10.7, Tillbaka i tiden) |
+| *Back over* | `Ctrl+Shift+F6` | ett steg bakåt; över en hel rutin eller ett avbrott när instruktionen före är dess `RTS` eller `RTI` |
+| *Back out* | `Ctrl+Alt+F6` | till före rutinen den är i anropades (dess `JSR`, eller instruktionen avbrottet togs efter) |
 | *Over* | `F6` | nästa instruktion; en `JSR` körs tills den returnerar |
 | *Out* | `Shift+F6` | tills rutinen den är i returnerar |
 | *Loop* | `Ctrl+F6` | loopen den är i körs klart (`asmLoopAt`, som i Assemblern) |
@@ -6456,7 +6470,7 @@ brytpunktens färg när den stannade på en), brytpunkterna har en röd punkt br
 tooltipen), och är körningen utanför programmet markeras raden den körs för. Markören följer med, och består
 projektet av flera källfiler byter fliken till filen instruktionen ligger i. Raden med knappar och panelen visas där
 också, och `Ctrl+F5` från källfliken startar debuggern där i stället för att byta till listningen. Tangenterna
-gäller i koden (`F8`, `Ctrl+Shift+F8`, `F6`, `Shift+F6`, `Ctrl+F6`, `Ctrl+Enter`, `Alt+F8` och `Ctrl+F8` för radens brytpunkt);
+gäller i koden (`F8`, `Ctrl+Shift+F8`, `Ctrl+Shift+F6`, `Ctrl+Alt+F6`, `F6`, `Shift+F6`, `Ctrl+F6`, `Ctrl+Enter`, `Alt+F8` och `Ctrl+F8` för radens brytpunkt);
 när det inte debuggas sätter `F8` i koden en brytpunkt på radens instruktion, som i listningen. De är Monaco-actions
 med ett eget villkor (`mimirSourceDebug`), inte kommandon: en kommandotangent hade gällt alla Monaco-editorer, och
 skripteditorn och Assemblern har egna `F8`. Källan är fortfarande skrivskyddad; var en instruktion ligger kommer

@@ -207,6 +207,72 @@ describe.skipIf(!roms?.drive)('the whole C64 set back in time', () => {
     expect(same(z, b)).toBe(null);
   }, 120_000);
 
+  it('goes back over a routine and out of one: Over and Out backwards, the routine of a JSR and that of an interrupt', () => {
+    // $c000 inc $d020, $c003 jsr sub, $c006 inc $d021, $c009 jmp loop; sub $c00c pha, $c00d jsr inner, $c010 pla,
+    // $c011 rts; inner $c012 inc $fb, $c014 rts. The KERNAL's interrupt comes each frame.
+    const calls = checkAsm({ 'main.asm': `* = $c000
+start:
+loop:
+  inc $d020
+  jsr sub
+  inc $d021
+  jmp loop
+sub:
+  pha
+  jsr inner
+  pla
+  rts
+inner:
+  inc $fb
+  rts
+` }, 'main.asm', 'kickass');
+    expect(calls.problems).toEqual([]);
+    const mk2 = () => new AsmC64(calls, { roms: roms!, disk: null, tape: null });
+    const straight = (n: number) => { const x = mk2(); while (x.m.icount < n) x.step(); return x; };
+    const until = (x: AsmC64, holds: () => boolean) => { let left = 2_000_000; while (!holds() && left-- > 0) x.step(); expect(holds()).toBe(true); };
+    const b = mk2();
+    expect([b.canOutBack, b.outBack(), b.overBack()]).toEqual([false, 0, 0]);
+    b.keepPast(true);
+    runTo(b, sec(0.3));
+    // after sub returned (its RTS the instruction run last): Over backwards is at the JSR, all of sub gone back over
+    until(b, () => b.cpu.pc === 0xc006 && b.cpu.lastOp === 0x60);
+    const n = b.m.icount;
+    expect(b.overBack()).toBe(7);
+    expect(b.cpu.pc).toBe(0xc003);
+    expect(same(straight(n - 7), b)).toBe(null);
+    // (an instruction that is no return: a step back)
+    expect(b.overBack()).toBe(1);
+    expect(b.cpu.pc).toBe(0xc000);
+    // in the main line no routine was called: no way out backwards
+    expect([b.calledAt, b.canOutBack, b.outBack()]).toEqual([null, false, 0]);
+    // into inner: Out backwards is at its JSR in sub, and again at sub's in the main line
+    until(b, () => b.cpu.pc === 0xc014);
+    const inInner = b.m.icount;
+    expect(b.canOutBack).toBe(true);
+    expect(b.outBack()).toBe(2);
+    expect(b.cpu.pc).toBe(0xc00d);
+    expect(same(straight(inInner - 2), b)).toBe(null);
+    expect(b.outBack()).toBe(2);
+    expect(b.cpu.pc).toBe(0xc003);
+    expect(same(straight(inInner - 4), b)).toBe(null);
+    expect(b.canOutBack).toBe(false);
+    // in the interrupt's routine: Out backwards is at the instruction it was taken after, and a step takes it again
+    until(b, () => b.cpu.pc >= 0xe000 && b.calledAt != null);
+    until(b, () => b.cpu.pc === 0xea31);
+    const inIrq = b.m.icount, taken = b.calledAt!;
+    expect(b.outBack()).toBe(inIrq - taken);
+    expect(b.cpu.pc).toBeLessThan(0xc016);
+    expect(b.cpu.pc).toBeGreaterThanOrEqual(0xc000);
+    expect(same(straight(taken), b)).toBe(null);
+    b.step();
+    expect(b.cpu.pc).toBe(0xff48);
+    // after the interrupt returned (its RTI run last): Over backwards is there too, all of the interrupt gone back over
+    until(b, () => b.cpu.lastOp === 0x40 && b.cpu.pc < 0xd000);
+    const after = b.m.icount;
+    expect(b.overBack()).toBe(after - taken);
+    expect(same(straight(taken), b)).toBe(null);
+  }, 120_000);
+
   it('does again a disk changed, a byte and a register set by hand, at the instruction each was done at', () => {
     const disk2 = diskOf([{ name: 'OTHER', size: 300 }], '02');
     const events: Event[] = [

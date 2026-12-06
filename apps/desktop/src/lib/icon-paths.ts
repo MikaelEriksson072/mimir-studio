@@ -47,6 +47,9 @@ export const ICONS = {
   // round), on to the cursor (an arrow to a text cursor); and a freezer cartridge's button (a snowflake); a step
   // back (an arrow left, away from the dot)
   stepback: 'M17 12H5M9 8l-4 4 4 4M20 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2z',
+  // (over, backwards: the arc the other way; out, backwards: an arrow up and back from the dot)
+  stepoverback: 'M20 13a8.5 8.5 0 0 0-15.5-3.5M4 4.5v5h5M12 17.5a1 1 0 1 0 0 2 1 1 0 0 0 0-2z',
+  stepoutback: 'M15.5 14.5 6 5M6 10.5V5h5.5M18 17.5a1 1 0 1 0 0 2 1 1 0 0 0 0-2z',
   stepin: 'M12 3v10M8 9.5l4 4 4-4M12 18.5a1 1 0 1 0 0 2 1 1 0 0 0 0-2z', stepout: 'M12 14V4M8 7.5l4-4 4 4M12 18.5a1 1 0 1 0 0 2 1 1 0 0 0 0-2z',
   stepover: 'M4 13a8.5 8.5 0 0 1 15.5-3.5M20 4.5v5h-5M12 17.5a1 1 0 1 0 0 2 1 1 0 0 0 0-2z',
   loop: 'M17 2.5l3.5 3.5-3.5 3.5M3.5 11.5V9a3 3 0 0 1 3-3h14M7 21.5 3.5 18 7 14.5M20.5 12.5V15a3 3 0 0 1-3 3h-14',

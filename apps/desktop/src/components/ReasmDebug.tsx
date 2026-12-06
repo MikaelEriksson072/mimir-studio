@@ -273,6 +273,11 @@ export interface ReasmDebugger {
    *  can be taken as the run stands */
   back: () => void;
   canBack: boolean;
+  /** Over and Out backwards: back over the routine or the interrupt that returned last, and back to before the
+   *  routine the PC is in was called (and whether that call is within the past kept) */
+  backOver: () => void;
+  backOut: () => void;
+  canBackOut: boolean;
   /** the cartridge in the whole C64's port has a freeze button that works now, and the button pressed: the CPU takes
    *  its NMI after the instruction it is in, and the cartridge has the machine from there */
   canFreeze: boolean;
@@ -640,20 +645,25 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   };
   /** Step back: the machine before the instruction it ran last, and the interrupt taken after it (AsmC64.stepBack);
    *  what was recorded after it stays, as when a time is gone to, and Step runs the same instruction again */
-  const back = () => {
+  const goBack = (how: 'step' | 'over' | 'out') => {
     const d = dbgRef.current, m = d?.m;
     if (!d || !m || busyRef.current) return;
     const say = (t: string) => h.current.toast(t, 'info');
-    if (!(m instanceof AsmC64)) { say('A step back needs the whole C64: this run is in memory only'); return; }
-    if (!m.past) { say('A step back needs the run\x27s past kept: Going back in time (Rewind) in the right-click menu of the timeline under the C64 screen, with Loads on'); return; }
-    if (!m.canStepBack) { say('No further back: this is the earliest the run\x27s past is kept from'); return; }
+    if (!(m instanceof AsmC64)) { say('Going back needs the whole C64: this run is in memory only'); return; }
+    if (!m.past) { say('Going back needs the run\'s past kept: Going back in time (Rewind) in the right-click menu of the timeline under the C64 screen, with Loads on'); return; }
+    if (how === 'out' && m.calledAt == null) { say('Nothing to go back out of: the run is in no routine that a JSR called or an interrupt started'); return; }
+    if (how === 'out' ? !m.canOutBack : !m.canStepBack) { say(how === 'out' ? 'The routine was called before the earliest time the run\'s past is kept from' : 'No further back: this is the earliest the run\'s past is kept from'); return; }
     before(d); left();
     going.current = true;
-    try { m.stepBack(); } finally { going.current = false; }
+    try { if (how === 'step') m.stepBack(); else if (how === 'over') m.overBack(); else m.outBack(); } finally { going.current = false; }
     m.media?.setStops(loadStopsRef.current); m.media?.takeHit();
     mediaIs(m);
     stopped(d);
   };
+  /** Over backwards: a step back, and over the whole routine or interrupt when the instruction gone back over is its
+   *  RTS or RTI (AsmC64.overBack); Out backwards: to before the JSR that called the routine the PC is in, or the
+   *  instruction its interrupt was taken after (outBack) */
+  const back = () => goBack('step'), backOver = () => goBack('over'), backOut = () => goBack('out');
   useEffect(() => {
     const d = dbgRef.current, m = d?.m;
     if (!d || !(m instanceof AsmC64) || !!m.past === backOn) return;
@@ -738,7 +748,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   return {
     on: !!dbg, busy, whole: dbg?.m instanceof AsmC64, pc, site, place, liveAt: idle && place?.kind === 'live' ? place.at : null, atBp: !!idle && !!place && host.breakpoints.has(place.addr), kind, setKind, live, seen, joy, setJoy, stopWritten, setStopWritten, entered, takeMemory,
     loadStops, switchLoadStop, clearLoadStops, loadMenu, goToTime,
-    start, now, steps, runTo, runToLine, setReg, setPcAt, poke, condNow, resetProfile, step, over, out, loop, cont, pause, stop, back, canBack: !!idle && idle.m instanceof AsmC64 && idle.m.canStepBack, d: dbg, host, c64Keys, c64Release,
+    start, now, steps, runTo, runToLine, setReg, setPcAt, poke, condNow, resetProfile, step, over, out, loop, cont, pause, stop, back, backOver, backOut, canBack: !!idle && idle.m instanceof AsmC64 && idle.m.canStepBack, canBackOut: !!idle && idle.m instanceof AsmC64 && idle.m.canOutBack, d: dbg, host, c64Keys, c64Release,
     canFreeze: dbg?.m instanceof AsmC64 && dbg.m.canFreeze, freeze,
   };
 }
@@ -816,9 +826,11 @@ export function ReasmDebugBar({ g, onToCursor, findings, onFindings }: { g: Reas
           ? <button className="btn small" onClick={g.pause} title="Stop where it is now, and go on debugging from there"><Icon name="pause" size={13} /><span className="lbl">Pause</span></button>
           : <button className="btn small primary" onClick={g.cont} title={whole ? 'Go on in the C64\'s time at the CPU speed picked in its screen\'s head (Speed: slower than a C64, a C64\'s own, or Turbo), the screen beside the listing live, to the next breakpoint or until Pause (Ctrl+Enter). Click the screen and type to use the C64\'s keyboard: Esc is RUN/STOP, Alt is C=, Tab is CTRL' : 'Go on to the end of the run, or to the next breakpoint (Ctrl+Enter)'}><Icon name="play" size={13} /><span className="lbl">Continue</span><kbd>Ctrl+Enter</kbd></button>}
         <button className="btn small" disabled={g.busy} onClick={g.step} title="Run the next instruction, into a JSR (F8)"><Icon name="stepin" size={13} /><span className="lbl">Step</span><kbd>F8</kbd></button>
-        {whole && <button className="btn small" disabled={g.busy || !g.canBack} onClick={g.back} title={`Step back: the whole C64 as it was before the instruction it ran last, and the interrupt taken after it (its CPU, memory, screen, drive, tape); Step runs it again. What was recorded after it stays until something else is done to the C64${d.m instanceof AsmC64 && !d.m.past ? '. It needs the run\x27s past kept: Going back in time (Rewind) in the right-click menu of the timeline under the C64 screen, with Loads on' : ''} (Ctrl+Shift+F8)`}><Icon name="stepback" size={13} /><span className="lbl">Back</span><kbd>Ctrl+Shift+F8</kbd></button>}
         <button className="btn small" disabled={g.busy} onClick={g.over} title="Run the next instruction; a JSR runs until it returns (F6)"><Icon name="stepover" size={13} /><span className="lbl">Over</span><kbd>F6</kbd></button>
         <button className="btn small" disabled={g.busy} onClick={g.out} title="Run until the routine it is in returns (Shift+F6)"><Icon name="stepout" size={13} /><span className="lbl">Out</span><kbd>Shift+F6</kbd></button>
+        {whole && <button className="btn small" disabled={g.busy || !g.canBack} onClick={g.back} title={`Step back: the whole C64 as it was before the instruction it ran last, and the interrupt taken after it (its CPU, memory, screen, drive, tape); Step runs it again. What was recorded after it stays until something else is done to the C64${d.m instanceof AsmC64 && !d.m.past ? '. It needs the run\'s past kept: Going back in time (Rewind) in the right-click menu of the timeline under the C64 screen, with Loads on' : ''} (Ctrl+Shift+F8)`}><Icon name="stepback" size={13} /><span className="lbl">Back</span><kbd>Ctrl+Shift+F8</kbd></button>}
+        {whole && <button className="btn small" disabled={g.busy || !g.canBack} onClick={g.backOver} title={`Over, backwards: a step back, and when the instruction gone back over is the RTS of a routine or the RTI of an interrupt, back over all of it, to its JSR or to the instruction the interrupt was taken after${d.m instanceof AsmC64 && !d.m.past ? '. It needs the run\'s past kept: Going back in time (Rewind) in the right-click menu of the timeline under the C64 screen, with Loads on' : ''} (Ctrl+Shift+F6)`}><Icon name="stepoverback" size={13} /><span className="lbl">Back over</span><kbd>Ctrl+Shift+F6</kbd></button>}
+        {whole && <button className="btn small" disabled={g.busy || !g.canBackOut} onClick={g.backOut} title={`Out, backwards: back to before the routine the PC is in was entered, at the JSR that called it or at the instruction its interrupt was taken after. Grey in the main line, and when the routine was called before the past kept${d.m instanceof AsmC64 && !d.m.past ? '. It needs the run\'s past kept: Going back in time (Rewind) in the right-click menu of the timeline under the C64 screen, with Loads on' : ''} (Ctrl+Alt+F6)`}><Icon name="stepoutback" size={13} /><span className="lbl">Back out</span><kbd>Ctrl+Alt+F6</kbd></button>}
         <button className="btn small" disabled={g.busy} onClick={g.loop} title="Run the loop it is in to its end: on until it leaves the loop (from the branch or JMP after it that goes back to it or before it, the innermost); the routines the loop calls and interrupts run as they are, a breakpoint stops it, Pause too (Ctrl+F6)"><Icon name="loop" size={13} /><span className="lbl">Loop</span><kbd>Ctrl+F6</kbd></button>
         <button className="btn small" disabled={g.busy} onClick={onToCursor} title="Run on to the instruction the listing's cursor is on, without a breakpoint; a breakpoint or a stop on access before it stops the run there (Alt+F8)"><Icon name="tocursor" size={13} /><span className="lbl">To cursor</span><kbd>Alt+F8</kbd></button>
         {g.canFreeze && <button className="btn small" onClick={g.freeze} title="Press the cartridge's freeze button: the CPU takes its NMI after the instruction it is in, and the cartridge has the machine from there (its freezer's menu, with Continue). Stopped, the next Step goes into the cartridge's NMI routine"><Icon name="freeze" size={13} /><span className="lbl">Freeze</span></button>}

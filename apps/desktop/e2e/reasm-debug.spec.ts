@@ -1605,7 +1605,7 @@ test('the whole C64 set back in time: a click in the timeline puts the machine b
 
   await test.step('Back steps back an instruction at a time and Step runs it again: from the run going on, and in a run set back', async () => {
     const where = bar.getByRole('group', { name: 'Where the run is' });
-    const back = bar.getByRole('button', { name: /^Back/ });
+    const back = bar.getByRole('button', { name: /^Back(?! o)/ });
     // from the run going on: the C64 is set back an instruction, what was recorded goes on to where it stood
     const was = (await times()).end;
     await expect(back).toBeEnabled();
@@ -1662,7 +1662,7 @@ test('the whole C64 set back in time: a click in the timeline puts the machine b
     await rewind.click();
     await expect(loads).not.toHaveAttribute('aria-label', /set back/);
     // (and no step back)
-    await expect(bar.getByRole('button', { name: /^Back/ })).toBeDisabled();
+    await expect(bar.getByRole('button', { name: /^Back(?! o)/ })).toBeDisabled();
     const was = (await times()).end;
     const at = await placeOf(0.1);
     await page.mouse.move(at.x, at.y);
@@ -1679,6 +1679,76 @@ test('the whole C64 set back in time: a click in the timeline puts the machine b
     // (before the time it was turned on at there is nothing to go back to)
     await page.mouse.click(at.x, at.y);
     expect(await times()).toEqual({ end: was, back: null });
+  });
+  await bar.getByRole('button', { name: 'Stop' }).click();
+  await expect(bar).toBeHidden();
+});
+
+/** 10 SYS2061: the border and the background counted in a loop that calls a routine that calls another
+ *    080d inc $d020 / 0810 jsr $0819 / 0813 inc $d021 / 0816 jmp $080d
+ *    0819 pha / 081a jsr $081f / 081d pla / 081e rts / 081f inc $fb / 0821 rts */
+const CALLS = [0x01, 0x08, 0x0b, 0x08, 0x0a, 0x00, 0x9e, 0x32, 0x30, 0x36, 0x31, 0x00, 0x00, 0x00,
+  0xee, 0x20, 0xd0, 0x20, 0x19, 0x08, 0xee, 0x21, 0xd0, 0x4c, 0x0d, 0x08,
+  0x48, 0x20, 0x1f, 0x08, 0x68, 0x60, 0xe6, 0xfb, 0x60];
+
+test('Over and Out backwards in the whole C64: back over a routine that returned, back out to the JSR that called the routine, and no way out of the main line', async ({ app, page, workDir }) => {
+  const vice = 'C:\\C64\\VICE';
+  const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };
+  test.skip(!process.env.C64_ROMS && !found(), 'needs VICE\'s ROMs');
+  const file = join(workDir, 'calls.prg');
+  writeFileSync(file, Uint8Array.from(CALLS));
+  await waitForListing(page);
+  await stubDialogs(app, { open: [file] });
+  await page.keyboard.press('Control+o');
+  await expect(toast(page, 'Loaded calls.prg at $0801')).toBeVisible();
+  await waitForListing(page);
+  await runsIn(page, /whole C64/);
+  await page.keyboard.press('Control+F5');
+  const bar = page.getByRole('group', { name: 'Debugging' });
+  await expect(bar).toContainText('the whole C64: RUN typed at READY', { timeout: 30_000 });
+  await expect(pcAdr(page)).toHaveText('080d');
+  const back = bar.getByRole('button', { name: /^Back(?! o)/ }), backOver = bar.getByRole('button', { name: /^Back over/ }), backOut = bar.getByRole('button', { name: /^Back out/ });
+  const steps = async (...to: string[]) => { for (const a of to) { await page.keyboard.press('F8'); await expect(pcAdr(page)).toHaveText(a); } };
+  // where the run's past is kept from, in the main line: nothing to go back to or out of
+  await expect(back).toBeDisabled();
+  await expect(backOver).toBeDisabled();
+  await expect(backOut).toBeDisabled();
+
+  await test.step('Back out: from the inner routine to its JSR, from the routine that called it to the JSR in the main line', async () => {
+    await steps('0810', '0819', '081a', '081f');
+    await expect(backOut).toBeEnabled();
+    await page.keyboard.press('Control+Alt+F6');
+    await expect(pcAdr(page)).toHaveText('081a');
+    await backOut.click();
+    await expect(pcAdr(page)).toHaveText('0810');
+    // (the main line was called by nothing)
+    await expect(backOut).toBeDisabled();
+    await expect(back).toBeEnabled();
+    await shot(page, 'reasm-back-over-out');
+  });
+
+  await test.step('Back over: the routine Over ran is gone back over as one, an instruction that is no return is a step back', async () => {
+    await page.keyboard.press('F6');
+    await expect(pcAdr(page)).toHaveText('0813');
+    await page.keyboard.press('Control+Shift+F6');
+    await expect(pcAdr(page)).toHaveText('0810');
+    // in the routine, after the inner one returned: back over it to its JSR, then a step back to the PHA before it
+    await steps('0819', '081a', '081f', '0821', '081d');
+    await backOver.click();
+    await expect(pcAdr(page)).toHaveText('081a');
+    await backOver.click();
+    await expect(pcAdr(page)).toHaveText('0819');
+  });
+
+  await test.step('Back to where the past is kept from: no further', async () => {
+    await back.click();
+    await expect(pcAdr(page)).toHaveText('0810');
+    await back.click();
+    await expect(pcAdr(page)).toHaveText('080d');
+    await expect(back).toBeDisabled();
+    await expect(backOver).toBeDisabled();
+    // (and on again as it went)
+    await steps('0810', '0819');
   });
   await bar.getByRole('button', { name: 'Stop' }).click();
   await expect(bar).toBeHidden();

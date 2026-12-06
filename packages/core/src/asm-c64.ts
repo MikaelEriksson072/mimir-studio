@@ -194,10 +194,12 @@ export class AsmC64 {
   private readonly w0: number;
   private wmark: number;
   private readonly t0 = Date.now();
-  /** who made each JSR whose return address is on the stack, by the stack pointer before it */
-  private readonly frames = new Map<number, boolean>();
-  /** the interrupts taken whose return address is on the stack, by the stack pointer before each */
-  private readonly ints = new Set<number>();
+  /** each JSR whose return address is on the stack, by the stack pointer before it: the instructions run before it
+   *  (where a step back out of the routine goes: outBack) */
+  private readonly frames = new Map<number, number>();
+  /** the interrupts taken whose return address is on the stack, by the stack pointer before each: the instructions
+   *  run before the instruction it was taken after */
+  private readonly ints = new Map<number, number>();
   /** the VIC that draws the picture, taken along with the run cycle by cycle */
   private readonly drawer: VicBeam;
   /** takes a collision the drawing VIC found (VicBeam.collided): its flag of $D019 into the C64's VIC */
@@ -633,6 +635,46 @@ export class AsmC64 {
    */
   stepBack(steps = 1): number { return this.past ? this.past.stepBack(steps) : 0; }
 
+  /**
+   * Over, backwards: a step back, and where the instruction gone back over is the RTS of a routine the program called
+   * or the RTI of an interrupt, back over all of it: to before its JSR, or before the instruction the interrupt was
+   * taken after (as Over runs a JSR until it returns). A routine entered before the past kept, or in another way than
+   * by a JSR, is stepped into at its end. Returns the steps gone back (0: none can be taken).
+   */
+  overBack(): number {
+    const p = this.past, from = this.m.icount;
+    if (!p || !p.stepBack(1)) return 0;
+    const s = this.cpu.s, op = this.m.peekCode(this.cpu.pc);
+    const n = op === 0x60 ? this.frames.get((s + 2) & 0xff) : op === 0x40 ? this.ints.get((s + 3) & 0xff) : undefined;
+    if (n != null) p.backTo(n);
+    return from - this.m.icount;
+  }
+
+  /** The instructions run before the routine the PC is in was entered: before the JSR that called it, or before the
+   *  instruction its interrupt was taken after (the innermost whose return address is on the stack; null: none is). */
+  get calledAt(): number | null {
+    for (let s = this.cpu.s + 1; s <= 0xff; s++) {
+      const i = this.ints.get(s);
+      if (i != null && s - 2 > this.cpu.s) return i;
+      const f = this.frames.get(s);
+      if (f != null && s - 1 > this.cpu.s) return f;
+    }
+    return null;
+  }
+
+  /** Out can be taken backwards (outBack): the routine the PC is in was entered within the past kept. */
+  get canOutBack(): boolean { const n = this.calledAt; return !!this.past && !this.end && n != null && n >= this.past.first && n < this.m.icount; }
+
+  /**
+   * Out, backwards: the machine as it was before the routine the PC is in was entered, at the JSR that called it, or
+   * at the instruction an interrupt was taken after (as Out runs until the routine returns). Returns the steps gone
+   * back: 0 when the PC is in no routine that was called, or it was entered before the past kept.
+   */
+  outBack(): number {
+    const n = this.calledAt;
+    return this.past && n != null ? this.past.backTo(n) : 0;
+  }
+
   /** The timeline of loads now (MediaLog.timeline; null: the program has not started). With the past kept: `back`, how
    *  far back the machine can be set; and set back, the timeline as recorded to its end, with `at` where the machine
    *  stands in it. */
@@ -754,13 +796,13 @@ export class AsmC64 {
     // interrupts taken and returned from)
     this.profile.add(at, m.cycles - c0, where);
     if (r.busy) r.ran(at, where === 'own', m.cycles);
-    if (op === 0x20) { this.pushed(s0, 2); this.frames.set(s0, true); this.profile.call(this.here()); }
+    if (op === 0x20) { this.pushed(s0, 2); this.frames.set(s0, m.icount - 1); this.profile.call(this.here()); }
     else if (op === 0x60) this.frames.delete(cpu.s);
     else if (op === 0x40) { this.ints.delete(cpu.s); r.returned(cpu.s, m.cycles); }
     if (m.irqDue() && !(op === 0x40 ? cpu.i : iWas)) {
       const source = this.irqSource(), asked = m.irqSince, s = cpu.s, t = m.cycles;
       if (fl?.active) fl.interrupted(s);
-      this.pushed(s, 3); this.ints.add(s); m.advance(this.waitForVic(() => m.takeIrq()));
+      this.pushed(s, 3); this.ints.set(s, m.icount - 1); m.advance(this.waitForVic(() => m.takeIrq()));
       // (an NMI that came in the sequence's first cycles took it over: it went to the NMI's routine)
       const nmi = m.hijacked;
       this.trace?.mark(nmi ? 2 : 1);
@@ -772,7 +814,7 @@ export class AsmC64 {
     if (m.nmiDue()) {
       const asked = m.nmiSince, s = cpu.s, t = m.cycles;
       if (fl?.active) fl.interrupted(s);
-      this.pushed(s, 3); this.ints.add(s); m.advance(this.waitForVic(() => m.takeNmi()));
+      this.pushed(s, 3); this.ints.set(s, m.icount - 1); m.advance(this.waitForVic(() => m.takeNmi()));
       this.trace?.mark(2);
       this.profile.add(this.here(), m.cycles - t, this.whereAt(cpu.pc), false);
       r.taken('nmi', 'cia2', this.here(), s, m.cycles, asked, null);

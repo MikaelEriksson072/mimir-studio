@@ -214,6 +214,14 @@ export class C64Past {
 
   /** the machine can be stepped back: the earliest state kept is before where it stands */
   get canStepBack(): boolean { return this.c.m.icount > this.points[0].n; }
+  /** the instructions run before the earliest state kept: as far back as a step goes */
+  get first(): number { return this.points[0].n; }
+  /** The machine as it was when `n` instructions had run (stepBack by the count): fewer than now, no fewer than
+   *  `first`. Returns the steps gone back, 0 for a count it does not go back to. */
+  backTo(n: number): number {
+    const now = this.c.m.icount;
+    return n < now && n >= this.first ? this.stepBack(now - n) : 0;
+  }
 
   /**
    * The machine as it was `steps` instructions ago (AsmC64.step's: an instruction and the interrupt taken after it):
