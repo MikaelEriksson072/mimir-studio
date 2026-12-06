@@ -174,6 +174,12 @@ export interface AsmC64Program {
   check: ScriptCheck;
 }
 
+/** A stop in the drive's code met (AsmC64.driveHit): `pc`, its address in the drive's memory. `late` 0: the drive's CPU
+ *  stands at it, before its instruction. Otherwise the drive could not be held there (the C64 was in the middle of an
+ *  instruction that reads or writes the serial bus, and the past is not kept to set it back before that instruction):
+ *  the drive's cycles run since. */
+export interface DriveHit { pc: number; late: number }
+
 export class AsmC64 {
   readonly m: C64;
   readonly cpu: Cpu;
@@ -265,6 +271,9 @@ export class AsmC64 {
   /** what the machine has that is not its own (the program's check, the ROMs, the disk and tape images it was given):
    *  left as it is when the machine is set back */
   private readonly foreign = new WeakSet<object>();
+  /** a debugger's stops in the drive's code (setDriveStops) and the one met. Not the machine's own state: a step back
+   *  leaves them as they are (`foreign`). `quiet`: no stop holds, as the past is run again. */
+  private readonly ds: { stops: Uint8Array; n: number; hit: DriveHit | null; quiet: boolean } = { stops: new Uint8Array(0x10000), n: 0, hit: null, quiet: false };
 
   constructor(c: AsmC64Program, o: AsmC64Options) {
     if (!c.ok || c.entry == null) throw new Error('The program does not assemble in Mimir, so it cannot run in the C64.');
@@ -297,7 +306,7 @@ export class AsmC64 {
     this.diskIn = o.disk ?? diskLoad?.disk ?? null;
     this.tapeIn = tapeLoad?.tap ?? o.tape?.tap ?? null;
     this.written = c.asm.written;
-    for (const x of [c.check, c.asm.written, o.roms.basic, o.roms.kernal, o.roms.chargen, o.roms.drive, o.cart?.bases, this.ramOwn, this.diskIn, inDrive, this.tapeIn]) if (x) this.foreign.add(x);
+    for (const x of [this.ds, this.ds.stops, c.check, c.asm.written, o.roms.basic, o.roms.kernal, o.roms.chargen, o.roms.drive, o.cart?.bases, this.ramOwn, this.diskIn, inDrive, this.tapeIn]) if (x) this.foreign.add(x);
     // the VIC that draws the picture, from where the beam is now with the registers as they are: before each write to
     // memory it does its own of that cycle, and it takes each write to its registers in the cycle it is made in
     this.frameAt = m.cycles - (m.vic.line * LINE_CYCLES + m.vic.lineCycle);
@@ -517,9 +526,67 @@ export class AsmC64 {
    *  C64's cycle now (it runs behind the C64, up to a raster line), so that the two are read side by side. The drive
    *  runs the same instructions as it would have, only now. */
   driveCaughtUp(): NonNullable<C64['drive']> | null {
-    const d = this.m.drive;
-    if (d) this.m.syncDrive();
+    const d = this.m.drive, ds = this.ds;
+    // (held at a stop that was said: it stays there until the C64 runs on, whatever the stops are now)
+    if (d && ds.hit && !ds.hit.late && d.stopHit >= 0) return d;
+    if (d) {
+      const st = ds.n ? ds.stops : null;
+      if (d.stops !== st) d.stops = st;
+      this.m.syncDrive();
+      // (it got to a stop of its own on the way: it stands there, a little behind the C64, and that is said)
+      if (st && d.stopHit >= 0 && !ds.hit) ds.hit = { pc: d.stopHit, late: 0 };
+    }
     return d;
+  }
+
+  /**
+   * The stops in the drive's code: a debugger's breakpoints there, addresses of the drive's own memory (its RAM with
+   * the code a loader sent it, its DOS ROM). step() runs no instruction of the C64's when the drive's CPU gets to one
+   * first: the drive stands before the instruction there, the C64 before its own, and driveHit says which stop
+   * (runUntil and runFor then return 'stopped'). The drive is caught up with the C64 before each of the C64's
+   * instructions for it, and held where it gets to a stop; it may stand a few cycles behind the C64 there, as it runs
+   * behind it anyway. A stop it gets to in the middle of a C64 instruction that reads or writes the serial bus cannot
+   * hold it (the C64 needs the drive at that cycle): with the past kept, the C64 is set back before that instruction
+   * and the drive run on to the stop alone, so it stands at it with the C64's instruction still to run, a few cycles
+   * ahead of the C64, where nothing the C64 does has reached it yet; with no past kept, the stop is said late
+   * (DriveHit.late), the drive past it. The next step lets the drive go.
+   */
+  setDriveStops(at: Iterable<number>): void {
+    const ds = this.ds;
+    ds.stops.fill(0); ds.n = 0;
+    for (const a of at) if (!ds.stops[a & 0xffff]) { ds.stops[a & 0xffff] = 1; ds.n++; }
+  }
+  /** the stop in the drive's code the last step met (null: none): it ran no instruction of the C64's, unless `late` */
+  get driveHit(): DriveHit | null { return this.ds.hit; }
+
+  /** the past run again (a step back, a time gone to): no stop in the drive's code holds, and none is met after it */
+  private quietly<T>(f: () => T): T {
+    const ds = this.ds;
+    ds.quiet = true;
+    try { return f(); }
+    finally { ds.quiet = false; ds.hit = null; const d = this.m.drive; if (d) { d.stopHit = -1; d.stopMissed = -1; } }
+  }
+
+  /** a stop in the drive's code passed in the middle of the instruction step() just ran (the C64 read or wrote the
+   *  serial bus): the C64 set back before that instruction and the drive run on to the stop, or the stop said late */
+  private drivePassed(pc: number, at: number): void {
+    const ds = this.ds, p = this.past;
+    if (p?.canStepBack) {
+      ds.quiet = true;
+      let back = 0;
+      try { back = p.stepBack(1); } finally { ds.quiet = false; }
+      const d = this.m.drive;
+      if (back && d) {
+        // (the same instructions as it ran then, to the one the stop is at: the stops before it, in the same
+        // instruction of the C64's, were held at before)
+        d.stops = ds.stops; d.stopMissed = -1;
+        d.holdAt(at);
+        ds.hit = { pc: d.stopHit, late: 0 };
+        return;
+      }
+    }
+    const d = this.m.drive;
+    ds.hit = { pc, late: d ? Math.max(1, Math.round(d.cycles - at)) : 1 };
   }
 
   /** the tape in the datasette: the pulse it is at, how many it has, and whether the motor runs; null: none */
@@ -637,8 +704,9 @@ export class AsmC64 {
    * Returns the cycles since the program started it stands at; null: the past is not kept.
    */
   goTo(cycles: number): number | null {
-    if (!this.past) return null;
-    return this.past.goTo(this.c0 + Math.max(0, cycles)) - this.c0;
+    const p = this.past;
+    if (!p) return null;
+    return this.quietly(() => p.goTo(this.c0 + Math.max(0, cycles))) - this.c0;
   }
 
   /** A step back can be taken (stepBack): the past is kept and reaches before where the machine stands. */
@@ -649,7 +717,7 @@ export class AsmC64 {
    * taken after it undone too), as goTo sets it back to a time: what was recorded after it stays, and step() runs the
    * same instruction again. Returns the steps gone back: 0 when the past is not kept or does not reach further back.
    */
-  stepBack(steps = 1): number { return this.past ? this.past.stepBack(steps) : 0; }
+  stepBack(steps = 1): number { const p = this.past; return p ? this.quietly(() => p.stepBack(steps)) : 0; }
 
   /**
    * Over, backwards: a step back, and where the instruction gone back over is the RTS of a routine the program called
@@ -659,11 +727,14 @@ export class AsmC64 {
    */
   overBack(): number {
     const p = this.past, from = this.m.icount;
-    if (!p || !p.stepBack(1)) return 0;
-    const s = this.cpu.s, op = this.m.peekCode(this.cpu.pc);
-    const n = op === 0x60 ? this.frames.get((s + 2) & 0xff) : op === 0x40 ? this.ints.get((s + 3) & 0xff) : undefined;
-    if (n != null) p.backTo(n);
-    return from - this.m.icount;
+    if (!p) return 0;
+    return this.quietly(() => {
+      if (!p.stepBack(1)) return 0;
+      const s = this.cpu.s, op = this.m.peekCode(this.cpu.pc);
+      const n = op === 0x60 ? this.frames.get((s + 2) & 0xff) : op === 0x40 ? this.ints.get((s + 3) & 0xff) : undefined;
+      if (n != null) p.backTo(n);
+      return from - this.m.icount;
+    });
   }
 
   /** The instructions run before the routine the PC is in was entered: before the JSR that called it, or before the
@@ -687,8 +758,8 @@ export class AsmC64 {
    * back: 0 when the PC is in no routine that was called, or it was entered before the past kept.
    */
   outBack(): number {
-    const n = this.calledAt;
-    return this.past && n != null ? this.past.backTo(n) : 0;
+    const n = this.calledAt, p = this.past;
+    return p && n != null ? this.quietly(() => p.backTo(n)) : 0;
   }
 
   /** The timeline of loads now (MediaLog.timeline; null: the program has not started). With the past kept: `back`, how
@@ -779,6 +850,19 @@ export class AsmC64 {
   /** Run one instruction (and an interrupt that is due); false once it has ended (a JAM). */
   step(): boolean {
     if (this.end) return false;
+    // (stops in the drive's code: the drive caught up with the C64, and held at one it gets to; the C64's instruction
+    // is not run then. One it was held at and that was said is let go first)
+    const dr = this.m.drive, ds = this.ds;
+    if (dr) {
+      const st = ds.n && !ds.quiet ? ds.stops : null;
+      if (dr.stops !== st) dr.stops = st;
+      if (st) {
+        if (ds.hit) { ds.hit = null; dr.stopHit = -1; }
+        dr.stopMissed = -1;
+        this.m.syncDrive();
+        if (dr.stopHit >= 0) { ds.hit = { pc: dr.stopHit, late: 0 }; return true; }
+      } else if (ds.hit) ds.hit = null;
+    }
     // (set back in time: what was done to the machine then, at this instruction, done again)
     if (this.past?.back) this.past.due();
     const m = this.m, cpu = this.cpu, s0 = cpu.s, x0 = cpu.x, y0 = cpu.y, iWas = cpu.i, c0 = m.cycles;
@@ -841,6 +925,7 @@ export class AsmC64 {
     // (set back in time: what was done to the machine by hand after this instruction then is done again now, so that
     // it stands as it stood; at the end of what is recorded the run is the one going on again)
     if (this.past?.back) this.past.due();
+    if (dr && dr.stopMissed >= 0 && !ds.quiet) this.drivePassed(dr.stopMissed, dr.missedAt);
     return true;
   }
 
@@ -987,9 +1072,12 @@ export class AsmC64 {
    * (call again to go on).
    */
   runUntil(stop: ((m: AsmC64) => boolean) | null, max = Infinity): 'stopped' | 'ended' | 'more' {
+    const ds = this.ds;
     for (let n = 0; n < max; n++) {
       if (!this.step()) return 'ended';
-      if (stop?.(this)) return 'stopped';
+      // (a stop in the drive's code: met before the C64's instruction ran, or late, after it)
+      if (ds.hit && !ds.hit.late) return 'stopped';
+      if (stop?.(this) || ds.hit) return 'stopped';
     }
     return 'more';
   }
@@ -997,9 +1085,11 @@ export class AsmC64 {
   /** On for `cycles` of the C64's time (a frame's worth, in the C64's own time), or until `stop` holds or it ends. */
   runFor(cycles: number, stop: ((m: AsmC64) => boolean) | null): 'stopped' | 'ended' | 'more' {
     const until = this.m.cycles + cycles;
+    const ds = this.ds;
     while (this.m.cycles < until) {
       if (!this.step()) return 'ended';
-      if (stop?.(this)) return 'stopped';
+      if (ds.hit && !ds.hit.late) return 'stopped';
+      if (stop?.(this) || ds.hit) return 'stopped';
     }
     return 'more';
   }

@@ -158,6 +158,10 @@ export interface ReasmDebugHost {
   breakpoints: ReadonlySet<Addr>;
   /** a breakpoint put on (or taken off) an address the listing has no instruction at: the live code's */
   onBreakpoint: (a: Addr) => void;
+  /** the breakpoints in the 1541's code (the project's: addresses of the drive's own memory), and one put on or
+   *  taken off */
+  driveBreaks: ReadonlySet<number>;
+  onDriveBreak: (a: number) => void;
   /** the breakpoints' conditions (the project's, by address), the names an expression may use, and the dialog for
    *  the one at `a` asked for */
   breakConds: Readonly<Record<number, BreakCond>>;
@@ -272,6 +276,9 @@ export interface ReasmDebugger {
   steps: (n: number) => void;
   /** run on to the instruction at `a` (not debugging yet: Debug from the start, and on to it) */
   runTo: (a: Addr) => void;
+  /** stopped in the whole C64: on until the drive's CPU gets to the instruction at `a` of its own memory (a
+   *  breakpoint, the C64's or the drive's, stops it first; Pause too) */
+  driveRunTo: (a: number) => void;
   /** stopped in the whole C64: on, fast, to the first instruction on raster `line` (on it now: its next time round);
    *  a breakpoint stops it first */
   runToLine: (line: number) => void;
@@ -436,12 +443,37 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     const { text, ok } = endText(d);
     h.current.toast(text, ok ? 'ok' : 'warn');
   };
+  // --- breakpoints in the drive's code (the whole C64) ---
+  /** the drive's instruction a run goes on to (driveRunTo; null: none), and the stop met that was said */
+  const driveTo = useRef<number | null>(null);
+  const driveTold = useRef<object | null>(null);
+  /** the machine's stops in the drive's code: the project's breakpoints there, and where a run goes on to */
+  const driveStopsTo = (m: Debugging['m']) => {
+    if (!(m instanceof AsmC64)) return;
+    const t = driveTo.current, b = h.current.driveBreaks;
+    m.setDriveStops(t == null ? b : [...b, t]);
+  };
+  // (one set or removed while it is debugged, or as it runs, is the machine's at once)
+  useEffect(() => { const d = dbgRef.current; if (d) driveStopsTo(d.m); }, [dbg, host.driveBreaks]);
   /** the debugger stopped: the listing at its instruction (outside the program, at the one it is running for) */
   const stopped = (d: Debugging) => {
     if (dbgRef.current !== d) return;
-    if (d.m.end) { finish(d); return; }
-    // (the drive runs behind the C64: caught up, its CPU stands where it is at the C64's cycle, to be read beside it)
-    if (d.m instanceof AsmC64) d.m.driveCaughtUp();
+    if (d.m.end) { driveTo.current = null; finish(d); return; }
+    if (d.m instanceof AsmC64) {
+      // (the drive runs behind the C64: caught up, its CPU stands where it is at the C64's cycle, to be read beside it;
+      // at a breakpoint of its own it stands there)
+      d.m.driveCaughtUp();
+      const dh = d.m.driveHit, to = driveTo.current;
+      if (to != null) { driveTo.current = null; driveStopsTo(d.m); }
+      if (dh && dh !== driveTold.current) {
+        driveTold.current = dh;
+        // (its code is shown: a breakpoint of the project's met with the drive's column closed)
+        if (!follow) setFollow(true);
+        const mine = h.current.driveBreaks.has(dh.pc);
+        if (dh.late) h.current.toast(`Stopped: drive 8 passed ${mine ? 'its breakpoint at ' : ''}$${h4(dh.pc)} ${dh.late} cycle${dh.late === 1 ? '' : 's'} ago. The C64 was reading or writing the serial bus then, and the past is not kept to set it back before that: with Rewind on (the C64 screen's head) the drive stops at the instruction itself`, 'warn');
+        else if (mine || to !== dh.pc) h.current.toast(`Stopped: drive 8 is at its breakpoint at $${h4(dh.pc)}, before the instruction there runs`, 'info');
+      }
+    }
     // (a stop on loads met: what it was)
     const hit = d.m instanceof AsmC64 ? d.m.media?.takeHit() : null;
     if (hit) h.current.toast(`Stopped: ${hit}`, 'info');
@@ -500,6 +532,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     showSide('regs');
     setSeen(null);
     setDbg(d); dbgRef.current = d;
+    driveTo.current = null; driveStopsTo(m);
     stopped(d);
     if (until != null && at(m) !== until) go(() => at(m) === until);
     else if (andGo) go(null, false, m instanceof AsmC64);
@@ -574,7 +607,8 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     if (m.peek(m.cpu.pc) !== 0x20) { step(); return; }
     const s0 = m.cpu.s, back = (m.cpu.pc + 3) & 0xffff;
     before(d); m.step();
-    if (m.end || (m.cpu.s === s0 && m.cpu.pc === back)) { stopped(d); return; }
+    // (ended, back already, or the drive got to a breakpoint of its own before the JSR ran)
+    if (m.end || (m.cpu.s === s0 && m.cpu.pc === back) || (m instanceof AsmC64 && m.driveHit)) { stopped(d); return; }
     go(x => x.cpu.s === s0 && x.cpu.pc === back, true);
   };
   const out = () => { const d = dbgRef.current; if (!d || busyRef.current) return; const s0 = d.m.cpu.s; go(x => x.cpu.lastOp === 0x60 && x.cpu.s > s0); };
@@ -589,6 +623,11 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     go(asmLoopLeft(l, m.cpu.s));
   };
   const cont = () => { const d = dbgRef.current; if (d) go(null, false, d.m instanceof AsmC64); };
+  const driveRunTo = (a: number) => {
+    const d = dbgRef.current; if (!d || busyRef.current || !(d.m instanceof AsmC64) || !d.m.m.drive) return;
+    driveTo.current = a & 0xffff; driveStopsTo(d.m);
+    go(null, false, false);
+  };
   /** the machine was changed by hand while it stands: what shows it is drawn again (the listing stays where it is) */
   const changed = (d: Debugging) => { publishLive(d, false); setTick(t => t + 1); if (d.m instanceof AsmC64) showPic(d.m, true); };
   const setReg = (reg: keyof DebugRegs, value: number) => {
@@ -773,7 +812,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   return {
     on: !!dbg, busy, whole: dbg?.m instanceof AsmC64, timed: busy && timed, follow, setFollow, pc, site, place, liveAt: idle && place?.kind === 'live' ? place.at : null, atBp: !!idle && !!place && host.breakpoints.has(place.addr), kind, setKind, live, seen, joy, setJoy, stopWritten, setStopWritten, entered, takeMemory,
     loadStops, switchLoadStop, clearLoadStops, loadMenu, goToTime,
-    start, now, steps, runTo, runToLine, setReg, setPcAt, poke, condNow, resetProfile, step, over, out, loop, cont, pause, stop, back, backOver, backOut, goBack, canBack: !!idle && idle.m instanceof AsmC64 && idle.m.canStepBack, canBackOut: !!idle && idle.m instanceof AsmC64 && idle.m.canOutBack, d: dbg, host, c64Keys, c64Release,
+    start, now, steps, runTo, driveRunTo, runToLine, setReg, setPcAt, poke, condNow, resetProfile, step, over, out, loop, cont, pause, stop, back, backOver, backOut, goBack, canBack: !!idle && idle.m instanceof AsmC64 && idle.m.canStepBack, canBackOut: !!idle && idle.m instanceof AsmC64 && idle.m.canOutBack, d: dbg, host, c64Keys, c64Release,
     canFreeze: dbg?.m instanceof AsmC64 && dbg.m.canFreeze, freeze,
   };
 }

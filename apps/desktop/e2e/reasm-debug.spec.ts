@@ -2029,3 +2029,131 @@ test("the C64's and the drive's code followed side by side: the 1541's code besi
   await bar.getByRole('button', { name: 'Stop' }).click();
   await expect(bar).toBeHidden();
 });
+
+test("breakpoints in the drive's code: the whole C64 stops when the 1541's CPU gets to one, before its instruction, at each pass of the loader's loop, and a double-click runs the drive on to a line", async ({ app, page }) => {
+  // fixtures/d64/fast-load.d64 (core media-log.test.ts): BOOT sends drive code to $0500 with M-W and starts it with
+  // M-E. The drive's loop for a bit: $052d reads the bus until the C64 has turned CLK over, $0536 is the first
+  // instruction after it has, $053e writes the bit to the bus
+  const vice = 'C:\\C64\\VICE';
+  const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };
+  test.skip(!process.env.C64_ROMS && !found(), 'needs VICE\'s ROMs');
+  const bar = page.getByRole('group', { name: 'Debugging' });
+  await waitForListing(page);
+  await openSection(page, 'Files');
+  await stubDialogs(app, { open: [join(repoDir, 'fixtures/d64/fast-load.d64')] });
+  await fromFileMenu(page, 'Mount disk images (D64, G64)…');
+  await expect(toast(page, /^Mounted fast-load\.d64/)).toBeVisible();
+  await openSection(page, 'Disk');
+  await page.getByRole('list', { name: 'Files on fast-load.d64' }).getByRole('listitem').filter({ hasText: 'BOOT' }).click();
+  await expect(toast(page, /^Loaded BOOT\.prg at \$0801/)).toBeVisible();
+  await waitForListing(page);
+  await expect(listing(page)).toContainText('SETLFS', { timeout: 30_000 });
+  await runsIn(page, /whole C64/);
+  await page.keyboard.press('Control+F5');
+  await expect(bar).toContainText('the whole C64: RUN typed at READY, the disk in drive 8', { timeout: 30_000 });
+  const follow = bar.getByRole('button', { name: 'C64 + drive' });
+  const drive = page.getByRole('region', { name: 'Drive code, live' });
+  const where = drive.getByRole('status', { name: 'Where the drive\'s CPU is' });
+  const code = drive.getByRole('table', { name: 'The drive\'s memory as code' });
+  const regs = drive.getByRole('table', { name: 'The drive\'s registers' });
+  const breaks = drive.getByRole('group', { name: 'Breakpoints in the drive\'s code' });
+  const typed = breaks.getByRole('textbox', { name: 'Address of a new breakpoint in the drive\'s code' });
+  const live = page.getByRole('region', { name: 'Live code' });
+  const cont = bar.getByRole('button', { name: /^Continue/ });
+  const drivePc = async () => ((await regs.locator('td').first().textContent()) ?? '').trim();
+  const dot = (a: string) => code.getByRole('button', { name: `Drive breakpoint at $${a}` });
+  await follow.click();
+  await expect(drive).toBeVisible();
+
+  await test.step('a breakpoint typed at an address not shown yet: the run stops as the drive starts the loader\'s code, before its first instruction', async () => {
+    await expect(breaks.locator('.drv-bp')).toHaveCount(0);
+    // (not an address: said, and nothing set)
+    await typed.fill('05zz');
+    await typed.press('Enter');
+    await expect(toast(page, /is not an address of the drive's memory/)).toBeVisible();
+    await expect(breaks.locator('.drv-bp')).toHaveCount(0);
+    await typed.fill('$0500');
+    await typed.press('Enter');
+    await expect(toast(page, /^Breakpoint at \$0500 in the drive's code/)).toBeVisible();
+    await expect(breaks.locator('.drv-bp')).toHaveCount(1);
+    await expect(breaks.locator('.drv-bp')).toContainText('$0500');
+    await expect(typed).toHaveValue('');
+    await cont.click();
+    await expect(toast(page, /^Stopped: drive 8 is at its breakpoint at \$0500, before the instruction there runs/)).toBeVisible({ timeout: 60_000 });
+    await expect(cont).toBeVisible();
+    await expect(live).toBeHidden();
+    expect(await drivePc()).toBe('0500');
+    await expect(where).toContainText('its own code in RAM');
+    await expect(where).toContainText('at its breakpoint');
+    // its line: the one that runs next, with the breakpoint's dot, and it has not run
+    const at = code.locator('tr.at-pc');
+    await expect(at).toHaveCount(1);
+    await expect(at).toHaveClass(/at-pc-bp/);
+    await expect(at).toContainText('sei');
+    await expect(at).toHaveAttribute('title', 'The drive\'s CPU runs this instruction next');
+    await expect(dot('0500')).toHaveAttribute('aria-pressed', 'true');
+    await expect(breaks.locator('.drv-bp.at')).toHaveCount(1);
+    await shot(page, 'reasm-drive-break');
+    // (the row of buttons still fits)
+    expect(await bar.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  });
+
+  await test.step('a step of the C64\'s lets the drive go: its first instruction has run', async () => {
+    await page.keyboard.press('F8');
+    await expect(where).not.toContainText('at its breakpoint');
+    expect(await drivePc()).not.toBe('0500');
+    await expect(code.getByRole('row').filter({ hasText: /^0500/ })).toHaveAttribute('title', /^Ran 1 time/);
+  });
+
+  await test.step('the dot before a line sets one, the list takes one off: the drive stops at each pass of its loop for a bit', async () => {
+    await dot('0536').click();
+    await expect(toast(page, /^Breakpoint at \$0536 in the drive's code/)).toBeVisible();
+    await expect(dot('0536')).toHaveAttribute('aria-pressed', 'true');
+    await expect(breaks.locator('.drv-bp')).toHaveCount(2);
+    await breaks.getByRole('button', { name: 'Remove the drive\'s breakpoint at $0500' }).click();
+    await expect(breaks.locator('.drv-bp')).toHaveCount(1);
+    await expect(breaks.locator('.drv-bp')).toContainText('$0536');
+    await expect(dot('0500')).toHaveAttribute('aria-pressed', 'false');
+    // each Continue goes one bit on: the instruction has run once more each time the drive stands at it
+    const row = code.getByRole('row').filter({ hasText: /^0536/ });
+    const ran = async () => { const t = (await row.getAttribute('title')) ?? ''; const m = /it ran ([\d,]+) time/.exec(t); return m ? Number(m[1].replace(/,/g, '')) : 0; };
+    let before = -1;
+    for (let i = 0; i < 4; i++) {
+      await cont.click();
+      await expect(where).toContainText('at its breakpoint', { timeout: 60_000 });
+      await expect(cont).toBeVisible();
+      expect(await drivePc()).toBe('0536');
+      await expect(code.locator('tr.at-pc')).toHaveClass(/at-pc-bp/);
+      const n = await ran();
+      if (before >= 0) expect(n).toBe(before + 1);
+      before = n;
+      // (the step that lets it go, so that the next Continue is seen to stop anew)
+      await page.keyboard.press('F8');
+      await expect(where).not.toContainText('at its breakpoint');
+    }
+  });
+
+  await test.step('a double-click on a line runs on until the drive gets to it, with no breakpoint left there', async () => {
+    await code.getByRole('row').filter({ hasText: /^053e/ }).locator('.live-text').dblclick();
+    await expect.poll(drivePc, { timeout: 60_000 }).toBe('053e');
+    await expect(cont).toBeVisible();
+    await expect(code.locator('tr.at-pc')).toContainText('sta $1800');
+    await expect(code.locator('tr.at-pc')).not.toHaveClass(/at-pc-bp/);
+    await expect(where).not.toContainText('at its breakpoint');
+    await expect(breaks.locator('.drv-bp')).toHaveCount(1);
+    await expect(dot('053e')).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  await test.step('with none left the run goes on to the end of the file', async () => {
+    await dot('0536').click();
+    await expect(toast(page, /^Drive breakpoint \$0536 removed/)).toBeVisible();
+    await expect(breaks.locator('.drv-bp')).toHaveCount(0);
+    await cont.click();
+    await expect(live).toBeVisible();
+    await expect(live.locator('tr.at-pc')).toContainText('jmp', { timeout: 60_000 });
+    await bar.getByRole('button', { name: 'Pause' }).click();
+    await expect(cont).toBeVisible();
+  });
+  await bar.getByRole('button', { name: 'Stop' }).click();
+  await expect(bar).toBeHidden();
+});

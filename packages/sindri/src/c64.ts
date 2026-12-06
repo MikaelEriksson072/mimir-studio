@@ -979,9 +979,10 @@ export class C64 implements Bus {
     this.serialOut();
   }
 
-  /** Let the drive catch up to C64 cycle `at`. */
-  syncDrive(at = this.cycles): void {
-    this.drive?.runUntil(this.driveStart + (at - this.driveBase) * DRIVE_RATIO);
+  /** Let the drive catch up to C64 cycle `at`. `through`: the C64 reads or writes the serial bus then, so a
+   *  debugger's stop in the drive's code does not hold the drive (Drive.runUntil). */
+  syncDrive(at = this.cycles, through = false): void {
+    this.drive?.runUntil(this.driveStart + (at - this.driveBase) * DRIVE_RATIO, through);
   }
 
   /** the C64's ATN, CLK and DATA outputs (bits 3-5 of $dd00, through inverters: a 1 pulls the line low) */
@@ -1223,7 +1224,7 @@ export class C64 implements Bus {
     if (a < 0xdd00) { this.onCiaRead?.(a); return this.cia1.read(a & 0x0f, at); }
     if (a < 0xde00) {
       // ($dd00 and $dd02, the serial port and its data direction: the drive catches up first)
-      if (this.drive && (a & 0x0d) === 0) this.syncDrive(this.cycles + at);
+      if (this.drive && (a & 0x0d) === 0) this.syncDrive(this.cycles + at, true);
       this.onCiaRead?.(a);
       return this.cia2.read(a & 0x0f, at);
     }
@@ -1303,7 +1304,7 @@ export class C64 implements Bus {
       // 16 cycles after it lets DATA go, and Megaparts 2's drive sends a byte's four pairs 16-40 cycles after ATN goes
       // (one cycle off, every tenth byte arrived wrong). (Until the C64's IRQs were taken in the right cycle, a delay on
       // ATN broke Krill's loader and others; see docs/pirateslayer.md)
-      if (serial) this.syncDrive(this.busCycle + 1);
+      if (serial) this.syncDrive(this.busCycle + 1, true);
       this.cia2.write(a & 0x0f, v, this.lastCycle);
       this.timerStart(this.cia2);
       if (serial) this.serialOut();

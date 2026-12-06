@@ -2236,6 +2236,13 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     });
     toast(on ? `Breakpoint $${h4(at)} removed` : `Breakpoint at $${h4(at)}${A.insLen[at] ? '' : ', in memory the listing does not have'}: Mimir's Debug stops when the run gets there`, 'ok');
   };
+  /** a breakpoint in the 1541's code, at `at` of the drive's own memory, is set or removed (the debugger's column of
+   *  the drive's code: spec 13.2c) */
+  const toggleDriveBreakpoint = (at: number) => {
+    const a = at & 0xffff, on = !!project.driveBreaks?.includes(a);
+    update(`${on ? 'Remove' : 'Set'} drive breakpoint $${h4(a)}`, d => { const rest = (d.driveBreaks ?? []).filter(x => x !== a), next = on ? rest : [...rest, a].sort((x, y) => x - y); d.driveBreaks = next.length ? next : undefined; });
+    toast(on ? `Drive breakpoint $${h4(a)} removed` : `Breakpoint at $${h4(a)} in the drive's code: Mimir's Debug in the whole C64 stops when the 1541's CPU gets there`, 'ok');
+  };
   /** the address `a` is put on the debugger's watch list, or taken off it */
   const toggleWatch = (a: Addr) => {
     const on = !!project.watches?.includes(a);
@@ -2243,8 +2250,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     toast(on ? `$${h4(a)} is no longer watched` : `$${h4(a)} is watched: ${debuggerName} shows it in its watch list when Shift+F5 starts it`, 'ok');
   };
   const clearDebugMarks = () => {
-    const b = project.breakpoints?.length ?? 0, w = project.watches?.length ?? 0, s = project.accessStops?.length ?? 0; if (!b && !w && !s) return;
-    update('Remove all breakpoints and watches', d => { d.breakpoints = undefined; d.watches = undefined; d.accessStops = undefined; d.breakConds = undefined; });
+    const b = (project.breakpoints?.length ?? 0) + (project.driveBreaks?.length ?? 0), w = project.watches?.length ?? 0, s = project.accessStops?.length ?? 0; if (!b && !w && !s) return;
+    update('Remove all breakpoints and watches', d => { d.breakpoints = undefined; d.watches = undefined; d.accessStops = undefined; d.breakConds = undefined; d.driveBreaks = undefined; });
     toast(`${b} breakpoint${b === 1 ? '' : 's'} and ${w} watch${w === 1 ? '' : 'es'}${s ? ` and ${s} stop${s === 1 ? '' : 's'} on access` : ''} removed (Ctrl+Z brings them back)`, 'ok');
   };
   /** the breakpoint whose condition the dialog is open for (spec 13.2c) */
@@ -2275,6 +2282,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     toast(off ? `${what} no longer stops the debugger` : `Mimir's Debug (Ctrl+F5) stops before an instruction ${on === 'access' ? 'reads or writes' : 'writes'} ${what}`, 'ok');
   };
   const breakpointSet = useMemo(() => new Set(project.breakpoints ?? []), [project.breakpoints]);
+  const driveBreakSet = useMemo(() => new Set(project.driveBreaks ?? []), [project.driveBreaks]);
   /** the names a debugger's values and conditions may use: the program's labels and zero-page variables, the hardware's */
   const scriptsNames = useMemo(() => scriptEnv(project, R, S, A.blocks, A.music).names, [project.files, project.cart, R, A, S.hexCase]); // eslint-disable-line react-hooks/exhaustive-deps
   const srcPathRef = useRef(srcPath); srcPathRef.current = srcPath;
@@ -2303,7 +2311,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   /** an address of the listing as the debugger's rows show it: a cartridge's bank with it where there are several */
   const dbgAddr = (a: Addr) => (A.spaces && a >= 0 && a < A.owner.length && A.owner[a] >= 0 ? bankText(a) : `$${h4(a)}`);
   const reasmDbg = useReasmDebug({
-    A, project, labels: dbgLabels, addrText: dbgAddr, namesIn: dbgNamesIn, nameOf: a => linkName(R, A, a).name, breakpoints: breakpointSet, onBreakpoint: toggleLiveBreakpoint, breakConds: project.breakConds ?? NO_CONDS, names: scriptsNames, onBreakCond: openBreakCond, watches: project.watches ?? NO_WATCHES, accessStops: project.accessStops ?? NO_STOPS, onAccessStop: switchAccessStop, valueOf: t => initValue(t, scriptsNames), disk: disk?.bytes ?? null, toast,
+    A, project, labels: dbgLabels, addrText: dbgAddr, namesIn: dbgNamesIn, nameOf: a => linkName(R, A, a).name, breakpoints: breakpointSet, onBreakpoint: toggleLiveBreakpoint, driveBreaks: driveBreakSet, onDriveBreak: toggleDriveBreakpoint, breakConds: project.breakConds ?? NO_CONDS, names: scriptsNames, onBreakCond: openBreakCond, watches: project.watches ?? NO_WATCHES, accessStops: project.accessStops ?? NO_STOPS, onAccessStop: switchAccessStop, valueOf: t => initValue(t, scriptsNames), disk: disk?.bytes ?? null, toast,
     onMenu: (x, y, items) => setMenu({ x, y, items }),
     onMemory: a => { setMemGo({ addr: a, n: Date.now() }); setUi({ tab: 'mem' }); },
     // (the tape in the datasette, a .tap: a T64 has no pulses)
@@ -5120,7 +5128,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     { id: 'debug-written', label: reasmDbg.stopWritten ? 'Debug: do not stop where the run jumps into code the program wrote' : 'Debug: stop where the run jumps into code the program wrote (an unpacker handing over)', run: () => { reasmDbg.setStopWritten(!reasmDbg.stopWritten); toast(reasmDbg.stopWritten ? 'Debug no longer stops where the run jumps into code the program wrote' : 'Debug stops where the run jumps into code the program wrote: at an unpacker\'s hand-over, the memory can be taken into the project', 'ok'); } },
     { id: 'debug-machine', label: reasmDbg.kind === 'c64' ? 'Debug runs in: Mimir\'s 6510, memory only (now the whole C64)' : 'Debug runs in: the whole C64 (now Mimir\'s 6510, memory only)', run: () => { reasmDbg.setKind(reasmDbg.kind === 'c64' ? 'memory' : 'c64'); toast(reasmDbg.kind === 'c64' ? 'Debug runs in Mimir\'s 6510 with the program\'s memory only: no ROMs or I/O' : 'Debug runs in the whole C64 (Sindri with VICE\'s ROMs)', 'ok'); } },
     { id: 'watch', label: 'Watch / stop watching the address at the cursor (in the debugger\'s watch list)', key: 'Shift+F8', run: () => { if (cursor != null) toggleWatch(cursor); } },
-    ...(project.breakpoints?.length || project.watches?.length || project.accessStops?.length ? [{ id: 'debug-clear', label: `Remove all breakpoints, watches and stops on access (${project.breakpoints?.length ?? 0}, ${project.watches?.length ?? 0} and ${project.accessStops?.length ?? 0})`, run: clearDebugMarks }] : []),
+    ...(project.breakpoints?.length || project.driveBreaks?.length || project.watches?.length || project.accessStops?.length ? [{ id: 'debug-clear', label: `Remove all breakpoints, watches and stops on access (${(project.breakpoints?.length ?? 0) + (project.driveBreaks?.length ?? 0)}, ${project.watches?.length ?? 0} and ${project.accessStops?.length ?? 0})`, run: clearDebugMarks }] : []),
     { id: 'breakpoint-cond', label: 'Breakpoint condition… on the instruction at the cursor (Mimir\'s Debug stops there only when an expression holds, or every n-th time)', run: () => { if (cursor != null) openBreakCond(cursor); } },
     { id: 'debug-to', label: reasmDbg.on ? 'Debug: run to the instruction at the cursor' : 'Debug in Mimir and run to the instruction at the cursor', key: 'Alt+F8', run: debugToCursor },
     { id: 'exclude', label: 'Exclude / include the block at the cursor in the build', run: () => { if (cursor != null) toggleExcluded(cursor); } },

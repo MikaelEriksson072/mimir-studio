@@ -77,6 +77,18 @@ export class Drive implements Bus {
    *  there (`times`); the addresses are the PC's own 16 bits (code called at a mirror of the RAM, $2303, is there).
    *  Null: not kept. */
   ran: { op: Uint16Array; times: Uint32Array } | null = null;
+  /** a debugger's stops in the drive's code (Mimir's breakpoints there): nonzero at an address, and runUntil stops
+   *  before the instruction at it runs (not before an interrupt taken there in its place). Null: none. */
+  stops: Uint8Array | null = null;
+  /** the stop the drive is held at: its address; -1: none. While it is held, runUntil runs nothing; a debugger lets
+   *  it go by setting this to -1, and the instruction it was held at runs first. */
+  stopHit = -1;
+  /** a stop that could not hold the drive: the C64 needed the drive at its own cycle (runUntil's `through`). The
+   *  first one's address since this was set to -1, and the drive's cycle its instruction started at. */
+  stopMissed = -1;
+  missedAt = 0;
+  /** the cycle of the instruction a stop was met at: that one runs when the drive goes on */
+  private stopAt = -1;
   private lines = 0;
 
   constructor(rom: Uint8Array) {
@@ -215,10 +227,30 @@ export class Drive implements Bus {
     this.turn(n);
   }
 
-  /** Run every instruction whose bus access comes before drive cycle `target`. */
-  runUntil(target: number): void {
-    const c = this.cpu;
-    while (this.cycles + CYCLES[this.fetch(c.pc)] - 1 < target) this.step();
+  /**
+   * Run every instruction whose bus access comes before drive cycle `target`. With stops set, the drive is held
+   * before the instruction at one (stopHit) and stays behind, which it may: it is run on when it is let go.
+   * `through`: the C64 reads or writes the serial bus at that cycle and needs the drive there, so nothing holds it;
+   * a stop it passes is noted (stopMissed, missedAt), for a debugger that can set the C64 back before its instruction.
+   */
+  runUntil(target: number, through = false): void {
+    const c = this.cpu, st = this.stops;
+    if (!st) { this.stopHit = -1; while (this.cycles + CYCLES[this.fetch(c.pc)] - 1 < target) this.step(); return; }
+    if (this.stopHit >= 0) { if (!through) return; this.stopHit = -1; }
+    while (this.cycles + CYCLES[this.fetch(c.pc)] - 1 < target) {
+      if (st[c.pc] && this.cycles !== this.stopAt && (c.i || !(this.via1.irq || this.via2.irq))) {
+        if (!through) { this.stopHit = c.pc; this.stopAt = this.cycles; return; }
+        if (this.stopMissed < 0) { this.stopMissed = c.pc; this.missedAt = this.cycles; }
+      }
+      this.step();
+    }
+  }
+
+  /** On to the instruction that starts at drive cycle `at`, and held there as at a stop (stopHit): for a debugger
+   *  that set the C64 back before the instruction a stop was passed in (stopMissed, missedAt), with the drive. */
+  holdAt(at: number): void {
+    while (this.cycles < at) this.step();
+    this.stopHit = this.cpu.pc; this.stopAt = this.cycles;
   }
 
   // --- the head and the disk -------------------------------------------------------------------------------------

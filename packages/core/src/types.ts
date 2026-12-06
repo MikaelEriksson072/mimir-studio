@@ -491,6 +491,10 @@ export interface Project {
   /** conditions on breakpoints, by the breakpoint's address (spec 13.2c, break-cond.ts): Mimir's own debugger stops
    *  there only when they hold. Missing: none */
   breakConds?: Record<Addr, BreakCond>;
+  /** breakpoints in the 1541's code (spec 13.2c): addresses of the drive's own memory (its RAM, where a loader puts
+   *  its code, and its DOS ROM), sorted. Mimir's debugger in the whole C64 stops when the drive's CPU gets to one.
+   *  Missing: none */
+  driveBreaks?: number[];
   bookmarks: Record<Addr, Bookmark>; // the user's notes on addresses (the Bookmarks list); not written to the source
   /** zero-page bytes the user joined into a 16-bit variable, by the low byte's address: true, `$a` low and `$a+1` high
    *  (written `name` and `name+1`); false, two variables even where the analysis made a pointer. Missing: none */
@@ -635,6 +639,8 @@ export interface SerializedProject {
   accessStops?: AccessStop[];
   /** missing in project files from before breakpoints had conditions, and in those without any */
   breakConds?: Record<Addr, BreakCond>;
+  /** missing in project files from before breakpoints in the drive's code, and in those without any */
+  driveBreaks?: number[];
   /** missing in project files from before bookmarks */
   bookmarks?: Record<Addr, Bookmark>;
   /** missing in project files from before zero-page pairs, and in those without one */

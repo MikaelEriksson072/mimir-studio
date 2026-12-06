@@ -6587,13 +6587,62 @@ ReasmDrive.tsx; på fliken Listing, dit knappen går när den slås på från en
 - **I ROM** visar C64:ans sida, när följandet är på och körningen står i KERNAL eller BASIC, ROM:et runt PC som kod
   (slag `rom`: *The C64's code at $… in the KERNAL*), med listningen under som förut markerar anropet.
 
-Inte gjort: brytpunkter i stationens kod och stegning av stationen ensam (ett steg är alltid C64:ans, stationen
-följer med i tid), stationen i skriptens `debug` (10.3), kolumnen på källfliken, och stationens kod i profilen.
+Inte gjort: stegning av stationen ensam (ett steg är alltid C64:ans, stationen följer med i tid), stationen i
+skriptens `debug` (10.3), kolumnen på källfliken, och stationens kod i profilen.
 Prövat: core drive-live.test.ts (stationen i DOS:ens tomgångsslinga vid starten, ifatt vid varje instruktion med
 egen kod på `$0500` och laddningen ändå rätt, `ran.times` satt tillbaka av ett steg bakåt), och e2e *the C64's and
 the drive's code followed side by side: …* (kolumnen, registren och bussen bredvid listningen, raden får plats,
 ett steg tänder rader, en brytpunkt i laddarens bitslinga ger stationen i sin egen kod och 24 steg flyttar dess PC,
 *Continue* med tända rader på båda sidor, växeln *LISTING* / *LIVE*, *Pause*, kolumnen stängd).
+
+**Brytpunkter i stationens kod** (2026-12-06, användarens önskan: brytpunkter i stationens kod;
+`Project.driveBreaks`, adresser i stationens eget minne, sorterade, sparas i projektfilen). Hela C64:an stannar när
+1541:ans CPU kommer till en, innan instruktionen där körs: stationen står på den, C64:an före sin egen nästa
+instruktion.
+- **Sätta och ta bort.** Pricken före en rad i stationens kod (*Drive breakpoint at $0536*) sätter eller tar bort en.
+  Raden *Breakpoints* under bussens linjer listar alla (*×* tar bort), och har ett fält för en adress som inte visas
+  (hex, med eller utan `$`; Enter): en laddares kod på `$0500` innan den ens är skickad till stationen, en rutin i
+  DOS-ROM:et. Adressen är PC:ns egna 16 bitar (kod som anropas på en spegling av RAM:et, `$2303`, har sin brytpunkt
+  där). De ångras som andra ändringar i projektet, och *Remove all breakpoints, watches and stops on access* tar
+  dem med.
+- **Stoppet.** Statusraden säger *Stopped: drive 8 is at its breakpoint at $0536, before the instruction there
+  runs*, kolumnens huvud *… · at its breakpoint*, raden har brytpunktens färg (`at-pc-bp`) och dess bricka i listan
+  är fylld. Är kolumnen stängd öppnas den. Ett steg eller *Continue* släpper stationen: instruktionen den stod på
+  körs först. En brytpunkt som sätts medan programmet kör gäller genast.
+- **Kör hit.** Ett dubbelklick på en rad i stationens kod kör tills stationens CPU kommer dit
+  (`ReasmDebugger.driveRunTo`: ett stopp för den körningen, ingen brytpunkt); en brytpunkt, C64:ans eller
+  stationens, stoppar den först, och *Pause*.
+- **Hur** (`AsmC64.setDriveStops`, `driveHit`; Sindris `Drive.stops`, `stopHit`). Med stopp satta hämtas stationen
+  ifatt C64:an före varje instruktion C64:an kör (`step`), och `Drive.runUntil` håller den före instruktionen på ett
+  stopp (inte när ett avbrott tas där i stället): `step` kör då ingenting av C64:an, `driveHit` säger vilket stopp,
+  och `runUntil` och `runFor` ger *stopped*. Stationen får stå några cykler efter C64:an, som den ändå gör: den körs
+  ifatt när den släpps. Det som inte går att hålla är ett stopp stationen kommer till mitt i en C64-instruktion som
+  läser eller skriver seriebussen (`$DD00`: där behöver C64:an stationen vid sin egen cykel, `runUntil`s
+  `through`, och VIC:en kan dessutom ha hållit CPU:n ett fyrtiotal cykler innan): stoppet noteras
+  (`stopMissed`, `missedAt`), och när instruktionen är klar sätts hela C64:an tillbaka till före den med ett steg
+  bakåt (`C64Past.stepBack(1)`, 10.7) och stationen körs ensam fram till just den instruktionen (`Drive.holdAt`).
+  Då står stationen på stoppet några cykler före C64:an, med C64:ans instruktion kvar att köra: inget C64:an gör
+  har nått stationen än, så tillståndet är ett körningen verkligen går igenom. Flera pass av ett stopp inom samma
+  C64-instruktion tas ett i taget på samma sätt. Körningen är densamma som utan stopp, till cykeln (testet jämför
+  laddarens slut). Utan sparat förflutet (*Rewind* av) går det inte att sätta tillbaka C64:an: stoppet sägs då i
+  efterhand (`DriveHit.late`, *drive 8 passed its breakpoint at $052d 5 cycles ago … with Rewind on the drive stops
+  at the instruction itself*), med stationen några instruktioner förbi.
+- **Stoppen och tiden.** Stoppen är debuggerns, inte maskinens (`AsmC64.ds`, utanför det som sparas och sätts
+  tillbaka): ett steg bakåt eller ett klick i tidslinjen låter dem vara, inget stopp håller medan det förflutna körs
+  om (`quietly`), och körningen framåt igen stannar där den stannade (samma cykel i C64:an och i stationen). När
+  debuggern hämtar ifatt stationen vid ett av C64:ans stopp och den då kommer till en egen brytpunkt står den kvar
+  där, och det sägs.
+
+Inte gjort: villkor på stationens brytpunkter, stopp på åtkomst i stationens minne, och stationens brytpunkter i
+skriptens `debug` (10.3). Prövat: core drive-stops.test.ts (projektfilen; ett stopp i DOS:ens tomgångsslinga och på
+laddarens första instruktion, som inte körts när stationen står där, och ett steg släpper den; 400 pass i rad av
+vart och ett av tre stopp i laddarens bitslinga med det förflutna sparat, inget pass missat, filen rätt och
+laddaren klar på samma cykel som utan stopp; utan förflutet några pass sagda i efterhand och körningen ändå
+densamma; ett steg bakåt över passerade stopp och framåt igen till samma cykel), tidsresans tester, och e2e
+*breakpoints in the drive's code: …* (en adress som inte är en sägs; `$0500` skriven i fältet och *Continue*
+stannar med stationen före `sei`, som inte körts; ett steg släpper den; pricken på `$0536` och brickan för `$0500`
+borttagen, fyra *Continue* i rad stannar där med instruktionen körd en gång till var gång; dubbelklick på `$053e`
+kör dit utan brytpunkt; utan brytpunkter går laddningen klart).
 
 **Var körningen står, i raden.** Efter knapparna har raden en ruta som alltid säger vilket av de fyra det är, med
 ett ord i sin färg, PC och vad som finns där (`WhereChip`, grupp *Where the run is*): `LISTING $082a skip_0827+3`,
