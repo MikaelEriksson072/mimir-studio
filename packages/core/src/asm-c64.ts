@@ -623,6 +623,16 @@ export class AsmC64 {
     return this.past.goTo(this.c0 + Math.max(0, cycles)) - this.c0;
   }
 
+  /** A step back can be taken (stepBack): the past is kept and reaches before where the machine stands. */
+  get canStepBack(): boolean { return !!this.past && !this.end && this.past.canStepBack; }
+
+  /**
+   * The whole machine as it was `steps` instructions ago (one: before the instruction it ran last, with the interrupt
+   * taken after it undone too), as goTo sets it back to a time: what was recorded after it stays, and step() runs the
+   * same instruction again. Returns the steps gone back: 0 when the past is not kept or does not reach further back.
+   */
+  stepBack(steps = 1): number { return this.past ? this.past.stepBack(steps) : 0; }
+
   /** The timeline of loads now (MediaLog.timeline; null: the program has not started). With the past kept: `back`, how
    *  far back the machine can be set; and set back, the timeline as recorded to its end, with `at` where the machine
    *  stands in it. */
@@ -770,6 +780,8 @@ export class AsmC64 {
     // (a stop on the KERNAL's LOAD as it is called: met before its first instruction runs)
     if (ml?.callStops && cpu.pc === 0xffd5 && m.map[0xff] === 3) ml.callDue(m);
     this.tick();
+    // (set back in time and at the end of what is recorded: the run is the one going on again)
+    if (this.past?.back && m.cycles >= this.past.upTo) this.past.due();
     return true;
   }
 

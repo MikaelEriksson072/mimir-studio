@@ -5379,8 +5379,20 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     (i den smala sidopanelen fick den inte plats på huvudets två rader); sparat som `back` med skärmens
     inställningar, på från början. Av: inget sparas och ett klick gör inget; på igen: från där körningen står.
     Det förflutna sparas bara med *Loads* på. Inte gjort: bara re-assemblerns debugger (Assemblerns har ingen
-    tidslinje); det debuggern håller utanför maskinen (brytpunkter, projektets ändringar) sätts inte tillbaka; inget
-    steg bakåt en instruktion i taget.
+    tidslinje); det debuggern håller utanför maskinen (brytpunkter, projektets ändringar) sätts inte tillbaka.
+    **Steg bakåt** (2026-12-06, användarens önskan: ett steg bakåt en instruktion i taget): knappen *Back* bredvid
+    *Step* i debuggerns rad (`Ctrl+Shift+F8`, också i koden och i kommandopaletten; `Shift+F8` är bevakningens)
+    sätter hela C64:an som den var före instruktionen den körde sist, med avbrottet som togs efter den ogjort, och
+    *Step* kör samma instruktion igen. Det är samma sak som ett klick i tidslinjen, räknat i instruktioner: från en
+    körning som pågår blir maskinen tillbakasatt ett steg och det inspelade står kvar till där den stod, och ett
+    *Step* fram till slutet gör körningen till den pågående igen (`AsmC64.step` säger det nu så fort slutet är
+    nått, förut först vid nästa steg). `C64Past.stepBack(steps)` (`AsmC64.stepBack`, `canStepBack`) lägger tillbaka
+    närmaste sparade bild före instruktionen (varje bild har nu instruktionsräknaren, `n`) och kör fram till den.
+    För att nästa steg bakåt ska gå lika fort sparas en bild ungefär en bildruta (6000 instruktioner) före där
+    steget landar, en åt gången vid sidan av de andra (`near`), och stegen efter det börjar där: ett steg kostar då
+    högst en bildrutas körning, och bara vart sextusende steg en halv sekunds. Knappen är grå när det förflutna inte
+    sparas (*Rewind* av eller *Loads* av) eller inte når längre bak; tangenten säger då varför. Körning i enbart
+    minnet har inget steg bakåt. Inte gjort: *Over* och *Out* bakåt, och skriptens `debug` har inget steg bakåt.
   - **Hastigheten** (2026-12-03, användarens önskan: långsammare än en C64, C64:ans sanna hastighet och turbo): valet
     *CPU speed* i skärmens huvud (en hastighetsmätare och orden *CPU speed* före procenten, sedan 2026-12-05: förut
     stod bara *100%* där och man såg inte vad det gällde; orden står kvar i ett smalt huvud, där *CPU 100%* ensamt
@@ -6321,6 +6333,7 @@ och kör fram till instruktionen.
 |---|---|---|
 | *Continue* / *Pause* | `Ctrl+Enter` | vidare till nästa brytpunkt; hela C64:an i sin tid med skärmen levande, i hastigheten som *Speed* i skärmens huvud säger (10.7) |
 | *Step* | `F8` | nästa instruktion, in i en `JSR` |
+| *Back* | `Ctrl+Shift+F8` | ett steg bakåt: hela C64:an som den var före instruktionen den körde sist (bara hela C64:an, med *Rewind* på; 10.7, Tillbaka i tiden) |
 | *Over* | `F6` | nästa instruktion; en `JSR` körs tills den returnerar |
 | *Out* | `Shift+F6` | tills rutinen den är i returnerar |
 | *Loop* | `Ctrl+F6` | loopen den är i körs klart (`asmLoopAt`, som i Assemblern) |
@@ -6443,7 +6456,7 @@ brytpunktens färg när den stannade på en), brytpunkterna har en röd punkt br
 tooltipen), och är körningen utanför programmet markeras raden den körs för. Markören följer med, och består
 projektet av flera källfiler byter fliken till filen instruktionen ligger i. Raden med knappar och panelen visas där
 också, och `Ctrl+F5` från källfliken startar debuggern där i stället för att byta till listningen. Tangenterna
-gäller i koden (`F8`, `F6`, `Shift+F6`, `Ctrl+F6`, `Ctrl+Enter`, `Alt+F8` och `Ctrl+F8` för radens brytpunkt);
+gäller i koden (`F8`, `Ctrl+Shift+F8`, `F6`, `Shift+F6`, `Ctrl+F6`, `Ctrl+Enter`, `Alt+F8` och `Ctrl+F8` för radens brytpunkt);
 när det inte debuggas sätter `F8` i koden en brytpunkt på radens instruktion, som i listningen. De är Monaco-actions
 med ett eget villkor (`mimirSourceDebug`), inte kommandon: en kommandotangent hade gällt alla Monaco-editorer, och
 skripteditorn och Assemblern har egna `F8`. Källan är fortfarande skrivskyddad; var en instruktion ligger kommer

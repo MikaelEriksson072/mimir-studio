@@ -1603,10 +1603,43 @@ test('the whole C64 set back in time: a click in the timeline puts the machine b
     expect(await fastIn()).toBe(true);
   });
 
+  await test.step('Back steps back an instruction at a time and Step runs it again: from the run going on, and in a run set back', async () => {
+    const where = bar.getByRole('group', { name: 'Where the run is' });
+    const back = bar.getByRole('button', { name: /^Back/ });
+    // from the run going on: the C64 is set back an instruction, what was recorded goes on to where it stood
+    const was = (await times()).end;
+    await expect(back).toBeEnabled();
+    await back.click();
+    await expect(loads).toHaveAttribute('aria-label', /; the C64 set back to /);
+    expect((await times()).end).toBe(was);
+    // Step runs the instruction again: the run is the one going on
+    await page.keyboard.press('F8');
+    await expect(loads).not.toHaveAttribute('aria-label', /set back/);
+    expect((await times()).end).toBe(was);
+    // set back to where the loader waits for the drive, a loop of two instructions: Back is at the other one, Step at
+    // this one again, and Back's key at the other
+    const early = await placeOf(0.5);
+    await page.mouse.click(early.x, early.y);
+    await expect(loads).toHaveAttribute('aria-label', /; the C64 set back to 0\.[45]\d s; /);
+    const here = (await where.textContent())!;
+    await back.click();
+    await expect(where).not.toHaveText(here);
+    const before = (await where.textContent())!;
+    await page.keyboard.press('F8');
+    await expect(where).toHaveText(here);
+    await page.keyboard.press('Control+Shift+F8');
+    await expect(where).toHaveText(before);
+    await page.keyboard.press('Control+Shift+F8');
+    await page.keyboard.press('Control+Shift+F8');
+    await expect(where).toHaveText(before);
+    expect((await times()).end).toBe(was);
+  });
+
   await test.step('the right-click menu has the time too', async () => {
     const at = await placeOf(1);
     await page.mouse.click(at.x, at.y, { button: 'right' });
-    await page.getByRole('menuitem', { name: /^Set the C64 back to (0\.9|1\.0)\d s$/ }).click();
+    // (the C64 stands before it: the menu goes on to it)
+    await page.getByRole('menuitem', { name: /^Set the C64 on to (0\.9|1\.0)\d s$/ }).click();
     await expect(loads).toHaveAttribute('aria-label', /; the C64 set back to (0\.9|1\.0)\d s; /);
   });
 
@@ -1628,6 +1661,8 @@ test('the whole C64 set back in time: a click in the timeline puts the machine b
     await expect(rewind).toHaveAttribute('aria-checked', 'true');
     await rewind.click();
     await expect(loads).not.toHaveAttribute('aria-label', /set back/);
+    // (and no step back)
+    await expect(bar.getByRole('button', { name: /^Back/ })).toBeDisabled();
     const was = (await times()).end;
     const at = await placeOf(0.1);
     await page.mouse.move(at.x, at.y);

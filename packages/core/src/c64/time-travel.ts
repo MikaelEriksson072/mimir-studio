@@ -16,6 +16,10 @@
  * something else is done to the machine than was done then: a key, the joystick, a disk, a byte set. From there the
  * run is a new one.
  *
+ * A step back (stepBack) is the same by instructions: the state kept before it put back and the run made again up to
+ * the instruction before the one it stood at. So that the next step back is as quick, a state is kept a frame or so
+ * before where it lands (one at a time, beside the others), and the steps back after it start from there.
+ *
  * The states kept have a budget of memory. When they are over it, every other one is let go and they are kept twice as
  * far apart; when they are eight seconds apart, the oldest go instead, and the run can be set back less far.
  * ===================================================================== */
@@ -29,6 +33,8 @@ const SECOND = 985_248;
 const EVERY = SECOND / 2, EVERY_MOST = 8 * SECOND;
 /** the memory the states kept may take (bytes) */
 export const PAST_BUDGET = 128 * 1024 * 1024;
+/** a step back keeps a state this many instructions before where it lands, when none is nearer (about a frame) */
+const NEAR = 6000;
 
 /** something done to the machine from outside, between two instructions */
 export type PastInput =
@@ -46,9 +52,9 @@ export type PastInput =
 /** (the debugger's own marks change nothing the program sees: done in a run set back, what was recorded stays) */
 const soft = (i: PastInput): boolean => i.kind === 'mark' || i.kind === 'profile';
 
-/** a state kept: the C64's cycle it is of, the things done to the machine before it (how many of the log), and the
- *  bytes it has that the one before it has not */
-interface Point { at: number; done: number; state: Memento; own: number }
+/** a state kept: the C64's cycle it is of and the instructions run before it, the things done to the machine before it
+ *  (how many of the log), and the bytes it has that the one before it has not */
+interface Point { at: number; n: number; done: number; state: Memento; own: number }
 
 export class C64Past {
   private readonly points: Point[] = [];
@@ -59,6 +65,8 @@ export class C64Past {
   private end: number | null = null;
   private next = 0;
   private ahead: MediaTimeline | null = null;
+  /** the state kept for steps back: shortly before where the last one landed (null: none) */
+  private near: Point | null = null;
   private every = EVERY;
   private total = 0;
   /** the memory the states kept may take */
@@ -88,7 +96,7 @@ export class C64Past {
     while (k > 0 && ps[k - 1].at > at) k--;
     if (k > 0 && ps[k - 1].at === at && ps[k - 1].done === this.done) return;
     const before = k > 0 ? ps[k - 1].state : null, state = keep(this.c, before, this.leave);
-    ps.splice(k, 0, { at, done: this.done, state, own: state.bytes });
+    ps.splice(k, 0, { at, n: this.c.m.icount, done: this.done, state, own: state.bytes });
     this.total += state.bytes;
     if (this.total > this.budget) this.fit();
   }
@@ -144,6 +152,8 @@ export class C64Past {
         const now = this.c.m.cycles;
         this.log.splice(this.next, 0, { n, i });
         for (const p of this.points) if (p.at > now || p.done > this.next) p.done++;
+        const nr = this.near;
+        if (nr && (nr.at > now || nr.done > this.next)) nr.done++;
         this.next++;
         return;
       }
@@ -159,6 +169,7 @@ export class C64Past {
     while (k > 1 && (ps[k - 1].at > now || ps[k - 1].done > this.next)) k--;
     for (let i = k; i < ps.length; i++) this.total -= ps[i].own;
     ps.length = k;
+    if (this.near && (this.near.at > now || this.near.done > this.next)) this.near = null;
     this.log.length = this.next;
     this.end = null; this.ahead = null;
     this.c.onNewRun?.();
@@ -179,13 +190,8 @@ export class C64Past {
    */
   goTo(at: number): number {
     const c = this.c, m = c.m, ps = this.points;
-    if (this.end == null) {
-      // where the run has got to is kept, to go on to again
-      this.point();
-      this.end = m.cycles; this.next = this.log.length;
-      this.ahead = c.media ? c.media.timeline(m.cycles, true) : null;
-    }
-    const to = Math.max(this.from, Math.min(this.end, at));
+    this.hold();
+    const to = Math.max(this.from, Math.min(this.end!, at));
     let k = ps.length - 1;
     while (k > 0 && ps[k].at > to) k--;
     // (on from where it stands when that is nearer than the state kept)
@@ -195,5 +201,42 @@ export class C64Past {
     if (this.end != null && !ps.some(p => Math.abs(p.at - m.cycles) < this.every / 2)) this.point();
     if (this.end != null && m.cycles >= this.end) this.due();
     return m.cycles;
+  }
+
+  /** where the run has got to is kept, to go on to again: the machine is set back from here on (it may be already) */
+  private hold(): void {
+    if (this.end != null) return;
+    const c = this.c, m = c.m;
+    this.point();
+    this.end = m.cycles; this.next = this.log.length;
+    this.ahead = c.media ? c.media.timeline(m.cycles, true) : null;
+  }
+
+  /** the machine can be stepped back: the earliest state kept is before where it stands */
+  get canStepBack(): boolean { return this.c.m.icount > this.points[0].n; }
+
+  /**
+   * The machine as it was `steps` instructions ago (AsmC64.step's: an instruction and the interrupt taken after it):
+   * before the last one it ran, for one. What was recorded after it stays, as when a time is gone to. Returns the steps
+   * gone back: fewer than asked for where the earliest state kept is nearer, 0 when the machine stands at it.
+   */
+  stepBack(steps = 1): number {
+    const c = this.c, m = c.m, ps = this.points, from = m.icount;
+    const to = Math.max(ps[0].n, from - Math.max(1, steps));
+    if (to >= from) return 0;
+    this.hold();
+    let k = ps.length - 1;
+    while (k > 0 && ps[k].n > to) k--;
+    let p = ps[k];
+    const nr = this.near;
+    if (nr && nr.n <= to && nr.n >= p.n) p = nr;
+    putBack(p.state); this.next = p.done;
+    if (to - m.icount > NEAR) {
+      // (far from it: a state kept shortly before, for the steps back that follow)
+      while (m.icount < to - NEAR && c.step()) { /* on */ }
+      this.near = { at: m.cycles, n: m.icount, done: this.next, state: keep(c, ps[k].state, this.leave), own: 0 };
+    }
+    while (m.icount < to && c.step()) { /* on to the instruction itself */ }
+    return from - m.icount;
   }
 }

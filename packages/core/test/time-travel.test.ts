@@ -155,6 +155,58 @@ describe.skipIf(!roms?.drive)('the whole C64 set back in time', () => {
     expect(same(s2, b)).toBe(null);
   }, 120_000);
 
+  it('steps back an instruction at a time: the machine a run straight to the instruction before gets', () => {
+    /** a machine run straight to the time, the keys with it, and then on to where `n` instructions have run */
+    const straight = (n: number, to = sec(2)) => { const s = mk(); play(s, keys, to); while (s.m.icount < n) s.step(); expect(s.m.icount).toBe(n); return s; };
+    const a = mk(), b = mk();
+    // (nothing to step back in without the past kept)
+    expect([a.canStepBack, a.stepBack()]).toEqual([false, 0]);
+    b.keepPast(true);
+    const first = b.m.icount;
+    expect(b.canStepBack).toBe(false);
+    play(a, keys, sec(2.6)); play(b, keys, sec(2.6));
+    const n = b.m.icount, end = b.cycles;
+    expect(b.canStepBack).toBe(true);
+    // one step back: the instruction before, the drive in the middle of the LOAD with it
+    expect(b.stepBack()).toBe(1);
+    expect(b.m.icount).toBe(n - 1);
+    expect(same(straight(n - 1), b)).toBe(null);
+    const t = b.timeline()!;
+    expect(b.past!.back).toBe(true);
+    expect(t.now).toBe(end);
+    expect(t.at).toBeLessThan(end);
+    // the step forward runs the same instruction again: the run is the one going on, as it was
+    b.step();
+    expect(b.past!.back).toBe(false);
+    expect(same(a, b)).toBe(null);
+    // several, and many at once (past a frame: a state is kept near where it lands, and the next steps start there)
+    for (let i = 0; i < 3; i++) expect(b.stepBack()).toBe(1);
+    expect(same(straight(n - 3), b)).toBe(null);
+    expect(b.stepBack(20_000)).toBe(20_000);
+    expect(same(straight(n - 20_003), b)).toBe(null);
+    expect(b.stepBack()).toBe(1);
+    expect(b.stepBack()).toBe(1);
+    expect(same(straight(n - 20_005), b)).toBe(null);
+    // on from there the run plays again to where it had got to
+    runTo(b, sec(2.6));
+    expect(b.past!.back).toBe(false);
+    expect(same(a, b)).toBe(null);
+    // a step back, and something else done to the machine there: a new run from the instruction before
+    b.stepBack(5);
+    b.setKeys([C64_KEYS.SPACE]);
+    expect(b.past!.back).toBe(false);
+    const s = straight(n - 5);
+    s.setKeys([C64_KEYS.SPACE]);
+    expect(same(s, b)).toBe(null);
+    expect(b.stepBack(2)).toBe(2);
+    expect(same(straight(n - 7), b)).toBe(null);
+    // no further back than the earliest state kept
+    expect(b.stepBack(1e9)).toBe(n - 7 - first);
+    expect([b.m.icount, b.canStepBack, b.stepBack()]).toEqual([first, false, 0]);
+    const z = mk();
+    expect(same(z, b)).toBe(null);
+  }, 120_000);
+
   it('does again a disk changed, a byte and a register set by hand, at the instruction each was done at', () => {
     const disk2 = diskOf([{ name: 'OTHER', size: 300 }], '02');
     const events: Event[] = [
