@@ -522,7 +522,7 @@ export const JS_MEMBERS: Readonly<Record<JsType, readonly JsMember[]>> = {
   asmFileRows: LIST, asmProblems: LIST,
   debug: [
     m('start', 'start(where, { at, a, x, y, p, c, breakpoints, limit }): a session that steps code in the script\'s memory: where is an address or a name, a check (assembler.check(), assembler.assemble(text)), or nothing in an Assembler project (its program, with the Assembler\'s breakpoints)', true),
-    m('c64', 'c64(where, { at, disk, tape, tapeAt, breakpoints, limit }): a session in a whole C64 of the script\'s own (the VIC, the SID, the CIAs, the drive, the datasette): where is nothing (the program from its start, as Debug starts it), an address or a name, or a check', true),
+    m('c64', 'c64(where, { at, disk, tape, tapeAt, breakpoints, limit, rewind }): a session in a whole C64 of the script\'s own (the VIC, the SID, the CIAs, the drive, the datasette): where is nothing (the program from its start, as Debug starts it), an address or a name, or a check', true),
     m('live', 'the app\'s debugger as it stood when the script started (debug.live.on: it is debugging), and what it is asked to do: step(), over(), continue(), runTo() …'),
     m('project', 'whose debugger the app\'s is: "assembler", "reassembler", or null'),
     m('assembler', 'true in an Assembler project: its own debugger is there to ask'), m('breakpoints', 'the app\'s breakpoints: { file, line } in an Assembler project, { address, when, every } in the re-assembler'), m('machine', 'where the app\'s Debug runs: "memory" or "c64"'),
@@ -554,6 +554,9 @@ export const JS_MEMBERS: Readonly<Record<JsType, readonly JsMember[]>> = {
     m('joystick', 'joystick(port, "up fire"): what the joystick in port 1 or 2 does from now on (nothing: let go)', true),
     m('insertDisk', 'insertDisk(bytes or null): another disk in the drive', true), m('insertTape', 'insertTape(bytes or null, at): another tape in the datasette', true), m('loads', 'loads(): the loads and saves the KERNAL was asked for so far', true),
     m('freeze', 'freeze(): press the cartridge\'s freeze button', true),
+    m('back', 'back(n): one instruction back (or n), the whole C64 as it was then; gives { why: "back", steps, pc, … }, steps 0 when it goes no further back', true), m('backOver', 'backOver(): a step back, and over the whole routine or interrupt whose RTS or RTI it goes back over', true),
+    m('backOut', 'backOut(): back to before the routine the PC is in was called: its JSR, or the instruction its interrupt was taken after', true),
+    m('rewind', 'true: the run\'s past is kept, so that it can be stepped back (debug.c64(where, { rewind: false }) keeps none)'), m('canBack', 'true: a step back can be taken'), m('canBackOut', 'true: the routine the PC is in was called within the past kept'),
   ],
   dbgLive: [
     m('on', 'true: the app\'s debugger was debugging when the script started'), m('running', 'true: its run was going on (what is read is as of that moment)'),
@@ -570,12 +573,14 @@ export const JS_MEMBERS: Readonly<Record<JsType, readonly JsMember[]>> = {
     m('tape', 'the datasette: { pos, length, motor }, or null'), m('typed', 'what was typed to start the program, or null'), m('has', 'what the C64 was given: "disk", "tape", "cartridge" …'),
     m('hits', 'how many times each breakpoint was reached: { address, hits }'), m('canFreeze', 'true: the cartridge has a freeze button'), m('frozen', 'true: it was pressed'),
     m('step', 'step(n): the debugger steps one instruction (or n), when the run has ended well', true), m('over', 'over(): steps over a call', true), m('out', 'out(): runs out of the routine', true), m('loop', 'loop(): runs the loop it is in to its end', true),
+    m('back', 'back(n): the re-assembler\'s Debug in the whole C64 steps one instruction back (or n): Back', true), m('backOver', 'backOver(): a step back, and over the routine whose RTS it goes back over: Back over', true), m('backOut', 'backOut(): back to before the call of the routine the PC is in: Back out', true),
+    m('canBack', 'true: a step back can be taken (the whole C64, with its past kept)'), m('canBackOut', 'true: the routine the PC is in was called within the past kept'),
     m('continue', 'continue(): runs on (to a breakpoint)', true), m('pause', 'pause(): stops a run that goes on', true), m('stop', 'stop(): ends debugging', true),
     m('runTo', 'runTo(address) or runTo(file, line): runs until the PC is there', true), m('runToRaster', 'runToRaster(line): the whole C64 runs until the beam is at the raster line', true),
     m('set', 'set("a", value): a register set (pc, a, x, y, sp, p)', true), m('poke', 'poke(address, value or bytes): the machine\'s memory set', true), m('freeze', 'freeze(): the cartridge\'s freeze button pressed', true), m('resetProfile', 'resetProfile(): the time counted anew', true),
     m('commands', 'what the script has asked it to do so far, in words'),
   ],
-  dbgStop: [m('why', '"step", "reached", "loop", "raster", "cycles", "breakpoint", "watch", "access", "written", "ended" or "limit"'), m('pc', 'where it stopped'), m('line', 'the line there: { file, line }, or null'), m('where', 'the place in words'), m('ended', 'how the code ended (when it did)'), m('id', 'the breakpoint\'s, the watch\'s or the stop\'s id'), m('hits', 'how many times it has stopped the run'), m('address', 'the byte written or read (a watch, a stop on access)'), m('value', 'what was written'), m('old', 'what was there'), m('by', 'the instruction that wrote it'), m('on', '"write" or "read" (a stop on access)'), m('from', 'where the jump into written code came from'), m('raster', 'the raster line (a whole C64)'), m('cycle', 'the cycle of the line (a whole C64)'), m('seconds', 'the C64\'s time (a whole C64)')],
+  dbgStop: [m('why', '"step", "reached", "loop", "raster", "cycles", "breakpoint", "watch", "access", "written", "ended", "limit" or "back"'), m('pc', 'where it stopped'), m('line', 'the line there: { file, line }, or null'), m('where', 'the place in words'), m('ended', 'how the code ended (when it did)'), m('id', 'the breakpoint\'s, the watch\'s or the stop\'s id'), m('hits', 'how many times it has stopped the run'), m('address', 'the byte written or read (a watch, a stop on access)'), m('value', 'what was written'), m('old', 'what was there'), m('by', 'the instruction that wrote it'), m('on', '"write" or "read" (a stop on access)'), m('from', 'where the jump into written code came from'), m('raster', 'the raster line (a whole C64)'), m('cycle', 'the cycle of the line (a whole C64)'), m('seconds', 'the C64\'s time (a whole C64)'), m('steps', 'the instructions gone back (a step back in a whole C64)')],
   dbgTrace: [m('n', 'which instruction of the run it was'), m('pc', 'where it is'), m('bytes', 'its bytes'), m('text', 'the instruction'), m('a', 'A before it ran'), m('x', 'X'), m('y', 'Y'), m('sp', 'the stack pointer'), m('p', 'the status register'), m('interrupt', '"irq" or "nmi" when an interrupt was taken before it, else null')],
   dbgTraces: LIST,
   dbgProfile: [m('total', 'all the cycles counted'), m('own', 'those in the program\'s own code'), m('kernal', 'those in the KERNAL'), m('basic', 'those in BASIC'), m('other', 'those anywhere else'), m('routines', 'the routines, the heaviest first: { address, name, cycles, runs, calls, share, file, line }'), m('lines', 'the lines of the source, the heaviest first: { file, line, cycles, runs, share }'), m('spots', 'the hottest instructions: { address, cycles, runs, share }')],
@@ -1180,7 +1185,7 @@ export function jsTypeOf(expr: string, source: string, depth = 0): JsType | null
     if (on === 'tapes') return name === 'create' || name === 'open' ? 'tapeImage' : null;
     if (on === 'debug') return name === 'start' ? 'dbgSession' : name === 'c64' ? 'dbgC64' : name === 'checkCondition' ? 'text' : null;
     if (on === 'dbgSession' || on === 'dbgC64') {
-      if (/^(?:step|over|out|loop|run|runFor|runTo|runFrames|runSeconds|runToRaster|press)$/.test(name)) return 'dbgStop';
+      if (/^(?:step|over|out|loop|run|runFor|runTo|runFrames|runSeconds|runToRaster|press|back|backOver|backOut)$/.test(name)) return 'dbgStop';
       return name === 'get' || name === 'memory' ? 'bytes' : name === 'code' || name === 'screen' ? 'texts' : name === 'trace' ? 'dbgTraces' : name === 'profile' ? 'dbgProfile' : name === 'coverage' || name === 'written' ? 'ranges'
         : name === 'stack' || name === 'calls' || name === 'history' || name === 'findings' || name === 'sprites' || name === 'vicLines' || name === 'vicWrites' || name === 'loads' ? 'list' : null;
     }

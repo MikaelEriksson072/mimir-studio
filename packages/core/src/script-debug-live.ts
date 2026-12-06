@@ -21,9 +21,12 @@
  *   loads(), tape, typed, has    the KERNAL's loads, the datasette, what was typed to start, what the C64 was given
  *   hits                         how many times each breakpoint was reached: { address, hits }
  *   canFreeze, frozen            a cartridge's freeze button
+ *   canBack, canBackOut          a step back can be taken, and one out of the routine the PC is in (the whole C64 of
+ *                                the re-assembler's Debug, with its past kept: spec 10.7)
  *
  * What it is asked to do is done when the run has ended well, in order (after debug.open(), when that is asked too):
  *   step(n), over(), out(), loop(), continue(), pause(), stop()
+ *   back(n), backOver(), backOut()   steps back in the run: the whole C64 as it was (Back, Back over, Back out)
  *   runTo(address) or runTo(file, line), runToRaster(line)
  *   set(register, value), poke(address, value or bytes), freeze(), resetProfile()
  *   commands                     what is asked so far, in words
@@ -66,11 +69,14 @@ export interface ScriptDebugLive {
   tape: { pos: number; length: number; motor: boolean } | null;
   loads: MediaCall[];
   hits: [Addr, number][];
+  /** a step back can be taken, and one out of the routine the PC is in (the whole C64 with its past kept) */
+  canBack: boolean; canBackOut: boolean;
 }
 
 /** What a script asks of a debugger that is on, each done when the one before it has stopped. */
 export type ScriptDebugCommand =
   | { do: 'step'; n: number } | { do: 'over' } | { do: 'out' } | { do: 'loop' } | { do: 'continue' } | { do: 'pause' } | { do: 'stop' }
+  | { do: 'back'; n: number } | { do: 'backOver' } | { do: 'backOut' }
   | { do: 'runTo'; at: Addr } | { do: 'runToLine'; file: string; line: number } | { do: 'runToRaster'; line: number }
   | { do: 'set'; reg: 'pc' | 'a' | 'x' | 'y' | 's' | 'p'; value: number } | { do: 'poke'; at: Addr; bytes: number[] }
   | { do: 'freeze' } | { do: 'resetProfile' };
@@ -81,6 +87,9 @@ export function debugCommandText(c: ScriptDebugCommand): string {
     case 'over': return 'step over';
     case 'out': return 'step out';
     case 'loop': return 'run the loop to its end';
+    case 'back': return c.n === 1 ? 'step back' : `step back ${c.n} instructions`;
+    case 'backOver': return 'step back over';
+    case 'backOut': return 'step back out';
     case 'continue': return 'continue';
     case 'pause': return 'pause';
     case 'stop': return 'stop debugging';
@@ -119,6 +128,7 @@ export function debugLiveData(m: ScriptMachine | AsmC64, o: Pick<ScriptDebugLive
     tape: whole ? whole.tapeAt : null,
     loads: whole?.media ? whole.media.timeline(whole.m.cycles).calls.map(c => ({ ...c })) : [],
     hits: o.hits ?? [],
+    canBack: !!whole?.canStepBack, canBackOut: !!whole?.canOutBack,
   };
 }
 
@@ -170,6 +180,8 @@ export function liveApi(d: ScriptDebugLive | null, ctx: LiveCtx, push: (c: Scrip
     /* ---- what it is asked to do ---- */
     step(n?: unknown) { const k = n == null ? 1 : Number(n); if (!Number.isInteger(k) || k < 1 || k > 100_000) throw new RangeError(`debug.live.step: how many instructions, 1 to 100000 (not ${String(n)})`); push({ do: 'step', n: k }); },
     over() { push({ do: 'over' }); }, out() { push({ do: 'out' }); }, loop() { push({ do: 'loop' }); },
+    back(n?: unknown) { const k = n == null ? 1 : Number(n); if (!Number.isInteger(k) || k < 1 || k > 100_000_000) throw new RangeError(`debug.live.back: how many instructions, 1 to 100000000 (not ${String(n)})`); push({ do: 'back', n: k }); },
+    backOver() { push({ do: 'backOver' }); }, backOut() { push({ do: 'backOut' }); },
     continue() { push({ do: 'continue' }); }, pause() { push({ do: 'pause' }); }, stop() { push({ do: 'stop' }); },
     runTo(a: unknown, line?: unknown) {
       if (typeof a === 'string' && typeof line === 'number') {
@@ -208,6 +220,7 @@ export function liveApi(d: ScriptDebugLive | null, ctx: LiveCtx, push: (c: Scrip
   get('typed', () => d?.typed ?? null); get('has', () => (d ? [...d.has] : []));
   get('tape', () => (d?.tape ? Object.freeze({ ...d.tape }) : null));
   get('canFreeze', () => !!d?.canFreeze); get('frozen', () => !!d?.frozen);
+  get('canBack', () => !!d?.canBack); get('canBackOut', () => !!d?.canBackOut);
   get('hits', () => (d ? d.hits.map(([address, hits]) => Object.freeze({ address, hits })) : []));
   get('commands', () => said());
   return api;

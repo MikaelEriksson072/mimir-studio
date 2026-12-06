@@ -277,6 +277,8 @@ export interface ReasmDebugger {
    *  routine the PC is in was called (and whether that call is within the past kept) */
   backOver: () => void;
   backOut: () => void;
+  /** a step back (so many instructions), back over or back out, for a script (debug.live): done, or why it was not */
+  goBack: (how: 'step' | 'over' | 'out', steps?: number) => string | void;
   canBackOut: boolean;
   /** the cartridge in the whole C64's port has a freeze button that works now, and the button pressed: the CPU takes
    *  its NMI after the instruction it is in, and the cartridge has the machine from there */
@@ -645,17 +647,16 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   };
   /** Step back: the machine before the instruction it ran last, and the interrupt taken after it (AsmC64.stepBack);
    *  what was recorded after it stays, as when a time is gone to, and Step runs the same instruction again */
-  const goBack = (how: 'step' | 'over' | 'out') => {
+  const goBack = (how: 'step' | 'over' | 'out', steps = 1): string | void => {
     const d = dbgRef.current, m = d?.m;
     if (!d || !m || busyRef.current) return;
-    const say = (t: string) => h.current.toast(t, 'info');
-    if (!(m instanceof AsmC64)) { say('Going back needs the whole C64: this run is in memory only'); return; }
-    if (!m.past) { say('Going back needs the run\'s past kept: Going back in time (Rewind) in the right-click menu of the timeline under the C64 screen, with Loads on'); return; }
-    if (how === 'out' && m.calledAt == null) { say('Nothing to go back out of: the run is in no routine that a JSR called or an interrupt started'); return; }
-    if (how === 'out' ? !m.canOutBack : !m.canStepBack) { say(how === 'out' ? 'The routine was called before the earliest time the run\'s past is kept from' : 'No further back: this is the earliest the run\'s past is kept from'); return; }
+    if (!(m instanceof AsmC64)) return 'Going back needs the whole C64: this run is in memory only';
+    if (!m.past) return 'Going back needs the run\'s past kept: Going back in time (Rewind) in the right-click menu of the timeline under the C64 screen, with Loads on';
+    if (how === 'out' && m.calledAt == null) return 'Nothing to go back out of: the run is in no routine that a JSR called or an interrupt started';
+    if (how === 'out' ? !m.canOutBack : !m.canStepBack) return how === 'out' ? 'The routine was called before the earliest time the run\'s past is kept from' : 'No further back: this is the earliest the run\'s past is kept from';
     before(d); left();
     going.current = true;
-    try { if (how === 'step') m.stepBack(); else if (how === 'over') m.overBack(); else m.outBack(); } finally { going.current = false; }
+    try { if (how === 'step') m.stepBack(steps); else if (how === 'over') m.overBack(); else m.outBack(); } finally { going.current = false; }
     m.media?.setStops(loadStopsRef.current); m.media?.takeHit();
     mediaIs(m);
     stopped(d);
@@ -663,7 +664,8 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   /** Over backwards: a step back, and over the whole routine or interrupt when the instruction gone back over is its
    *  RTS or RTI (AsmC64.overBack); Out backwards: to before the JSR that called the routine the PC is in, or the
    *  instruction its interrupt was taken after (outBack) */
-  const back = () => goBack('step'), backOver = () => goBack('over'), backOut = () => goBack('out');
+  const sayBack = (how: 'step' | 'over' | 'out') => { const why = goBack(how); if (why) h.current.toast(why, 'info'); };
+  const back = () => sayBack('step'), backOver = () => sayBack('over'), backOut = () => sayBack('out');
   useEffect(() => {
     const d = dbgRef.current, m = d?.m;
     if (!d || !(m instanceof AsmC64) || !!m.past === backOn) return;
@@ -748,7 +750,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   return {
     on: !!dbg, busy, whole: dbg?.m instanceof AsmC64, pc, site, place, liveAt: idle && place?.kind === 'live' ? place.at : null, atBp: !!idle && !!place && host.breakpoints.has(place.addr), kind, setKind, live, seen, joy, setJoy, stopWritten, setStopWritten, entered, takeMemory,
     loadStops, switchLoadStop, clearLoadStops, loadMenu, goToTime,
-    start, now, steps, runTo, runToLine, setReg, setPcAt, poke, condNow, resetProfile, step, over, out, loop, cont, pause, stop, back, backOver, backOut, canBack: !!idle && idle.m instanceof AsmC64 && idle.m.canStepBack, canBackOut: !!idle && idle.m instanceof AsmC64 && idle.m.canOutBack, d: dbg, host, c64Keys, c64Release,
+    start, now, steps, runTo, runToLine, setReg, setPcAt, poke, condNow, resetProfile, step, over, out, loop, cont, pause, stop, back, backOver, backOut, goBack, canBack: !!idle && idle.m instanceof AsmC64 && idle.m.canStepBack, canBackOut: !!idle && idle.m instanceof AsmC64 && idle.m.canOutBack, d: dbg, host, c64Keys, c64Release,
     canFreeze: dbg?.m instanceof AsmC64 && dbg.m.canFreeze, freeze,
   };
 }

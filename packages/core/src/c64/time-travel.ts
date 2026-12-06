@@ -147,8 +147,9 @@ export class C64Past {
     if (this.end != null) {
       if (soft(i)) {
         const nx = this.log[this.next];
-        // (the same mark as was made here then: done)
+        // (the same mark as was made here then: done; or done again already, as the machine got here)
         if (nx && nx.n === n && nx.i.kind === i.kind) { this.next++; return; }
+        for (let k = this.next - 1; k >= 0 && this.log[k].n === n; k--) if (this.log[k].i.kind === i.kind) return;
         const now = this.c.m.cycles;
         this.log.splice(this.next, 0, { n, i });
         for (const p of this.points) if (p.at > now || p.done > this.next) p.done++;
@@ -175,7 +176,8 @@ export class C64Past {
     this.c.onNewRun?.();
   }
 
-  /** Before an instruction of a machine set back: what was done to it then, at this instruction, done again; at the
+  /** A machine set back, where it stands between two instructions: what was done to it there then is done again (so
+   *  it is the machine as it stood before the next instruction ran, a register set by hand with its value); at the
    *  end of what is recorded the run is the one going on. */
   due(): void {
     const c = this.c, n = c.m.icount, log = this.log;
@@ -199,7 +201,7 @@ export class C64Past {
     while (m.cycles < to && c.step()) { /* on to the time itself */ }
     // (kept, when no state is near: the next time gone to around here is there at once)
     if (this.end != null && !ps.some(p => Math.abs(p.at - m.cycles) < this.every / 2)) this.point();
-    if (this.end != null && m.cycles >= this.end) this.due();
+    if (this.end != null) this.due();
     return m.cycles;
   }
 
@@ -245,6 +247,9 @@ export class C64Past {
       this.near = { at: m.cycles, n: m.icount, done: this.next, state: keep(c, ps[k].state, this.leave), own: 0 };
     }
     while (m.icount < to && c.step()) { /* on to the instruction itself */ }
-    return from - m.icount;
+    // (what was done to the machine by hand where it lands, done again)
+    const back = from - m.icount;
+    this.due();
+    return back;
   }
 }

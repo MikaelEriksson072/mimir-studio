@@ -60,7 +60,7 @@
  *   debug                    a debugger (script-debug.ts): debug.start(address or a check) gives a session that steps code in
  *                            the script's memory (step, over, out, loop, run, runTo, breakAt, watch, stopOnAccess, trace,
  *                            profile, coverage); debug.c64() one in a whole C64 of the script's own (script-debug-c64.ts:
- *                            raster, picture, keys, disk and tape); debug.live the app's debugger as it stands, and what
+ *                            raster, picture, keys, disk and tape, steps back); debug.live the app's debugger as it stands, and what
  *                            it is asked to do (script-debug-live.ts); debug.breakpoints, setBreakpoints, addAccessStop,
  *                            addWatch and open() are the app's own debugger's, the re-assembler's or the Assembler's
  *   save(name, bytes, load)  a file the run made, listed under Last run (To the project…, Save…); load: where it

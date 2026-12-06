@@ -1166,12 +1166,35 @@ const w = c.run();
 if (w.why === "access") print("written by " + c.code()[0]);
 ```
 
+The session keeps the run's past, so it goes back too: `back(n)` puts the whole C64 back as it was `n` instructions
+ago (the CPU, memory, the VIC and its picture, the CIAs, the drive in the middle of a load, the datasette),
+`backOver()` takes a step back and goes over the whole routine or interrupt when the instruction gone back over is
+its RTS or RTI, and `backOut()` goes to before the call of the routine the PC is in: its JSR, or the instruction its
+interrupt was taken after. Each gives `{ why: "back", steps, … }` with the instructions gone back, 0 when it goes no
+further back (`canBack` and `canBackOut` say so first): the past starts where the program does, and in a long run
+the oldest of it is let go. From where it lands the run made again is the same one, with the keys and the joystick
+as they were then, until something else is done to the machine: a key, a register set, a `poke()`. An ended run
+(a BRK, a JAM) goes back as well, which is how to see what led there.
+
+```js norun
+const c = debug.c64();
+c.stopOnAccess(0xd020, 1, "write");             // stops before the border colour is written
+c.run();
+if (c.canBackOut) { c.backOut(); print("the routine was called at " + c.where); }
+for (let i = 0; i < 5 && c.back().steps; i++) print(c.code()[0] + "   A=" + hex(c.a, 2));   // the five before the call
+```
+
+The session's own breakpoints, watches and their counts are not set back, and bytes written straight into `ram` are
+not in the past (a `poke()` is). `debug.c64(where, { rewind: false })` keeps no past: `back()` then says so.
+
 ### Read the app's debugger, and tell it what to do
 
 `debug.live` is the project's own debugger (the re-assembler's Debug, or the Assembler's) as it stood when the script
 started: `debug.live.on` says whether it was debugging. What a script tells it (`step()`, `over()`, `out()`,
 `loop()`, `continue()`, `pause()`, `runTo()`, `runToRaster()`, `set()`, `poke()`, `stop()`) is done in the window
-when the run has ended well, in order, each when the one before it has stopped.
+when the run has ended well, in order, each when the one before it has stopped. `back(n)`, `backOver()` and
+`backOut()` are the debugger's Back, Back over and Back out: steps back in the whole C64 of the re-assembler's Debug,
+with its past kept (`canBack` and `canBackOut` say whether one could be taken when the script started).
 
 ```js norun
 const l = debug.live;

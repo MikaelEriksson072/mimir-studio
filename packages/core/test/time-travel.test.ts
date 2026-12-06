@@ -294,6 +294,18 @@ inner:
     expect(b.m.ram[0xc100]).toBe(0x42);
     expect(same(a, b)).toBe(null);
     expect(b.media!.timeline().changes).toEqual(a.media!.timeline().changes);
+    // a step back to the instruction a register was set at: the machine as it stood there, the register with its value
+    const c = mk();
+    c.keepPast(true);
+    runTo(c, sec(1));
+    c.setReg('x', 0x77);
+    const n = c.m.icount;
+    for (let i = 0; i < 3; i++) c.step();
+    expect(c.stepBack(3)).toBe(3);
+    expect([c.m.icount, c.cpu.x]).toEqual([n, 0x77]);
+    expect(c.stepBack(1)).toBe(1);
+    c.step();
+    expect([c.m.icount, c.cpu.x]).toEqual([n, 0x77]);
   }, 120_000);
 
   it('is a fast loader half way through a byte: the drive\'s own code, the C64\'s, the bits between them', () => {

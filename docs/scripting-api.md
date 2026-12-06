@@ -39,7 +39,7 @@ Addresses are numbers (`0xc000`) or names in quotes (`"tbl_001"`, a label, a var
 | [`loaders`](#api-g-loaders) | the loaders of the mounted disk and the tape: a list (empty when Mimir knows none) |
 | [`sindri`](#api-g-sindri) | Sindri, Mimir's C64 and unpacker: sindri.unpack(prg), sindri.c64(), sindri.disassemble(at), sindri.basic() |
 | [`brokkr`](#api-g-brokkr) | Brokkr, Mimir's cruncher: brokkr.pack(prg) for a file that unpacks itself, brokkr.crunch(bytes), brokkr.decrunch(stream), brokkr.mem(bytes, start) |
-| [`debug`](#api-g-debug) | a debugger: debug.start(address, a name or a check) gives a session that steps code in the script's memory, debug.c64() one in a whole C64 of the script's own (the raster, the screen, keys, joystick, disk and tape): step(), over(), out(), loop(), run(), runTo(), breakAt(address or file, line, { when, every }), watch(address), stopOnAccess(address), the registers (pc, a, x, y, sp, p, flags), line, calls(), stack(), code(), trace(), profile(), coverage(); debug.live is the app's debugger as it stood (the re-assembler's, or the Assembler's) with step(), continue(), runTo() … for it to do; debug.breakpoints, setBreakpoints, addBreakpoint, addAccessStop, addWatch and debug.open({ go, machine, from, to }) are the app's own, done when the run has ended well |
+| [`debug`](#api-g-debug) | a debugger: debug.start(address, a name or a check) gives a session that steps code in the script's memory, debug.c64() one in a whole C64 of the script's own (the raster, the screen, keys, joystick, disk and tape, and steps back: back(), backOver(), backOut()): step(), over(), out(), loop(), run(), runTo(), breakAt(address or file, line, { when, every }), watch(address), stopOnAccess(address), the registers (pc, a, x, y, sp, p, flags), line, calls(), stack(), code(), trace(), profile(), coverage(); debug.live is the app's debugger as it stood (the re-assembler's, or the Assembler's) with step(), continue(), runTo() … for it to do; debug.breakpoints, setBreakpoints, addBreakpoint, addAccessStop, addWatch and debug.open({ go, machine, from, to }) are the app's own, done when the run has ended well |
 | [`assembler`](#api-g-assembler) | the Assembler: in an Assembler project its files (assembler.files, read, lines), changed in the script's copy and written when the run has ended well (write, insert, replaceLines, remove, rename, setMain), the program they make (assembler.check(): problems, names, lineAt, addrOf, cycles, export, release), patch(), names and refs, build() and run(); in any project assembler.assemble(text) assembles a source of the script's own |
 | [`build`](#api-g-build) | building and running: build.last (the last build), build.verify(), build.run({ debugger }), build.start(prg) for a file of the script's own in the emulator |
 | [`exporter`](#api-g-exporter) | the export: exporter.files, exporter.read("name"), exporter.add("name", content), exporter.edit("name", text => …), exporter.remove("name"), exporter.write() to have it written |
@@ -1007,14 +1007,14 @@ From `brokkr.mem(…)`.
 
 ## <a id="api-g-debug"></a>debug
 
-A debugger: debug.start(address, a name or a check) gives a session that steps code in the script's memory, debug.c64() one in a whole C64 of the script's own (the raster, the screen, keys, joystick, disk and tape): step(), over(), out(), loop(), run(), runTo(), breakAt(address or file, line, { when, every }), watch(address), stopOnAccess(address), the registers (pc, a, x, y, sp, p, flags), line, calls(), stack(), code(), trace(), profile(), coverage(); debug.live is the app's debugger as it stood (the re-assembler's, or the Assembler's) with step(), continue(), runTo() … for it to do; debug.breakpoints, setBreakpoints, addBreakpoint, addAccessStop, addWatch and debug.open({ go, machine, from, to }) are the app's own, done when the run has ended well.
+A debugger: debug.start(address, a name or a check) gives a session that steps code in the script's memory, debug.c64() one in a whole C64 of the script's own (the raster, the screen, keys, joystick, disk and tape, and steps back: back(), backOver(), backOut()): step(), over(), out(), loop(), run(), runTo(), breakAt(address or file, line, { when, every }), watch(address), stopOnAccess(address), the registers (pc, a, x, y, sp, p, flags), line, calls(), stack(), code(), trace(), profile(), coverage(); debug.live is the app's debugger as it stood (the re-assembler's, or the Assembler's) with step(), continue(), runTo() … for it to do; debug.breakpoints, setBreakpoints, addBreakpoint, addAccessStop, addWatch and debug.open({ go, machine, from, to }) are the app's own, done when the run has ended well.
 
 <a id="api-t-debug"></a>
 
 | Member | What it is | Gives |
 |---|---|---|
 | <a id="api-t-debug-start"></a>`start(where, { at, a, x, y, p, c, breakpoints, limit })` | a session that steps code in the script's memory: where is an address or a name, a check (assembler.check(), assembler.assemble(text)), or nothing in an Assembler project (its program, with the Assembler's breakpoints) | [debugger session](#api-t-dbgSession) |
-| <a id="api-t-debug-c64"></a>`c64(where, { at, disk, tape, tapeAt, breakpoints, limit })` | a session in a whole C64 of the script's own (the VIC, the SID, the CIAs, the drive, the datasette): where is nothing (the program from its start, as Debug starts it), an address or a name, or a check | [debugger session in a whole c64](#api-t-dbgC64) |
+| <a id="api-t-debug-c64"></a>`c64(where, { at, disk, tape, tapeAt, breakpoints, limit, rewind })` | a session in a whole C64 of the script's own (the VIC, the SID, the CIAs, the drive, the datasette): where is nothing (the program from its start, as Debug starts it), an address or a name, or a check | [debugger session in a whole c64](#api-t-dbgC64) |
 | <a id="api-t-debug-live"></a>`live` | the app's debugger as it stood when the script started (debug.live.on: it is debugging), and what it is asked to do: step(), over(), continue(), runTo() … | [app's debugger as it stands](#api-t-dbgLive) |
 | <a id="api-t-debug-project"></a>`project` | whose debugger the app's is: "assembler", "reassembler", or null | [text](#api-t-text) |
 | <a id="api-t-debug-assembler"></a>`assembler` | true in an Assembler project: its own debugger is there to ask |  |
@@ -1100,7 +1100,7 @@ From `debug.start(…).stopped`, `debug.start(…).step(…)`, `debug.start(…)
 
 | Member | What it is | Gives |
 |---|---|---|
-| <a id="api-t-dbgStop-why"></a>`why` | "step", "reached", "loop", "raster", "cycles", "breakpoint", "watch", "access", "written", "ended" or "limit" | [text](#api-t-text) |
+| <a id="api-t-dbgStop-why"></a>`why` | "step", "reached", "loop", "raster", "cycles", "breakpoint", "watch", "access", "written", "ended", "limit" or "back" | [text](#api-t-text) |
 | <a id="api-t-dbgStop-pc"></a>`pc` | where it stopped |  |
 | <a id="api-t-dbgStop-line"></a>`line` | the line there: { file, line }, or null |  |
 | <a id="api-t-dbgStop-where"></a>`where` | the place in words | [text](#api-t-text) |
@@ -1116,6 +1116,7 @@ From `debug.start(…).stopped`, `debug.start(…).step(…)`, `debug.start(…)
 | <a id="api-t-dbgStop-raster"></a>`raster` | the raster line (a whole C64) |  |
 | <a id="api-t-dbgStop-cycle"></a>`cycle` | the cycle of the line (a whole C64) |  |
 | <a id="api-t-dbgStop-seconds"></a>`seconds` | the C64's time (a whole C64) |  |
+| <a id="api-t-dbgStop-steps"></a>`steps` | the instructions gone back (a step back in a whole C64) |  |
 
 ### <a id="api-t-dbgTrace"></a>An instruction that ran
 
@@ -1232,6 +1233,12 @@ From `debug.c64(…)`.
 | <a id="api-t-dbgC64-insertTape"></a>`insertTape(bytes or null, at)` | another tape in the datasette |  |
 | <a id="api-t-dbgC64-loads"></a>`loads()` | the loads and saves the KERNAL was asked for so far | [a list](#api-t-list) |
 | <a id="api-t-dbgC64-freeze"></a>`freeze()` | press the cartridge's freeze button |  |
+| <a id="api-t-dbgC64-back"></a>`back(n)` | one instruction back (or n), the whole C64 as it was then; gives { why: "back", steps, pc, … }, steps 0 when it goes no further back | [why a session stopped](#api-t-dbgStop) |
+| <a id="api-t-dbgC64-backOver"></a>`backOver()` | a step back, and over the whole routine or interrupt whose RTS or RTI it goes back over | [why a session stopped](#api-t-dbgStop) |
+| <a id="api-t-dbgC64-backOut"></a>`backOut()` | back to before the routine the PC is in was called: its JSR, or the instruction its interrupt was taken after | [why a session stopped](#api-t-dbgStop) |
+| <a id="api-t-dbgC64-rewind"></a>`rewind` | true: the run's past is kept, so that it can be stepped back (debug.c64(where, { rewind: false }) keeps none) |  |
+| <a id="api-t-dbgC64-canBack"></a>`canBack` | true: a step back can be taken |  |
+| <a id="api-t-dbgC64-canBackOut"></a>`canBackOut` | true: the routine the PC is in was called within the past kept |  |
 
 ### <a id="api-t-dbgLive"></a>The app's debugger as it stands
 
@@ -1286,6 +1293,11 @@ From `debug.live`.
 | <a id="api-t-dbgLive-over"></a>`over()` | steps over a call |  |
 | <a id="api-t-dbgLive-out"></a>`out()` | runs out of the routine |  |
 | <a id="api-t-dbgLive-loop"></a>`loop()` | runs the loop it is in to its end |  |
+| <a id="api-t-dbgLive-back"></a>`back(n)` | the re-assembler's Debug in the whole C64 steps one instruction back (or n): Back |  |
+| <a id="api-t-dbgLive-backOver"></a>`backOver()` | a step back, and over the routine whose RTS it goes back over: Back over |  |
+| <a id="api-t-dbgLive-backOut"></a>`backOut()` | back to before the call of the routine the PC is in: Back out |  |
+| <a id="api-t-dbgLive-canBack"></a>`canBack` | true: a step back can be taken (the whole C64, with its past kept) |  |
+| <a id="api-t-dbgLive-canBackOut"></a>`canBackOut` | true: the routine the PC is in was called within the past kept |  |
 | <a id="api-t-dbgLive-continue"></a>`continue()` | runs on (to a breakpoint) |  |
 | <a id="api-t-dbgLive-pause"></a>`pause()` | stops a run that goes on |  |
 | <a id="api-t-dbgLive-stop"></a>`stop()` | ends debugging |  |

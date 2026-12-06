@@ -1840,25 +1840,61 @@ test('a JavaScript script and the re-assembler\'s debugger: its breakpoints, sto
     await expect(toast(page, /a raster line is the whole C64's: Debug runs in memory only, so raster line 100 was not run to \(and 1 more\)/)).toBeVisible({ timeout: 30_000 });
     await page.getByRole('tab', { name: 'Listing' }).click();
     await expect(pcAdr(page)).toHaveText('0812');
+    // a step back too: the past is the whole C64's
+    await write(['print(debug.live.canBack, debug.live.canBackOut);', 'debug.live.back();', 'debug.live.step();']);
+    await runIt();
+    await expect(printed).toHaveText('false false', { timeout: 30_000 });
+    await expect(toast(page, /the debugger did not step back: going back needs the whole C64: this run is in memory only \(and 1 more\)/)).toBeVisible({ timeout: 30_000 });
+    await page.getByRole('tab', { name: 'Listing' }).click();
+    await expect(pcAdr(page)).toHaveText('0812');
   });
 
-  await test.step('stop() ends debugging; a session in a whole C64 of the script\'s own runs the program as Debug starts it', async () => {
-    const vice = 'C:\\C64\\VICE';
-    const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };
-    const roms = !!process.env.C64_ROMS || found();
+  const vice = 'C:\\C64\\VICE';
+  const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };
+  const roms = !!process.env.C64_ROMS || found();
+
+  await test.step('steps back asked of the debugger in the whole C64: back, back out to the JSR, back over the routine that returned', async () => {
+    if (!roms) { test.info().annotations.push({ type: 'skipped step', description: 'the whole C64 needs VICE\'s ROMs' }); return; }
+    // Debug in the whole C64, on to the STX in the routine; a step, a step back to it, and out to the JSR that called it
+    await write(['debug.clearBreakpoints();', 'debug.open({ machine: "c64", to: 0x081d });', 'debug.live.step();', 'debug.live.back();', 'debug.live.backOut();']);
+    await runIt();
+    await expect(page.getByRole('list', { name: 'What the run asked the debugger' }).getByRole('listitem')).toContainText(['the debugger: step, then step back, then step back out'], { timeout: 30_000 });
+    await page.getByRole('tab', { name: 'Listing' }).click();
+    await expect(pcAdr(page)).toHaveText('080f', { timeout: 60_000 });
+    // in the main line: a step back can be taken, none out
+    await expect(bar.getByRole('button', { name: /^Back(?! o)/ })).toBeEnabled();
+    await expect(bar.getByRole('button', { name: /^Back out/ })).toBeDisabled();
+    // the script reads that; over the call and round the loop to it again, over it, and back over all of the routine:
+    // the step after that is into it (a step back alone would have left the run at the routine's RTS)
+    await write(['const l = debug.live;', 'print(l.machine, l.canBack, l.canBackOut, hex(l.pc), l.x);', 'l.over(); l.step(2); l.over(); l.backOver(); l.step();']);
+    await runIt();
+    await expect(printed).toHaveText('c64 true false $080f 0', { timeout: 30_000 });
+    await expect(page.getByRole('list', { name: 'What the run asked the debugger' }).getByRole('listitem')).toContainText(['the debugger: step over, then step 2 instructions, then step over, then step back over, then step']);
+    await page.getByRole('tab', { name: 'Listing' }).click();
+    await expect(pcAdr(page)).toHaveText('081c', { timeout: 30_000 });
+    await write(['print(hex(debug.live.pc), debug.live.x, debug.live.canBackOut);']);
+    await runIt();
+    await expect(printed).toHaveText('$081c 1 true', { timeout: 30_000 });
+  });
+
+  await test.step('stop() ends debugging; a session in a whole C64 of the script\'s own runs the program as Debug starts it, and steps back in it', async () => {
     await write([
       'debug.live.stop();',
       ...(roms ? [
         'const c = debug.c64(null, { breakpoints: false });',
         'c.breakAt(0x0818, { when: "x == 3" });',
-        'const s = c.run();',
+        'const s = c.run(), at = c.instructions;',
         'print(s.why, hex(c.pc), c.x, c.typed, c.machine, c.raster.line >= 0, c.peek(0x0821), c.ran(0x081c), c.profile().routines.some(r => r.address === 0x081c));',
         'c.runFrames(3);',
         'print(c.screen().filter(x => x).slice(-2).join("|"));',
+        // back to the breakpoint, three steps back to the CPX, and from there over the routine that returned before it
+        'const b = c.back(c.instructions - at);',
+        'print(b.why, b.steps > 1000, hex(c.pc), c.rewind, c.canBack, c.canBackOut);',
+        'print(c.back(3).steps, hex(c.pc), c.backOver().steps, hex(c.pc), c.x);',
       ] : ['print("no ROMs")']),
     ]);
     await runIt();
-    if (roms) await expect(printed).toHaveText('breakpoint $0818 3 RUN c64 true 3 true true\nA|READY.', { timeout: 60_000 });
+    if (roms) await expect(printed).toHaveText('breakpoint $0818 3 RUN c64 true 3 true true\nA|READY.\nback true $0818 true true false\n3 $0812 4 $080f 2', { timeout: 60_000 });
     else test.info().annotations.push({ type: 'skipped step', description: 'the whole C64 needs VICE\'s ROMs' });
     await page.getByRole('tab', { name: 'Listing' }).click();
     await expect(bar).toBeHidden({ timeout: 30_000 });

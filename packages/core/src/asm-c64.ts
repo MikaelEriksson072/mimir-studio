@@ -822,8 +822,9 @@ export class AsmC64 {
     // (a stop on the KERNAL's LOAD as it is called: met before its first instruction runs)
     if (ml?.callStops && cpu.pc === 0xffd5 && m.map[0xff] === 3) ml.callDue(m);
     this.tick();
-    // (set back in time and at the end of what is recorded: the run is the one going on again)
-    if (this.past?.back && m.cycles >= this.past.upTo) this.past.due();
+    // (set back in time: what was done to the machine by hand after this instruction then is done again now, so that
+    // it stands as it stood; at the end of what is recorded the run is the one going on again)
+    if (this.past?.back) this.past.due();
     return true;
   }
 

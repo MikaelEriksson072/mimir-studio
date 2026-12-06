@@ -7,13 +7,18 @@
  *       its start: RUN or SYS typed at READY, a snapshot gone on from, a cartridge from the C64's reset), an address or
  *       a name (the program from there), or a check (assembler.check(), assembler.assemble(text)); disk and tape: an
  *       image's bytes, or false for none (not given: the ones mounted); breakpoints: false leaves the app's out;
- *       limit: the most cycles one run takes (20 million when not said)
+ *       limit: the most cycles one run takes (20 million when not said); rewind: false keeps no past (no step back)
  *   a session: pc, a, x, y, sp, p (all set too), flags, cycles, instructions, seconds, raster ({ line, cycle,
  *     compare, irq }), port ($01), typed, entry, ended, stopped, line, where, place, next, machine ("c64")
  *     step(n), over(), out(), loop(), run(cycles), runFor(cycles), runFrames(n), runSeconds(s),
  *     runTo(address) or runTo(file, line), runToRaster(line)   each gives why it stopped: { why: "step" | "reached" |
  *       "loop" | "raster" | "cycles" | "breakpoint" | "watch" | "access" | "written" | "ended" | "limit", pc, line,
  *       where, raster, cycle, seconds, … }
+ *     back(n), backOver(), backOut()   back in the run, the whole C64 as it was (AsmC64's past, spec 10.7): n
+ *       instructions; a step, and over the routine or the interrupt whose RTS or RTI it goes back over; to before the
+ *       call of the routine the PC is in. Each gives { why: "back", steps, pc, … }: steps 0 when it goes no further
+ *       back (canBack, canBackOut say so first). The run made again from there is the same one, the keys with it,
+ *       until something else is done to the machine. The session's own breakpoints and their counts are not set back
  *     breakAt, watch, stopOnAccess, stopOnWritten, remove, clear, breakpoints, watches, stops   as debug.start's
  *       session has them; a condition's expression has raster and cycle too ("raster >= 100")
  *     peek(address), get(address, length) (as the CPU sees memory now), poke(address, value or bytes) (as the CPU
@@ -26,9 +31,12 @@
  *     type(text), keys(names), press(names, frames), joystick(port, what)
  *     insertDisk(bytes or null), insertTape(bytes or null, at), disk, tape, loads()
  *     freeze(), canFreeze, frozen
+ *     rewind (the past is kept), canBack, canBackOut
  *
  * The C64 is the script's own: what runs in it changes nothing of the program or of the script's memory. The cycles
- * it runs are counted with Sindri's (sindri.c64): a script has 1,200 million in all.
+ * it runs are counted with Sindri's (sindri.c64): a script has 1,200 million in all (the ones a step back runs again
+ * to get where it lands are not counted). What the script does to the machine goes through AsmC64's own methods, so
+ * that the past has it; bytes written into `ram` itself are the one thing it does not know of.
  * ===================================================================== */
 import type { Addr, BasicInfo, Block, FileInput, RelocInfo } from './types';
 import { findSys, type C64, type Roms } from '@mimir/sindri';
@@ -124,6 +132,8 @@ export function c64Session(ctx: DebugCtx, c: DebugC64Ctx, where: unknown, opts: 
     reasm = p;
     m = reasmC64(p, { roms: c.roms, disk, tape });
   }
+  // (the run's past, for the steps back: kept from where the program starts)
+  if (q.rewind !== false) m.keepPast(true);
   const check = src, cpu = m.cpu, vic = m.m.vic, entry = cpu.pc;
   const cap = q.limit == null ? SINDRI_RUN_CYCLES : Math.max(1, Number(q.limit) || 1);
   const condNames = (): ReadonlyMap<string, number> => { const base = ctx.names?.() ?? new Map<string, number>(); if (!check) return base; const n = new Map(base); for (const [k, v] of check.names) n.set(k, v); return n; };
@@ -251,7 +261,12 @@ export function c64Session(ctx: DebugCtx, c: DebugC64Ctx, where: unknown, opts: 
   const cpuAddr = (v: unknown): Addr => listed(v) & 0xffff;
   const optsOf = (v: unknown) => (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
   const count = (v: unknown, what: string, most = Infinity): number => { const k = Number(v); if (!(k > 0) || k > most) throw new RangeError(`${what} (not ${String(v)})`); return k; };
-  const reg = (name: 'a' | 'x' | 'y') => ({ enumerable: true, get: () => cpu[name], set: (v: unknown) => { const n = Number(v); if (!Number.isInteger(n) || n < 0 || n > 0xff) throw new RangeError(`${name.toUpperCase()} is 0 to 255 (not ${String(v)})`); cpu[name] = n; } });
+  const reg = (name: 'a' | 'x' | 'y') => ({ enumerable: true, get: () => cpu[name], set: (v: unknown) => { const n = Number(v); if (!Number.isInteger(n) || n < 0 || n > 0xff) throw new RangeError(`${name.toUpperCase()} is 0 to 255 (not ${String(v)})`); m.setReg(name, n); } });
+  /** back in the run: the steps gone back (0: no further back), and where the machine stands now */
+  const goBack = (what: string, f: () => number) => {
+    if (!m.past) throw new Error(`${what}: this session keeps no past: debug.c64(…, { rewind: false }) started it so (rewind says so first)`);
+    return stop('back', { steps: f() });
+  };
   const keysOf = (v: unknown, what: string): (readonly [number, number])[] => {
     const list = v == null ? [] : Array.isArray(v) ? v : [v];
     return list.map(k => {
@@ -271,6 +286,9 @@ export function c64Session(ctx: DebugCtx, c: DebugC64Ctx, where: unknown, opts: 
       return go(() => cpu.pc === back && cpu.s === s0, 'step');
     },
     out() { const s0 = cpu.s; return go(() => (cpu.lastOp === 0x60 || cpu.lastOp === 0x40) && cpu.s > s0, 'step'); },
+    back(n?: unknown) { const k = n == null ? 1 : Number(n); if (!Number.isInteger(k) || k < 1) throw new RangeError(`back: how many instructions, 1 or more (not ${String(n)})`); return goBack('back', () => m.stepBack(k)); },
+    backOver() { return goBack('backOver', () => m.overBack()); },
+    backOut() { return goBack('backOut', () => m.outBack()); },
     loop() {
       if (m.end) return stop('ended');
       const l = asmLoopAt(peek, cpu.pc);
@@ -340,7 +358,7 @@ export function c64Session(ctx: DebugCtx, c: DebugC64Ctx, where: unknown, opts: 
     history(n?: unknown) { return m.trace!.last(Math.max(1, Math.min(256, n == null ? 16 : Number(n) || 16))).map(e => e.pc); },
     trace(n?: unknown) { return traceRows(m.trace!.last(n == null ? 16 : Math.max(1, Number(n) || 16)), names()); },
     profile() { return profileRows(m.profile, m.check.labels.size ? new Map([...ctx.labels(), ...m.check.labels]) : ctx.labels(), lineOf, [entry, ...m.rasterTime().routines.map(r => r.addr)]); },
-    resetProfile() { m.profile.reset(); },
+    resetProfile() { m.resetProfile(); },
     rasterTime: () => m.rasterTime(label),
     coverage: () => coverRanges(m.cover!),
     ran: (a: unknown) => m.cover![listed(a)] !== 0,
@@ -353,7 +371,8 @@ export function c64Session(ctx: DebugCtx, c: DebugC64Ctx, where: unknown, opts: 
     vicWrites: () => m.vicWrites(true).map(w => Object.freeze({ ...w })),
     type(text: unknown) {
       const keys = [...String(text)].map(ch => (ch === '\r' || ch === '\n' ? 0x0d : ch.toUpperCase().charCodeAt(0) & 0xff)).slice(0, 10);
-      ram.set(keys, 0x0277); ram[0xc6] = keys.length;
+      // (as the CPU writes: the past has them)
+      keys.forEach((k, i) => { m.poke(0x0277 + i, k); }); m.poke(0xc6, keys.length);
       return keys.length;
     },
     keys(list?: unknown) { m.setKeys(keysOf(list, 'keys')); },
@@ -384,11 +403,11 @@ export function c64Session(ctx: DebugCtx, c: DebugC64Ctx, where: unknown, opts: 
     toString: () => `the whole C64 ${m.end ? `ended (${m.end}) at` : 'at'} ${whereText()}: A $${h2(cpu.a)} X $${h2(cpu.x)} Y $${h2(cpu.y)} SP $${h2(cpu.s)} P $${h2(cpu.p)}, raster line ${vic.line} cycle ${vic.lineCycle}, ${m.seconds.toFixed(2)} s`,
   };
   Object.defineProperties(session, {
-    pc: { enumerable: true, get: () => cpu.pc, set: (v: unknown) => { cpu.pc = cpuAddr(v); } },
+    pc: { enumerable: true, get: () => cpu.pc, set: (v: unknown) => { m.setReg('pc', cpuAddr(v)); } },
     a: reg('a'), x: reg('x'), y: reg('y'),
     // (bit 5 of the flags is always set)
-    p: { enumerable: true, get: () => cpu.p, set: (v: unknown) => { const n = Number(v); if (!Number.isInteger(n) || n < 0 || n > 0xff) throw new RangeError(`P is 0 to 255 (not ${String(v)})`); cpu.p = n | 0x20; } },
-    sp: { enumerable: true, get: () => cpu.s, set: (v: unknown) => { const n = Number(v); if (!Number.isInteger(n) || n < 0 || n > 0xff) throw new RangeError(`SP is 0 to 255 (not ${String(v)})`); cpu.s = n; } },
+    p: { enumerable: true, get: () => cpu.p, set: (v: unknown) => { const n = Number(v); if (!Number.isInteger(n) || n < 0 || n > 0xff) throw new RangeError(`P is 0 to 255 (not ${String(v)})`); m.setReg('p', n); } },
+    sp: { enumerable: true, get: () => cpu.s, set: (v: unknown) => { const n = Number(v); if (!Number.isInteger(n) || n < 0 || n > 0xff) throw new RangeError(`SP is 0 to 255 (not ${String(v)})`); m.setReg('s', n); } },
     flags: { enumerable: true, get: () => Object.freeze({ n: !!(cpu.p & 0x80), v: !!(cpu.p & 0x40), b: !!(cpu.p & 0x10), d: !!(cpu.p & 8), i: !!(cpu.p & 4), z: !!(cpu.p & 2), c: !!(cpu.p & 1) }) },
     cycles: { enumerable: true, get: () => m.cycles }, instructions: { enumerable: true, get: () => m.instructions }, seconds: { enumerable: true, get: () => m.seconds },
     raster: { enumerable: true, get: () => Object.freeze({ ...m.beam() }) },
@@ -411,6 +430,9 @@ export function c64Session(ctx: DebugCtx, c: DebugC64Ctx, where: unknown, opts: 
     disk: { enumerable: true, get: () => !!m.diskIn },
     tape: { enumerable: true, get: () => { const t = m.tapeAt; return t ? Object.freeze({ ...t }) : null; } },
     canFreeze: { enumerable: true, get: () => m.canFreeze }, frozen: { enumerable: true, get: () => !!m.cart?.frozen },
+    rewind: { enumerable: true, get: () => !!m.past },
+    canBack: { enumerable: true, get: () => !!m.past?.canStepBack },
+    canBackOut: { enumerable: true, get: () => { const n = m.calledAt; return !!m.past && n != null && n >= m.past.first && n < m.m.icount; } },
   });
   // the app's own breakpoints: the Assembler's for the project's own program, the re-assembler's with their conditions
   // and its stops on access

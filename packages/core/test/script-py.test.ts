@@ -5,6 +5,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { checkScript, endedWell, fileRunPlan, fileRunResults, newScript, parseD64, PYTHON_VERSION, readD64File, readScriptFile, runPy, runScript, scriptEndText, scriptFileName, scriptFileText, scriptParams, setPython, setScriptParams, type ScriptEnv, type UserScript } from '../src';
+import { findC64Roms } from '../src/node';
 import { fromSource } from './helpers/programs';
 import { loadPython } from './helpers/python';
 
@@ -255,6 +256,19 @@ describe('a script in Python', () => {
     expect(runPy(env, s)).toMatchObject({ end: 'rts', changes: [] });
     // a body of several lines keeps its lines
     expect(runPy(env, newScript([], ['x = 1', 'print(x)'], 'id', 'kickass', 'py')).prints).toEqual(['1']);
+  });
+
+  it.skipIf(!findC64Roms())('steps back in a whole C64 of its own and asks the app\'s debugger to, by Python\'s names', () => {
+    const run = runPy(env, py([
+      'd = debug.c64("decrypt", breakpoints=False)', 'd.step(3)', 's = d.back(2)', 'print(s.why, s.steps, mimir.hex(d.pc), d.can_back, d.can_back_out, d.rewind)',
+      's = d.back_over()', 'print(s.steps, d.can_back, d.pc == d.entry, d.back_out().steps)',
+      'n = debug.c64("decrypt", breakpoints=False, rewind=False)', 'n.step()', 'print(n.rewind, n.can_back)',
+      'try:', '    n.back()', 'except RuntimeError as e:', '    print(str(e)[:36])',
+      'l = debug.live', 'l.back(2)', 'l.back_over()', 'l.back_out()', 'print(l.can_back, l.can_back_out, list(l.commands))',
+    ]), { roms: findC64Roms(), debug: { kind: 'reassembler', breakpoints: [], machine: 'memory', marks: { breakpoints: [], conds: {}, accessStops: [], watches: [] }, stopWritten: false, live: null } });
+    expect(run.error).toBeUndefined();
+    expect(run.prints).toEqual(["back 2 $0812 True False True", "1 False True 0", "False False", "back: this session keeps no past: de", "False False ['step back 2 instructions', 'step back over', 'step back out']"]);
+    expect(run.debug).toEqual({ commands: [{ do: 'back', n: 2 }, { do: 'backOver' }, { do: 'backOut' }] });
   });
 
   it('says so when Python is not loaded', async () => {

@@ -20,7 +20,7 @@ import {
   type Addr, type AnalysisResult, type Block, type SpriteColors, type DriveCode, type Bookmark, type AsmBookmark, type BuildScript, type ByteMove, type D64File, type PirateSlayerDisk, type PirateSlayerFile, type ParaProtectDisk, type ParaProtectFile, type DiskSpeedDisk, type DiskSpeedFile, type NumberFormat, type Override, type PackingInfo, type PackPrefs, type KickProblem, type ListingLine, type LoadedFile, type FileInput, type Patch, type PatchPlan, type Project, type RenderResult,
   type BitfireDisk, type BitfireFile, type ScriptLang, type BoozeDisk, type BoozeFile, type CovertDisk, type CovertFile, type DlocDisk, type DlocFile, type IfflDisk, type IfflFile, type IfflPart, type KrillDisk, type KrillFile, type SparkleBundle, type SparkleChunk, type SparkleDisk, type SerializedProject, type Settings, type SpindleChunk, type SpindleDisk, type SpindleJob, type TapeFile, type Token, type StartIo, type ToolchainSettings, type UnpackDiskBoot, type UnpackRun, type VerifyResult,
   debugSources, asmLineAt, type AsmProgram,
-  AsmC64, asmLoopAt, debugLiveData, profileRows, type ScriptDebugData, type ScriptDebugLive, type ScriptDebugRequest,
+  AsmC64, asmLoopAt, debugCommandText, debugLiveData, profileRows, type ScriptDebugData, type ScriptDebugLive, type ScriptDebugRequest,
   knownRoutines, learnProject, learnRoutine, routineAt, routineSuggestions, startsRoutine, type RoutineMatch,
   builtInTemplate, originalTemplate, renderTemplate, sfxEntry, templateScripts, templateText, type BuildTemplate, type BuiltInTemplateId,
   codeLibCall, codeLibNeeds, type CodeLibEntry, type CodeLibKind,
@@ -2490,6 +2490,10 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
           case 'over': g().over(); return;
           case 'out': g().out(); return;
           case 'loop': if (!asmLoopAt(a => d.m.peek(a), d.m.cpu.pc)) return `$${h4(d.m.cpu.pc)} is in no loop, so the debugger did not run one to its end`; g().loop(); return;
+          case 'back': case 'backOver': case 'backOut': {
+            const why = g().goBack(c.do === 'back' ? 'step' : c.do === 'backOver' ? 'over' : 'out', c.do === 'back' ? c.n : 1);
+            return why ? `the debugger did not ${debugCommandText(c)}: ${why[0].toLowerCase()}${why.slice(1)}` : undefined;
+          }
           case 'continue': g().cont(); return;
           case 'stop': g().stop(); return;
           case 'runTo': g().runTo(c.at); return;

@@ -223,11 +223,15 @@ describe('what the debugger\'s values have', () => {
     const common = ['pc', 'a', 'x', 'y', 'sp', 'p', 'flags', 'cycles', 'instructions', 'entry', 'ended', 'stopped', 'line', 'where', 'next', 'machine', 'loopAt', 'step', 'over', 'out', 'loop', 'run', 'runFor', 'runTo',
       'breakAt', 'watch', 'stopOnAccess', 'stopOnWritten', 'remove', 'clear', 'breakpoints', 'watches', 'stops', 'peek', 'get', 'poke', 'stack', 'calls', 'code', 'history', 'trace', 'profile', 'resetProfile', 'coverage', 'ran', 'written'];
     expect(names('d', src)).toEqual([...common, 'save', 'restore']);
-    expect(names('s', src)).toEqual(['why', 'pc', 'line', 'where', 'ended', 'id', 'hits', 'address', 'value', 'old', 'by', 'on', 'from', 'raster', 'cycle', 'seconds']);
+    expect(names('s', src)).toEqual(['why', 'pc', 'line', 'where', 'ended', 'id', 'hits', 'address', 'value', 'old', 'by', 'on', 'from', 'raster', 'cycle', 'seconds', 'steps']);
     // a session in a whole C64 has a memory session's and the C64's own
     expect(names('c', src)).toEqual([...common, 'seconds', 'raster', 'port', 'io', 'ram', 'typed', 'loadFailed', 'place', 'canFreeze', 'frozen', 'disk', 'tape', 'runFrames', 'runSeconds', 'runToRaster', 'memory',
-      'rasterTime', 'findings', 'screen', 'picture', 'sprites', 'vicLines', 'vicWrites', 'type', 'keys', 'press', 'joystick', 'insertDisk', 'insertTape', 'loads', 'freeze']);
+      'rasterTime', 'findings', 'screen', 'picture', 'sprites', 'vicLines', 'vicWrites', 'type', 'keys', 'press', 'joystick', 'insertDisk', 'insertTape', 'loads', 'freeze',
+      'back', 'backOver', 'backOut', 'rewind', 'canBack', 'canBackOut']);
     expect(names('c.runToRaster(100)', src)).toEqual(names('s', src));
+    // a step back says where it landed as a stop does
+    expect([names('c.back(2)', src), names('c.backOver()', src), names('c.backOut()', src)]).toEqual([names('s', src), names('s', src), names('s', src)]);
+    expect(names('l', src).filter(n => /back/i.test(n))).toEqual(['back', 'backOver', 'backOut', 'canBack', 'canBackOut']);
     expect([jsTypeOf('c.screen()', src), jsTypeOf('c.memory()', src), jsTypeOf('c.ram', src), jsTypeOf('c.coverage()', src)]).toEqual(['texts', 'bytes', 'bytes', 'ranges']);
     // what ran and where the time went
     expect(names('d.trace(8)[0]', src)).toEqual(['n', 'pc', 'bytes', 'text', 'a', 'x', 'y', 'sp', 'p', 'interrupt']);

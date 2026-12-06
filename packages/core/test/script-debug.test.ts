@@ -300,6 +300,10 @@ describe('the debugger in a JavaScript script', () => {
     expect(debugRequestText(r.debug!)).toEqual(['the debugger: step, then step 3 instructions, then step over, then step out, then run the loop to its end, then run to $081c, then run to raster line 100, then A = $05, and 9 more']);
     // a run asks 64 things of it at most; the Assembler's runs to a line
     expect(run(['for (let i = 0; i < 65; i++) debug.live.step();'], { debug: reasm({ live }) }).error?.msg).toBe('RangeError: debug.live: a run asks 64 things of the app\'s debugger at most');
+    // steps back: the debugger's Back, Back over and Back out; in memory only none can be taken
+    const k = run(['const l = debug.live; print(l.canBack, l.canBackOut); l.back(); l.back(3); l.backOver(); l.backOut(); print(JSON.stringify(l.commands)); try { l.back(0); } catch (e) { print(e.message); }'], { debug: reasm({ live }) });
+    expect([k.error, k.prints]).toEqual([undefined, ['false false', '["step back","step back 3 instructions","step back over","step back out"]', 'debug.live.back: how many instructions, 1 to 100000000 (not 0)']]);
+    expect(k.debug).toEqual({ commands: [{ do: 'back', n: 1 }, { do: 'back', n: 3 }, { do: 'backOver' }, { do: 'backOut' }] });
     const a = run(['debug.live.runTo("main.asm", 6); debug.live.runTo(0x0812); print(debug.live.project);'], { debug: { breakpoints: [], machine: 'memory', live: { ...live, in: 'assembler' } } });
     expect([a.prints, a.debug]).toEqual([['assembler'], { commands: [{ do: 'runToLine', file: 'main.asm', line: 6 }, { do: 'runTo', at: 0x0812 }] }]);
   });
@@ -410,5 +414,65 @@ describe.skipIf(!roms)('the debugger in a JavaScript script: a whole C64 (VICE\'
     const live = debugLiveData(m, { in: 'reassembler', running: true, place: null, line: null, where: 'loop', name: () => null });
     const r = run(['const l = debug.live; print(l.on, l.running, l.machine, hex(l.pc), l.x, l.seconds > 0, JSON.stringify(l.raster), l.port, hex(l.io.vic[0x20], 2), l.io.cia1.mask, l.typed, l.screen()[5], l.trace(1)[0].text, l.rasterTime().routines.length, l.canFreeze, JSON.stringify(l.tape), l.next);'], { debug: reasm({ machine: 'c64', live }) });
     expect([r.error, r.prints]).toEqual([undefined, ['true true c64 $0812 2 true {"line":287,"cycle":5,"compare":311,"irq":false} 55 $0e 1 SYS2064 READY. bne loop 0 false null inc $0900']]);
+    // with the run's past kept a step back can be taken; in the routine the program called, one out of it too
+    const canBack = (x: typeof m) => run(['print(debug.live.canBack, debug.live.canBackOut);'], { debug: reasm({ machine: 'c64', live: debugLiveData(x, { in: 'reassembler', running: false, place: null, line: null, where: '', name: () => null }) }), roms }).prints;
+    expect(canBack(m)).toEqual(['false false']);
+    const b = reasmC64(p, { roms: roms! });
+    b.keepPast(true);
+    expect(canBack(b)).toEqual(['false false']);
+    b.runUntil(null, 4);
+    expect(canBack(b)).toEqual(['true false']);
+    b.runUntil(x => x.cpu.pc === 0x081e, 100);
+    expect([b.cpu.pc, canBack(b)]).toEqual([0x081e, ['true true']]);
+  });
+
+  it('steps back in a whole C64 of the script\'s own: back(n), over a routine that returned, out to the JSR that called one; a register set by hand, an ended run, and none with rewind off', () => {
+    const r = run([
+      'const d = debug.c64(null, { breakpoints: false });',
+      // where the program starts is as far back as it goes
+      'print(d.rewind, d.canBack, d.canBackOut, JSON.stringify(d.back()));',
+      'd.step(3); let s = d.back(); print(s.why, s.steps, hex(s.pc), d.x, d.peek(0x0900), d.instructions, d.canBack, JSON.stringify(d.stopped) === JSON.stringify(s));',
+      's = d.back(5); print(s.steps, hex(d.pc), d.x, d.peek(0x0900), d.canBack);',
+      // out of the routine: to its JSR; the main line was called before the past kept
+      'd.runTo("sub"); d.step(); print(hex(d.pc), d.canBackOut); s = d.backOut(); print(s.steps, hex(d.pc), d.canBackOut, d.backOut().steps);',
+      // over the JSR and back over all of it
+      'd.over(); print(hex(d.pc), d.a, d.peek(0x0901)); s = d.backOver(); print(s.steps, hex(d.pc), d.a, d.peek(0x0901));',
+      // a register set by hand is in the past: where it was set the machine has it, before that not, and the run made again runs with it
+      'd.step(2); d.a = 7; d.step(); print(hex(d.pc), d.a); d.back(); print(hex(d.pc), d.a); d.back(); print(hex(d.pc), d.a); d.step(2); print(hex(d.pc), d.a, d.peek(0x0901));',
+      // typed keys too: READY again, a key typed, on, and back to before it; a long way back at once
+      'd.runSeconds(1); const n0 = d.instructions; const row = () => d.screen().filter(x => x).pop(); d.type("A"); d.runFrames(3); print(row()); s = d.back(d.instructions - n0); print(s.steps > 1000, d.instructions === n0, d.peek(0xc6), row()); d.runFrames(3); print(row());',
+      's = d.back(100000000); print(d.instructions, hex(d.pc), d.x, d.canBack, s.steps > 20000);',
+      // no past kept: none can be taken, and back() says why
+      'const n = debug.c64(null, { breakpoints: false, rewind: false }); n.step(3); print(n.rewind, n.canBack, n.canBackOut); for (const g of [() => n.back(), () => n.backOver(), () => n.backOut(), () => d.back(0)]) try { g(); } catch (e) { print(e.message); }',
+      // a run that ended goes back to before its end
+      'const c = debug.c64(assembler.assemble("* = $c000\\nstart: lda #1\\n ldx #2\\n .byte $02\\n")); s = c.run(); print(s.why, c.ended, hex(c.pc), c.canBack); s = c.back(2); print(s.why, s.steps, c.ended, hex(c.pc), c.x, s.ended); print(c.run().why, c.ended, c.x);',
+    ], { debug: reasm({ machine: 'c64', program: prog }), roms });
+    expect(r.error).toBeUndefined();
+    expect(r.prints).toEqual([
+      'true false false {"why":"back","pc":2064,"line":null,"where":"$0810 start","raster":286,"cycle":55,"seconds":0,"steps":0}',
+      'back 1 $0815 3 1 2 true true',
+      '2 $0810 0 0 false',
+      '$081e true',
+      '2 $0818 false 0',
+      '$081b 65 65',
+      '4 $0818 0 0',
+      '$0821 7',
+      '$081e 7',
+      '$081c 0',
+      '$0821 7 7',
+      'A',
+      // (back where the key was typed: it is in the keyboard buffer, not on the screen yet)
+      'true true 1 READY.',
+      'A',
+      '0 $0810 0 false true',
+      'false false false',
+      'back: this session keeps no past: debug.c64(…, { rewind: false }) started it so (rewind says so first)',
+      'backOver: this session keeps no past: debug.c64(…, { rewind: false }) started it so (rewind says so first)',
+      'backOut: this session keeps no past: debug.c64(…, { rewind: false }) started it so (rewind says so first)',
+      'back: how many instructions, 1 or more (not 0)',
+      'ended jam $c004 true',
+      'back 2 null $c002 0 undefined',
+      'ended jam 2',
+    ]);
   });
 });

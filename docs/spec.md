@@ -3300,7 +3300,7 @@ $06, $08` i `.asm`-filen efter en körning.
     spots }`: rutiner från varje anrops mål, källans rader, de hetaste instruktionerna; `share` är andelen 0–1),
     `resetProfile()`, `coverage()` och `ran(adress)` (vad som kördes), `written()` (vad koden skrev) samt
     `save()`/`restore(tillstånd)` (sessionen som den står, att gå tillbaka till). `machine` är `"memory"`.
-  - **En session i hela C64:an** (`debug.c64(var, { at, disk, tape, tapeAt, breakpoints, limit })`,
+  - **En session i hela C64:an** (`debug.c64(var, { at, disk, tape, tapeAt, breakpoints, limit, rewind })`,
     `script-debug-c64.ts`): maskinen appens debuggers kör i (`AsmC64`: Sindris C64 med VICE:s ROM, VIC:en ritad
     cykel för cykel, diskdrive och bandspelare), skriptets egen. `var` är inget (programmet från sin start som Debug
     startar det: RUN eller SYS skrivet vid READY, en snapshot fortsatt, en cartridge från reset; `reasmDebugProgram`
@@ -3319,6 +3319,20 @@ $06, $08` i `.asm`-filen efter en körning.
     `run()` tar högst `SINDRI_RUN_CYCLES` (20 miljoner cykler) om inget annat sägs, och cyklerna räknas ihop med
     Sindris (`SINDRI_BUDGET`). Ingenting av programmet eller skriptets minne ändras; `screen.show(session)` visar
     dess skärm. Kräver VICE:s ROM (appen läser dem när källan nämner `debug` och `c64`).
+    **Steg bakåt** (2026-12-06, användarens önskan: steg bakåt i skriptens `debug`): sessionen sparar körningens
+    förflutna (`AsmC64.keepPast`, 10.7 Tillbaka i tiden) från där programmet startar, om inte `rewind: false`.
+    `back(n)` sätter hela C64:an som den var `n` instruktioner tidigare (`AsmC64.stepBack`), `backOver()` är ett
+    steg bakåt och över hela rutinen eller avbrottet när instruktionen det går tillbaka över är dess `RTS` eller
+    `RTI` (`overBack`), `backOut()` går till före anropet av rutinen PC står i (`outBack`). Var och en ger `{ why:
+    "back", steps, pc, … }` med antalet instruktioner det gick tillbaka, 0 när det inte går längre (`canBack`,
+    `canBackOut` säger det i förväg; `rewind` säger om det förflutna sparas). En körning som slutat (BRK, JAM) går
+    att stega tillbaka från. Körningen därifrån är samma en gång till, med tangenter och joystick som då, tills
+    något annat görs med maskinen. För att det förflutna ska ha allt skriptet gör går det genom `AsmC64`:s egna
+    metoder: registren sätts med `setReg`, `type()` skriver tangentbufferten med `poke`, `resetProfile()` är
+    maskinens. Det enda det inte vet om är bytes skrivna rakt in i `ram` (en jämförelse av 64 KB vid varje anrop
+    hade gjort en stegande loop flera gånger långsammare). Sessionens egna brytpunkter, bevakningar och deras
+    räknare sätts inte tillbaka, och cyklerna ett steg bakåt kör om för att komma dit räknas inte av budgeten.
+    Det förflutna kostar ingen mätbar tid (20 s av C64:ans tid: 2,79 s med, 2,73 s utan).
   - **Appens debugger som den står** (`debug.live`, `script-debug-live.ts`): renderaren bygger en ögonblicksbild
     (`debugLiveData`) av debuggern som är igång när skriptet startar, re-assemblerns (`App.scriptDebugData`) eller
     Assemblerns (`AssemblerView.debugLive` via `asmlink.debugLive`): `on`, `running`, `project`, `machine`,
@@ -3328,11 +3342,17 @@ $06, $08` i `.asm`-filen efter en körning.
     `findings()`, `coverage()`, `ran()`, `screen()`, `loads()`, `tape`, `typed`, `has`, `hits` (hur många
     gånger varje brytpunkt nåtts), `canFreeze`, `frozen`. Det skriptet säger åt den (`step(n)`, `over()`,
     `out()`, `loop()`, `continue()`, `pause()`, `stop()`, `runTo(adress)` eller `runTo(fil, rad)`,
-    `runToRaster(rad)`, `set(register, värde)`, `poke(adress, bytes)`, `freeze()`, `resetProfile()`) blir
+    `runToRaster(rad)`, `set(register, värde)`, `poke(adress, bytes)`, `freeze()`, `resetProfile()`, och stegen
+    bakåt `back(n)`, `backOver()`, `backOut()`: debuggerns *Back*, *Back over* och *Back out*, 10.7) blir
     `ScriptDebugRequest.commands` (högst `DEBUG_COMMANDS`, 64) och görs i fönstret när körningen slutat väl, i
     ordning, vart och ett när det förra har stannat (`lib/scriptdebug.ts` `runDebugCommands`: väntar högst 30 s på
     en körning som pågår, `pause()` stoppar en; det som inte gick att göra sägs i en toast och resten lämnas).
     Assemblerns Debug för nu spår och täckning (`m.trace`, `m.cover`) så att `trace()` och `coverage()` har dem.
+    `canBack` och `canBackOut` säger om ett steg bakåt, och ett ut ur rutinen, gick att ta när skriptet startade
+    (hela C64:an i re-assemblerns Debug med *Rewind* på). Stegen bakåt görs av `ReasmDebug.goBack(hur, steg)`,
+    som ger varför när det inte går (bara i minnet, det förflutna sparas inte, ingen rutin att gå ut ur, före det
+    sparade förflutna): knapparna säger det i en toast, ett skripts kommando i sin ("the debugger did not step
+    back: …") och resten av kommandona lämnas. Assemblerns debugger sparar inget förflutet och säger det.
   - **Appens brytpunkter och Debug även i re-assemblern:** `debug.project` säger vems debuggern är
     (`"assembler"`, `"reassembler"`, `null`). I re-assemblern är `debug.breakpoints` `{ address, when, every }`
     och `setBreakpoints([adress | { address, when, every }])`, `addBreakpoint(adress, { when, every })`,
@@ -3351,7 +3371,8 @@ $06, $08` i `.asm`-filen efter en körning.
   - Inte byggt: `debug.c64` låter inte KERNAL ladda programmets fil från band eller disk (den läggs i minnet som
     Debug gör); `save`/`restore` finns inte i C64-sessionen; re-assemblerns bevakningar (`addWatch`) är bytes som
     visas, inga stopp; `debug.live` är som debuggern stod när skriptet startade (kommandona görs efter körningen,
-    så skriptet ser inte deras resultat i samma körning); `freeze()` finns inte i ett Assembler-projekt.
+    så skriptet ser inte deras resultat i samma körning); `freeze()` finns inte i ett Assembler-projekt; en
+    minnessession (`debug.start`) har inga steg bakåt (den har `save`/`restore`), och Assemblerns debugger inga.
 - **Assemblern i ett JavaScript-skript** (`script-assembler.ts`, `assemblerApi`, 2026-11-29): ett skript får
   `assembler`, med vilket det läser och ändrar ett Assembler-projekts källor (10.7), kontrollerar programmet de ger
   med Mimirs egen assembler och assemblerar en egen källa. `assembler.open` säger om projektet är ett
@@ -5404,7 +5425,14 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     dit med `C64Past.backTo(n)`. `calledAt` är räknaren för den innersta rutinen PC står i, `canOutBack` säger om
     den ligger inom det sparade förflutna. *Back out* är grå i huvudlinjen (ingen rutin anropad) och när rutinen
     anropades före det sparade förflutna; tangenten säger då vilket. En rutin som inte anropats med `JSR` (ett hopp
-    via stacken) stegas in i vid sitt slut av *Back over*. Inte gjort: skriptens `debug` har inga steg bakåt.
+    via stacken) stegas in i vid sitt slut av *Back over*. Skriptens `debug` har stegen bakåt (10.3: `back`,
+    `backOver`, `backOut` i `debug.c64`-sessionen och i `debug.live`).
+    **Det som gjorts för hand där maskinen står** (2026-12-06): det som gjordes med maskinen mellan två
+    instruktioner (ett register eller en byte satt för hand, en tangent) görs om direkt efter instruktionen före
+    (`AsmC64.step` anropar `C64Past.due` efter varje instruktion i en tillbakasatt körning, `stepBack` och `goTo`
+    där de landar), inte först när nästa instruktion ska köras. Maskinen står då som den stod: ett steg bakåt till
+    instruktionen där A sattes för hand visar A med det satta värdet (förut det gamla, tills nästa steg). Ett
+    märke av debuggerns egna som redan gjorts om där läggs inte i loggen en gång till (`C64Past.note`).
   - **Hastigheten** (2026-12-03, användarens önskan: långsammare än en C64, C64:ans sanna hastighet och turbo): valet
     *CPU speed* i skärmens huvud (en hastighetsmätare och orden *CPU speed* före procenten, sedan 2026-12-05: förut
     stod bara *100%* där och man såg inte vad det gällde; orden står kvar i ett smalt huvud, där *CPU 100%* ensamt
@@ -5430,7 +5458,7 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
 - **Från ett skript** (10.3, `debug`): ett JavaScript-skript läser debuggern som den står (`debug.live`: register,
   rad, spår, profil, rastertid) och säger åt den att stega, köra till en rad eller en rasterrad och fortsätta, sätter
   brytpunkterna och startar Debug (`debug.open({ go, machine, to })`), och kör programmet i en egen hel C64
-  (`debug.c64`).
+  (`debug.c64`), med steg bakåt i båda (`back`, `backOver`, `backOut`).
 
 ### 10.8 Makro- och kodbiblioteken
 
@@ -6674,7 +6702,8 @@ som mättes i VICE), `sindri-cart.integration.test.ts` (registren och frysknappe
 bevakningarna och stoppet vid skriven kod, startar Debug (`debug.open({ go, machine, from, to })`), läser debuggern
 som den står (`debug.live`: register, plats, minne, spår, profil, fynd, rastertid, skärm, brytpunkternas träffar) och
 säger åt den att stega, köra en loop till slut, köra till en adress eller en rasterrad, sätta register och minne och
-trycka på frysknappen; `debug.c64` kör programmet i en egen hel C64 så som Debug startar det.
+trycka på frysknappen, och att stega bakåt i hela C64:an (`back`, `backOver`, `backOut`); `debug.c64` kör programmet
+i en egen hel C64 så som Debug startar det, med samma steg bakåt.
 
 Inte byggt: värme i listningen från profilen, och de cartridgetyper Sindris C64 inte har (de vägras med en förklaring
 och startas i VICE med Build & Run): bland frysarna Capture och Final Cartridge Plus, som har egna fönster av RAM och

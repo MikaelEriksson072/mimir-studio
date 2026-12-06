@@ -1681,6 +1681,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
           case 'over': overDbg(); return;
           case 'out': outDbg(); return;
           case 'loop': if (!asmLoopAt(a => m.peek(a), m.cpu.pc)) return `$${h4(m.cpu.pc)} is in no loop, so the debugger did not run one to its end`; loopDbg(); return;
+          case 'back': case 'backOver': case 'backOut': return `the Assembler's debugger keeps no past of the run, so it did not ${c.do === 'back' ? 'step back' : c.do === 'backOver' ? 'step back over' : 'step back out'}: the re-assembler's Debug in the whole C64 does`;
           case 'continue': contDbg(); return;
           case 'stop': stopDbg(); return;
           case 'runTo': if (m.cpu.pc !== c.at) go(x => x.cpu.pc === c.at); return;
