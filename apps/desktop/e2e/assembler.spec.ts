@@ -393,21 +393,22 @@ test('the Assembler in the whole C64: RUN typed at READY, stopped at the program
   await expect(editor.locator('.scr-call-line')).toHaveCount(0);
   await expect(editor.locator('.scr-pc-line')).toHaveCount(1);
   // stopped with Raster on: the line under the pointer is the one a click runs to, fast, and the beam is then on it
-  const pic = (await screen.getByRole('img').boundingBox())!, onLine = (l: number) => [pic.x + pic.width * 0.3, pic.y + (l - 16 + 0.5) * pic.width / 384] as const;
+  // (where the picture is now: the timeline under it gets a lane as the run goes on, and the picture fitted is then smaller)
+  const onLine = async (l: number) => { const pic = (await screen.getByRole('img').boundingBox())!; return [pic.x + pic.width * 0.3, pic.y + (l - 16 + 0.5) * pic.width / 384] as const; };
   const aim = screen.getByRole('group', { name: /^Click: run to raster line/ }), hx = (n: number) => (n & 0xff).toString(16).toUpperCase().padStart(2, '0');
   /** points at line l, takes the line the aim shows (a C64 line can be less than a pixel), clicks there; the line clicked */
   const clickLine = async (l: number) => {
-    await page.mouse.move(...onLine(l));
+    await page.mouse.move(...await onLine(l));
     await expect(aim).toBeVisible();
     const n = Number(/line (\d+)/.exec((await aim.getAttribute('aria-label'))!)![1]);
     expect(Math.abs(n - l)).toBeLessThanOrEqual(1);
     expect(await aim.getAttribute('aria-label')).toContain(`Click: run to raster line ${n} · $D012 $${hx(n)}, $D011 bit 7 ${n >> 8} · `);
-    await page.mouse.click(...onLine(l));
+    await page.mouse.click(...await onLine(l));
     return n;
   };
   // (the first instruction on the line: the beam in one of its first cycles, left of the picture before cycle 12)
   const beamOn = (n: number) => new RegExp(`^Raster beam\\. Line ${n}: \\$D012 \\$${hx(n)}, \\$D011 bit 7 ${n >> 8} · cycle \\d\\b`);
-  await page.mouse.move(...onLine(100));
+  await page.mouse.move(...await onLine(100));
   await expect(screen).toContainText('a click on a line of the picture runs on to that raster line');
   let hit = await clickLine(100);
   await expect(screen).toContainText(`Stopped on raster line ${hit}, cycle`);
@@ -423,7 +424,8 @@ test('the Assembler in the whole C64: RUN typed at READY, stopped at the program
   await expect(screen).toContainText('The bars at its left edge are the cycles the VIC takes of each line (red: a bad line, cyan: sprites)');
   let badLine = '';
   for (let dy = -2; dy <= 3 && !badLine; dy++) {
-    await page.mouse.move(onLine(99)[0], onLine(99)[1] + dy);
+    const at = await onLine(99);
+    await page.mouse.move(at[0], at[1] + dy);
     const label = (await aim.getAttribute('aria-label'))!, n = Number(/line (\d+)/.exec(label)![1]);
     if ((n - 51) % 8 === 0) badLine = label;
     else expect(label).toContain(' · the VIC took no cycles: the CPU had all 63');
@@ -688,6 +690,127 @@ test('Loop in the Assembler\'s debugger: the loop the PC is in run to its end (C
   await shot(page, '54-asm-loop');
   await page.getByRole('button', { name: 'Stop' }).click();
   await page.getByRole('combobox', { name: 'Runs in' }).selectOption('memory');
+});
+
+test('steps back in the Assembler\'s debugger: Back, Back over a routine that returned and Back out to its JSR in the whole C64, their keys in the code, a click in the timeline under the screen, and none with Rewind off or in memory only', async ({ workDir: work, app, page }) => {
+  const vice = 'C:\\C64\\VICE';
+  const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };
+  test.skip(!process.env.C64_ROMS && !found(), 'needs VICE\'s ROMs');
+  const dir = join(work, 'back');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'main.asm'), [
+    'BasicUpstart2(start)', 'start:', '        ldx #5', 'loop:   jsr count', '        dex', '        bne loop', '        ldy #3',
+    'wait:   lda $d012', '        cmp #$80', '        bne wait', '        rts', 'count:  inc $c000', '        rts', '',
+  ].join('\n'));
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  const dbgPanel = page.getByRole('complementary', { name: 'Debugger' });
+  const status = dbgPanel.getByRole('status'), regs = dbgPanel.getByRole('table', { name: 'Registers' });
+  const tools = page.getByRole('group', { name: 'Debugging' });
+  const back = tools.getByRole('button', { name: /^Back(?! o)/ }), backOver = tools.getByRole('button', { name: /^Back over/ }), backOut = tools.getByRole('button', { name: /^Back out/ });
+  const step = tools.getByRole('button', { name: /^Step/ });
+
+  await test.step('memory only has no steps back', async () => {
+    await page.getByRole('combobox', { name: 'Runs in' }).selectOption('memory');
+    await page.getByRole('button', { name: /^Debug/ }).click();
+    await expect(status).toContainText('main.asm line 3');
+    await expect(back).toHaveCount(0);
+    await page.locator('.scr-editor .view-lines').click();
+    await page.keyboard.press('Control+Shift+F8');
+    await expect(toast(page, /Going back needs the whole C64 \(Runs in: Whole C64\): this run is in memory only/)).toBeVisible();
+    await tools.getByRole('button', { name: 'Stop' }).click();
+  });
+
+  await test.step('the whole C64: Back to before the instruction it ran last, none further back than where the program started', async () => {
+    await page.getByRole('combobox', { name: 'Runs in' }).selectOption('c64');
+    await page.getByRole('button', { name: /^Debug/ }).click();
+    await expect(status).toContainText('main.asm line 3', { timeout: 30_000 });
+    await expect(back).toBeDisabled();
+    await expect(backOut).toBeDisabled();
+    await step.click();
+    await expect(status).toContainText('main.asm line 4');
+    await expect(regs.getByRole('row', { name: /^X/ })).toContainText('$05');
+    await back.click();
+    await expect(status).toContainText('main.asm line 3');
+    await expect(regs.getByRole('row', { name: /^X/ })).not.toContainText('$05');
+    await expect(back).toBeDisabled();
+    await step.click();
+    await expect(status).toContainText('main.asm line 4');
+    // (the debugger's buttons all in the toolbar: Stop not pushed out of it)
+    const bar = page.locator('.scr-main .toolbar').first();
+    expect(await bar.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  });
+
+  await test.step('Back out to the JSR that called the routine, Back over all of a routine that returned', async () => {
+    await step.click();
+    await expect(status).toContainText('main.asm line 12');
+    await backOut.click();
+    await expect(status).toContainText('main.asm line 4');
+    // (in the main line: BASIC called the program before the past kept)
+    await expect(backOut).toBeDisabled();
+    await tools.getByRole('button', { name: /^Over/ }).click();
+    await expect(status).toContainText('main.asm line 5');
+    await backOver.click();
+    await expect(status).toContainText('main.asm line 4');
+    await shot(page, '55-asm-back');
+  });
+
+  await test.step('the keys in the code: Ctrl+Shift+F8, Ctrl+Shift+F6 and Ctrl+Alt+F6', async () => {
+    await page.locator('.scr-editor .view-lines').click();
+    await page.keyboard.press('F6');
+    await expect(status).toContainText('main.asm line 5');
+    await page.keyboard.press('F8');
+    await expect(status).toContainText('main.asm line 6');
+    await expect(regs.getByRole('row', { name: /^X/ })).toContainText('$04');
+    await page.keyboard.press('Control+Shift+F8');
+    await expect(status).toContainText('main.asm line 5');
+    await expect(regs.getByRole('row', { name: /^X/ })).toContainText('$05');
+    await page.keyboard.press('Control+Shift+F6');
+    await expect(status).toContainText('main.asm line 4');
+    await page.keyboard.press('F8');
+    await expect(status).toContainText('main.asm line 12');
+    await page.keyboard.press('Control+Alt+F6');
+    await expect(status).toContainText('main.asm line 4');
+  });
+
+  const screen = page.getByRole('region', { name: 'C64 screen' });
+  const loads = screen.getByRole('group', { name: /^Disk and tape timeline/ });
+  const times = async () => {
+    const label = (await loads.getAttribute('aria-label'))!, set = /the C64 set back to (\d+\.\d+) s/.exec(label);
+    return { end: Number(/^Disk and tape timeline: (\d+\.\d+) s/.exec(label)![1]), back: set ? Number(set[1]) : null };
+  };
+
+  await test.step('the timeline under the screen: a click sets the whole C64 back to that time, and Back steps on from there', async () => {
+    // the program returns to BASIC: on at READY for a second and a half of the C64's time
+    await tools.getByRole('button', { name: /^Continue/ }).click();
+    await expect.poll(async () => (await times()).end, { timeout: 60_000 }).toBeGreaterThan(1.5);
+    await tools.getByRole('button', { name: 'Pause' }).click();
+    await expect(step).toBeEnabled();
+    const end = (await times()).end, box = (await loads.boundingBox())!;
+    const x = box.x + 42 + (0.5 / Math.max(end, 5)) * (box.width - 42), y = box.y + 13 + 8;
+    await page.mouse.move(x, y);
+    await expect(screen.getByRole('group', { name: /^At \d/ })).toContainText('Click: the C64 back to this time');
+    await page.mouse.click(x, y);
+    await expect(loads).toHaveAttribute('aria-label', /; the C64 set back to 0\.[45]\d s/);
+    expect((await times()).end).toBe(end);
+    await expect(back).toBeEnabled();
+    await back.click();
+    await expect(loads).toHaveAttribute('aria-label', /; the C64 set back to 0\.[45]\d s/);
+  });
+
+  await test.step('Rewind off: nothing is kept and Back says so', async () => {
+    const box = (await loads.boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + 13 + 8, { button: 'right' });
+    await page.getByRole('menuitemcheckbox', { name: 'Going back in time (Rewind)' }).click();
+    await expect(back).toBeDisabled();
+    await page.locator('.scr-editor .view-lines').click();
+    await page.keyboard.press('Control+Shift+F8');
+    await expect(toast(page, /Going back needs the run's past kept: Rewind in the C64 screen's head/)).toBeVisible();
+    await tools.getByRole('button', { name: 'Stop' }).click();
+    await page.getByRole('combobox', { name: 'Runs in' }).selectOption('memory');
+  });
 });
 
 test('a macro\'s own code in the Assembler\'s debugger: Step goes into it (its file at its line, the call\'s line marked), Over runs the rest, a breakpoint in its body stops in it', async ({ workDir: work, app, page }) => {

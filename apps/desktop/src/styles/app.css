@@ -2131,6 +2131,15 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 @container gd (max-width: 340px) { .gd-head .gd-title { display: none; } }
 /* (debugging: Continue, Step, Over, Out, Loop and Stop with their keys need the room; the keys are in their titles) */
 @container scrmain (max-width: 1400px) { .scr-main .scr-dbg-tools kbd { display: none; } }
+/* (the steps back in the whole C64, Back, Back over and Back out, are their icons: the row has no room for their words,
+   which stay their names and are in their tooltips with their keys) */
+.scr-main .scr-dbg-tools .btn.asm-back { width: 28px; padding: 0; justify-content: center; }
+.scr-main .scr-dbg-tools .btn.asm-back .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* (and with them in the row, Split, Cycles, Block… and C64 screen are their icons too where the row is not a wide one:
+   the three more buttons took the room their words had) */
+@container scrmain (max-width: 1400px) {
+  .scr-main .toolbar:has(.asm-back) > .btn .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
 @container scrmain (max-width: 980px) {
   .scr-main .toolbar kbd { display: none; }
   .scr-main .toolbar .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

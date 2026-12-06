@@ -1193,8 +1193,9 @@ not in the past (a `poke()` is). `debug.c64(where, { rewind: false })` keeps no 
 started: `debug.live.on` says whether it was debugging. What a script tells it (`step()`, `over()`, `out()`,
 `loop()`, `continue()`, `pause()`, `runTo()`, `runToRaster()`, `set()`, `poke()`, `stop()`) is done in the window
 when the run has ended well, in order, each when the one before it has stopped. `back(n)`, `backOver()` and
-`backOut()` are the debugger's Back, Back over and Back out: steps back in the whole C64 of the re-assembler's Debug,
-with its past kept (`canBack` and `canBackOut` say whether one could be taken when the script started).
+`backOut()` are the debugger's Back, Back over and Back out: steps back in the whole C64 of the re-assembler's Debug or
+of the Assembler's, with its past kept (`canBack` and `canBackOut` say whether one could be taken when the script
+started).
 
 ```js norun
 const l = debug.live;

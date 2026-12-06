@@ -231,7 +231,7 @@ describe('what the debugger\'s values have', () => {
     expect(names('c.runToRaster(100)', src)).toEqual(names('s', src));
     // a step back says where it landed as a stop does
     expect([names('c.back(2)', src), names('c.backOver()', src), names('c.backOut()', src)]).toEqual([names('s', src), names('s', src), names('s', src)]);
-    expect(names('l', src).filter(n => /back/i.test(n))).toEqual(['back', 'backOver', 'backOut', 'canBack', 'canBackOut']);
+    expect(names('l', src)?.filter(n => /back/i.test(n))).toEqual(['back', 'backOver', 'backOut', 'canBack', 'canBackOut']);
     expect([jsTypeOf('c.screen()', src), jsTypeOf('c.memory()', src), jsTypeOf('c.ram', src), jsTypeOf('c.coverage()', src)]).toEqual(['texts', 'bytes', 'bytes', 'ranges']);
     // what ran and where the time went
     expect(names('d.trace(8)[0]', src)).toEqual(['n', 'pc', 'bytes', 'text', 'a', 'x', 'y', 'sp', 'p', 'interrupt']);

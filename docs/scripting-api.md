@@ -1293,7 +1293,7 @@ From `debug.live`.
 | <a id="api-t-dbgLive-over"></a>`over()` | steps over a call |  |
 | <a id="api-t-dbgLive-out"></a>`out()` | runs out of the routine |  |
 | <a id="api-t-dbgLive-loop"></a>`loop()` | runs the loop it is in to its end |  |
-| <a id="api-t-dbgLive-back"></a>`back(n)` | the re-assembler's Debug in the whole C64 steps one instruction back (or n): Back |  |
+| <a id="api-t-dbgLive-back"></a>`back(n)` | Debug in the whole C64 (the re-assembler's or the Assembler's) steps one instruction back (or n): Back |  |
 | <a id="api-t-dbgLive-backOver"></a>`backOver()` | a step back, and over the routine whose RTS it goes back over: Back over |  |
 | <a id="api-t-dbgLive-backOut"></a>`backOut()` | back to before the call of the routine the PC is in: Back out |  |
 | <a id="api-t-dbgLive-canBack"></a>`canBack` | true: a step back can be taken (the whole C64, with its past kept) |  |

@@ -22,7 +22,7 @@
  *   hits                         how many times each breakpoint was reached: { address, hits }
  *   canFreeze, frozen            a cartridge's freeze button
  *   canBack, canBackOut          a step back can be taken, and one out of the routine the PC is in (the whole C64 of
- *                                the re-assembler's Debug, with its past kept: spec 10.7)
+ *                                the re-assembler's Debug or the Assembler's, with its past kept: spec 10.7)
  *
  * What it is asked to do is done when the run has ended well, in order (after debug.open(), when that is asked too):
  *   step(n), over(), out(), loop(), continue(), pause(), stop()

@@ -3349,10 +3349,11 @@ $06, $08` i `.asm`-filen efter en körning.
     en körning som pågår, `pause()` stoppar en; det som inte gick att göra sägs i en toast och resten lämnas).
     Assemblerns Debug för nu spår och täckning (`m.trace`, `m.cover`) så att `trace()` och `coverage()` har dem.
     `canBack` och `canBackOut` säger om ett steg bakåt, och ett ut ur rutinen, gick att ta när skriptet startade
-    (hela C64:an i re-assemblerns Debug med *Rewind* på). Stegen bakåt görs av `ReasmDebug.goBack(hur, steg)`,
+    (hela C64:an i re-assemblerns eller Assemblerns Debug med *Rewind* på). Stegen bakåt görs av
+    `ReasmDebug.goBack(hur, steg)`, och i Assemblern av `AssemblerView`s `goBack` med samma svar,
     som ger varför när det inte går (bara i minnet, det förflutna sparas inte, ingen rutin att gå ut ur, före det
     sparade förflutna): knapparna säger det i en toast, ett skripts kommando i sin ("the debugger did not step
-    back: …") och resten av kommandona lämnas. Assemblerns debugger sparar inget förflutet och säger det.
+    back: …") och resten av kommandona lämnas.
   - **Appens brytpunkter och Debug även i re-assemblern:** `debug.project` säger vems debuggern är
     (`"assembler"`, `"reassembler"`, `null`). I re-assemblern är `debug.breakpoints` `{ address, when, every }`
     och `setBreakpoints([adress | { address, when, every }])`, `addBreakpoint(adress, { when, every })`,
@@ -3372,7 +3373,7 @@ $06, $08` i `.asm`-filen efter en körning.
     Debug gör); `save`/`restore` finns inte i C64-sessionen; re-assemblerns bevakningar (`addWatch`) är bytes som
     visas, inga stopp; `debug.live` är som debuggern stod när skriptet startade (kommandona görs efter körningen,
     så skriptet ser inte deras resultat i samma körning); `freeze()` finns inte i ett Assembler-projekt; en
-    minnessession (`debug.start`) har inga steg bakåt (den har `save`/`restore`), och Assemblerns debugger inga.
+    minnessession (`debug.start`) har inga steg bakåt (den har `save`/`restore`).
 - **Assemblern i ett JavaScript-skript** (`script-assembler.ts`, `assemblerApi`, 2026-11-29): ett skript får
   `assembler`, med vilket det läser och ändrar ett Assembler-projekts källor (10.7), kontrollerar programmet de ger
   med Mimirs egen assembler och assemblerar en egen källa. `assembler.open` säger om projektet är ett
@@ -4895,8 +4896,14 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
       räknas som att lämna den. En brytpunkt stoppar körningen; en loop utan väg ut går tills Pause.
     - **Prövat:** core `test/asm-loop.test.ts` och e2e *Loop in the Assembler's debugger*: loopen med en JSR körs
       färdigt till raden efter, och i hela C64:an en väntan på rasterrad $80 till sin RTS.
+  - ***Back***, ***Back over*** och ***Back out*** (2026-12-06; `Ctrl+Shift+F8`, `Ctrl+Shift+F6`, `Ctrl+Alt+F6`;
+    efter Out, i hela C64:an med *Rewind* på) går bakåt i körningen: en instruktion, över en hel rutin som
+    returnerat, och ut till `JSR`-instruktionen som anropade rutinen PC står i. Ett klick i tidslinjen under
+    C64-skärmen sätter hela C64:an tillbaka till den tiden. Det är re-assemblerns debuggers (se *Tillbaka i tiden*
+    nedan, *I Assemblerns debugger*).
   - **Verktygsraden** under felsökning döljer tangenterna på knapparna när den är smalare än 1400 px, så att Stop
-    får plats; tangenterna står i knapparnas tips.
+    får plats; tangenterna står i knapparnas tips. Bakåtknapparna är ikoner, och med dem i raden är *Split*,
+    *Cycles*, *Block…* och *C64 screen* det också under samma bredd.
 - **Runs in: Whole C64** (`asm-c64.ts`, `AsmC64`, 2026-11-24): valet bredvid Debug (*Whole C64* / *Memory only*, sparas per
   mapp i `kr.asmMachine`). Hela C64:an är standard sedan 2026-12-03, som i re-assemblern; bara *Memory only* sparas
   (`asmMachineOf`: en mapp utan val, eller med `'c64'` sparat förut, kör i hela C64:an). Saknas VICE:s ROM kör Debug i
@@ -5268,8 +5275,9 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     Rutorna syns också i den stora skärmen och i den sparade bilden efter Stop.
   - **Tidslinjen för laddningar** (2026-12-04, användarens önskan: under C64-fönstret en tidslinje för diskens och
     bandets laddningar): under hela C64:ans bild ritar `LoadTimeline.tsx` vad diskettstationen och datasetten gjort
-    sedan körningen började, på en tidsaxel i C64:ans sekunder, när körningen har en station eller ett band (i dag
-    re-assemblerns debugger; Assemblerns hela C64 har ingen). Huvudets brytare *Loads* (på från början, sparad som
+    sedan körningen började, på en tidsaxel i C64:ans sekunder, när körningen har en station eller ett band
+    (re-assemblerns debugger; Assemblerns hela C64 har ingen, och där visas tidsaxeln för att kunna sätta C64:an
+    tillbaka i tiden, se *Tillbaka i tiden*). Huvudets brytare *Loads* (på från början, sparad som
     `loads` med skärmens inställningar) visar och döljer den. Banor efter vad som finns: *KERNAL*, anropen till LOAD
     och VERIFY (`$FFD5`), SAVE (`$FFD8`) och OPEN (`$FFC0`, till sin CLOSE) från anrop till retur med filens namn
     (ett misslyckat eller ett som aldrig återvände blekt); *Disk 8*, motorn (blå botten), lampan (röd kant, den blinkar
@@ -5399,8 +5407,8 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     högerklicksmeny, och en brytare *Rewind* bredvid *Loads* i skärmens huvud när det är bredare än 430 punkter
     (i den smala sidopanelen fick den inte plats på huvudets två rader); sparat som `back` med skärmens
     inställningar, på från början. Av: inget sparas och ett klick gör inget; på igen: från där körningen står.
-    Det förflutna sparas bara med *Loads* på. Inte gjort: bara re-assemblerns debugger (Assemblerns har ingen
-    tidslinje); det debuggern håller utanför maskinen (brytpunkter, projektets ändringar) sätts inte tillbaka.
+    Det förflutna sparas bara med *Loads* på. Inte gjort: det debuggern håller utanför maskinen (brytpunkter,
+    projektets ändringar) sätts inte tillbaka.
     **Steg bakåt** (2026-12-06, användarens önskan: ett steg bakåt en instruktion i taget): knappen *Back* bredvid
     *Step* i debuggerns rad (`Ctrl+Shift+F8`, också i koden och i kommandopaletten; `Shift+F8` är bevakningens)
     sätter hela C64:an som den var före instruktionen den körde sist, med avbrottet som togs efter den ogjort, och
@@ -5433,6 +5441,25 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     där de landar), inte först när nästa instruktion ska köras. Maskinen står då som den stod: ett steg bakåt till
     instruktionen där A sattes för hand visar A med det satta värdet (förut det gamla, tills nästa steg). Ett
     märke av debuggerns egna som redan gjorts om där läggs inte i loggen en gång till (`C64Past.note`).
+    **I Assemblerns debugger** (2026-12-06, användarens önskan: steg bakåt i Assemblerns debugger): Assemblerns
+    Debug i hela C64:an har allt detta. Körningens förflutna sparas från programmets första instruktion, där Debug
+    stannar först (`AsmC64.keepPast`, med *Rewind* och *Loads* på), verktygsraden har *Back*, *Back over* och *Back out* efter
+    *Out* (`Ctrl+Shift+F8`, `Ctrl+Shift+F6`, `Ctrl+Alt+F6`, också i koden), och tidslinjen står under
+    C64-skärmen: Assemblerns C64 har ingen station och inget band, så den är där tidsaxeln, och ett klick i den
+    sätter C64:an tillbaka till den tiden. Högerklicksmenyn har *Set the C64 back to X s* och *Going back in time
+    (Rewind)*, skärmens huvud brytarna *Loads* och *Rewind*. Efter ett steg bakåt visar editorn, registren,
+    stacken och skärmen maskinen där den står, som efter ett *Step*. `AssemblerView` har `goBack(hur, steg)` som
+    re-assemblerns: det ger varför när det inte går (bara i minnet, det förflutna sparas inte, ingen rutin att gå
+    ut ur, före det sparade förflutna); knapparna och tangenterna säger det i en toast, och `debug.live`s
+    `back(n)`, `backOver()` och `backOut()` (10.3) i sin. De tre knapparna är sina ikoner (orden är deras namn och
+    står i tipsen med tangenterna), och med dem i raden är *Split*, *Cycles*, *Block…* och *C64 screen* också
+    sina ikoner när raden är smalare än 1400 px: med orden kvar trycktes *Stop* ut ur raden. *Memory only* har
+    inga steg bakåt: knapparna visas inte och tangenten säger varför. Inte gjort: brytpunkterna och källornas
+    ändringar sätts inte tillbaka (koden kan ändå inte ändras medan det debuggas). Prövat: e2e *steps back in the
+    Assembler's debugger: …* (inget *Back* i minnet och tangenten säger det; i hela C64:an *Back* grå vid
+    programmets början, *Step*, *Back* och *Step* igen, raden får plats; *Back out* från rutinen till dess `JSR`,
+    *Over* och *Back over* över rutinen som returnerat; tangenterna i koden med X satt tillbaka; ett klick i
+    tidslinjen vid 0,5 s och *Back* därifrån; *Rewind* av i menyn gör *Back* grå och tangenten säger varför).
   - **Hastigheten** (2026-12-03, användarens önskan: långsammare än en C64, C64:ans sanna hastighet och turbo): valet
     *CPU speed* i skärmens huvud (en hastighetsmätare och orden *CPU speed* före procenten, sedan 2026-12-05: förut
     stod bara *100%* där och man såg inte vad det gällde; orden står kvar i ett smalt huvud, där *CPU 100%* ensamt
