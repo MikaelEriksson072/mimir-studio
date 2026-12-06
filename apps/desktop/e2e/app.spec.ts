@@ -8296,6 +8296,57 @@ test('a mounted Sparkle disk: its bundles in the Sparkle script tab, their files
   });
 });
 
+test('a Sparkle disk of the newest kind (as Colors keeps its blocks): its bundles listed, a file opened, the files saved', async ({ workDir, app, page }) => {
+  // fixtures/d64/sparkle-sent-demo.d64 (packages/core/test/sparkle-disk.test.ts): the same three bundles, each block in
+  // the order the drive sends it, the directory backwards, the first of the loader's sides (0) with a next one
+  await waitForListing(page);
+  await openSection(page, 'Files');
+  await stubDialogs(app, { open: [join(repoDir, 'fixtures/d64/sparkle-sent-demo.d64')] });
+  await fromFileMenu(page, 'Mount disk images (D64, G64)…');
+  await expect(toast(page, 'Mounted sparkle-sent-demo.d64: "SPARKLE DEMO", 1 file, a Sparkle disk with 3 bundles of files (side 0)')).toBeVisible();
+  await openSection(page, 'Disk');
+  await expect(page.locator('.disk-spindle')).toContainText('Sparkle disk: 3 bundles of files the loader reads, not in the directory');
+  const bundles = page.getByRole('table', { name: 'Sparkle bundles' });
+
+  await test.step('the tab lists a row per file, and says the calls of the newest resident part and the next side', async () => {
+    await page.locator('.disk-spindle').getByRole('button', { name: 'Sparkle script' }).click();
+    await expect(page.getByRole('tab', { name: /Sparkle script/ })).toHaveAttribute('aria-selected', 'true');
+    const head = page.locator('.spindle-head').first();
+    await expect(head).toContainText('Bundles of sparkle-sent-demo.d64 (Sparkle, side 0): 3 bundles, 4 files');
+    await expect(head).toContainText("a part loads the next bundle with jsr $021c, or one by its number with lda #number / jsr $019c (the drive's directory in 18/17 has every bundle)");
+    await expect(head).toContainText('interleave 4, 3, 3, 3; then side 1');
+    await expect(bundles.locator('tbody tr td:nth-child(1)')).toHaveText(['$00', '$01', '', '$02']);
+    await expect(bundles.locator('tbody tr td:nth-child(2)')).toHaveText(['$0801–$37ff', '$3000–$34af', '$d000–$d1f3', '$0400–$0427']);
+    await expect(bundles.locator('tbody tr td:nth-child(4)')).toHaveText(['bundle00_0801.prg', 'bundle01_3000.prg', 'bundle01_d000.prg', 'bundle02_0400.prg']);
+    await expect(bundles.locator('tbody tr td:nth-child(5)')).toHaveText([/^from 1\/0, \d+ blocks · the boot program goes to \$0810 after it$/, /^from 1\/\d+, \d+ blocks?$/, 'under the I/O area', /^from 1\/\d+, in the block before it$/]);
+  });
+
+  await test.step('a row opens its file: the raster demo as it was before it was packed', async () => {
+    await bundles.getByRole('row', { name: /bundle00_0801/ }).click();
+    await expect(toast(page, 'Loaded bundle00_0801.prg at $0801')).toBeVisible();
+    await expect(listing(page).locator('.row', { hasText: 'BasicUpstart2(start)' }).first()).toBeVisible();
+    await expect(inProject(bundles, 4)).toHaveText(['bundle00_0801.prg']);
+  });
+
+  await test.step('Save files… saves every file as a PRG with the script, which says how the sides are counted', async () => {
+    const out = join(workDir, 'sparkle-sent-files');
+    mkdirSync(out, { recursive: true });
+    await stubDialogs(app, { open: [out] });
+    await page.getByRole('button', { name: 'Save files…' }).click();
+    await expect(toast(page, /^Saved 4 files of sparkle-sent-demo\.d64's bundles to .*, and sparkle-sent-demo\.sls, the loader script that loads them$/)).toBeVisible();
+    expect(readdirSync(out).sort()).toEqual(['bundle00_0801.prg', 'bundle01_3000.prg', 'bundle01_d000.prg', 'bundle02_0400.prg', 'sparkle-sent-demo.sls']);
+    expect(readFileSync(join(out, 'bundle00_0801.prg'))).toEqual(readFileSync(join(repoDir, 'fixtures/prg/raster-demo.prg')));
+    const script = readFileSync(join(out, 'sparkle-sent-demo.sls'), 'utf8').split('\r\n');
+    expect(script).toContain('# This is side 0; the loader goes on with side 1 (the loader counts the sides from 0).');
+    expect(script).toContain('File:\t"bundle01_d000.prg*"');
+  });
+
+  await test.step('ejecting the disk takes the tab away', async () => {
+    await page.getByRole('button', { name: 'Eject disk' }).click();
+    await expect(page.getByRole('tab', { name: /Sparkle script/ })).toHaveCount(0);
+  });
+});
+
 test("a mounted disk for Krill's loader: its files in the Krill script tab, unpacked, cc1541's command line copied and saved", async ({ workDir, app, page }) => {
   // fixtures/d64/krill-demo.d64 (packages/core/test/krill-disk.test.ts): a BASIC boot program, the raster demo packed
   // with the loader's ZX0 (with an end), a file packed in place under a dirart name, and a line of the dirart

@@ -344,10 +344,12 @@ export function BitfirePanel({ disk, open, onCopy, onOpenFile, onExportFiles, on
 export function SparklePanel({ disk, open, onCopy, onOpenChunk, onExportFiles, onSaveFiles }: { disk: MountedDisk; open: InProject; onCopy: (text: string, what: string) => void; onOpenChunk: (b: SparkleBundle, c: SparkleChunk, add: boolean) => void; onExportFiles: () => void; onSaveFiles: () => void }) {
   const d = disk.sparkle!;
   const chunks = d.bundles.reduce((n, b) => n + b.chunks.length, 0);
-  const send = d.api?.send;
-  const how = d.api
-    ? `a part loads the next bundle with jsr $${h4(d.api.next)}${send == null ? '' : d.indexed ? `, or picks one by its number first (lda #number / jsr $${h4(send)}; the drive's directory in 18/17 has every bundle)` : `; lda #number / jsr $${h4(send)} first picks one from the drive's directory in 18/17`}`
-    : 'the loader loads them in this order';
+  const send = d.api?.send, both = d.api?.load;
+  // (the newest resident part has a call that sends the number and loads the bundle too)
+  const byNumber = send == null ? ''
+    : both != null ? (d.indexed ? `, or one by its number with lda #number / jsr $${h4(both)} (the drive's directory in 18/17 has every bundle)` : `; lda #number / jsr $${h4(both)} loads one from the drive's directory in 18/17`)
+      : d.indexed ? `, or picks one by its number first (lda #number / jsr $${h4(send)}; the drive's directory in 18/17 has every bundle)` : `; lda #number / jsr $${h4(send)} first picks one from the drive's directory in 18/17`;
+  const how = d.api ? `a part loads the next bundle with jsr $${h4(d.api.next)}${byNumber}` : 'the loader loads them in this order';
   const notes = (b: SparkleBundle, c: SparkleChunk, k: number) => [
     k === 0 && `from ${b.track}/${b.sector}, ${b.blocks ? `${b.blocks} block${b.blocks === 1 ? '' : 's'}` : 'in the block before it'}`,
     k === 0 && b.n === 0 && d.start != null && `the boot program goes to $${h4(d.start)} after it`,

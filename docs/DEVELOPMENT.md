@@ -760,8 +760,17 @@ the reference as a patch in `test/helpers/reference.ts`):
     The Machine loading 83 bundles by number) and against each disk's own unpacker run on Sindri's 6502 with the blocks
     in the reader's order (every bundle of 240 disks). Of 142 different disks with Sparkle's M-E in CSDB's
     Year-top20, 133 are read to the end of the side (1 794 bundles, 4 459 files, 4 ms a disk); not read are Lethargy's
-    modified Median and Padawans Awakening and Sparkle 3's newest (Wavemode, Aloft). None is taken for another
-    loader's disk.
+    modified Median and Padawans Awakening. None is taken for another loader's disk. The newest disks (2026-12-06,
+    read from Lethargy's Colors; `SparkleStored` `sent`) keep the same `84` blocks another way, which the reader tries
+    after the old one: a sector holds its block in the order the drive sends it (byte 0, then 255 down to 1), the
+    side's first block says in its byte 255 where its first bundle starts, the drive's zero page is 18/15 (18/14 in
+    Wavemode and Aloft), the directory is backwards as the blocks, the BAM has twice the side's number (from 0) at
+    `$ff` and twice the next one's at `$fb`, and Aloft's walk goes one more sector back on every track
+    (`sparkleBlockOrder`'s `back`). `api.load` is the newest resident part's call that sends a bundle's number and
+    loads it (`$019c`). Checked against the loader in Sindri at each bundle's end: Colors (68 bundles, 703 670 bytes),
+    Wavemode (29), Aloft (69 of its first two sides' 71); and against the reader as it was over 1 879 different disks:
+    the 134 read before give the same bundles, 13 are new (Colors, Wavemode, Aloft, Abstracto, Green Demo, Krakrz
+    Kräktro 2).
 35. T64 tape archives (spec 13.5j) are new. `readT64` (`packages/core/src/c64/t64.ts`; `readTape` takes a T64 by its
     header, so every place a TAP goes takes one) reads the directory as VICE does: every entry of type 1 is a file,
     whatever the header says is used, in the directory's order; a file is as long as its end says only when its bytes
