@@ -6408,6 +6408,7 @@ och kör fram till instruktionen.
 | *Out* | `Shift+F6` | tills rutinen den är i returnerar |
 | *Loop* | `Ctrl+F6` | loopen den är i körs klart (`asmLoopAt`, som i Assemblern) |
 | *To cursor* | `Alt+F8` | kör fram till instruktionen markören står på, utan brytpunkt |
+| *Step* i stationens kolumn | `Ctrl+Alt+F8` | ett steg i stationen ensam: en instruktion i 1541:ans CPU, C64:an följer med i tid (bara hela C64:an; nedan, Ett steg i stationen ensam) |
 | *Stop* | `Ctrl+Shift+F5` | slutar debugga |
 
 `Ctrl+F5` startar från programmets start. Tangenterna gäller i listningen, Memory och Graphics när ingen dialog är
@@ -6587,8 +6588,7 @@ ReasmDrive.tsx; på fliken Listing, dit knappen går när den slås på från en
 - **I ROM** visar C64:ans sida, när följandet är på och körningen står i KERNAL eller BASIC, ROM:et runt PC som kod
   (slag `rom`: *The C64's code at $… in the KERNAL*), med listningen under som förut markerar anropet.
 
-Inte gjort: stegning av stationen ensam (ett steg är alltid C64:ans, stationen följer med i tid), stationen i
-skriptens `debug` (10.3), kolumnen på källfliken, och stationens kod i profilen.
+Inte gjort: stationen i skriptens `debug` (10.3), kolumnen på källfliken, och stationens kod i profilen.
 Prövat: core drive-live.test.ts (stationen i DOS:ens tomgångsslinga vid starten, ifatt vid varje instruktion med
 egen kod på `$0500` och laddningen ändå rätt, `ran.times` satt tillbaka av ett steg bakåt), och e2e *the C64's and
 the drive's code followed side by side: …* (kolumnen, registren och bussen bredvid listningen, raden får plats,
@@ -6633,8 +6633,8 @@ instruktion.
   debuggern hämtar ifatt stationen vid ett av C64:ans stopp och den då kommer till en egen brytpunkt står den kvar
   där, och det sägs.
 
-Inte gjort: villkor på stationens brytpunkter, stopp på åtkomst i stationens minne, och stationens brytpunkter i
-skriptens `debug` (10.3). Prövat: core drive-stops.test.ts (projektfilen; ett stopp i DOS:ens tomgångsslinga och på
+Inte gjort: villkor på stationens brytpunkter, stopp på åtkomst i stationens minne, *Over* och *Out* i stationens
+kod, och stationens brytpunkter och steg i skriptens `debug` (10.3). Prövat: core drive-stops.test.ts (projektfilen; ett stopp i DOS:ens tomgångsslinga och på
 laddarens första instruktion, som inte körts när stationen står där, och ett steg släpper den; 400 pass i rad av
 vart och ett av tre stopp i laddarens bitslinga med det förflutna sparat, inget pass missat, filen rätt och
 laddaren klar på samma cykel som utan stopp; utan förflutet några pass sagda i efterhand och körningen ändå
@@ -6643,6 +6643,40 @@ densamma; ett steg bakåt över passerade stopp och framåt igen till samma cyke
 stannar med stationen före `sei`, som inte körts; ett steg släpper den; pricken på `$0536` och brickan för `$0500`
 borttagen, fyra *Continue* i rad stannar där med instruktionen körd en gång till var gång; dubbelklick på `$053e`
 kör dit utan brytpunkt; utan brytpunkter går laddningen klart).
+
+**Ett steg i stationen ensam** (2026-12-06, användarens önskan: stegning av stationen ensam). *Step* i huvudet på
+stationens kolumn (`Ctrl+Alt+F8`, också i paletten, `debug-drive-step`, som öppnar kolumnen om den är stängd) kör en
+instruktion i 1541:ans CPU, eller avbrottet den tar i stället, och stationen står sedan före nästa. C64:an följer
+med i tid: den kör bara så långt som stationens instruktion behöver, alltså ingen egen instruktion alls när
+stationen står efter den eller har cykler kvar före C64:ans åtkomst av bussen, annars de få tills stationens
+instruktion är i tur. Raden som kördes lyser, registren markerar det som ändrats, och C64:ans sida visar var den
+står, som efter ett vanligt steg. C64:ans *Step* (`F8`) är som förut C64:ans, med stationen följande i tid; de två
+kan växlas fritt.
+- **Hur** (`AsmC64.driveStep`, `ReasmDebugger.driveStep`; Sindris `Drive.stepIn`). Steget begärs
+  (`stepIn = 1`) och körningen går vidare som mot ett stopp i stationens kod (`runUntil(null)`): `Drive.runUntil`
+  räknar ner efter varje instruktion och håller stationen när räknaren når noll (`stopHit`, `stopStep`), och
+  `driveHit` har då `step: true`. Slutar steget mitt i en C64-instruktion som rör seriebussen gäller detsamma som
+  för en brytpunkt: C64:an sätts tillbaka till före sin instruktion och stationen körs ensam fram till stegets slut
+  (`missedStep`, `holdAt`), utom när inget mer hann köras efter steget i den åtkomsten, då den hålls direkt där
+  den står. Utan sparat förflutet kan stationen då ha kört mer än en instruktion, och det sägs (*The drive ran 3
+  cycles more than the one instruction …*).
+- **Med brytpunkter.** Ett steg från en brytpunkt stationen står på kör den instruktionen; slutar steget på en
+  brytpunkt är det stegets slut (ingen ny stoppruta), och *Continue* därifrån stannar inte där en gång till. Ett
+  steg som begärts men inte tagits följer inte med genom ett steg bakåt.
+- **Ett håll överlever stationens snabba slinga.** `Drive.runUntil` tar sin snabba väg (utan stopp och steg) bara
+  när stationen inte hålls: förut släppte den ett håll där, vilket ett steg som just tagit slut annars föll på (ett
+  steg försvann utan att stationen stannade). Debuggern släpper hållet själv när inga stopp finns kvar (`step`).
+- `runUntil` och `runFor` frågar inte `stop` om en instruktion som inte kördes (C64:ans instruktionsräknare står
+  still eller har gått bakåt), och säger *stopped* när ett håll kommer i slutet av steget det uppstod i
+  (stationen hämtad ifatt vid en rasterrads slut).
+
+Prövat: core drive-stops.test.ts (600 steg i rad i laddarens kod med det förflutna sparat: precis en instruktion
+per steg, C64:an ibland stilla och ibland med, alla ställen i bitslingan besökta, filen rätt och laddaren klar på
+samma cykel som utan steg; ett steg från en brytpunkt till nästa, *Continue* därifrån, och ett begärt steg som
+inte tas efter ett steg bakåt; utan förflutet stegen sagda i efterhand där mer hann köras, körningen densamma, och
+inget steg utan station), och i e2e-testet *breakpoints in the drive's code: …* ett steg *a step of the drive's
+alone* (från `$053e` till `dex` och `bne` med knappen och tangenten, den körda raden den enda som lyser; 40 steg
+runt slingan med ny PC var gång, C64:an flyttar sig bredvid, ingen brytpunkt satt, raden får plats).
 
 **Var körningen står, i raden.** Efter knapparna har raden en ruta som alltid säger vilket av de fyra det är, med
 ett ord i sin färg, PC och vad som finns där (`WhereChip`, grupp *Where the run is*): `LISTING $082a skip_0827+3`,

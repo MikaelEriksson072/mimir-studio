@@ -58,13 +58,13 @@ describe.skipIf(!roms?.drive)('stops in the drive\'s code, in the whole C64', ()
     m.setDriveStops([0xebe7]);
     const n0 = m.instructions;
     expect(m.runUntil(null, 1_000_000)).toBe('stopped');
-    expect(m.driveHit).toEqual({ pc: 0xebe7, late: 0 });
+    expect(m.driveHit).toEqual({ pc: 0xebe7, late: 0, step: false });
     expect(d.cpu.pc).toBe(0xebe7);
     expect(m.instructions - n0).toBeLessThan(20_000);
     // the loader's own code: not run yet as the drive stands at its first instruction
     m.setDriveStops([DSTART]);
     expect(m.runUntil(null, 200_000_000)).toBe('stopped');
-    expect(m.driveHit).toEqual({ pc: DSTART, late: 0 });
+    expect(m.driveHit).toEqual({ pc: DSTART, late: 0, step: false });
     expect(d.cpu.pc).toBe(DSTART);
     expect(d.ran!.times[DSTART]).toBe(0);
     // caught up with the C64 as a debugger does at a stop, it stays there
@@ -96,7 +96,7 @@ describe.skipIf(!roms?.drive)('stops in the drive\'s code, in the whole C64', ()
       // none was passed, also where the C64 was in the middle of a read or a write of the bus
       for (let hit = 0; hit < 400; hit++) {
         expect(m.runUntil(null, 200_000_000)).toBe('stopped');
-        expect(m.driveHit).toEqual({ pc: stop, late: 0 });
+        expect(m.driveHit).toEqual({ pc: stop, late: 0, step: false });
         expect(d.cpu.pc).toBe(stop);
         expect(d.ran!.times[stop]).toBe(hit);
         // (caught up with the C64 as a debugger does at a stop, it stays there)
@@ -141,7 +141,7 @@ describe.skipIf(!roms?.drive)('stops in the drive\'s code, in the whole C64', ()
     m.setDriveStops([SEEN]);
     for (let hit = 0; hit < 20; hit++) expect(m.runUntil(null, 200_000_000)).toBe('stopped');
     const c64 = m.m.cycles, drive = d.cycles, n = m.instructions, times = d.ran!.times[SEEN];
-    expect(m.driveHit).toEqual({ pc: SEEN, late: 0 });
+    expect(m.driveHit).toEqual({ pc: SEEN, late: 0, step: false });
     // back over stops the drive passed on the way here: the count is the steps asked for
     expect(m.stepBack(300)).toBe(300);
     expect(m.instructions).toBe(n - 300);
@@ -150,10 +150,116 @@ describe.skipIf(!roms?.drive)('stops in the drive\'s code, in the whole C64', ()
     // on again: the stops are still set, and the twentieth is met where it was met
     let last = 0;
     while (d.ran!.times[SEEN] < times || !m.driveHit) { expect(m.runUntil(null, 200_000_000)).toBe('stopped'); if (++last > 100) break; }
-    expect(m.driveHit).toEqual({ pc: SEEN, late: 0 });
+    expect(m.driveHit).toEqual({ pc: SEEN, late: 0, step: false });
     expect(d.ran!.times[SEEN]).toBe(times);
     expect(m.m.cycles).toBe(c64);
     expect(d.cycles).toBe(drive);
     expect(m.instructions).toBe(n);
+  });
+});
+
+describe.skipIf(!roms?.drive)('a step of the drive\'s alone, in the whole C64', () => {
+  /** the instructions the drive has run in its own code at $0500-$05ff */
+  const ranOwn = (d: NonNullable<AsmC64['m']['drive']>) => d.ran!.times.subarray(0x500, 0x600).reduce((a, b) => a + b, 0);
+
+  it('runs one instruction of the drive\'s at a time, the C64 following in time, and the run is the one it was', () => {
+    const plain = plainRun();
+    const { m, done, bytes } = loaderRun();
+    m.keepPast(true);
+    const d = m.m.drive!;
+    expect(m.driveHit).toBeNull();
+    // to the loader's loop for a bit, then no stops: the steps are the drive's own
+    m.setDriveStops([SEEN]);
+    for (let hit = 0; hit < 5; hit++) expect(m.runUntil(null, 200_000_000)).toBe('stopped');
+    m.setDriveStops([]);
+    expect(d.cpu.pc).toBe(SEEN);
+    let total = ranOwn(d), still = 0, moved = 0;
+    const seen = new Set<number>();
+    for (let i = 0; i < 600; i++) {
+      const pc = d.cpu.pc, n = m.instructions, c64 = m.m.cycles;
+      expect(m.driveStep()).toBe(true);
+      expect(m.runUntil(null, 1000)).toBe('stopped');
+      // one instruction of the drive's, the one it stood at (the loader's code has interrupts off), and it stands
+      // before the next: nothing more ran of it
+      expect(m.driveHit).toEqual({ pc: d.cpu.pc, late: 0, step: true });
+      expect(ranOwn(d)).toBe(total + 1);
+      expect(d.ran!.times[pc]).toBeGreaterThan(0);
+      total++;
+      seen.add(d.cpu.pc);
+      // the C64 ran only what that needed: nothing, or the few instructions until the drive's was due (the most
+      // where the drive stood ahead of it, the VIC holding the CPU)
+      expect(m.instructions - n).toBeLessThanOrEqual(32);
+      expect(m.m.cycles).toBeGreaterThanOrEqual(c64 - 64);
+      if (m.instructions === n) still++; else moved++;
+      // caught up as a debugger does at a stop, it stays where the step put it
+      m.driveCaughtUp();
+      expect(ranOwn(d)).toBe(total);
+    }
+    expect(still).toBeGreaterThan(0);
+    expect(moved).toBeGreaterThan(0);
+    // (the steps went round the loop for a bit, and on to the next bytes)
+    for (const a of [DBIT, SEEN, SEND]) expect(seen.has(a)).toBe(true);
+    expect([...seen].every(a => a >= 0x500 && a < 0x600)).toBe(true);
+    // on with no step asked for: to the end, the file right, at the cycle the run ends at with none
+    expect(m.runUntil(x => x.cpu.pc === done, 200_000_000)).toBe('stopped');
+    expect(m.driveHit).toBeNull();
+    expect([...m.m.ram.subarray(0x4000, 0x4000 + 1000)]).toEqual([...bytes.subarray(2)]);
+    expect(m.cycles).toBe(plain);
+  });
+
+  it('ends at a breakpoint as a step, goes on from one, and is not taken where the past is run again', () => {
+    const { m } = loaderRun();
+    m.keepPast(true);
+    const d = m.m.drive!;
+    m.setDriveStops([SEEN]);
+    expect(m.runUntil(null, 200_000_000)).toBe('stopped');
+    expect(m.driveHit).toEqual({ pc: SEEN, late: 0, step: false });
+    // a step from the breakpoint it stands at runs that instruction, to the next one (lsr $71 at $0538), where
+    // another breakpoint is: the step ends there, and Continue from it does not stop there again
+    m.setDriveStops([SEEN, 0x0538]);
+    const times = d.ran!.times[SEEN];
+    expect(m.driveStep()).toBe(true);
+    expect(m.runUntil(null, 1000)).toBe('stopped');
+    expect(m.driveHit).toEqual({ pc: 0x0538, late: 0, step: true });
+    expect(d.ran!.times[SEEN]).toBe(times + 1);
+    expect(d.ran!.times[0x0538]).toBe(times);
+    expect(m.runUntil(null, 200_000_000)).toBe('stopped');
+    expect(m.driveHit).toEqual({ pc: SEEN, late: 0, step: false });
+    expect(d.ran!.times[0x0538]).toBe(times + 1);
+    // a step asked for and then a step back instead: the step is not taken later
+    const n = m.instructions;
+    expect(m.driveStep()).toBe(true);
+    expect(m.stepBack(50)).toBe(50);
+    expect(m.driveHit).toBeNull();
+    m.setDriveStops([]);
+    expect(m.runUntil(null, 50)).toBe('more');
+    expect(m.instructions).toBe(n);
+    expect(m.driveHit).toBeNull();
+  });
+
+  it('with no past kept may run a little more than the one instruction, and says so; no drive, no step', () => {
+    const plain = plainRun();
+    const { m, done, bytes } = loaderRun();
+    const d = m.m.drive!;
+    m.setDriveStops([SEEN]);
+    for (let hit = 0; hit < 5; hit++) expect(m.runUntil(null, 200_000_000)).toBe('stopped');
+    m.setDriveStops([]);
+    let late = 0;
+    for (let i = 0; i < 600; i++) {
+      const total = ranOwn(d);
+      expect(m.driveStep()).toBe(true);
+      expect(m.runUntil(null, 1000)).toBe('stopped');
+      const h = m.driveHit!;
+      expect(h.step).toBe(true);
+      m.driveCaughtUp();
+      if (h.late) { late++; expect(ranOwn(d)).toBeGreaterThan(total + 1); } else expect(ranOwn(d)).toBe(total + 1);
+    }
+    expect(late).toBeLessThan(600);
+    expect(m.runUntil(x => x.cpu.pc === done, 200_000_000)).toBe('stopped');
+    expect([...m.m.ram.subarray(0x4000, 0x4000 + 1000)]).toEqual([...bytes.subarray(2)]);
+    expect(m.cycles).toBe(plain);
+    // a whole C64 with no disk has no drive to step
+    const c = checkAsm({ 'main.asm': '* = $c000\nloop: jmp loop\n' }, 'main.asm', 'kickass');
+    expect(new AsmC64(c, { roms: roms! }).driveStep()).toBe(false);
   });
 });

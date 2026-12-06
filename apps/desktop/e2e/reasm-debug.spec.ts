@@ -2144,6 +2144,46 @@ test("breakpoints in the drive's code: the whole C64 stops when the 1541's CPU g
     await expect(dot('053e')).toHaveAttribute('aria-pressed', 'false');
   });
 
+  await test.step('a step of the drive\'s alone: one instruction of the 1541\'s at a time, by the button and by Ctrl+Alt+F8, the C64 following in time', async () => {
+    const stepDrive = drive.getByRole('button', { name: 'Step the drive' });
+    await expect(stepDrive).toBeEnabled();
+    // from the write of the bit at $053e: dex, bne, and round the loop that waits for the C64 to turn CLK over
+    await stepDrive.click();
+    expect(await drivePc()).toBe('0541');
+    await expect(code.locator('tr.at-pc')).toContainText('dex');
+    // (the one instruction it ran is the one lit)
+    await expect(code.locator('tr.lit')).toHaveCount(1);
+    await expect(code.locator('tr.lit .live-adr')).toHaveText('053e');
+    await page.keyboard.press('Control+Alt+F8');
+    expect(await drivePc()).toBe('0542');
+    await expect(code.locator('tr.at-pc')).toContainText('bne');
+    await expect(code.locator('tr.lit .live-adr')).toHaveText('0541');
+    const c64Before = await pcAdr(page).textContent();
+    const seen: string[] = [], c64 = new Set<string>();
+    for (let i = 0; i < 40; i++) {
+      const before = await drivePc();
+      if (i % 2) await page.keyboard.press('Control+Alt+F8'); else await stepDrive.click();
+      const now = await drivePc();
+      expect(now).not.toBe(before);
+      expect(now).toMatch(/^05[0-9a-f]{2}$/);
+      await expect(code.locator('tr.at-pc .live-adr')).toHaveText(now);
+      await expect(code.locator('tr.lit')).toHaveCount(1);
+      await expect(code.locator('tr.lit .live-adr')).toHaveText(before);
+      seen.push(now);
+      c64.add((await pcAdr(page).textContent()) ?? '');
+    }
+    // the drive went round its loop, and the C64 moved on beside it: its bit loop turned CLK over for the drive
+    expect(new Set(seen).size).toBeGreaterThan(5);
+    expect(seen).toContain('052d');
+    expect(c64.size).toBeGreaterThan(3);
+    expect([...c64].some(a => a !== c64Before)).toBe(true);
+    // no breakpoint was set by it, the run is stopped, and the row of buttons still fits
+    await expect(breaks.locator('.drv-bp')).toHaveCount(1);
+    await expect(cont).toBeVisible();
+    expect(await bar.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await shot(page, 'reasm-drive-step');
+  });
+
   await test.step('with none left the run goes on to the end of the file', async () => {
     await dot('0536').click();
     await expect(toast(page, /^Drive breakpoint \$0536 removed/)).toBeVisible();

@@ -87,6 +87,12 @@ export class Drive implements Bus {
    *  first one's address since this was set to -1, and the drive's cycle its instruction started at. */
   stopMissed = -1;
   missedAt = 0;
+  /** a debugger's step of the drive alone: the instructions (an interrupt taken is one) to run before the drive is
+   *  held as at a stop, where it then stands; -1: none. The stop met or passed was this (stopStep, missedStep) and
+   *  not one of `stops`. */
+  stepIn = -1;
+  stopStep = false;
+  missedStep = false;
   /** the cycle of the instruction a stop was met at: that one runs when the drive goes on */
   private stopAt = -1;
   private lines = 0;
@@ -229,20 +235,31 @@ export class Drive implements Bus {
 
   /**
    * Run every instruction whose bus access comes before drive cycle `target`. With stops set, the drive is held
-   * before the instruction at one (stopHit) and stays behind, which it may: it is run on when it is let go.
+   * before the instruction at one (stopHit) and stays behind, which it may: it is run on when it is let go. With a
+   * step asked for (stepIn), it is held so after that many instructions.
    * `through`: the C64 reads or writes the serial bus at that cycle and needs the drive there, so nothing holds it;
    * a stop it passes is noted (stopMissed, missedAt), for a debugger that can set the C64 back before its instruction.
    */
   runUntil(target: number, through = false): void {
     const c = this.cpu, st = this.stops;
-    if (!st) { this.stopHit = -1; while (this.cycles + CYCLES[this.fetch(c.pc)] - 1 < target) this.step(); return; }
+    if (!st && this.stepIn < 0 && this.stopHit < 0) { while (this.cycles + CYCLES[this.fetch(c.pc)] - 1 < target) this.step(); return; }
     if (this.stopHit >= 0) { if (!through) return; this.stopHit = -1; }
     while (this.cycles + CYCLES[this.fetch(c.pc)] - 1 < target) {
-      if (st[c.pc] && this.cycles !== this.stopAt && (c.i || !(this.via1.irq || this.via2.irq))) {
-        if (!through) { this.stopHit = c.pc; this.stopAt = this.cycles; return; }
-        if (this.stopMissed < 0) { this.stopMissed = c.pc; this.missedAt = this.cycles; }
+      if (st && st[c.pc] && this.cycles !== this.stopAt && (c.i || !(this.via1.irq || this.via2.irq))) {
+        if (!through) { this.stopHit = c.pc; this.stopAt = this.cycles; this.stopStep = false; return; }
+        if (this.stopMissed < 0) { this.stopMissed = c.pc; this.missedAt = this.cycles; this.missedStep = false; }
       }
       this.step();
+      // (a step of the drive's alone is done: it stands before what comes next)
+      if (this.stepIn > 0 && --this.stepIn === 0) {
+        this.stepIn = -1;
+        if (!through) { this.stopHit = c.pc; this.stopAt = this.cycles; this.stopStep = true; return; }
+        if (this.stopMissed < 0) { this.stopMissed = c.pc; this.missedAt = this.cycles; this.missedStep = true; }
+      }
+    }
+    // (the step's end was the last thing in the C64's way: nothing ran after it, so the drive is held there after all)
+    if (through && this.stopMissed >= 0 && this.missedStep && this.missedAt === this.cycles) {
+      this.stopHit = this.stopMissed; this.stopAt = this.cycles; this.stopStep = true; this.stopMissed = -1;
     }
   }
 

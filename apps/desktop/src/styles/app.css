@@ -3038,6 +3038,8 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .reasm-drive-head { display: flex; align-items: center; gap: 6px; padding: 4px 4px 4px 10px; min-height: 29px; border-bottom: 1px solid color-mix(in srgb, var(--hint) 35%, var(--line)); background: color-mix(in srgb, var(--hint) 12%, transparent); white-space: nowrap; min-width: 0; }
 .reasm-drive-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .reasm-drive-what b { font-weight: 600; }
+.reasm-drive-step { flex: none; }
+@container drive (max-width: 400px) { .reasm-drive-step { width: 26px; padding: 0; justify-content: center; } .reasm-drive-step .lbl { display: none; } }
 .reasm-drive-x { width: 22px; padding: 0; justify-content: center; font-size: 15px; line-height: 1; flex: none; }
 .dbg-regs.dense.reasm-drive-regs { padding: 4px 10px 0; width: auto; flex: none; overflow: hidden; }
 .reasm-drive-state { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; padding: 3px 10px 5px; border-bottom: 1px solid var(--line); color: var(--fg-2); }

@@ -46,7 +46,8 @@ or [64tass](https://sourceforge.net/projects/tass64/) project that assembles bac
   own debugger goes back the same way. **C64 + drive** puts the 1541's code beside the listing, its CPU where a real
   drive's is at the C64's cycle (registers, head, motor, the serial bus's lines and who pulls them), and while the
   program runs both sides are live, the loops they run lit: a fast loader's two ends side by side. Breakpoints go in
-  the drive's code too: the whole C64 stops when the 1541's CPU gets to one, before its instruction runs.
+  the drive's code too: the whole C64 stops when the 1541's CPU gets to one, before its instruction runs. And the
+  drive steps alone (`Ctrl+Alt+F8`): one instruction of the 1541's, the C64 following in time.
 - **The toolchain built in:** Build & Run in VICE (`F5`) or a debugger (`Shift+F5`), packing with
   [Brokkr](https://github.com/MikaelEriksson072/Brokkr), Mimir's own cruncher, or Exomizer, build templates, a terminal
   and a Git tab.

@@ -178,7 +178,11 @@ export interface AsmC64Program {
  *  stands at it, before its instruction. Otherwise the drive could not be held there (the C64 was in the middle of an
  *  instruction that reads or writes the serial bus, and the past is not kept to set it back before that instruction):
  *  the drive's cycles run since. */
-export interface DriveHit { pc: number; late: number }
+export interface DriveHit {
+  pc: number; late: number;
+  /** a step of the drive's alone ended there (driveStep), not a stop in its code met */
+  step: boolean;
+}
 
 export class AsmC64 {
   readonly m: C64;
@@ -273,7 +277,7 @@ export class AsmC64 {
   private readonly foreign = new WeakSet<object>();
   /** a debugger's stops in the drive's code (setDriveStops) and the one met. Not the machine's own state: a step back
    *  leaves them as they are (`foreign`). `quiet`: no stop holds, as the past is run again. */
-  private readonly ds: { stops: Uint8Array; n: number; hit: DriveHit | null; quiet: boolean } = { stops: new Uint8Array(0x10000), n: 0, hit: null, quiet: false };
+  private readonly ds: { stops: Uint8Array; n: number; hit: DriveHit | null; quiet: boolean; stepping: boolean } = { stops: new Uint8Array(0x10000), n: 0, hit: null, quiet: false, stepping: false };
 
   constructor(c: AsmC64Program, o: AsmC64Options) {
     if (!c.ok || c.entry == null) throw new Error('The program does not assemble in Mimir, so it cannot run in the C64.');
@@ -534,7 +538,7 @@ export class AsmC64 {
       if (d.stops !== st) d.stops = st;
       this.m.syncDrive();
       // (it got to a stop of its own on the way: it stands there, a little behind the C64, and that is said)
-      if (st && d.stopHit >= 0 && !ds.hit) ds.hit = { pc: d.stopHit, late: 0 };
+      if (d.stopHit >= 0 && !ds.hit) { ds.hit = { pc: d.stopHit, late: 0, step: d.stopStep }; ds.stepping = false; d.stepIn = -1; }
     }
     return d;
   }
@@ -559,18 +563,36 @@ export class AsmC64 {
   /** the stop in the drive's code the last step met (null: none): it ran no instruction of the C64's, unless `late` */
   get driveHit(): DriveHit | null { return this.ds.hit; }
 
+  /**
+   * A step of the drive's alone, asked for: the 1541's CPU runs one instruction (or takes an interrupt) and is held
+   * before the next, as at a stop in its code, with the C64 following in time. Run on after it (runUntil(null), a few
+   * instructions of the C64's at the most) until driveHit says the step is done (`step`): the C64 runs only as far as
+   * the drive's instruction needs it to, and not at all where the drive stands behind it or, set back before an
+   * instruction that reads or writes the serial bus, has cycles left before the C64's access. A stop in the drive's
+   * code is met first where the instruction the drive stands at is not the one it was held at. False: no drive, or
+   * the run has ended.
+   */
+  driveStep(): boolean {
+    const d = this.m.drive;
+    if (!d || this.end) return false;
+    this.ds.stepping = true;
+    d.stepIn = 1;
+    return true;
+  }
+
   /** the past run again (a step back, a time gone to): no stop in the drive's code holds, and none is met after it */
   private quietly<T>(f: () => T): T {
     const ds = this.ds;
     ds.quiet = true;
     try { return f(); }
-    finally { ds.quiet = false; ds.hit = null; const d = this.m.drive; if (d) { d.stopHit = -1; d.stopMissed = -1; } }
+    finally { ds.quiet = false; ds.hit = null; ds.stepping = false; const d = this.m.drive; if (d) { d.stopHit = -1; d.stopMissed = -1; d.stepIn = -1; } }
   }
 
   /** a stop in the drive's code passed in the middle of the instruction step() just ran (the C64 read or wrote the
    *  serial bus): the C64 set back before that instruction and the drive run on to the stop, or the stop said late */
-  private drivePassed(pc: number, at: number): void {
+  private drivePassed(pc: number, at: number, step: boolean): void {
     const ds = this.ds, p = this.past;
+    ds.stepping = false;
     if (p?.canStepBack) {
       ds.quiet = true;
       let back = 0;
@@ -579,14 +601,15 @@ export class AsmC64 {
       if (back && d) {
         // (the same instructions as it ran then, to the one the stop is at: the stops before it, in the same
         // instruction of the C64's, were held at before)
-        d.stops = ds.stops; d.stopMissed = -1;
+        d.stops = ds.n ? ds.stops : null; d.stopMissed = -1; d.stepIn = -1;
         d.holdAt(at);
-        ds.hit = { pc: d.stopHit, late: 0 };
+        ds.hit = { pc: d.stopHit, late: 0, step };
         return;
       }
     }
     const d = this.m.drive;
-    ds.hit = { pc, late: d ? Math.max(1, Math.round(d.cycles - at)) : 1 };
+    if (d) d.stepIn = -1;
+    ds.hit = { pc, late: d ? Math.max(1, Math.round(d.cycles - at)) : 1, step };
   }
 
   /** the tape in the datasette: the pulse it is at, how many it has, and whether the motor runs; null: none */
@@ -856,12 +879,24 @@ export class AsmC64 {
     if (dr) {
       const st = ds.n && !ds.quiet ? ds.stops : null;
       if (dr.stops !== st) dr.stops = st;
-      if (st) {
+      // (the past run again: a step of the drive's that was asked for then is not this run's)
+      if (ds.quiet) { if (dr.stepIn >= 0) dr.stepIn = -1; }
+      else if (!ds.stepping && dr.stepIn >= 0) dr.stepIn = -1;
+      if (st || (ds.stepping && !ds.quiet)) {
         if (ds.hit) { ds.hit = null; dr.stopHit = -1; }
         dr.stopMissed = -1;
         this.m.syncDrive();
-        if (dr.stopHit >= 0) { ds.hit = { pc: dr.stopHit, late: 0 }; return true; }
-      } else if (ds.hit) ds.hit = null;
+        if (dr.stopHit >= 0) {
+          // (a stop in its code met before the step was done: the step is not taken)
+          ds.hit = { pc: dr.stopHit, late: 0, step: dr.stopStep };
+          ds.stepping = false; dr.stepIn = -1;
+          return true;
+        }
+      } else {
+        // (no stops any more: one it is held at lets it go)
+        if (ds.hit) ds.hit = null;
+        if (dr.stopHit >= 0) dr.stopHit = -1;
+      }
     }
     // (set back in time: what was done to the machine then, at this instruction, done again)
     if (this.past?.back) this.past.due();
@@ -925,7 +960,12 @@ export class AsmC64 {
     // (set back in time: what was done to the machine by hand after this instruction then is done again now, so that
     // it stands as it stood; at the end of what is recorded the run is the one going on again)
     if (this.past?.back) this.past.due();
-    if (dr && dr.stopMissed >= 0 && !ds.quiet) this.drivePassed(dr.stopMissed, dr.missedAt);
+    if (dr && !ds.quiet) {
+      if (dr.stopMissed >= 0) this.drivePassed(dr.stopMissed, dr.missedAt, dr.missedStep);
+      // (held as it was caught up after the instruction, at the end of a raster line or of the instruction's own
+      // access to the bus: it stands there, a little behind the C64, and that is said now)
+      else if (dr.stopHit >= 0 && !ds.hit && (dr.stops || ds.stepping)) { ds.hit = { pc: dr.stopHit, late: 0, step: dr.stopStep }; ds.stepping = false; dr.stepIn = -1; }
+    }
     return true;
   }
 
@@ -1072,11 +1112,13 @@ export class AsmC64 {
    * (call again to go on).
    */
   runUntil(stop: ((m: AsmC64) => boolean) | null, max = Infinity): 'stopped' | 'ended' | 'more' {
-    const ds = this.ds;
+    const ds = this.ds, m = this.m;
     for (let n = 0; n < max; n++) {
+      const n0 = m.icount;
       if (!this.step()) return 'ended';
-      // (a stop in the drive's code: met before the C64's instruction ran, or late, after it)
-      if (ds.hit && !ds.hit.late) return 'stopped';
+      // (a stop in the drive's code met before the C64's instruction ran, or with it set back before it: `stop` is
+      // not asked about an instruction that did not run)
+      if (m.icount <= n0) { if (ds.hit) return 'stopped'; continue; }
       if (stop?.(this) || ds.hit) return 'stopped';
     }
     return 'more';
@@ -1085,10 +1127,11 @@ export class AsmC64 {
   /** On for `cycles` of the C64's time (a frame's worth, in the C64's own time), or until `stop` holds or it ends. */
   runFor(cycles: number, stop: ((m: AsmC64) => boolean) | null): 'stopped' | 'ended' | 'more' {
     const until = this.m.cycles + cycles;
-    const ds = this.ds;
-    while (this.m.cycles < until) {
+    const ds = this.ds, m = this.m;
+    while (m.cycles < until) {
+      const n0 = m.icount;
       if (!this.step()) return 'ended';
-      if (ds.hit && !ds.hit.late) return 'stopped';
+      if (m.icount <= n0) { if (ds.hit) return 'stopped'; continue; }
       if (stop?.(this) || ds.hit) return 'stopped';
     }
     return 'more';

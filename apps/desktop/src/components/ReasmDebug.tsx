@@ -279,6 +279,9 @@ export interface ReasmDebugger {
   /** stopped in the whole C64: on until the drive's CPU gets to the instruction at `a` of its own memory (a
    *  breakpoint, the C64's or the drive's, stops it first; Pause too) */
   driveRunTo: (a: number) => void;
+  /** stopped in the whole C64: a step of the drive's alone, one instruction of the 1541's CPU, the C64 following in
+   *  time (it runs only as far as the drive's instruction needs it to) */
+  driveStep: () => void;
   /** stopped in the whole C64: on, fast, to the first instruction on raster `line` (on it now: its next time round);
    *  a breakpoint stops it first */
   runToLine: (line: number) => void;
@@ -470,7 +473,9 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
         // (its code is shown: a breakpoint of the project's met with the drive's column closed)
         if (!follow) setFollow(true);
         const mine = h.current.driveBreaks.has(dh.pc);
-        if (dh.late) h.current.toast(`Stopped: drive 8 passed ${mine ? 'its breakpoint at ' : ''}$${h4(dh.pc)} ${dh.late} cycle${dh.late === 1 ? '' : 's'} ago. The C64 was reading or writing the serial bus then, and the past is not kept to set it back before that: with Rewind on (the C64 screen's head) the drive stops at the instruction itself`, 'warn');
+        if (dh.late && dh.step) h.current.toast(`The drive ran ${dh.late} cycle${dh.late === 1 ? '' : 's'} more than the one instruction: the C64 was reading or writing the serial bus then, and the past is not kept to set it back before that. With Rewind on (the C64 screen's head) a step of the drive's is one instruction`, 'warn');
+        else if (dh.step) { /* (a step of the drive's: where it stands is seen) */ }
+        else if (dh.late) h.current.toast(`Stopped: drive 8 passed ${mine ? 'its breakpoint at ' : ''}$${h4(dh.pc)} ${dh.late} cycle${dh.late === 1 ? '' : 's'} ago. The C64 was reading or writing the serial bus then, and the past is not kept to set it back before that: with Rewind on (the C64 screen's head) the drive stops at the instruction itself`, 'warn');
         else if (mine || to !== dh.pc) h.current.toast(`Stopped: drive 8 is at its breakpoint at $${h4(dh.pc)}, before the instruction there runs`, 'info');
       }
     }
@@ -627,6 +632,14 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     const d = dbgRef.current; if (!d || busyRef.current || !(d.m instanceof AsmC64) || !d.m.m.drive) return;
     driveTo.current = a & 0xffff; driveStopsTo(d.m);
     go(null, false, false);
+  };
+  const driveStep = () => {
+    const d = dbgRef.current; if (!d || busyRef.current) return;
+    if (!(d.m instanceof AsmC64) || !d.m.driveStep()) { h.current.toast('A step of the drive\'s needs the whole C64 with a 1541 on its bus: Debug in the whole C64, with a disk in drive 8', 'info'); return; }
+    before(d); left();
+    // (the C64 follows in time: none of its instructions, or the few until the drive's is due)
+    d.m.runUntil(null, 512);
+    stopped(d);
   };
   /** the machine was changed by hand while it stands: what shows it is drawn again (the listing stays where it is) */
   const changed = (d: Debugging) => { publishLive(d, false); setTick(t => t + 1); if (d.m instanceof AsmC64) showPic(d.m, true); };
@@ -812,7 +825,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   return {
     on: !!dbg, busy, whole: dbg?.m instanceof AsmC64, timed: busy && timed, follow, setFollow, pc, site, place, liveAt: idle && place?.kind === 'live' ? place.at : null, atBp: !!idle && !!place && host.breakpoints.has(place.addr), kind, setKind, live, seen, joy, setJoy, stopWritten, setStopWritten, entered, takeMemory,
     loadStops, switchLoadStop, clearLoadStops, loadMenu, goToTime,
-    start, now, steps, runTo, driveRunTo, runToLine, setReg, setPcAt, poke, condNow, resetProfile, step, over, out, loop, cont, pause, stop, back, backOver, backOut, goBack, canBack: !!idle && idle.m instanceof AsmC64 && idle.m.canStepBack, canBackOut: !!idle && idle.m instanceof AsmC64 && idle.m.canOutBack, d: dbg, host, c64Keys, c64Release,
+    start, now, steps, runTo, driveRunTo, driveStep, runToLine, setReg, setPcAt, poke, condNow, resetProfile, step, over, out, loop, cont, pause, stop, back, backOver, backOut, goBack, canBack: !!idle && idle.m instanceof AsmC64 && idle.m.canStepBack, canBackOut: !!idle && idle.m instanceof AsmC64 && idle.m.canOutBack, d: dbg, host, c64Keys, c64Release,
     canFreeze: dbg?.m instanceof AsmC64 && dbg.m.canFreeze, freeze,
   };
 }

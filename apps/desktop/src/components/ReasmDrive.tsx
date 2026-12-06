@@ -10,10 +10,12 @@
  * Breakpoints in the drive's code (the project's, Project.driveBreaks): the dot before a line sets one, and the row
  * under the bus lists them all, with a field for an address that is not shown (a loader's code at $0500 before it is
  * sent). The whole C64 stops when the drive's CPU gets to one, before its instruction runs (AsmC64.setDriveStops), and
- * a double-click on a line runs on until the drive gets to it. */
+ * a double-click on a line runs on until the drive gets to it. Step in the column's head (Ctrl+Alt+F8) is a step of
+ * the drive's alone: one instruction of its CPU, the C64 following in time (AsmC64.driveStep). */
 import { useEffect, useRef, useState } from 'react';
 import { AsmC64, busLineText, driveLiveLines, driveNow, h2, h4, type BusLine, type DriveNow } from '@mimir/core';
 import { cx, store } from '../lib/util';
+import { Icon } from '../lib/icons';
 import { keepInView, useRanSince } from '../lib/livecode';
 import { Splitter } from './Splitter';
 import { useDebugTick, WhereTag, type ReasmDebugger } from './ReasmDebug';
@@ -88,6 +90,8 @@ export function ReasmDriveCode({ g, rowWidth }: { g: ReasmDebugger; rowWidth: ()
             {now ? <>Drive 8{busy ? ', live' : ''}: <b className="mono">${h4(now.pc)}</b> <span className="dim">{what}</span>{atBreak && <span className="drv-at-break"> · at its breakpoint</span>}</> : 'Drive 8'}
           </span>
           <span className="grow" />
+          {drive && <button className="btn small ghost reasm-drive-step" disabled={busy} aria-label="Step the drive" onClick={() => g.driveStep()}
+            title="Step the drive alone (Ctrl+Alt+F8): one instruction of the 1541's CPU, or an interrupt it takes. The C64 follows in time: it runs none of its own instructions, or the few until the drive's is due"><Icon name="stepin" size={13} /><span className="lbl">Step</span></button>}
           <button className="btn small ghost reasm-drive-x" aria-label="Close the drive's code" title="Close the drive's code (C64 + drive in the row of buttons shows it again)" onClick={() => g.setFollow(false)}>×</button>
         </div>
         {now ? <>

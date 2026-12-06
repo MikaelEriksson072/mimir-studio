@@ -5110,6 +5110,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     ...(reasmDbg.on ? [
       { id: 'debug-continue', label: 'Debug: continue to the next breakpoint', key: 'Ctrl+Enter', run: () => (reasmDbg.busy ? reasmDbg.pause() : reasmDbg.cont()) },
       { id: 'debug-step', label: 'Debug: step, run the next instruction (into a JSR)', key: 'F8', run: () => reasmDbg.step() },
+      ...(reasmDbg.whole ? [{ id: 'debug-drive-step', label: 'Debug: step the drive alone, one instruction of the 1541\'s (the C64 follows in time)', key: 'Ctrl+Alt+F8', run: () => { if (!reasmDbg.follow) switchFollow(); reasmDbg.driveStep(); } }] : []),
       { id: 'debug-back', label: 'Debug: step back, the whole C64 before the instruction it ran last', key: 'Ctrl+Shift+F8', run: () => reasmDbg.back() },
       { id: 'debug-back-over', label: 'Debug: back over, a step back and over the routine or interrupt that returned', key: 'Ctrl+Shift+F6', run: () => reasmDbg.backOver() },
       { id: 'debug-back-out', label: 'Debug: back out, to before the routine was called', key: 'Ctrl+Alt+F6', run: () => reasmDbg.backOut() },
@@ -5360,8 +5361,9 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       // over a JSR (Shift: out of the routine, Ctrl: the loop to its end) and Ctrl+Enter goes on, in the listing and in
       // Memory and Graphics (which show the machine's memory); Ctrl+F8 is then the breakpoint's key
       if (!k.asm && e.key === 'F5' && ctrl && !e.altKey) { if (!k.modal) run(e.shiftKey ? 'debug-stop' : 'debug'); e.preventDefault(); return; }
-      // (Out backwards, Ctrl+Alt+F6: the one debugger key with Alt)
+      // (Out backwards, Ctrl+Alt+F6, and a step of the drive's alone, Ctrl+Alt+F8: the debugger's keys with Alt)
       if (k.dbg && !typing && !k.modal && !k.editing && e.altKey && ctrl && !e.shiftKey && e.key === 'F6' && (k.tab === 'listing' || k.tab === 'source' || k.tab === 'mem' || k.tab === 'gfx')) return run('debug-back-out');
+      if (k.dbg && !typing && !k.modal && !k.editing && e.altKey && ctrl && !e.shiftKey && e.key === 'F8' && (k.tab === 'listing' || k.tab === 'source' || k.tab === 'mem' || k.tab === 'gfx')) { e.preventDefault(); return run('debug-drive-step'); }
       if (k.dbg && !typing && !k.modal && !k.editing && !e.altKey && (k.tab === 'listing' || k.tab === 'source' || k.tab === 'mem' || k.tab === 'gfx')) {
         if (e.key === 'F8' && !ctrl && !e.shiftKey) return run('debug-step');
         if (e.key === 'F8' && ctrl && e.shiftKey) return run('debug-back');
