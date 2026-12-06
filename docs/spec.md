@@ -1903,7 +1903,7 @@ beror på var koden ligger finns med, och `..` står för valfri byte:
 | Spindle 2 (lft) | `ldx $dd00 / sty $dd00 / eor tabell,x` (`AE 00 DD 8C 00 DD 5D`), de två fasta sidorna `$0c00–$0dff` (läst ur spin.exe i 2.3) |
 | Krill's loader (Krill/Plush) | `ora $dcc9,x / stx $dd02 / ror / ror / ldx #$3f / sax` och `adc $dd00 / stx $dd02 / iny / beq` (v194, hal-c64-c128.inc); installationen skickar `"M-E" $020b "KRILL."`; version 146 på installerarens versionstext `"Krill's Loader, version "` i PETSCII med stora och små bokstäver (GoatLight, 13.5l) |
 | Bitfire (Bitbreaker/Oxyron) | `adc $dd00 / stx $dd02 / lsr / lsr / dey / cpy #$01`, `ora $dd00 / stx $dd02 / ror / ror / ldx #$3f / sax` (resident.asm), och den äldre `ldy #$37 / lda $dcc9,y / sty $dd02` |
-| Sparkle (Sparta/OMG) | `lda $dd00 / sty $dd00 / lsr / lsr / dex / nop / ldy #$c0 / ora $dd00 / sty $dd00` och `and $dd00 / sta $dd00 / ora #0 / sta buffer,x / bvc` (sl.asm), i en senare version `inx` och `ora #1`, i Memento Mori `inx` och `ldy #$00`; blockuppackaren på `$0200` (`lda $0300,x / beq / cmp #$f8 / bcs / lsr / alr #$fe / tay / eor #$ff / adc`, och i All Hallows Eve och senare `lda $0300,x / bpl / sty / alr #$7c / lsr / cmp #2`), som en del sparad från `$0200` har utan mottagarloopen; texten "sparkle". De nyaste (Colors, Aloft) har samma loop och uppackare, med nästa bundle på `$021c` och en efter nummer på `$019c`. En Sparkle-disks bundlar läses som 13.5i säger |
+| Sparkle (Sparta/OMG) | `lda $dd00 / sty $dd00 / lsr / lsr / dex / nop / ldy #$c0 / ora $dd00 / sty $dd00` och `and $dd00 / sta $dd00 / ora #0 / sta buffer,x / bvc` (sl.asm), i en senare version `inx` och `ora #1`, i Memento Mori `inx` och `ldy #$00`; blockuppackaren på `$0200` (`lda $0300,x / beq / cmp #$f8 / bcs / lsr / alr #$fe / tay / eor #$ff / adc`, och i All Hallows Eve och senare `lda $0300,x / bpl / sty / alr #$7c / lsr / cmp #2`), som en del sparad från `$0200` har utan mottagarloopen; texten "sparkle". De nyaste (Colors, Aloft) har samma loop och uppackare, med nästa bundle på `$021c` och en efter nummer på `$019c`; Median och Padawans Awakening `$01fc` och `$0184`. En Sparkle-disks bundlar läses som 13.5i säger |
 | BoozeLoader (HCL/Booze Design) | mottagarloopen `dey / ldx #8 / lda $dd00 / stx $dd00 / lsr / lsr / iny / nop / ldx #0 / eor $dd00 / stx $dd00 / lsr / lsr`, där ATN skrivs till `$dd00` som klocka, och dess fjärde läsning `lda #$c0 / and $dd00 / sta $dd00 / ora #0 / sta buffer,y`; hur den skickar en bit av filnumret (`ldy #0 / bcc / ldy #$10 / lda #8 / sta $dd00 / bit $dd00 / bpl / sty $dd00 / rts`); ByteBoozer 1:s och 2:s offsettabeller, som bara räknas med loaderns egen kod; drivkommandot `"M-E" $020b` med sina egna byte, som låter DOS:en läsa drivkoden från 18/18, 18/15 och 18/12. Mönstren kommer ur Booze Designs demos 2008–2025 (källkoden är inte offentlig). Drivkoden finns aldrig i C64:ans minne, och skriptet i koden läses som 13.5d säger |
 | Pirate Slayer (Electronic Arts) | drivkodens nyckelkontroll `bvc * / clv / lda $1c01 / cmp #$d7 / bne / bvc * / clv / lda $1c01 / cmp #$d7 / beq / cmp #$eb / bne` (`50 FE B8 AD 01 1C C9 D7 D0 .. 50 FE B8 AD 01 1C C9 D7 F0 .. C9 EB D0`) och nyckelns 12 sista byte `55 AE 9B 55 AD 55 CB AE 6B AB AD AF`; C64:ans mottagarloop `sec / ldx $02 / lda $d012 / sbc #$32 / bcc / and #$07 / beq / stx $dd00` och stack-bootens handskakning `lda $dd00 / and #$07 / ora #$08 / sta $dd00 / lda $dd00 / bmi / dey / beq / bit $dd00 / bvs …`; texten `PIRATESLAYER`. Mönstren kommer ur drivkoden och laddarna som bootarna på fyra EA-skivor laddade upp och körde (Sindri med deras G64:or, 13.5h). Super Snapshot-kopierarens tecken `lda $1c00 / ora #$0c / sta $1c00 / lda #$ee / sta $1c0c` (motor och lampa på) räknas nu bara med kopierarens egen kod: Pirate Slayers drivkod börjar likadant. **Svagt**: drivens sändrutin `lda #1 / sta $1800 / bit $1800 / bne / stx $1800 / txa / asl / and #$0f / sta $1800` (`A9 01 8D 00 18 2C 00 18 D0 FB 8E 00 18 8A 0A 29 0F 8D 00 18`) – den finns i andra utgivares drivkod också (Interplays sektorladdare, Terrorpods, Security Alert, Double Dragon, Temple of Apshai Trilogy), och ensam gav den Terrorpods `BOOT` namnet Pirate Slayer |
 | Interplay's sector loader (Bard's Tale III, Wasteland, Neuromancer, Battle Chess) | C64:ans sändning av en begäran, en bit på DATA vid varje flank på CLK (`bit $dd00 / bvc / sta zp / ldy #$04 / nop×3 / lda #$17 / asl zp / bcc / lda #$37 / sta $dd00 / nop×4 / lda #$07 / asl zp / bcc / lda #$27 / sta $dd00`; 1.0 skiftar med `lsr`, och de låga bitarna följer VIC-banken: `2C 00 DD 50 .. 85 .. A0 04 EA EA EA A9 .. 06\|46 .. 90 02 A9 .. 8D 00 DD EA EA EA EA A9 .. 06\|46 .. 90 02 A9 .. 8D 00 DD`); mottagningen av en byte, som väntar på en rasterrad som dess tabell tillåter och vänder bitarna rätt med en tabell på 256 byte (`ldy $d012 / lda (zp),y / beq / and $dd00 / sta $dd00 / ora #$20 / tay / nop×4 / lda $dd00 / lsr / lsr / nop / eor $dd00 …×3 / sty $dd00 / eor zp / tay / lda tabell,y`); början av en begäran (`lda $d011 / and #$07 / eor #$07 / sta zp …`); i Bard's Tale III omräkningen av ett ProDOS-block till spår och sektor (`E8 E0 23 F0 0B E0 12 90 01 E8 8E .. .. 4C`); och drivens mottagning av en begäran (`lda #$04 / bit $1800 / beq / lda $1800 / lsr / rol $14`, två gånger). **Svagt**: kommandot `B-E 2 0 18 ` och en sektor, stubben som B-E startar (`sei / cld / lda #$08 / sta $1800 / lda #$60 / sta $0300 / jsr $0300 / tsx / lda $0100,x …`, som också finns på Epyx diskar, Kung Fu Master, Hunter's Moon och Digital Integrations) och drivens sändrutin (Pirate Slayers). De fyra läsningarna av `$dd00` ensamma räknas inte: Konamis, Overlords och andra laddare har samma. En sektorladdare för en disk vars katalog bara har booten och laddaren själv, en fil med versionen som namn: `1.0` på Borrowed Time (1985) och Time to Die, `1.1` på Tass Times in Tonetown, `2.0` på Bard's Tale III, Wasteland och Battle Chess; Neuromancer har den i filen `A`. Laddaren öppnar en buffert (`#` på kanal 2) och skickar `B-E 2 0 18` och en sektor (13 i Bard's Tale III och Battle Chess, 9 i 1.0); koden i den sektorn tar reda på var den ligger (ett `jsr` till ett eget `rts`, sedan returadressen ur stacken), kopierar sig till `$0700` och låter DOS läsa de följande sektorerna på spår 18 (18/14–18/17 i Bard's Tale III) till buffertarna på `$0300–$06ff`. Den koden betjänar sedan sektorer: en begäran är tre byte, kommando, spår och sektor; 1 läser sektorn (driven läser GCR-byten själv, låter DOS avkoda dem och försöker igen vid fel checksumma) och skickar 256 byte och en statusbyte, 2 tar emot 256 byte och skriver sektorn, och i Bard's Tale III:s formaterar 3 hela disken. Bard's Tale III har en ProDOS-disk ovanpå: ett block på 512 byte är två sektorer, katalogen börjar i block 2, och laddaren hittar `BARD64.SYSTEM` där på namnet. Drivens del ligger i sektorer som ingen fil äger, så en fil har bara C64:ans del; Dragon Wars har inte den delen i en fil som den är och känns inte igen. Läst ur `2.0` och 18/13–18/17 på Bard's Tale III, `2.0` på Battle Chess och `1.0` på Borrowed Time |
@@ -8092,15 +8092,31 @@ taggarna, interleaven och katalogen.
 - **Byte 1** i första blocket och i ett block där en bundle slutar är drivens: hur många block till nästa bundle som går
   förbi blocket tar. Driven skickar 0 i dess ställe. Antalet är kodat (`SparkleCountCode`): `raw` som det är (de äldsta),
   `bits` varje bit flyttad (bit i till 3, 1, 2, 0, 7, 5, 6, 4) och alla inverterade (Memento Mori), `eor` EOR `$7f` när
-  bit 0 och 3 är lika och annars `$76` (All Hallows Eve). Antalet 0 avslutar sidan; de äldsta sidorna slutar i stället
+  bit 0 och 3 är lika och annars `$76` (All Hallows Eve), `eorhi` som `eor` med bit 7 vänd också, alltså EOR `$ff`
+  och `$f6` (Padawans Awakening). Koderna är vad drivens GCR-tabeller ger innan byten är färdigavkodad, och de läser
+  små tal lika: `bits` och `eorhi` skiljer sig bara där bit 4 och 7 är olika (16–31, 48–63 …). Antalet 0 avslutar sidan; de äldsta sidorna slutar i stället
   med 1, och blocket efter är tomt eller en fil i katalogen. Bundlar som slutar i samma block läses ändå. Samma kod i
   BAM:ens byte `$ff` och `$fe` ger sidans nummer och nästa sidas (inte i de äldsta). **Att varje bundle slutar där
   antalen säger är kontrollen** att vandringen, posterna och kodningen stämmer: läsaren prövar slagen och tar det som
-  packas upp till sidans slut.
-- **Drivens katalog** i 18/17–18/18 har 4 byte per bundle efter dess nummer (högst 128). I Memento Mori: spåret där den
-  börjar, var vandringen börjar på spåret, sektorerna kvar på spåret från dess block (alla tre kodade som antalet) och
-  var i blocket den börjar; `indexed` säger att den stämmer med varje bundle. Senare skript ger bara vissa bundlar ett
-  nummer (`DirIndex`), och deras katalog läses inte här.
+  packas upp till sidans slut. En sida med bara korta bundlar går till slutet med mer än en kod; då gäller den första
+  som gör det, om inte en senare är den som katalogen är skriven i.
+- **Drivens katalog** i 18/17–18/18 har 4 byte per bundle efter dess nummer (högst 128): spåret där den börjar, var
+  vandringen börjar på spåret, sektorerna kvar på spåret från dess block (alla tre kodade som antalet) och var i
+  blocket den börjar; `indexed` säger att den stämmer med varje bundle. **Katalogen står baklänges i sektorn** på alla
+  diskar utom de första byggena av Memento Mori (GP-diskarna, där den står framlänges): driven läser varje sektor till
+  sin stack, så en posts byte är sektorns byte 0, 255, 254 och 253, nästa posts 252 och nedåt, och platsen i blocket
+  står som den är, inte kodad. Läsaren tar båda. (Fram till 2026-12-06 lästes bara den framlänges, och 121 av 147
+  lästa diskar sades sakna katalog; nu stämmer den på alla utom de 9 äldsta, som inte har någon, och CatYa.)
+- **Två diskar från 2021 med egen drivkod**, lästa ur dem själva (drivens RAM och kod ur en körning i Sindri):
+  - **Lethargys *Median*** (`f8`-poster, `eor`-antal, IL 8/6/6/6 på `$6e` + sektorerna på spåret i nollsidan):
+    vandringen fortsätter inte där den stod när den kommer till ett nytt spår. Den börjar **två sektorer före den
+    sista sektorn den tog på spåret före** (åtta före på spår 19, förbi spår 18), plus spårets sektorer om det blir
+    före sektor 0 (`sparkleBlockOrder(…, back, fresh)`): spår 1 börjar på 0 och slutar på 15, spår 2 börjar på 13,
+    spår 3 på 5. Sidorna räknas från 0 (`$ff` i BAM:en 0 och `$fe` 1 på sida A), och `lda #$81 / jsr $0160` ber om
+    sida 1. Den residenta delen laddar nästa bundle med `jsr $01fc` och en efter nummer med `lda #nummer / jsr $0184`.
+  - ***Padawans Awakening*** (`f8`-poster): vandringen är den vanliga (IL 8/6/6/6), och drivens tabeller avkodar en
+    byte med bit 7 åt andra hållet, så antalen är kodade `eorhi`. Demot laddar de flesta delar efter nummer (`lda
+    #$0b / jmp $0184` först).
 - **De nyaste diskarna** (`stored: 'sent'`; lästa ur Lethargys *Colors*, X'2026, och samma i Wavemode, Aloft, Abstracto,
   Green Demo och Krakrz Kräktro 2) har samma block (`84`-poster, `eor`-antal) men förvarar dem annorlunda:
   - **En sektor har sitt block i den ordning driven skickar det**: byte 0, sedan byte 255 ned till byte 1. Driven läser
@@ -8123,6 +8139,9 @@ taggarna, interleaven och katalogen.
   - **Den residenta delen** börjar med en avbrottshanterare på `$0160`. `jsr $021c` laddar nästa bundle, och
     `lda #nummer / jsr $019c` en efter nummer (`$017a` skickar numret, laddningen följer på `$019f`; `api.load`). Samma
     anrop, en byte senare (`$017b`, `$019d`, `$021d`), finns i de `84`-diskar från 2024–2025 som har blocken som förr.
+- **Anropet som skickar numret och laddar** (`api.load`) finns i de flesta residenta delar: en `jsr` till
+  sändningen precis före den laddning startprogrammet hoppar till (`$0182` i All Hallows Eve, `$0184` i Median,
+  `$019c` i de nyaste). Memento Moris har det inte: där anropas `$0160` och sedan nästa bundle.
 
 **En bundle** blir bitar (`SparkleChunk`): en per följd av adresser, med *io* när någon av dess byte i `$d000–$dfff`
 packades upp under I/O-området (Sparkle sätter `$01` ett block i taget, så en fils block utanför I/O-området säger det
@@ -8140,9 +8159,10 @@ Sparkle läser text efter en `File:`-post som dess parametrar men hoppar över r
 - Explorer säger om en monterad disk *Sparkle disk: N bundles of files the loader reads, not in the directory*, med
   knappen **Sparkle script**; monteringen säger *a Sparkle disk with N bundles of files (side n)*.
 - Bottenpanelens flik **Sparkle script** finns när en sådan disk är monterad. Rubriken säger sidan, antalet bundlar och
-  filer, hur en del laddar (nästa bundle med dess anrop; `lda #nummer / jsr $0160` väljer en ur drivens katalog, och de
-  nyaste laddar en efter nummer med `lda #nummer / jsr $019c`) och interleaven. De nyaste räknar sidorna från 0, och
-  rubriken och skriptet säger loaderns nummer.
+  filer, hur en del laddar (nästa bundle med dess anrop; `lda #nummer / jsr $0160` väljer en ur drivens katalog, och
+  där den residenta delen har anropet som också laddar står det i stället, `lda #nummer / jsr $0182`, `$0184` eller
+  `$019c`) och interleaven. De nyaste och Median räknar sidorna från 0, och rubriken och skriptet säger loaderns
+  nummer.
 - En rad per bit: bundlens nummer (hex, som programmet anropar med), var den laddar, storlek, filnamnet och anmärkningar
   (var bundlen börjar och hur många block, att startprogrammet går till Start efter den första, *under the I/O area*).
   Ett klick öppnar biten som en PRG på sin adress, och **+** lägger till den.
@@ -8164,9 +8184,9 @@ Sparkle läser text efter en `File:`-post som dess parametrar men hoppar över r
   Machines bundlar från 54, som skriver i nollsidan där emulatorn har andra värden än C64:an (Sindri ovan stämmer).
 - I CSDB:s Year-top20 (och mappen med nyare demos) har 264 diskar Sparkles `M-E`, 142 olika. 133 olika läses, alla till sidans slut: 62 `f8` med
   `bits` (2020–2022), 13 `f8` med `eor` (2022), 9 `old` (2020–2023) och 49 `84` med `eor` (2022–2025, också Sparkle 3:s
-  Nightworks, Crimbo 1982 och Fünfzig 90%), sammanlagt 1 794 bundlar och 4 459 filer (16,9 MB), 4 ms per disk. Inte
-  lästa: Lethargys Median (fyra sidor) och Padawans Awakening, vars ändrade drivkod räknar annorlunda. Ingen av dem tas
-  för en Spindle-, Bitfire-, BoozeLoader- eller Pirate Slayer-disk.
+  Nightworks, Crimbo 1982 och Fünfzig 90%), sammanlagt 1 794 bundlar och 4 459 filer (16,9 MB), 4 ms per disk. Ingen
+  av dem tas för en Spindle-, Bitfire-, BoozeLoader- eller Pirate Slayer-disk. (Median och Padawans Awakening lästes
+  inte då; se nedan.)
 - **De nyaste** (2026-12-06): Colors tre sidor (22, 15 och 31 bundlar i 645, 536 och 561 block, IL 4/3/3/3, sidorna 0 →
   1 → 2), Wavemode (29), Aloft (43, 28 och 39), Abstracto (19 och 26), Green Demo (15) och Krakrz Kräktro 2 (49) läses
   till sidans slut, och katalogen stämmer för varje bundle. **Mot loadern i Sindri**, minnet jämfört med läsarens byte
@@ -8181,6 +8201,18 @@ Sparkle läser text efter en `File:`-post som dess parametrar men hoppar över r
   jämförelse av läsaren före och efter över 1 879 olika diskar (Year-top20, Top200, Top500, Misc-top200,
   Onefile-top200): de 134 som lästes förut ger samma bundlar byte för byte, 11 av dem har nu anropen (`api`, förut
   null), 13 diskar är nya och ingen har fallit bort.
+- **Median och Padawans Awakening** (2026-12-06): Medians två sidor (19 och 24 bundlar i 124 och 589 block; Median
+  (Final): 124 och 604) och Padawans Awakening (29 bundlar i 530 block) läses till sidans slut, och katalogen stämmer
+  för varje bundle. **Mot loadern i Sindri**, minnet jämfört med läsarens byte varje gång den residenta uppackaren
+  avslutar en bundle (`$01e2`), med loaderns egna anrop efter nummer och sidbytet (disk B lagd i stationen två
+  sekunder efter att loadern ber om sida 1, vid 11,6 s): Median alla 19 bundlar på sida A och de 22 den laddar av
+  sida B:s 24 (253 806 byte; den första är den som startprogrammet på sida B laddar, och den stämmer startad
+  därifrån; den sista laddas inte innan demot startar om C64:an vid 152 s), Median (Final) detsamma (253 778 byte),
+  Padawans Awakening alla 29 (demot går runt i sin sista del; 320 bundelslut på 840 s, 1 073 511 byte): inga fel.
+  Läsaren före och efter över samma 1 879 diskar: de 147 som lästes förut ger samma bundlar byte för byte och samma
+  kodning, 5 är nya (Medians fyra och Padawans Awakening) och ingen har fallit bort; katalogen stämmer nu på 142 av
+  de 152 (förut 16: de 13 nyaste och Memento Moris tre GP-diskar), 43 fler har anropet som skickar numret och laddar, och XXX sida 1 säger sin sida (0). 1,1 ms
+  per disk över alla 1 879.
 
 **Test:** `test/sparkle-disk.test.ts`, med diskar som `test/helpers/sparkle-disk.ts` skriver som Sparkle lägger ut dem
 (en egen enkel packare för alla tre slagen av poster, de tre kodningarna, drivens vandring, Memento Moris katalog och
@@ -8192,7 +8224,11 @@ rasterdemot som första bundle, en bundle med en fil under I/O-området och en l
 diskarna skrivs med `stored: 'sent'` (blocken i sändordning, första blockets plats i byte 255, nollsidan i 18/15 eller
 18/14, katalogen baklänges, BAM:ens sidnummer, den nya residenta delens anrop, och Alofts vandring med `back`), och
 testerna täcker dem med bundlar som når förbi spår 18; `fixtures/d64/sparkle-sent-demo.d64` är samma tre bundlar så,
-och e2e-testet *a Sparkle disk of the newest kind …* monterar den.
+och e2e-testet *a Sparkle disk of the newest kind …* monterar den. Medians och Padawans Awakenings skrivs med `fresh`
+(vandringen som börjar om på varje spår, med bundlar förbi spår 18 och spårens början som Medians katalog har dem)
+och `counts: 'eorhi'`, båda med Medians residenta del, interleaven på `$6e` och katalogen baklänges; testerna täcker
+också katalogen baklänges på de andra slagen (`dirBack`), att den framlänges fortfarande läses, och att katalogen
+avgör koden på en sida med bara korta bundlar.
 
 ### 13.5j T64-arkiv (.t64)
 

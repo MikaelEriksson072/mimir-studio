@@ -39,7 +39,11 @@
  *   first block's track, where the walk on that track starts, the sectors left on the track from that block on (all
  *   three coded as the counts), and where in the block the bundle starts. A part loads the next bundle with `jsr
  *   $01f9`; `lda #number / jsr $0160` before it picks another (Memento Mori's third side starts its main code from its
- *   last bundle). Later disks list only the bundles a script gives a number, and not as this reads them.
+ *   last bundle). The drive reads a directory sector into its stack, as it reads every sector, so all disks but the
+ *   first builds of Memento Mori keep it backwards: an entry's bytes are the sector's byte 0, 255, 254 and 253, the
+ *   next one's 252 on, and where in the block the bundle starts is as it is, not coded. Most resident parts have a
+ *   call that sends the number and loads the bundle too, a `jsr $0160` right before the load the boot program jumps
+ *   to (`$0182` in All Hallows Eve, `$0184` in Median).
  * The newest disks (`sent`; read from Lethargy's Colors, 2026, and checked the same way; Wavemode and Aloft too)
  * differ in where things are kept, not in what the blocks hold (`84` items, `eor` counts):
  * - the drive code is 18/11-18/14 ($0300-$06ff in the drive) and its zero page 18/15 (Wavemode and Aloft: 18/11-18/13
@@ -61,7 +65,14 @@
  *   next side's ($ff: none), $fe-$fc and $fa the interleaves the drive takes for this side, and $f9-$f7 three bytes
  *   that say which production the side is of, which the drive code has too. At the end of a side the C64 sends $80 +
  *   the next side's number, and the drive waits for a disk whose BAM has it.
- * A few modified loaders (Lethargy's Median and Padawans Awakening) count otherwise: they are not read. */
+ * Two disks of 2021 with drive code of their own (read from them, and checked the same way):
+ * - Lethargy's Median (`f8` items, `eor` counts): the walk does not go on from where it stood when it comes to a new
+ *   track. It starts two sectors before the last sector it took on the track before (eight before it on track 19,
+ *   past track 18), and that sector plus the sectors on the new track when that is before sector 0
+ *   (`sparkleBlockOrder`'s `fresh`); the interleave is 8, 6, 6, 6, at $6e + the sectors on a track in the zero page.
+ *   The sides count from 0 ($ff in the BAM: 0, $fe: 1), and `lda #$81 / jsr $0160` asks for side 1;
+ * - Padawans Awakening (`f8` items): the walk is the usual one, and its drive's tables decode a byte with bit 7 the
+ *   other way, so its counts are coded `eorhi`: as `eor`, and bit 7 turned. */
 import type { Addr } from '../types';
 import { diskSectors, parseD64, petsciiName, readD64File, sectorOffset, sectorsOnTrack } from './d64';
 
@@ -97,7 +108,7 @@ export interface SparkleDisk {
   /** the loader's zero page (3 bytes from here): the script's ZP; null: no boot program to read it from */
   zp: number | null;
   /** this side's number and the next side's (18/0 bytes $ff and $fe; the newest ones' $ff and $fb, from 0); null: not
-   *  given, or the last side */
+   *  given, or the last side. A side 0 with a next side is the first of a loader that counts them from 0 (Median) */
   side: number | null; next: number | null;
   /** the blocks the bundles take, from 1/0 on */
   blocks: number;
@@ -109,7 +120,8 @@ export interface SparkleDisk {
   /** the directory's header and its 5 characters of ID (the script's Header and ID) */
   header: string; id: string;
   tracks: 35 | 40;
-  /** the drive's directory (18/17-18/18) has every bundle where it is: a part can load one by its index */
+  /** the drive's directory (18/17-18/18) has every bundle where it is (forwards or backwards in its sectors): a part
+   *  can load one by its index */
   indexed: boolean;
   /** the resident part's calls (from the boot program): load the next bundle, and send the drive a bundle's index
    *  (in A) to load next (null: the old one has none); `load`, the call that sends the index and loads the bundle
@@ -126,8 +138,8 @@ export interface SparkleDisk {
 export type SparkleItems = 'old' | 'f8' | '84';
 /** How the drive's counts are coded: `raw`, as they are (the old blocks); `bits`, each bit moved (bit i to 3, 1, 2,
  *  0, 7, 5, 6, 4) and all inverted (Memento Mori); `eor`, EOR $7f when bits 0 and 3 are the same and $76 when not (All
- *  Hallows Eve). */
-export type SparkleCountCode = 'raw' | 'bits' | 'eor';
+ *  Hallows Eve); `eorhi`, as `eor` with bit 7 turned too: EOR $ff and $f6 (Padawans Awakening). */
+export type SparkleCountCode = 'raw' | 'bits' | 'eor' | 'eorhi';
 /** How a sector keeps its block: `plain`, byte for byte as the C64 holds it at $0300-$03ff; `sent`, in the order the
  *  drive sends it, byte 0 and then byte 255 down to byte 1 (Lethargy's Colors, 2026), where the side's first block
  *  says in its byte 255 where its first bundle starts. */
@@ -141,7 +153,7 @@ const COUNT_BITS = [3, 1, 2, 0, 7, 5, 6, 4];
  *  number in the BAM). */
 export function sparkleCount(b: number, code: SparkleCountCode = 'bits'): number {
   if (code === 'raw') return b;
-  if (code === 'eor') return b ^ ((b & 9) === 0 || (b & 9) === 9 ? 0x7f : 0x76);
+  if (code === 'eor' || code === 'eorhi') return b ^ ((b & 9) === 0 || (b & 9) === 9 ? 0x7f : 0x76) ^ (code === 'eorhi' ? 0x80 : 0);
   const v = ~b & 0xff;
   let n = 0;
   for (let i = 0; i < 8; i++) if (v & (1 << COUNT_BITS[i])) n |= 1 << i;
@@ -179,19 +191,22 @@ const LOAD_NEXT = [toPat('A2 00 AD 00 03 D0'), toPat('A2 FF 8E .. 02 E8 BD 00 03
 const FIRST_LOAD = toPat('A9 .. 48 A9 .. 48 4C .. 01');
 
 /** The sectors in the order the drive reads them (track by track, a speed zone's interleave at a time). Past a track's
- *  last sector the walk goes one more sector back on a track of 21; `back`: on every track (Aloft's drive code). */
-export function sparkleBlockOrder(tracks: number, il: readonly number[], back = false): [number, number][] {
+ *  last sector the walk goes one more sector back on a track of 21; `back`: on every track (Aloft's drive code).
+ *  `fresh`: a new track does not go on from where the walk stood, it starts two sectors before the last one taken on
+ *  the track before (eight before it on track 19, past track 18; Median's drive code). */
+export function sparkleBlockOrder(tracks: number, il: readonly number[], back = false, fresh = false): [number, number][] {
   const out: [number, number][] = [];
-  let x = 0;
+  let x = 0, last = -1;
   for (let t = 1; t <= tracks; t++) {
     if (t === 18) { x += 2; continue; }
     const spt = sectorsOnTrack(t), step = il[t <= 17 ? 0 : t <= 24 ? 1 : t <= 30 ? 2 : 3], more = spt === 21 || back ? 1 : 0;
     const wrap = () => { if (x >= spt) { x -= spt; if (x) x -= more; } };
     const taken = new Uint8Array(spt);
+    if (fresh && last >= 0) { x = last - (t === 19 ? 8 : 2); if (x < 0) x += spt; }
     wrap();
     for (let n = 0; n < spt; wrap()) {
       if (taken[x]) { x++; continue; }
-      taken[x] = 1; out.push([t, x]); n++; x += step;
+      taken[x] = 1; out.push([t, x]); n++; last = x; x += step;
     }
   }
   return out;
@@ -353,25 +368,49 @@ export function readSparkleDisk(disk: Uint8Array): SparkleDisk | null {
   // the kinds of blocks and counts: one that unpacks to the end of the side, else the one that unpacks most bundles
   type Try = { got: NonNullable<ReturnType<typeof unpackBlocks>>; items: SparkleItems; counts: SparkleCountCode; stored: SparkleStored; il: [number, number, number, number]; order: [number, number][] };
   let best: Try | null = null;
-  const KINDS = [['f8', 'bits'], ['84', 'eor'], ['84', 'bits'], ['f8', 'eor'], ['old', 'raw'], ['old', 'bits'], ['old', 'eor']] as const;
+  /** the drive's directory (18/17, then 18/18) has every bundle of a try where it is: each entry points at the block
+   *  its bundle starts in. The newest ones keep it backwards as the blocks, a sector at a time, the place in the block
+   *  not coded; the others' drives read it into their stack too, so theirs is backwards with the blocks as they are
+   *  (all but the first builds of Memento Mori, which have it forwards) */
+  const indexedBy = (t: Try): boolean => {
+    const walkOf = new Map<number, number[]>();
+    for (const [tr, s] of t.order) walkOf.set(tr, [...(walkOf.get(tr) ?? []), s]);
+    const has = (backwards: boolean): boolean => {
+      const dir = new Uint8Array(512);
+      dir.set(backwards ? sent(sec(18, 17)) : sec(18, 17), 0); dir.set(backwards ? sent(sec(18, 18)) : sec(18, 18), 256);
+      return t.got.bundles.slice(0, 128).every((u, i) => {
+        const tr = sparkleCount(dir[4 * i], t.counts), walk = walkOf.get(tr), left = sparkleCount(dir[4 * i + 2], t.counts);
+        return tr === t.order[u.at][0] && !!walk && walk[0] === sparkleCount(dir[4 * i + 1], t.counts) && walk[walk.length - left] === t.order[u.at][1];
+      });
+    };
+    return has(t.stored === 'sent') || (t.stored === 'plain' && has(true));
+  };
+  const KINDS = [['f8', 'bits'], ['84', 'eor'], ['84', 'bits'], ['f8', 'eor'], ['old', 'raw'], ['old', 'bits'], ['old', 'eor'], ['f8', 'eorhi']] as const;
   // the blocks as they are with the zero page in 18/14, else in the order they are sent with it in 18/15 (Colors) or
-  // 18/14 (Wavemode; Aloft, whose walk goes one more sector back on every track)
+  // 18/14 (Wavemode; Aloft, whose walk goes one more sector back on every track), else as they are with a walk that
+  // starts afresh on each track (Median)
   const SENT = KINDS.slice(1, 2);
-  for (const [stored, zpSector, setup, kinds, back] of [['plain', 14, WALK_SETUP, KINDS, false], ['sent', 15, WALK_SETUP_SENT, SENT, false], ['sent', 14, WALK_SETUP_SENT, SENT, false], ['sent', 14, WALK_SETUP_SENT, SENT, true], ['sent', 15, WALK_SETUP_SENT, SENT, true]] as const) {
+  for (const [stored, zpSector, setup, kinds, back, fresh] of [['plain', 14, WALK_SETUP, KINDS, false, false], ['sent', 15, WALK_SETUP_SENT, SENT, false, false], ['sent', 14, WALK_SETUP_SENT, SENT, false, false], ['sent', 14, WALK_SETUP_SENT, SENT, true, false], ['sent', 15, WALK_SETUP_SENT, SENT, true, false], ['plain', 14, WALK_SETUP, KINDS, false, true]] as const) {
     const w = find(track18, setup);
     const zpPage = sec(18, zpSector);
     const table = w >= 0 ? track18[w + (stored === 'sent' ? 4 : 1)] : 0x4f;
     const il = SPT.map(spt => (0x100 - zpPage[(table + spt) & 0xff]) & 0xff) as [number, number, number, number];
     if (il.some((v, i) => v < 1 || v >= SPT[i])) continue;
-    const order = sparkleBlockOrder(tracks, il, back);
+    const order = sparkleBlockOrder(tracks, il, back, fresh);
     const blocks = order.map(([t, s]) => (stored === 'sent' ? sent(sec(t, s)) : sec(t, s)));
+    // (the count codes read small counts alike, so a side of short bundles unpacks to its end with more than one of
+    // them: the first one that does, unless a later one is the code the directory is written in)
+    let whole: Try | null = null;
     for (const [i, c] of kinds) {
       const r = unpackBlocks(blocks, i, c, stored);
       if (!r?.bundles.length) continue;
-      if (!best || (r.complete && !best.got.complete) || (r.complete === best.got.complete && r.bundles.length > best.got.bundles.length)) best = { got: r, items: i, counts: c, stored, il, order };
-      if (r.complete) break;
+      const t: Try = { got: r, items: i, counts: c, stored, il, order };
+      if (r.complete) {
+        whole ??= t;
+        if (indexedBy(t)) { whole = t; break; }
+      } else if (!best || (!best.got.complete && r.bundles.length > best.got.bundles.length)) best = t;
     }
-    if (best?.got.complete) break;
+    if (whole) { best = whole; break; }
   }
   if (!best) return null;
   const { items, counts, stored, il, order } = best, got = best.got.bundles, complete = best.got.complete;
@@ -396,45 +435,40 @@ export function readSparkleDisk(disk: Uint8Array): SparkleDisk | null {
         res.set(body.subarray(at(c, 1), at(c, 1) + 0x100), 0);
         res.set(body.subarray(at(c, 7), at(c, 7) + 0x100), 0xa0);
       } else if (old >= 0) [0x20, 0xa0, 0x120].forEach((to, k) => res.set(body.subarray(at(old, 6 * k + 1), at(old, 6 * k + 1) + 0x80), to));
+      const f = find(body, FIRST_LOAD);
+      // (a call that sends an index and loads the bundle is a jsr to the send right before the load the boot program
+      // jumps to)
+      const both = (send: number) => {
+        const at = find(res, [0x20, send & 0xff, send >> 8]);
+        return at >= 0 && f >= 0 && (body[f + 7] | (body[f + 8] << 8)) === 0x160 + at + 3 ? { load: 0x160 + at } : {};
+      };
       if (c >= 0 || old >= 0) {
         const s = find(res, STORE);
         if (find(res, UNPACKER[items]) >= 0 && s >= 0) zp = res[s + 1];
         const next = LOAD_NEXT.map(q => find(res, q)).find(a => a >= 0) ?? -1;
         // the call that sends an index stores it in the loader's third zero page byte first
         const send = find(res, SEND_INDEX);
-        if (next >= 0 && zp != null && res[0] === 0x85 && res[1] === zp + 2) api = { next: 0x160 + next, send: 0x160 };
-        // the newest one starts with its interrupt handler: the call that sends an index is further in, and the one
-        // before the load calls it first (jsr send, right before the load the boot program jumps to)
-        else if (next >= 0 && zp != null && send >= 0 && res[send + 1] === zp + 2) {
-          const both = find(res, [0x20, (0x160 + send) & 0xff, (0x160 + send) >> 8]);
-          api = { next: 0x160 + next, send: 0x160 + send, ...(both >= 0 ? { load: 0x160 + both } : {}) };
-        }
+        if (next >= 0 && zp != null && res[0] === 0x85 && res[1] === zp + 2) api = { next: 0x160 + next, send: 0x160, ...both(0x160) };
+        // the newest one starts with its interrupt handler: the call that sends an index is further in
+        else if (next >= 0 && zp != null && send >= 0 && res[send + 1] === zp + 2) api = { next: 0x160 + next, send: 0x160 + send, ...both(0x160 + send) };
         // the old one goes on where the last bundle ended from the bits and the place it keeps in its first two
         // instructions: lda #bits / ldx #place / bne
         else if (old >= 0 && res[0x20] === 0xa9 && res[0x22] === 0xa2 && res[0x24] === 0xd0) api = { next: 0x180, send: null };
       }
-      const f = find(body, FIRST_LOAD);
       if (f >= 0) start = (((body[f + 1] << 8) | body[f + 4]) + 1) & 0xffff;
     } catch { /* a broken boot program: no start */ }
   }
-  // the directory: each bundle's entry points at the block it starts in, and where in it
-  // (the newest ones keep it backwards as the blocks, a sector at a time, the place in the block not coded)
-  const dir = new Uint8Array(512);
-  dir.set(stored === 'sent' ? sent(sec(18, 17)) : sec(18, 17), 0); dir.set(stored === 'sent' ? sent(sec(18, 18)) : sec(18, 18), 256);
-  const walkOf = new Map<number, number[]>();
-  for (const [t, s] of order) walkOf.set(t, [...(walkOf.get(t) ?? []), s]);
-  const indexed = bundles.slice(0, 128).every((b, i) => {
-    const t = sparkleCount(dir[4 * i], counts), walk = walkOf.get(t), left = sparkleCount(dir[4 * i + 2], counts);
-    return t === b.track && !!walk && walk[0] === sparkleCount(dir[4 * i + 1], counts) && walk[walk.length - left] === b.sector;
-  });
+  const indexed = indexedBy(best);
   const bam = sec(18, 0);
   // (the old disks keep other bytes there)
   const side = items === 'old' ? 0 : sparkleCount(bam[0xff], counts), next = items === 'old' ? 0 : sparkleCount(bam[0xfe], counts);
   // (the newest ones keep twice the number, the first side's 0, and the next side's at $fb)
   const twice = (v: number) => (v & 1 || v >= 0x80 ? null : v >> 1);
+  // (a side 0 is one when a next side is given: Median counts its sides from 0)
+  const nextSide = next > 0 && next < 64 ? next : null;
   const sides = stored === 'sent'
     ? { side: twice(side), next: twice(sparkleCount(bam[0xfb], counts)) }
-    : { side: side > 0 && side < 64 ? side : null, next: next > 0 && next < 64 ? next : null };
+    : { side: (side > 0 && side < 64) || (side === 0 && nextSide != null && items !== 'old') ? side : null, next: nextSide };
   return {
     bundles, items, counts, stored, complete, start, il, zp, ...sides,
     blocks: got[got.length - 1].last + 1, boot: bootFile?.name ?? null, header: img.name, id: petsciiName(bam.subarray(0xa2, 0xa7)).trim(), tracks, indexed, api,
@@ -463,7 +497,7 @@ export function sparkleScript(disk: SparkleDisk, name: string): string[] {
     `# Sparkle loader script, rebuilt by Mimir Studio from ${name} (Sparkle): ${n} bundle${n === 1 ? '' : 's'}, ${chunks} file${chunks === 1 ? '' : 's'}.`,
     '# A paragraph is a loader call. The file names are made up: each is a PRG of the bytes the bundle loads at that address.',
   ];
-  if (disk.side != null) out.push(`# This is side ${disk.side}${disk.next != null ? `; the loader goes on with side ${disk.next}` : ', the last one'}${disk.stored === 'sent' ? ' (the loader counts the sides from 0)' : ''}.`);
+  if (disk.side != null) out.push(`# This is side ${disk.side}${disk.next != null ? `; the loader goes on with side ${disk.next}` : ', the last one'}${disk.stored === 'sent' || disk.side === 0 ? ' (the loader counts the sides from 0)' : ''}.`);
   if (!disk.complete) out.push('# The last bundle of the side did not unpack: its last block counts on one more, where the blocks are not Sparkle blocks.');
   out.push(`Path:\t"${name.replace(/\.(d64|g64)$/i, '')}.d64"`, `Header:\t${disk.header}`, `ID:\t${disk.id}`);
   if (disk.boot != null) out.push(`Name:\t${disk.boot}`);

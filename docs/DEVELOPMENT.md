@@ -770,7 +770,16 @@ the reference as a patch in `test/helpers/reference.ts`):
     loads it (`$019c`). Checked against the loader in Sindri at each bundle's end: Colors (68 bundles, 703 670 bytes),
     Wavemode (29), Aloft (69 of its first two sides' 71); and against the reader as it was over 1 879 different disks:
     the 134 read before give the same bundles, 13 are new (Colors, Wavemode, Aloft, Abstracto, Green Demo, Krakrz
-    Kräktro 2).
+    Kräktro 2). Median and Padawans Awakening (2021, drive code of their own) are read too (2026-12-06): Median's
+    walk starts afresh on each track, two sectors before the last one taken on the track before and eight before it
+    on track 19 (`sparkleBlockOrder`'s `fresh`), and Padawans Awakening's counts have bit 7 turned (`SparkleCountCode`
+    `eorhi`). Found with it: the drive's directory is backwards in its sectors on every disk but the first builds of
+    Memento Mori (the drive reads a sector into its stack), so `indexed` is now true on 142 of the 152 disks read (16
+    before); the count codes read small counts alike, so when more than one reads a side to its end the directory
+    says which it is; and `api.load` is found in every resident part that has a `jsr` to the send right before the
+    load the boot program jumps to (`$0182` All Hallows Eve, `$0184` Median, `$019c` Colors). Checked against the
+    loader in Sindri at each bundle's end: Median 41 of its 43 bundles with the change of side (253 806 bytes),
+    Padawans Awakening all 29 (1 073 511 bytes over 320 loads); the 147 disks read before give the same bundles.
 35. T64 tape archives (spec 13.5j) are new. `readT64` (`packages/core/src/c64/t64.ts`; `readTape` takes a T64 by its
     header, so every place a TAP goes takes one) reads the directory as VICE does: every entry of type 1 is a file,
     whatever the header says is used, in the directory's order; a file is as long as its end says only when its bytes

@@ -4,7 +4,10 @@
  * directory and the side numbers. The drive code and the boot program are only the few bytes the reader knows them by;
  * nothing of Sparkle's own code is on the disks. The newest disks (`stored: 'sent'`, Lethargy's Colors): each block in
  * the order the drive sends it, the first one with where its bundle starts in its byte 255, the zero page in 18/15 (or
- * 18/14 as Aloft has it), the directory backwards and the sides from 0, twice the number in the BAM. */
+ * 18/14 as Aloft has it), the directory backwards and the sides from 0, twice the number in the BAM. Median's and
+ * Padawans Awakening's (`median`): the blocks as they are, Median's resident part, the interleave at $6e in the zero
+ * page and the directory backwards; with `fresh` the walk that starts afresh on each track, with `eorhi` counts
+ * Padawans Awakening's. */
 import { makeD64, sectorsOnTrack, sparkleBlockOrder, type SparkleCountCode, type SparkleItems, type SparkleStored } from '../../src';
 
 /** a piece of a bundle: its bytes from `start` on, `io` when it goes under the I/O area */
@@ -12,10 +15,10 @@ export interface FakeSegment { start: number; bytes: number[]; io?: boolean }
 export type FakeBundle = FakeSegment[];
 
 const COUNT_BITS = [3, 1, 2, 0, 7, 5, 6, 4];
-/** a count as the drive reads it: as it is, each bit moved and all inverted, or EOR $7f/$76 */
+/** a count as the drive reads it: as it is, each bit moved and all inverted, EOR $7f/$76, or that with bit 7 turned */
 export function sparkleCode(n: number, code: SparkleCountCode = 'bits'): number {
   if (code === 'raw') return n & 0xff;
-  if (code === 'eor') return n ^ ((n & 9) === 0 || (n & 9) === 9 ? 0x7f : 0x76);
+  if (code === 'eor' || code === 'eorhi') return n ^ ((n & 9) === 0 || (n & 9) === 9 ? 0x7f : 0x76) ^ (code === 'eorhi' ? 0x80 : 0);
   let v = 0;
   for (let i = 0; i < 8; i++) if (n & (1 << i)) v |= 1 << COUNT_BITS[i];
   return ~v & 0xff;
@@ -144,16 +147,25 @@ const offset = (t: number, s: number) => { let n = 0; for (let k = 1; k < t; k++
 /** The boot program: a BASIC line, the copy of the resident part, and the first load (`lda #>start-1 / pha / lda
  *  #<start-1 / pha / jmp load`). The resident part has, a few bytes each, the call that sends a bundle's index at
  *  $0160, the receive loop's last read, the block unpacker's item byte and store, and the call that loads the next
- *  bundle: Memento Mori's (`f8`, from $01f9), All Hallows Eve's (`84`, from $0200), or the old one at $0180-$02ff,
+ *  bundle: Memento Mori's (`f8`, from $01f9), All Hallows Eve's (`84`, from $0200, with the call that sends an index
+ *  and loads at $0182), or the old one at $0180-$02ff,
  *  copied in three halves (`lda #bits / ldx #place / bne` at $0180, no index). The newest one (`sent`, Colors'):
  *  an interrupt handler at $0160, the call that sends an index at $017a, the one that calls it and loads at $019c
- *  (the load itself from $019f), and the next bundle from $021c. */
-export function sparkleBoot(start: number, items: SparkleItems = 'f8', stored: SparkleStored = 'plain'): Uint8Array {
+ *  (the load itself from $019f), and the next bundle from $021c. Median's (`median`): `f8` items, the call that sends
+ *  an index at $0160, the one that calls it and loads at $0184 (the load from $0187), the next bundle from $01fc. */
+export function sparkleBoot(start: number, items: SparkleItems = 'f8', stored: SparkleStored = 'plain', median = false): Uint8Array {
   const res = new Uint8Array(0x1a0).fill(0xea); // $0160-$02ff
   const put = (a: number, b: number[]) => res.set(b, a - 0x160);
-  put(stored === 'sent' ? 0x1dc : 0x1be, [0x2d, 0x00, 0xdd, 0x8d, 0x00, 0xdd, 0x09, 0x00, 0x9d, 0x00, 0x03, 0x50, 0xcc]);
+  put(stored === 'sent' ? 0x1dc : median ? 0x1c4 : 0x1be, [0x2d, 0x00, 0xdd, 0x8d, 0x00, 0xdd, 0x09, 0x00, 0x9d, 0x00, 0x03, 0x50, 0xcc]);
   let first = 0x0181;
-  if (stored === 'sent') {
+  if (median) {
+    first = 0x0187;
+    put(0x160, [0x85, 0x04]);
+    put(0x184, [0x20, 0x60, 0x01]);
+    put(0x1fc, [0xa2, 0xff, 0x8e, 0xb6, 0x02, 0xe8, 0xad, 0x00, 0x03, 0x8e, 0x00, 0x03, 0xd0, 0x06]);
+    put(0x22f, [0xbd, 0x00, 0x03, 0xf0, 0xb6, 0xc9, 0xf8, 0xb0, 0xa0, 0x4a, 0x4b, 0xfe, 0xa8, 0x49, 0xff, 0x65, 0x02]);
+    put(0x26d, [0x91, 0x02, 0x88, 0xd0, 0xf8]);
+  } else if (stored === 'sent') {
     first = 0x019f;
     put(0x160, [0x48, 0x8a, 0x48, 0x98, 0x48, 0xa5, 0x01, 0x48]);
     put(0x17a, [0x85, 0x04, 0x20, 0x05, 0x02, 0xa2, 0x18, 0x8e, 0x00, 0xdd]);
@@ -169,6 +181,7 @@ export function sparkleBoot(start: number, items: SparkleItems = 'f8', stored: S
   } else if (items === '84') {
     first = 0x0185;
     put(0x160, [0x85, 0x04]);
+    put(0x182, [0x20, 0x60, 0x01]);
     put(0x200, [0xa2, 0xff, 0x8e, 0xbf, 0x02, 0xe8, 0xbd, 0x00, 0x03, 0xd0, 0x05]);
     put(0x232, [0xbd, 0x00, 0x03, 0x10, 0x9f, 0x8c, 0x55, 0x02, 0x4b, 0x7c, 0x4a, 0xc9, 0x02]);
     put(0x278, [0x91, 0x02, 0x88, 0xd0, 0xf8]);
@@ -190,12 +203,14 @@ export function sparkleBoot(start: number, items: SparkleItems = 'f8', stored: S
 }
 
 /** A Sparkle disk side with these bundles (the first loaded by the boot program, which then goes to `start`). */
-export function makeSparkleDisk(bundles: FakeBundle[], o: { name?: string; il?: [number, number, number, number]; start?: number; side?: number; next?: number; dir?: boolean; boot?: boolean; items?: SparkleItems; counts?: SparkleCountCode; stored?: SparkleStored; zpSector?: 14 | 15; back?: boolean } = {}): Uint8Array {
+export function makeSparkleDisk(bundles: FakeBundle[], o: { name?: string; il?: [number, number, number, number]; start?: number; side?: number; next?: number; dir?: boolean; boot?: boolean; items?: SparkleItems; counts?: SparkleCountCode; stored?: SparkleStored; zpSector?: 14 | 15; back?: boolean; median?: boolean; fresh?: boolean; dirBack?: boolean } = {}): Uint8Array {
   const stored = o.stored ?? 'plain', sent = stored === 'sent';
-  const il = o.il ?? [4, 3, 3, 3], items = o.items ?? (sent ? '84' : 'f8'), counts = o.counts ?? (items === 'old' ? 'raw' : items === '84' ? 'eor' : 'bits');
+  // (Median's and Padawans Awakening's drive: `f8` blocks as they are, counts EOR, the directory backwards)
+  const median = !!(o.median || o.fresh || o.counts === 'eorhi');
+  const il = o.il ?? (median ? [8, 6, 6, 6] : [4, 3, 3, 3]), items = o.items ?? (sent ? '84' : 'f8'), counts = o.counts ?? (items === 'old' ? 'raw' : items === '84' || median ? 'eor' : 'bits');
   const img = makeD64({ name: o.name ?? 'SPARKLE DEMO', id: 'SP', files: [] });
   const { blocks, starts } = packSparkle(bundles, items, counts, stored);
-  const order = sparkleBlockOrder(35, il, o.back);
+  const order = sparkleBlockOrder(35, il, o.back, o.fresh);
   if (blocks.length > order.length) throw new Error('too many blocks');
   const bam = offset(18, 0);
   const take = (t: number, s: number) => {
@@ -213,13 +228,15 @@ export function makeSparkleDisk(bundles: FakeBundle[], o: { name?: string; il?: 
     // the drive code: the walk's setup (ldx $4f,y / stx / one more back on a track of 21) and the zero page in 18/14
     // with each zone's interleave as sbx takes it
     img.set([0x78, 0xa9, 0x7a, 0x8d, 0x02, 0x18, 0xa9, 0x10, 0x8d, 0x00, 0x18, 0xa2, 0x00, 0xbd, 0x00, 0x06, 0x95, 0x00], offset(18, 15));
-    img.set([0xb6, 0x4f, 0x8e, 0x93, 0x02, 0xa2, 0x01, 0x86, 0x28, 0xc0, 0x15, 0xf0, 0x01, 0xca, 0x8e, 0x9d, 0x02], offset(18, 13) + 0xb9);
+    // (Median's keeps the interleave at $6e + the sectors on a track)
+    img.set([0xb6, median ? 0x6e : 0x4f, 0x8e, 0x93, 0x02, 0xa2, 0x01, 0x86, 0x28, 0xc0, 0x15, 0xf0, 0x01, 0xca, 0x8e, 0x9d, 0x02], offset(18, 13) + 0xb9);
     for (const s of [11, 12, 13, 14, 15]) take(18, s);
   }
-  [21, 19, 18, 17].forEach((spt, i) => { img[offset(18, zpSector) + 0x4f + spt] = (0x100 - il[i]) & 0xff; });
-  // the directory (Memento Mori's): a bundle's track, where the walk starts on it, the sectors left there, where in
-  // the block it starts. The newest ones': backwards as the blocks, the entries after the last bundle a copy of it
-  if (o.dir ?? (sent || (items === 'f8' && counts === 'bits'))) {
+  [21, 19, 18, 17].forEach((spt, i) => { img[offset(18, zpSector) + (median ? 0x6e : 0x4f) + spt] = (0x100 - il[i]) & 0xff; });
+  // the directory (Memento Mori's first builds'): a bundle's track, where the walk starts on it, the sectors left
+  // there, where in the block it starts. The newest ones', Median's and with `dirBack` (as every later disk has it):
+  // backwards as the drive reads a sector, the entries after the last bundle a copy of it
+  if (o.dir ?? (sent || median || (items === 'f8' && counts === 'bits'))) {
     const walk = new Map<number, number[]>();
     for (const [t, s] of order) walk.set(t, [...(walk.get(t) ?? []), s]);
     const entry = (n: number) => {
@@ -228,7 +245,7 @@ export function makeSparkleDisk(bundles: FakeBundle[], o: { name?: string; il?: 
       return [sparkleCode(t, counts), sparkleCode(w[0], counts), sparkleCode(w.length - w.indexOf(s), counts), x];
     };
     const dir = offset(18, 17);
-    if (sent) for (let n = 0; n < 128; n++) entry(n).forEach((v, j) => { img[offset(18, n < 64 ? 17 : 18) + ((256 - (4 * (n & 63) + j)) & 0xff)] = v; });
+    if (sent || median || o.dirBack) for (let n = 0; n < 128; n++) entry(n).forEach((v, j) => { img[offset(18, n < 64 ? 17 : 18) + ((256 - (4 * (n & 63) + j)) & 0xff)] = v; });
     else starts.slice(0, 128).forEach((_, n) => img.set(entry(n), dir + 4 * n));
     take(18, 17); take(18, 18);
   }
@@ -245,7 +262,7 @@ export function makeSparkleDisk(bundles: FakeBundle[], o: { name?: string; il?: 
   }
   if (o.boot !== false) {
     // the boot program on 18/7 on, the directory's first entry
-    const boot = sparkleBoot(o.start ?? 0x0810, items, stored);
+    const boot = sparkleBoot(o.start ?? 0x0810, items, stored, median);
     const secs = sent ? [7, 8, 9, 10, 2] : [7, 8, 9, 10, 16];
     const n = Math.ceil(boot.length / 254);
     for (let k = 0; k < n; k++) {

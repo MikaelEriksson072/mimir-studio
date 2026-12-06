@@ -69,7 +69,7 @@ describe('Sparkle disks', () => {
     const bundles: FakeBundle[] = [...BUNDLES, [{ start: 0x6000, bytes: far(7) }, { start: 0x9000, bytes: far(9) }]];
     const disk = makeSparkleDisk(bundles, { items: '84', start: 0x0100, side: 2, next: 3 });
     const d = readSparkleDisk(disk)!;
-    expect(d).toMatchObject({ items: '84', counts: 'eor', complete: true, start: 0x0100, zp: 2, side: 2, next: 3, indexed: false, api: { next: 0x200, send: 0x160 } });
+    expect(d).toMatchObject({ items: '84', counts: 'eor', complete: true, start: 0x0100, zp: 2, side: 2, next: 3, indexed: false, api: { next: 0x200, send: 0x160, load: 0x182 } });
     expect(d.bundles.length).toBe(bundles.length);
     bundles.forEach((b, n) => b.forEach((seg, k) => {
       const c = d.bundles[n].chunks[k];
@@ -166,6 +166,76 @@ describe('Sparkle disks', () => {
     expect([1, 2, 7, 17, 20, 21, 26, 29, 31, 32].map(t => track(aloft, t)[0])).toEqual([0, 1, 1, 1, 5, 5, 5, 5, 5, 5]);
     expect(track(aloft, 1)).toEqual(track(colors, 1));
     expect(new Set(aloft.map(([t, s]) => `${t}/${s}`)).size).toBe(683 - 19);
+  });
+
+  it('read Median\'s kind: a walk that starts afresh on each track, the directory backwards, sides from 0, a call that sends and loads', () => {
+    // Lethargy's Median (2021): `f8` items and EOR counts with drive code of its own. The walk on a new track starts
+    // two sectors before the last one taken on the track before (eight before it on track 19)
+    let seed = 4711;
+    const noise = (n: number) => Array.from({ length: n }, () => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return (seed >>> 16) & 0xff; });
+    const bundles: FakeBundle[] = Array.from({ length: 14 }, (_, n) => [{ start: 0x1000 + n * 0x0e00, bytes: mixed(900, n + 1) }, { start: 0xe000, bytes: noise(8000) }]);
+    const disk = makeSparkleDisk(bundles, { fresh: true, side: 0, next: 1, start: 0xc000 });
+    const d = readSparkleDisk(disk)!;
+    expect(d).toMatchObject({ items: 'f8', counts: 'eor', stored: 'plain', complete: true, indexed: true, start: 0xc000, zp: 2, side: 0, next: 1, il: [8, 6, 6, 6], api: { next: 0x1fc, send: 0x160, load: 0x184 } });
+    expect(d.blocks).toBeGreaterThan(17 * 21 + 3 * 19);
+    bundles.forEach((b, n) => b.forEach((seg, k) => expect([...d.bundles[n].chunks[k].bytes], `bundle ${n} chunk ${k}`).toEqual(seg.bytes)));
+    // the directory, backwards from the sector's first byte: track 1, the walk from sector 0, 21 sectors left, at 0
+    const dir = disk.subarray(offset(18, 17), offset(18, 17) + 256);
+    expect([dir[0], dir[255], dir[254]].map(b => sparkleCount(b, 'eor'))).toEqual([1, 0, 21]);
+    expect(sparkleScript(d, 'median.d64')[2]).toBe('# This is side 0; the loader goes on with side 1 (the loader counts the sides from 0).');
+    // the second side: its number, and no next one
+    expect(readSparkleDisk(makeSparkleDisk(bundles, { fresh: true, side: 1 }))).toMatchObject({ side: 1, next: null, complete: true, indexed: true });
+    // the walk, as Median's directory has where it starts on a track; track 1 as the drive sent its blocks
+    const median = sparkleBlockOrder(35, [8, 6, 6, 6], false, true);
+    const track = (t: number) => median.filter(([u]) => u === t).map(([, s]) => s);
+    expect(track(1)).toEqual([0, 8, 16, 2, 10, 18, 4, 12, 20, 6, 14, 1, 9, 17, 3, 11, 19, 5, 13, 7, 15]);
+    expect(track(2).slice(0, 6)).toEqual([13, 0, 8, 16, 2, 10]);
+    expect([1, 2, 3, 4, 5, 6, 10, 11, 16, 17, 19, 20, 22, 23, 24, 25, 26, 30, 31].map(t => track(t)[0])).toEqual([0, 13, 5, 13, 5, 13, 13, 5, 13, 5, 7, 18, 2, 13, 5, 16, 13, 1, 15]);
+    expect(median.length).toBe(683 - 19);
+    expect(new Set(median.map(([t, s]) => `${t}/${s}`)).size).toBe(median.length);
+    // (the usual walk goes on from where it stood: sector 1 on track 2)
+    expect(sparkleBlockOrder(35, [8, 6, 6, 6]).find(([t]) => t === 2)).toEqual([2, 1]);
+  });
+
+  it('read Padawans Awakening\'s kind: the usual walk, counts with bit 7 turned too', () => {
+    // its first block (111 more), the bundle the demo loads by its number first (20 more) and the one after it (19)
+    expect([0x90, 0xeb, 0xe5].map(b => sparkleCount(b, 'eorhi'))).toEqual([111, 20, 19]);
+    for (let n = 0; n < 256; n++) expect(sparkleCount(sparkleCode(n, 'eorhi'), 'eorhi')).toBe(n);
+    for (let n = 0; n < 256; n++) expect(sparkleCount(sparkleCode(n, 'eor'), 'eor')).toBe(n);
+    // (bytes that do not pack: every bundle takes blocks of its own, so the counts are what the reader goes by)
+    let seed = 99;
+    const noise = (n: number) => Array.from({ length: n }, () => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return (seed >>> 16) & 0xff; });
+    const bundles: FakeBundle[] = Array.from({ length: 9 }, (_, n) => [{ start: 0x2000 + n * 0x0c00, bytes: mixed(300, n + 3) }, { start: 0xe000, bytes: noise(2500) }]);
+    const disk = makeSparkleDisk(bundles, { counts: 'eorhi', start: 0xc000 });
+    const d = readSparkleDisk(disk)!;
+    expect(d).toMatchObject({ items: 'f8', counts: 'eorhi', stored: 'plain', complete: true, indexed: true, side: null, next: null, il: [8, 6, 6, 6], api: { next: 0x1fc, send: 0x160, load: 0x184 } });
+    bundles.forEach((b, n) => b.forEach((seg, k) => expect([...d.bundles[n].chunks[k].bytes], `bundle ${n} chunk ${k}`).toEqual(seg.bytes)));
+    // the usual walk goes on from the track before: where Padawans Awakening's directory has it start
+    const order = sparkleBlockOrder(35, [8, 6, 6, 6]);
+    const track = (t: number) => order.filter(([u]) => u === t).map(([, s]) => s);
+    expect([1, 6, 9, 13, 17, 19, 22, 25].map(t => track(t)[0])).toEqual([0, 1, 1, 1, 1, 3, 3, 3]);
+    // a side of short bundles: counts under 16 read the same as Memento Mori's, so the side unpacks to its end both
+    // ways, and the directory says which code it is (21 sectors left on the first track is not the same in the two)
+    const short: FakeBundle[] = Array.from({ length: 9 }, (_, n) => [{ start: 0x2000 + n * 0x0c00, bytes: mixed(2500, n + 3) }]);
+    expect(readSparkleDisk(makeSparkleDisk(short, { counts: 'eorhi' }))).toMatchObject({ counts: 'eorhi', complete: true, indexed: true });
+    const bare = readSparkleDisk(makeSparkleDisk(short, { counts: 'eorhi', dir: false }))!;
+    expect(bare).toMatchObject({ counts: 'bits', complete: true, indexed: false });
+    short.forEach((b, n) => expect([...bare.bundles[n].chunks[0].bytes], `bundle ${n}`).toEqual(b[0].bytes));
+  });
+
+  it('read the directory backwards, as the drive reads a sector into its stack: every disk after the first builds of Memento Mori', () => {
+    // All Hallows Eve's kind and Memento Mori's, with the directory as their disks have it
+    const bundles: FakeBundle[] = Array.from({ length: 6 }, (_, n) => [{ start: 0x3000 + n * 0x1000, bytes: mixed(3500, n + 7) }]);
+    for (const items of ['84', 'f8'] as const) {
+      const disk = makeSparkleDisk(bundles, { items, dir: true, dirBack: true });
+      expect(readSparkleDisk(disk), items).toMatchObject({ items, complete: true, indexed: true });
+      // an entry's bytes are the sector's byte 0, 255, 254 and 253: track 1, the walk from sector 0, 21 sectors left
+      const dir = disk.subarray(offset(18, 17), offset(18, 17) + 256);
+      expect([dir[0], dir[255], dir[254]].map(b => sparkleCount(b, items === '84' ? 'eor' : 'bits')), items).toEqual([1, 0, 21]);
+      // forwards, as the first builds have it, is read too; neither when it is not there
+      expect(readSparkleDisk(makeSparkleDisk(bundles, { items, dir: true })), items).toMatchObject({ indexed: true });
+      expect(readSparkleDisk(makeSparkleDisk(bundles, { items, dir: false })), items).toMatchObject({ indexed: false, complete: true });
+    }
   });
 
   it('walk the sectors the way the drive does: Memento Mori\'s first tracks', () => {
@@ -269,6 +339,26 @@ describe('the Sparkle disk fixture', () => {
     expect(new Uint8Array(readFileSync(path))).toEqual(disk);
     const d = readSparkleDisk(disk)!;
     expect(d).toMatchObject({ stored: 'sent', items: '84', counts: 'eor', complete: true, indexed: true, side: 0, next: 1, start: 0x0810, api: { next: 0x21c, send: 0x17a, load: 0x19c } });
+    expect(d.bundles.map(b => b.chunks.map(c => [c.start, c.end]))).toEqual([[[0x0801, 0x0801 + demo.length - 2]], [[0x3000, 0x34b0], [0xd000, 0xd1f4]], [[0x0400, 0x0428]]]);
+    expect([...d.bundles[0].chunks[0].bytes]).toEqual(demo.slice(2));
+    expect(readBitfireDisk(disk)).toBeNull();
+    expect(readSpindleDisk(disk)).toBeNull();
+    expect(readBoozeDisk(disk)).toBeNull();
+  });
+
+  it('has Median\'s kind too, fixtures/d64/sparkle-median-demo.d64: the same bundles as Median\'s disks keep them, the first of two sides', () => {
+    const demo = [...readFileSync(join(__dirname, '../../../fixtures/prg/raster-demo.prg'))];
+    const bundles: FakeBundle[] = [
+      [{ start: demo[0] | (demo[1] << 8), bytes: demo.slice(2) }],
+      [{ start: 0x3000, bytes: mixed(1200, 5) }, { start: 0xd000, bytes: mixed(500, 6), io: true }],
+      [{ start: 0x0400, bytes: Array.from({ length: 40 }, (_, i) => 0x41 + (i % 26)) }],
+    ];
+    const disk = makeSparkleDisk(bundles, { fresh: true, start: 0x0810, side: 0, next: 1 });
+    const path = join(__dirname, '../../../fixtures/d64/sparkle-median-demo.d64');
+    if (process.env.WRITE_FIXTURES) writeFileSync(path, disk);
+    expect(new Uint8Array(readFileSync(path))).toEqual(disk);
+    const d = readSparkleDisk(disk)!;
+    expect(d).toMatchObject({ stored: 'plain', items: 'f8', counts: 'eor', complete: true, indexed: true, side: 0, next: 1, start: 0x0810, il: [8, 6, 6, 6], api: { next: 0x1fc, send: 0x160, load: 0x184 } });
     expect(d.bundles.map(b => b.chunks.map(c => [c.start, c.end]))).toEqual([[[0x0801, 0x0801 + demo.length - 2]], [[0x3000, 0x34b0], [0xd000, 0xd1f4]], [[0x0400, 0x0428]]]);
     expect([...d.bundles[0].chunks[0].bytes]).toEqual(demo.slice(2));
     expect(readBitfireDisk(disk)).toBeNull();
