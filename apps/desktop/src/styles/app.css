@@ -2965,6 +2965,11 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
   .reasm-dbg-bar .scr-dbg-tools { gap: 4px; }
   .reasm-dbg-bar .scr-dbg-tools .btn, .reasm-dbg-bar .reasm-dbg-screen { width: 28px; padding: 0; justify-content: center; }
 }
+/* (C64 + drive is its icon as soon as the keys are left out: its words would push the other buttons together) */
+@container dbgbar (max-width: 1300px) {
+  .reasm-dbg-bar .reasm-dbg-follow .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .reasm-dbg-bar .reasm-dbg-follow { width: 28px; padding: 0; justify-content: center; }
+}
 .reasm-dbg-row { flex: 1; min-height: 0; display: flex; container: dbgrow / inline-size; }
 .reasm-dbg-row > .listing-wrap { min-width: 0; }
 /* the panel and the screen beside the listing, which keeps 420px; a row too narrow for the three has the screen over the panel */
@@ -3018,6 +3023,39 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .reasm-live-code .live-adr { color: var(--fg-3); width: 5ch; }
 .reasm-live-code .live-bytes { color: var(--fg-3); width: 10ch; }
 .reasm-live-code .live-text.ill { color: var(--warn-fg, var(--bm-amber)); }
+/* following (C64 + drive): the instructions that ran since the lines were drawn last, the loop a run is in */
+.live-row.lit { background: color-mix(in srgb, var(--live) 11%, transparent); box-shadow: inset 3px 0 0 color-mix(in srgb, var(--live) 55%, transparent); }
+.live-row.lit .live-adr { color: var(--live); }
+.live-row.lit.at-pc { background: color-mix(in srgb, var(--live) 28%, transparent); box-shadow: inset 3px 0 0 var(--live); }
+/* (a narrow column of code has no room for the bytes) */
+.reasm-live { container: livecode / inline-size; }
+@container livecode (max-width: 330px) { .reasm-live-code .live-bytes { display: none; } .reasm-live-head { padding-left: 8px; } }
+/* the drive's code beside the listing (C64 + drive): a column of its own between the listing and the panel, with
+   the drive's registers, the head and the serial bus over its memory read as code */
+.reasm-dbg-row.following > .listing-wrap { flex: 1 1 0; min-width: min(250px, 42%); }
+.reasm-dbg-row > .splitter.v.reasm-drive-split { width: 4px; flex: none; display: block; }
+.reasm-drive { flex: 0 1 400px; min-width: 190px; min-height: 0; display: flex; flex-direction: column; background: var(--editor); container: drive / inline-size; }
+.reasm-drive-head { display: flex; align-items: center; gap: 6px; padding: 4px 4px 4px 10px; min-height: 29px; border-bottom: 1px solid color-mix(in srgb, var(--hint) 35%, var(--line)); background: color-mix(in srgb, var(--hint) 12%, transparent); white-space: nowrap; min-width: 0; }
+.reasm-drive-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.reasm-drive-what b { font-weight: 600; }
+.reasm-drive-x { width: 22px; padding: 0; justify-content: center; font-size: 15px; line-height: 1; flex: none; }
+.dbg-regs.dense.reasm-drive-regs { padding: 4px 10px 0; width: auto; flex: none; overflow: hidden; }
+.reasm-drive-state { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; padding: 3px 10px 5px; border-bottom: 1px solid var(--line); color: var(--fg-2); }
+.drv-lamp { color: var(--fg-3); }
+.drv-lamp::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 4px; background: var(--line-2); }
+.drv-lamp.on { color: var(--fg); }
+.drv-lamp.on::before { background: var(--ok); }
+.drv-lamp.led.on::before { background: var(--err); }
+.drv-buses { display: inline-flex; gap: 9px; font: 11.5px var(--font-code); }
+.drv-bus { color: var(--fg-3); }
+.drv-bus b { font-weight: 600; color: var(--fg-2); }
+.drv-bus.low { color: var(--warn); }
+.drv-bus.low b { color: var(--fg); }
+.reasm-drive-code td.live-adr { padding-left: 10px; width: calc(5ch + 10px); }
+.reasm-drive-code .drv-note { color: var(--fg-3); }
+.reasm-drive-none { padding: 10px 12px; white-space: normal; }
+@container drive (max-width: 330px) { .reasm-drive-code .live-bytes, .reasm-drive-code .drv-note { display: none; } }
+@container drive (max-width: 470px) { .reasm-drive-code .drv-note { display: none; } }
 .live-row.data .live-text { color: var(--fg-3); }
 .live-row.ran .live-adr { color: var(--fg-1); }
 .live-row.at-pc { background: color-mix(in srgb, var(--live) 28%, transparent); box-shadow: inset 3px 0 0 var(--live); }

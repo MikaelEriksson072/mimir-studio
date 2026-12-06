@@ -5348,7 +5348,8 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     (*1541 ROM: waits for a SYNC*), och rader PC:n aldrig sågs vid är svaga. *Copy* lägger koden som text på urklipp
     (`driveCodeText`). Testdisken `fixtures/d64/fast-load.d64` (BOOT: en BASIC-rad och snabbladdaren från core-testet,
     som skickar sin stationskod med M-W, startar den med M-E och laddar FAST till `$4000`) skrivs av core-testet med
-    `WRITE_FIXTURES=1` och används av e2e.
+    `WRITE_FIXTURES=1` och används av e2e. Stationens kod följs också levande bredvid listningen medan det
+    debuggas (*C64 + drive*; 13.2c, C64:ans och stationens kod sida vid sida).
   - **Bildremsan** (2026-12-04, användarens önskan: en liten bild av skärmen ungefär varannan sekund, och när pekaren
     står på tidslinjen syns vad som var på skärmen då, så att man ser vilken del av demon eller spelet som laddade
     vad): core:s `MediaShots` (c64/media-shots.ts, `MediaLog.frameDone`, som `AsmC64.tick` anropar med varje färdig
@@ -6551,6 +6552,48 @@ adress:
   this project*, *Open as a new project*; debuggningen slutar). Stegning, *Over*, *Out*, *Loop* och *Continue*
   fungerar som i listningen.
 - **ROM**: KERNAL, BASIC, en bank projektet inte har: som förut, med anropet i programmet markerat.
+
+**C64:ans och stationens kod sida vid sida** (2026-12-06, användarens önskan: följa C64:ans och diskstationens kod
+levande, sida vid sida, medan det debuggas). Knappen *C64 + drive* i raden (bara i hela C64:an; också i menyn vid
+Debug-pilen, *Follow the C64's and the drive's code side by side*, och i paletten, `debug-follow`; minns i
+`kr.reasmFollow`) lägger stationens kod i en egen kolumn mellan listningen och debuggerns panel (`ReasmDriveCode`,
+ReasmDrive.tsx; på fliken Listing, dit knappen går när den slås på från en annan flik):
+- **Stationen står där C64:an står.** Sindris 1541 körs annars efter C64:an och hämtas ifatt först när C64:an rör
+  seriebussen. Vid varje stopp (ett steg, en brytpunkt, *Pause*, ett steg bakåt, ett klick i tidslinjen) hämtas den
+  ifatt till C64:ans cykel (`AsmC64.driveCaughtUp`, `C64.syncDrive`), så att dess CPU står där en riktig 1541:as
+  gör i samma ögonblick: ett steg i C64:an för stationen framåt lika lång tid. Att hämta ifatt den tidigare kör
+  samma instruktioner som den ändå skulle köra, så körningen är densamma (laddningen i testet ger samma byte).
+- **Kolumnen** har huvudet *Drive 8: $0564 its own code in RAM* (eller en del av DOS:en med rutinens namn,
+  `driveNow`: delarna är *Stationens CPU*s, 10.7), registren PC, A, X, Y, S och flaggorna med det som ändrats
+  sedan stoppet före markerat, spåret huvudet står på, motorn och lampan, och seriebussens tre linjer ATN, CLK och
+  DATA med vem som drar var och en låg (*C64*, *drive*, *C64+drive*, `BusLine`). Under dem står stationens minne
+  runt PC läst som kod (`driveLiveLines`, core c64/drive-live.ts: sidan före PC:ns sida och tre sidor från den,
+  `liveSpan`), med raden som körs härnäst markerad, VIA-registrens och ROM-rutinernas namn som anmärkning
+  (`driveOperandNote`: *VIA1_PB: serial bus*, *1541 ROM: …*) och antalet gånger raden körts i tipset. Bredden dras
+  i kanten (`kr.reasmDriveW`, 400 px från början; dubbelklick: som den var), anmärkningarna faller bort under 470 px
+  och byten under 330 px. Utan station (körningen startade utan disk) säger kolumnen det. *×* stänger den.
+- **Det som stationen kört** sparas av Sindri när debuggern ber om det (`Drive.ran`, bara i Mimirs hela C64,
+  `ranKept` i asm-c64.ts): på varje adress en instruktion började, dess opkod med `$100` över (`op`, samma form som
+  `AsmC64.cover`, så att `liveLines` låter raderna börja där koden gör det) och hur många gånger (`times`). Det går
+  tillbaka med ett steg bakåt som resten av maskinen (memento.ts delar de oförändrade 4 KB-bitarna).
+- **Medan programmet kör** (*Continue*, i sin tid) är båda levande: stationens kolumn läses om varje bild, och över
+  listningen står C64:ans kod där dess CPU är (`ReasmLiveCode`, slag `run`: *The C64's code, live: at $…*, minnet
+  läst som kod som *Live code*; växeln *LISTING* / *LIVE* visar listningen i stället, med *the program is running,
+  now at $…*). Raderna står stilla medan PC är bland dem (`keepInView`: det rullas först när raden lämnar de
+  mittersta 70 procenten), och instruktionerna som körts sedan förra bilden lyser (`.live-row.lit`, en ton och ett
+  streck i vänsterkanten): stationens ur `ran.times` (`useRanSince`), C64:ans ur spåret av de senaste 1024
+  instruktionerna (`useTracedSince`), så att slingan maskinen snurrar i syns på båda sidor, t.ex. C64:ans bitslinga
+  som läser CLK och DATA bredvid stationens som skriver dem. Vid ett stopp lyser det som kördes sedan stoppet före.
+- **I ROM** visar C64:ans sida, när följandet är på och körningen står i KERNAL eller BASIC, ROM:et runt PC som kod
+  (slag `rom`: *The C64's code at $… in the KERNAL*), med listningen under som förut markerar anropet.
+
+Inte gjort: brytpunkter i stationens kod och stegning av stationen ensam (ett steg är alltid C64:ans, stationen
+följer med i tid), stationen i skriptens `debug` (10.3), kolumnen på källfliken, och stationens kod i profilen.
+Prövat: core drive-live.test.ts (stationen i DOS:ens tomgångsslinga vid starten, ifatt vid varje instruktion med
+egen kod på `$0500` och laddningen ändå rätt, `ran.times` satt tillbaka av ett steg bakåt), och e2e *the C64's and
+the drive's code followed side by side: …* (kolumnen, registren och bussen bredvid listningen, raden får plats,
+ett steg tänder rader, en brytpunkt i laddarens bitslinga ger stationen i sin egen kod och 24 steg flyttar dess PC,
+*Continue* med tända rader på båda sidor, växeln *LISTING* / *LIVE*, *Pause*, kolumnen stängd).
 
 **Var körningen står, i raden.** Efter knapparna har raden en ruta som alltid säger vilket av de fyra det är, med
 ett ord i sin färg, PC och vad som finns där (`WhereChip`, grupp *Where the run is*): `LISTING $082a skip_0827+3`,

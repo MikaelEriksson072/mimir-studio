@@ -43,7 +43,9 @@ or [64tass](https://sourceforge.net/projects/tass64/) project that assembles bac
   click in it sets the whole machine back to that time, the drive in the middle of a load too. Back goes an
   instruction back at a time, Back over and Back out go back over a routine and out to its call; scripts step back
   too (`back()`, `backOver()`, `backOut()`), in the app's debugger and in a whole C64 of their own. The Assembler's
-  own debugger goes back the same way.
+  own debugger goes back the same way. **C64 + drive** puts the 1541's code beside the listing, its CPU where a real
+  drive's is at the C64's cycle (registers, head, motor, the serial bus's lines and who pulls them), and while the
+  program runs both sides are live, the loops they run lit: a fast loader's two ends side by side.
 - **The toolchain built in:** Build & Run in VICE (`F5`) or a debugger (`Shift+F5`), packing with
   [Brokkr](https://github.com/MikaelEriksson072/Brokkr), Mimir's own cruncher, or Exomizer, build templates, a terminal
   and a Git tab.

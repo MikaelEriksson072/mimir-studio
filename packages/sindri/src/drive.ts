@@ -72,6 +72,11 @@ export class Drive implements Bus {
   /** told each time the drive's CPU reads the byte under the head (VIA 2's port A, $1c01 or $1c0f), before it does:
    *  Mimir's log of what the drive read (which sector's data block the head was in then: underHead, headBit) */
   onHeadRead: (() => void) | null = null;
+  /** what the CPU ran, for a debugger that shows the drive's code as it runs (Mimir's): at each address an
+   *  instruction started at, its opcode with $100 over it (`op`; 0: none ran there) and how many times one started
+   *  there (`times`); the addresses are the PC's own 16 bits (code called at a mirror of the RAM, $2303, is there).
+   *  Null: not kept. */
+  ran: { op: Uint16Array; times: Uint32Array } | null = null;
   private lines = 0;
 
   constructor(rom: Uint8Array) {
@@ -191,7 +196,8 @@ export class Drive implements Bus {
     let n: number;
     if (!c.i && (this.via1.irq || this.via2.irq)) { n = c.irq(); this.pass(n); }
     else {
-      const before = CYCLES[this.fetch(c.pc)] - 1;
+      const op = this.fetch(c.pc), before = CYCLES[op] - 1, r = this.ran;
+      if (r) { r.op[c.pc] = 0x100 | op; r.times[c.pc]++; }
       this.pass(before);
       // a JAM stops the drive's CPU for good, as on the real drive; the VIAs and the disk go on
       n = c.step() || 2;

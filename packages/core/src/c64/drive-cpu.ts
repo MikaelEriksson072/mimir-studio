@@ -49,9 +49,10 @@ export interface DriveCodeLine {
   addr: number; bytes: number[]; text: string; note: string | null; heat: number; ran: boolean;
 }
 
-/** what an instruction's operand is in a 1541: a VIA's register, a routine (or a part) of the DOS ROM it calls */
-function noteOf(ram: Uint8Array, a: number): string | null {
-  const op = ram[a & 0x7ff], lo = ram[(a + 1) & 0x7ff], hi = ram[(a + 2) & 0x7ff], w = lo | (hi << 8);
+/** what the operand of the instruction at `a` is in a 1541 (`read`: its memory): a VIA's register, a routine (or a
+ *  part) of the DOS ROM it calls */
+export function driveOperandNote(read: (a: number) => number, a: number): string | null {
+  const op = read(a) & 0xff, lo = read((a + 1) & 0xffff) & 0xff, hi = read((a + 2) & 0xffff) & 0xff, w = lo | (hi << 8);
   const mode = OPCODES[op].mode;
   if (mode !== 'abs' && mode !== 'abx' && mode !== 'aby') return null;
   // (VIA 1 at $1800, VIA 2 at $1c00, each mirrored every 16 bytes up to $1bff and $1fff)
@@ -102,7 +103,7 @@ export function driveCodeLines(s: DriveCodeSnap): DriveCodeLine[] {
         a += cut;
         continue;
       }
-      out.push({ addr: a, bytes: Array.from({ length: len }, (_, k) => read(a + k)), text: d.text, note: noteOf(s.ram, a), heat: s.heat[a], ran: s.heat[a] > 0 });
+      out.push({ addr: a, bytes: Array.from({ length: len }, (_, k) => read(a + k)), text: d.text, note: driveOperandNote(read, a), heat: s.heat[a], ran: s.heat[a] > 0 });
       a += len;
     }
   }

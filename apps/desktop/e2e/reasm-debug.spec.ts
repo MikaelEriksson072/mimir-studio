@@ -1901,3 +1901,131 @@ test('a JavaScript script and the re-assembler\'s debugger: its breakpoints, sto
     await expect(pcRow(page)).toHaveCount(0);
   });
 });
+
+test("the C64's and the drive's code followed side by side: the 1541's code beside the listing, caught up with the C64 at each step, and both live as the program runs", async ({ app, page }) => {
+  // fixtures/d64/fast-load.d64 (core media-log.test.ts): BOOT sends drive code to $0500 with M-W and starts it with
+  // M-E; the drive sends FAST's sectors a bit at a time on DATA as the C64 turns CLK over (BOOT's bit loop: $0894,
+  // its read of the bit at $08a2)
+  const vice = 'C:\\C64\\VICE';
+  const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };
+  test.skip(!process.env.C64_ROMS && !found(), 'needs VICE\'s ROMs');
+  const bar = page.getByRole('group', { name: 'Debugging' });
+  await waitForListing(page);
+  await openSection(page, 'Files');
+  await stubDialogs(app, { open: [join(repoDir, 'fixtures/d64/fast-load.d64')] });
+  await fromFileMenu(page, 'Mount disk images (D64, G64)…');
+  await expect(toast(page, /^Mounted fast-load\.d64/)).toBeVisible();
+  await openSection(page, 'Disk');
+  await page.getByRole('list', { name: 'Files on fast-load.d64' }).getByRole('listitem').filter({ hasText: 'BOOT' }).click();
+  await expect(toast(page, /^Loaded BOOT\.prg at \$0801/)).toBeVisible();
+  await waitForListing(page);
+  await expect(listing(page)).toContainText('SETLFS', { timeout: 30_000 });
+  await runsIn(page, /whole C64/);
+  await page.keyboard.press('Control+F5');
+  await expect(bar).toContainText('the whole C64: RUN typed at READY, the disk in drive 8', { timeout: 30_000 });
+  const follow = bar.getByRole('button', { name: 'C64 + drive' });
+  const drive = page.getByRole('region', { name: 'Drive code, live' });
+  const where = drive.getByRole('status', { name: 'Where the drive\'s CPU is' });
+  const code = drive.getByRole('table', { name: 'The drive\'s memory as code' });
+  const regs = drive.getByRole('table', { name: 'The drive\'s registers' });
+  const live = page.getByRole('region', { name: 'Live code' });
+  /** the drive's PC as its registers have it */
+  const drivePc = async () => ((await regs.locator('td').first().textContent()) ?? '').trim();
+
+  await test.step('the drive\'s code beside the listing: its CPU in the DOS\'s idle loop, the listing with the C64\'s line', async () => {
+    await expect(follow).toHaveAttribute('aria-pressed', 'false');
+    await expect(drive).toBeHidden();
+    await follow.click();
+    await expect(follow).toHaveAttribute('aria-pressed', 'true');
+    await expect(drive).toBeVisible();
+    // (nothing is asked of it yet: the DOS's idle loop, or the disk controller's interrupt that comes every 8 ms)
+    await expect(where).toContainText(/the DOS's idle loop|the disk controller/);
+    // its line: the one row marked, at the PC its registers have, an instruction of the ROM
+    await expect(code.locator('tr.at-pc')).toHaveCount(1);
+    const pc = await drivePc();
+    expect(pc).toMatch(/^[ef][0-9a-f]{3}$/);
+    await expect(code.locator('tr.at-pc .live-adr')).toHaveText(pc);
+    // the head, the motor, the LED and the serial bus's lines
+    const state = drive.getByRole('group', { name: 'The drive and the serial bus' });
+    await expect(state).toContainText(/Track 1[789]/);
+    await expect(state).toContainText('ATN');
+    await expect(state).toContainText('CLK');
+    await expect(state).toContainText('DATA');
+    // the C64 stands in the listing: the listing has its place, its line marked, beside the drive's code
+    await expect(live).toBeHidden();
+    await expect(pcRow(page)).toHaveCount(1);
+    const lb = (await listing(page).boundingBox())!, db = (await drive.boundingBox())!;
+    expect(db.x).toBeGreaterThanOrEqual(lb.x + lb.width - 1);
+    expect(lb.width).toBeGreaterThan(200);
+    expect(db.width).toBeGreaterThan(180);
+    // (the row of buttons still fits)
+    expect(await bar.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await shot(page, 'reasm-follow-stopped');
+  });
+
+  await test.step('a step of the C64\'s moves the drive on by the same time: the instructions it ran are lit', async () => {
+    const before = await pcAdr(page).textContent();
+    await page.keyboard.press('F8');
+    await expect(pcAdr(page)).not.toHaveText(before ?? '');
+    // (an instruction of the C64's is 2 to 7 cycles: the drive ran one or a few of its own)
+    await expect.poll(() => code.locator('tr.lit').count()).toBeGreaterThan(0);
+    expect(await code.locator('tr.lit').count()).toBeLessThan(8);
+    await expect(code.locator('tr.at-pc')).toHaveCount(1);
+  });
+
+  await test.step('as the program runs both are live: the C64\'s code in the listing\'s place, the drive in its own code as it sends the file', async () => {
+    // a breakpoint on the C64's read of a bit: the drive is in its own code at $05xx then
+    await goTo(page, '08a2');
+    await page.keyboard.press('Control+F8');
+    await bar.getByRole('button', { name: /^Continue/ }).click();
+    // (running: the C64's code where its CPU is has the listing's place, with a switch back to the listing)
+    await expect(live).toBeVisible();
+    await expect(live).toContainText('The C64\'s code, live');
+    await expect(where).toContainText('live');
+    await expect(live.getByRole('radio', { name: 'LIVE' })).toHaveAttribute('aria-checked', 'true');
+    // the breakpoint: the C64 at $08a2 in the listing, which has its place again; the drive in its own code
+    await expect(pcAdr(page)).toHaveText('08a2', { timeout: 60_000 });
+    await expect(live).toBeHidden();
+    await expect(where).toContainText('its own code in RAM');
+    expect(await drivePc()).toMatch(/^05[0-9a-f]{2}$/);
+    await expect(code.getByRole('row').filter({ hasText: /^0500/ })).toContainText('sei');
+    await expect(code.locator('tr.at-pc')).toHaveCount(1);
+    await expect(code.locator('tr.at-pc .live-adr')).toHaveText(await drivePc());
+    await shot(page, 'reasm-follow-own-code');
+    // the C64 turns CLK over and reads the bit: step by step the drive's loop goes round beside it
+    const seen = new Set<string>();
+    for (let i = 0; i < 24; i++) { await page.keyboard.press('F8'); seen.add(await drivePc()); }
+    expect(seen.size).toBeGreaterThan(3);
+    expect([...seen].every(a => /^05/.test(a))).toBe(true);
+    await expect(code.getByRole('row').filter({ hasText: 'lda $1800' }).first()).toBeVisible();
+  });
+
+  await test.step('the listing instead of the live code while it runs, and the drive\'s code closed', async () => {
+    // (without the breakpoint the run goes on to the end of the file)
+    await goTo(page, '08a2');
+    await page.keyboard.press('Control+F8');
+    await bar.getByRole('button', { name: /^Continue/ }).click();
+    await expect(live).toBeVisible();
+    // (the instructions each ran since it was drawn last are lit: the loops the two are in)
+    await expect(live.locator('tr.lit').first()).toBeVisible();
+    await expect(code.locator('tr.lit').first()).toBeVisible();
+    await shot(page, 'reasm-follow-running');
+    // the file is in: the C64 in its JMP to itself, the drive in its own code's last loop, a line marked in each
+    await expect(live.locator('tr.at-pc')).toContainText('jmp', { timeout: 60_000 });
+    await expect(where).toContainText('its own code in RAM');
+    await expect(code.locator('tr.at-pc')).toHaveCount(1);
+    await live.getByRole('radio', { name: 'LISTING' }).click();
+    await expect(live.getByRole('table')).toHaveCount(0);
+    await expect(live).toContainText('the program is running');
+    await live.getByRole('radio', { name: 'LIVE' }).click();
+    await expect(live.getByRole('table')).toHaveCount(1);
+    await bar.getByRole('button', { name: 'Pause' }).click();
+    await expect(bar.getByRole('button', { name: /^Continue/ })).toBeVisible();
+    await expect(live).toBeHidden();
+    await drive.getByRole('button', { name: 'Close the drive\'s code' }).click();
+    await expect(drive).toBeHidden();
+    await expect(follow).toHaveAttribute('aria-pressed', 'false');
+  });
+  await bar.getByRole('button', { name: 'Stop' }).click();
+  await expect(bar).toBeHidden();
+});

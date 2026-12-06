@@ -104,6 +104,13 @@ const LOAD_SPARE = 30 * PAL_CLOCK;
 const TAPE_CHANGE = Math.round(PAL_CLOCK / 2);
 /** where the KERNAL waits for a key at READY ($e5cd: lda $c6 / sta $cc / sta $0292 / beq $e5cd) */
 const READY_WAIT = 0xe5cd;
+/** a 1541 for the whole C64: what its CPU runs is kept from here on (Sindri's Drive.ran), for the debugger that shows
+ *  the drive's code beside the C64's (c64/drive-live.ts) */
+function ranKept<T extends { ran: { op: Uint16Array; times: Uint32Array } | null }>(d: T): T {
+  d.ran = { op: new Uint16Array(0x10000), times: new Uint32Array(0x10000) };
+  return d;
+}
+
 /** over an address: it is in a bank of the cartridge that the listing does not have (AsmC64.here) */
 export const NOWHERE = 0x1000_0000;
 
@@ -279,7 +286,7 @@ export class AsmC64 {
     const inDrive = diskLoad?.disk ?? o.disk;
     if (inDrive) {
       if (!o.roms.drive) throw new Error('The ROMs have no 1541 DOS ROM, so the disk cannot be used: it is with VICE (Settings → Toolchain).');
-      m.attachDrive(driveWith(o.roms.drive, inDrive));
+      m.attachDrive(ranKept(driveWith(o.roms.drive, inDrive)));
     }
     // (a snapshot's machine: its RAM, registers, VIC and CIAs as they were saved)
     if (o.resume) m.restore(o.resume);
@@ -506,6 +513,15 @@ export class AsmC64 {
     d.motor = (m.ddr & m.port & 0x20) === 0;
   }
 
+  /** The 1541 on the serial bus (null: none), caught up with the C64: its CPU where a real drive's would be at the
+   *  C64's cycle now (it runs behind the C64, up to a raster line), so that the two are read side by side. The drive
+   *  runs the same instructions as it would have, only now. */
+  driveCaughtUp(): NonNullable<C64['drive']> | null {
+    const d = this.m.drive;
+    if (d) this.m.syncDrive();
+    return d;
+  }
+
   /** the tape in the datasette: the pulse it is at, how many it has, and whether the motor runs; null: none */
   get tapeAt(): { pos: number; length: number; motor: boolean } | null {
     const t = this.m.tape;
@@ -530,7 +546,7 @@ export class AsmC64 {
     if (image) this.foreign.add(image);
     if (!m.drive) {
       if (image) {
-        const d = driveWith(this.driveRom!, image);
+        const d = ranKept(driveWith(this.driveRom!, image));
         m.attachDrive(d);
         this.media?.diskIs(d.disk, image);
       }

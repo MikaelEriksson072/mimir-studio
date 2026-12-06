@@ -70,6 +70,7 @@ import { Sidebar, tapeOpens } from './components/Sidebar';
 import { Listing, type ListingFind, type ScriptMark, type XrefBox } from './components/Listing';
 import { sourceLineOf, type SourceDebugKey } from './lib/sourcedebug';
 import { BreakCondModal, ReasmDebugBar, ReasmDebugSide, ReasmDebugTabs, ReasmLiveCode, useReasmDebug, type ReasmDebugTab } from './components/ReasmDebug';
+import { ReasmDriveCode } from './components/ReasmDrive';
 import { initValue } from './lib/scriptinit';
 import { FindBar } from './components/FindBar';
 import { Inspector } from './components/Inspector';
@@ -2233,7 +2234,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       const rest = (d.breakpoints ?? []).filter(x => x !== at), next = on ? rest : [...rest, at].sort((x, y) => x - y); d.breakpoints = next.length ? next : undefined;
       if (on && d.breakConds?.[at]) { const { [at]: _, ...others } = d.breakConds; d.breakConds = Object.keys(others).length ? others : undefined; }
     });
-    toast(on ? `Breakpoint $${h4(at)} removed` : `Breakpoint at $${h4(at)}, in memory the listing does not have: Mimir's Debug stops when the run gets there`, 'ok');
+    toast(on ? `Breakpoint $${h4(at)} removed` : `Breakpoint at $${h4(at)}${A.insLen[at] ? '' : ', in memory the listing does not have'}: Mimir's Debug stops when the run gets there`, 'ok');
   };
   /** the address `a` is put on the debugger's watch list, or taken off it */
   const toggleWatch = (a: Addr) => {
@@ -4996,6 +4997,13 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   // this run. The choice is kept (the Debug arrow's menu).
   const [dbgTidyOn, setDbgTidyOn] = useState<boolean>(() => store.get<boolean>('kr.reasmTidy', true) !== false);
   const setDbgTidy = (on: boolean) => { store.set('kr.reasmTidy', on); setDbgTidyOn(on); };
+  /** the C64's and the drive's code followed side by side, switched: the drive's code is beside the listing, so the
+   *  Listing tab is shown when it comes on */
+  const switchFollow = () => {
+    const on = !reasmDbg.follow;
+    reasmDbg.setFollow(on);
+    if (on && reasmDbg.on && reasmDbg.whole && tab !== 'listing') setUi({ tab: 'listing' });
+  };
   const [dbgInsp, setDbgInsp] = useState(false);
   const dbgTidy = reasmDbg.on && dbgTidyOn;
   // while the program is debugged a notice is a line of the status bar, not a box in the window's corner over the
@@ -5108,6 +5116,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       { id: 'debug-here', label: 'Debug in Mimir from the instruction at the cursor', run: () => { const a = debugHere(); if (a == null) toast('Debug from here starts at an instruction: put the cursor on a line of code', 'warn'); else startDebug(a); } },
     ]),
     { id: 'debug-tidy', label: dbgTidyOn ? 'Debug: keep the window as it is while debugging (the notes over the listing, the inspector)' : 'Debug: tidy the window while debugging (the notes over the listing and the inspector fold away)', run: () => { setDbgTidy(!dbgTidyOn); toast(dbgTidyOn ? 'The window stays as it is while the program is debugged' : 'While the program is debugged, the notes over the listing are left out and the inspector folds into its strip: both are back when debugging stops', 'ok'); } },
+    { id: 'debug-follow', label: reasmDbg.follow ? 'Debug: close the drive\'s code beside the listing' : 'Debug: follow the C64\'s and the drive\'s code side by side', run: () => { switchFollow(); toast(reasmDbg.follow ? 'The drive\'s code is closed: the listing has its place while the program runs' : 'While the whole C64 is debugged the 1541\'s code is beside the listing, where its CPU is, and as the program runs the C64\'s code is live in the listing\'s place', 'ok'); } },
     { id: 'debug-written', label: reasmDbg.stopWritten ? 'Debug: do not stop where the run jumps into code the program wrote' : 'Debug: stop where the run jumps into code the program wrote (an unpacker handing over)', run: () => { reasmDbg.setStopWritten(!reasmDbg.stopWritten); toast(reasmDbg.stopWritten ? 'Debug no longer stops where the run jumps into code the program wrote' : 'Debug stops where the run jumps into code the program wrote: at an unpacker\'s hand-over, the memory can be taken into the project', 'ok'); } },
     { id: 'debug-machine', label: reasmDbg.kind === 'c64' ? 'Debug runs in: Mimir\'s 6510, memory only (now the whole C64)' : 'Debug runs in: the whole C64 (now Mimir\'s 6510, memory only)', run: () => { reasmDbg.setKind(reasmDbg.kind === 'c64' ? 'memory' : 'c64'); toast(reasmDbg.kind === 'c64' ? 'Debug runs in Mimir\'s 6510 with the program\'s memory only: no ROMs or I/O' : 'Debug runs in the whole C64 (Sindri with VICE\'s ROMs)', 'ok'); } },
     { id: 'watch', label: 'Watch / stop watching the address at the cursor (in the debugger\'s watch list)', key: 'Shift+F8', run: () => { if (cursor != null) toggleWatch(cursor); } },
@@ -5999,6 +6008,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
                       ]),
                       { label: 'Stop when it jumps into code it wrote', checked: reasmDbg.stopWritten, run: () => reasmDbg.setStopWritten(!reasmDbg.stopWritten) },
                       { label: 'Tidy the window while debugging (the notes over the listing and the inspector fold away)', checked: dbgTidyOn, run: () => setDbgTidy(!dbgTidyOn) },
+                      { label: 'Follow the C64\'s and the drive\'s code side by side', checked: reasmDbg.follow, run: switchFollow },
                       { sep: true },
                       ...(reasmDbg.on ? [{ label: 'Stop debugging', key: 'Ctrl+Shift+F5', run: () => reasmDbg.stop() }] : [
                         { label: project.cart ? 'Debug from the C64\'s reset' : 'Debug from the start', key: 'Ctrl+F5', run: () => startDebug() },
@@ -6049,7 +6059,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         </div>
         <div className="editor">
           <ErrorBoundary>
-            {reasmDbg.on && (tab === 'listing' || tab === 'source' || tab === 'mem' || tab === 'gfx') && <ReasmDebugBar g={reasmDbg} onToCursor={debugToCursor} findings={runFindings.length} onFindings={() => { setDbgTab('run'); setUi({ bottom: 'debug', panelOpen: true }); }} />}
+            {reasmDbg.on && (tab === 'listing' || tab === 'source' || tab === 'mem' || tab === 'gfx') && <ReasmDebugBar g={reasmDbg} onFollow={switchFollow} onToCursor={debugToCursor} findings={runFindings.length} onFindings={() => { setDbgTab('run'); setUi({ bottom: 'debug', panelOpen: true }); }} />}
             {asmMode && home && stored.asm && <AssemblerTab key={home.dir} dir={home.dir} name={home.name} info={stored.asm} active={tab === 'asm'} toast={toast} onMenu={(x, y, items) => setMenu({ x, y, items })} onRelease={() => setAsmRelease(true)}
               toolArgs={{ kick: toolchain.kickArgs, tass: toolchain.tassArgs }} onSettings={asmSettings}
               // (an item clicked before the analysis has the program the check drew it from: nothing to go to yet)
@@ -6091,7 +6101,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
                 <div><b>Data as code:</b> blocks that are not code are shown disassembled from their start. Select the instructions that are real code and press <kbd>C</kbd> (or right-click → Mark selection as → Code). The export is unchanged.</div>
                 <button className="btn small" onClick={() => setUi({ dataAsCode: false })}>Show as classified</button>
               </div>}
-              <div className="reasm-dbg-row" ref={dbgRow}>
+              <div className={cx('reasm-dbg-row', reasmDbg.on && reasmDbg.whole && reasmDbg.follow && 'following')} ref={dbgRow}>
               <div className="listing-wrap">
               <ReasmLiveCode g={reasmDbg} names={dbgNames} onMemory={a => { setMemGo({ addr: a, n: Date.now() }); setUi({ tab: 'mem' }); }} />
               <Listing pc={reasmDbg.pc} pcBp={reasmDbg.atBp} pcCopy={reasmDbg.pc != null && reasmDbg.place?.kind === 'copy' ? reasmDbg.place.at : null} callAt={reasmDbg.site?.at ?? null} lines={view.lines} lineNo={view.lineNo} folded={folded} hidden={view.hidden} onToggleFold={toggleFold} excluded={excludedSet} A={A} lineOf={lineOf} cursor={cursor} picked={pickedLine} sel={sel} onClickLine={onClickLine} onDragTo={l => { if (extendTo(l)) setCursor(l.a); }} onDragCells={dragCells} onMove={moveInto} onToken={onToken} onContext={onContext}
@@ -6108,6 +6118,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
                 startAt={viewAt.current} onView={seeAt} />
               {findOpen && <FindBar q={findQ} opts={findOpts} onQuery={setFindQ} onOpts={setFindOpts} count={findHits.length} at={findAt >= 0 ? findAt + 1 : null} onStep={stepFind} onClose={closeFind} focusKey={findFocus} />}
               </div>
+              <ReasmDriveCode g={reasmDbg} rowWidth={() => dbgRow.current?.offsetWidth ?? 1200} />
               <ReasmDebugSide g={reasmDbg} names={dbgNames} rowWidth={() => dbgRow.current?.offsetWidth ?? 1200} />
               </div>
             </>}
