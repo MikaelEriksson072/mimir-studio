@@ -355,14 +355,32 @@ export function ScriptsView({ scripts, lang, env, envFor, patches, theme, linkOf
     })));
   }, [check, state, cur?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const goLine = (n: number) => { const e = ed.current; if (!e) return; e.revealLineInCenter(n); e.setPosition({ lineNumber: n, column: 1 }); e.focus(); };
+  // A line gone to is shown at once, not with the editor's smooth scrolling: Monaco ends a smooth scroll where it stands
+  // when, in the eighth of a second it takes, the editor's size or options change or its DOM is scrolled (as they do
+  // while a new editor is laid out and its font measured), and the line was then left out of sight.
+  const revealNow = (e: Monaco.editor.IStandaloneCodeEditor, n: number) => e.revealLineInCenter(n, monacoRef.current?.editor.ScrollType.Immediate ?? 1);
+  /** a line asked for before the editor had the script (Monaco is loaded the first time a script is shown, which takes
+   *  a moment; the fields of Settings work before it is there): gone to once it has */
+  const lineAsked = useRef<{ id: string; n: number } | null>(null);
+  const goLine = (n: number) => {
+    const e = ed.current, m = cur ? models.current[cur.id] : null;
+    if (!e || !m || state !== 'ready' || e.getModel() !== m) { lineAsked.current = cur ? { id: cur.id, n } : null; return; }
+    revealNow(e, n); e.setPosition({ lineNumber: n, column: 1 }); e.focus();
+  };
+  useEffect(() => {
+    const asked = lineAsked.current, e = ed.current, m = cur ? models.current[cur.id] : null;
+    if (!asked || state !== 'ready' || !e || !m || e.getModel() !== m) return;
+    lineAsked.current = null;
+    // (another script shown meanwhile: the line was its own)
+    if (asked.id === cur?.id) requestAnimationFrame(() => { if (e.getModel() !== m) return; const n = Math.min(asked.n, m.getLineCount()); revealNow(e, n); e.setPosition({ lineNumber: n, column: 1 }); e.focus(); });
+  });
   // a line asked for from outside (a script's mark in the listing): shown once the script is in the editor
   useEffect(() => {
     const e = ed.current, m = cur ? models.current[cur.id] : null;
     if (gotoLine == null || state !== 'ready' || !e || !m || e.getModel() !== m) return;
     set({ gotoLine: null });
     const n = Math.min(gotoLine, m.getLineCount());
-    requestAnimationFrame(() => { e.revealLineInCenter(n); e.setSelection({ startLineNumber: n, startColumn: 1, endLineNumber: n, endColumn: m.getLineMaxColumn(n) }); e.focus(); });
+    requestAnimationFrame(() => { revealNow(e, n); e.setSelection({ startLineNumber: n, startColumn: 1, endLineNumber: n, endColumn: m.getLineMaxColumn(n) }); e.focus(); });
   });
 
   /** a link's name written in the code where the cursor is (in place of what is selected) */
