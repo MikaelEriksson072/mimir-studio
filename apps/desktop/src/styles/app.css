@@ -2654,6 +2654,11 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .asm-row-edit { cursor: default; }
 .asm-row-edit .icon { flex: none; margin-left: 16px; color: var(--fg-3); }
 .asm-name-input { flex: 1; min-width: 0; height: 22px; padding: 0 6px; border-radius: 4px; border: 1px solid var(--accent); background: var(--editor); color: var(--fg); font: 12px var(--font-code); outline: none; }
+/* a new file's kinds, under its name: a click gives the name the kind's extension */
+.asm-new-kinds { display: flex; flex-wrap: wrap; gap: 3px; padding: 2px 4px 4px 0; }
+.asm-new-kind { padding: 1px 7px; border-radius: 9px; border: 1px solid var(--line); background: none; color: var(--fg-2); font: 11px var(--font-ui); cursor: pointer; }
+.asm-new-kind:hover { color: var(--fg); border-color: var(--fg-3); background: var(--row-hover); }
+.asm-new-kind.on { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
 .asm-file { display: inline-flex; align-items: center; gap: 6px; }
 .asm-lang, .asm-main-pill { cursor: pointer; background: none; font: inherit; font-size: 11px; }
 .asm-lang:hover, .asm-main-pill:hover { color: var(--fg); border-color: var(--fg-3); }

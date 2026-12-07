@@ -12,6 +12,9 @@ describe('asmDropPath', () => {
     expect(asmDropPath('pic.kla', o())).toBe('bitmaps/pic.kla');
     expect(asmDropPath('table.bin', o())).toBe('data/table.bin');
     expect(asmDropPath('readme.md', o())).toBe('readme.md');
+    expect(asmDropPath('Makefile', o())).toBe('Makefile');
+    expect(asmDropPath('build.bat', o())).toBe('build.bat');
+    expect(asmDropPath('c64.mk', o())).toBe('c64.mk');
     expect(asmDropPath('macros.asm', o())).toBe('macros.asm');
     expect(asmDropPath('macros.asm', o([], [], null, 'src/main.asm'))).toBe('src/macros.asm');
     expect(asmDropPath('C:\\Users\\x\\Desktop\\tune.sid', o())).toBe('music/tune.sid');
@@ -26,6 +29,7 @@ describe('asmDropPath', () => {
   it('writes over nothing: a name taken (any case) gets -2, -3 … before its extension', () => {
     expect(asmDropPath('tune.sid', o(['music/Tune.sid']))).toBe('music/tune-2.sid');
     expect(asmDropPath('tune.sid', o(['music/tune.sid', 'music/tune-2.sid']))).toBe('music/tune-3.sid');
-    expect(asmDropPath('Makefile', o(['data/Makefile']))).toBe('data/Makefile-2');
+    expect(asmDropPath('Makefile', o(['Makefile']))).toBe('Makefile-2');
+    expect(asmDropPath('blob', o(['data/blob']))).toBe('data/blob-2');
   });
 });

@@ -4778,6 +4778,33 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   källa i en egen flik), och en toast säger vart filerna gick. Medan filer dras över fönstret står en banderoll nederst
   som säger detta, och mappen under pekaren i fillistan markeras. En `.d64`, `.g64`, `.tap` eller `.t64` sätts som förut
   i diskstationen eller datasetten, som Run tar dem.
+- **Textfiler, batchfiler och makefiler** (2026-12-07, `asm-files.ts`). *New file…* (och + i FILES-raden) har under
+  namnet en rad med slagen **Source**, **Text**, **Batch**, **Makefile** och **Shell**: ett klick sätter slagets
+  filnamnstillägg på det som står skrivet, eller, när inget står där, slagets vanliga namn som inte finns i mappen
+  (`main.asm`, `notes.txt`, `build.bat`, `Makefile` och sedan `build.make`, `build.sh`; annars `-2`, `-3` …), med stammen
+  markerad så att man skriver över den (`asmNewFileName`). Det slag namnet har lyser, och raden har dess ikon. Ett namn
+  med filnamnstillägg behålls som det skrivs, liksom `Makefile`, `GNUmakefile`, `makefile.win` (och andra kända efterled)
+  och `README`; ett namn utan något får `.asm` som förut (`asmNewFilePath`). Text i projektet (`ASM_TEXT`) är nu också
+  `.bat`, `.cmd`, `.sh`, `.ps1`, `.make`, `.mk`, `.mak`, makefilerna, `.js`, `.py`, `.toml`, `.yml`, `.json`, `.xml` med
+  flera: de öppnas i editorn med sina färger (batch, shell, PowerShell, ini, Markdown, JavaScript, Python, makefile, ren
+  text för resten: `asmFileKind`), skrivs som källorna en halv sekund efter sista tangenten, och släppta på fönstret
+  hamnar de överst. En ny **batchfil** eller ett nytt **shellskript** börjar som Releases `build.bat`/`build.sh` (13.8,
+  `buildScripts`, med verktygens sökvägar ur Settings och projektets egna argument): den bygger huvudfilen som *Run* gör
+  och startar den i VICE, och går först till huvudfilens mapp (`cd /d "%~dp0…"`, `cd "$(dirname "$0")/…"`), så att den
+  fungerar varifrån den än startas. En ny **makefil** (`asmMakefile`) har verktygen som variabler (`JAVA`, `KICKASS`,
+  `KICKARGS` eller `TASS`, `TASSARGS`, `VICE`, `VICEARGS`, `MAIN`, `OUT`) och målen `build` (förvalt), `run` (bygger och
+  startar programmet i VICE med etiketterna) och `clean` (tar bort det bygget skrev); ligger den i en annan mapp än
+  huvudfilen går kommandona dit först (`DIR`, `IN`). Den fungerar i GNU make med sh som skal och med cmd (GnuWin32:s make
+  utan sh i PATH; `ifeq ($(SHELL),sh.exe)` väljer `del` eller `rm`), med båda assemblerna; för 64tass görs `out` först.
+  En toast säger vad den nya filen gör. **Makefiler i editorn** (`monaco/make-language.ts`): färger för kommentarer,
+  direktiv (`ifeq`, `include`, `define` …), tilldelningar, mål och `$(…)`, och Tab skriver ett tab-tecken (tabbredd 8).
+  make läser en regels kommandon bara efter en tab: en kommandorad som börjar med mellanslag (`asmMakeProblems`, som
+  känner direktiv, tilldelningar, `define`…`endef` och fortsatta rader) är ett fel, understruken i editorn, räknad i
+  fillistan och listad i Problems under *Makefiles* (make stannar där med "missing separator"); snabbfixen (Ctrl+.)
+  sätter en tab i stället för mellanslagen, på raden eller på alla. **Prövat** med riktig make
+  (`asm-files.integration.test.ts`): makefilerna bredvid huvudfilen och i `tools/`, med sh och med cmd, för Kick
+  Assembler och 64tass, bygger samma program som projektet, `make run` startar VICE med rätt argument och `make clean`
+  tömmer `out`; batchfilerna bygger det när de startas från en annan mapp.
 - **Pack och Release** (2026-11-25). Pack-vyn (13.8) finns i ett Assembler-projekt: *Pack* bygger huvudfilen med
   KickAss.jar eller 64tass som Run gör (`buildPrg` i `store/asmlink.ts`) och packar PRG:n med Brokkr eller Exomizer som
   vyn är inställd; loggen hamnar under Assemblerns *Build*, *Run in VICE* startar den packade filen med byggets

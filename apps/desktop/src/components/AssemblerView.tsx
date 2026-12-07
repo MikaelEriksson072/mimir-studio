@@ -14,12 +14,12 @@ import { AsmC64, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, t
 import { asmEncodingAt, debugCommandText } from '@mimir/core';
 import type { MediaTimeline, ScriptAssemblerData, ScriptAssemblerRequest, ScriptDebugRequest } from '@mimir/core';
 import { secondsText, type LoadPlace } from './LoadTimeline';
-import { ASM_SOURCE, ASM_TEXT, asmAddrOf, asmDiskImage, asmImportInMain, asmArgLibdirs, asmDropPath, asmCallSite, asmEndText, asmLineAt, asmMacroAt, asmMacroAddrs, asmMachine, checkAsm, dataFiles, endedWell, h4, LANG_TITLE, mainFile, splitArgs, splitLabel, type Addr, type AsmCheck, type ScriptLang, type ScriptMachine } from '@mimir/core';
+import { ASM_SOURCE, ASM_TEXT, asmFileKind, asmMakeProblems, asmNewFileName, asmNewFilePath, asmNewFileText, type AsmFileKind, type AsmMakeProblem, type AsmNewKind, type AsmTools, asmAddrOf, asmDiskImage, asmImportInMain, asmArgLibdirs, asmDropPath, asmCallSite, asmEndText, asmLineAt, asmMacroAt, asmMacroAddrs, asmMachine, checkAsm, dataFiles, endedWell, h4, LANG_TITLE, mainFile, splitArgs, splitLabel, type Addr, type AsmCheck, type ScriptLang, type ScriptMachine } from '@mimir/core';
 import type { AsmChangeRequest, AsmEntry, AsmFolder, AsmStartInfo, BuildResult, GitVersion } from '../../shared/ipc';
 import { projectFileName, projectNameProblem } from '../../shared/projects';
 import type { MenuItem } from '../lib/types';
 import { Icon } from '../lib/icons';
-import { LINT_SOURCE } from '../lib/assembler';
+import { LINT_SOURCE, MAKE_SOURCE } from '../lib/assembler';
 import { cx, errorText, fmtBytes } from '../lib/util';
 import { asmMachineOf, NO_TABS, useAssembler, type AsmMachineKind, type AsmSplit, type AsmTabs } from '../store/assembler';
 import { runDebugCommands } from '../lib/scriptdebug';
@@ -96,9 +96,23 @@ async function inParallel<T>(items: readonly T[], n: number, fn: (t: T) => Promi
 }
 /** a path of the folder with `..` and `.` taken out (the assembler's problems name files from the main file's folder) */
 const tidyPath = (p: string) => p.split('/').reduce<string[]>((o, s) => { if (s === '..') o.pop(); else if (s && s !== '.') o.push(s); return o; }, []).join('/');
+/** the editor's language for each kind of text file but the sources (monaco/setup.ts has them; make-language.ts the
+ *  makefiles') */
+const TEXT_LANG: Record<Exclude<AsmFileKind, 'source'>, string> = {
+  make: 'makefile', bat: 'bat', shell: 'shell', powershell: 'powershell', markdown: 'markdown', javascript: 'javascript', python: 'python', ini: 'ini', text: 'plaintext', data: 'plaintext',
+};
 /** the editor's language for a file of the folder */
-const editorLang = (path: string, lang: ScriptLang) => ASM_SOURCE.test(path) ? (lang === '64tass' ? 'tass64' : 'kickass')
-  : /\.md$/i.test(path) ? 'markdown' : /\.(bat|cmd)$/i.test(path) ? 'bat' : /\.sh$/i.test(path) ? 'shell' : /\.js$/i.test(path) ? 'javascript' : 'plaintext';
+const editorLang = (path: string, lang: ScriptLang) => { const k = asmFileKind(path); return k === 'source' ? (lang === '64tass' ? 'tass64' : 'kickass') : TEXT_LANG[k]; };
+/** what a new batch file, shell script or makefile does, said when it is made */
+const newFileNote = (file: string, main: string) => (asmFileKind(file) === 'make'
+  ? `Made ${file}: make builds ${fileName(main)} as Run does, make run starts it in VICE, make clean deletes what the build wrote (a rule's commands start with a tab)`
+  : `Made ${file}: it builds ${fileName(main)} as Run does and starts it in VICE`);
+/** a model's indentation for its file: a makefile's commands start with a tab, so Tab puts one there; the rest as
+ *  their text has it (spaces for a new one) */
+const setIndent = (m: Monaco.editor.ITextModel, path: string) => {
+  if (asmFileKind(path) === 'make') m.updateOptions({ insertSpaces: false, tabSize: 8 });
+  else m.detectIndentation(true, 8);
+};
 const uriOf = (monaco: MonacoNs, path: string) => monaco.Uri.from({ scheme: 'asm', path: `/${path}` });
 /** a file the sources import from outside the folder, read only (`asmx:`, by the name the sources give it) */
 const outsideUriOf = (monaco: MonacoNs, key: string) => monaco.Uri.from({ scheme: 'asmx', path: `/${encodeURIComponent(key)}` });
@@ -276,6 +290,9 @@ export interface AssemblerTabProps {
   onRelease: () => void;
   /** the arguments in Settings → Toolchain → Assemblers (Mimir's check takes their defines, as it does the project's) */
   toolArgs: { kick: string; tass: string };
+  /** the toolchain (Settings → Toolchain): what a new batch file, shell script or makefile builds and starts the program
+   *  with */
+  tools: AsmTools;
   /** Settings at the Assembler project page (the project's language, main file, arguments, where Debug runs) */
   onSettings: () => void;
   /** the bookmarks (info.bookmarks): Ctrl+F2 on a line asks for the editor of the bookmark there (`id`) or of a new one
@@ -309,7 +326,7 @@ interface WorkspaceProps extends AssemblerTabProps {
   onFolder: (f: AsmFolder) => void;
 }
 
-function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onMenu, onRelease, toolArgs, onSettings, onBookmark, onBookmarkSelect, onBookmarkLines, onBookmarksRenamed, onPick }: WorkspaceProps) {
+function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onMenu, onRelease, toolArgs, tools, onSettings, onBookmark, onBookmarkSelect, onBookmarkLines, onBookmarksRenamed, onPick }: WorkspaceProps) {
   const dir = folder.dir;
   const ui = useAssembler();
   const activeRef = useRef(active); activeRef.current = active;
@@ -753,6 +770,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     if (state !== 'ready' || !monaco) return;
     for (const [p, text] of Object.entries(texts)) if (!models.current[p]) {
       const m = models.current[p] = monaco.editor.createModel(text, editorLang(p, lang), uriOf(monaco, p));
+      if (asmFileKind(p) === 'make') setIndent(m, p);
       // what is typed in either editor, and a change in a file neither shows (a rename, F2, in all the files): written
       // a moment after the last key
       m.onDidChangeContent(() => {
@@ -776,7 +794,8 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       else if (m.getValue() !== text) { applying.current = true; m.setValue(text); applying.current = false; }
     }
     for (const p of Object.keys(models.current)) if (!(p in texts) && typeof outside[p] !== 'string') { models.current[p].dispose(); delete models.current[p]; delete views.current[p]; }
-    for (const [p, m] of Object.entries(models.current)) { const l = editorLang(p, lang); if (m.getLanguageId() !== l) monaco.editor.setModelLanguage(m, l); }
+    // (a file renamed to another kind: its language, and a makefile's tabs, or no longer)
+    for (const [p, m] of Object.entries(models.current)) { const l = editorLang(p, lang); if (m.getLanguageId() !== l) { const was = m.getLanguageId(); monaco.editor.setModelLanguage(m, l); if (was === 'makefile' || l === 'makefile') setIndent(m, p); } }
   }, [state, texts, lang, outside]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // the files open when the folder opens: the tabs it had (those still there) and the file shown last, else the main
@@ -978,6 +997,13 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   // the C64 checks (the window's analysis of the program) at the lines that write their bytes
   const c64Notes = useAsmLink(s => s.notes);
   const notes = useMemo(() => c64Notes.map(n => { const l = check ? asmLineAt(check, n.addr) : null; return { file: l?.file ?? '', line: l?.line ?? 0, level: n.level, msg: n.msg }; }), [c64Notes, check]);
+  // the makefiles' lines make stops at: a rule's command after spaces, not a tab (asm-files.ts)
+  const makeProblems = useMemo(() => {
+    const out: Record<string, AsmMakeProblem[]> = {};
+    for (const [p, t] of Object.entries(quiet)) if (typeof t === 'string' && asmFileKind(p) === 'make') { const r = asmMakeProblems(t); if (r.length) out[p] = r; }
+    return out;
+  }, [quiet]);
+  const makeLines = useMemo(() => Object.entries(makeProblems).sort(([a], [b]) => a.localeCompare(b)).flatMap(([file, l]) => l.map(x => ({ file, ...x }))), [makeProblems]);
   useEffect(() => {
     const monaco = monacoRef.current;
     if (state !== 'ready' || !monaco) return;
@@ -998,6 +1024,10 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       monaco.editor.setModelMarkers(m, 'asm-blocks', blocks.warnings.filter(x => x.file === p && on(x.line)).map(x => ({
         severity: monaco.MarkerSeverity.Warning, message: x.msg, source: 'Mimir', startLineNumber: x.line, startColumn: 1, endLineNumber: x.line, endColumn: m.getLineMaxColumn(x.line),
       })));
+      // (a makefile's: a quick fix puts a tab in place of the spaces, make-language.ts)
+      monaco.editor.setModelMarkers(m, 'asm-make', (makeProblems[p] ?? []).filter(x => on(x.line)).map(x => ({
+        severity: monaco.MarkerSeverity.Error, message: x.msg, source: MAKE_SOURCE, startLineNumber: x.line, startColumn: 1, endLineNumber: x.line, endColumn: m.getLineMaxColumn(x.line),
+      })));
       // a block's lines: a bar in its kind's colour beside them, what it is on its mark
       const lines = m.getLineCount();
       // (what the block is said on its @block line only: a hover over each of its lines would come with every name's)
@@ -1013,7 +1043,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
         startLineNumber: x.line, startColumn: Math.max(1, x.column || 1), endLineNumber: x.line, endColumn: m.getLineMaxColumn(x.line),
       })));
     }
-  }, [check, build, state, texts, blocks, notes, lint]);
+  }, [check, build, state, texts, blocks, notes, lint, makeProblems]);
   const blockDecos = useRef<Record<string, string[]>>({});
   // the Profile's heat (spec 10.7): the lines that ran coloured in the margin, the hottest the hottest, what each took in
   // its hover (Heat in the code; the last run's profile until another run, or until the code is changed: the lines are
@@ -1070,8 +1100,9 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     const n = new Map<string, number>();
     for (const p of check?.problems ?? []) if (p.file) n.set(p.file, (n.get(p.file) ?? 0) + 1);
     for (const p of build?.problems ?? []) if (p.file && p.severity === 'error') n.set(p.file, (n.get(p.file) ?? 0) + 1);
+    for (const [p, l] of Object.entries(makeProblems)) n.set(p, (n.get(p) ?? 0) + l.length);
     return n;
-  }, [check, build]);
+  }, [check, build, makeProblems]);
 
   /* ---- the files' changes from the list: new, renamed, deleted ---- */
   const change = async (req: AsmChangeRequest, done?: string): Promise<boolean> => {
@@ -1097,11 +1128,14 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       return;
     }
     const path = tidyPath(e.parent ? `${e.parent}/${clean}` : clean);
-    // a file without an extension is a source
-    const file = e.kind === 'file' && !/\.[^./]+$/.test(baseName(path)) ? `${path}.asm` : path;
-    if (await change(e.kind === 'file' ? { dir, op: 'file', path: file, text: '' } : { dir, op: 'folder', path })) {
+    // a file without an extension is a source (a makefile's and a README's own names are text); a batch file, shell
+    // script or makefile starts as one that builds the main file as Run does, the rest empty (asm-files.ts)
+    const file = e.kind === 'file' ? asmNewFilePath(path) : path;
+    const text = e.kind === 'file' ? asmNewFileText(file, { lang, main, project: name, tools, args: info.args }) : '';
+    if (await change(e.kind === 'file' ? { dir, op: 'file', path: file, text } : { dir, op: 'folder', path })) {
       if (e.kind === 'file') openFile(file, { keep: true });
       else ui.setExpanded(dir, [...expanded, path]);
+      if (text) toast(newFileNote(file, main ?? 'main.asm'), 'ok');
     }
   };
   /** a file or folder renamed: what is not written yet is first; the editor, the main file and the list follow it */
@@ -2700,7 +2734,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
             <button className="icon-btn" aria-label="The folder" title="The project's folder: show it in the file manager, read its files again" onClick={e => { const r = e.currentTarget.getBoundingClientRect(); folderMenu(r.left, r.bottom + 2); }}><Icon name="more" size={15} /></button>
           </div>
           <div className="scr-list-head"><span>Files</span><span className="grow" />
-            <button className="icon-btn" onClick={() => newIn(shown && entryOf.get(shown)?.dir ? shown : shown ? parentOf(shown) : '', 'file')} aria-label="New file" title="New file (a name without an extension is a .asm source)"><Icon name="plus" size={15} /></button>
+            <button className="icon-btn" onClick={() => newIn(shown && entryOf.get(shown)?.dir ? shown : shown ? parentOf(shown) : '', 'file')} aria-label="New file" title="New file: a source, a text file, a batch file, a makefile or a shell script (the kinds under the name; a name without an extension is a .asm source)"><Icon name="plus" size={15} /></button>
             <button className="icon-btn" onClick={() => newIn(shown ? parentOf(shown) : '', 'folder')} aria-label="New folder" title="New folder"><Icon name="folder" size={14} /></button>
             <button className="icon-btn" onClick={() => openImport(null)} aria-label="Import…"
               title="Import files: programs (as they are, raw, .byte lines or disassembled), pictures (PNG, Koala …) made bitmaps, sprites or charsets, SIDs, labels as constants, bytes as text; the files on a D64, G64, D81, TAP or T64"><Icon name="import" size={14} /></button>
@@ -2860,7 +2894,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
           }} />}
           <AsmOutput check={check} build={build} kept={kept} tab={ui.outTab} folded={ui.outFolded} height={ui.outH} lang={lang} onInsertCall={(r, o) => void insertCall(r, o)}
             onTab={t => ui.set({ outTab: t })} onFold={v => ui.set({ outFolded: v })} onGo={(f, l) => { if (paths.has(f) || f === '<command line>' || f in outside || isOutsidePath(f)) openFile(f, { line: l || 1 }); }} onScreen={() => setC64({ open: true })} cycles={cycles} notes={notes} raster={rasterView()}
-            profile={profileView()} heat={ui.heat} onHeat={v => { ui.set({ heat: v }); if (v) setHeatHidden(false); }} tests={tests} onAddTest={addTest} zp={zpMap} lint={lint} />
+            profile={profileView()} heat={ui.heat} onHeat={v => { ui.set({ heat: v }); if (v) setHeatHidden(false); }} tests={tests} onAddTest={addTest} zp={zpMap} lint={lint} makes={makeLines} />
         </div>
       </div>
       {exporting && main && <AsmExportModal check={check} main={main} lang={lang} file={exporting.file} fileBytes={exporting.bytes} vfs={exportVfs} args={args} start={exporting.start}

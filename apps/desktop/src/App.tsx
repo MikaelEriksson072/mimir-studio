@@ -6071,7 +6071,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
           <ErrorBoundary>
             {reasmDbg.on && (tab === 'listing' || tab === 'source' || tab === 'mem' || tab === 'gfx') && <ReasmDebugBar g={reasmDbg} onFollow={switchFollow} onToCursor={debugToCursor} findings={runFindings.length} onFindings={() => { setDbgTab('run'); setUi({ bottom: 'debug', panelOpen: true }); }} />}
             {asmMode && home && stored.asm && <AssemblerTab key={home.dir} dir={home.dir} name={home.name} info={stored.asm} active={tab === 'asm'} toast={toast} onMenu={(x, y, items) => setMenu({ x, y, items })} onRelease={() => setAsmRelease(true)}
-              toolArgs={{ kick: toolchain.kickArgs, tass: toolchain.tassArgs }} onSettings={asmSettings}
+              toolArgs={{ kick: toolchain.kickArgs, tass: toolchain.tassArgs }} tools={toolchain} onSettings={asmSettings}
               // (an item clicked before the analysis has the program the check drew it from: nothing to go to yet)
               onPick={(c, extend) => { if (A.owner[c.a] >= 0) pickCell(c, extend && cursor != null); }}
               onBookmark={openAsmBookmark} onBookmarkSelect={id => { setAsmBmSel(id); showBookmarks(); }} onBookmarkLines={moveAsmBookmarks} onBookmarksRenamed={renameAsmBookmarks}

@@ -2,9 +2,11 @@
  * and templates. A click opens a file in the editor (a folder opens and closes); the main file (the one built) is
  * marked, as are a file with changes not yet written and one with problems (a double-click opens it in a tab that stays,
  * a click in the preview tab; AsmTabs is the row of tabs over the code). A right-click (or the ⋯ of a row) gives
- * New file, New folder, Rename, Delete, Set as main file and Show in folder; a new name is typed in the tree itself. */
-import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
-import { ASM_SOURCE, ASM_TEXT } from '@mimir/core';
+ * New file, New folder, Rename, Delete, Set as main file and Show in folder; a new name is typed in the tree itself, with
+ * the kinds of file under it (a source, a text file, a batch file, a makefile, a shell script: the name gets its
+ * extension, or with none typed yet the kind's usual name). */
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
+import { ASM_NEW_KINDS, ASM_SOURCE, asmFileKind, asmNewFileName, asmNewFilePath, type AsmNewKind } from '@mimir/core';
 import type { AsmEntry } from '../../shared/ipc';
 import { Icon } from '../lib/icons';
 import type { IconName } from '../lib/icon-paths';
@@ -22,7 +24,9 @@ export function fileIcon(path: string): IconName {
   if (/\.sid$/i.test(path)) return 'music';
   if (/\.(png|gif|jpe?g|bmp|koa|kla|art|ocp|dd|ddl|fli)$/i.test(path)) return 'image';
   if (/\.(prg|bin|raw|vsf)$/i.test(path)) return 'chip';
-  if (ASM_TEXT.test(path)) return 'doc';
+  // (a batch file, a script or a makefile: what builds the program)
+  const k = asmFileKind(path);
+  if (k === 'bat' || k === 'shell' || k === 'powershell' || k === 'make') return 'prompt';
   return 'doc';
 }
 
@@ -93,15 +97,14 @@ export function AsmTree({ entries, expanded, shown, main, dirty, problems, edit,
     }
   };
 
-  const input = (depth: number, value: string, icon: IconName, label: string) => (
-    <div className="asm-row asm-row-edit" style={{ paddingLeft: 6 + depth * 14 }}>
-      <Icon name={icon} size={13} />
-      <NameInput value={value} label={label} onDone={onEdit} />
-    </div>
+  const input = (depth: number, value: string, icon: IconName | null, label: string, kinds?: NameKinds) => (
+    <NameInput value={value} label={label} onDone={onEdit} depth={depth} icon={icon} kinds={kinds} />
   );
   const newAt = edit && edit.kind !== 'rename' ? edit : null;
+  // (the paths the folder has: a kind's usual name is offered only when it is not taken)
+  const taken = useMemo(() => new Set(entries.map(e => e.path)), [entries]);
   const newRow = (parent: string, depth: number) => newAt && newAt.parent === parent
-    ? input(depth, '', newAt.kind === 'folder' ? 'folder' : 'code', newAt.kind === 'folder' ? 'Name of the new folder' : 'Name of the new file') : null;
+    ? newAt.kind === 'folder' ? input(depth, '', 'folder', 'Name of the new folder') : input(depth, '', null, 'Name of the new file', { parent, taken }) : null;
 
   return (
     <div className={cx('asm-tree', dropOn === '' && 'drop-top')} role="tree" aria-label="Files" ref={host} onKeyDown={keys} onContextMenu={e => menuAt(e, null)}
@@ -109,7 +112,7 @@ export function AsmTree({ entries, expanded, shown, main, dirty, problems, edit,
       {newRow('', 0)}
       {rows.map(({ e, depth }) => {
         const name = baseName(e.path), n = problems.get(e.path) ?? 0;
-        if (edit?.kind === 'rename' && edit.path === e.path) return <div key={e.path}>{input(depth, name, e.dir ? 'folder' : fileIcon(e.path), `New name of ${name}`)}</div>;
+        if (edit?.kind === 'rename' && edit.path === e.path) return <div key={e.path}>{input(depth, name, e.dir ? 'folder' : null, `New name of ${name}`)}</div>;
         const open = e.dir && expanded.has(e.path);
         return (
           <div key={e.path}>
@@ -135,15 +138,45 @@ export function AsmTree({ entries, expanded, shown, main, dirty, problems, edit,
   );
 }
 
-/** a name typed in the tree: Enter commits it, Esc (or leaving it empty) gives it up */
-function NameInput({ value, label, onDone }: { value: string; label: string; onDone: (name: string | null) => void }) {
+/** the kinds a new file's name may be given: where it goes and the paths the folder has */
+interface NameKinds { parent: string; taken: ReadonlySet<string> }
+/** a name typed in the tree: Enter commits it, Esc (or leaving it empty) gives it up. A new file's (`kinds`) has the kinds
+ *  of file under it: a click gives the name the kind's extension (with nothing typed: the kind's usual name, one the
+ *  folder does not have), the name before the extension selected; the icon is the one the name typed has (`icon`
+ *  null) */
+function NameInput({ value, label, onDone, depth, icon, kinds }: { value: string; label: string; onDone: (name: string | null) => void; depth: number; icon: IconName | null; kinds?: NameKinds }) {
   const [v, setV] = useState(value);
-  const done = useRef(false);
+  const done = useRef(false), field = useRef<HTMLInputElement>(null);
   const finish = (name: string | null) => { if (done.current) return; done.current = true; onDone(name); };
-  return <input className="asm-name-input" autoFocus aria-label={label} value={v} spellCheck={false}
-    onFocus={e => { const dot = value.lastIndexOf('.'); e.target.setSelectionRange(0, dot > 0 ? dot : value.length); }}
-    onChange={e => setV(e.target.value)} onBlur={() => finish(v.trim() && v.trim() !== value ? v.trim() : null)}
-    onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') finish(v.trim() && v.trim() !== value ? v.trim() : null); if (e.key === 'Escape') finish(null); }} />;
+  const selectStem = (el: HTMLInputElement, name: string) => { const dot = name.lastIndexOf('.'); el.setSelectionRange(0, dot > 0 ? dot : name.length); };
+  // (a kind's name selected up to its extension as soon as the input has it: a key pressed right after goes there)
+  const selectNext = useRef<string | null>(null);
+  useLayoutEffect(() => { const n = selectNext.current, el = field.current; if (n != null && el) { selectNext.current = null; el.focus(); selectStem(el, n); } });
+  const choose = (kind: AsmNewKind) => {
+    if (!kinds) return;
+    const name = asmNewFileName(kind, v, kinds.parent, kinds.taken);
+    selectNext.current = name;
+    setV(name);
+  };
+  // (the file the name typed makes: a name without an extension is a source)
+  const made = v.trim() ? asmNewFilePath(v.trim()) : null, typedKind = made ? asmFileKind(made) : null;
+  return (
+    <div className={cx(kinds && 'asm-new')}>
+      <div className="asm-row asm-row-edit" style={{ paddingLeft: 6 + depth * 14 }}>
+        <Icon name={icon ?? fileIcon(made ?? 'x.asm')} size={13} />
+        <input ref={field} className="asm-name-input" autoFocus aria-label={label} value={v} spellCheck={false}
+          onFocus={e => selectStem(e.target, value)}
+          onChange={e => setV(e.target.value)} onBlur={() => finish(v.trim() && v.trim() !== value ? v.trim() : null)}
+          onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') finish(v.trim() && v.trim() !== value ? v.trim() : null); if (e.key === 'Escape') finish(null); }} />
+      </div>
+      {kinds && <div className="asm-new-kinds" role="group" aria-label="Kind of the new file" style={{ paddingLeft: 25 + depth * 14 }}>
+        {ASM_NEW_KINDS.map(k => (
+          <button key={k.kind} type="button" tabIndex={-1} className={cx('asm-new-kind', typedKind === k.kind && 'on')} aria-label={k.label}
+            title={`${k.label}: ${k.about}`} onMouseDown={e => e.preventDefault()} onClick={() => choose(k.kind)}>{k.label}</button>
+        ))}
+      </div>}
+    </div>
+  );
 }
 
 interface AsmTabsProps {

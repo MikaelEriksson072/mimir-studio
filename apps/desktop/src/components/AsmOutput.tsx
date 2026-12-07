@@ -81,16 +81,20 @@ interface AsmOutputProps {
   zp: ZpMap | null;
   /** the likely mistakes (asm-lint.ts) of the last check that assembled */
   lint: AsmLint[] | null;
+  /** the lines of the folder's makefiles that make stops at */
+  makes?: AsmMakeLine[];
 }
 /** a C64 check's finding at its line (file '': no line writes the byte) */
 export interface AsmNote { file: string; line: number; level: 'warning' | 'info'; msg: string }
+/** a line of one of the folder's makefiles that make stops at (asm-files.ts asmMakeProblems) */
+export interface AsmMakeLine { file: string; line: number; msg: string }
 
-export function AsmOutput({ check, build, kept, tab, folded, height, onTab, onFold, onGo, onScreen, cycles, notes, lang, onInsertCall, raster, profile, heat, onHeat, tests, onAddTest, zp, lint }: AsmOutputProps) {
+export function AsmOutput({ check, build, kept, tab, folded, height, onTab, onFold, onGo, onScreen, cycles, notes, lang, onInsertCall, raster, profile, heat, onHeat, tests, onAddTest, zp, lint, makes = [] }: AsmOutputProps) {
   const rasterWarned = raster?.summary.warnings.length ?? 0;
   // (a test that fails: one of the problems too, at its line)
   const testFails = (tests?.results ?? []).filter(r => !r.ok).flatMap(r => r.fails.map(f => ({ file: r.test.file, line: f.line, msg: `Test ${r.test.name}: ${f.msg}` })));
   const lints = lint ?? [];
-  const own = (check?.problems.length ?? 0) + testFails.length, built = build?.problems.length ?? 0, warned = notes.filter(n => n.level === 'warning').length + (check?.warnings.length ?? 0) + lints.filter(l => l.level === 'warning').length;
+  const own = (check?.problems.length ?? 0) + testFails.length + makes.length, built = build?.problems.length ?? 0, warned = notes.filter(n => n.level === 'warning').length + (check?.warnings.length ?? 0) + lints.filter(l => l.level === 'warning').length;
   const builtErrors = build?.problems.filter(p => p.severity === 'error').length ?? 0;
   const tabs: { k: AsmOutTab; label: string; tip: string; badge: React.ReactNode }[] = [
     { k: 'problems', label: 'Problems', tip: 'What Mimir\'s check finds in the sources as you type, what the assembler found in the last build, and what the C64 does with the program that the assembler cannot see',
@@ -126,7 +130,7 @@ export function AsmOutput({ check, build, kept, tab, folded, height, onTab, onFo
           <Icon name="down" size={14} className={folded ? 'flip' : ''} /></button>
       </div>
       {!folded && <div className={cx('scr-out', `asm-out-${tab}`)} id="asm-out" role="tabpanel" aria-labelledby={`asm-tab-${tab}`} aria-label={label} style={{ height, maxHeight: height }}>
-        {tab === 'problems' && <ProblemsPane check={check} build={build} notes={notes} testFails={testFails} lints={lints} onGo={onGo} />}
+        {tab === 'problems' && <ProblemsPane check={check} build={build} notes={notes} testFails={testFails} lints={lints} makes={makes} onGo={onGo} />}
         {tab === 'build' && <BuildPane build={build} onGo={onGo} />}
         {tab === 'run' && <RunPane kept={kept} onScreen={onScreen} />}
         {tab === 'cycles' && cycles && <CyclesPane c={cycles} onGo={onGo} />}
@@ -162,7 +166,7 @@ function ProblemRow({ file, line, msg, level, onGo }: { file: string; line: numb
   );
 }
 
-function ProblemsPane({ check, build, notes, testFails, lints, onGo }: { check: AsmCheck | null; build: AsmBuild | null; notes: AsmNote[]; testFails: { file: string; line: number; msg: string }[]; lints: AsmLint[]; onGo: (file: string, line: number) => void }) {
+function ProblemsPane({ check, build, notes, testFails, lints, makes, onGo }: { check: AsmCheck | null; build: AsmBuild | null; notes: AsmNote[]; testFails: { file: string; line: number; msg: string }[]; lints: AsmLint[]; makes: AsmMakeLine[]; onGo: (file: string, line: number) => void }) {
   return (
     <section className="scr-pane asm-problems" aria-label="Problems">
       <div className="scr-pane-body asm-pane-scroll">
@@ -179,6 +183,10 @@ function ProblemsPane({ check, build, notes, testFails, lints, onGo }: { check: 
         {testFails.length > 0 && <>
           <h4 className="asm-out-head">Tests <span className="muted small">the routines&apos; tests that failed (Tests has them all)</span></h4>
           <ul className="asm-problem-list" aria-label="The tests that failed">{testFails.map((f, i) => <ProblemRow key={i} file={f.file} line={f.line} msg={f.msg} level="error" onGo={onGo} />)}</ul>
+        </>}
+        {makes.length > 0 && <>
+          <h4 className="asm-out-head">Makefiles <span className="muted small">the lines make stops at: a quick fix (Ctrl+.) on the line puts a tab in place of the spaces</span></h4>
+          <ul className="asm-problem-list" aria-label="What the makefiles' check found">{makes.map((m, i) => <ProblemRow key={i} file={m.file} line={m.line} msg={m.msg} level="error" onGo={onGo} />)}</ul>
         </>}
         {notes.length > 0 && <>
           <h4 className="asm-out-head">The C64 <span className="muted small">what it does with the program that the assembler cannot see: the VIC, LOAD, the ROMs</span></h4>

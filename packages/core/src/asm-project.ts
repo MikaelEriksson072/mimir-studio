@@ -18,8 +18,9 @@ import { h4 } from './util/hex';
 
 /** a source of either assembler, by its file's name */
 export const ASM_SOURCE = /\.(asm|s|inc|a|i|src|tas|a65|lib|65s|asm65)$/i;
-/** a file the Assembler opens as text: the sources and the text beside them (a note, a script that builds the disk) */
-export const ASM_TEXT = /(\.(asm|s|inc|a|i|src|tas|a65|lib|65s|asm65|txt|md|sym|vs|dbg|cfg|ini|json|xml|bat|cmd|sh|ps1|js|py|lua|gitignore|gitattributes)|(^|[\\/])(readme|makefile|license))$/i;
+/** a file the Assembler opens as text: the sources and the text beside them (a note, a batch file, shell script or
+ *  makefile that builds the program; asm-files.ts says which each is) */
+export const ASM_TEXT = /(\.(asm|s|inc|a|i|src|tas|a65|lib|65s|asm65|txt|text|md|log|csv|sym|vs|dbg|cfg|ini|conf|toml|yml|yaml|json|xml|bat|cmd|sh|ps1|make|mk|mak|js|py|lua|gitignore|gitattributes)|(^|[\\/])((gnu)?makefile(\.(win|w32|w64|nt|unix|linux|mac|osx|c64|am|in|local|common|config|defs|rules))?|readme|license|changelog))$/i;
 
 /** the folder part of a path (`lib/macros.asm` → `lib/`), '' at the top */
 const folderOf = (path: string): string => { const i = path.lastIndexOf('/'); return i < 0 ? '' : path.slice(0, i + 1); };
@@ -101,7 +102,7 @@ const DROP_FOLDERS: [RegExp, string][] = [
   [/\.(spr|spd)$/i, 'sprites/'],
   [/\.(chr|64c|fnt|font)$/i, 'charsets/'],
   [/\.(kla|koa|art|aas|ocp|hpi|dd|ddl|jj|gg|mpic|fun|fp2|rp|png|gif|bmp)$/i, 'bitmaps/'],
-  [/\.(txt|md)$/i, ''],
+  [/\.(txt|md|bat|cmd|sh|ps1|make|mk|mak)$|^(gnu)?makefile(\.(win|w32|w64|nt|unix|linux|mac|osx|c64|am|in|local|common|config|defs|rules))?$/i, ''],
 ];
 
 /**

@@ -20,6 +20,9 @@ export const insHead = (mn: string, ext: ForcedMode, asm: AssemblerId): { mn: st
 
 /** the source of the Assembler's markers of likely mistakes (asm-lint.ts): the editor's quick fixes are for them */
 export const LINT_SOURCE = 'Mimir: likely mistake';
+/** the source of the markers on a makefile's lines make stops at (asm-files.ts asmMakeProblems): a quick fix puts a tab in
+ *  place of the spaces */
+export const MAKE_SOURCE = 'Mimir: make';
 
 /** the command the link in a heated line's hover runs (Monaco's, registered with the providers): the heat hidden until
  *  the next run (asmContext.hideHeat). Here and not with the Profile's component, which the providers must not import:
