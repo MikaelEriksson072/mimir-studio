@@ -84,6 +84,83 @@ test('the re-assembler\'s debugger: the program stepped in Mimir\'s 6510 beside 
     await expect(pcAdr(page)).toHaveText('080d');
   });
 
+  await test.step('the live code has the listing\'s place while it is debugged: the machine\'s memory read as the listing has it; LISTING shows the re-assembler\'s code, LIVE the live code again', async () => {
+    const live = page.getByRole('region', { name: 'Live code' });
+    const pick = live.getByRole('radiogroup', { name: 'Shown in the listing\'s place' });
+    const liveOn = pick.getByRole('radio', { name: 'LIVE' }), listingOn = pick.getByRole('radio', { name: 'LISTING' });
+    const rows = live.getByRole('table', { name: 'The machine\'s memory as code' });
+    const rowAt = (adr: string) => rows.locator('tr', { has: page.locator('.live-adr', { hasText: new RegExp(`^${adr}$`) }) });
+    await expect(liveOn).toBeChecked();
+    await expect(live).toContainText('Live code at $080d, in the listing');
+    await expect(live).toHaveClass(/\bover\b/);
+    // the line that runs next, and the lines around it as the listing has them: the BASIC line and the routine's
+    // byte are bytes, not instructions
+    const at = rows.locator('tr.at-pc');
+    await expect(at).toHaveCount(1);
+    await expect(at.locator('.live-adr')).toHaveText('080d');
+    await expect(at).toContainText('ldx #$00');
+    await expect(rowAt('0801')).toContainText('.byte $0b, $08, $0a, $00, $9e, $32, $30, $36');
+    await expect(rowAt('0821')).toContainText('.byte $00');
+    await expect(rowAt('081c')).toContainText('inx');
+    // it has the listing's whole place: the listing's lines are under it
+    const wrap = page.locator('.listing-wrap');
+    const high = async (l: Locator) => (await l.boundingBox())!.height;
+    expect(await high(live)).toBeGreaterThan(await high(wrap) - 2);
+    await shot(page, 'reasm-live-0-debug');
+    // the listing's own keys do nothing while its lines are not in view (D would make the cursor's line bytes)
+    await page.keyboard.press('d');
+    await page.keyboard.press('ArrowDown');
+    await expect(listing(page).locator('.row.cur .adr')).toHaveText('080d');
+    await expect(listing(page).locator('.row.cur')).toHaveClass(/\bk-ins\b/);
+    // a click on a line the listing has: the listing's cursor goes there, and Ctrl+F8 puts a breakpoint on it
+    await rowAt('0812').locator('.live-text').click();
+    await expect(rows.locator('tr.cur .live-adr')).toHaveText('0812');
+    await page.keyboard.press('Control+F8');
+    const notice = statusBar(page).locator('.sb-notice');
+    await expect(notice).toContainText('Breakpoint at $0812');
+    const dot = live.getByRole('button', { name: 'Breakpoint at $0812' });
+    await expect(dot).toHaveAttribute('aria-pressed', 'true');
+    await dot.click();
+    await expect(notice).toHaveText('Breakpoint $0812 removed');
+    await expect(dot).toHaveAttribute('aria-pressed', 'false');
+    // a step: the line that ran is lit, the next one marked
+    await page.keyboard.press('F8');
+    await expect(at.locator('.live-adr')).toHaveText('080f');
+    await expect(rows.locator('tr.lit .live-adr')).toHaveText('080d');
+    await expect(live).toContainText('Live code at $080f, in the listing');
+    // LISTING: the re-assembler's code with its line marked, the head left over it; its lines are clicked again
+    await listingOn.click();
+    await expect(listingOn).toBeChecked();
+    await expect(rows).toHaveCount(0);
+    await expect(live).toContainText('The listing, the program as its files have it: the run is here, at $080f');
+    expect(await high(live)).toBeLessThan(80);
+    await expect(pcAdr(page)).toHaveText('080f');
+    await listing(page).locator('.row.k-ins', { has: page.locator('.adr', { hasText: /^0812$/ }) }).click();
+    await expect(listing(page).locator('.row.cur .adr')).toHaveText('0812');
+    await shot(page, 'reasm-live-0-listing');
+    // (a step keeps what was picked, and so does another tab)
+    await page.keyboard.press('F8');
+    await expect(pcAdr(page)).toHaveText('081c');
+    await expect(listingOn).toBeChecked();
+    await page.getByRole('tab', { name: 'Memory' }).click();
+    await page.getByRole('tab', { name: 'Listing' }).click();
+    await expect(listingOn).toBeChecked();
+    // LIVE: the live code again
+    await liveOn.click();
+    await expect(at.locator('.live-adr')).toHaveText('081c');
+    // Go to shows the listing, where the place gone to is
+    await goTo(page, '0816');
+    await expect(listingOn).toBeChecked();
+    await expect(listing(page).locator('.row.cur .adr')).toHaveText('0816');
+    // each Debug starts with the live code
+    await page.keyboard.press('Control+Shift+F5');
+    await expect(bar).toBeHidden();
+    await expect(live).toHaveCount(0);
+    await page.keyboard.press('Control+F5');
+    await expect(liveOn).toBeChecked();
+    await expect(at.locator('.live-adr')).toHaveText('080d');
+  });
+
   await test.step('F8 steps into the routine, Shift+F6 runs out of it, F6 goes over it, Ctrl+F6 runs the loop to its end', async () => {
     await page.keyboard.press('F8');
     await expect(pcAdr(page)).toHaveText('080f');
@@ -293,7 +370,22 @@ test('the re-assembler\'s debugger: the program stepped in Mimir\'s 6510 beside 
     await poke.getByRole('button', { name: 'Write' }).click();
     await expect(watch).toContainText('01');
     await expect(panel.getByRole('alert')).toHaveCount(0);
-    // the PC moved to another instruction: it is the one that runs next
+    // the PC moved to another instruction: it is the one that runs next (the live code's own menu, then the listing's)
+    const liveCode = page.getByRole('region', { name: 'Live code' });
+    const liveRow = (adr: string) => liveCode.locator('tr', { has: page.locator('.live-adr', { hasText: new RegExp(`^${adr}$`) }) });
+    await liveRow('0818').locator('.live-text').click({ button: 'right' });
+    const menu = page.getByRole('menu');
+    await expect(menu).toContainText('Live code at $0818');
+    await expect(menu.getByRole('menuitem')).toHaveText([/^Breakpoint here \(\$0818\)/, /^Breakpoint with a condition…/, /^Run to here \(\$0818\)/, /^Set the PC here \(\$0818\)/, /^Show in the listing/, /^Show in Memory/]);
+    await menu.getByRole('menuitem', { name: /^Set the PC here \(\$0818\)/ }).click();
+    await expect(liveCode.locator('tr.at-pc .live-adr')).toHaveText('0818');
+    await expect(pcAdr(page)).toHaveText('0818');
+    // (a line of data has no breakpoint and is not run to; Show in the listing shows the listing, the cursor there)
+    await liveRow('0821').locator('.live-text').click({ button: 'right' });
+    await expect(menu.getByRole('menuitem')).toHaveText([/^Show in the listing/, /^Show in Memory/]);
+    await menu.getByRole('menuitem', { name: /^Show in the listing/ }).click();
+    await expect(liveCode.getByRole('radio', { name: 'LISTING' })).toBeChecked();
+    await expect(listing(page).locator('.row.cur .adr')).toHaveText('0821');
     await listing(page).locator('.row.k-ins', { has: page.locator('.adr', { hasText: /^0816$/ }) }).click({ button: 'right' });
     await fromSubmenu(page, 'Block', 'Set the PC here ($0816)');
     await expect(pcAdr(page)).toHaveText('0816');
@@ -1047,7 +1139,8 @@ test('the debugger follows code the program moved or made: a copy is shown at th
     await expect(pcAdr(page)).toHaveText('0827');
     await expect(status).toContainText('At $0200, in a copy the program made of');
     await expect(status).toContainText('the listing marks the instruction it was copied from');
-    await expect(live).toHaveCount(0);
+    // (Go to showed the listing, and a step keeps it: its head says where the run is)
+    await expect(live).toContainText('The listing, the program as its files have it: the run is at $0200, in a copy of the line marked');
     await page.keyboard.press('F8');
     await expect(pcAdr(page)).toHaveText('082a');
     await expect(status).toContainText('At $0203');
@@ -1056,14 +1149,27 @@ test('the debugger follows code the program moved or made: a copy is shown at th
     await expect(pcRow(page)).toHaveClass(/\bat-pc-copy\b/);
     await expect(pcRow(page).locator('.copy-tag')).toHaveText('runs as a copy at $0203');
     await shot(page, 'reasm-live-1-copy');
-    // a breakpoint on the listing's sta stops the run in the copy, at $0205
-    await goTo(page, '082c');
-    await page.keyboard.press('Control+F8');
-    await goTo(page, '0811');
+    // LIVE: the copy as memory has it at $0200, its lines the routine's
+    await live.getByRole('radio', { name: 'LIVE' }).click();
+    await expect(live).toContainText('Live code at $0203, a copy of the listing\'s $082a');
+    const at = live.locator('tr.at-pc');
+    await expect(at.locator('.live-adr')).toHaveText('0203');
+    await expect(at).toContainText('lda #$41');
+    await expect(live.locator('tr', { has: page.locator('.live-adr', { hasText: /^0200$/ }) })).toContainText('inc');
+    // a breakpoint on the copy's sta is kept on the listing's instruction it was copied from, and stops the copy at $0205
+    await live.getByRole('button', { name: 'Breakpoint at $0205' }).click();
+    await expect(statusBar(page).locator('.sb-notice')).toContainText('Breakpoint at $082c');
+    await expect(live.getByRole('button', { name: 'Breakpoint at $0205' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(panel.getByRole('table', { name: 'Breakpoints' })).toContainText('$082c');
     await page.keyboard.press('Control+Enter');
+    await expect(at.locator('.live-adr')).toHaveText('0205');
+    await expect(at).toHaveClass(/at-pc-bp/);
+    await expect(status).toContainText('At $0205');
+    // (the listing has the line it was copied from marked, as a breakpoint's)
+    await goTo(page, '0811');
     await expect(pcAdr(page)).toHaveText('082c');
     await expect(pcRow(page)).toHaveClass(/at-pc-bp/);
-    await expect(status).toContainText('At $0205');
+    await goTo(page, '082c');
     await page.keyboard.press('Control+F8');
   });
 
@@ -1951,8 +2057,10 @@ test("the C64's and the drive's code followed side by side: the 1541's code besi
     await expect(state).toContainText('ATN');
     await expect(state).toContainText('CLK');
     await expect(state).toContainText('DATA');
-    // the C64 stands in the listing: the listing has its place, its line marked, beside the drive's code
-    await expect(live).toBeHidden();
+    // the C64 stands in the listing: its live code has the listing's place, beside the drive's code, and the
+    // listing under it has its line marked
+    await expect(live).toContainText(/Live code at \$[0-9a-f]{4}, in the listing/);
+    await expect(live.locator('tr.at-pc')).toHaveCount(1);
     await expect(pcRow(page)).toHaveCount(1);
     const lb = (await listing(page).boundingBox())!, db = (await drive.boundingBox())!;
     expect(db.x).toBeGreaterThanOrEqual(lb.x + lb.width - 1);
@@ -1977,15 +2085,18 @@ test("the C64's and the drive's code followed side by side: the 1541's code besi
     // a breakpoint on the C64's read of a bit: the drive is in its own code at $05xx then
     await goTo(page, '08a2');
     await page.keyboard.press('Control+F8');
+    // (Go to showed the listing: the live code again)
+    await live.getByRole('radio', { name: 'LIVE' }).click();
     await bar.getByRole('button', { name: /^Continue/ }).click();
     // (running: the C64's code where its CPU is has the listing's place, with a switch back to the listing)
     await expect(live).toBeVisible();
     await expect(live).toContainText('The C64\'s code, live');
     await expect(where).toContainText('live');
     await expect(live.getByRole('radio', { name: 'LIVE' })).toHaveAttribute('aria-checked', 'true');
-    // the breakpoint: the C64 at $08a2 in the listing, which has its place again; the drive in its own code
+    // the breakpoint: the C64 at $08a2, a line of the listing's, in the live code; the drive in its own code
     await expect(pcAdr(page)).toHaveText('08a2', { timeout: 60_000 });
-    await expect(live).toBeHidden();
+    await expect(live).toContainText('Live code at $08a2, in the listing');
+    await expect(live.locator('tr.at-pc')).toHaveClass(/at-pc-bp/);
     await expect(where).toContainText('its own code in RAM');
     expect(await drivePc()).toMatch(/^05[0-9a-f]{2}$/);
     await expect(code.getByRole('row').filter({ hasText: /^0500/ })).toContainText('sei');
@@ -2004,6 +2115,7 @@ test("the C64's and the drive's code followed side by side: the 1541's code besi
     // (without the breakpoint the run goes on to the end of the file)
     await goTo(page, '08a2');
     await page.keyboard.press('Control+F8');
+    await live.getByRole('radio', { name: 'LIVE' }).click();
     await bar.getByRole('button', { name: /^Continue/ }).click();
     await expect(live).toBeVisible();
     // (the instructions each ran since it was drawn last are lit: the loops the two are in)
@@ -2021,7 +2133,9 @@ test("the C64's and the drive's code followed side by side: the 1541's code besi
     await expect(live.getByRole('table')).toHaveCount(1);
     await bar.getByRole('button', { name: 'Pause' }).click();
     await expect(bar.getByRole('button', { name: /^Continue/ })).toBeVisible();
-    await expect(live).toBeHidden();
+    // (stopped: the live code where the run stands, the JMP to itself)
+    await expect(live).toContainText(/Live code at \$[0-9a-f]{4}, in the listing/);
+    await expect(live.locator('tr.at-pc')).toContainText('jmp');
     await drive.getByRole('button', { name: 'Close the drive\'s code' }).click();
     await expect(drive).toBeHidden();
     await expect(follow).toHaveAttribute('aria-pressed', 'false');
@@ -2081,7 +2195,9 @@ test("breakpoints in the drive's code: the whole C64 stops when the 1541's CPU g
     await cont.click();
     await expect(toast(page, /^Stopped: drive 8 is at its breakpoint at \$0500, before the instruction there runs/)).toBeVisible({ timeout: 60_000 });
     await expect(cont).toBeVisible();
-    await expect(live).toBeHidden();
+    // (the C64's side is its live code where it stands, no longer the running one)
+    await expect(live).not.toContainText('The C64\'s code, live');
+    await expect(live.locator('tr.at-pc')).toHaveCount(1);
     expect(await drivePc()).toBe('0500');
     await expect(where).toContainText('its own code in RAM');
     await expect(where).toContainText('at its breakpoint');

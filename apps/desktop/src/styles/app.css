@@ -3038,7 +3038,7 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .reasm-live-code .live-adr { color: var(--fg-3); width: 5ch; }
 .reasm-live-code .live-bytes { color: var(--fg-3); width: 10ch; }
 .reasm-live-code .live-text.ill { color: var(--warn-fg, var(--bm-amber)); }
-/* following (C64 + drive): the instructions that ran since the lines were drawn last, the loop a run is in */
+/* the instructions that ran since the lines were drawn last: one after a step, the loop a run is in */
 .live-row.lit { background: color-mix(in srgb, var(--live) 11%, transparent); box-shadow: inset 3px 0 0 color-mix(in srgb, var(--live) 55%, transparent); }
 .live-row.lit .live-adr { color: var(--live); }
 .live-row.lit.at-pc { background: color-mix(in srgb, var(--live) 28%, transparent); box-shadow: inset 3px 0 0 var(--live); }
@@ -3084,6 +3084,11 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 @container drive (max-width: 330px) { .reasm-drive-code .live-bytes, .reasm-drive-code .drv-note { display: none; } }
 @container drive (max-width: 470px) { .reasm-drive-code .drv-note { display: none; } }
 .live-row.data .live-text { color: var(--fg-3); }
+/* (the listing's cursor, on a line of the live code the listing has: where Ctrl+F8 and Alt+F8 go) */
+.live-row.cur { background: var(--cur); }
+.live-row.cur .live-adr { box-shadow: 0 0 0 1px var(--accent-hi); }
+.reasm-live-code:focus { outline: none; }
+.reasm-live-code:focus-visible { box-shadow: inset 0 0 0 1px var(--accent-hi); }
 .live-row.ran .live-adr { color: var(--fg-1); }
 .live-row.at-pc { background: color-mix(in srgb, var(--live) 28%, transparent); box-shadow: inset 3px 0 0 var(--live); }
 .live-row.at-pc.at-pc-bp { background: color-mix(in srgb, var(--err) 30%, transparent); box-shadow: inset 3px 0 0 var(--err); }

@@ -6687,13 +6687,15 @@ ReasmDrive.tsx; på fliken Listing, dit knappen går när den slås på från en
 - **Medan programmet kör** (*Continue*, i sin tid) är båda levande: stationens kolumn läses om varje bild, och över
   listningen står C64:ans kod där dess CPU är (`ReasmLiveCode`, slag `run`: *The C64's code, live: at $…*, minnet
   läst som kod som *Live code*; växeln *LISTING* / *LIVE* visar listningen i stället, med *the program is running,
-  now at $…*). Raderna står stilla medan PC är bland dem (`keepInView`: det rullas först när raden lämnar de
+  now at $…*; sedan 2026-12-07 också utan *C64 + drive*, se *Levande kod i listningens plats*). Raderna står stilla
+  medan PC är bland dem (`keepInView`: det rullas först när raden lämnar de
   mittersta 70 procenten), och instruktionerna som körts sedan förra bilden lyser (`.live-row.lit`, en ton och ett
   streck i vänsterkanten): stationens ur `ran.times` (`useRanSince`), C64:ans ur spåret av de senaste 1024
   instruktionerna (`useTracedSince`), så att slingan maskinen snurrar i syns på båda sidor, t.ex. C64:ans bitslinga
   som läser CLK och DATA bredvid stationens som skriver dem. Vid ett stopp lyser det som kördes sedan stoppet före.
-- **I ROM** visar C64:ans sida, när följandet är på och körningen står i KERNAL eller BASIC, ROM:et runt PC som kod
-  (slag `rom`: *The C64's code at $… in the KERNAL*), med listningen under som förut markerar anropet.
+- **I ROM** visar C64:ans sida, när körningen står i KERNAL eller BASIC, ROM:et runt PC som kod (slag `rom`: *The
+  C64's code at $… in the KERNAL*), med listningen under som förut markerar anropet (sedan 2026-12-07 också utan
+  *C64 + drive*).
 
 Inte gjort: stationen i skriptens `debug` (10.3), kolumnen på källfliken, och stationens kod i profilen.
 Prövat: core drive-live.test.ts (stationen i DOS:ens tomgångsslinga vid starten, ifatt vid varje instruktion med
@@ -6808,11 +6810,56 @@ med "…" (hela texten i tooltipen), tänt ett ögonblick när det kommer, borta
 öppnar *Messages*, som har alla. Varningar och fel är rutor som förut, och när debuggningen slutar är allt rutor igen
 (*Debugging stopped…*). `App`: `cornerToasts`, `dbgNotice`.
 
-**En av de två i taget.** *Live code* har hela listningens plats (`.reasm-live.over`, över listningen, som ligger
-kvar under med sin rullning), så att maskinens minne och filen aldrig står under varandra. Växeln i dess huvud
-(`LISTING | LIVE`, radiogrupp *Shown in the listing's place*) visar listningen i stället, med huvudet kvar över den:
-*The listing, the program as its files have it: the run is not here but at $0303, in live code*. Stegning i levande
-kod behåller valet; kommer körningen in i levande kod på nytt visas den levande koden.
+**Levande kod i listningens plats** (2026-12-07, användarens önskan: *I debug läget, visa inte re-assembler koden.
+Visa då live koden istället. Om man trycker på listning skall man se re-assembler koden igen*). Medan programmet
+debuggas har *Live code* hela listningens plats (`.reasm-live.over`, över listningen, som ligger kvar under med sin
+rullning), var körningen än står: i listningen (*Live code at $080d, in the listing*), i en kopia (*…, a copy of the
+listing's $0827*), i minne listningen inte har (*…, not in the listing*), i ROM (*The C64's code at $ffd2, in the
+KERNAL*) och medan programmet kör (*The C64's code, live: at $…*, läst om tio gånger i sekunden, `useRun`s `slow`:
+några hundra rader varje bild skulle bromsa körningen). Förut visades den
+bara där listningen inte hade stället, och med *C64 + drive* medan programmet körde. Växeln i dess huvud
+(`LISTING | LIVE`, radiogrupp *Shown in the listing's place*) visar listningen, re-assemblerns kod, i stället, med
+huvudet kvar över den: *The listing, the program as its files have it: the run is here, at $080d* (eller *… the run
+is not here but at $0303, in live code*). Valet (`useRun`s `code`, `showCode`) gäller tills *LIVE* väljs: stegning
+behåller det, varje *Debug* börjar med den levande koden, och en körning som kommer in i minne listningen inte har
+visar den. Att gå till ett ställe i listningen (*Go to*, en länk, sidopanelen, *Find*, ett fynd i *Debug run*:
+`navigate` → `showDebugListing`) visar listningen, eftersom stället annars inte syns, och det gör också
+*Re-assembler* i *Analysis overview* (14.1b); källflikens markör gör det inte.
+- **Raderna står stilla mellan stegen.** Koden som visas är PC:ns sida, sidan före och två efter (`liveSpan`, som
+  stationens kolumn), och raden PC står på rullas först när den lämnar de mittersta 70 procenten (`keepInView`), vid
+  ett stopp som medan programmet kör, och då till en tredjedel ned, så att koden som körs härnäst syns under den. Förut lästes `$60` byte före PC och `$200` efter, med
+  raden i mitten efter varje steg.
+- **Läst med listningens hjälp** (core `listedAt`, `liveLines`s `listed`): där minnet fortfarande har filernas byte
+  börjar raderna där listningens instruktioner gör det (`LIVE_CODE`), och listningens data står som `.byte`, åtta
+  per rad (`LIVE_DATA`, `LIVE_DATA_ROW`), i stället för att läsas som instruktioner. En byte data som programmet
+  har ändrat är fortfarande data när de flesta av byten runt den (fyra på var sida) är filernas: en variabel. Där
+  också byten runt den är andra har programmet lagt något annat där (packat upp eller laddat över sin data), och det
+  läses som minnet har det, liksom en instruktion programmet har ändrat. Det som körts (`cover`) eller står på PC är
+  alltid kod. I en kopia gäller
+  listningens rader förskjutna lika långt som PC står från instruktionen den kopierades från.
+- **Brytpunkter** sätts i marginalen och hålls på listningens adress (`breakAt`: en cartridges bank på sin
+  bankadress, en kopias rad på instruktionen den kopierades från, annars adressen själv); ett dubbelklick kör fram
+  till raden.
+- **Radens meny** (högerklick; listningens egen meny nås inte medan den levande koden ligger över): *Breakpoint
+  here* / *Remove the breakpoint*, *Breakpoint with a condition…* (där listningen har en instruktion), *Run to
+  here*, *Set the PC here* (inte på raden PC står på, och inte medan programmet kör), *Show in the listing* (där
+  listningen har adressen: markören dit och växeln till *LISTING*) och *Show in Memory*. En rad med data har bara de
+  två sista.
+- **Markören är listningens.** Ett klick på en rad som listningen har sätter listningens markör där (`onPlace`;
+  raden får `.live-row.cur`), så att *Ctrl+F8*, *Alt+F8*, *Shift+F8* och inspektorn går efter en rad som syns.
+  Listningens egna tangenter (pilarna, *C*, *D*, *N*, *;* …) gör ingenting medan den levande koden ligger över
+  (`debugCodeLive` i fönstrets tangenthanterare), så att ingenting ändras på en rad som inte syns; *G* (*Go to*)
+  fungerar och visar listningen, pilarna rullar koden (`.reasm-live-code` tar fokus), och *Ctrl+C* kopierar
+  markerad text.
+- **Det som körts lyser** (`useTracedSince`) i alla lägen: en rad efter ett steg, slingan medan programmet kör.
+
+Prövat: core `reasm-debug-live.test.ts` (*memory the listing has is read as the listing has it …*: BASIC-raden som
+byte, instruktionernas början, en ändrad instruktion, en variabel, data som skrivits över helt, en kopia), och e2e:
+ett nytt steg i *the re-assembler's debugger: …* (den levande koden vid start, raderna, listningens tangenter som
+inte verkar, klick och *Ctrl+F8*, ett steg som tänder raden, *LISTING* och *LIVE*, valet över en annan flik, *Go
+to*, nästa *Debug*), radens meny i samma test, kopians brytpunkt från den levande koden i *the debugger follows code
+the program moved or made: …*, *C64 + drive*-testerna efter det nya läget, och *Re-assembler* från översikten medan
+det debuggas (overview.spec.ts).
 
 **Raden för en kopia.** När körningen står i en kopia har listningens rad en egen stil (`at-pc-copy`: live-färgen,
 streckad kant) och etiketten *runs as a copy at $0203* (`Listing` `pcCopy`), så att den inte ser ut som raden där

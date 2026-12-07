@@ -7,13 +7,14 @@ import type { RunTrace } from '@mimir/core';
 /**
  * The row `row` of the scrolled `box` kept in view as a PC moves: left where it is while it is in the middle part of
  * the box, else put in its middle. A loop that runs does not move the lines so, and a step near the edge has lines
- * after it (and before it) to read. `centre`: put in the middle wherever it is.
+ * after it (and before it) to read. `centre`: put in the middle wherever it is. `at`: how far down the box it is put
+ * (0.5: the middle; less: more of what comes after it is in view, as the code that runs next is).
  */
-export function keepInView(row: HTMLElement | null, box: HTMLElement | null, centre = false): void {
+export function keepInView(row: HTMLElement | null, box: HTMLElement | null, centre = false, at = 0.5): void {
   if (!row || !box) return;
   const r = row.getBoundingClientRect(), b = box.getBoundingClientRect(), edge = b.height * 0.15;
   if (!b.height) return;
-  if (centre || r.top < b.top + edge || r.bottom > b.bottom - edge) box.scrollTop += r.top + r.height / 2 - (b.top + b.height / 2);
+  if (centre || r.top < b.top + edge || r.bottom > b.bottom - edge) box.scrollTop += r.top + r.height / 2 - (b.top + b.height * at);
 }
 
 /**

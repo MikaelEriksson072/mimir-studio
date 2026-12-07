@@ -225,6 +225,13 @@ test('the overview of the analysis opens after a load, and its links go where th
     await on.getByRole('button', { name: 'Debugger' }).click();
     await expect(overview).toBeHidden();
     await expect(bar).toBeVisible();
+    // (the debugger has the live code in the listing's place: Re-assembler shows the listing itself there)
+    const pick = page.getByRole('radiogroup', { name: 'Shown in the listing\'s place' });
+    await expect(pick.getByRole('radio', { name: 'LIVE' })).toBeChecked();
+    await titleButton.click();
+    await on.getByRole('button', { name: 'Re-assembler' }).click();
+    await expect(overview).toBeHidden();
+    await expect(pick.getByRole('radio', { name: 'LISTING' })).toBeChecked();
     await page.keyboard.press('Control+Shift+F5');
     await expect(bar).toHaveCount(0);
     // the key on the button works in the window

@@ -1,7 +1,7 @@
 /* Where a debugger's run is shown when it leaves the listing (spec 13.2c): the instruction a copy was made from, or
  * the machine's memory as it is (code the program made, a part it loaded, also over its own bytes). */
 import { describe, expect, it } from 'vitest';
-import { analyze, asListed, copiedFrom, createProject, liveLines, reasmDebugProgram, reasmMachine, type ReasmDebugProgram } from '../src';
+import { analyze, asListed, copiedFrom, createProject, listedAt, liveLines, LIVE_CODE, LIVE_DATA, LIVE_DATA_ROW, reasmDebugProgram, reasmMachine, type ReasmDebugProgram } from '../src';
 import { fromSource } from './helpers/programs';
 
 /** 10 SYS2061: the routine copied to $0200 as it is and to $0300 with one byte changed, then run at $0200, which
@@ -86,5 +86,45 @@ describe('where a run outside the listing is shown', () => {
     expect(blind.map(l => l.text)).toEqual(['.byte $20', '.byte $d0', 'lda #$42']);
     // (an instruction that would run past the end is a byte)
     expect(liveLines(peek, null, 0x0300, 0x0300, 0x0302).map(l => l.text)).toEqual(['.byte $ee', '.byte $20']);
+  });
+
+  it('memory the listing has is read as the listing has it, as long as it is the files\' bytes', () => {
+    const p = program(), m = reasmMachine(p), peek = (a: number) => m.peek(a);
+    const listed = (a: number) => listedAt(p.check, peek, a);
+    // the BASIC line is data, the program's instructions start where the listing has them, an operand is neither
+    expect(listed(0x0801)).toBe(LIVE_DATA);
+    expect(listed(0x080c)).toBe(LIVE_DATA);
+    expect(listed(0x080d)).toBe(LIVE_CODE);
+    expect(listed(0x080e)).toBe(0);
+    expect(listed(ROUTINE)).toBe(LIVE_CODE);
+    expect(listed(0x0400)).toBe(0);
+    // from the start, nothing run yet: the BASIC line as bytes, eight a line, then the program as the listing has it
+    // (without the listing the line's bytes are read as instructions)
+    const lines = liveLines(peek, m.cover, m.cpu.pc, 0x0801, 0x0813, undefined, listed);
+    expect(lines.map(l => [l.a, l.text, l.data])).toEqual([
+      [0x0801, '.byte $0b, $08, $0a, $00, $9e, $32, $30, $36', true], [0x0809, '.byte $31, $00, $00, $00', true],
+      [0x080d, 'lda $fb', false], [0x080f, 'bne $0827', false], [0x0811, 'ldx #$0b', false]]);
+    expect(lines[0].bytes).toHaveLength(LIVE_DATA_ROW);
+    expect(liveLines(peek, null, 0x0900, 0x0801, 0x0813).every(l => !l.data)).toBe(true);
+    // the lines after an address read in the middle of an instruction are the listing's too
+    expect(liveLines(peek, null, 0x0900, 0x0810, 0x0816, undefined, listed).map(l => [l.a, l.text])).toEqual([[0x0810, '.byte $16'], [0x0811, 'ldx #$0b'], [0x0813, 'lda $0827,x']]);
+    // an instruction the program changed is what memory has, and the listing says nothing of it
+    m.poke(ROUTINE + 4, 0x55);
+    expect(listed(ROUTINE + 3)).toBe(0);
+    expect(liveLines(peek, null, 0x0900, ROUTINE, ROUTINE + 5, undefined, listed).map(l => l.text)).toEqual(['inc $d020', 'lda #$55']);
+    // a byte of data the program changed is still data among bytes that are the files' (a variable); data that ran,
+    // or that the PC is at, is code
+    m.poke(0x0809, 0xea);
+    expect(listed(0x0809)).toBe(LIVE_DATA);
+    expect(liveLines(peek, null, 0x0900, 0x0809, 0x080d, undefined, listed).map(l => l.text)).toEqual(['.byte $ea, $00, $00, $00']);
+    expect(liveLines(peek, null, 0x080a, 0x0809, 0x080d, undefined, listed).map(l => [l.a, l.data])).toEqual([[0x0809, true], [0x080a, false], [0x080b, true]]);
+    // data the program wrote over altogether is read as memory has it: here as the instructions put there
+    for (let a = 0x0801; a < 0x080d; a++) m.poke(a, 0xea);
+    expect(listed(0x0805)).toBe(0);
+    expect(liveLines(peek, null, 0x0900, 0x0801, 0x080f, undefined, listed).map(l => l.text)).toEqual([...Array<string>(12).fill('nop'), 'lda $fb']);
+    // the copy at $0200 against where it was copied from
+    m.runUntil(x => x.cpu.pc === 0x0200, 1000);
+    expect(listedAt(p.check, peek, 0x0203, ROUTINE + 3)).toBe(0);
+    expect(listedAt(p.check, peek, 0x0200, ROUTINE)).toBe(LIVE_CODE);
   });
 });

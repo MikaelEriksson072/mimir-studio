@@ -69,7 +69,7 @@ import { StatusBar } from './components/StatusBar';
 import { Sidebar, tapeOpens } from './components/Sidebar';
 import { Listing, type ListingFind, type ScriptMark, type XrefBox } from './components/Listing';
 import { sourceLineOf, type SourceDebugKey } from './lib/sourcedebug';
-import { BreakCondModal, ReasmDebugBar, ReasmDebugSide, ReasmDebugTabs, ReasmLiveCode, useReasmDebug, type ReasmDebugTab } from './components/ReasmDebug';
+import { BreakCondModal, ReasmDebugBar, ReasmDebugSide, ReasmDebugTabs, ReasmLiveCode, debugCodeLive, showDebugListing, useReasmDebug, type ReasmDebugTab } from './components/ReasmDebug';
 import { ReasmDriveCode } from './components/ReasmDrive';
 import { initValue } from './lib/scriptinit';
 import { FindBar } from './components/FindBar';
@@ -604,6 +604,9 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     // (an Assembler project has no listing: its sources are shown at the address's line)
     if (opts.listing && asmMode) { if (useUi.getState().tab !== 'asm') setUi({ tab: 'asm' }); useAsmLink.getState().showAddr(addr); }
     else if (opts.listing && useUi.getState().tab !== 'listing') setUi({ tab: 'listing' });
+    // (while the program is debugged the listing's place has the live code: a place gone to in the listing shows the
+    // listing; not the source tab's caret, which goes its own way)
+    if (!opts.fromSource && (opts.listing || useUi.getState().tab === 'listing')) showDebugListing();
   }, [A, cursor, toast, setUi, folded, asmMode]);
   const goBack = () => { const b = navHist.current.back.pop(); if (b != null && cursor != null) { navHist.current.fwd.push(cursor); navigate(b, { noHistory: true }); } };
   const goFwd = () => { const f = navHist.current.fwd.pop(); if (f != null && cursor != null) { navHist.current.back.push(cursor); navigate(f, { noHistory: true }); } };
@@ -5093,7 +5096,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     { id: 'goto', label: 'Go to address, label or range…', key: 'G', run: () => setModal('goto') },
     { id: 'medium-next', label: 'Open the next program on the disk (or the tape)', key: 'Alt+↓', run: () => openNextFrom(1) },
     { id: 'medium-prev', label: 'Open the program before on the disk (or the tape)', key: 'Alt+↑', run: () => openNextFrom(-1) },
-    { id: 'find', label: tab === 'source' ? 'Find in the source' : tab === 'drive' ? 'Find in the drive code' : 'Find text in the listing…', key: 'Ctrl+F', run: () => (tab === 'source' || tab === 'drive' ? setSrcFind(n => n + 1) : openFind()) },
+    { id: 'find', label: tab === 'source' ? 'Find in the source' : tab === 'drive' ? 'Find in the drive code' : 'Find text in the listing…', key: 'Ctrl+F', run: () => { if (tab === 'source' || tab === 'drive') setSrcFind(n => n + 1); else { showDebugListing(); openFind(); } } },
     { id: 'find-next', label: 'Find: the next line with a match', key: 'F3', run: () => (findOpen ? stepFind(1) : openFind()) },
     { id: 'find-prev', label: 'Find: the line with a match before', key: 'Shift+F3', run: () => (findOpen ? stepFind(-1) : openFind()) },
     { id: 'block-next', label: 'Go to the next block', key: 'Ctrl+↓', run: () => jumpBlock(1) },
@@ -5136,7 +5139,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       { id: 'debug-here', label: 'Debug in Mimir from the instruction at the cursor', run: () => { const a = debugHere(); if (a == null) toast('Debug from here starts at an instruction: put the cursor on a line of code', 'warn'); else startDebug(a); } },
     ]),
     { id: 'debug-tidy', label: dbgTidyOn ? 'Debug: keep the window as it is while debugging (the notes over the listing, the inspector)' : 'Debug: tidy the window while debugging (the notes over the listing and the inspector fold away)', run: () => { setDbgTidy(!dbgTidyOn); toast(dbgTidyOn ? 'The window stays as it is while the program is debugged' : 'While the program is debugged, the notes over the listing are left out and the inspector folds into its strip: both are back when debugging stops', 'ok'); } },
-    { id: 'debug-follow', label: reasmDbg.follow ? 'Debug: close the drive\'s code beside the listing' : 'Debug: follow the C64\'s and the drive\'s code side by side', run: () => { switchFollow(); toast(reasmDbg.follow ? 'The drive\'s code is closed: the listing has its place while the program runs' : 'While the whole C64 is debugged the 1541\'s code is beside the listing, where its CPU is, and as the program runs the C64\'s code is live in the listing\'s place', 'ok'); } },
+    { id: 'debug-follow', label: reasmDbg.follow ? 'Debug: close the drive\'s code beside the listing' : 'Debug: follow the C64\'s and the drive\'s code side by side', run: () => { switchFollow(); toast(reasmDbg.follow ? 'The drive\'s code is closed' : 'While the whole C64 is debugged the 1541\'s code is beside the C64\'s live code, where its CPU is, and both are live as the program runs', 'ok'); } },
     { id: 'debug-written', label: reasmDbg.stopWritten ? 'Debug: do not stop where the run jumps into code the program wrote' : 'Debug: stop where the run jumps into code the program wrote (an unpacker handing over)', run: () => { reasmDbg.setStopWritten(!reasmDbg.stopWritten); toast(reasmDbg.stopWritten ? 'Debug no longer stops where the run jumps into code the program wrote' : 'Debug stops where the run jumps into code the program wrote: at an unpacker\'s hand-over, the memory can be taken into the project', 'ok'); } },
     { id: 'debug-machine', label: reasmDbg.kind === 'c64' ? 'Debug runs in: Mimir\'s 6510, memory only (now the whole C64)' : 'Debug runs in: the whole C64 (now Mimir\'s 6510, memory only)', run: () => { reasmDbg.setKind(reasmDbg.kind === 'c64' ? 'memory' : 'c64'); toast(reasmDbg.kind === 'c64' ? 'Debug runs in Mimir\'s 6510 with the program\'s memory only: no ROMs or I/O' : 'Debug runs in the whole C64 (Sindri with VICE\'s ROMs)', 'ok'); } },
     { id: 'watch', label: 'Watch / stop watching the address at the cursor (in the debugger\'s watch list)', key: 'Shift+F8', run: () => { if (cursor != null) toggleWatch(cursor); } },
@@ -5342,6 +5345,9 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       const typing = !!t?.closest?.('input:not([type=checkbox]):not([type=radio]), textarea, select, .monaco-editor');
       const ctrl = e.ctrlKey || e.metaKey;
       const run = (id: string) => { const c = k.commands.find(x => x.id === id); if (c) { e.preventDefault(); c.run(); } };
+      // (the debugger's live code is over the listing: the keys that change or move in the listing are not the
+      // window's, as its lines are not in view)
+      const liveOver = k.dbg && k.tab === 'listing' && debugCodeLive();
       if (ctrl && e.shiftKey && e.key.toLowerCase() === 'p') { e.preventDefault(); setModal('palette'); return; }
       // Shift+F1: the scripting guide (in a script's code the editor's own Shift+F1 looks up the word at the cursor)
       if (e.key === 'F1' && e.shiftKey && !ctrl && !e.altKey) { e.preventDefault(); openScriptGuide(); return; }
@@ -5361,7 +5367,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       }
       if (ctrl && (e.key.toLowerCase() === 's' || e.key.toLowerCase() === 'o')) return run(e.key.toLowerCase() === 's' ? 'save' : 'open');
       // Ctrl+C in the listing copies its lines; text selected with the mouse elsewhere is copied as usual
-      if (ctrl && !e.shiftKey && !typing && !k.modal && !k.editing && e.key.toLowerCase() === 'c' && k.tab === 'listing' && (t?.closest?.('.listing') || !window.getSelection()?.toString())) return run('copy-lines');
+      if (ctrl && !e.shiftKey && !typing && !k.modal && !k.editing && !liveOver && e.key.toLowerCase() === 'c' && k.tab === 'listing' && (t?.closest?.('.listing') || !window.getSelection()?.toString())) return run('copy-lines');
       // Alt+Enter: the script editor in full screen and back (in its code Monaco's command does it)
       if (e.altKey && !ctrl && !e.shiftKey && e.key === 'Enter' && k.tab === 'scripts' && !k.modal && !e.defaultPrevented) { e.preventDefault(); toggleScriptsFull(); return; }
       // Alt+N (Alt+Shift+N): the next disk into drive 8 (the one before), as VICE has them
@@ -5404,6 +5410,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       if (e.altKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) return run(e.key === 'ArrowDown' ? 'medium-next' : 'medium-prev');
       if (e.key === 'F2') return run(e.shiftKey ? 'bookmark-prev' : 'bookmark-next');
       if (k.tab !== 'listing') return;
+      // (over the listing, the live code: G goes to a place of the listing, which shows it; the arrows scroll the code)
+      if (liveOver) { if (e.key.toLowerCase() === 'g' && !e.shiftKey) run('goto'); return; }
       const lines = k.lines;
       // the cursor stops on lines with bytes, and on the header of a folded block
       const stop = (l: ListingLine) => ('n' in l && l.n > 0) || (l.k === 'hdr' && k.folded.has(l.a));
@@ -5818,6 +5826,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         const kind = GFX_KIND[b.type];
         if (kind) setUi({ gfx: { ...useUi.getState().gfx, kind } });
       }
+      // (the re-assembler asked for while the program is debugged: the listing, not the live code over it)
+      if (t === 'listing') showDebugListing();
       setUi({ tab: t });
     },
     blocks: (kind, first) => {
@@ -6129,7 +6139,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
               </div>}
               <div className={cx('reasm-dbg-row', reasmDbg.on && reasmDbg.whole && reasmDbg.follow && 'following')} ref={dbgRow}>
               <div className="listing-wrap">
-              <ReasmLiveCode g={reasmDbg} names={dbgNames} onMemory={a => { setMemGo({ addr: a, n: Date.now() }); setUi({ tab: 'mem' }); }} />
+              <ReasmLiveCode g={reasmDbg} names={dbgNames} cursor={cursor} onMemory={a => { setMemGo({ addr: a, n: Date.now() }); setUi({ tab: 'mem' }); }} />
               <Listing pc={reasmDbg.pc} pcBp={reasmDbg.atBp} pcCopy={reasmDbg.pc != null && reasmDbg.place?.kind === 'copy' ? reasmDbg.place.at : null} callAt={reasmDbg.site?.at ?? null} lines={view.lines} lineNo={view.lineNo} folded={folded} hidden={view.hidden} onToggleFold={toggleFold} excluded={excludedSet} A={A} lineOf={lineOf} cursor={cursor} picked={pickedLine} sel={sel} onClickLine={onClickLine} onDragTo={l => { if (extendTo(l)) setCursor(l.a); }} onDragCells={dragCells} onMove={moveInto} onToken={onToken} onContext={onContext}
                 onPeekPick={(a, extend) => {
                   // into another block: a folded one is unfolded, and the jump goes in the history (Esc goes back)

@@ -9,7 +9,7 @@
  *
  * useReasmDebug holds the run and what moves it (Step, Over, Out, Loop, Continue, Pause, Stop); ReasmDebugBar is its
  * row of buttons, ReasmDebugSide the panel beside the listing. */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { create } from 'zustand';
 import { compileCond, condStops, condText, disassembleBytes, entersWritten, kindInfo, readyConds, tidyCond, writtenAround, type BreakCond, type CondContext, type ReadyCond, type RunFinding, type RunTrace } from '@mimir/core';
 import { Modal } from './Modal';
@@ -17,7 +17,7 @@ import { profileAddrOf, profileLineOf, type Profile, type ProfileSummary, type R
 import { RasterPane } from './AsmRaster';
 import { ProfilePane } from './AsmProfile';
 import { keepInView, useTracedSince } from '../lib/livecode';
-import { asListed, copiedFrom, liveLines, liveSpan, loadStopChoices, loadStopText, sameLoadStop, type LoadStop, type MediaTimeline, type VicLineUse, type VicSpriteShow, type VicWriteMark } from '@mimir/core';
+import { asListed, copiedFrom, listedAt, liveLines, liveSpan, LIVE_CODE, type LiveLine, type LiveListed, loadStopChoices, loadStopText, sameLoadStop, type LoadStop, type MediaTimeline, type VicLineUse, type VicSpriteShow, type VicWriteMark } from '@mimir/core';
 import { accessMask, accessOf, accessStops as stopsAccess, nextAccess, AsmC64, asmC64Text, asmEndText, asmLoopAt, asmLoopLeft, asmMachineMemory, c64Held, c64Key, C64Pace, C64_TURBO, PAL_CLOCK, cartModeName, crtMode, endedWell, h2, h4, reasmC64, reasmCallSite, reasmDebugProgram, reasmMachine, SPACE,
   type AccessStop, type Addr, type AnalysisResult, type AsmC64DiskLoad, type AsmC64TapeLoad, type C64Key, type ReasmDebugProgram, type ReasmDebugProject, type RasterBeam, type Roms, type ScriptMachine, type VicScreen } from '@mimir/core';
 import type { MenuItem, ToastKind } from '../lib/types';
@@ -51,21 +51,37 @@ const readFolds = (): ReadonlySet<string> => {
   const v = store.get<unknown>(FOLDS_KEY, null);
   return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : ['poke']);
 };
-/** the C64's and the drive's code are followed side by side (the whole C64): the drive's beside the listing, and while
- *  the program runs the C64's in the listing's place; off until it is asked for, and kept */
+/** the C64's and the drive's code are followed side by side (the whole C64): the drive's in a column beside the C64's
+ *  live code (or the listing); off until it is asked for, and kept */
 const FOLLOW_KEY = 'kr.reasmFollow';
 const readKind = (): ReasmMachineKind => (store.get<string | null>(KIND_KEY, null) === 'memory' ? 'memory' : 'c64');
 
 /** What changes as the program runs on: the whole C64's picture (`n` tells one from the next; `beam`: where the raster
  *  beam was as it was drawn) and a count of the parts run. Kept apart from the window's own state, so that a run draws
  *  only the panel and the screen beside the listing each frame, not the window. */
-const useRun = create<{ pic: { p: VicScreen; n: number; beam: RasterBeam; lines: (VicLineUse | null)[]; writes: VicWriteMark[]; sprites: VicSpriteShow[]; media: MediaTimeline | null } | null; tick: number; side: SideTab; rate: number | null }>(() => ({ pic: null, tick: 0, side: 'regs', rate: null }));
+const useRun = create<{ pic: { p: VicScreen; n: number; beam: RasterBeam; lines: (VicLineUse | null)[]; writes: VicWriteMark[]; sprites: VicSpriteShow[]; media: MediaTimeline | null } | null; tick: number; slow: number; side: SideTab; code: CodeShown; rate: number | null }>(() => ({ pic: null, tick: 0, slow: 0, side: 'regs', code: 'live', rate: null }));
 /** which of the two a row too narrow for both shows beside the listing: the panel (the registers, the stack, the next
  *  instructions) or the C64's screen. A run in the C64's own time shows the screen, a stop the panel; a click on a tab
  *  picks the other until the next of them. */
 type SideTab = 'regs' | 'screen';
 const showSide = (side: SideTab) => useRun.setState({ side });
-const ticked = () => useRun.setState(s => ({ tick: s.tick + 1 }));
+/** which of the two has the listing's place while the program is debugged: the live code (the machine's memory read as
+ *  code where its CPU is), or the listing (the program as its files have it, with the names and comments of the
+ *  project). Each Debug starts with the live code; the switch in its head (LISTING | LIVE) picks the other, and a
+ *  run that comes into memory the listing does not have shows the live code. */
+type CodeShown = 'live' | 'listing';
+const showCode = (code: CodeShown) => { if (useRun.getState().code !== code) useRun.setState({ code }); };
+/** the listing is shown in its place, not the live code: a place of the listing was gone to (Go to, a link, the
+ *  sidebar) while the program is debugged. Until LIVE is picked, or the next Debug */
+export const showDebugListing = (): void => showCode('listing');
+/** the live code is what the listing's place shows while the program is debugged (asked for as a key comes: the
+ *  listing's own keys are not the window's while its lines are not in view) */
+export const debugCodeLive = (): boolean => useRun.getState().code === 'live';
+/** how often what is long to draw is drawn again while the program runs on, in ms (the live code: some hundred lines) */
+const SLOW_TICK_MS = 100;
+let slowAt = 0;
+/** a part of the run is done: `tick` counts each, `slow` at most one every SLOW_TICK_MS */
+const ticked = () => { const now = performance.now(), slow = now - slowAt >= SLOW_TICK_MS; if (slow) slowAt = now; useRun.setState(s => ({ tick: s.tick + 1, slow: slow ? s.slow + 1 : s.slow })); };
 /** drawn again as a run goes on (each part of it run, each frame of a run in the C64's time): for what shows the
  *  machine as it is beside the listing (the drive's code: ReasmDrive.tsx) */
 export const useDebugTick = (): number => useRun(s => s.tick);
@@ -230,8 +246,7 @@ export interface ReasmDebugger {
    *  moment (Over, Out, Loop, To cursor) */
   timed: boolean;
   /** the C64's and the drive's code followed side by side (the whole C64; kept for the next Debug too): the drive's
-   *  code beside the listing where its CPU is, and the C64's in the listing's place while the program runs and where
-   *  the listing has nothing of it (a ROM) */
+   *  code where its CPU is, in a column beside the C64's live code (which has the listing's place either way) */
   follow: boolean;
   setFollow: (on: boolean) => void;
   /** stopped: the listing's address of the instruction that runs next (null: the listing does not have it); `site`:
@@ -534,7 +549,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
       try { m = reasmMachine(p, runScreenSize()); } catch (e) { toast(errorText(e), 'err'); return; }
     }
     const d: Debugging = { m, p, prev: null, watched: null, hits: new Map(), has, copies: new Map() };
-    showSide('regs');
+    showSide('regs'); showCode('live');
     setSeen(null);
     setDbg(d); dbgRef.current = d;
     driveTo.current = null; driveStopsTo(m);
@@ -921,7 +936,7 @@ export function ReasmDebugBar({ g, onToCursor, findings, onFindings, onFollow }:
       <span className="grow" />
       {findings > 0 && <button className="btn small ghost reasm-dbg-found" onClick={onFindings} title="What ran that the listing does not have as code (data that ran, code the program copied elsewhere or made): the Debug run tab lists it, with what can be done about each">{findings} finding{findings === 1 ? '' : 's'}</button>}
       {whole && <button className={cx('btn small ghost reasm-dbg-follow', g.follow && 'on')} aria-pressed={g.follow} onClick={onFollow}
-        title={g.follow ? 'Close the drive\'s code beside the listing; the listing stays in its place while the program runs' : 'Follow the C64\'s and the drive\'s code side by side: the 1541\'s code beside the listing, where its CPU is at the C64\'s cycle (its registers, the head, the serial bus), each step; and while the program runs (Continue) both are live, the C64\'s code where its CPU is in the listing\'s place'}><Icon name="split" size={13} /><span className="lbl">C64 + drive</span></button>}
+        title={g.follow ? 'Close the drive\'s code beside the C64\'s' : 'Follow the C64\'s and the drive\'s code side by side: the 1541\'s code beside the C64\'s live code, where its CPU is at the C64\'s cycle (its registers, the head, the serial bus), each step; and while the program runs (Continue) both are live'}><Icon name="split" size={13} /><span className="lbl">C64 + drive</span></button>}
       <button className={cx('btn small ghost reasm-dbg-screen', c64.open && 'on')} aria-pressed={c64.open} onClick={() => { if (!c64.open) showSide('screen'); setC64({ open: !c64.open }); }}
         title={c64.open ? 'Close the C64 screen beside the listing' : `Open the C64 screen beside the listing: what the program shows while it is debugged${whole ? '; what the PC\'s keys are on it (its keyboard, or a joystick) is picked in its head' : ''}`}><Icon name="screen" size={13} /><span className="lbl">C64 screen</span></button>
     </div>
@@ -961,7 +976,7 @@ function BreakRows({ g, d }: { g: ReasmDebugger; d: Debugging }) {
           const c = tidyCond(breakConds[a]), now = c && !g.busy ? g.condNow(a) : null, n = d.hits.get(a) ?? 0;
           return (
             <tr key={a}>
-              <td className="mono"><button className="addr-link" title={`Show ${nameOf(a)} in the listing`} onClick={() => onPlace(a)}>{addrText(a)}</button></td>
+              <td className="mono"><button className="addr-link" title={`Show ${nameOf(a)} in the listing`} onClick={() => { onPlace(a); if (g.host.has(a)) showCode('listing'); }}>{addrText(a)}</button></td>
               <td className="dbg-note">{c
                 ? <button className={cx('dbg-cond', now && !now.holds && 'off', now?.error && 'bad')} onClick={() => onBreakCond(a)} title={now?.error ? `The condition cannot be read (${now.error}): the breakpoint stops every time. A click changes it` : `${now ? (now.holds ? 'It holds now. ' : 'It does not hold now. ') : ''}A click changes the condition`}>{condText(c)}</button>
                 : <span className="dim">{nameOf(a)}</span>}{n > 0 && <span className="dim" title={`The run was here ${n} time${n === 1 ? '' : 's'}${c ? ' with the condition holding' : ''}`}> ×{n}</span>}</td>
@@ -1115,9 +1130,9 @@ export function ReasmDebugSide({ g, names: plain, rowWidth }: { g: ReasmDebugger
           <ScriptScreenPanel screen={m instanceof AsmC64 ? m.text() : m.screen.state()} live extended={c64.extended} zoom={c64.zoom} mag={c64.mag} size={c64.size}
             picture={m instanceof AsmC64 ? pic?.p ?? null : null} frame={pic?.n ?? 0}
             beam={m instanceof AsmC64 ? pic?.beam ?? null : null} lines={m instanceof AsmC64 ? pic?.lines ?? null : null}
-            media={m instanceof AsmC64 ? pic?.media ?? null : null} loadsOn={c64.loads} onLoadsOn={v => setC64({ loads: v })} onLoadAddr={a => { if (g.host.has(a)) g.host.onPlace(a); else g.host.onMemory(a); }} onLoadMenu={g.loadMenu}
+            media={m instanceof AsmC64 ? pic?.media ?? null : null} loadsOn={c64.loads} onLoadsOn={v => setC64({ loads: v })} onLoadAddr={a => { if (g.host.has(a)) { g.host.onPlace(a); showCode('listing'); } else g.host.onMemory(a); }} onLoadMenu={g.loadMenu}
             backOn={c64.back} onBackOn={v => setC64({ back: v })} onLoadGo={m instanceof AsmC64 && m.past ? g.goToTime : null}
-            writes={m instanceof AsmC64 ? pic?.writes ?? null : null} writesOn={c64.writes} onWritesOn={v => setC64({ writes: v })} writeWhere={a => { const n = g.host.nameOf(a); return n.startsWith('$') ? null : n; }} onWrite={a => g.host.onPlace(a)}
+            writes={m instanceof AsmC64 ? pic?.writes ?? null : null} writesOn={c64.writes} onWritesOn={v => setC64({ writes: v })} writeWhere={a => { const n = g.host.nameOf(a); return n.startsWith('$') ? null : n; }} onWrite={a => { g.host.onPlace(a); if (g.host.has(a)) showCode('listing'); }}
             sprites={m instanceof AsmC64 ? pic?.sprites ?? null : null} spritesOn={c64.sprites} onSpritesOn={v => setC64({ sprites: v })}
             raster={c64.raster} onRaster={v => setC64({ raster: v })} onRasterLine={m instanceof AsmC64 && !g.busy ? g.runToLine : null}
             speed={c64.speed} onSpeed={v => setC64({ speed: v })} rate={rate}
@@ -1146,77 +1161,126 @@ function MediaBar({ media }: { media: ReasmMedia }) {
   </>;
 }
 
-/** how far before and after the PC the live code reads memory */
-const LIVE_BEFORE = 0x60, LIVE_AFTER = 0x200;
-
 /**
- * The live code (spec 13.2c): over the listing while the run stands in memory the listing does not have, or no longer
- * has as it is: a part the program loaded from its disk, code it unpacked or made. The machine's memory around the PC
- * read as code (liveLines: made to agree with the instructions that ran), the line that runs next marked. A click in
- * the margin puts a breakpoint on the address (kept with the project's), a double click runs on to the line. What the
- * run wrote around it can be made a file: of this project, or a project of its own (debugging ends).
+ * The live code (spec 13.2c): what the listing's place shows while the program is debugged, the machine's memory
+ * around the PC read as code (liveLines: made to agree with the instructions that ran, and where memory still has the
+ * files' bytes with what the listing has there: its instructions start a line, its data is bytes), the line that runs
+ * next marked. It is the code as the machine has it now, wherever the run is: in the program as the listing has it, in
+ * a copy the program made of it, in a part it loaded, unpacked or made, in a ROM, and as the program runs on (read
+ * again each time it is drawn, the instructions that ran since lit). A click in the margin puts a breakpoint on the
+ * address (kept with the project's), a double click runs on to the line. What the run wrote around a place the
+ * listing does not have can be made a file: of this project, or a project of its own (debugging ends).
  * It has the whole place of the listing, so that one of the two is in view at a time: the switch in its head (LISTING |
- * LIVE) shows the listing instead, with the head left over it; a run that comes into live code shows the live code.
+ * LIVE) shows the listing, the re-assembler's code, instead, with the head left over it. Each Debug starts with the
+ * live code, and a run that comes into memory the listing does not have shows it.
  */
-export function ReasmLiveCode({ g, names, onMemory }: { g: ReasmDebugger; names: ReadonlyMap<Addr, string>; onMemory: (a: Addr) => void }) {
-  useRun(s => s.tick);
+export function ReasmLiveCode({ g, names, cursor, onMemory }: { g: ReasmDebugger; names: ReadonlyMap<Addr, string>; cursor: Addr | null; onMemory: (a: Addr) => void }) {
+  // (drawn again as the program runs on, some ten times a second: a stop draws it through the debugger's own state)
+  useRun(s => s.slow);
+  const view = useRun(s => s.code), setView = showCode;
   const d = g.d, c64 = d?.m instanceof AsmC64 ? d.m : null;
-  // Following the C64's and the drive's code (the whole C64): the C64's code where its CPU is has the listing's place
-  // too while the program runs in the C64's time (`run`: read again each frame), and where the run stands in a ROM
-  // (`rom`: the listing has nothing of it, and marks the instruction that called it)
-  const run = g.follow && !!c64 && g.timed, rom = g.follow && !!c64 && !g.busy && g.place?.kind === 'rom';
-  const at = g.liveAt ?? (d && (run || rom) ? d.m.cpu.pc : null), on = !!d && at != null;
-  const kind: 'live' | 'run' | 'rom' = g.liveAt != null ? 'live' : run ? 'run' : 'rom';
+  // where the run is: running on (`run`: read again as it goes), else the kind of place it stands at (whereOf)
+  const run = !!d && g.busy, place = g.place;
+  const at = d ? d.m.cpu.pc : null;
+  const kind: RunPlace['kind'] | 'run' = run || !place ? 'run' : place.kind;
   const row = useRef<HTMLTableRowElement | null>(null), box = useRef<HTMLDivElement | null>(null);
-  const [view, setView] = useState<'live' | 'listing'>('live');
-  // (the run came into live code: it is what is shown)
-  useEffect(() => { if (on) setView('live'); }, [on]);
-  // (the PC's line in view: in the middle at a stop; as the program runs the lines stay where they are while it is)
-  useEffect(() => { if (run) keepInView(row.current, box.current); else row.current?.scrollIntoView({ block: 'center' }); }, [at, d, view, run]);
-  // (following: the instructions that ran since the lines were drawn last are lit, the loop the run is in)
-  const lit = useTracedSince(on && g.follow && d ? d.m.trace : null);
+  // (the run came into memory the listing does not have: the live code is what is shown)
+  const inLive = !!d && kind === 'live';
+  useEffect(() => { if (inLive) showCode('live'); }, [inLive]);
+  // (the PC's line in view: the lines stay where they are while it is among them, step after step and as the program
+  // runs; when it leaves them it is put a third of the way down, the code that runs next under it)
+  useEffect(() => { keepInView(row.current, box.current, false, 1 / 3); }, [at, d, view, run]);
+  // (the instructions that ran since the lines were drawn last are lit: one after a step, the loop a run is in)
+  const lit = useTracedSince(d ? d.m.trace : null);
   if (!d || at == null) return null;
-  const m = d.m, { breakpoints, onBreakpoint, has } = g.host;
-  // (as the program runs the lines are those of the PC's page and the pages around it, so a loop does not move them)
-  const span = run ? liveSpan(at) : { from: at - LIVE_BEFORE, to: at + LIVE_AFTER };
-  const lines = view === 'live' ? liveLines(a => m.peek(a), m.cover, at, span.from, span.to, names) : [];
+  const m = d.m, { breakpoints, onBreakpoint, has, addrText } = g.host, check = d.p.check, peek = (a: Addr) => m.peek(a);
+  // (a copy: its lines are the listing's, as far from them as the PC is from the instruction it was copied from)
+  const off = kind === 'copy' && place ? place.addr - place.at : 0;
+  /** what the listing has at the machine's address `a`, where memory still has the files' bytes */
+  const listed = (a: Addr): LiveListed => listedAt(check, peek, a, placeOf(m, has, a)) || (off ? listedAt(check, peek, a, a + off) : 0);
+  /** the address a breakpoint on the line at `a` is kept by: the listing's (a cartridge's bank by its bank address,
+   *  a copy's line by the instruction it was copied from), else the address itself */
+  const breakAt = (a: Addr): Addr => {
+    if (kind === 'live') return a;
+    const l = placeOf(m, has, a);
+    return off && !has(l) && listedAt(check, peek, a, a + off) === LIVE_CODE ? a + off : l;
+  };
+  /** the menu of a line (right-click): what the listing's menu has for the debugger, on the machine's own address */
+  const menu = (e: { preventDefault: () => void; clientX: number; clientY: number }, l: LiveLine) => {
+    e.preventDefault();
+    const ba = breakAt(l.a), bp = breakpoints.has(ba), listedHere = has(ba), adr = `$${h4(l.a)}`, still = !g.busy;
+    if (listedHere && still) g.host.onPlace(ba);
+    const items: MenuItem[] = [{ header: `Live code at ${adr}` }];
+    if (!l.data) {
+      items.push({ label: bp ? `Remove the breakpoint (${adr})` : `Breakpoint here (${adr})`, run: () => onBreakpoint(ba) });
+      // (a condition is kept on an instruction of the listing's)
+      if (ba < check.ops.length && check.ops[ba]) items.push({ label: 'Breakpoint with a condition…', run: () => g.host.onBreakCond(ba) });
+      if (still && l.a !== at) {
+        items.push({ label: `Run to here (${adr})`, run: () => g.runTo(ba) });
+        items.push({ label: `Set the PC here (${adr}): this instruction runs next`, run: () => g.setReg('pc', l.a) });
+      }
+      items.push({ sep: true });
+    }
+    if (listedHere) items.push({ label: 'Show in the listing', run: () => { g.host.onPlace(ba); showCode('listing'); } });
+    items.push({ label: 'Show in Memory', run: () => onMemory(l.a) });
+    g.host.onMenu(e.clientX, e.clientY, items);
+  };
+  // (the lines are those of the PC's page and the pages around it, so a step or a loop does not move them)
+  const span = liveSpan(at);
+  const lines = view === 'live' ? liveLines(peek, m.cover, at, span.from, span.to, names, listed) : [];
   const wrote = kind === 'live' ? writtenAround(a => m.wroteAt(a), at) : null;
   const inRom = at >= 0xe000 ? 'the KERNAL' : at >= 0xa000 && at < 0xc000 ? 'BASIC' : 'a ROM';
-  const name = names.get(at);
+  const name = names.get(at), named = name ? <span className="dim"> · {name}</span> : null, pc = <b className="mono">${h4(at)}</b>;
+  const LISTED = 'The lines below are the listing, the re-assembler\'s code: the program as its files have it, with the project\'s names, comments and blocks.';
+  const head: Record<typeof kind, [live: ReactNode, liveTitle: string, listing: ReactNode, listingTitle: string]> = {
+    run: [<>The {c64 ? 'C64\'s' : 'machine\'s'} code, live: at {pc}{named}</>,
+      'The code where the CPU is, read from the machine\'s memory again and again as the program runs: the line marked is where it was when the lines were drawn, the lines lit are instructions it ran since (the last 1024). Pause stops it there',
+      <>The listing, the program as its files have it: the program is running, now at {pc}</>,
+      `${LISTED} It does not move as the program runs. LIVE shows the code where the CPU is`],
+    listing: [<>Live code at {pc}, in the listing{named}</>,
+      'The machine\'s memory where the run stands, read as code as it is now. The listing has this place, and memory still has it as the listing does: where it does, instructions start where the listing\'s do and its data is shown as bytes. LISTING shows the listing itself',
+      <>The listing, the program as its files have it: the run is here, at {pc}</>,
+      `${LISTED} The line marked runs next. LIVE shows the machine's memory there, read as code`],
+    copy: [<>Live code at {pc}, a copy of the listing's <b className="mono">{place ? addrText(place.addr) : ''}</b>{named}</>,
+      'The run stands in a copy the program made of code the listing has: the lines below are the machine\'s memory where the copy is, read as code. A breakpoint on a line of the copy is kept on the listing\'s instruction it was copied from. LISTING shows that instruction marked',
+      <>The listing, the program as its files have it: the run is at {pc}, in a copy of the line marked</>,
+      `${LISTED} The run stands in a copy the program made of the line marked. LIVE shows the machine's memory where the copy is`],
+    rom: [<>The {c64 ? 'C64\'s' : 'machine\'s'} code at {pc}, in {inRom}{named}</>,
+      'The run stands in ROM, which the listing does not have: the lines below are the ROM as the C64 has it there, read as code. The listing marks the instruction of the program that called it, or that an interrupt came before',
+      <>The listing, the program as its files have it: the run is not here but at {pc}, in {inRom}</>,
+      `${LISTED} The instruction that called the ROM is marked. LIVE shows the ROM's code where the run stands`],
+    live: [<>Live code at {pc}, not in the listing{wrote ? <>: the program put <b className="mono">{spanText(wrote)}</b> there ({(wrote.end - wrote.start).toLocaleString('en-US')} bytes)</> : null}</>,
+      'The run stands in memory the listing does not have, or no longer has as it is: a part the program loaded, code it unpacked, copied or made. The lines below are the machine\'s memory as it is now, read as code from the instructions that ran',
+      <>The listing, the program as its files have it: the run is not here but at {pc}, in live code</>,
+      `${LISTED} The run stands in memory the listing does not have, which LIVE shows`],
+  };
+  const [liveText, liveTitle, listingText, listingTitle] = head[kind];
   return (
     <section className={cx('reasm-live', view === 'live' ? 'over' : 'under', `k-${kind}`)} aria-label="Live code">
       <div className="reasm-live-head">
         <div className="reasm-live-pick" role="radiogroup" aria-label="Shown in the listing's place">
-          <button type="button" role="radio" aria-checked={view === 'listing'} className={cx('k-listing', view === 'listing' && 'on')} onClick={() => setView('listing')} title={kind === 'run' ? 'Show the listing: the program as its files have it. It does not move as the program runs' : 'Show the listing: the program as its files have it. The run is not there now'}>LISTING</button>
-          <button type="button" role="radio" aria-checked={view === 'live'} className={cx('k-live', view === 'live' && 'on')} onClick={() => setView('live')} title={kind === 'run' ? 'Show the C64\'s code where its CPU is, as the program runs: the machine\'s memory, read as code' : 'Show the live code: the machine\'s memory where the run stands, read as code'}>LIVE</button>
+          <button type="button" role="radio" aria-checked={view === 'listing'} className={cx('k-listing', view === 'listing' && 'on')} onClick={() => setView('listing')} title={`Show the listing, the re-assembler's code: the program as its files have it, with the project's names, comments and blocks${kind === 'run' ? '. It does not move as the program runs' : kind === 'listing' || kind === 'copy' ? '' : '. The run is not there now'}`}>LISTING</button>
+          <button type="button" role="radio" aria-checked={view === 'live'} className={cx('k-live', view === 'live' && 'on')} onClick={() => setView('live')} title={kind === 'run' ? 'Show the code where the CPU is, as the program runs: the machine\'s memory, read as code' : 'Show the live code: the machine\'s memory where the run stands, read as code'}>LIVE</button>
         </div>
-        {kind === 'run'
-          ? (view === 'live'
-            ? <span className="small" title="The C64's code where its CPU is, read from the machine's memory each frame as the program runs: the line marked is where it was as the frame ended, the lines lit are instructions it ran in it (the last 1024). Pause stops it there; the listing has its place again where the run stands in it">The C64's code, live: at <b className="mono">${h4(at)}</b>{name ? <span className="dim"> · {name}</span> : null}</span>
-            : <span className="small" title="The lines below are the listing: the program as its files have it. LIVE shows the C64's code where its CPU is as the program runs">The listing, the program as its files have it: the program is running, now at <b className="mono">${h4(at)}</b></span>)
-          : kind === 'rom'
-            ? (view === 'live'
-              ? <span className="small" title="The run stands in ROM, which the listing does not have: the lines below are the ROM as the C64 has it there, read as code. The listing marks the instruction of the program that called it, or that an interrupt came before">The C64's code at <b className="mono">${h4(at)}</b>, in {inRom}{name ? <span className="dim"> · {name}</span> : null}</span>
-              : <span className="small" title="The lines below are the listing: the program as its files have it, the instruction that called the ROM marked. LIVE shows the ROM's code where the run stands">The listing, the program as its files have it: the run is not here but at <b className="mono">${h4(at)}</b>, in {inRom}</span>)
-            : view === 'live'
-              ? <span className="small" title="The run stands in memory the listing does not have, or no longer has as it is: a part the program loaded, code it unpacked, copied or made. The lines below are the machine's memory as it is now, read as code from the instructions that ran">Live code at <b className="mono">${h4(at)}</b>, not in the listing{wrote ? <>: the program put <b className="mono">{spanText(wrote)}</b> there ({(wrote.end - wrote.start).toLocaleString('en-US')} bytes)</> : null}</span>
-              : <span className="small" title="The lines below are the listing: the program as its files have it. The run stands in memory the listing does not have, which LIVE shows">The listing, the program as its files have it: the run is not here but at <b className="mono">${h4(at)}</b>, in live code</span>}
+        <span className="small" title={view === 'live' ? liveTitle : listingTitle}>{view === 'live' ? liveText : listingText}</span>
         <span className="grow" />
         {kind !== 'run' && <button className="btn small ghost" onClick={() => onMemory(at)} title="Show this address in Memory, which has the machine's memory while the program is debugged">Show in Memory</button>}
         {wrote && <button className="btn small" onClick={() => g.takeMemory(true)} title="The memory the run wrote around here as a file of this project, beside the files it has: the analysis reads the code from where the run stands. Debugging ends">Add to this project</button>}
         {wrote && <button className="btn small" onClick={() => g.takeMemory(false)} title="The memory the run wrote around here as a program of its own, in a project of its own, its start where the run stands. Debugging ends">Open as a new project</button>}
       </div>
-      {view === 'live' && <div className="reasm-live-code" ref={box}>
+      {view === 'live' && <div className="reasm-live-code" ref={box} tabIndex={0}>
         <table aria-label="The machine's memory as code"><tbody>
           {lines.map(l => {
             // (a breakpoint is the listing's where the listing has the address: a cartridge's bank by its bank address)
-            const ba = kind === 'live' ? l.a : placeOf(m, has, l.a), bp = breakpoints.has(ba);
+            const ba = breakAt(l.a), bp = breakpoints.has(ba), listedHere = has(ba);
             return (
-              <tr key={l.a} ref={l.a === at ? row : undefined} className={cx('live-row', l.a === at && 'at-pc', l.a === at && bp && 'at-pc-bp', l.data && 'data', l.ran && 'ran', !l.data && lit.has(c64 ? c64.here(l.a) : l.a) && 'lit')}
+              <tr key={l.a} ref={l.a === at ? row : undefined} className={cx('live-row', l.a === at && 'at-pc', l.a === at && bp && 'at-pc-bp', l.data && 'data', l.ran && 'ran', !l.data && lit.has(c64 ? c64.here(l.a) : l.a) && 'lit', listedHere && cursor != null && cursor >= ba && cursor < ba + l.n && 'cur')}
+                // (a line the listing has: the listing's cursor goes there, for the keys that go by it and the inspector)
+                onClick={() => { if (listedHere && !g.busy) g.host.onPlace(ba); }} onContextMenu={e => menu(e, l)}
                 onDoubleClick={() => { if (!l.data && l.a !== at && !g.busy) g.runTo(ba); }} title={l.data || g.busy ? undefined : l.a === at ? 'This instruction runs next' : 'Double-click: run on to this instruction'}>
-                <td className="live-bp">{!l.data && <button className={cx('live-bp-btn', bp && 'on')} aria-pressed={bp} aria-label={`Breakpoint at $${h4(l.a)}`} title={bp ? 'Remove the breakpoint' : 'Set a breakpoint here: the run stops when it gets to this address'} onClick={() => onBreakpoint(ba)} />}</td>
+                <td className="live-bp">{!l.data && <button className={cx('live-bp-btn', bp && 'on')} aria-pressed={bp} aria-label={`Breakpoint at $${h4(l.a)}`} title={bp ? 'Remove the breakpoint' : 'Set a breakpoint here: the run stops when it gets to this address'} onClick={e => { e.stopPropagation(); onBreakpoint(ba); }} />}</td>
                 <td className="live-adr">{h4(l.a)}</td>
-                <td className="live-bytes">{l.bytes.map(b => h2(b)).join(' ')}</td>
+                <td className="live-bytes">{l.bytes.length > 3 ? `${l.bytes.slice(0, 3).map(b => h2(b)).join(' ')}…` : l.bytes.map(b => h2(b)).join(' ')}</td>
                 <td className={cx('live-text', l.ill && 'ill')}>{l.text}{names.get(l.a) ? <span className="dim"> · {names.get(l.a)}</span> : null}</td>
               </tr>);
           })}

@@ -519,6 +519,41 @@ export function copiedFrom(check: Pick<ScriptCheck, 'mem' | 'written'>, peek: (a
   return most >= RAN_MIN ? best : null;
 }
 
+/** What the listing has at an address of the machine's memory, for the live code: nothing it can say (0: the listing
+ *  does not have the address, or memory no longer has the files' bytes there), an instruction starting there
+ *  (LIVE_CODE), or data (LIVE_DATA) */
+export type LiveListed = 0 | 1 | 2;
+export const LIVE_CODE = 1, LIVE_DATA = 2;
+/** how many bytes of the listing's data a line of the live code has */
+export const LIVE_DATA_ROW = 8;
+
+/** how many bytes on each side of a byte of data the program changed say whether it is still data (listedAt) */
+const LIVE_DATA_NEAR = 4;
+
+/**
+ * What the listing has at `listed` (its address of the machine's `at`), as far as memory still has it: an instruction
+ * whose bytes are the files' (asListed), or a byte of data. Data is still data when it is the files' byte, and when
+ * the program changed it but most of the bytes around it (LIVE_DATA_NEAR on each side) are the files': a variable.
+ * Where the bytes around it are others too, the program put something else there (it unpacked or loaded over its
+ * data), and the live code reads it as memory has it, as it does an instruction's operand bytes and an instruction
+ * the program changed: those are 0.
+ */
+export function listedAt(check: Pick<ScriptCheck, 'mem' | 'written' | 'ops'>, peek: (a: Addr) => number, at: Addr, listed: Addr = at): LiveListed {
+  const { mem, written, ops } = check;
+  if (listed < 0 || listed >= written.length || !written[listed]) return 0;
+  if (ops[listed]) return asListed(check, peek, at, listed) ? LIVE_CODE : 0;
+  // (inside an instruction of the listing's: no data)
+  for (let k = 1; k <= 2 && listed - k >= 0; k++) if (ops[listed - k] && written[listed - k] && OPC[mem[listed - k]].len > k) return 0;
+  if (mem[listed] === (peek(at & 0xffff) & 0xff)) return LIVE_DATA;
+  let same = 0, other = 0;
+  for (let k = -LIVE_DATA_NEAR; k <= LIVE_DATA_NEAR; k++) {
+    const l = listed + k;
+    if (!k || l < 0 || l >= written.length || !written[l]) continue;
+    if (mem[l] === (peek((at + k) & 0xffff) & 0xff)) same++; else other++;
+  }
+  return same > other ? LIVE_DATA : 0;
+}
+
 /** A line of the machine's memory read as code (liveLines): an instruction, or a byte that is none (`data`). `ran`:
  *  the run executed an instruction that starts here. */
 export interface LiveLine { a: Addr; n: number; bytes: number[]; text: string; ill: boolean; data: boolean; ran: boolean }
@@ -528,13 +563,23 @@ export interface LiveLine { a: Addr; n: number; bytes: number[]; text: string; i
  * listing has nothing (a part the program loaded, code it unpacked or made): an instruction a line, read from one
  * instruction to the next, and made to agree with what the run shows: the instructions that ran (`cover`, the
  * machines') and the one at `pc` start a line, and bytes left before one of them that are no whole instruction are
- * bytes. `names`: for the addresses the instructions use.
+ * bytes. `names`: for the addresses the instructions use. `listed`: what the listing has at an address whose bytes
+ * memory still has as the files do (listedAt): an instruction it has starts a line too, and its data is bytes, up to
+ * LIVE_DATA_ROW of them a line, unless the run made instructions of them.
  */
-export function liveLines(peek: (a: Addr) => number, cover: Uint16Array | null, pc: Addr, from: Addr, to: Addr, names?: ReadonlyMap<Addr, string>): LiveLine[] {
+export function liveLines(peek: (a: Addr) => number, cover: Uint16Array | null, pc: Addr, from: Addr, to: Addr, names?: ReadonlyMap<Addr, string>, listed?: (a: Addr) => LiveListed): LiveLine[] {
   const lo = Math.max(0, from), hi = Math.min(0x10000, to), out: LiveLine[] = [];
   const ran = (a: Addr) => !!cover && a < cover.length && cover[a] !== 0 && (cover[a] & 0xff) === (peek(a) & 0xff);
-  const starts = (a: Addr) => a === pc || ran(a);
+  const starts = (a: Addr) => a === pc || ran(a) || (!!listed && listed(a) === LIVE_CODE);
+  const hex = (b: number) => `$${b.toString(16).padStart(2, '0')}`;
   for (let a = lo; a < hi;) {
+    if (listed && a !== pc && !ran(a) && listed(a) === LIVE_DATA) {
+      const bytes = [peek(a) & 0xff];
+      while (bytes.length < LIVE_DATA_ROW && a + bytes.length < hi && !starts(a + bytes.length) && listed(a + bytes.length) === LIVE_DATA) bytes.push(peek(a + bytes.length) & 0xff);
+      out.push({ a, n: bytes.length, bytes, text: `.byte ${bytes.map(hex).join(', ')}`, ill: false, data: true, ran: false });
+      a += bytes.length;
+      continue;
+    }
     const op = peek(a) & 0xff, n = OPC[op].len;
     // (an instruction that is known to start inside this one: these bytes are none)
     let inside = false;
