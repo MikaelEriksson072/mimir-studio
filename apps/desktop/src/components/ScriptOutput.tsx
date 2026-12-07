@@ -160,7 +160,7 @@ function SettingsPane({ script, params, canRun, onSource, onRunValues, onGoLine,
         <button className="btn small" disabled={!canRun} onClick={onRunValues} title={canRun ? 'Run the script once for each row of a table of these values (a key a level, an address a file): what each run gives is opened, added to the project or saved. Nothing goes into the program' : 'The script must check out before it can run: see the errors'}><Icon name="play" size={13} />Run with values…</button>
       </div>
       <div className="scr-pane-body">
-        <div className="set-table" role="table" aria-label="Settings of the script">
+        <div className="sp-table" role="table" aria-label="Settings of the script">
           {params.map(p => <SettingRow key={`${script.id}-${p.name}`} p={p} onCommit={v => commit(p, v)} onGoLine={() => onGoLine(p.line)} />)}
         </div>
       </div>
@@ -174,11 +174,11 @@ function SettingRow({ p, onCommit, onGoLine }: { p: ScriptParam; onCommit: (v: s
   useEffect(() => setT(p.value), [p.value]);
   const commit = () => { if (!onCommit(t)) setT(p.value); };
   return (
-    <div className="set-row" role="row">
-      <button className="linkish mono set-name" onClick={onGoLine} title={`Line ${p.line} of the code: a click shows it`}>{p.name}</button>
+    <div className="sp-row" role="row">
+      <button className="linkish mono sp-name" onClick={onGoLine} title={`Line ${p.line} of the code: a click shows it`}>{p.name}</button>
       <input aria-label={`Setting ${p.name}`} className="mono" value={t} onChange={e => setT(e.target.value)} onBlur={commit} onFocus={e => e.target.select()}
         onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') { setT(p.value); (e.target as HTMLInputElement).blur(); } }} />
-      <span className="muted small set-what">{p.comment}</span>
+      <span className="muted small sp-what">{p.comment}</span>
     </div>
   );
 }
