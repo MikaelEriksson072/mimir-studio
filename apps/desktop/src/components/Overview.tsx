@@ -6,7 +6,8 @@
  * outside the window or Esc closes it; Settings → General (or the box at its foot) turns it off. The title bar's
  * Analysis overview button (and the command palette) opens it again at any time. While Sindri (or unp64 -i) is still
  * running a file to see whether it is packed, which can take half a minute, a card says it is looking, and what it
- * found once it is done. */
+ * found once it is done. Its foot has the two ways on from it: Debug (Mimir's own debugger, 13.2c, as Ctrl+F5, which
+ * works in the window too) and Re-assembler (the listing). */
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { cryptStepsText, cryptWhereText, h4, T, type Addr, type AnalysisResult, type CryptLoop, type Block, type BlockKind, type LoaderPart, type MusicPlayer, type PackingInfo, type Project, type RoutineMatch } from '@mimir/core';
 import { Icon } from '../lib/icons';
@@ -89,8 +90,28 @@ interface OverviewProps {
   crypt?: readonly CryptLoop[]; onCryptScript?: (l: CryptLoop) => void;
   /** the library's scripts that fit this program (it has every name they need), and what adds one (the window closes) */
   fitting?: readonly T_Fitting[]; onAddFitting?: (s: T_Fitting) => void;
+  /** Mimir's own debugger (13.2c), started from the overview's foot; null where there is none (no file to run) */
+  debug?: OverviewDebug | null;
   links: OverviewLinks; onClose: () => void;
 }
+
+/** what the overview's Debug button has of the re-assembler's debugger */
+export interface OverviewDebug {
+  /** the program is being debugged already: the button goes back to it */
+  on: boolean;
+  /** what Debug runs the program in */
+  machine: 'c64' | 'memory' | 'cart';
+  /** Debug, as Ctrl+F5 (the window has closed) */
+  start: () => void;
+  /** the tab the debugger is used in */
+  show: () => void;
+}
+
+const DEBUG_TITLE: Record<OverviewDebug['machine'], string> = {
+  c64: 'Debug in Mimir, in the whole C64 (Sindri with VICE\'s ROMs, the disk mounted in drive 8): the program is loaded and started as from READY and stopped before its first instruction (a snapshot goes on from where it was saved), then run an instruction at a time beside the listing. The arrow beside the listing\'s Debug button has what it runs in. Ctrl+F5',
+  memory: 'Debug in Mimir\'s 6510, memory only: the program is stopped before its first instruction, then run an instruction at a time beside the listing. No ROMs or I/O (the arrow beside the listing\'s Debug button has the whole C64). Ctrl+F5',
+  cart: 'Debug the cartridge in Mimir, in the whole C64 with the cartridge in its expansion port: the C64 starts from its reset and is stopped before the first instruction of the cartridge\'s ROM, then run an instruction at a time beside the listing. Ctrl+F5',
+};
 
 const LOADER_ROLE: Record<LoaderPart['role'], string> = { resident: 'on the C64', drivecode: 'drive code', command: 'drive command', install: 'installer', tape: 'tape loader', kernal: 'KERNAL LOAD', text: 'its name' };
 
@@ -131,7 +152,7 @@ function useSeenRunning(looks: readonly PackLook[]) {
   return (l: PackLook) => seen.has(`${l.id}@${l.since}`);
 }
 
-export function AnalysisOverview({ A, project, labels, snap, packing, animData = [], looking = [], problems, source, unpackLabel, busy, scripts, auto, onAuto, onPlayMusic, musicPlayer, known = [], onNameKnown, crypt = [], onCryptScript, fitting = [], onAddFitting, links, onClose }: OverviewProps) {
+export function AnalysisOverview({ A, project, labels, snap, packing, animData = [], looking = [], problems, source, unpackLabel, busy, scripts, auto, onAuto, onPlayMusic, musicPlayer, known = [], onNameKnown, crypt = [], onCryptScript, fitting = [], onAddFitting, debug, links, onClose }: OverviewProps) {
   /** every link closes the window, then goes there */
   const go = (f: () => void) => () => { onClose(); f(); };
   const start = startOf(A, project);
@@ -439,6 +460,13 @@ export function AnalysisOverview({ A, project, labels, snap, packing, animData =
         <label className="check ov-auto"><input type="checkbox" checked={auto} onChange={e => onAuto(e.target.checked)} />
           <span>Show this overview when a file is opened<small className="muted"> — also in Settings → General; the title bar's <Icon name="overview" size={11} /> button shows it again</small></span></label>
         <span className="grow" />
+        {/* what to go on with: the debugger, or the re-assembler (the listing) */}
+        <div className="ov-start" role="group" aria-label="Go on in">
+          {debug && (debug.on
+            ? <button type="button" className="btn primary" title="The program is being debugged: back to the debugger, beside the listing" onClick={go(debug.show)}><Icon name="play" size={13} />Debugger</button>
+            : <button type="button" className="btn primary" title={DEBUG_TITLE[debug.machine]} onClick={go(debug.start)}><Icon name="play" size={13} />Debug<kbd>Ctrl+F5</kbd></button>)}
+          <button type="button" className="btn" title="The re-assembler: the listing, where the program is read, marked, named and commented" onClick={go(() => links.tab('listing'))}><Icon name="list" size={13} />Re-assembler</button>
+        </div>
         <button type="button" className="btn" onClick={onClose}>Close</button>
       </div>
     </Modal>

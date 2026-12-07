@@ -10238,7 +10238,11 @@ Sedan kommer analysens delar, ett kort var:
 
 Varje länk stänger fönstret och går sedan dit den säger; *Play* gör det inte (spelaren öppnar ett eget fönster, och
 meddelandet om vad som spelas syns ovanpå översikten). Ett klick utanför fönstret, `Esc`, krysset och *Close* stänger
-det också. Har programmet rutiner som är kända från andra projekt (10.5) och som användaren inte namngett visar kortet
+det också. Fönstrets fot har de två vägarna vidare (gruppen *Go on in*), alltid synliga hur korten än rullas: **Debug**
+(med `Ctrl+F5` på knappen) stänger fönstret och startar Mimirs egen debugger (13.2c) som knappen *Debug* över listningen
+gör, i det den är inställd att köra i (hela C64:an, bara minnet, eller för en cartridge C64:an från reset), och
+`Ctrl+F5` gör detsamma medan fönstret är öppet; debuggas programmet redan heter knappen *Debugger* och går tillbaka
+dit. **Re-assembler** stänger fönstret och visar listningen. Har programmet rutiner som är kända från andra projekt (10.5) och som användaren inte namngett visar kortet
 *Known routines* dem med adress, namn och projektet namnet kom från; *Name it* / *Name all N* ger dem namnen och
 lämnar fönstret öppet. Settings → General → *Show an overview of the analysis when a file is opened* (på från början, sparas per
 användare som `overview` i `apps/desktop/src/store/ui.ts`) slår av och på det, liksom rutan *Show this overview when a

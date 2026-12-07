@@ -123,7 +123,8 @@ test('the overview of the analysis opens after a load, and its links go where th
   };
   const palette = async () => {
     await page.keyboard.press('Control+Shift+P');
-    const q = page.getByRole('textbox', { name: 'Command' });
+    // (exact: the Memory tab has a Monitor command field)
+    const q = page.getByRole('textbox', { name: 'Command', exact: true });
     await q.fill('Show the analysis overview');
     await q.press('Enter');
     await expect(overview).toBeVisible();
@@ -193,6 +194,47 @@ test('the overview of the analysis opens after a load, and its links go where th
     await palette();
     await overview.getByRole('group', { name: 'Open' }).getByRole('button', { name: 'Memory' }).click();
     await expect(page.getByRole('tab', { name: 'Memory', exact: true })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  await test.step('its foot has the two ways on: Re-assembler shows the listing, Debug starts Mimir\'s debugger, as Ctrl+F5 does with the overview open', async () => {
+    const on = overview.getByRole('group', { name: 'Go on in' });
+    const listingTab = page.getByRole('tab', { name: 'Listing', exact: true });
+    const bar = page.getByRole('group', { name: 'Debugging' });
+    await palette();
+    await expect(on.getByRole('button')).toHaveText(['DebugCtrl+F5', 'Re-assembler']);
+    await on.getByRole('button', { name: 'Re-assembler' }).click();
+    await expect(overview).toBeHidden();
+    await expect(listingTab).toHaveAttribute('aria-selected', 'true');
+    await expect(bar).toHaveCount(0);
+    // (Debug in Mimir's 6510, memory only: the whole C64 needs VICE's ROMs)
+    await page.getByRole('button', { name: 'What Debug runs in' }).click();
+    await page.getByRole('menuitemcheckbox', { name: /memory only/ }).click();
+    await page.getByRole('tab', { name: 'Memory', exact: true }).click();
+    await palette();
+    await expect(on.getByRole('button', { name: /^Debug/ })).toHaveAttribute('title', /^Debug in Mimir's 6510, memory only: /);
+    await on.getByRole('button', { name: /^Debug/ }).click();
+    await expect(overview).toBeHidden();
+    await expect(listingTab).toHaveAttribute('aria-selected', 'true');
+    await expect(bar).toContainText('Mimir\'s 6510, memory only');
+    await expect(listing(page).locator('.row.at-pc .adr')).toHaveText('080d');
+    // while it is debugged the button goes back to the debugger
+    await page.getByRole('tab', { name: 'Scripts' }).click();
+    await expect(bar).toBeHidden();
+    await titleButton.click();
+    await expect(on.getByRole('button')).toHaveText(['Debugger', 'Re-assembler']);
+    await on.getByRole('button', { name: 'Debugger' }).click();
+    await expect(overview).toBeHidden();
+    await expect(bar).toBeVisible();
+    await page.keyboard.press('Control+Shift+F5');
+    await expect(bar).toHaveCount(0);
+    // the key on the button works in the window
+    await palette();
+    await page.keyboard.press('Control+F5');
+    await expect(overview).toBeHidden();
+    await expect(bar).toBeVisible();
+    await expect(listing(page).locator('.row.at-pc .adr')).toHaveText('080d');
+    await page.keyboard.press('Control+Shift+F5');
+    await expect(bar).toHaveCount(0);
   });
 
   await test.step('graphics: a type opens Graphics at its first block, selected and drawn as that type', async () => {

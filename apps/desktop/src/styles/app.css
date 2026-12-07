@@ -1540,6 +1540,10 @@ button.tpl-ph:disabled { cursor: default; color: var(--fg-2); }
 .ov-facts dt { color: var(--fg-2); }
 .ov-facts dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 .ov-auto { margin: 0; }
+/* the foot's two ways on: the debugger and the re-assembler */
+.ov-start { display: flex; flex: none; align-items: center; gap: 8px; }
+.ov-start .btn { white-space: nowrap; }
+.ov-start .btn kbd { margin-left: 2px; }
 
 /* ---- the Scripts tab (spec 10.3): the list of scripts, the editor, and the output with the scratchpads ---- */
 .scripts { flex: 1; min-height: 0; display: flex; }

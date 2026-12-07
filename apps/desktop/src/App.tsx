@@ -5371,7 +5371,12 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       // Mimir's own debugger (spec 13.2c): Ctrl+F5 starts it, Ctrl+Shift+F5 stops it; while it debugs, F8 steps, F6 goes
       // over a JSR (Shift: out of the routine, Ctrl: the loop to its end) and Ctrl+Enter goes on, in the listing and in
       // Memory and Graphics (which show the machine's memory); Ctrl+F8 is then the breakpoint's key
-      if (!k.asm && e.key === 'F5' && ctrl && !e.altKey) { if (!k.modal) run(e.shiftKey ? 'debug-stop' : 'debug'); e.preventDefault(); return; }
+      // (the analysis overview has a Debug button with the key on it: Ctrl+F5 closes it and starts as the button does)
+      if (!k.asm && e.key === 'F5' && ctrl && !e.altKey) {
+        if (k.modal === 'overview' && !e.shiftKey && !k.dbg) { setModal(null); run('debug'); }
+        else if (!k.modal) run(e.shiftKey ? 'debug-stop' : 'debug');
+        e.preventDefault(); return;
+      }
       // (Out backwards, Ctrl+Alt+F6, and a step of the drive's alone, Ctrl+Alt+F8: the debugger's keys with Alt)
       if (k.dbg && !typing && !k.modal && !k.editing && e.altKey && ctrl && !e.shiftKey && e.key === 'F6' && (k.tab === 'listing' || k.tab === 'source' || k.tab === 'mem' || k.tab === 'gfx')) return run('debug-back-out');
       if (k.dbg && !typing && !k.modal && !k.editing && e.altKey && ctrl && !e.shiftKey && e.key === 'F8' && (k.tab === 'listing' || k.tab === 'source' || k.tab === 'mem' || k.tab === 'gfx')) { e.preventDefault(); return run('debug-drive-step'); }
@@ -6258,7 +6263,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       </div>}
       {modal === 'overview' && <AnalysisOverview A={A} project={project} labels={R.labels} snap={snapPc} packing={packing} animData={animData} looking={lookingFor} problems={problems} source={mainSource(R)} unpackLabel={unpackLabel} busy={!!buildBusy}
         scripts={bottomTabs.filter(([k]) => SCRIPT_TABS.includes(k))} auto={ui.overview} onAuto={v => setUi({ overview: v })} onPlayMusic={a => void playMusic(a)} musicPlayer={toolchain.musicPlayer}
-        known={suggested} onNameKnown={() => nameKnown()} crypt={cryptLoops} onCryptScript={addCryptScript} fitting={scriptLibrary.filter(l => scriptFitsHere.has(l.name))} onAddFitting={l => addLibraryScript(l)} links={overviewLinks} onClose={() => setModal(null)} />}
+        known={suggested} onNameKnown={() => nameKnown()} crypt={cryptLoops} onCryptScript={addCryptScript} fitting={scriptLibrary.filter(l => scriptFitsHere.has(l.name))} onAddFitting={l => addLibraryScript(l)} links={overviewLinks} onClose={() => setModal(null)}
+        debug={!asmMode && project.files.length > 0 ? { on: reasmDbg.on, machine: project.cart ? 'cart' : reasmDbg.kind === 'c64' ? 'c64' : 'memory', start: () => startDebug(), show: showDebugTab } : null} />}
       {modal === 'settings' && <SettingsModal settings={S} prefs={{ startScreen: ui.startScreen, inspector, gfxPictures, autoUnpack: ui.autoUnpack, overview: ui.overview, diskLook: ui.diskLook, autoMerge: ui.autoMerge, learnRoutines: ui.learnRoutines }} desktop={!!kr} editors={editors?.found ?? []}
         asm={asmMode && home && stored.asm ? { lang: stored.asm.lang, main: stored.asm.main ?? null, args: stored.asm.args ?? '', machine: asmMachineOf(useAssembler.getState().machines, home.dir) } : null}
         asmInfo={{ sources: useAsmLink.getState().sources, found: useAsmLink.getState().found }} page={settingsPage}
