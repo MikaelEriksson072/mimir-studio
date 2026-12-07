@@ -54,6 +54,28 @@ export const TEXT_ENCODINGS: Record<TextEncoding, TextEncodingInfo> = {
 
 export const textEncoding = (enc: TextEncoding | undefined): TextEncodingInfo => TEXT_ENCODINGS[enc ?? 'petscii'] ?? TEXT_ENCODINGS.petscii;
 
+/** the byte of each character a text can be typed with, per encoding: the characters both assemblers' tables write
+ *  (so a letter of either case in an upper case encoding, which has the one), and " */
+const TYPED = new Map<TextEncoding, Map<string, number>>();
+const typedTable = (enc: TextEncoding): Map<string, number> => {
+  let m = TYPED.get(enc);
+  if (m) return m;
+  m = new Map();
+  const info = TEXT_ENCODINGS[enc];
+  for (const char of [info.char, info.tass.char]) for (let b = 0; b < 256; b++) { const c = char(b); if (c != null && !m.has(c)) m.set(c, b); }
+  m.set('"', 0x22);
+  TYPED.set(enc, m);
+  return m;
+};
+
+/** The bytes of a text typed at a keyboard, in an encoding (the tables above, backwards): in an upper case encoding a
+ *  letter of either case is the one letter; `bad`: the characters the encoding has none for, each once. */
+export function textBytes(text: string, enc: TextEncoding): { bytes: Uint8Array; bad: string[] } {
+  const table = typedTable(enc), out: number[] = [], bad: string[] = [];
+  for (const c of text) { const b = table.get(c); if (b != null) out.push(b); else if (!bad.includes(c)) bad.push(c); }
+  return { bytes: Uint8Array.from(out), bad };
+}
+
 /* ---------- PETSCII control codes ---------- */
 
 export interface PetsciiControl {

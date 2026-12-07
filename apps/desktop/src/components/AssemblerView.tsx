@@ -11,7 +11,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
 import { AsmC64, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, asmRoutineAt, asmTestLines, asmLoopAt, asmLoopLeft, debugLiveData, profileRows, RunTrace, type ScriptDebugLive, runAsmTests, asmZeroPage, type ZpMap, asmLint, type AsmLint, ASM_TEMPLATES, asmTemplateText, type AsmTemplateId, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, C64Pace, C64_TURBO, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type RasterBeam, type VicLineUse, type VicWriteMark, type VicSpriteShow, type Roms, type VicScreen } from '@mimir/core';
-import { debugCommandText } from '@mimir/core';
+import { asmEncodingAt, debugCommandText } from '@mimir/core';
 import type { MediaTimeline, ScriptAssemblerData, ScriptAssemblerRequest, ScriptDebugRequest } from '@mimir/core';
 import { secondsText, type LoadPlace } from './LoadTimeline';
 import { ASM_SOURCE, ASM_TEXT, asmAddrOf, asmDiskImage, asmImportInMain, asmArgLibdirs, asmDropPath, asmCallSite, asmEndText, asmLineAt, asmMacroAt, asmMacroAddrs, asmMachine, checkAsm, dataFiles, endedWell, h4, LANG_TITLE, mainFile, splitArgs, splitLabel, type Addr, type AsmCheck, type ScriptLang, type ScriptMachine } from '@mimir/core';
@@ -2243,12 +2243,14 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
 
   /* ---- Insert block: sprites, a charset, a bitmap, a screen, music or data, in the source where the caret is ---- */
   /** (`path`, `side`: the source and the editor it goes in, the one used when it was asked for) */
-  const [blockAsk, setBlockAsk] = useState<{ kind?: AsmBlockKind; lib?: LibraryRef | null; path: string; side: boolean } | null>(null);
+  const [blockAsk, setBlockAsk] = useState<{ kind?: AsmBlockKind; lib?: LibraryRef | null; path: string; side: boolean; enc: string } | null>(null);
   const askBlock = (kind?: AsmBlockKind, lib?: LibraryRef) => {
     const a = act(), p = a.path;
     if (dbgRef.current) { toast('Stop debugging first: the code cannot change while it is debugged', 'warn'); return; }
     if (!p || !(p in textsRef.current) || !ASM_SOURCE.test(p)) { toast('Open a source to put the block in: it goes where the caret is', 'warn'); return; }
-    setBlockAsk({ kind, lib: lib ?? null, path: p, side: a.side });
+    // (the text encoding the source has where the block goes: a text block puts it back after its lines)
+    const m = models.current[p], line = Math.min(a.e?.getPosition()?.lineNumber ?? m?.getLineCount() ?? 1, m?.getLineCount() ?? 1);
+    setBlockAsk({ kind, lib: lib ?? null, path: p, side: a.side, enc: asmEncodingAt(m?.getValue() ?? textsRef.current[p] ?? '', line, lang) });
   };
   const insertBlock = async (b: AsmBlockInsert, into: { path: string; side: boolean }) => {
     const p = into.path, e = into.side ? ed2.current : ed.current, monaco = monacoRef.current, m = p ? models.current[p] : null;
@@ -2867,7 +2869,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
         onMake={c => void makeDisk(c)} onClose={() => setDiskAsk(null)} />}
       {importAsk && <AsmImport lang={lang} dir={dir} paths={new Set(folder.entries.map(e => e.path))} folders={folder.entries.filter(e => e.dir).map(e => e.path)} main={main} names={new Set(check?.names.keys() ?? [])}
         folder={importAsk.folder} onImport={r => void importFiles(r)} onClose={() => setImportAsk(null)} />}
-      {blockAsk && <AsmBlockDialog lang={lang} dir={dir} source={blockAsk.path} paths={paths} names={new Set(check?.names.keys() ?? [])} kind={blockAsk.kind} lib={blockAsk.lib}
+      {blockAsk && <AsmBlockDialog lang={lang} dir={dir} source={blockAsk.path} paths={paths} names={new Set(check?.names.keys() ?? [])} kind={blockAsk.kind} lib={blockAsk.lib} encBefore={blockAsk.enc}
         onInsert={b => void insertBlock(b, blockAsk)} onClose={() => { const to = blockAsk.side ? ed2 : ed; setBlockAsk(null); requestAnimationFrame(() => to.current?.focus()); }} />}
     </div>
   );

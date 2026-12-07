@@ -7,7 +7,10 @@
  *
  * asmBlockText writes a new block (Insert block in the Assembler): its bytes as .byte lines formatted as the kind is
  * drawn (a sprite's 21 rows of 3 bytes in binary, a char a line, a screen row a line), or a file of the project the
- * source imports, put where the caret is (aligned as the VIC needs it) or at an address.
+ * source imports, put where the caret is (aligned as the VIC needs it) or at an address. Data is bytes, words (.word)
+ * or a table of the words' low bytes and one of their high bytes, of bytes or of values as the source writes them
+ * (numbers, labels); text is .text lines in its encoding, each text with its end (a 0, its length first, bit 7 of its
+ * last character).
  * ===================================================================== */
 import type { Addr, AnalysisResult, BlockKind, OverrideProps, ProjectInput, ScriptLang, TextEncoding, Vfs } from './types';
 import { render } from './render/kick';
@@ -18,11 +21,21 @@ import { OPC } from './cpu/opcodes';
 import { langIs } from './code-lang';
 import { parsePsid } from './c64/psid';
 import { pictureData, pictureFormatOf, readPicture } from './c64/pictures';
+import { petsciiControl, textBytes, textEncoding } from './c64/text';
 import { h2, h4 } from './util/hex';
 
 /** the kinds Insert block makes */
-export type AsmBlockKind = 'sprite' | 'charset' | 'bitmap' | 'screen' | 'music' | 'data';
-export const ASM_BLOCK_KINDS: readonly AsmBlockKind[] = ['sprite', 'charset', 'bitmap', 'screen', 'music', 'data'];
+export type AsmBlockKind = 'sprite' | 'charset' | 'bitmap' | 'screen' | 'music' | 'data' | 'text';
+export const ASM_BLOCK_KINDS: readonly AsmBlockKind[] = ['sprite', 'charset', 'bitmap', 'screen', 'music', 'data', 'text'];
+
+/** how a data block's values are written: bytes (.byte), words (.word, the low byte first), or two tables, one of the
+ *  words' low bytes (`<name>_lo`) and one of their high bytes (`<name>_hi`) */
+export type AsmDataAs = 'bytes' | 'words' | 'lohi';
+export const ASM_DATA_AS: readonly AsmDataAs[] = ['bytes', 'words', 'lohi'];
+/** how each text of a text block ends: nothing said, a 0 after it, its length in a byte before it, or bit 7 set in its
+ *  last character */
+export type AsmTextEnd = 'none' | 'zero' | 'length' | 'bit7';
+export const ASM_TEXT_ENDS: readonly AsmTextEnd[] = ['none', 'zero', 'length', 'bit7'];
 
 export interface AsmBlockInfo {
   label: string;
@@ -45,6 +58,7 @@ export const ASM_BLOCK_INFO: Record<AsmBlockKind, AsmBlockInfo> = {
   screen: { label: 'Screen', align: 0x400, unit: 1000, folder: 'screens', ext: 'bin', library: null, mc: false },
   music: { label: 'Music', align: 1, unit: 1, folder: 'music', ext: 'sid', library: 'sid', mc: false },
   data: { label: 'Data', align: 1, unit: 1, folder: 'data', ext: 'bin', library: null, mc: false },
+  text: { label: 'Text', align: 1, unit: 1, folder: 'data', ext: 'bin', library: null, mc: false },
 };
 
 /* ---- the marks ---- */
@@ -84,7 +98,7 @@ export function asmBlockMarks(files: readonly { path: string; text: string }[]):
       if (!m) return;
       if (open) { warnings.push({ file: f.path, line: n, msg: `a @block before the @end of the one on line ${(open as AsmBlockMark).line}: that one ends here` }); close(n); }
       const word = m[1].toLowerCase(), kind = MARK_KINDS[word];
-      if (!kind) warnings.push({ file: f.path, line: n, msg: `@block ${m[1] || '(no kind)'}: not a kind of block (${ASM_BLOCK_KINDS.join(', ')}, text, words, table, fill); its bytes are data` });
+      if (!kind) warnings.push({ file: f.path, line: n, msg: `@block ${m[1] || '(no kind)'}: not a kind of block (${ASM_BLOCK_KINDS.join(', ')}, words, table, fill); its bytes are data` });
       const props: OverrideProps = {};
       for (const a of m[2].trim().split(/[\s,]+/).filter(Boolean)) {
         const w = a.toLowerCase(), kv = w.match(/^(init|play)=(.+)$/);
@@ -219,6 +233,22 @@ export interface AsmBlockRequest {
   /** imported from a file of the project (its path from the source's folder, the bytes from `offset` in it) in place of
    *  .byte lines */
   file?: { path: string; offset?: number } | null;
+  /** data: how its values are written (missing: bytes). Words and low/high tables take the bytes two and two, the low
+   *  byte first */
+  as?: AsmDataAs;
+  /** data: its values as the source writes them (numbers, labels, expressions: asmValues, asmSequence), in place of
+   *  `bytes` */
+  values?: readonly string[] | null;
+  /** data: a comment under its label (what a sequence is) */
+  note?: string | null;
+  /** text: its encoding (missing: PETSCII), how each of its texts ends (missing: none), and the texts' characters
+   *  without their ends (missing: `bytes` as one text) */
+  enc?: TextEncoding;
+  end?: AsmTextEnd;
+  texts?: readonly Uint8Array[] | null;
+  /** text: the assembler's encoding where the block goes (asmEncodingAt; missing: the assembler's own), which the
+   *  lines after the block get back */
+  encBefore?: string | null;
 }
 
 /** the lines of a new block, and the one of its label (from 0: where the caret goes) */
@@ -352,13 +382,160 @@ export function asmBlockText(r: AsmBlockRequest): AsmBlockText {
       break;
     }
     case 'data': {
-      where(name); mark('data'); label(name);
-      if (r.file) imported(0, b.length, `${b.length} bytes`); else rows(b, 8, hex);
+      const as = r.as ?? 'bytes';
+      // the values as the source writes them: those given, or the bytes' words
+      const vals = r.values ? [...r.values] : as === 'bytes' ? null : Array.from({ length: as === 'lohi' ? Math.ceil(b.length / 2) : b.length >> 1 }, (_, i) => `$${h4(b[i * 2] | ((b[i * 2 + 1] ?? 0) << 8))}`);
+      const list = (dir: string, v: readonly string[], per: number) => { for (let i = 0; i < v.length; i += per) out.push(`${IN}${dir} ${v.slice(i, i + per).join(', ')}`); };
+      /** the low (<) or high (>) byte of a value: an expression in brackets */
+      const half = (op: string) => (v: string) => `${op}${/^(\$[0-9a-f]+|%[01]+|\d+|[A-Za-z_][\w.]*)$/i.test(v) ? v : `(${v})`}`;
+      where(name);
+      if (as === 'lohi') {
+        if (r.file) throw new Error('Low and high byte tables are written in the source: a file has the bytes in another order');
+        mark('table'); label(`${name}_lo`);
+        if (r.note) comment(r.note);
+        list('.byte', vals!.map(half('<')), 8);
+        label(`${name}_hi`);
+        list('.byte', vals!.map(half('>')), 8);
+      } else if (as === 'words') {
+        mark('words'); label(name);
+        if (r.note) comment(r.note);
+        if (r.file) imported(0, b.length, `${plural(b.length >> 1, 'word')}, the low byte first`);
+        else {
+          list('.word', vals!, 8);
+          if (!r.values && b.length & 1) out.push(cmt(`${IN}.byte ${hex(b[b.length - 1])}`, 'a byte left over: half a word'));
+        }
+      } else {
+        mark('data'); label(name);
+        if (r.note) comment(r.note);
+        if (r.file) imported(0, b.length, `${b.length} bytes`); else if (vals) list('.byte', vals, 8); else rows(b, 8, hex);
+      }
+      end();
+      break;
+    }
+    case 'text': {
+      const enc = r.enc ?? 'petscii', info = textEncoding(enc), chr = tass ? info.tass.char : info.char, pet = enc.startsWith('petscii');
+      const texts = r.texts ?? [b], endOf = r.end ?? 'none';
+      // the assembler's encoding for the block's lines, and the one the source had put back after them
+      const want = tass ? info.tass.enc : info.kick, had = r.encBefore ?? (tass ? 'none' : 'screencode_mixed');
+      const encLine = (n: string, note?: string) => { const l = `${IN}${tass ? '.enc' : '.encoding'} "${n}"`; out.push(note ? cmt(l, note) : l); };
+      where(name); mark('text', ` ${enc}`); label(name);
+      if (r.file) imported(0, b.length, `${plural(b.length, 'character')}`);
+      else {
+        if (want !== had) encLine(want);
+        for (const t of texts) {
+          if (endOf === 'length') out.push(cmt(`${IN}.byte ${t.length}`, `its length: ${plural(t.length, 'character')}`));
+          let run = '';
+          const flush = () => { if (run) out.push(`${IN}.text "${run}"`); run = ''; };
+          t.forEach((v, i) => {
+            const last = endOf === 'bit7' && i === t.length - 1, c = chr(v);
+            if (c != null && !last) { run += c; if (run.length >= 40) flush(); return; }
+            // a byte the assembler's strings have no character for, and the last one with its bit 7: a .byte
+            flush();
+            const shown = v === 0x22 ? 'a quotation mark' : info.char(v) ?? info.tass.char(v);
+            const note = last ? `${shown == null ? '' : shown.length > 1 ? `${shown}, ` : `"${shown}" `}with bit 7 set: the last character` : shown ?? (pet ? petsciiControl(v)?.desc : undefined);
+            const line = `${IN}.byte ${hex(last ? v | 0x80 : v)}`;
+            out.push(note ? cmt(line, note) : line);
+          });
+          flush();
+          if (endOf === 'zero') out.push(cmt(`${IN}.byte 0`, 'the end of the text'));
+        }
+        if (want !== had) encLine(had, 'as before the block');
+      }
       end();
       break;
     }
   }
   return { text: `${out.join('\n')}\n`, labelLine: Math.max(0, labelLine) };
+}
+
+/* ---- a data block's values, a text block's texts ---- */
+
+/** A number as an assembler's source writes it ($1000, %1010, 4096; -40 too): its value, or null */
+export function asmNumber(s: string): number | null {
+  const t = s.trim(), neg = t.startsWith('-'), u = neg ? t.slice(1).trim() : t;
+  const v = /^\$[0-9a-f]+$/i.test(u) ? parseInt(u.slice(1), 16) : /^%[01]+$/.test(u) ? parseInt(u.slice(1), 2) : /^\d+$/.test(u) ? Number(u) : NaN;
+  return Number.isSafeInteger(v) ? (neg ? -v : v) : null;
+}
+
+const HOLDS: Record<AsmDataAs, { max: number; what: string }> = { bytes: { max: 0xff, what: 'a byte' }, words: { max: 0xffff, what: 'a word' }, lohi: { max: 0xffff, what: 'a word' } };
+
+/** The values typed for a data block (Insert block): numbers, labels or expressions with commas between them, or where
+ *  a line has no comma, spaces. They are written as typed; a number that a byte (or a word) does not hold and what is
+ *  no value are said. */
+export function asmValues(text: string, as: AsmDataAs): { values: string[] } | { problem: string } {
+  const values: string[] = [], { max, what } = HOLDS[as];
+  for (const line of text.split(/\r?\n/)) {
+    for (const raw of line.includes(',') ? line.split(',') : line.split(/\s+/)) {
+      const t = raw.trim();
+      if (!t) continue;
+      const n = asmNumber(t);
+      if (n != null && (n > max || n < -(max + 1) / 2)) return { problem: `${t} is more than ${what} holds` };
+      if (n == null && (!/^[\w.$%+\-*/()<>&|^~! ]+$/.test(t) || /^\d+[A-Za-z_]/.test(t) || /[\w$%.)]\s+[\w$%.(]/.test(t))) return { problem: `"${t.length > 24 ? `${t.slice(0, 24)}…` : t}" is not a value: a number ($1000, %1010, 4096), a label or an expression` };
+      values.push(t);
+    }
+  }
+  return { values };
+}
+
+/** A sequence for a data block: `count` values from `first`, each `step` more than the one before it (the addresses of
+ *  a screen's rows: $0400, 40, 25), as hex numbers; or why not. */
+export function asmSequence(first: number, step: number, count: number, as: AsmDataAs): { values: string[] } | { problem: string } {
+  const { max, what } = HOLDS[as], values: string[] = [];
+  if (!Number.isInteger(count) || count < 1 || count > 0x10000) return { problem: 'a sequence has 1 to 65536 values' };
+  for (let i = 0; i < count; i++) {
+    const v = first + step * i;
+    if (v < 0) return { problem: `value ${i} of the sequence is ${v}: less than 0` };
+    if (v > max) return { problem: `value ${i} of the sequence is $${v.toString(16)}: more than ${what} holds` };
+    values.push(`$${as === 'bytes' ? h2(v) : h4(v)}`);
+  }
+  return { values };
+}
+
+/** The texts of a text typed for a text block, in its encoding: each line a text of its own (the empty lines at its end
+ *  left out), or (`lines` 'return', PETSCII only) one text with RETURN ($0d) for each line break. `bad`: the characters
+ *  the encoding has none for. */
+export function asmTypedTexts(text: string, enc: TextEncoding, lines: 'texts' | 'return' = 'texts'): { texts: Uint8Array[]; bad: string[] } {
+  const rows = text.replace(/\r\n?/g, '\n').split('\n'), bad: string[] = [];
+  const one = (s: string) => { const r = textBytes(s, enc); for (const c of r.bad) if (!bad.includes(c)) bad.push(c); return r.bytes; };
+  if (lines === 'return' && enc.startsWith('petscii')) {
+    const parts = rows.map(one), out: number[] = [];
+    parts.forEach((p, i) => { if (i) out.push(0x0d); out.push(...p); });
+    return { texts: out.length ? [Uint8Array.from(out)] : [], bad };
+  }
+  while (rows.length && !rows[rows.length - 1]) rows.pop();
+  return { texts: rows.map(one), bad };
+}
+
+/** Why a text block's texts cannot end as `end` says, or null: a 0 in a text that a 0 ends (@ in screen codes), more
+ *  characters than the length's byte counts, a character that has bit 7 already, no last character. */
+export function asmTextProblem(texts: readonly Uint8Array[], end: AsmTextEnd, enc: TextEncoding): string | null {
+  for (const t of texts) {
+    if (end === 'zero' && t.includes(0)) return `${enc.startsWith('screen') ? '@ is 0 in screen codes' : 'the text has a 0 in it'}: the text would end there`;
+    if (end === 'length' && t.length > 255) return `a text of ${t.length} characters: the byte before it counts 255 at most`;
+    if (end === 'bit7' && !t.length) return 'an empty text has no last character to set bit 7 in';
+    if (end === 'bit7' && t.some(v => v >= 0x80)) return `${enc === 'petscii-mixed' ? 'capital letters have bit 7 set in PETSCII\'s lower case set' : 'a character of the text has bit 7 set'}: bit 7 cannot say which is the last`;
+  }
+  return null;
+}
+
+/** The bytes a text block's texts make with their ends */
+export function asmTextBytes(texts: readonly Uint8Array[], end: AsmTextEnd): Uint8Array {
+  const out: number[] = [];
+  for (const t of texts) {
+    if (end === 'length') out.push(t.length & 0xff);
+    t.forEach((v, i) => out.push(end === 'bit7' && i === t.length - 1 ? v | 0x80 : v));
+    if (end === 'zero') out.push(0);
+  }
+  return Uint8Array.from(out);
+}
+
+/** The assembler's text encoding in a source before line `line` (from 1): its last `.encoding "…"` (Kick Assembler) or
+ *  `.enc "…"` (64tass) above it, else the assembler's own (screencode_mixed, none). */
+export function asmEncodingAt(text: string, line: number, lang: ScriptLang): string {
+  const tass = langIs(lang) === '64tass', re = tass ? /^\s*(?:[A-Za-z_][\w.]*\s+)?\.enc\s+"?([\w-]+)"?/ : /^\s*(?:[A-Za-z_!@][\w.]*:\s*)?\.encoding\s+"([^"]*)"/;
+  const lines = text.split(/\r?\n/);
+  for (let i = Math.min(line - 1, lines.length) - 1; i >= 0; i--) { const m = re.exec(lines[i]); if (m) return m[1]; }
+  return tass ? 'none' : 'screencode_mixed';
 }
 
 /* ---- the bytes of a file picked for a block ---- */

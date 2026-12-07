@@ -39,7 +39,7 @@ describe('the Assembler in a JavaScript script', () => {
       'readme.txt text 6 2 false true false',
       'lib/colours.asm,main.asm true true false',
       '.const BLUE = 6 17 start: 9,8,7 6',
-      '{"file":"main.asm","line":5} {"file":"main.asm","from":5,"to":6} "    lda #BLUE\\n    sta $d020" kickass,64tass sprite,charset,bitmap,screen,music,data',
+      '{"file":"main.asm","line":5} {"file":"main.asm","from":5,"to":6} "    lda #BLUE\\n    sta $d020" kickass,64tass sprite,charset,bitmap,screen,music,data,text',
       'read: the project has no file "nothing.asm"',
       'read: the project has no file "music/tune.sid" the Assembler has read (a data file no source loads)',
       'read: "data/table.bin" is a data file: bytes("data/table.bin") gives its bytes',
@@ -220,7 +220,11 @@ describe('the Assembler in a JavaScript script', () => {
       'print(m.ok, m.files.join(), Array.from(m.get(0x1000, 3)).join(), assembler.assemble({ "a.asm": "BasicUpstart2(s)\\ns: rts\\n" }).main);',
       'print(assembler.template("kickass", "game").split("\\n").length > 3, assembler.template("64tass", "game").includes("*"), assembler.blockText("data", [1, 2, 3], { name: "my table" }).trim().split("\\n").length);',
       'print(assembler.blockText("sprite", new Uint8Array(64).fill(0xaa), { name: "ship", lang: "64tass", at: 0x2000 }).split("\\n").slice(0, 4).join(" | "));',
-      'for (const g of [() => assembler.check(), () => assembler.write("x.asm", ""), () => assembler.read("main.asm"), () => assembler.build(), () => assembler.assemble(5), () => assembler.assemble("nop", { lang: "ca65" }), () => assembler.assemble({ "d.bin": [1] }), () => assembler.blockText("tune", [1]), () => assembler.blockText("data", [])]) try { g(); print("ok"); } catch (e) { print(e.message.slice(0, 96)); }',
+      'for (const g of [() => assembler.check(), () => assembler.write("x.asm", ""), () => assembler.read("main.asm"), () => assembler.build(), () => assembler.assemble(5), () => assembler.assemble("nop", { lang: "ca65" }), () => assembler.assemble({ "d.bin": [1] }), () => assembler.blockText("tune", [1]), () => assembler.blockText("data", []), () => assembler.blockText("data", [1], { as: "dwords" }), () => assembler.blockText("text", [8, 0, 9], { enc: "screen", end: "zero" })]) try { g(); print("ok"); } catch (e) { print(e.message.slice(0, 96)); }',
+      // data as words and as low/high tables, a text with its encoding and its end
+      'print(assembler.blockText("data", [0, 4, 0x28, 4], { name: "rows", as: "words" }).split("\\n").slice(0, 3).join(" | "));',
+      'print(assembler.blockText("data", [0, 4, 0x28, 4], { name: "rows", as: "lohi", lang: "64tass" }).split("\\n").join(" | "));',
+      'print(assembler.blockText("text", [8, 9], { name: "hi", enc: "screen", end: "bit7" }).split("\\n").map(l => l.trim().replace(/ +/g, " ")).join(" | "));',
     ], null);
     expect(r.error).toBeUndefined();
     expect(r.prints).toEqual([
@@ -240,8 +244,13 @@ describe('the Assembler in a JavaScript script', () => {
       'assemble: a source\'s text is wanted, or files by their paths: { "main.asm": text, "data.bin": by',
       'assemble: the assembler is "kickass" or "64tass", not "ca65"',
       'assemble: no source among the files to start from: assemble({ "main.asm": text }, { main: "main.',
-      'blockText: "tune" is no kind of block: sprite, charset, bitmap, screen, music, data',
+      'blockText: "tune" is no kind of block: sprite, charset, bitmap, screen, music, data, text',
       'blockText: the block has no bytes',
+      'blockText: as "dwords" is not one of bytes, words, lohi',
+      'blockText: @ is 0 in screen codes: the text would end there',
+      '// @block words | rows: |         .word $0400, $0428',
+      '; @block table | rows_lo |         .byte <$0400, <$0428 | rows_hi |         .byte >$0400, >$0428 | ; @end | ',
+      '// @block text screen | hi: | .encoding "screencode_upper" | .text "H" | .byte $89 // "I" with bit 7 set: the last character | .encoding "screencode_mixed" // as before the block | // @end | ',
     ]);
     expect(r.assembler).toBeUndefined();
   });

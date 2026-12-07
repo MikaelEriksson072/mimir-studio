@@ -165,7 +165,7 @@ mimir-studio/
 │     │              Inspector, Heatmap, GfxPreview, BottomPanel, StatusBar,
 │     │              CommandPalette, Settings, ContextMenu}.tsx
 │     ├─ components/{AssemblerView, AsmTree, AsmOutput}.tsx   Assemblern: filerna bredvid koden, Run, Debug (10.7)
-│     ├─ components/AsmBlockDialog.tsx   Insert block: sprites, charset, bitmap, skärm, musik, data i källan (10.7)
+│     ├─ components/AsmBlockDialog.tsx   Insert block: sprites, charset, bitmap, skärm, musik, data (bytes, ord, lo/hi-tabeller), text i källan (10.7)
 │     ├─ components/AsmRelease.tsx       Release: bygget som D64, TAP, CRT eller PRG, packat eller inte (10.7)
 │     ├─ components/AsmExport.tsx        Export: programmet, ett adressområde eller en fil som .bin, .prg, .asm, VICE-etiketter, C, BASIC … (10.7)
 │     ├─ components/HwRegisterTip.tsx    rutan med ett I/O-registers bitar, en vektor eller en ROM-rutins parametrar i listningen (14.3)
@@ -3403,7 +3403,8 @@ $06, $08` i `.asm`-filen efter en körning.
   - **Mer:** `patch(adress, bytes)` eller `patch([{ addr, value }])` skriver bytes tillbaka i de `.byte`-rader
     (eller den datafil) som skriver dem (`asmWriteBytes`); `names(path)`, `refs(namn)` och `renameName(namn, nytt)`
     (alla källor; namn som källorna definierar); `marks` (`@block`-markeringarna), `blockText(kind, bytes, { name, at,
-    mc, lang })` (raderna *Insert block* skriver), `template(lang, namn)`, `oneSource()`.
+    mc, lang, as, enc, end })` (raderna *Insert block* skriver; `as` `bytes`/`words`/`lohi` för data, `enc` och `end`
+    `none`/`zero`/`length`/`bit7` för text, vars bytes är tecknen), `template(lang, namn)`, `oneSource()`.
   - **När körningen slutat väl** (`ScriptRun.assembler`, `ScriptAssemblerRequest`; inte i safe mode) tar
     Assembler-fliken emot det via `asmlink` (`request('script')`, `scriptAsked`): en ändrad källa blir ett steg att
     ångra i sin fil och skrivs som det som skrivs i editorn, nya filer och datafiler skrivs till mappen
@@ -4399,8 +4400,8 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   en stapel i slagets färg till vänster, och `@block`-raden säger vad det är när man håller pekaren över den.
 - **Insert block** (`components/AsmBlockDialog.tsx`): knappen *Block…* i verktygsraden, editorns högermeny, paletten och,
   i bibliotekets meny, *Insert in the source as a block…* lägger ett block där markören står (ovanför dess rad). Slaget
-  väljs (*Sprites*, *Charset*, *Bitmap*, *Screen*, *Music*, *Data*) och bytes kommer **från biblioteket** (dess sprites,
-  tecken, bilder och SID:ar, med bild), **från en fil** (en dialog, `assembler:pickData`: en sprite- eller teckenfil
+  väljs (*Sprites*, *Charset*, *Bitmap*, *Screen*, *Music*, *Data*, *Text*) och bytes kommer **från biblioteket**
+  (dess sprites, tecken, bilder och SID:ar, med bild), **från en fil** (en dialog, `assembler:pickData`: en sprite- eller teckenfil
   med eller utan laddadress, en bild i Koala-, Advanced Art Studio-, Art Studio- eller Doodle-format eller 8000 råa
   bytes, en .sid, vad som helst som data) eller är **tomma .byte-rader att fylla i** (antal sprites, tecken eller bytes;
   en skärm är 1000 mellanslag). Namnet blir etiketten (bibliotekets namn utan källa och adresser, filens namn; aldrig ett
@@ -4417,6 +4418,38 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   Dialogen visar raderna innan de läggs in; insättningen är ett steg att ångra. KickAss.jar och 64tass bygger varje slag,
   som .byte-rader och som fil, till samma bytes som Mimirs assembler (`asm-blocks.integration.test.ts`); Mimirs
   64tass kan `.align` (luckan oskriven, eller fylld med ett värde).
+  - **Data som ord och lo/hi-tabeller, text med slut** (2026-12-06). *Data* har raden *As*: **Bytes** (`.byte`, 8 per
+    rad), **Words** (`.word`, låg byte först, 8 per rad, markeringen `@block words`) eller **Low/high byte tables**
+    (två tabeller i ett `@block table`: värdenas låga bytes vid `<namn>_lo` som `.byte <värde`, de höga vid
+    `<namn>_hi` som `.byte >värde`; ett uttryck sätts inom parentes, och namnet får inte ge ett `_lo`/`_hi` som
+    programmet redan har). Värdena är **tomma** (antal bytes, ord eller värden), **från en fil** (bytes två och två är
+    ord; en udda sista byte blir en `.byte`; inte för lo/hi-tabeller, vars bytes ligger i annan ordning än filens),
+    **inskrivna** (*Values typed here*: tal `$1000`, `%1010`, `4096`, etiketter eller uttryck med komma emellan, eller
+    mellanslag på en rad utan komma; de skrivs som de skrevs, och ett tal som inte ryms i en byte eller ett ord, eller
+    två värden utan komma emellan, sägs) eller **en följd** (*A sequence*: första värdet, steget och antalet, t.ex.
+    skärmradernas adresser `$0400`, `40`, `25`; skrivs som hextal med en kommentar `$0400 + 40 * i, i = 0-24`, och det
+    värde som lämnar en byte eller ett ord sägs med sitt nummer). Fliken **Text** är ett nytt slag: texten skrivs i
+    dialogen som den ska synas på C64:an, i **skärmkoder** eller **PETSCII**, med versaler (i det första teckensetet
+    är en bokstav samma tecken hur den än skrivs) eller *Lower and upper case* (det andra teckensetet). *Ends with*
+    väljer slutet: **inget**, **en 0:a** efter texten (`.byte 0`, skriven av Mimir), **längden först** (en `.byte` med
+    antalet tecken före texten, högst 255) eller **bit 7 satt i sista tecknet** (det skrivs som `.byte $xx` med
+    tecknet i kommentaren). Varje rad i rutan är en text för sig med sitt eget slut, eller (PETSCII) en enda text med
+    RETURN (`$0d`) där raden bryts. Raderna är `.text`, 40 tecken per rad; ett tecken som assemblerns strängar inte
+    kan skriva (`"`, och i Kick Assembler £ ↑ ←) blir en `.byte`. Före texten sätts assemblerns kodning (Kick
+    Assembler `.encoding "screencode_upper"` m.fl., 64tass `.enc "screen"`/`"none"`) och efter den sätts den kodning
+    källan hade där blocket hamnar tillbaka (`asmEncodingAt` läser sista `.encoding`/`.enc` ovanför markören, annars
+    assemblerns egen), så texter längre ner i källan blir som förut; är kodningen redan rätt skrivs ingen rad.
+    Det som inte går sägs i dialogen: ett tecken kodningen saknar (`_`, `é`), `@` i en skärmkodstext som slutar med 0
+    (`@` är 0), mer än 255 tecken med längden först, versaler i PETSCII:s andra teckenset med bit 7 som slut (de har
+    redan bit 7), en tom text utan sista tecken. Dialogen minns textens val (kodning, slut, radbrytning) till nästa
+    text i samma session. Kärnan: `asmBlockText` (`as`, `values`, `note`, `enc`, `end`, `texts`, `encBefore`),
+    `asmValues`, `asmSequence`, `asmNumber`, `asmTypedTexts`, `asmTextProblem`, `asmTextBytes`, `asmEncodingAt` i
+    `asm-blocks.ts` och `textBytes` (kodningstabellerna baklänges) i `c64/text.ts`. Minneskartan listar block om 48
+    bytes och mer, så en kort text syns i editorns stapel, i statusraden och i inspektören men inte som egen rad där.
+    Testat: `asm-blocks.test.ts` (båda assemblerna: ord, tabeller och texter bygger till de bytes dialogen lovar och
+    får sin typ), `asm-blocks.integration.test.ts` (KickAss.jar och 64tass ger samma bytes som Mimirs assembler för
+    ord, lo/hi-tabeller och texter i alla fyra kodningar med alla slut, med `"`, £, ↑, ← och RETURN) och e2e
+    "Insert block in the Assembler: data as words and as low/high byte tables …".
 - **Continue in the Assembler** (2026-11-25): i ett vanligt projekt (re-assemblern) gör *File → Continue in the Assembler…*
   (och paletten) ett Assembler-projekt av programmet, att skriva vidare på som sitt eget. Dialogen frågar som *New…*
   (namnet, `<projekt>-asm` först, mappen det hamnar i, Kick Assembler eller 64tass, git) och säger hur många källfiler

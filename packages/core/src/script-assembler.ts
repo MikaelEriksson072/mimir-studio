@@ -16,14 +16,14 @@
  *       exports, export(kind, { file, from, to, name }), release(kind, { name, disk, id }), load()
  *   patch(changes)               bytes of the program written back into the lines that write them
  *   names(path), refs(name), renameName(name, to)
- *   marks, blockKinds, blockText(kind, bytes, { name, at, mc, lang })
+ *   marks, blockKinds, blockText(kind, bytes, { name, at, mc, lang, as, enc, end })
  *   template(lang, name), oneSource()
  *   build(), run(), show(file, line)   asked of the Assembler when the run has ended well
  *
  * What a script changes is its own copy: the project's files are as they were until the run has ended well, and in
  * safe mode they stay so.
  * ===================================================================== */
-import type { Addr, ScriptLang, Vfs } from './types';
+import type { Addr, ScriptLang, TextEncoding, Vfs } from './types';
 import { ASM_SOURCE, ASM_TEXT, asmAddrOf, asmLineAt, asmTemplate, checkAsm, mainFile, type AsmCheck } from './asm-project';
 import { asmCode, asmLineCycles, asmLinesRange } from './asm-cycles';
 import { cyclePath } from './cpu/cycles';
@@ -31,7 +31,8 @@ import { ASM_EXPORT_FORMATS, asmExport, asmExportFile, asmExportKinds, asmExport
 import { RELEASE_KINDS, releaseImage, releaseStarts, type ReleaseKind } from './asm-release';
 import { asmWriteBytes } from './asm-write';
 import { asmNames, asmRenameProblem } from './asm-names';
-import { ASM_BLOCK_KINDS, asmBlockMarks, asmBlockText, asmLabel, type AsmBlockKind } from './asm-blocks';
+import { ASM_BLOCK_KINDS, ASM_DATA_AS, ASM_TEXT_ENDS, asmBlockMarks, asmBlockText, asmLabel, asmTextProblem, type AsmBlockKind, type AsmDataAs, type AsmTextEnd } from './asm-blocks';
+import { TEXT_ENCODINGS } from './c64/text';
 import { h4 } from './util/hex';
 
 /** the Assembler project a script is given: its sources and data as the Assembler has them now */
@@ -347,7 +348,16 @@ export function assemblerApi(data: ScriptAssemblerData | null, ctx: { addr: (whe
       if (!(bytes instanceof Uint8Array) && !Array.isArray(bytes)) throw new TypeError('blockText: the block\'s bytes are wanted (a Uint8Array)');
       const b = Uint8Array.from(bytes as ArrayLike<number>);
       if (!b.length) throw new RangeError('blockText: the block has no bytes');
-      return asmBlockText({ kind: k, lang: q.lang == null ? lang : langOf(q.lang, 'blockText'), name: asmLabel(String(q.name ?? k), k), bytes: b, at: q.at == null ? null : ctx.addr(q.at), ...(q.mc != null ? { mc: !!q.mc } : {}), ...(q.picture ? { picture: true } : {}) }).text;
+      // data as bytes, words or low/high tables; a text's encoding and how it ends (the bytes are its characters)
+      const as = q.as == null ? null : String(q.as) as AsmDataAs, enc = q.enc == null ? null : String(q.enc) as TextEncoding, end = q.end == null ? null : String(q.end) as AsmTextEnd;
+      if (as != null && !ASM_DATA_AS.includes(as)) throw new TypeError(`blockText: as "${String(q.as)}" is not one of ${ASM_DATA_AS.join(', ')}`);
+      if (enc != null && !(enc in TEXT_ENCODINGS)) throw new TypeError(`blockText: enc "${String(q.enc)}" is not one of ${Object.keys(TEXT_ENCODINGS).join(', ')}`);
+      if (end != null && !ASM_TEXT_ENDS.includes(end)) throw new TypeError(`blockText: end "${String(q.end)}" is not one of ${ASM_TEXT_ENDS.join(', ')}`);
+      if (k === 'text' && end) { const why = asmTextProblem([b], end, enc ?? 'petscii'); if (why) throw new RangeError(`blockText: ${why}`); }
+      return asmBlockText({
+        kind: k, lang: q.lang == null ? lang : langOf(q.lang, 'blockText'), name: asmLabel(String(q.name ?? k), k), bytes: b, at: q.at == null ? null : ctx.addr(q.at), ...(q.mc != null ? { mc: !!q.mc } : {}), ...(q.picture ? { picture: true } : {}),
+        ...(k === 'data' && as ? { as } : {}), ...(k === 'text' ? { ...(enc ? { enc } : {}), ...(end ? { end } : {}) } : {}),
+      }).text;
     },
     template(l?: unknown, name?: unknown) { return asmTemplate(l == null ? lang : langOf(l, 'template'), String(name ?? data?.name ?? 'program')); },
     oneSource() {

@@ -1,10 +1,13 @@
-/* Insert block (the Assembler, spec 10.7): a block of sprites, a charset, a bitmap, a screen, music or data put in the
- * source where the caret is. Its bytes come from the library, from a file, or are empty .byte lines to fill in; they are
- * written as .byte lines formatted as the kind is drawn, or as a file of the project the source imports. The block's
- * marks (`// @block sprite` … `// @end`) make the project's views show its bytes as what they are; the rest of the
- * program is code. Core asm-blocks.ts writes the lines (asmBlockText). */
+/* Insert block (the Assembler, spec 10.7): a block of sprites, a charset, a bitmap, a screen, music, data or text put in
+ * the source where the caret is. Its bytes come from the library, from a file, or are empty .byte lines to fill in; they
+ * are written as .byte lines formatted as the kind is drawn, or as a file of the project the source imports. Data is
+ * bytes, words (.word) or a table of the low bytes and one of the high bytes, empty, of a file, of values typed here
+ * (numbers, labels) or a sequence; text is typed here and written as .text lines in screen codes or PETSCII, each text
+ * with its end (a 0 after it, its length before it, bit 7 of its last character). The block's marks (`// @block sprite`
+ * … `// @end`) make the project's views show its bytes as what they are; the rest of the program is code. Core
+ * asm-blocks.ts writes the lines (asmBlockText). */
 import { useEffect, useMemo, useState } from 'react';
-import { ASM_BLOCK_INFO, ASM_BLOCK_KINDS, asmBlockBytes, asmBlockText, asmLabel, h4, libraryLabel, parsePsid, pictureFromData, writePicture, type AsmBlockKind, type AsmBlockRequest, type LibraryItem, type ScriptLang } from '@mimir/core';
+import { ASM_BLOCK_INFO, ASM_BLOCK_KINDS, TEXT_ENCODINGS, asmBlockBytes, asmBlockText, asmLabel, asmNumber, asmSequence, asmTextBytes, asmTextProblem, asmTypedTexts, asmValues, h4, libraryLabel, parsePsid, pictureFromData, writePicture, type AsmBlockKind, type AsmBlockRequest, type AsmDataAs, type AsmTextEnd, type LibraryItem, type ScriptLang, type TextEncoding } from '@mimir/core';
 import type { AsmPickDataResult } from '../../shared/ipc';
 import { Icon } from '../lib/icons';
 import { LIB_COLORS, libraryOrder } from '../lib/library';
@@ -30,14 +33,31 @@ export interface AsmBlockDialogProps {
   /** where to start: a kind, a library item */
   kind?: AsmBlockKind;
   lib?: LibraryRef | null;
+  /** the assembler's text encoding where the block goes (asmEncodingAt): a text block's lines put it back */
+  encBefore?: string;
   onInsert: (b: AsmBlockInsert) => void;
   onClose: () => void;
 }
 
-type From = 'library' | 'file' | 'empty';
+/** where a block's bytes come from; `typed`: values (data) or the text (text) typed in the dialog, `sequence`: values
+ *  counted up from the first (data) */
+type From = 'library' | 'file' | 'empty' | 'typed' | 'sequence';
 /** how many of a kind an empty block has, at first */
-const EMPTY_COUNT: Record<AsmBlockKind, number> = { sprite: 1, charset: 128, bitmap: 1, screen: 1, music: 0, data: 16 };
-const KIND_ICON: Record<AsmBlockKind, 'sprite' | 'grid' | 'image' | 'screen' | 'music' | 'list'> = { sprite: 'sprite', charset: 'grid', bitmap: 'image', screen: 'screen', music: 'music', data: 'list' };
+const EMPTY_COUNT: Record<AsmBlockKind, number> = { sprite: 1, charset: 128, bitmap: 1, screen: 1, music: 0, data: 16, text: 0 };
+const KIND_ICON: Record<AsmBlockKind, 'sprite' | 'grid' | 'image' | 'screen' | 'music' | 'list' | 'text'> = { sprite: 'sprite', charset: 'grid', bitmap: 'image', screen: 'screen', music: 'music', data: 'list', text: 'text' };
+/** a text block's choices as they were last, for the next text in this session */
+const lastText: { enc: 'screen' | 'petscii'; mixed: boolean; end: AsmTextEnd; breaks: 'texts' | 'return' } = { enc: 'screen', mixed: false, end: 'zero', breaks: 'texts' };
+const SHAPES: { id: AsmDataAs; label: string; title: string; word: string; name: string; empty: string }[] = [
+  { id: 'bytes', label: 'Bytes', title: '.byte lines, 8 a line', word: 'Bytes', name: 'data', empty: 'Empty .byte lines to fill in' },
+  { id: 'words', label: 'Words', title: '.word lines: 16-bit values, the low byte first', word: 'Words', name: 'words', empty: 'Empty .word lines to fill in' },
+  { id: 'lohi', label: 'Low/high byte tables', title: 'Two tables of 16-bit values: their low bytes at <name>_lo, their high bytes at <name>_hi (lda name_lo,x / lda name_hi,x)', word: 'Values', name: 'table', empty: 'Empty tables to fill in' },
+];
+const ENDS: { id: AsmTextEnd; label: string; title: string }[] = [
+  { id: 'none', label: 'Nothing', title: 'Only the characters: the program knows how long the text is' },
+  { id: 'zero', label: 'A 0', title: 'Zero terminated: a 0 is written after the text' },
+  { id: 'length', label: 'Its length first', title: 'A byte before the text says how many characters follow (255 at most)' },
+  { id: 'bit7', label: 'Bit 7 of its last character', title: 'The last character of the text has its bit 7 set ($80 added)' },
+];
 
 const dirOf = (p: string) => { const i = p.lastIndexOf('/'); return i < 0 ? '' : p.slice(0, i); };
 const parseAddr = (s: string): number | null => {
@@ -53,7 +73,7 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
   const [kind, setKindState] = useState<AsmBlockKind>(p.kind ?? (p.lib ? (ASM_BLOCK_KINDS.find(k => ASM_BLOCK_INFO[k].library === p.lib!.kind) ?? 'sprite') : 'sprite'));
   const info = ASM_BLOCK_INFO[kind];
   const ofKind = useMemo(() => libItems.filter(i => i.kind === info.library), [libItems, info.library]);
-  const [from, setFrom] = useState<From>(p.lib ? 'library' : 'empty');
+  const [from, setFrom] = useState<From>(p.lib ? 'library' : p.kind === 'text' ? 'typed' : 'empty');
   const [libSel, setLibSel] = useState<LibraryItem | null>(startItem);
   useEffect(() => { if (!libSel && startItem) setLibSel(startItem); }, [startItem]); // eslint-disable-line react-hooks/exhaustive-deps
   const [picked, setPicked] = useState<AsmPickDataResult | null>(null);
@@ -65,16 +85,53 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
   const [as, setAs] = useState<'bytes' | 'file'>('bytes');
   const [where, setWhere] = useState<'caret' | 'address'>('caret');
   const [addr, setAddr] = useState('');
+  // data: how its values are written, the values typed, a sequence
+  const [shape, setShapeState] = useState<AsmDataAs>('bytes');
+  const [valuesText, setValuesText] = useState('');
+  const [seq, setSeq] = useState({ first: '$0400', step: '40', count: '25' });
+  // text: what is typed, its characters, how each text ends, what a new line is
+  const [typed, setTyped] = useState('');
+  const [enc, setEnc] = useState(lastText.enc);
+  const [mixed, setMixed] = useState(lastText.mixed);
+  const [textEnd, setTextEnd] = useState(lastText.end);
+  const [breaks, setBreaks] = useState(lastText.breaks);
+  const textEnc: TextEncoding = `${enc}${mixed ? '-mixed' : ''}`;
+  const isData = kind === 'data', isText = kind === 'text';
+  const shapeInfo = SHAPES.find(s => s.id === shape)!;
 
   const setKind = (k: AsmBlockKind) => {
     setKindState(k); setLibSel(null); setPicked(null); setPickError(null); setCount(String(EMPTY_COUNT[k])); setMc(null);
-    setFrom(f => (f === 'library' && !ASM_BLOCK_INFO[k].library ? 'empty' : f === 'empty' && k === 'music' ? 'library' : f));
+    setFrom(f => (k === 'text' ? 'typed' : k === 'music' ? (f === 'file' ? 'file' : 'library') : (f === 'typed' || f === 'sequence') && k !== 'data' ? 'empty' : f === 'library' && !ASM_BLOCK_INFO[k].library ? 'empty' : f));
     setAs(k === 'bitmap' || k === 'music' ? 'file' : 'bytes');
   };
+  /** (low/high tables are written in the source: a file has its bytes in another order) */
+  const setShape = (s: AsmDataAs) => { setShapeState(s); if (s === 'lohi') setFrom(f => (f === 'file' ? 'empty' : f)); };
   useEffect(() => { if (p.lib) setAs(kind === 'bitmap' || kind === 'music' ? 'file' : 'bytes'); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** the block's bytes, what they are, and where a file of them is (or why there are none yet) */
-  const src = useMemo((): { bytes: Uint8Array; picture?: boolean; mc?: boolean; label: string; inside?: { path: string; offset: number }; fileName?: string; what: string } | { problem: string } | null => {
+  const src = useMemo((): { bytes: Uint8Array; picture?: boolean; mc?: boolean; label: string; inside?: { path: string; offset: number }; fileName?: string; what: string; values?: string[]; note?: string; texts?: Uint8Array[] } | { problem: string } | null => {
+    if (kind === 'text') {
+      // the text typed: each line a text (or one text with RETURN between its lines), with its end
+      const r = asmTypedTexts(typed, textEnc, breaks);
+      if (r.bad.length) return { problem: `${r.bad.slice(0, 6).map(c => (c === '\t' ? 'a tab' : `"${c}"`)).join(', ')}${r.bad.length > 6 ? ' …' : ''}: ${r.bad.length === 1 ? 'not a character' : 'not characters'} of ${TEXT_ENCODINGS[textEnc].label}` };
+      if (!r.texts.some(t => t.length)) return null;
+      const why = asmTextProblem(r.texts, textEnd, textEnc);
+      return why ? { problem: why } : { bytes: asmTextBytes(r.texts, textEnd), texts: r.texts, label: 'text', what: 'typed' };
+    }
+    if (kind === 'data' && from === 'typed') {
+      const r = asmValues(valuesText, shape);
+      if ('problem' in r) return r;
+      return r.values.length ? { bytes: new Uint8Array(r.values.length * (shape === 'bytes' ? 1 : 2)), values: r.values, label: shapeInfo.name, what: 'typed' } : null;
+    }
+    if (kind === 'data' && from === 'sequence') {
+      const first = asmNumber(seq.first), step = asmNumber(seq.step), n = /^\d+$/.test(seq.count.trim()) ? Number(seq.count) : NaN;
+      if (first == null || first < 0) return { problem: 'the first value: a number ($0400, 1024)' };
+      if (step == null) return { problem: 'the step: a number (40, $28, -1)' };
+      const r = asmSequence(first, step, n, shape);
+      if ('problem' in r) return r;
+      const hex = /^\s*\$/.test(seq.first), v = (x: number) => (hex ? `$${x.toString(16).padStart(shape === 'bytes' ? 2 : 4, '0')}` : String(x));
+      return { bytes: new Uint8Array(n * (shape === 'bytes' ? 1 : 2)), values: r.values, note: `${v(first)} ${step < 0 ? '-' : '+'} ${Math.abs(step)} * i, i = 0-${n - 1}`, label: shapeInfo.name, what: 'a sequence' };
+    }
     if (from === 'library') {
       if (!libSel) return null;
       return { bytes: libSel.data, picture: kind === 'bitmap', mc: libSel.mc, label: libraryLabel(libSel.name), fileName: libSel.file, what: `${libSel.name} from the library` };
@@ -89,21 +146,23 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
     }
     const n = Math.max(1, Math.min(kind === 'charset' ? 256 : kind === 'sprite' ? 256 : 0x10000, Number(count) || 0));
     if (kind === 'music') return null;
-    const len = kind === 'sprite' ? n * 64 : kind === 'charset' ? n * 8 : kind === 'bitmap' ? 8000 : kind === 'screen' ? 1000 : n;
-    return { bytes: new Uint8Array(len).fill(kind === 'screen' ? 0x20 : 0), label: kind === 'sprite' ? 'sprite' : kind === 'charset' ? 'charset' : kind === 'bitmap' ? 'bitmap' : kind === 'screen' ? 'screen' : 'data', what: 'empty' };
-  }, [from, libSel, picked, kind, count]);
+    const len = kind === 'sprite' ? n * 64 : kind === 'charset' ? n * 8 : kind === 'bitmap' ? 8000 : kind === 'screen' ? 1000 : shape === 'bytes' ? n : Math.min(n * 2, 0x10000);
+    return { bytes: new Uint8Array(len).fill(kind === 'screen' ? 0x20 : 0), label: kind === 'sprite' ? 'sprite' : kind === 'charset' ? 'charset' : kind === 'bitmap' ? 'bitmap' : kind === 'screen' ? 'screen' : shapeInfo.name, what: 'empty' };
+  }, [from, libSel, picked, kind, count, shape, shapeInfo, valuesText, seq, typed, textEnc, textEnd, breaks]);
   const ok = src && !('problem' in src) ? src : null;
   const sid = useMemo(() => { if (kind !== 'music' || !ok) return null; try { return parsePsid(ok.bytes); } catch { return null; } }, [kind, ok]);
 
-  // the label: the source's own name until one is typed, another than the program's
-  const unique = (base: string) => { let n = base, i = 2; while (p.names.has(n)) n = `${base}_${i++}`; return n; };
-  useEffect(() => { if (!named) setName(ok ? unique(ok.label) : ''); }, [ok?.label]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the label: the source's own name until one is typed, another than the program's (low/high tables: the two tables')
+  const lohi = isData && shape === 'lohi';
+  const taken = (n: string) => (lohi ? [`${n}_lo`, `${n}_hi`].find(x => p.names.has(x)) ?? null : p.names.has(n) ? n : null);
+  const unique = (base: string) => { let n = base, i = 2; while (taken(n)) n = `${base}_${i++}`; return n; };
+  useEffect(() => { if (!named) setName(ok ? unique(ok.label) : ''); }, [ok?.label, lohi]); // eslint-disable-line react-hooks/exhaustive-deps
   const drawMc = mc ?? ok?.mc ?? false;
   const label = name.trim();
-  const labelProblem = !label ? 'a block needs a name' : asmLabel(label) !== label ? 'letters, digits and _ only, not a digit first or a mnemonic' : p.names.has(label) ? 'the program has that name already' : null;
+  const labelProblem = !label ? 'a block needs a name' : asmLabel(label) !== label ? 'letters, digits and _ only, not a digit first or a mnemonic' : taken(label) ? (lohi ? `the program has the name ${taken(label)} already` : 'the program has that name already') : null;
   const at = where === 'address' ? parseAddr(addr) : null;
   const addrProblem = where === 'address' && kind !== 'music' ? (at == null ? 'an address, $0000-$ffff' : ok && at + ok.bytes.length > 0x10000 ? `${fmtBytes(ok.bytes.length)} from $${h4(at)} go past $ffff` : null) : null;
-  const fileOnly = from !== 'empty';
+  const fileOnly = from === 'library' || from === 'file';
   const asFile = as === 'file' && fileOnly;
 
   /** the file of the project the block imports: one there already, or a new one (a copy) beside the source */
@@ -124,21 +183,26 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
     return {
       kind, lang: p.lang, name: label, bytes: ok.bytes, picture: !!ok.picture, mc: info.mc ? drawMc : null, at: kind === 'music' ? null : at,
       file: filePlan ? { path: relPath(dirOf(p.source), filePlan.path), offset: filePlan.offset } : null,
+      ...(kind === 'data' ? { as: shape, values: ok.values ?? null, note: ok.note ?? null } : {}),
+      ...(kind === 'text' ? { enc: textEnc, end: textEnd, texts: ok.texts ?? null, encBefore: p.encBefore ?? null } : {}),
     };
-  }, [ok, label, kind, p.lang, info.mc, drawMc, at, filePlan, p.source]);
+  }, [ok, label, kind, p.lang, info.mc, drawMc, at, filePlan, p.source, shape, textEnc, textEnd, p.encBefore]);
   const text = useMemo(() => { if (!req) return null; try { return asmBlockText(req); } catch (e) { return { problem: errorText(e) }; } }, [req]);
   const lines = text && 'text' in text ? text.text.split('\n').length - 1 : 0;
-  const problem = (src && 'problem' in src ? src.problem : null) ?? (text && 'problem' in text ? text.problem : null) ?? labelProblem ?? addrProblem;
+  // (nothing chosen or typed yet: nothing is wrong, there is only nothing to insert)
+  const problem = !src ? null : ('problem' in src ? src.problem : null) ?? (text && 'problem' in text ? text.problem : null) ?? labelProblem ?? addrProblem;
   const ready = !!text && 'text' in text && !problem;
 
   const pick = async () => {
     setPickError(null);
+    if (kind === 'text') return;
     try { const r = await kr?.assemblerPickData({ dir: p.dir, kind }); if (r) { setPicked(r); setFrom('file'); } }
     catch (e) { setPickError(errorText(e)); }
   };
   const insert = () => {
     if (!ready || !text || !('text' in text)) return;
-    p.onInsert({ text: text.text, labelLine: text.labelLine, file: filePlan?.bytes ? { path: filePlan.path, bytes: filePlan.bytes } : null, what: `${info.label.toLowerCase()} ${label}` });
+    if (isText) Object.assign(lastText, { enc, mixed, end: textEnd, breaks });
+    p.onInsert({ text: text.text, labelLine: text.labelLine, file: filePlan?.bytes ? { path: filePlan.path, bytes: filePlan.bytes } : null, what: `${isData && shape === 'words' ? 'words' : lohi ? 'low/high byte tables' : info.label.toLowerCase()} ${label}` });
   };
 
   return (
@@ -150,12 +214,46 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
               <Icon name={KIND_ICON[k]} size={13} />{ASM_BLOCK_INFO[k].label}</button>
           ))}
         </div>
-        <div className="ab-row" role="radiogroup" aria-label="Its bytes">
+        {isData && <div className="ab-row" role="radiogroup" aria-label="Its values as">
+          <span className="ab-head">As</span>
+          {SHAPES.map(s => <label key={s.id} className="check" title={s.title}><input type="radio" name="ab-shape" checked={shape === s.id} onChange={() => setShape(s.id)} /><span>{s.label}</span></label>)}
+        </div>}
+        {!isText && <div className="ab-row" role="radiogroup" aria-label="Its bytes">
           <span className="ab-head">Its bytes</span>
           {info.library && <label className="check"><input type="radio" name="ab-from" checked={from === 'library'} onChange={() => setFrom('library')} /><span>From the library</span></label>}
-          <label className="check"><input type="radio" name="ab-from" checked={from === 'file'} onChange={() => { setFrom('file'); if (!picked) void pick(); }} /><span>From a file…</span></label>
-          {kind !== 'music' && <label className="check"><input type="radio" name="ab-from" checked={from === 'empty'} onChange={() => setFrom('empty')} /><span>Empty .byte lines to fill in</span></label>}
-        </div>
+          {!lohi && <label className="check"><input type="radio" name="ab-from" checked={from === 'file'} onChange={() => { setFrom('file'); if (!picked) void pick(); }} /><span>From a file…</span></label>}
+          {kind !== 'music' && <label className="check"><input type="radio" name="ab-from" checked={from === 'empty'} onChange={() => setFrom('empty')} /><span>{isData ? shapeInfo.empty : 'Empty .byte lines to fill in'}</span></label>}
+          {isData && <label className="check" title="Numbers, labels or expressions, written as they are typed"><input type="radio" name="ab-from" checked={from === 'typed'} onChange={() => setFrom('typed')} /><span>Values typed here</span></label>}
+          {isData && <label className="check" title="Values counted up from the first: the addresses of a screen's rows are $0400, 40, 25"><input type="radio" name="ab-from" checked={from === 'sequence'} onChange={() => setFrom('sequence')} /><span>A sequence</span></label>}
+        </div>}
+        {isData && from === 'typed' && <label className="field ab-typed"><span>Values <span className="muted">· numbers ($1000, %1010, 4096), labels or expressions, with commas or spaces between them</span></span>
+          <textarea aria-label="Values" className="mono" rows={3} value={valuesText} spellCheck={false} autoFocus placeholder={shape === 'bytes' ? '1, 2, $ff, %1010, <start' : '$0400, irq1, irq2 + 1'}
+            onChange={e => setValuesText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) insert(); }} /></label>}
+        {isData && from === 'sequence' && <div className="ab-row">
+          <label className="gfxv-field small">First<input className="mono ab-num" aria-label="First value" value={seq.first} spellCheck={false} autoFocus onChange={e => setSeq(s => ({ ...s, first: e.target.value }))} /></label>
+          <label className="gfxv-field small">Step<input className="mono ab-num" aria-label="Step" value={seq.step} spellCheck={false} onChange={e => setSeq(s => ({ ...s, step: e.target.value }))} /></label>
+          <label className="gfxv-field small">Count<input className="mono ab-num" aria-label="Count" value={seq.count} spellCheck={false} onChange={e => setSeq(s => ({ ...s, count: e.target.value.replace(/[^\d]/g, '') }))} /></label>
+        </div>}
+        {isText && <>
+          <label className="field ab-typed"><span>Text <span className="muted">· as it is shown on the C64{breaks === 'texts' || enc === 'screen' ? '; each line is a text of its own' : ''}</span></span>
+            <textarea aria-label="Text" className="mono" rows={3} value={typed} spellCheck={false} autoFocus placeholder="HELLO WORLD"
+              onChange={e => setTyped(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) insert(); }} /></label>
+          <div className="ab-row" role="radiogroup" aria-label="Characters">
+            <span className="ab-head">Characters</span>
+            <label className="check" title="The bytes the screen's memory has: written straight to the screen ($0400)"><input type="radio" name="ab-enc" checked={enc === 'screen'} onChange={() => setEnc('screen')} /><span>Screen codes</span></label>
+            <label className="check" title="The bytes the KERNAL prints: sent to CHROUT ($ffd2)"><input type="radio" name="ab-enc" checked={enc === 'petscii'} onChange={() => setEnc('petscii')} /><span>PETSCII</span></label>
+            <label className="check" title="The C64's second character set: lower case letters and capitals. Not ticked: its first, which has capitals only, so a letter typed in either case is that one letter"><input type="checkbox" checked={mixed} onChange={e => setMixed(e.target.checked)} /><span>Lower and upper case</span></label>
+          </div>
+          <div className="ab-row" role="radiogroup" aria-label="Ends with">
+            <span className="ab-head">Ends with</span>
+            {ENDS.map(x => <label key={x.id} className="check" title={x.title}><input type="radio" name="ab-end" checked={textEnd === x.id} onChange={() => setTextEnd(x.id)} /><span>{x.label}</span></label>)}
+          </div>
+          <div className="ab-row" role="radiogroup" aria-label="A new line">
+            <span className="ab-head">A new line</span>
+            <label className="check" title="Each line typed is a text of its own, with its own end"><input type="radio" name="ab-nl" checked={breaks === 'texts' || enc === 'screen'} onChange={() => setBreaks('texts')} /><span>Starts a text of its own</span></label>
+            <label className={cx('check', enc === 'screen' && 'muted')} title={enc === 'screen' ? 'Screen codes have no RETURN: PETSCII has' : 'One text: a RETURN ($0d) where a new line starts'}><input type="radio" name="ab-nl" disabled={enc === 'screen'} checked={breaks === 'return' && enc !== 'screen'} onChange={() => setBreaks('return')} /><span>Is a RETURN ($0d) in the text</span></label>
+          </div>
+        </>}
         {from === 'library' && <div className="ab-lib" role="listbox" aria-label="The library's">
           {!ofKind.length ? <p className="muted small ab-none">{listing ? `The library has no ${LIB_WORD[kind]} yet: add some from a project's blocks (Add to library), or put files in its folder.` : 'Reading the library…'}</p>
             : ofKind.map(i => (
@@ -172,25 +270,25 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
           {pickError && <span className="small err-text">{pickError}</span>}
         </div>}
         {from === 'empty' && (kind === 'sprite' || kind === 'charset' || kind === 'data') && <div className="ab-row">
-          <label className="gfxv-field small">{kind === 'sprite' ? 'Sprites' : kind === 'charset' ? 'Chars' : 'Bytes'}
+          <label className="gfxv-field small">{kind === 'sprite' ? 'Sprites' : kind === 'charset' ? 'Chars' : shapeInfo.word}
             <input className="mono ab-num" aria-label="How many" value={count} spellCheck={false} onChange={e => setCount(e.target.value.replace(/[^\d]/g, ''))} /></label>
         </div>}
         {ok && kind !== 'music' && <div className="ab-what">
           {(kind === 'sprite' || kind === 'charset' || (kind === 'bitmap' && ok.picture)) && ok.bytes.some(v => v) && <LibraryThumb item={{ kind: kind === 'sprite' ? 'sprites' : kind === 'charset' ? 'chars' : 'bitmaps', data: ok.bytes }} mc={drawMc} colors={libSel?.colors ?? LIB_COLORS}
             per={kind === 'charset' ? 32 : kind === 'bitmap' ? 1 : 8} count={kind === 'charset' ? 128 : 16} scale={kind === 'bitmap' ? 1 : 2} max={kind === 'bitmap' ? 240 : 300} />}
-          <span className="muted small">{blockWhat(kind, ok.bytes.length, !!ok.picture)}</span>
+          <span className="muted small">{isText && ok.texts ? textWhat(ok.texts, ok.bytes.length) : isData && shape !== 'bytes' ? dataWhat(shape, ok.values?.length ?? Math.ceil(ok.bytes.length / 2), ok.bytes.length) : blockWhat(kind, ok.bytes.length, !!ok.picture)}</span>
         </div>}
         {sid && <p className="small ab-sid mono">{sid.name || '(no name)'}{sid.author && sid.author !== '<?>' ? ` · ${sid.author}` : ''} · ${h4(sid.location)}-${h4(sid.location + sid.size - 1)} · init ${h4(sid.init)}{sid.play ? ` · play $${h4(sid.play)}` : ' · no play (it plays from its interrupt)'}</p>}
         <div className="ab-grid">
           <label className="field"><span>Name (its label)</span><input aria-label="Name" className={cx('mono', labelProblem && label && 'bad')} value={name} spellCheck={false} onChange={e => { setName(e.target.value); setNamed(true); }} onKeyDown={e => { if (e.key === 'Enter') insert(); }} /></label>
           {info.mc && <label className="check ab-mc"><input type="checkbox" checked={drawMc} onChange={e => setMc(e.target.checked)} /><span>Multicolour</span></label>}
         </div>
-        <div className="ab-row" role="radiogroup" aria-label="Written as">
+        {!isText && <div className="ab-row" role="radiogroup" aria-label="Written as">
           <span className="ab-head">Written as</span>
-          <label className="check"><input type="radio" name="ab-as" checked={!asFile} onChange={() => setAs('bytes')} /><span>.byte lines in the source</span></label>
-          <label className={cx('check', !fileOnly && 'muted')} title={fileOnly ? '' : 'Empty bytes are written in the source, to fill in'}><input type="radio" name="ab-as" disabled={!fileOnly} checked={asFile} onChange={() => setAs('file')} />
+          <label className="check"><input type="radio" name="ab-as" checked={!asFile} onChange={() => setAs('bytes')} /><span>{isData && shape === 'words' ? '.word' : '.byte'} lines in the source</span></label>
+          <label className={cx('check', !fileOnly && 'muted')} title={fileOnly ? '' : lohi ? 'Low and high byte tables are written in the source' : 'Empty bytes and typed values are written in the source'}><input type="radio" name="ab-as" disabled={!fileOnly} checked={asFile} onChange={() => setAs('file')} />
             <span>A file of the project, {p.lang === '64tass' ? '.binary' : kind === 'music' ? 'LoadSid' : '.import binary'}</span></label>
-        </div>
+        </div>}
         {kind === 'music'
           ? <p className="muted small">Music goes where it is played from{sid ? `: $${h4(sid.location)}` : ''}, a <span className="mono">* =</span> there; the code after it goes on after the music.</p>
           : <div className="ab-row" role="radiogroup" aria-label="Where">
@@ -207,7 +305,7 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
         {problem && <p className="small warn-text" role="alert">{problem}</p>}
       </div>
       <div className="modal-foot">
-        <span className="muted small grow">Graphics and Memory show its bytes as {LIB_WORD[kind]}; the rest of the program is code.</span>
+        <span className="muted small grow">Graphics and Memory show its bytes as {isData && shape === 'words' ? 'words' : lohi ? 'a table' : LIB_WORD[kind]}; the rest of the program is code.</span>
         <button className="btn" onClick={p.onClose}>Cancel</button>
         <button className="btn primary" disabled={!ready} onClick={insert}>Insert</button>
       </div>
@@ -221,9 +319,21 @@ const KIND_TITLE: Record<AsmBlockKind, string> = {
   bitmap: 'A bitmap of 8000 bytes, aligned to 8 KB; a picture\'s screen and colours with it',
   screen: 'A screen: 1000 bytes, 40 a row, aligned to 1 KB',
   music: 'SID music, at the address it is played from, with its init and play',
-  data: 'Data: any bytes',
+  data: 'Data: bytes, words or tables of low and high bytes; empty, from a file, typed here or a sequence',
+  text: 'Text typed here, in screen codes or PETSCII; each text can end with a 0, start with its length, or have bit 7 set in its last character',
 };
-const LIB_WORD: Record<AsmBlockKind, string> = { sprite: 'sprites', charset: 'charsets', bitmap: 'bitmaps', screen: 'a screen', music: 'music', data: 'data' };
+const LIB_WORD: Record<AsmBlockKind, string> = { sprite: 'sprites', charset: 'charsets', bitmap: 'bitmaps', screen: 'a screen', music: 'music', data: 'data', text: 'text' };
+
+const count = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
+/** what a text block is: its texts, their characters, and the bytes with their ends */
+function textWhat(texts: readonly Uint8Array[], bytes: number): string {
+  const chars = texts.reduce((n, t) => n + t.length, 0);
+  return `${texts.length > 1 ? `${texts.length} texts, ` : ''}${count(chars, 'character')}${bytes !== chars || texts.length > 1 ? `, ${count(bytes, 'byte')}` : ''}`;
+}
+/** what a data block of words or of low/high tables is */
+function dataWhat(as: AsmDataAs, values: number, bytes: number): string {
+  return as === 'lohi' ? `${count(values, 'value')}: two tables of ${count(values, 'byte')}` : `${count(values, 'word')}, ${count(bytes, 'byte')}`;
+}
 
 function blockWhat(kind: AsmBlockKind, n: number, picture: boolean): string {
   switch (kind) {

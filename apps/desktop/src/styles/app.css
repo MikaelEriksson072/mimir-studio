@@ -2582,6 +2582,8 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .asm-block input.bad { border-color: var(--err, #e5534b); }
 .asm-block .ab-preview pre { margin: 4px 0 0; padding: 8px 10px; background: var(--editor); border: 1px solid var(--line); border-radius: 6px; max-height: 220px; overflow: auto; white-space: pre; }
 .asm-block .ab-sid { margin: 0; }
+.asm-block .ab-typed { margin: 0; }
+.asm-block .ab-typed textarea { width: 100%; box-sizing: border-box; min-height: 58px; font-size: 13px; line-height: 1.45; }
 /* Memory and Graphics while the Assembler debugs: the machine's memory, said over it */
 .gfxv-live { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; padding: 4px 10px; border-radius: 6px; color: var(--fg); background: color-mix(in srgb, var(--live) 13%, transparent); border: 1px solid color-mix(in srgb, var(--live) 45%, transparent); }
 .gfxv-live .where-tag { align-self: flex-start; margin-top: 1px; }

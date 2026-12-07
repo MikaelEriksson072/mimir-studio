@@ -1348,8 +1348,8 @@ The Assembler: in an Assembler project its files (assembler.files, read, lines),
 | <a id="api-t-assembler-refs"></a>`refs(name)` | where a name is, in every source |  |
 | <a id="api-t-assembler-renameName"></a>`renameName(name, to)` | a name renamed in every source; gives how many places |  |
 | <a id="api-t-assembler-marks"></a>`marks` | the blocks marked in the sources (@block … @end): { file, line, end, kind } | [a list](#api-t-list) |
-| <a id="api-t-assembler-blockKinds"></a>`blockKinds` | the kinds of block: sprite, charset, bitmap, screen, music, data | [a list](#api-t-list) of [texts](#api-t-text) |
-| <a id="api-t-assembler-blockText"></a>`blockText(kind, bytes, { name, at, mc, lang })` | the lines of a block with these bytes, as Insert block writes them | [text](#api-t-text) |
+| <a id="api-t-assembler-blockKinds"></a>`blockKinds` | the kinds of block: sprite, charset, bitmap, screen, music, data, text | [a list](#api-t-list) of [texts](#api-t-text) |
+| <a id="api-t-assembler-blockText"></a>`blockText(kind, bytes, { name, at, mc, lang, as, enc, end })` | the lines of a block with these bytes, as Insert block writes them (data as: bytes, words or lohi; text enc: petscii, screen, petscii-mixed or screen-mixed, and end: none, zero, length or bit7) | [text](#api-t-text) |
 | <a id="api-t-assembler-template"></a>`template(lang, name)` | the program a new Assembler project starts with | [text](#api-t-text) |
 | <a id="api-t-assembler-oneSource"></a>`oneSource()` | the program as one source, its imports put in: { text, inlined, problems } |  |
 | <a id="api-t-assembler-build"></a>`build()` | build the main file when the run has ended well |  |

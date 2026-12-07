@@ -1427,6 +1427,144 @@ test('Insert block in the Assembler: sprites from the library as .byte lines, mu
   await closeProject(page, 'blocks');
 });
 
+test('Insert block in the Assembler: data as words and as low/high byte tables (typed values, a sequence), text typed with its end (a 0, its length first, bit 7 of its last character); the project\'s views show what each is', async ({ workDir: work, app, page }) => {
+  const dir = join(work, 'texts');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'main.asm'), 'BasicUpstart2(start)\nstart:\n  rts\n\n');
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  const code = page.locator('.scr-editor .view-lines');
+  const dialog = page.getByRole('dialog', { name: 'Insert block' });
+  const lines = dialog.getByLabel('The lines');
+  const disk = () => readFileSync(join(dir, 'main.asm'), 'utf8');
+  const open = async (kind: string) => {
+    await page.keyboard.press('Control+End');
+    await page.getByRole('button', { name: 'Insert block' }).click();
+    await dialog.getByRole('radio', { name: kind, exact: true }).click();
+  };
+  const insert = async () => {
+    await dialog.getByRole('button', { name: 'Insert' }).click();
+    await expect(dialog).toHaveCount(0);
+  };
+  await code.click();
+
+  // words of values typed: numbers and the program's labels, as they are typed
+  await open('Data');
+  await dialog.getByRole('radio', { name: 'Words', exact: true }).check();
+  await expect(dialog.getByRole('radio', { name: 'Empty .word lines to fill in' })).toBeChecked();
+  await expect(lines).toContainText('.word $0000, $0000, $0000, $0000, $0000, $0000, $0000, $0000');
+  await dialog.getByRole('radio', { name: 'Values typed here' }).check();
+  await expect(dialog.getByRole('button', { name: 'Insert' })).toBeDisabled();
+  await dialog.getByRole('textbox', { name: 'Values', exact: true }).fill('start, $1234 70000');
+  await expect(dialog.getByRole('alert')).toContainText('"$1234 70000" is not a value');
+  await dialog.getByRole('textbox', { name: 'Values', exact: true }).fill('start, $1234\n4096');
+  await expect(dialog.getByLabel('Name')).toHaveValue('words');
+  await expect(dialog).toContainText('3 words, 6 bytes');
+  await expect(lines).toContainText('.word start, $1234, 4096');
+  await insert();
+  await expect.poll(disk, { timeout: 5000 }).toContain('// @block words\nwords:\n        .word start, $1234, 4096\n// @end\n');
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+
+  // two tables of a sequence: the addresses of the screen's rows, their low bytes and their high bytes
+  await open('Data');
+  await dialog.getByRole('radio', { name: 'Low/high byte tables' }).check();
+  await expect(dialog.getByRole('radio', { name: 'From a file…' })).toHaveCount(0);
+  await expect(dialog.getByLabel('Name')).toHaveValue('table');
+  await dialog.getByRole('radio', { name: 'A sequence' }).check();
+  await expect(dialog).toContainText('25 values: two tables of 25 bytes');
+  await dialog.getByLabel('Count').fill('70');
+  await dialog.getByLabel('Step').fill('1000');
+  await expect(dialog.getByRole('alert')).toContainText('value 65 of the sequence is $101e8: more than a word holds');
+  await dialog.getByLabel('Step').fill('40');
+  await dialog.getByLabel('Count').fill('25');
+  await dialog.getByLabel('Name').fill('rows');
+  await expect(lines).toContainText('rows_lo:');
+  await shot(page, '56-insert-lohi');
+  await insert();
+  await expect.poll(disk, { timeout: 5000 }).toContain('// @block table\nrows_lo:\n        // $0400 + 40 * i, i = 0-24\n        .byte <$0400, <$0428, <$0450, <$0478, <$04a0, <$04c8, <$04f0, <$0518\n');
+  expect(disk()).toContain('rows_hi:\n        .byte >$0400, >$0428, >$0450, >$0478, >$04a0, >$04c8, >$04f0, >$0518\n');
+  expect(disk()).toContain('        .byte >$07c0\n// @end\n');
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  // (a name the tables would take twice is said)
+  await open('Data');
+  await dialog.getByRole('radio', { name: 'Low/high byte tables' }).check();
+  await dialog.getByLabel('Name').fill('rows');
+  await expect(dialog.getByRole('alert')).toContainText('the program has the name rows_lo already');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+
+  // text typed, a 0 after it: screen codes of the upper case set, in the assembler's encoding for them, and the one
+  // the source had after the block
+  await code.click();
+  await open('Text');
+  await expect(dialog.getByRole('textbox', { name: 'Text', exact: true })).toBeFocused();
+  await expect(dialog.getByRole('button', { name: 'Insert' })).toBeDisabled();
+  await expect(dialog.getByRole('radio', { name: 'Screen codes' })).toBeChecked();
+  await expect(dialog.getByRole('radio', { name: 'A 0', exact: true })).toBeChecked();
+  await dialog.getByRole('textbox', { name: 'Text', exact: true }).fill('Hello World');
+  await expect(dialog.getByLabel('Name')).toHaveValue('text');
+  await expect(dialog).toContainText('11 characters, 12 bytes');
+  await expect(lines).toContainText('.text "HELLO WORLD"');
+  await shot(page, '57-insert-text');
+  // (@ is 0 in screen codes: a text a 0 ends cannot have it; a character the C64 has none for)
+  await dialog.getByRole('textbox', { name: 'Text', exact: true }).fill('me@home');
+  await expect(dialog.getByRole('alert')).toContainText('@ is 0 in screen codes');
+  await dialog.getByRole('textbox', { name: 'Text', exact: true }).fill('a_b');
+  await expect(dialog.getByRole('alert')).toContainText('"_": not a character of screen codes');
+  await dialog.getByRole('textbox', { name: 'Text', exact: true }).fill('Hello World');
+  await dialog.getByLabel('Name').fill('hello');
+  await insert();
+  await expect.poll(disk, { timeout: 5000 }).toMatch(/\/\/ @block text screen\nhello:\n {8}\.encoding "screencode_upper"\n {8}\.text "HELLO WORLD"\n {8}\.byte 0 +\/\/ the end of the text\n {8}\.encoding "screencode_mixed" +\/\/ as before the block\n\/\/ @end\n/);
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+
+  // its length first, then bit 7 of the last character, in PETSCII; each line a text of its own
+  await open('Text');
+  await dialog.getByRole('textbox', { name: 'Text', exact: true }).fill('READY\nGO');
+  await dialog.getByRole('radio', { name: 'PETSCII' }).check();
+  await dialog.getByRole('radio', { name: 'Its length first' }).check();
+  await expect(dialog).toContainText('2 texts, 7 characters, 9 bytes');
+  await expect(lines).toContainText('.byte 5');
+  await expect(lines).toContainText('.byte 2');
+  await dialog.getByRole('radio', { name: 'Bit 7 of its last character' }).check();
+  await expect(dialog).toContainText('2 texts, 7 characters, 7 bytes');
+  await expect(lines).toContainText('.text "READ"');
+  await expect(lines).toContainText('.byte $d9');
+  // (one text with a RETURN where the new line is)
+  await dialog.getByRole('radio', { name: 'Is a RETURN ($0d) in the text' }).check();
+  await expect(dialog).toContainText('8 characters');
+  await expect(lines).toContainText('.byte $0d');
+  await dialog.getByRole('radio', { name: 'Starts a text of its own' }).check();
+  await dialog.getByLabel('Name').fill('msgs');
+  await insert();
+  await expect.poll(disk, { timeout: 5000 }).toMatch(/\/\/ @block text petscii\nmsgs:\n {8}\.encoding "petscii_upper"\n {8}\.text "READ"\n {8}\.byte \$d9 +\/\/ "Y" with bit 7 set: the last character\n {8}\.text "G"\n {8}\.byte \$cf +\/\/ "O" with bit 7 set: the last character\n {8}\.encoding "screencode_mixed" +\/\/ as before the block\n\/\/ @end\n/);
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  // the dialog starts the next text as the last one was written
+  await open('Text');
+  await expect(dialog.getByRole('radio', { name: 'PETSCII' })).toBeChecked();
+  await expect(dialog.getByRole('radio', { name: 'Bit 7 of its last character' })).toBeChecked();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+
+  // the editor shows each block's lines with a bar in its kind's colour
+  await expect(page.locator('.scr-editor .asm-blk.g-text').first()).toBeVisible();
+
+  // the project's views: the tables' bytes are a table (the memory map lists the blocks of 48 bytes and more), the
+  // text the caret is at is text, the rest code
+  const tabs = page.locator('.main-tabs');
+  await tabs.getByRole('tab', { name: 'Memory' }).click();
+  const side = page.locator('.sidebar');
+  await side.getByRole('button', { name: 'Memory map' }).click();
+  const row = (addr: string) => side.locator('.seg-row', { hasText: addr });
+  await expect(row('$0815')).toContainText('rows_lo', { timeout: 15_000 });
+  await expect(row('$0815').locator('i')).toHaveAttribute('style', /--g-table/);
+  await expect(row('$080e').locator('i')).toHaveAttribute('style', /--g-code/);
+  await expect(page.getByRole('contentinfo').getByRole('button', { name: /msgs.* · Text$/ })).toBeVisible();
+  await shot(page, '58-typed-blocks-memory');
+  await closeProject(page, 'texts');
+});
+
 test.describe('from the re-assembler', () => {
   test.use({ start: 'without' });
   test('Continue in the Assembler: the re-assembled program as an Assembler project, its blocks marked, opened in the window', async ({ workDir: work, app, page }) => {

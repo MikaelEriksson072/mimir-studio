@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { asmApplyLineEdits, asmBlockBytes, asmBlockMarks, asmBlockText, asmLabel, asmMarkAt, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, libraryLabel, type AsmBlockKind } from '../src/asm-blocks';
+import { asmApplyLineEdits, asmBlockBytes, asmBlockMarks, asmBlockText, asmEncodingAt, asmLabel, asmMarkAt, asmMarkMcEdit, asmNumber, asmSequence, asmTextBytes, asmTextProblem, asmTypeEdits, asmTypeTarget, asmTypedTexts, asmValues, libraryLabel, type AsmBlockKind } from '../src/asm-blocks';
+import { textBytes } from '../src/c64/text';
 import { asmProgram, checkAsm } from '../src/asm-project';
 import { makePsid } from '../src/c64/psid';
 import { pictureData, picture, writePicture } from '../src/c64/pictures';
@@ -136,7 +137,157 @@ describe('a new block, written for its assembler', () => {
         else { expect(c.names.get('tune_init')).toBe(0x1000); expect(c.names.get('tune_play')).toBe(0x1003); }
       }
     });
+
+    it(`writes data as words, and as a table of the low bytes and one of the high bytes (${lang})`, () => {
+      const cm = lang === '64tass' ? ';' : '//';
+      // words of bytes, the low byte first; a byte left over is a .byte
+      const w = asmBlockText({ kind: 'data', as: 'words', lang, name: 'ptrs', bytes: Uint8Array.of(0x00, 0x04, 0x28, 0x04, 0x50, 0x04, 0x99), at: null });
+      expect(w.text.split('\n').slice(0, 3)).toEqual([`${cm} @block words`, lang === '64tass' ? 'ptrs' : 'ptrs:', '        .word $0400, $0428, $0450']);
+      expect(w.text).toMatch(/\.byte \$99\s+(\/\/|;) a byte left over/);
+      // values as the source writes them: numbers, labels, expressions
+      const v = asmBlockText({ kind: 'data', as: 'words', lang, name: 'jumps', bytes: new Uint8Array(6), values: ['start', 'start+1', '$1234'], at: 0x3000 });
+      expect(v.text).toContain('        .word start, start+1, $1234\n');
+      const b = asmBlockText({ kind: 'data', lang, name: 'vals', bytes: new Uint8Array(3), values: ['1', '%10', '<start'], at: null });
+      expect(b.text).toContain('        .byte 1, %10, <start\n');
+      // two tables: the low bytes at <name>_lo, the high bytes at <name>_hi (an expression in brackets)
+      const seq = asmSequence(0x0400, 40, 25, 'lohi');
+      if ('problem' in seq) throw new Error(seq.problem);
+      const t = asmBlockText({ kind: 'data', as: 'lohi', lang, name: 'rows', bytes: new Uint8Array(50), values: seq.values, note: '$0400 + 40 * i', at: null });
+      const tl = t.text.split('\n');
+      expect(tl.slice(0, 4)).toEqual([`${cm} @block table`, lang === '64tass' ? 'rows_lo' : 'rows_lo:', `        ${cm} $0400 + 40 * i`, '        .byte <$0400, <$0428, <$0450, <$0478, <$04a0, <$04c8, <$04f0, <$0518']);
+      expect(tl[t.labelLine]).toMatch(/^rows_lo/);
+      expect(tl).toContain(lang === '64tass' ? 'rows_hi' : 'rows_hi:');
+      const e = asmBlockText({ kind: 'data', as: 'lohi', lang, name: 'tab', bytes: new Uint8Array(4), values: ['start', 'start + 2'], at: null });
+      expect(e.text).toContain('.byte <start, <(start + 2)\n');
+      expect(e.text).toContain('.byte >start, >(start + 2)\n');
+      // (bytes two and two are words; an empty one to fill in)
+      const z = asmBlockText({ kind: 'data', as: 'lohi', lang, name: 'empty', bytes: new Uint8Array(4), at: null });
+      expect(z.text).toContain('.byte <$0000, <$0000\n');
+      expect(() => asmBlockText({ kind: 'data', as: 'lohi', lang, name: 'f', bytes: new Uint8Array(4), at: null, file: { path: 'data/f.bin' } })).toThrow(/written in the source/);
+
+      const { c, p } = check(lang, w.text + v.text + b.text + t.text + e.text + z.text);
+      const start = c.names.get('start')!, ptrs = c.names.get('ptrs')!, lo = c.names.get('rows_lo')!, hi = c.names.get('rows_hi')!, tab = c.names.get('tab_lo')!;
+      expect(at(c, ptrs, 7)).toEqual([0x00, 0x04, 0x28, 0x04, 0x50, 0x04, 0x99]);
+      expect(at(c, 0x3000, 6)).toEqual([start & 0xff, start >> 8, (start + 1) & 0xff, (start + 1) >> 8, 0x34, 0x12]);
+      expect(at(c, c.names.get('vals')!, 3)).toEqual([1, 2, start & 0xff]);
+      expect(hi).toBe(lo + 25);
+      expect(at(c, lo, 25)).toEqual(Array.from({ length: 25 }, (_, i) => (0x0400 + 40 * i) & 0xff));
+      expect(at(c, hi, 25)).toEqual(Array.from({ length: 25 }, (_, i) => (0x0400 + 40 * i) >> 8));
+      expect(at(c, tab, 4)).toEqual([start & 0xff, (start + 2) & 0xff, start >> 8, (start + 2) >> 8]);
+      const kinds = p.overrides.filter(o => o.type !== 'code' && o.type !== 'basic').map(o => [o.type, o.start, o.end - o.start]);
+      expect(kinds).toContainEqual(['words', ptrs, 7]);
+      expect(kinds).toContainEqual(['words', 0x3000, 6]);
+      expect(kinds).toContainEqual(['table', lo, 50]);
+    });
+
+    it(`writes text in its encoding, each text with its end: a 0, its length first, bit 7 of its last character (${lang})`, () => {
+      const cm = lang === '64tass' ? ';' : '//', dir = lang === '64tass' ? '.enc' : '.encoding';
+      const typed = (text: string, enc: Parameters<typeof asmTypedTexts>[1], lines?: 'texts' | 'return') => { const r = asmTypedTexts(text, enc, lines); expect(r.bad).toEqual([]); return r.texts; };
+      const block = (name: string, text: string, enc: Parameters<typeof asmTypedTexts>[1], end: Parameters<typeof asmTextBytes>[1], more: { lines?: 'texts' | 'return'; encBefore?: string } = {}) => {
+        const texts = typed(text, enc, more.lines);
+        expect(asmTextProblem(texts, end, enc)).toBeNull();
+        const bytes = asmTextBytes(texts, end);
+        return { bytes, t: asmBlockText({ kind: 'text', lang, name, bytes, texts, enc, end, at: null, ...(more.encBefore ? { encBefore: more.encBefore } : {}) }) };
+      };
+      // screen codes, a 0 after it: the letters are 1-26 whatever case they are typed in
+      const zero = block('hello', 'Hello World', 'screen', 'zero');
+      expect([...zero.bytes]).toEqual([8, 5, 12, 12, 15, 32, 23, 15, 18, 12, 4, 0]);
+      const zl = zero.t.text.split('\n');
+      expect(zl[0]).toBe(`${cm} @block text screen`);
+      expect(zl[zero.t.labelLine]).toBe(lang === '64tass' ? 'hello' : 'hello:');
+      expect(zl[2]).toBe(`        ${dir} "${lang === '64tass' ? 'screen' : 'screencode_upper'}"`);
+      expect(zl[3]).toBe(`        .text "${lang === '64tass' ? 'hello world' : 'HELLO WORLD'}"`);
+      expect(zl[4]).toMatch(/^ {8}\.byte 0\s+(\/\/|;) the end of the text$/);
+      // (the encoding the source had comes back after the block)
+      expect(zl[5]).toMatch(new RegExp(`^ {8}\\${dir} "${lang === '64tass' ? 'none' : 'screencode_mixed'}"\\s+(//|;) as before the block$`));
+      expect(zl[6]).toBe(`${cm} @end`);
+      // the length first; PETSCII is 64tass's own encoding, and Kick Assembler's when the source said so above
+      const len = block('counted', 'READY.', 'petscii', 'length', { encBefore: lang === '64tass' ? 'none' : 'petscii_upper' });
+      expect([...len.bytes]).toEqual([6, 0x52, 0x45, 0x41, 0x44, 0x59, 0x2e]);
+      expect(len.t.text).not.toContain(dir);
+      expect(len.t.text).toMatch(/\.byte 6\s+(\/\/|;) its length: 6 characters/);
+      // bit 7 of the last character, each line a text of its own
+      const bit = block('words', 'ONE\nTWO\n\n', 'screen', 'bit7');
+      expect([...bit.bytes]).toEqual([15, 14, 5 | 0x80, 20, 23, 15 | 0x80]);
+      expect(bit.t.text).toMatch(/\.text "(ON|on)"\n {8}\.byte \$85\s+(\/\/|;) "E" with bit 7 set: the last character/);
+      // mixed case, a quotation mark and £ as bytes where the assembler's strings have no character, RETURN for a new line
+      const mix = block('mixed', 'Say "Hi" £5\nBye', 'petscii-mixed', 'zero', { lines: 'return' });
+      expect([...mix.bytes]).toEqual([0xd3, 0x41, 0x59, 0x20, 0x22, 0xc8, 0x49, 0x22, 0x20, 0x5c, 0x35, 0x0d, 0xc2, 0x59, 0x45, 0]);
+      expect(mix.t.text).toMatch(/\.byte \$22\s+(\/\/|;) a quotation mark/);
+      expect(mix.t.text).toMatch(/\.byte \$0d\s+(\/\/|;) return: the start of the next line/);
+      // a long text: 40 characters a line; no end
+      const long = block('scroll', 'a'.repeat(95), 'screen-mixed', 'none');
+      expect(long.t.text.match(/^ {8}\.text "a+"$/gm)!.map(l => l.length - 16)).toEqual([40, 40, 15]);
+
+      const { c, p } = check(lang, zero.t.text + len.t.text + bit.t.text + mix.t.text + long.t.text);
+      for (const [name, b] of [['hello', zero], ['counted', len], ['words', bit], ['mixed', mix], ['scroll', long]] as const) expect(at(c, c.names.get(name)!, b.bytes.length), name).toEqual([...b.bytes]);
+      const hello = c.names.get('hello')!;
+      expect(p.overrides.find(o => o.start === hello)).toEqual({ start: hello, end: hello + 12, type: 'text', props: { enc: 'screen' } });
+      expect(p.overrides.find(o => o.start === c.names.get('mixed'))).toMatchObject({ type: 'text', props: { enc: 'petscii-mixed' } });
+    });
   }
+});
+
+describe('what is typed for a data block and a text block', () => {
+  it('reads numbers as a source writes them', () => {
+    expect([asmNumber('$0400'), asmNumber('%1010'), asmNumber(' 40 '), asmNumber('-40'), asmNumber('0x10'), asmNumber('start'), asmNumber('')]).toEqual([0x400, 10, 40, -40, null, null, null]);
+  });
+  it('takes values with commas or spaces between them, as they are typed, and says what is none', () => {
+    expect(asmValues('1, 2,3\n$ff %1010\nstart + 1, end\n\n', 'bytes')).toEqual({ values: ['1', '2', '3', '$ff', '%1010', 'start + 1', 'end'] });
+    expect(asmValues('irq1 irq2\n$ffff', 'words')).toEqual({ values: ['irq1', 'irq2', '$ffff'] });
+    expect(asmValues('', 'lohi')).toEqual({ values: [] });
+    expect(asmValues('1, 256', 'bytes')).toEqual({ problem: '256 is more than a byte holds' });
+    expect(asmValues('$10000', 'lohi')).toEqual({ problem: '$10000 is more than a word holds' });
+    expect(asmValues('-1, -128', 'bytes')).toEqual({ values: ['-1', '-128'] });
+    expect(asmValues('-129', 'bytes')).toMatchObject({ problem: expect.stringMatching(/more than a byte/) });
+    expect(asmValues('0x10', 'bytes')).toMatchObject({ problem: expect.stringMatching(/"0x10" is not a value/) });
+    expect(asmValues('"text"', 'bytes')).toMatchObject({ problem: expect.stringMatching(/is not a value/) });
+    // (a comma left out in a line that has commas: not one value)
+    expect(asmValues('start, $1234 70000', 'words')).toMatchObject({ problem: expect.stringMatching(/"\$1234 70000" is not a value/) });
+    expect(asmValues('a + 1, (b - 2) * 3, <c', 'bytes')).toEqual({ values: ['a + 1', '(b - 2) * 3', '<c'] });
+  });
+  it('makes a sequence, and says where it leaves what a byte or a word holds', () => {
+    expect(asmSequence(0, 8, 4, 'bytes')).toEqual({ values: ['$00', '$08', '$10', '$18'] });
+    expect(asmSequence(0x0400, 40, 3, 'words')).toEqual({ values: ['$0400', '$0428', '$0450'] });
+    expect(asmSequence(0x10, -8, 3, 'bytes')).toEqual({ values: ['$10', '$08', '$00'] });
+    expect(asmSequence(0, 8, 40, 'bytes')).toEqual({ problem: 'value 32 of the sequence is $100: more than a byte holds' });
+    expect(asmSequence(8, -8, 3, 'words')).toEqual({ problem: 'value 2 of the sequence is -8: less than 0' });
+    expect(asmSequence(0, 1, 0, 'bytes')).toMatchObject({ problem: expect.stringMatching(/1 to 65536/) });
+  });
+  it('gives the bytes of a typed text in each encoding, and the characters it has none for', () => {
+    expect([...textBytes('Ab@[]1 !', 'petscii').bytes]).toEqual([0x41, 0x42, 0x40, 0x5b, 0x5d, 0x31, 0x20, 0x21]);
+    expect([...textBytes('Ab@[]1 !', 'screen').bytes]).toEqual([1, 2, 0, 0x1b, 0x1d, 0x31, 0x20, 0x21]);
+    expect([...textBytes('Ab', 'petscii-mixed').bytes]).toEqual([0xc1, 0x42]);
+    expect([...textBytes('Ab', 'screen-mixed').bytes]).toEqual([0x41, 2]);
+    expect([...textBytes('£↑←"', 'petscii').bytes]).toEqual([0x5c, 0x5e, 0x5f, 0x22]);
+    expect([...textBytes('£↑←', 'screen').bytes]).toEqual([0x1c, 0x1e, 0x1f]);
+    expect(textBytes('a_é_b{', 'petscii')).toEqual({ bytes: Uint8Array.of(0x41, 0x42), bad: ['_', 'é', '{'] });
+  });
+  it('splits a typed text into texts, or keeps it one with RETURN between its lines (PETSCII)', () => {
+    expect(asmTypedTexts('A\r\n\nB\n\n', 'screen').texts.map(t => [...t])).toEqual([[1], [], [2]]);
+    expect(asmTypedTexts('A\nB\n', 'petscii', 'return').texts.map(t => [...t])).toEqual([[0x41, 0x0d, 0x42, 0x0d]]);
+    // (screen codes have no RETURN: each line a text)
+    expect(asmTypedTexts('A\nB', 'screen', 'return').texts).toHaveLength(2);
+    expect(asmTypedTexts('', 'petscii').texts).toEqual([]);
+    expect(asmTypedTexts('x~', 'petscii').bad).toEqual(['~']);
+  });
+  it('says why a text cannot end as asked', () => {
+    const t = (s: string, enc: Parameters<typeof asmTypedTexts>[1]) => asmTypedTexts(s, enc).texts;
+    expect(asmTextProblem(t('MAIL@HOME', 'screen'), 'zero', 'screen')).toMatch(/@ is 0 in screen codes/);
+    expect(asmTextProblem(t('MAIL@HOME', 'petscii'), 'zero', 'petscii')).toBeNull();
+    expect(asmTextProblem(t('x'.repeat(256), 'petscii'), 'length', 'petscii')).toMatch(/256 characters: the byte before it counts 255/);
+    expect(asmTextProblem(t('x'.repeat(255), 'petscii'), 'length', 'petscii')).toBeNull();
+    expect(asmTextProblem(t('Hello', 'petscii-mixed'), 'bit7', 'petscii-mixed')).toMatch(/capital letters have bit 7 set/);
+    expect(asmTextProblem(t('hello', 'petscii-mixed'), 'bit7', 'petscii-mixed')).toBeNull();
+    expect(asmTextProblem(t('A\n\nB', 'screen'), 'bit7', 'screen')).toMatch(/an empty text has no last character/);
+    expect([...asmTextBytes(t('A\n\nB', 'screen'), 'length')]).toEqual([1, 1, 0, 1, 2]);
+  });
+  it('finds the encoding a source has where a block goes', () => {
+    const kick = 'start: rts\n.encoding "petscii_upper"\n.text "A"\nmsg: .encoding "screencode_upper"\n.text "B"\n';
+    expect([1, 2, 3, 4, 5, 9].map(l => asmEncodingAt(kick, l, 'kickass'))).toEqual(['screencode_mixed', 'screencode_mixed', 'petscii_upper', 'petscii_upper', 'screencode_upper', 'screencode_upper']);
+    const tass = 'start rts\n        .enc "screen"\n        .text "a"\n        .enc "none"\n';
+    expect([2, 3, 4, 5].map(l => asmEncodingAt(tass, l, '64tass'))).toEqual(['none', 'screen', 'screen', 'none']);
+  });
 });
 
 describe('what a block takes from a file, and its name', () => {
