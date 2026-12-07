@@ -3532,6 +3532,93 @@ test('names or addresses in an Assembler project (Settings → Assembler project
   await expect(page.locator('.scr-check')).toContainText('Ready');
 });
 
+test('the templates write the registers and KERNAL routines as the project does: by name from include/c64-hardware.asm (written and imported), as addresses, by the names the program has; defined in the file where the program names CHROUT itself', async ({ workDir: work, app, page }) => {
+  const open = async (dir: string) => {
+    await page.getByRole('button', { name: 'Assembler…' }).click();
+    await stubDialogs(app, { open: [dir] });
+    await page.getByRole('button', { name: 'Open folder…' }).click();
+    await expect(page.locator('.scr-check')).toContainText('Ready');
+    // (the view stays open from the project before)
+    const tabs = page.getByRole('tablist', { name: 'Libraries' });
+    if (!(await tabs.isVisible())) await page.getByRole('button', { name: /^Macros and code/ }).click();
+    await tabs.getByRole('tab', { name: /^Templates\s*5/ }).click();
+  };
+  const settings = page.getByRole('dialog', { name: 'Settings' });
+  const choose = async (value: 'import' | 'inline' | 'none') => {
+    await page.getByRole('button', { name: 'Assembler project settings' }).click();
+    await settings.locator('#set-hwInclude').selectOption(value);
+    await settings.getByRole('button', { name: 'Save settings' }).click();
+    await expect(settings).toBeHidden();
+  };
+  const list = page.getByRole('list', { name: 'The templates' }), preview = list.getByLabel('The file it adds');
+  /** a template opened (the one open before closed) */
+  const show = async (name: string) => {
+    for (const b of await list.locator('button[aria-expanded="true"]').all()) await b.click();
+    await list.getByRole('button', { name: new RegExp(`^${name}`) }).click();
+  };
+  const ready = () => expect(page.locator('.scr-check')).toContainText('Ready', { timeout: 15_000 });
+
+  const dir = join(work, 'tplnames');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'main.asm'), ['BasicUpstart2(start)', 'start:', '  sei', 'loop:', '  jmp loop', ''].join('\n'));
+  await open(dir);
+  // names from the include (the project's choice at first): written beside the main file and imported after the template
+  await show('Raster IRQ');
+  await expect(preview).toContainText('sta VIC_RASTER');
+  await expect(preview).toContainText('jmp IRQ_HANDLER');
+  await expect(preview).not.toContainText('.label VIC_RASTER');
+  await expect(list).toContainText('Registers and KERNAL routines by name from include/c64-hardware.asm, which the main file imports (Settings → Assembler project).');
+  await list.getByRole('button', { name: 'Add to the project' }).click();
+  await expect(toast(page, /^Raster IRQ: raster_irq\.asm added, main\.asm imports it.*; its registers and KERNAL routines by name from include\/c64-hardware\.asm, written, which main\.asm imports now$/)).toBeVisible();
+  await expect.poll(() => readFileSync(join(dir, 'main.asm'), 'utf8')).toMatch(/#import "raster_irq\.asm"\n#import "include\/c64-hardware\.asm"\n$/);
+  expect(readFileSync(join(dir, 'raster_irq.asm'), 'utf8')).toMatch(/^ +sta VIC_RASTER +\/\/ the raster line, its low byte$/m);
+  expect(readFileSync(join(dir, 'include', 'c64-hardware.asm'), 'utf8')).toMatch(/^\.label VIC_RASTER += \$d012/m);
+  await ready();
+
+  // addresses: the scroller with $d016 and $ea31
+  await choose('none');
+  await show('Scroller');
+  await expect(preview).toContainText('sta $d016');
+  await expect(list).toContainText('Registers and KERNAL routines as addresses ($d020, $ea31) (Settings → Assembler project).');
+  await list.getByRole('button', { name: 'Add to the project' }).click();
+  await expect(toast(page, /^Scroller: scroller\.asm added, main\.asm imports it/)).toBeVisible();
+  await expect.poll(() => existsSync(join(dir, 'scroller.asm')) && readFileSync(join(dir, 'scroller.asm'), 'utf8')).toMatch(/^ +jmp \$ea31 /m);
+  await ready();
+
+  // names in the sources: the program has them all from the include, none defined again (the zero page stays)
+  await choose('inline');
+  await show('Stable raster IRQ');
+  await expect(list).toContainText('Registers and KERNAL routines by the names the program has');
+  await expect(preview).toContainText('sta VIC_RASTER');
+  await expect(preview).toContainText('bit $00');
+  await expect(preview).not.toContainText('.label');
+  await list.getByRole('button', { name: 'Add to the project' }).click();
+  await expect(toast(page, /^Stable raster IRQ: stable_irq\.asm added/)).toBeVisible();
+  await ready();
+  await page.getByRole('tab', { name: /^Problems/ }).click();
+  await expect(page.getByRole('tabpanel', { name: 'Problems' })).toContainText('The program assembles');
+  await closeProject(page, 'tplnames');
+
+  // a program that names CHROUT itself (kernal.asm): the include would define it again, so the template defines its names
+  const dir2 = join(work, 'tplclash');
+  mkdirSync(dir2);
+  writeFileSync(join(dir2, 'main.asm'), ['BasicUpstart2(start)', 'start:', '  sei', '  jsr CHROUT', 'loop:', '  jmp loop', '#import "kernal.asm"', ''].join('\n'));
+  writeFileSync(join(dir2, 'kernal.asm'), '#importonce\n.label CHROUT = $ffd2\n');
+  await open(dir2);
+  // (a project opened next keeps the settings it is opened with: names in the sources, from the one before)
+  await choose('import');
+  await show('Raster IRQ');
+  await expect(list).toContainText('Registers and KERNAL routines by name, defined in it (not from include/c64-hardware.asm: the program defines CHROUT itself)');
+  await expect(preview).toContainText('.label VIC_RASTER         = $d012');
+  await list.getByRole('button', { name: 'Add to the project' }).click();
+  await expect(toast(page, /; the 8 register and routine names it uses defined in it \(not from include\/c64-hardware\.asm: the program defines CHROUT itself\)$/)).toBeVisible();
+  await expect.poll(() => readFileSync(join(dir2, 'main.asm'), 'utf8')).toMatch(/#import "raster_irq\.asm"\n$/);
+  expect(existsSync(join(dir2, 'include'))).toBe(false);
+  await ready();
+  await page.getByRole('tab', { name: /^Problems/ }).click();
+  await expect(page.getByRole('tabpanel', { name: 'Problems' })).toContainText('The program assembles');
+});
+
 test('text files in an Assembler project: a note, a batch file and makefiles made with the kinds under a new file\'s name, each in its own colours; a makefile\'s commands start with a tab, and make\'s "missing separator" is said and put right with a quick fix', async ({ workDir: work, app, page }) => {
   const dir = join(work, 'texts');
   mkdirSync(join(dir, 'tools'), { recursive: true });

@@ -4,7 +4,7 @@
  * be; Add to the project (or a double-click on its row) writes the file beside the main file, imports it there and puts
  * the call of its init at the caret. */
 import { useMemo } from 'react';
-import { ASM_TEMPLATES, asmTemplateSid, asmTemplateText, LANG_TITLE, type AsmTemplate, type AsmTemplateId, type ScriptLang } from '@mimir/core';
+import { ASM_TEMPLATES, asmTemplateFile, asmTemplateSid, LANG_TITLE, type AsmTemplate, type AsmTemplateFile, type AsmTemplateId, type ScriptLang } from '@mimir/core';
 import { Icon } from '../lib/icons';
 import { cx } from '../lib/util';
 import { useAsmLink, type AsmSidChoice } from '../store/asmlink';
@@ -84,9 +84,14 @@ export function TemplateList({ lang, q, onAdd, onCopy }: { lang: ScriptLang; q: 
 function TemplateBody({ t, lang, sids, taken, own, onSet, onAdd, onCopy }: { t: AsmTemplate; lang: ScriptLang; sids: readonly AsmSidChoice[]; taken: readonly string[]; own: Record<string, string>;
   onSet: (key: string, value: string) => void; onAdd: (values: Record<string, number | string>, sid: string | null) => void; onCopy: (text: string) => void }) {
   const { raw, values, sid, info, bad } = templateState(t, own, sids, taken);
-  const preview = useMemo(() => {
-    try { return asmTemplateText(t.id, lang, values, sid?.bytes ? { file: sid.file, bytes: sid.bytes } : null); } catch (e) { return `(${e instanceof Error ? e.message : String(e)})`; }
-  }, [t.id, lang, JSON.stringify(values), sid?.key, sid?.bytes]); // eslint-disable-line react-hooks/exhaustive-deps
+  // (its registers and KERNAL routines as the project writes them, none the program has defined again)
+  const hw = useAsmLink(s => s.tplHw), names = useAsmLink(s => s.check?.names);
+  const file = useMemo((): AsmTemplateFile | string => {
+    try { return asmTemplateFile(t.id, lang, values, sid?.bytes ? { file: sid.file, bytes: sid.bytes } : null, { hw, have: n => names?.get(n) != null }); } catch (e) { return `(${e instanceof Error ? e.message : String(e)})`; }
+  }, [t.id, lang, JSON.stringify(values), sid?.key, sid?.bytes, hw, names]); // eslint-disable-line react-hooks/exhaustive-deps
+  const preview = typeof file === 'string' ? file : file.text;
+  const named = typeof file === 'string' || hw === 'none' ? null : file.include ? 'by name from include/c64-hardware.asm, which the main file imports'
+    : file.defined.length ? `by name, defined in it${file.clash ? ` (not from include/c64-hardware.asm: the program defines ${file.clash} itself)` : ''}` : 'by the names the program has';
   return (
     <div className="cl-body at-body">
       <div className="cl-text at-about">{t.about}</div>
@@ -104,7 +109,8 @@ function TemplateBody({ t, lang, sids, taken, own, onSet, onAdd, onCopy }: { t: 
         {info && <span className="muted small at-sid">{info.name || sid!.file}{info.author ? ` · ${info.author}` : ''} · {info.songs} song{info.songs === 1 ? '' : 's'} · ${info.location.toString(16).padStart(4, '0')}-${(info.location + info.size - 1).toString(16).padStart(4, '0')}</span>}
       </div>
       {bad.length > 0 && <ul className="at-bad small" aria-label="What stops it">{bad.map((b, i) => <li key={i}><Icon name="warn" size={12} />{b}</li>)}</ul>}
-      <p className="muted small at-adds">Adds <span className="mono">{t.file}</span>{sid ? <> (and <span className="mono">{sid.file}</span> beside it)</> : null}, imported by the main file; <span className="mono">jsr {t.init}</span> goes in at the caret{t.frame ? <>; your code goes in <span className="mono">{t.frame}</span></> : null}.</p>
+      <p className="muted small at-adds">Adds <span className="mono">{t.file}</span>{sid ? <> (and <span className="mono">{sid.file}</span> beside it)</> : null}, imported by the main file; <span className="mono">jsr {t.init}</span> goes in at the caret{t.frame ? <>; your code goes in <span className="mono">{t.frame}</span></> : null}.
+        {' '}Registers and KERNAL routines {named ?? 'as addresses ($d020, $ea31)'} (Settings → Assembler project).</p>
       <pre className="cl-code mono at-preview" aria-label="The file it adds">{preview}</pre>
       <div className="cl-meta small muted"><span>{LANG_TITLE[lang]}, as the project is · {t.file}</span></div>
       <div className="bm-actions">

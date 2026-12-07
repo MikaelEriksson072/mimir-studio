@@ -4656,8 +4656,8 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   `$ffd2`). Det gäller koden Mimir skriver i projektet: ett program som *Import* disassemblerar (`asmImportProgram(…, hw)`;
   med namn i källorna eller riktiga adresser skrivs ingen `include/c64-hardware.asm`, och rutan säger vilket som gäller)
   och vad KERNAL-fliken börjar med (*jsr CHROUT* med namn, *jsr $ffd2* med adresser), när projektet öppnas och när valet
-  ändras; flikens två knappar byter till dess. Det användaren själv skriver lämnas som det är; mallarna skriver riktiga
-  adresser.
+  ändras; flikens två knappar byter till dess. Mallarna följer valet också (se *Templates* i 10.8). Det användaren själv
+  skriver lämnas som det är.
 - **Bokmärken** (2026-11-26, `AsmBookmarks.tsx`), som i re-assemblern (10, *Bokmärke*), men på rader i källorna i stället för
   adresser: Bookmarks-vyn i sidopanelen (Ctrl+B) listar dem efter fil och rad (`main.asm:7 loop`), ett klick visar
   anteckningen, ett dubbelklick går till raden i Assemblern, filtret söker i titel, anteckning och fil. **Ctrl+F2** på en
@@ -5734,6 +5734,19 @@ mapparna läses och skrivs bara av huvudprocessen (`electron/main/code-library.t
       laddadress (`.import binary`, 64tass `.binary`). `music_init` startar vald låt och avbrottet; `music_play`.
   - **Språken.** Mallarna skrivs i Kick Assemblers syntax och ges till ett 64tass-projekt i dess egen: `;`, `namn =`,
     `.enc "screen"` runt `.text`, och `.binary`.
+  - **Namn eller adresser** (2026-12-07, `asmTemplateFile(…, { hw, have })`): mallarnas I/O-register och KERNAL-rutiner
+    skrivs som projektet valt (Settings → Assembler project, `settings.hwInclude`; `tplHw` i `store/asmlink.ts`):
+    `sta $d012` / `jmp $ea31`, eller `sta VIC_RASTER` / `jmp IRQ_HANDLER`, namnen som `hwSymbol` ger dem (`CINV+1` för
+    `$0315`). Bara adresser utanför nollsidan: ett namn som definieras efter koden assembleras som absolut adress, och
+    `bit $00` i den stabila IRQ:n skulle då ta en cykel mer. Med namn från include-filen skriver Assemblern
+    `include/c64-hardware.asm` bredvid huvudfilen när den inte finns och huvudfilen importerar den (efter mallens fil); med
+    namn i källorna, eller när programmet självt definierar något av include-filens namn (till exempel `CHROUT` i
+    `kernal.asm`, så att include-filen skulle definiera det igen), definieras namnen programmet saknar överst i mallens
+    fil, som include-filen skriver dem. Ett namn programmet redan har (Mimirs kontroll, `check.names`) definieras aldrig
+    igen: både Kick Assembler och 64tass vägrar ett namn två gånger. Mallen och raden under inställningarna visar var
+    namnen kommer ifrån. Mätt: alla fem mallarna i båda språken ger samma bytes med adresser, från include-filen, i filen,
+    med en krock och med include-filen redan importerad (Mimirs kontroll), och samma bytes med riktiga KickAss.jar och
+    64tass för adresser, include-filen och namn i filen.
   - **Fliken** (*Templates* med antalet; paletten *Templates: ready-made code …* öppnar den) har en rad per mall som
     bibliotekens: namnet, filen den lägger till och beskrivningens första mening. Sökrutan söker i namnet, beskrivningen,
     filen och rutinerna; färgerna, bokstäverna och knapparna för bibliotekens filer visas inte här. Ett klick öppnar en

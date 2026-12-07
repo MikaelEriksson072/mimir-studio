@@ -3,7 +3,7 @@
  * Graphics, Memory, the inspector and the Explorer, show it); the window asks it to show an address's line in the
  * sources, to run or build, and to write what is not written yet before the window closes or the project does. */
 import { create } from 'zustand';
-import type { ScriptAssemblerData, ScriptAssemblerRequest, ScriptDebugLive, ScriptDebugRequest, Addr, AnalysisResult, AsmBlockKind, AsmByteChange, AsmC64Note, AsmCheck, AsmProgram, AsmTemplateId, AsmTypeTarget, BlockKind, CodeLibBuilt, CodeLibKind, ScriptLang } from '@mimir/core';
+import type { ScriptAssemblerData, ScriptAssemblerRequest, ScriptDebugLive, ScriptDebugRequest, Addr, AnalysisResult, AsmBlockKind, AsmByteChange, AsmC64Note, AsmCheck, AsmProgram, AsmTemplateId, AsmTypeTarget, BlockKind, CodeLibBuilt, CodeLibKind, ScriptLang, Settings } from '@mimir/core';
 import type { LibraryRef } from './library';
 
 /** what the window asks the Assembler tab for; `block`: Insert block, of a kind or with a library item; `log`: `text`
@@ -75,10 +75,12 @@ interface AsmLinkState {
    *  defines itself are; null: the project has none) */
   macroFile: (CodeLibBuilt & { file: string; defined: AsmMacroDefined[] }) | null;
   /** the templates (Macros and code → Templates): the SIDs the music can play (the project's read while `tplWanted`),
-   *  the templates' files the project has already (beside its main file) */
+   *  the templates' files the project has already (beside its main file), and how the project writes the hardware
+   *  registers and KERNAL routines (Settings → Assembler project: the templates' code follows it) */
   tplSids: AsmSidChoice[];
   tplTaken: string[];
   tplWanted: boolean;
+  tplHw: Settings['hwInclude'];
   /** the caret's line in the Assembler, and the lines selected (`to` > `from`: more than one) */
   caret: { file: string; line: number } | null;
   selection: { file: string; from: number; to: number } | null;
@@ -115,7 +117,7 @@ const noBuild = () => Promise.resolve(null);
 const noData = () => null;
 /** no folder open: no text files, no caret */
 const NO_PLACE = { cursor: null, sel: null };
-const NO_TEXT = { textFiles: [], linesOf: () => null, titleAt: (file: string, line: number) => `${file}:${line}`, macroDefined: () => null, macroFile: null, tplSids: [], tplTaken: [], caret: null, selection: null, blockTarget: null };
+const NO_TEXT = { textFiles: [], linesOf: () => null, titleAt: (file: string, line: number) => `${file}:${line}`, macroDefined: () => null, macroFile: null, tplSids: [], tplTaken: [], tplHw: 'import' as Settings['hwInclude'], caret: null, selection: null, blockTarget: null };
 export const useAsmLink = create<AsmLinkState>(set => ({
   program: null, check: null, assembles: false, show: null, ask: null, building: false, main: null, sources: [], found: null, ...NO_TEXT, tplWanted: false, notes: [], analysis: null, place: NO_PLACE, live: null, scriptData: noData, debugLive: noData, flush: none, buildPrg: noBuild,
   set: p => set(p),

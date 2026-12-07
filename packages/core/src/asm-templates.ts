@@ -5,10 +5,14 @@
  * a frame is in a routine of its own (irq_frame, stable_code, mux_frame) for the program's own code. They go through
  * the KERNAL's IRQ vector at $0314, so the KERNAL (the keyboard, the jiffy clock) and BASIC go on working; each sets the
  * raster IRQ for itself, so a program uses one of them at a time (music_play can be called from another's frame code).
- * They are written in Kick Assembler's syntax and given to a 64tass project in its own (asmTemplateText).
+ * They are written in Kick Assembler's syntax and given to a 64tass project in its own (asmTemplateText), with the
+ * hardware registers and KERNAL routines as the project writes them (Settings → Assembler project): as their addresses,
+ * or by name, the names from include/c64-hardware.asm or defined in the file (asmTemplateFile).
  * ===================================================================== */
-import type { ScriptLang } from './types';
+import type { ScriptLang, Settings } from './types';
 import { parsePsid, type PsidInfo } from './c64/psid';
+import { hwSymbol } from './c64/symbols';
+import { hardwareNames } from './render/include';
 
 export type AsmTemplateId = 'raster' | 'stable' | 'mux' | 'scroller' | 'music';
 
@@ -555,9 +559,55 @@ function music(sid: AsmTemplateSid, song: number): { lines: string[]; info: Psid
   };
 }
 
+/** How a template's file names the hardware registers and KERNAL routines its code uses: as the project writes them
+ *  (`hw`: names from include/c64-hardware.asm, names defined in the sources, or their addresses), and the names the
+ *  program defines already (`have`), which the file must not define again (Kick Assembler and 64tass refuse a name
+ *  defined twice). */
+export interface AsmTemplateNaming { hw: Settings['hwInclude']; have?: (name: string) => boolean }
+
+/** A template's file as it is added to a project */
+export interface AsmTemplateFile {
+  text: string;
+  /** the hardware and KERNAL names its code uses (none with addresses) */
+  names: string[];
+  /** those it defines at its top: the program does not have them, and they do not come from include/c64-hardware.asm */
+  defined: string[];
+  /** the program is to import include/c64-hardware.asm for its names (the program has none of the include's names) */
+  include: boolean;
+  /** a name of include/c64-hardware.asm the program defines itself: importing the include would define it again, so the
+   *  names it lacks are defined in the file instead */
+  clash: string | null;
+}
+
+/** an instruction with an absolute address (Kick Assembler's syntax): its indent, mnemonic, address, index, comment */
+const ABS_OPERAND = /^(\s+)([a-z]{3})\s+\$([0-9a-f]{4})(,[xy])?\s*(\/\/.*)?$/;
+
+/** the template's instructions with the hardware registers and KERNAL routines by name, and the names used. Only
+ *  addresses past the zero page: a name defined after the code that uses it is assembled as an absolute address, which
+ *  would make `bit $00` a cycle longer (the stable IRQ counts its cycles). */
+function namedLines(lines: readonly string[]): { lines: string[]; used: Map<string, { addr: number; desc: string }> } {
+  const used = new Map<string, { addr: number; desc: string }>();
+  const out = lines.map(l => {
+    const m = ABS_OPERAND.exec(l);
+    if (!m) return l;
+    const a = parseInt(m[3], 16), op = m[2];
+    const hs = a >= 0x100 ? hwSymbol(a) : null;
+    if (!hs || hs.mirror || ((op === 'jsr' || op === 'jmp') && !hs.sym.call)) return l;
+    used.set(hs.sym.name, { addr: hs.sym.addr, desc: hs.sym.desc });
+    const code = `${m[1]}${op} ${hs.text}${m[4] ?? ''}`;
+    if (!m[5]) return code;
+    const col = l.indexOf('//');
+    return `${code.length < col ? code.padEnd(col) : `${code} `}${m[5]}`;
+  });
+  return { lines: out, used };
+}
+
 /** A template's file in the language `lang`, with the settings given (missing: the template's own). For the music, the
- *  SID (its file's name and bytes); its header is read, a problem with it thrown. */
-export function asmTemplateText(id: AsmTemplateId, lang: ScriptLang, values: Readonly<Record<string, number | string>> = {}, sid?: AsmTemplateSid | null): string {
+ *  SID (its file's name and bytes); its header is read, a problem with it thrown. `naming`: the hardware registers and
+ *  KERNAL routines by name (missing: their addresses, $d020 and $ea31). By name, the names come from
+ *  include/c64-hardware.asm (`include`: for the program to import) when the project writes them so and the program has
+ *  none of the include's names itself; else those the program lacks are defined at the file's top. */
+export function asmTemplateFile(id: AsmTemplateId, lang: ScriptLang, values: Readonly<Record<string, number | string>> = {}, sid?: AsmTemplateSid | null, naming?: AsmTemplateNaming): AsmTemplateFile {
   const t = ASM_TEMPLATES.find(x => x.id === id)!;
   let lines: string[];
   switch (id) {
@@ -571,7 +621,30 @@ export function asmTemplateText(id: AsmTemplateId, lang: ScriptLang, values: Rea
       break;
     }
   }
-  return `${(lang === '64tass' ? lines.map(toTass).flat() : lines).join('\n')}\n`;
+  let names: string[] = [], defined: string[] = [], include = false, clash: string | null = null;
+  if (naming && naming.hw !== 'none') {
+    const n = namedLines(lines), have = naming.have ?? (() => false);
+    lines = n.lines; names = [...n.used.keys()];
+    const missing = names.filter(x => !have(x));
+    if (missing.length) {
+      if (naming.hw === 'import') clash = [...hardwareNames()].find(have) ?? null;
+      if (naming.hw === 'import' && !clash) include = true;
+      else defined = [...missing].sort((x, y) => n.used.get(x)!.addr - n.used.get(y)!.addr);
+    }
+    if (defined.length) {
+      // after the comment at the top: the names, as include/c64-hardware.asm writes them
+      const at = lines.indexOf('') + 1;
+      lines.splice(at, 0, `// the hardware registers and KERNAL routines it uses${clash ? ` (not from include/c64-hardware.asm: the program defines ${clash} itself)` : ''}`,
+        ...defined.map(x => { const u = n.used.get(x)!; return `${`.label ${x.padEnd(18)} = ${h4(u.addr)}`.padEnd(36)}// ${u.desc}`; }), '');
+    }
+  }
+  const text = `${(lang === '64tass' ? lines.map(toTass).flat() : lines).join('\n')}\n`;
+  return { text, names, defined, include, clash };
+}
+
+/** A template's file in the language `lang` (asmTemplateFile's text). */
+export function asmTemplateText(id: AsmTemplateId, lang: ScriptLang, values: Readonly<Record<string, number | string>> = {}, sid?: AsmTemplateSid | null, naming?: AsmTemplateNaming): string {
+  return asmTemplateFile(id, lang, values, sid, naming).text;
 }
 
 /** what a template is in 64tass: its comments with ;, its constants with =, its text in screen codes, the binary */

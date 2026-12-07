@@ -89,7 +89,7 @@ export { addJunk, junkAt, junkIn, junkPlan, removeJunk, type JunkPlan } from './
 export { refsShown, removeViewOffset, setViewOffset, shiftText, shownAddress, shownLabelName, shownTarget, usableViewOffsets, viewOffsetAt, viewOffsetFit, viewOffsetProblem } from './viewoffsets';
 export { lineText, kickMnemonic, lineMnemonic, TOP_LEVEL_DIRECTIVES } from './render/lines';
 export type { LineTextSettings } from './render/lines';
-export { hardwareInclude } from './render/include';
+export { hardwareInclude, hardwareNames } from './render/include';
 // the assemblers the source can be written for (spec 11.8)
 export { ASSEMBLERS, asmMnemonic, assemblerOf, forcedMnemonic, guessAssembler, isLabelDefinition, isTass, labelFor, TASS_FIXED_ARGS, type AssemblerInfo } from './render/dialect';
 
@@ -146,7 +146,7 @@ export { ASM_TEST_LIMIT, asmRoutineAt, asmTestLines, asmTests, runAsmTest, runAs
 export { asmZeroPage, ZERO_PAGE, ZP_OWNER_TEXT, type ZpByte, type ZpMap, type ZpOwner, type ZpUse, type ZpUseLine } from './asm-zp';
 export { asmLint, type AsmLint, type AsmLintKind } from './asm-lint';
 export { asmLoopAt, asmLoopLeft, type AsmLoop } from './asm-loop';
-export { ASM_TEMPLATES, asmTemplateSid, asmTemplateText, type AsmTemplate, type AsmTemplateId, type AsmTemplateSetting, type AsmTemplateSid } from './asm-templates';
+export { ASM_TEMPLATES, asmTemplateFile, asmTemplateSid, asmTemplateText, type AsmTemplate, type AsmTemplateFile, type AsmTemplateId, type AsmTemplateNaming, type AsmTemplateSetting, type AsmTemplateSid } from './asm-templates';
 export { kickToTass, type Converted } from './code-convert';
 export { patchIn64tass, scriptIn64tass, type Moved } from './script-convert';
 export { padStoreAt, padStoreLine, padStoreReach, type PadStore, type PadStoreFind } from './script-padstore';

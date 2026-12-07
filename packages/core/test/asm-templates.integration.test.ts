@@ -8,7 +8,8 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { checkAsm } from '../src/asm-project';
-import { ASM_TEMPLATES, asmTemplateText } from '../src/asm-templates';
+import { ASM_TEMPLATES, asmTemplateFile, asmTemplateText } from '../src/asm-templates';
+import { hardwareInclude } from '../src/render/include';
 import { find64tass, findKickAssJar, runKickAssembler, writeVfs } from '../src/node';
 import type { ScriptLang, Vfs } from '../src/types';
 
@@ -64,6 +65,20 @@ for (const lang of ['kickass', '64tass'] as const) {
       for (let i = 0; i < real.bytes.length; i++) if (c.asm.written[real.load + i]) expect(real.bytes[i], `$${(real.load + i).toString(16)}`).toBe(c.asm.mem[real.load + i]);
       // (all of Mimir's bytes in the real program)
       for (let a = 0; a < 0x10000; a++) if (c.asm.written[a]) expect(a - real.load).toBeLessThan(real.bytes.length);
+      // by name: from include/c64-hardware.asm, imported at the main file's end, and defined in the file; the same
+      // program (the names' uses come before their definitions in the first, which the assemblers take as absolute)
+      const imp = (p: string) => (lang === 'kickass' ? `#import "${p}"` : `.include "${p}"`);
+      for (const hw of ['import', 'inline'] as const) {
+        const f = asmTemplateFile(t.id, lang, {}, s, { hw });
+        const named: Vfs = {
+          ...vfs, [t.file]: f.text,
+          ...(f.include ? { 'main.asm': `${vfs['main.asm'] as string}${imp('include/c64-hardware.asm')}\n`, 'include/c64-hardware.asm': hardwareInclude({ hexCase: 'lower', assembler: lang === '64tass' ? '64tass' : 'kick' }) } : {}),
+        };
+        expect(f.include, hw).toBe(hw === 'import');
+        const r = await build(lang, named);
+        expect(r.load, hw).toBe(real.load);
+        expect([...r.bytes], `${t.id} ${hw}`).toEqual([...real.bytes]);
+      }
     });
   });
 }

@@ -181,9 +181,10 @@ export function SettingsModal({ settings, prefs: prefs0, desktop, editors, asm: 
       ] },
       { title: 'Code Mimir writes', items: [
         sel('hwInclude', 'Hardware registers and KERNAL routines', [['import', `Names from include/c64-hardware.asm (${kick ? '#import' : '.include'})`], ['inline', `Names defined in the sources (${kick ? '.label' : 'name = $d020'} lines)`], ['none', 'Real addresses ($d020, $ffd2)']],
-          'In the code Mimir writes for you: a program Import disassembles, and the calls the KERNAL tab puts in. What you write yourself stays as you write it.',
+          'In the code Mimir writes for you: a program Import disassembles, the templates, and the calls the KERNAL tab puts in. What you write yourself stays as you write it.',
           'Names: a program Import disassembles writes `sta VIC_BORDER_COLOR` and `jsr CHROUT`, the names from include/c64-hardware.asm in its folder (its sources import it) or from lines in each source that define the names it uses. Real addresses: `sta $d020` and `jsr $ffd2`, with no include/c64-hardware.asm. The comments name the register or routine either way.\n'
-          + 'The KERNAL tab starts with jsr CHROUT (by name, from kernal.asm beside the main file) or jsr $ffd2 (by address, its name in a comment) as this says, when the project opens and when this is changed; its two buttons switch it until then. Pointing at an address or a name in the editor shows the register or routine either way. The templates write real addresses.'),
+          + 'A template (Macros and code → Templates) writes `sta VIC_RASTER` and `jmp IRQ_HANDLER` by name, or `sta $d012` and `jmp $ea31`. Its names come from include/c64-hardware.asm beside the main file (written when it is not there, and imported by the main file) or are defined at the top of the template\'s file. A name the program defines already is not defined again, as the assemblers refuse a name twice: a program that defines a name of the include itself (CHROUT in kernal.asm, say) gets the others in the template\'s file. The zero page stays as addresses, as the stable IRQ counts its cycles.\n'
+          + 'The KERNAL tab starts with jsr CHROUT (by name, from kernal.asm beside the main file) or jsr $ffd2 (by address, its name in a comment) as this says, when the project opens and when this is changed; its two buttons switch it until then. Pointing at an address or a name in the editor shows the register or routine either way.'),
       ] },
     ] };
   };

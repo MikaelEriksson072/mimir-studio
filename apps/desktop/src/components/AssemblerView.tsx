@@ -10,7 +10,7 @@
  * (AssemblerHome) makes a new Assembler project, or makes one of a folder of sources. */
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
-import { AsmC64, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, asmRoutineAt, asmTestLines, asmLoopAt, asmLoopLeft, debugLiveData, profileRows, RunTrace, type ScriptDebugLive, runAsmTests, asmZeroPage, type ZpMap, asmLint, type AsmLint, ASM_TEMPLATES, asmTemplateText, type AsmTemplateId, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, C64Pace, C64_TURBO, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type RasterBeam, type VicLineUse, type VicWriteMark, type VicSpriteShow, type Roms, type VicScreen } from '@mimir/core';
+import { AsmC64, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, asmRoutineAt, asmTestLines, asmLoopAt, asmLoopLeft, debugLiveData, profileRows, RunTrace, type ScriptDebugLive, runAsmTests, asmZeroPage, type ZpMap, asmLint, type AsmLint, ASM_TEMPLATES, asmTemplateFile, type AsmTemplateFile, hardwareInclude, type AsmTemplateId, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, C64Pace, C64_TURBO, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type RasterBeam, type VicLineUse, type VicWriteMark, type VicSpriteShow, type Roms, type VicScreen } from '@mimir/core';
 import { asmEncodingAt, debugCommandText } from '@mimir/core';
 import type { MediaTimeline, ScriptAssemblerData, ScriptAssemblerRequest, ScriptDebugRequest, Settings } from '@mimir/core';
 import { secondsText, type LoadPlace } from './LoadTimeline';
@@ -2029,27 +2029,33 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   // (what the Templates are shown with: the SIDs, the templates' files the project has already)
   const tplTaken = useMemo(() => ASM_TEMPLATES.filter(t => paths.has(`${mainDir()}${t.file}`)).map(t => t.file), [paths, main]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { useAsmLink.getState().set({ tplSids: sidChoices }); }, [sidChoices]);
+  useEffect(() => { useAsmLink.getState().set({ tplHw: hw }); }, [hw]);
   useEffect(() => { const was = useAsmLink.getState().tplTaken; if (was.join('/') !== tplTaken.join('/')) useAsmLink.getState().set({ tplTaken }); }, [tplTaken]);
   /** Add to the project (Macros and code → Templates): the template's file beside the main file (music: and its SID), imported
    *  there, the call of its init at the caret (on an empty line in its place, else after the caret's line, as far in as
-   *  the code) */
+   *  the code). Its hardware registers and KERNAL routines as the project writes them (`hw`): by name, from
+   *  include/c64-hardware.asm (written beside the main file when it is not there, and imported) or defined in the file,
+   *  none the program defines already defined again */
   const addTemplate = async (id: AsmTemplateId, values: Record<string, number | string>, sid: AsmSidChoice | null) => {
-    const t = ASM_TEMPLATES.find(x => x.id === id)!, path = `${mainDir()}${t.file}`;
+    const t = ASM_TEMPLATES.find(x => x.id === id)!, path = `${mainDir()}${t.file}`, incPath = `${mainDir()}include/c64-hardware.asm`;
     if (!main || !kr) { toast('The project needs a main file first: + makes a source', 'warn'); return; }
     if (dbgRef.current) { toast('Stop debugging first: the code cannot change while it is debugged', 'warn'); return; }
     if (paths.has(path)) { toast(`${path} is in the project already`, 'warn'); return; }
-    let text: string;
+    let f: AsmTemplateFile;
     // (the SID beside the template's file, under its own name when the project has none of it yet)
     const sidPath = sid ? (sid.from === 'project' ? sid.file : `${mainDir()}${sid.file}`) : null;
     // (its name as the template's file reads it: beside it, or in a folder under it)
     const sidRel = sidPath && sidPath.startsWith(mainDir()) ? sidPath.slice(mainDir().length) : sidPath;
-    try { text = asmTemplateText(id, lang, values, sid?.bytes ? { file: sidRel!, bytes: sid.bytes } : null); } catch (e) { toast(errorText(e), 'err'); return; }
+    const names = (check ?? useAsmLink.getState().check)?.names;
+    try { f = asmTemplateFile(id, lang, values, sid?.bytes ? { file: sidRel!, bytes: sid.bytes } : null, { hw, have: n => names?.get(n) != null }); } catch (e) { toast(errorText(e), 'err'); return; }
+    const newInc = f.include && !paths.has(incPath);
     try {
       if (sid?.bytes && sidPath && !paths.has(sidPath)) await kr.assemblerWrite({ dir, path: sidPath, bytes: sid.bytes });
-      await kr.assemblerWrite({ dir, path, text });
+      await kr.assemblerWrite({ dir, path, text: f.text });
+      if (newInc) await kr.assemblerWrite({ dir, path: incPath, text: hardwareInclude({ hexCase: 'lower', assembler: lang === '64tass' ? '64tass' : 'kick' }) });
       await relist();
     } catch (e) { toast(`${path} was not written: ${errorText(e)}`, 'err'); return; }
-    const imported = addToMain([path]);
+    const imported = addToMain(f.include ? [path, incPath] : [path]);
     // the call at the caret, in a source of the project
     const a = act(), p = a.path, e = a.side ? ed2.current : ed.current, monaco = monacoRef.current, m = p ? models.current[p] : null;
     let called = false;
@@ -2066,7 +2072,10 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       e.pushUndoStop();
       called = true;
     }
-    toast(`${t.title}: ${path} added${sid && sidPath && !paths.has(sidPath) ? ` with ${sidPath}` : ''}${imported.length ? `, ${main} imports it` : ''}${called ? `, jsr ${t.init} put in at the caret` : `: call ${t.init} from your code`}${t.frame ? `; your code goes in ${t.frame}` : ''}`, 'ok');
+    // (where its names come from: the include, or the file itself and why)
+    const named = f.include ? `; its registers and KERNAL routines by name from ${incPath}${newInc ? ', written' : ''}${imported.some(l => l.includes('c64-hardware.asm')) ? `, which ${main} imports now` : ''}`
+      : f.defined.length ? `; the ${f.defined.length} register and routine name${f.defined.length === 1 ? '' : 's'} it uses defined in it${f.clash ? ` (not from include/c64-hardware.asm: the program defines ${f.clash} itself)` : ''}` : '';
+    toast(`${t.title}: ${path} added${sid && sidPath && !paths.has(sidPath) ? ` with ${sidPath}` : ''}${imported.some(l => l.includes(t.file)) ? `, ${main} imports it` : ''}${called ? `, jsr ${t.init} put in at the caret` : `: call ${t.init} from your code`}${t.frame ? `; your code goes in ${t.frame}` : ''}${named}`, 'ok');
   };
   /** Add a test (the Tests tab): its @test and @expect lines above the routine at the caret (its label, or the nearest
    *  one above), as far in as that line, one step to undo; the caret on the value to fill in */
