@@ -343,13 +343,21 @@ export function asmPlaceAt(c: Pick<AsmCheck, 'files' | 'fileOf' | 'asm'>, file: 
  * program's bytes in memory, started at its entry as SYS starts it (an RTS at the top ends the run), the KERNAL's and
  * BASIC's printing routines done on the C64 screen. It is a script's machine (ScriptMachine) with the program as the
  * code, its memory one memory: every code sees the program's bytes, also code it copied elsewhere and jumped to.
+ * `fromReady` (Debug's): the screen starts as the C64's when the program is started from READY, the start-up's lines,
+ * READY. and the RUN or SYS typed (asmStartLine), the cursor under it; else cleared (a routine's test).
  */
-export function asmMachine(c: AsmCheck, lang: ScriptLang, screen: Partial<ScreenSize> = SCREEN_C64, limit = SCRIPT_LIMIT): ScriptMachine {
+export function asmMachine(c: AsmCheck, lang: ScriptLang, screen: Partial<ScreenSize> = SCREEN_C64, limit = SCRIPT_LIMIT, fromReady = false): ScriptMachine {
   const m = new ScriptMachine({ files: [], names: new Map() }, { source: '', pads: [], lang: langIs(lang) }, c.check, limit, screen);
   // (2: memory every code sees as it is, not only the script's own code)
   for (let a = 0; a < 0x10000; a++) if (m.mine[a]) m.mine[a] = 2;
+  // (Debug's run: its screen as the C64's when the program is started from READY, as the whole C64 starts it)
+  if (fromReady) m.screen.ready(asmStartLine(c));
   return m;
 }
+
+/** What is typed at READY to start the program (the whole C64 types it, a run in Mimir's 6510 for Debug shows it on
+ *  its screen): RUN for its BASIC line, else SYS and its start. */
+export const asmStartLine = (c: Pick<AsmCheck, 'entryFrom' | 'entry'>): string => (c.entryFrom === 'basic' ? 'RUN' : `SYS${c.entry}`);
 
 /** How a run of the program in Mimir's 6510 ended, in a sentence; `where` names an address's line. */
 export function asmEndText(r: Pick<ScriptRun, 'end' | 'at' | 'instructions' | 'cycles'>, where: (a: Addr) => string | null, own: (a: Addr) => boolean): string {

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { AsmC64, asmC64Text, c64Held, c64Key, C64_KEYS, FRAME_CYCLES } from '../src/asm-c64';
-import { asmCallSite, asmLineAt, checkAsm } from '../src/asm-project';
+import { asmCallSite, asmLineAt, asmMachine, checkAsm } from '../src/asm-project';
+import { resetScreen } from '../src/script-screen';
+import { readyC64 } from '@mimir/sindri';
 import { VIC_SCREEN } from '../src/c64/vicscreen';
 import { DiskEdit } from '../src/c64/diskedit';
 import { findC64Roms } from '../src/node';
@@ -168,6 +170,24 @@ start:
     expect(m.runFor(FRAME_CYCLES, x => x.cpu.lastOp === 0x40)).toBe('stopped');
     expect(m.stack().some(e => e.ret?.by === 'interrupt')).toBe(false);
     expect(asmLineAt(c, m.cpu.pc)?.line).toBe(site.line);
+  });
+
+  // (the user, 2026-12-07: the Assembler's C64 screen was empty at first, with the cursor in its top left corner)
+  it('has the screen a C64 has after its reset, and a run in Mimir\'s 6510 for Debug starts as it does: RUN or SYS typed', () => {
+    const r = readyC64(roms!)!, reset = resetScreen();
+    expect(Array.from(reset.codes)).toEqual(Array.from(r.ram.subarray(0x0400, 0x07e8)));
+    expect(Array.from(reset.colors)).toEqual(Array.from(r.color.subarray(0, 1000), b => b & 15));
+    expect([reset.border, reset.background]).toEqual([r.vic.regs[0x20] & 15, r.vic.regs[0x21] & 15]);
+    expect([reset.cursor?.row, reset.cursor?.col]).toEqual([r.ram[0xd6], r.ram[0xd3]]);
+    for (const source of [BARS, '* = $c000\nstart:\n  inc $d020\n  rts\n']) {
+      const c = checkAsm({ 'main.asm': source }, 'main.asm', 'kickass');
+      const whole = new AsmC64(c, { roms: roms! }), mine = asmMachine(c, 'kickass', undefined, undefined, true);
+      const a = whole.text(), b = mine.screen.state();
+      expect(Array.from(b.codes)).toEqual(Array.from(a.codes));
+      expect(Array.from(b.colors)).toEqual(Array.from(a.colors));
+      expect([b.border, b.background]).toEqual([a.border, a.background]);
+      expect([b.cursor?.row, b.cursor?.col]).toEqual([whole.m.ram[0xd6], whole.m.ram[0xd3]]);
+    }
   });
 
   it('starts a program without a BASIC line with SYS', () => {

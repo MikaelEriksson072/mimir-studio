@@ -19,7 +19,8 @@
  * colours at $d020 and $d021, so that `sta $0400,x` puts a character on it, `sta $d800,x` colours it, `lda $0400` reads
  * what CHROUT printed and `mem[0x0400]` in JavaScript is the screen's first cell. Each part is where no file of the
  * program and no scratchpad has bytes (a program that loads over $0400 keeps its bytes as its own); a run starts it
- * as a cleared screen. On a screen larger than the C64's (extended mode) the memory is its top left 40×25 cells, a row
+ * as a cleared screen, the Assembler's Debug as the C64's after a reset with RUN or SYS typed under READY.
+ * (TextScreen.ready). On a screen larger than the C64's (extended mode) the memory is its top left 40×25 cells, a row
  * of 40 after another, as on the C64.
  *
  * What a run leaves on it is a ScriptScreen, kept with the run (ScriptRun.screen) and drawn by the Scripts tab.
@@ -137,6 +138,10 @@ export function screenRanges(m: ScreenMemory | null | undefined): { start: numbe
   ];
 }
 
+/** What the C64 prints as it is switched on or reset (VICE's KERNAL and BASIC V2): the screen cleared, the start-up's
+ *  two lines, and BASIC's READY. with the cursor under it, at the start of the seventh row. */
+export const C64_START_TEXT = '\x93\r    **** COMMODORE 64 BASIC V2 ****\r\r 64K RAM SYSTEM  38911 BASIC BYTES FREE\r\rREADY.\r';
+
 /** The screen's parts in the memory as a run starts them: a cleared screen, spaces in light blue, the C64's border
  *  and background. */
 export function startScreenMemory(m: ScreenMemory): void {
@@ -167,6 +172,8 @@ export class TextScreen {
   private drew = false;
   /** a screen larger than 40×25 in the memory: the screen's memory as it was when last in step (codes, then colours) */
   private readonly last: Uint8Array | null = null;
+  /** the screen's memory as the run started it (memoryNow): what it has written there is what differs from it */
+  private first: Uint8Array | null = null;
 
   constructor(size: Partial<ScreenSize> = SCREEN_C64, memory: ScreenMemory | null = null) {
     const { cols, rows } = screenSize(size);
@@ -180,7 +187,24 @@ export class TextScreen {
     if (m) {
       startScreenMemory(m);
       if (!c64 && (m.screen || m.color)) { this.last = new Uint8Array(2000); this.sync(); }
+      this.first = this.memoryNow();
     }
+  }
+
+  /**
+   * The screen as the C64 has it after a reset (or switched on): cleared, light blue on blue, the start-up's lines and
+   * READY. with the cursor under it (C64_START_TEXT); with `typed`, that line typed at READY and RETURN pressed, the
+   * cursor under it, as when a program is started from READY (RUN, SYS2061). It is the screen's start: nothing on it
+   * counts as printed by the run (wrote).
+   */
+  ready(typed = ''): void {
+    this.color = C64_TEXT; this.rvs = false; this.quote = false; this.insert = 0; this.lower = false; this.font = null;
+    this.border = C64_BORDER; this.background = C64_BACKGROUND;
+    this.text(C64_START_TEXT);
+    if (typed) this.text(`${typed}\r`);
+    this.sync();
+    this.drew = false;
+    this.first = this.memoryNow();
   }
 
   /** the border's and the background's colours (in the memory at $d020 and $d021 when the screen is there) */
@@ -193,12 +217,21 @@ export class TextScreen {
   get wrote(): boolean { return this.drew || this.memoryWrote(); }
   set wrote(v: boolean) { this.drew = v; }
   private memoryWrote(): boolean {
-    const m = this.memory;
-    if (!m) return false;
+    const m = this.memory, f = this.first;
+    if (!m || !f) return false;
     const mem = m.mem;
-    if (m.screen) for (let a = SCREEN_RAM; a < SCREEN_RAM + 1000; a++) if (mem[a] !== 0x20) return true;
-    if (m.color) for (let a = COLOR_RAM; a < COLOR_RAM + 1000; a++) if ((mem[a] & 15) !== C64_TEXT) return true;
-    return m.regs && ((mem[BORDER_AT] & 15) !== C64_BORDER || (mem[BACKGROUND_AT] & 15) !== C64_BACKGROUND);
+    if (m.screen) for (let i = 0; i < 1000; i++) if (mem[SCREEN_RAM + i] !== f[i]) return true;
+    if (m.color) for (let i = 0; i < 1000; i++) if ((mem[COLOR_RAM + i] & 15) !== (f[1000 + i] & 15)) return true;
+    return m.regs && ((mem[BORDER_AT] & 15) !== (f[2000] & 15) || (mem[BACKGROUND_AT] & 15) !== (f[2001] & 15));
+  }
+  /** the screen's memory as it is now: its codes, its colours, the border and the background (null: it has none) */
+  private memoryNow(): Uint8Array | null {
+    const m = this.memory;
+    if (!m) return null;
+    const s = new Uint8Array(2002), mem = m.mem;
+    s.set(mem.subarray(SCREEN_RAM, SCREEN_RAM + 1000)); s.set(mem.subarray(COLOR_RAM, COLOR_RAM + 1000), 1000);
+    s[2000] = mem[BORDER_AT]; s[2001] = mem[BACKGROUND_AT];
+    return s;
   }
 
   /**
@@ -361,6 +394,14 @@ export class TextScreen {
       lower: this.lower, ...(this.font ? { font: this.font.slice() } : {}), cursor: { col: this.col, row: this.row, color: this.color }, wrote: this.wrote,
     };
   }
+}
+
+/** The C64's screen after a reset (TextScreen.ready), on a screen of `size` (at its top left): what a C64 screen
+ *  shows before anything has run on it. */
+export function resetScreen(size: Partial<ScreenSize> = SCREEN_C64): ScriptScreen {
+  const s = new TextScreen(size);
+  s.ready();
+  return s.state();
 }
 
 /** The routines of the KERNAL and BASIC that print, which a script's run in memory does itself (screenRoutine). */

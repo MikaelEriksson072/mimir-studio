@@ -3844,7 +3844,8 @@ $06, $08` i `.asm`-filen efter en körning.
     och bakgrundsfärgen på `$d020` och `$d021`. `sta $0400,x` sätter ett tecken på skärmen, `sta $d800,x` färgar det,
     `inc $d020` byter ramfärg och `lda $0400` läser det CHROUT skrev; i JavaScript är `mem[0x0400]` skärmens första
     cell (och `screen.border` är `mem[0xd020]`), också det programmets kod skriver där från `cpu.call`. En körning
-    börjar med en rensad skärm där (mellanslag i ljusblått, C64:ans ram och bakgrund). Varje del är skärmens bara där
+    börjar med en rensad skärm där (mellanslag i ljusblått, C64:ans ram och bakgrund); Assemblerns Debug med C64:ans
+    skärm efter reset och RUN eller SYS skrivet under READY. (10.7). Varje del är skärmens bara där
     ingen fil i programmet och ingen scratchpad har byte (`screenMemory`: ett program som laddar över `$0400` behåller
     sina byte, och skärmen har dem då inte). Det som skrivs där hör till skärmen: det räknas inte bland det körningen
     ändrade utanför programmet och visas inte under *Memory it wrote* (`screenRanges`). I extended mode är minnet
@@ -5551,6 +5552,18 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   registren); raden till höger säger det senaste bygget och om VICE startades.
 - **C64-skärmen** bredvid koden är skripteditorns (samma inställningar): vad programmet skriver ut och skriver till
   skärmminnet medan det körs i Mimir.
+  - **Som en C64 efter reset** (2026-12-07; användaren: "ser man cursor längst upp till vänster i början. Skulle vilja
+    se orginal skärmen som c64 har efter en reset"). Innan något har körts visar den C64:ans skärm efter en reset, inte
+    en tom skärm med markören i övre vänstra hörnet: `**** COMMODORE 64 BASIC V2 ****` på rad 2,
+    ` 64K RAM SYSTEM  38911 BASIC BYTES FREE` på rad 4, `READY.` på rad 6 och markören under den, ljusblått på blått
+    (`resetScreen`, `TextScreen.ready`, `C64_START_TEXT`; `ScriptScreenPanel`s `resetIdle`, bara Assemblerns: skript-
+    editorns och re-assemblerns är som förut). Debug i Mimirs 6510 börjar med samma skärm och raden som hela C64:an
+    skriver vid READY under den, `RUN` för en BASIC-rad, annars `SYS` och starten (`asmStartLine`, delad med
+    `AsmC64`), markören på raden efter; den står också i skärmminnet, så programmet skriver ut under den och läser den
+    med `lda $0400`, som på en C64. Det räknas inte som något körningen skrev (`wrote` jämför med skärmens start).
+    Testerna för rutiner (`@test`) börjar som förut med en rensad skärm (`asmMachine`s `fromReady`). Kontrollerat mot
+    Sindris C64 med VICE:s ROM: skärmkoderna, färgerna, ram och bakgrund och markörens rad och kolumn (`$d6`, `$d3`)
+    är desamma efter reset och när programmet startas med RUN och med SYS.
 - **Från ett skript** (10.3, `debug`): ett JavaScript-skript läser debuggern som den står (`debug.live`: register,
   rad, spår, profil, rastertid) och säger åt den att stega, köra till en rad eller en rasterrad och fortsätta, sätter
   brytpunkterna och startar Debug (`debug.open({ go, machine, to })`), och kör programmet i en egen hel C64

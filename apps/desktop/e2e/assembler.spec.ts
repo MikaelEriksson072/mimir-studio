@@ -83,15 +83,30 @@ test('the Assembler: a new project with a program, its files beside the code, ch
   await expect(runsIn).toHaveValue('c64');
   await expect(runsIn.locator('option')).toHaveText(['Whole C64', 'Memory only']);
   await app.evaluate(({ ipcMain }) => { ipcMain.removeHandler('toolchain:roms'); ipcMain.handle('toolchain:roms', () => null); });
-  // Debug: the program in Mimir's 6510, stopped before its first instruction (line 7, lda #BORDER)
+  // the C64 screen before anything has run: the C64's after a reset, the cursor under READY. (it was an empty screen,
+  // the cursor in its top left corner)
+  const screenRows = async () => ((await page.getByLabel('Text on the C64 screen').textContent()) ?? '').split('\n').slice(0, 8);
+  const cursorAt = () => page.locator('.scr-screen-col .c64-cursor').evaluate(e => {
+    const s = (e.parentElement as HTMLElement).getBoundingClientRect().width / 384, px = (v: string) => parseFloat(v) / s;
+    // (|| 0: no -0)
+    return [Math.round((px(e.style.left) - 32) / 8) || 0, Math.round((px(e.style.top) - 36) / 8) || 0];
+  });
+  const reset = ['', '    **** COMMODORE 64 BASIC V2 ****', '', ' 64K RAM SYSTEM  38911 BASIC BYTES FREE', '', 'READY.'];
+  await page.getByRole('button', { name: /C64 screen/ }).click();
+  await expect.poll(screenRows).toEqual([...reset, '', '']);
+  expect(await cursorAt()).toEqual([0, 6]);
+  await shot(page, '4-reset-screen');
+  // Debug: the program in Mimir's 6510, stopped before its first instruction (line 7, lda #BORDER); its screen as the
+  // C64's when RUN is typed under READY.
   await page.getByRole('button', { name: /^Debug/ }).click();
   const debugger_ = page.getByRole('complementary', { name: 'Debugger' });
   await expect(debugger_.getByRole('status')).toContainText('main.asm line 7');
   await expect(toast(page, /^VICE's ROMs were not found, so Debug runs in Mimir's 6510, memory only/)).toBeVisible();
   await expect(page.getByRole('note').filter({ hasText: 'Debugging in Mimir\'s 6510, memory only, as VICE\'s ROMs were not found' })).toBeVisible();
+  await expect.poll(screenRows).toEqual([...reset, 'RUN', '']);
+  expect(await cursorAt()).toEqual([0, 7]);
   await page.getByRole('button', { name: /^Step/ }).click();
   await expect(debugger_.getByRole('table', { name: 'Registers' })).toContainText('$06');
-  await page.getByRole('button', { name: /C64 screen/ }).click();
   await shot(page, '4-debug');
   await page.getByRole('button', { name: /^Continue/ }).click();
   await expect(page.getByRole('tabpanel', { name: 'Last run' })).toContainText('Returned with an RTS');

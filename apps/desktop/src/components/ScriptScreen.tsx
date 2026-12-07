@@ -14,10 +14,11 @@
  * head, Raster on or off), a box round each sprite the VIC drew in the frame, its number in the box's top left corner (a
  * sprite used again further down, a box each time). Speed in its head is how fast a whole C64 goes when it
  * runs on in its time: slower than a C64, as a C64, or Turbo. Under the picture of a whole C64 with a disk drive or a
- * datasette, the timeline of what they did (LoadTimeline: Loads in its head). */
+ * datasette, the timeline of what they did (LoadTimeline: Loads in its head). Before anything has run, the Assembler's
+ * shows the C64's screen after a reset (resetIdle), the others an empty screen. */
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { baCycles, badCycles, baRuns, beamPixel, c64SpeedText, h4, ioRegister, VIC_BANK, C64_SPEEDS, C64_TURBO, C64_BACKGROUND, C64_BORDER, C64_TEXT, h2, SCREEN_C64, screenRowText, screenSize, VIC_SCREEN, type RasterBeam, type MediaTimeline, type ScreenSize, type ScriptScreen, type VicLineUse, type VicScreen, type VicSpriteShow, type VicWriteMark } from '@mimir/core';
+import { baCycles, badCycles, baRuns, beamPixel, c64SpeedText, h4, ioRegister, VIC_BANK, C64_SPEEDS, C64_TURBO, C64_BACKGROUND, C64_BORDER, C64_TEXT, h2, resetScreen, SCREEN_C64, screenRowText, screenSize, VIC_SCREEN, type RasterBeam, type MediaTimeline, type ScreenSize, type ScriptScreen, type VicLineUse, type VicScreen, type VicSpriteShow, type VicWriteMark } from '@mimir/core';
 import { charRom } from '../lib/charrom';
 import { builtinFont } from '../lib/gfxview';
 import { Icon } from '../lib/icons';
@@ -106,6 +107,9 @@ export interface ScriptScreenProps {
   backOn?: boolean;
   onBackOn?: (on: boolean) => void;
   onLoadGo?: ((cycles: number) => void) | null;
+  /** with no screen (nothing has run yet), the C64's after a reset (the Assembler's): the start-up's lines and READY.,
+   *  the cursor under it; else an empty screen, the cursor in its top left corner */
+  resetIdle?: boolean;
 }
 
 /** a measured speed in words: '37%', '412%' */
@@ -432,7 +436,7 @@ function Picture({ base, cursor, scale, dpr, label, beam = null, lines = null, a
   );
 }
 
-export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, size, live, onExtended, onZoom, onMag, onSize, onCopy, onClose, picture = null, frame = 0, keys = null, tools = null, bar = null, beam = null, lines: vicLines = null, writes = null, writesOn = true, onWritesOn, writeWhere = null, onWrite = null, raster = false, onRaster, sprites = null, spritesOn = false, onSpritesOn, onRasterLine = null, speed = 1, onSpeed, rate = null, media = null, loadsOn = true, onLoadsOn, onLoadAddr = null, onLoadMenu = null, backOn = true, onBackOn, onLoadGo = null }: ScriptScreenProps) {
+export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, size, live, onExtended, onZoom, onMag, onSize, onCopy, onClose, picture = null, frame = 0, keys = null, tools = null, bar = null, beam = null, lines: vicLines = null, writes = null, writesOn = true, onWritesOn, writeWhere = null, onWrite = null, raster = false, onRaster, sprites = null, spritesOn = false, onSpritesOn, onRasterLine = null, speed = 1, onSpeed, rate = null, media = null, loadsOn = true, onLoadsOn, onLoadAddr = null, onLoadMenu = null, backOn = true, onBackOn, onLoadGo = null, resetIdle = false }: ScriptScreenProps) {
   // (a C64's picture is the VIC's: never extended)
   const extended = wantExtended && !picture;
   // the raster beam over the VIC's picture, while the Raster switch is on; debugging, a click on a line runs to it
@@ -482,9 +486,6 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
   };
   const [font, setFont] = useState<FontState>({ rom: null, state: null });
   useEffect(() => { let on = true; void charRom().then(r => { if (on) setFont({ rom: r?.found ? r.bytes : null, state: r?.found ? 'rom' : 'none' }); }); return () => { on = false; }; }, []);
-  const lower = !!screen?.lower;
-  const glyphs = useMemo(() => screen?.font ?? (font.rom ? font.rom.subarray(lower ? 0x800 : 0, lower ? 0x1000 : 0x800) : lower ? builtinLower() : builtinFont()), [font.rom, lower, screen?.font]);
-
   // the room the picture has in the panel
   const [body, setBody] = useState<HTMLDivElement | null>(null);
   const room = useRoom(body);
@@ -497,6 +498,12 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
   }, [extended, zoom, room]);
   useEffect(() => { if (extended && room.w && (grid.cols !== size.cols || grid.rows !== size.rows)) onSize(grid); }, [extended, room.w, grid, size, onSize]);
 
+  // what is drawn: the run's screen, or with none the C64's after a reset (resetIdle), as large as the screen is
+  const idle = useMemo(() => (resetIdle && !screen ? resetScreen(grid) : null), [resetIdle, screen, grid]);
+  const shown = screen ?? idle;
+  const lower = !!shown?.lower;
+  const glyphs = useMemo(() => shown?.font ?? (font.rom ? font.rom.subarray(lower ? 0x800 : 0, lower ? 0x1000 : 0x800) : lower ? builtinLower() : builtinFont()), [font.rom, lower, shown?.font]);
+
   const pw = picture ? picture.width : grid.cols * 8 + 2 * BX, ph = picture ? picture.height : grid.rows * 8 + 2 * BY;
   // CSS pixels to a C64 pixel: in extended mode the size picked (smaller only when 40×25 does not fit); else the zoom
   // picked, or (Fit) as big as the panel has room for
@@ -505,7 +512,7 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
   const scale = !room.w ? 1 : extended ? Math.min(devicePixels(zoom, room.dpr) / room.dpr, Math.min(room.w / pw, room.h / ph))
     : zoomed ? devicePixels(mag, room.dpr) / room.dpr : fit;
 
-  const border = screen?.border ?? C64_BORDER, background = screen?.background ?? C64_BACKGROUND;
+  const border = shown?.border ?? C64_BORDER, background = shown?.background ?? C64_BACKGROUND;
   // the picture, a C64 pixel a pixel
   const base = useMemo(() => {
     const cv = document.createElement('canvas');
@@ -523,8 +530,8 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
     const rgb = C64.map(hexRgb), [br, bgc, bb] = rgb[border & 15], bg = rgb[background & 15];
     for (let o = 0; o < px.length; o += 4) { px[o] = br; px[o + 1] = bgc; px[o + 2] = bb; px[o + 3] = 255; }
     for (let r = 0; r < grid.rows; r++) for (let c = 0; c < grid.cols; c++) {
-      const on = !!screen && r < screen.rows && c < screen.cols, k = on ? r * screen!.cols + c : 0;
-      const code = on ? screen!.codes[k] : 0x20, fg = rgb[on ? screen!.colors[k] & 15 : C64_TEXT];
+      const on = !!shown && r < shown.rows && c < shown.cols, k = on ? r * shown!.cols + c : 0;
+      const code = on ? shown!.codes[k] : 0x20, fg = rgb[on ? shown!.colors[k] & 15 : C64_TEXT];
       for (let y = 0; y < 8; y++) {
         const bits = glyphs[code * 8 + y] ?? 0, row = (BY + r * 8 + y) * pw + BX + c * 8;
         for (let x = 0; x < 8; x++) {
@@ -535,10 +542,10 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
     }
     ctx.putImageData(img, 0, 0);
     return cv;
-  }, [screen, glyphs, grid, pw, ph, border, background, picture, frame]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [shown, glyphs, grid, pw, ph, border, background, picture, frame]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // the cursor: the character under it inverse, in the cursor's colour, blinking (none on a whole C64's screen)
-  const cur = picture ? null : screen ? screen.cursor : { col: 0, row: 0, color: C64_TEXT };
+  const cur = picture ? null : shown ? shown.cursor : { col: 0, row: 0, color: C64_TEXT };
   const cursorGlyph = useMemo(() => {
     if (!cur) return null;
     const cv = document.createElement('canvas');
@@ -546,14 +553,14 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
     const ctx = cv.getContext('2d');
     if (!ctx) return cv;
     const img = ctx.createImageData(8, 8), px = img.data, rgb = C64.map(hexRgb), fg = rgb[cur.color & 15], bg = rgb[background & 15];
-    const code = (screen && cur.row < screen.rows && cur.col < screen.cols ? screen.codes[cur.row * screen.cols + cur.col] : 0x20) ^ 0x80;
+    const code = (shown && cur.row < shown.rows && cur.col < shown.cols ? shown.codes[cur.row * shown.cols + cur.col] : 0x20) ^ 0x80;
     for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
       const [cr, cg, cb] = ((glyphs[code * 8 + y] ?? 0) >> (7 - x)) & 1 ? fg : bg, o = (y * 8 + x) * 4;
       px[o] = cr; px[o + 1] = cg; px[o + 2] = cb; px[o + 3] = 255;
     }
     ctx.putImageData(img, 0, 0);
     return cv;
-  }, [screen, cur?.col, cur?.row, cur?.color, glyphs, background]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [shown, cur?.col, cur?.row, cur?.color, glyphs, background]); // eslint-disable-line react-hooks/exhaustive-deps
   const cursor: CursorPic | null = cur && cursorGlyph && cur.col < grid.cols && cur.row < grid.rows ? { col: cur.col, row: cur.row, glyph: cursorGlyph } : null;
 
   // zooming keeps the point of the screen under the pointer (or the panel's middle) where it was
@@ -621,7 +628,7 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
     return () => window.removeEventListener('keydown', onKey, true);
   }, [large]);
 
-  const lines = useMemo(() => (screen ? screenLines(screen, grid.cols, grid.rows) : []), [screen, grid]);
+  const lines = useMemo(() => (shown ? screenLines(shown, grid.cols, grid.rows) : []), [shown, grid]);
   const other = !!screen && !live && (screen.cols !== grid.cols || screen.rows !== grid.rows);
   const sizeText = `${grid.cols}×${grid.rows}`;
   const label = `C64 screen, ${grid.cols} by ${grid.rows} characters`;
@@ -677,8 +684,8 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
             {SCREEN_MAGS.map(m => <option key={m} value={m}>{m}×</option>)}
           </select>}
         <button ref={largeBtn} className="icon-btn" aria-label="Show the screen large" aria-pressed={large} title="Show the screen large: as big as the window has room for, over it (a click or Esc puts it back; a double-click on the screen does the same, but where a click on it runs to a raster line). While debugging it shows the run as it goes" onClick={() => setLarge(true)}><Icon name="zoomin" size={14} /></button>
-        <button className="icon-btn" aria-label="Copy the screen as text" title="Copy what is on the screen as text" disabled={!screen}
-          onClick={() => { if (!screen) return; const l = [...lines]; while (l.length && !l[l.length - 1]) l.pop(); onCopy(l.join('\n'), 'the screen\'s text'); }}><Icon name="copy" size={13} /></button>
+        <button className="icon-btn" aria-label="Copy the screen as text" title="Copy what is on the screen as text" disabled={!shown}
+          onClick={() => { if (!shown) return; const l = [...lines]; while (l.length && !l[l.length - 1]) l.pop(); onCopy(l.join('\n'), 'the screen\'s text'); }}><Icon name="copy" size={13} /></button>
         <button className="icon-btn" aria-label="Close the C64 screen" title="Close the C64 screen (what the run printed is kept: open it again to see it)" onClick={onClose}><Icon name="x" size={13} /></button>
       </div>
       {bar && <div className="c64s-bar">{bar}</div>}

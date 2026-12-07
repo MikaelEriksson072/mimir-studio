@@ -1,7 +1,7 @@
 /* A script's C64 screen (spec 10.3): the KERNAL's screen editor on 40×25 (or larger) cells, `screen` in JavaScript,
  * CHROUT and the other printing routines in a run in memory, and the whole C64's own screen. */
 import { describe, expect, it } from 'vitest';
-import { c64Color, checkScript, runJs, runScript, runScriptInC64, ScriptMachine, SCREEN_C64, screenSize, screenTraps, textPetscii, TextScreen, type ScriptEnv, type ScriptScreen, type UserScript } from '../src';
+import { asmMachine, c64Color, checkAsm, checkScript, resetScreen, runJs, runScript, runScriptInC64, ScriptMachine, SCREEN_C64, screenSize, screenTraps, textPetscii, TextScreen, type ScriptEnv, type ScriptScreen, type UserScript } from '../src';
 import { findC64Roms } from '../src/node';
 import { fromSource } from './helpers/programs';
 
@@ -274,6 +274,35 @@ describe('the screen in the memory of a run in memory', () => {
     expect(j.screen!.codes[at(j.screen!, 39, 24)]).toBe(0x18);
     expect(j.screen!.codes[at(j.screen!, 50, 28)]).toBe(0x19);
     expect(j.screen!.codes[at(j.screen!, 1, 0)]).toBe(0x1a);
+  });
+
+  it('starts as the C64\'s after a reset with RUN or SYS typed in the Assembler\'s Debug: what the program prints goes under it', () => {
+    // (on its own: the start-up's lines and READY., the cursor at the start of the seventh row; nothing printed by a run)
+    const reset = resetScreen();
+    expect([1, 3, 5].map(r => rowText(reset, r))).toEqual(['    **** COMMODORE 64 BASIC V2 ****', ' 64K RAM SYSTEM  38911 BASIC BYTES FREE', 'READY.']);
+    expect([0, 2, 4, 6].map(r => rowText(reset, r))).toEqual(['', '', '', '']);
+    expect(reset.cursor).toEqual({ col: 0, row: 6, color: 14 });
+    expect([reset.border, reset.background, reset.colors.every(c => c === 14), reset.lower, reset.wrote]).toEqual([14, 6, true, false, false]);
+    // (at the top left of a larger screen)
+    const big = resetScreen({ cols: 60, rows: 30 });
+    expect([big.cols, big.rows, rowText(big, 5), big.cursor?.row]).toEqual([60, 30, 'READY.', 6]);
+    // the Assembler's Debug in Mimir's 6510: the line typed under READY., in the memory too; the program prints under it
+    const c = checkAsm({ 'main.asm': 'BasicUpstart2(start)\nstart:\n  lda $0400+40*5\n  sta $c100\n  lda #$48\n  jsr $ffd2\n  lda #$49\n  jsr $ffd2\n  rts\n' }, 'main.asm', 'kickass');
+    const m = asmMachine(c, 'kickass', undefined, undefined, true);
+    expect(rowText(m.screen.state(), 6)).toBe('RUN');
+    expect([m.screen.col, m.screen.row, m.screen.wrote, m.mem[0x0400 + 40 + 4]]).toEqual([0, 7, false, 0x2a]);
+    expect(m.runUntil(null)).toBe('ended');
+    const r = m.result(), sc = r.screen!;
+    expect([4, 5, 6, 7].map(row => rowText(sc, row))).toEqual(['', 'READY.', 'RUN', 'HI']);
+    // (the program read READY.'s R from the screen's memory)
+    expect(r.mem[0xc100]).toBe(0x12);
+    // SYS and the start for a program with no BASIC line; a routine's test (no fromReady) has the screen cleared
+    const sys = checkAsm({ 'main.asm': '* = $c000\nstart:\n  rts\n' }, 'main.asm', 'kickass');
+    expect(rowText(asmMachine(sys, 'kickass', undefined, undefined, true).screen.state(), 6)).toBe('SYS49152');
+    expect(asmMachine(sys, 'kickass').screen.state().codes.every(b => b === 0x20)).toBe(true);
+    // (a larger screen: the typed line in its top left 40×25 in the memory too)
+    const wide = asmMachine(sys, 'kickass', { cols: 60, rows: 30 }, undefined, true);
+    expect([rowText(wide.screen.state(), 6), wide.mem[0x0400 + 40 * 6], wide.screen.wrote]).toEqual(['SYS49152', 0x13, false]);
   });
 
   it('is left to the program where it has bytes: a program over $0400 keeps its own', () => {

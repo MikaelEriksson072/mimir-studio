@@ -16,7 +16,7 @@
  * ===================================================================== */
 import { applyIo, C64, Cart, Datasette, disassemble, driveDisk, driveWith, POWER_ON, readyC64, ROMH, ROML, tapPulses, TYPED_BACK, VIC_BANK_REG, type CartImage, type Cpu, type MachineState, type Roms, type StartIo } from '@mimir/sindri';
 import type { Addr } from './types';
-import type { AsmCheck } from './asm-project';
+import { asmStartLine, type AsmCheck } from './asm-project';
 import type { AssembleResult } from './types';
 import type { ScriptCheck, ScriptEnd, ScriptRun, StackEntry } from './script';
 import { c64TextScreen, type ScriptScreen } from './script-screen';
@@ -474,7 +474,7 @@ export class AsmC64 {
     // a BASIC program's end, where LOAD puts it: RUN keeps its variables after the program
     if (basicEnd) for (const p of [0x2d, 0x2f, 0x31, 0xae]) { m.ram[p] = basicEnd & 0xff; m.ram[p + 1] = (basicEnd >> 8) & 0xff; }
     // started as from READY: RUN for its BASIC line, else SYS and its start; stopped where its first instruction is
-    const line = c.entryFrom === 'basic' ? 'RUN' : `SYS${c.entry}`;
+    const line = asmStartLine(c);
     this.typed = loaded ? `${diskLoad ? `LOAD"${diskLoad.shown}",8,1` : 'LOAD'}, then ${line}` : line;
     const keys = [...`${line}\r`].map(ch => (ch === '\r' ? 0x0d : ch.charCodeAt(0)));
     m.ram.set(keys, 0x0277); m.ram[0xc6] = keys.length;
