@@ -12,7 +12,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } 
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
 import { AsmC64, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, asmRoutineAt, asmTestLines, asmLoopAt, asmLoopLeft, debugLiveData, profileRows, RunTrace, type ScriptDebugLive, runAsmTests, asmZeroPage, type ZpMap, asmLint, type AsmLint, ASM_TEMPLATES, asmTemplateText, type AsmTemplateId, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, C64Pace, C64_TURBO, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type RasterBeam, type VicLineUse, type VicWriteMark, type VicSpriteShow, type Roms, type VicScreen } from '@mimir/core';
 import { asmEncodingAt, debugCommandText } from '@mimir/core';
-import type { MediaTimeline, ScriptAssemblerData, ScriptAssemblerRequest, ScriptDebugRequest } from '@mimir/core';
+import type { MediaTimeline, ScriptAssemblerData, ScriptAssemblerRequest, ScriptDebugRequest, Settings } from '@mimir/core';
 import { secondsText, type LoadPlace } from './LoadTimeline';
 import { ASM_SOURCE, ASM_TEXT, asmFileKind, asmMakeProblems, asmNewFileName, asmNewFilePath, asmNewFileText, type AsmFileKind, type AsmMakeProblem, type AsmNewKind, type AsmTools, asmAddrOf, asmDiskImage, asmImportInMain, asmArgLibdirs, asmDropPath, asmCallSite, asmEndText, asmLineAt, asmMacroAt, asmMacroAddrs, asmMachine, checkAsm, dataFiles, endedWell, h4, LANG_TITLE, mainFile, splitArgs, splitLabel, type Addr, type AsmCheck, type ScriptLang, type ScriptMachine } from '@mimir/core';
 import type { AsmChangeRequest, AsmEntry, AsmFolder, AsmStartInfo, BuildResult, GitVersion } from '../../shared/ipc';
@@ -295,6 +295,9 @@ export interface AssemblerTabProps {
   tools: AsmTools;
   /** Settings at the Assembler project page (the project's language, main file, arguments, where Debug runs) */
   onSettings: () => void;
+  /** how Import writes a disassembled program's hardware registers and KERNAL routines (Settings → Assembler project):
+   *  names from include/c64-hardware.asm, names defined in its sources, or their addresses */
+  hw: Settings['hwInclude'];
   /** the bookmarks (info.bookmarks): Ctrl+F2 on a line asks for the editor of the bookmark there (`id`) or of a new one
    *  (`end`: the last line selected); a click on a bookmark's mark shows its note in the list; the bookmarks that moved
    *  with their lines as the code was edited; a file or folder renamed (its bookmarks follow it) */
@@ -326,7 +329,7 @@ interface WorkspaceProps extends AssemblerTabProps {
   onFolder: (f: AsmFolder) => void;
 }
 
-function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onMenu, onRelease, toolArgs, tools, onSettings, onBookmark, onBookmarkSelect, onBookmarkLines, onBookmarksRenamed, onPick }: WorkspaceProps) {
+function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onMenu, onRelease, toolArgs, tools, onSettings, hw, onBookmark, onBookmarkSelect, onBookmarkLines, onBookmarksRenamed, onPick }: WorkspaceProps) {
   const dir = folder.dir;
   const ui = useAssembler();
   const activeRef = useRef(active); activeRef.current = active;
@@ -2901,7 +2904,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
         onSave={(n, b) => void saveExport(n, b)} onClose={() => setExporting(null)} />}
       {diskAsk && main && <AsmDiskExport main={main} check={check} entries={folder.entries} read={diskRead} start={diskAsk.start} busy={diskBusy}
         onMake={c => void makeDisk(c)} onClose={() => setDiskAsk(null)} />}
-      {importAsk && <AsmImport lang={lang} dir={dir} paths={new Set(folder.entries.map(e => e.path))} folders={folder.entries.filter(e => e.dir).map(e => e.path)} main={main} names={new Set(check?.names.keys() ?? [])}
+      {importAsk && <AsmImport lang={lang} hw={hw} dir={dir} paths={new Set(folder.entries.map(e => e.path))} folders={folder.entries.filter(e => e.dir).map(e => e.path)} main={main} names={new Set(check?.names.keys() ?? [])}
         folder={importAsk.folder} onImport={r => void importFiles(r)} onClose={() => setImportAsk(null)} />}
       {blockAsk && <AsmBlockDialog lang={lang} dir={dir} source={blockAsk.path} paths={paths} names={new Set(check?.names.keys() ?? [])} kind={blockAsk.kind} lib={blockAsk.lib} encBefore={blockAsk.enc}
         onInsert={b => void insertBlock(b, blockAsk)} onClose={() => { const to = blockAsk.side ? ed2 : ed; setBlockAsk(null); requestAnimationFrame(() => to.current?.focus()); }} />}

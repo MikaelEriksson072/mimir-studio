@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   ASM_IMPORT_PICTURES, ASM_SOURCE, asmImportChoices, asmImportDefault, asmImportImageFiles, asmImportInfo, asmImportPlan, asmImportProgramFiles, h4, isDiskImage, notPacked,
   pictureData, rgbCharset, rgbPicture, rgbSprites, type AsmImportContext, type AsmImportedProgram, type AsmImportFile, type AsmImportInfo, type AsmImportItem,
-  type AsmImportOut, type AsmImportPick, type AsmImportSrc, type LibraryColors, type LibraryItem, type Rgba, type ScriptLang,
+  type AsmImportOut, type AsmImportPick, type AsmImportSrc, type LibraryColors, type LibraryItem, type Rgba, type ScriptLang, type Settings,
 } from '@mimir/core';
 import { Icon } from '../lib/icons';
 import { LIB_COLORS } from '../lib/library';
@@ -26,6 +26,8 @@ export interface AsmImportResult { files: AsmImportFile[]; open: string | null; 
 
 export interface AsmImportProps {
   lang: ScriptLang;
+  /** how a program disassembled writes the hardware registers and KERNAL routines (Settings → Assembler project) */
+  hw: Settings['hwInclude'];
   /** the project's folder, its files and folders (paths in it), the main file, the program's names */
   dir: string;
   paths: ReadonlySet<string>;
@@ -60,7 +62,7 @@ const BY_KIND = '\u0000';
 let nextId = 1;
 const extOf = (n: string) => /\.([^.]+)$/.exec(n)?.[1].toLowerCase() ?? '';
 const parseAddr = (s: string): number | null => { const t = s.trim().replace(/^\$|^0x/i, ''); return /^[0-9a-f]{1,4}$/i.test(t) ? parseInt(t, 16) : null; };
-const progKey = (r: Row, lang: ScriptLang) => `${r.id}:${r.unpack}:${lang}`;
+const progKey = (r: Row, lang: ScriptLang, hw: Settings['hwInclude']) => `${r.id}:${r.unpack}:${lang}:${hw}`;
 
 /** a picture of the PC's decoded to RGBA (null: not a picture the browser reads, or larger than 4096 × 4096) */
 async function decodePicture(bytes: Uint8Array): Promise<Rgba | null> {
@@ -76,7 +78,10 @@ async function decodePicture(bytes: Uint8Array): Promise<Rgba | null> {
   } catch { return null; }
 }
 
-const SRC_LABEL: Record<AsmImportSrc, string> = { none: 'None', load: 'One that loads the file', bytes: '.byte lines in place of the file' };
+/** how a program disassembled writes its registers and KERNAL routines, as the project has chosen */
+const HW_TEXT: Record<Settings['hwInclude'], string> = { import: 'by name, from include/c64-hardware.asm', inline: 'by name, defined in its sources', none: 'as addresses ($d020, $ffd2)' };
+
+const SRC_LABEL: Record<AsmImportSrc, string> ={ none: 'None', load: 'One that loads the file', bytes: '.byte lines in place of the file' };
 
 export function AsmImport(p: AsmImportProps) {
   const [rows, setRows] = useState<Row[]>([]);
@@ -123,7 +128,7 @@ export function AsmImport(p: AsmImportProps) {
   useEffect(() => {
     for (const r of rows) {
       if (!r.on || !listed(r) || r.pick.as !== 'source') continue;
-      const k = progKey(r, p.lang);
+      const k = progKey(r, p.lang, p.hw);
       if (progs.has(k)) continue;
       setProgs(m => new Map(m).set(k, { busy: true }));
       void (async () => {
@@ -139,12 +144,12 @@ export function AsmImport(p: AsmImportProps) {
           } catch (e) { note = `Sindri: ${errorText(e)}`; }
         }
         try {
-          const res = await exportWorker().importProgram(r.item.name, prg, p.lang, entry);
+          const res = await exportWorker().importProgram(r.item.name, prg, p.lang, entry, p.hw);
           setProgs(m => new Map(m).set(k, { r: res, note }));
         } catch (e) { setProgs(m => new Map(m).set(k, { error: errorText(e) })); }
       })();
     }
-  }, [rows, progs, p.lang]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [rows, progs, p.lang, p.hw]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** what each file writes, planned in the list's order (a name one takes, the next does not) */
   const plans = useMemo(() => {
@@ -154,7 +159,7 @@ export function AsmImport(p: AsmImportProps) {
       if (!r.on || !listed(r)) continue;
       if (r.pick.as === 'files') { out.set(r.id, 'files'); continue; }
       if (r.pick.as === 'source') {
-        const s = progs.get(progKey(r, p.lang));
+        const s = progs.get(progKey(r, p.lang, p.hw));
         if (!s || 'busy' in s) { out.set(r.id, 'busy'); continue; }
         if ('error' in s) { out.set(r.id, { files: [], open: null, problem: s.error, note: null }); continue; }
         const o = asmImportProgramFiles(r.item, s.r, ctx);
@@ -164,7 +169,7 @@ export function AsmImport(p: AsmImportProps) {
       out.set(r.id, asmImportPlan(r.item, r.info, r.pick, ctx));
     }
     return out;
-  }, [rows, into, progs, p.lang, p.main, p.paths, p.names]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [rows, into, progs, p.lang, p.hw, p.main, p.paths, p.names]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const planned = [...plans.values()].filter((o): o is AsmImportOut => typeof o === 'object');
   const count = planned.reduce((n, o) => n + o.files.length, 0);
@@ -224,7 +229,7 @@ export function AsmImport(p: AsmImportProps) {
             })}
           </div>
           : <p className="muted small ai-empty">Choose files to import: each is read for what it is, and you choose what it becomes in the project.</p>}
-        {cur && listed(cur) && <Detail row={cur} plan={plans.get(cur.id)} prog={progs.get(progKey(cur, p.lang))} lang={p.lang} set={f => set(cur.id, f)} />}
+        {cur && listed(cur) && <Detail row={cur} plan={plans.get(cur.id)} prog={progs.get(progKey(cur, p.lang, p.hw))} lang={p.lang} hw={p.hw} set={f => set(cur.id, f)} />}
         {p.main && sources.length > 0 && <label className="check ai-inmain">
           <input type="checkbox" checked={inMain} onChange={e => setInMain(e.target.checked)} />
           <span>Put {sources.length === 1 ? 'the source' : `the ${sources.length} sources`} in the program: <span className="mono">{tass ? '.include' : '#import'}</span> {sources.length === 1 ? 'a line' : 'lines'} at the end of <span className="mono">{p.main}</span>
@@ -248,7 +253,7 @@ export function AsmImport(p: AsmImportProps) {
 }
 
 /** the chosen file: what it becomes, the source made with it, how it is drawn, where its block goes, and what is written */
-function Detail({ row: r, plan, prog, lang, set }: { row: Row; plan: AsmImportOut | 'busy' | 'files' | undefined; prog: Prog | undefined; lang: ScriptLang; set: (f: (r: Row) => Partial<Row>) => void }) {
+function Detail({ row: r, plan, prog, lang, hw, set }: { row: Row; plan: AsmImportOut | 'busy' | 'files' | undefined; prog: Prog | undefined; lang: ScriptLang; hw: Settings['hwInclude']; set: (f: (r: Row) => Partial<Row>) => void }) {
   const choices = useMemo(() => asmImportChoices(r.item, r.info), [r.item, r.info]);
   const choice = choices.find(c => c.as === r.pick.as) ?? choices[0];
   const pick = (as: AsmImportPick['as']) => set(x => {
@@ -295,6 +300,7 @@ function Detail({ row: r, plan, prog, lang, set }: { row: Row; plan: AsmImportOu
       {r.pick.as === 'source' && <div className="ai-checks">
         <label className="check"><input type="checkbox" checked={r.unpack} onChange={e => set(() => ({ unpack: e.target.checked }))} /><span>Unpack it with Sindri first (a packed program's code is its decruncher)</span></label>
         <label className="check"><input type="checkbox" checked={r.main} onChange={e => set(() => ({ main: e.target.checked }))} /><span>Make its source the project's main file (Run and Build build it)</span></label>
+        <p className="muted small ai-hw">Registers and KERNAL routines {HW_TEXT[hw]} (Settings → Assembler project).</p>
         {prog && 'busy' in prog && <p className="muted small" role="status">{r.unpack ? 'Unpacking and disassembling…' : 'Disassembling…'}</p>}
       </div>}
       {(img || thumb) && <div className="ai-pics">

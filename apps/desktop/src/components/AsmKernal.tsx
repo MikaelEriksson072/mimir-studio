@@ -45,8 +45,8 @@ export function AsmKernalPane({ lang, onInsert }: { lang: ScriptLang; onInsert: 
           onChange={e => { setQ(e.target.value); setSel(-1); }}
           onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); insert(cur); } else if (e.key === 'ArrowDown') { e.preventDefault(); step(1); } else if (e.key === 'ArrowUp') { e.preventDefault(); step(-1); } }} />
         <div className="seg" role="radiogroup" aria-label="Put in as">
-          <button role="radio" aria-checked={callName} className={cx(callName && 'on')} onClick={() => set({ callName: true })} title="By its name: kernal.asm beside the main file names it (written as calls are put in), and the main file imports that">jsr CHROUT</button>
-          <button role="radio" aria-checked={!callName} className={cx(!callName && 'on')} onClick={() => set({ callName: false })} title="By its address, its name in a comment after it">jsr $ffd2</button>
+          <button role="radio" aria-checked={callName} className={cx(callName && 'on')} onClick={() => set({ callName: true })} title="By its name: kernal.asm beside the main file names it (written as calls are put in), and the main file imports that. The tab starts as Settings → Assembler project says">jsr CHROUT</button>
+          <button role="radio" aria-checked={!callName} className={cx(!callName && 'on')} onClick={() => set({ callName: false })} title="By its address, its name in a comment after it. The tab starts as Settings → Assembler project says">jsr $ffd2</button>
         </div>
         <label className="check small" title="Before the call the loads of what it is called with (lda #$00, ldx #< / ldy #>, clc …), each with what it is for, and after it what it gives back"><input type="checkbox" checked={callRegs} onChange={e => set({ callRegs: e.target.checked })} /><span>With its registers</span></label>
         <span className="muted small grow">{shown.length} of {calls.length}</span>

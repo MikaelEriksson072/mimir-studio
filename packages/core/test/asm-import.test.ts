@@ -156,6 +156,34 @@ describe('a program', () => {
       expect(assembled(files, 'demo-2/demo.asm', lang, 0x0801, 18)).toEqual([...PROG.subarray(2)]);
     }
   });
+  it('its registers and KERNAL routines by name (an include or the source\'s own lines) or as their addresses, as the project chooses', () => {
+    // lda #$00 / sta $d020 / jsr $ffd2 / rts after the BASIC line
+    const prog = makePrg(0x0801, Uint8Array.from([0x0b, 0x08, 0x0a, 0x00, 0x9e, 0x32, 0x30, 0x36, 0x31, 0x00, 0x00, 0x00, 0xa9, 0x00, 0x8d, 0x20, 0xd0, 0x20, 0xd2, 0xff, 0x60]));
+    for (const lang of ['kickass', '64tass'] as const) {
+      const kick = lang === 'kickass';
+      const code = (r: ReturnType<typeof asmImportProgram>) => (r.files[r.main] as string).split('\n').map(l => l.replace(kick ? /\/\/.*$/ : /;.*$/, '')).join('\n');
+      for (const hw of ['import', 'inline', 'none'] as const) {
+        const r = asmImportProgram('demo.prg', prog, lang, null, hw);
+        expect(r.ok, `${lang} ${hw}`).toBe(true);
+        const text = code(r), include = 'include/c64-hardware.asm' in r.files;
+        if (hw === 'none') {
+          expect(text).toMatch(/sta \$d020/);
+          expect(text).toMatch(/jsr \$ffd2/);
+          expect(include).toBe(false);
+        } else {
+          expect(text, `${lang} ${hw}`).not.toMatch(/sta \$d020|jsr \$ffd2/);
+          expect(text).toMatch(/jsr CHROUT/);
+          expect(include).toBe(hw === 'import');
+          if (hw === 'import') expect(text).toMatch(kick ? /#import "include\/c64-hardware\.asm"/ : /\.include "include\/c64-hardware\.asm"/);
+          else expect(text).toMatch(kick ? /\.label CHROUT\s*=\s*\$ffd2/ : /CHROUT\s*=\s*\$ffd2/);
+        }
+        const o = asmImportProgramFiles(item('demo.prg', prog), r, ctx(lang));
+        expect(assembled(o.files, 'demo/demo.asm', lang, 0x0801, 21), `${lang} ${hw}`).toEqual([...prog.subarray(2)]);
+      }
+      // (none given: names from the include, as before)
+      expect('include/c64-hardware.asm' in asmImportProgram('demo.prg', prog, lang).files).toBe(true);
+    }
+  });
 });
 
 describe('disk and tape images', () => {

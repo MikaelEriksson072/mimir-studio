@@ -3,7 +3,7 @@
  * only re-render, which keeps renames instant. A cartridge's banks are spaces of their own (spec 13.9b): the cache keeps
  * each one's analysis, so an edit in one bank analyses that bank only, and the analyses of the single spaces stay here. */
 import * as Comlink from 'comlink';
-import { analyze, asmImportProgram, exportGroup, render, verify, type AnalysisResult, type AsmImportedProgram, type GroupExport, type Project, type RenderOptions, type RenderResult, type ScriptLang, type SpaceCache, type VerifyResult } from '@mimir/core';
+import { analyze, asmImportProgram, exportGroup, render, verify, type AnalysisResult, type AsmImportedProgram, type GroupExport, type Project, type RenderOptions, type RenderResult, type ScriptLang, type Settings, type SpaceCache, type VerifyResult } from '@mimir/core';
 
 let current: { aKey: number; A: AnalysisResult } | null = null;
 const spaces: SpaceCache = new Map();
@@ -49,10 +49,10 @@ const api = {
     return exportGroup(project, name, from);
   },
 
-  /** Import in the Assembler (spec 10.7): a program (a PRG) disassembled into sources for the project's assembler, the
-   *  window's analysis not touched */
-  importProgram(name: string, prg: Uint8Array, lang: ScriptLang, entry: number | null = null): AsmImportedProgram {
-    return asmImportProgram(name, prg, lang, entry);
+  /** Import in the Assembler (spec 10.7): a program (a PRG) disassembled into sources for the project's assembler, its
+   *  registers and KERNAL routines written as the project has chosen (`hw`), the window's analysis not touched */
+  importProgram(name: string, prg: Uint8Array, lang: ScriptLang, entry: number | null = null, hw: Settings['hwInclude'] = 'import'): AsmImportedProgram {
+    return asmImportProgram(name, prg, lang, entry, hw);
   },
 };
 

@@ -4650,6 +4650,14 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   definierar namnet igen ett fel, utom i `.weak` … `.endweak`, som ger vika; ett fel i ett värde står på `<command line>`,
   och ett klick på det öppnar sidan. Övriga argument är bara byggets. Mätt (`asm-args.integration.test.ts`): KickAss.jar
   och 64tass med argumenten ger samma bytes som kontrollen.
+  **Namn eller adresser** (2026-12-07): *Code Mimir writes → Hardware registers and KERNAL routines* på samma sida har
+  samma tre val som *Assembler output* för ett återassemblerat program (projektets `settings.hwInclude`): namn från
+  `include/c64-hardware.asm`, namn definierade i källorna (`.label` / `namn = $d020`) eller riktiga adresser (`$d020`,
+  `$ffd2`). Det gäller koden Mimir skriver i projektet: ett program som *Import* disassemblerar (`asmImportProgram(…, hw)`;
+  med namn i källorna eller riktiga adresser skrivs ingen `include/c64-hardware.asm`, och rutan säger vilket som gäller)
+  och vad KERNAL-fliken börjar med (*jsr CHROUT* med namn, *jsr $ffd2* med adresser), när projektet öppnas och när valet
+  ändras; flikens två knappar byter till dess. Det användaren själv skriver lämnas som det är; mallarna skriver riktiga
+  adresser.
 - **Bokmärken** (2026-11-26, `AsmBookmarks.tsx`), som i re-assemblern (10, *Bokmärke*), men på rader i källorna i stället för
   adresser: Bookmarks-vyn i sidopanelen (Ctrl+B) listar dem efter fil och rad (`main.asm:7 loop`), ett klick visar
   anteckningen, ett dubbelklick går till raden i Assemblern, filtret söker i titel, anteckning och fil. **Ctrl+F2** på en

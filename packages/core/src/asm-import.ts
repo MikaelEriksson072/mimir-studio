@@ -11,7 +11,7 @@
  * Each file can have a source made for it that loads it (or has its bytes as .byte lines instead), a block marked for
  * what it is (asmBlockText), at its address or aligned where it is imported.
  * ===================================================================== */
-import type { Addr, ScriptLang, Vfs } from './types';
+import type { Addr, ScriptLang, Settings, Vfs } from './types';
 import { ASM_SOURCE, importsOf } from './asm-project';
 import { asmBlockBytes, asmBlockText, asmLabel, assemblerSources, type AsmBlockKind, type AsmBlockRequest } from './asm-blocks';
 import { analyze, render, verify } from './spaces';
@@ -590,17 +590,22 @@ export function asmImportInMain(text: string, main: string, sources: readonly st
 export interface AsmImportedProgram { files: Vfs; main: string; sources: string[]; blocks: number; ok: boolean; problem: string | null }
 
 /** Disassemble a program (a PRG, load address first) into sources for the project's assembler; `entry`: where it
- *  starts when not from its BASIC line or its first byte (an unpacked program's SYS). */
-export function asmImportProgram(name: string, prg: Uint8Array, lang: ScriptLang, entry: Addr | null = null): AsmImportedProgram {
+ *  starts when not from its BASIC line or its first byte (an unpacked program's SYS); `hw`: how the hardware registers
+ *  and KERNAL routines it uses are written (the Assembler project's choice): by the names in include/c64-hardware.asm,
+ *  by names defined in each source, or as their addresses ($d020, $ffd2). */
+export function asmImportProgram(name: string, prg: Uint8Array, lang: ScriptLang, entry: Addr | null = null, hw: Settings['hwInclude'] = 'import'): AsmImportedProgram {
   if (prg.length < 3) throw new Error(`${name} has no bytes after its load address`);
   const stem = asmLabel(stemOf(name), 'program'), load = prg[0] | (prg[1] << 8);
-  const project = createProject({ name: stem, files: [{ name: `${stem}.prg`, load, bytes: prg.slice(2) }], settings: { assembler: langIs(lang) === '64tass' ? '64tass' : 'kick' } });
+  const project = createProject({ name: stem, files: [{ name: `${stem}.prg`, load, bytes: prg.slice(2) }], settings: { assembler: langIs(lang) === '64tass' ? '64tass' : 'kick', hwInclude: hw } });
   if (entry != null) project.entryPoint = entry;
   const A = analyze(project);
   const S = assemblerSources(A, project);
   const V = verify(A, render(A, project));
   const bad = V.results.find(r => !r.ok);
-  return { files: S.files, main: S.main, sources: S.sources, blocks: S.blocks, ok: V.ok, problem: bad ? verifyProblemText(bad) : null };
+  // (the names defined in the sources: the re-assembler's export keeps the symbol file beside them, nothing here imports it)
+  const files = { ...S.files }, HW = 'include/c64-hardware.asm';
+  if (hw !== 'import' && HW in files && !Object.values(files).some(t => typeof t === 'string' && t.includes('c64-hardware.asm'))) delete files[HW];
+  return { files, main: S.main, sources: S.sources, blocks: S.blocks, ok: V.ok, problem: bad ? verifyProblemText(bad) : null };
 }
 
 /** The files of a disassembled program in the project: all in a folder of their own named after it (the sources load

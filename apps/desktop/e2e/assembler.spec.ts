@@ -3448,6 +3448,90 @@ test('the KERNAL tab in the Assembler: a call found and put in at the caret by i
   await expect(page.locator('.scr-check')).toContainText('Ready');
 });
 
+test('names or addresses in an Assembler project (Settings → Assembler project): a program Import disassembles writes sta $d020 and jsr $ffd2, or VIC_BORDER_COLOR and CHROUT defined in its source; the KERNAL tab starts as the project says', async ({ workDir: work, app, page }) => {
+  const dir = join(work, 'hwnames'), src = join(work, 'hwnames-from');
+  mkdirSync(dir); mkdirSync(src);
+  writeFileSync(join(dir, 'main.asm'), 'BasicUpstart2(start)\nstart:\n  rts\n');
+  // a program: a BASIC line SYS 2061, then lda #$00 / sta $d020 / jsr $ffd2 / rts
+  writeFileSync(join(src, 'border.prg'), Buffer.from([0x01, 0x08, 0x0b, 0x08, 0x0a, 0x00, 0x9e, 0x32, 0x30, 0x36, 0x31, 0x00, 0x00, 0x00, 0xa9, 0x00, 0x8d, 0x20, 0xd0, 0x20, 0xd2, 0xff, 0x60]));
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  /** the KERNAL tab's choice, the one checked */
+  const putIn = async () => {
+    await page.getByRole('tablist', { name: 'Output of the Assembler' }).getByRole('tab', { name: 'KERNAL' }).click();
+    return page.getByRole('tabpanel', { name: 'KERNAL' }).getByRole('radiogroup', { name: 'Put in as' }).getByRole('radio', { checked: true });
+  };
+  await expect(await putIn()).toHaveAccessibleName('jsr CHROUT');
+
+  // the project's page: names from include/c64-hardware.asm to begin with; real addresses chosen
+  const settings = page.getByRole('dialog', { name: 'Settings' });
+  const choose = async (value: 'import' | 'inline' | 'none') => {
+    await page.getByRole('button', { name: 'Assembler project settings' }).click();
+    await expect(settings.getByRole('tab', { name: 'Assembler project' })).toHaveAttribute('aria-selected', 'true');
+    await settings.locator('#set-hwInclude').selectOption(value);
+    await settings.getByRole('button', { name: 'Save settings' }).click();
+    await expect(settings).toBeHidden();
+  };
+  await page.getByRole('button', { name: 'Assembler project settings' }).click();
+  await expect(settings.locator('#set-hwInclude')).toHaveValue('import');
+  await expect(settings.locator('#set-hwInclude option')).toHaveText(['Names from include/c64-hardware.asm (#import)', 'Names defined in the sources (.label lines)', 'Real addresses ($d020, $ffd2)']);
+  await expect(settings.locator('#set-hwInclude-help')).toContainText('the calls the KERNAL tab puts in');
+  await settings.locator('#set-hwInclude').scrollIntoViewIfNeeded();
+  await shot(page, '66-asm-hw-names');
+  await settings.getByRole('button', { name: 'Cancel' }).click();
+  await choose('none');
+  // the KERNAL tab by address now; kept in the project file
+  await expect(await putIn()).toHaveAccessibleName('jsr $ffd2');
+  await expect.poll(() => JSON.parse(readFileSync(join(dir, 'hwnames.mimir.json'), 'utf8')).settings?.hwInclude).toBe('none');
+
+  // the program disassembled with real addresses: no include file
+  const dialog = page.getByRole('dialog', { name: 'Import' });
+  const detail = dialog.getByLabel('The file chosen');
+  const importProgram = async () => {
+    await page.getByRole('button', { name: 'Import…' }).click();
+    await stubDialogs(app, { open: [join(src, 'border.prg')] });
+    await dialog.getByRole('button', { name: 'Files…' }).click();
+    await dialog.getByRole('listitem', { name: 'border.prg', exact: true }).click();
+    await detail.getByLabel('As').selectOption({ label: 'Disassembled into a source (.asm): code, labels and blocks' });
+    await expect(detail.getByRole('note')).toContainText('it assembles to the same bytes again', { timeout: 30_000 });
+  };
+  await importProgram();
+  await expect(detail).toContainText('Registers and KERNAL routines as addresses ($d020, $ffd2) (Settings → Assembler project).');
+  await dialog.getByRole('button', { name: /^Import \d+ files?$/ }).click();
+  await expect(dialog).toHaveCount(0);
+  const plain = readFileSync(join(dir, 'border', 'border.asm'), 'utf8');
+  expect(plain).toMatch(/sta \$d020 +\/\/ Border color/);
+  expect(plain).toMatch(/jsr \$ffd2 +\/\/ Output character/);
+  expect(plain).not.toContain('c64-hardware.asm');
+  expect(existsSync(join(dir, 'border', 'include'))).toBe(false);
+
+  // names defined in the source: .label lines at its top, no include file either; the KERNAL tab by name again
+  await choose('inline');
+  await expect(await putIn()).toHaveAccessibleName('jsr CHROUT');
+  await importProgram();
+  await expect(detail).toContainText('Registers and KERNAL routines by name, defined in its sources (Settings → Assembler project).');
+  await dialog.getByRole('button', { name: /^Import \d+ files?$/ }).click();
+  await expect(dialog).toHaveCount(0);
+  const named = readFileSync(join(dir, 'border-2', 'border.asm'), 'utf8');
+  expect(named).toContain('.label VIC_BORDER_COLOR = $d020');
+  expect(named).toContain('.label CHROUT = $ffd2');
+  expect(named).toMatch(/sta VIC_BORDER_COLOR +\/\/ Border color/);
+  expect(named).toMatch(/jsr CHROUT +\/\/ Output character/);
+  expect(existsSync(join(dir, 'border-2', 'include'))).toBe(false);
+
+  // names from the include file, as before
+  await choose('import');
+  await importProgram();
+  await expect(detail).toContainText('Registers and KERNAL routines by name, from include/c64-hardware.asm');
+  await dialog.getByRole('button', { name: /^Import \d+ files?$/ }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(readFileSync(join(dir, 'border-3', 'border.asm'), 'utf8')).toContain('#import "include/c64-hardware.asm"');
+  expect(existsSync(join(dir, 'border-3', 'include', 'c64-hardware.asm'))).toBe(true);
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+});
+
 test('text files in an Assembler project: a note, a batch file and makefiles made with the kinds under a new file\'s name, each in its own colours; a makefile\'s commands start with a tab, and make\'s "missing separator" is said and put right with a quick fix', async ({ workDir: work, app, page }) => {
   const dir = join(work, 'texts');
   mkdirSync(join(dir, 'tools'), { recursive: true });

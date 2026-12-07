@@ -264,6 +264,10 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   // (the analysis itself: the pictures in its editor are drawn multicolour as its VIC evidence says)
   useEffect(() => { useAsmLink.getState().set({ analysis: asmMode && A.files.length ? A : null }); }, [asmMode, A]);
   const past = useProject(s => s.past), future = useProject(s => s.future), home = useProject(s => s.home);
+  // the KERNAL tab puts calls in by name or by address as the project writes its registers and routines (Settings →
+  // Assembler project), as a project opens and when the choice changes; its two buttons switch it until then
+  const asmHw = asmMode ? stored.settings.hwInclude : null;
+  useEffect(() => { if (asmHw) useAssembler.getState().set({ callName: asmHw !== 'none' }); }, [asmHw, home?.dir]);
   const { update, replace, undo, redo, enter, setHome } = useProject.getState();
   /** analysis settings from the project, toolchain paths from the app */
   const S: Settings = useMemo(() => ({ ...A.S, ...toolchain }), [A.S, toolchain]);
@@ -5245,7 +5249,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     { id: 'codelib-code', label: 'Add the lines selected in the Assembler to the code library…', run: () => asmAsk2('codeLib', { libKind: 'code' }) },
     { id: 'codelib-import', label: 'Put macro files in the macro library… (each file with all its macros)', run: () => { showCodeLib(); void useCodeLib.getState().importFiles('macro').then(r => { if (r) toast(r.imported.length ? `${r.imported.length === 1 ? r.imported[0].file : `${r.imported.length} files`} put in the macro library${r.skipped.length ? `; not: ${r.skipped.join('; ')}` : ''}` : `Nothing was put in: ${r.skipped.join('; ')}`, r.skipped.length ? 'warn' : 'ok'); }, e => toast(`The files were not put in: ${errorText(e)}`, 'err')); } },
     { id: 'codelib-export', label: 'Export macros of the macro library… (to a file, or to a file of the library)', run: () => { showCodeLib(); useCodeLib.getState().set({ exporting: [] }); } },
-    { id: 'asm-settings', label: `Assembler project settings: the language, the main file, more ${asmTool2} arguments (defines for the check too), where Debug runs`, run: asmSettings },
+    { id: 'asm-settings', label: `Assembler project settings: the language, the main file, more ${asmTool2} arguments (defines for the check too), where Debug runs, KERNAL and register names or addresses`, run: asmSettings },
     { id: 'asm-debugger', label: `Run in ${debuggerName}: build the main file with ${asmTool2} and start it there with the sources and the breakpoints`, key: 'Shift+F5', run: () => asmAsk('debugger') },
     { id: 'asm-block', label: 'Insert a block where the caret is: sprites, a charset, a bitmap, a screen, music or data (from the library, a file, or empty .byte lines)', run: () => { setUi({ tab: 'asm' }); asmAsk('block'); } },
     ...allCommands.filter(c => ASM_COMMANDS.has(c.id) || c.id.startsWith('script-run-')),
@@ -6071,7 +6075,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
           <ErrorBoundary>
             {reasmDbg.on && (tab === 'listing' || tab === 'source' || tab === 'mem' || tab === 'gfx') && <ReasmDebugBar g={reasmDbg} onFollow={switchFollow} onToCursor={debugToCursor} findings={runFindings.length} onFindings={() => { setDbgTab('run'); setUi({ bottom: 'debug', panelOpen: true }); }} />}
             {asmMode && home && stored.asm && <AssemblerTab key={home.dir} dir={home.dir} name={home.name} info={stored.asm} active={tab === 'asm'} toast={toast} onMenu={(x, y, items) => setMenu({ x, y, items })} onRelease={() => setAsmRelease(true)}
-              toolArgs={{ kick: toolchain.kickArgs, tass: toolchain.tassArgs }} tools={toolchain} onSettings={asmSettings}
+              toolArgs={{ kick: toolchain.kickArgs, tass: toolchain.tassArgs }} tools={toolchain} onSettings={asmSettings} hw={stored.settings.hwInclude}
               // (an item clicked before the analysis has the program the check drew it from: nothing to go to yet)
               onPick={(c, extend) => { if (A.owner[c.a] >= 0) pickCell(c, extend && cursor != null); }}
               onBookmark={openAsmBookmark} onBookmarkSelect={id => { setAsmBmSel(id); showBookmarks(); }} onBookmarkLines={moveAsmBookmarks} onBookmarksRenamed={renameAsmBookmarks}

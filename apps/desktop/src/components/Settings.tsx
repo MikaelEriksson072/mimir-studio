@@ -1,8 +1,9 @@
 /* Settings: pages in a list on the left, grouped by where they are kept: the app's own preferences (General, kept by
  * the window), the project's analysis and assembler output (saved in the project) and the toolchain (stored by the main
  * process), split into Assemblers, VICE & music, Debuggers and Packers & editor. In an Assembler project the Project group
- * is its own page instead (Assembler project: the language, the main file, its own arguments for the assembler and where
- * Debug runs), the analysis and the assembler output being a re-assembled program's. Each setting has a line saying what
+ * is its own page instead (Assembler project: the language, the main file, its own arguments for the assembler, where
+ * Debug runs, and names or addresses for the registers and KERNAL routines in the code Mimir writes), the analysis and the
+ * assembler output being a re-assembled program's. Each setting has a line saying what
  * it does and the rest of its explanation behind More; the search box looks through every page. */
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { DEFAULT_SETTINGS, PICTURE_FORMATS_HIRES, PICTURE_FORMATS_MC, pictureFormatName, type ScriptLang, type Settings } from '@mimir/core';
@@ -145,7 +146,8 @@ export function SettingsModal({ settings, prefs: prefs0, desktop, editors, asm: 
   const editorFound = desktop ? (editors.length ? `, here ${editors[0].name}` : ', and neither was found') : '';
 
   /** Project → Assembler project: what an Assembler project is written for and builds, its own arguments for the
-   *  assembler, and where Debug runs */
+   *  assembler, where Debug runs, and how the code Mimir writes in it (Import, the KERNAL tab) names the registers and
+   *  KERNAL routines (the project's settings.hwInclude, as a re-assembled program's Assembler output page has it) */
   const asmPage = (a: AsmSettings): Page => {
     const kick = a.lang !== '64tass', tool = kick ? 'Kick Assembler' : '64tass', toolArgs = (kick ? s.kickArgs : s.tassArgs).trim();
     const put = (p: Partial<AsmSettings>) => setAsm(o => o && { ...o, ...p });
@@ -176,6 +178,12 @@ export function SettingsModal({ settings, prefs: prefs0, desktop, editors, asm: 
           words: 'memory only whole c64 sindri',
           control: <select id="set-asmMachine" value={a.machine} aria-describedby="set-asmMachine-help" onChange={e => put({ machine: e.target.value === 'memory' ? 'memory' : 'c64' })}>
             <option value="c64">Whole C64</option><option value="memory">Memory only</option></select> },
+      ] },
+      { title: 'Code Mimir writes', items: [
+        sel('hwInclude', 'Hardware registers and KERNAL routines', [['import', `Names from include/c64-hardware.asm (${kick ? '#import' : '.include'})`], ['inline', `Names defined in the sources (${kick ? '.label' : 'name = $d020'} lines)`], ['none', 'Real addresses ($d020, $ffd2)']],
+          'In the code Mimir writes for you: a program Import disassembles, and the calls the KERNAL tab puts in. What you write yourself stays as you write it.',
+          'Names: a program Import disassembles writes `sta VIC_BORDER_COLOR` and `jsr CHROUT`, the names from include/c64-hardware.asm in its folder (its sources import it) or from lines in each source that define the names it uses. Real addresses: `sta $d020` and `jsr $ffd2`, with no include/c64-hardware.asm. The comments name the register or routine either way.\n'
+          + 'The KERNAL tab starts with jsr CHROUT (by name, from kernal.asm beside the main file) or jsr $ffd2 (by address, its name in a comment) as this says, when the project opens and when this is changed; its two buttons switch it until then. Pointing at an address or a name in the editor shows the register or routine either way. The templates write real addresses.'),
       ] },
     ] };
   };
