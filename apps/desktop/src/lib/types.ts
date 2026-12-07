@@ -9,13 +9,16 @@ import type { IconName } from './icon-paths';
  *  on it or they are packed as that loader reads them (the Covert script tab lists them); `dloc`: its directory's files, when DLoC's loader's code is on it or they are packed with ZX0 as that loader reads them (the DLoC script tab lists them); `iffl`: its IFFL files, each one file holding a game's parts (the IFFL tab lists them); `pirateslayer`: Electronic Arts' copy protection on it (the Pirate Slayer tab); `paraprotect`: Para-Protect's boot on it, the files its loader and the game read (the Para-Protect tab); `diskspeed`: Disk-Speed's boot and drive code on it, the files of its loader's table (the Disk-Speed tab); `sides`: the
  *  disks mounted after it (the release's next disks or sides from its folder, or picked or dropped with it), in order:
  *  Sindri turns to them when the program asks */
-export interface MountedDisk { name: string; path: string | null; bytes: Uint8Array; img: D64Image; spindle: SpindleDisk | null; bitfire: BitfireDisk | null; booze: BoozeDisk | null; sparkle: SparkleDisk | null; krill: KrillDisk | null; covert: CovertDisk | null; dloc: DlocDisk | null; iffl: IfflDisk | null; pirateslayer: PirateSlayerDisk | null; paraprotect: ParaProtectDisk | null; diskspeed: DiskSpeedDisk | null; ocean: OceanDisk | null; sides: DiskSide[] }
+export interface MountedDisk { name: string; path: string | null; bytes: Uint8Array; img: D64Image; spindle: SpindleDisk | null; bitfire: BitfireDisk | null; booze: BoozeDisk | null; sparkle: SparkleDisk | null; krill: KrillDisk | null; covert: CovertDisk | null; dloc: DlocDisk | null; iffl: IfflDisk | null; pirateslayer: PirateSlayerDisk | null; paraprotect: ParaProtectDisk | null; diskspeed: DiskSpeedDisk | null; ocean: OceanDisk | null; sides: DiskSide[];
+  /** what the image lacked as its file has it, in a sentence: it was put right as it was mounted (core repairKeyTrack: a
+   *  key track the image was made without); `bytes` is the image with it */
+  repaired?: string }
 /** one of a mounted disk's next sides: its file name, bytes, and where it was read from */
 export interface DiskSide { name: string; bytes: Uint8Array; path?: string }
 /** A disk or tape image mounted (spec 13.5r): its file name, where it was read from (null: dropped), and its bytes.
  *  Several can be mounted together, for a game or a demo on more disks or tapes: one is in drive 8 (or the datasette),
  *  the others are ready to go in when the program asks for them. */
-export interface MediaImage { name: string; path: string | null; bytes: Uint8Array }
+export interface MediaImage { name: string; path: string | null; bytes: Uint8Array; repaired?: string }
 
 /** The tape in the datasette (13.5e): its files are listed in the Explorer (and every block in the Tape tab), a file
  *  opens with the tape in Sindri's datasette, and Build & Run puts a copy in VICE's datasette (or the tape with the

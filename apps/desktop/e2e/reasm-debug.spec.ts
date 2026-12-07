@@ -2,7 +2,7 @@
  * beside the listing, as the Assembler's Debug runs a program written there: in Mimir's 6510 with the program's memory
  * only, or in the whole C64 (Sindri with VICE's ROMs). The project's breakpoints stop it, its watches are listed, Memory
  * shows the machine's memory. */
-import { existsSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import { expect, repoDir, test } from './fixtures';
@@ -2196,4 +2196,48 @@ test("breakpoints in the drive's code: the whole C64 stops when the 1541's CPU g
   });
   await bar.getByRole('button', { name: 'Stop' }).click();
   await expect(bar).toBeHidden();
+});
+
+test('a G64 made without the key track its drive code looks for is mounted with the track put back: the Explorer says so, and the program finds its key in the whole C64', async ({ app, page }) => {
+  const vice = 'C:/C64/VICE';
+  const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };
+  // fixtures/d64/keytrack-demo.g64 (packages/core/test/keytrack.test.ts): BOOT sends drive code of its own to the 1541,
+  // which steps to track 41, reads with no SYNC and wants 256 bytes of $AC in a row; the program prints KEY FOUND or
+  // NO KEY. On the image track 41 is nothing but zero bytes, as on the Preservers' image of Hunter's Moon
+  await waitForListing(page);
+  await openSection(page, 'Files');
+  await stubDialogs(app, { open: [join(repoDir, 'fixtures/d64/keytrack-demo.g64')] });
+  await fromFileMenu(page, 'Mount disk images (D64, G64)…');
+  await expect(toast(page, /^Mounted keytrack-demo\.g64: "KEY TRACK" \(G64\), 1 file/)).toBeVisible();
+  await expect(toast(page, /^keytrack-demo\.g64 has no data on track 41, where the disk's own drive code looks for its key: bytes of \$AC read with no SYNC \(lda \$1c01 \/ cmp #\$ac in the file BOOT, kept XORed with \$05\)/)).toBeVisible();
+  await openSection(page, 'Disk');
+  const note = page.getByRole('note', { name: 'The image was repaired' });
+  await expect(note).toContainText('Repaired when it was mounted: keytrack-demo.g64 has no data on track 41');
+  await expect(note).toContainText('filled with that bit pattern as the image is opened, so the program gets its key as from the original disk; the file is not changed.');
+  await shot(page, 'keytrack-1-mounted');
+  // (the file on disk is as it was)
+  const file = readFileSync(join(repoDir, 'fixtures/d64/keytrack-demo.g64'));
+  expect(file.subarray(file.readUInt32LE(12 + 80 * 4) + 2, file.readUInt32LE(12 + 80 * 4) + 2 + 64).every(v => v === 0)).toBe(true);
+
+  await test.step('the program run in the whole C64 finds its key on the disk as mounted', async () => {
+    test.skip(!process.env.C64_ROMS && !found(), 'needs VICE\'s ROMs');
+    await page.getByRole('list', { name: 'Files on keytrack-demo.g64' }).getByRole('listitem').filter({ hasText: 'BOOT' }).click();
+    await expect(toast(page, /^Loaded BOOT\.prg at \$0801/)).toBeVisible();
+    await waitForListing(page);
+    const panel = page.getByRole('complementary', { name: 'Debugger' });
+    const bar = page.getByRole('group', { name: 'Debugging' });
+    await runsIn(page, /whole C64/);
+    await page.keyboard.press('Control+F5');
+    await expect(bar).toContainText('the disk in drive 8', { timeout: 60_000 });
+    await page.getByRole('button', { name: /^Continue/ }).click();
+    await expect(page.getByLabel('Text on the C64 screen')).toContainText('KEY FOUND', { timeout: 90_000 });
+    await shot(page, 'keytrack-2-found');
+    await bar.getByRole('button', { name: 'Stop' }).click();
+    await expect(panel).toBeHidden();
+  });
+
+  await test.step('ejecting the disk takes the note away', async () => {
+    await page.getByRole('button', { name: 'Eject disk' }).click();
+    await expect(note).toHaveCount(0);
+  });
 });

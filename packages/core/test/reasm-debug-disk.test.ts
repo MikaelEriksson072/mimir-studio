@@ -106,6 +106,27 @@ describe.skipIf(!roms?.drive)('a disk\'s boot file loaded by the KERNAL in the w
     expect(m.text().border).toBe(5);
   });
 
+  it('a boot file over the stack page starts itself when the LOAD returns: the debugger stands at the byte after the address it filled the stack with', () => {
+    // (as Licence to Kill's BOOT: 257 bytes of $02 from $0100, two bytes, the code at $0203)
+    const stack = Uint8Array.from([...new Array(257).fill(0x02), 0xea, 0xea, 0xa9, 0x02, 0x8d, 0x20, 0xd0, 0xee, 0x00, 0xc0, 0x4c, 0x08, 0x02]);
+    const disk = makeD64({ name: 'STACK START', files: [{ name: 'BOOT', data: makePrg(0x0100, stack) }] });
+    const f = parseD64(disk).files[0], file = fileOf(disk, f);
+    const load = reasmDiskLoad(disk, f, file)!;
+    expect([load.shown, load.end]).toEqual(['BOOT', 0x0100 + stack.length]);
+    // (a file under the LOAD's return address, or over the page above it only, is put in memory and started)
+    expect(reasmDiskLoad(disk, f, { load: 0x0100, bytes: stack.subarray(0, 0xf8) })).toBeNull();
+    expect(reasmDiskLoad(disk, f, { load: 0x0200, bytes: stack.subarray(0, 0x80) })).toBeNull();
+    const p = programOf([file], {}, { load });
+    expect(p.entry).toBe(0x0203);
+    const m = reasmC64(p, { roms: roms!, disk });
+    expect([m.typed, m.byLoad, m.loadFailed, m.cpu.pc, m.instructions]).toEqual(['LOAD"BOOT",8,1', true, null, 0x0203, 0]);
+    // the LOAD's own return address was the one taken: the stack pointer is past it
+    expect(m.cpu.s).toBe(0xf9);
+    m.runFor(FRAME_CYCLES, null);
+    expect(m.text().border).toBe(2);
+    expect(m.peek(0xc000)).toBeGreaterThan(0);
+  });
+
   it('a file that loads and does not start itself is started after it: SYS at READY', () => {
     // (the vectors as a C64 has them: BASIC's main loop goes on to READY)
     const disk = makeD64({ name: 'NO START', files: [{ name: 'PLAIN', data: makePrg(0x0302, boot(false)) }] });

@@ -237,6 +237,11 @@ export function reasmTapeLoad(tape: { bytes: Uint8Array; files: readonly TapeFil
  * which the KERNAL goes through for each byte it takes. Such a file has no start a SYS can go to: its first bytes are
  * the vectors, and the code they lead to wants the machine as the LOAD left it.
  *
+ * And when it loads over the stack page's $01f8/$01f9, where the return address of the LOAD typed at READY is: a boot
+ * file that fills the stack with one address, which the KERNAL's LOAD returns to when it is done (Licence to Kill and
+ * Dragon Spirit: BOOT from $0100, 257 bytes of $02, the code at $0203). Started with SYS at its first byte, the fill
+ * ran as code.
+ *
  * `disk`: the image in the drive; `file`: the disk's file the program's first file came from; `program`: that file as
  * the project has it now. While the project's bytes are the disk's, the disk is used as it is; else the file is
  * written again along its own sectors in a copy of the disk (a patch), as Build & Run does, and null when the bytes
@@ -245,7 +250,8 @@ export function reasmTapeLoad(tape: { bytes: Uint8Array; files: readonly TapeFil
 export function reasmDiskLoad(disk: Uint8Array, file: Pick<D64File, 'name' | 'raw' | 'type' | 'blocks' | 'track' | 'sector'>, program: Pick<FileInput, 'load' | 'bytes'>): AsmC64DiskLoad | null {
   if (file.type !== 'PRG' || !file.track) return null;
   const end = program.load + program.bytes.length;
-  if (!(program.load < 0x0334 && end > 0x028f)) return null;
+  // (over the vectors, or over the stack page up to where the LOAD's own return address is)
+  if (!(program.load < 0x0334 && end > 0x028f) && !(program.load < 0x01f8 && end > 0x01f9)) return null;
   // (the name as the directory has it, without its padding of shifted spaces)
   let n = file.raw.length;
   while (n > 0 && file.raw[n - 1] === 0xa0) n--;

@@ -508,6 +508,15 @@ och körs på en annan, och koden i dem är skriven för den andra (`jmp $2000`,
    byte, används inte. Loggen säger vilka vektorer som leder vart. Oceans Miami Vice (en fil på tre block från `$0302`,
    huvudloopens vektor `$0330`): koden på `$0330` är programmets start, förut lästes vektortabellen som kod från
    `$0302` och koden som data. En fil lägre än `$0200` (en kopia av minnet) eller en snapshot räknas inte så.
+   **Stacksidan** (`findStackStart`): en första fil från `$0100–$01f6` som laddas över stacken har där en och samma
+   adress om och om igen, och när KERNAL:s LOAD är klar tar dess `RTS` den adressen som sin återhoppsadress, så
+   filen startar på byten efter den. Efter en `LOAD` skriven vid READY ligger återhoppsadressen på `$01f8/$01f9`
+   (stackpekaren är `$f9` efteråt): står samma ord på `$01f6`, `$01f8` och `$01fa`, och leder det in i filen förbi
+   adresserna, är byten efter det `start`. Adresserna blir ett block med etiketten `stack_return`: en fyllnad när
+   adressens två byte är lika (det vanliga), annars ord, och loggen säger vilken adress stacken har. Domarks Licence
+   to Kill och Tengens Dragon Spirit (`BOOT` från `$0100`: 257 byte `$02`, koden på `$0203`): förut blev `$0100`
+   start och hela filen data. En stack som varit i bruk (en kopia av minnet) har andra adresser bredvid och räknas
+   inte.
 3. Annars: första filens laddadress.
 4. Användarens startpunkter (`E`) och kod-overrides (`C`).
 4. Dynamiskt upptäckta: IRQ/NMI/BRK-vektorer, hopptabeller (8.5).
@@ -6614,7 +6623,11 @@ för appen fortfarande den monterade. En fil som laddas utan att starta sig sjä
 SYS…*), och hittar stationen inte filen, eller går tiden ut (en sekund per block och en halv minut), läggs programmet i
 minnet och startas som förut med en rad om varför. Kräver 1541:ans DOS-ROM (VICE); utan den, med *Debug from here*,
 en egen startadress eller *memory only* startas filen där analysen säger att den startar (8.2, punkt 2b)
-(`reasmDiskLoad`, `AsmC64DiskLoad`).
+(`reasmDiskLoad`, `AsmC64DiskLoad`). Samma sak för en programfil som laddas över **stacksidans** `$01f8/$01f9`, där
+återhoppsadressen för den skrivna `LOAD` ligger: filen fyller stacken med en adress som KERNAL:s LOAD hoppar
+tillbaka till när den är klar (Licence to Kill och Dragon Spirit: `BOOT` från `$0100`, 257 byte `$02`, koden på
+`$0203`). Förut skrevs `SYS256`, fyllnaden kördes som kod och körningen tog slut direkt; nu står debuggern på
+`$0203` med stackpekaren `$f9`, och boot-filen laddar resten själv.
 
 **Källfliken** (.asm) visar samma sak som listningen: raden för instruktionen som körs härnäst är markerad (i
 brytpunktens färg när den stannade på en), brytpunkterna har en röd punkt bredvid radnumren (med villkoret i
@@ -9130,6 +9143,50 @@ och matas ut, bandets tid och sense-linje), `sides.test.ts` (`releaseOrder`), e2
 (`app.spec.ts`) och *several disks mounted: the one put in while the whole C64 is debugged…* (`reasm-debug.spec.ts`:
 `fixtures/d64/turn-disk-a.d64` ber om sidan, en tangent med sida A i frågar igen, sida B med knappen över skärmen och
 PART2:s slinga vid `$c000` körs).
+
+### 13.5s Nyckelspår som avbilden saknar (lagas när den monteras)
+
+Några kopieringsskydd har sin nyckel på ett spår efter 35 som är fyllt med ett enda bitmönster utan SYNC:
+`10101100` om och om igen. Diskens egen drivkod flyttar huvudet dit med jobbet `$e0`, läser byte utan att vänta på
+någon SYNC (`bvc * / clv / lda $1c01 / cmp #$ac`) och räknar hur många `$AC` som kommer i rad. 257 i rad ger nyckeln
+(`$C2` i Hunter's Moon), annars 0, och programmet avkodar sin nästa del med den. Hunter's Moon (Thalamus), Licence
+to Kill (Domark) och Dragon Spirit (Tengen) har skyddet: tre av arkivets 534 G64-avbilder.
+
+En kopia som inte tog med spåret ger nyckeln 0. Arkivets Hunter's Moon är en sådan: spår 36–40 är bara `$FF` och
+spår 41–42 är 7142 nollbyte. Menyn avkodas då fel, BASIC:s länkning av raderna (`$A533`) tar aldrig slut och
+skärmen blir svart, i Mimirs hela C64 och i VICE 3.10 på samma sätt. Det är avbilden som är fel, inte emuleringen.
+
+**Avbilden lagas när den monteras** (`repairKeyTrack`, `packages/core/src/c64/keytrack.ts`), när båda dessa gäller:
+
+- **Disken har kontrollen.** `lda $1c01 / cmp #$ac` (`ad 01 1c c9 ac`) finns i någon av diskens sektorer, som den
+  står eller XOR:ad med en och samma byte (`keyTrackChecks`). Drivkoden ligger kodad i filen som skickar den:
+  Hunter's Moon med `$05`, de andra två med `$c7`. Ingen annan avbild i arkivet har de fem byten.
+- **Ett av spåren 36–41 är tomt:** det finns inte i G64-filen, eller är bara nollbyte. Ett spår med något annat på
+  (också `$FF`) lämnas som det är.
+
+De tomma spåren fylls med mönstret (`keyTrack`): 8 sträckor om 780 × `10101100`, var och en följd av en extra etta,
+6241 byte i hastighetszon 0. Den extra ettan flyttar byteramen ett steg, så var huvudet än börjar läsa kommer en
+sträcka där byten läses som `$AC` minst 257 gånger i rad, som på originaldisken där drivkoden inte heller vet var
+den hamnar. G64-filens tabeller görs större om de inte når till spåret. En avbild med hastighet per byte (en post
+över 3 i hastighetstabellen) lämnas som den är.
+
+Filen på disken ändras inte: det är avbilden i minnet som lagas, och den som analysen, Debug i Mimir, exporten och
+kopian Build & Run ger VICE går på. `MediaImage.repaired` och `MountedDisk.repaired` säger vad som gjordes, i en
+mening med spåret, filen kontrollen står i och dess XOR-byte. Fönstret säger det i en varnings-toast när avbilden
+monteras och i en ruta i Explorerns *Disk* (*Repaired when it was mounted: …*), som för en avkortad cartridge
+(`repairCrt`). CLI:t skriver det som `warning:` på stderr för disken som ges som fil, `--disk` och nästa sidor
+(`wholeDisk`).
+
+Efter det startar Hunter's Moon i Debug: drivkoden hittar nyckeln, Thalamus meny kommer och spelet laddas till
+titelskärmen. Den lagade avbilden går också i VICE.
+
+Testat: `packages/core/test/keytrack.test.ts` (mönstret i alla åtta byteramar, kontrollen hittas under XOR, spår 41
+fylls, ett spår som saknas och tabeller om 80 halvspår, flera spår, avbilder som lämnas, och ett eget program på
+`fixtures/d64/keytrack-demo.g64` (`test/helpers/keytrack-disk.ts`) i hela C64 med 1541: *NO KEY* och röd ram utan
+lagning, *KEY FOUND* och grön ram med, samma som i VICE), `packages/cli/test/cli.test.ts` (varningen på stderr, och
+ingen för en annan G64) och e2e *a G64 made without the key track its drive code looks for is mounted with the track
+put back…* (`reasm-debug.spec.ts`: två toastar, rutan i Explorern, filen orörd, programmet hittar nyckeln i hela
+C64, rutan borta när disken matas ut).
 
 
 ### 13.6 Terminal

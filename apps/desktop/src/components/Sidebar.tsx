@@ -691,6 +691,7 @@ function DiskSection({ disk, set, open, onEject, onOpenFromDisk, onFileMenu, onS
   return (
     <SideSection id="disk" title="Disk" summary={set && set.names.length > 1 ? `"${img.name}" ${set.at + 1}/${set.names.length}` : `"${img.name}"`} actions={actions}>
       {set && set.names.length > 1 && <MediaSwitch kind="disk" names={set.names} at={set.at} onPut={set.onPut} onNext={set.onNext} onMenu={set.onMenu} className="side-media" />}
+      {disk.repaired && <div className="side-hint cart-repaired" role="note" aria-label="The image was repaired"><Icon name="warn" size={12} /> Repaired when it was mounted: {disk.repaired}.</div>}
       {c64 ? <DiskScreen disk={disk} open={open} lower={lowerNow} onOpenFromDisk={onOpenFromDisk} listKeys={listKeys} titleOf={titleOf} kindOf={kindOf} /> : <>
       <div className="disk-head mono small" title={disk.path ?? disk.name}><Icon name="disk" size={13} /><span className="disk-title">"{img.name}"</span><span className="muted">{img.id} {img.dosType}</span></div>
       <div className="disk-list" role="list" aria-label={`Files on ${disk.name}`}>

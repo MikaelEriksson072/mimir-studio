@@ -8,7 +8,7 @@ import { $4, now } from '../util/hex';
 import { createContext, type Ctx, type Deep } from './context';
 import { applyOverrides, fileOwners, findBasicStubs, loadMemory } from './memory';
 import { findCartStart } from './cartridge';
-import { findVectorStart } from './vectors';
+import { findStackStart, findVectorStart } from './vectors';
 import { behind, releaseFlags, seedEntries, settle, sweepForcedCode, trace } from './trace';
 import { evidence } from './evidence';
 import { resolveTables, warnUnresolvedJumps } from './pointers';
@@ -70,7 +70,7 @@ function analyzeOnce(project: ProjectInput, deepIn: Deep | null, text: ReadonlyS
   applyOverrides(ctx); // 5.2
   findBasicStubs(ctx); // 5.3
   ctx.cartStart = findCartStart(ctx); // 5.3b
-  ctx.vectorStart = findVectorStart(ctx); // 5.3c
+  ctx.vectorStart = findVectorStart(ctx) ?? findStackStart(ctx); // 5.3c
   seedEntries(ctx); // 5.4
   ctx.spindle = findSpindle(ctx); // 5.4c: Spindle's effect drivers, entry points too
 

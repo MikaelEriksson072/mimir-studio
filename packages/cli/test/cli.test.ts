@@ -119,6 +119,20 @@ describe('mimir CLI', () => {
     expect(c.lines).toEqual(['ERR no PRG named "nothing" on mimir-demo.d64']);
   });
 
+  it('opens a G64 made without the key track its drive code looks for with the track put back, and says so', async () => {
+    // fixtures/d64/keytrack-demo.g64 (packages/core/test/keytrack.test.ts): track 41 nothing but zero bytes, and a
+    // program whose drive code wants bytes of $AC there
+    const disk = join(__dirname, '../../../fixtures/d64/keytrack-demo.g64');
+    const c = capture(dir);
+    expect(await main(['unpack', disk, '--no-roms'], c.io)).toBe(1);
+    expect(c.lines[0]).toMatch(/^ERR warning: keytrack-demo\.g64 has no data on track 41, where the disk's own drive code looks for its key: bytes of \$AC read with no SYNC \(lda \$1c01 \/ cmp #\$ac in the file BOOT, kept XORed with \$05\)\. .* filled with that bit pattern as the image is opened, .*; the file is not changed$/);
+    expect(c.lines.slice(1).join('\n')).toMatch(/^keytrack-demo\.g64: "BOOT": \$0801-/);
+    // a disk with nothing to put back is opened with no warning
+    c.lines.length = 0;
+    await main(['unpack', join(__dirname, '../../../fixtures/d64/paraprotect-demo.g64'), '--no-roms'], c.io);
+    expect(c.lines.some(l => l.startsWith('ERR warning:'))).toBe(false);
+  });
+
   it('unpacks a TAP\'s first program with the tape in the datasette: its loader reads the next file', async () => {
     const tape = join(__dirname, '../../../fixtures/tap/mimir-demo.tap');
     const c = capture(dir);

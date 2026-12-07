@@ -79,3 +79,55 @@ describe('a file that loads over the system\'s vectors', () => {
     expect(copy.log.some(l => /starts itself through them/.test(l.msg))).toBe(false);
   });
 });
+
+/** a file from `load` that fills the stack page with `fill` up to `upTo`, and has `tail` from there */
+const stackBoot = (load: number, fill: number[], upTo: number, tail: number[]): FileInput => {
+  const b: number[] = [];
+  for (let a = load; a < upTo; a++) b.push(fill[(a - load) % fill.length]);
+  return { name: 'boot.prg', load, bytes: Uint8Array.from([...b, ...tail]) };
+};
+
+describe('a file that loads over the stack page', () => {
+  it('starts after the address it fills the stack with, as Licence to Kill\'s BOOT does: the fill is a fill, the code after it the start', () => {
+    // 257 bytes of $02 from $0100, two bytes, then the code at $0203
+    const { p, A, R } = run(stackBoot(0x0100, [0x02], 0x0201, [0xea, 0xea, ...code(0x0203)]));
+    expect(A.entry).toBe(0x0203);
+    expect(A.entryKind.get(0x0203)).toBe('entry');
+    expect(A.insLen[0x0100]).toBe(0);
+    expect(blocksOf(A)).toEqual([['fill', 0x0100, 0x0201], ['data', 0x0201, 0x0203], ['code', 0x0203, 0x020e]]);
+    expect(A.blocks[0].reason).toBe('the stack page, which the file loads over: the KERNAL\'s LOAD returns through it, to the address after $0202');
+    expect(A.log.find(l => l.cat === 'entry' && l.lvl === 'ok')?.msg).toBe('boot.prg loads over the stack page and starts itself through it: the KERNAL\'s LOAD returns through $01f8, where the file has $0202. The program starts at $0203');
+    expect(A.log.some(l => /using load address/.test(l.msg))).toBe(false);
+    expect(R.labels.get(0x0100)?.name).toBe('stack_return');
+    expect(verify(A, R).ok).toBe(true);
+    expect(p.entryPoint ?? null).toBeNull();
+  });
+
+  it('an address of two different bytes is a table of words, from where the LOAD\'s own is', () => {
+    // $020f over and over from $01f0 (the code before it in the page is not the start), the code at $0210
+    const { A, R } = run(stackBoot(0x01f0, [0x0f, 0x02], 0x0200, [...new Array(16).fill(0), ...code(0x0210)]));
+    expect(A.entry).toBe(0x0210);
+    expect(blocksOf(A).slice(0, 1)).toEqual([['words', 0x01f0, 0x0200]]);
+    expect(A.blocks.find(b => b.type === 'code')).toMatchObject({ start: 0x0210 });
+    expect(verify(A, R).ok).toBe(true);
+  });
+
+  it('is not seen without the same address three times around the LOAD\'s, where it leads out of the file, or with a start set by hand', () => {
+    const tail = [0xea, 0xea, ...code(0x0203)];
+    // a stack that was in use: other addresses beside the one at $01f8
+    const used = stackBoot(0x0100, [0x02], 0x0201, tail);
+    used.bytes[0x01fa - 0x0100] = 0x31; used.bytes[0x01fb - 0x0100] = 0xea;
+    expect(run(used).A.entry).toBe(0x0100);
+    // an address the file does not have
+    const out = run(stackBoot(0x0100, [0xc0], 0x0201, tail)).A;
+    expect(out.entry).toBe(0x0100);
+    expect(out.log.some(l => /starts itself through it/.test(l.msg))).toBe(false);
+    // a file that does not reach the LOAD's return address, and one that starts above it
+    expect(run(stackBoot(0x0100, [0x02], 0x01f8, [])).A.log.some(l => /starts itself through it/.test(l.msg))).toBe(false);
+    expect(run(stackBoot(0x01f8, [0x02], 0x0201, tail)).A.entry).toBe(0x01f8);
+    // a start set by hand stands; what the stack leads to is code all the same
+    const hand = run(stackBoot(0x0100, [0x02], 0x0201, [...tail, 0xea, 0x60]), { entryPoint: 0x020e }).A;
+    expect(hand.entry).toBe(0x020e);
+    expect([hand.entryKind.get(0x020e), hand.insLen[0x0203]]).toEqual(['entry', 2]);
+  });
+});

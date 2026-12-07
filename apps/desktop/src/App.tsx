@@ -8,7 +8,7 @@ import { flushSync } from 'react-dom';
 import {
   asmC64Notes, asmPlaceAt, assemblerSources, bankRange, buildScripts, comparePrg, createProject, releaseImage, releaseStarts, cyclePath, d64FileName, detectPacking, makePrg, mergeOverride, releaseOrder, isT64, portName, portText, deserializeProject, exportFiles, findBlock, h2, h4, kindInfo, lineMove, lineText, MARK_AS, markOverride, MAX_BLANKS, moveBlockKeys, resizeBlock,
   gfxToData, keepCutTypes, markIdOf, moveFrom, splitBlock, type BlockResize,
-  formatOverride, openC64File, reasmTapeLoad, reasmDiskLoad, readOceanDisk, type OceanDisk, overwritesSystemArea, coversReadyScreen, parseVsf, patchSnapshot, editRanges, showcaseProject, parseD64, parsePrg, pastEndText, projectNameFor, unpackedName, rangeCover, bitfireFileName, boozeFileName, readBitfireDisk, readBoozeDisk, readCovertDisk, readIfflDisk, IFFL_PACKER, ifflPartName, ifflPieceName, ifflPiecePrg, covertDiskFile, covertFileName, covertFilePrg, covertScript, covertScriptText, covertSummary, covertUnpackedName, dlocFileName, dlocFilePrg, dlocScript, dlocScriptText, dlocSummary, dlocUnpackedName, readDlocDisk, readD64File, readKrillDisk, cc1541Script, krillPackerName, krillScriptText, krillDiskPrg, krillFileName, krillFilePrg, krillUnpackedName, readSparkleDisk, sparkleChunkName, sparkleChunkPrg, sparkleScript, pirateSlayerFileList, pirateSlayerFileName, pirateSlayerPrg, readPirateSlayerDisk, paraProtectFileList, paraProtectPrg, readParaProtectDisk, diskSpeedFileList, diskSpeedPrg, readDiskSpeedDisk, writeDiskFile, readSpindleDisk, readTape, replaceTapeFile, tapeBoot, tapeFileName, tapeToolScript, writeT64, spinChunkName, spinScript, d64writeScript, boozeFileList, projectTextFiles, shellWord, SYSTEM_AREA, READY_SCREEN, START_STUB, textLabel, TOOLCHAIN_KEYS, validLabel, withId, ASSEMBLERS, assemblerOf, isLabelDefinition, labelFor,
+  formatOverride, openC64File, reasmTapeLoad, reasmDiskLoad, repairKeyTrack, readOceanDisk, type OceanDisk, overwritesSystemArea, coversReadyScreen, parseVsf, patchSnapshot, editRanges, showcaseProject, parseD64, parsePrg, pastEndText, projectNameFor, unpackedName, rangeCover, bitfireFileName, boozeFileName, readBitfireDisk, readBoozeDisk, readCovertDisk, readIfflDisk, IFFL_PACKER, ifflPartName, ifflPieceName, ifflPiecePrg, covertDiskFile, covertFileName, covertFilePrg, covertScript, covertScriptText, covertSummary, covertUnpackedName, dlocFileName, dlocFilePrg, dlocScript, dlocScriptText, dlocSummary, dlocUnpackedName, readDlocDisk, readD64File, readKrillDisk, cc1541Script, krillPackerName, krillScriptText, krillDiskPrg, krillFileName, krillFilePrg, krillUnpackedName, readSparkleDisk, sparkleChunkName, sparkleChunkPrg, sparkleScript, pirateSlayerFileList, pirateSlayerFileName, pirateSlayerPrg, readPirateSlayerDisk, paraProtectFileList, paraProtectPrg, readParaProtectDisk, diskSpeedFileList, diskSpeedPrg, readDiskSpeedDisk, writeDiskFile, readSpindleDisk, readTape, replaceTapeFile, tapeBoot, tapeFileName, tapeToolScript, writeT64, spinChunkName, spinScript, d64writeScript, boozeFileList, projectTextFiles, shellWord, SYSTEM_AREA, READY_SCREEN, START_STUB, textLabel, TOOLCHAIN_KEYS, validLabel, withId, ASSEMBLERS, assemblerOf, isLabelDefinition, labelFor,
   patchAt, patchEnd, patchesOn, patchFileName, patchPrg, switchPatch, withoutPatch, withPatch, notPacked, packedData, packerNames, unpackLog, ioSummary, sidPlayer, musicPlayData, musicSidFile, decode, zpPairable,
   charsetFile, libraryStem, parsePsid, sidWithTexts, spriteFile, findPictureColors, type LibraryColors, type LibraryItem, type LibraryKind, type LibrarySource,
   addReloc, loadAddress, loadRange, moveReloc, relocAt, relocLoadedAt, removeReloc, type Reloc,
@@ -896,7 +896,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       r = { bytes, img, spindle, bitfire, booze, sparkle, krill, covert, dloc, iffl, pirateslayer, paraprotect, diskspeed, ocean };
       diskRead.current.set(bytes, r);
     }
-    return { name: e.name, path: e.path, ...r, sides: after.map(s => ({ name: s.name, bytes: s.bytes, ...(s.path ? { path: s.path } : {}) })) };
+    return { name: e.name, path: e.path, ...r, ...(e.repaired ? { repaired: e.repaired } : {}), sides: after.map(s => ({ name: s.name, bytes: s.bytes, ...(s.path ? { path: s.path } : {}) })) };
   };
   /** what a disk is, in words, for the toast that says it is in the drive */
   const diskWords = (d: MountedDisk) => {
@@ -931,7 +931,11 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       return;
     }
     // (a D81 picked with the others is left out: drive 8 is a 1541)
-    const set: MediaImage[] = [{ name, path, bytes }, ...sides.filter(x => diskKindOf(x.bytes) !== 'd81').map(x => ({ name: x.name, path: x.path ?? null, bytes: x.bytes }))];
+    // a G64 made without the key track its own drive code looks for gets the track back as it is mounted (the file is
+    // as it was): the image mounted is the one with it, for the debugger's drive, Sindri's and VICE's
+    const whole = (e: MediaImage): MediaImage => { const r = repairKeyTrack(e.bytes, e.name); return r ? { ...e, bytes: r.bytes, repaired: r.note } : e; };
+    const set: MediaImage[] = [{ name, path, bytes }, ...sides.filter(x => diskKindOf(x.bytes) !== 'd81').map(x => ({ name: x.name, path: x.path ?? null, bytes: x.bytes }))].map(whole);
+    const repairs = () => { for (const e of set) if (e.repaired) toast(e.repaired, 'warn'); };
     if (add && now.disk) {
       const fresh = set.filter(e => !now.disks.some(d => sameImage(d, e)));
       if (!fresh.length) { toast(`${set.map(e => e.name).join(', ')} ${set.length === 1 ? 'is' : 'are'} mounted already`, 'info'); return; }
@@ -940,6 +944,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       setDisk({ ...now.disk, sides: readDisk(now.disk, all.slice(at + 1)).sides });
       showSection('disk');
       toast(`Added ${fresh.map(e => e.name).join(', ')}: ${all.length} disks mounted, ${now.disk.name} stays in drive 8. The Disk section's buttons put another in, Alt+N the next`, 'ok');
+      for (const e of fresh) if (e.repaired) toast(e.repaired, 'warn');
       return;
     }
     setScriptD81(null);
@@ -950,6 +955,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     showSection('disk');
     const then = set.length > 1 ? `; ${set.slice(1).map(e => e.name).join(', ')} mounted after it, ready to go into drive 8 when the program asks (the Disk section's buttons, Alt+N the next; Sindri turns to them itself)` : '';
     toast(`Mounted ${name}: ${diskWords(d)}${then}${out}`, 'ok');
+    repairs();
   };
   /** (`add`: beside the disks mounted already) */
   const mountDisk = async (add = false) => {
@@ -2350,7 +2356,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       return reasmTapeLoad({ bytes: there.bytes, files: readTapeOf(there).img.files }, t0.file, f0, hi >= 0 ? A.files[hi] : null);
     },
     // A program file of a disk there that loads over the system's vectors ($028f-$0333) starts itself as it loads, or
-    // as BASIC goes on after the LOAD through its vector at $0302 (Ocean's Miami Vice: the disk's one file, at $0302).
+    // as BASIC goes on after the LOAD through its vector at $0302 (Ocean's Miami Vice: the disk's one file, at $0302);
+    // and so does one that loads over the stack page, where the LOAD's return address is (Licence to Kill's BOOT).
     // Debug has the C64 load it with LOAD"name",8,1: from the disk as it is while the project's bytes are the disk's,
     // else from a copy with the file written again from them (a patch), as Build & Run does.
     loadFromDisk: () => {

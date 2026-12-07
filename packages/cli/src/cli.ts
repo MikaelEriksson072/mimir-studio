@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import {
   addDecisionChecks, addRunChecks, analyze, bankFiles, checkDecisions, builtCartridge, cartridgeFiles, checkRun, comparePrg, compareCrt, createProject, DEFAULT_SETTINGS, deserializeProject, detectPacking, expectedCartridge,
-  exportFiles, goneCounts, h4, isCrt, isProblem, kindInfo, isVsf, makeDemo, makePrg, nextSides, openC64File, openCartridge, parseCrt, parseD64, parsePrg, PROBLEM_CODES, projectNameFor, readD64File, readTape, render, tapeBoot, tapeFileName, unpackedName, unpackLog, unpackPrg, verify,
+  exportFiles, goneCounts, h4, isCrt, isProblem, kindInfo, isVsf, makeDemo, makePrg, nextSides, openC64File, openCartridge, parseCrt, parseD64, parsePrg, PROBLEM_CODES, projectNameFor, readD64File, readTape, render, repairKeyTrack, tapeBoot, tapeFileName, unpackedName, unpackLog, unpackPrg, verify,
   covertSummary, dlocSummary, krillPackerName, readBitfireDisk, readBoozeDisk, readCovertDisk, readDlocDisk, readKrillDisk, readDiskSpeedDisk, readOceanDisk, readParaProtectDisk, readPirateSlayerDisk, readSparkleDisk, readSpindleDisk,
   type Cartridge, type DecisionCheck, type FileInput, type GoneWhy, type ProblemCode, type Project, type RunCheck, type SerializedProject, type Settings, type UnpackRun, type UnpackTape,
 } from '@mimir/core';
@@ -213,6 +213,14 @@ function prgsIn(paths: string[], io: Io): { path: string; name: string }[] {
   return out;
 }
 
+/** A disk image as it is opened: a G64 made without the key track its own drive code looks for gets the track back
+ *  (repairKeyTrack), and a warning says so; the file is not changed. */
+function wholeDisk(bytes: Uint8Array, name: string, io: Io): Uint8Array {
+  const r = repairKeyTrack(bytes, name);
+  if (r) io.err(`warning: ${r.note}`);
+  return r ? r.bytes : bytes;
+}
+
 /** The loader readers, in the order the app tries them when it mounts a disk (Pirate Slayer besides them). */
 const DISK_READERS: [string, (d: Uint8Array) => string | null][] = [
   ['spindle', d => { const r = readSpindleDisk(d); return r && `${r.jobs.length} jobs`; }],
@@ -399,7 +407,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
         let prg: Uint8Array = new Uint8Array(readFileSync(path)), disk: Uint8Array | null = null, name = basename(path), base = basename(path).replace(/\.prg$/i, '');
         if (/\.[dg]64$/i.test(path)) {
           // a disk: its first PRG (or the one named), with the disk in the drive
-          disk = prg;
+          disk = wholeDisk(prg, name, io);
           const want = flags.get('file');
           const re = typeof want === 'string' ? new RegExp(`^${want.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\?/g, '.').replace(/\*.*$/, '.*')}${want.includes('*') ? '' : '$'}`, 'i') : null;
           const f = parseD64(disk).files.find(e => e.type === 'PRG' && e.track && (!re || re.test(e.name)));
@@ -433,10 +441,10 @@ export async function main(argv: string[], io: Io): Promise<number> {
           base = basename(path).replace(/\.vsf$/i, '');
         }
         const diskFlag = flags.get('disk'), tapeFlag = flags.get('tape');
-        if (typeof diskFlag === 'string') disk = new Uint8Array(readFileSync(resolve(io.cwd, diskFlag)));
+        if (typeof diskFlag === 'string') disk = wholeDisk(new Uint8Array(readFileSync(resolve(io.cwd, diskFlag))), basename(diskFlag), io);
         // the release's next sides beside the disk, for Sindri to turn to when the program asks for them
         const diskPath = typeof diskFlag === 'string' ? resolve(io.cwd, diskFlag) : disk ? path : null;
-        const sides = diskPath ? nextSides(basename(diskPath), readdirSync(dirname(diskPath))).map(n => new Uint8Array(readFileSync(join(dirname(diskPath), n)))) : [];
+        const sides = diskPath ? nextSides(basename(diskPath), readdirSync(dirname(diskPath))).map(n => wholeDisk(new Uint8Array(readFileSync(join(dirname(diskPath), n))), n, io)) : [];
         if (typeof tapeFlag === 'string') tape = { tap: new Uint8Array(readFileSync(resolve(io.cwd, tapeFlag))) };
         if (prg.length < 3) { io.err(`${path} is too short to be a PRG`); return 2; }
         let run: UnpackRun;

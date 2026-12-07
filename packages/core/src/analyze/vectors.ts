@@ -3,7 +3,9 @@
  * goes through them without being asked: the KERNAL through the STOP vector for each byte it loads, BASIC through its
  * main loop's ($0302) when the LOAD is done and it goes to READY. So the file starts where its changed vectors lead,
  * not at its first byte, which is a vector's (Ocean's Miami Vice: one file from $0302, BASIC's main loop vector
- * $0330). The vectors are word blocks, and what the changed ones point at in the file is traced from. */
+ * $0330). The vectors are word blocks, and what the changed ones point at in the file is traced from.
+ * A file that loads over the stack page starts itself in the same way, through the return address of the KERNAL's
+ * LOAD (findStackStart). */
 import type { Ctx } from './context';
 import type { CartBlock, CartStart } from './cartridge';
 import type { Addr, EntryKind } from '../types';
@@ -70,4 +72,41 @@ export function findVectorStart(ctx: Ctx): CartStart | null {
   L('ok', `${f.name} loads over the system's vectors and starts itself through them: ${changed.map(c => `${c.name} at ${$4(c.at)} leads to ${$4(c.to)}`).join(', ')}` +
     (start ? `. The program starts at ${$4(start.a)}` : ''), changed[0].at, 'entry');
   return { blocks, entries };
+}
+
+/** The stack page, and where the return address of BASIC's LOAD is in it when the LOAD was typed at READY (the stack
+ *  pointer is $f9 after it): the KERNAL's LOAD ends with an RTS that takes its two bytes. */
+const STACK = 0x0100, STACK_END = 0x0200, LOAD_RETURN = 0x01f8;
+
+/**
+ * The start of a first file that loads over the stack page (5.3c): its bytes there are one address over and over,
+ * and when the KERNAL's LOAD is done its RTS takes that address for the one it was called from, so the file starts at
+ * the byte after it (Domark's Licence to Kill and Tengen's Dragon Spirit: BOOT from $0100, 257 bytes of $02, the code
+ * at $0203). The address must be there three times around the LOAD's own (a stack that was in use, in a copy of
+ * memory, has other addresses beside it), and lead into the file past the addresses. Null when the first file is no
+ * such file.
+ */
+export function findStackStart(ctx: Ctx): CartStart | null {
+  const { files, mem, owner, project, L } = ctx;
+  const f = files[0];
+  if (!f || ctx.cart !== 'none' || project.bank != null || f.chip != null || f.vsf) return null;
+  if (f.load < STACK || f.load > LOAD_RETURN - 2) return null;
+  const ours = (a: Addr) => owner[a] === 0;
+  for (let a = LOAD_RETURN - 2; a < LOAD_RETURN + 4; a++) if (!ours(a)) return null;
+  const ret = word(mem, LOAD_RETURN), to = (ret + 1) & 0xffff;
+  if (word(mem, LOAD_RETURN - 2) !== ret || word(mem, LOAD_RETURN + 2) !== ret) return null;
+  // the addresses: down and up from the LOAD's own while they are the same (a byte at a time when the address is one
+  // byte twice, as it most often is: the file's fill can be an odd number of bytes)
+  const same = (mem[LOAD_RETURN] === mem[LOAD_RETURN + 1]), step = same ? 1 : 2;
+  const is = (a: Addr) => (same ? ours(a) && mem[a] === (ret & 0xff) : ours(a) && ours(a + 1) && word(mem, a) === ret);
+  let start = LOAD_RETURN, end = LOAD_RETURN + 2;
+  while (start - step >= STACK && is(start - step)) start -= step;
+  while (end + step <= (same ? 0x10000 : STACK_END) && is(end)) end += step;
+  if (!ours(to) || (to >= start && to < end)) return null;
+  const reason = `the stack page, which the file loads over: the KERNAL's LOAD returns through it, to the address after ${$4(ret)}`;
+  L('ok', `${f.name} loads over the stack page and starts itself through it: the KERNAL's LOAD returns through ${$4(LOAD_RETURN)}, where the file has ${$4(ret)}. The program starts at ${$4(to)}`, LOAD_RETURN, 'entry');
+  return {
+    blocks: [{ start, end, type: same ? T.FILL : T.WORDS, props: {}, reason, label: 'stack_return' }],
+    entries: [{ a: to, kind: 'entry', name: null, what: `the stack's return address (${$4(LOAD_RETURN)})` }],
+  };
 }
