@@ -2425,7 +2425,10 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .am-prow-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 2px 6px; border: 0; border-radius: 5px; background: none; color: var(--fg-2); font-size: 12.5px; cursor: pointer; text-align: left; }
 .am-prow-head:hover { background: var(--row-hover); }
 .am-code { margin: 2px 6px 6px 24px; }
-.am-detail { flex: none; min-height: 58px; max-height: 30%; overflow: auto; padding: 8px 14px; border-top: 1px solid var(--line); background: var(--panel); font-size: 12.5px; }
+.am-detail { flex: none; display: grid; align-content: start; align-items: start; min-height: 58px; max-height: 30%; overflow: auto; padding: 8px 14px; border-top: 1px solid var(--line); background: var(--panel); font-size: 12.5px; }
+/* all the descriptions in one cell, the one pointed at shown: the box keeps the height of the highest */
+.am-detail-one { grid-area: 1 / 1; min-width: 0; visibility: hidden; }
+.am-detail-one.on { visibility: visible; }
 .am-detail-text { margin-top: 3px; white-space: pre-wrap; color: var(--fg); }
 /* the export dialog: the macros checked, a collection's under it */
 .modal.cl-export { width: min(640px, 100%); }

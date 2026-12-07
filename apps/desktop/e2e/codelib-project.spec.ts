@@ -25,6 +25,8 @@ test('the project\'s macro file: built from the library as the code calls its ma
 }
 
 // Waits for a line, then the border
+// line: the raster line
+// c: the border's colour
 .macro WaitAndSet(line, c) {
 !:  lda $d012
     cmp #line
@@ -131,10 +133,25 @@ test('the project\'s macro file: built from the library as the code calls its ma
   const panel = page.getByRole('region', { name: 'The macros of macros.asm' });
   await expect(page.locator('.scr-editor')).toBeHidden();
   await expect(panel.getByRole('group', { name: 'raster' })).toContainText('.const BORDER = $d020');
+  // (the box keeps one height whichever macro it shows, the highest description's: a height of the one shown made the
+  // list above it lower and higher, and scrolled to its end the rows jumped up and down under the pointer)
+  const detail = panel.locator('.am-detail'), shown = detail.locator('.am-detail-one.on');
+  const high = async () => (await detail.boundingBox())!.height;
+  const h = await high();
   await panel.getByRole('button', { name: /^save\(\)/ }).hover();
-  await expect(panel.locator('.am-detail')).toContainText('the code calls a macro of its file');
+  await expect(shown).toContainText('the code calls a macro of its file');
+  expect(await high()).toBe(h);
+  await panel.getByRole('button', { name: /^WaitAndSet/ }).hover();
+  await expect(shown).toContainText('Waits for a line, then the border\nline: the raster line\nc: the border\'s colour');
+  expect(await high()).toBe(h);
+  // (it is the highest: the box as high as it, and higher than the box's least)
+  const tall = await shown.evaluate(e => e.getBoundingClientRect().height);
+  expect(tall).toBeGreaterThan(await detail.locator('.am-detail-one').first().evaluate(e => e.getBoundingClientRect().height));
+  expect(await detail.evaluate(e => { const s = getComputedStyle(e); return e.getBoundingClientRect().height - ['borderTopWidth', 'borderBottomWidth', 'paddingTop', 'paddingBottom'].reduce((n, k) => n + parseFloat(s[k as 'paddingTop']), 0); })).toBeCloseTo(tall, 1);
   await panel.getByRole('button', { name: /^Black\(\)/ }).hover();
-  await expect(panel.locator('.am-detail')).toContainText('Black, all of it');
+  await expect(shown).toContainText('Black, all of it');
+  await expect(shown).not.toContainText('Waits for a line');
+  expect(await high()).toBe(h);
   await panel.getByRole('button', { name: /^Black\(\)/ }).click();
   await expect(panel.getByLabel('The code of Black')).toContainText('sta $d022');
   await shot(page, '47-codelib-macro-panel');

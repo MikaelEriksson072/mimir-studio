@@ -76,10 +76,17 @@ export function AsmMacroPanel({ built, file, onGo }: { built: CodeLibBuilt; file
           </div>); })}
         {!n && <p className="side-hint">No macros in it yet: call one of the library's in the code, or add one in Macros and code (To {file.split('/').pop()}).</p>}
       </div>
+      {/* every macro's description is in the box at once, one over the other, and only the one pointed at is shown: the
+          box is as high as the highest of them whichever it shows. Were it as high as the one shown, pointing at a macro
+          would make the list above it lower or higher, and scrolled to its end that moves the rows under the pointer,
+          which then points at another macro, and so on: the rows jumped up and down */}
       <div className="am-detail" aria-live="polite">
-        {hover ? <><b className="mono">{hover.sig}</b><span className="muted small"> · {hover.in ? `${hover.in} · ` : ''}{WHY[hover.why]}</span>
-          <div className="am-detail-text">{hover.description || <i className="muted">No description: Edit in Macros and code gives it one.</i>}</div></>
-          : <span className="muted small">Point at a macro to see its description; a click shows its code.</span>}
+        <div className={cx('am-detail-one', !hover && 'on')}><span className="muted small">Point at a macro to see its description; a click shows its code.</span></div>
+        {built.macros.map(m => (
+          <div key={m.name} className={cx('am-detail-one', hover?.name === m.name && 'on')}>
+            <b className="mono">{m.sig}</b><span className="muted small"> · {m.in ? `${m.in} · ` : ''}{WHY[m.why]}</span>
+            <div className="am-detail-text">{m.description || <i className="muted">No description: Edit in Macros and code gives it one.</i>}</div>
+          </div>))}
       </div>
     </div>
   );
