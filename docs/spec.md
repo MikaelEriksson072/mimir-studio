@@ -5126,7 +5126,9 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   markören, utan att något assembleras, föreslår det som troligen skrivs härnäst, så att det tas med en tangent i
   stället för att skrivas. Förslaget är grå text efter markören (Monacos inline-förslag); **Tab** tar det, **Esc** tar
   bort det, och allt annat som skrivs skrivs som vanligt (det som inte passar förslaget tar bort det). Bara i slutet av
-  en rads kod (blanktecken eller en kommentar efter markören), aldrig i en kommentar.
+  en rads kod (blanktecken eller en kommentar efter markören), aldrig i en kommentar. Texten är kursiv i `--fg-2` på
+  markeringens ton (`--sel`): ljusare än en kommentar, som också är kursiv, och ändå inte det som skrivits. Editorn
+  följer bytet mellan ljust och mörkt tema, som skriptens och källans.
   - **En grens mål:** efter `bne ` (alla grenar) etiketten för slingan koden ovanför är i, skriven som källan refererar
     till den: `loop`, Kick Assemblers `!-` och `!loop-` för `!:` och `!loop:` (`!--` för den näst närmaste), 64tass `-`.
     Den föreslås där koden ser ut som en slinga: en räknare stegad precis före grenen (`dex`; `inc count` / `lda count`

@@ -30,8 +30,9 @@ export function applyMonacoTheme(monaco: typeof Monaco, dark: boolean): void {
       'editor.selectionBackground': hx('--sel-strong'), 'editorGutter.background': hx('--editor'),
       'editorWidget.background': hx('--panel'), 'editorHoverWidget.background': hx('--panel'), 'editorHoverWidget.border': hx('--line'),
       'scrollbarSlider.background': hx('--scroll'), 'minimap.background': hx('--editor'),
-      // (what comes next at the caret, asmSuggest: as grey as the line numbers)
-      'editorGhostText.foreground': hx('--fg-3'),
+      // (what comes next at the caret, asmSuggest: lighter than a comment, which is as slanted, on the selection's tint,
+      // so that it is seen and still is not what was typed)
+      'editorGhostText.foreground': hx('--fg-2'), 'editorGhostText.background': hx('--sel'),
     },
   });
   monaco.editor.setTheme('mimir');

@@ -3769,6 +3769,18 @@ test('what comes next is suggested in the Assembler\'s editor: a branch back to 
   await page.keyboard.type('    bne ');
   await expect(ghost).toHaveText('!-');
   await shot(page, '90-asm-next');
+  // the editor follows the light/dark switch, and the suggestion is there in both (the space typed again)
+  for (const name of ['91-asm-next-light', null]) {
+    await page.getByRole('button', { name: 'Toggle theme' }).click();
+    await expect(editor.locator('.monaco-editor').first()).toHaveClass(name ? /(^|\s)vs(\s|$)/ : /(^|\s)vs-dark(\s|$)/);
+    await editor.locator('.view-lines').click();
+    await expect(editor.locator('.inputarea')).toBeFocused();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.type(' ');
+    await expect(ghost).toHaveText('!-');
+    if (name) await shot(page, name);
+  }
   await page.keyboard.press('Tab');
   await expect(ghost).toHaveCount(0);
   await expect.poll(disk).toContain('    cmp $d012\n    bne !-');

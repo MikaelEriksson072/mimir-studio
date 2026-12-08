@@ -601,6 +601,12 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   const models = useRef<Record<string, Monaco.editor.ITextModel>>({});
   const views = useRef<Record<string, Monaco.editor.ICodeEditorViewState | null>>({});
   const [state, setState] = useState<'loading' | 'ready' | 'fallback'>('loading');
+  // the editor follows the light/dark switch, as the Scripts tab's and the source's do
+  const theme = useUi(s => s.theme);
+  useEffect(() => {
+    const monaco = monacoRef.current;
+    if (state === 'ready' && monaco) void import('../monaco/theme').then(({ applyMonacoTheme }) => applyMonacoTheme(monaco, theme !== 'light'));
+  }, [theme, state]);
   const applying = useRef(false);
   /** the byte count beside a selection: the check it counts by (the debugged one while debugging), and what places it
    *  in each editor (once it is made) */
