@@ -144,10 +144,11 @@ export class VicBeam {
   showing: VicSpriteShow[] = [];
   shown: VicSpriteShow[] = [];
   /** each sprite's DMA starts counted (a box ends where its DMA starts anew), and its box being drawn: its place in
-   *  `showing` (-1 none) and the count it was started at */
+   *  `showing` (-1 none), the count it was started at, and whether a row of it had pixels (1) */
   private sDmaRun = new Int32Array(8);
   private sShow = new Int16Array(8).fill(-1);
   private sShowRun = new Int32Array(8);
+  private sShowInk = new Uint8Array(8);
   /** the sprites that have touched (a bit each) since the register was last read: each other ($D01E), and the
    *  graphics' foreground ($D01F) */
   spriteSprite = 0;
@@ -316,16 +317,26 @@ export class VicBeam {
     this.sShow.fill(-1);
   }
 
-  /** Sprite `n` is started on line `L` at the picture's pixel `x` (its row's first): its box grows to take the row in,
-   *  or a new one is started where its DMA started anew since the box was begun. */
-  private shownAt(n: number, L: number, x: number): void {
+  /** Sprite `n` is started on line `L` at the picture's pixel `x` (its row's first), `ink` whether the row has a pixel
+   *  set (its three bytes are not all 0): its box grows to take the row in, or a new one is started where its DMA
+   *  started anew since the box was begun. A row with no pixel draws nothing, so it makes the box higher but not
+   *  wider: the box is as wide as the rows that drew something, from where the first of them was drawn (and as the
+   *  sprite's first row while none has). Sit Tibi Terra Levis' last part writes $D010 as 0 on a few lines in the
+   *  middle of each row of its text's sprites, where their rows are empty, and sets it again: sprites 5-7, at X $111,
+   *  $129 and $141, are started 256 pixels to the left there, and their boxes were 280 pixels wide. */
+  private shownAt(n: number, L: number, x: number, ink: boolean): void {
     const r = this.regs, m = 1 << n, w = r[0x1d] & m ? 48 : 24, y = L - VIC_SCREEN.firstLine, i = this.sShow[n];
     if (i >= 0 && this.sShowRun[n] === this.sDmaRun[n]) {
-      const o = this.showing[i], right = Math.max(o.x + o.w, x + w);
-      o.x = Math.min(o.x, x); o.w = right - o.x; o.h = Math.max(o.h, y - o.y + 1);
+      const o = this.showing[i];
+      o.h = Math.max(o.h, y - o.y + 1);
+      if (!ink) return;
+      // (the first row with pixels puts the box where it is drawn, with its X and width; the rows after it widen it)
+      if (!this.sShowInk[n]) { this.sShowInk[n] = 1; o.x = x; o.w = w; o.sx = this.sX[n]; o.wide = w === 48; return; }
+      const right = Math.max(o.x + o.w, x + w);
+      o.x = Math.min(o.x, x); o.w = right - o.x;
       return;
     }
-    this.sShow[n] = this.showing.length; this.sShowRun[n] = this.sDmaRun[n];
+    this.sShow[n] = this.showing.length; this.sShowRun[n] = this.sDmaRun[n]; this.sShowInk[n] = ink ? 1 : 0;
     const ptr = this.sPtr[n];
     this.showing.push({
       n, x, y, w, h: 1, sx: this.sX[n], sy: r[1 + 2 * n], ptr, addr: (r[VIC_BANK] << 14) | (ptr << 6),
@@ -527,7 +538,7 @@ export class VicBeam {
             this.sReg[n] = this.sData[n]; this.sPix[n] = 0;
             this.sXFlop |= m; this.sMcFlop |= m;
             active |= m; pending &= ~m;
-            if (visible) this.shownAt(n, L, x0 + p);
+            if (visible) this.shownAt(n, L, x0 + p, this.sData[n] !== 0);
           }
           if (!(active & m)) continue;
           let reg = this.sReg[n];

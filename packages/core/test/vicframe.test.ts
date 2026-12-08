@@ -434,6 +434,23 @@ describe('VicBeam', () => {
       [0, 108, 85, 24, 21, 100, 100], [1, 208, 85, 28, 21, 200, 100], [0, 68, 135, 24, 21, 60, 150]]);
   });
 
+  it('makes a box no wider for a sprite\'s rows with no pixels: one started 256 pixels to the left on its empty rows has the box of the rows it drew', () => {
+    // As Sit Tibi Terra Levis' last part does: sprite 0 at X $111 has $D010 written as 0 on its empty rows (0-2 and
+    // 9-11), so it is started at X $11 there and draws nothing. Sprite 1 has no pixels at all ($c2: zeros) and is moved
+    // to the left on its way down. (Each row of the empty ones made the box wider before: sprite 0's was 280 pixels)
+    const { ram, beam } = scene();
+    ram.fill(0, 0x3000, 0x3009); ram.fill(0, 0x301b, 0x3024); ram[0x07f9] = 0xc2;
+    beam.write(at(50, 10), 0x00, 0x11);
+    beam.write(at(103, 30), 0x10, 0x01);
+    beam.write(at(109, 50), 0x10, 0x00);
+    beam.write(at(110, 20), 0x02, 150);
+    beam.write(at(112, 30), 0x10, 0x01);
+    beam.run(FRAME_CYCLES);
+    expect(lines(beam, 0x111, 1)).toEqual([...span(104, 6), ...span(113, 9)]);
+    expect(lines(beam, 0x11, 1)).toEqual([]);
+    expect(beam.shown.map(s => [s.n, s.x, s.y, s.w, s.h, s.sx, s.wide])).toEqual([[0, 0x111 + 8, 85, 24, 21, 0x111, false], [1, 208, 85, 24, 21, 200, false]]);
+  });
+
   it('keeps the boxes of a copy that goes on by itself apart from its own', () => {
     const { beam } = scene();
     beam.run(FRAME_CYCLES);

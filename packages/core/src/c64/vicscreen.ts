@@ -112,7 +112,8 @@ export interface VicWriteMark {
  *  picture does not show; `w` and `h` its size, 24 or 48 pixels wide and 21 or 42 high when the program leaves it
  *  alone), and its registers as its first row was drawn. A sprite the VIC shows again further down the frame (a
  *  multiplexer: its DMA started anew) is a box of its own each time; one moved sideways on its way down has a box as
- *  wide as all of its rows. */
+ *  wide as all of its rows that drew pixels (a row with none makes it higher, not wider), and `sx` and `wide` are as
+ *  the first of those was drawn. */
 export interface VicSpriteShow {
   /** its number, 0-7 */
   n: number;
