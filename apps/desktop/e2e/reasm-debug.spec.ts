@@ -1885,14 +1885,21 @@ test('Over and Out backwards in the whole C64: back over a routine that returned
   });
 
   await test.step('the bar too narrow for its ten buttons and where the run is in one row: its groups on two rows, every button seen with its keys, then without them; Continue and Pause in one place', async () => {
-    const size = (w: number) => app.evaluate(({ BrowserWindow }, w) => BrowserWindow.getAllWindows()[0].setSize(w, 920), w);
+    // the bar is sized by its own width, the window by the room around the bar as it is: that room is the activity bar,
+    // the side panel and the inspector's strip, and the window's frame, which is Windows' own (13 pixels when this was
+    // written, 16 after an update of Windows, which made the bar 1397 pixels wide in a window of 1765)
+    const win = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getSize()[0]);
+    const around = (await win()) - await bar.evaluate(e => e.clientWidth);
+    const size = async (w: number) => {
+      await app.evaluate(({ BrowserWindow }, w) => BrowserWindow.getAllWindows()[0].setSize(w, 920), w + around);
+      await expect.poll(() => bar.evaluate(e => e.clientWidth)).toBe(w);
+    };
     const group = (name: string) => bar.getByRole('group', { name });
     const top = async (l: Locator) => Math.round((await l.boundingBox())?.y ?? -1);
     await expect(group('Step back').getByRole('button')).toHaveText([/^Back(?! o)/, /^Back over/, /^Back out/]);
     // the bar 1400 pixels wide (where its row cut Stop and what came after it off): stepping and stepping back on the
     // first row, Loop, To cursor, Stop and where the run is on the second, all with their keys
-    await size(1765);
-    await expect.poll(() => bar.evaluate(e => e.clientWidth)).toBe(1400);
+    await size(1400);
     await expect(group('On and step').locator('kbd').first()).toBeVisible();
     await expect(backOut.locator('kbd')).toHaveText('Ctrl+Alt+F6');
     expect(await top(group('Step back'))).toBe(await top(group('On and step')));
@@ -1900,14 +1907,14 @@ test('Over and Out backwards in the whole C64: back over a routine that returned
     expect(await top(bar.getByRole('group', { name: 'Where the run is' }))).toBeGreaterThan(await top(group('On and step')) + 20);
     expect(await barFits(bar)).toEqual([]);
     await shot(page, 'reasm-back-two-rows');
-    for (const [w, keys] of [[1920, true], [1480, true], [1300, false], [1100, false], [1000, false]] as const) {
+    // the bar as wide as in windows of 1920, 1480 (as the window opens), 1300, 1100 and 1000 pixels with the frame of 13
+    for (const [w, keys] of [[1555, true], [1115, true], [935, false], [735, false], [635, false]] as const) {
       await size(w);
-      await expect.poll(() => bar.evaluate(e => e.clientWidth)).toBeLessThan(w);
       await expect(bar.getByRole('button', { name: /^Back over/ }).locator('kbd')).toBeVisible({ visible: keys });
-      expect(await barFits(bar), `${w} pixels`).toEqual([]);
+      expect(await barFits(bar), `the bar ${w} pixels wide`).toEqual([]);
     }
     // the button that goes on and the one that pauses are as wide, and the rows stay as they are while it runs
-    await size(1480);
+    await size(1115);
     const cont = bar.getByRole('button', { name: /^Continue/ }), was = await bar.boundingBox(), wide = (await cont.boundingBox())!.width;
     await cont.click();
     const pause = bar.getByRole('button', { name: 'Pause' });
