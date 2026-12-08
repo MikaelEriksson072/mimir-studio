@@ -1825,7 +1825,11 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     if (project.cart) { if (!auto) toast('A cartridge\'s banks are analysed by their bytes: what a run showed is taken in for a program\'s bytes only', 'warn'); return; }
     if (!part.starts.length && !part.read.length) { if (!auto) toast(`${who[0].toUpperCase()}${who.slice(1)} ran none of the program's bytes as they are loaded: there is nothing to take into the analysis`, 'info'); return; }
     const read = part.read.reduce((n, [s, e]) => n + e - s, 0);
-    update(`Use ${who} in the analysis`, d => { d.ran = addRunSeed(range ? dropRunSeed(d.ran, range.start, range.end) : d.ran, part, { by, at: new Date().toISOString(), what }); });
+    const seed = (d: { ran?: Project['ran'] }) => { d.ran = addRunSeed(range ? dropRunSeed(d.ran, range.start, range.end) : d.ran, part, { by, at: new Date().toISOString(), what }); };
+    // after Unpack the seed is a part of the program it made: no step of its own, and no change to ask about when
+    // another file is opened (the program Unpack put in the project's place has none)
+    if (auto && !workChanged(useProject.getState())) useProject.getState().amend(seed);
+    else update(`Use ${who} in the analysis`, seed);
     toast(`The analysis takes in what ${who} showed: ${part.starts.length} instruction start${part.starts.length === 1 ? '' : 's'} that ran ${part.starts.length === 1 ? 'is' : 'are'} code${read ? `, and ${read} byte${read === 1 ? '' : 's'} it only read stay data` : ''}. The Inspector says which code ran; Remove takes it out again`, 'ok');
   };
   /** Sindri's run of file `i` into the analysis (the run Mimir makes of each file, or Unpack's of the program it saved) */

@@ -120,6 +120,8 @@ test('Unpack takes Sindri\'s run of the program it saved into the analysis: the 
   await bar.getByRole('button', { name: 'Unpack', exact: true }).click();
   await expect(toast(page, 'Unpacked packed-demo.prg: 12287 bytes at $0801-$37ff')).toBeVisible({ timeout: 30_000 });
   await expect(toast(page, /^The analysis takes in what Sindri's run of packed-demo-unpacked\.prg showed: \d+ instruction starts that ran are code/)).toBeVisible({ timeout: 30_000 });
+  // the seed is a part of what Unpack made: no change of its own to ask about when another file is opened
+  await expect(page.getByRole('button', { name: 'No project', exact: true })).toBeVisible();
   await page.keyboard.press('F7');
   await expect(statusBar(page)).toContainText('✓ round-trip verified', { timeout: 90_000 });
   await page.keyboard.press('Control+Shift+p');
