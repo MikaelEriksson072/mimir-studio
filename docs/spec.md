@@ -7024,6 +7024,96 @@ bussen i registret, ändrar ingenting; en Retro Replays flash skrivs inte och de
 omkopplare står på ON (lägena PRG och OFF finns inte); de låga bitarna i KCS Powers statusbyte (`$df80`), som på
 hårdvaran är vad VIC:en just läste, är 0.
 
+### 13.2d Fusk (fliken Cheats)
+
+Ett eget läge för att hitta fusk i ett spel, med de metoder en frysares trainer-sökare och en knäckare använder:
+sökning i minnet medan spelet körs, koden som skriver byten som blev kvar, recept som skrivs över den instruktionen,
+och en genomsökning av koden utan körning. Fliken **Cheats** öppnas med kommandot *Cheats: find cheats in the game*
+(kommandopaletten) eller *Find cheats in the game* i menyn vid Debug-knappens pil, och ligger sedan kvar i flikraden
+(alltid när projektet har fusk). Den finns inte i ett Assembler-projekt. Fliken har debuggerns verktygsrad (13.2c)
+över sig och dess panel med C64-skärmen bredvid sig: **Start the game** startar Debug i hela C64:an och låter spelet
+gå, skärmen visas, och spelet spelas där (tangentbord, joystick på piltangenterna).
+
+**Sökningen i minnet** (`CheatSearch`, core `cheats.ts`): varje sökning läser maskinens 64 KB RAM som de står just
+då (spelet går vidare) och behåller de bytes som klarar provet; nästa sökning provar bara dem. Proven:
+
+| Prov | Behåller |
+|---|---|
+| The number shown is *n* | bytes som håller talet på skärmen: som det är, ett mindre (räknat från 0), ett mer, som sin siffra (`$30`–`$39`) eller i BCD. En byte ska hålla talet på samma sätt i varje sökning; hur visas i kolumnen *Holds it* |
+| Any value (start) | alla bytes, för det som inte visas som ett tal (en energistapel, en klocka) |
+| Decreased, Increased, Changed, The same | jämfört med sökningen före |
+| Decreased by *n*, Increased by *n* | ändrad med precis så mycket sedan sökningen före |
+| Is, Is not, Is below, Is above *n* | värdet just nu |
+
+Arbetsgången är frysarens: tre liv på skärmen, sök 3; förlora ett, sök 2; och så vidare tills få bytes är kvar. **Undo**
+tar tillbaka den senaste sökningen (alla steg sparas), **New search** börjar om. Listan visar adress (med
+listningens namn), värdet nu (klick ändrar det i maskinen), värdet vid förra sökningen och vid den första, och varje
+rad har **Freeze** och × (inte den här). Stegen står över listan (*the number shown is 3: 28 → … 2: 3 → … 1: 2*).
+
+**Vad som skriver byten.** När 64 bytes eller färre är kvar noterar körningen varje instruktion som skriver någon
+av dem (`CheatWrites`: debuggerns stopp-predikat läser nästa instruktions åtkomst med `accessOf`), också en som
+skriver genom ett index eller en pekare. En vald byte (klick i listan, en rad i kodens fynd, eller en adress i
+fältet *Look*) visar under **The code that writes it** varje instruktion som skriver den: de som setts i körningen
+(*ran ×n*), och de som koden har (`cheatWriters`: absolut och zero page; indexerade stores vars tabell ligger inom
+255 bytes under byten räknas som *indexed, maybe* och visas först när man ber om dem). Koden läses ur maskinens minne
+som det står (`cheatCode`): rekursivt från de instruktioner som körts (debuggerns täckning) och från listningens
+instruktioner som fortfarande står kvar i minnet, så att ett uppackat eller inladdat spel läses som det är. Utan
+körning läses listningens kod. **Stop when written** sätter debuggerns stopp vid skrivning på byten (13.2c).
+
+**Recepten** (`cheatOffers`), det bästa först, vart och ett med vad det ändrar för koden efter (*to be tried* när
+ett register eller en flagga kan bli annorlunda):
+
+- `DEC`/`INC` med `BPL`/`BMI` efter: `BIT` av samma byte (teckenflaggan är värdets, inget register ändras).
+- `DEC`/`INC` med `BNE`/`BEQ` efter: en laddning av samma byte (`LDA`, `LDX` eller `LDY`) i ett register som koden
+  efter bevisligen skriver innan den läser det (`cheatRegDead`); annars `LDA`, att prova.
+- `DEC`/`INC` utan gren efter: `NOP`.
+- En store (`STA`/`STX`/`STY`): `SBC #n` eller `ADC #n` före den blir `#0`; `DEX`/`DEY`/`INX`/`INY` före den blir
+  `NOP`; `LDA #n` som den lagrar får ett annat startvärde (9, `$99` eller `$ff`; inget för 0); och storen själv
+  som `NOP`.
+
+**Unlimited** gör fusket av det bästa receptet för varje instruktion som räknar ner byten (`cheatKeep`): den som ger
+ett extraliv (`INC`, `ADC`) och en store av ett annat värde lämnas; en byte som ingenting räknar ner (träffar som
+räknas upp) hålls genom att stoppa det som finns. **Freeze** håller byten vid sitt värde: den skrivs tillbaka varje
+bildruta (frysarens sätt, det snabba provet av om det är rätt byte).
+
+**Found in the code** (`cheatScan`) söker koden utan körning: bytes som räknas ner med `DEC`, `SBC #n` + `STA` eller
+`DEX`/`DEY` + `STX`/`STY`, utom loopars räknare (en gren högst 40 bytes bakåt direkt efter, till en loop som inte
+rör byten på annat sätt). En som sätts till 2–9 någonstans, räknas ner på högst tre ställen och prövas (en gren
+direkt efter, eller en läsning av den annanstans med en gren efter) ser ut som liv och står först (*Lives?*); en som
+sätts till mer som energi eller tid; en som sätts igen precis där den tar slut är en fördröjning (en musikrutins
+tempo, en animations väntan) och står sist, liksom en som räknas ner på fler än fyra ställen (arbetsminne). Med
+körning står värdet nu på varje rad. Läsningar av VIC:ens kollisionsregister (`$d01e` sprite mot sprite, `$d01f`
+sprite mot bakgrund) listas med receptet som låter koden läsa 0 (`LDA #0` / `NOP`, också för `LDX`, `LDY`, `AND`,
+`ORA`, `EOR`). **Scan again** läser om koden ur minnet: mer är känt ju längre spelet har gått. Rankningen är en
+gissning av koden ensam och har frågetecken; sökningen i minnet är det som avgör.
+
+**Fusken** (`Project.cheats`, sparas i projektfilen; `Cheat { name, pokes, off?, how? }`, `CheatPoke { at, value,
+was? }`): ett fusk är bytes att skriva. Med `was` är det kod: det skrivs i körningens RAM när koden det ersätter
+står där (ett spel som packar upp eller laddar sin kod får fusket när koden kommit), och spelets egna bytes skrivs
+tillbaka när det stängs av eller tas bort. Utan `was` är det en frysning, skriven varje bildruta. Fusken skrivs före
+varje bildruta och varje steg (`cheatsApply`), i hela C64:an genom `AsmC64.pokeRam`, som noteras i tidslinjen
+(`PastInput` `ram`) så att ett steg bakåt spelar upp dem. Listan visar varje fusks läge (*in the run*, *held*,
+*waiting for its code*, *off*; utan körning *the files have the code*, *not in the files*), strömbrytare, namn
+(klick byter namn), dess bytes (värdet kan ändras), **POKEs** (kopierar det som `POKE adress,värde`-rader med
+`REM`, så som tidningarna tryckte dem och en frysares POKE-skärm tar dem; **Copy as POKEs** alla), **Make a patch**
+(när filerna har koden som den var: fusket skrivs in i projektets filer som en patch, `cheat_xxxx`, och tas ur
+listan; listningen, källkoden och det byggda programmet har det sedan) och ×. Ett fusk över samma adresser som ett
+annat stänger av det andra; samma recept igen gör inget nytt fusk. Med ett fusk på läses spelets egen kod under det
+i listorna, så att räknaren och dess recept står kvar.
+
+Tester: core `cheats.test.ts` (sökningen ner till livens byte och dess siffra på skärmen, det som inte visas som
+tal, körningens skrivningar, recepten och det döda registret, på och av, frysning, genomsökningen med liv, energi,
+ammunition, en fördröjning, loopens räknare och kollisionsläsningarna, liv som tas med `SBC` i en rutin och prövas
+annanstans med extralivet kvar, POKE-texten, projektfilen) och e2e `cheats.spec.ts` (ett litet spel i hela C64:an:
+fliken ur paletten, listningens fynd, sök 3 → 2 → 1, instruktionen som tar liv och dess recept, Unlimited, av,
+Freeze, POKEs i urklipp, patch). Prövat på riktiga spel med ett skript på core, inte i appens fönster: Commando
+(OneLoad64) får liven (`$0500`, satta till 5) och granaterna (`$04ff`) överst i genomsökningen, och med fusket
+`$099c: 01 → 00` (`sbc #$00`) ligger liven kvar på 5 där de utan det går 5 → 1 på en minut; Bomb Jack har 40
+räknare, varav musikrutinens och animationernas hamnar sist.
+
+Inte byggt: sökning på 16-bitars värden, fusk i kod som står i ROM (en cartridges ROM kan inte skrivas över: bara
+RAM skrivs), och en färdig trainer-meny framför spelet (ett fusk blir en patch, eller POKEs).
+
 ### 13.3 VICE binary monitor (M3)
 
 Med `-binarymonitor` (TCP 6502) kan appen: sätta brytpunkter från listningen, läsa minne och register live, synka listningsmarkören med PC vid stopp, och "hot reload" genom att skriva om ett minnesområde utan omstart. Det ger också dynamisk täckning: adresser som körs i VICE men inte hittats statiskt kan föreslås som nya startpunkter.

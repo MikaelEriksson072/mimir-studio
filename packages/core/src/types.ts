@@ -491,6 +491,10 @@ export interface Project {
   /** conditions on breakpoints, by the breakpoint's address (spec 13.2c, break-cond.ts): Mimir's own debugger stops
    *  there only when they hold. Missing: none */
   breakConds?: Record<Addr, BreakCond>;
+  /** the cheats found for the program (spec 13.2d, cheats.ts): bytes written over its code in a run of Mimir's
+   *  debugger, or held at a value there, while they are on. The files, the source and the output do not have them
+   *  (a cheat made a patch does). Missing: none */
+  cheats?: Cheat[];
   /** breakpoints in the 1541's code (spec 13.2c): addresses of the drive's own memory (its RAM, where a loader puts
    *  its code, and its DOS ROM), sorted. Mimir's debugger in the whole C64 stops when the drive's CPU gets to one.
    *  Missing: none */
@@ -639,6 +643,8 @@ export interface SerializedProject {
   accessStops?: AccessStop[];
   /** missing in project files from before breakpoints had conditions, and in those without any */
   breakConds?: Record<Addr, BreakCond>;
+  /** missing in project files from before cheats, and in those without any (each without its `id`) */
+  cheats?: Omit<Cheat, 'id'>[];
   /** missing in project files from before breakpoints in the drive's code, and in those without any */
   driveBreaks?: number[];
   /** missing in project files from before bookmarks */
@@ -1265,6 +1271,14 @@ export interface JunkArea { start: Addr; end: Addr }
 /** Memory whose access stops Mimir's own debugger (spec 13.2c): the bytes `start`..`end` (end excluded), when an
  *  instruction is about to write one of them (`write`: a store, or a read-modify-write as INC), or to read or write
  *  one (`access`). */
+/** a byte a cheat writes: `was` is the byte of the code it replaces (the cheat is written only where that is, and
+ *  taken away by writing it back); without it the byte is held at the value while the cheat is on (a freeze) */
+export interface CheatPoke { at: Addr; value: number; was?: number }
+
+/** A cheat of the project: its name, the bytes it writes, and whether it is switched off. `how`: what it does, in
+ *  words (the recipe it was made by). */
+export interface Cheat { id: string; name: string; pokes: CheatPoke[]; off?: boolean; how?: string }
+
 export interface AccessStop { start: Addr; end: Addr; on: 'write' | 'access' }
 
 /** A view offset (spec 10.4): the bytes loaded at `start`..`end` (end excluded) are shown at `to` in the listing, with

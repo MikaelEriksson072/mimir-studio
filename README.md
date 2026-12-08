@@ -48,6 +48,12 @@ or [64tass](https://sourceforge.net/projects/tass64/) project that assembles bac
   program runs both sides are live, the loops they run lit: a fast loader's two ends side by side. Breakpoints go in
   the drive's code too: the whole C64 stops when the 1541's CPU gets to one, before its instruction runs. And the
   drive steps alone (`Ctrl+Alt+F8`): one instruction of the 1541's, the C64 following in time.
+- **A Cheats tab** to find cheats in a game as a freezer's trainer finder does: play it in the whole C64 and search
+  its memory each time the number on the screen changes (three lives, two, one) until the byte is left, see the
+  instructions that write it, and write a recipe over the one that takes a life (`DEC` → `LDA`/`BIT`/`NOP`,
+  `SBC #1` → `#0`), or freeze the byte. The code is scanned on its own too, for counts that look like lives and for
+  reads of the VIC's collision registers. Cheats are kept in the project, copied as POKEs, or written into the files
+  as a patch.
 - **The toolchain built in:** Build & Run in VICE (`F5`) or a debugger (`Shift+F5`), packing with
   [Brokkr](https://github.com/MikaelEriksson072/Brokkr), Mimir's own cruncher, or Exomizer, build templates, a terminal
   and a Git tab.

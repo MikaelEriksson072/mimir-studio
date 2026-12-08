@@ -805,6 +805,7 @@ export class AsmC64 {
       case 'tape': this.putTapeIn(i.tap, i.at); break;
       case 'freeze': this.m.freeze(); break;
       case 'poke': this.m.write(i.a, i.v); break;
+      case 'ram': this.m.ram[i.a] = i.v; break;
       case 'reg': this.cpu[i.reg] = i.value; break;
       case 'mark': this.wmark = this.m.icount; break;
       case 'profile': this.profile.reset(); break;
@@ -1147,6 +1148,9 @@ export class AsmC64 {
   /** a byte written as the CPU writes it now (a debugger's change of memory): into the I/O where it is banked in (a
    *  VIC register changes the picture from the cycle it stands at), else into RAM, under a ROM too */
   poke(a: Addr, v: number): void { this.m.write(a & 0xffff, v & 0xff); this.past?.note({ kind: 'poke', a: a & 0xffff, v: v & 0xff }); }
+  /** a byte of the RAM itself written by hand, whatever is banked in over it (a cheat's: the code it is written over may
+   *  be under a ROM or the I/O when it is written) */
+  pokeRam(a: Addr, v: number): void { this.m.ram[a & 0xffff] = v & 0xff; this.past?.note({ kind: 'ram', a: a & 0xffff, v: v & 0xff }); }
   /** a byte as the CPU sees it now (the ROMs and the I/O where they are banked in) */
   peek(a: Addr): number { return this.m.peek(a & 0xffff); }
   /** the 64 KB as the CPU sees them now: the RAM, with a cartridge's ROM where it is mapped (the bank it shows) */

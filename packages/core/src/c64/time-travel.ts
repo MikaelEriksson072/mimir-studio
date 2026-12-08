@@ -44,6 +44,8 @@ export type PastInput =
   | { kind: 'tape'; tap: Uint8Array | null; at: number }
   | { kind: 'freeze' }
   | { kind: 'poke'; a: number; v: number }
+  /** a byte of the RAM itself, whatever is banked in over it (a cheat's) */
+  | { kind: 'ram'; a: number; v: number }
   | { kind: 'reg'; reg: 'a' | 'x' | 'y' | 's' | 'p' | 'pc'; value: number }
   /** the debugger's own: what is written so far is known (markWrites), the profile counts again */
   | { kind: 'mark' }

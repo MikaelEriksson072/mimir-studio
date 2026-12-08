@@ -163,6 +163,12 @@ const reloc = z.object({ start: at, end: at, to: at }).refine(r => r.start < r.e
 /** bytes the user called junk (spec 11.7): start-end, end excluded */
 /** conditions on breakpoints (spec 13.2c): by the breakpoint's address, the expression that must hold and every n-th time */
 const breakConds = z.record(z.string().regex(/^\d{1,9}$/), z.object({ when: z.string().max(400).optional(), every: z.number().int().min(2).max(1000000000).optional() }));
+/** the cheats found for the program (spec 13.2d): bytes written over its code (`was`: the byte each replaces) or held at a value */
+const byteValue = z.number().int().min(0).max(255);
+const cheatShape = { name: z.string().max(120), pokes: z.array(z.object({ at, value: byteValue, was: byteValue.optional() })).min(1).max(256), off: z.boolean().optional(), how: z.string().max(600).optional() };
+/** (in the project file, and in the window's project, where each has its id) */
+const serializedCheats = z.array(z.object(cheatShape)).max(1024);
+const cheats = z.array(z.object({ id: z.string().min(1).max(64), ...cheatShape })).max(1024);
 /** memory whose access stops Mimir's own debugger (spec 13.2c): start-end, end excluded */
 const accessStops = z.array(z.object({ start: at, end: at, on: z.enum(['write', 'access']) }).refine(s => s.start < s.end && s.end - s.start <= 0x10000, 'a stop on access needs at least one byte')).max(4096);
 const junk = z.array(z.object({ start: at, end: at }).refine(j => j.start < j.end && j.end - j.start <= 0x10000, 'a junk area needs at least one byte')).max(65536);
@@ -248,6 +254,8 @@ export const serializedProjectSchema = z.object({
   accessStops: accessStops.optional(),
   // conditions on breakpoints, by address (spec 13.2c)
   breakConds: breakConds.optional(),
+  // the cheats found for the program (spec 13.2d)
+  cheats: serializedCheats.optional(),
   // project files from before cartridges, and those without one, have none
   // (`repaired`: what was wrong with the image as its file had it, when it was put right as it was opened)
   cart: z.object({ name: fileName, data: z.string(), repaired: z.string().max(2000).optional() }).optional(),
@@ -292,6 +300,8 @@ export const projectSchema = z.object({
   accessStops: accessStops.optional(),
   // conditions on breakpoints, by address (spec 13.2c)
   breakConds: breakConds.optional(),
+  // the cheats found for the program (spec 13.2d)
+  cheats: cheats.optional(),
   cart: z.object({ name: fileName, crt: crtBytes, repaired: z.string().max(2000).optional() }).nullable().optional(),
   asm: asmInfo.nullable().optional(),
   settings: settingsSchema,

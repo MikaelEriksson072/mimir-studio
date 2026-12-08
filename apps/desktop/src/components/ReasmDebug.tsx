@@ -11,6 +11,8 @@
  * row of buttons, ReasmDebugSide the panel beside the listing. */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { create } from 'zustand';
+import { cheatRevert, cheatsApply, type Cheat } from '@mimir/core';
+import { cheatWrites } from '../lib/cheatrun';
 import { compileCond, condStops, condText, disassembleBytes, entersWritten, kindInfo, readyConds, tidyCond, writtenAround, type BreakCond, type CondContext, type ReadyCond, type RunFinding, type RunTrace } from '@mimir/core';
 import { Modal } from './Modal';
 import { profileAddrOf, profileLineOf, type Profile, type ProfileSummary, type RasterSummary } from '@mimir/core';
@@ -85,6 +87,10 @@ const ticked = () => { const now = performance.now(), slow = now - slowAt >= SLO
 /** drawn again as a run goes on (each part of it run, each frame of a run in the C64's time): for what shows the
  *  machine as it is beside the listing (the drive's code: ReasmDrive.tsx) */
 export const useDebugTick = (): number => useRun(s => s.tick);
+/** drawn again as a run goes on, at most some ten times a second: for what is long to draw (the Cheats tab's lists) */
+export const useDebugSlowTick = (): number => useRun(s => s.slow);
+/** the C64's screen is what a row too narrow for both shows beside it (the Cheats tab: the game is played there) */
+export const showDebugScreen = (): void => showSide('screen');
 
 /** instructions run before the window draws again (Continue, Over, Out and Loop go on in parts) */
 const DEBUG_SLICE = 400_000;
@@ -187,6 +193,9 @@ export interface ReasmDebugHost {
   /** the memory whose access stops the run (the project's), and one of them switched (put in, or taken away) */
   accessStops: readonly AccessStop[];
   onAccessStop: (range: { start: Addr; end: Addr }, on: AccessStop['on']) => void;
+  /** the project's cheats (spec 13.2d): the ones that are on are written into the machine's memory as the run goes
+   *  (over code where the code they replace is, a freeze each frame), and taken out when they are switched off */
+  cheats: readonly Cheat[];
   /** a number or an address as typed in the panel: $hex, %binary, decimal, a name of the program's (`loop+2`) */
   valueOf: (text: string) => number | null;
   /** memory the run wrote, to be a file of the project (`add`) or a project of its own: its bytes from `start`, the
@@ -308,6 +317,13 @@ export interface ReasmDebugger {
   /** stopped: the PC put on the listing's instruction at `a` (a cartridge: one of the bank it shows now) */
   setPcAt: (a: Addr) => void;
   poke: (a: Addr, bytes: readonly number[]) => void;
+  /** the machine's memory as it is this moment, running or stopped (the whole C64: its 64 KB of RAM, whatever is banked
+   *  in over it; memory only: the program's memory), for the Cheats tab's search; null: not debugging. And a byte of
+   *  it written, running or stopped */
+  ram: () => Uint8Array | null;
+  pokeRam: (a: Addr, v: number) => void;
+  /** what ran so far, by address (the machine's own count; null: not debugging) */
+  cover: () => Uint16Array | null;
   step: () => void; over: () => void; out: () => void; loop: () => void; cont: () => void; pause: () => void;
   /** Step back: the whole C64 as it was before the instruction it ran last (its past kept: Rewind), and whether one
    *  can be taken as the run stands */
@@ -335,6 +351,9 @@ export interface ReasmDebugger {
   c64Keys: (e: React.KeyboardEvent, down: boolean) => void;
   c64Release: () => void;
 }
+
+/** two cheats write the same bytes */
+const samePokes = (a: Cheat, b: Cheat): boolean => a.pokes === b.pokes || (a.pokes.length === b.pokes.length && a.pokes.every((p, i) => p.at === b.pokes[i].at && p.value === b.pokes[i].value && p.was === b.pokes[i].was));
 
 /** where the code at `a` is when it is not the program's: the ROM a C64 has there, or memory the program did not load */
 const outside = (a: Addr): string => (a >= 0xe000 ? 'the KERNAL' : a >= 0xa000 && a < 0xc000 ? 'BASIC' : 'memory the program did not load');
@@ -504,6 +523,30 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     const w = whereOf(d, h.current.has), place = w.kind === 'listing' || w.kind === 'copy' ? w.addr : w.kind === 'live' ? (h.current.has(w.at) ? w.at : null) : reasmCallSite(d.p, d.m)?.at;
     if (place != null) h.current.onPlace(place);
   };
+  // --- the project's cheats in the run (spec 13.2d) ---
+  /** the memory a cheat is read from and written into: the whole C64's RAM itself (the code a cheat is written over
+   *  may be under a ROM or the I/O at the moment), the program's memory in Mimir's 6510 */
+  const cheatIo = (d: Debugging): [(a: Addr) => number, (a: Addr, v: number) => void] => {
+    const m = d.m;
+    return m instanceof AsmC64 ? [a => m.m.ram[a & 0xffff], (a, v) => m.pokeRam(a, v)] : [a => m.peek(a), (a, v) => m.poke(a, v)];
+  };
+  /** the cheats that are on, written where they are not (cheatsApply): as each part of a run starts, and each step */
+  const applyCheats = (d: Debugging): number => { const list = h.current.cheats; if (!list.length) return 0; const [pk, po] = cheatIo(d); return cheatsApply(list, pk, po); };
+  // (a cheat switched off, removed or changed while the program is debugged: the code it replaced is written back,
+  // and the ones on now are written in)
+  const cheatsWas = useRef(host.cheats);
+  useEffect(() => {
+    const was = cheatsWas.current, now = host.cheats; cheatsWas.current = now;
+    const d = dbgRef.current; if (!d || was === now) return;
+    const [pk, po] = cheatIo(d);
+    let n = 0;
+    for (const c of was) { if (c.off) continue; const next = now.find(x => x.id === c.id); if (!next || next.off || !samePokes(next, c)) n += cheatRevert(c, pk, po); }
+    n += cheatsApply(now, pk, po);
+    if (n && !busyRef.current) changed(d);
+  }, [host.cheats]); // eslint-disable-line react-hooks/exhaustive-deps
+  const ram = (): Uint8Array | null => { const d = dbgRef.current; return !d ? null : d.m instanceof AsmC64 ? d.m.m.ram : asmMachineMemory(d.m); };
+  const pokeRam = (a: Addr, v: number) => { const d = dbgRef.current; if (!d) return; cheatIo(d)[1](a & 0xffff, v & 0xff); if (!busyRef.current) changed(d); };
+  const cover = (): Uint16Array | null => dbgRef.current?.m.cover ?? null;
   const start = async (from: Addr | null = null, andGo = false, until: Addr | null = null, as?: ReasmMachineKind) => {
     if (dbgRef.current || starting.current) return;
     const { A, project, labels, toast } = h.current;
@@ -552,6 +595,8 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     showSide('regs'); showCode('live');
     setSeen(null);
     setDbg(d); dbgRef.current = d;
+    // (the project's cheats that are on: in the program's memory from its first instruction)
+    applyCheats(d);
     driveTo.current = null; driveStopsTo(m);
     stopped(d);
     if (until != null && at(m) !== until) go(() => at(m) === until);
@@ -566,7 +611,13 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     const mach = d.m, peek = (a: Addr) => mach.peek(a);
     // (a stop on loads met before, by a Step: not this run's)
     if (mach instanceof AsmC64) mach.media?.takeHit();
+    /** the run's stops, and with bytes watched for the Cheats tab each instruction read for what it writes */
     const stops = () => {
+      const base = ownStops();
+      if (!cheatWrites.watched) return base;
+      return (m: Pick<ScriptMachine, 'cpu'>) => { cheatWrites.note(peek, m.cpu); return base ? base(m) : false; };
+    };
+    const ownStops = () => {
       const bps = h.current.breakpoints, mask = maskOf(h.current.accessStops), written = writtenRef.current, conds = condsOf();
       // (the whole C64's stops on loads: one met stops the run after the instruction that met it)
       const ml = mach instanceof AsmC64 && mach.media?.stopping ? mach.media : null;
@@ -595,6 +646,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
         // the C64's time since the last frame at the speed picked (C64Pace: at most three of its frames' time is made
         // up for, so a window that was busy does not race on; Turbo: as many frames as the animation frame has time for)
         const speed = useScripts.getState().c64.speed;
+        applyCheats(d);
         const r = pace.frame(c64m, t, speed, stops(), () => performance.now());
         showPic(c64m, false, speed !== C64_TURBO && speed < 1); showRate(pace.rate); publishLive(d, true);
         // (the frame that ends the run is drawn by its stop: what is lit as run since the last draw is then the part
@@ -607,6 +659,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     }
     const part = () => {
       if (dbgRef.current !== d) return;
+      if (!pauseReq.current) applyCheats(d);
       const r = pauseReq.current ? 'stopped' : d.m.runUntil(stops(), DEBUG_SLICE);
       if (r === 'more') { if (c64m) showPic(c64m, false); ticked(); publishLive(d, true); setTimeout(part, 0); return; }
       done();
@@ -616,6 +669,8 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   const step = () => {
     const d = dbgRef.current; if (!d || busyRef.current) return;
     before(d); left();
+    applyCheats(d);
+    if (cheatWrites.watched) cheatWrites.note(a => d.m.peek(a), d.m.cpu);
     d.m.step();
     // (a step into code the program wrote says so too)
     if (writtenRef.current && !d.m.end && handOver(d)) setEntered(enteredRef.current);
@@ -840,7 +895,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   return {
     on: !!dbg, busy, whole: dbg?.m instanceof AsmC64, timed: busy && timed, follow, setFollow, pc, site, place, liveAt: idle && place?.kind === 'live' ? place.at : null, atBp: !!idle && !!place && host.breakpoints.has(place.addr), kind, setKind, live, seen, joy, setJoy, stopWritten, setStopWritten, entered, takeMemory,
     loadStops, switchLoadStop, clearLoadStops, loadMenu, goToTime,
-    start, now, steps, runTo, driveRunTo, driveStep, runToLine, setReg, setPcAt, poke, condNow, resetProfile, step, over, out, loop, cont, pause, stop, back, backOver, backOut, goBack, canBack: !!idle && idle.m instanceof AsmC64 && idle.m.canStepBack, canBackOut: !!idle && idle.m instanceof AsmC64 && idle.m.canOutBack, d: dbg, host, c64Keys, c64Release,
+    start, now, steps, runTo, driveRunTo, driveStep, runToLine, setReg, setPcAt, poke, ram, pokeRam, cover, condNow, resetProfile, step, over, out, loop, cont, pause, stop, back, backOver, backOut, goBack, canBack: !!idle && idle.m instanceof AsmC64 && idle.m.canStepBack, canBackOut: !!idle && idle.m instanceof AsmC64 && idle.m.canOutBack, d: dbg, host, c64Keys, c64Release,
     canFreeze: dbg?.m instanceof AsmC64 && dbg.m.canFreeze, freeze,
   };
 }

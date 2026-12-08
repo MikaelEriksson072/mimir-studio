@@ -1,5 +1,5 @@
 /* Project creation and the on-disk `.mimir.json` format (file bytes as base64). */
-import { LEGACY_PROJECT_FORMAT, type AsmBookmark, type AsmMacroFile, type AsmProjectInfo, type Cartridge, type FileInput, type LoadedFile, type Project, type SerializedProject, type Settings } from './types';
+import { LEGACY_PROJECT_FORMAT, type AsmBookmark, type AsmMacroFile, type AsmProjectInfo, type Cartridge, type Cheat, type FileInput, type LoadedFile, type Project, type SerializedProject, type Settings } from './types';
 import { DEFAULT_SETTINGS } from './model';
 import { makeDemo } from './demo';
 import { parsePrg } from './c64/prg';
@@ -58,6 +58,21 @@ export function demoProject(settings?: Partial<Settings>): Project {
   return createProject({ name: 'raster-demo', files: [parsePrg(d.name, d.prg)], settings });
 }
 
+/** The project's cheats as read from a file: what is not a cheat is left out (bytes that are no bytes, more than a
+ *  cheat or a project can have). */
+function cheatsRead(v: unknown, id: () => string): Cheat[] {
+  if (!Array.isArray(v)) return [];
+  const byte = (x: unknown): x is number => Number.isInteger(x) && (x as number) >= 0 && (x as number) <= 0xff;
+  const out: Cheat[] = [];
+  for (const c of v.slice(0, 1024) as Partial<Cheat>[]) {
+    if (!c || typeof c.name !== 'string' || !Array.isArray(c.pokes)) continue;
+    const pokes = c.pokes.slice(0, 256).filter(p => p && Number.isInteger(p.at) && p.at >= 0 && p.at <= 0xffff && byte(p.value) && (p.was == null || byte(p.was))).map(p => ({ at: p.at, value: p.value, ...(p.was != null ? { was: p.was } : {}) }));
+    if (!pokes.length) continue;
+    out.push({ id: id(), name: c.name.slice(0, 120), pokes, ...(c.off ? { off: true } : {}), ...(typeof c.how === 'string' && c.how ? { how: c.how.slice(0, 600) } : {}) });
+  }
+  return out;
+}
+
 export function serializeProject(p: Project): SerializedProject {
   return {
     format: 'mimir-project', version: 1, name: p.name,
@@ -72,6 +87,7 @@ export function serializeProject(p: Project): SerializedProject {
     ...(p.watches?.length ? { watches: p.watches } : {}),
     ...(p.accessStops?.length ? { accessStops: p.accessStops } : {}),
     ...(p.breakConds && Object.keys(p.breakConds).length ? { breakConds: p.breakConds } : {}),
+    ...(p.cheats?.length ? { cheats: p.cheats.map(({ id: _, ...c }) => c) } : {}),
     ...(p.driveBreaks?.length ? { driveBreaks: p.driveBreaks } : {}),
     ...(p.patches?.length ? { patches: p.patches.map(({ id: _, bytes, old, ...q }) => ({ ...q, bytes: b64enc(bytes), old: b64enc(old) })) } : {}),
     ...(p.userScripts?.length ? { userScripts: p.userScripts.map(({ pads, ...u }) => ({ ...u, pads: pads.map(({ bytes, data, ...d }) => ({ ...d, ...(bytes ? { bytes: b64enc(bytes) } : {}), ...(data ? { data: b64enc(data) } : {}) })) })) } : {}),
@@ -97,6 +113,7 @@ export function deserializeProject(o: SerializedProject): Project {
     ...(o.watches?.length ? { watches: o.watches } : {}),
     ...(o.accessStops?.length ? { accessStops: o.accessStops } : {}),
     ...(o.breakConds && Object.keys(o.breakConds).length ? { breakConds: o.breakConds } : {}),
+    ...(cheatsRead(o.cheats, newId).length ? { cheats: cheatsRead(o.cheats, newId) } : {}),
     ...(Array.isArray(o.driveBreaks) && o.driveBreaks.length ? { driveBreaks: [...new Set(o.driveBreaks.filter(a => Number.isInteger(a) && a >= 0 && a <= 0xffff))].sort((a, b) => a - b) } : {}),
     patches: (o.patches || []).map(q => ({ ...q, id: newId(), bytes: b64dec(q.bytes), old: b64dec(q.old) })),
     ...(o.userScripts?.length ? { userScripts: o.userScripts.map(u => ({ ...u, id: u.id || newId(), pads: u.pads.map(({ bytes, data, ...d }) => ({ ...d, ...(bytes != null ? { bytes: b64dec(bytes) } : {}), ...(data != null ? { data: b64dec(data) } : {}) })) })) } : {}),

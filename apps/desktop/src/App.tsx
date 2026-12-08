@@ -9,7 +9,7 @@ import {
   asmC64Notes, asmPlaceAt, assemblerSources, bankRange, buildScripts, comparePrg, createProject, releaseImage, releaseStarts, cyclePath, d64FileName, detectPacking, makePrg, mergeOverride, releaseOrder, isT64, portName, portText, deserializeProject, exportFiles, findBlock, h2, h4, kindInfo, lineMove, lineText, MARK_AS, markOverride, MAX_BLANKS, moveBlockKeys, resizeBlock,
   gfxToData, keepCutTypes, markIdOf, moveFrom, splitBlock, type BlockResize,
   formatOverride, openC64File, reasmTapeLoad, reasmDiskLoad, repairKeyTrack, readOceanDisk, type OceanDisk, overwritesSystemArea, coversReadyScreen, parseVsf, patchSnapshot, editRanges, showcaseProject, parseD64, parsePrg, pastEndText, projectNameFor, unpackedName, rangeCover, bitfireFileName, boozeFileName, readBitfireDisk, readBoozeDisk, readCovertDisk, readIfflDisk, IFFL_PACKER, ifflPartName, ifflPieceName, ifflPiecePrg, covertDiskFile, covertFileName, covertFilePrg, covertScript, covertScriptText, covertSummary, covertUnpackedName, dlocFileName, dlocFilePrg, dlocScript, dlocScriptText, dlocSummary, dlocUnpackedName, readDlocDisk, readD64File, readKrillDisk, cc1541Script, krillPackerName, krillScriptText, krillDiskPrg, krillFileName, krillFilePrg, krillUnpackedName, readSparkleDisk, sparkleChunkName, sparkleChunkPrg, sparkleScript, pirateSlayerFileList, pirateSlayerFileName, pirateSlayerPrg, readPirateSlayerDisk, paraProtectFileList, paraProtectPrg, readParaProtectDisk, diskSpeedFileList, diskSpeedPrg, readDiskSpeedDisk, writeDiskFile, readSpindleDisk, readTape, replaceTapeFile, tapeBoot, tapeFileName, tapeToolScript, writeT64, spinChunkName, spinScript, d64writeScript, boozeFileList, projectTextFiles, shellWord, SYSTEM_AREA, READY_SCREEN, START_STUB, textLabel, TOOLCHAIN_KEYS, validLabel, withId, ASSEMBLERS, assemblerOf, isLabelDefinition, labelFor,
-  patchAt, patchEnd, patchesOn, patchFileName, patchPrg, switchPatch, withoutPatch, withPatch, notPacked, packedData, packerNames, unpackLog, ioSummary, sidPlayer, musicPlayData, musicSidFile, decode, zpPairable,
+  patchAt, patchEnd, patchesOn, patchFileName, patchPrg, planPatch, switchPatch, withoutPatch, withPatch, cheatName, cheatRuns, type Cheat, notPacked, packedData, packerNames, unpackLog, ioSummary, sidPlayer, musicPlayData, musicSidFile, decode, zpPairable,
   charsetFile, libraryStem, parsePsid, sidWithTexts, spriteFile, findPictureColors, type LibraryColors, type LibraryItem, type LibraryKind, type LibrarySource,
   addReloc, loadAddress, loadRange, moveReloc, relocAt, relocLoadedAt, removeReloc, type Reloc,
   addJunk, junkPlan, removeJunk, type JunkArea,
@@ -69,6 +69,7 @@ import { StatusBar } from './components/StatusBar';
 import { Sidebar, tapeOpens } from './components/Sidebar';
 import { Listing, type ListingFind, type ScriptMark, type XrefBox } from './components/Listing';
 import { sourceLineOf, type SourceDebugKey } from './lib/sourcedebug';
+import { CheatsView } from './components/CheatsView';
 import { BreakCondModal, ReasmDebugBar, ReasmDebugSide, ReasmDebugTabs, ReasmLiveCode, debugCodeLive, showDebugListing, useReasmDebug, type ReasmDebugTab } from './components/ReasmDebug';
 import { ReasmDriveCode } from './components/ReasmDrive';
 import { initValue } from './lib/scriptinit';
@@ -187,6 +188,7 @@ const ALL_LOADED = new Int16Array(0x10000);
 /** (a project with no watches: the same list each time) */
 const NO_WATCHES: readonly Addr[] = [];
 const NO_STOPS: readonly AccessStop[] = [];
+const NO_CHEATS: readonly Cheat[] = [];
 const NO_CONDS: Readonly<Record<number, BreakCond>> = {};
 /** an Assembler project's commands: those that are not of the analysis, the re-assembly or the listing (its own Run,
  *  Build and Debug come first) */
@@ -332,6 +334,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   /** the row the listing and the debugger's panel share, and the one the source and it share */
   const dbgRow = useRef<HTMLDivElement | null>(null);
   const srcRow = useRef<HTMLDivElement | null>(null);
+  const cheatRow = useRef<HTMLDivElement | null>(null);
   const [heatMode, setHeatMode] = useState<HeatMode>('type');
   /** the page Settings opens at this time (the Assembler's settings button: Assembler project); none: the one it was last on */
   const [settingsPage, setSettingsPage] = useState<SettingsPage | undefined>();
@@ -2324,7 +2327,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   /** an address of the listing as the debugger's rows show it: a cartridge's bank with it where there are several */
   const dbgAddr = (a: Addr) => (A.spaces && a >= 0 && a < A.owner.length && A.owner[a] >= 0 ? bankText(a) : `$${h4(a)}`);
   const reasmDbg = useReasmDebug({
-    A, project, labels: dbgLabels, addrText: dbgAddr, namesIn: dbgNamesIn, nameOf: a => linkName(R, A, a).name, breakpoints: breakpointSet, onBreakpoint: toggleLiveBreakpoint, driveBreaks: driveBreakSet, onDriveBreak: toggleDriveBreakpoint, breakConds: project.breakConds ?? NO_CONDS, names: scriptsNames, onBreakCond: openBreakCond, watches: project.watches ?? NO_WATCHES, accessStops: project.accessStops ?? NO_STOPS, onAccessStop: switchAccessStop, valueOf: t => initValue(t, scriptsNames), disk: disk?.bytes ?? null, toast,
+    A, project, labels: dbgLabels, addrText: dbgAddr, namesIn: dbgNamesIn, nameOf: a => linkName(R, A, a).name, breakpoints: breakpointSet, onBreakpoint: toggleLiveBreakpoint, driveBreaks: driveBreakSet, onDriveBreak: toggleDriveBreakpoint, breakConds: project.breakConds ?? NO_CONDS, names: scriptsNames, onBreakCond: openBreakCond, watches: project.watches ?? NO_WATCHES, accessStops: project.accessStops ?? NO_STOPS, onAccessStop: switchAccessStop, cheats: project.cheats ?? NO_CHEATS, valueOf: t => initValue(t, scriptsNames), disk: disk?.bytes ?? null, toast,
     onMenu: (x, y, items) => setMenu({ x, y, items }),
     onMemory: a => { setMemGo({ addr: a, n: Date.now() }); setUi({ tab: 'mem' }); },
     // (the tape in the datasette, a .tap: a T64 has no pulses)
@@ -2447,6 +2450,34 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     if (reasmDbg.on) { toast('The program is being debugged already: Stop (Ctrl+Shift+F5) first', 'info'); return; }
     showDebugTab();
     void reasmDbg.start(from);
+  };
+  /* ---- the Cheats tab (spec 13.2d): the mode for finding cheats in a game. Its tab is in the row once it was
+     opened, and while the project has cheats ---- */
+  const [cheatTabSeen, setCheatTabSeen] = useState(false);
+  const openCheats = () => { setCheatTabSeen(true); setUi({ tab: 'cheats' }); };
+  /** the game started for the Cheats tab: Debug, and on at once in the C64's own time, its screen beside the tab */
+  const startCheats = () => {
+    if (reasmDbg.on) { if (!reasmDbg.busy) reasmDbg.cont(); return; }
+    useScripts.getState().setC64({ open: true });
+    void reasmDbg.start(null, true);
+  };
+  const setCheats = (label: string, next: (list: Cheat[]) => Cheat[]) => update(label, d => { const n = next(d.cheats ?? []); d.cheats = n.length ? n : undefined; });
+  /** a cheat written into the files: a patch for each run of bytes it writes (Explorer → Patches), and it is no cheat of
+   *  the list any more */
+  const patchCheat = (c: Cheat) => {
+    let p: Pick<Project, 'files' | 'patches'> & Partial<Pick<Project, 'cart'>> & { settings: Project['settings'] } = project;
+    const made: string[] = [];
+    for (const r of cheatRuns(c)) {
+      const name = cheatName(p.patches.map(x => ({ name: x.name })), `cheat_${h4(r.start)}`);
+      const plan = planPatch(A, R, p, { name, start: r.start, end: r.start + r.bytes.length, source: `        .byte ${r.bytes.map(b => `$${h2(b)}`).join(', ')}`, fill: 'keep', over: false, lang: codeLang });
+      if ('error' in plan) { toast(`${c.name} cannot be a patch at $${h4(r.start)}: ${plan.error}`, 'warn'); return; }
+      p = { ...p, ...withPatch(p, plan.patch) };
+      made.push(name);
+    }
+    if (!made.length) return;
+    const w = p;
+    update(`Cheat ${c.name} as ${made.length === 1 ? 'a patch' : `${made.length} patches`}`, d => { d.files = w.files; d.patches = w.patches; const rest = (d.cheats ?? []).filter(x => x.id !== c.id); d.cheats = rest.length ? rest : undefined; });
+    toast(`${c.name} is written into the files as ${made.length === 1 ? `the patch ${made[0]}` : `${made.length} patches (${made.join(', ')})`}: the listing marks ${made.length === 1 ? 'it' : 'them'}, Explorer → Patches switches ${made.length === 1 ? 'it' : 'them'} off, Ctrl+Z takes it back`, 'ok');
   };
   /* ---- a JavaScript script's `debug` (spec 10.3): the re-assembler's debugger as a script is given it, and what a
      script asked of it done (the Assembler's own: AssemblerView) ---- */
@@ -5138,6 +5169,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       { id: 'debug', label: `Debug in Mimir: run the program ${reasmDbg.kind === 'c64' ? 'in the whole C64' : 'in Mimir\'s 6510, memory only'} an instruction at a time, stopped before its first`, key: 'Ctrl+F5', run: () => startDebug() },
       { id: 'debug-here', label: 'Debug in Mimir from the instruction at the cursor', run: () => { const a = debugHere(); if (a == null) toast('Debug from here starts at an instruction: put the cursor on a line of code', 'warn'); else startDebug(a); } },
     ]),
+    ...(asmMode ? [] : [{ id: 'cheats', label: 'Cheats: find cheats in the game (search its memory as it runs, scan its code for lives and collisions)', run: () => openCheats() }]),
     { id: 'debug-tidy', label: dbgTidyOn ? 'Debug: keep the window as it is while debugging (the notes over the listing, the inspector)' : 'Debug: tidy the window while debugging (the notes over the listing and the inspector fold away)', run: () => { setDbgTidy(!dbgTidyOn); toast(dbgTidyOn ? 'The window stays as it is while the program is debugged' : 'While the program is debugged, the notes over the listing are left out and the inspector folds into its strip: both are back when debugging stops', 'ok'); } },
     { id: 'debug-follow', label: reasmDbg.follow ? 'Debug: close the drive\'s code beside the listing' : 'Debug: follow the C64\'s and the drive\'s code side by side', run: () => { switchFollow(); toast(reasmDbg.follow ? 'The drive\'s code is closed' : 'While the whole C64 is debugged the 1541\'s code is beside the C64\'s live code, where its CPU is, and both are live as the program runs', 'ok'); } },
     { id: 'debug-written', label: reasmDbg.stopWritten ? 'Debug: do not stop where the run jumps into code the program wrote' : 'Debug: stop where the run jumps into code the program wrote (an unpacker handing over)', run: () => { reasmDbg.setStopWritten(!reasmDbg.stopWritten); toast(reasmDbg.stopWritten ? 'Debug no longer stops where the run jumps into code the program wrote' : 'Debug stops where the run jumps into code the program wrote: at an unpacker\'s hand-over, the memory can be taken into the project', 'ok'); } },
@@ -5937,9 +5969,11 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     ] });
   };
   // (the Library tab once it was opened: the Library view's button opens it, 10.6)
-  const tabs: [typeof tab, 'list' | 'code' | 'doc' | 'image' | 'chip' | 'disk' | 'script' | 'git' | 'library' | 'guide', string][] =[['listing', 'list', 'Listing'], ['drive', 'disk', 'Drive code'], ['gfx', 'image', 'Graphics'], ['mem', 'chip', 'Memory'], ['scripts', 'script', 'Scripts'], ['git', 'git', 'Git'], ['source', 'code', mainSource(R)],
+  const tabs: [typeof tab, 'list' | 'code' | 'doc' | 'image' | 'chip' | 'disk' | 'script' | 'git' | 'library' | 'guide' | 'star', string][] =[['listing', 'list', 'Listing'], ['drive', 'disk', 'Drive code'], ['gfx', 'image', 'Graphics'], ['mem', 'chip', 'Memory'], ['scripts', 'script', 'Scripts'], ['git', 'git', 'Git'], ['source', 'code', mainSource(R)],
     // (SPEC.md only while it is open: the command palette opens it)
     ...(tab === 'spec' ? [['spec', 'doc', 'SPEC.md']] as [typeof tab, 'doc', string][] : []),
+    // (the mode for finding cheats: once it was opened, and while the project has cheats)
+    ...(tab === 'cheats' || ((cheatTabSeen || !!project.cheats?.length) && !asmMode) ? [['cheats', 'star', 'Cheats']] as [typeof tab, 'star', string][] : []),
     ...(tab === 'library' || libTabSeen ? [['library', 'library', 'Library']] as [typeof tab, 'library', string][] : []),
     // (the scripting guide's own tab, once it was opened: 10.3)
     ...(tab === 'guide' || guideTabSeen ? [['guide', 'guide', 'Scripting guide']] as [typeof tab, 'guide', string][] : [])];
@@ -6046,6 +6080,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
                       { label: 'Tidy the window while debugging (the notes over the listing and the inspector fold away)', checked: dbgTidyOn, run: () => setDbgTidy(!dbgTidyOn) },
                       { label: 'Follow the C64\'s and the drive\'s code side by side', checked: reasmDbg.follow, run: switchFollow },
                       { sep: true },
+                      { label: 'Find cheats in the game (the Cheats tab)', run: openCheats },
+                      { sep: true },
                       ...(reasmDbg.on ? [{ label: 'Stop debugging', key: 'Ctrl+Shift+F5', run: () => reasmDbg.stop() }] : [
                         { label: project.cart ? 'Debug from the C64\'s reset' : 'Debug from the start', key: 'Ctrl+F5', run: () => startDebug() },
                         ...(project.cart ? [{ label: here != null ? `Debug and run to the cursor (${dbgAddr(here)})` : 'Debug and run to the cursor: put it on an instruction first', key: 'Alt+F8', run: debugToCursor }] : []),
@@ -6095,7 +6131,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         </div>
         <div className="editor">
           <ErrorBoundary>
-            {reasmDbg.on && (tab === 'listing' || tab === 'source' || tab === 'mem' || tab === 'gfx') && <ReasmDebugBar g={reasmDbg} onFollow={switchFollow} onToCursor={debugToCursor} findings={runFindings.length} onFindings={() => { setDbgTab('run'); setUi({ bottom: 'debug', panelOpen: true }); }} />}
+            {reasmDbg.on && (tab === 'listing' || tab === 'source' || tab === 'mem' || tab === 'gfx' || tab === 'cheats') && <ReasmDebugBar g={reasmDbg} onFollow={switchFollow} onToCursor={debugToCursor} findings={runFindings.length} onFindings={() => { setDbgTab('run'); setUi({ bottom: 'debug', panelOpen: true }); }} />}
             {asmMode && home && stored.asm && <AssemblerTab key={home.dir} dir={home.dir} name={home.name} info={stored.asm} active={tab === 'asm'} toast={toast} onMenu={(x, y, items) => setMenu({ x, y, items })} onRelease={() => setAsmRelease(true)}
               toolArgs={{ kick: toolchain.kickArgs, tass: toolchain.tassArgs }} tools={toolchain} onSettings={asmSettings} hw={stored.settings.hwInclude}
               // (an item clicked before the analysis has the program the check drew it from: nothing to go to yet)
@@ -6169,6 +6205,11 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
                   const b = findBlock(A.blocks, s), bm = b ? blockCopyMenu(b.start) : null, m = padCopyMenu(s, e);
                   setMenu({ x, y, items: [...('children' in m ? [{ header: m.label }, ...m.children] : [m]), ...(bm ? [{ sep: true }, bm] satisfies MenuItem[] : [])] });
                 }} /><ReasmDebugSide g={reasmDbg} names={dbgNames} rowWidth={() => srcRow.current?.offsetWidth ?? 1200} /></div>}
+              {tab === 'cheats' && <div className="reasm-dbg-row cheats-row" ref={cheatRow}>
+                <CheatsView g={reasmDbg} A={A} cheats={project.cheats ?? NO_CHEATS} canStart={!asmMode && project.files.length > 0} nameOf={a => linkName(R, A, a).name} newId={newId} onCheats={setCheats} onStart={startCheats}
+                  onNavigate={a => { if (a < A.owner.length && A.owner[a] >= 0) { nav(a); if (reasmDbg.on) showDebugListing(); } else { setMemGo({ addr: a, n: Date.now() }); setUi({ tab: 'mem' }); } }}
+                  onMemory={a => { setMemGo({ addr: a, n: Date.now() }); setUi({ tab: 'mem' }); }} onCopy={(t, what) => void copyText(t, what)} onPatch={patchCheat} />
+                <ReasmDebugSide g={reasmDbg} names={dbgNames} rowWidth={() => cheatRow.current?.offsetWidth ?? 1200} /></div>}
               {tab === 'spec' && <SpecView />}
               {tab === 'guide' && <ScriptGuide wide onClose={closeGuideTab} onSwitch={guideBesideCode} onCopy={(t, what) => void copyText(t, what ? `Copied ${what}` : undefined)}
                 onExample={x => { addTemplateScript(exampleTemplate(x), 'guide'); setUi({ tab: 'scripts' }); }} onSavePdf={kr ? saveScriptGuidePdf : null} />}
