@@ -101,7 +101,7 @@ export interface OverviewDebug {
   on: boolean;
   /** what Debug runs the program in */
   machine: 'c64' | 'memory' | 'cart';
-  /** Debug, as Ctrl+F5 (the window has closed) */
+  /** Debug, as Ctrl+F5 (the window has closed); the side panel folds in while it is debugged */
   start: () => void;
   /** the tab the debugger is used in */
   show: () => void;

@@ -44,6 +44,8 @@ import { labelRefs } from './lib/labelrefs';
 /** what the Scripts tab folded in when it opened, to bring back when another tab opens */
 interface ScriptsFold { sidePanel: boolean; panelOpen: boolean; inspector: InspectorMode }
 const SCRIPTS_FOLD_KEY = 'kr.scriptsFold';
+/** the side panel is folded in by Debug chosen in the Analysis overview: shown again when debugging stops */
+const DEBUG_SIDE_KEY = 'kr.reasmSideFold';
 /** what each of the music's names in a script is (the editor's suggestions and hovers say it) */
 const MUSIC_FIELD_TEXT: Record<MusicField, string> = { location: 'music: where it is loaded (LoadSid)', init: 'music: its init routine', play: 'music: its play routine', size: 'music: its length in bytes, no address' };
 import { blockStep, foldLines } from './lib/fold';
@@ -5059,6 +5061,35 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   };
   const [dbgInsp, setDbgInsp] = useState(false);
   const dbgTidy = reasmDbg.on && dbgTidyOn;
+  // Debug chosen in the Analysis overview (its button, or Ctrl+F5 with it open) folds the side panel (Explorer, …) too,
+  // once the debugger has started: the overview has said what the program is, and the live code and the debugger's
+  // panel get the room. It is back when debugging stops, unless it was opened by hand meanwhile (`dbgSide`: folded by
+  // this, kept over a restart). Part of the tidying, so not with that switched off; Debug started any other way leaves
+  // the side panel as it is.
+  const dbgSide = useRef<boolean>(store.get<boolean>(DEBUG_SIDE_KEY, false) === true);
+  const setDbgSide = (on: boolean) => { if (dbgSide.current !== on) { dbgSide.current = on; store.set(DEBUG_SIDE_KEY, on); } };
+  const debugFromOverview = () => {
+    if (reasmDbg.on) { startDebug(); return; }
+    showDebugTab();
+    void reasmDbg.start().then(() => {
+      if (!reasmDbg.now().d || !dbgTidyOn) return;
+      setDrawer(d => (d === 'side' ? null : d));
+      if (!useUi.getState().sidePanel) return;
+      setUi({ sidePanel: false });
+      setDbgSide(true);
+      // the focus does not stay in the hidden panel
+      if (document.activeElement?.closest('.sidebar, .side-collapse')) listRef.current?.focus();
+    });
+  };
+  // (shown by hand while it is debugged: it is not this fold's to bring back, or to leave, any more)
+  useEffect(() => { if (sidePanel) setDbgSide(false); }, [sidePanel]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (reasmDbg.on || !dbgSide.current) return;
+    setDbgSide(false);
+    // (in a tab that has the window, the Scripts tab: back with the tab that brings the rest back)
+    if (scriptsFold.current) { scriptsFold.current = { ...scriptsFold.current, sidePanel: true }; store.set(SCRIPTS_FOLD_KEY, scriptsFold.current); }
+    else setUi({ sidePanel: true });
+  }, [reasmDbg.on]); // eslint-disable-line react-hooks/exhaustive-deps
   // while the program is debugged a notice is a line of the status bar, not a box in the window's corner over the
   // debugger's panel (the newest of them; the Messages tab keeps all). A warning and an error are boxes as ever
   const cornerToasts = reasmDbg.on ? toasts.filter(t => t.kind === 'err' || t.kind === 'warn') : toasts;
@@ -5170,7 +5201,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       { id: 'debug-here', label: 'Debug in Mimir from the instruction at the cursor', run: () => { const a = debugHere(); if (a == null) toast('Debug from here starts at an instruction: put the cursor on a line of code', 'warn'); else startDebug(a); } },
     ]),
     ...(asmMode ? [] : [{ id: 'cheats', label: 'Cheats: find cheats in the game (search its memory as it runs, scan its code for lives and collisions)', run: () => openCheats() }]),
-    { id: 'debug-tidy', label: dbgTidyOn ? 'Debug: keep the window as it is while debugging (the notes over the listing, the inspector)' : 'Debug: tidy the window while debugging (the notes over the listing and the inspector fold away)', run: () => { setDbgTidy(!dbgTidyOn); toast(dbgTidyOn ? 'The window stays as it is while the program is debugged' : 'While the program is debugged, the notes over the listing are left out and the inspector folds into its strip: both are back when debugging stops', 'ok'); } },
+    { id: 'debug-tidy', label: dbgTidyOn ? 'Debug: keep the window as it is while debugging (the notes over the listing, the inspector)' : 'Debug: tidy the window while debugging (the notes over the listing and the inspector fold away, and the side panel after Debug in the Analysis overview)', run: () => { setDbgTidy(!dbgTidyOn); toast(dbgTidyOn ? 'The window stays as it is while the program is debugged' : 'While the program is debugged, the notes over the listing are left out and the inspector folds into its strip, and Debug in the Analysis overview folds the side panel: all are back when debugging stops', 'ok'); } },
     { id: 'debug-follow', label: reasmDbg.follow ? 'Debug: close the drive\'s code beside the listing' : 'Debug: follow the C64\'s and the drive\'s code side by side', run: () => { switchFollow(); toast(reasmDbg.follow ? 'The drive\'s code is closed' : 'While the whole C64 is debugged the 1541\'s code is beside the C64\'s live code, where its CPU is, and both are live as the program runs', 'ok'); } },
     { id: 'debug-written', label: reasmDbg.stopWritten ? 'Debug: do not stop where the run jumps into code the program wrote' : 'Debug: stop where the run jumps into code the program wrote (an unpacker handing over)', run: () => { reasmDbg.setStopWritten(!reasmDbg.stopWritten); toast(reasmDbg.stopWritten ? 'Debug no longer stops where the run jumps into code the program wrote' : 'Debug stops where the run jumps into code the program wrote: at an unpacker\'s hand-over, the memory can be taken into the project', 'ok'); } },
     { id: 'debug-machine', label: reasmDbg.kind === 'c64' ? 'Debug runs in: Mimir\'s 6510, memory only (now the whole C64)' : 'Debug runs in: the whole C64 (now Mimir\'s 6510, memory only)', run: () => { reasmDbg.setKind(reasmDbg.kind === 'c64' ? 'memory' : 'c64'); toast(reasmDbg.kind === 'c64' ? 'Debug runs in Mimir\'s 6510 with the program\'s memory only: no ROMs or I/O' : 'Debug runs in the whole C64 (Sindri with VICE\'s ROMs)', 'ok'); } },
@@ -5366,8 +5397,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     pickCell(next, extend);
   };
   const closeXref = () => setXrefPick(null);
-  const keyRef = useRef({ commands, cursor, curLine, lineOf, R, lines: view.lines, folded, tab, sel, editing, modal: dialog, overWork, extendTo, stepCell, findOpen, closeFind, drawer, closeInspector, removeHoveredComment, xrefOpen: !!xrefBox, closeXref, scriptsFull, asm: asmMode, dbg: reasmDbg.on });
-  keyRef.current = { commands, cursor, curLine, lineOf, R, lines: view.lines, folded, tab, sel, editing, modal: dialog, overWork, extendTo, stepCell, findOpen, closeFind, drawer, closeInspector, removeHoveredComment, xrefOpen: !!xrefBox, closeXref, scriptsFull, asm: asmMode, dbg: reasmDbg.on };
+  const keyRef = useRef({ commands, cursor, curLine, lineOf, R, lines: view.lines, folded, tab, sel, editing, modal: dialog, overWork, extendTo, stepCell, findOpen, closeFind, drawer, closeInspector, removeHoveredComment, xrefOpen: !!xrefBox, closeXref, scriptsFull, asm: asmMode, dbg: reasmDbg.on, debugFromOverview });
+  keyRef.current = { commands, cursor, curLine, lineOf, R, lines: view.lines, folded, tab, sel, editing, modal: dialog, overWork, extendTo, stepCell, findOpen, closeFind, drawer, closeInspector, removeHoveredComment, xrefOpen: !!xrefBox, closeXref, scriptsFull, asm: asmMode, dbg: reasmDbg.on, debugFromOverview };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const k = keyRef.current;
@@ -5411,7 +5442,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       // Memory and Graphics (which show the machine's memory); Ctrl+F8 is then the breakpoint's key
       // (the analysis overview has a Debug button with the key on it: Ctrl+F5 closes it and starts as the button does)
       if (!k.asm && e.key === 'F5' && ctrl && !e.altKey) {
-        if (k.modal === 'overview' && !e.shiftKey && !k.dbg) { setModal(null); run('debug'); }
+        if (k.modal === 'overview' && !e.shiftKey && !k.dbg) { setModal(null); k.debugFromOverview(); }
         else if (!k.modal) run(e.shiftKey ? 'debug-stop' : 'debug');
         e.preventDefault(); return;
       }
@@ -6077,7 +6108,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
                         { sep: true } as MenuItem,
                       ]),
                       { label: 'Stop when it jumps into code it wrote', checked: reasmDbg.stopWritten, run: () => reasmDbg.setStopWritten(!reasmDbg.stopWritten) },
-                      { label: 'Tidy the window while debugging (the notes over the listing and the inspector fold away)', checked: dbgTidyOn, run: () => setDbgTidy(!dbgTidyOn) },
+                      { label: 'Tidy the window while debugging (the notes over the listing and the inspector fold away, and the side panel after Debug in the Analysis overview)', checked: dbgTidyOn, run: () => setDbgTidy(!dbgTidyOn) },
                       { label: 'Follow the C64\'s and the drive\'s code side by side', checked: reasmDbg.follow, run: switchFollow },
                       { sep: true },
                       { label: 'Find cheats in the game (the Cheats tab)', run: openCheats },
@@ -6315,7 +6346,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       {modal === 'overview' && <AnalysisOverview A={A} project={project} labels={R.labels} snap={snapPc} packing={packing} animData={animData} looking={lookingFor} problems={problems} source={mainSource(R)} unpackLabel={unpackLabel} busy={!!buildBusy}
         scripts={bottomTabs.filter(([k]) => SCRIPT_TABS.includes(k))} auto={ui.overview} onAuto={v => setUi({ overview: v })} onPlayMusic={a => void playMusic(a)} musicPlayer={toolchain.musicPlayer}
         known={suggested} onNameKnown={() => nameKnown()} crypt={cryptLoops} onCryptScript={addCryptScript} fitting={scriptLibrary.filter(l => scriptFitsHere.has(l.name))} onAddFitting={l => addLibraryScript(l)} links={overviewLinks} onClose={() => setModal(null)}
-        debug={!asmMode && project.files.length > 0 ? { on: reasmDbg.on, machine: project.cart ? 'cart' : reasmDbg.kind === 'c64' ? 'c64' : 'memory', start: () => startDebug(), show: showDebugTab } : null} />}
+        debug={!asmMode && project.files.length > 0 ? { on: reasmDbg.on, machine: project.cart ? 'cart' : reasmDbg.kind === 'c64' ? 'c64' : 'memory', start: debugFromOverview, show: showDebugTab } : null} />}
       {modal === 'settings' && <SettingsModal settings={S} prefs={{ startScreen: ui.startScreen, inspector, gfxPictures, autoUnpack: ui.autoUnpack, overview: ui.overview, diskLook: ui.diskLook, autoMerge: ui.autoMerge, learnRoutines: ui.learnRoutines, asmSuggest: ui.asmSuggest }} desktop={!!kr} editors={editors?.found ?? []}
         asm={asmMode && home && stored.asm ? { lang: stored.asm.lang, main: stored.asm.main ?? null, args: stored.asm.args ?? '', machine: asmMachineOf(useAssembler.getState().machines, home.dir) } : null}
         asmInfo={{ sources: useAsmLink.getState().sources, found: useAsmLink.getState().found }} page={settingsPage}

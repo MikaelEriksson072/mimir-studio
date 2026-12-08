@@ -133,6 +133,7 @@ test('the overview of the analysis opens after a load, and its links go where th
   const showSetting = settings.getByLabel('Show an overview of the analysis when a file is opened');
   /** the title bar's button, which opens it again after it was closed */
   const titleButton = page.locator('.titlebar').getByRole('button', { name: 'Analysis overview', exact: true });
+  const side = page.locator('aside.sidebar');
 
   await test.step('off, a file opens without it', async () => {
     await open('loader-demo.prg');
@@ -232,16 +233,74 @@ test('the overview of the analysis opens after a load, and its links go where th
     await on.getByRole('button', { name: 'Re-assembler' }).click();
     await expect(overview).toBeHidden();
     await expect(pick.getByRole('radio', { name: 'LISTING' })).toBeChecked();
+    // (Debug chosen here folded the side panel in, the Explorer with it: still so after the Scripts tab)
+    await expect(side).toBeHidden();
     await page.keyboard.press('Control+Shift+F5');
     await expect(bar).toHaveCount(0);
+    await expect(side).toBeVisible();
     // the key on the button works in the window
     await palette();
     await page.keyboard.press('Control+F5');
     await expect(overview).toBeHidden();
     await expect(bar).toBeVisible();
     await expect(listing(page).locator('.row.at-pc .adr')).toHaveText('080d');
+    await expect(side).toBeHidden();
     await page.keyboard.press('Control+Shift+F5');
     await expect(bar).toHaveCount(0);
+    await expect(side).toBeVisible();
+  });
+
+  await test.step('Debug chosen in the overview folds the side panel (the Explorer) until debugging stops; shown by hand it stays, Debug started elsewhere leaves it, and so does the overview\'s with the tidying off', async () => {
+    const on = overview.getByRole('group', { name: 'Go on in' });
+    const bar = page.getByRole('group', { name: 'Debugging' });
+    const explorer = page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Explorer' });
+    const width = async () => Math.round((await page.getByRole('region', { name: 'Live code' }).boundingBox())!.width);
+    // (the side panel has the Blocks view from the step above: the Explorer is shown in it)
+    await explorer.click();
+    await expect(explorer).toHaveAttribute('aria-pressed', 'true');
+    await expect(side).toBeVisible();
+    // Debug from the listing (Ctrl+F5 with no overview): the side panel is as it was
+    await page.keyboard.press('Control+F5');
+    await expect(bar).toBeVisible();
+    await expect(side).toBeVisible();
+    const beside = await width();
+    await page.keyboard.press('Control+Shift+F5');
+    await expect(bar).toHaveCount(0);
+    // from the overview: folded once the debugger is up, and the code has its room
+    await palette();
+    await on.getByRole('button', { name: /^Debug/ }).click();
+    await expect(bar).toBeVisible();
+    await expect(side).toBeHidden();
+    await expect(explorer).toHaveAttribute('aria-pressed', 'false');
+    expect(await width()).toBeGreaterThan(beside + 150);
+    // shown by hand while it is debugged: it stays when debugging stops, and after
+    await explorer.click();
+    await expect(side).toBeVisible();
+    await page.keyboard.press('Control+Shift+F5');
+    await expect(bar).toHaveCount(0);
+    await expect(side).toBeVisible();
+    // folded by hand before Debug: not opened when debugging stops
+    await page.getByRole('button', { name: 'Collapse side panel' }).click();
+    await expect(side).toBeHidden();
+    await palette();
+    await on.getByRole('button', { name: /^Debug/ }).click();
+    await expect(bar).toBeVisible();
+    await page.keyboard.press('Control+Shift+F5');
+    await expect(bar).toHaveCount(0);
+    await expect(side).toBeHidden();
+    await explorer.click();
+    await expect(side).toBeVisible();
+    // with the tidying off the window is left as it is
+    const tidy = async () => { await page.getByRole('button', { name: 'What Debug runs in' }).click(); await page.getByRole('menuitemcheckbox', { name: /Tidy the window while debugging/ }).click(); };
+    await tidy();
+    await palette();
+    await on.getByRole('button', { name: /^Debug/ }).click();
+    await expect(bar).toBeVisible();
+    await expect(listing(page).locator('.row.at-pc .adr')).toHaveText('080d');
+    await expect(side).toBeVisible();
+    await page.keyboard.press('Control+Shift+F5');
+    await expect(bar).toHaveCount(0);
+    await tidy();
   });
 
   await test.step('graphics: a type opens Graphics at its first block, selected and drawn as that type', async () => {

@@ -6561,7 +6561,14 @@ tillbaka från en annan flik i samma körning lyser den inte igen.
 (ett klick på remsan öppnar den över editorn, som när den är infälld annars; nålen i dess huvud håller den öppen
 bredvid editorn resten av körningen). När debuggningen slutar är allt som det var. Valet finns i menyn vid
 Debug-pilen (*Tidy the window while debugging*) och i paletten (`debug-tidy`), är på tills det väljs bort och minns
-i `kr.reasmTidy`.
+i `kr.reasmTidy`. Väljs Debug i Analysis overview (14.1b: knappen i dess fot, eller `Ctrl+F5` medan fönstret är öppet)
+fälls dessutom sidopanelen (Explorer, Blocks, …) ihop när debuggern har startat, så att live-koden får dess plats;
+den är tillbaka när debuggningen slutar. Visas den för hand under körningen (vyns knapp i aktivitetsfältet,
+`Ctrl+Shift+B`) står den kvar som den då är, en panel som redan var hopfälld öppnas inte efteråt, och startar
+debuggern inte (ROM saknas, inget att köra) rörs den inte. Debug startat på annat håll (knappen över listningen,
+`Ctrl+F5` utan översikten, *Debug from here*) lämnar sidopanelen som den är, och med städningen avslagen gör
+översiktens Debug det också. Att panelen är hopfälld av detta minns i `kr.reasmSideFold`, så att den kommer tillbaka
+även om Mimir stängs under körningen.
 
 **Kör till markören.** `Alt+F8`, *To cursor* i raden eller högerklick → *Block* → *Run to here* kör tills PC är på
 radens instruktion. En brytpunkt eller ett stopp på åtkomst på vägen stoppar där i stället. När det inte debuggas
@@ -10415,7 +10422,8 @@ meddelandet om vad som spelas syns ovanpå översikten). Ett klick utanför fön
 det också. Fönstrets fot har de två vägarna vidare (gruppen *Go on in*), alltid synliga hur korten än rullas: **Debug**
 (med `Ctrl+F5` på knappen) stänger fönstret och startar Mimirs egen debugger (13.2c) som knappen *Debug* över listningen
 gör, i det den är inställd att köra i (hela C64:an, bara minnet, eller för en cartridge C64:an från reset), och
-`Ctrl+F5` gör detsamma medan fönstret är öppet; debuggas programmet redan heter knappen *Debugger* och går tillbaka
+`Ctrl+F5` gör detsamma medan fönstret är öppet; sidopanelen (Explorer) fälls då ihop tills debuggningen slutar
+(13.2c, *Fönstret medan det debuggas*). Debuggas programmet redan heter knappen *Debugger* och går tillbaka
 dit. **Re-assembler** stänger fönstret och visar listningen. Har programmet rutiner som är kända från andra projekt (10.5) och som användaren inte namngett visar kortet
 *Known routines* dem med adress, namn och projektet namnet kom från; *Name it* / *Name all N* ger dem namnen och
 lämnar fönstret öppet. Settings → General → *Show an overview of the analysis when a file is opened* (på från början, sparas per
