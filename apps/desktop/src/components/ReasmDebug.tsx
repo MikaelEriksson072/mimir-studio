@@ -948,7 +948,11 @@ function WhereChip({ g, d }: { g: ReasmDebugger; d: Debugging }) {
 let litFor: object | null = null;
 
 /** The debugger's row of buttons, above the listing while the program is debugged. It is lit up for a moment as it
- * comes up with a new run, so that it is seen to be there. */
+ * comes up with a new run, so that it is seen to be there. The buttons are in groups (on and step, step back, run
+ * to and stop), with where the run is, how it is debugged and the views as a part of their own, a line between them:
+ * a bar too narrow for all of it in one row has the parts that do not fit on a second row, the buttons' keys kept
+ * while two rows hold them (spec 13.2c). Continue and Pause share one place as wide as the wider of them, so that
+ * the rows do not change as the run starts and stops. */
 export function ReasmDebugBar({ g, onToCursor, findings, onFindings, onFollow }: { g: ReasmDebugger; onToCursor: () => void; findings: number; onFindings: () => void; onFollow: () => void }) {
   const { c64, setC64 } = useScripts();
   const d = g.d;
@@ -966,34 +970,43 @@ export function ReasmDebugBar({ g, onToCursor, findings, onFindings, onFollow }:
     : 'Mimir\'s 6510, memory only: no ROMs or I/O';
   const written = g.stopWritten ? 'It stops where it jumps into code the program wrote. ' : '';
   return (
-    <div className="reasm-dbg-bar" role="group" aria-label="Debugging">
+    <div className={cx('reasm-dbg-bar', whole && 'whole')} role="group" aria-label="Debugging">
       {lit > 0 && <span key={lit} className="reasm-dbg-lit" aria-hidden="true" />}
-      <div className="scr-dbg-tools">
-        {g.busy
-          ? <button className="btn small" onClick={g.pause} title="Stop where it is now, and go on debugging from there"><Icon name="pause" size={13} /><span className="lbl">Pause</span></button>
-          : <button className="btn small primary" onClick={g.cont} title={whole ? 'Go on in the C64\'s time at the CPU speed picked in its screen\'s head (Speed: slower than a C64, a C64\'s own, or Turbo), the screen beside the listing live, to the next breakpoint or until Pause (Ctrl+Enter). Click the screen and type to use the C64\'s keyboard: Esc is RUN/STOP, Alt is C=, Tab is CTRL' : 'Go on to the end of the run, or to the next breakpoint (Ctrl+Enter)'}><Icon name="play" size={13} /><span className="lbl">Continue</span><kbd>Ctrl+Enter</kbd></button>}
-        <button className="btn small" disabled={g.busy} onClick={g.step} title="Run the next instruction, into a JSR (F8)"><Icon name="stepin" size={13} /><span className="lbl">Step</span><kbd>F8</kbd></button>
-        <button className="btn small" disabled={g.busy} onClick={g.over} title="Run the next instruction; a JSR runs until it returns (F6)"><Icon name="stepover" size={13} /><span className="lbl">Over</span><kbd>F6</kbd></button>
-        <button className="btn small" disabled={g.busy} onClick={g.out} title="Run until the routine it is in returns (Shift+F6)"><Icon name="stepout" size={13} /><span className="lbl">Out</span><kbd>Shift+F6</kbd></button>
-        {whole && <button className="btn small" disabled={g.busy || !g.canBack} onClick={g.back} title={`Step back: the whole C64 as it was before the instruction it ran last, and the interrupt taken after it (its CPU, memory, screen, drive, tape); Step runs it again. What was recorded after it stays until something else is done to the C64${d.m instanceof AsmC64 && !d.m.past ? '. It needs the run\'s past kept: Going back in time (Rewind) in the right-click menu of the timeline under the C64 screen, with Loads on' : ''} (Ctrl+Shift+F8)`}><Icon name="stepback" size={13} /><span className="lbl">Back</span><kbd>Ctrl+Shift+F8</kbd></button>}
-        {whole && <button className="btn small" disabled={g.busy || !g.canBack} onClick={g.backOver} title={`Over, backwards: a step back, and when the instruction gone back over is the RTS of a routine or the RTI of an interrupt, back over all of it, to its JSR or to the instruction the interrupt was taken after${d.m instanceof AsmC64 && !d.m.past ? '. It needs the run\'s past kept: Going back in time (Rewind) in the right-click menu of the timeline under the C64 screen, with Loads on' : ''} (Ctrl+Shift+F6)`}><Icon name="stepoverback" size={13} /><span className="lbl">Back over</span><kbd>Ctrl+Shift+F6</kbd></button>}
-        {whole && <button className="btn small" disabled={g.busy || !g.canBackOut} onClick={g.backOut} title={`Out, backwards: back to before the routine the PC is in was entered, at the JSR that called it or at the instruction its interrupt was taken after. Grey in the main line, and when the routine was called before the past kept${d.m instanceof AsmC64 && !d.m.past ? '. It needs the run\'s past kept: Going back in time (Rewind) in the right-click menu of the timeline under the C64 screen, with Loads on' : ''} (Ctrl+Alt+F6)`}><Icon name="stepoutback" size={13} /><span className="lbl">Back out</span><kbd>Ctrl+Alt+F6</kbd></button>}
-        <button className="btn small" disabled={g.busy} onClick={g.loop} title="Run the loop it is in to its end: on until it leaves the loop (from the branch or JMP after it that goes back to it or before it, the innermost); the routines the loop calls and interrupts run as they are, a breakpoint stops it, Pause too (Ctrl+F6)"><Icon name="loop" size={13} /><span className="lbl">Loop</span><kbd>Ctrl+F6</kbd></button>
-        <button className="btn small" disabled={g.busy} onClick={onToCursor} title="Run on to the instruction the listing's cursor is on, without a breakpoint; a breakpoint or a stop on access before it stops the run there (Alt+F8)"><Icon name="tocursor" size={13} /><span className="lbl">To cursor</span><kbd>Alt+F8</kbd></button>
-        {g.canFreeze && <button className="btn small" onClick={g.freeze} title="Press the cartridge's freeze button: the CPU takes its NMI after the instruction it is in, and the cartridge has the machine from there (its freezer's menu, with Continue). Stopped, the next Step goes into the cartridge's NMI routine"><Icon name="freeze" size={13} /><span className="lbl">Freeze</span></button>}
-        <button className="btn small" onClick={() => g.stop()} title="Stop debugging where it is (Ctrl+Shift+F5)"><Icon name="x" size={13} /><span className="lbl">Stop</span></button>
+      <div className="reasm-dbg-rows">
+        <div className="scr-dbg-tools" role="group" aria-label="On and step">
+          <span className="reasm-dbg-go">
+            <button className="btn small primary" aria-hidden={g.busy || undefined} tabIndex={g.busy ? -1 : undefined} onClick={g.cont} title={whole ? 'Go on in the C64\'s time at the CPU speed picked in its screen\'s head (Speed: slower than a C64, a C64\'s own, or Turbo), the screen beside the listing live, to the next breakpoint or until Pause (Ctrl+Enter). Click the screen and type to use the C64\'s keyboard: Esc is RUN/STOP, Alt is C=, Tab is CTRL' : 'Go on to the end of the run, or to the next breakpoint (Ctrl+Enter)'}><Icon name="play" size={13} /><span className="lbl">Continue</span><kbd>Ctrl+Enter</kbd></button>
+            <button className="btn small" aria-hidden={!g.busy || undefined} tabIndex={g.busy ? undefined : -1} onClick={g.pause} title="Stop where it is now, and go on debugging from there"><Icon name="pause" size={13} /><span className="lbl">Pause</span></button>
+          </span>
+          <button className="btn small" disabled={g.busy} onClick={g.step} title="Run the next instruction, into a JSR (F8)"><Icon name="stepin" size={13} /><span className="lbl">Step</span><kbd>F8</kbd></button>
+          <button className="btn small" disabled={g.busy} onClick={g.over} title="Run the next instruction; a JSR runs until it returns (F6)"><Icon name="stepover" size={13} /><span className="lbl">Over</span><kbd>F6</kbd></button>
+          <button className="btn small" disabled={g.busy} onClick={g.out} title="Run until the routine it is in returns (Shift+F6)"><Icon name="stepout" size={13} /><span className="lbl">Out</span><kbd>Shift+F6</kbd></button>
+        </div>
+        {whole && <div className="scr-dbg-tools" role="group" aria-label="Step back">
+          <button className="btn small" disabled={g.busy || !g.canBack} onClick={g.back} title={`Step back: the whole C64 as it was before the instruction it ran last, and the interrupt taken after it (its CPU, memory, screen, drive, tape); Step runs it again. What was recorded after it stays until something else is done to the C64${d.m instanceof AsmC64 && !d.m.past ? '. It needs the run\'s past kept: Going back in time (Rewind) in the right-click menu of the timeline under the C64 screen, with Loads on' : ''} (Ctrl+Shift+F8)`}><Icon name="stepback" size={13} /><span className="lbl">Back</span><kbd>Ctrl+Shift+F8</kbd></button>
+          <button className="btn small" disabled={g.busy || !g.canBack} onClick={g.backOver} title={`Over, backwards: a step back, and when the instruction gone back over is the RTS of a routine or the RTI of an interrupt, back over all of it, to its JSR or to the instruction the interrupt was taken after${d.m instanceof AsmC64 && !d.m.past ? '. It needs the run\'s past kept: Going back in time (Rewind) in the right-click menu of the timeline under the C64 screen, with Loads on' : ''} (Ctrl+Shift+F6)`}><Icon name="stepoverback" size={13} /><span className="lbl">Back over</span><kbd>Ctrl+Shift+F6</kbd></button>
+          <button className="btn small" disabled={g.busy || !g.canBackOut} onClick={g.backOut} title={`Out, backwards: back to before the routine the PC is in was entered, at the JSR that called it or at the instruction its interrupt was taken after. Grey in the main line, and when the routine was called before the past kept${d.m instanceof AsmC64 && !d.m.past ? '. It needs the run\'s past kept: Going back in time (Rewind) in the right-click menu of the timeline under the C64 screen, with Loads on' : ''} (Ctrl+Alt+F6)`}><Icon name="stepoutback" size={13} /><span className="lbl">Back out</span><kbd>Ctrl+Alt+F6</kbd></button>
+        </div>}
+        <div className="scr-dbg-tools" role="group" aria-label="Run to and stop">
+          <button className="btn small" disabled={g.busy} onClick={g.loop} title="Run the loop it is in to its end: on until it leaves the loop (from the branch or JMP after it that goes back to it or before it, the innermost); the routines the loop calls and interrupts run as they are, a breakpoint stops it, Pause too (Ctrl+F6)"><Icon name="loop" size={13} /><span className="lbl">Loop</span><kbd>Ctrl+F6</kbd></button>
+          <button className="btn small" disabled={g.busy} onClick={onToCursor} title="Run on to the instruction the listing's cursor is on, without a breakpoint; a breakpoint or a stop on access before it stops the run there (Alt+F8)"><Icon name="tocursor" size={13} /><span className="lbl">To cursor</span><kbd>Alt+F8</kbd></button>
+          {g.canFreeze && <button className="btn small" onClick={g.freeze} title="Press the cartridge's freeze button: the CPU takes its NMI after the instruction it is in, and the cartridge has the machine from there (its freezer's menu, with Continue). Stopped, the next Step goes into the cartridge's NMI routine"><Icon name="freeze" size={13} /><span className="lbl">Freeze</span></button>}
+          <button className="btn small" onClick={() => g.stop()} title="Stop debugging where it is (Ctrl+Shift+F5)"><Icon name="x" size={13} /><span className="lbl">Stop</span></button>
+        </div>
+        <div className="reasm-dbg-state">
+          <WhereChip g={g} d={d} />
+          <span className="reasm-dbg-note muted small" role="note" title={`Debugging in ${how}. ${written}A breakpoint is set on the cursor's instruction with Ctrl+F8 or a right-click; the project can be edited as usual, the run keeps the bytes it started with.`}>
+            <Icon name="info" size={13} /><span className="reasm-dbg-how" aria-hidden="true">{whole ? 'The whole C64' : '6510, memory only'}</span>
+            <span className="sr-only">Debugging in {how}. {written}A breakpoint is set on the cursor's instruction with <kbd>Ctrl+F8</kbd> or a right-click; the project can be edited as usual, the run keeps the bytes it started with.</span>
+          </span>
+          <span className="grow" />
+          {findings > 0 && <button className="btn small ghost reasm-dbg-found" onClick={onFindings} title="What ran that the listing does not have as code (data that ran, code the program copied elsewhere or made): the Debug run tab lists it, with what can be done about each">{findings} finding{findings === 1 ? '' : 's'}</button>}
+          {whole && <button className={cx('btn small ghost reasm-dbg-follow', g.follow && 'on')} aria-pressed={g.follow} onClick={onFollow}
+            title={g.follow ? 'Close the drive\'s code beside the C64\'s' : 'Follow the C64\'s and the drive\'s code side by side: the 1541\'s code beside the C64\'s live code, where its CPU is at the C64\'s cycle (its registers, the head, the serial bus), each step; and while the program runs (Continue) both are live'}><Icon name="split" size={13} /><span className="lbl">C64 + drive</span></button>}
+          <button className={cx('btn small ghost reasm-dbg-screen', c64.open && 'on')} aria-pressed={c64.open} onClick={() => { if (!c64.open) showSide('screen'); setC64({ open: !c64.open }); }}
+            title={c64.open ? 'Close the C64 screen beside the listing' : `Open the C64 screen beside the listing: what the program shows while it is debugged${whole ? '; what the PC\'s keys are on it (its keyboard, or a joystick) is picked in its head' : ''}`}><Icon name="screen" size={13} /><span className="lbl">C64 screen</span></button>
+        </div>
       </div>
-      <WhereChip g={g} d={d} />
-      <span className="reasm-dbg-note muted small" role="note" title={`Debugging in ${how}. ${written}A breakpoint is set on the cursor's instruction with Ctrl+F8 or a right-click; the project can be edited as usual, the run keeps the bytes it started with.`}>
-        <Icon name="info" size={13} /><span className="reasm-dbg-how" aria-hidden="true">{whole ? 'The whole C64' : '6510, memory only'}</span>
-        <span className="sr-only">Debugging in {how}. {written}A breakpoint is set on the cursor's instruction with <kbd>Ctrl+F8</kbd> or a right-click; the project can be edited as usual, the run keeps the bytes it started with.</span>
-      </span>
-      <span className="grow" />
-      {findings > 0 && <button className="btn small ghost reasm-dbg-found" onClick={onFindings} title="What ran that the listing does not have as code (data that ran, code the program copied elsewhere or made): the Debug run tab lists it, with what can be done about each">{findings} finding{findings === 1 ? '' : 's'}</button>}
-      {whole && <button className={cx('btn small ghost reasm-dbg-follow', g.follow && 'on')} aria-pressed={g.follow} onClick={onFollow}
-        title={g.follow ? 'Close the drive\'s code beside the C64\'s' : 'Follow the C64\'s and the drive\'s code side by side: the 1541\'s code beside the C64\'s live code, where its CPU is at the C64\'s cycle (its registers, the head, the serial bus), each step; and while the program runs (Continue) both are live'}><Icon name="split" size={13} /><span className="lbl">C64 + drive</span></button>}
-      <button className={cx('btn small ghost reasm-dbg-screen', c64.open && 'on')} aria-pressed={c64.open} onClick={() => { if (!c64.open) showSide('screen'); setC64({ open: !c64.open }); }}
-        title={c64.open ? 'Close the C64 screen beside the listing' : `Open the C64 screen beside the listing: what the program shows while it is debugged${whole ? '; what the PC\'s keys are on it (its keyboard, or a joystick) is picked in its head' : ''}`}><Icon name="screen" size={13} /><span className="lbl">C64 screen</span></button>
     </div>
   );
 }

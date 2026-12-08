@@ -2949,7 +2949,21 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .dbg-seg { display: inline-flex; align-items: center; margin-right: 4px; }
 .dbg-seg .dbg-start.on { color: var(--err); }
 .dbg-seg .icon-btn.dbg-more { width: 16px; min-width: 16px; padding: 0; }
-.reasm-dbg-bar { display: flex; align-items: center; gap: 10px; padding: 5px 10px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--accent) 8%, var(--panel)); flex: none; min-width: 0; position: relative; container: dbgbar / inline-size; }
+.reasm-dbg-bar { border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--accent) 8%, var(--panel)); flex: none; min-width: 0; position: relative; overflow: hidden; container: dbgbar / inline-size; }
+/* the groups of buttons (on and step, step back, run to and stop) and where the run is with the rest, each with a line
+   before it, on as many rows as the bar needs: a group that has no room on a row starts the next. The line of the
+   group a row starts with is out of the bar (the rows begin 13px left of it, and the bar shows none of that). */
+.reasm-dbg-rows { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 12px; padding: 5px 10px; margin-left: -13px; }
+.reasm-dbg-rows > * { border-left: 1px solid var(--line-2); padding-left: 12px; }
+.reasm-dbg-rows > .scr-dbg-tools { flex: none; max-width: 100%; flex-wrap: wrap; row-gap: 5px; }
+/* Continue and Pause in one place as wide as the wider of them, the one not in use there unseen */
+.reasm-dbg-go { display: inline-grid; }
+.reasm-dbg-go > .btn { grid-area: 1 / 1; justify-content: center; }
+.reasm-dbg-go > .btn[aria-hidden="true"] { visibility: hidden; }
+/* where the run is, how it is debugged, the findings and the views: beside the buttons where the row has room for
+   them, a row of their own where it has not (by a width of their own, so that a longer place or the findings coming
+   do not move them from one row to the other) */
+.reasm-dbg-state { flex: 1 1 400px; min-width: 0; display: flex; align-items: center; gap: 10px; container: dbgstate / inline-size; }
 /* the row lit up for a moment as it comes up with a new run: over the row, so nothing in it moves */
 .reasm-dbg-lit { position: absolute; inset: 0; z-index: 1; pointer-events: none; opacity: 0; background: color-mix(in srgb, var(--accent) 34%, transparent); box-shadow: inset 0 0 0 2px var(--accent); animation: reasm-dbg-lit 2.4s ease-out; }
 @keyframes reasm-dbg-lit { 0% { opacity: 0; } 8%, 20% { opacity: 1; } 32% { opacity: 0.35; } 44%, 58% { opacity: 1; } 100% { opacity: 0; } }
@@ -2972,18 +2986,27 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .reasm-dbg-where.k-copy { border: 1px dashed var(--live); background: color-mix(in srgb, var(--live) 8%, var(--bg)); }
 .reasm-dbg-where.k-rom { border-color: color-mix(in srgb, var(--hint) 60%, var(--line-2)); }
 .reasm-dbg-note .icon { color: var(--hint); flex: none; margin-right: 5px; }
-/* the row by its own width: with the keys on the buttons where there is room for them, then without them, and in a
-   narrow row the buttons are their icons (the words stay their names, and are in their tooltips) */
-@container dbgbar (max-width: 1300px) { .reasm-dbg-bar .scr-dbg-tools kbd, .reasm-dbg-how { display: none; } .reasm-dbg-note .icon { margin-right: 0; } }
-@container dbgbar (max-width: 1000px) {
-  .reasm-dbg-bar .btn .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .reasm-dbg-bar .scr-dbg-tools { gap: 4px; }
-  .reasm-dbg-bar .scr-dbg-tools .btn, .reasm-dbg-bar .reasm-dbg-screen { width: 28px; padding: 0; justify-content: center; }
+/* the buttons by the bar's width: with their keys as long as the groups have room for them on two rows (the bar is
+   one row where all of it has room), then without them, and in a narrow bar each is its icon (the words stay their
+   names, and are in their tooltips). Measured: the groups with their keys are 525 and 363px wide, and in the whole
+   C64 the steps back 562px between them; where the run is takes 400. */
+@container dbgbar (max-width: 789.98px) { .reasm-dbg-bar:not(.whole) .reasm-dbg-rows > .scr-dbg-tools kbd { display: none; } }
+@container dbgbar (max-width: 1109.98px) { .reasm-dbg-bar.whole .reasm-dbg-rows > .scr-dbg-tools kbd { display: none; } }
+@container dbgbar (max-width: 664.98px) {
+  .reasm-dbg-rows > .scr-dbg-tools .btn .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .reasm-dbg-rows > .scr-dbg-tools { gap: 4px; }
+  .reasm-dbg-rows > .scr-dbg-tools .btn { width: 28px; padding: 0; justify-content: center; }
 }
-/* (C64 + drive is its icon as soon as the keys are left out: its words would push the other buttons together) */
-@container dbgbar (max-width: 1300px) {
-  .reasm-dbg-bar .reasm-dbg-follow .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .reasm-dbg-bar .reasm-dbg-follow { width: 28px; padding: 0; justify-content: center; }
+/* where the run is and the rest by their own width: how it is debugged in words, then the views' words */
+@container dbgstate (max-width: 394.98px) { .reasm-dbg-bar:not(.whole) .reasm-dbg-how { display: none; } .reasm-dbg-bar:not(.whole) .reasm-dbg-note .icon { margin-right: 0; } }
+@container dbgstate (max-width: 479.98px) { .reasm-dbg-bar.whole .reasm-dbg-how { display: none; } .reasm-dbg-bar.whole .reasm-dbg-note .icon { margin-right: 0; } }
+@container dbgstate (max-width: 399.98px) {
+  .reasm-dbg-state .reasm-dbg-follow .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .reasm-dbg-state .reasm-dbg-follow { width: 28px; padding: 0; justify-content: center; }
+}
+@container dbgstate (max-width: 329.98px) {
+  .reasm-dbg-state .reasm-dbg-screen .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .reasm-dbg-state .reasm-dbg-screen { width: 28px; padding: 0; justify-content: center; }
 }
 .reasm-dbg-row { flex: 1; min-height: 0; display: flex; container: dbgrow / inline-size; }
 .reasm-dbg-row > .listing-wrap { min-width: 0; }

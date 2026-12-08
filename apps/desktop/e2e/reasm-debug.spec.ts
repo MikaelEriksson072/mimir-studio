@@ -35,6 +35,17 @@ const settledBox = async (el: Locator) => {
   }, { intervals: [60], timeout: 10_000 }).toBe(true);
   return got.box!;
 };
+/** the debugger's bar as it is drawn: the buttons not wholly in it (none, where every one is seen), and "n rows" where its
+ *  groups take more than two rows */
+const barFits = (bar: Locator) => bar.evaluate(b => {
+  const r = b.getBoundingClientRect(), rows = b.querySelector('.reasm-dbg-rows')!;
+  const out = [...b.querySelectorAll('button')].filter(x => getComputedStyle(x).visibility !== 'hidden').filter(x => {
+    const q = x.getBoundingClientRect();
+    return q.left < r.left - 0.5 || q.right > r.right + 0.5 || q.top < r.top - 0.5 || q.bottom > r.bottom + 0.5;
+  }).map(x => x.textContent ?? '');
+  const n = new Set([...rows.children].map(e => (e as HTMLElement).offsetTop)).size;
+  return n > 2 ? [...out, `${n} rows`] : out;
+});
 /** what Debug runs in, picked from the menu beside it */
 const runsIn = async (page: Page, what: RegExp) => {
   await page.getByRole('button', { name: 'What Debug runs in' }).click();
@@ -258,24 +269,40 @@ test('the re-assembler\'s debugger: the program stepped in Mimir\'s 6510 beside 
     await shot(page, 'reasm-2b-notice');
     await page.keyboard.press('F8');
     await expect(pcAdr(page)).toHaveText('0818');
-    // a narrow row of buttons: each is its icon, with its name still its own; a wide one has the keys too
-    const step = bar.getByRole('button', { name: /^Step/ }), width = async (l: Locator) => (await l.boundingBox())?.width ?? 0;
+    // the row of buttons by its width: the buttons with their keys while their groups have room for them on two rows,
+    // where the run is on a row of its own under them where it has no room beside them, one row where all of it has
+    // room; then the words without the keys, and in a narrow bar each button its icon, with its name still its own
+    const step = bar.getByRole('button', { name: /^Step/ }), where = bar.getByRole('group', { name: 'Where the run is' });
+    const width = async (l: Locator) => (await l.boundingBox())?.width ?? 0;
+    const below = async () => ((await where.boundingBox())?.y ?? 0) - ((await step.boundingBox())?.y ?? 0);
+    const size = (w: number) => app.evaluate(({ BrowserWindow }, w) => BrowserWindow.getAllWindows()[0].setSize(w, 920), w);
+    await expect(bar.getByRole('group', { name: 'On and step' }).getByRole('button')).toHaveText([/^Continue/, /^Step/, /^Over/, /^Out/]);
+    await expect(bar.getByRole('group', { name: 'Run to and stop' }).getByRole('button')).toHaveText([/^Loop/, /^To cursor/, /^Stop/]);
+    await expect(bar.getByRole('group', { name: 'Step back' })).toHaveCount(0);
+    await expect(step.locator('kbd')).toBeVisible();
+    await expect.poll(below).toBeGreaterThan(20);
+    expect(await barFits(bar)).toEqual([]);
+    await shot(page, 'reasm-2c-two-rows');
+    await size(1920);
+    await expect.poll(async () => Math.abs(await below())).toBeLessThan(5);
+    await expect(step.locator('kbd')).toHaveText('F8');
+    expect(await barFits(bar)).toEqual([]);
+    await size(1100);
+    await expect(step.locator('kbd')).toBeHidden();
     await expect(step.locator('.lbl')).toBeVisible();
     expect(await width(step)).toBeGreaterThan(40);
-    await expect(step.locator('kbd')).toBeHidden();
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1180, 920));
+    expect(await barFits(bar)).toEqual([]);
+    await size(1000);
     await expect.poll(() => width(step)).toBeLessThanOrEqual(30);
     await expect(bar.getByRole('button', { name: /^(Continue|Step|Over|Out|Loop|To cursor|Stop)$/ })).toHaveCount(7);
-    await expect(bar.getByRole('group', { name: 'Where the run is' })).toHaveText(/LISTING\s*\$0818/);
+    await expect(where).toHaveText(/LISTING\s*\$0818/);
+    expect(await barFits(bar)).toEqual([]);
     expect(await bar.evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
     await shot(page, 'reasm-2c-narrow-bar');
     await step.click();
     await expect(pcAdr(page)).toHaveText('081b');
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1920, 920));
+    await size(1480);
     await expect(step.locator('kbd')).toBeVisible();
-    await expect(step.locator('kbd')).toHaveText('F8');
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1480, 920));
-    await expect(step.locator('kbd')).toBeHidden();
     await page.keyboard.press('Control+Shift+F5');
     // (the debugger gone, a notice is a box in the corner again)
     await expect(page.locator('.toasts .toast', { hasText: 'Debugging stopped' })).toBeVisible();
@@ -1855,6 +1882,41 @@ test('Over and Out backwards in the whole C64: back over a routine that returned
     await expect(backOver).toBeDisabled();
     // (and on again as it went)
     await steps('0810', '0819');
+  });
+
+  await test.step('the bar too narrow for its ten buttons and where the run is in one row: its groups on two rows, every button seen with its keys, then without them; Continue and Pause in one place', async () => {
+    const size = (w: number) => app.evaluate(({ BrowserWindow }, w) => BrowserWindow.getAllWindows()[0].setSize(w, 920), w);
+    const group = (name: string) => bar.getByRole('group', { name });
+    const top = async (l: Locator) => Math.round((await l.boundingBox())?.y ?? -1);
+    await expect(group('Step back').getByRole('button')).toHaveText([/^Back(?! o)/, /^Back over/, /^Back out/]);
+    // the bar 1400 pixels wide (where its row cut Stop and what came after it off): stepping and stepping back on the
+    // first row, Loop, To cursor, Stop and where the run is on the second, all with their keys
+    await size(1765);
+    await expect.poll(() => bar.evaluate(e => e.clientWidth)).toBe(1400);
+    await expect(group('On and step').locator('kbd').first()).toBeVisible();
+    await expect(backOut.locator('kbd')).toHaveText('Ctrl+Alt+F6');
+    expect(await top(group('Step back'))).toBe(await top(group('On and step')));
+    expect(await top(group('Run to and stop'))).toBeGreaterThan(await top(group('On and step')) + 20);
+    expect(await top(bar.getByRole('group', { name: 'Where the run is' }))).toBeGreaterThan(await top(group('On and step')) + 20);
+    expect(await barFits(bar)).toEqual([]);
+    await shot(page, 'reasm-back-two-rows');
+    for (const [w, keys] of [[1920, true], [1480, true], [1300, false], [1100, false], [1000, false]] as const) {
+      await size(w);
+      await expect.poll(() => bar.evaluate(e => e.clientWidth)).toBeLessThan(w);
+      await expect(bar.getByRole('button', { name: /^Back over/ }).locator('kbd')).toBeVisible({ visible: keys });
+      expect(await barFits(bar), `${w} pixels`).toEqual([]);
+    }
+    // the button that goes on and the one that pauses are as wide, and the rows stay as they are while it runs
+    await size(1480);
+    const cont = bar.getByRole('button', { name: /^Continue/ }), was = await bar.boundingBox(), wide = (await cont.boundingBox())!.width;
+    await cont.click();
+    const pause = bar.getByRole('button', { name: 'Pause' });
+    await expect(pause).toBeVisible();
+    expect((await pause.boundingBox())!.width).toBe(wide);
+    expect((await bar.boundingBox())!.height).toBe(was!.height);
+    await pause.click();
+    await expect(cont).toBeVisible();
+    expect((await cont.boundingBox())!.width).toBe(wide);
   });
   await bar.getByRole('button', { name: 'Stop' }).click();
   await expect(bar).toBeHidden();

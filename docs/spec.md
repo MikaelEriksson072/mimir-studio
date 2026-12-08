@@ -6554,7 +6554,20 @@ och kör fram till instruktionen.
 | *Stop* | `Ctrl+Shift+F5` | slutar debugga |
 
 `Ctrl+F5` startar från programmets start. Tangenterna gäller i listningen, Memory och Graphics när ingen dialog är
-öppen och inget fält har fokus. När raden kommer upp med en ny körning lyser den upp en stund (ett par sekunder,
+öppen och inget fält har fokus.
+
+Knapparna står i grupper med ett streck mellan: *Continue*/*Pause*, *Step*, *Over*, *Out*; i hela C64:an *Back*,
+*Back over*, *Back out*; *Loop*, *To cursor*, (*Freeze*), *Stop*. Efter dem kommer var körningen är, hur den debuggas,
+fynden, *C64 + drive* och *C64 screen*. Har raden inte plats för allt bryts den på två rader: en grupp som inte får
+plats börjar nästa rad (strecket före den syns inte där), och var körningen är med resten flyttar ned som en del,
+efter en egen bredd (400 px) så att en längre plats eller fynden som tillkommer inte flyttar den mellan raderna.
+Knapparna har sina tangenter så länge grupperna med tangenter får plats på två rader, sedan bara orden, och i en
+smal rad bara ikonerna (namnet står kvar för skärmläsare och i tooltipen). *Continue* och *Pause* delar en plats lika
+bred som den bredare av dem, så att raderna inte ändras när körningen startar och stannar. (I hela C64:an med raden
+1400 px bred, där allt efter *To cursor* förut hamnade utanför den: *Continue* … *Back out* på första raden, *Loop*,
+*To cursor*, *Stop* och var körningen är på den andra, alla med tangenter.)
+
+När raden kommer upp med en ny körning lyser den upp en stund (ett par sekunder,
 två pulser i accentfärgen; stilla sken med *reduced motion*), så att det syns att den finns där. Kommer den
 tillbaka från en annan flik i samma körning lyser den inte igen.
 
