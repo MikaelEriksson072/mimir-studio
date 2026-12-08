@@ -1,7 +1,7 @@
 /* Inspector (right column): memory map, block evidence/type/label/comment (or the zero-page variable whose .label line
  * was clicked: its name and comments), graphics/music/text preview. */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { structSize, structText, textEncoding, zpPairable, ALL_BANKS, bankRange, banksOf, describePorts, findBlock, h2, h4, kindInfo, loadAddress, MARK_AS, mergeOverride, OPC, portName, portsOf, portText, refsShown, relocAt, relocLoadedAt, shiftText, viewOffsetAt, type Addr, type AnalysisResult, type Block, type CyclePath, type Project, type RenderResult, FORMATTABLE, type NumberFormat, type CartMode, type SpriteColors } from '@mimir/core';
+import { structSize, structText, textEncoding, zpPairable, ALL_BANKS, bankRange, banksOf, describePorts, findBlock, h2, h4, kindInfo, loadAddress, MARK_AS, mergeOverride, OPC, portName, portsOf, portText, refsShown, relocAt, relocLoadedAt, shiftText, viewOffsetAt, RAN_READ, RAN_START, type Addr, type AnalysisResult, type Block, type CyclePath, type Project, type RenderResult, FORMATTABLE, type NumberFormat, type CartMode, type SpriteColors } from '@mimir/core';
 import type { MusicPlayer, TypeGroup } from '@mimir/core';
 import { Icon } from '../lib/icons';
 import { cx, GROUP_LABEL, GROUP_ORDER, groupOfType } from '../lib/util';
@@ -67,6 +67,8 @@ interface InspectorProps {
   /** the cursor's bank of a cartridge as 64 KB (spec 13.9b), for the heatmap and the graphics preview: its analysis,
    *  where it starts among the bank addresses, the cursor and selection in it, and the bank's number (null: no banks) */
   bank?: { A: AnalysisResult; base: Addr; cursor: Addr | null; sel: Sel | null; number: number | null };
+  /** what runs of the program showed (Project.ran, spec 8.11j): leave it out for these bytes, or remove all of it */
+  onRan?: { leaveOut: (range: { start: Addr; end: Addr }) => void; remove: () => void } | null;
 }
 
 /** what the preview shows enlarged (14.1) */
@@ -74,7 +76,7 @@ type ZoomKind = 'chars' | 'sprite';
 
 const MARK_ID: Record<string, string> = { code: 'code', data: 'bytes', words: 'words', table: 'table', sprite: 'sprite', charset: 'charset', bitmap: 'bitmap', screen: 'screen', music: 'music', fill: 'fill' };
 
-export function Inspector({ source, A, R, project, cursor, sel, colors, heatMode, setHeatMode, onNavigate, onSelect, onMark, onRename, onBlockComment, onClearOverride, onBankZone, onMerge, onMergeRange, onBlockSize, onRelocate, onUnrelocate, onViewOffset, onRemoveOffset, onToggleExcluded, onToggleBinary, onJunk, onFormat, onSprites, onSpriteColors, cycles, zpVar, onZpNote, onZpComment, onZpPair, bank, onPlayMusic, musicPlayer = 'vice', onAddToLibrary }: InspectorProps) {
+export function Inspector({ source, A, R, project, cursor, sel, colors, heatMode, setHeatMode, onNavigate, onSelect, onMark, onRename, onBlockComment, onClearOverride, onBankZone, onMerge, onMergeRange, onBlockSize, onRelocate, onUnrelocate, onViewOffset, onRemoveOffset, onToggleExcluded, onToggleBinary, onJunk, onFormat, onSprites, onSpriteColors, cycles, zpVar, onZpNote, onZpComment, onZpPair, bank, onPlayMusic, musicPlayer = 'vice', onAddToLibrary, onRan }: InspectorProps) {
   const words = asmWords(useAssembler());
   const B = bank ?? { A, base: 0, cursor, sel, number: null };
   const blk = cursor != null ? findBlock(A.blocks, cursor) : null;
@@ -228,6 +230,7 @@ export function Inspector({ source, A, R, project, cursor, sel, colors, heatMode
           <label className="field"><span>Comment</span>
             <textarea rows={2} value={cmtV} placeholder="Shown above the block in the export" onChange={e => setCmtV(e.target.value)} onBlur={() => onBlockComment(blk.start, cmtV.trim())} /></label>
           {blk.type === 'code' && !blk.user && A.entryKind.get(blk.start) === 'guess' && <div className="notice small"><Icon name="hint" size={14} /> Nothing traced reaches this code; it decodes as a routine, so it is shown as code. <button className="linkish" onClick={() => onMark('bytes', { start: blk.start, end: blk.end })}>Mark as data</button></div>}
+          {A.ran && onRan && <RanNotice A={A} blk={blk} onRan={onRan} />}
           {blk.hint === 'code' && <div className="notice small"><Icon name="hint" size={14} /> This data decodes as a plausible instruction sequence. <button className="linkish" onClick={() => onMark('code', { start: blk.start, end: blk.end })}>Mark as code</button></div>}
         </section>
       ) : <section className="insp-sec"><div className="empty small">Nothing loaded at the cursor.</div></section>}
@@ -313,6 +316,34 @@ function RelocNotice({ R, r, inside, onRelocate, onUnrelocate }: { R: RenderResu
         <div className="merge-row">
           <button className="btn small" onClick={() => onRelocate({ start: r.start, end: r.end })} title="Give another address it runs at (R)">Runs at…</button>
           <button className="btn small" onClick={() => onUnrelocate(r.start)} title="Read the bytes where they are loaded again; names and comments go back with them">Stop relocating</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** What runs of the program showed about a block (spec 8.11j, Project.ran): the instructions in it that ran, code that
+ *  only a run found, bytes a run only read; with buttons to leave the runs out of this block or out of the analysis. */
+function RanNotice({ A, blk, onRan }: { A: AnalysisResult; blk: Block; onRan: NonNullable<InspectorProps['onRan']> }) {
+  const at = A.ran!.at;
+  let ran = 0, read = 0;
+  for (let a = blk.start; a < blk.end; a++) {
+    if (at[a] & RAN_START && A.insLen[a]) ran++;
+    if (at[a] & RAN_READ) read++;
+  }
+  const roots = A.ran!.roots.filter(a => a >= blk.start && a < blk.end);
+  if (!ran && !read) return null;
+  const who = A.ran!.who;
+  return (
+    <div className="notice small ran-notice" aria-label="What a run showed">
+      <Icon name="info" size={14} />
+      <div>
+        {roots.length > 0 && <p>Nothing traced reaches {roots.length === 1 ? <span className="mono">${h4(roots[0])}</span> : `${roots.length} places in it`}: {who} ran it, so it is code.</p>}
+        {ran > 0 && <p>{ran} instruction{ran === 1 ? '' : 's'} in it ran in {who}{blk.type === 'code' ? '' : ', though it is not shown as code'}.</p>}
+        {read > 0 && <p>{who[0].toUpperCase()}{who.slice(1)} only read {read === blk.end - blk.start ? (read === 1 ? 'its byte' : `all ${read} of its bytes`) : `${read} of its bytes`}{blk.type === 'code' ? '' : ', so no code path goes into them'}.</p>}
+        <div className="merge-row">
+          <button className="btn small" onClick={() => onRan.leaveOut({ start: blk.start, end: blk.end })} title="The analysis goes by these bytes alone: what the runs showed of them is out of it (the rest stays)">Leave out here</button>
+          <button className="btn small" onClick={onRan.remove} title="The analysis goes by the bytes alone: what the runs showed is out of it everywhere">Remove the runs</button>
         </div>
       </div>
     </div>

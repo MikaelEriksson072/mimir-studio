@@ -1,5 +1,5 @@
 /* 5.4 entry points and recursive-descent code tracing, 5.7 forced code; 5.17 tracing a guess on trial */
-import type { Addr, EntryKind, GoneWhy, LogEntry } from '../types';
+import { RAN_READ, RAN_START, type Addr, type EntryKind, type GoneWhy, type LogEntry } from '../types';
 import { cutKey, forkTrace, type Ctx, type CutWhy, type Decision } from './context';
 import { cutFor } from './deep';
 import { KERNAL_IN, KERNAL_OUT } from './banks';
@@ -77,8 +77,17 @@ export function trace(ctx: Ctx): void {
   };
   // the way to each address queued and to each problem: the last decision on it (`trial` blames it)
   const via = (t: number, d: Decision | null) => { t &= 0xffff; if (!decOf.has(t)) decOf.set(t, d); };
-  while (queue.length) {
-    let pc = queue.pop()!;
+  // the code the project's runs ran is traced first (traceRan): its starts that no path got to come after the queue
+  const { ranAt, ranGate } = ctx;
+  while (queue.length || ranGate?.roots.length) {
+    let pc: number;
+    if (queue.length) pc = queue.pop()!;
+    else {
+      pc = ranGate!.roots.pop()!;
+      if (insLen[pc]) continue;
+      // (nothing traced so far leads here: a run got here through a vector, a pointer, an RTS)
+      if (!entryKind.has(pc)) entryKind.set(pc, 'ran');
+    }
     // the flags this run has set, which a deep analysis reads at a branch
     let flags: Flags = {};
     let dec = decOf.get(pc) ?? null;
@@ -86,6 +95,8 @@ export function trace(ctx: Ctx): void {
     for (;;) {
       if (!loaded(pc)) break;
       if (insLen[pc]) break;
+      // while the runs' code is traced first, a path goes on only through instructions a run ran: the rest after it
+      if (ranGate && !(ranAt![pc] & RAN_START)) { via(pc, dec); ranGate.deferred.push(pc); break; }
       if (codeOwner[pc] >= 0) {
         const s = codeOwner[pc], op = mem[s];
         if ((op === 0x2c || op === 0x24) && pc === s + 1 && !skip.has(s)) {
@@ -106,6 +117,12 @@ export function trace(ctx: Ctx): void {
         break;
       }
       const info = OPC[mem[pc]];
+      // a byte a run only read is data: the path stops before an instruction that would take it (8.11j)
+      if (ranAt) {
+        let k = 0;
+        while (k < info.len && !(ranAt[(pc + k) & 0xffff] & RAN_READ)) k++;
+        if (k < info.len) { blamed(); intoRunData(ctx, pc, (pc + k) & 0xffff); break; }
+      }
       // a deep analysis: code writes the instruction here, BRK or JAM now, so it is set at run time
       if (deep?.written?.[pc] && !ctx.onTrial && (info.jam || info.flow === 'brk')) { L('info', `The code writes the instruction at ${$4(pc)} ($${h2(mem[pc])} now), so it is set at run time and the path stops there`, pc, 'deep'); break; }
       if (info.jam) { blamed(); L('err', `JAM opcode $${h2(mem[pc])} reached at ${$4(pc)}; the path probably runs into data`, pc, 'code', 'jam'); break; }
@@ -171,6 +188,33 @@ export function trace(ctx: Ctx): void {
       pc = next;
     }
   }
+}
+
+/** A code path got to the instruction at `pc`, whose byte at `at` a run only read: on trial that fails the guess (or
+ *  blames the last decision on the way), else the path stops quietly and the summary of the run's seed counts it. */
+function intoRunData(ctx: Ctx, pc: Addr, at: Addr): void {
+  if (ctx.newIns) ctx.L('warn', `Code path runs into ${$4(at)}, which a run of the program only read as data${at === pc ? '' : ` (an operand of the instruction at ${$4(pc)})`}`, at, 'code', 'into-run-data');
+  else ctx.ranStops.push(pc);
+}
+
+/**
+ * 8.11j: the code the project's runs ran (Project.ran) is traced before anything else: from the program's starts and
+ * then from each start a run ran that no path got to yet, the lowest first, a path going on only through
+ * instructions that ran. So what ran is read as it ran, and no guess or path that did not run reads its bytes out of
+ * step first. A start no path leads to has the entry kind `ran`, which any kind the code finds later replaces. The
+ * addresses the paths got to that did not run are traced after, as the code always is.
+ */
+export function traceRan(ctx: Ctx): void {
+  const at = ctx.ranAt;
+  if (!at) return;
+  const roots: Addr[] = [];
+  for (let a = 0xffff; a >= 0; a--) if (at[a] & RAN_START) roots.push(a);
+  if (!roots.length) return;
+  ctx.ranGate = { roots, deferred: [] };
+  trace(ctx);
+  const { deferred } = ctx.ranGate;
+  ctx.ranGate = null;
+  for (let i = deferred.length - 1; i >= 0; i--) if (!ctx.insLen[deferred[i]]) ctx.queue.push(deferred[i]);
 }
 
 /**

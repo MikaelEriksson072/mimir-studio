@@ -520,7 +520,36 @@ export interface Project {
    *  assembler makes of them is what its views show (`files` stays empty: nothing is loaded into it). Missing or null:
    *  a project of a program to re-assemble */
   asm?: AsmProjectInfo | null;
+  /** what runs of the program showed (spec 8.11j, runseed.ts): the instruction starts they ran in the bytes as loaded,
+   *  which the analysis traces as code ahead of its guesses, and the bytes they only read, which it keeps as data.
+   *  Missing or null: the analysis goes by the bytes alone */
+  ran?: RunSeed | null;
   settings: Settings;
+}
+
+/** One run a project's RunSeed has what it saw from: Sindri's (Unpack, or the run Mimir makes of each file) or the
+ *  debugger's (Mimir's own, in memory or in the whole C64). */
+export interface RunSeedSource {
+  by: 'sindri' | 'debugger';
+  /** when it was taken in (an ISO date and time) */
+  at: string;
+  /** what ran: the file's name, or the debugger's run (`the whole C64`, `memory only`) */
+  what: string;
+  /** the instruction starts and the bytes only read it gave */
+  starts: number;
+  read: number;
+}
+
+/**
+ * What runs of the program showed about its bytes as loaded (spec 8.11j). `starts`: the instruction starts that ran,
+ * sorted, each as address * 256 + the opcode it ran with (a start whose byte is not that opcode any more, a patch or
+ * another file there, is not taken). `read`: the bytes the runs read as data and never ran or wrote, as [start, end)
+ * stretches, sorted; a byte one run read and another ran is not in them.
+ */
+export interface RunSeed {
+  from: RunSeedSource[];
+  starts: number[];
+  read: [Addr, Addr][];
 }
 
 /** What an Assembler project (Project.asm) is written for and builds. */
@@ -594,6 +623,8 @@ export interface ProjectInput {
   calls?: Addr[];
   /** ... and the names other banks give addresses this one does not have, which its source uses (`.label` lines) */
   foreign?: Record<Addr, string>;
+  /** what runs of the program showed (Project.ran, spec 8.11j): not for a cartridge */
+  ran?: RunSeed | null;
   settings?: Partial<Settings>;
 }
 
@@ -664,6 +695,9 @@ export interface SerializedProject {
   cart?: { name: string; data: string; repaired?: string };
   /** an Assembler project's (Project.asm); missing in the others */
   asm?: AsmProjectInfo;
+  /** Project.ran with its starts and stretches as base64 (runseed.ts); missing in project files from before seeds,
+   *  and in those without one */
+  ran?: { from: RunSeedSource[]; starts: string; read: string };
   settings: Partial<Settings>;
 }
 
@@ -714,7 +748,8 @@ export type XRefKind = 'call' | 'jump' | 'branch' | 'read' | 'write' | 'rmw' | '
 export interface XRef { from: Addr; kind: XRefKind }
 
 /** `guess`: data nothing traced reaches that decodes as a routine (`Settings.codeIslands`) */
-export type EntryKind = 'entry' | 'irq' | 'nmi' | 'brk' | 'sub' | 'ptr' | 'user' | 'guess' | 'jmp' | 'branch';
+/** `ran`: an instruction start a run of the program ran (Project.ran) that nothing traced leads to (spec 8.11j) */
+export type EntryKind = 'entry' | 'irq' | 'nmi' | 'brk' | 'sub' | 'ptr' | 'user' | 'guess' | 'jmp' | 'branch' | 'ran';
 
 export type LogLevel = 'info' | 'ok' | 'warn' | 'err' | 'hint';
 /** The levels of the log the Problems tab lists: warnings, errors and tips. Each has a `ProblemCode`. */
@@ -731,6 +766,7 @@ export const PROBLEM_CODES = {
   'mid-instruction': 'a jump or branch goes into the middle of an instruction',
   'overlap': 'an instruction would overlap other code or leave the loaded bytes',
   'into-user-data': 'a code path runs into bytes the user marked as data',
+  'into-run-data': 'a code path runs into bytes a run of the program only read (Project.ran)',
   'undocumented-off': 'a code path reaches an undocumented opcode while those are turned off',
   // the code is read, but where it goes or what follows is not known
   'ijmp-unknown': 'an indirect JMP goes through a pointer nothing known sets',
@@ -1100,6 +1136,8 @@ export interface AnalysisResult {
   krill: KrillScript | null;
   /** what the deep analysis did (`Settings.deepAnalysis`); null without it */
   deep: DeepReport | null;
+  /** what the project's runs showed (Project.ran) as the analysis took it (spec 8.11j); null without one */
+  ran: RanInfo | null;
   /** the relocated blocks (`Project.relocs`) the analysis placed where they run, in the order placed: a block whose
    *  bytes are in another one's run copy comes after it */
   relocs: RelocInfo[];
@@ -1111,6 +1149,27 @@ export interface AnalysisResult {
   /** the analysis of each space (render and verify use them; not sent to the window) */
   parts?: AnalysisResult[];
 }
+
+/** What the analysis took from the project's runs (Project.ran, spec 8.11j). */
+export interface RanInfo {
+  /** the runs it is from, as words ("Sindri's run of x.prg and the debugger's run (the whole C64)") */
+  who: string;
+  /** per address: RAN_START, an instruction start a run ran that the analysis traced from; RAN_READ, a byte the runs
+   *  only read, which no code path and no guess takes */
+  at: Uint8Array;
+  /** the starts taken, and those left out: their byte is not the opcode that ran any more (a patch, another file) or
+   *  the user's data is there */
+  starts: number;
+  left: number;
+  /** the bytes only read that are loaded */
+  read: number;
+  /** the starts that nothing traced leads to (entry kind `ran`), and the instructions the analysis has where a
+   *  run ran them */
+  roots: Addr[];
+  ran: number;
+}
+/** RanInfo.at: an instruction start a run ran, and a byte the runs only read */
+export const RAN_START = 1, RAN_READ = 2;
 
 /** A relocated block as placed (8.1b): `file` holds its bytes at `start`, and a copy of them is at `to` */
 export interface RelocInfo extends Reloc { file: number }

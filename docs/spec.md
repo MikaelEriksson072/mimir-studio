@@ -2110,7 +2110,8 @@ Först görs en vanlig analys, som ger antalet problem och fel att jämföra med
   spåras på prov). Annars blir den kvar som data, och
   loggen säger varför (*The routine-like bytes at $5001 (and 37 more starts up to $5152) stay data: traced on trial,
   they run into a problem (BRK at $6a68 ends the code path)*). Ett tips *Possible unreached code* ges inte för byte som
-  spårats på prov och gått in i ett problem.
+  spårats på prov och gått in i ett problem. En väg på prov som går in i byte som en körning av programmet bara läste
+  (8.11j) går också in i ett problem (`into-run-data`).
 - **Kodöar.** Kodön där den vanliga analysen letar (den första rutinen bland ett datablocks första 8 adresser, 5.13)
   tas som den vanliga analysen tar den, utan prov, och spåras som koden hittills. Längre in i blocket letar
   djupanalysen efter rutiner som anropar känd kod (spårad kod som inte är en annan kodö, eller en rutin i ROM:en) och
@@ -2293,6 +2294,7 @@ meddelandets ordalydelse, som kan ändras:
 | `mid-instruction` | ett hopp eller en gren går in mitt i en instruktion |
 | `overlap` | en instruktion skulle överlappa annan kod eller gå utanför de laddade byten |
 | `into-user-data` | en kodväg går in i byte som användaren markerat som data |
+| `into-run-data` | en kodväg på prov går in i byte som en körning bara läste (8.11j); bara i djupanalysens prov |
 | `undocumented-off` | en kodväg når en odokumenterad opkod när de är avslagna |
 | `ijmp-unknown` | en indirekt `JMP` går via en pekare som ingen känd kod sätter |
 | `inline-data` | en `JSR` till en rutin som plockar sin återhoppsadress: data av okänd längd följer |
@@ -2416,6 +2418,14 @@ färre problem. Av de 3 669 problem den vanliga har och den inte har är 1 048 l
 orsak. Den tar i snitt 243 ms (4,1 gånger den vanligas 60 ms, tidigare 448 ms) och som mest 3,8 s (tidigare 11–16 s),
 eftersom den provar färre kodöar och varven slutar tidigare.
 
+**Mätt igen 2026-12-08**, före sådden från körningar (8.11j), på en korpus byggd på samma sätt med dagens Sindri: 939
+program packades upp, 891 till ett projekt med programstart, och 969 körde kod (717 422 instruktionsstarter). `measure`
+startar nu ett projekt med den I/O det startade i (`entryIo`), som appen gör. Den vanliga analysen hittar 92,55 % (53 071
+som data, 355 ur takt) och gör 161 367 bara lästa byte till kod, med 7 202 problem och 133 program utan problem.
+Djupanalysen hittar 92,40 % (54 176 som data, 382 ur takt) och gör 194 023 till kod, med 4 242 problem och 270 program
+utan problem. På den här korpusen hittar djupanalysen alltså lite mindre än den vanliga, och målet i 2 (≥ 95 %) nås inte
+av någon av dem utan en körning.
+
 **Test:** `test/runcheck.test.ts` (varje sorts utfall på en konstruerad körning, och en riktig körning där analysen
 hittar varje instruktion), Sindris `test/unpack.test.ts` (byte som körs, läses, skrivs före körning och aldrig rörs) och
 CLI:ns test av `measure`.
@@ -2479,6 +2489,102 @@ Streets drivkod på `$007c–$04ca` (45 hopp) med 695 av 1 103 byte som kod.
 **Test:** `test/drivecode.test.ts` (ett program med ett första steg i ett `M-W` och huvudkoden placerad efter sina hopp,
 kommandona, etiketterna, VIA-namnen, en gren som alltid tas, `.byte $2c`, samma byte igen, raderna mot adresserna,
 `runAddress` och fixturen) och e2e-steget som öppnar `loader-demo.prg` och fliken.
+
+### 8.11j Analysen sådd från en körning
+
+En körning visar vad som är kod där analysen bara kan gissa: en rutin som nås genom en adress som programmet räknar ut,
+en tabell som en gren som alltid tas hoppar över. Mot körningarna (8.11h) hittar analysen inte all kod som körs, och den
+gör byte som bara läses till kod. Det en körning visade kan därför tas in i analysen (`Project.ran`, `RunSeed`,
+`packages/core/src/runseed.ts`), som ett starkare bevis än gissningarna.
+
+**Vad som tas.** Instruktionsstarterna som kördes (adressen och opkoden som kördes där) och byte som bara lästes, i
+programmets byte så som de laddades:
+- **Sindris körning** (`seedFromFileUse`, ur `UnpackResult.fileUse`): starter där `FILE_RAN` står, och byte som lästes
+  som data men aldrig kördes, som opkod eller operand (som `checkRun` räknar dem, 8.11h). En byte som skrevs innan den
+  kördes säger ingenting om den laddade byten.
+- **Felsökarens körning** (`seedFromCover`, ur maskinens `cover`, 13.2c): det som kördes där programmets byte ligger och
+  opkoden är den laddade. Kod som programmet skrivit över sina egna byte är ingen start i dem. Felsökaren noterar inte
+  läsningar, så den ger inga bara lästa byte.
+
+Körningar läggs ihop (`addRunSeed`): starterna från alla (på samma adress med en annan opkod: den senaste), och en byte
+som någon start kör, som opkod eller operand, är inte bara läst. Projektfilen har `ran: { from, starts, read }`:
+körningarna (`by` sindri eller debugger, när, vad) och starterna och sträckorna som base64 (3 byte per start: adressen
+och opkoden; 4 per sträcka: första och sista adressen). En cartridge sås inte: dess bankar analyseras efter sina byte.
+
+**I analysen** (`analyze/ran.ts`, `traceRan` i `trace.ts`):
+- En start tas om den ligger i en fil, byten där är opkoden som kördes och användaren inte markerat något annat än kod
+  där; annars lämnas den (en patch, en annan fil på samma plats). En bara läst byte tas om den är laddad och användaren
+  inte markerat något där.
+- **Körningens kod spåras först**, efter programmets ingångar (BASIC-raden, programstarten, vektorerna, Spindle) men före
+  allt annat: en väg går bara vidare genom starter som kördes, och resten väntar tills körningens kod är spårad. Så läses
+  koden i körningens takt även där en gissning annars hade hunnit före. En start som ingen spårad väg leder till får
+  ingångssorten `ran` (lägst rang: varje annan sort tar över den), etiketten `ran_xxxx` och ett eget rutinblock (*a run
+  of the program ran it, and nothing traced reaches it*).
+- **Bara lästa byte är data.** En instruktion som skulle ta en sådan byte stoppar vägen. I djupanalysens prov (8.11e) är
+  det ett problem (`into-run-data`), så en gissning på prov fälls eller får skulden. Kodöar och tipset *Possible
+  unreached code* tas inte över sådana byte.
+- `AnalysisResult.ran` (`RanInfo`) har per adress `RAN_START` och `RAN_READ`, starterna som togs och lämnades, rötterna
+  och vilka körningar det är, och loggen säger det (kategori `run`): *Taken from Sindri's run of x.prg: 812 of the 812
+  instruction starts that ran are code (3 where nothing traced leads: $0a00, …), and 140 bytes it only read stay data:
+  2 code paths stopped before them ($0c10, …)*.
+
+**I appen.**
+- **Unpack** tar Sindris körning av programmet det sparade in i analysen, när körningen är klar (*The analysis takes in
+  what Sindri's run of x-unpacked.prg showed: …*). Inte när Sindri körde bandets eller diskens startfil för att få filen
+  laddad (`ownRun`): den körningen är startfilens. En fil som Unpack ersätter tar med sig det sådden hade där.
+- **Felsökaren:** fliken Debug run har knappen *Use what ran in the analysis* (inte för en cartridge).
+- **Paletten:** *Use Sindri's run of x in the analysis* för varje fil Sindri kört, *Use the debugger's run in the
+  analysis* och *Remove what runs showed from the analysis*.
+- **Listningen** har taggen `ran` på en instruktion som bara en körning hittade, med körningen i verktygstipset.
+  **Inspector** säger för blocket vid markören vad körningarna visade (*Nothing traced reaches $081f: the debugger's run
+  (memory only) ran it, so it is code.*, hur många instruktioner i det som kördes, hur många byte som bara lästes), med
+  knapparna *Leave out here* (det sådden har i blocket tas bort) och *Remove the runs*. Allt går att ångra.
+
+**Mätt ärligt.** Sådden gör det den sådde till kod per konstruktion: mätt mot samma körning hittar den allt och gör inga
+bara lästa byte till kod, och det säger ingenting. `mimir measure --seed <del>` tar därför sådden från en körning som
+stoppas efter en del av hela körningens cykler (Sindris `maxCycles`) och mäter den sådda analysen mot hela körningen.
+Båda analyserna mäts dessutom mot det den korta körningen inte såg (`unseenUse`): så mäts bara det sådden inte gav.
+
+**Mätt** 2026-12-08 på samma 1 000 program som 8.11h:s senaste mätning (969 körde kod, 717 422 instruktionsstarter,
+13 677 s C64-tid i allt). Sådd från hela körningen, som Unpack sår:
+
+| | Vanlig | sådd | Djup | sådd |
+|---|---|---|---|---|
+| körda instruktionsstarter hittade | 92,55 % | 99,97 % | 92,40 % | 99,97 % |
+| som data | 53 071 | 14 | 54 176 | 14 |
+| ur takt | 355 | 228 | 382 | 228 |
+| byte som bara lästes, som kod | 161 367 | 0 | 194 023 | 0 |
+| problem | 7 202 | 4 728 | 4 242 | 2 738 |
+| program utan problem | 133 | 184 | 270 | 304 |
+
+Det som är kvar är kod som körs i två takter (en instruktion som också körs från en av sina operander), som en listning
+bara kan ha på ett sätt. Siffrorna är dock till största delen sådden själv. Sådd från en fjärdedel av körningen
+(`--seed 0.25`, 3 429 s C64-tid, som körde 613 532 av starterna och läste 3 073 344 byte):
+
+| | Vanlig | sådd | Djup | sådd |
+|---|---|---|---|---|
+| hittade, mot hela körningen | 92,55 % | 97,93 % | 92,40 % | 97,74 % |
+| byte som bara lästes, som kod | 161 367 | 100 597 | 194 023 | 127 841 |
+| problem | 7 202 | 6 180 | 4 242 | 3 688 |
+| av de 103 596 starter fjärdedelen inte körde: hittade | 84,63 % | **86,10 %** | 83,18 % | **84,76 %** |
+| av de 6 683 634 byte den inte bara läste: som kod | 116 667 | **100 597** | 143 731 | **127 841** |
+
+Det sådden ger utöver sig själv är alltså 1,5 procentenheter mer av koden som den korta körningen aldrig nådde, och 14 %
+(djupanalysen 11 %) färre bara lästa byte som kod där. Den vanliga analysen hittar mer i 59 program (2 161 starter) och
+mindre i 24 (642); djupanalysen mer i 66 (2 160) och mindre i 21 (522). Förlusterna är kod som körningen läste innan den
+körde den: en intro som läser sin egen kod (Smash 4k GUI, 179 starter bakom `$09a9`, vars opkod lästes) stoppas där,
+eftersom *bara läst* gäller den körning sådden är från. Att bara stoppa på en bara läst opkod, inte operand, ändrade inte
+det fallet. Sindris hela körning slutar också när programmet gått i ro, så kod som läses före och körs efter det (en senare
+nivå) stoppas på samma sätt; *Leave out here* tar bort sådden där.
+
+Målet i 2 (≥ 95 %) nås alltså för den kod en körning når: med Sindris körning efter Unpack har listningen 99,97 % av den.
+Det ingen körning nått är fortfarande analysens eget, och där hittar den 84–86 %.
+
+**Test:** `test/runseed.test.ts` (sådden ur `fileUse` och `cover`, körningar som läggs ihop, projektfilens byte och
+tillbaka, en del som tas bort, det som en kort körning inte såg; ett program där sådden gör en rutin som nås genom en
+uträknad adress till kod och en tabell som bara läses till data, en start vars byte ändrats, projektfilen), CLI:ns test
+av `measure --seed` och e2e `run-seed.spec.ts` (felsökarens körning med knappen i Debug run, taggen, Inspector, *Leave
+out here*, *Remove the runs*, ångra och Sindris körning ur paletten; Unpack som sår och rundturen som håller).
 
 ## 9. Symboldatabas
 
@@ -6992,6 +7098,8 @@ Det som redan är kod i listningen är inget fynd. Kod i ett kodblock på annan 
 kortare än 8 byte räknas inte (en opkod programmet byter medan det kör). Fynden räknas om när analysen ändras, så det
 som märkts eller relokerats försvinner ur listan. De kommer vid varje stopp, fliken kommer fram med en toast när
 debuggern slutar med fynd, raden över listningen har en knapp med antalet, och de ligger kvar till nästa *Debug*.
+Knappen *Use what ran in the analysis* i fliken tar allt körningen körde i filernas byte, så som de laddades, in i
+analysen (8.11j): den spårar den koden först och projektet behåller den.
 En körning visar bara koden den kom till: det som inte kördes sägs inte vara data.
 
 **Stopp där programmet hoppar in i kod det skrivit** (pilen bredvid *Debug* → *Stop when it jumps into code it

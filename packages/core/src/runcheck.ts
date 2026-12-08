@@ -33,8 +33,9 @@ export interface RunCheck {
 
 const WHERE = 12;
 
-/** The analysis `A` against the run's `fileUse` (Sindri's `UnpackResult.fileUse`) of file `file` of the project. */
-export function checkRun(A: AnalysisResult, fileUse: Uint8Array, file = 0): RunCheck {
+/** The analysis `A` against the run's `fileUse` (Sindri's `UnpackResult.fileUse`) of file `file` of the project.
+ *  `whole`: the whole run's, when `fileUse` is a part of it (unseenUse): whether an operand's instruction ran. */
+export function checkRun(A: AnalysisResult, fileUse: Uint8Array, file = 0, whole = fileUse): RunCheck {
   const { owner, insLen, codeOwner } = A;
   const c: RunCheck = { ran: 0, found: 0, outOfStep: 0, missed: 0, read: 0, readAsCode: 0, readAsCodeCopied: 0, codeBytes: 0, codeUntouched: 0, where: { missed: [], outOfStep: [], readAsCode: [] } };
   const copied = (a: Addr) => A.copies.some(k => a >= k.start && a < k.end);
@@ -56,7 +57,7 @@ export function checkRun(A: AnalysisResult, fileUse: Uint8Array, file = 0): RunC
     } else if (use & FILE_READ && !(use & FILE_ARG)) {
       c.read++;
       // (an operand the code writes before its instruction runs, and reads, as a counter does: the instruction ran)
-      if (code && !(codeOwner[a] >= 0 && fileUse[codeOwner[a]] & FILE_RAN)) {
+      if (code && !(codeOwner[a] >= 0 && whole[codeOwner[a]] & FILE_RAN)) {
         c.readAsCode++;
         if (copied(a)) c.readAsCodeCopied++; else note('readAsCode', a, 1);
       }

@@ -1,6 +1,6 @@
 /* 5.13 heuristics (unreached code islands, compression) and 5.14 statistics */
 import type { Ctx } from './context';
-import type { Addr, Block, LabelInfo, MusicInfo, Stats } from '../types';
+import { RAN_READ, type Addr, type Block, type LabelInfo, type MusicInfo, type Stats } from '../types';
 import { T } from '../model';
 import { OPC, type OpcodeInfo } from '../cpu/opcodes';
 import { decode } from '../cpu/decode';
@@ -38,9 +38,10 @@ export interface CodeIsland { at: Addr; end: Addr; n: number; last: string; know
  * that call known code, each traced on trial (5.17): data that decodes as a routine seldom calls code (8.11h).
  */
 export function codeIslands(ctx: Ctx, blocks: Block[], music: MusicInfo[] = [], left?: (a: Addr) => boolean, text?: ReadonlySet<Addr> | null): CodeIsland[] {
-  const { mem, insLen, codeOwner, xrefs, loaded } = ctx;
+  const { mem, insLen, codeOwner, xrefs, loaded, ranAt } = ctx;
   const out: CodeIsland[] = [];
-  const asData = (a: Addr) => (xrefs.get(a) || []).some(x => x.kind === 'read' || x.kind === 'write' || x.kind === 'rmw');
+  // (a byte a run only read is data as much as one the code reads: 8.11j)
+  const asData = (a: Addr) => (xrefs.get(a) || []).some(x => x.kind === 'read' || x.kind === 'write' || x.kind === 'rmw') || (!!ranAt && (ranAt[a] & RAN_READ) !== 0);
   // 1541 code in the C64's memory (a fast loader's drive code) is data here: it reads the drive's VIA registers
   // ($1800-$180f, $1c00-$1c0f) or waits for a GCR byte with `bvc *`
   const via = (t: Addr | null) => t != null && ((t >= 0x1800 && t < 0x1810) || (t >= 0x1c00 && t < 0x1c10));
@@ -51,8 +52,9 @@ export function codeIslands(ctx: Ctx, blocks: Block[], music: MusicInfo[] = [], 
       starts?.push(p);
       const o = OPC[mem[p]];
       if (o.ill || o.jam || o.flow === 'brk' || p + o.len > e) return null;
-      // not over a string a print routine is handed (5.5b)
+      // not over a string a print routine is handed (5.5b), nor over bytes a run only read (8.11j)
       if (text) for (let k = 0; k < o.len; k++) if (text.has(p + k)) return null;
+      if (ranAt) for (let k = 0; k < o.len; k++) if (ranAt[(p + k) & 0xffff] & RAN_READ) return null;
       const t = decode(mem, p).target;
       if (o.flow === 'br' && !(t! >= s && t! < e) && !insLen[t!]) return null;
       if ((o.flow === 'jsr' || o.flow === 'jmp') && codeOwner[t!] >= 0 && !insLen[t!]) return null;
@@ -119,9 +121,11 @@ export function codeIslands(ctx: Ctx, blocks: Block[], music: MusicInfo[] = [], 
 }
 
 export function diagnostics(ctx: Ctx, blocks: Block[]): void {
-  const { mem, L, deep, rejected } = ctx;
-  // a deep analysis traces the bytes on trial: what runs into a problem is data, and needs no hint (5.17)
+  const { mem, L, deep, rejected, ranAt } = ctx;
+  // a deep analysis traces the bytes on trial: what runs into a problem is data, and needs no hint (5.17); nor do
+  // bytes a run only read (8.11j)
   const data = (b: Block) => {
+    if (ranAt) for (let a = b.start; a < b.end && a < b.start + 16; a++) if (ranAt[a] & RAN_READ) return true;
     if (!deep) return false;
     for (const a of rejected.keys()) if (a >= b.start && a < b.end && a < b.start + 16) return true;
     const { why, seen } = trial(ctx, b.start, 'guess');

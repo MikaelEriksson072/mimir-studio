@@ -188,6 +188,28 @@ describe('mimir CLI', () => {
     expect(await main(['measure', 'nothing-here'], c.io)).toBe(2);
   });
 
+  it('measures the analysis seeded from a run: from the whole run all of it is found, and from a part of it what the part did not see is measured apart', async () => {
+    let c = capture(dir);
+    expect(await main(['measure', 'demo.prg', '--no-roms', '--seed', '1'], c.io)).toBe(0);
+    expect(c.lines).toContainEqual(expect.stringMatching(/^ {2}seed: [1-9]\d* instruction starts and \d+ bytes only read, from a run of [\d.]+ s$/));
+    expect(c.lines).toContainEqual(expect.stringMatching(/^ {2}seeded: 100\.0 % found, 0 out of step, 0 as data; 0 bytes only read as code; \d+ problems$/));
+    // all the run saw is in the seed: nothing is left to measure apart
+    expect(c.lines).toContainEqual(expect.stringMatching(/^ {2}not in the seed: ran 0 instruction starts: .* \(0 and 0 as data\)$/));
+    c = capture(dir);
+    expect(await main(['measure', 'demo.prg', '--no-roms', '--seed', '0.01', '--json'], c.io)).toBe(0);
+    const j = JSON.parse(c.lines.join('\n'));
+    const s = j.files[0].seed;
+    expect(s.starts).toBeGreaterThan(0);
+    expect(s.seeded.ran).toBe(j.files[0].ran);
+    // what the short run did not see, measured with and without the seed
+    expect(s.unseenStatic.ran).toBe(s.unseenSeeded.ran);
+    expect(s.unseenStatic.ran).toBeLessThan(j.files[0].ran);
+    expect(j.total.seed.starts).toBe(s.starts);
+    c = capture(dir);
+    expect(await main(['measure', 'demo.prg', '--no-roms', '--seed', '2'], c.io)).toBe(2);
+    expect(c.lines).toContainEqual(expect.stringMatching(/^ERR --seed takes the part of the run/));
+  });
+
   it('counts the disks each loader\'s reader takes in a folder', async () => {
     const fixtures = join(__dirname, '../../../fixtures/d64');
     let c = capture(fixtures);

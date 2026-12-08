@@ -201,7 +201,7 @@ export function classify(ctx: Ctx, music: MusicInfo[], gfx: GfxCandidate[], mcfg
   const caseOf = printCase(switches.sort((x, y) => x.at - y.at), L);
 
   // walk the map
-  const routineKinds = new Set<EntryKind | undefined>(['entry', 'irq', 'nmi', 'brk', 'user', 'sub', 'ptr', 'guess']);
+  const routineKinds = new Set<EntryKind | undefined>(['entry', 'irq', 'nmi', 'brk', 'user', 'sub', 'ptr', 'guess', 'ran']);
   let a = 0;
   while (a < 0x10000) {
     const t = tm[a] as TypeId;
@@ -212,7 +212,7 @@ export function classify(ctx: Ctx, music: MusicInfo[], gfx: GfxCandidate[], mcfg
       // a block per routine, except in code the user merged into one block
       while (e < 0x10000 && tm[e] === T.CODE && owner[e] === fileA && !(insLen[e] && routineKinds.has(entryKind.get(e)) && !joined[e])) e++;
       const k = entryKind.get(a);
-      pushBlock(a, e, T.CODE, {}, k === 'guess' ? 0.6 : 1, k === 'guess' ? 'nothing traced reaches it, but it decodes as a routine' : k ? `entry: ${k}` : 'reached by code flow');
+      pushBlock(a, e, T.CODE, {}, k === 'guess' ? 0.6 : 1, k === 'guess' ? 'nothing traced reaches it, but it decodes as a routine' : k === 'ran' ? 'a run of the program ran it, and nothing traced reaches it (8.11j)' : k ? `entry: ${k}` : 'reached by code flow');
     } else if (t === T.DATA && ov[a] === T.DATA) {
       // bytes the user marked as Bytes: plain Data, split at override starts like other overrides, never re-detected
       while (e < 0x10000 && tm[e] === T.DATA && ov[e] === T.DATA && owner[e] === fileA && !ovProps.has(e)) e++;

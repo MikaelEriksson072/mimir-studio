@@ -24,6 +24,7 @@ import {
   knownRoutines, learnProject, learnRoutine, routineAt, routineSuggestions, startsRoutine, type RoutineMatch,
   builtInTemplate, originalTemplate, renderTemplate, sfxEntry, templateScripts, templateText, type BuildTemplate, type BuiltInTemplateId,
   codeLibCall, codeLibNeeds, type CodeLibEntry, type CodeLibKind,
+  addRunSeed, dropRunSeed, ownRun, runSeedText, seedFromCover, seedFromFileUse, type RunSeedPart,
 } from '@mimir/core';
 import { forgetUnsavedWork, keepDeclinedWork, keepUnsavedWork, newProjectSettings, unsavedWork, unsavedWorkChanged, useProject, workChanged } from './store/project';
 import { useUi, type Activity, type BottomTab, type EditorTab, type InspectorMode } from './store/ui';
@@ -1803,13 +1804,65 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       d.files[i] = out;
       if (head) d.files = d.files.filter(x => x.id !== head.id);
       d.patches = d.patches.filter(p => !gone.some(g => p.start >= g.start && patchEnd(p) <= g.end));
+      // (nor what a run showed of the packed bytes: 8.11j)
+      for (const g of gone) d.ran = dropRunSeed(d.ran, g.start, g.end);
     });
+    // what Sindri runs of the program it saved goes into the analysis once the run is there (8.11j)
+    seedOnRun.current.add(out.id);
     // the program the packer hid is loaded now: its loader and its start show in the Explorer as a load's do (14.1)
     afterLoad([out.id], !alone, true);
     const at = `$${h4(out.load)}-$${h4(out.load + out.bytes.length - 1)}`;
     toast(`Unpacked ${f.name}${head ? ` with its header ${head.name}` : ''}: ${out.bytes.length} bytes at ${at}`, 'ok');
     return `${out.name}, ${at}${head ? ` (in place of ${f.name} and ${head.name})` : ''}${entry != null ? `, starting at $${h4(entry)}${entryPort != null ? ` with $01 = $${h2(entryPort)}` : ''}${entryIo ? ` and the I/O it started in (${ioSummary(entryIo)}${entryIo.color ? ', the colour RAM' : ''})` : ''}${alone ? ' (set as the program start)' : ''}` : ''}`;
   };
+  /* ---- what runs of the program showed, taken into the analysis (spec 8.11j, Project.ran) ---- */
+  /** the files Unpack just saved: Sindri's run of each goes into the analysis once it is there */
+  const seedOnRun = useRef(new Set<string>());
+  /** Take what one run showed (`part`) into the analysis, with what the project's runs showed before; `range`: the bytes
+   *  it is of (what the seed had there goes). `auto`: Unpack did it, and says nothing when there is nothing */
+  const takeRun = (part: RunSeedPart, by: 'sindri' | 'debugger', what: string, range: { start: Addr; end: Addr } | null, auto = false) => {
+    const who = by === 'sindri' ? `Sindri's run of ${what}` : `the debugger's run (${what})`;
+    if (project.cart) { if (!auto) toast('A cartridge\'s banks are analysed by their bytes: what a run showed is taken in for a program\'s bytes only', 'warn'); return; }
+    if (!part.starts.length && !part.read.length) { if (!auto) toast(`${who[0].toUpperCase()}${who.slice(1)} ran none of the program's bytes as they are loaded: there is nothing to take into the analysis`, 'info'); return; }
+    const read = part.read.reduce((n, [s, e]) => n + e - s, 0);
+    update(`Use ${who} in the analysis`, d => { d.ran = addRunSeed(range ? dropRunSeed(d.ran, range.start, range.end) : d.ran, part, { by, at: new Date().toISOString(), what }); });
+    toast(`The analysis takes in what ${who} showed: ${part.starts.length} instruction start${part.starts.length === 1 ? '' : 's'} that ran ${part.starts.length === 1 ? 'is' : 'are'} code${read ? `, and ${read} byte${read === 1 ? '' : 's'} it only read stay data` : ''}. The Inspector says which code ran; Remove takes it out again`, 'ok');
+  };
+  /** Sindri's run of file `i` into the analysis (the run Mimir makes of each file, or Unpack's of the program it saved) */
+  const sindriSeed = (i: number) => {
+    const f = project.files[i], run = f ? runs[runKey(f)] : undefined;
+    if (!f) return;
+    if (!run) { toast(`Sindri has not run ${f.name} yet${external ? `: ${unpackerName} is the unpacker set, and Sindri runs the files only when it is the one (Settings → Toolchain)` : ''}`, 'info'); return; }
+    if (!ownRun(run)) { toast(`Sindri ran the ${run.boot?.from === 'disk' ? 'disk' : 'tape'}'s boot file to get ${f.name} loaded: that run is not of the file's own bytes as they are opened`, 'warn'); return; }
+    takeRun(seedFromFileUse(run.fileUse, f), 'sindri', f.name, { start: f.load, end: f.load + f.bytes.length });
+  };
+  /** what the debugger's run ran into the analysis */
+  const debuggerSeed = () => {
+    const s = reasmDbg.seen;
+    if (!s) { toast('Debug the program first (Ctrl+F5): what its run ran goes into the analysis', 'info'); return; }
+    takeRun(s.p.cart ? { starts: [], read: [] } : seedFromCover(s.cover, s.p.check.mem, s.p.check.written), 'debugger', s.seconds != null ? 'the whole C64' : 'memory only', null);
+  };
+  const removeRan = () => {
+    if (!project.ran) return;
+    const what = runSeedText(project.ran);
+    update('Remove what runs showed from the analysis', d => { d.ran = null; });
+    toast(`The analysis goes by the bytes alone again: what ${what} showed is out of it`, 'ok');
+  };
+  /** what the runs showed of these bytes out of the analysis (the rest stays) */
+  const leaveOutRan = (r: { start: Addr; end: Addr }) => {
+    if (!project.ran) return;
+    update(`Leave out what runs showed at $${h4(r.start)}-$${h4(r.end - 1)}`, d => { d.ran = dropRunSeed(d.ran, r.start, r.end); });
+    toast(`$${h4(r.start)}-$${h4(r.end - 1)} are analysed by their bytes alone: what the runs showed there is out of the analysis`, 'ok');
+  };
+  useEffect(() => {
+    if (!seedOnRun.current.size) return;
+    for (const f of project.files) {
+      const run = seedOnRun.current.has(f.id) ? runs[runKey(f)] : undefined;
+      if (!run) continue;
+      seedOnRun.current.delete(f.id);
+      if (ownRun(run)) takeRun(seedFromFileUse(run.fileUse, f), 'sindri', f.name, { start: f.load, end: f.load + f.bytes.length }, true);
+    }
+  }, [runs, project.files]); // eslint-disable-line react-hooks/exhaustive-deps
   /** `auto`: the file was just opened, with *Unpack packed files when they are opened* on */
   const unpackFile = async (i: number, auto = false) => {
     const f = project.files[i];
@@ -5150,6 +5203,10 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     { id: 'quicksave', label: 'Open the VICE quicksave snapshot (Alt+F11 in VICE saves one)', key: 'F9', run: () => void openQuicksave() },
     { id: 'quicksave-follow', label: followQuicksave ? 'Stop opening each new VICE quicksave' : 'Open each new VICE quicksave (Alt+F11 in VICE) by itself', run: () => setUi({ followQuicksave: !followQuicksave }) },
     ...packing.flatMap((p, i) => (p ? [{ id: `unpack-${i}`, label: external ? `Unpack ${project.files[i]?.name} with ${unpackerName}` : `Unpack ${project.files[i]?.name}`, run: () => void unpackFile(i) }] : [])),
+    // what runs showed, in the analysis (8.11j)
+    ...(project.cart || asmMode ? [] : project.files.flatMap((f, i) => { const r = runs[runKey(f)]; return f.chip == null && r && ownRun(r) ? [{ id: `ran-sindri-${i}`, label: `Use Sindri's run of ${f.name} in the analysis (the code it ran traced first, the bytes it only read kept as data)`, run: () => sindriSeed(i) }] : []; })),
+    ...(reasmDbg.seen && !asmMode && !project.cart ? [{ id: 'ran-debugger', label: 'Use the debugger\'s run in the analysis (the code it ran traced first)', run: debuggerSeed }] : []),
+    ...(project.ran ? [{ id: 'ran-remove', label: `Remove what runs showed from the analysis (${runSeedText(project.ran)})`, run: removeRan }] : []),
     { id: 'terminal', label: 'Open a terminal in the project folder (VICE on PATH, kickass runs Kick Assembler)', run: () => void openTerminal() },
     { id: 'editor', label: `Open the export in ${editors?.current?.name ?? 'an external editor'} (its folder, with ${mainSource(R)} open)`, run: () => void openEditor() },
     ...(disk ? [{ id: 'eject', label: disks.length > 1 ? `Eject ${disk.name} and the other disks mounted` : `Eject ${disk.name}`, run: ejectDisk }] : []),
@@ -6288,7 +6345,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
             {shownBottom === 'irqs' && <RasterPanel A={A} R={R} onNavigate={nav} />}
             {shownBottom === 'debug' && runSeen && <ReasmDebugTabs tab={dbgTab} onTab={setDbgTab} seen={runSeen} findings={runFindings} profile={runProfile} on={reasmDbg.on}
               names={dbgNames} namesIn={dbgNamesIn} fmt={dbgAddr} nameOf={a => linkName(R, A, a).name} inProgram={a => a < A.owner.length && A.owner[a] >= 0} onNavigate={nav} onResetProfile={reasmDbg.resetProfile}
-              onMarkCode={f => mark('code', { start: f.start, end: f.end })}
+              onMarkCode={f => mark('code', { start: f.start, end: f.end })} onUseRun={runSeen.p.cart ? null : debuggerSeed}
               onRelocate={f => { setRelocDraft({ start: f.from, end: f.from + f.end - f.start, to: f.start, copyAt: null }); setModal('reloc'); }}
               onMemory={a => { setMemGo({ addr: a, n: Date.now() }); setUi({ tab: 'mem' }); }} />}
             {shownBottom === 'relocs' && <RelocPanel A={A} R={R} relocs={project.relocs} onNavigate={nav} onRelocate={(r, copyAt) => startRelocate(r, copyAt)} onUnrelocate={unrelocate} />}
@@ -6323,7 +6380,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
           onNavigate={nav} onSelect={(s, e) => { setSel({ start: s, end: e, multi: true, anchor: s }); setCursor(s); }}
           onMark={mark} onMerge={mergeBlock} onMergeRange={() => setModal('merge')} onBlockSize={openBlockSize} onRelocate={r => startRelocate(r)} onUnrelocate={unrelocate} onViewOffset={r => startViewOffset(r)} onRemoveOffset={removeOffset} onToggleExcluded={toggleExcluded} onToggleBinary={toggleBinary} onJunk={openJunkRange} onFormat={setFormat} onSprites={setSprites} onSpriteColors={setSpriteColors} onBankZone={setBankZone} onRename={(a, n) => rename(a, n)} onBlockComment={setBlockComment} onPlayMusic={a => void playMusic(a)} musicPlayer={toolchain.musicPlayer} onAddToLibrary={a => startLibraryAdd(a)}
           zpVar={pickedDef?.zp && pickedDef.at === cursor ? pickedDef.addr : null} onZpNote={(a, t) => setNote(a, t, !!project.notes[a]?.block)} onZpPair={pairZp} onZpComment={(a, t) => { if ((project.comments[a] || '') !== t) setComment(a, t); }} onClearOverride={b => clearOverride({ start: b.start, end: b.end })}
-          cycles={cycles && path ? { path, onToggle: toggleTaken } : null} />
+          cycles={cycles && path ? { path, onToggle: toggleTaken } : null} onRan={project.ran && !asmMode ? { leaveOut: leaveOutRan, remove: removeRan } : null} />
       </ErrorBoundary></aside>
       {inspMode === 'auto' && <button className={cx('insp-rail', drawer === 'insp' && 'on')} onClick={() => (drawer === 'insp' ? closeInspector() : setDrawer('insp'))} aria-label="Inspector" aria-expanded={drawer === 'insp'}
         title={drawer === 'insp' ? 'Fold in the inspector (a click outside it or Esc does too)' : 'Open the inspector: the memory map, the block at the cursor and its preview'}><Icon name="panel" size={16} /><span>Inspector</span></button>}

@@ -5,6 +5,7 @@ import { makeDemo } from './demo';
 import { parsePrg } from './c64/prg';
 import { safeStem } from './util/names';
 import { readTemplate } from './build-template';
+import { packRunSeed, unpackRunSeed } from './runseed';
 
 export const newId = (): string =>
   typeof globalThis.crypto?.randomUUID === 'function' ? globalThis.crypto.randomUUID().slice(0, 8) : Math.random().toString(36).slice(2, 9);
@@ -73,6 +74,12 @@ function cheatsRead(v: unknown, id: () => string): Cheat[] {
   return out;
 }
 
+/** The project's run seed as read from a file (8.11j): null when it is none, or not one */
+function ranRead(v: SerializedProject['ran']): Project['ran'] {
+  if (!v || typeof v.starts !== 'string' || typeof v.read !== 'string') return null;
+  try { return unpackRunSeed(v.from, b64dec(v.starts), b64dec(v.read)); } catch { return null; }
+}
+
 export function serializeProject(p: Project): SerializedProject {
   return {
     format: 'mimir-project', version: 1, name: p.name,
@@ -93,6 +100,7 @@ export function serializeProject(p: Project): SerializedProject {
     ...(p.userScripts?.length ? { userScripts: p.userScripts.map(({ pads, ...u }) => ({ ...u, pads: pads.map(({ bytes, data, ...d }) => ({ ...d, ...(bytes ? { bytes: b64enc(bytes) } : {}), ...(data ? { data: b64enc(data) } : {}) })) })) } : {}),
     ...(p.cart ? { cart: { name: p.cart.name, data: b64enc(p.cart.crt), ...(p.cart.repaired ? { repaired: p.cart.repaired } : {}) } } : {}),
     ...(p.asm ? { asm: (({ lang, main, args, bookmarks, macros }) => ({ lang, ...(main ? { main } : {}), ...(args ? { args } : {}), ...(bookmarks ? { bookmarks } : {}), ...(macros ? { macros } : {}) }))(asmInfo(p.asm)) } : {}),
+    ...(p.ran && (p.ran.starts.length || p.ran.read.length) ? { ran: (({ from, starts, read }) => ({ from, starts: b64enc(starts), read: b64enc(read) }))(packRunSeed(p.ran)) } : {}),
     settings: p.settings,
   };
 }
@@ -119,6 +127,7 @@ export function deserializeProject(o: SerializedProject): Project {
     ...(o.userScripts?.length ? { userScripts: o.userScripts.map(u => ({ ...u, id: u.id || newId(), pads: u.pads.map(({ bytes, data, ...d }) => ({ ...d, ...(bytes != null ? { bytes: b64dec(bytes) } : {}), ...(data != null ? { data: b64dec(data) } : {}) })) })) } : {}),
     cart: o.cart ? { name: o.cart.name, crt: b64dec(o.cart.data), ...(o.cart.repaired ? { repaired: o.cart.repaired } : {}) } : null,
     ...(o.asm ? { asm: asmInfo(o.asm) } : {}),
+    ...(ranRead(o.ran) ? { ran: ranRead(o.ran) } : {}),
     settings: Object.assign({}, DEFAULT_SETTINGS, o.settings || {}),
   };
 }

@@ -168,6 +168,10 @@ const byteValue = z.number().int().min(0).max(255);
 const cheatShape = { name: z.string().max(120), pokes: z.array(z.object({ at, value: byteValue, was: byteValue.optional() })).min(1).max(256), off: z.boolean().optional(), how: z.string().max(600).optional() };
 /** (in the project file, and in the window's project, where each has its id) */
 const serializedCheats = z.array(z.object(cheatShape)).max(1024);
+/** what runs of the program showed (Project.ran, spec 8.11j): the runs, and the starts and stretches (base64 on disk) */
+const ranFrom = z.array(z.object({ by: z.enum(['sindri', 'debugger']), at: z.string().max(64), what: z.string().max(300), starts: z.number().int().min(0), read: z.number().int().min(0) })).max(256);
+const serializedRan = z.object({ from: ranFrom, starts: z.string().max(400000), read: z.string().max(400000) });
+const ran = z.object({ from: ranFrom, starts: z.array(z.number().int().min(0).max(0xffffff)).max(65536), read: z.array(z.tuple([z.number().int().min(0).max(0xffff), z.number().int().min(1).max(0x10000)])).max(65536) });
 const cheats = z.array(z.object({ id: z.string().min(1).max(64), ...cheatShape })).max(1024);
 /** memory whose access stops Mimir's own debugger (spec 13.2c): start-end, end excluded */
 const accessStops = z.array(z.object({ start: at, end: at, on: z.enum(['write', 'access']) }).refine(s => s.start < s.end && s.end - s.start <= 0x10000, 'a stop on access needs at least one byte')).max(4096);
@@ -261,6 +265,8 @@ export const serializedProjectSchema = z.object({
   cart: z.object({ name: fileName, data: z.string(), repaired: z.string().max(2000).optional() }).optional(),
   // an Assembler project's (spec 10.7); the others have none
   asm: asmInfo.optional(),
+  // what runs of the program showed (spec 8.11j); project files from before it, and those without one, have none
+  ran: serializedRan.optional().catch(undefined),
   settings: settingsSchema.default({}),
 });
 
@@ -304,6 +310,7 @@ export const projectSchema = z.object({
   cheats: cheats.optional(),
   cart: z.object({ name: fileName, crt: crtBytes, repaired: z.string().max(2000).optional() }).nullable().optional(),
   asm: asmInfo.nullable().optional(),
+  ran: ran.nullable().optional(),
   settings: settingsSchema,
 });
 

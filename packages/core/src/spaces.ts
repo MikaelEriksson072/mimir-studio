@@ -108,6 +108,8 @@ export function splitProject(project: ProjectInput, layout: { spaces: number[]; 
       ...(project.viewOffsets ? { viewOffsets: viewOffsets[i] } : {}),
       entryPoint: ep != null && spaceOf(ep) === p.space ? spaceAddr(ep) : null,
       ...(p.space ? { bank: p.bank } : {}),
+      // (a run seed is of a program's bytes, not a cartridge's banks: 8.11j)
+      ran: null,
     };
   });
   return parts;
@@ -172,7 +174,7 @@ function mergeAnalyses(project: ProjectInput, parts: Split[], results: AnalysisR
     smc: new Map(), offsetOf: new Map(), lohiTabs: new Map(), ijumps: [], inlineCalls: new Set(), log: [], textPtrs: new Map(),
     stats: { ...base0.stats, mn: {}, modes: {}, illegal: 0, illegalList: [], ins: 0, bytesByType: {}, codeBytes: 0, total: 0, xrefs: 0, entries: 0, labels: 0, ms: 0 },
     mcfg: base0.mcfg ? { port, vic, changes: new Map(), forcedPort, forcedVic, cart: base0.mcfg.cart } : null,
-    loaders: [], raster: [], delays: [], spindle: [], booze: null, krill: null, deep: null, relocs: [], copies: [], spaces: [], parts: results,
+    loaders: [], raster: [], delays: [], spindle: [], booze: null, krill: null, deep: null, relocs: [], copies: [], spaces: [], parts: results, ran: null,
   };
   const sum = (to: Record<string, number>, from: Record<string, number>) => { for (const [k, v] of Object.entries(from)) to[k] = (to[k] ?? 0) + v; };
   results.forEach((A, i) => {

@@ -5,7 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import {
-  addDecisionChecks, addRunChecks, analyze, bankFiles, checkDecisions, builtCartridge, cartridgeFiles, checkRun, comparePrg, compareCrt, createProject, DEFAULT_SETTINGS, deserializeProject, detectPacking, expectedCartridge,
+  addDecisionChecks, addRunChecks, addRunSeed, analyze, bankFiles, seedFromFileUse, stretchBytes, unseenUse, checkDecisions, builtCartridge, cartridgeFiles, checkRun, comparePrg, compareCrt, createProject, DEFAULT_SETTINGS, deserializeProject, detectPacking, expectedCartridge,
   exportFiles, goneCounts, h4, isCrt, isProblem, kindInfo, isVsf, makeDemo, makePrg, nextSides, openC64File, openCartridge, parseCrt, parseD64, parsePrg, PROBLEM_CODES, projectNameFor, readD64File, readTape, render, repairKeyTrack, tapeBoot, tapeFileName, unpackedName, unpackLog, unpackPrg, verify,
   covertSummary, dlocSummary, krillPackerName, readBitfireDisk, readBoozeDisk, readCovertDisk, readDlocDisk, readKrillDisk, readDiskSpeedDisk, readOceanDisk, readParaProtectDisk, readPirateSlayerDisk, readSparkleDisk, readSpindleDisk,
   type Cartridge, type DecisionCheck, type FileInput, type GoneWhy, type ProblemCode, type Project, type RunCheck, type SerializedProject, type Settings, type UnpackRun, type UnpackTape,
@@ -21,10 +21,13 @@ Usage:
   mimir verify  <file.prg | cartridge.crt | project.mimir.json>... [--kickass [KickAss.jar]] [--java <java>] [--64tass [64tass.exe]]
   mimir export  <file.prg | cartridge.crt | project.mimir.json>... -o <folder> [--name <name>] [--force]
   mimir unpack  <file.prg | disk.d64 | disk.g64 | tape.tap | tape.t64> [--file <name>] [--disk <disk.d64|g64>] [--tape <tap|t64>] [-o <unpacked.prg>] [--no-roms]
-  mimir measure <file.prg | project.mimir.json | folder>... [--json] [--no-roms]
+  mimir measure <file.prg | project.mimir.json | folder>... [--json] [--no-roms] [--seed <part>]
                 runs each PRG (a folder: every PRG and project in it and below; a project: its first file,
                 from its program start) in Sindri and sets what the analysis made of each byte against what
-                the program did with it (the code it ran, the data it read), and counts the problems by kind
+                the program did with it (the code it ran, the data it read), and counts the problems by kind;
+                --seed: the analysis is seeded from a run of that part of the run's time (0.25: the first
+                quarter, 1: all of it), and set against the whole run, besides the analysis without it, and
+                both again on what the seed's run did not see
   mimir disks   <disk.d64 | disk.g64 | folder>... [--list] [--json]
                 reads each disk image (a folder: every D64 and G64 in it and below) as the app does when
                 it mounts one, and counts the disks each loader's reader takes (Spindle, Bitfire,
@@ -65,7 +68,7 @@ function parse(argv: string[]): Parsed {
     if (a === '-o' || a === '--out') { flags.set('out', rest[++i] ?? ''); continue; }
     if (a.startsWith('--')) {
       const name = a.slice(2), nextArg = rest[i + 1];
-      const takesValue = name === 'name' || name === 'java' || name === 'file' || name === 'disk' || name === 'tape' || name === 'bank' || name === 'assembler' || (name === 'kickass' && nextArg && !nextArg.startsWith('-') && /\.jar$/i.test(nextArg))
+      const takesValue = (name === 'seed' && nextArg && /^[\d.]+$/.test(nextArg)) || name === 'name' || name === 'java' || name === 'file' || name === 'disk' || name === 'tape' || name === 'bank' || name === 'assembler' || (name === 'kickass' && nextArg && !nextArg.startsWith('-') && /\.jar$/i.test(nextArg))
         || (name === '64tass' && nextArg && !nextArg.startsWith('-') && /64tass(\.exe)?$/i.test(nextArg));
       flags.set(name, takesValue ? rest[++i] : true);
       continue;
@@ -313,6 +316,10 @@ function measureCmd(inputs: string[], io: Io, sets: [string, string][], flags: M
   const roms = flags.has('no-roms') ? null : findC64Roms(findVice() ?? '');
   const json = flags.has('json'), checks: RunCheck[] = [], total = new Map<ProblemCode, number>(), rows: unknown[] = [];
   const deeps: DeepMeasure[] = [];
+  // --seed: the part of the run's time the seed's run takes (8.11j)
+  const seedArg = flags.get('seed'), part = seedArg === undefined ? null : Number(seedArg === true ? 1 : seedArg);
+  if (part != null && !(part > 0 && part <= 1)) { io.err('--seed takes the part of the run the seed is from, more than 0 and at most 1 (0.25, 1)'); return 2; }
+  const seeded: SeedMeasure[] = [];
   for (const { path, name } of files) {
     // a project: its first file, started at the project's program start (as the app sets it for a program Sindri
     // unpacked without a BASIC line)
@@ -324,17 +331,30 @@ function measureCmd(inputs: string[], io: Io, sets: [string, string][], flags: M
     const f = p.files[0];
     if (!f || f.chip != null || f.vsf || !f.bytes.length) continue;
     const start = p.entryPoint != null && p.entryPoint >= f.load && p.entryPoint < f.load + f.bytes.length ? p.entryPoint : null;
-    const run = unpackPrg(makePrg(f.load, f.bytes), roms, null, start, null, null, start != null ? p.entryPort ?? null : null);
+    const port = start != null ? p.entryPort ?? null : null, io0 = start != null ? p.entryIo ?? null : null;
+    const run = unpackPrg(makePrg(f.load, f.bytes), roms, null, start, null, null, port, [], null, io0);
+    // (the analysis by the bytes alone: a project's own seed is left out)
+    p = { ...p, ran: null };
     const A = analyze(p);
+    let seed: SeedMeasure | null = null;
+    if (part != null) {
+      const short = part >= 1 ? run : unpackPrg(makePrg(f.load, f.bytes), roms, null, start, null, null, port, [], null, io0, Math.max(1, Math.round(run.cycles * part)));
+      const sp = seedFromFileUse(short.fileUse, f), S = analyze({ ...p, ran: addRunSeed(null, sp, { by: 'sindri', at: '', what: name }) });
+      const unseen = unseenUse(run.fileUse, short.fileUse), sc = new Map<ProblemCode, number>();
+      for (const l of S.log) if (isProblem(l) && l.code) sc.set(l.code, (sc.get(l.code) ?? 0) + 1);
+      seed = { starts: sp.starts.length, read: stretchBytes(sp.read), seconds: +(short.cycles / 985248).toFixed(1), seeded: checkRun(S, run.fileUse), unseenStatic: checkRun(A, unseen, 0, run.fileUse), unseenSeeded: checkRun(S, unseen, 0, run.fileUse), problems: [...sc.values()].reduce((x, n) => x + n, 0) };
+      seeded.push(seed);
+    }
     const c = checkRun(A, run.fileUse), codes = new Map<ProblemCode, number>();
     for (const l of A.log) if (isProblem(l) && l.code) { codes.set(l.code, (codes.get(l.code) ?? 0) + 1); total.set(l.code, (total.get(l.code) ?? 0) + 1); }
     checks.push(c);
     const decisions = checkDecisions(A, run.fileUse), deep = A.deep && decisions ? { gone: A.deep.gone, added: A.deep.added, decisions } : null;
     if (deep) deeps.push(deep);
     const seconds = +(run.cycles / 985248).toFixed(1);
-    if (json) { rows.push({ file: name, stop: run.stop.reason, seconds, ...c, problems: Object.fromEntries(codes), ...(deep ? { deep } : {}) }); continue; }
+    if (json) { rows.push({ file: name, stop: run.stop.reason, seconds, ...c, problems: Object.fromEntries(codes), ...(deep ? { deep } : {}), ...(seed ? { seed: seedRow(seed) } : {}) }); continue; }
     io.out(`${name} (the run: ${run.stop.reason} after ${seconds} s)`);
     for (const l of measureLines(c, codes, deep)) io.out(l);
+    if (seed) for (const l of seedLines(seed)) io.out(l);
     for (const [k, label] of [['missed', 'ran, as data'], ['outOfStep', 'ran, out of step'], ['readAsCode', 'read, as code']] as const) {
       if (c.where[k].length) io.out(`    ${label}: ${c.where[k].map(a => `$${h4(a)}`).join(' ')}`);
     }
@@ -346,11 +366,35 @@ function measureCmd(inputs: string[], io: Io, sets: [string, string][], flags: M
     for (const d of deeps) for (const [k, n] of Object.entries(d.gone) as [GoneWhy, number][]) gone[k] = (gone[k] ?? 0) + n;
     deepSum = { gone, added: deeps.reduce((s, d) => s + d.added, 0), decisions: addDecisionChecks(deeps.map(d => d.decisions)) };
   }
-  if (json) { io.out(JSON.stringify({ files: rows, total: { ...sum, where: undefined, problems: Object.fromEntries(total), ...(deepSum ? { deep: deepSum } : {}) }, codes: PROBLEM_CODES }, null, 2)); return 0; }
+  const seedSum = seeded.length ? addSeedMeasures(seeded) : null;
+  if (json) { io.out(JSON.stringify({ files: rows, total: { ...sum, where: undefined, problems: Object.fromEntries(total), ...(deepSum ? { deep: deepSum } : {}), ...(seedSum ? { seed: seedRow(seedSum) } : {}) }, codes: PROBLEM_CODES }, null, 2)); return 0; }
   io.out('');
   io.out(`${checks.length} program${checks.length === 1 ? '' : 's'}`);
   for (const l of measureLines(sum, total, deepSum)) io.out(l);
+  if (seedSum) for (const l of seedLines(seedSum)) io.out(l);
   return 0;
+}
+
+/** --seed (8.11j): the seed (from a run of a part of the run's time), the seeded analysis against the whole run, and
+ *  the analyses without and with the seed against what the seed's run did not see. */
+interface SeedMeasure { starts: number; read: number; seconds: number; seeded: RunCheck; unseenStatic: RunCheck; unseenSeeded: RunCheck; problems: number }
+
+function addSeedMeasures(xs: SeedMeasure[]): SeedMeasure {
+  return {
+    starts: xs.reduce((n, x) => n + x.starts, 0), read: xs.reduce((n, x) => n + x.read, 0), seconds: +xs.reduce((n, x) => n + x.seconds, 0).toFixed(1),
+    seeded: addRunChecks(xs.map(x => x.seeded)), unseenStatic: addRunChecks(xs.map(x => x.unseenStatic)), unseenSeeded: addRunChecks(xs.map(x => x.unseenSeeded)), problems: xs.reduce((n, x) => n + x.problems, 0),
+  };
+}
+const seedRow = (s: SeedMeasure) => ({ ...s, seeded: { ...s.seeded, where: undefined }, unseenStatic: { ...s.unseenStatic, where: undefined }, unseenSeeded: { ...s.unseenSeeded, where: undefined } });
+
+function seedLines(s: SeedMeasure): string[] {
+  const c = s.seeded, u0 = s.unseenStatic, u1 = s.unseenSeeded;
+  return [
+    `  seed: ${s.starts} instruction starts and ${s.read} bytes only read, from a run of ${s.seconds} s`,
+    `  seeded: ${pct(c.found, c.ran)} found, ${c.outOfStep} out of step, ${c.missed} as data; ${c.readAsCode} bytes only read as code; ${s.problems} problems`,
+    `  not in the seed: ran ${u0.ran} instruction starts: ${pct(u0.found, u0.ran)} found without the seed, ${pct(u1.found, u1.ran)} with it (${u0.missed} and ${u1.missed} as data)`,
+    `  not in the seed: read ${u0.read} bytes as data only: ${u0.readAsCode} as code without the seed, ${u1.readAsCode} with it`,
+  ];
 }
 
 /** --bank <n>: a whole number, else an error */

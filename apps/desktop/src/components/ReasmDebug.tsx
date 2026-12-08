@@ -1364,9 +1364,11 @@ export function ReasmLiveCode({ g, names, cursor, onMemory }: { g: ReasmDebugger
  * (the Relocate dialog, with where it is loaded and where it ran); code the program made is in no file, and is shown
  * in Memory while the run is on. `on`: the debugger is still on (the findings are as of its last stop).
  */
-export function ReasmRunPanel({ findings, on, nameOf, fmt, onNavigate, onMarkCode, onRelocate, onMemory }: {
+export function ReasmRunPanel({ findings, on, nameOf, fmt, onNavigate, onMarkCode, onRelocate, onMemory, onUseRun }: {
   findings: readonly RunFinding[]; on: boolean; nameOf: (a: Addr) => string; fmt: (a: Addr) => string; onNavigate: (a: Addr) => void;
   onMarkCode: (f: RunFinding & { kind: 'code' }) => void; onRelocate: (f: RunFinding & { kind: 'copied' }) => void; onMemory: (a: Addr) => void;
+  /** take every instruction the run ran in the program's bytes into the analysis (spec 8.11j); missing: it cannot be */
+  onUseRun?: (() => void) | null;
 }) {
   const span = (a: Addr, e: Addr) => `${fmt(a)}${e - a > 1 ? `–$${h4(e - 1)}` : ''}`;
   const link = (a: Addr, text: string) => <button className="addr-link" title={nameOf(a)} onClick={e => { e.stopPropagation(); onNavigate(a); }}>{text}</button>;
@@ -1375,7 +1377,8 @@ export function ReasmRunPanel({ findings, on, nameOf, fmt, onNavigate, onMarkCod
   return (
     <div className="xref relocs reasm-run">
       <div className="xref-head">{n} finding{n === 1 ? '' : 's'} from the debugger's run
-        <span className="muted"> · what ran that the listing does not have as code{on ? ', as of the run\'s last stop' : ''}. A run shows only the code it got to: what did not run is not said to be data</span></div>
+        <span className="muted"> · what ran that the listing does not have as code{on ? ', as of the run\'s last stop' : ''}. A run shows only the code it got to: what did not run is not said to be data</span>
+        {onUseRun && <button className="btn small reasm-run-use" onClick={onUseRun} title="Every instruction the run ran in the program's bytes as they are loaded goes into the analysis: it traces that code first, as the run ran it, ahead of its guesses, and the project keeps it (the Inspector says which code ran; Remove what runs showed takes it out again)">Use what ran in the analysis</button>}</div>
       {n > 0 ? (
         <table className="tbl" aria-label="Findings of the debugger's run"><thead><tr><th>Ran at</th><th>Bytes</th><th>What it is</th><th /></tr></thead><tbody>
           {findings.map(f => (
@@ -1494,13 +1497,14 @@ export type ReasmDebugTab = 'run' | 'trace' | 'raster' | 'profile';
  * instruction (the Assembler's too). They are as of the run's last stop, a few times a second while it goes on, and
  * stay until the next Debug.
  */
-export function ReasmDebugTabs({ tab, onTab, seen, findings, profile, on, names, namesIn, fmt, nameOf, inProgram, onNavigate, onMarkCode, onRelocate, onMemory, onResetProfile }: {
+export function ReasmDebugTabs({ tab, onTab, seen, findings, profile, on, names, namesIn, fmt, nameOf, inProgram, onNavigate, onMarkCode, onRelocate, onMemory, onResetProfile, onUseRun }: {
   tab: ReasmDebugTab; onTab: (t: ReasmDebugTab) => void; seen: ReasmSeen; findings: readonly RunFinding[]; profile: ProfileSummary | null; on: boolean;
   /** `names`: the names by the listing's address (a bank's by its bank address); `namesIn`: those for a space's code,
    *  by the CPU's address; `fmt`: an address of the listing as a row shows it */
   names: ReadonlyMap<Addr, string>; namesIn: (space: number) => ReadonlyMap<Addr, string>; fmt: (a: Addr) => string;
   nameOf: (a: Addr) => string; inProgram: (a: Addr) => boolean; onNavigate: (a: Addr) => void;
   onMarkCode: (f: RunFinding & { kind: 'code' }) => void; onRelocate: (f: RunFinding & { kind: 'copied' }) => void; onMemory: (a: Addr) => void; onResetProfile: (() => void) | null;
+  onUseRun?: (() => void) | null;
 }) {
   const tabs: [ReasmDebugTab, string, number | null][] = [['run', 'Debug run', findings.length], ['trace', 'Trace', seen.trace?.length ?? 0], ['raster', 'Raster time', seen.raster ? seen.raster.routines.length : null], ['profile', 'Profile', null]];
   const shown = tabs.some(([k]) => k === tab) ? tab : 'run';
@@ -1512,7 +1516,7 @@ export function ReasmDebugTabs({ tab, onTab, seen, findings, profile, on, names,
       <div className="tabs small reasm-dbg-tablist" role="tablist" aria-label="The debugger's run">
         {tabs.map(([k, label, n]) => <button key={k} role="tab" aria-selected={shown === k} className={cx('tab', shown === k && 'on')} onClick={() => onTab(k)}>{label}{n != null && <span className="count">{n}</span>}</button>)}
       </div>
-      {shown === 'run' && <ReasmRunPanel findings={findings} on={on} nameOf={nameOf} fmt={fmt} onNavigate={onNavigate} onMarkCode={onMarkCode} onRelocate={onRelocate} onMemory={onMemory} />}
+      {shown === 'run' && <ReasmRunPanel findings={findings} on={on} nameOf={nameOf} fmt={fmt} onNavigate={onNavigate} onMarkCode={onMarkCode} onRelocate={onRelocate} onMemory={onMemory} onUseRun={onUseRun} />}
       {shown === 'trace' && (seen.trace ? <ReasmTracePanel trace={seen.trace} n={seen.n} on={on} names={names} namesIn={namesIn} fmt={fmt} inProgram={inProgram} onNavigate={onNavigate} /> : <div className="empty small">This run kept no trace.</div>)}
       {shown === 'raster' && (seen.raster
         ? <RasterPane view={{ summary: seen.raster, live: seen.running, name: a => names.get(a) ?? null, lineOf: a => (inProgram(a) ? { file: nameOf(a), line: profileLineOf(a) } : null), showText }} onGo={goLine} />

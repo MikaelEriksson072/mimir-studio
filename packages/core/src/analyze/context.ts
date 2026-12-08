@@ -11,7 +11,8 @@ import type { CartStart } from './cartridge';
 import type { CaseSwitch, Printer, StringEv } from './strings';
 
 /** Entry-point priority: a stronger kind replaces a weaker one at the same address. */
-export const PRI: Record<EntryKind, number> = { entry: 9, irq: 8, nmi: 8, brk: 7, user: 7, sub: 6, ptr: 5, guess: 4, jmp: 3, branch: 2 };
+// (`ran`, a start only a run leads to, gives way to every kind the code finds leads there)
+export const PRI: Record<EntryKind, number> = { entry: 9, irq: 8, nmi: 8, brk: 7, user: 7, sub: 6, ptr: 5, guess: 4, jmp: 3, branch: 2, ran: 1 };
 export const VECTORS: Record<number, 'irq' | 'brk' | 'nmi' | undefined> = { 0x0314: 'irq', 0x0316: 'brk', 0x0318: 'nmi', 0xfffe: 'irq', 0xfffa: 'nmi' };
 export const PET_CTRL = new Set([0x05, 0x0d, 0x0e, 0x11, 0x12, 0x13, 0x1c, 0x1d, 0x1e, 0x1f, 0x81, 0x8e, 0x90, 0x91, 0x92, 0x93, 0x95, 0x96, 0x97, 0x98, 0x99, 0x9a, 0x9b, 0x9c, 0x9d, 0x9e, 0x9f]);
 
@@ -125,6 +126,13 @@ export interface Ctx {
   /** the $01 configurations new code runs with on trial (an interrupt handler: those its vectors need); 0: the main
    *  code's */
   trialPort: number;
+  /** what the project's runs showed (Project.ran, 8.11j), per address RAN_START and RAN_READ; null without a seed */
+  ranAt: Uint8Array | null;
+  /** while the code the runs ran is traced first (`traceRan`): its starts not traced yet, the lowest last, and the
+   *  addresses its paths got to that did not run, traced after it */
+  ranGate: { roots: Addr[]; deferred: Addr[] } | null;
+  /** the code paths that stopped at bytes the runs only read */
+  ranStops: Addr[];
 }
 
 /**
@@ -174,6 +182,7 @@ export function createContext(project: ProjectInput, deep: Deep | null = null): 
     deep: S.deepAnalysis ? deep ?? { port: null, main: 0, written: null, noReturn: new Set(), text: new Set() } : null,
     pending: [], rejected: new Map(), cuts: new Map(), flagCut: new Map(), onTrial: false, trialPort: 0,
     blameCut: new Map(), decOf: new Map(), blame: new Map(), trialBehind: new Map(), newIns: null,
+    ranAt: null, ranGate: null, ranStops: [],
   } as unknown as Ctx;
   return bind(ctx);
 }
@@ -208,6 +217,6 @@ export function forkTrace(ctx: Ctx): Ctx {
     ...ctx, insLen: ctx.insLen.slice(), codeOwner: ctx.codeOwner.slice(), skip: new Set(ctx.skip), xrefs: new Map(),
     entryKind: new Map(ctx.entryKind), queue: [], ijumps: [], inlineCalls: new Set(ctx.inlineCalls),
     log: [], logged: new Set(ctx.logged), pending: [], cuts: new Map(), flagCut: new Map(ctx.flagCut), onTrial: true,
-    blameCut: new Map(ctx.blameCut), decOf: new Map(), blame: new Map(), newIns: [],
+    blameCut: new Map(ctx.blameCut), decOf: new Map(), blame: new Map(), newIns: [], ranGate: null, ranStops: [],
   });
 }

@@ -63,12 +63,13 @@ export function notPacked(run: Pick<UnpackRun, 'unpacked' | 'layers' | 'stop' | 
  * snapshot is not one Sindri reads): a game stopped in its intro or trainer menu still holds the game packed.
  * `diskBoot`: the file is one a loader on `disk` loads, and when it does not run alone Sindri runs the disk's boot file.
  * `io`: with `entry`, the I/O the program starts in (Saved.io of the run that saved it), set before the jump as Build &
- * Run's start routine sets it.
+ * Run's start routine sets it. `maxCycles`: stop the run after that much C64 time from the program's start (the
+ * measure's shorter run, 8.11j), else Sindri's own limit.
  */
-export function unpackPrg(prg: Uint8Array, roms: Roms | null = null, disk: Uint8Array | null = null, entry: number | null = null, tape: UnpackTape | null = null, vsf: Uint8Array | null = null, port: number | null = null, disks: readonly Uint8Array[] = [], diskBoot: UnpackDiskBoot | null = null, io: StartIo | null = null): UnpackRun {
+export function unpackPrg(prg: Uint8Array, roms: Roms | null = null, disk: Uint8Array | null = null, entry: number | null = null, tape: UnpackTape | null = null, vsf: Uint8Array | null = null, port: number | null = null, disks: readonly Uint8Array[] = [], diskBoot: UnpackDiskBoot | null = null, io: StartIo | null = null, maxCycles: number | null = null): UnpackRun {
   const resume = vsf ? vsfMachine(vsf) : null;
   const { save: _save, ...run } = unpack(prg, {
-    roms, disk, ...(disk && disks.length ? { disks: [...disks] } : {}), ...(resume ? { resume } : entry != null ? { entry, ...(port != null ? { port } : {}), ...(io ? { io } : {}) } : {}),
+    roms, disk, ...(maxCycles != null ? { maxCycles } : {}), ...(disk && disks.length ? { disks: [...disks] } : {}), ...(resume ? { resume } : entry != null ? { entry, ...(port != null ? { port } : {}), ...(io ? { io } : {}) } : {}),
     ...(tape ? { tape: tape.tap, ...(tape.at != null ? { tapeAt: tape.at } : {}) } : {}),
   });
   if (resume) return { ...run, snapshot: resume.cpu.pc };

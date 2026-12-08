@@ -195,6 +195,7 @@ export { detectPacking, packerSignature, type PackingInfo } from './packing';
 export { conclusive, depackers, depackerText, ioSummary, notPacked, packedData, packerNames, unpackedName, unpackLog, unpackPrg, unpackSummary, type LayerReport, type Roms, type UnpackDiskBoot, type UnpackRun, type UnpackTape } from './sindri';
 export { driveCode, driveSymbol, runAddress, type DriveCode, type DriveCheck, type DriveSegment } from './drivecode';
 export { addDecisionChecks, addRunChecks, checkDecisions, checkRun, type DecisionCheck, type RunCheck } from './runcheck';
+export { addRunSeed, dropRunSeed, ownRun, packRunSeed, runSeedText, seedFromCover, seedFromFileUse, stretchBytes, unpackRunSeed, unseenUse, type RunSeedPart } from './runseed';
 export { brokkrArgs, brokkrCommands, brokkrCommandText, brokkrPlan, crunchHere, NO_ROOM, packDecruncher, packNeeds, packWithBrokkr, type BrokkrCrunch, type BrokkrPack, type BrokkrPlan, type PackedFile, type PackTried } from './brokkr';
 export {
   checkDecrunched, DEFAULT_PACK, editRanges, extraProblem, keepText, MEMORY_PLACES, mergeRanges, nothingPacked, placeSpan, ZP_PLACES, type PackPlace, packArgs, packEffective, packFileName, packImage, packInputs, packOptions, packOutName, packParts, packProblem, parseKeep,

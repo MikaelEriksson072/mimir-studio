@@ -9,7 +9,8 @@ import { createContext, type Ctx, type Deep } from './context';
 import { applyOverrides, fileOwners, findBasicStubs, loadMemory } from './memory';
 import { findCartStart } from './cartridge';
 import { findStackStart, findVectorStart } from './vectors';
-import { behind, releaseFlags, seedEntries, settle, sweepForcedCode, trace } from './trace';
+import { behind, releaseFlags, seedEntries, settle, sweepForcedCode, trace, traceRan } from './trace';
+import { ranResult, seedRun } from './ran';
 import { evidence } from './evidence';
 import { resolveTables, warnUnresolvedJumps } from './pointers';
 import { detectMusic } from './music';
@@ -68,11 +69,13 @@ function analyzeOnce(project: ProjectInput, deepIn: Deep | null, text: ReadonlyS
 
   loadMemory(ctx); // 5.1
   applyOverrides(ctx); // 5.2
+  const ran = seedRun(ctx); // 8.11j: what the project's runs showed
   findBasicStubs(ctx); // 5.3
   ctx.cartStart = findCartStart(ctx); // 5.3b
   ctx.vectorStart = findVectorStart(ctx) ?? findStackStart(ctx); // 5.3c
   seedEntries(ctx); // 5.4
   ctx.spindle = findSpindle(ctx); // 5.4c: Spindle's effect drivers, entry points too
+  traceRan(ctx); // 8.11j: the code the runs ran, first
 
   // 5.4-5.6: trace, gather evidence and resolve tables until no new entry points appear. A deep analysis traces its
   // guesses on trial (settle) and follows both sides of a branch reached some other way after all (releaseFlags)
@@ -136,6 +139,7 @@ function analyzeOnce(project: ProjectInput, deepIn: Deep | null, text: ReadonlyS
   const booze = findBoozeScript(ctx, loaders); // 5.15b
   const krill = findKrillScript(ctx, loaders); // 5.15c
   const raster = rasterIrqs(ctx); // 5.16
+  const ranInfo = ranResult(ctx, ran); // 8.11j
   const stats = statistics(ctx, cls.tm, cls.blocks, labels, t0); // 5.14
 
   const { S, files, mem, insLen, codeOwner, skip, xrefs, entryKind, entry, basics, lohiTabs, ijumps, inlineCalls, log, relocs } = ctx;
@@ -144,6 +148,6 @@ function analyzeOnce(project: ProjectInput, deepIn: Deep | null, text: ReadonlyS
   return [{
     S, files, mem, owner, insLen, codeOwner, skip, xrefs, entryKind, entry, basics, music: cls.music, vic, gfx: cls.gfxBlocks,
     tm: cls.tm, blocks: cls.blocks, labels, zp, hints, smc, offsetOf: cls.offsetOf, lohiTabs, ijumps, inlineCalls, log, stats, textPtrs, mcfg, loaders, raster,
-    delays: [...ctx.delays.values()].sort((x, y) => x.branch - y.branch), spindle: ctx.spindle, booze, krill, deep: null, relocs, copies,
+    delays: [...ctx.delays.values()].sort((x, y) => x.branch - y.branch), spindle: ctx.spindle, booze, krill, deep: null, relocs, copies, ran: ranInfo,
   }, ctx];
 }

@@ -627,6 +627,10 @@ main.main { container: editor / inline-size; }
 .row.in-voff.cur .gut { box-shadow: 0 0 0 1px var(--accent-hi), 3px 0 0 var(--accent); }
 .reloc-notice > div { display: flex; flex-direction: column; gap: 6px; }
 .reloc-notice p { margin: 0; }
+/* 8.11j what runs of the program showed: the Inspector's notice, and the tag on code only a run found */
+.ran-notice > div { display: flex; flex-direction: column; gap: 6px; }
+.ran-notice p { margin: 0; }
+.zp-tag.ran-tag { color: var(--ok); }
 .zp-tag.delay-tag { color: var(--accent-hi); }
 /* bytes a patch wrote over (spec 10.2): tinted, the bytes and the gutter's edge in the warning colour */
 .row.patched { background: color-mix(in srgb, var(--warn) 8%, transparent); }
