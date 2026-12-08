@@ -2,7 +2,7 @@
  * on a small game run in Mimir's 6510. */
 import { describe, expect, it } from 'vitest';
 import { analyze, asmMachineMemory, createProject, deserializeProject, reasmDebugProgram, reasmMachine, serializeProject, type Cheat, type ScriptMachine } from '../src';
-import { CHEAT_OP, CheatSearch, CheatWrites, cheatBasic, cheatCode, cheatFreezes, cheatKeep, cheatName, cheatOffers, cheatRegDead, cheatRevert, cheatRuns, cheatsApply, cheatScan, cheatStartValue, cheatState, cheatsText, cheatWriters } from '../src';
+import { CHEAT_OP, CheatSearch, CheatWrites, cheatBasic, cheatCode, cheatFreezes, cheatHitBytes, cheatHitHi, cheatHitLo, cheatHitNumber, cheatHitPokes, cheatHitValue, cheatKeep, cheatKeep16, cheatName, cheatOffers, cheatRegDead, cheatRevert, cheatRuns, cheatsApply, cheatScan, cheatStartValue, cheatState, cheatsText, cheatWriters } from '../src';
 import { fromSource } from './helpers/programs';
 
 const STUB = '.pc = $0801\n.byte $0b, $08, $0a, $00, $9e, $32, $30, $36, $31, $00, $00, $00\n';
@@ -143,6 +143,179 @@ describe('the search of the memory', () => {
     expect(t.search(mem, { how: 'above', value: 0x30 })).toBe(1);
     expect(t.search(mem, { how: 'is', value: 0x39 })).toBe(1);
     expect(t.search(mem, { how: 'not', value: 0x39 })).toBe(0);
+  });
+
+  /** Values of two bytes: money (1000, the low byte first) that 100 is taken from with SBC #100 and SBC #0, a score in
+   *  BCD with the high byte first that 125 is added to, and a time (300) counted down with DEC of both bytes. A buy
+   *  every sixteenth tick; out of money it stops. */
+  const MONEY = 0x0a10, SCORE = 0x0a20, TIME = 0x0a30;
+  const WIDE = fromSource('wide.prg', `${STUB}.label money = $0a10
+.label score = $0a20
+.label time = $0a30
+.pc = $080d
+start:  lda #$e8
+        sta money
+        lda #$03
+        sta money+1
+        lda #$00
+        sta score
+        sta score+1
+        lda #$2c
+        sta time
+        lda #$01
+        sta time+1
+main:   lda time
+        bne tick
+        dec time+1
+tick:   dec time
+        lda time
+        and #$0f
+        bne main
+        sec
+        lda money
+        sbc #$64
+        sta money
+        lda money+1
+        sbc #$00
+        sta money+1
+        sed
+        clc
+        lda score+1
+        adc #$25
+        sta score+1
+        lda score
+        adc #$01
+        sta score
+        cld
+        lda money
+        ora money+1
+        bne main
+over:   jmp over
+`);
+  const wide = (): ScriptMachine => {
+    const p = reasmDebugProgram(analyze(createProject({ name: 'wide', files: [WIDE] })), {});
+    if ('problem' in p) throw new Error(p.problem);
+    return reasmMachine(p);
+  };
+  const at = (bytes: number[]): number => {
+    const b = WIDE.bytes;
+    for (let i = 0; i + bytes.length <= b.length; i++) if (bytes.every((v, j) => b[i + j] === v)) return WIDE.load + i;
+    throw new Error('not in the program');
+  };
+  const word = (m: ScriptMachine, a: number) => m.peek(a) | (m.peek(a + 1) << 8);
+  /** on until the two bytes at `a` are `v`, the low byte first */
+  const untilWord = (m: ScriptMachine, a: number, v: number) => { for (let i = 0; i < 2_000_000 && !m.end && word(m, a) !== v; i++) m.step(); expect(word(m, a)).toBe(v); };
+
+  it('follows a number of two bytes: the low byte first, and BCD with the high byte first', () => {
+    const m = wide(), s = new CheatSearch(0, 0x10000, 2);
+    expect(s.size).toBe(2);
+    expect(s.count).toBe(0xffff);
+    expect(s.problem({ how: 'shown', value: 70000 })).toMatch(/0 to 65535/);
+    expect(s.problem({ how: 'shown', value: 1000 })).toBeNull();
+    expect(new CheatSearch().problem({ how: 'shown', value: 1000 })).toMatch(/0 to 255/);
+    untilWord(m, TIME, 300);
+    expect(typeof s.search(asmMachineMemory(m), { how: 'shown', value: 1000 })).toBe('number');
+    expect(s.has(MONEY)).toBe(true);
+    untilWord(m, MONEY, 900);
+    s.search(asmMachineMemory(m), { how: 'shown', value: 900 });
+    untilWord(m, MONEY, 800);
+    expect(s.search(asmMachineMemory(m), { how: 'shown', value: 800 })).toBe(1);
+    const [hit] = s.list();
+    expect(hit).toEqual({ addr: MONEY, size: 2, was: 800, first: 1000, rel: 'low byte first' });
+    expect(cheatHitBytes(hit)).toEqual([MONEY, MONEY + 1]);
+    expect([cheatHitLo(hit), cheatHitHi(hit)]).toEqual([MONEY, MONEY + 1]);
+    expect(cheatHitValue(hit, a => m.peek(a))).toBe(800);
+    expect(cheatHitPokes(hit, 9999)).toEqual([{ at: MONEY, value: 0x0f }, { at: MONEY + 1, value: 0x27 }]);
+    expect(cheatHitBytes({ addr: LIVES })).toEqual([LIVES]);
+    expect(cheatHitPokes({ addr: LIVES }, 3)).toEqual([{ at: LIVES, value: 3 }]);
+    // taken down by 100, in binary (a pair that is not BCD is not followed as BCD)
+    untilWord(m, MONEY, 700);
+    expect(s.search(asmMachineMemory(m), { how: 'downBy', value: 100 })).toBe(1);
+    expect(s.undo()).toBe(true);
+    expect(s.search(asmMachineMemory(m), { how: 'upBy', value: 100 })).toBe(0);
+
+    // the score: 0375 after three buys, as the bytes $03 $75
+    const n = wide(), t = new CheatSearch(0, 0x10000, 2), peek = (a: number) => n.peek(a);
+    untilWord(n, MONEY, 800);
+    for (let i = 0; i < 100_000 && n.peek(SCORE) !== 0x02; i++) n.step();
+    t.search(asmMachineMemory(n), { how: 'shown', value: 250 });
+    expect(t.has(SCORE)).toBe(true);
+    for (let i = 0; i < 100_000 && n.peek(SCORE) !== 0x03; i++) n.step();
+    expect(t.search(asmMachineMemory(n), { how: 'shown', value: 375 })).toBe(1);
+    const [score] = t.list();
+    expect(score).toEqual({ addr: SCORE, size: 2, hiFirst: true, bcd: true, was: 0x0375, first: 0x0250, rel: 'high byte first, in BCD' });
+    expect(cheatHitNumber(score, score.was)).toBe(375);
+    expect(cheatHitNumber(score, 0x03a5)).toBe(-1);
+    expect([cheatHitLo(score), cheatHitHi(score)]).toEqual([SCORE + 1, SCORE]);
+    expect(cheatHitValue(score, peek)).toBe(0x0375);
+    expect(cheatHitPokes(score, 0x9999)).toEqual([{ at: SCORE, value: 0x99 }, { at: SCORE + 1, value: 0x99 }]);
+    expect(cheatHitPokes(score, 0x0125)).toEqual([{ at: SCORE, value: 0x01 }, { at: SCORE + 1, value: 0x25 }]);
+    // 125 more, counted in BCD: $0375 to $0500
+    for (let i = 0; i < 100_000 && n.peek(SCORE) !== 0x05; i++) n.step();
+    expect(t.search(asmMachineMemory(n), { how: 'upBy', value: 125 })).toBe(1);
+    expect(t.list()[0].was).toBe(0x0500);
+    // a number below 10 is the same in binary and in BCD, and one with both bytes alike in either order
+    const u = new CheatSearch(0x1000, 0x1010, 2), mem = new Uint8Array(0x10000);
+    expect(u.count).toBe(0x0f);
+    mem[0x1002] = 7; mem[0x1009] = 7; mem[0x100c] = 1; mem[0x100d] = 1;
+    expect(u.search(mem, { how: 'shown', value: 7 })).toBe(4);
+    expect(u.list().map(h => [h.addr, h.rel, h.hiFirst ?? false, h.bcd ?? false])).toEqual([[0x1001, 'high byte first', true, false], [0x1002, 'low byte first', false, false], [0x1008, 'high byte first', true, false], [0x1009, 'low byte first', false, false]]);
+    const v = new CheatSearch(0x1000, 0x1010, 2);
+    expect(v.search(mem, { how: 'is', value: 0x0101 })).toBe(1);
+    expect(v.list()).toEqual([{ addr: 0x100c, size: 2, was: 0x0101, first: 0x0101, rel: 'low or high byte first' }]);
+    // the last byte of the range is no pair's first
+    const e = new CheatSearch(0xfff0, 0x10000, 2), top = new Uint8Array(0x10000);
+    top[0xffff] = 5;
+    expect(e.search(top, { how: 'above', value: 0 })).toBe(1);
+    expect(e.list()[0].addr).toBe(0xfffe);
+  });
+
+  it('follows two bytes past the borrow, where the low byte goes up as the value goes down', () => {
+    const m = wide(), s = new CheatSearch(0, 0x10000, 2), one = new CheatSearch();
+    untilWord(m, TIME, 0x0105);
+    expect(s.search(asmMachineMemory(m), { how: 'any' })).toBe(0xffff);
+    one.search(asmMachineMemory(m), { how: 'any' });
+    untilWord(m, TIME, 0x00fe);
+    s.search(asmMachineMemory(m), { how: 'down' });
+    one.search(asmMachineMemory(m), { how: 'down' });
+    // (a search for bytes loses it here: its low byte went from $05 to $fe)
+    expect(one.has(TIME)).toBe(false);
+    expect(s.has(TIME)).toBe(true);
+    const near = () => s.list(0x10000).filter(h => h.addr >= 0x0a2f && h.addr <= 0x0a31).map(h => [h.addr, h.rel, h.was]);
+    // the pair after it is its high byte and a 0: lower in both orders. The one before it went up
+    expect(near()).toEqual([[TIME, 'low byte first', 0x00fe], [TIME + 1, 'low or high byte first', 0]]);
+    untilWord(m, TIME, 0x00f0);
+    s.search(asmMachineMemory(m), { how: 'downBy', value: 14 });
+    expect(near()).toEqual([[TIME, 'low byte first', 0x00f0]]);
+    s.search(asmMachineMemory(m), { how: 'same' });
+    s.search(asmMachineMemory(m), { how: 'below', value: 0x0100 });
+    expect(s.has(TIME)).toBe(true);
+    s.drop(TIME);
+    expect(s.has(TIME)).toBe(false);
+  });
+
+  it('holds a value of two bytes by what counts it down, and leaves what sets its high byte', () => {
+    const m = wide(), peek = (a: number) => m.peek(a), poke = (a: number, v: number) => m.poke(a, v);
+    untilWord(m, MONEY, 900);
+    const cover = m.cover!, seeds: number[] = [];
+    for (let a = 0; a < 0x10000; a++) if (cover[a]) seeds.push(a);
+    const code = cheatCode(peek, seeds);
+    // money: the SBC #100 of the low byte becomes #0, and the borrow's SBC #0 and the stores are left
+    const SBC_LO = at([0xe9, 0x64]), DEC_HI = at([0xce, 0x31, 0x0a]), DEC_LO = at([0xce, 0x30, 0x0a]);
+    const money = cheatKeep16(peek, code, MONEY, MONEY + 1)!;
+    expect(money.pokes).toEqual([{ at: SBC_LO + 1, value: 0, was: 0x64 }]);
+    expect(money.how).toBe(`$${SBC_LO.toString(16).padStart(4, '0')}: sbc #$00`);
+    // (as a byte of its own, the high one has the store after the borrow taken away: nothing a pair needs)
+    expect(cheatKeep(peek, code, MONEY + 1)!.pokes.map(p => p.value)).toEqual([0xea, 0xea, 0xea]);
+    // the time: the DEC of each byte
+    const time = cheatKeep16(peek, code, TIME, TIME + 1)!;
+    expect(time.pokes.map(p => [p.at, p.value])).toEqual([DEC_HI, DEC_HI + 1, DEC_HI + 2, DEC_LO, DEC_LO + 1, DEC_LO + 2].map(a => [a, 0xea]));
+    expect(cheatsApply([{ id: 'c1', name: 'Unlimited money', pokes: money.pokes }], peek, poke)).toBe(1);
+    // (without it the money is gone when the time is $0090, and the program stops)
+    untilWord(m, TIME, 0x0020);
+    expect(word(m, MONEY)).toBe(900);
+    // nothing known of either byte: no cheat
+    expect(cheatKeep16(peek, code, 0x0b00, 0x0b01)).toBeNull();
   });
 });
 

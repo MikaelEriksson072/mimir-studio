@@ -3276,6 +3276,8 @@ select.sg-input { padding: 0 4px; }
 .cheat-form input.mono { width: 9.5em; font-family: var(--font-code); }
 .cheat-form .btn.on { border-color: var(--warn); color: var(--warn); }
 .cheat-now { padding: 0 4px; }
+.cheat-form select:disabled { opacity: .6; }
+.cheat-pair { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 6px; }
 .cheat-note { margin: 4px 0; color: var(--fg-3); line-height: 1.45; max-width: 70ch; }
 .cheat-bad { margin: 2px 0 6px; color: var(--err); }
 .cheat-left { margin: 2px 0 6px; }
@@ -3295,14 +3297,14 @@ select.sg-input { padding: 0 4px; }
 .cheat-coll { margin-bottom: 6px; display: grid; gap: 3px; }
 .cheat-item { display: flex; align-items: flex-start; gap: 8px; padding: 6px 0; border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
 .cheat-item > .switch { margin-top: 3px; }
-.cheat-item.off .cheat-name, .cheat-item.off .cheat-pokes { opacity: 0.6; }
+.cheat-item.cheat-off .cheat-name, .cheat-item.cheat-off .cheat-pokes { opacity: 0.6; }
 .cheat-item-main { flex: 1; min-width: 0; }
 .cheat-name { border: 0; background: none; color: var(--fg); font: inherit; font-size: 12.5px; font-weight: 500; padding: 0; cursor: text; text-align: left; }
 .cheat-name:hover { text-decoration: underline dotted; }
 .cheat-name-in { height: 22px; font-size: 12.5px; width: min(100%, 28em); background: var(--input, var(--panel)); color: var(--fg); border: 1px solid var(--accent); border-radius: 3px; padding: 0 4px; }
 .cheat-state { margin-left: 8px; font-size: 11px; padding: 0 5px; border-radius: 3px; border: 1px solid var(--line-2); color: var(--fg-3); white-space: nowrap; }
-.cheat-state.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 50%, transparent); }
-.cheat-state.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 50%, transparent); }
+.cheat-state.cheat-ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 50%, transparent); }
+.cheat-state.cheat-warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 50%, transparent); }
 .cheat-pokes { font-size: 11.5px; color: var(--fg-2); display: flex; flex-wrap: wrap; gap: 0 12px; margin-top: 2px; }
 .cheat-poke { white-space: nowrap; }
 .cheat-item-btns { display: flex; gap: 4px; flex: none; }

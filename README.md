@@ -51,7 +51,8 @@ or [64tass](https://sourceforge.net/projects/tass64/) project that assembles bac
 - **A Cheats tab** to find cheats in a game as a freezer's trainer finder does: play it in the whole C64 and search
   its memory each time the number on the screen changes (three lives, two, one) until the byte is left, see the
   instructions that write it, and write a recipe over the one that takes a life (`DEC` → `LDA`/`BIT`/`NOP`,
-  `SBC #1` → `#0`), or freeze the byte. The code is scanned on its own too, for counts that look like lives and for
+  `SBC #1` → `#0`), or freeze the byte. A number that goes above 255 (a score, money, a clock) is searched for as
+  16 bits: pairs of bytes, the low byte first or the high one, in binary or BCD. The code is scanned on its own too, for counts that look like lives and for
   reads of the VIC's collision registers. Cheats are kept in the project, copied as POKEs, or written into the files
   as a patch.
 - **The toolchain built in:** Build & Run in VICE (`F5`) or a debugger (`Shift+F5`), packing with

@@ -4,7 +4,8 @@
  *  - The search of the memory (CheatSearch), a freezer's trainer finder: the memory is read again and again while the
  *    game is played, and each time only the bytes that did what the player saw are kept (the number shown is 3; it
  *    went down; it stayed). A number on the screen is not always kept as it is shown: one less, one more, as its digit
- *    or in BCD are followed too, each byte by the way it fitted first.
+ *    or in BCD are followed too, each byte by the way it fitted first. A number of two bytes (a score, money, a
+ *    clock) is searched for as pairs of bytes: the low byte first or the high one, binary or four digits of BCD.
  *  - The writes of a run (CheatWrites): which instructions write the bytes that are left, noted as they run.
  *  - The code read as code (cheatCode) from the instructions that ran, and what it does to a byte (cheatWriters): the
  *    DEC, the SBC #1 before a STA, the DEX before a STX, the LDA #3 that sets it.
@@ -30,15 +31,16 @@ export type CheatTestHow = 'any' | 'shown' | 'is' | 'not' | 'below' | 'above' | 
 export interface CheatTest { how: CheatTestHow; value?: number }
 
 /** the tests a search has: with a value typed (`value`), and against the search before (`after`: not a first one) */
-export const CHEAT_TESTS: readonly { how: CheatTestHow; label: string; value: boolean; after: boolean; title: string }[] = [
-  { how: 'shown', label: 'The number shown is', value: true, after: false, title: 'The number the game shows (lives, energy, ammunition): bytes that hold it as it is, one less, one more, as its digit ($30-$39) or in BCD. Each byte is then followed by the way it fitted first' },
+export const CHEAT_TESTS: readonly { how: CheatTestHow; label: string; value: boolean; after: boolean; title: string; title2?: string }[] = [
+  { how: 'shown', label: 'The number shown is', value: true, after: false, title: 'The number the game shows (lives, energy, ammunition): bytes that hold it as it is, one less, one more, as its digit ($30-$39) or in BCD. Each byte is then followed by the way it fitted first',
+    title2: 'The number the game shows (a score, money, a clock: 0-65535): two bytes beside each other that hold it, the low byte first or the high one, binary or as four digits of BCD (to 9999). Each pair is then followed by the way it fitted first' },
   { how: 'any', label: 'Any value (start)', value: false, after: false, title: 'Every byte is kept, as it is now: for what is not shown as a number (an energy bar, a timer), searched on with Decreased, Increased, Changed and The same' },
   { how: 'down', label: 'Decreased', value: false, after: true, title: 'Lower than at the search before' },
   { how: 'up', label: 'Increased', value: false, after: true, title: 'Higher than at the search before' },
   { how: 'changed', label: 'Changed', value: false, after: true, title: 'Another value than at the search before' },
   { how: 'same', label: 'The same', value: false, after: true, title: 'The value it had at the search before' },
-  { how: 'downBy', label: 'Decreased by', value: true, after: true, title: 'Lower than at the search before by this much (wrapping at 0)' },
-  { how: 'upBy', label: 'Increased by', value: true, after: true, title: 'Higher than at the search before by this much (wrapping at 255)' },
+  { how: 'downBy', label: 'Decreased by', value: true, after: true, title: 'Lower than at the search before by this much (wrapping at 0)', title2: 'Lower than at the search before by this much, counted in binary or in BCD (wrapping at 0)' },
+  { how: 'upBy', label: 'Increased by', value: true, after: true, title: 'Higher than at the search before by this much (wrapping at 255)', title2: 'Higher than at the search before by this much, counted in binary or in BCD (wrapping at 65535, or at 9999)' },
   { how: 'is', label: 'Is', value: true, after: false, title: 'Exactly this value now' },
   { how: 'not', label: 'Is not', value: true, after: false, title: 'Any value but this one now' },
   { how: 'below', label: 'Is below', value: true, after: false, title: 'Lower than this value now' },
@@ -66,10 +68,62 @@ export function cheatRelText(rel: number): string | null {
   return rel & REL_SAME ? 'as shown' : rel & REL_LESS ? 'one less than shown' : rel & REL_MORE ? 'one more than shown' : rel & REL_DIGIT ? 'as its digit' : 'in BCD';
 }
 
+/** how a pair of bytes holds a number of 16 bits: the low byte first (as the 6510 has its addresses) or the high
+ *  one, in binary or as four digits of BCD. Two bits an order: binary, BCD */
+const W_BIN = 1, W_BCD = 2, W_BOTH = 3, W_ANY = 15;
+const bcd16 = (v: number): number => (bcd(Math.floor(v / 100)) << 8) | bcd(v % 100);
+/** the number four digits of BCD are; -1: not BCD */
+const unbcd16 = (v: number): number => {
+  const a = v >> 12, b = (v >> 8) & 15, c = (v >> 4) & 15, d = v & 15;
+  return a > 9 || b > 9 || c > 9 || d > 9 ? -1 : a * 1000 + b * 100 + c * 10 + d;
+};
+/** the ways of `w` (W_BIN, W_BCD) in which the value `b` of a pair, read in one order, passes the test (`p`: its
+ *  value at the search before) */
+function ways16(how: CheatTestHow, v: number, b: number, p: number, w: number): number {
+  switch (how) {
+    case 'any': return w;
+    case 'shown': return w & ((b === v ? W_BIN : 0) | (v <= 9999 && b === bcd16(v) ? W_BCD : 0));
+    case 'is': return b === v ? w : 0;
+    case 'not': return b !== v ? w : 0;
+    case 'below': return b < v ? w : 0;
+    case 'above': return b > v ? w : 0;
+    // (BCD read as binary is in the same order as the numbers it holds)
+    case 'same': return b === p ? w : 0;
+    case 'changed': return b !== p ? w : 0;
+    case 'down': return b < p ? w : 0;
+    case 'up': return b > p ? w : 0;
+    case 'downBy': case 'upBy': {
+      const d = how === 'downBy' ? -v : v, x = unbcd16(b), y = unbcd16(p);
+      return w & ((b === ((p + d) & 0xffff) ? W_BIN : 0) | (x >= 0 && y >= 0 && x === (((y + d) % 10000) + 10000) % 10000 ? W_BCD : 0));
+    }
+  }
+}
+/** how a pair holds its number, in words: the order (the low byte first where both are left), and BCD where only
+ *  that is */
+function relText16(rel: number): string {
+  const lo = rel & W_BOTH, hi = (rel >> 2) & W_BOTH, g = lo || hi;
+  return `${lo && hi ? 'low or high byte first' : lo ? 'low byte first' : 'high byte first'}${g === W_BCD ? ', in BCD' : ''}`;
+}
+
 export const cheatTestText = (t: CheatTest): string => { const d = cheatTestOf(t.how); return d.value ? `${d.label.toLowerCase()} ${t.value ?? 0}` : d.label.toLowerCase(); };
 
-/** a byte left by the search: its value at the last search and at the first, and how it holds the number shown */
-export interface CheatHit { addr: Addr; was: number; first: number; rel: string | null }
+/** A byte left by the search: its value at the last search and at the first, and how it holds the number shown. Of a
+ *  search for 16 bits it is a pair of bytes, `addr` and the one after it (`size` 2): the values are the pair's, read
+ *  with the high byte first where `hiFirst`. `bcd`: the value is digits of BCD. */
+export interface CheatHit { addr: Addr; was: number; first: number; rel: string | null; size?: 2; hiFirst?: true; bcd?: true }
+
+/** the addresses of a hit's bytes */
+export const cheatHitBytes = (h: Pick<CheatHit, 'addr' | 'size'>): Addr[] => (h.size === 2 ? [h.addr, (h.addr + 1) & 0xffff] : [h.addr]);
+/** the address of its low byte, and of its high one (a byte: itself) */
+export const cheatHitLo = (h: Pick<CheatHit, 'addr' | 'size' | 'hiFirst'>): Addr => (h.size === 2 && h.hiFirst ? (h.addr + 1) & 0xffff : h.addr);
+export const cheatHitHi = (h: Pick<CheatHit, 'addr' | 'size' | 'hiFirst'>): Addr => (h.size === 2 && !h.hiFirst ? (h.addr + 1) & 0xffff : h.addr);
+/** its value in the memory now */
+export const cheatHitValue = (h: Pick<CheatHit, 'addr' | 'size' | 'hiFirst'>, peek: Peek): number => (h.size === 2 ? peek(cheatHitLo(h)) | (peek(cheatHitHi(h)) << 8) : peek(h.addr));
+/** the bytes that make its value `v` (what holds it there, or sets it) */
+export const cheatHitPokes = (h: Pick<CheatHit, 'addr' | 'size' | 'hiFirst'>, v: number): CheatPoke[] =>
+  (h.size === 2 ? [{ at: cheatHitLo(h), value: v & 0xff }, { at: cheatHitHi(h), value: (v >> 8) & 0xff }].sort((a, b) => a.at - b.at) : [{ at: h.addr, value: v & 0xff }]);
+/** the number a value of a hit is: BCD read as its digits (-1: they are not digits) */
+export const cheatHitNumber = (h: Pick<CheatHit, 'bcd'>, v: number): number => (h.bcd ? unbcd16(v) : v);
 export interface CheatStep { test: CheatTest; left: number }
 
 interface SearchState { alive: Uint8Array; prev: Uint8Array; rel: Uint8Array; count: number }
@@ -81,38 +135,55 @@ const UNDO_MOST = 24;
  * The search of the memory: the bytes of `start`-`end` (end excluded) that have passed every test so far. Each search
  * reads the memory as it is then (64 KB: the C64's RAM), keeps the bytes that pass its test against the values of the
  * search before, and remembers the values for the next. The first one cannot be a test against a search before.
+ *
+ * With `size` 2 it is a search for values of 16 bits: what is kept is pairs of bytes, each known by the address of its
+ * first byte, and a pair passes when its value does with the low byte first or with the high one (each pair is
+ * followed in the orders, and in binary or BCD, that have fitted every search). Pairs overlap: a byte may be the low
+ * one of one pair and the high one of the next.
  */
 export class CheatSearch {
-  readonly start: Addr; readonly end: Addr;
+  readonly start: Addr; readonly end: Addr; readonly size: 1 | 2;
   steps: CheatStep[] = [];
   private s: SearchState | null = null;
   private first: Uint8Array | null = null;
   private undone: SearchState[] = [];
 
-  constructor(start: Addr = 0, end: Addr = 0x10000) { this.start = Math.max(0, start); this.end = Math.min(0x10000, end); }
+  constructor(start: Addr = 0, end: Addr = 0x10000, size: 1 | 2 = 1) { this.start = Math.max(0, start); this.end = Math.min(0x10000, end); this.size = size; }
+  /** one past the last address a byte, or a pair's first byte, has */
+  private get last(): Addr { return this.end - (this.size - 1); }
 
   /** a search has been made */
   get started(): boolean { return !!this.s; }
-  /** how many bytes are left (before the first search: all of the range) */
-  get count(): number { return this.s ? this.s.count : this.end - this.start; }
+  /** how many bytes (pairs, of a search for 16 bits) are left (before the first search: all of the range) */
+  get count(): number { return this.s ? this.s.count : Math.max(0, this.last - this.start); }
   has(a: Addr): boolean { return !!this.s?.alive[a]; }
 
   /** What is wrong with a test as the search stands (null: it can be made). */
   problem(t: CheatTest): string | null {
     const d = cheatTestOf(t.how);
     if (d.after && !this.s) return `"${d.label}" compares with the search before: start with the number shown, or with Any value`;
-    if (d.value && (t.value == null || !Number.isInteger(t.value) || t.value < 0 || t.value > (t.how === 'shown' ? 0x100 : 0xff))) return 'The value is a whole number from 0 to 255 ($00-$ff)';
+    if (d.value && (t.value == null || !Number.isInteger(t.value) || t.value < 0 || t.value > (this.size === 2 ? 0xffff : t.how === 'shown' ? 0x100 : 0xff)))
+      return this.size === 2 ? 'The value is a whole number from 0 to 65535 ($0000-$ffff)' : 'The value is a whole number from 0 to 255 ($00-$ff)';
     return null;
   }
 
-  /** One search: the bytes that pass `t` in `mem` as it is now are kept. How many are left; a string: why not. */
+  /** One search: the bytes (the pairs) that pass `t` in `mem` as it is now are kept. How many are left; a string: why
+   *  not. */
   search(mem: Uint8Array, t: CheatTest): number | string {
     const why = this.problem(t);
     if (why) return why;
     const old = this.s, v = t.value ?? 0;
     const alive = new Uint8Array(0x10000), rel = new Uint8Array(0x10000), prev = mem.slice(0, 0x10000);
     let count = 0;
-    for (let a = this.start; a < this.end; a++) {
+    if (this.size === 2) for (let a = this.start; a < this.last; a++) {
+      if (old && !old.alive[a]) continue;
+      // the pair read with the low byte first, and with the high one
+      const lo = mem[a] | (mem[a + 1] << 8), hi = (mem[a] << 8) | mem[a + 1];
+      const plo = old ? old.prev[a] | (old.prev[a + 1] << 8) : lo, phi = old ? (old.prev[a] << 8) | old.prev[a + 1] : hi;
+      const w = old ? old.rel[a] : W_ANY, r = ways16(t.how, v, lo, plo, w & W_BOTH) | (ways16(t.how, v, hi, phi, (w >> 2) & W_BOTH) << 2);
+      if (r) { alive[a] = 1; rel[a] = r; count++; }
+    }
+    else for (let a = this.start; a < this.end; a++) {
       if (old && !old.alive[a]) continue;
       const b = mem[a], p = old ? old.prev[a] : b;
       let r = old ? old.rel[a] : REL_ANY, ok: boolean;
@@ -148,14 +219,22 @@ export class CheatSearch {
   }
   get canUndo(): boolean { return !!this.s && (this.steps.length === 1 || this.undone.length > 0); }
 
-  /** a byte taken out by hand */
+  /** a byte (a pair, by its first byte) taken out by hand */
   drop(a: Addr): void { const s = this.s; if (s?.alive[a]) { s.alive[a] = 0; s.count--; } }
 
-  /** the bytes left, the lowest address first, at most `most` of them */
+  /** the bytes (the pairs) left, the lowest address first, at most `most` of them */
   list(most = 256): CheatHit[] {
-    const s = this.s, out: CheatHit[] = [];
+    const s = this.s, out: CheatHit[] = [], f = this.first!;
     if (!s) return out;
-    for (let a = this.start; a < this.end && out.length < most; a++) if (s.alive[a]) out.push({ addr: a, was: s.prev[a], first: this.first![a], rel: cheatRelText(s.rel[a]) });
+    if (this.size === 2) {
+      for (let a = this.start; a < this.last && out.length < most; a++) if (s.alive[a]) {
+        // (read the 6510's way where both orders are left)
+        const r = s.rel[a], g = r & W_BOTH, hiFirst = !g, x = hiFirst ? 1 : 0, y = 1 - x;
+        out.push({ addr: a, size: 2, was: s.prev[a + x] | (s.prev[a + y] << 8), first: f[a + x] | (f[a + y] << 8), rel: relText16(r), ...(hiFirst ? { hiFirst } : {}), ...((g || r >> 2) === W_BCD ? { bcd: true as const } : {}) });
+      }
+      return out;
+    }
+    for (let a = this.start; a < this.end && out.length < most; a++) if (s.alive[a]) { const rel = cheatRelText(s.rel[a]); out.push({ addr: a, was: s.prev[a], first: f[a], rel, ...(rel === 'in BCD' ? { bcd: true as const } : {}) }); }
     return out;
   }
 }
@@ -520,20 +599,46 @@ export function cheatScan(peek: Peek, code: Uint8Array): CheatScan {
 
 /** The cheat that holds the byte at `addr`: the best recipe for each instruction that takes it down (`sites`; null:
  *  every instruction that writes it by its address). Null: the code has none. `sure`: the least sure of its recipes. */
-export function cheatKeep(peek: Peek, code: Uint8Array, addr: Addr, sites: readonly Addr[] | null = null, seen: readonly CheatWriteSeen[] = []): { pokes: Required<CheatPoke>[]; sure: CheatSure; how: string } | null {
+export function cheatKeep(peek: Peek, code: Uint8Array, addr: Addr, sites: readonly Addr[] | null = null, seen: readonly CheatWriteSeen[] = []): CheatKept | null {
+  let bests = keepBests(peek, code, addr, sites, seen);
+  // Of every instruction that writes it, the ones that take it down are what a cheat stops: the one that gives an
+  // extra life (INC, ADC) and a store of another value stay. A byte nothing counts down (hits counted up, a clock)
+  // is held by all of them.
+  if (!sites && bests.some(b => b.way === 'down')) bests = bests.filter(b => b.way === 'down');
+  return keptOf(bests);
+}
+
+/**
+ * The cheat that holds a value of 16 bits, its low byte at `lo` and its high one at `hi`: the low byte as cheatKeep
+ * holds a byte, and of the high byte only what counts it down (a DEC, an SBC #n). The `sbc #0` that takes the borrow
+ * into the high byte has nothing to take while the low byte stays, and a store to the high byte that takes nothing
+ * from it is what sets it. Null: the code has none.
+ */
+export function cheatKeep16(peek: Peek, code: Uint8Array, lo: Addr, hi: Addr, seenLo: readonly CheatWriteSeen[] = [], seenHi: readonly CheatWriteSeen[] = []): CheatKept | null {
+  let low = keepBests(peek, code, lo, null, seenLo);
+  const high = keepBests(peek, code, hi, null, seenHi).filter(b => b.way === 'down');
+  if (high.length || low.some(b => b.way === 'down')) low = low.filter(b => b.way === 'down');
+  return keptOf([...low, ...high]);
+}
+
+/** a cheat that holds a count: its bytes, the least sure of its recipes, and what it does in words */
+export interface CheatKept { pokes: Required<CheatPoke>[]; sure: CheatSure; how: string }
+
+/** the best recipe that keeps the byte for each instruction that writes it (`sites`: for these) */
+function keepBests(peek: Peek, code: Uint8Array, addr: Addr, sites: readonly Addr[] | null, seen: readonly CheatWriteSeen[]): CheatOffer[] {
   const at = sites ?? cheatWriters(peek, code, addr, seen).filter(w => (!w.indexed || w.ran) && w.kind !== 'shift').map(w => w.pc);
-  const pokes = new Map<Addr, Required<CheatPoke>>(), how: string[] = [];
-  let sure: CheatSure = 2, bests: CheatOffer[] = [];
+  const bests: CheatOffer[] = [];
   for (const pc of at) {
     const best = cheatOffers(peek, code, pc).find(o => o.kind === 'keep');
     // (a store of a number, `lda #3 / sta lives`, sets it: that is not what takes it down)
     if (!best || (!sites && opAt(peek, pc).access === 'write' && best.at === pc && cheatOffers(peek, code, pc).some(o => o.kind === 'start'))) continue;
     bests.push(best);
   }
-  // Of every instruction that writes it, the ones that take it down are what a cheat stops: the one that gives an
-  // extra life (INC, ADC) and a store of another value stay. A byte nothing counts down (hits counted up, a clock)
-  // is held by all of them.
-  if (!sites && bests.some(b => b.way === 'down')) bests = bests.filter(b => b.way === 'down');
+  return bests;
+}
+function keptOf(bests: readonly CheatOffer[]): CheatKept | null {
+  const pokes = new Map<Addr, Required<CheatPoke>>(), how: string[] = [];
+  let sure: CheatSure = 2;
   for (const best of bests) {
     for (const p of best.pokes) pokes.set(p.at, p);
     if (best.sure < sure) sure = best.sure;

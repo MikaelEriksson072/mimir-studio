@@ -8,9 +8,9 @@
  *  - the project's cheats: switched on and off in the run, copied as POKEs, made patches of the files.
  * Without a run the listing's code is scanned as the files have it. */
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { CHEAT_TESTS, cheatCode, cheatFollowsRam, cheatFreezes, cheatKeep, cheatName, cheatOffers, cheatRuns, cheatScan, cheatState, cheatsText, cheatTestOf, cheatTestText, cheatWriters, h2, h4,
-  type Addr, type AnalysisResult, type Cheat, type CheatOffer, type CheatPoke, type CheatTestHow } from '@mimir/core';
-import { cheatRunReset, cheatWatchNow, cheatWrites, CHEAT_WATCH_MOST, useCheatRun } from '../lib/cheatrun';
+import { CHEAT_TESTS, cheatCode, cheatFollowsRam, cheatFreezes, cheatHitBytes, cheatHitHi, cheatHitLo, cheatHitNumber, cheatHitPokes, cheatHitValue, cheatKeep, cheatKeep16, cheatName, cheatOffers, cheatRuns, cheatScan, cheatState, cheatsText, cheatTestOf, cheatTestText, cheatWriters, h2, h4,
+  type Addr, type AnalysisResult, type Cheat, type CheatHit, type CheatOffer, type CheatPoke, type CheatTestHow } from '@mimir/core';
+import { cheatRunReset, cheatRunSize, cheatWatchNow, cheatWrites, CHEAT_WATCH_MOST, useCheatRun, type CheatPair } from '../lib/cheatrun';
 import { Icon } from '../lib/icons';
 import { cx } from '../lib/util';
 import { DebugValue } from './ScriptDebug';
@@ -41,11 +41,20 @@ export interface CheatsHost {
 
 const adr = (a: Addr) => `$${h4(a)}`;
 const sameBytes = (a: readonly CheatPoke[], b: readonly CheatPoke[]) => a.length === b.length && a.every((p, i) => p.at === b[i].at && p.value === b[i].value);
+/** what the search left, as a byte or a pair of them: its addresses, a value of it in hex, and the number a value is
+ *  (BCD as its digits) */
+type Kept = Pick<CheatHit, 'addr' | 'size' | 'hiFirst' | 'bcd'>;
+const span = (h: Kept) => (h.size === 2 ? `${adr(h.addr)}-${adr(h.addr + 1)}` : adr(h.addr));
+const hex = (h: Kept, v: number) => (h.size === 2 ? h4(v) : h2(v));
+const num = (h: Kept, v: number) => { const x = cheatHitNumber(h, v); return x < 0 ? v : x; };
+const pairOf = (h: Kept): CheatPair | null => (h.size === 2 ? { lo: cheatHitLo(h), hi: cheatHitHi(h) } : null);
+/** a value typed for a field that shows hex: hex digits are hex without the $ too */
+const hexTyped = (t: string, digits: number) => (new RegExp(`^[0-9a-f]{1,${digits}}$`, 'i').test(t.trim()) ? `$${t.trim()}` : t);
 
 export function CheatsView({ g, A, cheats, canStart, nameOf, newId, onCheats, onStart, onNavigate, onMemory, onCopy, onPatch }: CheatsHost) {
   // (drawn again as the run goes on: the values of the bytes listed)
   useDebugSlowTick();
-  const { search, sel, how, value, code, scan, from, n } = useCheatRun();
+  const { search, size, sel, pair, how, value, code, scan, from, n } = useCheatRun();
   const [bad, setBad] = useState<string | null>(null);
   const [at, setAt] = useState('');
   const [renaming, setRenaming] = useState<{ id: string; text: string } | null>(null);
@@ -90,18 +99,25 @@ export function CheatsView({ g, A, cheats, canStart, nameOf, newId, onCheats, on
   useEffect(() => { if (g.timed) showDebugScreen(); }, [g.timed]);
 
   const bump = () => useCheatRun.setState(s => ({ n: s.n + 1 }));
-  const select = (a: Addr | null) => { useCheatRun.setState({ sel: a }); cheatWatchNow(); if (a != null) readCode(); };
+  /** the byte looked at; `p`: it is a byte of this value of two bytes */
+  const select = (a: Addr | null, p: CheatPair | null = null) => { useCheatRun.setState({ sel: a, pair: p }); cheatWatchNow(); if (a != null) readCode(); };
+  /** what the search left looked at: a byte, or the low byte of a pair */
+  const pick = (h: Kept) => select(cheatHitLo(h), pairOf(h));
+  const picked = (h: Kept) => (h.size === 2 ? !!pair && pair.lo === cheatHitLo(h) && pair.hi === cheatHitHi(h) : !pair && sel === h.addr);
   const tests = CHEAT_TESTS.filter(t => search.started || !t.after), test = cheatTestOf(tests.some(t => t.how === how) ? how : tests[0].how);
+  /** the search is for values of 16 bits: pairs of bytes */
+  const wideSearch = search.size === 2;
   const doSearch = () => {
     const ram = g.ram();
     if (!ram) return;
     let v: number | undefined;
-    if (test.value) { const x = g.host.valueOf(value.trim()); if (x == null) { setBad('The value is a number (3, $03) or a name of the program'); return; } v = x; }
+    if (test.value) { const x = g.host.valueOf(value.trim()); if (x == null) { setBad(wideSearch ? 'The value is a number from 0 to 65535 (1000, $03e8) or a name of the program' : 'The value is a number (3, $03) or a name of the program'); return; } v = x; }
     const r = search.search(ram, { how: test.how, ...(v != null ? { value: v } : {}) });
     if (typeof r === 'string') { setBad(r); return; }
     setBad(null);
     // (after Any value the next search compares with it)
-    useCheatRun.setState(s => ({ n: s.n + 1, how: test.how === 'any' ? 'down' : test.how, ...(r === 1 ? { sel: search.list(1)[0].addr } : {}) }));
+    const one = r === 1 ? search.list(1)[0] : null;
+    useCheatRun.setState(s => ({ n: s.n + 1, how: test.how === 'any' ? 'down' : test.how, ...(one ? { sel: cheatHitLo(one), pair: pairOf(one) } : {}) }));
     cheatWatchNow();
     if (r === 1) readCode();
   };
@@ -123,7 +139,20 @@ export function CheatsView({ g, A, cheats, canStart, nameOf, newId, onCheats, on
     if (!k) { g.host.toast(`No instruction is known to count ${adr(a)} down yet: play until it changes (the run notes what writes it), or hold it at a value with Freeze`, 'info'); return; }
     add(`Unlimited ${short(a)}`, k.pokes, k.how);
   };
-  const freeze = (a: Addr) => add(`${short(a)} held at ${peek(a)}`, [{ at: a, value: peek(a) }], `${adr(a)} is written back to the value each frame of the run: the game can still count it down for a moment`);
+  /** the same for a value of two bytes: what counts its low byte down, and its high one */
+  const hold2 = (p: CheatPair) => {
+    const c = code ?? readCode(), k = cheatKeep16(own, c, p.lo, p.hi, cheatWrites.of(p.lo), cheatWrites.of(p.hi));
+    if (!k) { g.host.toast(`No instruction is known to count ${adr(p.lo)} or ${adr(p.hi)} down yet: play until the value changes (the run notes what writes it), or hold it with Freeze`, 'info'); return; }
+    add(`Unlimited ${short(Math.min(p.lo, p.hi))}`, k.pokes, k.how);
+  };
+  /** a byte, or a pair of them, held at the value it has now */
+  const freeze = (h: Kept) => {
+    const v = cheatHitValue(h, peek);
+    add(`${short(h.addr)} held at ${num(h, v)}`, cheatHitPokes(h, v), `${span(h)} is written back to the value each frame of the run: the game can still count it down for a moment`);
+  };
+  /** the value of two bytes looked at, as the search would have left it */
+  const wide: Kept | null = pair ? { addr: Math.min(pair.lo, pair.hi), size: 2, ...(pair.hi < pair.lo ? { hiFirst: true as const } : {}) } : null;
+  const looked: Kept | null = wide ?? (sel != null ? { addr: sel } : null);
   const setCheat = (id: string, label: string, f: (c: Cheat) => Cheat) => onCheats(label, l => l.map(c => (c.id === id ? f(c) : c)));
 
   const hits = useMemo(() => (search.started ? search.list(HITS_SHOWN) : []), [search, n]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -148,38 +177,47 @@ export function CheatsView({ g, A, cheats, canStart, nameOf, newId, onCheats, on
       <h3>Search the memory <span className="muted">· as a freezer's trainer finder does</span></h3>
       {!g.on ? <p className="cheat-note small">The search reads the memory of the game as it runs. Start the game, and search each time the number on the screen has changed (three lives, then two, then one): the bytes that followed it are left.</p> : <>
         <form className="cheat-form" aria-label="Search" onSubmit={e => { e.preventDefault(); doSearch(); }}>
-          <select aria-label="What to search for" value={test.how} title={test.title} onChange={e => { useCheatRun.setState({ how: e.target.value as CheatTestHow }); setBad(null); }}>
-            {tests.map(t => <option key={t.how} value={t.how} title={t.title}>{t.label}</option>)}
+          <select aria-label="Size of the value" value={size} disabled={search.started} onChange={e => { cheatRunSize(e.target.value === '2' ? 2 : 1); setBad(null); }}
+            title={search.started ? 'A search keeps the size it started with: New search to pick another' : '8 bits: a byte (lives, energy, most counts). 16 bits: two bytes beside each other, the low byte first or the high one, in binary or BCD (a score, money, a clock: what goes above 255)'}>
+            <option value={1}>8 bits</option>
+            <option value={2}>16 bits</option>
           </select>
-          {test.value && <input className="mono" aria-label="Value" placeholder="3" value={value} spellCheck={false} autoComplete="off" onChange={e => { useCheatRun.setState({ value: e.target.value }); setBad(null); }} onKeyDown={key} />}
-          <button className="btn small primary" type="submit" disabled={test.value && !value.trim()} title="Read the memory as it is this moment (the game goes on running), and keep the bytes that pass">Search</button>
+          <select aria-label="What to search for" value={test.how} title={(wideSearch && test.title2) || test.title} onChange={e => { useCheatRun.setState({ how: e.target.value as CheatTestHow }); setBad(null); }}>
+            {tests.map(t => <option key={t.how} value={t.how} title={(wideSearch && t.title2) || t.title}>{t.label}</option>)}
+          </select>
+          {test.value && <input className="mono" aria-label="Value" placeholder={wideSearch ? '1000' : '3'} value={value} spellCheck={false} autoComplete="off" onChange={e => { useCheatRun.setState({ value: e.target.value }); setBad(null); }} onKeyDown={key} />}
+          <button className="btn small primary" type="submit" disabled={test.value && !value.trim()} title={`Read the memory as it is this moment (the game goes on running), and keep the ${wideSearch ? 'pairs of bytes' : 'bytes'} that pass`}>Search</button>
           <button className="btn small" type="button" disabled={!search.canUndo} onClick={undo} title="Take the last search back">Undo</button>
           <button className="btn small" type="button" disabled={!search.started} onClick={again} title="Start over: every byte of the memory again">New search</button>
         </form>
         {bad && <p className="cheat-bad small" role="alert">{bad}</p>}
         {search.started ? <>
-          <p className="cheat-left small" role="status"><b>{search.count.toLocaleString('en-US')}</b> byte{search.count === 1 ? '' : 's'} left
+          <p className="cheat-left small" role="status"><b>{search.count.toLocaleString('en-US')}</b> {wideSearch ? `pair${search.count === 1 ? '' : 's'} of bytes` : `byte${search.count === 1 ? '' : 's'}`} left
             <span className="muted"> · {search.steps.map((s, i) => <span key={i}>{i ? ' → ' : ''}{cheatTestText(s.test)}: {s.left.toLocaleString('en-US')}</span>)}</span></p>
-          {search.count > CHEAT_WATCH_MOST && <p className="cheat-note small">Play on until the number changes, and search again. With {CHEAT_WATCH_MOST} bytes or fewer left, the run notes which instructions write them.</p>}
+          {search.count > CHEAT_WATCH_MOST && <p className="cheat-note small">Play on until the number changes, and search again. With {CHEAT_WATCH_MOST} {wideSearch ? 'pairs' : 'bytes'} or fewer left, the run notes which instructions write them.</p>}
           {hits.length > 0 && <table className="tbl cheat-hits" aria-label="Bytes left by the search"><thead><tr><th>Address</th><th>Now</th><th>Then</th><th>First</th><th>Holds it</th><th /></tr></thead><tbody>
             {hits.map(h => {
-              const v = peek(h.addr), w = cheatWrites.of(h.addr).length;
+              const v = cheatHitValue(h, peek), w = cheatHitBytes(h).reduce((k, a) => k + cheatWrites.of(a).length, 0), what = h.size === 2 ? `The value at ${span(h)}` : `The byte at ${adr(h.addr)}`;
               return (
-                <tr key={h.addr} className={cx(sel === h.addr && 'on')} onClick={() => select(h.addr)}>
-                  <td className="mono"><button className="addr-link" title={`What writes ${named(h.addr)}, and what can be done about it`} onClick={e => { e.stopPropagation(); select(h.addr); }}>{adr(h.addr)}</button>{short(h.addr) !== adr(h.addr) && <span className="muted"> {short(h.addr)}</span>}</td>
-                  <td className={cx('mono', v !== h.was && 'chg')} onClick={e => e.stopPropagation()}><DebugValue text={h2(v)} label={`The byte at ${adr(h.addr)}`} max={0xff} parse={t => g.host.valueOf(/^[0-9a-f]{1,2}$/i.test(t.trim()) ? `$${t.trim()}` : t)} onSet={x => g.pokeRam(h.addr, x)} /><span className="muted"> {v}</span></td>
-                  <td className="mono">{h2(h.was)}</td><td className="mono">{h2(h.first)}</td>
+                <tr key={h.addr} className={cx(picked(h) && 'on')} onClick={() => pick(h)}>
+                  <td className="mono"><button className="addr-link" title={`What writes ${h.size === 2 ? `${span(h)} (its low byte at ${adr(cheatHitLo(h))}, its high one at ${adr(cheatHitHi(h))})` : named(h.addr)}, and what can be done about it`} onClick={e => { e.stopPropagation(); pick(h); }}>{span(h)}</button>{short(h.addr) !== adr(h.addr) && <span className="muted"> {short(h.addr)}</span>}</td>
+                  <td className={cx('mono', v !== h.was && 'chg')} onClick={e => e.stopPropagation()}><DebugValue text={hex(h, v)} label={what} max={h.size === 2 ? 0xffff : 0xff} parse={t => g.host.valueOf(hexTyped(t, h.size === 2 ? 4 : 2))} onSet={x => { for (const p of cheatHitPokes(h, x)) g.pokeRam(p.at, p.value); }} /><span className="muted"> {num(h, v)}</span></td>
+                  <td className="mono">{hex(h, h.was)}</td><td className="mono">{hex(h, h.first)}</td>
                   <td className="muted">{h.rel ?? ''}{w > 0 && <span className="cheat-ran" title={`${w} instruction${w === 1 ? '' : 's'} seen writing it in the run`}> · {w} writer{w === 1 ? '' : 's'}</span>}</td>
                   <td className="row-actions" onClick={e => e.stopPropagation()}>
-                    <button className="btn small" onClick={() => freeze(h.addr)} title={`Hold ${adr(h.addr)} at ${v} ($${h2(v)}): written back each frame of the run. The quick way to see whether it is the one`}>Freeze</button>
-                    <button className="btn small ghost" aria-label={`Take ${adr(h.addr)} out of the search`} title="Not this one: take it out of the list" onClick={() => { search.drop(h.addr); if (sel === h.addr) select(null); else { bump(); cheatWatchNow(); } }}>×</button>
+                    <button className="btn small" onClick={() => freeze(h)} title={`Hold ${span(h)} at ${num(h, v)} ($${hex(h, v)}): written back each frame of the run. The quick way to see whether it is the one`}>Freeze</button>
+                    <button className="btn small ghost" aria-label={`Take ${span(h)} out of the search`} title="Not this one: take it out of the list" onClick={() => { search.drop(h.addr); if (picked(h)) select(null); else { bump(); cheatWatchNow(); } }}>×</button>
                   </td>
                 </tr>);
             })}
           </tbody></table>}
           {search.count > hits.length && hits.length > 0 && <p className="muted small">The first {hits.length} of {search.count.toLocaleString('en-US')} are listed.</p>}
-          {search.count === 0 && <p className="cheat-note small">Nothing is left: the game may keep the number another way (take the last search back and try Decreased or Changed), or in several bytes.</p>}
-        </> : <p className="cheat-note small">With a number on the screen (lives, energy, bombs): pick <i>The number shown is</i>, type it, and Search. Lose one, search for the new number, and so on. With no number (a bar, a clock): <i>Any value</i>, then Decreased, Increased or The same as it changes.</p>}
+          {search.count === 0 && <p className="cheat-note small">{wideSearch
+            ? <>Nothing is left: the game may keep the number another way (take the last search back and try Decreased or Changed), in one byte (a New search for 8 bits), as a digit a byte, or with its two bytes apart.</>
+            : <>Nothing is left: the game may keep the number another way (take the last search back and try Decreased or Changed), or in two bytes (a New search for 16 bits).</>}</p>}
+        </> : <p className="cheat-note small">{wideSearch
+          ? <>For a number that goes above 255 (a score, money, a clock): pick <i>The number shown is</i>, type it, and Search; search again each time it has changed. Two bytes beside each other are followed, the low byte first or the high one, in binary or BCD. With no number shown: <i>Any value</i>, then Decreased, Increased or The same as it changes.</>
+          : <>With a number on the screen (lives, energy, bombs): pick <i>The number shown is</i>, type it, and Search. Lose one, search for the new number, and so on. With no number (a bar, a clock): <i>Any value</i>, then Decreased, Increased or The same as it changes. A number that goes above 255 (a score, money) is in two bytes: pick 16 bits.</>}</p>}
       </>}
     </section>
   );
@@ -192,13 +230,19 @@ export function CheatsView({ g, A, cheats, canStart, nameOf, newId, onCheats, on
         <input className="mono" aria-label="Address to look at" placeholder="$0a00 or a name" value={at} spellCheck={false} autoComplete="off" onChange={e => setAt(e.target.value)} onKeyDown={key} />
         <button className="btn small" type="submit" disabled={!at.trim()} title="Look at this address: what writes it, and what can be written over that">Look</button>
         {sel != null && <>
-          <span className="cheat-now mono" title="Its value now">= {g.on ? <DebugValue text={h2(peek(sel))} label={`The byte at ${adr(sel)}`} max={0xff} parse={t => g.host.valueOf(/^[0-9a-f]{1,2}$/i.test(t.trim()) ? `$${t.trim()}` : t)} onSet={x => g.pokeRam(sel, x)} /> : h2(peek(sel))} <span className="muted">{peek(sel)}</span></span>
-          <button className="btn small primary" type="button" onClick={() => hold(sel, null)} title="Make the cheat that holds it: the best recipe for each instruction that counts it down">Unlimited</button>
-          {g.on && <button className="btn small" type="button" onClick={() => freeze(sel)} title={`Hold it at ${peek(sel)}: written back each frame of the run`}>Freeze</button>}
+          <span className="cheat-now mono" title="Its value now">= {g.on ? <DebugValue text={h2(peek(sel))} label={`The byte at ${adr(sel)}`} max={0xff} parse={t => g.host.valueOf(hexTyped(t, 2))} onSet={x => g.pokeRam(sel, x)} /> : h2(peek(sel))} <span className="muted">{peek(sel)}</span></span>
+          <button className="btn small primary" type="button" onClick={() => (pair ? hold2(pair) : hold(sel, null))} title={pair ? 'Make the cheat that holds the value: the best recipe for each instruction that counts its low byte down, and its high one' : 'Make the cheat that holds it: the best recipe for each instruction that counts it down'}>Unlimited</button>
+          {g.on && looked && <button className="btn small" type="button" onClick={() => freeze(looked)} title={`Hold ${wide ? `the value (both bytes) at ${num(wide, cheatHitValue(wide, peek))}` : `it at ${peek(sel)}`}: written back each frame of the run`}>Freeze</button>}
           <button className={cx('btn small', stopOn && 'on')} type="button" aria-pressed={!!stopOn} onClick={() => g.host.onAccessStop({ start: sel, end: sel + 1 }, 'write')} title={stopOn ? 'The run stops before an instruction writes it: a click takes the stop away' : 'Stop the run before an instruction writes it (the debugger\'s stop on access): the instruction is then the one that runs next'}>Stop when written</button>
           <button className="btn small ghost" type="button" onClick={() => onMemory(sel)} title="Show it in Memory">Memory</button>
         </>}
       </form>
+      {pair && wide && <p className="cheat-pair small" role="group" aria-label="The two bytes of the value">
+        <span>A value of two bytes, <span className="mono">{h4(cheatHitValue(wide, peek))}</span> <span className="muted">{num(wide, cheatHitValue(wide, peek))}</span>:</span>
+        <button className={cx('btn small', sel === pair.lo && 'on')} type="button" aria-pressed={sel === pair.lo} onClick={() => select(pair.lo, pair)} title="The code that writes its low byte: what takes a small amount from it is here">Low byte {adr(pair.lo)}</button>
+        <button className={cx('btn small', sel === pair.hi && 'on')} type="button" aria-pressed={sel === pair.hi} onClick={() => select(pair.hi, pair)} title="The code that writes its high byte: the borrow from the low one, and what sets it">High byte {adr(pair.hi)}</button>
+        <span className="muted">Unlimited and Freeze hold both.</span>
+      </p>}
       {sel == null ? <p className="cheat-note small">Pick a byte the search has left, or a count found in the code, or type an address: the instructions that write it are listed here, each with what can be written over it so that the count stays.</p>
         : writers.length === 0 ? <p className="cheat-note small">No instruction that writes it is known yet. {g.on ? 'Play until it changes: the run notes each instruction that writes it, also one that writes through an index or a pointer.' : 'Start the game and play until it changes: the run notes each instruction that writes it.'}</p>
         : <ul className="cheat-writers" aria-label="Instructions that write it">
@@ -270,14 +314,14 @@ export function CheatsView({ g, A, cheats, canStart, nameOf, newId, onCheats, on
           {cheats.map(c => {
             const [text, title, tone] = stateOf(c);
             return (
-              <li key={c.id} className={cx('cheat-item', c.off && 'off')}>
+              <li key={c.id} className={cx('cheat-item', c.off && 'cheat-off')}>
                 <input type="checkbox" className="switch" checked={!c.off} aria-label={`Cheat ${c.name}`} title={c.off ? 'Switch it on' : 'Switch it off: the game\'s own code comes back'} onChange={() => setCheat(c.id, `Cheat "${c.name}" ${c.off ? 'on' : 'off'}`, x => ({ ...x, off: x.off ? undefined : true }))} />
                 <div className="cheat-item-main">
                   {renaming?.id === c.id
                     ? <input className="cheat-name-in" aria-label="Name of the cheat" autoFocus value={renaming.text} spellCheck={false} onFocus={e => e.target.select()} onChange={e => setRenaming({ id: c.id, text: e.target.value })} onBlur={() => setRenaming(null)}
                       onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') setRenaming(null); if (e.key === 'Enter') { const t = renaming.text.trim().slice(0, 120); if (t && t !== c.name) setCheat(c.id, `Rename cheat "${c.name}"`, x => ({ ...x, name: cheatName(cheats.filter(y => y.id !== c.id), t) })); setRenaming(null); } }} />
                     : <button className="cheat-name" title={`${c.how ? `${c.how}\n` : ''}Click to rename it`} onClick={() => setRenaming({ id: c.id, text: c.name })}>{c.name}</button>}
-                  <span className={`cheat-state ${tone}`} title={title}>{text}</span>
+                  <span className={`cheat-state cheat-${tone}`} title={title}>{text}</span>
                   <div className="cheat-pokes mono">
                     {c.pokes.map((p, i) => <span key={i} className="cheat-poke"><button className="addr-link" onClick={() => (p.was != null ? onNavigate(p.at) : select(p.at))} title={p.was != null ? 'Show it in the listing' : 'Look at this byte'}>{adr(p.at)}</button>{p.was != null ? `: ${h2(p.was)} → ` : ' = '}
                       <DebugValue text={h2(p.value)} label={`The byte written at ${adr(p.at)}`} max={0xff} parse={t => g.host.valueOf(/^[0-9a-f]{1,2}$/i.test(t.trim()) ? `$${t.trim()}` : t)} onSet={x => setCheat(c.id, `Cheat "${c.name}": ${adr(p.at)} = $${h2(x)}`, y => ({ ...y, pokes: y.pokes.map((q, j) => (j === i ? { ...q, value: x } : q)) }))} /></span>)}

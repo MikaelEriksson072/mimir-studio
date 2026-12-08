@@ -7089,6 +7089,21 @@ tar tillbaka den senaste sökningen (alla steg sparas), **New search** börjar o
 listningens namn), värdet nu (klick ändrar det i maskinen), värdet vid förra sökningen och vid den första, och varje
 rad har **Freeze** och × (inte den här). Stegen står över listan (*the number shown is 3: 28 → … 2: 3 → … 1: 2*).
 
+**16 bitar.** Valet *8 bits* / *16 bits* före provet bestämmer vad som söks: bytes, eller värden i två bytes (poäng,
+pengar, en klocka: det som går över 255). En sökning behåller storleken den började med (valet är låst tills **New
+search**). Med 16 bitar är det som blir kvar **par av bytes** bredvid varandra (`CheatSearch` med `size` 2), vart och
+ett känt genom adressen till sin första byte, och ett par klarar provet om dess värde gör det med låg byte först
+(som 6510 har sina adresser) eller med hög byte först; *The number shown is n* (0–65535) dessutom binärt eller som
+fyra siffror BCD (till 9999). Varje par följs sedan i de ordningar och sätt som klarat varje sökning, och kolumnen
+*Holds it* säger vilket: *low byte first*, *high byte first*, *low or high byte first* (när båda fortfarande
+stämmer, till exempel när bara en av byten har ändrats), med *in BCD* när bara det är kvar. *Decreased by* /
+*Increased by* räknar binärt eller i BCD efter sättet. *Decreased* följer värdet förbi lånet, där låg byte går upp
+(`$0100` → `$00ff`) och en sökning på bytes tappar den. Paren överlappar: en byte kan vara låg byte i ett par och hög
+i nästa, så efter prov utan tal står ofta grannparet kvar tills värdet ändrats några gånger. Raden visar
+`$0840-$0841`, värdet med fyra hexsiffror (klick sätter båda byten) och talet (BCD som sina siffror), **Freeze**
+håller båda byten. Ett valt par visar under **The code that writes it** knapparna *Low byte* / *High byte*, som
+byter vilken av byten instruktionerna listas för; körningen noterar skrivningar till båda.
+
 **Vad som skriver byten.** När 64 bytes eller färre är kvar noterar körningen varje instruktion som skriver någon
 av dem (`CheatWrites`: debuggerns stopp-predikat läser nästa instruktions åtkomst med `accessOf`), också en som
 skriver genom ett index eller en pekare. En vald byte (klick i listan, en rad i kodens fynd, eller en adress i
@@ -7112,8 +7127,11 @@ ett register eller en flagga kan bli annorlunda):
 
 **Unlimited** gör fusket av det bästa receptet för varje instruktion som räknar ner byten (`cheatKeep`): den som ger
 ett extraliv (`INC`, `ADC`) och en store av ett annat värde lämnas; en byte som ingenting räknar ner (träffar som
-räknas upp) hålls genom att stoppa det som finns. **Freeze** håller byten vid sitt värde: den skrivs tillbaka varje
-bildruta (frysarens sätt, det snabba provet av om det är rätt byte).
+räknas upp) hålls genom att stoppa det som finns. För ett par (`cheatKeep16`) är det låg byte som hålls så, och av
+hög byte bara det som räknar ner den (`DEC`, `SBC #n`): lånets `SBC #0` har inget att ta när låg byte ligger still,
+och en store till hög byte som inte tar något är den som sätter värdet. `lda pengar / sbc #100 / sta pengar / lda
+pengar+1 / sbc #0 / sta pengar+1` blir alltså bara `sbc #0` på första raden. **Freeze** håller byten (båda, för ett
+par) vid sitt värde: den skrivs tillbaka varje bildruta (frysarens sätt, det snabba provet av om det är rätt byte).
 
 **Found in the code** (`cheatScan`) söker koden utan körning: bytes som räknas ner med `DEC`, `SBC #n` + `STA` eller
 `DEX`/`DEY` + `STX`/`STY`, utom loopars räknare (en gren högst 40 bytes bakåt direkt efter, till en loop som inte
@@ -7143,14 +7161,20 @@ i listorna, så att räknaren och dess recept står kvar.
 Tester: core `cheats.test.ts` (sökningen ner till livens byte och dess siffra på skärmen, det som inte visas som
 tal, körningens skrivningar, recepten och det döda registret, på och av, frysning, genomsökningen med liv, energi,
 ammunition, en fördröjning, loopens räknare och kollisionsläsningarna, liv som tas med `SBC` i en rutin och prövas
-annanstans med extralivet kvar, POKE-texten, projektfilen) och e2e `cheats.spec.ts` (ett litet spel i hela C64:an:
-fliken ur paletten, listningens fynd, sök 3 → 2 → 1, instruktionen som tar liv och dess recept, Unlimited, av,
-Freeze, POKEs i urklipp, patch). Prövat på riktiga spel med ett skript på core, inte i appens fönster: Commando
+annanstans med extralivet kvar, POKE-texten, projektfilen; för 16 bitar pengar med låg byte först följda 1000 → 900
+→ 800 och *Decreased by*, poäng i BCD med hög byte först, tal som är lika i båda sätten, en tid följd förbi lånet
+med grannparen, och `cheatKeep16` med pengarna kvar i en körning) och e2e `cheats.spec.ts` (ett litet spel i hela
+C64:an: fliken ur paletten, listningens fynd, sök 3 → 2 → 1, instruktionen som tar liv och dess recept, Unlimited,
+av med raden i listans bredd, Freeze, POKEs i urklipp, patch; och ett med pengar i två bytes: 16 bits, sök 1000 →
+900 → 800 och *Decreased by 100*, parets låga och höga byte med sina instruktioner, Unlimited som bara ändrar
+`SBC #100`, Freeze av båda byten, värdet satt i raden, och 8 bits igen efter New search). Prövat på riktiga spel med ett skript på core, inte i appens fönster: Commando
 (OneLoad64) får liven (`$0500`, satta till 5) och granaterna (`$04ff`) överst i genomsökningen, och med fusket
 `$099c: 01 → 00` (`sbc #$00`) ligger liven kvar på 5 där de utan det går 5 → 1 på en minut; Bomb Jack har 40
 räknare, varav musikrutinens och animationernas hamnar sist.
 
-Inte byggt: sökning på 16-bitars värden, fusk i kod som står i ROM (en cartridges ROM kan inte skrivas över: bara
+Inte byggt: värden i tre bytes eller fler (sex siffror BCD: sök de fyra som ändras), en siffra per byte, och
+16-bitars värden vars två bytes inte ligger bredvid varandra (en tabell med låga bytes och en med höga);
+genomsökningen av koden (*Found in the code*) listar ett pars två bytes var för sig; fusk i kod som står i ROM (en cartridges ROM kan inte skrivas över: bara
 RAM skrivs), och en färdig trainer-meny framför spelet (ett fusk blir en patch, eller POKEs).
 
 ### 13.3 VICE binary monitor (M3)
