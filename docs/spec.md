@@ -5122,6 +5122,38 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     En rad vars kommentar säger `@ok` lämnas i fred.
   - **Prövat** på användarens två egna projekt och på re-assemblerns export av fixture-programmen: inga falsklarm utom
     oanvända etiketter. I spindle-demon hittades riktig död kod efter `clc`/`bcc`.
+- **Det som troligen kommer härnäst** (`asm-suggest.ts`, `asmSuggest`, 2026-12-08): en liten analys av raderna ovanför
+  markören, utan att något assembleras, föreslår det som troligen skrivs härnäst, så att det tas med en tangent i
+  stället för att skrivas. Förslaget är grå text efter markören (Monacos inline-förslag); **Tab** tar det, **Esc** tar
+  bort det, och allt annat som skrivs skrivs som vanligt (det som inte passar förslaget tar bort det). Bara i slutet av
+  en rads kod (blanktecken eller en kommentar efter markören), aldrig i en kommentar.
+  - **En grens mål:** efter `bne ` (alla grenar) etiketten för slingan koden ovanför är i, skriven som källan refererar
+    till den: `loop`, Kick Assemblers `!-` och `!loop-` för `!:` och `!loop:` (`!--` för den näst närmaste), 64tass `-`.
+    Den föreslås där koden ser ut som en slinga: en räknare stegad precis före grenen (`dex`; `inc count` / `lda count`
+    / `cmp #n`), minne jämfört (en väntan på ett register: `cmp $d012`, `bit $d011`), eller etiketten högst tre
+    instruktioner upp (`lda $d012` / `cmp #$80`); en gren efter något annat hoppar oftast framåt. Inte en slinga som
+    något redan grenar tillbaka till (då den utanför), inte en etikett som en gren ovanför hoppar fram till
+    (`beq skip` … `skip:`), inte en etikett vars adress tas (`#<irq`: en hanterare), inte förbi `rts`, `rti`, `jmp`,
+    data eller en makros början, inte ur ett stängt scope, och inte längre bort än en gren når (storlekarna gissade av
+    hur operanderna är skrivna). Efter `jmp ` på samma sätt en huvudslingas etikett: en som har kod före sig som går
+    in i den, inte en rutins första etikett.
+  - **Efter `#` ett `$`:** talet skrivs troligen hexadecimalt (inte där källan skriver få av sina värden så: minst sex
+    värden och under en tredjedel hex).
+  - **En adress andra halva:** efter `lda #<irq` / `sta $0314` är `lda #` → `#>irq`, och `sta ` efter den → `$0315`
+    (adressen efter; åt andra hållet adressen före; `ptr` → `ptr+1`), skrivet som den första (siffror, versaler,
+    mellanrum).
+  - **En rad av skrivningar:** efter `sta $0400,x` / `sta $0500,x` är `sta ` → `$0600,x`: två skrivningar direkt efter
+    varandra är en rad; med annat emellan krävs tre med samma avstånd. En adress två halvor är ett par, ingen rad.
+  - **En rad data:** i `.byte`/`.word` får ett värde `$` eller `%` som värdet före (det första som raden ovanför, annars
+    `$`).
+  - **I förslagslistan:** med etikettens första bokstäver skrivna (`bne lo`) står slingans etikett först i listan,
+    förvald, med *the loop above*, så att Tab tar den där också.
+  - **Av och på:** *Settings → General → Assembler → Suggest what comes next as I type* (`asmSuggest` i `store/ui.ts`,
+    på från början). Listan med namn och instruktioner påverkas inte.
+  - **Mätt** på användarens egna källor (Desktop\C64\code, C:\_c64_lib, makrobiblioteket; bara lästa): varje operand
+    togs bort och förslaget jämfördes med det som stod där. Grenar: 37 av 70 fick ett förslag, 36 rätt; `jmp` 11 av 12;
+    `$` efter `#` 2713 av 2786 (97 %); andra halvan 33 av 33; rader av skrivningar 422 av 444 (95 %); data 664 av 664.
+    Inte byggt: grenar framåt (`bcc !+`), förslag i skriptens 6510-editor.
 - **Templates**: färdig kod (en raster-IRQ, en stabil raster-IRQ, en sprite-multiplexer, en scroller, musik i en IRQ)
   är en flik i *Macros and code*, se 10.8.
 - **Debuggerns rad** (2026-11-25): raden programräknaren står på markeras i koden (▶ och bandet, rött på en brytpunkt),

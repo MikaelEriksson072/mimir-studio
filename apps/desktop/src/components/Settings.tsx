@@ -35,8 +35,10 @@ export interface AppPrefs {
   autoMerge: boolean;
   /** a routine that is named is remembered, and its name suggested in other projects */
   learnRoutines: boolean;
+  /** the Assembler's editor suggests what most likely comes next at the caret (Tab takes it) */
+  asmSuggest: boolean;
 }
-const DEFAULT_PREFS: AppPrefs = { startScreen: true, inspector: 'open', gfxPictures: true, autoUnpack: false, overview: true, diskLook: 'mimir', autoMerge: true, learnRoutines: true };
+const DEFAULT_PREFS: AppPrefs = { startScreen: true, inspector: 'open', gfxPictures: true, autoUnpack: false, overview: true, diskLook: 'mimir', autoMerge: true, learnRoutines: true, asmSuggest: true };
 type PrefBool = { [K in keyof AppPrefs]: AppPrefs[K] extends boolean ? K : never }[keyof AppPrefs];
 
 /** an Assembler project's own settings (Settings → Assembler project): the language, the main file and the arguments
@@ -211,6 +213,12 @@ export function SettingsModal({ settings, prefs: prefs0, desktop, editors, asm: 
           'When you name a routine (a JSR target, an interrupt handler, an entry point), Mimir keeps a fingerprint of it: its bytes, with the addresses inside the program left out, so the routine is known again wherever it is linked. A project that has it gets the name suggested: in the analysis overview (Known routines, Name them all), in the listing\'s right-click menu on the routine, and in the command palette (Name the routines known from other projects). Nothing is named until you say so, and Ctrl+Z takes it back. '
           + 'A routine of a few instructions is not learned: with its addresses left out it would be every loop of its kind. The right-click menu forgets a name that was suggested wrongly; the command palette learns all the routines already named in the open project.\n'
           + 'Off: nothing new is learned. What is known is still suggested.'),
+      ] },
+      { title: 'Assembler', items: [
+        pchk('asmSuggest', 'Suggest what comes next as I type', 'In the Assembler\'s editor: a branch\'s target, the $ of a number and the next address, in grey after the caret. Tab takes it.',
+          'A small analysis of the lines above the caret, in an Assembler project\'s sources. After a branch (bne, beq, bpl …) the label of the loop the code above is in, written as the source refers to it: loop, Kick Assembler\'s !- for a !: label, 64tass\'s -. It is suggested where the code looks like a loop: a count stepped right before the branch (dex, inc count), memory compared (cmp $d012, bit $d011), or the label a few instructions up; not a loop that something branches back to already, and not a label a branch above skips to. After jmp, a main loop\'s label. '
+          + 'After # the $ of a hex number, or the other half of an address: after lda #<irq and sta $0314, lda # is #>irq and the sta after it $0315. A row of stores goes on (sta $0400,x and sta $0500,x: $0600,x), and in a .byte or .word row a value gets the $ or % of the one before.\n'
+          + 'The suggestion is grey text after the caret, only at the end of a line\'s code. Tab takes it, Esc removes it, and anything else you type is typed as always: what does not fit the suggestion makes it go away. Off: nothing is suggested this way. The list of names and instructions that opens as you type stays either way.'),
       ] },
       { title: 'Library', items: [
         { id: 'libraryDir', label: 'Library folder', help: 'Where the SID tunes, sprites, charsets and bitmaps you add to the library are kept. Empty: Mimir\\Library in your documents folder.',

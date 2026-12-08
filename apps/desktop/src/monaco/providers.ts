@@ -4,7 +4,7 @@
  * (Ctrl+Shift+O). */
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
 import { jsMembers } from '../lib/jsmembers';
-import { asmNameRefs, asmNames, asmRenameProblem, driveSymbol, findBlock, h4, kindInfo, OPC, padName, padStoreAt, padStoreLine, SYM, TASS_ALL_MNEMONICS, asmPriorIns, cyclesWords, flagStrip, mnemonicInfo, MODE_NAMES, modeShape, opcodeInfo, opcodesOf, operandMode, type Cycles, type InstructionInfo, type ZpByte, hwContext, hwInfo, hwInfoAt, hwMarkdown, type HwContext, type AnalysisResult, type RenderResult, type ScriptLang, type ScriptPad } from '@mimir/core';
+import { asmSuggest, asmNameRefs, asmNames, asmRenameProblem, driveSymbol, findBlock, h4, kindInfo, OPC, padName, padStoreAt, padStoreLine, SYM, TASS_ALL_MNEMONICS, asmPriorIns, cyclesWords, flagStrip, mnemonicInfo, MODE_NAMES, modeShape, opcodeInfo, opcodesOf, operandMode, type Cycles, type InstructionInfo, type ZpByte, hwContext, hwInfo, hwInfoAt, hwMarkdown, type HwContext, type AnalysisResult, type RenderResult, type ScriptLang, type ScriptPad } from '@mimir/core';
 import { KICKASS } from './kickass-language';
 import { HIDE_HEAT_CMD, LINT_SOURCE } from '../lib/assembler';
 import { TASS64 } from './tass-language';
@@ -37,7 +37,9 @@ export const asmContext: { names: ReadonlyMap<string, number>; kinds: ReadonlyMa
   /** the instructions a line of a file assembled to in the last check, in order (their opcodes and cycles): the hover's */
   opsAt: (file: string, line: number) => readonly { op: number; cycles: Cycles }[];
   /** the zero page's bytes free for the program (asm-zp.ts), suggested where a name is given an address */
-  zpFree: readonly ZpByte[] } = { names: new Map(), kinds: new Map(), notify: () => { }, macros: [], useMacro: () => { }, hideHeat: () => { }, opsAt: () => [], zpFree: [] };
+  zpFree: readonly ZpByte[];
+  /** what most likely comes next at the caret is suggested (asmSuggest; Settings → General) */
+  suggestNext: boolean } = { names: new Map(), kinds: new Map(), notify: () => { }, macros: [], useMacro: () => { }, hideHeat: () => { }, opsAt: () => [], zpFree: [], suggestNext: true };
 
 /** A name given an address on the line before the caret (Kick Assembler's `.label ptr = `, `.const`, `.var`; 64tass's
  *  `ptr = `, `ptr := `): where the value typed so far starts (a column, 1-based); null: none. */
@@ -364,8 +366,27 @@ export function registerProviders(monaco: typeof Monaco): void {
       })) : [];
       // (a `#` typed: only the macros, never every name for an immediate operand)
       if (cx.triggerCharacter === '#') return { suggestions: lib };
-      return { suggestions: [...scriptSuggestions(before, w.word, ctx.names, ctx.pads, { ...(asm ? { kinds: asmContext.kinds } : scriptContext), lang: l }).map(s => ({ label: s.label, kind: kind[s.kind], insertText: s.label, range, sortText: order[s.kind] + s.label, ...(s.detail ? { detail: s.detail } : {}) })), ...lib] };
+      const list: Monaco.languages.CompletionItem[] = [...scriptSuggestions(before, w.word, ctx.names, ctx.pads, { ...(asm ? { kinds: asmContext.kinds } : scriptContext), lang: l }).map(s => ({ label: s.label, kind: kind[s.kind], insertText: s.label, range, sortText: order[s.kind] + s.label, ...(s.detail ? { detail: s.detail } : {}) })), ...lib];
+      // the label a branch most likely goes back to (asmSuggest), with its first letters typed: first in the list and
+      // the one chosen, so that Tab takes it here as it takes the grey text (a label not checked yet is added)
+      const next = asm && asmContext.suggestNext && w.word && !dot ? asmSuggest(model.getLinesContent(), pos.lineNumber, pos.column, l) : null;
+      if (next?.kind === 'target' && next.from === w.startColumn) {
+        const k = list.findIndex(s => s.label === next.text);
+        const had = k >= 0 ? list.splice(k, 1)[0] : { label: next.text, kind: K.Variable, insertText: next.text, range };
+        list.unshift({ ...had, sortText: ' ', preselect: true, detail: had.detail ? `${next.why} · ${had.detail}` : next.why });
+      }
+      return { suggestions: list };
     },
+  });
+  // what most likely comes next at the caret of an Assembler source (asmSuggest: a branch's target, a `$`, the other
+  // half of an address, the next address of a row): grey text after the caret, which Tab takes
+  for (const lang of [KICKASS, TASS64]) monaco.languages.registerInlineCompletionsProvider(lang, {
+    provideInlineCompletions(model, pos) {
+      if (model.uri.scheme !== 'asm' || !asmContext.suggestNext) return { items: [] };
+      const s = asmSuggest(model.getLinesContent(), pos.lineNumber, pos.column, lang === TASS64 ? '64tass' : 'kickass');
+      return { items: s ? [{ insertText: s.text, range: new monaco.Range(pos.lineNumber, s.from, pos.lineNumber, pos.column) }] : [] };
+    },
+    freeInlineCompletions() { },
   });
   // a script in JavaScript or Python: what it is given, and the program's names inside addr("…")
   for (const lang of ['javascript', 'python']) monaco.languages.registerCompletionItemProvider(lang, {

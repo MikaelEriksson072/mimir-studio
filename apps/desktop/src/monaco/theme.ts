@@ -30,6 +30,8 @@ export function applyMonacoTheme(monaco: typeof Monaco, dark: boolean): void {
       'editor.selectionBackground': hx('--sel-strong'), 'editorGutter.background': hx('--editor'),
       'editorWidget.background': hx('--panel'), 'editorHoverWidget.background': hx('--panel'), 'editorHoverWidget.border': hx('--line'),
       'scrollbarSlider.background': hx('--scroll'), 'minimap.background': hx('--editor'),
+      // (what comes next at the caret, asmSuggest: as grey as the line numbers)
+      'editorGhostText.foreground': hx('--fg-3'),
     },
   });
   monaco.editor.setTheme('mimir');

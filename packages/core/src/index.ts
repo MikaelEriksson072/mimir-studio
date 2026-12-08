@@ -148,6 +148,7 @@ export { asmProfile, Profile, profileShare, profileWhereOf, type ProfileLine, ty
 export { ASM_TEST_LIMIT, asmRoutineAt, asmTestLines, asmTests, runAsmTest, runAsmTests, type AsmTest, type AsmTestFail, type AsmTestItem, type AsmTestMachine, type AsmTestResult, type AsmTestTarget } from './asm-tests';
 export { asmZeroPage, ZERO_PAGE, ZP_OWNER_TEXT, type ZpByte, type ZpMap, type ZpOwner, type ZpUse, type ZpUseLine } from './asm-zp';
 export { asmLint, type AsmLint, type AsmLintKind } from './asm-lint';
+export { asmSuggest, type AsmSuggestion } from './asm-suggest';
 export { asmLoopAt, asmLoopLeft, type AsmLoop } from './asm-loop';
 export { ASM_TEMPLATES, asmTemplateFile, asmTemplateSid, asmTemplateText, type AsmTemplate, type AsmTemplateFile, type AsmTemplateId, type AsmTemplateNaming, type AsmTemplateSetting, type AsmTemplateSid } from './asm-templates';
 export { kickToTass, type Converted } from './code-convert';

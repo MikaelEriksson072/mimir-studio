@@ -3749,3 +3749,105 @@ test('text files in an Assembler project: a note, a batch file and makefiles mad
   // (none of them is a source: the check is the main file's as before)
   await expect(page.locator('.scr-check')).toContainText('Ready');
 });
+
+test('what comes next is suggested in the Assembler\'s editor: a branch back to the loop above, the $ after #, the other half of an address and where it goes; Tab takes the grey text, and Settings turns it off', async ({ workDir: work, app, page }) => {
+  const dir = join(work, 'next');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'main.asm'), ['BasicUpstart2(start)', 'start:', '    lda #$90', '!:', '    cmp $d012', ''].join('\n'));
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  const editor = page.locator('.scr-editor');
+  const ghost = editor.locator('.ghost-text-decoration');
+  const disk = () => readFileSync(join(dir, 'main.asm'), 'utf8');
+  await editor.locator('.view-lines').click();
+  await expect(editor.locator('.inputarea')).toBeFocused();
+  await page.keyboard.press('Control+End');
+
+  // a branch after the wait for the raster: back to the !: above
+  await page.keyboard.type('    bne ');
+  await expect(ghost).toHaveText('!-');
+  await shot(page, '90-asm-next');
+  await page.keyboard.press('Tab');
+  await expect(ghost).toHaveCount(0);
+  await expect.poll(disk).toContain('    cmp $d012\n    bne !-');
+  // after # a $
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('lda #');
+  await expect(ghost).toHaveText('$');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('00');
+  await expect.poll(disk).toContain('    bne !-\n    lda #$00');
+  // typing on over the grey text keeps what fits it, and what does not fit makes it go away
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('ldx #');
+  await expect(ghost).toHaveText('$');
+  await page.keyboard.type('5');
+  await expect(ghost).toHaveCount(0);
+  // the two halves of an address: #< and its store, then #> and the address after it
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('lda #<start');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('sta $0314');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('lda #');
+  await expect(ghost).toHaveText('>start');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('sta ');
+  await expect(ghost).toHaveText('$0315');
+  await page.keyboard.press('Tab');
+  await expect.poll(disk).toContain('    lda #<start\n    sta $0314\n    lda #>start\n    sta $0315');
+  // a loop with a name: after its first letters it is the one chosen in the list, and Tab takes it there
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Shift+End');
+  await page.keyboard.type('loop:');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('    dex');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('bne ');
+  await expect(ghost).toHaveText('loop');
+  await page.keyboard.type('lo');
+  const row = editor.locator('.suggest-widget .monaco-list-row.focused');
+  await expect(row).toContainText('loop');
+  await expect(row).toContainText('the loop above');
+  await page.keyboard.press('Tab');
+  await expect.poll(disk).toContain('loop:\n    dex\n    bne loop');
+  // Esc removes the grey text, and Tab is a tab again
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('rts');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Shift+End');
+  await page.keyboard.type('wait:');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('    bit $d011');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('bpl ');
+  await expect(ghost).toHaveText('wait');
+  await page.keyboard.press('Escape');
+  await expect(ghost).toHaveCount(0);
+  await page.keyboard.type('wait');
+  await expect.poll(disk).toContain('wait:\n    bit $d011\n    bpl wait');
+  // the program is what was meant
+  await expect(page.locator('.scr-check')).toContainText('Ready', { timeout: 10_000 });
+
+  // Settings → General turns it off: nothing grey, and Tab is a tab
+  const settings = page.getByRole('dialog', { name: 'Settings' });
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await settings.getByRole('tab', { name: 'General', exact: true }).click();
+  await settings.getByLabel('Suggest what comes next as I type').uncheck();
+  await settings.getByRole('button', { name: 'Save settings' }).click();
+  await expect(settings).toBeHidden();
+  await editor.locator('.view-lines').click();
+  await expect(editor.locator('.inputarea')).toBeFocused();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('lda #');
+  await page.waitForTimeout(600);
+  await expect(ghost).toHaveCount(0);
+  await page.keyboard.type('1');
+  await expect.poll(disk).toContain('    bpl wait\n    lda #1');
+});

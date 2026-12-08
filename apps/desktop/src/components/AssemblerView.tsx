@@ -77,6 +77,8 @@ const editorOptions = (): Monaco.editor.IStandaloneEditorConstructionOptions => 
   smoothScrolling: true, padding: { top: 8 }, guides: { indentation: false }, stickyScroll: { enabled: false }, mouseWheelZoom: true,
   tabSize: 8, insertSpaces: true, quickSuggestions: { other: true, comments: false, strings: false }, wordBasedSuggestions: 'off', acceptSuggestionOnEnter: 'off', tabCompletion: 'off', suggestOnTriggerCharacters: true,
   glyphMargin: true,
+  // (what comes next at the caret, asmSuggest: its grey text alone, without the bar of buttons over it)
+  inlineSuggest: { enabled: true, showToolbar: 'never' },
 });
 /** Ctrl+\ splits the editor: the key Windows calls VK_OEM_5, as Monaco and VS Code take it (on a Swedish keyboard that is
  *  §, top left; the key right of Ä is Monaco's Ctrl+/, a line commented) */
@@ -510,6 +512,9 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   const zpLast = useRef<ZpMap | null>(null);
   const zpMap = useMemo(() => (check?.ok ? (zpLast.current = asmZeroPage(check)) : zpLast.current), [check]);
   useEffect(() => { void import('../monaco/providers').then(({ asmContext }) => { asmContext.zpFree = zpMap?.free ?? []; }); }, [zpMap]);
+  // what comes next at the caret is suggested or not (Settings → General)
+  const suggestNext = useUi(s => s.asmSuggest);
+  useEffect(() => { void import('../monaco/providers').then(({ asmContext }) => { asmContext.suggestNext = suggestNext; }); }, [suggestNext]);
   // the tests of routines in the sources' comments (spec 10.7, asm-tests.ts): run in Mimir's 6510 a moment after each
   // check that assembles; while it does not, the last ones stand (stale)
   const [tests, setTests] = useState<AsmTestsView | null>(null);
