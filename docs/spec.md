@@ -1304,7 +1304,7 @@ Kvarvarande data delas vid objektstarter (adresser som refereras av kod, pekarm�
 | `spr_` `charset_` `bitmap_` `screen_` | Grafik |
 | `ptr_xx` / `zp_xx` | Nollsidesvariabler (pekare respektive övriga) |
 
-Namnen innehåller adressen och är därför unika. Användarens namn ersätter dem överallt; validering kräver giltig Kick-identifierare, inget mnemonic-namn och ingen dubblett.
+Namnen innehåller adressen och är därför unika. Användarens namn ersätter dem överallt; validering kräver giltig Kick-identifierare, inget mnemonic-namn och ingen dubblett. En rutin vars kod tydligt säger vad den gör får i stället ett namn efter det (`clear_screen`, `copy_mem`, `wait_raster` …, 8.9b).
 
 **Inuti en bitmapp** får en adress som koden läser eller skriver ingen egen etikett, bara bitmappens start har en. Koden
 räknar i stället från närmaste etikett före adressen, hur långt bort den än är: `sta bitmap_6000+328,x`. Ett annat
@@ -1315,6 +1315,96 @@ cellen. Utan etiketterna är bilden hel igen, och bitmappen kan sparas som en bi
 inte finns något inuti den att definiera. En etikett som användaren själv satt i bitmappen finns kvar, och koden räknar
 från den efter den. Test: `packages/core/test/bitmap-labels.test.ts` (även referensens avvikelselista) och *a bitmap the
 code draws into* i `apps/desktop/test/gfxlines.test.ts`.
+
+### 8.9b Namn efter vad koden gör
+
+En rutin som ingen har namngett (`sub_`, `fx_`, `code_`, `ran_`) får ett namn efter vad dess kod gör, där koden säger det
+tydligt. Då läses `jsr clear_screen` som källkod, vilket `jsr sub_0816` inte gör (`packages/core/src/analyze/names.ts`,
+`routineNames`). Ett fel namn vilseleder mer än en adress, så precisionen går först. En rutin får ett namn bara när den
+gör just det och lite annat: inget anrop av en annan rutin (utom där anropet är det namnet säger), ingen annan slinga och
+få instruktioner runt omkring. Annars behåller den sitt adressnamn. Programmets start och avbrottshanterarna (`start`,
+`irq_` …) behåller sina namn, som redan säger vad de är.
+
+**Rutinen** läses från sin start genom fall-through, båda sidor av en branch och JMP inom den, fram till RTS eller RTI. En
+JMP till en annan rutin, eller till musikens init eller play, räknas som ett anrop. Rutinen läses inte alls vid JMP
+(ind), BRK, JAM eller fler än 64 instruktioner. Slingorna är bakåthoppen. Ett indexregisters varv räknas för INX/DEX
+(INY/DEY) med BNE eller BPL, för CPX #n med BNE, BCC eller BCS, och ner till noll med CPX #$FF. En indexerad skrivning når
+från sin bas, eller från en nollsidespekare satt med omedelbara värden före slingan, och så många sidor som en yttre
+slinga stegar med INC av den höga byten.
+
+| Namn | När |
+|---|---|
+| `clear_screen` / `fill_screen` | En slinga skriver samma värde genom ett index (ett omedelbart, eller det rutinen anropas med) över ≥ 960 av en skärms 1 000 byte. Värdet `$20` ger `clear_screen`. Det gäller bara när varje fyllnad hamnar på skärmen eller i färg-RAM, annars blir det `fill_mem`. Skärmarna är `$0400`, skärmblocken och de som skrivningarna till `$d018` pekar ut i varje VIC-bank programmet använder. Det paret kan programmet aldrig ha visat, så en plats där ett `$d018`-värde lägger tecknen, eller där analysen hittat ett teckenset eller en bitmapp, är ingen skärm. Mellanslag över ≥ 960 av 1 000 byte från en kilobytes start (inte nollsidan, inte där VIC ser tecken-ROM, inte i ett teckenset eller en bitmapp) är också `clear_screen` |
+| `fill_colour_ram` | Samma, till färg-RAM `$d800-$dbe7` |
+| `clear_sid` | `$00` till minst `$15` av SID:s register |
+| `clear_bitmap` / `fill_bitmap` | ≥ 7 680 av en bitmapps 8 000 byte (ett bitmappsblock, eller `$d018` med bitmappsläget på), och varje fyllnad hamnar i bitmappen |
+| `fill_mem` | Annars, i RAM och inte i I/O (inte heller genom en pekare vars höga byte sätts till I/O-registrens sida) |
+| `copy_mem` | En slinga läser genom ett index och skriver samma byte genom samma index någon annanstans. En konstant bredvid, i kopians slinga, går bra (en färg till texten). En slinga som bara fyller är ett annat jobb, och högst 3 andra skrivningar tillåts. Inte in i I/O utom färg-RAM, inte genom en pekare till I/O-registrens sida, och inte över sig själv (en förskjutning, också genom samma pekare som den läser genom). Adresser som rutinen skriver in i kopians operander före slingan (självmodifierande kod) är de som gäller |
+| `scroll_left` / `_right` / `_up` / `_down` | Kopian går från skärmen (eller färg-RAM) till samma ställe, med avståndet −1, +1, −40 eller +40 |
+| `copy_charset` | Kopian läser `$d000-$dfff`, och rutinen skriver `$01` |
+| `print_text` | Kopian läser ett textblock och skriver det till skärmen. Eller en slinga som anropar CHROUT (`$ffd2`, och editorns och BASIC:s utskrift) med en indexerad läsning av en sträng och inget annat. Eller STROUT (`$ab1e`) med A och Y omedelbara, pekande på laddade byte som inte är kod |
+| `wait_raster` | Högst 16 instruktioner, inga anrop eller skrivningar, och varje slinga läser `$d011` eller `$d012`. Why säger raden när den jämförs med ett omedelbart värde |
+| `raster_delay` | Samma, i en slinga som räknar med X eller Y: en fördröjning i rader eller bildrutor |
+| `wait_key` | GETIN (`$ffe4`) i en slinga, eller en slinga som läser `$c6`, `$cb` eller `$c5` (bara `$c6` får skrivas) |
+| `wait_fire` / `wait_space` / `wait_space_or_fire` | En slinga läser `$dc00` eller `$dc01` och testar bit 4 (`and #$10`, `bit` med A = `$10`, `cmp #$ef` eller `#$6f`), och väntar tills den trycks ner. En slinga som bara väntar på att den släpps räcker inte |
+| `setup_irq` / `setup_nmi` | Inga slingor eller anrop, högst 40 instruktioner. Exakt en skrivning till vardera byte av vektorn (`$0314` eller `$fffe`; `$0318` eller `$fffa`), från omedelbara värden, och målet är kod. För IRQ krävs SEI eller en skrivning till `$d01a`, `$dc0d` eller `$dd0d`. För NMI krävs en skrivning till `$dd0d`: SEI håller inte NMI borta, och vektorn ensam kan bara tysta RESTORE. Högst 3 andra skrivningar utanför I/O. Why säger att rasteravbrottet slås på eller av bara där värdet till `$d01a` syns (ett omedelbart, eller ORA med ett) |
+| `restore_irq` / `restore_nmi` | Samma, men vektorn i `$0314` (`$0318`) sätts tillbaka till KERNAL:ens egen hanterare (`$ea31`, `$ea7e`, `$ea81`; `$fe47`, `$fe56`, `$fe5e`) |
+| `read_joystick` | `$dc00` eller `$dc01` läses utanför slingor. Minst två test av riktningsbitarna (`and` med en bit, `lsr`, `ror`) och två brancher efter läsningen, och ingen skrivning till I/O (en sprite som flyttas) |
+| `random` | `$d41b` läses (högst 10 instruktioner, inget indexerat, högst en skrivning). Eller ett skiftregister: en variabel skiftas, en konstant EOR:as in när en etta faller ut (BCC eller BCS över `eor #n`) och variabeln skrivs tillbaka. A är då inte det rutinen anropas med (en CRC), och det finns ingen ADC, SBC, SED eller indexering |
+| `init_random` | Bara `$d40e-$d412` skrivs: `$d40f`, och `$d412` = `$80` eller `$81` (brus) |
+| `multiply` / `divide` | En slinga om 8 eller 16 varv som skiftar och, med en carrybranch, adderar (ADC i det överhoppade) eller subtraherar (SBC). Inget indexerat, ingen SED och ingen I/O |
+| `init_music` / `play_music` | Högst 10 instruktioner, inga skrivningar eller slingor, och ett anrop: av musikens init eller play som SID-detekteringen hittat (8.6) |
+
+Musik som skrivs som byte (inte laddad från en .sid, `musicAsSid` av) får `music_init` och `music_play` på spelarens
+init och play, med spelarens adress när det finns flera spelare. Från en .sid heter de redan `music.init` och
+`music.play`.
+
+**Unika.** Ett namn som flera rutiner får, eller som en annan etikett redan har, får adressen efter sig hos var och en:
+`clear_screen_0816`.
+
+**Användarens namn vinner.** Användarens namn på rutinen ersätter det här namnet. Ger användaren namnet till en annan
+adress får rutinen sitt adressnamn igen (i renderingen, `kick.ts`), och appen säger inte att namnet är upptaget. Rutiner
+kända från andra projekt (10.5) föreslås före dessa namn, som inte räknas som tagna. `LabelInfo.why` säger varför rutinen
+fick namnet, och `plain` vad adressnamnet är.
+
+**Inspector** säger på Why-raden för rutinen vid markören vad i koden som gav namnet: *Named clear_screen by what it
+does: its loop stores $20 to the screen at $0400-$07e7*.
+
+**Inställningen** *Name routines by what they do* (Analysis → What to look for, `Settings.nameRoutines`) är på som
+standard.
+
+**Mätt** 2026-12-08 med den vanliga analysen, på samma 1 000 program ur referensarkivet som 8.11h:s senaste mätning.
+Av 21 028 rutinstarter med ett adressnamn får 1 078 ett namn efter vad koden gör (5,1 %), i 486 av programmen. Flest
+blir `copy_mem` (311), `setup_irq` (205), `fill_mem` (187), `wait_raster` (67), `scroll_left` (35), `restore_irq` (32),
+`print_text` (32), `fill_colour_ram` (27), `raster_delay` (25), `clear_sid` (23) och `clear_screen` (21). Resten har
+färre än 20 var. Namnen gicks igenom för hand i tre slumpmässiga urval,
+och varje fel rättades innan nästa urval drogs:
+
+| Urval | Fel namn | Namn som bara säger en del |
+|---|---|---|
+| 1: 100 namn (frö 20261208) | 2, båda i samma intro: ett tecken i ett teckenset som roterades blev `scroll_left` och `scroll_right`, eftersom ett `$d018`-värde i en annan bank lade en skärm där | 4: en fyllnad av skärmen som också tömde 8K, två kopior med en egen slinga som fyller, en kopia genom en pekare till `$d0xx` |
+| 2: 100 namn (frö 777) | 2: en förskjutning genom samma pekare blev `copy_mem`, och en rutin som satte tillbaka KERNAL:ens `$ea31` och slog av rasteravbrottet blev `setup_irq` | 1: en `fill_colour_ram` som också ställer in VIC-banken och läget |
+| 3: 50 nya namn (frö 4242) och 10 av de 32 `restore_irq` (frö 99), med reglerna som de är nu | 0 | 2: en `restore_irq` som också nollställer VIC och SID, en `fill_mem` som också skriver ändarna |
+
+Av 260 namn som granskats var alltså 4 fel (1,5 %), och alla 4 är rättade. Med reglerna som de är nu var 0 av 60 fel,
+vilket ger en övre gräns på omkring 5 % (95 %). Why-texten hade dessutom några brister som också rättades: byte som
+räknades två gånger, och adresser som självmodifierande kod sätter före slingan. Före urvalen granskades några namn av
+varje sort i en första mätning. Den gav reglerna för `raster_delay`, `wait_fire` (väntan på att knappen trycks ner),
+`setup_nmi` (`$dd0d`), `random` (inget indexerat), `clear_screen` på en kilobytes start och högst 3 andra skrivningar vid
+en kopia.
+
+Test: `packages/core/test/routine-names.test.ts`. Den har varje mönster, och look-alikes som inte får något namn: en
+fyllnad med ett anrop eller en annan slinga, en slinga som skriver sitt index eller en summa, en kopia med EOR, en
+fyllnad eller kopia in i I/O, en förskjutning över sig själv, en rastervänta som också skriver `$d020`, en
+tangentbordsskanning, ett enda test av `$dc01`, en väntan på att spaken släpps, en sprite som flyttas med det som lästs,
+ett CRC-steg, en additionsslinga, en BCD-omvandling, en bitsräkning, brus som XOR:as över byte, ett val ur en tabell med
+brus, en kopia med fler skrivningar, en fyllnad av skärmen som också tömmer 8K (`fill_mem`), en kopia med en egen
+fyllande slinga, en förskjutning genom samma pekare, en kopia genom en pekare till VIC:s sida, ett tecken i ett
+teckenset som roteras där ett annat `$d018`-värde skulle lägga en skärm, en vektor satt utan att avbrott slås av eller
+på, och en NMI-vektor till en RTI utan `$dd0d`. Där finns också unika namn, namnen i renderingen och exporten, användarens namn som vinner (även givet
+till en annan adress) och inställningen. E2e: *routines are named by what they do: …* i
+`apps/desktop/e2e/routine-names.spec.ts` (listningen, Inspectorns Why, användarens namn på en annan rutin och
+inställningen av).
 
 ### 8.10 Konfidens och förklaringar
 

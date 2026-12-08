@@ -195,7 +195,7 @@ export function Inspector({ source, A, R, project, cursor, sel, colors, heatMode
             {loadedRl && <><dt>Runs at</dt><dd className="mono"><button className="linkish mono" title="Go to where it runs" onClick={() => onNavigate(loadedRl.to)}>${h4(loadedRl.to)}–${h4(loadedRl.to + loadedRl.end - loadedRl.start - 1)}</button></dd></>}
             {runRl && <><dt>Loaded at</dt><dd className="mono">${h4(loadAddress(A, blk.start))}–${h4(loadAddress(A, blk.end - 1))} <span className="muted">· in </span><button className="linkish mono" title="Go to the relocated block, where it is loaded" onClick={() => onNavigate(runRl.start)}>{R.labels.get(runRl.start)?.name ?? `$${h4(runRl.start)}`}</button></dd></>}
             {voff && <><dt>Shown at</dt><dd className="mono">${h4(voff.to + Math.max(blk.start, voff.start) - voff.start)}–${h4(voff.to + Math.min(blk.end, voff.end) - 1 - voff.start)} <span className="muted">· offset {shiftText(voff)}</span></dd></>}
-            <dt>Why</dt><dd>{blk.reason || '—'}</dd>
+            <dt>Why</dt><dd>{blk.reason || '—'}{lb?.why && !lb.user && <span className="why-name"><br />Named <span className="mono">{lb.name}</span> by what it does: {lb.why}</span>}</dd>
             {blk.props.custom && !blk.props.struct?.length && <><dt>Custom type</dt><dd>{blk.props.custom}</dd></>}
             {blk.props.struct?.length ? <><dt>Struct</dt><dd className="mono" aria-label="The struct's fields">{blk.props.custom ? `${blk.props.custom}: ` : ''}{structText(blk.props.struct)} <span className="muted">· {Math.floor((blk.end - blk.start) / structSize(blk.props.struct))} × {structSize(blk.props.struct)} bytes</span></dd></> : null}
             <dt>Refs in</dt><dd>{xin}</dd>

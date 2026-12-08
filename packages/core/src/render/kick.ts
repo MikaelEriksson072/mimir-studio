@@ -146,12 +146,18 @@ function renderWith(A: AnalysisResult, project: ProjectInput, opts: RenderOption
 
   // final labels: auto + user (user wins)
   const labels = new Map<Addr, RenderLabel>();
-  for (const [a, l] of A.labels) labels.set(a, { name: l.name, kind: l.kind, user: false });
+  for (const [a, l] of A.labels) labels.set(a, l.why ? { name: l.name, kind: l.kind, user: false, why: l.why, plain: l.plain } : { name: l.name, kind: l.kind, user: false });
   for (const [k, name] of Object.entries(project.labels || {})) { const a = +k; if (name) labels.set(a, { name, kind: (labels.get(a) || { kind: 'user' }).kind || 'user', user: true }); else labels.delete(a); }
   const zp = new Map<Addr, ZpVar>(A.zp);
   for (const [a, l] of labels) if (a < 0x100 && !loaded(a) && l.user) { zp.set(a, { name: l.name, user: true }); labels.delete(a); }
   // the pairs the user set: `name` and `name+1`, or two variables where the analysis made a pointer
   applyZpPairs(zp, project.zpPairs, a => !loaded(a));
+  // 8.9b: a name from what a routine does gives way to the user's: where the user gave it to another address, the
+  // routine has its address name again
+  const userNames = new Set<string>();
+  for (const l of labels.values()) if (l.user) userNames.add(l.name);
+  for (const z of zp.values()) if (z.user) userNames.add(z.name);
+  for (const [a, l] of labels) if (!l.user && l.plain != null && userNames.has(l.name)) { if (l.plain) labels.set(a, { name: l.plain, kind: l.kind, user: false }); else labels.delete(a); }
   // a pointer's high byte is written `<name>+1`: it follows the name of its low byte when that is renamed
   for (const [a, z] of zp) if (z.off) { const base = zp.get(a - z.off); if (base && base.name !== z.name) zp.set(a, { ...z, name: base.name }); }
   // 10.4: where a view offset shows its bytes, the analysis's labels there are named by the address shown, and each

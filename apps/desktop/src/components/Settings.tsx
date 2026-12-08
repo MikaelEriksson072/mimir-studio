@@ -248,6 +248,9 @@ export function SettingsModal({ settings, prefs: prefs0, desktop, editors, asm: 
         chk('detectMusic', 'Detect SID music', 'JMP init/play tables, the code they reach (traced or not), SID register writes and note tables.'),
         chk('detectGfx', 'Detect graphics', 'From $d018/$dd00/sprite pointer writes, then sizes and alignment.'),
         chk('detectText', 'Detect text', 'PETSCII printed through KERNAL, screen codes copied to screen RAM.'),
+        chk('nameRoutines', 'Name routines by what they do', 'clear_screen, copy_mem, wait_raster … in place of sub_1234, where the code says it plainly.',
+          'A routine nobody named gets a name from its code when it does that one thing: clear_screen or fill_screen, fill_colour_ram, fill_mem, clear_sid, clear_bitmap, copy_mem, copy_charset, print_text, scroll_left (right, up, down), wait_raster, raster_delay, wait_key, wait_fire, wait_space, setup_irq, setup_nmi, restore_irq, restore_nmi, read_joystick, random, init_random, multiply, divide, init_music and play_music; music written as bytes (not loaded from a .sid) gets music_init and music_play. The Inspector\'s Why says what in the code gave the name.\n'
+          + 'Your names win: a routine whose name you give another one has its address name again, and the routines known from other projects are suggested over these.'),
       ] },
       { title: 'Tracing the code', items: [
         chk('illegal', 'Trace undocumented opcodes', 'LAX, SAX, DCP, ISC… common in demos.'),

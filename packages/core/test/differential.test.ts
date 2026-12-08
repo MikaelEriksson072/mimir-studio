@@ -25,9 +25,9 @@ function compare(p: ProjectInput) {
   // both engines get their own copy of the input
   const clone = (): ProjectInput => ({ ...p, files: p.files.map(f => ({ ...f, bytes: f.bytes.slice() })) });
 
-  // following $01 and the VIC bank, and decoding code islands, are new in the production engine (the prototype has
-  // no such passes): off here
-  const A = analyze({ ...clone(), settings: { ...p.settings, bankTracking: false, codeIslands: false } });
+  // following $01 and the VIC bank, decoding code islands and naming routines by what they do are new in the
+  // production engine (the prototype has no such passes): off here
+  const A = analyze({ ...clone(), settings: { ...p.settings, bankTracking: false, codeIslands: false, nameRoutines: false } });
   const refInput = clone();
   const RA = KR.analyze(refInput);
 

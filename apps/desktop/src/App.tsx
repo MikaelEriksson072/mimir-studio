@@ -48,6 +48,9 @@ const SCRIPTS_FOLD_KEY = 'kr.scriptsFold';
 /** the side panel is folded in by Debug chosen in the Analysis overview: shown again when debugging stops */
 const DEBUG_SIDE_KEY = 'kr.reasmSideFold';
 /** what each of the music's names in a script is (the editor's suggestions and hovers say it) */
+/** a name the analysis gave a routine from what its code does (spec 8.9b): the user's names and the known routines'
+ *  take it, and the routine has its address name again */
+const byWhat = (l: { user: boolean; plain?: string }): boolean => !l.user && l.plain != null;
 const MUSIC_FIELD_TEXT: Record<MusicField, string> = { location: 'music: where it is loaded (LoadSid)', init: 'music: its init routine', play: 'music: its play routine', size: 'music: its length in bytes, no address' };
 import { blockStep, foldLines } from './lib/fold';
 import { closeWindow, holdClose, whenClosing } from './lib/closing';
@@ -2763,12 +2766,13 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     update(`Remove all ${n} view offset${n === 1 ? '' : 's'}`, d => { d.viewOffsets = undefined; });
     toast(`${n} view offset${n === 1 ? ' is' : 's are'} gone: the listing shows the bytes where they are loaded`, 'ok');
   };
-  /** another address has the name, or a zero-page variable (they share the name space) */
-  const nameTaken = (name: string, addr: Addr) => [...R.labels].some(([a, l]) => a !== addr && l.name === name) || [...R.zp].some(([a, z]) => a !== addr && !z.off && z.name === name);
+  /** another address has the name, or a zero-page variable (they share the name space); a name the analysis gave a
+   *  routine from what it does (spec 8.9b) gives way: that routine has its address name again */
+  const nameTaken = (name: string, addr: Addr) => [...R.labels].some(([a, l]) => a !== addr && l.name === name && !byWhat(l)) || [...R.zp].some(([a, z]) => a !== addr && !z.off && z.name === name);
   const rename = (addr: Addr, name: string): boolean => {
     // a name the project's assembler takes (64tass: not starting with _, which is local there, and not len, true …)
     if (name && !labelFor(asm, name, validLabel)) { setLabelError(asm === '64tass' ? 'Use letters, digits and _ only, start with a letter (64tass takes a name starting with _ as local), and avoid mnemonic and function names.' : 'Use letters, digits and _ only, start with a letter or _, and avoid mnemonic names.'); toast(`"${name}" is not a valid ${ASSEMBLERS[asm].name} label`, 'err'); return false; }
-    for (const [a, l] of R.labels) if (a !== addr && l.name === name) { setLabelError(`"${name}" is already used at $${h4(a)}.`); toast(`"${name}" is already used at $${h4(a)}`, 'err'); return false; }
+    for (const [a, l] of R.labels) if (a !== addr && l.name === name && !byWhat(l)) { setLabelError(`"${name}" is already used at $${h4(a)}.`); toast(`"${name}" is already used at $${h4(a)}`, 'err'); return false; }
     // zero-page variables share the name space (a pointer's high byte is <name>+1, not a name of its own)
     for (const [a, z] of R.zp) if (a !== addr && !z.off && z.name === name) { setLabelError(`"${name}" is already the zero-page variable at $${h2(a)}.`); toast(`"${name}" is already the zero-page variable at $${h2(a)}`, 'err'); return false; }
     update(name ? `Rename $${h4(addr)} to ${name}` : `Restore label at $${h4(addr)}`, d => { if (name) d.labels[addr] = name; else delete d.labels[addr]; });
@@ -2790,8 +2794,9 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   };
   const knownHere = useMemo(() => knownRoutines(A, library), [A, library]);
   /** the names to suggest: where the user has given none, each a name the program does not have yet */
+  // (the names the analysis gave routines from what they do give way to the known ones: not taken)
   const suggested = useMemo(() => routineSuggestions(knownHere, project.labels, a => R.labels.get(a)?.name,
-    [...[...R.labels.values()].map(l => l.name), ...[...R.zp.values()].map(z => z.name)], n => labelFor(asm, n, validLabel)), [knownHere, project.labels, R, asm]);
+    [...[...R.labels.values()].filter(l => !byWhat(l)).map(l => l.name), ...[...R.zp.values()].map(z => z.name)], n => labelFor(asm, n, validLabel)), [knownHere, project.labels, R, asm]);
   const nameKnown = (list: readonly RoutineMatch[] = suggested) => {
     if (!list.length) { toast(library.length ? 'No routine of this program is known from another project (or each has its name already)' : 'Mimir knows no routines yet: it learns the ones you name (N on a routine)', 'info'); return; }
     update(list.length === 1 ? `Name $${h4(list[0].addr)} ${list[0].name} (a known routine)` : `Name ${list.length} known routines`, d => { for (const m of list) d.labels[m.addr] = m.name; });

@@ -1529,6 +1529,14 @@ memory configuration and VIC bank (`bankTracking`, `Project.bankZones`): the dif
     in their runs. Tests: `test/music.test.ts` (a command past the song with `ldx #5 / jmp cmd` into the middle of the
     player's init: its run plays the song, but it is no block; with a player that plays nothing in its run it is found
     and its block joins the player's).
+74. Routine names from what the code does (`Settings.nameRoutines`, on by default, spec 8.9b,
+    `packages/core/src/analyze/names.ts`) are new: a routine nobody named (`sub_`, `fx_`, `code_`, `ran_`) whose code
+    plainly does one thing is `clear_screen`, `copy_mem`, `wait_raster`, `setup_irq` … (`LabelInfo.why` says why,
+    `plain` is the address name it falls back to where the user gives the name to another address), and music written
+    as bytes gets `music_init` and `music_play`. The differential test runs with it off. On the same 1 000 programs as
+    spec 8.11h, 1 078 of 21 028 routine starts with an address name get one (5.1 %); 4 of 260 hand-checked names were
+    wrong, all fixed, and none of 60 on the final rules. Tests: `test/routine-names.test.ts`, e2e
+    `routine-names.spec.ts`.
 
 ## Roadmap
 

@@ -117,6 +117,9 @@ export interface Settings {
   /** deep analysis: slower, re-analyses until the problems are at a minimum (guesses are traced on trial, calls into
    * ROM, self-modified jump targets and branches with known flags are not followed) */
   deepAnalysis: boolean;
+  /** routines nobody named get a name from what their code does (clear_screen, copy_mem …, spec 8.9b) instead of
+   *  their address name (sub_1234), where the code says it plainly */
+  nameRoutines: boolean;
   // output
   /** the assembler the source is written for and built with: Kick Assembler 5.x or 64tass (spec 11.8) */
   assembler: AssemblerId;
@@ -1074,7 +1077,9 @@ export interface LohiTable {
 export interface IndirectJump { pc: Addr; ptr: Addr }
 export interface ZpVar { name: string; ptr?: boolean; off?: number; user?: boolean }
 export interface ImmediateHint { kind: 'lo' | 'hi'; target: Addr }
-export interface LabelInfo { name: string; kind: string }
+/** `why` and `plain`: a name the analysis gave a routine from what its code does (spec 8.9b), why, and the address name
+ *  it has where the user gives that name to another address ('' none: the label goes) */
+export interface LabelInfo { name: string; kind: string; why?: string; plain?: string }
 
 export interface Stats {
   mn: Record<string, number>;
@@ -1293,7 +1298,8 @@ export interface FileLine { k: 'file'; a: Addr; text: string; fi: number }
 export interface GfxLine { k: 'gfx'; a: Addr; n: number; kind: 'sprite' | 'chars' | 'bitmap'; unit: number; col: number; cols: number; rows: number; blk: Addr; mc: boolean; colors?: { bg: number; fg: number; mc1: number; mc2: number }; cmt?: string; cmtAt?: Addr[]; names?: { a: Addr; name: string }[]; pad?: boolean }
 export type ListingLine = Line | FileLine | GfxLine;
 
-export interface RenderLabel { name: string; kind: string; user: boolean }
+/** `why`, `plain`: as LabelInfo's, for a name from what a routine's code does (spec 8.9b) */
+export interface RenderLabel { name: string; kind: string; user: boolean; why?: string; plain?: string }
 export interface RenderProblem { lvl: 'err'; msg: string; addr: Addr | undefined }
 
 export interface RenderResult {

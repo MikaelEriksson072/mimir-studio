@@ -18,6 +18,7 @@ import { memConfig } from './banks';
 import { vicEvidence } from './vic';
 import { classify, type Classification } from './classify';
 import { makeLabels } from './labels';
+import { musicLabels, routineNames } from './names';
 import { codeIslands, diagnostics, ioLabelNotice, statistics, type CodeIsland } from './diagnostics';
 import { findLoaders } from './loaders';
 import { rasterIrqs } from './raster';
@@ -132,6 +133,11 @@ function analyzeOnce(project: ProjectInput, deepIn: Deep | null, text: ReadonlyS
   }
   if (rounds) { takeBack(logAt); stage(true); }
   const { labels, zp } = makeLabels(ctx, cls, vic); // 5.12
+  // 8.9b: names from what the routines nobody named do, and the music's init and play where it is written as bytes
+  if (ctx.S.nameRoutines) {
+    for (const r of routineNames(ctx, cls, vic, mcfg, labels)) { const l = labels.get(r.addr)!; labels.set(r.addr, { ...l, name: r.name, why: r.why, plain: l.name }); }
+    if (!ctx.S.musicAsSid) musicLabels(cls.music, labels);
+  }
   diagnostics(ctx, cls.blocks); // 5.13
   ioLabelNotice(ctx, labels); // 5.13: I/O named as RAM because bank tracking is off
   const copies = findCopies(ctx); // 8.1b

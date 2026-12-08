@@ -414,11 +414,12 @@ describe('code islands', () => {
     const setup = 0x0813;
     expect(findBlock(A.blocks, setup)).toMatchObject({ type: 'code', start: setup, reason: 'nothing traced reaches it, but it decodes as a routine' });
     expect(A.entryKind.get(setup)).toBe('guess');
-    expect(label(A, setup)).toBe('code_0813');
+    // (named by what it does: it installs an IRQ, spec 8.9b)
+    expect(label(A, setup)).toBe('setup_irq');
     // the handler it installs is found through the vector it writes
     expect(A.entryKind.get(0x0825)).toBe('irq');
     expect(A.log.some(l => l.msg === 'Unreached code at $0813: 9 instructions ending in RTS, so it is decoded as code. Mark it as data (D) if it is not.')).toBe(true);
-    expect(src).toMatch(/code_0813:\s+sei/);
+    expect(src).toMatch(/setup_irq:\s+sei/);
     expect(V.ok).toBe(true);
   });
 
