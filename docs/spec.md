@@ -5755,6 +5755,45 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     där de landar), inte först när nästa instruktion ska köras. Maskinen står då som den stod: ett steg bakåt till
     instruktionen där A sattes för hand visar A med det satta värdet (förut det gamla, tills nästa steg). Ett
     märke av debuggerns egna som redan gjorts om där läggs inte i loggen en gång till (`C64Past.note`).
+    **Körning baklänges** (2026-12-09, användarens önskan: köra programmet baklänges i debugläget, med
+    brytpunkterna och watchpointsen som vanligt): knappen *Run back* först bland bakåtknapparna i re-assemblerns
+    debuggers rad (`Ctrl+Shift+Enter`, *Continue*s tangent med Shift; också i koden och i kommandopaletten) är
+    *Continue* med tiden åt andra hållet. Hela C64:an går tillbaka till det senaste ögonblicket före där den står
+    då en körning framåt hade stannat: vid en brytpunkt som är på och vars villkor håller, vid en watchpoint
+    (före instruktionen som läser eller skriver den, eller efter den som ändrade den, som 13.2f säger), vid en
+    brytpunkt i stationens kod (stationen hållen före sin instruktion, som framåt) och vid ett stopp på laddningar.
+    Finns inget sådant går den till där körningens förflutna börjar och säger det. Maskinen står sedan som efter
+    ett steg bakåt: det inspelade efter den står kvar, *Continue* spelar samma körning igen och stannar på samma
+    ställen, och panelen säger samma sak som när körningen framåt stannade där (*Stopped after … wrote …: it was
+    $04 and is $05 now*). Statusraden säger hur långt det gick (*Ran back 134,130 instructions to 0.66 s: the
+    watchpoint on $0819, after the instruction that wrote it*). En gång till går till stoppet före det.
+    Ingenting körs baklänges. Det förflutna är sparade bilder av maskinen (ovan), och maskinen är deterministisk,
+    så sökningen (`RunBack` i core `run-back.ts`) går en del i taget bakåt: maskinen läggs tillbaka som bilden före
+    delen har den (`C64Past.partBefore`, `AsmC64.backStart`) och körs fram till delens slut (`backOn`), och efter
+    varje instruktion frågas brytpunkterna och watchpointsen med samma funktioner som en körning framåt
+    (`watchAfter`, brytpunktens villkor, `watchBefore`). Sista gången något håller i delen är där den stannar; en
+    del utan något gås förbi och delen före tas. Sedan körs maskinen från delens början till den instruktionen en
+    gång till. En brytpunkt i stationens kod hittas på vad stationens CPU körde (`Drive.ran`, `AsmC64.driveRan`:
+    C64-instruktionen under vilken stationen kom dit); maskinen läggs före den instruktionen och körs med stoppet
+    satt i stationen, som då håller den före sin instruktion. Det görs i bitar om 24 ms så att fönstret ritar
+    emellan: skärmen och tidslinjen går bakåt medan den letar, platsen i raden säger `RUNNING BACK`, och *Pause*
+    stannar den så långt bak som den har letat.
+    Räknarna följer med tillbaka: gångerna en brytpunkts villkor höll och en watchpoints läsningar och skrivningar
+    som sökningen gick tillbaka över dras av, och efter ett stopp på en skrivning är den skrivningen watchpointens
+    senaste. En brytpunkt som bara stannar var n:te gång går efter den räknaren som den var då, så körningen
+    baklänges stannar där körningen framåt stannade; där räknaren är slut (gångerna före brytpunkten sattes, eller
+    som stegades förbi för hand) stannar varje gång. Tangenter på C64-skärmen och klick i tidslinjen tas inte
+    medan den går bakåt (en tangent hade gjort körningen till en ny därifrån); görs något annat med maskinen
+    (en disk byts, ett fusk slås av) slutar sökningen där maskinen står. Knappen är grå som *Back* (det förflutna
+    sparas inte, eller når inte längre bak), och tangenten säger varför.
+    Inte gjort: stoppet där körningen hoppar in i kod programmet skrev frågas inte baklänges (det går efter ett
+    märke körningen framåt sätter när den stannar där); Assemblerns debugger och skriptens `debug` har inte *Run
+    back*; körning i enbart minnet har inget förflutet. Prövat: core `test/run-back.test.ts` (samma stopp som
+    körningen framåt i omvänd ordning och maskinen som en rak körning dit ger, villkor och var n:te gång,
+    watchpoints före och efter med räknarna som de var vid varje stopp, paus, avbruten sökning, och stationens
+    brytpunkter i snabbladdarens bitslinga med stationen hållen vid samma pass som framåt) och e2e *Run back in
+    the whole C64: …* (en watchpoint med villkor tre stopp fram och två tillbaka, till körningens början,
+    en brytpunkt en instruktion och 514 instruktioner bak, och förbi en som är avslagen).
     **I Assemblerns debugger** (2026-12-06, användarens önskan: steg bakåt i Assemblerns debugger): Assemblerns
     Debug i hela C64:an har allt detta. Körningens förflutna sparas från programmets första instruktion, där Debug
     stannar först (`AsmC64.keepPast`, med *Rewind* och *Loads* på), verktygsraden har *Back*, *Back over* och *Back out* efter
@@ -6739,6 +6778,7 @@ och kör fram till instruktionen.
 |---|---|---|
 | *Continue* / *Pause* | `Ctrl+Enter` | vidare till nästa brytpunkt; hela C64:an i sin tid med skärmen levande, i hastigheten som *Speed* i skärmens huvud säger (10.7) |
 | *Step* | `F8` | nästa instruktion, in i en `JSR` |
+| *Run back* | `Ctrl+Shift+Enter` | *Continue* baklänges: tillbaka till senaste brytpunkten eller watchpointen före där körningen står, annars till där det förflutna börjar (bara hela C64:an, med *Rewind* på; 10.7, Körning baklänges) |
 | *Back* | `Ctrl+Shift+F8` | ett steg bakåt: hela C64:an som den var före instruktionen den körde sist (bara hela C64:an, med *Rewind* på; 10.7, Tillbaka i tiden) |
 | *Back over* | `Ctrl+Shift+F6` | ett steg bakåt; över en hel rutin eller ett avbrott när instruktionen före är dess `RTS` eller `RTI` |
 | *Back out* | `Ctrl+Alt+F6` | till före rutinen den är i anropades (dess `JSR`, eller instruktionen avbrottet togs efter) |
@@ -6752,8 +6792,8 @@ och kör fram till instruktionen.
 `Ctrl+F5` startar från programmets start. Tangenterna gäller i listningen, Memory och Graphics när ingen dialog är
 öppen och inget fält har fokus.
 
-Knapparna står i grupper med ett streck mellan: *Continue*/*Pause*, *Step*, *Over*, *Out*; i hela C64:an *Back*,
-*Back over*, *Back out*; *Loop*, *To cursor*, (*Freeze*), *Stop*. Efter dem kommer var körningen är, hur den debuggas,
+Knapparna står i grupper med ett streck mellan: *Continue*/*Pause*, *Step*, *Over*, *Out*; i hela C64:an *Run back*,
+*Back*, *Back over*, *Back out*; *Loop*, *To cursor*, (*Freeze*), *Stop*. Efter dem kommer var körningen är, hur den debuggas,
 fynden, *C64 + drive* och *C64 screen*. Har raden inte plats för allt bryts den på två rader: en grupp som inte får
 plats börjar nästa rad (strecket före den syns inte där), och var körningen är med resten flyttar ned som en del,
 efter en egen bredd (400 px) så att en längre plats eller fynden som tillkommer inte flyttar den mellan raderna.
@@ -6761,7 +6801,10 @@ Knapparna har sina tangenter så länge grupperna med tangenter får plats på t
 smal rad bara ikonerna (namnet står kvar för skärmläsare och i tooltipen). *Continue* och *Pause* delar en plats lika
 bred som den bredare av dem, så att raderna inte ändras när körningen startar och stannar. (I hela C64:an med raden
 1400 px bred, där allt efter *To cursor* förut hamnade utanför den: *Continue* … *Back out* på första raden, *Loop*,
-*To cursor*, *Stop* och var körningen är på den andra, alla med tangenter.)
+*To cursor*, *Stop* och var körningen är på den andra, alla med tangenter. Med *Run back* i gruppen, 2026-12-09, är
+bakåtgruppen 770 px med tangenter, och hela C64:ans rad visar tangenterna från 1320 px i stället för 1110: under det
+hade grupperna tagit tre rader. Av samma skäl har den bara ikonerna under 680 px i stället för 665: *Continue* …
+*Out* bredvid bakåtgruppens fyra är 666 px med sina ord.)
 
 När raden kommer upp med en ny körning lyser den upp en stund (ett par sekunder,
 två pulser i accentfärgen; stilla sken med *reduced motion*), så att det syns att den finns där. Kommer den
@@ -6889,7 +6932,7 @@ brytpunktens färg när den stannade på en), brytpunkterna har en röd punkt br
 tooltipen), och är körningen utanför programmet markeras raden den körs för. Markören följer med, och består
 projektet av flera källfiler byter fliken till filen instruktionen ligger i. Raden med knappar och panelen visas där
 också, och `Ctrl+F5` från källfliken startar debuggern där i stället för att byta till listningen. Tangenterna
-gäller i koden (`F8`, `Ctrl+Shift+F8`, `Ctrl+Shift+F6`, `Ctrl+Alt+F6`, `F6`, `Shift+F6`, `Ctrl+F6`, `Ctrl+Enter`, `Alt+F8` och `Ctrl+F8` för radens brytpunkt);
+gäller i koden (`F8`, `Ctrl+Shift+F8`, `Ctrl+Shift+F6`, `Ctrl+Alt+F6`, `F6`, `Shift+F6`, `Ctrl+F6`, `Ctrl+Enter`, `Ctrl+Shift+Enter`, `Alt+F8` och `Ctrl+F8` för radens brytpunkt);
 när det inte debuggas sätter `F8` i koden en brytpunkt på radens instruktion, som i listningen. De är Monaco-actions
 med ett eget villkor (`mimirSourceDebug`), inte kommandon: en kommandotangent hade gällt alla Monaco-editorer, och
 skripteditorn och Assemblern har egna `F8`. Källan är fortfarande skrivskyddad; var en instruktion ligger kommer

@@ -1884,7 +1884,7 @@ test('Over and Out backwards in the whole C64: back over a routine that returned
     await steps('0810', '0819');
   });
 
-  await test.step('the bar too narrow for its ten buttons and where the run is in one row: its groups on two rows, every button seen with its keys, then without them; Continue and Pause in one place', async () => {
+  await test.step('the bar too narrow for its eleven buttons and where the run is in one row: its groups on two rows, every button seen with its keys, then without them; Continue and Pause in one place', async () => {
     // the bar is sized by its own width, the window by the room around the bar as it is: that room is the activity bar,
     // the side panel and the inspector's strip, and the window's frame, which is Windows' own (13 pixels when this was
     // written, 16 after an update of Windows, which made the bar 1397 pixels wide in a window of 1765)
@@ -1896,7 +1896,7 @@ test('Over and Out backwards in the whole C64: back over a routine that returned
     };
     const group = (name: string) => bar.getByRole('group', { name });
     const top = async (l: Locator) => Math.round((await l.boundingBox())?.y ?? -1);
-    await expect(group('Step back').getByRole('button')).toHaveText([/^Back(?! o)/, /^Back over/, /^Back out/]);
+    await expect(group('Step back').getByRole('button')).toHaveText([/^Run back/, /^Back(?! o)/, /^Back over/, /^Back out/]);
     // the bar 1400 pixels wide (where its row cut Stop and what came after it off): stepping and stepping back on the
     // first row, Loop, To cursor, Stop and where the run is on the second, all with their keys
     await size(1400);
@@ -1908,7 +1908,7 @@ test('Over and Out backwards in the whole C64: back over a routine that returned
     expect(await barFits(bar)).toEqual([]);
     await shot(page, 'reasm-back-two-rows');
     // the bar as wide as in windows of 1920, 1480 (as the window opens), 1300, 1100 and 1000 pixels with the frame of 13
-    for (const [w, keys] of [[1555, true], [1115, true], [935, false], [735, false], [635, false]] as const) {
+    for (const [w, keys] of [[1555, true], [1325, true], [1315, false], [1115, false], [935, false], [735, false], [670, false], [635, false]] as const) {
       await size(w);
       await expect(bar.getByRole('button', { name: /^Back over/ }).locator('kbd')).toBeVisible({ visible: keys });
       expect(await barFits(bar), `the bar ${w} pixels wide`).toEqual([]);
@@ -2425,4 +2425,107 @@ test('a G64 made without the key track its drive code looks for is mounted with 
     await page.getByRole('button', { name: 'Eject disk' }).click();
     await expect(note).toHaveCount(0);
   });
+});
+
+/** 10 SYS2061: a count of 16 bits in the two bytes after the code, the high one counted up every 256th round (some
+ *  2 ms of the C64's) and round again in 0.6 s
+ *    080d inc $0818 / 0810 bne $080d / 0812 inc $0819 / 0815 jmp $080d / 0818 .byte 0, 0 */
+const COUNT16 = [0x01, 0x08, 0x0b, 0x08, 0x0a, 0x00, 0x9e, 0x32, 0x30, 0x36, 0x31, 0x00, 0x00, 0x00,
+  0xee, 0x18, 0x08, 0xd0, 0xfb, 0xee, 0x19, 0x08, 0x4c, 0x0d, 0x08, 0x00, 0x00];
+
+test('Run back in the whole C64: the run goes back to the last watchpoint and the last breakpoint before it, where Continue stopped, past one that is off, and to the earliest time kept when none is on the way', async ({ app, page, workDir }) => {
+  const vice = 'C:\\C64\\VICE';
+  const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };
+  test.skip(!process.env.C64_ROMS && !found(), 'needs VICE\'s ROMs');
+  const file = join(workDir, 'count16.prg');
+  writeFileSync(file, Uint8Array.from(COUNT16));
+  await waitForListing(page);
+  await stubDialogs(app, { open: [file] });
+  await page.keyboard.press('Control+o');
+  await expect(toast(page, 'Loaded count16.prg at $0801')).toBeVisible();
+  await waitForListing(page);
+  await runsIn(page, /whole C64/);
+  const list = page.getByRole('region', { name: 'Breakpoints' });
+  const table = list.getByRole('table', { name: 'All breakpoints' });
+  const row = (key: string | number) => table.locator(`tbody tr[data-key="${key}"]`);
+  const kind = list.getByRole('combobox', { name: 'What the new stop is' }), adr = list.getByRole('textbox', { name: 'Address of the new stop' });
+  const HIGH = 'a2073-2074', hits = row(HIGH).locator('.break-hits'), high = row(HIGH).locator('.break-value .break-byte');
+  const panel = page.getByRole('complementary', { name: 'Debugger' });
+  const bar = page.getByRole('group', { name: 'Debugging' });
+  const runBack = bar.getByRole('button', { name: /^Run back/ });
+
+  await test.step('a watchpoint on the count\'s high byte, when it changes to 5; Continue stops at it three times, 0.6 s of the C64\'s apart', async () => {
+    await page.keyboard.press('Control+Alt+b');
+    await kind.selectOption('change');
+    await adr.fill('$0819');
+    await adr.press('Enter');
+    await row(HIGH).getByRole('button', { name: 'Condition of the watchpoint on $0819' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Stop when').fill('value == 5');
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await expect(row(HIGH)).toContainText('when value == 5');
+    await page.keyboard.press('Control+F5');
+    await expect(bar).toContainText('the whole C64: RUN typed at READY', { timeout: 30_000 });
+    await expect(pcAdr(page)).toHaveText('080d');
+    // (nothing to go back to where the run's past is kept from)
+    await expect(runBack).toBeDisabled();
+    for (const n of ['5w 5r', '261w 261r', '517w 517r']) {
+      await page.keyboard.press('Control+Enter');
+      await expect(hits).toHaveText(n);
+      await expect(pcAdr(page)).toHaveText('0815');
+      await expect(panel).toContainText('it was $04 and is $05 now');
+    }
+    await expect(runBack).toBeEnabled();
+  });
+
+  await test.step('Run back: to the stop before, and the one before that, each as Continue left it; then to where the past is kept from', async () => {
+    await runBack.click();
+    await expect(hits).toHaveText('261w 261r');
+    await expect(toast(page, /^Ran back [\d,]+ instructions to \d+\.\d+ s: the watchpoint on \$0819, after the instruction that wrote it/)).toBeVisible();
+    await expect(pcAdr(page)).toHaveText('0815');
+    await expect(panel).toContainText('Stopped after');
+    await expect(panel).toContainText('it was $04 and is $05 now');
+    await expect(high).toHaveText(['05']);
+    await expect(row(HIGH)).toHaveClass(/\bhere\b/);
+    await shot(page, 'reasm-run-back');
+    // (the key, as Continue's with Shift)
+    await page.keyboard.press('Control+Shift+Enter');
+    await expect(hits).toHaveText('5w 5r');
+    await expect(pcAdr(page)).toHaveText('0815');
+    await expect(panel).toContainText('it was $04 and is $05 now');
+    // nothing stops it before that: the earliest time kept, the program's first instruction
+    await page.keyboard.press('Control+Shift+Enter');
+    await expect(toast(page, /^Ran back to 0\.00 s, the earliest time the run's past is kept from/)).toBeVisible();
+    await expect(pcAdr(page)).toHaveText('080d');
+    await expect(hits).toHaveText('');
+    await expect(high).toHaveText(['00']);
+    await expect(runBack).toBeDisabled();
+    // and on again the run is the one it was: Continue stops where it stopped first
+    await page.keyboard.press('Control+Enter');
+    await expect(hits).toHaveText('5w 5r');
+    await expect(pcAdr(page)).toHaveText('0815');
+  });
+
+  await test.step('a breakpoint is where it stops too, the nearest first; one switched off is run past, backwards as forwards', async () => {
+    await row(HIGH).getByRole('checkbox', { name: 'the watchpoint on $0819 is on' }).uncheck();
+    await kind.selectOption('code');
+    await adr.fill('0812');
+    await adr.press('Enter');
+    await expect(row(0x0812)).toBeVisible();
+    // the INC that just ran, an instruction back: the high byte is 4 again; and its time before that, 256 rounds back
+    await runBack.click();
+    await expect(toast(page, /^Ran back 1 instruction to \d+\.\d+ s: the breakpoint at \$0812/)).toBeVisible();
+    await expect(pcAdr(page)).toHaveText('0812');
+    await expect(high).toHaveText(['04']);
+    await runBack.click();
+    await expect(toast(page, /^Ran back 514 instructions to \d+\.\d+ s: the breakpoint at \$0812/)).toBeVisible();
+    await expect(pcAdr(page)).toHaveText('0812');
+    await expect(high).toHaveText(['03']);
+    await row(0x0812).getByRole('checkbox').uncheck();
+    await runBack.click();
+    await expect(toast(page, /^Ran back to 0\.00 s, the earliest time the run's past is kept from/)).toBeVisible();
+    await expect(pcAdr(page)).toHaveText('080d');
+  });
+  await bar.getByRole('button', { name: 'Stop' }).click();
+  await expect(bar).toBeHidden();
 });

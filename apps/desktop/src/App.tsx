@@ -2789,7 +2789,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     reasmDbg.runTo(a);
   };
   /** the debugger's keys pressed in the source tab's code: the commands the listing's keys run */
-  const SRC_KEYS: Record<SourceDebugKey, string> = { step: 'debug-step', back: 'debug-back', backOver: 'debug-back-over', backOut: 'debug-back-out', over: 'debug-over', out: 'debug-out', loop: 'debug-loop', cont: 'debug-continue', to: 'debug-to', bp: 'breakpoint' };
+  const SRC_KEYS: Record<SourceDebugKey, string> = { step: 'debug-step', back: 'debug-back', backOver: 'debug-back-over', backOut: 'debug-back-out', runBack: 'debug-run-back', over: 'debug-over', out: 'debug-out', loop: 'debug-loop', cont: 'debug-continue', to: 'debug-to', bp: 'breakpoint' };
   const srcDebug = {
     on: reasmDbg.on, pc: reasmDbg.pc, pcBp: reasmDbg.atBp, callAt: reasmDbg.site?.at ?? null, breakpoints: breakpointSet, breakOff: breakOffSet,
     condOf: (a: Addr) => { const c = tidyCond(project.breakConds?.[a]); return c ? condText(c) : null; },
@@ -5414,6 +5414,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       { id: 'debug-back', label: 'Debug: step back, the whole C64 before the instruction it ran last', key: 'Ctrl+Shift+F8', run: () => reasmDbg.back() },
       { id: 'debug-back-over', label: 'Debug: back over, a step back and over the routine or interrupt that returned', key: 'Ctrl+Shift+F6', run: () => reasmDbg.backOver() },
       { id: 'debug-back-out', label: 'Debug: back out, to before the routine was called', key: 'Ctrl+Alt+F6', run: () => reasmDbg.backOut() },
+      { id: 'debug-run-back', label: 'Debug: run back, to the last breakpoint or watchpoint before where the run stands', key: 'Ctrl+Shift+Enter', run: () => (reasmDbg.busy ? reasmDbg.pause() : reasmDbg.runBack()) },
       { id: 'debug-over', label: 'Debug: over, a JSR runs until it returns', key: 'F6', run: () => reasmDbg.over() },
       { id: 'debug-out', label: 'Debug: out, run until the routine returns', key: 'Shift+F6', run: () => reasmDbg.out() },
       { id: 'debug-loop', label: 'Debug: run the loop it is in to its end', key: 'Ctrl+F6', run: () => reasmDbg.loop() },
@@ -5681,7 +5682,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         if (e.key === 'F8' && !ctrl && !e.shiftKey) return run('debug-step');
         if (e.key === 'F8' && ctrl && e.shiftKey) return run('debug-back');
         if (e.key === 'F6') return run(ctrl && e.shiftKey ? 'debug-back-over' : ctrl ? 'debug-loop' : e.shiftKey ? 'debug-out' : 'debug-over');
-        if (e.key === 'Enter' && ctrl && !e.shiftKey) return run('debug-continue');
+        if (e.key === 'Enter' && ctrl) return run(e.shiftKey ? 'debug-run-back' : 'debug-continue');
       }
       if (e.key === 'F8' && ctrl && !e.shiftKey && !e.altKey && !typing && !k.modal && !k.editing && k.tab === 'listing') return run('breakpoint');
       // Alt+F8: on to the cursor's instruction (it starts the debugger when it is not on)

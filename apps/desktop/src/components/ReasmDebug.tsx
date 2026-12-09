@@ -20,6 +20,7 @@ import { RasterPane } from './AsmRaster';
 import { ProfilePane } from './AsmProfile';
 import { keepInView, useTracedSince } from '../lib/livecode';
 import { asListed, copiedFrom, listedAt, liveLines, liveSpan, LIVE_CODE, type LiveLine, type LiveListed, loadStopChoices, loadStopText, sameLoadStop, type LoadStop, type MediaTimeline, type VicLineUse, type VicSpriteShow, type VicWriteMark } from '@mimir/core';
+import { RunBack, type BackEnd, type BackStops } from '@mimir/core';
 import { screenHitText, screenKey, type ScreenHit, type ScreenStop } from '@mimir/core';
 import { keepWatchSeen, newWatchState, watchAfter, watchBefore, watchCond, watchNext, watchOnSentence, watchSet, type WatchHit, type WatchSet, type WatchState, AsmC64, asmC64Text, asmEndText, asmLoopAt, asmLoopLeft, asmMachineMemory, c64Held, c64Key, C64Pace, C64_TURBO, PAL_CLOCK, cartModeName, crtMode, endedWell, h2, h4, reasmC64, reasmCallSite, reasmDebugProgram, reasmMachine, SPACE,
   type AccessStop, type Addr, type AnalysisResult, type AsmC64DiskLoad, type AsmC64TapeLoad, type C64Key, type ReasmDebugProgram, type ReasmDebugProject, type RasterBeam, type Roms, type ScriptMachine, type VicScreen } from '@mimir/core';
@@ -365,6 +366,12 @@ export interface ReasmDebugger {
   /** a step back (so many instructions), back over or back out, for a script (debug.live): done, or why it was not */
   goBack: (how: 'step' | 'over' | 'out', steps?: number) => string | void;
   canBackOut: boolean;
+  /** Run back: Continue with the time going the other way (spec 10.7, Körning baklänges). The whole C64 goes back to
+   *  the last moment before where it stands at which a run would have stopped: a breakpoint, a watchpoint, a
+   *  breakpoint in the drive's code, a stop on loads; with none, to the earliest time the run's past is kept from.
+   *  Pause stops it as far back as it has looked. `backward`: it is going on */
+  runBack: () => void;
+  backward: boolean;
   /** the cartridge in the whole C64's port has a freeze button that works now, and the button pressed: the CPU takes
    *  its NMI after the instruction it is in, and the cartridge has the machine from there */
   canFreeze: boolean;
@@ -638,7 +645,8 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
         const c64 = m;
         m.onRedo = i => { if (!going.current && (i.kind === 'disk' || i.kind === 'tape')) mediaIs(c64); };
         // (a key or a byte set in a run set back while it stands still: the timeline ends where it stands, at once)
-        m.onNewRun = () => queueMicrotask(() => { if (dbgRef.current?.m === c64 && !busyRef.current) showPic(c64, true); });
+        // (while a run backwards goes on: it ends where the machine stands)
+        m.onNewRun = () => { if (backRun.current) backCut.current = true; queueMicrotask(() => { if (dbgRef.current?.m === c64 && !busyRef.current) showPic(c64, true); }); };
         // (the run's past kept, to go back in time by the timeline: the C64 screen's Rewind, with its Loads on)
         const prefs = useScripts.getState().c64;
         m.keepPast(prefs.back && prefs.loads);
@@ -857,7 +865,8 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   };
   const goToTime = (cycles: number) => {
     const d = dbgRef.current, m = d?.m;
-    if (!d || !(m instanceof AsmC64) || !m.past) return;
+    // (not while a run backwards looks through the past: Pause first)
+    if (!d || !(m instanceof AsmC64) || !m.past || backRun.current) return;
     const running = busyRef.current;
     if (!running) { before(d); left(); }
     going.current = true;
@@ -890,6 +899,72 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
    *  instruction its interrupt was taken after (outBack) */
   const sayBack = (how: 'step' | 'over' | 'out') => { const why = goBack(how); if (why) h.current.toast(why, 'info'); };
   const back = () => sayBack('step'), backOver = () => sayBack('over'), backOut = () => sayBack('out');
+  // Run back (spec 10.7, Körning baklänges): Continue with the time going the other way. A search through the run's
+  // past (core run-back.ts): the machine is put back a part at a time and each part run again with the stops asked as
+  // Continue asks them, so it stops at the last moment before where it stands at which a run forwards would have: a
+  // breakpoint that is on with its condition holding, a watchpoint, a breakpoint in the drive's code, a stop on loads.
+  // It goes on in parts of a moment each, the window drawing between them (the C64's screen and the timeline go back
+  // as it looks), and Pause stops it as far back as it has looked. The counts of the breakpoints and the watchpoints
+  // go back with it. Not asked: the stop where the run jumps into code the program wrote (it goes by a mark the run
+  // forwards makes as it stops there).
+  const [backward, setBackward] = useState(false);
+  const backRun = useRef<RunBack | null>(null), backCut = useRef(false);
+  const runBack = () => {
+    const d = dbgRef.current, m = d?.m;
+    if (!d || !m || busyRef.current) return;
+    const why = !(m instanceof AsmC64) ? 'Running backwards needs the whole C64: this run is in memory only'
+      : !m.past ? 'Running backwards needs the run\'s past kept: Going back in time (Rewind) in the right-click menu of the timeline under the C64 screen, with Loads on'
+        : !m.canStepBack ? 'No further back: this is the earliest the run\'s past is kept from' : null;
+    if (why || !(m instanceof AsmC64)) { if (why) h.current.toast(why, 'info'); return; }
+    before(d); left();
+    m.media?.takeHit();
+    const search = new RunBack(m, d);
+    const ctx = () => condCtx(m), by = () => at(m);
+    /** the stops as they are now: one set or switched off while it runs is the next part's */
+    const stops = (): BackStops => {
+      const bps = h.current.breakpoints, bpOff = h.current.breakOff, conds = condsOf();
+      return {
+        breakAt: () => { if (!bps.size) return null; const l = at(m); return bps.has(l) && !bpOff.has(l) ? { at: l, cond: conds.get(l) } : null; },
+        watch: watchOf(d), ctx, by, drive: m.m.drive ? [...h.current.driveLive] : [],
+        // (the stops on loads are in the machine's own log, which is put back with it)
+        ready: () => { m.media?.setStops(loadStopsRef.current); screensTo(m); },
+      };
+    };
+    pauseReq.current = false; busyRef.current = true; setBusy(true); setBackward(true);
+    backRun.current = search; backCut.current = false;
+    going.current = true;
+    const ended = (e: BackEnd) => {
+      going.current = false; backRun.current = null;
+      busyRef.current = false; setBusy(false); setBackward(false);
+      m.media?.setStops(loadStopsRef.current); m.media?.takeHit(); screensTo(m); m.screens.takeHit();
+      mediaIs(m);
+      const now = secondsText(m.cycles), by = `${e.steps.toLocaleString('en-US')} instruction${e.steps === 1 ? '' : 's'}`;
+      if (e.why === 'watch') d.watchHit = e.hit;
+      if (e.why === 'break') h.current.toast(`Ran back ${by} to ${now}: the breakpoint at ${h.current.addrText(e.at)}`, 'info');
+      else if (e.why === 'watch') h.current.toast(`Ran back ${by} to ${now}: the watchpoint on $${h4(e.hit.addr)}, ${e.hit.after ? 'after' : 'before'} the instruction that ${e.hit.how === 'read' ? 'reads' : e.hit.after ? 'wrote' : 'writes'} it`, 'info');
+      else if (e.why === 'load') h.current.toast(`Ran back ${by} to ${now}: ${e.text}`, 'info');
+      else if (e.why === 'drive' && !e.held) h.current.toast(`Ran back ${by} to ${now}: drive 8 came to its breakpoint at $${h4(e.pc)} in the C64's next instruction`, 'info');
+      else if (e.why === 'start') h.current.toast(e.steps ? `Ran back to ${now}, the earliest time the run's past is kept from: no breakpoint or watchpoint stopped it on the way` : 'No further back: this is the earliest the run\'s past is kept from', 'info');
+      else if (e.why === 'paused') h.current.toast(`Paused at ${now}: the run backwards has looked this far back, and no breakpoint or watchpoint stopped it`, 'info');
+      stopped(d);
+    };
+    const part = () => {
+      if (dbgRef.current !== d) { going.current = false; backRun.current = null; setBackward(false); return; }
+      let e: BackEnd | null;
+      try {
+        const until = performance.now() + 24;
+        e = backCut.current ? search.cut() : pauseReq.current ? search.pause() : search.step(stops(), () => performance.now() < until);
+      } catch (err) {
+        going.current = false; backRun.current = null; busyRef.current = false; setBusy(false); setBackward(false);
+        h.current.toast(errorText(err), 'err'); stopped(d);
+        return;
+      }
+      if (e) { ended(e); return; }
+      showPic(m, false); ticked(); publishLive(d, true);
+      setTimeout(part, 0);
+    };
+    setTimeout(part, 0);
+  };
   useEffect(() => {
     const d = dbgRef.current, m = d?.m;
     if (!d || !(m instanceof AsmC64) || !!m.past === backOn) return;
@@ -944,6 +1019,8 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   // the keys typed on the C64's screen go into its keyboard matrix (the PC's held, each where it is on the C64)
   const c64Keys = (e: React.KeyboardEvent, down: boolean) => {
     const m = dbgRef.current?.m;
+    // (a run backwards plays the keys that were pressed then: one pressed now would make the run a new one from there)
+    if (backRun.current) return;
     // a joystick's keys first (its fire button is Right Ctrl, which is held with the arrow keys)
     const port = joyRef.current, bit = port ? JOY_BITS[e.code] : 0;
     if (m instanceof AsmC64 && port && bit) {
@@ -978,7 +1055,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   return {
     on: !!dbg, busy, whole: dbg?.m instanceof AsmC64, timed: busy && timed, follow, setFollow, pc, site, place, liveAt: idle && place?.kind === 'live' ? place.at : null, atBp: !!idle && !!place && host.breakpoints.has(place.addr) && !host.breakOff.has(place.addr), kind, setKind, live, seen, joy, setJoy, stopWritten, setStopWritten, entered, takeMemory,
     loadStops, switchLoadStop, clearLoadStops, loadMenu, goToTime,
-    start, now, steps, runTo, driveRunTo, driveStep, runToLine, setReg, setPcAt, poke, ram, pokeRam, cover, condNow, watchNext: watchNextNow, resetProfile, step, over, out, loop, cont, pause, stop, back, backOver, backOut, goBack, canBack: !!idle && idle.m instanceof AsmC64 && idle.m.canStepBack, canBackOut: !!idle && idle.m instanceof AsmC64 && idle.m.canOutBack, d: dbg, host, c64Keys, c64Release,
+    start, now, steps, runTo, driveRunTo, driveStep, runToLine, setReg, setPcAt, poke, ram, pokeRam, cover, condNow, watchNext: watchNextNow, resetProfile, step, over, out, loop, cont, pause, stop, back, backOver, backOut, goBack, runBack, backward: busy && backward, canBack: !!idle && idle.m instanceof AsmC64 && idle.m.canStepBack, canBackOut: !!idle && idle.m instanceof AsmC64 && idle.m.canOutBack, d: dbg, host, c64Keys, c64Release,
     canFreeze: dbg?.m instanceof AsmC64 && dbg.m.canFreeze, freeze,
   };
 }
@@ -1000,6 +1077,7 @@ function WhereChip({ g, d }: { g: ReasmDebugger; d: Debugging }) {
   const named = (a: Addr) => { const n = nameOf(a); return n.startsWith('$') ? null : n; };
   let kind: RunPlace['kind'] | 'run' = 'run', tag = 'RUNNING', at: string | null = null, tail: string | null = null;
   let title = 'The program is running: Pause stops it where it is, and a breakpoint or a stop on access stops it too';
+  if (g.backward) { tag = 'RUNNING BACK'; title = 'The run goes backwards: it looks through its past for the last breakpoint or watchpoint before where it stood, and stops there. Pause stops it as far back as it has looked'; }
   if (!g.busy && place) {
     kind = place.kind;
     if (place.kind === 'listing') {
@@ -1066,6 +1144,7 @@ export function ReasmDebugBar({ g, onToCursor, findings, onFindings, onFollow }:
           <button className="btn small" disabled={g.busy} onClick={g.out} title="Run until the routine it is in returns (Shift+F6)"><Icon name="stepout" size={13} /><span className="lbl">Out</span><kbd>Shift+F6</kbd></button>
         </div>
         {whole && <div className="scr-dbg-tools" role="group" aria-label="Step back">
+          <button className="btn small" disabled={g.busy || !g.canBack} onClick={g.runBack} title={`Run back: Continue with the time going the other way. The whole C64 goes back to the last moment before this one at which the run would have stopped: a breakpoint (its condition holding), a watchpoint, a breakpoint in the drive's code, a stop on loads; and with none of them, to the earliest time the run's past is kept from. Pause stops it as far back as it has looked. Continue plays the same run again from there${d.m instanceof AsmC64 && !d.m.past ? '. It needs the run\'s past kept: Going back in time (Rewind) in the right-click menu of the timeline under the C64 screen, with Loads on' : ''} (Ctrl+Shift+Enter)`}><Icon name="playback" size={13} /><span className="lbl">Run back</span><kbd>Ctrl+Shift+Enter</kbd></button>
           <button className="btn small" disabled={g.busy || !g.canBack} onClick={g.back} title={`Step back: the whole C64 as it was before the instruction it ran last, and the interrupt taken after it (its CPU, memory, screen, drive, tape); Step runs it again. What was recorded after it stays until something else is done to the C64${d.m instanceof AsmC64 && !d.m.past ? '. It needs the run\'s past kept: Going back in time (Rewind) in the right-click menu of the timeline under the C64 screen, with Loads on' : ''} (Ctrl+Shift+F8)`}><Icon name="stepback" size={13} /><span className="lbl">Back</span><kbd>Ctrl+Shift+F8</kbd></button>
           <button className="btn small" disabled={g.busy || !g.canBack} onClick={g.backOver} title={`Over, backwards: a step back, and when the instruction gone back over is the RTS of a routine or the RTI of an interrupt, back over all of it, to its JSR or to the instruction the interrupt was taken after${d.m instanceof AsmC64 && !d.m.past ? '. It needs the run\'s past kept: Going back in time (Rewind) in the right-click menu of the timeline under the C64 screen, with Loads on' : ''} (Ctrl+Shift+F6)`}><Icon name="stepoverback" size={13} /><span className="lbl">Back over</span><kbd>Ctrl+Shift+F6</kbd></button>
           <button className="btn small" disabled={g.busy || !g.canBackOut} onClick={g.backOut} title={`Out, backwards: back to before the routine the PC is in was entered, at the JSR that called it or at the instruction its interrupt was taken after. Grey in the main line, and when the routine was called before the past kept${d.m instanceof AsmC64 && !d.m.past ? '. It needs the run\'s past kept: Going back in time (Rewind) in the right-click menu of the timeline under the C64 screen, with Loads on' : ''} (Ctrl+Alt+F6)`}><Icon name="stepoutback" size={13} /><span className="lbl">Back out</span><kbd>Ctrl+Alt+F6</kbd></button>

@@ -228,6 +228,23 @@ export class C64Past {
   }
 
   /**
+   * A part of a search backwards (AsmC64.backStart, a run backwards): the machine put back as the latest state kept of
+   * fewer than `n` instructions has it, for the caller to run on from there to `n` again, the same instructions as
+   * then, and look at each. What was recorded after it stays, as when a step back is taken. Returns the instructions
+   * run before that state (the machine's count now); null: no state kept is before `n`, and the machine stands as it
+   * stood.
+   */
+  partBefore(n: number): number | null {
+    const ps = this.points;
+    this.hold();
+    let k = ps.length - 1;
+    while (k >= 0 && ps[k].n >= n) k--;
+    if (k < 0) return null;
+    putBack(ps[k].state); this.next = ps[k].done;
+    return this.c.m.icount;
+  }
+
+  /**
    * The machine as it was `steps` instructions ago (AsmC64.step's: an instruction and the interrupt taken after it):
    * before the last one it ran, for one. What was recorded after it stays, as when a time is gone to. Returns the steps
    * gone back: fewer than asked for where the earliest state kept is nearer, 0 when the machine stands at it.

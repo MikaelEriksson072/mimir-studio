@@ -3017,13 +3017,19 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 /* the buttons by the bar's width: with their keys as long as the groups have room for them on two rows (the bar is
    one row where all of it has room), then without them, and in a narrow bar each is its icon (the words stay their
    names, and are in their tooltips). Measured: the groups with their keys are 525 and 363px wide, and in the whole
-   C64 the steps back 562px between them; where the run is takes 400. */
+   C64 Run back and the steps back 770px between them; where the run is takes 400. */
 @container dbgbar (max-width: 789.98px) { .reasm-dbg-bar:not(.whole) .reasm-dbg-rows > .scr-dbg-tools kbd { display: none; } }
-@container dbgbar (max-width: 1109.98px) { .reasm-dbg-bar.whole .reasm-dbg-rows > .scr-dbg-tools kbd { display: none; } }
+@container dbgbar (max-width: 1319.98px) { .reasm-dbg-bar.whole .reasm-dbg-rows > .scr-dbg-tools kbd { display: none; } }
 @container dbgbar (max-width: 664.98px) {
   .reasm-dbg-rows > .scr-dbg-tools .btn .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .reasm-dbg-rows > .scr-dbg-tools { gap: 4px; }
   .reasm-dbg-rows > .scr-dbg-tools .btn { width: 28px; padding: 0; justify-content: center; }
+}
+/* the whole C64's bar a little sooner: On and step beside the four of Step back are 666px with their names */
+@container dbgbar (max-width: 679.98px) {
+  .reasm-dbg-bar.whole .reasm-dbg-rows > .scr-dbg-tools .btn .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .reasm-dbg-bar.whole .reasm-dbg-rows > .scr-dbg-tools { gap: 4px; }
+  .reasm-dbg-bar.whole .reasm-dbg-rows > .scr-dbg-tools .btn { width: 28px; padding: 0; justify-content: center; }
 }
 /* where the run is and the rest by their own width: how it is debugged in words, then the views' words */
 @container dbgstate (max-width: 394.98px) { .reasm-dbg-bar:not(.whole) .reasm-dbg-how { display: none; } .reasm-dbg-bar:not(.whole) .reasm-dbg-note .icon { margin-right: 0; } }

@@ -132,7 +132,7 @@ export function SourceView({ R, A, S, path, setPath, cursor, onNavigate, theme, 
       const dbgKeys: [SourceDebugKey, string, number, string | undefined][] = [
         ['step', 'Debug: Step', K.F8, 'mimirSourceDebug'], ['back', 'Debug: Step back', M.CtrlCmd | M.Shift | K.F8, 'mimirSourceDebug'],
         ['backOver', 'Debug: Back over', M.CtrlCmd | M.Shift | K.F6, 'mimirSourceDebug'], ['backOut', 'Debug: Back out', M.CtrlCmd | M.Alt | K.F6, 'mimirSourceDebug'], ['over', 'Debug: Over', K.F6, 'mimirSourceDebug'], ['out', 'Debug: Out', M.Shift | K.F6, 'mimirSourceDebug'],
-        ['loop', 'Debug: Loop', M.CtrlCmd | K.F6, 'mimirSourceDebug'], ['cont', 'Debug: Continue', M.CtrlCmd | K.Enter, 'mimirSourceDebug'],
+        ['loop', 'Debug: Loop', M.CtrlCmd | K.F6, 'mimirSourceDebug'], ['cont', 'Debug: Continue', M.CtrlCmd | K.Enter, 'mimirSourceDebug'], ['runBack', 'Debug: Run back', M.CtrlCmd | M.Shift | K.Enter, 'mimirSourceDebug'],
         ['to', 'Debug: Run to this line', M.Alt | K.F8, undefined], ['bp', 'Breakpoint on this line', M.CtrlCmd | K.F8, undefined],
       ];
       for (const [k, label, key, when] of dbgKeys) editor.addAction({ id: `mimir.debug-${k}`, label, keybindings: [key], ...(when ? { precondition: when } : {}), run: () => debugRef.current?.onKey(k) });

@@ -71,6 +71,12 @@ export function watchSet(stops: readonly AccessStop[], names: ReadonlyMap<string
   return list.length ? { mask, list } : null;
 }
 
+/** The watchpoints with every time one's stop holds told (none only every n-th time), and each one's own n by its key:
+ *  for a search that counts the times itself (a run backwards, run-back.ts). */
+export function watchEachTime(set: WatchSet): { set: WatchSet; every: Map<string, number> } {
+  return { set: { mask: set.mask, list: set.list.map(k => ({ ...k, every: 1 })) }, every: new Map(set.list.map(k => [k.key, k.every])) };
+}
+
 /** why a watchpoint's condition cannot be read (null: it can, or it has none) */
 export const watchCondError = (set: WatchSet | null, key: string): string | null => set?.list.find(k => k.key === key)?.error ?? null;
 

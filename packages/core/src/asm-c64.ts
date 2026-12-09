@@ -792,6 +792,40 @@ export class AsmC64 {
     return p && n != null ? this.quietly(() => p.backTo(n)) : 0;
   }
 
+  /**
+   * A run backwards is a search (run-back.ts, RunBack): the past is run again a part at a time, each part from a state
+   * kept to where the part after it started, and every instruction of it looked at. backStart puts the machine back as
+   * the latest state kept of fewer than `upTo` instructions (the machine's own count, m.icount) has it, and returns
+   * that state's count; null: none is kept before it, or the past is not kept (the machine stands as it stood).
+   * backOn runs it on from there, the same instructions as then, `each` called after every one, until `upTo`
+   * instructions have run (true) or `each` says false (false: backOn again goes on from there). No stop in the
+   * drive's code holds on the way.
+   */
+  backStart(upTo: number): number | null { const p = this.past; return p ? this.quietly(() => p.partBefore(upTo)) : null; }
+  backOn(upTo: number, each: () => boolean): boolean {
+    return this.quietly(() => {
+      const m = this.m;
+      while (m.icount < upTo) { if (!this.step()) return true; if (!each()) return m.icount >= upTo; }
+      return true;
+    });
+  }
+
+  /**
+   * For a search in the past run again (backOn's `each`): the drive caught up with the C64, no stop in its code
+   * holding, and the first of the drive's addresses `at` (its index) where its CPU has started an instruction another
+   * number of times than `seen` has for it, which is brought up to date; -1: none, or there is no drive. So a run
+   * backwards knows the instruction of the C64's in which the drive came to one of its breakpoints.
+   */
+  driveRan(at: readonly number[], seen: number[]): number {
+    const d = this.m.drive, t = d?.ran?.times;
+    if (!d || !t) return -1;
+    if (d.stops) d.stops = null;
+    this.m.syncDrive();
+    let first = -1;
+    for (let i = 0; i < at.length; i++) { const n = t[at[i] & 0xffff]; if (n !== seen[i]) { if (first < 0) first = i; seen[i] = n; } }
+    return first;
+  }
+
   /** The timeline of loads now (MediaLog.timeline; null: the program has not started). With the past kept: `back`, how
    *  far back the machine can be set; and set back, the timeline as recorded to its end, with `at` where the machine
    *  stands in it. */

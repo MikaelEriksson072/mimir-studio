@@ -2,9 +2,9 @@
  * source file's lines. Apart from the tab's component, which is loaded with Monaco only when the tab is first shown. */
 import type { Addr, Line } from '@mimir/core';
 
-/** a key of the debugger pressed in the code: Step, Over, Out, Loop, Continue, run to the caret's line, and a
+/** a key of the debugger pressed in the code: Step, Over, Out, Loop, Continue, the steps back and Run back, run to the caret's line, and a
  *  breakpoint on the caret's line set or taken away */
-export type SourceDebugKey = 'step' | 'back' | 'backOver' | 'backOut' | 'over' | 'out' | 'loop' | 'cont' | 'to' | 'bp';
+export type SourceDebugKey = 'step' | 'back' | 'backOver' | 'backOut' | 'runBack' | 'over' | 'out' | 'loop' | 'cont' | 'to' | 'bp';
 
 /** Whether the debugger is on, the instruction that runs next (`pc`; `pcBp`: it stopped there on a breakpoint) and,
  *  with the run outside the program, the instruction it runs for (`callAt`); the breakpoints, each with its condition

@@ -141,6 +141,7 @@ export { CHEAT_IN, CHEAT_OP, CHEAT_TESTS, CheatSearch, CheatWrites, cheatBasic, 
 export { compileCond, condStops, condText, readyConds, tidyCond, type BreakCond, type CondContext, type CondFn, type ReadyCond } from './break-cond';
 export { BREAK_NAME_MAX, accessKey, breakKey, breakMatches, breakRows, breakSpan, driveKey, liveBreaks, screenWatched, tidyBreakInfo, tidyBreakName, watchedStops, watchpoints, withBreakInfo, type BreakInfo, type BreakKind, type BreakRow } from './break-list';
 export { SCREEN_ONS, SCREEN_SQUARE, SCREEN_STOPS_MAX, ScreenWatch, screenCell, screenHitText, screenKey, screenOnSentence, screenOnText, screenSourceText, screenSquareAt, screenSquareText, tidyScreenStops, toggleScreenStop, type ScreenHit, type ScreenOn, type ScreenSeen, type ScreenSource, type ScreenSourceKind, type ScreenWrite } from './screen-watch';
+export { RunBack, type BackCounts, type BackEnd, type BackStops } from './run-back';
 export { WATCH_ONS, keepWatchSeen, newWatchState, tidyWatch, watchAfter, watchBefore, watchByteText, watchBytesText, watchCond, watchCondError, watchNext, watchOnSentence, watchOnText, watchSet, watchStopsAfter, type WatchHit, type WatchOn, type WatchSeen, type WatchSet, type WatchState, type WatchWrite } from './watchpoints';
 export { readOceanDisk, type OceanDisk, type OceanDiskFile } from './c64/ocean-disk';
 export { reasmC64, reasmCallSite, reasmDebugProgram, reasmMachine, reasmTapeLoad, reasmDiskLoad, type ReasmDebugProgram, type ReasmDebugProject, type ReasmStart } from './reasm-debug';
