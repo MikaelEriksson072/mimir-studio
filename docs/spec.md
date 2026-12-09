@@ -5194,6 +5194,10 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     returnerat, och ut till `JSR`-instruktionen som anropade rutinen PC står i. Ett klick i tidslinjen under
     C64-skärmen sätter hela C64:an tillbaka till den tiden. Det är re-assemblerns debuggers (se *Tillbaka i tiden*
     nedan, *I Assemblerns debugger*).
+  - ***Run back*** (2026-12-09; `Ctrl+Enter` på *Backward*, `Ctrl+Alt+Enter` på *Forward*; i hela C64:an med
+    *Rewind* på) är *Continue* baklänges: tillbaka till sista gången en brytpunkt nåddes före där körningen står,
+    annars till programmets första instruktion, med C64-skärmen som visar körningens bilder de sista först. Det är
+    re-assemblerns (se *Tillbaka i tiden* nedan, *Run back i Assemblerns debugger*).
   - **Verktygsraden** under felsökning döljer tangenterna på knapparna när den är smalare än 1400 px, så att Stop
     får plats; tangenterna står i knapparnas tips. Bakåtknapparna är ikoner, och med dem i raden är *Split*,
     *Cycles*, *Block…* och *C64 screen* det också under samma bredd.
@@ -5856,8 +5860,8 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     de till C64:an med den. Joystickens eldknapp (höger Ctrl med en joystick vald) är en tangent som förut. (Sedan
     2026-12-09 är *Run back* `Ctrl+Alt+Enter` på *Forward*: Ctrl och Alt, C64:ans CTRL och C=, går på samma sätt.)
     Inte gjort: stoppet där körningen hoppar in i kod programmet skrev frågas inte baklänges (det går efter ett
-    märke körningen framåt sätter när den stannar där); Assemblerns debugger och skriptens `debug` har inte *Run
-    back*; körning i enbart minnet har inget förflutet. Prövat: core `test/run-back.test.ts` (samma stopp som
+    märke körningen framåt sätter när den stannar där); skriptens `debug` har inte *Run back* (Assemblerns debugger
+    har det sedan samma dag: *I Assemblerns debugger* nedan); körning i enbart minnet har inget förflutet. Prövat: core `test/run-back.test.ts` (samma stopp som
     körningen framåt i omvänd ordning och maskinen som en rak körning dit ger, villkor och var n:te gång,
     watchpoints före och efter med räknarna som de var vid varje stopp, paus, avbruten sökning, filmen (varje ruta
     den som körningen framåt ritade, rutan före varje gång och ingen överhoppad, inte heller i skarven mellan två
@@ -5891,6 +5895,33 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     programmets början, *Step*, *Back* och *Step* igen, raden får plats; *Back out* från rutinen till dess `JSR`,
     *Over* och *Back over* över rutinen som returnerat; tangenterna i koden med X satt tillbaka; ett klick i
     tidslinjen vid 0,5 s och *Back* därifrån; *Rewind* av i menyn gör *Back* grå och tangenten säger varför).
+    ***Run back* i Assemblerns debugger** (2026-12-09, som re-assemblerns, *Körning baklänges* ovan): knappen på
+    *Continue*s plats när raden står på *Backward* (`Ctrl+Enter` där, `Ctrl+Alt+Enter` på *Forward*, i koden) är
+    *Continue* med tiden åt andra hållet. Samma sökning (`RunBack`, `AssemblerView`s `runBackDbg`): maskinen läggs
+    tillbaka en del i taget och delen körs igen, och efter varje instruktion frågas brytpunkterna som *Continue*
+    frågar dem, adresserna för raderna som har en (`bpAddrs`, en rad i ett makros kropp i varje anrop av det).
+    Assemblerns brytpunkter har inga villkor och ingen var n:te gång, och dess C64 har ingen station, inget band,
+    inga watchpoints och inga bevakade rutor, så det är brytpunkterna som stoppar den; räknarna som går tillbaka
+    är tomma. En brytpunkt som sätts eller tas bort medan den går gäller från nästa del. Den stannar vid sista
+    gången en brytpunkt nåddes före där körningen står, med maskinen som *Continue* lämnade den där (samma
+    instruktioner och cykler, register och stack), och statusraden säger det (*Ran back … instructions to … s:
+    the breakpoint on main.asm line 4*); finns ingen går den till programmets första instruktion, där det
+    förflutna börjar. Medan den går står *Pause* på *Run back*s plats (`.dbg-pair`), raden står på *Backward*,
+    panelen säger *Running back…* (`DebugPanel`s `running`), och C64-skärmen visar filmen: körningens bilder de
+    sista först i CPU-hastigheten som är vald i skärmens huvud, utan rasterlinje, skrivmärken och sprite-rutor
+    (`showFilm`). *Pause* stannar där bilden står. Knappen är grå som *Back* (det förflutna sparas inte, eller
+    når inte längre bak), tangenten säger varför. Tangenterna i C64:an släpps där körningen står innan den ställs
+    tillbaka (`keysUp`), en tangent på C64-skärmen tas inte medan den går bakåt (ett släpp följs i fönstret), i en
+    maskin som står tillbaka i tiden ges Ctrl, Shift och Alt ensamma inte till den och fokus som lämnar skärmen
+    släpper inga tangenter där, som i re-assemblerns; ett klick i tidslinjen tas inte medan den går bakåt, och
+    görs något annat med maskinen slutar den där maskinen står. Prövat: e2e *Run back in the Assembler's
+    debugger: …* (en loop i tre varv, ett per bildruta, med en brytpunkt på sin `STX`: *Continue* stannar där tre
+    gånger och går sedan vidare till READY i en och en halv sekund; *Run back* med `Ctrl+Enter` på *Backward*
+    (*Pause* på dess plats och *Running back…* medan den går), `Ctrl+Alt+Enter` på *Forward* och knappen stannar
+    vid tredje, andra och första gången med panelens instruktioner, cykler, register och stack som *Continue*
+    lämnade dem där; en gång till går till programmets början, och *Continue* därifrån stannar som första gången)
+    och *steps back in the Assembler's debugger: …* (`Ctrl+Enter` på *Backward* vid programmets första
+    instruktion säger att det inte går längre bak).
   - **Framåt och bakåt** (2026-12-09, användarens önskan: "nästa gui element, gör så det finns 2 lägen. Ena läget är
     forward och andra backward, bara ett läge skall vara aktivt åt gången. Så keybindings är samma på båda, men genom
     att hålla i en extra tangent så växlar man till backwards. Den aktiva är det som skall synas på raden. Dom skall
@@ -5916,15 +5947,17 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     `Ctrl+F10` (Visual Studios *Run to cursor*), också *Run to here* i menyerna. Alt ensam visar inte längre
     fönstrets menyrad medan hela C64:an debuggas (`useAltHeld` tar tangenten: Electron visar menyraden när Alt
     släpps), och Alt på C64-skärmen är C= som förut och vänder inte raden; AltGr (Ctrl+Alt på Windows, som skriver
-    `$ @ { }` på ett svenskt tangentbord) vänder den inte heller. Assemblerns debugger har inte *Run back* än: dess
-    knapp är grå och tangenten säger det. Körning i enbart minnet har ingen riktning. Prövat: e2e *Over and Out
+    `$ @ { }` på ett svenskt tangentbord) vänder den inte heller. Assemblerns debugger har *Run back* sedan samma dag
+    (*I Assemblerns debugger* ovan); förut var dess knapp grå och tangenten sade att den saknades. Körning i enbart
+    minnet har ingen riktning. Prövat: e2e *Over and Out
     backwards in the whole C64: …* (steget *the two directions*: framåt stegen, bakåt bakåtstegen på samma platser
     med samma tangenter och en annan färg, Alt nedtryckt vänder raden tills den släpps, och Alt ensam visar inte
     menyraden; sedan *Back out* med `Alt+Shift+F6`, *Back over* med `Alt+F6` och på *Backward* med `F6`, *Back*
     med `F8` där), raden i hela C64:an i åtta bredder på båda riktningarna, *Run back in the whole C64: …*
     (`Ctrl+Enter` på *Backward*, `Ctrl+Alt+Enter` på *Forward*), *the keys of Run back are not left held in the
     C64: …* (`Ctrl+Alt+Enter` med skärmen i fokus) och *steps back in the Assembler's debugger: …* (stegen och
-    bakåtstegen i raden och i koden, `F8` på *Backward* är *Back*, `Ctrl+Enter` där säger att *Run back* saknas).
+    bakåtstegen i raden och i koden, `F8` på *Backward* är *Back*, `Ctrl+Enter` där är *Run back*, som vid
+    programmets första instruktion säger att det inte går längre bak) och *Run back in the Assembler's debugger: …*.
   - **Hastigheten** (2026-12-03, användarens önskan: långsammare än en C64, C64:ans sanna hastighet och turbo): valet
     *CPU speed* i skärmens huvud (en hastighetsmätare och orden *CPU speed* före procenten, sedan 2026-12-05: förut
     stod bara *100%* där och man såg inte vad det gällde; orden står kvar i ett smalt huvud, där *CPU 100%* ensamt

@@ -806,14 +806,14 @@ test('steps back in the Assembler\'s debugger: Back, Back over a routine that re
     await expect(status).toContainText('main.asm line 12');
     await page.keyboard.press('Alt+Shift+F6');
     await expect(status).toContainText('main.asm line 4');
-    // on Backward Step's key is Back's (to the LDX before the first JSR); Continue's is Run back's, not in the
-    // Assembler's debugger yet
+    // on Backward Step's key is Back's (to the LDX before the first JSR); Continue's is Run back's, which has nothing
+    // behind the program's first instruction to go back to
     await direction('Backward');
     await page.locator('.scr-editor .view-lines').click();
     await page.keyboard.press('F8');
     await expect(status).toContainText('main.asm line 3');
     await page.keyboard.press('Control+Enter');
-    await expect(toast(page, /^Run back is not in the Assembler's debugger yet/)).toBeVisible();
+    await expect(toast(page, /^No further back: this is the earliest the run's past is kept from/)).toBeVisible();
     await direction('Forward');
     await page.locator('.scr-editor .view-lines').click();
     await page.keyboard.press('F8');
@@ -857,6 +857,115 @@ test('steps back in the Assembler\'s debugger: Back, Back over a routine that re
     await tools.getByRole('button', { name: 'Stop' }).click();
     await page.getByRole('combobox', { name: 'Runs in' }).selectOption('memory');
   });
+});
+
+test('Run back in the Assembler\'s debugger: after Continue past a breakpoint in a loop, Run back stops at it the last time first, the machine as Continue left it there (Ctrl+Enter on Backward, Ctrl+Alt+Enter on Forward, the button), Pause in its place while it goes; to the program\'s start when none is on the way, and Continue plays the same run again', async ({ workDir: work, app, page }) => {
+  const vice = 'C:\\C64\\VICE';
+  const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };
+  test.skip(!process.env.C64_ROMS && !found(), 'needs VICE\'s ROMs');
+  const dir = join(work, 'runback');
+  mkdirSync(dir);
+  // a loop of three rounds, a frame each (it waits for raster line $80), with a breakpoint on its STX; then back to BASIC
+  writeFileSync(join(dir, 'main.asm'), [
+    'BasicUpstart2(start)', 'start:  ldx #0', 'loop:   inx', '        stx $c000', '        lda #$80', 'wait:   cmp $d012', '        bne wait',
+    'past:   cmp $d012', '        beq past', '        cpx #3', '        bne loop', '        rts', '',
+  ].join('\n'));
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  const editor = page.locator('.scr-editor').first();
+  const dbgPanel = page.getByRole('complementary', { name: 'Debugger' });
+  const status = dbgPanel.getByRole('status'), regs = dbgPanel.getByRole('table', { name: 'Registers' });
+  const tools = page.getByRole('group', { name: 'Debugging' });
+  const runBack = tools.getByRole('button', { name: /^Run back/ }), cont = tools.getByRole('button', { name: /^Continue/ });
+  const direction = async (to: 'Forward' | 'Backward') => {
+    const radio = tools.getByRole('radiogroup', { name: 'Direction' }).getByRole('radio', { name: to });
+    await radio.click();
+    await expect(radio).toBeChecked();
+  };
+  /** keys to the code: its editor clicked, and in focus */
+  const inCode = async () => { await editor.locator('.view-lines').click(); await expect(editor.locator('.inputarea')).toBeFocused(); };
+  /** the machine as the panel shows it: the instructions and cycles run, the registers and the stack */
+  const machine = async () => [await dbgPanel.locator('.dbg-count').innerText(), await regs.innerText(), await dbgPanel.getByRole('table', { name: 'Stack' }).innerText()].join('\n');
+  const atStop = async (x: string) => {
+    await expect(status).toContainText('main.asm line 4');
+    await expect(regs.getByRole('row', { name: /^X/ })).toContainText(x);
+    await expect(dbgPanel).toContainText('Stopped at the breakpoint on main.asm line 4');
+  };
+  const screen = page.getByRole('region', { name: 'C64 screen' });
+  const loads = screen.getByRole('group', { name: /^Disk and tape timeline/ });
+  const end = async () => Number(/^Disk and tape timeline: (\d+\.\d+) s/.exec((await loads.getAttribute('aria-label'))!)![1]);
+  const stops: string[] = [];
+
+  await test.step('a breakpoint on the STX in the loop: Continue stops at it three times, a frame apart; Run back has nothing behind the start', async () => {
+    const box = await editor.locator('.line-numbers', { hasText: /^4$/ }).boundingBox();
+    const glyph = await editor.locator('.glyph-margin').boundingBox();
+    await page.mouse.click(glyph!.x + glyph!.width / 2, box!.y + box!.height / 2);
+    await expect(editor.locator('.scr-bp')).toHaveCount(1);
+    await page.getByRole('combobox', { name: 'Runs in' }).selectOption('c64');
+    await page.getByRole('button', { name: /^Debug/ }).click();
+    await expect(status).toContainText('main.asm line 2', { timeout: 30_000 });
+    await direction('Backward');
+    await expect(runBack).toBeDisabled();
+    await direction('Forward');
+    for (const x of ['$01', '$02', '$03']) {
+      await cont.click();
+      await atStop(x);
+      stops.push(await machine());
+    }
+    expect(new Set(stops).size).toBe(3);
+  });
+
+  await test.step('Continue past it back to BASIC, then Run back with Ctrl+Enter on Backward: Pause in its place while it goes, and it stops at the third time, the machine as Continue left it', async () => {
+    await cont.click();
+    await expect.poll(end, { timeout: 60_000 }).toBeGreaterThan(1.5);
+    await tools.getByRole('button', { name: 'Pause' }).click();
+    await expect(cont).toBeEnabled();
+    await expect(status).not.toContainText('main.asm line 4');
+    await direction('Backward');
+    await expect(runBack).toBeEnabled();
+    await inCode();
+    await page.keyboard.press('Control+Enter');
+    // (the film of a second and a half of the C64's time, at its own speed)
+    await expect(status).toHaveText('Running back…');
+    await expect(tools.getByRole('button', { name: 'Pause' })).toBeVisible();
+    await expect(runBack).toHaveCount(0);
+    await expect(toast(page, /^Ran back [\d,]+ instructions to \d+\.\d+ s: the breakpoint on main\.asm line 4/)).toBeVisible({ timeout: 30_000 });
+    await atStop('$03');
+    expect(await machine()).toBe(stops[2]);
+    await shot(page, '55-asm-run-back');
+  });
+
+  await test.step('Ctrl+Alt+Enter on Forward: the time before, the button on Backward: the first time, each as Continue left it', async () => {
+    await direction('Forward');
+    await inCode();
+    await page.keyboard.press('Control+Alt+Enter');
+    await expect(regs.getByRole('row', { name: /^X/ })).toContainText('$02');
+    await atStop('$02');
+    expect(await machine()).toBe(stops[1]);
+    await direction('Backward');
+    await runBack.click();
+    await expect(regs.getByRole('row', { name: /^X/ })).toContainText('$01');
+    await atStop('$01');
+    expect(await machine()).toBe(stops[0]);
+  });
+
+  await test.step('none on the way: to the program\'s first instruction, and Continue from there stops where it stopped first', async () => {
+    await runBack.click();
+    await expect(toast(page, /^Ran back to 0\.00 s, the earliest time the run's past is kept from: no breakpoint stopped it on the way/)).toBeVisible();
+    await expect(status).toContainText('main.asm line 2');
+    await expect(runBack).toBeDisabled();
+    await direction('Forward');
+    await cont.click();
+    await atStop('$01');
+    expect(await machine()).toBe(stops[0]);
+    await cont.click();
+    await atStop('$02');
+    expect(await machine()).toBe(stops[1]);
+  });
+  await tools.getByRole('button', { name: 'Stop' }).click();
+  await page.getByRole('combobox', { name: 'Runs in' }).selectOption('memory');
 });
 
 test('a macro\'s own code in the Assembler\'s debugger: Step goes into it (its file at its line, the call\'s line marked), Over runs the rest, a breakpoint in its body stops in it', async ({ workDir: work, app, page }) => {

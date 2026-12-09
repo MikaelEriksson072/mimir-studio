@@ -99,7 +99,7 @@ export function DebugSection({ id, title, count, children }: { id: string; title
  *  flag), `parse` reads what is typed for one (names too, for the PC); `dense`: the registers on two lines (their
  *  values in decimal and binary are in the tooltips) and where the run is on one line, cut short (a click shows all
  *  of it), for a panel that shares a small window with the listing */
-export function DebugPanel({ m, prev, names: program, busy, atBp = null, watch = null, lineOf, via = null, where, note = null, more = null, onReg, parse, dense = false }: { m: DebugMachine; prev: DebugRegs | null; names: ReadonlyMap<Addr, string>; busy: boolean; atBp?: number | string | null; watch?: React.ReactNode; lineOf?: (a: Addr) => string | null; via?: string | null; where?: string; note?: string | null; more?: React.ReactNode; onReg?: (reg: keyof DebugRegs, value: number) => void; parse?: (t: string) => number | null; dense?: boolean }) {
+export function DebugPanel({ m, prev, names: program, busy, running = 'Running…', atBp = null, watch = null, lineOf, via = null, where, note = null, more = null, onReg, parse, dense = false }: { m: DebugMachine; prev: DebugRegs | null; names: ReadonlyMap<Addr, string>; busy: boolean; running?: string; atBp?: number | string | null; watch?: React.ReactNode; lineOf?: (a: Addr) => string | null; via?: string | null; where?: string; note?: string | null; more?: React.ReactNode; onReg?: (reg: keyof DebugRegs, value: number) => void; parse?: (t: string) => number | null; dense?: boolean }) {
   const [whole, setWhole] = useState(false);
   const r = regsOf(m);
   // the script's code names its own addresses by its own labels, the program's code by the program's names
@@ -123,7 +123,7 @@ export function DebugPanel({ m, prev, names: program, busy, atBp = null, watch =
   const cell = (k: 'a' | 'x' | 'y' | 's', label: string) => (
     <><th className={cx(chg(k) && 'chg')}>{label}</th><td className={cx('mono', chg(k) && 'chg')} title={k === 's' ? `S = ${$2(r.s)}: ${stackText}` : `${label} = ${$2(r[k])} = ${r[k]} = %${r[k].toString(2).padStart(8, '0')}`}>{val(k, label, $2(r[k]))}</td></>
   );
-  const whereNow = busy ? 'Running…' : where ?? whereText(m, names, lineOf, via);
+  const whereNow = busy ? running : where ?? whereText(m, names, lineOf, via);
   return (
     <aside className={cx('scr-debug', dense && 'dense')} aria-label="Debugger">
       {dense

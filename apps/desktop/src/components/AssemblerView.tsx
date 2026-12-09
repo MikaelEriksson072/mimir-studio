@@ -12,6 +12,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } 
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
 import { AsmC64, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, asmRoutineAt, asmTestLines, asmLoopAt, asmLoopLeft, debugLiveData, profileRows, RunTrace, type ScriptDebugLive, runAsmTests, asmZeroPage, type ZpMap, asmLint, type AsmLint, ASM_TEMPLATES, asmTemplateFile, type AsmTemplateFile, hardwareInclude, type AsmTemplateId, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, C64Pace, C64_TURBO, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type RasterBeam, type VicLineUse, type VicWriteMark, type VicSpriteShow, type Roms, type VicScreen } from '@mimir/core';
 import { asmEncodingAt, debugCommandText } from '@mimir/core';
+import { newWatchState, RunBack, VIC_SCREEN, type BackEnd, type BackFrame, type BackStops } from '@mimir/core';
 import type { MediaTimeline, ScriptAssemblerData, ScriptAssemblerRequest, ScriptDebugRequest, Settings } from '@mimir/core';
 import { secondsText, type LoadPlace } from './LoadTimeline';
 import { ASM_SOURCE, ASM_TEXT, asmFileKind, asmMakeProblems, asmNewFileName, asmNewFilePath, asmNewFileText, type AsmFileKind, type AsmMakeProblem, type AsmNewKind, type AsmTools, asmAddrOf, asmDiskImage, asmImportInMain, asmArgLibdirs, asmDropPath, asmCallSite, asmEndText, asmLineAt, asmMacroAt, asmMacroAddrs, asmMachine, checkAsm, dataFiles, endedWell, h4, LANG_TITLE, mainFile, splitArgs, splitLabel, type Addr, type AsmCheck, type ScriptLang, type ScriptMachine } from '@mimir/core';
@@ -1283,12 +1284,17 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   const dbgRef = useRef<Debugging | null>(null);
   const [, setTick] = useState(0);
   const [dbgBusy, setDbgBusy] = useState(false);
+  /** a run backwards goes on (runBackDbg): the search through the run's past, and that it is to end where the machine
+   *  stands (something else was done to it) */
+  const [backward, setBackward] = useState(false);
+  const backRun = useRef<RunBack | null>(null), backCut = useRef(false);
   // the direction the debugger's row shows (spec 10.7, Framåt och bakåt): in the whole C64, backwards when Backward is
   // picked and while Alt is held
   const asmWhole = dbg?.m instanceof AsmC64;
   const altHeld = useAltHeld(asmWhole);
   const { back: dirPicked, setBack: setDirPicked } = useDebugDir();
-  const asmBack = asmWhole && (dirPicked || altHeld);
+  // (and while a run backwards goes on: its Pause in Run back's place)
+  const asmBack = asmWhole && (dirPicked || altHeld || backward);
   const asmNeeds = dbg?.m instanceof AsmC64 && !dbg.m.past ? 'It needs the run\'s past kept: Rewind in the C64 screen\'s Views (the icon in its head), with the Timeline on' : '';
   const busyRef = useRef(false), pauseReq = useRef(false), starting = useRef(false);
   const [kept, setKept] = useState<AsmRunKept | null>(null);
@@ -1297,10 +1303,13 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
    *  runs in memory only without them */
   const roms = useRef<Roms | null | undefined>(undefined), toldNoRoms = useRef(false);
   /** the whole C64's picture shown, and a count that tells one from the next */
-  const [pic, setPic] = useState<{ p: VicScreen; n: number; beam: RasterBeam; lines: (VicLineUse | null)[]; writes: VicWriteMark[]; sprites: VicSpriteShow[]; media: MediaTimeline | null } | null>(null);
+  const [pic, setPic] = useState<{ p: VicScreen; n: number; beam: RasterBeam | null; lines: (VicLineUse | null)[]; writes: VicWriteMark[]; sprites: VicSpriteShow[]; media: MediaTimeline | null } | null>(null);
   /** (stopped, `now`: this frame as far as the beam has got; running, the last frame drawn whole, or slower than the
    *  C64, `slow`: the picture as the beam draws it, the frame before after the beam) */
   const showPic = (m: AsmC64, now: boolean, slow = false) => setPic(x => ({ p: slow ? m.pictureSoFar() : m.picture(now), n: (x?.n ?? 0) + 1, beam: m.beam(), lines: m.vicLines(now || slow), writes: m.vicWrites(now || slow), sprites: slow ? m.vicSpritesSoFar() : m.vicSprites(now), media: m.timeline() }));
+  /** a frame of a run backwards' film (RunBack.picture): the picture the run had drawn then, and the timeline at its
+   *  time (no raster line, writes or sprite boxes: they are the machine's as it stands, not the frame's) */
+  const showFilm = (m: AsmC64, f: BackFrame) => setPic(x => { const t = m.timeline(); return { p: { width: VIC_SCREEN.width, height: VIC_SCREEN.height, pixels: f.pixels }, n: (x?.n ?? 0) + 1, beam: null, lines: [], writes: [], sprites: [], media: t ? { ...t, at: f.at } : null }; });
   /** the speed a run in the C64's time goes at, measured (null: none goes on) */
   const [rate, setRate] = useState<number | null>(null);
   /** an address's file and line, in words (a macro's code: the line of its body, the macro and the line that calls it) */
@@ -1530,7 +1539,8 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
         const whole = m = new AsmC64(c, { roms: roms.current! });
         // the run's past kept (Rewind and the Timeline on in the screen's Views), for the steps back and a click in the timeline;
         // a run that is a new one from where it was set back ends the timeline there at once
-        whole.onNewRun = () => queueMicrotask(() => { if (dbgRef.current?.m === whole) showPic(whole, !busyRef.current); });
+        // (while a run backwards goes on: it ends where the machine stands)
+        whole.onNewRun = () => { if (backRun.current) backCut.current = true; queueMicrotask(() => { if (dbgRef.current?.m === whole) showPic(whole, !busyRef.current); }); };
         whole.keepPast(useScripts.getState().c64.back && useScripts.getState().c64.loads);
         setC64({ open: true });
       } catch (e) { toast(errorText(e), 'err'); return; }
@@ -1620,7 +1630,8 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   }, [backOn, dbg]); // eslint-disable-line react-hooks/exhaustive-deps
   const goToTime = (cycles: number) => {
     const d = dbgRef.current, m = d?.m;
-    if (!d || !(m instanceof AsmC64) || !m.past) return;
+    // (not while a run backwards looks through the past: Pause first)
+    if (!d || !(m instanceof AsmC64) || !m.past || backRun.current) return;
     const running = busyRef.current;
     if (!running) d.prev = regsOf(m);
     const at = m.goTo(cycles);
@@ -1646,8 +1657,77 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
    *  call of the routine the PC is in. With Backward picked in the row F8, F6 and Shift+F6 are these (spec 10.7,
    *  Framåt och bakåt) */
   const backDbg = () => sayBack('step'), backOverDbg = () => sayBack('over'), backOutDbg = () => sayBack('out');
-  /** Run back is the re-assembler's debugger's: here its key says so */
-  const runBackDbg = () => { if (dbgRef.current) toast('Run back is not in the Assembler\'s debugger yet: it is in the re-assembler\'s (Debug in Mimir). Back, Back over and Back out go back in the run\'s time here', 'info'); };
+  // Run back (spec 10.7, Körning baklänges, as the re-assembler's debugger has it): Continue with the time going the
+  // other way. The search through the run's past (core run-back.ts) puts the machine back a part at a time and runs
+  // each part again, the breakpoints asked after each instruction as Continue asks them (the addresses of the lines
+  // that have one: the Assembler's breakpoints have no conditions), and stops at the last one before where the run
+  // stood; with none on the way, at the earliest time the run's past is kept from. It goes on a part at a time, the
+  // window drawing between them; the C64's screen shows the run's pictures the last first, at the CPU speed picked in
+  // its head, and Pause stops it where the picture stands.
+  /** the keys held in the C64 are let go where the run stands, before the machine is set back from there (Ctrl and
+   *  Alt of Ctrl+Alt+Enter typed with its screen in focus): their release is not given to a machine set back, which
+   *  would let go of what is recorded after where it stands */
+  const keysUp = (m: AsmC64) => { if (m.past && !m.past.back) m.setKeys([]); };
+  const runBackDbg = () => {
+    const d = dbgRef.current, m = d?.m;
+    if (!d || !m || busyRef.current) return;
+    const why = !(m instanceof AsmC64) ? 'Running backwards needs the whole C64 (Runs in: Whole C64): this run is in memory only'
+      : !m.past ? 'Running backwards needs the run\'s past kept: Rewind in the C64 screen\'s Views (the icon in its head) or in the right-click menu of the timeline under it, with the Timeline on'
+        : !m.canStepBack ? 'No further back: this is the earliest the run\'s past is kept from' : null;
+    if (why || !(m instanceof AsmC64)) { if (why) toast(why, 'info'); return; }
+    d.prev = regsOf(m);
+    keysUp(m);
+    // (the debugger's own counts: the Assembler's breakpoints stop each time, so there is nothing to count back)
+    const search = new RunBack(m, { hits: new Map(), watch: newWatchState() });
+    /** the stops as they are now: a breakpoint set or taken away while it runs is the next part's */
+    const stops = (): BackStops => {
+      const bps = bpAddrs(d.c);
+      return {
+        breakAt: () => (bps.has(m.cpu.pc) ? { at: m.cpu.pc, cond: undefined } : null),
+        watch: null, by: () => m.cpu.pc,
+        ctx: () => { const c = m.cpu; return { a: c.a, x: c.x, y: c.y, s: c.s, p: c.p, pc: c.pc, peek: a => m.peek(a), raster: m.m.vic.line, cycle: m.m.vic.lineCycle }; },
+      };
+    };
+    pauseReq.current = false; busyRef.current = true; setDbgBusy(true); setBackward(true);
+    backRun.current = search; backCut.current = false;
+    const ended = (e: BackEnd) => {
+      backRun.current = null; busyRef.current = false; setDbgBusy(false); setBackward(false);
+      const now = secondsText(m.cycles), by = `${e.steps.toLocaleString('en-US')} instruction${e.steps === 1 ? '' : 's'}`;
+      if (e.why === 'break') toast(`Ran back ${by} to ${now}: the breakpoint on ${lineText(d.c, e.at) ?? `$${h4(e.at)}`}`, 'info');
+      else if (e.why === 'start') toast(e.steps ? `Ran back to ${now}, the earliest time the run's past is kept from: no breakpoint stopped it on the way` : 'No further back: this is the earliest the run\'s past is kept from', 'info');
+      else if (e.why === 'paused') toast(`Paused at ${now}, ${by} back: no breakpoint stopped the run backwards on the way`, 'info');
+      else if (e.why === 'cut') toast(`Run back stopped at ${now}, ${by} back: something else was done to the C64`, 'info');
+      stopped(d);
+    };
+    // What the screen shows meanwhile is the search's film (RunBack.picture): the frames the run drew, the last first.
+    // It goes at the CPU speed picked in the screen's head, as Continue does: the search is let on only as far as the
+    // film has the C64's time to show (Turbo, and while there is no film yet: as fast as it can).
+    let last = performance.now(), owed = 0, pausing = false;
+    const part = (t: number) => {
+      if (dbgRef.current !== d) { backRun.current = null; setBackward(false); return; }
+      let e: BackEnd | null = null;
+      try {
+        const speed = useScripts.getState().c64.speed, dt = Math.max(0, Math.min(60, t - last)), until = performance.now() + 12;
+        last = t;
+        const at0 = search.showing, paced = speed !== C64_TURBO && at0 != null && !pausing;
+        owed = paced ? Math.min(owed + dt * speed * PAL_CLOCK / 1000, PAL_CLOCK / 10) : 0;
+        if (backCut.current) e = search.cut();
+        // (a Pause: the machine is run to the frame shown, in parts as the search)
+        else if (pauseReq.current && !pausing) { pausing = true; e = search.pause(false); }
+        else if (!paced || owed > 0) e = search.step(stops(), () => performance.now() < until && (!paced || at0 - (search.showing ?? at0) < owed));
+        if (paced && !e) owed -= Math.max(0, at0 - (search.showing ?? at0));
+      } catch (err) {
+        backRun.current = null; busyRef.current = false; setDbgBusy(false); setBackward(false);
+        toast(errorText(err), 'err'); stopped(d);
+        return;
+      }
+      if (e) { ended(e); return; }
+      const f = search.picture();
+      if (f) showFilm(m, f);
+      requestAnimationFrame(part);
+    };
+    requestAnimationFrame(part);
+  };
   /** the keys of the steps go backwards: Backward is picked in the debugger's row, in the whole C64 */
   const dirBack = () => dbgRef.current?.m instanceof AsmC64 && useDebugDir.getState().back;
   /** a right-click on the timeline under the C64 screen: the C64 set back to that time, and Rewind on or off */
@@ -1691,14 +1771,22 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   const heldKeys = useRef(new Map<string, C64Key>());
   const c64Keys = (e: React.KeyboardEvent, down: boolean) => {
     const m = dbgRef.current?.m;
+    // (a run backwards plays the keys that were pressed then: one pressed now would make the run a new one from there.
+    // One let go meanwhile is let go here all the same, or it would be held when the next key is pressed)
+    if (backRun.current) { if (!down) heldKeys.current.delete(e.code); return; }
     if (!(m instanceof AsmC64) || e.ctrlKey && e.code !== 'ControlLeft' && e.code !== 'ControlRight' && !/^Key|^Digit/.test(e.code)) return;
     const k = c64Key(e.code, e.key);
     if (!k) return;
     e.preventDefault(); e.stopPropagation();
     if (down) heldKeys.current.set(e.code, k); else heldKeys.current.delete(e.code);
+    // (the machine set back in time: Ctrl, Shift or Alt alone is not given to it, which would let go of all that is
+    // recorded after where it stands. They are the keys of the debugger's own commands, Ctrl+Enter for one; held with
+    // another key they go to the C64 with it)
+    if (m.past?.back && /^(Control|Shift|Alt)/.test(e.code)) return;
     m.setKeys(c64Held([...heldKeys.current].map(([code, key]) => ({ code, key }))));
   };
-  const c64Release = () => { heldKeys.current.clear(); const m = dbgRef.current?.m; if (m instanceof AsmC64) m.setKeys([]); };
+  // (set back in time, the keys held are the ones recorded: let go when a key is pressed there, not by the focus)
+  const c64Release = () => { heldKeys.current.clear(); const m = dbgRef.current?.m; if (m instanceof AsmC64 && !m.past?.back) m.setKeys([]); };
   keys.current = { ...keys.current, debugger: () => void runInDebugger(), block: () => askBlock(), run: () => void run(), build: () => void doBuild(false), step: () => (dirBack() ? backDbg() : stepDbg()), over: () => (dirBack() ? backOverDbg() : overDbg()), out: () => (dirBack() ? backOutDbg() : outDbg()), loop: loopDbg, back: backDbg, backOver: backOverDbg, backOut: backOutDbg, runBack: runBackDbg, cont: () => (dirBack() ? runBackDbg() : contDbg()), toggleBp,
     // (Ctrl+S writes the file of the editor used; in the split Ctrl+Tab is its next file and Ctrl+F4 closes it)
     write: () => { const p = act().path; if (p) void write(p); }, open: openFile, tab: step => { if (act().side) stepSide(step); else stepTab(step); },
@@ -2822,7 +2910,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
               {asmWhole && <DirSwitch back={asmBack} picked={dirPicked} onPick={setDirPicked} note={asmNeeds || undefined} />}
               <span className="dbg-pair">
                 <button className="btn primary" {...unseen(dbgBusy || asmBack)} onClick={contDbg} title={asmWhole ? 'Go on in the C64\'s time at the CPU speed picked in its screen\'s head (Speed: slower than a C64, a C64\'s own, or Turbo), the screen beside the code live, to the next breakpoint or until Pause (Ctrl+Enter)' : 'Go on to the end of the run, or to the next breakpoint (Ctrl+Enter)'}><Icon name="play" />Continue<kbd>Ctrl+Enter</kbd></button>
-                {asmWhole && <button className="btn primary" {...unseen(dbgBusy || !asmBack)} disabled onClick={runBackDbg} title={`Run back (Continue with the time going the other way) is not in the Assembler's debugger yet: it is in the re-assembler's (Debug in Mimir). Here Back, Back over and Back out go back in the run's time (${backKey('Ctrl+Enter')})`}><Icon name="playback" />Run back<kbd>Ctrl+Enter</kbd></button>}
+                {asmWhole && <button className="btn primary" {...unseen(dbgBusy || !asmBack)} disabled={dbgBusy || !(dbg.m as AsmC64).canStepBack} onClick={runBackDbg} title={`Run back: Continue with the time going the other way. The whole C64 goes back to the last moment before this one at which the run would have stopped at a breakpoint, and with none on the way to the earliest time the run's past is kept from; the screen shows the run's pictures the last first, at the CPU speed picked. Pause stops it where the picture stands. Continue plays the same run again from there${asmNeeds ? `. ${asmNeeds}` : ''} (${backKey('Ctrl+Enter')})`}><Icon name="playback" />Run back<kbd>Ctrl+Enter</kbd></button>}
                 <button className="btn" {...unseen(!dbgBusy)} onClick={() => { pauseReq.current = true; }} title="Stop where it is now, and go on debugging from there"><Icon name="pause" />Pause</button>
               </span>
               <span className="dbg-pair">
@@ -2915,7 +3003,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
                 </div>
               </>}
             </div>
-            {dbg && <DebugPanel m={dbg.m} prev={dbg.prev} names={names} busy={dbgBusy} atBp={atBp} lineOf={a => lineText(dbg.c, a)} via={via} />}
+            {dbg && <DebugPanel m={dbg.m} prev={dbg.prev} names={names} busy={dbgBusy} running={backward ? 'Running back…' : undefined} atBp={atBp} lineOf={a => lineText(dbg.c, a)} via={via} />}
             {c64.open && <>
               <Splitter dir="v" onDrag={d => {
                 const rowW = editRow.current?.offsetWidth ?? 1200, other = (dbg ? 300 : 0) + 200;
@@ -2931,7 +3019,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
                   speed={c64.speed} onSpeed={(dbg ? dbg.m instanceof AsmC64 : machineKind === 'c64') ? v => setC64({ speed: v }) : undefined} rate={rate}
                   media={dbg?.m instanceof AsmC64 ? pic?.media ?? null : null} loadsOn={c64.loads} onLoadsOn={v => setC64({ loads: v })} lanes={c64.lanes} onLanes={l => setC64({ lanes: l })} onLoadMenu={loadMenu}
                   backOn={c64.back} onBackOn={v => setC64({ back: v })} onLoadGo={dbg?.m instanceof AsmC64 && dbg.m.past ? goToTime : null}
-                  keys={dbg?.m instanceof AsmC64 ? { onKey: c64Keys, onBlur: c64Release, hint: dbgBusy ? 'Click the screen and type: the keys go to the C64\'s keyboard (Esc is RUN/STOP, Alt is C=, Tab is CTRL).' : `Stopped on raster line ${dbg.m.m.vic.line}, cycle ${dbg.m.m.vic.lineCycle}: the picture down to that line is this frame's, below it the VIC's registers as they are now. Continue (Ctrl+Enter) runs the C64; click the screen and type for its keyboard.` } : null}
+                  keys={dbg?.m instanceof AsmC64 ? { onKey: c64Keys, onBlur: c64Release, hint: backward ? 'Running back: the screen shows the run\'s pictures the last first. The keys typed are not given to the C64 until it stops (Pause).' : dbgBusy ? 'Click the screen and type: the keys go to the C64\'s keyboard (Esc is RUN/STOP, Alt is C=, Tab is CTRL).' : `Stopped on raster line ${dbg.m.m.vic.line}, cycle ${dbg.m.m.vic.lineCycle}: the picture down to that line is this frame's, below it the VIC's registers as they are now. Continue (Ctrl+Enter) runs the C64; click the screen and type for its keyboard.` } : null}
                   onExtended={v => setC64({ extended: v })} onZoom={z => setC64({ zoom: z })} onMag={m => setC64({ mag: m })} onSize={sz => setC64({ size: sz })}
                   onCopy={t => void navigator.clipboard.writeText(t).then(() => toast('Copied the screen\'s text', 'ok'))} onClose={() => setC64({ open: false })} resetIdle toast={toast} />
               </div>
