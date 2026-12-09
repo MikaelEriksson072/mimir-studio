@@ -24,6 +24,34 @@ export const inProject = (table: Locator, col: number): Locator => table.locator
 
 /** A switch of a C64 screen's Views (the icon in its head opens them, and they are put away again after): `on` sets
  *  it (Watch puts them away itself); without it the switch is only read. Its state then. */
+/** a switch of the listing's view (spec 10, Listningens vy: the box under the icon in the listing's top right corner,
+ *  Data as code, Offset, Cycles, Text columns): set when `on` is given; gives what it is. Esc closes the box and gives
+ *  the keys back to the listing */
+export async function listingView(page: Page, name: string, on?: boolean): Promise<boolean> {
+  const box = page.getByRole('dialog', { name: 'Listing view' });
+  if (!(await box.isVisible())) await page.getByRole('button', { name: 'Listing view', exact: true }).click();
+  const sw = box.getByRole('switch', { name, exact: true });
+  await expect(sw).toBeVisible();
+  if (on != null && (await sw.isChecked()) !== on) await sw.click();
+  const now = on ?? (await sw.isChecked());
+  await expect(sw).toBeChecked({ checked: now });
+  await page.keyboard.press('Escape');
+  await expect(box).toBeHidden();
+  return now;
+}
+
+/** the listing's left column, in its view's box: picked when `to` is given; gives the one picked */
+export async function listingColumn(page: Page, to?: 'Address' | 'Line'): Promise<'Address' | 'Line'> {
+  const box = page.getByRole('dialog', { name: 'Listing view' });
+  if (!(await box.isVisible())) await page.getByRole('button', { name: 'Listing view', exact: true }).click();
+  const col = box.getByRole('group', { name: 'Left column' });
+  if (to) { await col.getByRole('button', { name: to, exact: true }).click(); await expect(col.getByRole('button', { name: to, exact: true })).toHaveAttribute('aria-pressed', 'true'); }
+  const now = (await col.getByRole('button', { name: 'Line', exact: true }).getAttribute('aria-pressed')) === 'true' ? 'Line' : 'Address';
+  await page.keyboard.press('Escape');
+  await expect(box).toBeHidden();
+  return now;
+}
+
 export async function screenView(screen: Locator, name: string, on?: boolean): Promise<boolean> {
   const page = screen.page(), box = page.getByRole('dialog', { name: 'Views' });
   if (!(await box.isVisible())) await screen.getByRole('button', { name: 'Views', exact: true }).click();

@@ -75,6 +75,7 @@ import { ActivityBar } from './components/ActivityBar';
 import { StatusBar } from './components/StatusBar';
 import { Sidebar, tapeOpens } from './components/Sidebar';
 import { Listing, type ListingFind, type ScriptMark, type XrefBox } from './components/Listing';
+import { ListingView } from './components/ListingView';
 import { sourceLineOf, type SourceDebugKey } from './lib/sourcedebug';
 import { CheatsView } from './components/CheatsView';
 import { BreakCondModal, ReasmDebugBar, ReasmDebugSide, ReasmDebugTabs, ReasmLiveCode, debugCodeLive, showDebugListing, useReasmDebug, type ReasmDebugTab } from './components/ReasmDebug';
@@ -404,6 +405,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   const [drawer, setDrawer] = useState<'side' | 'insp' | null>(null);
   const navHist = useRef<{ back: Addr[]; fwd: Addr[] }>({ back: [], fwd: [] });
   const listRef = useRef<HTMLDivElement | null>(null);
+  /** the keys back to the listing (the listing's view box closed with Esc) */
+  const focusListing = () => listRef.current?.focus();
   /** the bottom panel: dragging goes on from the height it has, which is less than the one kept when it gives way */
   const bottomRef = useRef<HTMLElement | null>(null);
   const colors = useCanvasColors(theme);
@@ -6364,15 +6367,9 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
               <button className="icon-btn tool-block" onClick={() => { jumpBlock(1); listRef.current?.focus(); }} title="Next block (Ctrl+↓)" aria-label="Next block"><Icon name="down" size={14} /></button>
               <button className="btn ghost small" onClick={() => setModal('goto')} title="Go to an address or label, or select a range (G)"><Icon name="target" size={14} /><span className="tool-label">Go to</span><kbd>G</kbd></button>
               <button className={cx('btn ghost small', findOpen && 'on')} aria-pressed={findOpen} onClick={openFind} title="Find text in the listing: labels, instructions, operands and comments (Ctrl+F)"><Icon name="search" size={14} /><span className="tool-label">Find</span><kbd>Ctrl+F</kbd></button>
-              <button className={cx('btn ghost small', dataAsCode && 'on')} aria-pressed={dataAsCode} onClick={() => setUi({ dataAsCode: !dataAsCode })} title="Data as code: show every block that is not code disassembled, to find code that is marked as data. The export does not change."><Icon name="code" size={14} /><span className="tool-label">Data as code</span></button>
-              <button className={cx('btn ghost small', offsets && 'on')} aria-pressed={offsets} onClick={() => setUi({ offsets: !offsets })} title="Offset: show where each byte is in the file it was opened from (+000050), left of the address, as SourceGen does: a PRG's after its load address, a cartridge's in the .crt, a snapshot's in the .vsf"><Icon name="rows" size={14} /><span className="tool-label">Offset</span></button>
-              <button className={cx('btn ghost small', cycles && 'on')} aria-pressed={cycles} onClick={() => setUi({ cycles: !cycles })} title="Cycles: show the 6510 cycles of every instruction. Select a range, or click a block header, to count it; click a branch's cycles to mark it taken."><Icon name="clock" size={14} /><span className="tool-label">Cycles</span></button>
-              <button className={cx('btn ghost small', textCols && 'on')} aria-pressed={textCols} onClick={() => { setUi({ textCols: !textCols }); listRef.current?.focus(); }} title="Text: each line's bytes as PETSCII and as screen codes, in two columns at its right, so text among code (or code among text) shows on the line. With Data as code on, every block is code with its bytes and text (V)"><Icon name="screen" size={14} /><span className="tool-label">Text</span><kbd>V</kbd></button>
-              <div className="seg" role="group" aria-label="Left column" title="Left column of the listing: memory address or line number in the .asm file">
-                {([['addr', 'Address', 'Adr'], ['line', 'Line', 'Line']] as const).map(([k, l, s]) => <button key={k} className={cx(gutter === k && 'on')} aria-pressed={gutter === k} aria-label={l} onClick={() => setUi({ gutter: k })}><span className="seg-long">{l}</span><span className="seg-short">{s}</span></button>)}
-              </div>
+              {/* (Data as code, Offset, Cycles, Text and the left column: the listing's view, in its own top right corner) */}
             </div>
-            <button className="icon-btn tab-more" aria-label="Listing tools" aria-haspopup="menu" aria-expanded={menu?.owner === 'tools'} title="Back, forward, the next and previous block, Go to, Find, Data as code, Cycles, the Text columns and the left column"
+            <button className="icon-btn tab-more" aria-label="Listing tools" aria-haspopup="menu" aria-expanded={menu?.owner === 'tools'} title="Debug, back, forward, the next and previous block, Go to and Find"
               onMouseDown={e => e.stopPropagation()}
               onClick={e => {
                 if (menu?.owner === 'tools') { setMenu(null); return; }
@@ -6385,14 +6382,6 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
                   { label: 'Next block', key: 'Ctrl+↓', run: () => jumpBlock(1) },
                   { label: 'Go to…', key: 'G', run: () => setModal('goto') },
                   { label: 'Find…', key: 'Ctrl+F', run: openFind },
-                  { sep: true },
-                  { label: 'Data as code', checked: dataAsCode, run: () => setUi({ dataAsCode: !dataAsCode }) },
-                  { label: 'Cycles', checked: cycles, run: () => setUi({ cycles: !cycles }) },
-                  { label: 'Offset in the file', checked: offsets, run: () => setUi({ offsets: !offsets }) },
-                  { label: 'Text columns (PETSCII and screen codes)', key: 'V', checked: textCols, run: () => setUi({ textCols: !textCols }) },
-                  { sep: true },
-                  { label: 'Left column: address', checked: gutter === 'addr', run: () => setUi({ gutter: 'addr' }) },
-                  { label: 'Left column: line in the .asm', checked: gutter === 'line', run: () => setUi({ gutter: 'line' }) },
                 ] });
               }}><Icon name="more" size={18} /></button>
           </>}
@@ -6451,6 +6440,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
                   unfold([...(b && a !== b.start ? [b.start] : []), ...relocsAround(a)]);
                   pickCell({ a, n: 1 }, extend, far); listRef.current?.focus();
                 }}
+                corner={<ListingView focusList={focusListing} />}
                 scrollReq={scrollReq} editing={editing} onCommitEdit={commitEdit} onCancelEdit={() => { setEditing(null); listRef.current?.focus(); }}
                 labelError={labelError} setLabelError={setLabelError} listRef={listRef} gutter={gutter} offsetAt={offsets ? offsetAt : null} breakpoints={breakpointSet} watches={project.watches} accessStops={project.accessStops} breakConds={project.breakConds} breakInfo={project.breakInfo} bookmarks={project.bookmarks} onBookmark={a => showBookmarks(a)}
                 patches={patchesOn(project.patches)} keepView={`${dataAsCode}/${gfxPictures}`} holdView={swaps} onSprites={setSprites} onWidth={setListW} cycles={cycles ? { path, taken, onToggle: toggleTaken } : null} changed={changed} find={listingFind} names={R} scriptMarks={scriptMarks} onScriptMark={openUserScript}

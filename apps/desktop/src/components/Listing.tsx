@@ -1,5 +1,5 @@
 /* Listing — virtualized, interactive view of the shared line model (spec 6, "one line model, two views"). */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type MutableRefObject } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type MutableRefObject, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { accessKey, condText, tidyCond, type AccessStop, type BreakCond, type BreakInfo, findBlock, h2, h4, hwContext, hwInfoAt, isLabelDefinition, listingPrior, kindInfo, lineMove, loadAddress, monitorChar, offsetText, OPC, patchAt, patchEnd, relocAt, shiftText, SPACE, viewOffsetAt, typeInfo, TOP_LEVEL_DIRECTIVES, instructionCycles, mnemonicInfo, opcodeInfo, type InstructionInfo, type Addr, type AnalysisResult, type Block, type Bookmark, type ByteMove, type Line, type ListingLine, type Patch, type Token, type HwContext } from '@mimir/core';
 import { cx, groupOfKind, groupOfType, ROW } from '../lib/util';
@@ -235,6 +235,8 @@ interface ListingProps {
   /** the label picked: the box of its references beside its line; a click on one goes there (`onXref`), the box's
    *  buttons close it and show the Cross-references tab */
   xrefs?: XrefBox | null; onXref?: (a: Addr) => void; onXrefClose?: () => void; onXrefPanel?: () => void;
+  /** what stays in the listing's top right corner while it scrolls (the listing's view, ListingView) */
+  corner?: ReactNode;
 }
 
 /** the line of the last loaded byte of `start`..`end` (a bookmark's area), -1 when it has none */
@@ -280,7 +282,7 @@ function ScriptTag({ marks, onOpen }: { marks: ScriptMark[]; onOpen?: (id: strin
     <Icon name="prompt" size={11} />{marks[0].name}{marks.length > 1 ? ` +${marks.length - 1}` : ''}</span>;
 }
 
-export function Listing({ lines, lineNo, folded, hidden, onToggleFold, excluded, A, lineOf, cursor, picked, sel, onClickLine, onDragTo, onDragCells, onMove, onToken, onContext, scrollReq, editing, onCommitEdit, onCancelEdit, labelError, setLabelError, listRef, gutter, bookmarks, onBookmark, breakpoints, watches, pc = null, pcBp = false, pcCopy = null, callAt = null, accessStops, breakConds, breakInfo, cycles, patches = [], keepView, holdView, offsetAt, changed, find, names, startAt, onView, onPeekPick, onSprites, onWidth, scriptMarks, onScriptMark, xrefs, onXref, onXrefClose, onXrefPanel }: ListingProps) {
+export function Listing({ lines, lineNo, folded, hidden, onToggleFold, excluded, A, lineOf, cursor, picked, sel, onClickLine, onDragTo, onDragCells, onMove, onToken, onContext, scrollReq, editing, onCommitEdit, onCancelEdit, labelError, setLabelError, listRef, gutter, bookmarks, onBookmark, breakpoints, watches, pc = null, pcBp = false, pcCopy = null, callAt = null, accessStops, breakConds, breakInfo, cycles, patches = [], keepView, holdView, offsetAt, changed, find, names, startAt, onView, onPeekPick, onSprites, onWidth, scriptMarks, onScriptMark, xrefs, onXref, onXrefClose, onXrefPanel, corner }: ListingProps) {
   const words = asmWords(useAssembler());
   const box = useRef<HTMLDivElement | null>(null);
   const [top, setTop] = useState(0);
@@ -785,6 +787,8 @@ export function Listing({ lines, lineNo, folded, hidden, onToggleFold, excluded,
   return (
     <div className={cx('listing', moving && 'moving')} ref={el => { box.current = el; listRef.current = el; }} tabIndex={0} onScroll={e => { setTop(e.currentTarget.scrollTop); if (peekRow) peekNow(); report(); }} aria-label="Disassembly listing"
       onMouseMove={peekMove} onMouseLeave={e => { if (e.relatedTarget instanceof Element && e.relatedTarget.closest('.peek')) return; pointer.current = null; clearTimeout(peekKeys.current.timer); clearTimeout(peekKeys.current.cell); peekKeys.current.cellAt = null; setPeekRow(null); }}>
+      {/* (stuck to the top while the lines scroll under it, taking no room of theirs; the pointer over it is not over a line) */}
+      {corner && <div className="list-corner" onMouseDown={e => e.stopPropagation()} onMouseMove={e => e.stopPropagation()}>{corner}</div>}
       <div style={{ height: lines.length * ROW + 40, position: 'relative' }}>{rows}{changedFrame}{count}{pop}{xpop}{chip}</div>
       {peek && peekRow && <PeekBox list={box.current} peek={peek} A={A} names={names} lower={lower} x={peekRow.x} top={peekRow.top} rowH={(peekRow.line.k === 'gfx' ? peekRow.line.rows : 1) * ROW} sel={sel?.bytes ? sel : null} onPick={(a, extend) => onPeekPick?.(a, extend)} />}
     </div>

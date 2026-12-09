@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Locator, Page } from '@playwright/test';
 import { expect, repoDir, test } from './fixtures';
-import { dialogOptions, fromFileMenu, fromSubmenu, goTo, expectFiles, headerRow, inProject, listing, listingRows, occurrences, openSection, statusBar, stubDialogs, toast, waitForListing, type ListingRow } from './helpers';
+import { dialogOptions, fromFileMenu, fromSubmenu, goTo, expectFiles, headerRow, inProject, listing, listingColumn, listingRows, listingView, occurrences, openSection, statusBar, stubDialogs, toast, waitForListing, type ListingRow } from './helpers';
 
 const OLD = 'var_092d';
 const NEW = 'sine_pos';
@@ -642,9 +642,9 @@ test('set the memory configuration ($01) code runs with', async ({ page }) => {
 
 test('the listing shows memory addresses or line numbers', async ({ page }) => {
   await waitForListing(page);
-  const gutter = page.getByRole('group', { name: 'Left column' });
   const startRow = (rows: ListingRow[]) => rows.find(r => r.text === 'start:')!;
-  await expect(gutter.getByRole('button', { name: 'Address' })).toHaveAttribute('aria-pressed', 'true');
+  // (the left column is picked in the listing's view: the box under the icon in its top right corner)
+  expect(await listingColumn(page)).toBe('Address');
   expect(startRow(await listingRows(page)).adr).toBe('0810');
 
   /** numbered like the .asm file: 1, 2, 3 … in order (blank lines too). A picture of graphics stands for the .byte
@@ -661,14 +661,13 @@ test('the listing shows memory addresses or line numbers', async ({ page }) => {
     }
     expect(Number(startRow(rows).adr)).toBeGreaterThan(1);
   };
-  await gutter.getByRole('button', { name: 'Line' }).click();
-  await expect(gutter.getByRole('button', { name: 'Line' })).toHaveAttribute('aria-pressed', 'true');
+  await listingColumn(page, 'Line');
   await numbered();
 
   // the choice is kept
   await page.reload();
   await waitForListing(page);
-  await expect(page.getByRole('group', { name: 'Left column' }).getByRole('button', { name: 'Line' })).toHaveAttribute('aria-pressed', 'true');
+  expect(await listingColumn(page)).toBe('Line');
   await numbered();
 
   // the graphics as .byte rows (Settings → General): every line of the .asm file has its row
@@ -679,7 +678,7 @@ test('the listing shows memory addresses or line numbers', async ({ page }) => {
   await expect(listing(page).locator('.gfx-strip')).toHaveCount(0);
   await numbered(false);
 
-  await page.getByRole('group', { name: 'Left column' }).getByRole('button', { name: 'Address' }).click();
+  await listingColumn(page, 'Address');
   expect(startRow(await listingRows(page)).adr).toBe('0810');
 });
 
@@ -741,14 +740,13 @@ test('set the program start by hand', async ({ page }) => {
 
 test('show data as code to find code that is marked as data', async ({ page }) => {
   await waitForListing(page);
-  const toggle = page.getByRole('button', { name: 'Data as code' });
-  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  const toggle = (on?: boolean) => listingView(page, 'Data as code', on);
+  expect(await toggle()).toBe(false);
   await goTo(page, 'colors_0939');
   expect(rowAt(await listingRows(page), '0939')?.text).toMatch(/^\.byte \$06, \$0e/);
 
   await test.step('the toggle shows the table bytes disassembled; the export is unchanged', async () => {
-    await toggle.click();
-    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    await toggle(true);
     await expect(page.locator('.preview-bar')).toBeVisible();
     await expect(headerRow(page, '0939').locator('.hdr-preview')).toBeVisible();
     // (the listing is much longer now: read the rows on screen instead of scrolling through all of them)
@@ -769,13 +767,13 @@ test('show data as code to find code that is marked as data', async ({ page }) =
   });
 
   await page.getByRole('button', { name: 'Show as classified' }).click();
-  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  expect(await toggle()).toBe(false);
   expect(rowAt(await listingRows(page), '0939')?.text).toMatch(/^\.byte \$06, \$0e/);
 });
 
 test('Data as code keeps the line in view where it is on screen, both ways', async ({ page }) => {
   await waitForListing(page);
-  const toggle = page.getByRole('button', { name: 'Data as code' });
+  const toggle = (on?: boolean) => listingView(page, 'Data as code', on);
   const y = async (l: Locator) => Math.round((await l.boundingBox())?.y ?? -1);
   // the row that shows `adr` (the last one starting at or before it) and where it is on screen
   const rowOf = (adr: number) => listing(page).evaluate((el, a) => {
@@ -790,12 +788,12 @@ test('Data as code keeps the line in view where it is on screen, both ways', asy
     await goTo(page, '$3000');
     const cur = listing(page).locator('.row.cur');
     const y0 = await y(cur);
-    await toggle.click();
+    await toggle(true);
     await expect(listing(page).locator('.row.preview').first()).toBeVisible();
     await expect.poll(() => y(cur)).toBe(y0);
     await expect(cur.locator('.adr')).toHaveText(/^(2f[0-9a-f]{2}|3000)$/);
     await page.getByRole('button', { name: 'Show as classified' }).click();
-    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    expect(await toggle()).toBe(false);
     // the lines as classified come from the analysis a moment after the button: until then the listing still shows the
     // code (with the cursor's line kept where it was), and puts the cursor's line there again when they come
     await expect(listing(page).locator('.row.preview')).toHaveCount(0);
@@ -814,11 +812,10 @@ test('Data as code keeps the line in view where it is on screen, both ways', asy
       return { adr: parseInt(rows[0].querySelector('.adr')!.textContent!, 16), y: Math.round(rows[0].getBoundingClientRect().y), curInView: !!cur && cur.bottom > box.y && cur.y < box.bottom };
     });
     expect(top.curInView, 'the cursor\'s line is out of view').toBe(false);
-    await toggle.click();
+    await toggle(true);
     await expect(listing(page).locator('.row.preview').first()).toBeVisible();
     await expect.poll(async () => (await rowOf(top.adr))?.y).toBe(top.y);
-    await toggle.click();
-    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await toggle(false);
     await expect(listing(page).locator('.row.preview')).toHaveCount(0);
     await expect.poll(async () => (await rowOf(top.adr))?.y).toBe(top.y);
   });
@@ -977,11 +974,8 @@ test('a BASIC program is listed a line at a time, in its own colour, and is fold
   });
 
   await test.step('a new analysis leaves the block unfolded', async () => {
-    const toggle = page.getByRole('button', { name: 'Data as code' });
-    await toggle.click();
-    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
-    await toggle.click();
-    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await listingView(page, 'Data as code', true);
+    await listingView(page, 'Data as code', false);
     await expect(basic).toHaveCount(3);
     await expect(headerRow(page, '0801').locator('.hdr-folded')).toHaveCount(0);
   });
@@ -1105,7 +1099,10 @@ test('Ctrl+↓ and Ctrl+↑ go from block to block, the header at the top of the
     await expect(headerRow(page, '09b5').locator('.hdr-folded')).toBeVisible();
   });
 
-  await test.step('the buttons in the toolbar do the same (a wide window has them), and the last block goes no further', async () => {
+  await test.step('the buttons in the toolbar do the same (the default window has them, a narrower one not), and the last block goes no further', async () => {
+    await expect(page.getByRole('button', { name: 'Next block', exact: true })).toBeVisible();
+    // (an editor of 715 px or less: a window of about 1370 px)
+    await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].setSize(1340, 920); });
     await expect(page.getByRole('button', { name: 'Next block', exact: true })).toBeHidden();
     await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].setSize(1920, 920); });
     await page.getByRole('button', { name: 'Next block', exact: true }).click();
@@ -1834,12 +1831,11 @@ test('open a cartridge: every bank is in the listing, one after the other, and t
     // bank 1's data comes after bank 0's packet and its own CHIP header
     await expect(listing(page).locator('.row.cur .off')).toHaveText('+002060');
     await expect(listing(page).locator('.row.cur .off')).toHaveAttribute('title', 'Offset $2060 (8288) in mimir-demo.crt');
-    // the Offset button hides the column, and shows it again
-    const offset = page.getByRole('button', { name: 'Offset', exact: true });
-    await expect(offset).toHaveAttribute('aria-pressed', 'true');
-    await offset.click();
+    // Offset in the listing's view hides the column, and shows it again
+    expect(await listingView(page, 'Offset')).toBe(true);
+    await listingView(page, 'Offset', false);
     await expect(listing(page).locator('.off')).toHaveCount(0);
-    await offset.click();
+    await listingView(page, 'Offset', true);
     await expect(listing(page).locator('.row.cur .off')).toHaveText('+002060');
     // the Inspector's memory map shows the cursor's bank
     await expect(page.locator('.insp-sec .sec-head').first()).toContainText('Memory map · bank 1');
@@ -3595,13 +3591,12 @@ test('Problems warns when bank tracking is off and I/O is written as labels, and
 test('cycle counting: cycles per line, a block\'s total, and branches taken or not', async ({ page }) => {
   await waitForListing(page);
   await page.keyboard.press('Control+j');
-  const toggle = page.getByRole('button', { name: 'Cycles' });
+  const toggle = (on: boolean) => listingView(page, 'Cycles', on);
   const row = (text: string) => listing(page).locator('.row', { hasText: text });
   const section = page.getByRole('region', { name: 'Cycles' });
 
-  await test.step('the Cycles button shows the cycles of every instruction', async () => {
-    await toggle.click();
-    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await test.step('Cycles in the listing\'s view shows the cycles of every instruction', async () => {
+    await toggle(true);
     await goTo(page, 'irq_08b7');
     await expect(row('inc VIC_IRQ_STATUS').locator('.cy-n')).toHaveText('6');
     await expect(row('lda colors_0939,y').locator('.cy-n')).toHaveText('4+');
@@ -3632,7 +3627,7 @@ test('cycle counting: cycles per line, a block\'s total, and branches taken or n
   });
 
   await test.step('turned off, the column and the section go away', async () => {
-    await toggle.click();
+    await toggle(false);
     await expect(listing(page).locator('.cyc')).toHaveCount(0);
     await expect(section).toHaveCount(0);
   });
@@ -5036,7 +5031,7 @@ test('V shows each line\'s bytes as PETSCII and as screen codes at its right; wi
   await test.step('V turns the Text columns on: a code line has a character for each of its bytes, a text line its text', async () => {
     await expect(listing(page).locator('.tcol')).toHaveCount(0);
     await page.keyboard.press('v');
-    await expect(page.getByRole('button', { name: /^Text/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(await listingView(page, 'Text columns')).toBe(true);
     // fx_091e: lda SID_OSC3, three bytes
     await goTo(page, 'fx_091e');
     await expect(row('091e').locator('.tcol')).toHaveCount(2);
@@ -5050,12 +5045,12 @@ test('V shows each line\'s bytes as PETSCII and as screen codes at its right; wi
   });
 
   await test.step('with Data as code every block is code, each instruction with its text', async () => {
-    await page.getByRole('button', { name: 'Data as code' }).click();
+    await listingView(page, 'Data as code', true);
     await expect(row('0985').locator('.src')).toContainText('php');
     await expect(row('0985').locator('.tcol-scr')).toHaveText('H');
     await expect(row('0986').locator('.src')).toContainText('ora $0c');
     await expect(row('0986').locator('.tcol-scr')).toHaveText('EL');
-    await page.getByRole('button', { name: 'Data as code' }).click();
+    await listingView(page, 'Data as code', false);
     await expect(row('0985').locator('.tcol-scr')).toHaveText('HELLO FROM…');
   });
 
@@ -8750,26 +8745,43 @@ test('the tab row fits a small window: the listing tools lose their labels, then
   const fits = () => row.evaluate(el => el.scrollWidth <= el.clientWidth);
   const size = (w: number) => app.evaluate(({ BrowserWindow }, width) => { BrowserWindow.getAllWindows()[0].setSize(width, 860); }, w);
   const more = page.getByRole('button', { name: 'Listing tools' });
+  const find = page.locator('.tab-tools').getByRole('button', { name: /^Find/ });
+  const view = page.getByRole('button', { name: 'Listing view', exact: true });
 
-  await test.step('the default window: every tool in the row, with its name for the screen reader and the tooltip', async () => {
+  await test.step('the default window: every tool in the row, with its name for the screen reader and the tooltip; the listing\'s view in its own corner', async () => {
     expect(await fits()).toBe(true);
-    await expect(page.getByRole('button', { name: 'Cycles' })).toBeVisible();
+    await expect(find).toBeVisible();
     await expect(more).toBeHidden();
+    // (the view's switches are not in the tab row: Data as code, Offset, Cycles, Text and the left column)
+    await expect(row.getByRole('button', { name: 'Data as code' })).toHaveCount(0);
+    await expect(row.getByRole('group', { name: 'Left column' })).toHaveCount(0);
+    const corner = await view.boundingBox(), list = await listing(page).boundingBox();
+    expect(corner!.y - list!.y).toBeLessThan(12);
+    expect(list!.x + list!.width - (corner!.x + corner!.width)).toBeLessThan(30);
   });
 
-  await test.step('a 1366 px laptop screen: the tools are in the ⋯ menu, every tab keeps its name', async () => {
+  await test.step('a 1366 px laptop screen: the tools stay in the row, every tab keeps its name', async () => {
     await size(1366);
+    await expect(find).toBeVisible();
+    await expect(more).toBeHidden();
+    expect(await fits()).toBe(true);
+  });
+
+  await test.step('a 1280 px window: the tools are in the ⋯ menu, the listing\'s view still in its corner', async () => {
+    await size(1280);
     await expect(more).toBeVisible();
     expect(await fits()).toBe(true);
-    await expect(page.getByRole('button', { name: 'Cycles' })).toBeHidden();
+    await expect(find).toBeHidden();
     await more.click();
-    await page.getByRole('menuitemcheckbox', { name: 'Cycles' }).click();
-    await more.click();
-    await expect(page.getByRole('menuitemcheckbox', { name: 'Cycles' })).toHaveAttribute('aria-checked', 'true');
-    await expect(page.getByRole('menuitemcheckbox', { name: 'Left column: address' })).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByRole('menuitem', { name: /^Find/ })).toBeVisible();
+    await expect(page.getByRole('menuitemcheckbox')).toHaveCount(0);
     // the ⋯ button closes its menu again
     await more.click();
     await expect(page.getByRole('menu')).toBeHidden();
+    await expect(view).toBeVisible();
+    expect(await listingView(page, 'Cycles', true)).toBe(true);
+    await expect(listing(page).locator('.cyc')).not.toHaveCount(0);
+    await listingView(page, 'Cycles', false);
   });
 
   await test.step('every width between: the row fits, nothing is cut off', async () => {
@@ -8784,6 +8796,67 @@ test('the tab row fits a small window: the listing tools lose their labels, then
     expect(await fits()).toBe(true);
     await page.getByRole('tab', { name: 'Graphics' }).click();
     await expect(page.getByRole('tab', { name: 'Graphics' })).toHaveAttribute('aria-selected', 'true');
+  });
+});
+
+test('the listing\'s view: Data as code, Offset, Cycles, Text and the left column in a box under the icon in the listing\'s corner', async ({ page }) => {
+  await waitForListing(page);
+  const view = page.getByRole('button', { name: 'Listing view', exact: true });
+  const box = page.getByRole('dialog', { name: 'Listing view' });
+
+  await test.step('the icon stays in the listing\'s top right corner while the lines scroll under it', async () => {
+    const at = await view.boundingBox(), list = await listing(page).boundingBox();
+    expect(at!.y - list!.y).toBeLessThan(12);
+    await listing(page).evaluate(el => { el.scrollTop = 3000; });
+    await expect.poll(async () => Math.round((await view.boundingBox())!.y)).toBe(Math.round(at!.y));
+    await listing(page).evaluate(el => { el.scrollTop = 0; });
+  });
+
+  await test.step('the box has a switch for each, the left column under them, and stays open while they are switched', async () => {
+    await goTo(page, 'irq_08b7');
+    await expect(listing(page).locator('.row.cur .adr')).toHaveText('08b7');
+    await view.click();
+    await expect(box).toBeVisible();
+    await expect(view).toHaveAttribute('aria-expanded', 'true');
+    await expect(box.getByRole('switch')).toHaveCount(4);
+    await expect(box.getByRole('switch', { name: 'Data as code' })).not.toBeChecked();
+    await expect(box.getByRole('switch', { name: 'Offset' })).toBeChecked();
+    await expect(box.getByRole('switch', { name: 'Cycles' })).not.toBeChecked();
+    await expect(box.getByRole('switch', { name: 'Text columns' })).not.toBeChecked();
+    await expect(box.getByRole('group', { name: 'Left column' }).getByRole('button', { name: 'Address' })).toHaveAttribute('aria-pressed', 'true');
+    // (it opens under the icon, its right edge at the icon's)
+    const b = await box.boundingBox(), v = await view.boundingBox();
+    expect(b!.y).toBeGreaterThan(v!.y + v!.height);
+    expect(Math.abs(b!.x + b!.width - (v!.x + v!.width))).toBeLessThan(2);
+    await box.getByRole('switch', { name: 'Cycles' }).click();
+    await box.getByRole('switch', { name: 'Text columns' }).click();
+    await expect(listing(page).locator('.cyc')).not.toHaveCount(0);
+    await expect(listing(page).locator('.tcol')).not.toHaveCount(0);
+    await expect(box).toBeVisible();
+    if (process.env.MIMIR_E2E_SHOTS) await page.screenshot({ path: join(process.env.MIMIR_E2E_SHOTS, 'listing-view.png') });
+  });
+
+  await test.step('Esc closes the box and gives the keys back to the listing, without going back', async () => {
+    await page.keyboard.press('Escape');
+    await expect(box).toBeHidden();
+    await expect(listing(page)).toBeFocused();
+    await expect(listing(page).locator('.row.cur .adr')).toHaveText('08b7');
+    // V is the listing's again: the Text columns off
+    await page.keyboard.press('v');
+    await expect(listing(page).locator('.tcol')).toHaveCount(0);
+  });
+
+  await test.step('a click outside the box closes it; the icon closes it too', async () => {
+    await view.click();
+    await expect(box).toBeVisible();
+    await page.locator('main.main > .tabs > .grow').click();
+    await expect(box).toBeHidden();
+    await view.click();
+    await expect(box).toBeVisible();
+    await view.click();
+    await expect(box).toBeHidden();
+    await listingView(page, 'Cycles', false);
+    await expect(listing(page).locator('.cyc')).toHaveCount(0);
   });
 });
 

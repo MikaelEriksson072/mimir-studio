@@ -142,9 +142,9 @@ interface TakenShot {
   top: number;
   right: number;
 }
-/** a switch of the head's Views: its word, a line of what it shows under it, the whole in its title; `sub` under the
+/** a switch of the head's Views (and of the listing's view, ListingView): its word, a line of what it shows under it, the whole in its title; `sub` under the
  *  switch it goes with, `dim` while that one is off */
-function ViewSwitch({ cls, label, word, note, title, on, set, sub = false, dim = false }: { cls?: string; label: string; word: string; note: string; title: string; on: boolean; set: (on: boolean) => void; sub?: boolean; dim?: boolean }) {
+export function ViewSwitch({ cls, label, word, note, title, on, set, sub = false, dim = false }: { cls?: string; label: string; word: string; note: string; title: string; on: boolean; set: (on: boolean) => void; sub?: boolean; dim?: boolean }) {
   return (
     <label className={cx('c64s-view', cls, on && !dim && 'on', sub && 'sub', dim && 'c64s-view-dim')} title={title}>
       <input type="checkbox" role="switch" className="switch" aria-label={label} checked={on} disabled={dim} onChange={e => set(e.target.checked)} />
