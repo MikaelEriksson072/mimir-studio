@@ -2207,6 +2207,10 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .dbg-next li.cur { color: var(--fg); font-weight: 600; background: var(--sel); border-radius: 3px; }
 .dbg-pc { display: inline-block; width: 1.3em; color: var(--accent-hi); }
 .dbg-stack td { padding: 1px 6px 1px 0; vertical-align: top; }
+/* the address and the value as wide as they are and no wider, the notes taking the rest of the width: with the width
+   shared out by what the cells hold, the value jumped sideways as the notes beside it changed (a return address
+   pushed, a note of a watch's) */
+.dbg-stack td.mono { width: 1%; white-space: nowrap; }
 .dbg-stack tr.ret td:first-child, .dbg-stack tr.ret td:nth-child(2) { color: var(--syn-label); }
 .dbg-stack tr.top td { border-bottom: 1px dashed var(--accent); }
 .dbg-note { color: var(--fg-2); }
