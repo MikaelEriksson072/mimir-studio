@@ -49,7 +49,17 @@ const SCREEN_KEY = 'kr.scriptScreen';
  *  bigger), the panel's width, the size extended mode last had (what a run gets), and whether a whole C64's picture
  *  shows its raster beam (`raster`: the Assembler's and the re-assembler's debugger's), and the speed a whole C64
  *  runs at when it goes on in its time (`speed`: a share of the C64's own, core's C64_SPEEDS; 0 is Turbo). */
-export interface ScreenPrefs { open: boolean; extended: boolean; zoom: number; mag: number; width: number; size: ScreenSize; raster: boolean; speed: number; /** with Raster on: the program's writes to the VIC as dots */ writes: boolean; /** the timeline of the disk drive's and the datasette's work under the picture */ loads: boolean; /** a box round each sprite shown on a whole C64's picture, its number in a corner */ sprites: boolean; /** the whole C64's past is kept, so that a click in the timeline sets it back in time (off: on a slow computer) */ back: boolean }
+export interface ScreenPrefs { open: boolean; extended: boolean; zoom: number; mag: number; width: number; size: ScreenSize; raster: boolean; speed: number; /** with Raster on: the program's writes to the VIC as dots */ writes: boolean; /** the timeline of the disk drive's and the datasette's work under the picture */ loads: boolean; /** which of the timeline's lanes show, each on its own */ lanes: TimelineLanes; /** a box round each sprite shown on a whole C64's picture, its number in a corner */ sprites: boolean; /** the whole C64's past is kept, so that a click in the timeline sets it back in time (off: on a slow computer) */ back: boolean }
+/** The lanes of the timeline under a whole C64's picture (LoadTimeline), each shown or not on its own (the KERNAL's
+ *  calls and the time axis always): drive 8's (its work and what its CPU ran), the datasette's, the memory the loads
+ *  wrote, the screen's history (a picture a second), and the disk map under the timeline. */
+export interface TimelineLanes { disk: boolean; tape: boolean; mem: boolean; shots: boolean; map: boolean }
+const readLanes = (v: Partial<TimelineLanes> | undefined): TimelineLanes => {
+  // (the disk map was shown or not by a button of the timeline's own before, kept on its own)
+  let map = false;
+  try { map = localStorage.getItem('kr.diskMap') === '1'; } catch { /* (no storage) */ }
+  return { disk: v?.disk !== false, tape: v?.tape !== false, mem: v?.mem !== false, shots: v?.shots !== false, map: typeof v?.map === 'boolean' ? v.map : map };
+};
 /** the sizes of a C64 pixel extended mode has: CSS pixels, made whole pixels of the display (ScriptScreen.tsx) */
 export const SCREEN_ZOOMS = [1, 2, 3, 4] as const;
 /** the zooms of the 40×25 screen besides Fit: a C64 pixel's size in CSS pixels, made whole pixels of the display */
@@ -57,7 +67,7 @@ export const SCREEN_MAGS = [1, 2, 3, 4, 5, 6, 8] as const;
 const readScreenPrefs = (): ScreenPrefs => {
   const v = store.get<Partial<ScreenPrefs> | null>(SCREEN_KEY, null) ?? {};
   const zoom = SCREEN_ZOOMS.includes(v.zoom as 1) ? v.zoom! : 1, mag = SCREEN_MAGS.includes(v.mag as 1) ? v.mag! : 0;
-  return { open: v.open === true, extended: v.extended === true, zoom, mag, width: Number.isFinite(v.width) ? Math.max(240, Math.min(2000, v.width!)) : 520, size: screenSize(v.size), raster: v.raster === true, speed: c64Speed(v.speed), writes: v.writes !== false, loads: v.loads !== false, sprites: v.sprites === true, back: v.back !== false };
+  return { open: v.open === true, extended: v.extended === true, zoom, mag, width: Number.isFinite(v.width) ? Math.max(240, Math.min(2000, v.width!)) : 520, size: screenSize(v.size), raster: v.raster === true, speed: c64Speed(v.speed), writes: v.writes !== false, loads: v.loads !== false, lanes: readLanes(v.lanes), sprites: v.sprites === true, back: v.back !== false };
 };
 const GUIDE_KEY = 'kr.scriptGuide';
 /** The scripting guide beside a script's code (kept by the app): shown or not, and its width (the edge dragged). */

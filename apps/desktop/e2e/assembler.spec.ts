@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, repoDir, test } from './fixtures';
-import { openSection, stubDialogs, toast } from './helpers';
+import { openSection, screenView, stubDialogs, toast } from './helpers';
 
 test.use({ start: 'none' });
 
@@ -347,12 +347,12 @@ test('the Assembler in the whole C64: RUN typed at READY, stopped at the program
   await page.getByRole('button', { name: /^Step/ }).click();
   await expect(dbgPanel.getByRole('status')).toContainText('main.asm line 6');
   await expect(screen).toContainText(/Stopped on raster line \d+/);
-  // Raster view: a line over the picture where the beam is, on the line $D012 (and bit 7 of $D011) reads, its cycle marked
-  const rasterSwitch = screen.getByRole('switch', { name: 'Raster view' });
-  await expect(rasterSwitch).not.toBeChecked();
+  // Raster view (a switch of the head's Views): a line over the picture where the beam is, on the line $D012 (and bit 7
+  // of $D011) reads, its cycle marked
+  expect(await screenView(screen, 'Raster view')).toBe(false);
   const beam = screen.getByRole('group', { name: /^Raster beam\./ });
   await expect(beam).toHaveCount(0);
-  await rasterSwitch.check();
+  await screenView(screen, 'Raster view', true);
   await expect(beam).toBeVisible();
   const [, line, cycle] = /Stopped on raster line (\d+), cycle (\d+)/.exec((await screen.textContent()) ?? '')!;
   const n = Number(line), d012 = (n & 0xff).toString(16).toUpperCase().padStart(2, '0');
@@ -372,8 +372,7 @@ test('the Assembler in the whole C64: RUN typed at READY, stopped at the program
   await expect(editor.locator('.line-numbers.active-line-number')).toHaveText('6');
   // the program's writes to the VIC as dots where the beam was: the one write so far, the STA to $D020 just stepped
   // over (its last cycle, the one before the beam's)
-  const writesSwitch = screen.getByRole('switch', { name: 'Register writes' });
-  await expect(writesSwitch).toBeChecked();
+  expect(await screenView(screen, 'Register writes')).toBe(true);
   const dots = screen.getByRole('group', { name: /^Writes to the VIC in the frame/ });
   await expect(dots).toHaveAttribute('aria-label', /: 1, \$D020 ×1$/);
   const wrote = screen.getByRole('group', { name: /^VIC write\./ }), s = img!.width / 384;
@@ -389,9 +388,9 @@ test('the Assembler in the whole C64: RUN typed at READY, stopped at the program
   await page.mouse.move(0, 0);
   await expect(wrote).toHaveCount(0);
   // (Writes off: no dots)
-  await writesSwitch.uncheck();
+  await screenView(screen, 'Register writes', false);
   await expect(dots).toHaveCount(0);
-  await writesSwitch.check();
+  await screenView(screen, 'Register writes', true);
   await expect(dots).toHaveCount(1);
   await shot(page, '9-c64-debug');
   // a step into the KERNAL's GETIN, where no line of the sources is: the JSR's line is marked, and the status says it
@@ -478,7 +477,7 @@ test('the Assembler in the whole C64: RUN typed at READY, stopped at the program
   await expect(screen.getByRole('img')).toBeVisible();
   // the kept picture keeps where the beam was as the run stopped; Raster view off takes the line away
   await expect(beam).toHaveAttribute('aria-label', /^Raster beam\. Line \d+: \$D012 \$[0-9A-F]{2}, \$D011 bit 7 [01] · cycle \d+/);
-  await rasterSwitch.uncheck();
+  await screenView(screen, 'Raster view', false);
   await expect(beam).toHaveCount(0);
   await expect(screen.getByRole('group', { name: /^Raster IRQ line\./ })).toHaveCount(0);
   await page.getByRole('combobox', { name: 'Runs in' }).selectOption('memory');
@@ -509,12 +508,11 @@ test('the sprite view of the whole C64\'s screen: a box round each sprite the VI
   await expect(screen.getByRole('img')).toBeVisible();
 
   // off at first: no boxes (and it does not need Raster)
-  const sw = screen.getByRole('switch', { name: 'Sprite view' });
-  await expect(sw).not.toBeChecked();
-  await expect(screen.getByRole('switch', { name: 'Raster view' })).not.toBeChecked();
+  expect(await screenView(screen, 'Sprite view')).toBe(false);
+  expect(await screenView(screen, 'Raster view')).toBe(false);
   const all = screen.getByRole('group', { name: /^Sprites on the picture/ });
   await expect(all).toHaveCount(0);
-  await sw.check();
+  await screenView(screen, 'Sprite view', true);
   await expect(all).toHaveAttribute('aria-label', /: none shown$/);
 
   // running: the last frame drawn whole, the four boxes
@@ -565,7 +563,7 @@ test('the sprite view of the whole C64\'s screen: a box round each sprite the VI
   await page.getByRole('button', { name: 'Stop' }).click();
   await expect(page.getByRole('tabpanel', { name: 'Last run' })).toContainText(/Stopped at \$/);
   await expect(one).toBeVisible();
-  await sw.uncheck();
+  await screenView(screen, 'Sprite view', false);
   await expect(all).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('kr.scriptScreen') ?? '{}').sprites)).toBe(false);
   await page.getByRole('combobox', { name: 'Runs in' }).selectOption('memory');
@@ -619,7 +617,7 @@ test('the speed of the whole C64: 100% is the C64\'s own time, 10% a tenth of it
 
   // a tenth of it; the picture is shown as the beam draws it, so the beam's line moves down the frame it is in
   await speed.selectOption({ label: '10%' });
-  await screen.getByRole('switch', { name: 'Raster view' }).check();
+  await screenView(screen, 'Raster view', true);
   await page.getByRole('button', { name: /^Debug/ }).click();
   await expect(dbgPanel.getByRole('status')).toContainText('main.asm line 3', { timeout: 30_000 });
   await page.getByRole('button', { name: /^Continue/ }).click();
@@ -631,7 +629,7 @@ test('the speed of the whole C64: 100% is the C64\'s own time, 10% a tenth of it
   await expect.poll(lineNow, { timeout: 15_000, intervals: [15] }).toBeLessThan(250);
   await shot(page, '10b-c64-slow');
   await page.getByRole('button', { name: 'Stop' }).click();
-  await screen.getByRole('switch', { name: 'Raster view' }).uncheck();
+  await screenView(screen, 'Raster view', false);
   const slow = await ran(2000);
   expect(slow).toBeGreaterThan(0.1);
   expect(slow).toBeLessThan(0.35);
@@ -822,7 +820,7 @@ test('steps back in the Assembler\'s debugger: Back, Back over a routine that re
     await expect(back).toBeDisabled();
     await page.locator('.scr-editor .view-lines').click();
     await page.keyboard.press('Control+Shift+F8');
-    await expect(toast(page, /Going back needs the run's past kept: Rewind in the C64 screen's head/)).toBeVisible();
+    await expect(toast(page, /Going back needs the run's past kept: Rewind in the C64 screen's Views/)).toBeVisible();
     await tools.getByRole('button', { name: 'Stop' }).click();
     await page.getByRole('combobox', { name: 'Runs in' }).selectOption('memory');
   });

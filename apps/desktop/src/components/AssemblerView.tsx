@@ -1516,7 +1516,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       try {
         // started as from READY (RUN or SYS typed), stopped at its first instruction; the screen beside the code shows it
         const whole = m = new AsmC64(c, { roms: roms.current! });
-        // the run's past kept (Rewind and Loads on in the screen's head), for the steps back and a click in the timeline;
+        // the run's past kept (Rewind and the Timeline on in the screen's Views), for the steps back and a click in the timeline;
         // a run that is a new one from where it was set back ends the timeline there at once
         whole.onNewRun = () => queueMicrotask(() => { if (dbgRef.current?.m === whole) showPic(whole, !busyRef.current); });
         whole.keepPast(useScripts.getState().c64.back && useScripts.getState().c64.loads);
@@ -1621,7 +1621,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     const d = dbgRef.current, m = d?.m;
     if (!d || !m || busyRef.current) return;
     if (!(m instanceof AsmC64)) return 'Going back needs the whole C64 (Runs in: Whole C64): this run is in memory only';
-    if (!m.past) return 'Going back needs the run\'s past kept: Rewind in the C64 screen\'s head or in the right-click menu of the timeline under it, with Loads on';
+    if (!m.past) return 'Going back needs the run\'s past kept: Rewind in the C64 screen\'s Views (the icon in its head) or in the right-click menu of the timeline under it, with the Timeline on';
     if (how === 'out' && m.calledAt == null) return 'Nothing to go back out of: the run is in no routine that a JSR called or an interrupt started';
     if (how === 'out' ? !m.canOutBack : !m.canStepBack) return how === 'out' ? 'The routine was called before the earliest time the run\'s past is kept from' : 'No further back: this is the earliest the run\'s past is kept from';
     d.prev = regsOf(m);
@@ -2903,7 +2903,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
                   sprites={dbg ? (dbg.m instanceof AsmC64 ? pic?.sprites ?? null : null) : kept?.sprites ?? null} spritesOn={c64.sprites} onSpritesOn={v => setC64({ sprites: v })}
                   raster={c64.raster} onRaster={v => setC64({ raster: v })} onRasterLine={dbg?.m instanceof AsmC64 && !dbgBusy ? runToLine : null}
                   speed={c64.speed} onSpeed={(dbg ? dbg.m instanceof AsmC64 : machineKind === 'c64') ? v => setC64({ speed: v }) : undefined} rate={rate}
-                  media={dbg?.m instanceof AsmC64 ? pic?.media ?? null : null} loadsOn={c64.loads} onLoadsOn={v => setC64({ loads: v })} onLoadMenu={loadMenu}
+                  media={dbg?.m instanceof AsmC64 ? pic?.media ?? null : null} loadsOn={c64.loads} onLoadsOn={v => setC64({ loads: v })} lanes={c64.lanes} onLanes={l => setC64({ lanes: l })} onLoadMenu={loadMenu}
                   backOn={c64.back} onBackOn={v => setC64({ back: v })} onLoadGo={dbg?.m instanceof AsmC64 && dbg.m.past ? goToTime : null}
                   keys={dbg?.m instanceof AsmC64 ? { onKey: c64Keys, onBlur: c64Release, hint: dbgBusy ? 'Click the screen and type: the keys go to the C64\'s keyboard (Esc is RUN/STOP, Alt is C=, Tab is CTRL).' : `Stopped on raster line ${dbg.m.m.vic.line}, cycle ${dbg.m.m.vic.lineCycle}: the picture down to that line is this frame's, below it the VIC's registers as they are now. Continue (Ctrl+Enter) runs the C64; click the screen and type for its keyboard.` } : null}
                   onExtended={v => setC64({ extended: v })} onZoom={z => setC64({ zoom: z })} onMag={m => setC64({ mag: m })} onSize={sz => setC64({ size: sz })}

@@ -6,7 +6,7 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import { expect, repoDir, test } from './fixtures';
-import { fromFileMenu, fromSubmenu, goTo, listing, openSection, statusBar, stubDialogs, toast, waitForListing } from './helpers';
+import { fromFileMenu, fromSubmenu, goTo, listing, openSection, screenView, statusBar, stubDialogs, toast, waitForListing } from './helpers';
 
 /** a screenshot for a person looking at the work (MIMIR_E2E_SHOTS: the folder they go in) */
 const shot = async (page: Page, name: string) => { if (process.env.MIMIR_E2E_SHOTS) await page.screenshot({ path: join(process.env.MIMIR_E2E_SHOTS, `${name}.png`) }); };
@@ -668,12 +668,11 @@ test('the re-assembler\'s debugger goes on from a VICE snapshot: the whole C64 a
   const screen = page.getByRole('region', { name: 'C64 screen' });
   const beam = screen.getByRole('group', { name: /^Raster beam\./ });
   await expect(beam).toHaveCount(0);
-  await screen.getByRole('switch', { name: 'Raster view' }).check();
-  // (the narrow column's head keeps the switch's word, and its last button is not cut off)
-  await expect(screen.locator('.c64s-rast .lbl')).toBeVisible();
-  // Sprites: a box round each sprite the snapshot's C64 drew, its number in the corner (the switch's word kept too)
-  await screen.getByRole('switch', { name: 'Sprite view' }).check();
-  await expect(screen.locator('.c64s-spr .lbl')).toBeVisible();
+  await screenView(screen, 'Raster view', true);
+  // (the narrow column's head has its icon for the switches, Views, and its last button is not cut off)
+  await expect(screen.getByRole('button', { name: 'Views', exact: true })).toBeVisible();
+  // Sprites: a box round each sprite the snapshot's C64 drew, its number in the corner
+  await screenView(screen, 'Sprite view', true);
   await expect(screen.getByRole('group', { name: /^Sprites on the picture \(.*\): (none shown|\d+ shown, sprites? [\d ×,]+)$/ })).toBeAttached();
   // (and the CPU speed choice is there, at the C64's own speed)
   await expect(screen.getByRole('combobox', { name: 'CPU speed' })).toHaveValue('1');
@@ -722,8 +721,10 @@ test('the re-assembler\'s debugger goes on from a VICE snapshot: the whole C64 a
   // (what the VIC took of each line: the strip at the picture's left edge, and the line under the pointer says it)
   await expect(screen.getByRole('group', { name: /^Cycles the VIC took, line by line .*: \d+ bad lines?, sprite fetches on \d+ lines?, the CPU waited [\d,]+ cycles in the frame$/ })).toBeAttached();
   // (the program's writes to the VIC as dots, Writes on with Raster)
-  await expect(screen.getByRole('switch', { name: 'Register writes' })).toBeChecked();
+  expect(await screenView(screen, 'Register writes')).toBe(true);
   await expect(screen.getByRole('group', { name: /^Writes to the VIC in the frame .*: \d+/ })).toBeAttached();
+  // (the pointer went to Views in the head: back on the line)
+  await page.mouse.move(...at);
   await expect(aim).toHaveAttribute('aria-label', / · (the VIC took no cycles: the CPU had all 63|.*BA low in cycles? [\d–, ]+, \d+ cycles? · the CPU waited \d+ of 63)( \(the frame before\))?$/);
   await bar.getByRole('button', { name: 'Stop' }).click();
   await expect(toast(page, /^Debugging stopped\. Stopped at \$/)).toBeVisible();
@@ -1440,10 +1441,9 @@ test('several disks mounted: the one put in while the whole C64 is debugged goes
     await expect(tag).toContainText('Disk: ');
     await expect(tag).toContainText('Drive CPU: ');
     await page.mouse.move(box.x + 5, box.y - 200);
-    const loadsOn = screen.getByRole('switch', { name: 'Disk and tape timeline' });
-    await loadsOn.click();
+    await screenView(screen, 'Timeline', false);
     await expect(loads).toBeHidden();
-    await loadsOn.click();
+    await screenView(screen, 'Timeline', true);
     await expect(loads).toBeVisible();
     await shot(page, 'reasm-disk-change');
     // a right-click where the drive read PART2 (found by the pointer's words, from the right): stops on loads there
@@ -1508,15 +1508,14 @@ test('several disks mounted: the one put in while the whole C64 is debugged goes
     // the disk map: a button for each disk the drive had in this run, the one in it now pressed; side A's sectors read
     const tab = page.getByRole('tablist', { name: 'Beside the listing' }).getByRole('tab', { name: 'C64 screen' });
     if (await tab.isVisible()) await tab.click();
-    const mapButton = screen.getByRole('group', { name: /^Disk and tape timeline/ }).getByRole('button', { name: 'Disk map' });
-    if ((await mapButton.getAttribute('aria-pressed')) !== 'true') await mapButton.click();
+    await screenView(screen, 'Disk map', true);
     const mapB = screen.getByRole('group', { name: /^Disk map of turn-disk-b\.d64: \d+ of 683 sectors read$/ });
     await expect(mapB.getByRole('button', { name: 'turn-disk-b.d64' })).toHaveAttribute('aria-pressed', 'true');
     await mapB.getByRole('button', { name: 'turn-disk-a.d64' }).click();
     await expect(screen.getByRole('group', { name: /^Disk map of turn-disk-a\.d64: [1-9]\d* of 683 sectors read$/ })).toBeVisible();
     await shot(page, 'reasm-disk-map-disks');
-    await mapButton.click();
-    await expect(mapButton).toHaveAttribute('aria-pressed', 'false');
+    await screenView(screen, 'Disk map', false);
+    await expect(mapB).toBeHidden();
     await bar.getByRole('button', { name: 'Stop' }).click();
     await expect(panel).toBeHidden();
   });
@@ -1606,11 +1605,10 @@ test("a fast loader in the whole C64: the drive's CPU in its own code on the tim
   await page.mouse.click(x, memY);
   await expect(page.getByRole('tab', { name: 'Memory' })).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('tab', { name: 'Listing' }).click();
-  // the disk map under the timeline (Map at its lower left): FAST's sectors on track 17 read, the pointer's words on
-  // its second block, a click showing that read on the timeline
+  // the disk map under the timeline (Disk map in the screen's Views): FAST's sectors on track 17 read, the pointer's
+  // words on its second block, a click showing that read on the timeline
   if (await screenTab.isVisible()) await screenTab.click();
-  const mapButton = loads.getByRole('button', { name: 'Disk map' });
-  if ((await mapButton.getAttribute('aria-pressed')) !== 'true') await mapButton.click();
+  await screenView(screen, 'Disk map', true);
   const map = screen.getByRole('group', { name: /^Disk map of fast-load\.d64: \d+ of 683 sectors read$/ });
   await expect(map).toBeVisible();
   const grid = (await map.locator('canvas').boundingBox())!;
@@ -1625,8 +1623,45 @@ test("a fast loader in the whole C64: the drive's CPU in its own code on the tim
   await map.getByRole('button', { name: 'Order' }).click();
   await expect(map.getByRole('button', { name: 'Order' })).toHaveAttribute('aria-pressed', 'true');
   await shot(page, 'reasm-disk-map-order');
-  await mapButton.click();
+  await screenView(screen, 'Disk map', false);
   await expect(map).toBeHidden();
+  // the timeline's lanes, each switched off and on again in the screen's Views: the timeline is lower by the lane, and
+  // what was in it is not said under the pointer
+  const memAt = x - box.x, lanesH = async () => (await loads.boundingBox())!.height;
+  const h0 = await lanesH();
+  const pointAt = async () => { const b = (await loads.boundingBox())!; await page.mouse.move(b.x + memAt, b.y + 4); await expect(tag).toBeVisible(); };
+  await pointAt();
+  await expect(tag).toContainText('Disk: ');
+  await expect(tag).toContainText('Memory: $4000');
+  await screenView(screen, 'Disk drive', false);
+  await expect.poll(lanesH).toBe(h0 - 34 - 12);
+  await pointAt();
+  await expect(tag).not.toContainText('Disk: ');
+  await expect(tag).not.toContainText('Drive CPU: ');
+  await expect(tag).toContainText('Memory: $4000');
+  await expect(pic).toBeVisible();
+  await screenView(screen, 'Memory', false);
+  await expect.poll(lanesH).toBe(h0 - 34 - 12 - 13);
+  await pointAt();
+  await expect(tag).not.toContainText('Memory: ');
+  await screenView(screen, 'Screen history', false);
+  await expect.poll(lanesH).toBe(h0 - 34 - 12 - 13 - 26);
+  await pointAt();
+  await expect(tag).toContainText(/^\d+\.\d\d s/);
+  await expect(pic).toHaveCount(0);
+  // (the Tape switch only with a tape; the lanes kept with the screen's settings)
+  await screen.getByRole('button', { name: 'Views', exact: true }).click();
+  const views = page.getByRole('dialog', { name: 'Views' });
+  await expect(views.getByRole('switch', { name: 'Disk drive', exact: true })).not.toBeChecked();
+  await expect(views.getByRole('switch', { name: 'Tape', exact: true })).toHaveCount(0);
+  await shot(page, 'reasm-views');
+  await page.keyboard.press('Escape');
+  await expect(views).toBeHidden();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('kr.scriptScreen') ?? '{}').lanes)).toEqual({ disk: false, tape: true, mem: false, shots: false, map: false });
+  await shot(page, 'reasm-lanes-off');
+  for (const lane of ['Disk drive', 'Memory', 'Screen history']) await screenView(screen, lane, true);
+  await expect.poll(lanesH).toBe(h0);
+  await page.mouse.move(0, 0);
   await bar.getByRole('button', { name: 'Stop' }).click();
   await expect(bar).toBeHidden();
 });

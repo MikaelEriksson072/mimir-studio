@@ -7,8 +7,9 @@
  * bytes they brought (core's LoadFlow: a fast loader's too), by the file; what the drive's CPU ran (its own code in
  * RAM, the DOS ROM's disk controller, serial bus, the rest of the DOS, its idle loop), a click on its own code showing
  * that code (DriveCodeModal); and a film strip of the screen, a picture a second (MediaShots), the pointer showing the
- * screen as it was then bigger over the timeline. Disks and tapes put in or taken out are lines across. Map at the lower
- * left shows the disk map under it (DiskMap): a click on a sector there shows its read here. The whole run shows; the wheel zooms at the pointer (the right edge goes on with the run while it
+ * screen as it was then bigger over the timeline. Each lane but the KERNAL's shows or not on its own (`lanes`, from the
+ * screen's Views menu), and so does the disk map under it (DiskMap): a click on a sector there shows its read here.
+ * Disks and tapes put in or taken out are lines across. The whole run shows; the wheel zooms at the pointer (the right edge goes on with the run while it
  * is there), a drag moves it, a double click shows the whole run again. The pointer says what happened at its time;
  * a click on a LOAD or on memory a load wrote shows that address; a right-click offers stops on the loads there
  * (onMenu). With the run's past kept (`t.back`, AsmC64.keepPast) a click anywhere else sets the whole C64 back to that
@@ -20,11 +21,14 @@ import { DiskMap } from './DiskMap';
 import { DriveCodeModal, pagesText } from './DriveCodeModal';
 import { C64, hexRgb } from '../lib/palette';
 import { cx } from '../lib/util';
+import type { TimelineLanes } from '../store/scripts';
 
 /** the C64's cycles in a second (PAL) */
 const SECOND = 985_248;
 /** the label column at the left, and the lanes' heights (CSS pixels) */
 const LEFT = 42, CALLS_H = 13, DISK_H = 34, CPU_H = 12, TAPE_H = 22, MEM_H = 13, SHOTS_H = 26, AXIS_H = 13;
+/** the lanes shown when none are asked for: all of them, the disk map not */
+export const ALL_LANES: TimelineLanes = { disk: true, tape: true, mem: true, shots: true, map: false };
 /** the narrowest time across: four frames */
 const MIN_SPAN = 4 * MEDIA_SLICE;
 
@@ -160,8 +164,11 @@ function ShotPicture({ shot }: { shot: MediaShot }) {
   return <canvas ref={cv} className="c64s-shot" width={shot.width} height={shot.height} role="img" aria-label={`The screen at ${secondsText(shot.at, 2)}`} />;
 }
 
-export function LoadTimeline({ t, onAddr = null, onMenu = null, onGo = null }: {
-  t: MediaTimeline; onAddr?: ((a: number) => void) | null;
+export function LoadTimeline({ t, lanes: show = ALL_LANES, onAddr = null, onMenu = null, onGo = null }: {
+  t: MediaTimeline;
+  /** the lanes shown (the KERNAL's always), and the disk map under the timeline */
+  lanes?: TimelineLanes;
+  onAddr?: ((a: number) => void) | null;
   /** a right-click: at the screen's `x`, `y`, what is there (nothing found: an empty place) */
   onMenu?: ((x: number, y: number, at: LoadPlace) => void) | null;
   /** the whole C64 set back (or forward again) to a time, in its cycles since the run started (a click where there is
@@ -175,14 +182,12 @@ export function LoadTimeline({ t, onAddr = null, onMenu = null, onGo = null }: {
   const [hover, setHover] = useState<number | null>(null);
   /** the drive's own code shown (a click on the Drive CPU lane) */
   const [codeOpen, setCodeOpen] = useState<DriveCodeSnap | null>(null);
-  /** the disk map under the timeline (kept), and the read of a sector picked in it, shown here */
-  const [mapOn, setMapOn] = useState(() => { try { return localStorage.getItem('kr.diskMap') === '1'; } catch { return false; } });
+  /** the disk map under the timeline, and the read of a sector picked in it, shown here */
+  const mapOn = show.map && t.drive;
   const [focus, setFocus] = useState<MediaSector | null>(null);
-  const setMap = (on: boolean) => {
-    setMapOn(on);
-    if (!on) setFocus(null);
-    try { localStorage.setItem('kr.diskMap', on ? '1' : '0'); } catch { /* (no storage) */ }
-  };
+  useEffect(() => { if (!mapOn) setFocus(null); }, [mapOn]);
+  // the drive's and the tape's lanes (what is in a lane not shown is not said under the pointer either)
+  const driveOn = t.drive && show.disk, tapeOn = t.tape && show.tape;
   const drag = useRef<{ x: number; end: number; moved: boolean } | null>(null);
   // where the machine stands (set back in time: before the end of what is recorded), and whether it can be set back
   const nowAt = t.at ?? t.now, canGo = !!onGo && t.back != null;
@@ -198,19 +203,19 @@ export function LoadTimeline({ t, onAddr = null, onMenu = null, onGo = null }: {
     f.id = requestAnimationFrame(() => { goFrame.current = null; goTo(f.to); });
     goFrame.current = f;
   };
-  const hasCalls = t.calls.length > 0, hasMems = t.mems.length > 0, hasShots = t.shots.length > 0;
+  const hasCalls = t.calls.length > 0, hasMems = show.mem && t.mems.length > 0, hasShots = show.shots && t.shots.length > 0;
   /** the pointer's height in the timeline (which lane a click is in) */
   const pointerY = useRef(0);
   const lanes = useMemo(() => {
     const out: { kind: 'calls' | 'disk' | 'cpu' | 'tape' | 'mem' | 'shots'; y: number; h: number }[] = [];
     let y = 0;
     if (hasCalls) { out.push({ kind: 'calls', y, h: CALLS_H }); y += CALLS_H; }
-    if (t.drive) { out.push({ kind: 'disk', y, h: DISK_H }); y += DISK_H; out.push({ kind: 'cpu', y, h: CPU_H }); y += CPU_H; }
-    if (t.tape) { out.push({ kind: 'tape', y, h: TAPE_H }); y += TAPE_H; }
+    if (driveOn) { out.push({ kind: 'disk', y, h: DISK_H }); y += DISK_H; out.push({ kind: 'cpu', y, h: CPU_H }); y += CPU_H; }
+    if (tapeOn) { out.push({ kind: 'tape', y, h: TAPE_H }); y += TAPE_H; }
     if (hasMems) { out.push({ kind: 'mem', y, h: MEM_H }); y += MEM_H; }
     if (hasShots) { out.push({ kind: 'shots', y, h: SHOTS_H }); y += SHOTS_H; }
     return out;
-  }, [hasCalls, t.drive, t.tape, hasMems, hasShots]);
+  }, [hasCalls, driveOn, tapeOn, hasMems, hasShots]);
   const height = lanes.reduce((a, l) => a + l.h, 0) + AXIS_H;
   const plotW = Math.max(1, w - LEFT);
 
@@ -435,8 +440,8 @@ export function LoadTimeline({ t, onAddr = null, onMenu = null, onGo = null }: {
     el.style.left = `${Math.max(2, Math.min(w - tw - 2, left))}px`;
   });
   const at = hover != null ? tOf(hover) : null;
-  const tag = at != null ? hoverParts(t, at, span / plotW) : null;
-  const shot = at != null && tag ? shotAt(t.shots, at) : null;
+  const tag = at != null ? hoverParts(t, at, span / plotW, show) : null;
+  const shot = at != null && tag && show.shots ? shotAt(t.shots, at) : null;
   const callAt = at != null ? t.calls.find(c => c.kind !== 'open' && c.start != null && c.at <= at && (c.to ?? t.now) >= at) ?? null : null;
   // (the memory lane: memory a load wrote then, the nearest within a few pixels)
   const memLane = lanes.find(l => l.kind === 'mem');
@@ -520,15 +525,13 @@ export function LoadTimeline({ t, onAddr = null, onMenu = null, onGo = null }: {
       onDoubleClick={() => { if (goTimer.current != null) { window.clearTimeout(goTimer.current); goTimer.current = null; } setZoom(null); }}>
       <canvas ref={cv} aria-hidden="true" style={{ width: w || '100%', height }} />
       {focus && fx1 > fx0 && <div className="c64s-focus" role="note" aria-label={`Track ${focus.track}, sector ${focus.sector}, read at ${secondsText(focus.at)}`} style={{ left: fx0, width: fx1 - fx0, height: height - AXIS_H }} />}
-      {t.drive && <button className={cx('c64s-map-btn', mapOn && 'on')} aria-pressed={mapOn} aria-label="Disk map" title="The disk map: the disk in drive 8 as a grid of its tracks and sectors, which the drive read and in which order"
-        onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()} onClick={() => setMap(!mapOn)}>Map</button>}
       {tag && hover != null && <div ref={tagRef} className="c64s-loads-tag" role="group" aria-label={`At ${tag.join(' · ')}`}>
         {shot && <ShotPicture shot={shot} />}
         {tag.map((p, i) => <div key={i}>{p}</div>)}
         {goesAt(pointerY.current) != null && <div className="c64s-loads-go">Click: the C64 {at! > nowAt ? 'on' : 'back'} to this time</div>}
       </div>}
     </div>
-    {mapOn && t.drive && <DiskMap t={t} w={w} dpr={dpr} at={atSector} focus={focus} onPick={pickRead} />}
+    {mapOn && <DiskMap t={t} w={w} dpr={dpr} at={atSector} focus={focus} onPick={pickRead} />}
     {codeOpen && <DriveCodeModal snap={codeOpen} onClose={() => setCodeOpen(null)} />}
     </>
   );
@@ -569,12 +572,12 @@ function summary(t: MediaTimeline): string {
 
 /** what happened at the C64's cycle `at` (`near`: the time a pixel is, for what is found near it), in lines: the time,
  *  the KERNAL's calls, the drive, the tape, the disks and tapes changed */
-function hoverParts(t: MediaTimeline, at: number, near: number): string[] | null {
+function hoverParts(t: MediaTimeline, at: number, near: number, show: TimelineLanes = ALL_LANES): string[] | null {
   if (at < 0 || at > t.now + near) return null;
   const i = Math.min(t.n - 1, Math.floor(at / t.slice));
   const out = [secondsText(at)];
   for (const c of t.calls) if (c.at <= at + near && (c.to ?? t.now) >= at - near) out.push(callText(c, t.now));
-  if (t.drive && i >= 0) {
+  if (t.drive && show.disk && i >= 0) {
     const st = t.dState[i], d: string[] = [];
     if (!(st & 4)) d.push('no drive');
     else {
@@ -600,7 +603,7 @@ function hoverParts(t: MediaTimeline, at: number, near: number): string[] | null
       out.push(`Drive CPU: ${shares.map(({ p, n }) => `${DRIVE_CPU_WORDS[p]}${p === 'own' && pages ? ` (${pagesText(pages)})` : ''} ${Math.round((100 * n) / all)}%`).join(', ')}`);
     }
   }
-  if (t.tape && i >= 0) {
+  if (t.tape && show.tape && i >= 0) {
     const st = t.tState[i], d: string[] = [];
     if (!(st & 2)) d.push('no tape in the datasette');
     else {
@@ -614,7 +617,7 @@ function hoverParts(t: MediaTimeline, at: number, near: number): string[] | null
   }
   for (const ch of t.changes) if (Math.abs(ch.at - at) <= Math.max(near * 3, t.slice)) out.push(`${ch.kind === 'disk' ? 'Disk' : 'Tape'} ${ch.out ? 'taken out' : `${ch.name ?? (ch.kind === 'disk' ? 'another disk' : 'another tape')} put in`}`);
   // the memory written with a load's bytes then (the first three)
-  const mems = t.mems.filter(s => s.at <= at + 3 * near && s.to >= at - 3 * near);
+  const mems = show.mem ? t.mems.filter(s => s.at <= at + 3 * near && s.to >= at - 3 * near) : [];
   for (const s of mems.slice(0, 3)) out.push(`Memory: ${memText(s)}`);
   if (mems.length > 3) out.push(`Memory: and ${mems.length - 3} more`);
   return out;

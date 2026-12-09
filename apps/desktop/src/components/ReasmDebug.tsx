@@ -440,7 +440,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     const m = dbgRef.current?.m, time = at.time;
     if (m instanceof AsmC64 && m.past && time != null) items.unshift({ label: `Set the C64 ${time > m.cycles ? 'on' : 'back'} to ${secondsText(time)}`, run: () => goToTime(time) }, { sep: true });
     if (cur.length) items.push({ sep: true }, { label: `Take away all ${cur.length} stop${cur.length === 1 ? '' : 's'} on loads`, run: clearLoadStops });
-    // (Rewind, as the switch in the screen's head where there is room for one: the run's past kept, or not)
+    // (Rewind, as the switch in the screen's Views: the run's past kept, or not)
     if (m instanceof AsmC64) { const st = useScripts.getState(); items.push({ sep: true }, { label: 'Going back in time (Rewind)', checked: st.c64.back, run: () => st.setC64({ back: !st.c64.back }) }); }
     h.current.onMenu(x, y, items);
   };
@@ -650,7 +650,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
         // (a key or a byte set in a run set back while it stands still: the timeline ends where it stands, at once)
         // (while a run backwards goes on: it ends where the machine stands)
         m.onNewRun = () => { if (backRun.current) backCut.current = true; queueMicrotask(() => { if (dbgRef.current?.m === c64 && !busyRef.current) showPic(c64, true); }); };
-        // (the run's past kept, to go back in time by the timeline: the C64 screen's Rewind, with its Loads on)
+        // (the run's past kept, to go back in time by the timeline: the C64 screen's Rewind, with its Timeline on)
         const prefs = useScripts.getState().c64;
         m.keepPast(prefs.back && prefs.loads);
         if (inDrive) has.push('the disk in drive 8');
@@ -892,7 +892,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     const d = dbgRef.current, m = d?.m;
     if (!d || !m || busyRef.current) return;
     if (!(m instanceof AsmC64)) return 'Going back needs the whole C64: this run is in memory only';
-    if (!m.past) return 'Going back needs the run\'s past kept: Going back in time (Rewind) in the right-click menu of the timeline under the C64 screen, with Loads on';
+    if (!m.past) return 'Going back needs the run\'s past kept: Rewind in the C64 screen\'s Views (the icon in its head) or in the right-click menu of the timeline under it, with the Timeline on';
     if (how === 'out' && m.calledAt == null) return 'Nothing to go back out of: the run is in no routine that a JSR called or an interrupt started';
     if (how === 'out' ? !m.canOutBack : !m.canStepBack) return how === 'out' ? 'The routine was called before the earliest time the run\'s past is kept from' : 'No further back: this is the earliest the run\'s past is kept from';
     before(d); left(); keysUp(m);
@@ -921,7 +921,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     const d = dbgRef.current, m = d?.m;
     if (!d || !m || busyRef.current) return;
     const why = !(m instanceof AsmC64) ? 'Running backwards needs the whole C64: this run is in memory only'
-      : !m.past ? 'Running backwards needs the run\'s past kept: Going back in time (Rewind) in the right-click menu of the timeline under the C64 screen, with Loads on'
+      : !m.past ? 'Running backwards needs the run\'s past kept: Rewind in the C64 screen\'s Views (the icon in its head) or in the right-click menu of the timeline under it, with the Timeline on'
         : !m.canStepBack ? 'No further back: this is the earliest the run\'s past is kept from' : null;
     if (why || !(m instanceof AsmC64)) { if (why) h.current.toast(why, 'info'); return; }
     before(d); left();
@@ -1404,7 +1404,7 @@ export function ReasmDebugSide({ g, names: plain, rowWidth }: { g: ReasmDebugger
           <ScriptScreenPanel screen={m instanceof AsmC64 ? m.text() : m.screen.state()} live extended={c64.extended} zoom={c64.zoom} mag={c64.mag} size={c64.size}
             picture={m instanceof AsmC64 ? pic?.p ?? null : null} frame={pic?.n ?? 0}
             beam={m instanceof AsmC64 ? pic?.beam ?? null : null} lines={m instanceof AsmC64 ? pic?.lines ?? null : null}
-            media={m instanceof AsmC64 ? pic?.media ?? null : null} loadsOn={c64.loads} onLoadsOn={v => setC64({ loads: v })} onLoadAddr={a => { if (g.host.has(a)) { g.host.onPlace(a); showCode('listing'); } else g.host.onMemory(a); }} onLoadMenu={g.loadMenu}
+            media={m instanceof AsmC64 ? pic?.media ?? null : null} loadsOn={c64.loads} onLoadsOn={v => setC64({ loads: v })} lanes={c64.lanes} onLanes={l => setC64({ lanes: l })} onLoadAddr={a => { if (g.host.has(a)) { g.host.onPlace(a); showCode('listing'); } else g.host.onMemory(a); }} onLoadMenu={g.loadMenu}
             backOn={c64.back} onBackOn={v => setC64({ back: v })} onLoadGo={m instanceof AsmC64 && m.past ? g.goToTime : null}
             writes={m instanceof AsmC64 ? pic?.writes ?? null : null} writesOn={c64.writes} onWritesOn={v => setC64({ writes: v })} writeWhere={a => { const n = g.host.nameOf(a); return n.startsWith('$') ? null : n; }} onWrite={a => { g.host.onPlace(a); if (g.host.has(a)) showCode('listing'); }}
             sprites={m instanceof AsmC64 ? pic?.sprites ?? null : null} spritesOn={c64.sprites} onSpritesOn={v => setC64({ sprites: v })}

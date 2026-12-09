@@ -5,16 +5,17 @@
  * window, until a click or Esc. In extended mode the screen has as many columns and rows as the panel has room for at
  * the size of a C64 pixel picked (never fewer than 40×25); a run gets the size the screen has when it starts. While a
  * script is debugged it shows the screen as the run has it now. A whole C64's picture (the Assembler's run, the
- * re-assembler's debugger) can show where the VIC's raster beam is now (Raster in its head): a line on the line $D012
+ * re-assembler's debugger) can show where the VIC's raster beam is now (Raster, a switch of Views in its head, as are
+ * Writes, Sprites, Watch, the timeline with each of its lanes, and Rewind): a line on the line $D012
  * reads, bit 7 of $D011 its ninth bit, the cycle it has got to marked on it; and a second line, the raster
  * interrupt's, on the line written to $D012 and bit 7 of $D011; bars over its left border are the cycles the VIC takes
  * of each line (a bad line's, the sprites'), and the line under the pointer says its numbers; with Writes on, a dot
  * for each write the program made to the VIC where the beam was, the one under the pointer said and a click on it its
- * instruction in the code. Debugging, a click on a line of it runs on to that raster line. With Sprites on (in its
- * head, Raster on or off), a box round each sprite the VIC drew in the frame, its number in the box's top left corner (a
+ * instruction in the code. Debugging, a click on a line of it runs on to that raster line. With Sprites on (Raster on
+ * or off), a box round each sprite the VIC drew in the frame, its number in the box's top left corner (a
  * sprite used again further down, a box each time). Speed in its head is how fast a whole C64 goes when it
  * runs on in its time: slower than a C64, as a C64, or Turbo. Under the picture of a whole C64 with a disk drive or a
- * datasette, the timeline of what they did (LoadTimeline: Loads in its head). The camera in its head takes a picture
+ * datasette, the timeline of what they did (LoadTimeline: Timeline in Views, and its lanes each on its own). The camera in its head takes a picture
  * of the screen as it is and saves it on the computer: as an image, or made a bitmap (core's screen-shot.ts) in the
  * formats the Graphics tab saves a bitmap in. Before anything has run, the Assembler's
  * shows the C64's screen after a reset (resetIdle), the others an empty screen. */
@@ -30,9 +31,9 @@ import { Icon } from '../lib/icons';
 import { C64, hexRgb } from '../lib/palette';
 import type { ToastKind } from '../lib/types';
 import { cx, errorText } from '../lib/util';
-import { SCREEN_MAGS, SCREEN_ZOOMS } from '../store/scripts';
+import { SCREEN_MAGS, SCREEN_ZOOMS, type TimelineLanes } from '../store/scripts';
 import { builtinLower } from './C64Screen';
-import { LoadTimeline, type LoadPlace } from './LoadTimeline';
+import { ALL_LANES, LoadTimeline, type LoadPlace } from './LoadTimeline';
 
 /** the border round the characters, in C64 pixels (VICE shows 32 at each side, 35 above and 37 below) */
 const BX = 32, BY = 36;
@@ -104,6 +105,10 @@ export interface ScriptScreenProps {
   media?: MediaTimeline | null;
   loadsOn?: boolean;
   onLoadsOn?: (on: boolean) => void;
+  /** the timeline's lanes, each shown or not on its own (the drive's, the tape's, the memory's, the screen's history)
+   *  and the disk map under it: switches of the head's Views with `onLanes` */
+  lanes?: TimelineLanes;
+  onLanes?: (lanes: TimelineLanes) => void;
   onLoadAddr?: ((a: number) => void) | null;
   /** a right-click on the timeline: what is there, for the stops on loads (none: no menu) */
   onLoadMenu?: ((x: number, y: number, at: LoadPlace) => void) | null;
@@ -137,6 +142,17 @@ interface TakenShot {
   top: number;
   right: number;
 }
+/** a switch of the head's Views: its word, a line of what it shows under it, the whole in its title; `sub` under the
+ *  switch it goes with, `dim` while that one is off */
+function ViewSwitch({ cls, label, word, note, title, on, set, sub = false, dim = false }: { cls?: string; label: string; word: string; note: string; title: string; on: boolean; set: (on: boolean) => void; sub?: boolean; dim?: boolean }) {
+  return (
+    <label className={cx('c64s-view', cls, on && !dim && 'on', sub && 'sub', dim && 'c64s-view-dim')} title={title}>
+      <input type="checkbox" role="switch" className="switch" aria-label={label} checked={on} disabled={dim} onChange={e => set(e.target.checked)} />
+      <span className="c64s-view-words"><span className="lbl">{word}</span><span className="c64s-view-note">{note}</span></span>
+    </label>
+  );
+}
+
 /** a format the picture is saved in; `pic` the bitmap it is made of (none: the image as shown) */
 interface TakeAs { id: string; label: string; ext: string; pic?: ShotPicture; make: () => Uint8Array | Promise<Uint8Array> }
 
@@ -510,7 +526,7 @@ function Picture({ base, cursor, scale, dpr, label, beam = null, lines = null, a
   );
 }
 
-export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, size, live, onExtended, onZoom, onMag, onSize, onCopy, onClose, picture = null, frame = 0, keys = null, tools = null, bar = null, beam = null, lines: vicLines = null, writes = null, writesOn = true, onWritesOn, writeWhere = null, onWrite = null, raster = false, onRaster, sprites = null, spritesOn = false, onSpritesOn, onRasterLine = null, speed = 1, onSpeed, rate = null, media = null, loadsOn = true, onLoadsOn, onLoadAddr = null, onLoadMenu = null, backOn = true, onBackOn, onLoadGo = null, resetIdle = false, squares = null, onSquare = null, markReq = 0, toast }: ScriptScreenProps) {
+export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, size, live, onExtended, onZoom, onMag, onSize, onCopy, onClose, picture = null, frame = 0, keys = null, tools = null, bar = null, beam = null, lines: vicLines = null, writes = null, writesOn = true, onWritesOn, writeWhere = null, onWrite = null, raster = false, onRaster, sprites = null, spritesOn = false, onSpritesOn, onRasterLine = null, speed = 1, onSpeed, rate = null, media = null, loadsOn = true, onLoadsOn, lanes = ALL_LANES, onLanes, onLoadAddr = null, onLoadMenu = null, backOn = true, onBackOn, onLoadGo = null, resetIdle = false, squares = null, onSquare = null, markReq = 0, toast }: ScriptScreenProps) {
   // (a C64's picture is the VIC's: never extended)
   const extended = wantExtended && !picture;
   // the raster beam over the VIC's picture, while the Raster switch is on; debugging, a click on a line runs to it
@@ -774,6 +790,32 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
     try { const r = await kr.saveFile({ name, bytes, title: 'Save the picture of the C64 screen' }); if (r) toast?.(`Saved ${r.path} (${bytes.length} bytes)${note}`, 'ok'); } catch (e) { toast?.(`Save failed: ${errorText(e)}`, 'err'); }
   };
 
+  // the head's Views: the switches of what is shown over the picture and under it, in a box under its icon (fixed there:
+  // the head clips what goes past it); a click outside or Esc closes it
+  const canLanes = canLoads && !!onLanes, canBack = !!picture && !!media && !!onBackOn;
+  const hasViews = canRaster || canSprites || canMark || (canLoads && !!onLoadsOn) || canBack;
+  const [views, setViews] = useState<{ top: number; right: number } | null>(null);
+  const viewsBtn = useRef<HTMLButtonElement>(null), viewsBox = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!views) return;
+    const close = (e: MouseEvent) => { if (!viewsBox.current?.contains(e.target as Node) && !viewsBtn.current?.contains(e.target as Node)) setViews(null); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setViews(null); viewsBtn.current?.focus(); } };
+    document.addEventListener('mousedown', close);
+    window.addEventListener('keydown', esc, true);
+    viewsBox.current?.querySelector<HTMLInputElement>('input:not(:disabled)')?.focus();
+    return () => { document.removeEventListener('mousedown', close); window.removeEventListener('keydown', esc, true); };
+  }, [views]);
+  useEffect(() => { if (!hasViews) setViews(null); }, [hasViews]);
+  const openViews = () => {
+    if (views) { setViews(null); return; }
+    // (under the whole head: one too narrow for its parts goes on on a second row, which the box would cover)
+    const r = viewsBtn.current?.getBoundingClientRect(), head = viewsBtn.current?.closest('.c64s-head')?.getBoundingClientRect();
+    if (r) setViews({ top: Math.max(r.bottom, head?.bottom ?? 0) + 4, right: Math.max(4, window.innerWidth - r.right) });
+  };
+  // (the icon in the accent's colour while something is drawn over the picture)
+  const overOn = (canRaster && raster) || (canSprites && spritesOn) || marking;
+  const lane = (k: keyof TimelineLanes) => (on: boolean) => onLanes?.({ ...lanes, [k]: on });
+
   const lines = useMemo(() => (shown ? screenLines(shown, grid.cols, grid.rows) : []), [shown, grid]);
   const other =!!screen && !live && (screen.cols !== grid.cols || screen.rows !== grid.rows);
   const sizeText = `${grid.cols}×${grid.rows}`;
@@ -797,30 +839,9 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
           </label>
           {rate != null && (speed === C64_TURBO || Math.abs(rate - speed) > 0.03 * speed) && <span className={cx('pill c64s-rate', speed !== C64_TURBO && 'behind')} aria-label="CPU speed now" title={speed === C64_TURBO ? 'Turbo: the CPU speed the C64 goes at now, against a real C64 (100%)' : `The C64 goes at ${rateText(rate)} of a real C64's CPU speed now, not the ${c64SpeedText(speed)} picked: the computer does not manage more`}>{rateText(rate)}</span>}
         </>}
-        {canRaster && <label className={cx('c64s-ext c64s-rast', raster && 'on')} title="Raster view: a line over the picture where the VIC's raster beam is now, on the line $D012 reads (its ninth bit is bit 7 of $D011), the cycle it has got to marked on it; and an amber line where the raster interrupt comes, on the line written to $D012 (and bit 7 of $D011), faint while $D01A does not enable it. The bars at the picture's left edge are the cycles the VIC takes of each line (red: a bad line's character fetches, cyan: sprites; 63 cycles across), and the line under the pointer says its numbers. Stopped, the picture above the beam's line and left of its mark is this frame's; running, it is the last frame drawn whole and the line is where the beam was as it was shown">
-          <input type="checkbox" role="switch" className="switch" aria-label="Raster view" checked={raster} onChange={e => onRaster!(e.target.checked)} />
-          <span className="lbl">Raster</span>
-        </label>}
-        {canRaster && raster && onWritesOn && <label className={cx('c64s-ext c64s-wrt', writesOn && 'on')} title="Writes: a dot over the picture for each write the program made to the VIC's registers in the frame, where the raster beam was as it was made (the picture shows it from that line and cycle on): yellow $D011 and $D016, green $D018 and the VIC's bank ($DD00), pink the colours, cyan the sprites, amber the raster interrupt's ($D012, $D019, $D01A). Point at a dot for the write and the instruction that made it; a click on it shows that instruction in the code">
-          <input type="checkbox" role="switch" className="switch" aria-label="Register writes" checked={writesOn} onChange={e => onWritesOn(e.target.checked)} />
-          <span className="lbl">Writes</span>
-        </label>}
-        {canSprites && <label className={cx('c64s-ext c64s-spr', spritesOn && 'on')} title="Sprites: a box round each sprite the VIC drew in the frame, where its rows were drawn, in a colour of its own number's and the number (0-7) in its top left corner. A sprite used again further down the screen (a multiplexer) has a box each time; one moved sideways on its way down a box as wide as all of its rows; one in a border the VIC does not open is hidden there, its box shown. Stopped, the picture above the raster beam is this frame's and below it as the VIC's registers are now">
-          <input type="checkbox" role="switch" className="switch" aria-label="Sprite view" checked={spritesOn} onChange={e => onSpritesOn!(e.target.checked)} />
-          <span className="lbl">Sprites</span>
-        </label>}
-        {canMark && <label className={cx('c64s-ext c64s-mark', marking && 'on')} title="Watch a square of the screen: a breakpoint on the picture. Turn it on and click a square of the picture (8 × 8 pixels, a character of the screen): the run then stops when the picture in it changes, after the instruction that writes a byte it is drawn from (the screen's byte, its colour, the character's picture or the bitmap), so the code that draws it is found: the digit of the lives, the score, the energy. A click on a square that is watched takes it away. The list of breakpoints (Ctrl+Alt+B) has the squares: there one is named, switched off, or set to stop as the frame ends in which its picture changed">
-          <input type="checkbox" role="switch" className="switch" aria-label="Mark a square to watch" checked={marking} onChange={e => setMarking(e.target.checked)} />
-          <span className="lbl">Watch</span>
-        </label>}
-        {canLoads && onLoadsOn && <label className={cx('c64s-ext c64s-lds', loadsOn && 'on')} title="Loads: a timeline under the picture of what the disk drive and the datasette did since the run started: the KERNAL's LOAD, SAVE and OPEN calls, drive 8's motor, LED, head and the sectors it read (in the colour of their file), the datasette's motor, the pulses heard and the files of the tape they are in. Point at it for what happened then; the wheel zooms, a drag moves it, a double click shows the whole run">
-          <input type="checkbox" role="switch" className="switch" aria-label="Disk and tape timeline" checked={loadsOn} onChange={e => onLoadsOn(e.target.checked)} />
-          <span className="lbl">Loads</span>
-        </label>}
-        {!!picture && !!media && onBackOn && <label className={cx('c64s-ext c64s-back', backOn && 'on')} title="Rewind: the run's past is kept, so that a click in the timeline under the picture (Loads) sets the whole C64 back to that time: its CPU, memory and screen, the disk drive in the middle of what it was loading, the tape where it stood. What was recorded after that time stays (dimmed) and can be gone forward to again, until a key is pressed or something else is done to the C64. It takes memory (128 MB at the most) and a little time twice a second of the C64's: turn it off on a slow computer">
-          <input type="checkbox" role="switch" className="switch" aria-label="Going back in time" checked={backOn} onChange={e => onBackOn(e.target.checked)} />
-          <span className="lbl">Rewind</span>
-        </label>}
+        {marking && <button className="pill c64s-marking" aria-label="Stop marking a square to watch" title="Watch: click a square of the picture (8 × 8 pixels, a character of the screen) and the run stops when the picture in it changes; a click on a square that is watched takes it away. A click here stops marking" onClick={() => setMarking(false)}>
+          <Icon name="x" size={10} />Click a square
+        </button>}
         <label className={cx('c64s-ext', extended && 'on')} title="Extended mode: the screen gets more columns and rows than the C64's 40×25, as many as the panel has room for at the size of a C64 pixel picked beside it (never fewer than 40×25). Drag the panel's edge for more">
           <input type="checkbox" role="switch" className="switch" aria-label="Extended mode" checked={extended} disabled={!!picture} onChange={e => onExtended(e.target.checked)} />
           <span className="lbl">Extended</span>
@@ -833,6 +854,9 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
             <option value={0}>Fit</option>
             {SCREEN_MAGS.map(m => <option key={m} value={m}>{m}×</option>)}
           </select>}
+        {hasViews && <button ref={viewsBtn} className={cx('icon-btn c64s-views-btn', overOn && 'on')} aria-label="Views" aria-haspopup="dialog" aria-expanded={!!views}
+          title="Views: what is shown over the picture (Raster, Writes, Sprites), a square to watch, and the timeline under it, its lanes each on its own (Disk drive, Disk map, Tape, Memory, Screen history), and Rewind"
+          onClick={openViews}><Icon name="sliders" size={14} /></button>}
         <button ref={takeBtn} className={cx('icon-btn c64s-take', taken && 'on')} aria-label="Take a picture of the screen" aria-haspopup="menu" aria-expanded={!!taken}
           title="Take a picture of the screen and save it on the computer: as an image (PNG, the border with it), as a Koala Painter or Art Studio picture, or as a bitmap's bytes or source (the 40 × 25 characters, each 8 × 8 cell in the colours a bitmap cell can have). It is taken as the screen is at the click, while the C64 runs on"
           onClick={takeShot}><Icon name="camera" size={14} /></button>
@@ -876,7 +900,7 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
         <Picture base={base} cursor={cursor} scale={scale} dpr={room.dpr} label={label} beam={shownBeam} lines={shownLines} aim={hoverOn ? aim : null} click={aimOn}
           writes={shownWrites} hot={shownWrites ? hot : null} hotWhere={hot && writeWhere ? writeWhere(hot.at) : null} hotClick={!!onWrite} sprites={shownSprites} squares={canMark ? squares ?? [] : null} mark={marking ? mark : null} />
       </div>
-      {shownMedia && <LoadTimeline t={shownMedia} onAddr={onLoadAddr} onMenu={onLoadMenu} onGo={onLoadGo} />}
+      {shownMedia && <LoadTimeline t={shownMedia} lanes={lanes} onAddr={onLoadAddr} onMenu={onLoadMenu} onGo={onLoadGo} />}
       <pre className="sr-only" aria-label="Text on the C64 screen">{lines.join('\n')}</pre>
       {keys && <p className="c64s-note c64s-keys">{keys.hint}{aimOn ? ' With Raster on, a click on a line of the picture runs on to that raster line, fast (a breakpoint stops it first).' : ''}{shownLines ? ' The bars at its left edge are the cycles the VIC takes of each line (red: a bad line, cyan: sprites); point at a line for its numbers.' : ''}{shownWrites ? ' The dots are the program\'s writes to the VIC, where the beam was: point at one for the write, click it for its instruction.' : ''}</p>}
       {!screen ? <p className="c64s-note">Nothing printed yet. In JavaScript or Python: <code>screen.print("HELLO")</code>; in assembler: <code>lda #'H'</code> <code>jsr $ffd2</code>, or a screen code into <code>$0400</code> and its colour into <code>$d800</code>, as on a C64.{font.state === 'none' ? ' The letters are Mimir\'s own: VICE\'s character ROM was not found (Settings → Toolchain → VICE).' : ''}</p>
@@ -904,6 +928,35 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
           {takeAs(taken).map(s => <button key={s.id} role="menuitem" title={takeTitle(taken, s)} onClick={() => void saveTaken(taken, s)}>
             {s.label}{s.pic && s.pic.off > 0 && <span className="c64s-take-off">{s.pic.off.toLocaleString('en-US')} pixels differ</span>}
           </button>)}
+        </div>,
+        document.body,
+      )}
+      {views && createPortal(
+        <div ref={viewsBox} className="c64s-views" role="dialog" aria-label="Views" style={{ top: views.top, right: views.right, maxHeight: `calc(100vh - ${views.top + 8}px)` }}>
+          {(canRaster || canSprites || canMark) && <div className="c64s-views-head" role="presentation">Over the picture</div>}
+          {canRaster && <ViewSwitch cls="c64s-rast" label="Raster view" word="Raster" note="The raster beam's line, the raster IRQ's line, the cycles the VIC takes of each line" on={raster} set={onRaster!}
+            title="Raster view: a line over the picture where the VIC's raster beam is now, on the line $D012 reads (its ninth bit is bit 7 of $D011), the cycle it has got to marked on it; and an amber line where the raster interrupt comes, on the line written to $D012 (and bit 7 of $D011), faint while $D01A does not enable it. The bars at the picture's left edge are the cycles the VIC takes of each line (red: a bad line's character fetches, cyan: sprites; 63 cycles across), and the line under the pointer says its numbers. Stopped, the picture above the beam's line and left of its mark is this frame's; running, it is the last frame drawn whole and the line is where the beam was as it was shown" />}
+          {canRaster && onWritesOn && <ViewSwitch cls="c64s-wrt" sub dim={!raster} label="Register writes" word="Writes" note="A dot for each write to the VIC, where the beam was (with Raster)" on={writesOn} set={onWritesOn}
+            title="Writes (with Raster on): a dot over the picture for each write the program made to the VIC's registers in the frame, where the raster beam was as it was made (the picture shows it from that line and cycle on): yellow $D011 and $D016, green $D018 and the VIC's bank ($DD00), pink the colours, cyan the sprites, amber the raster interrupt's ($D012, $D019, $D01A). Point at a dot for the write and the instruction that made it; a click on it shows that instruction in the code" />}
+          {canSprites && <ViewSwitch cls="c64s-spr" label="Sprite view" word="Sprites" note="A box round each sprite drawn, its number in a corner" on={spritesOn} set={onSpritesOn!}
+            title="Sprites: a box round each sprite the VIC drew in the frame, where its rows were drawn, in a colour of its own number's and the number (0-7) in its top left corner. A sprite used again further down the screen (a multiplexer) has a box each time; one moved sideways on its way down a box as wide as all of its rows; one in a border the VIC does not open is hidden there, its box shown. Stopped, the picture above the raster beam is this frame's and below it as the VIC's registers are now" />}
+          {canMark && <ViewSwitch cls="c64s-mark" label="Mark a square to watch" word="Watch a square" note="Click a square of the picture: the run stops when it changes" on={marking} set={on => { setMarking(on); if (on) setViews(null); }}
+            title="Watch a square of the screen: a breakpoint on the picture. Turn it on and click a square of the picture (8 × 8 pixels, a character of the screen): the run then stops when the picture in it changes, after the instruction that writes a byte it is drawn from (the screen's byte, its colour, the character's picture or the bitmap), so the code that draws it is found: the digit of the lives, the score, the energy. A click on a square that is watched takes it away. The list of breakpoints (Ctrl+Alt+B) has the squares: there one is named, switched off, or set to stop as the frame ends in which its picture changed" />}
+          {((canLoads && onLoadsOn) || canBack) && <div className="c64s-views-head" role="presentation">Under the picture</div>}
+          {canLoads && onLoadsOn && <ViewSwitch cls="c64s-lds" label="Timeline" word="Timeline" note={media!.drive || media!.tape ? 'What the disk drive and the datasette did, on the run\'s time' : 'The run\'s time, to go back in'} on={loadsOn} set={onLoadsOn}
+            title="Timeline: under the picture, what the disk drive and the datasette did since the run started, on the C64's time: the KERNAL's LOAD, SAVE and OPEN calls, and the lanes switched on under it. Point at it for what happened then; the wheel zooms, a drag moves it, a double click shows the whole run; with Rewind on a click sets the C64 back to that time" />}
+          {canLanes && media!.drive && <ViewSwitch cls="c64s-lane-disk" sub dim={!loadsOn} label="Disk drive" word="Disk drive" note="Drive 8: motor, LED, head, the sectors read, what its CPU ran" on={lanes.disk} set={lane('disk')}
+            title="Disk drive: drive 8's lanes of the timeline: its motor (blue), its LED (red), the track its head is on (yellow), the sectors it read in their file's colour, the bytes read and the bus's talk; and under it what the drive's CPU ran (its own code, the DOS's disk controller, the serial bus, the rest of the DOS, its idle loop), a click on its own code showing that code" />}
+          {canLanes && media!.drive && <ViewSwitch cls="c64s-lane-map" sub dim={!loadsOn} label="Disk map" word="Disk map" note="The disk's tracks and sectors: which were read, and when" on={lanes.map} set={lane('map')}
+            title="Disk map: under the timeline, the disk in drive 8 as a grid of its tracks and sectors, which the drive read and in which order (by file or by order); a click on a sector shows its read in the timeline" />}
+          {canLanes && media!.tape && <ViewSwitch cls="c64s-lane-tape" sub dim={!loadsOn} label="Tape" word="Tape" note="The datasette: motor, the pulses heard, the tape's files" on={lanes.tape} set={lane('tape')}
+            title="Tape: the datasette's lane of the timeline: its motor, the pulses the C64 heard, the stretches of tape in the colour of the file they are in, and where the tape stands" />}
+          {canLanes && (media!.drive || media!.tape) && <ViewSwitch cls="c64s-lane-mem" sub dim={!loadsOn} label="Memory" word="Memory" note="Where the bytes the loads brought were written" on={lanes.mem} set={lane('mem')}
+            title="Memory: the timeline's lane of the memory written with the bytes the drive or the tape brought (a fast loader's too), in the colour of their file; a click on it shows that memory" />}
+          {canLanes && <ViewSwitch cls="c64s-lane-shots" sub dim={!loadsOn} label="Screen history" word="Screen history" note="The screen a picture a second; the pointer shows it bigger" on={lanes.shots} set={lane('shots')}
+            title="Screen history: the timeline's lane of the C64's screen, a picture a second of the run (fewer as the run gets long); the pointer over the timeline shows the screen as it was then, bigger" />}
+          {canBack && <ViewSwitch cls="c64s-back" label="Going back in time" word="Rewind" dim={canLoads && !!onLoadsOn && !loadsOn} note="The run's past kept: a click in the timeline sets the C64 back" on={backOn} set={onBackOn!}
+            title="Rewind (with the timeline on): the run's past is kept, so that a click in the timeline under the picture sets the whole C64 back to that time: its CPU, memory and screen, the disk drive in the middle of what it was loading, the tape where it stood. What was recorded after that time stays (dimmed) and can be gone forward to again, until a key is pressed or something else is done to the C64. It takes memory (128 MB at the most) and a little time twice a second of the C64's: turn it off on a slow computer" />}
         </div>,
         document.body,
       )}

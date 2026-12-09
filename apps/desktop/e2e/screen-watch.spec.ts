@@ -5,7 +5,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { listing, stubDialogs, toast, waitForListing } from './helpers';
+import { listing, screenView, stubDialogs, toast, waitForListing } from './helpers';
 
 /** 10 SYS2061: a game's lives in $0840, their digit printed in the screen's top right corner three times a second,
  *  one less each time
@@ -34,7 +34,9 @@ test('a breakpoint on the picture: a square of the C64 screen is marked, and the
   const KEY = 's344-35', row = table.locator(`tbody tr[data-key="${KEY}"]`);
   const panel = page.getByRole('complementary', { name: 'Debugger' });
   const screen = page.getByRole('region', { name: 'C64 screen' });
-  const watch = screen.getByRole('switch', { name: 'Mark a square to watch' });
+  /** Watch is a switch of the screen's Views; while it is on, the head says a square is to be clicked (a click there
+   *  stops marking) */
+  const WATCH = 'Mark a square to watch', marking = screen.getByRole('button', { name: 'Stop marking a square to watch' });
   const pic = screen.locator('.c64s-pic').first();
   /** the middle of the square of column `col`, row `row`, in the window */
   const squareAt = async (col: number, r: number) => {
@@ -52,9 +54,10 @@ test('a breakpoint on the picture: a square of the C64 screen is marked, and the
     await debug.getByRole('button', { name: /^Debug/ }).click();
     await expect(pcAdr(page)).toHaveText('080d', { timeout: 30_000 });
     await showScreen();
-    await expect(watch).toBeVisible();
-    await expect(watch).not.toBeChecked();
-    await watch.check();
+    await expect(marking).toHaveCount(0);
+    expect(await screenView(screen, WATCH)).toBe(false);
+    await screenView(screen, WATCH, true);
+    await expect(marking).toBeVisible();
     const p = await squareAt(39, 0);
     await page.mouse.move(p.x, p.y);
     await expect(screen.getByRole('group', { name: 'Click: watch the square at column 39, row 0' })).toBeVisible();
@@ -66,7 +69,8 @@ test('a breakpoint on the picture: a square of the C64 screen is marked, and the
     await page.mouse.click(p.x, p.y);
     await expect(toast(page, 'The square at column 39, row 0 is watched')).toBeVisible();
     // (one click, one square: the switch is off again)
-    await expect(watch).not.toBeChecked();
+    await expect(marking).toHaveCount(0);
+    expect(await screenView(screen, WATCH)).toBe(false);
     await expect(screen.getByRole('group', { name: /^Watched square at column 39, row 0: stops the run at the write/ })).toBeVisible();
     await expect(screen.getByRole('group', { name: 'Watched squares of the screen: 1' })).toBeVisible();
     await shot(page, 'screen-watch-1-marked');
@@ -149,7 +153,7 @@ test('a breakpoint on the picture: a square of the C64 screen is marked, and the
   });
 
   await test.step('a click on a watched square with Watch on takes it away, and Ctrl+Z brings it back', async () => {
-    await watch.check();
+    await screenView(screen, WATCH, true);
     const p = await squareAt(39, 0);
     await page.mouse.move(p.x, p.y);
     await expect(screen.getByRole('group', { name: 'Click: stop watching the square at column 39, row 0' })).toBeVisible();
@@ -171,9 +175,11 @@ test('a breakpoint on the picture: a square of the C64 screen is marked, and the
     await q.press('Enter');
     const cheats = page.getByRole('region', { name: 'Cheats' });
     await showScreen();
-    await expect(watch).not.toBeChecked();
+    await expect(marking).toHaveCount(0);
     await cheats.getByRole('button', { name: 'Watch a square of the screen' }).click();
-    await expect(watch).toBeChecked();
-    await watch.uncheck();
+    await expect(marking).toBeVisible();
+    expect(await screenView(screen, WATCH)).toBe(true);
+    await marking.click();
+    await expect(marking).toHaveCount(0);
   });
 });

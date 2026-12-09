@@ -22,6 +22,21 @@ export const toast = (page: Page, text: string | RegExp): Locator => page.locato
 /** column `col` of a loader tab's rows marked as a file in the project (`aria-current`, a line on the left) */
 export const inProject = (table: Locator, col: number): Locator => table.locator('tbody tr[aria-current="true"]').locator(`td:nth-child(${col})`);
 
+/** A switch of a C64 screen's Views (the icon in its head opens them, and they are put away again after): `on` sets
+ *  it (Watch puts them away itself); without it the switch is only read. Its state then. */
+export async function screenView(screen: Locator, name: string, on?: boolean): Promise<boolean> {
+  const page = screen.page(), box = page.getByRole('dialog', { name: 'Views' });
+  if (!(await box.isVisible())) await screen.getByRole('button', { name: 'Views', exact: true }).click();
+  const sw = box.getByRole('switch', { name, exact: true });
+  await expect(sw).toBeVisible();
+  if (on != null && (await sw.isChecked()) !== on) await sw.click();
+  const now = on ?? (await sw.isChecked());
+  // (Esc: the box has the focus, so the key is not the C64's RUN/STOP)
+  if (await box.isVisible()) { await expect(sw).toBeChecked({ checked: now }); await page.keyboard.press('Escape'); }
+  await expect(box).toBeHidden();
+  return now;
+}
+
 /** Wait until the analysis worker delivered the first listing, and (a new project has the deep analysis on) the deep
  *  analysis took the place of the normal one shown first: a test starts from where the listing stays. */
 export async function waitForListing(page: Page): Promise<void> {

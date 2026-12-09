@@ -5523,7 +5523,24 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     registren som de är nu. Raden under skärmen säger vilken rasterrad och cykel den stannade på. Klickar man på skärmen och skriver går tangenterna till C64:ans
   tangentbordsmatris (`c64Key`, `c64Held`: bokstäver, siffror och tangenter efter platsen, skiljetecken efter tecknet; Esc
   är RUN/STOP, Alt C=, Tab CTRL, F2 SHIFT och F1, uppåt och vänster SHIFT och nedåt och höger).
-  - **Rastervyn** (2026-12-03, användarens önskan): brytaren *Raster* i skärmens huvud (av från början, sparad med
+  - **Visningar** (2026-12-09, användarens önskan: "nu är det tid att göra gui renare … när man trycker på en liten
+    ikon, så ska man se toggle knapparna. Det ska även finnas mer saker att slå på, disk, skärm historia, memory skall
+    kunna slås på separat"): skärmens brytare är samlade bakom en ikon i dess huvud, *Views* (reglage, mellan zoomen
+    och kameran). Ett klick öppnar en ruta under ikonen (fast placerad, `c64s-views`: huvudet klipper det som går
+    utanför) med en rad per brytare, dess ord och under det en rad om vad den visar: *Over the picture* med *Raster*,
+    *Writes* (indragen, blek och låst medan *Raster* är av), *Sprites* och *Watch a square* (som stänger rutan, så att
+    nästa klick är på bilden); *Under the picture* med *Timeline* (förr *Loads*) och under den var bana för sig:
+    *Disk drive* (banorna *Disk 8* och *CPU*), *Disk map*, *Tape*, *Memory* och *Screen history* (bildremsan), bara de
+    som körningen har (station, band; *Memory* med någon av dem), bleka och låsta medan *Timeline* är av; sist
+    *Rewind* (låst medan *Timeline* är av, eftersom det förflutna bara sparas med den på). Ett klick utanför eller Esc
+    stänger rutan (Esc går då inte till C64:an). Ikonen har accentfärgen medan något ritas över bilden. Banorna
+    sparas som `lanes` (`disk`, `tape`, `mem`, `shots`, `map`; på från början utom `map`, som tar `kr.diskMap`) med
+    skärmens inställningar, gemensamma för Assemblern och re-assemblerns debugger. En bana som är av ritas inte,
+    tidslinjen blir lägre med den, och pekarens text säger inte det som är i den (*Disk:*, *Drive CPU:*, *Tape:*,
+    *Memory:*, bilden av skärmen); banorna visas eller döljs bara: kärnan loggar dem ändå, och högerklickets stopp är
+    desamma. Medan en ruta ska markeras (*Watch a square*, också från fliken *Cheats*) står *Click a square* i
+    huvudet; ett klick där slutar. *Extended* (skriptens textskärm) står kvar i huvudet.
+  - **Rastervyn** (2026-12-03, användarens önskan): brytaren *Raster* i skärmens *Views* (av från början, sparad med
     skärmens inställningar som `raster`, gemensam för Assemblern och re-assemblerns debugger, 13.2c) lägger en linje
     över bilden där VIC:ens rasterstråle är just nu: på raden `$D012` läser, med bit 7 i `$D011` som nionde bit
     (`AsmC64.beam()` = Sindris `vic.line` och `vic.lineCycle`), och cykeln den hunnit till markerad på linjen (cykelns
@@ -5580,7 +5597,7 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     strålen. Bilderna är fortfarande VICE:s pixel för pixel.
   - **Spritevyn** (2026-12-05, användarens önskan: "i debug läge och i c64 screen, låt användaren slå på/av sprite
     view, visar vad som är sprites på skärmen med rutor. I rutans ena hörn skall det visas en siffra vilket sprite
-    nummer som spriten har"): brytaren *Sprites* i skärmens huvud (av från början, sparad som `sprites` med skärmens
+    nummer som spriten har"): brytaren *Sprites* i skärmens *Views* (av från början, sparad som `sprites` med skärmens
     inställningar, gemensam för Assemblern och re-assemblerns debugger; den behöver inte *Raster*) ritar en ruta runt
     varje sprite som VIC:en ritat i bildrutan, med spritens nummer (0–7) i rutans övre vänstra hörn. Varje nummer har
     en egen färg (rutan och siffran; inte spritens egen färg, som kan vara bakgrundens), kantad med svart så att den
@@ -5608,8 +5625,9 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     bandets laddningar): under hela C64:ans bild ritar `LoadTimeline.tsx` vad diskettstationen och datasetten gjort
     sedan körningen började, på en tidsaxel i C64:ans sekunder, när körningen har en station eller ett band
     (re-assemblerns debugger; Assemblerns hela C64 har ingen, och där visas tidsaxeln för att kunna sätta C64:an
-    tillbaka i tiden, se *Tillbaka i tiden*). Huvudets brytare *Loads* (på från början, sparad som
-    `loads` med skärmens inställningar) visar och döljer den. Banor efter vad som finns: *KERNAL*, anropen till LOAD
+    tillbaka i tiden, se *Tillbaka i tiden*). Brytaren *Timeline* i skärmens *Views* (i huvudet och kallad *Loads*
+    före 2026-12-09; på från början, sparad som `loads` med skärmens inställningar) visar och döljer den, och varje
+    bana utom *KERNAL* har en egen brytare under den (se *Visningar*). Banor efter vad som finns: *KERNAL*, anropen till LOAD
     och VERIFY (`$FFD5`), SAVE (`$FFD8`) och OPEN (`$FFC0`, till sin CLOSE) från anrop till retur med filens namn
     (ett misslyckat eller ett som aldrig återvände blekt); *Disk 8*, motorn (blå botten), lampan (röd kant, den blinkar
     efter ett fel som på en 1541), spåret huvudet står på (gul linje, en sökning syns som en lutning), sektorerna vars
@@ -5692,8 +5710,9 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     bild där den togs, när det finns plats efter den förra. Var pekaren än står på tidslinjen visar rutan med vad som
     hände då överst skärmen som den var (den senaste bilden då eller före, 192 × 136 punkter, `The screen at 0.32 s`).
   - **Diskkartan** (2026-12-04, användarens önskan: spår × sektorer i ett rutnät, färgat efter fil och efter i vilken
-    ordning de lästes, och ett klick på en sektor som visar när den lästes på tidslinjen): knappen *Map* längst ned
-    till vänster på tidslinjen (sparad som `kr.diskMap`) visar diskkartan under den (DiskMap.tsx). Disken i station 8
+    ordning de lästes, och ett klick på en sektor som visar när den lästes på tidslinjen): brytaren *Disk map* i
+    skärmens *Views* (före 2026-12-09 knappen *Map* längst ned till vänster på tidslinjen; sparad som `lanes.map` med
+    skärmens inställningar, förr `kr.diskMap`, som läses som start) visar diskkartan under den (DiskMap.tsx). Disken i station 8
     ritas som ett rutnät med spåren åt höger (35, eller 40 och 42 när disken har dem) och deras sektorer nedåt (21, 19,
     18, 17); katalogspåret 18 är lite ljusare. *File* (från början) färgar varje sektor efter filen den hör till, som
     tidslinjens sektorer (BAM:en och katalogen grå): stark där stationen läste den, svag där den inte gjorde det. *Order*
@@ -5736,10 +5755,10 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     (`PAST_BUDGET`, 128 MB): över den släpps varannan och de ligger dubbelt så glest, och vid åtta sekunder isär
     släpps de äldsta, så att man kan gå mindre långt tillbaka (tidslinjen är nedtonad före det och ett klick där
     gör inget; menyns tid, om bilden hunnit släppas, går till den äldsta och säger det). *Rewind* slår av och på det: *Going back in time (Rewind)* i tidslinjens
-    högerklicksmeny, och en brytare *Rewind* bredvid *Loads* i skärmens huvud när det är bredare än 430 punkter
-    (i den smala sidopanelen fick den inte plats på huvudets två rader); sparat som `back` med skärmens
+    högerklicksmeny, och brytaren *Rewind* i skärmens *Views* i alla bredder (före 2026-12-09 i huvudet, bara när det
+    var bredare än 430 punkter); sparat som `back` med skärmens
     inställningar, på från början. Av: inget sparas och ett klick gör inget; på igen: från där körningen står.
-    Det förflutna sparas bara med *Loads* på. Inte gjort: det debuggern håller utanför maskinen (brytpunkter,
+    Det förflutna sparas bara med *Timeline* på. Inte gjort: det debuggern håller utanför maskinen (brytpunkter,
     projektets ändringar) sätts inte tillbaka.
     **Steg bakåt** (2026-12-06, användarens önskan: ett steg bakåt en instruktion i taget): knappen *Back* bredvid
     *Step* i debuggerns rad (`Ctrl+Shift+F8`, också i koden och i kommandopaletten; `Shift+F8` är bevakningens)
@@ -5752,7 +5771,7 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     För att nästa steg bakåt ska gå lika fort sparas en bild ungefär en bildruta (6000 instruktioner) före där
     steget landar, en åt gången vid sidan av de andra (`near`), och stegen efter det börjar där: ett steg kostar då
     högst en bildrutas körning, och bara vart sextusende steg en halv sekunds. Knappen är grå när det förflutna inte
-    sparas (*Rewind* av eller *Loads* av) eller inte når längre bak; tangenten säger då varför. Körning i enbart
+    sparas (*Rewind* av eller *Timeline* av) eller inte når längre bak; tangenten säger då varför. Körning i enbart
     minnet har inget steg bakåt.
     **Over och Out bakåt** (2026-12-06, användarens önskan): *Back over* (`Ctrl+Shift+F6`) och *Back out*
     (`Ctrl+Alt+F6`) efter *Back* i debuggerns rad; de tre bakåtknapparna står nu efter *Out*. *Back over* är ett
@@ -5849,11 +5868,11 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     körningen stod är ingen tangent nedtryckt; före ändringen var CTRL det).
     **I Assemblerns debugger** (2026-12-06, användarens önskan: steg bakåt i Assemblerns debugger): Assemblerns
     Debug i hela C64:an har allt detta. Körningens förflutna sparas från programmets första instruktion, där Debug
-    stannar först (`AsmC64.keepPast`, med *Rewind* och *Loads* på), verktygsraden har *Back*, *Back over* och *Back out* efter
+    stannar först (`AsmC64.keepPast`, med *Rewind* och *Timeline* på), verktygsraden har *Back*, *Back over* och *Back out* efter
     *Out* (`Ctrl+Shift+F8`, `Ctrl+Shift+F6`, `Ctrl+Alt+F6`, också i koden), och tidslinjen står under
     C64-skärmen: Assemblerns C64 har ingen station och inget band, så den är där tidsaxeln, och ett klick i den
     sätter C64:an tillbaka till den tiden. Högerklicksmenyn har *Set the C64 back to X s* och *Going back in time
-    (Rewind)*, skärmens huvud brytarna *Loads* och *Rewind*. Efter ett steg bakåt visar editorn, registren,
+    (Rewind)*, skärmens *Views* brytarna *Timeline* och *Rewind*. Efter ett steg bakåt visar editorn, registren,
     stacken och skärmen maskinen där den står, som efter ett *Step*. `AssemblerView` har `goBack(hur, steg)` som
     re-assemblerns: det ger varför när det inte går (bara i minnet, det förflutna sparas inte, ingen rutin att gå
     ut ur, före det sparade förflutna); knapparna och tangenterna säger det i en toast, och `debug.live`s
@@ -7238,8 +7257,7 @@ kolumnens höjd, i stället för skärmen staplad över panelen. Debug börjar p
 (körning i C64:ans egen tid) visar skärmen, och när körningen stannar (brytpunkt, *Pause*) visas panelen igen; ett
 klick på en flik väljer den andra till nästa sådant byte. *Step*, *Over*, *Out*, *Loop* och *To cursor* byter inte.
 *C64 screen* i raden öppnar skärmen på sin flik. I skärmens huvud utelämnas där storleken, *now* och skärmikonen
-(fliken säger vad det är), med mindre mellanrum, så att *Raster* (rastervyn, 10.7) behåller sitt ord; först under
-300 px står brytaren ensam. *Extended* (som en C64-bild aldrig kan ha) utelämnas i skärmens huvud överallt där
+(fliken säger vad det är), med mindre mellanrum, så att *CPU speed* behåller sina ord (brytarna, som *Raster*, ligger i *Views*, 10.7). *Extended* (som en C64-bild aldrig kan ha) utelämnas i skärmens huvud överallt där
 C64:ans egen bild visas, och ett huvud som ändå är för smalt för sina delar (med *Speed*, 10.7) fortsätter på en
 andra rad från höger, så att inget skärs av. Rastervyns text delas på två rader (registren, cykeln) där en är för smal.
 (`useRun.side`, `showSide`; flikarna finns bara när skärmen är öppen, och döljs med CSS i en bred rad.)
@@ -7636,8 +7654,8 @@ stapel, en poäng som ritas som grafik. Det användaren bad om: "Gör det möjli
 breakpoint/watchpoint. Man markerar ett område på skärmen(8x8 pixels), när bilden ändras på valt område utlöser
 breakpoint/watchpoint.(gör det möjligt att hitta kod för cheats)".
 
-**Markera rutan.** C64:ans skärm bredvid listningen (Debug i hela C64:an, 13.2c) har omkopplaren *Watch* i sitt
-huvud. Med den på följer en vit ram rutan under pekaren, med texten för vad ett klick gör; ett klick bevakar
+**Markera rutan.** C64:ans skärm bredvid listningen (Debug i hela C64:an, 13.2c) har omkopplaren *Watch a square* i
+sina *Views* (ikonen i huvudet, 10.7); medan den är på står *Click a square* i huvudet (ett klick där slutar). Med den på följer en vit ram rutan under pekaren, med texten för vad ett klick gör; ett klick bevakar
 rutan och stänger av omkopplaren (ett klick, en ruta). Ett klick på en ruta som redan bevakas tar bort den.
 Rutorna ligger i teckenrutnätet (kolumn 0–39, rad 0–24, också fortsatt ut i ramen med samma delning), så en ruta
 är ett tecken på skärmen. Fliken Cheats (13.2d) har knappen *Watch a square of the screen*, som visar skärmen

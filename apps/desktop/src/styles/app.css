@@ -1950,12 +1950,9 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .scr-screen-col { flex: none; display: flex; min-width: 0; max-width: 75%; }
 .scr-screen-col > .c64s { flex: 1; border-left: 0; }
 .c64s { flex: none; display: flex; flex-direction: column; min-width: 240px; min-height: 0; border-left: 1px solid var(--line); background: var(--bg); container: c64s / inline-size; }
-/* a narrow panel: its head keeps its buttons, leaving out Extended's word (Raster's and Writes' only below 300px: a
-   switch alone there says too little), then the title, then the size */
-@container c64s (max-width: 430px) { .c64s-head .c64s-ext:not(.c64s-rast):not(.c64s-wrt):not(.c64s-lds):not(.c64s-spr):not(.c64s-mark) .lbl { display: none; } }
-@container c64s (max-width: 300px) { .c64s-head :is(.c64s-rast, .c64s-wrt, .c64s-lds, .c64s-spr, .c64s-mark) .lbl { display: none; } }
-/* (Rewind: in the head where there is room for it; the timeline's right-click menu has it at every width) */
-@container c64s (max-width: 430px) { .c64s-head .c64s-back { display: none; } }
+/* a narrow panel: its head keeps its buttons, leaving out Extended's word, then the title, then the size (the switches
+   of what is shown are in Views, at every width) */
+@container c64s (max-width: 430px) { .c64s-head .c64s-ext .lbl { display: none; } }
 @container c64s (max-width: 350px) { .c64s-head .c64s-title { display: none; } }
 @container c64s (max-width: 280px) { .c64s-head .c64s-size { display: none; } }
 /* (a head too narrow for its parts goes on on a second row, from the right: nothing of it is cut off) */
@@ -1989,6 +1986,25 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .c64s-take-menu { position: fixed; left: auto; z-index: 49; min-width: 330px; }
 .c64s-take-head { padding: 4px 10px 6px; color: var(--fg-3); font-size: 11.5px; white-space: nowrap; }
 .c64s-take-off { margin-left: 10px; color: var(--fg-3); font-size: 11px; }
+/* Views in the head (ScriptScreen.tsx): the switches of what is shown over the picture and under it, in a box fixed
+   under its icon (the head clips what goes past it); the icon in the accent's colour while something is drawn over the
+   picture. While a square is being marked to watch, a pill in the head says so (a click on it stops) */
+.c64s-views-btn.on { color: var(--accent); }
+.c64s-views-btn[aria-expanded="true"] { background: var(--row-hover); color: var(--fg); }
+.c64s-views { position: fixed; z-index: 49; width: 310px; display: flex; flex-direction: column; padding: 4px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--panel); box-shadow: var(--shadow); overflow-y: auto; font-size: 12.5px; }
+.c64s-views-head { padding: 7px 8px 3px; color: var(--fg-3); font-size: 10.5px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; }
+.c64s-view { display: flex; align-items: flex-start; gap: 9px; padding: 5px 8px; border-radius: 5px; color: var(--fg); cursor: pointer; user-select: none; }
+.c64s-view:hover { background: var(--row-hover); }
+.c64s-view.sub { padding-left: 30px; }
+.c64s-view .switch { margin-top: 1px; }
+.c64s-view.on .lbl { color: var(--accent); }
+.c64s-view-words { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.c64s-view-note { color: var(--fg-3); font-size: 11px; line-height: 1.3; }
+.c64s-view.c64s-view-dim { opacity: 0.45; cursor: default; }
+.c64s-view.c64s-view-dim:hover { background: none; }
+.c64s-view.c64s-view-dim .switch { cursor: default; }
+.c64s-marking { display: inline-flex; align-items: center; gap: 4px; flex: none; margin-left: 0; border: 1px solid var(--accent); background: none; color: var(--accent); font: inherit; font-size: 11.5px; cursor: pointer; }
+.c64s-marking:hover { background: var(--row-hover); }
 .c64s-large { position: fixed; inset: 0; z-index: 48; display: flex; flex-direction: column; background: rgb(6 6 12 / 0.95); color: #c9c6dc; }
 .c64s-large-head { display: flex; align-items: center; gap: 8px; flex: none; height: 36px; padding: 0 8px 0 14px; font-size: 12px; white-space: nowrap; }
 .c64s-large-head .c64s-title { color: #f1effa; cursor: default; }
@@ -2079,9 +2095,6 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .drv-code tr.hot td { background: color-mix(in srgb, #ffa64d 14%, transparent); }
 /* the read of a sector picked in the disk map, on the timeline; Map at its lower left */
 .c64s-focus { position: absolute; top: 0; box-sizing: border-box; min-width: 2px; border-left: 1px solid #ffd666; border-right: 1px solid #ffd666; background: rgb(255 214 102 / 0.22); pointer-events: none; }
-.c64s-map-btn { position: absolute; left: 3px; bottom: 1px; height: 11px; padding: 0 4px; border: 1px solid rgb(255 255 255 / 0.28); border-radius: 3px; background: none; color: rgb(255 255 255 / 0.65); font: 8.5px/9px system-ui, sans-serif; cursor: pointer; }
-.c64s-map-btn:hover { color: #fff; border-color: rgb(255 255 255 / 0.5); }
-.c64s-map-btn.on { color: #ffd666; border-color: #ffd666; }
 /* the disk map under the timeline (DiskMap.tsx): its disk (a button each with several), File or Order, the grid */
 .c64s-dmap { flex: none; position: relative; border-top: 1px solid var(--line); background: #0d0c12; user-select: none; }
 .c64s-dmap > canvas { display: block; }
@@ -3065,7 +3078,7 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
   .reasm-dbg-side > .scr-debug { width: auto; flex: 1; min-height: 0; }
   .reasm-dbg-side.t-screen > .scr-debug, .reasm-dbg-side.t-regs > .scr-screen-col { display: none; }
   /* (the head's room is for what the screen is used with: its size and "now" are left out, and its icon (the tab names
-     it), with smaller gaps, so that Raster keeps its word) */
+     it), with smaller gaps, so that the CPU speed keeps its words) */
   .reasm-dbg-side .c64s-head :is(.c64s-size, .c64s-live) { display: none; }
   .reasm-dbg-side .c64s-head { gap: 2px 4px; padding: 2px 4px 2px 6px; }
   .reasm-dbg-side .c64s-head > svg:first-child { display: none; }
