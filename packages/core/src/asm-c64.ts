@@ -1106,6 +1106,11 @@ export class AsmC64 {
     return { width: VIC_SCREEN.width, height: VIC_SCREEN.height, pixels: this.drawer.clone().finish() };
   }
 
+  /** The frames the VIC has drawn whole so far, and the last of them (null: none yet; it is not written to again): for
+   *  what keeps each frame as it is done (RunBack's film). */
+  get framesDrawn(): number { return this.drawn; }
+  get lastFrame(): Uint8Array | null { return this.frame?.pixels ?? null; }
+
   /** The picture as a screen has it while the beam draws: this frame down to the raster beam, and after the beam the
    *  frame before, which the beam has not drawn over yet. A run slower than the C64 shows it, so that the picture is
    *  seen being made. */

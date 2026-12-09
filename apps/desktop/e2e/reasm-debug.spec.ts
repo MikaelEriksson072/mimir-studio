@@ -2529,3 +2529,116 @@ test('Run back in the whole C64: the run goes back to the last watchpoint and th
   await bar.getByRole('button', { name: 'Stop' }).click();
   await expect(bar).toBeHidden();
 });
+
+/** 10 SYS2061: the border has the next colour each frame (set at raster line 255)
+ *    080d sei / 080e lda #$ff / 0810 cmp $d012 / 0813 bne $0810 / 0815 inc $d020 / 0818 cmp $d012 / 081b beq $0818 / 081d jmp $080e */
+const BORDERS = [0x01, 0x08, 0x0b, 0x08, 0x0a, 0x00, 0x9e, 0x32, 0x30, 0x36, 0x31, 0x00, 0x00, 0x00,
+  0x78, 0xa9, 0xff, 0xcd, 0x12, 0xd0, 0xd0, 0xfb, 0xee, 0x20, 0xd0, 0xcd, 0x12, 0xd0, 0xf0, 0xfb, 0x4c, 0x0e, 0x08];
+
+test('Run back in the whole C64 shows the run\'s pictures the last first: an animation goes backwards on the screen, at the CPU speed picked, and Pause stops where the picture stands', async ({ app, page, workDir }) => {
+  const vice = 'C:\\C64\\VICE';
+  const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };
+  test.skip(!process.env.C64_ROMS && !found(), 'needs VICE\'s ROMs');
+  const file = join(workDir, 'borders.prg');
+  writeFileSync(file, Uint8Array.from(BORDERS));
+  await waitForListing(page);
+  await stubDialogs(app, { open: [file] });
+  await page.keyboard.press('Control+o');
+  await expect(toast(page, 'Loaded borders.prg at $0801')).toBeVisible();
+  await waitForListing(page);
+  await runsIn(page, /whole C64/);
+  const bar = page.getByRole('group', { name: 'Debugging' });
+  const screen = page.getByRole('region', { name: 'C64 screen' });
+  const speed = screen.getByRole('combobox', { name: 'CPU speed' });
+  await page.keyboard.press('Control+F5');
+  await expect(bar).toContainText('the whole C64: RUN typed at READY', { timeout: 30_000 });
+  await expect(pcAdr(page)).toHaveText('080d');
+  // (the screen and the debugger's panel are tabs in a window this wide: the screen while a run goes on, the panel as it stops)
+  const tabs = page.getByRole('tablist', { name: 'Beside the listing' }), screenTab = tabs.getByRole('tab', { name: 'C64 screen' }), regsTab = tabs.getByRole('tab', { name: 'Registers' });
+  await screenTab.click();
+  await expect(screen.getByRole('img')).toBeVisible();
+  /** the border's colour (a pixel of its top) each time it is another, as the screen draws: seen[] while it is watched */
+  const watch = () => screen.getByRole('img').evaluate((cv: HTMLCanvasElement) => {
+    const w = window as unknown as { seen: string[]; watching: boolean };
+    w.seen = []; w.watching = true;
+    const look = () => {
+      if (!w.watching) return;
+      const k = cv.width / 384, d = cv.getContext('2d')!.getImageData(Math.floor(5 * k), Math.floor(5 * k), 1, 1).data, c = `${d[0]},${d[1]},${d[2]}`;
+      if (w.seen[w.seen.length - 1] !== c) w.seen.push(c);
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+  const seen = () => page.evaluate(() => { const w = window as unknown as { seen: string[]; watching: boolean }; w.watching = false; return w.seen; });
+  const border = () => screen.getByRole('img').evaluate((cv: HTMLCanvasElement) => { const k = cv.width / 384, d = cv.getContext('2d')!.getImageData(Math.floor(5 * k), Math.floor(5 * k), 1, 1).data; return `${d[0]},${d[1]},${d[2]}`; });
+  const pause = bar.getByRole('button', { name: 'Pause' });
+
+  // the colours in the order the program sets them: a run forwards at a quarter of the C64's speed, a colour 80 ms
+  await speed.selectOption('0.25');
+  await watch();
+  await page.keyboard.press('Control+Enter');
+  await expect(screenTab).toHaveAttribute('aria-selected', 'true');
+  await expect(pause).toBeVisible();
+  await page.waitForTimeout(2200);
+  await pause.click();
+  await expect(pcAdr(page)).toHaveText(/^08(0e|1[0358bd])$/);
+  const order = await seen();
+  expect(order.length).toBeGreaterThan(18);
+  const next = new Map<string, string>();
+  for (let i = 1; i < order.length; i++) next.set(order[i - 1], order[i]);
+  expect(next.size).toBe(16);
+  // on at the C64's speed for a while: some seconds of pictures to go back through
+  await screenTab.click();
+  await speed.selectOption('1');
+  await page.keyboard.press('Control+Enter');
+  await expect(pause).toBeVisible();
+  await page.waitForTimeout(3000);
+  await pause.click();
+  await expect(bar.getByRole('button', { name: /^Run back/ })).toBeEnabled();
+
+  await test.step('Run back at a quarter of the speed: each colour the screen shows is the one before the last, never the one after', async () => {
+    await screenTab.click();
+    await speed.selectOption('0.25');
+    await watch();
+    await regsTab.click();
+    // (the screen is shown while it runs back, as while Continue runs)
+    await page.keyboard.press('Control+Shift+Enter');
+    await expect(bar).toContainText('RUNNING BACK');
+    await expect(screenTab).toHaveAttribute('aria-selected', 'true');
+    await page.waitForTimeout(2500);
+    await shot(page, 'reasm-run-back-film');
+    await pause.click();
+    await expect(toast(page, /^Paused at \d+\.\d+ s, [\d,]+ instructions back: no breakpoint or watchpoint stopped the run backwards on the way/)).toBeVisible();
+    await expect(regsTab).toHaveAttribute('aria-selected', 'true');
+    await screenTab.click();
+    // (the last one seen is the picture of the run as it stands now: the frame shown had just been drawn, and the
+    // border is set for the next one)
+    const all = await seen(), now = await border();
+    const back = all[all.length - 1] === now && next.get(all[all.length - 2]) === now ? all.slice(0, -1) : all;
+    // (the first is the picture as the run stood; a colour is on the screen for 80 ms, so some 25 of them were)
+    expect(back.length).toBeGreaterThan(12);
+    expect(back.length).toBeLessThan(45);
+    const wrong = back.slice(1).filter((c, i) => next.get(c) !== back[i]);
+    expect(wrong, `the colours shown: ${back.join(' ')}`).toEqual([]);
+    // the run stands where the picture stood
+    const last = back[back.length - 1];
+    expect(now).toBe(next.get(last));
+    await expect(pcAdr(page)).toHaveText(/^08(0e|1[03])$/);
+  });
+
+  await test.step('and Continue from there goes forwards again: the colour after, each time', async () => {
+    await watch();
+    await regsTab.click();
+    await page.keyboard.press('Control+Enter');
+    await expect(pause).toBeVisible();
+    await page.waitForTimeout(1200);
+    await pause.click();
+    // (the first one seen is the picture of the run as it stood, drawn on with the border as it is set; a run slower than
+    // the C64 shows the frame before under the beam, so the colours go on from the one before it)
+    const on = (await seen()).slice(1);
+    expect(on.length).toBeGreaterThan(8);
+    expect(on.slice(1).filter((c, i) => next.get(on[i]) !== c), `the colours shown: ${on.join(' ')}`).toEqual([]);
+  });
+  await bar.getByRole('button', { name: 'Stop' }).click();
+  await expect(bar).toBeHidden();
+});

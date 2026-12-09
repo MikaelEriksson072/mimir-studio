@@ -9,7 +9,7 @@ import { DiskEdit } from '../src/c64/diskedit';
 import { parseD64 } from '../src/c64/d64';
 import { findC64Roms } from '../src/node';
 import { RunBack, type BackCounts, type BackEnd, type BackStops } from '../src/run-back';
-import type { AccessStop } from '../src/types';
+import type { AccessStop, ScreenStop } from '../src/types';
 import { newWatchState, watchAfter, watchBefore, watchSet, type WatchHit } from '../src/watchpoints';
 import { fastLoader } from './helpers/fast-loader';
 import { sameState } from './helpers/same-state';
@@ -219,6 +219,184 @@ describe.skipIf(!roms)('a run backwards', () => {
     expect(r.cut().why).toBe('cut');
     expect(r.step(d.stops)).toMatchObject({ why: 'cut' });
   }, 120_000);
+});
+
+/** a border that has the next colour each frame (set at raster line 255), and a count of the frames in $fb */
+const FILM = `* = $c000
+start:
+  sei             // c000
+  lda #0          // c001
+  sta $fb         // c003
+frame:
+  lda #$ff        // c005
+wait:
+  cmp $d012       // c007
+  bne wait        // c00a
+  inc $d020       // c00c
+  inc $fb         // c00f
+leave:
+  cmp $d012       // c011
+  beq leave       // c014
+  jmp frame       // c016
+`;
+const COUNTED = 0xc011;
+
+describe.skipIf(!roms)('a run backwards, its film', () => {
+  const c = checkAsm({ 'main.asm': FILM }, 'main.asm', 'kickass');
+  const mk = () => new AsmC64(c, { roms: roms!, disk: null, tape: null });
+  const kept = () => { const m = mk(); m.keepPast(true); return m; };
+  const straight = (n: number) => { const s = mk(); while (s.m.icount < n) s.step(); return s; };
+  /** the run forwards to `until`: each frame the VIC drew whole, by the instructions run as it was done */
+  function filmed(m: AsmC64, until: number): Map<number, Uint8Array> {
+    const frames = new Map<number, Uint8Array>();
+    let drawn = m.framesDrawn;
+    while (m.cycles < until) { m.step(); if (m.framesDrawn !== drawn) { drawn = m.framesDrawn; frames.set(m.m.icount, m.lastFrame!); } }
+    return frames;
+  }
+  const eq = (a: Uint8Array | undefined, b: Uint8Array) => !!a && a.length === b.length && a.every((v, i) => v === b[i]);
+  /** the border's colour in a picture */
+  const border = (p: Uint8Array) => p[5 * 384 + 5];
+
+  it('shows the frames the run drew, the last first: the picture goes backwards while the search goes on', () => {
+    expect(c.problems).toEqual([]);
+    const d = dbg(kept(), {}), m = d.m, first = m.m.icount;
+    const frames = filmed(m, sec(4));
+    expect(frames.size).toBeGreaterThan(190);
+    const r = new RunBack(m, d.counts), shown: number[] = [];
+    let e: BackEnd | null = null;
+    // (a moment of the search at a time, as a window does it, and the frame it would draw after each)
+    while (!(e = r.step(d.stops, () => false))) {
+      const f = r.picture();
+      if (!f) continue;
+      // the frame is one the run forwards drew then, pixel for pixel, and never a later one than the one before it
+      expect(eq(frames.get(f.n), f.pixels)).toBe(true);
+      if (shown.length) expect(f.n).toBeLessThanOrEqual(shown[shown.length - 1]);
+      if (f.n !== shown[shown.length - 1]) shown.push(f.n);
+    }
+    expect(e!.why).toBe('start');
+    expect(m.m.icount).toBe(first);
+    // most of the frames are seen (all but those of the earliest part, which the search ends in), and each is the
+    // colour before the one shown before it: the border counts down
+    expect(shown.length).toBeGreaterThan(frames.size * 0.7);
+    const all = [...frames.keys()];
+    for (let i = 1; i < shown.length; i++) {
+      const a = all.indexOf(shown[i - 1]), b = all.indexOf(shown[i]);
+      // (none is left out, at the seam of two parts either: the frame before, each time)
+      expect(a - b).toBe(1);
+      expect((border(frames.get(shown[i - 1])!) - border(frames.get(shown[i])!) + 16) % 16).toBe((a - b) % 16);
+    }
+  }, 240_000);
+
+  it('pauses where the film shows it: the machine stands at the frame shown, with the counts as they were there', () => {
+    const d = dbg(kept(), { [COUNTED]: null }, [{ start: 0xfb, end: 0xfc, on: 'none' }]), m = d.m;
+    // (the run forwards, its breakpoint counted and not stopped at, and the counts as they were after each instruction)
+    const key = d.stops.watch!.list[0].key;
+    const frames = new Map<number, { hits: number; writes: number; count: number }>();
+    {
+      const { stops: s, counts: k } = d, ws = s.watch!, peek = (a: number) => m.peek(a);
+      watchBefore(ws, k.watch, peek, m.cpu, s.by, s.ctx, false);
+      let drawn = m.framesDrawn;
+      while (m.cycles < sec(4)) {
+        m.step();
+        watchAfter(ws, k.watch, peek, m.at, s.ctx);
+        if (m.cpu.pc === COUNTED) k.hits.set(COUNTED, (k.hits.get(COUNTED) ?? 0) + 1);
+        watchBefore(ws, k.watch, peek, m.cpu, s.by, s.ctx, false);
+        if (m.framesDrawn !== drawn) { drawn = m.framesDrawn; frames.set(m.m.icount, { hits: k.hits.get(COUNTED) ?? 0, writes: k.watch.seen.get(key)?.writes ?? 0, count: m.peek(0xfb) }); }
+      }
+    }
+    expect(frames.size).toBeGreaterThan(190);
+    const end = m.m.icount;
+    // the breakpoint is off for the run backwards (a breakpoint switched off: it is counted by nobody), the watchpoint
+    // is watched only
+    const stops: BackStops = { ...d.stops, breakAt: () => null };
+    const r = new RunBack(m, d.counts);
+    let n = 0, parts = 0;
+    while (parts < 40 && !r.step(stops, () => (++n & 7) !== 0)) parts++;
+    const f = r.picture()!;
+    expect(f).not.toBe(null);
+    expect(f.n).toBeLessThan(end);
+    // paused in parts, as a window does it: step goes on to the frame
+    let p = r.pause(false);
+    while (!p) p = r.step(stops, () => (++n & 7) !== 0);
+    expect(p).toEqual({ why: 'paused', steps: end - f.n });
+    expect(m.m.icount).toBe(f.n);
+    expect(same(straight(f.n), m)).toBe(null);
+    const then = frames.get(f.n)!;
+    expect(m.peek(0xfb)).toBe(then.count);
+    expect(d.counts.watch.seen.get(key)?.writes).toBe(then.writes);
+    // (the breakpoint's count is its own: nothing of it was gone back over with it off)
+    expect(d.counts.hits.get(COUNTED)).toBe(frames.get([...frames.keys()].pop()!)!.hits);
+    // and on backwards from there with the breakpoint on: the last time before the frame, and its count as it was
+    const b = back(d);
+    expect(b).toMatchObject({ why: 'break', at: COUNTED });
+    expect(m.m.icount).toBeLessThan(f.n);
+    expect(m.peek(0xfb)).toBe(then.count);
+  }, 240_000);
+});
+
+/** a digit printed in the screen's top right corner three times a second, one less each time (as screen-watch.test.ts) */
+const LIVES = `* = $c000
+start:
+  lda #$39        // c000
+  sta $fb         // c002
+loop:
+  lda $fb         // c004
+  sta $0427       // c006: the digit, column 39 of row 0
+  jsr delay       // c009
+  dec $fb         // c00c
+  jmp loop        // c00e
+delay:
+  ldy #0
+d1:
+  ldx #0
+d2:
+  dex
+  bne d2
+  dey
+  bne d1
+  rts
+`;
+
+describe.skipIf(!roms)('a run backwards, a square of the screen watched', () => {
+  const c = checkAsm({ 'main.asm': LIVES }, 'main.asm', 'kickass');
+  const mk = () => new AsmC64(c, { roms: roms!, disk: null, tape: null });
+  const straight = (n: number) => { const s = mk(); while (s.m.icount < n) s.step(); return s; };
+
+  for (const on of ['write', 'drawn'] as const) {
+    it(`stops where the run forwards stopped at the square (${on}), the last first, with what was seen of it then`, () => {
+      expect(c.problems).toEqual([]);
+      const square: ScreenStop = { x: 32 + 8 * 39, y: 35, on }, key = 's344-35';
+      const m = mk();
+      m.keepPast(true);
+      m.setScreenStops([square]);
+      const d = dbg(m, {});
+      const stops: BackStops = { ...d.stops, ready: () => m.setScreenStops([square]) };
+      // the run forwards: each stop of the square, and what was seen of it there
+      const at: { n: number; digit: number; seen: unknown }[] = [];
+      for (;;) {
+        m.screens.takeHit();
+        m.runUntil(() => m.screens.hit != null || m.cycles >= sec(2));
+        const h = m.screens.takeHit();
+        if (!h) break;
+        expect(h.how).toBe(on);
+        at.push({ n: m.m.icount, digit: m.peek(0x0427), seen: structuredClone(m.screens.seen.get(key)) });
+      }
+      expect(at.length).toBeGreaterThanOrEqual(5);
+      for (let i = at.length - 1; i >= 0; i--) {
+        const r = new RunBack(m, d.counts);
+        let e: BackEnd | null = null;
+        while (!e) e = r.step(stops);
+        expect(e).toMatchObject({ why: 'screen', hit: { key, how: on } });
+        expect(m.m.icount).toBe(at[i].n);
+        expect(m.peek(0x0427)).toBe(at[i].digit);
+        expect(m.screens.seen.get(key)).toEqual(at[i].seen);
+      }
+      // (the machine at the first stop is the one a run straight there gets, but for what follows the square)
+      expect(sameState(straight(at[0].n), m, ['past', 't0', 'screens', 'probe'])).toBe(null);
+      const r = new RunBack(m, d.counts);
+      expect(r.step(stops)).toMatchObject({ why: 'start' });
+    }, 120_000);
+  }
 });
 
 /** the fast loader's drive code (test/helpers/fast-loader.ts, at $0500): the read of the bus in the loop that waits for

@@ -5775,9 +5775,27 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     del utan något gås förbi och delen före tas. Sedan körs maskinen från delens början till den instruktionen en
     gång till. En brytpunkt i stationens kod hittas på vad stationens CPU körde (`Drive.ran`, `AsmC64.driveRan`:
     C64-instruktionen under vilken stationen kom dit); maskinen läggs före den instruktionen och körs med stoppet
-    satt i stationen, som då håller den före sin instruktion. Det görs i bitar om 24 ms så att fönstret ritar
-    emellan: skärmen och tidslinjen går bakåt medan den letar, platsen i raden säger `RUNNING BACK`, och *Pause*
-    stannar den så långt bak som den har letat.
+    satt i stationen, som då håller den före sin instruktion. En ruta av skärmen som bevakas (13.2g) stoppar den
+    också: maskinen följer rutorna själv och lämnar sitt stopp, som sökningen tar efter varje instruktion, och vad
+    som setts av rutan följer med maskinen tillbaka. Det görs i bitar om en bildruta av fönstret så att fönstret
+    ritar emellan, platsen i raden säger `RUNNING BACK`, och C64-skärmen visas medan den går, som under *Continue*.
+    **Bilden medan den går bakåt** (samma dag, användarens rapport: i Ikari Warriors intro flög planet vidare
+    framåt, försvann, kom tillbaka någon sekund och försvann när riktningen byttes): varje del körs framåt, så
+    maskinens egen bild går framåt genom en del och hoppar sedan till delen före. Den bilden visades, och efter en
+    bandladdning är delarna flera sekunder långa (det förflutna glesas ut till åtta sekunder mellan bilderna). Nu
+    visas sökningens film (`RunBack.picture`): bildrutorna VIC-II ritade färdigt i en del sparas medan delen gås
+    igenom (högst 450 per del, sedan varannan), och medan delen före gås igenom visas de sista först, så långt
+    genom dem som sökningen är genom sin del; medan maskinen körs till ett funnet stopp visas delens egna rutor
+    från dess slut tillbaka till stoppet. Skärmen går alltså baklänges, en del efter sökningen, och tidslinjens
+    markör står vid rutans tid; rasterlinjen, skrivmärkena och sprite-rutorna visas inte i filmen. Den går i
+    CPU-hastigheten som är vald i skärmens huvud, som *Continue*: sökningen släpps fram bara så långt som filmen
+    har C64-tid att visa (`RunBack.showing`), i Turbo och innan det finns någon film så fort den kan. Första delen
+    har ingen film: bilden står stilla tills den är genomsökt (en bråkdel av en sekund, upp till ett par sekunder
+    med åtta sekunder långa delar). *Pause* stannar där bilden står: maskinen körs till rutan som visas (allt efter
+    den är genomsökt, och inget stopp fanns där), med räknarna som de var där. Mätt på bandet (Ikari Warriors,
+    Elite, 27 s av introt med planet): maskinens egen bild hoppade bakåt 52 gånger och gick framåt däremellan;
+    filmens 1 329 rutor är var och en bilden körningen framåt ritade då, ingen senare än den före, och körd framåt
+    igen står maskinen som den stod.
     Räknarna följer med tillbaka: gångerna en brytpunkts villkor höll och en watchpoints läsningar och skrivningar
     som sökningen gick tillbaka över dras av, och efter ett stopp på en skrivning är den skrivningen watchpointens
     senaste. En brytpunkt som bara stannar var n:te gång går efter den räknaren som den var då, så körningen
@@ -5790,10 +5808,16 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     märke körningen framåt sätter när den stannar där); Assemblerns debugger och skriptens `debug` har inte *Run
     back*; körning i enbart minnet har inget förflutet. Prövat: core `test/run-back.test.ts` (samma stopp som
     körningen framåt i omvänd ordning och maskinen som en rak körning dit ger, villkor och var n:te gång,
-    watchpoints före och efter med räknarna som de var vid varje stopp, paus, avbruten sökning, och stationens
+    watchpoints före och efter med räknarna som de var vid varje stopp, paus, avbruten sökning, filmen (varje ruta
+    den som körningen framåt ritade, rutan före varje gång och ingen överhoppad, inte heller i skarven mellan två
+    delar), paus vid rutan som visas med maskinen som en rak körning dit ger och räknarna som de var, en bevakad
+    ruta av skärmen vid skrivningen och när den ritats, och stationens
     brytpunkter i snabbladdarens bitslinga med stationen hållen vid samma pass som framåt) och e2e *Run back in
     the whole C64: …* (en watchpoint med villkor tre stopp fram och två tillbaka, till körningens början,
-    en brytpunkt en instruktion och 514 instruktioner bak, och förbi en som är avslagen).
+    en brytpunkt en instruktion och 514 instruktioner bak, och förbi en som är avslagen) och *Run back in the
+    whole C64 shows the run's pictures the last first: …* (en ram som byter färg varje bildruta: på skärmen är
+    varje färg den före den förra i en fjärdedels hastighet, *Pause* stannar där bilden står, och *Continue*
+    därifrån går framåt igen).
     **I Assemblerns debugger** (2026-12-06, användarens önskan: steg bakåt i Assemblerns debugger): Assemblerns
     Debug i hela C64:an har allt detta. Körningens förflutna sparas från programmets första instruktion, där Debug
     stannar först (`AsmC64.keepPast`, med *Rewind* och *Loads* på), verktygsraden har *Back*, *Back over* och *Back out* efter

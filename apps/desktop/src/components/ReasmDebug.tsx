@@ -20,7 +20,7 @@ import { RasterPane } from './AsmRaster';
 import { ProfilePane } from './AsmProfile';
 import { keepInView, useTracedSince } from '../lib/livecode';
 import { asListed, copiedFrom, listedAt, liveLines, liveSpan, LIVE_CODE, type LiveLine, type LiveListed, loadStopChoices, loadStopText, sameLoadStop, type LoadStop, type MediaTimeline, type VicLineUse, type VicSpriteShow, type VicWriteMark } from '@mimir/core';
-import { RunBack, type BackEnd, type BackStops } from '@mimir/core';
+import { RunBack, VIC_SCREEN, type BackEnd, type BackFrame, type BackStops } from '@mimir/core';
 import { screenHitText, screenKey, type ScreenHit, type ScreenStop } from '@mimir/core';
 import { keepWatchSeen, newWatchState, watchAfter, watchBefore, watchCond, watchNext, watchOnSentence, watchSet, type WatchHit, type WatchSet, type WatchState, AsmC64, asmC64Text, asmEndText, asmLoopAt, asmLoopLeft, asmMachineMemory, c64Held, c64Key, C64Pace, C64_TURBO, PAL_CLOCK, cartModeName, crtMode, endedWell, h2, h4, reasmC64, reasmCallSite, reasmDebugProgram, reasmMachine, SPACE,
   type AccessStop, type Addr, type AnalysisResult, type AsmC64DiskLoad, type AsmC64TapeLoad, type C64Key, type ReasmDebugProgram, type ReasmDebugProject, type RasterBeam, type Roms, type ScriptMachine, type VicScreen } from '@mimir/core';
@@ -63,7 +63,7 @@ const readKind = (): ReasmMachineKind => (store.get<string | null>(KIND_KEY, nul
 /** What changes as the program runs on: the whole C64's picture (`n` tells one from the next; `beam`: where the raster
  *  beam was as it was drawn) and a count of the parts run. Kept apart from the window's own state, so that a run draws
  *  only the panel and the screen beside the listing each frame, not the window. */
-const useRun = create<{ pic: { p: VicScreen; n: number; beam: RasterBeam; lines: (VicLineUse | null)[]; writes: VicWriteMark[]; sprites: VicSpriteShow[]; media: MediaTimeline | null } | null; tick: number; slow: number; side: SideTab; code: CodeShown; rate: number | null; mark: number }>(() => ({ pic: null, tick: 0, slow: 0, side: 'regs', code: 'live', rate: null, mark: 0 }));
+const useRun = create<{ pic: { p: VicScreen; n: number; beam: RasterBeam | null; lines: (VicLineUse | null)[]; writes: VicWriteMark[]; sprites: VicSpriteShow[]; media: MediaTimeline | null } | null; tick: number; slow: number; side: SideTab; code: CodeShown; rate: number | null; mark: number }>(() => ({ pic: null, tick: 0, slow: 0, side: 'regs', code: 'live', rate: null, mark: 0 }));
 /** which of the two a row too narrow for both shows beside the listing: the panel (the registers, the stack, the next
  *  instructions) or the C64's screen. A run in the C64's own time shows the screen, a stop the panel; a click on a tab
  *  picks the other until the next of them. */
@@ -467,6 +467,9 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   /** the C64's picture shown: stopped (`now`) this frame as far as the beam has got; running, the last frame drawn
    *  whole, or slower than the C64 (`slow`) the picture as the beam draws it, the frame before after the beam */
   const showPic = (m: AsmC64, now: boolean, slow = false) => useRun.setState(s => ({ pic: { p: slow ? m.pictureSoFar() : m.picture(now), n: (s.pic?.n ?? 0) + 1, beam: m.beam(), lines: m.vicLines(now || slow), writes: m.vicWrites(now || slow), sprites: slow ? m.vicSpritesSoFar() : m.vicSprites(now), media: m.timeline() } }));
+  /** a frame of a run backwards' film (RunBack.picture): the picture the run had drawn then, and the timeline at its
+   *  time; what the beam did in it is not kept (no raster line, no marks of writes, no boxes of sprites) */
+  const showFilm = (m: AsmC64, f: BackFrame) => useRun.setState(s => { const t = m.timeline(); return { pic: { p: { width: VIC_SCREEN.width, height: VIC_SCREEN.height, pixels: f.pixels }, n: (s.pic?.n ?? 0) + 1, beam: null, lines: [], writes: [], sprites: [], media: t ? { ...t, at: f.at } : null } }; });
   /** the speed a run in the C64's time goes at, measured (null: none goes on) */
   const showRate = (rate: number | null) => { if (useRun.getState().rate !== rate) useRun.setState({ rate }); };
   const [live, setLive] = useState<ReasmLive | null>(null);
@@ -904,8 +907,8 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   // Continue asks them, so it stops at the last moment before where it stands at which a run forwards would have: a
   // breakpoint that is on with its condition holding, a watchpoint, a breakpoint in the drive's code, a stop on loads.
   // It goes on in parts of a moment each, the window drawing between them (the C64's screen and the timeline go back
-  // as it looks), and Pause stops it as far back as it has looked. The counts of the breakpoints and the watchpoints
-  // go back with it. Not asked: the stop where the run jumps into code the program wrote (it goes by a mark the run
+  // with the search's film), and Pause stops it where the picture stands. A square of the screen that is watched
+  // stops it too (spec 13.2g). The counts of the breakpoints and the watchpoints go back with it. Not asked: the stop where the run jumps into code the program wrote (it goes by a mark the run
   // forwards makes as it stops there).
   const [backward, setBackward] = useState(false);
   const backRun = useRef<RunBack | null>(null), backCut = useRef(false);
@@ -932,38 +935,58 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     };
     pauseReq.current = false; busyRef.current = true; setBusy(true); setBackward(true);
     backRun.current = search; backCut.current = false;
+    // (the screen is what there is to see of it, as while Continue runs; the panel again where it stops)
+    showSide('screen');
     going.current = true;
     const ended = (e: BackEnd) => {
       going.current = false; backRun.current = null;
       busyRef.current = false; setBusy(false); setBackward(false);
       m.media?.setStops(loadStopsRef.current); m.media?.takeHit(); screensTo(m); m.screens.takeHit();
       mediaIs(m);
+      showSide('regs');
       const now = secondsText(m.cycles), by = `${e.steps.toLocaleString('en-US')} instruction${e.steps === 1 ? '' : 's'}`;
       if (e.why === 'watch') d.watchHit = e.hit;
+      if (e.why === 'screen') d.screenHit = e.hit;
       if (e.why === 'break') h.current.toast(`Ran back ${by} to ${now}: the breakpoint at ${h.current.addrText(e.at)}`, 'info');
       else if (e.why === 'watch') h.current.toast(`Ran back ${by} to ${now}: the watchpoint on $${h4(e.hit.addr)}, ${e.hit.after ? 'after' : 'before'} the instruction that ${e.hit.how === 'read' ? 'reads' : e.hit.after ? 'wrote' : 'writes'} it`, 'info');
+      else if (e.why === 'screen') h.current.toast(`Ran back ${by} to ${now}: ${screenHitText(e.hit, a => h.current.nameOf(a))}`, 'info');
       else if (e.why === 'load') h.current.toast(`Ran back ${by} to ${now}: ${e.text}`, 'info');
       else if (e.why === 'drive' && !e.held) h.current.toast(`Ran back ${by} to ${now}: drive 8 came to its breakpoint at $${h4(e.pc)} in the C64's next instruction`, 'info');
       else if (e.why === 'start') h.current.toast(e.steps ? `Ran back to ${now}, the earliest time the run's past is kept from: no breakpoint or watchpoint stopped it on the way` : 'No further back: this is the earliest the run\'s past is kept from', 'info');
-      else if (e.why === 'paused') h.current.toast(`Paused at ${now}: the run backwards has looked this far back, and no breakpoint or watchpoint stopped it`, 'info');
+      else if (e.why === 'paused') h.current.toast(`Paused at ${now}, ${by} back: no breakpoint or watchpoint stopped the run backwards on the way`, 'info');
       stopped(d);
     };
-    const part = () => {
+    // What the screen shows meanwhile is the search's film (RunBack.picture): the frames the run drew, the last first,
+    // so the picture goes backwards (the machine's own picture goes forwards through each part looked at). It goes at
+    // the CPU speed picked in the screen's head, as Continue does: the search is let on only as far as the film has
+    // the C64's time to show (Turbo, and while there is no film yet: as fast as it can).
+    let last = performance.now(), owed = 0, pausing = false;
+    const part = (t: number) => {
       if (dbgRef.current !== d) { going.current = false; backRun.current = null; setBackward(false); return; }
-      let e: BackEnd | null;
+      let e: BackEnd | null = null;
       try {
-        const until = performance.now() + 24;
-        e = backCut.current ? search.cut() : pauseReq.current ? search.pause() : search.step(stops(), () => performance.now() < until);
+        const speed = useScripts.getState().c64.speed, dt = Math.max(0, Math.min(60, t - last)), until = performance.now() + 12;
+        last = t;
+        const at0 = search.showing, paced = speed !== C64_TURBO && at0 != null && !pausing;
+        owed = paced ? Math.min(owed + dt * speed * PAL_CLOCK / 1000, PAL_CLOCK / 10) : 0;
+        if (backCut.current) e = search.cut();
+        // (a Pause: the machine is run to the frame shown, in parts as the search)
+        else if (pauseReq.current && !pausing) { pausing = true; e = search.pause(false); }
+        else if (!paced || owed > 0) e = search.step(stops(), () => performance.now() < until && (!paced || at0 - (search.showing ?? at0) < owed));
+        if (paced && !e) owed -= Math.max(0, at0 - (search.showing ?? at0));
       } catch (err) {
         going.current = false; backRun.current = null; busyRef.current = false; setBusy(false); setBackward(false);
+        showSide('regs');
         h.current.toast(errorText(err), 'err'); stopped(d);
         return;
       }
       if (e) { ended(e); return; }
-      showPic(m, false); ticked(); publishLive(d, true);
-      setTimeout(part, 0);
+      const f = search.picture();
+      if (f) showFilm(m, f);
+      ticked();
+      requestAnimationFrame(part);
     };
-    setTimeout(part, 0);
+    requestAnimationFrame(part);
   };
   useEffect(() => {
     const d = dbgRef.current, m = d?.m;
@@ -1077,7 +1100,7 @@ function WhereChip({ g, d }: { g: ReasmDebugger; d: Debugging }) {
   const named = (a: Addr) => { const n = nameOf(a); return n.startsWith('$') ? null : n; };
   let kind: RunPlace['kind'] | 'run' = 'run', tag = 'RUNNING', at: string | null = null, tail: string | null = null;
   let title = 'The program is running: Pause stops it where it is, and a breakpoint or a stop on access stops it too';
-  if (g.backward) { tag = 'RUNNING BACK'; title = 'The run goes backwards: it looks through its past for the last breakpoint or watchpoint before where it stood, and stops there. Pause stops it as far back as it has looked'; }
+  if (g.backward) { tag = 'RUNNING BACK'; title = 'The run goes backwards: it looks through its past for the last breakpoint or watchpoint before where it stood, and stops there. The screen shows the pictures of the run, the last first, at the CPU speed picked. Pause stops it where the picture stands'; }
   if (!g.busy && place) {
     kind = place.kind;
     if (place.kind === 'listing') {

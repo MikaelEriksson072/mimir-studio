@@ -25,9 +25,17 @@
  * does.
  *
  * It is done in parts of a moment each (step), so that a window goes on drawing and a Pause is taken.
+ *
+ * What a window draws meanwhile is the film of it (picture): each part is run forwards, so the machine's own picture
+ * goes forwards through a part and then jumps back to the part before, and an animation seen that way flies on, is
+ * gone and comes back. The frames the VIC drew whole in a part are kept as the part is looked at, and while the part
+ * before it is looked at they are shown last first, as far through them as the search is through its part: the
+ * picture goes backwards, a part behind the search. A Pause lands at the frame shown, which is where the search was
+ * seen to be (everything after it has been looked at).
  * ===================================================================== */
 import type { AsmC64 } from './asm-c64';
 import type { CondContext, ReadyCond } from './break-cond';
+import type { ScreenHit } from './screen-watch';
 import type { Addr } from './types';
 import { newWatchState, watchAfter, watchBefore, watchEachTime, type WatchHit, type WatchSet, type WatchState } from './watchpoints';
 
@@ -49,24 +57,33 @@ export interface BackStops {
   ready?: () => void;
 }
 
+/** a frame the VIC drew whole in a part that was looked at: the instructions run and the C64's cycles since the run
+ *  started (AsmC64.cycles) as it was done, and its picture (VIC_SCREEN) */
+export interface BackFrame { n: number; at: number; pixels: Uint8Array }
+/** the frames kept of a part at most: a part longer than that has every other one, every fourth … (the longest part
+ *  the past keeps is eight seconds, 400 frames: 42 MB of pictures, for as long as the film of it is shown) */
+const FRAMES_MOST = 450;
+
 /** what a debugger counts through a run: the times each breakpoint's condition held, and what was seen of each
  *  watchpoint. A run backwards takes from them what it went back over. */
 export interface BackCounts { hits: Map<Addr, number>; watch: WatchState }
 
 /** How a run backwards ended, and the instructions it went back (`steps`): at a breakpoint (its address as counted),
- *  at a watchpoint (as a run forwards says it), at a stop on loads (what it was), with the drive at a breakpoint in
+ *  at a watchpoint (as a run forwards says it), at a square of the screen that is watched (its stop, as the machine
+ *  left it), at a stop on loads (what it was), with the drive at a breakpoint in
  *  its code (`held`: it stands before the instruction there, and AsmC64.driveHit says so); at the earliest state kept, nothing
  *  having stopped it (`start`); paused, as far back as it had looked; or cut short where the machine stood, something
  *  else having been done to it. */
 export type BackEnd =
   | { why: 'break'; steps: number; at: Addr }
   | { why: 'watch'; steps: number; hit: WatchHit }
+  | { why: 'screen'; steps: number; hit: ScreenHit }
   | { why: 'load'; steps: number; text: string }
   | { why: 'drive'; steps: number; pc: number; held: boolean }
   | { why: 'start' | 'paused' | 'cut'; steps: number };
 
 /** a stop that held in the part looked at: after `n` instructions, every `every`-th time of `key`'s (null: each time) */
-interface Found { n: number; every: number; key: string | null; end: { why: 'break'; at: Addr } | { why: 'watch'; hit: WatchHit } | { why: 'load'; text: string } | { why: 'drive'; pc: number } }
+interface Found { n: number; every: number; key: string | null; end: { why: 'break'; at: Addr } | { why: 'watch'; hit: WatchHit } | { why: 'screen'; hit: ScreenHit } | { why: 'load'; text: string } | { why: 'drive'; pc: number } | { why: 'paused' } }
 
 /** the instructions run where the machine is put for a stop found: at it; for one in the drive's code, before the
  *  instruction of the C64's in which the drive came to it */
@@ -102,6 +119,19 @@ export class RunBack {
   /** what was counted in what is gone back over */
   private readonly gone = newCounts();
   private n = 0;
+  /** the film: the frames of the part looked at so far (every `stride`-th of them), the frames shown (those of the
+   *  part looked at before, or of this one while the machine is run to a stop found in it), the one shown and its
+   *  place among them, and how far through them the search is: the machine going from `from` to `to` instructions
+   *  run shows the frames from `hi` back to `lo` */
+  private shots: BackFrame[] = [];
+  private stride = 1;
+  private drawn = -1;
+  private nth_ = 0;
+  private film: BackFrame[] = [];
+  private filmEnd = 0;
+  private fi = 0;
+  private shown: BackFrame | null = null;
+  private aim: { from: number; to: number; lo: number; hi: number } | null = null;
   private readonly peek = (a: Addr): number => this.m.peek(a);
   /** how it ended (null: it goes on) */
   end: BackEnd | null = null;
@@ -128,6 +158,8 @@ export class RunBack {
         const from = m.backStart(this.upTo);
         if (from == null) return this.finish('start');
         this.from = from; this.part = newCounts(); this.found = []; this.stops = stops;
+        this.shots = []; this.stride = 1; this.nth_ = 0; this.drawn = m.framesDrawn;
+        this.aim = this.film.length ? { from, to: this.upTo, lo: this.upTo, hi: this.filmEnd } : null;
         if (this.each.of !== stops.watch) this.each = stops.watch ? { of: stops.watch, ...watchEachTime(stops.watch) } : { of: null, set: null, every: new Map() };
         stops.ready?.();
         this.arm(this.part);
@@ -140,26 +172,82 @@ export class RunBack {
         if (at(land) >= m.m.icount) { this.before = this.part; return this.landed(land); }
         m.backStart(at(land) + 1);
         this.land = land; this.before = newCounts();
+        // (the part's own frames are shown from its end back to the stop, as the machine is run to it)
+        this.film = this.shots; this.shots = []; this.fi = this.film.length - 1;
+        this.aim = { from: m.m.icount, to: at(land), lo: at(land), hi: this.upTo };
         this.stops!.ready?.();
         this.arm(this.before);
         continue;
       }
       add(this.gone, this.part, 1);
+      // (the part's frames are the film now: its last one is the frame before the earliest of the film before it)
+      this.film = this.shots; this.shots = []; this.filmEnd = this.upTo; this.fi = this.film.length - 1; this.aim = null;
+      if (this.film.length) this.shown = this.film[this.fi];
       this.upTo = this.from; this.from = null;
       if (!more()) return null;
     }
     return this.end;
   }
 
-  /** The search is stopped: the machine stands as far back as it has looked, with no stop found on the way (or at the
-   *  stop it was being run to). */
-  pause(): BackEnd {
+  /** The frame of the film to show now (null: none yet, the picture stays as it was when the search started): the
+   *  picture going backwards, each frame the one the VIC was drawing at its time. */
+  picture(): BackFrame | null {
+    const f = this.film, n = this.where();
+    if (n != null) {
+      // (the frame that was being drawn then: the first done at or after it. The last frame a part drew is done with
+      // the part's last instruction, so each frame of a film is shown as long as the others)
+      let i = Math.min(this.fi, f.length - 1);
+      while (i > 0 && f[i - 1].n >= n) i--;
+      this.fi = i; this.shown = f[i];
+    }
+    return this.shown;
+  }
+
+  /** how far back the film is: the instructions that had run at the time it shows (null: no film goes now) */
+  private where(): number | null {
+    const a = this.aim;
+    if (!a || !this.film.length) return null;
+    const cur = this.m.m.icount, part = a.to > a.from ? Math.min(1, Math.max(0, (cur - a.from) / (a.to - a.from))) : 1;
+    return a.hi - part * (a.hi - a.lo);
+  }
+
+  /** The C64's time the film stands at (its cycles since the run started, as BackFrame.at; null: no film goes now):
+   *  it goes back as the search goes on, so a window that lets the search on only as far as this has gone back by the
+   *  C64's time it has to show shows the film at a speed of its choice. */
+  get showing(): number | null {
+    const f = this.film, n = this.where();
+    if (n == null || f.length < 2) return null;
+    const p = f[0], q = f[f.length - 1];
+    return q.n > p.n ? p.at + (n - p.n) * (q.at - p.at) / (q.n - p.n) : null;
+  }
+
+  /** The search is stopped: the machine stands where the film shows it (the frame shown: all after it has been looked
+   *  at, and no stop was found there), or with no frame shown yet as far back as it has looked; a stop it was being
+   *  run to is where it stands. `now` false: the machine is not run there in this call when that takes a part's time
+   *  (null then: step goes on with it, and ends it). */
+  pause(): BackEnd;
+  pause(now: boolean): BackEnd | null;
+  pause(now = true): BackEnd | null {
     if (this.end) return this.end;
     const m = this.m;
-    if (this.land) { const t = this.before; m.backOn(at(this.land), () => { this.look(t, null); return true; }); return this.landed(this.land); }
-    // (a part half looked at: its end is as far back as all was looked at)
-    if (this.from != null) { m.backOn(this.upTo, () => true); this.from = null; }
-    return this.finish('paused');
+    if (!this.land) {
+      const s = this.picture();
+      if (!s || !this.stops || s.n < this.upTo) {
+        // (a part half looked at: its end is as far back as all was looked at)
+        if (this.from != null) { m.backOn(this.upTo, () => true); this.from = null; }
+        return this.finish('paused');
+      }
+      // (from the state kept where all was looked at, on to the frame: what is counted on the way is not gone back over)
+      const from = m.backStart(this.upTo + 1) ?? m.m.icount;
+      this.land = { n: Math.max(s.n, from), every: 1, key: null, end: { why: 'paused' } };
+      this.from = null; this.before = newCounts(); this.aim = null;
+      this.stops.ready?.();
+      this.arm(this.before);
+    }
+    if (!now) return null;
+    const t = this.before;
+    m.backOn(at(this.land), () => { this.look(t, null); return true; });
+    return this.landed(this.land);
   }
 
   /** Something else was done to the machine while the search went on (a key, a disk: what was recorded after where it
@@ -179,10 +267,22 @@ export class RunBack {
     if (s.drive?.length) { this.ran = s.drive.map(() => -1); this.m.driveRan(s.drive, this.ran); }
   }
 
+  /** a frame the VIC drew whole since the last look is kept for the film */
+  private shoot(): void {
+    const m = this.m, k = m.framesDrawn;
+    if (k === this.drawn) return;
+    this.drawn = k;
+    const pixels = m.lastFrame;
+    if (!pixels || this.nth_++ % this.stride) return;
+    this.shots.push({ n: m.m.icount, at: m.cycles, pixels });
+    if (this.shots.length > FRAMES_MOST) { this.shots = this.shots.filter((_, i) => i % 2 === 0); this.stride *= 2; this.nth_ = 0; }
+  }
+
   /** After an instruction ran again: the stops asked as a run forwards asks them, each that holds counted in `t` and
    *  put in `found` (null: only counted). */
   private look(t: BackCounts, found: Found[] | null): void {
     const m = this.m, s = this.stops!, ws = this.each.set, n = m.m.icount;
+    if (found) this.shoot();
     if (ws) {
       const post = watchAfter(ws, t.watch, this.peek, m.at, s.ctx);
       if (post && found) found.push({ n, every: this.each.every.get(post.key) ?? 1, key: `w${post.key}`, end: { why: 'watch', hit: post } });
@@ -204,6 +304,9 @@ export class RunBack {
       const i = m.driveRan(s.drive, this.ran);
       if (i >= 0 && found) found.push({ n, every: 1, key: null, end: { why: 'drive', pc: s.drive[i] & 0xffff } });
     }
+    // (a square of the screen that is watched: the machine follows them, and leaves a stop of one there)
+    const sh = m.screens.takeHit();
+    if (sh && found) found.push({ n, every: 1, key: null, end: { why: 'screen', hit: sh } });
     const ml = m.media;
     if (ml && ml.hit != null) { const text = ml.takeHit()!; if (found) found.push({ n, every: 1, key: null, end: { why: 'load', text } }); }
   }
@@ -235,9 +338,12 @@ export class RunBack {
 
   /** the machine stands at the stop `f`: what came after it in its part is gone back over too */
   private landed(f: Found): BackEnd {
-    add(this.gone, this.part, 1); add(this.gone, this.before, -1);
-    this.settle(this.before);
     const e = f.end;
+    // (a pause: its part was gone back over whole before, and what came before the frame it lands at is not)
+    if (e.why !== 'paused') add(this.gone, this.part, 1);
+    add(this.gone, this.before, -1);
+    this.settle(this.before);
+    this.aim = null;
     // (a write that stopped it after its instruction is the watchpoint's last write, as a run forwards has it)
     if (e.why === 'watch' && e.hit.after) {
       const st = this.counts.watch.seen, h = e.hit;

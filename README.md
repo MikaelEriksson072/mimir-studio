@@ -41,7 +41,8 @@ or [64tass](https://sourceforge.net/projects/tass64/) project that assembles bac
   **library** for the SID tunes, sprites, charsets and pictures you collect.
 - **A debugger in a whole C64** (`Ctrl+F5`), with its 1541 and datasette: a timeline shows what was loaded when, and a
   click in it sets the whole machine back to that time, the drive in the middle of a load too. Run back is Continue
-  backwards: to the last breakpoint or watchpoint before where the run stands. Back goes an
+  backwards: to the last breakpoint or watchpoint before where the run stands, the C64's screen showing the run's
+  pictures the last first at the CPU speed picked, and Pause stopping it where the picture stands. Back goes an
   instruction back at a time, Back over and Back out go back over a routine and out to its call; scripts step back
   too (`back()`, `backOver()`, `backOut()`), in the app's debugger and in a whole C64 of their own. The Assembler's
   own debugger goes back the same way. **C64 + drive** puts the 1541's code beside the listing, its CPU where a real
