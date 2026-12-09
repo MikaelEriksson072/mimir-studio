@@ -108,8 +108,9 @@ import { deepSidName, LIB_COLORS, LIB_KIND, libraryKindOf, sameInLibrary } from 
 import type { BankChoice } from './components/ViewModes';
 import { bookmarkList, bookmarkSpan } from './components/Bookmarks';
 import { BreakpointsPanel, breakWhat, type BreakAddKind } from './components/Breakpoints';
+import { SCREEN_STOPS_MAX, screenKey, screenOnSentence, screenSquareText, screenWatched, tidyScreenStops, toggleScreenStop, type ScreenOn } from '@mimir/core';
 import { compileCond as readCond, tidyWatch, watchedStops, watchOnSentence, type WatchOn } from '@mimir/core';
-import { WATCH_SHOWN } from './components/ReasmDebug';
+import { WATCH_SHOWN, markDebugScreen, showDebugSquares } from './components/ReasmDebug';
 import { asmBookmarkSpan, newBookmarkId } from './components/AsmBookmarks';
 import type { PackProgress, PackResult } from './components/Pack';
 import { ContextMenu } from './components/ContextMenu';
@@ -2335,9 +2336,9 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     toast(on ? `$${h4(a)} is no longer watched` : `$${h4(a)} is watched: ${debuggerName} shows it in its watch list when Shift+F5 starts it`, 'ok');
   };
   const clearDebugMarks = () => {
-    const b = (project.breakpoints?.length ?? 0) + (project.driveBreaks?.length ?? 0), w = project.watches?.length ?? 0, s = project.accessStops?.length ?? 0; if (!b && !w && !s) return;
-    update('Remove all breakpoints and watches', d => { d.breakpoints = undefined; d.watches = undefined; d.accessStops = undefined; d.breakConds = undefined; d.driveBreaks = undefined; d.breakInfo = undefined; });
-    toast(`${b} breakpoint${b === 1 ? '' : 's'} and ${w} watch${w === 1 ? '' : 'es'}${s ? ` and ${s} stop${s === 1 ? '' : 's'} on access` : ''} removed (Ctrl+Z brings them back)`, 'ok');
+    const b = (project.breakpoints?.length ?? 0) + (project.driveBreaks?.length ?? 0), w = project.watches?.length ?? 0, s = project.accessStops?.length ?? 0, q = project.screenStops?.length ?? 0; if (!b && !w && !s && !q) return;
+    update('Remove all breakpoints and watches', d => { d.breakpoints = undefined; d.watches = undefined; d.accessStops = undefined; d.breakConds = undefined; d.driveBreaks = undefined; d.screenStops = undefined; d.breakInfo = undefined; });
+    toast(`${b} breakpoint${b === 1 ? '' : 's'} and ${w} watch${w === 1 ? '' : 'es'}${s ? ` and ${s} stop${s === 1 ? '' : 's'} on access` : ''}${q ? ` and ${q} watched square${q === 1 ? '' : 's'} of the screen` : ''} removed (Ctrl+Z brings them back)`, 'ok');
   };
   /** the breakpoint whose condition the dialog is open for (spec 13.2c) */
   const [condAsk, setCondAsk] = useState<Addr | null>(null);
@@ -2374,7 +2375,24 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   /* ---- the list of breakpoints (spec 13.2e): every stop of the debugger's in a tab of the bottom panel, each with a
      name of the user's and a switch. One switched off stays in the list and in the listing, and no debugger stops at
      it (Project.breakInfo, by the stop's key) ---- */
-  const breakList = useMemo(() => breakRows(project), [project.breakpoints, project.accessStops, project.watches, project.driveBreaks, project.breakConds, project.breakInfo]); // eslint-disable-line react-hooks/exhaustive-deps
+  const breakList = useMemo(() => breakRows(project), [project.breakpoints, project.accessStops, project.watches, project.driveBreaks, project.screenStops, project.breakConds, project.breakInfo]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** the squares of the C64's screen that are watched, as a run follows them (spec 13.2g): one that is off never stops */
+  const screenList = useMemo(() => screenWatched(project), [project.screenStops, project.breakInfo]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** a square marked on the C64 screen: watched from now on (the run stops at a write to what it is drawn from), or no
+   *  longer when it was */
+  const markScreenSquare = (at: { x: number; y: number }) => {
+    const had = project.screenStops?.find(s => screenKey(s) === screenKey(at)), what = `the square at ${screenSquareText(at)}`;
+    if (!had && (project.screenStops?.length ?? 0) >= SCREEN_STOPS_MAX) { toast(`A project has at most ${SCREEN_STOPS_MAX} watched squares: remove one in the list of breakpoints (Ctrl+Alt+B)`, 'warn'); return; }
+    update(had ? `Stop watching ${what}` : `Watch ${what}`, d => { const next = had ? tidyScreenStops((d.screenStops ?? []).filter(s => screenKey(s) !== screenKey(at))) : toggleScreenStop(d.screenStops ?? [], at, 'write'); d.screenStops = next.length ? next : undefined; if (d.breakInfo) d.breakInfo = tidyBreakInfo(d); });
+    toast(had ? `${capFirst(what)} is no longer watched` : `${capFirst(what)} is watched: Mimir's Debug stops after the instruction that writes a byte its picture is drawn from. The list of breakpoints (Ctrl+Alt+B) names it, switches it off, or has it stop when the picture is drawn`, 'ok');
+  };
+  /** a watched square: what of it stops the run (its name and its switch stay) */
+  const setScreenOn = (r: BreakRow, on: ScreenOn) => {
+    if (r.kind !== 'screen' || r.shot === on) return;
+    const at = { x: r.x ?? 0, y: r.y ?? 0 }, what = `the square at ${screenSquareText(at)}`;
+    update(on === 'none' ? `Watch ${what} without a stop` : `Stop on ${what} ${on === 'drawn' ? 'when drawn' : 'at the write'}`, d => { const next = tidyScreenStops((d.screenStops ?? []).map(s => (screenKey(s) === r.key ? { ...s, on } : s))); d.screenStops = next.length ? next : undefined; if (d.breakInfo) d.breakInfo = tidyBreakInfo(d); });
+    toast(on === 'none' ? `${capFirst(what)} is watched only: nothing of it stops the run` : `Mimir's Debug stops on ${what} ${screenOnSentence(on)}`, 'ok');
+  };
   /** the watchpoints as a run follows them (spec 13.2f): one that is off is watched still, and never stops */
   const watchList = useMemo(() => watchedStops(project), [project.accessStops, project.watches, project.breakInfo]); // eslint-disable-line react-hooks/exhaustive-deps
   /** the stops that are on: what a run stops at */
@@ -2383,7 +2401,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   const driveLiveSet = useMemo(() => new Set(liveStops.driveBreaks), [liveStops]);
   /** the instruction (or the bytes) the listing has at each stop's address, as the listing writes it */
   const breakCode = useMemo(() => {
-    const want = new Set(breakList.filter(r => r.kind !== 'drive').map(r => r.addr)), out = new Map<Addr, string>();
+    const want = new Set(breakList.filter(r => r.kind !== 'drive' && r.kind !== 'screen').map(r => r.addr)), out = new Map<Addr, string>();
     if (want.size) for (const l of R.lines) {
       if ((l.k !== 'ins' && l.k !== 'dat') || !(l.n > 0)) continue;
       if (l.n <= 64) { for (let a = l.a; a < l.a + l.n; a++) if (want.has(a) && !out.has(a)) out.set(a, findText(l, asm).split('\n')[0]); }
@@ -2405,14 +2423,14 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   /** stops switched on, or off: one that is off stays where it is, and no debugger stops at it */
   const switchBreaks = (rows: BreakRow[], on: boolean) => {
     // (a watchpoint that never stops has nothing to switch)
-    const ch = rows.filter(r => r.off === on && !(r.kind === 'access' && r.on === 'none')); if (!ch.length) return;
+    const ch = rows.filter(r => r.off === on && !(r.kind === 'access' && r.on === 'none') && !(r.kind === 'screen' && r.shot === 'none')); if (!ch.length) return;
     const what = stopsText(ch), one = ch.length === 1;
     update(`Switch ${on ? 'on' : 'off'} ${what}`, d => { let info = d.breakInfo; for (const r of ch) info = withBreakInfo(info, r.key, { off: !on }); d.breakInfo = info; });
     toast(on ? `${capFirst(what)} ${one ? 'is' : 'are'} on again` : `${capFirst(what)} ${one ? 'is' : 'are'} switched off: Mimir's Debug runs past ${one ? 'it' : 'them'}, and ${one ? 'it stays' : 'they stay'} in the list`, 'ok');
   };
   const removeBreaks = (rows: BreakRow[]) => {
     if (!rows.length) return;
-    const code = new Set(rows.filter(r => r.kind === 'code').map(r => r.addr)), drive = new Set(rows.filter(r => r.kind === 'drive').map(r => r.addr)), access = new Set(rows.filter(r => r.kind === 'access').map(r => r.key));
+    const code = new Set(rows.filter(r => r.kind === 'code').map(r => r.addr)), drive = new Set(rows.filter(r => r.kind === 'drive').map(r => r.addr)), access = new Set(rows.filter(r => r.kind === 'access').map(r => r.key)), squares = new Set(rows.filter(r => r.kind === 'screen').map(r => r.key));
     const what = stopsText(rows);
     update(`Remove ${what}`, d => {
       if (code.size) {
@@ -2422,6 +2440,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       // (a watched byte is on the debugger's own watch list too, or there only)
       if (access.size) { const st = (d.accessStops ?? []).filter(s => !access.has(accessKey(s))); d.accessStops = st.length ? st : undefined; const w = (d.watches ?? []).filter(a => !access.has(accessKey({ start: a, end: a + 1 }))); d.watches = w.length ? w : undefined; }
       if (drive.size) { const db = (d.driveBreaks ?? []).filter(a => !drive.has(a)); d.driveBreaks = db.length ? db : undefined; }
+      if (squares.size) { const sq = (d.screenStops ?? []).filter(s => !squares.has(screenKey(s))); d.screenStops = sq.length ? sq : undefined; }
       d.breakInfo = tidyBreakInfo(d);
     });
     toast(`${capFirst(what)} removed (Ctrl+Z brings ${rows.length === 1 ? 'it' : 'them'} back)`, 'ok');
@@ -2451,6 +2470,12 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   /** a stop's place shown: in the listing where it has the address, else in Memory; a drive's in the column of the
    *  drive's code, which is there while the whole C64 is debugged */
   const goBreak = (r: BreakRow) => {
+    if (r.kind === 'screen') {
+      const what = `The square at ${screenSquareText({ x: r.x ?? 0, y: r.y ?? 0 })}`;
+      if (reasmDbg.on && reasmDbg.whole) { showDebugSquares(); toast(`${what} has a box round it on the C64 screen beside the listing`, 'info'); }
+      else toast(`${what} is a part of the C64's picture: it is shown, and watched, while the whole C64 is debugged (Ctrl+F5)`, 'info');
+      return;
+    }
     if (r.kind === 'drive') {
       if (reasmDbg.on && reasmDbg.whole) { if (!reasmDbg.follow) reasmDbg.setFollow(true); if (tab !== 'listing') setUi({ tab: 'listing' }); toast(`The drive's code is beside the listing: its breakpoint at $${h4(r.addr)} is marked there when the drive's CPU is near it`, 'info'); }
       else toast(`$${h4(r.addr)} is in the 1541's own memory: its code is shown beside the listing while the whole C64 is debugged (Debug's arrow: Follow the C64's and the drive's code side by side)`, 'info');
@@ -2521,7 +2546,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   /** an address of the listing as the debugger's rows show it: a cartridge's bank with it where there are several */
   const dbgAddr = (a: Addr) => (A.spaces && a >= 0 && a < A.owner.length && A.owner[a] >= 0 ? bankText(a) : `$${h4(a)}`);
   const reasmDbg = useReasmDebug({
-    A, project, labels: dbgLabels, addrText: dbgAddr, namesIn: dbgNamesIn, nameOf: a => linkName(R, A, a).name, breakpoints: breakpointSet, breakOff: breakOffSet, breakInfo: project.breakInfo ?? NO_BREAK_INFO, onBreakList: showBreakList, onBreakpoint: toggleLiveBreakpoint, driveBreaks: driveBreakSet, driveLive: driveLiveSet, onDriveBreak: toggleDriveBreakpoint, breakConds: project.breakConds ?? NO_CONDS, names: scriptsNames, onBreakCond: openBreakCond, watches: project.watches ?? NO_WATCHES, accessStops: project.accessStops ?? NO_STOPS, accessLive: liveStops.accessStops, watchStops: watchList, onAccessStop: switchAccessStop, cheats: project.cheats ?? NO_CHEATS, valueOf: t => initValue(t, scriptsNames), disk: disk?.bytes ?? null, toast,
+    A, project, labels: dbgLabels, addrText: dbgAddr, namesIn: dbgNamesIn, nameOf: a => linkName(R, A, a).name, breakpoints: breakpointSet, breakOff: breakOffSet, breakInfo: project.breakInfo ?? NO_BREAK_INFO, onBreakList: showBreakList, onBreakpoint: toggleLiveBreakpoint, driveBreaks: driveBreakSet, driveLive: driveLiveSet, onDriveBreak: toggleDriveBreakpoint, breakConds: project.breakConds ?? NO_CONDS, names: scriptsNames, onBreakCond: openBreakCond, watches: project.watches ?? NO_WATCHES, accessStops: project.accessStops ?? NO_STOPS, accessLive: liveStops.accessStops, watchStops: watchList, onAccessStop: switchAccessStop, screenStops: screenList, onScreenMark: markScreenSquare, cheats: project.cheats ?? NO_CHEATS, valueOf: t => initValue(t, scriptsNames), disk: disk?.bytes ?? null, toast,
     onMenu: (x, y, items) => setMenu({ x, y, items }),
     onMemory: a => { setMemGo({ addr: a, n: Date.now() }); setUi({ tab: 'mem' }); },
     // (the tape in the datasette, a .tap: a T64 has no pulses)
@@ -5405,8 +5430,9 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     { id: 'debug-written', label: reasmDbg.stopWritten ? 'Debug: do not stop where the run jumps into code the program wrote' : 'Debug: stop where the run jumps into code the program wrote (an unpacker handing over)', run: () => { reasmDbg.setStopWritten(!reasmDbg.stopWritten); toast(reasmDbg.stopWritten ? 'Debug no longer stops where the run jumps into code the program wrote' : 'Debug stops where the run jumps into code the program wrote: at an unpacker\'s hand-over, the memory can be taken into the project', 'ok'); } },
     { id: 'debug-machine', label: reasmDbg.kind === 'c64' ? 'Debug runs in: Mimir\'s 6510, memory only (now the whole C64)' : 'Debug runs in: the whole C64 (now Mimir\'s 6510, memory only)', run: () => { reasmDbg.setKind(reasmDbg.kind === 'c64' ? 'memory' : 'c64'); toast(reasmDbg.kind === 'c64' ? 'Debug runs in Mimir\'s 6510 with the program\'s memory only: no ROMs or I/O' : 'Debug runs in the whole C64 (Sindri with VICE\'s ROMs)', 'ok'); } },
     { id: 'watch', label: 'Watch / stop watching the address at the cursor (in the debugger\'s watch list)', key: 'Shift+F8', run: () => { if (cursor != null) toggleWatch(cursor); } },
-    ...(project.breakpoints?.length || project.driveBreaks?.length || project.watches?.length || project.accessStops?.length ? [{ id: 'debug-clear', label: `Remove all breakpoints, watches and stops on access (${(project.breakpoints?.length ?? 0) + (project.driveBreaks?.length ?? 0)}, ${project.watches?.length ?? 0} and ${project.accessStops?.length ?? 0})`, run: clearDebugMarks }] : []),
+    ...(project.breakpoints?.length || project.driveBreaks?.length || project.watches?.length || project.accessStops?.length || project.screenStops?.length ? [{ id: 'debug-clear', label: `Remove all breakpoints, watches and stops on access (${(project.breakpoints?.length ?? 0) + (project.driveBreaks?.length ?? 0)}, ${project.watches?.length ?? 0} and ${project.accessStops?.length ?? 0})`, run: clearDebugMarks }] : []),
     { id: 'breakpoints', label: `Show the breakpoints: the list of every stop of the debugger's (${breakList.length}), to name, switch off, go to or remove`, key: 'Ctrl+Alt+B', run: showBreakList },
+    ...(reasmDbg.on && reasmDbg.whole ? [{ id: 'screen-watch', label: 'Debug: watch a square of the C64 screen (a breakpoint on the picture: the run stops when it changes)', run: markDebugScreen }] : []),
     { id: 'breakpoint-cond', label: 'Breakpoint condition… on the instruction at the cursor (Mimir\'s Debug stops there only when an expression holds, or every n-th time)', run: () => { if (cursor != null) openBreakCond(cursor); } },
     { id: 'debug-to', label: reasmDbg.on ? 'Debug: run to the instruction at the cursor' : 'Debug in Mimir and run to the instruction at the cursor', key: 'Alt+F8', run: debugToCursor },
     { id: 'exclude', label: 'Exclude / include the block at the cursor in the build', run: () => { if (cursor != null) toggleExcluded(cursor); } },
@@ -6498,9 +6524,9 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
               onMarkCode={f => mark('code', { start: f.start, end: f.end })} onUseRun={runSeen.p.cart ? null : debuggerSeed}
               onRelocate={f => { setRelocDraft({ start: f.from, end: f.from + f.end - f.start, to: f.start, copyAt: null }); setModal('reloc'); }}
               onMemory={a => { setMemGo({ addr: a, n: Date.now() }); setUi({ tab: 'mem' }); }} />}
-            {shownBottom === 'breaks' && <BreakpointsPanel rows={breakList} focusReq={breaksAsk} addrText={r => (r.kind === 'drive' ? `$${h4(r.addr)}` : dbgAddr(r.addr))}
-              whereOf={r => (r.kind === 'drive' ? (r.addr >= 0xc000 ? "the 1541's DOS ROM" : r.addr < 0x0800 ? "the 1541's RAM" : "the 1541's memory") : linkName(R, A, r.addr).name)} codeOf={r => (r.kind === 'drive' ? null : breakCode.get(r.addr) ?? null)}
-              atCursor={r => r.kind !== 'drive' && cursor != null && cursor >= r.addr && cursor < r.end}
+            {shownBottom === 'breaks' && <BreakpointsPanel rows={breakList} focusReq={breaksAsk} addrText={r => (r.kind === 'screen' ? screenSquareText({ x: r.x ?? 0, y: r.y ?? 0 }) : r.kind === 'drive' ? `$${h4(r.addr)}` : dbgAddr(r.addr))}
+              whereOf={r => (r.kind === 'screen' ? `the C64's screen: 8 × 8 pixels of the picture from ${r.x}, ${r.y}` : r.kind === 'drive' ? (r.addr >= 0xc000 ? "the 1541's DOS ROM" : r.addr < 0x0800 ? "the 1541's RAM" : "the 1541's memory") : linkName(R, A, r.addr).name)} codeOf={r => (r.kind === 'drive' || r.kind === 'screen' ? null : breakCode.get(r.addr) ?? null)}
+              atCursor={r => r.kind !== 'drive' && r.kind !== 'screen' && cursor != null && cursor >= r.addr && cursor < r.end}
               bytesOf={r => {
                 // (the machine's bytes while the program is debugged, else the program's as it is loaded)
                 const n = Math.min(r.end - r.addr, WATCH_SHOWN), d = reasmDbg.on ? reasmDbg.d : null;
@@ -6509,9 +6535,10 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
                 return Array.from({ length: n }, (_, i) => A.mem[r.addr + i]);
               }}
               condError={r => watchCondBad.get(r.key) ?? null} nameOf={a => linkName(R, A, a).name}
-              dbg={reasmDbg.on ? { busy: reasmDbg.busy, at: r => !reasmDbg.busy && (r.kind === 'code' ? reasmDbg.place?.addr === r.addr : r.kind === 'access' && reasmDbg.d?.watchHit?.key === r.key), hits: r => (r.kind === 'code' ? reasmDbg.d?.hits.get(r.addr) ?? 0 : 0), condNow: r => reasmDbg.condNow(r.addr),
+              dbg={reasmDbg.on ? { busy: reasmDbg.busy, at: r => !reasmDbg.busy && (r.kind === 'code' ? reasmDbg.place?.addr === r.addr : r.kind === 'screen' ? reasmDbg.d?.screenHit?.key === r.key : r.kind === 'access' && reasmDbg.d?.watchHit?.key === r.key), hits: r => (r.kind === 'code' ? reasmDbg.d?.hits.get(r.addr) ?? 0 : 0), condNow: r => reasmDbg.condNow(r.addr),
+                shot: r => { const m = reasmDbg.d?.m; return r.kind === 'screen' && m instanceof AsmC64 ? { seen: m.screens.seen.get(r.key), src: m.screens.sources(r.key) } : null; },
                 was: a => reasmDbg.d?.watched?.get(a), seen: r => reasmDbg.d?.watch.seen.get(r.key) } : null}
-              onGo={goBreak} onName={nameBreak} onSwitch={switchBreaks} onRemove={removeBreaks} onCond={r => (r.kind === 'access' ? setWatchCondAsk(r.key) : setCondAsk(r.addr))} onWatchOn={setWatchOn} onListed={r => toggleWatch(r.addr)}
+              onGo={goBreak} onName={nameBreak} onSwitch={switchBreaks} onRemove={removeBreaks} onCond={r => (r.kind === 'access' ? setWatchCondAsk(r.key) : setCondAsk(r.addr))} onWatchOn={setWatchOn} onScreenOn={setScreenOn} onListed={r => toggleWatch(r.addr)}
               valueOf={t => initValue(t, scriptsNames)} onPoke={reasmDbg.on && !reasmDbg.busy ? (r, v) => reasmDbg.poke(r.addr, [v]) : null}
               onWriter={a => { if (a < A.owner.length && A.owner[a] >= 0) navigate(a, { center: true, listing: true }); else { setMemGo({ addr: a, n: Date.now() }); setUi({ tab: 'mem' }); } }}
               onRunTo={reasmDbg.busy ? null : r => { if (!reasmDbg.on) showDebugTab(); reasmDbg.runTo(r.addr); }}

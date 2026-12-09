@@ -7451,7 +7451,7 @@ föll bort när projektet sparades eller öppnades i skrivbordsappen. De finns d
 
 Inte byggt: listan för ett Assembler-projekts brytpunkter (de ligger per fil och rad i Assemblerns eget lager, inte i
 projektet), namn från ett skript (`debug.addBreakpoint` sätter inget namn; `debug.breakpoints` listar också de
-avstängda). Bevakningarna (watches) kom med i listan i 13.2f.
+avstängda). Bevakningarna (watches) kom med i listan i 13.2f, och de bevakade rutorna av skärmen i 13.2g.
 
 ### 13.2f Watchpoints (bevakat minne i listan över brytpunkter)
 
@@ -7531,6 +7531,71 @@ varje instruktions adresseringssätt före den körs, som den redan gjorde för 
 Inte byggt: watchpoints i ett Assembler-projekt och i 1541:ans minne; värdet visat som annat än hex i raden
 (decimalt, binärt och tecken finns i pekarens text); en logg över alla skrivningar (raden har den senaste och
 antalet); ändring av flera bytes i ett område från raden (Memory-fliken gör det).
+
+### 13.2g Brytpunkt på bilden (bevakade rutor av C64:ans skärm)
+
+En **bevakad ruta** är 8 × 8 pixlar av C64:ans bild som debuggern följer: körningen stannar när bilden i rutan
+ändras (2026-12-09). Den är till för det som syns på skärmen men inte hittas i minnet: livens siffra, energins
+stapel, en poäng som ritas som grafik. Det användaren bad om: "Gör det möjligt att sätta c64 screen,
+breakpoint/watchpoint. Man markerar ett område på skärmen(8x8 pixels), när bilden ändras på valt område utlöser
+breakpoint/watchpoint.(gör det möjligt att hitta kod för cheats)".
+
+**Markera rutan.** C64:ans skärm bredvid listningen (Debug i hela C64:an, 13.2c) har omkopplaren *Watch* i sitt
+huvud. Med den på följer en vit ram rutan under pekaren, med texten för vad ett klick gör; ett klick bevakar
+rutan och stänger av omkopplaren (ett klick, en ruta). Ett klick på en ruta som redan bevakas tar bort den.
+Rutorna ligger i teckenrutnätet (kolumn 0–39, rad 0–24, också fortsatt ut i ramen med samma delning), så en ruta
+är ett tecken på skärmen. Fliken Cheats (13.2d) har knappen *Watch a square of the screen*, som visar skärmen
+med omkopplaren på. En bevakad ruta har en ram på bilden: röd (stannar vid skrivningen), gul (stannar när den
+ritats), streckad grå (stannar inte: avstängd eller bara bevakad), och upplyst när körningen står vid dess stopp.
+Ett projekt har högst 64 rutor.
+
+**Vad som stoppar körningen** väljs i radens ruta under *Stops* i listan över brytpunkter (13.2e; märket
+`screen`), och i högerklicksmenyn (*The run stops*):
+
+| Val | `on` | Stannar |
+|---|---|---|
+| *at the write* | `write` | efter instruktionen som skriver ett nytt värde i en byte som rutans bild ritas ur |
+| *when drawn* | `drawn` | när bildrutan (framen) är färdig i vilken rutans pixlar blev andra än i den förra |
+| *never (watched)* | `none` | aldrig: rutan följs och räknas bara |
+
+En ny ruta är `write`. Bytes som bilden ritas ur är de VIC:en läser för rutans pixlar: skärmens byte (tecknet),
+dess färg i färgminnet, tecknets bild i teckenuppsättningen (om den ligger i RAM) och bitmappens bytes. Debuggern
+vet vilka de är av att VIC:en säger det medan den ritar (inte av en uträkning ur registren), så det stämmer också
+med en egen teckenuppsättning, en flyttad skärm, bitmap-lägen och rasterdelade skärmar. Panelen säger vad som
+hände: "Stopped after l_0812+3 ($0815) wrote $39 to $0427, the screen's byte of its character in the square at
+column 39, row 0: it was $20". Körningen står då på instruktionen efter, och instruktionen strax före skrivningen
+läser värdet där spelet har det: det är byten att söka fusket vid.
+
+En ruta med `write` stannar också när framen är färdig om dess pixlar ändrades utan att någon skrivning stannade
+körningen i den framen eller den före: en sprite som ritas över den, ett register i VIC:en, skärmens scroll. Då
+säger panelen "Stopped as the frame ended: the picture changed in the square at …", med skrivningarna sedan
+förra framen eller "sprite 0 is drawn over it". En skrivning som inte ändrar byten stannar inte (ett spel som
+skriver samma siffra varje frame stannar bara när siffran blir en annan).
+
+**Raden i listan** har rutans plats (*column 39, row 0*; ett klick visar skärmen), namnet, valet av stopp, under
+*Value* de bytes rutan ritas ur med sina värden (`0427=39 d827=0e`, och `+8` för tecknets bild eller
+bitmappen) och instruktionen som skrev en av dem senast (ett klick visar den), och under *Hits* antalet framer
+bilden ändrades i och antalet skrivningar. Avstängd (kryssrutan) stannar den inte men följs; en som bara bevakas
+har inget att stänga av. Namn, av/på, borttagning, filter, Copy och Ctrl+Z som för de andra raderna.
+
+**Lagring och kärna.** `Project.screenStops`: `{ x, y, on }` med rutans övre vänstra hörn i VIC:ens bild
+(384 × 272; skärmens fönster börjar på 32, 35); namn och av/på i `Project.breakInfo` under nyckeln `s<x>-<y>`.
+`screen-watch.ts`: `ScreenWatch` är VIC:ens sond (`VicProbe` i `vic-beam.ts`: på de bevakade rasterraderna
+säger VIC:en varje grafikbyte den läser, med adress och var dess pixlar hamnar), håller källornas värden, jämför
+dem efter varje instruktion som skrev i minnet (`after`) och rutans pixlar när en frame är färdig
+(`frameDone`). `AsmC64.setScreenStops` ger maskinen rutorna; en ny ruta får sina källor av en kopia av
+VIC:en som körs två framer framåt. Tillståndet hör till maskinen och följer med tillbaka i tiden (10.7): efter
+Back och ett klick i tidslinjen stannar körningen på samma ställe igen. En byte satt för hand (Memory, Cheats
+frysning) räknas inte som programmets skrivning.
+
+Kostnad: utan rutor ingen. Med rutor en jämförelse av källorna efter varje instruktion som skrev i minnet, och
+VIC:ens besked på de bevakade raderna.
+
+Inte byggt: rutor i Debug i bara minnet (det finns ingen VIC där: knappen visas inte), i ett Assembler-projekts
+debugger och i ett skripts eget C64; *Run back* (Continue bakåt) frågar inte rutorna, bara brytpunkter och
+watchpoints; en sprites data och pekare följs inte som källor (en ändrad sprite stannar när framen är färdig, med
+"sprite n is drawn over it"); en skrivning i samma frame som källorna byts (strax efter att $D018 flyttat
+skärmen) hittas först av bilden; andra storlekar än 8 × 8 och rutor utanför teckenrutnätet.
 
 ### 13.3 VICE binary monitor (M3)
 

@@ -345,6 +345,23 @@ describe('schemas', () => {
     expect(projectSchema.safeParse({ ...p, driveBreaks: [0x10000] }).success).toBe(false);
   });
 
+  it('keeps the squares of the screen that are watched, with their names and switches (spec 13.2g)', () => {
+    const p = { ...demoProject(), screenStops: [{ x: 32, y: 43, on: 'drawn' as const }, { x: 344, y: 35, on: 'write' as const }], breakInfo: { 's344-35': { name: 'Lives', off: true } } };
+    const parsed = serializedProjectSchema.parse(JSON.parse(JSON.stringify(serializeProject(p))));
+    expect(parsed.screenStops).toEqual([p.screenStops[1], p.screenStops[0]]);
+    expect(parsed.breakInfo).toEqual(p.breakInfo);
+    const back = deserializeProject(parsed as SerializedProject);
+    expect(back.screenStops).toEqual([p.screenStops[1], p.screenStops[0]]);
+    expect(back.breakInfo).toEqual(p.breakInfo);
+    // (the project as the window sends it to be saved)
+    const sent = projectSchema.parse(p);
+    expect(sent.screenStops).toEqual(p.screenStops);
+    expect(sent.breakInfo).toEqual(p.breakInfo);
+    expect(projectSchema.safeParse({ ...p, screenStops: [{ x: 377, y: 0, on: 'write' }] }).success).toBe(false);
+    expect(projectSchema.safeParse({ ...p, screenStops: [{ x: 0, y: 0, on: 'read' }] }).success).toBe(false);
+    expect(projectSchema.safeParse({ ...p, breakInfo: { 's1000-35': { name: 'x' } } }).success).toBe(false);
+  });
+
   it('keeps the watchpoints: what stops at each, and its condition (spec 13.2f)', () => {
     const stops = [
       { start: 0xd020, end: 0xd022, on: 'change' as const, when: 'value == 5', every: 3 },

@@ -504,9 +504,12 @@ export interface Project {
    *  its code, and its DOS ROM), sorted. Mimir's debugger in the whole C64 stops when the drive's CPU gets to one.
    *  Missing: none */
   driveBreaks?: number[];
+  /** squares of the C64's screen that are watched (spec 13.2g, screen-watch.ts): Mimir's debugger in the whole C64
+   *  stops when the picture in one changes. Sorted by row, then column. Missing: none */
+  screenStops?: ScreenStop[];
   /** what the user said of a stop of the debugger's (spec 13.2e, break-list.ts): its name, and that it is switched off
    *  (no debugger stops at it; it stays in the list and in the listing). By the stop's key: a breakpoint's address, an
-   *  access stop's `a<start>-<end>`, a drive breakpoint's `d<address>`. Missing: none */
+   *  access stop's `a<start>-<end>`, a drive breakpoint's `d<address>`, a square of the screen's `s<x>-<y>`. Missing: none */
   breakInfo?: Record<string, BreakInfo>;
   bookmarks: Record<Addr, Bookmark>; // the user's notes on addresses (the Bookmarks list); not written to the source
   /** zero-page bytes the user joined into a 16-bit variable, by the low byte's address: true, `$a` low and `$a+1` high
@@ -687,6 +690,8 @@ export interface SerializedProject {
   cheats?: Omit<Cheat, 'id'>[];
   /** missing in project files from before breakpoints in the drive's code, and in those without any */
   driveBreaks?: number[];
+  /** missing in project files from before squares of the screen were watched, and in those without any */
+  screenStops?: ScreenStop[];
   /** missing in project files from before breakpoints had names and could be switched off, and in those without any */
   breakInfo?: Record<string, BreakInfo>;
   /** missing in project files from before bookmarks */
@@ -1360,6 +1365,16 @@ export interface Cheat { id: string; name: string; pokes: CheatPoke[]; off?: boo
  * every n-th time only. With a condition, a write stops after its instruction: the value is not known before.
  */
 export interface AccessStop { start: Addr; end: Addr; on: 'write' | 'access' | 'read' | 'change' | 'none'; when?: string; every?: number }
+
+/**
+ * A square of the C64's screen that is watched (spec 13.2g, screen-watch.ts): the 8 × 8 pixels of the picture from
+ * `x`, `y` on (the picture the whole C64's VIC draws, 384 × 272 with its borders: a character of a screen with no
+ * scroll is at 32 + 8 × its column, 35 + 8 × its row). `on`: what of it stops the run. 'write': after the instruction
+ * that changes a byte the picture in it is drawn from (the screen's byte, its colour, the character's picture, the
+ * bitmap), and as a frame ends when the picture changed with none of them written; 'drawn': as the frame ends in which
+ * the picture in it changed; 'none': never (it is watched only).
+ */
+export interface ScreenStop { x: number; y: number; on: 'write' | 'drawn' | 'none' }
 
 /** A view offset (spec 10.4): the bytes loaded at `start`..`end` (end excluded) are shown at `to` in the listing, with
  *  the addresses and labels they would have there, and references to `to`.. go to them. Nothing else sees it. */

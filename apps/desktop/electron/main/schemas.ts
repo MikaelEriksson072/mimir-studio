@@ -164,7 +164,9 @@ const reloc = z.object({ start: at, end: at, to: at }).refine(r => r.start < r.e
 /** conditions on breakpoints (spec 13.2c): by the breakpoint's address, the expression that must hold and every n-th time */
 const breakConds = z.record(z.string().regex(/^\d{1,9}$/), z.object({ when: z.string().max(400).optional(), every: z.number().int().min(2).max(1000000000).optional() }));
 /** what the user said of a stop of the debugger's (spec 13.2e): its name and that it is off, by the stop's key */
-const breakInfo = z.record(z.string().regex(/^(\d{1,9}|d\d{1,5}|a\d{1,9}-\d{1,9})$/), z.object({ name: z.string().max(60).optional(), off: z.boolean().optional() }));
+const breakInfo = z.record(z.string().regex(/^(\d{1,9}|d\d{1,5}|a\d{1,9}-\d{1,9}|s\d{1,3}-\d{1,3})$/), z.object({ name: z.string().max(60).optional(), off: z.boolean().optional() }));
+/** squares of the C64's screen that are watched (spec 13.2g): 8 × 8 pixels of the VIC's picture (384 × 272) from x, y on */
+const screenStops = z.array(z.object({ x: z.number().int().min(0).max(376), y: z.number().int().min(0).max(264), on: z.enum(['write', 'drawn', 'none']) })).max(64);
 /** breakpoints in the 1541's code (spec 13.2c): addresses of the drive's own memory */
 const driveBreaks = z.array(z.number().int().min(0).max(0xffff)).max(4096);
 /** the cheats found for the program (spec 13.2d): bytes written over its code (`was`: the byte each replaces) or held at a value */
@@ -264,6 +266,8 @@ export const serializedProjectSchema = z.object({
   breakConds: breakConds.optional(),
   // breakpoints in the drive's code (spec 13.2c), and the stops' names and which are off (spec 13.2e)
   driveBreaks: driveBreaks.optional(),
+  // squares of the C64's screen that are watched (spec 13.2g)
+  screenStops: screenStops.optional(),
   breakInfo: breakInfo.optional(),
   // the cheats found for the program (spec 13.2d)
   cheats: serializedCheats.optional(),
@@ -315,6 +319,8 @@ export const projectSchema = z.object({
   breakConds: breakConds.optional(),
   // breakpoints in the drive's code (spec 13.2c), and the stops' names and which are off (spec 13.2e)
   driveBreaks: driveBreaks.optional(),
+  // squares of the C64's screen that are watched (spec 13.2g)
+  screenStops: screenStops.optional(),
   breakInfo: breakInfo.optional(),
   // the cheats found for the program (spec 13.2d)
   cheats: cheats.optional(),

@@ -20,6 +20,7 @@ import { RasterPane } from './AsmRaster';
 import { ProfilePane } from './AsmProfile';
 import { keepInView, useTracedSince } from '../lib/livecode';
 import { asListed, copiedFrom, listedAt, liveLines, liveSpan, LIVE_CODE, type LiveLine, type LiveListed, loadStopChoices, loadStopText, sameLoadStop, type LoadStop, type MediaTimeline, type VicLineUse, type VicSpriteShow, type VicWriteMark } from '@mimir/core';
+import { screenHitText, screenKey, type ScreenHit, type ScreenStop } from '@mimir/core';
 import { keepWatchSeen, newWatchState, watchAfter, watchBefore, watchCond, watchNext, watchOnSentence, watchSet, type WatchHit, type WatchSet, type WatchState, AsmC64, asmC64Text, asmEndText, asmLoopAt, asmLoopLeft, asmMachineMemory, c64Held, c64Key, C64Pace, C64_TURBO, PAL_CLOCK, cartModeName, crtMode, endedWell, h2, h4, reasmC64, reasmCallSite, reasmDebugProgram, reasmMachine, SPACE,
   type AccessStop, type Addr, type AnalysisResult, type AsmC64DiskLoad, type AsmC64TapeLoad, type C64Key, type ReasmDebugProgram, type ReasmDebugProject, type RasterBeam, type Roms, type ScriptMachine, type VicScreen } from '@mimir/core';
 import type { MenuItem, ToastKind } from '../lib/types';
@@ -61,7 +62,7 @@ const readKind = (): ReasmMachineKind => (store.get<string | null>(KIND_KEY, nul
 /** What changes as the program runs on: the whole C64's picture (`n` tells one from the next; `beam`: where the raster
  *  beam was as it was drawn) and a count of the parts run. Kept apart from the window's own state, so that a run draws
  *  only the panel and the screen beside the listing each frame, not the window. */
-const useRun = create<{ pic: { p: VicScreen; n: number; beam: RasterBeam; lines: (VicLineUse | null)[]; writes: VicWriteMark[]; sprites: VicSpriteShow[]; media: MediaTimeline | null } | null; tick: number; slow: number; side: SideTab; code: CodeShown; rate: number | null }>(() => ({ pic: null, tick: 0, slow: 0, side: 'regs', code: 'live', rate: null }));
+const useRun = create<{ pic: { p: VicScreen; n: number; beam: RasterBeam; lines: (VicLineUse | null)[]; writes: VicWriteMark[]; sprites: VicSpriteShow[]; media: MediaTimeline | null } | null; tick: number; slow: number; side: SideTab; code: CodeShown; rate: number | null; mark: number }>(() => ({ pic: null, tick: 0, slow: 0, side: 'regs', code: 'live', rate: null, mark: 0 }));
 /** which of the two a row too narrow for both shows beside the listing: the panel (the registers, the stack, the next
  *  instructions) or the C64's screen. A run in the C64's own time shows the screen, a stop the panel; a click on a tab
  *  picks the other until the next of them. */
@@ -91,6 +92,10 @@ export const useDebugTick = (): number => useRun(s => s.tick);
 export const useDebugSlowTick = (): number => useRun(s => s.slow);
 /** the C64's screen is what a row too narrow for both shows beside it (the Cheats tab: the game is played there) */
 export const showDebugScreen = (): void => showSide('screen');
+/** the C64's screen shown beside the listing, with the squares that are watched */
+export const showDebugSquares = (): void => { useScripts.getState().setC64({ open: true }); showSide('screen'); };
+/** the C64's screen shown with its Watch switch on: the next click on the picture marks a square to watch (spec 13.2g) */
+export const markDebugScreen = (): void => { useScripts.getState().setC64({ open: true }); useRun.setState(s => ({ side: 'screen', mark: s.mark + 1 })); };
 
 /** instructions run before the window draws again (Continue, Over, Out and Loop go on in parts) */
 const DEBUG_SLICE = 400_000;
@@ -109,6 +114,8 @@ export interface Debugging {
    *  (its reads, its writes, the last write); and the one the run stopped at, while it stands there */
   watch: WatchState;
   watchHit: WatchHit | null;
+  /** the square of the screen the run stopped at (spec 13.2g), while it stands there */
+  screenHit: ScreenHit | null;
   /** what the whole C64 was given besides the program, in words (the disk in drive 8, the tape in the datasette) */
   has: string[];
   /** where the files have the bytes that are at an address outside them, when the program copied them there (-1: they
@@ -211,6 +218,10 @@ export interface ReasmDebugHost {
    *  none; one that is switched off is watched still and never stops (watchedStops) */
   watchStops: readonly AccessStop[];
   onAccessStop: (range: { start: Addr; end: Addr }, on: AccessStop['on']) => void;
+  /** the squares of the C64's screen that are watched (spec 13.2g: the project's, one switched off with `off`), and
+   *  one marked on the screen: put in, or taken away when it is watched already */
+  screenStops: readonly (ScreenStop & { off?: boolean })[];
+  onScreenMark: (at: { x: number; y: number }) => void;
   /** the project's cheats (spec 13.2d): the ones that are on are written into the machine's memory as the run goes
    *  (over code where the code they replace is, a freeze each frame), and taken out when they are switched off */
   cheats: readonly Cheat[];
@@ -493,7 +504,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     for (const s of h.current.watchStops) for (let a = s.start; a < Math.min(s.end, s.start + WATCH_SHOWN); a++) if (!out.has(a)) out.set(a, d.m.peek(a));
     return out;
   };
-  const before = (d: Debugging) => { d.prev = regsOf(d.m); d.watched = watchedNow(d); d.watchHit = null; };
+  const before = (d: Debugging) => { d.prev = regsOf(d.m); d.watched = watchedNow(d); d.watchHit = null; d.screenHit = null; };
   /** the access the instruction at the PC makes is kept for the watchpoints (it runs next, without being asked about) */
   const watchArm = (d: Debugging) => {
     const ws = watchOf(d), m = d.m;
@@ -534,6 +545,10 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   };
   // (one set or removed while it is debugged, or as it runs, is the machine's at once)
   useEffect(() => { const d = dbgRef.current; if (d) driveStopsTo(d.m); }, [dbg, host.driveLive]);
+  /** the squares of the screen the whole C64 watches (spec 13.2g): the project's. They are the machine's own, put back
+   *  with it when it is set back in time: set again then */
+  const screensTo = (m: Debugging['m']) => { if (m instanceof AsmC64) m.setScreenStops(h.current.screenStops); };
+  useEffect(() => { const d = dbgRef.current; if (d) { screensTo(d.m); if (!busyRef.current) setTick(t => t + 1); } }, [dbg, host.screenStops]);
   /** the debugger stopped: the listing at its instruction (outside the program, at the one it is running for) */
   const stopped = (d: Debugging) => {
     if (dbgRef.current !== d) return;
@@ -555,6 +570,8 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
         else if (mine || to !== dh.pc) h.current.toast(`Stopped: drive 8 is at its breakpoint at $${h4(dh.pc)}, before the instruction there runs`, 'info');
       }
     }
+    // (a square of the screen stopped it: said in the panel, and its square lit on the screen)
+    if (d.m instanceof AsmC64) { const sh = d.m.screens.takeHit(); if (sh) d.screenHit = sh; }
     // (a stop on loads met: what it was)
     const hit = d.m instanceof AsmC64 ? d.m.media?.takeHit() : null;
     if (hit) h.current.toast(`Stopped: ${hit}`, 'info');
@@ -633,13 +650,13 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     } else {
       try { m = reasmMachine(p, runScreenSize()); } catch (e) { toast(errorText(e), 'err'); return; }
     }
-    const d: Debugging = { m, p, prev: null, watched: null, hits: new Map(), watch: newWatchState(), watchHit: null, has, copies: new Map() };
+    const d: Debugging = { m, p, prev: null, watched: null, hits: new Map(), watch: newWatchState(), watchHit: null, screenHit: null, has, copies: new Map() };
     showSide('regs'); showCode('live');
     setSeen(null);
     setDbg(d); dbgRef.current = d;
     // (the project's cheats that are on: in the program's memory from its first instruction)
     applyCheats(d);
-    driveTo.current = null; driveStopsTo(m);
+    driveTo.current = null; driveStopsTo(m); screensTo(m);
     stopped(d);
     if (until != null && at(m) !== until) go(() => at(m) === until);
     else if (andGo) go(null, false, m instanceof AsmC64);
@@ -651,15 +668,19 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   const go = (stop: ((m: Pick<ScriptMachine, 'cpu'>) => boolean) | null, keepPrev = false, inTime = false) => {
     const d = dbgRef.current; if (!d || busyRef.current) return;
     const mach = d.m, peek = (a: Addr) => mach.peek(a);
-    // (a stop on loads met before, by a Step: not this run's)
-    if (mach instanceof AsmC64) mach.media?.takeHit();
+    // (a stop on loads met before, by a Step: not this run's; nor a square's of the screen)
+    if (mach instanceof AsmC64) { mach.media?.takeHit(); mach.screens.takeHit(); }
     /** the run's stops, and with bytes watched for the Cheats tab each instruction read for what it writes */
     const stops = () => {
-      const base = ownStops();
+      const code = codeStops();
+      // (a square of the screen that is watched, spec 13.2g: the machine follows them, and one that stops the run
+      // leaves its stop there for after the instruction)
+      const sw = mach instanceof AsmC64 && mach.screens.stopping ? mach.screens : null;
+      const base = !sw ? code : code ? (m: Pick<ScriptMachine, 'cpu'>) => code(m) || sw.hit != null : () => sw.hit != null;
       if (!cheatWrites.watched) return base;
       return (m: Pick<ScriptMachine, 'cpu'>) => { cheatWrites.note(peek, m.cpu); return base ? base(m) : false; };
     };
-    const ownStops = () => {
+    const codeStops = () => {
       const bps = h.current.breakpoints, bpOff = h.current.breakOff, ws = watchOf(d), written = writtenRef.current, conds = condsOf();
       // (the whole C64's stops on loads: one met stops the run after the instruction that met it)
       const ml = mach instanceof AsmC64 && mach.media?.stopping ? mach.media : null;
@@ -842,7 +863,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     going.current = true;
     let at: number | null;
     try { at = m.goTo(cycles); } finally { going.current = false; }
-    m.media?.setStops(loadStopsRef.current); m.media?.takeHit();
+    m.media?.setStops(loadStopsRef.current); m.media?.takeHit(); screensTo(m);
     mediaIs(m);
     if (at != null && at > cycles + PAL_CLOCK / 4) h.current.toast(`The C64 is back at ${secondsText(at)}, the earliest time kept: the older ones were let go for the memory they took`, 'info');
     if (running) { showPic(m, false); return; }
@@ -860,7 +881,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     before(d); left();
     going.current = true;
     try { if (how === 'step') m.stepBack(steps); else if (how === 'over') m.overBack(); else m.outBack(); } finally { going.current = false; }
-    m.media?.setStops(loadStopsRef.current); m.media?.takeHit();
+    m.media?.setStops(loadStopsRef.current); m.media?.takeHit(); screensTo(m);
     mediaIs(m);
     stopped(d);
   };
@@ -1204,7 +1225,7 @@ export function ReasmDebugSide({ g, names: plain, rowWidth }: { g: ReasmDebugger
   // (drawn again as the run goes on: its picture, and the count of its parts)
   const pic = useRun(s => s.pic);
   useRun(s => s.tick);
-  const side = useRun(s => s.side), rate = useRun(s => s.rate);
+  const side = useRun(s => s.side), rate = useRun(s => s.rate), markReq = useRun(s => s.mark);
   const d = g.d;
   if (!d) return null;
   const { nameOf, addrText, labels, toast, watches } = g.host;
@@ -1232,7 +1253,7 @@ export function ReasmDebugSide({ g, names: plain, rowWidth }: { g: ReasmDebugger
   const where = cart ? `${at} · the cartridge shows bank ${cart.bank}, ${cartModeName(crtMode(cart.exrom, cart.game))}${cart.ramAtLo ? ', its RAM at $8000' : cart.ramAtHi ? ', its RAM at $a000' : ''}${cart.frozen ? ', frozen' : ''}` : at;
   // the instruction that runs next makes an access that stops the run: said (it stopped before it, or was stepped to)
   // (or a watchpoint stopped it after the instruction that wrote: a change, or a write whose condition holds)
-  const wh = g.busy ? null : d.watchHit, acc = g.busy || wh?.after ? null : g.watchNext();
+  const wh = g.busy ? null : d.watchHit, sh = g.busy ? null : d.screenHit, acc = g.busy || wh?.after || sh ? null : g.watchNext();
   const watchIf = (s: AccessStop) => { const c = watchCond(s); return c ? `, ${condText(c)}` : ''; };
   // at a breakpoint whose condition does not hold now (stepped onto it): said so, not as a stop at it
   const bpName = g.atBp ? g.host.breakInfo[pc]?.name : undefined;
@@ -1241,6 +1262,7 @@ export function ReasmDebugSide({ g, names: plain, rowWidth }: { g: ReasmDebugger
   const wrote = ent ? writtenAround(a => m.wroteAt(a), ent.at) : null;
   const noteOf = ent ? `Stopped where the run jumped into code the program wrote: ${named(ent.at)}, from ${named(ent.from)}` : null;
   const note = noteOf ?? (cond && !condHolds ? `At the breakpoint on ${addrText(pc)}, which does not stop the run now: its condition (${condText(cond)}) does not hold` : null) ?? (wh?.after ? `Stopped after ${named(wh.by)} ${wh.how === 'rmw' ? 'changed' : 'wrote'} ${named(wh.addr)}: it was $${h2(wh.old)} and is $${h2(wh.value)} now. ${spanText(wh.stop)} stops the run ${watchOnSentence(wh.stop.on)}${watchIf(wh.stop)}` : null)
+    ?? (sh ? `${screenHitText(sh, named)}. It stops the run ${sh.stop.on === 'drawn' ? 'when the picture in it is drawn changed' : 'at a write to a byte it is drawn from'} (the list of breakpoints, Ctrl+Alt+B)` : null)
     ?? (acc ? `Stopped before it ${acc.how === 'read' ? 'reads' : acc.how === 'write' ? 'writes' : 'reads and writes'} ${named(acc.addr)}: ${spanText(acc.stop)} stops the run ${watchOnSentence(acc.stop.on)}${watchIf(acc.stop)}` : null);
   return (
     <div className={cx('reasm-dbg-side', c64.open && `t-${side}`)}>
@@ -1270,6 +1292,8 @@ export function ReasmDebugSide({ g, names: plain, rowWidth }: { g: ReasmDebugger
             backOn={c64.back} onBackOn={v => setC64({ back: v })} onLoadGo={m instanceof AsmC64 && m.past ? g.goToTime : null}
             writes={m instanceof AsmC64 ? pic?.writes ?? null : null} writesOn={c64.writes} onWritesOn={v => setC64({ writes: v })} writeWhere={a => { const n = g.host.nameOf(a); return n.startsWith('$') ? null : n; }} onWrite={a => { g.host.onPlace(a); if (g.host.has(a)) showCode('listing'); }}
             sprites={m instanceof AsmC64 ? pic?.sprites ?? null : null} spritesOn={c64.sprites} onSpritesOn={v => setC64({ sprites: v })}
+            squares={m instanceof AsmC64 ? g.host.screenStops.map(s => ({ x: s.x, y: s.y, on: s.on, off: s.off, hit: !g.busy && d.screenHit?.key === screenKey(s), name: g.host.breakInfo[screenKey(s)]?.name })) : null}
+            onSquare={m instanceof AsmC64 ? g.host.onScreenMark : null} markReq={markReq}
             raster={c64.raster} onRaster={v => setC64({ raster: v })} onRasterLine={m instanceof AsmC64 && !g.busy ? g.runToLine : null}
             speed={c64.speed} onSpeed={v => setC64({ speed: v })} rate={rate}
             bar={m instanceof AsmC64 && (g.host.media.disks.length > 1 || g.host.media.tapes.length > 1) ? <MediaBar media={g.host.media} /> : null}

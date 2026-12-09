@@ -7,6 +7,7 @@ import { safeStem } from './util/names';
 import { readTemplate } from './build-template';
 import { packRunSeed, unpackRunSeed } from './runseed';
 import { tidyBreakInfo } from './break-list';
+import { tidyScreenStops } from './screen-watch';
 
 export const newId = (): string =>
   typeof globalThis.crypto?.randomUUID === 'function' ? globalThis.crypto.randomUUID().slice(0, 8) : Math.random().toString(36).slice(2, 9);
@@ -97,6 +98,7 @@ export function serializeProject(p: Project): SerializedProject {
     ...(p.breakConds && Object.keys(p.breakConds).length ? { breakConds: p.breakConds } : {}),
     ...(p.cheats?.length ? { cheats: p.cheats.map(({ id: _, ...c }) => c) } : {}),
     ...(p.driveBreaks?.length ? { driveBreaks: p.driveBreaks } : {}),
+    ...(tidyScreenStops(p.screenStops).length ? { screenStops: tidyScreenStops(p.screenStops) } : {}),
     ...(tidyBreakInfo(p) ? { breakInfo: tidyBreakInfo(p) } : {}),
     ...(p.patches?.length ? { patches: p.patches.map(({ id: _, bytes, old, ...q }) => ({ ...q, bytes: b64enc(bytes), old: b64enc(old) })) } : {}),
     ...(p.userScripts?.length ? { userScripts: p.userScripts.map(({ pads, ...u }) => ({ ...u, pads: pads.map(({ bytes, data, ...d }) => ({ ...d, ...(bytes ? { bytes: b64enc(bytes) } : {}), ...(data ? { data: b64enc(data) } : {}) })) })) } : {}),
@@ -125,6 +127,7 @@ export function deserializeProject(o: SerializedProject): Project {
     ...(o.breakConds && Object.keys(o.breakConds).length ? { breakConds: o.breakConds } : {}),
     ...(cheatsRead(o.cheats, newId).length ? { cheats: cheatsRead(o.cheats, newId) } : {}),
     ...(Array.isArray(o.driveBreaks) && o.driveBreaks.length ? { driveBreaks: [...new Set(o.driveBreaks.filter(a => Number.isInteger(a) && a >= 0 && a <= 0xffff))].sort((a, b) => a - b) } : {}),
+    ...(Array.isArray(o.screenStops) && tidyScreenStops(o.screenStops).length ? { screenStops: tidyScreenStops(o.screenStops) } : {}),
     ...(tidyBreakInfo(o) ? { breakInfo: tidyBreakInfo(o) } : {}),
     patches: (o.patches || []).map(q => ({ ...q, id: newId(), bytes: b64dec(q.bytes), old: b64dec(q.old) })),
     ...(o.userScripts?.length ? { userScripts: o.userScripts.map(u => ({ ...u, id: u.id || newId(), pads: u.pads.map(({ bytes, data, ...d }) => ({ ...d, ...(bytes != null ? { bytes: b64dec(bytes) } : {}), ...(data != null ? { data: b64dec(data) } : {}) })) })) } : {}),

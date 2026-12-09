@@ -19,6 +19,7 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { baCycles, badCycles, baRuns, beamPixel, c64SpeedText, h4, ioRegister, VIC_BANK, C64_SPEEDS, C64_TURBO, C64_BACKGROUND, C64_BORDER, C64_TEXT, h2, resetScreen, SCREEN_C64, screenRowText, screenSize, VIC_SCREEN, type RasterBeam, type MediaTimeline, type ScreenSize, type ScriptScreen, type VicLineUse, type VicScreen, type VicSpriteShow, type VicWriteMark } from '@mimir/core';
+import { SCREEN_SQUARE, screenOnText, screenSquareAt, screenSquareText, type ScreenOn } from '@mimir/core';
 import { charRom } from '../lib/charrom';
 import { builtinFont } from '../lib/gfxview';
 import { Icon } from '../lib/icons';
@@ -107,9 +108,39 @@ export interface ScriptScreenProps {
   backOn?: boolean;
   onBackOn?: (on: boolean) => void;
   onLoadGo?: ((cycles: number) => void) | null;
+  /** the squares of the picture that are watched (the re-assembler's debugger in the whole C64, spec 13.2g): a box
+   *  round each, the one the run stopped at lit. Given with `picture` and `onSquare`, the head has the Watch switch:
+   *  with it on the square under the pointer is shown, and a click on it marks it (`onSquare`: put in, or taken away
+   *  when it is watched already), which turns the switch off again. `markReq` turns it on (each new number once). */
+  squares?: ScreenSquare[] | null;
+  onSquare?: ((at: { x: number; y: number }) => void) | null;
+  markReq?: number;
   /** with no screen (nothing has run yet), the C64's after a reset (the Assembler's): the start-up's lines and READY.,
    *  the cursor under it; else an empty screen, the cursor in its top left corner */
   resetIdle?: boolean;
+}
+
+/** a square of the picture that is watched: its first pixel, what of it stops the run, switched off or not, the run
+ *  stands at its stop, and the user's name for it */
+export interface ScreenSquare { x: number; y: number; on: ScreenOn; off?: boolean; hit?: boolean; name?: string }
+
+/** a square in words: its place, its name, what of it stops the run */
+export const squareText = (s: ScreenSquare): string =>
+  `Watched square at ${screenSquareText(s)}${s.name ? `, ${s.name}` : ''}: ${s.on === 'none' ? 'watched only' : s.off ? 'switched off' : `stops the run ${screenOnText(s.on)}`}${s.hit ? ' · the run stopped at it' : ''}`;
+
+/** The squares that are watched, a box round each (dashed: it does not stop the run; lit: the run stands at its
+ *  stop), and the square under the pointer while one is being marked, with what a click does. */
+function Squares({ squares, mark, scale, pw }: { squares: ScreenSquare[]; mark: { x: number; y: number } | null; scale: number; pw: number }) {
+  const side = SCREEN_SQUARE * scale, had = mark ? squares.find(s => s.x === mark.x && s.y === mark.y) : undefined;
+  return (
+    <div className="c64s-squares" role="group" aria-label={`Watched squares of the screen: ${squares.length || 'none'}`}>
+      {squares.map(s => <div key={`${s.x},${s.y}`} className={cx('c64s-sq', `sq-${s.on}`, (s.off || s.on === 'none') && 'sq-idle', s.hit && 'sq-hit')} role="group" aria-label={squareText(s)}
+        style={{ left: s.x * scale, top: s.y * scale, width: side, height: side }} />)}
+      {mark && <div className="c64s-sq sq-aim" role="group" aria-label={`${had ? 'Click: stop watching the square at' : 'Click: watch the square at'} ${screenSquareText(mark)}`} style={{ left: mark.x * scale, top: mark.y * scale, width: side, height: side }}>
+        <span className={cx('c64s-sq-tag', mark.y < 24 && 'below', mark.x > pw / 2 ? 'left' : 'right')} aria-hidden="true">{had ? 'Click: stop watching' : 'Click: watch'} {screenSquareText(mark)}</span>
+      </div>}
+    </div>
+  );
 }
 
 /** a measured speed in words: '37%', '412%' */
@@ -404,7 +435,7 @@ function AimLine({ aim, scale, pw, click, use }: { aim: RasterAim; scale: number
 }
 
 /** The screen's picture (a C64 pixel a canvas pixel in `base`) at a scale, with the blinking cursor. */
-function Picture({ base, cursor, scale, dpr, label, beam = null, lines = null, aim = null, click = false, writes = null, hot = null, hotWhere = null, hotClick = false, sprites = null }: { base: HTMLCanvasElement; cursor: CursorPic | null; scale: number; dpr: number; label: string; beam?: RasterBeam | null; lines?: (VicLineUse | null)[] | null; aim?: RasterAim | null; click?: boolean; writes?: VicWriteMark[] | null; hot?: VicWriteMark | null; hotWhere?: string | null; hotClick?: boolean; sprites?: VicSpriteShow[] | null }) {
+function Picture({ base, cursor, scale, dpr, label, beam = null, lines = null, aim = null, click = false, writes = null, hot = null, hotWhere = null, hotClick = false, sprites = null, squares = null, mark = null }: { squares?: ScreenSquare[] | null; mark?: { x: number; y: number } | null; base: HTMLCanvasElement; cursor: CursorPic | null; scale: number; dpr: number; label: string; beam?: RasterBeam | null; lines?: (VicLineUse | null)[] | null; aim?: RasterAim | null; click?: boolean; writes?: VicWriteMark[] | null; hot?: VicWriteMark | null; hotWhere?: string | null; hotClick?: boolean; sprites?: VicSpriteShow[] | null }) {
   const pw = base.width, ph = base.height, { k, pixelated } = drawing(scale, dpr, pw, ph);
   const cv = useRef<HTMLCanvasElement>(null), cc = useRef<HTMLCanvasElement>(null);
   useLayoutEffect(() => {
@@ -432,11 +463,12 @@ function Picture({ base, cursor, scale, dpr, label, beam = null, lines = null, a
       {writes && <WriteDots writes={writes} scale={scale} dpr={dpr} pw={pw} ph={ph} />}
       {hot && <WriteTag w={hot} scale={scale} pw={pw} ph={ph} where={hotWhere} click={hotClick} />}
       {aim && <AimLine aim={aim} scale={scale} pw={pw} click={click} use={lines ? lines[aim.line] : false} />}
+      {squares && (squares.length > 0 || mark) && <Squares squares={squares} mark={mark} scale={scale} pw={pw} />}
     </div>
   );
 }
 
-export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, size, live, onExtended, onZoom, onMag, onSize, onCopy, onClose, picture = null, frame = 0, keys = null, tools = null, bar = null, beam = null, lines: vicLines = null, writes = null, writesOn = true, onWritesOn, writeWhere = null, onWrite = null, raster = false, onRaster, sprites = null, spritesOn = false, onSpritesOn, onRasterLine = null, speed = 1, onSpeed, rate = null, media = null, loadsOn = true, onLoadsOn, onLoadAddr = null, onLoadMenu = null, backOn = true, onBackOn, onLoadGo = null, resetIdle = false }: ScriptScreenProps) {
+export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, size, live, onExtended, onZoom, onMag, onSize, onCopy, onClose, picture = null, frame = 0, keys = null, tools = null, bar = null, beam = null, lines: vicLines = null, writes = null, writesOn = true, onWritesOn, writeWhere = null, onWrite = null, raster = false, onRaster, sprites = null, spritesOn = false, onSpritesOn, onRasterLine = null, speed = 1, onSpeed, rate = null, media = null, loadsOn = true, onLoadsOn, onLoadAddr = null, onLoadMenu = null, backOn = true, onBackOn, onLoadGo = null, resetIdle = false, squares = null, onSquare = null, markReq = 0 }: ScriptScreenProps) {
   // (a C64's picture is the VIC's: never extended)
   const extended = wantExtended && !picture;
   // the raster beam over the VIC's picture, while the Raster switch is on; debugging, a click on a line runs to it
@@ -451,6 +483,15 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
   // the timeline of loads under the picture: with a drive or a tape in the run, or its past kept (the time to go back
   // to is clicked in it), and the Loads switch on
   const canLoads = !!picture && !!media && (media.drive || media.tape || media.back != null), shownMedia = canLoads && loadsOn ? media : null;
+  // the squares that are watched: marking one (the head's Watch switch), the square under the pointer shown
+  const canMark = !!picture && !!onSquare;
+  const [marking, setMarking] = useState(false);
+  const [mark, setMark] = useState<{ x: number; y: number } | null>(null);
+  const markRef = useRef<{ x: number; y: number } | null>(null);
+  const markTo = (s: { x: number; y: number } | null) => { markRef.current = s; setMark(o => (o?.x === s?.x && o?.y === s?.y ? o : s)); };
+  const markAsked = useRef(markReq);
+  useEffect(() => { if (markReq !== markAsked.current) { markAsked.current = markReq; if (canMark) setMarking(true); } }, [markReq, canMark]);
+  useEffect(() => { if (!canMark && marking) setMarking(false); if (!marking) markTo(null); }, [canMark, marking]);
   const [hot, setHot] = useState<VicWriteMark | null>(null);
   const hotRef = useRef<VicWriteMark | null>(null);
   const hotTo = (w: VicWriteMark | null) => { hotRef.current = w; setHot(o => (o === w ? o : w)); };
@@ -477,6 +518,13 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
       if (dist <= reach && (dist < bestD || (dist === bestD && best?.before && !w.before))) { best = w; bestD = dist; }
     }
     return best;
+  };
+  /** the square of the picture under the pointer; null off the picture */
+  const squareAt = (e: React.MouseEvent): { x: number; y: number } | null => {
+    const pic = body?.querySelector<HTMLElement>('.c64s-pic');
+    if (!pic || !picture) return null;
+    const r = pic.getBoundingClientRect(), x = (e.clientX - r.left) / scale, y = (e.clientY - r.top) / scale;
+    return x < 0 || x >= picture.width || y < 0 || y >= picture.height ? null : screenSquareAt(x, y);
   };
   const aimAt = (e: React.MouseEvent): RasterAim | null => {
     const pic = body?.querySelector<HTMLElement>('.c64s-pic');
@@ -663,6 +711,10 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
           <input type="checkbox" role="switch" className="switch" aria-label="Sprite view" checked={spritesOn} onChange={e => onSpritesOn!(e.target.checked)} />
           <span className="lbl">Sprites</span>
         </label>}
+        {canMark && <label className={cx('c64s-ext c64s-mark', marking && 'on')} title="Watch a square of the screen: a breakpoint on the picture. Turn it on and click a square of the picture (8 × 8 pixels, a character of the screen): the run then stops when the picture in it changes, after the instruction that writes a byte it is drawn from (the screen's byte, its colour, the character's picture or the bitmap), so the code that draws it is found: the digit of the lives, the score, the energy. A click on a square that is watched takes it away. The list of breakpoints (Ctrl+Alt+B) has the squares: there one is named, switched off, or set to stop as the frame ends in which its picture changed">
+          <input type="checkbox" role="switch" className="switch" aria-label="Mark a square to watch" checked={marking} onChange={e => setMarking(e.target.checked)} />
+          <span className="lbl">Watch</span>
+        </label>}
         {canLoads && onLoadsOn && <label className={cx('c64s-ext c64s-lds', loadsOn && 'on')} title="Loads: a timeline under the picture of what the disk drive and the datasette did since the run started: the KERNAL's LOAD, SAVE and OPEN calls, drive 8's motor, LED, head and the sectors it read (in the colour of their file), the datasette's motor, the pulses heard and the files of the tape they are in. Point at it for what happened then; the wheel zooms, a drag moves it, a double click shows the whole run">
           <input type="checkbox" role="switch" className="switch" aria-label="Disk and tape timeline" checked={loadsOn} onChange={e => onLoadsOn(e.target.checked)} />
           <span className="lbl">Loads</span>
@@ -689,7 +741,7 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
         <button className="icon-btn" aria-label="Close the C64 screen" title="Close the C64 screen (what the run printed is kept: open it again to see it)" onClick={onClose}><Icon name="x" size={13} /></button>
       </div>
       {bar && <div className="c64s-bar">{bar}</div>}
-      <div className={cx('c64s-body', zoomed && 'zoomed', scrolls && 'pan', keys && 'keys', aimOn && 'aim', hot && onWrite && 'on-write')} ref={setBody}
+      <div className={cx('c64s-body', zoomed && 'zoomed', scrolls && 'pan', keys && 'keys', aimOn && 'aim', hot && onWrite && 'on-write', marking && 'marking')} ref={setBody}
         {...(keys ? { tabIndex: 0, 'aria-label': 'The C64: keys typed here go to its keyboard', onKeyDown: (e: React.KeyboardEvent) => keys.onKey(e, true), onKeyUp: (e: React.KeyboardEvent) => keys.onKey(e, false), onBlur: keys.onBlur } : {})}
         onPointerDown={e => {
           downAt.current = { x: e.clientX, y: e.clientY };
@@ -701,14 +753,17 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
         onPointerMove={e => {
           const p = pan.current;
           if (p && body) { body.scrollLeft = p.left - (e.clientX - p.x); body.scrollTop = p.top - (e.clientY - p.y); }
+          if (marking) { markTo(squareAt(e)); return; }
           if (hoverOn) { const w = writeAt(e); hotTo(w); aimTo(w ? null : aimAt(e)); }
         }}
-        onPointerLeave={() => { aimTo(null); hotTo(null); }}
+        onPointerLeave={() => { aimTo(null); hotTo(null); markTo(null); }}
         onPointerUp={() => { pan.current = null; }} onPointerCancel={() => { pan.current = null; }}
         onClick={e => {
           // (one click, not a drag that panned: the second of a double click does nothing more)
           const d = downAt.current;
           if (e.detail > 1 || (d && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4)) return;
+          // (a square is being marked: the one under the pointer, and the switch is off again)
+          if (marking) { const s = markRef.current ?? squareAt(e); if (s && onSquare) { onSquare(s); setMarking(false); } return; }
           // (on a write's dot: its instruction in the code)
           const w = hotRef.current;
           if (w && onWrite) { onWrite(w.at); return; }
@@ -716,9 +771,9 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
           const a = aimRef.current ?? aimAt(e);
           if (a) onRasterLine!(a.line);
         }}
-        onDoubleClick={() => { if (!aimOn) setLarge(true); }}>
+        onDoubleClick={() => { if (!aimOn && !marking) setLarge(true); }}>
         <Picture base={base} cursor={cursor} scale={scale} dpr={room.dpr} label={label} beam={shownBeam} lines={shownLines} aim={hoverOn ? aim : null} click={aimOn}
-          writes={shownWrites} hot={shownWrites ? hot : null} hotWhere={hot && writeWhere ? writeWhere(hot.at) : null} hotClick={!!onWrite} sprites={shownSprites} />
+          writes={shownWrites} hot={shownWrites ? hot : null} hotWhere={hot && writeWhere ? writeWhere(hot.at) : null} hotClick={!!onWrite} sprites={shownSprites} squares={canMark ? squares ?? [] : null} mark={marking ? mark : null} />
       </div>
       {shownMedia && <LoadTimeline t={shownMedia} onAddr={onLoadAddr} onMenu={onLoadMenu} onGo={onLoadGo} />}
       <pre className="sr-only" aria-label="Text on the C64 screen">{lines.join('\n')}</pre>
@@ -737,7 +792,7 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
             <button ref={bigClose} className="icon-btn" aria-label="Close the large screen" title="Put the screen back beside the code (Esc)" onClick={closeLarge}><Icon name="x" size={14} /></button>
           </div>
           <div className="c64s-large-body" ref={setBigBody} onClick={closeLarge}>
-            {bigRoom.w > 0 && <Picture base={base} cursor={cursor} scale={fitScale(bigRoom.w, bigRoom.h, pw, ph, bigRoom.dpr)} dpr={bigRoom.dpr} label={`${label}, large`} beam={shownBeam} lines={shownLines} writes={shownWrites} sprites={shownSprites} />}
+            {bigRoom.w > 0 && <Picture base={base} cursor={cursor} scale={fitScale(bigRoom.w, bigRoom.h, pw, ph, bigRoom.dpr)} dpr={bigRoom.dpr} label={`${label}, large`} beam={shownBeam} lines={shownLines} writes={shownWrites} sprites={shownSprites} squares={canMark ? squares ?? [] : null} />}
           </div>
         </div>,
         document.body,

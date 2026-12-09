@@ -15,13 +15,14 @@
  * keys pressed go into the keyboard matrix (c64Key says where a key of the PC's keyboard is on the C64's).
  * ===================================================================== */
 import { applyIo, C64, Cart, Datasette, disassemble, driveDisk, driveWith, POWER_ON, readyC64, ROMH, ROML, tapPulses, TYPED_BACK, VIC_BANK_REG, type CartImage, type Cpu, type MachineState, type Roms, type StartIo } from '@mimir/sindri';
-import type { Addr } from './types';
+import type { Addr, ScreenStop } from './types';
 import { asmStartLine, type AsmCheck } from './asm-project';
 import type { AssembleResult } from './types';
 import type { ScriptCheck, ScriptEnd, ScriptRun, StackEntry } from './script';
 import { c64TextScreen, type ScriptScreen } from './script-screen';
 import { VIC_SCREEN, type RasterBeam, type VicScreen, type VicSpriteShow, type VicWriteMark } from './c64/vicscreen';
 import { VicBeam, VIC_BANK, type VicCarry, type VicWrite } from './c64/vic-beam';
+import { ScreenWatch } from './screen-watch';
 import { h2, h4 } from './util/hex';
 import { RasterLog, rasterSummary, type RasterSource, type RasterSummary } from './asm-raster';
 import { VicLineLog, type VicLineUse } from './c64/vic-lines';
@@ -264,6 +265,11 @@ export class AsmC64 {
   /** what the drive and the datasette did since the program started, and the KERNAL's loads (the timeline under the
    *  screen); null until the program starts */
   media: MediaLog | null = null;
+  /** the squares of its screen that are watched (spec 13.2g; setScreenStops): a stop one of them makes is its `hit`,
+   *  for a run to find after the instruction. The machine's own: it goes back in time with it. */
+  readonly screens: ScreenWatch;
+  /** (the instruction running wrote memory: the squares' bytes are looked at after it) */
+  private wrote = false;
   /** the run's past kept, so that the machine can be set back in time (keepPast; null: it is not kept) */
   past: C64Past | null = null;
   /** told of each thing done again to a machine set back in time as it runs on (C64Past.due): a debugger's own, as the
@@ -324,7 +330,8 @@ export class AsmC64 {
       sprites: { dma: z.sprites.dma, display: z.sprites.display, exp: z.sprites.flop, mc: Uint8Array.from(z.sprites.mc), mcBase: Uint8Array.from(z.sprites.base), ptr: Uint8Array.from(z.sprites.pointer), data: Int32Array.from(z.sprites.data) },
     } : null;
     const drawer = this.drawer = new VicBeam({ ram: m.ram, color: m.color, chars: m.chargen }, regs, { clock: m.cycles, line: m.vic.line, cycle: m.vic.lineCycle }, carry);
-    m.onMemWrite = at => drawer.touch(at);
+    this.screens = new ScreenWatch({ ram: m.ram, color: m.color });
+    m.onMemWrite = at => { drawer.touch(at); this.wrote = true; };
     // (the writes kept with the instruction that made each, for the marks of the writes; $d012, $d019 and $d01a for
     // the marks only)
     m.onVicWrite = (reg, value, at, pc) => {
@@ -585,7 +592,7 @@ export class AsmC64 {
     const ds = this.ds;
     ds.quiet = true;
     try { return f(); }
-    finally { ds.quiet = false; ds.hit = null; ds.stepping = false; const d = this.m.drive; if (d) { d.stopHit = -1; d.stopMissed = -1; d.stepIn = -1; } }
+    finally { ds.quiet = false; ds.hit = null; ds.stepping = false; this.screens.hit = null; const d = this.m.drive; if (d) { d.stopHit = -1; d.stopMissed = -1; d.stepIn = -1; } }
   }
 
   /** a stop in the drive's code passed in the middle of the instruction step() just ran (the C64 read or wrote the
@@ -1031,6 +1038,11 @@ export class AsmC64 {
     d.run(m.cycles);
     // (the collision registers as a read would find them now, for a look at the VIC's registers)
     d.collided(this.touched); m.vic.regs[0x1e] = d.spriteSprite; m.vic.regs[0x1f] = d.spriteGraphics;
+    // (the squares of the screen that are watched: the bytes they are drawn from after an instruction that wrote
+    // memory, and their pixels as a frame is drawn whole)
+    const sw = this.screens;
+    if (this.wrote) { this.wrote = false; if (sw.armed) sw.after(this.atHere); }
+    if (sw.armed && d.frames !== this.drawn) sw.frameDone(d.frame!, d.shown);
     // (a write of the instruction draws the VIC up to its cycle first: a frame can have ended there, before this; when
     // that was not counted, a program that writes as each frame ends, as Incoherent Nightmare's zoom does, kept the
     // picture of the frame before it began)
@@ -1147,10 +1159,20 @@ export class AsmC64 {
 
   /** a byte written as the CPU writes it now (a debugger's change of memory): into the I/O where it is banked in (a
    *  VIC register changes the picture from the cycle it stands at), else into RAM, under a ROM too */
-  poke(a: Addr, v: number): void { this.m.write(a & 0xffff, v & 0xff); this.past?.note({ kind: 'poke', a: a & 0xffff, v: v & 0xff }); }
+  poke(a: Addr, v: number): void { this.m.write(a & 0xffff, v & 0xff); this.wrote = false; this.screens.poked(a & 0xffff); this.past?.note({ kind: 'poke', a: a & 0xffff, v: v & 0xff }); }
   /** a byte of the RAM itself written by hand, whatever is banked in over it (a cheat's: the code it is written over may
    *  be under a ROM or the I/O when it is written) */
-  pokeRam(a: Addr, v: number): void { this.m.ram[a & 0xffff] = v & 0xff; this.past?.note({ kind: 'ram', a: a & 0xffff, v: v & 0xff }); }
+  pokeRam(a: Addr, v: number): void { this.m.ram[a & 0xffff] = v & 0xff; this.screens.poked(a & 0xffff); this.past?.note({ kind: 'ram', a: a & 0xffff, v: v & 0xff }); }
+
+  /** The squares of the screen that are watched from now on (spec 13.2g; `off`: switched off, followed and never a
+   *  stop). A debugger's: set again after the machine is set back in time, which puts them back as they were then. */
+  setScreenStops(stops: readonly (ScreenStop & { off?: boolean })[]): void {
+    const sw = this.screens, fresh = sw.set(stops, this.drawer.frame);
+    this.drawer.probe = sw.armed ? sw : null;
+    // (a new square: the bytes it is drawn from as a frame with the registers and the memory as they are now reads
+    // them, until the run's own VIC has read them: a write in the square's first frame is one of its then)
+    if (fresh) { const ahead = this.drawer.clone(); ahead.probe = sw; ahead.finish(); ahead.finish(); }
+  }
   /** a byte as the CPU sees it now (the ROMs and the I/O where they are banked in) */
   peek(a: Addr): number { return this.m.peek(a & 0xffff); }
   /** the 64 KB as the CPU sees them now: the RAM, with a cartridge's ROM where it is mapped (the bank it shows) */

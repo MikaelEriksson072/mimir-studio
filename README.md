@@ -54,7 +54,11 @@ or [64tass](https://sourceforge.net/projects/tass64/) project that assembles bac
   `SBC #1` → `#0`), or freeze the byte. A number that goes above 255 (a score, money, a clock) is searched for as
   16 bits: pairs of bytes, the low byte first or the high one, in binary or BCD. The code is scanned on its own too, for counts that look like lives and for
   reads of the VIC's collision registers. Cheats are kept in the project, copied as POKEs, or written into the files
-  as a patch.
+  as a patch. For what is seen on the screen and not found in memory there is a **breakpoint on the picture**: turn
+  on Watch over the C64 screen and click a square of it (8 × 8 pixels, a character), and the run stops after the
+  instruction that writes a byte the picture there is drawn from (the screen's byte, its colour, the character's
+  picture, the bitmap), or as the frame ends in which a sprite or a register changed it. The squares are rows of the
+  list of breakpoints.
 - **The toolchain built in:** Build & Run in VICE (`F5`) or a debugger (`Shift+F5`), packing with
   [Brokkr](https://github.com/MikaelEriksson072/Brokkr), Mimir's own cruncher, or Exomizer, build templates, a terminal
   and a Git tab.

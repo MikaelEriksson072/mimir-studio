@@ -14,7 +14,7 @@ import { cheatRunReset, cheatRunSize, cheatWatchNow, cheatWrites, CHEAT_WATCH_MO
 import { Icon } from '../lib/icons';
 import { cx } from '../lib/util';
 import { DebugValue } from './ScriptDebug';
-import { showDebugScreen, useDebugSlowTick, type ReasmDebugger } from './ReasmDebug';
+import { markDebugScreen, showDebugScreen, useDebugSlowTick, type ReasmDebugger } from './ReasmDebug';
 
 /** how many of the bytes a search has left are listed, and how many of the counts a scan found */
 const HITS_SHOWN = 200, COUNTS_SHOWN = 80;
@@ -350,6 +350,7 @@ export function CheatsView({ g, A, cheats, canStart, nameOf, newId, onCheats, on
         <p className="small" role="status">{status}</p>
         {!g.on && <button className="btn small primary" disabled={!canStart} onClick={onStart} title="Start the game in Mimir's debugger and let it run, its screen beside this tab (Debug, and Continue)"><Icon name="play" size={13} />Start the game</button>}
         {g.on && !g.busy && <button className="btn small primary" onClick={g.cont} title="Go on playing (Ctrl+Enter)"><Icon name="play" size={13} />Continue</button>}
+        {g.on && whole && <button className="btn small" onClick={markDebugScreen} title="A breakpoint on the picture, for what is seen on the screen and not found in memory: the digit of the lives, the bar of the energy. It shows the C64 screen with its Watch switch on: click the square there (8 × 8 pixels, a character), and play on. The run stops after the instruction that writes a byte the picture in the square is drawn from, in the routine that draws it; the value it draws is read just before, from where the game keeps it. The square is a row of the list of breakpoints (Ctrl+Alt+B)"><Icon name="target" size={13} />Watch a square of the screen</button>}
       </header>
       <div className="cheats-body">
         <div className="cheats-col">{searchPane}{scanPane}</div>

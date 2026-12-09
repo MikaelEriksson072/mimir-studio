@@ -38,6 +38,19 @@ export interface VicSpriteCarry { dma: number; display: number; exp: number; mc:
  *  $1000-$1fff of banks 0 and 2; null: zeros) */
 export interface VicMemory { ram: Uint8Array; color: ArrayLike<number>; chars: Uint8Array | null }
 
+/** A look at what the VIC reads for parts of the picture (the screen watch, screen-watch.ts): on the raster lines it
+ *  marks, each graphics byte read in display state is told as it is read. */
+export interface VicProbe {
+  /** by raster line (0-311): something of it is asked about */
+  readonly lines: Uint8Array;
+  /** The graphics byte read on raster line `line` for the eight pixels from the picture's `x` on (VIC_SCREEN; as
+   *  XSCROLL is then): `at` is its address in the 64 KB (-1: the character ROM's), `cell` the address the screen's byte
+   *  of its character was read from and `colour` that character's place in colour RAM (0-999; both -1: the bytes were
+   *  not read from memory, the CPU still had the bus), `bitmap` whether it is a byte of a bitmap (else a row of a
+   *  character's picture). */
+  read(line: number, x: number, at: number, cell: number, colour: number, bitmap: boolean): void;
+}
+
 /** a PAL frame: raster lines and cycles a line */
 const LINES = 312, CYCLES = 63, FRAME = LINES * CYCLES;
 /** the first of each sprite's two fetch cycles (its pointer and first byte; the other two bytes in the next) */
@@ -113,6 +126,11 @@ export class VicBeam {
   private baFrom = -1;
   private vmlCode = new Uint8Array(40);
   private vmlColor = new Uint8Array(40);
+  /** where each of the line buffer's characters was read from: its place in colour RAM (the video counter) in the high
+   *  half, the screen byte's address in the 64 KB in the low (-1: not read from memory); and who is told what is read
+   *  for parts of the picture (null: nobody) */
+  private vmlAt = new Int32Array(40).fill(-1);
+  probe: VicProbe | null = null;
   private pcByte = 0xff;
   // the graphics on their way to the pixels: fetched in this cycle (0) and the one before (1), and the shift register
   // with its character's screen byte and colour, the pixel it is at since it was loaded, the pair of bits taken last
@@ -212,6 +230,8 @@ export class VicBeam {
     }
     // (the boxes being drawn grow as the beam goes on: its own; the last frame's are done and kept as they are)
     b.showing = this.showing.map(s => ({ ...s }));
+    // (what a picture drawn ahead reads is not what the run's VIC read)
+    b.probe = null;
     return b as unknown as VicBeam;
   }
 
@@ -372,7 +392,14 @@ export class VicBeam {
       if (this.display) {
         const code = this.vmlCode[this.vmli];
         this.code0 = code; this.col0 = this.vmlColor[this.vmli];
-        this.g0 = gmode & 0x20 ? this.vr(((r[0x18] & 8) << 10) | (this.vc << 3) | this.rc) : this.vr(((r[0x18] & 0x0e) << 10) | ((ecm ? code & 0x3f : code) << 3) | this.rc);
+        const ga = gmode & 0x20 ? ((r[0x18] & 8) << 10) | (this.vc << 3) | this.rc : ((r[0x18] & 0x0e) << 10) | ((ecm ? code & 0x3f : code) << 3) | this.rc;
+        this.g0 = this.vr(ga);
+        // (the screen watch: the byte's address, and its character's, for the pixels it is drawn in a cycle later)
+        const pr = this.probe;
+        if (pr && pr.lines[L]) {
+          const bank = r[VIC_BANK], a14 = ga & 0x3fff, from = this.vmli < 40 ? this.vmlAt[this.vmli] : -1;
+          pr.read(L, 8 * s - 88 + (r[0x16] & 7), !(bank & 1) && (a14 & 0x3000) === 0x1000 ? -1 : (bank << 14) | a14, from >= 0 ? from & 0xffff : -1, from >= 0 ? from >> 16 : -1, (gmode & 0x20) !== 0);
+        }
         this.vc = (this.vc + 1) & 0x3ff; this.vmli = (this.vmli + 1) & 0x3f;
       } else this.g0 = this.vr(ecm ? 0x39ff : 0x3fff);
       this.phi1 = this.g0;
@@ -399,8 +426,11 @@ export class VicBeam {
     if (bad) this.display = true;
     // the screen's byte and colour (the second half), on a bad line: $ff until BA has been low three cycles
     if (s >= 14 && s <= 53 && bad && this.vmli < 40) {
-      if (s - this.baFrom >= 3) { this.vmlCode[this.vmli] = this.vr(((r[0x18] & 0xf0) << 6) | this.vc); this.vmlColor[this.vmli] = this.mem.color[this.vc] & 15; }
-      else { this.vmlCode[this.vmli] = 0xff; this.vmlColor[this.vmli] = this.pcByte & 15; }
+      if (s - this.baFrom >= 3) {
+        const ca = ((r[0x18] & 0xf0) << 6) | this.vc;
+        this.vmlCode[this.vmli] = this.vr(ca); this.vmlColor[this.vmli] = this.mem.color[this.vc] & 15;
+        this.vmlAt[this.vmli] = (this.vc << 16) | (r[VIC_BANK] << 14) | ca;
+      } else { this.vmlCode[this.vmli] = 0xff; this.vmlColor[this.vmli] = this.pcByte & 15; this.vmlAt[this.vmli] = -1; }
     }
     if (s === 57) {
       if (this.rc === 7) { this.vcbase = this.vc; this.display = false; }

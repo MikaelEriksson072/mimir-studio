@@ -1952,8 +1952,8 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .c64s { flex: none; display: flex; flex-direction: column; min-width: 240px; min-height: 0; border-left: 1px solid var(--line); background: var(--bg); container: c64s / inline-size; }
 /* a narrow panel: its head keeps its buttons, leaving out Extended's word (Raster's and Writes' only below 300px: a
    switch alone there says too little), then the title, then the size */
-@container c64s (max-width: 430px) { .c64s-head .c64s-ext:not(.c64s-rast):not(.c64s-wrt):not(.c64s-lds):not(.c64s-spr) .lbl { display: none; } }
-@container c64s (max-width: 300px) { .c64s-head :is(.c64s-rast, .c64s-wrt, .c64s-lds, .c64s-spr) .lbl { display: none; } }
+@container c64s (max-width: 430px) { .c64s-head .c64s-ext:not(.c64s-rast):not(.c64s-wrt):not(.c64s-lds):not(.c64s-spr):not(.c64s-mark) .lbl { display: none; } }
+@container c64s (max-width: 300px) { .c64s-head :is(.c64s-rast, .c64s-wrt, .c64s-lds, .c64s-spr, .c64s-mark) .lbl { display: none; } }
 /* (Rewind: in the head where there is room for it; the timeline's right-click menu has it at every width) */
 @container c64s (max-width: 430px) { .c64s-head .c64s-back { display: none; } }
 @container c64s (max-width: 350px) { .c64s-head .c64s-title { display: none; } }
@@ -2036,6 +2036,20 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .c64s-sprites { position: absolute; left: 0; top: 0; z-index: 1; pointer-events: none; }
 .c64s-sbox { position: absolute; box-sizing: border-box; border: 1px solid var(--sc, #fff); box-shadow: 0 0 0 1px rgb(0 0 0 / 0.65), inset 0 0 0 1px rgb(0 0 0 / 0.65); }
 .c64s-sbox.before { opacity: 0.45; }
+/* the squares of the picture that are watched (spec 13.2g): a box round each, edged with black so that it shows on any
+   colour (dashed: it does not stop the run; lit: the run stands at its stop), and the square under the pointer while
+   one is being marked, with what a click does beside it */
+.c64s-squares { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+.c64s-sq { position: absolute; box-sizing: border-box; min-width: 4px; min-height: 4px; border: 1px solid #ff5a6e; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.75), inset 0 0 0 1px rgb(0 0 0 / 0.75); }
+.c64s-sq.sq-drawn { border-color: #ffb020; }
+.c64s-sq.sq-idle { border-style: dashed; border-color: #c8c8c8; }
+.c64s-sq.sq-hit { border-width: 2px; margin: -1px; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.75), 0 0 0 3px color-mix(in srgb, var(--warn) 80%, transparent); }
+.c64s-sq.sq-aim { border-color: #fff; border-style: solid; }
+.c64s-sq-tag { position: absolute; bottom: calc(100% + 4px); width: max-content; padding: 1px 5px; border-radius: 4px; background: rgb(0 0 0 / 0.78); color: #fff; font: 10.5px/1.35 var(--font-code); white-space: nowrap; }
+.c64s-sq-tag.below { bottom: auto; top: calc(100% + 4px); }
+.c64s-sq-tag.right { left: 0; }
+.c64s-sq-tag.left { right: 0; }
+.c64s-body.marking:not(.pan) { cursor: crosshair; }
 .c64s-sbox-n { position: absolute; top: -1px; min-width: 12px; box-sizing: border-box; padding: 0 2px; border-radius: 0 0 3px 0; background: var(--sc, #fff); color: #000; font: 600 10px/12px var(--font-code); text-align: center; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.65); }
 /* the timeline of loads under the whole C64's picture (LoadTimeline.tsx): drawn on a canvas, what the pointer is at
    said over it */
@@ -3182,6 +3196,7 @@ button.dbg-flag.dbg-flag-set:hover { border-color: var(--accent-hi); }
 .breaks-tbl tbody tr.off .break-where, .breaks-tbl tbody tr.off .break-cond, .breaks-tbl tbody tr.off .addr-link, .breaks-tbl tbody tr.off .break-kind { opacity: 0.5; }
 .break-kind { display: inline-block; padding: 0 6px; border-radius: 4px; font: 600 10px/16px var(--font-ui); text-transform: uppercase; letter-spacing: 0.05em; color: #fff; background: #d6373c; }
 .break-kind.k-access { color: var(--warn); background: transparent; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 60%, transparent); }
+.break-kind.k-screen { color: #ff8a98; background: transparent; box-shadow: inset 0 0 0 1px color-mix(in srgb, #ff5a6e 70%, transparent); }
 .break-kind.k-drive { color: var(--hint); background: transparent; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hint) 60%, transparent); }
 .break-here { margin-left: 6px; color: var(--err); font: 600 10.5px var(--font-ui); }
 .break-name { min-width: 14ch; }
