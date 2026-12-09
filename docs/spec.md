@@ -7390,6 +7390,69 @@ Inte byggt: värden i tre bytes eller fler (sex siffror BCD: sök de fyra som ä
 genomsökningen av koden (*Found in the code*) listar ett pars två bytes var för sig; fusk i kod som står i ROM (en cartridges ROM kan inte skrivas över: bara
 RAM skrivs), och en färdig trainer-meny framför spelet (ett fusk blir en patch, eller POKEs).
 
+### 13.2e Listan över brytpunkter (fliken Breakpoints)
+
+Alla ställen där Mimirs debugger stannar står i en lista: fliken **Breakpoints** i nedre panelen (2026-12-09), efter
+*Relocated*, med antalet på fliken. Den finns alltid i ett re-assembler-projekt, också utan brytpunkter (då säger den
+hur en sätts), och inte i ett Assembler-projekt (dess brytpunkter står på rader i källkoden, 10.7). Listan tas fram
+med `Ctrl+Alt+B` (kommandot *Show the breakpoints* i paletten, `breakpoints`), med *Breakpoints: the list* i menyn vid
+Debug-knappens pil, eller med **The list…** under brytpunkterna i debuggerns panel (13.2c). Med tangenten får raden
+för markörens rad i listningen tangentbordet (annars den första).
+
+Listan har tre sorters stopp, i den ordningen:
+
+| Sort | Märke | Vad det är |
+|------|-------|------------|
+| brytpunkt | `BREAK` | en instruktion i programmet (`Project.breakpoints`, 13.2b), med sitt villkor (13.2c) |
+| stopp på minnesåtkomst | `WRITE` / `ACCESS` | ett minnesområde som stoppar körningen före instruktionen som skriver (eller läser) det (`Project.accessStops`) |
+| brytpunkt i stationens kod | `1541` | en adress i 1541:ans eget minne (`Project.driveBreaks`) |
+
+Varje rad har:
+
+- **en kryssruta**: av/på. Ett avstängt stopp står kvar i listan och i listningen men ingen debugger stannar där:
+  varken Mimirs egen (hela C64:an eller bara minnet), ett skripts egen C64 (`debug.c64`) eller en extern debugger
+  (Shift+F5 får bara de som är på). I listningen ritas en avstängd brytpunkt blekt med märket `break off`, i den levande
+  koden och i källkodsfliken som en ihålig prick, och i debuggerns panel står `· off` efter den.
+- **adressen** (med banken för en cartridge): ett klick visar stället. Finns adressen i listningen går markören dit
+  (under Debug visas då listningen i den levande kodens ställe); annars visas den i Memory. En brytpunkt i stationens
+  kod öppnar stationens kolumn när hela C64:an debuggas.
+- **ett namn**, användarens eget (högst 60 tecken): ett klick på det, eller `F2` på raden, öppnar ett fält i raden;
+  Enter sparar, Esc ångrar. Namnet står i listningens märke (`break Count up`), i debuggerns panel och i raden *Stopped
+  at the breakpoint …*.
+- **var**: stället i ord (`loop+3`) och instruktionen eller byten där som listningen skriver dem; `not in the listing`
+  för en brytpunkt i minne som listningen saknar (satt i den levande koden).
+- **vad som stoppar**: brytpunktens villkor (`when a == 3, every 4th time`, eller `every time`); ett klick öppnar
+  villkorets dialog. Under Debug sägs om villkoret gäller just nu. För ett stopp på åtkomst `when written` eller `when
+  read or written`; ett klick byter mellan dem.
+- **Hits** (bara under Debug): hur många gånger körningen stannat där (med villkoret uppfyllt). Raden körningen står
+  på är markerad med `◀ here`.
+- knappar: **Run to** (kör fram till instruktionen; startar Debug om den inte är igång), **Go to** och **Remove**.
+
+Över raderna: antalet (och hur många som är av), ett **filter** (namn, adress, etikett, instruktion, villkor, sort,
+`on`/`off`; varje ord ska finnas), ett fält som **lägger till** ett stopp (sorten väljs: brytpunkt på en adress eller
+etikett, stopp på skrivning eller på läsning och skrivning av en adress eller ett område `$d020-$d02e`, eller en
+adress i 1541:ans kod; fel sägs under fältet: ingen adress, data i listningen, finns redan), **All on** och **All
+off**, **Copy** (listan som text, en rad per stopp) och **Remove all**. Med ett filter gäller de fyra knapparna
+raderna som visas (*Remove shown*).
+
+Tangenter på en rad: `↑` `↓` `Home` `End` flyttar, `Enter` går till stället, mellanslag slår av eller på, `F2` namnger,
+`Del` tar bort (tangentbordet stannar i listan, på raden efter). Dubbelklick går till stället. Högerklick har
+samma val samt *Copy the address* och, för en brytpunkt, villkoret.
+
+Namn och av/på sparas i projektet i `Project.breakInfo`: `Record<nyckel, { name?, off? }>`, där nyckeln är
+brytpunktens adress (`"2064"`, som i `breakConds`), `a<start>-<slut>` för ett stopp på åtkomst och `d<adress>` för en
+brytpunkt i stationens kod (kärnan: `break-list.ts` med `breakRows`, `liveBreaks`, `tidyBreakInfo`, `withBreakInfo`,
+`breakMatches`). Ett stopp som tas bort tar sitt namn med sig, vilken väg det än tas bort (F8, den levande kodens
+marginal, panelens kryss, ett skript, *Remove all breakpoints and watches*). Allt är steg som `Ctrl+Z` tar tillbaka.
+Analysen, källkoden och utdata ser inget av det.
+
+Rättat på vägen: `driveBreaks` saknades i projektfilens två scheman (`schemas.ts`), så brytpunkter i stationens kod
+föll bort när projektet sparades eller öppnades i skrivbordsappen. De finns där nu, med `breakInfo`.
+
+Inte byggt: listan för ett Assembler-projekts brytpunkter (de ligger per fil och rad i Assemblerns eget lager, inte i
+projektet), namn från ett skript (`debug.addBreakpoint` sätter inget namn; `debug.breakpoints` listar också de
+avstängda), och bevakningarna (watches), som har sin egen lista i debuggerns panel.
+
 ### 13.3 VICE binary monitor (M3)
 
 Med `-binarymonitor` (TCP 6502) kan appen: sätta brytpunkter från listningen, läsa minne och register live, synka listningsmarkören med PC vid stopp, och "hot reload" genom att skriva om ett minnesområde utan omstart. Det ger också dynamisk täckning: adresser som körs i VICE men inte hittats statiskt kan föreslås som nya startpunkter.

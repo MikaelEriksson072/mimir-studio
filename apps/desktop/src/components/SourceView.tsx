@@ -283,14 +283,14 @@ export function SourceView({ R, A, S, path, setPath, cursor, onNavigate, theme, 
     const whole = (i: number) => new monaco.Range(i + 1, 1, i + 1, 1);
     for (const a of debug.breakpoints) {
       const i = sourceLineOf(lines, a); if (i < 0) continue;
-      const c = debug.condOf(a);
-      out.push({ range: whole(i), options: { isWholeLine: true, linesDecorationsClassName: 'mon-bp-gut', linesDecorationsTooltip: `Breakpoint${c ? `: Mimir's Debug stops here only ${c}` : ": Mimir's Debug (Ctrl+F5) and a debugger started with Shift+F5 stop here"} (F8 on the line removes it, Ctrl+F8 while Mimir debugs)` } });
+      const c = debug.condOf(a), off = debug.breakOff.has(a);
+      out.push({ range: whole(i), options: { isWholeLine: true, linesDecorationsClassName: off ? 'mon-bp-gut off' : 'mon-bp-gut', linesDecorationsTooltip: off ? 'Breakpoint, switched off in the list of breakpoints (Ctrl+Alt+B): no debugger stops here until it is on again' : `Breakpoint${c ? `: Mimir's Debug stops here only ${c}` : ": Mimir's Debug (Ctrl+F5) and a debugger started with Shift+F5 stop here"} (F8 on the line removes it, Ctrl+F8 while Mimir debugs)` } });
     }
     const pcAt = debug.pc != null ? sourceLineOf(lines, debug.pc) : -1, callAt = debug.callAt != null ? sourceLineOf(lines, debug.callAt) : -1;
     if (pcAt >= 0) out.push({ range: whole(pcAt), options: { isWholeLine: true, className: debug.pcBp ? 'scr-pc-line scr-pc-bp' : 'scr-pc-line', linesDecorationsClassName: 'mon-pc-gut', overviewRuler: { color: debug.pcBp ? '#e5484d' : '#7c8cff', position: monaco.editor.OverviewRulerLane.Full } } });
     if (callAt >= 0 && callAt !== pcAt) out.push({ range: whole(callAt), options: { isWholeLine: true, className: 'scr-call-line', linesDecorationsClassName: 'mon-call-gut' } });
     dbgDeco.current.set(out);
-  }, [state, debug?.on, debug?.pc, debug?.pcBp, debug?.callAt, debug?.breakpoints, cur?.path, cur?.text, R]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [state, debug?.on, debug?.pc, debug?.pcBp, debug?.callAt, debug?.breakpoints, debug?.breakOff, cur?.path, cur?.text, R]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // the scripts at the file's lines (spec 10.3): their name after the line, what each does with it in the hover
   useEffect(() => {

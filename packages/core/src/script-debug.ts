@@ -55,8 +55,10 @@ import { liveApi, type ScriptDebugCommand, type ScriptDebugLive, debugCommandTex
 import { accessBits, accessName, coverRanges, DEBUG_BREAKS, profileRows, sessionCond, traceRows, type SessionCond } from './script-debug-tools';
 import { h2, h4 } from './util/hex';
 
-/** the re-assembler's breakpoints, their conditions, its stops on access and its watches (the project's, 13.2b/c) */
-export interface ScriptDebugMarks { breakpoints: Addr[]; conds: Record<number, BreakCond>; accessStops: AccessStop[]; watches: Addr[] }
+/** the re-assembler's breakpoints, their conditions, its stops on access and its watches (the project's, 13.2b/c);
+ *  `off`: the keys of the stops the user switched off in the list of breakpoints (13.2e, break-list.ts), which a
+ *  script's own C64 does not stop at either */
+export interface ScriptDebugMarks { breakpoints: Addr[]; conds: Record<number, BreakCond>; accessStops: AccessStop[]; watches: Addr[]; off?: readonly string[] }
 
 /** The app's debugger as a script is given it (null: the run is not given it). `kind`: whose it is, the Assembler's
  *  (breakpoints on lines) or the re-assembler's (`marks`, on addresses); missing: the Assembler's. */
@@ -129,7 +131,7 @@ export function debugApi(data: ScriptDebugData | null, ctx: DebugCtx, asked: (r:
   /* ---- the app's own debugger ---- */
   const kind: 'assembler' | 'reassembler' | null = data ? data.kind ?? 'assembler' : null;
   let bps = data && kind === 'assembler' ? data.breakpoints.map(b => ({ ...b })) : [];
-  const marks: ScriptDebugMarks = { breakpoints: [...(data?.marks?.breakpoints ?? [])], conds: { ...(data?.marks?.conds ?? {}) }, accessStops: (data?.marks?.accessStops ?? []).map(s => ({ ...s })), watches: [...(data?.marks?.watches ?? [])] };
+  const marks: ScriptDebugMarks = { breakpoints: [...(data?.marks?.breakpoints ?? [])], conds: { ...(data?.marks?.conds ?? {}) }, accessStops: (data?.marks?.accessStops ?? []).map(s => ({ ...s })), watches: [...(data?.marks?.watches ?? [])], off: [...(data?.marks?.off ?? [])] };
   let changed = false, marked = false, open: ScriptDebugRequest['open'], written: boolean | undefined;
   const commands: ScriptDebugCommand[] = [];
   const need = (what: string) => { if (!data) throw new Error(`${what}: the app's debugger is not given to this run: it is the re-assembler's or the Assembler's, in a project with a program. debug.start(address) steps code in the script's memory in any project`); };

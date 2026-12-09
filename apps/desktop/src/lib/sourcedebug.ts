@@ -12,6 +12,8 @@ export type SourceDebugKey = 'step' | 'back' | 'backOver' | 'backOut' | 'over' |
 export interface SourceDebug {
   on: boolean; pc: Addr | null; pcBp: boolean; callAt: Addr | null;
   breakpoints: ReadonlySet<Addr>; condOf: (a: Addr) => string | null;
+  /** the breakpoints switched off in the list of breakpoints (spec 13.2e): their marks are hollow */
+  breakOff: ReadonlySet<Addr>;
   onKey: (k: SourceDebugKey) => void;
 }
 

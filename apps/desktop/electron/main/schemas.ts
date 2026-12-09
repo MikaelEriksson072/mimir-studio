@@ -163,6 +163,10 @@ const reloc = z.object({ start: at, end: at, to: at }).refine(r => r.start < r.e
 /** bytes the user called junk (spec 11.7): start-end, end excluded */
 /** conditions on breakpoints (spec 13.2c): by the breakpoint's address, the expression that must hold and every n-th time */
 const breakConds = z.record(z.string().regex(/^\d{1,9}$/), z.object({ when: z.string().max(400).optional(), every: z.number().int().min(2).max(1000000000).optional() }));
+/** what the user said of a stop of the debugger's (spec 13.2e): its name and that it is off, by the stop's key */
+const breakInfo = z.record(z.string().regex(/^(\d{1,9}|d\d{1,5}|a\d{1,9}-\d{1,9})$/), z.object({ name: z.string().max(60).optional(), off: z.boolean().optional() }));
+/** breakpoints in the 1541's code (spec 13.2c): addresses of the drive's own memory */
+const driveBreaks = z.array(z.number().int().min(0).max(0xffff)).max(4096);
 /** the cheats found for the program (spec 13.2d): bytes written over its code (`was`: the byte each replaces) or held at a value */
 const byteValue = z.number().int().min(0).max(255);
 const cheatShape = { name: z.string().max(120), pokes: z.array(z.object({ at, value: byteValue, was: byteValue.optional() })).min(1).max(256), off: z.boolean().optional(), how: z.string().max(600).optional() };
@@ -258,6 +262,9 @@ export const serializedProjectSchema = z.object({
   accessStops: accessStops.optional(),
   // conditions on breakpoints, by address (spec 13.2c)
   breakConds: breakConds.optional(),
+  // breakpoints in the drive's code (spec 13.2c), and the stops' names and which are off (spec 13.2e)
+  driveBreaks: driveBreaks.optional(),
+  breakInfo: breakInfo.optional(),
   // the cheats found for the program (spec 13.2d)
   cheats: serializedCheats.optional(),
   // project files from before cartridges, and those without one, have none
@@ -306,6 +313,9 @@ export const projectSchema = z.object({
   accessStops: accessStops.optional(),
   // conditions on breakpoints, by address (spec 13.2c)
   breakConds: breakConds.optional(),
+  // breakpoints in the drive's code (spec 13.2c), and the stops' names and which are off (spec 13.2e)
+  driveBreaks: driveBreaks.optional(),
+  breakInfo: breakInfo.optional(),
   // the cheats found for the program (spec 13.2d)
   cheats: cheats.optional(),
   cart: z.object({ name: fileName, crt: crtBytes, repaired: z.string().max(2000).optional() }).nullable().optional(),

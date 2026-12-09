@@ -13,7 +13,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { create } from 'zustand';
 import { cheatRevert, cheatsApply, type Cheat } from '@mimir/core';
 import { cheatWrites } from '../lib/cheatrun';
-import { compileCond, condStops, condText, disassembleBytes, entersWritten, kindInfo, readyConds, tidyCond, writtenAround, type BreakCond, type CondContext, type ReadyCond, type RunFinding, type RunTrace } from '@mimir/core';
+import { accessKey, compileCond, condStops, condText, type BreakInfo, disassembleBytes, entersWritten, kindInfo, readyConds, tidyCond, writtenAround, type BreakCond, type CondContext, type ReadyCond, type RunFinding, type RunTrace } from '@mimir/core';
 import { Modal } from './Modal';
 import { profileAddrOf, profileLineOf, type Profile, type ProfileSummary, type RasterSummary } from '@mimir/core';
 import { RasterPane } from './AsmRaster';
@@ -178,11 +178,18 @@ export interface ReasmDebugHost {
    *  CPU's address) */
   namesIn: (space: number) => ReadonlyMap<Addr, string>;
   breakpoints: ReadonlySet<Addr>;
+  /** the list of breakpoints (spec 13.2e): the breakpoints switched off there (they are shown, and no run stops at
+   *  them), the stops' names and switches by key, and the list asked for */
+  breakOff: ReadonlySet<Addr>;
+  breakInfo: Readonly<Record<string, BreakInfo>>;
+  onBreakList: () => void;
   /** a breakpoint put on (or taken off) an address the listing has no instruction at: the live code's */
   onBreakpoint: (a: Addr) => void;
   /** the breakpoints in the 1541's code (the project's: addresses of the drive's own memory), and one put on or
    *  taken off */
   driveBreaks: ReadonlySet<number>;
+  /** (those of them that are on: what the drive's CPU stops at) */
+  driveLive: ReadonlySet<number>;
   onDriveBreak: (a: number) => void;
   /** the breakpoints' conditions (the project's, by address), the names an expression may use, and the dialog for
    *  the one at `a` asked for */
@@ -192,6 +199,8 @@ export interface ReasmDebugHost {
   watches: readonly Addr[];
   /** the memory whose access stops the run (the project's), and one of them switched (put in, or taken away) */
   accessStops: readonly AccessStop[];
+  /** (those of them that are on: what a run stops at) */
+  accessLive: readonly AccessStop[];
   onAccessStop: (range: { start: Addr; end: Addr }, on: AccessStop['on']) => void;
   /** the project's cheats (spec 13.2d): the ones that are on are written into the machine's memory as the run goes
    *  (over code where the code they replace is, a freeze each frame), and taken out when they are switched off */
@@ -487,11 +496,11 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   /** the machine's stops in the drive's code: the project's breakpoints there, and where a run goes on to */
   const driveStopsTo = (m: Debugging['m']) => {
     if (!(m instanceof AsmC64)) return;
-    const t = driveTo.current, b = h.current.driveBreaks;
+    const t = driveTo.current, b = h.current.driveLive;
     m.setDriveStops(t == null ? b : [...b, t]);
   };
   // (one set or removed while it is debugged, or as it runs, is the machine's at once)
-  useEffect(() => { const d = dbgRef.current; if (d) driveStopsTo(d.m); }, [dbg, host.driveBreaks]);
+  useEffect(() => { const d = dbgRef.current; if (d) driveStopsTo(d.m); }, [dbg, host.driveLive]);
   /** the debugger stopped: the listing at its instruction (outside the program, at the one it is running for) */
   const stopped = (d: Debugging) => {
     if (dbgRef.current !== d) return;
@@ -506,7 +515,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
         driveTold.current = dh;
         // (its code is shown: a breakpoint of the project's met with the drive's column closed)
         if (!follow) setFollow(true);
-        const mine = h.current.driveBreaks.has(dh.pc);
+        const mine = h.current.driveLive.has(dh.pc);
         if (dh.late && dh.step) h.current.toast(`The drive ran ${dh.late} cycle${dh.late === 1 ? '' : 's'} more than the one instruction: the C64 was reading or writing the serial bus then, and the past is not kept to set it back before that. With Rewind on (the C64 screen's head) a step of the drive's is one instruction`, 'warn');
         else if (dh.step) { /* (a step of the drive's: where it stands is seen) */ }
         else if (dh.late) h.current.toast(`Stopped: drive 8 passed ${mine ? 'its breakpoint at ' : ''}$${h4(dh.pc)} ${dh.late} cycle${dh.late === 1 ? '' : 's'} ago. The C64 was reading or writing the serial bus then, and the past is not kept to set it back before that: with Rewind on (the C64 screen's head) the drive stops at the instruction itself`, 'warn');
@@ -618,13 +627,14 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
       return (m: Pick<ScriptMachine, 'cpu'>) => { cheatWrites.note(peek, m.cpu); return base ? base(m) : false; };
     };
     const ownStops = () => {
-      const bps = h.current.breakpoints, mask = maskOf(h.current.accessStops), written = writtenRef.current, conds = condsOf();
+      const bps = h.current.breakpoints, bpOff = h.current.breakOff, mask = maskOf(h.current.accessLive), written = writtenRef.current, conds = condsOf();
       // (the whole C64's stops on loads: one met stops the run after the instruction that met it)
       const ml = mach instanceof AsmC64 && mach.media?.stopping ? mach.media : null;
       if (!stop && !bps.size && !mask && !written && !ml) return null;
       // a breakpoint (on the listing's instruction the PC is at): with a condition only when it holds, and every n-th
       // time (the times are counted)
-      const atBreak = () => { if (!bps.size) return false; const l = at(mach); return bps.has(l) && condStops(conds.get(l), condCtx(mach), d.hits, l); };
+      // (not one switched off in the list of breakpoints)
+      const atBreak = () => { if (!bps.size) return false; const l = at(mach); return bps.has(l) && !bpOff.has(l) && condStops(conds.get(l), condCtx(mach), d.hits, l); };
       // (an access that stops it: the instruction that is about to make it is the next one; a hand-over to code the
       // program wrote: the instruction it jumped to)
       if (mask || written) return (m: Pick<ScriptMachine, 'cpu'>) => (stop ? stop(m) : false) || atBreak() || (mask ? stopsAccess(mask, accessOf(peek, m.cpu)) : false) || (written && handOver(d)) || (ml != null && ml.hit != null);
@@ -893,7 +903,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   const pc = idle && shown ? place!.addr : null;
   const site = idle && place?.kind === 'rom' ? reasmCallSite(idle.p, idle.m) : null;
   return {
-    on: !!dbg, busy, whole: dbg?.m instanceof AsmC64, timed: busy && timed, follow, setFollow, pc, site, place, liveAt: idle && place?.kind === 'live' ? place.at : null, atBp: !!idle && !!place && host.breakpoints.has(place.addr), kind, setKind, live, seen, joy, setJoy, stopWritten, setStopWritten, entered, takeMemory,
+    on: !!dbg, busy, whole: dbg?.m instanceof AsmC64, timed: busy && timed, follow, setFollow, pc, site, place, liveAt: idle && place?.kind === 'live' ? place.at : null, atBp: !!idle && !!place && host.breakpoints.has(place.addr) && !host.breakOff.has(place.addr), kind, setKind, live, seen, joy, setJoy, stopWritten, setStopWritten, entered, takeMemory,
     loadStops, switchLoadStop, clearLoadStops, loadMenu, goToTime,
     start, now, steps, runTo, driveRunTo, driveStep, runToLine, setReg, setPcAt, poke, ram, pokeRam, cover, condNow, resetProfile, step, over, out, loop, cont, pause, stop, back, backOver, backOut, goBack, canBack: !!idle && idle.m instanceof AsmC64 && idle.m.canStepBack, canBackOut: !!idle && idle.m instanceof AsmC64 && idle.m.canOutBack, d: dbg, host, c64Keys, c64Release,
     canFreeze: dbg?.m instanceof AsmC64 && dbg.m.canFreeze, freeze,
@@ -1034,38 +1044,39 @@ const spanText = (s: { start: Addr; end: Addr }) => `$${h4(s.start)}${s.end - s.
  *  it holds now, and how many times the run was at it with its condition holding. A click on the address shows it in
  *  the listing. */
 function BreakRows({ g, d }: { g: ReasmDebugger; d: Debugging }) {
-  const { breakpoints, breakConds, nameOf, addrText, onPlace, onBreakCond } = g.host;
+  const { breakpoints, breakOff, breakInfo, breakConds, nameOf, addrText, onPlace, onBreakCond, onBreakList } = g.host;
   if (!breakpoints.size) return null;
   const list = [...breakpoints].sort((a, b) => a - b);
   return (
     <DebugSection id="breaks" title="Breakpoints" count={list.length}>
       <table className="dbg-stack reasm-dbg-breaks" aria-label="Breakpoints">
         <tbody>{list.map(a => {
-          const c = tidyCond(breakConds[a]), now = c && !g.busy ? g.condNow(a) : null, n = d.hits.get(a) ?? 0;
+          const c = tidyCond(breakConds[a]), now = c && !g.busy ? g.condNow(a) : null, n = d.hits.get(a) ?? 0, off = breakOff.has(a), name = breakInfo[a]?.name;
           return (
-            <tr key={a}>
+            <tr key={a} className={cx(off && 'bp-off')} title={off ? 'Switched off in the list of breakpoints: the run goes past it' : undefined}>
               <td className="mono"><button className="addr-link" title={`Show ${nameOf(a)} in the listing`} onClick={() => { onPlace(a); if (g.host.has(a)) showCode('listing'); }}>{addrText(a)}</button></td>
               <td className="dbg-note">{c
                 ? <button className={cx('dbg-cond', now && !now.holds && 'off', now?.error && 'bad')} onClick={() => onBreakCond(a)} title={now?.error ? `The condition cannot be read (${now.error}): the breakpoint stops every time. A click changes it` : `${now ? (now.holds ? 'It holds now. ' : 'It does not hold now. ') : ''}A click changes the condition`}>{condText(c)}</button>
-                : <span className="dim">{nameOf(a)}</span>}{n > 0 && <span className="dim" title={`The run was here ${n} time${n === 1 ? '' : 's'}${c ? ' with the condition holding' : ''}`}> ×{n}</span>}</td>
+                : <span className="dim">{name ?? nameOf(a)}</span>}{c && name && <span className="dim"> · {name}</span>}{off && <span className="dim"> · off</span>}{n > 0 && <span className="dim" title={`The run was here ${n} time${n === 1 ? '' : 's'}${c ? ' with the condition holding' : ''}`}> ×{n}</span>}</td>
               <td><button className="dbg-stop-btn" aria-label={`Condition of the breakpoint at $${h4(a)}`} title={c ? 'Change or remove the condition' : 'Give the breakpoint a condition: stop only when an expression holds, or every n-th time'} onClick={() => onBreakCond(a)}>{c ? '✎' : 'if'}</button></td>
             </tr>);
         })}</tbody>
       </table>
+      <button className="btn small reasm-dbg-list" onClick={onBreakList} title="The list of every stop of the debugger's in the bottom panel: name them, switch them off without removing them, go to them, remove them (Ctrl+Alt+B)">The list…</button>
     </DebugSection>
   );
 }
 
 /** the memory whose access stops the run, each with what stops it and a button that takes it away */
 function StopRows({ g }: { g: ReasmDebugger }) {
-  const { accessStops, onAccessStop, nameOf } = g.host;
+  const { accessStops, accessLive, breakInfo, onAccessStop, nameOf } = g.host;
   if (!accessStops.length) return null;
   return (
     <DebugSection id="stops" title="Stops on access" count={accessStops.length}>
       <table className="dbg-stack reasm-dbg-stops" aria-label="Stops on access">
-        <tbody>{accessStops.map(s => <tr key={`${s.start}-${s.end}`}>
+        <tbody>{accessStops.map(s => <tr key={`${s.start}-${s.end}`} className={cx(!accessLive.includes(s) && 'bp-off')}>
           <td className="mono">{spanText(s)}</td>
-          <td className="dbg-note">{s.on === 'access' ? 'read or written' : 'written'}<span className="dim"> · {nameOf(s.start)}</span></td>
+          <td className="dbg-note">{s.on === 'access' ? 'read or written' : 'written'}<span className="dim"> · {breakInfo[accessKey(s)]?.name ?? nameOf(s.start)}{accessLive.includes(s) ? '' : ' · off'}</span></td>
           <td><button className="dbg-stop-btn" aria-label={`Remove the stop on ${spanText(s)}`} title="Take this stop away" onClick={() => onAccessStop(s, s.on)}>×</button></td>
         </tr>)}</tbody>
       </table>
@@ -1142,7 +1153,7 @@ export function ReasmDebugSide({ g, names: plain, rowWidth }: { g: ReasmDebugger
   const side = useRun(s => s.side), rate = useRun(s => s.rate);
   const d = g.d;
   if (!d) return null;
-  const { nameOf, addrText, labels, toast, watches, accessStops } = g.host;
+  const { nameOf, addrText, labels, toast, watches, accessLive: accessStops } = g.host;
   // the tabs' keys: the arrows go to the other tab, as in a row of tabs
   const tabKey = (e: React.KeyboardEvent) => {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
@@ -1169,6 +1180,7 @@ export function ReasmDebugSide({ g, names: plain, rowWidth }: { g: ReasmDebugger
   const acc = g.busy || !accessStops.length ? null : nextAccess(a => m.peek(a), m.cpu);
   const hit = acc && accessStops.find(s => acc.addr >= s.start && acc.addr < s.end && (s.on === 'access' || acc.how !== 'read'));
   // at a breakpoint whose condition does not hold now (stepped onto it): said so, not as a stop at it
+  const bpName = g.atBp ? g.host.breakInfo[pc]?.name : undefined;
   const cond = g.atBp ? tidyCond(g.host.breakConds[pc]) : null, condHolds = cond ? g.condNow(pc)?.holds !== false : true;
   const ent = g.busy ? null : g.entered;
   const wrote = ent ? writtenAround(a => m.wroteAt(a), ent.at) : null;
@@ -1183,7 +1195,7 @@ export function ReasmDebugSide({ g, names: plain, rowWidth }: { g: ReasmDebugger
           title="The C64's screen: what the program shows. Continue in the whole C64 shows it while the program runs">C64 screen</button>
       </div>}
       <DebugFoldsCtx.Provider value={folds}>
-      <DebugPanel dense m={m} prev={d.prev} names={names} busy={g.busy} atBp={g.atBp && condHolds ? `the instruction at ${addrText(pc)}${cond ? ` (${condText(cond)})` : ''}` : null} where={where} note={note} more={<>{ent && wrote && <div className="reasm-dbg-entered" role="group" aria-label="Code the program wrote">
+      <DebugPanel dense m={m} prev={d.prev} names={names} busy={g.busy} atBp={g.atBp && condHolds ? `${bpName ? `“${bpName}”, ` : ''}the instruction at ${addrText(pc)}${cond ? ` (${condText(cond)})` : ''}` : null} where={where} note={note} more={<>{ent && wrote && <div className="reasm-dbg-entered" role="group" aria-label="Code the program wrote">
           <p className="small">The run wrote <b className="mono">{spanText(wrote)}</b> ({(wrote.end - wrote.start).toLocaleString('en-US')} bytes) around it. As a file it is re-assembled like any program, its start where the run jumped to. Debugging ends.</p>
           <div className="reasm-dbg-entered-btns">
             <button className="btn small" onClick={() => g.takeMemory(true)} title="The memory as a file of this project, beside the files it has: the analysis reads the code where the run jumped to">Add to this project</button>
@@ -1261,7 +1273,7 @@ export function ReasmLiveCode({ g, names, cursor, onMemory }: { g: ReasmDebugger
   // (the instructions that ran since the lines were drawn last are lit: one after a step, the loop a run is in)
   const lit = useTracedSince(d ? d.m.trace : null);
   if (!d || at == null) return null;
-  const m = d.m, { breakpoints, onBreakpoint, has, addrText } = g.host, check = d.p.check, peek = (a: Addr) => m.peek(a);
+  const m = d.m, { breakpoints, breakOff, onBreakpoint, has, addrText } = g.host, check = d.p.check, peek = (a: Addr) => m.peek(a);
   // (a copy: its lines are the listing's, as far from them as the PC is from the instruction it was copied from)
   const off = kind === 'copy' && place ? place.addr - place.at : 0;
   /** what the listing has at the machine's address `a`, where memory still has the files' bytes */
@@ -1342,11 +1354,11 @@ export function ReasmLiveCode({ g, names, cursor, onMemory }: { g: ReasmDebugger
             // (a breakpoint is the listing's where the listing has the address: a cartridge's bank by its bank address)
             const ba = breakAt(l.a), bp = breakpoints.has(ba), listedHere = has(ba);
             return (
-              <tr key={l.a} ref={l.a === at ? row : undefined} className={cx('live-row', l.a === at && 'at-pc', l.a === at && bp && 'at-pc-bp', l.data && 'data', l.ran && 'ran', !l.data && lit.has(c64 ? c64.here(l.a) : l.a) && 'lit', listedHere && cursor != null && cursor >= ba && cursor < ba + l.n && 'cur')}
+              <tr key={l.a} ref={l.a === at ? row : undefined} className={cx('live-row', l.a === at && 'at-pc', l.a === at && bp && !breakOff.has(ba) && 'at-pc-bp', l.data && 'data', l.ran && 'ran', !l.data && lit.has(c64 ? c64.here(l.a) : l.a) && 'lit', listedHere && cursor != null && cursor >= ba && cursor < ba + l.n && 'cur')}
                 // (a line the listing has: the listing's cursor goes there, for the keys that go by it and the inspector)
                 onClick={() => { if (listedHere && !g.busy) g.host.onPlace(ba); }} onContextMenu={e => menu(e, l)}
                 onDoubleClick={() => { if (!l.data && l.a !== at && !g.busy) g.runTo(ba); }} title={l.data || g.busy ? undefined : l.a === at ? 'This instruction runs next' : 'Double-click: run on to this instruction'}>
-                <td className="live-bp">{!l.data && <button className={cx('live-bp-btn', bp && 'on')} aria-pressed={bp} aria-label={`Breakpoint at $${h4(l.a)}`} title={bp ? 'Remove the breakpoint' : 'Set a breakpoint here: the run stops when it gets to this address'} onClick={e => { e.stopPropagation(); onBreakpoint(ba); }} />}</td>
+                <td className="live-bp">{!l.data && <button className={cx('live-bp-btn', bp && 'on', bp && breakOff.has(ba) && 'off')} aria-pressed={bp} aria-label={`Breakpoint at $${h4(l.a)}`} title={bp ? breakOff.has(ba) ? 'Remove the breakpoint (it is switched off in the list of breakpoints: the run goes past it)' : 'Remove the breakpoint' : 'Set a breakpoint here: the run stops when it gets to this address'} onClick={e => { e.stopPropagation(); onBreakpoint(ba); }} />}</td>
                 <td className="live-adr">{h4(l.a)}</td>
                 <td className="live-bytes">{l.bytes.length > 3 ? `${l.bytes.slice(0, 3).map(b => h2(b)).join(' ')}…` : l.bytes.map(b => h2(b)).join(' ')}</td>
                 <td className={cx('live-text', l.ill && 'ill')}>{l.text}{names.get(l.a) ? <span className="dim"> · {names.get(l.a)}</span> : null}</td>

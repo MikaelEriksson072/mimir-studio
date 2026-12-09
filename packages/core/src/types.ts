@@ -5,6 +5,7 @@
 
 import type { CartMode } from './c64/memconfig';
 import type { BreakCond } from './break-cond';
+import type { BreakInfo } from './break-list';
 import type { StartIo } from '@mimir/sindri';
 
 export type Addr = number; // 0x0000–0xffff
@@ -502,6 +503,10 @@ export interface Project {
    *  its code, and its DOS ROM), sorted. Mimir's debugger in the whole C64 stops when the drive's CPU gets to one.
    *  Missing: none */
   driveBreaks?: number[];
+  /** what the user said of a stop of the debugger's (spec 13.2e, break-list.ts): its name, and that it is switched off
+   *  (no debugger stops at it; it stays in the list and in the listing). By the stop's key: a breakpoint's address, an
+   *  access stop's `a<start>-<end>`, a drive breakpoint's `d<address>`. Missing: none */
+  breakInfo?: Record<string, BreakInfo>;
   bookmarks: Record<Addr, Bookmark>; // the user's notes on addresses (the Bookmarks list); not written to the source
   /** zero-page bytes the user joined into a 16-bit variable, by the low byte's address: true, `$a` low and `$a+1` high
    *  (written `name` and `name+1`); false, two variables even where the analysis made a pointer. Missing: none */
@@ -681,6 +686,8 @@ export interface SerializedProject {
   cheats?: Omit<Cheat, 'id'>[];
   /** missing in project files from before breakpoints in the drive's code, and in those without any */
   driveBreaks?: number[];
+  /** missing in project files from before breakpoints had names and could be switched off, and in those without any */
+  breakInfo?: Record<string, BreakInfo>;
   /** missing in project files from before bookmarks */
   bookmarks?: Record<Addr, Bookmark>;
   /** missing in project files from before zero-page pairs, and in those without one */

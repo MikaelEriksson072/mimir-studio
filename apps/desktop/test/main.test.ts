@@ -329,6 +329,22 @@ describe('schemas', () => {
     expect(parsed.overrides[0].type).toBe('data');
   });
 
+  it('keeps the breakpoints in the drive\'s code, and the stops\' names and switches (spec 13.2e)', () => {
+    const p = { ...demoProject(), breakpoints: [0x0810], accessStops: [{ start: 0xd020, end: 0xd021, on: 'write' as const }], driveBreaks: [0x0500, 0xeb22], breakInfo: { 2064: { name: 'Start', off: true }, 'a53280-53281': { name: 'Border' }, d1280: { off: true } } };
+    const json = JSON.parse(JSON.stringify(serializeProject(p)));
+    const parsed = serializedProjectSchema.parse(json);
+    expect(parsed.driveBreaks).toEqual([0x0500, 0xeb22]);
+    expect(parsed.breakInfo).toEqual(p.breakInfo);
+    expect(deserializeProject(parsed as SerializedProject).breakInfo).toEqual(p.breakInfo);
+    // (the project as the window sends it to be saved)
+    const sent = projectSchema.parse(p);
+    expect(sent.driveBreaks).toEqual([0x0500, 0xeb22]);
+    expect(sent.breakInfo).toEqual(p.breakInfo);
+    expect(projectSchema.safeParse({ ...p, breakInfo: { 'not a key': { name: 'x' } } }).success).toBe(false);
+    expect(projectSchema.safeParse({ ...p, breakInfo: { 2064: { name: 'x'.repeat(61) } } }).success).toBe(false);
+    expect(projectSchema.safeParse({ ...p, driveBreaks: [0x10000] }).success).toBe(false);
+  });
+
   it('reads comment lines and blocks, and older files without them', () => {
     const p = { ...demoProject(), notes: { 0x0810: { text: 'set up' }, 0x0900: { text: 'two\nlines', block: true } } };
     const json = JSON.parse(JSON.stringify(serializeProject(p)));

@@ -62,10 +62,10 @@ export function ReasmDriveCode({ g, rowWidth }: { g: ReasmDebugger; rowWidth: ()
   useEffect(() => { keepInView(row.current, box.current); }, [pc, busy, on]);
   const [typed, setTyped] = useState('');
   if (!on) return null;
-  const { driveBreaks, onDriveBreak } = g.host, breaks = [...driveBreaks].sort((a, b) => a - b);
+  const { driveBreaks, driveLive, onDriveBreak } = g.host, breaks = [...driveBreaks].sort((a, b) => a - b);
   // (the breakpoint in its code the run met: it stands at it, before its instruction; not where a run on to a line
   // ended, which has none)
-  const hit = busy ? null : c64!.driveHit, atBreak = !!hit && !hit.late && hit.pc === pc && driveBreaks.has(pc);
+  const hit = busy ? null : c64!.driveHit, atBreak = !!hit && !hit.late && hit.pc === pc && driveLive.has(pc);
   const addTyped = () => {
     const a = typedAddr(typed);
     if (a == null) { g.host.toast(`"${typed.trim()}" is not an address of the drive's memory: four hex digits, as 0500 or $eb22`, 'warn'); return; }
@@ -112,7 +112,7 @@ export function ReasmDriveCode({ g, rowWidth }: { g: ReasmDebugger; rowWidth: ()
           <div className="reasm-drive-bps small" role="group" aria-label="Breakpoints in the drive's code">
             <span className="drv-bps-name" title="Breakpoints in the drive's code, kept with the project: the whole C64 stops when the 1541's CPU gets to one, before the instruction there runs. Click the dot before a line of the code, or type an address that is not shown (a loader's code before it is sent to the drive)">Breakpoints</span>
             {breaks.map(a => (
-              <span key={a} className={cx('drv-bp', atBreak && a === pc && 'at')}>
+              <span key={a} className={cx('drv-bp', atBreak && a === pc && 'at', !driveLive.has(a) && 'off')} title={driveLive.has(a) ? undefined : 'Switched off in the list of breakpoints: the drive runs past it'}>
                 <span className="mono">${h4(a)}</span>
                 <button className="drv-bp-x" aria-label={`Remove the drive's breakpoint at $${h4(a)}`} title={`Remove the breakpoint at $${h4(a)}`} onClick={() => onDriveBreak(a)}>×</button>
               </span>
@@ -123,10 +123,10 @@ export function ReasmDriveCode({ g, rowWidth }: { g: ReasmDebugger; rowWidth: ()
           <div className="reasm-live-code reasm-drive-code" ref={box}>
             <table aria-label="The drive's memory as code"><tbody>
               {lines.map(l => { const bp = !l.data && driveBreaks.has(l.a); return (
-                <tr key={l.a} ref={l.a === now.pc ? row : undefined} className={cx('live-row', l.a === now.pc && 'at-pc', l.a === now.pc && bp && 'at-pc-bp', l.data && 'data', l.ran && 'ran', !l.data && ranSince(l.a) && 'lit')}
+                <tr key={l.a} ref={l.a === now.pc ? row : undefined} className={cx('live-row', l.a === now.pc && 'at-pc', l.a === now.pc && bp && driveLive.has(l.a) && 'at-pc-bp', l.data && 'data', l.ran && 'ran', !l.data && ranSince(l.a) && 'lit')}
                   onDoubleClick={() => { if (!l.data && l.a !== now.pc && !busy) g.driveRunTo(l.a); }}
                   title={l.data ? undefined : l.a === now.pc ? `The drive's CPU runs this instruction next${l.times ? ` (it ran ${l.times.toLocaleString('en-US')} time${l.times === 1 ? '' : 's'})` : ''}` : `${l.times ? `Ran ${l.times.toLocaleString('en-US')} time${l.times === 1 ? '' : 's'}` : 'Has not run'}${busy ? '' : '. Double-click: run on until the drive gets to this instruction'}`}>
-                  <td className="live-bp">{!l.data && <button className={cx('live-bp-btn', bp && 'on')} aria-pressed={bp} aria-label={`Drive breakpoint at $${h4(l.a)}`} title={bp ? 'Remove the breakpoint' : 'Set a breakpoint here: the whole C64 stops when the drive\'s CPU gets to this instruction'} onClick={() => onDriveBreak(l.a)} onDoubleClick={e => e.stopPropagation()} />}</td>
+                  <td className="live-bp">{!l.data && <button className={cx('live-bp-btn', bp && 'on', bp && !driveLive.has(l.a) && 'off')} aria-pressed={bp} aria-label={`Drive breakpoint at $${h4(l.a)}`} title={bp ? 'Remove the breakpoint' : 'Set a breakpoint here: the whole C64 stops when the drive\'s CPU gets to this instruction'} onClick={() => onDriveBreak(l.a)} onDoubleClick={e => e.stopPropagation()} />}</td>
                   <td className="live-adr">{h4(l.a)}</td>
                   <td className="live-bytes">{l.bytes.map(b => h2(b)).join(' ')}</td>
                   <td className={cx('live-text', l.ill && 'ill')}>{l.text}</td>

@@ -43,6 +43,7 @@ import { findSys, type C64, type Roms } from '@mimir/sindri';
 import { AsmC64, C64_KEYS, FRAME_CYCLES, PAL_CLOCK, type AsmC64Program } from './asm-c64';
 import { asmAddrOf, asmLineAt, type AsmCheck } from './asm-project';
 import { asmLoopAt, asmLoopLeft } from './asm-loop';
+import { accessKey, breakKey } from './break-list';
 import { OPC } from './cpu/opcodes';
 import { accessOf, asListed, copiedFrom, entersWritten, reasmC64, reasmDebugProgram, reasmRunFindings, type ReasmDebugProgram, type ReasmDebugProject } from './reasm-debug';
 import { RunTrace } from './run-trace';
@@ -439,8 +440,10 @@ export function c64Session(ctx: DebugCtx, c: DebugC64Ctx, where: unknown, opts: 
   if (q.breakpoints !== false) {
     if (asmBps && check && check === ctx.project()) for (const b of asmBps) { const a = asmAddrOf(check, b.file, b.line); if (a != null) addBreak({ addr: a, file: b.file, line: b.line }, {}, 'debug.c64'); }
     if (marks && reasm) {
-      for (const a of marks.breakpoints) { const k = marks.conds[a]; try { addBreak({ addr: a }, { ...(k?.when ? { when: k.when } : {}), ...(k?.every ? { every: k.every } : {}) }, 'debug.c64'); } catch { addBreak({ addr: a }, {}, 'debug.c64'); } }
-      for (const s of marks.accessStops) if (s.start >= 0 && s.end <= 0x10000 && breaks.length + accesses.length < DEBUG_BREAKS) { accesses.push({ id: ++ids, addr: s.start, length: s.end - s.start, bits: s.on === 'access' ? 3 : 1, hits: 0 }); }
+      // (not the ones switched off in the list of breakpoints)
+      const off = new Set(marks.off ?? []);
+      for (const a of marks.breakpoints) { if (off.has(breakKey(a))) continue; const k = marks.conds[a]; try { addBreak({ addr: a }, { ...(k?.when ? { when: k.when } : {}), ...(k?.every ? { every: k.every } : {}) }, 'debug.c64'); } catch { addBreak({ addr: a }, {}, 'debug.c64'); } }
+      for (const s of marks.accessStops) if (!off.has(accessKey(s)) && s.start >= 0 && s.end <= 0x10000 && breaks.length + accesses.length < DEBUG_BREAKS) { accesses.push({ id: ++ids, addr: s.start, length: s.end - s.start, bits: s.on === 'access' ? 3 : 1, hits: 0 }); }
       remask();
     }
   }

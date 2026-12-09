@@ -644,6 +644,12 @@ main.main { container: editor / inline-size; }
 .zp-tag.watch-tag { color: var(--accent-hi); border-color: var(--accent-hi); }
 .row.bp .adr { color: #e5484d; font-weight: 600; }
 .row.bp { box-shadow: inset 3px 0 0 #e5484d; }
+/* (a breakpoint switched off in the list of breakpoints, 13.2e: hollow, the run goes past it) */
+.row.bp.bp-off .adr { color: var(--fg-3); font-weight: 400; }
+.row.bp.bp-off { box-shadow: inset 3px 0 0 color-mix(in srgb, #e5484d 40%, transparent); }
+.zp-tag.bp-tag.off { color: #e5484d; background: transparent; }
+.zp-tag.bp-tag .bp-name { text-transform: none; letter-spacing: 0; font-weight: 500; }
+.zp-tag.stop-tag.off { opacity: 0.55; }
 .zp-tag { display: inline-block; margin-left: 10px; padding: 0 6px; border-radius: 4px; font: 600 10px/16px var(--font-ui); text-transform: uppercase; letter-spacing: 0.05em; color: var(--warn); box-shadow: inset 0 0 0 1px currentColor; vertical-align: 1px; }
 .edit-pop.zp { border-color: var(--warn); }
 .edit-pop label .zp-tag { margin-left: 8px; }
@@ -3062,6 +3068,7 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .live-bp-btn { width: 12px; height: 12px; border-radius: 50%; border: 1px solid transparent; background: transparent; padding: 0; cursor: pointer; vertical-align: -1px; }
 .live-row:hover .live-bp-btn { border-color: color-mix(in srgb, var(--err) 55%, transparent); }
 .live-bp-btn.on { background: var(--err); border-color: var(--err); }
+.live-bp-btn.on.off { background: transparent; }
 .reasm-live-code .live-adr { color: var(--fg-3); width: 5ch; }
 .reasm-live-code .live-bytes { color: var(--fg-3); width: 10ch; }
 .reasm-live-code .live-text.ill { color: var(--warn-fg, var(--bm-amber)); }
@@ -3101,6 +3108,8 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .drv-bp { display: inline-flex; align-items: center; gap: 1px; padding: 0 1px 0 5px; border-radius: 9px; border: 1px solid color-mix(in srgb, var(--err) 45%, transparent); font-size: 11.5px; line-height: 16px; }
 .drv-bp::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--err); margin-right: 4px; }
 .drv-bp.at { background: color-mix(in srgb, var(--err) 26%, transparent); }
+.drv-bp.off { opacity: 0.55; }
+.drv-bp.off::before { background: transparent; box-shadow: inset 0 0 0 1.5px var(--err); }
 .drv-bp-x { border: 0; background: transparent; color: var(--fg-3); cursor: pointer; padding: 0 4px; font-size: 13px; line-height: 16px; }
 .drv-bp-x:hover { color: var(--fg); }
 .drv-bp-add { width: 7ch; box-sizing: content-box; padding: 0 5px; height: 17px; font-size: 11.5px; border: 1px solid var(--line-2); border-radius: 3px; background: var(--bg); color: var(--fg); }
@@ -3152,6 +3161,41 @@ button.dbg-flag.dbg-flag-set:hover { border-color: var(--accent-hi); }
 .dbg-cond.off { color: var(--fg-3); }
 .dbg-cond.bad { color: var(--err); }
 .reasm-dbg-breaks td:last-child { text-align: right; padding-right: 0; }
+.reasm-dbg-breaks tr.bp-off td, .reasm-dbg-stops tr.bp-off td { opacity: 0.55; }
+.reasm-dbg-list { margin-top: 4px; }
+/* ---- the list of breakpoints (13.2e): a tab of the bottom panel ---- */
+.breaks-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.breaks-head .grow { flex: 1; }
+.breaks-filter { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 7px; border: 1px solid var(--line); border-radius: 5px; background: var(--bg); color: var(--fg-3); }
+.breaks-filter input { width: 22ch; border: 0; background: none; outline: none; color: var(--fg); font-size: 12px; }
+.breaks-add { display: inline-flex; align-items: center; gap: 4px; }
+.breaks-add select, .breaks-add input { height: 24px; border: 1px solid var(--line-2); border-radius: 5px; background: var(--bg); color: var(--fg); font-size: 12px; padding: 0 6px; }
+.breaks-add input { width: 20ch; }
+.breaks-add input[aria-invalid="true"] { border-color: var(--err); }
+.breaks-error { margin: -2px 0 6px; }
+.breaks-tbl td { white-space: nowrap; vertical-align: middle; }
+.breaks-tbl th:first-child, .breaks-tbl td.break-on { width: 22px; padding-right: 0; }
+.breaks-tbl tbody tr { cursor: default; }
+.breaks-tbl tbody tr:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+.breaks-tbl tbody tr.cur td:first-child { box-shadow: inset 2px 0 var(--accent); }
+.breaks-tbl tbody tr.here { background: color-mix(in srgb, var(--err) 12%, transparent); }
+.breaks-tbl tbody tr.off .break-where, .breaks-tbl tbody tr.off .break-cond, .breaks-tbl tbody tr.off .addr-link, .breaks-tbl tbody tr.off .break-kind { opacity: 0.5; }
+.break-kind { display: inline-block; padding: 0 6px; border-radius: 4px; font: 600 10px/16px var(--font-ui); text-transform: uppercase; letter-spacing: 0.05em; color: #fff; background: #d6373c; }
+.break-kind.k-access { color: var(--warn); background: transparent; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 60%, transparent); }
+.break-kind.k-drive { color: var(--hint); background: transparent; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hint) 60%, transparent); }
+.break-here { margin-left: 6px; color: var(--err); font: 600 10.5px var(--font-ui); }
+.break-name { min-width: 14ch; }
+.break-name input { width: 100%; min-width: 18ch; height: 22px; border: 1px solid var(--accent); border-radius: 4px; background: var(--bg); color: var(--fg); font-size: 12.5px; padding: 0 5px; }
+.break-name-btn { border: 0; background: none; padding: 1px 4px; margin-left: -4px; border-radius: 4px; font: inherit; font-weight: 600; color: var(--fg); cursor: text; max-width: 34ch; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.break-name-btn:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.break-name-btn.none { font-weight: 400; color: var(--fg-3); font-style: italic; }
+.break-where { max-width: 46ch; overflow: hidden; text-overflow: ellipsis; }
+.break-code { margin-left: 10px; color: var(--fg-3); font-size: 12px; }
+.break-cond .dbg-cond.none { color: var(--fg-3); }
+.break-hits { color: var(--fg-2); }
+.breaks-tbl .row-actions { text-align: right; padding-right: 0; }
+.breaks-tbl .row-actions .icon-btn { width: 24px; height: 22px; }
+.breaks-help { margin: 8px 0 0; }
 .break-cond .field { margin-bottom: 8px; }
 /* the Debugger tab of the bottom panel: tabs of its own over what the run left */
 .reasm-dbg-tabs { display: flex; flex-direction: column; min-height: 100%; }
@@ -3161,6 +3205,7 @@ button.dbg-flag.dbg-flag-set:hover { border-color: var(--accent-hi); }
 /* Mimir's debugger in the source tab: the code beside the panel, a breakpoint's dot, the line it is at and the one it runs for */
 .reasm-dbg-row > .source { min-width: 0; }
 .monaco-editor .mon-bp-gut { width: 9px !important; height: 9px !important; margin: 5px 0 0 2px; border-radius: 50%; background: var(--err); }
+.monaco-editor .mon-bp-gut.off { background: transparent; box-shadow: inset 0 0 0 1.5px var(--err); }
 .monaco-editor .mon-pc-gut { background: var(--accent); width: 3px !important; margin-left: 3px; }
 .monaco-editor .mon-call-gut { background: var(--hint); width: 3px !important; margin-left: 3px; }
 /* the debugger's row: what the PC's keys are on the C64's screen */

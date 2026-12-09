@@ -139,6 +139,7 @@ export { RunTrace, TRACE_SIZE, type TraceEntry } from './run-trace';
 export { CHEAT_IN, CHEAT_OP, CHEAT_TESTS, CheatSearch, CheatWrites, cheatBasic, cheatCode, cheatFollowsRam, cheatFreezes, cheatHitBytes, cheatHitHi, cheatHitLo, cheatHitNumber, cheatHitPokes, cheatHitValue, cheatKeep, cheatKeep16, cheatName, cheatOffers, cheatRegDead, cheatRelText, cheatRevert, cheatRuns, cheatsApply, cheatScan, cheatStartValue, cheatState, cheatsText, cheatTestOf, cheatTestText, cheatWriters,
   type CheatCollision, type CheatCounter, type CheatHit, type CheatInit, type CheatKept, type CheatOffer, type CheatScan, type CheatState, type CheatStep, type CheatSure, type CheatTest, type CheatTestHow, type CheatWriteKind, type CheatWriter, type CheatWriteSeen } from './cheats';
 export { compileCond, condStops, condText, readyConds, tidyCond, type BreakCond, type CondContext, type CondFn, type ReadyCond } from './break-cond';
+export { BREAK_NAME_MAX, accessKey, breakKey, breakMatches, breakRows, breakSpan, driveKey, liveBreaks, tidyBreakInfo, tidyBreakName, withBreakInfo, type BreakInfo, type BreakKind, type BreakRow } from './break-list';
 export { readOceanDisk, type OceanDisk, type OceanDiskFile } from './c64/ocean-disk';
 export { reasmC64, reasmCallSite, reasmDebugProgram, reasmMachine, reasmTapeLoad, reasmDiskLoad, type ReasmDebugProgram, type ReasmDebugProject, type ReasmStart } from './reasm-debug';
 export { asListed, copiedFrom, listedAt, liveLines, LIVE_CODE, LIVE_DATA, LIVE_DATA_ROW, type LiveLine, type LiveListed } from './reasm-debug';
