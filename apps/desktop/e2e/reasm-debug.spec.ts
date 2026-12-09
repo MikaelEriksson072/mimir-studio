@@ -2642,3 +2642,77 @@ test('Run back in the whole C64 shows the run\'s pictures the last first: an ani
   await bar.getByRole('button', { name: 'Stop' }).click();
   await expect(bar).toBeHidden();
 });
+
+/** 10 SYS2061: the border has the keyboard's rows as they read with every column asked (no key: 15, light grey; with
+ *  CTRL down, row 2: 11)
+ *    080d sei / 080e lda #$00 / 0810 sta $dc00 / 0813 lda $dc01 / 0816 sta $d020 / 0819 jmp $0813 */
+const KEYS_BORDER = [0x01, 0x08, 0x0b, 0x08, 0x0a, 0x00, 0x9e, 0x32, 0x30, 0x36, 0x31, 0x00, 0x00, 0x00,
+  0x78, 0xa9, 0x00, 0x8d, 0x00, 0xdc, 0xad, 0x01, 0xdc, 0x8d, 0x20, 0xd0, 0x4c, 0x13, 0x08];
+
+test('the keys of Run back are not left held in the C64: Ctrl+Shift+Enter with the C64\'s screen in focus, the run paused and on again past where it stood', async ({ app, page, workDir }) => {
+  const vice = 'C:/C64/VICE';
+  const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };
+  test.skip(!process.env.C64_ROMS && !found(), 'needs VICE\'s ROMs');
+  const file = join(workDir, 'keys.prg');
+  writeFileSync(file, Uint8Array.from(KEYS_BORDER));
+  await waitForListing(page);
+  await stubDialogs(app, { open: [file] });
+  await page.keyboard.press('Control+o');
+  await expect(toast(page, 'Loaded keys.prg at $0801')).toBeVisible();
+  await waitForListing(page);
+  await runsIn(page, /whole C64/);
+  const bar = page.getByRole('group', { name: 'Debugging' });
+  const screen = page.getByRole('region', { name: 'C64 screen' });
+  await page.keyboard.press('Control+F5');
+  await expect(bar).toContainText('the whole C64: RUN typed at READY', { timeout: 30_000 });
+  const tabs = page.getByRole('tablist', { name: 'Beside the listing' }), screenTab = tabs.getByRole('tab', { name: 'C64 screen' });
+  await screenTab.click();
+  const picture = screen.getByRole('img').first();
+  await expect(picture).toBeVisible();
+  await screen.getByRole('combobox', { name: 'CPU speed' }).selectOption('1');
+  const border = () => picture.evaluate((cv: HTMLCanvasElement) => { const k = cv.width / 384, d = cv.getContext('2d')!.getImageData(Math.floor(5 * k), Math.floor(5 * k), 1, 1).data; return `${d[0]},${d[1]},${d[2]}`; });
+  const pause = bar.getByRole('button', { name: 'Pause' }), runBack = bar.getByRole('button', { name: /^Run back/ });
+  // the border with no key held, and with CTRL held: the keys typed on the screen are the C64's
+  await page.keyboard.press('Control+Enter');
+  await expect(pause).toBeVisible();
+  await page.waitForTimeout(1500);
+  const free = await border();
+  await picture.click();
+  await page.keyboard.down('Control');
+  await expect.poll(border).not.toBe(free);
+  const ctrl = await border();
+  await page.keyboard.up('Control');
+  await expect.poll(border).toBe(free);
+  await pause.click();
+  await expect(runBack).toBeEnabled();
+
+  // Ctrl+Shift+Enter with the screen in focus: Ctrl and Shift go down in the C64 where the run stands, and the run goes
+  // back; they are let go while it does
+  await screenTab.click();
+  await picture.click();
+  await page.keyboard.down('Control');
+  await page.keyboard.down('Shift');
+  await page.keyboard.press('Enter');
+  await expect(bar).toContainText('RUNNING BACK');
+  await page.keyboard.up('Shift');
+  await page.keyboard.up('Control');
+  await page.waitForTimeout(1200);
+  await pause.click();
+  await expect(toast(page, /^Paused at \d+\.\d+ s, [\d,]+ instructions back/)).toBeVisible();
+  await expect(runBack).toBeEnabled();
+
+  // on again, past where the run stood when it was sent back: no key is held there
+  await bar.getByRole('button', { name: 'Continue' }).click();
+  await expect(pause).toBeVisible();
+  await page.waitForTimeout(4000);
+  expect(await border(), `the border with CTRL held is ${ctrl}`).toBe(free);
+  // and a key typed now is the only one held
+  await screenTab.click();
+  await picture.click();
+  await page.keyboard.down('Control');
+  await expect.poll(border).toBe(ctrl);
+  await page.keyboard.up('Control');
+  await expect.poll(border).toBe(free);
+  await pause.click();
+  await bar.getByRole('button', { name: 'Stop' }).click();
+});

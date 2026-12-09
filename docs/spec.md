@@ -5804,6 +5804,15 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     medan den går bakåt (en tangent hade gjort körningen till en ny därifrån); görs något annat med maskinen
     (en disk byts, ett fusk slås av) slutar sökningen där maskinen står. Knappen är grå som *Back* (det förflutna
     sparas inte, eller når inte längre bak), och tangenten säger varför.
+    **Kommandonas egna tangenter** (2026-12-09): med C64-skärmen i fokus är Ctrl och Shift i Ctrl+Shift+Enter
+    också C64:ans CTRL och SHIFT. De trycktes ned i maskinen där körningen stod, släppen togs inte medan den gick
+    bakåt, och en körning framåt förbi samma ställe gick sedan vidare med CTRL nedtryckt; släpptes de efter en paus
+    räknades släppet som en tangent i en maskin som står tillbaka i tiden, och allt inspelat efter den släpptes.
+    Nu släpps tangenterna i maskinen där körningen står innan den ställs tillbaka (*Run back*, *Back*, *Back
+    over*, *Back out* och ett klick i tidslinjen medan körningen står: `keysUp`), ett släpp medan den går bakåt
+    följs i fönstret utan att ges till maskinen, och i en maskin som står tillbaka i tiden ges Ctrl, Shift och
+    Alt ensamma inte till den: de är kommandonas tangenter (Ctrl+Enter), och tillsammans med en annan tangent går
+    de till C64:an med den. Joystickens eldknapp (höger Ctrl med en joystick vald) är en tangent som förut.
     Inte gjort: stoppet där körningen hoppar in i kod programmet skrev frågas inte baklänges (det går efter ett
     märke körningen framåt sätter när den stannar där); Assemblerns debugger och skriptens `debug` har inte *Run
     back*; körning i enbart minnet har inget förflutet. Prövat: core `test/run-back.test.ts` (samma stopp som
@@ -5817,7 +5826,9 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     en brytpunkt en instruktion och 514 instruktioner bak, och förbi en som är avslagen) och *Run back in the
     whole C64 shows the run's pictures the last first: …* (en ram som byter färg varje bildruta: på skärmen är
     varje färg den före den förra i en fjärdedels hastighet, *Pause* stannar där bilden står, och *Continue*
-    därifrån går framåt igen).
+    därifrån går framåt igen) och *the keys of Run back are not left held in the C64: …* (ett program som visar
+    tangentbordets rader i ramen: efter Ctrl+Shift+Enter med skärmen i fokus, paus och *Continue* förbi stället där
+    körningen stod är ingen tangent nedtryckt; före ändringen var CTRL det).
     **I Assemblerns debugger** (2026-12-06, användarens önskan: steg bakåt i Assemblerns debugger): Assemblerns
     Debug i hela C64:an har allt detta. Körningens förflutna sparas från programmets första instruktion, där Debug
     stannar först (`AsmC64.keepPast`, med *Rewind* och *Loads* på), verktygsraden har *Back*, *Back over* och *Back out* efter

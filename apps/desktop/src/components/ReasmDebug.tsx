@@ -866,12 +866,17 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     if (m.diskIn && m.diskIn !== disk) media.onDiskIs(m.diskIn);
     if (m.tapeIn && m.tapeIn !== tapeNow) media.onTapeIs(m.tapeIn);
   };
+  /** The keys held in the C64 are let go where the run stands, before the machine is set back from there (the keys of
+   *  the debugger's own commands, Ctrl and Shift of Ctrl+Shift+Enter with the C64's screen in focus): their release is
+   *  not given to a machine set back, since it would let go of what is recorded after where it stands, and a run
+   *  forwards over this place again would go on with them held. */
+  const keysUp = (m: AsmC64) => { if (m.past && !m.past.back) { m.setKeys([]); m.setJoy(1, 0); m.setJoy(2, 0); } };
   const goToTime = (cycles: number) => {
     const d = dbgRef.current, m = d?.m;
     // (not while a run backwards looks through the past: Pause first)
     if (!d || !(m instanceof AsmC64) || !m.past || backRun.current) return;
     const running = busyRef.current;
-    if (!running) { before(d); left(); }
+    if (!running) { before(d); left(); keysUp(m); }
     going.current = true;
     let at: number | null;
     try { at = m.goTo(cycles); } finally { going.current = false; }
@@ -890,7 +895,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     if (!m.past) return 'Going back needs the run\'s past kept: Going back in time (Rewind) in the right-click menu of the timeline under the C64 screen, with Loads on';
     if (how === 'out' && m.calledAt == null) return 'Nothing to go back out of: the run is in no routine that a JSR called or an interrupt started';
     if (how === 'out' ? !m.canOutBack : !m.canStepBack) return how === 'out' ? 'The routine was called before the earliest time the run\'s past is kept from' : 'No further back: this is the earliest the run\'s past is kept from';
-    before(d); left();
+    before(d); left(); keysUp(m);
     going.current = true;
     try { if (how === 'step') m.stepBack(steps); else if (how === 'over') m.overBack(); else m.outBack(); } finally { going.current = false; }
     m.media?.setStops(loadStopsRef.current); m.media?.takeHit(); screensTo(m);
@@ -921,6 +926,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     if (why || !(m instanceof AsmC64)) { if (why) h.current.toast(why, 'info'); return; }
     before(d); left();
     m.media?.takeHit();
+    keysUp(m);
     const search = new RunBack(m, d);
     const ctx = () => condCtx(m), by = () => at(m);
     /** the stops as they are now: one set or switched off while it runs is the next part's */
@@ -1042,8 +1048,12 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   // the keys typed on the C64's screen go into its keyboard matrix (the PC's held, each where it is on the C64)
   const c64Keys = (e: React.KeyboardEvent, down: boolean) => {
     const m = dbgRef.current?.m;
-    // (a run backwards plays the keys that were pressed then: one pressed now would make the run a new one from there)
-    if (backRun.current) return;
+    // (a run backwards plays the keys that were pressed then: one pressed now would make the run a new one from there.
+    // One let go meanwhile is let go here all the same, or it would be held when the next key is pressed)
+    if (backRun.current) {
+      if (!down) { heldKeys.current.delete(e.code); joyHeld.current &= ~(JOY_BITS[e.code] ?? 0); }
+      return;
+    }
     // a joystick's keys first (its fire button is Right Ctrl, which is held with the arrow keys)
     const port = joyRef.current, bit = port ? JOY_BITS[e.code] : 0;
     if (m instanceof AsmC64 && port && bit) {
@@ -1057,6 +1067,10 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     if (!k) return;
     e.preventDefault(); e.stopPropagation();
     if (down) heldKeys.current.set(e.code, k); else heldKeys.current.delete(e.code);
+    // (the machine set back in time: Ctrl, Shift or Alt alone is not given to it, which would let go of all that is
+    // recorded after where it stands. They are the keys of the debugger's own commands, Ctrl+Enter for one; held with
+    // another key they go to the C64 with it)
+    if (m.past?.back && /^(Control|Shift|Alt)/.test(e.code)) return;
     m.setKeys(c64Held([...heldKeys.current].map(([code, key]) => ({ code, key }))));
   };
   // (set back in time, the keys held are the ones recorded: let go when a key is pressed there, not by the focus)
