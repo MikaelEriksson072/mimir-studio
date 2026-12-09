@@ -89,7 +89,7 @@ export function debugRequestText(r: ScriptDebugRequest): string[] {
   return [
     ...(r.breakpoints ? [r.breakpoints.length ? `breakpoints: ${r.breakpoints.slice(0, 8).map(b => `${b.file} line ${b.line}`).join(', ')}${r.breakpoints.length > 8 ? ` and ${r.breakpoints.length - 8} more` : ''}` : 'breakpoints: none'] : []),
     ...(m ? [`${m.breakpoints.length ? `breakpoints: ${m.breakpoints.slice(0, 8).map(a => { const c = tidyCond(m.conds[a]); return `$${h4(a)}${c ? ` (${condText(c)})` : ''}`; }).join(', ')}${m.breakpoints.length > 8 ? ` and ${m.breakpoints.length - 8} more` : ''}` : 'breakpoints: none'}`,
-      ...(m.accessStops.length ? [`stops on access: ${m.accessStops.slice(0, 6).map(s => `$${h4(s.start)}${s.end - s.start > 1 ? `-$${h4(s.end - 1)}` : ''} (${s.on === 'access' ? 'read or written' : 'written'})`).join(', ')}${m.accessStops.length > 6 ? ` and ${m.accessStops.length - 6} more` : ''}`] : []),
+      ...(m.accessStops.length ? [`stops on access: ${m.accessStops.slice(0, 6).map(s => `$${h4(s.start)}${s.end - s.start > 1 ? `-$${h4(s.end - 1)}` : ''} (${s.on === 'access' ? 'read or written' : s.on === 'read' ? 'read' : s.on === 'change' ? 'changed' : s.on === 'none' ? 'watched only' : 'written'})`).join(', ')}${m.accessStops.length > 6 ? ` and ${m.accessStops.length - 6} more` : ''}`] : []),
       ...(m.watches.length ? [`watches: ${m.watches.slice(0, 8).map(a => `$${h4(a)}`).join(', ')}${m.watches.length > 8 ? ` and ${m.watches.length - 8} more` : ''}`] : [])] : []),
     ...(r.stopWritten != null ? [r.stopWritten ? 'Debug stops where the run jumps into code the program wrote' : 'Debug does not stop where the run jumps into code the program wrote'] : []),
     ...(r.open ? [`Debug started${r.open.machine === 'c64' ? ', in the whole C64' : r.open.machine === 'memory' ? ', in memory' : ''}${r.open.from != null ? `, from $${h4(r.open.from)}` : ''}${r.open.to != null ? `, run to ${typeof r.open.to === 'number' ? `$${h4(r.open.to)}` : `${r.open.to.file} line ${r.open.to.line}`}` : r.open.go ? ', run to the first breakpoint' : ', stopped at the program\'s first instruction'}`] : []),
@@ -486,12 +486,12 @@ export function debugApi(data: ScriptDebugData | null, ctx: DebugCtx, asked: (r:
     addAccessStop(s: unknown, e?: unknown, on?: unknown) {
       needReasm('debug.addAccessStop');
       // (addAccessStop(address, "access"): one byte)
-      const one = typeof e === 'string' && /^(write|access|both)$/i.test(e) && on === undefined;
+      const one = typeof e === 'string' && /^(write|access|both|read|change)$/i.test(e) && on === undefined;
       const start = listed(s), end = one || e == null ? start + 1 : typeof e === 'number' && e === 0x10000 ? 0x10000 : listed(e);
       if (end <= start) throw new RangeError(`debug.addAccessStop: the end ($${h4(end)}) is not after the start ($${h4(start)}): the end is the address after the last byte`);
       const how = String((one ? e : on) ?? 'write').toLowerCase();
-      if (how !== 'write' && how !== 'access' && how !== 'both') throw new TypeError(`debug.addAccessStop: the app's debugger stops on "write" or on "access" (read or written), not "${how}"`);
-      marks.accessStops = [...marks.accessStops.filter(x => !(x.start === start && x.end === end)), { start, end, on: how === 'write' ? 'write' as const : 'access' as const }].sort((x, y) => x.start - y.start || x.end - y.end);
+      if (how !== 'write' && how !== 'access' && how !== 'both' && how !== 'read' && how !== 'change') throw new TypeError(`debug.addAccessStop: the app's debugger stops on "write", on "read", on "access" (read or written) or on "change" (after a write that left another value), not "${how}"`);
+      marks.accessStops = [...marks.accessStops.filter(x => !(x.start === start && x.end === end)), { start, end, on: how === 'both' ? 'access' as const : how as 'write' | 'access' | 'read' | 'change' }].sort((x, y) => x.start - y.start || x.end - y.end);
       marked = true; tell();
     },
     removeAccessStop(s: unknown, e?: unknown) {

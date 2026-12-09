@@ -108,6 +108,8 @@ import { deepSidName, LIB_COLORS, LIB_KIND, libraryKindOf, sameInLibrary } from 
 import type { BankChoice } from './components/ViewModes';
 import { bookmarkList, bookmarkSpan } from './components/Bookmarks';
 import { BreakpointsPanel, breakWhat, type BreakAddKind } from './components/Breakpoints';
+import { compileCond as readCond, tidyWatch, watchedStops, watchOnSentence, type WatchOn } from '@mimir/core';
+import { WATCH_SHOWN } from './components/ReasmDebug';
 import { asmBookmarkSpan, newBookmarkId } from './components/AsmBookmarks';
 import type { PackProgress, PackResult } from './components/Pack';
 import { ContextMenu } from './components/ContextMenu';
@@ -2361,15 +2363,20 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   const switchAccessStop = (r: Range, on: AccessStop['on']) => {
     const off = project.accessStops?.find(s => s.start === r.start && s.end === r.end)?.on === on;
     const what = `$${h4(r.start)}${r.end - r.start > 1 ? `-$${h4(r.end - 1)}` : ''}`;
-    update(`${off ? 'Remove the stop' : 'Stop'} on ${what}`, d => { const next = toggleAccessStop(d.accessStops ?? [], r, on); d.accessStops = next.length ? next : undefined; if (d.breakInfo) d.breakInfo = tidyBreakInfo(d); });
-    toast(off ? `${what} no longer stops the debugger` : `Mimir's Debug (Ctrl+F5) stops before an instruction ${on === 'access' ? 'reads or writes' : 'writes'} ${what}`, 'ok');
+    update(on === 'none' ? `${off ? 'Stop watching' : 'Watch'} ${what}` : `${off ? 'Remove the stop' : 'Stop'} on ${what}`, d => { const next = toggleAccessStop(d.accessStops ?? [], r, on); d.accessStops = next.length ? next : undefined; if (d.breakInfo) d.breakInfo = tidyBreakInfo(d); });
+    toast(off ? (on === 'none' ? `${what} is no longer watched` : `${what} no longer stops the debugger`)
+      : on === 'none' ? `${what} is watched: the list of breakpoints (Ctrl+Alt+B) has its value, and who wrote it last while Mimir debugs`
+      : on === 'change' ? `Mimir's Debug (Ctrl+F5) stops after an instruction that changes ${what}`
+      : `Mimir's Debug (Ctrl+F5) stops before an instruction ${on === 'access' ? 'reads or writes' : on === 'read' ? 'reads' : 'writes'} ${what}`, 'ok');
   };
   const breakpointSet = useMemo(() => new Set(project.breakpoints ?? []), [project.breakpoints]);
   const driveBreakSet = useMemo(() => new Set(project.driveBreaks ?? []), [project.driveBreaks]);
   /* ---- the list of breakpoints (spec 13.2e): every stop of the debugger's in a tab of the bottom panel, each with a
      name of the user's and a switch. One switched off stays in the list and in the listing, and no debugger stops at
      it (Project.breakInfo, by the stop's key) ---- */
-  const breakList = useMemo(() => breakRows(project), [project.breakpoints, project.accessStops, project.driveBreaks, project.breakConds, project.breakInfo]); // eslint-disable-line react-hooks/exhaustive-deps
+  const breakList = useMemo(() => breakRows(project), [project.breakpoints, project.accessStops, project.watches, project.driveBreaks, project.breakConds, project.breakInfo]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** the watchpoints as a run follows them (spec 13.2f): one that is off is watched still, and never stops */
+  const watchList = useMemo(() => watchedStops(project), [project.accessStops, project.watches, project.breakInfo]); // eslint-disable-line react-hooks/exhaustive-deps
   /** the stops that are on: what a run stops at */
   const liveStops = useMemo(() => liveBreaks(project), [project.breakpoints, project.accessStops, project.driveBreaks, project.breakInfo]); // eslint-disable-line react-hooks/exhaustive-deps
   const breakOffSet = useMemo(() => new Set(breakList.filter(r => r.kind === 'code' && r.off).map(r => r.addr)), [breakList]);
@@ -2397,7 +2404,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   };
   /** stops switched on, or off: one that is off stays where it is, and no debugger stops at it */
   const switchBreaks = (rows: BreakRow[], on: boolean) => {
-    const ch = rows.filter(r => r.off === on); if (!ch.length) return;
+    // (a watchpoint that never stops has nothing to switch)
+    const ch = rows.filter(r => r.off === on && !(r.kind === 'access' && r.on === 'none')); if (!ch.length) return;
     const what = stopsText(ch), one = ch.length === 1;
     update(`Switch ${on ? 'on' : 'off'} ${what}`, d => { let info = d.breakInfo; for (const r of ch) info = withBreakInfo(info, r.key, { off: !on }); d.breakInfo = info; });
     toast(on ? `${capFirst(what)} ${one ? 'is' : 'are'} on again` : `${capFirst(what)} ${one ? 'is' : 'are'} switched off: Mimir's Debug runs past ${one ? 'it' : 'them'}, and ${one ? 'it stays' : 'they stay'} in the list`, 'ok');
@@ -2411,17 +2419,34 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         const bps = (d.breakpoints ?? []).filter(a => !code.has(a)); d.breakpoints = bps.length ? bps : undefined;
         const conds = Object.fromEntries(Object.entries(d.breakConds ?? {}).filter(([a]) => !code.has(Number(a)))); d.breakConds = Object.keys(conds).length ? conds : undefined;
       }
-      if (access.size) { const st = (d.accessStops ?? []).filter(s => !access.has(accessKey(s))); d.accessStops = st.length ? st : undefined; }
+      // (a watched byte is on the debugger's own watch list too, or there only)
+      if (access.size) { const st = (d.accessStops ?? []).filter(s => !access.has(accessKey(s))); d.accessStops = st.length ? st : undefined; const w = (d.watches ?? []).filter(a => !access.has(accessKey({ start: a, end: a + 1 }))); d.watches = w.length ? w : undefined; }
       if (drive.size) { const db = (d.driveBreaks ?? []).filter(a => !drive.has(a)); d.driveBreaks = db.length ? db : undefined; }
       d.breakInfo = tidyBreakInfo(d);
     });
     toast(`${capFirst(what)} removed (Ctrl+Z brings ${rows.length === 1 ? 'it' : 'them'} back)`, 'ok');
   };
-  /** a stop on access: on writes only, or on reads too (its name and its switch stay) */
-  const switchAccessKind = (r: BreakRow) => {
-    const on: AccessStop['on'] = r.on === 'access' ? 'write' : 'access';
-    update(`Stop on ${breakSpan(r, h4)} when ${on === 'access' ? 'read or written' : 'written'}`, d => { d.accessStops = (d.accessStops ?? []).map(s => (accessKey(s) === r.key ? { ...s, on } : s)); });
-    toast(`Mimir's Debug stops before an instruction ${on === 'access' ? 'reads or writes' : 'writes'} ${breakSpan(r, h4)}`, 'ok');
+  /** a watchpoint (spec 13.2f): what of it stops the run (its name, its switch and its condition stay; one that never
+   *  stops has no condition, and a byte of the debugger's watch list needs no watchpoint of its own then) */
+  const setWatchOn = (r: BreakRow, on: WatchOn) => {
+    if (r.kind !== 'access' || r.on === on) return;
+    const what = breakSpan(r, h4);
+    update(on === 'none' ? `Watch ${what} without a stop` : `Stop on ${what} ${watchOnSentence(on)}`, d => {
+      const had = (d.accessStops ?? []).find(s => accessKey(s) === r.key), rest = (d.accessStops ?? []).filter(s => accessKey(s) !== r.key);
+      const next = on === 'none' && r.listed ? rest : [...rest, tidyWatch({ ...(had ?? {}), start: r.addr, end: r.end, on })].sort((a, b) => a.start - b.start || a.end - b.end);
+      d.accessStops = next.length ? next : undefined;
+      if (d.breakInfo) d.breakInfo = tidyBreakInfo(d);
+    });
+    toast(on === 'none' ? `${what} is watched only: nothing of it stops the run` : on === 'change' ? `Mimir's Debug stops after an instruction that changes ${what}` : `Mimir's Debug stops before an instruction ${on === 'access' ? 'reads or writes' : on === 'read' ? 'reads' : 'writes'} ${what}`, 'ok');
+  };
+  /** the watchpoint whose condition the dialog is open for (its key) */
+  const [watchCondAsk, setWatchCondAsk] = useState<string | null>(null);
+  const setWatchCond = (r: BreakRow, c: BreakCond | null) => {
+    const what = breakSpan(r, h4);
+    update(c ? `Watchpoint ${what}: ${condText(c)}` : `Watchpoint ${what} without a condition`, d => {
+      d.accessStops = (d.accessStops ?? []).map(s => (accessKey(s) === r.key ? tidyWatch({ start: s.start, end: s.end, on: s.on, ...(c?.when ? { when: c.when } : {}), ...(c?.every ? { every: c.every } : {}) }) : s));
+    });
+    toast(c ? `The watchpoint on ${what} stops Mimir's Debug ${condText(c)}${c.when && (r.on === 'write' || r.on === 'access') ? ': a write is asked about after its instruction, when the value is known' : ''}` : `The watchpoint on ${what} stops every time`, 'ok');
   };
   /** a stop's place shown: in the listing where it has the address, else in Memory; a drive's in the column of the
    *  drive's code, which is there while the whole C64 is debugged */
@@ -2456,13 +2481,20 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       if (l) toggleBreakpoint(at); else toggleLiveBreakpoint(at);
       return null;
     }
-    const r = 'addr' in t ? { start: t.addr, end: t.addr + 1 } : { start: t.start, end: t.end }, on: AccessStop['on'] = kind === 'access' ? 'access' : 'write';
-    if (project.accessStops?.some(s => s.start === r.start && s.end === r.end && s.on === on)) return `Mimir's Debug stops on ${breakSpan({ addr: r.start, end: r.end }, h4)} already`;
+    const r = 'addr' in t ? { start: t.addr, end: t.addr + 1 } : { start: t.start, end: t.end }, on: AccessStop['on'] = kind === 'watch' ? 'none' : kind;
+    const had = project.accessStops?.find(s => s.start === r.start && s.end === r.end), span = breakSpan({ addr: r.start, end: r.end }, h4);
+    if (had?.on === on || (on === 'none' && !had && r.end - r.start === 1 && project.watches?.includes(r.start))) return on === 'none' ? `${span} is watched already` : `Mimir's Debug stops on ${span} ${watchOnSentence(on)} already`;
     switchAccessStop(r, on);
     return null;
   };
   /** the names a debugger's values and conditions may use: the program's labels and zero-page variables, the hardware's */
   const scriptsNames = useMemo(() => scriptEnv(project, R, S, A.blocks, A.music).names, [project.files, project.cart, R, A, S.hexCase]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** why each watchpoint's condition cannot be read (those that can are not in it) */
+  const watchCondBad = useMemo(() => {
+    const out = new Map<string, string>();
+    for (const r of breakList) if (r.kind === 'access' && r.cond?.when) { const c = readCond(r.cond.when, scriptsNames, true); if ('error' in c) out.set(r.key, c.error); }
+    return out;
+  }, [breakList, scriptsNames]);
   const srcPathRef = useRef(srcPath); srcPathRef.current = srcPath;
   /* ---- the debugger in Mimir (spec 13.2c): the program run an instruction at a time beside the listing, as the
      Assembler's Debug runs a program written there; its breakpoints and watches are the project's ---- */
@@ -2489,7 +2521,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   /** an address of the listing as the debugger's rows show it: a cartridge's bank with it where there are several */
   const dbgAddr = (a: Addr) => (A.spaces && a >= 0 && a < A.owner.length && A.owner[a] >= 0 ? bankText(a) : `$${h4(a)}`);
   const reasmDbg = useReasmDebug({
-    A, project, labels: dbgLabels, addrText: dbgAddr, namesIn: dbgNamesIn, nameOf: a => linkName(R, A, a).name, breakpoints: breakpointSet, breakOff: breakOffSet, breakInfo: project.breakInfo ?? NO_BREAK_INFO, onBreakList: showBreakList, onBreakpoint: toggleLiveBreakpoint, driveBreaks: driveBreakSet, driveLive: driveLiveSet, onDriveBreak: toggleDriveBreakpoint, breakConds: project.breakConds ?? NO_CONDS, names: scriptsNames, onBreakCond: openBreakCond, watches: project.watches ?? NO_WATCHES, accessStops: project.accessStops ?? NO_STOPS, accessLive: liveStops.accessStops, onAccessStop: switchAccessStop, cheats: project.cheats ?? NO_CHEATS, valueOf: t => initValue(t, scriptsNames), disk: disk?.bytes ?? null, toast,
+    A, project, labels: dbgLabels, addrText: dbgAddr, namesIn: dbgNamesIn, nameOf: a => linkName(R, A, a).name, breakpoints: breakpointSet, breakOff: breakOffSet, breakInfo: project.breakInfo ?? NO_BREAK_INFO, onBreakList: showBreakList, onBreakpoint: toggleLiveBreakpoint, driveBreaks: driveBreakSet, driveLive: driveLiveSet, onDriveBreak: toggleDriveBreakpoint, breakConds: project.breakConds ?? NO_CONDS, names: scriptsNames, onBreakCond: openBreakCond, watches: project.watches ?? NO_WATCHES, accessStops: project.accessStops ?? NO_STOPS, accessLive: liveStops.accessStops, watchStops: watchList, onAccessStop: switchAccessStop, cheats: project.cheats ?? NO_CHEATS, valueOf: t => initValue(t, scriptsNames), disk: disk?.bytes ?? null, toast,
     onMenu: (x, y, items) => setMenu({ x, y, items }),
     onMemory: a => { setMemGo({ addr: a, n: Date.now() }); setUi({ tab: 'mem' }); },
     // (the tape in the datasette, a .tap: a T64 has no pulses)
@@ -5496,7 +5528,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     ...allCommands.filter(c => ASM_COMMANDS.has(c.id) || c.id.startsWith('script-run-')),
   ] : allCommands;
   // the dialogs of "The work is not saved" hold the keys too
-  const dialog = modal ?? (unsavedAsk || saveFirst || closeAsk ? 'project' : condAsk != null ? 'project' : null);
+  const dialog = modal ?? (unsavedAsk || saveFirst || closeAsk ? 'project' : condAsk != null || watchCondAsk != null ? 'project' : null);
   /** Pack a file over the work (Smart attach gave it a source): the work's keys wait until it goes back */
   const overWork = !!packSource;
   /* ---- the overview of the analysis (14.1b): it opens once the analysis of the files just loaded is in (the deep one
@@ -5838,7 +5870,11 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       ...(project.cart ? [] : ((): MenuItem[] => {
         const stops = (r: Range, what: string): MenuItem[] => {
           const had = project.accessStops?.find(s => s.start === r.start && s.end === r.end)?.on;
-          return [{ label: `Stop when ${what} is written`, checked: had === 'write', run: () => switchAccessStop(r, 'write') }, { label: `Stop when ${what} is read or written`, checked: had === 'access', run: () => switchAccessStop(r, 'access') }];
+          return [{ label: `Stop when ${what} is written`, checked: had === 'write', run: () => switchAccessStop(r, 'write') }, { label: `Stop when ${what} is read or written`, checked: had === 'access', run: () => switchAccessStop(r, 'access') },
+            // (the other watchpoints, spec 13.2f)
+            { label: `Stop when ${what} is read`, checked: had === 'read', run: () => switchAccessStop(r, 'read') },
+            { label: `Stop when ${what} changes`, checked: had === 'change', run: () => switchAccessStop(r, 'change') },
+            { label: `Watch ${what} in the list of breakpoints`, checked: had === 'none', run: () => switchAccessStop(r, 'none') }];
         };
         const r: Range | null = inSel && cs ? { start: cs.start, end: cs.end } : cell || l.k !== 'ins' ? item : null;
         const dd = l.k === 'ins' ? decode(A.mem, l.a) : null;
@@ -6465,8 +6501,19 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
             {shownBottom === 'breaks' && <BreakpointsPanel rows={breakList} focusReq={breaksAsk} addrText={r => (r.kind === 'drive' ? `$${h4(r.addr)}` : dbgAddr(r.addr))}
               whereOf={r => (r.kind === 'drive' ? (r.addr >= 0xc000 ? "the 1541's DOS ROM" : r.addr < 0x0800 ? "the 1541's RAM" : "the 1541's memory") : linkName(R, A, r.addr).name)} codeOf={r => (r.kind === 'drive' ? null : breakCode.get(r.addr) ?? null)}
               atCursor={r => r.kind !== 'drive' && cursor != null && cursor >= r.addr && cursor < r.end}
-              dbg={reasmDbg.on ? { busy: reasmDbg.busy, at: r => r.kind === 'code' && !reasmDbg.busy && reasmDbg.place?.addr === r.addr, hits: r => (r.kind === 'code' ? reasmDbg.d?.hits.get(r.addr) ?? 0 : 0), condNow: r => reasmDbg.condNow(r.addr) } : null}
-              onGo={goBreak} onName={nameBreak} onSwitch={switchBreaks} onRemove={removeBreaks} onCond={r => setCondAsk(r.addr)} onAccessKind={switchAccessKind}
+              bytesOf={r => {
+                // (the machine's bytes while the program is debugged, else the program's as it is loaded)
+                const n = Math.min(r.end - r.addr, WATCH_SHOWN), d = reasmDbg.on ? reasmDbg.d : null;
+                if (d) return Array.from({ length: n }, (_, i) => d.m.peek((r.addr + i) & 0xffff) & 0xff);
+                for (let i = 0; i < n; i++) if (!(r.addr + i < A.owner.length && A.owner[r.addr + i] >= 0)) return null;
+                return Array.from({ length: n }, (_, i) => A.mem[r.addr + i]);
+              }}
+              condError={r => watchCondBad.get(r.key) ?? null} nameOf={a => linkName(R, A, a).name}
+              dbg={reasmDbg.on ? { busy: reasmDbg.busy, at: r => !reasmDbg.busy && (r.kind === 'code' ? reasmDbg.place?.addr === r.addr : r.kind === 'access' && reasmDbg.d?.watchHit?.key === r.key), hits: r => (r.kind === 'code' ? reasmDbg.d?.hits.get(r.addr) ?? 0 : 0), condNow: r => reasmDbg.condNow(r.addr),
+                was: a => reasmDbg.d?.watched?.get(a), seen: r => reasmDbg.d?.watch.seen.get(r.key) } : null}
+              onGo={goBreak} onName={nameBreak} onSwitch={switchBreaks} onRemove={removeBreaks} onCond={r => (r.kind === 'access' ? setWatchCondAsk(r.key) : setCondAsk(r.addr))} onWatchOn={setWatchOn} onListed={r => toggleWatch(r.addr)}
+              valueOf={t => initValue(t, scriptsNames)} onPoke={reasmDbg.on && !reasmDbg.busy ? (r, v) => reasmDbg.poke(r.addr, [v]) : null}
+              onWriter={a => { if (a < A.owner.length && A.owner[a] >= 0) navigate(a, { center: true, listing: true }); else { setMemGo({ addr: a, n: Date.now() }); setUi({ tab: 'mem' }); } }}
               onRunTo={reasmDbg.busy ? null : r => { if (!reasmDbg.on) showDebugTab(); reasmDbg.runTo(r.addr); }}
               onAdd={addBreak} onCopy={(t, what) => void copyText(t, what)} onMenu={(x, y, items) => setMenu({ x, y, items })} />}
             {shownBottom === 'relocs' && <RelocPanel A={A} R={R} relocs={project.relocs} onNavigate={nav} onRelocate={(r, copyAt) => startRelocate(r, copyAt)} onUnrelocate={unrelocate} />}
@@ -6533,6 +6580,10 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       {modal === 'palette' && <CommandPalette commands={commands} onClose={() => setModal(null)} />}
       {modal === 'library' && libDraft && <LibraryAddModal draft={libDraft} findSame={libSame} onAdd={a => void addToLibrary(a)}
         onShow={i => { setModal(null); setLibDraft(null); showLibrary({ kind: i.kind, file: i.file }); }} onClose={() => { setModal(null); setLibDraft(null); }} />}
+      {watchCondAsk != null && (() => {
+        const r = breakList.find(x => x.key === watchCondAsk);
+        return r ? <BreakCondModal addr={r.addr} name={breakSpan(r, h4)} watch={r.on ?? 'write'} cond={r.cond} names={scriptsNames} onSave={c => { setWatchCond(r, c); setWatchCondAsk(null); }} onClose={() => setWatchCondAsk(null)} /> : null;
+      })()}
       {condAsk != null && <BreakCondModal addr={condAsk} name={linkName(R, A, condAsk).name} cond={tidyCond(project.breakConds?.[condAsk])} names={scriptsNames}
         onSave={c => { setBreakCond(condAsk, c); setCondAsk(null); listRef.current?.focus(); }} onClose={() => { setCondAsk(null); listRef.current?.focus(); }} />}
       {modal === 'junk' && <JunkRangeModal A={A} R={R} junk={project.junk} init={junkInit} onJunk={r => { setModal(null); markJunk(r); }} onClose={() => setModal(null)} />}

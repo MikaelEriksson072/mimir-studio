@@ -178,7 +178,7 @@ const serializedRan = z.object({ from: ranFrom, starts: z.string().max(400000), 
 const ran = z.object({ from: ranFrom, starts: z.array(z.number().int().min(0).max(0xffffff)).max(65536), read: z.array(z.tuple([z.number().int().min(0).max(0xffff), z.number().int().min(1).max(0x10000)])).max(65536) });
 const cheats = z.array(z.object({ id: z.string().min(1).max(64), ...cheatShape })).max(1024);
 /** memory whose access stops Mimir's own debugger (spec 13.2c): start-end, end excluded */
-const accessStops = z.array(z.object({ start: at, end: at, on: z.enum(['write', 'access']) }).refine(s => s.start < s.end && s.end - s.start <= 0x10000, 'a stop on access needs at least one byte')).max(4096);
+const accessStops = z.array(z.object({ start: at, end: at, on: z.enum(['write', 'access', 'read', 'change', 'none']), when: z.string().max(400).optional(), every: z.number().int().min(2).max(1_000_000_000).optional() }).refine(s => s.start < s.end && s.end - s.start <= 0x10000, 'a stop on access needs at least one byte')).max(4096);
 const junk = z.array(z.object({ start: at, end: at }).refine(j => j.start < j.end && j.end - j.start <= 0x10000, 'a junk area needs at least one byte')).max(65536);
 /** bytes the listing shows at another address (spec 10.4): loaded at start-end (end excluded), shown at `to` */
 const viewOffsets = z.array(z.object({ start: at, end: at, to: at }).refine(o => o.start < o.end && o.end - o.start <= 0x10000, 'a view offset needs at least one byte')).max(4096);

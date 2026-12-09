@@ -345,6 +345,22 @@ describe('schemas', () => {
     expect(projectSchema.safeParse({ ...p, driveBreaks: [0x10000] }).success).toBe(false);
   });
 
+  it('keeps the watchpoints: what stops at each, and its condition (spec 13.2f)', () => {
+    const stops = [
+      { start: 0xd020, end: 0xd022, on: 'change' as const, when: 'value == 5', every: 3 },
+      { start: 0x00fb, end: 0x00fc, on: 'read' as const },
+      { start: 0x0400, end: 0x0428, on: 'none' as const },
+    ];
+    const p = { ...demoProject(), accessStops: stops, watches: [0x00fd] };
+    const parsed = serializedProjectSchema.parse(JSON.parse(JSON.stringify(serializeProject(p))));
+    expect(parsed.accessStops).toEqual(stops);
+    expect(deserializeProject(parsed as SerializedProject).accessStops).toEqual(stops);
+    expect(projectSchema.parse(p).accessStops).toEqual(stops);
+    expect(projectSchema.safeParse({ ...p, accessStops: [{ start: 1, end: 2, on: 'sometimes' }] }).success).toBe(false);
+    expect(projectSchema.safeParse({ ...p, accessStops: [{ start: 1, end: 2, on: 'write', when: 'x'.repeat(401) }] }).success).toBe(false);
+    expect(projectSchema.safeParse({ ...p, accessStops: [{ start: 1, end: 2, on: 'write', every: 1 }] }).success).toBe(false);
+  });
+
   it('reads comment lines and blocks, and older files without them', () => {
     const p = { ...demoProject(), notes: { 0x0810: { text: 'set up' }, 0x0900: { text: 'two\nlines', block: true } } };
     const json = JSON.parse(JSON.stringify(serializeProject(p)));

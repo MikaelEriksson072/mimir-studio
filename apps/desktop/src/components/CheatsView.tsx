@@ -162,7 +162,7 @@ export function CheatsView({ g, A, cheats, canStart, nameOf, newId, onCheats, on
   // address, so they are listed only when asked for, or when nothing else is known)
   const known = writers.filter(w => !(w.indexed && w.ran == null)), maybe = writers.filter(w => w.indexed && w.ran == null);
   const listed = known.length && !maybeOpen ? known : writers;
-  const stopOn = sel != null ? g.host.accessStops.find(s => s.start === sel && s.end === sel + 1) : undefined;
+  const stopOn = sel != null ? g.host.accessStops.find(s => s.start === sel && s.end === sel + 1 && s.on !== 'none') : undefined;
   const key = (e: React.KeyboardEvent) => e.stopPropagation();
   const sure = (o: CheatOffer) => (o.sure === 2 ? null : <span className="cheat-try" title="It may change what the code after it reads (a register or a flag): try it in the run">to be tried</span>);
   const offerBtn = (o: CheatOffer, a: Addr | null, i: number) => (
@@ -233,7 +233,7 @@ export function CheatsView({ g, A, cheats, canStart, nameOf, newId, onCheats, on
           <span className="cheat-now mono" title="Its value now">= {g.on ? <DebugValue text={h2(peek(sel))} label={`The byte at ${adr(sel)}`} max={0xff} parse={t => g.host.valueOf(hexTyped(t, 2))} onSet={x => g.pokeRam(sel, x)} /> : h2(peek(sel))} <span className="muted">{peek(sel)}</span></span>
           <button className="btn small primary" type="button" onClick={() => (pair ? hold2(pair) : hold(sel, null))} title={pair ? 'Make the cheat that holds the value: the best recipe for each instruction that counts its low byte down, and its high one' : 'Make the cheat that holds it: the best recipe for each instruction that counts it down'}>Unlimited</button>
           {g.on && looked && <button className="btn small" type="button" onClick={() => freeze(looked)} title={`Hold ${wide ? `the value (both bytes) at ${num(wide, cheatHitValue(wide, peek))}` : `it at ${peek(sel)}`}: written back each frame of the run`}>Freeze</button>}
-          <button className={cx('btn small', stopOn && 'on')} type="button" aria-pressed={!!stopOn} onClick={() => g.host.onAccessStop({ start: sel, end: sel + 1 }, 'write')} title={stopOn ? 'The run stops before an instruction writes it: a click takes the stop away' : 'Stop the run before an instruction writes it (the debugger\'s stop on access): the instruction is then the one that runs next'}>Stop when written</button>
+          <button className={cx('btn small', stopOn && 'on')} type="button" aria-pressed={!!stopOn} onClick={() => g.host.onAccessStop({ start: sel, end: sel + 1 }, stopOn?.on ?? 'write')} title={stopOn ? 'The run stops at it (a watchpoint: the list of breakpoints has it): a click takes the stop away' : 'Stop the run before an instruction writes it (the debugger\'s stop on access): the instruction is then the one that runs next'}>Stop when written</button>
           <button className="btn small ghost" type="button" onClick={() => onMemory(sel)} title="Show it in Memory">Memory</button>
         </>}
       </form>

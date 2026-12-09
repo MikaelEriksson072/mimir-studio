@@ -443,7 +443,8 @@ export function c64Session(ctx: DebugCtx, c: DebugC64Ctx, where: unknown, opts: 
       // (not the ones switched off in the list of breakpoints)
       const off = new Set(marks.off ?? []);
       for (const a of marks.breakpoints) { if (off.has(breakKey(a))) continue; const k = marks.conds[a]; try { addBreak({ addr: a }, { ...(k?.when ? { when: k.when } : {}), ...(k?.every ? { every: k.every } : {}) }, 'debug.c64'); } catch { addBreak({ addr: a }, {}, 'debug.c64'); } }
-      for (const s of marks.accessStops) if (!off.has(accessKey(s)) && s.start >= 0 && s.end <= 0x10000 && breaks.length + accesses.length < DEBUG_BREAKS) { accesses.push({ id: ++ids, addr: s.start, length: s.end - s.start, bits: s.on === 'access' ? 3 : 1, hits: 0 }); }
+      // (a watchpoint that never stops is none here; one on a change, or with a condition, stops before the write)
+      for (const s of marks.accessStops) if (s.on !== 'none' && !off.has(accessKey(s)) && s.start >= 0 && s.end <= 0x10000 && breaks.length + accesses.length < DEBUG_BREAKS) { accesses.push({ id: ++ids, addr: s.start, length: s.end - s.start, bits: s.on === 'access' ? 3 : s.on === 'read' ? 2 : 1, hits: 0 }); }
       remask();
     }
   }

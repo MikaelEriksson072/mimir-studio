@@ -6,6 +6,8 @@
  *   a x y s p pc          the registers (pc: the breakpoint's own address)
  *   n v b d i z c         the flags, 1 or 0
  *   raster cycle          the VIC's raster line and the cycle in it (the whole C64; 0 in memory only)
+ *   value old addr        a watchpoint's condition only (spec 13.2f): the byte's value (the one written, or the one
+ *                         about to be read), what it was before the write, and the byte's address
  *   mem(e)  [e]           the byte at an address, as the CPU sees it;  word(e): the two bytes there, low first
  *   $d020 %1010 53280     numbers; a name of the program or the hardware (VIC_RASTER, loop) is its address
  *   == = != < <= > >=     comparisons, 1 or 0;  && || !  and, or, not
@@ -20,7 +22,8 @@ import type { Addr } from './types';
 export interface BreakCond { when?: string; every?: number }
 
 /** what an expression reads: the registers, memory as the CPU sees it, and where the VIC is */
-export interface CondContext { a: number; x: number; y: number; s: number; p: number; pc: number; peek: (a: Addr) => number; raster: number; cycle: number }
+/** (`value`, `old`, `addr`: a watchpoint's byte, in a watchpoint's condition) */
+export interface CondContext { a: number; x: number; y: number; s: number; p: number; pc: number; peek: (a: Addr) => number; raster: number; cycle: number; value?: number; old?: number; addr?: number }
 export type CondFn = (c: CondContext) => number;
 
 const FLAG_BITS: Readonly<Record<string, number>> = { n: 0x80, v: 0x40, b: 0x10, d: 0x08, i: 0x04, z: 0x02, c: 0x01 };
@@ -51,9 +54,10 @@ class Fail extends Error { }
 
 /**
  * A condition read into a function, or why it cannot be: `names` are the program's and the hardware's names (each an
- * address or a number). An empty text is no condition (it always holds).
+ * address or a number). An empty text is no condition (it always holds). `watch`: it is a watchpoint's, which has
+ * `value`, `old` and `addr` too (a program's own name spelled like one of them is then the watchpoint's).
  */
-export function compileCond(text: string, names: ReadonlyMap<string, number> = new Map()): { fn: CondFn } | { error: string } {
+export function compileCond(text: string, names: ReadonlyMap<string, number> = new Map(), watch = false): { fn: CondFn } | { error: string } {
   if (!text.trim()) return { fn: () => 1 };
   const toks = tokens(text);
   if (typeof toks === 'string') return { error: toks };
@@ -101,10 +105,15 @@ export function compileCond(text: string, names: ReadonlyMap<string, number> = n
       case 'raster': return c => c.raster;
       case 'cycle': return c => c.cycle;
     }
+    if (watch) switch (low) {
+      case 'value': return c => c.value ?? 0;
+      case 'old': return c => c.old ?? 0;
+      case 'addr': return c => c.addr ?? 0;
+    }
     const bit = FLAG_BITS[low];
     if (bit) return c => (c.p & bit ? 1 : 0);
     const v = names.get(id);
-    if (v == null) throw new Fail(`"${id}" is not a register, a flag or a name of the program`);
+    if (v == null) throw new Fail(!watch && (low === 'value' || low === 'old' || low === 'addr') ? `"${id}" is a watchpoint's: a breakpoint has the registers, the flags and mem(address)` : `"${id}" is not a register, a flag or a name of the program`);
     return () => v;
   };
   const unary = (): CondFn => {

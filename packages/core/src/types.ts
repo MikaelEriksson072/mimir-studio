@@ -490,7 +490,8 @@ export interface Project {
   breakpoints?: Addr[];
   /** memory a debugger shows in its watch list (spec 13.2b): addresses, sorted. Missing: none */
   watches?: Addr[];
-  /** memory whose access stops Mimir's own debugger (spec 13.2c): ranges, sorted by start. Missing: none */
+  /** the watchpoints: memory Mimir's own debugger watches, and whose access or change stops it (spec 13.2c, 13.2f):
+   *  ranges, sorted by start. Missing: none */
   accessStops?: AccessStop[];
   /** conditions on breakpoints, by the breakpoint's address (spec 13.2c, break-cond.ts): Mimir's own debugger stops
    *  there only when they hold. Missing: none */
@@ -1351,7 +1352,14 @@ export interface CheatPoke { at: Addr; value: number; was?: number }
  *  words (the recipe it was made by). */
 export interface Cheat { id: string; name: string; pokes: CheatPoke[]; off?: boolean; how?: string }
 
-export interface AccessStop { start: Addr; end: Addr; on: 'write' | 'access' }
+/**
+ * A watchpoint (spec 13.2c, 13.2f): memory Mimir's debugger watches, a byte or a range (`end` excluded), and what of it
+ * stops the run. `on`: 'write' (before an instruction writes it), 'read' (before one reads it), 'access' (either),
+ * 'change' (after an instruction that left another value in it), 'none' (never: it is watched only, its value and its
+ * last write shown). `when`: an expression that must hold (break-cond.ts, with `value`, `old` and `addr`); `every`:
+ * every n-th time only. With a condition, a write stops after its instruction: the value is not known before.
+ */
+export interface AccessStop { start: Addr; end: Addr; on: 'write' | 'access' | 'read' | 'change' | 'none'; when?: string; every?: number }
 
 /** A view offset (spec 10.4): the bytes loaded at `start`..`end` (end excluded) are shown at `to` in the listing, with
  *  the addresses and labels they would have there, and references to `to`.. go to them. Nothing else sees it. */

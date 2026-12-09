@@ -332,13 +332,18 @@ export function accessOf(peek: (a: Addr) => number, cpu: { pc: number; x: number
   return a | (o.access === 'read' ? ACCESS_READ : o.access === 'write' ? ACCESS_WRITE : ACCESS_WRITE | ACCESS_READ);
 }
 
-/** Which access of each byte stops the debugger: ACCESS_WRITE >> 16 (1) and ACCESS_READ >> 16 (2) per address; null
- *  when nothing does. */
+/** Which access of each byte stops the debugger before it: ACCESS_WRITE >> 16 (1) and ACCESS_READ >> 16 (2) per
+ *  address; null when nothing does. (A stop on a change is one on a write here, one that never stops is none; the
+ *  watchpoints' conditions and their stops after a write are watchpoints.ts's.) */
 export function accessMask(stops: readonly AccessStop[]): Uint8Array | null {
-  if (!stops.length) return null;
   const m = new Uint8Array(0x10000);
-  for (const s of stops) for (let a = Math.max(0, s.start); a < Math.min(0x10000, s.end); a++) m[a] |= s.on === 'access' ? 3 : 1;
-  return m;
+  let any = false;
+  for (const s of stops) {
+    const bits = s.on === 'access' ? 3 : s.on === 'read' ? 2 : s.on === 'none' ? 0 : 1;
+    if (!bits) continue;
+    for (let a = Math.max(0, s.start); a < Math.min(0x10000, s.end); a++) { m[a] |= bits; any = true; }
+  }
+  return any ? m : null;
 }
 
 /** the instruction about to run (accessOf's number) makes an access that stops the debugger */
@@ -353,11 +358,12 @@ export function nextAccess(peek: (a: Addr) => number, cpu: { pc: number; x: numb
 }
 
 /** The project's stops on access with `range` switched: taken away when it is there as it is (`on` too), else put in
- *  (in place of one with the same range), sorted by start. */
+ *  (in place of one with the same range, whose condition it keeps unless it never stops), sorted by start. */
 export function toggleAccessStop(stops: readonly AccessStop[], range: { start: Addr; end: Addr }, on: AccessStop['on']): AccessStop[] {
   const same = (s: AccessStop) => s.start === range.start && s.end === range.end;
   const had = stops.find(same), rest = stops.filter(s => !same(s));
-  return had?.on === on ? rest : [...rest, { start: range.start, end: range.end, on }].sort((a, b) => a.start - b.start || a.end - b.end);
+  const cond = had && on !== 'none' ? { ...(had.when ? { when: had.when } : {}), ...(had.every ? { every: had.every } : {}) } : {};
+  return had?.on === on ? rest : [...rest, { start: range.start, end: range.end, on, ...cond }].sort((a, b) => a.start - b.start || a.end - b.end);
 }
 
 /* ---- what a run shows of the program that the analysis did not find (spec 13.2c) ---- */

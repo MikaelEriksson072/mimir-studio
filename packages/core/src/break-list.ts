@@ -1,10 +1,12 @@
 /* =====================================================================
  * The list of a project's breakpoints (spec 13.2e): every place Mimir's debugger stops at, in one list. Three kinds:
- * a breakpoint on an instruction (Project.breakpoints, with its condition), memory whose access stops the run
- * (Project.accessStops), and a breakpoint in the 1541's code (Project.driveBreaks).
+ * a breakpoint on an instruction (Project.breakpoints, with its condition), a watchpoint (spec 13.2f: memory that is
+ * watched, and whose access or change stops the run; Project.accessStops, and the bytes of Project.watches that have
+ * none of their own), and a breakpoint in the 1541's code (Project.driveBreaks).
  *
  * Each can have a name of the user's and be switched off without being removed (Project.breakInfo, by the stop's key):
- * one that is off stays in the list and in the listing, and no debugger stops at it.
+ * one that is off stays in the list and in the listing, and no debugger stops at it (a watchpoint that is off is still
+ * watched).
  * ===================================================================== */
 import type { BreakCond } from './break-cond';
 import { tidyCond } from './break-cond';
@@ -28,33 +30,53 @@ export const driveKey = (a: number): string => `d${a}`;
 /** One row of the list. `end` is exclusive (a breakpoint's is its address + 1). */
 export interface BreakRow {
   key: string; kind: BreakKind; addr: number; end: number;
-  /** memory whose access stops the run: which access */
+  /** a watchpoint: what of it stops the run ('none': it is watched only) */
   on?: AccessStop['on'];
+  /** a watchpoint of one byte that is on the debugger's own watch list too (Project.watches) */
+  listed?: boolean;
   /** the user's name ('' when it has none), and whether it is switched off */
   name: string; off: boolean;
-  /** a breakpoint's condition (null: it stops every time) */
+  /** a breakpoint's condition, or a watchpoint's (null: it stops every time) */
   cond: BreakCond | null;
 }
 
-type Stops = Pick<Project, 'breakpoints' | 'accessStops' | 'driveBreaks' | 'breakConds' | 'breakInfo'>;
+type Stops = Pick<Project, 'breakpoints' | 'accessStops' | 'driveBreaks' | 'breakConds' | 'breakInfo' | 'watches'>;
 
-/** The project's stops in the list's order: the breakpoints by address, then the stops on access, then the drive's. */
+/**
+ * The project's watchpoints: the memory with a stop of its own (Project.accessStops), and each byte of the debugger's
+ * watch list (Project.watches) that has none, as one that never stops. Sorted by start.
+ */
+export function watchpoints(p: Pick<Project, 'accessStops' | 'watches'>): AccessStop[] {
+  const own = p.accessStops ?? [], has = new Set(own.map(accessKey));
+  const bytes = (p.watches ?? []).filter(a => !has.has(accessKey({ start: a, end: a + 1 }))).map((a): AccessStop => ({ start: a, end: a + 1, on: 'none' }));
+  return [...own, ...bytes].sort((a, b) => a.start - b.start || a.end - b.end);
+}
+
+/** The watchpoints as a run follows them: one that is switched off is watched still, and never stops. */
+export function watchedStops(p: Pick<Project, 'accessStops' | 'watches' | 'breakInfo'>): AccessStop[] {
+  const info = p.breakInfo ?? {};
+  return watchpoints(p).map(s => (s.on !== 'none' && info[accessKey(s)]?.off ? { start: s.start, end: s.end, on: 'none' as const } : s));
+}
+
+/** The project's stops in the list's order: the breakpoints by address, then the watchpoints, then the drive's. */
 export function breakRows(p: Stops): BreakRow[] {
   const info = p.breakInfo ?? {};
   const of = (key: string) => ({ name: info[key]?.name ?? '', off: !!info[key]?.off });
+  const listed = new Set(p.watches ?? []);
   return [
     ...[...(p.breakpoints ?? [])].sort((a, b) => a - b).map((a): BreakRow => ({ key: breakKey(a), kind: 'code', addr: a, end: a + 1, ...of(breakKey(a)), cond: tidyCond(p.breakConds?.[a]) })),
-    ...[...(p.accessStops ?? [])].sort((a, b) => a.start - b.start || a.end - b.end).map((s): BreakRow => ({ key: accessKey(s), kind: 'access', addr: s.start, end: s.end, on: s.on, ...of(accessKey(s)), cond: null })),
+    // (one that never stops has nothing to switch off)
+    ...watchpoints(p).map((s): BreakRow => ({ key: accessKey(s), kind: 'access', addr: s.start, end: s.end, on: s.on, name: of(accessKey(s)).name, off: s.on !== 'none' && of(accessKey(s)).off, cond: s.on === 'none' ? null : tidyCond({ when: s.when, every: s.every }), ...(s.end - s.start === 1 && listed.has(s.start) ? { listed: true } : {}) })),
     ...[...(p.driveBreaks ?? [])].sort((a, b) => a - b).map((a): BreakRow => ({ key: driveKey(a), kind: 'drive', addr: a, end: a + 1, ...of(driveKey(a)), cond: null })),
   ];
 }
 
-/** The stops a debugger stops at: the project's without those switched off. */
+/** The stops a debugger stops at: the project's without those switched off (and the watchpoints that never stop). */
 export function liveBreaks(p: Stops): { breakpoints: Addr[]; accessStops: AccessStop[]; driveBreaks: number[] } {
   const info = p.breakInfo ?? {}, on = (key: string) => !info[key]?.off;
   return {
     breakpoints: (p.breakpoints ?? []).filter(a => on(breakKey(a))),
-    accessStops: (p.accessStops ?? []).filter(s => on(accessKey(s))),
+    accessStops: (p.accessStops ?? []).filter(s => s.on !== 'none' && on(accessKey(s))),
     driveBreaks: (p.driveBreaks ?? []).filter(a => on(driveKey(a))),
   };
 }
@@ -75,7 +97,7 @@ export function tidyBreakInfo(p: Stops, info: Readonly<Record<string, BreakInfo>
     if (name || off) out[key] = { ...(name ? { name } : {}), ...(off ? { off } : {}) };
   };
   for (const a of p.breakpoints ?? []) keep(breakKey(a));
-  for (const s of p.accessStops ?? []) keep(accessKey(s));
+  for (const s of watchpoints(p)) keep(accessKey(s));
   for (const a of p.driveBreaks ?? []) keep(driveKey(a));
   return Object.keys(out).length ? out : undefined;
 }
@@ -100,7 +122,8 @@ export function breakMatches(r: BreakRow, q: string, where = ''): boolean {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return true;
   const hex = r.addr.toString(16).padStart(4, '0');
-  const kind = r.kind === 'code' ? 'breakpoint code' : r.kind === 'drive' ? 'drive 1541' : `access ${r.on === 'access' ? 'read write' : 'write'}`;
-  const text = `${r.name} $${hex} ${where} ${r.cond?.when ?? ''} ${r.cond?.every ? `every ${r.cond.every}` : ''} ${kind} ${r.off ? 'off' : 'on'}`.toLowerCase();
+  const kind = r.kind === 'code' ? 'breakpoint code' : r.kind === 'drive' ? 'drive 1541' : `watchpoint ${r.on === 'access' ? 'access read write' : r.on === 'none' ? 'watched only never' : r.on}`;
+  const state = r.kind === 'access' && r.on === 'none' ? '' : r.off ? 'off' : 'on';
+  const text = `${r.name} $${hex} ${where} ${r.cond?.when ?? ''} ${r.cond?.every ? `every ${r.cond.every}` : ''} ${kind} ${state}`.toLowerCase();
   return words.every(w => text.includes(w));
 }

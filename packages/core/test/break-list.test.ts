@@ -1,7 +1,7 @@
 /* The list of a project's breakpoints (spec 13.2e): every stop of the debugger's as a row, the names and the switches
  * kept by the stop's key, and what a debugger stops at (the stops that are on). */
 import { describe, expect, it } from 'vitest';
-import { accessKey, BREAK_NAME_MAX, breakKey, breakMatches, breakRows, breakSpan, createProject, deserializeProject, driveKey, h4, liveBreaks, serializeProject, tidyBreakInfo, tidyBreakName, withBreakInfo, type Project } from '../src';
+import { accessKey, BREAK_NAME_MAX, breakKey, breakMatches, breakRows, breakSpan, createProject, deserializeProject, driveKey, h4, liveBreaks, serializeProject, tidyBreakInfo, tidyBreakName, watchedStops, watchpoints, withBreakInfo, type Project } from '../src';
 import { fromSource } from './helpers/programs';
 
 const prg = fromSource('p.prg', '.pc = $c000\n lda #1\n sta $d020\n rts\n');
@@ -53,6 +53,33 @@ describe('the list of breakpoints', () => {
     expect(tidyBreakInfo({ ...p, breakpoints: undefined, accessStops: undefined, driveBreaks: undefined })).toBeUndefined();
     // (what a hand wrote into the file: no stop has it, or it says nothing)
     expect(tidyBreakInfo({ breakpoints: [1, 2], breakInfo: { 1: { name: '   ' }, 2: { off: false }, 3: { name: 'gone' } } })).toBeUndefined();
+  });
+
+  it('has the watchpoints as rows: what stops at each, its condition, and the bytes of the watch list that have none', () => {
+    const p = project({
+      accessStops: [{ start: 0xd020, end: 0xd022, on: 'change', when: 'value == 5', every: 2 }, { start: 0xfb, end: 0xfc, on: 'read' }, { start: 0x0400, end: 0x0428, on: 'none' }],
+      watches: [0xfb, 0xfd],
+      breakInfo: { [accessKey({ start: 0xfd, end: 0xfe })]: { name: 'Pointer high', off: true }, [accessKey({ start: 0xfb, end: 0xfc })]: { off: true } },
+    });
+    expect(watchpoints(p)).toEqual([{ start: 0xfb, end: 0xfc, on: 'read' }, { start: 0xfd, end: 0xfe, on: 'none' }, { start: 0x0400, end: 0x0428, on: 'none' }, { start: 0xd020, end: 0xd022, on: 'change', when: 'value == 5', every: 2 }]);
+    const rows = breakRows(p).filter(r => r.kind === 'access');
+    expect(rows.map(r => [breakSpan(r, h4), r.on, r.off, r.name, r.cond, !!r.listed])).toEqual([
+      ['$00fb', 'read', true, '', null, true],
+      // (one that never stops has nothing to switch off: the watch list's byte with no stop of its own, and a range)
+      ['$00fd', 'none', false, 'Pointer high', null, true],
+      ['$0400-$0427', 'none', false, '', null, false],
+      ['$d020-$d021', 'change', false, '', { when: 'value == 5', every: 2 }, false],
+    ]);
+    // what a debugger stops at: the ones that are on and stop
+    expect(liveBreaks(p).accessStops).toEqual([{ start: 0xd020, end: 0xd022, on: 'change', when: 'value == 5', every: 2 }]);
+    // what a run follows: all of them, the one that is off as one that never stops
+    expect(watchedStops(p).map(s => [s.start, s.on])).toEqual([[0xfb, 'none'], [0xfd, 'none'], [0x0400, 'none'], [0xd020, 'change']]);
+    // a watched byte's name stays while the byte is watched, and goes with it
+    expect(tidyBreakInfo(p)).toMatchObject({ 'a253-254': { name: 'Pointer high', off: true } });
+    expect(tidyBreakInfo({ ...p, watches: [0xfb] })).toEqual({ 'a251-252': { off: true } });
+    expect(breakMatches(rows[1], 'watched only')).toBe(true);
+    expect(breakMatches(rows[1], 'off')).toBe(false);
+    expect(breakMatches(rows[3], 'watchpoint change value == 5')).toBe(true);
   });
 
   it('filters by name, address, place, condition and kind', () => {

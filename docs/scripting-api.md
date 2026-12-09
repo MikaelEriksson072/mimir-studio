@@ -1029,7 +1029,7 @@ A debugger: debug.start(address, a name or a check) gives a session that steps c
 | <a id="api-t-debug-removeBreakpoint"></a>`removeBreakpoint(file, line) or (address)` | one taken away |  |
 | <a id="api-t-debug-clearBreakpoints"></a>`clearBreakpoints(file)` | all of them (a file's) taken away |  |
 | <a id="api-t-debug-setCondition"></a>`setCondition(address, { when, every })` | a breakpoint of the re-assembler's gets a condition (null: none) |  |
-| <a id="api-t-debug-addAccessStop"></a>`addAccessStop(start, end, "write" or "access")` | the re-assembler's Debug stops before a write (any access) to those bytes |  |
+| <a id="api-t-debug-addAccessStop"></a>`addAccessStop(start, end, "write", "read", "access" or "change")` | a watchpoint; the re-assembler's Debug stops before a write (a read, any access) to those bytes, or after a write that left another value in one |  |
 | <a id="api-t-debug-removeAccessStop"></a>`removeAccessStop(start, end)` | one taken away |  |
 | <a id="api-t-debug-clearAccessStops"></a>`clearAccessStops()` | all of them taken away |  |
 | <a id="api-t-debug-addWatch"></a>`addWatch(address)` | a byte the re-assembler's debugger shows while it debugs |  |

@@ -209,7 +209,7 @@ describe('the debugger in a JavaScript script', () => {
       'debug.addWatch(0x0901); debug.removeWatch(0x0900); print(JSON.stringify(debug.watches));',
       'debug.setStopWritten(true); print(debug.stopWritten);',
       'debug.open({ machine: "c64", from: "start", to: "sub" });',
-      'for (const g of [() => debug.addBreakpoint("main.asm", 4), () => debug.setCondition(0x0999, "a == 1"), () => debug.addBreakpoint(0x0820, { when: "a ==" }), () => debug.addAccessStop(0x900, 0x900), () => debug.addAccessStop(0x900, 0x901, "read"), () => debug.addBreakpoint(0x0820, { when: x => 1 })]) try { g(); print("ok"); } catch (e) { print(e.message.slice(0, 120)); }',
+      'for (const g of [() => debug.addBreakpoint("main.asm", 4), () => debug.setCondition(0x0999, "a == 1"), () => debug.addBreakpoint(0x0820, { when: "a ==" }), () => debug.addAccessStop(0x900, 0x900), () => debug.addAccessStop(0x900, 0x901, "run"), () => debug.addBreakpoint(0x0820, { when: x => 1 })]) try { g(); print("ok"); } catch (e) { print(e.message.slice(0, 120)); }',
       // a session of the script's own does not take them: they are the app's
       'print(debug.start("start").breakpoints.length);',
     ], { debug });
@@ -224,7 +224,7 @@ describe('the debugger in a JavaScript script', () => {
       'debug.setCondition: there is no breakpoint at $0999: debug.addBreakpoint(address, { when, every }) sets one with its con',
       'debug.addBreakpoint: the condition "a ==" cannot be read: The condition ends where a value is expected',
       'debug.addAccessStop: the end ($0900) is not after the start ($0900): the end is the address after the last byte',
-      'debug.addAccessStop: the app\'s debugger stops on "write" or on "access" (read or written), not "read"',
+      'debug.addAccessStop: the app\'s debugger stops on "write", on "read", on "access" (read or written) or on "change" (after',
       'debug.addBreakpoint: when is an expression as text ("a == $20 && x > 2"): the app\'s debugger keeps it with the project',
       '0',
     ]);

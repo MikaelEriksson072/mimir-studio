@@ -7451,7 +7451,86 @@ föll bort när projektet sparades eller öppnades i skrivbordsappen. De finns d
 
 Inte byggt: listan för ett Assembler-projekts brytpunkter (de ligger per fil och rad i Assemblerns eget lager, inte i
 projektet), namn från ett skript (`debug.addBreakpoint` sätter inget namn; `debug.breakpoints` listar också de
-avstängda), och bevakningarna (watches), som har sin egen lista i debuggerns panel.
+avstängda). Bevakningarna (watches) kom med i listan i 13.2f.
+
+### 13.2f Watchpoints (bevakat minne i listan över brytpunkter)
+
+En **watchpoint** är minne som debuggern bevakar: en byte eller ett område av bytes (2026-12-09). Den står som en
+rad i listan över brytpunkter (13.2e, märket `watch`), inte i en egen flik, och är en utbyggnad av stoppen på
+minnesåtkomst (13.2c): samma `Project.accessStops`, med fler sätt att stanna, ett villkor på värdet, och värdet
+visat. Det användaren bad om: "Skulle vilja ha watchpoints, du kan lägga dom tillsammans med breakpoints listan …
+Skall vara möjligt att övervaka en byte och en byte range."
+
+**Vad som stoppar körningen** väljs i radens ruta under *Stops* (och i högerklicksmenyn, *The run stops*):
+
+| Val | `on` | Stannar |
+|---|---|---|
+| *when written* | `write` | före instruktionen som skriver en bevakad byte |
+| *when read* | `read` | före instruktionen som läser den (också en läs-ändra-skriv, som `inc`) |
+| *when read or written* | `access` | före instruktionen som läser eller skriver den |
+| *when it changes* | `change` | efter instruktionen som lämnade ett annat värde i den (en skrivning av samma värde stannar inte) |
+| *never: watched only* | `none` | aldrig: den bevakas bara, och har ingen kryssruta att slå av |
+
+**Villkor** (knappen *if…* bredvid rutan, eller *Stop only when…* i menyn): samma dialog och samma uttryck som en
+brytpunkts (13.2c), med tre namn till: `value` (bytens värde: det skrivna, eller det som ska läsas), `old` (vad den
+var före skrivningen) och `addr` (bytens adress, för ett område). Exempel: `value == $05`, `value > old`,
+`value & $80`, `addr == $0428 && a != 0`. *Every* stannar var n:te gång. Med ett uttryck stannar en **skrivning efter
+sin instruktion**, eftersom värdet den skriver inte är känt förut (PC står då på nästa instruktion); en läsning
+stannar före sin, med värdet som står där. Ett villkor som inte kan läsas håller (raden säger felet i rött), och i en
+brytpunkts villkor är `value`, `old` och `addr` inga namn (felet säger att de är en watchpoints).
+
+**Raden** visar, utöver det alla rader har (namn, av/på, adress, plats, 13.2e):
+
+- **Value**: bytesen som de är nu, de åtta första av ett område (`…` efter dem), två bytes också som tal
+  (`= $0360`, låg byte först). Utan debugger är det programmets bytes som de laddas; minne programmet inte har visas
+  som `–` tills programmet debuggas. Bytes som det senaste steget ändrade är röda, en ensam byte med `was 7f` efter.
+  Pekaren över en byte ger den som hex, decimalt, binärt och tecken.
+- En ensam bytes värde **ändras med ett klick** medan körningen står (skrivs i maskinens minne, som i debuggerns
+  bevakningslista).
+- **← namn**: instruktionen som skrev den senast (pekaren ger vad byten var och blev); ett klick visar instruktionen
+  i listningen.
+- **Hits**: `3w 0r`, gånger den skrivits och lästs i den här körningen (pekaren ger också hur många gånger dess stopp
+  höll).
+- `◀ here` när körningen står för att den här watchpointen stoppade den.
+
+Debuggerns panel säger varför den står: *Stopped before it writes var_0821 ($0821): $0820-$0821 stops the run when it
+is written*, eller efter en ändring *Stopped after sub_081c+1 ($081d) wrote var_0821 ($0821): it was $02 and is $03
+now. $0820-$0821 stops the run when its value changes*, med villkoret efter.
+
+**Avstängd** (kryssrutan, 13.2e) stannar den inte, men bevakas fortfarande: värdet, räkningen och senaste skrivning
+visas som förut. En watchpoint som aldrig stannar har inget att slå av.
+
+**Sätts** i listans fält (*Stop on write*, *Stop on read*, *Stop on read or write*, *Stop on change*, *Watch only*,
+med en adress, en etikett eller ett område `$0820-$0821`), eller med högerklick i listningen: *Stop when x is
+written* och *Stop when x is read or written* som förut, och efter dem *Stop when x is read*, *Stop when x changes*
+och *Watch x in the list of breakpoints*. Listningen märker raderna `stop: write`, `stop: read`, `stop: access`,
+`stop: change` eller `watch`.
+
+**Debuggerns bevakningslista** (`Project.watches`, Shift+F8, enstaka bytes bredvid registren, 13.2b) hör ihop med
+den: varje byte där är en rad i listan, som en watchpoint som aldrig stannar om den inte har ett eget stopp. Byts
+radens val till ett stopp får byten en post i `accessStops`; tas raden bort tas byten också av bevakningslistan. För
+en ensam byte har menyn *Beside the registers too*, som lägger den på bevakningslistan eller tar av den.
+
+**Modell.** `AccessStop { start, end, on: 'write' | 'access' | 'read' | 'change' | 'none', when?, every? }`; namn och
+av/på i `Project.breakInfo` under nyckeln `a<start>-<slut>` (13.2e), som också gäller en byte som bara står på
+bevakningslistan. Kärnan, `watchpoints.ts`: `watchSet` (bytes och lästa villkor), `watchBefore` (före varje
+instruktion: åtkomsten den ska göra, och stoppet före den), `watchAfter` (efter: räkning, senaste skrivning, stoppet
+efter en ändring eller en skrivning med villkor), `watchNext` (vad instruktionen körningen står på skulle stanna
+på), `WatchState` (körningens: väntande åtkomst och `seen` per watchpoint). `break-list.ts`: `watchpoints`
+(`accessStops` plus bevakningslistans bytes), `watchedStops` (de avstängda som `none`). En åtkomst räknas bara om
+instruktionen verkligen kördes (kom ett avbrott emellan räknas den när den körs). Stackens push och pull räknas inte
+som åtkomst, som förut (13.2c).
+
+Ett **skripts** `debug.addAccessStop(start, end, on)` tar nu också `"read"` och `"change"`; ett skripts eget C64
+(`debug.c64`) stannar före skrivningen också för `change` och för ett stopp med villkor, och hoppar över dem som
+aldrig stannar. En extern debugger (Shift+F5) får inga watchpoints, som förut.
+
+Kostnad: med minst en watchpoint (också en som bara bevakas, eller en byte på bevakningslistan) läser debuggern
+varje instruktions adresseringssätt före den körs, som den redan gjorde för stopp på åtkomst.
+
+Inte byggt: watchpoints i ett Assembler-projekt och i 1541:ans minne; värdet visat som annat än hex i raden
+(decimalt, binärt och tecken finns i pekarens text); en logg över alla skrivningar (raden har den senaste och
+antalet); ändring av flera bytes i ett område från raden (Memory-fliken gör det).
 
 ### 13.3 VICE binary monitor (M3)
 

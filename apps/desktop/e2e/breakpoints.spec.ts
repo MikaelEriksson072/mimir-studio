@@ -1,6 +1,7 @@
 /* The list of breakpoints (spec 13.2e): every stop of Mimir's debugger in a tab of the bottom panel (Ctrl+Alt+B). Each
  * can be named, switched off without being removed, gone to and removed; one that is off is drawn hollow in the listing
- * and the debugger runs past it. */
+ * and the debugger runs past it. And the watchpoints in it (spec 13.2f): a byte or a range that is watched, its value
+ * in its row, and what of it stops the run. */
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
@@ -36,7 +37,7 @@ test('the list of breakpoints: every stop of the debugger\'s in a tab of the bot
 
   await test.step('the tab is there with no breakpoint, and says how one is set', async () => {
     await tab.click();
-    await expect(list).toContainText('No breakpoints yet');
+    await expect(list).toContainText('No breakpoints or watchpoints yet');
     await expect(list).toContainText('0 stops');
   });
 
@@ -102,7 +103,7 @@ test('the list of breakpoints: every stop of the debugger\'s in a tab of the bot
     await adr.fill('$0821');
     await adr.press('Enter');
     await expect(list.getByRole('alert')).toHaveCount(0);
-    await expect(row('a2081-2082')).toContainText('when written');
+    await expect(row('a2081-2082').getByRole('combobox', { name: 'What stops at $0821' })).toHaveValue('write');
     await kind.selectOption('drive');
     await adr.fill('0500');
     await adr.press('Enter');
@@ -119,11 +120,13 @@ test('the list of breakpoints: every stop of the debugger\'s in a tab of the bot
     await expect(row('d1280')).toBeVisible();
     await filter.press('Escape');
     await expect(rows).toHaveCount(4);
-    // a stop on access: on writes only, or on reads too
-    await row('a2081-2082').getByRole('button', { name: 'What stops at $0821' }).click();
-    await expect(row('a2081-2082')).toContainText('when read or written');
-    await row('a2081-2082').getByRole('button', { name: 'What stops at $0821' }).click();
-    await expect(row('a2081-2082')).toContainText('when written');
+    // a watchpoint: on writes only, or on reads too
+    const when = row('a2081-2082').getByRole('combobox', { name: 'What stops at $0821' });
+    await when.selectOption('access');
+    await expect(toast(page, 'Mimir\'s Debug stops before an instruction reads or writes $0821')).toBeVisible();
+    await expect(when).toHaveValue('access');
+    await when.selectOption('write');
+    await expect(when).toHaveValue('write');
   });
 
   await test.step('switched off, a stop stays in the list and in the listing, hollow', async () => {
@@ -167,7 +170,7 @@ test('the list of breakpoints: every stop of the debugger\'s in a tab of the bot
     await expect(table.locator('tbody tr.off')).toHaveCount(0);
     await expect(rowAt(page, '081c')).not.toHaveClass(/\bbp-off\b/);
     // (the stop on the write would stop it first: removed with its row's button)
-    await row('a2081-2082').getByRole('button', { name: 'Remove the stop on $0821' }).click();
+    await row('a2081-2082').getByRole('button', { name: 'Remove the watchpoint on $0821' }).click();
     await expect(rows).toHaveCount(3);
     await page.getByRole('group', { name: 'Debug in Mimir' }).getByRole('button', { name: /^Debug/ }).click();
     await expect(pcAdr(page)).toHaveText('080d');
@@ -196,11 +199,181 @@ test('the list of breakpoints: every stop of the debugger\'s in a tab of the bot
     await expect(rows).toHaveCount(2);
     await expect(table.locator('tbody tr:focus')).toHaveAttribute('data-key', String(0x081c));
     await list.getByRole('button', { name: 'Remove all' }).click();
-    await expect(list).toContainText('No breakpoints yet');
+    await expect(list).toContainText('No breakpoints or watchpoints yet');
     await expect(listing(page).locator('.row.bp')).toHaveCount(0);
     await page.keyboard.press('Control+z');
     await expect(rows).toHaveCount(2);
     await expect(row(0x081c)).toContainText('Count up');
     await expect(rowAt(page, '081c').locator('.bp-tag')).toHaveText('break Count up');
+  });
+});
+
+test('watchpoints in the list of breakpoints: a byte and a range watched, their values in their rows, and the run stopped when a value changes or a condition on it holds', async ({ app, page, workDir }) => {
+  const file = join(workDir, 'count.prg');
+  writeFileSync(file, Uint8Array.from(PRG));
+  await waitForListing(page);
+  await stubDialogs(app, { open: [file] });
+  await page.keyboard.press('Control+o');
+  await expect(toast(page, 'Loaded count.prg at $0801')).toBeVisible();
+  await waitForListing(page);
+  const list = page.getByRole('region', { name: 'Breakpoints' });
+  const table = list.getByRole('table', { name: 'All breakpoints' });
+  const rows = table.locator('tbody tr');
+  const row = (key: string) => table.locator(`tbody tr[data-key="${key}"]`);
+  const kind = list.getByRole('combobox', { name: 'What the new stop is' }), adr = list.getByRole('textbox', { name: 'Address of the new stop' });
+  const BYTE = 'a2081-2082', RANGE = 'a2080-2082';
+  const value = (key: string) => row(key).locator('.break-value');
+  const panel = page.getByRole('complementary', { name: 'Debugger' });
+
+  await test.step('a byte that is watched only: its value as the program has it, nothing to switch off, a mark in the listing', async () => {
+    await page.keyboard.press('Control+Alt+b');
+    await kind.selectOption('watch');
+    await adr.fill('$0821');
+    await adr.press('Enter');
+    await expect(toast(page, '$0821 is watched')).toBeVisible();
+    await expect(rows).toHaveCount(1);
+    await expect(row(BYTE).locator('.break-kind')).toHaveText('watch');
+    await expect(row(BYTE).getByRole('combobox', { name: 'What stops at $0821' })).toHaveValue('none');
+    await expect(row(BYTE).getByRole('checkbox')).toBeDisabled();
+    await expect(value(BYTE).locator('.break-byte')).toHaveText(['00']);
+    await expect(list).toContainText('0 stops');
+    await expect(list).toContainText('1 watched only');
+    await expect(listing(page).locator('.watch-tag')).toHaveText('watch');
+    // (the same byte again: it is there already)
+    await adr.fill('$0821');
+    await adr.press('Enter');
+    await expect(list.getByRole('alert')).toContainText('$0821 is watched already');
+    await adr.press('Escape');
+  });
+
+  await test.step('a range that stops the run when its value changes: its bytes, and the two as a number', async () => {
+    await kind.selectOption('change');
+    await adr.fill('$0820-$0821');
+    await adr.press('Enter');
+    await expect(toast(page, 'Mimir\'s Debug (Ctrl+F5) stops after an instruction that changes $0820-$0821')).toBeVisible();
+    await expect(rows).toHaveCount(2);
+    await expect(row(RANGE).getByRole('combobox', { name: 'What stops at $0820-$0821' })).toHaveValue('change');
+    await expect(value(RANGE).locator('.break-byte')).toHaveText(['60', '00']);
+    await expect(value(RANGE)).toContainText('= $0060');
+    await expect(list).toContainText('1 stop');
+    await expect(listing(page).locator('.stop-tag')).toHaveText(['stop: change', 'stop: change']);
+    await row(RANGE).getByRole('button', { name: 'Give the watchpoint on $0820-$0821 a name' }).click();
+    const field = list.getByRole('textbox', { name: 'Name of the watchpoint on $0820-$0821' });
+    await field.fill('Counter');
+    await field.press('Enter');
+    await expect(row(RANGE)).toContainText('Counter');
+    await shot(page, 'watchpoints-1-list');
+  });
+
+  await test.step('the run stops after the instruction that changed it: the row says who wrote it, what it was, and how often', async () => {
+    await page.getByRole('button', { name: 'What Debug runs in' }).click();
+    await page.getByRole('menuitemcheckbox', { name: /memory only/ }).click();
+    await page.getByRole('group', { name: 'Debug in Mimir' }).getByRole('button', { name: /^Debug/ }).click();
+    await expect(pcAdr(page)).toHaveText('080d');
+    await page.keyboard.press('Control+Enter');
+    // (the store at $081d ran: the run stands at the RTS after it)
+    await expect(pcAdr(page)).toHaveText('0820');
+    await expect(panel).toContainText('Stopped after');
+    await expect(panel).toContainText('it was $00 and is $01 now');
+    await expect(panel).toContainText('$0820-$0821 stops the run when its value changes');
+    await expect(row(RANGE)).toHaveClass(/\bhere\b/);
+    await expect(value(RANGE).locator('.break-byte')).toHaveText(['60', '01']);
+    await expect(value(RANGE).locator('.break-byte.chg')).toHaveText(['01']);
+    await expect(row(RANGE).locator('.break-hits')).toHaveText('1w 0r');
+    await expect(row(BYTE).locator('.break-hits')).toHaveText('1w 0r');
+    await expect(value(BYTE)).toContainText('was 00');
+    // the instruction that wrote it last: a click shows it
+    await value(RANGE).locator('.break-writer').click();
+    await expect(listing(page).locator('.row.cur .adr')).toHaveText('081d');
+    await shot(page, 'watchpoints-2-changed');
+  });
+
+  await test.step('a watched byte is changed in its row while the run stands', async () => {
+    await row(BYTE).getByRole('button', { name: 'The byte at $0821' }).click();
+    const edit = row(BYTE).getByRole('textbox', { name: 'The byte at $0821' });
+    await edit.fill('7f');
+    await edit.press('Enter');
+    await expect(value(BYTE).getByRole('button', { name: 'The byte at $0821' })).toHaveText('7f');
+    await expect(value(RANGE).locator('.break-byte')).toHaveText(['60', '7f']);
+  });
+
+  await test.step('on a write with a condition on the value: the run stops after the write that makes it hold', async () => {
+    const when = row(RANGE).getByRole('combobox', { name: 'What stops at $0820-$0821' });
+    await when.selectOption('write');
+    await expect(when).toHaveValue('write');
+    await row(RANGE).getByRole('button', { name: 'Condition of the watchpoint on $0820-$0821' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('Watchpoint condition: $0820-$0821');
+    await dialog.getByLabel('Stop when').fill('value ==');
+    await expect(dialog.getByRole('alert')).toContainText('The condition ends where a value is expected');
+    await dialog.getByLabel('Stop when').fill('value == 3 && old == 2');
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await expect(row(RANGE)).toContainText('when value == 3 && old == 2');
+    await expect(row(RANGE)).toContainText('Counter');
+    await page.keyboard.press('Control+Enter');
+    // (the writes of 2 went by: X is 3)
+    await expect(pcAdr(page)).toHaveText('0820');
+    await expect(panel).toContainText('it was $02 and is $03 now');
+    await expect(value(RANGE).locator('.break-byte')).toHaveText(['60', '03']);
+    await expect(row(RANGE).locator('.break-hits')).toHaveText('3w 0r');
+    await shot(page, 'watchpoints-3-condition');
+    await page.keyboard.press('Control+Shift+F5');
+    await expect(pcAdr(page)).toHaveCount(0);
+  });
+
+  await test.step('before a write, when it has no condition; switched off, the run goes past it and it is watched still', async () => {
+    await row(RANGE).getByRole('button', { name: 'Condition of the watchpoint on $0820-$0821' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Remove the condition' }).click();
+    await expect(row(RANGE).getByRole('button', { name: 'Condition of the watchpoint on $0820-$0821' })).toHaveText('if…');
+    await goTo(page, '0816');
+    await page.keyboard.press('F8');
+    await page.getByRole('group', { name: 'Debug in Mimir' }).getByRole('button', { name: /^Debug/ }).click();
+    await expect(pcAdr(page)).toHaveText('080d');
+    await page.keyboard.press('Control+Enter');
+    await expect(pcAdr(page)).toHaveText('081d');
+    await expect(panel).toContainText('Stopped before it writes');
+    await expect(panel).toContainText('$0820-$0821 stops the run when it is written');
+    await row(RANGE).getByRole('checkbox', { name: 'the watchpoint on $0820-$0821 is on' }).uncheck();
+    await expect(row(RANGE)).toHaveClass(/\boff\b/);
+    await page.keyboard.press('Control+Enter');
+    // (on to the breakpoint after the loop: all three writes seen, none of them a stop)
+    await expect(pcAdr(page)).toHaveText('0816');
+    await expect(row(RANGE).locator('.break-hits')).toHaveText('3w 0r');
+    await expect(value(RANGE).locator('.break-byte')).toHaveText(['60', '03']);
+    await page.keyboard.press('Control+Shift+F5');
+    await expect(pcAdr(page)).toHaveCount(0);
+  });
+
+  await test.step('Del removes a watchpoint with its mark in the listing, and Ctrl+Z brings it back', async () => {
+    await row(BYTE).focus();
+    await page.keyboard.press('Delete');
+    await expect(toast(page, 'The watchpoint on $0821 removed')).toBeVisible();
+    await expect(row(BYTE)).toHaveCount(0);
+    await expect(listing(page).locator('.watch-tag')).toHaveCount(0);
+    await page.keyboard.press('Control+z');
+    await expect(row(BYTE)).toHaveCount(1);
+    await expect(row(BYTE).getByRole('combobox', { name: 'What stops at $0821' })).toHaveValue('none');
+  });
+
+  await test.step('from the listing: a right-click on the byte has the watchpoints under Block, and the row follows', async () => {
+    const block = async () => {
+      await goTo(page, '0821');
+      await listing(page).locator('.row.k-dat', { has: page.locator('.adr', { hasText: /^0821$/ }) }).click({ button: 'right' });
+      await page.getByRole('menuitem', { name: 'Block', exact: true }).hover();
+    };
+    await block();
+    await expect(page.getByRole('menuitemcheckbox', { name: 'Watch $0821 in the list of breakpoints' })).toHaveAttribute('aria-checked', 'true');
+    await page.getByRole('menuitemcheckbox', { name: 'Stop when $0821 is read', exact: true }).click();
+    await expect(toast(page, /stops before an instruction reads \$0821/)).toBeVisible();
+    await expect(row(BYTE).getByRole('combobox', { name: 'What stops at $0821' })).toHaveValue('read');
+    await expect(row(BYTE).getByRole('checkbox', { name: 'the watchpoint on $0821 is on' })).toBeChecked();
+    await block();
+    await page.getByRole('menuitemcheckbox', { name: 'Stop when $0821 changes' }).click();
+    await expect(toast(page, 'stops after an instruction that changes $0821')).toBeVisible();
+    await expect(row(BYTE).getByRole('combobox', { name: 'What stops at $0821' })).toHaveValue('change');
+    // the same choice again takes the watchpoint away
+    await block();
+    await page.getByRole('menuitemcheckbox', { name: 'Stop when $0821 changes' }).click();
+    await expect(row(BYTE)).toHaveCount(0);
   });
 });
