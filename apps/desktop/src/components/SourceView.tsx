@@ -125,15 +125,16 @@ export function SourceView({ R, A, S, path, setPath, cursor, onNavigate, theme, 
         const l = lines && lines[ev.position.lineNumber - 1];
         if (l && l.a != null && (('n' in l && l.n > 0) || l.k === 'lbl')) onNavigateRef.current(l.a, { fromSource: true });
       });
-      // Mimir's debugger in the code (spec 13.2c): its keys as in the listing. They are actions, each this editor's own
-      // (a command's key would be every Monaco editor's: the script editor and the Assembler have F8 too)
+      // Mimir's debugger in the code (spec 13.2c): its keys as in the listing, the steps back with Alt (spec 10.7, Framåt
+      // och bakåt). They are actions, each this editor's own (a command's key would be every Monaco editor's: the
+      // script editor and the Assembler have F8 too)
       dbgOn.current = editor.createContextKey<boolean>('mimirSourceDebug', false);
       const K = monaco.KeyCode, M = monaco.KeyMod;
       const dbgKeys: [SourceDebugKey, string, number, string | undefined][] = [
-        ['step', 'Debug: Step', K.F8, 'mimirSourceDebug'], ['back', 'Debug: Step back', M.CtrlCmd | M.Shift | K.F8, 'mimirSourceDebug'],
-        ['backOver', 'Debug: Back over', M.CtrlCmd | M.Shift | K.F6, 'mimirSourceDebug'], ['backOut', 'Debug: Back out', M.CtrlCmd | M.Alt | K.F6, 'mimirSourceDebug'], ['over', 'Debug: Over', K.F6, 'mimirSourceDebug'], ['out', 'Debug: Out', M.Shift | K.F6, 'mimirSourceDebug'],
-        ['loop', 'Debug: Loop', M.CtrlCmd | K.F6, 'mimirSourceDebug'], ['cont', 'Debug: Continue', M.CtrlCmd | K.Enter, 'mimirSourceDebug'], ['runBack', 'Debug: Run back', M.CtrlCmd | M.Shift | K.Enter, 'mimirSourceDebug'],
-        ['to', 'Debug: Run to this line', M.Alt | K.F8, undefined], ['bp', 'Breakpoint on this line', M.CtrlCmd | K.F8, undefined],
+        ['step', 'Debug: Step', K.F8, 'mimirSourceDebug'], ['back', 'Debug: Step back', M.Alt | K.F8, 'mimirSourceDebug'],
+        ['backOver', 'Debug: Back over', M.Alt | K.F6, 'mimirSourceDebug'], ['backOut', 'Debug: Back out', M.Alt | M.Shift | K.F6, 'mimirSourceDebug'], ['over', 'Debug: Over', K.F6, 'mimirSourceDebug'], ['out', 'Debug: Out', M.Shift | K.F6, 'mimirSourceDebug'],
+        ['loop', 'Debug: Loop', M.CtrlCmd | K.F6, 'mimirSourceDebug'], ['cont', 'Debug: Continue', M.CtrlCmd | K.Enter, 'mimirSourceDebug'], ['runBack', 'Debug: Run back', M.CtrlCmd | M.Alt | K.Enter, 'mimirSourceDebug'],
+        ['to', 'Debug: Run to this line', M.CtrlCmd | K.F10, undefined], ['bp', 'Breakpoint on this line', M.CtrlCmd | K.F8, undefined],
       ];
       for (const [k, label, key, when] of dbgKeys) editor.addAction({ id: `mimir.debug-${k}`, label, keybindings: [key], ...(when ? { precondition: when } : {}), run: () => debugRef.current?.onKey(k) });
       // (not debugging: F8 sets and removes the breakpoint, as in the listing)

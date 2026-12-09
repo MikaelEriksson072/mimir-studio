@@ -2178,14 +2178,10 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 @container gd (max-width: 340px) { .gd-head .gd-title { display: none; } }
 /* (debugging: Continue, Step, Over, Out, Loop and Stop with their keys need the room; the keys are in their titles) */
 @container scrmain (max-width: 1400px) { .scr-main .scr-dbg-tools kbd { display: none; } }
-/* (the steps back in the whole C64, Back, Back over and Back out, are their icons: the row has no room for their words,
-   which stay their names and are in their tooltips with their keys) */
-.scr-main .scr-dbg-tools .btn.asm-back { width: 28px; padding: 0; justify-content: center; }
-.scr-main .scr-dbg-tools .btn.asm-back .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-/* (and with them in the row, Split, Cycles, Block… and C64 screen are their icons too where the row is not a wide one:
-   the three more buttons took the room their words had) */
+/* (in the whole C64, with the switch of the directions and the steps as wide as the steps back, Split, Cycles, Block…
+   and C64 screen are their icons where the row is not a wide one: the steps took the room their words had) */
 @container scrmain (max-width: 1400px) {
-  .scr-main .toolbar:has(.asm-back) > .btn .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .scr-main .toolbar:has(.dbg-dir) > .btn .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 @container scrmain (max-width: 980px) {
   .scr-main .toolbar kbd { display: none; }
@@ -2995,23 +2991,45 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .dbg-seg { display: inline-flex; align-items: center; margin-right: 4px; }
 .dbg-seg .dbg-start.on { color: var(--err); }
 .dbg-seg .icon-btn.dbg-more { width: 16px; min-width: 16px; padding: 0; }
-.reasm-dbg-bar { border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--accent) 8%, var(--panel)); flex: none; min-width: 0; position: relative; overflow: hidden; container: dbgbar / inline-size; }
+.reasm-dbg-bar { --dir: var(--accent); border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--dir) 8%, var(--panel)); transition: background-color 0.12s; flex: none; min-width: 0; position: relative; overflow: hidden; container: dbgbar / inline-size; }
 /* the groups of buttons (on and step, step back, run to and stop) and where the run is with the rest, each with a line
    before it, on as many rows as the bar needs: a group that has no room on a row starts the next. The line of the
    group a row starts with is out of the bar (the rows begin 13px left of it, and the bar shows none of that). */
 .reasm-dbg-rows { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 12px; padding: 5px 10px; margin-left: -13px; }
 .reasm-dbg-rows > * { border-left: 1px solid var(--line-2); padding-left: 12px; }
 .reasm-dbg-rows > .scr-dbg-tools { flex: none; max-width: 100%; flex-wrap: wrap; row-gap: 5px; }
-/* Continue and Pause in one place as wide as the wider of them, the one not in use there unseen */
-.reasm-dbg-go { display: inline-grid; }
-.reasm-dbg-go > .btn { grid-area: 1 / 1; justify-content: center; }
-.reasm-dbg-go > .btn[aria-hidden="true"] { visibility: hidden; }
+/* a step and its step back (and Continue, Run back and Pause) in one place as wide as the widest of them, the one not
+   in use there unseen: the row does not move as the direction changes, or as a run starts and stops */
+.dbg-pair { display: inline-grid; }
+.dbg-pair > .btn { grid-area: 1 / 1; justify-content: center; }
+.dbg-pair > .btn[aria-hidden="true"] { visibility: hidden; }
+/* The debugger's two directions (spec 10.7, Framåt och bakåt), each in a colour of its own: forwards the accent,
+   backwards --rev. The switch at the start of the row, then the steps of the direction it is on */
+.reasm-dbg-bar.back, .dbg-steps.back { --dir: var(--rev); }
+.reasm-dbg-bar.back { background: color-mix(in srgb, var(--rev) 13%, var(--panel)); }
+.dbg-steps { --dir: var(--accent); }
+/* (in the Assembler's toolbar the steps are a part of its Debugging group, beside Loop and Stop) */
+.scr-dbg-tools > .dbg-steps { display: contents; }
+.dbg-steps .btn:not(.primary) { border-color: color-mix(in srgb, var(--dir) 38%, var(--line-2)); }
+.dbg-steps .btn:not(.primary):not(:disabled):hover { border-color: var(--dir); }
+.dbg-steps .btn:not(.primary) .icon { color: var(--dir); }
+.dbg-steps.back .btn.primary { background: var(--rev); border-color: var(--rev); color: var(--rev-ink); }
+.dbg-steps.back .btn.primary:not(:disabled):hover { background: var(--rev-hi); border-color: var(--rev-hi); }
+.dbg-steps.back .btn.primary kbd { border-color: color-mix(in srgb, var(--rev-ink) 30%, transparent); }
+.dbg-dir { display: inline-flex; flex: none; height: 24px; border: 1px solid var(--line-2); border-radius: 6px; overflow: hidden; background: var(--panel-2); }
+.dbg-dir > button { display: grid; place-items: center; width: 24px; padding: 0; border: 0; background: transparent; color: var(--fg-3); cursor: pointer; }
+.dbg-dir > button + button { border-left: 1px solid var(--line-2); }
+.dbg-dir > button:hover { color: var(--fg); }
+.dbg-dir > .dbg-dir-fwd[aria-checked="true"] { background: var(--accent); color: var(--accent-ink); }
+.dbg-dir > .dbg-dir-back[aria-checked="true"] { background: var(--rev); color: var(--rev-ink); }
+.scr-main .dbg-dir { height: 28px; }
+.scr-main .dbg-dir > button { width: 26px; }
 /* where the run is, how it is debugged, the findings and the views: beside the buttons where the row has room for
    them, a row of their own where it has not (by a width of their own, so that a longer place or the findings coming
    do not move them from one row to the other) */
 .reasm-dbg-state { flex: 1 1 400px; min-width: 0; display: flex; align-items: center; gap: 10px; container: dbgstate / inline-size; }
 /* the row lit up for a moment as it comes up with a new run: over the row, so nothing in it moves */
-.reasm-dbg-lit { position: absolute; inset: 0; z-index: 1; pointer-events: none; opacity: 0; background: color-mix(in srgb, var(--accent) 34%, transparent); box-shadow: inset 0 0 0 2px var(--accent); animation: reasm-dbg-lit 2.4s ease-out; }
+.reasm-dbg-lit { position: absolute; inset: 0; z-index: 1; pointer-events: none; opacity: 0; background: color-mix(in srgb, var(--dir) 34%, transparent); box-shadow: inset 0 0 0 2px var(--dir); animation: reasm-dbg-lit 2.4s ease-out; }
 @keyframes reasm-dbg-lit { 0% { opacity: 0; } 8%, 20% { opacity: 1; } 32% { opacity: 0.35; } 44%, 58% { opacity: 1; } 100% { opacity: 0; } }
 @keyframes reasm-dbg-lit-still { 0%, 98% { opacity: 1; } 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .reasm-dbg-lit { animation-name: reasm-dbg-lit-still; } }
@@ -3034,20 +3052,14 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .reasm-dbg-note .icon { color: var(--hint); flex: none; margin-right: 5px; }
 /* the buttons by the bar's width: with their keys as long as the groups have room for them on two rows (the bar is
    one row where all of it has room), then without them, and in a narrow bar each is its icon (the words stay their
-   names, and are in their tooltips). Measured: the groups with their keys are 525 and 363px wide, and in the whole
-   C64 Run back and the steps back 770px between them; where the run is takes 400. */
-@container dbgbar (max-width: 789.98px) { .reasm-dbg-bar:not(.whole) .reasm-dbg-rows > .scr-dbg-tools kbd { display: none; } }
-@container dbgbar (max-width: 1319.98px) { .reasm-dbg-bar.whole .reasm-dbg-rows > .scr-dbg-tools kbd { display: none; } }
+   names, and are in their tooltips). Measured: the groups with their keys are 525 and 375px wide (in the whole C64,
+   with the switch of the directions and each step as wide as its step back, 639 and 375); where the run is takes 400,
+   beside Run to and stop on the second row. */
+@container dbgbar (max-width: 799.98px) { .reasm-dbg-rows > .scr-dbg-tools kbd { display: none; } }
 @container dbgbar (max-width: 664.98px) {
   .reasm-dbg-rows > .scr-dbg-tools .btn .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .reasm-dbg-rows > .scr-dbg-tools { gap: 4px; }
   .reasm-dbg-rows > .scr-dbg-tools .btn { width: 28px; padding: 0; justify-content: center; }
-}
-/* the whole C64's bar a little sooner: On and step beside the four of Step back are 666px with their names */
-@container dbgbar (max-width: 679.98px) {
-  .reasm-dbg-bar.whole .reasm-dbg-rows > .scr-dbg-tools .btn .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .reasm-dbg-bar.whole .reasm-dbg-rows > .scr-dbg-tools { gap: 4px; }
-  .reasm-dbg-bar.whole .reasm-dbg-rows > .scr-dbg-tools .btn { width: 28px; padding: 0; justify-content: center; }
 }
 /* where the run is and the rest by their own width: how it is debugged in words, then the views' words */
 @container dbgstate (max-width: 394.98px) { .reasm-dbg-bar:not(.whole) .reasm-dbg-how { display: none; } .reasm-dbg-bar:not(.whole) .reasm-dbg-note .icon { margin-right: 0; } }
@@ -3162,7 +3174,7 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 @container drive (max-width: 330px) { .reasm-drive-code .live-bytes, .reasm-drive-code .drv-note { display: none; } }
 @container drive (max-width: 470px) { .reasm-drive-code .drv-note { display: none; } }
 .live-row.data .live-text { color: var(--fg-3); }
-/* (the listing's cursor, on a line of the live code the listing has: where Ctrl+F8 and Alt+F8 go) */
+/* (the listing's cursor, on a line of the live code the listing has: where Ctrl+F8 and Ctrl+F10 go) */
 .live-row.cur { background: var(--cur); }
 .live-row.cur .live-adr { box-shadow: 0 0 0 1px var(--accent-hi); }
 .reasm-live-code:focus { outline: none; }

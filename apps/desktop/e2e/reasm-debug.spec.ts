@@ -46,6 +46,19 @@ const barFits = (bar: Locator) => bar.evaluate(b => {
   const n = new Set([...rows.children].map(e => (e as HTMLElement).offsetTop)).size;
   return n > 2 ? [...out, `${n} rows`] : out;
 });
+/** the debugger's row put on a direction with its switch (spec 10.7, Framåt och bakåt): the steps of that direction
+ *  are the row's, and its keys go that way */
+const direction = async (bar: Locator, to: 'Forward' | 'Backward') => {
+  const radio = bar.getByRole('radiogroup', { name: 'Direction' }).getByRole('radio', { name: to });
+  await radio.click();
+  await expect(radio).toBeChecked();
+};
+/** Run back can be taken: on Backward its button is on (and the row is on Forward again) */
+const runBackOn = async (bar: Locator) => {
+  await direction(bar, 'Backward');
+  await expect(bar.getByRole('button', { name: /^Run back/ })).toBeEnabled();
+  await direction(bar, 'Forward');
+};
 /** what Debug runs in, picked from the menu beside it */
 const runsIn = async (page: Page, what: RegExp) => {
   await page.getByRole('button', { name: 'What Debug runs in' }).click();
@@ -279,6 +292,7 @@ test('the re-assembler\'s debugger: the program stepped in Mimir\'s 6510 beside 
     await expect(bar.getByRole('group', { name: 'On and step' }).getByRole('button')).toHaveText([/^Continue/, /^Step/, /^Over/, /^Out/]);
     await expect(bar.getByRole('group', { name: 'Run to and stop' }).getByRole('button')).toHaveText([/^Loop/, /^To cursor/, /^Stop/]);
     await expect(bar.getByRole('group', { name: 'Step back' })).toHaveCount(0);
+    await expect(bar.getByRole('radiogroup', { name: 'Direction' })).toHaveCount(0);
     await expect(step.locator('kbd')).toBeVisible();
     await expect.poll(below).toBeGreaterThan(20);
     expect(await barFits(bar)).toEqual([]);
@@ -310,9 +324,9 @@ test('the re-assembler\'s debugger: the program stepped in Mimir\'s 6510 beside 
     await expect(panel).toBeHidden();
   });
 
-  await test.step('Alt+F8 runs to the cursor (it starts the debugger); a stop on a byte being written stops the run before the instruction that writes it', async () => {
+  await test.step('Ctrl+F10 runs to the cursor (it starts the debugger); a stop on a byte being written stops the run before the instruction that writes it', async () => {
     await goTo(page, '0816');
-    await page.keyboard.press('Alt+F8');
+    await page.keyboard.press('Control+F10');
     await expect(pcAdr(page)).toHaveText('0816');
     await expect(panel.getByRole('table', { name: 'Registers' })).toContainText('$03');
     await page.keyboard.press('Control+Shift+F5');
@@ -1056,7 +1070,7 @@ test('a cartridge debugged in Mimir: the whole C64 from its reset with the cartr
   await test.step('Run to the cursor goes to an instruction of a bank: bank 0\'s, marked as code from the run', async () => {
     await goTo(page, '0:802b');
     await expect(listing(page).locator('.row.cur')).toContainText('inc');
-    await page.keyboard.press('Alt+F8');
+    await page.keyboard.press('Control+F10');
     await expect(pcAdr(page)).toContainText('802b');
     await expect(status).toContainText('the cartridge shows bank 0');
     await page.keyboard.press('Control+Shift+F5');
@@ -1160,7 +1174,7 @@ test('the debugger follows code the program moved or made: a copy is shown at th
     await page.keyboard.press('Control+F5');
     await expect(pcAdr(page)).toHaveText('080d');
     await goTo(page, '0824');
-    await page.keyboard.press('Alt+F8');
+    await page.keyboard.press('Control+F10');
     await expect(pcAdr(page)).toHaveText('0824');
     // jmp $0200: the code there is the routine's
     await page.keyboard.press('F8');
@@ -1776,11 +1790,13 @@ test('the whole C64 set back in time: a click in the timeline puts the machine b
     const back = bar.getByRole('button', { name: /^Back(?! o)/ });
     // from the run going on: the C64 is set back an instruction, what was recorded goes on to where it stood
     const was = (await times()).end;
+    await direction(bar, 'Backward');
     await expect(back).toBeEnabled();
     await back.click();
     await expect(loads).toHaveAttribute('aria-label', /; the C64 set back to /);
     expect((await times()).end).toBe(was);
     // Step runs the instruction again: the run is the one going on
+    await direction(bar, 'Forward');
     await page.keyboard.press('F8');
     await expect(loads).not.toHaveAttribute('aria-label', /set back/);
     expect((await times()).end).toBe(was);
@@ -1790,15 +1806,16 @@ test('the whole C64 set back in time: a click in the timeline puts the machine b
     await page.mouse.click(early.x, early.y);
     await expect(loads).toHaveAttribute('aria-label', /; the C64 set back to 0\.[45]\d s; /);
     const here = (await where.textContent())!;
-    await back.click();
+    // (Back's key on Forward: Step's with Alt)
+    await page.keyboard.press('Alt+F8');
     await expect(where).not.toHaveText(here);
     const before = (await where.textContent())!;
     await page.keyboard.press('F8');
     await expect(where).toHaveText(here);
-    await page.keyboard.press('Control+Shift+F8');
+    await page.keyboard.press('Alt+F8');
     await expect(where).toHaveText(before);
-    await page.keyboard.press('Control+Shift+F8');
-    await page.keyboard.press('Control+Shift+F8');
+    await page.keyboard.press('Alt+F8');
+    await page.keyboard.press('Alt+F8');
     await expect(where).toHaveText(before);
     expect((await times()).end).toBe(was);
   });
@@ -1830,7 +1847,9 @@ test('the whole C64 set back in time: a click in the timeline puts the machine b
     await rewind.click();
     await expect(loads).not.toHaveAttribute('aria-label', /set back/);
     // (and no step back)
+    await direction(bar, 'Backward');
     await expect(bar.getByRole('button', { name: /^Back(?! o)/ })).toBeDisabled();
+    await direction(bar, 'Forward');
     const was = (await times()).end;
     const at = await placeOf(0.1);
     await page.mouse.move(at.x, at.y);
@@ -1877,16 +1896,56 @@ test('Over and Out backwards in the whole C64: back over a routine that returned
   await expect(pcAdr(page)).toHaveText('080d');
   const back = bar.getByRole('button', { name: /^Back(?! o)/ }), backOver = bar.getByRole('button', { name: /^Back over/ }), backOut = bar.getByRole('button', { name: /^Back out/ });
   const steps = async (...to: string[]) => { for (const a of to) { await page.keyboard.press('F8'); await expect(pcAdr(page)).toHaveText(a); } };
-  // where the run's past is kept from, in the main line: nothing to go back to or out of
-  await expect(back).toBeDisabled();
-  await expect(backOver).toBeDisabled();
-  await expect(backOut).toBeDisabled();
+
+  await test.step('the two directions: forwards the steps, backwards the steps back in their places with the same keys, each in a colour of its own; Alt held turns the row backwards while it is held', async () => {
+    const dirs = bar.getByRole('radiogroup', { name: 'Direction' });
+    const boxes = (l: Locator) => l.evaluateAll(bs => bs.map(b => { const r = b.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.width)]; }));
+    const fill = (l: Locator) => l.evaluate(e => getComputedStyle(e).backgroundColor);
+    const fwd = bar.getByRole('group', { name: 'On and step' }).getByRole('button'), cont = bar.getByRole('button', { name: /^Continue/ });
+    await expect(dirs.getByRole('radio', { name: 'Forward' })).toBeChecked();
+    await expect(fwd).toHaveText([/^Continue\s*Ctrl\+Enter$/, /^Step\s*F8$/, /^Over\s*F6$/, /^Out\s*Shift\+F6$/]);
+    await expect(back).toHaveCount(0);
+    const places = await boxes(fwd), forwards = await fill(cont), barFwd = await fill(bar);
+    // Backward: the steps back where the steps were, as wide, with the same keys, in the colour of going back
+    await direction(bar, 'Backward');
+    const backs = bar.getByRole('group', { name: 'Back and step back' }).getByRole('button');
+    await expect(backs).toHaveText([/^Run back\s*Ctrl\+Enter$/, /^Back\s*F8$/, /^Back over\s*F6$/, /^Back out\s*Shift\+F6$/]);
+    expect(await boxes(backs)).toEqual(places);
+    await expect(bar).toHaveClass(/\bback\b/);
+    await expect(cont).toHaveCount(0);
+    expect(await fill(bar.getByRole('button', { name: /^Run back/ }))).not.toBe(forwards);
+    expect(await fill(bar)).not.toBe(barFwd);
+    // where the run's past is kept from, in the main line: nothing to go back to or out of
+    await expect(back).toBeDisabled();
+    await expect(backOver).toBeDisabled();
+    await expect(backOut).toBeDisabled();
+    await direction(bar, 'Forward');
+    await expect(bar).not.toHaveClass(/\bback\b/);
+    await expect(fwd).toHaveText([/^Continue/, /^Step/, /^Over/, /^Out/]);
+    // Alt held: backwards while it is held, forwards again as it is let go
+    await page.keyboard.down('Alt');
+    await expect(back).toBeVisible();
+    await expect(dirs.getByRole('radio', { name: 'Backward' })).toBeChecked();
+    await expect(bar).toHaveClass(/\bback\b/);
+    await page.keyboard.up('Alt');
+    await expect(back).toHaveCount(0);
+    await expect(cont).toBeVisible();
+    // and Alt alone does not show the window's menu bar while the whole C64 is debugged (it is the debugger's key)
+    const menuAfterAlt = () => app.evaluate(({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows()[0];
+      w.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Alt' });
+      w.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Alt' });
+      return new Promise<boolean>(r => setTimeout(() => r(w.isMenuBarVisible()), 400));
+    });
+    expect(await menuAfterAlt()).toBe(false);
+  });
 
   await test.step('Back out: from the inner routine to its JSR, from the routine that called it to the JSR in the main line', async () => {
     await steps('0810', '0819', '081a', '081f');
-    await expect(backOut).toBeEnabled();
-    await page.keyboard.press('Control+Alt+F6');
+    // (its key on Forward: Out's with Alt)
+    await page.keyboard.press('Alt+Shift+F6');
     await expect(pcAdr(page)).toHaveText('081a');
+    await direction(bar, 'Backward');
     await backOut.click();
     await expect(pcAdr(page)).toHaveText('0810');
     // (the main line was called by nothing)
@@ -1896,30 +1955,36 @@ test('Over and Out backwards in the whole C64: back over a routine that returned
   });
 
   await test.step('Back over: the routine Over ran is gone back over as one, an instruction that is no return is a step back', async () => {
+    await direction(bar, 'Forward');
     await page.keyboard.press('F6');
     await expect(pcAdr(page)).toHaveText('0813');
-    await page.keyboard.press('Control+Shift+F6');
+    // (its key on Forward: Over's with Alt)
+    await page.keyboard.press('Alt+F6');
     await expect(pcAdr(page)).toHaveText('0810');
     // in the routine, after the inner one returned: back over it to its JSR, then a step back to the PHA before it
     await steps('0819', '081a', '081f', '0821', '081d');
+    await direction(bar, 'Backward');
     await backOver.click();
     await expect(pcAdr(page)).toHaveText('081a');
-    await backOver.click();
+    // (on Backward its key is Over's)
+    await page.keyboard.press('F6');
     await expect(pcAdr(page)).toHaveText('0819');
   });
 
   await test.step('Back to where the past is kept from: no further', async () => {
-    await back.click();
+    // (on Backward Step's key is Back's)
+    await page.keyboard.press('F8');
     await expect(pcAdr(page)).toHaveText('0810');
     await back.click();
     await expect(pcAdr(page)).toHaveText('080d');
     await expect(back).toBeDisabled();
     await expect(backOver).toBeDisabled();
     // (and on again as it went)
+    await direction(bar, 'Forward');
     await steps('0810', '0819');
   });
 
-  await test.step('the bar too narrow for its eleven buttons and where the run is in one row: its groups on two rows, every button seen with its keys, then without them; Continue and Pause in one place', async () => {
+  await test.step('the bar too narrow for its buttons and where the run is in one row: its groups on two rows, every button seen with its keys, then without them, on Forward and on Backward; Continue and Pause in one place', async () => {
     // the bar is sized by its own width, the window by the room around the bar as it is: that room is the activity bar,
     // the side panel and the inspector's strip, and the window's frame, which is Windows' own (13 pixels when this was
     // written, 16 after an update of Windows, which made the bar 1397 pixels wide in a window of 1765)
@@ -1931,22 +1996,24 @@ test('Over and Out backwards in the whole C64: back over a routine that returned
     };
     const group = (name: string) => bar.getByRole('group', { name });
     const top = async (l: Locator) => Math.round((await l.boundingBox())?.y ?? -1);
-    await expect(group('Step back').getByRole('button')).toHaveText([/^Run back/, /^Back(?! o)/, /^Back over/, /^Back out/]);
-    // the bar 1400 pixels wide (where its row cut Stop and what came after it off): stepping and stepping back on the
-    // first row, Loop, To cursor, Stop and where the run is on the second, all with their keys
-    await size(1400);
+    // the bar 1000 pixels wide: the switch and the steps on the first row, Loop, To cursor, Stop and where the run is on
+    // the second, all with their keys
+    await size(1000);
     await expect(group('On and step').locator('kbd').first()).toBeVisible();
-    await expect(backOut.locator('kbd')).toHaveText('Ctrl+Alt+F6');
-    expect(await top(group('Step back'))).toBe(await top(group('On and step')));
+    await expect(bar.getByRole('button', { name: /^To cursor/ }).locator('kbd')).toHaveText('Ctrl+F10');
     expect(await top(group('Run to and stop'))).toBeGreaterThan(await top(group('On and step')) + 20);
-    expect(await top(bar.getByRole('group', { name: 'Where the run is' }))).toBeGreaterThan(await top(group('On and step')) + 20);
+    expect(await top(bar.getByRole('group', { name: 'Where the run is' }))).toBe(await top(group('Run to and stop')));
     expect(await barFits(bar)).toEqual([]);
     await shot(page, 'reasm-back-two-rows');
-    // the bar as wide as in windows of 1920, 1480 (as the window opens), 1300, 1100 and 1000 pixels with the frame of 13
-    for (const [w, keys] of [[1555, true], [1325, true], [1315, false], [1115, false], [935, false], [735, false], [670, false], [635, false]] as const) {
+    // the bar as wide as in windows of 1920, 1480 (as the window opens), 1300, 1100 and 1000 pixels with the frame of
+    // 13, and narrower, on Backward and on Forward
+    for (const [w, keys] of [[1555, true], [1115, true], [935, true], [805, true], [795, false], [735, false], [670, false], [635, false]] as const) {
       await size(w);
-      await expect(bar.getByRole('button', { name: /^Back over/ }).locator('kbd')).toBeVisible({ visible: keys });
-      expect(await barFits(bar), `the bar ${w} pixels wide`).toEqual([]);
+      for (const to of ['Backward', 'Forward'] as const) {
+        await direction(bar, to);
+        await expect(bar.getByRole('button', { name: to === 'Backward' ? /^Back over/ : /^Over/ }).locator('kbd')).toBeVisible({ visible: keys });
+        expect(await barFits(bar), `the bar ${w} pixels wide, on ${to}`).toEqual([]);
+      }
     }
     // the button that goes on and the one that pauses are as wide, and the rows stay as they are while it runs
     await size(1115);
@@ -2072,8 +2139,10 @@ test('a JavaScript script and the re-assembler\'s debugger: its breakpoints, sto
     await page.getByRole('tab', { name: 'Listing' }).click();
     await expect(pcAdr(page)).toHaveText('080f', { timeout: 60_000 });
     // in the main line: a step back can be taken, none out
+    await direction(bar, 'Backward');
     await expect(bar.getByRole('button', { name: /^Back(?! o)/ })).toBeEnabled();
     await expect(bar.getByRole('button', { name: /^Back out/ })).toBeDisabled();
+    await direction(bar, 'Forward');
     // the script reads that; over the call and round the loop to it again, over it, and back over all of the routine:
     // the step after that is into it (a step back alone would have left the run at the routine's RTS)
     await write(['const l = debug.live;', 'print(l.machine, l.canBack, l.canBackOut, hex(l.pc), l.x);', 'l.over(); l.step(2); l.over(); l.backOver(); l.step();']);
@@ -2503,13 +2572,16 @@ test('Run back in the whole C64: the run goes back to the last watchpoint and th
     await expect(bar).toContainText('the whole C64: RUN typed at READY', { timeout: 30_000 });
     await expect(pcAdr(page)).toHaveText('080d');
     // (nothing to go back to where the run's past is kept from)
+    await direction(bar, 'Backward');
     await expect(runBack).toBeDisabled();
+    await direction(bar, 'Forward');
     for (const n of ['5w 5r', '261w 261r', '517w 517r']) {
       await page.keyboard.press('Control+Enter');
       await expect(hits).toHaveText(n);
       await expect(pcAdr(page)).toHaveText('0815');
       await expect(panel).toContainText('it was $04 and is $05 now');
     }
+    await direction(bar, 'Backward');
     await expect(runBack).toBeEnabled();
   });
 
@@ -2523,18 +2595,22 @@ test('Run back in the whole C64: the run goes back to the last watchpoint and th
     await expect(high).toHaveText(['05']);
     await expect(row(HIGH)).toHaveClass(/\bhere\b/);
     await shot(page, 'reasm-run-back');
-    // (the key, as Continue's with Shift)
-    await page.keyboard.press('Control+Shift+Enter');
+    // (its key on Backward: Continue's)
+    await page.keyboard.press('Control+Enter');
     await expect(hits).toHaveText('5w 5r');
     await expect(pcAdr(page)).toHaveText('0815');
     await expect(panel).toContainText('it was $04 and is $05 now');
-    // nothing stops it before that: the earliest time kept, the program's first instruction
-    await page.keyboard.press('Control+Shift+Enter');
+    // nothing stops it before that: the earliest time kept, the program's first instruction (its key on Forward:
+    // Continue's with Alt)
+    await direction(bar, 'Forward');
+    await page.keyboard.press('Control+Alt+Enter');
     await expect(toast(page, /^Ran back to 0\.00 s, the earliest time the run's past is kept from/)).toBeVisible();
     await expect(pcAdr(page)).toHaveText('080d');
     await expect(hits).toHaveText('');
     await expect(high).toHaveText(['00']);
+    await page.keyboard.down('Alt');
     await expect(runBack).toBeDisabled();
+    await page.keyboard.up('Alt');
     // and on again the run is the one it was: Continue stops where it stopped first
     await page.keyboard.press('Control+Enter');
     await expect(hits).toHaveText('5w 5r');
@@ -2548,6 +2624,7 @@ test('Run back in the whole C64: the run goes back to the last watchpoint and th
     await adr.press('Enter');
     await expect(row(0x0812)).toBeVisible();
     // the INC that just ran, an instruction back: the high byte is 4 again; and its time before that, 256 rounds back
+    await direction(bar, 'Backward');
     await runBack.click();
     await expect(toast(page, /^Ran back 1 instruction to \d+\.\d+ s: the breakpoint at \$0812/)).toBeVisible();
     await expect(pcAdr(page)).toHaveText('0812');
@@ -2629,7 +2706,7 @@ test('Run back in the whole C64 shows the run\'s pictures the last first: an ani
   await expect(pause).toBeVisible();
   await page.waitForTimeout(3000);
   await pause.click();
-  await expect(bar.getByRole('button', { name: /^Run back/ })).toBeEnabled();
+  await runBackOn(bar);
 
   await test.step('Run back at a quarter of the speed: each colour the screen shows is the one before the last, never the one after', async () => {
     await screenTab.click();
@@ -2637,7 +2714,7 @@ test('Run back in the whole C64 shows the run\'s pictures the last first: an ani
     await watch();
     await regsTab.click();
     // (the screen is shown while it runs back, as while Continue runs)
-    await page.keyboard.press('Control+Shift+Enter');
+    await page.keyboard.press('Control+Alt+Enter');
     await expect(bar).toContainText('RUNNING BACK');
     await expect(screenTab).toHaveAttribute('aria-selected', 'true');
     await page.waitForTimeout(2500);
@@ -2684,7 +2761,7 @@ test('Run back in the whole C64 shows the run\'s pictures the last first: an ani
 const KEYS_BORDER = [0x01, 0x08, 0x0b, 0x08, 0x0a, 0x00, 0x9e, 0x32, 0x30, 0x36, 0x31, 0x00, 0x00, 0x00,
   0x78, 0xa9, 0x00, 0x8d, 0x00, 0xdc, 0xad, 0x01, 0xdc, 0x8d, 0x20, 0xd0, 0x4c, 0x13, 0x08];
 
-test('the keys of Run back are not left held in the C64: Ctrl+Shift+Enter with the C64\'s screen in focus, the run paused and on again past where it stood', async ({ app, page, workDir }) => {
+test('the keys of Run back are not left held in the C64: Ctrl+Alt+Enter with the C64\'s screen in focus, the run paused and on again past where it stood', async ({ app, page, workDir }) => {
   const vice = 'C:/C64/VICE';
   const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };
   test.skip(!process.env.C64_ROMS && !found(), 'needs VICE\'s ROMs');
@@ -2706,7 +2783,7 @@ test('the keys of Run back are not left held in the C64: Ctrl+Shift+Enter with t
   await expect(picture).toBeVisible();
   await screen.getByRole('combobox', { name: 'CPU speed' }).selectOption('1');
   const border = () => picture.evaluate((cv: HTMLCanvasElement) => { const k = cv.width / 384, d = cv.getContext('2d')!.getImageData(Math.floor(5 * k), Math.floor(5 * k), 1, 1).data; return `${d[0]},${d[1]},${d[2]}`; });
-  const pause = bar.getByRole('button', { name: 'Pause' }), runBack = bar.getByRole('button', { name: /^Run back/ });
+  const pause = bar.getByRole('button', { name: 'Pause' });
   // the border with no key held, and with CTRL held: the keys typed on the screen are the C64's
   await page.keyboard.press('Control+Enter');
   await expect(pause).toBeVisible();
@@ -2719,22 +2796,22 @@ test('the keys of Run back are not left held in the C64: Ctrl+Shift+Enter with t
   await page.keyboard.up('Control');
   await expect.poll(border).toBe(free);
   await pause.click();
-  await expect(runBack).toBeEnabled();
+  await runBackOn(bar);
 
-  // Ctrl+Shift+Enter with the screen in focus: Ctrl and Shift go down in the C64 where the run stands, and the run goes
-  // back; they are let go while it does
+  // Ctrl+Alt+Enter with the screen in focus: Ctrl and Alt (C=) go down in the C64 where the run stands, and the run
+  // goes back; they are let go while it does
   await screenTab.click();
   await picture.click();
   await page.keyboard.down('Control');
-  await page.keyboard.down('Shift');
+  await page.keyboard.down('Alt');
   await page.keyboard.press('Enter');
   await expect(bar).toContainText('RUNNING BACK');
-  await page.keyboard.up('Shift');
+  await page.keyboard.up('Alt');
   await page.keyboard.up('Control');
   await page.waitForTimeout(1200);
   await pause.click();
   await expect(toast(page, /^Paused at \d+\.\d+ s, [\d,]+ instructions back/)).toBeVisible();
-  await expect(runBack).toBeEnabled();
+  await runBackOn(bar);
 
   // on again, past where the run stood when it was sent back: no key is held there
   await bar.getByRole('button', { name: 'Continue' }).click();

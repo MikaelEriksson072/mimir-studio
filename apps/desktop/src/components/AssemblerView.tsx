@@ -21,6 +21,7 @@ import type { MenuItem } from '../lib/types';
 import { Icon } from '../lib/icons';
 import { LINT_SOURCE, MAKE_SOURCE } from '../lib/assembler';
 import { cx, errorText, fmtBytes } from '../lib/util';
+import { DirSwitch, backKey, unseen, useAltHeld, useDebugDir } from './DebugDir';
 import { asmMachineOf, NO_TABS, useAssembler, type AsmMachineKind, type AsmSplit, type AsmTabs } from '../store/assembler';
 import { runDebugCommands } from '../lib/scriptdebug';
 import { useAsmLink, type AsmBuilt, type AsmDropped, type AsmInsert, type AsmSidChoice } from '../store/asmlink';
@@ -616,7 +617,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   /** (`soft`: the debugger's line, scrolled to only when it is out of view, the focus left where it is) */
   const reveal = useRef<{ path: string; line: number; col?: number; soft?: boolean } | null>(null);
   /** what the editor's keys and the gutter do (the editor is made once; these change every render) */
-  const keys = useRef({ debugger: () => { }, block: () => { }, run: () => { }, build: () => { }, step: () => { }, over: () => { }, out: () => { }, loop: () => { }, back: () => { }, backOver: () => { }, backOut: () => { }, cont: () => { }, toggleBp: (_p: string, _line: number) => { }, write: () => { }, open: (_p: string, _o?: OpenAt) => { }, tab: (_step: number) => { }, closeTab: () => { },
+  const keys = useRef({ debugger: () => { }, block: () => { }, run: () => { }, build: () => { }, step: () => { }, over: () => { }, out: () => { }, loop: () => { }, back: () => { }, backOver: () => { }, backOut: () => { }, runBack: () => { }, cont: () => { }, toggleBp: (_p: string, _line: number) => { }, write: () => { }, open: (_p: string, _o?: OpenAt) => { }, tab: (_step: number) => { }, closeTab: () => { },
     bookmark: () => { }, bmJump: (_dir: 1 | -1) => { }, bmClick: (_p: string, _line: number) => { }, bmSync: () => { }, bmFlush: () => { }, codeLib: (_kind: CodeLibKind) => { },
     split: () => { }, side: (_p: string, _o?: OpenAt) => { } });
 
@@ -662,10 +663,12 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     editor.addCommand(monaco.KeyCode.F6, () => keys.current.over());
     editor.addCommand(monaco.KeyMod.Shift | monaco.KeyCode.F6, () => keys.current.out());
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.F6, () => keys.current.loop());
-    // (the steps back in the whole C64: Back, Back over, Back out)
-    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.F8, () => keys.current.back());
-    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.F6, () => keys.current.backOver());
-    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Alt | monaco.KeyCode.F6, () => keys.current.backOut());
+    // (the steps back in the whole C64, the same keys with Alt: Back, Back over, Back out and Run back; spec 10.7,
+    // Framåt och bakåt)
+    editor.addCommand(monaco.KeyMod.Alt | monaco.KeyCode.F8, () => keys.current.back());
+    editor.addCommand(monaco.KeyMod.Alt | monaco.KeyCode.F6, () => keys.current.backOver());
+    editor.addCommand(monaco.KeyMod.Alt | monaco.KeyMod.Shift | monaco.KeyCode.F6, () => keys.current.backOut());
+    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Alt | monaco.KeyCode.Enter, () => { if (dbgRef.current) keys.current.runBack(); });
     // the tabs: Ctrl+Tab and Ctrl+PageDown the next, with Shift and Ctrl+PageUp the one before, Ctrl+F4 closes it (in
     // the split: the next open file in it, Ctrl+F4 closes the split)
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Tab, () => keys.current.tab(1));
@@ -1280,6 +1283,13 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   const dbgRef = useRef<Debugging | null>(null);
   const [, setTick] = useState(0);
   const [dbgBusy, setDbgBusy] = useState(false);
+  // the direction the debugger's row shows (spec 10.7, Framåt och bakåt): in the whole C64, backwards when Backward is
+  // picked and while Alt is held
+  const asmWhole = dbg?.m instanceof AsmC64;
+  const altHeld = useAltHeld(asmWhole);
+  const { back: dirPicked, setBack: setDirPicked } = useDebugDir();
+  const asmBack = asmWhole && (dirPicked || altHeld);
+  const asmNeeds = dbg?.m instanceof AsmC64 && !dbg.m.past ? 'It needs the run\'s past kept: Rewind in the C64 screen\'s Views (the icon in its head), with the Timeline on' : '';
   const busyRef = useRef(false), pauseReq = useRef(false), starting = useRef(false);
   const [kept, setKept] = useState<AsmRunKept | null>(null);
   useEffect(() => () => { pauseReq.current = true; }, []);
@@ -1496,6 +1506,8 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   const startDebugRef = useRef<(go: boolean, until?: Addr | null) => Promise<unknown>>(() => Promise.resolve());
   const startDebug = async (andGo = false, until: Addr | null = null) => {
     if (dbgRef.current || building.current || starting.current) return;
+    // (a new run goes forwards: it has no past to go back in yet)
+    useDebugDir.getState().setBack(false);
     if (!check) { toast('There is no main file to debug: + makes a source', 'warn'); return; }
     if (!check.ok) { const p = check.problems[0]; toast(`The program does not assemble in Mimir${p ? `: ${p.file}${p.line ? ` line ${p.line}` : ''}: ${p.msg}` : ''}`, 'warn'); if (p?.file && p.line) openFile(p.file, { line: p.line }); return; }
     if (check.cpus.length) { toast(`The program is written for the ${check.cpus.join(' and ')} (.cpu): Mimir's debugger runs a 6510, as the C64 has`, 'warn'); return; }
@@ -1629,10 +1641,15 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     stopped(d);
   };
   const sayBack = (how: 'step' | 'over' | 'out') => { const why = goBack(how); if (why) toast(why, 'info'); };
-  /** Back (Ctrl+Shift+F8): the whole C64 as it was before the instruction it ran last; Back over (Ctrl+Shift+F6): a
-   *  step back, and over the whole routine or interrupt whose RTS or RTI it goes back over; Back out (Ctrl+Alt+F6):
-   *  to before the call of the routine the PC is in */
+  /** Back (Alt+F8): the whole C64 as it was before the instruction it ran last; Back over (Alt+F6): a step back, and
+   *  over the whole routine or interrupt whose RTS or RTI it goes back over; Back out (Alt+Shift+F6): to before the
+   *  call of the routine the PC is in. With Backward picked in the row F8, F6 and Shift+F6 are these (spec 10.7,
+   *  Framåt och bakåt) */
   const backDbg = () => sayBack('step'), backOverDbg = () => sayBack('over'), backOutDbg = () => sayBack('out');
+  /** Run back is the re-assembler's debugger's: here its key says so */
+  const runBackDbg = () => { if (dbgRef.current) toast('Run back is not in the Assembler\'s debugger yet: it is in the re-assembler\'s (Debug in Mimir). Back, Back over and Back out go back in the run\'s time here', 'info'); };
+  /** the keys of the steps go backwards: Backward is picked in the debugger's row, in the whole C64 */
+  const dirBack = () => dbgRef.current?.m instanceof AsmC64 && useDebugDir.getState().back;
   /** a right-click on the timeline under the C64 screen: the C64 set back to that time, and Rewind on or off */
   const loadMenu = (x: number, y: number, at: LoadPlace) => {
     const m = dbgRef.current?.m, time = at.time, items: MenuItem[] = [];
@@ -1682,7 +1699,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     m.setKeys(c64Held([...heldKeys.current].map(([code, key]) => ({ code, key }))));
   };
   const c64Release = () => { heldKeys.current.clear(); const m = dbgRef.current?.m; if (m instanceof AsmC64) m.setKeys([]); };
-  keys.current = { ...keys.current, debugger: () => void runInDebugger(), block: () => askBlock(), run: () => void run(), build: () => void doBuild(false), step: stepDbg, over: overDbg, out: outDbg, loop: loopDbg, back: backDbg, backOver: backOverDbg, backOut: backOutDbg, cont: contDbg, toggleBp,
+  keys.current = { ...keys.current, debugger: () => void runInDebugger(), block: () => askBlock(), run: () => void run(), build: () => void doBuild(false), step: () => (dirBack() ? backDbg() : stepDbg()), over: () => (dirBack() ? backOverDbg() : overDbg()), out: () => (dirBack() ? backOutDbg() : outDbg()), loop: loopDbg, back: backDbg, backOver: backOverDbg, backOut: backOutDbg, runBack: runBackDbg, cont: () => (dirBack() ? runBackDbg() : contDbg()), toggleBp,
     // (Ctrl+S writes the file of the editor used; in the split Ctrl+Tab is its next file and Ctrl+F4 closes it)
     write: () => { const p = act().path; if (p) void write(p); }, open: openFile, tab: step => { if (act().side) stepSide(step); else stepTab(step); },
     closeTab: () => { if (act().side) closeSplit(); else if (shownRef.current) closeTabs([shownRef.current]); }, codeLib: (k: CodeLibKind, into?: string) => codeLibAdd(k, into),
@@ -2705,9 +2722,9 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'b') { e.preventDefault(); keys.current.build(); }
       else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 's') { e.preventDefault(); void writeAll(); }
       else if (ctrl && !e.shiftKey && !e.altKey && e.key === 'F6') { e.preventDefault(); keys.current.loop(); }
-      else if (ctrl && e.shiftKey && !e.altKey && e.key === 'F8') { e.preventDefault(); keys.current.back(); }
-      else if (ctrl && e.shiftKey && !e.altKey && e.key === 'F6') { e.preventDefault(); keys.current.backOver(); }
-      else if (ctrl && e.altKey && !e.shiftKey && e.key === 'F6') { e.preventDefault(); keys.current.backOut(); }
+      // (the steps back: the same keys with Alt, while it debugs)
+      else if (e.altKey && !ctrl && dbgRef.current && e.key === 'F8' && !e.shiftKey) { e.preventDefault(); keys.current.back(); }
+      else if (e.altKey && !ctrl && dbgRef.current && e.key === 'F6') { e.preventDefault(); if (e.shiftKey) keys.current.backOut(); else keys.current.backOver(); }
       else if (e.ctrlKey || e.altKey || e.metaKey) return;
       else if (e.key === 'F8') { e.preventDefault(); keys.current.step(); }
       else if (e.key === 'F6') { e.preventDefault(); if (e.shiftKey) keys.current.out(); else keys.current.over(); }
@@ -2801,17 +2818,26 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
             <Icon name="screen" size={14} /><span className="lbl">C64 screen</span></button>
           <span className="tb-sep" />
           {dbg ? <div className="scr-dbg-tools" role="group" aria-label="Debugging">
-            {dbgBusy
-              ? <button className="btn" onClick={() => { pauseReq.current = true; }} title="Stop where it is now, and go on debugging from there">Pause</button>
-              : <button className="btn primary" onClick={contDbg} title={dbg?.m instanceof AsmC64 ? 'Go on in the C64\'s time at the CPU speed picked in its screen\'s head (Speed: slower than a C64, a C64\'s own, or Turbo), the screen beside the code live, to the next breakpoint or until Pause (Ctrl+Enter)' : 'Go on to the end of the run, or to the next breakpoint (Ctrl+Enter)'}><Icon name="play" />Continue<kbd>Ctrl+Enter</kbd></button>}
-            <button className="btn" disabled={dbgBusy} onClick={stepDbg} title="Run the next instruction; into a JSR, and into a macro: its own code is shown, the line that calls it marked (F8)">Step<kbd>F8</kbd></button>
-            <button className="btn" disabled={dbgBusy} onClick={overDbg} title="Run the next instruction; a JSR runs until it returns, a macro (in its code) to its end: back after the line that calls it (F6)">Over<kbd>F6</kbd></button>
-            <button className="btn" disabled={dbgBusy} onClick={outDbg} title="Run until the routine it is in returns (Shift+F6)">Out<kbd>Shift+F6</kbd></button>
-            {dbg.m instanceof AsmC64 && <>
-              <button className="btn asm-back" disabled={dbgBusy || !dbg.m.canStepBack} onClick={backDbg} title={`Step back: the whole C64 as it was before the instruction it ran last, and the interrupt taken after it (its CPU, memory, screen); Step runs the same instruction again (Ctrl+Shift+F8).${dbg.m.past ? '' : ' The run\'s past is not kept: Rewind in the C64 screen\'s head, with Loads on'}`}><Icon name="stepback" /><span className="lbl">Back</span></button>
-              <button className="btn asm-back" disabled={dbgBusy || !dbg.m.canStepBack} onClick={backOverDbg} title="Over, backwards: a step back, and when the instruction gone back over is the RTS of a routine or the RTI of an interrupt, back over all of it, to its JSR or to the instruction the interrupt was taken after (Ctrl+Shift+F6)"><Icon name="stepoverback" /><span className="lbl">Back over</span></button>
-              <button className="btn asm-back" disabled={dbgBusy || !dbg.m.canOutBack} onClick={backOutDbg} title="Out, backwards: back to before the routine the PC is in was entered, at the JSR that called it or at the instruction its interrupt was taken after (Ctrl+Alt+F6)"><Icon name="stepoutback" /><span className="lbl">Back out</span></button>
-            </>}
+            <span className={cx('dbg-steps', asmBack && 'back')}>
+              {asmWhole && <DirSwitch back={asmBack} picked={dirPicked} onPick={setDirPicked} note={asmNeeds || undefined} />}
+              <span className="dbg-pair">
+                <button className="btn primary" {...unseen(dbgBusy || asmBack)} onClick={contDbg} title={asmWhole ? 'Go on in the C64\'s time at the CPU speed picked in its screen\'s head (Speed: slower than a C64, a C64\'s own, or Turbo), the screen beside the code live, to the next breakpoint or until Pause (Ctrl+Enter)' : 'Go on to the end of the run, or to the next breakpoint (Ctrl+Enter)'}><Icon name="play" />Continue<kbd>Ctrl+Enter</kbd></button>
+                {asmWhole && <button className="btn primary" {...unseen(dbgBusy || !asmBack)} disabled onClick={runBackDbg} title={`Run back (Continue with the time going the other way) is not in the Assembler's debugger yet: it is in the re-assembler's (Debug in Mimir). Here Back, Back over and Back out go back in the run's time (${backKey('Ctrl+Enter')})`}><Icon name="playback" />Run back<kbd>Ctrl+Enter</kbd></button>}
+                <button className="btn" {...unseen(!dbgBusy)} onClick={() => { pauseReq.current = true; }} title="Stop where it is now, and go on debugging from there"><Icon name="pause" />Pause</button>
+              </span>
+              <span className="dbg-pair">
+                <button className="btn" {...unseen(asmBack)} disabled={dbgBusy} onClick={stepDbg} title="Run the next instruction; into a JSR, and into a macro: its own code is shown, the line that calls it marked (F8)">Step<kbd>F8</kbd></button>
+                {asmWhole && <button className="btn" {...unseen(!asmBack)} disabled={dbgBusy || !(dbg.m as AsmC64).canStepBack} onClick={backDbg} title={`Step back: the whole C64 as it was before the instruction it ran last, and the interrupt taken after it (its CPU, memory, screen); Step runs the same instruction again${asmNeeds ? `. ${asmNeeds}` : ''} (${backKey('F8')})`}><Icon name="stepback" />Back<kbd>F8</kbd></button>}
+              </span>
+              <span className="dbg-pair">
+                <button className="btn" {...unseen(asmBack)} disabled={dbgBusy} onClick={overDbg} title="Run the next instruction; a JSR runs until it returns, a macro (in its code) to its end: back after the line that calls it (F6)">Over<kbd>F6</kbd></button>
+                {asmWhole && <button className="btn" {...unseen(!asmBack)} disabled={dbgBusy || !(dbg.m as AsmC64).canStepBack} onClick={backOverDbg} title={`Over, backwards: a step back, and when the instruction gone back over is the RTS of a routine or the RTI of an interrupt, back over all of it, to its JSR or to the instruction the interrupt was taken after${asmNeeds ? `. ${asmNeeds}` : ''} (${backKey('F6')})`}><Icon name="stepoverback" />Back over<kbd>F6</kbd></button>}
+              </span>
+              <span className="dbg-pair">
+                <button className="btn" {...unseen(asmBack)} disabled={dbgBusy} onClick={outDbg} title="Run until the routine it is in returns (Shift+F6)">Out<kbd>Shift+F6</kbd></button>
+                {asmWhole && <button className="btn" {...unseen(!asmBack)} disabled={dbgBusy || !(dbg.m as AsmC64).canOutBack} onClick={backOutDbg} title={`Out, backwards: back to before the routine the PC is in was entered, at the JSR that called it or at the instruction its interrupt was taken after${asmNeeds ? `. ${asmNeeds}` : ''} (${backKey('Shift+F6')})`}><Icon name="stepoutback" />Back out<kbd>Shift+F6</kbd></button>}
+              </span>
+            </span>
             <button className="btn" disabled={dbgBusy} onClick={loopDbg} title="Run the loop it is in to its end: on until it leaves the loop (from the branch or JMP after it that goes back to it or before it, the innermost); the routines the loop calls and interrupts run as they are, a breakpoint stops it, Pause too (Ctrl+F6)">Loop<kbd>Ctrl+F6</kbd></button>
             <button className="btn" onClick={() => stopDbg()} title="Stop debugging where it is"><Icon name="x" />Stop</button>
           </div> : <>

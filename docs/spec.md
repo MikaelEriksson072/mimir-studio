@@ -5188,8 +5188,9 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
       räknas som att lämna den. En brytpunkt stoppar körningen; en loop utan väg ut går tills Pause.
     - **Prövat:** core `test/asm-loop.test.ts` och e2e *Loop in the Assembler's debugger*: loopen med en JSR körs
       färdigt till raden efter, och i hela C64:an en väntan på rasterrad $80 till sin RTS.
-  - ***Back***, ***Back over*** och ***Back out*** (2026-12-06; `Ctrl+Shift+F8`, `Ctrl+Shift+F6`, `Ctrl+Alt+F6`;
-    efter Out, i hela C64:an med *Rewind* på) går bakåt i körningen: en instruktion, över en hel rutin som
+  - ***Back***, ***Back over*** och ***Back out*** (2026-12-06; `Alt+F8`, `Alt+F6`, `Alt+Shift+F6`, före 2026-12-09
+    `Ctrl+Shift+F8`, `Ctrl+Shift+F6`, `Ctrl+Alt+F6`; på *Step*s, *Over*s och *Out*s platser när raden står på
+    *Backward*, med deras tangenter: 10.7, *Framåt och bakåt*; i hela C64:an med *Rewind* på) går bakåt i körningen: en instruktion, över en hel rutin som
     returnerat, och ut till `JSR`-instruktionen som anropade rutinen PC står i. Ett klick i tidslinjen under
     C64-skärmen sätter hela C64:an tillbaka till den tiden. Det är re-assemblerns debuggers (se *Tillbaka i tiden*
     nedan, *I Assemblerns debugger*).
@@ -5761,7 +5762,8 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     Det förflutna sparas bara med *Timeline* på. Inte gjort: det debuggern håller utanför maskinen (brytpunkter,
     projektets ändringar) sätts inte tillbaka.
     **Steg bakåt** (2026-12-06, användarens önskan: ett steg bakåt en instruktion i taget): knappen *Back* bredvid
-    *Step* i debuggerns rad (`Ctrl+Shift+F8`, också i koden och i kommandopaletten; `Shift+F8` är bevakningens)
+    *Step* i debuggerns rad (`Ctrl+Shift+F8`, också i koden och i kommandopaletten; `Shift+F8` är bevakningens; sedan
+    2026-12-09 på *Step*s plats när raden står på *Backward*, med `F8`, och `Alt+F8` på *Forward*: *Framåt och bakåt*)
     sätter hela C64:an som den var före instruktionen den körde sist, med avbrottet som togs efter den ogjort, och
     *Step* kör samma instruktion igen. Det är samma sak som ett klick i tidslinjen, räknat i instruktioner: från en
     körning som pågår blir maskinen tillbakasatt ett steg och det inspelade står kvar till där den stod, och ett
@@ -5774,7 +5776,8 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     sparas (*Rewind* av eller *Timeline* av) eller inte når längre bak; tangenten säger då varför. Körning i enbart
     minnet har inget steg bakåt.
     **Over och Out bakåt** (2026-12-06, användarens önskan): *Back over* (`Ctrl+Shift+F6`) och *Back out*
-    (`Ctrl+Alt+F6`) efter *Back* i debuggerns rad; de tre bakåtknapparna står nu efter *Out*. *Back over* är ett
+    (`Ctrl+Alt+F6`) efter *Back* i debuggerns rad; de tre bakåtknapparna står nu efter *Out* (sedan 2026-12-09 på *Over*s
+    och *Out*s platser på *Backward*, `Alt+F6` och `Alt+Shift+F6` på *Forward*). *Back over* är ett
     steg bakåt, och när instruktionen det går tillbaka över är en rutins `RTS` eller ett avbrotts `RTI` går det
     tillbaka över hela rutinen: till dess `JSR`, eller till instruktionen avbrottet togs efter (som *Over* kör en
     `JSR` tills den returnerar). *Back out* går till före rutinen PC står i anropades: till dess `JSR`, eller till
@@ -5794,7 +5797,8 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     märke av debuggerns egna som redan gjorts om där läggs inte i loggen en gång till (`C64Past.note`).
     **Körning baklänges** (2026-12-09, användarens önskan: köra programmet baklänges i debugläget, med
     brytpunkterna och watchpointsen som vanligt): knappen *Run back* först bland bakåtknapparna i re-assemblerns
-    debuggers rad (`Ctrl+Shift+Enter`, *Continue*s tangent med Shift; också i koden och i kommandopaletten) är
+    debuggers rad (`Ctrl+Shift+Enter`, *Continue*s tangent med Shift; också i koden och i kommandopaletten; sedan 2026-12-09
+    på *Continue*s plats på *Backward*, med `Ctrl+Enter`, och `Ctrl+Alt+Enter` på *Forward*) är
     *Continue* med tiden åt andra hållet. Hela C64:an går tillbaka till det senaste ögonblicket före där den står
     då en körning framåt hade stannat: vid en brytpunkt som är på och vars villkor håller, vid en watchpoint
     (före instruktionen som läser eller skriver den, eller efter den som ändrade den, som 13.2f säger), vid en
@@ -5849,7 +5853,8 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     over*, *Back out* och ett klick i tidslinjen medan körningen står: `keysUp`), ett släpp medan den går bakåt
     följs i fönstret utan att ges till maskinen, och i en maskin som står tillbaka i tiden ges Ctrl, Shift och
     Alt ensamma inte till den: de är kommandonas tangenter (Ctrl+Enter), och tillsammans med en annan tangent går
-    de till C64:an med den. Joystickens eldknapp (höger Ctrl med en joystick vald) är en tangent som förut.
+    de till C64:an med den. Joystickens eldknapp (höger Ctrl med en joystick vald) är en tangent som förut. (Sedan
+    2026-12-09 är *Run back* `Ctrl+Alt+Enter` på *Forward*: Ctrl och Alt, C64:ans CTRL och C=, går på samma sätt.)
     Inte gjort: stoppet där körningen hoppar in i kod programmet skrev frågas inte baklänges (det går efter ett
     märke körningen framåt sätter när den stannar där); Assemblerns debugger och skriptens `debug` har inte *Run
     back*; körning i enbart minnet har inget förflutet. Prövat: core `test/run-back.test.ts` (samma stopp som
@@ -5864,20 +5869,21 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     whole C64 shows the run's pictures the last first: …* (en ram som byter färg varje bildruta: på skärmen är
     varje färg den före den förra i en fjärdedels hastighet, *Pause* stannar där bilden står, och *Continue*
     därifrån går framåt igen) och *the keys of Run back are not left held in the C64: …* (ett program som visar
-    tangentbordets rader i ramen: efter Ctrl+Shift+Enter med skärmen i fokus, paus och *Continue* förbi stället där
+    tangentbordets rader i ramen: efter Ctrl+Shift+Enter (nu Ctrl+Alt+Enter) med skärmen i fokus, paus och *Continue* förbi stället där
     körningen stod är ingen tangent nedtryckt; före ändringen var CTRL det).
     **I Assemblerns debugger** (2026-12-06, användarens önskan: steg bakåt i Assemblerns debugger): Assemblerns
     Debug i hela C64:an har allt detta. Körningens förflutna sparas från programmets första instruktion, där Debug
     stannar först (`AsmC64.keepPast`, med *Rewind* och *Timeline* på), verktygsraden har *Back*, *Back over* och *Back out* efter
-    *Out* (`Ctrl+Shift+F8`, `Ctrl+Shift+F6`, `Ctrl+Alt+F6`, också i koden), och tidslinjen står under
+    *Out* (`Ctrl+Shift+F8`, `Ctrl+Shift+F6`, `Ctrl+Alt+F6`, också i koden; sedan 2026-12-09 på stegens platser på
+    *Backward* med deras tangenter, och `Alt+F8`, `Alt+F6`, `Alt+Shift+F6` på *Forward*), och tidslinjen står under
     C64-skärmen: Assemblerns C64 har ingen station och inget band, så den är där tidsaxeln, och ett klick i den
     sätter C64:an tillbaka till den tiden. Högerklicksmenyn har *Set the C64 back to X s* och *Going back in time
     (Rewind)*, skärmens *Views* brytarna *Timeline* och *Rewind*. Efter ett steg bakåt visar editorn, registren,
     stacken och skärmen maskinen där den står, som efter ett *Step*. `AssemblerView` har `goBack(hur, steg)` som
     re-assemblerns: det ger varför när det inte går (bara i minnet, det förflutna sparas inte, ingen rutin att gå
     ut ur, före det sparade förflutna); knapparna och tangenterna säger det i en toast, och `debug.live`s
-    `back(n)`, `backOver()` och `backOut()` (10.3) i sin. De tre knapparna är sina ikoner (orden är deras namn och
-    står i tipsen med tangenterna), och med dem i raden är *Split*, *Cycles*, *Block…* och *C64 screen* också
+    `back(n)`, `backOver()` och `backOut()` (10.3) i sin. De tre knapparna var sina ikoner (sedan 2026-12-09 står de
+    med sina ord på stegens platser), och med dem i raden (nu: med riktningens brytare) är *Split*, *Cycles*, *Block…* och *C64 screen* också
     sina ikoner när raden är smalare än 1400 px: med orden kvar trycktes *Stop* ut ur raden. *Memory only* har
     inga steg bakåt: knapparna visas inte och tangenten säger varför. Inte gjort: brytpunkterna och källornas
     ändringar sätts inte tillbaka (koden kan ändå inte ändras medan det debuggas). Prövat: e2e *steps back in the
@@ -5885,6 +5891,40 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     programmets början, *Step*, *Back* och *Step* igen, raden får plats; *Back out* från rutinen till dess `JSR`,
     *Over* och *Back over* över rutinen som returnerat; tangenterna i koden med X satt tillbaka; ett klick i
     tidslinjen vid 0,5 s och *Back* därifrån; *Rewind* av i menyn gör *Back* grå och tangenten säger varför).
+  - **Framåt och bakåt** (2026-12-09, användarens önskan: "nästa gui element, gör så det finns 2 lägen. Ena läget är
+    forward och andra backward, bara ett läge skall vara aktivt åt gången. Så keybindings är samma på båda, men genom
+    att hålla i en extra tangent så växlar man till backwards. Den aktiva är det som skall synas på raden. Dom skall
+    ha 2 olika färgtema."): debuggerns rad i hela C64:an (re-assemblerns och Assemblerns) har två riktningar och
+    visar en i taget. *Forward* har *Continue*, *Step*, *Over* och *Out*; *Backward* har *Run back*, *Back*, *Back
+    over* och *Back out* på deras platser, med samma tangenter: `Ctrl+Enter`, `F8`, `F6` och `Shift+F6` går i
+    riktningen raden står på. Med `Alt` nedtryckt går de bakåt (`Ctrl+Alt+Enter`, `Alt+F8`, `Alt+F6`,
+    `Alt+Shift+F6`), och raden visar bakåtstegen så länge Alt hålls. En brytare först i raden (två små knappar,
+    pilar åt höger och vänster: *Forward* och *Backward*, `DirSwitch` i `DebugDir.tsx`) väljer riktning med ett
+    klick, tills den väljs om eller en ny körning startar (den börjar framåt: den har inget förflutet än; valet är
+    `useDebugDir`, gemensamt för båda debuggrarna). Medan *Run back* går visar raden bakåt. Ett steg och dess
+    bakåtsteg står på samma plats, lika bred som den bredare (*Continue*, *Run back* och *Pause* på en), så raden
+    flyttar sig inte när riktningen byts eller en körning startar och stannar (`.dbg-pair`; den som inte visas är
+    osynlig och utanför tabbordningen). Färgerna: framåt accentfärgen (lila) som förut, bakåt en egen (`--rev`,
+    turkos: #3cc9bd i mörkt tema, #0d7d71 i ljust): raden tonas i riktningens färg, *Continue* respektive *Run back*
+    fylls med den, de andra stegen har den i ikonen och kanten, brytarens valda knapp är den färgen, och raden lyser
+    upp i färgen den står på när en körning startar (byts riktningen medan den lyser byts färgen med). Förut stod
+    bakåtgruppen bredvid stegen med egna tangenter (`Ctrl+Shift+Enter`, `Ctrl+Shift+F8`, `Ctrl+Shift+F6`,
+    `Ctrl+Alt+F6`), och re-assemblerns rad i hela C64:an behövde 1320 px för tangenterna och 680 px för orden;
+    nu 800 och 665 som raden i enbart minnet (mätt: brytaren och stegen med tangenter 639 px, *Run to and stop*
+    375). Alt är den enda tangenten som ingen av de fyra stegen redan hade: Shift är *Out*s och bevakningens
+    (`Shift+F8`), Ctrl *Continue*s, *Loop*s och brytpunktens (`Ctrl+F8`). *To cursor* hade `Alt+F8`; den har nu
+    `Ctrl+F10` (Visual Studios *Run to cursor*), också *Run to here* i menyerna. Alt ensam visar inte längre
+    fönstrets menyrad medan hela C64:an debuggas (`useAltHeld` tar tangenten: Electron visar menyraden när Alt
+    släpps), och Alt på C64-skärmen är C= som förut och vänder inte raden; AltGr (Ctrl+Alt på Windows, som skriver
+    `$ @ { }` på ett svenskt tangentbord) vänder den inte heller. Assemblerns debugger har inte *Run back* än: dess
+    knapp är grå och tangenten säger det. Körning i enbart minnet har ingen riktning. Prövat: e2e *Over and Out
+    backwards in the whole C64: …* (steget *the two directions*: framåt stegen, bakåt bakåtstegen på samma platser
+    med samma tangenter och en annan färg, Alt nedtryckt vänder raden tills den släpps, och Alt ensam visar inte
+    menyraden; sedan *Back out* med `Alt+Shift+F6`, *Back over* med `Alt+F6` och på *Backward* med `F6`, *Back*
+    med `F8` där), raden i hela C64:an i åtta bredder på båda riktningarna, *Run back in the whole C64: …*
+    (`Ctrl+Enter` på *Backward*, `Ctrl+Alt+Enter` på *Forward*), *the keys of Run back are not left held in the
+    C64: …* (`Ctrl+Alt+Enter` med skärmen i fokus) och *steps back in the Assembler's debugger: …* (stegen och
+    bakåtstegen i raden och i koden, `F8` på *Backward* är *Back*, `Ctrl+Enter` där säger att *Run back* saknas).
   - **Hastigheten** (2026-12-03, användarens önskan: långsammare än en C64, C64:ans sanna hastighet och turbo): valet
     *CPU speed* i skärmens huvud (en hastighetsmätare och orden *CPU speed* före procenten, sedan 2026-12-05: förut
     stod bara *100%* där och man såg inte vad det gällde; orden står kvar i ett smalt huvud, där *CPU 100%* ensamt
@@ -6779,8 +6819,8 @@ Ett BASIC-program utan `SYS` har ingen 6510-kod att starta i: en toast säger de
 (`ReasmStart` `reset`, inget skrivs vid READY): KERNAL:ns start hittar cartridgen (`CBM80` på `$8004`), eller så
 har en Ultimax-cartridge själv resetvektorn, och debuggern står där den första instruktionen i cartridgens ROM ska
 köras. Avbilden är projektets, med chipen som filerna har dem nu (patchar som är på). Valet *Debug runs in* visas
-inte för en cartridge, och *Debug from here* finns inte (den startar från reset): *Run to here* (`Alt+F8`) startar
-och kör fram till instruktionen.
+inte för en cartridge, och *Debug from here* finns inte (den startar från reset): *Run to here* (`Ctrl+F10`, före 2026-12-09
+`Alt+F8`) startar och kör fram till instruktionen.
 
 - **Sindris cartridge** (`packages/sindri/src/cart.ts`, `C64.attachCart`): ROM i banker om 8 KB (ROML, ROMH),
   linjerna EXROM och GAME som PLA:n mappar efter (`C64.updateMap`: 8K, 16K, Ultimax med öppet minne utanför), och
@@ -6850,16 +6890,20 @@ och kör fram till instruktionen.
 |---|---|---|
 | *Continue* / *Pause* | `Ctrl+Enter` | vidare till nästa brytpunkt; hela C64:an i sin tid med skärmen levande, i hastigheten som *Speed* i skärmens huvud säger (10.7) |
 | *Step* | `F8` | nästa instruktion, in i en `JSR` |
-| *Run back* | `Ctrl+Shift+Enter` | *Continue* baklänges: tillbaka till senaste brytpunkten eller watchpointen före där körningen står, annars till där det förflutna börjar (bara hela C64:an, med *Rewind* på; 10.7, Körning baklänges) |
-| *Back* | `Ctrl+Shift+F8` | ett steg bakåt: hela C64:an som den var före instruktionen den körde sist (bara hela C64:an, med *Rewind* på; 10.7, Tillbaka i tiden) |
-| *Back over* | `Ctrl+Shift+F6` | ett steg bakåt; över en hel rutin eller ett avbrott när instruktionen före är dess `RTS` eller `RTI` |
-| *Back out* | `Ctrl+Alt+F6` | till före rutinen den är i anropades (dess `JSR`, eller instruktionen avbrottet togs efter) |
+| *Run back* | `Ctrl+Enter` på *Backward*, `Ctrl+Alt+Enter` | *Continue* baklänges: tillbaka till senaste brytpunkten eller watchpointen före där körningen står, annars till där det förflutna börjar (bara hela C64:an, med *Rewind* på; 10.7, Körning baklänges) |
+| *Back* | `F8` på *Backward*, `Alt+F8` | ett steg bakåt: hela C64:an som den var före instruktionen den körde sist (bara hela C64:an, med *Rewind* på; 10.7, Tillbaka i tiden) |
+| *Back over* | `F6` på *Backward*, `Alt+F6` | ett steg bakåt; över en hel rutin eller ett avbrott när instruktionen före är dess `RTS` eller `RTI` |
+| *Back out* | `Shift+F6` på *Backward*, `Alt+Shift+F6` | till före rutinen den är i anropades (dess `JSR`, eller instruktionen avbrottet togs efter) |
 | *Over* | `F6` | nästa instruktion; en `JSR` körs tills den returnerar |
 | *Out* | `Shift+F6` | tills rutinen den är i returnerar |
 | *Loop* | `Ctrl+F6` | loopen den är i körs klart (`asmLoopAt`, som i Assemblern) |
-| *To cursor* | `Alt+F8` | kör fram till instruktionen markören står på, utan brytpunkt |
+| *To cursor* | `Ctrl+F10` | kör fram till instruktionen markören står på, utan brytpunkt |
 | *Step* i stationens kolumn | `Ctrl+Alt+F8` | ett steg i stationen ensam: en instruktion i 1541:ans CPU, C64:an följer med i tid (bara hela C64:an; nedan, Ett steg i stationen ensam) |
 | *Stop* | `Ctrl+Shift+F5` | slutar debugga |
+
+I hela C64:an visar raden en riktning i taget (10.7, *Framåt och bakåt*): på *Forward* *Continue*, *Step*, *Over*
+och *Out*, på *Backward* *Run back*, *Back*, *Back over* och *Back out* på deras platser och med deras tangenter;
+med `Alt` nedtryckt går tangenterna bakåt och raden visar bakåtstegen.
 
 `Ctrl+F5` startar från programmets start. Tangenterna gäller i listningen, Memory och Graphics när ingen dialog är
 öppen och inget fält har fokus.
@@ -6896,7 +6940,7 @@ debuggern inte (ROM saknas, inget att köra) rörs den inte. Debug startat på a
 översiktens Debug det också. Att panelen är hopfälld av detta minns i `kr.reasmSideFold`, så att den kommer tillbaka
 även om Mimir stängs under körningen.
 
-**Kör till markören.** `Alt+F8`, *To cursor* i raden eller högerklick → *Block* → *Run to here* kör tills PC är på
+**Kör till markören.** `Ctrl+F10` (före 2026-12-09 `Alt+F8`, som nu är *Back*s), *To cursor* i raden eller högerklick → *Block* → *Run to here* kör tills PC är på
 radens instruktion. En brytpunkt eller ett stopp på åtkomst på vägen stoppar där i stället. När det inte debuggas
 startar samma kommando debuggern från programmets start och kör dit (*Debug and run to here*).
 
@@ -7004,7 +7048,7 @@ brytpunktens färg när den stannade på en), brytpunkterna har en röd punkt br
 tooltipen), och är körningen utanför programmet markeras raden den körs för. Markören följer med, och består
 projektet av flera källfiler byter fliken till filen instruktionen ligger i. Raden med knappar och panelen visas där
 också, och `Ctrl+F5` från källfliken startar debuggern där i stället för att byta till listningen. Tangenterna
-gäller i koden (`F8`, `Ctrl+Shift+F8`, `Ctrl+Shift+F6`, `Ctrl+Alt+F6`, `F6`, `Shift+F6`, `Ctrl+F6`, `Ctrl+Enter`, `Ctrl+Shift+Enter`, `Alt+F8` och `Ctrl+F8` för radens brytpunkt);
+gäller i koden (`F8`, `F6`, `Shift+F6`, `Ctrl+Enter` och med Alt `Alt+F8`, `Alt+F6`, `Alt+Shift+F6`, `Ctrl+Alt+Enter`, på *Backward* stegen bakåt; `Ctrl+F6`, `Ctrl+F10` och `Ctrl+F8` för radens brytpunkt);
 när det inte debuggas sätter `F8` i koden en brytpunkt på radens instruktion, som i listningen. De är Monaco-actions
 med ett eget villkor (`mimirSourceDebug`), inte kommandon: en kommandotangent hade gällt alla Monaco-editorer, och
 skripteditorn och Assemblern har egna `F8`. Källan är fortfarande skrivskyddad; var en instruktion ligger kommer
@@ -7216,7 +7260,7 @@ visar den. Att gå till ett ställe i listningen (*Go to*, en länk, sidopanelen
   listningen har adressen: markören dit och växeln till *LISTING*) och *Show in Memory*. En rad med data har bara de
   två sista.
 - **Markören är listningens.** Ett klick på en rad som listningen har sätter listningens markör där (`onPlace`;
-  raden får `.live-row.cur`), så att *Ctrl+F8*, *Alt+F8*, *Shift+F8* och inspektorn går efter en rad som syns.
+  raden får `.live-row.cur`), så att *Ctrl+F8*, *Ctrl+F10*, *Shift+F8* och inspektorn går efter en rad som syns.
   Listningens egna tangenter (pilarna, *C*, *D*, *N*, *;* …) gör ingenting medan den levande koden ligger över
   (`debugCodeLive` i fönstrets tangenthanterare), så att ingenting ändras på en rad som inte syns; *G* (*Go to*)
   fungerar och visar listningen, pilarna rullar koden (`.reasm-live-code` tar fokus), och *Ctrl+C* kopierar

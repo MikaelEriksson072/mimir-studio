@@ -724,14 +724,21 @@ test('steps back in the Assembler\'s debugger: Back, Back over a routine that re
   const tools = page.getByRole('group', { name: 'Debugging' });
   const back = tools.getByRole('button', { name: /^Back(?! o)/ }), backOver = tools.getByRole('button', { name: /^Back over/ }), backOut = tools.getByRole('button', { name: /^Back out/ });
   const step = tools.getByRole('button', { name: /^Step/ });
+  /** the row put on a direction with its switch (spec 10.7, Framåt och bakåt): its steps, or its steps back */
+  const direction = async (to: 'Forward' | 'Backward') => {
+    const radio = tools.getByRole('radiogroup', { name: 'Direction' }).getByRole('radio', { name: to });
+    await radio.click();
+    await expect(radio).toBeChecked();
+  };
 
   await test.step('memory only has no steps back', async () => {
     await page.getByRole('combobox', { name: 'Runs in' }).selectOption('memory');
     await page.getByRole('button', { name: /^Debug/ }).click();
     await expect(status).toContainText('main.asm line 3');
     await expect(back).toHaveCount(0);
+    await expect(tools.getByRole('radiogroup', { name: 'Direction' })).toHaveCount(0);
     await page.locator('.scr-editor .view-lines').click();
-    await page.keyboard.press('Control+Shift+F8');
+    await page.keyboard.press('Alt+F8');
     await expect(toast(page, /Going back needs the whole C64 \(Runs in: Whole C64\): this run is in memory only/)).toBeVisible();
     await tools.getByRole('button', { name: 'Stop' }).click();
   });
@@ -740,51 +747,76 @@ test('steps back in the Assembler\'s debugger: Back, Back over a routine that re
     await page.getByRole('combobox', { name: 'Runs in' }).selectOption('c64');
     await page.getByRole('button', { name: /^Debug/ }).click();
     await expect(status).toContainText('main.asm line 3', { timeout: 30_000 });
+    // forwards the steps, backwards the steps back in their places
+    await expect(back).toHaveCount(0);
+    await direction('Backward');
+    await expect(step).toHaveCount(0);
     await expect(back).toBeDisabled();
     await expect(backOut).toBeDisabled();
+    await expect(tools.getByRole('button', { name: /^Run back/ })).toBeDisabled();
+    await direction('Forward');
     await step.click();
     await expect(status).toContainText('main.asm line 4');
     await expect(regs.getByRole('row', { name: /^X/ })).toContainText('$05');
+    await direction('Backward');
     await back.click();
     await expect(status).toContainText('main.asm line 3');
     await expect(regs.getByRole('row', { name: /^X/ })).not.toContainText('$05');
     await expect(back).toBeDisabled();
-    await step.click();
-    await expect(status).toContainText('main.asm line 4');
-    // (the debugger's buttons all in the toolbar: Stop not pushed out of it)
+    // (the debugger's buttons all in the toolbar, on Backward and on Forward: Stop not pushed out of it)
     const bar = page.locator('.scr-main .toolbar').first();
     expect(await bar.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await direction('Forward');
+    expect(await bar.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await step.click();
+    await expect(status).toContainText('main.asm line 4');
   });
 
   await test.step('Back out to the JSR that called the routine, Back over all of a routine that returned', async () => {
     await step.click();
     await expect(status).toContainText('main.asm line 12');
+    await direction('Backward');
     await backOut.click();
     await expect(status).toContainText('main.asm line 4');
     // (in the main line: BASIC called the program before the past kept)
     await expect(backOut).toBeDisabled();
+    await direction('Forward');
     await tools.getByRole('button', { name: /^Over/ }).click();
     await expect(status).toContainText('main.asm line 5');
+    await direction('Backward');
     await backOver.click();
     await expect(status).toContainText('main.asm line 4');
     await shot(page, '55-asm-back');
   });
 
-  await test.step('the keys in the code: Ctrl+Shift+F8, Ctrl+Shift+F6 and Ctrl+Alt+F6', async () => {
+  await test.step('the keys in the code: on Forward the steps\' with Alt, Alt+F8, Alt+F6 and Alt+Shift+F6; on Backward the steps\' own', async () => {
+    await direction('Forward');
     await page.locator('.scr-editor .view-lines').click();
     await page.keyboard.press('F6');
     await expect(status).toContainText('main.asm line 5');
     await page.keyboard.press('F8');
     await expect(status).toContainText('main.asm line 6');
     await expect(regs.getByRole('row', { name: /^X/ })).toContainText('$04');
-    await page.keyboard.press('Control+Shift+F8');
+    await page.keyboard.press('Alt+F8');
     await expect(status).toContainText('main.asm line 5');
     await expect(regs.getByRole('row', { name: /^X/ })).toContainText('$05');
-    await page.keyboard.press('Control+Shift+F6');
+    await page.keyboard.press('Alt+F6');
     await expect(status).toContainText('main.asm line 4');
     await page.keyboard.press('F8');
     await expect(status).toContainText('main.asm line 12');
-    await page.keyboard.press('Control+Alt+F6');
+    await page.keyboard.press('Alt+Shift+F6');
+    await expect(status).toContainText('main.asm line 4');
+    // on Backward Step's key is Back's (to the LDX before the first JSR); Continue's is Run back's, not in the
+    // Assembler's debugger yet
+    await direction('Backward');
+    await page.locator('.scr-editor .view-lines').click();
+    await page.keyboard.press('F8');
+    await expect(status).toContainText('main.asm line 3');
+    await page.keyboard.press('Control+Enter');
+    await expect(toast(page, /^Run back is not in the Assembler's debugger yet/)).toBeVisible();
+    await direction('Forward');
+    await page.locator('.scr-editor .view-lines').click();
+    await page.keyboard.press('F8');
     await expect(status).toContainText('main.asm line 4');
   });
 
@@ -808,6 +840,7 @@ test('steps back in the Assembler\'s debugger: Back, Back over a routine that re
     await page.mouse.click(x, y);
     await expect(loads).toHaveAttribute('aria-label', /; the C64 set back to 0\.[45]\d s/);
     expect((await times()).end).toBe(end);
+    await direction('Backward');
     await expect(back).toBeEnabled();
     await back.click();
     await expect(loads).toHaveAttribute('aria-label', /; the C64 set back to 0\.[45]\d s/);
@@ -819,7 +852,7 @@ test('steps back in the Assembler\'s debugger: Back, Back over a routine that re
     await page.getByRole('menuitemcheckbox', { name: 'Going back in time (Rewind)' }).click();
     await expect(back).toBeDisabled();
     await page.locator('.scr-editor .view-lines').click();
-    await page.keyboard.press('Control+Shift+F8');
+    await page.keyboard.press('Alt+F8');
     await expect(toast(page, /Going back needs the run's past kept: Rewind in the C64 screen's Views/)).toBeVisible();
     await tools.getByRole('button', { name: 'Stop' }).click();
     await page.getByRole('combobox', { name: 'Runs in' }).selectOption('memory');

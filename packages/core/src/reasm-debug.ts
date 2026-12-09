@@ -125,7 +125,7 @@ export function reasmDebugProgram(A: Pick<AnalysisResult, 'insLen' | 'basics' | 
 /** A cartridge project's program: the cartridge for the C64's port, and the listing's maps by bank address. */
 function cartProgram(A: Pick<AnalysisResult, 'insLen'> & { files: readonly FileInput[] }, cart: Cartridge,
   o: { from?: Addr | null; labels?: ReadonlyMap<Addr, string> }): ReasmDebugProgram | { problem: string } {
-  if (o.from != null) return { problem: 'A cartridge starts from the C64\'s reset, not at an address: Run to here (Alt+F8) starts it and runs on to the instruction' };
+  if (o.from != null) return { problem: 'A cartridge starts from the C64\'s reset, not at an address: Run to here (Ctrl+F10) starts it and runs on to the instruction' };
   let crt: Crt, image: Crt;
   try {
     crt = parseCrt(cart.crt, cart.name);

@@ -33,6 +33,7 @@ import { DebugFoldsCtx, DebugPanel, DebugSection, DebugValue, regsOf, type Debug
 import { ScriptScreenPanel } from './ScriptScreen';
 import { secondsText, type LoadPlace } from './LoadTimeline';
 import { MediaSwitch } from './MediaSwitch';
+import { DirSwitch, backKey, unseen, useAltHeld, useDebugDir } from './DebugDir';
 
 const kr = window.kr;
 
@@ -618,6 +619,8 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   const cover = (): Uint16Array | null => dbgRef.current?.m.cover ?? null;
   const start = async (from: Addr | null = null, andGo = false, until: Addr | null = null, as?: ReasmMachineKind) => {
     if (dbgRef.current || starting.current) return;
+    // (a new run goes forwards: it has no past to go back in yet)
+    useDebugDir.getState().setBack(false);
     const { A, project, labels, toast } = h.current;
     // (a script's Debug in a machine it names: Debug is set to it, as the arrow beside Debug sets it)
     const kind = as ?? kindNow;
@@ -867,7 +870,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     if (m.tapeIn && m.tapeIn !== tapeNow) media.onTapeIs(m.tapeIn);
   };
   /** The keys held in the C64 are let go where the run stands, before the machine is set back from there (the keys of
-   *  the debugger's own commands, Ctrl and Shift of Ctrl+Shift+Enter with the C64's screen in focus): their release is
+   *  the debugger's own commands, Ctrl and Alt of Ctrl+Alt+Enter with the C64's screen in focus): their release is
    *  not given to a machine set back, since it would let go of what is recorded after where it stands, and a run
    *  forwards over this place again would go on with them held. */
   const keysUp = (m: AsmC64) => { if (m.past && !m.past.back) { m.setKeys([]); m.setJoy(1, 0); m.setJoy(2, 0); } };
@@ -1161,34 +1164,45 @@ export function ReasmDebugBar({ g, onToCursor, findings, onFindings, onFollow }:
     litFor = machine;
     setLit(n => n + 1);
   }, [machine]);
+  const alt = useAltHeld(machine instanceof AsmC64);
+  const { back: picked, setBack } = useDebugDir();
   if (!d) return null;
   const whole = d.m instanceof AsmC64;
+  // the direction the row shows (spec 10.7, Framåt och bakåt): backwards when Backward is picked, while Alt is held and
+  // while a run backwards goes on; forwards else
+  const back = whole && (picked || alt || g.backward);
+  const needs = d.m instanceof AsmC64 && !d.m.past ? 'It needs the run\'s past kept: Rewind in the C64 screen\'s Views (the icon in its head), with the Timeline on' : '';
   const how = d.m instanceof AsmC64
     ? `${d.p.start === 'reset' ? 'the whole C64 from its reset, the cartridge in its expansion port' : d.p.start === 'snapshot' ? 'the whole C64, gone on with from the snapshot' : d.m.byLoad && d.p.load && 'disk' in d.p.load ? `the whole C64: ${d.m.typed} typed at READY, and the program's file started itself as the KERNAL loaded it from the disk` : d.m.byLoad ? 'the whole C64: LOAD typed at READY with the tape at the program\'s file, which started itself as the KERNAL loaded it (the rest of the file is still on the tape)' : `the whole C64: ${d.m.typed} typed at READY`}${d.has.length ? `, ${d.has.join(' and ')}` : ''}`
     : 'Mimir\'s 6510, memory only: no ROMs or I/O';
   const written = g.stopWritten ? 'It stops where it jumps into code the program wrote. ' : '';
   return (
-    <div className={cx('reasm-dbg-bar', whole && 'whole')} role="group" aria-label="Debugging">
+    <div className={cx('reasm-dbg-bar', whole && 'whole', back && 'back')} role="group" aria-label="Debugging">
       {lit > 0 && <span key={lit} className="reasm-dbg-lit" aria-hidden="true" />}
       <div className="reasm-dbg-rows">
-        <div className="scr-dbg-tools" role="group" aria-label="On and step">
-          <span className="reasm-dbg-go">
-            <button className="btn small primary" aria-hidden={g.busy || undefined} tabIndex={g.busy ? -1 : undefined} onClick={g.cont} title={whole ? 'Go on in the C64\'s time at the CPU speed picked in its screen\'s head (Speed: slower than a C64, a C64\'s own, or Turbo), the screen beside the listing live, to the next breakpoint or until Pause (Ctrl+Enter). Click the screen and type to use the C64\'s keyboard: Esc is RUN/STOP, Alt is C=, Tab is CTRL' : 'Go on to the end of the run, or to the next breakpoint (Ctrl+Enter)'}><Icon name="play" size={13} /><span className="lbl">Continue</span><kbd>Ctrl+Enter</kbd></button>
-            <button className="btn small" aria-hidden={!g.busy || undefined} tabIndex={g.busy ? undefined : -1} onClick={g.pause} title="Stop where it is now, and go on debugging from there"><Icon name="pause" size={13} /><span className="lbl">Pause</span></button>
+        <div className={cx('scr-dbg-tools dbg-steps', back && 'back')} role="group" aria-label={back ? 'Back and step back' : 'On and step'}>
+          {whole && <DirSwitch back={back} picked={picked} onPick={setBack} note={needs || undefined} />}
+          <span className="dbg-pair">
+            <button className="btn small primary" {...unseen(g.busy || back)} onClick={g.cont} title={whole ? 'Go on in the C64\'s time at the CPU speed picked in its screen\'s head (Speed: slower than a C64, a C64\'s own, or Turbo), the screen beside the listing live, to the next breakpoint or until Pause (Ctrl+Enter). Click the screen and type to use the C64\'s keyboard: Esc is RUN/STOP, Alt is C=, Tab is CTRL' : 'Go on to the end of the run, or to the next breakpoint (Ctrl+Enter)'}><Icon name="play" size={13} /><span className="lbl">Continue</span><kbd>Ctrl+Enter</kbd></button>
+            {whole && <button className="btn small primary" {...unseen(g.busy || !back)} disabled={!g.canBack} onClick={g.runBack} title={`Run back: Continue with the time going the other way. The whole C64 goes back to the last moment before this one at which the run would have stopped: a breakpoint (its condition holding), a watchpoint, a breakpoint in the drive's code, a stop on loads; and with none of them, to the earliest time the run's past is kept from. Pause stops it as far back as it has looked. Continue plays the same run again from there${needs ? `. ${needs}` : ''} (${backKey('Ctrl+Enter')})`}><Icon name="playback" size={13} /><span className="lbl">Run back</span><kbd>Ctrl+Enter</kbd></button>}
+            <button className="btn small" {...unseen(!g.busy)} onClick={g.pause} title="Stop where it is now, and go on debugging from there"><Icon name="pause" size={13} /><span className="lbl">Pause</span></button>
           </span>
-          <button className="btn small" disabled={g.busy} onClick={g.step} title="Run the next instruction, into a JSR (F8)"><Icon name="stepin" size={13} /><span className="lbl">Step</span><kbd>F8</kbd></button>
-          <button className="btn small" disabled={g.busy} onClick={g.over} title="Run the next instruction; a JSR runs until it returns (F6)"><Icon name="stepover" size={13} /><span className="lbl">Over</span><kbd>F6</kbd></button>
-          <button className="btn small" disabled={g.busy} onClick={g.out} title="Run until the routine it is in returns (Shift+F6)"><Icon name="stepout" size={13} /><span className="lbl">Out</span><kbd>Shift+F6</kbd></button>
+          <span className="dbg-pair">
+            <button className="btn small" {...unseen(back)} disabled={g.busy} onClick={g.step} title="Run the next instruction, into a JSR (F8)"><Icon name="stepin" size={13} /><span className="lbl">Step</span><kbd>F8</kbd></button>
+            {whole && <button className="btn small" {...unseen(!back)} disabled={g.busy || !g.canBack} onClick={g.back} title={`Step back: the whole C64 as it was before the instruction it ran last, and the interrupt taken after it (its CPU, memory, screen, drive, tape); Step runs it again. What was recorded after it stays until something else is done to the C64${needs ? `. ${needs}` : ''} (${backKey('F8')})`}><Icon name="stepback" size={13} /><span className="lbl">Back</span><kbd>F8</kbd></button>}
+          </span>
+          <span className="dbg-pair">
+            <button className="btn small" {...unseen(back)} disabled={g.busy} onClick={g.over} title="Run the next instruction; a JSR runs until it returns (F6)"><Icon name="stepover" size={13} /><span className="lbl">Over</span><kbd>F6</kbd></button>
+            {whole && <button className="btn small" {...unseen(!back)} disabled={g.busy || !g.canBack} onClick={g.backOver} title={`Over, backwards: a step back, and when the instruction gone back over is the RTS of a routine or the RTI of an interrupt, back over all of it, to its JSR or to the instruction the interrupt was taken after${needs ? `. ${needs}` : ''} (${backKey('F6')})`}><Icon name="stepoverback" size={13} /><span className="lbl">Back over</span><kbd>F6</kbd></button>}
+          </span>
+          <span className="dbg-pair">
+            <button className="btn small" {...unseen(back)} disabled={g.busy} onClick={g.out} title="Run until the routine it is in returns (Shift+F6)"><Icon name="stepout" size={13} /><span className="lbl">Out</span><kbd>Shift+F6</kbd></button>
+            {whole && <button className="btn small" {...unseen(!back)} disabled={g.busy || !g.canBackOut} onClick={g.backOut} title={`Out, backwards: back to before the routine the PC is in was entered, at the JSR that called it or at the instruction its interrupt was taken after. Grey in the main line, and when the routine was called before the past kept${needs ? `. ${needs}` : ''} (${backKey('Shift+F6')})`}><Icon name="stepoutback" size={13} /><span className="lbl">Back out</span><kbd>Shift+F6</kbd></button>}
+          </span>
         </div>
-        {whole && <div className="scr-dbg-tools" role="group" aria-label="Step back">
-          <button className="btn small" disabled={g.busy || !g.canBack} onClick={g.runBack} title={`Run back: Continue with the time going the other way. The whole C64 goes back to the last moment before this one at which the run would have stopped: a breakpoint (its condition holding), a watchpoint, a breakpoint in the drive's code, a stop on loads; and with none of them, to the earliest time the run's past is kept from. Pause stops it as far back as it has looked. Continue plays the same run again from there${d.m instanceof AsmC64 && !d.m.past ? '. It needs the run\'s past kept: Going back in time (Rewind) in the right-click menu of the timeline under the C64 screen, with Loads on' : ''} (Ctrl+Shift+Enter)`}><Icon name="playback" size={13} /><span className="lbl">Run back</span><kbd>Ctrl+Shift+Enter</kbd></button>
-          <button className="btn small" disabled={g.busy || !g.canBack} onClick={g.back} title={`Step back: the whole C64 as it was before the instruction it ran last, and the interrupt taken after it (its CPU, memory, screen, drive, tape); Step runs it again. What was recorded after it stays until something else is done to the C64${d.m instanceof AsmC64 && !d.m.past ? '. It needs the run\'s past kept: Going back in time (Rewind) in the right-click menu of the timeline under the C64 screen, with Loads on' : ''} (Ctrl+Shift+F8)`}><Icon name="stepback" size={13} /><span className="lbl">Back</span><kbd>Ctrl+Shift+F8</kbd></button>
-          <button className="btn small" disabled={g.busy || !g.canBack} onClick={g.backOver} title={`Over, backwards: a step back, and when the instruction gone back over is the RTS of a routine or the RTI of an interrupt, back over all of it, to its JSR or to the instruction the interrupt was taken after${d.m instanceof AsmC64 && !d.m.past ? '. It needs the run\'s past kept: Going back in time (Rewind) in the right-click menu of the timeline under the C64 screen, with Loads on' : ''} (Ctrl+Shift+F6)`}><Icon name="stepoverback" size={13} /><span className="lbl">Back over</span><kbd>Ctrl+Shift+F6</kbd></button>
-          <button className="btn small" disabled={g.busy || !g.canBackOut} onClick={g.backOut} title={`Out, backwards: back to before the routine the PC is in was entered, at the JSR that called it or at the instruction its interrupt was taken after. Grey in the main line, and when the routine was called before the past kept${d.m instanceof AsmC64 && !d.m.past ? '. It needs the run\'s past kept: Going back in time (Rewind) in the right-click menu of the timeline under the C64 screen, with Loads on' : ''} (Ctrl+Alt+F6)`}><Icon name="stepoutback" size={13} /><span className="lbl">Back out</span><kbd>Ctrl+Alt+F6</kbd></button>
-        </div>}
         <div className="scr-dbg-tools" role="group" aria-label="Run to and stop">
           <button className="btn small" disabled={g.busy} onClick={g.loop} title="Run the loop it is in to its end: on until it leaves the loop (from the branch or JMP after it that goes back to it or before it, the innermost); the routines the loop calls and interrupts run as they are, a breakpoint stops it, Pause too (Ctrl+F6)"><Icon name="loop" size={13} /><span className="lbl">Loop</span><kbd>Ctrl+F6</kbd></button>
-          <button className="btn small" disabled={g.busy} onClick={onToCursor} title="Run on to the instruction the listing's cursor is on, without a breakpoint; a breakpoint or a stop on access before it stops the run there (Alt+F8)"><Icon name="tocursor" size={13} /><span className="lbl">To cursor</span><kbd>Alt+F8</kbd></button>
+          <button className="btn small" disabled={g.busy} onClick={onToCursor} title="Run on to the instruction the listing's cursor is on, without a breakpoint; a breakpoint or a stop on access before it stops the run there (Ctrl+F10)"><Icon name="tocursor" size={13} /><span className="lbl">To cursor</span><kbd>Ctrl+F10</kbd></button>
           {g.canFreeze && <button className="btn small" onClick={g.freeze} title="Press the cartridge's freeze button: the CPU takes its NMI after the instruction it is in, and the cartridge has the machine from there (its freezer's menu, with Continue). Stopped, the next Step goes into the cartridge's NMI routine"><Icon name="freeze" size={13} /><span className="lbl">Freeze</span></button>}
           <button className="btn small" onClick={() => g.stop()} title="Stop debugging where it is (Ctrl+Shift+F5)"><Icon name="x" size={13} /><span className="lbl">Stop</span></button>
         </div>

@@ -111,6 +111,7 @@ import { BreakpointsPanel, breakWhat, type BreakAddKind } from './components/Bre
 import { SCREEN_STOPS_MAX, screenKey, screenOnSentence, screenSquareText, screenWatched, tidyScreenStops, toggleScreenStop, type ScreenOn } from '@mimir/core';
 import { compileCond as readCond, tidyWatch, watchedStops, watchOnSentence, type WatchOn } from '@mimir/core';
 import { WATCH_SHOWN, markDebugScreen, showDebugSquares } from './components/ReasmDebug';
+import { backOf, keyGoesBack, useDebugDir } from './components/DebugDir';
 import { asmBookmarkSpan, newBookmarkId } from './components/AsmBookmarks';
 import type { PackProgress, PackResult } from './components/Pack';
 import { ContextMenu } from './components/ContextMenu';
@@ -2781,7 +2782,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       },
     }, msg => toast(msg, 'warn'), () => debugAsk.current === n);
   };
-  /** To cursor (Alt+F8): on to the instruction the cursor's line is; not debugging yet, Debug and on to it */
+  /** To cursor (Ctrl+F10): on to the instruction the cursor's line is; not debugging yet, Debug and on to it */
   const debugToCursor = () => {
     const a = debugHere();
     if (a == null) { toast('Run to the cursor goes to an instruction: put the cursor on a line of code', 'warn'); return; }
@@ -2794,7 +2795,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     on: reasmDbg.on, pc: reasmDbg.pc, pcBp: reasmDbg.atBp, callAt: reasmDbg.site?.at ?? null, breakpoints: breakpointSet, breakOff: breakOffSet,
     condOf: (a: Addr) => { const c = tidyCond(project.breakConds?.[a]); return c ? condText(c) : null; },
     // (a moment later: the caret's line is the window's cursor only after the editor's own move is taken)
-    onKey: (k: SourceDebugKey) => setTimeout(() => keyRef.current.commands.find(c => c.id === SRC_KEYS[k])?.run(), 0),
+    onKey: (k: SourceDebugKey) => setTimeout(() => keyRef.current.commands.find(c => c.id === SRC_KEYS[useDebugDir.getState().back ? backOf(k) : k])?.run(), 0),
   };
   /** the instruction the cursor's line is (Debug from here), or null */
   const debugHere = (): Addr | null => { const l = cursor != null ? R.lines.find(x => x.k === 'ins' && cursor >= x.a && cursor < x.a + x.n) : undefined; return l ? l.a : null; };
@@ -5411,10 +5412,10 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       { id: 'debug-continue', label: 'Debug: continue to the next breakpoint', key: 'Ctrl+Enter', run: () => (reasmDbg.busy ? reasmDbg.pause() : reasmDbg.cont()) },
       { id: 'debug-step', label: 'Debug: step, run the next instruction (into a JSR)', key: 'F8', run: () => reasmDbg.step() },
       ...(reasmDbg.whole ? [{ id: 'debug-drive-step', label: 'Debug: step the drive alone, one instruction of the 1541\'s (the C64 follows in time)', key: 'Ctrl+Alt+F8', run: () => { if (!reasmDbg.follow) switchFollow(); reasmDbg.driveStep(); } }] : []),
-      { id: 'debug-back', label: 'Debug: step back, the whole C64 before the instruction it ran last', key: 'Ctrl+Shift+F8', run: () => reasmDbg.back() },
-      { id: 'debug-back-over', label: 'Debug: back over, a step back and over the routine or interrupt that returned', key: 'Ctrl+Shift+F6', run: () => reasmDbg.backOver() },
-      { id: 'debug-back-out', label: 'Debug: back out, to before the routine was called', key: 'Ctrl+Alt+F6', run: () => reasmDbg.backOut() },
-      { id: 'debug-run-back', label: 'Debug: run back, to the last breakpoint or watchpoint before where the run stands', key: 'Ctrl+Shift+Enter', run: () => (reasmDbg.busy ? reasmDbg.pause() : reasmDbg.runBack()) },
+      { id: 'debug-back', label: 'Debug: step back, the whole C64 before the instruction it ran last', key: 'Alt+F8', run: () => reasmDbg.back() },
+      { id: 'debug-back-over', label: 'Debug: back over, a step back and over the routine or interrupt that returned', key: 'Alt+F6', run: () => reasmDbg.backOver() },
+      { id: 'debug-back-out', label: 'Debug: back out, to before the routine was called', key: 'Alt+Shift+F6', run: () => reasmDbg.backOut() },
+      { id: 'debug-run-back', label: 'Debug: run back, to the last breakpoint or watchpoint before where the run stands', key: 'Ctrl+Alt+Enter', run: () => (reasmDbg.busy ? reasmDbg.pause() : reasmDbg.runBack()) },
       { id: 'debug-over', label: 'Debug: over, a JSR runs until it returns', key: 'F6', run: () => reasmDbg.over() },
       { id: 'debug-out', label: 'Debug: out, run until the routine returns', key: 'Shift+F6', run: () => reasmDbg.out() },
       { id: 'debug-loop', label: 'Debug: run the loop it is in to its end', key: 'Ctrl+F6', run: () => reasmDbg.loop() },
@@ -5435,7 +5436,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     { id: 'breakpoints', label: `Show the breakpoints: the list of every stop of the debugger's (${breakList.length}), to name, switch off, go to or remove`, key: 'Ctrl+Alt+B', run: showBreakList },
     ...(reasmDbg.on && reasmDbg.whole ? [{ id: 'screen-watch', label: 'Debug: watch a square of the C64 screen (a breakpoint on the picture: the run stops when it changes)', run: markDebugScreen }] : []),
     { id: 'breakpoint-cond', label: 'Breakpoint condition… on the instruction at the cursor (Mimir\'s Debug stops there only when an expression holds, or every n-th time)', run: () => { if (cursor != null) openBreakCond(cursor); } },
-    { id: 'debug-to', label: reasmDbg.on ? 'Debug: run to the instruction at the cursor' : 'Debug in Mimir and run to the instruction at the cursor', key: 'Alt+F8', run: debugToCursor },
+    { id: 'debug-to', label: reasmDbg.on ? 'Debug: run to the instruction at the cursor' : 'Debug in Mimir and run to the instruction at the cursor', key: 'Ctrl+F10', run: debugToCursor },
     { id: 'exclude', label: 'Exclude / include the block at the cursor in the build', run: () => { if (cursor != null) toggleExcluded(cursor); } },
     { id: 'junk', label: 'Mark the selection or the block at the cursor as junk (left out of everything)', run: () => { const r = sel && sel.multi && sel.end > sel.start ? sel : cursor != null ? findBlock(A.blocks, cursor) : null; if (r) markJunk({ start: r.start, end: r.end }); } },
     { id: 'junk-range', label: 'Mark range as junk… (start, end)', run: () => openJunkRange() },
@@ -5675,22 +5676,24 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         else if (!k.modal) run(e.shiftKey ? 'debug-stop' : 'debug');
         e.preventDefault(); return;
       }
-      // (Out backwards, Ctrl+Alt+F6, and a step of the drive's alone, Ctrl+Alt+F8: the debugger's keys with Alt)
-      if (k.dbg && !typing && !k.modal && !k.editing && e.altKey && ctrl && !e.shiftKey && e.key === 'F6' && (k.tab === 'listing' || k.tab === 'source' || k.tab === 'mem' || k.tab === 'gfx')) return run('debug-back-out');
+      // (a step of the drive's alone, Ctrl+Alt+F8: the debugger's key with Alt)
       if (k.dbg && !typing && !k.modal && !k.editing && e.altKey && ctrl && !e.shiftKey && e.key === 'F8' && (k.tab === 'listing' || k.tab === 'source' || k.tab === 'mem' || k.tab === 'gfx')) { e.preventDefault(); return run('debug-drive-step'); }
-      if (k.dbg && !typing && !k.modal && !k.editing && !e.altKey && (k.tab === 'listing' || k.tab === 'source' || k.tab === 'mem' || k.tab === 'gfx')) {
-        if (e.key === 'F8' && !ctrl && !e.shiftKey) return run('debug-step');
-        if (e.key === 'F8' && ctrl && e.shiftKey) return run('debug-back');
-        if (e.key === 'F6') return run(ctrl && e.shiftKey ? 'debug-back-over' : ctrl ? 'debug-loop' : e.shiftKey ? 'debug-out' : 'debug-over');
-        if (e.key === 'Enter' && ctrl) return run(e.shiftKey ? 'debug-run-back' : 'debug-continue');
+      // the steps (spec 10.7, Framåt och bakåt): F8, F6, Shift+F6 and Ctrl+Enter go on in the direction picked in the
+      // debugger's row, and backwards with Alt held (Step back, Back over, Back out, Run back); Ctrl+F6 is Loop
+      if (k.dbg && !typing && !k.modal && !k.editing && (k.tab === 'listing' || k.tab === 'source' || k.tab === 'mem' || k.tab === 'gfx')) {
+        const back = keyGoesBack(e);
+        if (e.key === 'F8' && !ctrl && !e.shiftKey) return run(back ? 'debug-back' : 'debug-step');
+        if (e.key === 'F6' && !ctrl) return run(e.shiftKey ? (back ? 'debug-back-out' : 'debug-out') : back ? 'debug-back-over' : 'debug-over');
+        if (e.key === 'F6' && ctrl && !e.altKey && !e.shiftKey) return run('debug-loop');
+        if (e.key === 'Enter' && ctrl && !e.shiftKey) return run(back ? 'debug-run-back' : 'debug-continue');
       }
       if (e.key === 'F8' && ctrl && !e.shiftKey && !e.altKey && !typing && !k.modal && !k.editing && k.tab === 'listing') return run('breakpoint');
-      // Alt+F8: on to the cursor's instruction (it starts the debugger when it is not on)
-      if (e.key === 'F8' && e.altKey && !ctrl && !e.shiftKey && !k.asm && !typing && !k.modal && !k.editing && k.tab === 'listing') return run('debug-to');
+      // Ctrl+F10: on to the cursor's instruction (it starts the debugger when it is not on)
+      if (e.key === 'F10' && ctrl && !e.altKey && !e.shiftKey && !k.asm && !typing && !k.modal && !k.editing && k.tab === 'listing') return run('debug-to');
       if (e.key === 'F5') return run(e.shiftKey ? (k.asm ? 'asm-debugger' : 'build-debugger') : 'build');
       if (e.key === 'F9') return run('quicksave');
       if (e.key === 'F7') return run('verify');
-      if (e.key === 'F8' && !typing && !k.modal && !k.editing && k.tab === 'listing') { e.preventDefault(); return run(e.shiftKey ? 'watch' : 'breakpoint'); }
+      if (e.key === 'F8' && !e.altKey && !typing && !k.modal && !k.editing && k.tab === 'listing') { e.preventDefault(); return run(e.shiftKey ? 'watch' : 'breakpoint'); }
       if (typing || k.editing || k.modal || ctrl || (e.altKey && !['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp'].includes(e.key))) return;
       // the inspector opened from its strip (or a narrow window's drawer): Esc folds it in, and only that
       if (e.key === 'Escape' && k.drawer === 'insp') { e.preventDefault(); k.closeInspector(); return; }
@@ -5890,7 +5893,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       ...(l.k === 'ins' ? [{ label: tidyCond(project.breakConds?.[l.a]) ? `Breakpoint condition… (${condText(tidyCond(project.breakConds?.[l.a])!)})` : 'Breakpoint with a condition…', run: () => openBreakCond(l.a) }] : []),
       ...(l.k === 'ins' && !reasmDbg.on && !project.cart ? [{ label: `Debug from here ($${h4(l.a)})`, run: () => startDebug(l.a) }] : []),
       ...(l.k === 'ins' && reasmDbg.on && !reasmDbg.busy ? [{ label: `Set the PC here ($${h4(l.a)}): this instruction runs next`, run: () => reasmDbg.setPcAt(l.a) }] : []),
-      ...(l.k === 'ins' ? [{ label: reasmDbg.on ? `Run to here ($${h4(l.a)})` : `Debug and run to here ($${h4(l.a)})`, key: 'Alt+F8', run: () => { if (!reasmDbg.on) showDebugTab(); reasmDbg.runTo(l.a); } }] : []),
+      ...(l.k === 'ins' ? [{ label: reasmDbg.on ? `Run to here ($${h4(l.a)})` : `Debug and run to here ($${h4(l.a)})`, key: 'Ctrl+F10', run: () => { if (!reasmDbg.on) showDebugTab(); reasmDbg.runTo(l.a); } }] : []),
       ...('n' in l && l.n > 0 ? [{ label: project.watches?.includes(l.a) ? `Stop watching $${h4(l.a)}` : `Watch $${h4(l.a)} in the debugger`, key: 'Shift+F8', run: () => toggleWatch(l.a) }] : []),
       // memory whose access stops Mimir's debugger: the selection's bytes, the byte picked or a data line's, and what
       // an instruction's operand names (its own address, not an indexed one's range)
@@ -6349,7 +6352,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
                       { sep: true },
                       ...(reasmDbg.on ? [{ label: 'Stop debugging', key: 'Ctrl+Shift+F5', run: () => reasmDbg.stop() }] : [
                         { label: project.cart ? 'Debug from the C64\'s reset' : 'Debug from the start', key: 'Ctrl+F5', run: () => startDebug() },
-                        ...(project.cart ? [{ label: here != null ? `Debug and run to the cursor (${dbgAddr(here)})` : 'Debug and run to the cursor: put it on an instruction first', key: 'Alt+F8', run: debugToCursor }] : []),
+                        ...(project.cart ? [{ label: here != null ? `Debug and run to the cursor (${dbgAddr(here)})` : 'Debug and run to the cursor: put it on an instruction first', key: 'Ctrl+F10', run: debugToCursor }] : []),
                         ...(project.cart ? [] : [{ label: here != null ? `Debug from the cursor ($${h4(here)})` : 'Debug from the cursor: put it on an instruction first', run: () => { if (here != null) startDebug(here); else toast('Debug from the cursor starts at an instruction: put the cursor on a line of code', 'warn'); } }]),
                       ]),
                     ] });
