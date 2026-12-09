@@ -1984,6 +1984,11 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .c64s-body.pan:active { cursor: grabbing; }
 .c64s-pic { position: relative; flex: none; margin: auto; }
 /* the screen shown large, over the window (below dialogs, menus and messages) */
+/* the camera's menu (a picture of the screen, saved): fixed under the camera, as the head clips what goes past it */
+.c64s-take.on { background: var(--row-hover); color: var(--fg); }
+.c64s-take-menu { position: fixed; left: auto; z-index: 49; min-width: 330px; }
+.c64s-take-head { padding: 4px 10px 6px; color: var(--fg-3); font-size: 11.5px; white-space: nowrap; }
+.c64s-take-off { margin-left: 10px; color: var(--fg-3); font-size: 11px; }
 .c64s-large { position: fixed; inset: 0; z-index: 48; display: flex; flex-direction: column; background: rgb(6 6 12 / 0.95); color: #c9c6dc; }
 .c64s-large-head { display: flex; align-items: center; gap: 8px; flex: none; height: 36px; padding: 0 8px 0 14px; font-size: 12px; white-space: nowrap; }
 .c64s-large-head .c64s-title { color: #f1effa; cursor: default; }

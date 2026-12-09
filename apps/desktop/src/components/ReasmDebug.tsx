@@ -1419,7 +1419,7 @@ export function ReasmDebugSide({ g, names: plain, rowWidth }: { g: ReasmDebugger
             </select> : null}
             keys={m instanceof AsmC64 ? { onKey: g.c64Keys, onBlur: g.c64Release, hint: g.busy ? `Click the screen and type: the keys go to the C64's keyboard (Esc is RUN/STOP, Alt is C=, Tab is CTRL).${g.joy ? ` The arrow keys are the joystick in port ${g.joy}, Right Ctrl its fire button.` : ''}` : `Stopped on raster line ${m.m.vic.line}, cycle ${m.m.vic.lineCycle}: the picture down to that line is this frame's, below it the VIC's registers as they are now. Continue (Ctrl+Enter) runs the C64; click the screen and type for its keyboard.` } : null}
             onExtended={v => setC64({ extended: v })} onZoom={z => setC64({ zoom: z })} onMag={x => setC64({ mag: x })} onSize={sz => setC64({ size: sz })}
-            onCopy={t => void navigator.clipboard.writeText(t).then(() => toast('Copied the screen\'s text', 'ok'))} onClose={() => setC64({ open: false })} />
+            onCopy={t => void navigator.clipboard.writeText(t).then(() => toast('Copied the screen\'s text', 'ok'))} onClose={() => setC64({ open: false })} toast={toast} />
         </div>
       </>}
     </div>

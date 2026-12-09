@@ -4019,6 +4019,24 @@ $06, $08` i `.asm`-filen efter en körning.
     ett klick, krysset eller Esc (bara den: inte helskärmsläget också); den följer körningen, också i felsökaren
     (F8/F6 stegar med den öppen). Rubriken lämnar ut ordet *Extended*, sedan titeln, sedan storleken när panelen är
     smal, så att knapparna alltid syns.
+  - **Ta en bild av skärmen** (2026-12-09, användarens önskan: "i c64 screen, låt användaren ta en bild och spara på
+    pc'n. Skall stöda samma format som graphics/bitmap"): kameran i rubriken (före *Show large*, i alla C64-skärmar:
+    skriptens, Assemblerns körning och re-assemblerns debugger) tar bilden som skärmen är vid klicket, också medan
+    C64:an kör vidare, och en meny under den (*Taken at 16:25:59: save it as*) sparar den genom en spara-dialog
+    (`c64screen_ÅÅÅÅMMDD_hhmmss.<ext>`) i Graphics-flikens bitmappsformat: *Image as shown here (.png)*, bilden som den
+    visas med ramen, 384 × 272 (utan rasterlinjer, prickar och rutor ritade över den); *Koala Painter picture,
+    multicolour (.kla)* och *Art Studio picture, hires (.art)*, den bästa först; bitmappens 8000 byte (*.bin*), med
+    laddadressen $2000 (*.prg*) och som Kick Assembler-källkod (*.asm*: bitmappen, skärmmatrisen, färg-RAM och
+    bakgrunden, eller ramen för hires, under egna etiketter), alla tre i det slag som behåller mest av bilden. En
+    bitmapp är de 40 × 25 teckens 320 × 200 pixlar (ramen utanför), och varje ruta på 8 × 8 får de färger en
+    bitmappsruta kan ha (`core/c64/screen-shot.ts`): hires de två som lämnar minst långt från skärmens färger (den
+    vanligaste de nollställda bitarnas, låga halvbyten), multicolour bakgrunden (samma i alla rutor: den som med varje
+    rutas tre bästa färger lämnar minst långt, vid lika den vanligaste) och tre egna, varje dubbelbred pixel den av
+    rutans färger som ligger närmast båda skärmens pixlar den täcker. En skärm vars rutor inte har fler färger än så (en
+    bitmapp i sitt slag, en textskärm i hires) blir samma bild pixel för pixel; har en ruta fler (sprites över den, en
+    rasterdelning i den) räknas pixlarna som blir en annan färg, och menyn (*32,000 pixels differ*) och toasten efter
+    sparandet säger hur många. Rubrikens `overflow: hidden` klipper allt som går utanför den, så menyn är en portal med
+    fast position under kameran; ett klick utanför eller Esc stänger den (fokus tillbaka på kameran).
   - **Skärmeditorn** (`TextScreen`) är KERNAL:ens som CHROUT driver den: PETSCII skrivs där markören står,
     färgkoderna, RVS ON/OFF, CLR och HOME, markörförflyttningarna, DEL och INST, citatläge (kontrollkoder inom citat
     visas inverterade), båda teckenseten ($0e/$8e), logiska rader på två rader (en rad som går förbi sista kolumnen

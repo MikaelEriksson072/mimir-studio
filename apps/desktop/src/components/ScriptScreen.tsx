@@ -14,17 +14,22 @@
  * head, Raster on or off), a box round each sprite the VIC drew in the frame, its number in the box's top left corner (a
  * sprite used again further down, a box each time). Speed in its head is how fast a whole C64 goes when it
  * runs on in its time: slower than a C64, as a C64, or Turbo. Under the picture of a whole C64 with a disk drive or a
- * datasette, the timeline of what they did (LoadTimeline: Loads in its head). Before anything has run, the Assembler's
+ * datasette, the timeline of what they did (LoadTimeline: Loads in its head). The camera in its head takes a picture
+ * of the screen as it is and saves it on the computer: as an image, or made a bitmap (core's screen-shot.ts) in the
+ * formats the Graphics tab saves a bitmap in. Before anything has run, the Assembler's
  * shows the C64's screen after a reset (resetIdle), the others an empty screen. */
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { baCycles, badCycles, baRuns, beamPixel, c64SpeedText, h4, ioRegister, VIC_BANK, C64_SPEEDS, C64_TURBO, C64_BACKGROUND, C64_BORDER, C64_TEXT, h2, resetScreen, SCREEN_C64, screenRowText, screenSize, VIC_SCREEN, type RasterBeam, type MediaTimeline, type ScreenSize, type ScriptScreen, type VicLineUse, type VicScreen, type VicSpriteShow, type VicWriteMark } from '@mimir/core';
 import { SCREEN_SQUARE, screenOnText, screenSquareAt, screenSquareText, type ScreenOn } from '@mimir/core';
+import { makePrg, shotOffText, shotPictures, shotSource, SHOT_LOAD, writePicture, type ScreenShot, type ShotPicture } from '@mimir/core';
 import { charRom } from '../lib/charrom';
+import { pngOf } from '../lib/gfxmodes';
 import { builtinFont } from '../lib/gfxview';
 import { Icon } from '../lib/icons';
 import { C64, hexRgb } from '../lib/palette';
-import { cx } from '../lib/util';
+import type { ToastKind } from '../lib/types';
+import { cx, errorText } from '../lib/util';
 import { SCREEN_MAGS, SCREEN_ZOOMS } from '../store/scripts';
 import { builtinLower } from './C64Screen';
 import { LoadTimeline, type LoadPlace } from './LoadTimeline';
@@ -118,7 +123,44 @@ export interface ScriptScreenProps {
   /** with no screen (nothing has run yet), the C64's after a reset (the Assembler's): the start-up's lines and READY.,
    *  the cursor under it; else an empty screen, the cursor in its top left corner */
   resetIdle?: boolean;
+  /** says how saving a picture of the screen went (the head's camera) */
+  toast?: (msg: string, kind: ToastKind) => void;
 }
+
+/** a picture taken of the screen (the head's camera): the screen as it was then, a C64 colour a pixel and as it is
+ *  shown, made the two kinds of bitmap; where its menu is */
+interface TakenShot {
+  at: Date;
+  shot: ScreenShot;
+  rgba: Uint8ClampedArray<ArrayBuffer>;
+  pics: ReturnType<typeof shotPictures>;
+  top: number;
+  right: number;
+}
+/** a format the picture is saved in; `pic` the bitmap it is made of (none: the image as shown) */
+interface TakeAs { id: string; label: string; ext: string; pic?: ShotPicture; make: () => Uint8Array | Promise<Uint8Array> }
+
+/** where the 40 × 25 characters are in the VIC's picture: line 51 and pixel 24 of the VIC's (VIC_SCREEN) */
+const VIC_CHARS = { x: 24 - VIC_SCREEN.firstX, y: 51 - VIC_SCREEN.firstLine };
+/** "c64screen_20261209_161705": the file's name (a label too, for its source) by when the picture was taken */
+const shotName = (d: Date): string => {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `c64screen_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+};
+/** the C64 colour of each pixel of an image drawn in the C64's colours (the nearest, for one that is not) */
+function colourIndices(rgba: Uint8ClampedArray): Uint8Array {
+  const pal = C64.map(hexRgb), of = new Map(pal.map(([r, g, b], i) => [(r << 16) | (g << 8) | b, i]));
+  const out = new Uint8Array(rgba.length >> 2);
+  for (let i = 0; i < out.length; i++) {
+    const r = rgba[i * 4], g = rgba[i * 4 + 1], b = rgba[i * 4 + 2], k = of.get((r << 16) | (g << 8) | b);
+    out[i] = k ?? pal.reduce((best, [R, G, B], j) => ((R - r) ** 2 + (G - g) ** 2 + (B - b) ** 2 < (pal[best][0] - r) ** 2 + (pal[best][1] - g) ** 2 + (pal[best][2] - b) ** 2 ? j : best), 0);
+  }
+  return out;
+}
+/** what a bitmap picture keeps of the screen, said after it was saved */
+const takeNote = (p: ShotPicture): string => (p.off
+  ? `: ${shotOffText(p.off)} (a ${p.pic.mc ? 'multicolour' : 'hires'} bitmap's cell of 8 × 8 pixels has ${p.pic.mc ? 'four colours, the background one of them, and pixels twice as wide' : 'two colours'})`
+  : `: ${shotOffText(0)}`);
 
 /** a square of the picture that is watched: its first pixel, what of it stops the run, switched off or not, the run
  *  stands at its stop, and the user's name for it */
@@ -468,7 +510,7 @@ function Picture({ base, cursor, scale, dpr, label, beam = null, lines = null, a
   );
 }
 
-export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, size, live, onExtended, onZoom, onMag, onSize, onCopy, onClose, picture = null, frame = 0, keys = null, tools = null, bar = null, beam = null, lines: vicLines = null, writes = null, writesOn = true, onWritesOn, writeWhere = null, onWrite = null, raster = false, onRaster, sprites = null, spritesOn = false, onSpritesOn, onRasterLine = null, speed = 1, onSpeed, rate = null, media = null, loadsOn = true, onLoadsOn, onLoadAddr = null, onLoadMenu = null, backOn = true, onBackOn, onLoadGo = null, resetIdle = false, squares = null, onSquare = null, markReq = 0 }: ScriptScreenProps) {
+export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, size, live, onExtended, onZoom, onMag, onSize, onCopy, onClose, picture = null, frame = 0, keys = null, tools = null, bar = null, beam = null, lines: vicLines = null, writes = null, writesOn = true, onWritesOn, writeWhere = null, onWrite = null, raster = false, onRaster, sprites = null, spritesOn = false, onSpritesOn, onRasterLine = null, speed = 1, onSpeed, rate = null, media = null, loadsOn = true, onLoadsOn, onLoadAddr = null, onLoadMenu = null, backOn = true, onBackOn, onLoadGo = null, resetIdle = false, squares = null, onSquare = null, markReq = 0, toast }: ScriptScreenProps) {
   // (a C64's picture is the VIC's: never extended)
   const extended = wantExtended && !picture;
   // the raster beam over the VIC's picture, while the Raster switch is on; debugging, a click on a line runs to it
@@ -676,8 +718,64 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
     return () => window.removeEventListener('keydown', onKey, true);
   }, [large]);
 
+  // a picture of the screen (the head's camera): taken as the screen is when the camera is clicked, saved in the format
+  // picked in its menu then
+  const [taken, setTaken] = useState<TakenShot | null>(null);
+  const takeBtn = useRef<HTMLButtonElement>(null), takeMenu = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!taken) return;
+    // a click outside or Esc closes the menu; the first format takes the focus
+    const close = (e: MouseEvent) => { if (!takeMenu.current?.contains(e.target as Node) && !takeBtn.current?.contains(e.target as Node)) setTaken(null); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setTaken(null); takeBtn.current?.focus(); } };
+    document.addEventListener('mousedown', close);
+    window.addEventListener('keydown', esc, true);
+    takeMenu.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
+    return () => { document.removeEventListener('mousedown', close); window.removeEventListener('keydown', esc, true); };
+  }, [taken]);
+  const takeShot = () => {
+    if (taken) { setTaken(null); return; }
+    const img = base.getContext('2d')?.getImageData(0, 0, base.width, base.height), btn = takeBtn.current;
+    if (!img || !btn) return;
+    // (the VIC's picture is its colours already; the text screen's is drawn in them)
+    const shot: ScreenShot = picture ? { width: picture.width, height: picture.height, pixels: picture.pixels.slice(), ...VIC_CHARS }
+      : { width: img.width, height: img.height, pixels: colourIndices(img.data), x: BX, y: BY };
+    const r = btn.getBoundingClientRect();
+    setTaken({ at: new Date(), shot, rgba: img.data, pics: shotPictures(shot), top: r.bottom + 4, right: Math.max(4, window.innerWidth - r.right) });
+  };
+  const takeAs = (t: TakenShot): TakeAs[] => {
+    const best = t.pics[t.pics.best], mode = t.pics.best === 'mc' ? 'multicolour' : 'hires';
+    const kla: TakeAs = { id: 'kla', label: 'Koala Painter picture, multicolour (.kla)', ext: 'kla', pic: t.pics.mc, make: () => writePicture('koala', t.pics.mc.pic) };
+    const art: TakeAs = { id: 'art', label: 'Art Studio picture, hires (.art)', ext: 'art', pic: t.pics.hires, make: () => writePicture('art', t.pics.hires.pic) };
+    return [
+      { id: 'png', label: 'Image as shown here (.png)', ext: 'png', make: () => pngOf({ width: t.shot.width, height: t.shot.height, rgba: t.rgba }) },
+      ...(t.pics.best === 'mc' ? [kla, art] : [art, kla]),
+      { id: 'bin', label: `Bitmap as raw bytes, ${mode} (.bin)`, ext: 'bin', pic: best, make: () => best.pic.bitmap.slice() },
+      { id: 'prg', label: `Bitmap with its load address $${h4(SHOT_LOAD)}, ${mode} (.prg)`, ext: 'prg', pic: best, make: () => makePrg(SHOT_LOAD, best.pic.bitmap) },
+      { id: 'asm', label: `Kick Assembler source, .byte rows, ${mode} (.asm)`, ext: 'asm', pic: best, make: () => new TextEncoder().encode(shotSource(shotName(t.at), best.pic)) },
+    ];
+  };
+  const takeTitle = (t: TakenShot, s: TakeAs): string => !s.pic
+    ? `The screen as it is shown, the border with it: ${t.shot.width} × ${t.shot.height} pixels, a C64 pixel a pixel (without the raster lines, the dots and the boxes drawn over it)`
+    : `The 40 × 25 characters (320 × 200 pixels, the border left out) as a ${s.pic.pic.mc ? 'multicolour' : 'hires'} bitmap${s.id === 'bin' ? ', its 8000 bytes' : s.id === 'prg' ? `, its 8000 bytes loaded at $${h4(SHOT_LOAD)}` : s.id === 'asm' ? ' with its screen matrix' + (s.pic.pic.mc ? ', colour RAM and background' : ' and border') : ''}: ${shotOffText(s.pic.off)}`;
+  const saveTaken = async (t: TakenShot, s: TakeAs) => {
+    setTaken(null); takeBtn.current?.focus();
+    const name = `${shotName(t.at)}.${s.ext}`;
+    let bytes: Uint8Array;
+    try { bytes = await s.make(); } catch (e) { toast?.(`The picture was not made: ${errorText(e)}`, 'err'); return; }
+    const note = s.pic ? takeNote(s.pic) : '';
+    const kr = window.kr;
+    if (!kr) {
+      // (no desktop: the browser's own download)
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([bytes.slice()])); a.download = name; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      return;
+    }
+    try { const r = await kr.saveFile({ name, bytes, title: 'Save the picture of the C64 screen' }); if (r) toast?.(`Saved ${r.path} (${bytes.length} bytes)${note}`, 'ok'); } catch (e) { toast?.(`Save failed: ${errorText(e)}`, 'err'); }
+  };
+
   const lines = useMemo(() => (shown ? screenLines(shown, grid.cols, grid.rows) : []), [shown, grid]);
-  const other = !!screen && !live && (screen.cols !== grid.cols || screen.rows !== grid.rows);
+  const other =!!screen && !live && (screen.cols !== grid.cols || screen.rows !== grid.rows);
   const sizeText = `${grid.cols}×${grid.rows}`;
   const label = `C64 screen, ${grid.cols} by ${grid.rows} characters`;
   return (
@@ -735,6 +833,9 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
             <option value={0}>Fit</option>
             {SCREEN_MAGS.map(m => <option key={m} value={m}>{m}×</option>)}
           </select>}
+        <button ref={takeBtn} className={cx('icon-btn c64s-take', taken && 'on')} aria-label="Take a picture of the screen" aria-haspopup="menu" aria-expanded={!!taken}
+          title="Take a picture of the screen and save it on the computer: as an image (PNG, the border with it), as a Koala Painter or Art Studio picture, or as a bitmap's bytes or source (the 40 × 25 characters, each 8 × 8 cell in the colours a bitmap cell can have). It is taken as the screen is at the click, while the C64 runs on"
+          onClick={takeShot}><Icon name="camera" size={14} /></button>
         <button ref={largeBtn} className="icon-btn" aria-label="Show the screen large" aria-pressed={large} title="Show the screen large: as big as the window has room for, over it (a click or Esc puts it back; a double-click on the screen does the same, but where a click on it runs to a raster line). While debugging it shows the run as it goes" onClick={() => setLarge(true)}><Icon name="zoomin" size={14} /></button>
         <button className="icon-btn" aria-label="Copy the screen as text" title="Copy what is on the screen as text" disabled={!shown}
           onClick={() => { if (!shown) return; const l = [...lines]; while (l.length && !l[l.length - 1]) l.pop(); onCopy(l.join('\n'), 'the screen\'s text'); }}><Icon name="copy" size={13} /></button>
@@ -794,6 +895,15 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
           <div className="c64s-large-body" ref={setBigBody} onClick={closeLarge}>
             {bigRoom.w > 0 && <Picture base={base} cursor={cursor} scale={fitScale(bigRoom.w, bigRoom.h, pw, ph, bigRoom.dpr)} dpr={bigRoom.dpr} label={`${label}, large`} beam={shownBeam} lines={shownLines} writes={shownWrites} sprites={shownSprites} squares={canMark ? squares ?? [] : null} />}
           </div>
+        </div>,
+        document.body,
+      )}
+      {taken && createPortal(
+        <div ref={takeMenu} className="gfxv-menu c64s-take-menu" role="menu" aria-label="Save the picture of the screen as" style={{ top: taken.top, right: taken.right }}>
+          <div className="c64s-take-head" role="presentation">Taken at {taken.at.toLocaleTimeString('sv-SE')}: save it as</div>
+          {takeAs(taken).map(s => <button key={s.id} role="menuitem" title={takeTitle(taken, s)} onClick={() => void saveTaken(taken, s)}>
+            {s.label}{s.pic && s.pic.off > 0 && <span className="c64s-take-off">{s.pic.off.toLocaleString('en-US')} pixels differ</span>}
+          </button>)}
         </div>,
         document.body,
       )}

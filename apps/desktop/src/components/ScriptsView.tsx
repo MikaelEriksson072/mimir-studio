@@ -805,7 +805,7 @@ ${cryptWhereText(l)}`}>
               }} />
               <div className="scr-screen-col" style={{ width: c64.width }}>
                 <ScriptScreenPanel screen={dbg ? dbg.m.screen.state() : kept?.run.screen ?? null} live={!!dbg} extended={c64.extended} zoom={c64.zoom} mag={c64.mag} size={c64.size}
-                  onExtended={v => setC64({ extended: v })} onZoom={z => setC64({ zoom: z })} onMag={m => setC64({ mag: m })} onSize={sz => setC64({ size: sz })} onCopy={onCopy} onClose={() => setC64({ open: false })} />
+                  onExtended={v => setC64({ extended: v })} onZoom={z => setC64({ zoom: z })} onMag={m => setC64({ mag: m })} onSize={sz => setC64({ size: sz })} onCopy={onCopy} onClose={() => setC64({ open: false })} toast={toast} />
               </div>
             </>}
           </div>
