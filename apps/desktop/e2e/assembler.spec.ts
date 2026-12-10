@@ -3913,7 +3913,13 @@ test('what comes next is suggested in the Assembler\'s editor: a branch back to 
   await shot(page, '90-asm-next');
   // the editor follows the light/dark switch, and the suggestion is there in both (the space typed again)
   for (const name of ['91-asm-next-light', null]) {
-    await page.getByRole('button', { name: 'Toggle theme' }).click();
+    // (in Settings → General: the title bar has no theme button, spec 14.1 Titelraden)
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    const set = page.getByRole('dialog', { name: 'Settings' });
+    await set.getByRole('tab', { name: 'General' }).click();
+    await set.getByLabel('Theme', { exact: true }).selectOption(name ? 'light' : 'dark');
+    await set.getByRole('button', { name: 'Save settings' }).click();
+    await expect(set).toBeHidden();
     await expect(editor.locator('.monaco-editor').first()).toHaveClass(name ? /(^|\s)vs(\s|$)/ : /(^|\s)vs-dark(\s|$)/);
     await editor.locator('.view-lines').click();
     await expect(editor.locator('.inputarea')).toBeFocused();

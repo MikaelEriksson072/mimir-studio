@@ -179,6 +179,13 @@ export async function fromFileMenu(page: Page, item: string): Promise<void> {
   await page.getByRole('menu').getByRole('menuitem', { name: item }).click();
 }
 
+/** A choice in the menu beside Build & Run in the title bar (spec 14.1, Titelraden): Verify, Export, …, e.g.
+ *  `fromBuildMenu(page, /^Export/)` */
+export async function fromBuildMenu(page: Page, item: string | RegExp): Promise<void> {
+  await page.locator('.titlebar').getByRole('button', { name: 'Build, verify and export' }).click();
+  await page.getByRole('menu').getByRole('menuitem', { name: item }).click();
+}
+
 /** A choice in a submenu of the open menu: each name but the last opens the submenu it names (pointed at, as a hand
  *  would), and the last is clicked, e.g. `fromSubmenu(page, 'Block', 'Exclude block from the build')`. */
 export async function fromSubmenu(page: Page, ...path: string[]): Promise<void> {

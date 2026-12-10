@@ -4591,7 +4591,7 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
 - **I projektfönstret** är flikarna *Assembler* (först), *Graphics*, *Memory*, *Scripts* och *Git* (och
   *Library*); *Listing*, *Drive code* och den genererade källan finns inte. Assembler-fliken tar fönstret som
   Scripts-fliken gör (sidopanelen, panelen under och inspektorn fälls in och kommer tillbaka på en annan flik) och står
-  öppen bakom de andra flikarna, med sina filer och sin debugger. Titelraden har *Terminal*, inte översikten, Verify,
+  öppen bakom de andra flikarna, med sina filer och sin debugger. Titelraden har *Terminal* (en ikon, 14.1 *Titelraden*), inte översikten, Verify,
   Export, Editor eller *Run* (2026-12-01; den fanns där också, en gång för mycket: *Run* står i Assemblerns egen
   verktygsrad, och F5 kör på vilken flik som helst); *File* monterar en D64 och sätter i en TAP. Kommandopaletten har
   Assemblerns *Run*, *Build* och *Debug* och de kommandon som inte hör till analysen eller listningen. En PRG, en
@@ -10869,7 +10869,7 @@ with* jämför med mappen; utan projekt säger fliken att det behövs ett och vi
 
 | Region | Innehåll |
 |---|---|
-| Titelrad | File-menyn (Smart attach, 13.4b; öppna PRG-filer, en cartridge eller en VICE-snapshot, montera en D64; spara), Ångra/Gör om, kommandosök, Analysis overview (14.1b), Verify, Export, Terminal (13.6), **Build & Run**, tema, inställningar |
+| Titelrad | File-menyn (Smart attach, 13.4b; öppna PRG-filer, en cartridge eller en VICE-snapshot, montera en D64; spara), Ångra/Gör om, kommandosök, Analysis overview (14.1b), Terminal (13.6) och Editor som ikoner, **Build & Run** med sin meny (Verify, Export …, se *Titelraden* nedan), inställningar |
 | Aktivitetsrad | Explorer, Blocks, Symbols, Bookmarks (med antal), Scripts (med antal skript, 10.3), Pack (med antal intervall), specifikation, kommandopalett. Knappen för vyn som visas fäller ihop sidopanelen; är den ihopfälld är ingen knapp vald, och en vys knapp visar panelen igen med den vyn |
 | Sidopanel | **Explorer**: filer, monterad disk (13.5) direkt under dem, VICE-quicksave, patchar (10.2, när det finns några), skräp (11.7, när det finns), loaders, programstart och minneskarta (64 KB-remsa och segmentlista), var och en ett kort vars rubrik öppnar och fäller ihop det (alla kort är stängda när appen startar; det användaren öppnar står öppet resten av körningen men sparas inte, `sideOpen`) med vad det rymmer bredvid rubriken (*1 file*, *none found*, quicksavens tid, startadressen, antal block). *Demo* och *+* (lägg till PRG-filer) står i Files rubrik och **Add PRG file…** under filerna: båda lägger PRG-filer till projektet (ett tomt projekt öppnar dem), medan File-menyn öppnar ett nytt program eller monterar en D64; hjälptexterna är en rad, resten står i knapparnas tips. Pack-vyns sektioner är likadana kort. **Blocks**: filtrerbar lista, en mapp per blocktyp. Ett klick på ett block går till det i listningen; Shift+klick visar det markerat i typens egen vy (`blockView`): sprites, charset, bitmapp och skärmmatris i Graphics ritade som sin typ (multicolor som blocket, en bitmapp så hög som den är, rutnätet flyttat så att en cell börjar vid blocket), text i Memory som `i` (PETSCII) eller `ii` (skärmkoder) med raderna från dess första byte, övriga data (bytes, ord, tabeller, musik, fill) i Memory som `m`, och kod, BASIC och flyttad kod markerad i listningen. Varje rads tips säger vart Shift+klick går. **Symbols**: etiketter (med antal referenser) och använda hårdvaruregister. **Bookmarks**: anteckningarna efter adress (10). **Scripts**: projektets skript, att köra, öppna och ta bort (10.3). **Pack**: packning med Brokkr eller Exomizer (13.8). Vyns rubrik står kvar överst när vyn rullas, och knappen längst till höger på den fäller ihop panelen (se nedan) |
 | Editor | Flikar: **Listing** (interaktiv, virtualiserad; vänsterkolumnen visar adress eller radnummer, och längst till vänster, som i SourceGen, var byten står i filen den öppnades från: `+000050`. En PRG:s byte står efter dess laddadress (`$0801` är `+000002`), ett cartridge-chips i dess CHIP-paket i `.crt`-filen (bank 0:s `$8000` i en vanlig cartridge är `+000050`, efter huvudet och paketets huvud) och en snapshots RAM i dess C64MEM-modul i `.vsf`-filen; tipset säger offseten decimalt och filen. Brytaren *Offset* i listningens vy slår av och på kolumnen, som är på från början och sparas med de andra valen; `fileOffsetBases`, `packages/core/src/offsets.ts`), **Graphics** (allt minne som tecken, sprites eller bitmappar, 14.5), **Memory** (minnet som VICE-monitorns `m`, `i` och `ii`, 14.6), **main.asm** (Monaco), **SPEC.md** |
@@ -10880,9 +10880,23 @@ with* jämför med mappen; utan projekt säger fliken att det behövs ett och vi
 Paneler storleksändras med drag och mins per användare. Under 900 px bredd blir sidopanel och inspektor utdragbara lådor.
 Titelraden ryms i fönstret ner till dess minsta bredd (760 px), även med ett långt projektnamn: projektknappen krymper
 (namnet kortas med …, minst 96 px) tillsammans med kommandosöket; under 1240 px faller *Studio* bort och kommandosöket
-får bli 140 px smalt, under 1100 px visar *Export*, *Terminal* och *Editor* bara sina ikoner (sökfältet 100 px), och
-under 900 px alla knapparna till höger (File, Ångra/Gör om och kommandosöket göms). Innan dess sköts *Build & Run*,
-tema och inställningar ut ur fönstret mellan 900 och 1175 px.
+får bli 140 px smalt, under 1100 px sökfältet 100 px, och under 900 px alla knapparna till höger (File, Ångra/Gör om och
+kommandosöket göms). Innan dess sköts *Build & Run*, tema och inställningar ut ur fönstret mellan 900 och 1175 px.
+
+**Titelraden** (2026-12-10, användarens önskan att göra GUI:t "mer slimmad, och mer lätt arbetad", förslaget om
+titelradens knappar). Till höger hade den åtta knappar, fyra med ord (*Verify*, *Export*, *Terminal*, *Editor*) före
+*Build & Run*, och knappen för ljust och mörkt tema. Nu har den översikten, *Terminal* och *Editor* som ikoner (namnet i
+tipset och för skärmläsare), **Build & Run** med en pil bredvid sig, som en knapp i två delar, och inställningarna.
+Pilen (*Build, verify and export*) öppnar en meny under sig: *Build … and run in VICE* (F5; *restart the snapshot*
+eller *start the rebuilt cartridge* när projektet är en snapshot eller en cartridge), *Verify the round-trip* (F7),
+*Export the Kick Assembler project to a folder…* (Ctrl+E; *64tass* med den assemblern), *Open the export in …* och
+*Open a terminal in the project folder*. Verify syns ändå: statusraden säger *✓ round-trip verified* eller
+*✗ round-trip failed*, och ett klick där verifierar (det var också knappens färg). Temat är ett val i Settings →
+General → *Panels* (*Theme*: Dark / Light, sparas som förut i `kr.theme`), och kommandopaletten har kvar *Toggle light
+/ dark theme*. I ett Assembler-projekt har raden *Terminal* (en ikon) och inställningarna. Prövat: e2e *the title bar: Verify and Export in the menu
+beside Build & Run, Terminal and Editor as icons, the theme in Settings* (inga knappar för Verify, Export och tema, ikonerna,
+Build & Run och inställningarna i ett fönster på 1100 px, menyn under pilen i fönstret, Verify från den, temat ljust och
+mörkt igen från Settings), och testerna som exporterar (`fromBuildMenu` i `e2e/helpers.ts`) och byter tema.
 
 **Explorer efter en laddning:** när en fil har laddats, hur den än öppnades eller lades till (File-menyn, Ctrl+O, Smart
 attach, ett drag in i fönstret, Disk, Tape, ett laddskript, Pirate Slayer, en VICE-quicksave), fälls *Files* ihop direkt.

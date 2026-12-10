@@ -6241,6 +6241,20 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       { label: home ? 'Save project' : 'Save: create a project from this work…', key: 'Ctrl+S', run: () => void saveProject() },
     ] });
   };
+  /** the title bar's menu beside Build & Run (spec 14.1, Titelraden): Build & Run again, Verify and Export, which had
+   *  buttons of their own, and the external editor and the terminal, which are icons beside it */
+  const buildMenu = (e: ReactMouseEvent<HTMLElement>) => {
+    if (menu?.owner === 'build') { setMenu(null); return; }
+    const r = e.currentTarget.getBoundingClientRect(), tool = asmTool === '64tass' ? '64tass' : 'Kick Assembler';
+    setMenu({ owner: 'build', x: r.right, y: r.bottom + 2, items: [
+      { label: `Build with ${asmTool} and ${project.cart ? 'start the rebuilt cartridge' : project.files.some(f => f.vsf) ? 'restart the snapshot' : 'run'} in VICE`, key: 'F5', icon: 'play', run: () => void runBuild() },
+      { label: 'Verify the round-trip: re-assemble and compare byte by byte', key: 'F7', icon: 'check', run: () => void runVerify() },
+      { sep: true },
+      { label: `Export the ${tool} project to a folder…`, key: 'Ctrl+E', icon: 'folder', run: () => void exportProject() },
+      { label: `Open the export in ${editors?.current?.name ?? 'an external editor'}`, icon: 'code', run: () => void openEditor() },
+      { label: 'Open a terminal in the project folder', icon: 'prompt', run: () => void openTerminal() },
+    ] });
+  };
   // (the Library tab once it was opened: the Library view's button opens it, 10.6)
   const tabs: [typeof tab, 'list' | 'code' | 'doc' | 'image' | 'chip' | 'disk' | 'script' | 'git' | 'library' | 'guide' | 'star', string][] =[['listing', 'list', 'Listing'], ['drive', 'disk', 'Drive code'], ['gfx', 'image', 'Graphics'], ['mem', 'chip', 'Memory'], ['scripts', 'script', 'Scripts'], ['git', 'git', 'Git'], ['source', 'code', mainSource(R)],
     // (SPEC.md only while it is open: the command palette opens it)
@@ -6256,12 +6270,11 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   return (
     <AssemblerContext.Provider value={asm}>
     <div className={cx('app', drawer && `drawer-${drawer}`, !sidePanel && 'side-closed', inspMode === 'auto' && 'insp-auto', scriptsFull && 'scripts-full')} style={{ '--side-w': sizes.side + 'px', '--insp-w': sizes.insp + 'px', '--bottom-h': sizes.bottom + 'px' } as React.CSSProperties}>
-      <TitleBar asm={asmMode} asmTool={asmTool} projectName={project.name} home={home?.name ?? null} changed={unsavedChanges} onProject={projectMenu} undoLabel={undoLabel} canRedo={!!future.length} theme={theme} busy={!!buildBusy} snapshot={project.files.some(f => f.vsf)} cartridge={!!project.cart}
-        verifyState={build && !stale ? (build.ok ? 'ok' : 'bad') : null}
+      <TitleBar asm={asmMode} asmTool={asmTool} projectName={project.name} home={home?.name ?? null} changed={unsavedChanges} onProject={projectMenu} undoLabel={undoLabel} canRedo={!!future.length} busy={!!buildBusy} snapshot={project.files.some(f => f.vsf)} cartridge={!!project.cart}
         onFile={fileMenu} fileOpen={menu?.owner === 'file'} onUndo={undo} onRedo={redo} onPalette={() => setModal('palette')}
-        onVerify={() => void runVerify()} onExport={() => void exportProject()} onBuild={() => void runBuild()} onTerminal={() => void openTerminal()}
+        onBuild={() => void runBuild()} onBuildMenu={buildMenu} buildOpen={menu?.owner === 'build'} onTerminal={() => void openTerminal()}
         editor={editors?.current?.name ?? null} onEditor={() => void openEditor()}
-        onTheme={() => setUi({ theme: theme === 'dark' ? 'light' : 'dark' })} onSettings={() => setModal('settings')}
+        onSettings={() => setModal('settings')}
         onOverview={() => setModal('overview')} canOverview={project.files.length > 0 || !!project.cart}
         onToggleSide={() => setDrawer(d => d === 'side' ? null : 'side')} onToggleInspector={() => setDrawer(d => d === 'insp' ? null : 'insp')} />
 
@@ -6602,7 +6615,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         scripts={bottomTabs.filter(([k]) => SCRIPT_TABS.includes(k))} auto={ui.overview} onAuto={v => setUi({ overview: v })} onPlayMusic={a => void playMusic(a)} musicPlayer={toolchain.musicPlayer}
         known={suggested} onNameKnown={() => nameKnown()} crypt={cryptLoops} onCryptScript={addCryptScript} fitting={scriptLibrary.filter(l => scriptFitsHere.has(l.name))} onAddFitting={l => addLibraryScript(l)} links={overviewLinks} onClose={() => setModal(null)}
         debug={!asmMode && project.files.length > 0 ? { on: reasmDbg.on, machine: project.cart ? 'cart' : reasmDbg.kind === 'c64' ? 'c64' : 'memory', start: debugFromOverview, show: showDebugTab } : null} />}
-      {modal === 'settings' && <SettingsModal settings={S} prefs={{ startScreen: ui.startScreen, inspector, gfxPictures, autoUnpack: ui.autoUnpack, overview: ui.overview, diskLook: ui.diskLook, autoMerge: ui.autoMerge, learnRoutines: ui.learnRoutines, asmSuggest: ui.asmSuggest }} desktop={!!kr} editors={editors?.found ?? []}
+      {modal === 'settings' && <SettingsModal settings={S} prefs={{ theme, startScreen: ui.startScreen, inspector, gfxPictures, autoUnpack: ui.autoUnpack, overview: ui.overview, diskLook: ui.diskLook, autoMerge: ui.autoMerge, learnRoutines: ui.learnRoutines, asmSuggest: ui.asmSuggest }} desktop={!!kr} editors={editors?.found ?? []}
         asm={asmMode && home && stored.asm ? { lang: stored.asm.lang, main: stored.asm.main ?? null, args: stored.asm.args ?? '', machine: asmMachineOf(useAssembler.getState().machines, home.dir) } : null}
         asmInfo={{ sources: useAsmLink.getState().sources, found: useAsmLink.getState().found }} page={settingsPage}
         onSave={(s, prefs, asm) => void saveSettings(s, prefs, asm)} onClose={() => { setModal(null); setSettingsPage(undefined); }} />}

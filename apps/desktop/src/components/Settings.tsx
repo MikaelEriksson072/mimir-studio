@@ -8,7 +8,7 @@
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { DEFAULT_SETTINGS, PICTURE_FORMATS_HIRES, PICTURE_FORMATS_MC, pictureFormatName, type ScriptLang, type Settings } from '@mimir/core';
 import { cx } from '../lib/util';
-import type { DiskLook, InspectorMode } from '../store/ui';
+import type { DiskLook, InspectorMode, Theme } from '../store/ui';
 import type { AsmMachineKind } from '../store/assembler';
 import type { EditorInfo, LocateKey } from '../../shared/ipc';
 import { Modal } from './Modal';
@@ -19,6 +19,8 @@ const kr = window.kr;
 
 /** the app's own preferences in Settings → General */
 export interface AppPrefs {
+  /** the window's colours, dark or light (the title bar's button until spec 14.1, Titelraden) */
+  theme: Theme;
   /** the start screen is shown when the app starts */
   startScreen: boolean;
   /** the inspector always open, or folded in until it is needed */
@@ -38,7 +40,7 @@ export interface AppPrefs {
   /** the Assembler's editor suggests what most likely comes next at the caret (Tab takes it) */
   asmSuggest: boolean;
 }
-const DEFAULT_PREFS: AppPrefs = { startScreen: true, inspector: 'open', gfxPictures: true, autoUnpack: false, overview: true, diskLook: 'mimir', autoMerge: true, learnRoutines: true, asmSuggest: true };
+const DEFAULT_PREFS: AppPrefs = { theme: 'dark', startScreen: true, inspector: 'open', gfxPictures: true, autoUnpack: false, overview: true, diskLook: 'mimir', autoMerge: true, learnRoutines: true, asmSuggest: true };
 type PrefBool = { [K in keyof AppPrefs]: AppPrefs[K] extends boolean ? K : never }[keyof AppPrefs];
 
 /** an Assembler project's own settings (Settings → Assembler project): the language, the main file and the arguments
@@ -128,7 +130,7 @@ export function SettingsModal({ settings, prefs: prefs0, desktop, editors, asm: 
     control: <input id={`set-${k}`} type="checkbox" checked={prefs[k]} aria-describedby={described(k, help, more)} onChange={e => setPrefs(p => ({ ...p, [k]: e.target.checked }))} /> });
   const sel = (k: Key, label: string, opts: [string | number, string][], help?: string, more?: string): Item => ({ id: k, label, help, more, words: opts.map(o => o[1]).join(' '),
     control: <select id={`set-${k}`} value={String(s[k])} aria-describedby={described(k, help, more)} onChange={e => set(k, (isNaN(+e.target.value) ? e.target.value : +e.target.value) as never)}>{opts.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select> });
-  const psel = <K extends 'inspector' | 'diskLook'>(k: K, label: string, opts: [AppPrefs[K], string][], help?: string, more?: string): Item => ({ id: k, label, help, more, words: opts.map(o => o[1]).join(' '),
+  const psel = <K extends 'theme' | 'inspector' | 'diskLook'>(k: K, label: string, opts: [AppPrefs[K], string][], help?: string, more?: string): Item => ({ id: k, label, help, more, words: opts.map(o => o[1]).join(' '),
     control: <select id={`set-${k}`} value={prefs[k]} aria-describedby={described(k, help, more)} onChange={e => setPrefs(p => ({ ...p, [k]: e.target.value as AppPrefs[K] }))}>{opts.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select> });
   const txt = (k: Key, label: string, help?: string, more?: string): Item => ({ id: k, label, help, more,
     control: <input id={`set-${k}`} className="mono" value={String(s[k])} aria-describedby={described(k, help, more)} onChange={e => set(k, e.target.value as never)} spellCheck={false} /> });
@@ -233,6 +235,8 @@ export function SettingsModal({ settings, prefs: prefs0, desktop, editors, asm: 
           'Art Studio: load address $2000, the bitmap, the screen matrix ($3f40) and the border, 9009 bytes. Doodle!: load address $5c00, the screen matrix, then the bitmap at $6000, 9218 bytes. The Bitmaps folder reads both (.art, .dd, .ddl).'),
       ] },
       { title: 'Panels', items: [
+        psel('theme', 'Theme', [['dark', 'Dark'], ['light', 'Light']], 'The colours of the whole window: dark, or light.',
+          'The listing, the Assembler\'s editor and the scripts\' editor follow it. It was a button in the title bar; the command palette has Toggle light / dark theme too.'),
         psel('inspector', 'Inspector (the panel on the right)', [['open', 'Always open'], ['auto', 'Folded in: opens when you need it, folds in when you click outside it']],
           'Folded in, it is a strip at the right edge and the listing gets its room.',
           'A click on the strip, or on the start of a block (its header in the listing), opens the inspector over the editor; a click outside it or Esc folds it in again. The button at the top of the inspector switches between the two.'),

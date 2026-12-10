@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Locator, Page } from '@playwright/test';
 import { expect, repoDir, test } from './fixtures';
-import { dialogOptions, fromFileMenu, fromSubmenu, goTo, expectFiles, headerRow, inProject, inViewBox, listing, listingColumn, listingRows, listingView, occurrences, openSection, statusBar, stubDialogs, toast, waitForListing, type ListingRow } from './helpers';
+import { dialogOptions, fromBuildMenu, fromFileMenu, fromSubmenu, goTo, expectFiles, headerRow, inProject, inViewBox, listing, listingColumn, listingRows, listingView, occurrences, openSection, statusBar, stubDialogs, toast, waitForListing, type ListingRow } from './helpers';
 
 const OLD = 'var_092d';
 const NEW = 'sine_pos';
@@ -2784,7 +2784,7 @@ test('save a block as a binary file loaded with .import binary', async ({ workDi
   await test.step('the export writes the file next to the source', async () => {
     const out = join(work, 'export');
     await stubDialogs(app, { open: [out] });
-    await page.getByRole('button', { name: 'Export' }).click();
+    await fromBuildMenu(page, /^Export/);
     await expect(toast(page, `Exported verified Kick Assembler project to ${out}`)).toBeVisible({ timeout: 90_000 });
     const bin = readFileSync(join(out, 'data', 'sine_09b5.bin'));
     const prg = readFileSync(join(repoDir, 'fixtures/prg/raster-demo.prg'));
@@ -3206,7 +3206,7 @@ test('the export writes NOTES.html, or NOTES.txt when set, with the bookmarks an
 
   const out = join(work, 'export');
   await stubDialogs(app, { open: [out] });
-  await page.getByRole('button', { name: 'Export' }).click();
+  await fromBuildMenu(page, /^Export/);
   await expect(toast(page, `Exported verified Kick Assembler project to ${out}`)).toBeVisible({ timeout: 90_000 });
   const doc = readFileSync(join(out, 'NOTES.html'), 'utf8');
   const src = readFileSync(join(out, 'raster-demo.asm'), 'utf8');
@@ -3231,7 +3231,7 @@ test('the export writes NOTES.html, or NOTES.txt when set, with the bookmarks an
     await expect(dialog).toBeHidden();
     const out2 = join(work, 'export-txt');
     await stubDialogs(app, { open: [out2] });
-    await page.getByRole('button', { name: 'Export' }).click();
+    await fromBuildMenu(page, /^Export/);
     await expect(toast(page, `Exported verified Kick Assembler project to ${out2}`)).toBeVisible({ timeout: 90_000 });
     expect(existsSync(join(out2, 'NOTES.html'))).toBe(false);
     const txt = readFileSync(join(out2, 'NOTES.txt'), 'utf8');
@@ -8987,6 +8987,59 @@ test('the bottom panel starts folded, the banner over the listing is one line, a
     await expect(box).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(box).toBeHidden();
+  });
+});
+
+test('the title bar: Verify and Export in the menu beside Build & Run, Terminal and Editor as icons, the theme in Settings', async ({ app, page }) => {
+  await waitForListing(page);
+  const bar = page.locator('.titlebar'), more = bar.getByRole('button', { name: 'Build, verify and export' });
+
+  await test.step('no Verify, Export or theme button; Terminal and Editor are icons; Build & Run and Settings in a window of 1100 px', async () => {
+    await expect(bar.getByRole('button', { name: /Verify/ })).toHaveCount(0);
+    await expect(bar.getByRole('button', { name: 'Export', exact: true })).toHaveCount(0);
+    await expect(bar.getByRole('button', { name: 'Toggle theme' })).toHaveCount(0);
+    for (const name of ['Terminal', 'Editor']) await expect(bar.getByRole('button', { name, exact: true })).toHaveText('');
+    await expect(bar.getByRole('button', { name: /Build & Run/ })).toBeVisible();
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1100, 800));
+    await expect.poll(() => page.evaluate(() => window.innerWidth)).toBeLessThan(1110);
+    const w = await page.evaluate(() => window.innerWidth);
+    for (const b of [bar.getByRole('button', { name: /Build & Run/ }), more, bar.getByRole('button', { name: 'Settings', exact: true })]) {
+      const r = (await b.boundingBox())!;
+      expect(r.x + r.width).toBeLessThanOrEqual(w);
+    }
+    await expect(bar.getByRole('button', { name: /Build & Run/ })).toContainText('Build & Run');
+  });
+
+  await test.step('the menu: Build & Run, Verify, Export, the editor and the terminal; Verify from it verifies', async () => {
+    await more.click();
+    await expect(more).toHaveAttribute('aria-expanded', 'true');
+    const menu = page.getByRole('menu');
+    await expect(menu.getByRole('menuitem')).toHaveText([/^Build with KickAss.jar and run in VICE/, /^Verify the round-trip/, /^Export the Kick Assembler project to a folder…/, /^Open the export in/, /^Open a terminal in the project folder/]);
+    // in the window, under the button
+    const m = (await menu.boundingBox())!, b = (await more.boundingBox())!;
+    expect(m.y).toBeGreaterThanOrEqual(b.y + b.height);
+    expect(m.x + m.width).toBeLessThanOrEqual(await page.evaluate(() => window.innerWidth));
+    // the button closes it again
+    await more.click();
+    await expect(menu).toBeHidden();
+    await expect(statusBar(page)).toContainText('round-trip not verified');
+    await fromBuildMenu(page, /^Verify/);
+    await expect(statusBar(page)).toContainText('✓ round-trip verified', { timeout: 90_000 });
+  });
+
+  await test.step('the theme in Settings → General: light, kept, and dark again', async () => {
+    const settings = page.getByRole('dialog', { name: 'Settings' });
+    for (const theme of ['light', 'dark']) {
+      await bar.getByRole('button', { name: 'Settings', exact: true }).click();
+      await settings.getByRole('tab', { name: 'General' }).click();
+      const pick = settings.getByLabel('Theme', { exact: true });
+      await expect(pick).toHaveValue(theme === 'light' ? 'dark' : 'light');
+      await pick.selectOption(theme);
+      await settings.getByRole('button', { name: 'Save settings' }).click();
+      await expect(settings).toBeHidden();
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+      expect(await page.evaluate(() => localStorage.getItem('kr.theme'))).toContain(theme);
+    }
   });
 });
 
