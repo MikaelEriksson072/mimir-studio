@@ -11155,9 +11155,23 @@ Fliken **Graphics** (även kommandopaletten) ritar hela minnet, oavsett vilka bl
 att man ska hitta grafik med ögonen, som i ICU64. Geometri och ritning ligger i `src/lib/gfxview.ts` och testas i
 `test/gfxview.test.ts`. **Lägesraden** överst (`ViewModes`, gemensam med Memory) har en knapp per läge med ikon och cellens storlek (*8×8*,
 *24×21*, *320×200*, *40×25*). Det valda läget är ifyllt med accentfärgen, och bredvid står lägets namn med vad vyn
-visar (*Sprites · 64 bytes each · 8 a row · hires · 2×*). Där står också *Go*-fältet. Under den ligger inställningarna i
-grupper med rubrik: *Fonts* (Font per row), *Layout* (per rad eller höjd, zoom, förskjutning), *Characters* (Screens) och
-*Colours*. I en smal editor döljs först storlekarna och sedan knapparnas namn (ikonerna och raden bredvid står kvar).
+visar (*Sprites · 64 bytes each · 8 a row · hires · 2×*). Där står också *Go*-fältet. I en smal editor döljs först
+storlekarna och sedan knapparnas namn (ikonerna och raden bredvid står kvar).
+
+**Vyns inställningar** (2026-12-10, användarens önskan att göra GUI:t "mer slimmad, och mer lätt arbetad", förslaget om
+Graphics och Memorys inställningsrader). Inställningarna stod förut i en rad av grupper under lägesraden, en eller två
+rader till med hjälptexten; nu ligger de i en ruta under en ikon (reglage med en pil, *Graphics view*) i lägesradens
+högra del, före *Go*-fältet, som listningens vy (10, *Listningens vy*). Rutan har grupperna med rubrik, den ena under
+den andra: *Fonts* (Font per row: skärmkoderna, första fonten, att hoppa över där ingen font kan vara, rader), *Layout*
+(per rad eller höjd, zoom, förskjutning), *Characters* (Screens) och *Colours*. Den står öppen medan inställningarna
+ändras, så att bilden följer varje ändring; ett klick utanför den eller på ikonen stänger den, och `Esc` stänger den och
+ger tangenterna tillbaka till vyn. Den ligger i vyns huvud, inte i en portal (`ViewBox` i `ViewModes.tsx`). *Draw* (i ett
+Assembler-projekt) är ett verktyg, inte en inställning, och står kvar synlig: i lägesraden före ikonen. Lägesraden har
+mellanrum på 10 px (var 16) och ikonen bara sin bild, så att lägena, ikonen och *Go* ryms på en rad i standardfönstret
+(editorn 811 px bred); i en editor under 900 px göms raden om vad vyn visar, som annars blev en eller två bokstäver
+(rutan säger detsamma). Bilden börjar därmed omkring 90 px högre upp. Prövat: e2e *Graphics and Memory: the settings in
+a View box under the icon in the head, which stays one line*, och testerna som ändrar inställningarna, som nu öppnar
+rutan (`inViewBox` i `e2e/helpers.ts`).
 
 **Samma adresser i alla lägen:** adressen överst i bilden, dit man scrollat eller gått med *Go*, står kvar överst när
 man byter läge, antal per rad eller zoom. Raden med den adressen hamnar överst, och i Bitmaps är det den 8 KB-ruta den
@@ -11355,8 +11369,9 @@ rader igen med den bitmappen överst. `test/gfxview.test.ts` prövar höjdens ge
 Fliken **Memory** (även kommandopaletten) visar det laddade minnet som VICE-monitorn skriver ut det
 (`packages/core/src/c64/monitor.ts`, `src/components/MemoryDump.tsx`). Lägesraden är densamma som i Graphics: *Hex and
 text*, *PETSCII* och *Screen codes*, var och en med monitorns kommando som en tangent (`m`, `i`, `ii`), och bredvid vad vyn
-visar (*Hex and text · 16 bytes a row · upper case*), kommandofältet och *Copy*. Under den grupperna *Layout*, *Text* och
-*Find*:
+visar (*Hex and text · 16 bytes a row · upper case*), vyns ikon (*Memory view*, 14.5 *Vyns inställningar*: en ruta med
+grupperna *Layout* och *Text*), kommandofältet och *Copy*. Under den står *Find*, som är ett verktyg och inte en
+inställning, i sin rad:
 - **`m`**: en rad är `>C:0801  0b 08 0a 00  9e 32 30 36  34 00 00 00  00 00 00 20   .....2064...... `, alltså adressen,
   bytena i hex i grupper om fyra och samma byte som PETSCII-text. En kort sista rad fylls ut så att textkolumnen står kvar.
 - **`i`**: samma rad som `m`, med texten som PETSCII.

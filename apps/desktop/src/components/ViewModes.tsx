@@ -1,7 +1,7 @@
 /* The mode switch over the Graphics and Memory tabs: the mode the view is in stands out (filled with the accent), each
  * with its icon or monitor command and what one cell is, and a line beside it says what the view shows now. With a
  * cartridge, the bank they show is picked beside it. */
-import { useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Icon, type IconName } from '../lib/icons';
 import { cx } from '../lib/util';
 
@@ -63,6 +63,34 @@ export function BankPick({ banks, value, onChange, all }: BankPickProps) {
       </select>
       <button className="icon-btn small" aria-label="Previous bank" title="The bank before" disabled={at <= 0} onClick={() => step(-1)}><Icon name="left" size={14} /></button>
       <button className="icon-btn small" aria-label="Next bank" title="The bank after" disabled={at < 0 || at === on.length - 1} onClick={() => step(1)}><Icon name="right" size={14} /></button>
+    </span>
+  );
+}
+
+/** The view's settings (spec 14.5, Vyns inställningar): the groups of settings that stood in a row of their own under the
+ *  mode switch, in a box under a View button in the head (the listing's View box, spec 10, is the same kind). The box
+ *  stays open while they are changed, so the picture follows each; a click outside it or on the button closes it, and
+ *  Esc closes it and gives the keys back to the view (`onClose`). It is in the view's head, not in a portal, so the
+ *  view's own keys and the settings' names in the view stay as they were. */
+export function ViewBox({ label, title, onClose, children }: { label: string; title: string; onClose?: () => void; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const wrap = useRef<HTMLSpanElement>(null), box = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose); close.current = onClose;
+  useEffect(() => {
+    if (!open) return;
+    const out = (e: MouseEvent) => { if (!wrap.current?.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setOpen(false); close.current?.(); } };
+    document.addEventListener('mousedown', out);
+    window.addEventListener('keydown', esc, true);
+    box.current?.focus();
+    return () => { document.removeEventListener('mousedown', out); window.removeEventListener('keydown', esc, true); };
+  }, [open]);
+  return (
+    <span className="view-box-wrap" ref={wrap}>
+      <button className="btn small view-box-btn" aria-label={label} aria-haspopup="dialog" aria-expanded={open} title={title} onClick={() => setOpen(o => !o)}>
+        <Icon name="sliders" size={14} /><Icon name="down" size={11} />
+      </button>
+      {open && <div ref={box} className="view-box" role="dialog" aria-label={label} tabIndex={-1}>{children}</div>}
     </span>
   );
 }

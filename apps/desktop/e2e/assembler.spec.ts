@@ -3532,7 +3532,9 @@ test('Multicolor in the Graphics tab of an Assembler project: a bitmap selected 
   await page.locator('.main-tabs').getByRole('tab', { name: 'Graphics' }).click();
   await page.getByRole('group', { name: 'Show memory as' }).getByRole('button', { name: /Bitmaps/ }).click();
   await select('$2000', 'Bitmap pic');
-  // (the tab's Multicolor is its own setting: off first, then on)
+  // (the tab's Multicolor is its own setting: off first, then on; it is in the View box, open from here on: going to an
+  // address in the head leaves it open)
+  await page.getByRole('button', { name: 'Graphics view', exact: true }).click();
   if (await mc.isChecked()) { await mc.click(); await expect.poll(disk).toContain('\n// @block bitmap hires\npic:'); }
   await mc.click();
   await expect.poll(disk).toContain('\n// @block bitmap multicolor\npic:');

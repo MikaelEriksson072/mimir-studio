@@ -12,7 +12,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEve
 import { createPortal } from 'react-dom';
 import { artStudioPicture, findBlock, gfxSource, h2, h4, kindInfo, koalaPicture, makePrg, validLabel, type Addr, type AnalysisResult, type BlockKind, type RenderResult } from '@mimir/core';
 import { Icon } from '../lib/icons';
-import { BankPick, OptGroup, ViewModes, type BankPickProps } from './ViewModes';
+import { BankPick, OptGroup, ViewBox, ViewModes, type BankPickProps } from './ViewModes';
 import { parseGoto } from '../lib/goto';
 import { snapshotVic } from '../lib/overview';
 import { vicCellColors, vicGfxColors } from '../lib/vicgfx';
@@ -165,7 +165,7 @@ export function MemoryGfx({ source = false, live = null, onDraw, A, R, cursor, s
   useEffect(() => { if (!drawn.size) return; const t = setTimeout(() => setDrawn(new Map()), 8000); return () => clearTimeout(t); }, [drawn]);
   const mem = useMemo(() => { if (!drawn.size) return A.mem; const v = A.mem.slice(); for (const [a, b] of drawn) v[a] = b; return v; }, [A.mem, drawn]);
   const L = useMemo(() => (kind === 'fontrows' ? fontRowsLayout(fontRows.starts, codes) : gfxLayout(kind, cols, offset, parts ?? undefined, win)), [kind, cols, offset, fontRows, codes, parts, win]);
-  const canvas = useRef<HTMLCanvasElement>(null), scroller = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null), scroller = useRef<HTMLDivElement>(null), root = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<Addr | null>(null);
   /** a font per row: the row and column under the pointer */
   const [hoverAt, setHoverAt] = useState<{ row: number; col: number } | null>(null);
@@ -494,81 +494,84 @@ export function MemoryGfx({ source = false, live = null, onDraw, A, R, cursor, s
     <span>{zoom}×</span>
   </>;
   return (
-    <div className="gfxv" tabIndex={-1} onKeyDown={key} aria-label="Memory as graphics">
+    <div className="gfxv" ref={root} tabIndex={-1} onKeyDown={key} aria-label="Memory as graphics">
       {live && <p className="gfxv-live small" role="status"><span className="where-tag k-live">LIVE</span>{live}</p>}
       <ViewModes label="Show memory as" modes={modes} value={kind} onChange={k => set({ kind: k })} now={now}
-        aside={(bank || kind !== 'fontrows') && <>{bank && <BankPick {...bank} />}{kind !== 'fontrows' && <form className="gfxv-go" onSubmit={e => { e.preventDefault(); go(); }}>
-          <input aria-label="Go to address, label or range" className={cx('mono', gotoErr && 'bad')} value={goto} title={gotoErr ?? 'Go to an address, a label or a range ($2000-$27ff)'} placeholder="$3000, label, range" spellCheck={false} onChange={e => { setGoto(e.target.value); setGotoErr(null); }} />
-          <button className="btn small" type="submit"><Icon name="target" size={13} />Go</button>
-        </form>}</>} />
-      <div className="gfxv-bar view-opts">
-        {kind === 'fontrows' && <OptGroup title="Fonts">
-          <AddrField label="Screen codes" aria="First row of the screen" value={rowCodes} labels={R.labels} onSet={a => set({ rowCodes: a })}
-            title={`The 40 screen codes every row shows: the first row of the screen${codesLoaded ? '' : `. $${h4(rowCodes)} is not loaded, so the codes are 0-39`}`} />
-          <span className="gfxv-field">
-            <select className="gfxv-pick" aria-label="Screen codes from a block" title="Take the screen codes from the start of a block the analysis knows; the mouse wheel over it, the arrows beside it or ↑ / ↓ step through the list"
-              value={rowCodes === 0x0400 || A.blocks.some(b => b.start === rowCodes) ? String(rowCodes) : ''} onChange={e => { if (e.target.value) set({ rowCodes: +e.target.value }); }}
-              onWheel={e => { const now = performance.now(); if (!e.deltaY || now - lastWheel.current < 60) return; lastWheel.current = now; stepCodes(Math.sign(e.deltaY)); }}>
-              <option value="" disabled>Blocks…</option>
-              {!screenBlock && <option value={0x0400}>$0400 · the C64's screen</option>}
-              {codeBlocks.map(g => <optgroup key={g.kind} label={kindInfo(g.kind).label}>{g.blocks.map(b => <option key={b.start} value={b.start}>${h4(b.start)}{R.labels.get(b.start) ? ` ${R.labels.get(b.start)!.name}` : ''} · {b.end - b.start} bytes</option>)}</optgroup>)}
-            </select>
-            <button className="icon-btn small" aria-label="Previous block" title="The block above in the list" disabled={codeAt === 0} onClick={() => stepCodes(-1)}><Icon name="up" size={14} /></button>
-            <button className="icon-btn small" aria-label="Next block" title="The block below in the list" disabled={codeAt === codeOrder.length - 1} onClick={() => stepCodes(1)}><Icon name="down" size={14} /></button>
-          </span>
-          {!codesLoaded && <span className="muted small" title="The screen is not in the loaded files (it is filled at run time, say): every row shows characters 0-39">not loaded: 0–39</span>}
-          <AddrField label="First font" aria="Font of the first row" value={rowFonts} labels={R.labels} onSet={a => set({ rowFonts: a })}
-            title="The font (256 characters, 2 KB) of the first row; each next row has the font 2 KB after it, where a font can be" />
-          <label className="check gfxv-mc" title={`Pass over 2 KB where no font can be, so the row takes the next 2 KB: ${NO_FONT.map(z => `$${h4(z.start)}-$${h4(z.end - 1)} (${z.why})`).join(', ')}`}>
-            <input type="checkbox" checked={rowSkip} onChange={e => set({ rowSkip: e.target.checked })} /><span>Skip where no font can be</span></label>
-          {fontRows.skipped.length > 0 && <span className="muted small" title={fontRows.skipped.map(z => `$${h4(z.at)}: ${z.why}`).join('\n')}>skipped {fontRows.skipped.map(z => `$${h4(z.at)}`).join(', ')}</span>}
-          <label className="gfxv-field">Rows<select aria-label="Rows" value={rowCount} onChange={e => set({ rowCount: +e.target.value })}>{Array.from({ length: FONT_ROWS }, (_, i) => i + 1).map(n => <option key={n} value={n}>{n}</option>)}</select></label>
-        </OptGroup>}
-        <OptGroup title="Layout">
-          {kind === 'chars' && <CountField value={cols} presets={COLS.chars} max={MAX_CHAR_COLS} aria="Characters per row" onSet={n => set({ charCols: n })} />}
-          {kind !== 'bitmap' && kind !== 'fontrows' && kind !== 'chars' && <label className="gfxv-field">Per row<select aria-label="Cells per row" value={cols} onChange={e => set(kind === 'sprites' ? { spriteCols: +e.target.value } : { screenCols: +e.target.value })}>{COLS[kind].map(n => <option key={n} value={n}>{n}</option>)}</select></label>}
-          {kind === 'bitmap' && <>
-            <SpanField label="Rows" what="row" first={win.top} last={win.top + win.rows - 1} max={BITMAP_ROWS - 1} onSet={(a, b) => set({ bitmapTop: a, bitmapRows: b - a + 1 })}
-              title="The character rows of every bitmap that are drawn (8 pixel lines, 320 bytes each), the first and the last, 0-24 as the VIC counts them: fewer for a picture smaller than the screen, a logo in the middle say. A click then selects only those bytes" />
-            <SpanField label="Columns" what="column" first={win.left} last={win.left + win.cols - 1} max={BITMAP_COLS - 1} onSet={(a, b) => set({ bitmapLeft: a, bitmapCols: b - a + 1 })}
-              title="The columns of every bitmap that are drawn (8 pixels, 8 bytes each), the first and the last, 0-39 as the VIC counts them. Narrower than the bitmap, Mark as marks only the bytes drawn, a block per character row, so what is beside them (code, say) keeps its type" />
-            {!wholeWin && <button className="btn small ghost" title="Draw all of every bitmap again: rows 0-24, columns 0-39" onClick={() => set(WHOLE_PREFS)}>All</button>}
-          </>}
-          <label className="gfxv-field">Zoom<select aria-label="Zoom" value={zoom} onChange={e => set({ zoom: +e.target.value })}>{[1, 2, 3, 4].map(z => <option key={z} value={z}>{z}×</option>)}</select></label>
-          {kind !== 'fontrows' && <span className="gfxv-field" title="Move the grid by bytes, for data that does not start on a cell boundary">Offset
-            <button className="icon-btn" aria-label="Offset back one byte" onClick={() => set({ offset: offset - 1 })}><Icon name="left" size={13} /></button>
-            <span className="mono">{L.offset}</span>
-            <button className="icon-btn" aria-label="Offset forward one byte" onClick={() => set({ offset: offset + 1 })}><Icon name="right" size={13} /></button></span>}
-        </OptGroup>
-        {kind === 'screens' && <OptGroup title="Characters">
-          <label className="gfxv-field" title={rom && !rom.found && screenFont.startsWith('rom') ? `VICE's character ROM was not found (looked for ${rom.path || 'it beside the VICE in Settings → Toolchain'}): the built-in letters are drawn` : 'The characters the screen codes are drawn with'}>Charset
-            <select aria-label="Draw screens with" value={screenFont} onChange={e => set({ screenFont: e.target.value })}>
-              <option value="rom">C64 ROM, upper case{rom && !rom.found ? ' (not found)' : ''}</option>
-              <option value="rom-lower">C64 ROM, lower case{rom && !rom.found ? ' (not found)' : ''}</option>
-              <option value="builtin">Built-in letters and digits</option>
-              {charsets.length > 0 && <optgroup label="Charsets found">{charsets.map(b => <option key={b.start} value={`$${h4(b.start)}`}>{fmt(b.start)}{R.labels.get(b.start) ? ` ${R.labels.get(b.start)!.name}` : ''}</option>)}</optgroup>}
-              <optgroup label="2 KB of memory at">{Array.from({ length: 32 }, (_, i) => i * 0x800).filter(a => !charsets.some(b => b.start === a)).map(a => <option key={a} value={`$${h4(a)}`}>${h4(a)}</option>)}</optgroup>
-            </select></label>
-        </OptGroup>}
-        {drawable && <OptGroup title="Draw">
+        aside={<>
+        {drawable && <OptGroup title="Draw" className="gfxv-draw">
           <label className="check gfxv-mc" title="Draw in the graphics: a click or a drag sets pixels (hires: the colour the first pixel did not have; multicolour: the pen; the right button: the background). When the button is let go the lines of the sources that write the bytes change (.byte lines, or a file a line loads)">
             <input type="checkbox" checked={drawOn} onChange={e => setDrawOn(e.target.checked)} /><span>Draw</span></label>
           {drawOn && mc && [0, 1, 2, 3].map(v => <button key={v} type="button" className={cx('gfxv-pen', pen === v && 'on')} aria-pressed={pen === v} aria-label={`Pen ${v.toString(2).padStart(2, '0')}`}
             title={`Draw the bit pair ${v.toString(2).padStart(2, '0')}`} style={{ background: C64[[colors.bg, colors.mc1, colors.mc2, colors.fg][v]] }} onClick={() => setPen(v)} />)}
         </OptGroup>}
-        <OptGroup title="Colours">
-          <label className="check gfxv-mc" title={kind === 'screens' ? 'Draw the characters multicolour: pairs of bits, each two pixels wide' : `Draw multicolour: pairs of bits, each two pixels wide. ${kind === 'sprites' ? 'Sprite data' : kind === 'bitmap' ? 'A bitmap' : 'A charset'} the selection is in is drawn so ${source ? 'too: its mark in the source says multicolor or hires' : 'in the listing too, and Mark as takes it with it'}`}><input type="checkbox" checked={mc} onChange={e => { set({ mc: e.target.checked }); if (range && kind !== 'screens') onMulticolor?.(range, kind, e.target.checked); }} /><span>Multicolor</span></label>
-          <label className="check gfxv-mc" title="Bytes in a block that is already graphics (Charset, Sprite data, Bitmap or Screen matrix, set by the analysis or by you) are drawn tinted orange, the graphics colour, so what is left to find stands out. Saved files keep their own colours">
-            <input type="checkbox" checked={marked} onChange={e => set({ marked: e.target.checked })} /><i className="gfxv-marked" style={{ background: `rgb(${MARKED_TINT.join(',')})` }} /><span>Marked graphics</span></label>
-          {snapVic && <label className="check gfxv-mc" title={`Draw in the colours the snapshot's VIC-II had when VICE saved it: ${VIC_COLOURS_OF[kind]}. The screen it showed ($${h4(snapVic.st.screen)})${snapVic.st.bmm ? ` and its bitmap ($${h4(snapVic.st.bitmap)})` : ''} are drawn cell by cell in their own colours, as on the C64. Picking a colour here draws in your colours instead`}>
-            <input type="checkbox" checked={vicColors} onChange={e => set({ vicColors: e.target.checked })} /><span>Snapshot's VIC</span></label>}
-          {(['bg', 'fg', ...(mc ? ['mc1', 'mc2'] : [])] as (keyof GfxPrefs['colors'])[]).map(k => (
-            <label key={k} className="gfxv-field gfxv-color" title={`${k === 'bg' ? 'Background (00)' : k === 'fg' ? (mc ? 'Color 11' : 'Foreground') : k === 'mc1' ? 'Color 01' : 'Color 10'}`}>
-              {k.toUpperCase()}<i style={{ background: C64[colors[k]] }} /><select aria-label={`Color ${k}`} value={colors[k]} onChange={e => set({ colors: { ...colors, [k]: +e.target.value }, vicColors: false })}>{C64_NAMES.map((n, i) => <option key={i} value={i}>{n}</option>)}</select>
-            </label>
-          ))}
-        </OptGroup>
-      </div>
+        {/* the settings, in a box under View (spec 14.5, Vyns inställningar) */}
+        <ViewBox label="Graphics view" onClose={() => root.current?.focus()}
+          title={`How the memory is drawn: ${kind === 'fontrows' ? 'the screen codes and fonts, ' : ''}the layout, the zoom${kind !== 'fontrows' ? ', the offset' : ''}${kind === 'screens' ? ', the characters' : ''} and the colours`}>
+            {kind === 'fontrows' && <OptGroup title="Fonts">
+              <AddrField label="Screen codes" aria="First row of the screen" value={rowCodes} labels={R.labels} onSet={a => set({ rowCodes: a })}
+                title={`The 40 screen codes every row shows: the first row of the screen${codesLoaded ? '' : `. $${h4(rowCodes)} is not loaded, so the codes are 0-39`}`} />
+              <span className="gfxv-field">
+                <select className="gfxv-pick" aria-label="Screen codes from a block" title="Take the screen codes from the start of a block the analysis knows; the mouse wheel over it, the arrows beside it or ↑ / ↓ step through the list"
+                  value={rowCodes === 0x0400 || A.blocks.some(b => b.start === rowCodes) ? String(rowCodes) : ''} onChange={e => { if (e.target.value) set({ rowCodes: +e.target.value }); }}
+                  onWheel={e => { const now = performance.now(); if (!e.deltaY || now - lastWheel.current < 60) return; lastWheel.current = now; stepCodes(Math.sign(e.deltaY)); }}>
+                  <option value="" disabled>Blocks…</option>
+                  {!screenBlock && <option value={0x0400}>$0400 · the C64's screen</option>}
+                  {codeBlocks.map(g => <optgroup key={g.kind} label={kindInfo(g.kind).label}>{g.blocks.map(b => <option key={b.start} value={b.start}>${h4(b.start)}{R.labels.get(b.start) ? ` ${R.labels.get(b.start)!.name}` : ''} · {b.end - b.start} bytes</option>)}</optgroup>)}
+                </select>
+                <button className="icon-btn small" aria-label="Previous block" title="The block above in the list" disabled={codeAt === 0} onClick={() => stepCodes(-1)}><Icon name="up" size={14} /></button>
+                <button className="icon-btn small" aria-label="Next block" title="The block below in the list" disabled={codeAt === codeOrder.length - 1} onClick={() => stepCodes(1)}><Icon name="down" size={14} /></button>
+              </span>
+              {!codesLoaded && <span className="muted small" title="The screen is not in the loaded files (it is filled at run time, say): every row shows characters 0-39">not loaded: 0–39</span>}
+              <AddrField label="First font" aria="Font of the first row" value={rowFonts} labels={R.labels} onSet={a => set({ rowFonts: a })}
+                title="The font (256 characters, 2 KB) of the first row; each next row has the font 2 KB after it, where a font can be" />
+              <label className="check gfxv-mc" title={`Pass over 2 KB where no font can be, so the row takes the next 2 KB: ${NO_FONT.map(z => `$${h4(z.start)}-$${h4(z.end - 1)} (${z.why})`).join(', ')}`}>
+                <input type="checkbox" checked={rowSkip} onChange={e => set({ rowSkip: e.target.checked })} /><span>Skip where no font can be</span></label>
+              {fontRows.skipped.length > 0 && <span className="muted small" title={fontRows.skipped.map(z => `$${h4(z.at)}: ${z.why}`).join('\n')}>skipped {fontRows.skipped.map(z => `$${h4(z.at)}`).join(', ')}</span>}
+              <label className="gfxv-field">Rows<select aria-label="Rows" value={rowCount} onChange={e => set({ rowCount: +e.target.value })}>{Array.from({ length: FONT_ROWS }, (_, i) => i + 1).map(n => <option key={n} value={n}>{n}</option>)}</select></label>
+            </OptGroup>}
+            <OptGroup title="Layout">
+              {kind === 'chars' && <CountField value={cols} presets={COLS.chars} max={MAX_CHAR_COLS} aria="Characters per row" onSet={n => set({ charCols: n })} />}
+              {kind !== 'bitmap' && kind !== 'fontrows' && kind !== 'chars' && <label className="gfxv-field">Per row<select aria-label="Cells per row" value={cols} onChange={e => set(kind === 'sprites' ? { spriteCols: +e.target.value } : { screenCols: +e.target.value })}>{COLS[kind].map(n => <option key={n} value={n}>{n}</option>)}</select></label>}
+              {kind === 'bitmap' && <>
+                <SpanField label="Rows" what="row" first={win.top} last={win.top + win.rows - 1} max={BITMAP_ROWS - 1} onSet={(a, b) => set({ bitmapTop: a, bitmapRows: b - a + 1 })}
+                  title="The character rows of every bitmap that are drawn (8 pixel lines, 320 bytes each), the first and the last, 0-24 as the VIC counts them: fewer for a picture smaller than the screen, a logo in the middle say. A click then selects only those bytes" />
+                <SpanField label="Columns" what="column" first={win.left} last={win.left + win.cols - 1} max={BITMAP_COLS - 1} onSet={(a, b) => set({ bitmapLeft: a, bitmapCols: b - a + 1 })}
+                  title="The columns of every bitmap that are drawn (8 pixels, 8 bytes each), the first and the last, 0-39 as the VIC counts them. Narrower than the bitmap, Mark as marks only the bytes drawn, a block per character row, so what is beside them (code, say) keeps its type" />
+                {!wholeWin && <button className="btn small ghost" title="Draw all of every bitmap again: rows 0-24, columns 0-39" onClick={() => set(WHOLE_PREFS)}>All</button>}
+              </>}
+              <label className="gfxv-field">Zoom<select aria-label="Zoom" value={zoom} onChange={e => set({ zoom: +e.target.value })}>{[1, 2, 3, 4].map(z => <option key={z} value={z}>{z}×</option>)}</select></label>
+              {kind !== 'fontrows' && <span className="gfxv-field" title="Move the grid by bytes, for data that does not start on a cell boundary">Offset
+                <button className="icon-btn" aria-label="Offset back one byte" onClick={() => set({ offset: offset - 1 })}><Icon name="left" size={13} /></button>
+                <span className="mono">{L.offset}</span>
+                <button className="icon-btn" aria-label="Offset forward one byte" onClick={() => set({ offset: offset + 1 })}><Icon name="right" size={13} /></button></span>}
+            </OptGroup>
+            {kind === 'screens' && <OptGroup title="Characters">
+              <label className="gfxv-field" title={rom && !rom.found && screenFont.startsWith('rom') ? `VICE's character ROM was not found (looked for ${rom.path || 'it beside the VICE in Settings → Toolchain'}): the built-in letters are drawn` : 'The characters the screen codes are drawn with'}>Charset
+                <select aria-label="Draw screens with" value={screenFont} onChange={e => set({ screenFont: e.target.value })}>
+                  <option value="rom">C64 ROM, upper case{rom && !rom.found ? ' (not found)' : ''}</option>
+                  <option value="rom-lower">C64 ROM, lower case{rom && !rom.found ? ' (not found)' : ''}</option>
+                  <option value="builtin">Built-in letters and digits</option>
+                  {charsets.length > 0 && <optgroup label="Charsets found">{charsets.map(b => <option key={b.start} value={`$${h4(b.start)}`}>{fmt(b.start)}{R.labels.get(b.start) ? ` ${R.labels.get(b.start)!.name}` : ''}</option>)}</optgroup>}
+                  <optgroup label="2 KB of memory at">{Array.from({ length: 32 }, (_, i) => i * 0x800).filter(a => !charsets.some(b => b.start === a)).map(a => <option key={a} value={`$${h4(a)}`}>${h4(a)}</option>)}</optgroup>
+                </select></label>
+            </OptGroup>}
+            <OptGroup title="Colours">
+              <label className="check gfxv-mc" title={kind === 'screens' ? 'Draw the characters multicolour: pairs of bits, each two pixels wide' : `Draw multicolour: pairs of bits, each two pixels wide. ${kind === 'sprites' ? 'Sprite data' : kind === 'bitmap' ? 'A bitmap' : 'A charset'} the selection is in is drawn so ${source ? 'too: its mark in the source says multicolor or hires' : 'in the listing too, and Mark as takes it with it'}`}><input type="checkbox" checked={mc} onChange={e => { set({ mc: e.target.checked }); if (range && kind !== 'screens') onMulticolor?.(range, kind, e.target.checked); }} /><span>Multicolor</span></label>
+              <label className="check gfxv-mc" title="Bytes in a block that is already graphics (Charset, Sprite data, Bitmap or Screen matrix, set by the analysis or by you) are drawn tinted orange, the graphics colour, so what is left to find stands out. Saved files keep their own colours">
+                <input type="checkbox" checked={marked} onChange={e => set({ marked: e.target.checked })} /><i className="gfxv-marked" style={{ background: `rgb(${MARKED_TINT.join(',')})` }} /><span>Marked graphics</span></label>
+              {snapVic && <label className="check gfxv-mc" title={`Draw in the colours the snapshot's VIC-II had when VICE saved it: ${VIC_COLOURS_OF[kind]}. The screen it showed ($${h4(snapVic.st.screen)})${snapVic.st.bmm ? ` and its bitmap ($${h4(snapVic.st.bitmap)})` : ''} are drawn cell by cell in their own colours, as on the C64. Picking a colour here draws in your colours instead`}>
+                <input type="checkbox" checked={vicColors} onChange={e => set({ vicColors: e.target.checked })} /><span>Snapshot's VIC</span></label>}
+              {(['bg', 'fg', ...(mc ? ['mc1', 'mc2'] : [])] as (keyof GfxPrefs['colors'])[]).map(k => (
+                <label key={k} className="gfxv-field gfxv-color" title={`${k === 'bg' ? 'Background (00)' : k === 'fg' ? (mc ? 'Color 11' : 'Foreground') : k === 'mc1' ? 'Color 01' : 'Color 10'}`}>
+                  {k.toUpperCase()}<i style={{ background: C64[colors[k]] }} /><select aria-label={`Color ${k}`} value={colors[k]} onChange={e => set({ colors: { ...colors, [k]: +e.target.value }, vicColors: false })}>{C64_NAMES.map((n, i) => <option key={i} value={i}>{n}</option>)}</select>
+                </label>
+              ))}
+            </OptGroup>
+        </ViewBox>
+        {bank && <BankPick {...bank} />}{kind !== 'fontrows' && <form className="gfxv-go" onSubmit={e => { e.preventDefault(); go(); }}>
+          <input aria-label="Go to address, label or range" className={cx('mono', gotoErr && 'bad')} value={goto} title={gotoErr ?? 'Go to an address, a label or a range ($2000-$27ff)'} placeholder="$3000, label, range" spellCheck={false} onChange={e => { setGoto(e.target.value); setGotoErr(null); }} />
+          <button className="btn small" type="submit"><Icon name="target" size={13} />Go</button>
+        </form>}</>} />
       <div className="gfxv-sel" role="status">
         {drawing ? <span className="muted">Click or drag to draw{mc ? ' with the pen' : ': a pixel turns the other colour'}; the right button draws the background. The lines that write the bytes change in the sources when the button is let go.</span> : range ? <>
           <span><b className="mono">{fmt(range.start)}–{fmt(range.end - 1)}</b> <span className="muted">({range.end - range.start} bytes) · {blockText(range.start)}</span></span>

@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Locator, Page } from '@playwright/test';
 import { expect, repoDir, test } from './fixtures';
-import { dialogOptions, fromFileMenu, fromSubmenu, goTo, expectFiles, headerRow, inProject, listing, listingColumn, listingRows, listingView, occurrences, openSection, statusBar, stubDialogs, toast, waitForListing, type ListingRow } from './helpers';
+import { dialogOptions, fromFileMenu, fromSubmenu, goTo, expectFiles, headerRow, inProject, inViewBox, listing, listingColumn, listingRows, listingView, occurrences, openSection, statusBar, stubDialogs, toast, waitForListing, type ListingRow } from './helpers';
 
 const OLD = 'var_092d';
 const NEW = 'sine_pos';
@@ -3870,7 +3870,7 @@ test('the Graphics tab keeps the address you scrolled to at the top when the vie
   // back from them all, at the same row as before
   await mode('Characters');
   await expect.poll(top).toBe('7d00');
-  await view.getByLabel('Cells per row').selectOption('16');
+  await inViewBox(page, 'Graphics view', async () => { await view.getByLabel('Cells per row').selectOption('16'); });
   await expect.poll(top).toBe('7d00');
   // scrolling sets a new one: 16 characters a row are 128 bytes
   await scroller.evaluate(el => { el.scrollTop = 160; });
@@ -3965,7 +3965,7 @@ test('the Graphics tab shows memory as characters, sprites or bitmaps, and marks
   await test.step('characters: go to $3000, take the whole 2 KB charset and mark it', async () => {
     await expect(view.getByRole('button', { name: 'Characters' })).toHaveAttribute('aria-pressed', 'true');
     // 40 characters a row (a screen's width) by default
-    await expect(view.getByLabel('Cells per row')).toHaveValue('40');
+    await inViewBox(page, 'Graphics view', () => expect(view.getByLabel('Cells per row')).toHaveValue('40'));
     await go('$3000');
     await expect(sel).toContainText('$3000–$3007 (8 bytes) · Charset charset_3000');
     await view.getByRole('button', { name: 'Whole charset (2 KB)' }).click();
@@ -3979,6 +3979,8 @@ test('the Graphics tab shows memory as characters, sprites or bitmaps, and marks
   await test.step('characters per row: 16, 32, 40 or 64, or any count typed in after Other…', async () => {
     const picture = canvas.locator('canvas');
     await expect(picture).toHaveCSS('width', `${40 * 8 * 2}px`);
+    // (in the View box, open until the step's end)
+    await page.getByRole('button', { name: 'Graphics view', exact: true }).click();
     await view.getByLabel('Cells per row').selectOption('other');
     const count = view.getByLabel('Characters per row');
     await count.fill('48');
@@ -3995,6 +3997,8 @@ test('the Graphics tab shows memory as characters, sprites or bitmaps, and marks
     await expect(count).toBeHidden();
     await expect(picture).toHaveCSS('width', `${16 * 8 * 2}px`);
     await view.getByLabel('Cells per row').selectOption('40');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog', { name: 'Graphics view' })).toBeHidden();
   });
 
   await test.step('sprites: a click selects a sprite, Shift+click more; hovering names its sprite pointer', async () => {
@@ -4015,12 +4019,14 @@ test('the Graphics tab shows memory as characters, sprites or bitmaps, and marks
     await expect(toast(page, '$2000–$207f marked as Sprite data')).toBeVisible();
     // any count of sprites a row from 1 to 24
     const picture = canvas.locator('canvas');
-    await expect(view.getByLabel('Cells per row').locator('option')).toHaveCount(24);
-    await view.getByLabel('Cells per row').selectOption('24');
-    await expect(picture).toHaveCSS('width', `${24 * 26 * 2}px`);
-    await view.getByLabel('Cells per row').selectOption('1');
-    await expect(picture).toHaveCSS('width', `${26 * 2}px`);
-    await view.getByLabel('Cells per row').selectOption('8');
+    await inViewBox(page, 'Graphics view', async () => {
+      await expect(view.getByLabel('Cells per row').locator('option')).toHaveCount(24);
+      await view.getByLabel('Cells per row').selectOption('24');
+      await expect(picture).toHaveCSS('width', `${24 * 26 * 2}px`);
+      await view.getByLabel('Cells per row').selectOption('1');
+      await expect(picture).toHaveCSS('width', `${26 * 2}px`);
+      await view.getByLabel('Cells per row').selectOption('8');
+    });
   });
 
   await test.step('bitmaps: 8 KB frames; Show in listing goes there, and the marks verify', async () => {
@@ -4147,7 +4153,7 @@ test('a part in the middle of a bitmap: Rows and Columns draw it, a click select
   const field = async (label: string, v: number) => { await view.getByLabel(label).fill(String(v)); await view.getByLabel(label).press('Enter'); };
   await view.getByRole('button', { name: 'Bitmaps' }).click();
 
-  await test.step('rows 8-15 and columns 10-29: each 8 KB drawn 160 × 64 pixels', async () => {
+  await test.step('rows 8-15 and columns 10-29: each 8 KB drawn 160 × 64 pixels', () => inViewBox(page, 'Graphics view', async () => {
     await field('First bitmap row', 8);
     await field('Last bitmap row', 15);
     await field('First bitmap column', 10);
@@ -4164,7 +4170,7 @@ test('a part in the middle of a bitmap: Rows and Columns draw it, a click select
     await field('First bitmap row', 30);
     await expect(view.getByLabel('First bitmap row')).toHaveClass(/bad/);
     await field('First bitmap row', 8);
-  });
+  }));
 
   await test.step('a click selects the part, from its first byte to its last; hovering names the row and column', async () => {
     await view.getByLabel('Go to address, label or range').fill('$4000');
@@ -4265,9 +4271,11 @@ test('Unmark in the Graphics tab makes the graphics in the selection data, in ev
 
   await test.step('a font per row: the font of the row clicked', async () => {
     await mode('Font per row').click();
-    const first = view.getByLabel('Font of the first row');
-    await first.fill('$3000');
-    await first.press('Enter');
+    await inViewBox(page, 'Graphics view', async () => {
+      const first = view.getByLabel('Font of the first row');
+      await first.fill('$3000');
+      await first.press('Enter');
+    });
     const picture = view.locator('.gfxv-canvas');
     const b = (await picture.boundingBox())!;
     await page.mouse.click(b.x + 100, b.y + 4);
@@ -5116,17 +5124,19 @@ test('the Memory tab shows the program as the VICE monitor does: m, i and ii', a
     await command('ii 0985');
     await expect(page.getByRole('button', { name: 'Screen codes (ii)' })).toHaveAttribute('aria-pressed', 'true');
     await expect(row('0985')).toHaveText('*C:0985  08 05 0c 0c  0f 20 06 12  0f 0d 20 14  08 05 20 0d   HELLO FROM THE M');
-    await page.getByText('Lower case', { exact: true }).click();
-    await expect(row('0985')).toHaveText(/ {3}hello from the m$/);
-    await page.getByText('Lower case', { exact: true }).click();
-    // 64 a row, in every mode
-    await page.locator('.monv').getByLabel('Bytes per row').selectOption('64');
+    await inViewBox(page, 'Memory view', async () => {
+      await page.getByText('Lower case', { exact: true }).click();
+      await expect(row('0985')).toHaveText(/ {3}hello from the m$/);
+      await page.getByText('Lower case', { exact: true }).click();
+      // 64 a row, in every mode
+      await page.locator('.monv').getByLabel('Bytes per row').selectOption('64');
+    });
     await expect(row('0985')).toContainText('HELLO FROM THE MIMIR STUDIO DEMO');
     await expect(row('0985').locator('.mon-b')).toHaveCount(64);
     await command('i 0801');
     await expect(row('0801')).toHaveText(/^>C:0801 {2}0b 08 0a 00 {2}9e 32 30 36 .* {3}\.{5}2064/);
     await expect(row('0841')).toBeVisible();
-    await page.locator('.monv').getByLabel('Bytes per row').selectOption('16');
+    await inViewBox(page, 'Memory view', async () => { await page.locator('.monv').getByLabel('Bytes per row').selectOption('16'); });
     await expect(row('0811')).toBeVisible();
     await command('m nowhere');
     await expect(page.locator('.monv [role="alert"]')).toContainText('neither a hex address nor a label');
@@ -5234,7 +5244,7 @@ test('Shift+click on a block in the Blocks view shows it, selected, in its type\
     await shiftClick('Bitmap', 'bitmap_4000');
     await expect(tab('Graphics')).toHaveAttribute('aria-selected', 'true');
     await expect(gfx.getByRole('button', { name: 'Bitmaps', exact: true })).toHaveAttribute('aria-pressed', 'true');
-    await expect(gfx.getByRole('checkbox', { name: 'Multicolor' })).toBeChecked();
+    await inViewBox(page, 'Graphics view', () => expect(gfx.getByRole('checkbox', { name: 'Multicolor' })).toBeChecked());
     await expect(gfx.getByRole('status')).toContainText('$4000–$5f3f (8000 bytes) · Bitmap bitmap_4000');
     await expect.poll(gfxTop).toBe('4000');
     await expect(statusBar(page)).toContainText('sel $4000–$5f3f');
@@ -5678,7 +5688,7 @@ test('the Graphics tab saves its selection: bytes, with a load address, a Koala 
 
   await test.step('a bitmap as a Koala Painter picture with the colours shown', async () => {
     await view.getByRole('button', { name: 'Bitmaps' }).click();
-    await view.getByLabel('Multicolor').check();
+    await inViewBox(page, 'Graphics view', () => view.getByLabel('Multicolor').check());
     await go('$2000');
     const kla = await saveAs(/Koala Painter/, 'pic.kla');
     expect(kla.length).toBe(10003);
@@ -5902,18 +5912,22 @@ test('the Graphics tab finds screens: drawn with a charset, the grid starting wh
     await view.getByRole('button', { name: 'Screens', exact: true }).click();
     await expect(view.getByRole('button', { name: 'Screens', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await expect(view.getByLabel('Memory as screens')).toBeVisible();
-    await expect(charset.locator('option')).toContainText(['C64 ROM, upper case', 'C64 ROM, lower case', 'Built-in letters and digits', '$3000 charset_3000', '$0000']);
-    await charset.selectOption({ label: 'Built-in letters and digits' });
-    await expect(charset).toHaveValue('builtin');
-    await charset.selectOption('$3000');
-    await expect(charset).toHaveValue('$3000');
+    await inViewBox(page, 'Graphics view', async () => {
+      await expect(charset.locator('option')).toContainText(['C64 ROM, upper case', 'C64 ROM, lower case', 'Built-in letters and digits', '$3000 charset_3000', '$0000']);
+      await charset.selectOption({ label: 'Built-in letters and digits' });
+      await expect(charset).toHaveValue('builtin');
+      await charset.selectOption('$3000');
+      await expect(charset).toHaveValue('$3000');
+    });
   });
 
   await test.step('going to the text at $0985 moves the grid so that a screen starts there; hovering names the row and column', async () => {
     await go('txt_0985');
     await expect(sel).toContainText('$0985–$0d6c (1000 bytes) · Text txt_0985');
-    await expect(view.getByText('Offset')).toBeVisible();
-    await expect(view.locator('.gfxv-field .mono')).toHaveText(String(0x0985 % 0x400));
+    await inViewBox(page, 'Graphics view', async () => {
+      await expect(view.getByText('Offset')).toBeVisible();
+      await expect(view.locator('.gfxv-field .mono')).toHaveText(String(0x0985 % 0x400));
+    });
     const r = (await view.locator('.gfxv-selrect').first().boundingBox())!;
     // zoom 2: the third code of the first row
     await page.mouse.move(r.x + 2 * 8 * 2 + 4, r.y + 4);
@@ -5959,42 +5973,44 @@ test('the Graphics tab draws a font per row: the same 40 screen codes, each char
   await test.step('the codes come from the first row of the screen (0-39 when it is not loaded), the fonts 2 KB apart', async () => {
     await view.getByRole('button', { name: 'Font per row' }).click();
     await expect(picture).toBeVisible();
-    await expect(view.getByText('not loaded: 0–39')).toBeVisible();
-    // the codes are picked from the blocks the analysis knows (or typed)
-    const pick = view.getByLabel('Screen codes from a block');
-    await expect(pick).toHaveValue(String(0x0400));
-    await expect(pick.locator('optgroup').first()).toHaveAttribute('label', 'Text');
-    await expect(pick.locator('optgroup').last()).toHaveAttribute('label', 'Code');
-    await pick.selectOption({ label: '$0985 txt_0985 · 48 bytes' });
-    await expect(view.getByLabel('First row of the screen')).toHaveValue('$0985');
-    // the arrows and the mouse wheel step through the list: $0400, then the texts $0949, $0960, $0985, then the data …
-    const codesAt = view.getByLabel('First row of the screen');
-    for (const a of ['$0960', '$0949', '$0400']) { await view.getByRole('button', { name: 'Previous block' }).click(); await expect(codesAt).toHaveValue(a); }
-    await expect(view.getByRole('button', { name: 'Previous block' })).toBeDisabled();
-    await view.getByRole('button', { name: 'Next block' }).click();
-    await expect(codesAt).toHaveValue('$0949');
-    const p = (await pick.boundingBox())!;
-    await page.mouse.move(p.x + p.width / 2, p.y + p.height / 2);
-    await page.mouse.wheel(0, 100);
-    await expect(codesAt).toHaveValue('$0960');
-    await page.waitForTimeout(100);
-    await page.mouse.wheel(0, -100);
-    await expect(codesAt).toHaveValue('$0949');
-    await field('First row of the screen', '$0990');
-    await expect(pick).toHaveValue('');
-    await field('First row of the screen', 'txt_0985');
-    await expect(pick).toHaveValue(String(0x0985));
-    await view.getByRole('button', { name: 'Next block' }).click();
-    await expect(codesAt).toHaveValue('$092d');
-    await field('First row of the screen', 'txt_0985');
-    await expect(view.getByText('not loaded: 0–39')).toHaveCount(0);
-    await field('Font of the first row', '$3000');
-    // 25 rows asked for, 22 fit before $ffff: $9000, $9800, $d000 and $d800 are passed over
-    await expect(picture).toHaveAttribute('height', String(22 * 8));
-    await expect(view.getByText('skipped $9000, $9800, $d000, $d800')).toBeVisible();
-    await view.getByLabel('Rows').selectOption('4');
-    await expect(picture).toHaveAttribute('height', String(4 * 8));
-    await expect(view.locator('.gfxv-row span')).toHaveText(['$3000', '$3800', '$4000', '$4800']);
+    await inViewBox(page, 'Graphics view', async () => {
+      await expect(view.getByText('not loaded: 0–39')).toBeVisible();
+      // the codes are picked from the blocks the analysis knows (or typed)
+      const pick = view.getByLabel('Screen codes from a block');
+      await expect(pick).toHaveValue(String(0x0400));
+      await expect(pick.locator('optgroup').first()).toHaveAttribute('label', 'Text');
+      await expect(pick.locator('optgroup').last()).toHaveAttribute('label', 'Code');
+      await pick.selectOption({ label: '$0985 txt_0985 · 48 bytes' });
+      await expect(view.getByLabel('First row of the screen')).toHaveValue('$0985');
+      // the arrows and the mouse wheel step through the list: $0400, then the texts $0949, $0960, $0985, then the data …
+      const codesAt = view.getByLabel('First row of the screen');
+      for (const a of ['$0960', '$0949', '$0400']) { await view.getByRole('button', { name: 'Previous block' }).click(); await expect(codesAt).toHaveValue(a); }
+      await expect(view.getByRole('button', { name: 'Previous block' })).toBeDisabled();
+      await view.getByRole('button', { name: 'Next block' }).click();
+      await expect(codesAt).toHaveValue('$0949');
+      const p = (await pick.boundingBox())!;
+      await page.mouse.move(p.x + p.width / 2, p.y + p.height / 2);
+      await page.mouse.wheel(0, 100);
+      await expect(codesAt).toHaveValue('$0960');
+      await page.waitForTimeout(100);
+      await page.mouse.wheel(0, -100);
+      await expect(codesAt).toHaveValue('$0949');
+      await field('First row of the screen', '$0990');
+      await expect(pick).toHaveValue('');
+      await field('First row of the screen', 'txt_0985');
+      await expect(pick).toHaveValue(String(0x0985));
+      await view.getByRole('button', { name: 'Next block' }).click();
+      await expect(codesAt).toHaveValue('$092d');
+      await field('First row of the screen', 'txt_0985');
+      await expect(view.getByText('not loaded: 0–39')).toHaveCount(0);
+      await field('Font of the first row', '$3000');
+      // 25 rows asked for, 22 fit before $ffff: $9000, $9800, $d000 and $d800 are passed over
+      await expect(picture).toHaveAttribute('height', String(22 * 8));
+      await expect(view.getByText('skipped $9000, $9800, $d000, $d800')).toBeVisible();
+      await view.getByLabel('Rows').selectOption('4');
+      await expect(picture).toHaveAttribute('height', String(4 * 8));
+      await expect(view.locator('.gfxv-row span')).toHaveText(['$3000', '$3800', '$4000', '$4800']);
+    });
   });
 
   await test.step('hovering names the character and its font; a click selects the row font', async () => {
@@ -6028,17 +6044,19 @@ test('the Graphics tab draws a font per row: the same 40 screen codes, each char
   });
 
   await test.step('rows pass over memory where no font can be (the VIC sees the character ROM at $1000-$1fff), unless told not to', async () => {
-    const field = view.getByLabel('Font of the first row');
-    await field.fill('$0800'); await field.press('Enter');
-    await expect(view.locator('.gfxv-row span')).toHaveText(['$0800', '$2000', '$2800', '$3000']);
-    await expect(view.getByText('skipped $1000, $1800')).toBeVisible();
-    await view.getByLabel('Skip where no font can be').uncheck();
-    await expect(view.locator('.gfxv-row span')).toHaveText(['$0800', '$1000', '$1800', '$2000']);
-    await expect(view.getByText(/^skipped/)).toHaveCount(0);
-    await view.getByLabel('Skip where no font can be').check();
-    await field.fill('$1000'); await field.press('Enter');
-    // a first font where none can be: the picture starts at the next one
-    await expect(view.locator('.gfxv-row span').first()).toHaveText('$2000');
+    await inViewBox(page, 'Graphics view', async () => {
+      const field = view.getByLabel('Font of the first row');
+      await field.fill('$0800'); await field.press('Enter');
+      await expect(view.locator('.gfxv-row span')).toHaveText(['$0800', '$2000', '$2800', '$3000']);
+      await expect(view.getByText('skipped $1000, $1800')).toBeVisible();
+      await view.getByLabel('Skip where no font can be').uncheck();
+      await expect(view.locator('.gfxv-row span')).toHaveText(['$0800', '$1000', '$1800', '$2000']);
+      await expect(view.getByText(/^skipped/)).toHaveCount(0);
+      await view.getByLabel('Skip where no font can be').check();
+      await field.fill('$1000'); await field.press('Enter');
+      // a first font where none can be: the picture starts at the next one
+      await expect(view.locator('.gfxv-row span').first()).toHaveText('$2000');
+    });
   });
 });
 
@@ -8964,6 +8982,79 @@ test('the bottom panel starts folded, the banner over the listing is one line, a
     await expect(box).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(box).toBeHidden();
+  });
+});
+
+test('Graphics and Memory: the settings in a View box under the icon in the head, which stays one line', async ({ page }) => {
+  await waitForListing(page);
+  const one = async (head: Locator) => {
+    // the head is one line in the default window: the modes, View and Go to beside each other
+    const tops = await head.evaluate(el => [...el.querySelectorAll(':scope > .view-modes, :scope > .view-aside')].map(e => Math.round(e.getBoundingClientRect().top + e.getBoundingClientRect().height / 2)));
+    expect(Math.abs(tops[0] - tops[1])).toBeLessThan(4);
+  };
+
+  await test.step('Graphics: no row of settings under the head; View opens them in a box under it, which stays open while they change', async () => {
+    await page.getByRole('tab', { name: 'Graphics' }).click();
+    const view = page.getByLabel('Memory as graphics'), head = view.locator('.view-head');
+    const btn = view.getByRole('button', { name: 'Graphics view', exact: true }), box = page.getByRole('dialog', { name: 'Graphics view' });
+    await expect(view.locator('.gfxv-bar')).toHaveCount(0);
+    await expect(view.getByLabel('Zoom')).toHaveCount(0);
+    await one(head);
+    await btn.click();
+    await expect(box).toBeVisible();
+    await expect(btn).toHaveAttribute('aria-expanded', 'true');
+    await expect(box.getByRole('group')).toHaveText([/^Layout/, /^Colours/]);
+    // under the button, its right edge at the button's
+    const b = (await box.boundingBox())!, k = (await btn.boundingBox())!;
+    expect(b.y).toBeGreaterThan(k.y + k.height);
+    expect(Math.abs(b.x + b.width - (k.x + k.width))).toBeLessThan(2);
+    const picture = view.locator('.gfxv-canvas canvas');
+    await expect(picture).toHaveCSS('width', `${40 * 8 * 2}px`);
+    await box.getByLabel('Zoom').selectOption('3');
+    await expect(picture).toHaveCSS('width', `${40 * 8 * 3}px`);
+    await box.getByLabel('Zoom').selectOption('2');
+    await expect(box).toBeVisible();
+    // Screens add its Characters, Font per row its Fonts (the box follows the mode, open)
+    await view.getByRole('button', { name: 'Screens', exact: true }).click();
+    await btn.click();
+    await expect(box.getByRole('group')).toHaveText([/^Layout/, /^Characters/, /^Colours/]);
+    await btn.click();
+    await expect(box).toBeHidden();
+    await view.getByRole('button', { name: 'Font per row' }).click();
+    await btn.click();
+    await expect(box.getByRole('group')).toHaveText([/^Fonts/, /^Layout/, /^Colours/]);
+  });
+
+  await test.step('Graphics: Esc closes it and gives the keys back to the view, a click outside closes it', async () => {
+    const view = page.getByLabel('Memory as graphics'), box = page.getByRole('dialog', { name: 'Graphics view' });
+    await page.keyboard.press('Escape');
+    await expect(box).toBeHidden();
+    await expect(view).toBeFocused();
+    await view.getByRole('button', { name: 'Characters' }).click();
+    await view.getByRole('button', { name: 'Graphics view', exact: true }).click();
+    await expect(box).toBeVisible();
+    // (at its left end: the box covers its middle)
+    await view.locator('.gfxv-sel').click({ position: { x: 4, y: 4 } });
+    await expect(box).toBeHidden();
+  });
+
+  await test.step('Memory: Layout and Text in its View box, Find in its row; Esc gives the keys back to the dump', async () => {
+    await page.getByRole('tab', { name: 'Memory' }).click();
+    const view = page.locator('.monv'), head = view.locator('.view-head');
+    const btn = view.getByRole('button', { name: 'Memory view', exact: true }), box = page.getByRole('dialog', { name: 'Memory view' });
+    await expect(view.getByLabel('Bytes per row')).toHaveCount(0);
+    await expect(view.getByLabel('Find in memory')).toBeVisible();
+    await one(head);
+    await btn.click();
+    await expect(box.getByRole('group')).toHaveText([/^Layout/, /^Text/]);
+    const row = view.locator('.mon-row').first();
+    await expect(row.locator('.mon-b')).toHaveCount(16);
+    await box.getByLabel('Bytes per row').selectOption('8');
+    await expect(row.locator('.mon-b')).toHaveCount(8);
+    await box.getByLabel('Bytes per row').selectOption('16');
+    await page.keyboard.press('Escape');
+    await expect(box).toBeHidden();
+    await expect(view.getByLabel('Memory dump')).toBeFocused();
   });
 });
 

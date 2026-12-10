@@ -16,7 +16,7 @@ import {
   type Addr, type AnalysisResult, type FindAs, type MemoryMatch, type MonitorMode, type MonitorPerRow, type MonitorRange, type MonitorRow, type RenderResult,
 } from '@mimir/core';
 import { Icon } from '../lib/icons';
-import { BankPick, OptGroup, ViewModes, type BankPickProps, type ViewMode } from './ViewModes';
+import { BankPick, OptGroup, ViewBox, ViewModes, type BankPickProps, type ViewMode } from './ViewModes';
 import { cx, groupOfType, ROW } from '../lib/util';
 import type { Sel } from '../lib/types';
 import { useUi, type MonPrefs } from '../store/ui';
@@ -370,22 +370,26 @@ export function MemoryDump({ source = false, live = null, A, R, cursor, sel, onC
     <div className="gfxv monv" aria-label="Memory as the VICE monitor shows it">
       {live && <p className="gfxv-live small" role="status"><span className="where-tag k-live">LIVE</span>{live}</p>}
       <ViewModes label="Show memory as" modes={MODES} value={mode} onChange={k => set({ mode: k })} now={now}
-        aside={<>{bank && <BankPick {...bank} />}<form className="gfxv-go" onSubmit={e => { e.preventDefault(); run(); }}>
+        aside={<>
+          {/* the settings, in a box under View (spec 14.5, Vyns inställningar); Find stays in its row */}
+          <ViewBox label="Memory view" onClose={() => scroller.current?.focus()} title="How the memory is shown: the bytes a row, lower or upper case, and the block colours">
+            <OptGroup title="Layout">
+              <label className="gfxv-field" title="Bytes a row, in every mode">Per row<select aria-label="Bytes per row" value={perRow} onChange={e => set({ perRow: +e.target.value as MonitorPerRow })}>
+                {MONITOR_PER_ROW.map(k => <option key={k} value={k}>{k}{PER_ROW_NOTE[k] ?? ''}</option>)}
+              </select></label>
+            </OptGroup>
+            <OptGroup title="Text">
+              <label className="check gfxv-mc"><input type="checkbox" checked={lower} onChange={e => set({ lower: e.target.checked })} /><span>Lower case</span></label>
+              <label className="check gfxv-mc" title="Colour the bytes by the type of their block, as in the memory map"><input type="checkbox" checked={colors} onChange={e => set({ colors: e.target.checked })} /><span>Block colours</span></label>
+            </OptGroup>
+          </ViewBox>
+          {bank && <BankPick {...bank} />}<form className="gfxv-go" onSubmit={e => { e.preventDefault(); run(); }}>
           <input aria-label="Monitor command" className={cx('mono', cmdErr && 'bad')} value={cmd} title={cmdErr ?? 'A VICE monitor command (m 0801 08ff, i 0801, ii 0400 07e7), or an address or label'} placeholder="m 0801 08ff" spellCheck={false}
             onChange={e => { setCmd(e.target.value); setCmdErr(null); }} />
           <button className="btn small" type="submit"><Icon name="target" size={13} />Go</button>
         </form>
         <button className="btn small" onClick={copy} title={range ? 'Copy the selected bytes as monitor text' : 'Copy all loaded memory as monitor text'}><Icon name="copy" size={13} />{range ? 'Copy selection' : 'Copy all'}</button></>} />
       <div className="gfxv-bar view-opts">
-        <OptGroup title="Layout">
-          <label className="gfxv-field" title="Bytes a row, in every mode">Per row<select aria-label="Bytes per row" value={perRow} onChange={e => set({ perRow: +e.target.value as MonitorPerRow })}>
-            {MONITOR_PER_ROW.map(k => <option key={k} value={k}>{k}{PER_ROW_NOTE[k] ?? ''}</option>)}
-          </select></label>
-        </OptGroup>
-        <OptGroup title="Text">
-          <label className="check gfxv-mc"><input type="checkbox" checked={lower} onChange={e => set({ lower: e.target.checked })} /><span>Lower case</span></label>
-          <label className="check gfxv-mc" title="Colour the bytes by the type of their block, as in the memory map"><input type="checkbox" checked={colors} onChange={e => set({ colors: e.target.checked })} /><span>Block colours</span></label>
-        </OptGroup>
         <OptGroup title="Find" className="mon-find">
           <div className="seg" role="group" aria-label="Find as">{FIND_AS.map(([k, l, t]) => <button key={k} className={cx(findAs === k && 'on')} aria-pressed={findAs === k} title={t} onClick={() => setFindAs(k)}>{l}</button>)}</div>
           <input ref={findInput} aria-label="Find in memory" className={cx('mono mon-find-q', 'error' in found && 'bad')} value={query} spellCheck={false}

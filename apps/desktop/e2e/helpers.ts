@@ -24,6 +24,20 @@ export const inProject = (table: Locator, col: number): Locator => table.locator
 
 /** A switch of a C64 screen's Views (the icon in its head opens them, and they are put away again after): `on` sets
  *  it (Watch puts them away itself); without it the switch is only read. Its state then. */
+/** `run` with the Graphics or the Memory tab's View box open (spec 14.5, Vyns inställningar: the settings in a box under
+ *  the icon in the view's head, the settings' names in the view as before), closed with Esc afterwards if it still is
+ *  (it covers part of the picture; a click outside it, on the picture say, has closed it already) */
+export async function inViewBox(page: Page, name: 'Graphics view' | 'Memory view', run: () => Promise<void>): Promise<void> {
+  const box = page.getByRole('dialog', { name });
+  if (!await box.isVisible()) await page.getByRole('button', { name, exact: true }).click();
+  await expect(box).toBeVisible();
+  await run();
+  if (await box.isVisible()) {
+    await page.keyboard.press('Escape');
+    await expect(box).toBeHidden();
+  }
+}
+
 /** a switch of the listing's view (spec 10, Listningens vy: the box under the icon in the listing's top right corner,
  *  Data as code, Offset, Cycles, Text columns): set when `on` is given; gives what it is. Esc closes the box and gives
  *  the keys back to the listing */
