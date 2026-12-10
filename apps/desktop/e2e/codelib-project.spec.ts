@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { stubDialogs, toast } from './helpers';
+import { asmRunsIn, stubDialogs, toast } from './helpers';
 
 test.use({ start: 'none' });
 
@@ -300,7 +300,7 @@ test('a macro of the macro file where it is written: the debugger\'s Step and F1
   await expect.poll(() => readFileSync(join(dir, 'main.asm'), 'utf8')).toMatch(/^#import "macros\.asm"\n\nBasicUpstart2\(start\)/);
   // (the BASIC line's 12 bytes, ldx, two macros of 5, rts)
   await expect(page.locator('.scr-check')).toContainText('25 bytes', { timeout: 15_000 });
-  await page.getByRole('combobox', { name: 'Runs in' }).selectOption('memory');
+  await asmRunsIn(page, 'memory');
   const dbgPanel = page.getByRole('complementary', { name: 'Debugger' }), status = dbgPanel.getByRole('status');
   const editor = page.locator('.scr-editor').first();
   const text = () => editor.locator('.view-lines').evaluate(el => [...el.querySelectorAll<HTMLElement>('.view-line')].map(l => (l.textContent ?? '').replace(/ /g, ' ')).join('\n'));

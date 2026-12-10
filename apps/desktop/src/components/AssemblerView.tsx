@@ -8,7 +8,7 @@
  * Debug runs it in Mimir's 6510 (or the whole C64) an instruction at a time, with breakpoints, the registers, the stack
  * and the C64 screen; under the code the problems, the last build and the last run. The start screen's Assembler page
  * (AssemblerHome) makes a new Assembler project, or makes one of a folder of sources. */
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
 import { AsmC64, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, asmRoutineAt, asmTestLines, asmLoopAt, asmLoopLeft, debugLiveData, profileRows, RunTrace, type ScriptDebugLive, runAsmTests, asmZeroPage, type ZpMap, asmLint, type AsmLint, ASM_TEMPLATES, asmTemplateFile, type AsmTemplateFile, hardwareInclude, type AsmTemplateId, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, C64Pace, C64_TURBO, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type RasterBeam, type VicLineUse, type VicWriteMark, type VicSpriteShow, type Roms, type VicScreen } from '@mimir/core';
 import { asmEncodingAt, debugCommandText } from '@mimir/core';
@@ -56,7 +56,8 @@ const kr = window.kr;
 type MonacoNs = typeof Monaco;
 type ToastKind = 'ok' | 'info' | 'warn' | 'err';
 type ToastFn = (msg: string, kind?: ToastKind) => void;
-type OnMenu = (x: number, y: number, items: MenuItem[]) => void;
+/** `owner`: the button that opened the menu, which closes it again (ContextMenuState.owner) */
+type OnMenu = (x: number, y: number, items: MenuItem[], owner?: string) => void;
 /** where a file opens: at a line (and column); `soft`: the debugger's line, scrolled to only when out of view, the
  *  cursor put on it (its line's highlight is then the debugger's line too) and the focus left where it is; `keep`: in
  *  a tab that stays (else in the preview tab, when it is not open yet) */
@@ -299,6 +300,8 @@ export interface AssemblerTabProps {
   tools: AsmTools;
   /** Settings at the Assembler project page (the project's language, main file, arguments, where Debug runs) */
   onSettings: () => void;
+  /** the button whose menu is open (ContextMenuState.owner): the toolbar's arrows say so and close it again */
+  menuOwner?: string | null;
   /** how Import writes a disassembled program's hardware registers and KERNAL routines (Settings → Assembler project):
    *  names from include/c64-hardware.asm, names defined in its sources, or their addresses */
   hw: Settings['hwInclude'];
@@ -333,7 +336,7 @@ interface WorkspaceProps extends AssemblerTabProps {
   onFolder: (f: AsmFolder) => void;
 }
 
-function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onMenu, onRelease, toolArgs, tools, onSettings, hw, onBookmark, onBookmarkSelect, onBookmarkLines, onBookmarksRenamed, onPick }: WorkspaceProps) {
+function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onMenu, menuOwner, onRelease, toolArgs, tools, onSettings, hw, onBookmark, onBookmarkSelect, onBookmarkLines, onBookmarksRenamed, onPick }: WorkspaceProps) {
   const dir = folder.dir;
   const ui = useAssembler();
   const activeRef = useRef(active); activeRef.current = active;
@@ -2053,6 +2056,26 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     };
     put(ed.current, lineCyc); put(ed2.current, lineCyc2);
   }, [lineCyc, lineCyc2, taken, state, ed2Gen]);
+  /** the menu on Run's arrow: Build, Release… and the external debugger (spec 10.7, Assemblerns verktygsrad) */
+  const runMenu = (e: ReactMouseEvent<HTMLElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    onMenu(r.right - 300, r.bottom + 2, [
+      { label: `Run: build ${main} with ${tool} and start it in VICE`, key: 'Ctrl+Enter', icon: 'play', run: () => void run() },
+      { label: `Build ${main} with ${tool}, without starting it`, key: 'Ctrl+Shift+B', run: () => void doBuild(false) },
+      { label: 'Release… (a disk, tape or cartridge image of it, or a PRG)', run: onRelease },
+      { sep: true },
+      { label: 'Start it in Retro Debugger or C64 Debugger', key: 'Shift+F5', run: () => void runInDebugger() },
+    ], 'asm-run');
+  };
+  /** the menu on Debug's arrow: what Debug runs the program in (the select that stood beside it) */
+  const debugMenu = (e: ReactMouseEvent<HTMLElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    onMenu(r.right - 260, r.bottom + 2, [
+      { header: 'Debug runs in' },
+      { label: 'The whole C64 (Sindri, VICE\'s ROMs)', checked: machineKind === 'c64', run: () => ui.setMachine(dir, 'c64') },
+      { label: 'Mimir\'s 6510, memory only', checked: machineKind === 'memory', run: () => ui.setMachine(dir, 'memory') },
+    ], 'asm-debug');
+  };
   const toggleCycles = () => { const on = !cycOn; ui.set({ cycles: on, ...(on ? { outTab: 'cycles' as const, outFolded: false } : useAssembler.getState().outTab === 'cycles' ? { outTab: 'problems' as const } : {}) }); };
   const cycles: AsmCycles | null = cycOn ? {
     path: cycPath,
@@ -2881,27 +2904,26 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
         </div>}
       {!ui.listFolded && <Splitter dir="v" className="asm-list-split" onDrag={d => ui.set({ listW: Math.max(160, Math.min(700, useAssembler.getState().listW + d)) })} />}
       <div className="scr-main">
-        <div className="toolbar">
+        <div className="toolbar asm-toolbar">
           {shown && shownOutside ? <span className="asm-outside-name mono" title={ofLibrary(shown) ? `${shown}: a file of the macro library, read only (${mf?.file ?? 'the macro file'} is built from it: change its macros in Macros and code)` : `${foundOut.current[shown] ?? shown}: outside the project's folder, read only (Mimir's check and the build read it from there)`}><Icon name="lock" size={13} /><span className="asm-outside-file">{baseName(shown)}</span><span className="muted small">read only</span></span>
             : shown ? <FileNameField key={shown} path={shown} dirty={dirty.has(shown)} onRename={n => void named(n, { kind: 'rename', path: shown })} /> : <span className="muted small">No file open</span>}
           {check && <span className={cx('pill scr-check', check.ok ? 'hi' : 'lo')} role="status" onClick={() => { if (first?.file && first.line) openFile(first.file, { line: first.line }); }}
             title={[...errors.map(p => `${p.file}${p.line ? ` line ${p.line}` : ''}: ${p.msg}`), check.ok ? `Mimir's own assembler assembles the program: ${check.ranges.slice(0, 4).map(r => `$${h4(r.start)}-$${h4(r.end - 1)}`).join(', ')}${check.entry != null ? `; a run starts at $${h4(check.entry)}` : ''}.` : 'What Mimir\'s own assembler finds as you type. It knows most of Kick Assembler and 64tass, not all: Run builds with the real one all the same.'].join('\n')}>
             <Icon name={check.ok ? 'check' : 'err'} size={12} />{chip}</span>}
-          <button className="pill scr-lang asm-lang" aria-label="Language" onClick={() => onInfo('Language', { lang: lang === '64tass' ? 'kickass' : '64tass' })}
-            title={`The project's sources are ${LANG_TITLE[lang]}'s: checked as that and built with ${tool}. A click makes them ${lang === '64tass' ? 'Kick Assembler' : '64tass'} (the project file keeps it)`}>{LANG_TITLE[lang]}</button>
+          {/* (the language is in the project's settings and the status bar: spec 10.7, Assemblerns verktygsrad) */}
           {main && shown !== main && <button className="pill asm-main-pill" onClick={() => openFile(main)} title={`The main file, which Run and Build build: ${main}. A click opens it (right-click a source in the list to make it the main file)`}>
             <Icon name="play" size={10} />{baseName(main)}</button>}
           <span className="grow" />
-          <button className={cx('btn asm-split-btn', split && state !== 'fallback' && 'on')} aria-pressed={!!split && state !== 'fallback'} disabled={state === 'fallback'} onClick={toggleSplit}
+          <button className={cx('btn asm-view asm-split-btn', split && state !== 'fallback' && 'on')} aria-pressed={!!split && state !== 'fallback'} disabled={state === 'fallback'} onClick={toggleSplit}
             title={split ? `Close the split (${splitKeyName})` : `Split the editor (${splitKeyName}): a second editor beside it, on this file or another, to write in two places at once; what is typed in one is in the other at once. A file's or a tab's menu (or Alt+click in the list) opens it in the split`}>
             <Icon name="split" size={14} /><span className="lbl">Split</span></button>
-          <button className={cx('btn asm-cycles-btn', cycOn && 'on')} aria-pressed={cycOn} onClick={toggleCycles}
+          <button className={cx('btn asm-view asm-cycles-btn', cycOn && 'on')} aria-pressed={cycOn} onClick={toggleCycles}
             title={cycOn ? 'Hide the cycles' : 'Cycles: each instruction\'s 6510 cycles beside its line number (4+ one more across a page, 2/3 a branch not taken / taken); select lines to count them along one path under Cycles, where a box marks a branch taken'}>
             <Icon name="clock" size={14} /><span className="lbl">Cycles</span></button>
-          <button className="btn asm-block-btn" aria-label="Insert block" disabled={!!dbg || !shown || !shownText || !ASM_SOURCE.test(shown) || shownOutside} onClick={() => askBlock()}
+          <button className="btn asm-view asm-block-btn" aria-label="Insert block" disabled={!!dbg || !shown || !shownText || !ASM_SOURCE.test(shown) || shownOutside} onClick={() => askBlock()}
             title="Insert a block where the caret is: sprites, a charset, a bitmap, a screen, music or data, from the library, a file, or empty .byte lines to fill in. Graphics and Memory show its bytes as what they are; the rest of the program is code (also in the editor's right-click menu)">
             <Icon name="blocks" size={14} /><span className="lbl">Block…</span></button>
-          <button className="btn scr-screen-btn" aria-pressed={c64.open} onClick={() => setC64({ open: !c64.open })}
+          <button className="btn asm-view scr-screen-btn" aria-pressed={c64.open} onClick={() => setC64({ open: !c64.open })}
             title={c64.open ? 'Close the C64 screen beside the code' : 'Open a C64 screen beside the code: what the program prints and writes to the screen while it is debugged in Mimir'}>
             <Icon name="screen" size={14} /><span className="lbl">C64 screen</span></button>
           <span className="tb-sep" />
@@ -2929,21 +2951,26 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
             <button className="btn" disabled={dbgBusy} onClick={loopDbg} title="Run the loop it is in to its end: on until it leaves the loop (from the branch or JMP after it that goes back to it or before it, the innermost); the routines the loop calls and interrupts run as they are, a breakpoint stops it, Pause too (Ctrl+F6)">Loop<kbd>Ctrl+F6</kbd></button>
             <button className="btn" onClick={() => stopDbg()} title="Stop debugging where it is"><Icon name="x" />Stop</button>
           </div> : <>
-            <button className="btn primary scr-run asm-run" disabled={!main || !!build?.running} onClick={() => void run()}
-              title={main ? `Build ${main} with ${tool} and start it in VICE (Ctrl+Enter or F5); what is not written yet is written first. Shift+F5 starts it in Retro Debugger or C64 Debugger (Settings → Toolchain) with the sources and the breakpoints` : 'There is no source to run'}>
-              <Icon name="play" />{build?.running ? 'Building…' : 'Run'}<kbd>Ctrl+Enter</kbd></button>
-            <button className="btn asm-build" disabled={!main || !!build?.running} onClick={() => void doBuild(false)} title={main ? `Build ${main} with ${tool}, without starting it (Ctrl+Shift+B): the PRG goes in out\\ beside it` : 'There is no source to build'}>Build</button>
-            <button className="btn asm-release" disabled={!main || !!build?.running} onClick={onRelease} title={main ? `Release: build ${main} and make a disk image (.d64), a tape image (.tap), a cartridge (.crt) or a PRG of it, packed or not, in out\\, and start it in VICE; or write build.bat and build.sh` : 'There is no source to build'}>Release…</button>
-            <button className="btn scr-debug-btn" disabled={!check?.ok || !!check.cpus.length} onClick={() => void startDebug()}
-              title={!check?.ok ? 'The program must assemble in Mimir before it can be debugged: see the problems'
-                : check.cpus.length ? `The program is written for the ${check.cpus.join(' and ')} (.cpu): Mimir's debugger runs a 6510, as the C64 has. Run builds it with 64tass`
-                : machineKind === 'c64' ? 'Debug in the whole C64: Sindri\'s C64 with VICE\'s ROMs, the VIC, the CIAs and their interrupts. The program is loaded as LOAD does, started with RUN (or SYS) typed at READY and stopped before its first instruction; then an instruction at a time (F8), over a JSR (F6), a loop to its end (Ctrl+F6), or on in the C64\'s own time with the screen live (Ctrl+Enter) to a breakpoint (click left of a line number).'
-                : 'Debug: start the program in Mimir\'s 6510 and stop before its first instruction, then go an instruction at a time (F8), over a JSR (F6), a loop to its end (Ctrl+F6) or on to a breakpoint (click left of a line number). Memory only: no ROMs or I/O, the KERNAL\'s printing routines are done on the C64 screen (Runs in: Whole C64 has the rest)'}>Debug<kbd>F8</kbd></button>
-            <select className="asm-machine" aria-label="Runs in" value={machineKind} onChange={e => ui.setMachine(dir, e.target.value === 'memory' ? 'memory' : 'c64')}
-              title="What Debug runs the program in: the whole C64 (Sindri, with VICE's ROMs: BASIC, the KERNAL, the VIC, the CIAs, interrupts, the keyboard; the screen as the VIC draws it, live), or Mimir's 6510 with the program's memory only (no VICE needed, Continue runs a routine to its end at once, no interrupts while stepping; the KERNAL's printing routines done on the C64 screen). Without VICE's ROMs Debug runs in memory only">
-              <option value="c64">Whole C64</option>
-              <option value="memory">Memory only</option>
-            </select>
+            {/* Run with Build, Release… and the external debugger in a menu on its arrow, Debug with what it runs in on
+                its arrow (spec 10.7, Assemblerns verktygsrad) */}
+            <span className="tb-split asm-run-split">
+              <button className="btn primary scr-run asm-run" disabled={!main || !!build?.running} onClick={() => void run()}
+                title={main ? `Build ${main} with ${tool} and start it in VICE (Ctrl+Enter or F5); what is not written yet is written first. Shift+F5 starts it in Retro Debugger or C64 Debugger (Settings → Toolchain) with the sources and the breakpoints` : 'There is no source to run'}>
+                <Icon name="play" />{build?.running ? 'Building…' : 'Run'}<kbd>Ctrl+Enter</kbd></button>
+              <button className="btn primary tb-split-more" aria-label="Build and release" aria-haspopup="menu" aria-expanded={menuOwner === 'asm-run'} disabled={!main || !!build?.running}
+                onMouseDown={e => e.stopPropagation()} onClick={runMenu} title={`Build ${main ?? 'the main file'} without starting it, Release… (a disk, tape or cartridge image of it), or start it in Retro Debugger or C64 Debugger`}>
+                <Icon name="down" size={12} /></button>
+            </span>
+            <span className="tb-split asm-debug-split">
+              <button className="btn scr-debug-btn" disabled={!check?.ok || !!check.cpus.length} onClick={() => void startDebug()}
+                title={!check?.ok ? 'The program must assemble in Mimir before it can be debugged: see the problems'
+                  : check.cpus.length ? `The program is written for the ${check.cpus.join(' and ')} (.cpu): Mimir's debugger runs a 6510, as the C64 has. Run builds it with 64tass`
+                  : machineKind === 'c64' ? 'Debug in the whole C64: Sindri\'s C64 with VICE\'s ROMs, the VIC, the CIAs and their interrupts. The program is loaded as LOAD does, started with RUN (or SYS) typed at READY and stopped before its first instruction; then an instruction at a time (F8), over a JSR (F6), a loop to its end (Ctrl+F6), or on in the C64\'s own time with the screen live (Ctrl+Enter) to a breakpoint (click left of a line number).'
+                  : 'Debug: start the program in Mimir\'s 6510 and stop before its first instruction, then go an instruction at a time (F8), over a JSR (F6), a loop to its end (Ctrl+F6) or on to a breakpoint (click left of a line number). Memory only: no ROMs or I/O, the KERNAL\'s printing routines are done on the C64 screen (Runs in: Whole C64 has the rest)'}>Debug<kbd>F8</kbd></button>
+              <button className="btn tb-split-more" aria-label="What Debug runs in" aria-haspopup="menu" aria-expanded={menuOwner === 'asm-debug'}
+                onMouseDown={e => e.stopPropagation()} onClick={debugMenu} title={`What Debug runs the program in: now ${machineKind === 'c64' ? 'the whole C64' : 'Mimir\'s 6510, memory only'}`}>
+                <Icon name="down" size={12} /></button>
+            </span>
           </>}
           <button className="icon-btn asm-settings" aria-label="Assembler project settings" onClick={onSettings}
             title={`The project's settings: its language, main file, more ${tool} arguments${own.trim() ? ` (now ${own.trim()})` : ''} and where Debug runs (Settings → Assembler project)`}>

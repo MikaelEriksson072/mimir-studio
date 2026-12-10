@@ -4738,8 +4738,25 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
 - **Huvudfilen** är den som byggs: den källfil som startar ett program (BasicUpstart, `* =`, `.pc =`) och som ingen annan
   importerar, sedan en som heter main, sedan den närmast mappens topp (`mainFile`). *Main file* i menyn väljer en annan,
   och valet sparas i projektfilen (`asm.main`, ett steg att ångra). Språket står i projektfilen (`asm.lang`; en mapp som
-  blir ett projekt får huvudfilens, `guessAssembler`), och knappen *Language* byter mellan Kick Assembler och 64tass.
-  Projektfilen visas inte i listan.
+  blir ett projekt får huvudfilens, `guessAssembler`); statusraden säger det, och projektets inställningar (*Language*)
+  byter mellan Kick Assembler och 64tass (knappen *Language* i verktygsraden gjorde det till 2026-12-10, se
+  *Assemblerns verktygsrad* nedan). Projektfilen visas inte i listan.
+- **Assemblerns verktygsrad** (2026-12-10, användaren: verktygsraden "tar mycket plats", Assemblerns GUI ska bli
+  "överskådligt och lätt jobbat"). Raden hade filens namn, kontrollen, *Language*, *Split*, *Cycles*, *Block…*, *C64
+  screen*, *Run*, *Build*, *Release…*, *Debug*, valet *Runs in* och inställningarna, och fick inte plats i fönstret som
+  det öppnas (1480 px): *Runs in* skars av och inställningarna syntes inte, i ett annat fönster skars kontrollen till
+  "Reac". Nu är *Split*, *Cycles*, *Block…* och *C64 screen* sina ikoner (namnen i tipsen och för skärmläsare,
+  `.asm-view`), *Language* är borta ur raden (statusraden säger språket, inställningarna byter det), och *Run* och
+  *Debug* är var sin knapp i två delar (`.tb-split`, som *Build & Run* i titelraden, 14.1 *Titelraden*). Pilen vid
+  *Run* (*Build and release*) har en meny (`runMenu`): *Run* (`Ctrl+Enter`), *Build* med verktyget, utan att starta
+  (`Ctrl+Shift+B`), *Release…* och *Start it in Retro Debugger or C64 Debugger* (`Shift+F5`); pilen är grå som *Run*
+  (ingen huvudfil, ett bygge pågår). Pilen vid *Debug* (*What Debug runs in*, samma namn som i re-assemblerns flikrad)
+  har valet som stod i *Runs in* (`debugMenu`): *The whole C64* / *Mimir's 6510, memory only*, med en bock; den är
+  alltid med, också när *Debug* är grå. Ett andra klick på en pil stänger dess meny (menyns `owner`, som App ger
+  Assemblern som `menuOwner`). I fönstret som det öppnas har raden 210 px över, och kontrollen står med alla sina ord
+  ("Ready · 13 bytes, starts at $080e"). Medan programmet debuggas är raden som förut. Prövat: e2e *the Assembler's
+  toolbar is one row in the window as it opens: …*; testerna klickar *Build* och *Release…* med `fromAsmRunMenu` och
+  väljer var Debug kör med `asmRunsIn` (`e2e/helpers.ts`).
 - **Editorn** är skripteditorns Monaco: färgningen för språket, förslag på programmets namn (etiketter och konstanter
   som kontrollen hittade, `asmContext` i `monaco/providers.ts`), hover med adressen och var etiketten står, och
   go to definition (F12, Ctrl+klick) i alla mappens källfiler, som då öppnas. Det man skriver skrivs till filen en halv
@@ -5072,7 +5089,7 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
 - **Pack och Release** (2026-11-25). Pack-vyn (13.8) finns i ett Assembler-projekt: *Pack* bygger huvudfilen med
   KickAss.jar eller 64tass som Run gör (`buildPrg` i `store/asmlink.ts`) och packar PRG:n med Brokkr eller Exomizer som
   vyn är inställd; loggen hamnar under Assemblerns *Build*, *Run in VICE* startar den packade filen med byggets
-  etiketter. **Release…** (bredvid Build, och paletten) bygger huvudfilen och gör den till det som väljs, i `out`
+  etiketter. **Release…** (i menyn på pilen vid *Run* sedan 2026-12-10, och paletten) bygger huvudfilen och gör den till det som väljs, i `out`
   bredvid huvudfilen: en **diskavbild** (`.d64`, programmet som diskens första fil, med diskens namn och ID,
   `makeD64`; eller en 1581:s, **`.d81`** med 3160 block, samma namn och ID, `DiskEdit` som c1541 gör den, 2026-11-29),
   en **bandavbild** (`.tap`, KERNAL:s format som SAVE skriver det, typ 1 när programmet laddas vid $0801,
@@ -5233,7 +5250,8 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   - **Verktygsraden** under felsökning döljer tangenterna på knapparna när den är smalare än 1400 px, så att Stop
     får plats; tangenterna står i knapparnas tips. Bakåtknapparna är ikoner, och med dem i raden är *Split*,
     *Cycles*, *Block…* och *C64 screen* det också under samma bredd.
-- **Runs in: Whole C64** (`asm-c64.ts`, `AsmC64`, 2026-11-24): valet bredvid Debug (*Whole C64* / *Memory only*, sparas per
+- **Runs in: Whole C64** (`asm-c64.ts`, `AsmC64`, 2026-11-24): valet bredvid Debug (*Whole C64* / *Memory only*; sedan
+  2026-12-10 i menyn på pilen vid *Debug*, se *Assemblerns verktygsrad*; sparas per
   mapp i `kr.asmMachine`). Hela C64:an är standard sedan 2026-12-03, som i re-assemblern; bara *Memory only* sparas
   (`asmMachineOf`: en mapp utan val, eller med `'c64'` sparat förut, kör i hela C64:an). Saknas VICE:s ROM kör Debug i
   *Memory only* i stället: en varning sägs första gången, och raden under verktygsraden säger det medan det körs.

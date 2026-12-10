@@ -195,6 +195,21 @@ export async function fromBuildMenu(page: Page, item: string | RegExp): Promise<
   await page.getByRole('menu').getByRole('menuitem', { name: item }).click();
 }
 
+/** A choice in the menu on the arrow beside the Assembler's Run (spec 10.7, Assemblerns verktygsrad): Build, Release…,
+ *  the external debugger, e.g. `fromAsmRunMenu(page, /^Build /)` */
+export async function fromAsmRunMenu(page: Page, item: string | RegExp): Promise<void> {
+  await page.locator('.asm-toolbar').getByRole('button', { name: 'Build and release' }).click();
+  await page.getByRole('menu').getByRole('menuitem', { name: item }).click();
+}
+
+/** What the Assembler's Debug runs the program in, picked from the menu on the arrow beside Debug (spec 10.7,
+ *  Assemblerns verktygsrad; it was a select, "Runs in") */
+export async function asmRunsIn(page: Page, kind: 'c64' | 'memory'): Promise<void> {
+  await page.locator('.asm-toolbar').getByRole('button', { name: 'What Debug runs in' }).click();
+  await page.getByRole('menu').getByRole('menuitemcheckbox', { name: kind === 'memory' ? /memory only/ : /whole C64/ }).click();
+  await expect(page.getByRole('menu')).toBeHidden();
+}
+
 /** A choice in a submenu of the open menu: each name but the last opens the submenu it names (pointed at, as a hand
  *  would), and the last is clicked, e.g. `fromSubmenu(page, 'Block', 'Exclude block from the build')`. */
 export async function fromSubmenu(page: Page, ...path: string[]): Promise<void> {

@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, repoDir, test } from './fixtures';
-import { openSection, screenView, stubDialogs, toast } from './helpers';
+import { asmRunsIn, fromAsmRunMenu, openSection, screenView, statusBar, stubDialogs, toast } from './helpers';
 
 test.use({ start: 'none' });
 
@@ -50,7 +50,8 @@ test('the Assembler: a new project with a program, its files beside the code, ch
   await expect(page.getByLabel('File name')).toHaveValue('main.asm');
   await expect(page.locator('.scr-check')).toContainText('Ready');
   await expect(page.locator('.scr-check')).toContainText('starts at $080e');
-  await expect(page.getByRole('button', { name: 'Language' })).toHaveText('Kick Assembler');
+  // (the language is the status bar's, and the project's settings change it: spec 10.7, Assemblerns verktygsrad)
+  await expect(statusBar(page)).toContainText('Kick Assembler 5.x');
   await shot(page, '2-workspace');
 
   // a file of its own, imported by the main file: what is typed is written to the file, and checked as a whole
@@ -79,9 +80,12 @@ test('the Assembler: a new project with a program, its files beside the code, ch
 
   // Debug runs in the whole C64 unless memory only is picked; without VICE's ROMs (main answers with none here) it runs
   // in memory only and says so (the whole C64 has a test of its own)
-  const runsIn = page.getByRole('combobox', { name: 'Runs in' });
-  await expect(runsIn).toHaveValue('c64');
-  await expect(runsIn.locator('option')).toHaveText(['Whole C64', 'Memory only']);
+  // (in the menu on Debug's arrow: spec 10.7, Assemblerns verktygsrad)
+  await page.locator('.asm-toolbar').getByRole('button', { name: 'What Debug runs in' }).click();
+  await expect(page.getByRole('menu').getByRole('menuitemcheckbox')).toHaveText([/^The whole C64/, /memory only/]);
+  await expect(page.getByRole('menuitemcheckbox', { name: /^The whole C64/ })).toHaveAttribute('aria-checked', 'true');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toBeHidden();
   await app.evaluate(({ ipcMain }) => { ipcMain.removeHandler('toolchain:roms'); ipcMain.handle('toolchain:roms', () => null); });
   // the C64 screen before anything has run: the C64's after a reset, the cursor under READY. (it was an empty screen,
   // the cursor in its top left corner)
@@ -116,7 +120,7 @@ test('the Assembler: a new project with a program, its files beside the code, ch
   // Build: KickAss.jar builds the main file into out\ beside it
   const kickJar = (await page.evaluate(() => (window as unknown as { kr: { getSettings(): Promise<{ kickJar: string }> } }).kr.getSettings())).kickJar;
   if (kickJar && existsSync(kickJar)) {
-    await page.getByRole('button', { name: 'Build', exact: true }).click();
+    await fromAsmRunMenu(page, /^Build /);
     await expect(page.locator('.scr-run-stat')).toContainText('Built main.prg', { timeout: 60_000 });
     expect(existsSync(join(dir, 'out', 'main.prg'))).toBe(true);
     const prg = readFileSync(join(dir, 'out', 'main.prg'));
@@ -133,7 +137,7 @@ test('the Assembler: a new project with a program, its files beside the code, ch
     // a build that fails says where, in the problems and on the line
     writeFileSync(join(dir, 'colors.asm'), '.const BORDER = 6\n  lda #\n');
     await expect(page.locator('.scr-check')).toContainText('colors.asm', { timeout: 10_000 });
-    await page.getByRole('button', { name: 'Build', exact: true }).click();
+    await fromAsmRunMenu(page, /^Build /);
     await expect(page.locator('.scr-run-stat')).toContainText('error in main.asm', { timeout: 60_000 });
     await expect(page.getByRole('list', { name: 'What the build found' })).toContainText('colors.asm:2');
     await expect(page.getByLabel('File name')).toHaveValue('colors.asm');
@@ -173,10 +177,19 @@ test('the Assembler: a folder opened as it is, its main file found, a breakpoint
   await expect(tree(page).getByRole('treeitem', { name: 'main.asm' })).toContainText('main');
   await expect(page.locator('.scr-check')).toContainText('Ready');
   // the language: 64tass makes the Kick Assembler source wrong, and back
-  await page.getByRole('button', { name: 'Language' }).click();
-  await expect(page.getByRole('button', { name: 'Language' })).toHaveText('64tass');
+  // (in the project's settings, the language the status bar names: spec 10.7, Assemblerns verktygsrad)
+  const language = async (lang: 'kickass' | '64tass') => {
+    await page.getByRole('button', { name: 'Assembler project settings' }).click();
+    const settings = page.getByRole('dialog', { name: 'Settings' });
+    await settings.locator('#set-asmLang').selectOption(lang);
+    await settings.getByRole('button', { name: 'Save settings' }).click();
+    await expect(settings).toBeHidden();
+  };
+  await language('64tass');
+  await expect(statusBar(page)).toContainText('64tass 1.57');
   await expect(page.locator('.scr-check')).not.toContainText('Ready');
-  await page.getByRole('button', { name: 'Language' }).click();
+  await language('kickass');
+  await expect(statusBar(page)).toContainText('Kick Assembler 5.x');
   await expect(page.locator('.scr-check')).toContainText('Ready');
 
   // a breakpoint in the imported file: Continue stops there, the file shown in the editor
@@ -190,7 +203,7 @@ test('the Assembler: a folder opened as it is, its main file found, a breakpoint
   await page.mouse.click(glyph!.x + glyph!.width / 2, box!.y + box!.height / 2);
   await expect(editor.locator('.scr-bp')).toHaveCount(1);
   await tree(page).getByRole('treeitem', { name: 'main.asm' }).click();
-  await page.getByRole('combobox', { name: 'Runs in' }).selectOption('memory');
+  await asmRunsIn(page, 'memory');
   await page.locator('.scr-editor .view-lines').click();
   await page.keyboard.press('F8');
   const status = page.getByRole('complementary', { name: 'Debugger' }).getByRole('status');
@@ -328,7 +341,7 @@ test('the Assembler in the whole C64: RUN typed at READY, stopped at the program
   await stubDialogs(app, { open: [dir] });
   await page.getByRole('button', { name: 'Open folder…' }).click();
   await expect(page.locator('.scr-check')).toContainText('Ready');
-  await page.getByRole('combobox', { name: 'Runs in' }).selectOption('c64');
+  await asmRunsIn(page, 'c64');
 
   // Debug: RUN typed at READY, stopped at the first instruction; the screen beside the code is the VIC's picture
   await page.getByRole('button', { name: /^Debug/ }).click();
@@ -480,7 +493,7 @@ test('the Assembler in the whole C64: RUN typed at READY, stopped at the program
   await screenView(screen, 'Raster view', false);
   await expect(beam).toHaveCount(0);
   await expect(screen.getByRole('group', { name: /^Raster IRQ line\./ })).toHaveCount(0);
-  await page.getByRole('combobox', { name: 'Runs in' }).selectOption('memory');
+  await asmRunsIn(page, 'memory');
 });
 
 test('the sprite view of the whole C64\'s screen: a box round each sprite the VIC drew, its number in the corner; a sprite used again further down a box each time, sprites laid over each other their numbers side by side', async ({ workDir: work, app, page }) => {
@@ -500,7 +513,7 @@ test('the sprite view of the whole C64\'s screen: a box round each sprite the VI
   await stubDialogs(app, { open: [dir] });
   await page.getByRole('button', { name: 'Open folder…' }).click();
   await expect(page.locator('.scr-check')).toContainText('Ready');
-  await page.getByRole('combobox', { name: 'Runs in' }).selectOption('c64');
+  await asmRunsIn(page, 'c64');
   await page.getByRole('button', { name: /^Debug/ }).click();
   const dbgPanel = page.getByRole('complementary', { name: 'Debugger' });
   await expect(dbgPanel.getByRole('status')).toContainText('main.asm line 3', { timeout: 30_000 });
@@ -566,7 +579,7 @@ test('the sprite view of the whole C64\'s screen: a box round each sprite the VI
   await screenView(screen, 'Sprite view', false);
   await expect(all).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('kr.scriptScreen') ?? '{}').sprites)).toBe(false);
-  await page.getByRole('combobox', { name: 'Runs in' }).selectOption('memory');
+  await asmRunsIn(page, 'memory');
 });
 
 test('the speed of the whole C64: 100% is the C64\'s own time, 10% a tenth of it with the picture shown as the beam draws it, Turbo faster; picked in the screen\'s head, changed as it runs, kept', async ({ workDir: work, app, page }) => {
@@ -581,7 +594,7 @@ test('the speed of the whole C64: 100% is the C64\'s own time, 10% a tenth of it
   await stubDialogs(app, { open: [dir] });
   await page.getByRole('button', { name: 'Open folder…' }).click();
   await expect(page.locator('.scr-check')).toContainText('Ready');
-  await page.getByRole('combobox', { name: 'Runs in' }).selectOption('c64');
+  await asmRunsIn(page, 'c64');
   const dbgPanel = page.getByRole('complementary', { name: 'Debugger' });
   const screen = page.getByRole('region', { name: 'C64 screen' });
   const speed = screen.getByRole('combobox', { name: 'CPU speed' });
@@ -653,7 +666,7 @@ test('the speed of the whole C64: 100% is the C64\'s own time, 10% a tenth of it
   await expect(speed).toHaveValue('0');
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('kr.scriptScreen') ?? '{}').speed)).toBe(0);
   await speed.selectOption({ label: '100%' });
-  await page.getByRole('combobox', { name: 'Runs in' }).selectOption('memory');
+  await asmRunsIn(page, 'memory');
 });
 
 test('Loop in the Assembler\'s debugger: the loop the PC is in run to its end (Ctrl+F6 and the button), the routine it calls run in it; a raster wait in the whole C64; none where the PC is in no loop', async ({ workDir: work, app, page }) => {
@@ -670,7 +683,7 @@ test('Loop in the Assembler\'s debugger: the loop the PC is in run to its end (C
   const dbgPanel = page.getByRole('complementary', { name: 'Debugger' });
   const status = dbgPanel.getByRole('status'), regs = dbgPanel.getByRole('table', { name: 'Registers' });
   // memory only: into the loop (the jsr on line 4), then Ctrl+F6 in the code: on to line 7, X counted down to 0
-  await page.getByRole('combobox', { name: 'Runs in' }).selectOption('memory');
+  await asmRunsIn(page, 'memory');
   await page.getByRole('button', { name: /^Debug/ }).click();
   await expect(status).toContainText('main.asm line 3');
   await page.getByRole('button', { name: /^Step/ }).click();
@@ -686,7 +699,7 @@ test('Loop in the Assembler\'s debugger: the loop the PC is in run to its end (C
   await page.getByRole('button', { name: 'Stop' }).click();
 
   // the whole C64: the loop (interrupts come and go in it), then a wait for raster line $80 run to its end
-  await page.getByRole('combobox', { name: 'Runs in' }).selectOption('c64');
+  await asmRunsIn(page, 'c64');
   await page.getByRole('button', { name: /^Debug/ }).click();
   await expect(status).toContainText('main.asm line 3', { timeout: 30_000 });
   await page.getByRole('button', { name: /^Step/ }).click();
@@ -702,7 +715,7 @@ test('Loop in the Assembler\'s debugger: the loop the PC is in run to its end (C
   await expect(regs.getByRole('row', { name: /^A/ })).toContainText('$80');
   await shot(page, '54-asm-loop');
   await page.getByRole('button', { name: 'Stop' }).click();
-  await page.getByRole('combobox', { name: 'Runs in' }).selectOption('memory');
+  await asmRunsIn(page, 'memory');
 });
 
 test('steps back in the Assembler\'s debugger: Back, Back over a routine that returned and Back out to its JSR in the whole C64, their keys in the code, a click in the timeline under the screen, and none with Rewind off or in memory only', async ({ workDir: work, app, page }) => {
@@ -732,7 +745,7 @@ test('steps back in the Assembler\'s debugger: Back, Back over a routine that re
   };
 
   await test.step('memory only has no steps back', async () => {
-    await page.getByRole('combobox', { name: 'Runs in' }).selectOption('memory');
+    await asmRunsIn(page, 'memory');
     await page.getByRole('button', { name: /^Debug/ }).click();
     await expect(status).toContainText('main.asm line 3');
     await expect(back).toHaveCount(0);
@@ -744,7 +757,7 @@ test('steps back in the Assembler\'s debugger: Back, Back over a routine that re
   });
 
   await test.step('the whole C64: Back to before the instruction it ran last, none further back than where the program started', async () => {
-    await page.getByRole('combobox', { name: 'Runs in' }).selectOption('c64');
+    await asmRunsIn(page, 'c64');
     await page.getByRole('button', { name: /^Debug/ }).click();
     await expect(status).toContainText('main.asm line 3', { timeout: 30_000 });
     // forwards the steps, backwards the steps back in their places
@@ -855,7 +868,7 @@ test('steps back in the Assembler\'s debugger: Back, Back over a routine that re
     await page.keyboard.press('Alt+F8');
     await expect(toast(page, /Going back needs the run's past kept: Rewind in the C64 screen's Views/)).toBeVisible();
     await tools.getByRole('button', { name: 'Stop' }).click();
-    await page.getByRole('combobox', { name: 'Runs in' }).selectOption('memory');
+    await asmRunsIn(page, 'memory');
   });
 });
 
@@ -903,7 +916,7 @@ test('Run back in the Assembler\'s debugger: after Continue past a breakpoint in
     const glyph = await editor.locator('.glyph-margin').boundingBox();
     await page.mouse.click(glyph!.x + glyph!.width / 2, box!.y + box!.height / 2);
     await expect(editor.locator('.scr-bp')).toHaveCount(1);
-    await page.getByRole('combobox', { name: 'Runs in' }).selectOption('c64');
+    await asmRunsIn(page, 'c64');
     await page.getByRole('button', { name: /^Debug/ }).click();
     await expect(status).toContainText('main.asm line 2', { timeout: 30_000 });
     await direction('Backward');
@@ -965,7 +978,7 @@ test('Run back in the Assembler\'s debugger: after Continue past a breakpoint in
     expect(await machine()).toBe(stops[1]);
   });
   await tools.getByRole('button', { name: 'Stop' }).click();
-  await page.getByRole('combobox', { name: 'Runs in' }).selectOption('memory');
+  await asmRunsIn(page, 'memory');
 });
 
 test('a macro\'s own code in the Assembler\'s debugger: Step goes into it (its file at its line, the call\'s line marked), Over runs the rest, a breakpoint in its body stops in it', async ({ workDir: work, app, page }) => {
@@ -977,7 +990,7 @@ test('a macro\'s own code in the Assembler\'s debugger: Step goes into it (its f
   await stubDialogs(app, { open: [dir] });
   await page.getByRole('button', { name: 'Open folder…' }).click();
   await expect(page.locator('.scr-check')).toContainText('Ready');
-  await page.getByRole('combobox', { name: 'Runs in' }).selectOption('memory');
+  await asmRunsIn(page, 'memory');
   const dbgPanel = page.getByRole('complementary', { name: 'Debugger' }), status = dbgPanel.getByRole('status');
   const editor = page.locator('.scr-editor').first();
   await page.getByRole('button', { name: /^Debug/ }).click();
@@ -1055,7 +1068,7 @@ test('Raster time in the Assembler: a raster IRQ measured as the program runs in
   // before a run in the whole C64: how to get one
   await tab.click();
   await expect(pane).toContainText('Raster time is measured while the program runs in the whole C64');
-  await page.getByRole('combobox', { name: 'Runs in' }).selectOption('c64');
+  await asmRunsIn(page, 'c64');
   await page.getByRole('button', { name: /^Debug/ }).click();
   const dbgPanel = page.getByRole('complementary', { name: 'Debugger' });
   await expect(dbgPanel.getByRole('status')).toContainText('main.asm line 3', { timeout: 30_000 });
@@ -1095,7 +1108,7 @@ test('Raster time in the Assembler: a raster IRQ measured as the program runs in
   await expect(pane.getByRole('status')).toContainText('Stopped · the last');
   await expect(row).toHaveCount(1);
   await expect(row.locator('td').nth(0)).toHaveText('irq');
-  await page.getByRole('combobox', { name: 'Runs in' }).selectOption('memory');
+  await asmRunsIn(page, 'memory');
 });
 
 test('Profile in the Assembler: where a run\'s time goes by routine and line, the heat in the code\'s margin with each line\'s cycles, Reset at a breakpoint, Heat in the code off', async ({ workDir: work, app, page }) => {
@@ -1108,7 +1121,7 @@ test('Profile in the Assembler: where a run\'s time goes by routine and line, th
   await stubDialogs(app, { open: [dir] });
   await page.getByRole('button', { name: 'Open folder…' }).click();
   await expect(page.locator('.scr-check')).toContainText('Ready');
-  await page.getByRole('combobox', { name: 'Runs in' }).selectOption('memory');
+  await asmRunsIn(page, 'memory');
   const tab = page.getByRole('tab', { name: /^Profile/ });
   const pane = page.getByRole('tabpanel', { name: 'Profile' });
   const editor = page.locator('.scr-editor');
@@ -1779,7 +1792,7 @@ test('Release and Pack in an Assembler project: the build as a disk, a tape, a c
   const out = (f: string) => join(dir, 'out', f);
 
   // a disk image with the program as its first file
-  await page.getByRole('button', { name: 'Release…' }).click();
+  await fromAsmRunMenu(page, /^Release/);
   await expect(dialog.getByRole('radio', { name: /^Disk image \(\.d64\)/ })).toBeChecked();
   await expect(dialog.getByLabel('Name', { exact: true })).toHaveValue('MAIN');
   await dialog.getByLabel('Disk name').fill('my release');
@@ -1795,7 +1808,7 @@ test('Release and Pack in an Assembler project: the build as a disk, a tape, a c
   expect(d64.includes(prg)).toBe(true);
 
   // a 1581's disk image, started in VICE: the disk's name and ID asked for as the D64's are
-  await page.getByRole('button', { name: 'Release…' }).click();
+  await fromAsmRunMenu(page, /^Release/);
   await dialog.getByRole('radio', { name: /^Disk image for a 1581 \(\.d81\)/ }).check();
   await expect(dialog).toContainText('out/main.d81');
   await dialog.getByLabel('Disk name').fill('my 1581 disk');
@@ -1809,21 +1822,21 @@ test('Release and Pack in an Assembler project: the build as a disk, a tape, a c
   expect(d81.includes(prg)).toBe(true);
 
   // a tape image, started in VICE
-  await page.getByRole('button', { name: 'Release…' }).click();
+  await fromAsmRunMenu(page, /^Release/);
   await dialog.getByRole('radio', { name: /Tape image/ }).check();
   await dialog.getByRole('button', { name: 'Make and run in VICE' }).click();
   await expect(page.locator('.toast-msg', { hasText: 'VICE started out/main.tap' })).toBeVisible({ timeout: 60_000 });
   expect(readFileSync(out('main.tap')).subarray(0, 12).toString('latin1')).toBe('C64-TAPE-RAW');
 
   // a cartridge
-  await page.getByRole('button', { name: 'Release…' }).click();
+  await fromAsmRunMenu(page, /^Release/);
   await dialog.getByRole('radio', { name: /Cartridge/ }).check();
   await dialog.getByRole('button', { name: 'Make', exact: true }).click();
   await expect(dialog).toHaveCount(0, { timeout: 60_000 });
   expect(readFileSync(out('main.crt')).subarray(0, 16).toString('latin1')).toBe('C64 CARTRIDGE   ');
 
   // the PRG packed with Brokkr, as the Pack view is set
-  await page.getByRole('button', { name: 'Release…' }).click();
+  await fromAsmRunMenu(page, /^Release/);
   await dialog.getByRole('radio', { name: /Program/ }).check();
   await dialog.getByRole('checkbox', { name: /Packed with Brokkr/ }).check();
   await expect(dialog).toContainText('out/main-packed.prg');
@@ -1834,7 +1847,7 @@ test('Release and Pack in an Assembler project: the build as a disk, a tape, a c
   expect(packed.equals(prg)).toBe(false);
 
   // build.bat and build.sh beside the main file; those there stay
-  await page.getByRole('button', { name: 'Release…' }).click();
+  await fromAsmRunMenu(page, /^Release/);
   await dialog.getByRole('button', { name: 'Build scripts' }).click();
   // (the file is there before its text is: wait for the text)
   await expect.poll(() => (existsSync(join(dir, 'build.bat')) ? readFileSync(join(dir, 'build.bat'), 'utf8') : ''), { timeout: 10_000 }).toContain('main.asm -odir out');
@@ -2109,7 +2122,7 @@ test('debugging in the Assembler: Memory shows the memory of the program being d
   };
 
   // Debug in memory only: stopped at the first instruction; Memory says it shows the machine's memory
-  await page.getByRole('combobox', { name: 'Runs in' }).selectOption('memory');
+  await asmRunsIn(page, 'memory');
   await page.getByRole('button', { name: /^Debug/ }).click();
   await expect(page.getByRole('complementary', { name: 'Debugger' })).toBeVisible();
   await tabs.getByRole('tab', { name: 'Memory' }).click();
@@ -2237,7 +2250,7 @@ test('macros and segments in an Assembler project: Mimir\'s check runs them, say
   // Build: the program is the .file's game.prg, as the check said
   const kickJar = (await page.evaluate(() => (window as unknown as { kr: { getSettings(): Promise<{ kickJar: string }> } }).kr.getSettings())).kickJar;
   if (kickJar && existsSync(kickJar)) {
-    await page.getByRole('button', { name: 'Build', exact: true }).click();
+    await fromAsmRunMenu(page, /^Build /);
     await expect(page.locator('.scr-run-stat')).toContainText('Built game.prg', { timeout: 60_000 });
     const prg = readFileSync(join(dir, 'out', 'game.prg'));
     expect([...prg.subarray(0, 2)]).toEqual([0x01, 0x08]);
@@ -2272,7 +2285,7 @@ test('a disk in an Assembler project: Mimir\'s check makes the .disk as Kick Ass
   // (where.exe stands in for VICE)
   const standIn = join(process.env.SystemRoot ?? 'C:\Windows', 'System32', 'where.exe');
   await page.evaluate(v => (window as unknown as { kr: { setSettings(p: object): Promise<unknown> } }).kr.setSettings({ vicePath: v }), standIn);
-  await page.getByRole('button', { name: 'Build', exact: true }).click();
+  await fromAsmRunMenu(page, /^Build /);
   await expect(page.locator('.scr-run-stat')).toContainText('Built game.d64', { timeout: 60_000 });
   const d64 = readFileSync(join(dir, 'out', 'game.d64'));
   expect(d64.length).toBe(174848);
@@ -2316,7 +2329,7 @@ test('64tass in an Assembler project: Mimir\'s check runs its loops, macros and 
   await expect(problems).toContainText('a run starts at $080d (the SYS of its BASIC line)');
   await shot(page, '28-asm-64tass-loops');
   // the real 64tass (the one Mimir has, or one in C:\C64) builds the same bytes
-  await page.getByRole('button', { name: 'Build', exact: true }).click();
+  await fromAsmRunMenu(page, /^Build /);
   await expect(page.locator('.scr-run-stat')).toContainText('Built main.prg', { timeout: 60_000 });
   const prg = readFileSync(join(dir, 'out', 'main.prg'));
   expect(prg.length).toBe(2 + 59);
@@ -2332,7 +2345,7 @@ test('Release says when the program has no BASIC line: a disk, a tape or a PRG w
   await stubDialogs(app, { open: [dir] });
   await page.getByRole('button', { name: 'Open folder…' }).click();
   await expect(page.locator('.scr-check')).toContainText('Ready');
-  await page.getByRole('button', { name: 'Release…' }).click();
+  await fromAsmRunMenu(page, /^Release/);
   const dialog = page.getByRole('dialog', { name: 'Release' });
   const note = dialog.getByRole('note');
   await expect(note).toContainText('The program has no BASIC line that starts it');
@@ -2427,10 +2440,12 @@ test('the Assembler project\'s settings: its button opens them in Settings, -def
   await expect(settings).toBeHidden();
   // the check takes the define: the #if DEBUG lines are in the program
   await expect(problems).toContainText('The program assembles: 19 bytes');
-  await expect(page.locator('select.asm-machine')).toHaveValue('memory');
+  await page.locator('.asm-toolbar').getByRole('button', { name: 'What Debug runs in' }).click();
+  await expect(page.getByRole('menuitemcheckbox', { name: /memory only/ })).toHaveAttribute('aria-checked', 'true');
+  await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: 'Assembler project settings' })).toHaveAttribute('title', /now -define DEBUG/);
   // Build gives KickAss.jar the argument after the toolchain's: the same program
-  await page.getByRole('button', { name: 'Build', exact: true }).click();
+  await fromAsmRunMenu(page, /^Build /);
   await expect(page.locator('.scr-run-stat')).toContainText('Built main.prg', { timeout: 60_000 });
   const prg = readFileSync(join(dir, 'out', 'main.prg'));
   // (BasicUpstart2 puts the code at $080e)
@@ -2490,7 +2505,7 @@ test('the 65816 in an Assembler project in 64tass: Mimir\'s check writes its ins
   await expect(debug).toHaveAttribute('title', /written for the 65816/);
   await shot(page, '32-asm-65816');
   // the real 64tass builds the same bytes
-  await page.getByRole('button', { name: 'Build', exact: true }).click();
+  await fromAsmRunMenu(page, /^Build /);
   await expect(page.locator('.scr-run-stat')).toContainText('Built main.prg', { timeout: 60_000 });
   const prg = readFileSync(join(dir, 'out', 'main.prg'));
   expect([...prg.subarray(2 + 12)]).toEqual([0x18, 0xfb, 0xc2, 0x30, 0xa9, 0x34, 0x12, 0x8d, 0x20, 0xd0, 0xbf, 0x56, 0x34, 0x12, 0xe2, 0x30, 0xa9, 0x2d, 0x38, 0xfb, 0x60]);
@@ -2525,7 +2540,7 @@ test('64tass\'s labels after white space in an Assembler project: the check take
   await stubDialogs(app, { open: [dir] });
   await page.getByRole('button', { name: 'Open folder…' }).click();
   await expect(page.locator('.scr-check')).toContainText('Ready');
-  await expect(page.getByRole('button', { name: 'Language' })).toHaveText('64tass');
+  await expect(statusBar(page)).toContainText('64tass 1.57');
   await page.locator('#asm-tab-problems').click();
   const problems = page.getByRole('tabpanel', { name: 'Problems' });
   // 12 bytes of BASIC line, then 2+3+2+3+1+2, the macro's 2+3, 1 and the text's 3
@@ -2554,7 +2569,7 @@ test('64tass\'s labels after white space in an Assembler project: the check take
   await expect(add).toHaveCount(0);
   await shot(page, '36-asm-64tass-indented-labels');
   // the real 64tass builds the same bytes
-  await page.getByRole('button', { name: 'Build', exact: true }).click();
+  await fromAsmRunMenu(page, /^Build /);
   await expect(page.locator('.scr-run-stat')).toContainText('Built main.prg', { timeout: 60_000 });
   expect([...readFileSync(join(dir, 'out', 'main.prg')).subarray(2 + 12)]).toEqual([0xa2, 0, 0xbd, 0x20, 0x08, 0xf0, 0x06, 0x9d, 0, 0x04, 0xe8, 0xd0, 0xf5, 0xa9, 2, 0x8d, 0x20, 0xd0, 0x60, 0x48, 0x49, 0]);
   await closeProject(page, 'indent');
@@ -2659,7 +2674,7 @@ test('macros imported from outside the project\'s folder: by a path of their own
   await settings.getByRole('button', { name: 'Save settings' }).click();
   await expect(problems).toContainText('The program assembles: 23 bytes');
   await shot(page, '34-asm-outside');
-  await page.getByRole('button', { name: 'Build', exact: true }).click();
+  await fromAsmRunMenu(page, /^Build /);
   await expect(page.locator('.scr-run-stat')).toContainText('Built main.prg', { timeout: 60_000 });
   expect([...readFileSync(join(dir, 'out', 'main.prg')).subarray(2 + 15)]).toEqual([0xa9, 2, 0x8d, 0x20, 0xd0, 0xa9, 0, 0x8d, 0x21, 0xd0, 0x60]);
   // the library changed in another editor: read again when the window comes back
@@ -4010,4 +4025,55 @@ test('what comes next is suggested in the Assembler\'s editor: a branch back to 
   await expect(ghost).toHaveCount(0);
   await page.keyboard.type('1');
   await expect.poll(disk).toContain('    bpl wait\n    lda #1');
+});
+
+test("the Assembler's toolbar is one row in the window as it opens: Split, Cycles, Block and C64 screen as icons, Build and Release… in Run's menu, what Debug runs in in Debug's, the language in the status bar", async ({ workDir: work, app, page }) => {
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await page.getByRole('button', { name: 'New…' }).click();
+  const form = page.getByRole('form', { name: 'New Assembler project' });
+  await form.getByRole('textbox').fill('bar');
+  await stubDialogs(app, { open: [work] });
+  await form.getByRole('button', { name: 'Change…' }).click();
+  await form.getByRole('button', { name: 'Create' }).click();
+  await page.locator('.scr-editor .view-lines').waitFor();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  const bar = page.locator('.asm-toolbar'), menu = page.getByRole('menu');
+
+  await test.step('one row that holds all of it, the check in words; no Language button, the status bar says it', async () => {
+    expect(await bar.evaluate(e => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
+    await expect(page.locator('.scr-check')).toHaveText(/Ready · \d+ bytes, starts at \$080e/);
+    expect(await page.locator('.scr-check').evaluate(e => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
+    await expect(page.getByRole('button', { name: 'Language' })).toHaveCount(0);
+    await expect(statusBar(page)).toContainText('Kick Assembler 5.x');
+    // the views' buttons are their icons, their names for screen readers and in their tooltips
+    for (const name of ['Split', 'Cycles', 'Insert block', 'C64 screen']) {
+      const b = bar.getByRole('button', { name, exact: true });
+      await expect(b).toBeVisible();
+      expect((await b.boundingBox())!.width).toBeLessThanOrEqual(32);
+    }
+    await expect(bar.getByRole('button', { name: 'Split', exact: true })).toHaveAttribute('title', /^Split the editor/);
+    await expect(bar.getByRole('button', { name: /^Build$|^Release/ })).toHaveCount(0);
+    await expect(bar.getByRole('combobox')).toHaveCount(0);
+  });
+
+  await test.step('Run\'s arrow: Run, Build, Release… and the external debugger, with their keys; a second click closes it', async () => {
+    const more = bar.getByRole('button', { name: 'Build and release' });
+    await more.click();
+    await expect(more).toHaveAttribute('aria-expanded', 'true');
+    await expect(menu.getByRole('menuitem')).toHaveText([/^Run: build main\.asm with KickAss\.jar and start it in VICE\s*Ctrl\+Enter$/, /^Build main\.asm with KickAss\.jar, without starting it\s*Ctrl\+Shift\+B$/, /^Release…/, /^Start it in Retro Debugger or C64 Debugger\s*Shift\+F5$/]);
+    // (beside Run, under it)
+    const run = (await bar.getByRole('button', { name: /^Run/ }).boundingBox())!, m = (await more.boundingBox())!;
+    expect(Math.abs(m.x - (run.x + run.width))).toBeLessThan(2);
+    await more.click();
+    await expect(menu).toBeHidden();
+    await expect(more).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  await test.step('Debug\'s arrow: what it runs in, picked there and kept', async () => {
+    await asmRunsIn(page, 'memory');
+    await expect(bar.getByRole('button', { name: /^Debug/ })).toHaveAttribute('title', /^Debug: start the program in Mimir's 6510/);
+    await expect(bar.getByRole('button', { name: 'What Debug runs in' })).toHaveAttribute('title', /memory only$/);
+    await asmRunsIn(page, 'c64');
+    await expect(bar.getByRole('button', { name: /^Debug/ })).toHaveAttribute('title', /^Debug in the whole C64/);
+  });
 });
