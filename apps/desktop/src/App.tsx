@@ -6241,6 +6241,38 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       { label: home ? 'Save project' : 'Save: create a project from this work…', key: 'Ctrl+S', run: () => void saveProject() },
     ] });
   };
+  /** what Debug runs in, how it stops, the window while debugging, the breakpoints, cheats and Debug from here: the menu
+   *  of the ▾ beside Debug in the listing's tab row, and while debugging beside Stop in the debugger's bar (spec 14.1,
+   *  Dubbletter i debuggern) */
+  const debugMenu = (e: ReactMouseEvent<HTMLElement>) => {
+    if (menu?.owner === 'debug') { setMenu(null); return; }
+    const r = e.currentTarget.getBoundingClientRect(), here = debugHere();
+    setMenu({ owner: 'debug', x: r.left - 60, y: r.bottom + 2, items: [
+      // (what the next Debug runs in: a run that is on keeps its machine)
+      // (a cartridge runs in the whole C64 only: it starts from the C64's reset, in its expansion port)
+      ...(project.cart ? [{ header: 'A cartridge runs in the whole C64, from its reset' }] : [
+        { header: reasmDbg.on ? 'The next Debug runs in' : 'Debug runs in' },
+        { label: 'The whole C64 (Sindri, VICE\'s ROMs)', checked: reasmDbg.kind === 'c64', run: () => reasmDbg.setKind('c64') },
+        { label: 'Mimir\'s 6510, memory only', checked: reasmDbg.kind === 'memory', run: () => reasmDbg.setKind('memory') },
+        { sep: true } as MenuItem,
+      ]),
+      { label: 'Stop when it jumps into code it wrote', checked: reasmDbg.stopWritten, run: () => reasmDbg.setStopWritten(!reasmDbg.stopWritten) },
+      { label: 'Tidy the window while debugging (the notes over the listing and the inspector fold away, and the side panel after Debug in the Analysis overview)', checked: dbgTidyOn, run: () => setDbgTidy(!dbgTidyOn) },
+      { label: 'Follow the C64\'s and the drive\'s code side by side', checked: reasmDbg.follow, run: switchFollow },
+      { sep: true },
+      { label: `Breakpoints: the list (${breakList.length})`, key: 'Ctrl+Alt+B', run: showBreakList },
+      { label: 'Find cheats in the game (the Cheats tab)', run: openCheats },
+      { sep: true },
+      // (while debugging the menu is beside Stop in the bar: no Stop debugging in it)
+      ...(reasmDbg.on ? [] : [
+        { label: project.cart ? 'Debug from the C64\'s reset' : 'Debug from the start', key: 'Ctrl+F5', run: () => startDebug() },
+        ...(project.cart ? [{ label: here != null ? `Debug and run to the cursor (${dbgAddr(here)})` : 'Debug and run to the cursor: put it on an instruction first', key: 'Ctrl+F10', run: debugToCursor }] : []),
+        ...(project.cart ? [] : [{ label: here != null ? `Debug from the cursor ($${h4(here)})` : 'Debug from the cursor: put it on an instruction first', run: () => { if (here != null) startDebug(here); else toast('Debug from the cursor starts at an instruction: put the cursor on a line of code', 'warn'); } }]),
+      ]),
+    ] });
+  };
+  /** the debugger's bar is over the view (the listing, the source, Memory, Graphics or Cheats) */
+  const dbgBar = reasmDbg.on && !!reasmDbg.d && (tab === 'listing' || tab === 'source' || tab === 'mem' || tab === 'gfx' || tab === 'cheats');
   /** the title bar's menu beside Build & Run (spec 14.1, Titelraden): Build & Run again, Verify and Export, which had
    *  buttons of their own, and the external editor and the terminal, which are icons beside it */
   const buildMenu = (e: ReactMouseEvent<HTMLElement>) => {
@@ -6340,7 +6372,9 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
           <span className="grow" />
           {tab === 'listing' && <>
             <div className="tab-tools">
-              {!asmMode && project.files.length > 0 && <div className="dbg-seg" role="group" aria-label="Debug in Mimir">
+              {/* (while debugging the bar under the row has Stop and this ▾, and the direction switch: Debug, Back and Forward
+                  give way, the keys and the ⋯ menu still go back and forward; spec 14.1, Dubbletter i debuggern) */}
+              {!asmMode && project.files.length > 0 && !dbgBar && <div className="dbg-seg" role="group" aria-label="Debug in Mimir">
                 <button className={cx('btn ghost small dbg-start', reasmDbg.on && 'on')} aria-pressed={reasmDbg.on} onClick={() => (reasmDbg.on ? reasmDbg.stop() : startDebug())}
                   title={reasmDbg.on ? 'Stop debugging (Ctrl+Shift+F5)' : project.cart
                     ? 'Debug the cartridge in Mimir, in the whole C64 (Sindri with VICE\'s ROMs, the VIC, the CIAs and their interrupts) with the cartridge in its expansion port: the C64 starts from its reset and is stopped before the first instruction of the cartridge\'s ROM; then an instruction at a time (F8), over a JSR (F6), a loop to its end (Ctrl+F6), or on in the C64\'s own time with its screen live (Ctrl+Enter) to a breakpoint (F8 on a line before debugging, Ctrl+F8 while) in any bank. Ctrl+F5'
@@ -6350,35 +6384,12 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
                   <Icon name={reasmDbg.on ? 'x' : 'play'} size={13} /><span className="tool-label">{reasmDbg.on ? 'Stop' : 'Debug'}</span>{!reasmDbg.on && <kbd>Ctrl+F5</kbd>}</button>
                 <button className="icon-btn dbg-more" aria-label="What Debug runs in" aria-haspopup="menu" aria-expanded={menu?.owner === 'debug'} title="What Debug runs the program in, and Debug from the cursor's instruction"
                   onMouseDown={e => e.stopPropagation()}
-                  onClick={e => {
-                    if (menu?.owner === 'debug') { setMenu(null); return; }
-                    const r = e.currentTarget.getBoundingClientRect(), here = debugHere();
-                    setMenu({ owner: 'debug', x: r.left - 60, y: r.bottom + 2, items: [
-                      // (what the next Debug runs in: a run that is on keeps its machine)
-                      // (a cartridge runs in the whole C64 only: it starts from the C64's reset, in its expansion port)
-                      ...(project.cart ? [{ header: 'A cartridge runs in the whole C64, from its reset' }] : [
-                        { header: reasmDbg.on ? 'The next Debug runs in' : 'Debug runs in' },
-                        { label: 'The whole C64 (Sindri, VICE\'s ROMs)', checked: reasmDbg.kind === 'c64', run: () => reasmDbg.setKind('c64') },
-                        { label: 'Mimir\'s 6510, memory only', checked: reasmDbg.kind === 'memory', run: () => reasmDbg.setKind('memory') },
-                        { sep: true } as MenuItem,
-                      ]),
-                      { label: 'Stop when it jumps into code it wrote', checked: reasmDbg.stopWritten, run: () => reasmDbg.setStopWritten(!reasmDbg.stopWritten) },
-                      { label: 'Tidy the window while debugging (the notes over the listing and the inspector fold away, and the side panel after Debug in the Analysis overview)', checked: dbgTidyOn, run: () => setDbgTidy(!dbgTidyOn) },
-                      { label: 'Follow the C64\'s and the drive\'s code side by side', checked: reasmDbg.follow, run: switchFollow },
-                      { sep: true },
-                      { label: `Breakpoints: the list (${breakList.length})`, key: 'Ctrl+Alt+B', run: showBreakList },
-                      { label: 'Find cheats in the game (the Cheats tab)', run: openCheats },
-                      { sep: true },
-                      ...(reasmDbg.on ? [{ label: 'Stop debugging', key: 'Ctrl+Shift+F5', run: () => reasmDbg.stop() }] : [
-                        { label: project.cart ? 'Debug from the C64\'s reset' : 'Debug from the start', key: 'Ctrl+F5', run: () => startDebug() },
-                        ...(project.cart ? [{ label: here != null ? `Debug and run to the cursor (${dbgAddr(here)})` : 'Debug and run to the cursor: put it on an instruction first', key: 'Ctrl+F10', run: debugToCursor }] : []),
-                        ...(project.cart ? [] : [{ label: here != null ? `Debug from the cursor ($${h4(here)})` : 'Debug from the cursor: put it on an instruction first', run: () => { if (here != null) startDebug(here); else toast('Debug from the cursor starts at an instruction: put the cursor on a line of code', 'warn'); } }]),
-                      ]),
-                    ] });
-                  }}><Icon name="down" size={12} /></button>
+                  onClick={debugMenu}><Icon name="down" size={12} /></button>
               </div>}
-              <button className="icon-btn" onClick={goBack} title="Back (Esc)" aria-label="Back"><Icon name="left" size={14} /></button>
-              <button className="icon-btn" onClick={goFwd} title="Forward (Alt+→)" aria-label="Forward"><Icon name="right" size={14} /></button>
+              {!dbgBar && <>
+                <button className="icon-btn" onClick={goBack} title="Back (Esc)" aria-label="Back"><Icon name="left" size={14} /></button>
+                <button className="icon-btn" onClick={goFwd} title="Forward (Alt+→)" aria-label="Forward"><Icon name="right" size={14} /></button>
+              </>}
               <button className="icon-btn tool-block" onClick={() => { jumpBlock(-1); listRef.current?.focus(); }} title="Previous block: the start of the cursor's block, then the one before (Ctrl+↑)" aria-label="Previous block"><Icon name="up" size={14} /></button>
               <button className="icon-btn tool-block" onClick={() => { jumpBlock(1); listRef.current?.focus(); }} title="Next block (Ctrl+↓)" aria-label="Next block"><Icon name="down" size={14} /></button>
               <button className="btn ghost small" onClick={() => setModal('goto')} title="Go to an address or label, or select a range (G)"><Icon name="target" size={14} /><span className="tool-label">Go to</span><kbd>G</kbd></button>
@@ -6404,7 +6415,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         </div>
         <div className="editor">
           <ErrorBoundary>
-            {reasmDbg.on && (tab === 'listing' || tab === 'source' || tab === 'mem' || tab === 'gfx' || tab === 'cheats') && <ReasmDebugBar g={reasmDbg} onFollow={switchFollow} onToCursor={debugToCursor} findings={runFindings.length} onFindings={() => { setDbgTab('run'); setUi({ bottom: 'debug', panelOpen: true }); }} />}
+            {dbgBar && <ReasmDebugBar g={reasmDbg} onMenu={debugMenu} menuOpen={menu?.owner === 'debug'} onFollow={switchFollow} onToCursor={debugToCursor} findings={runFindings.length} onFindings={() => { setDbgTab('run'); setUi({ bottom: 'debug', panelOpen: true }); }} />}
             {asmMode && home && stored.asm && <AssemblerTab key={home.dir} dir={home.dir} name={home.name} info={stored.asm} active={tab === 'asm'} toast={toast} onMenu={(x, y, items) => setMenu({ x, y, items })} onRelease={() => setAsmRelease(true)}
               toolArgs={{ kick: toolchain.kickArgs, tass: toolchain.tassArgs }} tools={toolchain} onSettings={asmSettings} hw={stored.settings.hwInclude}
               // (an item clicked before the analysis has the program the check drew it from: nothing to go to yet)

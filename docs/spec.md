@@ -10930,6 +10930,21 @@ syns som förut bara när de har något. Raden finns inte i ett Assembler-projek
 igen, efter en omstart), och testerna som räknar Explorerns kort med en disk eller en cartridge; `openSection` i
 `e2e/helpers.ts` öppnar en sektion från raden.
 
+**Dubbletter i debuggern** (2026-12-10, samma önskan, förslaget om det som fanns två gånger medan man debuggar). I
+re-assemblerns debugger blev listningens *Debug* i flikraden *Stop* med sin pil, medan debuggerns rad under flikraden
+också har *Stop*; och flikradens *Back* och *Forward* (←, →) liknade radens brytare för riktningen (→, ←) under dem. Nu
+ger flikradens *Debug* med pilen, *Back* och *Forward* plats medan debuggerns rad står över vyn (`dbgBar` i App:
+listningen, källan, Memory, Graphics eller Cheats): flikraden har då blockpilarna, *Go to* och *Find*. Pilen med
+menyn (*What Debug runs in*: vad nästa Debug körs i, var den stannar, att städa fönstret, C64:an och driven sida vid
+sida, brytpunkterna, fusk) står i stället bredvid radens *Stop*, som en knapp i två delar (`debugMenu` i App, den
+gemensamma menyn); *Stop debugging* är inte med i den medan körningen pågår, *Stop* står ju bredvid. `Esc`
+(`Backspace`) och `Alt+→` går fortfarande bakåt och framåt, och flikradens ⋯-meny i ett smalt fönster har dem. Efter
+*Stop* står *Debug*, pilen, *Back* och *Forward* i flikraden som förut. Radens andra grupp (*Loop*, *To cursor*, *Stop*)
+är med pilen 398 px bred med tangenterna (var 375); var körningen står tar 385 px (var 400, dess ord går efter dess
+egen bredd), så de står på samma rad i en rad 805 px bred som förut. Prövat: e2e *while debugging, the tab row's Debug and its menu,
+Back and Forward give way to the bar: …* (före, under och efter: en *Stop* och en meny, i raden, menyn bredvid *Stop*,
+dess innehåll utan *Stop debugging*).
+
 **Explorer efter en laddning:** när en fil har laddats, hur den än öppnades eller lades till (File-menyn, Ctrl+O, Smart
 attach, ett drag in i fönstret, Disk, Tape, ett laddskript, Pirate Slayer, en VICE-quicksave), fälls *Files* ihop direkt.
 När analysen av den har kommit öppnas *Loaders* om den har en loader och *Program start* om starten är känd: satt (av

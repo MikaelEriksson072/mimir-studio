@@ -65,6 +65,58 @@ const runsIn = async (page: Page, what: RegExp) => {
   await page.getByRole('menuitemcheckbox', { name: what }).click();
 };
 
+test("while debugging, the tab row's Debug and its menu, Back and Forward give way to the bar: Stop and the menu beside it, one of each", async ({ page }) => {
+  await waitForListing(page);
+  const tools = page.locator('.tab-tools'), bar = page.getByRole('group', { name: 'Debugging' });
+  const stop = page.getByRole('button', { name: 'Stop', exact: true }), more = page.getByRole('button', { name: 'What Debug runs in' });
+
+  await test.step('before: Debug with its menu, Back and Forward in the tab row', async () => {
+    await expect(tools.getByRole('group', { name: 'Debug in Mimir' }).getByRole('button', { name: /^Debug/ })).toBeVisible();
+    await expect(more).toHaveCount(1);
+    for (const name of ['Back', 'Forward']) await expect(tools.getByRole('button', { name, exact: true })).toBeVisible();
+    // the menu before a run: Debug from the start, and from the cursor's address with its $
+    await more.click();
+    await expect(page.getByRole('menuitem', { name: /^Debug from the start/ })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: /^Debug from the cursor/ })).toHaveText(/^Debug from the cursor( \(\$[0-9a-f]{4}\)|: )/);
+    await more.click();
+    await expect(page.getByRole('menu')).toBeHidden();
+  });
+
+  await test.step('debugging: the tab row has the block arrows, Go to and Find; one Stop and one menu, in the bar', async () => {
+    await page.keyboard.press('Control+F5');
+    await expect(bar).toBeVisible();
+    await expect(tools.getByRole('group', { name: 'Debug in Mimir' })).toHaveCount(0);
+    for (const name of ['Back', 'Forward']) await expect(tools.getByRole('button', { name, exact: true })).toHaveCount(0);
+    await expect(tools.getByRole('button', { name: 'Next block' })).toBeVisible();
+    await expect(stop).toHaveCount(1);
+    await expect(bar.getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
+    await expect(more).toHaveCount(1);
+    // beside Stop
+    const s = (await bar.getByRole('button', { name: 'Stop', exact: true }).boundingBox())!, m = (await bar.getByRole('button', { name: 'What Debug runs in' }).boundingBox())!;
+    expect(Math.abs(m.x - (s.x + s.width))).toBeLessThan(2);
+    expect(Math.abs(m.y - s.y)).toBeLessThan(2);
+  });
+
+  await test.step('the menu from the bar: what the next Debug runs in, how it stops, the breakpoints; no Stop debugging beside Stop', async () => {
+    await more.click();
+    await expect(more).toHaveAttribute('aria-expanded', 'true');
+    const menu = page.getByRole('menu');
+    await expect(menu).toContainText('The next Debug runs in');
+    await expect(menu.getByRole('menuitemcheckbox', { name: /memory only/ })).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: /^Breakpoints: the list/ })).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: /^Stop debugging/ })).toHaveCount(0);
+    await more.click();
+    await expect(menu).toBeHidden();
+  });
+
+  await test.step('Stop: Debug, its menu, Back and Forward in the tab row again', async () => {
+    await stop.click();
+    await expect(bar).toBeHidden();
+    await expect(tools.getByRole('group', { name: 'Debug in Mimir' }).getByRole('button', { name: /^Debug/ })).toBeVisible();
+    for (const name of ['Back', 'Forward']) await expect(tools.getByRole('button', { name, exact: true })).toBeVisible();
+  });
+});
+
 test('the re-assembler\'s debugger: the program stepped in Mimir\'s 6510 beside the listing, its line marked, a breakpoint, a watch, Memory live, Debug from here; and in the whole C64 with its screen', async ({ app, page, workDir }) => {
   const file = join(workDir, 'count.prg');
   writeFileSync(file, Uint8Array.from(PRG));
@@ -290,7 +342,8 @@ test('the re-assembler\'s debugger: the program stepped in Mimir\'s 6510 beside 
     const below = async () => ((await where.boundingBox())?.y ?? 0) - ((await step.boundingBox())?.y ?? 0);
     const size = (w: number) => app.evaluate(({ BrowserWindow }, w) => BrowserWindow.getAllWindows()[0].setSize(w, 920), w);
     await expect(bar.getByRole('group', { name: 'On and step' }).getByRole('button')).toHaveText([/^Continue/, /^Step/, /^Over/, /^Out/]);
-    await expect(bar.getByRole('group', { name: 'Run to and stop' }).getByRole('button')).toHaveText([/^Loop/, /^To cursor/, /^Stop/]);
+    await expect(bar.getByRole('group', { name: 'Run to and stop' }).getByRole('button')).toHaveText([/^Loop/, /^To cursor/, /^Stop/, '']);
+    await expect(bar.getByRole('group', { name: 'Run to and stop' }).getByRole('button').last()).toHaveAccessibleName('What Debug runs in');
     await expect(bar.getByRole('group', { name: 'Step back' })).toHaveCount(0);
     await expect(bar.getByRole('radiogroup', { name: 'Direction' })).toHaveCount(0);
     await expect(step.locator('kbd')).toBeVisible();

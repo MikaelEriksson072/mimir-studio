@@ -9,7 +9,7 @@
  *
  * useReasmDebug holds the run and what moves it (Step, Over, Out, Loop, Continue, Pause, Stop); ReasmDebugBar is its
  * row of buttons, ReasmDebugSide the panel beside the listing. */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { create } from 'zustand';
 import { cheatRevert, cheatsApply, type Cheat } from '@mimir/core';
 import { cheatWrites } from '../lib/cheatrun';
@@ -1154,7 +1154,10 @@ let litFor: object | null = null;
  * a bar too narrow for all of it in one row has the parts that do not fit on a second row, the buttons' keys kept
  * while two rows hold them (spec 13.2c). Continue and Pause share one place as wide as the wider of them, so that
  * the rows do not change as the run starts and stops. */
-export function ReasmDebugBar({ g, onToCursor, findings, onFindings, onFollow }: { g: ReasmDebugger; onToCursor: () => void; findings: number; onFindings: () => void; onFollow: () => void }) {
+export function ReasmDebugBar({ g, onToCursor, findings, onFindings, onFollow, onMenu, menuOpen }: { g: ReasmDebugger; onToCursor: () => void; findings: number; onFindings: () => void; onFollow: () => void;
+  /** the menu of what Debug runs in, how it stops, the breakpoints and cheats (the listing tab row's ▾, which gives way
+   *  to the bar while debugging: spec 14.1, Dubbletter i debuggern) */
+  onMenu: (e: ReactMouseEvent<HTMLElement>) => void; menuOpen: boolean }) {
   const { c64, setC64 } = useScripts();
   const d = g.d;
   const machine = d?.m ?? null;
@@ -1204,7 +1207,12 @@ export function ReasmDebugBar({ g, onToCursor, findings, onFindings, onFollow }:
           <button className="btn small" disabled={g.busy} onClick={g.loop} title="Run the loop it is in to its end: on until it leaves the loop (from the branch or JMP after it that goes back to it or before it, the innermost); the routines the loop calls and interrupts run as they are, a breakpoint stops it, Pause too (Ctrl+F6)"><Icon name="loop" size={13} /><span className="lbl">Loop</span><kbd>Ctrl+F6</kbd></button>
           <button className="btn small" disabled={g.busy} onClick={onToCursor} title="Run on to the instruction the listing's cursor is on, without a breakpoint; a breakpoint or a stop on access before it stops the run there (Ctrl+F10)"><Icon name="tocursor" size={13} /><span className="lbl">To cursor</span><kbd>Ctrl+F10</kbd></button>
           {g.canFreeze && <button className="btn small" onClick={g.freeze} title="Press the cartridge's freeze button: the CPU takes its NMI after the instruction it is in, and the cartridge has the machine from there (its freezer's menu, with Continue). Stopped, the next Step goes into the cartridge's NMI routine"><Icon name="freeze" size={13} /><span className="lbl">Freeze</span></button>}
-          <button className="btn small" onClick={() => g.stop()} title="Stop debugging where it is (Ctrl+Shift+F5)"><Icon name="x" size={13} /><span className="lbl">Stop</span></button>
+          {/* (Stop with the ▾ of the tab row's Debug, which gives way while the bar is shown) */}
+          <span className="dbg-stop-split">
+            <button className="btn small" onClick={() => g.stop()} title="Stop debugging where it is (Ctrl+Shift+F5)"><Icon name="x" size={13} /><span className="lbl">Stop</span></button>
+            <button className="btn small dbg-stop-more" aria-label="What Debug runs in" aria-haspopup="menu" aria-expanded={menuOpen} onMouseDown={e => e.stopPropagation()} onClick={onMenu}
+              title="What the next Debug runs in, where it stops, the window while debugging, the breakpoints and cheats"><Icon name="down" size={12} /></button>
+          </span>
         </div>
         <div className="reasm-dbg-state">
           <WhereChip g={g} d={d} />
