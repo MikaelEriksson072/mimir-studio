@@ -15,9 +15,10 @@ import type { LibraryRef } from './library';
  *  `insert` an item put in the source, `template` a template added to the project (its file, its init called at the
  *  caret); `script`: what a JavaScript script asked of the Assembler (files written and
  *  removed, the main file, a build or a run: `text` is the script's name) and of its debugger (`debug`: its breakpoints
- *  set, its Debug started) */
+ *  set, its Debug started); `format`: the lines selected in the editor, or the whole file, laid out by the rules of
+ *  format assist */
 export interface AsmAsk {
-  what: 'run' | 'build' | 'debug' | 'debugger' | 'block' | 'log' | 'write' | 'drop' | 'bmAdd' | 'bmGo' | 'bmJump' | 'line' | 'codeLib' | 'insert' | 'template' | 'dropImport' | 'script' | 'disk' | 'blockType' | 'blockMc'; n: number;
+  what: 'run' | 'build' | 'debug' | 'debugger' | 'block' | 'log' | 'write' | 'drop' | 'bmAdd' | 'bmGo' | 'bmJump' | 'line' | 'codeLib' | 'insert' | 'template' | 'dropImport' | 'script' | 'disk' | 'blockType' | 'blockMc' | 'format'; n: number;
   /** (blockMc) the blocks at the addresses drawn multicolour, hires, or as the VIC registers say (null): their marks say so */
   mcs?: { at: Addr; mc: boolean | null }[];
   /** (blockType) the type the lines of the block at the caret are given: a mark's kind, or code (no mark) */

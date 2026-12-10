@@ -3,6 +3,8 @@ export const ICONS = {
   files: 'M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2h8.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z',
   blocks: 'M12 3 3 7.5l9 4.5 9-4.5L12 3zM3 12l9 4.5 9-4.5M3 16.5 12 21l9-4.5',
   tag: 'M3.5 12.5V4.5a1 1 0 0 1 1-1h8l8 8-9 9-8-8zM8 8h.01',
+  // a label and its code a column in: format assist, an Assembler source's lines laid out by the rules
+  format: 'M3 6h6M9 11h12M9 16h8M3 21h4',
   sliders: 'M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M15 4v4M9 10v4M17 16v4',
   play: 'M7 4.5v15l12-7.5z', playback: 'M17 4.5v15L5 12z', check: 'M5 12.5l4.5 4.5L19 7', more: 'M5.5 12a.5.5 0 1 0 0 .01M12 12a.5.5 0 1 0 0 .01M18.5 12a.5.5 0 1 0 0 .01M5 12h1M11.5 12h1M18 12h1',
   download: 'M12 4v11M7 10.5l5 5 5-5M5 20h14', import: 'M10 17l5-5-5-5M15 12H3M15 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4', upload: 'M12 20V9M7 13.5l5-5 5 5M5 4h14',

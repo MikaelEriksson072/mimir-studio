@@ -6,7 +6,7 @@
  * assembler output being a re-assembled program's. Each setting has a line saying what
  * it does and the rest of its explanation behind More; the search box looks through every page. */
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { DEFAULT_SETTINGS, PICTURE_FORMATS_HIRES, PICTURE_FORMATS_MC, pictureFormatName, type ScriptLang, type Settings } from '@mimir/core';
+import { asmFormatText, DEFAULT_ASM_FORMAT, type AsmFormatRules, DEFAULT_SETTINGS, PICTURE_FORMATS_HIRES, PICTURE_FORMATS_MC, pictureFormatName, type ScriptLang, type Settings } from '@mimir/core';
 import { cx } from '../lib/util';
 import type { DiskLook, InspectorMode, Theme } from '../store/ui';
 import type { AsmMachineKind } from '../store/assembler';
@@ -39,8 +39,55 @@ export interface AppPrefs {
   learnRoutines: boolean;
   /** the Assembler's editor suggests what most likely comes next at the caret (Tab takes it) */
   asmSuggest: boolean;
+  /** format assist: a line of an Assembler source is laid out by the rules as it is left with Return */
+  formatAssist: boolean;
+  /** the rules format assist lays a source out by */
+  asmFormat: AsmFormatRules;
 }
-const DEFAULT_PREFS: AppPrefs = { theme: 'dark', startScreen: true, inspector: 'open', gfxPictures: true, autoUnpack: false, overview: true, diskLook: 'mimir', autoMerge: true, learnRoutines: true, asmSuggest: true };
+/** a source typed with everything at the left edge, which Settings → Format assist shows laid out by the rules */
+const FORMAT_SAMPLE: Record<ScriptLang, string> = {
+  kickass: `.const BORDER=$D020 // the border
+*=$0810
+start: LDA #$0E // light blue
+sta BORDER
+ldx #0
+!: lda text,x // each letter
+beq done
+jsr $FFD2
+inx
+bne !-
+done: rts
+text: .byte $48,$49,0
+.macro Wait(n) {
+ldy #n
+!: dey
+bne !-
+.if (n>9) {
+nop
+}
+}`,
+  '64tass': `border = $D020 ; the border
+* = $0810
+start LDA #$0E ; light blue
+sta border
+ldx #0
+- lda text,x ; each letter
+beq done
+jsr $FFD2
+inx
+bne -
+done rts
+text .byte $48,$49,0
+wait .macro
+ldy #\\1
+- dey
+bne -
+.if \\1>9
+nop
+.fi
+.endm`,
+};
+const DEFAULT_PREFS: AppPrefs = { theme: 'dark', startScreen: true, inspector: 'open', gfxPictures: true, autoUnpack: false, overview: true, diskLook: 'mimir', autoMerge: true, learnRoutines: true, asmSuggest: true, formatAssist: false, asmFormat: DEFAULT_ASM_FORMAT };
 type PrefBool = { [K in keyof AppPrefs]: AppPrefs[K] extends boolean ? K : never }[keyof AppPrefs];
 
 /** an Assembler project's own settings (Settings → Assembler project): the language, the main file and the arguments
@@ -56,7 +103,7 @@ export interface AsmSettings {
 /** what the page shows besides: the sources in the folder, the main file Mimir finds */
 export interface AsmSettingsInfo { sources: string[]; found: string | null }
 
-type PageId = 'general' | 'analysis' | 'output' | 'asmproject' | 'assemblers' | 'vice' | 'debuggers' | 'tools';
+type PageId = 'general' | 'format' | 'analysis' | 'output' | 'asmproject' | 'assemblers' | 'vice' | 'debuggers' | 'tools';
 export type SettingsPage = PageId;
 type Group = 'App' | 'Project' | 'Toolchain';
 const GROUPS: readonly Group[] = ['App', 'Project', 'Toolchain'];
@@ -80,7 +127,8 @@ interface Item {
   /** under the control (what Choose folder… did not find) */
   after?: ReactNode;
 }
-interface Section { title?: string; items: Item[]; grid?: boolean; note?: string }
+/** `extra`: under the section's settings (the sample of Format assist) */
+interface Section { title?: string; items: Item[]; grid?: boolean; note?: string; extra?: ReactNode }
 interface Page { id: PageId; label: string; group: Group; where: string; sections: Section[]; foot?: string }
 
 const escapeRe = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -132,6 +180,14 @@ export function SettingsModal({ settings, prefs: prefs0, desktop, editors, asm: 
     control: <select id={`set-${k}`} value={String(s[k])} aria-describedby={described(k, help, more)} onChange={e => set(k, (isNaN(+e.target.value) ? e.target.value : +e.target.value) as never)}>{opts.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select> });
   const psel = <K extends 'theme' | 'inspector' | 'diskLook'>(k: K, label: string, opts: [AppPrefs[K], string][], help?: string, more?: string): Item => ({ id: k, label, help, more, words: opts.map(o => o[1]).join(' '),
     control: <select id={`set-${k}`} value={prefs[k]} aria-describedby={described(k, help, more)} onChange={e => setPrefs(p => ({ ...p, [k]: e.target.value as AppPrefs[K] }))}>{opts.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select> });
+  /** a rule of format assist (prefs.asmFormat): one of a few values */
+  const fsel = <K extends Exclude<keyof AsmFormatRules, 'tabs' | 'tabSize'>>(k: K, label: string, opts0: [AsmFormatRules[K], string][], help?: string, more?: string): Item => {
+    // (a value set by hand that is none of the choices is one of them here)
+    const cur = prefs.asmFormat[k], opts = opts0.some(o => o[0] === cur) ? opts0 : [...opts0, [cur, String(cur)] as [AsmFormatRules[K], string]];
+    return { id: `fmt-${k}`, label, help, more, words: opts.map(o => o[1]).join(' '),
+      control: <select id={`set-fmt-${k}`} value={String(cur)} aria-describedby={described(`fmt-${k}`, help, more)} onChange={e => { const v = opts.find(o => String(o[0]) === e.target.value)![0]; setPrefs(p => ({ ...p, asmFormat: { ...p.asmFormat, [k]: v } })); }}>
+        {opts.map(([v, l]) => <option key={String(v)} value={String(v)}>{l}</option>)}</select> };
+  };
   const txt = (k: Key, label: string, help?: string, more?: string): Item => ({ id: k, label, help, more,
     control: <input id={`set-${k}`} className="mono" value={String(s[k])} aria-describedby={described(k, help, more)} onChange={e => set(k, e.target.value as never)} spellCheck={false} /> });
   /** a path to a program or file, with Choose folder… in the desktop app (labelled by id: a label around the row would
@@ -246,6 +302,41 @@ export function SettingsModal({ settings, prefs: prefs0, desktop, editors, asm: 
           + 'A tape has no directory: its files are listed as they would be on a disk, as VICE lists a tape, the tape\'s name and length on the top line, each file with the blocks it would take on a 1541, every format\'s files, those of a turbo loader with a T before the type (TPRG): the KERNAL cannot load them. FOUND beside Aa shows instead what LOAD prints as it searches the tape to its end, PRESS PLAY ON TAPE, OK, SEARCHING and a FOUND line for each header the KERNAL reads (a data block that starts as a header does gets one too), the turbo loader\'s files listed under it.\n'
           + 'The letters come from VICE\'s character ROM (Toolchain → VICE & music); without it, from Mimir\'s own C64 letters, with no graphics. A click on a file opens it as in Mimir\'s list; Aa beside the eject button switches the character set, as Commodore+Shift does. The screen is as wide as the side panel: drag its edge to see it larger.'),
       ] },
+    ] },
+    { id: 'format', label: 'Format assist', group: 'App', where: desktop ? 'Kept by the app, for every Assembler project.' : 'Running outside the desktop app.', sections: [
+      { items: [
+        pchk('formatAssist', 'Lay out each line as I press Return', 'In the Assembler\'s editor: type the code straight on, and the line you leave falls into place by the rules below.',
+          'With format assist on, Return lays out the line the caret leaves: its label goes to the label column, its code to the code column, the operand and the comment to theirs. The new line starts where code goes; a label typed there moves out to the left by itself when you press Return again. Only the line you leave changes, as a step of its own: Ctrl+Z takes the layout back and leaves the new line.\n'
+          + 'Strings and comments are never changed, nor the lines of a block comment or a line Mimir does not know how to read (a statement that goes on from the line above).\n'
+          + 'The Format button in the Assembler\'s toolbar turns it on and off too. Its arrow, Shift+Alt+F and the editor\'s right-click menu lay out the lines selected, or the whole file, by the same rules, whether format assist is on or not.'),
+      ] },
+      { title: 'Columns', grid: true, items: [
+        fsel('code', 'Code column', [2, 3, 4, 6, 8, 10, 12, 16].map(n => [n, String(n)]), 'Where instructions start, counted from the label column.'),
+        fsel('operand', 'Operand', [[0, 'One space after'], [5, 'Column 5'], [6, 'Column 6'], [8, 'Column 8']], 'Where it starts, counted from the instruction\'s start.'),
+        fsel('comment', 'Comment column', [[0, 'As typed'], ...[16, 20, 24, 28, 32, 36, 40, 44, 48, 56, 64].map(n => [n, String(n)] as [number, string])], 'A comment after code; one space after code that reaches it.'),
+        fsel('nest', 'Inside a block', [[0, 'Not indented'], [2, '2 more'], [4, '4 more'], [8, '8 more']], 'Inside `{ }` (64tass: `.proc`, `.if`, `.macro` …).',
+          'What is inside a block is moved in by this, its labels too. In Kick Assembler a block opened by a line at the label column (`.macro Name() {`, `irq: {`) has its code at the code column as it is, and only a block opened in the code (`.if`, `.for`, a block in a block) is moved in more.'),
+        { id: 'fmt-tabs', label: 'Reached with', help: 'Tabs: tab characters up to the column, as wide as the editor shows them.', words: 'spaces tabs',
+          control: <select id="set-fmt-tabs" value={prefs.asmFormat.tabs ? 'tabs' : 'spaces'} aria-describedby="set-fmt-tabs-help" onChange={e => setPrefs(p => ({ ...p, asmFormat: { ...p.asmFormat, tabs: e.target.value === 'tabs' } }))}>
+            <option value="spaces">Spaces</option><option value="tabs">Tabs</option></select> },
+      ] },
+      { title: 'Labels, directives and comments', items: [
+        fsel('label', 'A label with code after it', [['keep', 'Stays on the code\'s line'], ['fit', 'On the code\'s line when it ends before the code column'], ['own', 'Always a line of its own']],
+          'What `loop: lda #0`, typed on one line, becomes.', 'A label that names what follows it keeps its line whatever this says: a scope\'s `irq: {`, and in 64tass `wait .macro`, `irq .proc` and a name given a value.'),
+        fsel('directives', 'Directives', [['split', 'Definitions at the label column, the rest with the code'], ['code', 'All with the code'], ['keep', 'As typed']],
+          'Where `.const`, `.byte` and the others go.',
+          'Definitions: Kick Assembler\'s `.const`, `.var`, `.label`, `.macro`, `.function`, `.namespace`, `.segment`, `.print`, `* =`, `BasicUpstart2` and the `#import` lines, outside every block; inside one they are with the code. Data (`.byte`, `.word`, `.text`, `.fill`) and `.if`, `.for` are with the code. In 64tass every directive is with the code, and a name given a value (`border = $d020`) is at the label column.\n'
+          + 'As typed: a directive stays where you put it, and only the values of its row follow the rules.'),
+        fsel('commentLine', 'A comment alone on its line', [['keep', 'As typed'], ['code', 'At the code column'], ['label', 'At the label column']], 'A comment with no code before it.'),
+      ] },
+      { title: 'Writing', grid: true, items: [
+        fsel('mnemonics', 'Instructions', [['lower', 'Lower case'], ['keep', 'As typed']], '`LDA` becomes `lda`: both assemblers refuse it in capitals.'),
+        fsel('hex', 'Hex digits', [['keep', 'As typed'], ['lower', '$d020'], ['upper', '$D020']]),
+        fsel('lists', 'Values of a row', [['keep', 'As typed'], ['tight', '$01,$02'], ['space', '$01, $02']], 'The commas of `.byte`, `.word` and `.fill`.'),
+      ] },
+      { title: 'A sample by these rules', items: [], extra: <>
+        <p className="set-note">{asm?.lang === '64tass' ? '64tass' : 'Kick Assembler'} code typed with everything at the left edge, as the rules lay it out:</p>
+        <pre className="set-sample" aria-label="A sample laid out by the rules">{asmFormatText(FORMAT_SAMPLE[asm?.lang === '64tass' ? '64tass' : 'kickass'], prefs.asmFormat, asm?.lang === '64tass' ? '64tass' : 'kickass')}</pre></> },
     ] },
     { id: 'analysis', label: 'Analysis', group: 'Project', where: inProject, sections: [
       { title: 'What to look for', items: [
@@ -407,6 +498,7 @@ export function SettingsModal({ settings, prefs: prefs0, desktop, editors, asm: 
       {sec.title && <h3>{rich(sec.title)}</h3>}
       <div className={cx(sec.grid && 'set-grid')}>{items.map(row)}</div>
       {sec.note && !searching && <p className="set-note">{sec.note}</p>}
+      {!searching && sec.extra}
     </section>));
 
   const go = (id: PageId) => { setQuery(''); setPage(id); };

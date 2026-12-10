@@ -1,6 +1,6 @@
 /* Per-user UI preferences, persisted in localStorage. */
 import { create } from 'zustand';
-import { DEFAULT_PACK, MONITOR_PER_ROW, type BlockKind, type MonitorMode, type MonitorPerRow, type PackPrefs } from '@mimir/core';
+import { asmFormatRules, DEFAULT_PACK, MONITOR_PER_ROW, type AsmFormatRules, type BlockKind, type MonitorMode, type MonitorPerRow, type PackPrefs } from '@mimir/core';
 import { store } from '../lib/util';
 import { bitmapWindowOf, spriteColsOf } from '../lib/gfxview';
 
@@ -109,6 +109,11 @@ interface UiState {
   /** the Assembler's editor suggests what most likely comes next at the caret, taken with Tab (Settings → General, spec
    *  10.7) */
   asmSuggest: boolean;
+  /** format assist: a line of an Assembler source is laid out by the rules as it is left with Return (Settings →
+   *  Format assist, the Assembler's Format button; spec 10.7) */
+  formatAssist: boolean;
+  /** the rules a source is laid out by (Settings → Format assist) */
+  asmFormat: AsmFormatRules;
   /** how Pack on the start screen packs a file without a project (the packer, format, kind of file …), for the next time */
   quickPack: PackPrefs;
   /** New project makes a git repository in the project's folder too (the box as it was ticked last) */
@@ -131,7 +136,7 @@ export const OWN_BM_COLORS = 8;
 export const bmColorsOf = (saved: unknown): string[] =>
   Array.from({ length: OWN_BM_COLORS }, (_, i) => { const c = Array.isArray(saved) ? saved[i] : null; return typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c) ? c.toLowerCase() : ''; });
 
-const PERSIST = ['theme', 'tab', 'sidePanel', 'panelOpen', 'inspector', 'welcome', 'heatFit', 'gutter', 'cycles', 'offsets', 'textCols', 'gfxPictures', 'autoUnpack', 'followQuicksave', 'startScreen', 'overview', 'diskLook', 'autoMerge', 'learnRoutines', 'asmSuggest', 'quickPack', 'newProjectGit', 'bmColors', 'gfx', 'mon', 'sizes'] as const;
+const PERSIST = ['theme', 'tab', 'sidePanel', 'panelOpen', 'inspector', 'welcome', 'heatFit', 'gutter', 'cycles', 'offsets', 'textCols', 'gfxPictures', 'autoUnpack', 'followQuicksave', 'startScreen', 'overview', 'diskLook', 'autoMerge', 'learnRoutines', 'asmSuggest', 'formatAssist', 'asmFormat', 'quickPack', 'newProjectGit', 'bmColors', 'gfx', 'mon', 'sizes'] as const;
 
 export const useUi = create<UiState>((set) => ({
   theme: store.get<Theme>('kr.theme', 'dark'),
@@ -157,6 +162,8 @@ export const useUi = create<UiState>((set) => ({
   autoMerge: store.get('kr.autoMerge', true),
   learnRoutines: store.get<unknown>('kr.learnRoutines', true) !== false,
   asmSuggest: store.get<unknown>('kr.asmSuggest', true) !== false,
+  formatAssist: store.get<unknown>('kr.formatAssist', false) === true,
+  asmFormat: asmFormatRules(store.get<unknown>('kr.asmFormat', null)),
   quickPack: { ...DEFAULT_PACK, ...store.get<Partial<PackPrefs>>('kr.quickPack', {}) },
   newProjectGit: store.get<unknown>('kr.newProjectGit', false) === true,
   sideOpen: [],

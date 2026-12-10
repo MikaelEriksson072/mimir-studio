@@ -154,6 +154,7 @@ export { ASM_TEST_LIMIT, asmRoutineAt, asmTestLines, asmTests, runAsmTest, runAs
 export { asmZeroPage, ZERO_PAGE, ZP_OWNER_TEXT, type ZpByte, type ZpMap, type ZpOwner, type ZpUse, type ZpUseLine } from './asm-zp';
 export { asmLint, type AsmLint, type AsmLintKind } from './asm-lint';
 export { asmSuggest, type AsmSuggestion } from './asm-suggest';
+export { asmFormat, asmFormatRules, asmFormatText, DEFAULT_ASM_FORMAT, type AsmFormatChange, type AsmFormatRules, type AsmFormatted } from './asm-format';
 export { asmLoopAt, asmLoopLeft, type AsmLoop } from './asm-loop';
 export { ASM_TEMPLATES, asmTemplateFile, asmTemplateSid, asmTemplateText, type AsmTemplate, type AsmTemplateFile, type AsmTemplateId, type AsmTemplateNaming, type AsmTemplateSetting, type AsmTemplateSid } from './asm-templates';
 export { kickToTass, type Converted } from './code-convert';

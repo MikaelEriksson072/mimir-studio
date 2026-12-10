@@ -10,7 +10,7 @@
  * (AssemblerHome) makes a new Assembler project, or makes one of a folder of sources. */
 import { useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
-import { AsmC64, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, asmRoutineAt, asmTestLines, asmLoopAt, asmLoopLeft, debugLiveData, profileRows, RunTrace, type ScriptDebugLive, runAsmTests, asmZeroPage, type ZpMap, asmLint, type AsmLint, ASM_TEMPLATES, asmTemplateFile, type AsmTemplateFile, hardwareInclude, type AsmTemplateId, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, C64Pace, C64_TURBO, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type RasterBeam, type VicLineUse, type VicWriteMark, type VicSpriteShow, type Roms, type VicScreen } from '@mimir/core';
+import { AsmC64, asmFormat, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, asmRoutineAt, asmTestLines, asmLoopAt, asmLoopLeft, debugLiveData, profileRows, RunTrace, type ScriptDebugLive, runAsmTests, asmZeroPage, type ZpMap, asmLint, type AsmLint, ASM_TEMPLATES, asmTemplateFile, type AsmTemplateFile, hardwareInclude, type AsmTemplateId, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, C64Pace, C64_TURBO, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type RasterBeam, type VicLineUse, type VicWriteMark, type VicSpriteShow, type Roms, type VicScreen } from '@mimir/core';
 import { asmEncodingAt, debugCommandText } from '@mimir/core';
 import { newWatchState, RunBack, VIC_SCREEN, type BackEnd, type BackFrame, type BackStops } from '@mimir/core';
 import type { MediaTimeline, ScriptAssemblerData, ScriptAssemblerRequest, ScriptDebugRequest, Settings } from '@mimir/core';
@@ -302,6 +302,8 @@ export interface AssemblerTabProps {
   tools: AsmTools;
   /** Settings at the Assembler project page (the project's language, main file, arguments, where Debug runs) */
   onSettings: () => void;
+  /** Settings at the rules of format assist (Settings → Format assist) */
+  onFormatRules: () => void;
   /** the button whose menu is open (ContextMenuState.owner): the toolbar's arrows say so and close it again */
   menuOwner?: string | null;
   /** the window's Messages, a tab of the output panel (spec 10.7, En panel under) */
@@ -341,7 +343,7 @@ interface WorkspaceProps extends AssemblerTabProps {
   onFolder: (f: AsmFolder) => void;
 }
 
-function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onMenu, menuOwner, messages, onClearMessages, onRelease, toolArgs, tools, onSettings, hw, onBookmark, onBookmarkSelect, onBookmarkLines, onBookmarksRenamed, onPick }: WorkspaceProps) {
+function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onMenu, menuOwner, messages, onClearMessages, onRelease, toolArgs, tools, onSettings, onFormatRules, hw, onBookmark, onBookmarkSelect, onBookmarkLines, onBookmarksRenamed, onPick }: WorkspaceProps) {
   const dir = folder.dir;
   const ui = useAssembler();
   const activeRef = useRef(active); activeRef.current = active;
@@ -525,6 +527,11 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   // what comes next at the caret is suggested or not (Settings → General)
   const suggestNext = useUi(s => s.asmSuggest);
   useEffect(() => { void import('../monaco/providers').then(({ asmContext }) => { asmContext.suggestNext = suggestNext; }); }, [suggestNext]);
+  // format assist (spec 10.7, asm-format.ts): on or off (the toolbar's Format button, Settings → Format assist), and
+  // the rules a source's lines are laid out by
+  const formatAssist = useUi(s => s.formatAssist), formatRules = useUi(s => s.asmFormat);
+  const fmt = useRef({ on: formatAssist, rules: formatRules, lang });
+  fmt.current = { on: formatAssist, rules: formatRules, lang };
   // the tests of routines in the sources' comments (spec 10.7, asm-tests.ts): run in Mimir's 6510 a moment after each
   // check that assembles; while it does not, the last ones stand (stale)
   const [tests, setTests] = useState<AsmTestsView | null>(null);
@@ -657,6 +664,57 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   /** the file the split shows, when it is one the editor opens (a text of the folder, a source read from outside it) */
   const side = split && state !== 'fallback' && (split.path in texts || typeof outside[split.path] === 'string') ? split.path : null;
 
+  /** a source's model in `editor` that format assist lays out (a file of the folder, not one read from outside it) */
+  const formatTarget = (editor: Monaco.editor.IStandaloneCodeEditor | null) => {
+    const model = editor?.getModel(), p = model ? pathOfUri(model.uri) : null;
+    return editor && model && p && model.uri.scheme === 'asm' && ASM_SOURCE.test(p) ? { editor, model, path: p, rules: { ...fmt.current.rules, tabSize: model.getOptions().tabSize } } : null;
+  };
+  /** Format assist (spec 10.7): Return was typed. The line left is laid out by the rules, and the new line starts at
+   *  the column its code goes in (a `}` the editor put under it at its own). An undo step of its own: Ctrl+Z takes the
+   *  layout back and leaves the new line. */
+  const formatOnReturn = (ed0: Monaco.editor.IStandaloneCodeEditor) => {
+    const t = fmt.current.on ? formatTarget(ed0) : null, monaco = monacoRef.current, sels = ed0.getSelections();
+    if (!t || !monaco || !sels?.length || sels.some(s => !s.isEmpty())) return;
+    const lines = t.model.getLinesContent();
+    const edits: Monaco.editor.IIdentifiedSingleEditOperation[] = [], after: Monaco.Selection[] = [];
+    let grown = 0;
+    for (const n of [...new Set(sels.map(s => s.positionLineNumber))].sort((a, b) => a - b)) {
+      if (n < 2) { after.push(new monaco.Selection(n, 1, n, 1)); continue; }
+      const blank = !lines[n - 1].trim(), closer = blank && /^\s*\}/.test(lines[n] ?? '');
+      const r = asmFormat(lines, t.rules, fmt.current.lang, { from: n - 1, to: closer ? n + 1 : n - 1, indentAt: n });
+      const left = r.changes.find(c => c.line === n - 1), under = r.changes.find(c => c.line === n + 1);
+      if (left) edits.push({ range: new monaco.Range(n - 1, 1, n - 1, lines[n - 2].length + 1), text: left.text.join('\n') });
+      grown += left ? left.text.length - 1 : 0;
+      const cur = /^[ \t]*/.exec(lines[n - 1])![0], ind = r.indent ?? cur;
+      if (ind !== cur) edits.push({ range: new monaco.Range(n, 1, n, cur.length + 1), text: ind });
+      if (under) edits.push({ range: new monaco.Range(n + 1, 1, n + 1, lines[n].length + 1), text: under.text.join('\n') });
+      after.push(new monaco.Selection(n + grown, ind.length + 1, n + grown, ind.length + 1));
+    }
+    if (!edits.length) return;
+    ed0.pushUndoStop();
+    ed0.executeEdits('mimir.format-assist', edits, after);
+    ed0.pushUndoStop();
+  };
+  /** The lines selected, or with none the whole file, laid out by the rules (the Format button's menu, Shift+Alt+F,
+   *  the editor's menu, the palette): whether format assist is on or not. */
+  const formatNow = (ed0: Monaco.editor.IStandaloneCodeEditor | null) => {
+    const t = formatTarget(ed0), monaco = monacoRef.current;
+    if (!ed0 || !monaco) return;
+    if (!t) { toast(ed0.getModel()?.uri.scheme === 'asmx' ? 'A file from outside the project is read only: it is not laid out here' : 'Only a source (.asm) is laid out by the rules', 'warn'); return; }
+    if (ed0.getOption(monaco.editor.EditorOption.readOnly)) { toast('The code cannot be changed while it is debugged: stop the Debug first', 'warn'); return; }
+    const s = ed0.getSelection(), whole = !s || s.isEmpty(), lines = t.model.getLinesContent();
+    const from = whole ? 1 : s.startLineNumber, to = whole ? lines.length : s.endColumn === 1 && s.endLineNumber > s.startLineNumber ? s.endLineNumber - 1 : s.endLineNumber;
+    const { changes } = asmFormat(lines, t.rules, fmt.current.lang, { from, to });
+    const what = whole ? baseName(t.path) : to > from ? `Lines ${from}–${to}` : `Line ${from}`;
+    if (!changes.length) { toast(`${what} ${whole || to === from ? 'is' : 'are'} laid out by the rules already`, 'info'); return; }
+    ed0.pushUndoStop();
+    ed0.executeEdits('mimir.format', changes.map(c => ({ range: new monaco.Range(c.line, 1, c.line, lines[c.line - 1].length + 1), text: c.text.join('\n') })));
+    ed0.pushUndoStop();
+    toast(`${what}: ${plural(changes.length, 'line')} laid out by the rules (Ctrl+Z takes it back)`, 'ok');
+  };
+  const fmtActs = useRef({ ret: formatOnReturn, now: formatNow });
+  fmtActs.current = { ret: formatOnReturn, now: formatNow };
+
   /** what both editors have: the keys, the menu's items, the gutter's clicks, the lines chosen (which Cycles counts and
    *  the bookmarks take) and the byte count beside them; returns what places that count */
   const setUpEditor = (monaco: MonacoNs, editor: Monaco.editor.IStandaloneCodeEditor, which: 'main' | 'side') => {
@@ -737,6 +795,12 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     // the caret is
     const here = (f: () => void) => () => { toPane(which); f(); };
     editor.addAction({ id: 'mimir.insertBlock', label: 'Insert block…', contextMenuGroupId: '1_modification', contextMenuOrder: 0, run: here(() => keys.current.block()) });
+    // format assist (spec 10.7): Return lays out the line left by the rules while it is on; Shift+Alt+F the lines
+    // selected or the whole file, on or off
+    // (onDidType: what the keyboard typed, after it is in the text; not a paste, an undo or an edit of Mimir's. It is
+    // the editor's own event for formatting as one types, which its typings leave out)
+    (editor as unknown as { onDidType?: (l: (text: string) => void) => Monaco.IDisposable }).onDidType?.(text => { if (text === '\n' || text === '\r\n') fmtActs.current.ret(editor); });
+    editor.addAction({ id: 'mimir.format', label: 'Format by the rules', keybindings: [monaco.KeyMod.Shift | monaco.KeyMod.Alt | monaco.KeyCode.KeyF], contextMenuGroupId: '1_modification', contextMenuOrder: 0.4, run: here(() => fmtActs.current.now(editor)) });
     // bookmarks, as the re-assembler's on its lines: Ctrl+F2 adds or edits the one on the caret's line (a selection: an
     // area), Alt+F2 / Alt+Shift+F2 go to the next / previous one (F2 renames here)
     editor.addAction({ id: 'mimir.bookmark', label: 'Bookmark this line…', keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.F2], contextMenuGroupId: '1_modification', contextMenuOrder: 0.5, run: here(() => keys.current.bookmark()) });
@@ -1868,6 +1932,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     if (ask.what === 'bmAdd') { bookmarkHere(); return; }
     if (ask.what === 'bmGo') { if (ask.id) goBookmark(ask.id); return; }
     if (ask.what === 'bmJump') { jumpBookmark(ask.dir ?? 1); return; }
+    if (ask.what === 'format') { formatNow(act().e); return; }
     // the macro and code libraries': a new item of the lines selected, an item put in the source
     if (ask.what === 'codeLib') { codeLibAdd(ask.libKind ?? 'macro', ask.libInto); return; }
     if (ask.what === 'insert') { if (ask.insert) insertLib(ask.insert); return; }
@@ -2119,6 +2184,16 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       { sep: true },
       { label: 'Start it in Retro Debugger or C64 Debugger', key: 'Shift+F5', run: () => void runInDebugger() },
     ], 'asm-run');
+  };
+  /** the menu on Format's arrow: format assist on or off, the source laid out now, and the rules */
+  const formatMenu = (e: ReactMouseEvent<HTMLElement>) => {
+    const r = e.currentTarget.getBoundingClientRect(), s = act().e?.getSelection(), lines = !!s && !s.isEmpty();
+    onMenu(r.right - 300, r.bottom + 2, [
+      { label: 'Format assist: Return lays out the line by the rules', checked: formatAssist, run: () => useUi.getState().set({ formatAssist: !formatAssist }) },
+      { sep: true },
+      { label: lines ? 'Format the lines selected now' : 'Format the whole file now', key: 'Shift+Alt+F', run: () => formatNow(act().e) },
+      { label: 'The rules… (the columns, labels, directives, case)', icon: 'sliders', run: onFormatRules },
+    ], 'asm-format');
   };
   /** the menu on Debug's arrow: what Debug runs the program in (the select that stood beside it) */
   const debugMenu = (e: ReactMouseEvent<HTMLElement>) => {
@@ -2979,6 +3054,16 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
           <button className={cx('btn asm-view asm-cycles-btn', cycOn && 'on')} aria-pressed={cycOn} onClick={toggleCycles}
             title={cycOn ? 'Hide the cycles' : 'Cycles: each instruction\'s 6510 cycles beside its line number (4+ one more across a page, 2/3 a branch not taken / taken); select lines to count them along one path under Cycles, where a box marks a branch taken'}>
             <Icon name="clock" size={14} /><span className="lbl">Cycles</span></button>
+          {/* format assist (spec 10.7): on or off, and on its arrow the source laid out now and the rules */}
+          <span className="tb-split asm-format-split">
+            <button className={cx('btn asm-view asm-format-btn', formatAssist && 'on')} aria-label="Format assist" aria-pressed={formatAssist} onClick={() => useUi.getState().set({ formatAssist: !formatAssist })}
+              title={formatAssist ? 'Format assist is on: as you press Return the line is laid out by your rules (labels, code, operands and comments at their columns). A click turns it off; Ctrl+Z takes a layout back'
+                : 'Format assist: type the code straight on, and as you press Return the line is laid out by your rules (labels, code, operands and comments at their columns, instructions in lower case). The arrow has the rules, and lays out a whole file now'}>
+              <Icon name="format" size={14} /><span className="lbl">Format assist</span></button>
+            <button className="btn tb-split-more" aria-label="Format the source" aria-haspopup="menu" aria-expanded={menuOwner === 'asm-format'}
+              onMouseDown={e => e.stopPropagation()} onClick={formatMenu} title="Format assist on or off, the lines selected or the whole file laid out now (Shift+Alt+F), and the rules (Settings → Format assist)">
+              <Icon name="down" size={12} /></button>
+          </span>
           <button className="btn asm-view asm-block-btn" aria-label="Insert block" disabled={!!dbg || !shown || !shownText || !ASM_SOURCE.test(shown) || shownOutside} onClick={() => askBlock()}
             title="Insert a block where the caret is: sprites, a charset, a bitmap, a screen, music or data, from the library, a file, or empty .byte lines to fill in. Graphics and Memory show its bytes as what they are; the rest of the program is code (also in the editor's right-click menu)">
             <Icon name="blocks" size={14} /><span className="lbl">Block…</span></button>

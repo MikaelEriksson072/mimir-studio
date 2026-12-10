@@ -4131,7 +4131,7 @@ test("the Assembler's toolbar is one row in the window as it opens: Split, Cycle
     await expect(page.getByRole('button', { name: 'Language' })).toHaveCount(0);
     await expect(statusBar(page)).toContainText('Kick Assembler 5.x');
     // the views' buttons are their icons, their names for screen readers and in their tooltips
-    for (const name of ['Split', 'Cycles', 'Insert block', 'C64 screen']) {
+    for (const name of ['Split', 'Cycles', 'Format assist', 'Insert block', 'C64 screen']) {
       const b = bar.getByRole('button', { name, exact: true });
       await expect(b).toBeVisible();
       expect((await b.boundingBox())!.width).toBeLessThanOrEqual(32);

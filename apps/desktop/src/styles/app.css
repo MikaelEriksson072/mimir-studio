@@ -1130,6 +1130,8 @@ button.tpl-ph:disabled { cursor: default; color: var(--fg-2); }
 .set-more p { margin: 3px 0; }
 .set-code { font-family: var(--font-code); font-size: 11px; padding: 0 3px; border-radius: 3px; background: var(--panel-2); color: var(--fg-2); }
 .set-hit { background: color-mix(in srgb, var(--accent) 38%, transparent); color: inherit; border-radius: 2px; }
+/* Settings → Format assist: the sample laid out by the rules */
+.set-sample { margin: 6px 0 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 5px; background: var(--panel-2); color: var(--fg-2); font-family: var(--font-code); font-size: 11.5px; line-height: 1.5; tab-size: 8; overflow-x: auto; white-space: pre; }
 .set-note { margin: 6px 0 0; font-size: 11.5px; line-height: 1.45; color: var(--fg-3); }
 .set-foot { margin-top: 22px; padding-top: 10px; border-top: 1px solid var(--line); }
 .set-found + .set-found { margin-top: 26px; }

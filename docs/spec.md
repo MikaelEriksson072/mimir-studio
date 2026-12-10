@@ -5437,6 +5437,63 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     togs bort och förslaget jämfördes med det som stod där. Grenar: 37 av 70 fick ett förslag, 36 rätt; `jmp` 11 av 12;
     `$` efter `#` 2713 av 2786 (97 %); andra halvan 33 av 33; rader av skrivningar 422 av 444 (95 %); data 664 av 664.
     Inte byggt: grenar framåt (`bcc !+`), förslag i skriptens 6510-editor.
+- **Format assist** (`asm-format.ts`, `asmFormat`, 2026-12-10). Användaren: "I assembler, låt användaren slå på format
+  assist. I detta läge, formateras assembler koden enligt regler som kan ställas in av användaren. I princip skall
+  användaren bara kunna skriva rakt av och labels, tabs, kod hamnar efter reglerna. När man trycker på return så
+  formateras texten efter reglerna." Med format assist på läggs raden som lämnas med **Return** upp efter reglerna:
+  etiketten till etikettkolumnen, koden till kodkolumnen, operanden och kommentaren till sina, och den nya raden börjar
+  där kod ska stå (i ett block: blockets kodkolumn). En etikett som skrivs där flyttar alltså ut till vänster av sig
+  själv vid nästa Return. Bara raden som lämnas ändras (och ett `}` som editorn själv lade under den nya raden), som
+  ett eget ångra-steg: Ctrl+Z tar tillbaka uppläggningen och låter den nya raden stå. Ingenting assembleras: raden
+  läses som etiketter, sats och kommentar.
+  - **Av och på:** knappen *Format assist* i Assemblerns verktygsrad (en ikon, tänd när det är på), kryssrutan
+    *Settings → Format assist → Lay out each line as I press Return* och paletten (`formatAssist` i `store/ui.ts`, av
+    från början, sparas av appen). Knappens pil har en meny: av/på, *Format the whole file now* (med rader markerade:
+    *Format the lines selected now*) och *The rules…*, som öppnar Settings på sidan.
+  - **Hela filen:** Shift+Alt+F, editorns högerklicksmeny (*Format by the rules*), pilens meny och paletten lägger upp
+    de markerade raderna, eller utan markering hela filen, efter samma regler, vare sig format assist är på eller inte.
+    En toast säger hur många rader som ändrades (eller att filen redan är upplagd); Ctrl+Z tar tillbaka det. Inte
+    medan koden debuggas, och inte i en fil utanför projektet (skrivskyddad).
+  - **Reglerna** (*Settings → Format assist*, `AsmFormatRules` i `asmFormat` i `store/ui.ts`, för alla
+    Assembler-projekt): *Code column* (var instruktioner börjar, räknat från etikettkolumnen; 8), *Operand* (ett
+    blanktecken efter instruktionen, eller en kolumn räknat från instruktionens början), *Comment column* (en
+    kommentar efter kod; ett blanktecken efter kod som når dit; *As typed* lämnar mellanrummet; 40), *Inside a block*
+    (kolumnerna flyttas in så mycket i ett block; 4), *Reached with* (blanktecken eller tabbtecken, så breda som
+    editorn visar dem), *A label with code after it* (står kvar på kodens rad, på kodens rad när den slutar före
+    kodkolumnen, eller alltid en egen rad), *Directives* (definitioner i etikettkolumnen och resten med koden, alla med
+    koden, eller som de skrivits), *A comment alone on its line* (som skriven, kodkolumnen, etikettkolumnen),
+    *Instructions* (gemener, eller som skrivna: båda assemblerarna vägrar `LDA` i versaler, 64tass som Mimir kör den,
+    med -C; mätt med 64tass 1.57), *Hex digits* (som skrivna, `$d020`, `$D020`) och *Values of a row* (kommatecknen i
+    `.byte`, `.word`, `.fill`: som skrivna, `$01,$02`, `$01, $02`). Sidan visar ett **exempel**, kod skriven med allt i
+    vänsterkanten (i projektets språk), upplagt efter reglerna som de står just då. Förvalen är de Mimir själv skriver
+    kod med (mallen för ett nytt projekt ändras inte av dem).
+  - **Block:** i Kick Assembler `{ }`. Ett block som öppnas av en rad i etikettkolumnen (`.macro Name() {`, `irq: {`)
+    har sin kod i kodkolumnen som den är; ett block som öppnas i koden (`.if`, `.for`, ett block i ett block) flyttas
+    in *Inside a block* till, etiketterna med. `}` står där raden som öppnade blocket står, `} else {` likaså. I 64tass
+    `.proc` … `.pend`, `.block`, `.macro` … `.endm`, `.if` … `.else` … `.fi`, `.for`/`.rept`/`.while` … `.next`,
+    `.logical` … `.here` och de andra; allt i dem flyttas in.
+  - **Direktiv:** definitioner är Kick Assemblers `.const`, `.var`, `.label`, `.macro`, `.function`, `.namespace`,
+    `.segment`, `.print` m.fl., `* =`, `BasicUpstart2` och `#import`-raderna (de sista alltid i kolumn 0): i
+    etikettkolumnen utanför alla block, med koden i ett block. Data (`.byte`, `.word`, `.text`, `.fill`, `.import
+    binary`) och `.if`, `.for` står med koden, liksom en makros anrop. I 64tass står alla direktiv och `* =` med koden,
+    och ett namn som ges ett värde (`border = $d020`) i etikettkolumnen.
+  - **64tass etiketter** saknar kolon: ett ord först på raden är en etikett när det inte är en instruktion eller en
+    makro i filen och en instruktion, ett direktiv eller ingenting följer. En etikett som namnger det som följer
+    (`wait .macro`, `irq .proc`, `v .var 3`, och i Kick ett scope, `irq: {`) får aldrig en egen rad, vad regeln än
+    säger: det skulle ändra programmet.
+  - **Lämnas som det är:** strängar och kommentarer, raderna i en blockkommentar (`/* */`, 64tass `.comment` …
+    `.endc`), en rad med kod efter en blockkommentars slut, och en rad formateraren inte kan läsa (en sats som
+    fortsätter från raden ovanför): där tas bara blanktecken i radens slut bort. En tom rad får inga blanktecken.
+  - **Mätt** på användarens egna källor (Desktop\C64\code, C:\_c64_lib, makrobiblioteket, assemblertest; bara lästa):
+    25 Kick Assembler-filer, 12 140 rader, med två uppsättningar regler. I ingen fil ändrades något annat än blanktecken
+    och instruktioners versaler, och varje fil var stilla efter en omgång (upplagd en gång till: ingen ändring).
+    Core-testet assemblerar dessutom en källa före och efter med flera regeluppsättningar, i båda språken: samma byte.
+  - **I editorn** (`AssemblerView.tsx`): Monacos `onDidType` (det tangentbordet skrev, inte inklistrat, ångrat eller
+    Mimirs egna ändringar) med `\n` → `formatOnReturn`, i båda editorerna (också delningens); ändringarna görs direkt
+    med `executeEdits` mellan två ångra-stopp. Monacos egen *format on type* används inte: den räknar ändringarna i sin
+    worker och släpper dem om något skrivs på den nya raden under tiden.
+  - Inte byggt: regler per projekt, reglerna gissade ur en fils egen uppställning, uppläggning när raden lämnas på
+    annat sätt än med Return (piltangenter, klick) eller när text klistras in, och skriptens 6510-editor.
 - **Templates**: färdig kod (en raster-IRQ, en stabil raster-IRQ, en sprite-multiplexer, en scroller, musik i en IRQ)
   är en flik i *Macros and code*, se 10.8.
 - **Debuggerns rad** (2026-11-25): raden programräknaren står på markeras i koden (▶ och bandet, rött på en brytpunkt),
@@ -6762,7 +6819,8 @@ Verifieringen är produktens kvalitetsgrind:
 
 Dialogen **Settings** (Ctrl+,) har sina sidor i en lista till vänster, i tre grupper efter var inställningarna sparas:
 **App** (*General*: startskärmen, översikten efter analysen, uppackning när filen öppnas, grafik som bilder, auto merge,
-inspektorn och disken och bandet i Explorer; sparas av appen), **Project** (*Analysis* och *Assembler output*; sparas i
+inspektorn och disken och bandet i Explorer; *Format assist*: Assemblerns format assist och dess regler, 10.7; sparas av
+appen), **Project** (*Analysis* och *Assembler output*; sparas i
 projektet, och en fil som öppnas härnäst behåller dem) och **Toolchain** (sparas av appen, för alla projekt; tabellen
 nedan): *Assemblers* (Java, KickAss.jar, 64tass, utdatamappen), *VICE & music* (VICE, dess quicksave, var musikblock
 spelas), *Debuggers* (Shift+F5, Retro Debugger, C64 Debugger) och *Packers & editor* (den externa uppackaren, Exomizer,
