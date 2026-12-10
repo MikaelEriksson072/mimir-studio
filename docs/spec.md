@@ -4723,7 +4723,8 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   Enter går i listan. Huvudfilen är märkt *main*, en fil med ändringar som inte är skrivna har en prick och en fil med
   problem en siffra. Högerklick (eller ⋯ på raden): *Open*, *Main file*, *New file…*, *New folder…*, *Rename…* (F2),
   *Delete* (till papperskorgen), *Show in folder*, *Copy path*; ett nytt namn skrivs i listan själv, och ett namn utan
-  ändelse blir en `.asm`. Filnamnet i verktygsraden byter också namn på filen. Listan fälls in till en remsa och bredden
+  ändelse blir en `.asm`; flikens *Rename…* gör samma sak (filnamnet i verktygsraden gjorde det till 2026-12-10, se
+  *Assemblerns verktygsrad*). Listan fälls in till en remsa och bredden
   dras med kanten.
 - **Flikar över koden** för de öppna filerna (`AsmTabs` i `AsmTree.tsx`, 2026-11-24). Ett klick i listan öppnar filen i
   förhandsfliken (kursiv), som nästa klick i listan lägger en annan fil i; en dubbelklickning i listan eller på fliken, eller att
@@ -4732,7 +4733,9 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   skrivs först), och fliken efter den (eller före) visas; Ctrl+F4 stänger den som visas, Ctrl+Tab och Ctrl+PageDown går
   till nästa, Ctrl+Shift+Tab och Ctrl+PageUp till den före (runt raden), också i listan och under koden. En flik dras till
   en annan plats i raden. Högerklick: *Close*, *Close the others*, *Close those to the right*, *Close all*, *Keep it open*
-  (en förhandsflik), *Main file*, *Show in the list*, *Show in folder*, *Copy path*. Två filer med samma namn visar sina
+  (en förhandsflik), *Main file*, *Rename…* (inte för en fil utanför mappen: listan fälls ut, filens mappar öppnas och
+  dess rad blir ett namn att skriva, som listans *Rename…*, `renameInList`), *Show in the list*, *Show in folder*, *Copy
+  path*. Två filer med samma namn visar sina
   mappar; en fil som byter namn behåller sin flik, en som tas bort (också utanför appen) stängs. Flikarna sparas per mapp
   (`kr.asmTabs`) och är kvar när mappen öppnas igen; utan flikar visas *No file open*.
 - **Huvudfilen** är den som byggs: den källfil som startar ett program (BasicUpstart, `* =`, `.pc =`) och som ingen annan
@@ -4757,6 +4760,13 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   ("Ready · 13 bytes, starts at $080e"). Medan programmet debuggas är raden som förut. Prövat: e2e *the Assembler's
   toolbar is one row in the window as it opens: …*; testerna klickar *Build* och *Release…* med `fromAsmRunMenu` och
   väljer var Debug kör med `asmRunsIn` (`e2e/helpers.ts`).
+  **Filens namn** (2026-12-10, användaren valde det härnäst): raden började med filens namn att skriva över (det bytte
+  namn på filen), eller för en fil utanför mappen en ruta med ett lås, namnet och "read only" – samma namn som fliken
+  under raden, och pricken för det som inte är skrivet som flikens. Nu är den borta: fliken säger namnet, pricken och
+  låset, och i sitt tips sökvägen eller vad en fil utanför mappen är (`outsideTabs`: "a file of the macro library, read
+  only (… is built from it …)" eller "outside the project's folder, read only"); att byta namn är flikens *Rename…* (se
+  *Flikar över koden*) och listans. Raden börjar med kontrollen. Testerna läser filen som visas från den valda fliken
+  (`shownTab` i `assembler.spec.ts`).
 - **Editorn** är skripteditorns Monaco: färgningen för språket, förslag på programmets namn (etiketter och konstanter
   som kontrollen hittade, `asmContext` i `monaco/providers.ts`), hover med adressen och var etiketten står, och
   go to definition (F12, Ctrl+klick) i alla mappens källfiler, som då öppnas. Det man skriver skrivs till filen en halv
@@ -4952,7 +4962,8 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   läser dem genom huvudprocessen (`assembler:readOutside`: en absolut sökväg, en från mappen, annars i
   biblioteksmapparna i argumenten, KickAss `-libdir`, 64tass `-I`; bara käll- och datafiler, högst 16 MB) och
   kontrollerar igen. De läses om när fönstret får fokus igen (ändrade i en annan editor) och när biblioteksmapparna
-  ändras. En källa därifrån **visas skrivskyddad** i en flik av sin egen (ett lås på fliken och i verktygsraden, en
+  ändras. En källa därifrån **visas skrivskyddad** i en flik av sin egen (ett lås på fliken, och i dess tips vad
+  filen är och var den hittades; verktygsraden sa det också till 2026-12-10, en
   egen Monaco-modell med schemat `asmx:`): ett klick på ett problem i den, F12 på ett namn den definierar (också
   makron, funktioner och pseudokommandon: `.macro namn`, i 64tass `namn .macro`) och debuggern öppnar den på raden;
   Find References och dispositionen tar med den, men F2 byter inte namn i den, bokmärken och *Insert block* är för

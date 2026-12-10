@@ -311,7 +311,9 @@ test('a macro of the macro file where it is written: the debugger\'s Step and F1
   await page.getByRole('button', { name: /^Step/ }).click();
   await expect(status).toContainText('raster.asm line 7, in SetBorder() (called on main.asm line 6)');
   await expect(page.getByRole('tab', { name: /^raster\.asm/ })).toBeVisible();
-  await expect(page.locator('.asm-outside-file')).toHaveText('raster.asm');
+  await expect(page.getByRole('tablist', { name: 'Open files' }).getByRole('tab', { selected: true })).toHaveAccessibleName('raster.asm');
+  // (what it is in the tab's tip, the toolbar said it till 2026-12-10: spec 10.7, Assemblerns verktygsrad)
+  await expect(page.getByRole('tab', { name: 'raster.asm' })).toHaveAttribute('title', /: a file of the macro library, read only \(/);
   await expect(editor.locator('.line-numbers.active-line-number')).toHaveText('7');
   await expect(editor.locator('.scr-pc-line')).toHaveCount(1);
   // (the file as it is on disk, Mimir's line at its top; nothing of what Mimir writes in macros.asm)
@@ -332,7 +334,7 @@ test('a macro of the macro file where it is written: the debugger\'s Step and F1
   await expect(status).toContainText('main.asm line 5');
   await page.getByRole('button', { name: /^Continue/ }).click();
   await expect(dbgPanel).toContainText('Stopped at the breakpoint on raster.asm line 13, in Back()');
-  await expect(page.locator('.asm-outside-file')).toHaveText('raster.asm');
+  await expect(page.getByRole('tablist', { name: 'Open files' }).getByRole('tab', { selected: true })).toHaveAccessibleName('raster.asm');
   await expect(editor.locator('.line-numbers.active-line-number')).toHaveText('13');
   await page.getByRole('button', { name: 'Stop', exact: true }).click();
 
@@ -344,7 +346,7 @@ test('a macro of the macro file where it is written: the debugger\'s Step and F1
   await all.nth(await at()).click();
   await page.keyboard.press('Home');
   await page.keyboard.press('F12');
-  await expect(page.locator('.asm-outside-file')).toHaveText('raster.asm');
+  await expect(page.getByRole('tablist', { name: 'Open files' }).getByRole('tab', { selected: true })).toHaveAccessibleName('raster.asm');
   await expect(editor.locator('.line-numbers.active-line-number')).toHaveText('11');
 
   // the list of macros.asm's macros: one opened where it is written
@@ -352,6 +354,6 @@ test('a macro of the macro file where it is written: the debugger\'s Step and F1
   const panel = page.getByRole('region', { name: 'The macros of macros.asm' });
   await panel.getByRole('button', { name: /^SetBorder\(c\)/ }).hover();
   await panel.getByRole('button', { name: 'Open SetBorder in its file' }).click();
-  await expect(page.locator('.asm-outside-file')).toHaveText('raster.asm');
+  await expect(page.getByRole('tablist', { name: 'Open files' }).getByRole('tab', { selected: true })).toHaveAccessibleName('raster.asm');
   await expect(editor.locator('.line-numbers.active-line-number')).toHaveText('6');
 });

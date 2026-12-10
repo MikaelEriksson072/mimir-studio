@@ -14,6 +14,8 @@ test.use({ start: 'none' });
 /** a screenshot for a person looking at the work (MIMIR_E2E_SHOTS: the folder they go in) */
 const shot = async (page: Page, name: string) => { if (process.env.MIMIR_E2E_SHOTS) await page.screenshot({ path: join(process.env.MIMIR_E2E_SHOTS, `${name}.png`) }); };
 const tree = (page: Page) => page.getByRole('tree', { name: 'Files' });
+/** the tab of the file shown in the editor (its name was in the toolbar too till 2026-12-10: spec 10.7, Assemblerns verktygsrad) */
+const shownTab = (page: Page) => page.getByRole('tablist', { name: 'Open files' }).getByRole('tab', { selected: true });
 /** the project closed: the start screen */
 const closeProject = async (page: Page, name: string) => {
   await page.getByRole('button', { name: `Project ${name}` }).click();
@@ -47,7 +49,7 @@ test('the Assembler: a new project with a program, its files beside the code, ch
   await expect(page.locator('.main-tabs').getByRole('tab', { name: 'Assembler' })).toHaveAttribute('aria-selected', 'true');
   // the main file is shown, checked with Mimir's own assembler: it starts at $080e (the SYS of its BASIC line)
   await page.locator('.scr-editor .view-lines').waitFor();
-  await expect(page.getByLabel('File name')).toHaveValue('main.asm');
+  await expect(shownTab(page)).toHaveAccessibleName('main.asm');
   await expect(page.locator('.scr-check')).toContainText('Ready');
   await expect(page.locator('.scr-check')).toContainText('starts at $080e');
   // (the language is the status bar's, and the project's settings change it: spec 10.7, Assemblerns verktygsrad)
@@ -59,13 +61,13 @@ test('the Assembler: a new project with a program, its files beside the code, ch
   await tree(page).getByLabel('Name of the new file').fill('colors');
   await tree(page).getByLabel('Name of the new file').press('Enter');
   await expect(tree(page).getByRole('treeitem', { name: 'colors.asm' })).toBeVisible();
-  await expect(page.getByLabel('File name')).toHaveValue('colors.asm');
+  await expect(shownTab(page)).toHaveAccessibleName('colors.asm');
   await page.locator('.scr-editor .view-lines').click();
   await page.keyboard.insertText('.const BORDER = 6\n');
   await expect.poll(() => existsSync(join(dir, 'colors.asm')) && readFileSync(join(dir, 'colors.asm'), 'utf8')).toMatch(/^\.const BORDER = 6\s*$/);
 
   await tree(page).getByRole('treeitem', { name: 'main.asm' }).click();
-  await expect(page.getByLabel('File name')).toHaveValue('main.asm');
+  await expect(shownTab(page)).toHaveAccessibleName('main.asm');
   // a name the program does not have: the check says where
   const main = readFileSync(join(dir, 'main.asm'), 'utf8');
   writeFileSync(join(dir, 'main.asm'), main.replace('BasicUpstart2(start)', '#import "colors.asm"\nBasicUpstart2(start)').replace('start:\n        rts', 'start:\n        lda #BORDR\n        sta $d020\n        rts'));
@@ -140,7 +142,7 @@ test('the Assembler: a new project with a program, its files beside the code, ch
     await fromAsmRunMenu(page, /^Build /);
     await expect(page.locator('.scr-run-stat')).toContainText('error in main.asm', { timeout: 60_000 });
     await expect(page.getByRole('list', { name: 'What the build found' })).toContainText('colors.asm:2');
-    await expect(page.getByLabel('File name')).toHaveValue('colors.asm');
+    await expect(shownTab(page)).toHaveAccessibleName('colors.asm');
     writeFileSync(join(dir, 'colors.asm'), '.const BORDER = 6\n');
     await expect(page.locator('.scr-check')).toContainText('Ready', { timeout: 10_000 });
   }
@@ -173,7 +175,7 @@ test('the Assembler: a folder opened as it is, its main file found, a breakpoint
   await page.getByRole('button', { name: 'Open folder…' }).click();
 
   // the main file is the source that starts the program and no other imports; the check reads the data it loads
-  await expect(page.getByLabel('File name')).toHaveValue('main.asm');
+  await expect(shownTab(page)).toHaveAccessibleName('main.asm');
   await expect(tree(page).getByRole('treeitem', { name: 'main.asm' })).toContainText('main');
   await expect(page.locator('.scr-check')).toContainText('Ready');
   // the language: 64tass makes the Kick Assembler source wrong, and back
@@ -195,7 +197,7 @@ test('the Assembler: a folder opened as it is, its main file found, a breakpoint
   // a breakpoint in the imported file: Continue stops there, the file shown in the editor
   await tree(page).getByRole('treeitem', { name: 'lib' }).click();
   await tree(page).getByRole('treeitem', { name: 'print.asm' }).click();
-  await expect(page.getByLabel('File name')).toHaveValue('print.asm');
+  await expect(shownTab(page)).toHaveAccessibleName('print.asm');
   const editor = page.locator('.scr-editor');
   await editor.locator('.view-lines').waitFor();
   const box = await editor.locator('.line-numbers', { hasText: /^3$/ }).boundingBox();
@@ -211,7 +213,7 @@ test('the Assembler: a folder opened as it is, its main file found, a breakpoint
   await page.getByRole('button', { name: /^Continue/ }).click();
   await expect(status).toContainText('lib/print.asm line 3');
   await expect(page.getByRole('complementary', { name: 'Debugger' })).toContainText('Stopped at the breakpoint on lib/print.asm line 3');
-  await expect(page.getByLabel('File name')).toHaveValue('print.asm');
+  await expect(shownTab(page)).toHaveAccessibleName('print.asm');
   await expect(editor.locator('.scr-pc-bp-glyph')).toHaveCount(1);
   await page.getByRole('button', { name: /^Continue/ }).click();
   await expect(page.getByRole('tabpanel', { name: 'Last run' })).toContainText('Returned with an RTS');
@@ -264,7 +266,7 @@ test('the Assembler: open files as tabs over the code, a preview the list replac
   await expect.poll(names).toEqual(['main.asm', 'a.asm*<']);
   await tree(page).getByRole('treeitem', { name: 'b.asm' }).click();
   await expect.poll(names).toEqual(['main.asm', 'b.asm*<']);
-  await expect(page.getByLabel('File name')).toHaveValue('b.asm');
+  await expect(shownTab(page)).toHaveAccessibleName('b.asm');
   // a double-click on the tab keeps it; the next file gets a preview of its own
   await row.getByRole('tab', { name: 'b.asm' }).dblclick();
   await expect.poll(names).toEqual(['main.asm', 'b.asm<']);
@@ -289,7 +291,7 @@ test('the Assembler: open files as tabs over the code, a preview the list replac
   await page.keyboard.press('Control+Shift+Tab');
   await expect.poll(names).toEqual(['main.asm', 'b.asm', 'a.asm', 'a.asm<']);
   await row.getByRole('tab', { name: 'b.asm' }).click();
-  await expect(page.getByLabel('File name')).toHaveValue('b.asm');
+  await expect(shownTab(page)).toHaveAccessibleName('b.asm');
   // closed with its ×, the tab after it is shown; Ctrl+F4 closes the one shown
   await row.getByRole('button', { name: 'Close b.asm' }).click();
   await expect.poll(names).toEqual(['main.asm', 'a.asm<', 'a.asm']);
@@ -297,15 +299,18 @@ test('the Assembler: open files as tabs over the code, a preview the list replac
   await page.keyboard.press('Control+F4');
   // (the a.asm left is lib's)
   await expect.poll(names).toEqual(['main.asm', 'a.asm<']);
-  await expect(page.getByLabel('File name')).toHaveValue('a.asm');
-  await expect(page.getByLabel('File name')).toHaveAttribute('title', /^lib\/a\.asm/);
+  await expect(shownTab(page)).toHaveAccessibleName('a.asm');
+  await expect(shownTab(page)).toHaveAttribute('title', /^lib\/a\.asm/);
   // a tab dragged before another
   await row.getByRole('tab', { name: 'a.asm' }).dragTo(row.getByRole('tab', { name: 'main.asm' }), { targetPosition: { x: 4, y: 10 } });
   await expect.poll(names).toEqual(['a.asm<', 'main.asm']);
 
   // a file renamed in the list: its tab follows it; deleted: its tab is closed and the one beside it shown
-  await page.getByLabel('File name').fill('alpha.asm');
-  await page.getByLabel('File name').press('Enter');
+  // (Rename… in the tab's menu: the list's own box to type the name in)
+  await shownTab(page).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Rename…' }).click();
+  await tree(page).getByLabel('New name of a.asm').fill('alpha.asm');
+  await tree(page).getByLabel('New name of a.asm').press('Enter');
   await expect.poll(names).toEqual(['alpha.asm<', 'main.asm']);
   expect(existsSync(join(dir, 'lib', 'alpha.asm'))).toBe(true);
   await tree(page).getByRole('treeitem', { name: 'alpha.asm' }).click({ button: 'right' });
@@ -998,7 +1003,7 @@ test('a macro\'s own code in the Assembler\'s debugger: Step goes into it (its f
   // Step: into the macro, its own line shown in its file
   await page.getByRole('button', { name: /^Step/ }).click();
   await expect(status).toContainText('border.asm line 2, in SetBorder() (called on main.asm line 5)');
-  await expect(page.getByLabel('File name')).toHaveValue('border.asm');
+  await expect(shownTab(page)).toHaveAccessibleName('border.asm');
   await expect(editor.locator('.line-numbers.active-line-number')).toHaveText('2');
   await expect(editor.locator('.scr-pc-line')).toHaveCount(1);
   await page.getByRole('button', { name: /^Step/ }).click();
@@ -1474,7 +1479,7 @@ test('an Assembler project in the project window: the program its sources make i
   // a block of the memory map: its line in the sources, in the Assembler
   await side.locator('.seg-row', { hasText: 'sprite' }).click();
   await expect(tabs.getByRole('tab', { name: 'Assembler' })).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByLabel('File name')).toHaveValue('main.asm');
+  await expect(shownTab(page)).toHaveAccessibleName('main.asm');
   await expect(page.locator('.scr-editor .line-numbers.active-line-number')).toHaveText('8');
 
   // a change in the sources is the program the other tabs show
@@ -1761,7 +1766,7 @@ test.describe('from the re-assembler', () => {
     const src = readFileSync(join(dir, 'raster-demo.asm'), 'utf8');
     expect(src).toContain('// @block music init=$1000 play=$1003');
     expect(src).toContain('// @block charset');
-    await expect(page.getByLabel('File name')).toHaveValue('raster-demo.asm');
+    await expect(shownTab(page)).toHaveAccessibleName('raster-demo.asm');
     await expect(page.locator('.scr-editor .asm-blk').first()).toBeVisible();
 
     // its blocks are what the analysis found, the rest code
@@ -2020,7 +2025,7 @@ test('a name in the Assembler: its references in all the sources (Shift+F12), re
   await stubDialogs(app, { open: [dir] });
   await page.getByRole('button', { name: 'Open folder…' }).click();
   await expect(page.locator('.scr-check')).toContainText('Ready');
-  await expect(page.getByLabel('File name')).toHaveValue('main.asm');
+  await expect(shownTab(page)).toHaveAccessibleName('main.asm');
   const disk = (f: string) => readFileSync(join(dir, f), 'utf8');
   // the caret on `copy` of line 3
   const onCopy = async () => {
@@ -2687,7 +2692,13 @@ test('macros imported from outside the project\'s folder: by a path of their own
   const libTab = page.getByRole('tab', { name: 'macros.asm' });
   await expect(libTab).toHaveAttribute('aria-selected', 'true');
   await expect(libTab).toHaveClass(/outside/);
-  await expect(page.locator('.asm-outside-name')).toContainText('read only');
+  await expect(libTab).toHaveAttribute('title', /outside the project's folder, read only/);
+  // (no Rename… in its tab's menu)
+  await libTab.click({ button: 'right' });
+  await expect(page.getByRole('menuitem', { name: 'Show in folder' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Rename…' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.locator('.scr-editor .view-line').first().click();
   await expect.poll(() => editorText(page)).toContain('.macro Border(c)');
   await shot(page, '35-asm-outside-read-only');
   // nothing typed goes in, nothing is written; bookmarks are the project's own files'
@@ -2976,7 +2987,7 @@ test('the editor split in an Assembler project: a second editor on the same file
   await page.keyboard.press('F12');
   await expect(file).toHaveValue('irq.asm');
   await expect.poll(sideText).toContain('sei');
-  await expect(page.getByLabel('File name')).toHaveValue('main.asm');
+  await expect(shownTab(page)).toHaveAccessibleName('main.asm');
   // Ctrl+Tab in the split goes to the next file of the tabs (main.asm, the only tab)
   await page.keyboard.press('Control+Tab');
   await expect(file).toHaveValue('main.asm');
@@ -3009,7 +3020,7 @@ test('the editor split in an Assembler project: a second editor on the same file
   await split.getByRole('button', { name: 'Close the split' }).click();
   await tree(page).getByRole('treeitem', { name: 'irq.asm' }).click({ modifiers: ['Alt'] });
   await expect(file).toHaveValue('irq.asm');
-  await expect(page.getByLabel('File name')).toHaveValue('main.asm');
+  await expect(shownTab(page)).toHaveAccessibleName('main.asm');
 
   // kept for the folder: back to the start screen and in again, the split is there with its file
   await closeProject(page, 'split');
@@ -3122,7 +3133,7 @@ test('a JavaScript script has the Assembler: it reads the project\'s sources, ch
     await expect.poll(() => JSON.parse(readFileSync(join(dir, 'scripted.mimir.json'), 'utf8')).asm.main, { timeout: 15_000 }).toBe('other.asm');
     // the line it asked to see is shown in the Assembler
     await page.locator('.main-tabs').getByRole('tab', { name: 'Assembler' }).click();
-    await expect(page.getByLabel('File name')).toHaveValue('other.asm');
+    await expect(shownTab(page)).toHaveAccessibleName('other.asm');
     await expect.poll(() => editorText(page)).toContain('start: lda #EXTRA');
     await expect(page.locator('.scr-check')).toContainText('starts at $1000');
     if (builds) {
@@ -3820,7 +3831,7 @@ test('text files in an Assembler project: a note, a batch file and makefiles mad
   await expect(name).toHaveValue('todo.txt');
   await name.press('Enter');
   await expect(tree(page).getByRole('treeitem', { name: 'todo.txt' })).toBeVisible();
-  await expect(page.getByLabel('File name')).toHaveValue('todo.txt');
+  await expect(shownTab(page)).toHaveAccessibleName('todo.txt');
   expect(disk('todo.txt')).toBe('');
   await expect.poll(lang).toBe('plaintext');
   await editor.locator('.view-lines').click();
@@ -4054,6 +4065,8 @@ test("the Assembler's toolbar is one row in the window as it opens: Split, Cycle
     await expect(bar.getByRole('button', { name: 'Split', exact: true })).toHaveAttribute('title', /^Split the editor/);
     await expect(bar.getByRole('button', { name: /^Build$|^Release/ })).toHaveCount(0);
     await expect(bar.getByRole('combobox')).toHaveCount(0);
+    // no name to type over the tab's (Rename… is in the tab's menu)
+    await expect(bar.getByRole('textbox')).toHaveCount(0);
   });
 
   await test.step('Run\'s arrow: Run, Build, Release… and the external debugger, with their keys; a second click closes it', async () => {

@@ -996,6 +996,15 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     const t = tabsNow(), rest = t.open.filter(p => p !== path), i = before ? rest.indexOf(before) : rest.length;
     setTabs({ ...t, open: [...rest.slice(0, i < 0 ? rest.length : i), path, ...rest.slice(i < 0 ? rest.length : i)] });
   };
+  /** Rename… in a tab's menu (the toolbar's name field did it till 2026-12-10: spec 10.7, Assemblerns verktygsrad): the
+   *  list unfolds, the file's folders open, and its row is a name to type, as the list's own Rename… (F2) */
+  const renameInList = (path: string) => {
+    if (ui.listFolded) ui.set({ listFolded: false });
+    const ups: string[] = [];
+    for (let p = parentOf(path); p; p = parentOf(p)) ups.push(p);
+    if (ups.some(p => !expanded.has(p))) ui.setExpanded(dir, [...new Set([...expanded, ...ups])]);
+    setEdit({ kind: 'rename', path });
+  };
   const tabMenu = (x: number, y: number, path: string) => {
     const t = tabsNow(), i = t.open.indexOf(path), source = ASM_SOURCE.test(path);
     onMenu(x, y, [
@@ -1007,6 +1016,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       ...(state !== 'fallback' && (path in textsRef.current || typeof outside[path] === 'string') ? [{ label: 'Open in the split', icon: 'split' as const, run: () => showSide(path) }] : []),
       { sep: true },
       ...(source ? [{ label: 'Main file: Run and Build build it', checked: path === main, run: () => { onInfo('Main file', { main: path }); toast(`${path} is the main file: Run and Build build it`, 'ok'); } }] : []),
+      ...(!isOutsidePath(path) && typeof outside[path] !== 'string' ? [{ label: 'Rename…', icon: 'pencil' as const, run: () => renameInList(path) }] : []),
       { label: 'Show in the list', icon: 'files', run: () => { openFile(path); requestAnimationFrame(() => document.querySelector<HTMLElement>(`.asm-tree [data-path="${CSS.escape(path)}"]`)?.focus()); } },
       { label: 'Show in folder', icon: 'folder', run: () => void kr?.assemblerReveal({ dir, path }).catch((err: unknown) => toast(errorText(err), 'err')) },
       { label: 'Copy path', icon: 'copy', run: () => { const full = joinDir(dir, path); void navigator.clipboard.writeText(full).then(() => toast(`Copied ${full}`, 'ok')); } },
@@ -1136,7 +1146,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     if (parent && !expanded.has(parent)) ui.setExpanded(dir, [...expanded, parent]);
     setEdit({ kind, parent });
   };
-  /** the name typed in the list (or the toolbar) for what `e` makes or renames */
+  /** the name typed in the list for what `e` makes or renames */
   const named = async (name: string | null, e: TreeEdit | null = edit) => {
     setEdit(null);
     if (!e || !name) return;
@@ -2549,7 +2559,11 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   // read only while debugging, and a file from outside the folder always (it is edited where it is)
   const shownOutside = !!shown && typeof outside[shown] === 'string';
   /** the tabs of files from outside the folder, and where each was found (the tab row marks them read only) */
-  const outsideTabs = useMemo(() => new Map(tabs.open.filter(p => isOutsidePath(p) || typeof outside[p] === 'string').map(p => [p, foundOut.current[p] ?? p] as const)), [tabs.open, outside]);
+  // the tabs of files from outside the folder: a lock, and in the tab's tip what the file is and where it is from (the
+  // toolbar said it till 2026-12-10: spec 10.7, Assemblerns verktygsrad)
+  const outsideTabs = useMemo(() => new Map(tabs.open.filter(p => isOutsidePath(p) || typeof outside[p] === 'string').map(p => [p,
+    typeof libRead[p] === 'string' && !(p in imported) ? `${p}: a file of the macro library, read only (${info.macros?.file ?? 'the macro file'} is built from it: change its macros in Macros and code)`
+      : `${foundOut.current[p] ?? p}: outside the project's folder, read only (Mimir's check and the build read it from there)`] as const)), [tabs.open, outside, libRead, imported, info.macros]);
   /* ---- the project's macro file (spec 10.8): Mimir builds it from the macro library as the code calls the library's
    * macros and as they are added, writes it when it changes (read only in the editor), and the main source imports it
    * once in place of the library's files ---- */
@@ -2905,8 +2919,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       {!ui.listFolded && <Splitter dir="v" className="asm-list-split" onDrag={d => ui.set({ listW: Math.max(160, Math.min(700, useAssembler.getState().listW + d)) })} />}
       <div className="scr-main">
         <div className="toolbar asm-toolbar">
-          {shown && shownOutside ? <span className="asm-outside-name mono" title={ofLibrary(shown) ? `${shown}: a file of the macro library, read only (${mf?.file ?? 'the macro file'} is built from it: change its macros in Macros and code)` : `${foundOut.current[shown] ?? shown}: outside the project's folder, read only (Mimir's check and the build read it from there)`}><Icon name="lock" size={13} /><span className="asm-outside-file">{baseName(shown)}</span><span className="muted small">read only</span></span>
-            : shown ? <FileNameField key={shown} path={shown} dirty={dirty.has(shown)} onRename={n => void named(n, { kind: 'rename', path: shown })} /> : <span className="muted small">No file open</span>}
+          {/* (the file's name, a lock and "read only" are the tab's, over the code: spec 10.7, Assemblerns verktygsrad) */}
           {check && <span className={cx('pill scr-check', check.ok ? 'hi' : 'lo')} role="status" onClick={() => { if (first?.file && first.line) openFile(first.file, { line: first.line }); }}
             title={[...errors.map(p => `${p.file}${p.line ? ` line ${p.line}` : ''}: ${p.msg}`), check.ok ? `Mimir's own assembler assembles the program: ${check.ranges.slice(0, 4).map(r => `$${h4(r.start)}-$${h4(r.end - 1)}`).join(', ')}${check.entry != null ? `; a run starts at $${h4(check.entry)}` : ''}.` : 'What Mimir\'s own assembler finds as you type. It knows most of Kick Assembler and 64tass, not all: Run builds with the real one all the same.'].join('\n')}>
             <Icon name={check.ok ? 'check' : 'err'} size={12} />{chip}</span>}
@@ -3071,21 +3084,5 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       {blockAsk && <AsmBlockDialog lang={lang} dir={dir} source={blockAsk.path} paths={paths} names={new Set(check?.names.keys() ?? [])} kind={blockAsk.kind} lib={blockAsk.lib} encBefore={blockAsk.enc}
         onInsert={b => void insertBlock(b, blockAsk)} onClose={() => { const to = blockAsk.side ? ed2 : ed; setBlockAsk(null); requestAnimationFrame(() => to.current?.focus()); }} />}
     </div>
-  );
-}
-
-/** The shown file's name in the toolbar: typing a new one renames the file (Enter), Esc gives it up. */
-function FileNameField({ path, dirty, onRename }: { path: string; dirty: boolean; onRename: (name: string) => void }) {
-  const name = baseName(path);
-  const [v, setV] = useState(name);
-  useEffect(() => setV(name), [name]);
-  const commit = () => { const n = v.trim(); if (!n || n === name) { setV(name); return; } onRename(n); };
-  return (
-    <span className="asm-file">
-      <input className="scr-name" aria-label="File name" value={v} maxLength={200} spellCheck={false} title={`${path}${dirty ? ' · changes not written yet' : ''}: a new name renames the file`}
-        onChange={e => setV(e.target.value)} onBlur={commit}
-        onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') { setV(name); (e.target as HTMLInputElement).blur(); } }} />
-      {dirty && <span className="asm-dirty" aria-label="not written yet" title="Changes not written yet: they are a moment after the last key (Ctrl+S writes now)" />}
-    </span>
   );
 }

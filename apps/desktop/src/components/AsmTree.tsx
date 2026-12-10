@@ -187,7 +187,7 @@ interface AsmTabsProps {
   main: string | null;
   dirty: ReadonlySet<string>;
   problems: ReadonlyMap<string, number>;
-  /** the files open from outside the folder (read only), and where each was found */
+  /** the files open from outside the folder (read only): each one's tip, what it is and where it was found */
   outside?: ReadonlyMap<string, string>;
   onShow: (path: string) => void;
   /** a preview kept open (a double-click on its tab) */
@@ -219,7 +219,7 @@ export function AsmTabs({ open, preview, shown, main, dirty, problems, outside, 
         return (
           <div key={p} role="tab" aria-selected={p === shown} aria-label={name} tabIndex={p === shown ? 0 : -1} draggable
             className={cx('tab asm-tab', p === shown && 'on', p === preview && 'preview', out != null && 'outside', drag?.before === p && drag.path !== p && 'drop-before')}
-            title={`${out != null ? `${out} · outside the project's folder: read only (Mimir's check and the build read it)` : p}${p === main ? ' · the main file' : ''}${p === preview ? ' · a preview: the next file opened from the list takes its place (a double-click keeps it)' : ''}${dirty.has(p) ? ' · changes not written yet' : ''}`}
+            title={`${out ?? p}${p === main ? ' · the main file' : ''}${p === preview ? ' · a preview: the next file opened from the list takes its place (a double-click keeps it)' : ''}${dirty.has(p) ? ' · changes not written yet' : ''}`}
             onClick={() => onShow(p)} onDoubleClick={() => onKeep(p)}
             onMouseDown={e => { if (e.button === 1) e.preventDefault(); }}
             onAuxClick={e => { if (e.button === 1) { e.preventDefault(); onClose([p]); } }}
