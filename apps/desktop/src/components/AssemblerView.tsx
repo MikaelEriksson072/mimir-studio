@@ -701,6 +701,9 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       useAsmLink.getState().set({ caret: p ? { file: p, line: s.positionLineNumber } : null, selection: sel, blockTarget });
     };
     editor.onDidChangeCursorSelection(() => { if (pane.current === which) tellSel(); });
+    // (and as a file is shown, before the caret moves: the status bar says the file and line, spec 10.7 Statusraden)
+    editor.onDidChangeModel(() => { if (pane.current === which) tellSel(); });
+    if (pane.current === which) tellSel();
     editor.onDidFocusEditorText(() => { if (pane.current !== which) { toPane(which); tellSel(); } });
     // how many bytes the lines selected write, in the right margin beside them, as in the re-assembler's source tab
     // (lib/selcount.ts): at the first line selected, kept in view while part of the selection is (by the check: a

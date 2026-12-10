@@ -54,6 +54,17 @@ test('the Assembler: a new project with a program, its files beside the code, ch
   await expect(page.locator('.scr-check')).toContainText('starts at $080e');
   // (the language is the status bar's, and the project's settings change it: spec 10.7, Assemblerns verktygsrad)
   await expect(statusBar(page)).toContainText('Kick Assembler 5.x');
+  // the status bar has the Assembler's own: the caret's file and line, the program the check made (its bytes, where
+  // they are, its start), not the files or the analysis's times; the language opens the project's settings (spec
+  // 10.7, Statusraden)
+  await expect(statusBar(page)).toContainText(/main\.asm · line \d+/);
+  await expect(statusBar(page)).toContainText('13 B · $0801–$080e · starts $080e');
+  await expect(statusBar(page)).not.toContainText(/analysis \d|render \d|analysing…|\d files? ·/);
+  await statusBar(page).getByText('Kick Assembler 5.x').click();
+  const settingsBox = page.getByRole('dialog', { name: 'Settings' });
+  await expect(settingsBox.getByRole('heading', { name: 'Assembler project' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(settingsBox).toBeHidden();
   await shot(page, '2-workspace');
 
   // a file of its own, imported by the main file: what is typed is written to the file, and checked as a whole

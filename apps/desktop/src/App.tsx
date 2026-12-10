@@ -6615,7 +6615,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         verify={build && !stale ? { ok: build.ok, kick: build.kick ? build.kick.ok : null } : null}
         messages={{ count: messages.length, errors: messages.filter(m => m.kind === 'err').length }} notice={dbgNotice}
         actions={{ onFiles: () => showSection('files'), onGoto: () => setModal('goto'), onLog: () => setUi({ bottom: 'log', panelOpen: true }),
-          onMessages: () => { if (asmMode && tab === 'asm') useAssembler.getState().set({ outTab: 'messages', outFolded: false }); else setUi({ bottom: 'messages', panelOpen: true }); }, onVerify: () => void runVerify(), onSettings: () => setModal('settings') }} />
+          onMessages: () => { if (asmMode && tab === 'asm') useAssembler.getState().set({ outTab: 'messages', outFolded: false }); else setUi({ bottom: 'messages', panelOpen: true }); }, onVerify: () => void runVerify(), onSettings: asmMode ? asmSettings : () => setModal('settings') }} />
 
       {drawer && <div className="drawer-back" onClick={() => setDrawer(null)} />}
       {dropping && (asmMode

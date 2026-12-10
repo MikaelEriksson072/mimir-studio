@@ -6073,6 +6073,14 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     *Raster*, VIC:ens cykelstaplar och skrivningarna när de är på; den öppnas uppåt, över bilden. En rad som inte får
     plats slutar med …. Skärmens rad är `ScriptScreen`s (`keys.hint`, resten `keys.more`), så re-assemblerns debugger
     har den likadan. Prövat: e2e *the Assembler in the whole C64: …* (en rad var, rutornas text, Esc, rutan över bilden).
+  - **Statusraden** (2026-12-10, användaren valde den härnäst, den sista av de sex). I ett Assembler-projekt visade den
+    re-assemblerns saker: antalet filer och deras storlek (som öppnade Explorerns Files) och analysens och ritningens
+    tider (som öppnade analysloggen), som inte är Assemblerns. Nu står i deras ställe markörens fil och rad i
+    Assemblern ("main.asm · line 1", "lines 3–5" när flera är markerade; sagt redan när filen visas, innan markören
+    flyttas) och programmet som den senaste kontrollen som assemblerade gjorde: dess byte, från dess första till dess
+    sista adress och var en körning startar ("13 B · $0801–$080e · starts $080e"; tipset har varje område). Adressen
+    vid markören, $01 och markeringen står kvar, och språket ("Kick Assembler 5.x", "64tass 1.57") öppnar
+    *Settings → Assembler project*, där det byts. Prövat: e2e *the Assembler: a new project with a program, …*.
 - **C64-skärmen** bredvid koden är skripteditorns (samma inställningar): vad programmet skriver ut och skriver till
   skärmminnet medan det körs i Mimir.
   - **Som en C64 efter reset** (2026-12-07; användaren: "ser man cursor längst upp till vänster i början. Skulle vilja
