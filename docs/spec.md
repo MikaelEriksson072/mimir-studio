@@ -6039,6 +6039,18 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
 - **Under koden** flikarna *Problems* (kontrollens problem medan man skriver, det senaste byggets, och vad `.print`
   skrev), *Build* (kommandoraden och vad assemblern skrev) och *Last run* (hur den senaste körningen i Mimir slutade,
   registren); raden till höger säger det senaste bygget och om VICE startades.
+  - **Utdatapanelen** (2026-12-10, av förslagen för Assemblerns GUI, se *Assemblerns verktygsrad*: användaren valde
+    den härnäst). Panelen tog en fjärdedel av höjden (omkring 230 px i fönstret som det öppnas) och sa mest "The program
+    assembles", som kontrollen i verktygsraden redan säger. Nu börjar den **ihopfälld till sina flikar** (*Problems* med
+    sin siffra, *Build*, *Last run*, *KERNAL*, …, och det senaste bygget till höger), och koden får höjden. Den öppnar sig
+    själv när den har något att säga, som förut: ett bygge som misslyckas (*Problems* eller *Build*), en körning som
+    slutar (*Last run*), *Cycles* som slås på, paletten *KERNAL calls*; det är för stunden, och ett fönster som öppnas
+    igen har den ihopfälld. Det användaren själv gör behålls: öppnar man den (en flik i den ihopfällda raden, pilen)
+    är den öppen nästa gång också, fäller man ihop den är den ihopfälld (`outOpen` i `kr.asmLayout`; ett klick på en
+    annan flik i en öppen panel ändrar inget). Det som sparades förut (`outFolded`, öppen om inget var valt) läses inte,
+    så en panel som var öppen fälls ihop en gång, som appens panel under (14.1). Prövat: e2e *the Assembler's output
+    panel starts folded to its tabs: …*; fixturen håller den öppen för de andra testerna (`{"outOpen":true}`), som den
+    gör med appens panel.
 - **C64-skärmen** bredvid koden är skripteditorns (samma inställningar): vad programmet skriver ut och skriver till
   skärmminnet medan det körs i Mimir.
   - **Som en C64 efter reset** (2026-12-07; användaren: "ser man cursor längst upp till vänster i början. Skulle vilja

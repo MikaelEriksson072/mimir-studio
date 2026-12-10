@@ -3711,7 +3711,8 @@ test('names or addresses in an Assembler project (Settings → Assembler project
   await dialog.getByRole('button', { name: /^Import \d+ files?$/ }).click();
   await expect(dialog).toHaveCount(0);
   expect(readFileSync(join(dir, 'border-3', 'border.asm'), 'utf8')).toContain('#import "include/c64-hardware.asm"');
-  expect(existsSync(join(dir, 'border-3', 'include', 'c64-hardware.asm'))).toBe(true);
+  // (written just after the source: once in a full run it was not there yet as the dialog closed)
+  await expect.poll(() => existsSync(join(dir, 'border-3', 'include', 'c64-hardware.asm'))).toBe(true);
   await expect(page.locator('.scr-check')).toContainText('Ready');
 });
 
@@ -4088,5 +4089,55 @@ test("the Assembler's toolbar is one row in the window as it opens: Split, Cycle
     await expect(bar.getByRole('button', { name: 'What Debug runs in' })).toHaveAttribute('title', /memory only$/);
     await asmRunsIn(page, 'c64');
     await expect(bar.getByRole('button', { name: /^Debug/ })).toHaveAttribute('title', /^Debug in the whole C64/);
+  });
+});
+
+test("the Assembler's output panel starts folded to its tabs: Cycles, a failed build and the like open it for now, the user's own open is kept", async ({ workDir: work, app, page }) => {
+  // (the fixture keeps it open for the other tests: the default here)
+  await page.evaluate(() => localStorage.removeItem('kr.asmLayout'));
+  await page.reload();
+  await page.waitForLoadState('domcontentloaded');
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await page.getByRole('button', { name: 'New…' }).click();
+  const form = page.getByRole('form', { name: 'New Assembler project' });
+  await form.getByRole('textbox').fill('out');
+  await stubDialogs(app, { open: [work] });
+  await form.getByRole('button', { name: 'Change…' }).click();
+  await form.getByRole('button', { name: 'Create' }).click();
+  await page.locator('.scr-editor .view-lines').waitFor();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  const tabs = page.getByRole('tablist', { name: 'Output of the Assembler' }), toggle = page.getByRole('button', { name: 'Output', exact: true });
+  const kept = () => page.evaluate(() => (JSON.parse(localStorage.getItem('kr.asmLayout') ?? '{}') as { outOpen?: boolean }).outOpen ?? null);
+
+  await test.step('folded: its tabs, nothing under them, and the code has the room', async () => {
+    await expect(tabs.getByRole('tab', { name: /^Problems/ })).toBeVisible();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.locator('#asm-out')).toHaveCount(0);
+    const bar = (await tabs.boundingBox())!, code = (await page.locator('.scr-editor').boundingBox())!;
+    expect(code.height).toBeGreaterThan(560);
+    expect(bar.y - (code.y + code.height)).toBeLessThan(80);
+  });
+
+  await test.step('Cycles opens it for now; it is not kept', async () => {
+    await page.locator('.asm-toolbar').getByRole('button', { name: 'Cycles', exact: true }).click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.getByRole('tabpanel', { name: /Cycles/ })).toBeVisible();
+    // (a click on another of its tabs, the panel open, keeps nothing either)
+    await tabs.getByRole('tab', { name: /^Problems/ }).click();
+    await expect(page.getByRole('tabpanel', { name: 'Problems' })).toBeVisible();
+    expect(await kept()).toBe(false);
+    await page.locator('.asm-toolbar').getByRole('button', { name: 'Cycles', exact: true }).click();
+  });
+
+  await test.step('the user folds it and opens it again: open is kept; folded again: folded is kept', async () => {
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(await kept()).toBe(false);
+    await tabs.getByRole('tab', { name: /^Problems/ }).click();
+    await expect(page.getByRole('tabpanel', { name: 'Problems' })).toBeVisible();
+    expect(await kept()).toBe(true);
+    await toggle.click();
+    await expect(page.locator('#asm-out')).toHaveCount(0);
+    expect(await kept()).toBe(false);
   });
 });

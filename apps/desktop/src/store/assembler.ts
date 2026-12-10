@@ -36,12 +36,15 @@ const readSplits = (): Record<string, AsmSplit> => {
 /** `cycles`: each instruction's 6510 cycles beside its line number, the lines chosen counted under Cycles; `splitSide`,
  *  `splitSize`: where a split opens and its share of the room (as the last split had them); `callName`, `callRegs`: the
  *  KERNAL tab puts a call in by its name (else its address), with the loads of what it is called with before it; `heat`:
- *  the Profile's heat in the code's margin */
-interface Layout { outH: number; outFolded: boolean; listFolded: boolean; listW: number; outTab: AsmOutTab; cycles: boolean; splitSide: 'right' | 'down'; splitSize: number; callName: boolean; callRegs: boolean; heat: boolean }
+ *  the Profile's heat in the code's margin. `outFolded`: the output panel is folded to its tabs now; `outOpen`: the user
+ *  opened it (its tab, its arrow) and folded it no more, kept. The panel starts folded unless the user left it open: a
+ *  failed build, a run's end, Cycles and the like open it for now only, and a window opened again has it folded (spec
+ *  10.7, Utdatapanelen; it was `outFolded` kept, open by default, till 2026-12-10, so a panel open before folds once) */
+interface Layout { outH: number; outFolded: boolean; outOpen: boolean; listFolded: boolean; listW: number; outTab: AsmOutTab; cycles: boolean; splitSide: 'right' | 'down'; splitSize: number; callName: boolean; callRegs: boolean; heat: boolean }
 const readLayout = (): Layout => {
   const v = store.get<Partial<Layout> | null>(LAYOUT_KEY, null) ?? {};
   return {
-    outH: Number.isFinite(v.outH) ? Math.max(110, Math.min(1200, v.outH!)) : 200, outFolded: v.outFolded === true, listFolded: v.listFolded === true,
+    outH: Number.isFinite(v.outH) ? Math.max(110, Math.min(1200, v.outH!)) : 200, outFolded: v.outOpen !== true, outOpen: v.outOpen === true, listFolded: v.listFolded === true,
     listW: Number.isFinite(v.listW) ? Math.max(160, Math.min(700, v.listW!)) : 240, outTab: v.outTab === 'build' || v.outTab === 'run' || v.outTab === 'cycles' || v.outTab === 'kernal' || v.outTab === 'raster' || v.outTab === 'profile' || v.outTab === 'tests' || v.outTab === 'zp' ? v.outTab : 'problems',
     cycles: v.cycles === true, splitSide: v.splitSide === 'down' ? 'down' : 'right', splitSize: Number.isFinite(v.splitSize) ? Math.max(0.15, Math.min(0.85, v.splitSize!)) : 0.5,
     callName: v.callName !== false, callRegs: v.callRegs === true, heat: v.heat !== false,
@@ -77,7 +80,7 @@ interface AsmState extends Layout {
 }
 
 const without = <T,>(r: Record<string, T>, k: string): Record<string, T> => { const { [k]: _, ...rest } = r; return rest; };
-const layoutOf = (s: Layout): Layout => ({ outH: s.outH, outFolded: s.outFolded, listFolded: s.listFolded, listW: s.listW, outTab: s.outTab, cycles: s.cycles, splitSide: s.splitSide, splitSize: s.splitSize, callName: s.callName, callRegs: s.callRegs, heat: s.heat });
+const layoutOf = (s: Layout): Omit<Layout, 'outFolded'> => ({ outH: s.outH, outOpen: s.outOpen, listFolded: s.listFolded, listW: s.listW, outTab: s.outTab, cycles: s.cycles, splitSide: s.splitSide, splitSize: s.splitSize, callName: s.callName, callRegs: s.callRegs, heat: s.heat });
 
 export const useAssembler = create<AsmState>((set, get) => ({
   ...readLayout(),

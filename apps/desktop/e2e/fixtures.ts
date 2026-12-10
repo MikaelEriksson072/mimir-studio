@@ -109,9 +109,10 @@ export const test = base.extend<Fixtures & Options>({
     // the overview of the analysis after a load (Settings → General, spec 14.1b) is off: it would cover the window
     // each time a test opens a file. The settings are read as the window loads, so it loads again with it off; the
     // overview's own test turns it on. The bottom panel is open, as it was by default: it starts folded now (spec 14.1),
-    // and most tests read it without a click on its tab first (the test of the default takes the choice away again)
+    // and most tests read it without a click on its tab first (the test of the default takes the choice away again).
+    // So is the Assembler's output panel (spec 10.7, Utdatapanelen), as the user left it open (`outOpen`)
     if (await page.evaluate(() => localStorage.getItem('kr.overview')) == null) {
-      await page.evaluate(() => { localStorage.setItem('kr.overview', 'false'); if (localStorage.getItem('kr.bottomPanel') == null) localStorage.setItem('kr.bottomPanel', 'true'); });
+      await page.evaluate(() => { localStorage.setItem('kr.overview', 'false'); if (localStorage.getItem('kr.bottomPanel') == null) localStorage.setItem('kr.bottomPanel', 'true'); if (localStorage.getItem('kr.asmLayout') == null) localStorage.setItem('kr.asmLayout', '{"outOpen":true}'); });
       await page.reload();
       await page.waitForLoadState('domcontentloaded');
     }
