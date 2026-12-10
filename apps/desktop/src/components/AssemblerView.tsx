@@ -20,6 +20,7 @@ import type { AsmChangeRequest, AsmEntry, AsmFolder, AsmStartInfo, BuildResult, 
 import { projectFileName, projectNameProblem } from '../../shared/projects';
 import type { MenuItem, Message } from '../lib/types';
 import { Icon } from '../lib/icons';
+import { HelpTip } from './HelpTip';
 import { LINT_SOURCE, MAKE_SOURCE } from '../lib/assembler';
 import { cx, errorText, fmtBytes } from '../lib/util';
 import { DirSwitch, backKey, unseen, useAltHeld, useDebugDir } from './DebugDir';
@@ -2993,8 +2994,11 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
             <Icon name="sliders" size={14} /></button>
         </div>
         {dbg && (dbg.m instanceof AsmC64
-          ? <p className="scr-howto scr-dbg-note" role="note"><Icon name="info" size={13} /><span>Debugging in the whole C64 (Sindri, VICE's ROMs): {dbg.m.typed} was typed at READY and the program stopped at its first instruction. <b>Continue</b> runs it in the C64's time (at the CPU speed picked in the screen's head) with the screen live; click the screen and type to use the C64's keyboard. The code cannot be changed until you stop; a click left of a line number sets a breakpoint.</span></p>
-          : <p className="scr-howto scr-dbg-note" role="note"><Icon name="info" size={13} /><span>Debugging in Mimir's 6510{machineKind === 'c64' ? ', memory only, as VICE\'s ROMs were not found (set VICE in Settings → Toolchain for the whole C64)' : ''}: the code cannot be changed until you stop. A click left of a line number sets a breakpoint. It has no ROMs or I/O: the KERNAL's printing routines are done on the C64 screen.</span></p>)}
+          // (a line, the rest behind its ?: spec 10.7, Debuggerns anteckningar)
+          ? <p className="scr-howto scr-dbg-note" role="note"><Icon name="info" size={13} /><span className="scr-dbg-line">Debugging in the whole C64: {dbg.m.typed} was typed at READY and the program stopped at its first instruction.</span>
+            <HelpTip label="How debugging works here" align="right" onClose={() => ed.current?.focus()}>It runs in Sindri, with VICE's ROMs. <b>Continue</b> runs it in the C64's time (at the CPU speed picked in the screen's head) with the screen live; click the screen and type to use the C64's keyboard. The code cannot be changed until you stop; a click left of a line number sets a breakpoint.</HelpTip></p>
+          : <p className="scr-howto scr-dbg-note" role="note"><Icon name="info" size={13} /><span className="scr-dbg-line">Debugging in Mimir's 6510{machineKind === 'c64' ? ', memory only, as VICE\'s ROMs were not found' : ''}: the code cannot be changed until you stop.</span>
+            <HelpTip label="How debugging works here" align="right" onClose={() => ed.current?.focus()}>{machineKind === 'c64' ? 'Set VICE in Settings → Toolchain for the whole C64. ' : ''}A click left of a line number sets a breakpoint. It has no ROMs or I/O: the KERNAL's printing routines are done on the C64 screen.</HelpTip></p>)}
         <div className="scr-body">
           <div className="scr-edit-row" ref={editRow}>
             {/* the first editor with its tabs, and the split beside it or under it (each with what it shows at its top) */}
@@ -3062,7 +3066,9 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
                   speed={c64.speed} onSpeed={(dbg ? dbg.m instanceof AsmC64 : machineKind === 'c64') ? v => setC64({ speed: v }) : undefined} rate={rate}
                   media={dbg?.m instanceof AsmC64 ? pic?.media ?? null : null} loadsOn={c64.loads} onLoadsOn={v => setC64({ loads: v })} lanes={c64.lanes} onLanes={l => setC64({ lanes: l })} onLoadMenu={loadMenu}
                   backOn={c64.back} onBackOn={v => setC64({ back: v })} onLoadGo={dbg?.m instanceof AsmC64 && dbg.m.past ? goToTime : null}
-                  keys={dbg?.m instanceof AsmC64 ? { onKey: c64Keys, onBlur: c64Release, hint: backward ? 'Running back: the screen shows the run\'s pictures the last first. The keys typed are not given to the C64 until it stops (Pause).' : dbgBusy ? 'Click the screen and type: the keys go to the C64\'s keyboard (Esc is RUN/STOP, Alt is C=, Tab is CTRL).' : `Stopped on raster line ${dbg.m.m.vic.line}, cycle ${dbg.m.m.vic.lineCycle}: the picture down to that line is this frame's, below it the VIC's registers as they are now. Continue (Ctrl+Enter) runs the C64; click the screen and type for its keyboard.` } : null}
+                  keys={dbg?.m instanceof AsmC64 ? { onKey: c64Keys, onBlur: c64Release, ...(backward ? { hint: 'Running back: the screen shows the run\'s pictures, the last first.', more: 'The keys typed are not given to the C64 until it stops (Pause).' }
+                    : dbgBusy ? { hint: 'Click the screen and type: the keys go to the C64\'s keyboard.', more: 'Esc is RUN/STOP, Alt is C=, Tab is CTRL.' }
+                    : { hint: `Stopped on raster line ${dbg.m.m.vic.line}, cycle ${dbg.m.m.vic.lineCycle}.`, more: 'The picture down to that line is this frame\'s, below it the VIC\'s registers as they are now. Continue (Ctrl+Enter) runs the C64; click the screen and type for its keyboard.' }) } : null}
                   onExtended={v => setC64({ extended: v })} onZoom={z => setC64({ zoom: z })} onMag={m => setC64({ mag: m })} onSize={sz => setC64({ size: sz })}
                   onCopy={t => void navigator.clipboard.writeText(t).then(() => toast('Copied the screen\'s text', 'ok'))} onClose={() => setC64({ open: false })} resetIdle toast={toast} />
               </div>

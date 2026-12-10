@@ -356,6 +356,27 @@ test('the Assembler in the whole C64: RUN typed at READY, stopped at the program
   const screen = page.getByRole('region', { name: 'C64 screen' });
   await expect(screen.getByRole('img')).toBeVisible();
   await expect(page.getByLabel('Text on the C64 screen')).toContainText('READY.');
+  // the notes over the code and under the screen are a line each, the rest behind their ? (spec 10.7, Debuggerns
+  // anteckningar); Esc closes the one over the code and gives the keys back to the code
+  {
+    const note = page.locator('.scr-dbg-note'), keysNote = screen.locator('.c64s-keys');
+    expect((await note.boundingBox())!.height).toBeLessThan(36);
+    expect((await keysNote.boundingBox())!.height).toBeLessThan(30);
+    await expect(keysNote).toHaveText(/^Stopped on raster line \d+, cycle \d+\.\?$/);
+    const q = note.getByRole('button', { name: 'How debugging works here' });
+    await q.click();
+    await expect(page.getByRole('note', { name: 'How debugging works here' })).toContainText('It runs in Sindri, with VICE\'s ROMs. Continue runs it in the C64\'s time');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('note', { name: 'How debugging works here' })).toHaveCount(0);
+    await expect(page.locator('.scr-editor .inputarea')).toBeFocused();
+    await screen.getByRole('button', { name: 'How the C64 screen is used here' }).click();
+    const pop = screen.getByRole('note', { name: 'How the C64 screen is used here' });
+    await expect(pop).toContainText('The picture down to that line is this frame\'s');
+    // (over the picture, not under the screen)
+    expect((await pop.boundingBox())!.y + (await pop.boundingBox())!.height).toBeLessThanOrEqual((await keysNote.boundingBox())!.y);
+    await page.keyboard.press('Escape');
+    await expect(pop).toHaveCount(0);
+  }
   await expect(dbgPanel.getByRole('table', { name: 'Stack' })).toContainText('the end of the run');
   /** a pixel of the picture (in the C64's pixels) as rgb */
   const pixel = (x: number, y: number) => screen.getByRole('img').evaluate((cv: HTMLCanvasElement, at) => { const k = cv.width / 384, d = cv.getContext('2d')!.getImageData(Math.floor(at[0] * k), Math.floor(at[1] * k), 1, 1).data; return [d[0], d[1], d[2]]; }, [x, y]);
@@ -440,8 +461,16 @@ test('the Assembler in the whole C64: RUN typed at READY, stopped at the program
   };
   // (the first instruction on the line: the beam in one of its first cycles, left of the picture before cycle 12)
   const beamOn = (n: number) => new RegExp(`^Raster beam\\. Line ${n}: \\$D012 \\$${hx(n)}, \\$D011 bit 7 ${n >> 8} · cycle \\d\\b`);
+  // (what the screen's note says past its line is behind its ?: spec 10.7, Debuggerns anteckningar)
+  const screenHelp = async (text: string) => {
+    const q = screen.getByRole('button', { name: 'How the C64 screen is used here' });
+    await q.click();
+    await expect(screen.getByRole('note', { name: 'How the C64 screen is used here' })).toContainText(text);
+    await q.click();
+    await expect(screen.getByRole('note', { name: 'How the C64 screen is used here' })).toHaveCount(0);
+  };
+  await screenHelp('a click on a line of the picture runs on to that raster line');
   await page.mouse.move(...await onLine(100));
-  await expect(screen).toContainText('a click on a line of the picture runs on to that raster line');
   let hit = await clickLine(100);
   await expect(screen).toContainText(`Stopped on raster line ${hit}, cycle`);
   await expect(beam).toHaveAttribute('aria-label', beamOn(hit));
@@ -453,7 +482,7 @@ test('the Assembler in the whole C64: RUN typed at READY, stopped at the program
   // what the VIC takes of each line: the KERNAL's screen has 25 bad lines (51, 59 … 243), BA low in cycles 11-53 of
   // each; the line under the pointer says its numbers (one pixel at a time to a bad line: a line can be under a pixel)
   await expect(screen.getByRole('group', { name: /^Cycles the VIC took, line by line/ })).toHaveAttribute('aria-label', /: 25 bad lines, sprite fetches on 0 lines, the CPU waited [\d,]+ cycles in the frame$/);
-  await expect(screen).toContainText('The bars at its left edge are the cycles the VIC takes of each line (red: a bad line, cyan: sprites)');
+  await screenHelp('The bars at its left edge are the cycles the VIC takes of each line (red: a bad line, cyan: sprites)');
   let badLine = '';
   for (let dy = -2; dy <= 3 && !badLine; dy++) {
     const at = await onLine(99);

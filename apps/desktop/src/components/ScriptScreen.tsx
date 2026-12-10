@@ -28,6 +28,7 @@ import { charRom } from '../lib/charrom';
 import { pngOf } from '../lib/gfxmodes';
 import { builtinFont } from '../lib/gfxview';
 import { Icon } from '../lib/icons';
+import { HelpTip } from './HelpTip';
 import { C64, hexRgb } from '../lib/palette';
 import type { ToastKind } from '../lib/types';
 import { cx, errorText } from '../lib/util';
@@ -62,8 +63,9 @@ export interface ScriptScreenProps {
    *  screen, which is then only its text (to copy); `frame` tells one picture from the next */
   picture?: VicScreen | null;
   frame?: number;
-  /** the keys typed with the screen in focus go to a C64 (down, then up); `hint` says so under it */
-  keys?: { onKey: (e: React.KeyboardEvent, down: boolean) => void; onBlur: () => void; hint: string } | null;
+  /** the keys typed with the screen in focus go to a C64 (down, then up); `hint` says so under it in a line, `more`
+   *  behind its ? (spec 10.7, Debuggerns anteckningar) */
+  keys?: { onKey: (e: React.KeyboardEvent, down: boolean) => void; onBlur: () => void; hint: string; more?: string } | null;
   /** more for the screen's head, before its own buttons (the re-assembler's debugger: what the PC's keys are on it) */
   tools?: React.ReactNode;
   /** a row under the head (the re-assembler's debugger: the disks and the tapes mounted, a button for each) */
@@ -902,7 +904,10 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
       </div>
       {shownMedia && <LoadTimeline t={shownMedia} lanes={lanes} onAddr={onLoadAddr} onMenu={onLoadMenu} onGo={onLoadGo} />}
       <pre className="sr-only" aria-label="Text on the C64 screen">{lines.join('\n')}</pre>
-      {keys && <p className="c64s-note c64s-keys">{keys.hint}{aimOn ? ' With Raster on, a click on a line of the picture runs on to that raster line, fast (a breakpoint stops it first).' : ''}{shownLines ? ' The bars at its left edge are the cycles the VIC takes of each line (red: a bad line, cyan: sprites); point at a line for its numbers.' : ''}{shownWrites ? ' The dots are the program\'s writes to the VIC, where the beam was: point at one for the write, click it for its instruction.' : ''}</p>}
+      {keys && (more => <p className="c64s-note c64s-keys"><span className="c64s-line">{keys.hint}</span>{more && <HelpTip label="How the C64 screen is used here" align="right">{more}</HelpTip>}</p>)([keys.more,
+        aimOn ? 'With Raster on, a click on a line of the picture runs on to that raster line, fast (a breakpoint stops it first).' : '',
+        shownLines ? 'The bars at its left edge are the cycles the VIC takes of each line (red: a bad line, cyan: sprites); point at a line for its numbers.' : '',
+        shownWrites ? 'The dots are the program\'s writes to the VIC, where the beam was: point at one for the write, click it for its instruction.' : ''].filter(Boolean).join(' '))}
       {!screen ? <p className="c64s-note">Nothing printed yet. In JavaScript or Python: <code>screen.print("HELLO")</code>; in assembler: <code>lda #'H'</code> <code>jsr $ffd2</code>, or a screen code into <code>$0400</code> and its colour into <code>$d800</code>, as on a C64.{font.state === 'none' ? ' The letters are Mimir\'s own: VICE\'s character ROM was not found (Settings → Toolchain → VICE).' : ''}</p>
         : other ? <p className="c64s-note">Printed on {screen.cols}×{screen.rows}{screen.c64 ? ' (the whole C64\'s screen)' : ''}: shown from its top left. The next run gets {sizeText}.</p>
         : font.state === 'none' && !screen.font ? <p className="c64s-note">The letters are Mimir's own, without the graphics: VICE's character ROM was not found (Settings → Toolchain → VICE).</p> : null}

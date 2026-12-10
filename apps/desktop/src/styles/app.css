@@ -2951,6 +2951,13 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .c64s-body.keys { outline: none; cursor: text; }
 .c64s-body.keys:focus-visible, .c64s-body.keys:focus { box-shadow: inset 0 0 0 2px var(--accent); }
 .c64s-note.c64s-keys { color: var(--fg-3); }
+/* the debuggers' notes in a line, the rest behind their ? (spec 10.7, Debuggerns anteckningar): over the Assembler's code,
+   and under the C64 screen, where the box opens upwards over the picture */
+.c64s-note.c64s-keys { display: flex; align-items: center; gap: 6px; }
+.c64s-keys > .c64s-line, .scr-dbg-note > .scr-dbg-line { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.c64s-keys .help-pop { top: auto; bottom: calc(100% + 6px); color: var(--fg-2); }
+.scr-howto.scr-dbg-note { align-items: center; }
+.scr-howto.scr-dbg-note > .icon { top: 0; }
 /* files dropped on an Assembler project: the banner lets the file list under it take the drop, a folder there marked */
 .drop.asm-drop { pointer-events: none; background: transparent; place-items: end center; padding-bottom: 48px; }
 .drop.asm-drop > div { max-width: 640px; background: rgba(20, 18, 50, 0.92); }

@@ -5587,7 +5587,7 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     fel); och en sprites DMA räknades som 21 eller 42 rader från starten, så utsträckta spritar tog inga cykler från
     koden efter det och koden sprang före strålen.
   - När körningen står still är bilden den här bildens rader ned till strålen, uppspelade cykel för cykel, och därunder
-    registren som de är nu. Raden under skärmen säger vilken rasterrad och cykel den stannade på. Klickar man på skärmen och skriver går tangenterna till C64:ans
+    registren som de är nu. Raden under skärmen säger vilken rasterrad och cykel den stannade på (resten bakom dess ?, se *Debuggerns anteckningar*). Klickar man på skärmen och skriver går tangenterna till C64:ans
   tangentbordsmatris (`c64Key`, `c64Held`: bokstäver, siffror och tangenter efter platsen, skiljetecken efter tecknet; Esc
   är RUN/STOP, Alt C=, Tab CTRL, F2 SHIFT och F1, uppåt och vänster SHIFT och nedåt och höger).
   - **Visningar** (2026-12-09, användarens önskan: "nu är det tid att göra gui renare … när man trycker på en liten
@@ -6060,6 +6060,19 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     Ctrl+J (*Toggle bottom panel*) fäller ihop och öppnar utdatapanelen där, som användarens eget val (`outOpen`). På
     de andra flikarna (Graphics, Memory, …) har panelen under *Messages* (och bandet) som förut. Prövat: e2e *one panel
     under the code in an Assembler project: …*.
+  - **Debuggerns anteckningar** (2026-12-10, användaren valde dem härnäst). Medan programmet debuggas stod två rader
+    över koden (vad som körs, att RUN skrevs vid READY, hur *Continue* kör, tangentbordet, att koden inte kan ändras,
+    brytpunkterna) och tre under C64-skärmen (raden den stannade på, vad bilden är ovanför och nedanför den, Continue,
+    tangentbordet). Nu är var och en **en rad**, och resten står bakom ett **?** i radens slut, som hjälptexterna i
+    Graphics och Memory (`HelpTip`, 14.1 *Hjälptexterna*): över koden "Debugging in the whole C64: RUN was typed at READY
+    and the program stopped at its first instruction." (i Mimirs 6510 "…: the code cannot be changed until you stop", med
+    "memory only, as VICE's ROMs were not found" när de saknas), rutan *How debugging works here* med resten (Esc stänger
+    den och ger tangenterna tillbaka till koden); under skärmen "Stopped on raster line 225, cycle 57.", "Click the
+    screen and type: the keys go to the C64's keyboard." medan det körs, "Running back: the screen shows the run's
+    pictures, the last first." bakåt, och rutan *How the C64 screen is used here* med resten och vad som sägs om
+    *Raster*, VIC:ens cykelstaplar och skrivningarna när de är på; den öppnas uppåt, över bilden. En rad som inte får
+    plats slutar med …. Skärmens rad är `ScriptScreen`s (`keys.hint`, resten `keys.more`), så re-assemblerns debugger
+    har den likadan. Prövat: e2e *the Assembler in the whole C64: …* (en rad var, rutornas text, Esc, rutan över bilden).
 - **C64-skärmen** bredvid koden är skripteditorns (samma inställningar): vad programmet skriver ut och skriver till
   skärmminnet medan det körs i Mimir.
   - **Som en C64 efter reset** (2026-12-07; användaren: "ser man cursor längst upp till vänster i början. Skulle vilja
