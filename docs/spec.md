@@ -5447,7 +5447,7 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   ett eget ångra-steg: Ctrl+Z tar tillbaka uppläggningen och låter den nya raden stå. Ingenting assembleras: raden
   läses som etiketter, sats och kommentar.
   - **Av och på:** knappen *Format assist* i Assemblerns verktygsrad (en ikon, tänd när det är på), kryssrutan
-    *Settings → Format assist → Lay out each line as I press Return* och paletten (`formatAssist` i `store/ui.ts`, av
+    *Settings → Format assist → Lay out each line as I leave it* och paletten (`formatAssist` i `store/ui.ts`, av
     från början, sparas av appen). Knappens pil har en meny: av/på, *Format the whole file now* (med rader markerade:
     *Format the lines selected now*) och *The rules…*, som öppnar Settings på sidan.
   - **Hela filen:** Shift+Alt+F, editorns högerklicksmeny (*Format by the rules*), pilens meny och paletten lägger upp
@@ -5492,8 +5492,24 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     Mimirs egna ändringar) med `\n` → `formatOnReturn`, i båda editorerna (också delningens); ändringarna görs direkt
     med `executeEdits` mellan två ångra-stopp. Monacos egen *format on type* används inte: den räknar ändringarna i sin
     worker och släpper dem om något skrivs på den nya raden under tiden.
-  - Inte byggt: regler per projekt, reglerna gissade ur en fils egen uppställning, uppläggning när raden lämnas på
-    annat sätt än med Return (piltangenter, klick) eller när text klistras in, och skriptens 6510-editor.
+  - **Raden lämnas på annat sätt än med Return** (2026-12-10). Användaren: "formatera även när raden lämnas med
+    piltangenter", och sedan: "räkna allt som lämnar raden". En rad som det skrivits i läggs upp på samma sätt när
+    markören hamnar på en annan rad, vad som än tar den dit: piltangenterna (också vänsterpil i radens början och
+    högerpil i dess slut), Page Up och Page Down, Ctrl+Home och Ctrl+End, ett klick på en annan rad, Go to line, ett
+    problem eller en etikett man går till. Markören hamnar där den sattes (en rad längre ner när den står under en
+    etikett som fick en egen rad), och uppläggningen är ett eget ångra-steg som Returns. En rad som bara passeras
+    lämnas som den är, och en rad vars uppläggning togs tillbaka med Ctrl+Z läggs inte upp igen när markören går
+    vidare. Medan något är markerat (Shift+pil, ett drag med musen) eller det finns flera markörer väntar
+    uppläggningen tills en ensam markör står på en annan rad, eftersom markeringens ändar står i texten den skulle
+    flytta; den som ett musklick begär väntar tills knappen släpps, så att ingen text flyttas under ett drag. Att byta
+    fil eller lämna editorn (ett klick i verktygsraden) lämnar inte raden: markören står kvar i den. I editorn:
+    `typedIn` är raden markören står i sedan något skrivits, tagits bort eller klistrats in i den
+    (`onDidChangeModelContent`: en ändring, utan radbyte, på markörens rad, inte hela rader som tas bort (då står
+    markören i en rad ingen skrev i), inte ångra/gör om och inte format assists egna ändringar, `fmtOwn`);
+    `onDidChangeCursorSelection` med en ensam tom markör på en annan rad → `formatOnLeave`. Kryssrutan heter *Lay
+    out each line as I leave it*.
+  - Inte byggt: regler per projekt, reglerna gissade ur en fils egen uppställning, uppläggning när flera rader
+    klistras in, och skriptens 6510-editor.
 - **Templates**: färdig kod (en raster-IRQ, en stabil raster-IRQ, en sprite-multiplexer, en scroller, musik i en IRQ)
   är en flik i *Macros and code*, se 10.8.
 - **Debuggerns rad** (2026-11-25): raden programräknaren står på markeras i koden (▶ och bandet, rött på en brytpunkt),

@@ -305,8 +305,9 @@ export function SettingsModal({ settings, prefs: prefs0, desktop, editors, asm: 
     ] },
     { id: 'format', label: 'Format assist', group: 'App', where: desktop ? 'Kept by the app, for every Assembler project.' : 'Running outside the desktop app.', sections: [
       { items: [
-        pchk('formatAssist', 'Lay out each line as I press Return', 'In the Assembler\'s editor: type the code straight on, and the line you leave falls into place by the rules below.',
+        pchk('formatAssist', 'Lay out each line as I leave it', 'In the Assembler\'s editor: type the code straight on, and the line you leave falls into place by the rules below.',
           'With format assist on, Return lays out the line the caret leaves: its label goes to the label column, its code to the code column, the operand and the comment to theirs. The new line starts where code goes; a label typed there moves out to the left by itself when you press Return again. Only the line you leave changes, as a step of its own: Ctrl+Z takes the layout back and leaves the new line.\n'
+          + 'A line you typed in is laid out the same way however you leave it for another line: the arrow keys, Page Up and Page Down, Ctrl+Home and Ctrl+End, a click in another line, Go to line, a problem or a label you go to. The caret goes where you put it. A line you only pass is left as it is. While you select text the layout waits, until the caret stands alone in another line.\n'
           + 'Strings and comments are never changed, nor the lines of a block comment or a line Mimir does not know how to read (a statement that goes on from the line above).\n'
           + 'The Format button in the Assembler\'s toolbar turns it on and off too. Its arrow, Shift+Alt+F and the editor\'s right-click menu lay out the lines selected, or the whole file, by the same rules, whether format assist is on or not.'),
       ] },

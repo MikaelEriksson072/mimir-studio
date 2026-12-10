@@ -1,5 +1,6 @@
-/* Format assist in an Assembler project (spec 10.7, Format assist): Return lays out the line typed by the rules of
- * Settings → Format assist, the Format button turns it on and off, and its menu lays out a whole file. */
+/* Format assist in an Assembler project (spec 10.7, Format assist): a line typed in is laid out as the caret leaves it
+ * (Return, the arrow keys, a click), by the rules of Settings → Format assist, the Format button turns it on and off,
+ * and its menu lays out a whole file. */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
@@ -95,12 +96,12 @@ test('format assist in the Assembler: Return lays out the line typed by the rule
   await test.step('the rules in Settings → Format assist, with a sample that follows them; the Format menu lays out the whole file by them', async () => {
     const more = bar.getByRole('button', { name: 'Format the source' });
     await more.click();
-    await expect(menu.getByRole('menuitemcheckbox', { name: /^Format assist: Return lays out the line by the rules/ })).toHaveAttribute('aria-checked', 'true');
+    await expect(menu.getByRole('menuitemcheckbox', { name: /^Format assist: a line is laid out by the rules as you leave it/ })).toHaveAttribute('aria-checked', 'true');
     await menu.getByRole('menuitem', { name: /^The rules…/ }).click();
     const set = page.getByRole('dialog', { name: 'Settings' });
     await expect(set.getByRole('tab', { name: 'Format assist' })).toHaveAttribute('aria-selected', 'true');
     await expect(set.getByRole('heading', { level: 3 })).toHaveText(['Columns', 'Labels, directives and comments', 'Writing', 'A sample by these rules']);
-    await expect(set.getByLabel('Lay out each line as I press Return')).toBeChecked();
+    await expect(set.getByLabel('Lay out each line as I leave it')).toBeChecked();
     const sample = set.getByLabel('A sample laid out by the rules');
     await expect(sample).toContainText('start:  lda #$0E                        // light blue\n        sta BORDER\n');
     await set.getByLabel('Code column', { exact: true }).selectOption('4');
@@ -147,7 +148,7 @@ test('format assist in the Assembler: Return lays out the line typed by the rule
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     const set = page.getByRole('dialog', { name: 'Settings' });
     await set.getByRole('tab', { name: 'Format assist' }).click();
-    await set.getByLabel('Lay out each line as I press Return').uncheck();
+    await set.getByLabel('Lay out each line as I leave it').uncheck();
     await set.getByRole('button', { name: 'Save settings' }).click();
     await expect(set).toBeHidden();
     await expect(assist).toHaveAttribute('aria-pressed', 'false');
@@ -187,4 +188,98 @@ test('format assist in 64tass: labels without a colon at the label column, the c
     '        .pend',
     '',
   ].join('\n'));
+});
+
+test('format assist: a line typed in is laid out however the caret leaves it (the arrow keys, a click, Page Up), the caret where it was put; a line only passed is not, a selection makes it wait, and a layout taken back with Ctrl+Z stays back', async ({ workDir: work, app, page }) => {
+  const dir = join(work, 'fmtleave');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'main.asm'), 'BasicUpstart2(start)\n// gone\nstart: LDA #1 // one\n        rts\n');
+  // (on from the start, a label on a line of its own: a line more comes above the caret)
+  await page.evaluate(() => { localStorage.setItem('kr.formatAssist', 'true'); localStorage.setItem('kr.asmFormat', JSON.stringify({ label: 'own' })); });
+  await page.reload();
+  await page.waitForLoadState('domcontentloaded');
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await page.locator('.scr-editor .view-lines').waitFor();
+  const editor = page.locator('.scr-editor');
+  const assist = page.locator('.asm-toolbar').getByRole('button', { name: 'Format assist', exact: true });
+  const disk = () => readFileSync(join(dir, 'main.asm'), 'utf8');
+  /** a line of code at the code column with its comment at the comment column */
+  const laid = (code: string, comment: string) => `        ${code}`.padEnd(40) + comment;
+  const file = (...lines: string[]) => ['BasicUpstart2(start)', ...lines].join('\n');
+  await expect(assist).toHaveAttribute('title', /as you leave a line you typed in \(Return, the arrow keys, a click in another line\)/);
+  await editor.locator('.view-lines').click();
+  await expect(editor.locator('.inputarea')).toBeFocused();
+
+  await test.step('typed in the last line and left upwards: laid out; the lines only passed are as they were, also the one the caret is in after a line was taken away', async () => {
+    await page.keyboard.press('Control+Home');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Control+Shift+k');
+    await expect.poll(disk).toBe(file('start: LDA #1 // one', '        rts', ''));
+    for (let i = 0; i < 2; i++) await page.keyboard.press('ArrowDown');
+    await page.keyboard.type('loop: INC $d020 // flash');
+    await page.keyboard.press('ArrowUp');
+    await expect.poll(disk).toBe(file('start: LDA #1 // one', '        rts', 'loop:', laid('inc $d020', '// flash')));
+  });
+
+  await test.step('Ctrl+Z takes the layout back, and the line is not laid out again as the caret goes on', async () => {
+    await page.keyboard.press('Control+z');
+    await expect.poll(disk).toBe(file('start: LDA #1 // one', '        rts', 'loop: INC $d020 // flash'));
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('ArrowUp');
+    // (what is typed next, two lines up, reaches the disk: the line taken back is still as typed then)
+    await page.keyboard.press('End');
+    await page.keyboard.type('!');
+    await expect.poll(disk).toBe(file('start: LDA #1 // one!', '        rts', 'loop: INC $d020 // flash'));
+  });
+
+  await test.step('left downwards: the label gets a line of its own above the caret, which stays in the line the key put it in; the right arrow at a line\'s end leaves it too', async () => {
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(disk).toBe(file('start:', laid('lda #1', '// one!'), '        rts', 'loop: INC $d020 // flash'));
+    await page.keyboard.press('End');
+    await page.keyboard.type(' // back');
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(disk).toBe(file('start:', laid('lda #1', '// one!'), laid('rts', '// back'), 'loop: INC $d020 // flash'));
+  });
+
+  await test.step('left with a click: laid out as the button is let go; while lines are selected the layout waits for the caret alone in another line', async () => {
+    await page.keyboard.press('End');
+    await page.keyboard.type('!');
+    await editor.locator('.view-line', { hasText: 'BasicUpstart2' }).click();
+    await expect.poll(disk).toBe(file('start:', laid('lda #1', '// one!'), laid('rts', '// back'), 'loop:', laid('inc $d020', '// flash!')));
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('End');
+    await page.keyboard.type(' NOP');
+    await page.keyboard.press('Shift+ArrowDown');
+    await page.keyboard.press('Control+c');
+    await expect.poll(disk).toBe(file('start: NOP', laid('lda #1', '// one!'), laid('rts', '// back'), 'loop:', laid('inc $d020', '// flash!')));
+    // (the selection let go a line further down: the label's code gets its own line above the caret, which is in the
+    // line it went to still, as what is typed next shows)
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(disk).toBe(file('start:', '        nop', laid('lda #1', '// one!'), laid('rts', '// back'), 'loop:', laid('inc $d020', '// flash!')));
+    await page.keyboard.press('End');
+    await page.keyboard.type('?');
+    await expect.poll(disk).toBe(file('start:', '        nop', laid('lda #1', '// one!'), laid('rts', '// back?'), 'loop:', laid('inc $d020', '// flash!')));
+  });
+
+  await test.step('Ctrl+End and Page Up leave a line as the arrows do; off: nothing is laid out', async () => {
+    await page.keyboard.press('Control+End');
+    await page.keyboard.press('Home');
+    await page.keyboard.type('end: ');
+    await page.keyboard.press('PageUp');
+    await expect.poll(disk).toBe(file('start:', '        nop', laid('lda #1', '// one!'), laid('rts', '// back?'), 'loop:', 'end:', laid('inc $d020', '// flash!')));
+    await assist.click();
+    await expect(assist).toHaveAttribute('aria-pressed', 'false');
+    await editor.locator('.view-lines').click();
+    await expect(editor.locator('.inputarea')).toBeFocused();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type(' LDA');
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.type('x');
+    await expect.poll(disk).toBe(file('start:', '        nop', laid('lda #1', '// one!'), laid('rts', '// back?'), 'loop:', 'end:x', laid('inc $d020', '// flash!') + ' LDA'));
+  });
 });

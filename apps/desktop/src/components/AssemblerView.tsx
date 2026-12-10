@@ -664,6 +664,8 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   /** the file the split shows, when it is one the editor opens (a text of the folder, a source read from outside it) */
   const side = split && state !== 'fallback' && (split.path in texts || typeof outside[split.path] === 'string') ? split.path : null;
 
+  /** format assist is changing the text itself: not something typed in a line */
+  const fmtOwn = useRef(false);
   /** a source's model in `editor` that format assist lays out (a file of the folder, not one read from outside it) */
   const formatTarget = (editor: Monaco.editor.IStandaloneCodeEditor | null) => {
     const model = editor?.getModel(), p = model ? pathOfUri(model.uri) : null;
@@ -691,9 +693,29 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       after.push(new monaco.Selection(n + grown, ind.length + 1, n + grown, ind.length + 1));
     }
     if (!edits.length) return;
-    ed0.pushUndoStop();
-    ed0.executeEdits('mimir.format-assist', edits, after);
-    ed0.pushUndoStop();
+    fmtOwn.current = true;
+    try {
+      ed0.pushUndoStop();
+      ed0.executeEdits('mimir.format-assist', edits, after);
+      ed0.pushUndoStop();
+    } finally { fmtOwn.current = false; }
+  };
+  /** Format assist: the caret left line `n`, typed in, for another line (the arrow keys, Page Up, Ctrl+End, a click,
+   *  Go to line …). It is laid out as Return lays it out, and the caret stays where it was put (a line lower when it
+   *  is below a label that got a line of its own). An undo step of its own, as Return's. */
+  const formatOnLeave = (ed0: Monaco.editor.IStandaloneCodeEditor, n: number) => {
+    const t = fmt.current.on ? formatTarget(ed0) : null, monaco = monacoRef.current, at = ed0.getPosition();
+    if (!t || !monaco || !at || at.lineNumber === n || n > t.model.getLineCount()) return;
+    const lines = t.model.getLinesContent();
+    const c = asmFormat(lines, t.rules, fmt.current.lang, { from: n, to: n }).changes.find(x => x.line === n);
+    if (!c) return;
+    const line = at.lineNumber + (at.lineNumber > n ? c.text.length - 1 : 0);
+    fmtOwn.current = true;
+    try {
+      ed0.pushUndoStop();
+      ed0.executeEdits('mimir.format-assist', [{ range: new monaco.Range(n, 1, n, lines[n - 1].length + 1), text: c.text.join('\n') }], [new monaco.Selection(line, at.column, line, at.column)]);
+      ed0.pushUndoStop();
+    } finally { fmtOwn.current = false; }
   };
   /** The lines selected, or with none the whole file, laid out by the rules (the Format button's menu, Shift+Alt+F,
    *  the editor's menu, the palette): whether format assist is on or not. */
@@ -712,8 +734,8 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     ed0.pushUndoStop();
     toast(`${what}: ${plural(changes.length, 'line')} laid out by the rules (Ctrl+Z takes it back)`, 'ok');
   };
-  const fmtActs = useRef({ ret: formatOnReturn, now: formatNow });
-  fmtActs.current = { ret: formatOnReturn, now: formatNow };
+  const fmtActs = useRef({ ret: formatOnReturn, leave: formatOnLeave, now: formatNow });
+  fmtActs.current = { ret: formatOnReturn, leave: formatOnLeave, now: formatNow };
 
   /** what both editors have: the keys, the menu's items, the gutter's clicks, the lines chosen (which Cycles counts and
    *  the bookmarks take) and the byte count beside them; returns what places that count */
@@ -800,6 +822,33 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     // (onDidType: what the keyboard typed, after it is in the text; not a paste, an undo or an edit of Mimir's. It is
     // the editor's own event for formatting as one types, which its typings leave out)
     (editor as unknown as { onDidType?: (l: (text: string) => void) => Monaco.IDisposable }).onDidType?.(text => { if (text === '\n' || text === '\r\n') fmtActs.current.ret(editor); });
+    // … and a line typed in is laid out too as the caret leaves it, whatever takes it to another line: the arrow keys,
+    // Page Up, Ctrl+End, a click, Go to line, a problem or a label gone to. `typedIn` is the line the caret is in once
+    // something was typed, taken away or pasted in it: not a Return, which lays out by itself; not an undo, so that a
+    // layout taken back stays back; not whole lines taken away, which leaves the caret in a line nothing was typed in;
+    // not a change elsewhere in the file. A line only passed is left as it is. While something is selected, or there
+    // are several carets, the layout waits (the selection's ends are in the text it would move); and one the mouse
+    // asks for waits until its button is let go, so that no text moves under a drag.
+    let typedIn: { uri: string; line: number } | null = null;
+    const left = () => {
+      const was = typedIn, m = editor.getModel(), sels = editor.getSelections();
+      if (!was || !m || sels?.length !== 1 || !sels[0].isEmpty() || sels[0].positionLineNumber === was.line) return;
+      typedIn = null;
+      if (was.uri === m.uri.toString()) fmtActs.current.leave(editor, was.line);
+    };
+    editor.onDidChangeModelContent(e => {
+      if (fmtOwn.current) return;
+      const m = editor.getModel(), c = e.changes.length === 1 ? e.changes[0] : null, sel = editor.getSelection(), r = c?.range;
+      const here = !!c && !!r && !!sel && !c.text.includes('\n') && sel.startLineNumber <= r.endLineNumber && sel.endLineNumber >= r.startLineNumber;
+      const wholeLines = !!m && !!c && !!r && c.text === '' && r.endLineNumber > r.startLineNumber && ((r.startColumn === 1 && r.endColumn === 1) || m.getLineMaxColumn(r.startLineNumber) === r.startColumn);
+      typedIn = m && r && here && !wholeLines && fmt.current.on && !e.isUndoing && !e.isRedoing && !e.isFlush ? { uri: m.uri.toString(), line: r.startLineNumber } : null;
+    });
+    editor.onDidChangeModel(() => { typedIn = null; });
+    editor.onDidChangeCursorSelection(e => {
+      if (!typedIn) return;
+      if (e.source === 'mouse') window.addEventListener('mouseup', () => setTimeout(left, 0), { once: true, capture: true });
+      else left();
+    });
     editor.addAction({ id: 'mimir.format', label: 'Format by the rules', keybindings: [monaco.KeyMod.Shift | monaco.KeyMod.Alt | monaco.KeyCode.KeyF], contextMenuGroupId: '1_modification', contextMenuOrder: 0.4, run: here(() => fmtActs.current.now(editor)) });
     // bookmarks, as the re-assembler's on its lines: Ctrl+F2 adds or edits the one on the caret's line (a selection: an
     // area), Alt+F2 / Alt+Shift+F2 go to the next / previous one (F2 renames here)
@@ -2189,7 +2238,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   const formatMenu = (e: ReactMouseEvent<HTMLElement>) => {
     const r = e.currentTarget.getBoundingClientRect(), s = act().e?.getSelection(), lines = !!s && !s.isEmpty();
     onMenu(r.right - 300, r.bottom + 2, [
-      { label: 'Format assist: Return lays out the line by the rules', checked: formatAssist, run: () => useUi.getState().set({ formatAssist: !formatAssist }) },
+      { label: 'Format assist: a line is laid out by the rules as you leave it', checked: formatAssist, run: () => useUi.getState().set({ formatAssist: !formatAssist }) },
       { sep: true },
       { label: lines ? 'Format the lines selected now' : 'Format the whole file now', key: 'Shift+Alt+F', run: () => formatNow(act().e) },
       { label: 'The rules… (the columns, labels, directives, case)', icon: 'sliders', run: onFormatRules },
@@ -3057,7 +3106,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
           {/* format assist (spec 10.7): on or off, and on its arrow the source laid out now and the rules */}
           <span className="tb-split asm-format-split">
             <button className={cx('btn asm-view asm-format-btn', formatAssist && 'on')} aria-label="Format assist" aria-pressed={formatAssist} onClick={() => useUi.getState().set({ formatAssist: !formatAssist })}
-              title={formatAssist ? 'Format assist is on: as you press Return the line is laid out by your rules (labels, code, operands and comments at their columns). A click turns it off; Ctrl+Z takes a layout back'
+              title={formatAssist ? 'Format assist is on: as you leave a line you typed in (Return, the arrow keys, a click in another line) it is laid out by your rules (labels, code, operands and comments at their columns). A click turns it off; Ctrl+Z takes a layout back'
                 : 'Format assist: type the code straight on, and as you press Return the line is laid out by your rules (labels, code, operands and comments at their columns, instructions in lower case). The arrow has the rules, and lays out a whole file now'}>
               <Icon name="format" size={14} /><span className="lbl">Format assist</span></button>
             <button className="btn tb-split-more" aria-label="Format the source" aria-haspopup="menu" aria-expanded={menuOwner === 'asm-format'}
