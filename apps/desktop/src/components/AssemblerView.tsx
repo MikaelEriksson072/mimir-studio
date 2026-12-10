@@ -24,6 +24,7 @@ import { HelpTip } from './HelpTip';
 import { LINT_SOURCE, MAKE_SOURCE } from '../lib/assembler';
 import { cx, errorText, fmtBytes } from '../lib/util';
 import { DirSwitch, backKey, unseen, useAltHeld, useDebugDir } from './DebugDir';
+import { SNAPS_MOST, SnapshotsButton, debugSnaps, dropDebugSnaps, takeDebugSnap, type DebugSnap } from './DebugSnapshots';
 import { asmMachineOf, NO_TABS, useAssembler, type AsmMachineKind, type AsmSplit, type AsmTabs } from '../store/assembler';
 import { runDebugCommands } from '../lib/scriptdebug';
 import { useAsmLink, type AsmBuilt, type AsmDropped, type AsmInsert, type AsmSidChoice } from '../store/asmlink';
@@ -625,7 +626,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   /** (`soft`: the debugger's line, scrolled to only when it is out of view, the focus left where it is) */
   const reveal = useRef<{ path: string; line: number; col?: number; soft?: boolean } | null>(null);
   /** what the editor's keys and the gutter do (the editor is made once; these change every render) */
-  const keys = useRef({ debugger: () => { }, block: () => { }, run: () => { }, build: () => { }, step: () => { }, over: () => { }, out: () => { }, loop: () => { }, back: () => { }, backOver: () => { }, backOut: () => { }, runBack: () => { }, cont: () => { }, toggleBp: (_p: string, _line: number) => { }, write: () => { }, open: (_p: string, _o?: OpenAt) => { }, tab: (_step: number) => { }, closeTab: () => { },
+  const keys = useRef({ debugger: () => { }, block: () => { }, run: () => { }, build: () => { }, step: () => { }, over: () => { }, out: () => { }, loop: () => { }, back: () => { }, backOver: () => { }, backOut: () => { }, runBack: () => { }, snap: () => { }, lastSnap: () => { }, cont: () => { }, toggleBp: (_p: string, _line: number) => { }, write: () => { }, open: (_p: string, _o?: OpenAt) => { }, tab: (_step: number) => { }, closeTab: () => { },
     bookmark: () => { }, bmJump: (_dir: 1 | -1) => { }, bmClick: (_p: string, _line: number) => { }, bmSync: () => { }, bmFlush: () => { }, codeLib: (_kind: CodeLibKind) => { },
     split: () => { }, side: (_p: string, _o?: OpenAt) => { } });
 
@@ -1318,7 +1319,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   const asmNeeds = dbg?.m instanceof AsmC64 && !dbg.m.past ? 'It needs the run\'s past kept: Rewind in the C64 screen\'s Views (the icon in its head), with the Timeline on' : '';
   const busyRef = useRef(false), pauseReq = useRef(false), starting = useRef(false);
   const [kept, setKept] = useState<AsmRunKept | null>(null);
-  useEffect(() => () => { pauseReq.current = true; }, []);
+  useEffect(() => () => { pauseReq.current = true; dropDebugSnaps('asm'); }, []);
   /** VICE's ROMs for the whole C64 (asked for until found; null: there are none), and whether Debug has said that it
    *  runs in memory only without them */
   const roms = useRef<Roms | null | undefined>(undefined), toldNoRoms = useRef(false);
@@ -1528,6 +1529,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   };
   const finishDbg = (d: Debugging) => {
     setDbg(null); dbgRef.current = null;
+    dropDebugSnaps('asm', d);
     const { text, ok } = keepRun(d);
     ui.set({ outTab: 'run', outFolded: false });
     toast(text, ok ? 'ok' : 'warn');
@@ -1783,6 +1785,8 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     const d = dbgRef.current;
     if (!d) return;
     setDbg(null); dbgRef.current = null; busyRef.current = false; setDbgBusy(false); heldKeys.current.clear();
+    // (its snapshots go with it: the sources can change now, and a snapshot is of the program as it was assembled)
+    dropDebugSnaps('asm', d);
     if (quiet) return;
     if (d.m instanceof AsmC64) { const { text } = keepRun(d); ui.set({ outTab: 'run', outFolded: false }); toast(text, 'info'); return; }
     toast('Debugging stopped', 'info');
@@ -1807,7 +1811,39 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   };
   // (set back in time, the keys held are the ones recorded: let go when a key is pressed there, not by the focus)
   const c64Release = () => { heldKeys.current.clear(); const m = dbgRef.current?.m; if (m instanceof AsmC64 && !m.past?.back) m.setKeys([]); };
-  keys.current = { ...keys.current, debugger: () => void runInDebugger(), block: () => askBlock(), run: () => void run(), build: () => void doBuild(false), step: () => (dirBack() ? backDbg() : stepDbg()), over: () => (dirBack() ? backOverDbg() : overDbg()), out: () => (dirBack() ? backOutDbg() : outDbg()), loop: loopDbg, back: backDbg, backOver: backOverDbg, backOut: backOutDbg, runBack: runBackDbg, cont: () => (dirBack() ? runBackDbg() : contDbg()), toggleBp,
+  // Snapshots (spec 10.7, Snapshots; as the re-assembler's debugger has them): the whole C64 as it stands kept with a
+  // name (AsmC64.snapshot), running or stopped, and set back to it later to go on from that moment again (restore):
+  // within the run recorded as a click on its time in the timeline, else as a new run from it. They are of the Debug
+  // they were taken in, and go when it stops.
+  const snapWhy = !(dbg?.m instanceof AsmC64) ? 'A snapshot needs the whole C64 (Runs in: Whole C64): this run is in memory only' : backward ? 'Pause the run backwards first' : null;
+  const takeSnapDbg = () => {
+    const d = dbgRef.current, m = d?.m;
+    if (!d) return;
+    if (!(m instanceof AsmC64)) { toast('A snapshot needs the whole C64 (Runs in: Whole C64): this run is in memory only', 'info'); return; }
+    if (backRun.current) { toast('Pause the run backwards first', 'info'); return; }
+    // (Ctrl, Shift and Alt of the snapshot's own key, held with the C64's screen in focus, are not held in it)
+    const mod = /^(Control|Shift|Alt)/, held = [...heldKeys.current];
+    if (!m.past?.back && held.some(([code]) => mod.test(code))) m.setKeys(c64Held(held.filter(([code]) => !mod.test(code)).map(([code, key]) => ({ code, key }))));
+    const l = asmLineAt(d.c, m.cpu.pc), where = `$${h4(m.cpu.pc)}${l ? `, ${l.file} line ${l.line}` : ''}`;
+    const snap = takeDebugSnap('asm', d, m, null, secondsText(m.cycles), where);
+    if (!snap) { toast(`There are ${SNAPS_MOST} snapshots, as many as are kept: remove one first (Snapshots, beside Stop)`, 'warn'); return; }
+    toast(`${snap.name} taken at ${snap.time}, ${where}: Snapshots beside Stop sets the C64 back to it`, 'ok');
+  };
+  const goSnapDbg = (snap: DebugSnap) => {
+    const d = dbgRef.current, m = d?.m;
+    if (!d || snap.run !== d || !(m instanceof AsmC64)) return;
+    if (backRun.current) { toast('Pause the run backwards first', 'info'); return; }
+    const running = busyRef.current;
+    if (!running) { d.prev = regsOf(m); keysUp(m); }
+    let how: 'line' | 'new';
+    try { how = m.restore(snap.s); } catch (e) { toast(errorText(e), 'err'); return; }
+    m.keepPast(backOn);
+    toast(how === 'line' ? `The C64 is back at ${snap.name}, ${snap.time}. What the run recorded after it stays until something else is done to the C64` : `The C64 is back at ${snap.name}, ${snap.time}: the run starts again from it`, 'info');
+    if (running) { showPic(m, false); return; }
+    stopped(d);
+  };
+  const lastSnapDbg = () => { const d = dbgRef.current, s = d ? debugSnaps('asm').find(x => x.run === d) : null; if (s) goSnapDbg(s); else if (d) toast('No snapshot is taken yet: Snapshots beside Stop, or Ctrl+F9', 'info'); };
+  keys.current = { ...keys.current, snap: takeSnapDbg, lastSnap: lastSnapDbg, debugger: () => void runInDebugger(), block: () => askBlock(), run: () => void run(), build: () => void doBuild(false), step: () => (dirBack() ? backDbg() : stepDbg()), over: () => (dirBack() ? backOverDbg() : overDbg()), out: () => (dirBack() ? backOutDbg() : outDbg()), loop: loopDbg, back: backDbg, backOver: backOverDbg, backOut: backOutDbg, runBack: runBackDbg, cont: () => (dirBack() ? runBackDbg() : contDbg()), toggleBp,
     // (Ctrl+S writes the file of the editor used; in the split Ctrl+Tab is its next file and Ctrl+F4 closes it)
     write: () => { const p = act().path; if (p) void write(p); }, open: openFile, tab: step => { if (act().side) stepSide(step); else stepTab(step); },
     closeTab: () => { if (act().side) closeSplit(); else if (shownRef.current) closeTabs([shownRef.current]); }, codeLib: (k: CodeLibKind, into?: string) => codeLibAdd(k, into),
@@ -2842,8 +2878,11 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!activeRef.current || document.querySelector('[role="dialog"]')) return;
-      if ((e.target as HTMLElement | null)?.closest?.('.monaco-editor, textarea, .c64s-body.keys')) return;
       const ctrl = e.ctrlKey || e.metaKey;
+      // Ctrl+F9: a snapshot of the whole C64 that is debugged; Ctrl+Shift+F9: back to the one taken last. In the code
+      // and with the C64's screen in focus too (a game played there), where the other keys are the editor's and the C64's
+      if (ctrl && !e.altKey && e.key === 'F9' && dbgRef.current) { e.preventDefault(); if (e.shiftKey) keys.current.lastSnap(); else keys.current.snap(); return; }
+      if ((e.target as HTMLElement | null)?.closest?.('.monaco-editor, textarea, .c64s-body.keys')) return;
       if (ctrl && !e.altKey && (e.key === 'Tab' || e.key === 'PageDown' || e.key === 'PageUp')) { e.preventDefault(); keys.current.tab(e.key === 'PageUp' || (e.key === 'Tab' && e.shiftKey) ? -1 : 1); return; }
       if (ctrl && !e.altKey && !e.shiftKey && e.key === 'F4') { e.preventDefault(); keys.current.closeTab(); return; }
       // (Ctrl+\, Ctrl+§ on a Swedish keyboard: the split opened or closed)
@@ -2969,6 +3008,8 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
               </span>
             </span>
             <button className="btn" disabled={dbgBusy} onClick={loopDbg} title="Run the loop it is in to its end: on until it leaves the loop (from the branch or JMP after it that goes back to it or before it, the innermost); the routines the loop calls and interrupts run as they are, a breakpoint stops it, Pause too (Ctrl+F6)">Loop<kbd>Ctrl+F6</kbd></button>
+            {asmWhole && <SnapshotsButton by="asm" run={dbg} cannot={snapWhy} takeKey="Ctrl+F9" onTake={takeSnapDbg} onGo={goSnapDbg}
+              foot="Kept while this Debug goes on: they go when it is stopped, as the code can be changed then." />}
             <button className="btn" onClick={() => stopDbg()} title="Stop debugging where it is"><Icon name="x" />Stop</button>
           </div> : <>
             {/* Run with Build, Release… and the external debugger in a menu on its arrow, Debug with what it runs in on

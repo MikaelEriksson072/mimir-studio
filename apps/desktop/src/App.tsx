@@ -2627,7 +2627,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   });
   // (another program in the window: the run was the one before's)
   const dbgOf = project.files.map(f => f.id).join('|');
-  useEffect(() => { if (reasmDbg.on) reasmDbg.stop(true); }, [dbgOf, asmMode]); // eslint-disable-line react-hooks/exhaustive-deps
+  // (and its snapshots: they are of the program that was debugged)
+  useEffect(() => { if (reasmDbg.on) reasmDbg.stop(true); reasmDbg.dropSnaps(); }, [dbgOf, asmMode]); // eslint-disable-line react-hooks/exhaustive-deps
   /** Memory and Graphics while the program is debugged: the machine's memory as it is now, all of it */
   const dbgLive = reasmDbg.live;
   // (a cartridge of several banks: the 64 KB of the bank the view shows, its ROM as the listing has it where the
@@ -5432,6 +5433,12 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       { id: 'debug', label: `Debug in Mimir: run the program ${reasmDbg.kind === 'c64' ? 'in the whole C64' : 'in Mimir\'s 6510, memory only'} an instruction at a time, stopped before its first`, key: 'Ctrl+F5', run: () => startDebug() },
       { id: 'debug-here', label: 'Debug in Mimir from the instruction at the cursor', run: () => { const a = debugHere(); if (a == null) toast('Debug from here starts at an instruction: put the cursor on a line of code', 'warn'); else startDebug(a); } },
     ]),
+    // Snapshots (spec 10.7): the whole C64 kept as it stands, and set back to the one taken last (the others: Snapshots
+    // in the debugger's row, and the Debug menu when it is not on)
+    ...(asmMode ? [] : [
+      { id: 'debug-snapshot', label: 'Debug: take a snapshot, the whole C64 kept as it stands to go back to', key: 'Ctrl+F9', run: () => reasmDbg.takeSnap() },
+      { id: 'debug-snapshot-back', label: 'Debug: set the C64 back to the snapshot taken last', key: 'Ctrl+Shift+F9', run: () => { if (!reasmDbg.on && reasmDbg.snaps.length) showDebugTab(); reasmDbg.lastSnap(); } },
+    ]),
     ...(asmMode ? [] : [{ id: 'cheats', label: 'Cheats: find cheats in the game (search its memory as it runs, scan its code for lives and collisions)', run: () => openCheats() }]),
     { id: 'debug-tidy', label: dbgTidyOn ? 'Debug: keep the window as it is while debugging (the notes over the listing, the inspector)' : 'Debug: tidy the window while debugging (the notes over the listing and the inspector fold away, and the side panel after Debug in the Analysis overview)', run: () => { setDbgTidy(!dbgTidyOn); toast(dbgTidyOn ? 'The window stays as it is while the program is debugged' : 'While the program is debugged, the notes over the listing are left out and the inspector folds into its strip, and Debug in the Analysis overview folds the side panel: all are back when debugging stops', 'ok'); } },
     { id: 'debug-follow', label: reasmDbg.follow ? 'Debug: close the drive\'s code beside the listing' : 'Debug: follow the C64\'s and the drive\'s code side by side', run: () => { switchFollow(); toast(reasmDbg.follow ? 'The drive\'s code is closed' : 'While the whole C64 is debugged the 1541\'s code is beside the C64\'s live code, where its CPU is, and both are live as the program runs', 'ok'); } },
@@ -5698,6 +5705,9 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       // Ctrl+F10: on to the cursor's instruction (it starts the debugger when it is not on)
       if (e.key === 'F10' && ctrl && !e.altKey && !e.shiftKey && !k.asm && !typing && !k.modal && !k.editing && k.tab === 'listing') return run('debug-to');
       if (e.key === 'F5') return run(e.shiftKey ? (k.asm ? 'asm-debugger' : 'build-debugger') : 'build');
+      // Ctrl+F9: a snapshot of the whole C64 that is debugged; Ctrl+Shift+F9: back to the one taken last
+      // (an Assembler project's debugger has the keys itself)
+      if (e.key === 'F9' && ctrl && !e.altKey) { e.preventDefault(); if (!k.asm && !k.modal) run(e.shiftKey ? 'debug-snapshot-back' : 'debug-snapshot'); return; }
       if (e.key === 'F9') return run('quicksave');
       if (e.key === 'F7') return run('verify');
       if (e.key === 'F8' && !e.altKey && !typing && !k.modal && !k.editing && k.tab === 'listing') { e.preventDefault(); return run(e.shiftKey ? 'watch' : 'breakpoint'); }
@@ -6271,6 +6281,9 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         { label: project.cart ? 'Debug from the C64\'s reset' : 'Debug from the start', key: 'Ctrl+F5', run: () => startDebug() },
         ...(project.cart ? [{ label: here != null ? `Debug and run to the cursor (${dbgAddr(here)})` : 'Debug and run to the cursor: put it on an instruction first', key: 'Ctrl+F10', run: debugToCursor }] : []),
         ...(project.cart ? [] : [{ label: here != null ? `Debug from the cursor ($${h4(here)})` : 'Debug from the cursor: put it on an instruction first', run: () => { if (here != null) startDebug(here); else toast('Debug from the cursor starts at an instruction: put the cursor on a line of code', 'warn'); } }]),
+        // (the snapshots taken in a Debug before: each takes that Debug up again from it; spec 10.7, Snapshots)
+        ...(reasmDbg.snaps.length ? [{ sep: true } as MenuItem, { header: 'Debug from a snapshot' } as MenuItem,
+          ...reasmDbg.snaps.slice(0, 8).map((sn, i) => ({ label: `${sn.name} (${sn.time}, ${sn.where})`, ...(i === 0 ? { key: 'Ctrl+Shift+F9' } : {}), run: () => { showDebugTab(); reasmDbg.goSnap(sn); } }))] : []),
       ]),
     ] });
   };

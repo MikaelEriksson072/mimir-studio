@@ -2894,3 +2894,171 @@ test('the keys of Run back are not left held in the C64: Ctrl+Alt+Enter with the
   await pause.click();
   await bar.getByRole('button', { name: 'Stop' }).click();
 });
+
+test('snapshots in the whole C64: the machine kept as it stands with a name, the C64 set back to it with the run recorded after it, a new run from one the run no longer goes through, and its Debug taken up again after Stop', async ({ app, page, workDir }) => {
+  const vice = 'C:/C64/VICE';
+  const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };
+  test.skip(!process.env.C64_ROMS && !found(), 'needs VICE\'s ROMs');
+  const file = join(workDir, 'count16.prg');
+  writeFileSync(file, Uint8Array.from(COUNT16));
+  await waitForListing(page);
+  await stubDialogs(app, { open: [file] });
+  await page.keyboard.press('Control+o');
+  await expect(toast(page, 'Loaded count16.prg at $0801')).toBeVisible();
+  await waitForListing(page);
+  await runsIn(page, /whole C64/);
+  const list = page.getByRole('region', { name: 'Breakpoints' });
+  const table = list.getByRole('table', { name: 'All breakpoints' });
+  const row = (key: string | number) => table.locator(`tbody tr[data-key="${key}"]`);
+  const kind = list.getByRole('combobox', { name: 'What the new stop is' }), adr = list.getByRole('textbox', { name: 'Address of the new stop' });
+  const HIGH = 'a2073-2074', hits = row(HIGH).locator('.break-hits'), high = row(HIGH).locator('.break-value .break-byte');
+  const panel = page.getByRole('complementary', { name: 'Debugger' });
+  const bar = page.getByRole('group', { name: 'Debugging' });
+  const snaps = bar.getByRole('button', { name: 'Snapshots' }), box = page.getByRole('dialog', { name: 'Snapshots' });
+  const taken = box.getByRole('list', { name: 'Snapshots taken' }).getByRole('listitem');
+  const back = bar.getByRole('button', { name: /^Back(?! o)/ });
+
+  await test.step('a watchpoint on the count\'s high byte, when it changes to 5: Continue stops at it, and a snapshot is taken there', async () => {
+    await page.keyboard.press('Control+Alt+b');
+    await kind.selectOption('change');
+    await adr.fill('$0819');
+    await adr.press('Enter');
+    await row(HIGH).getByRole('button', { name: 'Condition of the watchpoint on $0819' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Stop when').fill('value == 5');
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await expect(row(HIGH)).toContainText('when value == 5');
+    await page.keyboard.press('Control+F5');
+    await expect(bar).toContainText('the whole C64: RUN typed at READY', { timeout: 30_000 });
+    await expect(pcAdr(page)).toHaveText('080d');
+    // (none yet: the box says so, and what a snapshot is)
+    await expect(snaps).not.toContainText(/\d/);
+    await snaps.click();
+    await expect(box).toContainText('No snapshot is taken yet');
+    await page.keyboard.press('Escape');
+    await expect(box).toBeHidden();
+    await page.keyboard.press('Control+Enter');
+    await expect(hits).toHaveText('5w 5r');
+    await expect(pcAdr(page)).toHaveText('0815');
+    await snaps.click();
+    await box.getByRole('button', { name: /^Take a snapshot/ }).click();
+    await expect(toast(page, /^Snapshot 1 taken at \d+\.\d+ s, \$0815/)).toBeVisible();
+    await expect(taken).toHaveCount(1);
+    await expect(taken.first()).toContainText('Snapshot 1');
+    await expect(taken.first()).toContainText('$0815');
+    await expect(taken.first().locator('img')).toHaveJSProperty('complete', true);
+    expect(await taken.first().locator('img').evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(192);
+    await expect(snaps).toContainText('1');
+    // its name is the user's: the pen, a name, Enter (Esc leaves a name as it was, and the box open)
+    await taken.first().getByRole('button', { name: 'Rename Snapshot 1' }).click();
+    await box.getByLabel('Name of Snapshot 1').fill('Not this');
+    await page.keyboard.press('Escape');
+    await expect(taken.first()).toContainText('Snapshot 1');
+    await taken.first().getByRole('button', { name: 'Rename Snapshot 1' }).click();
+    await box.getByLabel('Name of Snapshot 1').fill('High is 5');
+    await box.getByLabel('Name of Snapshot 1').press('Enter');
+    await expect(taken.first()).toContainText('High is 5');
+    await shot(page, 'reasm-snapshots');
+    await page.keyboard.press('Escape');
+    await expect(box).toBeHidden();
+  });
+
+  await test.step('the run goes on, a second snapshot with its key; the first gone to is the machine as it stood, with the run recorded after it and the past before it', async () => {
+    await page.keyboard.press('Control+Enter');
+    await expect(hits).toHaveText('261w 261r');
+    await page.keyboard.press('Control+Enter');
+    await expect(hits).toHaveText('517w 517r');
+    await page.keyboard.press('Control+F9');
+    await expect(toast(page, /^Snapshot 2 taken at \d+\.\d+ s, \$0815/)).toBeVisible();
+    await expect(snaps).toContainText('2');
+    await snaps.click();
+    await expect(taken).toHaveCount(2);
+    // (the newest first)
+    await expect(taken.nth(0)).toContainText('Snapshot 2');
+    await expect(taken.nth(1)).toContainText('High is 5');
+    await box.getByRole('button', { name: 'Go to High is 5' }).click();
+    await expect(box).toBeHidden();
+    await expect(toast(page, /^The C64 is back at High is 5, \d+\.\d+ s\. What the run recorded after it stays/)).toBeVisible();
+    await expect(hits).toHaveText('5w 5r');
+    await expect(pcAdr(page)).toHaveText('0815');
+    await expect(high).toHaveText(['05']);
+    await expect(panel).toBeVisible();
+    // the past before it is there: a step back from it; and Continue plays the run again as it went
+    await direction(bar, 'Backward');
+    await expect(back).toBeEnabled();
+    await direction(bar, 'Forward');
+    await page.keyboard.press('Control+Enter');
+    await expect(hits).toHaveText('261w 261r');
+  });
+
+  await test.step('something else done to the C64 before a snapshot\'s time: the run no longer goes through it, and going to it starts the run again from it', async () => {
+    // back to the first, a register set by hand there: from here the run is a new one, the second snapshot not of it
+    await page.keyboard.press('Control+Shift+F9');
+    await expect(toast(page, /^The C64 is back at Snapshot 2, \d+\.\d+ s\. What the run recorded after it stays/)).toBeVisible();
+    await expect(hits).toHaveText('517w 517r');
+    await snaps.click();
+    await box.getByRole('button', { name: 'Go to High is 5' }).click();
+    await expect(hits).toHaveText('5w 5r');
+    await panel.getByRole('button', { name: 'Register X' }).click();
+    await panel.getByLabel('Register X').fill('$7f');
+    await panel.getByLabel('Register X').press('Enter');
+    await snaps.click();
+    await box.getByRole('button', { name: 'Go to Snapshot 2' }).click();
+    await expect(toast(page, /^The C64 is back at Snapshot 2, \d+\.\d+ s: the run starts again from it$/)).toBeVisible();
+    await expect(hits).toHaveText('517w 517r');
+    await expect(pcAdr(page)).toHaveText('0815');
+    await expect(high).toHaveText(['05']);
+    // (the past starts at it: no step back from it; a step on, and there is one)
+    await direction(bar, 'Backward');
+    await expect(back).toBeDisabled();
+    await direction(bar, 'Forward');
+    await page.keyboard.press('F8');
+    await expect(pcAdr(page)).toHaveText('080d');
+    await direction(bar, 'Backward');
+    await expect(back).toBeEnabled();
+    await direction(bar, 'Forward');
+  });
+
+  await test.step('after Stop the snapshots are there: the Debug menu starts from one, its Debug taken up again; one is removed, and another program has none', async () => {
+    await bar.getByRole('button', { name: 'Stop' }).click();
+    await expect(bar).toBeHidden();
+    await page.getByRole('button', { name: 'What Debug runs in' }).click();
+    await page.getByRole('menuitem', { name: /^High is 5 \(\d+\.\d+ s, \$0815 start\+8\)/ }).click();
+    await expect(bar).toBeVisible();
+    await expect(toast(page, /^The C64 is back at High is 5, \d+\.\d+ s: the run starts again from it, in the Debug it was taken in$/)).toBeVisible();
+    await expect(hits).toHaveText('5w 5r');
+    await expect(pcAdr(page)).toHaveText('0815');
+    await expect(high).toHaveText(['05']);
+    await page.keyboard.press('Control+Enter');
+    await expect(hits).toHaveText('261w 261r');
+    await snaps.click();
+    await taken.nth(0).getByRole('button', { name: 'Remove Snapshot 2' }).click();
+    await expect(taken).toHaveCount(1);
+    await expect(snaps).toContainText('1');
+    await page.keyboard.press('Escape');
+    // memory only has none to take: the box says why
+    await bar.getByRole('button', { name: 'Stop' }).click();
+    await expect(bar).toBeHidden();
+    await runsIn(page, /memory only/);
+    await page.keyboard.press('Control+F5');
+    await expect(bar).toBeVisible();
+    await snaps.click();
+    await expect(box.getByRole('button', { name: /^Take a snapshot/ })).toBeDisabled();
+    await expect(box.getByRole('note')).toContainText('A snapshot needs the whole C64');
+    // (the one of the whole C64's Debug is there, marked as of an earlier one)
+    await expect(taken.first()).toContainText('Earlier Debug');
+    await page.keyboard.press('Escape');
+    await bar.getByRole('button', { name: 'Stop' }).click();
+    await expect(bar).toBeHidden();
+    await runsIn(page, /whole C64/);
+    // the same file opened again is another program in the window: its snapshots are gone
+    await stubDialogs(app, { open: [file] });
+    await page.keyboard.press('Control+o');
+    await page.getByRole('dialog', { name: 'The work is not saved' }).getByRole('button', { name: 'Do not save' }).click();
+    await waitForListing(page);
+    await page.getByRole('button', { name: 'What Debug runs in' }).click();
+    await expect(page.getByRole('menuitem', { name: /^Debug from the start/ })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: /High is 5/ })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+  });
+});

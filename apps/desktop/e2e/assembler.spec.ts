@@ -4270,3 +4270,88 @@ test("one panel under the code in an Assembler project: Messages is a tab of the
     await expect(panels.getByRole('tab')).toHaveText([/^Messages/, /^Tape/]);
   });
 });
+
+test('snapshots in the Assembler\'s debugger: the whole C64 kept as it stands and set back to it, by the button beside Stop and by Ctrl+F9; they go when the Debug stops, and memory only has none', async ({ workDir: work, app, page }) => {
+  const vice = 'C:/C64/VICE';
+  const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };
+  test.skip(!process.env.C64_ROMS && !found(), 'needs VICE\'s ROMs');
+  const dir = join(work, 'snaps');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'main.asm'), [
+    'BasicUpstart2(start)', 'start:', '        ldx #5', 'loop:   jsr count', '        dex', '        bne loop', '        ldy #3',
+    'wait:   lda $d012', '        cmp #$80', '        bne wait', '        rts', 'count:  inc $c000', '        rts', '',
+  ].join('\n'));
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  const dbgPanel = page.getByRole('complementary', { name: 'Debugger' });
+  const status = dbgPanel.getByRole('status'), regs = dbgPanel.getByRole('table', { name: 'Registers' });
+  const tools = page.getByRole('group', { name: 'Debugging' });
+  const step = tools.getByRole('button', { name: /^Step/ });
+  const snaps = tools.getByRole('button', { name: 'Snapshots' }), box = page.getByRole('dialog', { name: 'Snapshots' });
+  const taken = box.getByRole('list', { name: 'Snapshots taken' }).getByRole('listitem');
+
+  await test.step('memory only has no snapshots', async () => {
+    await asmRunsIn(page, 'memory');
+    await page.getByRole('button', { name: /^Debug/ }).click();
+    await expect(status).toContainText('main.asm line 3');
+    await expect(snaps).toHaveCount(0);
+    await tools.getByRole('button', { name: 'Stop' }).click();
+  });
+
+  await test.step('the whole C64: a snapshot with the button, another with Ctrl+F9 in the code, and the C64 set back to each', async () => {
+    await asmRunsIn(page, 'c64');
+    await page.getByRole('button', { name: /^Debug/ }).click();
+    await expect(status).toContainText('main.asm line 3', { timeout: 30_000 });
+    await step.click();
+    await expect(status).toContainText('main.asm line 4');
+    await expect(regs.getByRole('row', { name: /^X/ })).toContainText('$05');
+    await snaps.click();
+    await expect(box).toContainText('No snapshot is taken yet');
+    await expect(box).toContainText('Kept while this Debug goes on');
+    await box.getByRole('button', { name: /^Take a snapshot/ }).click();
+    await expect(toast(page, /^Snapshot 1 taken at \d+\.\d+ s, \$\w{4}, main\.asm line 4/)).toBeVisible();
+    await expect(taken).toHaveCount(1);
+    await expect(taken.first()).toContainText('main.asm line 4');
+    await page.keyboard.press('Escape');
+    await expect(box).toBeHidden();
+    // (the debugger's buttons all in the toolbar with it: Stop not pushed out)
+    const bar = page.locator('.scr-main .toolbar').first();
+    expect(await bar.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    // into the routine and back, X counted down; a second one with its key, the code in focus
+    for (const line of [12, 13, 5, 6]) { await step.click(); await expect(status).toContainText(`main.asm line ${line}`); }
+    await expect(regs.getByRole('row', { name: /^X/ })).toContainText('$04');
+    await page.locator('.scr-editor .view-lines').click();
+    await page.keyboard.press('Control+F9');
+    await expect(toast(page, /^Snapshot 2 taken at \d+\.\d+ s, \$\w{4}, main\.asm line 6/)).toBeVisible();
+    await expect(snaps).toContainText('2');
+    await step.click();
+    await expect(status).toContainText('main.asm line 4');
+    // back at the first: before the routine was called, X 5; what was recorded after it stays
+    await snaps.click();
+    await expect(taken).toHaveCount(2);
+    await box.getByRole('button', { name: 'Go to Snapshot 1' }).click();
+    await expect(toast(page, /^The C64 is back at Snapshot 1, \d+\.\d+ s\. What the run recorded after it stays/)).toBeVisible();
+    await expect(status).toContainText('main.asm line 4');
+    await expect(regs.getByRole('row', { name: /^X/ })).toContainText('$05');
+    // and at the one taken last, with its key
+    await page.locator('.scr-editor .view-lines').click();
+    await page.keyboard.press('Control+Shift+F9');
+    await expect(toast(page, /^The C64 is back at Snapshot 2, /)).toBeVisible();
+    await expect(status).toContainText('main.asm line 6');
+    await expect(regs.getByRole('row', { name: /^X/ })).toContainText('$04');
+  });
+
+  await test.step('they go when the Debug stops: the next Debug has none', async () => {
+    await tools.getByRole('button', { name: 'Stop' }).click();
+    await page.getByRole('button', { name: /^Debug/ }).click();
+    await expect(status).toContainText('main.asm line 3', { timeout: 30_000 });
+    await expect(snaps).not.toContainText(/\d/);
+    await snaps.click();
+    await expect(box).toContainText('No snapshot is taken yet');
+    await page.keyboard.press('Escape');
+    await tools.getByRole('button', { name: 'Stop' }).click();
+    await asmRunsIn(page, 'memory');
+  });
+});

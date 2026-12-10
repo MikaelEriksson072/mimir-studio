@@ -34,6 +34,7 @@ import { ScriptScreenPanel } from './ScriptScreen';
 import { secondsText, type LoadPlace } from './LoadTimeline';
 import { MediaSwitch } from './MediaSwitch';
 import { DirSwitch, backKey, unseen, useAltHeld, useDebugDir } from './DebugDir';
+import { SNAPS_MOST, SnapshotsButton, debugSnaps, dropDebugSnaps, takeDebugSnap, useDebugSnaps, type DebugSnap } from './DebugSnapshots';
 
 const kr = window.kr;
 
@@ -379,6 +380,17 @@ export interface ReasmDebugger {
   freeze: () => void;
   /** stop debugging where it is (`quiet`: nothing is said, the program in the window is another now) */
   stop: (quiet?: boolean) => void;
+  /** Snapshots (spec 10.7): the whole C64 as it stands kept, running or stopped (`takeSnap`; `snapWhy`: why none can
+   *  be taken now, null when one can), and the C64 set back to one (`goSnap`; `lastSnap`: to the one taken last). A
+   *  snapshot of a Debug that was stopped takes that Debug up again. `dropSnaps`: all let go (another program in the
+   *  window) */
+  takeSnap: () => void;
+  snapWhy: string | null;
+  /** the snapshots taken in this window's project, the newest first */
+  snaps: readonly DebugSnap[];
+  goSnap: (s: DebugSnap) => void;
+  lastSnap: () => void;
+  dropSnaps: () => void;
   /** the condition of the breakpoint at `a` as it is now: null when it has none, else whether it holds (an
    *  expression that cannot be read: `error`, and it holds) */
   condNow: (a: Addr) => { holds: boolean; error?: string } | null;
@@ -543,7 +555,11 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     see(d);
     const { text, ok } = endText(d);
     h.current.toast(text, ok ? 'ok' : 'warn');
+    parked(d);
   };
+  /** A Debug is left (stopped, ended, or another taken up in its place): where snapshots keep its machine, the past
+   *  the machine kept is let go (the memory it took; a snapshot gone to starts it again). */
+  const parked = (d: Debugging) => { if (d.m instanceof AsmC64 && debugSnaps('reasm').some(x => x.run === d)) d.m.keepPast(false); };
   // --- breakpoints in the drive's code (the whole C64) ---
   /** the drive's instruction a run goes on to (driveRunTo; null: none), and the stop met that was said */
   const driveTo = useRef<number | null>(null);
@@ -1047,7 +1063,73 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     // (another program in the window: what this run showed is not about it)
     if (quiet) setSeen(null); else see(d);
     if (!quiet) h.current.toast(d.m instanceof AsmC64 ? `Debugging stopped. ${endText(d).text}` : 'Debugging stopped', 'info');
+    parked(d);
   };
+  // Snapshots (spec 10.7, Snapshots): the whole C64 as it stands kept with a name (AsmC64.snapshot), to set it back to
+  // later and start from that moment again (restore). They are the window's (DebugSnapshots.tsx), not the run's: a
+  // snapshot is there after its Debug is stopped, and going to it takes that Debug up again, its machine put back. With
+  // the snapshot still in the run recorded (the timeline), going to it is as a click on its time: what was recorded
+  // after it stays; else the run is a new one from it. The debugger's counts (the breakpoints' hits, what the
+  // watchpoints saw) are as they were when it was taken.
+  type SnapKept = { hits: Map<Addr, number>; seen: WatchState['seen'] };
+  const snaps = useDebugSnaps('reasm');
+  const snapWhyOf = (d: Debugging | null): string | null =>
+    !d ? 'Start Debug first: a snapshot is taken of the C64 that is being debugged'
+      : !(d.m instanceof AsmC64) ? 'A snapshot needs the whole C64: this run is in memory only (the arrow beside Stop picks what the next Debug runs in)'
+        : backRun.current ? 'Pause the run backwards first' : null;
+  const takeSnap = () => {
+    const d = dbgRef.current, m = d?.m, why = snapWhyOf(d);
+    if (why || !d || !(m instanceof AsmC64)) { if (why) h.current.toast(why, 'info'); return; }
+    // (Ctrl, Shift and Alt of the snapshot's own key, held with the C64's screen in focus, are not held in it)
+    const mod = /^(Control|Shift|Alt)/, held = [...heldKeys.current];
+    if (!m.past?.back && held.some(([code]) => mod.test(code))) m.setKeys(c64Held(held.filter(([code]) => !mod.test(code)).map(([code, key]) => ({ code, key }))));
+    const w = whereOf(d, h.current.has), pc = m.cpu.pc, named = h.current.nameOf(w.addr);
+    const tail = w.kind === 'listing' ? (named.startsWith('$') ? '' : named) : w.kind === 'copy' ? `a copy of ${h.current.addrText(w.addr)}` : w.kind === 'rom' ? (pc >= 0xe000 ? 'KERNAL' : pc >= 0xa000 && pc < 0xc000 ? 'BASIC' : 'ROM') : '';
+    const where = `$${h4(pc)}${tail ? ` ${tail}` : ''}`;
+    const snap = takeDebugSnap<Debugging, SnapKept>('reasm', d, m, { hits: new Map(d.hits), seen: new Map([...d.watch.seen].map(([k, v]) => [k, { ...v }])) }, secondsText(m.cycles), where);
+    if (!snap) { h.current.toast(`There are ${SNAPS_MOST} snapshots, as many as are kept: remove one first (Snapshots, in the debugger's row)`, 'warn'); return; }
+    h.current.toast(`${snap.name} taken at ${snap.time}, ${where}: Snapshots in the debugger's row sets the C64 back to it`, 'ok');
+  };
+  const goSnap = (snap: DebugSnap) => {
+    const d = snap.run as Debugging, m = snap.s.of, kept = snap.kept as SnapKept, cur = dbgRef.current;
+    if (starting.current) return;
+    if (backRun.current) { h.current.toast('Pause the run backwards first', 'info'); return; }
+    const taken = cur !== d;
+    if (taken) {
+      // a snapshot of another Debug, stopped since: that Debug is taken up again, in the place of the one going on
+      if (busyRef.current) { h.current.toast(`Pause first: ${snap.name} is of an earlier Debug, which takes the place of the run going on`, 'info'); return; }
+      if (cur) parked(cur);
+      useDebugDir.getState().setBack(false);
+      showSide('regs'); showCode('live'); setSeen(null);
+      enteredRef.current = null; setEntered(null); heldKeys.current.clear(); joyHeld.current = 0;
+      driveTo.current = null; driveTold.current = null;
+      d.prev = null; d.watched = null; d.watchHit = null; d.screenHit = null;
+      setDbg(d); dbgRef.current = d;
+      setC64({ open: true });
+    }
+    const running = busyRef.current;
+    if (!running && !taken) { before(d); left(); keysUp(m); }
+    going.current = true;
+    let how: 'line' | 'new';
+    try { how = m.restore(snap.s); } catch (e) { h.current.toast(errorText(e), 'err'); return; } finally { going.current = false; }
+    // (the debugger's counts of the run are as they were then)
+    d.hits.clear(); for (const [a, n] of kept.hits) d.hits.set(a, n);
+    d.watch.pending = null; d.watch.seen.clear(); for (const [k, v] of kept.seen) d.watch.seen.set(k, { ...v });
+    // (the run's past kept or not as Rewind is now; the debugger's own in the machine as it is now)
+    const prefs = useScripts.getState().c64;
+    m.keepPast(prefs.back && prefs.loads);
+    m.media?.setStops(loadStopsRef.current); m.media?.takeHit(); screensTo(m); driveStopsTo(m);
+    mediaIs(m);
+    if (taken) applyCheats(d);
+    h.current.toast(how === 'line' ? `The C64 is back at ${snap.name}, ${snap.time}. What the run recorded after it stays until something else is done to the C64`
+      : `The C64 is back at ${snap.name}, ${snap.time}: the run starts again from it${taken ? ', in the Debug it was taken in' : ''}`, 'info');
+    if (running) { showPic(m, false); return; }
+    stopped(d);
+  };
+  const lastSnap = () => { const s = debugSnaps('reasm')[0]; if (s) goSnap(s); else h.current.toast('No snapshot is taken yet: Snapshots in the debugger\'s row, or Ctrl+F9 while the program is debugged in the whole C64', 'info'); };
+  const dropSnaps = () => dropDebugSnaps('reasm');
+  // (leaving the window's project: its snapshots go with it)
+  useEffect(() => () => dropDebugSnaps('reasm'), []);
   // the keys typed on the C64's screen go into its keyboard matrix (the PC's held, each where it is on the C64)
   const c64Keys = (e: React.KeyboardEvent, down: boolean) => {
     const m = dbgRef.current?.m;
@@ -1097,6 +1179,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     loadStops, switchLoadStop, clearLoadStops, loadMenu, goToTime,
     start, now, steps, runTo, driveRunTo, driveStep, runToLine, setReg, setPcAt, poke, ram, pokeRam, cover, condNow, watchNext: watchNextNow, resetProfile, step, over, out, loop, cont, pause, stop, back, backOver, backOut, goBack, runBack, backward: busy && backward, canBack: !!idle && idle.m instanceof AsmC64 && idle.m.canStepBack, canBackOut: !!idle && idle.m instanceof AsmC64 && idle.m.canOutBack, d: dbg, host, c64Keys, c64Release,
     canFreeze: dbg?.m instanceof AsmC64 && dbg.m.canFreeze, freeze,
+    takeSnap, snapWhy: snapWhyOf(dbg), snaps, goSnap, lastSnap, dropSnaps,
   };
 }
 
@@ -1222,6 +1305,7 @@ export function ReasmDebugBar({ g, onToCursor, findings, onFindings, onFollow, o
           </span>
           <span className="grow" />
           {findings > 0 && <button className="btn small ghost reasm-dbg-found" onClick={onFindings} title="What ran that the listing does not have as code (data that ran, code the program copied elsewhere or made): the Debug run tab lists it, with what can be done about each">{findings} finding{findings === 1 ? '' : 's'}</button>}
+          <SnapshotsButton by="reasm" run={d} cannot={g.snapWhy} takeKey="Ctrl+F9" onTake={g.takeSnap} onGo={g.goSnap} />
           {whole && <button className={cx('btn small ghost reasm-dbg-follow', g.follow && 'on')} aria-pressed={g.follow} onClick={onFollow}
             title={g.follow ? 'Close the drive\'s code beside the C64\'s' : 'Follow the C64\'s and the drive\'s code side by side: the 1541\'s code beside the C64\'s live code, where its CPU is at the C64\'s cycle (its registers, the head, the serial bus), each step; and while the program runs (Continue) both are live'}><Icon name="split" size={13} /><span className="lbl">C64 + drive</span></button>}
           <button className={cx('btn small ghost reasm-dbg-screen', c64.open && 'on')} aria-pressed={c64.open} onClick={() => { if (!c64.open) showSide('screen'); setC64({ open: !c64.open }); }}

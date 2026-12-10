@@ -3161,6 +3161,41 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
   .reasm-dbg-state .reasm-dbg-screen .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .reasm-dbg-state .reasm-dbg-screen { width: 28px; padding: 0; justify-content: center; }
 }
+/* Snapshots (spec 10.7): the button in the debugger's row (its word where the row's right part has room, the count of
+   those taken beside its flag), and its box: Take a snapshot, and each one taken with the picture the screen had */
+.dsnap-btn { flex: none; gap: 5px; }
+.dsnap-btn.has { color: var(--fg); }
+.dsnap-btn[aria-expanded="true"] { background: var(--row-hover); color: var(--fg); }
+.dsnap-n { min-width: 15px; padding: 0 4px; border-radius: 8px; background: var(--accent); color: var(--accent-ink); font: 600 10px/15px var(--font-ui); text-align: center; }
+@container dbgstate (max-width: 619.98px) {
+  .reasm-dbg-state .dsnap-btn .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .reasm-dbg-state .dsnap-btn { min-width: 28px; padding: 0 5px; justify-content: center; }
+}
+/* (in the Assembler's toolbar: its flag and the count, the word its name) */
+.toolbar .dsnap-btn .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.toolbar .dsnap-btn { padding: 0 7px; }
+.c64s-views.dsnap-box { width: 340px; max-width: calc(100vw - 8px); padding: 6px; gap: 4px; }
+.dsnap-head { display: flex; align-items: center; gap: 6px; }
+.dsnap-take { flex: 1; justify-content: center; }
+.dsnap-take kbd { margin-left: 6px; }
+.dsnap-why, .dsnap-none, .dsnap-foot { margin: 0; padding: 2px 4px; color: var(--fg-3); font-size: 11.5px; line-height: 1.4; }
+.dsnap-why { color: var(--fg-2); }
+.dsnap-foot { padding-top: 4px; border-top: 1px solid var(--line); }
+.dsnap-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.dsnap-row { display: flex; align-items: center; gap: 6px; padding: 3px; border-radius: 6px; }
+.dsnap-row:hover { background: var(--row-hover); }
+.dsnap-go { flex: none; width: 84px; height: 60px; padding: 0; border: 1px solid var(--line-2); border-radius: 4px; background: #000; overflow: hidden; cursor: pointer; }
+.dsnap-go:hover, .dsnap-go:focus-visible { border-color: var(--accent); }
+.dsnap-go > img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.dsnap-nopic { display: block; width: 100%; height: 100%; background: var(--panel-2); }
+.dsnap-text { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; }
+.dsnap-name { max-width: 100%; padding: 0; border: 0; background: none; color: var(--fg); font: 600 12.5px/1.35 var(--font-ui); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.dsnap-name:hover { color: var(--accent); }
+.dsnap-name-in { width: 100%; height: 22px; padding: 0 5px; border: 1px solid var(--accent); border-radius: 4px; background: var(--bg); color: var(--fg); font: 600 12.5px var(--font-ui); }
+.dsnap-at { max-width: 100%; color: var(--fg-2); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsnap-old { padding: 0 5px; border-radius: 4px; background: var(--panel-2); color: var(--fg-3); font: 600 10px/15px var(--font-ui); letter-spacing: 0.04em; text-transform: uppercase; }
+.dsnap-act { flex: none; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--fg-3); cursor: pointer; }
+.dsnap-act:hover { background: var(--panel-2); color: var(--fg); }
 .reasm-dbg-row { flex: 1; min-height: 0; display: flex; container: dbgrow / inline-size; }
 .reasm-dbg-row > .listing-wrap { min-width: 0; }
 /* the panel and the screen beside the listing, which keeps 420px; a row too narrow for the three has the screen over the panel */

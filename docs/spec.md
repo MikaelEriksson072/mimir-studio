@@ -6020,6 +6020,56 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     C64: …* (`Ctrl+Alt+Enter` med skärmen i fokus) och *steps back in the Assembler's debugger: …* (stegen och
     bakåtstegen i raden och i koden, `F8` på *Backward* är *Back*, `Ctrl+Enter` där är *Run back*, som vid
     programmets första instruktion säger att det inte går längre bak) och *Run back in the Assembler's debugger: …*.
+  - **Snapshots** (2026-12-10, användarens önskan: "I debug läge, låt användaren skapa ett snapshot. Så man kan starta
+    från en viss tidpunkt igen."): medan programmet debuggas i hela C64:an kan användaren spara maskinen som den
+    står, med ett namn, och sätta C64:an tillbaka till den senare för att börja om från det ögonblicket. En snapshot
+    är allt det som *Tillbaka i tiden* sätter tillbaka: CPU:n, minnet, VIC:en och dess bild, CIA:erna, stationen med
+    disken under huvudet, bandspelaren och var bandet står, en cartridge och körningens loggar. Den tas mellan två
+    instruktioner, stoppad eller medan programmet går (körningen märker inget), och den hör inte till det förflutna
+    som *Rewind* håller: den tar inget av dess minnesbudget och finns kvar när de äldsta tillstånden där har släppts.
+    Knappen *Snapshots* (en flagga, med antalet tagna) står i debuggerns rad, i re-assemblerns bland vyerna till höger
+    (med ordet där raden har plats) och i Assemblerns före *Stop*. Den öppnar en ruta: *Take a snapshot*
+    (`Ctrl+F9`, också i koden och med C64-skärmen i fokus), och de tagna, den senaste först, var och en med
+    skärmens bild då, namnet (*Snapshot 1*, *2* …; pennan ändrar det, Enter behåller, Esc lämnar det), C64:ans tid och
+    var körningen stod (`$0815 start+8`, i Assemblern `$0810, main.asm line 4`). Ett klick på bilden eller namnet
+    sätter C64:an tillbaka dit, krysset släpper den. `Ctrl+Shift+F9` går till den senast tagna. Högst 24 hålls
+    (`SNAPS_MOST`): var och en håller det av en hel C64 som de andra inte delar med den.
+    Att gå till en snapshot: ligger den kvar i den inspelade körningen (tidslinjen går fortfarande genom dess
+    ögonblick) är det som ett klick på dess tid i tidslinjen: det inspelade efter den finns kvar (*Continue* spelar
+    det igen, tangenterna med, tills något annat görs med C64:an) och det förflutna före den också (*Back* går
+    bakåt från den). Annars (något annat gjordes med C64:an före dess tid, *Rewind* var av eller har slagits av
+    och på, eller de sparade tillstånden når inte längre dit) sätts maskinen som snapshoten har den och körningen
+    är en ny därifrån: det förflutna börjar om vid snapshoten. Går programmet när man går dit fortsätter det att gå,
+    från snapshoten; står det stilla står det kvar där. Det som gjordes med maskinen för hand vid snapshotens egen
+    instruktion efter att den togs (en byte, ett register) hör inte till den: då är körningen ny från snapshoten, med
+    det förflutna före den kvar.
+    I re-assemblerns debugger är snapshots fönstrets, inte körningens: de finns kvar efter *Stop*, och Debug-menyn
+    (▾ bredvid *Debug*) har då *Debug from a snapshot* med de åtta senaste. Att gå till en tar upp den Debug den togs
+    i igen, med dess maskin satt tillbaka (också i stället för en annan Debug som pågår, som då måste stå stilla).
+    Debuggerns räkningar (brytpunkternas träffar, vad watchpoints har sett) är som när den togs. De släpps när
+    programmet i fönstret blir ett annat (projektets filer byts) och sparas inte med projektet. I Assemblerns
+    debugger hör de till den Debug de togs i och släpps när den stoppas, eftersom koden kan ändras då och en
+    snapshot är av programmet som det assemblerades. Körning i enbart minnet har inga (rutan säger varför).
+    Kärnan: `AsmC64.snapshot(share)` ger en `C64Snapshot` (maskinen den är av, ett `Memento` av hela maskinen som
+    delar det oförändrade med det senaste tillståndet det förflutna håller, cyklerna sedan start, antalet
+    instruktioner, PC och dess märke i det förflutna), `AsmC64.restore(s)` svarar `'line'` eller `'new'`.
+    `C64Past.mark()` märker platsen i det inspelade (`PastMark`: cykel, instruktioner, hur många av det som gjorts med
+    maskinen som var gjort), märkena räknas om och släpps som tillstånden när körningen blir en ny (`cut`), och
+    `toMark` sätter tillbaka snapshotens tillstånd inom det inspelade. Utanför det sätter `restore` tillbaka
+    maskinen och börjar om det förflutna; maskinens egna fält som inte är dess tillstånd (det förflutna den har nu,
+    värdens krokar `onRedo` och `onNewRun`) behålls som de är nu. Skrivbordet: `DebugSnapshots.tsx` (förrådet
+    `useSnaps`, `takeDebugSnap`, `SnapshotsButton`; bilden är skärmen förminskad till 192 px som data-URL),
+    `takeSnap` / `goSnap` / `lastSnap` i `useReasmDebug`, `takeSnapDbg` / `goSnapDbg` i `AssemblerView`, kommandona
+    `debug-snapshot` och `debug-snapshot-back`. Ctrl, Shift och Alt som hålls i C64:an när snapshoten tas med sin
+    tangent (skärmen i fokus) släpps först, så de inte är nedtryckta i den. Prövat: kärnans
+    `test/c64-snapshot.test.ts` (maskinen efter `restore` är den som en körning rakt dit ger, mitt i en LOAD från
+    stationen med en tangent nedtryckt; inom det inspelade med steg bakåt och det inspelade kvar; ny körning när
+    något annat gjorts före den; en byte satt vid dess instruktion; utan *Rewind* och med den av och på emellan),
+    e2e *snapshots in the whole C64: …* (ta med knappen och med `Ctrl+F9`, byta namn, gå till den med det inspelade
+    kvar och räkningarna som då, ny körning från en som körningen inte längre går genom, *Debug from a snapshot*
+    efter *Stop*, ta bort, enbart minnet, och inga kvar när filen öppnas igen) och *snapshots in the Assembler's
+    debugger: …*. Inte byggt: att spara snapshots till fil (de finns bara medan projektet är öppet), snapshots i
+    skriptens `debug`, och märken för dem i tidslinjen.
   - **Hastigheten** (2026-12-03, användarens önskan: långsammare än en C64, C64:ans sanna hastighet och turbo): valet
     *CPU speed* i skärmens huvud (en hastighetsmätare och orden *CPU speed* före procenten, sedan 2026-12-05: förut
     stod bara *100%* där och man såg inte vad det gällde; orden står kvar i ett smalt huvud, där *CPU 100%* ensamt
@@ -7041,6 +7091,7 @@ inte för en cartridge, och *Debug from here* finns inte (den startar från rese
 | *Out* | `Shift+F6` | tills rutinen den är i returnerar |
 | *Loop* | `Ctrl+F6` | loopen den är i körs klart (`asmLoopAt`, som i Assemblern) |
 | *To cursor* | `Ctrl+F10` | kör fram till instruktionen markören står på, utan brytpunkt |
+| *Snapshots* | `Ctrl+F9` tar en, `Ctrl+Shift+F9` går till den senaste | hela C64:an sparad som den står, med namn och skärmens bild, att sätta C64:an tillbaka till och börja om från; finns kvar efter *Stop* (bara hela C64:an; 10.7, Snapshots) |
 | *Step* i stationens kolumn | `Ctrl+Alt+F8` | ett steg i stationen ensam: en instruktion i 1541:ans CPU, C64:an följer med i tid (bara hela C64:an; nedan, Ett steg i stationen ensam) |
 | *Stop* | `Ctrl+Shift+F5` | slutar debugga |
 

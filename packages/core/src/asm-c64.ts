@@ -28,8 +28,8 @@ import { RasterLog, rasterSummary, type RasterSource, type RasterSummary } from 
 import { VicLineLog, type VicLineUse } from './c64/vic-lines';
 import { Profile, type ProfileWhere } from './asm-profile';
 import { MediaLog, type MediaTimeline } from './c64/media-log';
-import { C64Past, type PastInput } from './c64/time-travel';
-import { settle } from './memento';
+import { C64Past, type PastInput, type PastMark } from './c64/time-travel';
+import { keep, putBack, settle, type Memento } from './memento';
 import type { RunTrace } from './run-trace';
 
 /** the PAL C64's clock (cycles a second), its raster lines and cycles a line */
@@ -183,6 +183,16 @@ export interface DriveHit {
   pc: number; late: number;
   /** a step of the drive's alone ended there (driveStep), not a stop in its code met */
   step: boolean;
+}
+
+/** A snapshot of the whole C64 (AsmC64.snapshot): the machine it is of and its state then, the C64's cycles since the
+ *  program started and the instructions run when it was taken, the PC there, and its place in the past kept then
+ *  (null: none was kept). The one who has it keeps it; AsmC64.restore puts the machine back as it has it. */
+export interface C64Snapshot {
+  readonly of: AsmC64;
+  readonly state: Memento;
+  readonly cycles: number; readonly n: number; readonly pc: Addr;
+  readonly mark: PastMark | null;
 }
 
 export class AsmC64 {
@@ -737,6 +747,40 @@ export class AsmC64 {
     const p = this.past;
     if (!p) return null;
     return this.quietly(() => p.goTo(this.c0 + Math.max(0, cycles))) - this.c0;
+  }
+
+  /**
+   * A snapshot of the whole machine as it stands (spec 10.7, Snapshots): all that going back in time puts back (the
+   * CPU, memory, the VIC and its picture, the CIAs, the drive and the disk under its head, the datasette and where its
+   * tape stands, a cartridge, the run's logs), for restore() to put back whenever it is asked, whatever the run did
+   * meanwhile. The one who took it keeps it: it is not of the past kept, and takes none of its budget. `share`: a
+   * snapshot of this machine taken before (what did not change since is shared with it, when no past is kept to
+   * share with). Taken between two instructions, running or stopped.
+   */
+  snapshot(share: C64Snapshot | null = null): C64Snapshot {
+    const p = this.past;
+    const state = keep(this, p?.latest ?? (share?.of === this ? share.state : null), o => o === this.past || this.foreign.has(o));
+    return { of: this, state, cycles: this.cycles, n: this.m.icount, pc: this.cpu.pc, mark: p ? p.mark() : null };
+  }
+
+  /**
+   * The machine as a snapshot of it has it (snapshot). With the past kept and the snapshot's place still in the run
+   * recorded: as a time gone to, what was recorded after it stays (the run going on plays it again) and the past
+   * before it too ('line'). Else the machine is put back and the run is a new one from there ('new'): a past kept
+   * starts again at the snapshot. A snapshot of another machine is refused.
+   */
+  restore(s: C64Snapshot): 'line' | 'new' {
+    if (s.of !== this) throw new Error('The snapshot is of another run of the C64.');
+    return this.quietly(() => {
+      const p = this.past;
+      if (p && s.mark && p.toMark(s.mark, s.state)) return 'line';
+      // (the machine's fields are as they were then: the past it had, which may be another, and the host's hooks)
+      const { onRedo, onNewRun } = this;
+      putBack(s.state);
+      this.onRedo = onRedo; this.onNewRun = onNewRun; this.past = null;
+      if (p) { this.keepPast(true); onNewRun?.(); }
+      return 'new';
+    });
   }
 
   /** A step back can be taken (stepBack): the past is kept and reaches before where the machine stands. */

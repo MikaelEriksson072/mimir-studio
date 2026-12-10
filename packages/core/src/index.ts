@@ -31,7 +31,7 @@ export {
 export { snapshotForC64Debugger, type DebuggerSnapshot, type DebuggerSnapshotOptions } from './c64/vsf-c64d';
 export { isVsf, openC64File, parseVsf, patchSnapshot, snapshotConfig, snapshotVicBank, SNAPSHOT_LOAD, SNAPSHOT_ZP_LOAD, type OpenedFile, type OpenOptions, type Snapshot, type SnapshotVic, type VsfModule } from './c64/vsf';
 export { baCycles, badCycles, baRuns, VicLineLog, type VicLineUse } from './c64/vic-lines';
-export { C64Past, PAST_BUDGET, type PastInput } from './c64/time-travel';
+export { C64Past, PAST_BUDGET, type PastInput, type PastMark } from './c64/time-travel';
 export { loadStopChoices, loadStopText, MediaLog, MEDIA_SLICE, mediaSeconds, sameLoadStop, type LoadStop, type MediaCall, type MediaChange, type MediaDisk, type MediaSector, type MediaTapeSpan, type MediaTimeline } from './c64/media-log';
 export { LoadFlow, type MediaMem } from './c64/load-flow';
 export { MAX_SHOTS, MediaShots, packScreen, shotPixel, type MediaShot } from './c64/media-shots';
@@ -135,7 +135,7 @@ export { C64_RGB, rgbCharset, rgbPicture, rgbSprites, type Rgba, type RgbCells }
 export { asmC64Notes, type AsmC64Note } from './asm-c64check';
 export { ASM_BLOCK_INFO, ASM_BLOCK_KINDS, ASM_DATA_AS, ASM_MARK_CHOICES, ASM_MARK_WORDS, ASM_TEXT_ENDS, asmApplyLineEdits, asmBlockBytes, asmBlockMarks, asmBlockText, asmEncodingAt, asmLabel, asmMarkAt, asmMarkMcEdit, asmNumber, asmSequence, asmTextBytes, asmTextProblem, asmTypeEdits, asmTypeTarget, asmTypedTexts, asmValues, assemblerSources, libraryLabel, type AsmDataAs, type AsmLineEdit, type AsmTextEnd, type AsmTypeTarget, type AssemblerSources, type AsmBlockInfo, type AsmBlockKind, type AsmBlockMark, type AsmBlockRequest, type AsmBlockText } from './asm-blocks';
 export { RELEASE_KINDS, releaseImage, releaseStarts, type ReleaseKind } from './asm-release';
-export { AsmC64, asmC64Text, c64Held, c64Key, C64_KEYS, C64Pace, c64Speed, c64SpeedText, C64_SPEEDS, C64_TURBO, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, PAL_LINES, NOWHERE, type AsmC64Cart, type AsmC64DiskLoad, type AsmC64Load, type DriveHit, type AsmC64Options, type AsmC64TapeLoad, type AsmC64Program, type C64Key } from './asm-c64';
+export { AsmC64, asmC64Text, c64Held, c64Key, C64_KEYS, C64Pace, c64Speed, c64SpeedText, C64_SPEEDS, C64_TURBO, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, PAL_LINES, NOWHERE, type AsmC64Cart, type AsmC64DiskLoad, type AsmC64Load, type DriveHit, type AsmC64Options, type AsmC64TapeLoad, type AsmC64Program, type C64Key, type C64Snapshot } from './asm-c64';
 export { RunTrace, TRACE_SIZE, type TraceEntry } from './run-trace';
 export { CHEAT_IN, CHEAT_OP, CHEAT_TESTS, CheatSearch, CheatWrites, cheatBasic, cheatCode, cheatFollowsRam, cheatFreezes, cheatHitBytes, cheatHitHi, cheatHitLo, cheatHitNumber, cheatHitPokes, cheatHitValue, cheatKeep, cheatKeep16, cheatName, cheatOffers, cheatRegDead, cheatRelText, cheatRevert, cheatRuns, cheatsApply, cheatScan, cheatStartValue, cheatState, cheatsText, cheatTestOf, cheatTestText, cheatWriters,
   type CheatCollision, type CheatCounter, type CheatHit, type CheatInit, type CheatKept, type CheatOffer, type CheatScan, type CheatState, type CheatStep, type CheatSure, type CheatTest, type CheatTestHow, type CheatWriteKind, type CheatWriter, type CheatWriteSeen } from './cheats';

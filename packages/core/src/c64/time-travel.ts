@@ -22,6 +22,11 @@
  *
  * The states kept have a budget of memory. When they are over it, every other one is let go and they are kept twice as
  * far apart; when they are eight seconds apart, the oldest go instead, and the run can be set back less far.
+ *
+ * A snapshot (AsmC64.snapshot, spec 10.7 Snapshots) is a state of the machine the one who took it keeps, outside the
+ * budget. Its place in what is recorded is marked here (mark): while the run recorded still goes through that place,
+ * the machine is put back as the snapshot has it with what was recorded after it kept, as a time gone to (toMark). A
+ * mark the run no longer goes through (something else was done to the machine before it) is let go.
  * ===================================================================== */
 import type { AsmC64 } from '../asm-c64';
 import { keep, ownBytes, putBack, type Memento } from '../memento';
@@ -58,6 +63,10 @@ const soft = (i: PastInput): boolean => i.kind === 'mark' || i.kind === 'profile
  *  (how many of the log), and the bytes it has that the one before it has not */
 interface Point { at: number; n: number; done: number; state: Memento; own: number }
 
+/** A place in what is recorded that a snapshot was taken at (C64Past.mark): the C64's cycle, the instructions run
+ *  before it, and how many of the things done to the machine were done before it. */
+export interface PastMark { at: number; n: number; done: number }
+
 export class C64Past {
   private readonly points: Point[] = [];
   /** what was done to the machine, each with the instruction count it was done at (before that instruction ran) */
@@ -69,6 +78,8 @@ export class C64Past {
   private ahead: MediaTimeline | null = null;
   /** the state kept for steps back: shortly before where the last one landed (null: none) */
   private near: Point | null = null;
+  /** the places snapshots were taken at that the run recorded still goes through */
+  private readonly marks = new Set<PastMark>();
   private every = EVERY;
   private total = 0;
   /** the memory the states kept may take */
@@ -155,6 +166,7 @@ export class C64Past {
         const now = this.c.m.cycles;
         this.log.splice(this.next, 0, { n, i });
         for (const p of this.points) if (p.at > now || p.done > this.next) p.done++;
+        for (const k of this.marks) if (k.at > now || k.done > this.next) k.done++;
         const nr = this.near;
         if (nr && (nr.at > now || nr.done > this.next)) nr.done++;
         this.next++;
@@ -173,6 +185,7 @@ export class C64Past {
     for (let i = k; i < ps.length; i++) this.total -= ps[i].own;
     ps.length = k;
     if (this.near && (this.near.at > now || this.near.done > this.next)) this.near = null;
+    for (const k of this.marks) if (k.at > now || k.done > this.next) this.marks.delete(k);
     this.log.length = this.next;
     this.end = null; this.ahead = null;
     this.c.onNewRun?.();
@@ -205,6 +218,38 @@ export class C64Past {
     if (this.end != null && !ps.some(p => Math.abs(p.at - m.cycles) < this.every / 2)) this.point();
     if (this.end != null) this.due();
     return m.cycles;
+  }
+
+  /** The state kept last at or before where the machine stands: what a snapshot taken now shares most with. */
+  get latest(): Memento {
+    const ps = this.points, now = this.c.m.cycles;
+    let k = ps.length - 1;
+    while (k > 0 && ps[k].at > now) k--;
+    return ps[k].state;
+  }
+
+  /** Where the machine stands is marked, for a snapshot taken now (AsmC64.snapshot). */
+  mark(): PastMark {
+    const k: PastMark = { at: this.c.m.cycles, n: this.c.m.icount, done: this.done };
+    this.marks.add(k);
+    return k;
+  }
+
+  /**
+   * The machine put back as a snapshot has it (`state`, taken at the mark `k`), within what is recorded: what was
+   * recorded after it stays, as when a time is gone to, and the past before it too. False, with nothing done, when the
+   * run recorded no longer goes through the mark (something else was done to the machine before it), or the states
+   * kept no longer reach back to it. What was done to the machine by hand at the very instruction of the snapshot,
+   * after it was taken, is not the snapshot's: the run is then a new one from there.
+   */
+  toMark(k: PastMark, state: Memento): boolean {
+    if (!this.marks.has(k) || k.at < this.from) return false;
+    this.hold();
+    putBack(state); this.next = k.done;
+    const log = this.log;
+    if (this.next < log.length && log[this.next].n <= k.n) this.cut();
+    else if (this.next >= log.length && this.c.m.cycles >= this.end!) { this.end = null; this.ahead = null; }
+    return true;
   }
 
   /** where the run has got to is kept, to go on to again: the machine is set back from here on (it may be already) */
