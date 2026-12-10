@@ -73,7 +73,9 @@ interface UiState {
   activity: Activity;
   /** the side panel (Explorer, Blocks, Symbols, Bookmarks, Pack) is shown; collapsed, the listing and the other views get its room */
   sidePanel: boolean;
-  /** the bottom panel (log, problems, xrefs …) is open */
+  /** the bottom panel (log, problems, xrefs …) is open. It starts folded to its tab row (spec 14.1): a click on a tab,
+   *  Ctrl+J, or something that has to be seen there (a build that fails, what a run showed, cross-references) opens it.
+   *  Kept under a key of its own since it was open by default, so that a panel left open then starts folded once */
   panelOpen: boolean;
   inspector: InspectorMode;
   welcome: boolean;
@@ -137,7 +139,7 @@ export const useUi = create<UiState>((set) => ({
   bottom: 'log',
   activity: 'explorer',
   sidePanel: store.get('kr.sidePanel', true),
-  panelOpen: store.get('kr.panel', true),
+  panelOpen: store.get('kr.bottomPanel', false),
   inspector: store.get<InspectorMode>('kr.inspector', 'open') === 'auto' ? 'auto' : 'open',
   welcome: store.get('kr.welcome', true),
   heatFit: store.get('kr.fit', true),
@@ -169,7 +171,7 @@ export const useUi = create<UiState>((set) => ({
 useUi.subscribe((s, prev) => {
   for (const k of PERSIST) {
     if (s[k] === prev[k]) continue;
-    const key = k === 'panelOpen' ? 'kr.panel' : k === 'heatFit' ? 'kr.fit' : `kr.${k}`;
+    const key = k === 'panelOpen' ? 'kr.bottomPanel' : k === 'heatFit' ? 'kr.fit' : `kr.${k}`;
     store.set(key, s[k]);
   }
 });

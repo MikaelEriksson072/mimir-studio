@@ -2762,7 +2762,23 @@ som `Esc` annars gör där). I flikraden står nu bara *Debug*, bakåt, framåt,
 kommandon för de fem. Prövat: e2e *the listing's view: …* (ikonen står kvar i hörnet när listningen rullar, rutans
 brytare och vänsterkolumn, rutan under ikonen, `Esc` till listningen utan att gå tillbaka, ett klick utanför), och
 testerna av vänsterkolumnen, *Data as code*, *Offset*, *Cycles* och textkolumnerna, som nu går genom rutan
-(`listingView`, `listingColumn` i `e2e/helpers.ts`).
+(`listingView`, `listingColumn` i `e2e/helpers.ts`). Medan debuggerns levande kod står i listningens ställe (*LIVE*,
+13.2c) syns inte ikonen: den låg över den levande kodens huvud och täckte *Show in Memory*.
+
+**Listningens tangenter** (2026-12-10, användarens önskan: "kan du se hur du kan göra Gui mer slimmad, och mer lätt
+arbetad?"). Raden över listningen när ett program är analyserat var ett stycke med alla listningens tangenter, 208 px
+av ett fönster på 885, och listningen fick 343 px. Nu är den en rad: filens namn och vad analysen hittade (block,
+etiketter, SID-musik, grafikblock, odokumenterade opkoder), avkortad med hela texten i sin titel, knappen **Keys**
+(`?`) och krysset som döljer raden (*Dismiss*, sparat som förut). *Keys* öppnar en ruta under knappen, med högerkanten
+vid dess, i två spalter med fyra grupper: *Names and comments* (`N`, `Shift+N`, `;`, `/`, `*`, `Shift+Enter`, `B`),
+*Moving and looking* (`G`, `Ctrl+F`/`F3`, `Ctrl+↓`/`Ctrl+↑`, `X`, `F`, `Backspace`, `Shift`+klick, `Ctrl` hållen,
+`V`), *Blocks* (`C` `D` `W` `T`, `U`, `E`, `S`, `J`/`Shift+J`, `M`, `L`, `P`, `R`, `O`: de bokstäver listningen har
+som raden förut inte nämnde) och *Running* (`F7`, `F5`, `Ctrl+F5`, `Ctrl+Shift+P`), varje grupps tangenter i en
+spalt lika bred i alla grupper. `?` i listningen öppnar och stänger den, liksom knappen; ett klick utanför stänger
+den, och `Esc` stänger den och ger tangenterna tillbaka till listningen utan att gå tillbaka. Med raden dold öppnar `?`
+och kommandot *Show the listing's keys* den i listningens övre högra hörn (`ListingKeys.tsx`). Med bottenpanelen
+ihopfälld från start (14.1, *Fälla ihop panelerna*) får listningen 719 px av samma fönster. Prövat: e2e *the bottom
+panel starts folded, the banner over the listing is one line, and the listing's keys are in a box under Keys (?)*.
 
 **Override-modellen:** overrides lagras som en ordnad lista i projektet. `analyze()` applicerar dem i ordning (senare vinner, `auto` rensar). Bara det som fortfarande vinner räknas: en override som senare overrides täcker helt lämnar ingen blockgräns, inga props, ingen startpunkt och ingen linjär disassemblering efter sig. Att markera ett intervall slår därför ihop blocken och de tidigare overrides i intervallet till ett nytt block; en override som bara delvis täcks behåller resten som eget block. Kod-overrides blir startpunkter och, om spårningen inte når hela intervallet, linjär disassemblering. Data-overrides blockerar spårning in i intervallet och rapporterar kodvägar som når dem.
 
@@ -10894,9 +10910,14 @@ i kommandopaletten. Ihopfälld försvinner panelen och dess dragkant, och editor
 med standardbredden). Aktivitetsraden står kvar, och en vys knapp visar panelen igen med den vyn, liksom `Ctrl+B`, *Demo*,
 en monterad disk och Pack-kommandona. Bottenpanelen fälls ihop med `Ctrl+J` och pilen till höger på dess flikrad, och
 dras mellan 120 och 520 px i kanten ovanför; en vy som behöver sin plats (Scripts-fliken, 10.3) får den, och panelen ger
-vika ner till sin flikrad i stället för att täcka vyn. Båda
+vika ner till sin flikrad i stället för att täcka vyn. Bottenpanelen **börjar ihopfälld** till sin flikrad, 31 px
+(2026-12-10; den var öppen med analysloggen, 230 px av ett fönster på 885): ett klick på en flik, `Ctrl+J`, pilen, eller
+något som måste ses där öppnar den (ett bygge som inte går igenom, det en körning visade, korsreferenserna med `X`,
+listan med brytpunkter, …), och flikarnas siffror (*Problems* rött vid fel) syns ihopfällt också. Båda
 valen sparas per användare med de andra (`sidePanel`, `panelOpen` i `apps/desktop/src/store/ui.ts`), så de står kvar
-efter en omstart. I ett smalt fönster (under 900 px) öppnar och stänger `Ctrl+Shift+B` sidopanelens låda.
+efter en omstart; bottenpanelens under en ny nyckel (`kr.bottomPanel`), så att en panel som stod öppen för att det var
+förvalet börjar ihopfälld en gång. E2e-testerna har den öppen (`e2e/fixtures.ts`), eftersom de flesta läser den utan
+att klicka på dess flik först; testet av förvalet tar bort valet igen. I ett smalt fönster (under 900 px) öppnar och stänger `Ctrl+Shift+B` sidopanelens låda.
 
 **Inspektorn infälld:** Settings → General → *Inspector (the panel on the right)* väljer *Always open* (standard) eller
 *Folded in*. Infälld är inspektorn en list längst till höger (28 px, *Inspector* på högkant), och editorn med listningen

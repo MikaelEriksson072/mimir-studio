@@ -1911,7 +1911,11 @@ test('open a cartridge: every bank is in the listing, one after the other, and t
     await page.getByRole('tab', { name: 'Listing' }).click();
     // the listing scrolled into bank 1 (the cursor stays in bank 0, off screen): Memory opens in bank 1, there
     // (asked again until the listing has drawn its rows there: two frames are not always enough, and with none of them
-    // drawn yet there is no address to read, NaN)
+    // drawn yet there is no address to read, NaN). Bank 1's lines are 460 px, less than the listing's height in the
+    // window the tests have (516 px since the banner over it is one line), so the window is made lower: the listing
+    // scrolled to its end then starts in bank 1. It stays so for the next step, which opens Memory where the listing is
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1480, 760));
+    await expect.poll(() => listing(page).evaluate(el => el.clientHeight)).toBeLessThan(400);
     let top = NaN;
     await expect.poll(async () => (top = await listing(page).evaluate(async el => {
       el.scrollTop = el.scrollHeight;
@@ -8857,6 +8861,109 @@ test('the listing\'s view: Data as code, Offset, Cycles, Text and the left colum
     await expect(box).toBeHidden();
     await listingView(page, 'Cycles', false);
     await expect(listing(page).locator('.cyc')).toHaveCount(0);
+  });
+
+  await test.step('while the debugger\'s live code is in the listing\'s place the icon is not there (it covered the live head), with LISTING it is', async () => {
+    await listing(page).focus();
+    await page.keyboard.press('Control+F5');
+    const pick = page.getByRole('radiogroup', { name: 'Shown in the listing\'s place' });
+    await expect(pick.getByRole('radio', { name: 'LIVE' })).toHaveAttribute('aria-checked', 'true', { timeout: 20_000 });
+    await expect(view).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Show in Memory' })).toBeVisible();
+    await pick.getByRole('radio', { name: 'LISTING' }).click();
+    await expect(view).toBeVisible();
+    await page.keyboard.press('Control+Shift+F5');
+    await expect(pick).toBeHidden();
+    await expect(view).toBeVisible();
+  });
+});
+
+test('the bottom panel starts folded, the banner over the listing is one line, and the listing\'s keys are in a box under Keys (?)', async ({ page }) => {
+  await waitForListing(page);
+  const bottom = page.locator('section.bottom');
+  const banner = page.locator('.welcome.welcome-line');
+  const keys = page.getByRole('button', { name: /^Keys/ });
+  const box = page.getByRole('dialog', { name: 'Keys in the listing' });
+
+  await test.step('the bottom panel starts folded to its tab row (the tests have it open), and the listing has the room', async () => {
+    await page.evaluate(() => localStorage.removeItem('kr.bottomPanel'));
+    await page.reload();
+    await waitForListing(page);
+    await expect(bottom).toHaveClass(/collapsed/);
+    expect((await bottom.boundingBox())!.height).toBeLessThan(40);
+    expect((await listing(page).boundingBox())!.height).toBeGreaterThan(600);
+  });
+
+  await test.step('a tab opens it, it stays as it was left, and Ctrl+J folds it again', async () => {
+    await page.getByRole('tab', { name: /^Problems/ }).click();
+    await expect(bottom).not.toHaveClass(/collapsed/);
+    await expect(page.locator('.bottom-body')).toContainText('No problems found.');
+    await page.reload();
+    await waitForListing(page);
+    await expect(bottom).not.toHaveClass(/collapsed/);
+    await listing(page).focus();
+    await page.keyboard.press('Control+j');
+    await expect(bottom).toHaveClass(/collapsed/);
+  });
+
+  await test.step('the banner is one line: what was found, Keys and its X', async () => {
+    await expect(banner).toContainText('raster-demo.prg is analysed: 26 blocks');
+    expect((await banner.boundingBox())!.height).toBeLessThan(44);
+    await expect(keys).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  await test.step('Keys opens the keys in a box under it, the whole box in the window; Esc closes it and gives the keys back to the listing without going back', async () => {
+    await goTo(page, 'irq_08b7');
+    await expect(listing(page).locator('.row.cur .adr')).toHaveText('08b7');
+    await keys.click();
+    await expect(box).toBeVisible();
+    await expect(keys).toHaveAttribute('aria-expanded', 'true');
+    await expect(box.locator('.c64s-views-head')).toHaveText(['Names and comments', 'Moving and looking', 'Blocks', 'Running']);
+    await expect(box).toContainText('rename the line\'s label');
+    await expect(box).toContainText('mark as code, bytes, words, text');
+    const b = (await box.boundingBox())!, k = (await keys.boundingBox())!;
+    expect(b.y).toBeGreaterThan(k.y + k.height);
+    expect(Math.abs(b.x + b.width - (k.x + k.width))).toBeLessThan(2);
+    expect(b.y + b.height).toBeLessThan(await page.evaluate(() => innerHeight));
+    await page.keyboard.press('Escape');
+    await expect(box).toBeHidden();
+    await expect(listing(page)).toBeFocused();
+    await expect(listing(page).locator('.row.cur .adr')).toHaveText('08b7');
+  });
+
+  await test.step('? opens and closes it, so does Keys, and a click outside closes it', async () => {
+    await page.keyboard.press('?');
+    await expect(box).toBeVisible();
+    await page.keyboard.press('?');
+    await expect(box).toBeHidden();
+    await keys.click();
+    await expect(box).toBeVisible();
+    await keys.click();
+    await expect(box).toBeHidden();
+    await keys.click();
+    await expect(box).toBeVisible();
+    await page.locator('main.main > .tabs > .grow').click();
+    await expect(box).toBeHidden();
+  });
+
+  await test.step('with the banner dismissed, ? still shows the keys, in the listing\'s top right corner, and so does the command', async () => {
+    await page.getByRole('button', { name: 'Dismiss', exact: true }).click();
+    await expect(banner).toHaveCount(0);
+    await listing(page).focus();
+    await page.keyboard.press('?');
+    await expect(box).toBeVisible();
+    const b = (await box.boundingBox())!, l = (await listing(page).boundingBox())!;
+    expect(Math.abs(b.y - l.y)).toBeLessThan(12);
+    expect(b.x + b.width).toBeLessThanOrEqual(l.x + l.width);
+    await page.keyboard.press('Escape');
+    await expect(box).toBeHidden();
+    await page.keyboard.press('Control+Shift+P');
+    const q = page.getByRole('textbox', { name: 'Command' });
+    await q.fill('listing\'s keys');
+    await q.press('Enter');
+    await expect(box).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(box).toBeHidden();
   });
 });
 

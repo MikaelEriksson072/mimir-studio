@@ -76,6 +76,7 @@ import { StatusBar } from './components/StatusBar';
 import { Sidebar, tapeOpens } from './components/Sidebar';
 import { Listing, type ListingFind, type ScriptMark, type XrefBox } from './components/Listing';
 import { ListingView } from './components/ListingView';
+import { ListingKeysBox, useListingKeys } from './components/ListingKeys';
 import { sourceLineOf, type SourceDebugKey } from './lib/sourcedebug';
 import { CheatsView } from './components/CheatsView';
 import { BreakCondModal, ReasmDebugBar, ReasmDebugSide, ReasmDebugTabs, ReasmLiveCode, debugCodeLive, showDebugListing, useReasmDebug, type ReasmDebugTab } from './components/ReasmDebug';
@@ -407,6 +408,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   const listRef = useRef<HTMLDivElement | null>(null);
   /** the keys back to the listing (the listing's view box closed with Esc) */
   const focusListing = () => listRef.current?.focus();
+  const keysAt = useListingKeys(s => s.at);
   /** the bottom panel: dragging goes on from the height it has, which is less than the one kept when it gives way */
   const bottomRef = useRef<HTMLElement | null>(null);
   const colors = useCanvasColors(theme);
@@ -5401,6 +5403,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     { id: 'blank-line', label: 'Insert an empty line above the cursor line', key: 'Shift+Enter', run: () => addBlank() },
     { id: 'blank-remove', label: 'Remove an empty line above the cursor line', key: 'Shift+Backspace', run: () => removeBlank() },
     { id: 'bookmark', label: 'Add or edit the bookmark on the cursor line…', key: 'B', run: () => startBookmark() },
+    { id: 'listing-keys', label: 'Show the listing\'s keys', key: '?', run: () => { if (useUi.getState().tab !== 'listing') { setUi({ tab: 'listing' }); requestAnimationFrame(() => useListingKeys.getState().toggle(null)); } else useListingKeys.getState().toggle(document.querySelector('.welcome-keys-btn')); } },
     { id: 'bookmarks', label: 'Show bookmarks (notes on addresses)', key: 'Ctrl+B', run: () => showBookmarks() },
     { id: 'bookmark-next', label: 'Go to the next bookmark', key: 'F2', run: () => jumpBookmark(1) },
     { id: 'bookmark-prev', label: 'Go to the previous bookmark', key: 'Shift+F2', run: () => jumpBookmark(-1) },
@@ -5745,7 +5748,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         default: break;
       }
       const key = e.key.length === 1 ? e.key.toUpperCase() : e.key;
-      const single: Record<string, string> = { B: 'bookmark', F: 'fold', G: 'goto', M: 'merge-range', R: 'relocate', O: 'view-offset', P: 'patch', N: e.shiftKey ? 'rename-operand' : 'rename', ';': 'comment', '/': 'note-line', '*': 'note-block', U: 'auto', E: 'entry', X: 'xrefs', C: 'mark-code', D: 'mark-bytes', W: 'mark-words', T: 'mark-text', S: 'split', J: e.shiftKey ? 'join-prev' : 'join-next', L: 'block-size', V: 'text-cols' };
+      const single: Record<string, string> = { B: 'bookmark', F: 'fold', G: 'goto', M: 'merge-range', R: 'relocate', O: 'view-offset', P: 'patch', N: e.shiftKey ? 'rename-operand' : 'rename', ';': 'comment', '/': 'note-line', '*': 'note-block', U: 'auto', E: 'entry', X: 'xrefs', C: 'mark-code', D: 'mark-bytes', W: 'mark-words', T: 'mark-text', S: 'split', J: e.shiftKey ? 'join-prev' : 'join-next', L: 'block-size', V: 'text-cols', '?': 'listing-keys' };
       if (single[key]) run(single[key]);
     };
     window.addEventListener('keydown', onKey);
@@ -6408,11 +6411,17 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
               <p className="muted small">Or drop the files on the window.</p>
             </div>}
             {tab === 'listing' && project.files.length > 0 && <>
-              {welcome && !dbgTidy && <div className="welcome">
-                <div><b>{project.cart && A.spaces ? `${project.cart.name} (${A.spaces.length} banks)` : project.files.map(f => f.name).join(', ')}</b> is analysed: {A.blocks.length} blocks, {A.labels.size} labels, {A.music.length ? 'SID music, ' : ''}{A.gfx.length ? `${A.gfx.length} graphics block${A.gfx.length > 1 ? 's' : ''}, ` : ''}{A.stats.illegal} undocumented opcodes.</div>
-                <div className="welcome-keys"><kbd>N</kbd> rename <kbd>;</kbd> comment <kbd>/</kbd><kbd>*</kbd> comment line/block above <kbd>Shift+Enter</kbd> empty line <kbd>B</kbd> bookmark<kbd>C</kbd><kbd>D</kbd><kbd>W</kbd><kbd>T</kbd> mark as code/bytes/words/text <kbd>G</kbd> go to or select a range <kbd>Ctrl+F</kbd> find <kbd>Ctrl+↓</kbd><kbd>Ctrl+↑</kbd> next/previous block <kbd>Ctrl</kbd> held over a line shows its block as bytes or as code <kbd>V</kbd> bytes as text · drag or <kbd>Shift</kbd>+click to select <kbd>X</kbd> xrefs <kbd>F</kbd> fold <kbd>F7</kbd> verify <kbd>F5</kbd> build &amp; run <kbd>Ctrl+F5</kbd> debug in Mimir · right-click for more</div>
-                <button className="icon-btn" aria-label="Dismiss" onClick={() => setUi({ welcome: false })}><Icon name="x" size={14} /></button>
-              </div>}
+              {welcome && !dbgTidy && (() => {
+                // one line (spec 10, Listningens tangenter): what was found, and the keys behind Keys (?)
+                const name = project.cart && A.spaces ? `${project.cart.name} (${A.spaces.length} banks)` : project.files.map(f => f.name).join(', ');
+                const found = `is analysed: ${A.blocks.length} blocks, ${A.labels.size} labels, ${A.music.length ? 'SID music, ' : ''}${A.gfx.length ? `${A.gfx.length} graphics block${A.gfx.length > 1 ? 's' : ''}, ` : ''}${A.stats.illegal} undocumented opcodes.`;
+                return <div className="welcome welcome-line">
+                  <div className="welcome-sum" title={`${name} ${found}`}><b>{name}</b> {found}</div>
+                  <button className="btn small ghost welcome-keys-btn" aria-haspopup="dialog" aria-expanded={!!keysAt} onClick={e => useListingKeys.getState().toggle(e.currentTarget)} title="The listing's keys: rename, comment, mark, go to … (?)"><Icon name="info" size={13} />Keys<kbd>?</kbd></button>
+                  <button className="icon-btn" aria-label="Dismiss" title="Hide this line (? still shows the keys)" onClick={() => setUi({ welcome: false })}><Icon name="x" size={14} /></button>
+                </div>;
+              })()}
+              <ListingKeysBox focusList={focusListing} />
               {!dbgTidy && packing.map((p, i) => p && !packHidden.has(project.files[i]?.id ?? String(i)) && <div key={`pack-${i}`} className="welcome preview-bar pack-bar" role="status">
                 <div><b>{project.files[i]?.name} {p.verdict === 'packed' ? 'is packed' : 'may be packed'}{p.signature ? ` (${p.signature})` : ''}.</b> {p.reasons.join('; ')}. The listing shows the decruncher{p.decruncher != null ? ` at $${h4(p.decruncher)}` : ''} and the packed data, not the program.</div>
                 <button className="btn small primary" disabled={!!buildBusy} onClick={() => void unpackFile(i)}>{unpackLabel}</button>

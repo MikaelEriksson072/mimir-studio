@@ -351,7 +351,18 @@ main.main { container: editor / inline-size; }
 .welcome { display: flex; align-items: flex-start; gap: 12px; padding: 8px 12px; border-bottom: 1px solid var(--line); background: linear-gradient(90deg, var(--sel), transparent 70%); font-size: 12.5px; color: var(--fg-2); flex-wrap: wrap; }
 .welcome > div:first-child { flex: 1 1 380px; }
 .welcome b { color: var(--fg); font-weight: 600; }
-.welcome-keys { flex: 2 1 400px; display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; color: var(--fg-3); }
+/* the banner over the listing is one line (spec 10, Listningens tangenter): what was found, cut short with its whole text
+   in its title, and Keys, which opens the listing's keys in a box (ListingKeys) */
+.welcome.welcome-line { flex-wrap: nowrap; align-items: center; gap: 6px; padding: 3px 6px 3px 12px; }
+.welcome.welcome-line > .welcome-sum { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.welcome-keys-btn { flex: none; gap: 5px; }
+.welcome-keys-btn kbd { padding: 1px 4px; }
+.c64s-views.listing-keys { width: 660px; max-width: calc(100vw - 16px); padding-bottom: 2px; }
+.listing-keys-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 8px; }
+/* (the keys' column as wide in every group, the widest two keys: Ctrl+↓ Ctrl+↑) */
+.listing-keys-grid { display: grid; grid-template-columns: 104px 1fr; gap: 3px 10px; align-items: center; padding: 2px 8px 6px; color: var(--fg-2); }
+.listing-keys-k { display: flex; gap: 3px; justify-content: flex-end; }
+.listing-keys-foot { margin-top: 2px; padding: 6px 8px 4px; border-top: 1px solid var(--line); color: var(--fg-3); }
 
 /* ---------- listing ---------- */
 .listing { flex: 1; min-height: 0; overflow: auto; outline: none; font: 13px/20px var(--font-code); background: var(--editor); font-variant-ligatures: none; }
@@ -378,6 +389,8 @@ main.main { container: editor / inline-size; }
 .list-view-btn { pointer-events: auto; flex: none; margin: 5px 6px 0 0; height: 24px; padding: 0 4px 0 6px; display: inline-flex; align-items: center; gap: 1px; border-radius: 6px; border: 1px solid var(--line-2); background: color-mix(in srgb, var(--panel) 90%, transparent); color: var(--fg-2); cursor: pointer; box-shadow: 0 1px 4px rgb(0 0 0 / 0.18); }
 .list-view-btn:hover, .list-view-btn[aria-expanded="true"] { color: var(--fg); border-color: var(--accent); background: var(--panel-2); }
 .list-view-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* (not while the debugger's live code is in the listing's place: its switches are the listing's, and the icon covered the live head) */
+.listing-wrap:has(> .reasm-live.over) .list-corner { display: none; }
 .list-view-col { display: flex; align-items: center; gap: 10px; padding: 4px 8px 6px; }
 .list-view-col .seg { flex: none; margin-left: 0; }
 .listing:not(.moving) .cell:hover { box-shadow: inset 0 -1px 0 var(--accent-hi); }

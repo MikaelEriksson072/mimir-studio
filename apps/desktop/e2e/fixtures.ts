@@ -108,9 +108,10 @@ export const test = base.extend<Fixtures & Options>({
     await page.waitForLoadState('domcontentloaded');
     // the overview of the analysis after a load (Settings → General, spec 14.1b) is off: it would cover the window
     // each time a test opens a file. The settings are read as the window loads, so it loads again with it off; the
-    // overview's own test turns it on
+    // overview's own test turns it on. The bottom panel is open, as it was by default: it starts folded now (spec 14.1),
+    // and most tests read it without a click on its tab first (the test of the default takes the choice away again)
     if (await page.evaluate(() => localStorage.getItem('kr.overview')) == null) {
-      await page.evaluate(() => localStorage.setItem('kr.overview', 'false'));
+      await page.evaluate(() => { localStorage.setItem('kr.overview', 'false'); if (localStorage.getItem('kr.bottomPanel') == null) localStorage.setItem('kr.bottomPanel', 'true'); });
       await page.reload();
       await page.waitForLoadState('domcontentloaded');
     }
