@@ -817,6 +817,13 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
   // (the icon in the accent's colour while something is drawn over the picture)
   const overOn = (canRaster && raster) || (canSprites && spritesOn) || marking;
   const lane = (k: keyof TimelineLanes) => (on: boolean) => onLanes?.({ ...lanes, [k]: on });
+  // the CPU speed the C64 goes at now (CPU speed now): in Turbo, and while the computer does not keep up with the speed
+  // picked. It is said from 3% off and until it is back within 1.5%, so that a speed about the line does not blink
+  const behindRef = useRef(false);
+  const rateOff = rate != null && speed !== C64_TURBO ? Math.abs(rate - speed) / speed : 0;
+  const behind = rateOff > 0.03 || (behindRef.current && rateOff > 0.015);
+  behindRef.current = behind;
+  const rateShown = rate != null && (speed === C64_TURBO || behind);
 
   const lines = useMemo(() => (shown ? screenLines(shown, grid.cols, grid.rows) : []), [shown, grid]);
   const other =!!screen && !live && (screen.cols !== grid.cols || screen.rows !== grid.rows);
@@ -831,16 +838,18 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
         {live && <span className="pill c64s-live" title="Debugging: the screen as the run has it now">now</span>}
         <span className="grow" />
         {tools}
-        {onSpeed && <>
-          <label className={cx('c64s-spd', speed !== 1 && 'on')} title="CPU speed: how fast the C64 goes when it runs on in its time (Continue), the 6510 and with it the whole machine (the VIC, the SID, the CIAs and the disk drive). 100% is a real C64's speed (PAL, 985 248 cycles and 50 frames a second); less is slower, and the picture is then shown as the raster beam draws it; Turbo is as fast as the computer manages. It can be changed while the C64 runs. Step, Over, Out, Loop, To cursor and a click on a raster line always run at once, as fast as they can">
+        {onSpeed && <span className="c64s-spdg">
+          {/* (its place is kept while it is not said, so that nothing in the head moves or goes to another row as it
+              comes and goes) */}
+          <span className={cx('pill c64s-rate', behind && 'behind', !rateShown && 'c64s-rate-idle')} {...(rateShown ? { 'aria-label': 'CPU speed now', title: speed === C64_TURBO ? 'Turbo: the CPU speed the C64 goes at now, against a real C64 (100%)' : `The C64 goes at ${rateText(rate!)} of a real C64's CPU speed now, not the ${c64SpeedText(speed)} picked: the computer does not manage more` } : { 'aria-hidden': true })}>{rateShown ? rateText(rate!) : ''}</span>
+          <label className={cx('c64s-spd', speed !== 1 && 'on', behind && 'behind')} title="CPU speed: how fast the C64 goes when it runs on in its time (Continue), the 6510 and with it the whole machine (the VIC, the SID, the CIAs and the disk drive). 100% is a real C64's speed (PAL, 985 248 cycles and 50 frames a second); less is slower, and the picture is then shown as the raster beam draws it; Turbo is as fast as the computer manages. It can be changed while the C64 runs. Step, Over, Out, Loop, To cursor and a click on a raster line always run at once, as fast as they can">
             <Icon name="gauge" size={14} />
             <span className="lbl">CPU speed</span>
             <select className={cx('c64s-zoom c64s-speed', speed !== 1 && 'on')} aria-label="CPU speed" value={speed} onChange={e => onSpeed(+e.target.value)}>
               {C64_SPEEDS.map(s => <option key={s} value={s}>{c64SpeedText(s)}</option>)}
             </select>
           </label>
-          {rate != null && (speed === C64_TURBO || Math.abs(rate - speed) > 0.03 * speed) && <span className={cx('pill c64s-rate', speed !== C64_TURBO && 'behind')} aria-label="CPU speed now" title={speed === C64_TURBO ? 'Turbo: the CPU speed the C64 goes at now, against a real C64 (100%)' : `The C64 goes at ${rateText(rate)} of a real C64's CPU speed now, not the ${c64SpeedText(speed)} picked: the computer does not manage more`}>{rateText(rate)}</span>}
-        </>}
+        </span>}
         {marking && <button className="pill c64s-marking" aria-label="Stop marking a square to watch" title="Watch: click a square of the picture (8 × 8 pixels, a character of the screen) and the run stops when the picture in it changes; a click on a square that is watched takes it away. A click here stops marking" onClick={() => setMarking(false)}>
           <Icon name="x" size={10} />Click a square
         </button>}

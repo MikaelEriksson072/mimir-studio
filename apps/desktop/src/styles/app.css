@@ -2030,8 +2030,15 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .c64s-spd.on { color: var(--accent); }
 @container c64s (max-width: 300px) { .c64s-head .c64s-spd .lbl { display: none; } }
 .c64s-speed.on { color: var(--accent); border-color: var(--accent); }
-.c64s-rate { flex: none; margin-left: 0; font-variant-numeric: tabular-nums; }
-.c64s-rate.behind { color: var(--warn); }
+/* the CPU speed the C64 goes at now, before the speed's words ("87% CPU speed 100%"), in a group with them that does
+   not wrap: its place is kept, as wide as "1400%", while it is not said (stopped, or going at the speed picked), so
+   that nothing in the head moves or goes to another row as it comes and goes; the speedometer in the warning's colour
+   while the computer does not keep up (all that says it in a narrow head) */
+.c64s-spdg { display: inline-flex; align-items: center; gap: 2px; flex: none; }
+.c64s-rate { flex: none; margin-left: 0; min-width: calc(5.5ch + 16px); text-align: center; font-variant-numeric: tabular-nums; }
+.c64s-rate.c64s-rate-idle { visibility: hidden; }
+.c64s-rate.behind { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 60%, transparent); }
+.c64s-spd.behind > svg { color: var(--warn); }
 @container c64s (max-width: 430px) { .c64s-head .c64s-rate { display: none; } }
 /* the picture in the middle while it fits (margin: auto, so that a zoomed one bigger than the panel scrolls from its
    top left); a zoomed one scrolls, and moves with a drag */

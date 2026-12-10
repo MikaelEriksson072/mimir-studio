@@ -700,8 +700,34 @@ test('the speed of the whole C64: 100% is the C64\'s own time, 10% a tenth of it
   await expect(now).toHaveText(/^\d+%$/, { timeout: 15_000 });
   expect(parseInt((await now.textContent())!, 10)).toBeGreaterThan(130);
   await shot(page, '10c-c64-turbo');
-  await speed.selectOption({ label: '100%' });
-  await expect(now).toHaveCount(0, { timeout: 15_000 });
+  // (the speed now comes and goes without moving anything in the head, at the width the panel has and in a narrower
+  // one where the head takes two rows: its place is kept, before the speed's words)
+  const headParts = () => screen.locator('.c64s-head').evaluate(h => [h.getBoundingClientRect().height,
+    ...[...h.querySelectorAll('select, button')].filter(e => (e as HTMLElement).offsetParent).flatMap(e => { const r = e.getBoundingClientRect(); return [r.x, r.y]; })].map(v => Math.round(v * 2) / 2));
+  const rateComes = async (name?: string) => {
+    await speed.selectOption({ label: 'Turbo' });
+    await expect(now).toHaveText(/^\d+%$/, { timeout: 15_000 });
+    const with_ = await headParts();
+    if (name) await shot(page, name);
+    const nowBox = (await now.boundingBox())!, words = (await screen.locator('.c64s-spd .lbl').boundingBox())!;
+    expect(nowBox.x + nowBox.width).toBeLessThanOrEqual(words.x);
+    await speed.selectOption({ label: '100%' });
+    await expect(now).toHaveCount(0, { timeout: 15_000 });
+    await expect(screen.locator('.c64s-rate')).toBeHidden();
+    expect(await headParts()).toEqual(with_);
+    return with_[0];
+  };
+  expect(await rateComes()).toBeGreaterThan(20);
+  const split = page.locator('.scr-edit-row > .splitter.v:has(+ .scr-screen-col)'), sb = (await split.boundingBox())!;
+  const colW = async () => (await page.locator('.scr-screen-col').boundingBox())!.width;
+  const w0 = await colW();
+  await page.mouse.move(sb.x + sb.width / 2, sb.y + 200); await page.mouse.down();
+  await page.mouse.move(sb.x + sb.width / 2 + (w0 - 450), sb.y + 200, { steps: 10 }); await page.mouse.up();
+  expect(Math.abs(await colW() - 450)).toBeLessThan(3);
+  expect(await rateComes('10c-c64-speed-narrow')).toBeGreaterThan(45);
+  await shot(page, '10c-c64-speed-narrow-100');
+  await page.mouse.move(sb.x + sb.width / 2 + (w0 - 450), sb.y + 200); await page.mouse.down();
+  await page.mouse.move(sb.x + sb.width / 2, sb.y + 200, { steps: 10 }); await page.mouse.up();
   await speed.selectOption({ label: 'Turbo' });
   await page.getByRole('button', { name: 'Stop' }).click();
   await expect(now).toHaveCount(0);

@@ -6032,7 +6032,14 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     strålen ritar den (`AsmC64.pictureSoFar()`): den här bildrutan ned till strålen och efter strålen bildrutan före,
     som en bildskärm har den, så att man ser bilden bli till (med *Raster* på följer linjen med). *Turbo* kör hela
     C64-bildrutor så länge animationsrutan har tid (11 ms av den) och huvudet säger då hur fort det går mot en riktig
-    C64 (*CPU speed now*, efter valet, t.ex. *1400%*; samma bricka, i varningsfärg, när datorn inte hinner med den valda hastigheten).
+    C64 (*CPU speed now*, t.ex. *1400%*; samma bricka, i varningsfärg, när datorn inte hinner med den valda hastigheten).
+    Brickan står före orden (*87% CPU speed 100%*), i en grupp med valet som inte bryts över två rader, och dess plats
+    hålls kvar, lika bred som *1400%*, också när den inte syns (stoppad, eller i den valda hastigheten), sedan
+    2026-12-10: förut kom den och gick efter valet, och när datorn låg kring gränsen flyttade huvudets knappar fram och
+    tillbaka och bytte rad i ett smalt huvud, så att de var svåra att träffa (användaren). Den sägs från 3 % ifrån och
+    tills den är inom 1,5 % igen, så att en hastighet kring gränsen inte blinkar, och hastighetsmätaren står då i
+    varningsfärg (det enda som säger det i ett huvud under 430 px, där brickan är borta). e2e-testet av hastigheten
+    jämför huvudets höjd och alla dess knappars och vals platser med och utan brickan, i 520 och 450 px.
     Högst tre C64-bildrutors tid tas igen efter en animationsruta som dröjde. Valet kan ändras medan C64:an kör. En
     körning som startar på en gång (*Continue* utan debugger igång, ett skripts `debug.open({ go: true })`) går också
     i den valda hastigheten; förut gick den för fullt. *Step*, *Over*, *Out*, *Loop*, *To cursor* och klick på en
