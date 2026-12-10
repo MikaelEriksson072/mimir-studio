@@ -4054,7 +4054,8 @@ test('the Graphics tab draws bitmaps of fewer rows: a click selects those rows, 
 
   await test.step('a whole bitmap: a click already selects all of it, so there is no Whole bitmap', async () => {
     await mode.click();
-    await expect(lastRow).toHaveValue('24');
+    // (the rows are in the View box)
+    await inViewBox(page, 'Graphics view', () => expect(lastRow).toHaveValue('24'));
     await expect(mode).toContainText('320×200');
     await go('$2000');
     await expect(sel).toContainText('$2000–$3f3f (8000 bytes)');
@@ -4062,8 +4063,10 @@ test('the Graphics tab draws bitmaps of fewer rows: a click selects those rows, 
   });
 
   await test.step('10 rows: each 8 KB is drawn 80 pixels high, and a click selects its 3200 bytes', async () => {
-    await lastRow.fill('9');
-    await lastRow.press('Enter');
+    await inViewBox(page, 'Graphics view', async () => {
+      await lastRow.fill('9');
+      await lastRow.press('Enter');
+    });
     await expect(view.locator('.view-now')).toContainText('3200 bytes each');
     await expect(view.locator('.view-now')).toContainText('10 rows');
     await expect(mode).toContainText('320×80');
@@ -4106,7 +4109,7 @@ test('the Graphics tab draws bitmaps of fewer rows: a click selects those rows, 
   await test.step('Whole bitmap selects all 8000 bytes and draws all 25 rows again, that bitmap at the top', async () => {
     await whole.click();
     await expect(sel).toContainText('$2000–$3f3f (8000 bytes)');
-    await expect(lastRow).toHaveValue('24');
+    await inViewBox(page, 'Graphics view', () => expect(lastRow).toHaveValue('24'));
     await expect(canvas.locator('.gfxv-selrect')).toHaveCSS('height', `${200 * 2}px`);
     await expect.poll(() => view.locator('.gfxv-scroll').evaluate(el => el.scrollTop)).toBe(208 * 2);
     await expect(whole).toBeHidden();
@@ -4125,8 +4128,10 @@ test('a bitmap of fewer rows marked where the VIC shows a whole one is a block o
   await page.getByRole('tab', { name: 'Graphics' }).click();
   const view = page.getByLabel('Memory as graphics');
   await view.getByRole('button', { name: 'Bitmaps' }).click();
-  await view.getByLabel('Last bitmap row').fill('9');
-  await view.getByLabel('Last bitmap row').press('Enter');
+  await inViewBox(page, 'Graphics view', async () => {
+    await view.getByLabel('Last bitmap row').fill('9');
+    await view.getByLabel('Last bitmap row').press('Enter');
+  });
   await view.getByLabel('Go to address, label or range').fill('$4000');
   await view.getByLabel('Go to address, label or range').press('Enter');
   await expect(view.getByRole('status')).toContainText('$4000–$4c7f (3200 bytes)');
