@@ -5479,7 +5479,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     { id: 'side-panel', label: 'Toggle side panel (Explorer, Blocks, Symbols, Bookmarks, Pack)', key: 'Ctrl+Shift+B', run: () => toggleSide() },
     ...(inspMode === 'auto' ? [{ id: 'inspector-show', label: 'Show the inspector (the memory map, the block at the cursor, its preview)', run: () => setDrawer('insp') }] : []),
     { id: 'inspector-mode', label: inspector === 'auto' ? 'Keep the inspector open beside the editor' : 'Fold in the inspector (a strip at the right edge opens it when you need it)', run: () => setInspector(inspector === 'auto' ? 'open' : 'auto') },
-    { id: 'panel', label: 'Toggle bottom panel', key: 'Ctrl+J', run: () => setUi({ panelOpen: !useUi.getState().panelOpen }) },
+    // (on an Assembler project's Assembler tab the panel under the code is its output: spec 10.7, En panel under)
+    { id: 'panel', label: 'Toggle bottom panel', key: 'Ctrl+J', run: () => { if (asmMode && useUi.getState().tab === 'asm') { const a = useAssembler.getState(); a.set({ outFolded: !a.outFolded, outOpen: a.outFolded }); } else setUi({ panelOpen: !useUi.getState().panelOpen }); } },
     { id: 'verify', label: 'Verify round-trip (re-assemble and compare)', key: 'F7', run: () => void runVerify() },
     { id: 'build', label: `Build with ${asmTool} & run in VICE`, key: 'F5', run: () => void runBuild() },
     { id: 'build-debugger', label: `Build with ${asmTool} & run in ${debuggerName} (started as in VICE; Settings → Toolchain picks the debugger)`, key: 'Shift+F5', run: () => void runBuild(true) },
@@ -6087,8 +6088,10 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     ...packing.flatMap((p, i) => (p ? [{ lvl: 'warn' as const, msg: `${A.files[i].name} ${p.verdict === 'packed' ? 'is packed' : 'may be packed'}${p.signature ? ` (${p.signature})` : ''}: ${p.reasons.join('; ')}. Unpack it (${unpackLabel}) to see the program.`, addr: p.decruncher, cat: 'packing' }] : [])),
   ], [A, R, kickProblems, packing, unpackLabel]);
   // the Spindle script tab is there when the analysis found Spindle's drivers
-  const bottomTabs = BOTTOM_TABS.filter(([k]) => (!asmMode || k === 'messages' || k === 'tape') && (k !== 'debug' || !!runSeen) && (k !== 'spindle' || A.spindle.length > 0 || !!disk?.spindle) && (k !== 'bitfire' || !!disk?.bitfire) && (k !== 'booze' || !!A.booze?.steps.length || !!disk?.booze) && (k !== 'sparkle' || !!disk?.sparkle) && (k !== 'krill' || !!disk?.krill || !!A.krill?.steps.length) && (k !== 'covert' || !!disk?.covert) && (k !== 'dloc' || !!disk?.dloc) && (k !== 'iffl' || !!disk?.iffl) && (k !== 'pirateslayer' || !!disk?.pirateslayer) && (k !== 'paraprotect' || !!disk?.paraprotect) && (k !== 'diskspeed' || !!disk?.diskspeed) && (k !== 'tape' || !!tape));
-  const shownBottom = bottomTabs.some(([k]) => k === bottom) ? bottom : asmMode ? 'messages' : 'log';
+  // (an Assembler project: Messages and the tape; on the Assembler tab its output panel has Messages, so the panel under
+  // is there only for a tape: spec 10.7, En panel under)
+  const bottomTabs = BOTTOM_TABS.filter(([k]) => (!asmMode || (k === 'messages' && tab !== 'asm') || k === 'tape') && (k !== 'debug' || !!runSeen) && (k !== 'spindle' || A.spindle.length > 0 || !!disk?.spindle) && (k !== 'bitfire' || !!disk?.bitfire) && (k !== 'booze' || !!A.booze?.steps.length || !!disk?.booze) && (k !== 'sparkle' || !!disk?.sparkle) && (k !== 'krill' || !!disk?.krill || !!A.krill?.steps.length) && (k !== 'covert' || !!disk?.covert) && (k !== 'dloc' || !!disk?.dloc) && (k !== 'iffl' || !!disk?.iffl) && (k !== 'pirateslayer' || !!disk?.pirateslayer) && (k !== 'paraprotect' || !!disk?.paraprotect) && (k !== 'diskspeed' || !!disk?.diskspeed) && (k !== 'tape' || !!tape));
+  const shownBottom = bottomTabs.some(([k]) => k === bottom) ? bottom : asmMode ? (tab === 'asm' ? 'tape' : 'messages') : 'log';
   /** a tab the mounted disk's own load script fills is marked, and comes in anew (it pulses) with each disk mounted:
    *  the disk's number is in its key */
   const diskScriptTab = (k: BottomTab) => !!disk && isDiskScriptTab(k) && !!disk[k];
@@ -6416,7 +6419,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         <div className="editor">
           <ErrorBoundary>
             {dbgBar && <ReasmDebugBar g={reasmDbg} onMenu={debugMenu} menuOpen={menu?.owner === 'debug'} onFollow={switchFollow} onToCursor={debugToCursor} findings={runFindings.length} onFindings={() => { setDbgTab('run'); setUi({ bottom: 'debug', panelOpen: true }); }} />}
-            {asmMode && home && stored.asm && <AssemblerTab key={home.dir} dir={home.dir} name={home.name} info={stored.asm} active={tab === 'asm'} toast={toast} onRelease={() => setAsmRelease(true)}
+            {asmMode && home && stored.asm && <AssemblerTab key={home.dir} dir={home.dir} name={home.name} info={stored.asm} active={tab === 'asm'} toast={toast} onRelease={() => setAsmRelease(true)} messages={messages} onClearMessages={() => setMessages([])}
               onMenu={(x, y, items, owner) => { if (owner && menu?.owner === owner) { setMenu(null); return; } setMenu({ x, y, items, ...(owner ? { owner } : {}) }); }} menuOwner={menu?.owner ?? null}
               toolArgs={{ kick: toolchain.kickArgs, tass: toolchain.tassArgs }} tools={toolchain} onSettings={asmSettings} hw={stored.settings.hwInclude}
               // (an item clicked before the analysis has the program the check drew it from: nothing to go to yet)
@@ -6533,8 +6536,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         </div>
         {/* the panel gives way to a view that needs its room (the Scripts tab), so a drag goes on from the height it has,
             not the one kept: dragged up as far as it goes, it is kept as high as it was shown */}
-        {tab !== 'spec' && tab !== 'guide' && panelOpen && <Splitter dir="h" onDrag={d => { const s = useUi.getState().sizes; setUi({ sizes: { ...s, bottom: Math.max(120, Math.min(520, Math.min(s.bottom, bottomRef.current?.offsetHeight ?? s.bottom) - d)) } }); }} />}
-        {tab !== 'spec' && tab !== 'guide' && <section ref={bottomRef} className={cx('bottom', !panelOpen && 'collapsed')} aria-label="Panels">
+        {tab !== 'spec' && tab !== 'guide' && bottomTabs.length > 0 && panelOpen && <Splitter dir="h" onDrag={d => { const s = useUi.getState().sizes; setUi({ sizes: { ...s, bottom: Math.max(120, Math.min(520, Math.min(s.bottom, bottomRef.current?.offsetHeight ?? s.bottom) - d)) } }); }} />}
+        {tab !== 'spec' && tab !== 'guide' && bottomTabs.length > 0 && <section ref={bottomRef} className={cx('bottom', !panelOpen && 'collapsed')} aria-label="Panels">
           <div className="tabs small" role="tablist">
             {bottomTabs.map(([k, l]) => { const n = k === 'log' ? A.log.length : k === 'messages' ? messages.length : k === 'problems' ? problems.length : k === 'irqs' ? A.raster.length : k === 'relocs' ? relocCount : k === 'breaks' ? breakList.length : k === 'debug' ? runFindings.length : k === 'spindle' ? A.spindle.length + (disk?.spindle?.jobs.length ?? 0) : k === 'bitfire' ? (disk?.bitfire?.files.length ?? 0) : k === 'booze' ? (A.booze?.steps.filter(s => s.kind === 'load').length ?? 0) + (disk?.booze?.files.length ?? 0) : k === 'sparkle' ? (disk?.sparkle?.bundles.length ?? 0) : k === 'krill' ? (A.krill?.steps.length ?? 0) + (disk?.krill?.files.length ?? 0) : k === 'covert' ? (disk?.covert?.files.length ?? 0) : k === 'dloc' ? (disk?.dloc?.files.length ?? 0) : k === 'iffl' ? (disk?.iffl?.files.reduce((a, f) => a + f.parts.length, 0) ?? 0) : k === 'tape' ? (tape?.img.files.length ?? 0) : null; return (
               <button key={disk && diskScriptTab(k) ? `${k}:${diskNo(disk)}` : k} role="tab" aria-selected={shownBottom === k} className={cx('tab', shownBottom === k && 'on', diskScriptTab(k) && 'disk-script')} title={disk && diskScriptTab(k) ? `Read from the mounted disk ${disk.name}` : undefined} onClick={() => setUi({ bottom: k, panelOpen: true })}>{l}{n != null && <span className={cx('count', k === 'problems' && problems.some(p => p.lvl === 'err') && 'bad')}>{n}</span>}</button>); })}
@@ -6612,7 +6615,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         verify={build && !stale ? { ok: build.ok, kick: build.kick ? build.kick.ok : null } : null}
         messages={{ count: messages.length, errors: messages.filter(m => m.kind === 'err').length }} notice={dbgNotice}
         actions={{ onFiles: () => showSection('files'), onGoto: () => setModal('goto'), onLog: () => setUi({ bottom: 'log', panelOpen: true }),
-          onMessages: () => setUi({ bottom: 'messages', panelOpen: true }), onVerify: () => void runVerify(), onSettings: () => setModal('settings') }} />
+          onMessages: () => { if (asmMode && tab === 'asm') useAssembler.getState().set({ outTab: 'messages', outFolded: false }); else setUi({ bottom: 'messages', panelOpen: true }); }, onVerify: () => void runVerify(), onSettings: () => setModal('settings') }} />
 
       {drawer && <div className="drawer-back" onClick={() => setDrawer(null)} />}
       {dropping && (asmMode

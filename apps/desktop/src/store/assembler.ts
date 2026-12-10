@@ -7,7 +7,7 @@ import { store } from '../lib/util';
 
 /** the output's tabs: what the check and the build found, the build's output, how the last run in Mimir ended, and the
  *  cycles of the lines chosen */
-export type AsmOutTab = 'problems' | 'build' | 'run' | 'cycles' | 'kernal' | 'raster' | 'profile' | 'tests' | 'zp';
+export type AsmOutTab = 'problems' | 'build' | 'run' | 'cycles' | 'kernal' | 'raster' | 'profile' | 'tests' | 'zp' | 'messages';
 
 const MAINS_KEY = 'kr.asmMain', LANGS_KEY = 'kr.asmLang', OPEN_KEY = 'kr.asmOpen', LAYOUT_KEY = 'kr.asmLayout', TABS_KEY = 'kr.asmTabs', MACHINE_KEY = 'kr.asmMachine', SPLIT_KEY = 'kr.asmSplit';
 
@@ -45,7 +45,7 @@ const readLayout = (): Layout => {
   const v = store.get<Partial<Layout> | null>(LAYOUT_KEY, null) ?? {};
   return {
     outH: Number.isFinite(v.outH) ? Math.max(110, Math.min(1200, v.outH!)) : 200, outFolded: v.outOpen !== true, outOpen: v.outOpen === true, listFolded: v.listFolded === true,
-    listW: Number.isFinite(v.listW) ? Math.max(160, Math.min(700, v.listW!)) : 240, outTab: v.outTab === 'build' || v.outTab === 'run' || v.outTab === 'cycles' || v.outTab === 'kernal' || v.outTab === 'raster' || v.outTab === 'profile' || v.outTab === 'tests' || v.outTab === 'zp' ? v.outTab : 'problems',
+    listW: Number.isFinite(v.listW) ? Math.max(160, Math.min(700, v.listW!)) : 240, outTab: v.outTab === 'build' || v.outTab === 'run' || v.outTab === 'cycles' || v.outTab === 'kernal' || v.outTab === 'raster' || v.outTab === 'profile' || v.outTab === 'tests' || v.outTab === 'zp' || v.outTab === 'messages' ? v.outTab : 'problems',
     cycles: v.cycles === true, splitSide: v.splitSide === 'down' ? 'down' : 'right', splitSize: Number.isFinite(v.splitSize) ? Math.max(0.15, Math.min(0.85, v.splitSize!)) : 0.5,
     callName: v.callName !== false, callRegs: v.callRegs === true, heat: v.heat !== false,
   };

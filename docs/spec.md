@@ -4598,7 +4598,8 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   snapshot eller en cartridge som öppnas eller släpps tas inte in (det säger ett meddelande); disketter och band
   monteras. Ett skripts ändringar av programmet görs inte, de räknas bara ut som i safe mode, men det skriptet ber om
   i övrigt (filer, disketter, band, biblioteket) görs. Sidopanelens Bookmarks har bokmärken på rader i källorna (se *Bokmärken* nedan); panelen under har bara
-  *Messages* (och bandet).
+  *Messages* (och bandet), och på Assembler-fliken bara bandet: där är *Messages* en flik i Assemblerns utdatapanel (se
+  *En panel under* nedan).
 - **Programmet i projektets vyer** är det kontrollen assemblerar (`asmProgram`): bytes som bygget skriver dem (från den
   lägsta till den högsta, luckorna nollor, en fil `<huvudfil>.prg`), vad varje byte är, källans etiketter och var en
   körning startar. Allt källan skriver räknas som **kod**, BASIC-raden vid $0801 som BASIC, utom bytes i ett **block**
@@ -6051,6 +6052,14 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     så en panel som var öppen fälls ihop en gång, som appens panel under (14.1). Prövat: e2e *the Assembler's output
     panel starts folded to its tabs: …*; fixturen håller den öppen för de andra testerna (`{"outOpen":true}`), som den
     gör med appens panel.
+  - **En panel under** (2026-12-10, användaren valde det härnäst). Under utdatapanelen låg fönstrets egen panel under,
+    som i ett Assembler-projekt bara hade *Messages*: två rader flikar under koden, två pilar. Nu är **Messages** en flik
+    sist i utdatapanelen (App ger Assemblern sina `messages` och deras *Clear*; samma lista, `MessagesPanel`, och fliken
+    räknar dem, röd med ett fel bland dem), och på Assembler-fliken finns fönstrets panel under bara när ett band sitter
+    i, då med *Tape* ensam. Statusradens räknare (*Show the messages of this run*) visar dem i utdatapanelen, och
+    Ctrl+J (*Toggle bottom panel*) fäller ihop och öppnar utdatapanelen där, som användarens eget val (`outOpen`). På
+    de andra flikarna (Graphics, Memory, …) har panelen under *Messages* (och bandet) som förut. Prövat: e2e *one panel
+    under the code in an Assembler project: …*.
 - **C64-skärmen** bredvid koden är skripteditorns (samma inställningar): vad programmet skriver ut och skriver till
   skärmminnet medan det körs i Mimir.
   - **Som en C64 efter reset** (2026-12-07; användaren: "ser man cursor längst upp till vänster i början. Skulle vilja

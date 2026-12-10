@@ -8,9 +8,11 @@ import { RasterPane, type AsmRasterView } from './AsmRaster';
 import { ProfilePane, type AsmProfileView } from './AsmProfile';
 import { TestsPane, type AsmTestsView } from './AsmTests';
 import { ZeroPagePane } from './AsmZp';
+import { MessagesPanel } from './BottomPanel';
 import { Icon } from '../lib/icons';
 import { cx, fmtBytes } from '../lib/util';
 import type { AsmOutTab } from '../store/assembler';
+import type { Message } from '../lib/types';
 
 /** a problem the assembler (KickAss.jar or 64tass) found in the last build, in a file of the folder */
 export interface AsmBuildProblem { file: string; line: number; column: number; msg: string; severity: 'error' | 'warning' }
@@ -83,13 +85,17 @@ interface AsmOutputProps {
   lint: AsmLint[] | null;
   /** the lines of the folder's makefiles that make stops at */
   makes?: AsmMakeLine[];
+  /** the window's Messages (what the notices in the corner said in this run), a tab here in place of the panel under
+   *  the window's (spec 10.7, En panel under), and their clearing */
+  messages?: Message[];
+  onClearMessages?: () => void;
 }
 /** a C64 check's finding at its line (file '': no line writes the byte) */
 export interface AsmNote { file: string; line: number; level: 'warning' | 'info'; msg: string }
 /** a line of one of the folder's makefiles that make stops at (asm-files.ts asmMakeProblems) */
 export interface AsmMakeLine { file: string; line: number; msg: string }
 
-export function AsmOutput({ check, build, kept, tab, folded, height, onTab, onFold, onGo, onScreen, cycles, notes, lang, onInsertCall, raster, profile, heat, onHeat, tests, onAddTest, zp, lint, makes = [] }: AsmOutputProps) {
+export function AsmOutput({ check, build, kept, tab, folded, height, onTab, onFold, onGo, onScreen, cycles, notes, lang, onInsertCall, raster, profile, heat, onHeat, tests, onAddTest, zp, lint, makes = [], messages, onClearMessages }: AsmOutputProps) {
   const rasterWarned = raster?.summary.warnings.length ?? 0;
   // (a test that fails: one of the problems too, at its line)
   const testFails = (tests?.results ?? []).filter(r => !r.ok).flatMap(r => r.fails.map(f => ({ file: r.test.file, line: f.line, msg: `Test ${r.test.name}: ${f.msg}` })));
@@ -113,6 +119,8 @@ export function AsmOutput({ check, build, kept, tab, folded, height, onTab, onFo
       badge: tests && tests.results.length > 0 && <span className={cx('count', tests.results.some(r => !r.ok) ? 'bad' : 'ok')}>{tests.results.filter(r => !r.ok).length || tests.results.length}</span> },
     { k: 'zp', label: 'Zero page', tip: 'The zero page\'s 256 bytes: who uses each on a C64 (BASIC, the KERNAL, nobody) and which the program uses, at which lines; the bytes free for it',
       badge: zp && zp.used.length > 0 && <span className="count">{zp.used.length}</span> },
+    ...(messages ? [{ k: 'messages' as const, label: 'Messages', tip: 'What the notices in the corner said in this run, the newest first (the window\'s Messages, here under the code)',
+      badge: messages.length > 0 && <span className={cx('count', messages.some(m => m.kind === 'err') ? 'bad' : '')}>{messages.length}</span> }] : []),
   ];
   const label = tabs.find(t => t.k === tab)?.label ?? 'Output';
   return (
@@ -139,6 +147,7 @@ export function AsmOutput({ check, build, kept, tab, folded, height, onTab, onFo
         {tab === 'profile' && <ProfilePane view={profile} heat={heat} onHeat={onHeat} onGo={onGo} />}
         {tab === 'tests' && <TestsPane view={tests} lang={lang} onGo={onGo} onAdd={onAddTest} />}
         {tab === 'zp' && <ZeroPagePane map={zp} onGo={onGo} />}
+        {tab === 'messages' && messages && <MessagesPanel items={messages} onClear={() => onClearMessages?.()} />}
       </div>}
     </>
   );

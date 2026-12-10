@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, repoDir, test } from './fixtures';
-import { asmRunsIn, fromAsmRunMenu, openSection, screenView, statusBar, stubDialogs, toast } from './helpers';
+import { asmRunsIn, fromAsmRunMenu, fromFileMenu, openSection, screenView, statusBar, stubDialogs, toast } from './helpers';
 
 test.use({ start: 'none' });
 
@@ -3893,7 +3893,14 @@ test('text files in an Assembler project: a note, a batch file and makefiles mad
   await expect(makes.getByRole('listitem')).toHaveText([/^Makefile:\d+.*this line starts with spaces \(make stops here with "missing separator"\)/]);
   await expect(problemsTab.locator('.count.bad')).toHaveText('1');
   await shot(page, '65-asm-makefile');
-  await editor.locator('.view-line', { hasText: 'echo bad' }).click();
+  // (the caret put on the line with keys: a click aimed at it landed ten lines up now and then, the editor still
+  // scrolling from Control+End, and Ctrl+. had nothing to offer there)
+  const badLine = /^Makefile:(\d+)/.exec((await makes.getByRole('listitem').first().textContent()) ?? '')![1];
+  await editor.locator('.inputarea').focus();
+  await expect(editor.locator('.inputarea')).toBeFocused();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.press('ArrowUp');
+  await expect(editor.locator('.line-numbers.active-line-number')).toHaveText(badLine);
   await page.keyboard.press('Control+.');
   const w = page.locator('.action-widget');
   await expect(w.getByText('Put a tab in place of the spaces', { exact: true })).toBeVisible();
@@ -4139,5 +4146,61 @@ test("the Assembler's output panel starts folded to its tabs: Cycles, a failed b
     await toggle.click();
     await expect(page.locator('#asm-out')).toHaveCount(0);
     expect(await kept()).toBe(false);
+  });
+});
+
+test("one panel under the code in an Assembler project: Messages is a tab of the Assembler's output; the window's panel under is there for a tape, and on the other tabs", async ({ workDir: work, app, page }) => {
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await page.getByRole('button', { name: 'New…' }).click();
+  const form = page.getByRole('form', { name: 'New Assembler project' });
+  await form.getByRole('textbox').fill('one');
+  await stubDialogs(app, { open: [work] });
+  await form.getByRole('button', { name: 'Change…' }).click();
+  await form.getByRole('button', { name: 'Create' }).click();
+  await page.locator('.scr-editor .view-lines').waitFor();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  const panels = page.getByRole('region', { name: 'Panels' }), main = page.locator('.main-tabs');
+  const out = page.getByRole('tablist', { name: 'Output of the Assembler' }), messages = out.getByRole('tab', { name: /^Messages/ });
+  const toggle = page.getByRole('button', { name: 'Output', exact: true });
+
+  await test.step("no panel of the window's under the Assembler's output; Messages there, with what the notices said", async () => {
+    await expect(panels).toHaveCount(0);
+    await expect(messages).toHaveText(/^Messages\d+$/);
+    await messages.click();
+    await expect(page.getByRole('list', { name: 'Messages' }).getByRole('listitem').first()).toContainText('Created the Assembler project one');
+  });
+
+  await test.step("the status bar's count shows them there; Ctrl+J folds and opens the output", async () => {
+    await out.getByRole('tab', { name: /^Problems/ }).click();
+    await statusBar(page).getByTitle(/^Show the messages of this run/).click();
+    await expect(messages).toHaveAttribute('aria-selected', 'true');
+    await page.locator('.scr-editor .view-lines').click();
+    await page.keyboard.press('Control+j');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await page.keyboard.press('Control+j');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(panels).toHaveCount(0);
+  });
+
+  await test.step('Clear empties it', async () => {
+    await page.getByRole('tabpanel', { name: /^Messages/ }).getByRole('button', { name: 'Clear' }).click();
+    await expect(page.getByRole('tabpanel', { name: /^Messages/ })).toContainText('No messages yet');
+    await expect(messages).toHaveText('Messages');
+  });
+
+  await test.step("on another tab the window's panel has Messages, as before", async () => {
+    await main.getByRole('tab', { name: 'Graphics' }).click();
+    await expect(panels.getByRole('tab')).toHaveText([/^Messages/]);
+    await main.getByRole('tab', { name: 'Assembler' }).click();
+    await expect(panels).toHaveCount(0);
+  });
+
+  await test.step('a tape: the panel under has its Tape tab alone on the Assembler tab', async () => {
+    await stubDialogs(app, { open: [join(repoDir, 'fixtures/tap/mimir-demo.tap')] });
+    await fromFileMenu(page, 'Insert tape images (TAP, T64)…');
+    await main.getByRole('tab', { name: 'Assembler' }).click();
+    await expect(panels.getByRole('tab')).toHaveText([/^Tape/]);
+    await main.getByRole('tab', { name: 'Graphics' }).click();
+    await expect(panels.getByRole('tab')).toHaveText([/^Messages/, /^Tape/]);
   });
 });
