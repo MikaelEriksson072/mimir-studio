@@ -6977,9 +6977,10 @@ Knapparna står i grupper med ett streck mellan: *Continue*/*Pause*, *Step*, *Ov
 *Back*, *Back over*, *Back out*; *Loop*, *To cursor*, (*Freeze*), *Stop*. Efter dem kommer var körningen är, hur den debuggas,
 fynden, *C64 + drive* och *C64 screen*. Har raden inte plats för allt bryts den på två rader: en grupp som inte får
 plats börjar nästa rad (strecket före den syns inte där), och var körningen är med resten flyttar ned som en del,
-efter en egen bredd (400 px) så att en längre plats eller fynden som tillkommer inte flyttar den mellan raderna.
-Knapparna har sina tangenter så länge grupperna med tangenter får plats på två rader, sedan bara orden, och i en
-smal rad bara ikonerna (namnet står kvar för skärmläsare och i tooltipen). *Continue* och *Pause* delar en plats lika
+efter en egen bredd (400 px, 385 sedan 14.1 *Dubbletter i debuggern*) så att en längre plats eller fynden som tillkommer
+inte flyttar den mellan raderna. Får allt plats på en rad utan tangenterna står det på en rad utan dem (14.1,
+*Debuggerns rad*). Annars har knapparna sina tangenter så länge grupperna med tangenter får plats på två rader, sedan
+bara orden, och i en smal rad bara ikonerna (namnet står kvar för skärmläsare och i tooltipen). *Continue* och *Pause* delar en plats lika
 bred som den bredare av dem, så att raderna inte ändras när körningen startar och stannar. (I hela C64:an med raden
 1400 px bred, där allt efter *To cursor* förut hamnade utanför den: *Continue* … *Back out* på första raden, *Loop*,
 *To cursor*, *Stop* och var körningen är på den andra, alla med tangenter. Med *Run back* i gruppen, 2026-12-09, är
@@ -10944,6 +10945,19 @@ gemensamma menyn); *Stop debugging* är inte med i den medan körningen pågår,
 egen bredd), så de står på samma rad i en rad 805 px bred som förut. Prövat: e2e *while debugging, the tab row's Debug and its menu,
 Back and Forward give way to the bar: …* (före, under och efter: en *Stop* och en meny, i raden, menyn bredvid *Stop*,
 dess innehåll utan *Stop debugging*).
+
+**Debuggerns rad** (2026-12-10, samma önskan, det sista av förslagen). Debuggerns rad (13.2c) hade knapparna med sina
+tangenter på första raden och var körningen står (*LISTING $0810*, *The whole C64*, *C64 + drive*, *C64 screen*) ensam
+på en andra rad, med tomt mellan, i fönstret som det öppnas (1480 px, raden 1115 px bred). Nu står var körningen står
+bredvid *Loop*, *To cursor* och *Stop* på en rad där allt får plats utan tangenterna: tangenterna döljs då (de står i
+knapparnas tips och i *Keys*), och raden är en rad, 35 px hög i stället för 64. Mätt utan tangenter är grupperna 413 och
+260 px breda i hela C64:an, 298 och 260 i bara minnet; med var körningen står (385) blir det en rad från 1089 och 974
+px, med tangenterna från 1453 och 1339; reglerna (container queries på `dbgbar`) har fyra pixlar till godo åt båda
+hållen: utan tangenter 1093–1456 px i hela C64:an, 978–1342 i bara minnet. Smalare än så står knapparna med sina
+tangenter på två rader som förut, och under 800 px utan dem. En cartridges *Freeze* (`.dbg-freeze`) gör den andra
+gruppen bredare: dess rad behåller två rader med tangenter. Prövat: e2e i *the re-assembler's debugger: …* (en rad
+utan tangenter som fönstret öppnas och åter vid 1480, en rad med dem vid 1920, två rader med dem vid 1300) och *Over and
+Out backwards in the whole C64: …* (raderna och tangenterna vid 1555, 1115, 1085, 935, 805 … px, framåt och bakåt).
 
 **Explorer efter en laddning:** när en fil har laddats, hur den än öppnades eller lades till (File-menyn, Ctrl+O, Smart
 attach, ett drag in i fönstret, Disk, Tape, ett laddskript, Pirate Slayer, en VICE-quicksave), fälls *Files* ihop direkt.

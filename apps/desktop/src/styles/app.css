@@ -3116,6 +3116,13 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
    with the switch of the directions and each step as wide as its step back, 639 and 398; Stop has the Debug menu's ▾); where the run is takes 385 (its words go by its own width, below),
    beside Run to and stop on the second row. */
 @container dbgbar (max-width: 799.98px) { .reasm-dbg-rows > .scr-dbg-tools kbd { display: none; } }
+/* one row where all of it has room without the keys (spec 14.1, Debuggerns rad): where the run is beside Loop, To cursor
+   and Stop, the keys in the buttons' tooltips. Measured without their keys the groups are 413 and 260px wide in the
+   whole C64, 298 and 260 in memory only, so one row with where the run is (385) from a bar of 1089 and 974px; with
+   the keys from 1453 and 1339. Four pixels to spare each way. The bar of the window as it opens (1480) is 1115 px. A
+   cartridge's Freeze makes the second group wider: its bar keeps the keys on two rows. */
+@container dbgbar (min-width: 1093px) and (max-width: 1456.98px) { .reasm-dbg-bar.whole:not(:has(.dbg-freeze)) .reasm-dbg-rows > .scr-dbg-tools kbd { display: none; } }
+@container dbgbar (min-width: 978px) and (max-width: 1342.98px) { .reasm-dbg-bar:not(.whole):not(:has(.dbg-freeze)) .reasm-dbg-rows > .scr-dbg-tools kbd { display: none; } }
 @container dbgbar (max-width: 664.98px) {
   .reasm-dbg-rows > .scr-dbg-tools .btn .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .reasm-dbg-rows > .scr-dbg-tools { gap: 4px; }

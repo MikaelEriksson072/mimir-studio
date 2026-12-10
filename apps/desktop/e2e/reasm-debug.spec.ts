@@ -334,9 +334,10 @@ test('the re-assembler\'s debugger: the program stepped in Mimir\'s 6510 beside 
     await shot(page, 'reasm-2b-notice');
     await page.keyboard.press('F8');
     await expect(pcAdr(page)).toHaveText('0818');
-    // the row of buttons by its width: the buttons with their keys while their groups have room for them on two rows,
-    // where the run is on a row of its own under them where it has no room beside them, one row where all of it has
-    // room; then the words without the keys, and in a narrow bar each button its icon, with its name still its own
+    // the row of buttons by its width: one row where all of it has room, with the keys where they have room in it too
+    // and without them in the bar of the window as it opens (spec 14.1, Debuggerns rad); narrower, the buttons with their
+    // keys while their groups have room for them on two rows, where the run is on the second; then the words without
+    // the keys, and in a narrow bar each button its icon, with its name still its own
     const step = bar.getByRole('button', { name: /^Step/ }), where = bar.getByRole('group', { name: 'Where the run is' });
     const width = async (l: Locator) => (await l.boundingBox())?.width ?? 0;
     const below = async () => ((await where.boundingBox())?.y ?? 0) - ((await step.boundingBox())?.y ?? 0);
@@ -346,14 +347,22 @@ test('the re-assembler\'s debugger: the program stepped in Mimir\'s 6510 beside 
     await expect(bar.getByRole('group', { name: 'Run to and stop' }).getByRole('button').last()).toHaveAccessibleName('What Debug runs in');
     await expect(bar.getByRole('group', { name: 'Step back' })).toHaveCount(0);
     await expect(bar.getByRole('radiogroup', { name: 'Direction' })).toHaveCount(0);
-    await expect(step.locator('kbd')).toBeVisible();
-    await expect.poll(below).toBeGreaterThan(20);
+    // (the bar 1115 pixels wide: where the run is beside Loop, To cursor and Stop, the keys in the tooltips)
+    await expect(step.locator('kbd')).toBeHidden();
+    await expect(step.locator('.lbl')).toBeVisible();
+    await expect(step).toHaveAttribute('title', /\(F8\)$/);
+    await expect.poll(async () => Math.abs(await below())).toBeLessThan(5);
     expect(await barFits(bar)).toEqual([]);
-    await shot(page, 'reasm-2c-two-rows');
+    await shot(page, 'reasm-2c-one-row');
     await size(1920);
     await expect.poll(async () => Math.abs(await below())).toBeLessThan(5);
     await expect(step.locator('kbd')).toHaveText('F8');
     expect(await barFits(bar)).toEqual([]);
+    await size(1300);
+    await expect(step.locator('kbd')).toBeVisible();
+    await expect.poll(below).toBeGreaterThan(20);
+    expect(await barFits(bar)).toEqual([]);
+    await shot(page, 'reasm-2c-two-rows');
     await size(1100);
     await expect(step.locator('kbd')).toBeHidden();
     await expect(step.locator('.lbl')).toBeVisible();
@@ -369,7 +378,9 @@ test('the re-assembler\'s debugger: the program stepped in Mimir\'s 6510 beside 
     await step.click();
     await expect(pcAdr(page)).toHaveText('081b');
     await size(1480);
-    await expect(step.locator('kbd')).toBeVisible();
+    await expect(step.locator('.lbl')).toBeVisible();
+    await expect(step.locator('kbd')).toBeHidden();
+    await expect.poll(async () => Math.abs(await below())).toBeLessThan(5);
     await page.keyboard.press('Control+Shift+F5');
     // (the debugger gone, a notice is a box in the corner again)
     await expect(page.locator('.toasts .toast', { hasText: 'Debugging stopped' })).toBeVisible();
@@ -2060,12 +2071,14 @@ test('Over and Out backwards in the whole C64: back over a routine that returned
     await shot(page, 'reasm-back-two-rows');
     // the bar as wide as in windows of 1920, 1480 (as the window opens), 1300, 1100 and 1000 pixels with the frame of
     // 13, and narrower, on Backward and on Forward
-    for (const [w, keys] of [[1555, true], [1115, true], [935, true], [805, true], [795, false], [735, false], [670, false], [635, false]] as const) {
+    // (1115 is one row without the keys, spec 14.1, Debuggerns rad; 1085 two rows with them)
+    for (const [w, keys, rows] of [[1555, true, 1], [1115, false, 1], [1085, true, 2], [935, true, 2], [805, true, 2], [795, false, 2], [735, false, 2], [670, false, 2], [635, false, 2]] as const) {
       await size(w);
       for (const to of ['Backward', 'Forward'] as const) {
         await direction(bar, to);
         await expect(bar.getByRole('button', { name: to === 'Backward' ? /^Back over/ : /^Over/ }).locator('kbd')).toBeVisible({ visible: keys });
         expect(await barFits(bar), `the bar ${w} pixels wide, on ${to}`).toEqual([]);
+        expect(Math.abs(await top(bar.getByRole('group', { name: 'Where the run is' })) - await top(bar.locator('.dbg-steps'))) < 10 ? 1 : 2, `the rows of the bar ${w} pixels wide`).toBe(rows);
       }
     }
     // the button that goes on and the one that pauses are as wide, and the rows stay as they are while it runs
