@@ -125,10 +125,19 @@ export function occurrences(rows: ListingRow[], name: string): number {
 /** The side panel's section `name` (Files, Loaders, What to pack…), opened: every section is closed when the app starts. */
 export async function openSection(page: Page, name: string): Promise<Locator> {
   const section = page.getByRole('region', { name, exact: true });
+  // (one with nothing in it is a name in the dimmed line under the cards, spec 14.1 Tomma sektioner: a click opens it)
+  const empty = emptySections(page).getByRole('button', { name, exact: true });
+  if (!await section.count() && await empty.count()) await empty.click();
   const toggle = section.locator('.sec-toggle');
   if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   return section;
+}
+
+/** The dimmed line under the Explorer's cards with the names of the sections that hold nothing (spec 14.1, Tomma
+ *  sektioner): `toHaveText` of its buttons says which */
+export function emptySections(page: Page): Locator {
+  return page.getByRole('group', { name: 'Sections with nothing in them' });
 }
 
 /** The files in the Explorer's Files section, which is opened for it: a load folds it up (spec 14.1), so it is opened

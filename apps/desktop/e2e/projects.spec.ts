@@ -430,7 +430,8 @@ test('work without a project, with changes, asks before a file takes its place: 
     await expect(kept).toBeHidden();
     await expect(toast(page, 'Loaded raster-demo.prg at $0801; without a project (raster is saved as it was; Save makes a project of this)')).toBeVisible();
     await expect(page.getByRole('button', { name: 'No project', exact: true })).toBeVisible();
-    expect(occurrences(await listingRows(page), NEW)).toBe(0);
+    // (polled: the toast can come before the new file's listing, a row of the project's still drawn for a moment)
+    await expect.poll(async () => occurrences(await listingRows(page), NEW)).toBe(0);
     expect(readFileSync(file, 'utf8')).toContain(NEW);
   });
 });

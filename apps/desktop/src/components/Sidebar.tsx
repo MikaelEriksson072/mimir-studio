@@ -183,10 +183,18 @@ interface QuicksaveProps {
 export function Sidebar({ asm, asmBm, view, A, R, project, colors, cursor, onNavigate, onLabel, onAdd, onDemo, onRemoveFile, onSetStart, disk, onEject, disks, tape, onEjectTape, tapes, onOpenFromTape, onShowTape, onDiskFileMenu, onTapeFileMenu, diskOpen, tapeOpen, cart, onOpenBank, onOneSource, fileAddr, bankView, onShowSpindle, onShowBitfire, onShowBooze, onShowSparkle, onShowKrill, onShowCovert, onShowDloc, onShowIffl, onShowPirateSlayer, onShowParaProtect, onShowDiskSpeed, onOpenFromDisk, packing, bmSel, onBmSelect, onBmGo, onBmAdd, onBmEdit, onBmDelete, bmEditing, pack, quicksave, patches, junk, viewOffsets, scripts, onPlayMusic, musicPlayer = 'vice', onShowBlock, library, codelib }: SidebarProps) {
   const [q, setQ] = useState('');
   const [symTab, setSymTab] = useState<'labels' | 'hw'>('labels');
+  const sideOpen = useUi(s => s.sideOpen);
   if (view === 'explorer') {
     const segs = A.blocks.filter(b => b.end - b.start >= 48 || (b.type === 'code' && A.entryKind.get(b.start) && A.entryKind.get(b.start) !== 'sub'));
     // a cartridge's many chips are one row here; the Cartridge section lists its banks (13.9b)
     const chips = project.files.filter(f => f.chip != null).length, chipsShort = chips > 4;
+    // the sections with nothing in them (spec 14.1, Tomma sektioner): a name each in one dimmed line at the foot, not a
+    // card each; one opened from there (or opened when it was found) is a card in its place until it is folded up
+    const empty = asm ? [] : [
+      ...(!(quicksave.info?.found && quicksave.info.saved) && !quicksave.kept.length && !sideOpen.includes('quicksave')
+        ? [{ id: 'quicksave', title: 'VICE quicksave', why: 'none yet: click to see how to make one in VICE (Alt+F11) and open it here' }] : []),
+      ...(!A.loaders.length && !sideOpen.includes('loaders') ? [{ id: 'loaders', title: 'Loaders', why: 'none found: click to see why' }] : []),
+    ];
     return (
       <div className="side-inner">
         <div className="side-title">Explorer</div>
@@ -226,11 +234,11 @@ export function Sidebar({ asm, asmBm, view, A, R, project, colors, cursor, onNav
         {disk && <DiskSection disk={disk} set={disks} open={diskOpen} onEject={onEject} onOpenFromDisk={onOpenFromDisk} onFileMenu={onDiskFileMenu} onShowSpindle={onShowSpindle} onShowBitfire={onShowBitfire} onShowBooze={onShowBooze} onShowSparkle={onShowSparkle} onShowKrill={onShowKrill} onShowCovert={onShowCovert} onShowDloc={onShowDloc} onShowIffl={onShowIffl} onShowPirateSlayer={onShowPirateSlayer} onShowParaProtect={onShowParaProtect} onShowDiskSpeed={onShowDiskSpeed} />}
         {tape && <TapeSection tape={tape} set={tapes} open={tapeOpen} onEject={onEjectTape} onOpenFromTape={onOpenFromTape} onShowTape={onShowTape} onFileMenu={onTapeFileMenu} />}
         {!asm && <>
-          <QuicksaveSection {...quicksave} />
+          {!empty.some(e => e.id === 'quicksave') && <QuicksaveSection {...quicksave} />}
           {patches.list.length > 0 && <PatchesSection {...patches} />}
           {junk.list.length > 0 && <JunkSection {...junk} A={A} project={project} fileAddr={fileAddr} />}
           {viewOffsets.list.length > 0 && <ViewOffsetsSection {...viewOffsets} A={A} R={R} />}
-          <LoadersSection A={A} packed={packing.some(p => p?.verdict === 'packed')} onNavigate={onNavigate} />
+          {!empty.some(e => e.id === 'loaders') && <LoadersSection A={A} packed={packing.some(p => p?.verdict === 'packed')} onNavigate={onNavigate} />}
           <ProgramStart A={A} R={R} project={project} onNavigate={onNavigate} onSetStart={onSetStart} />
         </>}
         <SideSection id="map" title="Memory map" summary={`${segs.length} block${segs.length === 1 ? '' : 's'}`}>
@@ -244,6 +252,7 @@ export function Sidebar({ asm, asmBm, view, A, R, project, colors, cursor, onNav
             </div>
           </div>
         </SideSection>
+        <EmptySections items={empty} />
       </div>
     );
   }
@@ -424,6 +433,20 @@ function QuicksaveRows({ label, list, onOpenKept, onRenameKept, onSaveKept, onFa
           <button className="icon-btn" title="Save it in a folder of your own (a .vsf named as it is)" aria-label={`Save the quicksave ${q.name}`} onClick={() => onSaveKept(q)}><Icon name="download" size={13} /></button>
         </div>
       ))}
+    </div>
+  );
+}
+
+/** The Explorer's sections that hold nothing (spec 14.1, Tomma sektioner), as one dimmed line of their names at its
+ *  foot: a click on a name opens that section, which is a card in its place again until it is folded up. */
+function EmptySections({ items }: { items: { id: string; title: string; why: string }[] }) {
+  const setUi = useUi(s => s.set);
+  if (!items.length) return null;
+  return (
+    <div className="side-empty" role="group" aria-label="Sections with nothing in them">
+      <span>Nothing in</span>{' '}
+      {items.map((it, i) => <span key={it.id}>{i > 0 && <span aria-hidden="true"> · </span>}
+        <button type="button" className="side-empty-name" title={`${it.title}: ${it.why}`} onClick={() => setUi({ sideOpen: [...useUi.getState().sideOpen, it.id] })}>{it.title}</button></span>)}
     </div>
   );
 }

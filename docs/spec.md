@@ -10917,6 +10917,19 @@ gäller:
 Raderna med ett val (markeringens knappar) är som förut. Prövat: e2e *the help that stood under Graphics, Memory and the
 memory map is under a ? beside one line of it*.
 
+**Tomma sektioner** (2026-12-10, samma önskan, förslaget om Explorerns tomma sektioner). *VICE quicksave* utan en
+quicksave och *Loaders* utan en loader tog ett kort var med bara *none yet* och *none found*. Nu är en sådan sektion,
+när den inte är öppen, ett namn i en nedtonad rad under korten: *Nothing in VICE quicksave · Loaders* (`EmptySections`
+i `Sidebar.tsx`, en grupp *Sections with nothing in them*); namnets tips säger varför (*none yet: click to see how to
+make one in VICE (Alt+F11) and open it here*, *none found: click to see why*). Ett klick på ett namn öppnar sektionen,
+som då är ett kort på sin plats igen, öppet, med det den säger om varför den är tom (hur man gör en quicksave i VICE och
+rutan *Open new quicksaves automatically*); fälls den ihop blir den ett namn i raden igen. En sektion som får något i
+sig (en quicksave, en loader som analysen hittar och då öppnar) är ett kort som förut. Patches, Junk och View offsets
+syns som förut bara när de har något. Raden finns inte i ett Assembler-projekt, som inte har sektionerna. Prövat: e2e
+*the side panel's sections say what they hold, …* (tre kort och raden, raden under korten, klick på Loaders, ihopfälld
+igen, efter en omstart), och testerna som räknar Explorerns kort med en disk eller en cartridge; `openSection` i
+`e2e/helpers.ts` öppnar en sektion från raden.
+
 **Explorer efter en laddning:** när en fil har laddats, hur den än öppnades eller lades till (File-menyn, Ctrl+O, Smart
 attach, ett drag in i fönstret, Disk, Tape, ett laddskript, Pirate Slayer, en VICE-quicksave), fälls *Files* ihop direkt.
 När analysen av den har kommit öppnas *Loaders* om den har en loader och *Program start* om starten är känd: satt (av

@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Locator, Page } from '@playwright/test';
 import { expect, repoDir, test } from './fixtures';
-import { dialogOptions, fromBuildMenu, fromFileMenu, fromSubmenu, goTo, expectFiles, headerRow, inProject, inViewBox, listing, listingColumn, listingRows, listingView, occurrences, openSection, statusBar, stubDialogs, toast, waitForListing, type ListingRow } from './helpers';
+import { dialogOptions, emptySections, fromBuildMenu, fromFileMenu, fromSubmenu, goTo, expectFiles, headerRow, inProject, inViewBox, listing, listingColumn, listingRows, listingView, occurrences, openSection, statusBar, stubDialogs, toast, waitForListing, type ListingRow } from './helpers';
 
 const OLD = 'var_092d';
 const NEW = 'sine_pos';
@@ -1395,9 +1395,9 @@ test('the File menu opens each kind of file with a dialog of its own, and the Ex
     await expect(expanded('Files')).toHaveAttribute('aria-expanded', 'false');
     await expect(expanded('Program start')).toHaveAttribute('aria-expanded', 'true');
     await expect(page.getByRole('region', { name: 'Program start' })).toContainText('BASIC SYS');
-    // no loader in it: Loaders stays as it was
+    // no loader in it: Loaders stays a name in the line of empty sections (spec 14.1, Tomma sektioner)
     await expect(statusBar(page)).not.toContainText('analysing');
-    await expect(expanded('Loaders')).toHaveAttribute('aria-expanded', 'false');
+    await expect(emptySections(page).getByRole('button', { name: 'Loaders' })).toBeVisible();
     await expectFiles(page, ['raster-demo.prg']);
   });
 
@@ -1584,9 +1584,10 @@ test('mount a .d64 and open its PRG files', async ({ app, page }) => {
     await expect(files.getByRole('listitem')).toHaveText([/49\s*"RASTER DEMO"\s*PRG/, /1\s*"SPRITE"\s*PRG/, /1\s*"NOTES"\s*SEQ/]);
     await expect(files.getByRole('listitem').nth(2)).toHaveClass(/off/);
     await expect(page.locator('.side-inner')).toContainText('613 blocks free');
-    // the disk comes right under Files, and the VICE quicksave under the disk
+    // the disk comes right under Files (the VICE quicksave and Loaders, empty, are names in the line under the cards)
     await expect.poll(() => page.locator('.side-sec').evaluateAll(s => s.map(e => e.getAttribute('aria-label'))))
-      .toEqual(['Files', 'Disk', 'VICE quicksave', 'Loaders', 'Program start', 'Memory map']);
+      .toEqual(['Files', 'Disk', 'Program start', 'Memory map']);
+    await expect(emptySections(page).getByRole('button')).toHaveText(['VICE quicksave', 'Loaders']);
   });
 
   await test.step('a click opens a PRG, + adds one to the project', async () => {
@@ -1811,7 +1812,8 @@ test('open a cartridge: every bank is in the listing, one after the other, and t
     for (const row of await banks.getByRole('listitem').all()) await expect(row).toHaveClass(/on/);
     await expect(page.locator('.disk-head').first()).toContainText('"MIMIR DEMO"');
     await expect.poll(() => page.locator('.side-sec').evaluateAll(s => s.map(e => e.getAttribute('aria-label'))))
-      .toEqual(['Files', 'Cartridge', 'VICE quicksave', 'Loaders', 'Program start', 'Memory map']);
+      .toEqual(['Files', 'Cartridge', 'Program start', 'Memory map']);
+    await expect(emptySections(page).getByRole('button')).toHaveText(['VICE quicksave', 'Loaders']);
     // both banks in the listing, each under its own file bar; bank 0's vectors and signature, and the code they start
     // (read once the analysis is done: on a slow machine, a laptop on battery say, it is still running here)
     await expect(statusBar(page)).not.toContainText('analysing');
@@ -2536,12 +2538,12 @@ test('a file opened from a mounted disk is unpacked with the disk in a 1541', as
   await expect(done).toContainText("BOOT-unpacked.prg, $c000-$c260, starting at $c000 and the I/O it started in (4 steps: CIA 2's port A, CIA 1's timer B) (set as the program start).");
   await done.getByText('Layer report').click();
   await expect(done.locator('.unpack-log')).toContainText(/Drive: 1541 with "LOADER DISK" LD, \d+ bytes read/);
-  // the unpacked program (PART2's loop at $c000) is a load: the start Sindri set opens Program start, and Loaders stays
-  // folded up, for it has no loader
+  // the unpacked program (PART2's loop at $c000) is a load: the start Sindri set opens Program start, and Loaders, with
+  // no loader, is a name in the line of empty sections (spec 14.1, Tomma sektioner)
   await expect(expanded('Files')).toHaveAttribute('aria-expanded', 'false');
   await expect(expanded('Program start')).toHaveAttribute('aria-expanded', 'true');
   await expect(statusBar(page)).not.toContainText('analysing');
-  await expect(expanded('Loaders')).toHaveAttribute('aria-expanded', 'false');
+  await expect(emptySections(page).getByRole('button', { name: 'Loaders' })).toBeVisible();
   await expectFiles(page, ['BOOT-unpacked.prg']);
 });
 
@@ -6232,23 +6234,33 @@ test('the side panel\'s sections say what they hold, start closed, stay open for
     await expect(sections.locator('.sec-body')).toHaveCount(0);
   };
   await expect(page.getByRole('region', { name: 'Files' }).locator('.sec-sum')).toHaveText('1 file');
-  await expect(loaders.locator('.sec-sum')).toHaveText('none found');
   await expect(page.getByRole('region', { name: 'Program start' }).locator('.sec-sum')).toHaveText('$0810');
-  // Files, VICE quicksave, Loaders, Program start and Memory map (the scripts have a view of their own)
-  await allClosed(5);
-  await expect(loaders).not.toContainText('No fast, IRQ or tape loader found');
+  // Files, Program start and Memory map (the scripts have a view of their own); the VICE quicksave and Loaders, with
+  // nothing in them, are names in one dimmed line under the cards (spec 14.1, Tomma sektioner)
+  await allClosed(3);
+  await expect(loaders).toHaveCount(0);
+  const empty = emptySections(page);
+  await expect(empty).toHaveText('Nothing in VICE quicksave · Loaders');
+  await expect(empty.getByRole('button', { name: 'Loaders' })).toHaveAttribute('title', 'Loaders: none found: click to see why');
+  // under the cards
+  const map = (await page.getByRole('region', { name: 'Memory map' }).boundingBox())!;
+  expect((await empty.boundingBox())!.y).toBeGreaterThan(map.y + map.height - 1);
 
-  await toggle.click();
+  // a click on its name: the section in its place, open, saying why it is empty
+  await empty.getByRole('button', { name: 'Loaders' }).click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(loaders.locator('.sec-sum')).toHaveText('none found');
+  await expect.poll(() => sections.evaluateAll(s => s.map(e => e.getAttribute('aria-label')))).toEqual(['Files', 'Loaders', 'Program start', 'Memory map']);
+  await expect(empty).toHaveText('Nothing in VICE quicksave');
   await expect(loaders).toContainText('No fast, IRQ or tape loader found, and no KERNAL LOAD.');
   // another view and back: still open for the rest of the run
   await views.getByRole('button', { name: 'Blocks' }).click();
   await views.getByRole('button', { name: 'Explorer' }).click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  // folded up, it is a name in the line again
   await toggle.click();
-  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-  await expect(loaders).not.toContainText('No fast, IRQ or tape loader found');
-  await expect(loaders.locator('.sec-sum')).toHaveText('none found');
+  await expect(loaders).toHaveCount(0);
+  await expect(empty).toHaveText('Nothing in VICE quicksave · Loaders');
 
   // the Pack view's sections (What to pack, Packed file, Self-extracting, Decruncher's memory, Command) are closed too
   await views.getByRole('button', { name: 'Pack' }).click();
@@ -6258,12 +6270,13 @@ test('the side panel\'s sections say what they hold, start closed, stay open for
   // a restart (the reload starts the window afresh, its saved preferences read again): every section closed again,
   // also the ones that were open
   await views.getByRole('button', { name: 'Explorer' }).click();
-  await toggle.click();
+  await page.getByRole('region', { name: 'Program start' }).locator('.sec-toggle').click();
+  await empty.getByRole('button', { name: 'Loaders' }).click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   await page.reload();
   await waitForListing(page);
-  await allClosed(5);
-  await expect(loaders).not.toContainText('No fast, IRQ or tape loader found');
+  await allClosed(3);
+  await expect(empty).toHaveText('Nothing in VICE quicksave · Loaders');
   await views.getByRole('button', { name: 'Pack' }).click();
   await allClosed(5);
 });
