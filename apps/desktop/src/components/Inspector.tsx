@@ -5,6 +5,7 @@ import { structSize, structText, textEncoding, zpPairable, ALL_BANKS, bankRange,
 import type { MusicPlayer, TypeGroup } from '@mimir/core';
 import { Icon } from '../lib/icons';
 import { cx, GROUP_LABEL, GROUP_ORDER, groupOfType } from '../lib/util';
+import { HelpTip } from './HelpTip';
 import type { Sel } from '../lib/types';
 import { useUi } from '../store/ui';
 import { Heatmap, type CanvasColors, type HeatMode } from './Heatmap';
@@ -167,12 +168,12 @@ export function Inspector({ source, A, R, project, cursor, sel, colors, heatMode
       {cycles && <CyclesSection path={cycles.path} R={R} onToggle={cycles.onToggle} onNavigate={onNavigate} />}
       <section className="insp-sec">
         <div className="sec-head"><span>Memory map{B.number != null ? ` · bank ${B.number}` : ''}</span>
+          <HelpTip label="How to use the memory map">Click to jump, drag to select a range. The wheel zooms in and out, a right-drag moves the map. Each row is one 256-byte page. With Zoom to the loaded pages off the map shows all 64 KB.</HelpTip>
           <div className="seg" role="group" aria-label="Heatmap mode">{([['type', 'Type'], ['bytes', 'Bytes'], ['refs', 'Refs']] as const).map(([k, l]) => <button key={k} className={cx(heatMode === k && 'on')} aria-pressed={heatMode === k} onClick={() => setHeatMode(k)}>{l}</button>)}</div>
         </div>
         <Heatmap A={B.A} mode={heatMode} cursor={B.cursor} sel={B.sel} onNavigate={a => onNavigate(B.base + a)} onSelect={(s, e) => onSelect(B.base + s, B.base + e)} colors={colors} fit={fit} labels={R.labels} base={B.base} />
         <ul className="legend compact">{GROUP_ORDER.filter(g => groups[g]).map(g => <li key={g}><i style={{ background: `var(--g-${g})` }} />{GROUP_LABEL[g]}</li>)}</ul>
-        <label className="check small"><input id="heat-fit" type="checkbox" checked={fit} onChange={e => setUi({ heatFit: e.target.checked })} /> Zoom to the loaded pages (off shows all 64 KB)</label>
-        <p className="muted small">Click to jump, drag to select a range. The wheel zooms in and out, a right-drag moves the map. Each row is one 256-byte page.</p>
+        <label className="check small" title="Off: the map shows all 64 KB"><input id="heat-fit" type="checkbox" checked={fit} onChange={e => setUi({ heatFit: e.target.checked })} /> Zoom to the loaded pages</label>
       </section>
       {source && blk ? (
         <section className="insp-sec insp-asm">
@@ -212,8 +213,9 @@ export function Inspector({ source, A, R, project, cursor, sel, colors, heatMode
             </select></label>}
           {FORMATTABLE.includes(blk.type) && <FormatFields blk={blk} defaultRow={blk.type === 'words' ? 1 : A.S.bytesPerRow} onFormat={onFormat} />}
           {blk.type === 'sprite' && <SpriteFields key={`${blk.start}-${blk.end}`} blk={blk} onSprites={onSprites} />}
-          <label className="check" title={runRl ? `Written inside the ${words.pseudopc} of the relocated block: leave out the whole relocated block instead` : undefined}><input type="checkbox" aria-label="Include in the build" disabled={!!runRl} checked={!project.excluded.includes(blk.start)} onChange={() => onToggleExcluded(blk.start)} /><span>Include in the build<small className="muted"> — when off, the block stays in the source under #if and its bytes are left out</small></span></label>
-          <label className="check"><input type="checkbox" aria-label="Save as a binary file" checked={project.binary.includes(blk.start)} onChange={() => onToggleBinary(blk.start)} /><span>Save as a binary file<small className="muted"> — the export writes <span className="mono">data/{lb ? lb.name : `block_${h4(blk.start)}`}.bin</span> and the source loads it with .import binary</small></span></label>
+          {/* (what each does in its tip, not in a line under it: spec 14.1, Hjälptexterna) */}
+          <label className="check" title={runRl ? `Written inside the ${words.pseudopc} of the relocated block: leave out the whole relocated block instead` : 'When off, the block stays in the source under #if and its bytes are left out'}><input type="checkbox" aria-label="Include in the build" disabled={!!runRl} checked={!project.excluded.includes(blk.start)} onChange={() => onToggleExcluded(blk.start)} /><span>Include in the build</span></label>
+          <label className="check" title={`The export writes data/${lb ? lb.name : `block_${h4(blk.start)}`}.bin and the source loads it with .import binary`}><input type="checkbox" aria-label="Save as a binary file" checked={project.binary.includes(blk.start)} onChange={() => onToggleBinary(blk.start)} /><span>Save as a binary file</span></label>
           <div className="merge-row">
             {([['prev', 'Merge with previous'], ['next', 'Merge with next']] as const).map(([dir, label]) => { const m = mergeOverride(A, blk.start, dir); return (
               <button key={dir} className="btn small" disabled={!m} onClick={() => onMerge(dir, blk.start)}

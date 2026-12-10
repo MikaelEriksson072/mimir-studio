@@ -13,6 +13,7 @@ import { createPortal } from 'react-dom';
 import { artStudioPicture, findBlock, gfxSource, h2, h4, kindInfo, koalaPicture, makePrg, validLabel, type Addr, type AnalysisResult, type BlockKind, type RenderResult } from '@mimir/core';
 import { Icon } from '../lib/icons';
 import { BankPick, OptGroup, ViewBox, ViewModes, type BankPickProps } from './ViewModes';
+import { HelpTip } from './HelpTip';
 import { parseGoto } from '../lib/goto';
 import { snapshotVic } from '../lib/overview';
 import { vicCellColors, vicGfxColors } from '../lib/vicgfx';
@@ -595,8 +596,11 @@ export function MemoryGfx({ source = false, live = null, onDraw, A, R, cursor, s
             </div>}
           </span>
           <button className="btn small ghost" onClick={() => onShow(range.start)}><Icon name={source ? 'code' : 'list'} size={13} />{source ? 'Show in the source' : 'Show in listing'}</button>
-        </> : kind === 'fontrows' ? <span className="muted">Each row is drawn with its own font, 2 KB after the font of the row above (passing over memory where no font can be), and the same 40 screen codes. Click a row to select its font, Shift+click or drag for more. Dark rows are not loaded{marked ? ', orange ones already graphics' : ''}.</span>
-          : <span className="muted">Click a {NAMES[kind]} to select it, Shift+click or drag for more{source ? '; Show in the source goes to the line that writes it, Save… and Add to library keep a copy' : ', then mark it as the graphics it is'}.{kind === 'screens' ? ' Go to an address and a screen starts there; hold Ctrl over a screen to see it alone in the whole window.' : ''} Dark cells are not loaded{marked ? ', orange ones already graphics' : ''}.</span>}
+        </> : <>
+          {/* (one line, the rest under the ?: spec 14.1, Hjälptexterna) */}
+          <span className="muted gfxv-short">{kind === 'fontrows' ? 'Each row in its own font: click a row to select its font' : `Click a ${NAMES[kind]} to select it, Shift+click or drag for more`}</span>
+          <HelpTip label="How to use Graphics" onClose={() => root.current?.focus()}>{kind === 'fontrows' ? <>Each row is drawn with its own font, 2 KB after the font of the row above (passing over memory where no font can be), and the same 40 screen codes. Click a row to select its font, Shift+click or drag for more. Dark rows are not loaded{marked ? ', orange ones already graphics' : ''}.</> : <>Click a {NAMES[kind]} to select it, Shift+click or drag for more{source ? '; Show in the source goes to the line that writes it, Save… and Add to library keep a copy' : ', then mark it as the graphics it is'}.{kind === 'screens' ? ' Go to an address and a screen starts there; hold Ctrl over a screen to see it alone in the whole window.' : ''} Dark cells are not loaded{marked ? ', orange ones already graphics' : ''}.</>}</HelpTip>
+        </>}
       </div>
       <div className="gfxv-scroll" ref={scroller} onScroll={onScroll}>
         <div className="gfxv-inner" style={{ height: L.height * zoom }}>

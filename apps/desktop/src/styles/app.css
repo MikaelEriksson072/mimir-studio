@@ -113,6 +113,17 @@ kbd { font: 10.5px/1 var(--font-code); padding: 2px 5px; border-radius: 4px; bor
 .side-sec.closed .sec-toggle .icon { transform: rotate(-90deg); }
 .sec-sum { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11.5px var(--font-code); letter-spacing: 0; text-transform: none; color: var(--fg-3); }
 .sec-head .icon-btn { flex: none; }
+/* the help that stood under a view or a section, under a "?" (spec 14.1, Hjälptexterna): a click opens the box under it */
+.help-tip { position: relative; display: inline-flex; flex: none; }
+.help-q { display: inline-grid; place-items: center; width: 18px; height: 18px; padding: 0; border-radius: 50%; border: 1px solid var(--line-2); background: var(--panel-2); color: var(--fg-2); font: 600 11px/1 var(--font-ui); letter-spacing: 0; cursor: pointer; }
+.help-q:hover, .help-q[aria-expanded="true"] { border-color: var(--accent); color: var(--fg); }
+.help-pop { position: absolute; top: calc(100% + 6px); left: -8px; z-index: 30; width: 340px; max-width: calc(100vw - 24px); padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--panel); box-shadow: var(--shadow); color: var(--fg-2); font: 400 12.5px/1.5 var(--font-ui); letter-spacing: normal; text-transform: none; white-space: normal; }
+.help-tip.right .help-pop { left: auto; right: -8px; }
+.help-pop kbd { padding: 0 4px; }
+/* (in a section's head, as the memory map's in the inspector: the box as wide as the section, under its head) */
+.sec-head:has(> .help-tip) { position: relative; }
+.sec-head > .help-tip { position: static; }
+.sec-head > .help-tip .help-pop { top: calc(100% - 2px); left: 0; right: 0; width: auto; }
 .side-sec.closed .sec-head .icon-btn { display: none; }
 .sec-body { padding-top: 2px; }
 .side-hint { margin: 6px 0 0; font-size: 11.5px; line-height: 1.45; color: var(--fg-3); }
@@ -1281,6 +1292,9 @@ button.tpl-ph:disabled { cursor: default; color: var(--fg-2); }
 .gfxv-field select.gfxv-pick { max-width: 200px; }
 .gfxv-field .icon-btn.small { width: 22px; height: 24px; margin-left: -3px; }
 .gfxv-sel { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; min-height: 32px; padding: 4px 10px; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+/* (with nothing selected: one line of how, cut short with … in a narrow view, the rest under the ? beside it) */
+.gfxv-short { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gfxv-sel:has(> .gfxv-short) { flex-wrap: nowrap; }
 .gfxv-scroll { flex: 1; min-height: 0; overflow: auto; }
 .gfxv-inner { position: relative; display: flex; min-width: max-content; padding-right: 16px; }
 .gfxv-gutter { position: relative; width: 62px; flex: none; }

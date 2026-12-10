@@ -17,6 +17,7 @@ import {
 } from '@mimir/core';
 import { Icon } from '../lib/icons';
 import { BankPick, OptGroup, ViewBox, ViewModes, type BankPickProps, type ViewMode } from './ViewModes';
+import { HelpTip } from './HelpTip';
 import { cx, groupOfType, ROW } from '../lib/util';
 import type { Sel } from '../lib/types';
 import { useUi, type MonPrefs } from '../store/ui';
@@ -412,7 +413,9 @@ export function MemoryDump({ source = false, live = null, A, R, cursor, sel, onC
             title={i < 2 ? `Mark the selection as ${label.toLowerCase()}, named by its first word${i === enter ? ' (Enter)' : ''}` : undefined}>Mark as {label}{i === enter && <kbd>Enter</kbd>}</button>)}
           <button className="btn small ghost" onClick={() => onShow(range.start)}><Icon name={source ? 'code' : 'list'} size={13} />{source ? 'Show in the source' : 'Show in listing'}{source && <kbd>Enter</kbd>}</button>
         </> : <>
-          <span className="muted">Click a byte to put the cursor there, Shift+click or drag to select, arrow keys to move, <kbd>0</kbd> to select to the 0 that ends a text, {source ? <><kbd>Enter</kbd> to show the selection's line in the sources. A double-click shows the byte's.</> : <><kbd>Enter</kbd> to mark the selection as text named by its first word. Double-click shows it in the listing.</>}</span>
+          {/* (one line, the rest under the ?: spec 14.1, Hjälptexterna) */}
+          <span className="muted gfxv-short">Click a byte to put the cursor there, Shift+click or drag to select</span>
+          <HelpTip label="How to use Memory" onClose={() => scroller.current?.focus()}>Click a byte to put the cursor there, Shift+click or drag to select, arrow keys to move, <kbd>0</kbd> to select to the 0 that ends a text, {source ? <><kbd>Enter</kbd> to show the selection's line in the sources. A double-click shows the byte's.</> : <><kbd>Enter</kbd> to mark the selection as text named by its first word. Double-click shows it in the listing.</>}</HelpTip>
           {cursor != null && A.owner[cursor] >= 0 && <><span className="grow" />{zeroBtn}</>}
         </>}
       </div>

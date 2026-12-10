@@ -9043,6 +9043,64 @@ test('the title bar: Verify and Export in the menu beside Build & Run, Terminal 
   });
 });
 
+test('the help that stood under Graphics, Memory and the memory map is under a ? beside one line of it', async ({ page }) => {
+  await waitForListing(page);
+  /** the box of a ?: opened by a click, its text, closed by Esc (the keys back to `back`) and by a click outside it */
+  const help = async (name: string, text: RegExp, back: Locator | null, outside: Locator) => {
+    const q = page.getByRole('button', { name, exact: true }), box = page.getByRole('note', { name });
+    await expect(box).toHaveCount(0);
+    await q.click();
+    await expect(q).toHaveAttribute('aria-expanded', 'true');
+    await expect(box).toContainText(text);
+    // under the ?
+    const b = (await box.boundingBox())!, k = (await q.boundingBox())!;
+    expect(b.y).toBeGreaterThanOrEqual(k.y + k.height - 2);
+    await page.keyboard.press('Escape');
+    await expect(box).toHaveCount(0);
+    if (back) await expect(back).toBeFocused();
+    await q.click();
+    await expect(box).toBeVisible();
+    await outside.click({ position: { x: 4, y: 4 } });
+    await expect(box).toHaveCount(0);
+  };
+
+  await test.step('the memory map: no paragraph under it, its help under the ? in its head; Zoom to the loaded pages one line', async () => {
+    const insp = page.locator('.inspector');
+    await expect(insp).not.toContainText('Click to jump');
+    await expect(insp).not.toContainText('off shows all 64 KB');
+    const fit = insp.getByText('Zoom to the loaded pages');
+    expect((await fit.boundingBox())!.height).toBeLessThan(26);
+    await help('How to use the memory map', /^Click to jump, drag to select a range..*all 64 KB.$/, null, insp.locator('.legend'));
+  });
+
+  await test.step('Graphics: one line with nothing selected, the rest under its ?; Esc gives the keys back to the view', async () => {
+    await page.getByRole('tab', { name: 'Graphics' }).click();
+    const view = page.getByLabel('Memory as graphics'), row = view.getByRole('status');
+    // (the line alone: the ? is in the row too)
+    await expect(row.locator('.gfxv-short')).toHaveText('Click a character to select it, Shift+click or drag for more');
+    expect((await row.boundingBox())!.height).toBeLessThan(40);
+    await help('How to use Graphics', /then mark it as the graphics it is. Dark cells are not loaded/, view, row);
+    // the line follows the mode
+    await view.getByRole('button', { name: 'Sprites', exact: true }).click();
+    await expect(row.locator('.gfxv-short')).toHaveText('Click a sprite to select it, Shift+click or drag for more');
+    await view.getByRole('button', { name: 'Font per row' }).click();
+    await expect(row.locator('.gfxv-short')).toHaveText('Each row in its own font: click a row to select its font');
+    await view.getByRole('button', { name: 'How to use Graphics', exact: true }).click();
+    await expect(page.getByRole('note', { name: 'How to use Graphics' })).toContainText('Each row is drawn with its own font, 2 KB after the font of the row above');
+    await page.keyboard.press('Escape');
+    await view.getByRole('button', { name: 'Characters' }).click();
+  });
+
+  await test.step('Memory: one line and Select to the next 0 in one row; the keys under its ?, Esc back to the dump', async () => {
+    await page.getByRole('tab', { name: 'Memory' }).click();
+    const view = page.locator('.monv'), row = view.locator('.gfxv-sel');
+    await expect(row).toContainText('Click a byte to put the cursor there, Shift+click or drag to select');
+    await expect(row.getByRole('button', { name: /Select to the next 0/ })).toBeVisible();
+    expect((await row.boundingBox())!.height).toBeLessThan(44);
+    await help('How to use Memory', /arrow keys to move, 0 to select to the 0 that ends a text, Enter to mark the selection as text/, view.getByLabel('Memory dump'), row);
+  });
+});
+
 test('Graphics and Memory: the settings in a View box under the icon in the head, which stays one line', async ({ page }) => {
   await waitForListing(page);
   const one = async (head: Locator) => {

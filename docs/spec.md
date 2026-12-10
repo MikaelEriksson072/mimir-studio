@@ -10898,6 +10898,25 @@ beside Build & Run, Terminal and Editor as icons, the theme in Settings* (inga k
 Build & Run och inställningarna i ett fönster på 1100 px, menyn under pilen i fönstret, Verify från den, temat ljust och
 mörkt igen från Settings), och testerna som exporterar (`fromBuildMenu` i `e2e/helpers.ts`) och byter tema.
 
+**Hjälptexterna** (2026-12-10, samma önskan, förslaget om hjälptext som alltid syns). Hjälp som stod under en vy eller
+en sektion hela tiden, två eller tre rader, ligger nu under ett **?** (`HelpTip`, `src/components/HelpTip.tsx`): ett
+runt frågetecken som öppnar en ruta under sig med hela texten, och stänger den igen; ett klick utanför eller `Esc`
+stänger den också (`Esc` ger tangenterna tillbaka till vyn). Rutan ligger i knappens ställe, inte i en portal. Det
+gäller:
+- **Graphics**: raden under lägesraden, när inget är valt, är en rad (*Click a character to select it, Shift+click or
+  drag for more*, med lägets namn; i Font per row *Each row in its own font: click a row to select its font*), kortad med
+  … i en smal vy, och resten (att markera det som den grafik det är, mörka celler, orange celler, Screens' Ctrl) under
+  *How to use Graphics*.
+- **Memory**: likaså (*Click a byte to put the cursor there, Shift+click or drag to select*), med *Select to the next 0*
+  kvar på samma rad, och tangenterna (pilarna, `0`, `Enter`, dubbelklick) under *How to use Memory*.
+- **Minneskartan** i inspektorn: stycket under den (klick, drag, hjulet, högerdrag, en rad är en sida) står under
+  *How to use the memory map* i sektionens huvud, rutan lika bred som sektionen; kryssrutan heter *Zoom to the loaded
+  pages* (en rad) och tipset säger att av visar alla 64 KB.
+- **Block** i inspektorn: *Include in the build* och *Save as a binary file* har vad de gör i tipset, inte i en rad
+  efter namnet.
+Raderna med ett val (markeringens knappar) är som förut. Prövat: e2e *the help that stood under Graphics, Memory and the
+memory map is under a ? beside one line of it*.
+
 **Explorer efter en laddning:** när en fil har laddats, hur den än öppnades eller lades till (File-menyn, Ctrl+O, Smart
 attach, ett drag in i fönstret, Disk, Tape, ett laddskript, Pirate Slayer, en VICE-quicksave), fälls *Files* ihop direkt.
 När analysen av den har kommit öppnas *Loaders* om den har en loader och *Program start* om starten är känd: satt (av
