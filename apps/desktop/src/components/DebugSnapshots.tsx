@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { create } from 'zustand';
-import { snapshotInfo, type AsmC64, type C64Snapshot, type ScriptDebugSnap, type ScriptSnapInfo, type VicScreen } from '@mimir/core';
+import { snapshotInfo, type AsmC64, type C64Snapshot, type ScriptDebugSnap, type ScriptSnapInfo, type SnapshotParts, type VicScreen } from '@mimir/core';
 import { Icon } from '../lib/icons';
 import { C64, hexRgb } from '../lib/palette';
 import { cx } from '../lib/util';
@@ -17,13 +17,16 @@ import { cx } from '../lib/util';
  *  record of the Debug it was taken in, which goes on from it; `kept`, what that debugger keeps beside the machine (its
  *  counts of the run); `time` and `where`, the C64's time and the place of the run in words; `pic`, the screen's
  *  picture then, small (a data URL; null: none could be made); `info`, what a script is given of it (spec 10.3,
- *  debug.live.snapshots: the registers, the memory, the screen as they were). */
+ *  debug.live.snapshots: the registers, the memory, the screen as they were); `parts`, the C64 as it stood for a
+ *  file of the library (spec 10.6, core's writeSnapshot), and `saved`, the library's file it was saved as. */
 export interface DebugSnap<R extends object = object, K = unknown> {
   id: number; name: string;
   by: 'reasm' | 'asm';
   run: R; s: C64Snapshot; kept: K;
   time: string; where: string; pic: string | null;
   info: ScriptSnapInfo;
+  parts: SnapshotParts;
+  saved?: string;
 }
 
 /** the snapshots one debugger keeps at the most: each holds what a whole C64 had that the others do not share */
@@ -73,7 +76,7 @@ export function takeDebugSnap<R extends object, K>(by: DebugSnap['by'], run: R, 
   if (mine.length - (old ? 1 : 0) >= SNAPS_MOST) return null;
   const pic = m.picture(true);
   // (what did not change since the last one of this machine is shared with it)
-  const snap: DebugSnap<R, K> = { id: ++lastId, name: name || `Snapshot ${++numbered[by]}`, by, run, s: m.snapshot(mine.find(x => x.s.of === m)?.s ?? null), kept, time, where, pic: snapPicture(pic), info: snapshotInfo(m, pic) };
+  const snap: DebugSnap<R, K> = { id: ++lastId, name: name || `Snapshot ${++numbered[by]}`, by, run, s: m.snapshot(mine.find(x => x.s.of === m)?.s ?? null), kept, time, where, pic: snapPicture(pic), info: snapshotInfo(m, pic), parts: m.fileParts() };
   useSnaps.setState(s => ({ list: [snap as DebugSnap, ...s.list.filter(x => x !== old)] }));
   return snap;
 }
@@ -88,6 +91,11 @@ export function findDebugSnap(by: DebugSnap['by'], which: { id?: number; name?: 
 export const scriptDebugSnaps = (by: DebugSnap['by'], run?: object | null): ScriptDebugSnap[] =>
   debugSnaps(by).map(x => ({ ...x.info, id: x.id, name: x.name, time: x.time, where: x.where, earlier: run !== undefined && x.run !== run })).reverse();
 export const renameDebugSnap = (id: number, name: string): void => useSnaps.setState(s => ({ list: s.list.map(x => (x.id === id ? { ...x, name } : x)) }));
+/** What saves a snapshot to the library's Snapshots (spec 10.6): the app's, which knows the project, the disk in the
+ *  drive and the library (App sets it; null: there is no library here, and the button is not shown). */
+export const snapSaver: { save: ((s: DebugSnap) => void) | null } = { save: null };
+/** the snapshot is in the library as `file` (of its Snapshots) */
+export const savedDebugSnap = (id: number, file: string): void => useSnaps.setState(s => ({ list: s.list.map(x => (x.id === id ? { ...x, saved: file } : x)) }));
 export const removeDebugSnap = (id: number): void => { const by = useSnaps.getState().list.find(x => x.id === id)?.by; useSnaps.setState(s => ({ list: s.list.filter(x => x.id !== id) })); if (by) none(by); };
 /** a debugger's snapshots let go (the program in the window is another), or those of one Debug of it */
 export const dropDebugSnaps = (by: DebugSnap['by'], run?: object): void => {
@@ -98,11 +106,12 @@ export const dropDebugSnaps = (by: DebugSnap['by'], run?: object): void => {
 /**
  * The button of a debugger's row, and its box: Take a snapshot (`cannot`: why none can be taken now, said in the box),
  * and the snapshots taken, the newest first. A click on one sets the C64 back to it (`onGo`) and closes the box; its
- * name is changed with the pen (Enter keeps it, Esc leaves it), and the cross lets it go. `run`: the Debug going on
+ * name is changed with the pen (Enter keeps it, Esc leaves it), the library's button saves it as a file of the
+ * library's Snapshots (snapSaver), and the cross lets it go. `run`: the Debug going on
  * (null: none); a snapshot of another one says so, as going to it takes that Debug up again. `takeKey`: the key of
  * Take a snapshot, shown in its button. In a toolbar (the Assembler's) the button is its flag and the count.
  */
-export function SnapshotsButton({ by, run, cannot, takeKey, onTake, onGo, onClose, foot = 'Kept until this project is closed, also after the debugger is stopped. They are not saved with the project.' }: {
+export function SnapshotsButton({ by, run, cannot, takeKey, onTake, onGo, onClose, foot = 'Kept until this project is closed, also after the debugger is stopped. One saved to the library is kept as a file, for every project.' }: {
   by: DebugSnap['by']; run: object | null; cannot: string | null; takeKey: string;
   /** how long they are kept, said under them */
   foot?: string;
@@ -171,6 +180,8 @@ export function SnapshotsButton({ by, run, cannot, takeKey, onTake, onGo, onClos
                     <span className="dsnap-at"><span className="mono">{s.time}</span> · {s.where}</span>
                     {s.run !== run && <span className="dsnap-old">Earlier Debug</span>}
                   </div>
+                  {snapSaver.save && <button className={cx('dsnap-act', s.saved && 'dsnap-saved')} aria-label={`Save ${s.name} to the library`} onClick={() => snapSaver.save?.(s)}
+                    title={s.saved ? `In the library as Snapshots\\${s.saved}. A click saves it again, under the name it has now` : 'Save it to the library, as a file of its Snapshots: kept for every project, to debug from this moment again another day'}><Icon name={s.saved ? 'check' : 'library'} size={13} /></button>}
                   <button className="dsnap-act" aria-label={`Rename ${s.name}`} title="Change its name" onClick={() => setEdit({ id: s.id, text: s.name })}><Icon name="pencil" size={13} /></button>
                   <button className="dsnap-act" aria-label={`Remove ${s.name}`} title="Let this snapshot go" onClick={() => removeDebugSnap(s.id)}><Icon name="x" size={13} /></button>
                 </li>

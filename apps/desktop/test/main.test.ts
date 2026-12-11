@@ -4,8 +4,8 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { analyze, createProject, DEFAULT_PACK, demoProject, packWithBrokkr as packWithBrokkrCore, deserializeProject, LEGACY_PROJECT_FORMAT, makeD64, makePsid, picture, render, serializeProject, writePicture, type SerializedProject, type ToolchainSettings } from '@mimir/core';
-import { findKickAssJar, writeVfs } from '@mimir/core/node';
+import { analyze, AsmC64, checkAsm, createProject, DEFAULT_PACK, demoProject, packWithBrokkr as packWithBrokkrCore, deserializeProject, LEGACY_PROJECT_FORMAT, LIBRARY_MAX_BYTES, makeD64, makePsid, parseVsf, picture, render, serializeProject, snapshotNoteOf, writePicture, writeSnapshot, type SerializedProject, type ToolchainSettings } from '@mimir/core';
+import { findC64Roms, findKickAssJar, writeVfs } from '@mimir/core/node';
 import { CHANNELS } from '../shared/ipc';
 import { assertEntryName, PathPolicy } from '../electron/main/paths';
 import { bringOldSettings } from '../electron/main/migrate';
@@ -1271,6 +1271,7 @@ describe("VICE's character ROM (screens in the Graphics tab)", () => {
   });
 });
 
+const c64Roms = findC64Roms();
 describe('the library (spec 10.6)', () => {
   const tune = () => makePsid(new Uint8Array([0x60, 0x60, 0x60]), 0x1000, 0x1000, 0x1001, 'Tune');
   const store = (dir: string, trashed: string[] = []) => new LibraryStore(() => dir, async p => { trashed.push(p); rmSync(p); });
@@ -1342,6 +1343,35 @@ describe('the library (spec 10.6)', () => {
     // a file put there by hand
     writeFileSync(join(dir, 'Bitmaps', 'mine.art'), writePicture('art', picture({ mc: false, bitmap: new Uint8Array(8000), screen: new Uint8Array(1000), bg: 0 })));
     expect((await lib.list()).items.find(i => i.file === 'mine.art')).toMatchObject({ own: true, mc: false });
+  });
+
+  it.skipIf(!c64Roms)('keeps a snapshot of the debugger\'s as a .vsf in Snapshots, its name written in the file when it is renamed', async () => {
+    const dir = join(tmp(), 'Library'), lib = store(dir);
+    const c = checkAsm({ 'main.asm': '* = $c000\nstart:\n  inc $d020\n  jmp start\n' }, 'main.asm', 'kickass');
+    const m = new AsmC64(c, { roms: c64Roms! });
+    for (const to = m.m.cycles + 50_000; m.m.cycles < to;) if (!m.step()) break;
+    const bytes = writeSnapshot(m.fileParts(), { name: 'Border', project: 'demo' });
+    expect(bytes.length).toBeGreaterThan(LIBRARY_MAX_BYTES);
+    expect(libraryAddSchema.safeParse({ kind: 'snapshots', stem: 'demo - Border', bytes, entry: { name: 'Border', from: { project: 'demo' } } }).success).toBe(true);
+    // (a file of another kind is still no larger than a C64 holds)
+    expect(libraryAddSchema.safeParse({ kind: 'sprites', stem: 'x', bytes, entry: { name: 'x' } }).success).toBe(false);
+    const { item } = await lib.add({ kind: 'snapshots', stem: 'demo - Border', bytes, entry: { name: 'Border', from: { project: 'demo' } } });
+    expect(item).toMatchObject({ kind: 'snapshots', file: 'demo - Border.vsf', name: 'Border', from: { project: 'demo' } });
+    expect(new Uint8Array(readFileSync(join(dir, 'Snapshots', 'demo - Border.vsf')))).toEqual(bytes);
+    const r = await lib.update({ kind: 'snapshots', file: item.file, name: 'Red border', stem: 'demo - Red border' });
+    expect(r.item).toMatchObject({ file: 'demo - Red border.vsf', name: 'Red border', from: { project: 'demo' } });
+    const file = new Uint8Array(readFileSync(join(dir, 'Snapshots', 'demo - Red border.vsf')));
+    expect(snapshotNoteOf(file)).toMatchObject({ name: 'Red border', project: 'demo' });
+    expect(parseVsf(file).cpu?.pc).toBe(m.cpu.pc);
+    // the file as renamed is the one in the index: listed again, it is found by its bytes
+    expect((await lib.list()).items.map(i => [i.file, i.name, !!i.own])).toEqual([['demo - Red border.vsf', 'Red border', false]]);
+    // not a snapshot; and a snapshot of VICE's put in the folder by hand is listed
+    await expect(lib.add({ kind: 'snapshots', stem: 'x', bytes: new Uint8Array(300), entry: { name: 'x' } })).rejects.toThrow(/not a VICE snapshot/);
+    writeFileSync(join(dir, 'Snapshots', 'from vice.vsf'), bytes.slice(0, Buffer.from(bytes).indexOf('MIMIR\0', 0, 'latin1')));
+    writeFileSync(join(dir, 'Snapshots', 'notes.txt'), 'no snapshot');
+    expect((await lib.list()).items.map(i => [i.file, i.name, !!i.own])).toEqual([['demo - Red border.vsf', 'Red border', false], ['from vice.vsf', 'from vice', true]]);
+    expect(libraryFileSchema.safeParse({ kind: 'snapshots', file: 'demo - Border.vsf' }).success).toBe(true);
+    expect(libraryFileSchema.safeParse({ kind: 'snapshots', file: 'demo - Border.sid' }).success).toBe(false);
   });
 
   it('takes only plain file names of the kind over IPC', () => {

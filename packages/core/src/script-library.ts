@@ -69,7 +69,9 @@ export interface ScriptLibraryRequest {
 /** the most a script asks to be added in one run */
 export const LIBRARY_REQUESTS = 32;
 
-const KIND_TEXT: Record<LibraryKind, string> = { sid: 'SID', sprites: 'sprites', chars: 'charset', bitmaps: 'bitmap' };
+const KIND_TEXT: Record<LibraryKind, string> = { sid: 'SID', sprites: 'sprites', chars: 'charset', bitmaps: 'bitmap', snapshots: 'snapshot' };
+/** the kinds a script has (the snapshots of the debugger are not given to scripts) */
+const SCRIPT_KINDS = LIBRARY_KINDS.filter(k => k !== 'snapshots');
 
 /** What a request does, in words: for Last run and the messages. */
 export function libraryRequestText(r: ScriptLibraryRequest): string {
@@ -94,7 +96,7 @@ export function libraryApi(data: ScriptLibraryData | null, ctx: { mem: Uint8Arra
   };
   const kindOf = (v: unknown, what: string): LibraryKind => {
     const k = String(v ?? '').toLowerCase();
-    const found = LIBRARY_KINDS.find(x => x === k) ?? (k === 'sids' ? 'sid' : k === 'sprite' ? 'sprites' : k === 'charset' || k === 'char' ? 'chars' : k === 'bitmap' ? 'bitmaps' : null);
+    const found = SCRIPT_KINDS.find(x => x === k) ?? (k === 'sids' ? 'sid' : k === 'sprite' ? 'sprites' : k === 'charset' || k === 'char' ? 'chars' : k === 'bitmap' ? 'bitmaps' : null);
     if (!found) throw new RangeError(`${what}: the kind is "sid", "sprites", "chars" or "bitmaps" (not ${JSON.stringify(v)})`);
     return found;
   };
@@ -110,7 +112,7 @@ export function libraryApi(data: ScriptLibraryData | null, ctx: { mem: Uint8Arra
     return { start: at, end: at + b.length };
   };
 
-  const items = (data?.items ?? []).map(i => {
+  const items = (data?.items ?? []).filter(i => i.kind !== 'snapshots').map(i => {
     const bytes = i.data.slice();
     const pic = i.kind === 'bitmaps' ? pictureFromData(i.data, !!i.mc) : null;
     const unit = i.kind === 'sprites' ? 64 : i.kind === 'chars' ? 8 : 0;

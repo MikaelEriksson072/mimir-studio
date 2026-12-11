@@ -221,6 +221,10 @@ export class VicBeam {
     };
   }
 
+  /** what it is in now, in the middle of a frame (a snapshot's file: vsf-mimir.ts), as a VIC taken up from a snapshot
+   *  is given it: carry() with VC, VCBASE, VMLI and whether the frame has bad lines */
+  now(): VicCarry { return { ...this.carry(), vc: this.vc, vcbase: this.vcbase, vmli: this.vmli, den: this.den }; }
+
   /** a VIC of its own in the same state, reading the same memory (to draw on from here without the run) */
   clone(): VicBeam {
     const b = Object.create(VicBeam.prototype) as Record<string, unknown>, me = this as unknown as Record<string, unknown>;

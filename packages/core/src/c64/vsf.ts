@@ -7,6 +7,7 @@ import { h2, h4 } from '../util/hex';
 import { parseBasic } from './basic';
 import { areaAt } from './memconfig';
 import { parsePrg, type ParsedPrg } from './prg';
+import { snapshotNoteOf, MIMIR_MODULE, type SnapshotNote } from './vsf-mimir';
 
 const MAGIC = 'VICE Snapshot File\x1a';
 const VERSION = 'VICE Version\x1a';
@@ -36,6 +37,9 @@ export interface Snapshot {
   /** the SID's registers $d400-$d418 as last written (the SID module of VICE 3.x: 4 bytes of settings, then the
    *  chip's 32 registers), when it could be read; a player that plays on from the snapshot needs its volume and filter */
   sid: Uint8Array | null;
+  /** a snapshot Mimir's debugger wrote (vsf-mimir.ts): what it says of itself, its name and where it was taken;
+   *  null: a snapshot of VICE's */
+  mimir: SnapshotNote | null;
   /** the VIC-II as it was (its module: VIC-II from x64sc and x64; x64sc's is VIC-IISC after VICE 3.10), when it could be read */
   vic: SnapshotVic | null;
 }
@@ -93,7 +97,8 @@ export function parseVsf(b: Uint8Array, name = 'snapshot'): Snapshot {
   // (the model byte before the registers is there from module version 1.4)
   const sidAt = sidMod && sidMod.minor < 4 ? 3 : 4;
   const sid = sidMod && sidMod.major === 1 && sidMod.size >= sidAt + 0x19 ? b.slice(sidMod.offset + sidAt, sidMod.offset + sidAt + 0x19) : null;
-  return { machine, version, vice, modules, ram, port, cpu, cia2, sid, vic: readVic(b, modules, machine, clk) };
+  const mimir = modules.some(m => m.name === MIMIR_MODULE) ? snapshotNoteOf(b) : null;
+  return { machine, version, vice, modules, ram, port, cpu, cia2, sid, mimir, vic: readVic(b, modules, machine, clk) };
 }
 
 /**
@@ -165,7 +170,7 @@ export function openC64File(name: string, bytes: Uint8Array, opts: OpenOptions =
   const entries = new Set<Addr>();
   if (s.cpu && ramAt(s.cpu.pc)) entries.add(s.cpu.pc);
   for (const v of cfg & 2 ? [0x0314, 0x0318] : [0xfffe, 0xfffa]) if (ramAt(word(v))) entries.add(word(v));
-  const what = [`VICE${s.vice ? ` ${s.vice}` : ''} snapshot of a ${s.machine}`, s.cpu ? `PC $${h4(s.cpu.pc)}` : null, `$01 = $${h2(s.port.data)}`].filter(Boolean).join(', ');
+  const what = [s.mimir ? `Mimir snapshot${s.mimir.name ? ` "${s.mimir.name}"` : ''} of a C64` : `VICE${s.vice ? ` ${s.vice}` : ''} snapshot of a ${s.machine}`, s.cpu ? `PC $${h4(s.cpu.pc)}` : null, `$01 = $${h2(s.port.data)}`].filter(Boolean).join(', ');
   const owner = new Int16Array(0x10000).fill(-1).fill(0, load);
   const basic = parseBasic(s.ram, owner, 0x0801);
   const start = basic && basic.sys != null && ramAt(basic.sys) ? basic.sys : undefined;

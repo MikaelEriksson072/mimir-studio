@@ -28,6 +28,7 @@ export {
   clipRanges, findInMemory, loadedRanges, MAX_MATCHES, monitorChar, monitorHexOf, monitorLine, monitorPrefix, monitorRows, monitorText, monitorTextOf, MONITOR_PER_ROW, MONITOR_ROW, nextZero, parseMonitorCommand,
   petsciiToScreen, textLabel, TEXT_LABEL_MAX, type FindAs, type MemoryMatch, type MonitorChar, type MonitorCommand, type MonitorLineOpts, type MonitorMode, type MonitorPerRow, type MonitorRange, type MonitorRow,
 } from './c64/monitor';
+export { MIMIR_MODULE, packPixels, readMimirSnapshot, snapshotNote, snapshotNoteOf, unpackPixels, withMimirState, withSnapshotNote, writeSnapshot, type MimirSnapshot, type SnapshotNote, type SnapshotParts } from './c64/vsf-mimir';
 export { snapshotForC64Debugger, type DebuggerSnapshot, type DebuggerSnapshotOptions } from './c64/vsf-c64d';
 export { isVsf, openC64File, parseVsf, patchSnapshot, snapshotConfig, snapshotVicBank, SNAPSHOT_LOAD, SNAPSHOT_ZP_LOAD, type OpenedFile, type OpenOptions, type Snapshot, type SnapshotVic, type VsfModule } from './c64/vsf';
 export { baCycles, badCycles, baRuns, VicLineLog, type VicLineUse } from './c64/vic-lines';
@@ -217,6 +218,6 @@ export {
 export { splitArgs } from './util/args';
 export { safeStem, sourceStem } from './util/names';
 export { fileOffsetBases, offsetText } from './offsets';
-export { charsetFile, fileStem, isLibraryFileName, LIBRARY_EXT, libraryExt, LIBRARY_FOLDERS, LIBRARY_INDEX, LIBRARY_KINDS, LIBRARY_MAX_BYTES, LIBRARY_READS, libraryHash, libraryIndexJson, libraryItems, libraryRange, librarySourceText, libraryStem, readLibraryFile, readLibraryIndex, safeFileName, sidWithTexts, spriteFile, uniqueLibraryName, type LibraryColors, type LibraryDigi, type LibraryEntry, type LibraryFile, type LibraryItem, type LibraryKind, type LibrarySource } from './library';
+export { charsetFile, fileStem, isLibraryFileName, LIBRARY_EXT, libraryExt, LIBRARY_FOLDERS, LIBRARY_INDEX, LIBRARY_KINDS, LIBRARY_MAX_BYTES, LIBRARY_SNAPSHOT_MAX_BYTES, libraryMaxBytes, LIBRARY_READS, libraryHash, libraryIndexJson, libraryItems, libraryRange, librarySourceText, libraryStem, readLibraryFile, readLibraryIndex, safeFileName, sidWithTexts, spriteFile, uniqueLibraryName, type LibraryColors, type LibraryDigi, type LibraryEntry, type LibraryFile, type LibraryItem, type LibraryKind, type LibrarySource } from './library';
 export { knownRoutines, learnable, learnProject, learnRoutine, readRoutineLibrary, ROUTINE_MAX, ROUTINE_MIN, routineAt, routineSuggestions, sameRoutine, startsRoutine, type KnownRoutine, type Routine, type RoutineMatch } from './routines';
 export { DiskEdit, diskKindOf, diskName, type DiskEntry, type DiskFileType, type DiskKind } from './c64/diskedit';

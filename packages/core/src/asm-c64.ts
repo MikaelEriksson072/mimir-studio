@@ -30,6 +30,7 @@ import { Profile, type ProfileWhere } from './asm-profile';
 import { MediaLog, type MediaTimeline } from './c64/media-log';
 import { C64Past, type PastInput, type PastMark } from './c64/time-travel';
 import { keep, putBack, settle, type Memento } from './memento';
+import type { SnapshotParts } from './c64/vsf-mimir';
 import type { RunTrace } from './run-trace';
 
 /** the PAL C64's clock (cycles a second), its raster lines and cycles a line */
@@ -179,6 +180,8 @@ export interface AsmC64Options {
   also?: readonly { load: Addr; bytes: Uint8Array }[];
   port?: number | null; io?: StartIo | null;
   resume?: MachineState | null;
+  /** with `resume`: the SID's registers as the snapshot has them last written (a snapshot's machine has none) */
+  sid?: Uint8Array | null;
   /** a tape (.tap) for the datasette, PLAY held down, wound to pulse `at` (missing: its start): a program that goes
    *  on loading from tape finds it there. It is put in as the program is about to run its first instruction. */
   tape?: { tap: Uint8Array; at?: number } | null;
@@ -348,7 +351,7 @@ export class AsmC64 {
       m.attachDrive(ranKept(driveWith(o.roms.drive, inDrive)));
     }
     // (a snapshot's machine: its RAM, registers, VIC and CIAs as they were saved)
-    if (o.resume) m.restore(o.resume);
+    if (o.resume) { m.restore(o.resume); if (o.sid) m.sidRegs.set(o.sid.subarray(0, m.sidRegs.length)); }
     this.m = m; this.cpu = m.cpu; this.check = c.check;
     this.driveRom = o.roms.drive ?? null;
     // (the disk the host mounted is the one it knows the drive's by, also when the drive has a copy with the file
@@ -1162,6 +1165,14 @@ export class AsmC64 {
     this.lastLine = line;
     // (the past kept: the whole machine's state, when it is time for one)
     if (wrapped) this.past?.frame();
+  }
+
+  /** The C64 as it stands, for a snapshot's file (c64/vsf-mimir.ts, writeSnapshot): the machine's state, the SID's
+   *  registers, what the drawing VIC is in, and the picture the screen has now. The drive, the datasette and a
+   *  cartridge are not of it. */
+  fileParts(): SnapshotParts {
+    const pic = this.picture(true);
+    return { state: this.m.save(), sid: this.m.sidRegs.slice(), vic: this.drawer.now(), picture: { width: pic.width, height: pic.height, pixels: pic.pixels.slice() } };
   }
 
   /** The VIC's picture: running, the last frame drawn whole; stopped (`now`), this frame as the VIC drew it as far as

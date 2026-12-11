@@ -41,6 +41,8 @@ import { h4 } from './util/hex';
 import { readTape, replaceTapeFile, type TapeFile } from './c64/tap';
 import { readD64File, writeDiskFile, type D64File } from './c64/d64';
 import { makePrg } from './c64/prg';
+import { parseVsf } from './c64/vsf';
+import { withMimirState } from './c64/vsf-mimir';
 
 /** the cartridges whose one 8 KB chip of a bank shows as ROML and as ROMH: Ocean, Action Replay, Atomic Power, Retro
  *  Replay, the Action Replays MK2 to MK4, Freeze Frame, Snapshot 64, and an Expert's RAM (Sindri's cart.ts) */
@@ -62,6 +64,8 @@ export interface ReasmDebugProgram extends AsmC64Program {
   io: StartIo | null;
   /** the snapshot's machine to go on from (its PC is `entry`); null: the program starts from READY */
   resume: MachineState | null;
+  /** with `resume`: the SID's registers as the snapshot has them (null: it has none) */
+  sid: Uint8Array | null;
   /** the tape or the disk the program's file is on, a file that starts itself as it loads (AsmC64Options.load): the
    *  whole C64 loads it with LOAD, and stands at the first of its instructions that runs; null: it is put in memory */
   load: AsmC64Load | null;
@@ -79,7 +83,8 @@ export interface ReasmDebugProject { entryPoint?: Addr | null; entryPort?: numbe
  * sentence.
  */
 export function reasmDebugProgram(A: Pick<AnalysisResult, 'insLen' | 'basics' | 'entry'> & { files: readonly FileInput[] }, project: ReasmDebugProject,
-  o: { from?: Addr | null; labels?: ReadonlyMap<Addr, string>; load?: AsmC64Load | null } = {}): ReasmDebugProgram | { problem: string } {
+  o: { from?: Addr | null; labels?: ReadonlyMap<Addr, string>; load?: AsmC64Load | null; snapshot?: Uint8Array | null } = {}): ReasmDebugProgram | { problem: string } {
+  if (o.snapshot && A.files.some(f => f.chip != null)) return { problem: 'A cartridge starts from the C64\'s reset: a snapshot has no cartridge in it to go on in' };
   if (A.files.some(f => f.chip != null)) return project.cart ? cartProgram(A, project.cart, o) : { problem: 'The project\'s files are chips of a cartridge, but it has no cartridge image to run them in' };
   if (!A.files.length) return { problem: 'There is no program to debug: open a PRG or a snapshot first' };
   const mem = new Uint8Array(0x10000), written = new Uint8Array(0x10000);
@@ -89,14 +94,16 @@ export function reasmDebugProgram(A: Pick<AnalysisResult, 'insLen' | 'basics' | 
     mem.set(f.bytes.subarray(0, n), f.load); written.fill(1, f.load, f.load + n);
   }
   const ours = (a: Addr | null | undefined): a is Addr => a != null && a >= 0 && a < 0x10000 && !!written[a];
-  const vsf = A.files.find(f => f.vsf)?.vsf ?? null;
-  let resume: MachineState | null = null;
+  // (a snapshot of the library's the Debug is to go on from, o.snapshot: the C64 as it has it, in the place of the
+  // project's own start; the project's files are then not put in its memory, which is the snapshot's)
+  const vsf = o.snapshot ?? A.files.find(f => f.vsf)?.vsf ?? null;
+  let resume: MachineState | null = null, sid: Uint8Array | null = null;
   if (vsf) {
-    try { resume = vsfMachine(vsf); } catch (e) { return { problem: `The snapshot cannot be gone on from: ${e instanceof Error ? e.message : String(e)}` }; }
+    try { resume = withMimirState(vsfMachine(vsf), vsf); sid = parseVsf(vsf).sid; } catch (e) { return { problem: `The snapshot cannot be gone on from: ${e instanceof Error ? e.message : String(e)}` }; }
   }
   let entry: Addr | null = null, start: ReasmStart = 'sys', port: number | null = null, io: StartIo | null = null;
   const basic = A.basics.find(b => b.start === 0x0801 && ours(b.sys));
-  if (o.from != null) {
+  if (o.from != null && !o.snapshot) {
     if (!ours(o.from)) return { problem: `$${h4(o.from & 0xffff)} is not in the program's bytes: a run starts at one of its instructions` };
     entry = o.from;
     if (resume) { resume = { ...resume, cpu: { ...resume.cpu, pc: entry } }; start = 'snapshot'; }
@@ -119,7 +126,7 @@ export function reasmDebugProgram(A: Pick<AnalysisResult, 'insLen' | 'basics' | 
   };
   // (a file the KERNAL loads from its tape or its disk: not when the start is asked for, a snapshot's, or the project's own)
   const load = o.load && o.from == null && !resume && !ours(project.entryPoint) ? o.load : null;
-  return { ok: true, entry, entryFrom: start === 'run' ? 'basic' : 'label', start, asm: { prg: null, written }, check, files, port, io, resume, cart: null, load };
+  return { ok: true, entry, entryFrom: start === 'run' ? 'basic' : 'label', start, asm: { prg: null, written }, check, files: o.snapshot ? [] : files, port, io, resume, sid, cart: null, load };
 }
 
 /** A cartridge project's program: the cartridge for the C64's port, and the listing's maps by bank address. */
@@ -172,7 +179,7 @@ function cartProgram(A: Pick<AnalysisResult, 'insLen'> & { files: readonly FileI
     mem, written, lines: new Int32Array(size), starts: ops, ops, labels, uses: [], access: [], actions: [],
   };
   return {
-    ok: true, entry, entryFrom: 'label', start: 'reset', asm: { prg: null, written }, check, files, port: null, io: null, resume: null, load: null,
+    ok: true, entry, entryFrom: 'label', start: 'reset', asm: { prg: null, written }, check, files, port: null, io: null, resume: null, sid: null, load: null,
     cart: { image: { hw: image.hw, exrom: image.exrom, game: image.game, chips: image.chips.map(c => ({ bank: c.bank, load: c.load, bytes: c.data })) }, bases, ram },
   };
 }
@@ -266,7 +273,7 @@ export function reasmDiskLoad(disk: Uint8Array, file: Pick<D64File, 'name' | 'ra
 }
 
 export function reasmC64(p: ReasmDebugProgram, o: { roms: Roms; disk?: Uint8Array | null; tape?: { tap: Uint8Array; at?: number } | null }): AsmC64 {
-  const options = { roms: o.roms, disk: o.disk ?? null, tape: o.tape ?? null, also: p.files, port: p.port, io: p.io, resume: p.resume, cart: p.cart };
+  const options = { roms: o.roms, disk: o.disk ?? null, tape: o.tape ?? null, also: p.files, port: p.port, io: p.io, resume: p.resume, sid: p.sid, cart: p.cart };
   // a file the KERNAL is to load from its tape or its disk: when that does not get it into memory (a file whose bytes
   // over the system's vectors are not ones a C64 survives: the load jams, or never ends; a disk whose file the drive
   // does not find), the program is put in memory and started as any other, and the machine says why. A disk's needs

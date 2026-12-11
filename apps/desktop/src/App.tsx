@@ -10,7 +10,7 @@ import {
   gfxToData, keepCutTypes, markIdOf, moveFrom, splitBlock, type BlockResize,
   formatOverride, openC64File, reasmTapeLoad, reasmDiskLoad, repairKeyTrack, readOceanDisk, type OceanDisk, overwritesSystemArea, coversReadyScreen, parseVsf, patchSnapshot, editRanges, showcaseProject, parseD64, parsePrg, pastEndText, projectNameFor, unpackedName, rangeCover, bitfireFileName, boozeFileName, readBitfireDisk, readBoozeDisk, readCovertDisk, readIfflDisk, IFFL_PACKER, ifflPartName, ifflPieceName, ifflPiecePrg, covertDiskFile, covertFileName, covertFilePrg, covertScript, covertScriptText, covertSummary, covertUnpackedName, dlocFileName, dlocFilePrg, dlocScript, dlocScriptText, dlocSummary, dlocUnpackedName, readDlocDisk, readD64File, readKrillDisk, cc1541Script, krillPackerName, krillScriptText, krillDiskPrg, krillFileName, krillFilePrg, krillUnpackedName, readSparkleDisk, sparkleChunkName, sparkleChunkPrg, sparkleScript, pirateSlayerFileList, pirateSlayerFileName, pirateSlayerPrg, readPirateSlayerDisk, paraProtectFileList, paraProtectPrg, readParaProtectDisk, diskSpeedFileList, diskSpeedPrg, readDiskSpeedDisk, writeDiskFile, readSpindleDisk, readTape, replaceTapeFile, tapeBoot, tapeFileName, tapeToolScript, writeT64, spinChunkName, spinScript, d64writeScript, boozeFileList, projectTextFiles, shellWord, SYSTEM_AREA, READY_SCREEN, START_STUB, textLabel, TOOLCHAIN_KEYS, validLabel, withId, ASSEMBLERS, assemblerOf, isLabelDefinition, labelFor,
   patchAt, patchEnd, patchesOn, patchFileName, patchPrg, planPatch, switchPatch, withoutPatch, withPatch, cheatName, cheatRuns, type Cheat, notPacked, packedData, packerNames, unpackLog, ioSummary, sidPlayer, musicPlayData, musicSidFile, decode, zpPairable,
-  charsetFile, libraryStem, parsePsid, sidWithTexts, spriteFile, findPictureColors, type LibraryColors, type LibraryItem, type LibraryKind, type LibrarySource,
+  charsetFile, libraryStem, parsePsid, sidWithTexts, spriteFile, writeSnapshot, findPictureColors, type LibraryColors, type LibraryItem, type LibraryKind, type LibrarySource,
   addReloc, loadAddress, loadRange, moveReloc, relocAt, relocLoadedAt, removeReloc, type Reloc,
   addJunk, junkPlan, removeJunk, type JunkArea,
   removeViewOffset, setViewOffset, shiftText, shownAddress, shownTarget, viewOffsetAt, type ViewOffset,
@@ -92,7 +92,7 @@ import { BitfirePanel, BoozePanel, BOTTOM_TABS, BuildPanel, CovertPanel, DlocPan
 import { SettingsModal, type AppPrefs, type AsmSettings, type SettingsPage } from './components/Settings';
 import { asmMachineOf, useAssembler } from './store/assembler';
 import { runDebugCommands } from './lib/scriptdebug';
-import { findDebugSnap, removeDebugSnap, renameDebugSnap, scriptDebugSnaps } from './components/DebugSnapshots';
+import { findDebugSnap, removeDebugSnap, renameDebugSnap, savedDebugSnap, scriptDebugSnaps, snapSaver, type DebugSnap } from './components/DebugSnapshots';
 import { CommandPalette, GotoModal } from './components/CommandPalette';
 import { MergeRangeModal } from './components/MergeRange';
 import { JunkRangeModal } from './components/JunkRange';
@@ -4376,7 +4376,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       for (const x of p.warnings) toast(x, 'warn');
     } catch (e) { toast(`Could not play ${name}: ${errorText(e)}`, 'err'); }
   };
-  /* ---- the library (spec 10.6): SID music, sprites, charsets and bitmaps kept for every project ---- */
+  /* ---- the library (spec 10.6): SID music, sprites, charsets, bitmaps and the debugger's snapshots kept for every project ---- */
   const libListing = useLibrary(s => s.listing);
   const libState = useLibrary.getState;
   // read when the app starts, so the Library button shows how much is in it
@@ -4460,6 +4460,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
    *  each frame; an RSID's interrupts as they start them, a sample player's as the entry says) */
   const playLibrary = async (item: LibraryItem, o: { player?: 'vice' | 'deepsid'; song?: number } = {}) => {
     if (!kr) return needDesktop();
+    if (item.kind === 'snapshots') { debugLibrarySnapshot(item); return; }
     if (item.kind !== 'sid') { showLibrary({ kind: item.kind, file: item.file }); return; }
     let s: ReturnType<typeof parsePsid>;
     try { s = parsePsid(item.data); } catch (e) { toast(`${item.file} is not a .sid Mimir can play: ${errorText(e)}`, 'err'); return; }
@@ -4485,6 +4486,46 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       for (const x of p.warnings) toast(x, 'warn');
     } catch (e) { toast(`Could not play ${item.name}: ${errorText(e)}`, 'err'); }
   };
+  /** A snapshot of the debugger's saved to the library's Snapshots (spec 10.6): the C64 as it stood when it was
+   *  taken, written as a VICE snapshot Mimir reads (core's writeSnapshot) with its name, where the run stood, and the
+   *  project and the disk or tape it was taken with; the file is named after them. The same snapshot under the same
+   *  name is in the library once. */
+  const saveSnapshot = async (snap: DebugSnap) => {
+    if (!kr) return needDesktop();
+    if (!libState().listing) await libState().load();
+    const proj = home?.name ?? latest.current.project.name, media = disk?.name ?? tape?.name;
+    const from: LibrarySource = { ...(proj ? { project: proj } : {}), ...(media ? { disk: media } : {}) };
+    const bytes = writeSnapshot(snap.parts, { name: snap.name, where: snap.where, ...(snap.info.seconds != null ? { seconds: snap.info.seconds } : {}), ...from });
+    const same = sameInLibrary(libState().listing?.items ?? [], 'snapshots', bytes);
+    if (same) { savedDebugSnap(snap.id, same.file); toast(`${snap.name} is in the library already: Snapshots\\${same.file}`, 'info'); return; }
+    try {
+      const r = await libState().add({ kind: 'snapshots', stem: libraryStem(snap.name, from), bytes, entry: { name: snap.name, from } });
+      savedDebugSnap(snap.id, r.item.file);
+      toast(`${snap.name} is saved to the library: Snapshots\\${r.item.file}. The Library's Snapshots start Debug from it again, another day too`, 'ok');
+    } catch (e) { toast(`Could not save ${snap.name} to the library: ${errorText(e)}`, 'err'); }
+  };
+  // (the Snapshots box of both debuggers saves through this: DebugSnapshots.tsx)
+  snapSaver.save = kr ? s => void saveSnapshot(s) : null;
+  /** A snapshot of the library opened as a project of its own, as a snapshot of VICE's opens (spec 13.7): its memory
+   *  from $0200 as a file, the code its CPU was in an entry point; Debug then goes on from it. */
+  const openLibrarySnapshot = (item: LibraryItem) => {
+    if (item.kind !== 'snapshots') return;
+    try {
+      const o = openC64File(item.file, item.data, { zeroPage: !!project.settings.snapshotZeroPage });
+      addFiles([{ ...withId(o), ...(o.entries ? { entries: o.entries } : {}), ...(o.snapshot ? { snapshot: o.snapshot } : {}), ...(o.start != null ? { start: o.start } : {}) }], false, { what: item.name });
+    } catch (e) { toast(`${item.file}: ${errorText(e)}`, 'err'); }
+  };
+  /** Debug from a snapshot of the library (spec 10.6): the whole C64 as the snapshot has it (its memory, CPU, VIC, SID
+   *  and CIAs), with this project's listing, names and breakpoints and its disk in the drive; a Debug going on is
+   *  stopped for it. With no program in the window the snapshot is opened as a project. */
+  const debugLibrarySnapshot = (item: LibraryItem) => {
+    if (item.kind !== 'snapshots') return;
+    if (asmMode) { toast('An Assembler project is debugged from what its source builds. Open as a project (the Library tab, or the snapshot\'s menu) opens the snapshot in a project of its own, which Debug goes on from', 'info'); return; }
+    if (!project.files.length) { openLibrarySnapshot(item); return; }
+    if (reasmDbg.on) reasmDbg.stop(true);
+    showDebugTab();
+    void reasmDbg.start(null, false, null, 'c64', { vsf: item.data, name: item.name });
+  };
   const revealLibrary = (ref?: { kind?: LibraryKind; file?: string }) => {
     if (!kr) return needDesktop();
     kr.libraryReveal(ref ?? {}).catch(e => toast(`Could not open the library's folder: ${errorText(e)}`, 'err'));
@@ -4500,7 +4541,12 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         { sep: true },
       ] satisfies MenuItem[] : []),
       // an Assembler project (spec 10.7): the item as a block of the source the Assembler shows, where its caret is
-      ...(asmMode ? [{ label: 'Insert in the source as a block…', icon: 'blocks', run: () => { setUi({ tab: 'asm' }); useAsmLink.getState().request('block', { lib: { kind: item.kind, file: item.file } }); } }] satisfies MenuItem[] : []),
+      ...(item.kind === 'snapshots' ? [
+        { label: 'Debug from it', icon: 'play', run: () => debugLibrarySnapshot(item) },
+        { label: 'Open as a project', icon: 'folder', run: () => openLibrarySnapshot(item) },
+        { sep: true },
+      ] satisfies MenuItem[] : []),
+      ...(asmMode && item.kind !== 'snapshots' ? [{ label: 'Insert in the source as a block…', icon: 'blocks', run: () => { setUi({ tab: 'asm' }); useAsmLink.getState().request('block', { lib: { kind: item.kind, file: item.file } }); } }] satisfies MenuItem[] : []),
       { label: 'Show it in the Library tab', icon: 'library', run: () => showLibrary({ kind: item.kind, file: item.file }) },
       { label: 'Show its file', icon: 'folder', run: () => revealLibrary({ kind: item.kind, file: item.file }) },
       { sep: true },
@@ -5610,7 +5656,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     { id: 'build-debugger', label: `Build with ${asmTool} & run in ${debuggerName} (started as in VICE; Settings → Toolchain picks the debugger)`, key: 'Shift+F5', run: () => void runBuild(true) },
     { id: 'pack', label: `Pack with ${project.pack?.packer === 'exomizer' ? 'Exomizer' : 'Brokkr'} (build, verify, pack as the Pack view says)`, run: () => void runPack() },
     { id: 'pack-view', label: 'Show the Pack view (Exomizer)', run: () => setUi({ activity: 'pack', sidePanel: true }) },
-    { id: 'library-show', label: 'Show the library: the SIDs, sprites, charsets and bitmaps kept for every project', run: () => showLibrary() },
+    { id: 'library-show', label: 'Show the library: the SIDs, sprites, charsets, bitmaps and debugger snapshots kept for every project', run: () => showLibrary() },
     { id: 'library-add', label: 'Add the block at the cursor to the library (a music, sprite, charset or bitmap block)…', run: () => startLibraryAdd(cursor) },
     ...(packRes?.ok && packRes.path ? [
       ...(packRes.argv[1] === 'sfx' ? [{ id: 'pack-run', label: `Run the packed ${packRes.name} in VICE`, run: () => void runPacked() }] : []),
@@ -6645,7 +6691,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
               {tab === 'guide' && <ScriptGuide wide onClose={closeGuideTab} onSwitch={guideBesideCode} onCopy={(t, what) => void copyText(t, what ? `Copied ${what}` : undefined)}
                 onExample={x => { addTemplateScript(exampleTemplate(x), 'guide'); setUi({ tab: 'scripts' }); }} onSavePdf={kr ? saveScriptGuidePdf : null} />}
               {tab === 'git' && <GitView home={home} saveNow={saveNow} onCreateProject={() => setModal('project')} onTerminal={() => void openTerminal()} toast={toast} />}
-              {tab === 'library' && <LibraryTab desktop={!!kr} player={toolchain.musicPlayer} onPlay={(i, o) => void playLibrary(i, o)} onReveal={ref => revealLibrary(ref)} onMenu={libraryMenu} toast={toast} />}
+              {tab === 'library' && <LibraryTab desktop={!!kr} player={toolchain.musicPlayer} onPlay={(i, o) => void playLibrary(i, o)} onOpenSnapshot={openLibrarySnapshot} onReveal={ref => revealLibrary(ref)} onMenu={libraryMenu} toast={toast} />}
               {tab === 'scripts' && <ScriptsView scripts={userScripts} lang={codeLang} env={scriptsEnv} envFor={scriptEnvFor} patches={project.patches} theme={theme} linkOf={scriptLinkOf} kinds={scriptKinds} onNew={() => newUserScript()} onNewJs={() => newUserScript([], [], 'js')} onNewPy={() => newUserScript([], [], 'py')} onAdd={addLibraryScript} onAddTemplate={addTemplateScript} onSaveGuidePdf={kr ? saveScriptGuidePdf : undefined} onGuideLarger={openGuideTab}
                 onEdit={editUserScript} onRemove={removeUserScript} onRun={runUserScript} onWrite={(id, text) => runUserScript(id, text, true)} onSafe={setScriptSafe} onFinish={finishScriptRun} onTakeOut={takeOutScript} onSwitchPatch={switchOnePatch}
                 onShow={(s, e) => { if (asmMode) { navigate(s, { listing: true }); return; } setUi({ tab: 'listing' }); selectRange(s, e); }} onCopy={(t, what) => void copyText(t, what ? `Copied ${what}` : undefined)}

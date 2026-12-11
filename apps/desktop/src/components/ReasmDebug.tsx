@@ -333,7 +333,9 @@ export interface ReasmDebugger {
   takeMemory: (add: boolean) => void;
   /** start debugging (`from`: at this address instead of the program's start; `go`: and run on to a breakpoint;
    *  `until`: and run on to this address; `as`: in this machine, which Debug is then set to run in) */
-  start: (from?: Addr | null, go?: boolean, until?: Addr | null, as?: ReasmMachineKind) => Promise<void>;
+  /** `lib`: a snapshot of the library's (spec 10.6) the Debug goes on from, in the whole C64: the machine as the
+   *  snapshot has it, in the place of the program's own start */
+  start: (from?: Addr | null, go?: boolean, until?: Addr | null, as?: ReasmMachineKind, lib?: { vsf: Uint8Array; name: string }) => Promise<void>;
   /** the debugger as it is this moment, whatever render the caller is from (a script's requests, done one after the
    *  other: App): the run debugged (null: none), and whether it runs on or is being started */
   now: () => { d: Debugging | null; busy: boolean };
@@ -660,7 +662,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   const ram = (): Uint8Array | null => { const d = dbgRef.current; return !d ? null : d.m instanceof AsmC64 ? d.m.m.ram : asmMachineMemory(d.m); };
   const pokeRam = (a: Addr, v: number) => { const d = dbgRef.current; if (!d) return; cheatIo(d)[1](a & 0xffff, v & 0xff); if (!busyRef.current) changed(d); };
   const cover = (): Uint16Array | null => dbgRef.current?.m.cover ?? null;
-  const start = async (from: Addr | null = null, andGo = false, until: Addr | null = null, as?: ReasmMachineKind) => {
+  const start = async (from: Addr | null = null, andGo = false, until: Addr | null = null, as?: ReasmMachineKind, lib?: { vsf: Uint8Array; name: string }) => {
     if (dbgRef.current || starting.current) return;
     // (a new run goes forwards: it has no past to go back in yet)
     useDebugDir.getState().setBack(false);
@@ -669,7 +671,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     const kind = as ?? kindNow;
     if (as && as !== kindNow) setKind(as);
     // (a tape's or a disk's boot file that starts itself as it loads: the whole C64 loads it, as a C64 does)
-    const p = reasmDebugProgram(A, project, { from, labels, load: from == null && kind === 'c64' ? h.current.loadFromTape() ?? h.current.loadFromDisk() : null });
+    const p = reasmDebugProgram(A, project, lib ? { labels, snapshot: lib.vsf } : { from, labels, load: from == null && kind === 'c64' ? h.current.loadFromTape() ?? h.current.loadFromDisk() : null });
     if ('problem' in p) { toast(p.problem, 'warn'); return; }
     let m: ScriptMachine | AsmC64;
     const has: string[] = [];
@@ -701,6 +703,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
         m.keepPast(prefs.back && prefs.loads);
         if (inDrive) has.push('the disk in drive 8');
         if (tape) has.push('the tape in the datasette with PLAY down');
+        if (lib) toast(`Debugging from ${lib.name}: the C64 as the snapshot has it${inDrive ? ', the disk in a drive just switched on' : ''}`, 'info');
         if (m.loadFailed) toast(`The program's file was not loaded from the ${p.load && 'disk' in p.load ? 'disk' : 'tape'} as a C64 loads it: ${m.loadFailed}. It is put in memory and started with ${m.typed} instead`, 'warn');
         setC64({ open: true });
       } catch (e) { toast(errorText(e), 'err'); return; } finally { starting.current = false; }

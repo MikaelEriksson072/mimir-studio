@@ -1,15 +1,50 @@
 /* The library (spec 10.6) in the app: which blocks can go in it, what a file of it is called and holds, the search, and
  * its pictures. Pure, so the views and the tests share it. */
-import { libraryHash, parsePsid, PICTURE_INFO, pictureFormatOf, pictureFromData, type BlockKind, type LibraryColors, type LibraryItem, type LibraryKind, type PsidInfo } from '@mimir/core';
-import { gfxImage, pictureImage } from './gfxview';
+import { libraryHash, parsePsid, parseVsf, PICTURE_INFO, pictureFormatOf, pictureFromData, readMimirSnapshot, snapshotVicState, vicScreen, type BlockKind, type LibraryColors, type LibraryItem, type LibraryKind, type PsidInfo, type Snapshot, type SnapshotNote } from '@mimir/core';
+import { builtinFont, gfxImage, pictureImage } from './gfxview';
+import { C64, hexRgb } from './palette';
 
 /** each kind as the library names it: a folder, one of it, and many */
-export const LIB_KIND: Record<LibraryKind, { folder: string; one: string; many: string; icon: 'music' | 'sprite' | 'grid' | 'image' }> = {
+export const LIB_KIND: Record<LibraryKind, { folder: string; one: string; many: string; icon: 'music' | 'sprite' | 'grid' | 'image' | 'flag' }> = {
   sid: { folder: 'SIDs', one: 'SID tune', many: 'SID tunes', icon: 'music' },
   sprites: { folder: 'Sprites', one: 'sprite set', many: 'sprite sets', icon: 'sprite' },
   chars: { folder: 'Chars', one: 'charset', many: 'charsets', icon: 'grid' },
   bitmaps: { folder: 'Bitmaps', one: 'bitmap', many: 'bitmaps', icon: 'image' },
+  snapshots: { folder: 'Snapshots', one: 'snapshot', many: 'snapshots', icon: 'flag' },
 };
+
+/** What a snapshot of the library is (a .vsf: one the debugger's Snapshots saved, or one of VICE's put in the folder):
+ *  where its CPU and its raster beam stood, $01, what it says of itself (`note`; a snapshot of VICE's: nothing), the
+ *  VICE that wrote it, and the picture its screen had (`picture`: the frame as the debugger's VIC drew it; a snapshot
+ *  of VICE's: drawn from its registers of that moment, with Mimir's own letters for the character ROM). Null: not a
+ *  snapshot Mimir reads. */
+export interface SnapInfo {
+  pc: number | null; a: number; x: number; y: number; sp: number; status: number;
+  port: number; line: number | null; cycle: number | null;
+  note: SnapshotNote; mimir: boolean; vice: string | null; machine: string;
+  picture: { width: number; height: number; pixels: Uint8Array } | null;
+}
+const snaps = new WeakMap<Uint8Array, SnapInfo | null>();
+/** Mimir's letters where the VIC reads the character ROM: the upper case set and its reverse, twice */
+let letters: Uint8Array | null = null;
+const lettersRom = () => { if (!letters) { letters = new Uint8Array(0x1000); letters.set(builtinFont()); letters.set(builtinFont(), 0x800); } return letters; };
+function drawn(s: Snapshot): SnapInfo['picture'] {
+  const st = snapshotVicState(s);
+  if (!st || !s.vic) return null;
+  try { return vicScreen(st, s.ram, s.vic.colorRam, lettersRom()); } catch { return null; }
+}
+export function snapInfo(item: Pick<LibraryItem, 'kind' | 'data'>): SnapInfo | null {
+  if (item.kind !== 'snapshots') return null;
+  if (snaps.has(item.data)) return snaps.get(item.data)!;
+  let info: SnapInfo | null = null;
+  try {
+    const s = parseVsf(item.data), own = readMimirSnapshot(item.data), c = s.cpu;
+    info = { pc: c?.pc ?? null, a: c?.a ?? 0, x: c?.x ?? 0, y: c?.y ?? 0, sp: c?.sp ?? 0, status: c?.status ?? 0, port: s.port.data, line: s.vic?.line ?? null, cycle: s.vic?.cycle ?? null,
+      note: own?.note ?? {}, mimir: !!own, vice: s.vice, machine: s.machine, picture: own?.picture ?? drawn(s) };
+  } catch { info = null; }
+  snaps.set(item.data, info);
+  return info;
+}
 
 /** the library a block of this type goes in: music, sprite data, a charset and a bitmap (null: none) */
 export const libraryKindOf = (type: BlockKind): LibraryKind | null => (type === 'music' ? 'sid' : type === 'sprite' ? 'sprites' : type === 'charset' ? 'chars' : type === 'bitmap' ? 'bitmaps' : null);
@@ -26,7 +61,7 @@ export function sidInfo(item: Pick<LibraryItem, 'kind' | 'data'>): PsidInfo | nu
   try { return parsePsid(item.data); } catch { return null; }
 }
 
-/** how many sprites or characters an item has (a SID, a bitmap: 1) */
+/** how many sprites or characters an item has (a SID, a bitmap, a snapshot: 1) */
 export const itemCount = (item: Pick<LibraryItem, 'kind' | 'data'>): number => (item.kind === 'chars' ? Math.ceil(item.data.length / 8) : item.kind === 'sprites' ? Math.ceil(item.data.length / 64) : 1);
 
 /** the paint program a picture's file is from: "Koala Painter" (null: not a picture, or no file yet) */
@@ -37,6 +72,13 @@ export function itemWhat(item: LibraryShown): string {
   const n = itemCount(item);
   if (item.kind === 'sid') { const s = sidInfo(item); return s ? `${s.rsid ? 'RSID' : 'PSID'}${s.songs > 1 ? `, ${s.songs} songs` : ''}` : 'SID'; }
   if (item.kind === 'bitmaps') { const f = itemFormat(item); return `${item.mc ? 'multicolour' : 'hires'} bitmap${f ? `, ${f}` : ''}`; }
+  if (item.kind === 'snapshots') {
+    const s = snapInfo(item);
+    if (!s) return 'snapshot';
+    const at = s.pc != null ? `PC $${s.pc.toString(16).padStart(4, '0')}` : '';
+    const time = s.note.seconds != null ? `${s.note.seconds.toFixed(2)} s` : '';
+    return [s.mimir ? 'snapshot' : `VICE${s.vice ? ` ${s.vice}` : ''} snapshot`, at, time].filter(Boolean).join(', ');
+  }
   return item.kind === 'sprites' ? `${n} sprite${n === 1 ? '' : 's'}` : `${n} character${n === 1 ? '' : 's'}`;
 }
 
@@ -54,7 +96,7 @@ export function libraryMatches(item: LibraryItem, q: string): boolean {
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return true;
   const s = sidInfo(item);
-  const all = [item.name, item.file, item.from?.text, item.from?.project, item.from?.file, item.from?.disk, s?.author, s?.released, LIB_KIND[item.kind].folder].filter(Boolean).join(' ').toLowerCase();
+  const all = [item.name, item.file, item.from?.text, item.from?.project, item.from?.file, item.from?.disk, s?.author, s?.released, LIB_KIND[item.kind].folder, snapInfo(item)?.note.where].filter(Boolean).join(' ').toLowerCase();
   return words.every(w => all.includes(w));
 }
 
@@ -81,6 +123,12 @@ export function deepSidName(name: string, sid: Uint8Array): string {
  *  its file has (`mc` multicolour, `per`, `count` and `colors` are not used). */
 export function itemImage(item: Pick<LibraryItem, 'kind' | 'data'>, per: number, mc: boolean, colors: LibraryColors, count?: number): { width: number; height: number; rgba: Uint8ClampedArray<ArrayBuffer> } {
   if (item.kind === 'bitmaps') return pictureImage(pictureFromData(item.data, mc));
+  if (item.kind === 'snapshots') {
+    const p = snapInfo(item)?.picture ?? { width: 8, height: 6, pixels: new Uint8Array(48) };
+    const rgba = new Uint8ClampedArray(p.width * p.height * 4), rgb = C64.map(hexRgb);
+    for (let i = 0; i < p.pixels.length; i++) { const c = rgb[p.pixels[i] & 15], o = i * 4; rgba[o] = c[0]; rgba[o + 1] = c[1]; rgba[o + 2] = c[2]; rgba[o + 3] = 255; }
+    return { width: p.width, height: p.height, rgba };
+  }
   const unit = item.kind === 'sprites' ? 64 : 8;
   const end = count != null ? Math.min(item.data.length, count * unit) : item.data.length;
   return gfxImage(item.kind === 'sprites' ? 'sprites' : 'chars', item.data, 0, Math.max(end, 1), mc, colors, { per });

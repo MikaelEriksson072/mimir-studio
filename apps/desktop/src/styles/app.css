@@ -2599,6 +2599,8 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .lib-title .icon-btn { width: 24px; height: 24px; align-self: center; }
 .lib-n { color: var(--fg-3); font-variant-numeric: tabular-nums; }
 .lib-kinds button { padding: 2px 4px; white-space: nowrap; }
+/* (six of them, with Snapshots: a second row in a narrow side panel, where one row cut the last off) */
+.lib-side .lib-kinds { flex-wrap: wrap; }
 .seg button.on .lib-n { color: var(--fg-2); }
 .lib-list { flex: 1; overflow: auto; padding: 0 6px 8px; display: flex; flex-direction: column; gap: 2px; }
 .lib-row { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 6px; cursor: pointer; color: var(--fg-2); min-width: 0; }
@@ -3287,6 +3289,7 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .dsnap-old { padding: 0 5px; border-radius: 4px; background: var(--panel-2); color: var(--fg-3); font: 600 10px/15px var(--font-ui); letter-spacing: 0.04em; text-transform: uppercase; }
 .dsnap-act { flex: none; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--fg-3); cursor: pointer; }
 .dsnap-act:hover { background: var(--panel-2); color: var(--fg); }
+.dsnap-act.dsnap-saved { color: var(--ok, #3fb950); }
 .reasm-dbg-row { flex: 1; min-height: 0; display: flex; container: dbgrow / inline-size; }
 .reasm-dbg-row > .listing-wrap { min-width: 0; }
 /* the panel and the screen beside the listing, which keeps 420px; a row too narrow for the three has the screen over the panel */

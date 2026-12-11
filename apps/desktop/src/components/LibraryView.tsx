@@ -1,6 +1,6 @@
-/* The Library view in the side panel (spec 10.6): the SID tunes, sprites, charsets and bitmaps added to the library, the newest
+/* The Library view in the side panel (spec 10.6): the SID tunes, sprites, charsets, bitmaps and debugger snapshots added to the library, the newest
  * first, each with a picture of it and where it was taken from. A click shows it in the Library tab; a SID's play
- * button plays it in VICE or DeepSID; the right-click menu plays, renames, shows its file and moves it to the Recycle
+ * button plays it in VICE or DeepSID; a snapshot's starts Debug from it; the right-click menu plays, renames, shows its file and moves it to the Recycle
  * Bin. The kinds' buttons list one kind, the filter looks through names, sources and authors. */
 import { useEffect, useMemo } from 'react';
 import { LIBRARY_KINDS, type LibraryItem, type LibraryKind } from '@mimir/core';
@@ -46,8 +46,8 @@ export function LibraryView({ desktop, playerName, onShow, onPlay, onMenu, onRev
         {shown.map(i => {
           const ref = { kind: i.kind, file: i.file }, s = sidInfo(i), from = itemFrom(i);
           return (
-            <div key={`${i.kind}/${i.file}`} role="listitem" className={cx('lib-row', sameRef(selected, ref) && 'on')} title={`${i.file}${from ? `\nFrom ${from}` : ''}\nClick to show it in the Library tab${i.kind === 'sid' ? `, double-click to play it in ${playerName}` : ''}`}
-              onClick={() => onShow(ref)} onDoubleClick={() => { if (i.kind === 'sid') onPlay(i); }}
+            <div key={`${i.kind}/${i.file}`} role="listitem" className={cx('lib-row', sameRef(selected, ref) && 'on')} title={`${i.file}${from ? `\nFrom ${from}` : ''}\nClick to show it in the Library tab${i.kind === 'sid' ? `, double-click to play it in ${playerName}` : i.kind === 'snapshots' ? ', double-click to debug from it' : ''}`}
+              onClick={() => onShow(ref)} onDoubleClick={() => { if (i.kind === 'sid' || i.kind === 'snapshots') onPlay(i); }}
               onContextMenu={e => { e.preventDefault(); onMenu(i, e.clientX, e.clientY); }}>
               <div className="lib-row-pic">
                 {i.kind === 'sid' ? <Icon name="music" size={18} />
@@ -60,6 +60,8 @@ export function LibraryView({ desktop, playerName, onShow, onPlay, onMenu, onRev
               </div>
               {i.kind === 'sid' && <button className="icon-btn lib-play" aria-label={`Play ${i.name} in ${playerName}`} title={`Play it in ${playerName} (Settings → Toolchain picks VICE or DeepSID)`}
                 onClick={e => { e.stopPropagation(); onPlay(i); }} onDoubleClick={e => e.stopPropagation()}><Icon name="play" size={13} /></button>}
+              {i.kind === 'snapshots' && <button className="icon-btn lib-play" aria-label={`Debug from ${i.name}`} title="Debug from it: the whole C64 as the snapshot has it, with this project's listing"
+                onClick={e => { e.stopPropagation(); onPlay(i); }} onDoubleClick={e => e.stopPropagation()}><Icon name="play" size={13} /></button>}
             </div>
           );
         })}
@@ -67,7 +69,7 @@ export function LibraryView({ desktop, playerName, onShow, onPlay, onMenu, onRev
       {!desktop ? <p className="side-hint">The library is a folder on your computer: it needs the desktop app.</p>
         : listing && !items.length ? <div className="side-hint lib-empty">
           <p><b>Nothing in the library yet.</b></p>
-          <p>Right-click a music, sprite, charset or bitmap block in the listing and choose <b>Add to library</b>, or use the button in the inspector or the Graphics tab. Each goes in a folder of its kind (SIDs, Sprites, Chars, Bitmaps) as a file named after where it was found.</p>
+          <p>Right-click a music, sprite, charset or bitmap block in the listing and choose <b>Add to library</b>, or use the button in the inspector or the Graphics tab. A snapshot taken in the debugger is saved from its Snapshots box. Each goes in a folder of its kind (SIDs, Sprites, Chars, Bitmaps, Snapshots) as a file named after where it was found.</p>
         </div>
           : items.length > 0 && !shown.length ? <p className="side-hint">Nothing {kind === 'all' ? '' : `in ${LIB_KIND[kind].folder} `}matches the filter.</p> : null}
       {listing && <button type="button" className="linkish small lib-dir mono" title="Open the library's folder (Settings → General → Library folder moves it)" onClick={() => onReveal()}>{listing.dir}</button>}

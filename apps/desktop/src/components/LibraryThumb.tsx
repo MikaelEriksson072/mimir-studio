@@ -22,9 +22,9 @@ export function LibraryThumb({ item, per, mc, colors, count, scale = 2, max, cla
   const w = img.width * scale, width = scale === 0 ? '100%' : max != null ? Math.min(w, max) : w;
   const cell = item.kind === 'sprites' ? { w: 24, h: 21 } : { w: 8, h: 8 };
   const cols = Math.max(1, Math.round(img.width / cell.w));
-  return <canvas ref={ref} width={img.width} height={img.height} className={className ?? 'lib-thumb'} role="img" aria-label={label ?? `${item.kind === 'sprites' ? 'Sprites' : item.kind === 'bitmaps' ? 'Picture' : 'Characters'} drawn`}
+  return <canvas ref={ref} width={img.width} height={img.height} className={className ?? 'lib-thumb'} role="img" aria-label={label ?? `${item.kind === 'sprites' ? 'Sprites' : item.kind === 'bitmaps' ? 'Picture' : item.kind === 'snapshots' ? 'Screen' : 'Characters'} drawn`}
     style={{ width, aspectRatio: `${img.width} / ${img.height}` }}
-    onClick={onPick && item.kind !== 'bitmaps' ? (e => {
+    onClick={onPick && item.kind !== 'bitmaps' && item.kind !== 'snapshots' ? (e => {
       const r = e.currentTarget.getBoundingClientRect();
       const x = Math.floor((e.clientX - r.left) / r.width * img.width / cell.w), y = Math.floor((e.clientY - r.top) / r.height * img.height / cell.h);
       const i = y * cols + x;

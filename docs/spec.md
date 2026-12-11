@@ -212,6 +212,7 @@ mimir-studio/
 │  ├─ src/script-snapshot.ts       VICE-snapshoten för ett JavaScript-skript: `snapshot` (CPU, port, RAM, CIA, SID, VIC-II, drive: läs och ändra) (10.3, 13.7)
 │  ├─ src/script-blocks.ts         blocken för ett JavaScript-skript: `blocks` (läs, märk, struct, egna typer, dela, kommentera) (10.3)
 │  ├─ src/struct.ts                struct-block: fälten (`StructField`), deras storlek, text och värden (10.3)
+│  ├─ src/c64/vsf-mimir.ts         debuggerns hela C64 som snapshotfil (.vsf med Mimirs egen modul): skriva, läsa, bilden (10.6)
 │  ├─ src/script-library.ts        biblioteket för ett JavaScript-skript: `library` (SID, sprites, teckenset, bitmappar: läs, sök, lägg i minnet, lägg till) (10.3, 10.6)
 │  ├─ src/script-sid.ts            SID-musiken för ett JavaScript-skript: `sid` (programmets låtar, .sid-filer, spelaren körd bild för bild, spela i VICE/DeepSID) (10.3)
 │  ├─ src/script-build.ts          bygge och körning för ett JavaScript-skript: `build` (senaste bygget, Verify, Build & Run, starta en PRG) (10.3)
@@ -4631,7 +4632,7 @@ igenkänning i ett som är länkat någon annanstans, en annan omaskad byte, fö
 `apps/desktop/e2e/overview.spec.ts` (namnge, nästa projekt får förslaget i översikten, paletten och menyn, glömma,
 inställningen).
 
-### 10.6 Biblioteket (SID-musik, sprites, teckenset och bitmappar)
+### 10.6 Biblioteket (SID-musik, sprites, teckenset, bitmappar och snapshots)
 
 Det man hittar i ett program, en låt, en sprite-animation, ett teckenset, en bild, ska man kunna spara undan och titta på och
 lyssna på igen, oavsett vilket projekt som är öppet. Biblioteket är därför en mapp på datorn, inte en del av projektet:
@@ -4641,7 +4642,7 @@ filformat, indexet) står i `packages/core/src/library.ts`; mappen läses och sk
 `components/Library*.tsx`).
 
 - **Mappen.** Settings → General → *Library folder* (`libraryDir` bland verktygsinställningarna; tom: `Mimir\Library` i
-  dokumentmappen, bredvid projekten). I den finns `SIDs`, `Sprites`, `Chars` och `Bitmaps`, och `library.json`. Mappen skapas först
+  dokumentmappen, bredvid projekten). I den finns `SIDs`, `Sprites`, `Chars`, `Bitmaps` och `Snapshots`, och `library.json`. Mappen skapas först
   när något läggs till. Testerna har biblioteket i sin egen profil (`e2e/fixtures.ts`), aldrig i dokumentmappen.
 - **Filerna.** En låt är en PSID (en samplingsspelare utan play en RSID), samma `.sid` som DeepSID får (`musicSidFile`,
   8.6): blockets byte med init och play, och för en snapshots spelare rutinen som lägger tillbaka det den läser utanför
@@ -4689,7 +4690,8 @@ filformat, indexet) står i `packages/core/src/library.ts`; mappen läses och sk
   knappen blir *Add again*. Meddelandet säger var filen hamnade (*Added to the library: SIDs\…*).
 - **Titta och lyssna.** Knappen *Library* i aktivitetsfältet visar vyn i sidopanelen och fliken *Library* (som står i
   flikraden när den öppnats). Vyn listar allt, det nyaste först, med en bild (de första tecknen, de två första
-  spritesarna, bilden) och var det togs; *All / SIDs / Sprites / Chars / Bitmaps* väljer sort och filtret letar i namn, källa och
+  spritesarna, bilden) och var det togs; *All / SIDs / Sprites / Chars / Bitmaps / Snapshots* väljer sort (i en smal sidopanel
+  på två rader) och filtret letar i namn, källa och
   kompositör. En låts uppspelningsknapp, eller dubbelklick, spelar den i VICE eller DeepSID som Settings → Toolchain
   säger. Fliken visar korten, och det valda stort bredvid dem: tecknen och spritesarna med multicolor, fyra färger,
   antal per rad och zoom (sparas för det, en halv sekund efter senaste ändringen), sprites också som en animation
@@ -4702,6 +4704,62 @@ filformat, indexet) står i `packages/core/src/library.ts`; mappen läses och sk
 - **Ändra.** *Rename* döper om både posten och filen (`Comaland side 1 - Title tune ($1000-$1fff).sid`, en låts egen
   text också); *Move to the Recycle Bin* frågar först och flyttar filen dit (`shell.trashItem`), så den kan tas
   tillbaka. Den som döper om eller tar bort filer i Utforskaren ser det när biblioteket läses igen (knappen i vyn).
+- **Snapshots** (2026-12-11, användarens önskan: "skapa en sektion i librarys för snapshots, låt användaren spara
+  snapshots tagna där"). En snapshot tagen i debuggern (10.7, *Snapshots*) finns bara medan projektet är öppet; sparad
+  i biblioteket är den en fil i mappen `Snapshots`, för alla projekt och efter en omstart, att börja debugga från igen.
+  - **Filen** är en VICE-snapshot (`.vsf`), formatet Mimir redan öppnar, analyserar och debuggar från (13.7,
+    `vsfMachine`): en snapshot ur biblioteket går samma väg som en sparad i VICE, och en `.vsf` från VICE som läggs i
+    mappen för hand står i biblioteket bredvid dem. `packages/core/src/c64/vsf-mimir.ts` (`writeSnapshot`) skriver
+    modulerna där Mimir läser dem (x64sc:s layout, snapshotformat 2): `C64MEM` (porten och 64 KB RAM), `MAINCPU`,
+    `CIA1`/`CIA2`, `VIC-II` (registren, var strålen står, avbrottsflaggorna, radbufferten, VCBASE/VC/RC/VMLI,
+    ramens vippor, spritesen, färg-RAM) och `SID` (de 32 registren som de skrevs senast), och en egen modul `MIMIR`:
+    en JSON-text (`SnapshotNote`: namnet, var körningen stod, C64:ans tid, projektet och disken eller bandet; och det
+    Sindris CIA:er och VIC räknar med utöver det VICE:s moduler har plats för: en timers startfördröjning, spritesens
+    DMA) och bilden skärmen hade (rutan som debuggerns VIC ritade den, 384 × 272, en färg per pixel packad som
+    färgföljder eller två pixlar per byte, det kortaste av dem: `packPixels`). En fil är omkring 70–120 KB.
+  - **Det som sparas** är C64:an mellan två instruktioner: minnet, CPU:n, VIC-II, SID:ens register och båda CIA.
+    En maskin startad från filen går vidare cykel för cykel som den filen togs av (kärnans test jämför dem med ett
+    rasteravbrott, åtta sprites på och en fritt löpande CIA-timer inblandad i nollsidan, 1,3 sekunder framåt, och bilden
+    efteråt). **Inte sparat:** 1541:an (dess CPU, minne och var huvudet står), datasetten, en cartridge och nedtryckta
+    tangenter: en snapshot tagen medan programmets egen laddare kör i driven fortsätter med en drive som nyss slagits
+    på, och en cartridges projekt kan inte debuggas från en snapshot. SID:ens oscillatorer börjar om (registren är
+    kvar). VICE självt begär fler moduler än dessa när det läser en snapshot (drivarna, tangentbordet, portarna):
+    filen är skriven för Mimir, och om VICE tar den är inte provat.
+  - **Spara.** I debuggerns ruta *Snapshots* (båda debuggrarna) har varje snapshot en knapp *Save … to the library*
+    (bibliotekets ikon; en bock när den är sparad). Snapshotens delar tas när den tas (`AsmC64.fileParts`: Sindris
+    `save()`, SID-registren, den ritande VIC:ens läge `VicBeam.now()` och bilden), så filen är maskinen som den stod
+    då, med namnet den har när den sparas. Filen heter som bibliotekets andra efter var den togs:
+    `count16 - High is 5.vsf` (disken eller bandet, projektet, namnet); meddelandet säger var den hamnade. Samma
+    snapshot under samma namn finns en gång (*… is in the library already*). `App.saveSnapshot` gör det, genom
+    `snapSaver` i `DebugSnapshots.tsx`, som båda debuggrarnas ruta anropar.
+  - **Titta.** Sorten *Snapshots* i vyn och fliken, med bilden skärmen hade (för en snapshot från VICE ritad ur dess
+    register i det ögonblicket med Mimirs egna bokstäver, `vicScreen`), *snapshot, PC $0815, 0.01 s*, och i fliken
+    stort: bilden (*Fit*, 1×, 2×), CPU:ns register, `$01`, rasterraden och cykeln, var körningen stod, C64:ans tid, vem
+    som skrev filen (*Mimir's debugger* eller *VICE 3.9 (C64SC)*) och vad den håller. *Rename* skriver också namnet i
+    filens egen modul (`withSnapshotNote`; en snapshot från VICE lämnas som den är).
+  - **Debug from it** (knappen i fliken, uppspelningsknappen eller dubbelklick i vyn, högerklick): *Debug* startar i
+    hela C64:an som snapshoten har den, i stället för från programmets start, med det öppna projektets listning,
+    namn, brytpunkter och watchpoints och dess disk i driven (`reasmDebugProgram` med `snapshot`: maskinen från
+    `vsfMachine` och `withMimirState`, SID-registren ur filen, och projektets filer läggs **inte** i minnet, som är
+    snapshotens: programmet kan ha packat upp eller ändrat sig sedan det laddades). En *Debug* som pågår stoppas för
+    det. Debuggerns rad säger *the whole C64, gone on with from the snapshot*, och meddelandet *Debugging from …: the
+    C64 as the snapshot has it*. Utan program i fönstret öppnas snapshoten som projekt; i ett Assembler-projekt sägs
+    att det debuggas från det källkoden bygger. SID-registren läggs nu tillbaka också när *Debug* går vidare från ett
+    projekts egen VICE-snapshot (förut var de noll tills programmet skrev dem).
+  - **Open as a project** öppnar snapshoten som en `.vsf` öppnas (13.7): dess RAM från `$0200` som fil, analyserad,
+    med koden CPU:n stod i som ingång (*Loaded … from a Mimir snapshot "Five" of a C64, PC $0815*; `Snapshot.mimir`
+    säger att den är Mimirs); osparat arbete frågas om först, som för varje fil som öppnas.
+  - **Skripten** får inte snapshots i `library` (`library.items` utelämnar dem, och `library.add` tar inte sorten).
+  - Test: `packages/core/test/vsf-mimir.test.ts` (pixlarna packade och lästa; filen läst av `parseVsf` och
+    `openC64File`; en maskin startad från den går som originalet; namnet ändrat i filen; bibliotekets fil; ett
+    projekts *Debug* från den med minnet som snapshoten har det), `apps/desktop/test/library.test.ts` (vad en snapshot
+    sägs vara, bilden ur filen och ur registren, sökningen), `apps/desktop/test/main.test.ts` (filen i `Snapshots`,
+    namnet skrivet i filen vid *Rename*, en fil lagd dit för hand, storleksgränsen per sort) och e2e *a snapshot saved to the library: …*
+    (`reasm-debug.spec.ts`: sparad från rutan, filen och `library.json`, sparad igen, bibliotekets vy och flik med
+    bilden, *Debug from it* vid snapshotens PC med räkningen som den var och vidare därifrån, dubbelklick medan en
+    *Debug* pågår, *Rename*, *Open as a project*).
+  - Inte byggt: driven, datasetten och en cartridge i filen (egna moduler bredvid `MIMIR` är platsen för dem), en
+    fil som VICE säkert läser, *Debug from it* i Assemblerns debugger, snapshots i skriptens `library`.
 - **IPC.** `library:list`, `library:add`, `library:update`, `library:remove`, `library:reveal`, `library:pick` (13.4);
   sidan anger alltid en fil med sort och rent filnamn i sortens mapp, aldrig en sökväg, och huvudprocessen kontrollerar
   det (`isLibraryFileName`).
@@ -6579,8 +6637,8 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     e2e *snapshots in the whole C64: …* (ta med knappen och med `Ctrl+F9`, byta namn, gå till den med det inspelade
     kvar och räkningarna som då, ny körning från en som körningen inte längre går genom, *Debug from a snapshot*
     efter *Stop*, ta bort, enbart minnet, och inga kvar när filen öppnas igen) och *snapshots in the Assembler's
-    debugger: …*. Inte byggt: att spara snapshots till fil (de finns bara medan projektet är öppet) och märken för dem i
-    tidslinjen. Skripten når dem med `debug.live.snapshots`, `takeSnapshot`, `restoreSnapshot` (10.3, *Snapshots i
+    debugger: …*. En snapshot sparas till fil i biblioteket (10.6, *Snapshots*, 2026-12-11: knappen i rutan), och
+    *Debug* börjar från en sparad igen. Inte byggt: märken för dem i tidslinjen. Skripten når dem med `debug.live.snapshots`, `takeSnapshot`, `restoreSnapshot` (10.3, *Snapshots i
     skript*, 2026-12-11).
   - **Hastigheten** (2026-12-03, användarens önskan: långsammare än en C64, C64:ans sanna hastighet och turbo): valet
     *CPU speed* i skärmens huvud (en hastighetsmätare och orden *CPU speed* före procenten, sedan 2026-12-05: förut

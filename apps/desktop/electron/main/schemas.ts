@@ -1,6 +1,6 @@
 /* zod schemas for everything that crosses the IPC boundary or is read from disk (spec 4.2). */
 import { z } from 'zod';
-import { CODE_LIB_DESCRIPTION_MAX, CODE_LIB_FILE_MAX, CODE_LIB_NAME_MAX, extraProblem, isBookmarkColor, isCodeLibFileName, isLibraryFileName, isScriptFileName, SCRIPT_FILE_MAX, LEGACY_PROJECT_FORMAT, LIBRARY_MAX_BYTES, MAX_BLANKS, MEDIA_MAX, type BlockKind } from '@mimir/core';
+import { CODE_LIB_DESCRIPTION_MAX, CODE_LIB_FILE_MAX, CODE_LIB_NAME_MAX, extraProblem, isBookmarkColor, isCodeLibFileName, isLibraryFileName, isScriptFileName, SCRIPT_FILE_MAX, LEGACY_PROJECT_FORMAT, libraryMaxBytes, MAX_BLANKS, MEDIA_MAX, type BlockKind } from '@mimir/core';
 
 const addr = z.number().int().min(0).max(0x10000);
 /** an address in the project's work: in a cartridge's bank s, s * $10000 + the address (spec 13.9b) */
@@ -430,7 +430,7 @@ export const gitStatusSchema = z.undefined().or(z.object({ log: z.number().int()
 export const gitDiffSchema = z.object({ path: gitPath, from: gitPath.optional(), staged: z.boolean().optional(), range: gitRangeSchema.optional() }).strict();
 
 /* ---- the library (spec 10.6): a file by its kind and its plain name in that kind's folder, never a path ---- */
-const libraryKind = z.enum(['sid', 'sprites', 'chars', 'bitmaps']);
+const libraryKind = z.enum(['sid', 'sprites', 'chars', 'bitmaps', 'snapshots']);
 const colorNo = z.number().int().min(0).max(15);
 const libraryColors = z.object({ bg: colorNo, fg: colorNo, mc1: colorNo, mc2: colorNo }).strict();
 /** a file's name in the library without its extension: no folder in it (main makes it safe and unique) */
@@ -440,7 +440,7 @@ export const libraryAddSchema = z.object({
   stem: libraryStem,
   /** a bitmap's: the paint program's format its file is in */
   format: z.enum(['koala', 'ocp', 'art', 'doodle']).optional(),
-  bytes: z.instanceof(Uint8Array).refine(b => b.length > 0 && b.length <= LIBRARY_MAX_BYTES, 'empty or more than a C64 holds'),
+  bytes: z.instanceof(Uint8Array).refine(b => b.length > 0, 'empty'),
   entry: z.object({
     name: z.string().max(200),
     from: z.object({ text: z.string().max(400).optional(), project: z.string().max(400).optional(), file: z.string().max(400).optional(), disk: z.string().max(400).optional(), start: z.number().int().min(0).max(0xffff).optional(), end: addr.optional() }).strict().optional(),
@@ -449,7 +449,7 @@ export const libraryAddSchema = z.object({
     digi: z.object({ nmi: z.boolean(), hz: z.number().min(0).max(1e6), irq: z.object({ handler: z.number().int().min(0).max(0xffff), kernal: z.boolean() }).strict().optional() }).strict().optional(),
     busy: z.array(z.tuple([z.number().int().min(0).max(0xffff), addr])).max(256).optional(),
   }).strict(),
-}).strict();
+}).strict().refine(r => r.bytes.length <= libraryMaxBytes(r.kind), 'more than a file of its kind holds');
 export const libraryFileSchema = z.object({ kind: libraryKind, file: z.string().min(1).max(255) }).strict().refine(r => isLibraryFileName(r.kind, r.file), 'not a plain file name of the kind');
 export const libraryUpdateSchema = z.object({ kind: libraryKind, file: z.string().min(1).max(255), name: z.string().max(200).optional(), stem: libraryStem.optional(), mc: z.boolean().optional(), colors: libraryColors.optional() }).strict()
   .refine(r => isLibraryFileName(r.kind, r.file), 'not a plain file name of the kind');

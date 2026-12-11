@@ -1,12 +1,12 @@
-/* The library's folder (spec 10.6): a folder for each kind (SIDs, Sprites, Chars, Bitmaps) with the files the user added and
+/* The library's folder (spec 10.6): a folder for each kind (SIDs, Sprites, Chars, Bitmaps, Snapshots) with the files the user added and
  * library.json, which keeps where each was taken from. Only this store touches the folder; the renderer names a file
  * by its kind and its plain name in that kind's folder. One change at a time (a queue), as the quicksaves' history. */
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
-  isLibraryFileName, libraryExt, LIBRARY_FOLDERS, LIBRARY_INDEX, LIBRARY_KINDS, LIBRARY_MAX_BYTES, libraryHash, libraryIndexJson, libraryItems, readLibraryFile, readLibraryIndex,
-  safeFileName, sidWithTexts, uniqueLibraryName, type LibraryEntry, type LibraryFile, type LibraryItem, type LibraryKind,
+  isLibraryFileName, libraryExt, LIBRARY_FOLDERS, LIBRARY_INDEX, LIBRARY_KINDS, libraryMaxBytes, libraryHash, libraryIndexJson, libraryItems, readLibraryFile, readLibraryIndex,
+  safeFileName, sidWithTexts, uniqueLibraryName, withSnapshotNote, type LibraryEntry, type LibraryFile, type LibraryItem, type LibraryKind,
 } from '@mimir/core';
 import type { LibraryAddRequest, LibraryChangeResult, LibraryFileRequest, LibraryListing, LibraryUpdateRequest } from '../../shared/ipc';
 
@@ -47,7 +47,7 @@ export class LibraryStore {
         if (!isLibraryFileName(kind, file)) continue;
         try {
           const p = join(this.folder(kind), file), st = await stat(p);
-          if (!st.isFile() || st.size > LIBRARY_MAX_BYTES) continue;
+          if (!st.isFile() || st.size > libraryMaxBytes(kind)) continue;
           out.push({ kind, file, bytes: new Uint8Array(await readFile(p)), mtime: st.mtimeMs });
         } catch { /* gone, or not readable: not in the list */ }
       }
@@ -100,13 +100,18 @@ export class LibraryStore {
         data = sidWithTexts(item.data, { name: req.name });
         await writeFile(p, data);
       }
+      // (a snapshot Mimir wrote says its name in the file too; one of VICE's is left as it is)
+      if (req.kind === 'snapshots' && req.name != null && req.name.trim()) {
+        data = withSnapshotNote(item.data, { name: req.name.trim() });
+        if (data !== item.data) await writeFile(p, data);
+      }
       if (req.stem != null) {
         const others = (await readdir(this.folder(req.kind))).filter(f => f.toLowerCase() !== req.file.toLowerCase());
         const to = uniqueLibraryName(safeFileName(req.stem), extOf(req.file), others);
         if (to !== req.file) { await rename(p, join(this.folder(req.kind), to)); file = to; }
       }
       const { data: _d, load: _l, own: _o, ...was } = item;
-      const entry: LibraryEntry = { ...was, file, hash: req.kind === 'sid' ? libraryHash(data) : was.hash,
+      const entry: LibraryEntry = { ...was, file, hash: req.kind === 'sid' || req.kind === 'snapshots' ? libraryHash(data) : was.hash,
         ...(req.name != null && req.name.trim() ? { name: req.name.trim() } : {}), ...(req.mc != null ? { mc: req.mc } : {}), ...(req.colors ? { colors: req.colors } : {}) };
       await this.writeIndex([...(await this.readIndex()).filter(e => !(e.kind === req.kind && e.file.toLowerCase() === req.file.toLowerCase())), entry]);
       return this.changed(req.kind, file);

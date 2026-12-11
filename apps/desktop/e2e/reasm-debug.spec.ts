@@ -3604,3 +3604,143 @@ test('snapshots from a script: debug.live takes them by name where the run stops
     await expect(bar).toBeVisible();
   });
 });
+
+test('a snapshot saved to the library: a file of the library\'s Snapshots, shown there with the screen it had, Debug started from it again, and opened as a project', async ({ app, page, workDir, userData }) => {
+  const vice = 'C:/C64/VICE';
+  const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };
+  test.skip(!process.env.C64_ROMS && !found(), 'needs VICE\'s ROMs');
+  const file = join(workDir, 'count16.prg');
+  writeFileSync(file, Uint8Array.from(COUNT16));
+  await waitForListing(page);
+  await stubDialogs(app, { open: [file] });
+  await page.keyboard.press('Control+o');
+  await expect(toast(page, 'Loaded count16.prg at $0801')).toBeVisible();
+  await waitForListing(page);
+  await runsIn(page, /whole C64/);
+  const list = page.getByRole('region', { name: 'Breakpoints' });
+  const table = list.getByRole('table', { name: 'All breakpoints' });
+  const row = (key: string | number) => table.locator(`tbody tr[data-key="${key}"]`);
+  const kind = list.getByRole('combobox', { name: 'What the new stop is' }), adr = list.getByRole('textbox', { name: 'Address of the new stop' });
+  const HIGH = 'a2073-2074', hits = row(HIGH).locator('.break-hits'), high = row(HIGH).locator('.break-value .break-byte');
+  const bar = page.getByRole('group', { name: 'Debugging' });
+  const snaps = bar.getByRole('button', { name: 'Snapshots' }), box = page.getByRole('dialog', { name: 'Snapshots' });
+  const taken = box.getByRole('list', { name: 'Snapshots taken' }).getByRole('listitem');
+  const folder = join(userData, 'library', 'Snapshots'), name = 'count16 - High is 5.vsf';
+  const side = page.getByRole('list', { name: 'The library' });
+  const cards = page.locator('.lib-tab .lib-card');
+  const shown = page.locator('.lib-show');
+
+  await test.step('a snapshot taken where the count\'s high byte is 5, named, and saved to the library from the Snapshots box', async () => {
+    await page.keyboard.press('Control+Alt+b');
+    await kind.selectOption('change');
+    await adr.fill('$0819');
+    await adr.press('Enter');
+    await row(HIGH).getByRole('button', { name: 'Condition of the watchpoint on $0819' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Stop when').fill('value == 5');
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await page.keyboard.press('Control+F5');
+    await expect(bar).toContainText('the whole C64: RUN typed at READY', { timeout: 30_000 });
+    await page.keyboard.press('Control+Enter');
+    await expect(hits).toHaveText('5w 5r');
+    await expect(pcAdr(page)).toHaveText('0815');
+    await page.keyboard.press('Control+F9');
+    await expect(toast(page, /^Snapshot 1 taken at \d+\.\d+ s, \$0815/)).toBeVisible();
+    await snaps.click();
+    await taken.first().getByRole('button', { name: 'Rename Snapshot 1' }).click();
+    await box.getByLabel('Name of Snapshot 1').fill('High is 5');
+    await box.getByLabel('Name of Snapshot 1').press('Enter');
+    await expect(box).toContainText('One saved to the library is kept as a file');
+    const save = taken.first().getByRole('button', { name: 'Save High is 5 to the library' });
+    await save.click();
+    await expect(toast(page, `High is 5 is saved to the library: Snapshots\\${name}. The Library's Snapshots start Debug from it again, another day too`)).toBeVisible();
+    await expect(save).toHaveClass(/dsnap-saved/);
+    // the file: a VICE snapshot, with the C64's memory as it stood (the count's high byte 5) and Mimir's own module
+    expect(readdirSync(folder)).toEqual([name]);
+    const bytes = readFileSync(join(folder, name));
+    expect(bytes.subarray(0, 18).toString('latin1')).toBe('VICE Snapshot File');
+    expect(bytes.subarray(21, 26).toString('latin1')).toBe('C64SC');
+    const mem = bytes.indexOf(Buffer.from('C64MEM\0', 'latin1'));
+    expect(mem).toBeGreaterThan(0);
+    expect(bytes[mem + 22 + 4 + 0x0819]).toBe(5);
+    expect(bytes.indexOf(Buffer.from('MIMIR\0', 'latin1'))).toBeGreaterThan(mem);
+    expect(bytes.toString('latin1')).toContain('"name":"High is 5"');
+    expect(JSON.parse(readFileSync(join(userData, 'library', 'library.json'), 'utf8')).items).toMatchObject([{ kind: 'snapshots', file: name, name: 'High is 5', from: { project: 'count16' } }]);
+    // (saved again under the same name: the library has it)
+    await save.click();
+    await expect(toast(page, `High is 5 is in the library already: Snapshots\\${name}`)).toBeVisible();
+    expect(readdirSync(folder)).toEqual([name]);
+    await page.keyboard.press('Escape');
+  });
+
+  await test.step('the run goes on and the Debug is stopped; the Library lists the snapshot under Snapshots, with its screen and where its CPU stood', async () => {
+    await page.keyboard.press('Control+Enter');
+    await expect(hits).toHaveText('261w 261r');
+    await page.keyboard.press('Control+Shift+F5');
+    await expect(bar).toBeHidden();
+    await page.locator('nav.activity').getByRole('button', { name: 'Library', exact: true }).click();
+    await expect(page.getByRole('tab', { name: 'Library' })).toHaveAttribute('aria-selected', 'true');
+    await expect(side.getByRole('listitem')).toHaveCount(1);
+    await expect(side.getByRole('listitem')).toContainText('High is 5');
+    await expect(side.getByRole('listitem')).toContainText(/snapshot, PC \$0815, \d+\.\d\d s · Snapshots/);
+    await expect(page.locator('.lib-tab .lib-group-head')).toHaveText(['Snapshots 1']);
+    await expect(page.locator('.lib-side').getByRole('tab', { name: /^Snapshots/ })).toContainText('1');
+    await expect(cards).toHaveCount(1);
+    await cards.first().click();
+    await expect(shown.getByRole('heading', { name: 'High is 5' })).toBeVisible();
+    await expect(shown).toContainText('PC $0815');
+    await expect(shown).toContainText('Mimir\'s debugger');
+    await expect(shown).toContainText(`Snapshots\\${name}`);
+    // its picture: the screen as the VIC drew it (384 x 272), READY's light blue border and blue background in it
+    const pic = shown.getByRole('img', { name: 'High is 5: the screen it had' });
+    expect(await pic.evaluate((c: HTMLCanvasElement) => [c.width, c.height])).toEqual([384, 272]);
+    const colours = await pic.evaluate((c: HTMLCanvasElement) => { const d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data, px = (x: number, y: number) => [...d.subarray((y * c.width + x) * 4, (y * c.width + x) * 4 + 3)].join(','); return [px(4, 4), px(200, 200)]; });
+    expect(new Set(colours).size).toBe(2);
+    await shot(page, 'library-snapshot');
+  });
+
+  await test.step('Debug from it: the whole C64 as the snapshot has it, at its PC with the count as it was, and the run goes on from there', async () => {
+    await shown.getByRole('button', { name: 'Debug from it' }).click();
+    await expect(toast(page, 'Debugging from High is 5: the C64 as the snapshot has it')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('tab', { name: 'Listing' })).toHaveAttribute('aria-selected', 'true');
+    await expect(bar).toContainText('the whole C64, gone on with from the snapshot');
+    await expect(pcAdr(page)).toHaveText('0815');
+    await expect(high).toHaveText('05');
+    // (the count goes on from 5: the watchpoint stops it the next time its high byte becomes 5, 256 changes later)
+    await page.keyboard.press('Control+Enter');
+    await expect(hits).toHaveText('256w 256r');
+    await expect(pcAdr(page)).toHaveText('0815');
+    await expect(high).toHaveText('05');
+    // a double-click on its row in the Library's view starts it again, the Debug going on stopped for it
+    await page.keyboard.press('F8');
+    await side.getByRole('listitem').dblclick();
+    await expect(toast(page, 'Debugging from High is 5: the C64 as the snapshot has it').last()).toBeVisible({ timeout: 30_000 });
+    await expect(pcAdr(page)).toHaveText('0815');
+    await expect(hits).toHaveText('');
+    await page.keyboard.press('Control+Shift+F5');
+    await expect(bar).toBeHidden();
+  });
+
+  await test.step('renamed in the Library, its file says the new name; Open as a project opens it as a snapshot of VICE\'s opens', async () => {
+    await page.getByRole('tab', { name: 'Library' }).click();
+    await shown.getByRole('button', { name: 'Rename' }).click();
+    await shown.getByLabel('Its name').fill('Five');
+    await shown.getByLabel('Its name').press('Enter');
+    const renamed = 'count16 - Five.vsf';
+    await expect(toast(page, `Renamed: Snapshots\\${renamed}`)).toBeVisible();
+    expect(readdirSync(folder)).toEqual([renamed]);
+    expect(readFileSync(join(folder, renamed)).toString('latin1')).toContain('"name":"Five"');
+    await shown.getByRole('button', { name: 'Open as a project' }).click();
+    // (the work in the window has a watchpoint that is in no project: the app asks first, as for any file opened)
+    const ask = page.getByRole('dialog', { name: 'The work is not saved' });
+    await expect(ask).toContainText('Opening Five takes its place');
+    await ask.getByRole('button', { name: 'Do not save' }).click();
+    await expect(toast(page, /^Loaded count16 - Five\.prg at \$0200 from a Mimir snapshot "Five" of a C64, PC \$0815/)).toBeVisible();
+    // (and Debug goes on from it, as from a snapshot of VICE's)
+    await page.getByRole('tab', { name: 'Listing' }).click();
+    await waitForListing(page);
+    await page.keyboard.press('Control+F5');
+    await expect(bar).toContainText('the whole C64, gone on with from the snapshot', { timeout: 30_000 });
+    await expect(pcAdr(page)).toHaveText('0815');
+  });
+});

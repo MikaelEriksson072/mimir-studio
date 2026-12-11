@@ -1,6 +1,7 @@
-/* The library (spec 10.6): the SID music, sprites, charsets and bitmaps the user found, kept by the app in a folder of
+/* The library (spec 10.6): the SID music, sprites, charsets and bitmaps the user found, and the snapshots taken in the
+ * debugger, kept by the app in a folder of
  * their own (a folder for each kind) for every project. Each is a file other tools read too (.sid, .spr, .64c, a paint
- * program's picture: .kla, .ocp, .art, .dd) with a name that
+ * program's picture: .kla, .ocp, .art, .dd; a snapshot in VICE's format, .vsf: c64/vsf-mimir.ts) with a name that
  * says where it was found ("Comaland side 1 - file25 - music_1000 ($1000-$1fff).sid"); the folder's library.json
  * keeps what the file cannot say: where it was taken from, when, how it is drawn. Files put in the folders by hand are
  * in the library too. Pure: the main process reads and writes the files, the app shows them. */
@@ -8,22 +9,28 @@ import type { Addr } from './types';
 import { h4 } from './util/hex';
 import { makePrg } from './c64/prg';
 import { PICTURE_INFO, PICTURE_READS, pictureData, pictureFormatOf, readPicture, type PictureFormat } from './c64/pictures';
+import { isVsf, parseVsf } from './c64/vsf';
 
-export type LibraryKind = 'sid' | 'sprites' | 'chars' | 'bitmaps';
-export const LIBRARY_KINDS: readonly LibraryKind[] = ['sid', 'sprites', 'chars', 'bitmaps'];
+export type LibraryKind = 'sid' | 'sprites' | 'chars' | 'bitmaps' | 'snapshots';
+export const LIBRARY_KINDS: readonly LibraryKind[] = ['sid', 'sprites', 'chars', 'bitmaps', 'snapshots'];
 /** each kind's folder in the library */
-export const LIBRARY_FOLDERS: Record<LibraryKind, string> = { sid: 'SIDs', sprites: 'Sprites', chars: 'Chars', bitmaps: 'Bitmaps' };
+export const LIBRARY_FOLDERS: Record<LibraryKind, string> = { sid: 'SIDs', sprites: 'Sprites', chars: 'Chars', bitmaps: 'Bitmaps', snapshots: 'Snapshots' };
 /** the extension a file is written with: a PSID/RSID, raw sprites (64 bytes each), a charset with its load address, a
  *  picture in the format chosen (Settings → General → Library; Koala Painter's here) */
-export const LIBRARY_EXT: Record<LibraryKind, string> = { sid: 'sid', sprites: 'spr', chars: '64c', bitmaps: 'kla' };
+export const LIBRARY_EXT: Record<LibraryKind, string> = { sid: 'sid', sprites: 'spr', chars: '64c', bitmaps: 'kla', snapshots: 'vsf' };
 /** the extensions read in each folder (also files put there by hand) */
-export const LIBRARY_READS: Record<LibraryKind, readonly string[]> = { sid: ['sid'], sprites: ['spr', 'bin', 'raw'], chars: ['64c', 'chr', 'bin', 'raw'], bitmaps: PICTURE_READS };
+export const LIBRARY_READS: Record<LibraryKind, readonly string[]> = { sid: ['sid'], sprites: ['spr', 'bin', 'raw'], chars: ['64c', 'chr', 'bin', 'raw'], bitmaps: PICTURE_READS, snapshots: ['vsf'] };
 /** the extension a file of the kind is written with: a bitmap's is its format's */
 export const libraryExt = (kind: LibraryKind, format?: PictureFormat): string => (kind === 'bitmaps' && format ? PICTURE_INFO[format].ext : LIBRARY_EXT[kind]);
 /** the index in the library's folder */
 export const LIBRARY_INDEX = 'library.json';
 /** the largest file read: a .sid of all 64 KB with its header */
 export const LIBRARY_MAX_BYTES = 0x10000 + 0x7c + 2;
+/** the largest snapshot read: the C64 and the picture Mimir writes are some 120 KB; one of VICE's can have its ROMs,
+ *  its drives and the disks in them too */
+export const LIBRARY_SNAPSHOT_MAX_BYTES = 4 * 1024 * 1024;
+/** the largest file of a kind */
+export const libraryMaxBytes = (kind: LibraryKind): number => (kind === 'snapshots' ? LIBRARY_SNAPSHOT_MAX_BYTES : LIBRARY_MAX_BYTES);
 /** the longest name a file gets (without its extension and a " (2)"): the folder's path comes in front of it */
 export const LIBRARY_STEM_MAX = 140;
 
@@ -186,9 +193,16 @@ const isSid = (u8: Uint8Array) => u8.length >= 0x7e && ((u8[0] === 0x50 || u8[0]
 
 /** What a file of the library holds: a .sid whole (a PSID or RSID), sprites and a charset without the load address a
  *  file has (a .64c always; another when its length is 2 more than whole sprites or characters), a picture as
- *  pictureData has it (`mc` as its format is, by its extension); or why it is not one. */
+ *  pictureData has it (`mc` as its format is, by its extension), a snapshot whole (a C64's, in VICE's format); or why
+ *  it is not one. */
 export function readLibraryFile(kind: LibraryKind, file: string, bytes: Uint8Array): { data: Uint8Array; load?: Addr; mc?: boolean } | { problem: string } {
   if (!bytes.length) return { problem: 'empty' };
+  if (kind === 'snapshots') {
+    if (bytes.length > LIBRARY_SNAPSHOT_MAX_BYTES) return { problem: `${bytes.length} bytes, more than a snapshot of a C64 is` };
+    if (!isVsf(bytes)) return { problem: 'not a VICE snapshot' };
+    try { parseVsf(bytes, file); } catch (e) { return { problem: e instanceof Error ? e.message : String(e) }; }
+    return { data: bytes };
+  }
   if (bytes.length > LIBRARY_MAX_BYTES) return { problem: `${bytes.length} bytes, more than a C64 holds` };
   if (kind === 'sid') return isSid(bytes) ? { data: bytes } : { problem: 'not a PSID or RSID file' };
   if (kind === 'bitmaps') {

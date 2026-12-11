@@ -1,13 +1,14 @@
 /* The Library tab (spec 10.6): everything in the library as cards, a kind or all of them, and the item picked shown
  * whole beside them: a charset or sprites large, in multicolour or not and in colours of their own (kept for the item),
  * sprites played one after the other as an animation; a bitmap as its picture; a SID's texts and addresses, played in
- * VICE or DeepSID; where each was taken from, its file, rename and the Recycle Bin. */
+ * VICE or DeepSID; a snapshot of the debugger's as the picture its screen had, with where its CPU stood, Debug from it
+ * and Open as a project; where each was taken from, its file, rename and the Recycle Bin. */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { h2, h4, LIBRARY_KINDS, libraryStem, pictureFormatOf, pictureFormatName, safeFileName, type LibraryColors, type LibraryItem, type LibraryKind } from '@mimir/core';
 import { Icon } from '../lib/icons';
 import { cx } from '../lib/util';
 import { C64, C64_NAMES } from '../lib/palette';
-import { itemCount, itemFrom, itemWhat, LIB_COLORS, LIB_KIND, libraryMatches, libraryOrder, sidInfo } from '../lib/library';
+import { itemCount, itemFrom, itemWhat, LIB_COLORS, LIB_KIND, libraryMatches, libraryOrder, sidInfo, snapInfo } from '../lib/library';
 import { itemOf, sameRef, useLibrary, type LibraryRef } from '../store/library';
 import { LibraryThumb } from './LibraryThumb';
 
@@ -16,6 +17,8 @@ export interface LibraryTabProps {
   /** where SIDs play by default (Settings → Toolchain) */
   player: 'vice' | 'deepsid';
   onPlay: (item: LibraryItem, o?: { player?: 'vice' | 'deepsid'; song?: number }) => void;
+  /** a snapshot opened as a project of its own (its memory as a file, as a snapshot of VICE's opens) */
+  onOpenSnapshot: (item: LibraryItem) => void;
   onReveal: (ref?: LibraryRef) => void;
   onMenu: (item: LibraryItem, x: number, y: number) => void;
   toast: (msg: string, kind?: 'info' | 'ok' | 'warn' | 'err') => void;
@@ -23,7 +26,7 @@ export interface LibraryTabProps {
 
 const PLAYER = { vice: 'VICE', deepsid: 'DeepSID' } as const;
 
-export function LibraryTab({ desktop, player, onPlay, onReveal, onMenu, toast }: LibraryTabProps) {
+export function LibraryTab({ desktop, player, onPlay, onOpenSnapshot, onReveal, onMenu, toast }: LibraryTabProps) {
   const { listing, selected, kind, q, set, load } = useLibrary();
   useEffect(() => { if (!listing) void load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const items = useMemo(() => libraryOrder(listing?.items ?? []), [listing]);
@@ -57,14 +60,14 @@ export function LibraryTab({ desktop, player, onPlay, onReveal, onMenu, toast }:
             : listing && !items.length ? <div className="lib-hint">
               <Icon name="library" size={30} />
               <h2>The library is empty</h2>
-              <p>SID music, sprites, charsets and bitmaps you find go in it, for every project: right-click a music, sprite, charset or bitmap block in the listing and choose <b>Add to library</b> (or the button in the inspector, or in the Graphics tab). Each becomes a file named after where it was found, in a folder of its kind; a bitmap a picture in the format Settings → General → Library picks.</p>
+              <p>SID music, sprites, charsets and bitmaps you find go in it, for every project: right-click a music, sprite, charset or bitmap block in the listing and choose <b>Add to library</b> (or the button in the inspector, or in the Graphics tab). Each becomes a file named after where it was found, in a folder of its kind; a bitmap a picture in the format Settings → General → Library picks. A snapshot taken while a program is debugged in the whole C64 is saved here from the debugger's Snapshots box, to debug from that moment again another day.</p>
             </div>
               : items.length > 0 && !shown.length ? <p className="muted lib-hint">Nothing matches the filter.</p>
-                : !item && items.length > 0 ? <p className="muted lib-hint small">Click one to see it large beside them: a charset or sprites in colours of their own, sprites as an animation, a bitmap as its picture, a SID with its texts and play buttons.</p> : null}
+                : !item && items.length > 0 ? <p className="muted lib-hint small">Click one to see it large beside them: a charset or sprites in colours of their own, sprites as an animation, a bitmap as its picture, a SID with its texts and play buttons, a snapshot with the screen it had and Debug from it.</p> : null}
         </div>
       </div>
       {item && <div className="lib-detail">
-        <LibraryDetail key={`${item.kind}/${item.file}`} item={item} player={player} onPlay={onPlay} onReveal={() => onReveal({ kind: item.kind, file: item.file })} onClose={() => set({ selected: null })} toast={toast} />
+        <LibraryDetail key={`${item.kind}/${item.file}`} item={item} player={player} onPlay={onPlay} onOpenSnapshot={onOpenSnapshot} onReveal={() => onReveal({ kind: item.kind, file: item.file })} onClose={() => set({ selected: null })} toast={toast} />
       </div>}
     </div>
   );
@@ -73,12 +76,12 @@ export function LibraryTab({ desktop, player, onPlay, onReveal, onMenu, toast }:
 function LibraryCard({ item, on, player, onPick, onPlay, onMenu }: { item: LibraryItem; on: boolean; player: string; onPick: () => void; onPlay: () => void; onMenu: (x: number, y: number) => void }) {
   const s = sidInfo(item), from = itemFrom(item);
   return (
-    <div className={cx('lib-card', on && 'on')} role="button" tabIndex={0} aria-pressed={on} aria-label={item.name} title={`${item.file}${from ? `\nFrom ${from}` : ''}${item.kind === 'sid' ? `\nDouble-click to play it in ${player}` : ''}`}
+    <div className={cx('lib-card', on && 'on')} role="button" tabIndex={0} aria-pressed={on} aria-label={item.name} title={`${item.file}${from ? `\nFrom ${from}` : ''}${item.kind === 'sid' ? `\nDouble-click to play it in ${player}` : item.kind === 'snapshots' ? '\nDouble-click to debug from it' : ''}`}
       onClick={onPick} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPick(); } }}
-      onDoubleClick={() => { if (item.kind === 'sid') onPlay(); }} onContextMenu={e => { e.preventDefault(); onMenu(e.clientX, e.clientY); }}>
+      onDoubleClick={() => { if (item.kind === 'sid' || item.kind === 'snapshots') onPlay(); }} onContextMenu={e => { e.preventDefault(); onMenu(e.clientX, e.clientY); }}>
       <div className="lib-card-pic">
         {item.kind === 'sid' ? <div className="lib-card-sid"><Icon name="music" size={26} />{s && <span className="small">{s.author && s.author !== '<?>' ? s.author : s.released || ''}</span>}</div>
-          : <LibraryThumb item={item} mc={!!item.mc} colors={item.colors ?? LIB_COLORS} per={item.kind === 'chars' ? 16 : 4} count={item.kind === 'chars' ? 64 : 8} scale={2} max={196} label={item.kind === 'bitmaps' ? `${item.name}: the picture` : undefined} />}
+          : <LibraryThumb item={item} mc={!!item.mc} colors={item.colors ?? LIB_COLORS} per={item.kind === 'chars' ? 16 : 4} count={item.kind === 'chars' ? 64 : 8} scale={2} max={196} label={item.kind === 'bitmaps' ? `${item.name}: the picture` : item.kind === 'snapshots' ? `${item.name}: the screen it had` : undefined} />}
       </div>
       <div className="lib-card-name">{item.name}</div>
       <div className="muted small lib-card-from">{from || item.file}</div>
@@ -91,19 +94,20 @@ const PER: Record<'sprites' | 'chars', number[]> = { sprites: [1, 2, 4, 8, 16], 
 const FPS = [2, 4, 6, 8, 10, 12, 15, 20, 25, 50];
 
 /** the item picked, whole */
-function LibraryDetail({ item, player, onPlay, onReveal, onClose, toast }: { item: LibraryItem; player: 'vice' | 'deepsid'; onPlay: LibraryTabProps['onPlay']; onReveal: () => void; onClose: () => void; toast: LibraryTabProps['toast'] }) {
+function LibraryDetail({ item, player, onPlay, onOpenSnapshot, onReveal, onClose, toast }: { item: LibraryItem; player: 'vice' | 'deepsid'; onPlay: LibraryTabProps['onPlay']; onOpenSnapshot: LibraryTabProps['onOpenSnapshot']; onReveal: () => void; onClose: () => void; toast: LibraryTabProps['toast'] }) {
   const update = useLibrary(s => s.update), remove = useLibrary(s => s.remove);
   const gfx = item.kind === 'sprites' || item.kind === 'chars';
   const [mc, setMc] = useState(!!item.mc);
   const [colors, setColors] = useState<LibraryColors>(item.colors ?? LIB_COLORS);
   const [per, setPer] = useState(item.kind === 'chars' ? 16 : 8);
   // (a picture as wide as the pane, 0)
-  const [zoom, setZoom] = useState(item.kind === 'bitmaps' ? 0 : item.kind === 'chars' ? 2 : 3);
+  const [zoom, setZoom] = useState(item.kind === 'bitmaps' || item.kind === 'snapshots' ? 0 : item.kind === 'chars' ? 2 : 3);
   const [pick, setPick] = useState<number | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [trash, setTrash] = useState(false);
   const [song, setSong] = useState<number | null>(null);
   const s = sidInfo(item), n = itemCount(item), unit = item.kind === 'sprites' ? 64 : 8;
+  const snap = snapInfo(item);
   // how it is drawn is kept for the item (library.json), a moment after the last change
   // (one waiting when another item is picked is kept at once)
   const keep = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -180,6 +184,25 @@ function LibraryDetail({ item, player, onPlay, onReveal, onClose, toast }: { ite
         <div className="lib-big">
           <LibraryThumb item={item} per={1} mc={!!item.mc} colors={LIB_COLORS} scale={zoom} className="lib-thumb lib-big-pic lib-big-bitmap" label={`${item.name}: ${itemWhat(item)}`} />
         </div>
+      </> : item.kind === 'snapshots' ? <>
+        <div className="merge-row lib-play-row">
+          <button className="btn primary small" onClick={() => onPlay(item)} title="Start Debug in the whole C64 as the snapshot has it: its memory, CPU, VIC, SID and CIAs, with this project's listing, names and breakpoints, and its disk in the drive"><Icon name="play" size={13} />Debug from it</button>
+          <button className="btn small" onClick={() => onOpenSnapshot(item)} title="Open the snapshot as a project of its own, as a snapshot of VICE's opens: its memory from $0200 as a file, analysed, with the code its CPU was in as an entry point"><Icon name="folder" size={13} />Open as a project</button>
+          <span className="grow" />
+          <label className="gfxv-field small">Zoom <select aria-label="Zoom" value={zoom} onChange={e => setZoom(+e.target.value)}>{[0, 1, 2].map(v => <option key={v} value={v}>{v ? `${v}×` : 'Fit'}</option>)}</select></label>
+        </div>
+        <div className="lib-big">
+          <LibraryThumb item={item} per={1} mc={false} colors={LIB_COLORS} scale={zoom} className="lib-thumb lib-big-pic lib-big-bitmap" label={`${item.name}: the screen it had`} />
+        </div>
+        {snap && <dl className="kv lib-kv">
+          <dt>CPU</dt><dd className="mono">{snap.pc != null ? `PC $${h4(snap.pc)}  A $${h2(snap.a)}  X $${h2(snap.x)}  Y $${h2(snap.y)}  SP $${h2(snap.sp)}  P $${h2(snap.status)}` : '—'}</dd>
+          <dt>$01</dt><dd className="mono">${h2(snap.port)}</dd>
+          {snap.line != null && <><dt>Raster</dt><dd>line {snap.line}, cycle {snap.cycle}</dd></>}
+          {snap.note.where && <><dt>The run stood</dt><dd>{snap.note.where}</dd></>}
+          {snap.note.seconds != null && <><dt>C64 time</dt><dd>{snap.note.seconds.toFixed(2)} s <span className="muted">after the program started</span></dd></>}
+          <dt>Written by</dt><dd>{snap.mimir ? 'Mimir\'s debugger' : `VICE${snap.vice ? ` ${snap.vice}` : ''} (${snap.machine})`}</dd>
+          <dt>Holds</dt><dd className="muted">{snap.mimir ? 'the C64: memory, CPU, VIC-II, SID and both CIAs. Not the drive, the datasette or a cartridge: the disk of the project that debugs from it is in a drive just switched on' : 'what VICE saved; Mimir goes on from its C64 (memory, CPU, VIC-II, SID, CIAs)'}</dd>
+        </dl>}
       </> : gfx && <>
         <div className="lib-tools">
           <label className="check"><input type="checkbox" checked={mc} onChange={e => drawn(e.target.checked, colors)} /><span>Multicolor</span></label>

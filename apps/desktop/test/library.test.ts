@@ -1,7 +1,10 @@
 /* The library in the app (spec 10.6): which blocks go in it, how an item is described, found and drawn. */
 import { describe, expect, it } from 'vitest';
-import { libraryHash, makePsid, picture, pictureData, sidWithTexts, type LibraryItem } from '@mimir/core';
-import { deepSidName, itemCount, itemFrom, itemImage, itemWhat, LIB_COLORS, libraryKindOf, libraryMatches, libraryOrder, sameInLibrary, sidInfo } from '../src/lib/library';
+import { AsmC64, checkAsm, libraryHash, makePsid, picture, pictureData, sidWithTexts, writeSnapshot, type LibraryItem } from '@mimir/core';
+import { findC64Roms } from '@mimir/core/node';
+import { deepSidName, itemCount, itemFrom, itemImage, itemWhat, LIB_COLORS, LIB_KIND, libraryKindOf, libraryMatches, libraryOrder, sameInLibrary, sidInfo, snapInfo } from '../src/lib/library';
+
+const roms = findC64Roms();
 
 const tune = makePsid(new Uint8Array([0x60, 0x60, 0x60]), 0x1000, 0x1000, 0x1001, 'Tune');
 const item = (o: Partial<LibraryItem>): LibraryItem => ({ kind: 'sid', file: 'tune.sid', name: 'Tune', added: 1, hash: libraryHash(tune), data: tune, ...o });
@@ -82,5 +85,40 @@ describe('the library in the app', () => {
     // hires: set bits the high nibble, clear bits the low one
     const hi = itemImage({ kind: 'bitmaps', data: pictureData(picture({ mc: false, bitmap: new Uint8Array(8000).fill(0x80), screen: new Uint8Array(1000).fill(0x16), bg: 0 })) }, 1, false, LIB_COLORS);
     expect([[...hi.rgba.subarray(0, 3)], [...hi.rgba.subarray(4, 7)]]).toEqual([[255, 255, 255], [0x35, 0x28, 0x79]]);
+  });
+
+  it.skipIf(!roms)('says what a snapshot of the debugger\'s is, and draws the screen it had', () => {
+    // the border white, then a loop: the machine stands in it 0.2 s after the program started
+    const c = checkAsm({ 'main.asm': '* = $c000\nstart:\n  lda #1\n  sta $d020\nloop:\n  inc $fb\n  jmp loop\n' }, 'main.asm', 'kickass');
+    const m = new AsmC64(c, { roms: roms! });
+    for (const to = m.m.cycles + 200_000; m.m.cycles < to;) if (!m.step()) break;
+    const data = writeSnapshot(m.fileParts(), { name: 'In the loop', where: 'loop+3', seconds: 0.2, project: 'demo' });
+    const snap = { kind: 'snapshots' as const, data };
+    expect(LIB_KIND.snapshots).toMatchObject({ folder: 'Snapshots', one: 'snapshot', many: 'snapshots' });
+    const info = snapInfo(snap)!;
+    expect(info).toMatchObject({ mimir: true, vice: null, machine: 'C64SC', pc: m.cpu.pc, a: m.cpu.a, port: 0x37, note: { name: 'In the loop', where: 'loop+3', seconds: 0.2, project: 'demo' } });
+    expect(info.pc).toBeGreaterThanOrEqual(0xc005);
+    expect(snapInfo(snap)).toBe(info);
+    expect(itemWhat(snap)).toBe(`snapshot, PC $${info.pc!.toString(16)}, 0.20 s`);
+    expect(itemCount(snap)).toBe(1);
+    // found by where the run stood
+    const item: LibraryItem = { kind: 'snapshots', file: 'demo - In the loop.vsf', name: 'In the loop', added: 1, hash: libraryHash(data), data };
+    expect(libraryMatches(item, 'loop+3')).toBe(true);
+    expect(libraryMatches(item, 'elsewhere')).toBe(false);
+    // its picture is the frame the debugger's VIC drew: the border white, the screen's background blue
+    const img = itemImage(snap, 1, false, LIB_COLORS);
+    expect([img.width, img.height]).toEqual([384, 272]);
+    const at = (x: number, y: number) => [...img.rgba.subarray((y * 384 + x) * 4, (y * 384 + x) * 4 + 3)];
+    expect([at(4, 4), at(200, 200)]).toEqual([[255, 255, 255], [0x35, 0x28, 0x79]]);
+    // the same file without Mimir's own module, as VICE writes one: the screen drawn from the VIC's registers
+    const plain = { kind: 'snapshots' as const, data: data.slice(0, Buffer.from(data).indexOf('MIMIR\0', 0, 'latin1')) };
+    const vice = snapInfo(plain)!;
+    expect(vice).toMatchObject({ mimir: false, pc: info.pc, note: {} });
+    expect(itemWhat(plain)).toBe(`VICE snapshot, PC $${info.pc!.toString(16)}`);
+    expect(vice.picture).not.toBeNull();
+    // and bytes that are no snapshot say nothing
+    expect(snapInfo({ kind: 'snapshots', data: new Uint8Array(100) })).toBeNull();
+    expect(snapInfo({ kind: 'sid', data })).toBeNull();
+    expect(itemWhat({ kind: 'snapshots', data: new Uint8Array(100) })).toBe('snapshot');
   });
 });
