@@ -149,6 +149,7 @@ export { WATCH_ONS, keepWatchSeen, newWatchState, tidyWatch, watchAfter, watchBe
 export { readOceanDisk, type OceanDisk, type OceanDiskFile } from './c64/ocean-disk';
 export { reasmC64, reasmCallSite, reasmDebugProgram, reasmMachine, reasmTapeLoad, reasmDiskLoad, type ReasmDebugProgram, type ReasmDebugProject, type ReasmStart } from './reasm-debug';
 export { asListed, copiedFrom, listedAt, liveLines, LIVE_CODE, LIVE_DATA, LIVE_DATA_ROW, type LiveLine, type LiveListed } from './reasm-debug';
+export { liveBytes, liveListing, liveRangeText, liveSource, type LiveSourceOptions } from './live-source';
 export { ACCESS_READ, ACCESS_WRITE, accessMask, accessOf, accessStops, nextAccess, reasmRunFindings, toggleAccessStop, entersWritten, writtenAround, reasmProfile, profileAddrOf, profileLineOf, PROFILE_LISTING, type RunFinding } from './reasm-debug';
 export { RASTER_FRAMES, RasterLog, rasterEndLine, rasterSourceText, rasterSummary, type RasterKind, type RasterRoutine, type RasterSource, type RasterSpan, type RasterSummary } from './asm-raster';
 export { asmProfile, Profile, profileShare, profileWhereOf, type ProfileLine, type ProfileRoutine, type ProfileSummary, type ProfileWhere } from './asm-profile';

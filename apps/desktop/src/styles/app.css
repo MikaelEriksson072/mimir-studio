@@ -3396,6 +3396,11 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .live-row.look { background: color-mix(in srgb, var(--bm-amber) 22%, transparent); box-shadow: inset 3px 0 0 var(--bm-amber); }
 .live-row.look .live-adr { color: var(--bm-amber); }
 .live-row.at-pc.at-pc-bp { background: color-mix(in srgb, var(--err) 30%, transparent); box-shadow: inset 3px 0 0 var(--err); }
+/* the lines selected (to save or copy them): a tint over what the line is besides (the PC's, a lit one), as the lines
+   are selected by the row and not as text */
+.reasm-live-code:not(.reasm-drive-code) table { user-select: none; }
+.reasm-live-code .live-row.pick { background-image: linear-gradient(color-mix(in srgb, var(--accent) 26%, transparent), color-mix(in srgb, var(--accent) 26%, transparent)); }
+.reasm-live-save svg { margin-right: 2px; }
 .row.at-pc { background: color-mix(in srgb, var(--accent) 26%, transparent); box-shadow: inset 3px 0 0 var(--accent); }
 .row.at-pc.at-pc-bp { background: color-mix(in srgb, var(--err) 30%, transparent); box-shadow: inset 3px 0 0 var(--err); }
 .row.at-call { background: color-mix(in srgb, var(--hint) 14%, transparent); box-shadow: inset 3px 0 0 var(--hint); }

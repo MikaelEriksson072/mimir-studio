@@ -19,7 +19,7 @@ import { profileAddrOf, profileLineOf, type Profile, type ProfileSummary, type R
 import { RasterPane } from './AsmRaster';
 import { ProfilePane } from './AsmProfile';
 import { keepInView, useTracedSince } from '../lib/livecode';
-import { asListed, copiedFrom, listedAt, liveLines, liveSpan, LIVE_CODE, type LiveLine, type LiveListed, loadStopChoices, loadStopText, sameLoadStop, VIC_BANK, type LoadStop, type MediaTimeline, type VicLineUse, type VicSpriteShow, type VicWriteMark } from '@mimir/core';
+import { asListed, copiedFrom, listedAt, liveBytes, liveLines, liveRangeText, liveSpan, LIVE_CODE, type LiveLine, type LiveListed, loadStopChoices, loadStopText, sameLoadStop, VIC_BANK, type LoadStop, type MediaTimeline, type VicLineUse, type VicSpriteShow, type VicWriteMark } from '@mimir/core';
 import { RunBack, VIC_SCREEN, type BackEnd, type BackFrame, type BackStops } from '@mimir/core';
 import { screenHitText, screenKey, type ScreenHit, type ScreenStop } from '@mimir/core';
 import { keepWatchSeen, newWatchState, watchAfter, watchBefore, watchCond, watchNext, watchOnSentence, watchSet, type WatchHit, type WatchSet, type WatchState, AsmC64, asmC64Text, asmEndText, asmLoopAt, asmLoopLeft, asmMachineMemory, c64Held, c64Key, C64Pace, C64_TURBO, PAL_CLOCK, cartModeName, crtMode, endedWell, h2, h4, reasmC64, reasmCallSite, reasmDebugProgram, reasmMachine, SPACE,
@@ -1579,6 +1579,10 @@ function MediaBar({ media }: { media: ReasmMedia }) {
   </>;
 }
 
+/** Where the lines selected in the live code go (spec 13.2c, Spara markerad levande kod): the re-assembler's code
+ *  library, a file as source (.asm) or as the debugger shows them (.txt), the clipboard as either */
+export type LiveSaveTo = 'library' | 'asm' | 'txt' | 'copy' | 'copy-shown';
+
 /**
  * The live code (spec 13.2c): what the listing's place shows while the program is debugged, the machine's memory
  * around the PC read as code (liveLines: made to agree with the instructions that ran, and where memory still has the
@@ -1594,8 +1598,12 @@ function MediaBar({ media }: { media: ReasmMedia }) {
  * A place that was asked for (g.showAt: a click on a write's dot on the C64 screen) and that the listing does not have
  * as memory does is shown in the PC's place, its line marked and the head saying what it is, until the run moves or
  * Show the PC is clicked.
+ * Lines are selected as in the listing (a press and a drag over them, Shift+click to the other end, Ctrl+A all of
+ * them), and what is selected is saved (spec 13.2c, Spara markerad levande kod): the right-click menu and the head's
+ * Save button put it in the re-assembler's code library, in a file as source (.asm) or as shown with its addresses and
+ * bytes (.txt), or on the clipboard as either (Ctrl+C: as source). The host makes the text (`onSave`).
  */
-export function ReasmLiveCode({ g, names, cursor, onMemory }: { g: ReasmDebugger; names: ReadonlyMap<Addr, string>; cursor: Addr | null; onMemory: (a: Addr) => void }) {
+export function ReasmLiveCode({ g, names, cursor, onMemory, onSave }: { g: ReasmDebugger; names: ReadonlyMap<Addr, string>; cursor: Addr | null; onMemory: (a: Addr) => void; onSave: (lines: LiveLine[], to: LiveSaveTo) => void }) {
   // (drawn again as the program runs on, some ten times a second: a stop draws it through the debugger's own state)
   useRun(s => s.slow);
   const view = useRun(s => s.code), setView = showCode;
@@ -1620,6 +1628,14 @@ export function ReasmLiveCode({ g, names, cursor, onMemory }: { g: ReasmDebugger
   }, [at, d, view, run, look]);
   // (the instructions that ran since the lines were drawn last are lit: one after a step, the loop a run is in)
   const lit = useTracedSince(d ? d.m.trace : null);
+  // the lines selected: from the line a press started on to the one the pointer is on (or a Shift+click), kept by their
+  // addresses, so that they stay selected as the lines are read again (a step, the program running on)
+  const [pick, setPick] = useState<{ a: Addr; b: Addr } | null>(null);
+  const drag = useRef(false);
+  useEffect(() => { const up = () => { drag.current = false; }; window.addEventListener('mouseup', up); return () => window.removeEventListener('mouseup', up); }, []);
+  // (another Debug: its memory is another's)
+  const mach = d ? d.m : null;
+  useEffect(() => { setPick(null); }, [mach]);
   if (!d || at == null) return null;
   const m = d.m, { breakpoints, breakOff, onBreakpoint, has, addrText } = g.host, check = d.p.check, peek = (a: Addr) => m.peek(a);
   // (a copy: its lines are the listing's, as far from them as the PC is from the instruction it was copied from)
@@ -1639,6 +1655,9 @@ export function ReasmLiveCode({ g, names, cursor, onMemory }: { g: ReasmDebugger
   const menu = (e: { preventDefault: () => void; clientX: number; clientY: number }, l: LiveLine) => {
     e.preventDefault();
     const ba = breakAt(l.a), bp = breakpoints.has(ba), listedHere = has(ba), adr = `$${h4(l.a)}`, still = !g.busy;
+    // (a line outside the lines selected: it is the one selected now)
+    const mine = picked.some(x => x.a === l.a) ? picked : [l];
+    if (mine !== picked) setPick({ a: l.a, b: l.a });
     if (listedHere && still) g.host.onPlace(ba);
     const items: MenuItem[] = [{ header: `Live code at ${adr}` }];
     if (!l.data) {
@@ -1653,11 +1672,33 @@ export function ReasmLiveCode({ g, names, cursor, onMemory }: { g: ReasmDebugger
     }
     if (listedHere) items.push({ label: 'Show in the listing', run: () => { g.host.onPlace(ba); showCode('listing'); } });
     items.push({ label: 'Show in Memory', run: () => onMemory(l.a) });
+    items.push({ sep: true }, ...saveItems(mine));
     g.host.onMenu(e.clientX, e.clientY, items);
+  };
+  /** what the lines selected are saved as: the items of the right-click menu and of the head's Save button */
+  const saveItems = (ls: LiveLine[]): MenuItem[] => {
+    const n = ls.length, what = n === 1 ? 'the line' : `the ${n} lines`, bytes = liveBytes(ls);
+    return [
+      { header: `${n === 1 ? '1 line' : `${n} lines`} selected · ${liveRangeText(ls)} · ${bytes} byte${bytes === 1 ? '' : 's'}` },
+      { label: `Add ${what} to the re-assembler code library…`, icon: 'codelib', run: () => onSave(ls, 'library') },
+      { label: `Save ${what} as source (.asm)…`, icon: 'download', run: () => onSave(ls, 'asm') },
+      { label: `Save ${what} as shown, with addresses and bytes (.txt)…`, run: () => onSave(ls, 'txt') },
+      { label: `Copy ${what} as source`, key: 'Ctrl+C', icon: 'copy', run: () => onSave(ls, 'copy') },
+      { label: `Copy ${what} as shown, with addresses and bytes`, run: () => onSave(ls, 'copy-shown') },
+    ];
   };
   // (the lines are those of the PC's page and the pages around it, so a step or a loop does not move them)
   const span = liveSpan(look ? look.a : at);
   const lines = view === 'live' ? liveLines(peek, m.cover, at, span.from, span.to, names, listedOr) : [];
+  const pickLo = pick ? Math.min(pick.a, pick.b) : -1, pickHi = pick ? Math.max(pick.a, pick.b) : -1;
+  const picked = pick ? lines.filter(l => l.a >= pickLo && l.a <= pickHi) : [];
+  /** the keys of the lines: Ctrl+C copies those selected as source, Ctrl+A selects all that are shown, Esc none */
+  const keys = (e: React.KeyboardEvent) => {
+    const ctrl = (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey, k = e.key.toLowerCase();
+    if (ctrl && k === 'c' && picked.length) { e.preventDefault(); e.stopPropagation(); onSave(picked, 'copy'); }
+    else if (ctrl && k === 'a' && lines.length) { e.preventDefault(); e.stopPropagation(); setPick({ a: lines[0].a, b: lines[lines.length - 1].a }); }
+    else if (e.key === 'Escape' && pick) { e.stopPropagation(); setPick(null); }
+  };
   const wrote = kind === 'live' ? writtenAround(a => m.wroteAt(a), at) : null;
   const inRom = at >= 0xe000 ? 'the KERNAL' : at >= 0xa000 && at < 0xc000 ? 'BASIC' : 'a ROM';
   const name = names.get(at), named = name ? <span className="dim"> · {name}</span> : null, pc = <b className="mono">${h4(at)}</b>;
@@ -1698,20 +1739,25 @@ export function ReasmLiveCode({ g, names, cursor, onMemory }: { g: ReasmDebugger
         </div>
         <span className="small" title={view === 'live' ? liveTitle : listingTitle}>{view === 'live' ? liveText : listingText}</span>
         <span className="grow" />
+        {view === 'live' && picked.length > 1 && <button className="btn small reasm-live-save" aria-haspopup="menu" onClick={e => { const r = e.currentTarget.getBoundingClientRect(); g.host.onMenu(r.left, r.bottom + 2, saveItems(picked)); }} title={`The ${picked.length} lines selected (${liveRangeText(picked)}): to the re-assembler's code library, to a file as source (.asm) or as shown with addresses and bytes (.txt), or to the clipboard. The same is in the lines' right-click menu; Ctrl+C copies them as source`}><Icon name="download" size={13} /> Save {picked.length} lines</button>}
         {look && view === 'live' && <button className="btn small ghost" onClick={lookAway} title="Show the live code where the run is again: the line that runs next">Show the PC</button>}
         {(kind !== 'run' || look) && <button className="btn small ghost" onClick={() => onMemory(look ? look.a : at)} title="Show this address in Memory, which has the machine's memory while the program is debugged">Show in Memory</button>}
         {wrote && <button className="btn small" onClick={() => g.takeMemory(true)} title="The memory the run wrote around here as a file of this project, beside the files it has: the analysis reads the code from where the run stands. Debugging ends">Add to this project</button>}
         {wrote && <button className="btn small" onClick={() => g.takeMemory(false)} title="The memory the run wrote around here as a program of its own, in a project of its own, its start where the run stands. Debugging ends">Open as a new project</button>}
       </div>
-      {view === 'live' && <div className="reasm-live-code" ref={box} tabIndex={0}>
+      {view === 'live' && <div className="reasm-live-code" ref={box} tabIndex={0} onKeyDown={keys}>
         <table aria-label="The machine's memory as code"><tbody>
           {lines.map(l => {
             // (a breakpoint is the listing's where the listing has the address: a cartridge's bank by its bank address)
             const ba = breakAt(l.a), bp = breakpoints.has(ba), listedHere = has(ba);
             return (
-              <tr key={l.a} ref={l.a === (look ? look.a : at) ? row : undefined} aria-current={look && l.a === look.a ? 'location' : undefined} className={cx('live-row', look && l.a === look.a && 'look', l.a === at && 'at-pc', l.a === at && bp && !breakOff.has(ba) && 'at-pc-bp', l.data && 'data', l.ran && 'ran', !l.data && lit.has(c64 ? c64.here(l.a) : l.a) && 'lit', listedHere && cursor != null && cursor >= ba && cursor < ba + l.n && 'cur')}
+              <tr key={l.a} ref={l.a === (look ? look.a : at) ? row : undefined} aria-current={look && l.a === look.a ? 'location' : undefined} className={cx('live-row', look && l.a === look.a && 'look', l.a === at && 'at-pc', l.a === at && bp && !breakOff.has(ba) && 'at-pc-bp', l.data && 'data', l.ran && 'ran', !l.data && lit.has(c64 ? c64.here(l.a) : l.a) && 'lit', listedHere && cursor != null && cursor >= ba && cursor < ba + l.n && 'cur', pick && l.a >= pickLo && l.a <= pickHi && 'pick')}
+                aria-selected={pick && l.a >= pickLo && l.a <= pickHi ? true : undefined}
+                // (a press selects the line and a drag the lines to where the pointer is; Shift: from the line selected first)
+                onMouseDown={e => { if (e.button !== 0 || (e.target as HTMLElement).closest('button')) return; if (e.shiftKey && pick) setPick({ a: pick.a, b: l.a }); else { setPick({ a: l.a, b: l.a }); drag.current = true; } }}
+                onMouseEnter={e => { if (drag.current && e.buttons & 1) setPick(p => (p && p.b !== l.a ? { a: p.a, b: l.a } : p)); }}
                 // (a line the listing has: the listing's cursor goes there, for the keys that go by it and the inspector)
-                onClick={() => { if (listedHere && !g.busy) g.host.onPlace(ba); }} onContextMenu={e => menu(e, l)}
+                onClick={e => { if (listedHere && !g.busy && !e.shiftKey) g.host.onPlace(ba); }} onContextMenu={e => menu(e, l)}
                 onDoubleClick={() => { if (!l.data && l.a !== at && !g.busy) g.runTo(ba); }} title={l.data || g.busy ? undefined : l.a === at ? 'This instruction runs next' : 'Double-click: run on to this instruction'}>
                 <td className="live-bp">{!l.data && <button className={cx('live-bp-btn', bp && 'on', bp && breakOff.has(ba) && 'off')} aria-pressed={bp} aria-label={`Breakpoint at $${h4(l.a)}`} title={bp ? breakOff.has(ba) ? 'Remove the breakpoint (it is switched off in the list of breakpoints: the run goes past it)' : 'Remove the breakpoint' : 'Set a breakpoint here: the run stops when it gets to this address'} onClick={e => { e.stopPropagation(); onBreakpoint(ba); }} />}</td>
                 <td className="live-adr">{h4(l.a)}</td>

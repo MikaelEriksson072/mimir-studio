@@ -80,7 +80,8 @@ import { ListingView } from './components/ListingView';
 import { ListingKeysBox, useListingKeys } from './components/ListingKeys';
 import { sourceLineOf, type SourceDebugKey } from './lib/sourcedebug';
 import { CheatsView } from './components/CheatsView';
-import { BreakCondModal, ReasmDebugBar, ReasmDebugSide, ReasmDebugTabs, ReasmLiveCode, debugCodeLive, showDebugListing, useReasmDebug, type ReasmDebugTab } from './components/ReasmDebug';
+import { BreakCondModal, ReasmDebugBar, ReasmDebugSide, ReasmDebugTabs, ReasmLiveCode, debugCodeLive, showDebugListing, useReasmDebug, type LiveSaveTo, type ReasmDebugTab } from './components/ReasmDebug';
+import { liveBytes, liveListing, liveRangeText, liveSource, type LiveLine } from '@mimir/core';
 import { ReasmDriveCode } from './components/ReasmDrive';
 import { initValue } from './lib/scriptinit';
 import { FindBar } from './components/FindBar';
@@ -5223,6 +5224,29 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     const proj = home?.name ?? project.name, span = `$${h4(spaceAddr(r.start))}–$${h4(spaceAddr(r.end - 1))}`;
     useCodeLib.getState().set({ editing: { kind: 'reasm', lang: codeLang, code: lines.join('\n'), from: `${proj} · ${fi >= 0 ? `${A.files[fi].name} ` : ''}${span}` } });
   };
+  /**
+   * The lines selected in the debugger's live code, saved (spec 13.2c, Spara markerad levande kod). As source they are
+   * written for the project's assembler, with labels for the places in them, the names they use defined above them
+   * and the line that says where they are, so that the source builds to the bytes the machine had (liveSource); as
+   * shown they have their addresses and bytes (liveListing). `to`: the re-assembler's code library (the dialog, with
+   * the code as a piece: no address line), a file as source (.asm) or as shown (.txt), the clipboard as either.
+   */
+  const saveLiveCode = async (lines: LiveLine[], to: LiveSaveTo) => {
+    if (!lines.length) return;
+    const n = lines.length, what = n === 1 ? '1 line' : `${n} lines`, span = liveRangeText(lines), proj = home?.name ?? project.name;
+    const head = `Live code ${span} (${liveBytes(lines)} byte${liveBytes(lines) === 1 ? '' : 's'}) of ${proj}: the machine's memory as Mimir's debugger had it`;
+    const source = (o: { origin?: boolean; head?: string }) => liveSource(lines, { lang: codeLang, names: dbgNames, ...o }).join('\n');
+    const shown = (h?: string) => liveListing(lines, { names: dbgNames, ...(h ? { head: h } : {}) }).join('\n');
+    if (to === 'copy') return void copyText(source({ origin: true }), `Copied ${what} of the live code (${span}) as source`);
+    if (to === 'copy-shown') return void copyText(shown(), `Copied ${what} of the live code (${span}) with addresses and bytes`);
+    if (to === 'library') { useCodeLib.getState().set({ editing: { kind: 'reasm', lang: codeLang, code: source({}), from: `${proj} · live code ${span.replace('-', '–')}` } }); return; }
+    if (!kr) return needDesktop();
+    const asm = to === 'asm', name = `live_code_${h4(lines[0].a)}.${asm ? 'asm' : 'txt'}`;
+    try {
+      const r = await kr.saveFile({ name, bytes: new TextEncoder().encode(`${asm ? source({ origin: true, head }) : shown(head)}\n`), title: asm ? `Save ${what} of the live code as source` : `Save ${what} of the live code as shown` });
+      if (r) toast(`Saved ${what} of the live code (${span}) to ${r.path}`, 'ok');
+    } catch (e) { toast(`Save failed: ${errorText(e)}`, 'err'); }
+  };
   /** where a piece of the re-assembler's code library was taken from, when that program is open: its first address */
   const codeLibGo = (e: CodeLibEntry): { label: string; run: () => void } | null => {
     const m = e.from ? /· (.+) \$([0-9A-Fa-f]{4})(?:–\$[0-9A-Fa-f]{4})?$/.exec(e.from) : null;
@@ -6504,7 +6528,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
               </div>}
               <div className={cx('reasm-dbg-row', reasmDbg.on && reasmDbg.whole && reasmDbg.follow && 'following')} ref={dbgRow}>
               <div className="listing-wrap">
-              <ReasmLiveCode g={reasmDbg} names={dbgNames} cursor={cursor} onMemory={a => { setMemGo({ addr: a, n: Date.now() }); setUi({ tab: 'mem' }); }} />
+              <ReasmLiveCode g={reasmDbg} names={dbgNames} cursor={cursor} onMemory={a => { setMemGo({ addr: a, n: Date.now() }); setUi({ tab: 'mem' }); }} onSave={(ls, to) => void saveLiveCode(ls, to)} />
               <Listing pc={reasmDbg.pc} pcBp={reasmDbg.atBp} pcCopy={reasmDbg.pc != null && reasmDbg.place?.kind === 'copy' ? reasmDbg.place.at : null} callAt={reasmDbg.site?.at ?? null} lines={view.lines} lineNo={view.lineNo} folded={folded} hidden={view.hidden} onToggleFold={toggleFold} excluded={excludedSet} A={A} lineOf={lineOf} cursor={cursor} picked={pickedLine} sel={sel} onClickLine={onClickLine} onDragTo={l => { if (extendTo(l)) setCursor(l.a); }} onDragCells={dragCells} onMove={moveInto} onToken={onToken} onContext={onContext}
                 onPeekPick={(a, extend) => {
                   // into another block: a folded one is unfolded, and the jump goes in the history (Esc goes back)

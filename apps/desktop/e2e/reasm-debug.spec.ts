@@ -481,13 +481,15 @@ test('the re-assembler\'s debugger: the program stepped in Mimir\'s 6510 beside 
     await liveRow('0818').locator('.live-text').click({ button: 'right' });
     const menu = page.getByRole('menu');
     await expect(menu).toContainText('Live code at $0818');
-    await expect(menu.getByRole('menuitem')).toHaveText([/^Breakpoint here \(\$0818\)/, /^Breakpoint with a condition…/, /^Run to here \(\$0818\)/, /^Set the PC here \(\$0818\)/, /^Show in the listing/, /^Show in Memory/]);
+    await expect(menu.getByRole('menuitem')).toHaveText([/^Breakpoint here \(\$0818\)/, /^Breakpoint with a condition…/, /^Run to here \(\$0818\)/, /^Set the PC here \(\$0818\)/, /^Show in the listing/, /^Show in Memory/,
+      // (the line is the one selected: what it is saved as, spec 13.2c Spara markerad levande kod)
+      /^Add the line to the re-assembler code library…/, /^Save the line as source \(\.asm\)…/, /^Save the line as shown, with addresses and bytes \(\.txt\)…/, /^Copy the line as source/, /^Copy the line as shown, with addresses and bytes/]);
     await menu.getByRole('menuitem', { name: /^Set the PC here \(\$0818\)/ }).click();
     await expect(liveCode.locator('tr.at-pc .live-adr')).toHaveText('0818');
     await expect(pcAdr(page)).toHaveText('0818');
     // (a line of data has no breakpoint and is not run to; Show in the listing shows the listing, the cursor there)
     await liveRow('0821').locator('.live-text').click({ button: 'right' });
-    await expect(menu.getByRole('menuitem')).toHaveText([/^Show in the listing/, /^Show in Memory/]);
+    await expect(menu.getByRole('menuitem')).toHaveText([/^Show in the listing/, /^Show in Memory/, /^Add the line to the re-assembler code library…/, /^Save the line as source/, /^Save the line as shown/, /^Copy the line as source/, /^Copy the line as shown/]);
     await menu.getByRole('menuitem', { name: /^Show in the listing/ }).click();
     await expect(liveCode.getByRole('radio', { name: 'LISTING' })).toBeChecked();
     await expect(listing(page).locator('.row.cur .adr')).toHaveText('0821');
@@ -1345,6 +1347,150 @@ test('the debugger follows code the program moved or made: a copy is shown at th
     await page.keyboard.press('Control+Shift+F5');
     await expect(bar).toBeHidden();
     await expect(live).toHaveCount(0);
+  });
+});
+
+test('lines selected in the debugger\'s live code are saved: to the re-assembler code library, to a file as source or as shown, and to the clipboard', async ({ app, page, workDir, userData }) => {
+  const file = join(workDir, 'mover.prg');
+  writeFileSync(file, Uint8Array.from(MOVER));
+  await waitForListing(page);
+  await stubDialogs(app, { open: [file] });
+  await page.keyboard.press('Control+o');
+  await expect(toast(page, 'Loaded mover.prg at $0801')).toBeVisible();
+  await waitForListing(page);
+  const bar = page.getByRole('group', { name: 'Debugging' });
+  const live = page.getByRole('region', { name: 'Live code' });
+  const row = (adr: string) => live.locator('tr', { has: page.locator('.live-adr', { hasText: new RegExp(`^${adr}$`) }) });
+  const picked = live.locator('tr.pick');
+  const pickedAdrs = () => picked.locator('.live-adr').allTextContents();
+  const clipboard = async () => (await app.evaluate(({ clipboard: c }) => c.readText())).replace(/\r\n/g, '\n').split('\n');
+  const menu = page.getByRole('menu');
+  await runsIn(page, /memory only/);
+  await page.keyboard.press('Control+F5');
+  await expect(live.locator('tr.at-pc .live-adr')).toHaveText('080d');
+
+  await test.step('a click and a Shift+click select the lines between them; the head has Save for them, Ctrl+C copies them as source', async () => {
+    await expect(live.getByRole('button', { name: /^Save \d+ lines$/ })).toHaveCount(0);
+    // 0813 lda $0827,x / 0816 sta $0200,x / 0819 sta $0300,x / 081c dex / 081d bpl $0813
+    await row('0813').click();
+    await expect(picked).toHaveCount(1);
+    await row('081d').click({ modifiers: ['Shift'] });
+    expect(await pickedAdrs()).toEqual(['0813', '0816', '0819', '081c', '081d']);
+    await expect(live.getByRole('button', { name: 'Save 5 lines' })).toBeVisible();
+    // (the lines are selected by the row, not as text)
+    expect(await page.evaluate(() => window.getSelection()?.toString() ?? '')).toBe('');
+    await page.keyboard.press('Control+c');
+    await expect(toast(page, 'Copied 5 lines of the live code ($0813-$081e) as source')).toBeVisible();
+    const src = await clipboard();
+    // where the code is, a label on the line the branch goes back to, and the branch by that label
+    expect(src.some(l => /^ {8}\* = \$0813$/.test(l))).toBe(true);
+    const back = /^ {8}bpl (\w+)$/.exec(src[src.length - 1]);
+    expect(back).not.toBeNull();
+    expect(src.some(l => l.startsWith(`${back![1]}:`))).toBe(true);
+    expect(src).toContain('        dex');
+    expect(src.filter(l => /\bsta \S+,x$/.test(l))).toHaveLength(2);
+    await shot(page, 'reasm-live-save-1-selected');
+  });
+
+  await test.step('the right-click menu of a line selected has the lines\' saves: as shown in a .txt, as source in an .asm', async () => {
+    const txt = join(workDir, 'loop.txt'), asm = join(workDir, 'loop.asm');
+    await stubDialogs(app, { save: txt });
+    await row('081c').click({ button: 'right' });
+    await expect(menu).toContainText('5 lines selected · $0813-$081e · 12 bytes');
+    await shot(page, 'reasm-live-save-2-menu');
+    await menu.getByRole('menuitem', { name: 'Save the 5 lines as shown, with addresses and bytes (.txt)…' }).click();
+    await expect(toast(page, `Saved 5 lines of the live code ($0813-$081e) to ${txt}`)).toBeVisible();
+    const shown = readFileSync(txt, 'utf8').split('\n');
+    expect(shown[0]).toMatch(/^Live code \$0813-\$081e \(12 bytes\) of .+: the machine's memory as Mimir's debugger had it$/);
+    const rows = shown.filter(l => /^[0-9a-f]{4} {2}/.test(l));
+    expect(rows).toHaveLength(5);
+    expect(rows[0]).toMatch(/^0813 {2}bd 27 08 {2}lda \S+,x$/);
+    expect(rows[3]).toBe('081c  ca        dex');
+    expect(rows[4]).toMatch(/^081d {2}10 f4 {5}bpl \S+$/);
+    // (the selection stays: the head's button has the same saves)
+    expect(await pickedAdrs()).toHaveLength(5);
+    await stubDialogs(app, { save: asm });
+    await live.getByRole('button', { name: 'Save 5 lines' }).click();
+    await menu.getByRole('menuitem', { name: 'Save the 5 lines as source (.asm)…' }).click();
+    await expect(toast(page, `Saved 5 lines of the live code ($0813-$081e) to ${asm}`)).toBeVisible();
+    const source = readFileSync(asm, 'utf8').split('\n');
+    expect(source[0]).toMatch(/^\/\/ Live code \$0813-\$081e \(12 bytes\) of .+$/);
+    expect(source.some(l => /^ {8}\* = \$0813$/.test(l))).toBe(true);
+    expect(source).toContain('        dex');
+    expect(source.some(l => /^[0-9a-f]{4} {2}/.test(l))).toBe(false);
+  });
+
+  await test.step('to the re-assembler code library: the lines as a piece of code, with where they are from', async () => {
+    await row('0816').click({ button: 'right' });
+    await menu.getByRole('menuitem', { name: 'Add the 5 lines to the re-assembler code library…' }).click();
+    const add = page.getByRole('dialog', { name: 'Add to the re-assembler code library' });
+    const code = (await add.getByLabel('Code', { exact: true }).inputValue()).split('\n');
+    // (a piece to put somewhere: no line that says where it is)
+    expect(code.some(l => l.includes('* ='))).toBe(false);
+    expect(code).toContain('        dex');
+    expect(code[code.length - 1]).toMatch(/^ {8}bpl \w+$/);
+    await expect(add).toContainText(/from .+ · live code \$0813–\$081e/);
+    await add.getByLabel('Name', { exact: true }).fill('copy_loop');
+    await add.getByRole('button', { name: 'Add to the library' }).click();
+    await expect(toast(page, 'copy_loop is in the re-assembler code library (copy_loop.asm)')).toBeVisible();
+    const kept = readFileSync(join(userData, 'library', 'Re-assembler', 'copy_loop.asm'), 'utf8');
+    expect(kept).toContain('live code $0813–$081e');
+    expect(kept).toContain('        dex');
+  });
+
+  await test.step('a right-click on a line outside the selection selects that line; a drag selects the lines it goes over; Ctrl+A all, Esc none', async () => {
+    await row('0824').click({ button: 'right' });
+    expect(await pickedAdrs()).toEqual(['0824']);
+    await expect(menu).toContainText('1 line selected · $0824-$0826 · 3 bytes');
+    await menu.getByRole('menuitem', { name: 'Copy the line as shown, with addresses and bytes' }).click();
+    await expect(toast(page, 'Copied 1 line of the live code ($0824-$0826) with addresses and bytes')).toBeVisible();
+    const one = await clipboard();
+    expect(one).toHaveLength(1);
+    expect(one[0]).toMatch(/^0824 {2}4c 00 02 {2}jmp \S+$/);
+    // a drag from $0811 down to $0816
+    const from = (await row('0811').locator('.live-text').boundingBox())!, to = (await row('0816').locator('.live-text').boundingBox())!;
+    await page.mouse.move(from.x + 20, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x + 30, to.y + to.height / 2, { steps: 6 });
+    await page.mouse.up();
+    expect(await pickedAdrs()).toEqual(['0811', '0813', '0816']);
+    await expect(live.getByRole('button', { name: 'Save 3 lines' })).toBeVisible();
+    await page.keyboard.press('Control+a');
+    expect(await picked.count()).toBe(await live.locator('tr.live-row').count());
+    await page.keyboard.press('Escape');
+    await expect(picked).toHaveCount(0);
+    await expect(live.getByRole('button', { name: /^Save \d+ lines$/ })).toHaveCount(0);
+    // (the debugger is still on: Esc was the selection's)
+    await expect(bar).toBeVisible();
+  });
+
+  await test.step('code the listing does not have is saved as the machine has it: the routine at $0300 with the byte the program changed', async () => {
+    await row('0824').dblclick();
+    await expect(live.locator('tr.at-pc .live-adr')).toHaveText('0824');
+    for (const at of ['0200', '0203', '0205', '0208', '0300']) { await page.keyboard.press('F8'); await expect(live.locator('tr.at-pc .live-adr')).toHaveText(at); }
+    await expect(live).toContainText('Live code at $0300, not in the listing');
+    // 0300 inc $d020 / 0303 lda #$42 / 0305 sta $0400 / 0308 jmp $0300
+    await row('0300').click();
+    await row('0308').click({ modifiers: ['Shift'] });
+    expect(await pickedAdrs()).toEqual(['0300', '0303', '0305', '0308']);
+    // (a step keeps the lines selected)
+    await page.keyboard.press('F8');
+    await expect(live.locator('tr.at-pc .live-adr')).toHaveText('0303');
+    expect(await pickedAdrs()).toHaveLength(4);
+    await row('0305').click({ button: 'right' });
+    await expect(menu).toContainText('4 lines selected · $0300-$030a · 11 bytes');
+    await menu.getByRole('menuitem', { name: 'Copy the 4 lines as source' }).click();
+    await expect(toast(page, 'Copied 4 lines of the live code ($0300-$030a) as source')).toBeVisible();
+    const src = await clipboard();
+    expect(src.some(l => /^ {8}\* = \$0300$/.test(l))).toBe(true);
+    expect(src).toContain('        lda #$42');
+    // the jump back to the routine's start goes to the label that line has
+    const jump = /^ {8}jmp (\w+)$/.exec(src[src.length - 1]);
+    expect(jump).not.toBeNull();
+    expect(src.some(l => l.startsWith(`${jump![1]}:`))).toBe(true);
+    await shot(page, 'reasm-live-save-3-made');
+    await page.keyboard.press('Control+Shift+F5');
+    await expect(bar).toBeHidden();
   });
 });
 

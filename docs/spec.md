@@ -7930,8 +7930,43 @@ visar den. Att gå till ett ställe i listningen (*Go to*, en länk, sidopanelen
   Listningens egna tangenter (pilarna, *C*, *D*, *N*, *;* …) gör ingenting medan den levande koden ligger över
   (`debugCodeLive` i fönstrets tangenthanterare), så att ingenting ändras på en rad som inte syns; *G* (*Go to*)
   fungerar och visar listningen, pilarna rullar koden (`.reasm-live-code` tar fokus), och *Ctrl+C* kopierar
-  markerad text.
+  de markerade raderna (se *Spara markerad levande kod*; före 2026-12-11 markerad text).
 - **Det som körts lyser** (`useTracedSince`) i alla lägen: en rad efter ett steg, slingan medan programmet kör.
+- **Spara markerad levande kod** (2026-12-11, användarens önskan: *I debug läge, gör en option att spara markerad
+  kod till code library eller till en fil som .asm eller .txt, eller till clipborde*, med en bild av rader markerade
+  i den levande koden och radens meny). Raderna markeras som i listningen, per rad och inte som text
+  (`user-select: none` på tabellen): ett tryck markerar raden, ett drag raderna dit pekaren är, *Shift+klick* från
+  den först markerade, *Ctrl+A* alla som visas och *Esc* ingen. Markeringen hålls på radernas adresser (`pick`), så
+  att den står kvar när raderna läses om (ett steg, programmet som kör), och töms vid nästa *Debug*; raderna har
+  `.live-row.pick` (en ton över det raden annars är: PC:ns, en tänd). Radens meny har sist, under rubriken
+  *5 lines selected · $0813-$081e · 12 bytes*: *Add the 5 lines to the re-assembler code library…* (dialogen i 10.8,
+  biblioteket `reasm`, med *from* `projekt · live code $0813–$081e`), *Save the 5 lines as source (.asm)…*,
+  *Save the 5 lines as shown, with addresses and bytes (.txt)…*, *Copy the 5 lines as source* (*Ctrl+C*) och
+  *Copy the 5 lines as shown, with addresses and bytes*. Ett högerklick på en rad utanför markeringen markerar den
+  raden, så menyn gäller alltid det som är markerat. Med mer än en rad markerad har huvudet knappen *Save n lines*
+  med samma val. Filerna sparas med spardialogen (`file:save`, förslag `live_code_0813.asm` / `.txt`).
+  - *Som källkod* (core `live-source.ts`, `liveSource`): för projektets assembler (Kick Assembler eller 64tass), en
+    instruktion per rad och det som inte är instruktioner som `.byte`. Ett ställe i raderna som en av deras
+    instruktioner går till eller använder får en etikett (namnet det har, annars `l6b4d`), liksom en rad med namn; ett
+    namn på en adress utanför raderna definieras ovanför koden (`.label VIC_BORDER_COLOR = $d020`, i 64tass
+    `VIC_BORDER_COLOR = $d020`), nollsidans före användningen så att assemblern väljer rätt storlek. Raden
+    `* = $0813` säger var koden står, så att källan bygger till samma byte som maskinen hade (prövat i båda
+    assemblerna); en absolut operand i nollsidan hålls absolut (`lda.abs`, `lda @w`), och det assemblern inte ger
+    tillbaka som samma byte skrivs som `.byte` med instruktionen som kommentar (en odokumenterad opkod utan mnemonic,
+    i 64tass alla odokumenterade eftersom de kräver `.cpu "6502i"`, en gren runt minnets slut). Till biblioteket
+    skrivs koden som ett stycke utan adressraden; filen har en kommentarsrad överst (*Live code $0813-$081e (12
+    bytes) of projekt: the machine's memory as Mimir's debugger had it*).
+  - *Som den visas* (`liveListing`): adress, alla radens byte och instruktionen i kolumner
+    (`081c  ca        dex`), ett namn på en rad på egen rad före den; filen har samma rad överst.
+  - Mina val, inte användarens ord: två former (källkod i `.asm`, som den visas i `.txt`, båda till urklipp);
+    *Ctrl+C* ger källkoden; biblioteket är re-assemblerns; adressraden finns i fil och urklipp men inte i
+    biblioteket. Inte byggt: markering i listningen under *LISTING* sparas som förut (dess egen meny: bibliotek och
+    *Ctrl+C*, ingen fil), Assemblerns debugger (dess kod är källan i editorn), drag förbi det som syns rullar inte.
+  - Prövat: core `live-source.test.ts` (5: källan bygger till maskinens byte i Kick Assembler och 64tass, namn och
+    etiketter, det som skrivs som byte, ett stycke utan adress och en lucka, formen som visas) och e2e *lines selected
+    in the debugger's live code are saved: …* i `reasm-debug.spec.ts` (klick och *Shift+klick*, *Ctrl+C*, menyn, de
+    två filerna, biblioteket, högerklick utanför, drag, *Ctrl+A*, *Esc*, och kod programmet gjort vid `$0300` med
+    byten det ändrat).
 
 Prövat: core `reasm-debug-live.test.ts` (*memory the listing has is read as the listing has it …*: BASIC-raden som
 byte, instruktionernas början, en ändrad instruktion, en variabel, data som skrivits över helt, en kopia), och e2e:
