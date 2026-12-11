@@ -342,7 +342,7 @@ export function oneSource(project: ProjectInput, S: Settings, R: RenderResult): 
   // the listing's lines of each file, after its file bar
   const chunks = new Map<number, { bar: FileLine; lines: Line[] }>();
   let cur: Line[] | null = null;
-  for (const l of R.lines) { if (l.k === 'file') { cur = []; chunks.set(l.fi, { bar: l, lines: cur }); } else if (l.k !== 'gfx') cur?.push(l); }
+  for (const l of R.lines) { if (l.k === 'file') { cur = []; chunks.set(l.fi, { bar: l, lines: cur }); } else if (l.k !== 'gfx' && l.k !== 'graph') cur?.push(l); }
   const isChip = (i: number) => { const c = project.files[i]?.chip; return c != null && !!crt.chips[c] && chunks.has(i); };
   const order = [...chunks.keys()].filter(isChip);
   if (!order.length) return R;

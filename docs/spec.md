@@ -2769,6 +2769,30 @@ testerna av vänsterkolumnen, *Data as code*, *Offset*, *Cycles* och textkolumne
 (`listingView`, `listingColumn` i `e2e/helpers.ts`). Medan debuggerns levande kod står i listningens ställe (*LIVE*,
 13.2c) syns inte ikonen: den låg över den levande kodens huvud och täckte *Show in Memory*.
 
+**Grafer av data** (2026-12-11, användarens önskan: "Tillämpa grafer för block data, användaren skall kunna slå på
+grafisk presentation av data. En liten ruta vid start av blocket visar en graf av data(bra att se sinus tabeller och
+annat). Detta gäller både re-assemblern och assemblern."). Brytaren *Data graphs* (ordet *Graphs*) i listningens vy,
+under *In the listing*, och kommandopalettens *Listing/Assembler: show graphs* ritar värdena i varje datablock som en
+kurva i en liten ruta direkt under blockets rubrik, så att en sinustabell, en ramp eller en tabell med hastigheter syns
+för vad den är. Rutan är tre rader hög (60 px; en rad av sin egen i listningen med två rader plats, `GraphLine` med
+`pad` som en bilds, `graphListing` i `apps/desktop/src/lib/datagraph.ts`), har inget radnummer i filen och påverkar
+inte exporten. Block av typerna data, tabell, ord och lo/hi-tabell ritas: byte för byte, en ordtabell ord för ord (16
+bitar, låg byte först), en lo/hi-tabell de 16-bitarsvärden dess två halvor ger. Ett block med färre än åtta värden,
+eller med ett och samma värde, får ingen graf (några variabler skulle bara ta plats), och inte heller ett block som
+visas som kod (*Data as code*). Kurvan ritas med tecken (tvåkomplement) när den då blir jämnare: när summan av stegen
+mellan värdena som tal med tecken är mindre än tre fjärdedelar av den utan tecken, som för en sinus kring 0 skriven som
+`$00`–`$7f` och `$81`–`$ff`; då står en nollinje i den. Till vänster står det största och det minsta värdet (*$fc
+(252)*), till höger hur många värden det är (*256 bytes, signed*). Kurvan har upp till 10 px per värde och är mellan
+160 och 480 px bred; har blocket fler värden än pixlar ritas det lägsta och det högsta av dem under varje pixel. Data
+står i accentfärgen, tabeller i tabellernas orange (`DataGraph` i `apps/desktop/src/components/DataGraph.tsx`).
+Pekaren över kurvan markerar värdet under sig, och rutan läser ut det (*$0a0a · #85: $f2 (242)*: adressen, värdets
+nummer i blocket och värdet). Ett klick väljer värdets byte (ett ords två) som ett klick på en byte i listningen gör
+(markören, statusraden, inspektorn), men listningen rullar inte dit (`stay` i `navigate`), så att kurvan står kvar
+under pekaren; `Shift`+klick markerar fram till värdet, och ett drag längs kurvan markerar värdena det går över.
+Markören och markeringen syns i kurvan. Ett ihopfällt block visar ingen ruta. Valet sparas (`dataGraphs`) och är
+detsamma som Assemblerns *Graphs* (10.7, *Grafer av data i editorn*). Prövat: `apps/desktop/test/datagraph.test.ts`
+och e2e *graphs of data in the listing: …*.
+
 **Listningens tangenter** (2026-12-10, användarens önskan: "kan du se hur du kan göra Gui mer slimmad, och mer lätt
 arbetad?"). Raden över listningen när ett program är analyserat var ett stycke med alla listningens tangenter, 208 px
 av ett fönster på 885, och listningen fick 343 px. Nu är den en rad: filens namn och vad analysen hittade (block,
@@ -5291,6 +5315,23 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   som skriver dem (`asmWriteBytes`, som från inspektorn och Graphics; ett steg att ångra i filen, en toast säger
   vilka rader). Raderna förblir dolda, och bilden ritas av kontrollen av dem igen. Medan *Draw* är på väljer ett klick
   inget och ett dubbelklick visar inte raderna. Test: e2e *drawing in a picture in the Assembler's editor …*.
+- **Grafer av data i editorn** (2026-12-11, samma önskan som listningens *Grafer av data*, 10). Knappen **Graphs** i
+  verktygsraden (efter *Cycles*; samma val som listningens *Data graphs* och kommandopalettens kommando) ritar värdena
+  som en följd av datarader skriver i en ruta ovanför dem, likadan som listningens: en vy-zon på 60 px vid den första
+  radens indrag (`useGraphZones` i `apps/desktop/src/components/AsmEditorZones.tsx`). Vilka rader en graf tar in avgörs
+  av kontrollen (varje bytes fil och rad, `asmGraphs` i `apps/desktop/src/lib/datagraph.ts`): rader som skriver byte
+  eller ord (`.byte`, `.fill`, `.word`, `.lohifill`, `.import binary` och de andra, 64tass:s också; inte `.text`) och
+  som skriver dem i följd, med kommentarrader och tomma rader mellan dem. En etikett börjar en ny graf, så att varje
+  tabell under sin etikett har sin egen, och kod, `* =` eller någon annan rad avslutar den. Ett block märkt data, tabell
+  eller ord (`// @block table` … `// @end`) har en graf för hela blocket, under sin `@block`-rad; ett block märkt som
+  något annat (sprites, ett teckenset, text, musik …) har ingen. Rader utan märke vars byte fönstrets analys finner vara
+  en bild (sprites, teckenset, bitmapp, skärm) eller musik har ingen graf; kod eller text som analysen gissar av byten
+  räknas inte, eftersom källan som skriver dem med `.byte` eller `.fill` säger att de är data (ett litet programs
+  sinustabell kallades kod, och dess graf försvann en stund efter att den ritats). En graf av bara `.word`-rader ritas ord för ord. Som i
+  listningen läses värdet under pekaren ut, och ett klick väljer dess byte i fönstret (markören, statusraden,
+  inspektorn, Graphics) medan markören i texten står kvar; `Shift`+klick markerar fram till det. Ett dubbelklick
+  sätter markören på raden som skriver värdet. Medan man skriver väntar graferna på kontrollen av det som skrivits och
+  ritas sedan om. Prövat: `apps/desktop/test/datagraph.test.ts` och e2e *graphs of data in the Assembler: …*.
 - **Rita i den förstorade spriten eller tecknet, och i Graphics** (2026-11-25). I ett Assembler-projekt ritar man i
   inspektorns förstorade sprite eller tecken (14.1), och i Graphics-flikens tecken, sprites och bitmappar med *Draw* (en
   ruta under *Draw* bland vyns val; i flerfärg pennorna bredvid; `pixelAt` i `lib/gfxview.ts` ger byten och biten under

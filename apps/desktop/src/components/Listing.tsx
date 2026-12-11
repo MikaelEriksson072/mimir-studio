@@ -14,6 +14,8 @@ import { CycleCell, type CycleView } from './Cycles';
 import { bookmarkCss, bookmarkSpan } from './Bookmarks';
 import { GfxStrip } from './GfxStrip';
 import { gfxHead, gfxItemAt, gfxSize } from '../lib/gfxlines';
+import { blockSeries, graphCell, graphIndexAt } from '../lib/datagraph';
+import { DataGraph } from './DataGraph';
 import { listingSelCount, selCountText } from '../lib/selcount';
 import { HoverCard, HwHover, InstructionCard } from './HwRegisterTip';
 
@@ -315,7 +317,7 @@ export function Listing({ lines, lineNo, folded, hidden, onToggleFold, excluded,
       const c = d.cell;
       if (i === c.line) {
         const over = document.elementFromPoint(x, y);
-        const to = (over && el.contains(over) ? cellUnder(over, x, y) : null) ?? c.from;
+        const to = (over && el.contains(over) ? cellUnder(over, x, y, true) : null) ?? c.from;
         if (to.a !== c.to) { c.to = to.a; d.i = i; cells(c.from, to, ls[i]); }
         return;
       }
@@ -362,11 +364,18 @@ export function Listing({ lines, lineNo, folded, hidden, onToggleFold, excluded,
     window.addEventListener('mousemove', move); window.addEventListener('mouseup', up); window.addEventListener('blur', blur); window.addEventListener('keydown', key, true);
     return () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); window.removeEventListener('blur', blur); window.removeEventListener('keydown', key, true); drag.current = null; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  /** the byte (or word) of a data line under the pointer, or the item of a picture (a character, a sprite, a bitmap
-   *  cell) at the point */
-  const cellUnder = (t: Element, x: number, y: number): Cell | null => {
+  /** the byte (or word) of a data line under the pointer, the item of a picture (a character, a sprite, a bitmap
+   *  cell) at the point, or the value of a graph there (`drag`: anywhere on the graph's row, the one nearest the pointer) */
+  const cellUnder = (t: Element, x: number, y: number, drag = false): Cell | null => {
     const el = t.closest<HTMLElement>('.cell');
     if (el) return { a: Number(el.dataset.a), n: Number(el.dataset.n) };
+    const gr = t.closest<HTMLElement>('.row.k-graph'), plot = gr && (drag ? gr.querySelector<SVGSVGElement>('.dgraph-plot') : t.closest<SVGSVGElement>('.dgraph-plot'));
+    if (gr && plot) {
+      const { lines: ls, A: an } = latest.current, gl = ls[Number(gr.dataset.i)], b = gl?.k === 'graph' ? an.blocks[gl.blk] : null, s = b ? blockSeries(an, b) : null;
+      if (!s) return null;
+      const r = plot.getBoundingClientRect();
+      return graphCell(s, graphIndexAt(s, x - r.left, r.width));
+    }
     const g = t.closest<HTMLElement>('.gfx-strip'), l = g ? latest.current.lines[Number(g.dataset.i)] : null;
     if (!g || l?.k !== 'gfx') return null;
     const r = g.getBoundingClientRect(), { height, scale } = gfxSize(l);
@@ -382,7 +391,7 @@ export function Listing({ lines, lineNo, folded, hidden, onToggleFold, excluded,
     onClickLine(l, i, e, false, cell);
     // by its address or bytes, a line at a block's edge moves into the block next to it; from a byte a drag selects
     // bytes; elsewhere it selects lines
-    const handle = !e.shiftKey && l.k !== 'hdr' && l.k !== 'gfx' && (e.target as HTMLElement).closest('.adr, .hex');
+    const handle = !e.shiftKey && l.k !== 'hdr' && l.k !== 'gfx' && l.k !== 'graph' && (e.target as HTMLElement).closest('.adr, .hex');
     startDrag(i, e.clientX, e.clientY, handle ? movesOf(A, l) : null, !e.shiftKey ? cell : null);
   };
 
@@ -703,6 +712,23 @@ export function Listing({ lines, lineNo, folded, hidden, onToggleFold, excluded,
         </div>);
       continue;
     }
+    // a data block's graph (lib/datagraph): one row as tall as its box, under the block's header; the lines of its room
+    // are drawn by it. A click on a value picks its byte (or word), a drag along it selects values
+    if (l.k === 'graph') {
+      if (l.pad) continue;
+      const b = A.blocks[l.blk], s = b ? blockSeries(A, b) : null;
+      if (!s) continue;
+      rows.push(
+        <div key={i} data-i={i} className={cx('row', 'k-graph', blk && excluded.has(blk.start) && 'excluded', drop && 'drop-into', run && 'in-reloc')} style={{ top: i * ROW, height: l.rows * ROW }}
+          onMouseDown={e => down(l, i, e)} onContextMenu={e => onContext(e, l, cellOf(e))}>
+          <span className="gut" style={g ? { background: `var(--g-${g})` } : undefined} />{stripe(i, i + l.rows - 1)}
+          {offCell(null)}<span className={cx('adr', byLine && 'lno')} />
+          <span className="hex" />
+          {cycles && <span className="cyc" />}
+          <span className="src graph-src"><DataGraph s={s} i={i} table={g === 'table'} sel={sel?.multi ? sel : null} cur={cursor} tip="A click picks the value's byte in the listing, a drag along the curve selects values" /></span>
+        </div>);
+      continue;
+    }
     // blank lines are rows of their own only when the line numbers would otherwise skip them, or a bookmark's area's
     // stripe goes on through them; an empty line the user inserted always is, so a right-click can remove it
     if (l.k === 'blank') {
@@ -790,7 +816,7 @@ export function Listing({ lines, lineNo, folded, hidden, onToggleFold, excluded,
       {/* (stuck to the top while the lines scroll under it, taking no room of theirs; the pointer over it is not over a line) */}
       {corner && <div className="list-corner" onMouseDown={e => e.stopPropagation()} onMouseMove={e => e.stopPropagation()}>{corner}</div>}
       <div style={{ height: lines.length * ROW + 40, position: 'relative' }}>{rows}{changedFrame}{count}{pop}{xpop}{chip}</div>
-      {peek && peekRow && <PeekBox list={box.current} peek={peek} A={A} names={names} lower={lower} x={peekRow.x} top={peekRow.top} rowH={(peekRow.line.k === 'gfx' ? peekRow.line.rows : 1) * ROW} sel={sel?.bytes ? sel : null} onPick={(a, extend) => onPeekPick?.(a, extend)} />}
+      {peek && peekRow && <PeekBox list={box.current} peek={peek} A={A} names={names} lower={lower} x={peekRow.x} top={peekRow.top} rowH={(peekRow.line.k === 'gfx' || peekRow.line.k === 'graph' ? peekRow.line.rows : 1) * ROW} sel={sel?.bytes ? sel : null} onPick={(a, extend) => onPeekPick?.(a, extend)} />}
     </div>
   );
 }

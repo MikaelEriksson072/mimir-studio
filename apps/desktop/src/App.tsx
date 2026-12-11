@@ -55,6 +55,7 @@ const MUSIC_FIELD_TEXT: Record<MusicField, string> = { location: 'music: where i
 import { blockStep, foldLines } from './lib/fold';
 import { closeWindow, holdClose, whenClosing } from './lib/closing';
 import { blockMc, gfxColsFor, gfxListing, gfxMcChanges, markMc, spritePairColors } from './lib/gfxlines';
+import { graphListing } from './lib/datagraph';
 import { C64_NAMES } from './lib/palette';
 import { gfxLayout } from './lib/gfxview';
 import { blockView } from './lib/blockfolders';
@@ -307,7 +308,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     tick();
   });
   const ui = useUi();
-  const { theme, tab, bottom, activity, sidePanel, panelOpen, inspector, welcome, sizes, gutter, dataAsCode, cycles, offsets, textCols, followQuicksave, gfxPictures } = ui;
+  const { theme, tab, bottom, activity, sidePanel, panelOpen, inspector, welcome, sizes, gutter, dataAsCode, cycles, offsets, textCols, followQuicksave, gfxPictures, dataGraphs } = ui;
   const setUi = ui.set;
 
   const [srcPath, setSrcPath] = useState<string | null>(null);
@@ -432,7 +433,9 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   // the bytes, and the offset and cycles columns when they are on)
   const [listW, setListW] = useState(0);
   const cols = gfxColsFor(listW ? listW - (3 + 57 + 96 + 30 + (offsets ? 66 : 0) + (cycles ? 76 : 0)) : 1e9);
-  const shown = useMemo(() => (gfxPictures ? gfxListing(R.lines, A, { chars: cols.chars, sprite: cols.sprite }) : null), [R, A, gfxPictures, cols.chars, cols.sprite]);
+  const pictured = useMemo(() => (gfxPictures ? gfxListing(R.lines, A, { chars: cols.chars, sprite: cols.sprite }) : null), [R, A, gfxPictures, cols.chars, cols.sprite]);
+  // and with Data graphs on, a graph of each data block's values under its header (lib/datagraph, spec 10)
+  const shown = useMemo(() => (dataGraphs ? graphListing(pictured?.lines ?? R.lines, pictured?.nums ?? null, A) : pictured), [pictured, R, A, dataGraphs]);
   const listLines = shown?.lines ?? R.lines;
   const view = useMemo(() => foldLines(listLines, A.blocks, folded, A.mem.length, A.relocs, shown?.nums), [listLines, shown, A, folded]);
   const excludedSet = useMemo(() => new Set(project.excluded), [project.excluded]);
@@ -622,7 +625,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     // a jump takes Graphics and Memory to its bank
     setViewSpace(spaceOf(addr));
     if (!opts.keepSel) setSel(null);
-    if (!opts.fromSource) setScrollReq({ addr, center: !!opts.center, n: Date.now(), ...(opts.end != null ? { end: opts.end } : {}) });
+    if (!opts.fromSource && !opts.stay) setScrollReq({ addr, center: !!opts.center, n: Date.now(), ...(opts.end != null ? { end: opts.end } : {}) });
     // (an Assembler project has no listing: its sources are shown at the address's line)
     if (opts.listing && asmMode) { if (useUi.getState().tab !== 'asm') setUi({ tab: 'asm' }); useAsmLink.getState().showAddr(addr); }
     else if (opts.listing && useUi.getState().tab !== 'listing') setUi({ tab: 'listing' });
@@ -2059,8 +2062,9 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   };
   /** a byte (or word) picked in a data line: the cursor goes to it, and it is the selection; `extend` (Shift): the
    *  selection runs from what was picked first to it, byte by byte */
-  const pickCell = (c: Cell, extend = false, history = false) => {
-    navigate(c.a, { noHistory: !history, keepSel: true });
+  /** `stay`: the listing stays where it is (a value of a graph picked: the graph stays under the pointer) */
+  const pickCell = (c: Cell, extend = false, history = false, stay = false) => {
+    navigate(c.a, { noHistory: !history, keepSel: true, stay });
     const r = { start: c.a, end: c.a + c.n };
     if (!extend) { setSel({ ...r, multi: true, anchor: r.start, anchorEnd: r.end, bytes: true }); return; }
     // from what the selection picked first, else from the byte or line at the cursor
@@ -5549,6 +5553,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     { id: 'cycles', label: cycles ? 'Listing: hide cycle counts' : 'Listing: show cycle counts (6510 cycles per instruction; select a range or block to count it)', run: () => setUi({ cycles: !cycles, tab: 'listing' }) },
     { id: 'gfx-pictures', label: asmMode ? (gfxPictures ? 'Assembler: show the .byte lines of sprites, charsets and bitmaps as text' : 'Assembler: draw the .byte lines of sprites, charsets and bitmaps as pictures')
       : gfxPictures ? 'Listing: show sprites, charsets and bitmaps as .byte rows' : 'Listing: show sprites, charsets and bitmaps as pictures', run: () => setUi({ gfxPictures: !gfxPictures, tab: asmMode ? 'asm' : 'listing' }) },
+    { id: 'data-graphs', label: `${asmMode ? 'Assembler' : 'Listing'}: ${dataGraphs ? 'hide the graphs of data blocks' : 'show a graph of each data block\'s values at its start (sine tables, curves, ramps)'}`, run: () => setUi({ dataGraphs: !dataGraphs, tab: asmMode ? 'asm' : 'listing' }) },
     { id: 'data-as-code', label: dataAsCode ? 'Listing: show data as classified' : 'Listing: show data as code (find code that is marked as data)', run: () => setUi({ dataAsCode: !dataAsCode, tab: 'listing' }) },
     { id: 'offsets', label: offsets ? 'Listing: hide the offset in the file' : 'Listing: show the offset in the file (as SourceGen)', run: () => setUi({ offsets: !offsets }) },
     { id: 'text-cols', label: textCols ? 'Listing: hide the Text columns' : 'Listing: show each line\'s bytes as PETSCII and as screen codes (Text columns; with Data as code, every block as code with its text)', key: 'V', run: () => setUi({ textCols: !textCols, tab: 'listing' }) },
@@ -5801,7 +5806,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
 
   const onClickLine = (l: ListingLine, i: number, e: ReactMouseEvent, dbl?: boolean, cell?: Cell | null) => {
     // a byte of a data line is picked by itself; Shift+click on one selects byte by byte up to it
-    if (cell && !dbl) { setPickedDef(null); setXrefPick(null); pickCell(cell, e.shiftKey && cursor != null); listRef.current?.focus(); return; }
+    if (cell && !dbl) { setPickedDef(null); setXrefPick(null); pickCell(cell, e.shiftKey && cursor != null, false, l.k === 'graph'); listRef.current?.focus(); return; }
     // Shift+click extends the selection; on a block header it takes in the whole block
     if (e.shiftKey && cursor != null) { setXrefPick(null); if (extendTo(l)) setCursor(l.a); return; }
     const def = labelDefAt(l), zl = zpDefOf(l, i);
@@ -6527,7 +6532,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
                 corner={<ListingView focusList={focusListing} />}
                 scrollReq={scrollReq} editing={editing} onCommitEdit={commitEdit} onCancelEdit={() => { setEditing(null); listRef.current?.focus(); }}
                 labelError={labelError} setLabelError={setLabelError} listRef={listRef} gutter={gutter} offsetAt={offsets ? offsetAt : null} breakpoints={breakpointSet} watches={project.watches} accessStops={project.accessStops} breakConds={project.breakConds} breakInfo={project.breakInfo} bookmarks={project.bookmarks} onBookmark={a => showBookmarks(a)}
-                patches={patchesOn(project.patches)} keepView={`${dataAsCode}/${gfxPictures}`} holdView={swaps} onSprites={setSprites} onWidth={setListW} cycles={cycles ? { path, taken, onToggle: toggleTaken } : null} changed={changed} find={listingFind} names={R} scriptMarks={scriptMarks} onScriptMark={openUserScript}
+                patches={patchesOn(project.patches)} keepView={`${dataAsCode}/${gfxPictures}/${dataGraphs}`} holdView={swaps} onSprites={setSprites} onWidth={setListW} cycles={cycles ? { path, taken, onToggle: toggleTaken } : null} changed={changed} find={listingFind} names={R} scriptMarks={scriptMarks} onScriptMark={openUserScript}
                 xrefs={xrefBox} onXref={goXref} onXrefClose={() => { closeXref(); listRef.current?.focus(); }} onXrefPanel={() => { closeXref(); setUi({ bottom: 'xrefs', panelOpen: true }); listRef.current?.focus(); }}
                 startAt={viewAt.current} onView={seeAt} />
               {findOpen && <FindBar q={findQ} opts={findOpts} onQuery={setFindQ} onOpts={setFindOpts} count={findHits.length} at={findAt >= 0 ? findAt + 1 : null} onStep={stepFind} onClose={closeFind} focusKey={findFocus} />}

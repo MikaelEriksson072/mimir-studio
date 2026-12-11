@@ -91,6 +91,8 @@ interface UiState {
   textCols: boolean;
   /** listing: sprites, charsets and bitmaps drawn as they look instead of their .byte rows (Settings → General) */
   gfxPictures: boolean;
+  /** the listing and the Assembler's editor: a graph of each data block's values at its start (spec 10, Grafer av data) */
+  dataGraphs: boolean;
   /** a packed file is unpacked as it is opened, when its unpacker says it is packed (Settings → General) */
   autoUnpack: boolean;
   /** a new VICE quicksave (Alt+F11 in VICE) is opened when it is written */
@@ -139,7 +141,7 @@ export const OWN_BM_COLORS = 8;
 export const bmColorsOf = (saved: unknown): string[] =>
   Array.from({ length: OWN_BM_COLORS }, (_, i) => { const c = Array.isArray(saved) ? saved[i] : null; return typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c) ? c.toLowerCase() : ''; });
 
-const PERSIST = ['theme', 'tab', 'sidePanel', 'panelOpen', 'inspector', 'welcome', 'heatFit', 'gutter', 'cycles', 'offsets', 'textCols', 'gfxPictures', 'autoUnpack', 'followQuicksave', 'startScreen', 'overview', 'diskLook', 'autoMerge', 'learnRoutines', 'asmSuggest', 'formatAssist', 'asmFormat', 'commentBlocks', 'quickPack', 'newProjectGit', 'bmColors', 'gfx', 'mon', 'sizes'] as const;
+const PERSIST = ['theme', 'tab', 'sidePanel', 'panelOpen', 'inspector', 'welcome', 'heatFit', 'gutter', 'cycles', 'offsets', 'textCols', 'gfxPictures', 'dataGraphs', 'autoUnpack', 'followQuicksave', 'startScreen', 'overview', 'diskLook', 'autoMerge', 'learnRoutines', 'asmSuggest', 'formatAssist', 'asmFormat', 'commentBlocks', 'quickPack', 'newProjectGit', 'bmColors', 'gfx', 'mon', 'sizes'] as const;
 
 export const useUi = create<UiState>((set) => ({
   theme: store.get<Theme>('kr.theme', 'dark'),
@@ -157,6 +159,7 @@ export const useUi = create<UiState>((set) => ({
   offsets: store.get('kr.offsets', true),
   textCols: store.get('kr.textCols', false),
   gfxPictures: store.get('kr.gfxPictures', true),
+  dataGraphs: store.get<unknown>('kr.dataGraphs', false) === true,
   autoUnpack: store.get('kr.autoUnpack', false),
   followQuicksave: store.get('kr.followQuicksave', true),
   startScreen: store.get('kr.startScreen', true),

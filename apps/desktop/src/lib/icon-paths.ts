@@ -68,6 +68,8 @@ export const ICONS = {
   // a padlock: read only (a file the Assembler shows from outside the project's folder)
   lock: 'M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3',
   // a speedometer: the whole C64's CPU speed (the screen's head in the debuggers)
+  // axes and a wave: the graph of a data block's values (spec 10, Grafer av data)
+  graph: 'M4 4v16h16M6.5 14c1.5-4 2.5-6 4-6s2.5 6 4 6 2.5-2 3.5-4',
   gauge: 'M5 18a8 8 0 1 1 14 0M12 14l3.5-4M12 14h.01M7.6 9.6l1 1M12 7.5V9',
 } as const;
 

@@ -282,9 +282,10 @@ export function gfxListing(all: readonly ListingLine[], A: AnalysisResult, cols:
   return { lines: out, nums: Int32Array.from(nums) };
 }
 
-/** the picture line a line of the listing is (its own, or the one whose room it is), else the line itself */
+/** the picture line a line of the listing is (its own, or the one whose room it is; a graph's too, lib/datagraph),
+ *  else the line itself */
 export function gfxHead(lines: readonly ListingLine[], i: number): number {
-  while (i > 0 && lines[i]?.k === 'gfx' && (lines[i] as GfxLine).pad) i--;
+  for (let l = lines[i]; i > 0 && (l?.k === 'gfx' || l?.k === 'graph') && l.pad; l = lines[i]) i--;
   return i;
 }
 

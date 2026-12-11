@@ -1309,7 +1309,13 @@ export interface FileLine { k: 'file'; a: Addr; text: string; fi: number }
  * their own.
  */
 export interface GfxLine { k: 'gfx'; a: Addr; n: number; kind: 'sprite' | 'chars' | 'bitmap'; unit: number; col: number; cols: number; rows: number; blk: Addr; mc: boolean; colors?: { bg: number; fg: number; mc1: number; mc2: number }; cmt?: string; cmtAt?: Addr[]; names?: { a: Addr; name: string }[]; pad?: boolean }
-export type ListingLine = Line | FileLine | GfxLine;
+/**
+ * Listing only: a graph of the values of the data block that starts at `a` (`blk`, the block's index), in the room
+ * under its header (spec 10, Grafer av data). It holds no bytes of its own (the block's lines under it do): it takes
+ * `rows` rows of the listing, the lines after it with `pad` are its room.
+ */
+export interface GraphLine { k: 'graph'; a: Addr; blk: number; rows: number; pad?: boolean }
+export type ListingLine = Line | FileLine | GfxLine | GraphLine;
 
 /** `why`, `plain`: as LabelInfo's, for a name from what a routine's code does (spec 8.9b) */
 export interface RenderLabel { name: string; kind: string; user: boolean; why?: string; plain?: string }

@@ -49,7 +49,8 @@ export interface Changed { start: Addr; end: Addr; label: string; at: number }
  *  line's place (one empty line fewer) instead of going above it */
 export interface Editing { kind: 'label' | 'comment' | 'note'; addr: Addr; value: string; block?: boolean; zp?: boolean; line?: number; blank?: number; replace?: boolean }
 /** `end`: the address starts an area that ends there (a bookmark's), which the listing shows from its first line */
-export interface NavOptions { center?: boolean; listing?: boolean; noHistory?: boolean; keepSel?: boolean; fromSource?: boolean; end?: Addr }
+/** `stay`: the listing does not scroll to the address (a value picked in a graph, which would move away from the pointer) */
+export interface NavOptions { center?: boolean; listing?: boolean; noHistory?: boolean; keepSel?: boolean; fromSource?: boolean; end?: Addr; stay?: boolean }
 export type ToastKind = 'info' | 'ok' | 'warn' | 'err';
 export interface Toast { id: string; msg: string; kind: ToastKind }
 /** what a toast said, kept for the run in the Messages tab: when it was said */

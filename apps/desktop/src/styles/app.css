@@ -514,6 +514,28 @@ main.main { container: editor / inline-size; }
 .row.k-gfx > .adr, .row.k-gfx > .hex, .row.k-gfx > .off, .row.k-gfx > .cyc { line-height: 20px; }
 .row.k-gfx .bm-mark { bottom: auto; height: 20px; }
 .gfx-src { align-self: stretch; display: flex; align-items: center; gap: 14px; }
+/* graphs of data (lib/datagraph, components/DataGraph): the box under a data block's header (its room the rows after
+   it), and above a data block's lines in the Assembler's editor */
+.row.k-graph { align-items: flex-start; }
+.row.k-graph > .adr, .row.k-graph > .hex, .row.k-graph > .off, .row.k-graph > .cyc { line-height: 20px; }
+.graph-src { align-self: stretch; display: flex; align-items: center; }
+.dgraph { --gc: var(--accent); display: inline-flex; align-items: stretch; gap: 8px; max-width: 100%; box-sizing: border-box; padding: 3px 10px 3px 6px; border-radius: 6px; background: color-mix(in srgb, var(--gc) 6%, var(--editor)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--gc) 30%, var(--line)); font: 10.5px/1.25 var(--font-code); color: var(--fg-3); white-space: nowrap; }
+.dgraph-axis { flex: none; display: flex; flex-direction: column; justify-content: space-between; text-align: right; }
+.dgraph-plot { flex: 0 1 auto; min-width: 60px; display: block; cursor: pointer; overflow: visible; }
+.dgraph-area { fill: color-mix(in srgb, var(--gc) 18%, transparent); stroke: none; }
+.dgraph-line { fill: none; stroke: var(--gc); stroke-width: 1.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.dgraph-dot { fill: var(--gc); }
+.dgraph-zero { stroke: var(--line-2); stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+.dgraph-sel { fill: color-mix(in srgb, var(--accent) 28%, transparent); }
+.dgraph-cur line { stroke: var(--accent-hi); vector-effect: non-scaling-stroke; }
+.dgraph-cur circle { fill: var(--accent-hi); }
+.dgraph-hover line { stroke: var(--fg-3); stroke-dasharray: 2 2; vector-effect: non-scaling-stroke; }
+.dgraph-hover circle { fill: var(--fg); }
+.dgraph-info { flex: 0 1 auto; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; }
+.dgraph-what { font-family: var(--font-ui); }
+.dgraph-val { color: var(--fg-2); overflow: hidden; text-overflow: ellipsis; }
+.asm-graph-host { position: absolute; pointer-events: auto; overflow: hidden; display: flex; align-items: center; }
+.asm-graph-margin::before { content: ''; position: absolute; top: 0; bottom: 0; left: calc(var(--bar-left, 0px) + 3px); width: 3px; border-radius: 1px; background: var(--g-table); opacity: .7; }
 .gfx-strip { position: relative; flex: none; display: block; cursor: pointer; }
 .gfx-strip canvas { display: block; image-rendering: pixelated; }
 .gfx-sel, .gfx-cur, .gfx-hover { position: absolute; pointer-events: none; }

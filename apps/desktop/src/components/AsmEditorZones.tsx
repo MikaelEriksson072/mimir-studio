@@ -10,8 +10,11 @@ import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
 import { ASM_SOURCE, type Addr, type AnalysisResult, type AsmBlockMark, type AsmCheck, type CodeLibBuilt, type ScriptLang } from '@mimir/core';
 import { gfxColsFor, vicMc } from '../lib/gfxlines';
 import { asmHiddenRanges, asmPictureHeight, asmPictures, type AsmPicture } from '../lib/asmgfx';
+import { asmGraphLine, asmGraphs, asmGraphSeries, GRAPH_ZONE_H, graphCell, graphIndexAt, type AsmGraph } from '../lib/datagraph';
+import { useAsmLink } from '../store/asmlink';
 import { AsmPictureZone } from './AsmPictures';
 import { AsmMacroZone, macroZoneRows } from './AsmMacroList';
+import { DataGraph } from './DataGraph';
 
 type MonacoNs = typeof Monaco;
 type Editor = Monaco.editor.IStandaloneCodeEditor;
@@ -164,6 +167,108 @@ export function usePictureZones(o: PictureZonesOpts) {
     zones.current = { e, key, ids, roots, widgets, subs };
     hideRef.current();
   }, [pictures, ready, path, analysis, gen]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => clear(), []); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+export interface GraphZonesOpts extends EditorAt {
+  /** Data graphs (the Graphs button, the listing's view) */
+  on: boolean;
+  check: AsmCheck | null;
+  marks: readonly AsmBlockMark[];
+  lang: ScriptLang;
+  analysis: AnalysisResult | null;
+  /** a value clicked (with Shift: the selection up to it) */
+  onPick: (c: { a: Addr; n: number }, extend: boolean) => void;
+}
+
+/** A graph in the editor (lib/datagraph): the curve of the values the lines under it write, in the colours of the
+ *  listing's. The window's selection and cursor are marked in it (asmlink's place); a click picks a value's byte (the
+ *  Inspector shows it), with Shift the selection up to it, and a double-click puts the caret on the line that writes it. */
+function AsmGraphZone({ g, mem, onPick, onOpen }: { g: AsmGraph; mem: Uint8Array; onPick: (c: { a: Addr; n: number }, extend: boolean) => void; onOpen: (line: number) => void }) {
+  const place = useAsmLink(s => s.place);
+  const s = useMemo(() => asmGraphSeries(g, mem), [g, mem]);
+  if (!s) return null;
+  const at = (e: React.MouseEvent) => {
+    const plot = (e.target as Element).closest('.dgraph-plot');
+    if (!plot) return null;
+    const r = plot.getBoundingClientRect();
+    return graphCell(s, graphIndexAt(s, e.clientX - r.left, r.width));
+  };
+  const lines = g.lines.length > 1 ? `lines ${g.lines[0].line}–${g.lines[g.lines.length - 1].line}` : `line ${g.lines[0]?.line}`;
+  return (
+    <div className="asm-graph" role="group" aria-label={`Graph of the values of ${lines}`}
+      onMouseDown={e => { if (e.button !== 0) return; const c = at(e); if (!c) return; e.preventDefault(); onPick(c, e.shiftKey); }}
+      onDoubleClick={e => { const c = at(e); onOpen(asmGraphLine(g, c?.a ?? g.start)); }}>
+      <DataGraph s={s} table={g.kind !== 'data'} sel={place.sel} cur={place.cursor} tip={`${lines}: a click picks the value's byte, a double-click puts the caret on its line`} />
+    </div>
+  );
+}
+
+/** The graphs of the data in an editor's file, with Data graphs on: a view zone above the lines of each (a marked
+ *  block's under its @block line), the lines staying as they are. */
+export function useGraphZones(o: GraphZonesOpts) {
+  const { ed, gen, monaco, ready, path, text, on, check, marks, lang, analysis } = o;
+  const graphs = useMemo(() => {
+    if (!on || !check || !path || !ASM_SOURCE.test(path) || typeof text !== 'string') return [];
+    return asmGraphs(check, path, text, marks, lang, analysis);
+  }, [on, check, path, text, marks, lang, analysis]);
+  const zones = useRef<Zones>(noZones());
+  const clear = () => { dropZones(zones.current); zones.current = noZones(); };
+  const pickRef = useRef(o.onPick); pickRef.current = o.onPick;
+  useEffect(() => {
+    const e = ed.current;
+    if (!ready || !e) return;
+    // (another file: its view starts with no zones)
+    const sub = e.onDidChangeModel(() => { zones.current.key = ''; });
+    return () => sub.dispose();
+  }, [ready, gen]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const e = ed.current, m = e?.getModel();
+    if (zones.current.e && zones.current.e !== e) clear();
+    if (!e || !monaco || !m || !ready || !path || pathOf(m.uri) !== path || !graphs.length) { clear(); return; }
+    // (made for the text the check had: typed since, they wait for the check of it, as the pictures do)
+    if (m.getValue(monaco.editor.EndOfLinePreference.LF) !== (text ?? '').replace(/\r\n?/g, '\n')) return;
+    const mem = check?.asm.mem ?? new Uint8Array(0x10000);
+    const ch = e.getOption(monaco.editor.EditorOption.fontInfo).typicalHalfwidthCharacterWidth;
+    /** where a graph starts: under the text of the first line it draws (its indent) */
+    const indent = (g: AsmGraph) => {
+      const t = m.getLineContent(Math.min(m.getLineCount(), Math.max(1, g.lines[0]?.line ?? g.after + 1)));
+      let col = 0;
+      for (const c of t) { if (c === ' ') col++; else if (c === '\t') col += 8 - (col % 8); else break; }
+      return Math.round(col * ch);
+    };
+    const zone = (g: AsmGraph) => <AsmGraphZone g={g} mem={mem} onPick={(c, extend) => pickRef.current(c, extend)}
+      onOpen={line => { e.setPosition({ lineNumber: line, column: m.getLineFirstNonWhitespaceColumn(line) || 1 }); e.revealLineInCenterIfOutsideViewport(line); e.focus(); }} />;
+    const key = `${path}\n${graphs.map(g => `${g.after}:${indent(g)}`).join(',')}`;
+    const z = zones.current;
+    if (key === z.key && z.e === e) { graphs.forEach((g, i) => z.roots[i]?.render(zone(g))); return; }
+    clear();
+    const ids: string[] = [], roots: Root[] = [], widgets: Monaco.editor.IOverlayWidget[] = [], subs: Monaco.IDisposable[] = [];
+    e.changeViewZones(a => {
+      graphs.forEach((g, i) => {
+        const dom = document.createElement('div'), left = indent(g);
+        dom.className = 'asm-graph-host';
+        const place = () => { const li = e.getLayoutInfo(); dom.style.left = `${li.contentLeft + left}px`; dom.style.width = `${Math.max(0, li.contentWidth - li.verticalScrollbarWidth - left)}px`; };
+        place();
+        const widget: Monaco.editor.IOverlayWidget = { getId: () => `mimir.graph.${i}`, getDomNode: () => dom, getPosition: () => null };
+        e.addOverlayWidget(widget);
+        widgets.push(widget);
+        subs.push(e.onDidLayoutChange(place));
+        const root = createRoot(dom);
+        root.render(zone(g));
+        roots.push(root);
+        // the block's bar beside it, as beside its lines
+        const margin = document.createElement('div');
+        margin.className = 'asm-graph-margin';
+        margin.style.setProperty('--bar-left', `${e.getLayoutInfo().decorationsLeft}px`);
+        ids.push(a.addZone({
+          afterLineNumber: g.after, heightInPx: GRAPH_ZONE_H, domNode: document.createElement('div'), marginDomNode: margin,
+          onDomNodeTop: top => { dom.style.top = `${top}px`; }, onComputedHeight: h => { dom.style.height = `${h}px`; },
+        }));
+      });
+    });
+    zones.current = { e, key, ids, roots, widgets, subs };
+  }, [graphs, ready, path, gen]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => clear(), []); // eslint-disable-line react-hooks/exhaustive-deps
 }
 

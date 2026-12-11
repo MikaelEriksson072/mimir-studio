@@ -4410,3 +4410,79 @@ test('snapshots in the Assembler\'s debugger: the whole C64 kept as it stands an
     await asmRunsIn(page, 'memory');
   });
 });
+
+test('graphs of data in the Assembler: the Graphs button draws a curve of the values a table\'s lines write in a box above them (a marked block\'s under its @block line), not of text or code; a click picks a value, a double-click puts the caret on its line; off again', async ({ workDir: work, app, page }) => {
+  const dir = join(work, 'graphs');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'main.asm'), [
+    'BasicUpstart2(start)', //                                 1
+    'start:  ldx #0', //                                       2
+    '        lda sine,x', //                                   3
+    '        rts', //                                          4
+    'sine:', //                                                5
+    '        .fill 64, 128 + 120*sin(toRadians(i*360/64))', // 6
+    'msg:    .text "HELLO WORLD, HELLO"', //                   7
+    '// @block table', //                                      8
+    'speeds:', //                                              9
+    '        .byte 1, 2, 3, 4, 5, 6, 7, 8', //                 10
+    'fast:   .byte 9, 10, 11, 12', //                          11
+    '// @end', //                                              12
+    ''].join('\n'));
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  const editor = page.locator('.scr-editor');
+  const button = page.getByRole('button', { name: 'Graphs', exact: true });
+  await expect(button).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('.asm-graph')).toHaveCount(0);
+
+  await button.click();
+  await expect(button).toHaveAttribute('aria-pressed', 'true');
+  const sine = page.getByRole('group', { name: 'Graph of the values of line 6' });
+  const speeds = page.getByRole('group', { name: 'Graph of the values of lines 10–11' });
+  await expect(sine).toBeVisible({ timeout: 15_000 });
+  await expect(speeds).toBeVisible();
+  // none for the text or the code
+  await expect(page.locator('.asm-graph')).toHaveCount(2);
+  await expect(sine.locator('.dgraph-what')).toHaveText('64 bytes');
+  await expect(speeds.locator('.dgraph-what')).toHaveText('12 bytes');
+  // the sine's between its label and its .fill; the table's under its @block line, above its label
+  const at = async (t: string) => (await editor.locator('.view-line', { hasText: t }).first().boundingBox())!;
+  // (the window's analysis of the program, which comes a moment later, calls the sine code: it keeps its graph)
+  await page.waitForTimeout(1500);
+  await expect(page.locator('.asm-graph')).toHaveCount(2);
+  const s = (await sine.boundingBox())!, t = (await speeds.boundingBox())!;
+  expect(s.y).toBeGreaterThanOrEqual((await at('sine:')).y + 10);
+  expect(s.y + s.height).toBeLessThanOrEqual((await at('.fill 64')).y + 2);
+  expect(t.y).toBeGreaterThanOrEqual((await at('@block table')).y + 10);
+  expect(t.y + t.height).toBeLessThanOrEqual((await at('speeds:')).y + 2);
+
+  // the value under the pointer: the sine's top, the 17th
+  const plot = sine.locator('.dgraph-plot'), pb = (await plot.boundingBox())!;
+  const x = (k: number) => pb.x + ((k + 0.5) / 64) * pb.width, y = pb.y + pb.height / 2;
+  await page.mouse.move(x(16), y);
+  await expect(sine.getByTestId('graph-value')).toHaveText(/ · #16: \$f8 \(248\)$/);
+  // a click picks its byte: the window's cursor on it, which the graph marks (the caret stays)
+  await expect(async () => {
+    await page.mouse.click(x(16), y);
+    await expect(sine.locator('.dgraph-cur')).toHaveCount(1, { timeout: 1000 });
+  }).toPass({ timeout: 30_000 });
+  await page.mouse.move(pb.x + pb.width / 2, pb.y - 40);
+  await expect(sine.getByTestId('graph-value')).toHaveText(/ · #16: \$f8 \(248\)$/);
+  // a double-click on a value of the table: the caret on the line that writes it
+  const tb = (await speeds.locator('.dgraph-plot').boundingBox())!;
+  await page.mouse.dblclick(tb.x + (9.5 / 12) * tb.width, tb.y + tb.height / 2);
+  await expect(editor.locator('.line-numbers.active-line-number')).toHaveText('11');
+  await shot(page, '42-asm-graphs');
+
+  // typed: drawn again from the check of it
+  await page.keyboard.press('End');
+  await page.keyboard.type(', 13, 14, 15, 16');
+  await expect(speeds.locator('.dgraph-what')).toHaveText('16 bytes', { timeout: 10_000 });
+
+  // off: no graphs, the button the listing's Data graphs too
+  await button.click();
+  await expect(page.locator('.asm-graph')).toHaveCount(0);
+  await closeProject(page, 'graphs');
+});

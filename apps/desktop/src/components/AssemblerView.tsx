@@ -56,7 +56,7 @@ import type { AsmLibMacro } from '../monaco/providers';
 import type { AsmMacroDefined } from '../store/asmlink';
 import { asmBookmarkSpan } from './AsmBookmarks';
 import { asmLineBytes, linesSelCount, selCountText } from '../lib/selcount';
-import { useMacroZones, usePictureZones } from './AsmEditorZones';
+import { useGraphZones, useMacroZones, usePictureZones } from './AsmEditorZones';
 
 const kr = window.kr;
 type MonacoNs = typeof Monaco;
@@ -3129,6 +3129,12 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     onPick: onPick, onDraw: (changes: { addr: Addr; value: number }[]) => void writeBytes(changes) };
   usePictureZones({ ...picAt, ed, gen: 0, path: shown, text: shown ? quiet[shown] : undefined });
   usePictureZones({ ...picAt, ed: ed2, gen: ed2Gen, path: side, text: side ? quiet[side] : undefined });
+  // the graphs of data (lib/datagraph, spec 10.7): with Data graphs on (the Graphs button), a curve of the values each
+  // run of data lines writes, above its lines (a marked block's under its @block line)
+  const graphsOn = useUi(s => s.dataGraphs);
+  const graphAt = { monaco: monacoRef.current, ready: state === 'ready', on: graphsOn, check: cycCheck, marks: blocks.marks, lang, analysis, onPick };
+  useGraphZones({ ...graphAt, ed, gen: 0, path: shown, text: shown ? quiet[shown] : undefined });
+  useGraphZones({ ...graphAt, ed: ed2, gen: ed2Gen, path: side, text: side ? quiet[side] : undefined });
 
   // the macro library's macros in the editor's suggestions (those the project's sources define themselves left out);
   // one chosen goes in the macro file: it is made with it when the project has none, added when the calls are off
@@ -3320,6 +3326,9 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
           <button className={cx('btn asm-view asm-cycles-btn', cycOn && 'on')} aria-pressed={cycOn} onClick={toggleCycles}
             title={cycOn ? 'Hide the cycles' : 'Cycles: each instruction\'s 6510 cycles beside its line number (4+ one more across a page, 2/3 a branch not taken / taken); select lines to count them along one path under Cycles, where a box marks a branch taken'}>
             <Icon name="clock" size={14} /><span className="lbl">Cycles</span></button>
+          <button className={cx('btn asm-view asm-graphs-btn', graphsOn && 'on')} aria-pressed={graphsOn} onClick={() => useUi.getState().set({ dataGraphs: !graphsOn })}
+            title={graphsOn ? 'Hide the graphs of data' : 'Graphs: a curve of the values each run of data lines writes (.byte, .word, .fill …; a block marked data, table or words), in a small box above it, so a sine table or a ramp shows at a glance. A click on it picks a value, a double-click goes to its line. The listing\'s Data graphs is the same switch'}>
+            <Icon name="graph" size={14} /><span className="lbl">Graphs</span></button>
           {/* format assist (spec 10.7): on or off, and on its arrow the source laid out now and the rules */}
           <span className="tb-split asm-format-split">
             <button className={cx('btn asm-view asm-format-btn', formatAssist && 'on')} aria-label="Format assist" aria-pressed={formatAssist} onClick={() => useUi.getState().set({ formatAssist: !formatAssist })}

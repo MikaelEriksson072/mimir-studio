@@ -8858,11 +8858,12 @@ test('the listing\'s view: Data as code, Offset, Cycles, Text and the left colum
     await view.click();
     await expect(box).toBeVisible();
     await expect(view).toHaveAttribute('aria-expanded', 'true');
-    await expect(box.getByRole('switch')).toHaveCount(4);
+    await expect(box.getByRole('switch')).toHaveCount(5);
     await expect(box.getByRole('switch', { name: 'Data as code' })).not.toBeChecked();
     await expect(box.getByRole('switch', { name: 'Offset' })).toBeChecked();
     await expect(box.getByRole('switch', { name: 'Cycles' })).not.toBeChecked();
     await expect(box.getByRole('switch', { name: 'Text columns' })).not.toBeChecked();
+    await expect(box.getByRole('switch', { name: 'Data graphs' })).not.toBeChecked();
     await expect(box.getByRole('group', { name: 'Left column' }).getByRole('button', { name: 'Address' })).toHaveAttribute('aria-pressed', 'true');
     // (it opens under the icon, its right edge at the icon's)
     const b = await box.boundingBox(), v = await view.boundingBox();
@@ -13424,4 +13425,55 @@ test('scripts with windows of their own: a window with widgets a click, a key an
     await expect(w).toBeHidden();
     await expect(page.locator('.scr-end')).toContainText('Ran to its end');
   });
+});
+
+test('graphs of data in the listing: Data graphs puts a box with a curve of a data block\'s values under its header; the value under the pointer is read out, a click picks its byte, a drag selects values; it folds with its block and goes again when switched off', async ({ page }) => {
+  await waitForListing(page);
+  const graphs = listing(page).locator('.row.k-graph');
+  expect(await listingView(page, 'Data graphs')).toBe(false);
+  await goTo(page, 'sine_09b5');
+  await expect(graphs).toHaveCount(0);
+
+  await listingView(page, 'Data graphs', true);
+  // the curve table's: under its header, above its label; its highest and lowest value, how many
+  const sine = graphs.filter({ hasText: '256 bytes' });
+  await expect(sine).toBeVisible();
+  const hdr = (await headerRow(page, '09b5').boundingBox())!, box = (await sine.boundingBox())!;
+  expect(Math.abs(box.y - (hdr.y + hdr.height))).toBeLessThan(2);
+  expect(box.height).toBe(60);
+  await expect(sine.locator('.dgraph-axis')).toHaveText('$fc (252)$5c (92)');
+  // graphs only of data: the text blocks have none
+  await expect(graphs.filter({ hasText: /\(PETSCII\)|screen codes/ })).toHaveCount(0);
+
+  // the value under the pointer: the 86th, at $0a0a
+  const plot = sine.locator('.dgraph-plot'), pb = (await plot.boundingBox())!;
+  const x = (k: number) => pb.x + ((k + 0.5) / 256) * pb.width, y = pb.y + pb.height / 2;
+  await page.mouse.move(x(85), y);
+  await expect(sine.getByTestId('graph-value')).toHaveText('$0a0a · #85: $f2 (242)');
+  // a click picks its byte: the cursor on it, in its line too
+  await page.mouse.click(x(85), y);
+  await expect(statusBar(page)).toContainText('$0a0a · sine_09b5+85');
+  await expect(statusBar(page)).toContainText('sel $0a0a–$0a0a (1 B)');
+  await expect(sine.locator('.dgraph-cur')).toHaveCount(1);
+  await expect(listing(page).locator('.cell.cur')).toHaveText('$f2');
+  // a drag along the curve selects the values it passes
+  await page.mouse.move(x(16), y);
+  await page.mouse.down();
+  await page.mouse.move(x(40), y, { steps: 6 });
+  await page.mouse.move(x(47), y, { steps: 3 });
+  await page.mouse.up();
+  await expect(statusBar(page)).toContainText('sel $09c5–$09e4 (32 B)');
+  await expect(sine.locator('.dgraph-sel')).toHaveCount(1);
+  await expect(page.getByTestId('sel-count')).toHaveText('32 bytes ($20)');
+
+  // folded, the block's graph goes with its lines; unfolded it is back
+  const fold = headerRow(page, '09b5').getByRole('button', { name: 'Fold block' });
+  await fold.click();
+  await expect(sine).toHaveCount(0);
+  await headerRow(page, '09b5').getByRole('button', { name: 'Unfold block' }).click();
+  await expect(sine).toBeVisible();
+
+  // off again: no graphs
+  expect(await listingView(page, 'Data graphs', false)).toBe(false);
+  await expect(graphs).toHaveCount(0);
 });
