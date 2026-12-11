@@ -6114,7 +6114,17 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     och `$D01A`. En skrivning i en blank del som bilden inte visar är en ring vid kanten, och skrivningar från
     bildrutan före (stillastående: efter strålen) är bleka. Pekaren på en prick visar t.ex. *$D020 = $00 · Border colour · line 225,
     cycle 62 · sta $d020 at $0810 (main.asm line 4) · Click: show it in the code*. Ett klick på den visar
-    instruktionen i koden (Assemblern: källraden, re-assemblern: listningen) i stället för att köra till raden. En
+    instruktionen i koden (Assemblern: källraden, re-assemblern: listningen) i stället för att köra till raden.
+    Har listningen inte instruktionen som minnet har den (en del programmet laddat, kod det packat upp, kopierat
+    eller gjort, också över sin egen packade data; ett ROM) visar klicket i stället live-koden på skrivningens
+    adress (2026-12-11, användaren: klicket på prickarna i en uppackad demo gjorde ingenting): raderna runt
+    adressen i PC:ns ställe, instruktionens rad märkt (`.live-row.look`) och huvudet säger t.ex. *Live code at
+    $6bc9: the sta $d011 that wrote $D011 on line 129, cycle 20 · the run stands at $ea31*. Den står kvar tills
+    körningen rör sig (ett steg, Continue, Pause) eller *Show the PC* trycks (`g.showAt`, `LiveLook` med `stay`:
+    PC:n när den bads om, -1 när det kör). I Assemblern, där ingen källrad finns (KERNAL:s egna skrivningar,
+    kod programmet gjort), svarar klicket med ett meddelande. Medan C64:an kör är pricken under en stilla pekare
+    den nya bildrutans skrivning på samma plats (register, rad, cykel), så att rutan står kvar och klicket går
+    fram; förr släcktes den vid varje bildruta tills pekaren rörde sig. En
     read-modify-write (`inc`, `asl $d019`) är en prick med båda värdena. Gruppen runt prickarna räknar bildrutans
     skrivningar per register. `AsmC64.vicWrites(now)` (`VicWriteMark`) tar skrivningarna som bilden spelas upp med,
     nu med instruktionens adress och bytes, och `$D012`, `$D019` och `$D01A`, som bilden inte använder

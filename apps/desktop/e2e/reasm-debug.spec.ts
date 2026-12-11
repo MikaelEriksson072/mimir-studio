@@ -1348,6 +1348,138 @@ test('the debugger follows code the program moved or made: a copy is shown at th
   });
 });
 
+/** 10 SYS2061: a write to the border in the program itself, the screen switched off (no bad lines) with the interrupts
+ *  held, then six bytes put at $0300 one by one (the listing has them nowhere) and run there: the background written
+ *  over and over, nine cycles a round, so seven times a line and each frame at the same places
+ *    080d sei / 080e inc $d020 / 0811 lda #$0b / 0813 sta $d011 / 0816 lda #$ce / 0818 sta $0300 … / 0834 jmp $0300
+ *    0300 dec $d021 / 0303 jmp $0300 */
+const MADE = [0x01, 0x08, 0x0b, 0x08, 0x0a, 0x00, 0x9e, 0x32, 0x30, 0x36, 0x31, 0x00, 0x00, 0x00,
+  0x78, 0xee, 0x20, 0xd0, 0xa9, 0x0b, 0x8d, 0x11, 0xd0,
+  0xa9, 0xce, 0x8d, 0x00, 0x03, 0xa9, 0x21, 0x8d, 0x01, 0x03, 0xa9, 0xd0, 0x8d, 0x02, 0x03,
+  0xa9, 0x4c, 0x8d, 0x03, 0x03, 0xa9, 0x00, 0x8d, 0x04, 0x03, 0xa9, 0x03, 0x8d, 0x05, 0x03,
+  0x4c, 0x00, 0x03];
+
+test('a click on a write\'s dot on the C64 screen shows its instruction: the listing\'s where the listing has it, the live code there where the program made the code, also as the C64 runs', async ({ app, page, workDir }) => {
+  const vice = 'C:\\C64\\VICE';
+  const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };
+  test.skip(!process.env.C64_ROMS && !found(), 'needs VICE\'s ROMs');
+  const file = join(workDir, 'made.prg');
+  writeFileSync(file, Uint8Array.from(MADE));
+  await waitForListing(page);
+  await stubDialogs(app, { open: [file] });
+  await page.keyboard.press('Control+o');
+  await expect(toast(page, 'Loaded made.prg at $0801')).toBeVisible();
+  await waitForListing(page);
+  await runsIn(page, /whole C64/);
+  await page.keyboard.press('Control+F5');
+  const bar = page.getByRole('group', { name: 'Debugging' }), panel = page.getByRole('complementary', { name: 'Debugger' });
+  await expect(bar).toContainText('the whole C64: RUN typed at READY', { timeout: 30_000 });
+  await expect(pcAdr(page)).toHaveText('080d');
+  const live = page.getByRole('region', { name: 'Live code' }), screen = page.getByRole('region', { name: 'C64 screen' });
+  const pick = live.getByRole('radiogroup', { name: 'Shown in the listing\'s place' });
+  const liveOn = pick.getByRole('radio', { name: 'LIVE' }), listingOn = pick.getByRole('radio', { name: 'LISTING' });
+  const wrote = screen.getByRole('group', { name: /^VIC write\./ }), looked = live.locator('tr.look');
+  const showScreen = async () => { await page.getByRole('tab', { name: 'C64 screen', exact: true }).click(); await expect(screen.getByRole('img')).toBeVisible(); };
+  /** the pointer on a dot of the made code's writes: they are in seven columns, on every line */
+  const onDot = async () => {
+    const pic = await settledBox(screen.getByRole('img'));
+    await page.mouse.move(pic.x + 1, pic.y + pic.height / 2 - 20);
+    for (let x = 2; x < pic.width - 2 && !(await wrote.count()); x += 3) await page.mouse.move(pic.x + x, pic.y + pic.height / 2);
+    await expect(wrote).toHaveAttribute('aria-label', /^VIC write\. \$D021 = \$[0-9A-F]{2} · Background colou?r.* · line \d+, cycle \d+( \(the frame before\))? · dec \$d021 at \$0300.* · Click: show it in the code$/);
+  };
+
+  await test.step('a write the listing has: the click shows the listing, its cursor on the instruction', async () => {
+    await page.keyboard.press('F8');
+    await expect(pcAdr(page)).toHaveText('080e');
+    await page.keyboard.press('F8');
+    await expect(pcAdr(page)).toHaveText('0811');
+    await expect(liveOn).toBeChecked();
+    await showScreen();
+    await screenView(screen, 'Raster view', true);
+    expect(await screenView(screen, 'Register writes')).toBe(true);
+    await expect(screen.getByRole('group', { name: /^Writes to the VIC in the frame/ })).toHaveAttribute('aria-label', /: 1, \$D020 ×1$/);
+    const beam = screen.getByRole('group', { name: /^Raster beam\./ });
+    const [, line, cycle] = /^Raster beam\. Line (\d+):.* · cycle (\d+)/.exec((await beam.getAttribute('aria-label')) ?? '')!;
+    const pic = await settledBox(screen.getByRole('img')), k = pic.width / 384;
+    for (let back = 1; back <= 5 && !(await wrote.count()); back++) {
+      const t = Number(line) * 63 + Number(cycle) - back, x = Math.max(0, Math.min(383, 8 * (t % 63) - 96)), y = Math.max(0, Math.min(271, Math.floor(t / 63) - 16));
+      await page.mouse.move(pic.x + (x + 0.5) * k, pic.y + (y + 0.5) * k);
+    }
+    await expect(wrote).toHaveAttribute('aria-label', /^VIC write\. \$D020 = \$[0-9A-F]{2} · Border colou?r · line \d+, cycle \d+ · inc \$d020 at \$080e.* · Click: show it in the code$/);
+    await page.mouse.down(); await page.mouse.up();
+    await expect(listingOn).toBeChecked();
+    await expect(listing(page).locator('.row.cur .adr')).toHaveText('080e');
+    await expect(looked).toHaveCount(0);
+    await page.mouse.move(0, 0);
+  });
+
+  await test.step('a write of code the program made, the run standing elsewhere: the click shows the live code at the write\'s instruction, its line marked, until the run moves', async () => {
+    await page.keyboard.press('Control+Enter');
+    await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
+    await page.waitForTimeout(400);
+    await page.getByRole('button', { name: 'Pause' }).click();
+    await expect(page.getByRole('button', { name: /^Continue/ })).toBeVisible();
+    await expect(live).toContainText(/Live code at \$030[03], not in the listing/);
+    // (the run put in the program again, where the listing is: the frame's writes are the made code's still)
+    await page.getByRole('tab', { name: 'Registers', exact: true }).click();
+    await panel.getByRole('button', { name: 'Register PC' }).click();
+    await panel.getByLabel('Register PC').fill('$080d');
+    await panel.getByLabel('Register PC').press('Enter');
+    await expect(pcAdr(page)).toHaveText('080d');
+    await listingOn.click();
+    await expect(live.locator('table')).toHaveCount(0);
+    await showScreen();
+    await onDot();
+    await page.mouse.down(); await page.mouse.up();
+    // the live code, in the listing's place: the lines around $0300, the instruction's marked, and the head says what it is
+    await expect(liveOn).toBeChecked();
+    await expect(looked.locator('.live-adr')).toHaveText('0300');
+    await expect(looked).toContainText('dec');
+    await expect(looked).toHaveAttribute('aria-current', 'location');
+    await expect(looked).toBeInViewport();
+    await expect(live).toContainText(/Live code at \$0300: the dec \$d021 that wrote \$D021 on line \d+, cycle \d+( of the frame before)?.* · the run stands at \$080d/);
+    await expect(live.locator('tr.at-pc')).toHaveCount(0);
+    await shot(page, 'reasm-write-dot-live');
+    // Show the PC: the code where the run is again
+    await live.getByRole('button', { name: 'Show the PC' }).click();
+    await expect(looked).toHaveCount(0);
+    await expect(live).toContainText('Live code at $080d, in the listing');
+    await expect(live.locator('tr.at-pc .live-adr')).toHaveText('080d');
+    await expect(live.getByRole('button', { name: 'Show the PC' })).toHaveCount(0);
+    // (asked for again, and a step: the run moved, and the live code is the PC's)
+    await page.mouse.move(0, 0);
+    await onDot();
+    await page.mouse.down(); await page.mouse.up();
+    await expect(looked.locator('.live-adr')).toHaveText('0300');
+    await page.mouse.move(0, 0);
+    // (the bar's Step: the click left the keys with the C64's keyboard)
+    await bar.getByRole('button', { name: /^Step/ }).click();
+    await expect(pcAdr(page)).toHaveText('080e');
+    await expect(looked).toHaveCount(0);
+    await expect(live.locator('tr.at-pc .live-adr')).toHaveText('080e');
+  });
+
+  await test.step('as the C64 runs: the dot under a pointer held still stays the frame\'s write there, and a click on it shows its instruction', async () => {
+    await bar.getByRole('button', { name: /^Continue/ }).click();
+    await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
+    await expect(screen.getByRole('img')).toBeVisible();
+    await page.waitForTimeout(300);
+    await onDot();
+    // (frames go by: the write under the pointer is each new frame's)
+    for (let n = 0; n < 5; n++) { await page.waitForTimeout(120); await expect(wrote).toHaveCount(1); }
+    await page.mouse.down(); await page.mouse.up();
+    await expect(looked.locator('.live-adr')).toHaveText('0300');
+    await expect(live).toContainText(/Live code at \$0300: the dec \$d021 that wrote \$D021 on line \d+, cycle \d+.* · the program is running/);
+    await page.mouse.move(0, 0);
+    await page.getByRole('button', { name: 'Pause' }).click();
+    await expect(page.getByRole('button', { name: /^Continue/ })).toBeVisible();
+    await expect(looked).toHaveCount(0);
+    await expect(live).toContainText(/Live code at \$030[03], not in the listing/);
+    await bar.getByRole('button', { name: 'Stop' }).click();
+    await expect(toast(page, /^Debugging stopped\. Stopped at \$/)).toBeVisible();
+  });
+});
+
 test('a tape\'s boot file that starts itself as it loads is loaded by the KERNAL for Debug: LOAD typed at READY, the run at the file\'s first instruction in the middle of the load', async ({ app, page }) => {
   const vice = 'C:/C64/VICE';
   const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };

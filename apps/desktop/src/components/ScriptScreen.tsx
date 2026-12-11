@@ -79,12 +79,13 @@ export interface ScriptScreenProps {
   lines?: (VicLineUse | null)[] | null;
   /** the writes to the VIC's registers of the frame shown (AsmC64.vicWrites): with Raster on and `writesOn`, a dot each
    *  where the beam was (its colour what it sets), the dot under the pointer saying the write and its instruction (the
-   *  instruction's place in words: `writeWhere`) and a click on it going to that instruction (`onWrite`) */
+   *  instruction's place in words: `writeWhere`) and a click on it going to that instruction (`onWrite`: its address
+   *  and the write itself) */
   writes?: VicWriteMark[] | null;
   writesOn?: boolean;
   onWritesOn?: (on: boolean) => void;
   writeWhere?: ((at: number) => string | null) | null;
-  onWrite?: ((at: number) => void) | null;
+  onWrite?: ((at: number, w: VicWriteMark) => void) | null;
   raster?: boolean;
   onRaster?: (on: boolean) => void;
   /** where the VIC drew the sprites in the frame shown (AsmC64.vicSprites): given with `picture` and `onSpritesOn`, the
@@ -556,8 +557,13 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
   const hotRef = useRef<VicWriteMark | null>(null);
   const hotTo = (w: VicWriteMark | null) => { hotRef.current = w; setHot(o => (o === w ? o : w)); };
   useEffect(() => { if (!shownWrites) hotTo(null); }, [shownWrites]);
-  // (a new frame's writes: the one under the pointer is looked for again as the pointer moves)
-  useEffect(() => { if (hotRef.current && shownWrites && !shownWrites.includes(hotRef.current)) hotTo(null); }, [shownWrites]);
+  // (a new frame's writes, as the C64 runs on: the dot under the pointer is the new frame's write at the same place, so
+  // that a pointer held still on a dot keeps it, and a click on it goes to its instruction; none there: looked for
+  // again as the pointer moves)
+  useEffect(() => {
+    const h = hotRef.current;
+    if (h && shownWrites && !shownWrites.includes(h)) hotTo(shownWrites.find(w => w.reg === h.reg && w.line === h.line && w.cycle === h.cycle && w.before === h.before) ?? null);
+  }, [shownWrites]);
   const [aim, setAim] = useState<RasterAim | null>(null);
   /** the aim the pointer last showed: a click runs to that line (a click's own coordinates are whole pixels, the pointer's are not, and may be a line off) */
   const aimRef = useRef<RasterAim | null>(null);
@@ -902,7 +908,7 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
           if (marking) { const s = markRef.current ?? squareAt(e); if (s && onSquare) { onSquare(s); setMarking(false); } return; }
           // (on a write's dot: its instruction in the code)
           const w = hotRef.current;
-          if (w && onWrite) { onWrite(w.at); return; }
+          if (w && onWrite) { onWrite(w.at, w); return; }
           if (!aimOn) return;
           const a = aimRef.current ?? aimAt(e);
           if (a) onRasterLine!(a.line);

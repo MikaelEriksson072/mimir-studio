@@ -3392,6 +3392,9 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .reasm-live-code:focus-visible { box-shadow: inset 0 0 0 1px var(--accent-hi); }
 .live-row.ran .live-adr { color: var(--fg-1); }
 .live-row.at-pc { background: color-mix(in srgb, var(--live) 28%, transparent); box-shadow: inset 3px 0 0 var(--live); }
+/* (a place asked for, shown in the PC's place: the instruction a write's dot on the C64 screen is of) */
+.live-row.look { background: color-mix(in srgb, var(--bm-amber) 22%, transparent); box-shadow: inset 3px 0 0 var(--bm-amber); }
+.live-row.look .live-adr { color: var(--bm-amber); }
 .live-row.at-pc.at-pc-bp { background: color-mix(in srgb, var(--err) 30%, transparent); box-shadow: inset 3px 0 0 var(--err); }
 .row.at-pc { background: color-mix(in srgb, var(--accent) 26%, transparent); box-shadow: inset 3px 0 0 var(--accent); }
 .row.at-pc.at-pc-bp { background: color-mix(in srgb, var(--err) 30%, transparent); box-shadow: inset 3px 0 0 var(--err); }

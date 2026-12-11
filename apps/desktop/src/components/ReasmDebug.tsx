@@ -19,7 +19,7 @@ import { profileAddrOf, profileLineOf, type Profile, type ProfileSummary, type R
 import { RasterPane } from './AsmRaster';
 import { ProfilePane } from './AsmProfile';
 import { keepInView, useTracedSince } from '../lib/livecode';
-import { asListed, copiedFrom, listedAt, liveLines, liveSpan, LIVE_CODE, type LiveLine, type LiveListed, loadStopChoices, loadStopText, sameLoadStop, type LoadStop, type MediaTimeline, type VicLineUse, type VicSpriteShow, type VicWriteMark } from '@mimir/core';
+import { asListed, copiedFrom, listedAt, liveLines, liveSpan, LIVE_CODE, type LiveLine, type LiveListed, loadStopChoices, loadStopText, sameLoadStop, VIC_BANK, type LoadStop, type MediaTimeline, type VicLineUse, type VicSpriteShow, type VicWriteMark } from '@mimir/core';
 import { RunBack, VIC_SCREEN, type BackEnd, type BackFrame, type BackStops } from '@mimir/core';
 import { screenHitText, screenKey, type ScreenHit, type ScreenStop } from '@mimir/core';
 import { keepWatchSeen, newWatchState, watchAfter, watchBefore, watchCond, watchNext, watchOnSentence, watchSet, type WatchHit, type WatchSet, type WatchState, AsmC64, asmC64Text, asmEndText, asmLoopAt, asmLoopLeft, asmMachineMemory, c64Held, c64Key, C64Pace, C64_TURBO, PAL_CLOCK, cartModeName, crtMode, endedWell, h2, h4, reasmC64, reasmCallSite, reasmDebugProgram, reasmMachine, SPACE,
@@ -65,7 +65,15 @@ const readKind = (): ReasmMachineKind => (store.get<string | null>(KIND_KEY, nul
 /** What changes as the program runs on: the whole C64's picture (`n` tells one from the next; `beam`: where the raster
  *  beam was as it was drawn) and a count of the parts run. Kept apart from the window's own state, so that a run draws
  *  only the panel and the screen beside the listing each frame, not the window. */
-const useRun = create<{ pic: { p: VicScreen; n: number; beam: RasterBeam | null; lines: (VicLineUse | null)[]; writes: VicWriteMark[]; sprites: VicSpriteShow[]; media: MediaTimeline | null } | null; tick: number; slow: number; side: SideTab; code: CodeShown; rate: number | null; mark: number }>(() => ({ pic: null, tick: 0, slow: 0, side: 'regs', code: 'live', rate: null, mark: 0 }));
+const useRun = create<{ pic: { p: VicScreen; n: number; beam: RasterBeam | null; lines: (VicLineUse | null)[]; writes: VicWriteMark[]; sprites: VicSpriteShow[]; media: MediaTimeline | null } | null; tick: number; slow: number; side: SideTab; code: CodeShown; rate: number | null; mark: number; look: LiveLook | null }>(() => ({ pic: null, tick: 0, slow: 0, side: 'regs', code: 'live', rate: null, mark: 0, look: null }));
+/** A place of the machine's memory the live code shows in the PC's place: one that was asked for (a click on a write's
+ *  dot on the C64 screen) and that the listing does not have, or no longer has as memory does. `why`: what it is, in
+ *  words; `stay`: where the run was as it was asked for (stayOf): it is shown until the run moves; `n` tells one
+ *  asking from the next (the same place asked for again is scrolled to again). */
+interface LiveLook { a: Addr; why: string | null; stay: number; n: number }
+/** where a run is, for a place looked at (LiveLook): the PC it stands at, -1 running on */
+const stayOf = (d: Debugging, busy: boolean): number => (busy ? -1 : d.m.cpu.pc);
+const lookAway = () => { if (useRun.getState().look) useRun.setState({ look: null }); };
 /** which of the two a row too narrow for both shows beside the listing: the panel (the registers, the stack, the next
  *  instructions) or the C64's screen. A run in the C64's own time shows the screen, a stop the panel; a click on a tab
  *  picks the other until the next of them. */
@@ -341,6 +349,13 @@ export interface ReasmDebugger {
   /** stopped in the whole C64: on, fast, to the first instruction on raster `line` (on it now: its next time round);
    *  a breakpoint stops it first */
   runToLine: (line: number) => void;
+  /** the code at an address of the machine's shown (`why`: what is there, in words): the listing's instruction where
+   *  memory still has it as the listing does (the listing, its cursor on it), else the live code there, in the PC's
+   *  place until the run moves. For a write's dot on the C64 screen, whose instruction may be in a part the program
+   *  loaded or unpacked */
+  showAt: (a: Addr, why?: string | null) => void;
+  /** the place the live code shows in the PC's (showAt), while the run stands where it was asked for; null: the PC's */
+  look: LiveLook | null;
   /** the profile counts again from where the run is (what ran before is left out) */
   resetProfile: () => void;
   /** stopped: a register given another value (the PC: the instruction that runs next), and bytes written into memory
@@ -420,6 +435,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   const kind = kindNow;
   const [stopWritten, setStopWrittenState] = useState<boolean>(() => store.get<boolean>(WRITTEN_KEY, false) === true);
   const writtenRef = useRef(stopWritten); writtenRef.current = stopWritten;
+  const lookS = useRun(s => s.look);
   const setStopWritten = (on: boolean) => { store.set(WRITTEN_KEY, on); setStopWrittenState(on); };
   const [follow, setFollowState] = useState<boolean>(() => store.get<boolean>(FOLLOW_KEY, false) === true);
   const setFollow = (on: boolean) => { store.set(FOLLOW_KEY, on); setFollowState(on); };
@@ -685,7 +701,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
       try { m = reasmMachine(p, runScreenSize()); } catch (e) { toast(errorText(e), 'err'); return; }
     }
     const d: Debugging = { m, p, prev: null, watched: null, hits: new Map(), watch: newWatchState(), watchHit: null, screenHit: null, has, copies: new Map() };
-    showSide('regs'); showCode('live');
+    showSide('regs'); showCode('live'); lookAway();
     setSeen(null);
     setDbg(d); dbgRef.current = d;
     // (the project's cheats that are on: in the program's memory from its first instruction)
@@ -872,6 +888,14 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     const m = d.m;
     if (at(m) === a) { h.current.toast(`The run is at ${h.current.addrText(a)} already: Continue goes on to the next time it gets there, with a breakpoint on it`, 'info'); return; }
     go(() => at(m) === a, false, false);
+  };
+  const showAt = (a: Addr, why: string | null = null) => {
+    const d = dbgRef.current; if (!d) return;
+    const has = h.current.has;
+    // (a cartridge's bank by its bank address: the listing has it as the chip does)
+    const place: RunPlace = a > 0xffff && has(a) ? { at: a & 0xffff, addr: a, kind: 'listing' } : whereOf(d, has, a & 0xffff);
+    if (place.kind === 'listing') { lookAway(); h.current.onPlace(place.addr); showCode('listing'); return; }
+    useRun.setState(s => ({ code: 'live', look: { a: place.at, why, stay: stayOf(d, busyRef.current), n: (s.look?.n ?? 0) + 1 } }));
   };
   const runToLine = (line: number) => {
     const d = dbgRef.current; if (!d || !(d.m instanceof AsmC64) || busyRef.current) return;
@@ -1108,7 +1132,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
       if (busyRef.current) return `Pause first: ${snap.name} is of an earlier Debug, which takes the place of the run going on`;
       if (cur) parked(cur);
       useDebugDir.getState().setBack(false);
-      showSide('regs'); showCode('live'); setSeen(null);
+      showSide('regs'); showCode('live'); lookAway(); setSeen(null);
       enteredRef.current = null; setEntered(null); heldKeys.current.clear(); joyHeld.current = 0;
       driveTo.current = null; driveTold.current = null;
       d.prev = null; d.watched = null; d.watchHit = null; d.screenHit = null;
@@ -1184,10 +1208,11 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   const place = dbg ? whereOf(dbg, host.has) : null, shown = !!place && (place.kind === 'listing' || place.kind === 'copy');
   const pc = idle && shown ? place!.addr : null;
   const site = idle && place?.kind === 'rom' ? reasmCallSite(idle.p, idle.m) : null;
+  const look = dbg && lookS && lookS.stay === stayOf(dbg, busy) ? lookS : null;
   return {
     on: !!dbg, busy, whole: dbg?.m instanceof AsmC64, timed: busy && timed, follow, setFollow, pc, site, place, liveAt: idle && place?.kind === 'live' ? place.at : null, atBp: !!idle && !!place && host.breakpoints.has(place.addr) && !host.breakOff.has(place.addr), kind, setKind, live, seen, joy, setJoy, stopWritten, setStopWritten, entered, takeMemory,
     loadStops, switchLoadStop, clearLoadStops, loadMenu, goToTime,
-    start, now, steps, runTo, driveRunTo, driveStep, runToLine, setReg, setPcAt, poke, ram, pokeRam, cover, condNow, watchNext: watchNextNow, resetProfile, step, over, out, loop, cont, pause, stop, back, backOver, backOut, goBack, runBack, backward: busy && backward, canBack: !!idle && idle.m instanceof AsmC64 && idle.m.canStepBack, canBackOut: !!idle && idle.m instanceof AsmC64 && idle.m.canOutBack, d: dbg, host, c64Keys, c64Release,
+    start, now, steps, runTo, driveRunTo, driveStep, runToLine, showAt, look, setReg, setPcAt, poke, ram, pokeRam, cover, condNow, watchNext: watchNextNow, resetProfile, step, over, out, loop, cont, pause, stop, back, backOver, backOut, goBack, runBack, backward: busy && backward, canBack: !!idle && idle.m instanceof AsmC64 && idle.m.canStepBack, canBackOut: !!idle && idle.m instanceof AsmC64 && idle.m.canOutBack, d: dbg, host, c64Keys, c64Release,
     canFreeze: dbg?.m instanceof AsmC64 && dbg.m.canFreeze, freeze,
     takeSnap, snapWhy: snapWhyOf(dbg), snaps, goSnap, lastSnap, dropSnaps, snapTake, snapGo,
   };
@@ -1522,7 +1547,7 @@ export function ReasmDebugSide({ g, names: plain, rowWidth }: { g: ReasmDebugger
             beam={m instanceof AsmC64 ? pic?.beam ?? null : null} lines={m instanceof AsmC64 ? pic?.lines ?? null : null}
             media={m instanceof AsmC64 ? pic?.media ?? null : null} loadsOn={c64.loads} onLoadsOn={v => setC64({ loads: v })} lanes={c64.lanes} onLanes={l => setC64({ lanes: l })} onLoadAddr={a => { if (g.host.has(a)) { g.host.onPlace(a); showCode('listing'); } else g.host.onMemory(a); }} onLoadMenu={g.loadMenu}
             backOn={c64.back} onBackOn={v => setC64({ back: v })} onLoadGo={m instanceof AsmC64 && m.past ? g.goToTime : null}
-            writes={m instanceof AsmC64 ? pic?.writes ?? null : null} writesOn={c64.writes} onWritesOn={v => setC64({ writes: v })} writeWhere={a => { const n = g.host.nameOf(a); return n.startsWith('$') ? null : n; }} onWrite={a => { g.host.onPlace(a); if (g.host.has(a)) showCode('listing'); }}
+            writes={m instanceof AsmC64 ? pic?.writes ?? null : null} writesOn={c64.writes} onWritesOn={v => setC64({ writes: v })} writeWhere={a => { const n = g.host.nameOf(a); return n.startsWith('$') ? null : n; }} onWrite={(a, w) => g.showAt(a, `the ${w.ins} that wrote ${w.reg === VIC_BANK ? '$DD00' : `$${h4(0xd000 + w.reg).toUpperCase()}`} on line ${w.line}, cycle ${w.cycle}${w.before ? ' of the frame before' : ''}`)}
             sprites={m instanceof AsmC64 ? pic?.sprites ?? null : null} spritesOn={c64.sprites} onSpritesOn={v => setC64({ sprites: v })}
             squares={m instanceof AsmC64 ? g.host.screenStops.map(s => ({ x: s.x, y: s.y, on: s.on, off: s.off, hit: !g.busy && d.screenHit?.key === screenKey(s), name: g.host.breakInfo[screenKey(s)]?.name })) : null}
             onSquare={m instanceof AsmC64 ? g.host.onScreenMark : null} markReq={markReq}
@@ -1566,6 +1591,9 @@ function MediaBar({ media }: { media: ReasmMedia }) {
  * It has the whole place of the listing, so that one of the two is in view at a time: the switch in its head (LISTING |
  * LIVE) shows the listing, the re-assembler's code, instead, with the head left over it. Each Debug starts with the
  * live code, and a run that comes into memory the listing does not have shows it.
+ * A place that was asked for (g.showAt: a click on a write's dot on the C64 screen) and that the listing does not have
+ * as memory does is shown in the PC's place, its line marked and the head saying what it is, until the run moves or
+ * Show the PC is clicked.
  */
 export function ReasmLiveCode({ g, names, cursor, onMemory }: { g: ReasmDebugger; names: ReadonlyMap<Addr, string>; cursor: Addr | null; onMemory: (a: Addr) => void }) {
   // (drawn again as the program runs on, some ten times a second: a stop draws it through the debugger's own state)
@@ -1580,9 +1608,16 @@ export function ReasmLiveCode({ g, names, cursor, onMemory }: { g: ReasmDebugger
   // (the run came into memory the listing does not have: the live code is what is shown)
   const inLive = !!d && kind === 'live';
   useEffect(() => { if (inLive) showCode('live'); }, [inLive]);
+  // (a place asked for is shown in the PC's place, while the run stands where it was asked for)
+  const look = d ? g.look : null, lookN = useRef(0);
   // (the PC's line in view: the lines stay where they are while it is among them, step after step and as the program
-  // runs; when it leaves them it is put a third of the way down, the code that runs next under it)
-  useEffect(() => { keepInView(row.current, box.current, false, 1 / 3); }, [at, d, view, run]);
+  // runs; when it leaves them it is put a third of the way down, the code that runs next under it. A place asked for
+  // is put there each time it is asked for)
+  useEffect(() => {
+    const asked = !!look && look.n !== lookN.current;
+    lookN.current = look?.n ?? 0;
+    keepInView(row.current, box.current, asked, 1 / 3);
+  }, [at, d, view, run, look]);
   // (the instructions that ran since the lines were drawn last are lit: one after a step, the loop a run is in)
   const lit = useTracedSince(d ? d.m.trace : null);
   if (!d || at == null) return null;
@@ -1591,6 +1626,8 @@ export function ReasmLiveCode({ g, names, cursor, onMemory }: { g: ReasmDebugger
   const off = kind === 'copy' && place ? place.addr - place.at : 0;
   /** what the listing has at the machine's address `a`, where memory still has the files' bytes */
   const listed = (a: Addr): LiveListed => listedAt(check, peek, a, placeOf(m, has, a)) || (off ? listedAt(check, peek, a, a + off) : 0);
+  /** (the place asked for starts a line: an instruction ran there) */
+  const listedOr = look ? (a: Addr): LiveListed => (a === look.a ? LIVE_CODE : listed(a)) : listed;
   /** the address a breakpoint on the line at `a` is kept by: the listing's (a cartridge's bank by its bank address,
    *  a copy's line by the instruction it was copied from), else the address itself */
   const breakAt = (a: Addr): Addr => {
@@ -1619,8 +1656,8 @@ export function ReasmLiveCode({ g, names, cursor, onMemory }: { g: ReasmDebugger
     g.host.onMenu(e.clientX, e.clientY, items);
   };
   // (the lines are those of the PC's page and the pages around it, so a step or a loop does not move them)
-  const span = liveSpan(at);
-  const lines = view === 'live' ? liveLines(peek, m.cover, at, span.from, span.to, names, listed) : [];
+  const span = liveSpan(look ? look.a : at);
+  const lines = view === 'live' ? liveLines(peek, m.cover, at, span.from, span.to, names, listedOr) : [];
   const wrote = kind === 'live' ? writtenAround(a => m.wroteAt(a), at) : null;
   const inRom = at >= 0xe000 ? 'the KERNAL' : at >= 0xa000 && at < 0xc000 ? 'BASIC' : 'a ROM';
   const name = names.get(at), named = name ? <span className="dim"> · {name}</span> : null, pc = <b className="mono">${h4(at)}</b>;
@@ -1647,7 +1684,11 @@ export function ReasmLiveCode({ g, names, cursor, onMemory }: { g: ReasmDebugger
       <>The listing, the program as its files have it: the run is not here but at {pc}, in live code</>,
       `${LISTED} The run stands in memory the listing does not have, which LIVE shows`],
   };
-  const [liveText, liveTitle, listingText, listingTitle] = head[kind];
+  const [liveText, liveTitle, listingText, listingTitle] = look
+    ? [<>Live code at <b className="mono">${h4(look.a)}</b>{look.why ? <>: {look.why}</> : null}{names.get(look.a) ? <span className="dim"> · {names.get(look.a)}</span> : null}<span className="dim"> · {run ? 'the program is running' : <>the run stands at ${h4(at)}</>}</span></>,
+      'The machine\'s memory at the place asked for, read as code as it is now: the line marked is the instruction there. The listing does not have it as memory does (a part the program loaded, code it unpacked, copied or made, a ROM). It is shown until the run moves (a step, Continue); Show the PC shows the code where the run is',
+      head[kind][2], head[kind][3]] as const
+    : head[kind];
   return (
     <section className={cx('reasm-live', view === 'live' ? 'over' : 'under', `k-${kind}`)} aria-label="Live code">
       <div className="reasm-live-head">
@@ -1657,7 +1698,8 @@ export function ReasmLiveCode({ g, names, cursor, onMemory }: { g: ReasmDebugger
         </div>
         <span className="small" title={view === 'live' ? liveTitle : listingTitle}>{view === 'live' ? liveText : listingText}</span>
         <span className="grow" />
-        {kind !== 'run' && <button className="btn small ghost" onClick={() => onMemory(at)} title="Show this address in Memory, which has the machine's memory while the program is debugged">Show in Memory</button>}
+        {look && view === 'live' && <button className="btn small ghost" onClick={lookAway} title="Show the live code where the run is again: the line that runs next">Show the PC</button>}
+        {(kind !== 'run' || look) && <button className="btn small ghost" onClick={() => onMemory(look ? look.a : at)} title="Show this address in Memory, which has the machine's memory while the program is debugged">Show in Memory</button>}
         {wrote && <button className="btn small" onClick={() => g.takeMemory(true)} title="The memory the run wrote around here as a file of this project, beside the files it has: the analysis reads the code from where the run stands. Debugging ends">Add to this project</button>}
         {wrote && <button className="btn small" onClick={() => g.takeMemory(false)} title="The memory the run wrote around here as a program of its own, in a project of its own, its start where the run stands. Debugging ends">Open as a new project</button>}
       </div>
@@ -1667,7 +1709,7 @@ export function ReasmLiveCode({ g, names, cursor, onMemory }: { g: ReasmDebugger
             // (a breakpoint is the listing's where the listing has the address: a cartridge's bank by its bank address)
             const ba = breakAt(l.a), bp = breakpoints.has(ba), listedHere = has(ba);
             return (
-              <tr key={l.a} ref={l.a === at ? row : undefined} className={cx('live-row', l.a === at && 'at-pc', l.a === at && bp && !breakOff.has(ba) && 'at-pc-bp', l.data && 'data', l.ran && 'ran', !l.data && lit.has(c64 ? c64.here(l.a) : l.a) && 'lit', listedHere && cursor != null && cursor >= ba && cursor < ba + l.n && 'cur')}
+              <tr key={l.a} ref={l.a === (look ? look.a : at) ? row : undefined} aria-current={look && l.a === look.a ? 'location' : undefined} className={cx('live-row', look && l.a === look.a && 'look', l.a === at && 'at-pc', l.a === at && bp && !breakOff.has(ba) && 'at-pc-bp', l.data && 'data', l.ran && 'ran', !l.data && lit.has(c64 ? c64.here(l.a) : l.a) && 'lit', listedHere && cursor != null && cursor >= ba && cursor < ba + l.n && 'cur')}
                 // (a line the listing has: the listing's cursor goes there, for the keys that go by it and the inspector)
                 onClick={() => { if (listedHere && !g.busy) g.host.onPlace(ba); }} onContextMenu={e => menu(e, l)}
                 onDoubleClick={() => { if (!l.data && l.a !== at && !g.busy) g.runTo(ba); }} title={l.data || g.busy ? undefined : l.a === at ? 'This instruction runs next' : 'Double-click: run on to this instruction'}>

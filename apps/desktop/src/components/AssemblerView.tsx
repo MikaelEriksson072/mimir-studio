@@ -1700,7 +1700,12 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   /** a write to the VIC on the C64 screen (spec 10.7): its instruction's place in the sources, and going there */
   const writeLine = (a: Addr) => { const c = dbg?.m instanceof AsmC64 ? dbg.c : kept?.rasterOf; return c ? asmLineAt(c, a) : null; };
   const writeWhere = (a: Addr) => { const l = writeLine(a); return l ? `${l.file} line ${l.line}` : null; };
-  const writeGo = (a: Addr) => { const l = writeLine(a); if (l && (paths.has(l.file) || l.file in outside || isOutsidePath(l.file))) openFile(l.file, { line: l.line || 1 }); };
+  const writeGo = (a: Addr) => {
+    const l = writeLine(a);
+    if (l && (paths.has(l.file) || l.file in outside || isOutsidePath(l.file))) { openFile(l.file, { line: l.line || 1 }); return; }
+    // (the KERNAL's own writes as the C64 starts, code the program copied or made: said, so that the click is answered)
+    toast(`The instruction at $${h4(a & 0xffff)} is at no line of the sources${l ? ` (${l.file} is not a file of the project)` : ''}: there is no line to show`, 'info');
+  };
   const rasterView = (): AsmRasterView | null => {
     const d = dbg?.m instanceof AsmC64 ? dbg : null;
     const c = d ? d.c : kept?.rasterOf, name = (a: Addr) => c?.check.labels.get(a) ?? null;
