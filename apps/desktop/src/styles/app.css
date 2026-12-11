@@ -2703,6 +2703,43 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .asm-block .ab-sid { margin: 0; }
 .asm-block .ab-typed { margin: 0; }
 .asm-block .ab-typed textarea { width: 100%; box-sizing: border-box; min-height: 58px; font-size: 13px; line-height: 1.45; }
+/* a comment block (the kind Comment): the templates on the left, their fields or their design on the right, the lines under them */
+.asm-comment-block.modal { width: min(920px, 95vw); }
+.asm-comment-block .cmb-grid { display: grid; grid-template-columns: 220px 1fr; gap: 14px; align-items: start; }
+.asm-comment-block .cmb-side { display: flex; flex-direction: column; gap: 8px; }
+.asm-comment-block .cmb-side > .btn { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; }
+.asm-comment-block .cmb-list { max-height: 380px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; padding: 2px; }
+.asm-comment-block .cmb-item { align-items: flex-start; }
+.asm-comment-block .cmb-first-own { margin-top: 4px; border-top: 1px solid var(--line); border-top-left-radius: 0; border-top-right-radius: 0; }
+.asm-comment-block .cmb-about { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: normal; }
+.asm-comment-block .cmb-main { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.asm-comment-block .cmb-about-line { margin: 0; color: var(--fg-2); }
+.asm-comment-block .cmb-fields { display: flex; flex-direction: column; gap: 6px; }
+.asm-comment-block .cmb-field { display: grid; grid-template-columns: 130px 1fr; gap: 10px; align-items: start; font-size: 12px; color: var(--fg-2); }
+.asm-comment-block .cmb-field.grow { flex: 1; grid-template-columns: auto 1fr; }
+.asm-comment-block .cmb-label { padding-top: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.asm-comment-block .cmb-field input, .asm-comment-block .cmb-field textarea { width: 100%; box-sizing: border-box; font-size: 12.5px; }
+.asm-comment-block .cmb-field textarea { min-height: 44px; resize: vertical; line-height: 1.4; }
+.asm-comment-block .ab-preview pre { max-height: 300px; line-height: 1.35; }
+.asm-comment-block .cmb-design { display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--line); border-radius: 6px; padding: 10px; }
+.asm-comment-block .cmb-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12px; }
+.asm-comment-block .cmb-head { color: var(--fg-3); }
+.asm-comment-block .cmb-row .check { display: inline-flex; align-items: center; gap: 5px; }
+.asm-comment-block .cmb-inline { display: inline-flex; align-items: center; gap: 6px; color: var(--fg-2); }
+.asm-comment-block .cmb-num { width: 54px; }
+.asm-comment-block .cmb-rules { display: flex; flex-direction: column; gap: 4px; }
+.asm-comment-block .cmb-rule { display: grid; grid-template-columns: 150px repeat(3, 1fr); gap: 8px; align-items: center; font-size: 12px; }
+.asm-comment-block .cmb-rule .check { display: inline-flex; align-items: center; gap: 5px; }
+.asm-comment-block .cmb-part { width: 100%; box-sizing: border-box; }
+.asm-comment-block .cmb-text-mark { text-align: center; font-style: italic; }
+.asm-comment-block .cmb-title-text { flex: 1; min-width: 120px; }
+.asm-comment-block .cmb-design-fields { display: flex; flex-direction: column; gap: 4px; }
+.asm-comment-block .cmb-dfield { display: grid; grid-template-columns: 1fr 160px 1fr auto; gap: 8px; align-items: center; font-size: 12px; }
+.asm-comment-block .cmb-dfield input, .asm-comment-block .cmb-dfield select { width: 100%; box-sizing: border-box; }
+.asm-comment-block .cmb-dfield-tools { display: inline-flex; gap: 2px; }
+.asm-comment-block .cmb-dfield-tools .btn { width: 24px; padding: 0; justify-content: center; }
+.asm-comment-block .cmb-auto-sample { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.asm-comment-block .cmb-design-foot { padding-top: 4px; border-top: 1px solid var(--line); }
 /* a script block (the kind Script): the script, its inputs and outputs a row each, what a run made */
 .asm-script-block.modal { width: min(860px, 94vw); }
 .asm-script-block .scb-script { height: 26px; min-width: 260px; max-width: 420px; border-radius: 5px; border: 1px solid var(--line-2); background: var(--panel-2); color: var(--fg); font-size: 13px; padding: 0 6px; }

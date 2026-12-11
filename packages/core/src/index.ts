@@ -156,6 +156,7 @@ export { asmLint, type AsmLint, type AsmLintKind } from './asm-lint';
 export { asmSuggest, type AsmSuggestion } from './asm-suggest';
 export { asmFormat, asmFormatRules, asmFormatText, DEFAULT_ASM_FORMAT, type AsmFormatChange, type AsmFormatRules, type AsmFormatted } from './asm-format';
 export { asmLoopAt, asmLoopLeft, type AsmLoop } from './asm-loop';
+export { COMMENT_DATE_FORMATS, COMMENT_FIELD_KINDS, COMMENT_LIMITS, COMMENT_TEMPLATES, commentBlockText, commentDate, commentFieldValue, commentLabelAt, commentPrefs, commentTemplate, commentTemplateOwn, commentTitleValue, type CommentBlock, type CommentContext, type CommentDateFormat, type CommentField, type CommentFieldKind, type CommentInput, type CommentPrefs, type CommentRule, type CommentTemplate } from './comment-blocks';
 export { ASM_TEMPLATES, asmTemplateFile, asmTemplateSid, asmTemplateText, type AsmTemplate, type AsmTemplateFile, type AsmTemplateId, type AsmTemplateNaming, type AsmTemplateSetting, type AsmTemplateSid } from './asm-templates';
 export { kickToTass, type Converted } from './code-convert';
 export { patchIn64tass, scriptIn64tass, type Moved } from './script-convert';

@@ -23,6 +23,8 @@ export interface AsmAsk {
   mcs?: { at: Addr; mc: boolean | null }[];
   /** (blockType) the type the lines of the block at the caret are given: a mark's kind, or code (no mark) */
   markKind?: BlockKind;
+  /** (block) `comment`: the dialog starts at the kind Comment, a comment block from a template */
+  comment?: boolean;
   kind?: AsmBlockKind; lib?: LibraryRef; text?: string; changes?: AsmByteChange[]; files?: AsmDropped[]; at?: string | null;
   id?: string; dir?: 1 | -1; line?: number; end?: number | null; libKind?: CodeLibKind; libInto?: string; insert?: AsmInsert; template?: AsmTemplateAdd; script?: ScriptAssemblerRequest; debug?: ScriptDebugRequest;
 }
@@ -107,7 +109,7 @@ interface AsmLinkState {
   /** the main file built (what is not written yet is written first); null: it was not (the tab said why) */
   buildPrg: () => Promise<AsmBuilt | null>;
   set: (p: Partial<Omit<AsmLinkState, 'set' | 'reset' | 'request' | 'showAddr'>>) => void;
-  request: (what: AsmAsk['what'], o?: Pick<AsmAsk, 'markKind' | 'mcs' | 'kind' | 'lib' | 'text' | 'changes' | 'files' | 'at' | 'id' | 'dir' | 'line' | 'end' | 'libKind' | 'libInto' | 'insert' | 'template' | 'script' | 'debug'>) => void;
+  request: (what: AsmAsk['what'], o?: Pick<AsmAsk, 'markKind' | 'mcs' | 'kind' | 'lib' | 'comment' | 'text' | 'changes' | 'files' | 'at' | 'id' | 'dir' | 'line' | 'end' | 'libKind' | 'libInto' | 'insert' | 'template' | 'script' | 'debug'>) => void;
   showAddr: (addr: Addr) => void;
   /** the project closed: nothing is kept */
   reset: () => void;

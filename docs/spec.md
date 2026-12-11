@@ -5690,6 +5690,52 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     vars tokens den har eller kan få genom att läsa just den raden; efter att format assist lagt upp raden ovanför har
     den inte det förrän dess tokenizer, som väntar medan tangenter kommer, hunnit ikapp, och ett `*` som skrevs
     direkt fick inget `*/` (e2e-testet: 5 av 5 fel). Därför ber `/` som skrivs om radens tokens (en rad eller två).
+- **Kommentarsblock** (`comment-blocks.ts`, `components/AsmCommentBlock.tsx`, 2026-12-11). Användaren: "gör det möjligt
+  att designa egna custom comments block, du anger hur ramen skall se ut. Du skall också kunna lägga till automatisk
+  skapar datum. Skapa några templets att välja på. Till exempel: description,parameters,returns fält och annan
+  information du kan tänka dig." Insert block har en nionde sort, **Comment**: en kommentar i en ram, gjord av en mall,
+  som sätts in ovanför markörens rad. Också i editorns meny (Insert comment block…) och paletten (Insert a comment
+  block…), som öppnar Insert block vid sorten Comment.
+  - **Mallarna** (`COMMENT_TEMPLATES`, alla 64 kolumner breda): Routine (`//====`, namnet, `//----`, Description,
+    Parameters, Returns, Clobbers, Created), File header (en ruta `+---+` och `| … |`: filens namn, Project,
+    Description, Author, Created, Version 1.0), Macro (en blockkommentar i Javadoc-stil ` * `: Description,
+    Parameters, Example, Created), Interrupt (IRQ) (en ruta av `*`: Raster line, Description, Next IRQ, Cycles,
+    Created), Data table (Description, Format, Size, Used by, Created), Section (namnet i mitten mellan två `=`-linjer)
+    och Note (en blockkommentar i en ruta av stjärnor: texten, By, Date; tomma fält utelämnas).
+  - **Fälten** fylls i: titeln är etiketten som blocket gäller (på markörens rad eller första kodraden under den,
+    tomma rader och kommentarer överhoppade: Kicks `name:`, `.macro`/`.function`/`.const`/… , 64tass ord i kolumn 0
+    som inte är en instruktion, `name .macro`, `name =`; `commentLabelAt`), filens namn eller en text. Ett fält är text
+    (en rad eller flera), **datumet det görs** (`date`, eller med klockslag `datetime`, i formatet mallen anger:
+    2026-12-31, 31.12.2026, 12/31/2026 eller 31 Dec 2026), filens namn, projektets namn eller användarens namn (som
+    sparas till nästa block). Allt kan ändras i dialogen innan det sätts in, och ett skrivet värde följer med till en
+    annan mall med samma fält.
+  - **Raderna**: värdena står efter den längsta etiketten, en text som inte ryms fortsätter på nästa rad under värdet
+    (mellan ord; ett ord som är längre än raden delas), flera rader står under varandra, tabbar blir mellanslag och
+    styrtecken tas bort. Raderna förhandsvisas i dialogen som de sätts in.
+  - **Design…** öppnar mallens ram och fält: namn och beskrivning; `//`-rader (`;` i 64tass) eller en blockkommentar
+    (`/*` … `*/`, i 64tass `.comment` … `.endc`); bredden (16–160 kolumner med kommentarens tecken, 0: så bred som
+    texten); linjen överst, under titeln och nederst, var och en på eller av med vad den börjar med, tecknen den fylls
+    med till bredden (inga: den sträcks inte) och vad den slutar med; vad varje textrad börjar och slutar med (slutet
+    vid ramens högra kant); titeln till vänster, i mitten eller ingen, och vad den är från början; fälten med etikett,
+    vad som fyller dem och värdet från början, flyttas upp och ner, tas bort och läggs till (24 som mest); om ett tomt
+    fält behåller sin rad (att fylla i senare) eller utelämnas; datumformatet. Save as a new template sparar en egen
+    mall (en inbyggd kopieras: "Routine (mine)"), Save och Delete the template för en egen. En ram som inte lämnar plats
+    för texten sägs och sparas inte.
+  - **Egna mallar** sparas av appen (`useUi.commentBlocks`, `kr.commentBlocks`, i alla projekt, 50 som mest), med
+    användarens namn och mallen som användes sist; när de läses kontrolleras de (`commentTemplate`, `commentPrefs`:
+    okända värden blir standard, bredd och längder begränsas).
+  - **Insättningen**: ovanför markörens rad i kolumn 1, med en tom rad före om raden ovanför har text och ingen efter
+    (den hör till koden under); på en tom rad i dess ställe. Ett ångra-steg, markören på raden blocket gäller.
+  - **Programmet ändras inte**: i en Kick Assembler-blockkommentar delas ett `*/` i texten (`* /`) innan raderna läggs
+    upp, så att raderna behåller ramens bredd (Kick Assembler läser inte `/*` i en kommentar som en ny); i 64tass får en
+    rad med `.comment` eller `.endc` ett `;` först (i stället för ett inledande mellanslag), eftersom 64tass läser dem i
+    en kommentar också efter en etikett och i alla skiftlägen (mätt med 64tass 1.57: `x .comment` öppnar en kommentar i
+    kommentaren, `;.endc` gör det inte); en rad som Mimir skulle läsa som en av sina markeringar (`// @block`, `; @script`
+    …) vägras med en förklaring.
+  - Mina val, inte användarens ord: mallarnas namn, fält och ramar, att titeln från början är etiketten under
+    markören, att blocket sätts in ovanför raden, datumformaten, att en egen mall gäller alla projekt.
+  - Inte byggt: mallar per projekt, ett block som uppdateras (till exempel ett ändringsdatum), att exportera och
+    importera mallar, fält som läses ur koden (parametrar ur ett `.macro`).
 - **Templates**: färdig kod (en raster-IRQ, en stabil raster-IRQ, en sprite-multiplexer, en scroller, musik i en IRQ)
   är en flik i *Macros and code*, se 10.8.
 - **Debuggerns rad** (2026-11-25): raden programräknaren står på markeras i koden (▶ och bandet, rött på en brytpunkt),

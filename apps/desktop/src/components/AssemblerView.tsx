@@ -11,7 +11,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
 import { AsmC64, asmFormat, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, asmRoutineAt, asmTestLines, asmLoopAt, asmLoopLeft, debugLiveData, profileRows, RunTrace, type ScriptDebugLive, runAsmTests, asmZeroPage, type ZpMap, asmLint, type AsmLint, ASM_TEMPLATES, asmTemplateFile, type AsmTemplateFile, hardwareInclude, type AsmTemplateId, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, C64Pace, C64_TURBO, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type RasterBeam, type VicLineUse, type VicWriteMark, type VicSpriteShow, type Roms, type VicScreen } from '@mimir/core';
-import { asmEncodingAt, debugCommandText } from '@mimir/core';
+import { asmEncodingAt, commentLabelAt, debugCommandText } from '@mimir/core';
 import { asmScriptBlockAt, asmScriptBlocks, blockWorld, checkScript, scriptBlockEdited, scriptBlockJob, scriptBlockRun, scriptBlockStates, type AsmScriptBlock, type BlockScript, type BlockWorld, type ScriptBlockPlan, type ScriptTemplate, type UserScript, type Vfs } from '@mimir/core';
 import { runScriptInWorker, stopScript } from '../lib/scriptrun';
 import type { BlockRan, BlockScriptChoice } from './AsmScriptBlock';
@@ -659,7 +659,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   /** (`soft`: the debugger's line, scrolled to only when it is out of view, the focus left where it is) */
   const reveal = useRef<{ path: string; line: number; col?: number; soft?: boolean } | null>(null);
   /** what the editor's keys and the gutter do (the editor is made once; these change every render) */
-  const keys = useRef({ blockRun: () => { }, blockEdit: () => { }, debugger: () => { }, block: () => { }, run: () => { }, build: () => { }, step: () => { }, over: () => { }, out: () => { }, loop: () => { }, back: () => { }, backOver: () => { }, backOut: () => { }, runBack: () => { }, snap: () => { }, lastSnap: () => { }, cont: () => { }, toggleBp: (_p: string, _line: number) => { }, write: () => { }, open: (_p: string, _o?: OpenAt) => { }, tab: (_step: number) => { }, closeTab: () => { },
+  const keys = useRef({ blockRun: () => { }, blockEdit: () => { }, debugger: () => { }, block: () => { }, comment: () => { }, run: () => { }, build: () => { }, step: () => { }, over: () => { }, out: () => { }, loop: () => { }, back: () => { }, backOver: () => { }, backOut: () => { }, runBack: () => { }, snap: () => { }, lastSnap: () => { }, cont: () => { }, toggleBp: (_p: string, _line: number) => { }, write: () => { }, open: (_p: string, _o?: OpenAt) => { }, tab: (_step: number) => { }, closeTab: () => { },
     bookmark: () => { }, bmJump: (_dir: 1 | -1) => { }, bmClick: (_p: string, _line: number) => { }, bmSync: () => { }, bmFlush: () => { }, codeLib: (_kind: CodeLibKind) => { },
     split: () => { }, side: (_p: string, _o?: OpenAt) => { } });
 
@@ -843,6 +843,8 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     // the caret is
     const here = (f: () => void) => () => { toPane(which); f(); };
     editor.addAction({ id: 'mimir.insertBlock', label: 'Insert block…', contextMenuGroupId: '1_modification', contextMenuOrder: 0, run: here(() => keys.current.block()) });
+    // (a comment block above the caret's line: Insert block at the kind Comment)
+    editor.addAction({ id: 'mimir.insertComment', label: 'Insert comment block…', contextMenuGroupId: '1_modification', contextMenuOrder: 0.05, run: here(() => keys.current.comment()) });
     // (the script block the caret is in: run again, or its dialog; the lens over its first line does the same)
     editor.addAction({ id: 'mimir.scriptBlockRun', label: 'Script block: run again', run: here(() => keys.current.blockRun()) });
     editor.addAction({ id: 'mimir.scriptBlockEdit', label: 'Script block: edit…', run: here(() => keys.current.blockEdit()) });
@@ -2008,7 +2010,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     stopped(d);
   };
   const lastSnapDbg = () => { const d = dbgRef.current, s = d ? debugSnaps('asm').find(x => x.run === d) : null; if (s) goSnapDbg(s); else if (d) toast('No snapshot is taken yet: Snapshots beside Stop, or Ctrl+F9', 'info'); };
-  keys.current = { ...keys.current, snap: takeSnapDbg, lastSnap: lastSnapDbg, debugger: () => void runInDebugger(), block: () => askBlock(), blockRun: () => blockAtCaret(true), blockEdit: () => blockAtCaret(false), run: () => void run(), build: () => void doBuild(false), step: () => (dirBack() ? backDbg() : stepDbg()), over: () => (dirBack() ? backOverDbg() : overDbg()), out: () => (dirBack() ? backOutDbg() : outDbg()), loop: loopDbg, back: backDbg, backOver: backOverDbg, backOut: backOutDbg, runBack: runBackDbg, cont: () => (dirBack() ? runBackDbg() : contDbg()), toggleBp,
+  keys.current = { ...keys.current, snap: takeSnapDbg, lastSnap: lastSnapDbg, debugger: () => void runInDebugger(), block: () => askBlock(), comment: () => askBlock(undefined, undefined, true), blockRun: () => blockAtCaret(true), blockEdit: () => blockAtCaret(false), run: () => void run(), build: () => void doBuild(false), step: () => (dirBack() ? backDbg() : stepDbg()), over: () => (dirBack() ? backOverDbg() : overDbg()), out: () => (dirBack() ? backOutDbg() : outDbg()), loop: loopDbg, back: backDbg, backOver: backOverDbg, backOut: backOutDbg, runBack: runBackDbg, cont: () => (dirBack() ? runBackDbg() : contDbg()), toggleBp,
     // (Ctrl+S writes the file of the editor used; in the split Ctrl+Tab is its next file and Ctrl+F4 closes it)
     write: () => { const p = act().path; if (p) void write(p); }, open: openFile, tab: step => { if (act().side) stepSide(step); else stepTab(step); },
     closeTab: () => { if (act().side) closeSplit(); else if (shownRef.current) closeTabs([shownRef.current]); }, codeLib: (k: CodeLibKind, into?: string) => codeLibAdd(k, into),
@@ -2049,7 +2051,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       if (end && e && monaco) requestAnimationFrame(() => requestAnimationFrame(() => { const m = e.getModel(); if (m && pathOfUri(m.uri) === ask.at) e.setSelection(new monaco.Range(ask.line!, 1, Math.min(end, m.getLineCount()), m.getLineMaxColumn(Math.min(end, m.getLineCount())))); }));
       return;
     }
-    if (ask.what === 'run') void run(); else if (ask.what === 'build') void doBuild(false); else if (ask.what === 'block') askBlock(ask.kind, ask.lib); else if (ask.what === 'debugger') void runInDebugger(); else if (ask.what === 'write') { if (ask.changes) void writeBytes(ask.changes); } else if (ask.what === 'drop') { if (ask.files) void dropFiles(ask.files, ask.at ?? null); } else if (ask.what === 'log') { if (ask.text) setBuild(b => (b ? { ...b, log: `${b.log}\n\n${ask.text}` } : b)); ui.set({ outTab: 'build', outFolded: false }); } else if (ask.what === 'disk') openDisk(null); else if (ask.what === 'blockType') { if (ask.markKind) setBlockType(ask.markKind); } else if (ask.what === 'blockMc') { if (ask.mcs?.length) setBlockMc(ask.mcs); } else void startDebug();
+    if (ask.what === 'run') void run(); else if (ask.what === 'build') void doBuild(false); else if (ask.what === 'block') askBlock(ask.kind, ask.lib, ask.comment); else if (ask.what === 'debugger') void runInDebugger(); else if (ask.what === 'write') { if (ask.changes) void writeBytes(ask.changes); } else if (ask.what === 'drop') { if (ask.files) void dropFiles(ask.files, ask.at ?? null); } else if (ask.what === 'log') { if (ask.text) setBuild(b => (b ? { ...b, log: `${b.log}\n\n${ask.text}` } : b)); ui.set({ outTab: 'build', outFolded: false }); } else if (ask.what === 'disk') openDisk(null); else if (ask.what === 'blockType') { if (ask.markKind) setBlockType(ask.markKind); } else if (ask.what === 'blockMc') { if (ask.mcs?.length) setBlockMc(ask.mcs); } else void startDebug();
   }, [ask]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { useAsmLink.getState().set({ building: !!build?.running }); }, [build?.running]);
   useEffect(() => { useAsmLink.getState().set({ main }); }, [main]);
@@ -2660,9 +2662,10 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   /** (`path`, `side`: the source and the editor it goes in, the one used when it was asked for) */
   /** (`sb`: what a script block's dialog works on, read when it was asked for: the source's text, the line a new block
    *  goes before or the block to change, the program as the sources made it then; `startScript`: the kind is Script) */
-  const [blockAsk, setBlockAsk] = useState<{ kind?: AsmBlockKind; lib?: LibraryRef | null; path: string; side: boolean; enc: string; startScript?: boolean;
+  /** (`label`: the name a comment block is for, the label of the caret's line or the next one below; `startComment`: the kind is Comment) */
+  const [blockAsk, setBlockAsk] = useState<{ kind?: AsmBlockKind; lib?: LibraryRef | null; path: string; side: boolean; enc: string; startScript?: boolean; label: string; startComment?: boolean;
     sb?: { text: string; at: number; block: AsmScriptBlock | null; world: BlockWorld; vfs: Vfs; check: AsmCheck | null } | null } | null>(null);
-  const askBlock = (kind?: AsmBlockKind, lib?: LibraryRef) => {
+  const askBlock = (kind?: AsmBlockKind, lib?: LibraryRef, comment?: boolean) => {
     const a = act(), p = a.path;
     if (dbgRef.current) { toast('Stop debugging first: the code cannot change while it is debugged', 'warn'); return; }
     if (!p || !(p in textsRef.current) || !ASM_SOURCE.test(p)) { toast('Open a source to put the block in: it goes where the caret is', 'warn'); return; }
@@ -2670,7 +2673,8 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     const m = models.current[p], line = Math.min(a.e?.getPosition()?.lineNumber ?? m?.getLineCount() ?? 1, m?.getLineCount() ?? 1);
     // (a script block: the sources as they are now; a new one goes before the script block the caret is in, not into it)
     const n = main ? blockNow() : null, inside = n ? asmScriptBlockAt(asmScriptBlocks(n.files).blocks, p, line) : null;
-    setBlockAsk({ kind, lib: lib ?? null, path: p, side: a.side, enc: asmEncodingAt(m?.getValue() ?? textsRef.current[p] ?? '', line, lang),
+    const text = m?.getValue() ?? textsRef.current[p] ?? '';
+    setBlockAsk({ kind, lib: lib ?? null, path: p, side: a.side, enc: asmEncodingAt(text, line, lang), label: commentLabelAt(text, line, lang), ...(comment ? { startComment: true } : {}),
       sb: n ? { text: n.texts[p] ?? '', at: inside ? inside.line : line, block: null, world: n.world, vfs: n.vfs, check: n.check } : null });
   };
   /* ---- script blocks (spec 10.7): a block of the source that calls a script and holds the tables it gave ---- */
@@ -2737,7 +2741,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     if (dbgRef.current) { toast('Stop debugging first: the code cannot change while it is debugged', 'warn'); return; }
     const n = blockNow(), b = asmScriptBlockAt(asmScriptBlocks(n.files).blocks, file, line), m = models.current[file];
     if (!b || !m) { toast('There is no script block on that line any more', 'info'); return; }
-    setBlockAsk({ path: file, side: ed2.current?.getModel() === m && ed.current?.getModel() !== m, enc: '', lib: null, sb: { text: n.texts[file] ?? '', at: b.line, block: b, world: n.world, vfs: n.vfs, check: n.check } });
+    setBlockAsk({ path: file, side: ed2.current?.getModel() === m && ed.current?.getModel() !== m, enc: '', label: '', lib: null, sb: { text: n.texts[file] ?? '', at: b.line, block: b, world: n.world, vfs: n.vfs, check: n.check } });
   };
   /** Run again: the script block on a line of a file run as the source has it, and its lines written anew. Lines changed
    *  by hand are not written over from here: the block's dialog asks. */
@@ -2794,6 +2798,28 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     const at = line + (before ? 1 : 0) + b.labelLine;
     e.setPosition({ lineNumber: at, column: 1 }); e.revealLineInCenter(at); e.focus();
     toast(`Inserted the ${b.what}${b.file ? `, its bytes in ${b.file.path}` : ''}: Graphics and Memory show it once the program assembles`, 'ok');
+  };
+  /** A comment block (Insert block → Comment) put in above the caret's line, at its start: an empty line before it where
+   *  the line above has text, none after it (it is the comment of what follows); on an empty line, in its place. One
+   *  undo step; the caret goes to the line after it. */
+  const insertComment = (text: string, what: string, into: { path: string; side: boolean }) => {
+    const p = into.path, e = into.side ? ed2.current : ed.current, monaco = monacoRef.current, m = p ? models.current[p] : null;
+    if (!p || !e || !monaco || !m || e.getModel() !== m) { toast('The source is not open any more', 'warn'); return; }
+    if (dbgRef.current) { toast('Stop debugging first: the code cannot change while it is debugged', 'warn'); return; }
+    setBlockAsk(null);
+    const line = Math.min(e.getPosition()?.lineNumber ?? m.getLineCount(), m.getLineCount());
+    const empty = !m.getLineContent(line).trim(), before = line > 1 && m.getLineContent(line - 1).trim() ? '\n' : '';
+    const n = text.split('\n').length - 1;
+    e.pushUndoStop();
+    e.executeEdits('insert-comment', [empty
+      ? { range: new monaco.Range(line, 1, line, m.getLineMaxColumn(line)), text: before + text.slice(0, -1), forceMoveMarkers: true }
+      : { range: new monaco.Range(line, 1, line, 1), text: before + text, forceMoveMarkers: true }]);
+    e.pushUndoStop();
+    const at = Math.min(line + (before ? 1 : 0) + n, m.getLineCount());
+    e.setPosition({ lineNumber: at, column: 1 }); e.revealLineInCenterIfOutsideViewport(at);
+    // (after the dialog has gone, which gives the focus back to where it was)
+    requestAnimationFrame(() => e.focus());
+    toast(`Inserted the ${what}`, 'ok');
   };
   /* ---- the macro and code libraries (spec 10.8): lines of a source made an item, an item put in the source ---- */
   /** the dialog for a new item of `kind`'s library: the lines selected (a selection ending at a line's start leaves
@@ -3431,6 +3457,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       {blockAsk && <AsmBlockDialog lang={lang} dir={dir} source={blockAsk.path} paths={paths} names={new Set(check?.names.keys() ?? [])} kind={blockAsk.kind} lib={blockAsk.lib} encBefore={blockAsk.enc}
         script={blockAsk.sb && main ? { lang, file: blockAsk.path, text: blockAsk.sb.text, at: blockAsk.sb.at, block: blockAsk.sb.block, world: blockAsk.sb.world, scripts: blockScripts, sources: { vfs: blockAsk.sb.vfs, main, args },
           run: (s, inputs) => runBlockScript(s, inputs, blockAsk.sb!.check), stop: stopScript, addTemplate: onAddBlockScript, openScript: n => { setBlockAsk(null); onOpenScript(n); } } : null}
+        comment={{ lang, file: blockAsk.path, project: name, label: blockAsk.label }} startComment={blockAsk.startComment} onComment={(text, what) => insertComment(text, what, blockAsk)}
         startScript={blockAsk.startScript} onScriptBlock={(plan, what) => { if (applyScriptBlock(plan, blockAsk.path, blockAsk.sb?.text ?? '', what)) setBlockAsk(null); }}
         onInsert={b => void insertBlock(b, blockAsk)} onClose={() => { const to = blockAsk.side ? ed2 : ed; setBlockAsk(null); requestAnimationFrame(() => to.current?.focus()); }} />}
     </div>
