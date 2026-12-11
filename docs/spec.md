@@ -8405,7 +8405,7 @@ Med `-binarymonitor` (TCP 6502) kan appen: sätta brytpunkter från listningen, 
 | `toolchain:build` | renderer → main | `{ dir, entries: string[], assembler? }` (`kick` eller `64tass`, 11.8) → `{ ok, stdout, problems: Problem[], prg?: Uint8Array }` |
 | `asm:pick` | renderer → main | → `{ path, dir, entry, assembler }`: en Kick Assembler- eller 64tass-källa vald i en dialog (`assembler`: den källan ser ut att vara skriven för, 11.8), att bygga där den ligger (13.8b); mappen får byggas i under sessionen (`null` om dialogen avbryts) |
 | `toolchain:run` | renderer → main | `{ prgPath, labelsPath?, start?, disk? }` → `{ pid, via: 'run' \| 'sys' \| 'monitor' }` |
-| `toolchain:pack` | renderer → main | `{ files: { name, prg }[], prefs: PackPrefs }` → `{ ok, output, argv, dir, name?, path?, prg?, packed, report, check, error? }`: Brokkr i en arbetstråd eller Exomizer, efter `prefs.packer`; filen skrivs också i `prefs.dir` när den är satt (en mapp vald i sessionen), och `path` pekar dit (13.8) |
+| `toolchain:pack` | renderer → main | `{ files: { name, prg }[], prefs: PackPrefs }` → `{ ok, output, argv, dir, name?, path?, prg?, packed, report, check, error? }`: Brokkr i en arbetstråd eller Exomizer, efter `prefs.packer`; filen skrivs också i `prefs.dir` när den är satt (en mapp vald i sessionen; bara *Pack a file*, 13.8b, sätter den), och `path` pekar dit (13.8) |
 | `pack:folder` | renderer → main | `{ dir?, ask? }` → `{ dir }`: mappen för den packade filen; en mapp sessionen redan får skriva i ges tillbaka direkt, annars (och alltid med `ask`) frågar en mappdialog som öppnas där (`null` om den avbryts) |
 | `vice:quicksave` | renderer → main | `{ zeroPage? }` → `{ found, path, saved?, files? }`: VICE:s nyaste quicksave öppnad som snapshot (13.7b) |
 | `vice:quicksave-info` | renderer → main | → `{ found, path, saved? }`: finns det en quicksave och när sparades den |
@@ -10778,7 +10778,7 @@ packare; den packar med Brokkr (`packer`, `effort` och `format` får sina standa
 **Vyn** visar bara de inställningar som gäller för vald packare, format, sorts fil och start (`packOptions` i
 `packages/core/src/pack.ts`). Efter packaren kommer korten *What to pack*; *Packed file* (sorten *Self-extracting* eller
 *Crunched data*, för Brokkr *Format* med en rad om vad formatet ger och kostar och *Effort*, för Exomizer *Crunch faster
-(-C)* och *More options*, sist *File name* och *Folder*); *Self-extracting* (*Start*, *Jump to*, *$01 after* och *Interrupts after* på en
+(-C)* och *More options*, sist *File name*); *Self-extracting* (*Start*, *Jump to*, *$01 after* och *Interrupts after* på en
 rad, effekten) eller *Crunched data* (*Load address*, *Crunch forward*, *No literal sequences* och en rad om vilken
 uppackare som läser datan); och *Command*. En dold inställning finns kvar i projektet men ändrar ingenting:
 `packEffective` sätter den till sitt standardvärde innan kommandot skrivs och filen packas, och resultatkortet blir inte
@@ -10881,8 +10881,7 @@ på 1,6 s; *Auto* utan tidsgräns blir 3,7 % mindre än Exomizers format, med 10
   *A file for each block* / *A file for each PRG* (`PackPrefs.split`, när det finns mer än en del: valda intervall
   eller byggda PRG:er) packar varje del i en egen fil, `<namn>-<startadress>.prg`, med en uppackare för alla; kommandot
   har då ett `brokkr mem` per fil och två `brokkr decruncher`. Kortet räknar upp varje fil, med var den laddas och vad
-  `stream` ska sättas till, och var och en kan sparas för sig (*Save … as…*). Allt skrivs i packmappen och i mappen som
-  *Folder* anger.
+  `stream` ska sättas till, och var och en kan sparas för sig (*Save … as…*). Allt skrivs i packmappen.
 - Effekt: kantblink eller inget (`--no-effect`). Uppackaren skriver varje literal till `$d020`; i VICE syns det som
   ränder i kanten medan filen packas upp. Kanten blinkar inte när I/O är bortkopplat under uppackningen, och inte i det
   snabba formatet (där döljs kryssrutan). `$01` och avbrott efter uppackningen som för Exomizer; med RUN är `$01` alltid
@@ -10954,17 +10953,16 @@ Resultatkortet visar:
 Knapparna är *Run in VICE* (med byggets etiketter och den monterade disken), *Save as…* (`file:save`, en
 spara-dialog) och *Output*. Byggutdata visar båda kommandona och deras utskrift.
 
-**Mapp för den packade filen** (*Folder* under *File name*, `PackPrefs.dir`, sparas i projektet). Utan mapp ligger filen
-bara i appens pack-mapp, och *Save as…* kopierar den. *Choose…* öppnar en mappdialog (`pack:folder` med `ask`), och
-*Clear* tar bort mappen. Sökvägen visas hel och radbryts, så att slutet syns. Med en mapp skriver huvudprocessen den
-packade filen också dit varje gång den packar (`keepPacked` i `electron/main/toolchain.ts`) och skriver över den som
-fanns. Resultatets `path` pekar dit, så *Run in VICE* kör den filen, och kortet säger *Written to <mapp>*.
-Pack-mappen behåller sin kopia och indatafilerna, så kommandot som visas fungerar där som förut.
-
-Huvudprocessen skriver bara i mappar som valts i en dialog under sessionen (4.2). En mapp som kommer från en projektfil
-öppnad i en ny session får därför väljas igen. När Pack trycks frågar appen först `pack:folder` utan `ask`, och dialogen
-öppnas i den sparade mappen; avbryts den packas ingenting. Ligger mappen inne i en exporterad mapp som bevakas, rapporteras
-den packade filen inte som ändrad utanför appen (`ExportWatcher.wrote`).
+**Ingen mapp i Pack-vyn.** Den packade filen hamnar i projektets `packed`-mapp (utan projekt i appens pack-mapp), och
+*Save as…* på resultatet sparar den där användaren vill. Vyn hade en gång ett fält *Folder* (`PackPrefs.dir`) som skrev
+filen också i en vald mapp varje gång; det togs bort 2026-12-11 (användaren: *"ta bort detta från packer, det var ett
+misstag från min sida, jag såg inte att man kunde spara packade filen på slutet"*). `projectPack` i
+`src/lib/pack.ts` ger projektets inställningar med `dir: ''`, så en mapp som ett äldre projekt sparat används inte och
+försvinner vid nästa ändring. *Folder* finns kvar i **Pack a file** (13.8b), där filen annars hamnar bredvid det som
+packades: med en mapp skriver huvudprocessen filen också dit (`keepPacked` i `electron/main/toolchain.ts`), resultatets
+`path` pekar dit och kortet säger *Written to <mapp>*. Huvudprocessen skriver bara i mappar som valts i en dialog under
+sessionen (4.2), så en sparad mapp frågas efter igen (`pack:folder`); ligger den i en bevakad exportmapp rapporteras
+filen inte som ändrad utanför appen (`ExportWatcher.wrote`).
 
 **Kontroll.** En sfx-fil packas upp med Exomizers `desfx`, som kör uppackaren i Exomizers egen 6502-emulator och
 skriver det största området den skrev. `checkDecrunched` jämför det med minnet som packades och startadressen med den

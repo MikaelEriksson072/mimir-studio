@@ -68,7 +68,7 @@ import { AssemblerContext, asmWords } from './lib/assembler';
 import { onlyRelocates, withIdentified, withUnpackRun } from './lib/packing';
 import { unpackBuiltIn } from './lib/unpack';
 import { animDataText, chunkAnimData, type AnimData } from './lib/storeanim';
-import { packDefaults, packKeyOf } from './lib/pack';
+import { packKeyOf, projectPack } from './lib/pack';
 import { Icon, LVL_ICON } from './lib/icons';
 import type { BuildState, CartCheck, Changed, Command, ContextMenuState, DiskSide, Editing, KickBuild, MediaImage, MenuItem, Message, MountedDisk, MountedTape, NavOptions, ScrollReq, Sel, Toast, ToastKind, UiProblem, ViewAt } from './lib/types';
 import { TitleBar } from './components/TitleBar';
@@ -4977,8 +4977,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   const setPack = (p: PackPrefs, label: string) => update(label, d => { d.pack = p; });
   /** pack the range too (on) or leave it out; the Pack view then shows the chosen blocks */
   const packRange = (r: { start: Addr; end: Addr }, on: boolean) => {
-    const prefs = project.pack ?? packDefaults(A, project);
-    const what = `$${h4(r.start)}-$${h4(r.end - 1)}`;
+    const prefs = projectPack(A, project);
+    const what =`$${h4(r.start)}-$${h4(r.end - 1)}`;
     setPack({ ...prefs, ranges: editRanges(prefs.ranges ?? [], r.start, r.end, on) }, `${on ? 'Pack' : 'Do not pack'} ${what}`);
     setUi({ activity: 'pack', sidePanel: true });
     toast(on ? `${what} is packed with the chosen blocks (Pack view)` : `${what} is left out of the pack`, 'ok');
@@ -4987,62 +4987,45 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   const runPack = async () => {
     if (!kr) return needDesktop();
     const before = latest.current;
-    const asked = before.project.pack ?? packDefaults(before.A, before.project);
+    const asked = projectPack(before.A, before.project);
     if (asked.packer === 'exomizer' && !toolchain.exomizerPath) { toast('Set Exomizer in Settings → Toolchain first', 'warn'); setModal('settings'); return; }
     if (packRun) return;
-    // the folder for the packed file: one kept in the project may be written to once it is picked in this session
-    let dir = '';
-    if (asked.dir) {
-      const r = await kr.packFolder({ dir: asked.dir }).catch((e: unknown) => { toast(errorText(e), 'err'); return null; });
-      if (!r) { toast('Nothing packed: the folder for the packed file was not chosen', 'warn'); return; }
-      if (r.dir !== asked.dir) setPack({ ...asked, dir: r.dir }, 'Pack: folder');
-      dir = r.dir;
-    }
     // an Assembler project (spec 10.7): what the Assembler builds of its main file, with KickAss.jar or 64tass
     if (asmMode) {
       setPackRun({ step: 'verify', since: Date.now(), prefs: asked, before: { title: `Build the main file with ${asmTool2}`, doing: `Building with ${asmTool2}…` } });
-      try { await packAsm(dir); } finally { setPackRun(null); }
+      try { await packAsm(); } finally { setPackRun(null); }
       return;
     }
     // the Pack view shows the pack under way from here to the end, through building, verifying and packing
     setPackRun({ step: 'verify', since: Date.now(), prefs: asked });
-    try { await packVerified(dir); } finally { setPackRun(null); }
+    try { await packVerified(); } finally { setPackRun(null); }
   };
-  /** the folder for the packed file, picked in a dialog (which lets this session write there) */
-  const pickPackDir = async () => {
-    if (!kr) return needDesktop();
-    const prefs = project.pack ?? packDefaults(A, project);
-    try {
-      const r = await kr.packFolder({ ...(prefs.dir ? { dir: prefs.dir } : {}), ask: true });
-      if (r && r.dir !== prefs.dir) setPack({ ...prefs, dir: r.dir }, 'Pack: folder');
-    } catch (e) { toast(errorText(e), 'err'); }
-  };
-  /** runPack after its checks: build and verify, then pack what was verified (into `dir` too, when it is set) */
-  const packVerified = async (dir: string) => {
+  /** runPack after its checks: build and verify, then pack what was verified */
+  const packVerified = async () => {
     if (!kr) return;
     const res = await runVerify({ quiet: true });
     if (!res) return;
     if (!res.ok) { setUi({ bottom: 'build', panelOpen: true }); toast('The build failed verification; nothing was packed', 'err'); return; }
     // the analysis, render and pack settings that were verified (runVerify waited for the latest edit)
     const { A, R, project } = latest.current;
-    const prefs = { ...(project.pack ?? packDefaults(A, project)), dir };
+    const prefs = projectPack(A, project);
     const files = R.fileNames.map((n, i) => ({ name: `${n}.prg`, prg: res.kick?.compared[i]?.prg ?? res.V.results[i]?.prg ?? null }));
     if (files.some(f => !f.prg)) { toast('The build gave no PRG to pack', 'err'); return; }
-    await packPrgs(files.map(f => ({ name: f.name, prg: f.prg! })), prefs, R, res.kick?.compared[0] ? `the PRG ${asmTool} built, ${res.kick.compared[0].prgPath}` : 'the PRG the built-in assembler built', dir);
+    await packPrgs(files.map(f => ({ name: f.name, prg: f.prg! })), prefs, R, res.kick?.compared[0] ? `the PRG ${asmTool} built, ${res.kick.compared[0].prgPath}` : 'the PRG the built-in assembler built');
   };
   /** the main file of an Assembler project built by its Assembler, then packed (runPack) */
   const asmBuilt = useRef<AsmBuilt | null>(null);
-  const packAsm = async (dir: string) => {
+  const packAsm = async () => {
     const b = await useAsmLink.getState().buildPrg();
     if (!b) return;
     asmBuilt.current = b;
     const { A, R, project } = latest.current;
-    await packPrgs([{ name: b.prgPath.replace(/^.*[\\/]/, ''), prg: b.prg }], { ...(project.pack ?? packDefaults(A, project)), dir }, R, `the PRG ${asmTool2} built, ${b.prgPath}`, dir);
+    await packPrgs([{ name: b.prgPath.replace(/^.*[\\/]/, ''), prg: b.prg }], projectPack(A, project), R, `the PRG ${asmTool2} built, ${b.prgPath}`);
     // (an Assembler project that is a repository leaves the packed folder out of it, as its builds' out)
     if (home) await ignoreOut(home.dir, true);
   };
-  /** the built PRGs packed as `prefs` say (into `dir` too, when it is set): the result kept, the log, and what it gave */
-  const packPrgs = async (files: { name: string; prg: Uint8Array }[], prefs: PackPrefs, R: RenderResult, from: string, dir: string) => {
+  /** the built PRGs packed as `prefs` say: the result kept, the log, and what it gave */
+  const packPrgs = async (files: { name: string; prg: Uint8Array }[], prefs: PackPrefs, R: RenderResult, from: string) => {
     if (!kr) return;
     const packer = prefs.packer === 'exomizer' ? 'Exomizer' : 'Brokkr';
     // (an Assembler project's log: under the Assembler's Build, after its build's)
@@ -5060,7 +5043,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       const bad = r.check?.status === 'differs';
       // crunched data in a file for each part says how many, and that the decruncher is written with them
       const packed = r.files?.filter(f => f.kind === 'packed') ?? [];
-      const into = packed.length > 1 ? `${packed.length} files (${packed.reduce((n, f) => n + f.prg.length, 0)} bytes)` : `${dir || home ? r.path : r.name} (${r.prg?.length ?? 0} bytes)`;
+      const into = packed.length > 1 ? `${packed.length} files (${packed.reduce((n, f) => n + f.prg.length, 0)} bytes)` : `${home ? r.path : r.name} (${r.prg?.length ?? 0} bytes)`;
       const decruncher = r.files?.some(f => f.kind === 'decruncher') ? ' with the decruncher' : '';
       toast(`Packed ${r.packed?.length ?? 0} bytes into ${into}${decruncher}${r.check?.status === 'same' ? ', decrunch verified' : bad ? ', but it does not decrunch to the same bytes' : ''}`, bad ? 'err' : 'ok');
     } catch (e) { toast(errorText(e), 'err'); } finally { setBuildBusy(null); }
@@ -5086,7 +5069,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     asmBuilt.current = b;
     let prg = b.prg, how = `built with ${asmTool2}`;
     if (c.packed) {
-      const { A, project } = latest.current, prefs = { ...(project.pack ?? packDefaults(A, project)), dir: '' };
+      const { A, project } = latest.current, prefs = projectPack(A, project);
       const packer = prefs.packer === 'exomizer' ? 'Exomizer' : 'Brokkr';
       if (prefs.packer === 'exomizer' && !toolchain.exomizerPath) { toast('Set Exomizer in Settings → Toolchain first, or choose Brokkr in the Pack view', 'warn'); return; }
       setBuildBusy(`Packing with ${packer}`);
@@ -6122,7 +6105,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
 
   const rKey = useMemo(() => filesKey(R), [R]);
   const stale = !!build && build.key !== rKey;
-  const packPrefs = useMemo(() => project.pack ?? packDefaults(A, project), [project.pack, project.entryPoint, project.entryPort, A]); // eslint-disable-line react-hooks/exhaustive-deps
+  const packPrefs = useMemo(() => projectPack(A, project), [project.pack, project.entryPoint, project.entryPort, A]); // eslint-disable-line react-hooks/exhaustive-deps
   const packKey = packKeyOf(packPrefs, rKey);
   const kickProblems: KickProblem[] = !stale && build?.kick ? build.kick.problems : [];
   const problems: UiProblem[] = useMemo(() => [
@@ -6410,7 +6393,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
             onPreview: (a, end) => { navigate(a, { center: true, listing: true, noHistory: true, ...(end != null ? { end } : {}) }); showBmArea(a, end); }, onArea: showBmArea,
           } : null}
           pack={{ A, R, project, cursor, sel, prefs: packPrefs, exomizer: toolchain.exomizerPath, desktop: !!kr, busy: buildBusy, packing: packRun, result: packRes, current: packKey, asm: asmMode ? asmTool2 : null,
-            onChange: setPack, onPack: () => void runPack(), onPickDir: () => void pickPackDir(), onRun: () => void runPacked(), onSave: () => void savePacked(), onSaveFile: f => void savePacked(f), onSettings: () => setModal('settings'),
+            onChange: setPack, onPack: () => void runPack(), onRun: () => void runPacked(), onSave: () => void savePacked(), onSaveFile: f => void savePacked(f), onSettings: () => setModal('settings'),
             onLog: () => { if (asmMode) { setUi({ tab: 'asm' }); useAsmLink.getState().request('log'); } else setUi({ bottom: 'build', panelOpen: true }); }, onNavigate: a => { nav(a); setDrawer(null); } }} />
       </ErrorBoundary></aside>
       <button className="icon-btn side-collapse" onClick={toggleSide} aria-label="Collapse side panel" title="Collapse the side panel: the listing gets its room (Ctrl+Shift+B). The view's button in the activity bar brings it back"><Icon name="side-hide" size={16} /></button>

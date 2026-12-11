@@ -319,7 +319,7 @@ export function registerIpc(deps: IpcDeps): void {
   handle(CHANNELS.toolchainPack, packSchema, async req => {
     // the folder for the packed file must be one picked in this session (pack:folder asks for it first); none chosen,
     // a project's packed file goes in its packed folder
-    const to = req.prefs.dir ? policy.assert(req.prefs.dir, 'The folder for the packed file (choose it again in the Pack view)') : projects.folder('packed');
+    const to = req.prefs.dir ? policy.assert(req.prefs.dir, 'The folder for the packed file (choose it again)') : projects.folder('packed');
     const r = await (req.prefs.packer === 'exomizer' ? packWithExomizer(req, settings.get(), policy) : packWithBrokkr(req, policy));
     if (to && r.name) for (const name of r.files?.map(f => f.name) ?? [r.name]) watcher.wrote(join(to, name));
     return keepPacked(r, to);

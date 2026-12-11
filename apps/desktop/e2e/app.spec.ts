@@ -4598,22 +4598,10 @@ test('pack with Brokkr: checked in an emulated C64, effort max on threads, and c
     await view.getByLabel('Format').selectOption('fast');
   });
 
-  await test.step('a folder for the packed file: chosen in a dialog, the file goes there each time, and can be cleared', async () => {
-    const out = join(work, 'release');
-    mkdirSync(out);
-    const folder = view.getByLabel('Folder', { exact: true });
-    await expect(folder).toHaveText(/^Not set: the file stays in the app's pack folder/);
-    await stubDialogs(app, { open: [out] });
-    await view.getByRole('button', { name: 'Choose…' }).click();
-    await expect(folder).toHaveText(out);
-    expect((await dialogOptions(app)).pop()).toMatchObject({ title: 'Folder for the packed file' });
-    await view.getByRole('button', { name: 'Pack', exact: true }).click();
-    await expect(card).toContainText(`Written to ${out}`, { timeout: 90_000 });
-    await expect(toast(page, `Packed 12287 bytes into ${join(out, 'raster-demo-brokkr.prg')}`)).toBeVisible();
-    const b = readFileSync(join(out, 'raster-demo-brokkr.prg'));
-    expect([b[0], b[1]]).toEqual([0x01, 0x08]);
-    await view.getByRole('button', { name: 'Clear the folder' }).click();
-    await expect(folder).toHaveText(/^Not set/);
+  await test.step('no folder for the packed file in the Pack view: Save as… on the result puts it elsewhere', async () => {
+    await expect(view.getByLabel('Folder', { exact: true })).toHaveCount(0);
+    await expect(view.getByRole('button', { name: 'Choose…' })).toHaveCount(0);
+    await expect(card.getByRole('button', { name: 'Save as…' })).toBeVisible();
   });
 
   await test.step("the decruncher's memory: places that suit it or one's own, the bytes each takes and where it ends", async () => {

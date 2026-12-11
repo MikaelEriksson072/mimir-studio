@@ -38,8 +38,6 @@ export interface PackViewProps {
   onPack: () => void; onRun: () => void; onSave: () => void; onLog: () => void; onSettings: () => void;
   /** one of the files the pack wrote, through a save dialog */
   onSaveFile: (f: { name: string; prg: Uint8Array }) => void;
-  /** a dialog for the folder the packed file is written to (`PackPrefs.dir`) */
-  onPickDir: () => void;
   onNavigate: (a: Addr) => void;
   /** an Assembler project (spec 10.7): the assembler its Assembler builds the main file with, which Pack packs */
   asm?: string | null;
@@ -271,8 +269,7 @@ export function PackView(p: PackViewProps) {
       <PackSettings prefs={prefs} set={set} files={project.files} fileNames={R.fileNames} entry={A.entry} warning={packWarning(prefs, A)}
         exomizer={p.exomizer} desktop={p.desktop} busy={p.busy} packing={p.packing} result={p.result} current={p.current}
         before={p.asm ? `Pack builds the main file with ${p.asm} first, as Run does.` : 'Pack builds and verifies the program first, like Build & Run.'} packTitle={p.asm ? `Build the main file with ${p.asm}, then pack the PRG it makes` : 'Build and verify with Build & Run\'s toolchain, then pack the result'}
-        noDir="Not set: the file stays in the app's pack folder (Save as… copies it)."
-        onPack={p.onPack} onRun={p.onRun} onSave={p.onSave} onSaveFile={p.onSaveFile} onLog={p.onLog} onPickDir={p.onPickDir} />
+        onPack={p.onPack} onRun={p.onRun} onSave={p.onSave} onSaveFile={p.onSaveFile} onLog={p.onLog} />
     </div>
   );
 }
@@ -302,11 +299,11 @@ export interface PackSettingsProps {
   exomizer: string; desktop: boolean; busy: string | null; packing: PackProgress | null; result: PackResult | null; current: string;
   /** what Pack does before it packs (under the button), and the button's title */
   before: string; packTitle: string;
-  /** what the Folder field says when none is chosen */
-  noDir: string;
   onPack: () => void; onRun: () => void; onSave: () => void; onLog: () => void;
   onSaveFile: (f: { name: string; prg: Uint8Array }) => void;
-  onPickDir: () => void;
+  /** a Folder field for where the packed file is written (`PackPrefs.dir`): what it says when none is chosen, and a
+   * dialog to choose one. Only the quick pack has it; the Pack view writes into the project and saves with Save as… */
+  folder?: { none: string; onPick: () => void };
 }
 
 /** The packed file, how it starts or is decrunched, the decruncher's memory, the command and the Pack button with what
@@ -374,13 +371,13 @@ export function PackSettings(p: PackSettingsProps) {
         {o.fast && <label className="check"><input id="pack-fast" type="checkbox" checked={prefs.fast} onChange={e => set({ fast: e.target.checked }, 'Pack: faster crunching')} /><span>Crunch faster (-C)<small className="muted"> — a little larger</small></span></label>}
         {o.extra && <TextField id="pack-extra" label="More options" value={prefs.extra} placeholder="-p 4 -Di_line_number=1987" error={extraProblem(prefs.extra)} onCommit={v => set({ extra: v }, 'Pack: options')} />}
         <TextField id="pack-out" label="File name" value={prefs.out} placeholder={cmd.out} onCommit={v => set({ out: v }, 'Pack: file name')} />
-        <div className="field"><label htmlFor="pack-dir">Folder</label>
-          <output id="pack-dir" className={cx('pack-dir', prefs.dir ? 'mono' : 'empty')}>{prefs.dir || p.noDir}</output>
+        {p.folder && <div className="field"><label htmlFor="pack-dir">Folder</label>
+          <output id="pack-dir" className={cx('pack-dir', prefs.dir ? 'mono' : 'empty')}>{prefs.dir || p.folder.none}</output>
           <div className="bm-actions pack-dir-actions">
-            <button className="btn small" disabled={!desktop} onClick={p.onPickDir} title="Choose the folder the packed file is written to each time">Choose…</button>
-            {prefs.dir && <button className="btn small ghost" aria-label="Clear the folder" title="Write to no folder: the file stays in the app's pack folder" onClick={() => set({ dir: '' }, 'Pack: no folder')}>Clear</button>}
+            <button className="btn small" disabled={!desktop} onClick={p.folder.onPick} title="Choose the folder the packed file is written to each time">Choose…</button>
+            {prefs.dir && <button className="btn small ghost" aria-label="Clear the folder" title={`No folder: ${p.folder.none}`} onClick={() => set({ dir: '' }, 'Pack: no folder')}>Clear</button>}
           </div>
-        </div>
+        </div>}
       </SideSection>
 
       {sfx ? (

@@ -225,8 +225,8 @@ export function QuickPack({ onBack, source: given, back = { label: 'Start', titl
               exomizer={toolchain?.exomizerPath ?? ''} desktop={!!kr} busy={busy} packing={packing} result={result} current={packKeyOf(prefs, key)}
               before={input?.kind === 'asm' ? `Pack assembles the source again with ${toolOf(input.source)} first.` : files.length ? '' : 'Choose what to pack first.'}
               packTitle={input?.kind === 'asm' ? `Assemble the source with ${toolOf(input.source)}, then pack the PRG it makes` : 'Pack the files as they are'}
-              noDir={files.length ? 'Next to the file packed.' : 'Next to the file packed, once one is chosen.'}
-              onPack={() => void pack()} onRun={() => void run()} onSave={() => void save()} onSaveFile={f => void save(f)} onLog={showLog} onPickDir={() => void pickDir()} />
+              folder={{ none: files.length ? 'Next to the file packed.' : 'Next to the file packed, once one is chosen.', onPick: () => void pickDir() }}
+              onPack={() => void pack()} onRun={() => void run()} onSave={() => void save()} onSaveFile={f => void save(f)} onLog={showLog} />
           </div>
         </div>
       </div>

@@ -16,6 +16,12 @@ export function packDefaults(A: Pick<AnalysisResult, 'basics' | 'entry' | 'files
   return { ...DEFAULT_PACK, start: 'jmp', jmp: ep ?? A.entry ?? A.files[0]?.load ?? null, ...(ep != null && project.entryPort != null ? { ramExit: project.entryPort } : {}) };
 }
 
+/** A project's pack settings (packDefaults until it has its own), with no folder: the Pack view writes the packed file
+ *  in the project's packed folder, and Save as… on the result puts it elsewhere. A folder a project kept from before,
+ *  when the Pack view had one, is left out. */
+export const projectPack = (A: Pick<AnalysisResult, 'basics' | 'entry' | 'files'>, project: Pick<Project, 'entryPoint' | 'entryPort' | 'pack'>): PackPrefs =>
+  ({ ...(project.pack ?? packDefaults(A, project)), dir: '' });
+
 /** the SYS of the first file's BASIC line, if it has one */
 export const basicSys = (A: Pick<AnalysisResult, 'basics'>): number | null => A.basics.find(b => b.sys != null && (b.file ?? 0) === 0)?.sys ?? null;
 
