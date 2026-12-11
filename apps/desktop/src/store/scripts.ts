@@ -131,10 +131,19 @@ const readLibrary = (): LibraryScript[] => {
 const storeLibrary = (library: LibraryScript[]) =>
   store.set(LIBRARY_KEY, library.map(s => ({ ...s, pads: s.pads.map(({ data, ...p }) => ({ ...p, ...(data ? { data: b64enc(data) } : {}) })) })));
 
+/** the Scratchpads window (the button beside Run): shown or not, where it is and its size (null: where it comes by
+ *  itself), and which of the script's scratchpads it shows */
+export interface PadsWindow { open: boolean; x: number | null; y: number | null; width: number; height: number; pad: number }
+
 interface ScriptsState {
   selected: string | null;
   runs: Record<string, ScriptRunKept>;
   running: string | null;
+  /** what the scratchpads of the run going on hold, by name, as far as the run has told (a JavaScript or Python
+   *  script's: before it waits for its windows and as it prints); null before the first run */
+  livePads: Record<string, Uint8Array> | null;
+  padsWin: PadsWindow;
+  setPadsWin: (p: Partial<PadsWindow>) => void;
   /** the output's tab shown */
   outTab: OutTab;
   /** the scratchpad the Scratchpads tab shows beside its list (by index) */
@@ -195,7 +204,9 @@ interface ScriptsState {
 }
 
 export const useScripts = create<ScriptsState>((set, get) => ({
-  selected: null, runs: {}, running: null, gotoLine: null, outTab: 'watch', pad: 0, change: null, mode: 'hex', screen: false, outH: 300, dbgOutH: 170, outFolded: false, cmpWith: null, full: false,
+  selected: null, runs: {}, running: null, livePads: null, padsWin: { open: false, x: null, y: null, width: 520, height: 300, pad: 0 },
+  setPadsWin: p => set(s => ({ padsWin: { ...s.padsWin, ...p } })),
+  gotoLine: null, outTab: 'watch', pad: 0, change: null, mode: 'hex', screen: false, outH: 300, dbgOutH: 170, outFolded: false, cmpWith: null, full: false,
   library: readLibrary(),
   libraryDir: null,
   loadLibrary: async () => {

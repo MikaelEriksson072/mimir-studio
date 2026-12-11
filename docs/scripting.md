@@ -376,6 +376,13 @@ never part of the program: a decryption into a scratchpad leaves the program as 
   scratchpad…*, puts `sta pad1,x` after it: byte `i` of the scratchpad is then what the store writes at `$ff40+i`.
 - **Out of it:** *Copy to…* another scratchpad, *Save .bin…*, *Save .prg…*, *Save .txt…* (a log: PETSCII lines, or
   screen codes 40 a line), *To the project…* (a file of the project, or a new project).
+- **In a window of their own:** a script that has scratchpads has a small button beside **Run** (a chip). It opens
+  the *Scratchpads* window over the code: each scratchpad's bytes as hex with their text, a row of the scratchpads
+  when there are several, and where the content is from (*at the start*, *as the last run left it*, *now, as the run
+  has it*). The window follows the scratchpads and marks the bytes the last update changed: after each run, at each
+  step of the debugger, and while a JavaScript or Python script runs, each time it waits for its windows
+  (`gui.run()`, `gui.update()`, `gui.sleep()`) and now and then as it prints. The head moves it, the corner sizes it,
+  *In the tab* shows the scratchpad under the code.
 - **Use** (a column of the list): *File* is the scratchpad a file goes into when the script [runs on files](#g-run-on-files),
   *Result* one whose bytes are the result. A scratchpad with a use is seen by the program's code too, so the program's
   own unpacker reads the file there and writes its result there.

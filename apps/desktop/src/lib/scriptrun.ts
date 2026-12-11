@@ -2,7 +2,8 @@
  * ends the worker. Python scripts have a second one: Python (Pyodide) is loaded into it when the first one runs, or
  * when one is opened (warmPython), and stays loaded until Stop ends that worker. */
 import * as Comlink from 'comlink';
-import type { ScriptEnv, ScriptRun, UserScript } from '@mimir/core';
+import type { ScriptEnv, ScriptPadsNow, ScriptRun, UserScript } from '@mimir/core';
+import { useScripts } from '../store/scripts';
 import type { ScriptApi, ScriptRunOpts } from '../workers/script.worker';
 import { guiEnd, guiSaid, guiStart, guiTook } from './scriptgui';
 import { guiMemory } from './scriptgui-wire';
@@ -23,8 +24,10 @@ const workerOf = (kind: Kind) => {
       : new Worker(new URL('../workers/script.worker.ts', import.meta.url), { type: 'module', name: 'mimir-script' });
     // what a run says about its windows comes as messages beside Comlink's own (which have an id, and these none)
     worker.addEventListener('message', (e: MessageEvent) => {
-      const d = e.data as { mimirGui?: unknown; mimirGuiTook?: boolean } | null;
+      const d = e.data as { mimirGui?: unknown; mimirGuiTook?: boolean; mimirPads?: ScriptPadsNow } | null;
       if (running !== kind || !d) return;
+      // what the run's scratchpads hold now (the Scratchpads window shows them as the run goes on)
+      if (d.mimirPads) { const now = { ...(useScripts.getState().livePads ?? {}) }; for (const p of d.mimirPads) now[p.name] = p.bytes; useScripts.getState().set({ livePads: now }); return; }
       if (d.mimirGui) guiSaid(d.mimirGui as Parameters<typeof guiSaid>[0]); else if (d.mimirGuiTook) guiTook();
     });
     w = workers[kind] = { worker, remote: Comlink.wrap<ScriptApi>(worker), gui: guiMemory() };
@@ -49,6 +52,8 @@ export function runScriptInWorker(env: ScriptEnv, script: Pick<UserScript, 'sour
   const files = env.files.map(f => ({ load: f.load, bytes: f.bytes }));
   return new Promise<ScriptRun>((ok, fail) => {
     reject = fail; running = kind;
+    // (a run starts its scratchpads anew: what it tells of them while it goes on is kept until the next run starts)
+    useScripts.getState().set({ livePads: {} });
     remote.run({ files, names: new Map(env.names) }, { source: script.source, lang: script.lang, ...(script.code ? { code: script.code } : {}), pads: script.pads.map(({ bytes: _, ...p }) => p), ...(script.init ? { init: script.init } : {}) }, opts)
       .then(r => { reject = null; running = null; guiEnd(); ok(r); }, e => { reject = null; running = null; guiEnd(); fail(e instanceof Error ? e : new Error(String(e))); });
   });

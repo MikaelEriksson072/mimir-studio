@@ -100,7 +100,9 @@ function loadPython(url: string | undefined): Promise<void> {
 }
 
 /** what a JavaScript or Python script's run is given, from how the run is to go */
-const extrasOf = (opts: ScriptRunOpts): JsExtras => ({ disk: opts.disk ?? null, roms: opts.roms ?? null, loaders: opts.loaders ?? [], export: opts.export ?? null, build: opts.build ?? null, sid: opts.sid ?? null, library: opts.library ?? null, blocks: opts.blocks ?? null, snapshot: opts.snapshot ?? null, scripts: opts.scripts ?? null, disks: opts.disks ?? null, tapes: opts.tapes ?? null, cartridges: opts.cartridges ?? null, assembler: opts.assembler ?? null, debug: opts.debug ?? null, block: opts.block ?? null, screen: opts.screen ?? null, gui: opts.gui ? guiHost(opts.gui) : null });
+const extrasOf = (opts: ScriptRunOpts): JsExtras => ({ disk: opts.disk ?? null, roms: opts.roms ?? null, loaders: opts.loaders ?? [], export: opts.export ?? null, build: opts.build ?? null, sid: opts.sid ?? null, library: opts.library ?? null, blocks: opts.blocks ?? null, snapshot: opts.snapshot ?? null, scripts: opts.scripts ?? null, disks: opts.disks ?? null, tapes: opts.tapes ?? null, cartridges: opts.cartridges ?? null, assembler: opts.assembler ?? null, debug: opts.debug ?? null, block: opts.block ?? null, screen: opts.screen ?? null, gui: opts.gui ? guiHost(opts.gui) : null,
+  // what the scratchpads hold while the run goes on, for the window that shows them ({ mimirPads }, as the windows' messages)
+  padsLive: pads => say({ mimirPads: pads }) });
 
 const api = {
   /** Python loaded ahead of a run (a Python script is opened): its first run then starts at once. Gives its version. */

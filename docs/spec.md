@@ -3162,6 +3162,37 @@ $06, $08` i `.asm`-filen efter en körning.
   den valda); ett klick på en rad visar den till höger, och en prick står på dem som senaste körningen ändrade (där
   körningens byte inte är vad en körning börjar den med). Flyttas eller ändras storleken på en glöms vad den höll. Vad en körning lämnar i dem
   sparas med skriptet.
+- **Scratchpad-fönstret** (`components/ScriptPadsWindow.tsx`, 2026-12-11). Användaren: "om ett skript använder
+  scratchpads, visa då en liten ikon vid play script knappen, när man trycker på knappen får användaren se i ett
+  litet fönster vad scratchpads innehåller. (den uppdateras när innehållet i scratchpads uppdateras)". Ett skript som
+  har minst en scratchpad har en liten knapp (ett chip, *Scratchpads window*) direkt efter **Run**, och under
+  felsökning efter **Continue**; ett skript utan scratchpads har ingen. Knappen öppnar och stänger ett litet fönster
+  över koden (ett skriptfönsters ram, `.sg-win`, under skriptets egna fönster): rubrik *Scratchpads · skriptets
+  namn*, en rad flikar med scratchpadsen när de är flera (en prick på den vars senaste uppdatering ändrade byte),
+  raden `pad1 · $c000-$c0ff · 256 bytes`, varifrån innehållet kommer och PETSCII eller Screen för textkolumnen
+  (samma val som fliken), och själva innehållet som hex med text, 8 byte per rad (16 där de får plats). Huvudet
+  flyttar fönstret, hörnet ändrar storleken, krysset, knappen och Esc stänger det, och *In the tab* visar
+  scratchpaden i utdatats flik *Scratchpads* (där den redigeras, jämförs, kopieras och sparas). Var det står och hur
+  stort det är hålls medan appen är öppen (`useScripts.padsWin`).
+  - **Fönstret följer scratchpadsen** (`PadShown.from`): *at the start* (vad en körning börjar den med, också när
+    det ändras med *Edit start*), *as the last run left it* (efter varje körning), och *now, as the run has it*: i
+    felsökaren efter varje steg (körningens eget minne), och medan ett JavaScript- eller Python-skript kör. Kärnans
+    körning säger då vad scratchpadsen håller (`JsExtras.padsLive`, `ScriptPadsNow`): var och en som ändrats sedan
+    den senast sades, varje gång körningen väntar på sina fönster (`gui.run()`, `gui.update()`, `gui.sleep()`,
+    en dialog) och högst var 100:e millisekund när den skriver ut (`PADS_LIVE_MS`). Arbetaren skickar det som
+    meddelandet `{ mimirPads }` bredvid fönstrens, och `lib/scriptrun.ts` lägger det i `useScripts.livePads`
+    (tömt när en körning börjar: en körning börjar scratchpadsen på nytt). **De byte som senaste uppdateringen
+    ändrade är markerade** (`.pad-chg`), och raden under säger hur många; en körning eller felsökning som börjar
+    visar scratchpadsen som den börjar dem, utan markeringar.
+  - **Mina val, inte användarens ord:** "använder scratchpads" är att skriptet har minst en; fönstret visar hex med
+    text (inte kod eller jämförelse, som fliken har); ikonen är ett chip. **Inte byggt:** löpande uppdatering under
+    en lång körning som varken väntar på fönster eller skriver ut (ett assemblerskript, också i hela C64:an: där
+    kommer innehållet när körningen är slut), redigering i fönstret, och fönstret kvar när en annan flik än Scripts
+    visas.
+  - Testat: kärnans `script-js.test.ts` (tre: vad som sägs före en väntan och inte sägs två gånger, vid utskrift,
+    och ingenting utan lyssnare eller scratchpads) och e2e `script-pads.spec.ts` (knappen bara med scratchpads och
+    intill Run, fönstret vid start, efter en körning med markerade byte, medan ett skript med eget fönster kör, två
+    scratchpads, *In the tab*, flytt, stängning; och i felsökaren steg för steg).
 - **En store till en scratchpad med ett klick** (`script-padstore.ts`, 2026-11-14): på en rad som `sta $ff40,x` visar
   editorn en glödlampa (klick eller `Ctrl+.`) med *Also write into pad1: sta pad1,x* för var och en av skriptets
   scratchpads och *Also write into a new scratchpad: sta pad2,x*, och högerklick ger *Also write into a scratchpad…* med

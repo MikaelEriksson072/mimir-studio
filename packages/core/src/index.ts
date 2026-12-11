@@ -166,7 +166,7 @@ export { padStoreAt, padStoreLine, padStoreReach, type PadStore, type PadStoreFi
 export { callScript, cryptScript, cryptStepsText, cryptWhereText, findCryptLoops, type CallScript, type CryptLoop, type CryptScript, type CryptStep } from './script-suggest';
 export { runScriptInC64, SCRIPT_C64_CYCLES, type ScriptC64 } from './script-machine';
 export { MARK_NAMES, planScriptActions, scriptActions, scriptDirectives, type ActionsPlan, type ScriptAction, type ScriptDirective } from './script-actions';
-export { JS_CALL_LIMIT, JS_RUN_LIMIT, runJs, type JsExtras, type ScriptEngine } from './script-js';
+export { JS_CALL_LIMIT, JS_RUN_LIMIT, PADS_LIVE_MS, runJs, type JsExtras, type ScriptEngine, type ScriptPadsNow } from './script-js';
 export { GUI_APP_TABS, GUI_CANVAS, GUI_DRAW, GUI_ROWS, GUI_TEXT, GUI_TIMERS, GUI_WIDGETS, GUI_WINDOWS, guiApi, guiNumber, type GuiContext, type GuiDialogSpec, type GuiFieldSpec, type GuiFrameSpec, type GuiIn, type GuiMenuItemSpec, type GuiNodeSpec, type GuiOut, type GuiPointer, type GuiWindowSpec, type ScriptGuiHost } from './script-gui';
 export { PYODIDE_FILES, PYODIDE_VERSION, PYTHON_VERSION, pythonGlobals, pythonLoaded, runPy, setPython, type PythonRuntime } from './script-py';
 export { SINDRI_BUDGET, SINDRI_RUN_CYCLES, sindriApi, type SindriContext } from './script-sindri';

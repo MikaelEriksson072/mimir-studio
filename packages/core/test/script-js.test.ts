@@ -3,7 +3,8 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { checkScript, endedWell, fileRunPlan, fileRunResults, newScript, parseD64, readD64File, runJs, runScript, scriptEndText, type ScriptEnv, type UserScript } from '../src';
+import { checkScript, endedWell, fileRunPlan, fileRunResults, newScript, parseD64, PADS_LIVE_MS, readD64File, runJs, runScript, scriptEndText, type ScriptEnv, type UserScript } from '../src';
+import { stage } from './helpers/gui-stage';
 import { fromSource } from './helpers/programs';
 
 const KEY = 0x5a;
@@ -116,5 +117,45 @@ describe('a script in JavaScript', () => {
     expect(s).toMatchObject({ name: 'script', lang: '64tass', code: 'js', pads: [] });
     expect(s.source.startsWith('// script: JavaScript that runs in Mimir.')).toBe(true);
     expect(runJs(env, s)).toMatchObject({ end: 'rts', changes: [] });
+  });
+});
+
+describe('a run that tells of its scratchpads while it goes on (the Scratchpads window)', () => {
+  const pads: UserScript['pads'] = [{ name: 'log', start: 0xc000, size: 8 }, { name: 'out', start: 0xc100, size: 4, fill: 0xff }];
+  const told = (lines: string[], gui = true) => {
+    const said: string[] = [], s = stage();
+    const r = runJs(env, js(lines, pads), { ...(gui ? { gui: s.host } : {}), padsLive: now => said.push(now.map(p => `${p.name}=${[...p.bytes].join(',')}`).join(' ')) });
+    expect(r.error).toBeUndefined();
+    return { said, r };
+  };
+
+  it('tells each scratchpad that has changed before the run waits for its windows, and not one that is as it was told', () => {
+    const { said, r } = told([
+      'gui.update();',                          // nothing has changed since the run started them
+      'pad("log")[0] = 1; gui.update();',
+      'gui.update();',                          // as it was told
+      'pad("log")[1] = 2; mem[addr("out") + 3] = 9; gui.sleep(10);',
+      'pad("out")[3] = 255; pad("out")[3] = 9; gui.update();',   // the same bytes again
+      'pad("log").fill(7);',                    // after the last wait: the run's end has it
+    ]);
+    expect(said).toEqual(['log=1,0,0,0,0,0,0,0', 'log=1,2,0,0,0,0,0,0 out=255,255,255,9']);
+    expect([...r.pads[0].bytes]).toEqual([7, 7, 7, 7, 7, 7, 7, 7]);
+  });
+
+  it('tells as it prints too, now and then; what is told is a copy the run does not change', () => {
+    const kept: Uint8Array[] = [];
+    const r = runJs(env, js(['pad("log")[0] = 5;', 'print("one");', 'pad("log")[0] = 6;', 'for (let i = 0; i < 50; i++) print(i);'], pads), { padsLive: now => kept.push(...now.map(p => p.bytes)) });
+    expect(r.error).toBeUndefined();
+    // (the first print tells, the ones right after it are within PADS_LIVE_MS of it)
+    expect(kept.map(b => b[0])).toEqual([5]);
+    expect(PADS_LIVE_MS).toBeGreaterThan(0);
+    expect(r.pads[0].bytes[0]).toBe(6);
+  });
+
+  it('is not asked for anything when nobody listens, and a script with no scratchpad tells nothing', () => {
+    expect(runJs(env, js(['pad("log")[0] = 1; print("x");'], pads)).prints).toEqual(['x']);
+    const said: unknown[] = [];
+    expect(runJs(env, js(['print("x");']), { padsLive: p => said.push(p) }).prints).toEqual(['x']);
+    expect(said).toEqual([]);
   });
 });

@@ -7,7 +7,7 @@
  * be saved as a file. The library keeps scripts for every project. */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
-import { checkScript, codeTitle, LANG_TITLE, SCRIPT_TEMPLATES, JS_TEMPLATES, PY_TEMPLATES, scriptIn64tass, type ScriptLang, type ScriptTemplate, h4, padName, padStoreAt, padStoreLine, padStoreReach, rangeText, scriptEndText, ScriptMachine, scriptNames, scriptPatches, scriptPlace, scriptStartMemory, scriptWatches, userWatches, watchEntryKey, watchView, withAddressNames, type Addr, type Patch, type ScriptCheck, type ScriptEnv, type ScriptLink, type ScriptMemory, type ScriptRun, type ScriptWatchEntry, type UserScript, type WatchSpot, cryptStepsText, cryptWhereText, type CryptLoop } from '@mimir/core';
+import { padNow, padStart, checkScript, codeTitle, LANG_TITLE, SCRIPT_TEMPLATES, JS_TEMPLATES, PY_TEMPLATES, scriptIn64tass, type ScriptLang, type ScriptTemplate, h4, padName, padStoreAt, padStoreLine, padStoreReach, rangeText, scriptEndText, ScriptMachine, scriptNames, scriptPatches, scriptPlace, scriptStartMemory, scriptWatches, userWatches, watchEntryKey, watchView, withAddressNames, type Addr, type Patch, type ScriptCheck, type ScriptEnv, type ScriptLink, type ScriptMemory, type ScriptRun, type ScriptWatchEntry, type UserScript, type WatchSpot, cryptStepsText, cryptWhereText, type CryptLoop } from '@mimir/core';
 import type { MenuItem } from '../lib/types';
 import { Icon } from '../lib/icons';
 import { cx, store } from '../lib/util';
@@ -22,6 +22,7 @@ import { WatchSection, WatchTable, type WatchItem, type WatchKind, type WatchMod
 import { ScriptOutput, type BlockChoice, type LivePad } from './ScriptOutput';
 import type { ScriptFileChoice } from './ScriptFiles';
 import { ScriptScreenPanel } from './ScriptScreen';
+import { ScriptPadsWindow, type PadShown } from './ScriptPadsWindow';
 
 /** a script being debugged: its machine, the code it was assembled from, the registers and its scratchpads' bytes
  *  before the last step (what the step changed is marked) */
@@ -112,6 +113,7 @@ const $ = (a: number) => '$' + h4(a);
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 export function ScriptsView({ scripts, lang, env, envFor, patches, theme, linkOf, kinds, onNew, onNewJs, onNewPy, onAdd, onAddTemplate, onSaveGuidePdf, onGuideLarger, onEdit, onRemove, onRun, onWrite, onSafe, onFinish, onTakeOut, onSwitchPatch, onShow, onCopy, onSave, onSaveText, toast, onMenu, blocks, cursorBlock, onCopyBlock, fits, userNames, onRevealLibrary, loops, onAddLoop, files, onRunOnFiles, onRunValues, onToProject }: ScriptsViewProps) {
+  const livePads = useScripts(s => s.livePads), padsWin = useScripts(s => s.padsWin), setPadsWin = useScripts(s => s.setPadsWin);
   const { selected, runs, running, pad, outH, dbgOutH, outFolded, library, gotoLine, set, saveToLibrary, removeFromLibrary, listFolded, setListFolded, listW, templatesFolded, setTemplatesFolded, c64, setC64, full, guide, setGuide } = useScripts();
   const cur = scripts.find(s => s.id === selected) ?? scripts[0] ?? null;
   /** the tab, and its list of the project's scripts and the library: the list's edge is dragged */
@@ -599,6 +601,10 @@ ${cryptWhereText(l)}`}>
   </>;
 
   // the scripting guide beside the code (or beside the empty tab's text): its button, and the panel with its edge
+  // beside Run, on a script that has scratchpads: the window that shows what they hold
+  const padsButton = <button className={cx('icon-btn scr-pads-btn', padsWin.open && 'on')} aria-pressed={padsWin.open} aria-label="Scratchpads window" onClick={() => setPadsWin({ open: !padsWin.open })}
+    title={padsWin.open ? 'Close the Scratchpads window' : 'The script has scratchpads: open a small window that shows what they hold. It follows them as a run changes them, a step at a time while debugging, and marks the bytes the last update changed'}>
+    <Icon name="chip" size={15} /></button>;
   const guideButton = <button className={cx('btn scr-guide-btn', guide.open && 'on')} aria-pressed={guide.open} onClick={() => setGuide({ open: !guide.open })}
     title={guide.open ? 'Close the scripting guide beside the code' : 'The scripting guide beside the code: what scripts are, how a run works, every name a JavaScript or Python script is given, the templates and how to share scripts. Shift+F1 on a word of the code opens it there'}>
     <Icon name="guide" size={14} /><span className="lbl">Guide</span></button>;
@@ -682,6 +688,15 @@ ${cryptWhereText(l)}`}>
     const ps = dbg.m.script.pads, p = ps[pad] ?? ps[0]; if (!p) return null;
     return { name: p.name, bytes: dbg.m.own.slice(p.start, p.start + p.size), before: dbg.padsBefore?.[ps.indexOf(p)] ?? null };
   })();
+  // the Scratchpads window (the button beside Run): each scratchpad as it is now. While debugging the run's own, while
+  // the script runs what the run has told of it (it starts them anew), else what the last run left or a run starts with
+  const padsShown: PadShown[] = !cur || !padsWin.open ? [] : cur.pads.map((p, j): PadShown => {
+    const at = { name: p.name, start: p.start, size: p.size };
+    const d = dbg?.id === cur.id ? dbg.m.script.pads[j] : undefined;
+    if (dbg && d && d.name === p.name) return { ...at, start: d.start, size: d.size, bytes: dbg.m.own.slice(d.start, d.start + d.size), from: 'debug' };
+    if (isRunning) { const b = livePads?.[p.name]; return { ...at, bytes: b && b.length === p.size ? b : padStart(p), from: 'run' }; }
+    return { ...at, bytes: padNow(p), from: p.bytes && p.bytes.length === p.size ? 'last' : 'start' };
+  });
   /** where a new scratchpad of `size` bytes goes: away from the script's code and its other scratchpads */
   const placePad = (size: number, near?: Addr): Addr => {
     const taken = [...(check?.code ?? []), ...(cur?.pads ?? []).map(p => ({ start: p.start, end: p.start + p.size }))];
@@ -749,7 +764,8 @@ ${cryptWhereText(l)}`}>
           {dbg ? <div className="scr-dbg-tools" role="group" aria-label="Debugging">
             {dbgBusy
               ? <button className="btn" onClick={() => { pauseReq.current = true; }} title="Stop where it is now, and go on debugging from there">Pause</button>
-              : <button className="btn primary" onClick={contDbg} title={`Go on to the end of the run, or to the next breakpoint (Ctrl+Enter). At the end it is a run: ${cur.safe ? 'in safe mode nothing goes into the program' : 'its changes go into the program'}`}><Icon name="play" />Continue<kbd>Ctrl+Enter</kbd></button>}
+              : <button className="btn primary scr-cont" onClick={contDbg} title={`Go on to the end of the run, or to the next breakpoint (Ctrl+Enter). At the end it is a run: ${cur.safe ? 'in safe mode nothing goes into the program' : 'its changes go into the program'}`}><Icon name="play" />Continue<kbd>Ctrl+Enter</kbd></button>}
+            {cur.pads.length > 0 && padsButton}
             <button className="btn" disabled={dbgBusy} onClick={stepDbg} title="Run the next instruction; into a JSR (F8)">Step<kbd>F8</kbd></button>
             <button className="btn" disabled={dbgBusy} onClick={overDbg} title="Run the next instruction; a JSR runs until it returns (F6)">Over<kbd>F6</kbd></button>
             <button className="btn" disabled={dbgBusy} onClick={outDbg} title="Run until the routine it is in returns; at the top, to the end of the run (Shift+F6)">Out<kbd>Shift+F6</kbd></button>
@@ -761,6 +777,8 @@ ${cryptWhereText(l)}`}>
                 : cur.safe ? 'Run the script in safe mode (Ctrl+Enter in the editor): nothing goes into the program or its .asm; what it would change is listed under Would change'
                 : 'Run the script (Ctrl+Enter in the editor): it starts from the program without what its last run changed, and what it changes now goes into the program'}>
                 <Icon name="play" />Run<kbd>Ctrl+Enter</kbd></button>}
+            {/* a script with scratchpads: a window that shows what they hold, and follows them */}
+            {cur.pads.length > 0 && padsButton}
             <button className="btn scr-debug-btn" disabled={!check.ok || !!running || cur.machine === 'c64' || !!cur.code} onClick={startDebug} title={cur.code ? `Debug goes through assembler code an instruction at a time: this script is ${codeTitle(cur.code)} (print(...) shows values under Last run)` : cur.machine === 'c64' ? 'Debug goes through a run in memory only: this script runs in the whole C64 (Init → Runs in)' : check.ok ? 'Debug: start the run and stop before its first instruction, then go an instruction at a time (F8), over a JSR (F6) or on to a breakpoint (click left of a line number). The registers and the stack show beside the code' : 'The script must check out before it can be debugged: see the errors'}>Debug<kbd>F8</kbd></button>
             <span className="tb-sep" />
             <button className="btn" onClick={() => { flush(); const s = scriptsRef.current.find(x => x.id === cur.id) ?? cur; const text = models.current[cur.id]?.getValue() ?? s.source;
@@ -791,6 +809,7 @@ ${cryptWhereText(l)}`}>
             </span>))
             : <span className="scr-links-empty">Right-click a label in the listing or the source and pick <b>Link to a script</b>: it comes here, and a click on it writes it in the code.</span>}
         </div>
+        {padsWin.open && cur.pads.length > 0 && <ScriptPadsWindow scriptId={cur.id} scriptName={cur.name} pads={padsShown} onInTab={j => set({ outTab: 'pads', pad: j, outFolded: false })} />}
         <div className="scr-body">
           <div className="scr-edit-row" ref={editRow}>
             <div className="mon-host scr-editor" ref={host} style={{ display: state === 'ready' ? 'block' : 'none' }} />

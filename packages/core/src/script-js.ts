@@ -127,6 +127,9 @@ import { maskRanges, padStart, runChanges, SCRIPT_P, scriptNames, type ScriptChe
 import { h2, h4 } from './util/hex';
 
 /** what a JavaScript script may be given besides the program: the mounted disk's image (a D64 or a G64) */
+/** a run's scratchpads are told at most this often as it prints (JsExtras.padsLive) */
+export const PADS_LIVE_MS = 100;
+
 export interface JsExtras { disk?: Uint8Array | null;
   /** the C64's ROMs, for sindri.unpack (the stand-ins run without them) and sindri.c64 (which needs them) */
   roms?: Roms | null;
@@ -163,7 +166,13 @@ export interface JsExtras { disk?: Uint8Array | null;
   gui?: ScriptGuiHost | null;
   /** the script block of an Assembler project's source that runs the script (script-block.ts), for `block`: its
    *  inputs' values (null: no block runs it, and `block` has the values the script's declarations give) */
-  block?: ScriptBlockData | null }
+  block?: ScriptBlockData | null;
+  /** told what the scratchpads hold while the run goes on, each one that has changed since it was last told (first:
+   *  since the run started it): before the run waits for its windows, and now and then as it prints. Left out: nobody
+   *  is told before the run has ended */
+  padsLive?: ((pads: ScriptPadsNow) => void) | null }
+/** scratchpads as a run has them now, by name */
+export type ScriptPadsNow = { name: string; bytes: Uint8Array }[];
 
 /** the instructions one cpu.call may take, and all of a run's together */
 export const JS_CALL_LIMIT = 50_000_000;
@@ -250,6 +259,19 @@ export function runCode(env: ScriptEnv, script: Pick<UserScript, 'source' | 'pad
   const scr = new TextScreen(extras.screen ?? SCREEN_C64, screenMemory(mem, env.files, pads)), traps = screenTraps(env.files, own);
   const before = mem.slice();
   const names = scriptNames(env, script.pads);
+  // the scratchpads told while the run goes on (a window shows them): those that are not as they were last told
+  const padsLive = extras.padsLive ?? null, told = padsLive ? pads.map(p => mem.slice(p.start, p.start + p.size)) : [];
+  let toldAt = 0;
+  const tellPads = (often: boolean) => {
+    if (!padsLive || !pads.length) return;
+    if (often) { const t = Date.now(); if (t - toldAt < PADS_LIVE_MS) return; toldAt = t; }
+    const out: ScriptPadsNow = [];
+    pads.forEach((p, i) => {
+      const was = told[i];
+      for (let k = 0; k < p.size; k++) if (mem[p.start + k] !== was[k]) { told[i] = mem.slice(p.start, p.start + p.size); out.push({ name: p.name, bytes: told[i] }); break; }
+    });
+    if (out.length) padsLive(out);
+  };
   const prints: string[] = [], actions: ScriptAction[] = [];
   const made: NonNullable<ScriptRun['made']> = [];
   let exports: ScriptExportRequest | undefined;
@@ -308,7 +330,7 @@ export function runCode(env: ScriptEnv, script: Pick<UserScript, 'source' | 'pad
     },
   };
   const show = (v: unknown): string => (v instanceof Uint8Array ? Array.from(v.subarray(0, 64), b => h2(b)).join(' ') + (v.length > 64 ? ' …' : '') : typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v));
-  const print = (...a: unknown[]) => { if (prints.length < 2000) prints.push(a.map(show).join(' ')); };
+  const print = (...a: unknown[]) => { if (prints.length < 2000) prints.push(a.map(show).join(' ')); tellPads(true); };
   const hex = (v: unknown, digits = 4) => `$${(Number(v) >>> 0).toString(16).padStart(Number(digits) || 4, '0')}`;
   const word = (a: unknown) => { const x = addr(a); return mem[x] | (mem[(x + 1) & 0xffff] << 8); };
   const setWord = (a: unknown, v: unknown) => { const x = addr(a), n = Number(v) & 0xffff; mem[x] = n & 0xff; mem[(x + 1) & 0xffff] = n >> 8; };
@@ -355,7 +377,9 @@ export function runCode(env: ScriptEnv, script: Pick<UserScript, 'source' | 'pad
   })();
 
   let error: ScriptRun['error'];
-  const windows = guiApi(extras.gui ?? null, { mem, addr, show });
+  // (before the run waits for what is done in its windows, the scratchpads are told as they are)
+  const guiHost = extras.gui ?? null;
+  const windows = guiApi(guiHost && padsLive ? { post: m => guiHost.post(m), wait: ms => { tellPads(false); return guiHost.wait(ms); }, ...(guiHost.now ? { now: () => guiHost.now!() } : {}) } : guiHost, { mem, addr, show });
   try {
     const files = env.files.map(f => ({ start: f.load, end: Math.min(0x10000, f.load + f.bytes.length) })).filter(f => f.end > f.start);
     // (the cycles a run may run in a C64: Sindri's machines and the debugger's sessions together)
