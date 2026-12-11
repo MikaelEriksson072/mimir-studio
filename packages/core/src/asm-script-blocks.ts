@@ -206,7 +206,9 @@ export interface ScriptBlockJob {
 
 /** an input as a block has it: what was written for it, its value (and that in a few words), the table it was read
  *  from, or what is wrong with it */
-export interface BlockInputInfo { name: string; type: string; comment: string; text: string; given: boolean; value?: unknown; shown?: string; from?: { label: string; at: number; bytes: number }; problem?: string }
+export interface BlockInputInfo { name: string; type: string; comment: string; text: string; given: boolean; value?: unknown; shown?: string;
+  /** a number that was worked out (255+23*2, STEPS*2) or is a name's: what it comes to, in decimal */
+  calc?: string; from?: { label: string; at: number; bytes: number }; problem?: string }
 export interface ScriptBlockPrepared {
   spec: ScriptBlockSpec;
   /** the inputs' values, as the script is given them */
@@ -234,6 +236,8 @@ function tableRef(raw: string, names: ReadonlyMap<string, number>, lohi = false)
   if (lohi && !m[2] && !names.has(m[1])) return { label: m[1], at: 0, count };
   const base = names.get(m[1]);
   if (base == null) throw new BlockError(`"${m[1]}" is no label of the program`);
+  // (what follows the label is added to or taken from its address: ramp+4, ramp + 2*8, ramp-(1+1))
+  if (m[2] && !/^[-+]/.test(m[2])) throw new BlockError(`"${rest}" is no table of the source: after its label a + or a - and how many bytes on (${m[1]}+4)`);
   const off = m[2] ? blockNumber(`0 ${m[2]}`, names) : 0;
   const at = base + off;
   if (!Number.isInteger(at) || at < 0 || at > 0xffff) throw new BlockError(`${rest} is no address ($${Number.isFinite(at) ? Math.trunc(at).toString(16) : '?'})`);
@@ -294,6 +298,8 @@ export function scriptBlockPrepare(job: ScriptBlockJob): ScriptBlockPrepared {
       } else v = blockFromWritten(t, w, W.names);
       const value = blockValue(t, v, p.name, inputs);
       inputs[p.name] = value; row.value = value; row.shown = blockValueText(t, value);
+      // (a number that is worked out, or a name: what it comes to, in decimal)
+      if (t.kind === 'num' && t.of !== 'bool' && !/^(\$[0-9a-f]+|0x[0-9a-f]+|%[01]+|\d+(\.\d+)?)$/i.test(text)) row.calc = String(Number.isInteger(value as number) ? value : Number((value as number).toFixed(6)));
     } catch (e) {
       if (!(e instanceof BlockError)) throw e;
       row.problem = e.message.startsWith(`${p.name}:`) || e.message.startsWith(`${p.name}[`) || e.message.startsWith(`${p.name}.`) ? e.message : `${p.name}: ${e.message}`;

@@ -266,40 +266,121 @@ export function scriptBlockSpec(source: string, code?: ScriptCode | null): Scrip
 
 /* ---- a number as the source or a declaration writes it ---- */
 
+/** the functions an expression can call */
+const NUM_FUNCS: Readonly<Record<string, { min: number; max: number; f: (...a: number[]) => number }>> = {
+  abs: { min: 1, max: 1, f: Math.abs }, floor: { min: 1, max: 1, f: Math.floor }, ceil: { min: 1, max: 1, f: Math.ceil },
+  round: { min: 1, max: 1, f: Math.round }, int: { min: 1, max: 1, f: Math.trunc }, sqrt: { min: 1, max: 1, f: Math.sqrt },
+  sin: { min: 1, max: 1, f: Math.sin }, cos: { min: 1, max: 1, f: Math.cos },
+  min: { min: 1, max: 64, f: Math.min }, max: { min: 1, max: 64, f: Math.max }, pow: { min: 2, max: 2, f: Math.pow },
+  mod: { min: 2, max: 2, f: (a, b) => a % b },
+  lo: { min: 1, max: 1, f: a => Math.trunc(a) & 0xff }, hi: { min: 1, max: 1, f: a => (Math.trunc(a) >> 8) & 0xff },
+};
+/** the names of the functions an expression can call: abs(-3), min(a, b), floor(7 / 2) … */
+export const BLOCK_NUMBER_FUNCS: readonly string[] = Object.keys(NUM_FUNCS);
+/** a number as a message says it: at most six decimals */
+const said = (v: number): string => String(Number.isInteger(v) ? v : Number(v.toFixed(6)));
+
 /**
- * The value of an expression: numbers ($7f, 0x7f, %1010, 127, 1.5), names (`names`: the program's labels and
- * constants), + - * / and brackets, and < or > first for the low or the high byte of what follows (as the assemblers
- * read them); true and false. Throws a BlockError.
+ * The value of an expression, worked out as arithmetic is: numbers ($7f, 0x7f, %1010, 127, 1.5), names (`names`: the
+ * program's labels and constants; PI when the program has none of that name), brackets, and from what binds most:
+ * ** (to the power of), - + ~ before a value, * / %, + -, << >>, &, ^, |; the functions abs, floor, ceil, round, int,
+ * sqrt, sin, cos, min, max, pow, mod, lo and hi; and < or > first for the low or the high byte of all that follows
+ * (as the assemblers read them); true and false. A division keeps its fraction (7/2 is 3.5: floor, round and int
+ * make a whole number). Throws a BlockError.
  */
 export function blockNumber(text: string, names?: ReadonlyMap<string, number> | null): number {
-  const toks = text.match(/\$[0-9a-fA-F]+|0x[0-9a-fA-F]+|%[01]+|\d+(?:\.\d+)?|[A-Za-z_][\w.]*|[-+*/()<>]|\S/g) ?? [];
-  let i = 0;
+  const toks = text.match(/\$[0-9a-fA-F]+|0x[0-9a-fA-F]+|%[01]+|\d+(?:\.\d+)?|[A-Za-z_][\w.]*|<<|>>|\*\*|[-+*/()<>%&|^~,]|\S/g) ?? [];
+  const all = text.trim();
+  let i = 0, depth = 0;
   if (!toks.length) fail('a value is wanted');
+  // (the bit operations are for whole numbers that fit 32 bits)
+  const bits = (v: number, op: string): number => Number.isInteger(v) && Math.abs(v) <= 0xffffffff ? v : fail(`${op} in "${all}" is for whole numbers, and ${said(v)} is none it takes`);
+  const pos = (v: number): number => v < 0 ? v + 0x100000000 : v;
   const atom = (): number => {
     const t = toks[i++];
-    if (t === undefined) return fail(`"${text.trim()}" ends where a value is wanted`);
-    if (t === '(') { const v = sum(); if (toks[i++] !== ')') fail(`a ) is missing in "${text.trim()}"`); return v; }
-    if (t === '-') return -atom();
-    if (t === '+') return atom();
+    if (t === undefined) return fail(`"${all}" ends where a value is wanted`);
+    if (t === '(') {
+      if (++depth > 64) fail(`"${all}" has too many brackets in each other`);
+      const v = or();
+      if (toks[i++] !== ')') fail(`a ) is missing in "${all}"`);
+      depth--;
+      return v;
+    }
     if (t[0] === '$') return parseInt(t.slice(1), 16);
     if (/^0x/i.test(t)) return parseInt(t.slice(2), 16);
-    if (t[0] === '%') return parseInt(t.slice(1), 2);
+    if (t[0] === '%' && t.length > 1) return parseInt(t.slice(1), 2);
     if (/^\d/.test(t)) return Number(t);
     if (t === 'true') return 1;
     if (t === 'false') return 0;
-    if (/^[A-Za-z_]/.test(t)) { const v = names?.get(t); return v ?? fail(names ? `"${t}" is no label or constant of the program` : `"${t}" is a name: a value here is a number`); }
-    return fail(`"${t}" in "${text.trim()}" is not understood`);
+    if (/^[A-Za-z_]/.test(t)) {
+      if (toks[i] === '(') {
+        // a function: its values in brackets, apart by commas
+        const fn = Object.prototype.hasOwnProperty.call(NUM_FUNCS, t) ? NUM_FUNCS[t] : fail(`"${t}" is no function: there are ${BLOCK_NUMBER_FUNCS.join(', ')}`);
+        i++;
+        if (++depth > 64) fail(`"${all}" has too many brackets in each other`);
+        const args: number[] = [];
+        if (toks[i] !== ')') for (;;) { args.push(or()); if (toks[i] === ',') { i++; continue; } break; }
+        if (toks[i++] !== ')') fail(`a ) is missing after ${t}( in "${all}"`);
+        depth--;
+        if (args.length < fn.min || args.length > fn.max) fail(`${t}( ) takes ${fn.min === fn.max ? (fn.min === 1 ? 'one value' : `${fn.min} values`) : 'one value or more'}, and "${all}" gives it ${args.length || 'none'}`);
+        if (t === 'mod' && args[1] === 0) fail(`"${all}" divides by 0`);
+        if (t === 'sqrt' && args[0] < 0) fail(`"${all}" takes the root of ${said(args[0])}`);
+        return fn.f(...args);
+      }
+      const v = names?.get(t);
+      if (v != null) return v;
+      if (t === 'PI') return Math.PI;
+      return fail(names ? `"${t}" is no label or constant of the program` : `"${t}" is a name: a value here is a number`);
+    }
+    return fail(`"${t}" in "${all}" is not understood`);
   };
-  const product = (): number => { let v = atom(); for (;;) { const t = toks[i]; if (t === '*') { i++; v *= atom(); } else if (t === '/') { i++; const d = atom(); if (d === 0) fail(`"${text.trim()}" divides by 0`); v /= d; } else return v; } };
-  function sum(): number { let v = product(); for (;;) { const t = toks[i]; if (t === '+') { i++; v += product(); } else if (t === '-') { i++; v -= product(); } else return v; } }
+  // (as Python and 64tass have it: -2**2 is -4, 2**-1 is 0.5, 2**3**2 is 2**9)
+  const power = (): number => { const v = atom(); if (toks[i] === '**') { i++; return Math.pow(v, unary()); } return v; };
+  function unary(): number {
+    const t = toks[i];
+    if (t === '-') { i++; return -unary(); }
+    if (t === '+') { i++; return unary(); }
+    if (t === '~') { i++; return ~bits(unary(), '~'); }
+    return power();
+  }
+  const product = (): number => {
+    let v = unary();
+    for (;;) {
+      const t = toks[i];
+      if (t === '*') { i++; v *= unary(); }
+      else if (t === '/') { i++; const d = unary(); if (d === 0) fail(`"${all}" divides by 0`); v /= d; }
+      else if (t !== undefined && t[0] === '%') {
+        // (after a value a % is the remainder, also where its digits read as a binary number: 10%10)
+        if (t.length > 1) toks[i] = t.slice(1); else i++;
+        const d = unary();
+        if (d === 0) fail(`"${all}" divides by 0`);
+        v %= d;
+      } else return v;
+    }
+  };
+  const sum = (): number => { let v = product(); for (;;) { const t = toks[i]; if (t === '+') { i++; v += product(); } else if (t === '-') { i++; v -= product(); } else return v; } };
+  const shift = (): number => {
+    let v = sum();
+    for (;;) {
+      const t = toks[i];
+      if (t !== '<<' && t !== '>>') return v;
+      i++;
+      const a = bits(v, t), n = bits(sum(), t);
+      if (n < 0 || n > 32) fail(`"${all}" shifts by ${n}: 0 to 32 steps`);
+      v = t === '<<' ? a * 2 ** n : Math.floor(a / 2 ** n);
+    }
+  };
+  const and = (): number => { let v = shift(); while (toks[i] === '&') { i++; v = pos(bits(v, '&') & bits(shift(), '&')); } return v; };
+  const xor = (): number => { let v = and(); while (toks[i] === '^') { i++; v = pos(bits(v, '^') ^ bits(and(), '^')); } return v; };
+  function or(): number { let v = xor(); while (toks[i] === '|') { i++; v = pos(bits(v, '|') | bits(xor(), '|')); } return v; }
   const whole = (): number => {
-    if (toks[i] === '<') { i++; return whole() & 0xff; }
-    if (toks[i] === '>') { i++; return (whole() >> 8) & 0xff; }
-    return sum();
+    if (toks[i] === '<') { i++; return Math.trunc(whole()) & 0xff; }
+    if (toks[i] === '>') { i++; return (Math.trunc(whole()) >> 8) & 0xff; }
+    return or();
   };
   const v = whole();
-  if (i < toks.length) fail(`"${toks[i]}" in "${text.trim()}" is not understood`);
-  if (!Number.isFinite(v)) fail(`"${text.trim()}" is no number`);
+  if (i < toks.length) fail(`"${toks[i]}" in "${all}" is not understood`);
+  if (!Number.isFinite(v)) fail(`"${all}" is no number`);
   return v;
 }
 
@@ -385,6 +466,8 @@ export function blockFromWritten(t: BlockType, w: BlockWritten, names?: Readonly
       if (t.of === 'bool' && /^(yes|on)$/i.test(w.raw)) return true;
       if (t.of === 'bool' && /^(no|off)$/i.test(w.raw)) return false;
       const v = blockNumber(w.raw, names);
+      // (a division keeps its fraction: said here, where what was written is known)
+      if (t.of !== 'number' && t.of !== 'bool' && !Number.isInteger(v)) return fail(`${w.raw} is ${said(v)}, and a ${t.of} is a whole number: floor(${w.raw}), round(${w.raw}) or int(${w.raw}) makes it one`);
       return t.of === 'bool' ? v !== 0 : v;
     }
     case 'text': return 'text' in w ? w.text : fail(`a text is wanted, in quotes: "HELLO"${'raw' in w ? ` (not ${w.raw})` : ''}`);

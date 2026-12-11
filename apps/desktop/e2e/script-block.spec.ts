@@ -74,8 +74,20 @@ test('a script block in the Assembler: Insert block → Script calls a script wi
     await expect(insert.getByRole('button', { name: 'Run and insert' })).toBeDisabled();
     await expect(insert.getByRole('button', { name: 'Try it' })).toBeDisabled();
     // a constant of the program's by its name, an expression
+    // arithmetic in a value's field is worked out, and the line under it says what it comes to
+    await insert.getByLabel('Input count', { exact: true }).fill('255+23*2-(3+4)');
+    await expect(insert.getByLabel('Input count reads')).toContainText('= 294 ($0126)');
+    await shot(page, 'script-block-arithmetic');
+    await expect(insert.getByLabel('Input count', { exact: true })).toHaveAttribute('title', /arithmetic with them: \+ - \* \/ %/);
+    // (what it comes to is checked against the type as any value: a byte does not hold 294, nor a fraction)
+    await insert.getByLabel('Input high', { exact: true }).fill('255+23*2-(3+4)');
+    await expect(insert.getByLabel('Input high reads')).toHaveText(/high: 294 is not a byte \(0 to 255\)/);
+    await insert.getByLabel('Input high', { exact: true }).fill('7/2');
+    await expect(insert.getByLabel('Input high reads')).toHaveText(/7\/2 is 3\.5, and a byte is a whole number: floor\(7\/2\), round\(7\/2\) or int\(7\/2\) makes it one/);
+    await insert.getByLabel('Input high', { exact: true }).fill('min(200, 50 * 2) + 10 % 3 - (1 << 0)');
+    await expect(insert.getByLabel('Input high reads')).toContainText('= 100 ($64)');
     await insert.getByLabel('Input count', { exact: true }).fill('4 * 2');
-    await expect(insert.getByLabel('Input count reads')).toContainText('$0008');
+    await expect(insert.getByLabel('Input count reads')).toContainText('= 8 ($0008)');
     await insert.getByLabel('Input high', { exact: true }).fill('100');
   });
 

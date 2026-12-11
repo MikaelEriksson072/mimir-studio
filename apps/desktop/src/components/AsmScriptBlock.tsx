@@ -6,7 +6,7 @@
  * the sources with them in; nothing goes in the source while anything is wrong. */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  JS_TEMPLATES, PY_TEMPLATES, h4, scriptBlockEdited, scriptBlockLabel, scriptBlockPrepare, scriptBlockRun, scriptBlockSpec,
+  BLOCK_NUMBER_FUNCS, JS_TEMPLATES, PY_TEMPLATES, h4, scriptBlockEdited, scriptBlockLabel, scriptBlockPrepare, scriptBlockRun, scriptBlockSpec,
   type AsmScriptBlock, type BlockScript, type BlockWorld, type ScriptBlockJob, type ScriptBlockPlan, type ScriptBlockPrepared, type ScriptBlockRan, type ScriptLang, type ScriptTemplate, type Vfs,
 } from '@mimir/core';
 import type { ReactNode } from 'react';
@@ -41,6 +41,9 @@ export interface AsmScriptBlockHost {
 /** the templates that are scripts for a block: those that declare an output */
 const TEMPLATES: readonly ScriptTemplate[] = [...JS_TEMPLATES, ...PY_TEMPLATES].filter(t => t.code && scriptBlockSpec(t.source, t.code).outputs.length > 0);
 const codeWord = (c: BlockScript['code']) => (c === 'py' ? 'Python' : 'JavaScript');
+/** what a number in a value's field can be, as the field's tip says it */
+const CALC_TIP = `A number ($7f, %1010, 127, 1.5), a name of the program, or arithmetic with them: + - * / % (the remainder) ** (to the power of) and brackets, & | ^ ~ << >> for the bits, < or > first for the low or the high byte, and ${BLOCK_NUMBER_FUNCS.join(', ')}. A division keeps its fraction: floor, round and int make a whole number.`;
+const TABLE_TIP = 'A table of the source by its label (ramp, ramp[16] for 16 values, ramp+4 from its fifth byte), or the values written out: [1, 2*8, $ff], { x: 1, y: 2 }, "HELLO".';
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 export function AsmScriptBlockPane({ host, kinds, onApply, onClose }: { host: AsmScriptBlockHost; kinds: ReactNode; onApply: (plan: ScriptBlockPlan, what: string) => void; onClose: () => void }) {
@@ -152,7 +155,7 @@ export function AsmScriptBlockPane({ host, kinds, onApply, onClose }: { host: As
       {spec?.about && <p className="small scb-about">{spec.about}</p>}
       {spec && script && <>
         {spec.inputs.length > 0 && <div className="scb-ports" role="table" aria-label="Inputs">
-          <div className="scb-ports-head muted small">Inputs <span>· a number or a name of the program; a series, a record or a text from a table of the source (its label, <span className="mono">label[16]</span> for so many values) or written out (<span className="mono">[1, 2, $ff]</span>)</span></div>
+          <div className="scb-ports-head muted small">Inputs <span>· a number, a name of the program or arithmetic with them (<span className="mono">255+23*2-(3+4)</span>, <span className="mono">STEPS*2</span>); a series, a record or a text from a table of the source (its label, <span className="mono">label[16]</span> for so many values) or written out (<span className="mono">[1, 2, $ff]</span>)</span></div>
           {spec.inputs.map(p => {
             const i = infoOf(p.name), isNum = p.type.kind === 'num', lohi = p.type.kind === 'list' && !!p.type.lohi, list = lohi ? tables.pairs : tables.all;
             return (
@@ -160,7 +163,7 @@ export function AsmScriptBlockPane({ host, kinds, onApply, onClose }: { host: As
                 <div className="scb-port-name"><span className="mono">{p.name}</span><span className="muted small mono scb-type" title={p.typeText}>{p.typeText}</span></div>
                 <div className="scb-port-value">
                   <div className="scb-port-field">
-                    <input className={cx('mono', i?.problem && 'bad')} aria-label={`Input ${p.name}`} value={ins[p.name] ?? ''} spellCheck={false} placeholder={p.default ?? (isNum ? 'a number or a name' : 'a table\'s label')}
+                    <input className={cx('mono', i?.problem && 'bad')} aria-label={`Input ${p.name}`} value={ins[p.name] ?? ''} spellCheck={false} placeholder={p.default ?? (isNum ? 'a number, a name or arithmetic' : 'a table\'s label')} title={isNum ? CALC_TIP : `${TABLE_TIP} ${CALC_TIP}`}
                       onChange={e => setIns(s => ({ ...s, [p.name]: e.target.value }))} />
                     {!isNum && <select aria-label={`A table for ${p.name}`} className="scb-pick" value="" title="The tables of the source: a label with bytes after it, to the next label or the end of its block" onChange={e => { if (e.target.value) setIns(s => ({ ...s, [p.name]: e.target.value })); }}>
                       <option value="">{list.length ? 'From a table…' : 'The source has no table'}</option>
@@ -168,7 +171,7 @@ export function AsmScriptBlockPane({ host, kinds, onApply, onClose }: { host: As
                     </select>}
                   </div>
                   <div className={cx('small scb-port-said', i?.problem ? 'warn-text' : 'muted')} aria-label={`Input ${p.name} reads`}>
-                    {i?.problem ?? (i?.shown != null ? <><span className="mono">{i.shown}</span>{i.from ? ` · read from ${i.from.label} ($${h4(i.from.at)}, ${plural(i.from.bytes, 'byte')})` : !i.given ? ' · the script\'s own value' : ''}</> : null)}
+                    {i?.problem ?? (i?.shown != null ? <><span className="mono">{i.calc == null ? i.shown : i.calc === i.shown ? `= ${i.shown}` : `= ${i.calc} (${i.shown})`}</span>{i.from ? ` · read from ${i.from.label} ($${h4(i.from.at)}, ${plural(i.from.bytes, 'byte')})` : !i.given ? ' · the script\'s own value' : ''}</> : null)}
                     {p.comment && !i?.problem ? <span className="scb-cmt"> · {p.comment}</span> : null}
                   </div>
                 </div>

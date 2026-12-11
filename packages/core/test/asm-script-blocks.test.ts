@@ -104,6 +104,72 @@ describe('a script block\'s types', () => {
     expect(() => read('{ x: byte }', '{ y: 1 }')).toThrow(/the record has no field y/);
     expect(() => read('text', 'hello')).toThrow(/a text is wanted, in quotes/);
   });
+
+  it('works out arithmetic where a number is written: the four ways, brackets, remainders, powers, bits and functions', () => {
+    const names = new Map([['LEN', 16], ['table', 0x0900], ['min', 7]]);
+    const n = (t: string) => blockNumber(t, names);
+    // (the user's own example)
+    expect(n('255+23*2-(3+4)')).toBe(294);
+    expect(n('2 + 3 * 4')).toBe(14);
+    expect(n('(2 + 3) * 4')).toBe(20);
+    expect(n('10 - 4 - 3')).toBe(3);
+    expect(n('-(3+4)*-2')).toBe(14);
+    expect(n('7 / 2')).toBe(3.5);
+    expect(n('LEN*LEN/4 + ((1))')).toBe(65);
+    // the remainder, also where its digits would read as a binary number
+    expect(n('10 % 3')).toBe(1);
+    expect(n('10%3')).toBe(1);
+    expect(n('27%10')).toBe(7);
+    expect(n('%10 + 27 % %100')).toBe(5);
+    // powers as Python and 64tass have them
+    expect(n('2**8')).toBe(256);
+    expect(n('-2**2')).toBe(-4);
+    expect(n('2**3**2')).toBe(512);
+    expect(n('2**-1')).toBe(0.5);
+    // bits: they bind less than + and -, & more than ^ more than |
+    expect(n('1 << 4')).toBe(16);
+    expect(n('1 << LEN - 8')).toBe(256);
+    expect(n('$ff00 >> 8')).toBe(0xff);
+    expect(n('$f0 | $0f & $03')).toBe(0xf3);
+    expect(n('$ff ^ $0f')).toBe(0xf0);
+    expect(n('~$0f & $ff')).toBe(0xf0);
+    expect(n('$80000000 | 1')).toBe(0x80000001);
+    expect(n('< table + $134')).toBe(0x34);
+    expect(n('> (table + $134)')).toBe(0x0a);
+    // functions; a name of the program before a ( is the function all the same, and by itself the program's
+    expect(n('floor(7/2) + ceil(7/2) + round(2.5) + int(-3.7)')).toBe(3 + 4 + 3 - 3);
+    expect(n('min(LEN, 4, 9) + max(1, 2) + abs(-3) + min')).toBe(4 + 2 + 3 + 7);
+    expect(n('pow(2, 4) + mod(10, 4) + sqrt(81)')).toBe(27);
+    expect(n('lo(table + $34) + hi(table)')).toBe(0x34 + 9);
+    expect(n('round(127.5 + 127.5 * sin(PI / 2))')).toBe(255);
+    expect(n('round(100 * cos(0))')).toBe(100);
+    // what is wrong is said
+    expect(() => n('1 % 0')).toThrow(/divides by 0/);
+    expect(() => n('mod(1, 0)')).toThrow(/divides by 0/);
+    expect(() => n('(1 + 2')).toThrow(/a \) is missing/);
+    expect(() => n('1 + 2)')).toThrow(/"\)" in "1 \+ 2\)" is not understood/);
+    expect(() => n('1.5 & 1')).toThrow(/& in "1.5 & 1" is for whole numbers, and 1.5 is none/);
+    expect(() => n('1 << 40')).toThrow(/shifts by 40/);
+    expect(() => n('half(2)')).toThrow(/"half" is no function: there are abs, floor, ceil, round, int, sqrt, sin, cos, min, max, pow, mod, lo, hi/);
+    expect(() => n('pow(2)')).toThrow(/pow\( \) takes 2 values, and "pow\(2\)" gives it 1/);
+    expect(() => n('abs()')).toThrow(/abs\( \) takes one value, and "abs\(\)" gives it none/);
+    expect(() => n('sqrt(-1)')).toThrow(/takes the root of -1/);
+    expect(() => n('2 ** 5000')).toThrow(/is no number/);
+    expect(() => n('1 < 2')).toThrow(/"<" in "1 < 2" is not understood/);
+    expect(() => n('3 = 3')).toThrow(/"=" in "3 = 3" is not understood/);
+    // in the values of a series and the fields of a record
+    const read = (type: string, text: string) => blockFromWritten(parseBlockType(type), parseBlockWritten(text), names);
+    expect(read('byte[]', '[1+2, 3*4, (5+6)*2, LEN-1, min(3, 2), 255+23*2-(3+4) & $ff]')).toEqual([3, 12, 22, 15, 2, 38]);
+    expect(read('{ x: byte, at: word }[]', '[{ x: 2*3, at: table+2*(1+1) }, { x: max(1, LEN/4), at: 1 << 12 }]')).toEqual([{ x: 6, at: 0x0904 }, { x: 4, at: 0x1000 }]);
+    // a whole number is wanted of a byte or a word: a fraction is said with what makes it one; a number keeps it
+    expect(() => read('byte', '7/2')).toThrow('7/2 is 3.5, and a byte is a whole number: floor(7/2), round(7/2) or int(7/2) makes it one');
+    expect(() => read('word[]', '[1, 10/3]')).toThrow('10/3 is 3.333333, and a word is a whole number');
+    expect(read('byte', 'floor(7/2)')).toBe(3);
+    expect(read('number', '7/2')).toBe(3.5);
+    // and the limits of the type hold for what the arithmetic comes to
+    expect(() => blockValue(parseBlockType('byte'), read('byte', '255+23*2-(3+4)'), 'high', {})).toThrow('high: 294 is not a byte (0 to 255)');
+    expect(blockValue(parseBlockType('word'), read('word', '255+23*2-(3+4)'), 'count', {})).toBe(294);
+  });
 });
 
 /* ---- what a script declares, and `block` in its run ---- */
@@ -231,6 +297,31 @@ describe('a script block in the source', () => {
     expect(prep.problems).toEqual([]);
     expect(prep.inputs).toEqual({ scale: 3, source: [1, 2, 3, 4] });
     expect(prep.info.map(i => [i.name, i.type, i.text, i.shown, i.from?.label, i.from?.bytes])).toEqual([['scale', 'byte', 'SCALE', '$03', undefined, undefined], ['source', 'byte[]', 'ramp', '4 values: $01, $02, $03, $04', 'ramp', 4]]);
+  });
+
+  it('takes arithmetic in an input: a number worked out, with what it comes to; a table from so many bytes on, so many values of it', () => {
+    const vfs = { 'main.asm': SOURCE }, check = checkAsm(vfs, 'main.asm', 'kickass');
+    const world = blockWorld(check, [{ path: 'main.asm', text: SOURCE }], 'kickass');
+    const job = scriptBlockJob(world, asmScriptBlocks(world.files).blocks[0], DOUBLE);
+    const prep = (ins: Record<string, string>) => scriptBlockPrepare({ ...job, ins });
+    let p = prep({ scale: '255+23*2-(3+4) - 290', source: 'ramp + 2*(2-1)' });
+    expect(p.problems).toEqual([]);
+    expect(p.inputs).toEqual({ scale: 4, source: [3, 4] });
+    expect(p.info.map(i => [i.name, i.shown, i.calc, i.from?.bytes])).toEqual([['scale', '$04', '4', undefined], ['source', '2 values: $03, $04', undefined, 2]]);
+    p = prep({ scale: '(SCALE + 1) * 2', source: 'ramp[SCALE - 1]' });
+    expect(p.inputs).toEqual({ scale: 8, source: [1, 2] });
+    expect(p.info[0].calc).toBe('8');
+    // a name alone says what it is; a number written as it is has nothing to work out
+    expect(prep({ scale: 'SCALE', source: 'ramp' }).info[0].calc).toBe('3');
+    expect(prep({ scale: '$03', source: 'ramp' }).info[0].calc).toBeUndefined();
+    expect(prep({ scale: '3', source: '[1*1, 2*2, 3*3]' }).inputs).toEqual({ scale: 3, source: [1, 4, 9] });
+    // what the arithmetic comes to is checked as any value
+    expect(prep({ scale: '255+23*2-(3+4)', source: 'ramp' }).problems).toEqual(['the input scale: 294 is not a byte (0 to 255)']);
+    expect(prep({ scale: 'SCALE / 2', source: 'ramp' }).problems).toEqual(['the input scale: SCALE / 2 is 1.5, and a byte is a whole number: floor(SCALE / 2), round(SCALE / 2) or int(SCALE / 2) makes it one']);
+    expect(prep({ scale: '2 * (3', source: 'ramp' }).problems).toEqual(['the input scale: a ) is missing in "2 * (3"']);
+    // a table's label is added to or taken from, nothing else
+    expect(prep({ scale: '1', source: 'ramp * 2' }).problems).toEqual(['the input source: "ramp * 2" is no table of the source: after its label a + or a - and how many bytes on (ramp+4)']);
+    expect(prep({ scale: '1', source: 'ramp[1.5]' }).problems[0]).toMatch(/so many values are a whole number/);
   });
 
   it('writes the script\'s outputs as tables with their labels, and checks the sources with them in', () => {
@@ -468,7 +559,7 @@ describe('a script block run', () => {
     for (const code of ['js', 'py'] as const) {
       const list = code === 'js' ? JS_TEMPLATES : PY_TEMPLATES;
       const runIt = (s: BlockScript) => (inputs: Record<string, unknown>) => {
-        const r = (code === 'js' ? runJs : runPy)(env, { source: s.source, code, pads: [] }, { block: { inputs } });
+        const r = (code === 'js' ? runJs : runPy)(env, { source: s.source, pads: [] }, { block: { inputs } });
         return { block: r.block ?? null, problem: r.error ? r.error.msg : null };
       };
       it(`${code}: the sine table is as many bytes as the block asks for, with its size as a constant`, async () => {
@@ -482,7 +573,7 @@ describe('a script block run', () => {
         expect(plan.text).toContain('        .byte $32, $55, $64, $55, $32, $0f, $00, $0f');
         expect(plan.text).toMatch(/^\.const SIN_LEN = \$08 /m);
         // run by itself it gives the table its declarations ask for
-        const alone = (code === 'js' ? runJs : runPy)(env, { source: t.source, code, pads: [] });
+        const alone = (code === 'js' ? runJs : runPy)(env, { source: t.source, pads: [] });
         expect(alone.error).toBeUndefined();
         expect((alone.block!.outputs.sine as number[]).length).toBe(256);
         expect(alone.prints).toEqual(['256 values from 0 to 255: a script block writes them into the source']);
@@ -494,7 +585,7 @@ describe('a script block run', () => {
         for (const lang of ['kickass', '64tass'] as const) {
           const tass = lang === '64tass';
           const src = SRC(tass ? ';' : '//', n => (tass ? n : `${n}:`), 'table_records', ['@in records = enemies', '@out sorted = by_x', '@out names = enemy_names', '@out starts = name_at'])
-            .replace(/\.text "(\w+) *"/g, tass ? (_m, w: string) => `.byte ${[...w.padEnd(8)].map(ch => (ch === ' ' ? 32 : ch.charCodeAt(0) - 96)).join(', ')}` : '$&');
+            .replace(/\.text "(\w+) *"/g, (m, w: string) => (tass ? `.byte ${[...w.padEnd(8)].map(ch => (ch === ' ' ? 32 : ch.charCodeAt(0) - 96)).join(', ')}` : m));
           const { plan } = await scriptBlockRun(jobOf(src, s, lang), sources(src), runIt(s));
           expect(plan.problems, lang).toEqual([]);
           expect(plan.outputs.map(o => `${o.label}: ${o.what}`)).toEqual(['by_x: 3 records of 11 bytes, 33 bytes', 'enemy_names: 3 texts, 17 bytes', 'name_at: two tables of 3 bytes']);

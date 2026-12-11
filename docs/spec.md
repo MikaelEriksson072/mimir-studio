@@ -4777,6 +4777,27 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     öppnar då dialogen i stället; och en summa av skriptet och inputs, som gör att blocket vet när det är inaktuellt;
     (8) källan får inte ha ändrats medan skriptet körde, koden kan inte ändras under debug, ett skript som kör längre
     än 30 sekunder stoppas, och gränserna är 65536 värden och bytes och 40000 rader.
+  - **Aritmetik i ett värde** (`blockNumber`, 2026-12-11). Användaren: "I assembler/block/script, när man sätter ett
+    värde i en parameter, låt användaren använda matimetik i parameter fältet. exempel: 255+23*2-(3+4)". Ett tal i
+    en inputs fält (och i `@in`-raden i källan, i en deklarations eget värde, i varje värde i en utskriven serie eller
+    post, i `etikett + …` och `etikett[…]`) räknas ut: tal (`127`, `$7f`, `0x7f`, `%1010`, `1.5`), programmets
+    konstanter och etiketter, `PI` (när programmet inte har det namnet), parenteser, och från det som binder hårdast:
+    `**` (upphöjt till; `-2**2` är -4 som i Python och 64tass), `-` `+` `~` framför ett värde, `*` `/` `%` (resten;
+    efter ett värde är `%` alltid resten, också i `10%10`), `+` `-`, `<<` `>>`, `&`, `^`, `|`; funktionerna `abs`,
+    `floor`, `ceil`, `round`, `int`, `sqrt`, `sin`, `cos`, `min`, `max`, `pow`, `mod`, `lo`, `hi`
+    (`BLOCK_NUMBER_FUNCS`); och `<` eller `>` först för låg eller hög byte av allt som följer. Exemplet ger 294.
+    Raden under fältet säger vad det blir, decimalt och som typen skriver det: `= 294 ($0126)` (`BlockInputInfo.calc`,
+    för allt som inte är ett tal skrivet rakt av, alltså också ett ensamt namn: `= 8 ($0008)`), och fältets tips
+    räknar upp räknesätten. Det som räknas ut kontrolleras mot typen som vilket värde som helst: en `byte` tar inte
+    294, och **en division behåller sin bråkdel** (`7/2` är 3,5), så där ett heltal krävs sägs det med vad som gör
+    det till ett: "7/2 is 3.5, and a byte is a whole number: floor(7/2), round(7/2) or int(7/2) makes it one"
+    (mitt val: assemblerna kapar tyst, här ska inget värde ändras utan att det syns); en `number` behåller bråket.
+    Bitoperationerna tar heltal inom 32 bitar och ger ett tal utan tecken, ett skift är 0 till 32 steg, division och
+    rest med 0, en rot ur ett negativt tal, en okänd funktion, fel antal värden till en funktion och en parentes som
+    saknas sägs. Efter en tabells etikett tas bara `+` eller `-` (`ramp * 2` vägras, förut lästes det som `ramp`).
+    Källan behåller uttrycket som det skrevs (`// @in count = 255+23*2-(3+4)`). Testat: `asm-script-blocks.test.ts`
+    (två tester till, 29: räknesätten, ordningen, felen, serier och poster, fältets rad och tabellens offset) och
+    e2e `script-block.spec.ts` (exemplet i fältet, raden under det, en byte som inte tar det, en bråkdel).
   - **Mina val, inte användarens ord:** deklarationerna som kommentarer i skriptet, typernas namn, markeringarnas
     form, att bara JavaScript och Python kan anropas (inte 6510-skript), och att ett inaktuellt block inte körs om av
     sig självt före ett bygge (det sägs, och körs med *Run again*).

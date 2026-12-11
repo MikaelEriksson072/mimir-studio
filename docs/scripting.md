@@ -1018,11 +1018,34 @@ sin_tab:
 
 What an `@in` line gives an input:
 
-- a number, a name of the program or an expression of them: `8`, `$20`, `STEPS`, `STEPS * 2`, `<table`;
+- a number, a name of the program or **arithmetic** with them: `8`, `$20`, `STEPS`, `STEPS * 2`, `255+23*2-(3+4)`,
+  `<table`. The line under the field says what it comes to (`= 294 ($0126)`). See the table below;
 - for a series, a record or a text, **a table of the source by its label**: `ramp` reads the bytes at `ramp` to the
   table's end (the next label, the end of its `@block`, the first instruction), `ramp[16]` 16 values from it, `ramp+4`
   from its fifth byte. A series that is `lohi` is read from `name_lo` and `name_hi`. The dialog lists the tables;
-- values written out: `[1, 2, $ff]`, `{ x: 1, y: 2 }`, `[{ x: 1, name: "BAT" }, …]`, `"HELLO"`.
+- values written out: `[1, 2, $ff]`, `{ x: 1, y: 2 }`, `[{ x: 1, name: "BAT" }, …]`, `"HELLO"`. Each number in
+  them can be arithmetic too: `[STEPS*2, 1 << 4, max(1, LEN/4)]`.
+
+The arithmetic of a number, from what binds most (the same in an `@in` line of the source, in the dialog's field and
+in a declaration's own value):
+
+| Written | What it is |
+|---|---|
+| `127`, `$7f`, `0x7f`, `%1010`, `1.5`, `true`, `false` | a number: decimal, hex, binary, with a fraction; 1 and 0 |
+| `STEPS`, `table`, `PI` | a constant or a label of the program (its address); π when the program has no `PI` |
+| `( … )` | brackets |
+| `abs( )`, `floor( )`, `ceil( )`, `round( )`, `int( )`, `sqrt( )`, `sin( )`, `cos( )`, `min( , )`, `max( , )`, `pow( , )`, `mod( , )`, `lo( )`, `hi( )` | functions: `int` cuts the fraction off, `lo` and `hi` are the low and the high byte |
+| `**` | to the power of: `2**8` is 256, `-2**2` is -4 |
+| `-`, `+`, `~` before a value | minus, plus, every bit turned |
+| `*`, `/`, `%` | times, divided by, the remainder. A division keeps its fraction: `7/2` is 3.5 |
+| `+`, `-` | plus, minus |
+| `<<`, `>>` | the bits moved left or right |
+| `&`, then `^`, then `\|` | and, exclusive or, or of the bits |
+| `<` or `>` first | the low or the high byte of all that follows, as the assemblers read `#<table` |
+
+What the arithmetic comes to is checked against the input's type as any value: a `byte` does not take 294, and a
+fraction is refused where a whole number is wanted (`floor(7/2)`, `round(7/2)` or `int(7/2)` makes it one). A table's
+label takes a `+` or a `-` after it and nothing else: `ramp + 2*8`, `ramp[STEPS/2]`.
 
 The lines from `@generated` to `@endscript` are the script's: **Run again** over the block's first line runs the
 script with the inputs as the source has them now and writes them anew, **Edit…** shows the block's dialog. The line
