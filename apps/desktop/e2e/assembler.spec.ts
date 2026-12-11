@@ -838,7 +838,8 @@ test('steps back in the Assembler\'s debugger: Back, Back over a routine that re
   /** the row put on a direction with its switch (spec 10.7, Framåt och bakåt): its steps, or its steps back */
   const direction = async (to: 'Forward' | 'Backward') => {
     const radio = tools.getByRole('radiogroup', { name: 'Direction' }).getByRole('radio', { name: to });
-    await radio.click();
+    // (not when it is picked: a click on the direction picked goes in it, as Continue or Run back)
+    if (!(await radio.isChecked())) await radio.click();
     await expect(radio).toBeChecked();
   };
 
@@ -992,7 +993,8 @@ test('Run back in the Assembler\'s debugger: after Continue past a breakpoint in
   const runBack = tools.getByRole('button', { name: /^Run back/ }), cont = tools.getByRole('button', { name: /^Continue/ });
   const direction = async (to: 'Forward' | 'Backward') => {
     const radio = tools.getByRole('radiogroup', { name: 'Direction' }).getByRole('radio', { name: to });
-    await radio.click();
+    // (not when it is picked: a click on the direction picked goes in it, as Continue or Run back)
+    if (!(await radio.isChecked())) await radio.click();
     await expect(radio).toBeChecked();
   };
   /** keys to the code: its editor clicked, and in focus */
@@ -1062,18 +1064,27 @@ test('Run back in the Assembler\'s debugger: after Continue past a breakpoint in
     expect(await machine()).toBe(stops[0]);
   });
 
-  await test.step('none on the way: to the program\'s first instruction, and Continue from there stops where it stopped first', async () => {
-    await runBack.click();
+  await test.step('none on the way: to the program\'s first instruction, and Continue from there stops where it stopped first; a direction\'s arrow clicked twice runs in it', async () => {
+    const arrow = (to: 'Forward' | 'Backward') => tools.getByRole('radiogroup', { name: 'Direction' }).getByRole('radio', { name: to });
+    // (the row on Backward: its arrow clicked again is Run back)
+    await arrow('Backward').click();
     await expect(toast(page, /^Ran back to 0\.00 s, the earliest time the run's past is kept from: no breakpoint stopped it on the way/)).toBeVisible();
     await expect(status).toContainText('main.asm line 2');
     await expect(runBack).toBeDisabled();
-    await direction('Forward');
-    await cont.click();
+    // Forward's arrow: the first click puts the row on Forward, the second is Continue
+    await arrow('Forward').click();
+    await expect(cont).toBeEnabled();
+    await expect(status).toContainText('main.asm line 2');
+    await arrow('Forward').click();
     await atStop('$01');
     expect(await machine()).toBe(stops[0]);
     await cont.click();
     await atStop('$02');
     expect(await machine()).toBe(stops[1]);
+    // (on Forward, one click on its arrow is Continue)
+    await arrow('Forward').click();
+    await atStop('$03');
+    expect(await machine()).toBe(stops[2]);
   });
   await tools.getByRole('button', { name: 'Stop' }).click();
   await asmRunsIn(page, 'memory');

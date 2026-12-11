@@ -2,7 +2,8 @@
 // (Continue, Step, Over, Out) or the steps backwards (Run back, Back, Back over, Back out), one set at a time, each in
 // a colour of its own. The keys are the same in both: Ctrl+Enter, F8, F6 and Shift+F6 go on in the direction picked,
 // and with Alt held they go backwards, the row showing the steps back while Alt is held. A click on the switch at the
-// start of the row picks the direction until it is picked again (or a new run starts, forwards).
+// start of the row picks the direction until it is picked again (or a new run starts, forwards), and a second click on
+// it goes in it: Continue, or Run back.
 import { useEffect, useState } from 'react';
 import { create } from 'zustand';
 import { Icon } from '../lib/icons';
@@ -57,16 +58,20 @@ export function useAltHeld(on: boolean): boolean {
   return held;
 }
 
-/** the switch at the start of the debugger's row: Forward or Backward, the one the row shows lit in its colour */
-export function DirSwitch({ back, picked, onPick, note }: { back: boolean; picked: boolean; onPick: (back: boolean) => void; note?: string }) {
+/** the switch at the start of the debugger's row: Forward or Backward, the one the row shows lit in its colour. A
+ * click on the other direction picks it; a click on the one picked and shown goes in it (`onGo`: Continue, or Run
+ * back), so that a direction clicked twice runs in it. With Alt held the row shows Backward without it being picked:
+ * a click on Backward then picks it, one on Forward goes nowhere */
+export function DirSwitch({ back, picked, onPick, onGo, note }: { back: boolean; picked: boolean; onPick: (back: boolean) => void; onGo: (back: boolean) => void; note?: string }) {
   const held = back && !picked;
+  const click = (to: boolean) => (to === back && to === picked ? onGo(to) : onPick(to));
   return (
     <span className={cx('dbg-dir', back && 'back')} role="radiogroup" aria-label="Direction">
-      <button type="button" role="radio" aria-checked={!back} aria-label="Forward" className="dbg-dir-fwd" onClick={() => onPick(false)}
-        title="Forward: Continue (Ctrl+Enter), Step (F8), Over (F6) and Out (Shift+F6) go on in the run's time. With Alt held the same keys go back, and the row shows the steps back while it is held">
+      <button type="button" role="radio" aria-checked={!back} aria-label="Forward" className="dbg-dir-fwd" onClick={() => click(false)}
+        title={`Forward: Continue (Ctrl+Enter), Step (F8), Over (F6) and Out (Shift+F6) go on in the run's time. ${back ? 'A click puts the row on Forward, and a second click is Continue' : 'A click here again is Continue'}. With Alt held the same keys go back, and the row shows the steps back while it is held`}>
         <Icon name="right" size={13} /></button>
-      <button type="button" role="radio" aria-checked={back} aria-label="Backward" className="dbg-dir-back" onClick={() => onPick(true)}
-        title={`Backward${held ? ' while Alt is held' : ''}: the same keys go back in the run's time, Run back (Ctrl+Enter), Back (F8), Back over (F6) and Back out (Shift+F6). A click keeps the row on Backward until Forward is clicked; holding Alt has it while Alt is held${note ? `. ${note}` : ''}`}>
+      <button type="button" role="radio" aria-checked={back} aria-label="Backward" className="dbg-dir-back" onClick={() => click(true)}
+        title={`Backward${held ? ' while Alt is held' : ''}: the same keys go back in the run's time, Run back (Ctrl+Enter), Back (F8), Back over (F6) and Back out (Shift+F6). ${back && !held ? 'A click here again is Run back. The row stays on Backward until Forward is clicked' : 'A click keeps the row on Backward until Forward is clicked, and a second click is Run back'}; holding Alt has it while Alt is held${note ? `. ${note}` : ''}`}>
         <Icon name="left" size={13} /></button>
     </span>
   );

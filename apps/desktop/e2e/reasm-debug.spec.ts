@@ -50,7 +50,8 @@ const barFits = (bar: Locator) => bar.evaluate(b => {
  *  are the row's, and its keys go that way */
 const direction = async (bar: Locator, to: 'Forward' | 'Backward') => {
   const radio = bar.getByRole('radiogroup', { name: 'Direction' }).getByRole('radio', { name: to });
-  await radio.click();
+  // (not when it is picked: a click on the direction picked goes in it, as Continue or Run back)
+  if (!(await radio.isChecked())) await radio.click();
   await expect(radio).toBeChecked();
 };
 /** Run back can be taken: on Backward its button is on (and the row is on Forward again) */
@@ -2322,6 +2323,39 @@ test('Over and Out backwards in the whole C64: back over a routine that returned
     await expect(back).toBeDisabled();
     await expect(backOver).toBeDisabled();
     // (and on again as it went)
+    await direction(bar, 'Forward');
+    await steps('0810', '0819');
+  });
+
+  await test.step('a direction\'s arrow clicked twice runs in it: on Forward its arrow is Continue, Backward\'s first click puts the row on Backward and its second is Run back; a click while it runs is nothing more', async () => {
+    const dirs = bar.getByRole('radiogroup', { name: 'Direction' });
+    const fwdArrow = dirs.getByRole('radio', { name: 'Forward' }), backArrow = dirs.getByRole('radio', { name: 'Backward' });
+    const pause = bar.getByRole('button', { name: 'Pause' }), cont = bar.getByRole('button', { name: /^Continue/ }), runBack = bar.getByRole('button', { name: /^Run back/ });
+    await expect(fwdArrow).toBeChecked();
+    await fwdArrow.click();
+    await expect(pause).toBeVisible();
+    await fwdArrow.click();
+    await backArrow.click();
+    await expect(pause).toBeVisible();
+    await expect(backArrow).toBeChecked();
+    await pause.click();
+    await expect(runBack).toBeVisible();
+    const at = (await pcAdr(page).textContent())!;
+    await direction(bar, 'Forward');
+    await expect(cont).toBeVisible();
+    // Backward's arrow once: the row on Backward, nothing run
+    await backArrow.click();
+    await expect(backArrow).toBeChecked();
+    await expect(runBack).toBeEnabled();
+    await expect(pcAdr(page)).toHaveText(at);
+    // and again: Run back, with no breakpoint on the way to where the run's past is kept from
+    await backArrow.click();
+    await expect(toast(page, /^Ran back to \S+ s, the earliest time the run's past is kept from/)).toBeVisible({ timeout: 30_000 });
+    await expect(pcAdr(page)).toHaveText('080d');
+    await expect(back).toBeDisabled();
+    // there, the arrow again: Run back says why it goes no further
+    await backArrow.click();
+    await expect(toast(page, 'No further back: this is the earliest the run\'s past is kept from')).toBeVisible();
     await direction(bar, 'Forward');
     await steps('0810', '0819');
   });

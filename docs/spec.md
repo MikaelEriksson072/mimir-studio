@@ -6462,7 +6462,16 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     `Alt+Shift+F6`), och raden visar bakåtstegen så länge Alt hålls. En brytare först i raden (två små knappar,
     pilar åt höger och vänster: *Forward* och *Backward*, `DirSwitch` i `DebugDir.tsx`) väljer riktning med ett
     klick, tills den väljs om eller en ny körning startar (den börjar framåt: den har inget förflutet än; valet är
-    `useDebugDir`, gemensamt för båda debuggrarna). Medan *Run back* går visar raden bakåt. Ett steg och dess
+    `useDebugDir`, gemensamt för båda debuggrarna). Ett klick på den riktning som redan är vald och tänd kör i den
+    (2026-12-11, användarens önskan: "om man byter riktning genom att trycka på riktnings pilen, trycker man 2 gånger
+    i samma riktning skall debuggern starta(Continue) i den rikningen."): *Forward* är då *Continue* och *Backward*
+    *Run back*, som deras knappar och `Ctrl+Enter`, så en pil klickad två gånger byter till riktningen och kör i
+    den. Medan körningen går gör det andra klicket inget (som `Ctrl+Enter`), och *Run back* utan förflutet att gå
+    till säger varför som annars. Med Alt nedtryckt visar raden bakåt utan att *Backward* är vald: ett klick på
+    *Backward* väljer den då, och ett på *Forward* gör inget. Mitt val, inte användarens ord: att den valda pilen
+    kör redan vid första klicket när raden redan står i dess riktning (raden börjar på *Forward*, så ett klick på →
+    där är *Continue*), och att det andra klicket inte behöver komma inom en viss tid. Medan *Run back* går visar
+    raden bakåt. Ett steg och dess
     bakåtsteg står på samma plats, lika bred som den bredare (*Continue*, *Run back* och *Pause* på en), så raden
     flyttar sig inte när riktningen byts eller en körning startar och stannar (`.dbg-pair`; den som inte visas är
     osynlig och utanför tabbordningen). Färgerna: framåt accentfärgen (lila) som förut, bakåt en egen (`--rev`,
