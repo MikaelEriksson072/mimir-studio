@@ -20,9 +20,10 @@ test('pack a PRG as it is, from the start screen', async ({ workDir: work, app, 
   const files = page.getByRole('list', { name: 'Files to pack' });
   await expect(files).toContainText('raster-demo.prg $0801–$37ff');
   await expect(files).toContainText('BASIC line: SYS 2064 ($0810)');
-  // self-extracting, started with the SYS of its BASIC line, next to the file
+  // self-extracting, started with the SYS of its BASIC line; no folder to choose: it goes next to the file
   await expect(settings.locator('#pack-start')).toHaveValue('sys');
-  await expect(settings.locator('#pack-dir')).toHaveText(work);
+  await expect(settings.getByLabel('Folder', { exact: true })).toHaveCount(0);
+  await expect(settings.getByRole('button', { name: 'Choose…' })).toHaveCount(0);
   await expect(settings.getByLabel('Brokkr command')).toContainText('sfx');
 
   await settings.getByRole('button', { name: 'Pack', exact: true }).click();

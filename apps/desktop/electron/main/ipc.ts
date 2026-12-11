@@ -8,7 +8,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { assertEntryName, type PathPolicy } from './paths';
 import { z, type ZodTypeAny } from 'zod';
-import { CHANNELS, type AsmPickDataRequest, type AsmPickDataResult, type AsmPickImportResult, type AsmPickResult, type InvokeChannel, type ExportWriteResult, type LocateResult, type FileSaveResult, type FilePickResult, type GuidePdfResult, type PackFolderResult, type ProjectCreateResult, type ProjectHome, type ProjectOpenResult, type ProjectParentResult, type ProjectSaveResult, type PrgOpenKind, type SmartAttachResult } from '../../shared/ipc';
+import { CHANNELS, type AsmPickDataRequest, type AsmPickDataResult, type AsmPickImportResult, type AsmPickResult, type InvokeChannel, type ExportWriteResult, type LocateResult, type FileSaveResult, type FilePickResult, type GuidePdfResult, type ProjectCreateResult, type ProjectHome, type ProjectOpenResult, type ProjectParentResult, type ProjectSaveResult, type PrgOpenKind, type SmartAttachResult } from '../../shared/ipc';
 import { SMART_EXTENSIONS, smartPlan } from '../../shared/smart-attach';
 import type { RecentFolders, RecentKind } from './recent';
 import type { SettingsStore } from './settings';
@@ -26,7 +26,7 @@ import { openC64File } from '@mimir/core';
 import { findEditors } from '@mimir/core/node';
 import { openedPrg } from './project-fs';
 import {
-  buildSchema, deepSidPlaySchema, diskOpenSchema, locateSchema, tapeOpenSchema, editorOpenSchema, exportWriteSchema, fileSaveSchema, guidePdfSchema, packFolderSchema, packSchema, prgOpenSchema, projectCreateSchema, projectForgetSchema, projectOpenSchema, projectSaveSchema, quicksaveEntrySchema, quicksaveFavouriteSchema, quicksaveRenameSchema, quicksaveSaveSchema,
+  buildSchema, deepSidPlaySchema, diskOpenSchema, locateSchema, tapeOpenSchema, editorOpenSchema, exportWriteSchema, fileSaveSchema, guidePdfSchema, packSchema, prgOpenSchema, projectCreateSchema, projectForgetSchema, projectOpenSchema, projectSaveSchema, quicksaveEntrySchema, quicksaveFavouriteSchema, quicksaveRenameSchema, quicksaveSaveSchema,
   quicksaveSchema, runSchema, smartAttachSchema, terminalOpenSchema, unpackSchema, toolchainSettingsSchema, viceAttachSchema, viceCommandSchema, windowCloseSchema,
   gitCommitSchema, gitDiffSchema, gitPathsSchema, gitRangeSchema, gitRemoteSchema, gitStatusSchema,
   scriptsFileSchema, scriptsSaveSchema, libraryAddSchema, libraryFileSchema, libraryPickSchema, libraryRevealSchema, libraryUpdateSchema, codelibExportSchema, codelibFileSchema, codelibImportSchema, codelibRevealSchema, codelibSaveSchema,
@@ -317,20 +317,12 @@ export function registerIpc(deps: IpcDeps): void {
   handle(CHANNELS.toolchainIdentify, unpackSchema, req => identifyWithTool(req, settings.get()));
   handle(CHANNELS.toolchainRoms, z.undefined().or(z.object({}).strict()), () => c64Roms(settings.get().vicePath));
   handle(CHANNELS.toolchainPack, packSchema, async req => {
-    // the folder for the packed file must be one picked in this session (pack:folder asks for it first); none chosen,
-    // a project's packed file goes in its packed folder
-    const to = req.prefs.dir ? policy.assert(req.prefs.dir, 'The folder for the packed file (choose it again)') : projects.folder('packed');
+    // Pack a file writes next to what it packs, a folder its dialog let this session write to; a project's packed file
+    // goes in its packed folder
+    const to = req.prefs.dir ? policy.assert(req.prefs.dir, 'The folder of the file packed (choose the file again)') : projects.folder('packed');
     const r = await (req.prefs.packer === 'exomizer' ? packWithExomizer(req, settings.get(), policy) : packWithBrokkr(req, policy));
     if (to && r.name) for (const name of r.files?.map(f => f.name) ?? [r.name]) watcher.wrote(join(to, name));
     return keepPacked(r, to);
-  });
-  handle(CHANNELS.packFolder, packFolderSchema, async (req, e): Promise<PackFolderResult | null> => {
-    const isDir = (d: string) => existsSync(d) && statSync(d).isDirectory();
-    // a folder this session may write to needs no dialog; one kept in a project file is asked for, the dialog there
-    if (req.dir && !req.ask && policy.isAllowed(req.dir) && isDir(req.dir)) return { dir: req.dir };
-    const start = req.dir && isDir(req.dir) ? req.dir : recent.folder('pack');
-    const [picked] = await pickPaths(e, { title: 'Folder for the packed file', properties: ['openDirectory', 'createDirectory', 'promptToCreate'], ...(start ? { defaultPath: start } : {}) });
-    return picked ? { dir: chose(picked, 'pack') } : null;
   });
   handle(CHANNELS.fileSave, fileSaveSchema, async (req, e): Promise<FileSaveResult | null> => {
     const win = windowOf(e.sender);

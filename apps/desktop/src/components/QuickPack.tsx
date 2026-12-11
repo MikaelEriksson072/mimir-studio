@@ -2,7 +2,7 @@
  * are, without a project or the analysis. A source is assembled with KickAss.jar or 64tass (the one its text looks
  * written for, guessAssembler; the user can pick the other) where it is (its folder's out\, as its own build
  * would), when it is chosen and again before each pack. The settings are the Pack view's (PackSettings), kept for the
- * next time; the packed file goes next to what was packed unless another folder is chosen. Smart attach opens it over
+ * next time; the packed file goes next to what was packed, and Save as… puts it elsewhere. Smart attach opens it over
  * the work with a source already chosen, for Brokkr to pack. */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { h4, makePrg, parseBasic, type BasicInfo, type KickProblem, type PackPrefs, type PackRange, type ToolchainSettings } from '@mimir/core';
@@ -39,10 +39,10 @@ function basicOf(f: Pick<Packed, 'load' | 'bytes'> | undefined): BasicInfo | nul
 }
 
 /** settings for new files: the packer and how it packs stay, what belongs to the files before goes; the program starts
- *  with the SYS of its BASIC line, else at its load address; the packed file goes next to them */
-function prefsFor(p: PackPrefs, first: Packed | undefined, dir: string): PackPrefs {
+ *  with the SYS of its BASIC line, else at its load address (the folder is theirs: Pack writes next to them) */
+function prefsFor(p: PackPrefs, first: Packed | undefined): PackPrefs {
   const sys = basicOf(first)?.sys ?? null;
-  return { ...p, dir, out: '', ranges: null, from: null, start: sys != null ? 'sys' : 'jmp', jmp: sys != null ? null : first?.load ?? null, memLoad: typeof p.memLoad === 'number' ? 'auto' : p.memLoad };
+  return { ...p, dir: '', out: '', ranges: null, from: null, start: sys != null ? 'sys' : 'jmp', jmp: sys != null ? null : first?.load ?? null, memLoad: typeof p.memLoad === 'number' ? 'auto' : p.memLoad };
 }
 
 interface QuickPackProps {
@@ -100,7 +100,7 @@ export function QuickPack({ onBack, source: given, back = { label: 'Start', titl
       const list = opened.map(f => ({ name: bare(f.name), load: f.load, bytes: f.bytes, path: f.path ?? f.name }));
       setInput({ kind: 'prg', files: list });
       setResult(null); setLog('');
-      set(prefsFor(prefs, list[0], list[0].path.includes('\\') || list[0].path.includes('/') ? folderOf(list[0].path) : ''));
+      set(prefsFor(prefs, list[0]));
     } catch (e) { setError(errorText(e)); }
   };
   /** a source, from the dialog or given: assembled now, so its PRG is there to set the start by; `patch`: settings
@@ -111,7 +111,7 @@ export function QuickPack({ onBack, source: given, back = { label: 'Start', titl
     setBusy('Assembling');
     try {
       const built = await assemble(source);
-      set({ ...prefsFor(useUi.getState().quickPack, built ?? undefined, source.dir), ...patch });
+      set({ ...prefsFor(useUi.getState().quickPack, built ?? undefined), ...patch });
     } finally { setBusy(null); }
   };
   const chooseAsm = async () => {
@@ -130,7 +130,7 @@ export function QuickPack({ onBack, source: given, back = { label: 'Start', titl
     takeAsm(given, { packer: 'brokkr' }).catch((e: unknown) => setError(errorText(e)));
   }, [given]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  /** a source is assembled again first (it may have changed); then the files are packed, into the folder chosen */
+  /** a source is assembled again first (it may have changed); then the files are packed, next to what was packed */
   const pack = async () => {
     if (!kr || !input || packing) return;
     setError(null);
@@ -143,14 +143,9 @@ export function QuickPack({ onBack, source: given, back = { label: 'Start', titl
         if (!built) { setError(`${toolOf(input.source)} could not assemble ${input.source.entry}: see below.`); return; }
         todo = [built];
       }
-      // the folder must be one this session may write to: one kept from before is asked for again
-      let dir = prefs.dir;
-      if (dir) {
-        const r = await kr.packFolder({ dir });
-        if (!r) { setError('Nothing packed: the folder for the packed file was not chosen.'); return; }
-        dir = r.dir;
-      } else dir = folderOf(asm ? input.source.path : todo[0].path);
-      const now = { ...prefs, dir };
+      // next to what was packed: its folder was chosen in a dialog in this session, so the main process may write there
+      const from = asm ? input.source.path : todo[0].path;
+      const now = { ...prefs, dir: /[\\/]/.test(from) ? folderOf(from) : '' };
       setPacking(p => p && { ...p, step: 'pack', prefs: now });
       const r = await kr.pack({ files: todo.map(f => ({ name: `${f.name}.prg`, prg: makePrg(f.load, f.bytes) })), prefs: now });
       setResult({ ...r, key: packKeyOf(prefs, todo.map(f => `${f.name}:${f.load}:${f.bytes.length}`).join('|')) });
@@ -165,10 +160,6 @@ export function QuickPack({ onBack, source: given, back = { label: 'Start', titl
   const save = async (f: { name: string; prg: Uint8Array } | null = result?.name && result.prg ? { name: result.name, prg: result.prg } : null) => {
     if (!kr || !f) return;
     try { await kr.saveFile({ name: f.name, bytes: f.prg, title: `Save ${f.name}` }); } catch (e) { setError(errorText(e)); }
-  };
-  const pickDir = async () => {
-    if (!kr) return;
-    try { const r = await kr.packFolder({ ...(prefs.dir ? { dir: prefs.dir } : {}), ask: true }); if (r) set({ dir: r.dir }); } catch (e) { setError(errorText(e)); }
   };
   const showLog = () => { if (logRef.current) { logRef.current.open = true; logRef.current.scrollIntoView({ block: 'nearest' }); } };
 
@@ -225,7 +216,6 @@ export function QuickPack({ onBack, source: given, back = { label: 'Start', titl
               exomizer={toolchain?.exomizerPath ?? ''} desktop={!!kr} busy={busy} packing={packing} result={result} current={packKeyOf(prefs, key)}
               before={input?.kind === 'asm' ? `Pack assembles the source again with ${toolOf(input.source)} first.` : files.length ? '' : 'Choose what to pack first.'}
               packTitle={input?.kind === 'asm' ? `Assemble the source with ${toolOf(input.source)}, then pack the PRG it makes` : 'Pack the files as they are'}
-              folder={{ none: files.length ? 'Next to the file packed.' : 'Next to the file packed, once one is chosen.', onPick: () => void pickDir() }}
               onPack={() => void pack()} onRun={() => void run()} onSave={() => void save()} onSaveFile={f => void save(f)} onLog={showLog} />
           </div>
         </div>

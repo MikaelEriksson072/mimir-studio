@@ -29,7 +29,6 @@ export const CHANNELS = {
   toolchainIdentify: 'toolchain:identify',
   toolchainRoms: 'toolchain:roms',
   toolchainPack: 'toolchain:pack',
-  packFolder: 'pack:folder',
   fileSave: 'file:save',
   filePick: 'file:pick',
   guidePdf: 'guide:pdf',
@@ -301,10 +300,6 @@ export type RomsResponse = Roms | null;
  * file, and `check` its own (an emulated C64 for sfx).
  */
 export interface PackRequest { files: { name: string; prg: Uint8Array }[]; prefs: PackPrefs }
-/** the folder for the packed file (`PackPrefs.dir`): kept when this session may write there, else asked for in a dialog
- * that opens there; `ask` always shows the dialog */
-export interface PackFolderRequest { dir?: string; ask?: boolean }
-export interface PackFolderResult { dir: string }
 export interface PackResponse {
   ok: boolean; output: string; argv: string[]; ms: number;
   /** Brokkr: its commands for all the files (argv is the first) */
@@ -582,8 +577,6 @@ export interface KrApi {
   identifyPacker(req: UnpackRequest): Promise<IdentifyResponse>;
   c64Roms(): Promise<RomsResponse>;
   pack(req: PackRequest): Promise<PackResponse>;
-  /** the folder for the packed file, allowed for this session; null: the dialog was cancelled */
-  packFolder(req: PackFolderRequest): Promise<PackFolderResult | null>;
   saveFile(req: FileSaveRequest): Promise<FileSaveResult | null>;
   /** files picked in a dialog and read, for a script that asked for them (gui.openFile); null: cancelled */
   pickFiles(req?: FilePickRequest): Promise<FilePickResult | null>;

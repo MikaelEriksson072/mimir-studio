@@ -8405,8 +8405,7 @@ Med `-binarymonitor` (TCP 6502) kan appen: sätta brytpunkter från listningen, 
 | `toolchain:build` | renderer → main | `{ dir, entries: string[], assembler? }` (`kick` eller `64tass`, 11.8) → `{ ok, stdout, problems: Problem[], prg?: Uint8Array }` |
 | `asm:pick` | renderer → main | → `{ path, dir, entry, assembler }`: en Kick Assembler- eller 64tass-källa vald i en dialog (`assembler`: den källan ser ut att vara skriven för, 11.8), att bygga där den ligger (13.8b); mappen får byggas i under sessionen (`null` om dialogen avbryts) |
 | `toolchain:run` | renderer → main | `{ prgPath, labelsPath?, start?, disk? }` → `{ pid, via: 'run' \| 'sys' \| 'monitor' }` |
-| `toolchain:pack` | renderer → main | `{ files: { name, prg }[], prefs: PackPrefs }` → `{ ok, output, argv, dir, name?, path?, prg?, packed, report, check, error? }`: Brokkr i en arbetstråd eller Exomizer, efter `prefs.packer`; filen skrivs också i `prefs.dir` när den är satt (en mapp vald i sessionen; bara *Pack a file*, 13.8b, sätter den), och `path` pekar dit (13.8) |
-| `pack:folder` | renderer → main | `{ dir?, ask? }` → `{ dir }`: mappen för den packade filen; en mapp sessionen redan får skriva i ges tillbaka direkt, annars (och alltid med `ask`) frågar en mappdialog som öppnas där (`null` om den avbryts) |
+| `toolchain:pack` | renderer → main | `{ files: { name, prg }[], prefs: PackPrefs }` → `{ ok, output, argv, dir, name?, path?, prg?, packed, report, check, error? }`: Brokkr i en arbetstråd eller Exomizer, efter `prefs.packer`; filen skrivs också i `prefs.dir` när den är satt (bara *Pack a file*, 13.8b, sätter den: mappen med det som packas, vald i en dialog i sessionen), och `path` pekar dit (13.8) |
 | `vice:quicksave` | renderer → main | `{ zeroPage? }` → `{ found, path, saved?, files? }`: VICE:s nyaste quicksave öppnad som snapshot (13.7b) |
 | `vice:quicksave-info` | renderer → main | → `{ found, path, saved? }`: finns det en quicksave och när sparades den |
 | `vice:quicksaves` | renderer → main | → `{ id, name, saved, size, favourite? }[]`: quicksavesen appen sparat (de nyaste och favoriterna), den nyaste först (13.7b) |
@@ -10958,11 +10957,8 @@ spara-dialog) och *Output*. Byggutdata visar båda kommandona och deras utskrift
 filen också i en vald mapp varje gång; det togs bort 2026-12-11 (användaren: *"ta bort detta från packer, det var ett
 misstag från min sida, jag såg inte att man kunde spara packade filen på slutet"*). `projectPack` i
 `src/lib/pack.ts` ger projektets inställningar med `dir: ''`, så en mapp som ett äldre projekt sparat används inte och
-försvinner vid nästa ändring. *Folder* finns kvar i **Pack a file** (13.8b), där filen annars hamnar bredvid det som
-packades: med en mapp skriver huvudprocessen filen också dit (`keepPacked` i `electron/main/toolchain.ts`), resultatets
-`path` pekar dit och kortet säger *Written to <mapp>*. Huvudprocessen skriver bara i mappar som valts i en dialog under
-sessionen (4.2), så en sparad mapp frågas efter igen (`pack:folder`); ligger den i en bevakad exportmapp rapporteras
-filen inte som ändrad utanför appen (`ExportWatcher.wrote`).
+försvinner vid nästa ändring. Samma dag togs *Folder* bort också ur **Pack a file** (13.8b; användaren: *"ta bort
+Folder från Pack a file också"*), och med den kanalen `pack:folder` och dess mappdialog.
 
 **Kontroll.** En sfx-fil packas upp med Exomizers `desfx`, som kör uppackaren i Exomizers egen 6502-emulator och
 skriver det största området den skrev. `checkDecrunched` jämför det med minnet som packades och startadressen med den
@@ -11029,13 +11025,16 @@ Till höger är Pack-vyns inställningar (`PackerChoice` och `PackSettings` i `P
 självuppackande eller packad data, format, start, `$01` och avbrott efter, avpackarens minne, kommandot och resultatet
 med **Run in VICE** och **Save as…**. Utan analys läses BASIC-raden med `parseBasic` direkt ur en PRG som laddar på
 `$0801`: har den en SYS startar programmet där (**SYS in the BASIC line**), annars hoppar det till laddadressen. Den
-packade filen hamnar bredvid det som packades, om inte **Choose…** väljer en annan mapp. Inställningarna sparas i
-fönstret (`kr.quickPack`) till nästa gång; mapp, filnamn, intervall och start följer de filer som väljs. **Start** går
+packade filen hamnar alltid bredvid det som packades (en PRG:s mapp, eller källans), och **Save as…** sparar den där
+användaren vill; någon mapp att välja finns inte (`QuickPack` skickar mappen som `prefs.dir`, huvudprocessen skriver
+filen också dit med `keepPacked` och resultatets `path` pekar dit, så *Run in VICE* kör den). Mappen valdes i en dialog
+i sessionen, så huvudprocessen får skriva där (4.2). Inställningarna sparas i fönstret (`kr.quickPack`) till nästa
+gång; filnamn, intervall och start följer de filer som väljs. **Start** går
 tillbaka till startskärmen. Smart attach (13.4b) öppnar samma vy över arbetet med en `.asm` redan vald och Brokkr som
 packare; där går knappen tillbaka till arbetet.
 
-**Test:** `e2e/quickpack.spec.ts`: en kopia av `raster-demo.prg` packas med Brokkr (*SYS 2064*, start *sys*, mappen
-bredvid), filen `raster-demo-brokkr.prg` blir mindre och laddar på `$0801`; *Address ranges* föreslår filens intervall
+**Test:** `e2e/quickpack.spec.ts`: en kopia av `raster-demo.prg` packas med Brokkr (*SYS 2064*, start *sys*, inget
+*Folder* eller *Choose…*), filen `raster-demo-brokkr.prg` blir mindre och laddar på `$0801`; *Address ranges* föreslår filens intervall
 och *Start* går tillbaka. Med KickAss.jar assembleras `my border.asm` (mellanslag i namnet) till `out\my border.prg` och
 packas, och en källa med fel visar Kick Assemblers *Unknown symbol*. `test/main.test.ts` prövar filnamnen.
 

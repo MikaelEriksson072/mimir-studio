@@ -34,7 +34,6 @@ const api: KrApi = {
   identifyPacker: req => invoke(CHANNELS.toolchainIdentify, req),
   c64Roms: () => invoke(CHANNELS.toolchainRoms),
   pack: req => invoke(CHANNELS.toolchainPack, req),
-  packFolder: req => invoke(CHANNELS.packFolder, req),
   saveFile: req => invoke(CHANNELS.fileSave, req),
   pickFiles: req => invoke(CHANNELS.filePick, req ?? {}),
   saveGuidePdf: req => invoke(CHANNELS.guidePdf, req),

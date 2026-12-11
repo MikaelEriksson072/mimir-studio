@@ -301,9 +301,6 @@ export interface PackSettingsProps {
   before: string; packTitle: string;
   onPack: () => void; onRun: () => void; onSave: () => void; onLog: () => void;
   onSaveFile: (f: { name: string; prg: Uint8Array }) => void;
-  /** a Folder field for where the packed file is written (`PackPrefs.dir`): what it says when none is chosen, and a
-   * dialog to choose one. Only the quick pack has it; the Pack view writes into the project and saves with Save as… */
-  folder?: { none: string; onPick: () => void };
 }
 
 /** The packed file, how it starts or is decrunched, the decruncher's memory, the command and the Pack button with what
@@ -370,15 +367,7 @@ export function PackSettings(p: PackSettingsProps) {
           </select></div>}
         {o.fast && <label className="check"><input id="pack-fast" type="checkbox" checked={prefs.fast} onChange={e => set({ fast: e.target.checked }, 'Pack: faster crunching')} /><span>Crunch faster (-C)<small className="muted"> — a little larger</small></span></label>}
         {o.extra && <TextField id="pack-extra" label="More options" value={prefs.extra} placeholder="-p 4 -Di_line_number=1987" error={extraProblem(prefs.extra)} onCommit={v => set({ extra: v }, 'Pack: options')} />}
-        <TextField id="pack-out" label="File name" value={prefs.out} placeholder={cmd.out} onCommit={v => set({ out: v }, 'Pack: file name')} />
-        {p.folder && <div className="field"><label htmlFor="pack-dir">Folder</label>
-          <output id="pack-dir" className={cx('pack-dir', prefs.dir ? 'mono' : 'empty')}>{prefs.dir || p.folder.none}</output>
-          <div className="bm-actions pack-dir-actions">
-            <button className="btn small" disabled={!desktop} onClick={p.folder.onPick} title="Choose the folder the packed file is written to each time">Choose…</button>
-            {prefs.dir && <button className="btn small ghost" aria-label="Clear the folder" title={`No folder: ${p.folder.none}`} onClick={() => set({ dir: '' }, 'Pack: no folder')}>Clear</button>}
-          </div>
-        </div>}
-      </SideSection>
+        <TextField id="pack-out" label="File name" value={prefs.out} placeholder={cmd.out} onCommit={v => set({ out: v }, 'Pack: file name')} />      </SideSection>
 
       {sfx ? (
         <SideSection id="pack-sfx" title="Self-extracting">

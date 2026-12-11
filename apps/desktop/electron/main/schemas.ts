@@ -49,7 +49,8 @@ export const packPrefsSchema = z.object({
   fast: z.boolean(),
   extra: z.string().max(1024).refine(e => extraProblem(e) == null, e => ({ message: extraProblem(e) ?? '' })),
   out: z.string().max(128),
-  // project files from before it have none: only the app's pack folder
+  // a folder the packed file is written to as well: Pack a file's, next to what it packs (project files from before it
+  // have none, and one a project kept when the Pack view had a Folder is not sent)
   dir: z.string().max(1024).default(''),
   // project files from before they could be placed have none: Brokkr places the decruncher's working data
   zp: z.number().int().min(2).max(0xff).nullable().default(null),
@@ -373,8 +374,6 @@ export const runSchema = z.object({ prgPath: z.string().min(1).max(4096), labels
 const prg = z.instanceof(Uint8Array).refine(b => b.length >= 3 && b.length <= 0x10002, 'not a PRG');
 /** the built PRGs (one per project file, in order) and how to pack them */
 export const packSchema = z.object({ files: z.array(z.object({ name: fileName, prg })).min(1).max(64), prefs: packPrefsSchema });
-/** the folder for the packed file: `dir` is kept if this session may write there, else a dialog asks (always with `ask`) */
-export const packFolderSchema = z.object({ dir: z.string().min(1).max(1024).optional(), ask: z.boolean().optional() }).strict();
 /** a file to save with a dialog (the packed PRG, graphics, .byte source): its suggested name and bytes */
 /** a music block's .sid for DeepSID: a plain file name (DeepSID keeps it under that name) and a PSID/RSID file */
 export const deepSidPlaySchema = z.object({
