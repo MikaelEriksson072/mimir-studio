@@ -1512,4 +1512,43 @@ const tableRecords = js('table_records', 'Records sorted, for a script block', '
   'print(sorted.length + " records sorted by " + by + ": " + names.join(", "));',
 ]);
 
-export const JS_TEMPLATES: readonly ScriptTemplate[] = [xor, findText, findBytes, jumpTable, rle, diskFiles, callMany, sindriUnpack, sindriRun, brokkrPack, loaderFiles, exportOwn, buildPacked, sidFiles, sidNotes, libraryItems, blockRecords, snapshotState, scriptTools, diskMake, tapeMake, cartProgram, cartMake, cartList, asmCheck, debugTrace, debugProfile, debugC64, debugLive, screenShow, hexDump, guiXor, guiSprites, guiFind, tableSine, tableRecords];
+const codeUnrolled = js('code_unrolled', 'Code written out, for a script block', 'A script for a script block that gives code: a copy of some bytes written out, a lda and a sta for each, as lines of source, and its rts as a byte, which the block writes as the instruction it is.', [], [
+  ...box('Code, for a script block', [
+  'A script block of an Assembler project calls this script and writes the',
+  'code it gives into the source, under a label (Assembler → Insert block →',
+  'Script). An output of the type code is lines of source, bytes, or both:',
+  'the lines go in as they are, laid out as your code is, and bytes are',
+  'written as the instructions they are. The block checks them: the sources',
+  'must assemble with the code in them, and the bytes must be where their',
+  'lines are.',
+  '',
+  'This one writes a loop out: a lda and a sta for each byte to copy, with',
+  'no loop to count, and the rts that ends it given as its byte.',
+  '',
+  'Run here in the Scripts tab it takes the values written after each @in.',
+  ]),
+  '',
+  '// @about A copy of some bytes written out: a lda and a sta for each, and no loop',
+  '// @in  src:   word = $0400     // where the bytes are read',
+  '// @in  dst:   word = $0428     // where they are written',
+  '// @in  count: byte = 8         // how many bytes',
+  '// @out copy:  code             // the code: jsr to its label',
+  '',
+  part('settings: change these'),
+  'const comments = true;     // a comment that counts the bytes, on each lda',
+  '',
+  part('the code'),
+  'const { src, dst, count } = block.inputs;',
+  '// (the assembler of the source the block is in: a comment starts with ; in 64tass)',
+  'const note = block.assembler === "64tass" ? ";" : "//";',
+  'const lines = [];',
+  'for (let i = 0; i < count; i++) {',
+  '  lines.push("lda " + hex(src + i) + (comments ? "   " + note + " byte " + i : ""));',
+  '  lines.push("sta " + hex(dst + i));',
+  '}',
+  '// lines of source and bytes can be given together: $60 is rts, and is written as that',
+  'block.output("copy", [...lines, [0x60]]);',
+  'print(count + " bytes copied by " + lines.length + " instructions" + (block.run ? "" : ": a script block writes them into the source"));',
+]);
+
+export const JS_TEMPLATES: readonly ScriptTemplate[] = [xor, findText, findBytes, jumpTable, rle, diskFiles, callMany, sindriUnpack, sindriRun, brokkrPack, loaderFiles, exportOwn, buildPacked, sidFiles, sidNotes, libraryItems, blockRecords, snapshotState, scriptTools, diskMake, tapeMake, cartProgram, cartMake, cartList, asmCheck, debugTrace, debugProfile, debugC64, debugLive, screenShow, hexDump, guiXor, guiSprites, guiFind, tableSine, tableRecords, codeUnrolled];

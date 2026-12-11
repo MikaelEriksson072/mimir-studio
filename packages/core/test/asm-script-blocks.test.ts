@@ -4,8 +4,8 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { loadPython } from './helpers/python';
 import {
-  asmScriptBlocks, blockBytes, blockNumber, blockRead, blockTypeText, blockValue, blockWorld, checkAsm, parseBlockType, parseBlockWritten, blockFromWritten, runJs, scriptBlockFinish, scriptBlockJob,
-  scriptBlockPrepare, scriptBlockRun, scriptBlockSpec, scriptBlockStates, runPy, JS_TEMPLATES, PY_TEMPLATES, type BlockScript, type ScriptBlockJob, type ScriptBlockPlan, type ScriptEnv, type ScriptLang, type Vfs,
+  DEFAULT_ASM_FORMAT, asmScriptBlocks, blockBytes, blockNumber, blockValueText, blockRead, blockTypeText, blockValue, blockWorld, checkAsm, parseBlockType, parseBlockWritten, blockFromWritten, runJs, scriptBlockFinish, scriptBlockJob,
+  scriptBlockPrepare, scriptBlockRun, scriptBlockSpec, scriptBlockStates, runPy, JS_TEMPLATES, PY_TEMPLATES, type AsmFormatRules, type BlockScript, type ScriptBlockJob, type ScriptBlockPlan, type ScriptEnv, type ScriptLang, type Vfs,
 } from '../src';
 
 const lines = (...l: string[]) => l.join('\n');
@@ -598,6 +598,250 @@ describe('a script block run', () => {
           expect(at('enemy_names', 17)).toEqual([2, 1, 20, 0, 19, 16, 9, 4, 5, 18, 0, 7, 8, 15, 19, 20, 0]);
           expect([at('name_at_lo', 3), at('name_at_hi', 3)]).toEqual([[0, 4, 11], [0, 0, 0]]);
         }
+      });
+    }
+  });
+});
+
+/* ---- an output that is code ---- */
+
+describe('a script block that gives code', () => {
+  const sources = (text: string) => ({ vfs: { 'main.asm': text } as Vfs, main: 'main.asm' });
+  /** a block of `src` run with the script `source` (JavaScript, or Python with `code`) */
+  const run = (src: string, source: string, o: { lang?: ScriptLang; format?: AsmFormatRules; code?: 'js' | 'py' } = {}) => {
+    const lang = o.lang ?? 'kickass', s: BlockScript = { name: 'gen', source, code: o.code ?? 'js' };
+    const files = [{ path: 'main.asm', text: src }], check = checkAsm({ 'main.asm': src }, 'main.asm', lang);
+    const job = scriptBlockJob(blockWorld(check, files, lang, o.format), asmScriptBlocks(files).blocks[0], s);
+    const prep = scriptBlockPrepare(job);
+    const r = (o.code === 'py' ? runPy : runJs)({ files: [], names: new Map(check.names) }, { source, pads: [] }, { block: { inputs: prep.inputs, assembler: lang === '64tass' ? '64tass' : 'kickass' } });
+    return scriptBlockFinish(job, prep, r.block ?? null, sources(src), r.error ? `the script stopped: ${r.error.msg}` : null);
+  };
+  const KICK = lines('* = $1000', 'start:  jsr copy', '        rts', '// @script gen', '// @in count = 4', '// @out copy = copy', '// @endscript', 'after:  .byte 1', '');
+  const TASS = lines('* = $1000', 'start   jsr copy', '        rts', '; @script gen', '; @in count = 4', '; @out copy = copy', '; @endscript', 'after   .byte 1', '');
+  const gives = (value: string, more = '') => lines('// @in count: byte = 3', '// @out copy: code // copies', more, `block.output("copy", ${value});`);
+  const mem = (text: string, lang: ScriptLang, name: string, len: number) => { const c = checkAsm({ 'main.asm': text }, 'main.asm', lang), a = c.names.get(name)!; return [...c.asm.mem.subarray(a, a + len)]; };
+
+  it('is a type of its own: an output only, the whole of it', () => {
+    expect(blockTypeText(parseBlockType('code'))).toBe('code');
+    expect(blockTypeText(parseBlockType('asm'))).toBe('code');
+    expect(() => parseBlockType('code[]')).toThrow(/after code is not understood: code is a whole output/);
+    expect(() => parseBlockType('code zero')).toThrow(/after code is not understood/);
+    expect(() => parseBlockType('{ a: code }')).toThrow('code is a whole output, not a part of a series or a record');
+    const spec = scriptBlockSpec(lines('// @in a: code', '// @out b: code // the routine'), 'js');
+    expect(spec.problems).toEqual([{ line: 1, msg: 'the input a: code is what a script gives (@out a: code): an input that is text or byte[] takes a text or bytes' }]);
+    expect(spec.outputs.map(p => [p.name, p.typeText, p.comment])).toEqual([['b', 'code', 'the routine']]);
+  });
+
+  it('takes lines of source, bytes, or both: a text is its lines, the bytes that follow each other are one run', () => {
+    const t = parseBlockType('code'), v = (x: unknown) => blockValue(t, x, 'copy');
+    expect(v('lda #0\nsta $d020\n')).toEqual(['lda #0', 'sta $d020']);
+    expect(v(['lda #0  ', 'rts'])).toEqual(['lda #0', 'rts']);
+    expect(v([0xa9, 0x00, 0x60])).toEqual([[0xa9, 0x00, 0x60]]);
+    expect(v(Uint8Array.of(0xea, 0x60))).toEqual([[0xea, 0x60]]);
+    expect(v(['lda #0', [0xea], [0xea, 0x60], 'done:\r\n  rts', 0x60, Uint8Array.of(1)])).toEqual(['lda #0', [0xea, 0xea, 0x60], 'done:', '  rts', [0x60, 1]]);
+    expect(blockValueText(t, v(['lda #0', [0xea, 0x60]]))).toBe('1 line and 2 bytes of code');
+    expect(() => v([0xa9, 256])).toThrow('copy[1]: 256 is no byte of code (0 to 255)');
+    expect(() => v(['rts', [1.5]])).toThrow('copy[1][0]: 1.5 is no byte of code (0 to 255)');
+    expect(() => v(['rts', { x: 1 }])).toThrow(/copy\[1\]: .* is no byte of code/);
+    expect(() => v(42)).toThrow(/copy: 42 is no code: lines of source \(a text, or a list of texts\), bytes \(a list of numbers\), or a list of both/);
+    expect(() => v([])).toThrow('copy: the code is empty');
+    expect(() => v(['', '  '])).toThrow('copy: the code is empty');
+    expect(() => v('lda #0\u0000')).toThrow(/a line of the code has a character that is none of a source \(code 0\)/);
+    expect(() => v('x'.repeat(401))).toThrow(/a line of the code has 401 characters: 400 at most/);
+    // a script is told at once, at its line
+    const r = runJs(env, script(lines('// @out c: code', 'block.output("c", [300]);')));
+    expect(r.error?.msg).toBe('TypeError: block.output: c[0]: 300 is no byte of code (0 to 255) (the output c is code)');
+    expect(r.error?.line).toBe(2);
+    expect(runJs(env, script(lines('// @out c: code', 'print(block.assembler);', 'block.output("c", "rts");'))).prints).toEqual(['kickass']);
+  });
+
+  it('writes the script\'s lines under the output\'s label, laid out, and its bytes as the instructions they are', () => {
+    const value = '[...["ldx #0", "loop:", "lda $0400,x", "sta $0428,x // on", "inx", "cpx #" + block.inputs.count, "bne loop"], [0xa2, 0x05, 0xca, 0xd0, 0xfd, 0xad, 0xfb, 0x00, 0x0b, 0xf0, 0x01, 0xea, 0x60]]';
+    const plan = run(KICK, gives(value));
+    expect(plan.problems).toEqual([]);
+    expect(plan.warnings).toEqual([]);
+    expect(plan.text.split('\n').slice(4, -2)).toEqual([
+      'copy:',
+      '        // copy: code · copies',
+      '        ldx #0',
+      'loop:',
+      '        lda $0400,x',
+      '        sta $0428,x                     // on',
+      '        inx',
+      '        cpx #4',
+      '        bne loop',
+      // the bytes: a branch to an instruction of theirs goes to a label, what an assembler would write otherwise are bytes
+      '        ldx #$05',
+      'copy_1:',
+      '        dex',
+      '        bne copy_1',
+      '        .byte $ad, $fb, $00             // lda $00fb, with its address as two bytes',
+      '        .byte $0b                       // not one of the 6510\'s documented instructions',
+      '        beq copy_2',
+      '        nop',
+      'copy_2:',
+      '        rts',
+    ]);
+    expect(plan.outputs).toEqual([{ name: 'copy', label: 'copy', type: 'code', what: 'code: 7 lines and 13 bytes as instructions, 26 bytes in the program' }]);
+    expect(plan.verified).toBe('with the block in them the sources assemble (31 bytes), the code is 26 bytes, with the bytes the script gave where its lines are');
+    expect(mem(plan.newText, 'kickass', 'copy', 26)).toEqual([0xa2, 0, 0xbd, 0, 4, 0x9d, 0x28, 4, 0xe8, 0xe0, 4, 0xd0, 0xf5, 0xa2, 5, 0xca, 0xd0, 0xfd, 0xad, 0xfb, 0, 0x0b, 0xf0, 1, 0xea, 0x60]);
+    // the block is as its script and inputs make it, and a run again writes the same lines (the labels of its own
+    // lines are not taken)
+    const files = [{ path: 'main.asm', text: plan.newText }], check = checkAsm({ 'main.asm': plan.newText }, 'main.asm', 'kickass');
+    expect(scriptBlockStates(blockWorld(check, files, 'kickass'), asmScriptBlocks(files).blocks, () => ({ name: 'gen', source: gives(value), code: 'js' })).map(s => s.state)).toEqual(['ok']);
+    const again = run(plan.newText, gives(value));
+    expect(again.problems).toEqual([]);
+    expect(again.text).toBe(plan.text);
+    expect(again.newText).toBe(plan.newText);
+  });
+
+  it('does the same in 64tass, where a label has no colon and ; starts a comment', () => {
+    const plan = run(TASS, gives('[...["ldx #0", "loop", "lda $0400,x ; on", "inx", "bne loop"], [0xca, 0xd0, 0xfd, 0xf0, 0x7f, 0x60]]'), { lang: '64tass' });
+    expect(plan.problems).toEqual([]);
+    expect(plan.text.split('\n').slice(4, -2)).toEqual([
+      'copy',
+      '        ; copy: code · copies',
+      '        ldx #0',
+      'loop',
+      '        lda $0400,x                     ; on',
+      '        inx',
+      '        bne loop',
+      'copy_1',
+      '        dex',
+      '        bne copy_1',
+      // a branch out of the bytes goes by its distance
+      '        beq *+129',
+      '        rts',
+    ]);
+    expect(mem(plan.newText, '64tass', 'copy', 14)).toEqual([0xa2, 0, 0xbd, 0, 4, 0xe8, 0xd0, 0xfa, 0xca, 0xd0, 0xfd, 0xf0, 0x7f, 0x60]);
+  });
+
+  it('writes bytes alone: the label is at the first of them, a branch back out of them by its distance, the bytes cut short said', () => {
+    const plan = run(KICK, gives('[0xd0, 0xfc, 0xea, 0x4c, 0x00, 0x10, 0xad, 0x20]'));
+    expect(plan.problems).toEqual([]);
+    expect(plan.text.split('\n').slice(4, -2)).toEqual([
+      'copy:',
+      '        // copy: code · copies',
+      '        bne *-2',
+      '        nop',
+      '        jmp $1000',
+      '        .byte $ad, $20                  // lda, cut short: the bytes end in it',
+    ]);
+    expect(plan.outputs[0].what).toBe('code: 8 bytes as instructions, 8 bytes in the program');
+    expect(mem(plan.newText, 'kickass', 'copy', 8)).toEqual([0xd0, 0xfc, 0xea, 0x4c, 0x00, 0x10, 0xad, 0x20]);
+  });
+
+  it('lays the code out by the rules it is given, which are the user\'s for format assist', () => {
+    const plan = run(KICK, gives('["LDX #$0a", "again: dex", "bne again", [0x60]]'), { format: { ...DEFAULT_ASM_FORMAT, code: 4, label: 'own', commentLine: 'code', hex: 'upper' } });
+    expect(plan.problems).toEqual([]);
+    expect(plan.warnings).toEqual([]);
+    expect(plan.text.split('\n').slice(4, -2)).toEqual(['copy:', '    // copy: code · copies', '    ldx #$0A', 'again:', '    dex', '    bne again', '    rts']);
+    expect(mem(plan.newText, 'kickass', 'copy', 6)).toEqual([0xa2, 0x0a, 0xca, 0xd0, 0xfd, 0x60]);
+  });
+
+  it('writes a table and code of one script, each checked', () => {
+    const s = lines('// @out tab: byte[]', '// @out show: code', 'block.output("tab", [1, 2, 3]);', 'block.output("show", ["ldx #2", "next:", "lda tab,x", "sta $0400,x", "dex", "bpl next", "rts"]);');
+    const src = lines('* = $1000', 'start:  jsr show', '        rts', '// @script gen', '// @out tab = tab', '// @out show = show', '// @endscript', '');
+    const plan = run(src, s);
+    expect(plan.problems).toEqual([]);
+    expect(plan.verified).toBe('with the block in them the sources assemble (19 bytes), and the table holds what the script gave; the code is 12 bytes');
+    expect(plan.text).toContain(lines('// @block data', 'tab:', '        // tab: byte[]', '        .byte $01, $02, $03', '// @end', 'show:', '        // show: code', '        ldx #2', 'next:', '        lda tab,x'));
+  });
+
+  it('refuses a line that would move, or read another way, the lines after the block, or bring in files', () => {
+    const no = (line: string, lang: ScriptLang = 'kickass') => { const plan = run(lang === 'kickass' ? KICK : TASS, gives(JSON.stringify(['nop', line])), { lang }); expect(plan.ok, line).toBe(false); expect(plan.text, line).toBe(''); return plan.problems.join('\n'); };
+    expect(no('*=$c000')).toBe('the output copy: the line "*=$c000" sets where the code goes (*=): a block\'s code goes where the block is');
+    expect(no('lbl: * = $c000')).toMatch(/sets where the code goes/);
+    expect(no('.pc = $c000 "there"')).toMatch(/has \.pc: a block's code cannot change where or how the lines after it are assembled, or bring in or write files/);
+    expect(no('#import "other.asm"')).toMatch(/has #import: a block's code has no lines for the preprocessor/);
+    expect(no('  #define DEBUG')).toMatch(/has #define/);
+    expect(no('.segment Data')).toMatch(/has \.segment:/);
+    expect(no('.encoding "petscii_upper"')).toMatch(/has \.encoding:/);
+    expect(no('.file [name="x.prg", segments="Code"]')).toMatch(/has \.file:/);
+    expect(no('.import source "x.asm"')).toMatch(/has \.import source:/);
+    expect(no('nop /* and so on')).toMatch(/has a \/\* \*\/ comment/);
+    expect(no('rts // @endscript')).toMatch(/has a mark of the blocks/);
+    expect(no('// @in count = 9')).toMatch(/has a mark of the blocks/);
+    expect(no('.end', '64tass')).toMatch(/has \.end:/);
+    expect(no('.enc "screen"', '64tass')).toMatch(/has \.enc:/);
+    expect(no('.include "other.asm"', '64tass')).toMatch(/has \.include:/);
+    expect(no('.comment', '64tass')).toMatch(/has \.comment:/);
+    expect(no('nop ; @generated 00000000 00000000', '64tass')).toMatch(/has a mark of the blocks/);
+    // what only looks like one is taken: in a text, in a comment, a longer word, a product
+    const yes = (ls: string[], lang: ScriptLang = 'kickass') => expect(run(lang === 'kickass' ? KICK : TASS, gives(JSON.stringify(ls)), { lang }).problems, ls.join(' | ')).toEqual([]);
+    yes(['.text "*= .pc #import {"', 'lda #2*3 // *= .segment', '.var twice = 2 * 3', '.print "/* " + twice']);
+    yes(['.text "*= .end .proc"', 'lda #2*3 ; .enc .end', '.if 1', 'nop', '.endif', '.align 4'], '64tass');
+  });
+
+  it('refuses code that opens what it does not close, which would take in the lines after the block', () => {
+    const no = (ls: string[], lang: ScriptLang = 'kickass') => { const plan = run(lang === 'kickass' ? KICK : TASS, gives(JSON.stringify(ls)), { lang }); expect(plan.ok).toBe(false); return plan.problems.join('\n'); };
+    expect(no(['.if (true) {', 'nop'])).toBe('the output copy: the code has a { it does not close: it would take in the lines after the block');
+    expect(no(['nop', '}'])).toBe('the output copy: the line "}" has a } for a { the code did not write: it would take in the lines after the block');
+    expect(no(['.macro Two() {', '.if (true) {', 'nop'])).toMatch(/the code has 2 { it does not close/);
+    expect(no(['.proc inner', 'nop'], '64tass')).toBe('the output copy: the code starts a block (.proc, .if, .macro …) it does not end: it would take in the lines after the block');
+    expect(no(['nop', '.pend'], '64tass')).toMatch(/the line "\.pend" ends a block the code did not start/);
+    // closed, it is code as any
+    const kick = run(KICK, gives(JSON.stringify(['.for (var i = 0; i < 3; i++) {', 'lda $0400 + i', 'sta $0428 + i', '}', 'rts // a } in a comment'])));
+    expect(kick.problems).toEqual([]);
+    expect(kick.text).toContain(lines('        .for (var i = 0; i < 3; i++) {', '            lda $0400 + i', '            sta $0428 + i', '        }'));
+    expect(mem(kick.newText, 'kickass', 'copy', 7)).toEqual([0xad, 0, 4, 0x8d, 0x28, 4, 0xad]);
+    const tass = run(TASS, gives(JSON.stringify(['.for i = 0, i < 2, i += 1', 'lda $0400 + i', '.next', 'rts'])), { lang: '64tass' });
+    expect(tass.problems).toEqual([]);
+    expect(mem(tass.newText, '64tass', 'copy', 7)).toEqual([0xad, 0, 4, 0xad, 1, 4, 0x60]);
+  });
+
+  it('gives the code\'s labels names the sources do not have, and refuses a script\'s lines that define one they have', () => {
+    // copy_1 is a label of the source: the bytes' label is the next free one
+    const src = KICK.replace('after:  .byte 1', 'copy_1: .byte 1');
+    const plan = run(src, gives('[0xca, 0xd0, 0xfd, 0x60]'));
+    expect(plan.problems).toEqual([]);
+    expect(plan.text).toContain(lines('copy_2:', '        dex', '        bne copy_2', '        rts'));
+    expect(run(KICK, gives('["after: nop", "rts"]')).problems).toEqual(['the output copy: its code defines after, which the sources have already (main.asm line 8)']);
+    expect(run(KICK, gives('["copy: nop", "rts"]')).problems).toEqual(['the output copy: the code defines copy, which is the output\'s own label (the block writes it before the code)']);
+    expect(run(KICK, gives('["copy_1: nop", [0xca, 0xd0, 0xfd]]')).problems).toEqual(['the output copy: the code defines copy_1, which is a label the block gives the code\'s bytes']);
+    // two outputs of one block
+    const two = lines('// @out one: code', '// @out two: code', 'block.output("one", ["same: nop", "rts"]);', 'block.output("two", ["same: nop", "rts"]);');
+    expect(run(lines('* = $1000', 'start:  rts', '// @script gen', '// @out one = one', '// @out two = two', '// @endscript', ''), two).problems).toEqual(['the output two: its code defines same, which is the label of an output of the block']);
+  });
+
+  it('writes nothing when the sources do not assemble with the code in them', () => {
+    // (the source calls the code before the block has written it: it does not assemble without the block)
+    const plan = run(KICK, gives('["lda #nowhere", "rts"]'));
+    expect(plan.ok).toBe(false);
+    expect(plan.problems.join()).toMatch(/^the block's own lines do not assemble \(its line 7: .*nowhere.*\): nothing is written$/);
+    // a source that assembled before
+    const whole = KICK.replace('jsr copy', 'nop');
+    expect(run(whole, gives('["lda #1 2 3"]')).problems.join()).toMatch(/^with the block in them the sources do not assemble \(main\.asm line 10: .*\): nothing is written$/);
+    expect(run(whole, gives('["lda #1", "rts"]')).problems).toEqual([]);
+  });
+
+  describe('with the template', () => {
+    beforeAll(async () => { await loadPython(); });
+    for (const code of ['js', 'py'] as const) {
+      it(`${code}: a copy written out, as lines with the assembler's comments and the rts as its byte`, () => {
+        const t = (code === 'js' ? JS_TEMPLATES : PY_TEMPLATES).find(x => x.name === 'code_unrolled')!;
+        const spec = scriptBlockSpec(t.source, code);
+        expect(spec.problems).toEqual([]);
+        expect([spec.inputs.map(p => `${p.name}: ${p.typeText} = ${p.default}`), spec.outputs.map(p => `${p.name}: ${p.typeText}`)]).toEqual([['src: word = $0400', 'dst: word = $0428', 'count: byte = 8'], ['copy: code']]);
+        for (const lang of ['kickass', '64tass'] as const) {
+          const tass = lang === '64tass', cm = tass ? ';' : '//';
+          const src = (tass ? TASS : KICK).replace(`${cm} @in count = 4`, lines(`${cm} @in src = $0400 + 1`, `${cm} @in dst = $0400 + 40*2`, `${cm} @in count = 2`));
+          const plan = run(src, t.source, { lang, code });
+          expect(plan.problems, lang).toEqual([]);
+          expect(plan.text.split('\n').slice(6, -2), lang).toEqual([
+            tass ? 'copy' : 'copy:',
+            `        ${cm} copy: code · the code: jsr to its label`,
+            `        lda $0401                       ${cm} byte 0`,
+            '        sta $0450',
+            `        lda $0402                       ${cm} byte 1`,
+            '        sta $0451',
+            '        rts',
+          ]);
+          expect(plan.verified, lang).toBe('with the block in them the sources assemble (18 bytes), the code is 13 bytes, with the bytes the script gave where its lines are');
+        }
+        const alone = (code === 'js' ? runJs : runPy)(env, { source: t.source, pads: [] });
+        expect(alone.error).toBeUndefined();
+        expect(alone.prints).toEqual(['8 bytes copied by 16 instructions: a script block writes them into the source']);
       });
     }
   });

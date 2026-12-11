@@ -45,7 +45,7 @@ Addresses are numbers (`0xc000`) or names in quotes (`"tbl_001"`, a label, a var
 | [`exporter`](#api-g-exporter) | the export: exporter.files, exporter.read("name"), exporter.add("name", content), exporter.edit("name", text => …), exporter.remove("name"), exporter.write() to have it written |
 | [`scripts`](#api-g-scripts) | the scripts: scripts.all, scripts.library and scripts.templates; scripts.call("name", { setting: value }) runs another JavaScript script's code here and gives what it returns (a library); scripts.add, scripts.edit and scripts.run are done when the run has ended |
 | [`snapshot`](#api-g-snapshot) | the VICE snapshot the project was opened from, or null: snapshot.cpu, port, ram, cia1, cia2, sid, vic (registers, colour RAM, sprites) and drive (its CPU, RAM, VIAs and head) as they were saved, read and set; snapshot.write() has the project keep it as changed |
-| [`block`](#api-g-block) | what a script block of an Assembler project's source gives the script and takes from it. The script declares it in comments: @in name: type = value and @out name: type (byte, sbyte, word, sword, bool, number, text, textsc, a series type[], type[8], type[input], word[] lohi, a record { x: byte, name: textsc[8] }). block.inputs.name is an input's value (the declaration's own when the script is run by itself: block.run says which), block.output("name", value) gives an output, checked against its type; the block writes the outputs into the source as tables |
+| [`block`](#api-g-block) | what a script block of an Assembler project's source gives the script and takes from it. The script declares it in comments: @in name: type = value and @out name: type (byte, sbyte, word, sword, bool, number, text, textsc, a series type[], type[8], type[input], word[] lohi, a record { x: byte, name: textsc[8] }; an output can be code: lines of source and bytes the block writes as assembler code). block.inputs.name is an input's value (the declaration's own when the script is run by itself: block.run says which), block.output("name", value) gives an output, checked against its type; the block writes the outputs into the source as tables |
 | [`gui`](#api-g-gui) | windows of the script's own in Mimir: gui.window("Title") with buttons, fields, lists, tables, a hex view and a canvas (w.button("Go", () => …)); the run goes on until the windows are closed. Dialogs the script waits for: gui.alert, confirm, prompt, choose, form, openFile, saveFile, menu. Timers (gui.every), gui.toast, gui.progress, pictures of sprites, characters and bitmaps, and Mimir's own window (gui.app) |
 
 ## Functions
@@ -1780,7 +1780,7 @@ From `snapshot.modules[i]`.
 
 ## <a id="api-g-block"></a>block
 
-What a script block of an Assembler project's source gives the script and takes from it. The script declares it in comments: @in name: type = value and @out name: type (byte, sbyte, word, sword, bool, number, text, textsc, a series type[], type[8], type[input], word[] lohi, a record { x: byte, name: textsc[8] }). block.inputs.name is an input's value (the declaration's own when the script is run by itself: block.run says which), block.output("name", value) gives an output, checked against its type; the block writes the outputs into the source as tables.
+What a script block of an Assembler project's source gives the script and takes from it. The script declares it in comments: @in name: type = value and @out name: type (byte, sbyte, word, sword, bool, number, text, textsc, a series type[], type[8], type[input], word[] lohi, a record { x: byte, name: textsc[8] }; an output can be code: lines of source and bytes the block writes as assembler code). block.inputs.name is an input's value (the declaration's own when the script is run by itself: block.run says which), block.output("name", value) gives an output, checked against its type; the block writes the outputs into the source as tables.
 
 <a id="api-t-scriptBlock"></a>
 
@@ -1790,7 +1790,8 @@ What a script block of an Assembler project's source gives the script and takes 
 | <a id="api-t-scriptBlock-about"></a>`about` | what the script says it does: its // @about line | [text](#api-t-text) |
 | <a id="api-t-scriptBlock-inputs"></a>`inputs` | the inputs' values by name (block.inputs.count): a number, a text, a list of them, a record { x, y }, as each one's type says |  |
 | <a id="api-t-scriptBlock-input"></a>`input("name")` | an input's value |  |
-| <a id="api-t-scriptBlock-output"></a>`output("name", value)` | an output given; the value is checked against the output's type at once, and what is wrong with it stops the run |  |
+| <a id="api-t-scriptBlock-output"></a>`output("name", value)` | an output given; the value is checked against the output's type at once, and what is wrong with it stops the run. An output of the type code takes lines of source (a text, or a list of them), bytes (a list of numbers, written as the instructions they are) or a list of both |  |
+| <a id="api-t-scriptBlock-assembler"></a>`assembler` | the assembler of the source the block is in: "kickass" or "64tass" (a script that gives code writes its lines for it; "kickass" when the script is run by itself) |  |
 | <a id="api-t-scriptBlock-outputs"></a>`outputs` | the outputs given so far, by name |  |
 | <a id="api-t-scriptBlock-declared"></a>`declared` | what the script declares: { inputs, outputs }, each { name, type, comment, default } | [what a script declares for a block](#api-t-scriptBlockPorts) |
 
@@ -2384,6 +2385,7 @@ Written in Kick Assembler (a 64tass project gets them in 64tass). The decryption
 | Find bytes, with dialogs | `gui_find` | A dialog asks for the bytes to look for, and a window lists where they are in a table: a row chosen shows the bytes around it, a double click goes there in the listing, and the places can be given names. | `pattern`, `most`, `prefix` |
 | Sine table, for a script block | `table_sine` | A script for a script block of the Assembler (Insert block → Script): it declares what it takes and gives, and makes a sine table of as many values as the block asks for. | `phase` |
 | Records sorted, for a script block | `table_records` | A script for a script block with mixed types: a table of records (numbers and a text each) read from the source and sorted, their names as texts, and where each name starts. | `by`, `descending` |
+| Code written out, for a script block | `code_unrolled` | A script for a script block that gives code: a copy of some bytes written out, a lda and a sta for each, as lines of source, and its rts as a byte, which the block writes as the instruction it is. | `comments` |
 
 ### Python
 
@@ -2427,6 +2429,7 @@ The JavaScript templates written in Python, one for one: each does what the Java
 | Find bytes, with dialogs | `gui_find` | A dialog asks for the bytes to look for, and a window lists where they are in a table: a row chosen shows the bytes around it, a double click goes there in the listing, and the places can be given names. | `PATTERN`, `MOST`, `PREFIX` |
 | Sine table, for a script block | `table_sine` | A script for a script block of the Assembler (Insert block → Script): it declares what it takes and gives, and makes a sine table of as many values as the block asks for. | `PHASE` |
 | Records sorted, for a script block | `table_records` | A script for a script block with mixed types: a table of records (numbers and a text each) read from the source and sorted, their names as texts, and where each name starts. | `BY`, `DESCENDING` |
+| Code written out, for a script block | `code_unrolled` | A script for a script block that gives code: a copy of some bytes written out, a lda and a sta for each, as lines of source, and its rts as a byte, which the block writes as the instruction it is. | `COMMENTS` |
 
 ## <a id="api-limits"></a>Limits
 

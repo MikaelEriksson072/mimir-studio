@@ -4391,8 +4391,10 @@ $06, $08` i `.asm`-filen efter en körning.
     skriptet deklarationernas egna värden (`block.run` är då `false`) och ändrar ingenting. Körningen ger
     `ScriptRun.block` (`{ outputs }`), och `JsExtras.block` (`{ inputs }`) är vad blocket ger den. Editorn föreslår
     `block` och dess medlemmar (`scriptBlock` i `jsmembers.ts`), guiden har kapitlet *Scripts for a script block*
-    (`g-script-blocks`), och mallarna *Sine table, for a script block* (`table_sine`) och *Records sorted, for a
-    script block* (`table_records`) finns i båda språken, sist i listorna.
+    (`g-script-blocks`), och mallarna *Sine table, for a script block* (`table_sine`), *Records sorted, for a
+    script block* (`table_records`) och *Code written out, for a script block* (`code_unrolled`) finns i båda
+    språken, sist i listorna. En output av typen `code` tar källrader, bytes eller båda och skrivs som
+    assemblerkod (10.7, Kod ur ett skript); `block.assembler` säger vilken assembler källan är för.
   - **Inte gjort**: inga egna OS-fönster och ingen dockning i Mimirs paneler (fönstren flyter i appens fönster);
     inga fönster som lever efter körningen; `mem` följer inte det som ändras i appen under körningen; utskrifter
     visas inte löpande; inga bilder ur filer (PNG) på en canvas; ingen dra-och-släpp; assemblerskript har inget
@@ -4798,6 +4800,53 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     Källan behåller uttrycket som det skrevs (`// @in count = 255+23*2-(3+4)`). Testat: `asm-script-blocks.test.ts`
     (två tester till, 29: räknesätten, ordningen, felen, serier och poster, fältets rad och tabellens offset) och
     e2e `script-block.spec.ts` (exemplet i fältet, raden under det, en byte som inte tar det, en bråkdel).
+  - **Kod ur ett skript** (typen `code`, 2026-12-11). Användaren: "gör det också möjligt att generera .asm kod från
+    skript, skriptet skall kunna använda text data och/eller byte data för att blocket skall generera assembler
+    kod." En output kan ha typen `code` (`asm` läses som samma): assemblerkod som blocket skriver under outputens
+    etikett, utan `@block` omkring. Skriptet ger den som **text** (en text är dess rader, en lista av texter en rad
+    var), som **bytes** (en lista av tal, `Uint8Array`, Pythons `bytes`) eller som **en lista av båda** i den
+    ordning de ges (`BlockCode`: en sträng är en rad, bytes som följer på varandra är en följd). `code` är bara en
+    output och bara en hel output: inte en input (dit tar `text` eller `byte[]` text och bytes), inte del av en
+    serie eller en post, och inget `[n]`, `lohi` eller talformat efter.
+    - **Textraderna** skrivs som skriptet gav dem, upplagda efter Format assists regler (`BlockWorld.format`, från
+      `store/ui.ts` `asmFormat`; kärnans egna utan dem). Källorna assembleras både med raderna upplagda och som
+      skriptet gav dem: ger de inte samma program skrivs de som de gavs, och det sägs. De kan ha etiketter,
+      kommentarer, direktiv, makroanrop och programmets namn, och skrivs för källans assembler: `block.assembler` är
+      `"kickass"` eller `"64tass"`.
+    - **Bytes** skrivs som 6510:ans dokumenterade instruktioner (`bytesCode`, `OPC`). En gren till en instruktion
+      bland samma bytes får en etikett (`etikett_1`, `etikett_2`: namn källorna inte har), en annan gren går på sitt
+      avstånd (`bne *-2`, kontrollerat i Kick Assembler och 64tass). Det en assembler inte skulle skriva tillbaka som
+      samma bytes står kvar som `.byte` med en kommentar som säger varför: en odokumenterad instruktion, en adress
+      under `$100` skriven som två bytes (`lda $00fb` blir zero page i båda assemblerna: mätt), en instruktion som
+      bytesen tar slut mitt i.
+    - **Skydden för kod**, utöver blockets övriga: (1) en rad får inte flytta koden, ändra hur raderna efter blocket
+      assembleras eller hämta eller skriva filer: `*=`, förprocessorns rader (`#import`, `#define` …), `.pc`,
+      `.segment`, `.segmentout`, `.encoding`, `.cpu`, `.filenamespace`, `.file`, `.disk`, `.plugin`,
+      `.importonce`, `.import source`; i 64tass `.end`, `.enc`, `.cpu`, `.include`, `.binclude`, `.offs`,
+      `.option`, `.databank`, `.dpage`, `.as`/`.al`/`.xs`/`.xl`, `.autsiz`/`.mansiz`, `.comment`; ett
+      `/* */` och en blockmarkering (`@script`, `@in`, `@generated`, `@block`, `@end` …) vägras också. Det som
+      bara ser ut så (i en text, i en kommentar, `2*3`) tas. (2) Det koden öppnar stänger den: varje `{` har sin
+      `}` (i 64tass varje `.proc`, `.if`, `.macro`, `.for` … sitt slut), så att koden inte kan ta in raderna efter
+      blocket. (3) Ett namn koden definierar får inte finnas i källorna, inte vara outputens egen etikett eller en
+      annan outputs. (4) Källorna assembleras med koden i: de ska assemblera, de bytes skriptet gav ska stå exakt där
+      deras rader är (radens adress ur `AsmCheck.asm.lines`), och varje namn källorna hade ska finnas kvar ("the
+      code takes in lines after it"). (5) En rad är högst 400 tecken (`BLOCK_CODE_LINE`) och har inga styrtecken;
+      tom kod vägras. Assemblerade källorna inte heller utan blocket, och felet står i blockets egna rader, skrivs
+      ingenting ("the block's own lines do not assemble").
+    - Dialogen säger "code: 4 lines and 1 byte as instructions, 13 bytes in the program" vid outputen och "the code
+      is 13 bytes, with the bytes the script gave where its lines are" under *Checked*. Mallen *Code written out,
+      for a script block* (`code_unrolled`, båda språken, sist): en kopiering utskriven, en `lda` och en `sta` per
+      byte som rader och dess `rts` som en byte; 37 mallar per språk.
+    - **Mina val, inte användarens ord:** typens namn, att kod bara är en output, att bytes skrivs som instruktioner
+      (data i bytes ges bättre som en egen `byte[]`-output), vad som vägras, och att raderna läggs upp efter Format
+      assists regler också när Format assist är av.
+    - **Inte byggt:** odokumenterade instruktioner som mnemonics, kod som input, och en inställning för att få
+      raderna precis som skriptet skrev dem.
+    - Testat: `asm-script-blocks.test.ts` (13 till, 42: typen och vad den vägrar, värdet ur text, bytes och båda,
+      raderna i Kick Assembler och 64tass, bytes ensamma, reglerna, tabell och kod i ett block, varje vägrad rad och
+      det som bara ser ut som en, öppnat utan stängt, namnen, källor som inte assemblerar, och mallen i JavaScript
+      och Python i båda assemblerna), mallarnas tester (trettiosju) och e2e `script-block.spec.ts` (ett tredje test:
+      mallen vald, *Try it*, infogad i en källa som anropar koden, *Edit…* med ett annat antal).
   - **Mina val, inte användarens ord:** deklarationerna som kommentarer i skriptet, typernas namn, markeringarnas
     form, att bara JavaScript och Python kan anropas (inte 6510-skript), och att ett inaktuellt block inte körs om av
     sig självt före ett bygge (det sägs, och körs med *Run again*).

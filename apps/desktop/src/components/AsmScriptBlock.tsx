@@ -119,7 +119,7 @@ export function AsmScriptBlockPane({ host, kinds, onApply, onClose }: { host: As
       setRan({ key, plan: r.plan, prints, notes, runs: r.runs });
       return r.plan;
     } catch (e) {
-      if (alive.current) setRan({ key, plan: { ok: false, problems: [`the block could not be run: ${errorText(e)}`], warnings: [], text: '', edit: null, at: host.at, newText: host.text, outputs: [], bytes: 0, lines: 0, verified: null, edited }, prints, notes, runs: 0 });
+      if (alive.current) setRan({ key, plan: { ok: false, problems: [`the block could not be run: ${errorText(e)}`], warnings: [], text: '', edit: null, at: host.at, newText: host.text, outputs: [], bytes: 0, code: 0, lines: 0, verified: null, edited }, prints, notes, runs: 0 });
       return null;
     } finally { if (alive.current) setBusy(false); }
   };
@@ -180,7 +180,7 @@ export function AsmScriptBlockPane({ host, kinds, onApply, onClose }: { host: As
           })}
         </div>}
         <div className="scb-ports" role="table" aria-label="Outputs">
-          <div className="scb-ports-head muted small">Outputs <span>· each one written gets a label: a table with <span className="mono">.byte</span>, <span className="mono">.word</span> or <span className="mono">.text</span> lines, a number a constant</span></div>
+          <div className="scb-ports-head muted small">Outputs <span>· each one written gets a label: a table with <span className="mono">.byte</span>, <span className="mono">.word</span> or <span className="mono">.text</span> lines, a number a constant, code its instructions</span></div>
           {!spec.outputs.length && <p className="small warn-text scb-none">The script declares no output: a line <span className="mono">{script.code === 'py' ? '#' : '//'} @out name: type</span> in its code says what it gives.</p>}
           {spec.outputs.map(p => {
             const on = !off.has(p.name), made = fresh?.plan.outputs.find(o => o.name === p.name), lohi = p.type.kind === 'list' && !!p.type.lohi;
@@ -204,7 +204,7 @@ export function AsmScriptBlockPane({ host, kinds, onApply, onClose }: { host: As
       </>}
       {edited && <label className="check scb-over"><input type="checkbox" checked={over} onChange={e => setOver(e.target.checked)} /><span>The block's lines were changed by hand since the script wrote them: write over them</span></label>}
       {shownLines && <div className="ab-preview">
-        <div className="muted small">{plural(shownLines.length, 'line')} {block ? `go in ${host.file} in place of the block's ${plural(block.last - block.line + 1, 'line')}` : `go in ${host.file} above the caret's line`}{fresh!.plan.bytes ? `, ${plural(fresh!.plan.bytes, 'byte')} of tables` : ''}:</div>
+        <div className="muted small">{plural(shownLines.length, 'line')} {block ? `go in ${host.file} in place of the block's ${plural(block.last - block.line + 1, 'line')}` : `go in ${host.file} above the caret's line`}{fresh!.plan.bytes ? `, ${plural(fresh!.plan.bytes, 'byte')} of tables` : ''}{fresh!.plan.code ? `, ${plural(fresh!.plan.code, 'byte')} of code` : ''}:</div>
         <pre className="mono small" aria-label="The lines">{shownLines.slice(0, 16).join('\n')}{shownLines.length > 16 ? `\n… ${shownLines.length - 16} more` : ''}</pre>
       </div>}
       {fresh?.plan.verified && <p className="small ok-text scb-verified" aria-label="Checked">Checked: {fresh.plan.verified}{fresh.runs > 1 ? ` (the script ran ${fresh.runs} times: the block's own lines moved what an input reads)` : ''}.</p>}

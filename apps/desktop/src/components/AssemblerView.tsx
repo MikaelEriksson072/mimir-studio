@@ -2682,7 +2682,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     const files = Object.entries(now).filter(([p]) => ASM_SOURCE.test(p)).map(([path, text]) => ({ path, text }));
     let c: AsmCheck | null = null;
     if (main && main in now) { try { c = checkAsm(vfs, main, lang, { args }); } catch { c = null; } }
-    return { texts: now, vfs, files, check: c, world: blockWorld(c, files, lang) };
+    return { texts: now, vfs, files, check: c, world: blockWorld(c, files, lang, fmt.current.rules) };
   };
   /** A block's script run with the block's inputs, in the scripts' worker: it is given the program as the check has it
    *  (its bytes and names) and the inputs, and what it gives with block.output comes back. Nothing else it asks for is
@@ -2699,12 +2699,12 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     const timer = setTimeout(() => { timedOut = true; stopScript(); }, BLOCK_RUN_MS);
     useScripts.getState().set({ running: `block:${s.name}` });
     try {
-      const r = await runScriptInWorker(env, script, { block: { inputs }, ...(/\bassembler\b/.test(s.source) ? { assembler: scriptDataRef.current() } : {}) });
+      const r = await runScriptInWorker(env, script, { block: { inputs, assembler: lang === '64tass' ? '64tass' : 'kickass' }, ...(/\bassembler\b/.test(s.source) ? { assembler: scriptDataRef.current() } : {}) });
       const prints = r.prints ?? [];
       if (r.error) return { problem: `the script stopped${r.error.line ? ` on its line ${r.error.line}` : ''}: ${r.error.msg}`, prints };
       const asked = [r.made?.length && 'files saved', r.exports && 'an export', r.builds?.length && 'a build', r.plays?.length && 'music played', r.library?.length && 'items for the library', r.snapshot && 'a snapshot kept', r.scripts?.length && 'changes to the scripts',
         r.disk && 'a disk mounted', r.tape && 'a tape inserted', r.cartridge && 'a cartridge started', r.assembler && 'changes to the Assembler project', r.debug && 'the debugger', (r.changes.length || r.actions?.length) && 'changes to the program'].filter((x): x is string => !!x);
-      return { block: r.block ?? null, prints, notes: asked.length ? [`The script also asked for ${asked.join(', ')}: a block's run writes its tables and nothing else, so that was left undone.`] : [] };
+      return { block: r.block ?? null, prints, notes: asked.length ? [`The script also asked for ${asked.join(', ')}: a block's run writes its own lines and nothing else, so that was left undone.`] : [] };
     } catch (e) {
       const msg = errorText(e);
       return { problem: msg === 'stopped' ? (timedOut ? `the script ran for more than ${BLOCK_RUN_MS / 1000} seconds and was stopped` : 'the script was stopped') : `the script did not run: ${msg}` };

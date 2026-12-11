@@ -259,3 +259,76 @@ test('a script block with a script in Python: the same block, the script run in 
   await expect.poll(disk).toContain('        .byte $32, $64, $32, $00\n');
   await shot(page, 'script-block-python');
 });
+
+test('a script block whose script gives code: its lines and bytes are written as assembler code under the block\'s label, checked in the program', async ({ workDir: work, app, page }) => {
+  const dir = join(work, 'sbcode');
+  mkdirSync(dir);
+  // (the source calls the code the block is to write: it does not assemble until the block is in)
+  writeFileSync(join(dir, 'main.asm'), 'BasicUpstart2(start)\nstart:  jsr copy\n        rts\n');
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await page.locator('.scr-editor .view-lines').waitFor();
+  const editor = page.locator('.scr-editor'), insert = page.getByRole('dialog', { name: 'Insert block' }), own = page.getByRole('dialog', { name: 'Script block' });
+  const disk = () => readFileSync(join(dir, 'main.asm'), 'utf8');
+  const lens = (name: string | RegExp) => editor.locator('.codelens-decoration a', { hasText: name });
+  await editor.locator('.view-lines').click();
+  await expect(editor.locator('.inputarea')).toBeFocused();
+  await page.keyboard.press('Control+End');
+  await page.getByRole('button', { name: 'Insert block' }).click();
+  await insert.getByRole('radio', { name: 'Script' }).click();
+  await insert.getByLabel('Script', { exact: true }).selectOption({ label: 'Code written out, for a script block · JavaScript' });
+  await expect(insert.getByText('A copy of some bytes written out: a lda and a sta for each, and no loop')).toBeVisible();
+  const outputs = insert.getByRole('table', { name: 'Outputs' });
+  await expect(outputs.getByRole('row').nth(0)).toContainText('code');
+  await expect(insert.getByText('code its instructions')).toBeVisible();
+  await expect(insert.getByLabel('Label of copy')).toHaveValue('copy');
+  await insert.getByLabel('Input src', { exact: true }).fill('$0400 + 1');
+  await insert.getByLabel('Input count', { exact: true }).fill('2');
+
+  await test.step('Try it shows the code: the script\'s lines laid out, its byte as the instruction it is', async () => {
+    await insert.getByRole('button', { name: 'Try it' }).click();
+    await expect(insert.getByLabel('The lines')).toContainText('lda $0401');
+    await expect(insert.getByLabel('The lines')).toContainText('// byte 1');
+    await expect(insert.getByLabel('Checked')).toHaveText(/with the block in them the sources assemble \(\d+ bytes\), the code is 13 bytes, with the bytes the script gave where its lines are/);
+    await expect(insert.getByLabel('The script printed')).toHaveText('2 bytes copied by 4 instructions');
+    await expect(insert.getByText('13 lines go in main.asm above the caret\'s line, 13 bytes of code:')).toBeVisible();
+    expect(disk()).not.toContain('@script');
+    await shot(page, 'script-block-code-dialog');
+  });
+
+  await test.step('Run and insert writes the code under its label, and the program that called it assembles', async () => {
+    await insert.getByRole('button', { name: 'Run and insert' }).click();
+    await expect(insert).toBeHidden();
+    await expect(toast(page, /Inserted the script block code_unrolled: copy \(code: 4 lines and 1 byte as instructions, 13 bytes in the program\)/)).toBeVisible();
+    await expect.poll(disk).toContain([
+      '// @script code_unrolled', '// @in  src   = $0400 + 1', '// @in  count = 2', '// @out copy  = copy',
+    ].join('\n'));
+    expect(disk()).toContain([
+      'copy:',
+      '        // copy: code · the code: jsr to its label',
+      '        lda $0401                       // byte 0',
+      '        sta $0428',
+      '        lda $0402                       // byte 1',
+      '        sta $0429',
+      '        rts',
+      '// @endscript',
+    ].join('\n'));
+    await expect(lens('Run again')).toBeVisible();
+    await expect(lens('as its script and inputs make it')).toBeVisible();
+    await shot(page, 'script-block-code-source');
+  });
+
+  await test.step('Edit… with another count writes the code anew, in the block\'s place', async () => {
+    await lens('Edit…').click();
+    await expect(own.getByLabel('Input src', { exact: true })).toHaveValue('$0400 + 1');
+    await own.getByLabel('Input count', { exact: true }).fill('1 + 2');
+    await own.getByLabel('Input dst', { exact: true }).fill('$d800');
+    await own.getByRole('button', { name: 'Run and update' }).click();
+    await expect(own).toBeHidden();
+    await expect.poll(disk).toContain(['        lda $0403                       // byte 2', '        sta $d802', '        rts', '// @endscript'].join('\n'));
+    expect(disk().match(/@script/g)).toHaveLength(1);
+    expect(disk().match(/^copy:$/gm)).toHaveLength(1);
+    await expect(lens('as its script and inputs make it')).toBeVisible();
+  });
+});

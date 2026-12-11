@@ -953,11 +953,11 @@ named `script_01.prg`, `script_02.prg` … and saved to a folder, added to the p
 
 ## <a id="g-script-blocks"></a>Scripts for a script block
 
-In an Assembler project a script can make the tables of the program. A **script block** is a block of the source that
+In an Assembler project a script can make the tables of the program, and code. A **script block** is a block of the source that
 calls a script and holds what the script gave: the Assembler's **Insert block → Script** puts one where the caret is.
 The script says in comments what it takes and what it gives, each with a type; the block gives the inputs their values
 from the assembler code (a number, a constant, a table the source already has) and writes the outputs into the source
-as tables with labels.
+as tables with labels, or as [assembler code](#g-script-block-code) under a label.
 
 ```js
 // @about One period of a sine wave as a table of bytes
@@ -999,6 +999,7 @@ stops the run at that line.
 | `text`, `textsc`, `textmix`, `textscmix` | a text in PETSCII or in screen codes (`sc`), with capitals only or with both cases (`mix`). `text[8]` is 8 characters, filled out with spaces; `text zero` ends with a 0, `text length` starts with its length, `text bit7` has bit 7 set in its last character |
 | `byte[]`, `word[16]`, `byte[count]` | a series: as many as there are, 16, or as many as the input `count` says |
 | `word[] lohi` | a series of words as two tables: the low bytes at `name_lo`, the high bytes at `name_hi` |
+| `code` | assembler code, an output only: lines of source, bytes, or both. See [Code from a script](#g-script-block-code) below |
 | `{ x: byte, at: word, name: textsc[8] }` | a record: fields of different types after each other. `{ … }[]` is a series of records, which is how a table with mixed types is read and written; a field can itself be a record or a series |
 
 In the source the block is comments around the lines Mimir writes (`;` starts them in 64tass):
@@ -1065,9 +1066,58 @@ A block cannot do harm to the source:
 - lines of the block that were changed by hand are not written over until you say so in its dialog;
 - a script that runs for more than 30 seconds is stopped; the code cannot change while it is debugged.
 
-The templates *Sine table, for a script block* and *Records sorted, for a script block* (JavaScript and Python) are
-scripts to start from; the second reads a table of records with numbers and a text each, and gives records, texts and
-low/high tables.
+The templates *Sine table, for a script block*, *Records sorted, for a script block* and *Code written out, for a
+script block* (JavaScript and Python) are scripts to start from; the second reads a table of records with numbers and
+a text each, and gives records, texts and low/high tables, and the third gives code.
+
+### <a id="g-script-block-code"></a>Code from a script
+
+An output of the type `code` is assembler code the block writes under the output's label. The script gives it from
+text, from bytes, or from both:
+
+```js
+// @in  src:   word = $0400    // where the bytes are read
+// @in  dst:   word = $0428    // where they are written
+// @in  count: byte = 4        // how many bytes
+// @out copy:  code            // the code: jsr to its label
+
+const { src, dst, count } = block.inputs;
+const lines = [];
+for (let i = 0; i < count; i++) lines.push("lda " + hex(src + i), "sta " + hex(dst + i));
+block.output("copy", [...lines, [0x60]]);    // lines of source, and the byte of rts
+```
+
+| The script gives | The block writes |
+|---|---|
+| a text | its lines, as lines of source: `"lda #0\nsta $d020"` |
+| a list of texts | each one a line (or several, where it has line ends) |
+| a list of numbers, or bytes (`Uint8Array`, `bytes`) | the instructions those bytes are: `[0xa9, 0x00, 0x60]` is `lda #$00` and `rts` |
+| a list of both | lines and bytes in the order given; a list of numbers inside the list is bytes too |
+
+The lines of source go in as the script wrote them, laid out by the rules of **Format assist** (the columns of labels,
+code and comments) as far as that makes the same program; they can have labels, comments, directives, macros called
+and names of the program. They are written for the source's assembler: `block.assembler` is `"kickass"` or
+`"64tass"` (a comment starts with `//` in the one and `;` in the other, a label ends with a colon in the one and
+not in the other).
+
+Bytes are written as the 6510's documented instructions. A branch that goes to an instruction among the same bytes
+gets a label (`copy_1`, `copy_2`: names the sources do not have), another branch goes by its distance (`bne *-2`).
+What an assembler would not write back as the same bytes stays bytes, with a comment that says why: an undocumented
+instruction, an address below `$100` written as two bytes, an instruction the bytes end in the middle of. Bytes that
+are data are better given as an output of their own (`byte[]`).
+
+On top of what keeps every block from doing harm, for code:
+
+- a line cannot move the code or change how the lines after the block are assembled, or bring in or write files:
+  `*=`, `.pc`, `.segment`, `.encoding`, `.cpu`, `.file`, `.disk`, `#import` and the other lines for the
+  preprocessor, `.import source` (in 64tass `.enc`, `.cpu`, `.include`, `.binclude`, `.end`, `.comment` and
+  the like) are refused, as are a `/* */` comment and a mark of the blocks (`@script`, `@block`, `@end` …);
+- what the code opens it closes: every `{` has its `}` (in 64tass every `.proc`, `.if`, `.macro`, `.for` its
+  end), so that the code cannot take in the lines after the block;
+- a name the code defines must be one the sources do not have;
+- the sources are assembled with the code in them: they must assemble, the bytes the script gave must be exactly
+  where their lines are, and every name the sources had must still be there. The dialog says how many bytes the code
+  is in the program.
 
 ## <a id="g-run-on-files"></a>Running on files
 
