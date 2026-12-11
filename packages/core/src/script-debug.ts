@@ -21,6 +21,9 @@
  *     history(count), trace(count) (the last instructions with their registers), loopAt (the loop the PC is in)
  *     profile() (where the time went: routines, lines, the hottest instructions), resetProfile(), coverage() (what
  *     ran, as ranges), ran(address), written() (what the code wrote), save() and restore(state)
+ *     takeSnapshot(name), restoreSnapshot(which), snapshots, snapshot(which), removeSnapshot(which),
+ *     clearSnapshots()   the session kept as it stands (its memory, registers and counts), with a name, read
+ *       afterwards and gone back to (script-debug-snap.ts)
  *   debug.c64(where, { disk, tape, … })   a session in a whole C64 of the script's own (script-debug-c64.ts)
  *   debug.live                   the app's debugger as it stood when the script started, and what it is asked to do
  *                                (script-debug-live.ts)
@@ -52,6 +55,7 @@ import { RunTrace } from './run-trace';
 import { disassembleBytes, maskRanges } from './script';
 import { c64Session, type DebugC64Ctx, type ScriptDebugProgram } from './script-debug-c64';
 import { liveApi, type ScriptDebugCommand, type ScriptDebugLive, debugCommandText } from './script-debug-live';
+import { sessionSnapshots, type ScriptDebugSnap } from './script-debug-snap';
 import { accessBits, accessName, coverRanges, DEBUG_BREAKS, profileRows, sessionCond, traceRows, type SessionCond } from './script-debug-tools';
 import { h2, h4 } from './util/hex';
 
@@ -71,6 +75,8 @@ export interface ScriptDebugData {
   stopWritten?: boolean;
   /** the debugger as it stands (null: it is not debugging) */
   live?: ScriptDebugLive | null;
+  /** the snapshots its Snapshots box has, in the order taken (missing: the run is not given them) */
+  snapshots?: ScriptDebugSnap[];
   /** the re-assembler's program as it is analysed, for debug.c64 (missing: the files as the run has them) */
   program?: ScriptDebugProgram | null;
 }
@@ -318,8 +324,16 @@ export function debugApi(data: ScriptDebugData | null, ctx: DebugCtx, asked: (r:
     };
     const optsOf = (v: unknown) => (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
     const reg = (name: 'a' | 'x' | 'y' | 'p', max = 0xff) => ({ enumerable: true, get: () => cpu[name], set: (v: unknown) => { const n = Number(v); if (!Number.isInteger(n) || n < 0 || n > max) throw new RangeError(`${name.toUpperCase()} is 0 to ${max} (not ${String(v)})`); cpu[name] = n; } });
-    /** the states save() gave: each its own copy of the memory and the run */
-    const states = new WeakMap<object, { mem: Uint8Array; regs: number[]; ended: 'rts' | 'brk' | 'jam' | null; instructions: number; cycles: number; frames: { from: Addr; to: Addr; s: number }[]; lastPc: Addr }>();
+    /** the states save() and takeSnapshot() gave: each its own copy of the memory and the run */
+    interface State { mem: Uint8Array; regs: number[]; ended: 'rts' | 'brk' | 'jam' | null; instructions: number; cycles: number; frames: { from: Addr; to: Addr; s: number }[]; lastPc: Addr }
+    const states = new WeakMap<object, State>();
+    const stateNow = (): State => ({ mem: mem.slice(), regs: [cpu.a, cpu.x, cpu.y, cpu.s, cpu.p, cpu.pc], ended, instructions, cycles, frames: frames.map(f => ({ ...f })), lastPc });
+    const stateBack = (s: State) => {
+      mem.set(s.mem);
+      [cpu.a, cpu.x, cpu.y, cpu.s, cpu.p, cpu.pc] = s.regs;
+      ended = s.ended; instructions = s.instructions; cycles = s.cycles; frames = s.frames.map(f => ({ ...f })); lastPc = s.lastPc;
+      ctx.regs({ a: cpu.a, x: cpu.x, y: cpu.y, s: cpu.s, p: cpu.p, pc: cpu.pc });
+    };
     const session: Record<string, unknown> = {
       step(n?: unknown) { const k = n == null ? 1 : Number(n); if (!Number.isInteger(k) || k < 1) throw new RangeError(`step: how many instructions, 1 or more (not ${String(n)})`); let left = k; return go(() => --left <= 0, k, 'step'); },
       over() {
@@ -395,16 +409,13 @@ export function debugApi(data: ScriptDebugData | null, ctx: DebugCtx, asked: (r:
       written() { return maskRanges(wroteAt); },
       save() {
         const s = Object.freeze({ pc: cpu.pc, instructions, cycles });
-        states.set(s, { mem: mem.slice(), regs: [cpu.a, cpu.x, cpu.y, cpu.s, cpu.p, cpu.pc], ended, instructions, cycles, frames: frames.map(f => ({ ...f })), lastPc });
+        states.set(s, stateNow());
         return s;
       },
       restore(state: unknown) {
         const s = state && typeof state === 'object' ? states.get(state) : undefined;
         if (!s) throw new TypeError('restore: a state of this session is wanted (what its save() gave)');
-        mem.set(s.mem);
-        [cpu.a, cpu.x, cpu.y, cpu.s, cpu.p, cpu.pc] = s.regs;
-        ended = s.ended; instructions = s.instructions; cycles = s.cycles; frames = s.frames.map(f => ({ ...f })); lastPc = s.lastPc;
-        ctx.regs({ a: cpu.a, x: cpu.x, y: cpu.y, s: cpu.s, p: cpu.p, pc: cpu.pc });
+        stateBack(s);
       },
       toString: () => `${ended ? `ended (${ended === 'rts' ? 'it returned' : ended === 'brk' ? 'a BRK' : 'a JAM'}) at` : 'at'} ${whereText(cpu.pc)}: A $${h2(cpu.a)} X $${h2(cpu.x)} Y $${h2(cpu.y)} SP $${h2(cpu.s)} P $${h2(cpu.p)}, ${instructions} instruction${instructions === 1 ? '' : 's'}, ${cycles} cycles`,
     };
@@ -425,6 +436,10 @@ export function debugApi(data: ScriptDebugData | null, ctx: DebugCtx, asked: (r:
       breakpoints: { enumerable: true, get: () => breaks.map(b => Object.freeze({ id: b.id, address: b.addr, file: b.file ?? null, line: b.line ?? null, once: b.once, hits: b.hits, conditional: !!(b.cond.fn || b.cond.cond), when: b.cond.text, every: b.cond.every })) },
       watches: { enumerable: true, get: () => watches.map(w => Object.freeze({ id: w.id, address: w.addr, length: w.length, hits: w.hits })) },
       stops: { enumerable: true, get: () => accesses.map(x => Object.freeze({ id: x.id, address: x.addr, length: x.length, on: accessName(x.bits), hits: x.hits })) },
+    });
+    sessionSnapshots<State>(session, {
+      info: () => ({ regs: { pc: cpu.pc, a: cpu.a, x: cpu.x, y: cpu.y, s: cpu.s, p: cpu.p }, cycles, instructions, seconds: null, raster: null, port: null, mem: mem.slice(), io: null, screen: null, picture: null }),
+      where: () => whereText(cpu.pc), keep: stateNow, putBack: s => { stateBack(s); return {}; }, stop, addr: at,
     });
     // the Assembler's breakpoints, for the project's own program
     if (c && data && kind === 'assembler' && q.breakpoints !== false && c === ctx.project()) for (const b of bps) { const a = asmAddrOf(c, b.file, b.line); if (a != null) addBreak({ addr: a, file: b.file, line: b.line }, {}, 'debug.start'); }
@@ -521,7 +536,7 @@ export function debugApi(data: ScriptDebugData | null, ctx: DebugCtx, asked: (r:
       open = { go: !!q.go, ...(m ? { machine: m as 'memory' | 'c64' } : {}), ...(from != null ? { from } : {}), ...(to != null ? { to } : {}) }; tell();
     },
   };
-  const live = liveApi(data?.live ?? null, { addr: ctx.addr, labels: ctx.labels, kind, place: (f, l) => place(f, l, 'debug.live.runTo') }, c => {
+  const live = liveApi(data?.live ?? null, { addr: ctx.addr, labels: ctx.labels, kind, place: (f, l) => place(f, l, 'debug.live.runTo'), snapshots: data?.snapshots ?? [] }, c => {
     need('debug.live');
     if (commands.length >= DEBUG_COMMANDS) throw new RangeError(`debug.live: a run asks ${DEBUG_COMMANDS} things of the app's debugger at most`);
     commands.push(c); tell();

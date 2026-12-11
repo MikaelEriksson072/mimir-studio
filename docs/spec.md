@@ -199,6 +199,7 @@ mimir-studio/
 │  ├─ src/script-debug.ts          en debugger för ett JavaScript-skript: `debug` (en session som stegar kod i skriptets minne, brytpunkter med villkor, bevakningar, stopp vid åtkomst, spår, profil; appens egna debuggers brytpunkter och Debug) (10.3)
 │  ├─ src/script-debug-c64.ts      `debug.c64`: en session i en hel C64 som är skriptets egen (raster, skärm, tangenter, joystick, disk och band) (10.3)
 │  ├─ src/script-debug-live.ts     `debug.live`: appens debugger som den stod när skriptet startade (`debugLiveData`), och kommandona till den (10.3)
+│  ├─ src/script-debug-snap.ts     snapshots i skriptens `debug`: en session behållen som den står och satt tillbaka, och appens debuggers snapshots som ett skript läser dem (10.3)
 │  ├─ src/script-debug-tools.ts    det sessionerna delar: spårets rader, profilen summerad, vad som kördes, villkor (10.3)
 │  ├─ src/script-assembler.ts      Assemblern för ett JavaScript-skript: `assembler` (ett Assembler-projekts källor lästa och ändrade, programmet kontrollerat, egen källa assemblerad) (10.3, 10.7)
 │  ├─ src/script-cartridges.ts     cartridge-avbilder för ett JavaScript-skript: `cartridges` (skapa och ändra .crt, standardstrukturer som mallar, spara, starta i VICE) (10.3)
@@ -3606,14 +3607,63 @@ $06, $08` i `.asm`-filen efter en körning.
     körningen slutat väl: märkena i ett steg att ångra, sedan start, sedan kommandona. `debug.requests` säger vad
     som bett om hittills (`debugRequestText`), och *Last run* visar det under *In the debugger* (safe mode: *Would
     ask the debugger*, ingenting görs).
-  - Editorn föreslår det (`jsmembers.ts`: `dbgC64`, `dbgLive`, `dbgTrace`, `dbgProfile`), guiden har exempel
-    (`docs/scripting.md`) och tre mallar: *Profile code* (`debug_profile`), *Debug in a whole C64* (`debug_c64`)
-    och *Ask the debugger* (`debug_live`).
+  - **Snapshots i skript** (2026-12-11, användarens önskan: "inför snapshot api till scripten, välj lämpliga
+    funtioner mot api'et"; `script-debug-snap.ts`). Funktionerna är mina val, inte användarens ord. Debuggerns
+    snapshots (10.7) når skripten på tre ställen, med samma namn överallt (i Python `take_snapshot` o.s.v.):
+    - **En egen session** (`debug.start`, `debug.c64`; `sessionSnapshots`): `takeSnapshot(namn)` behåller sessionen
+      som den står och ger snapshoten; utan namn "Snapshot 1", "Snapshot 2" …, och ett namn som tas igen tar den
+      gamlas plats (en slinga behåller en). `restoreSnapshot(vilken)` sätter tillbaka sessionen (snapshoten, dess
+      namn, eller ingenting: den senast tagna) och ger ett stopp `{ why: "snapshot", snapshot: namn }`;
+      `snapshots` (i den ordning de togs), `snapshot(namn)` (utan: den senaste; `null` när ingen finns),
+      `removeSnapshot(vilken)`, `clearSnapshots()`. Högst 32 per session (`SESSION_SNAPSHOTS`), namn högst 60
+      tecken (`SNAPSHOT_NAME`). I minnessessionen är det minnet, registren och räkningarna (`save`/`restore` finns
+      kvar och delar kod med dem); i en hel C64 är det hela maskinen (`AsmC64.snapshot`/`restore`: CPU, minne, VIC
+      med bild, CIA, station med skiva, bandspelare). Där gör `restoreSnapshot()` körningen till en ny från
+      snapshoten (stoppets `how` är `"new"`): det som gjordes med maskinen efter den (tangenter, joystick, skivbyte)
+      görs inte om, så varje försök från samma ögonblick är sitt eget; `restoreSnapshot(vilken, { replay: true })`
+      sätter tillbaka som appens debugger gör (`"line"`: det inspelade efter snapshoten står kvar och spelas igen).
+      Sessionens egna brytpunkter och deras räkningar sätts inte tillbaka.
+    - **Snapshoten** (`snapshotView`) står kvar som den var medan körningen går vidare: `name`, `where`, `pc`, `a`,
+      `x`, `y`, `sp`, `p`, `flags`, `cycles`, `instructions`, `mem` (64 KB som CPU:n såg dem), `peek(adress)`,
+      `get(adress, antal)`, `word(adress)` (adresser också som namn), och i en hel C64 `seconds`, `raster`
+      (`{ line, cycle }`), `port`, `io`, `screen()` (textskärmens 25 rader) och `picture()` (`{ width, height,
+      pixels }`); `null` för dem i en minnessession. `diff(annan, start, slut)` ger de bytes som inte är desamma
+      som i en annan snapshot, en session som den står, `debug.live` eller 64 KB bytes, som områden `{ start, end }`.
+    - **Appens debugger** (`debug.live`): `snapshots` är de debuggern hade när skriptet startade
+      (`ScriptDebugData.snapshots`, `scriptDebugSnaps`; `ScriptSnapInfo` tas när snapshoten tas, `snapshotInfo`), i
+      den ordning de togs, lästa som en sessions; `earlier` säger att den är från en Debug som stoppats sedan
+      dess. De skickas bara till ett skript vars källa nämner "snapshot" (var och en har 64 KB minne och sin bild).
+      `takeSnapshot(namn)`, `restoreSnapshot(vilken)`, `renameSnapshot(vilken, namn)`, `removeSnapshot(vilken)` och
+      `clearSnapshots()` är kommandon som stegen (`snapshot`, `toSnapshot`, `nameSnapshot`, `dropSnapshot`,
+      `clearSnapshots`; `isSnapshotCommand`): gjorda när körningen slutat väl, i ordning med dem, och sagda i *Last
+      run* ("take the snapshot "x"", "set the C64 back to the snapshot "x""). En snapshot tas också av en körning
+      som går (som knappen); efter ett steg eller en `runTo()` före den, eller en `debug.open`, väntar den på
+      stoppet (`runDebugCommands`: `moved`, `DebugDriver.started`). Ett namn en snapshot redan har: den släpps
+      (`takeDebugSnap` med namn), så ett skript som körs igen behåller en. I re-assemblern finns snapshots kvar
+      efter *Stop* och att gå till en tar upp dess Debug igen, så `restoreSnapshot`, `renameSnapshot`,
+      `removeSnapshot` och `clearSnapshots` behöver ingen Debug igång (`DebugDriver.off`); i Assemblern är de den
+      pågående Debugens. En snapshot som inte finns sägs ("the debugger has no snapshot named …") och resten av
+      kommandona lämnas. Bara i hela C64:an, som knappen.
+    - Mall i båda språken: *Snapshots: tries from the same moment* (`debug_snapshots`; ett program körs en stund i
+      en egen C64, en snapshot tas, och från den prövas joystickens riktningar var för sig: vilka bytes varje
+      riktning ändrar jämfört med ingenting hållet; appens debuggers snapshots listas, och en kan tas i den). 38
+      mallar per språk.
+    - Prövat: core `script-debug-snap.test.ts` (minnessessionen, appens snapshots lästa, kommandona, Python, en hel
+      C64 med `{ replay: true }`, `snapshotInfo`), mallarnas tester, skrivbordets `scriptdebug.test.ts` (när ett
+      kommando väntar på ett stopp, `off` och `started`) och `jsmembers.test.ts`; e2e *snapshots from a script: …*
+      (re-assemblern: tagna med namn där körningen stannar, lästa, C64:an satt tillbaka, efter *Stop*, omdöpt,
+      samma namn igen, släppta, safe mode) och ett steg i *snapshots in the Assembler's debugger: …*.
+    - Inte byggt: en egen C64 startad från en av appens snapshots (en maskins tillstånd kan inte skickas till
+      skriptets worker), snapshots sparade till fil eller som .vsf, RAM under ROM och I/O ur en snapshot
+      (`mem` är som CPU:n såg det), och märken i tidslinjen.
+  - Editorn föreslår det (`jsmembers.ts`: `dbgC64`, `dbgLive`, `dbgTrace`, `dbgProfile`, `dbgSnap`), guiden har exempel
+    (`docs/scripting.md`) och fyra mallar: *Profile code* (`debug_profile`), *Debug in a whole C64* (`debug_c64`),
+    *Ask the debugger* (`debug_live`) och *Snapshots: tries from the same moment* (`debug_snapshots`).
   - Inte byggt: `debug.c64` låter inte KERNAL ladda programmets fil från band eller disk (den läggs i minnet som
-    Debug gör); `save`/`restore` finns inte i C64-sessionen; re-assemblerns bevakningar (`addWatch`) är bytes som
+    Debug gör); `save`/`restore` finns inte i C64-sessionen (den har `takeSnapshot`/`restoreSnapshot`); re-assemblerns bevakningar (`addWatch`) är bytes som
     visas, inga stopp; `debug.live` är som debuggern stod när skriptet startade (kommandona görs efter körningen,
     så skriptet ser inte deras resultat i samma körning); `freeze()` finns inte i ett Assembler-projekt; en
-    minnessession (`debug.start`) har inga steg bakåt (den har `save`/`restore`).
+    minnessession (`debug.start`) har inga steg bakåt (den har `save`/`restore` och snapshots).
 - **Assemblern i ett JavaScript-skript** (`script-assembler.ts`, `assemblerApi`, 2026-11-29): ett skript får
   `assembler`, med vilket det läser och ändrar ett Assembler-projekts källor (10.7), kontrollerar programmet de ger
   med Mimirs egen assembler och assemblerar en egen källa. `assembler.open` säger om projektet är ett
@@ -6367,8 +6417,9 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     e2e *snapshots in the whole C64: …* (ta med knappen och med `Ctrl+F9`, byta namn, gå till den med det inspelade
     kvar och räkningarna som då, ny körning från en som körningen inte längre går genom, *Debug from a snapshot*
     efter *Stop*, ta bort, enbart minnet, och inga kvar när filen öppnas igen) och *snapshots in the Assembler's
-    debugger: …*. Inte byggt: att spara snapshots till fil (de finns bara medan projektet är öppet), snapshots i
-    skriptens `debug`, och märken för dem i tidslinjen.
+    debugger: …*. Inte byggt: att spara snapshots till fil (de finns bara medan projektet är öppet) och märken för dem i
+    tidslinjen. Skripten når dem med `debug.live.snapshots`, `takeSnapshot`, `restoreSnapshot` (10.3, *Snapshots i
+    skript*, 2026-12-11).
   - **Hastigheten** (2026-12-03, användarens önskan: långsammare än en C64, C64:ans sanna hastighet och turbo): valet
     *CPU speed* i skärmens huvud (en hastighetsmätare och orden *CPU speed* före procenten, sedan 2026-12-05: förut
     stod bara *100%* där och man såg inte vad det gällde; orden står kvar i ett smalt huvud, där *CPU 100%* ensamt
@@ -6454,7 +6505,8 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
 - **Från ett skript** (10.3, `debug`): ett JavaScript-skript läser debuggern som den står (`debug.live`: register,
   rad, spår, profil, rastertid) och säger åt den att stega, köra till en rad eller en rasterrad och fortsätta, sätter
   brytpunkterna och startar Debug (`debug.open({ go, machine, to })`), och kör programmet i en egen hel C64
-  (`debug.c64`), med steg bakåt i båda (`back`, `backOver`, `backOut`).
+  (`debug.c64`), med steg bakåt i båda (`back`, `backOver`, `backOut`) och snapshots i båda (`takeSnapshot`,
+  `restoreSnapshot`, `debug.live.snapshots`).
 
 ### 10.8 Makro- och kodbiblioteken
 
@@ -7920,7 +7972,9 @@ bevakningarna och stoppet vid skriven kod, startar Debug (`debug.open({ go, mach
 som den står (`debug.live`: register, plats, minne, spår, profil, fynd, rastertid, skärm, brytpunkternas träffar) och
 säger åt den att stega, köra en loop till slut, köra till en adress eller en rasterrad, sätta register och minne och
 trycka på frysknappen, och att stega bakåt i hela C64:an (`back`, `backOver`, `backOut`); `debug.c64` kör programmet
-i en egen hel C64 så som Debug startar det, med samma steg bakåt.
+i en egen hel C64 så som Debug startar det, med samma steg bakåt. Snapshots läser det med `debug.live.snapshots`
+och tar, går till, döper om och släpper med `takeSnapshot`, `restoreSnapshot`, `renameSnapshot`, `removeSnapshot` och
+`clearSnapshots` (också efter *Stop*: att gå till en tar upp dess Debug igen).
 
 Inte byggt: värme i listningen från profilen, och de cartridgetyper Sindris C64 inte har (de vägras med en förklaring
 och startas i VICE med Build & Run): bland frysarna Capture och Final Cartridge Plus, som har egna fönster av RAM och

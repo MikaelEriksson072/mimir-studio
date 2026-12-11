@@ -4343,6 +4343,34 @@ test('snapshots in the Assembler\'s debugger: the whole C64 kept as it stands an
     await expect(regs.getByRole('row', { name: /^X/ })).toContainText('$04');
   });
 
+  await test.step('a script reads them (debug.live.snapshots), and asks for one of its own after a step and for the C64 set back to the first', async () => {
+    await page.locator('.main-tabs').getByRole('tab', { name: 'Scripts' }).click();
+    const editor = page.locator('.scr-editor:visible');
+    await page.getByRole('button', { name: 'New JavaScript script' }).first().click();
+    await editor.locator('.view-lines').click();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('Delete');
+    await page.keyboard.insertText([
+      'const l = debug.live, a = l.snapshot("Snapshot 1"), b = l.snapshot();',
+      'print(l.project, l.snapshots.map(s => s.name + " " + s.x).join("|"), b.where.includes("main.asm line 6"), (b.peek(0xc000) - a.peek(0xc000)) & 255, b.earlier, a.diff(b, 0xc000, 0xc100).length);',
+      'l.step();',
+      'l.takeSnapshot("from the script");',
+      'l.restoreSnapshot(a);',
+    ].join('\n') + '\n');
+    await page.locator('button.scr-run:visible').click();
+    await expect(page.getByLabel('What the run printed')).toHaveText('assembler Snapshot 1 5|Snapshot 2 4 true 1 false 1', { timeout: 30_000 });
+    await expect(page.getByRole('list', { name: 'What the run asked the debugger' }).getByRole('listitem')).toHaveText(['the debugger: step, then take the snapshot "from the script", then set the C64 back to the snapshot "Snapshot 1"']);
+    await page.locator('.main-tabs').getByRole('tab', { name: 'Assembler' }).click();
+    await expect(status).toContainText('main.asm line 4', { timeout: 30_000 });
+    await expect(regs.getByRole('row', { name: /^X/ })).toContainText('$05');
+    await expect(snaps).toContainText('3');
+    await snaps.click();
+    await expect(taken.first()).toContainText('from the script');
+    await expect(taken.first()).toContainText('main.asm line 4');
+    await page.keyboard.press('Escape');
+    await expect(box).toBeHidden();
+  });
+
   await test.step('they go when the Debug stops: the next Debug has none', async () => {
     await tools.getByRole('button', { name: 'Stop' }).click();
     await page.getByRole('button', { name: /^Debug/ }).click();

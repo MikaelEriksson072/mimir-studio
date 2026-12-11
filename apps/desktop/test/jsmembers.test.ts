@@ -222,13 +222,21 @@ describe('what the debugger\'s values have', () => {
     const src = 'const d = debug.start("start");\nconst s = d.run();\nconst t = d.stopped;\nconst c = debug.c64();\nconst l = debug.live;\n';
     const common = ['pc', 'a', 'x', 'y', 'sp', 'p', 'flags', 'cycles', 'instructions', 'entry', 'ended', 'stopped', 'line', 'where', 'next', 'machine', 'loopAt', 'step', 'over', 'out', 'loop', 'run', 'runFor', 'runTo',
       'breakAt', 'watch', 'stopOnAccess', 'stopOnWritten', 'remove', 'clear', 'breakpoints', 'watches', 'stops', 'peek', 'get', 'poke', 'stack', 'calls', 'code', 'history', 'trace', 'profile', 'resetProfile', 'coverage', 'ran', 'written'];
-    expect(names('d', src)).toEqual([...common, 'save', 'restore']);
-    expect(names('s', src)).toEqual(['why', 'pc', 'line', 'where', 'ended', 'id', 'hits', 'address', 'value', 'old', 'by', 'on', 'from', 'raster', 'cycle', 'seconds', 'steps']);
+    const snaps = ['takeSnapshot', 'restoreSnapshot', 'snapshots', 'snapshot', 'removeSnapshot', 'clearSnapshots'];
+    expect(names('d', src)).toEqual([...common, 'save', 'restore', ...snaps]);
+    expect(names('s', src)).toEqual(['why', 'pc', 'line', 'where', 'ended', 'id', 'hits', 'address', 'value', 'old', 'by', 'on', 'from', 'raster', 'cycle', 'seconds', 'steps', 'snapshot', 'how']);
     // a session in a whole C64 has a memory session's and the C64's own
     expect(names('c', src)).toEqual([...common, 'seconds', 'raster', 'port', 'io', 'ram', 'typed', 'loadFailed', 'place', 'canFreeze', 'frozen', 'disk', 'tape', 'runFrames', 'runSeconds', 'runToRaster', 'memory',
       'rasterTime', 'findings', 'screen', 'picture', 'sprites', 'vicLines', 'vicWrites', 'type', 'keys', 'press', 'joystick', 'insertDisk', 'insertTape', 'loads', 'freeze',
-      'back', 'backOver', 'backOut', 'rewind', 'canBack', 'canBackOut']);
+      'back', 'backOver', 'backOut', 'rewind', 'canBack', 'canBackOut', ...snaps]);
     expect(names('c.runToRaster(100)', src)).toEqual(names('s', src));
+    // snapshots: a session's, and the app's debugger's; each read the same way, and going back to one says where it landed
+    const snap = ['name', 'where', 'pc', 'a', 'x', 'y', 'sp', 'p', 'flags', 'cycles', 'instructions', 'seconds', 'raster', 'port', 'io', 'mem', 'peek', 'get', 'word', 'screen', 'picture', 'diff', 'earlier'];
+    const more = src + 'const k = c.takeSnapshot("here");\nfor (const one of l.snapshots) {\n}\n';
+    expect([names('k', more), names('d.takeSnapshot()', more), names('c.snapshot("here")', more), names('c.snapshots[0]', more), names('d.snapshots.find(x => x)', more), names('one', more), names('l.snapshot()', more), names('debug.live.snapshots[0]', more)]).toEqual(Array(8).fill(snap));
+    expect([names('c.restoreSnapshot(k)', more), names('d.restoreSnapshot()', more)]).toEqual([names('s', src), names('s', src)]);
+    expect([jsTypeOf('k.mem', more), jsTypeOf('k.get(0x0400, 40)', more), jsTypeOf('k.screen()', more), jsTypeOf('k.diff(c)', more), jsTypeOf('k.name', more), jsTypeOf('c.snapshots', more), jsTypeOf('l.snapshots', more)]).toEqual(['bytes', 'bytes', 'texts', 'ranges', 'text', 'dbgSnaps', 'dbgSnaps']);
+    expect(names('l', src)?.filter(n => /snapshot/i.test(n))).toEqual(['snapshots', 'snapshot', 'takeSnapshot', 'restoreSnapshot', 'renameSnapshot', 'removeSnapshot', 'clearSnapshots']);
     // a step back says where it landed as a stop does
     expect([names('c.back(2)', src), names('c.backOver()', src), names('c.backOut()', src)]).toEqual([names('s', src), names('s', src), names('s', src)]);
     expect(names('l', src)?.filter(n => /back/i.test(n))).toEqual(['back', 'backOver', 'backOut', 'canBack', 'canBackOut']);

@@ -27,7 +27,7 @@ import { HelpTip } from './HelpTip';
 import { LINT_SOURCE, MAKE_SOURCE } from '../lib/assembler';
 import { cx, errorText, fmtBytes } from '../lib/util';
 import { DirSwitch, backKey, unseen, useAltHeld, useDebugDir } from './DebugDir';
-import { SNAPS_MOST, SnapshotsButton, debugSnaps, dropDebugSnaps, takeDebugSnap, type DebugSnap } from './DebugSnapshots';
+import { SNAPS_MOST, SnapshotsButton, debugSnaps, dropDebugSnaps, findDebugSnap, removeDebugSnap, renameDebugSnap, takeDebugSnap, type DebugSnap } from './DebugSnapshots';
 import { asmMachineOf, NO_TABS, useAssembler, type AsmMachineKind, type AsmSplit, type AsmTabs } from '../store/assembler';
 import { runDebugCommands } from '../lib/scriptdebug';
 import { useAsmLink, type AsmBuilt, type AsmDropped, type AsmInsert, type AsmSidChoice } from '../store/asmlink';
@@ -1983,32 +1983,38 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   // within the run recorded as a click on its time in the timeline, else as a new run from it. They are of the Debug
   // they were taken in, and go when it stops.
   const snapWhy = !(dbg?.m instanceof AsmC64) ? 'A snapshot needs the whole C64 (Runs in: Whole C64): this run is in memory only' : backward ? 'Pause the run backwards first' : null;
-  const takeSnapDbg = () => {
+  /** a snapshot taken (`name`: the name a script gave it, debug.live.takeSnapshot): the snapshot, or why none was */
+  const snapTake = (name?: string): DebugSnap | string => {
     const d = dbgRef.current, m = d?.m;
-    if (!d) return;
-    if (!(m instanceof AsmC64)) { toast('A snapshot needs the whole C64 (Runs in: Whole C64): this run is in memory only', 'info'); return; }
-    if (backRun.current) { toast('Pause the run backwards first', 'info'); return; }
+    if (!d) return 'Start Debug first';
+    if (!(m instanceof AsmC64)) return 'A snapshot needs the whole C64 (Runs in: Whole C64): this run is in memory only';
+    if (backRun.current) return 'Pause the run backwards first';
     // (Ctrl, Shift and Alt of the snapshot's own key, held with the C64's screen in focus, are not held in it)
     const mod = /^(Control|Shift|Alt)/, held = [...heldKeys.current];
     if (!m.past?.back && held.some(([code]) => mod.test(code))) m.setKeys(c64Held(held.filter(([code]) => !mod.test(code)).map(([code, key]) => ({ code, key }))));
     const l = asmLineAt(d.c, m.cpu.pc), where = `$${h4(m.cpu.pc)}${l ? `, ${l.file} line ${l.line}` : ''}`;
-    const snap = takeDebugSnap('asm', d, m, null, secondsText(m.cycles), where);
-    if (!snap) { toast(`There are ${SNAPS_MOST} snapshots, as many as are kept: remove one first (Snapshots, beside Stop)`, 'warn'); return; }
+    const snap = takeDebugSnap('asm', d, m, null, secondsText(m.cycles), where, name);
+    if (!snap) return `There are ${SNAPS_MOST} snapshots, as many as are kept: remove one first (Snapshots, beside Stop)`;
     toast(`${snap.name} taken at ${snap.time}, ${where}: Snapshots beside Stop sets the C64 back to it`, 'ok');
+    return snap;
   };
-  const goSnapDbg = (snap: DebugSnap) => {
+  const takeSnapDbg = () => { const r = snapTake(); if (typeof r === 'string' && dbgRef.current) toast(r, r.startsWith('There are') ? 'warn' : 'info'); };
+  /** the C64 set back to a snapshot of the Debug going on; why it was not (null: it was) */
+  const snapGo = (snap: DebugSnap): string | null => {
     const d = dbgRef.current, m = d?.m;
-    if (!d || snap.run !== d || !(m instanceof AsmC64)) return;
-    if (backRun.current) { toast('Pause the run backwards first', 'info'); return; }
+    if (!d || snap.run !== d || !(m instanceof AsmC64)) return 'The snapshot is of a Debug that was stopped';
+    if (backRun.current) return 'Pause the run backwards first';
     const running = busyRef.current;
     if (!running) { d.prev = regsOf(m); keysUp(m); }
     let how: 'line' | 'new';
-    try { how = m.restore(snap.s); } catch (e) { toast(errorText(e), 'err'); return; }
+    try { how = m.restore(snap.s); } catch (e) { return errorText(e); }
     m.keepPast(backOn);
     toast(how === 'line' ? `The C64 is back at ${snap.name}, ${snap.time}. What the run recorded after it stays until something else is done to the C64` : `The C64 is back at ${snap.name}, ${snap.time}: the run starts again from it`, 'info');
-    if (running) { showPic(m, false); return; }
+    if (running) { showPic(m, false); return null; }
     stopped(d);
+    return null;
   };
+  const goSnapDbg = (snap: DebugSnap) => { const why = snapGo(snap); if (why && dbgRef.current && snap.run === dbgRef.current) toast(why, 'info'); };
   const lastSnapDbg = () => { const d = dbgRef.current, s = d ? debugSnaps('asm').find(x => x.run === d) : null; if (s) goSnapDbg(s); else if (d) toast('No snapshot is taken yet: Snapshots beside Stop, or Ctrl+F9', 'info'); };
   keys.current = { ...keys.current, snap: takeSnapDbg, lastSnap: lastSnapDbg, debugger: () => void runInDebugger(), block: () => askBlock(), comment: () => askBlock(undefined, undefined, true), blockRun: () => blockAtCaret(true), blockEdit: () => blockAtCaret(false), run: () => void run(), build: () => void doBuild(false), step: () => (dirBack() ? backDbg() : stepDbg()), over: () => (dirBack() ? backOverDbg() : overDbg()), out: () => (dirBack() ? backOutDbg() : outDbg()), loop: loopDbg, back: backDbg, backOver: backOverDbg, backOut: backOutDbg, runBack: runBackDbg, cont: () => (dirBack() ? runBackDbg() : contDbg()), toggleBp,
     // (Ctrl+S writes the file of the editor used; in the split Ctrl+Tab is its next file and Ctrl+F4 closes it)
@@ -2104,12 +2110,24 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   const debugAsk = useRef(0);
   const debugCommands = (r: ScriptDebugRequest, by: string) => {
     const n = ++debugAsk.current;
+    const low = (s: string) => s[0].toLowerCase() + s.slice(1);
     return runDebugCommands(by, r.commands ?? [], {
-      on: () => !!dbgRef.current, busy: () => busyRef.current || starting.current, pause: () => { pauseReq.current = true; },
+      on: () => !!dbgRef.current, busy: () => busyRef.current || starting.current, pause: () => { pauseReq.current = true; }, started: !!r.open,
       run: c => {
         const d = dbgRef.current!, m = d.m, whole = m instanceof AsmC64;
         const changed = () => { publishLive(d, false); setTick(t => t + 1); if (m instanceof AsmC64) showPic(m, true); };
         switch (c.do) {
+          // the snapshots: of the Debug going on (they go when it stops)
+          case 'snapshot': { const s = snapTake(c.name); return typeof s === 'string' ? `the debugger took no snapshot: ${low(s)}` : undefined; }
+          case 'toSnapshot': case 'nameSnapshot': case 'dropSnapshot': {
+            const s = findDebugSnap('asm', c, d);
+            if (!s) return c.name ? `the debugger has no snapshot named "${c.name}"${c.id != null ? ' any more' : ''}, so it did not ${debugCommandText(c)}` : 'the debugger has no snapshot to set the C64 back to: debug.live.takeSnapshot() takes one';
+            if (c.do === 'nameSnapshot') { renameDebugSnap(s.id, c.to); return; }
+            if (c.do === 'dropSnapshot') { removeDebugSnap(s.id); return; }
+            const why = snapGo(s);
+            return why ? `the debugger did not ${debugCommandText(c)}: ${low(why)}` : undefined;
+          }
+          case 'clearSnapshots': dropDebugSnaps('asm', d); return;
           case 'step': if (c.n <= 1) stepDbg(); else { let left = c.n; go(() => --left <= 0); } return;
           case 'over': overDbg(); return;
           case 'out': outDbg(); return;

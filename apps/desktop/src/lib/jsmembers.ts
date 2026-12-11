@@ -15,7 +15,7 @@ export type JsType = 'disk' | 'diskFile' | 'cpu' | 'regs' | 'file' | 'bytes' | '
   | 'snapshot' | 'snapCpu' | 'snapPort' | 'snapCia' | 'snapSid' | 'snapVic' | 'snapSprite' | 'snapSprites' | 'snapDrive' | 'snapVia' | 'snapModule' | 'snapModules'
   | 'scripts' | 'scriptOne' | 'scriptList' | 'scriptSetting' | 'scriptSettings' | 'scriptPads' | 'scriptTemplate' | 'scriptTemplates'
   | 'tapes' | 'tapeImage' | 'tapeEntry' | 'tapeEntries'
-  | 'debug' | 'dbgSession' | 'dbgC64' | 'dbgLive' | 'dbgStop' | 'dbgTrace' | 'dbgTraces' | 'dbgProfile'
+  | 'debug' | 'dbgSession' | 'dbgC64' | 'dbgLive' | 'dbgStop' | 'dbgTrace' | 'dbgTraces' | 'dbgProfile' | 'dbgSnap' | 'dbgSnaps'
   | 'scriptBlock' | 'scriptBlockPorts' | 'scriptBlockPort' | 'scriptBlockPortList'
   | 'assembler' | 'asmChecked' | 'asmFileRow' | 'asmFileRows' | 'asmProblem' | 'asmProblems' | 'asmCycles'
   | 'cartridges' | 'cartImage' | 'cartChip' | 'cartChips' | 'cartLayout' | 'cartLayouts' | 'cartStart'
@@ -37,6 +37,17 @@ export const LIST: JsMember[] = [
 ];
 
 /** what a debugger session has, in the script's memory (debug.start) and in a whole C64 (debug.c64) alike */
+/** a session's snapshots (debug.start's and debug.c64's: core's script-debug-snap.ts) */
+const DBG_SNAPS = (whole: boolean): JsMember[] => [
+  m('takeSnapshot', whole
+    ? 'takeSnapshot(name): the whole C64 kept as it stands (its CPU, memory, the VIC and its picture, the CIAs, the drive and the disk under its head, the datasette); gives the snapshot. No name: "Snapshot 1" …; a name taken again takes the place of the snapshot that had it'
+    : 'takeSnapshot(name): the session kept as it stands (its memory, registers and counts); gives the snapshot. No name: "Snapshot 1" …; a name taken again takes the place of the snapshot that had it', true),
+  m('restoreSnapshot', whole
+    ? 'restoreSnapshot(which, { replay }): the C64 set back to a snapshot (the snapshot, its name, or nothing: the one taken last), as a new run from there: what was done to it after the snapshot is not done again. replay: true keeps what the run recorded after it, as the app\'s debugger goes to one. Gives { why: "snapshot", snapshot, how, pc, … }'
+    : 'restoreSnapshot(which): the session set back to a snapshot (the snapshot, its name, or nothing: the one taken last); gives { why: "snapshot", snapshot, pc, … }', true),
+  m('snapshots', 'the snapshots taken, in the order taken'), m('snapshot', 'snapshot(which): one of them by its name, or the one taken last; null when there is none', true),
+  m('removeSnapshot', 'removeSnapshot(which): a snapshot let go (the snapshot, or its name); true when it was there', true), m('clearSnapshots', 'clearSnapshots(): all of them let go; gives how many', true),
+];
 const DBG_COMMON: JsMember[] = [
   m('pc', 'the program counter (set too: an address or a name)'), m('a', 'A (set too)'), m('x', 'X (set too)'), m('y', 'Y (set too)'), m('sp', 'the stack pointer (set too)'), m('p', 'the status register (set too)'),
   m('flags', 'the flags: { n, v, b, d, i, z, c }'), m('cycles', 'the cycles it has run'), m('instructions', 'the instructions it has run'), m('entry', 'where it started'),
@@ -538,7 +549,7 @@ export const JS_MEMBERS: Readonly<Record<JsType, readonly JsMember[]>> = {
     m('open', 'open({ go, machine, from, to }): start the app\'s Debug when the run has ended well (go: run to the first breakpoint; machine: "memory" or "c64"; from: where it starts; to: an address, or { file, line }, it runs to)', true),
     m('checkCondition', 'checkCondition(text): null when a breakpoint\'s condition can be read, else why not', true),
   ],
-  dbgSession: [...DBG_COMMON, m('save', 'save(): the session as it stands (its memory, registers and counts), to go back to', true), m('restore', 'restore(state): back to what save() gave', true)],
+  dbgSession: [...DBG_COMMON, m('save', 'save(): the session as it stands (its memory, registers and counts), to go back to', true), m('restore', 'restore(state): back to what save() gave', true), ...DBG_SNAPS(false)],
   dbgC64: [
     ...DBG_COMMON,
     m('seconds', 'the C64\'s time since it was switched on, in seconds'), m('raster', 'where the beam is: { line, cycle, compare, irq }'), m('port', 'the processor port ($01)'),
@@ -558,6 +569,7 @@ export const JS_MEMBERS: Readonly<Record<JsType, readonly JsMember[]>> = {
     m('back', 'back(n): one instruction back (or n), the whole C64 as it was then; gives { why: "back", steps, pc, … }, steps 0 when it goes no further back', true), m('backOver', 'backOver(): a step back, and over the whole routine or interrupt whose RTS or RTI it goes back over', true),
     m('backOut', 'backOut(): back to before the routine the PC is in was called: its JSR, or the instruction its interrupt was taken after', true),
     m('rewind', 'true: the run\'s past is kept, so that it can be stepped back (debug.c64(where, { rewind: false }) keeps none)'), m('canBack', 'true: a step back can be taken'), m('canBackOut', 'true: the routine the PC is in was called within the past kept'),
+    ...DBG_SNAPS(true),
   ],
   dbgLive: [
     m('on', 'true: the app\'s debugger was debugging when the script started'), m('running', 'true: its run was going on (what is read is as of that moment)'),
@@ -580,10 +592,23 @@ export const JS_MEMBERS: Readonly<Record<JsType, readonly JsMember[]>> = {
     m('runTo', 'runTo(address) or runTo(file, line): runs until the PC is there', true), m('runToRaster', 'runToRaster(line): the whole C64 runs until the beam is at the raster line', true),
     m('set', 'set("a", value): a register set (pc, a, x, y, sp, p)', true), m('poke', 'poke(address, value or bytes): the machine\'s memory set', true), m('freeze', 'freeze(): the cartridge\'s freeze button pressed', true), m('resetProfile', 'resetProfile(): the time counted anew', true),
     m('commands', 'what the script has asked it to do so far, in words'),
+    m('snapshots', 'the snapshots the debugger has (its Snapshots box), in the order taken, as they stood when the script started: there after Stop too in the re-assembler'), m('snapshot', 'snapshot(which): one of them by its name, or the one taken last; null when there is none', true),
+    m('takeSnapshot', 'takeSnapshot(name): the debugger takes a snapshot of the whole C64 as it stands, running or stopped, when the run has ended well. A name a snapshot has already: that one is let go', true),
+    m('restoreSnapshot', 'restoreSnapshot(which): the debugger sets the C64 back to a snapshot (one of snapshots, a name, or nothing: the one taken last); one of an earlier Debug takes that Debug up again', true),
+    m('renameSnapshot', 'renameSnapshot(which, name): a snapshot of the debugger\'s gets another name', true), m('removeSnapshot', 'removeSnapshot(which): the debugger lets a snapshot go', true), m('clearSnapshots', 'clearSnapshots(): the debugger lets all of them go', true),
   ],
-  dbgStop: [m('why', '"step", "reached", "loop", "raster", "cycles", "breakpoint", "watch", "access", "written", "ended", "limit" or "back"'), m('pc', 'where it stopped'), m('line', 'the line there: { file, line }, or null'), m('where', 'the place in words'), m('ended', 'how the code ended (when it did)'), m('id', 'the breakpoint\'s, the watch\'s or the stop\'s id'), m('hits', 'how many times it has stopped the run'), m('address', 'the byte written or read (a watch, a stop on access)'), m('value', 'what was written'), m('old', 'what was there'), m('by', 'the instruction that wrote it'), m('on', '"write" or "read" (a stop on access)'), m('from', 'where the jump into written code came from'), m('raster', 'the raster line (a whole C64)'), m('cycle', 'the cycle of the line (a whole C64)'), m('seconds', 'the C64\'s time (a whole C64)'), m('steps', 'the instructions gone back (a step back in a whole C64)')],
+  dbgSnap: [
+    m('name', 'its name'), m('where', 'where the run stood, in words'), m('pc', 'the program counter then'), m('a', 'A then'), m('x', 'X then'), m('y', 'Y then'), m('sp', 'the stack pointer then'), m('p', 'the status register then'), m('flags', 'the flags then: { n, v, b, d, i, z, c }'),
+    m('cycles', 'the cycles the run had run'), m('instructions', 'the instructions it had run'), m('seconds', 'the C64\'s time then, in seconds (null in memory only)'),
+    m('raster', 'where the beam was: { line, cycle } (null in memory only)'), m('port', 'the processor port ($01) then (null in memory only)'), m('io', 'the chips then: { vic, sid, colour, cia1, cia2 } (null in memory only)'),
+    m('mem', 'the 64 KB as the machine had them: the RAM, with a cartridge\'s ROM where it was mapped'), m('peek', 'peek(address): a byte of it', true), m('get', 'get(address, length): bytes of it, a copy', true), m('word', 'word(address): two bytes of it as an address', true),
+    m('screen', 'screen(): the text screen\'s 25 lines then (null in memory only)', true), m('picture', 'picture(): the VIC\'s picture then: { width, height, pixels }, a C64 colour a pixel (null in memory only)', true),
+    m('diff', 'diff(other, start, end): the bytes that are not the same as in another snapshot, a session as it stands, debug.live or 64 KB of bytes (mem), as ranges { start, end }; start and end keep it to a part of memory', true),
+    m('earlier', 'true: it is of a Debug of the app\'s that was stopped since; going to it takes that Debug up again'),
+  ],
+  dbgStop: [m('why', '"step", "reached", "loop", "raster", "cycles", "breakpoint", "watch", "access", "written", "ended", "limit", "back" or "snapshot"'), m('pc', 'where it stopped'), m('line', 'the line there: { file, line }, or null'), m('where', 'the place in words'), m('ended', 'how the code ended (when it did)'), m('id', 'the breakpoint\'s, the watch\'s or the stop\'s id'), m('hits', 'how many times it has stopped the run'), m('address', 'the byte written or read (a watch, a stop on access)'), m('value', 'what was written'), m('old', 'what was there'), m('by', 'the instruction that wrote it'), m('on', '"write" or "read" (a stop on access)'), m('from', 'where the jump into written code came from'), m('raster', 'the raster line (a whole C64)'), m('cycle', 'the cycle of the line (a whole C64)'), m('seconds', 'the C64\'s time (a whole C64)'), m('steps', 'the instructions gone back (a step back in a whole C64)'), m('snapshot', 'the name of the snapshot gone back to (restoreSnapshot)'), m('how', 'a whole C64 set back to a snapshot: "new" (the run is a new one from it) or "line" (what was recorded after it stays)')],
   dbgTrace: [m('n', 'which instruction of the run it was'), m('pc', 'where it is'), m('bytes', 'its bytes'), m('text', 'the instruction'), m('a', 'A before it ran'), m('x', 'X'), m('y', 'Y'), m('sp', 'the stack pointer'), m('p', 'the status register'), m('interrupt', '"irq" or "nmi" when an interrupt was taken before it, else null')],
-  dbgTraces: LIST,
+  dbgTraces: LIST, dbgSnaps: LIST,
   dbgProfile: [m('total', 'all the cycles counted'), m('own', 'those in the program\'s own code'), m('kernal', 'those in the KERNAL'), m('basic', 'those in BASIC'), m('other', 'those anywhere else'), m('routines', 'the routines, the heaviest first: { address, name, cycles, runs, calls, share, file, line }'), m('lines', 'the lines of the source, the heaviest first: { file, line, cycles, runs, share }'), m('spots', 'the hottest instructions: { address, cycles, runs, share }')],
   // what a script block of an Assembler project gives a script and takes from it (block: core's script-block.ts)
   scriptBlock: [
@@ -1036,7 +1061,7 @@ export const JS_MEMBERS: Readonly<Record<JsType, readonly JsMember[]>> = {
 
 /** what one of a list is */
 /** what one of a list is (the list of a disk's files: a file of it) */
-export const ELEMENT: Partial<Record<JsType, JsType>> = { guiWindows: 'guiWindow', dbgTraces: 'dbgTrace', asmFileRows: 'asmFileRow', asmProblems: 'asmProblem', cartChips: 'cartChip', cartLayouts: 'cartLayout', diskFiles: 'diskFile', files: 'file', layers: 'layer', ranges: 'file', texts: 'text', areas: 'area', loaders: 'loader', loaderGroups: 'loaderGroup', loaderFiles: 'loaderFile', exportFiles: 'exportFile', builtFiles: 'builtFile', libItems: 'libItem', tapeEntries: 'tapeEntry', diskEntries: 'diskEntry', scriptList: 'scriptOne', scriptSettings: 'scriptSetting', scriptPads: 'file', scriptTemplates: 'scriptTemplate', snapSprites: 'snapSprite', snapModules: 'snapModule', blockList: 'block', scriptBlockPortList: 'scriptBlockPort', structFields: 'structField', customTypes: 'customType', tunes: 'tune', dump: 'bytes', voices: 'voice' };
+export const ELEMENT: Partial<Record<JsType, JsType>> = { guiWindows: 'guiWindow', dbgTraces: 'dbgTrace', dbgSnaps: 'dbgSnap', asmFileRows: 'asmFileRow', asmProblems: 'asmProblem', cartChips: 'cartChip', cartLayouts: 'cartLayout', diskFiles: 'diskFile', files: 'file', layers: 'layer', ranges: 'file', texts: 'text', areas: 'area', loaders: 'loader', loaderGroups: 'loaderGroup', loaderFiles: 'loaderFile', exportFiles: 'exportFile', builtFiles: 'builtFile', libItems: 'libItem', tapeEntries: 'tapeEntry', diskEntries: 'diskEntry', scriptList: 'scriptOne', scriptSettings: 'scriptSetting', scriptPads: 'file', scriptTemplates: 'scriptTemplate', snapSprites: 'snapSprite', snapModules: 'snapModule', blockList: 'block', scriptBlockPortList: 'scriptBlockPort', structFields: 'structField', customTypes: 'customType', tunes: 'tune', dump: 'bytes', voices: 'voice' };
 /** what each of a window's (a row's, a group's …) methods makes */
 const GUI_MAKES: Readonly<Record<string, JsType>> = {
   row: 'guiBox', column: 'guiBox', group: 'guiBox', grid: 'guiBox', tabs: 'guiTabs', text: 'guiText', canvas: 'guiCanvas', list: 'guiList', table: 'guiTable', tree: 'guiTree', hex: 'guiHex',
@@ -1201,11 +1226,13 @@ export function jsTypeOf(expr: string, source: string, depth = 0): JsType | null
     if (on === 'tapes') return name === 'create' || name === 'open' ? 'tapeImage' : null;
     if (on === 'debug') return name === 'start' ? 'dbgSession' : name === 'c64' ? 'dbgC64' : name === 'checkCondition' ? 'text' : null;
     if (on === 'dbgSession' || on === 'dbgC64') {
-      if (/^(?:step|over|out|loop|run|runFor|runTo|runFrames|runSeconds|runToRaster|press|back|backOver|backOut)$/.test(name)) return 'dbgStop';
+      if (/^(?:step|over|out|loop|run|runFor|runTo|runFrames|runSeconds|runToRaster|press|back|backOver|backOut|restoreSnapshot)$/.test(name)) return 'dbgStop';
+      if (name === 'takeSnapshot' || name === 'snapshot') return 'dbgSnap';
       return name === 'get' || name === 'memory' ? 'bytes' : name === 'code' || name === 'screen' ? 'texts' : name === 'trace' ? 'dbgTraces' : name === 'profile' ? 'dbgProfile' : name === 'coverage' || name === 'written' ? 'ranges'
         : name === 'stack' || name === 'calls' || name === 'history' || name === 'findings' || name === 'sprites' || name === 'vicLines' || name === 'vicWrites' || name === 'loads' ? 'list' : null;
     }
-    if (on === 'dbgLive') return name === 'get' ? 'bytes' : name === 'code' || name === 'screen' ? 'texts' : name === 'trace' ? 'dbgTraces' : name === 'profile' ? 'dbgProfile' : name === 'coverage' ? 'ranges' : name === 'stack' || name === 'calls' || name === 'findings' || name === 'loads' ? 'list' : null;
+    if (on === 'dbgSnap') return name === 'get' ? 'bytes' : name === 'screen' ? 'texts' : name === 'diff' ? 'ranges' : null;
+    if (on === 'dbgLive') return name === 'snapshot' ? 'dbgSnap' : name === 'get' ? 'bytes' : name === 'code' || name === 'screen' ? 'texts' : name === 'trace' ? 'dbgTraces' : name === 'profile' ? 'dbgProfile' : name === 'coverage' ? 'ranges' : name === 'stack' || name === 'calls' || name === 'findings' || name === 'loads' ? 'list' : null;
     if (on === 'assembler') return name === 'check' || name === 'assemble' ? 'asmChecked' : name === 'read' || name === 'blockText' || name === 'template' || name === 'rename' || name === 'write' ? 'text' : name === 'lines' ? 'texts' : name === 'bytes' ? 'bytes' : null;
     if (on === 'asmChecked') return name === 'get' || name === 'lineBytes' || name === 'release' ? 'bytes' : name === 'cycles' ? 'asmCycles' : name === 'nameAt' ? 'text' : null;
     if (on === 'cartridges') return name === 'create' || name === 'open' || name === 'fromProgram' ? 'cartImage' : name === 'layout' ? 'cartLayout' : name === 'cbm80' ? 'bytes' : null;
@@ -1250,6 +1277,8 @@ export function jsTypeOf(expr: string, source: string, depth = 0): JsType | null
   if (on === 'libItem') return name === 'bytes' || name === 'bitmap' || name === 'screen' || name === 'colorRam' ? 'bytes' : name === 'tune' ? 'sidFile' : name === 'from' ? 'libFrom' : name === 'colors' ? 'libColors' : name === 'name' || name === 'file' || name === 'kind' || name === 'hash' ? 'text' : null;
   if (on === 'tapes') return name === 'mounted' ? 'tapeImage' : name === 'kinds' ? 'texts' : null;
   if (on === 'debug') return name === 'live' ? 'dbgLive' : name === 'breakpoints' || name === 'accessStops' || name === 'watches' ? 'list' : name === 'requests' ? 'texts' : name === 'machine' || name === 'project' ? 'text' : null;
+  if (on === 'dbgSnap') return name === 'name' || name === 'where' ? 'text' : name === 'mem' ? 'bytes' : null;
+  if ((on === 'dbgSession' || on === 'dbgC64' || on === 'dbgLive') && name === 'snapshots') return 'dbgSnaps';
   if (on === 'dbgSession' || on === 'dbgC64') return name === 'stopped' ? 'dbgStop' : name === 'where' || name === 'next' || name === 'ended' || name === 'machine' || name === 'typed' ? 'text' : name === 'breakpoints' || name === 'watches' || name === 'stops' ? 'list' : name === 'ram' ? 'bytes' : null;
   if (on === 'dbgLive') return name === 'where' || name === 'next' || name === 'ended' || name === 'machine' || name === 'project' || name === 'typed' ? 'text' : name === 'mem' ? 'bytes' : name === 'has' || name === 'commands' ? 'texts' : name === 'hits' ? 'list' : null;
   if (on === 'dbgStop') return name === 'why' || name === 'where' || name === 'ended' || name === 'on' ? 'text' : null;

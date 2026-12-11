@@ -56,8 +56,8 @@ const capitals = (name: string) => name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').t
 beforeAll(async () => { await loadPython(); });
 
 describe('the Python templates', () => {
-  it('are thirty-seven, the JavaScript ones one for one, each Python with a comment that says what it does and settings the Settings tab shows', () => {
-    expect(PY_TEMPLATES.map(t => t.name)).toEqual(['xor_py', 'find_text', 'find_bytes', 'jump_table', 'rle_unpack', 'disk_files', 'call_many', 'sindri_unpack', 'sindri_run', 'brokkr_pack', 'loader_files', 'export_own', 'build_packed', 'sid_files', 'sid_notes', 'library_items', 'block_records', 'snapshot_state', 'script_tools', 'disk_make', 'tape_make', 'cart_program', 'cart_make', 'cart_list', 'asm_check', 'debug_trace', 'debug_profile', 'debug_c64', 'debug_live', 'screen_show', 'screen_hexdump', 'gui_xor', 'gui_sprites', 'gui_find', 'table_sine', 'table_records', 'code_unrolled']);
+  it('are thirty-eight, the JavaScript ones one for one, each Python with a comment that says what it does and settings the Settings tab shows', () => {
+    expect(PY_TEMPLATES.map(t => t.name)).toEqual(['xor_py', 'find_text', 'find_bytes', 'jump_table', 'rle_unpack', 'disk_files', 'call_many', 'sindri_unpack', 'sindri_run', 'brokkr_pack', 'loader_files', 'export_own', 'build_packed', 'sid_files', 'sid_notes', 'library_items', 'block_records', 'snapshot_state', 'script_tools', 'disk_make', 'tape_make', 'cart_program', 'cart_make', 'cart_list', 'asm_check', 'debug_trace', 'debug_profile', 'debug_c64', 'debug_live', 'debug_snapshots', 'screen_show', 'screen_hexdump', 'gui_xor', 'gui_sprites', 'gui_find', 'table_sine', 'table_records', 'code_unrolled']);
     expect(PY_TEMPLATES.length).toBe(JS_TEMPLATES.length);
     PY_TEMPLATES.forEach((t, i) => {
       const js = JS_TEMPLATES[i];
@@ -92,7 +92,7 @@ describe('the Python templates', () => {
     // ValueError: sid_notes' TUNE is 0 and the program has no tune; a name that is none, a member a thing has not
     // got and a line that is no Python would be a NameError, an AttributeError and a SyntaxError)
     expect(ends.filter(([, e]) => e !== '')).toEqual([['disk_files', 'RuntimeError'], ['sindri_run', 'RuntimeError'], ['brokkr_pack', 'RuntimeError'], ['loader_files', 'RuntimeError'], ['export_own', 'RuntimeError'],
-      ['build_packed', 'RuntimeError'], ['sid_files', 'RuntimeError'], ['sid_notes', 'ValueError'], ['snapshot_state', 'RuntimeError'], ['cart_list', 'RuntimeError'], ['debug_trace', 'RuntimeError'], ['debug_profile', 'RuntimeError'], ['debug_c64', 'RuntimeError'], ['debug_live', 'RuntimeError'],
+      ['build_packed', 'RuntimeError'], ['sid_files', 'RuntimeError'], ['sid_notes', 'ValueError'], ['snapshot_state', 'RuntimeError'], ['cart_list', 'RuntimeError'], ['debug_trace', 'RuntimeError'], ['debug_profile', 'RuntimeError'], ['debug_c64', 'RuntimeError'], ['debug_live', 'RuntimeError'], ['debug_snapshots', 'RuntimeError'],
       // (the three with windows: this run has nobody to show one)
       ['gui_xor', 'RuntimeError'], ['gui_sprites', 'RuntimeError'], ['gui_find', 'RuntimeError']]);
   });
@@ -531,6 +531,45 @@ describe('the Python template for the debugger', () => {
     // the C64 is the script's own: nothing is asked of the app, nothing of the program is changed
     expect([r.debug, r.changes, s.changes]).toEqual([undefined, [], []]);
     expect(tpl('debug_c64').error?.msg).toMatch(/^RuntimeError: debug\.c64: a whole C64 needs the ROM files of VICE/);
+  });
+
+  it.skipIf(!roms)('Snapshots takes a snapshot of a whole C64, sets it back to it for each try, says what each try left, and lists the app\'s debugger\'s', () => {
+    const c64 = { roms, debug: { breakpoints: [], machine: 'c64' } };
+    const r = tpl('debug_snapshots', { FRAMES: '10', TRY_FRAMES: '5', TRIES: '"fire, left"', PORT: '1', SHOW_MOST: '3', TO: '0x0800' }, c64);
+    expect(r.error).toBeUndefined();
+    // (the joystick in port 1 is on the keyboard's lines: at READY the KERNAL's scan reads it as keys)
+    expect(r.prints).toEqual([
+      'The snapshot "start": 0.20 s, at $e5d4',
+      'With nothing held 2 bytes changed in 5 frames',
+      'Joystick fire: 13 bytes are not as with nothing held',
+      '  $0091: ff with nothing held, ef with fire',
+      '  $00c5: 40 with nothing held, 3c with fire',
+      '  $00cb: 40 with nothing held, 3c with fire',
+      '  … and 6 more places',
+      'Joystick left: 13 bytes are not as with nothing held',
+      '  $0091: ff with nothing held, fb with left',
+      '  $00c5: 40 with nothing held, 32 with left',
+      '  $00cb: 40 with nothing held, 32 with left',
+      '  … and 6 more places',
+      'Kept: start, nothing held, fire, left',
+      'The debugger has no snapshot (Snapshots in its row, or Ctrl+F9 while it debugs in the whole C64)',
+    ]);
+    expect([r.debug, r.changes]).toEqual([undefined, []]);
+    // the app's debugger's snapshots, each with what is not as in the one before it; and one more asked for
+    const snap = (id: number, name: string, seconds: number, at2: number[], earlier = false) => {
+      const mem = new Uint8Array(0x10000); mem.set(at2, 2);
+      return { id, name, time: `${seconds.toFixed(2)} s`, where: `$${(0x0810 + id).toString(16).padStart(4, '0')}`, earlier, regs: { pc: 0x0810 + id, a: 0, x: 0, y: 0, s: 0xf6, p: 0x24 }, cycles: 0, instructions: 0, seconds, raster: { line: 0, cycle: 0 }, port: 0x37, mem, io: null, screen: [], picture: null };
+    };
+    const a = tpl('debug_snapshots', { FRAMES: '0', TRY_FRAMES: '1', TRIES: '""', TAKE_IN_APP: '"from the script"' }, { roms, debug: { breakpoints: [], machine: 'c64', snapshots: [snap(1, 'Snapshot 1', 1.5, [1, 2, 3], true), snap(2, 'the boss', 12.25, [1, 9, 9])] } });
+    expect([a.error, a.prints!.slice(2)]).toEqual([undefined, [
+      'Kept: start, nothing held',
+      'The debugger\'s snapshots:',
+      '  Snapshot 1: 1.50 s, at $0811 (an earlier Debug)',
+      '  the boss: 12.25 s, at $0812, 2 bytes not as in Snapshot 1',
+      'Asked of the debugger: take the snapshot "from the script"',
+    ]]);
+    expect(a.debug).toEqual({ commands: [{ do: 'snapshot', name: 'from the script' }] });
+    expect(tpl('debug_snapshots').error?.msg).toMatch(/^RuntimeError: debug\.c64: a whole C64 needs the ROM files of VICE/);
   });
 
   it('Ask the debugger reads the app\'s debugger as it stands and tells it what to do; one that is not on is started', () => {

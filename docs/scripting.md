@@ -1378,6 +1378,69 @@ else {
 }
 ```
 
+### Snapshots: a moment kept, read and gone back to
+
+A session is kept as it stands with `takeSnapshot(name)` and set back to it with `restoreSnapshot(which)`: a snapshot
+itself, its name, or nothing for the one taken last. The snapshot stays as it was while the run goes on, so it is
+read afterwards (`pc`, `a`, `x`, `y`, `sp`, `p`, `cycles`, `mem`, `peek()`, `get()`, `word()`) and compared:
+`diff(other)` gives the bytes that are not the same as in another snapshot, in a session as it stands, in
+`debug.live` or in 64 KB of bytes, as ranges `{ start, end }`, and `diff(other, start, end)` keeps it to a part of
+memory. With no name a snapshot is "Snapshot 1", "Snapshot 2" …; a name taken again takes the place of the snapshot
+that had it, so a loop keeps one. A session keeps 32 at the most (`removeSnapshot(which)`, `clearSnapshots()`),
+`snapshots` lists them in the order taken, and `snapshot(name)` finds one (with nothing: the one taken last).
+
+```js
+const d = debug.start("decrypt");
+const before = d.takeSnapshot("before");
+d.run();                                        // the loop decrypts the block
+for (const r of before.diff(d, 0x0800, 0x1000)) print("changed: " + hex(r.start) + "-" + hex(r.end - 1));
+print("was " + hex(before.peek(0x0840), 2) + ", is " + hex(d.peek(0x0840), 2));
+d.restoreSnapshot(before);                      // the memory, the registers and the counts as they were
+print("back at " + d.where + ", " + hex(d.peek(0x0840), 2) + " again");
+```
+
+In a whole C64 (`debug.c64()`) a snapshot is the whole machine: the CPU, memory, the VIC and its picture, the CIAs,
+the drive and the disk under its head, the datasette and where its tape stands. It has `seconds`, `raster`, `port`,
+`io`, `screen()` and `picture()` as they were too. `restoreSnapshot()` makes the run a new one from there: what was
+done to the machine after the snapshot (keys, the joystick, a disk changed) is not done again, so each try from the
+same moment is its own, and a step back then goes no further back than the snapshot.
+`restoreSnapshot(which, { replay: true })` sets it back as the app's debugger does, as a time gone to: what the run
+recorded after the snapshot stays, and is played again until something else is done to the machine. The session's
+own breakpoints and their counts are not set back.
+
+```js norun
+const c = debug.c64();
+c.runSeconds(3);                                // into the game
+const start = c.takeSnapshot("start");
+c.runFrames(25);
+const idle = c.takeSnapshot("nothing held");
+c.restoreSnapshot(start);                       // the same moment again
+c.joystick(2, "right"); c.runFrames(25); c.joystick(2);
+// what moving right changed in the zero page: where the program keeps the player's place
+for (const r of idle.diff(c, 0x0002, 0x0100)) print(hex(r.start) + ": " + idle.peek(r.start) + " with nothing held, " + c.peek(r.start) + " moving right");
+```
+
+The app's debugger has snapshots of its own (*Snapshots* in its row, `Ctrl+F9`: the whole C64 of the re-assembler's
+Debug or of the Assembler's). `debug.live.snapshots` are the ones it had when the script started, in the order
+taken, each read as a session's (`name`, `where`, `seconds`, `mem`, `screen()`, `diff()` …; `earlier` says it is of
+a Debug that was stopped since), and `debug.live.snapshot(name)` finds one. `debug.live.takeSnapshot(name)`,
+`restoreSnapshot(which)`, `renameSnapshot(which, name)`, `removeSnapshot(which)` and `clearSnapshots()` are asked of
+the debugger as its steps are: done when the run has ended well, in order with them. A snapshot is taken of a run
+that goes on too, as the button takes one; after a step or a `runTo()` asked before it, it is of where that got to.
+A name a snapshot has already: that one is let go, so a script run again keeps one. In the re-assembler the
+snapshots are there after *Stop*, and going to one takes its Debug up again, so `restoreSnapshot()` needs no Debug
+going on. In Python the names are `take_snapshot`, `restore_snapshot`, `rename_snapshot`, `remove_snapshot` and
+`clear_snapshots`.
+
+```js norun
+const l = debug.live;
+for (const s of l.snapshots) print(s.name + ": " + s.seconds.toFixed(2) + " s, at " + s.where + ", lives " + s.peek("lives"));
+const a = l.snapshot("before the boss"), b = l.snapshot();       // by name, and the one taken last
+if (a && b) for (const r of a.diff(b, 0x0002, 0x0400)) print("not the same: " + hex(r.start) + "-" + hex(r.end - 1));
+l.runTo("level_done"); l.takeSnapshot("level done");             // asked: taken where the run stops
+l.restoreSnapshot("before the boss");                            // and the C64 set back to it
+```
+
 ### Set the re-assembler's breakpoints, stops and watches
 
 ```js norun

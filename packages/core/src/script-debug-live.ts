@@ -29,7 +29,16 @@
  *   back(n), backOver(), backOut()   steps back in the run: the whole C64 as it was (Back, Back over, Back out)
  *   runTo(address) or runTo(file, line), runToRaster(line)
  *   set(register, value), poke(address, value or bytes), freeze(), resetProfile()
+ *   takeSnapshot(name), restoreSnapshot(which), renameSnapshot(which, name), removeSnapshot(which),
+ *   clearSnapshots()             the debugger's snapshots (spec 10.7; script-debug-snap.ts): the whole C64 kept as it
+ *                                stands, and set back to one (a snapshot of `snapshots`, a name, or nothing: the
+ *                                one taken last). Taken of and gone to in a run that goes on too: they wait only for
+ *                                a run that what was asked before them started. A name a snapshot has already: that
+ *                                one is let go, so a script run again keeps one
  *   commands                     what is asked so far, in words
+ *
+ *   snapshots, snapshot(which)   the snapshots the debugger has, in the order taken, as they stood when the script
+ *                                started: there after Stop too (the re-assembler's), each read as a session's
  * ===================================================================== */
 import type { Addr } from './types';
 import { AsmC64 } from './asm-c64';
@@ -41,6 +50,7 @@ import { OPC } from './cpu/opcodes';
 import type { RunFinding } from './reasm-debug';
 import type { TraceEntry } from './run-trace';
 import { disassembleBytes, type ScriptMachine, type StackEntry } from './script';
+import { snapshotIdOf, snapshotName, snapshotView, type ScriptDebugSnap } from './script-debug-snap';
 import { coverRanges, traceRows, type ScriptProfile } from './script-debug-tools';
 import { c64IoState, c64ScreenLines, type ScriptC64Io } from './script-sindri';
 import { h2, h4 } from './util/hex';
@@ -79,7 +89,15 @@ export type ScriptDebugCommand =
   | { do: 'back'; n: number } | { do: 'backOver' } | { do: 'backOut' }
   | { do: 'runTo'; at: Addr } | { do: 'runToLine'; file: string; line: number } | { do: 'runToRaster'; line: number }
   | { do: 'set'; reg: 'pc' | 'a' | 'x' | 'y' | 's' | 'p'; value: number } | { do: 'poke'; at: Addr; bytes: number[] }
-  | { do: 'freeze' } | { do: 'resetProfile' };
+  | { do: 'freeze' } | { do: 'resetProfile' }
+  /** the debugger's snapshots: one taken (named so), the C64 set back to one, one named anew, one or all let go. Which
+   *  one: the app's number of it (`id`: one the script was given), else the one taken last with the name, else the
+   *  one taken last */
+  | { do: 'snapshot'; name?: string } | { do: 'toSnapshot'; id?: number; name?: string }
+  | { do: 'nameSnapshot'; id?: number; name: string; to: string } | { do: 'dropSnapshot'; id?: number; name: string } | { do: 'clearSnapshots' };
+
+/** the commands that are about the snapshots: done in a run that goes on too, some with the debugger off */
+export const isSnapshotCommand = (c: ScriptDebugCommand): boolean => c.do === 'snapshot' || c.do === 'toSnapshot' || c.do === 'nameSnapshot' || c.do === 'dropSnapshot' || c.do === 'clearSnapshots';
 
 export function debugCommandText(c: ScriptDebugCommand): string {
   switch (c.do) {
@@ -100,6 +118,11 @@ export function debugCommandText(c: ScriptDebugCommand): string {
     case 'poke': return `$${h4(c.at)} = ${c.bytes.slice(0, 4).map(b => `$${h2(b)}`).join(' ')}${c.bytes.length > 4 ? ` … (${c.bytes.length} bytes)` : ''}`;
     case 'freeze': return 'press the freeze button';
     case 'resetProfile': return 'count the profile anew';
+    case 'snapshot': return c.name ? `take the snapshot "${c.name}"` : 'take a snapshot';
+    case 'toSnapshot': return c.name ? `set the C64 back to the snapshot "${c.name}"` : 'set the C64 back to the snapshot taken last';
+    case 'nameSnapshot': return `name the snapshot "${c.name}" "${c.to}"`;
+    case 'dropSnapshot': return `let the snapshot "${c.name}" go`;
+    case 'clearSnapshots': return 'let every snapshot go';
   }
 }
 
@@ -137,6 +160,8 @@ export interface LiveCtx {
   labels: () => ReadonlyMap<Addr, string>;
   kind: 'assembler' | 'reassembler' | null;
   place: (file: unknown, line: unknown) => { file: string; line: number };
+  /** the debugger's snapshots, in the order taken */
+  snapshots?: readonly ScriptDebugSnap[];
 }
 
 const REGS: Readonly<Record<string, 'pc' | 'a' | 'x' | 'y' | 's' | 'p'>> = { pc: 'pc', a: 'a', x: 'x', y: 'y', s: 's', sp: 's', p: 'p' };
@@ -147,6 +172,16 @@ export function liveApi(d: ScriptDebugLive | null, ctx: LiveCtx, push: (c: Scrip
   const at = (v: unknown): Addr => ctx.addr(v);
   const names = () => ctx.labels();
   const byte = (v: unknown, what: string): number => { const n = Number(v); if (!Number.isInteger(n) || n < 0 || n > 255) throw new RangeError(`debug.live.${what}: a byte is 0 to 255 (not ${String(v)})`); return n; };
+  // (its snapshots are there with the debugger off too: the re-assembler's outlive Stop)
+  const snaps = (ctx.snapshots ?? []).map(s => snapshotView(s, { name: s.name, where: s.where, id: s.id, time: s.time, earlier: s.earlier }, at));
+  /** which snapshot a command is about: one the script was given (the app's number of it, with its name), or a name:
+   *  one taken before, or one the same run asks to be taken */
+  const snapRef = (which: unknown, what: string): { id?: number; name: string } => {
+    if (typeof which === 'string') { const name = snapshotName(which); if (name) return { name }; }
+    const id = snapshotIdOf(which);
+    if (id == null) throw new TypeError(`debug.live.${what}: which snapshot is wanted: one of debug.live.snapshots, or a snapshot's name`);
+    return { id, name: String((which as { name: unknown }).name) };
+  };
   const api: Record<string, unknown> = {
     peek: (a: unknown) => need('peek').mem[at(a)],
     get(a: unknown, length?: unknown) { const m = need('get').mem, s = at(a), n = length == null ? 1 : Number(length); if (!Number.isInteger(n) || n < 0 || s + n > 0x10000) throw new RangeError(`debug.live.get: ${String(length)} bytes from $${h4(s)} are not in memory`); return m.slice(s, s + n); },
@@ -203,6 +238,21 @@ export function liveApi(d: ScriptDebugLive | null, ctx: LiveCtx, push: (c: Scrip
     },
     freeze() { push({ do: 'freeze' }); },
     resetProfile() { push({ do: 'resetProfile' }); },
+    /* ---- its snapshots ---- */
+    snapshot: (which?: unknown) => (which == null ? snaps[snaps.length - 1] : typeof which === 'string' ? [...snaps].reverse().find(s => s.name === snapshotName(which)) : snaps.find(s => s === which)) ?? null,
+    takeSnapshot(name?: unknown) {
+      if (name != null && typeof name !== 'string') throw new TypeError(`debug.live.takeSnapshot: a snapshot's name is a text (not ${String(name)})`);
+      const n = snapshotName(name);
+      push({ do: 'snapshot', ...(n ? { name: n } : {}) });
+    },
+    restoreSnapshot(which?: unknown) { push({ do: 'toSnapshot', ...(which == null ? {} : snapRef(which, 'restoreSnapshot')) }); },
+    renameSnapshot(which: unknown, name: unknown) {
+      const to = typeof name === 'string' ? snapshotName(name) : '';
+      if (!to) throw new TypeError('debug.live.renameSnapshot: the new name is wanted, a text: renameSnapshot(which, "before the boss")');
+      push({ do: 'nameSnapshot', ...snapRef(which, 'renameSnapshot'), to });
+    },
+    removeSnapshot(which: unknown) { push({ do: 'dropSnapshot', ...snapRef(which, 'removeSnapshot') }); },
+    clearSnapshots() { push({ do: 'clearSnapshots' }); },
     toString: () => (d ? `${d.in === 'assembler' ? 'the Assembler\'s' : 'the re-assembler\'s'} debugger, ${d.machine === 'c64' ? 'the whole C64' : 'memory only'}, ${d.running ? 'running' : 'stopped'} at ${d.where}` : 'the app\'s debugger is not on'),
   };
   const get = (name: string, f: () => unknown) => Object.defineProperty(api, name, { enumerable: true, get: f });
@@ -223,5 +273,6 @@ export function liveApi(d: ScriptDebugLive | null, ctx: LiveCtx, push: (c: Scrip
   get('canBack', () => !!d?.canBack); get('canBackOut', () => !!d?.canBackOut);
   get('hits', () => (d ? d.hits.map(([address, hits]) => Object.freeze({ address, hits })) : []));
   get('commands', () => said());
+  get('snapshots', () => [...snaps]);
   return api;
 }

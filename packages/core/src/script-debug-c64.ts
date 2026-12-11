@@ -32,6 +32,10 @@
  *     insertDisk(bytes or null), insertTape(bytes or null, at), disk, tape, loads()
  *     freeze(), canFreeze, frozen
  *     rewind (the past is kept), canBack, canBackOut
+ *     takeSnapshot(name), restoreSnapshot(which, { replay }), snapshots, snapshot(which), removeSnapshot(which),
+ *     clearSnapshots()   the whole C64 kept as it stands, with a name, and set back to it (script-debug-snap.ts): its
+ *       CPU, memory, the VIC and its picture, the CIAs, the drive and the disk under its head, the datasette. The
+ *       session's own breakpoints and their counts are not set back
  *
  * The C64 is the script's own: what runs in it changes nothing of the program or of the script's memory. The cycles
  * it runs are counted with Sindri's (sindri.c64): a script has 1,200 million in all (the ones a step back runs again
@@ -40,7 +44,7 @@
  * ===================================================================== */
 import type { Addr, BasicInfo, Block, FileInput, RelocInfo } from './types';
 import { findSys, type C64, type Roms } from '@mimir/sindri';
-import { AsmC64, C64_KEYS, FRAME_CYCLES, PAL_CLOCK, type AsmC64Program } from './asm-c64';
+import { AsmC64, C64_KEYS, FRAME_CYCLES, PAL_CLOCK, type AsmC64Program, type C64Snapshot } from './asm-c64';
 import { asmAddrOf, asmLineAt, type AsmCheck } from './asm-project';
 import { asmLoopAt, asmLoopLeft } from './asm-loop';
 import { accessKey, breakKey } from './break-list';
@@ -49,6 +53,7 @@ import { accessOf, asListed, copiedFrom, entersWritten, reasmC64, reasmDebugProg
 import { RunTrace } from './run-trace';
 import { disassembleBytes, maskRanges } from './script';
 import type { DebugCtx, ScriptDebugMarks } from './script-debug';
+import { sessionSnapshots, snapshotInfo } from './script-debug-snap';
 import { accessBits, accessName, coverRanges, DEBUG_BREAKS, profileRows, sessionCond, traceRows, type SessionCond } from './script-debug-tools';
 import { c64IoState, c64ScreenLines, SINDRI_BUDGET, SINDRI_RUN_CYCLES } from './script-sindri';
 import { h2, h4 } from './util/hex';
@@ -448,6 +453,14 @@ export function c64Session(ctx: DebugCtx, c: DebugC64Ctx, where: unknown, opts: 
       remask();
     }
   }
+  // snapshots: the whole machine kept (AsmC64.snapshot), and set back to: as a new run from it, or (replay) as the
+  // app's debugger goes to one, within the run recorded when it still goes through it
+  sessionSnapshots<C64Snapshot>(session, {
+    info: () => snapshotInfo(m), where: () => whereText(),
+    keep: before => m.snapshot(before),
+    putBack: (s, o) => ({ how: m.restore(o.replay ? s : { ...s, mark: null }) }),
+    stop, addr: cpuAddr,
+  });
   machines.set(session, m.m);
   return session;
 }

@@ -3062,3 +3062,121 @@ test('snapshots in the whole C64: the machine kept as it stands with a name, the
     await page.keyboard.press('Escape');
   });
 });
+
+test('snapshots from a script: debug.live takes them by name where the run stops, reads the ones the debugger has, sets the C64 back to one, also after Stop, renames and lets them go', async ({ app, page, workDir }) => {
+  const vice = 'C:/C64/VICE';
+  const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };
+  test.skip(!process.env.C64_ROMS && !found(), 'needs VICE\'s ROMs');
+  const file = join(workDir, 'count.prg');
+  writeFileSync(file, Uint8Array.from(PRG));
+  await waitForListing(page);
+  await stubDialogs(app, { open: [file] });
+  await page.keyboard.press('Control+o');
+  await expect(toast(page, 'Loaded count.prg at $0801')).toBeVisible();
+  await waitForListing(page);
+  const bar = page.getByRole('group', { name: 'Debugging' });
+  const snaps = bar.getByRole('button', { name: 'Snapshots' }), box = page.getByRole('dialog', { name: 'Snapshots' });
+  const taken = box.getByRole('list', { name: 'Snapshots taken' }).getByRole('listitem');
+  const editor = page.locator('.scr-editor:visible');
+  const printed = page.getByLabel('What the run printed');
+  const asked = page.getByRole('list', { name: 'What the run asked the debugger' }).getByRole('listitem');
+  const write = async (lines: string[]) => {
+    await page.getByRole('tab', { name: 'Scripts' }).click();
+    await editor.locator('.view-lines').click();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('Delete');
+    await page.keyboard.insertText(lines.join('\n') + '\n');
+  };
+  const runIt = () => page.locator('button.scr-run:visible').click();
+
+  await test.step('debug.live. lists the snapshots\' own; Debug started in the whole C64 and run to the STX, a snapshot with a name there, six steps on and one with none', async () => {
+    await page.getByRole('tab', { name: 'Scripts' }).click();
+    await page.getByRole('button', { name: 'New JavaScript script' }).first().click();
+    await editor.locator('.view-lines').click();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('Delete');
+    await page.keyboard.type('debug.live.takeSn');
+    await expect(page.locator('.suggest-widget.visible .monaco-list-row .label-name').first()).toHaveText('takeSnapshot');
+    await page.keyboard.press('Escape');
+    await write(['debug.clearBreakpoints();', 'debug.open({ machine: "c64", to: 0x081d });', 'const l = debug.live;', 'print(l.snapshots.length, l.snapshot());', 'l.takeSnapshot("first");', 'l.step(6);', 'l.takeSnapshot();']);
+    await runIt();
+    // (Debug started shows the listing) round the loop once: at the STX again, with two snapshots
+    await expect(snaps).toContainText('2', { timeout: 60_000 });
+    await expect(pcAdr(page)).toHaveText('081d');
+    await page.getByRole('tab', { name: 'Scripts' }).click();
+    await expect(printed).toHaveText('0 null');
+    await expect(asked).toContainText(['the debugger: take the snapshot "first", then step 6 instructions, then take a snapshot']);
+    await page.getByRole('tab', { name: 'Listing' }).click();
+    await snaps.click();
+    await expect(taken).toHaveCount(2);
+    // (the newest first)
+    await expect(taken.nth(0)).toContainText('Snapshot 1');
+    await expect(taken.nth(1)).toContainText('first');
+    await expect(taken.nth(1)).toContainText('$081d');
+    await page.keyboard.press('Escape');
+    await expect(box).toBeHidden();
+  });
+
+  await test.step('the script reads them as they were taken (registers, memory, what is not the same in two of them), sets the C64 back to the first and names the other', async () => {
+    await write([
+      'const l = debug.live, a = l.snapshot("first"), b = l.snapshot();',
+      'print(l.snapshots.length, l.snapshots.map(s => s.name).join("|"), hex(a.pc), a.x, b.x, a.peek(0x0821), b.peek(0x0821), a.earlier, a.where.startsWith("$081d"), b.seconds > a.seconds);',
+      'print(a.diff(b, 0x0800, 0x0900).map(r => hex(r.start) + "-" + hex(r.end)).join(","), a.diff(l, 0x0800, 0x0900).length, b.diff(l).length, a.screen().length, a.picture().width);',
+      'l.restoreSnapshot(a);',
+      'l.renameSnapshot(b, "second");',
+    ]);
+    await runIt();
+    await expect(printed).toHaveText('2 first|Snapshot 1 $081d 1 2 0 1 false true true\n$0821-$0822 1 0 25 384', { timeout: 30_000 });
+    await expect(asked).toContainText(['the debugger: set the C64 back to the snapshot "first", then name the snapshot "Snapshot 1" "second"'], { timeout: 30_000 });
+    await page.getByRole('tab', { name: 'Listing' }).click();
+    await expect(pcAdr(page)).toHaveText('081d', { timeout: 30_000 });
+    await write(['print(hex(debug.live.pc), debug.live.x, debug.live.peek(0x0821), debug.live.snapshots.map(s => s.name).join("|"));']);
+    await runIt();
+    await expect(printed).toHaveText('$081d 1 0 first|second', { timeout: 30_000 });
+  });
+
+  await test.step('after Stop the snapshots are read still, of an earlier Debug, and going to one takes its Debug up again; one that is not there is said', async () => {
+    await page.getByRole('tab', { name: 'Listing' }).click();
+    await bar.getByRole('button', { name: 'Stop' }).click();
+    await expect(bar).toBeHidden();
+    await write(['const l = debug.live;', 'print(l.on, l.snapshots.length, l.snapshots[1].earlier, l.snapshot("none"));', 'l.restoreSnapshot("second");', 'l.restoreSnapshot("gone");']);
+    await runIt();
+    await expect(toast(page, /the debugger has no snapshot named "gone"/)).toBeVisible({ timeout: 30_000 });
+    // (the Debug taken up again shows the listing)
+    await expect(bar).toBeVisible({ timeout: 30_000 });
+    await expect(pcAdr(page)).toHaveText('081d', { timeout: 30_000 });
+    await page.getByRole('tab', { name: 'Scripts' }).click();
+    await expect(printed).toHaveText('false 2 true null');
+    await write(['print(debug.live.on, hex(debug.live.pc), debug.live.x, debug.live.snapshot("second").earlier);']);
+    await runIt();
+    await expect(printed).toHaveText('true $081d 2 false', { timeout: 30_000 });
+  });
+
+  await test.step('a name taken again takes the place of the snapshot that had it; one is let go; in safe mode it is only said, and out of it every one goes', async () => {
+    await write(['const l = debug.live;', 'l.step();', 'l.takeSnapshot("second");', 'l.removeSnapshot("first");']);
+    await runIt();
+    await expect(asked).toContainText(['the debugger: step, then take the snapshot "second", then let the snapshot "first" go'], { timeout: 30_000 });
+    await page.getByRole('tab', { name: 'Listing' }).click();
+    await expect(pcAdr(page)).toHaveText('0820', { timeout: 30_000 });
+    await expect(snaps).toContainText('1');
+    await snaps.click();
+    await expect(taken).toHaveCount(1);
+    await expect(taken.first()).toContainText('second');
+    await expect(taken.first()).toContainText('$0820');
+    await page.keyboard.press('Escape');
+    await write(['print(debug.live.snapshots.length, hex(debug.live.snapshot().pc), debug.live.snapshot().peek(0x0821));', 'debug.live.clearSnapshots();']);
+    await page.getByRole('switch', { name: 'Safe mode' }).click();
+    await runIt();
+    await expect(printed).toHaveText('1 $0820 2', { timeout: 30_000 });
+    await expect(page.getByRole('list', { name: 'What the run would ask the debugger' }).getByRole('listitem')).toContainText(['the debugger: let every snapshot go']);
+    await page.getByRole('tab', { name: 'Listing' }).click();
+    await expect(snaps).toContainText('1');
+    await page.getByRole('tab', { name: 'Scripts' }).click();
+    await page.getByRole('switch', { name: 'Safe mode' }).click();
+    await runIt();
+    await expect(asked).toContainText(['the debugger: let every snapshot go'], { timeout: 30_000 });
+    await page.getByRole('tab', { name: 'Listing' }).click();
+    await expect(snaps).not.toContainText(/\d/);
+    await expect(bar).toBeVisible();
+  });
+});

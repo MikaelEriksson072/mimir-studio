@@ -39,7 +39,7 @@ Addresses are numbers (`0xc000`) or names in quotes (`"tbl_001"`, a label, a var
 | [`loaders`](#api-g-loaders) | the loaders of the mounted disk and the tape: a list (empty when Mimir knows none) |
 | [`sindri`](#api-g-sindri) | Sindri, Mimir's C64 and unpacker: sindri.unpack(prg), sindri.c64(), sindri.disassemble(at), sindri.basic() |
 | [`brokkr`](#api-g-brokkr) | Brokkr, Mimir's cruncher: brokkr.pack(prg) for a file that unpacks itself, brokkr.crunch(bytes), brokkr.decrunch(stream), brokkr.mem(bytes, start) |
-| [`debug`](#api-g-debug) | a debugger: debug.start(address, a name or a check) gives a session that steps code in the script's memory, debug.c64() one in a whole C64 of the script's own (the raster, the screen, keys, joystick, disk and tape, and steps back: back(), backOver(), backOut()): step(), over(), out(), loop(), run(), runTo(), breakAt(address or file, line, { when, every }), watch(address), stopOnAccess(address), the registers (pc, a, x, y, sp, p, flags), line, calls(), stack(), code(), trace(), profile(), coverage(); debug.live is the app's debugger as it stood (the re-assembler's, or the Assembler's) with step(), continue(), runTo() … for it to do; debug.breakpoints, setBreakpoints, addBreakpoint, addAccessStop, addWatch and debug.open({ go, machine, from, to }) are the app's own, done when the run has ended well |
+| [`debug`](#api-g-debug) | a debugger: debug.start(address, a name or a check) gives a session that steps code in the script's memory, debug.c64() one in a whole C64 of the script's own (the raster, the screen, keys, joystick, disk and tape, and steps back: back(), backOver(), backOut()); a session is kept as it stands and set back to with takeSnapshot(name) and restoreSnapshot(which): step(), over(), out(), loop(), run(), runTo(), breakAt(address or file, line, { when, every }), watch(address), stopOnAccess(address), the registers (pc, a, x, y, sp, p, flags), line, calls(), stack(), code(), trace(), profile(), coverage(); debug.live is the app's debugger as it stood (the re-assembler's, or the Assembler's) with step(), continue(), runTo() … for it to do, and its snapshots (debug.live.snapshots, takeSnapshot(name), restoreSnapshot(which)); debug.breakpoints, setBreakpoints, addBreakpoint, addAccessStop, addWatch and debug.open({ go, machine, from, to }) are the app's own, done when the run has ended well |
 | [`assembler`](#api-g-assembler) | the Assembler: in an Assembler project its files (assembler.files, read, lines), changed in the script's copy and written when the run has ended well (write, insert, replaceLines, remove, rename, setMain), the program they make (assembler.check(): problems, names, lineAt, addrOf, cycles, export, release), patch(), names and refs, build() and run(); in any project assembler.assemble(text) assembles a source of the script's own |
 | [`build`](#api-g-build) | building and running: build.last (the last build), build.verify(), build.run({ debugger }), build.start(prg) for a file of the script's own in the emulator |
 | [`exporter`](#api-g-exporter) | the export: exporter.files, exporter.read("name"), exporter.add("name", content), exporter.edit("name", text => …), exporter.remove("name"), exporter.write() to have it written |
@@ -1008,7 +1008,7 @@ From `brokkr.mem(…)`.
 
 ## <a id="api-g-debug"></a>debug
 
-A debugger: debug.start(address, a name or a check) gives a session that steps code in the script's memory, debug.c64() one in a whole C64 of the script's own (the raster, the screen, keys, joystick, disk and tape, and steps back: back(), backOver(), backOut()): step(), over(), out(), loop(), run(), runTo(), breakAt(address or file, line, { when, every }), watch(address), stopOnAccess(address), the registers (pc, a, x, y, sp, p, flags), line, calls(), stack(), code(), trace(), profile(), coverage(); debug.live is the app's debugger as it stood (the re-assembler's, or the Assembler's) with step(), continue(), runTo() … for it to do; debug.breakpoints, setBreakpoints, addBreakpoint, addAccessStop, addWatch and debug.open({ go, machine, from, to }) are the app's own, done when the run has ended well.
+A debugger: debug.start(address, a name or a check) gives a session that steps code in the script's memory, debug.c64() one in a whole C64 of the script's own (the raster, the screen, keys, joystick, disk and tape, and steps back: back(), backOver(), backOut()); a session is kept as it stands and set back to with takeSnapshot(name) and restoreSnapshot(which): step(), over(), out(), loop(), run(), runTo(), breakAt(address or file, line, { when, every }), watch(address), stopOnAccess(address), the registers (pc, a, x, y, sp, p, flags), line, calls(), stack(), code(), trace(), profile(), coverage(); debug.live is the app's debugger as it stood (the re-assembler's, or the Assembler's) with step(), continue(), runTo() … for it to do, and its snapshots (debug.live.snapshots, takeSnapshot(name), restoreSnapshot(which)); debug.breakpoints, setBreakpoints, addBreakpoint, addAccessStop, addWatch and debug.open({ go, machine, from, to }) are the app's own, done when the run has ended well.
 
 <a id="api-t-debug"></a>
 
@@ -1094,6 +1094,12 @@ From `debug.start(…)`.
 | <a id="api-t-dbgSession-written"></a>`written()` | what the code wrote, as ranges: [{ start, end }] | [a list](#api-t-list) of [stretches of memory](#api-t-file) |
 | <a id="api-t-dbgSession-save"></a>`save()` | the session as it stands (its memory, registers and counts), to go back to |  |
 | <a id="api-t-dbgSession-restore"></a>`restore(state)` | back to what save() gave |  |
+| <a id="api-t-dbgSession-takeSnapshot"></a>`takeSnapshot(name)` | the session kept as it stands (its memory, registers and counts); gives the snapshot. No name: "Snapshot 1" …; a name taken again takes the place of the snapshot that had it | [snapshot of a debugger](#api-t-dbgSnap) |
+| <a id="api-t-dbgSession-restoreSnapshot"></a>`restoreSnapshot(which)` | the session set back to a snapshot (the snapshot, its name, or nothing: the one taken last); gives { why: "snapshot", snapshot, pc, … } | [why a session stopped](#api-t-dbgStop) |
+| <a id="api-t-dbgSession-snapshots"></a>`snapshots` | the snapshots taken, in the order taken | a list of [snapshot of a debugger](#api-t-dbgSnap) |
+| <a id="api-t-dbgSession-snapshot"></a>`snapshot(which)` | one of them by its name, or the one taken last; null when there is none | [snapshot of a debugger](#api-t-dbgSnap) |
+| <a id="api-t-dbgSession-removeSnapshot"></a>`removeSnapshot(which)` | a snapshot let go (the snapshot, or its name); true when it was there |  |
+| <a id="api-t-dbgSession-clearSnapshots"></a>`clearSnapshots()` | all of them let go; gives how many |  |
 
 ### <a id="api-t-dbgStop"></a>Why a session stopped
 
@@ -1101,7 +1107,7 @@ From `debug.start(…).stopped`, `debug.start(…).step(…)`, `debug.start(…)
 
 | Member | What it is | Gives |
 |---|---|---|
-| <a id="api-t-dbgStop-why"></a>`why` | "step", "reached", "loop", "raster", "cycles", "breakpoint", "watch", "access", "written", "ended", "limit" or "back" | [text](#api-t-text) |
+| <a id="api-t-dbgStop-why"></a>`why` | "step", "reached", "loop", "raster", "cycles", "breakpoint", "watch", "access", "written", "ended", "limit", "back" or "snapshot" | [text](#api-t-text) |
 | <a id="api-t-dbgStop-pc"></a>`pc` | where it stopped |  |
 | <a id="api-t-dbgStop-line"></a>`line` | the line there: { file, line }, or null |  |
 | <a id="api-t-dbgStop-where"></a>`where` | the place in words | [text](#api-t-text) |
@@ -1118,6 +1124,8 @@ From `debug.start(…).stopped`, `debug.start(…).step(…)`, `debug.start(…)
 | <a id="api-t-dbgStop-cycle"></a>`cycle` | the cycle of the line (a whole C64) |  |
 | <a id="api-t-dbgStop-seconds"></a>`seconds` | the C64's time (a whole C64) |  |
 | <a id="api-t-dbgStop-steps"></a>`steps` | the instructions gone back (a step back in a whole C64) |  |
+| <a id="api-t-dbgStop-snapshot"></a>`snapshot` | the name of the snapshot gone back to (restoreSnapshot) |  |
+| <a id="api-t-dbgStop-how"></a>`how` | a whole C64 set back to a snapshot: "new" (the run is a new one from it) or "line" (what was recorded after it stays) |  |
 
 ### <a id="api-t-dbgTrace"></a>An instruction that ran
 
@@ -1150,6 +1158,36 @@ From `debug.start(…).profile(…)`, `debug.c64(…).profile(…)`, `debug.live
 | <a id="api-t-dbgProfile-routines"></a>`routines` | the routines, the heaviest first: { address, name, cycles, runs, calls, share, file, line } | [a list](#api-t-list) |
 | <a id="api-t-dbgProfile-lines"></a>`lines` | the lines of the source, the heaviest first: { file, line, cycles, runs, share } | [a list](#api-t-list) |
 | <a id="api-t-dbgProfile-spots"></a>`spots` | the hottest instructions: { address, cycles, runs, share } | [a list](#api-t-list) |
+
+### <a id="api-t-dbgSnap"></a>A snapshot of a debugger
+
+From `debug.start(…).takeSnapshot(…)`, `debug.start(…).snapshots[i]`, `debug.start(…).snapshot(…)`, `debug.c64(…).takeSnapshot(…)`.
+
+| Member | What it is | Gives |
+|---|---|---|
+| <a id="api-t-dbgSnap-name"></a>`name` | its name | [text](#api-t-text) |
+| <a id="api-t-dbgSnap-where"></a>`where` | where the run stood, in words | [text](#api-t-text) |
+| <a id="api-t-dbgSnap-pc"></a>`pc` | the program counter then |  |
+| <a id="api-t-dbgSnap-a"></a>`a` | A then |  |
+| <a id="api-t-dbgSnap-x"></a>`x` | X then |  |
+| <a id="api-t-dbgSnap-y"></a>`y` | Y then |  |
+| <a id="api-t-dbgSnap-sp"></a>`sp` | the stack pointer then |  |
+| <a id="api-t-dbgSnap-p"></a>`p` | the status register then |  |
+| <a id="api-t-dbgSnap-flags"></a>`flags` | the flags then: { n, v, b, d, i, z, c } |  |
+| <a id="api-t-dbgSnap-cycles"></a>`cycles` | the cycles the run had run |  |
+| <a id="api-t-dbgSnap-instructions"></a>`instructions` | the instructions it had run |  |
+| <a id="api-t-dbgSnap-seconds"></a>`seconds` | the C64's time then, in seconds (null in memory only) |  |
+| <a id="api-t-dbgSnap-raster"></a>`raster` | where the beam was: { line, cycle } (null in memory only) |  |
+| <a id="api-t-dbgSnap-port"></a>`port` | the processor port ($01) then (null in memory only) |  |
+| <a id="api-t-dbgSnap-io"></a>`io` | the chips then: { vic, sid, colour, cia1, cia2 } (null in memory only) |  |
+| <a id="api-t-dbgSnap-mem"></a>`mem` | the 64 KB as the machine had them: the RAM, with a cartridge's ROM where it was mapped | [bytes](#api-t-bytes) |
+| <a id="api-t-dbgSnap-peek"></a>`peek(address)` | a byte of it |  |
+| <a id="api-t-dbgSnap-get"></a>`get(address, length)` | bytes of it, a copy | [bytes](#api-t-bytes) |
+| <a id="api-t-dbgSnap-word"></a>`word(address)` | two bytes of it as an address |  |
+| <a id="api-t-dbgSnap-screen"></a>`screen()` | the text screen's 25 lines then (null in memory only) | [a list](#api-t-list) of [texts](#api-t-text) |
+| <a id="api-t-dbgSnap-picture"></a>`picture()` | the VIC's picture then: { width, height, pixels }, a C64 colour a pixel (null in memory only) |  |
+| <a id="api-t-dbgSnap-diff"></a>`diff(other, start, end)` | the bytes that are not the same as in another snapshot, a session as it stands, debug.live or 64 KB of bytes (mem), as ranges { start, end }; start and end keep it to a part of memory | [a list](#api-t-list) of [stretches of memory](#api-t-file) |
+| <a id="api-t-dbgSnap-earlier"></a>`earlier` | true: it is of a Debug of the app's that was stopped since; going to it takes that Debug up again |  |
 
 ### <a id="api-t-dbgC64"></a>A debugger session in a whole C64
 
@@ -1240,6 +1278,12 @@ From `debug.c64(…)`.
 | <a id="api-t-dbgC64-rewind"></a>`rewind` | true: the run's past is kept, so that it can be stepped back (debug.c64(where, { rewind: false }) keeps none) |  |
 | <a id="api-t-dbgC64-canBack"></a>`canBack` | true: a step back can be taken |  |
 | <a id="api-t-dbgC64-canBackOut"></a>`canBackOut` | true: the routine the PC is in was called within the past kept |  |
+| <a id="api-t-dbgC64-takeSnapshot"></a>`takeSnapshot(name)` | the whole C64 kept as it stands (its CPU, memory, the VIC and its picture, the CIAs, the drive and the disk under its head, the datasette); gives the snapshot. No name: "Snapshot 1" …; a name taken again takes the place of the snapshot that had it | [snapshot of a debugger](#api-t-dbgSnap) |
+| <a id="api-t-dbgC64-restoreSnapshot"></a>`restoreSnapshot(which, { replay })` | the C64 set back to a snapshot (the snapshot, its name, or nothing: the one taken last), as a new run from there: what was done to it after the snapshot is not done again. replay: true keeps what the run recorded after it, as the app's debugger goes to one. Gives { why: "snapshot", snapshot, how, pc, … } | [why a session stopped](#api-t-dbgStop) |
+| <a id="api-t-dbgC64-snapshots"></a>`snapshots` | the snapshots taken, in the order taken | a list of [snapshot of a debugger](#api-t-dbgSnap) |
+| <a id="api-t-dbgC64-snapshot"></a>`snapshot(which)` | one of them by its name, or the one taken last; null when there is none | [snapshot of a debugger](#api-t-dbgSnap) |
+| <a id="api-t-dbgC64-removeSnapshot"></a>`removeSnapshot(which)` | a snapshot let go (the snapshot, or its name); true when it was there |  |
+| <a id="api-t-dbgC64-clearSnapshots"></a>`clearSnapshots()` | all of them let go; gives how many |  |
 
 ### <a id="api-t-dbgLive"></a>The app's debugger as it stands
 
@@ -1309,6 +1353,13 @@ From `debug.live`.
 | <a id="api-t-dbgLive-freeze"></a>`freeze()` | the cartridge's freeze button pressed |  |
 | <a id="api-t-dbgLive-resetProfile"></a>`resetProfile()` | the time counted anew |  |
 | <a id="api-t-dbgLive-commands"></a>`commands` | what the script has asked it to do so far, in words | [a list](#api-t-list) of [texts](#api-t-text) |
+| <a id="api-t-dbgLive-snapshots"></a>`snapshots` | the snapshots the debugger has (its Snapshots box), in the order taken, as they stood when the script started: there after Stop too in the re-assembler | a list of [snapshot of a debugger](#api-t-dbgSnap) |
+| <a id="api-t-dbgLive-snapshot"></a>`snapshot(which)` | one of them by its name, or the one taken last; null when there is none | [snapshot of a debugger](#api-t-dbgSnap) |
+| <a id="api-t-dbgLive-takeSnapshot"></a>`takeSnapshot(name)` | the debugger takes a snapshot of the whole C64 as it stands, running or stopped, when the run has ended well. A name a snapshot has already: that one is let go |  |
+| <a id="api-t-dbgLive-restoreSnapshot"></a>`restoreSnapshot(which)` | the debugger sets the C64 back to a snapshot (one of snapshots, a name, or nothing: the one taken last); one of an earlier Debug takes that Debug up again |  |
+| <a id="api-t-dbgLive-renameSnapshot"></a>`renameSnapshot(which, name)` | a snapshot of the debugger's gets another name |  |
+| <a id="api-t-dbgLive-removeSnapshot"></a>`removeSnapshot(which)` | the debugger lets a snapshot go |  |
+| <a id="api-t-dbgLive-clearSnapshots"></a>`clearSnapshots()` | the debugger lets all of them go |  |
 
 ## <a id="api-g-assembler"></a>assembler
 
@@ -2378,6 +2429,7 @@ Written in Kick Assembler (a 64tass project gets them in 64tass). The decryption
 | Profile code | `debug_profile` | Code run in the script's memory with the debugger and where its time went: the routines, the lines and the hottest instructions, what ran, the last instructions with their registers. | `startAt`, `most`, `breakAt`, `breakWhen`, `stopOnWrite`, `top`, `showCoverage`, `showTrace` |
 | Debug in a whole C64 | `debug_c64` | The program started in a whole C64 of the script's own, as Debug starts it: run to a breakpoint, a raster line or for some frames, then the screen, the interrupts' raster time and the chips. | `startAt`, `breakAt`, `breakWhen`, `rasterLine`, `frames`, `typeText`, `joystick`, `useBreakpoints`, `showScreen`, `showRaster`, `showChips` |
 | Ask the debugger | `debug_live` | The app's own debugger read as it stands (where it is, the registers, the calls, the last instructions, the breakpoints' hits) and told what to do next: step, run to an address, continue; or started. | `showTrace`, `showCalls`, `memoryAt`, `showScreen`, `thenDo`, `times`, `runTo`, `startIt` |
+| Snapshots: tries from the same moment | `debug_snapshots` | A whole C64 of the script's own run to a moment and kept as a snapshot, then set back to it for each try with the joystick held another way: the bytes each try leaves that a run with nothing held does not are where the program keeps what the joystick moves. The app's debugger's snapshots are listed too. | `frames`, `tries`, `port`, `tryFrames`, `from`, `to`, `showMost`, `appSnapshots`, `takeInApp` |
 | Show a screen | `screen_show` | A screen of the program's (1000 screen codes, their colours, its own character set) shown on the C64 screen as the C64 shows it. | `screenAt`, `colorsAt`, `charsetAt`, `lowerCase`, `textColor`, `border`, `background` |
 | Hex dump on the screen | `screen_hexdump` | Memory as a hex dump on the C64 screen: addresses, bytes and their text, as many bytes a row as the screen is wide (extended mode gives more). | `start`, `screenCodes` |
 | Try XOR keys in a window | `gui_xor` | A window of the script's own: the key set with a field or a slider, the bytes shown decrypted as it changes, the keys that give most text listed, and a button that writes the result into the program. | `source`, `length`, `key`, `screenCodes` |
@@ -2422,6 +2474,7 @@ The JavaScript templates written in Python, one for one: each does what the Java
 | Profile code | `debug_profile` | Code run in the script's memory with the debugger and where its time went: the routines, the lines and the hottest instructions, what ran, the last instructions with their registers. | `START_AT`, `MOST`, `BREAK_AT`, `BREAK_WHEN`, `STOP_ON_WRITE`, `TOP`, `SHOW_COVERAGE`, `SHOW_TRACE` |
 | Debug in a whole C64 | `debug_c64` | The program started in a whole C64 of the script's own, as Debug starts it: run to a breakpoint, a raster line or for some frames, then the screen, the interrupts' raster time and the chips. | `START_AT`, `BREAK_AT`, `BREAK_WHEN`, `RASTER_LINE`, `FRAMES`, `TYPE_TEXT`, `JOYSTICK`, `USE_BREAKPOINTS`, `SHOW_SCREEN`, `SHOW_RASTER`, `SHOW_CHIPS` |
 | Ask the debugger | `debug_live` | The app's own debugger read as it stands (where it is, the registers, the calls, the last instructions, the breakpoints' hits) and told what to do next: step, run to an address, continue; or started. | `SHOW_TRACE`, `SHOW_CALLS`, `MEMORY_AT`, `SHOW_SCREEN`, `THEN_DO`, `TIMES`, `RUN_TO`, `START_IT` |
+| Snapshots: tries from the same moment | `debug_snapshots` | A whole C64 of the script's own run to a moment and kept as a snapshot, then set back to it for each try with the joystick held another way: the bytes each try leaves that a run with nothing held does not are where the program keeps what the joystick moves. The app's debugger's snapshots are listed too. | `FRAMES`, `TRIES`, `PORT`, `TRY_FRAMES`, `FROM`, `TO`, `SHOW_MOST`, `APP_SNAPSHOTS`, `TAKE_IN_APP` |
 | Show a screen | `screen_show` | A screen of the program's (1000 screen codes, their colours, its own character set) shown on the C64 screen as the C64 shows it. | `SCREEN_AT`, `COLORS_AT`, `CHARSET_AT`, `LOWER_CASE`, `TEXT_COLOR`, `BORDER`, `BACKGROUND` |
 | Hex dump on the screen | `screen_hexdump` | Memory as a hex dump on the C64 screen: addresses, bytes and their text, as many bytes a row as the screen is wide (extended mode gives more). | `START`, `SCREEN_CODES` |
 | Try XOR keys in a window | `gui_xor` | A window of the script's own: the key set with a field or a slider, the bytes shown decrypted as it changes, the keys that give most text listed, and a button that writes the result into the program. | `SOURCE`, `LENGTH`, `KEY`, `SCREEN_CODES` |

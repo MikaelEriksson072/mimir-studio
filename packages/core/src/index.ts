@@ -177,7 +177,8 @@ export { codeTitle, planScriptsRequests, scriptsApi, scriptsRequestText, SCRIPTS
 export { diskRequestText, disksApi, type ScriptDiskRequest, type ScriptDisksData } from './script-disks';
 export { tapeRequestText, tapesApi, type ScriptTapeRequest, type ScriptTapesData } from './script-tapes';
 export { debugApi, debugRequestText, DEBUG_BREAKS, DEBUG_COMMANDS, type ScriptDebugData, type ScriptDebugMarks, type ScriptDebugRequest } from './script-debug';
-export { debugCommandText, debugLiveData, type ScriptDebugCommand, type ScriptDebugLive, type ScriptDebugPlace } from './script-debug-live';
+export { debugCommandText, debugLiveData, isSnapshotCommand, type ScriptDebugCommand, type ScriptDebugLive, type ScriptDebugPlace } from './script-debug-live';
+export { SESSION_SNAPSHOTS, SNAPSHOT_NAME, snapshotInfo, snapshotName, type ScriptDebugSnap, type ScriptSnapInfo } from './script-debug-snap';
 export { type ScriptDebugProgram } from './script-debug-c64';
 export { coverRanges, profileRows, traceLine, traceRows, type ScriptProfile, type ScriptProfileLine, type ScriptProfileRoutine, type ScriptProfileSpot, type ScriptTraceRow } from './script-debug-tools';
 export { assemblerApi, assemblerRequestText, ASSEMBLER_WRITES, ASSEMBLER_FILE_MAX, type ScriptAssemblerData, type ScriptAssemblerRequest } from './script-assembler';

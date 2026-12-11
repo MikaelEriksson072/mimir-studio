@@ -89,6 +89,7 @@ import { BitfirePanel, BoozePanel, BOTTOM_TABS, BuildPanel, CovertPanel, DlocPan
 import { SettingsModal, type AppPrefs, type AsmSettings, type SettingsPage } from './components/Settings';
 import { asmMachineOf, useAssembler } from './store/assembler';
 import { runDebugCommands } from './lib/scriptdebug';
+import { findDebugSnap, removeDebugSnap, renameDebugSnap, scriptDebugSnaps } from './components/DebugSnapshots';
 import { CommandPalette, GotoModal } from './components/CommandPalette';
 import { MergeRangeModal } from './components/MergeRange';
 import { JunkRangeModal } from './components/JunkRange';
@@ -2728,6 +2729,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       kind: 'reassembler', breakpoints: [], machine: g.kind,
       marks: { breakpoints: [...(p1.breakpoints ?? [])], conds: { ...(p1.breakConds ?? {}) }, accessStops: (p1.accessStops ?? []).map(s => ({ ...s })), watches: [...(p1.watches ?? [])], off: Object.entries(p1.breakInfo ?? {}).filter(([, i]) => i.off).map(([k]) => k) },
       stopWritten: g.stopWritten, live,
+      // (each has the C64's memory and its picture: only a script that names a snapshot gets them)
+      ...(/snapshot/i.test(source) ? { snapshots: scriptDebugSnaps('reasm', d) } : {}),
       // (the analysis is large: only a script that names a C64 gets it)
       ...(/\bc64\b/.test(source) ? { program: { insLen: a1.insLen, basics: a1.basics, entry: a1.entry, blocks: a1.blocks, relocs: a1.relocs, files: a1.files, project: { entryPoint: p1.entryPoint, entryPort: p1.entryPort, entryIo: p1.entryIo, cart: p1.cart } } } : {}),
     };
@@ -2762,9 +2765,26 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       if (!g().now().d) return;
     }
     if (!r.commands?.length || debugAsk.current !== n) return;
+    const low = (s: string) => s[0].toLowerCase() + s.slice(1);
     await runDebugCommands(by, r.commands, {
       on: () => !!g().now().d, busy: () => g().now().busy, pause: () => g().pause(),
+      // (the snapshots are the window's: there after Stop, and going to one takes its Debug up again)
+      off: c => c.do === 'toSnapshot' || c.do === 'nameSnapshot' || c.do === 'dropSnapshot' || c.do === 'clearSnapshots', started: !!r.open,
       run: c => {
+        // the snapshots first: they need no Debug going on
+        switch (c.do) {
+          case 'snapshot': { const s = g().snapTake(c.name); return typeof s === 'string' ? `the debugger took no snapshot: ${low(s)}` : undefined; }
+          case 'toSnapshot': case 'nameSnapshot': case 'dropSnapshot': {
+            const s = findDebugSnap('reasm', c);
+            if (!s) return c.name ? `the debugger has no snapshot named "${c.name}"${c.id != null ? ' any more' : ''}, so it did not ${debugCommandText(c)}` : 'the debugger has no snapshot to set the C64 back to: debug.live.takeSnapshot() takes one';
+            if (c.do === 'nameSnapshot') { renameDebugSnap(s.id, c.to); return; }
+            if (c.do === 'dropSnapshot') { removeDebugSnap(s.id); return; }
+            if (!g().now().d) showDebugTab();
+            const why = g().snapGo(s);
+            return why ? `the debugger did not ${debugCommandText(c)}: ${low(why)}` : undefined;
+          }
+          case 'clearSnapshots': g().dropSnaps(); return;
+        }
         const d = g().now().d!, whole = d.m instanceof AsmC64;
         switch (c.do) {
           case 'step': g().steps(c.n); return;
@@ -3905,7 +3925,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     if (s.code && /\bdebug\b/.test(source)) {
       const dir = asmMode ? home?.dir : undefined, as = useAssembler.getState();
       if (!asmMode) await analysisSettled();
-      opts.debug = dir ? { kind: 'assembler', breakpoints: Object.entries(as.bps).filter(([k]) => k.startsWith(`${dir}|`)).flatMap(([k, lines]) => lines.map(line => ({ file: k.slice(dir.length + 1), line }))), machine: asmMachineOf(as.machines, dir), live: useAsmLink.getState().debugLive() }
+      opts.debug = dir ? { kind: 'assembler', breakpoints: Object.entries(as.bps).filter(([k]) => k.startsWith(`${dir}|`)).flatMap(([k, lines]) => lines.map(line => ({ file: k.slice(dir.length + 1), line }))), machine: asmMachineOf(as.machines, dir), live: useAsmLink.getState().debugLive(), ...(/snapshot/i.test(source) ? { snapshots: scriptDebugSnaps('asm') } : {}) }
         : asmMode ? null : scriptDebugData(source);
     }
     if (s.code && /\bcartridges\b/.test(source)) { const c = latest.current.project.cart; opts.cartridges = c ? { name: c.name, bytes: c.crt } : null; }

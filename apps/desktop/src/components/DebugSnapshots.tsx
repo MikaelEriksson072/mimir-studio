@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { create } from 'zustand';
-import type { AsmC64, C64Snapshot, VicScreen } from '@mimir/core';
+import { snapshotInfo, type AsmC64, type C64Snapshot, type ScriptDebugSnap, type ScriptSnapInfo, type VicScreen } from '@mimir/core';
 import { Icon } from '../lib/icons';
 import { C64, hexRgb } from '../lib/palette';
 import { cx } from '../lib/util';
@@ -16,12 +16,14 @@ import { cx } from '../lib/util';
 /** A snapshot taken: `by`, the debugger it is of (the re-assembler's, the Assembler's); `run`, that debugger's own
  *  record of the Debug it was taken in, which goes on from it; `kept`, what that debugger keeps beside the machine (its
  *  counts of the run); `time` and `where`, the C64's time and the place of the run in words; `pic`, the screen's
- *  picture then, small (a data URL; null: none could be made). */
+ *  picture then, small (a data URL; null: none could be made); `info`, what a script is given of it (spec 10.3,
+ *  debug.live.snapshots: the registers, the memory, the screen as they were). */
 export interface DebugSnap<R extends object = object, K = unknown> {
   id: number; name: string;
   by: 'reasm' | 'asm';
   run: R; s: C64Snapshot; kept: K;
   time: string; where: string; pic: string | null;
+  info: ScriptSnapInfo;
 }
 
 /** the snapshots one debugger keeps at the most: each holds what a whole C64 had that the others do not share */
@@ -62,17 +64,29 @@ export function snapPicture(p: VicScreen): string | null {
 
 /**
  * A snapshot of the machine `m` taken and kept, the newest first: named "Snapshot n", n counted from the debugger's
- * first (again from 1 once it has none). Null: the debugger has SNAPS_MOST already.
+ * first (again from 1 once it has none). Null: the debugger has SNAPS_MOST already. `name`: the name a script
+ * gave it (debug.live.takeSnapshot("name")); a snapshot of the debugger that has the name already is let go, so that a
+ * script run again keeps one.
  */
-export function takeDebugSnap<R extends object, K>(by: DebugSnap['by'], run: R, m: AsmC64, kept: K, time: string, where: string): DebugSnap<R, K> | null {
-  const mine = debugSnaps(by);
-  if (mine.length >= SNAPS_MOST) return null;
-  const n = ++numbered[by];
+export function takeDebugSnap<R extends object, K>(by: DebugSnap['by'], run: R, m: AsmC64, kept: K, time: string, where: string, name?: string): DebugSnap<R, K> | null {
+  const mine = debugSnaps(by), old = name ? mine.find(x => x.name === name) : undefined;
+  if (mine.length - (old ? 1 : 0) >= SNAPS_MOST) return null;
+  const pic = m.picture(true);
   // (what did not change since the last one of this machine is shared with it)
-  const snap: DebugSnap<R, K> = { id: ++lastId, name: `Snapshot ${n}`, by, run, s: m.snapshot(mine.find(x => x.s.of === m)?.s ?? null), kept, time, where, pic: snapPicture(m.picture(true)) };
-  useSnaps.setState(s => ({ list: [snap as DebugSnap, ...s.list] }));
+  const snap: DebugSnap<R, K> = { id: ++lastId, name: name || `Snapshot ${++numbered[by]}`, by, run, s: m.snapshot(mine.find(x => x.s.of === m)?.s ?? null), kept, time, where, pic: snapPicture(pic), info: snapshotInfo(m, pic) };
+  useSnaps.setState(s => ({ list: [snap as DebugSnap, ...s.list.filter(x => x !== old)] }));
   return snap;
 }
+/** The snapshot of a debugger a script's command is about (spec 10.3, debug.live): the one with the app's number of
+ *  it (`id`), else the one taken last with the name, else the one taken last. `run`: only those of that Debug. */
+export function findDebugSnap(by: DebugSnap['by'], which: { id?: number; name?: string }, run?: object): DebugSnap | null {
+  const list = debugSnaps(by).filter(x => !run || x.run === run);
+  return (which.id != null ? list.find(x => x.id === which.id) : which.name ? list.find(x => x.name === which.name) : list[0]) ?? null;
+}
+/** a debugger's snapshots as a script is given them, in the order taken; `run`: the Debug going on (one of another
+ *  is of an earlier Debug) */
+export const scriptDebugSnaps = (by: DebugSnap['by'], run?: object | null): ScriptDebugSnap[] =>
+  debugSnaps(by).map(x => ({ ...x.info, id: x.id, name: x.name, time: x.time, where: x.where, earlier: run !== undefined && x.run !== run })).reverse();
 export const renameDebugSnap = (id: number, name: string): void => useSnaps.setState(s => ({ list: s.list.map(x => (x.id === id ? { ...x, name } : x)) }));
 export const removeDebugSnap = (id: number): void => { const by = useSnaps.getState().list.find(x => x.id === id)?.by; useSnaps.setState(s => ({ list: s.list.filter(x => x.id !== id) })); if (by) none(by); };
 /** a debugger's snapshots let go (the program in the window is another), or those of one Debug of it */
