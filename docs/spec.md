@@ -8476,6 +8476,7 @@ Med `-binarymonitor` (TCP 6502) kan appen: sätta brytpunkter från listningen, 
 | `project:forget` | renderer → main | `{ file }` → listan: ett projekt struket ur listan över de senaste (mappen rörs inte) |
 | `prg:open` | renderer → main | `{ paths?, zeroPage? }` → `OpenedPrg[]` (`LoadedFile`, för en VICE-snapshot också `vsf`, `entries`, `start` och `snapshot`, 13.7) |
 | `disk:open` | renderer → main | `{ path? }` → `{ path, name, bytes }` för en `.d64` (dialog om sökväg saknas; `null` om den avbryts) |
+| `media:restore` | renderer → main | `{ disks?, tapes? }` (sökvägar) → `{ disks, tapes }`, per avbild `{ path, name, bytes }` eller `{ path, name, error }`: avbilderna ett projekt hade monterade, lästa igen när det öppnas (13.5t); ingen dialog, så bara avbilder användaren monterat från en dialog förut (eller i en mapp vald i sessionen) läses |
 | `file:smart` | renderer → main | `{ zeroPage? }` → `{ files, disk, project, asm, left, problems }`: **Smart attach** (13.4b), en dialog för alla slags filer, var och en läst som dess filändelse säger; mapparna får användas under sessionen (`null` om dialogen avbryts) |
 | `export:write` | renderer → main | `{ dir \| target, files: Record<string, string \| Uint8Array> }` → `{ dir, written: string[] }`; `target`: `pick` (mappdialog), `temp` (ny mapp i temp), `project` (projektets `source`), `build` (projektets `build`, utan projekt en ny mapp i temp) |
 | `toolchain:build` | renderer → main | `{ dir, entries: string[], assembler? }` (`kick` eller `64tass`, 11.8) → `{ ok, stdout, problems: Problem[], prg?: Uint8Array }` |
@@ -10672,6 +10673,68 @@ lagning, *KEY FOUND* och grön ram med, samma som i VICE), `packages/cli/test/cl
 ingen för en annan G64) och e2e *a G64 made without the key track its drive code looks for is mounted with the track
 put back…* (`reasm-debug.spec.ts`: två toastar, rutan i Explorern, filen orörd, programmet hittar nyckeln i hela
 C64, rutan borta när disken matas ut).
+
+
+### 13.5t Projektets diskar och band (monteras igen när projektet öppnas)
+
+Ett projekt som öppnas från startskärmens historik (*Continue*, *Recent projects*), med *Open project…*, med Smart
+attach eller när fönstret laddas om har de diskar och band monterade igen som det hade, med rätt disk i station 8.
+Användaren: "när man väljer en fil från historiken, mount's rätt disk." Förut fanns kopplingen mellan en fil och
+disken den öppnades från bara i fönstrets minne: ett projekt öppnat igen stod utan disk (eller med den som råkade
+sitta i från projektet före), så Debug i Mimir, Sindri och Build & Run gick utan den.
+
+**Vad projektet håller reda på** (`packages/core/src/types.ts`, `project.ts`):
+
+- `Project.media` (`ProjectMedia`): sökvägarna till de monterade avbildernas filer i den ordning de är monterade
+  (`disks`, `tapes`) och vilken som sitter i station 8 och i datasetten (`disk`, `tape`, index). Fönstret skriver den
+  när något monteras, byts (knapparna, Alt+N), tas ut eller matas ut (`mediaKept()` i `apps/desktop/src/lib/media.ts`),
+  utan eget ångra-steg (`amend`: Ctrl+Z avmonterar inte) och utan att arbetet räknas som ändrat. Den sparas som
+  projektet i övrigt: i projektfilen (`media`), och för arbete utan projekt i det fönstret behåller. `tidyMedia()`
+  håller den hel: varje sökväg en gång, högst 64 av varje slag (`MEDIA_MAX`), indexet bland dem. Saknas: inga.
+- `LoadedFile.from` (`FileOrigin`): avbilden en fil öppnades från och filen i den, en disks med spår och sektor som
+  katalogen ger den (`{ disk, track, sector }`), ett bands med sin plats bland bandets filer (`{ tape, index }`,
+  `header` för filens header, bandbufferten på `$033c`). Sätts när en fil öppnas ur *Disk* eller *Tape* (klick, **+**,
+  Alt+↓) och följer med ett uppackat program (Unpack): det är fortfarande den diskens program. `tidyOrigin()`.
+- En avbild som släppts på fönstret har ingen fil att läsa igen (webbläsarens `File` har ingen sökväg) och står
+  inte med, och en fil öppnad ur den har inget `from`.
+
+**Vilka som monteras** (`mediaWanted()`): de som var monterade, med den som satt i på plats. Är filernas egna
+avbilder inte bland dem (en annan disk monterades i stället sedan dess, för att titta på något annat) kommer
+filernas egna först, den första filens i station 8, och de andra efter. Så öppnas projektet med disken dess program
+laddas från också när en annan satt i sist.
+
+**Läsningen** (`media:restore`, `restoreMedia()` i `electron/main/project-fs.ts`): fönstret skickar sökvägarna,
+huvudprocessen läser var och en för sig (en disk som `disk:open` läser den, utan att leta fler sidor i mappen:
+projektet har sidorna bland sina; ett band som `tape:open`) och svarar per avbild med byten eller varför den inte
+lästes. Ingen dialog visas, så bara det användaren själv monterat läses (4.2): huvudprocessen håller sökvägarna till
+avbilder valda i en dialog (*Mount disk images…*, *Insert tape images…*, Smart attach, med utgåvans sidor) i
+`known-media.json` i användardatamappen (`KnownMedia`, `electron/main/media-known.ts`, de 2000 senaste), och en
+sökväg som inte finns där eller i en mapp vald i sessionen läses inte (*was not mounted from a dialog on this
+computer before*). En fil som är borta ger *X is not in mappen any more*.
+
+**I fönstret** (`restoreMedia` i `App.tsx`, när arbetsytan öppnas och efter *Open project…*): avbilderna monteras i
+stället för dem som sitter i (en disk lagas som när den monteras, 13.5s), och varje fil med `from` knyts till sin
+avbild igen när filen står kvar där som den var (samma spår och sektor, laddadress och längd; ett uppackat program
+har en annan längd och knyts inte): Explorer markerar den, Sindri och Debug har disken i stationen och bandet spolat
+till där filen slutar, Build & Run skriver den byggda filen tillbaka i diskens kopia, och en fil som startar genom
+vektorerna laddas från disken i Debug (13.2c). Toasten säger *Mounted again, as the project had them: A.d64 in drive
+8 (B.d64 mounted with it), game.tap in the datasette*; en avbild som inte kunde läsas ger en varning var (*…: the
+project had it mounted. Mount disk images… (File) mounts it from where it is now*), och de andra monteras ändå.
+Monteras något för hand medan avbilderna läses gäller det. Ett projekt utan `media` och utan filer med `from`
+(sparat före detta, eller utan något monterat) lämnar det som är monterat som det är.
+
+Inte byggt: en disk som flyttats letas inte upp (inte heller bredvid projektfilen); en fil som en disks laddare
+laddar utanför katalogen (Disk-Speed) eller ur en laddarflik (Spindle, Krill …) knyts inte igen; en D81 för skript
+monteras inte igen; ångra tillbaka till projektet före (Ctrl+Z efter en öppnad fil) monterar inte dess avbilder.
+
+Testat: `packages/core/test/project-media.test.ts` (ursprunget och avbilderna genom projektfilen, `tidyMedia`,
+`sameMedia`), `apps/desktop/test/media.test.ts` (`mediaWanted`, `mediaKept`), `test/main.test.ts` (båda zod-scheman,
+`KnownMedia`, `restoreMedia`: en känd avbild läses, en som är borta, en okänd och en som inte är en avbild sägs) och
+e2e `project-media.spec.ts`: en fil öppnad från en monterad disk, arbetet utan projekt fortsatt från startskärmen
+har disken tillbaka och filen markerad, ett projekt gjort av det har dem i projektfilen, en annan disk monterad i
+stället och projektet öppnat igen har sin egen disk i station 8 med den andra efter, efter omstart öppnas det från
+startskärmen med disken och säger till om en som är borta, och ett omladdat fönster har disken kvar; ett band på
+samma sätt, med filen markerad i Tape-fliken.
 
 
 ### 13.6 Terminal

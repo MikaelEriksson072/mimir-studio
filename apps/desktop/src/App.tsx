@@ -6,7 +6,7 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { flushSync } from 'react-dom';
 import {
-  asmC64Notes, asmPlaceAt, assemblerSources, bankRange, buildScripts, comparePrg, createProject, releaseImage, releaseStarts, cyclePath, d64FileName, detectPacking, makePrg, mergeOverride, releaseOrder, isT64, portName, portText, deserializeProject, exportFiles, findBlock, h2, h4, kindInfo, lineMove, lineText, MARK_AS, markOverride, MAX_BLANKS, moveBlockKeys, resizeBlock,
+  asmC64Notes, asmPlaceAt, assemblerSources, bankRange, buildScripts, comparePrg, createProject, releaseImage, releaseStarts, cyclePath, d64FileName, sameMedia, detectPacking, makePrg, mergeOverride, releaseOrder, isT64, portName, portText, deserializeProject, exportFiles, findBlock, h2, h4, kindInfo, lineMove, lineText, MARK_AS, markOverride, MAX_BLANKS, moveBlockKeys, resizeBlock,
   gfxToData, keepCutTypes, markIdOf, moveFrom, splitBlock, type BlockResize,
   formatOverride, openC64File, reasmTapeLoad, reasmDiskLoad, repairKeyTrack, readOceanDisk, type OceanDisk, overwritesSystemArea, coversReadyScreen, parseVsf, patchSnapshot, editRanges, showcaseProject, parseD64, parsePrg, pastEndText, projectNameFor, unpackedName, rangeCover, bitfireFileName, boozeFileName, readBitfireDisk, readBoozeDisk, readCovertDisk, readIfflDisk, IFFL_PACKER, ifflPartName, ifflPieceName, ifflPiecePrg, covertDiskFile, covertFileName, covertFilePrg, covertScript, covertScriptText, covertSummary, covertUnpackedName, dlocFileName, dlocFilePrg, dlocScript, dlocScriptText, dlocSummary, dlocUnpackedName, readDlocDisk, readD64File, readKrillDisk, cc1541Script, krillPackerName, krillScriptText, krillDiskPrg, krillFileName, krillFilePrg, krillUnpackedName, readSparkleDisk, sparkleChunkName, sparkleChunkPrg, sparkleScript, pirateSlayerFileList, pirateSlayerFileName, pirateSlayerPrg, readPirateSlayerDisk, paraProtectFileList, paraProtectPrg, readParaProtectDisk, diskSpeedFileList, diskSpeedPrg, readDiskSpeedDisk, writeDiskFile, readSpindleDisk, readTape, replaceTapeFile, tapeBoot, tapeFileName, tapeToolScript, writeT64, spinChunkName, spinScript, d64writeScript, boozeFileList, projectTextFiles, shellWord, SYSTEM_AREA, READY_SCREEN, START_STUB, textLabel, TOOLCHAIN_KEYS, validLabel, withId, ASSEMBLERS, assemblerOf, isLabelDefinition, labelFor,
   patchAt, patchEnd, patchesOn, patchFileName, patchPrg, planPatch, switchPatch, withoutPatch, withPatch, cheatName, cheatRuns, type Cheat, notPacked, packedData, packerNames, unpackLog, ioSummary, sidPlayer, musicPlayData, musicSidFile, decode, zpPairable,
@@ -39,6 +39,7 @@ import { RunOnFilesModal, RunValuesModal, type FilesRunBusy, type FilesRunThen, 
 import { exportWorker, useAnalysis, verifyInWorker } from './lib/analysis';
 import { PROJECT_FOLDERS } from '../shared/projects';
 import { bankAdr, cx, errorText, filesKey, ROW, store, uid } from './lib/util';
+import { mediaKept, mediaWanted } from './lib/media';
 import { GUIDE_PDF_NAME, guidePdfPage } from './lib/guide-pdf';
 import { labelRefs } from './lib/labelrefs';
 
@@ -758,7 +759,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       return;
     }
     // a snapshot is kept with its file: Build & Run restarts it as it was
-    const files: LoadedFile[] = opened.map(({ id, name, load, bytes, vsf, chip }) => ({ id, name, load, bytes, ...(vsf ? { vsf } : {}), ...(cart && chip != null ? { chip } : {}) }));
+    const files: LoadedFile[] = opened.map(({ id, name, load, bytes, vsf, chip, from }) => ({ id, name, load, bytes, ...(vsf ? { vsf } : {}), ...(cart && chip != null ? { chip } : {}), ...(from ? { from } : {}) }));
     const entries = [...new Set(opened.flatMap(f => f.entries ?? []))];
     // a snapshot's BASIC SYS is the program start: its RAM from $0200 cannot be started with RUN
     const start = add ? undefined : opened.find(f => f.start != null)?.start;
@@ -1127,11 +1128,13 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
    *  kept with the tape it came from */
   const tapeFiles = (t: MountedTape, f: TapeFile) => {
     const base = tapeFileName(f).replace(/\.\w+$/, '');
-    const file = withId(parsePrg(`${base}.prg`, makePrg(f.load!, f.data)));
+    // (the project keeps which tape it came from, and where on it: opened again it has the tape back, spec 13.5t)
+    const at = t.img.files.indexOf(f), from = t.path && at >= 0 ? { tape: t.path, index: at } : null;
+    const file: LoadedFile = { ...withId(parsePrg(`${base}.prg`, makePrg(f.load!, f.data))), ...(from ? { from } : {}) };
     tapeOf.current.set(file.id, { tap: t.bytes, file: f, header: false, boot: tapeBoot(t.img, f) });
     const files = [file];
     if (f.headerCode && f.header) {
-      const h = withId(parsePrg(`${base}-header.prg`, makePrg(0x033c, f.header)));
+      const h: LoadedFile = { ...withId(parsePrg(`${base}-header.prg`, makePrg(0x033c, f.header))), ...(from ? { from: { ...from, header: true } } : {}) };
       tapeOf.current.set(h.id, { tap: t.bytes, file: f, header: true });
       files.push(h);
     }
@@ -1200,13 +1203,86 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     // a 40-track disk kept as a 35-track image: the rest of the file is not in it
     if (f.pastEnd) { toast(pastEndText(f, f.pastEnd, disk.img.tracks), 'err'); return; }
     try {
-      const file = withId(parsePrg(d64FileName(f), readD64File(disk.bytes, f)));
+      // (the project keeps which disk it came from: opened again it has the disk back, spec 13.5t)
+      const file: LoadedFile = { ...withId(parsePrg(d64FileName(f), readD64File(disk.bytes, f))), ...(disk.path ? { from: { disk: disk.path, track: f.track, sector: f.sector } } : {}) };
       diskOf.current.set(file.id, disk.bytes);
       diskFileOf.current.set(file.id, f);
       sidesOf.current.set(file.id, disk.sides.map(s => s.bytes));
       addFiles([file], add);
     } catch (e) { toast(`"${f.name}": ${errorText(e)}`, 'err'); }
   };
+  /* ---- the images mounted are the project's (spec 13.5t): it keeps their paths, and has them back as it opens ---- */
+  /** false while a project's images are being read again: what is mounted is not written into the project meanwhile */
+  const [mediaReady, setMediaReady] = useState(false);
+  const mediaAsk = useRef(0);
+  /** The images project `p` had mounted, mounted again (in place of the ones mounted), and its files tied to the disk
+   *  or the tape they were opened from, as they were: the Explorer marks them, Sindri and Debug have the disk in the
+   *  drive and the tape where the file ended, Build & Run writes the built file back. A project that had none leaves
+   *  what is mounted as it is */
+  const restoreMedia = async (p: Project) => {
+    const n = ++mediaAsk.current;
+    const want = mediaWanted(p);
+    if (!kr || !want) { setMediaReady(true); return; }
+    setMediaReady(false);
+    const was = mediaNow.current;
+    try {
+      const r = await kr.restoreMedia({ disks: want.disks, tapes: want.tapes });
+      // another project was opened meanwhile, or an image was mounted by hand: that is what is wanted now
+      const now = mediaNow.current;
+      if (n !== mediaAsk.current) return;
+      if (now.disk !== was.disk || now.tape !== was.tape || now.disks !== was.disks || now.tapes !== was.tapes) return;
+      const whole = (e: MediaImage): MediaImage => { const k = repairKeyTrack(e.bytes, e.name); return k ? { ...e, bytes: k.bytes, repaired: k.note } : e; };
+      const dset: MediaImage[] = r.disks.filter(x => x.bytes && diskKindOf(x.bytes) !== 'd81').map(x => whole({ name: x.name, path: x.path, bytes: x.bytes! }));
+      const tset: MediaImage[] = r.tapes.filter(x => x.bytes).map(x => ({ name: x.name, path: x.path, bytes: x.bytes! }));
+      const lost = [...r.disks, ...r.tapes].filter(x => !x.bytes);
+      // what each is, read (an image that is not what it was is left out, and told about)
+      const dread = new Map<MediaImage, MountedDisk>(), tread = new Map<MediaImage, MountedTape>();
+      for (const [i, e] of dset.entries()) { try { dread.set(e, readDisk(e, dset.slice(i + 1))); } catch (err) { lost.push({ path: e.path!, name: e.name, error: `${e.name}: ${errorText(err)}` }); } }
+      for (const e of tset) { try { tread.set(e, readTapeOf(e)); } catch (err) { lost.push({ path: e.path!, name: e.name, error: `${e.name}: ${errorText(err)}` }); } }
+      const ds = dset.filter(e => dread.has(e)), ts = tset.filter(e => tread.has(e));
+      const d = ds.find(e => e.path === want.disk) ?? ds[0] ?? null, t = ts.find(e => e.path === want.tape) ?? ts[0] ?? null;
+      setScriptD81(null);
+      setDisks(ds); setDisk(d ? readDisk(d, ds.slice(ds.indexOf(d) + 1)) : null);
+      setTapes(ts); setTape(t ? tread.get(t)! : null);
+      // the files opened from them are theirs again: the file each one is in its image, when it is still there as it
+      // was (where the directory has it, with its load address and its length: not a program unpacked from it)
+      for (const f of p.files) {
+        const o = f.from;
+        if (!o) continue;
+        if ('disk' in o) {
+          const e = ds.find(x => x.path === o.disk), md = e && dread.get(e);
+          const file = md?.img.files.find(x => x.track === o.track && x.sector === o.sector && !x.pastEnd);
+          if (!e || !md || !file) continue;
+          try {
+            const prg = readD64File(e.bytes, file);
+            if (prg.length - 2 !== f.bytes.length || (prg[0] | (prg[1] << 8)) !== f.load) continue;
+            diskOf.current.set(f.id, e.bytes); diskFileOf.current.set(f.id, file); sidesOf.current.set(f.id, md.sides.map(x => x.bytes));
+          } catch { /* not a file any more */ }
+        } else {
+          const e = ts.find(x => x.path === o.tape), mt = e && tread.get(e), file = mt?.img.files[o.index];
+          if (!e || !mt || !file || !tapeOpens(file)) continue;
+          if (o.header ? !(file.headerCode && file.header && f.load === 0x033c) : file.load !== f.load || file.data.length !== f.bytes.length) continue;
+          tapeOf.current.set(f.id, o.header ? { tap: e.bytes, file, header: true } : { tap: e.bytes, file, header: false, boot: tapeBoot(mt.img, file) });
+        }
+      }
+      const said = [
+        d ? `${d.name} in drive 8${ds.length > 1 ? ` (${ds.filter(x => x !== d).map(x => x.name).join(', ')} mounted with it)` : ''}` : '',
+        t ? `${t.name} in the datasette${ts.length > 1 ? ` (${ts.filter(x => x !== t).map(x => x.name).join(', ')} with it)` : ''}` : '',
+      ].filter(Boolean).join(', ');
+      if (said) toast(`Mounted again, as the project had ${ds.length + ts.length === 1 ? 'it' : 'them'}: ${said}`, 'ok');
+      for (const x of lost) toast(`${x.error}: the project had it mounted. ${/\.t(ap|64)$/i.test(x.name) ? 'Insert tape images…' : 'Mount disk images…'} (File) mounts it from where it is now`, 'warn');
+    } catch (e) { toast(`The project's disk and tape images were not mounted again: ${errorText(e)}`, 'warn'); }
+    finally { if (n === mediaAsk.current) setMediaReady(true); }
+  };
+  // the workspace opens (from the start screen, or a reloaded window): the work it opens with has its images back
+  useEffect(() => { void restoreMedia(useProject.getState().present); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // what is mounted is kept with the work: no step of its own (Ctrl+Z does not unmount), saved as the work is
+  useEffect(() => {
+    if (!mediaReady) return;
+    const next = mediaKept(disks, disk, tapes, tape);
+    if (sameMedia(next, stored.media)) return;
+    useProject.getState().amend(d => { if (next) d.media = next; else delete d.media; });
+  }, [mediaReady, disks, disk, tapes, tape, stored.media]);
   /** the file of the disk or the tape opened (or added) last: Alt+↓ and Alt+↑ go on from it */
   const lastFrom = useRef<{ kind: 'disk'; f: D64File } | { kind: 'tape'; f: TapeFile } | null>(null);
   /** Alt+↓ / Alt+↑: the next program on the disk or the tape the last one came from (or the one before) opens, as a
@@ -1806,7 +1882,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
    *  `port`: $01 as the program starts at `start` (Sindri's saved.port), kept with the start when it is not $37; `io`:
    *  the I/O it starts in there (saved.io: the VIC bank, the raster interrupt, the colour RAM …), kept with the start */
   const takeUnpacked = (i: number, f: LoadedFile, prg: Uint8Array, start: number | null | undefined, port: number | null = null, io: StartIo | null = null): string => {
-    const out = withId(parsePrg(unpackedName(f.name), prg));
+    // (it is of the disk or the tape the packed file came from: the project opened again has that one back, 13.5t)
+    const out: LoadedFile = { ...withId(parsePrg(unpackedName(f.name), prg)), ...(f.from ? { from: f.from } : {}) };
     // a tape's boot file opened with its header, the tape buffer (13.5f), is one KERNAL file in two: Sindri ran them
     // together, so the unpacked program takes the place of both. Kept, the header would lie under the program where
     // it loads over the tape buffer (Tusker's first stage, $029f-$07e7), the later file winning those bytes, and the
@@ -1959,7 +2036,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     try {
       await saveNow();
       const r = await kr.openProject(path ? { path } : undefined);
-      if (r) { enter(r.project, r.home); resetView(); setExportDir(null); toast(`Opened the project ${r.home.name} (${r.home.dir})`, 'ok'); }
+      if (r) { setMediaReady(false); enter(r.project, r.home); resetView(); setExportDir(null); toast(`Opened the project ${r.home.name} (${r.home.dir})`, 'ok'); void restoreMedia(r.project); }
     } catch (e) { toast(errorText(e), 'err'); }
   };
   /* ---- Continue in the Assembler (spec 10.7): an Assembler project of the re-assembled program, its blocks marked ---- */
@@ -1990,7 +2067,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     toast(`${r.home.name} is an Assembler project of the program${gitNote(r).text}: ${s.main} is its main file, ${s.blocks === 1 ? 'a block' : `${s.blocks} blocks`} marked in its source; Run (F5) builds it and starts it in VICE`, 'ok');
   };
   /** a project file dropped on the window: its folder is not known, so it is work without a project */
-  const openDroppedProject = (p: Project, name: string) => { leaveProject(); replace(p); resetView(); toast(`Opened project ${name} as work without a project: Save creates a project from it`, 'ok'); };
+  const openDroppedProject = (p: Project, name: string) => { setMediaReady(false); leaveProject(); replace(p); resetView(); void restoreMedia(p); toast(`Opened project ${name} as work without a project: Save creates a project from it`, 'ok'); };
   const readDropped = async (list: FileList, add: boolean, at: string | null = null) => {
     const prgs: OpenedPrg[] = [];
     const disks: DiskSide[] = [], tapes: DiskSide[] = [];

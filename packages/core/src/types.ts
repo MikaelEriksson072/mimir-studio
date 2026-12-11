@@ -32,7 +32,25 @@ export interface LoadedFile {
   vsf?: Uint8Array;
   /** a chip of the project's cartridge (`Project.cart`): its CHIP packet, from 0; the file is that chip's bytes */
   chip?: number;
+  /** the mounted disk or tape image the file was opened from (spec 13.5t). Missing: from neither (a PRG of its own, a
+   *  snapshot, an unpacked program), or from an image dropped on the window, whose file is not known */
+  from?: FileOrigin;
 }
+
+/**
+ * Where a file opened from a mounted disk or tape came from (spec 13.5t): the image's own file (its path, as it was
+ * mounted) and the file in it, a disk's by the track and sector its directory gives it, a tape's by its place among the
+ * tape's files (`header`: the file is that file's header, the tape buffer at $033c). A project opened again finds the
+ * file in the image mounted again with it.
+ */
+export type FileOrigin = { disk: string; track: number; sector: number } | { tape: string; index: number; header?: boolean };
+
+/**
+ * The disk and tape images mounted while a project is worked on (spec 13.5t): their files' paths in the order mounted,
+ * and which one is in drive 8 (`disk`) and in the datasette (`tape`). A project opened again has them mounted again.
+ * An image dropped on the window has no path and is not in it.
+ */
+export interface ProjectMedia { disks?: string[]; disk?: number; tapes?: string[]; tape?: number }
 
 /** A file as accepted by `analyze()`; ids are only needed by the UI. */
 export interface FileInput {
@@ -42,6 +60,7 @@ export interface FileInput {
   bytes: Uint8Array;
   vsf?: Uint8Array;
   chip?: number;
+  from?: FileOrigin;
 }
 
 /**
@@ -536,6 +555,9 @@ export interface Project {
    *  which the analysis traces as code ahead of its guesses, and the bytes they only read, which it keeps as data.
    *  Missing or null: the analysis goes by the bytes alone */
   ran?: RunSeed | null;
+  /** the disk and tape images mounted while the project is worked on (spec 13.5t): mounted again when it is opened
+   *  again. The analysis, the source and the output do not see them. Missing or null: none */
+  media?: ProjectMedia | null;
   settings: Settings;
 }
 
@@ -651,7 +673,9 @@ export interface SerializedProject {
   name: string;
   /** `vsf`: the snapshot the file was opened from (base64), missing in project files from before snapshots were kept;
    *  `chip`: the cartridge's CHIP packet the file is */
-  files: { name: string; load: Addr; data: string; vsf?: string; chip?: number }[];
+  files: { name: string; load: Addr; data: string; vsf?: string; chip?: number; from?: FileOrigin }[];
+  /** missing in project files from before the mounted images were kept, and in those with none mounted */
+  media?: ProjectMedia | null;
   overrides: Override[];
   entries: Addr[];
   /** missing in project files from before the program start could be set */

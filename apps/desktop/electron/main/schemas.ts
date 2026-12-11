@@ -1,6 +1,6 @@
 /* zod schemas for everything that crosses the IPC boundary or is read from disk (spec 4.2). */
 import { z } from 'zod';
-import { CODE_LIB_DESCRIPTION_MAX, CODE_LIB_FILE_MAX, CODE_LIB_NAME_MAX, extraProblem, isBookmarkColor, isCodeLibFileName, isLibraryFileName, isScriptFileName, SCRIPT_FILE_MAX, LEGACY_PROJECT_FORMAT, LIBRARY_MAX_BYTES, MAX_BLANKS, type BlockKind } from '@mimir/core';
+import { CODE_LIB_DESCRIPTION_MAX, CODE_LIB_FILE_MAX, CODE_LIB_NAME_MAX, extraProblem, isBookmarkColor, isCodeLibFileName, isLibraryFileName, isScriptFileName, SCRIPT_FILE_MAX, LEGACY_PROJECT_FORMAT, LIBRARY_MAX_BYTES, MAX_BLANKS, MEDIA_MAX, type BlockKind } from '@mimir/core';
 
 const addr = z.number().int().min(0).max(0x10000);
 /** an address in the project's work: in a cartridge's bank s, s * $10000 + the address (spec 13.9b) */
@@ -186,6 +186,14 @@ const junk = z.array(z.object({ start: at, end: at }).refine(j => j.start < j.en
 /** bytes the listing shows at another address (spec 10.4): loaded at start-end (end excluded), shown at `to` */
 const viewOffsets = z.array(z.object({ start: at, end: at, to: at }).refine(o => o.start < o.end && o.end - o.start <= 0x10000, 'a view offset needs at least one byte')).max(4096);
 
+/** the images mounted with a project, and where a file opened from one came from (spec 13.5t): the image files' paths */
+const mediaPath = z.string().min(1).max(4096);
+const fileFrom = z.union([
+  z.object({ disk: mediaPath, track: z.number().int().min(1).max(42), sector: z.number().int().min(0).max(20) }),
+  z.object({ tape: mediaPath, index: z.number().int().min(0).max(0xffff), header: z.boolean().optional() }),
+]);
+const projectMedia = z.object({ disks: z.array(mediaPath).max(MEDIA_MAX).optional(), disk: z.number().int().min(0).max(MEDIA_MAX - 1).optional(), tapes: z.array(mediaPath).max(MEDIA_MAX).optional(), tape: z.number().int().min(0).max(MEDIA_MAX - 1).optional() });
+
 /** an Assembler project's (Project.asm, spec 10.7): the assembler its sources are written for, and the source Run builds
  *  (a path inside the project's folder, with /) */
 const inFolder = z.string().max(1024).refine(p => !/^[\\/]|(^|[\\/])\.\.([\\/]|$)|:/.test(p), 'a path inside the project\'s folder');
@@ -217,7 +225,10 @@ export const serializedProjectSchema = z.object({
   name: z.string().max(255).default('project'),
   // project files from before snapshots were kept have no vsf; a chip of the cartridge says which; a new project has
   // no files until one is opened in it
-  files: z.array(z.object({ name: fileName, load: addr, data: z.string(), vsf: z.string().optional(), chip: chip.optional() })).max(1024),
+  // (`from`: the mounted image a file was opened from; one that is none is left out, the file still opens)
+  files: z.array(z.object({ name: fileName, load: addr, data: z.string(), vsf: z.string().optional(), chip: chip.optional(), from: fileFrom.optional().catch(undefined) })).max(1024),
+  // the images mounted with the project (spec 13.5t); project files from before they were kept, and those with none, have none
+  media: projectMedia.nullable().optional().catch(undefined),
   overrides: z.array(overrideSchema).max(100000).default([]),
   entries: z.array(at).max(65536).default([]),
   // project files from before the program start could be set have none
@@ -287,7 +298,8 @@ export const projectSchema = z.object({
   format: z.literal('mimir-project'),
   version: z.literal(1),
   name: z.string().max(255),
-  files: z.array(z.object({ id: z.string().max(64), name: fileName, load: addr, bytes: z.instanceof(Uint8Array), vsf: z.instanceof(Uint8Array).optional(), chip: chip.optional() })).max(1024),
+  files: z.array(z.object({ id: z.string().max(64), name: fileName, load: addr, bytes: z.instanceof(Uint8Array), vsf: z.instanceof(Uint8Array).optional(), chip: chip.optional(), from: fileFrom.optional() })).max(1024),
+  media: projectMedia.nullable().optional(),
   overrides: z.array(overrideSchema).max(100000),
   entries: z.array(at).max(65536),
   entryPoint: at.nullable(),
@@ -348,6 +360,8 @@ export const windowCloseSchema = z.object({ close: z.boolean() }).strict();
 export const prgOpenSchema = z.object({ paths: z.array(z.string().max(4096)).max(64).optional(), zeroPage: z.boolean().optional(), kind: z.enum(['prg', 'crt', 'vsf', 'add']).optional() }).default({});
 export const diskOpenSchema = z.object({ path: z.string().max(4096).optional(), add: z.boolean().optional() }).default({});
 export const tapeOpenSchema = z.object({ path: z.string().max(4096).optional(), add: z.boolean().optional() }).default({});
+/** the images a project had mounted, to read again (spec 13.5t) */
+export const mediaRestoreSchema = z.object({ disks: z.array(mediaPath).max(MEDIA_MAX).optional(), tapes: z.array(mediaPath).max(MEDIA_MAX).optional() }).strict();
 export const smartAttachSchema = z.object({ zeroPage: z.boolean().optional() }).strict().default({});
 export const terminalOpenSchema = z.object({ dir: z.string().min(1).max(4096).optional() }).default({});
 /** the folder of the export (one of this session) and its first source, a plain .asm name */

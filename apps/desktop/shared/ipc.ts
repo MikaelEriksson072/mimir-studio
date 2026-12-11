@@ -17,6 +17,7 @@ export const CHANNELS = {
   prgOpen: 'prg:open',
   diskOpen: 'disk:open',
   tapeOpen: 'tape:open',
+  mediaRestore: 'media:restore',
   fileSmart: 'file:smart',
   exportWrite: 'export:write',
   toolchainBuild: 'toolchain:build',
@@ -158,6 +159,15 @@ export interface DiskSide { name: string; bytes: Uint8Array; path?: string }
 export interface TapeOpenRequest { path?: string; add?: boolean }
 /** `more`: the other tapes picked with it, in order (core's releaseOrder: side A before side B) */
 export interface TapeOpenResult { path: string; name: string; bytes: Uint8Array; more?: DiskSide[] }
+
+/** The images a project had mounted (core's ProjectMedia), to be read again as the project opens (spec 13.5t): the paths of
+ *  the disk images and of the tape images, in the order they were mounted. No dialog: only images the user mounted
+ *  from a dialog before (on this computer) are read. */
+export interface MediaRestoreRequest { disks?: string[]; tapes?: string[] }
+/** an image read again (`bytes`), or why it was not (`error`, a sentence that starts with its name) */
+export interface MediaRestored { path: string; name: string; bytes?: Uint8Array; error?: string }
+/** (each list as asked for, in its order) */
+export interface MediaRestoreResult { disks: MediaRestored[]; tapes: MediaRestored[] }
 
 /** Smart attach: a dialog for every kind of file Mimir opens (shared/smart-attach.ts says what each is opened as).
  *  `zeroPage` as for prg:open. */
@@ -562,6 +572,8 @@ export interface KrApi {
   openDisk(req?: DiskOpenRequest): Promise<DiskOpenResult | null>;
   /** a .tap tape image or .t64 tape archive for the datasette; null: the dialog was cancelled */
   openTape(req?: TapeOpenRequest): Promise<TapeOpenResult | null>;
+  /** the images a project had mounted, read again (those the user mounted from a dialog before, and that are still there) */
+  restoreMedia(req: MediaRestoreRequest): Promise<MediaRestoreResult>;
   /** File → Smart attach…: any file Mimir opens, each opened by its extension; null: the dialog was cancelled */
   smartAttach(req?: SmartAttachRequest): Promise<SmartAttachResult | null>;
   writeExport(req: ExportWriteRequest): Promise<ExportWriteResult | null>;

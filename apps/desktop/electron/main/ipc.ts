@@ -11,10 +11,11 @@ import { z, type ZodTypeAny } from 'zod';
 import { CHANNELS, type AsmPickDataRequest, type AsmPickDataResult, type AsmPickImportResult, type AsmPickResult, type InvokeChannel, type ExportWriteResult, type LocateResult, type FileSaveResult, type FilePickResult, type GuidePdfResult, type ProjectCreateResult, type ProjectHome, type ProjectOpenResult, type ProjectParentResult, type ProjectSaveResult, type PrgOpenKind, type SmartAttachResult } from '../../shared/ipc';
 import { SMART_EXTENSIONS, smartPlan } from '../../shared/smart-attach';
 import type { RecentFolders, RecentKind } from './recent';
+import type { KnownMedia } from './media-known';
 import type { SettingsStore } from './settings';
 import { createProjectFolder, gatherWork, homeOf, nearestFolder, type ProjectStore } from './projects';
 import { PROJECT_FOLDERS } from '../../shared/projects';
-import { createBuildFolder, readDiskImage, readDiskImages, readPrgFiles, readTapeImage, readTapeImages, readProjectFile, writeExportFolder, writeProjectFile, type ExportWatcher } from './project-fs';
+import { createBuildFolder, readDiskImage, readDiskImages, readPrgFiles, readTapeImage, readTapeImages, readProjectFile, restoreMedia, writeExportFolder, writeProjectFile, type ExportWatcher } from './project-fs';
 import { buildWithAssembler, c64Roms, currentEditor, identifyWithTool, keepPacked, openInEditor, openTerminal, packWithBrokkr, packWithExomizer, runInDebugger, runInVice, unpackWithTool } from './toolchain';
 import { viceAttach, viceCommand } from './vice-monitor';
 import { quicksaveFileName, quicksaveFiles, quicksaveInfo, readQuicksave, type QuicksaveHistory, type QuicksaveWatcher } from './quicksave';
@@ -26,7 +27,7 @@ import { openC64File } from '@mimir/core';
 import { findEditors } from '@mimir/core/node';
 import { openedPrg } from './project-fs';
 import {
-  buildSchema, deepSidPlaySchema, diskOpenSchema, locateSchema, tapeOpenSchema, editorOpenSchema, exportWriteSchema, fileSaveSchema, guidePdfSchema, packSchema, prgOpenSchema, projectCreateSchema, projectForgetSchema, projectOpenSchema, projectSaveSchema, quicksaveEntrySchema, quicksaveFavouriteSchema, quicksaveRenameSchema, quicksaveSaveSchema,
+  buildSchema, deepSidPlaySchema, diskOpenSchema, locateSchema, mediaRestoreSchema, tapeOpenSchema, editorOpenSchema, exportWriteSchema, fileSaveSchema, guidePdfSchema, packSchema, prgOpenSchema, projectCreateSchema, projectForgetSchema, projectOpenSchema, projectSaveSchema, quicksaveEntrySchema, quicksaveFavouriteSchema, quicksaveRenameSchema, quicksaveSaveSchema,
   quicksaveSchema, runSchema, smartAttachSchema, terminalOpenSchema, unpackSchema, toolchainSettingsSchema, viceAttachSchema, viceCommandSchema, windowCloseSchema,
   gitCommitSchema, gitDiffSchema, gitPathsSchema, gitRangeSchema, gitRemoteSchema, gitStatusSchema,
   scriptsFileSchema, scriptsSaveSchema, libraryAddSchema, libraryFileSchema, libraryPickSchema, libraryRevealSchema, libraryUpdateSchema, codelibExportSchema, codelibFileSchema, codelibImportSchema, codelibRevealSchema, codelibSaveSchema,
@@ -45,6 +46,8 @@ export interface IpcDeps {
   watcher: ExportWatcher;
   /** the folder each dialog was last used in (they open there again, also after a restart) */
   recent: RecentFolders;
+  /** the disk and tape images the user mounted from a dialog: a project gets these back as it opens (spec 13.5t) */
+  media: KnownMedia;
   /** true for the app's own renderer (dev server or the packaged index.html) */
   isTrustedUrl: (url: string) => boolean;
   /** watches VICE's quicksave snapshot (the files follow the setting) */
@@ -122,7 +125,7 @@ async function sourceAssembler(path: string): Promise<AssemblerId> {
 }
 
 export function registerIpc(deps: IpcDeps): void {
-  const { policy, settings, watcher, recent, quicksave, history, projects, git, library, codelib, scripts, asm, asmWatcher, trash } = deps;
+  const { policy, settings, watcher, recent, media, quicksave, history, projects, git, library, codelib, scripts, asm, asmWatcher, trash } = deps;
   quicksave.watch(quicksaveFiles(settings.get().viceQuicksave));
   // the quicksave there is now (from before the app started, or in a newly set file) joins the kept ones
   const keepCurrent = () => quicksaveInfo(quicksaveFiles(settings.get().viceQuicksave)).then(i => (i.found && i.saved ? history.add(i.path, i.saved) : null)).catch(() => null);
@@ -236,7 +239,9 @@ export function registerIpc(deps: IpcDeps): void {
       if (!paths.length) return null;
       chose(dirname(paths[0]), 'disk');
     }
-    return readDiskImages(paths, !!req.add);
+    const r = await readDiskImages(paths, !!req.add);
+    media.remember([r.path, ...r.sides.map(s => s.path)]);
+    return r;
   });
 
   handle(CHANNELS.tapeOpen, tapeOpenSchema, async (req, e) => {
@@ -246,8 +251,14 @@ export function registerIpc(deps: IpcDeps): void {
       if (!paths.length) return null;
       chose(dirname(paths[0]), 'tape');
     }
-    return readTapeImages(paths);
+    const r = await readTapeImages(paths);
+    media.remember([r.path, ...(r.more ?? []).map(s => s.path)]);
+    return r;
   });
+
+  // the images a project had mounted, as it opens again: no dialog, so only what the user mounted before (or what is
+  // in a folder picked in this session) is read
+  handle(CHANNELS.mediaRestore, mediaRestoreSchema, req => restoreMedia(req, p => media.has(p) || policy.isAllowed(p)));
 
   // Smart attach: every kind of file in one dialog, each read as its extension says (shared/smart-attach.ts); the
   // folders picked are open in this session, as each kind's own dialog would leave them
@@ -273,6 +284,7 @@ export function registerIpc(deps: IpcDeps): void {
     if (plan.disk) { const path = plan.disk; out.disk = await read(path, () => readDiskImage(path)); }
     if (plan.tape) { const path = plan.tape; out.tape = await read(path, () => readTapeImage(path)); }
     for (const p of plan.files) out.files.push(...(await read(p, () => readPrgFiles([p], { zeroPage: req.zeroPage }))) ?? []);
+    media.remember([out.disk?.path, ...(out.disk?.sides ?? []).map(s => s.path), out.tape?.path]);
     return out;
   });
 

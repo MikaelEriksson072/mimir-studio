@@ -4,7 +4,7 @@ import { mkdtemp, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative } from 'node:path';
 import { diskKindOf, deserializeProject, isCrt, isT64, isTap, nextSides, openC64File, releaseOrder, openCartridge, parseD64, serializeProject, withId, type OpenedFile, type OpenOptions, type Project, type SerializedProject, type Settings } from '@mimir/core';
-import type { DiskOpenResult, DiskSide, OpenedPrg, TapeOpenResult } from '../../shared/ipc';
+import type { DiskOpenResult, DiskSide, MediaRestored, MediaRestoreRequest, MediaRestoreResult, OpenedPrg, TapeOpenResult } from '../../shared/ipc';
 import { writeVfs } from '@mimir/core/node';
 import { serializedProjectSchema } from './schemas';
 
@@ -98,6 +98,26 @@ export async function readTapeImages(paths: string[]): Promise<TapeOpenResult> {
   const [first, ...rest] = inOrder(paths), more: DiskSide[] = [];
   for (const p of rest) more.push(await readTapeImage(p));
   return { ...await readTapeImage(first), ...(more.length ? { more } : {}) };
+}
+
+/**
+ * The images a project had mounted, read again (spec 13.5t): each disk image alone (the project has its sides among
+ * them) and each tape image. `known`: whether a path may be read without a dialog (an image the user mounted before);
+ * one that may not, that is gone or that is no image any more is told about (`error`), and the others are still read.
+ */
+export async function restoreMedia(req: MediaRestoreRequest, known: (path: string) => boolean): Promise<MediaRestoreResult> {
+  const read = async (path: string, fn: (p: string) => Promise<Uint8Array>): Promise<MediaRestored> => {
+    const name = basename(path);
+    if (!known(path)) return { path, name, error: `${name} was not mounted from a dialog on this computer before (${path})` };
+    try { return { path, name, bytes: await fn(path) }; } catch (e) {
+      const gone = (e as NodeJS.ErrnoException).code === 'ENOENT';
+      return { path, name, error: gone ? `${name} is not in ${dirname(path)} any more` : e instanceof Error ? e.message : String(e) };
+    }
+  };
+  const disks: MediaRestored[] = [], tapes: MediaRestored[] = [];
+  for (const p of req.disks ?? []) disks.push(await read(p, readImage));
+  for (const p of req.tapes ?? []) tapes.push(await read(p, async x => (await readTapeImage(x)).bytes));
+  return { disks, tapes };
 }
 
 export async function createBuildFolder(name: string): Promise<string> {

@@ -1,5 +1,5 @@
 /* Project creation and the on-disk `.mimir.json` format (file bytes as base64). */
-import { LEGACY_PROJECT_FORMAT, type AsmBookmark, type AsmMacroFile, type AsmProjectInfo, type Cartridge, type Cheat, type FileInput, type LoadedFile, type Project, type SerializedProject, type Settings } from './types';
+import { LEGACY_PROJECT_FORMAT, type AsmBookmark, type AsmMacroFile, type AsmProjectInfo, type Cartridge, type Cheat, type FileInput, type FileOrigin, type LoadedFile, type Project, type ProjectMedia, type SerializedProject, type Settings } from './types';
 import { DEFAULT_SETTINGS } from './model';
 import { makeDemo } from './demo';
 import { parsePrg } from './c64/prg';
@@ -22,7 +22,39 @@ export const b64dec = (s: string): Uint8Array => { const b = atob(s); const u = 
 /** File name -> project name usable as a source file name (never starting with a -, see safeStem). */
 export const projectNameFor = (fileName: string): string => safeStem(fileName.replace(/\.[^.]*$/, ''), 'project');
 
-export const withId = (f: FileInput): LoadedFile => ({ id: f.id || newId(), name: f.name, load: f.load, bytes: f.bytes, ...(f.vsf ? { vsf: f.vsf } : {}), ...(f.chip != null ? { chip: f.chip } : {}) });
+export const withId = (f: FileInput): LoadedFile => ({ id: f.id || newId(), name: f.name, load: f.load, bytes: f.bytes, ...(f.vsf ? { vsf: f.vsf } : {}), ...(f.chip != null ? { chip: f.chip } : {}), ...(f.from ? { from: f.from } : {}) });
+
+/** how many disk or tape images a project keeps as mounted (ProjectMedia) */
+export const MEDIA_MAX = 64;
+const isPath = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 4096;
+const isInt = (v: unknown, min: number, max: number): v is number => Number.isInteger(v) && (v as number) >= min && (v as number) <= max;
+
+/** A file's origin as it is kept (spec 13.5t): a disk's file by track and sector, a tape's by its place; undefined
+ *  when it is none (also what a project file has that is not one) */
+export function tidyOrigin(v: unknown): FileOrigin | undefined {
+  if (!v || typeof v !== 'object') return undefined;
+  const o = v as { disk?: unknown; track?: unknown; sector?: unknown; tape?: unknown; index?: unknown; header?: unknown };
+  if (isPath(o.disk) && isInt(o.track, 1, 42) && isInt(o.sector, 0, 20)) return { disk: o.disk, track: o.track, sector: o.sector };
+  if (isPath(o.tape) && isInt(o.index, 0, 0xffff)) return { tape: o.tape, index: o.index, ...(o.header === true ? { header: true } : {}) };
+  return undefined;
+}
+
+/** The images mounted with a project as they are kept (spec 13.5t): each path once, at most MEDIA_MAX of a kind, the
+ *  one in drive 8 and the one in the datasette among them (the first when it is not said); undefined with none */
+export function tidyMedia(v: unknown): ProjectMedia | undefined {
+  if (!v || typeof v !== 'object') return undefined;
+  const o = v as { disks?: unknown; disk?: unknown; tapes?: unknown; tape?: unknown };
+  const list = (x: unknown) => (Array.isArray(x) ? [...new Set(x.filter(isPath))].slice(0, MEDIA_MAX) : []);
+  const disks = list(o.disks), tapes = list(o.tapes);
+  if (!disks.length && !tapes.length) return undefined;
+  return {
+    ...(disks.length ? { disks, disk: isInt(o.disk, 0, disks.length - 1) ? o.disk : 0 } : {}),
+    ...(tapes.length ? { tapes, tape: isInt(o.tape, 0, tapes.length - 1) ? o.tape : 0 } : {}),
+  };
+}
+
+/** two projects' mounted images are the same ones, in the same places */
+export const sameMedia = (a: ProjectMedia | null | undefined, b: ProjectMedia | null | undefined): boolean => JSON.stringify(tidyMedia(a) ?? null) === JSON.stringify(tidyMedia(b) ?? null);
 
 /** `cart`: the cartridge image the files are chips of (spec 13.9) */
 export function createProject(init: { name?: string; files: FileInput[]; settings?: Partial<Settings>; cart?: Cartridge | null; asm?: AsmProjectInfo | null }): Project {
@@ -85,7 +117,8 @@ function ranRead(v: SerializedProject['ran']): Project['ran'] {
 export function serializeProject(p: Project): SerializedProject {
   return {
     format: 'mimir-project', version: 1, name: p.name,
-    files: p.files.map(f => ({ name: f.name, load: f.load, data: b64enc(f.bytes), ...(f.vsf ? { vsf: b64enc(f.vsf) } : {}), ...(f.chip != null ? { chip: f.chip } : {}) })),
+    files: p.files.map(f => ({ name: f.name, load: f.load, data: b64enc(f.bytes), ...(f.vsf ? { vsf: b64enc(f.vsf) } : {}), ...(f.chip != null ? { chip: f.chip } : {}), ...(tidyOrigin(f.from) ? { from: tidyOrigin(f.from) } : {}) })),
+    ...(tidyMedia(p.media) ? { media: tidyMedia(p.media) } : {}),
     overrides: p.overrides, entries: p.entries, entryPoint: p.entryPoint, ...(p.entryPort != null ? { entryPort: p.entryPort } : {}), ...(p.entryIo ? { entryIo: p.entryIo } : {}), labels: p.labels, comments: p.comments, blockComments: p.blockComments, notes: p.notes, bankZones: p.bankZones, ...(p.relocs?.length ? { relocs: p.relocs } : {}), excluded: p.excluded, binary: p.binary, bookmarks: p.bookmarks, scripts: p.scripts, ...(p.pack ? { pack: p.pack } : {}),
     ...(p.buildTemplate ? { buildTemplate: p.buildTemplate } : {}),
     ...(p.zpPairs && Object.keys(p.zpPairs).length ? { zpPairs: p.zpPairs } : {}),
@@ -114,7 +147,8 @@ export function deserializeProject(o: SerializedProject): Project {
   if (!o || (o.format !== 'mimir-project' && o.format !== LEGACY_PROJECT_FORMAT) || !Array.isArray(o.files)) throw new Error('This file is not a Mimir project (.mimir.json).');
   return {
     format: 'mimir-project', version: 1,
-    name: o.name || 'project', files: o.files.map(f => ({ id: newId(), name: f.name, load: f.load, bytes: b64dec(f.data), ...(f.vsf ? { vsf: b64dec(f.vsf) } : {}), ...(o.cart && f.chip != null ? { chip: f.chip } : {}) })),
+    name: o.name || 'project', files: o.files.map(f => ({ id: newId(), name: f.name, load: f.load, bytes: b64dec(f.data), ...(f.vsf ? { vsf: b64dec(f.vsf) } : {}), ...(o.cart && f.chip != null ? { chip: f.chip } : {}), ...(tidyOrigin(f.from) ? { from: tidyOrigin(f.from) } : {}) })),
+    ...(tidyMedia(o.media) ? { media: tidyMedia(o.media) } : {}),
     overrides: o.overrides || [], entries: o.entries || [], entryPoint: o.entryPoint ?? null, ...(o.entryPoint != null && o.entryPort != null ? { entryPort: o.entryPort } : {}), ...(o.entryPoint != null && o.entryIo ? { entryIo: o.entryIo } : {}), labels: o.labels || {}, comments: o.comments || {}, blockComments: o.blockComments || {}, notes: o.notes || {}, bankZones: o.bankZones || [], relocs: o.relocs || [], excluded: o.excluded || [], binary: o.binary || [], bookmarks: o.bookmarks || {}, scripts: o.scripts || {}, pack: o.pack ?? null,
     ...(readTemplate(o.buildTemplate) ? { buildTemplate: readTemplate(o.buildTemplate) } : {}),
     ...(o.zpPairs && Object.keys(o.zpPairs).length ? { zpPairs: o.zpPairs } : {}),

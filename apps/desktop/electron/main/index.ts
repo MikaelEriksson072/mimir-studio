@@ -17,6 +17,7 @@ import { ScriptStore } from './scripts';
 import { AsmStore } from './assembler';
 import { QuicksaveHistory, QuicksaveWatcher } from './quicksave';
 import { RecentFolders } from './recent';
+import { KnownMedia } from './media-known';
 import { SettingsStore } from './settings';
 
 // the settings of KickReasm Studio, as Mimir Studio was called, come along once (before the window opens its storage)
@@ -101,7 +102,7 @@ app.whenReady().then(() => {
   const asmWatcher = new ExportWatcher(path => {
     for (const w of appWindows()) w.webContents.send(CHANNELS.fsChanged, { path });
   });
-  registerIpc({ scripts, policy: new PathPolicy(), settings, recent: new RecentFolders(app.getPath('userData')), watcher, isTrustedUrl, quicksave, history, projects, git: new GitService(() => projects.current?.dir ?? null), library, codelib, asm: new AsmStore(app.getPath('userData')), asmWatcher, trash: p => shell.trashItem(p) });
+  registerIpc({ scripts, policy: new PathPolicy(), settings, recent: new RecentFolders(app.getPath('userData')), media: new KnownMedia(app.getPath('userData')), watcher, isTrustedUrl, quicksave, history, projects, git: new GitService(() => projects.current?.dir ?? null), library, codelib, asm: new AsmStore(app.getPath('userData')), asmWatcher, trash: p => shell.trashItem(p) });
   buildMenu();
   createWindow();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });

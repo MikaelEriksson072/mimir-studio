@@ -22,6 +22,7 @@ const api: KrApi = {
   openPrg: req => invoke(CHANNELS.prgOpen, req ?? {}),
   openDisk: req => invoke(CHANNELS.diskOpen, req ?? {}),
   openTape: req => invoke(CHANNELS.tapeOpen, req ?? {}),
+  restoreMedia: req => invoke(CHANNELS.mediaRestore, req),
   smartAttach: req => invoke(CHANNELS.fileSmart, req ?? {}),
   writeExport: req => invoke(CHANNELS.exportWrite, req),
   build: req => invoke(CHANNELS.toolchainBuild, req),

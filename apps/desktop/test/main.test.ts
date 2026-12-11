@@ -13,10 +13,11 @@ import { RecentFolders } from '../electron/main/recent';
 import { answerClose, askBeforeClose, CLOSE_ANSWER_MS, type ClosingWindow } from '../electron/main/closing';
 import { findInFolder, startFolder, toolLook } from '../electron/main/locate';
 import { bundledExomizer, defaultToolchainSettings, SettingsStore } from '../electron/main/settings';
-import { codelibExportSchema, codelibFileSchema, codelibRevealSchema, codelibSaveSchema, deepSidPlaySchema, diskOpenSchema, libraryAddSchema, libraryFileSchema, libraryRevealSchema, libraryUpdateSchema, locateSchema, tapeOpenSchema, editorOpenSchema, exportWriteSchema, fileSaveSchema, filePickSchema, guidePdfSchema, packSchema, prgOpenSchema, projectSchema, quicksaveEntrySchema, quicksaveFavouriteSchema, quicksaveRenameSchema, runSchema, serializedProjectSchema, smartAttachSchema, windowCloseSchema } from '../electron/main/schemas';
+import { codelibExportSchema, codelibFileSchema, codelibRevealSchema, codelibSaveSchema, deepSidPlaySchema, diskOpenSchema, libraryAddSchema, libraryFileSchema, libraryRevealSchema, libraryUpdateSchema, locateSchema, mediaRestoreSchema, tapeOpenSchema, editorOpenSchema, exportWriteSchema, fileSaveSchema, filePickSchema, guidePdfSchema, packSchema, prgOpenSchema, projectSchema, quicksaveEntrySchema, quicksaveFavouriteSchema, quicksaveRenameSchema, runSchema, serializedProjectSchema, smartAttachSchema, windowCloseSchema } from '../electron/main/schemas';
 import { buildWithAssembler, currentEditor, keepPacked, openInEditor, packWithBrokkr, packWithExomizer } from '../electron/main/toolchain';
 import { QUICKSAVE_FILE, QuicksaveHistory, QuicksaveWatcher, quicksaveFileName, quicksaveFiles, quicksaveInfo, quicksaveName, readQuicksave, viceConfigDir } from '../electron/main/quicksave';
-import { readDiskImage, readPrgFiles, readProjectFile, writeProjectFile } from '../electron/main/project-fs';
+import { readDiskImage, readPrgFiles, readProjectFile, restoreMedia, writeProjectFile } from '../electron/main/project-fs';
+import { KnownMedia } from '../electron/main/media-known';
 import { charRomFiles, readCharRom } from '../electron/main/chargen';
 import { defaultLibraryDir, LibraryStore } from '../electron/main/library';
 import { CodeLibStore } from '../electron/main/code-library';
@@ -29,7 +30,7 @@ const toolchain = (patch: Partial<ToolchainSettings> = {}): ToolchainSettings =>
 
 describe('IPC contract', () => {
   it('has exactly the channels of spec 13.4', () => {
-    expect(Object.values(CHANNELS).sort()).toEqual(['disk:open', 'tape:open', 'file:smart', 'export:write', 'fs:changed', 'prg:open', 'project:open', 'project:save', 'project:start', 'project:create', 'project:parent', 'project:unsaved', 'project:reveal', 'project:forget', 'settings:get', 'settings:set', 'settings:locate', 'terminal:open', 'editor:open', 'editor:find', 'asm:pick', 'toolchain:build', 'toolchain:identify', 'toolchain:pack', 'toolchain:roms', 'toolchain:run', 'toolchain:unpack', 'vice:attach', 'vice:command', 'file:save', 'file:pick', 'vice:quicksave', 'vice:quicksave-info', 'vice:quicksaves', 'vice:quicksave-open', 'vice:quicksave-rename', 'vice:quicksave-save', 'vice:quicksave-favourite', 'vice:quicksaved', 'vice:chargen', 'deepsid:play', 'window:close', 'window:closing', 'git:version', 'git:status', 'git:init', 'git:stage', 'git:unstage', 'git:commit', 'git:push', 'git:remote', 'git:diff', 'git:compare', 'library:list', 'library:add', 'library:update', 'library:remove', 'library:reveal', 'library:pick', 'scripts:list', 'scripts:save', 'scripts:remove', 'scripts:reveal', 'guide:pdf', 'codelib:list', 'codelib:save', 'codelib:remove', 'codelib:reveal', 'codelib:import', 'codelib:export', 'assembler:start', 'assembler:open', 'assembler:create', 'assembler:forget', 'assembler:close', 'assembler:list', 'assembler:read', 'assembler:readOutside', 'assembler:write', 'assembler:change', 'assembler:reveal', 'assembler:pickData', 'assembler:pickImport'].sort());
+    expect(Object.values(CHANNELS).sort()).toEqual(['disk:open', 'tape:open', 'media:restore', 'file:smart', 'export:write', 'fs:changed', 'prg:open', 'project:open', 'project:save', 'project:start', 'project:create', 'project:parent', 'project:unsaved', 'project:reveal', 'project:forget', 'settings:get', 'settings:set', 'settings:locate', 'terminal:open', 'editor:open', 'editor:find', 'asm:pick', 'toolchain:build', 'toolchain:identify', 'toolchain:pack', 'toolchain:roms', 'toolchain:run', 'toolchain:unpack', 'vice:attach', 'vice:command', 'file:save', 'file:pick', 'vice:quicksave', 'vice:quicksave-info', 'vice:quicksaves', 'vice:quicksave-open', 'vice:quicksave-rename', 'vice:quicksave-save', 'vice:quicksave-favourite', 'vice:quicksaved', 'vice:chargen', 'deepsid:play', 'window:close', 'window:closing', 'git:version', 'git:status', 'git:init', 'git:stage', 'git:unstage', 'git:commit', 'git:push', 'git:remote', 'git:diff', 'git:compare', 'library:list', 'library:add', 'library:update', 'library:remove', 'library:reveal', 'library:pick', 'scripts:list', 'scripts:save', 'scripts:remove', 'scripts:reveal', 'guide:pdf', 'codelib:list', 'codelib:save', 'codelib:remove', 'codelib:reveal', 'codelib:import', 'codelib:export', 'assembler:start', 'assembler:open', 'assembler:create', 'assembler:forget', 'assembler:close', 'assembler:list', 'assembler:read', 'assembler:readOutside', 'assembler:write', 'assembler:change', 'assembler:reveal', 'assembler:pickData', 'assembler:pickImport'].sort());
   });
 });
 
@@ -327,6 +328,35 @@ describe('schemas', () => {
     const json = { ...serializeProject(p), overrides: [{ start: 0x0a00, end: 0x0a10, type: 'bytes' }] };
     const parsed = serializedProjectSchema.parse(JSON.parse(JSON.stringify(json)));
     expect(parsed.overrides[0].type).toBe('data');
+  });
+
+  it('keeps the images mounted with a project, and the image a file was opened from (spec 13.5t)', () => {
+    const d = demoProject(), disk = 'C:\\games\\demo_side1.d64', tape = 'C:\\games\\game.tap';
+    const p = { ...d, files: [{ ...d.files[0], from: { disk, track: 17, sector: 0 } }, { ...d.files[0], id: 'b', name: 'boot-header.prg', load: 0x033c, from: { tape, index: 2, header: true } }], media: { disks: [disk, 'C:\\games\\demo_side2.d64'], disk: 1, tapes: [tape], tape: 0 } };
+    const json = JSON.parse(JSON.stringify(serializeProject(p)));
+    expect(json.media).toEqual(p.media);
+    expect(json.files.map((f: { from?: unknown }) => f.from)).toEqual([p.files[0].from, p.files[1].from]);
+    const parsed = serializedProjectSchema.parse(json);
+    const back = deserializeProject(parsed as SerializedProject);
+    expect(back.media).toEqual(p.media);
+    expect(back.files.map(f => f.from)).toEqual(p.files.map(f => f.from));
+    // (the project as the window sends it to be saved)
+    const sent = projectSchema.parse(p);
+    expect(sent.media).toEqual(p.media);
+    expect(sent.files[0].from).toEqual(p.files[0].from);
+    expect(projectSchema.safeParse({ ...p, media: { disks: [''] } }).success).toBe(false);
+    expect(projectSchema.safeParse({ ...p, files: [{ ...p.files[0], from: { disk, track: 99, sector: 0 } }] }).success).toBe(false);
+    // a project file with an origin or images that are none still opens, without them
+    const odd = serializedProjectSchema.parse({ ...json, media: { disks: 'no' }, files: [{ ...json.files[0], from: { disk: 7 } }] });
+    expect(odd.media).toBeUndefined();
+    expect(odd.files[0].from).toBeUndefined();
+    // none mounted: nothing is written, and a project file from before has none
+    expect('media' in serializeProject({ ...d, media: {} })).toBe(false);
+    expect(deserializeProject(serializedProjectSchema.parse(JSON.parse(JSON.stringify(serializeProject(d)))) as SerializedProject).media).toBeUndefined();
+    // the one in drive 8 is among them (the first when it is not), and a path is there once
+    expect(deserializeProject({ ...serializeProject(d), media: { disks: [disk, disk], disk: 5 } }).media).toEqual({ disks: [disk], disk: 0 });
+    expect(mediaRestoreSchema.parse({ disks: [disk], tapes: [tape] })).toEqual({ disks: [disk], tapes: [tape] });
+    expect(mediaRestoreSchema.safeParse({ disks: [disk], path: disk }).success).toBe(false);
   });
 
   it('keeps the breakpoints in the drive\'s code, and the stops\' names and switches (spec 13.2e)', () => {
@@ -1015,6 +1045,32 @@ describe('project files', () => {
     await expect(readDiskImage(big)).rejects.toThrow(/big\.d64 is not a \.d64 or \.g64 disk image \(2000000 bytes\)/);
     await expect(readDiskImage(odd)).rejects.toThrow(/not a \.d64 or \.g64 disk image: 300000 bytes/);
     await expect(readDiskImage(prg)).rejects.toThrow(/not a \.d64 or \.g64 disk image: 3 bytes/);
+  });
+
+  it('reads a project\'s images again: those mounted from a dialog before, each alone, the others told about (spec 13.5t)', async () => {
+    const store = tmp(), dir = tmp(), side = (n: string) => makeD64({ name: n, files: [{ name: 'a', data: Uint8Array.from([1, 8, 0x60]) }] });
+    const one = join(dir, 'demo_side1.d64'), two = join(dir, 'demo_side2.d64'), gone = join(dir, 'gone.d64'), other = join(dir, 'other.d64'), bad = join(dir, 'bad.d64'), tap = join(dir, 'game.tap');
+    writeFileSync(one, side('one')); writeFileSync(two, side('two')); writeFileSync(other, side('other')); writeFileSync(bad, new Uint8Array(300000));
+    const tapBytes = new Uint8Array(20 + 8); tapBytes.set([...'C64-TAPE-RAW'].map(c => c.charCodeAt(0))); tapBytes[16] = 8;
+    writeFileSync(tap, tapBytes);
+    const known = new KnownMedia(store);
+    expect(known.has(one)).toBe(false);
+    known.remember([one, two, null, undefined, gone, bad, tap]);
+    // (kept for the next start, and known however the path is written)
+    const again = new KnownMedia(store);
+    expect([again.has(one), again.has(one.toUpperCase()), again.has(other), again.has('')]).toEqual([true, true, false, false]);
+    const r = await restoreMedia({ disks: [two, gone, other, bad, one], tapes: [tap] }, p => again.has(p));
+    expect(r.disks.map(d => [d.name, !!d.bytes])).toEqual([['demo_side2.d64', true], ['gone.d64', false], ['other.d64', false], ['bad.d64', false], ['demo_side1.d64', true]]);
+    expect(r.disks[0].bytes).toEqual(side('two'));
+    expect(r.disks[0].path).toBe(two);
+    expect(r.disks[1].error).toBe(`gone.d64 is not in ${dir} any more`);
+    expect(r.disks[2].error).toContain('other.d64 was not mounted from a dialog on this computer before');
+    expect(r.disks[3].error).toMatch(/not a \.d64 or \.g64 disk image: 300000 bytes/);
+    expect(r.tapes).toEqual([{ path: tap, name: 'game.tap', bytes: tapBytes }]);
+    expect(await restoreMedia({}, () => true)).toEqual({ disks: [], tapes: [] });
+    // a broken file only means no image is known
+    writeFileSync(join(store, 'known-media.json'), '{ not json');
+    expect(new KnownMedia(store).has(one)).toBe(false);
   });
 
   it('reads the release\'s next sides from the disk\'s folder, in order, and leaves out what is not a disk image', async () => {
