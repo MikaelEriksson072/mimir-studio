@@ -40,6 +40,7 @@ Addresses are numbers (`0xc000`) or names in quotes (`"tbl_001"`, a label, a var
 | [`sindri`](#api-g-sindri) | Sindri, Mimir's C64 and unpacker: sindri.unpack(prg), sindri.c64(), sindri.disassemble(at), sindri.basic() |
 | [`brokkr`](#api-g-brokkr) | Brokkr, Mimir's cruncher: brokkr.pack(prg) for a file that unpacks itself, brokkr.crunch(bytes), brokkr.decrunch(stream), brokkr.mem(bytes, start) |
 | [`debug`](#api-g-debug) | a debugger: debug.start(address, a name or a check) gives a session that steps code in the script's memory, debug.c64() one in a whole C64 of the script's own (the raster, the screen, keys, joystick, disk and tape, and steps back: back(), backOver(), backOut()); a session is kept as it stands and set back to with takeSnapshot(name) and restoreSnapshot(which): step(), over(), out(), loop(), run(), runTo(), breakAt(address or file, line, { when, every }), watch(address), stopOnAccess(address), the registers (pc, a, x, y, sp, p, flags), line, calls(), stack(), code(), trace(), profile(), coverage(); debug.live is the app's debugger as it stood (the re-assembler's, or the Assembler's) with step(), continue(), runTo() … for it to do, and its snapshots (debug.live.snapshots, takeSnapshot(name), restoreSnapshot(which)); debug.breakpoints, setBreakpoints, addBreakpoint, addAccessStop, addWatch and debug.open({ go, machine, from, to }) are the app's own, done when the run has ended well |
+| [`pictures`](#api-g-pictures) | pictures of the C64's screen, as the camera of the C64 screen takes them: pictures.save(pic, "title.png") (or .kla, .ocp, .art, .dd, .bin, .prg, .asm), pictures.file(pic, format) for the bytes, pictures.bitmap(pic) the picture made a C64 bitmap, pictures.compare(a, b), pictures.crop, pictures.read(bytes) a paint program's file, pictures.draw(bitmap); a picture is what debug.live.picture(), a session's, a snapshot's or a sindri.c64() machine's picture() gives |
 | [`assembler`](#api-g-assembler) | the Assembler: in an Assembler project its files (assembler.files, read, lines), changed in the script's copy and written when the run has ended well (write, insert, replaceLines, remove, rename, setMain), the program they make (assembler.check(): problems, names, lineAt, addrOf, cycles, export, release), patch(), names and refs, build() and run(); in any project assembler.assemble(text) assembles a source of the script's own |
 | [`build`](#api-g-build) | building and running: build.last (the last build), build.verify(), build.run({ debugger }), build.start(prg) for a file of the script's own in the emulator |
 | [`exporter`](#api-g-exporter) | the export: exporter.files, exporter.read("name"), exporter.add("name", content), exporter.edit("name", text => …), exporter.remove("name"), exporter.write() to have it written |
@@ -910,6 +911,7 @@ From `sindri.c64(…)`.
 | <a id="api-t-machine-call"></a>`call("name" or address, { a, x, y, c })` | call a routine with the ROMs, the I/O and the interrupts there; gives { a, x, y, p, c, z, n } | [what a call leaves in the registers](#api-t-regs) |
 | <a id="api-t-machine-type"></a>`type("RUN\r")` | keys into the keyboard buffer (at most 10; \r is RETURN) |  |
 | <a id="api-t-machine-screen"></a>`screen()` | the text screen as its 25 lines | [a list](#api-t-list) of [texts](#api-t-text) |
+| <a id="api-t-machine-picture"></a>`picture()` | its screen as the VIC shows it now, the border with it: { width, height, pixels, x, y } (384 × 272, a C64 colour a pixel; pictures.save(pic, "shot.png") and the rest take it) | [picture](#api-t-picture) |
 | <a id="api-t-machine-load"></a>`load(bytes, at)` | bytes into its RAM |  |
 | <a id="api-t-machine-loadPrg"></a>`loadPrg(prg)` | a PRG into its RAM; gives its load address |  |
 | <a id="api-t-machine-peek"></a>`peek(address)` | a byte as the CPU reads it (a ROM where one is mapped in) |  |
@@ -930,6 +932,24 @@ From `sindri.c64(…).run(…)`.
 | <a id="api-t-ran-reason"></a>`reason` | why it stopped: "until" (it got to the address), "cycles" or "jam" |  |
 | <a id="api-t-ran-pc"></a>`pc` | where it is |  |
 | <a id="api-t-ran-cycles"></a>`cycles` | the cycles this run took |  |
+
+### <a id="api-t-picture"></a>A picture
+
+From `sindri.c64(…).picture(…)`, `debug.start(…).takeSnapshot(…).picture(…)`, `debug.c64(…).picture(…)`, `debug.live.picture(…)`.
+
+| Member | What it is | Gives |
+|---|---|---|
+| <a id="api-t-picture-width"></a>`width` | how many pixels wide |  |
+| <a id="api-t-picture-height"></a>`height` | how many pixels high |  |
+| <a id="api-t-picture-pixels"></a>`pixels` | a C64 colour (0-15) a pixel, row by row | [bytes](#api-t-bytes) |
+| <a id="api-t-picture-x"></a>`x` | where the 40 × 25 characters start: the column of their first pixel |  |
+| <a id="api-t-picture-y"></a>`y` | the row of their first pixel |  |
+| <a id="api-t-picture-mc"></a>`mc` | read and draw: true for a multicolour bitmap |  |
+| <a id="api-t-picture-bitmap"></a>`bitmap` | read and draw: its 8000 bytes of bitmap | [bytes](#api-t-bytes) |
+| <a id="api-t-picture-screen"></a>`screen` | read and draw: its 1000 bytes of screen | [bytes](#api-t-bytes) |
+| <a id="api-t-picture-colorRam"></a>`colorRam` | read and draw: its 1000 bytes of colour RAM | [bytes](#api-t-bytes) |
+| <a id="api-t-picture-background"></a>`background` | read and draw: its background colour |  |
+| <a id="api-t-picture-format"></a>`format` | read: the paint program's format it was in | [text](#api-t-text) |
 
 ## <a id="api-g-brokkr"></a>brokkr
 
@@ -1185,7 +1205,7 @@ From `debug.start(…).takeSnapshot(…)`, `debug.start(…).snapshots[i]`, `deb
 | <a id="api-t-dbgSnap-get"></a>`get(address, length)` | bytes of it, a copy | [bytes](#api-t-bytes) |
 | <a id="api-t-dbgSnap-word"></a>`word(address)` | two bytes of it as an address |  |
 | <a id="api-t-dbgSnap-screen"></a>`screen()` | the text screen's 25 lines then (null in memory only) | [a list](#api-t-list) of [texts](#api-t-text) |
-| <a id="api-t-dbgSnap-picture"></a>`picture()` | the VIC's picture then: { width, height, pixels }, a C64 colour a pixel (null in memory only) |  |
+| <a id="api-t-dbgSnap-picture"></a>`picture()` | the VIC's picture then: { width, height, pixels }, a C64 colour a pixel (null in memory only) | [picture](#api-t-picture) |
 | <a id="api-t-dbgSnap-diff"></a>`diff(other, start, end)` | the bytes that are not the same as in another snapshot, a session as it stands, debug.live or 64 KB of bytes (mem), as ranges { start, end }; start and end keep it to a part of memory | [a list](#api-t-list) of [stretches of memory](#api-t-file) |
 | <a id="api-t-dbgSnap-earlier"></a>`earlier` | true: it is of a Debug of the app's that was stopped since; going to it takes that Debug up again |  |
 
@@ -1260,7 +1280,7 @@ From `debug.c64(…)`.
 | <a id="api-t-dbgC64-rasterTime"></a>`rasterTime()` | the interrupts' routines on the raster: { frames, routines, busy, warnings } |  |
 | <a id="api-t-dbgC64-findings"></a>`findings()` | what ran that the listing does not have as code | [a list](#api-t-list) |
 | <a id="api-t-dbgC64-screen"></a>`screen()` | the text screen's 25 lines | [a list](#api-t-list) of [texts](#api-t-text) |
-| <a id="api-t-dbgC64-picture"></a>`picture()` | the VIC's picture: { width, height, pixels }, a C64 colour a pixel |  |
+| <a id="api-t-dbgC64-picture"></a>`picture()` | the VIC's picture: { width, height, pixels }, a C64 colour a pixel | [picture](#api-t-picture) |
 | <a id="api-t-dbgC64-sprites"></a>`sprites()` | the sprites as the VIC drew them in the last frame | [a list](#api-t-list) |
 | <a id="api-t-dbgC64-vicLines"></a>`vicLines()` | what the VIC had on each raster line of the last frame | [a list](#api-t-list) |
 | <a id="api-t-dbgC64-vicWrites"></a>`vicWrites()` | the writes to the VIC in the last frame, each with its line and cycle | [a list](#api-t-list) |
@@ -1327,6 +1347,7 @@ From `debug.live`.
 | <a id="api-t-dbgLive-coverage"></a>`coverage()` | what ran, as ranges | [a list](#api-t-list) of [stretches of memory](#api-t-file) |
 | <a id="api-t-dbgLive-ran"></a>`ran(address)` | whether the instruction there ran |  |
 | <a id="api-t-dbgLive-screen"></a>`screen()` | the whole C64's text screen, its 25 lines (null in memory only) | [a list](#api-t-list) of [texts](#api-t-text) |
+| <a id="api-t-dbgLive-picture"></a>`picture()` | the whole C64's screen as the debugger's C64 screen shows it: { width, height, pixels, x, y } (384 × 272, a C64 colour a pixel; running, the last frame drawn whole; null in memory only), for pictures.save and the rest | [picture](#api-t-picture) |
 | <a id="api-t-dbgLive-loads"></a>`loads()` | the loads and saves the KERNAL was asked for | [a list](#api-t-list) |
 | <a id="api-t-dbgLive-tape"></a>`tape` | the datasette: { pos, length, motor }, or null |  |
 | <a id="api-t-dbgLive-typed"></a>`typed` | what was typed to start the program, or null | [text](#api-t-text) |
@@ -1360,6 +1381,59 @@ From `debug.live`.
 | <a id="api-t-dbgLive-renameSnapshot"></a>`renameSnapshot(which, name)` | a snapshot of the debugger's gets another name |  |
 | <a id="api-t-dbgLive-removeSnapshot"></a>`removeSnapshot(which)` | the debugger lets a snapshot go |  |
 | <a id="api-t-dbgLive-clearSnapshots"></a>`clearSnapshots()` | the debugger lets all of them go |  |
+
+## <a id="api-g-pictures"></a>pictures
+
+Pictures of the C64's screen, as the camera of the C64 screen takes them: pictures.save(pic, "title.png") (or .kla, .ocp, .art, .dd, .bin, .prg, .asm), pictures.file(pic, format) for the bytes, pictures.bitmap(pic) the picture made a C64 bitmap, pictures.compare(a, b), pictures.crop, pictures.read(bytes) a paint program's file, pictures.draw(bitmap); a picture is what debug.live.picture(), a session's, a snapshot's or a sindri.c64() machine's picture() gives.
+
+<a id="api-t-pictures"></a>
+
+| Member | What it is | Gives |
+|---|---|---|
+| <a id="api-t-pictures-save"></a>`save(picture, "title.png", { format, mode })` | the picture as a file the run made, listed under Last run, in the format its name's extension says (.png, .kla, .ocp, .art, .dd, .bin, .prg, .asm) or format; gives { name, format, size, off } | [picture saved](#api-t-picSaved) |
+| <a id="api-t-pictures-file"></a>`file(picture, format, { mode, load, label })` | the picture as a file's bytes: "png", "koala", "ocp", "art", "doodle", "bin", "prg" (at load, $2000 when not said) or "asm" (Kick Assembler source under label's labels) | [bytes](#api-t-bytes) |
+| <a id="api-t-pictures-bitmap"></a>`bitmap(picture, { mode })` | the picture made a C64 bitmap as the camera of the C64 screen makes it: { mc, bitmap, screen, colorRam, background, off } (mode "auto", "multicolour" or "hires"; off: the pixels that came out another colour); library.add("bitmaps", …) takes it | [picture made a bitmap](#api-t-picBitmap) |
+| <a id="api-t-pictures-compare"></a>`compare(a, b)` | what differs between two pictures of the same size: { same, pixels, box, cells, border } | [what differs between two pictures](#api-t-picCompare) |
+| <a id="api-t-pictures-crop"></a>`crop(picture, x, y, width, height)` | a part of a picture; with no part said the 40 × 25 characters' 320 × 200 | [picture](#api-t-picture) |
+| <a id="api-t-pictures-read"></a>`read(bytes, format)` | a paint program's file (Koala, Advanced Art Studio, Art Studio, Doodle) as a picture of 320 × 200, its bitmap's parts with it; its format by its length and load address when not said | [picture](#api-t-picture) |
+| <a id="api-t-pictures-draw"></a>`draw(bitmap)` | a bitmap's parts ({ mc, bitmap, screen, colorRam, background }) drawn as a picture of 320 × 200 | [picture](#api-t-picture) |
+| <a id="api-t-pictures-formats"></a>`formats` | the formats file() writes: "png", "koala", "ocp", "art", "doodle", "bin", "prg", "asm" | [a list](#api-t-list) of [texts](#api-t-text) |
+
+### <a id="api-t-picSaved"></a>A picture saved
+
+From `pictures.save(…)`.
+
+| Member | What it is | Gives |
+|---|---|---|
+| <a id="api-t-picSaved-name"></a>`name` | the file's name | [text](#api-t-text) |
+| <a id="api-t-picSaved-format"></a>`format` | the format it was written in | [text](#api-t-text) |
+| <a id="api-t-picSaved-size"></a>`size` | its size in bytes |  |
+| <a id="api-t-picSaved-off"></a>`off` | how many pixels came out another colour (a bitmap's format) |  |
+
+### <a id="api-t-picBitmap"></a>A picture made a bitmap
+
+From `pictures.bitmap(…)`.
+
+| Member | What it is | Gives |
+|---|---|---|
+| <a id="api-t-picBitmap-mc"></a>`mc` | true for a multicolour bitmap, false for a hires one |  |
+| <a id="api-t-picBitmap-bitmap"></a>`bitmap` | its 8000 bytes of bitmap | [bytes](#api-t-bytes) |
+| <a id="api-t-picBitmap-screen"></a>`screen` | its 1000 bytes of screen (the colours of each cell) | [bytes](#api-t-bytes) |
+| <a id="api-t-picBitmap-colorRam"></a>`colorRam` | its 1000 bytes of colour RAM (multicolour: each cell's %11 colour) | [bytes](#api-t-bytes) |
+| <a id="api-t-picBitmap-background"></a>`background` | the background ($d021; a hires picture's: the border) |  |
+| <a id="api-t-picBitmap-off"></a>`off` | how many of its 64,000 pixels came out another colour than the picture's |  |
+
+### <a id="api-t-picCompare"></a>What differs between two pictures
+
+From `pictures.compare(…)`.
+
+| Member | What it is | Gives |
+|---|---|---|
+| <a id="api-t-picCompare-same"></a>`same` | true when no pixel differs |  |
+| <a id="api-t-picCompare-pixels"></a>`pixels` | how many pixels differ |  |
+| <a id="api-t-picCompare-box"></a>`box` | the box round them: { x, y, width, height }, or null |  |
+| <a id="api-t-picCompare-cells"></a>`cells` | the characters they are in: { col, row } of the 40 × 25 | [a list](#api-t-list) |
+| <a id="api-t-picCompare-border"></a>`border` | how many of them are outside the characters |  |
 
 ## <a id="api-g-assembler"></a>assembler
 

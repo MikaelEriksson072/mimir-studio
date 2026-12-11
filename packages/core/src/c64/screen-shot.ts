@@ -12,6 +12,8 @@
  * left out are taken, and the pixels that then differ are counted. */
 import { BITMAP_SIZE, gfxSource, SCREEN_SIZE } from './gfxfiles';
 import { picture, type C64Picture } from './pictures';
+import { pngIndexed } from './png';
+import { C64_RGB } from './rgb-picture';
 import { h2 } from '../util/hex';
 
 /** what the screen shows: a C64 colour (0-15) a pixel, row by row; `x`, `y` the first pixel of the 40 × 25 characters */
@@ -29,13 +31,9 @@ export interface ShotPicture {
   off: number;
 }
 
-/** the C64's colours as the app draws them (VICE's), for how near one colour is to another */
-const RGB: readonly (readonly [number, number, number])[] = [
-  [0x00, 0x00, 0x00], [0xff, 0xff, 0xff], [0x68, 0x37, 0x2b], [0x70, 0xa4, 0xb2], [0x6f, 0x3d, 0x86], [0x58, 0x8d, 0x43], [0x35, 0x28, 0x79], [0xb8, 0xc7, 0x6f],
-  [0x6f, 0x4f, 0x25], [0x43, 0x39, 0x00], [0x9a, 0x67, 0x59], [0x44, 0x44, 0x44], [0x6c, 0x6c, 0x6c], [0x9a, 0xd2, 0x84], [0x6c, 0x5e, 0xb5], [0x95, 0x95, 0x95],
-];
-/** how far colour a is from colour b (red, green and blue weighed as the eye sees them); 0 only for the same colour */
-const D: readonly (readonly number[])[] = RGB.map(([r, g, b]) => RGB.map(([R, G, B]) => 2 * (r - R) ** 2 + 4 * (g - G) ** 2 + 3 * (b - B) ** 2));
+/** how far colour a is from colour b (the colours as the app draws them, VICE's; red, green and blue weighed as the
+ *  eye sees them); 0 only for the same colour */
+const D: readonly (readonly number[])[] = C64_RGB.map(([r, g, b]) => C64_RGB.map(([R, G, B]) => 2 * (r - R) ** 2 + 4 * (g - G) ** 2 + 3 * (b - B) ** 2));
 /** which of the colours `p` is nearest to colour c (the first of those as near) */
 const near = (c: number, p: readonly number[]): number => { let best = 0, bd = Infinity; for (let i = 0; i < p.length; i++) { const d = D[c][p[i]]; if (d < bd) { bd = d; best = i; } } return best; };
 
@@ -192,3 +190,23 @@ export function shotSource(label: string, p: C64Picture): string {
   else out.push('', '// the border', `${label}_border:`, `        .byte $${h2(p.bg)}`);
   return out.join('\n') + '\n';
 }
+
+/** A bitmap picture's 320 × 200 pixels as the VIC draws it in its mode: a C64 colour (0-15) each, row by row (a hires
+ *  one's clear and set bits the low and the high nibble of its cell's screen code; a multicolour one's %00 the
+ *  background, %01 and %10 the high and the low nibble, %11 colour RAM). */
+export function drawPicture(p: C64Picture): Uint8Array {
+  const px = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const cell = (y >> 3) * COLS + (x >> 3), g = p.bitmap[(y >> 3) * 320 + (x >> 3) * 8 + (y & 7)], s = p.screen[cell];
+    px[y * W + x] = p.mc ? [p.bg & 15, s >> 4, s & 15, p.color[cell] & 15][(g >> (6 - (x & 6))) & 3] : (g >> (7 - (x & 7))) & 1 ? s >> 4 : s & 15;
+  }
+  return px;
+}
+
+/** where the 40 × 25 characters are in a picture of `width` × `height` that does not say: the VIC's picture (384 ×
+ *  272) has them at line 51 and pixel 24 of the VIC's; any other has them in its middle */
+export const shotCharsAt = (width: number, height: number): { x: number; y: number } =>
+  width === 384 && height === 272 ? { x: 32, y: 35 } : { x: Math.max(0, (width - W) >> 1), y: Math.max(0, (height - H) >> 1) };
+
+/** A picture as a PNG file: its pixels in the C64's colours as the app draws them (VICE's), 4 bits each. */
+export const shotPng = (s: Pick<ScreenShot, 'width' | 'height' | 'pixels'>): Uint8Array => pngIndexed(s.width, s.height, s.pixels, C64_RGB);

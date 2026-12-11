@@ -46,6 +46,7 @@ export const TYPE_TITLE: Partial<Record<JsType, string>> = {
   brokkr: 'Brokkr, the cruncher', packed: 'A packed program', crunched: 'A crunched stream', memFile: 'A stream crunched in place', area: 'An area of a packed program',
   sindri: 'Sindri, the C64 and unpacker', machine: 'A whole C64', unpacked: 'What Sindri\'s unpacker gave', layer: 'A layer of an unpacking', ran: 'What a machine\'s run gave',
   screen: 'The C64 screen',
+  pictures: 'Pictures of the C64\'s screen', picture: 'A picture', picBitmap: 'A picture made a bitmap', picCompare: 'What differs between two pictures', picSaved: 'A picture saved',
 };
 /** the values every part of the API gives (they are in the reference once, under Common values) */
 const COMMON: readonly JsType[] = ['bytes', 'text', 'file', 'list'];
@@ -89,7 +90,7 @@ const one = (t: JsType | null): JsType | null => (t && isList(t) && ELEMENT[t] ?
 /** the order the reference has the names a script is given in: the functions, then what works on the program and its
  *  media, then Mimir's tools, then the project (a name not here comes last) */
 export const API_ORDER: readonly string[] = ['mem', 'files', 'addr', 'pad', 'word', 'setWord', 'print', 'hex', 'save', 'mark', 'name', 'note', 'junk', 'cpu', 'screen',
-  'disk', 'disks', 'tapes', 'cartridges', 'blocks', 'sid', 'library', 'loader', 'loaders', 'sindri', 'brokkr', 'debug', 'assembler', 'build', 'exporter', 'scripts', 'snapshot'];
+  'disk', 'disks', 'tapes', 'cartridges', 'blocks', 'sid', 'library', 'loader', 'loaders', 'sindri', 'brokkr', 'debug', 'pictures', 'assembler', 'build', 'exporter', 'scripts', 'snapshot'];
 /** the names a script is given, as the reference lists them (cpu.call is cpu) */
 export const apiGlobals = (): { name: string; detail: string; call: boolean; type: JsType | null }[] => {
   const out: { name: string; detail: string; call: boolean; type: JsType | null }[] = [];

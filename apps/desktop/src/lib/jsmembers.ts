@@ -18,6 +18,7 @@ export type JsType = 'disk' | 'diskFile' | 'cpu' | 'regs' | 'file' | 'bytes' | '
   | 'debug' | 'dbgSession' | 'dbgC64' | 'dbgLive' | 'dbgStop' | 'dbgTrace' | 'dbgTraces' | 'dbgProfile' | 'dbgSnap' | 'dbgSnaps'
   | 'scriptBlock' | 'scriptBlockPorts' | 'scriptBlockPort' | 'scriptBlockPortList'
   | 'assembler' | 'asmChecked' | 'asmFileRow' | 'asmFileRows' | 'asmProblem' | 'asmProblems' | 'asmCycles'
+  | 'pictures' | 'picture' | 'picBitmap' | 'picCompare' | 'picSaved'
   | 'cartridges' | 'cartImage' | 'cartChip' | 'cartChips' | 'cartLayout' | 'cartLayouts' | 'cartStart'
   | 'disks' | 'diskImage' | 'diskEntry' | 'diskEntries'
   | 'blocks' | 'block' | 'blockList' | 'struct' | 'structFields' | 'structField' | 'customType' | 'customTypes'
@@ -582,7 +583,8 @@ export const JS_MEMBERS: Readonly<Record<JsType, readonly JsMember[]>> = {
     m('stack', 'stack(): the stack from its top down to the stack pointer', true), m('calls', 'calls(): the calls it is in, the outermost first', true), m('code', 'code(address, count): the memory disassembled, a line each', true),
     m('trace', 'trace(count): the last instructions that ran, with their registers', true), m('profile', 'profile(): where the time went, or null', true), m('rasterTime', 'rasterTime(): the whole C64: the interrupts\' routines on the raster, or null', true),
     m('findings', 'findings(): the re-assembler: what ran that the listing does not have as code', true), m('coverage', 'coverage(): what ran, as ranges', true), m('ran', 'ran(address): whether the instruction there ran', true),
-    m('screen', 'screen(): the whole C64\'s text screen, its 25 lines (null in memory only)', true), m('loads', 'loads(): the loads and saves the KERNAL was asked for', true),
+    m('screen', 'screen(): the whole C64\'s text screen, its 25 lines (null in memory only)', true),
+    m('picture', 'picture(): the whole C64\'s screen as the debugger\'s C64 screen shows it: { width, height, pixels, x, y } (384 × 272, a C64 colour a pixel; running, the last frame drawn whole; null in memory only), for pictures.save and the rest', true), m('loads', 'loads(): the loads and saves the KERNAL was asked for', true),
     m('tape', 'the datasette: { pos, length, motor }, or null'), m('typed', 'what was typed to start the program, or null'), m('has', 'what the C64 was given: "disk", "tape", "cartridge" …'),
     m('hits', 'how many times each breakpoint was reached: { address, hits }'), m('canFreeze', 'true: the cartridge has a freeze button'), m('frozen', 'true: it was pressed'),
     m('step', 'step(n): the debugger steps one instruction (or n), when the run has ended well', true), m('over', 'over(): steps over a call', true), m('out', 'out(): runs out of the routine', true), m('loop', 'loop(): runs the loop it is in to its end', true),
@@ -611,6 +613,32 @@ export const JS_MEMBERS: Readonly<Record<JsType, readonly JsMember[]>> = {
   dbgTraces: LIST, dbgSnaps: LIST,
   dbgProfile: [m('total', 'all the cycles counted'), m('own', 'those in the program\'s own code'), m('kernal', 'those in the KERNAL'), m('basic', 'those in BASIC'), m('other', 'those anywhere else'), m('routines', 'the routines, the heaviest first: { address, name, cycles, runs, calls, share, file, line }'), m('lines', 'the lines of the source, the heaviest first: { file, line, cycles, runs, share }'), m('spots', 'the hottest instructions: { address, cycles, runs, share }')],
   // what a script block of an Assembler project gives a script and takes from it (block: core's script-block.ts)
+  // pictures of the C64's screen (core's script-pictures.ts)
+  pictures: [
+    m('save', 'save(picture, "title.png", { format, mode }): the picture as a file the run made, listed under Last run, in the format its name\'s extension says (.png, .kla, .ocp, .art, .dd, .bin, .prg, .asm) or format; gives { name, format, size, off }', true),
+    m('file', 'file(picture, format, { mode, load, label }): the picture as a file\'s bytes: "png", "koala", "ocp", "art", "doodle", "bin", "prg" (at load, $2000 when not said) or "asm" (Kick Assembler source under label\'s labels)', true),
+    m('bitmap', 'bitmap(picture, { mode }): the picture made a C64 bitmap as the camera of the C64 screen makes it: { mc, bitmap, screen, colorRam, background, off } (mode "auto", "multicolour" or "hires"; off: the pixels that came out another colour); library.add("bitmaps", …) takes it', true),
+    m('compare', 'compare(a, b): what differs between two pictures of the same size: { same, pixels, box, cells, border }', true),
+    m('crop', 'crop(picture, x, y, width, height): a part of a picture; with no part said the 40 × 25 characters\' 320 × 200', true),
+    m('read', 'read(bytes, format): a paint program\'s file (Koala, Advanced Art Studio, Art Studio, Doodle) as a picture of 320 × 200, its bitmap\'s parts with it; its format by its length and load address when not said', true),
+    m('draw', 'draw(bitmap): a bitmap\'s parts ({ mc, bitmap, screen, colorRam, background }) drawn as a picture of 320 × 200', true),
+    m('formats', 'the formats file() writes: "png", "koala", "ocp", "art", "doodle", "bin", "prg", "asm"'),
+  ],
+  picture: [
+    m('width', 'how many pixels wide'), m('height', 'how many pixels high'), m('pixels', 'a C64 colour (0-15) a pixel, row by row'),
+    m('x', 'where the 40 × 25 characters start: the column of their first pixel'), m('y', 'the row of their first pixel'),
+    m('mc', 'read and draw: true for a multicolour bitmap'), m('bitmap', 'read and draw: its 8000 bytes of bitmap'), m('screen', 'read and draw: its 1000 bytes of screen'),
+    m('colorRam', 'read and draw: its 1000 bytes of colour RAM'), m('background', 'read and draw: its background colour'), m('format', 'read: the paint program\'s format it was in'),
+  ],
+  picBitmap: [
+    m('mc', 'true for a multicolour bitmap, false for a hires one'), m('bitmap', 'its 8000 bytes of bitmap'), m('screen', 'its 1000 bytes of screen (the colours of each cell)'),
+    m('colorRam', 'its 1000 bytes of colour RAM (multicolour: each cell\'s %11 colour)'), m('background', 'the background ($d021; a hires picture\'s: the border)'), m('off', 'how many of its 64,000 pixels came out another colour than the picture\'s'),
+  ],
+  picCompare: [
+    m('same', 'true when no pixel differs'), m('pixels', 'how many pixels differ'), m('box', 'the box round them: { x, y, width, height }, or null'),
+    m('cells', 'the characters they are in: { col, row } of the 40 × 25'), m('border', 'how many of them are outside the characters'),
+  ],
+  picSaved: [m('name', 'the file\'s name'), m('format', 'the format it was written in'), m('size', 'its size in bytes'), m('off', 'how many pixels came out another colour (a bitmap\'s format)')],
   scriptBlock: [
     m('run', 'true when a script block runs the script, false when it is run by itself (the inputs are then the values its declarations give)'),
     m('about', 'what the script says it does: its // @about line'),
@@ -1021,6 +1049,7 @@ export const JS_MEMBERS: Readonly<Record<JsType, readonly JsMember[]>> = {
     m('call', 'call("name" or address, { a, x, y, c }): call a routine with the ROMs, the I/O and the interrupts there; gives { a, x, y, p, c, z, n }', true),
     m('type', 'type("RUN\\r"): keys into the keyboard buffer (at most 10; \\r is RETURN)', true),
     m('screen', 'screen(): the text screen as its 25 lines', true),
+    m('picture', 'picture(): its screen as the VIC shows it now, the border with it: { width, height, pixels, x, y } (384 × 272, a C64 colour a pixel; pictures.save(pic, "shot.png") and the rest take it)', true),
     m('load', 'load(bytes, at): bytes into its RAM', true), m('loadPrg', 'loadPrg(prg): a PRG into its RAM; gives its load address', true),
     m('peek', 'peek(address): a byte as the CPU reads it (a ROM where one is mapped in)', true),
     m('pc', 'the program counter, read and set'), m('a', 'A, read and set'), m('x', 'X, read and set'), m('y', 'Y, read and set'),
@@ -1163,6 +1192,7 @@ export function jsTypeOf(expr: string, source: string, depth = 0): JsType | null
   if (e === 'gui' && !ownName('gui', source)) return 'gui';
   if (e === 'loaders') return 'loaders';
   if (e === 'screen' && !ownName('screen', source)) return 'screen';
+  if (e === 'pictures' && !ownName('pictures', source)) return 'pictures';
   if (python && /^[A-Za-z_]\w*$/.test(e)) {
     const n = esc(e), V = String.raw`[\w.()\[\]"']+`;
     // r = cpu.call(…)
@@ -1228,11 +1258,12 @@ export function jsTypeOf(expr: string, source: string, depth = 0): JsType | null
     if (on === 'dbgSession' || on === 'dbgC64') {
       if (/^(?:step|over|out|loop|run|runFor|runTo|runFrames|runSeconds|runToRaster|press|back|backOver|backOut|restoreSnapshot)$/.test(name)) return 'dbgStop';
       if (name === 'takeSnapshot' || name === 'snapshot') return 'dbgSnap';
+      if (name === 'picture') return 'picture';
       return name === 'get' || name === 'memory' ? 'bytes' : name === 'code' || name === 'screen' ? 'texts' : name === 'trace' ? 'dbgTraces' : name === 'profile' ? 'dbgProfile' : name === 'coverage' || name === 'written' ? 'ranges'
         : name === 'stack' || name === 'calls' || name === 'history' || name === 'findings' || name === 'sprites' || name === 'vicLines' || name === 'vicWrites' || name === 'loads' ? 'list' : null;
     }
-    if (on === 'dbgSnap') return name === 'get' ? 'bytes' : name === 'screen' ? 'texts' : name === 'diff' ? 'ranges' : null;
-    if (on === 'dbgLive') return name === 'snapshot' ? 'dbgSnap' : name === 'get' ? 'bytes' : name === 'code' || name === 'screen' ? 'texts' : name === 'trace' ? 'dbgTraces' : name === 'profile' ? 'dbgProfile' : name === 'coverage' ? 'ranges' : name === 'stack' || name === 'calls' || name === 'findings' || name === 'loads' ? 'list' : null;
+    if (on === 'dbgSnap') return name === 'get' ? 'bytes' : name === 'screen' ? 'texts' : name === 'diff' ? 'ranges' : name === 'picture' ? 'picture' : null;
+    if (on === 'dbgLive') return name === 'snapshot' ? 'dbgSnap' : name === 'picture' ? 'picture' : name === 'get' ? 'bytes' : name === 'code' || name === 'screen' ? 'texts' : name === 'trace' ? 'dbgTraces' : name === 'profile' ? 'dbgProfile' : name === 'coverage' ? 'ranges' : name === 'stack' || name === 'calls' || name === 'findings' || name === 'loads' ? 'list' : null;
     if (on === 'assembler') return name === 'check' || name === 'assemble' ? 'asmChecked' : name === 'read' || name === 'blockText' || name === 'template' || name === 'rename' || name === 'write' ? 'text' : name === 'lines' ? 'texts' : name === 'bytes' ? 'bytes' : null;
     if (on === 'asmChecked') return name === 'get' || name === 'lineBytes' || name === 'release' ? 'bytes' : name === 'cycles' ? 'asmCycles' : name === 'nameAt' ? 'text' : null;
     if (on === 'cartridges') return name === 'create' || name === 'open' || name === 'fromProgram' ? 'cartImage' : name === 'layout' ? 'cartLayout' : name === 'cbm80' ? 'bytes' : null;
@@ -1245,7 +1276,8 @@ export function jsTypeOf(expr: string, source: string, depth = 0): JsType | null
     if (on === 'loader') return name === 'find' ? 'loaderFile' : name === 'group' ? 'loaderGroup' : name === 'load' ? 'file' : name === 'at' ? 'loaderFiles' : null;
     if (on === 'brokkr') return name === 'pack' ? 'packed' : name === 'crunch' ? 'crunched' : name === 'mem' ? 'memFile' : name === 'decrunch' ? 'bytes' : name === 'decruncher' ? 'text' : null;
     if (on === 'sindri') return name === 'unpack' ? 'unpacked' : name === 'c64' ? 'machine' : name === 'prg' ? 'bytes' : name === 'disassemble' || name === 'basic' ? 'texts' : null;
-    if (on === 'machine') return name === 'call' ? 'regs' : name === 'run' ? 'ran' : name === 'screen' ? 'texts' : null;
+    if (on === 'machine') return name === 'call' ? 'regs' : name === 'run' ? 'ran' : name === 'screen' ? 'texts' : name === 'picture' ? 'picture' : null;
+    if (on === 'pictures') return name === 'bitmap' ? 'picBitmap' : name === 'file' ? 'bytes' : name === 'save' ? 'picSaved' : name === 'compare' ? 'picCompare' : name === 'crop' || name === 'read' || name === 'draw' ? 'picture' : null;
     if (on === 'disk' && (name === 'read' || name === 'sector')) return 'bytes';
     if (on === 'bytes' && (name === 'subarray' || name === 'slice')) return 'bytes';
     if (on === 'bytes' && name === 'join') return 'text';
@@ -1341,6 +1373,10 @@ export function jsTypeOf(expr: string, source: string, depth = 0): JsType | null
   if (on === 'area') return name === 'name' ? 'text' : null;
   if (on === 'machine') return name === 'mem' ? 'bytes' : null;
   if (on === 'screen') return name === 'codes' || name === 'colors' ? 'bytes' : null;
+  if (on === 'pictures') return name === 'formats' ? 'texts' : null;
+  if (on === 'picture' || on === 'picBitmap') return name === 'pixels' || name === 'bitmap' || name === 'screen' || name === 'colorRam' ? 'bytes' : name === 'format' ? 'text' : null;
+  if (on === 'picCompare') return name === 'cells' ? 'list' : null;
+  if (on === 'picSaved') return name === 'name' || name === 'format' ? 'text' : null;
   if (on === 'unpacked') return name === 'bytes' || name === 'prg' ? 'bytes' : name === 'layers' ? 'layers' : name === 'listing' ? 'texts' : name === 'packer' || name === 'stop' ? 'text' : null;
   if (on === 'layer') return name === 'written' ? 'ranges' : name === 'what' || name === 'kind' || name === 'packer' ? 'text' : null;
   return null;

@@ -74,6 +74,11 @@
  *                            the top left 40×25 at $0400 (mem[0x0400 + 40 * row + col]), their colours at $d800, the
  *                            border at $d020 and the background at $d021 (where no file and no scratchpad is), so that
  *                            what the script or the program's code writes there is on it
+ *   pictures                 pictures of the C64's screen, as the camera of the C64 screen takes them (script-pictures.ts):
+ *                            pictures.save(pic, "title.png") (or .kla, .ocp, .art, .dd, .bin, .prg, .asm), file(pic,
+ *                            format) for the bytes, bitmap(pic) the picture made a C64 bitmap, compare(a, b) what
+ *                            differs, crop, read(bytes) a paint program's file and draw(bitmap); a picture is what a
+ *                            session's, a snapshot's, debug.live's or a sindri.c64() machine's picture() gives
  *   block                    what a script block of an Assembler project's source gives the script and takes from it
  *                            (script-block.ts): block.inputs and block.input(name) are the values of the inputs the
  *                            script declares (// @in count: word = 256), block.output(name, value) gives an output it
@@ -112,6 +117,7 @@ import { debugApi, type ScriptDebugData, type ScriptDebugRequest } from './scrip
 import { libraryApi, type ScriptLibraryData, type ScriptLibraryRequest } from './script-library';
 import { sidApi, type ScriptSidData, type ScriptSidRequest } from './script-sid';
 import { guiApi, type ScriptGuiHost } from './script-gui';
+import { picturesApi } from './script-pictures';
 import { blockApi, scriptBlockSpec, type ScriptBlockData, type ScriptBlockResult } from './script-block';
 import { SCREEN_C64, screenApi, screenMemory, screenRanges, screenRoutine, screenTraps, TextScreen, type ScreenSize } from './script-screen';
 import type { Addr, ScriptCode, UserScript } from './types';
@@ -409,7 +415,8 @@ export function runCode(env: ScriptEnv, script: Pick<UserScript, 'source' | 'pad
     const cartridges = cartridgesApi(extras.cartridges ?? null, { addr, save: saveImage }, r => { cartAsked = r; });
     const screen = screenApi(scr, { mem, addr, show, machine: v => sindriMachine(v) ?? debugC64Machine(v) });
     const block = blockApi(scriptBlockSpec(script.source, engine.code), extras.block ?? null, r => { blockGave = r; });
-    given = { mem, addr, pad, cpu, print, hex, word, setWord, ...api, files, disk, sindri, brokkr, loader, loaders, exporter, build, sid, library, blocks, snapshot, scripts, disks, tapes, cartridges, assembler, debug, save, screen, gui: windows.gui, block };
+    const pictures = picturesApi({ addr, save: saveImage });
+    given = { mem, addr, pad, cpu, print, hex, word, setWord, ...api, files, disk, sindri, brokkr, loader, loaders, exporter, build, sid, library, blocks, snapshot, scripts, disks, tapes, cartridges, assembler, debug, save, screen, gui: windows.gui, block, pictures };
     error = engine.run(given, script.source, show, windows.finish);
   } catch (e) {
     const line = errorLine(e);

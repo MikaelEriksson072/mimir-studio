@@ -95,7 +95,7 @@ describe('what Sindri\'s values have', () => {
   const labels = (before: string, source = '') => jsMembers(before, '', source)?.map(x => x.label);
   it('sindri., a C64 of its, what an unpack gives and its layers', () => {
     expect(labels('sindri')).toEqual(['unpack', 'c64', 'disassemble', 'basic', 'sys', 'prg', 'roms']);
-    expect(labels('sindri.c64()')).toEqual(['mem', 'run', 'call', 'type', 'screen', 'load', 'loadPrg', 'peek', 'pc', 'a', 'x', 'y', 's', 'p', 'cycles']);
+    expect(labels('sindri.c64()')).toEqual(['mem', 'run', 'call', 'type', 'screen', 'picture', 'load', 'loadPrg', 'peek', 'pc', 'a', 'x', 'y', 's', 'p', 'cycles']);
     const src = 'const m = sindri.c64({ disk: false });\nconst r = sindri.unpack(disk.read("A"));\nconst s = m.run({ until: 0x0810 });\nfor (const layer of r.layers) {\n}\n';
     expect(labels('m', src)).toContain('screen');
     expect(labels('r', src)).toEqual(['unpacked', 'packer', 'start', 'end', 'entry', 'port', 'basic', 'bytes', 'prg', 'layers', 'listing', 'stop', 'drive', 'cycles', 'ms']);
@@ -398,6 +398,26 @@ describe('what the build\'s values have', () => {
     expect(names('f', src)).toEqual(['name', 'source', 'ok', 'same', 'total', 'start', 'end', 'bytes', 'prg', 'errors']);
     expect(jsTypeOf('build.last.files[0].prg', src)).toBe('bytes');
     expect(jsTypeOf('build.requests[0]', src)).toBe('text');
+  });
+});
+
+describe('what the pictures\' values have', () => {
+  const names = (before: string, source = '') => jsMembers(before, '', source)?.map(x => x.label);
+  it('pictures., a picture from each place, what save, bitmap and compare give', () => {
+    expect(names('pictures')).toEqual(['save', 'file', 'bitmap', 'compare', 'crop', 'read', 'draw', 'formats']);
+    const src = 'const live = debug.live.picture();\nconst m = sindri.c64();\nconst p = m.picture();\nconst c = debug.c64();\nconst q = c.picture();\nconst b = pictures.bitmap(p);\nconst d = pictures.compare(p, q);\nconst s = pictures.save(p, "a.png");\nconst r = pictures.read(disk.read("PIC"));\n';
+    for (const v of ['live', 'p', 'q', 'r', 'pictures.crop(p)', 'pictures.draw(b)', 'debug.live.snapshot().picture()']) expect(jsTypeOf(v, src), v).toBe('picture');
+    expect(names('p', src)).toEqual(['width', 'height', 'pixels', 'x', 'y', 'mc', 'bitmap', 'screen', 'colorRam', 'background', 'format']);
+    expect(names('b', src)).toEqual(['mc', 'bitmap', 'screen', 'colorRam', 'background', 'off']);
+    expect(names('d', src)).toEqual(['same', 'pixels', 'box', 'cells', 'border']);
+    expect(names('s', src)).toEqual(['name', 'format', 'size', 'off']);
+    expect(jsTypeOf('p.pixels', src)).toBe('bytes');
+    expect(jsTypeOf('b.bitmap', src)).toBe('bytes');
+    expect(jsTypeOf('pictures.file(p, "koala")', src)).toBe('bytes');
+    expect(jsTypeOf('pictures.formats', src)).toBe('texts');
+    expect(names('debug.live')).toContain('picture');
+    // a name of the script's own is not the API's
+    expect(jsTypeOf('pictures', 'const pictures = [];')).toBeNull();
   });
 });
 

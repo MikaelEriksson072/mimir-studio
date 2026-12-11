@@ -18,6 +18,9 @@
  *   findings()                   the re-assembler: what ran that the listing does not have as code
  *   coverage(), ran(address)     what ran
  *   screen()                     the whole C64's text screen, its 25 lines
+ *   picture()                    the whole C64's screen as the debugger's C64 screen shows it: { width, height, pixels,
+ *                                x, y } (384 × 272, a C64 colour a pixel; running, the last frame drawn whole), for
+ *                                pictures.save and the rest (script-pictures.ts); null in memory only
  *   loads(), tape, typed, has    the KERNAL's loads, the datasette, what was typed to start, what the C64 was given
  *   hits                         how many times each breakpoint was reached: { address, hits }
  *   canFreeze, frozen            a cartridge's freeze button
@@ -46,6 +49,7 @@ import { asmMachineMemory } from './asm-project';
 import type { RasterSummary } from './asm-raster';
 import type { MediaCall } from './c64/media-log';
 import type { RasterBeam } from './c64/vicscreen';
+import { shotCharsAt } from './c64/screen-shot';
 import { OPC } from './cpu/opcodes';
 import type { RunFinding } from './reasm-debug';
 import type { TraceEntry } from './run-trace';
@@ -74,6 +78,8 @@ export interface ScriptDebugLive {
   raster: RasterSummary | null;
   findings: RunFinding[];
   screen: string[] | null;
+  /** the whole C64's picture as its screen shows it (running: the last frame drawn whole) */
+  picture: { width: number; height: number; pixels: Uint8Array } | null;
   typed: string | null; has: string[];
   canFreeze: boolean; frozen: boolean;
   tape: { pos: number; length: number; motor: boolean } | null;
@@ -146,6 +152,7 @@ export function debugLiveData(m: ScriptMachine | AsmC64, o: Pick<ScriptDebugLive
     raster: whole ? whole.rasterTime(o.name) : null,
     findings: o.findings ?? [],
     screen: whole ? c64ScreenLines(whole.m) : null,
+    picture: whole ? (p => ({ width: p.width, height: p.height, pixels: p.pixels.slice() }))(whole.picture(!o.running)) : null,
     typed: whole ? whole.typed : null, has: o.has ?? [],
     canFreeze: !!whole?.canFreeze, frozen: !!whole?.cart?.frozen,
     tape: whole ? whole.tapeAt : null,
@@ -211,6 +218,7 @@ export function liveApi(d: ScriptDebugLive | null, ctx: LiveCtx, push: (c: Scrip
     coverage: () => (d ? d.cover.map(r => Object.freeze({ ...r })) : []),
     ran(a: unknown) { const x = at(a); return !!d && d.cover.some(r => x >= r.start && x < r.end); },
     screen: () => (d?.screen ? [...d.screen] : null),
+    picture: () => (d?.picture ? { width: d.picture.width, height: d.picture.height, pixels: d.picture.pixels.slice(), ...shotCharsAt(d.picture.width, d.picture.height) } : null),
     loads: () => (d ? d.loads.map(c => Object.freeze({ ...c })) : []),
     /* ---- what it is asked to do ---- */
     step(n?: unknown) { const k = n == null ? 1 : Number(n); if (!Number.isInteger(k) || k < 1 || k > 100_000) throw new RangeError(`debug.live.step: how many instructions, 1 to 100000 (not ${String(n)})`); push({ do: 'step', n: k }); },

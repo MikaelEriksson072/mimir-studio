@@ -25,12 +25,16 @@
  *                                      interrupts there: the registers as it left them
  *       m.type(text)                   keys into the keyboard buffer (at most 10; "\r" is RETURN)
  *       m.screen()                     the text screen as its 25 lines
+ *       m.picture()                    its screen as the VIC shows it now, the border with it: { width, height,
+ *                                      pixels, x, y } (384 × 272, a C64 colour a pixel, drawn from the VIC's
+ *                                      registers as they are; pictures.save and the rest take it)
  *
  * The machine is Sindri's own, the one Unpack runs a program in: cycle by cycle, with the VIC, the CIAs, the SID's
  * third oscillator and a true 1541.
  * ===================================================================== */
 import { basicLines, disassemble as disasm, driveWith, findSys, listLine, readyC64, unpack, type C64, type Roms } from '@mimir/sindri';
 import { monitorChar } from './c64/monitor';
+import { vicScreen, vicState } from './c64/vicscreen';
 import { depackerText, packerNames } from './sindri';
 import { h2, h4 } from './util/hex';
 
@@ -211,6 +215,7 @@ function machine(c: C64, ctx: SindriContext): Record<string, unknown> {
       c.ram.set(keys, 0x0277); c.ram[0xc6] = keys.length;
     },
     screen: (): string[] => c64ScreenLines(c),
+    picture: () => ({ ...vicScreen(vicState(c.vic.regs, c.vicBank, c.ram), c.ram, c.color, c.chargen), x: 32, y: 35 }),
   };
   for (const r of ['a', 'x', 'y', 's', 'pc'] as const) Object.defineProperty(m, r, { enumerable: true, get: () => cpu[r], set: (v: number) => { cpu[r] = r === 'pc' ? v & 0xffff : v & 0xff; } });
   Object.defineProperty(m, 'p', { enumerable: true, get: () => cpu.p, set: (v: number) => { cpu.p = v & 0xff; } });

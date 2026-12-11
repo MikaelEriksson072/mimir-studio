@@ -161,3 +161,66 @@ test('a picture of a script\'s C64 screen: its text in hires, the same pixel for
   expect(b[2 + 9000]).toBe(0);
 });
 
+
+test('a script takes the debugger\'s C64 screen (debug.live.picture()) and saves it with pictures as a Koala Painter picture and a PNG', async ({ app, page, workDir }) => {
+  test.setTimeout(120_000);
+  const file = join(workDir, 'mcbitmap.prg');
+  writeFileSync(file, Uint8Array.from(PRG));
+  await waitForListing(page);
+  await stubDialogs(app, { open: [file] });
+  await page.keyboard.press('Control+o');
+  await expect(toast(page, 'Loaded mcbitmap.prg at $0801')).toBeVisible();
+  await waitForListing(page);
+  const editor = page.locator('.scr-editor:visible');
+  const printed = page.getByLabel('What the run printed');
+  const made = page.getByRole('list', { name: 'Files the run made' });
+
+  await test.step('Debug in the whole C64, run on to the loop and paused: the bitmap is drawn', async () => {
+    await page.getByRole('group', { name: 'Debug in Mimir' }).getByRole('button', { name: /^Debug/ }).click();
+    await expect(listing(page).locator('.row.at-pc .adr')).toHaveText('080d', { timeout: 30_000 });
+    await page.keyboard.press('Control+Enter');
+    await expect(page.getByRole('button', { name: 'Pause' }).first()).toBeVisible();
+    // (the PC in the loop at $0856 once a pause finds it there: the bitmap, the screen and colour RAM are written)
+    await expect(async () => {
+      await page.getByRole('button', { name: 'Pause' }).first().click({ timeout: 2000 });
+      await expect(listing(page).locator('.row.at-pc .adr')).toHaveText('0856', { timeout: 2000 });
+    }).toPass({ timeout: 30_000 });
+  });
+
+  await test.step('pictures. lists what it has; the script reads the picture, makes it a bitmap and saves it twice', async () => {
+    await page.getByRole('tab', { name: 'Scripts' }).click();
+    await page.getByRole('button', { name: 'New JavaScript script' }).first().click();
+    await editor.locator('.view-lines').click();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('Delete');
+    await page.keyboard.type('pictures.');
+    await expect(page.locator('.suggest-widget.visible .monaco-list-row .label-name')).toHaveText(['save', 'file', 'bitmap', 'compare', 'crop', 'read', 'draw', 'formats']);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('Delete');
+    await page.keyboard.insertText([
+      'const p = debug.live.picture(), b = pictures.bitmap(p);',
+      'print(p.width, p.height, p.x, p.y, b.mc, b.off, b.background, hex(b.bitmap[0], 2), hex(b.screen[0], 2), b.colorRam[0]);',
+      'const k = pictures.save(p, "shot.kla"), png = pictures.save(p, "shot.png");',
+      'print(k.format, k.size, k.off, png.format, png.size > 100);',
+      'print(pictures.compare(pictures.crop(p), pictures.draw(b)).same);',
+    ].join('\n') + '\n');
+    await page.locator('button.scr-run:visible').click();
+    await expect(printed).toHaveText('384 272 32 35 true 0 0 $1b $25 7\nkoala 10003 0 png true\ntrue', { timeout: 30_000 });
+    await expect(made.getByRole('listitem')).toHaveText([/^shot\.kla10003 bytesSave…$/, /^shot\.png\d+ bytesSave…$/]);
+  });
+
+  await test.step('Save… writes the Koala Painter picture as the camera does: the bitmap, the screen matrix, colour RAM and the background', async () => {
+    const out = join(workDir, 'shot.kla');
+    await stubDialogs(app, { save: out });
+    await made.getByRole('listitem').first().getByRole('button', { name: 'Save…' }).click();
+    await expect.poll(() => { try { return readFileSync(out).length; } catch { return 0; } }, { timeout: 10_000 }).toBe(10003);
+    const b = readFileSync(out);
+    expect([b[0], b[1]]).toEqual([0x00, 0x60]);
+    expect(all(b, 2, 8000, 0x1b)).toBe(true);
+    expect(all(b, 8002, 1000, 0x25)).toBe(true);
+    expect(all(b, 9002, 1000, 0x07)).toBe(true);
+    expect(b[10002]).toBe(0);
+    await shot(page, 'screen-picture-3-script');
+  });
+});

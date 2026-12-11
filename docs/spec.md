@@ -4122,6 +4122,34 @@ $06, $08` i `.asm`-filen efter en körning.
     rasterdelning i den) räknas pixlarna som blir en annan färg, och menyn (*32,000 pixels differ*) och toasten efter
     sparandet säger hur många. Rubrikens `overflow: hidden` klipper allt som går utanför den, så menyn är en portal med
     fast position under kameran; ett klick utanför eller Esc stänger den (fokus tillbaka på kameran).
+  - **Bilder av skärmen i skript** (2026-12-11, användarens önskan: "ge api från screen shots till scripts, tänk ut ett
+    par bra funktioner"; `core/script-pictures.ts`, globalen `pictures`, i JavaScript och Python). Funktionerna och
+    namnen är mina val, inte användarens ord. Det kameran gör, för de bilder ett skript har. En bild är `{ width,
+    height, pixels, x, y }`: en C64-färg (0-15) per pixel, rad för rad, och var de 40 × 25 teckens 320 × 200 börjar
+    (utan `x`, `y`: 32, 35 i VIC:ens 384 × 272, annars mitt i bilden; `shotCharsAt`). Bilderna kommer från
+    `debug.live.picture()` (nytt: appens debuggers C64-skärm, `ScriptDebugLive.picture`, under körning den senaste
+    hela bilden, annars bilden som skärmen visar den nu; `null` i minnet), en sessions och en snapshots `picture()`
+    (`debug.c64`, fanns), och `m.picture()` på en maskin från `sindri.c64()` (nytt: skärmen som VIC:en visar den med
+    registren som de står, `vicScreen`). Funktionerna:
+    - `pictures.save(bild, "titel.png", { format, mode })`: en fil körningen gjort (*Last run*: *To the project…*,
+      *Save…*), i det format namnets ändelse säger (`.png`, `.kla`, `.ocp`, `.art`, `.dd`, `.bin`, `.prg`, `.asm`)
+      eller `format`; ger `{ name, format, size, off }`.
+    - `pictures.file(bild, format, { mode, load, label })`: filens bytes. `png` (bilden som den är, med ramen:
+      4 bitar per pixel med C64-paletten, `core/c64/png.ts`, egen deflate då skriptens worker inte har någon canvas),
+      `koala`, `ocp`, `art`, `doodle`, `bin`, `prg` (vid `load`, annars $2000) och `asm` (Kick Assembler-källa,
+      etiketter av `label`).
+    - `pictures.bitmap(bild, { mode })`: bilden gjord till en bitmapp som kameran gör den, `{ mc, bitmap, screen,
+      colorRam, background, off }` (`mode` `"auto"`: det slag som behåller mest, hires vid lika; `"multicolour"`,
+      `"hires"`); det `library.add("bitmaps", …)` tar.
+    - `pictures.compare(a, b)`: vad som skiljer två bilder av samma storlek: `{ same, pixels, box, cells, border }`
+      (rutan runt pixlarna, tecknen de ligger i som `{ col, row }`, hur många som är i ramen).
+    - `pictures.crop(bild, x, y, bredd, höjd)`: en del av en bild, utan del de 320 × 200 (så att ramens färg inte
+      räknas i en jämförelse); `x`, `y` följer med.
+    - `pictures.read(bytes, format)`: ett ritprograms fil (Koala, Advanced Art Studio, Art Studio, Doodle; formatet
+      av längden och laddadressen när det inte sägs) som en bild på 320 × 200 med bitmappens delar och `format`;
+      `pictures.draw(delar)` ritar en bitmapps delar (det `bitmap` ger, ett bibliotekets objekt, `color_ram` i en
+      Python-dict också). En bild med en bitmapps delar sparas av dem i deras slag, utan omräkning.
+    - `pictures.formats`: formaten `file()` skriver.
   - **Skärmeditorn** (`TextScreen`) är KERNAL:ens som CHROUT driver den: PETSCII skrivs där markören står,
     färgkoderna, RVS ON/OFF, CLR och HOME, markörförflyttningarna, DEL och INST, citatläge (kontrollkoder inom citat
     visas inverterade), båda teckenseten ($0e/$8e), logiska rader på två rader (en rad som går förbi sista kolumnen

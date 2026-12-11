@@ -71,7 +71,9 @@ export {
   findPictureColors, flatColors, picture, pictureData, pictureFormatName, pictureFormatOf, pictureFromData, PICTURE_FORMATS, PICTURE_FORMATS_HIRES, PICTURE_FORMATS_MC, PICTURE_INFO, PICTURE_READS, readPicture, writePicture,
   type C64Picture, type PictureColors, type PictureColorsAt, type PictureFormat, type PictureFormatInfo,
 } from './c64/pictures';
-export { shotBorder, shotHires, shotMulticolor, shotOffText, shotPictures, shotSource, SHOT_LOAD, type ScreenShot, type ShotPicture } from './c64/screen-shot';
+export { drawPicture, shotBorder, shotCharsAt, shotHires, shotMulticolor, shotOffText, shotPictures, shotPng, shotSource, SHOT_LOAD, type ScreenShot, type ShotPicture } from './c64/screen-shot';
+export { crc32, pngIndexed, zlibDeflate } from './c64/png';
+export { picturesApi, PICTURE_FILE_FORMATS, type PicturesContext } from './script-pictures';
 export { artStudioPicture, ART_STUDIO_LOAD, BITMAP_SIZE, gfxSource, koalaPicture, KOALA_LOAD, SCREEN_SIZE, type GfxFileColors, type GfxFileKind } from './c64/gfxfiles';
 export { findPetsciiAnims, type PetsciiAnim, type PetsciiFrame, type PetsciiPlayer, type PetsciiSequence } from './c64/petscii-anim';
 export { findStorePlayers, readStoreStream, spindleStoreAnims, storePagesText, storePlayerAt, storeStreamStarts, type SpindleStoreAnim, type StoreAnim, type StorePlayer } from './c64/store-anim';

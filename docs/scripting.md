@@ -469,6 +469,7 @@ Each is in the [API reference](scripting-api.md) with all its members; the edito
 | [`sindri`](scripting-api.md#api-g-sindri) | Sindri: the unpacker on a file, a whole C64 to run, type into and read the screen of, the disassembler, BASIC lines |
 | [`brokkr`](scripting-api.md#api-g-brokkr) | Brokkr: a program packed to a file that unpacks itself, streams crunched and decrunched |
 | [`debug`](scripting-api.md#api-g-debug) | a debugger over the script's memory (`debug.start`) or in a whole C64 of the script's own (`debug.c64`): step, over, out, loop, breakpoints with conditions, watches, stops on access, the stack and the calls, the trace, the profile, what ran, the raster, the screen, keys and joystick; the app's own debugger (the re-assembler's, the Assembler's) read as it stands and told what to do (`debug.live`), its breakpoints, stops and watches set, its Debug started |
+| [`pictures`](scripting-api.md#api-g-pictures) | pictures of the C64's screen, as the camera of the C64 screen takes them: saved as PNG, Koala, Art Studio, Advanced Art Studio, Doodle, the bitmap's bytes, a PRG or Kick Assembler source; made a bitmap, compared, cut, a paint program's file read: [Pictures of the C64's screen](#g-pictures) |
 | [`block`](scripting-api.md#api-g-block) | what a [script block](#g-script-blocks) of an Assembler project's source gives the script and takes from it: the inputs it declares with `@in`, the outputs it gives with `block.output` |
 | [`assembler`](scripting-api.md#api-g-assembler) | the Assembler project's files read and changed, its program checked (names, lines, cycles, exports, releases), a source of the script's own assembled |
 | [`build`](scripting-api.md#api-g-build) | the last build, and a verify, a Build & Run or a start of a PRG of the script's own asked for |
@@ -1439,6 +1440,68 @@ const a = l.snapshot("before the boss"), b = l.snapshot();       // by name, and
 if (a && b) for (const r of a.diff(b, 0x0002, 0x0400)) print("not the same: " + hex(r.start) + "-" + hex(r.end - 1));
 l.runTo("level_done"); l.takeSnapshot("level done");             // asked: taken where the run stops
 l.restoreSnapshot("before the boss");                            // and the C64 set back to it
+```
+
+### <a id="g-pictures"></a>Pictures of the C64's screen
+
+The camera in the C64 screen's head saves what the screen shows; `pictures` does it from a script. A picture is
+`{ width, height, pixels }`, a C64 colour (0-15) a pixel, row by row, and `x`, `y` where the 40 × 25 characters'
+320 × 200 start in it: what `debug.live.picture()` gives (the app's debugger's C64 screen: running, the last frame
+drawn whole; `null` in memory only), what a session of `debug.c64()` and its snapshots give with `picture()`,
+and a machine of `sindri.c64()` with `m.picture()` (its screen as the VIC shows it at that moment). All of them
+are the VIC's 384 × 272, the border with it; a picture of the script's own may be any size (without `x` and `y`
+its 320 × 200 is taken from its middle).
+
+`pictures.save(pic, "title.png")` makes it a file of the run, listed under *Last run* (*To the project…*,
+*Save…*), in the format its name's extension says: `.png` (the picture as it is, the border with it), `.kla`
+(Koala), `.ocp` (Advanced Art Studio), `.art` (Art Studio), `.dd` (Doodle), `.bin` (the bitmap's 8000 bytes),
+`.prg` (them at $2000, or at `{ load }`) or `.asm` (Kick Assembler source: the bitmap, the screen matrix, colour
+RAM and the background under labels made of the name); `{ format }` says it when the name does not.
+`pictures.file(pic, format)` gives the bytes instead, to put on a disk or in the library. A bitmap's formats make
+the picture a C64 bitmap first, as the camera does: each 8 × 8 cell gets the colours a cell can have, and what it
+gives says how many pixels came out another colour (`off`). `pictures.bitmap(pic, { mode })` gives that bitmap's
+parts, `{ mc, bitmap, screen, colorRam, background, off }` (mode `"auto"`, the kind that keeps more of it, or
+`"multicolour"` or `"hires"`), which `library.add("bitmaps", …)` takes too.
+
+`pictures.compare(a, b)` says what differs between two pictures of the same size: `{ same, pixels, box, cells,
+border }`, the box round the pixels that differ, the characters they are in (`{ col, row }`) and how many are in
+the border; `pictures.crop(pic, x, y, width, height)` cuts a part out (with nothing said: the 320 × 200, so that
+the border's colour does not count). `pictures.read(bytes)` reads a paint program's file as a picture of 320 × 200
+with its bitmap's parts, and `pictures.draw(parts)` draws a bitmap's parts.
+
+```js
+// the program's bitmap at $2000 with its screen at $0400 and colour RAM at $d800, drawn and saved
+const pic = pictures.draw({ mc: true, bitmap: mem.subarray(0x2000, 0x2000 + 8000), screen: mem.subarray(0x0400, 0x0400 + 1000), colorRam: mem.subarray(0xd800, 0xd800 + 1000), background: mem[0xd021] & 15 });
+pictures.save(pic, "title.png");
+const kla = pictures.save(pic, "title.kla");
+print("title.kla: " + kla.size + " bytes, " + kla.off + " pixels not as they were");
+// read back, it is the same picture
+print(pictures.compare(pictures.read(pictures.file(pic, "koala")), pic).same);
+```
+
+In a whole C64 a picture is taken where the script wants it, and two of them say what a key did to the screen:
+
+```js norun
+const c = debug.c64();
+c.runSeconds(4);                                // the title screen
+const title = c.picture();
+pictures.save(title, "title.png");
+pictures.save(title, "title.kla");              // multicolour: the colours each cell can have
+c.press("space"); c.runFrames(50);
+const d = pictures.compare(pictures.crop(title), pictures.crop(c.picture()));
+print(d.same ? "the screen is the same" : d.pixels + " pixels changed, in " + d.cells.length + " characters, within " + JSON.stringify(d.box));
+// the app's debugger's screen as it stands now
+const live = debug.live.picture();
+if (live) pictures.save(live, "debugger.png");
+```
+
+In Python the options are keywords and the bytes are Python's:
+
+```py
+pic = pictures.draw({"mc": True, "bitmap": mem[0x2000:0x2000 + 8000], "screen": mem[0x0400:0x0400 + 1000], "colorRam": mem[0xd800:0xd800 + 1000], "background": mem[0xd021] & 15})
+hires = pictures.bitmap(pic, mode="hires")
+print("as hires,", hires.off, "pixels are another colour")
+pictures.save(pic, "title.art")
 ```
 
 ### Set the re-assembler's breakpoints, stops and watches
