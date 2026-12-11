@@ -21,7 +21,7 @@ import { ProfilePane } from './AsmProfile';
 import { keepInView, useTracedSince } from '../lib/livecode';
 import { usePcFlash } from '../lib/pcflash';
 import { asListed, copiedFrom, listedAt, liveBytes, liveLines, liveRangeText, liveSpan, LIVE_CODE, type LiveLine, type LiveListed, loadStopChoices, loadStopText, sameLoadStop, VIC_BANK, type LoadStop, type MediaTimeline, type VicLineUse, type VicSpriteShow, type VicWriteMark } from '@mimir/core';
-import { RunBack, VIC_SCREEN, type BackEnd, type BackFrame, type BackStops } from '@mimir/core';
+import { RunBack, VIC_SCREEN, type BackEnd, type BackFrame, type BackStops, type FilmMarks } from '@mimir/core';
 import { screenHitText, screenKey, type ScreenHit, type ScreenStop } from '@mimir/core';
 import { keepWatchSeen, newWatchState, watchAfter, watchBefore, watchCond, watchNext, watchOnSentence, watchSet, type WatchHit, type WatchSet, type WatchState, AsmC64, asmC64Text, asmEndText, asmLoopAt, asmLoopLeft, asmMachineMemory, c64Held, c64Key, C64Pace, C64_TURBO, PAL_CLOCK, cartModeName, crtMode, endedWell, h2, h4, reasmC64, reasmCallSite, reasmDebugProgram, reasmMachine, SPACE,
   type AccessStop, type Addr, type AnalysisResult, type AsmC64DiskLoad, type AsmC64TapeLoad, type C64Key, type ReasmDebugProgram, type ReasmDebugProject, type RasterBeam, type Roms, type ScriptMachine, type VicScreen } from '@mimir/core';
@@ -505,9 +505,10 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   /** the C64's picture shown: stopped (`now`) this frame as far as the beam has got; running, the last frame drawn
    *  whole, or slower than the C64 (`slow`) the picture as the beam draws it, the frame before after the beam */
   const showPic = (m: AsmC64, now: boolean, slow = false) => useRun.setState(s => ({ pic: { p: slow ? m.pictureSoFar() : m.picture(now), n: (s.pic?.n ?? 0) + 1, beam: m.beam(), lines: m.vicLines(now || slow), writes: m.vicWrites(now || slow), sprites: slow ? m.vicSpritesSoFar() : m.vicSprites(now), media: m.timeline() } }));
-  /** a frame of a run backwards' film (RunBack.picture): the picture the run had drawn then, and the timeline at its
-   *  time; what the beam did in it is not kept (no raster line, no marks of writes, no boxes of sprites) */
-  const showFilm = (m: AsmC64, f: BackFrame) => useRun.setState(s => { const t = m.timeline(); return { pic: { p: { width: VIC_SCREEN.width, height: VIC_SCREEN.height, pixels: f.pixels }, n: (s.pic?.n ?? 0) + 1, beam: null, lines: [], writes: [], sprites: [], media: t ? { ...t, at: f.at } : null } }; });
+  /** a frame of a run backwards' film (RunBack.picture): the picture the run had drawn then, with its raster lines, the
+   *  marks of its writes to the VIC and its sprites' boxes, the raster beam at the film's time in it (RunBack.marks), and
+   *  the timeline at its time */
+  const showFilm = (m: AsmC64, f: BackFrame, k: FilmMarks | null) => useRun.setState(s => { const t = m.timeline(); return { pic: { p: { width: VIC_SCREEN.width, height: VIC_SCREEN.height, pixels: f.pixels }, n: (s.pic?.n ?? 0) + 1, beam: k?.beam ?? null, lines: k?.lines ?? [], writes: k?.writes ?? [], sprites: k?.sprites ?? [], media: t ? { ...t, at: f.at } : null } }; });
   /** the speed a run in the C64's time goes at, measured (null: none goes on) */
   const showRate = (rate: number | null) => { if (useRun.getState().rate !== rate) useRun.setState({ rate }); };
   const [live, setLive] = useState<ReasmLive | null>(null);
@@ -1045,7 +1046,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
       }
       if (e) { ended(e); return; }
       const f = search.picture();
-      if (f) showFilm(m, f);
+      if (f) showFilm(m, f, search.marks());
       ticked();
       requestAnimationFrame(part);
     };

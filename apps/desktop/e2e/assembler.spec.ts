@@ -1089,12 +1089,18 @@ test('Run back in the Assembler\'s debugger: after Continue past a breakpoint in
     await expect(status).not.toContainText('main.asm line 4');
     await direction('Backward');
     await expect(runBack).toBeEnabled();
+    await screenView(screen, 'Raster view', true);
     await inCode();
     await page.keyboard.press('Control+Enter');
     // (the film of a second and a half of the C64's time, at its own speed)
     await expect(status).toHaveText('Running back…');
     await expect(tools.getByRole('button', { name: 'Pause' })).toBeVisible();
     await expect(runBack).toHaveCount(0);
+    // the film's frames with their raster lines and the beam (READY's screen: 25 bad lines), while it goes
+    await page.waitForTimeout(700);
+    await expect(screen.getByRole('group', { name: /^Cycles the VIC took, line by line/ })).toHaveAttribute('aria-label', /: 25 bad lines, sprite fetches on 0 lines/);
+    await expect(screen.getByRole('group', { name: /^Raster beam\./ })).toBeAttached();
+    await expect(status).toHaveText('Running back…');
     await expect(toast(page, /^Ran back [\d,]+ instructions to \d+\.\d+ s: the breakpoint on main\.asm line 4/)).toBeVisible({ timeout: 30_000 });
     await atStop('$03');
     expect(await machine()).toBe(stops[2]);

@@ -42,7 +42,8 @@ export function baRuns(u: Pick<VicLineUse, 'lo' | 'hi'>): [number, number][] {
 /** the cycles of BA a bad line's character fetches had (BA low in cycles 11-53 of it) */
 export const badCycles = (u: Pick<VicLineUse, 'lo' | 'hi'>): number => bitCount(u.lo & BAD_LO) + bitCount(u.hi & BAD_HI);
 
-class Frame {
+/** the lines of a frame: BA of each line as the CPU saw it, the cycles it waited, the sprites on before it */
+export class Frame {
   readonly lo = new Int32Array(LINES);
   readonly hi = new Int32Array(LINES);
   readonly waited = new Uint8Array(LINES);
@@ -50,7 +51,25 @@ class Frame {
   readonly before = new Uint8Array(LINES);
   readonly seen = new Uint8Array(LINES);
   clear(): void { this.seen.fill(0); this.waited.fill(0); }
+  copy(): Frame {
+    const f = new Frame();
+    f.lo.set(this.lo); f.hi.set(this.hi); f.waited.set(this.waited); f.before.set(this.before); f.seen.set(this.seen);
+    return f;
+  }
+  /** what the VIC took of line `L` (null: no instruction ran in it) */
+  use(L: number, before: boolean): VicLineUse | null {
+    if (!this.seen[L]) return null;
+    const lo = this.lo[L], hi = this.hi[L];
+    // (sprites 0-2 fetch at the line's end: those on at the start of the next one)
+    const next = L + 1 < LINES && this.seen[L + 1] ? this.before[L + 1] : this.before[L];
+    return { lo, hi, bad: !!((lo & BAD_LO) | (hi & BAD_HI)), sprites: (this.before[L] & 0xf8) | (next & 0x07), waited: this.waited[L], before };
+  }
 }
+
+/** a frame's lines as a run backwards' film keeps them (VicLineLog.done), to be shown with its picture (linesOf) */
+export type VicLinesKept = Frame;
+/** each raster line (0-311) of a frame kept, as VicLineLog.lines gives those of the last frame */
+export const linesOf = (f: VicLinesKept): (VicLineUse | null)[] => Array.from({ length: LINES }, (_, L) => f.use(L, false));
 
 /**
  * The lines of the frame the VIC is drawing and of the one before. Before each instruction (`at`): BA as the VIC has it
@@ -97,12 +116,16 @@ export class VicLineLog {
     const out: (VicLineUse | null)[] = [];
     for (let L = 0; L < LINES; L++) {
       const from = beamLine == null ? this.last : L < beamLine ? this.cur : this.last;
-      if (!from || !from.seen[L]) { out.push(null); continue; }
-      const lo = from.lo[L], hi = from.hi[L];
-      // (sprites 0-2 fetch at the line's end: those on at the start of the next one)
-      const next = L + 1 < LINES && from.seen[L + 1] ? from.before[L + 1] : from.before[L];
-      out.push({ lo, hi, bad: !!((lo & BAD_LO) | (hi & BAD_HI)), sprites: (from.before[L] & 0xf8) | (next & 0x07), waited: from.waited[L], before: beamLine != null && from === this.last });
+      out.push(from ? from.use(L, beamLine != null && from === this.last) : null);
     }
     return out;
+  }
+
+  /** A copy of the lines of the frame the VIC has just drawn whole, the beam now on `vicLine` of the next one: right
+   *  after the instruction in which the frame ended no instruction has run in the new frame yet, and its lines are
+   *  still the ones being kept (null: none of it was seen). */
+  done(vicLine: number): VicLinesKept | null {
+    const f = vicLine < this.line ? this.cur : this.last;
+    return f ? f.copy() : null;
   }
 }

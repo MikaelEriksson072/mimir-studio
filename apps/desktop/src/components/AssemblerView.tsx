@@ -15,7 +15,7 @@ import { asmEncodingAt, commentLabelAt, debugCommandText } from '@mimir/core';
 import { asmScriptBlockAt, asmScriptBlocks, blockWorld, checkScript, scriptBlockEdited, scriptBlockJob, scriptBlockRun, scriptBlockStates, type AsmScriptBlock, type BlockScript, type BlockWorld, type ScriptBlockPlan, type ScriptTemplate, type UserScript, type Vfs } from '@mimir/core';
 import { runScriptInWorker, stopScript } from '../lib/scriptrun';
 import type { BlockRan, BlockScriptChoice } from './AsmScriptBlock';
-import { newWatchState, RunBack, VIC_SCREEN, type BackEnd, type BackFrame, type BackStops } from '@mimir/core';
+import { newWatchState, RunBack, VIC_SCREEN, type BackEnd, type BackFrame, type BackStops, type FilmMarks } from '@mimir/core';
 import type { MediaTimeline, ScriptAssemblerData, ScriptAssemblerRequest, ScriptDebugRequest, Settings } from '@mimir/core';
 import { secondsText, type LoadPlace } from './LoadTimeline';
 import { ASM_SOURCE, ASM_TEXT, asmFileKind, asmMakeProblems, asmNewFileName, asmNewFilePath, asmNewFileText, type AsmFileKind, type AsmMakeProblem, type AsmNewKind, type AsmTools, asmAddrOf, asmDiskImage, asmImportInMain, asmArgLibdirs, asmDropPath, asmCallSite, asmEndText, asmLineAt, asmMacroAt, asmMacroAddrs, asmMachine, checkAsm, dataFiles, endedWell, h4, LANG_TITLE, mainFile, splitArgs, splitLabel, type Addr, type AsmCheck, type ScriptLang, type ScriptMachine } from '@mimir/core';
@@ -1513,9 +1513,10 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   /** (stopped, `now`: this frame as far as the beam has got; running, the last frame drawn whole, or slower than the
    *  C64, `slow`: the picture as the beam draws it, the frame before after the beam) */
   const showPic = (m: AsmC64, now: boolean, slow = false) => setPic(x => ({ p: slow ? m.pictureSoFar() : m.picture(now), n: (x?.n ?? 0) + 1, beam: m.beam(), lines: m.vicLines(now || slow), writes: m.vicWrites(now || slow), sprites: slow ? m.vicSpritesSoFar() : m.vicSprites(now), media: m.timeline() }));
-  /** a frame of a run backwards' film (RunBack.picture): the picture the run had drawn then, and the timeline at its
-   *  time (no raster line, writes or sprite boxes: they are the machine's as it stands, not the frame's) */
-  const showFilm = (m: AsmC64, f: BackFrame) => setPic(x => { const t = m.timeline(); return { p: { width: VIC_SCREEN.width, height: VIC_SCREEN.height, pixels: f.pixels }, n: (x?.n ?? 0) + 1, beam: null, lines: [], writes: [], sprites: [], media: t ? { ...t, at: f.at } : null }; });
+  /** a frame of a run backwards' film (RunBack.picture): the picture the run had drawn then, with its raster lines, the
+   *  marks of its writes to the VIC and its sprites' boxes, the raster beam at the film's time in it (RunBack.marks), and
+   *  the timeline at its time */
+  const showFilm = (m: AsmC64, f: BackFrame, k: FilmMarks | null) => setPic(x => { const t = m.timeline(); return { p: { width: VIC_SCREEN.width, height: VIC_SCREEN.height, pixels: f.pixels }, n: (x?.n ?? 0) + 1, beam: k?.beam ?? null, lines: k?.lines ?? [], writes: k?.writes ?? [], sprites: k?.sprites ?? [], media: t ? { ...t, at: f.at } : null }; });
   /** the speed a run in the C64's time goes at, measured (null: none goes on) */
   const [rate, setRate] = useState<number | null>(null);
   /** an address's file and line, in words (a macro's code: the line of its body, the macro and the line that calls it) */
@@ -1940,7 +1941,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       }
       if (e) { ended(e); return; }
       const f = search.picture();
-      if (f) showFilm(m, f);
+      if (f) showFilm(m, f, search.marks());
       requestAnimationFrame(part);
     };
     requestAnimationFrame(part);

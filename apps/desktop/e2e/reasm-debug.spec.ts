@@ -3178,8 +3178,9 @@ test('Run back in the whole C64 shows the run\'s pictures the last first: an ani
   await pause.click();
   await runBackOn(bar);
 
-  await test.step('Run back at a quarter of the speed: each colour the screen shows is the one before the last, never the one after', async () => {
+  await test.step('Run back at a quarter of the speed: each colour the screen shows is the one before the last, never the one after; each frame with its raster lines, writes and beam', async () => {
     await screenTab.click();
+    await screenView(screen, 'Raster view', true);
     await speed.selectOption('0.25');
     await watch();
     await regsTab.click();
@@ -3187,7 +3188,24 @@ test('Run back in the whole C64 shows the run\'s pictures the last first: an ani
     await page.keyboard.press('Control+Alt+Enter');
     await expect(bar).toContainText('RUNNING BACK');
     await expect(screenTab).toHaveAttribute('aria-selected', 'true');
-    await page.waitForTimeout(2500);
+    // (the checks below take about a second of it: 2.5 s in all, as the colours counted after Pause are)
+    await page.waitForTimeout(1300);
+    // each frame of the film with its raster lines, its write and the raster beam, as Continue shows the last frame:
+    // the screen's 25 bad lines, the INC of the border at line 255, and the beam going up the frame as the film goes back
+    await expect(screen.getByRole('group', { name: /^Cycles the VIC took, line by line/ })).toHaveAttribute('aria-label', /: 25 bad lines, sprite fetches on 0 lines, the CPU waited [\d,]+ cycles in the frame$/);
+    await expect(screen.getByRole('group', { name: /^Writes to the VIC in the frame/ })).toHaveAttribute('aria-label', /: 1, \$D020 ×1$/);
+    const beamLines = await screen.getByRole('group', { name: /^Raster beam\./ }).evaluate(async el => {
+      const out: number[] = [];
+      for (let i = 0; i < 80; i++) {
+        const m = /^Raster beam\. Line (\d+):/.exec(el.getAttribute('aria-label') ?? '');
+        if (m && +m[1] !== out[out.length - 1]) out.push(+m[1]);
+        await new Promise(r => setTimeout(r, 10));
+      }
+      return out;
+    });
+    const ups = beamLines.filter((l, i) => i > 0 && l < beamLines[i - 1]).length, downs = beamLines.length - 1 - ups;
+    expect(ups, `the beam's lines: ${beamLines.join(' ')}`).toBeGreaterThan(8);
+    expect(ups, `the beam's lines: ${beamLines.join(' ')}`).toBeGreaterThan(2 * downs);
     await shot(page, 'reasm-run-back-film');
     await pause.click();
     // (the line the run stands at lit for a moment, as at a Pause going forwards)

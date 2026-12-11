@@ -6362,7 +6362,7 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     igenom (högst 450 per del, sedan varannan), och medan delen före gås igenom visas de sista först, så långt
     genom dem som sökningen är genom sin del; medan maskinen körs till ett funnet stopp visas delens egna rutor
     från dess slut tillbaka till stoppet. Skärmen går alltså baklänges, en del efter sökningen, och tidslinjens
-    markör står vid rutans tid; rasterlinjen, skrivmärkena och sprite-rutorna visas inte i filmen. Den går i
+    markör står vid rutans tid. Den går i
     CPU-hastigheten som är vald i skärmens huvud, som *Continue*: sökningen släpps fram bara så långt som filmen
     har C64-tid att visa (`RunBack.showing`), i Turbo och innan det finns någon film så fort den kan. Första delen
     har ingen film: bilden står stilla tills den är genomsökt (en bråkdel av en sekund, upp till ett par sekunder
@@ -6371,6 +6371,20 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     Elite, 27 s av introt med planet): maskinens egen bild hoppade bakåt 52 gånger och gick framåt däremellan;
     filmens 1 329 rutor är var och en bilden körningen framåt ritade då, ingen senare än den före, och körd framåt
     igen står maskinen som den stod.
+    **Rasterinformationen i filmen** (2026-12-11, användarens fråga: "när man kör baklänges syns inte raster
+    positionen, inte badlines och all sådan information", och ja på att bygga det): filmen visade bara rutornas
+    pixlar, så rasterlinjen, remsan med bad lines och cykler, skrivmärkena och sprite-rutorna var tomma medan
+    *Run back* gick (de kom tillbaka när den stannade). Nu sparas med varje ruta det som behövs för dem
+    (`AsmC64.frameKept`, `KeptFrame`): radernas BA, väntade cykler och sprites (en kopia av linjeloggens ram, 3,4 kB),
+    skrivningarna till VIC-II:s register i rutan och sprite-rutorna (de listor körningen redan har, som inte skrivs
+    om), och strålen när rutan blev klar. `RunBack.marks()` ger dem för rutan som visas, som *Continue* visar dem för
+    den senaste hela rutan (`keptMarks`: samma `writeMarks` och `linesOf` som `vicWrites` och `vicLines`), och
+    `showFilm` i båda debuggrarna visar dem. Linjeloggen byter ram först före nästa instruktion, så i instruktionen
+    där rutan blev klar är den klara ramen fortfarande loggens nuvarande (`VicLineLog.done`). Strålen står i rutan
+    som visas, där filmens tid är: från rutans topp vid tiden för filmens ruta före den ner till dess slut vid dess
+    egen (räknat i instruktioner), så den går uppåt genom rutan när filmen går bakåt; IRQ-linjen och om rasteravbrottet
+    är på är rutans. Mitt val, inte användarens ord: strålen följer filmens tid i rutan (inte rutans slut, som vore
+    en stilla linje längst ner).
     Räknarna följer med tillbaka: gångerna en brytpunkts villkor höll och en watchpoints läsningar och skrivningar
     som sökningen gick tillbaka över dras av, och efter ett stopp på en skrivning är den skrivningen watchpointens
     senaste. En brytpunkt som bara stannar var n:te gång går efter den räknaren som den var då, så körningen
@@ -6395,7 +6409,9 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     körningen framåt i omvänd ordning och maskinen som en rak körning dit ger, villkor och var n:te gång,
     watchpoints före och efter med räknarna som de var vid varje stopp, paus, avbruten sökning, filmen (varje ruta
     den som körningen framåt ritade, rutan före varje gång och ingen överhoppad, inte heller i skarven mellan två
-    delar), paus vid rutan som visas med maskinen som en rak körning dit ger och räknarna som de var, en bevakad
+    delar), varje rutas rader, skrivningar och sprites som körningen framåt visade dem för den rutan med strålen
+    uppåt genom rutan (ett program som slår av och på skärmen varannan ruta: 25 bad lines och inga om vartannat),
+    paus vid rutan som visas med maskinen som en rak körning dit ger och räknarna som de var, en bevakad
     ruta av skärmen vid skrivningen och när den ritats, och stationens
     brytpunkter i snabbladdarens bitslinga med stationen hållen vid samma pass som framåt) och e2e *Run back in
     the whole C64: …* (en watchpoint med villkor tre stopp fram och två tillbaka, till körningens början,
@@ -6438,8 +6454,8 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     the breakpoint on main.asm line 4*); finns ingen går den till programmets första instruktion, där det
     förflutna börjar. Medan den går står *Pause* på *Run back*s plats (`.dbg-pair`), raden står på *Backward*,
     panelen säger *Running back…* (`DebugPanel`s `running`), och C64-skärmen visar filmen: körningens bilder de
-    sista först i CPU-hastigheten som är vald i skärmens huvud, utan rasterlinje, skrivmärken och sprite-rutor
-    (`showFilm`). *Pause* stannar där bilden står. Knappen är grå som *Back* (det förflutna sparas inte, eller
+    sista först i CPU-hastigheten som är vald i skärmens huvud, med varje rutas rasterlinje, bad lines, skrivmärken
+    och sprite-rutor (`showFilm`, *Rasterinformationen i filmen* ovan). *Pause* stannar där bilden står. Knappen är grå som *Back* (det förflutna sparas inte, eller
     når inte längre bak), tangenten säger varför. Tangenterna i C64:an släpps där körningen står innan den ställs
     tillbaka (`keysUp`), en tangent på C64-skärmen tas inte medan den går bakåt (ett släpp följs i fönstret), i en
     maskin som står tillbaka i tiden ges Ctrl, Shift och Alt ensamma inte till den och fokus som lämnar skärmen

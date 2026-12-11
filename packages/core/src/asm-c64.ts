@@ -25,7 +25,7 @@ import { VicBeam, VIC_BANK, type VicCarry, type VicWrite } from './c64/vic-beam'
 import { ScreenWatch } from './screen-watch';
 import { h2, h4 } from './util/hex';
 import { RasterLog, rasterSummary, type RasterSource, type RasterSummary } from './asm-raster';
-import { VicLineLog, type VicLineUse } from './c64/vic-lines';
+import { linesOf, VicLineLog, type VicLineUse, type VicLinesKept } from './c64/vic-lines';
 import { Profile, type ProfileWhere } from './asm-profile';
 import { MediaLog, type MediaTimeline } from './c64/media-log';
 import { C64Past, type PastInput, type PastMark } from './c64/time-travel';
@@ -37,6 +37,36 @@ export const PAL_CLOCK = 985_248;
 export const PAL_LINES = 312;
 export const LINE_CYCLES = 63;
 export const FRAME_CYCLES = PAL_LINES * LINE_CYCLES;
+
+/** the marks of writes to the VIC's registers (`ws`, of the frame that began at cycle `frameAt`), each where the
+ *  raster beam was and with the instruction that made it, a read-modify-write's two one mark; those from the frame's
+ *  cycle `from` on */
+function writeMarks(ws: readonly VicWrite[], frameAt: number, before: boolean, from = 0): VicWriteMark[] {
+  const out: VicWriteMark[] = [];
+  for (let i = 0; i < ws.length; i++) {
+    const w = ws[i], t = w.at - frameAt;
+    if (t < from) continue;
+    const n = ws[i + 1], code = w.code ?? 0, pc = (w.ins ?? 0) & 0xffff;
+    // (an INC or ASL writes the value it read back, then the new one in the next cycle)
+    const rmw = n && n.reg === w.reg && n.ins === w.ins && n.at === w.at + 1;
+    out.push({
+      line: Math.floor(t / LINE_CYCLES), cycle: t % LINE_CYCLES, reg: w.reg, value: rmw ? n.value : w.value, ...(rmw ? { first: w.value } : {}),
+      at: w.ins ?? 0, ins: disassemble(a => (code >> (8 * ((a - pc) & 0xffff))) & 0xff, pc).text, before,
+    });
+    if (rmw) i++;
+  }
+  return out;
+}
+
+/** What a run backwards' film keeps of a frame besides its picture (AsmC64.frameKept): its raster lines, the writes
+ *  to the VIC's registers made in it (`writesAt`: the cycle the frame began at), the sprites drawn, and the raster beam
+ *  as the frame was done. */
+export interface KeptFrame { lines: VicLinesKept | null; writes: readonly VicWrite[]; writesAt: number; sprites: readonly VicSpriteShow[]; beam: RasterBeam }
+/** A kept frame's raster lines, writes and sprites as a run forwards shows those of the last frame drawn whole
+ *  (vicLines, vicWrites, vicSprites). */
+export function keptMarks(k: KeptFrame): { lines: (VicLineUse | null)[]; writes: VicWriteMark[]; sprites: VicSpriteShow[] } {
+  return { lines: k.lines ? linesOf(k.lines) : [], writes: writeMarks(k.writes, k.writesAt, false), sprites: [...k.sprites] };
+}
 
 /** Turbo: the whole C64 run as fast as the computer manages (C64_SPEEDS' last) */
 export const C64_TURBO = 0;
@@ -1087,27 +1117,19 @@ export class AsmC64 {
    *  instruction that made it (a read-modify-write's two one mark): running, the last frame drawn whole (as picture());
    *  stopped (`now`), this frame's, and the frame before's after the beam (VicWriteMark.before). */
   vicWrites(now = false): VicWriteMark[] {
-    const marks = (ws: readonly VicWrite[], frameAt: number, before: boolean, from = 0): VicWriteMark[] => {
-      const out: VicWriteMark[] = [];
-      for (let i = 0; i < ws.length; i++) {
-        const w = ws[i], t = w.at - frameAt;
-        if (t < from) continue;
-        const n = ws[i + 1], code = w.code ?? 0, pc = (w.ins ?? 0) & 0xffff;
-        // (an INC or ASL writes the value it read back, then the new one in the next cycle)
-        const rmw = n && n.reg === w.reg && n.ins === w.ins && n.at === w.at + 1;
-        out.push({
-          line: Math.floor(t / LINE_CYCLES), cycle: t % LINE_CYCLES, reg: w.reg, value: rmw ? n.value : w.value, ...(rmw ? { first: w.value } : {}),
-          at: w.ins ?? 0, ins: disassemble(a => (code >> (8 * ((a - pc) & 0xffff))) & 0xff, pc).text, before,
-        });
-        if (rmw) i++;
-      }
-      return out;
-    };
     const last = this.lastWrites;
-    if (!now) return last ? marks(last, this.lastFrameAt, false) : [];
+    if (!now) return last ? writeMarks(last, this.lastFrameAt, false) : [];
     const v = this.m.vic;
-    return [...marks(this.writes, this.frameAt, false), ...(last ? marks(last, this.lastFrameAt, true, v.line * LINE_CYCLES + v.lineCycle) : [])];
+    return [...writeMarks(this.writes, this.frameAt, false), ...(last ? writeMarks(last, this.lastFrameAt, true, v.line * LINE_CYCLES + v.lineCycle) : [])];
   }
+
+  /** What a run backwards' film keeps of the frame the VIC has just drawn whole, besides its picture (lastFrame): its
+   *  raster lines, the writes to the VIC's registers and the sprites drawn in it, and the raster beam as it is now,
+   *  just past the frame's end. Taken in the instruction the frame ended in, as RunBack takes its frames. */
+  frameKept(): KeptFrame {
+    return { lines: this.lines.done(this.m.vic.line), writes: this.lastWrites ?? [], writesAt: this.lastFrameAt, sprites: this.drawer.shown, beam: this.beam() };
+  }
+
 
   /** after an instruction: the VIC's cycles up to now drawn; a new frame: the writes of the one before kept for
    *  their marks */

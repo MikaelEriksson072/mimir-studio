@@ -33,7 +33,9 @@
  * picture goes backwards, a part behind the search. A Pause lands at the frame shown, which is where the search was
  * seen to be (everything after it has been looked at).
  * ===================================================================== */
-import type { AsmC64 } from './asm-c64';
+import { FRAME_CYCLES, keptMarks, LINE_CYCLES, type AsmC64, type KeptFrame } from './asm-c64';
+import type { RasterBeam, VicSpriteShow, VicWriteMark } from './c64/vicscreen';
+import type { VicLineUse } from './c64/vic-lines';
 import type { CondContext, ReadyCond } from './break-cond';
 import type { ScreenHit } from './screen-watch';
 import type { Addr } from './types';
@@ -58,8 +60,12 @@ export interface BackStops {
 }
 
 /** a frame the VIC drew whole in a part that was looked at: the instructions run and the C64's cycles since the run
- *  started (AsmC64.cycles) as it was done, and its picture (VIC_SCREEN) */
-export interface BackFrame { n: number; at: number; pixels: Uint8Array }
+ *  started (AsmC64.cycles) as it was done, its picture (VIC_SCREEN), and what else is shown of it (AsmC64.frameKept:
+ *  its raster lines, the writes to the VIC's registers, the sprites, the raster beam) */
+export interface BackFrame { n: number; at: number; pixels: Uint8Array; kept: KeptFrame }
+/** what the C64's screen shows of the frame of the film shown besides its picture, as a run forwards shows them of the
+ *  last frame drawn whole (RunBack.marks) */
+export interface FilmMarks { beam: RasterBeam; lines: (VicLineUse | null)[]; writes: VicWriteMark[]; sprites: VicSpriteShow[] }
 /** the frames kept of a part at most: a part longer than that has every other one, every fourth … (the longest part
  *  the past keeps is eight seconds, 400 frames: 42 MB of pictures, for as long as the film of it is shown) */
 const FRAMES_MOST = 450;
@@ -131,6 +137,8 @@ export class RunBack {
   private filmEnd = 0;
   private fi = 0;
   private shown: BackFrame | null = null;
+  /** the marks of the frame shown, made of what it keeps as it is first shown */
+  private marked: { of: BackFrame; lines: (VicLineUse | null)[]; writes: VicWriteMark[]; sprites: VicSpriteShow[] } | null = null;
   private aim: { from: number; to: number; lo: number; hi: number } | null = null;
   private readonly peek = (a: Addr): number => this.m.peek(a);
   /** how it ended (null: it goes on) */
@@ -201,6 +209,29 @@ export class RunBack {
       this.fi = i; this.shown = f[i];
     }
     return this.shown;
+  }
+
+  /** What the frame shown has besides its picture, as a run forwards shows them of the last frame drawn whole: its
+   *  raster lines (bad lines, sprite fetches, the CPU's waits), the marks of the writes to the VIC's registers and the
+   *  sprites drawn in it, and the raster beam where it was at the time the film stands at, in that frame (null: no
+   *  frame is shown). After picture(), which picks the frame. */
+  marks(): FilmMarks | null {
+    const s = this.shown;
+    if (!s) return null;
+    let k = this.marked;
+    if (k?.of !== s) k = this.marked = { of: s, ...keptMarks(s.kept) };
+    return { beam: this.beamAt(s), lines: k.lines, writes: k.writes, sprites: k.sprites };
+  }
+
+  /** the raster beam at the time the film stands at, in frame `s`: from the frame's top at the time of the frame of the
+   *  film before it down to its end at its own, as far as the time is between them (instructions run); at its end when
+   *  no film goes. The beam goes up the frame as the film goes back. Its raster interrupt's line is the frame's. */
+  private beamAt(s: BackFrame): RasterBeam {
+    const f = this.film, i = f[this.fi] === s ? this.fi : -1, n = this.where();
+    const prev = i > 0 ? f[i - 1].n : i === 0 && f.length > 1 ? s.n - (f[1].n - f[0].n) : null;
+    const part = n == null || prev == null || s.n <= prev ? 1 : Math.min(1, Math.max(0, (n - prev) / (s.n - prev)));
+    const into = Math.min(FRAME_CYCLES - 1, Math.floor(part * FRAME_CYCLES));
+    return { ...s.kept.beam, line: Math.floor(into / LINE_CYCLES), cycle: into % LINE_CYCLES };
   }
 
   /** how far back the film is: the instructions that had run at the time it shows (null: no film goes now) */
@@ -274,7 +305,7 @@ export class RunBack {
     this.drawn = k;
     const pixels = m.lastFrame;
     if (!pixels || this.nth_++ % this.stride) return;
-    this.shots.push({ n: m.m.icount, at: m.cycles, pixels });
+    this.shots.push({ n: m.m.icount, at: m.cycles, pixels, kept: m.frameKept() });
     if (this.shots.length > FRAMES_MOST) { this.shots = this.shots.filter((_, i) => i % 2 === 0); this.stride *= 2; this.nth_ = 0; }
   }
 

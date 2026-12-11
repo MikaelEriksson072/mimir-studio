@@ -241,6 +241,29 @@ leave:
 `;
 const COUNTED = 0xc011;
 
+/** as FILM, and the screen turned off and on at each frame (DEN, bit 4 of $D011): every other frame has no bad lines */
+const BLINK = `* = $c000
+start:
+  sei             // c000
+  lda #0          // c001
+  sta $fb         // c003
+frame:
+  lda #$ff        // c005
+wait:
+  cmp $d012       // c007
+  bne wait        // c00a
+  inc $d020       // c00c
+  lda $d011       // c00f
+  eor #$10        // c012
+  sta $d011       // c014
+  inc $fb         // c017
+  lda #$ff        // c019
+leave:
+  cmp $d012       // c01b
+  beq leave       // c01e
+  jmp frame       // c020
+`;
+
 describe.skipIf(!roms)('a run backwards, its film', () => {
   const c = checkAsm({ 'main.asm': FILM }, 'main.asm', 'kickass');
   const mk = () => new AsmC64(c, { roms: roms!, disk: null, tape: null });
@@ -285,6 +308,53 @@ describe.skipIf(!roms)('a run backwards, its film', () => {
       expect(a - b).toBe(1);
       expect((border(frames.get(shown[i - 1])!) - border(frames.get(shown[i])!) + 16) % 16).toBe((a - b) % 16);
     }
+  }, 240_000);
+
+  it('shows with each frame its raster lines, the writes to the VIC and the sprites as the run forwards showed them of that frame, and the raster beam going up the frame as the film goes back', () => {
+    const b = checkAsm({ 'main.asm': BLINK }, 'main.asm', 'kickass');
+    expect(b.problems).toEqual([]);
+    const d = dbg(new AsmC64(b, { roms: roms!, disk: null, tape: null }), {}), m = d.m;
+    m.keepPast(true);
+    // (the run forwards: as each frame is done, what Continue shows of the last frame drawn whole; its lines once the
+    // next instruction has begun in the new frame, as they are when Continue shows them)
+    const marks = new Map<number, { lines: ReturnType<AsmC64['vicLines']>; writes: ReturnType<AsmC64['vicWrites']>; sprites: ReturnType<AsmC64['vicSprites']> }>();
+    let drawn = m.framesDrawn, done: number | null = null;
+    while (m.cycles < sec(2)) {
+      m.step();
+      if (done != null) { marks.get(done)!.lines = m.vicLines(false); done = null; }
+      if (m.framesDrawn !== drawn) { drawn = m.framesDrawn; done = m.m.icount; marks.set(done, { lines: [], writes: m.vicWrites(false), sprites: m.vicSprites(false) }); }
+    }
+    if (done != null) marks.delete(done);
+    expect(marks.size).toBeGreaterThan(90);
+    const r = new RunBack(m, d.counts);
+    let e: BackEnd | null = null, seen = 0, last: { n: number; line: number } | null = null, moved = 0;
+    const bad: { n: number; bad: number }[] = [];
+    while (!(e = r.step(d.stops, () => false))) {
+      const f = r.picture(), k = r.marks();
+      if (!f) { expect(k).toBe(null); continue; }
+      const then = marks.get(f.n);
+      if (!then) continue;
+      seen++;
+      expect(k!.lines).toEqual(then.lines);
+      expect(k!.writes).toEqual(then.writes);
+      expect(k!.sprites).toEqual(then.sprites);
+      // (the program's frame: the screen's 25 bad lines or none, its two writes at line 255)
+      if (bad[bad.length - 1]?.n !== f.n) bad.push({ n: f.n, bad: k!.lines.filter(u => u?.bad).length });
+      expect(k!.writes).toMatchObject([{ reg: 0x20, line: 255, ins: 'inc $d020' }, { reg: 0x11, line: 255, ins: 'sta $d011' }]);
+      // the beam is in the frame, its raster interrupt's line the frame's; while one frame is shown it goes up
+      expect(k!.beam.line).toBeGreaterThanOrEqual(0);
+      expect(k!.beam.line).toBeLessThan(312);
+      expect(k!.beam.compare).toBe(f.kept.beam.compare);
+      if (last?.n === f.n) { expect(k!.beam.line).toBeLessThanOrEqual(last.line); if (k!.beam.line < last.line) moved++; }
+      last = { n: f.n, line: k!.beam.line };
+    }
+    expect(e!.why).toBe('start');
+    expect(seen).toBeGreaterThan(50);
+    expect(moved).toBeGreaterThan(10);
+    // the frames shown one after another: the screen on in every other one
+    const counts = bad.map(x => x.bad);
+    expect(new Set(counts)).toEqual(new Set([0, 25]));
+    for (let i = 1; i < counts.length; i++) expect(counts[i] + counts[i - 1]).toBe(25);
   }, 240_000);
 
   it('pauses where the film shows it: the machine stands at the frame shown, with the counts as they were there', () => {
