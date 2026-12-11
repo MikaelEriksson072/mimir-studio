@@ -20,7 +20,7 @@ import { readDiskImage, readPrgFiles, readProjectFile, writeProjectFile } from '
 import { charRomFiles, readCharRom } from '../electron/main/chargen';
 import { defaultLibraryDir, LibraryStore } from '../electron/main/library';
 import { CodeLibStore } from '../electron/main/code-library';
-import { createProjectFolder, gatherWork, homeOf, isOwnTemp, nearestFolder, ProjectStore, RECENT_PROJECTS } from '../electron/main/projects';
+import { createProjectFolder, gatherWork, homeOf, isAsmProjectFile, isOwnTemp, nearestFolder, ProjectStore, RECENT_PROJECTS } from '../electron/main/projects';
 import { projectNameOf, projectNameProblem } from '../shared/projects';
 import { smartKind, smartPlan } from '../shared/smart-attach';
 
@@ -808,6 +808,24 @@ describe('projects', () => {
     expect(new ProjectStore(store, docs).parent()).toBe(join(docs, 'Mimir'));
     writeFileSync(join(store, 'projects.json'), '{ not json');
     expect(new ProjectStore(store, docs).start()).toMatchObject({ last: null, recent: [] });
+  });
+
+  it('keep whether each project is an Assembler project, and read it once from the file for those kept before', () => {
+    const store = tmp(), docs = tmp(), a = tmp(), b = tmp(), c = tmp();
+    const ha = homeOf(join(a, 'a.mimir.json')), hb = homeOf(join(b, 'b.mimir.json')), hc = homeOf(join(c, 'c.mimir.json'));
+    writeFileSync(ha.file, JSON.stringify({ name: 'a', asm: { lang: 'kickass', main: 'main.asm' } }));
+    writeFileSync(hb.file, JSON.stringify({ name: 'b', files: [], settings: { asm: 'not the kind' } }));
+    // as a store of an older Mimir wrote it: no kinds (c's file is not there)
+    writeFileSync(join(store, 'projects.json'), JSON.stringify({ last: { kind: 'project', file: ha.file }, recent: [ha, hb, hc].map((h, i) => ({ file: h.file, opened: i })) }));
+    const p = new ProjectStore(store, docs);
+    expect(p.start()).toMatchObject({ last: { kind: 'project', home: ha, exists: true, asm: true } });
+    expect(p.recent().map(r => [r.name, r.asm])).toEqual([['a', true], ['b', false], ['c', false]]);
+    // read once: the kinds are kept, and what the window says when it opens a project wins over the file
+    const kept = JSON.parse(readFileSync(join(store, 'projects.json'), 'utf8')) as { recent: { asm?: boolean }[] };
+    expect(kept.recent.map(r => r.asm)).toEqual([true, false, undefined]);
+    p.enter(hb, true);
+    expect(new ProjectStore(store, docs).start()).toMatchObject({ last: { home: hb, asm: true }, recent: [{ name: 'b', asm: true }, { name: 'a', asm: true }, { name: 'c', asm: false }] });
+    expect(isAsmProjectFile(join(c, 'nothing.mimir.json'))).toBe(false);
   });
 
   it('open the folder dialog where a folder is: the suggested one, or the nearest above it before it is made', () => {

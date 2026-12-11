@@ -11225,6 +11225,15 @@ det projektet inte finns kvar. **Settings → General** (*Show the start screen 
 valet sparas av fönstret (`localStorage`, `kr.startScreen`), inte i projektet. Projektknappen i titelraden (projektets namn, eller *No project*) har **Show the project folder**,
 **Save a copy of the project file…**, **Open project…** och **Close the project** (tillbaka till startskärmen).
 
+**Assemblerprojekt i orange** (2026-12-11, användaren: "I startup skärmen, gör assembler project/filer orange i
+bakgrunden så man ser skillnad på re-assembler vs assembler."): ett Assemblerprojekt (10.7, projektet har `asm`) står
+på startskärmen med orange bakgrund och kant och ikonen `<>` i stället för mappen, både kortet **Continue** (som då
+säger *Continue · Assembler project*) och raden i listan (en orange rand till vänster, svagare för ett som inte finns
+kvar); re-assemblerns projekt har accentfärgen som förut. Knappen **Assembler…** har samma orange ikon, så färgen
+förklarar sig. Färgen är `--asm` (`tokens.css`, mörk och ljus). Huvudprocessen håller sorten med varje projekt i
+listan (`asm` i `projects.json`, satt när projektet öppnas eller skapas, efter projektfilen den läste eller fick); för
+projekt i listan från en äldre Mimir läses den en gång ur projektfilen (`isAsmProjectFile`) och sparas sedan.
+
 **Utan projekt** arbetar du som förut: fönstret sparar arbetet (`localStorage`) till nästa start, exporten frågar
 efter en mapp och bygget hamnar i temp. **Save** (Ctrl+S) skapar då ett projekt av arbetet (*Create a project from
 this work*): mappen skapas, projektet sparas där, den senaste exporten av de filer du har kopieras till `source`
@@ -11272,7 +11281,7 @@ mappen nya projekt läggs i. Ett projekt i listan öppnas utan dialog (sökväge
 renderaren); mappen nya projekt läggs i är den huvudprocessen föreslår eller en vald i sessionen, och projektets mapp
 får skrivas i när projektet öppnats eller skapats.
 
-**Test:** `test/main.test.ts` (*projects*): namnen, listan och det som valdes sist över en omstart, mapparna, att ett
+**Test:** `test/main.test.ts` (*projects*): namnen, listan och det som valdes sist över en omstart, sorten (Assemblerprojekt eller inte, läst en gång ur filen för en äldre lista), mapparna, att ett
 projekt inte skapas två gånger, och att exporten kopieras medan bygget och den packade filen flyttas.
 `e2e/projects.spec.ts`: startskärmen vid första starten, ett nytt projekt (mappen, en PRG öppnad i det, ändringar
 sparade i projektfilen, Ctrl+E till `source`), nästa start (Continue med Enter, omladdning utan startskärm, tillbaka

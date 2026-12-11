@@ -148,8 +148,9 @@ export function registerIpc(deps: IpcDeps): void {
     });
   };
 
-  /** work on the project `home` from now on: its folder may be written to, and it is the one opened last */
-  const enter = (home: ProjectHome) => { policy.allow(home.dir); projects.enter(home); return home; };
+  /** work on the project `home` from now on: its folder may be written to, and it is the one opened last (`asm`: an
+   *  Assembler project's, kept for the start screen) */
+  const enter = (home: ProjectHome, asm: boolean) => { policy.allow(home.dir); projects.enter(home, asm); return home; };
 
   handle(CHANNELS.projectOpen, projectOpenSchema, async (req, e): Promise<ProjectOpenResult | null> => {
     // a project opened before needs no dialog: the start screen lists those (from this store, never from the renderer)
@@ -161,7 +162,7 @@ export function registerIpc(deps: IpcDeps): void {
       chose(dirname(path), 'project');
     }
     const project = await readProjectFile(path);
-    return { path, project, home: enter(homeOf(path)) };
+    return { path, project, home: enter(homeOf(path), !!project.asm) };
   });
 
   handle(CHANNELS.projectStart, z.undefined().or(z.object({}).strict()), () => projects.start());
@@ -182,7 +183,7 @@ export function registerIpc(deps: IpcDeps): void {
     await writeProjectFile(home.file, { ...req.project, name: req.project.name || home.name });
     const moved = await gatherWork(home, gather);
     projects.rememberParent(parent);
-    enter(home);
+    enter(home, !!req.project.asm);
     if (moved.source) watcher.watch(moved.source);
     // a repository asked for: the project is made whatever happens to it, and the result says how it went
     if (!req.git) return { home, moved };

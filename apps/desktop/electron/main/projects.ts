@@ -16,7 +16,8 @@ export const RECENT_PROJECTS = 10;
 const path = z.string().min(1).max(4096);
 const fileSchema = z.object({
   last: z.union([z.object({ kind: z.literal('project'), file: path }), z.object({ kind: z.literal('unsaved') })]).optional(),
-  recent: z.array(z.object({ file: path, opened: z.number() })).max(100).default([]),
+  // asm: an Assembler project's (spec 10.7); missing in entries kept before the kind was kept (read once from the file)
+  recent: z.array(z.object({ file: path, opened: z.number(), asm: z.boolean().optional() })).max(100).default([]),
   parent: path.optional(),
 });
 type Stored = z.output<typeof fileSchema>;
@@ -34,6 +35,15 @@ export function nearestFolder(dir: string): string {
     d = up;
   }
   return d;
+}
+
+/** the project file `file` is an Assembler project's (spec 10.7: its project has `asm`); false when it cannot be read */
+export function isAsmProjectFile(file: string): boolean {
+  try {
+    const json: unknown = JSON.parse(readFileSync(file, 'utf8'));
+    const asm = json && typeof json === 'object' ? (json as { asm?: unknown }).asm : null;
+    return !!asm && typeof asm === 'object';
+  } catch { return false; }
 }
 
 /** the project whose project file is `file` */
@@ -58,24 +68,36 @@ export class ProjectStore {
   }
 
   start(): ProjectStartInfo {
-    const last = this.value.last;
+    const last = this.value.last, recent = this.recent();
+    const asm = (file: string) => recent.find(r => same(r.file, file))?.asm ?? isAsmProjectFile(file);
     return {
-      last: last?.kind === 'project' ? { kind: 'project', home: homeOf(last.file), exists: existsSync(last.file) } : last ? { kind: 'unsaved' } : null,
+      last: last?.kind === 'project' ? { kind: 'project', home: homeOf(last.file), exists: existsSync(last.file), asm: asm(last.file) } : last ? { kind: 'unsaved' } : null,
       resume: !this.chosen ? null : this.current ? { kind: 'project', home: this.current } : { kind: 'unsaved' },
-      recent: this.recent(),
+      recent,
       parent: this.parent(),
     };
   }
 
   recent(): RecentProject[] {
-    return this.value.recent.map(r => ({ ...homeOf(r.file), opened: r.opened, exists: existsSync(r.file) }));
+    this.learnKinds();
+    return this.value.recent.map(r => ({ ...homeOf(r.file), opened: r.opened, exists: existsSync(r.file), asm: !!r.asm }));
   }
 
-  /** work on `home` from now on: it is what was worked on last, at the top of the projects opened last */
-  enter(home: ProjectHome): void {
+  /** the kind of the projects kept before it was kept with them: read from their project files once (those that are
+   *  there), then kept */
+  private learnKinds(): void {
+    if (this.value.recent.every(r => r.asm !== undefined || !existsSync(r.file))) return;
+    this.value = { ...this.value, recent: this.value.recent.map(r => r.asm !== undefined || !existsSync(r.file) ? r : { ...r, asm: isAsmProjectFile(r.file) }) };
+    this.write();
+  }
+
+  /** work on `home` from now on: it is what was worked on last, at the top of the projects opened last; `asm`: it is
+   *  an Assembler project (the start screen shows those in orange), unknown when left out (read from its file then) */
+  enter(home: ProjectHome, asm?: boolean): void {
     this.current = home;
     this.chosen = true;
-    this.value = { ...this.value, last: { kind: 'project', file: home.file }, recent: [{ file: home.file, opened: Date.now() }, ...this.value.recent.filter(r => !same(r.file, home.file))].slice(0, RECENT_PROJECTS) };
+    const entry = { file: home.file, opened: Date.now(), ...(asm !== undefined ? { asm } : {}) };
+    this.value = { ...this.value, last: { kind: 'project', file: home.file }, recent: [entry, ...this.value.recent.filter(r => !same(r.file, home.file))].slice(0, RECENT_PROJECTS) };
     this.write();
   }
 

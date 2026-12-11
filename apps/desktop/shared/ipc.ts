@@ -106,12 +106,12 @@ export interface ProjectOpenResult { path: string; project: Project; home: Proje
 
 /** A project: its name, its folder and its project file (`<name>.mimir.json` in the folder) */
 export interface ProjectHome { name: string; dir: string; file: string }
-/** a project opened before; `exists`: its project file is still there */
-export interface RecentProject extends ProjectHome { opened: number; exists: boolean }
+/** a project opened before; `exists`: its project file is still there; `asm`: an Assembler project (spec 10.7) */
+export interface RecentProject extends ProjectHome { opened: number; exists: boolean; asm: boolean }
 /** What the start screen offers. */
 export interface ProjectStartInfo {
   /** what was worked on last: a project, or work without one (kept by the window) */
-  last: { kind: 'project'; home: ProjectHome; exists: boolean } | { kind: 'unsaved' } | null;
+  last: { kind: 'project'; home: ProjectHome; exists: boolean; asm: boolean } | { kind: 'unsaved' } | null;
   /** what was chosen earlier in this run of the app (the window was reloaded): it goes on with that */
   resume: { kind: 'project'; home: ProjectHome } | { kind: 'unsaved' } | null;
   /** the projects opened last, the newest first */

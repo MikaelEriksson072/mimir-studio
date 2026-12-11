@@ -77,6 +77,9 @@ test.describe('the start screen', () => {
         const go = page2.getByRole('button', { name: 'Continue with the project scroller' });
         await expect(go).toBeFocused();
         await expect(go).toContainText(dir);
+        // a re-assembler project's card keeps the accent: Assembler projects are the orange ones
+        await expect(go).not.toHaveClass(/\basm\b/);
+        await expect(go).toContainText(/^Continue\s*scroller/);
         await page2.keyboard.press('Enter');
         await waitForListing(page2);
         await expect(page2.getByRole('button', { name: 'Project scroller' })).toBeVisible();

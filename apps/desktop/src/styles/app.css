@@ -1485,6 +1485,17 @@ button.tpl-ph:disabled { cursor: default; color: var(--fg-2); }
 .sr-dir { font-size: 11px; color: var(--fg-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sr-when { font-size: 11.5px; color: var(--fg-3); white-space: nowrap; }
 .start-row.gone .sr-name, .start-row.gone .sr-dir { text-decoration: line-through; color: var(--fg-3); }
+/* Assembler projects (spec 10.7) in orange, the re-assembler's in the accent: the card to continue with, the rows of the
+ * list and the icon of the Assembler… button */
+.start-card.asm { border-color: color-mix(in srgb, var(--asm) 55%, var(--line-2)); background: linear-gradient(100deg, color-mix(in srgb, var(--asm) 16%, transparent), var(--panel) 75%); }
+.start-card.asm.primary, .start-card.asm:hover:not(:disabled) { border-color: var(--asm); }
+.start-card.asm:focus-visible { outline-color: var(--asm); }
+.start-card.asm > .icon, .start-card.asm .sc-kind { color: var(--asm); }
+.start-row.asm { background: color-mix(in srgb, var(--asm) 11%, transparent); box-shadow: inset 2px 0 var(--asm); }
+.start-row.asm:hover { background: color-mix(in srgb, var(--asm) 18%, transparent); }
+.start-row.asm .sr-open > .icon { color: var(--asm); }
+.start-row.asm.gone { background: color-mix(in srgb, var(--asm) 5%, transparent); box-shadow: inset 2px 0 color-mix(in srgb, var(--asm) 45%, transparent); }
+.start-asm > .icon { color: var(--asm); }
 .start-hint { margin: 4px 0 0; font-size: 12px; color: var(--fg-3); }
 .start-hint b { color: var(--fg-2); font-weight: 600; }
 .new-project { display: flex; flex-direction: column; padding: 14px 16px 12px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--panel); }

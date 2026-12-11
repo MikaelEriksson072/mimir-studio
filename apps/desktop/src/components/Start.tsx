@@ -349,6 +349,8 @@ export function StartScreen({ resume, onStarted }: StartScreenProps) {
   // the first card has the focus: Enter goes on with it
   const last = info?.last;
   const lastProject = last?.kind === 'project' && last.exists ? last.home : null;
+  /** the project to continue with is an Assembler project: it is orange, as those in the list (the re-assembler's keep the accent) */
+  const lastAsm = last?.kind === 'project' && last.exists && last.asm;
   const unsavedFirst = !lastProject && !!unsaved;
   const recent = (info?.recent ?? []).filter(r => r.file !== lastProject?.file);
   const unsavedText = unsaved ? (unsaved.files.length ? unsaved.files.map(f => f.name).slice(0, 3).join(', ') + (unsaved.files.length > 3 ? ` and ${unsaved.files.length - 3} more` : '') : 'no files') : '';
@@ -363,9 +365,9 @@ export function StartScreen({ resume, onStarted }: StartScreenProps) {
         <div className="start-brand"><Logo size={44} /><div><h1>Mimir <span>Studio</span></h1><p>Re-assemble C64 programs into Kick Assembler projects</p></div></div>
         {info && <>
           {(lastProject || unsaved) && <div className="start-cards">
-            {lastProject && <button className="start-card primary" autoFocus disabled={busy} onClick={() => void run(() => openProject(lastProject.file))} aria-label={`Continue with the project ${lastProject.name}`}>
-              <Icon name="folder" size={22} />
-              <span className="sc-text"><span className="sc-kind">Continue</span><span className="sc-name">{lastProject.name}</span><span className="sc-detail mono" title={lastProject.dir}>{lastProject.dir}</span></span>
+            {lastProject && <button className={cx('start-card primary', lastAsm && 'asm')} autoFocus disabled={busy} onClick={() => void run(() => openProject(lastProject.file))} aria-label={`Continue with the project ${lastProject.name}`}>
+              <Icon name={lastAsm ? 'code' : 'folder'} size={22} />
+              <span className="sc-text"><span className="sc-kind">{lastAsm ? 'Continue · Assembler project' : 'Continue'}</span><span className="sc-name">{lastProject.name}</span><span className="sc-detail mono" title={lastProject.dir}>{lastProject.dir}</span></span>
               <kbd>Enter</kbd>
             </button>}
             {unsaved && <button className={cx('start-card', unsavedFirst && 'primary')} autoFocus={unsavedFirst} disabled={busy} onClick={() => void run(withoutProject)} aria-label={unsavedFirst ? 'Continue with the work without a project' : 'Go on with the work without a project'}>
@@ -383,14 +385,14 @@ export function StartScreen({ resume, onStarted }: StartScreenProps) {
               {!unsaved && <button className="btn ghost" disabled={busy} onClick={() => void run(withoutProject)} title="Work as before: open PRG files right away, and create a project from the work when you want to keep it">Without a project</button>}
               <button className="btn ghost" disabled={busy} onClick={startQuickWork} title="An empty Mimir without a project: no files, no project folder, neither the demo nor the work kept from last time. It is the work without a project Mimir keeps from then on"><Icon name="play" size={14} />Quick work</button>
               <button className="btn ghost" disabled={busy} onClick={() => setPacking(true)} title="Pack PRG files or a Kick Assembler source with Brokkr or Exomizer as they are: no project, no analysis"><Icon name="pack" size={14} />Pack a file…</button>
-              <button className="btn ghost" disabled={busy} onClick={() => setAssembling(true)} title="Write a C64 program in Kick Assembler or 64tass: an Assembler project, a folder of sources opened in Mimir's window with the files beside the code, checked as you type, built and started in VICE, debugged a step at a time in Mimir, the program shown in Graphics and Memory"><Icon name="code" size={14} />Assembler…</button>
+              <button className="btn ghost start-asm" disabled={busy} onClick={() => setAssembling(true)} title="Write a C64 program in Kick Assembler or 64tass: an Assembler project, a folder of sources opened in Mimir's window with the files beside the code, checked as you type, built and started in VICE, debugged a step at a time in Mimir, the program shown in Graphics and Memory"><Icon name="code" size={14} />Assembler…</button>
             </div>}
           {recent.length > 0 && <section className="start-recent" aria-label="Recent projects">
             <h2>Recent projects</h2>
             <ul>
-              {recent.map(r => <li key={r.file} className={cx('start-row', !r.exists && 'gone')}>
-                <button className="sr-open" disabled={busy || !r.exists} onClick={() => void run(() => openProject(r.file))} title={r.exists ? r.file : `${r.file} is not there any more`}>
-                  <Icon name="folder" size={15} /><span className="sr-name">{r.name}</span><span className="sr-dir mono">{r.exists ? r.dir : 'not found'}</span><span className="sr-when">{when(r.opened)}</span>
+              {recent.map(r => <li key={r.file} className={cx('start-row', !r.exists && 'gone', r.asm && 'asm')}>
+                <button className="sr-open" disabled={busy || !r.exists} onClick={() => void run(() => openProject(r.file))} title={r.exists ? (r.asm ? `An Assembler project: ${r.file}` : r.file) : `${r.file} is not there any more`}>
+                  <Icon name={r.asm ? 'code' : 'folder'} size={15} /><span className="sr-name">{r.name}</span><span className="sr-dir mono">{r.exists ? r.dir : 'not found'}</span><span className="sr-when">{when(r.opened)}</span>
                 </button>
                 <button className="icon-btn" aria-label={`Take ${r.name} off the list`} title="Take it off the list (the folder stays as it is)" onClick={() => void forget(r)}><Icon name="x" size={13} /></button>
               </li>)}

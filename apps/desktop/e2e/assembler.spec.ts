@@ -163,6 +163,9 @@ test('the Assembler: a new project with a program, its files beside the code, ch
   // the project closed: it is among the recent projects, and the Assembler page offers its folder again
   await closeProject(page, 'hello');
   await expect(page.getByRole('button', { name: 'Continue with the project hello' })).toBeVisible();
+  // in orange, as an Assembler project, with its kind said (the re-assembler's keep the accent)
+  await expect(page.getByRole('button', { name: 'Continue with the project hello' })).toHaveClass(/\basm\b/);
+  await expect(page.getByRole('button', { name: 'Continue with the project hello' })).toContainText('Continue · Assembler project');
   await page.getByRole('button', { name: 'Assembler…' }).click();
   await expect(page.getByRole('region', { name: 'Folders opened before' })).toContainText('hello');
 });
