@@ -816,6 +816,57 @@ test('Loop in the Assembler\'s debugger: the loop the PC is in run to its end (C
   await asmRunsIn(page, 'memory');
 });
 
+test('a Pause in the Assembler\'s debugger lights the line the run stands at for a moment: over its mark, again at the next Pause, not at a step', async ({ workDir: work, app, page }) => {
+  const dir = join(work, 'spin');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'main.asm'), ['BasicUpstart2(start)', 'start:', 'loop:   inc $d020', '        jmp loop', ''].join('\n'));
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  const status = page.getByRole('complementary', { name: 'Debugger' }).getByRole('status');
+  const editor = page.locator('.scr-editor'), lit = editor.locator('.pc-flash'), mark = editor.locator('.scr-pc-line');
+  const pause = page.getByRole('button', { name: 'Pause' }), cont = page.getByRole('button', { name: /^Continue/ });
+  await asmRunsIn(page, 'memory');
+  await page.getByRole('button', { name: /^Debug/ }).click();
+  await expect(status).toContainText('main.asm line 3');
+  await expect(lit).toHaveCount(0);
+  const runAndPause = async () => {
+    await cont.click();
+    await expect(pause).toBeVisible();
+    await page.waitForTimeout(250);
+    const t = Date.now();
+    await pause.click();
+    await expect(cont).toBeEnabled();
+    return t;
+  };
+  // Pause: a band over the PC's line, which flares up and goes; the mark stays
+  const t = await runAndPause();
+  await expect(status).toContainText(/main\.asm line [34]/);
+  await expect(lit).toHaveCount(1);
+  expect(Math.abs((await lit.boundingBox())!.y - (await mark.boundingBox())!.y)).toBeLessThan(1);
+  expect(await lit.evaluate(e => getComputedStyle(e).animationName)).toMatch(/^pc-flash-band(-still)?$/);
+  await shot(page, '56-asm-pause-lit');
+  await expect(lit).toHaveCount(0, { timeout: 5000 });
+  const took = Date.now() - t;
+  expect(took).toBeGreaterThan(1200);
+  expect(took).toBeLessThan(3500);
+  await expect(mark).toHaveCount(1);
+  // a second Pause while the first is still lit: lit anew, from the start of its animation
+  const animated = () => lit.evaluate(e => Number(e.getAnimations()[0]?.currentTime ?? -1));
+  await runAndPause();
+  await expect(lit).toHaveCount(1);
+  await page.waitForTimeout(700);
+  expect(await animated()).toBeGreaterThan(500);
+  await runAndPause();
+  await expect(lit).toHaveCount(1);
+  expect(await animated()).toBeLessThan(500);
+  // a step takes it away at once
+  await page.getByRole('button', { name: /^Step/ }).click();
+  await expect(lit).toHaveCount(0, { timeout: 600 });
+  await page.getByRole('button', { name: 'Stop' }).click();
+});
+
 test('steps back in the Assembler\'s debugger: Back, Back over a routine that returned and Back out to its JSR in the whole C64, their keys in the code, a click in the timeline under the screen, and none with Rewind off or in memory only', async ({ workDir: work, app, page }) => {
   const vice = 'C:\\C64\\VICE';
   const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };

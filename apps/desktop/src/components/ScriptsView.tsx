@@ -23,6 +23,7 @@ import { ScriptOutput, type BlockChoice, type LivePad } from './ScriptOutput';
 import type { ScriptFileChoice } from './ScriptFiles';
 import { ScriptScreenPanel } from './ScriptScreen';
 import { ScriptPadsWindow, type PadShown } from './ScriptPadsWindow';
+import { usePcFlash } from '../lib/pcflash';
 
 /** a script being debugged: its machine, the code it was assembled from, the registers and its scratchpads' bytes
  *  before the last step (what the step changed is marked) */
@@ -156,6 +157,8 @@ export function ScriptsView({ scripts, lang, env, envFor, patches, theme, linkOf
   const [, setTick] = useState(0);
   const [dbgBusy, setDbgBusy] = useState(false);
   const pauseReq = useRef(false);
+  // (a Pause, not a breakpoint or the end, stopped the run going on: the line it stands at is lit for a moment)
+  const byPause = useRef(false), flashes = usePcFlash();
   const dbgRef = useRef(dbg); dbgRef.current = dbg;
   /** what the editor's keys and the gutter do (the editor is made once; these change every render) */
   const keys = useRef({ step: () => { }, over: () => { }, out: () => { }, cont: () => { }, toggleBp: (_line: number) => { }, padStoreMenu: (_line: number, _x: number, _y: number) => { }, padStore: (_line: number, _pad: number | null) => { } });
@@ -256,12 +259,14 @@ export function ScriptsView({ scripts, lang, env, envFor, patches, theme, linkOf
     const d = dbg && !dbgBusy ? dbg.m : null;
     const line = d?.lineAt() ?? null, call = d && !line ? d.callLine() : null;
     if (!d || (!line && !call)) { pcDeco.current.clear(); return; }
+    // (a Pause stopped the run: its line lit for a moment, over the PC's mark)
+    const lit = flashes.lit(d.cpu.pc) ? [{ range: new monaco.Range(line ?? call!, 1, line ?? call!, 1), options: { isWholeLine: true, className: 'pc-flash' } }] : [];
     // stopped on a breakpoint's line: marked so it cannot be missed (a red band and bar, the arrow on the red dot)
     if (line && atBp) {
-      pcDeco.current.set([{ range: new monaco.Range(line, 1, line, 1), options: { isWholeLine: true, className: 'scr-pc-line scr-pc-bp', linesDecorationsClassName: 'scr-pc-bp-bar', glyphMarginClassName: 'scr-pc-bp-glyph', glyphMarginHoverMessage: { value: `Stopped at the breakpoint on line ${line}: it runs next` }, overviewRuler: { color: '#ff5a6e', position: monaco.editor.OverviewRulerLane.Full } } }]);
+      pcDeco.current.set([{ range: new monaco.Range(line, 1, line, 1), options: { isWholeLine: true, className: 'scr-pc-line scr-pc-bp', linesDecorationsClassName: 'scr-pc-bp-bar', glyphMarginClassName: 'scr-pc-bp-glyph', glyphMarginHoverMessage: { value: `Stopped at the breakpoint on line ${line}: it runs next` }, overviewRuler: { color: '#ff5a6e', position: monaco.editor.OverviewRulerLane.Full } } }, ...lit]);
       return;
     }
-    pcDeco.current.set([{ range: new monaco.Range(line ?? call!, 1, line ?? call!, 1), options: { isWholeLine: true, className: line ? 'scr-pc-line' : 'scr-call-line', glyphMarginClassName: line ? 'scr-pc-glyph' : 'scr-call-glyph' } }]);
+    pcDeco.current.set([{ range: new monaco.Range(line ?? call!, 1, line ?? call!, 1), options: { isWholeLine: true, className: line ? 'scr-pc-line' : 'scr-call-line', glyphMarginClassName: line ? 'scr-pc-glyph' : 'scr-call-glyph' } }, ...lit]);
   });
   // the code cannot change while it is being debugged
   useEffect(() => { ed.current?.updateOptions({ readOnly: !!dbg }); }, [dbg, state]);
@@ -499,11 +504,13 @@ export function ScriptsView({ scripts, lang, env, envFor, patches, theme, linkOf
   const dbgLine = dbg && !dbgBusy ? dbg.m.lineAt() : null;
   const atBp = dbg && dbgLine != null && bpLines(dbg.id).includes(dbgLine) ? dbgLine : null;
   const busyRef = useRef(false);
+  const pauseDbg = () => { if (busyRef.current) byPause.current = true; pauseReq.current = true; };
   /** the registers and the scratchpads before a step (the panel and the scratchpad mark what it changed) */
   const keepBefore = (d: Debugging) => { d.prev = regsOf(d.m); d.padsBefore = d.m.script.pads.map(p => d.m.own.slice(p.start, p.start + p.size)); d.before = { mem: d.m.mem.slice(), own: d.m.own.slice() }; };
   /** the debugger stopped somewhere: drawn there, and the line shown; at the end of the run, it is a run */
   const stopped = (d: Debugging) => {
     if (dbgRef.current !== d) return;
+    flashes.clear();
     if (d.m.end) {
       setDbg(null); dbgRef.current = null;
       onFinish(d.id, d.m.result(), d.source);
@@ -540,13 +547,14 @@ export function ScriptsView({ scripts, lang, env, envFor, patches, theme, linkOf
     const lines = new Set(bpLines(d.id)), { starts, lines: lineOf } = d.m.check;
     const at = (m: ScriptMachine) => (stop ? stop(m) : false) || (lines.size > 0 && m.inScript && starts[m.cpu.pc] === 1 && lines.has(lineOf[m.cpu.pc]));
     if (!keepPrev) keepBefore(d);
-    pauseReq.current = false; busyRef.current = true; setDbgBusy(true);
+    pauseReq.current = false; byPause.current = false; busyRef.current = true; setDbgBusy(true);
     const part = () => {
       if (dbgRef.current !== d) return;
       const r = pauseReq.current ? 'stopped' : d.m.runUntil(at, DEBUG_SLICE);
       if (r === 'more') { setTick(t => t + 1); setTimeout(part, 0); return; }
       busyRef.current = false; setDbgBusy(false);
       stopped(d);
+      if (byPause.current) { byPause.current = false; if (dbgRef.current === d && !d.m.end) flashes.flash(d.m.cpu.pc); }
     };
     setTimeout(part, 0);
   };
@@ -763,7 +771,7 @@ ${cryptWhereText(l)}`}>
           <span className="tb-sep" />
           {dbg ? <div className="scr-dbg-tools" role="group" aria-label="Debugging">
             {dbgBusy
-              ? <button className="btn" onClick={() => { pauseReq.current = true; }} title="Stop where it is now, and go on debugging from there">Pause</button>
+              ? <button className="btn" onClick={pauseDbg} title="Stop where it is now, and go on debugging from there">Pause</button>
               : <button className="btn primary scr-cont" onClick={contDbg} title={`Go on to the end of the run, or to the next breakpoint (Ctrl+Enter). At the end it is a run: ${cur.safe ? 'in safe mode nothing goes into the program' : 'its changes go into the program'}`}><Icon name="play" />Continue<kbd>Ctrl+Enter</kbd></button>}
             {cur.pads.length > 0 && padsButton}
             <button className="btn" disabled={dbgBusy} onClick={stepDbg} title="Run the next instruction; into a JSR (F8)">Step<kbd>F8</kbd></button>

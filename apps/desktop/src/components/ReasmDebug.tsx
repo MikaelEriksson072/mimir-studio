@@ -19,6 +19,7 @@ import { profileAddrOf, profileLineOf, type Profile, type ProfileSummary, type R
 import { RasterPane } from './AsmRaster';
 import { ProfilePane } from './AsmProfile';
 import { keepInView, useTracedSince } from '../lib/livecode';
+import { usePcFlash } from '../lib/pcflash';
 import { asListed, copiedFrom, listedAt, liveBytes, liveLines, liveRangeText, liveSpan, LIVE_CODE, type LiveLine, type LiveListed, loadStopChoices, loadStopText, sameLoadStop, VIC_BANK, type LoadStop, type MediaTimeline, type VicLineUse, type VicSpriteShow, type VicWriteMark } from '@mimir/core';
 import { RunBack, VIC_SCREEN, type BackEnd, type BackFrame, type BackStops } from '@mimir/core';
 import { screenHitText, screenKey, type ScreenHit, type ScreenStop } from '@mimir/core';
@@ -356,6 +357,8 @@ export interface ReasmDebugger {
   showAt: (a: Addr, why?: string | null) => void;
   /** the place the live code shows in the PC's (showAt), while the run stands where it was asked for; null: the PC's */
   look: LiveLook | null;
+  /** a Pause stopped the run: the line it stands at is lit for a moment, in the listing and the live code (usePcFlash) */
+  pcFlash: boolean;
   /** the profile counts again from where the run is (what ran before is left out) */
   resetProfile: () => void;
   /** stopped: a register given another value (the PC: the instruction that runs next), and bytes written into memory
@@ -493,6 +496,8 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   const [, setTick] = useState(0);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false), pauseReq = useRef(false), starting = useRef(false);
+  // (a Pause, not a breakpoint or the end, stopped the run going on: the line it stands at is lit for a moment)
+  const byPause = useRef(false), flashes = usePcFlash();
   // (leaving the window's project: the run stops)
   useEffect(() => () => { pauseReq.current = true; dbgRef.current = null; }, []);
   /** VICE's ROMs for the whole C64 (asked for once; null: there are none) */
@@ -599,6 +604,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   /** the debugger stopped: the listing at its instruction (outside the program, at the one it is running for) */
   const stopped = (d: Debugging) => {
     if (dbgRef.current !== d) return;
+    flashes.clear();
     if (d.m.end) { driveTo.current = null; finish(d); return; }
     if (d.m instanceof AsmC64) {
       // (the drive runs behind the C64: caught up, its CPU stands where it is at the C64's cycle, to be read beside it;
@@ -762,9 +768,12 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     left();
     // (the instruction the run stands at runs first, without being asked about: the watchpoints are told of it)
     watchArm(d);
-    pauseReq.current = false; busyRef.current = true; setBusy(true);
+    pauseReq.current = false; byPause.current = false; busyRef.current = true; setBusy(true);
     const c64m = d.m instanceof AsmC64 ? d.m : null;
-    const done = () => { busyRef.current = false; setBusy(false); setTimed(false); showRate(null); setEntered(enteredRef.current); if (c64m && inTime) showSide('regs'); stopped(d); };
+    const done = () => {
+      busyRef.current = false; setBusy(false); setTimed(false); showRate(null); setEntered(enteredRef.current); if (c64m && inTime) showSide('regs'); stopped(d);
+      if (byPause.current) { byPause.current = false; if (dbgRef.current === d && !d.m.end) flashes.flash(d.m.cpu.pc); }
+    };
     if (c64m && inTime) {
       setTimed(true);
       showSide('screen');
@@ -901,7 +910,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     const d = dbgRef.current; if (!d || !(d.m instanceof AsmC64) || busyRef.current) return;
     go(d.m.untilLine(line), false, false);
   };
-  const pause = () => { pauseReq.current = true; };
+  const pause = () => { if (busyRef.current) byPause.current = true; pauseReq.current = true; };
   // Going back in time (spec 10.7): the whole C64's past is kept while the C64 screen's Rewind and Loads are on, and a
   // click in the timeline sets the machine back to that time (AsmC64.goTo), running or stopped. The debugger's own in
   // the machine is put right after it (its stops on loads as they are now), and the Explorer's disk and tape follow
@@ -1008,6 +1017,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
       else if (e.why === 'start') h.current.toast(e.steps ? `Ran back to ${now}, the earliest time the run's past is kept from: no breakpoint or watchpoint stopped it on the way` : 'No further back: this is the earliest the run\'s past is kept from', 'info');
       else if (e.why === 'paused') h.current.toast(`Paused at ${now}, ${by} back: no breakpoint or watchpoint stopped the run backwards on the way`, 'info');
       stopped(d);
+      if (e.why === 'paused' && dbgRef.current === d) flashes.flash(m.cpu.pc);
     };
     // What the screen shows meanwhile is the search's film (RunBack.picture): the frames the run drew, the last first,
     // so the picture goes backwards (the machine's own picture goes forwards through each part looked at). It goes at
@@ -1209,10 +1219,11 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   const pc = idle && shown ? place!.addr : null;
   const site = idle && place?.kind === 'rom' ? reasmCallSite(idle.p, idle.m) : null;
   const look = dbg && lookS && lookS.stay === stayOf(dbg, busy) ? lookS : null;
+  const pcFlash = !!idle && flashes.lit(idle.m.cpu.pc);
   return {
     on: !!dbg, busy, whole: dbg?.m instanceof AsmC64, timed: busy && timed, follow, setFollow, pc, site, place, liveAt: idle && place?.kind === 'live' ? place.at : null, atBp: !!idle && !!place && host.breakpoints.has(place.addr) && !host.breakOff.has(place.addr), kind, setKind, live, seen, joy, setJoy, stopWritten, setStopWritten, entered, takeMemory,
     loadStops, switchLoadStop, clearLoadStops, loadMenu, goToTime,
-    start, now, steps, runTo, driveRunTo, driveStep, runToLine, showAt, look, setReg, setPcAt, poke, ram, pokeRam, cover, condNow, watchNext: watchNextNow, resetProfile, step, over, out, loop, cont, pause, stop, back, backOver, backOut, goBack, runBack, backward: busy && backward, canBack: !!idle && idle.m instanceof AsmC64 && idle.m.canStepBack, canBackOut: !!idle && idle.m instanceof AsmC64 && idle.m.canOutBack, d: dbg, host, c64Keys, c64Release,
+    start, now, steps, runTo, driveRunTo, driveStep, runToLine, showAt, look, pcFlash, setReg, setPcAt, poke, ram, pokeRam, cover, condNow, watchNext: watchNextNow, resetProfile, step, over, out, loop, cont, pause, stop, back, backOver, backOut, goBack, runBack, backward: busy && backward, canBack: !!idle && idle.m instanceof AsmC64 && idle.m.canStepBack, canBackOut: !!idle && idle.m instanceof AsmC64 && idle.m.canOutBack, d: dbg, host, c64Keys, c64Release,
     canFreeze: dbg?.m instanceof AsmC64 && dbg.m.canFreeze, freeze,
     takeSnap, snapWhy: snapWhyOf(dbg), snaps, goSnap, lastSnap, dropSnaps, snapTake, snapGo,
   };
@@ -1751,7 +1762,7 @@ export function ReasmLiveCode({ g, names, cursor, onMemory, onSave }: { g: Reasm
             // (a breakpoint is the listing's where the listing has the address: a cartridge's bank by its bank address)
             const ba = breakAt(l.a), bp = breakpoints.has(ba), listedHere = has(ba);
             return (
-              <tr key={l.a} ref={l.a === (look ? look.a : at) ? row : undefined} aria-current={look && l.a === look.a ? 'location' : undefined} className={cx('live-row', look && l.a === look.a && 'look', l.a === at && 'at-pc', l.a === at && bp && !breakOff.has(ba) && 'at-pc-bp', l.data && 'data', l.ran && 'ran', !l.data && lit.has(c64 ? c64.here(l.a) : l.a) && 'lit', listedHere && cursor != null && cursor >= ba && cursor < ba + l.n && 'cur', pick && l.a >= pickLo && l.a <= pickHi && 'pick')}
+              <tr key={l.a} ref={l.a === (look ? look.a : at) ? row : undefined} aria-current={look && l.a === look.a ? 'location' : undefined} className={cx('live-row', look && l.a === look.a && 'look', l.a === at && 'at-pc', l.a === at && bp && !breakOff.has(ba) && 'at-pc-bp', l.a === at && !look && g.pcFlash && 'pc-flash', l.data && 'data', l.ran && 'ran', !l.data && lit.has(c64 ? c64.here(l.a) : l.a) && 'lit', listedHere && cursor != null && cursor >= ba && cursor < ba + l.n && 'cur', pick && l.a >= pickLo && l.a <= pickHi && 'pick')}
                 aria-selected={pick && l.a >= pickLo && l.a <= pickHi ? true : undefined}
                 // (a press selects the line and a drag the lines to where the pointer is; Shift: from the line selected first)
                 onMouseDown={e => { if (e.button !== 0 || (e.target as HTMLElement).closest('button')) return; if (e.shiftKey && pick) setPick({ a: pick.a, b: l.a }); else { setPick({ a: l.a, b: l.a }); drag.current = true; } }}

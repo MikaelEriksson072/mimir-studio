@@ -9750,6 +9750,40 @@ test('scripts: the debugger goes an instruction at a time with the registers and
   });
 });
 
+test('scripts: a Pause in the debugger lights the line the run stands at for a moment', async ({ app, page }) => {
+  await waitForListing(page);
+  await stubDialogs(app, { open: [join(repoDir, 'fixtures/prg/raster-demo.prg')] });
+  await page.keyboard.press('Control+o');
+  await expect(toast(page, 'Loaded raster-demo.prg at $0801')).toBeVisible();
+  await page.getByRole('tab', { name: 'Scripts' }).click();
+  await page.getByRole('button', { name: 'New script' }).first().click();
+  const editor = page.locator('.scr-editor');
+  await editor.locator('.view-lines').click();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.insertText(['loop:   inc $c100', '        jmp loop'].join('\n'));
+  await expect(page.locator('.scr-check')).toHaveText('Ready to run');
+  const where = page.getByRole('complementary', { name: 'Debugger' }).getByRole('status');
+  const lit = editor.locator('.pc-flash'), mark = editor.locator('.scr-pc-line');
+  const pause = page.getByRole('button', { name: 'Pause' }), cont = page.getByRole('button', { name: /^Continue/ });
+  await page.getByRole('button', { name: /^Debug/ }).click();
+  await expect(where).toHaveText('Line 1 ($c000)');
+  await expect(lit).toHaveCount(0);
+  await cont.click();
+  await expect(pause).toBeVisible();
+  await page.waitForTimeout(250);
+  await pause.click();
+  await expect(cont).toBeVisible();
+  await expect(where).toHaveText(/^Line [12] \(\$c00[03]\)$/);
+  await expect(lit).toHaveCount(1);
+  expect(Math.abs((await lit.boundingBox())!.y - (await mark.boundingBox())!.y)).toBeLessThan(1);
+  await expect(lit).toHaveCount(0, { timeout: 5000 });
+  await expect(mark).toHaveCount(1);
+  // a step: nothing lit
+  await page.keyboard.press('F8');
+  await expect(lit).toHaveCount(0);
+  await page.getByRole('button', { name: 'Stop' }).click();
+});
+
 test('scripts: the watch list finds what the code writes, shows it after a run and live in the debugger, and takes what the user adds', async ({ app, page }) => {
   await waitForListing(page);
   await stubDialogs(app, { open: [join(repoDir, 'fixtures/prg/raster-demo.prg')] });

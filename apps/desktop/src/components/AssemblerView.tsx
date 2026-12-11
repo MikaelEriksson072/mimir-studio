@@ -56,6 +56,7 @@ import type { AsmLibMacro } from '../monaco/providers';
 import type { AsmMacroDefined } from '../store/asmlink';
 import { asmBookmarkSpan } from './AsmBookmarks';
 import { asmLineBytes, linesSelCount, selCountText } from '../lib/selcount';
+import { usePcFlash } from '../lib/pcflash';
 import { useGraphZones, useMacroZones, usePictureZones } from './AsmEditorZones';
 
 const kr = window.kr;
@@ -1499,6 +1500,9 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   const asmBack = asmWhole && (dirPicked || altHeld || backward);
   const asmNeeds = dbg?.m instanceof AsmC64 && !dbg.m.past ? 'It needs the run\'s past kept: Rewind in the C64 screen\'s Views (the icon in its head), with the Timeline on' : '';
   const busyRef = useRef(false), pauseReq = useRef(false), starting = useRef(false);
+  // (a Pause, not a breakpoint or the end, stopped the run going on: the line it stands at is lit for a moment)
+  const byPause = useRef(false), flashes = usePcFlash();
+  const pauseDbg = () => { if (busyRef.current) byPause.current = true; pauseReq.current = true; };
   const [kept, setKept] = useState<AsmRunKept | null>(null);
   useEffect(() => () => { pauseReq.current = true; dropDebugSnaps('asm'); }, []);
   /** VICE's ROMs for the whole C64 (asked for until found; null: there are none), and whether Debug has said that it
@@ -1660,6 +1664,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   useEffect(() => { if (!dbg) useAsmLink.getState().set({ live: null }); }, [dbg]);
   const stopped = (d: Debugging) => {
     if (dbgRef.current !== d) return;
+    flashes.clear();
     if (d.m.end) { finishDbg(d); return; }
     publishLive(d, false);
     setTick(t => t + 1);
@@ -1776,8 +1781,11 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     const bps = bpAddrs(d.c);
     const at = (m: Pick<ScriptMachine, 'cpu'>) => (stop ? stop(m) : false) || (bps.size > 0 && bps.has(m.cpu.pc));
     if (!keepPrev) d.prev = regsOf(d.m);
-    pauseReq.current = false; busyRef.current = true; setDbgBusy(true);
-    const done = () => { busyRef.current = false; setDbgBusy(false); setRate(null); stopped(d); };
+    pauseReq.current = false; byPause.current = false; busyRef.current = true; setDbgBusy(true);
+    const done = () => {
+      busyRef.current = false; setDbgBusy(false); setRate(null); stopped(d);
+      if (byPause.current) { byPause.current = false; if (dbgRef.current === d && !d.m.end) flashes.flash(d.m.cpu.pc); }
+    };
     const c64m = d.m instanceof AsmC64 ? d.m : null;
     if (c64m && live) {
       const pace = new C64Pace(performance.now());
@@ -1906,6 +1914,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       else if (e.why === 'paused') toast(`Paused at ${now}, ${by} back: no breakpoint stopped the run backwards on the way`, 'info');
       else if (e.why === 'cut') toast(`Run back stopped at ${now}, ${by} back: something else was done to the C64`, 'info');
       stopped(d);
+      if (e.why === 'paused' && dbgRef.current === d) flashes.flash(m.cpu.pc);
     };
     // What the screen shows meanwhile is the search's film (RunBack.picture): the frames the run drew, the last first.
     // It goes at the CPU speed picked in the screen's head, as Continue does: the search is let on only as far as the
@@ -2131,7 +2140,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     const n = ++debugAsk.current;
     const low = (s: string) => s[0].toLowerCase() + s.slice(1);
     return runDebugCommands(by, r.commands ?? [], {
-      on: () => !!dbgRef.current, busy: () => busyRef.current || starting.current, pause: () => { pauseReq.current = true; }, started: !!r.open,
+      on: () => !!dbgRef.current, busy: () => busyRef.current || starting.current, pause: pauseDbg, started: !!r.open,
       run: c => {
         const d = dbgRef.current!, m = d.m, whole = m instanceof AsmC64;
         const changed = () => { publishLive(d, false); setTick(t => t + 1); if (m instanceof AsmC64) showPic(m, true); };
@@ -3195,6 +3204,8 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   const pcLine = original(pcBuilt);
   const site = dbg && !dbgBusy && !pcLine ? asmCallSite(dbg.c, dbg.m) : null;
   const via = site ? `inside ${site.by === 'jsr' ? 'the JSR on' : 'an interrupt that came before'} ${site.file} line ${site.line}` : null;
+  // (a Pause stopped the run: its line lit for a moment, a band over the PC's mark)
+  const flashOn = !!dbg && !dbgBusy && flashes.lit(dbg.m.cpu.pc);
   useEffect(() => {
     const monaco = monacoRef.current;
     if (state !== 'ready' || !monaco) return;
@@ -3205,7 +3216,8 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       if (!pcLine && site && site.file === file) {
         const pc = dbg!.m.cpu.pc, at = `${names.get(pc) ?? ''}${names.has(pc) ? ' ' : ''}($${h4(pc)})`;
         deco.set([{ range: new monaco.Range(site.line, 1, site.line, 1), options: { isWholeLine: true, className: 'scr-call-line', glyphMarginClassName: 'scr-call-glyph',
-          glyphMarginHoverMessage: { value: site.by === 'jsr' ? `The debugger is at ${at}, inside this line's JSR: the run comes back after this line once the routine returns (Out, Shift+F6, runs until the routine it is in returns)` : `The debugger is at ${at}, in an interrupt that came before this line ran: its RTI comes back here` } } }]);
+          glyphMarginHoverMessage: { value: site.by === 'jsr' ? `The debugger is at ${at}, inside this line's JSR: the run comes back after this line once the routine returns (Out, Shift+F6, runs until the routine it is in returns)` : `The debugger is at ${at}, in an interrupt that came before this line ran: its RTI comes back here` } } },
+          ...(flashOn ? [{ range: new monaco.Range(site.line, 1, site.line, 1), options: { isWholeLine: true, className: 'pc-flash' } }] : [])]);
         return;
       }
       const l = pcLine && pcLine.file !== file && pcBuilt?.file === file ? pcBuilt : pcLine, out: Monaco.editor.IModelDeltaDecoration[] = [];
@@ -3216,6 +3228,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       if (l && l.file === file) out.push({ range: new monaco.Range(l.line, 1, l.line, 1), options: atBp
         ? { isWholeLine: true, className: 'scr-pc-line scr-pc-bp', linesDecorationsClassName: 'scr-pc-bp-bar', glyphMarginClassName: 'scr-pc-bp-glyph', overviewRuler: { color: '#ff5a6e', position: monaco.editor.OverviewRulerLane.Full } }
         : { isWholeLine: true, className: 'scr-pc-line', glyphMarginClassName: 'scr-pc-glyph' } });
+      if (l && l.file === file && flashOn) out.push({ range: new monaco.Range(l.line, 1, l.line, 1), options: { isWholeLine: true, className: 'pc-flash' } });
       if (out.length) deco.set(out); else deco.clear();
     };
     paint(ed.current, pcDeco, shown); paint(ed2.current, pcDeco2, side);
@@ -3357,7 +3370,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
               <span className="dbg-pair">
                 <button className="btn primary" {...unseen(dbgBusy || asmBack)} onClick={contDbg} title={asmWhole ? 'Go on in the C64\'s time at the CPU speed picked in its screen\'s head (Speed: slower than a C64, a C64\'s own, or Turbo), the screen beside the code live, to the next breakpoint or until Pause (Ctrl+Enter)' : 'Go on to the end of the run, or to the next breakpoint (Ctrl+Enter)'}><Icon name="play" />Continue<kbd>Ctrl+Enter</kbd></button>
                 {asmWhole && <button className="btn primary" {...unseen(dbgBusy || !asmBack)} disabled={dbgBusy || !(dbg.m as AsmC64).canStepBack} onClick={runBackDbg} title={`Run back: Continue with the time going the other way. The whole C64 goes back to the last moment before this one at which the run would have stopped at a breakpoint, and with none on the way to the earliest time the run's past is kept from; the screen shows the run's pictures the last first, at the CPU speed picked. Pause stops it where the picture stands. Continue plays the same run again from there${asmNeeds ? `. ${asmNeeds}` : ''} (${backKey('Ctrl+Enter')})`}><Icon name="playback" />Run back<kbd>Ctrl+Enter</kbd></button>}
-                <button className="btn" {...unseen(!dbgBusy)} onClick={() => { pauseReq.current = true; }} title="Stop where it is now, and go on debugging from there"><Icon name="pause" />Pause</button>
+                <button className="btn" {...unseen(!dbgBusy)} onClick={pauseDbg} title="Stop where it is now, and go on debugging from there"><Icon name="pause" />Pause</button>
               </span>
               <span className="dbg-pair">
                 <button className="btn" {...unseen(asmBack)} disabled={dbgBusy} onClick={stepDbg} title="Run the next instruction; into a JSR, and into a macro: its own code is shown, the line that calls it marked (F8)">Step<kbd>F8</kbd></button>

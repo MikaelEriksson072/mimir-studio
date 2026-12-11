@@ -2333,6 +2333,10 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .monaco-editor .scr-pc-line { background: color-mix(in srgb, var(--accent) 22%, transparent); }
 .monaco-editor .scr-pc-glyph::after, .monaco-editor .scr-call-glyph::after { content: '▶'; display: block; margin: 1px 0 0 5px; font-size: 12px; line-height: 18px; color: var(--accent-hi); }
 .monaco-editor .scr-call-line { background: color-mix(in srgb, var(--hint) 14%, transparent); }
+/* a Pause lit the line it stopped at (spec 10.7, Pausen visar raden): a band over the PC's mark that flares up twice and
+   goes (usePcFlash) */
+.monaco-editor .pc-flash { background: color-mix(in srgb, var(--accent) 45%, transparent); box-shadow: inset 0 0 0 2px var(--accent); opacity: 0; animation: pc-flash-band 1.6s ease-out; }
+@keyframes pc-flash-band { 0%, 14% { opacity: 1; } 28% { opacity: 0.3; } 42%, 56% { opacity: 1; } 100% { opacity: 0; } }
 /* stopped on a breakpoint: a red band with a bar at its left, and the arrow on the red dot in the margin */
 .monaco-editor .scr-pc-line.scr-pc-bp { background: color-mix(in srgb, var(--err) 30%, transparent); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--err) 70%, transparent), inset 0 -1px 0 color-mix(in srgb, var(--err) 70%, transparent); }
 .monaco-editor .scr-pc-bp-bar { background: var(--err); width: 4px !important; margin-left: 2px; }
@@ -3404,6 +3408,23 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .row.at-pc { background: color-mix(in srgb, var(--accent) 26%, transparent); box-shadow: inset 3px 0 0 var(--accent); }
 .row.at-pc.at-pc-bp { background: color-mix(in srgb, var(--err) 30%, transparent); box-shadow: inset 3px 0 0 var(--err); }
 .row.at-call { background: color-mix(in srgb, var(--hint) 14%, transparent); box-shadow: inset 3px 0 0 var(--hint); }
+/* a Pause lit the line it stopped at (spec 10.7, Pausen visar raden): the line's own background flares up twice in its
+   colour, with a ring, and settles into the PC's mark (the keyframes have no end: the line's own colours are it) */
+.row.pc-flash, .live-row.pc-flash { --flash: var(--accent); animation: pc-flash 1.6s ease-out; }
+.live-row.pc-flash, .row.pc-flash.at-pc-copy { --flash: var(--live); }
+.row.pc-flash.at-call { --flash: var(--hint); }
+.row.pc-flash.at-pc-bp, .live-row.pc-flash.at-pc-bp { --flash: var(--err); }
+@keyframes pc-flash {
+  0%, 14%, 42%, 56% { background-color: color-mix(in srgb, var(--flash) 48%, transparent); box-shadow: inset 0 0 0 2px var(--flash); }
+  28% { background-color: color-mix(in srgb, var(--flash) 18%, transparent); box-shadow: inset 0 0 0 2px var(--flash); }
+}
+/* (less motion: lit once, held, and gone, as the debugger's row is) */
+@keyframes pc-flash-still { 0%, 70% { background-color: color-mix(in srgb, var(--flash) 40%, transparent); box-shadow: inset 0 0 0 2px var(--flash); } }
+@keyframes pc-flash-band-still { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .row.pc-flash, .live-row.pc-flash { animation-name: pc-flash-still; }
+  .monaco-editor .pc-flash { animation-name: pc-flash-band-still; }
+}
 .reasm-dbg-watch tr.chg td { color: var(--warn); }
 .zp-tag.stop-tag { color: #fff; background: color-mix(in srgb, var(--warn) 80%, #000); border-color: transparent; }
 .dbg-stop-btn { border: 1px solid var(--line-2); background: none; color: var(--fg-3); border-radius: 4px; padding: 0 5px; font: 10.5px/16px var(--font-code); cursor: pointer; }

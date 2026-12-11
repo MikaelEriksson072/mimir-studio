@@ -1627,6 +1627,98 @@ test('a click on a write\'s dot on the C64 screen shows its instruction: the lis
   });
 });
 
+/** 10 SYS2061: the border's colour counted on for ever
+ *    080d inc $d020 / 0810 jmp $080d */
+const SPIN = [0x01, 0x08, 0x0b, 0x08, 0x0a, 0x00, 0x9e, 0x32, 0x30, 0x36, 0x31, 0x00, 0x00, 0x00, 0xee, 0x20, 0xd0, 0x4c, 0x0d, 0x08];
+
+test('a Pause lights the line the run stands at for a moment: in the live code and in the listing, again at the next Pause, not at a step or a breakpoint', async ({ app, page, workDir }) => {
+  const file = join(workDir, 'spin.prg');
+  writeFileSync(file, Uint8Array.from(SPIN));
+  await waitForListing(page);
+  await stubDialogs(app, { open: [file] });
+  await page.keyboard.press('Control+o');
+  await expect(toast(page, 'Loaded spin.prg at $0801')).toBeVisible();
+  await waitForListing(page);
+  await runsIn(page, /memory only/);
+  await page.keyboard.press('Control+F5');
+  const bar = page.getByRole('group', { name: 'Debugging' });
+  await expect(bar).toContainText('Mimir\'s 6510, memory only');
+  await expect(pcAdr(page)).toHaveText('080d');
+  const live = page.getByRole('region', { name: 'Live code' });
+  const pick = live.getByRole('radiogroup', { name: 'Shown in the listing\'s place' });
+  const liveOn = pick.getByRole('radio', { name: 'LIVE' }), listingOn = pick.getByRole('radio', { name: 'LISTING' });
+  const livePc = live.locator('tr.at-pc'), lit = page.locator('.pc-flash');
+  const pause = bar.getByRole('button', { name: 'Pause' }), cont = bar.getByRole('button', { name: /^Continue/ });
+  /** Continue, and Pause once it has run a little: the time of the click */
+  const runAndPause = async () => {
+    await cont.click();
+    await expect(pause).toBeVisible();
+    await page.waitForTimeout(250);
+    const t = Date.now();
+    await pause.click();
+    await expect(cont).toBeVisible();
+    return t;
+  };
+  /** the animation a line is lit with (pc-flash-still where less motion is asked for), and how far it has gone (ms) */
+  const animation = (l: Locator) => l.evaluate(e => getComputedStyle(e).animationName);
+  const animated = (l: Locator) => l.evaluate(e => Number(e.getAnimations()[0]?.currentTime ?? -1));
+  // (as it starts: nothing lit)
+  await expect(liveOn).toBeChecked();
+  await expect(lit).toHaveCount(0);
+
+  await test.step('Pause: the live code\'s line of the PC is lit, and the listing\'s under it; the light goes after a moment and the mark stays', async () => {
+    const t = await runAndPause();
+    await expect(livePc).toHaveClass(/\bpc-flash\b/);
+    await expect(livePc).toBeInViewport();
+    expect(await animation(livePc)).toMatch(/^pc-flash(-still)?$/);
+    await expect(pcRow(page)).toHaveClass(/\bpc-flash\b/);
+    await shot(page, 'reasm-pause-lit');
+    await expect(lit).toHaveCount(0, { timeout: 5000 });
+    const took = Date.now() - t;
+    expect(took).toBeGreaterThan(1200);
+    expect(took).toBeLessThan(3500);
+    await expect(livePc).toHaveCount(1);
+    expect(await animation(livePc)).toBe('none');
+  });
+
+  await test.step('a step right after a Pause takes the light away at once; a stop at a breakpoint lights nothing', async () => {
+    await runAndPause();
+    await expect(livePc).toHaveClass(/\bpc-flash\b/);
+    const was = await livePc.locator('.live-adr').textContent();
+    await bar.getByRole('button', { name: /^Step/ }).click();
+    await expect(livePc.locator('.live-adr')).not.toHaveText(was!);
+    await expect(lit).toHaveCount(0, { timeout: 600 });
+    const dot = live.getByRole('button', { name: 'Breakpoint at $0810' });
+    await dot.click();
+    await expect(dot).toHaveAttribute('aria-pressed', 'true');
+    await cont.click();
+    await expect(livePc.locator('.live-adr')).toHaveText('0810');
+    await expect(cont).toBeVisible();
+    await expect(lit).toHaveCount(0);
+    await dot.click();
+    await expect(dot).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  await test.step('LISTING: the listing\'s line is lit, in view; a second Pause while it is still lit lights it anew', async () => {
+    await listingOn.click();
+    await expect(listingOn).toBeChecked();
+    await runAndPause();
+    await expect(pcRow(page)).toHaveClass(/\bpc-flash\b/);
+    await expect(pcRow(page)).toBeInViewport();
+    expect(await animation(pcRow(page))).toMatch(/^pc-flash(-still)?$/);
+    await page.waitForTimeout(700);
+    expect(await animated(pcRow(page))).toBeGreaterThan(500);
+    await runAndPause();
+    // (the light from its start again)
+    await expect(pcRow(page)).toHaveClass(/\bpc-flash\b/);
+    expect(await animated(pcRow(page))).toBeLessThan(500);
+    await expect(lit).toHaveCount(0, { timeout: 5000 });
+    await liveOn.click();
+  });
+  await bar.getByRole('button', { name: 'Stop' }).click();
+  await expect(bar).toBeHidden();
+});
+
 test('a tape\'s boot file that starts itself as it loads is loaded by the KERNAL for Debug: LOAD typed at READY, the run at the file\'s first instruction in the middle of the load', async ({ app, page }) => {
   const vice = 'C:/C64/VICE';
   const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };
@@ -3098,6 +3190,8 @@ test('Run back in the whole C64 shows the run\'s pictures the last first: an ani
     await page.waitForTimeout(2500);
     await shot(page, 'reasm-run-back-film');
     await pause.click();
+    // (the line the run stands at lit for a moment, as at a Pause going forwards)
+    await expect(pcRow(page)).toHaveClass(/\bpc-flash\b/);
     await expect(toast(page, /^Paused at \d+\.\d+ s, [\d,]+ instructions back: no breakpoint or watchpoint stopped the run backwards on the way/)).toBeVisible();
     await expect(regsTab).toHaveAttribute('aria-selected', 'true');
     await screenTab.click();

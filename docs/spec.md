@@ -6497,6 +6497,24 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     C64: …* (`Ctrl+Alt+Enter` med skärmen i fokus) och *steps back in the Assembler's debugger: …* (stegen och
     bakåtstegen i raden och i koden, `F8` på *Backward* är *Back*, `Ctrl+Enter` där är *Run back*, som vid
     programmets första instruktion säger att det inte går längre bak) och *Run back in the Assembler's debugger: …*.
+  - **Pausen visar raden** (2026-12-11, användarens önskan: "när man kör debuggern och pausar, higlight raden som pc är
+    på en liten stund."): när *Pause* stoppar en körning lyser raden som körs härnäst upp en stund, så ögat hittar den,
+    i alla tre debuggrarna. I re-assemblerns lyser raden i den levande koden (i dess orange) och i listningen under den
+    (accentfärgen; en kopias rad i den levande kodens färg, anropets rad i blått när körningen står i ROM, en
+    brytpunkts rad i rött); i Assemblerns och skriptens debugger ett band över raden i editorn. Radens bakgrund blossar
+    upp två gånger med en ring runt och går över i PC:ns vanliga markering på 1,6 sekunder (`usePcFlash` i
+    `lib/pcflash.ts`, klassen `pc-flash`, animationerna `pc-flash` på listningens och den levande kodens rader och
+    `pc-flash-band` i editorn; med minskade rörelser i systemet lyser den en gång och slocknar). Det gäller *Pause*
+    framåt och bakåt (medan *Run back* går), knappen, i re-assemblern också `Ctrl+Enter` medan det går, och ett
+    skripts `debug.live.pause()`. Ett steg eller en ny körning tar bort ljuset genast, och raden lyser bara medan
+    körningen står där. En brytpunkt, en bevakning, en *Run back* som når sitt mål och programmets slut lyser inte upp
+    raden. Mitt val, inte användarens ord: bara *Pause* (ett stopp vid en brytpunkt har redan sin röda markering), 1,6
+    sekunder med två blinkningar, och ljuset i radens egen bakgrund, bakom texten, så att den går att läsa medan den
+    lyser. Prövat: e2e *a Pause lights the line the run stands at for a moment: …* (i enbart minnet: den levande koden
+    och listningen under den, borta efter 1,2–3,5 s, ett steg släcker genast, en brytpunkt lyser inte, listningens rad
+    i synfältet, en andra *Pause* startar animationen om), *Run back in the whole C64 shows the run's pictures the last
+    first: …* (*Pause* bakåt), *a Pause in the Assembler's debugger lights …* och *scripts: a Pause in the debugger
+    lights …*.
   - **Snapshots** (2026-12-10, användarens önskan: "I debug läge, låt användaren skapa ett snapshot. Så man kan starta
     från en viss tidpunkt igen."): medan programmet debuggas i hela C64:an kan användaren spara maskinen som den
     står, med ett namn, och sätta C64:an tillbaka till den senare för att börja om från det ögonblicket. En snapshot
