@@ -36,6 +36,23 @@ describe('what comes next at the caret', () => {
     expect(at(['wait: bit $d011', '    bpl |'])).toBe('bpl wait');
   });
 
+  it('a # right after the instruction, with no space, as it is typed where format assist puts the space in', () => {
+    expect(at('!:lda#|')).toBe('!:lda#$');
+    expect(at('lda#|')).toBe('lda#$');
+    expect(at('        lda#|')).toBe('lda#$');
+    expect(at('loop:lda#|')).toBe('loop:lda#$');
+    expect(at('loop lda#|', '64tass')).toBe('loop lda#$');
+    expect(at('lda#|', '64tass')).toBe('lda#$');
+    // not after what takes no immediate value, and not in the middle of a word
+    expect(at('sta#|')).toBeNull();
+    expect(at('.var abc#|')).toBeNull();
+    // the lines above written so are read: the other half of an address, and the source's habit (few values in hex)
+    expect(at(['    lda#<irq', '    sta $0314', '    lda#|'])).toBe('lda#>irq');
+    expect(at(['!:lda#<irq', '    sta $0314', '!:lda#|'])).toBe('!:lda#>irq');
+    expect(at([...Array.from({ length: 7 }, (_, i) => `!:lda#${i}`), '!:lda#|'])).toBeNull();
+    expect(at([...Array.from({ length: 7 }, (_, i) => `!:lda#$0${i}`), '!:lda#|'])).toBe('!:lda#$');
+  });
+
   it('a loop that is closed is not the one: the loop around it is', () => {
     expect(at(['outer:', '    ldy #0', 'inner:', '    dey', '    bne inner', '    dex', '    bne |'])).toBe('bne outer');
     expect(at(['!:  ldy #0', '!:  dey', '    bne !-', '    dex', '    bne |'])).toBe('bne !--');

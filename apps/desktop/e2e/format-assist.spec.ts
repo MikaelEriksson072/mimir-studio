@@ -283,3 +283,35 @@ test('format assist: a line typed in is laid out however the caret leaves it (th
     await expect.poll(disk).toBe(file('start:', '        nop', laid('lda #1', '// one!'), laid('rts', '// back?'), 'loop:', 'end:x', laid('inc $d020', '// flash!') + ' LDA'));
   });
 });
+
+test('format assist and what comes next: a line typed with no spaces, !:lda#, gets the $ suggested, Tab takes it, and Return lays the line out', async ({ workDir: work, app, page }) => {
+  const dir = join(work, 'fmtnext');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'main.asm'), 'BasicUpstart2(start)\nstart:\n');
+  await page.evaluate(() => localStorage.setItem('kr.formatAssist', 'true'));
+  await page.reload();
+  await page.waitForLoadState('domcontentloaded');
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await page.locator('.scr-editor .view-lines').waitFor();
+  const editor = page.locator('.scr-editor'), ghost = editor.locator('.ghost-text-decoration');
+  const disk = () => readFileSync(join(dir, 'main.asm'), 'utf8');
+  await editor.locator('.view-lines').click();
+  await expect(editor.locator('.inputarea')).toBeFocused();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('!:lda#');
+  await expect(ghost).toHaveText('$');
+  await page.keyboard.press('Tab');
+  await expect(ghost).toHaveCount(0);
+  await page.keyboard.type('01');
+  await page.keyboard.press('Enter');
+  await expect.poll(disk).toContain('start:\n!:      lda #$01\n');
+  // … and on the line Return started, at the code column
+  await page.keyboard.type('ldx#');
+  await expect(ghost).toHaveText('$');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('ff');
+  await page.keyboard.press('Enter');
+  await expect.poll(disk).toContain('!:      lda #$01\n        ldx #$ff\n');
+});

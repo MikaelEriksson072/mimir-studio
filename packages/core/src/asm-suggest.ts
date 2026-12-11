@@ -77,7 +77,7 @@ function rowOf(raw: string, tass: boolean): Row {
   } else {
     const m = /^\s*(?:([A-Za-z_]\w*)(:?)|([+-]))(?=\s|$)/.exec(s);
     if (m) {
-      const after = s.slice(m[0].length), next = /^\s*([A-Za-z]{3})(?=\s|$)/.exec(after)?.[1].toLowerCase();
+      const after = s.slice(m[0].length), next = /^\s*([A-Za-z]{3})(?=\s|#|$)/.exec(after)?.[1].toLowerCase();
       // (a word without its colon is a label when it is no mnemonic and an instruction, a directive or nothing follows:
       // else it is a macro's call or a name given a value)
       if (m[3]) { label = m[3]; s = after; }
@@ -85,8 +85,10 @@ function rowOf(raw: string, tass: boolean): Row {
     }
   }
   const open = tass ? 0 : (s.match(/\{/g) ?? []).length, close = tass ? 0 : (s.match(/\}/g) ?? []).length;
-  const im = /^\s*([A-Za-z]{3})(?:\.[A-Za-z]+)?(?:\s+(.*?))?\s*$/.exec(s);
-  if (im && isMn(im[1].toLowerCase())) return { label, mn: im[1].toLowerCase(), arg: (im[2] ?? '').trim(), rest: '', open, close };
+  // (an immediate operand may stand right after its instruction: `lda#$01`, as it is typed where format assist puts
+  // the space in)
+  const im = /^\s*([A-Za-z]{3})(?:\.[A-Za-z]+)?(?:\s+(.*?)|(#.*?))?\s*$/.exec(s);
+  if (im && isMn(im[1].toLowerCase())) return { label, mn: im[1].toLowerCase(), arg: (im[2] ?? im[3] ?? '').trim(), rest: '', open, close };
   return { label, mn: null, arg: '', rest: s.trim(), open, close };
 }
 
@@ -218,9 +220,10 @@ export function asmSuggest(lines: readonly string[], line: number, col: number, 
     const c = like[0];
     return c === '$' || c === '%' ? { text: c, from: col, kind: 'hex', why: c === '$' ? 'a hex number, as the values before' : 'a binary number, as the values before' } : null;
   }
-  const im = /^((?:.*?[\s:])?)([A-Za-z]{3})(?:\.[A-Za-z]+)?(\s+)(\S*)$/.exec(before);
+  // (the operand after white space, or a `#` right after the instruction: `!:lda#`)
+  const im = /^((?:.*?[\s:])?)([A-Za-z]{3})(?:\.[A-Za-z]+)?(?:\s+(\S*)|(#\S*))$/.exec(before);
   if (!im) return null;
-  const own = rowOf(im[1], tass), mn = im[2].toLowerCase(), typed = im[4], from = col - typed.length;
+  const own = rowOf(im[1], tass), mn = im[2].toLowerCase(), typed = im[3] ?? im[4], from = col - typed.length;
   if (own.mn || own.rest || !(MN.has(mn) || (tass && TASS_ALL_MNEMONICS.has(mn)))) return null;
   // a branch back to the loop above
   if (BR.has(mn) || mn === 'jmp') {
@@ -250,7 +253,7 @@ export function asmSuggest(lines: readonly string[], line: number, col: number, 
     }
     // a hex number (not where the source writes few of its values so)
     let hex = 0, all = 0;
-    for (const l of lines) { const m = /^\s*(?:\S+\s+)?[A-Za-z]{3}\s+#\s*(\S)/.exec(l); if (m) { all++; if (m[1] === '$') hex++; } }
+    for (const l of lines) { const m = /^\s*(?:[^\s:]*:\s*|\S+\s+)?[A-Za-z]{3}\s*#\s*(\S)/.exec(l); if (m) { all++; if (m[1] === '$') hex++; } }
     return all >= 6 && hex * 3 < all ? null : { text: '#$', from, kind: 'hex', why: 'a hex number' };
   }
   if (typed === '' && STORES.has(mn) && prior.length) {

@@ -5421,7 +5421,10 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     hur operanderna är skrivna). Efter `jmp ` på samma sätt en huvudslingas etikett: en som har kod före sig som går
     in i den, inte en rutins första etikett.
   - **Efter `#` ett `$`:** talet skrivs troligen hexadecimalt (inte där källan skriver få av sina värden så: minst sex
-    värden och under en tredjedel hex).
+    värden och under en tredjedel hex). `#` får stå direkt efter instruktionen, utan mellanslag (`!:lda#`,
+    `lda#`): så skrivs raden med format assist på, som själv sätter in mellanslaget (2026-12-11; användaren: "om jag
+    skriver: !:lda# med assist på, så kommer aldrig autocomplite upp med förslaget $"; förslaget krävde blanktecken
+    före operanden). Rader skrivna så läses också som instruktioner av reglerna ovan och nedan.
   - **En adress andra halva:** efter `lda #<irq` / `sta $0314` är `lda #` → `#>irq`, och `sta ` efter den → `$0315`
     (adressen efter; åt andra hållet adressen före; `ptr` → `ptr+1`), skrivet som den första (siffror, versaler,
     mellanrum).
