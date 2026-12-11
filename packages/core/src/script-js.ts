@@ -74,6 +74,11 @@
  *                            the top left 40×25 at $0400 (mem[0x0400 + 40 * row + col]), their colours at $d800, the
  *                            border at $d020 and the background at $d021 (where no file and no scratchpad is), so that
  *                            what the script or the program's code writes there is on it
+ *   block                    what a script block of an Assembler project's source gives the script and takes from it
+ *                            (script-block.ts): block.inputs and block.input(name) are the values of the inputs the
+ *                            script declares (// @in count: word = 256), block.output(name, value) gives an output it
+ *                            declares (// @out sine: byte[count]), checked against its type; block.run says whether a
+ *                            block runs it
  *   gui                      windows of the script's own in Mimir (script-gui.ts): gui.window("title") with buttons,
  *                            fields, lists, tables, a canvas and the rest in it, each told what is done to it by a
  *                            function; the run goes on until its windows are closed. gui.alert, confirm, prompt,
@@ -107,6 +112,7 @@ import { debugApi, type ScriptDebugData, type ScriptDebugRequest } from './scrip
 import { libraryApi, type ScriptLibraryData, type ScriptLibraryRequest } from './script-library';
 import { sidApi, type ScriptSidData, type ScriptSidRequest } from './script-sid';
 import { guiApi, type ScriptGuiHost } from './script-gui';
+import { blockApi, scriptBlockSpec, type ScriptBlockData, type ScriptBlockResult } from './script-block';
 import { SCREEN_C64, screenApi, screenMemory, screenRanges, screenRoutine, screenTraps, TextScreen, type ScreenSize } from './script-screen';
 import type { Addr, ScriptCode, UserScript } from './types';
 import { diskSectors, parseD64, readD64File, sectorOffset, type D64File } from './c64/d64';
@@ -148,7 +154,10 @@ export interface JsExtras { disk?: Uint8Array | null;
   /** the size of the script's C64 screen (40×25 when not said) */
   screen?: Partial<ScreenSize> | null;
   /** the one that shows the run's windows, for `gui` (null: the run has none, and gui.available is false) */
-  gui?: ScriptGuiHost | null }
+  gui?: ScriptGuiHost | null;
+  /** the script block of an Assembler project's source that runs the script (script-block.ts), for `block`: its
+   *  inputs' values (null: no block runs it, and `block` has the values the script's declarations give) */
+  block?: ScriptBlockData | null }
 
 /** the instructions one cpu.call may take, and all of a run's together */
 export const JS_CALL_LIMIT = 50_000_000;
@@ -248,6 +257,7 @@ export function runCode(env: ScriptEnv, script: Pick<UserScript, 'source' | 'pad
   let cartAsked: ScriptCartridgeRequest | undefined;
   let asmAsked: ScriptAssemblerRequest | undefined;
   let debugAsked: ScriptDebugRequest | undefined;
+  let blockGave: ScriptBlockResult | undefined;
   let instructions = 0, cycles = 0;
   let regs = { a: 0, x: 0, y: 0, s: 0xff, p: SCRIPT_P, pc: 0 };
 
@@ -398,7 +408,8 @@ export function runCode(env: ScriptEnv, script: Pick<UserScript, 'source' | 'pad
     }, r => { debugAsked = r; });
     const cartridges = cartridgesApi(extras.cartridges ?? null, { addr, save: saveImage }, r => { cartAsked = r; });
     const screen = screenApi(scr, { mem, addr, show, machine: v => sindriMachine(v) ?? debugC64Machine(v) });
-    given = { mem, addr, pad, cpu, print, hex, word, setWord, ...api, files, disk, sindri, brokkr, loader, loaders, exporter, build, sid, library, blocks, snapshot, scripts, disks, tapes, cartridges, assembler, debug, save, screen, gui: windows.gui };
+    const block = blockApi(scriptBlockSpec(script.source, engine.code), extras.block ?? null, r => { blockGave = r; });
+    given = { mem, addr, pad, cpu, print, hex, word, setWord, ...api, files, disk, sindri, brokkr, loader, loaders, exporter, build, sid, library, blocks, snapshot, scripts, disks, tapes, cartridges, assembler, debug, save, screen, gui: windows.gui, block };
     error = engine.run(given, script.source, show, windows.finish);
   } catch (e) {
     const line = errorLine(e);
@@ -420,7 +431,7 @@ export function runCode(env: ScriptEnv, script: Pick<UserScript, 'source' | 'pad
   for (let a = 0; a < 0x10000; a++) if (own[a]) changed[a] = 0;
   return {
     js: true, ...(engine.code === 'py' ? { py: true } : {}), end: error ? 'error' : 'rts', at: regs.pc, instructions, cycles, regs, pads: padRuns, changes, other, mem, own: mem, wrote: maskRanges(changed, 0x200), ms: Date.now() - t0,
-    ...(error ? { error } : {}), ...(prints.length ? { prints } : {}), ...(actions.length ? { actions } : {}), ...(made.length ? { made } : {}), ...(exports && !error ? { exports } : {}), ...(builds.length && !error ? { builds } : {}), ...(sidPlays.length && !error ? { plays: sidPlays } : {}), ...(libraryAdds.length && !error ? { library: libraryAdds } : {}), ...(snapshotAsked && !error ? { snapshot: snapshotAsked } : {}), ...(scriptsAsked.length && !error ? { scripts: scriptsAsked } : {}), ...(diskAsked && !error ? { disk: diskAsked } : {}), ...(tapeAsked && !error ? { tape: tapeAsked } : {}), ...(cartAsked && !error ? { cartridge: cartAsked } : {}), ...(asmAsked && !error ? { assembler: asmAsked } : {}), ...(debugAsked && !error ? { debug: debugAsked } : {}),
+    ...(error ? { error } : {}), ...(prints.length ? { prints } : {}), ...(actions.length ? { actions } : {}), ...(made.length ? { made } : {}), ...(exports && !error ? { exports } : {}), ...(builds.length && !error ? { builds } : {}), ...(sidPlays.length && !error ? { plays: sidPlays } : {}), ...(libraryAdds.length && !error ? { library: libraryAdds } : {}), ...(snapshotAsked && !error ? { snapshot: snapshotAsked } : {}), ...(scriptsAsked.length && !error ? { scripts: scriptsAsked } : {}), ...(diskAsked && !error ? { disk: diskAsked } : {}), ...(tapeAsked && !error ? { tape: tapeAsked } : {}), ...(cartAsked && !error ? { cartridge: cartAsked } : {}), ...(asmAsked && !error ? { assembler: asmAsked } : {}), ...(debugAsked && !error ? { debug: debugAsked } : {}), ...(blockGave && !error ? { block: blockGave } : {}),
     ...(scr.wrote ? { screen: scr.state() } : {}),
   };
 }

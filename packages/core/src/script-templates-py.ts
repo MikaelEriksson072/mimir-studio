@@ -1793,4 +1793,77 @@ const guiFind = py('gui_find', 'Find bytes, with dialogs', 'A dialog asks for th
 ]);
 
 /** The Python templates, in the order the Scripts tab lists them: the JavaScript ones', one for one. */
-export const PY_TEMPLATES: readonly ScriptTemplate[] = [xor, findText, findBytes, jumpTable, rle, diskFiles, callMany, sindriUnpack, sindriRun, brokkrPack, loaderFiles, exportOwn, buildPacked, sidFiles, sidNotes, libraryItems, blockRecords, snapshotState, scriptTools, diskMake, tapeMake, cartProgram, cartMake, cartList, asmCheck, debugTrace, debugProfile, debugC64, debugLive, screenShow, hexDump, guiXor, guiSprites, guiFind];
+/* ---- scripts a script block of an Assembler project calls (spec 10.7, Skriptblock) ---- */
+
+const tableSine = py('table_sine', 'Sine table, for a script block', 'A script for a script block of the Assembler (Insert block → Script): it declares what it takes and gives, and makes a sine table of as many values as the block asks for.', [], [
+  ...box('A sine table, for a script block', [
+  'A script block of an Assembler project calls this script and writes what',
+  'it gives into the source, as a table with a label (Assembler → Insert',
+  'block → Script). The lines that start with @in and @out declare what the',
+  'script takes and gives, each with its type: the block shows them, checks',
+  'the values against them on the way in and on the way out, and gives an',
+  'input a number, a constant of the program or a table of the source.',
+  '',
+  'Run here in the Scripts tab it takes the values written after each @in.',
+  ]),
+  '',
+  '# @about One period of a sine wave as a table of bytes',
+  '# @in  count: word = 256     # how many values the table has (one period of the wave)',
+  '# @in  low:   byte = 0       # the lowest value of the wave',
+  '# @in  high:  byte = 255     # the highest value of the wave',
+  '# @out sine:  byte[count]    # the table: one period of the wave, count values',
+  '# @out size:  number         # how many values the table has, as a constant',
+  '',
+  part('settings: change these'),
+  'PHASE = 0             # where in the period the table starts, in degrees (90: at its top)',
+  '',
+  part('the table'),
+  'import math',
+  '',
+  'count, low, high = block.inputs.count, block.inputs.low, block.inputs.high',
+  'middle, swing = (low + high) / 2, (high - low) / 2',
+  'sine = [math.floor(middle + swing * math.sin((i / count + PHASE / 360) * 2 * math.pi) + 0.5) for i in range(count)]',
+  '# (each output is checked against its type here: a value that is no byte stops the run)',
+  'block.output("sine", sine)',
+  'block.output("size", count)',
+  'print(f"{count} values from {low} to {high}" + ("" if block.run else ": a script block writes them into the source"))',
+]);
+
+const tableRecords = py('table_records', 'Records sorted, for a script block', 'A script for a script block with mixed types: a table of records (numbers and a text each) read from the source and sorted, their names as texts, and where each name starts.', [], [
+  ...box('Records of mixed types, for a script block', [
+  'A script block of an Assembler project calls this script (Assembler →',
+  'Insert block → Script). Its input is a series of records, each with',
+  'numbers and a text: the block reads them from a table of the source (the',
+  'input is given the table\'s label), 11 bytes a record, or from records',
+  'written out. Its outputs are the records sorted, their names as texts',
+  'that each end with a 0, and where each name starts among those, as a',
+  'table of low bytes and one of high bytes.',
+  '',
+  'Run here in the Scripts tab it takes the records written after @in.',
+  ]),
+  '',
+  '# @about Records sorted by a field, their names, and where each name starts',
+  '# @in  records: { x: byte, y: byte, speed: sbyte, name: textsc[8] }[] = [{ x: 80, y: 60, speed: 2, name: "GHOST" }, { x: 24, y: 120, speed: -1, name: "BAT" }] # the table to sort',
+  '# @out sorted:  { x: byte, y: byte, speed: sbyte, name: textsc[8] }[]   # the records, sorted',
+  '# @out names:   textsc zero[]   # their names, each ended by a 0',
+  '# @out starts:  word[] lohi     # where each name starts in names, counted from its first byte',
+  '',
+  part('settings: change these'),
+  'BY = "x"              # the field the records are sorted by: "x", "y", "speed" or "name"',
+  'DESCENDING = False    # the largest first (True) or the smallest first (False)',
+  '',
+  part('the tables'),
+  'records = sorted(block.inputs.records, key=lambda r: r[BY], reverse=DESCENDING)',
+  'names = [r.name.rstrip() for r in records]',
+  'starts = []',
+  'at = 0',
+  'for n in names:',
+  '    starts.append(at)',
+  '    at += len(n) + 1',
+  'block.output("sorted", records)',
+  'block.output("names", names)',
+  'block.output("starts", starts)',
+  'print(f"{len(records)} records sorted by {BY}: " + ", ".join(names))',
+]);
+
+export const PY_TEMPLATES: readonly ScriptTemplate[] = [xor, findText, findBytes, jumpTable, rle, diskFiles, callMany, sindriUnpack, sindriRun, brokkrPack, loaderFiles, exportOwn, buildPacked, sidFiles, sidNotes, libraryItems, blockRecords, snapshotState, scriptTools, diskMake, tapeMake, cartProgram, cartMake, cartList, asmCheck, debugTrace, debugProfile, debugC64, debugLive, screenShow, hexDump, guiXor, guiSprites, guiFind, tableSine, tableRecords];

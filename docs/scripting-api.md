@@ -45,6 +45,7 @@ Addresses are numbers (`0xc000`) or names in quotes (`"tbl_001"`, a label, a var
 | [`exporter`](#api-g-exporter) | the export: exporter.files, exporter.read("name"), exporter.add("name", content), exporter.edit("name", text => …), exporter.remove("name"), exporter.write() to have it written |
 | [`scripts`](#api-g-scripts) | the scripts: scripts.all, scripts.library and scripts.templates; scripts.call("name", { setting: value }) runs another JavaScript script's code here and gives what it returns (a library); scripts.add, scripts.edit and scripts.run are done when the run has ended |
 | [`snapshot`](#api-g-snapshot) | the VICE snapshot the project was opened from, or null: snapshot.cpu, port, ram, cia1, cia2, sid, vic (registers, colour RAM, sprites) and drive (its CPU, RAM, VIAs and head) as they were saved, read and set; snapshot.write() has the project keep it as changed |
+| [`block`](#api-g-block) | what a script block of an Assembler project's source gives the script and takes from it. The script declares it in comments: @in name: type = value and @out name: type (byte, sbyte, word, sword, bool, number, text, textsc, a series type[], type[8], type[input], word[] lohi, a record { x: byte, name: textsc[8] }). block.inputs.name is an input's value (the declaration's own when the script is run by itself: block.run says which), block.output("name", value) gives an output, checked against its type; the block writes the outputs into the source as tables |
 | [`gui`](#api-g-gui) | windows of the script's own in Mimir: gui.window("Title") with buttons, fields, lists, tables, a hex view and a canvas (w.button("Go", () => …)); the run goes on until the windows are closed. Dialogs the script waits for: gui.alert, confirm, prompt, choose, form, openFile, saveFile, menu. Timers (gui.every), gui.toast, gui.progress, pictures of sprites, characters and bitmaps, and Mimir's own window (gui.app) |
 
 ## Functions
@@ -1777,6 +1778,42 @@ From `snapshot.modules[i]`.
 | <a id="api-t-snapModule-size"></a>`size` | how many bytes it has |  |
 | <a id="api-t-snapModule-offset"></a>`offset` | where its bytes start in the file |  |
 
+## <a id="api-g-block"></a>block
+
+What a script block of an Assembler project's source gives the script and takes from it. The script declares it in comments: @in name: type = value and @out name: type (byte, sbyte, word, sword, bool, number, text, textsc, a series type[], type[8], type[input], word[] lohi, a record { x: byte, name: textsc[8] }). block.inputs.name is an input's value (the declaration's own when the script is run by itself: block.run says which), block.output("name", value) gives an output, checked against its type; the block writes the outputs into the source as tables.
+
+<a id="api-t-scriptBlock"></a>
+
+| Member | What it is | Gives |
+|---|---|---|
+| <a id="api-t-scriptBlock-run"></a>`run` | true when a script block runs the script, false when it is run by itself (the inputs are then the values its declarations give) |  |
+| <a id="api-t-scriptBlock-about"></a>`about` | what the script says it does: its // @about line | [text](#api-t-text) |
+| <a id="api-t-scriptBlock-inputs"></a>`inputs` | the inputs' values by name (block.inputs.count): a number, a text, a list of them, a record { x, y }, as each one's type says |  |
+| <a id="api-t-scriptBlock-input"></a>`input("name")` | an input's value |  |
+| <a id="api-t-scriptBlock-output"></a>`output("name", value)` | an output given; the value is checked against the output's type at once, and what is wrong with it stops the run |  |
+| <a id="api-t-scriptBlock-outputs"></a>`outputs` | the outputs given so far, by name |  |
+| <a id="api-t-scriptBlock-declared"></a>`declared` | what the script declares: { inputs, outputs }, each { name, type, comment, default } | [what a script declares for a block](#api-t-scriptBlockPorts) |
+
+### <a id="api-t-scriptBlockPorts"></a>What a script declares for a block
+
+From `block.declared`.
+
+| Member | What it is | Gives |
+|---|---|---|
+| <a id="api-t-scriptBlockPorts-inputs"></a>`inputs` | the inputs declared: { name, type, comment, default } | a list of [input or an output declared](#api-t-scriptBlockPort) |
+| <a id="api-t-scriptBlockPorts-outputs"></a>`outputs` | the outputs declared: { name, type, comment } | a list of [input or an output declared](#api-t-scriptBlockPort) |
+
+### <a id="api-t-scriptBlockPort"></a>An input or an output declared
+
+From `block.declared.inputs[i]`, `block.declared.outputs[i]`.
+
+| Member | What it is | Gives |
+|---|---|---|
+| <a id="api-t-scriptBlockPort-name"></a>`name` | its name | [text](#api-t-text) |
+| <a id="api-t-scriptBlockPort-type"></a>`type` | its type as written: "byte[]", "{ x: byte, name: textsc[8] }[]" | [text](#api-t-text) |
+| <a id="api-t-scriptBlockPort-comment"></a>`comment` | what its line says it is | [text](#api-t-text) |
+| <a id="api-t-scriptBlockPort-default"></a>`default` | the value its declaration gives it (an input) | [text](#api-t-text) |
+
 ## <a id="api-g-gui"></a>gui
 
 Windows of the script's own in Mimir: gui.window("Title") with buttons, fields, lists, tables, a hex view and a canvas (w.button("Go", () => …)); the run goes on until the windows are closed. Dialogs the script waits for: gui.alert, confirm, prompt, choose, form, openFile, saveFile, menu. Timers (gui.every), gui.toast, gui.progress, pictures of sprites, characters and bitmaps, and Mimir's own window (gui.app).
@@ -2345,6 +2382,8 @@ Written in Kick Assembler (a 64tass project gets them in 64tass). The decryption
 | Try XOR keys in a window | `gui_xor` | A window of the script's own: the key set with a field or a slider, the bytes shown decrypted as it changes, the keys that give most text listed, and a button that writes the result into the program. | `source`, `length`, `key`, `screenCodes` |
 | Sprites in a window | `gui_sprites` | A window that draws the sprites from an address on a canvas: a click chooses one, its bytes are shown, the colours and multicolour are set in the window, and buttons page through memory, go to the sprite in the listing and mark the sprites. | `start`, `count`, `multicolor`, `color`, `color1`, `color2` |
 | Find bytes, with dialogs | `gui_find` | A dialog asks for the bytes to look for, and a window lists where they are in a table: a row chosen shows the bytes around it, a double click goes there in the listing, and the places can be given names. | `pattern`, `most`, `prefix` |
+| Sine table, for a script block | `table_sine` | A script for a script block of the Assembler (Insert block → Script): it declares what it takes and gives, and makes a sine table of as many values as the block asks for. | `phase` |
+| Records sorted, for a script block | `table_records` | A script for a script block with mixed types: a table of records (numbers and a text each) read from the source and sorted, their names as texts, and where each name starts. | `by`, `descending` |
 
 ### Python
 
@@ -2386,6 +2425,8 @@ The JavaScript templates written in Python, one for one: each does what the Java
 | Try XOR keys in a window | `gui_xor` | A window of the script's own: the key set with a field or a slider, the bytes shown decrypted as it changes, the keys that give most text listed, and a button that writes the result into the program. | `SOURCE`, `LENGTH`, `KEY`, `SCREEN_CODES` |
 | Sprites in a window | `gui_sprites` | A window that draws the sprites from an address on a canvas: a click chooses one, its bytes are shown, the colours and multicolour are set in the window, and buttons page through memory, go to the sprite in the listing and mark the sprites. | `START`, `COUNT`, `MULTICOLOR`, `COLOR`, `COLOR1`, `COLOR2` |
 | Find bytes, with dialogs | `gui_find` | A dialog asks for the bytes to look for, and a window lists where they are in a table: a row chosen shows the bytes around it, a double click goes there in the listing, and the places can be given names. | `PATTERN`, `MOST`, `PREFIX` |
+| Sine table, for a script block | `table_sine` | A script for a script block of the Assembler (Insert block → Script): it declares what it takes and gives, and makes a sine table of as many values as the block asks for. | `PHASE` |
+| Records sorted, for a script block | `table_records` | A script for a script block with mixed types: a table of records (numbers and a text each) read from the source and sorted, their names as texts, and where each name starts. | `BY`, `DESCENDING` |
 
 ## <a id="api-limits"></a>Limits
 

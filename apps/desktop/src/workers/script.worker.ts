@@ -1,7 +1,7 @@
 /* Script worker (spec 10.3): a user script's run off the UI thread. A run takes at most some seconds (the limit of
  * instructions); Stop ends the worker itself, and the next run starts a new one. */
 import * as Comlink from 'comlink';
-import { pythonGlobals, pythonLoaded, runJs, runPy, runScript, runScriptInC64, setPython, type JsExtras, type PythonRuntime, type Addr, type Roms, type ScriptLoaderData, type ScriptExportData, type ScriptBuildData, type ScriptSidData, type ScriptBlocksData, type ScriptSnapshotData, type ScriptScriptsData, type ScriptDisksData, type ScriptTapesData, type ScriptCartridgesData, type ScriptAssemblerData, type ScriptDebugData, type ScriptLibraryData, type ScreenSize, type ScriptC64, type ScriptEnv, type ScriptRun, type UserScript, type GuiIn, type GuiOut, type ScriptGuiHost } from '@mimir/core';
+import { pythonGlobals, pythonLoaded, runJs, runPy, runScript, runScriptInC64, setPython, type JsExtras, type PythonRuntime, type Addr, type Roms, type ScriptLoaderData, type ScriptExportData, type ScriptBuildData, type ScriptSidData, type ScriptBlocksData, type ScriptSnapshotData, type ScriptScriptsData, type ScriptDisksData, type ScriptTapesData, type ScriptCartridgesData, type ScriptAssemblerData, type ScriptBlockData, type ScriptDebugData, type ScriptLibraryData, type ScreenSize, type ScriptC64, type ScriptEnv, type ScriptRun, type UserScript, type GuiIn, type GuiOut, type ScriptGuiHost } from '@mimir/core';
 import { readGui } from '../lib/scriptgui-wire';
 
 /** how a run is to go beyond the script itself: in the whole C64 (its ROMs, and the disk in its 1541), and the address
@@ -37,6 +37,9 @@ export interface ScriptRunOpts { c64?: ScriptC64; stopAt?: Addr | null;
   assembler?: ScriptAssemblerData | null;
   /** the Assembler's breakpoints and where its Debug runs, for a JavaScript script's `debug` (left out: no Assembler project) */
   debug?: ScriptDebugData | null;
+  /** the inputs a script block of an Assembler project's source gives the script, for its `block` (left out: the
+   *  script's own declarations' values) */
+  block?: ScriptBlockData | null;
   /** the size of the script's C64 screen: 40×25, or what the screen's extended mode gives (a run in the whole C64 has
    *  the C64's own) */
   screen?: ScreenSize;
@@ -97,7 +100,7 @@ function loadPython(url: string | undefined): Promise<void> {
 }
 
 /** what a JavaScript or Python script's run is given, from how the run is to go */
-const extrasOf = (opts: ScriptRunOpts): JsExtras => ({ disk: opts.disk ?? null, roms: opts.roms ?? null, loaders: opts.loaders ?? [], export: opts.export ?? null, build: opts.build ?? null, sid: opts.sid ?? null, library: opts.library ?? null, blocks: opts.blocks ?? null, snapshot: opts.snapshot ?? null, scripts: opts.scripts ?? null, disks: opts.disks ?? null, tapes: opts.tapes ?? null, cartridges: opts.cartridges ?? null, assembler: opts.assembler ?? null, debug: opts.debug ?? null, screen: opts.screen ?? null, gui: opts.gui ? guiHost(opts.gui) : null });
+const extrasOf = (opts: ScriptRunOpts): JsExtras => ({ disk: opts.disk ?? null, roms: opts.roms ?? null, loaders: opts.loaders ?? [], export: opts.export ?? null, build: opts.build ?? null, sid: opts.sid ?? null, library: opts.library ?? null, blocks: opts.blocks ?? null, snapshot: opts.snapshot ?? null, scripts: opts.scripts ?? null, disks: opts.disks ?? null, tapes: opts.tapes ?? null, cartridges: opts.cartridges ?? null, assembler: opts.assembler ?? null, debug: opts.debug ?? null, block: opts.block ?? null, screen: opts.screen ?? null, gui: opts.gui ? guiHost(opts.gui) : null });
 
 const api = {
   /** Python loaded ahead of a run (a Python script is opened): its first run then starts at once. Gives its version. */

@@ -16,6 +16,7 @@ export type JsType = 'disk' | 'diskFile' | 'cpu' | 'regs' | 'file' | 'bytes' | '
   | 'scripts' | 'scriptOne' | 'scriptList' | 'scriptSetting' | 'scriptSettings' | 'scriptPads' | 'scriptTemplate' | 'scriptTemplates'
   | 'tapes' | 'tapeImage' | 'tapeEntry' | 'tapeEntries'
   | 'debug' | 'dbgSession' | 'dbgC64' | 'dbgLive' | 'dbgStop' | 'dbgTrace' | 'dbgTraces' | 'dbgProfile'
+  | 'scriptBlock' | 'scriptBlockPorts' | 'scriptBlockPort' | 'scriptBlockPortList'
   | 'assembler' | 'asmChecked' | 'asmFileRow' | 'asmFileRows' | 'asmProblem' | 'asmProblems' | 'asmCycles'
   | 'cartridges' | 'cartImage' | 'cartChip' | 'cartChips' | 'cartLayout' | 'cartLayouts' | 'cartStart'
   | 'disks' | 'diskImage' | 'diskEntry' | 'diskEntries'
@@ -584,6 +585,19 @@ export const JS_MEMBERS: Readonly<Record<JsType, readonly JsMember[]>> = {
   dbgTrace: [m('n', 'which instruction of the run it was'), m('pc', 'where it is'), m('bytes', 'its bytes'), m('text', 'the instruction'), m('a', 'A before it ran'), m('x', 'X'), m('y', 'Y'), m('sp', 'the stack pointer'), m('p', 'the status register'), m('interrupt', '"irq" or "nmi" when an interrupt was taken before it, else null')],
   dbgTraces: LIST,
   dbgProfile: [m('total', 'all the cycles counted'), m('own', 'those in the program\'s own code'), m('kernal', 'those in the KERNAL'), m('basic', 'those in BASIC'), m('other', 'those anywhere else'), m('routines', 'the routines, the heaviest first: { address, name, cycles, runs, calls, share, file, line }'), m('lines', 'the lines of the source, the heaviest first: { file, line, cycles, runs, share }'), m('spots', 'the hottest instructions: { address, cycles, runs, share }')],
+  // what a script block of an Assembler project gives a script and takes from it (block: core's script-block.ts)
+  scriptBlock: [
+    m('run', 'true when a script block runs the script, false when it is run by itself (the inputs are then the values its declarations give)'),
+    m('about', 'what the script says it does: its // @about line'),
+    m('inputs', 'the inputs\' values by name (block.inputs.count): a number, a text, a list of them, a record { x, y }, as each one\'s type says'),
+    m('input', 'input("name"): an input\'s value', true),
+    m('output', 'output("name", value): an output given; the value is checked against the output\'s type at once, and what is wrong with it stops the run', true),
+    m('outputs', 'the outputs given so far, by name'),
+    m('declared', 'what the script declares: { inputs, outputs }, each { name, type, comment, default }'),
+  ],
+  scriptBlockPorts: [m('inputs', 'the inputs declared: { name, type, comment, default }'), m('outputs', 'the outputs declared: { name, type, comment }')],
+  scriptBlockPort: [m('name', 'its name'), m('type', 'its type as written: "byte[]", "{ x: byte, name: textsc[8] }[]"'), m('comment', 'what its line says it is'), m('default', 'the value its declaration gives it (an input)')],
+  scriptBlockPortList: LIST,
   assembler: [
     m('open', 'true in an Assembler project (the project\'s things here are null or empty outside one; assemble() works in any)'),
     m('name', 'the project\'s name'), m('lang', 'its assembler: "kickass" or "64tass"'), m('main', 'its main file, which Run and Build build'), m('args', 'the arguments the build gives the assembler'),
@@ -1021,7 +1035,7 @@ export const JS_MEMBERS: Readonly<Record<JsType, readonly JsMember[]>> = {
 
 /** what one of a list is */
 /** what one of a list is (the list of a disk's files: a file of it) */
-export const ELEMENT: Partial<Record<JsType, JsType>> = { guiWindows: 'guiWindow', dbgTraces: 'dbgTrace', asmFileRows: 'asmFileRow', asmProblems: 'asmProblem', cartChips: 'cartChip', cartLayouts: 'cartLayout', diskFiles: 'diskFile', files: 'file', layers: 'layer', ranges: 'file', texts: 'text', areas: 'area', loaders: 'loader', loaderGroups: 'loaderGroup', loaderFiles: 'loaderFile', exportFiles: 'exportFile', builtFiles: 'builtFile', libItems: 'libItem', tapeEntries: 'tapeEntry', diskEntries: 'diskEntry', scriptList: 'scriptOne', scriptSettings: 'scriptSetting', scriptPads: 'file', scriptTemplates: 'scriptTemplate', snapSprites: 'snapSprite', snapModules: 'snapModule', blockList: 'block', structFields: 'structField', customTypes: 'customType', tunes: 'tune', dump: 'bytes', voices: 'voice' };
+export const ELEMENT: Partial<Record<JsType, JsType>> = { guiWindows: 'guiWindow', dbgTraces: 'dbgTrace', asmFileRows: 'asmFileRow', asmProblems: 'asmProblem', cartChips: 'cartChip', cartLayouts: 'cartLayout', diskFiles: 'diskFile', files: 'file', layers: 'layer', ranges: 'file', texts: 'text', areas: 'area', loaders: 'loader', loaderGroups: 'loaderGroup', loaderFiles: 'loaderFile', exportFiles: 'exportFile', builtFiles: 'builtFile', libItems: 'libItem', tapeEntries: 'tapeEntry', diskEntries: 'diskEntry', scriptList: 'scriptOne', scriptSettings: 'scriptSetting', scriptPads: 'file', scriptTemplates: 'scriptTemplate', snapSprites: 'snapSprite', snapModules: 'snapModule', blockList: 'block', scriptBlockPortList: 'scriptBlockPort', structFields: 'structField', customTypes: 'customType', tunes: 'tune', dump: 'bytes', voices: 'voice' };
 /** what each of a window's (a row's, a group's …) methods makes */
 const GUI_MAKES: Readonly<Record<string, JsType>> = {
   row: 'guiBox', column: 'guiBox', group: 'guiBox', grid: 'guiBox', tabs: 'guiTabs', text: 'guiText', canvas: 'guiCanvas', list: 'guiList', table: 'guiTable', tree: 'guiTree', hex: 'guiHex',
@@ -1118,6 +1132,7 @@ export function jsTypeOf(expr: string, source: string, depth = 0): JsType | null
   if (e === 'tapes') return 'tapes';
   if (e === 'cartridges') return 'cartridges';
   if (e === 'assembler') return 'assembler';
+  if (e === 'block' && !ownName('block', source)) return 'scriptBlock';
   if (e === 'debug' && !ownName('debug', source)) return 'debug';
   if (e === 'gui' && !ownName('gui', source)) return 'gui';
   if (e === 'loaders') return 'loaders';
@@ -1266,6 +1281,9 @@ export function jsTypeOf(expr: string, source: string, depth = 0): JsType | null
   if (on === 'snapCpu') return name === 'flags' ? 'text' : null;
   if (on === 'snapModule') return name === 'name' || name === 'version' ? 'text' : null;
   if (on === 'blocks') return name === 'all' ? 'blockList' : name === 'types' ? 'texts' : name === 'defined' ? 'customTypes' : null;
+  if (on === 'scriptBlock') return name === 'declared' ? 'scriptBlockPorts' : name === 'about' ? 'text' : null;
+  if (on === 'scriptBlockPorts') return name === 'inputs' || name === 'outputs' ? 'scriptBlockPortList' : null;
+  if (on === 'scriptBlockPort') return name === 'name' || name === 'type' || name === 'comment' || name === 'default' ? 'text' : null;
   if (on === 'block') return name === 'bytes' ? 'bytes' : name === 'struct' ? 'struct' : name === 'next' || name === 'prev' ? 'block' : name === 'records' || name === 'words' ? 'list' : name === 'type' || name === 'as' || name === 'label' || name === 'comment' || name === 'file' || name === 'why' || name === 'custom' || name === 'text' ? 'text' : name === 'colors' ? 'libColors' : null;
   if (on === 'struct') return name === 'fields' ? 'structFields' : name === 'name' || name === 'text' ? 'text' : null;
   if (on === 'structField') return name === 'name' || name === 'type' || name === 'text' ? 'text' : null;

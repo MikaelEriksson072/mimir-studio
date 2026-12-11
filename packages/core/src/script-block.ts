@@ -1,0 +1,610 @@
+/* =====================================================================
+ * Script blocks (spec 10.7, 10.3): what a script says it takes and what it gives, so that a block of an Assembler
+ * project's source can call it (asm-script-blocks.ts): the block's values go in, the script's tables come out as lines
+ * of the source.
+ *
+ * A script declares them in comments, a line each, anywhere in its code (`#` in Python):
+ *
+ *     // @about  A sine table of any length and height
+ *     // @in  count: word = 256            // how many values
+ *     // @in  height: byte = 127           // the highest one
+ *     // @in  source: byte[]               // a table of the source to start from
+ *     // @out sine: byte[count]            // the table
+ *
+ * and is given them as `block`:
+ *
+ *     block.inputs.count, block.input("count")     the values (a run in the Scripts tab: what the declarations give)
+ *     block.output("sine", values)                 an output: checked against its type there and then
+ *     block.run                                    true when a block of the source runs the script
+ *
+ * The types (a value's bytes are what the type says, so a table of the source can be read as one, and written as one):
+ *
+ *     byte  sbyte  word  sword  bool          numbers that are bytes (a word: the low byte first); `hex`, `dec` or
+ *                                             `bin` after one says how it is written (byte dec)
+ *     number                                  any number: a value of the script's, written as a constant; no bytes
+ *     text  textsc  textmix  textscmix        a text in PETSCII, screen codes, or their mixed-case sets (struct.ts):
+ *                                             text[16] is 16 characters (filled out with spaces), `text zero` ends
+ *                                             with a 0, `text length` has its length in a byte first, `text bit7` has
+ *                                             bit 7 set in its last character; alone: the characters and nothing more
+ *     T[]  T[8]  T[count]                     a series: of any length, of 8, of as many as the input `count` says
+ *     word[] lohi                             a series of words as two tables: their low bytes, then their high bytes
+ *     { x: byte, y: byte, name: textsc[8] }   a record: fields of any type, also series and records ({ … }[] is a
+ *                                             table of them: mixed types in a series)
+ * ===================================================================== */
+import type { NumberFormat, ScriptCode, TextEncoding } from './types';
+import type { AsmTextEnd } from './asm-blocks';
+import { textBytes, textEncoding } from './c64/text';
+import { h2, h4 } from './util/hex';
+
+/** the numbers that are bytes, and the one that is not */
+export type BlockNumber = 'byte' | 'sbyte' | 'word' | 'sword' | 'bool' | 'number';
+/** a type of an input or an output */
+export type BlockType =
+  | { kind: 'num'; of: BlockNumber; fmt?: NumberFormat }
+  /** `length`: so many characters (a number, or the name of a number input); `end`: how it ends; neither: its
+   *  characters and nothing more */
+  | { kind: 'text'; enc: TextEncoding; length?: number | string; end?: Exclude<AsmTextEnd, 'none'> }
+  | { kind: 'record'; fields: { name: string; type: BlockType }[] }
+  /** `count`: how many (a number, or the name of a number input; missing: any number); `lohi`: words as two tables */
+  | { kind: 'list'; of: BlockType; count?: number | string; lohi?: boolean };
+
+/** an input or an output a script declares: its name, its type (and as it is written), an input's value when none is
+ *  given (as the declaration writes it), what the comment says it is, and the line of the declaration */
+export interface BlockPort { name: string; type: BlockType; typeText: string; default?: string; comment: string; line: number }
+/** what a script declares: what it is for, what it takes and what it gives; `problems`: declarations that are not read */
+export interface ScriptBlockSpec { about: string; inputs: BlockPort[]; outputs: BlockPort[]; problems: { line: number; msg: string }[] }
+
+/** the most values a series has, the most bytes a block's outputs are together, and how deep types go */
+export const BLOCK_VALUES = 0x10000;
+export const BLOCK_BYTES = 0x10000;
+const DEPTH = 8;
+
+/** what is wrong with a type, a value or a table: said as it is to the one who wrote it */
+export class BlockError extends Error { constructor(msg: string) { super(msg); this.name = 'BlockError'; } }
+const fail = (msg: string): never => { throw new BlockError(msg); };
+
+const TEXT_ENC: Record<string, TextEncoding> = { text: 'petscii', petscii: 'petscii', textsc: 'screen', screen: 'screen', textmix: 'petscii-mixed', textscmix: 'screen-mixed' };
+const NUMBERS: Record<string, BlockNumber> = { byte: 'byte', u8: 'byte', sbyte: 'sbyte', s8: 'sbyte', i8: 'sbyte', word: 'word', u16: 'word', addr: 'word', address: 'word', sword: 'sword', s16: 'sword', i16: 'sword', bool: 'bool', boolean: 'bool', number: 'number', num: 'number' };
+const FMTS: readonly string[] = ['hex', 'dec', 'bin'];
+const ENDS: readonly string[] = ['zero', 'length', 'bit7'];
+const RANGE: Record<Exclude<BlockNumber, 'number' | 'bool'>, [number, number]> = { byte: [0, 0xff], sbyte: [-128, 127], word: [0, 0xffff], sword: [-32768, 32767] };
+const NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+/** the type names, for what says them */
+export const BLOCK_TYPE_WORDS: readonly string[] = ['byte', 'sbyte', 'word', 'sword', 'bool', 'number', 'text', 'textsc', 'textmix', 'textscmix'];
+
+/* ---- a type read ---- */
+
+/** A type as it is written (`byte[16]`, `word[] lohi`, `{ x: byte, name: textsc[8] }[]`). Throws a BlockError that
+ *  says what is not understood. */
+export function parseBlockType(text: string): BlockType {
+  const toks = text.match(/[{}[\]:,]|[A-Za-z_]\w*|\d+|\S/g) ?? [];
+  let i = 0;
+  const peek = () => toks[i], take = () => toks[i++];
+  const type = (depth: number): BlockType => {
+    if (depth > DEPTH) fail('the type is nested too deep');
+    let t: BlockType;
+    const first = take();
+    if (first === undefined) return fail('a type is wanted: byte, word, text, a series as byte[16], a record as { x: byte, y: byte }');
+    if (first === '{') {
+      const fields: { name: string; type: BlockType }[] = [];
+      for (;;) {
+        const n = take();
+        if (n === '}' && !fields.length) fail('a record has no fields: { x: byte, y: byte }');
+        if (n === undefined || !NAME.test(n)) fail(`"${n ?? ''}" is no name of a field: { x: byte, y: byte }`);
+        if (fields.some(f => f.name === n)) fail(`the field ${n} is there twice`);
+        if (take() !== ':') fail(`a : and a type are wanted after the field ${n}`);
+        fields.push({ name: n!, type: type(depth + 1) });
+        const sep = take();
+        if (sep === '}') break;
+        if (sep !== ',') fail(`a , or a } is wanted after the field ${n}${sep ? ` (not "${sep}")` : ''}`);
+      }
+      t = { kind: 'record', fields };
+    } else {
+      const w = first!.toLowerCase();
+      if (NUMBERS[w]) t = { kind: 'num', of: NUMBERS[w] };
+      else if (TEXT_ENC[w]) {
+        t = { kind: 'text', enc: TEXT_ENC[w] };
+        // (the brackets right after a text say its length; empty ones start a series of texts)
+        if (peek() === '[' && toks[i + 1] !== ']') {
+          take();
+          const n = take();
+          if (n === undefined || take() !== ']') fail(`a text's length is a number: ${w}[16]`);
+          t.length = /^\d+$/.test(n!) ? +n! : NAME.test(n!) ? n! : fail(`"${n}" is no length of a text: a number, or the name of an input`);
+          if (typeof t.length === 'number' && (t.length < 1 || t.length > BLOCK_VALUES)) fail(`a text of ${t.length} characters: 1 to ${BLOCK_VALUES}`);
+        }
+      } else return fail(`"${first}" is no type: ${BLOCK_TYPE_WORDS.join(', ')}, a series as byte[16], a record as { x: byte, y: byte }`);
+    }
+    // what follows it: a series' brackets, and the words that say how it is written
+    for (;;) {
+      const p = peek();
+      if (p === '[') {
+        take();
+        const n = take();
+        let count: number | string | undefined;
+        if (n !== ']') {
+          if (n === undefined || take() !== ']') fail('a series is written T[] or T[16]');
+          count = /^\d+$/.test(n!) ? +n! : NAME.test(n!) ? n! : fail(`"${n}" is no count of a series: a number, or the name of an input`);
+          if (typeof count === 'number' && count > BLOCK_VALUES) fail(`a series of ${count} values: ${BLOCK_VALUES} at most`);
+        }
+        t = { kind: 'list', of: t, ...(count !== undefined ? { count } : {}) };
+        continue;
+      }
+      const w = p?.toLowerCase();
+      if (w && FMTS.includes(w)) {
+        take();
+        let inner: BlockType = t;
+        while (inner.kind === 'list') inner = inner.of;
+        if (inner.kind !== 'num' || inner.of === 'bool') fail(`"${w}" says how a number is written: this is ${inner.kind === 'text' ? 'a text' : inner.kind === 'record' ? 'a record (say it after a field\'s type)' : 'a bool'}`);
+        (inner as { fmt?: NumberFormat }).fmt = w as NumberFormat;
+        continue;
+      }
+      if (w && ENDS.includes(w)) {
+        take();
+        let inner: BlockType = t;
+        while (inner.kind === 'list') inner = inner.of;
+        if (inner.kind !== 'text') fail(`"${w}" says how a text ends: this is no text`);
+        const tx = inner as Extract<BlockType, { kind: 'text' }>;
+        if (tx.length != null) fail(`a text of a length has no end: write ${typeName(tx)} ${w}[4] for 4 texts that end so`);
+        if (tx.end) fail(`the text ends in two ways (${tx.end}, ${w})`);
+        tx.end = w as 'zero' | 'length' | 'bit7';
+        continue;
+      }
+      if (w === 'lohi') {
+        take();
+        if (t.kind !== 'list' || t.of.kind !== 'num' || (t.of.of !== 'word' && t.of.of !== 'sword')) fail('lohi is for a series of words: word[] lohi');
+        (t as { lohi?: boolean }).lohi = true;
+        continue;
+      }
+      return t;
+    }
+  };
+  const t = type(0);
+  if (i < toks.length) fail(`"${toks.slice(i).join(' ')}" after the type is not understood`);
+  check(t, true);
+  return t;
+}
+
+const typeName = (t: Extract<BlockType, { kind: 'text' }>): string => Object.keys(TEXT_ENC).find(k => k.startsWith('text') && TEXT_ENC[k] === t.enc)!;
+
+/** what a type cannot be where it is: a number that is no bytes inside a series or a record, lohi inside one */
+function check(t: BlockType, top: boolean): void {
+  if (t.kind === 'num' && t.of === 'number' && !top) fail('a number is a value of the script\'s, not bytes: in a series or a record write byte, sbyte, word or sword');
+  if (t.kind === 'list') { if (t.lohi && !top) fail('lohi is for a whole input or output, not inside a series or a record'); check(t.of, false); }
+  if (t.kind === 'record') for (const f of t.fields) check(f.type, false);
+}
+
+/** a type as it is written */
+export function blockTypeText(t: BlockType): string {
+  switch (t.kind) {
+    case 'num': return `${t.of}${t.fmt && t.fmt !== 'hex' ? ` ${t.fmt}` : ''}`;
+    case 'text': return `${typeName(t)}${t.length != null ? `[${t.length}]` : ''}${t.end ? ` ${t.end}` : ''}`;
+    case 'record': return `{ ${t.fields.map(f => `${f.name}: ${blockTypeText(f.type)}`).join(', ')} }`;
+    case 'list': {
+      // (the words of what it is a series of go after its brackets: byte[8] dec, textsc zero[4])
+      const m = /^(.*?)((?: (?:dec|bin))?)$/.exec(blockTypeText(t.of))!;
+      return `${m[1]}[${t.count ?? ''}]${m[2]}${t.lohi ? ' lohi' : ''}`;
+    }
+  }
+}
+
+/** a count or a length that is the name of an input: its value (a whole number, not below 0) */
+function countOf(c: number | string | undefined, counts: Readonly<Record<string, unknown>>, what: string): number | undefined {
+  if (c === undefined || typeof c === 'number') return c;
+  const v = counts[c];
+  if (typeof v !== 'number' || !Number.isInteger(v) || v < 0 || v > BLOCK_VALUES) return fail(`${what} is as many as the input ${c} says, which is ${v === undefined ? 'not given' : JSON.stringify(v)}: a whole number, 0 to ${BLOCK_VALUES}`);
+  return v;
+}
+
+/** how many bytes a value of a type is, when every value of it is as many (null: it depends on the value) */
+export function blockTypeSize(t: BlockType, counts: Readonly<Record<string, unknown>> = {}): number | null {
+  switch (t.kind) {
+    case 'num': return t.of === 'number' ? null : t.of === 'word' || t.of === 'sword' ? 2 : 1;
+    case 'text': { if (t.length == null) return null; try { return countOf(t.length, counts, 'the text') ?? null; } catch { return null; } }
+    case 'record': { let n = 0; for (const f of t.fields) { const s = blockTypeSize(f.type, counts); if (s == null) return null; n += s; } return n; }
+    case 'list': { if (t.count == null) return null; let c: number | undefined; try { c = countOf(t.count, counts, 'the series'); } catch { return null; } const s = blockTypeSize(t.of, counts); return s == null || c == null ? null : s * c; }
+  }
+}
+
+/* ---- what a script declares ---- */
+
+/** a declaration's line: what starts the comment, the word, the rest */
+const DECL = /^\s*(?:\/\/|#|;)\s*@(in|out|about)\b[ \t]*(.*)$/;
+
+/** where the first of `marks` is in `s` outside quotes and brackets (-1: nowhere) */
+function outside(s: string, marks: readonly string[], from = 0): number {
+  let depth = 0, q = '';
+  for (let i = from; i < s.length; i++) {
+    const c = s[i];
+    if (q) { if (c === '\\') i++; else if (c === q) q = ''; continue; }
+    if (c === '"' || c === '\'') { q = c; continue; }
+    if (c === '[' || c === '{' || c === '(') depth++;
+    else if (c === ']' || c === '}' || c === ')') depth--;
+    else if (depth <= 0 && marks.some(m => s.startsWith(m, i))) return i;
+  }
+  return -1;
+}
+
+/** What a script declares for a block of the source (its `@in`, `@out` and `@about` comment lines). */
+export function scriptBlockSpec(source: string, code?: ScriptCode | null): ScriptBlockSpec {
+  const spec: ScriptBlockSpec = { about: '', inputs: [], outputs: [], problems: [] };
+  const note = code === 'py' ? ['#'] : ['//'];
+  source.split('\n').forEach((raw, k) => {
+    const m = DECL.exec(raw.replace(/\r$/, '')), line = k + 1;
+    if (!m) return;
+    if (m[1] === 'about') { spec.about = spec.about ? `${spec.about} ${m[2].trim()}` : m[2].trim(); return; }
+    const what = m[1] === 'in' ? 'input' : 'output', bad = (msg: string) => { spec.problems.push({ line, msg }); };
+    const d = /^([A-Za-z_]\w*)\s*:\s*(.*)$/.exec(m[2]);
+    if (!d) { bad(`@${m[1]}: write @${m[1]} name: type (${m[1] === 'in' ? '@in count: word = 256' : '@out table: byte[]'})`); return; }
+    const name = d[1];
+    let rest = d[2], comment = '';
+    const c = outside(rest, note);
+    if (c >= 0) { comment = rest.slice(c + note[0].length).trim(); rest = rest.slice(0, c); }
+    const eq = outside(rest, ['=']);
+    const typeText = (eq >= 0 ? rest.slice(0, eq) : rest).trim(), def = eq >= 0 ? rest.slice(eq + 1).trim() : undefined;
+    if (!NAME.test(name)) { bad(`"${name}" is too long a name`); return; }
+    const list = m[1] === 'in' ? spec.inputs : spec.outputs;
+    if (list.some(p => p.name === name)) { bad(`the ${what} ${name} is declared twice`); return; }
+    if (m[1] === 'out' && def !== undefined) { bad(`the output ${name} has a value after its type: an output is what the script gives`); return; }
+    let type: BlockType;
+    try { type = parseBlockType(typeText); } catch (e) { bad(`the ${what} ${name}: ${(e as Error).message}`); return; }
+    list.push({ name, type, typeText: blockTypeText(type), ...(def !== undefined && def !== '' ? { default: def } : {}), comment, line });
+  });
+  // a count or a length by name is an input that is a number
+  const numbers = new Set(spec.inputs.filter(p => p.type.kind === 'num' && p.type.of !== 'bool').map(p => p.name));
+  const named = (t: BlockType, out: string[] = []): string[] => {
+    if (t.kind === 'text' && typeof t.length === 'string') out.push(t.length);
+    if (t.kind === 'list') { if (typeof t.count === 'string') out.push(t.count); named(t.of, out); }
+    if (t.kind === 'record') for (const f of t.fields) named(f.type, out);
+    return out;
+  };
+  for (const p of [...spec.inputs, ...spec.outputs]) for (const n of named(p.type)) {
+    if (!numbers.has(n)) spec.problems.push({ line: p.line, msg: `${p.name}: "${n}" in its type is no input that is a number (declare it: @in ${n}: word = 16)` });
+    else if (n === p.name) spec.problems.push({ line: p.line, msg: `${p.name}: its type counts by itself` });
+  }
+  return spec;
+}
+
+/* ---- a number as the source or a declaration writes it ---- */
+
+/**
+ * The value of an expression: numbers ($7f, 0x7f, %1010, 127, 1.5), names (`names`: the program's labels and
+ * constants), + - * / and brackets, and < or > first for the low or the high byte of what follows (as the assemblers
+ * read them); true and false. Throws a BlockError.
+ */
+export function blockNumber(text: string, names?: ReadonlyMap<string, number> | null): number {
+  const toks = text.match(/\$[0-9a-fA-F]+|0x[0-9a-fA-F]+|%[01]+|\d+(?:\.\d+)?|[A-Za-z_][\w.]*|[-+*/()<>]|\S/g) ?? [];
+  let i = 0;
+  if (!toks.length) fail('a value is wanted');
+  const atom = (): number => {
+    const t = toks[i++];
+    if (t === undefined) return fail(`"${text.trim()}" ends where a value is wanted`);
+    if (t === '(') { const v = sum(); if (toks[i++] !== ')') fail(`a ) is missing in "${text.trim()}"`); return v; }
+    if (t === '-') return -atom();
+    if (t === '+') return atom();
+    if (t[0] === '$') return parseInt(t.slice(1), 16);
+    if (/^0x/i.test(t)) return parseInt(t.slice(2), 16);
+    if (t[0] === '%') return parseInt(t.slice(1), 2);
+    if (/^\d/.test(t)) return Number(t);
+    if (t === 'true') return 1;
+    if (t === 'false') return 0;
+    if (/^[A-Za-z_]/.test(t)) { const v = names?.get(t); return v ?? fail(names ? `"${t}" is no label or constant of the program` : `"${t}" is a name: a value here is a number`); }
+    return fail(`"${t}" in "${text.trim()}" is not understood`);
+  };
+  const product = (): number => { let v = atom(); for (;;) { const t = toks[i]; if (t === '*') { i++; v *= atom(); } else if (t === '/') { i++; const d = atom(); if (d === 0) fail(`"${text.trim()}" divides by 0`); v /= d; } else return v; } };
+  function sum(): number { let v = product(); for (;;) { const t = toks[i]; if (t === '+') { i++; v += product(); } else if (t === '-') { i++; v -= product(); } else return v; } }
+  const whole = (): number => {
+    if (toks[i] === '<') { i++; return whole() & 0xff; }
+    if (toks[i] === '>') { i++; return (whole() >> 8) & 0xff; }
+    return sum();
+  };
+  const v = whole();
+  if (i < toks.length) fail(`"${toks[i]}" in "${text.trim()}" is not understood`);
+  if (!Number.isFinite(v)) fail(`"${text.trim()}" is no number`);
+  return v;
+}
+
+/* ---- a value as it is written: [1, 2, $ff], { x: 1, y: 2 }, "TEXT", an expression ---- */
+
+/** a value as written, before its type is known: a series, a record, a text, or what is none of them (a number, a
+ *  name, an expression) as its text */
+export type BlockWritten = { list: BlockWritten[] } | { record: [string, BlockWritten][] } | { text: string } | { raw: string };
+
+/** A value as it is written, read. Throws a BlockError. */
+export function parseBlockWritten(text: string): BlockWritten {
+  let i = 0;
+  const s = text, ws = () => { while (i < s.length && /\s/.test(s[i])) i++; };
+  const value = (depth: number): BlockWritten => {
+    if (depth > DEPTH * 2) fail('the value is nested too deep');
+    ws();
+    const c = s[i];
+    if (c === '[') {
+      i++;
+      const list: BlockWritten[] = [];
+      for (;;) {
+        ws();
+        if (s[i] === ']') { i++; return { list }; }
+        list.push(value(depth + 1));
+        ws();
+        if (s[i] === ',') { i++; continue; }
+        if (s[i] === ']') { i++; return { list }; }
+        return fail(`a , or a ] is wanted in the series${i < s.length ? ` (not "${s[i]}")` : ': it does not end'}`);
+      }
+    }
+    if (c === '{') {
+      i++;
+      const record: [string, BlockWritten][] = [];
+      for (;;) {
+        ws();
+        if (s[i] === '}') { i++; return { record }; }
+        const m = /^[A-Za-z_]\w*/.exec(s.slice(i));
+        if (!m) return fail('a record is written { x: 1, y: 2 }');
+        i += m[0].length; ws();
+        if (s[i] !== ':') return fail(`a : and a value are wanted after ${m[0]}`);
+        i++;
+        record.push([m[0], value(depth + 1)]);
+        ws();
+        if (s[i] === ',') { i++; continue; }
+        if (s[i] === '}') { i++; return { record }; }
+        return fail(`a , or a } is wanted in the record${i < s.length ? ` (not "${s[i]}")` : ': it does not end'}`);
+      }
+    }
+    if (c === '"' || c === '\'') {
+      let out = '';
+      for (i++; i < s.length; i++) {
+        if (s[i] === '\\' && i + 1 < s.length) { out += s[++i]; continue; }
+        if (s[i] === c) { i++; return { text: out }; }
+        out += s[i];
+      }
+      return fail('the text does not end: a " is missing');
+    }
+    // an expression: to the , ] or } that ends it (brackets of its own counted)
+    const from = i;
+    let depthIn = 0;
+    for (; i < s.length; i++) {
+      const x = s[i];
+      if (x === '(' || x === '[') depthIn++;
+      else if (x === ')' || (x === ']' && depthIn > 0)) depthIn--;
+      else if ((x === ',' || x === ']' || x === '}') && depthIn <= 0) break;
+    }
+    const raw = s.slice(from, i).trim();
+    if (!raw) return fail('a value is wanted');
+    return { raw };
+  };
+  const v = value(0);
+  ws();
+  if (i < s.length) fail(`"${s.slice(i).trim()}" after the value is not understood`);
+  return v;
+}
+
+/** A value as written, taken as one of a type (numbers read with `names`). Not checked against the type's limits:
+ *  blockValue does that. */
+export function blockFromWritten(t: BlockType, w: BlockWritten, names?: ReadonlyMap<string, number> | null): unknown {
+  switch (t.kind) {
+    case 'num': {
+      if (!('raw' in w)) return fail(`a number is wanted, not ${'text' in w ? 'a text' : 'list' in w ? 'a series' : 'a record'}`);
+      if (t.of === 'bool' && /^(yes|on)$/i.test(w.raw)) return true;
+      if (t.of === 'bool' && /^(no|off)$/i.test(w.raw)) return false;
+      const v = blockNumber(w.raw, names);
+      return t.of === 'bool' ? v !== 0 : v;
+    }
+    case 'text': return 'text' in w ? w.text : fail(`a text is wanted, in quotes: "HELLO"${'raw' in w ? ` (not ${w.raw})` : ''}`);
+    case 'list': return 'list' in w ? w.list.map(x => blockFromWritten(t.of, x, names)) : fail(`a series is wanted: [1, 2, 3]${'raw' in w ? ` (not ${w.raw})` : ''}`);
+    case 'record': {
+      if (!('record' in w)) return fail(`a record is wanted: { ${t.fields.map(f => `${f.name}: …`).join(', ')} }`);
+      return Object.fromEntries(w.record.map(([k, v]) => { const f = t.fields.find(x => x.name === k); return [k, f ? blockFromWritten(f.type, v, names) : fail(`the record has no field ${k} (it has ${t.fields.map(x => x.name).join(', ')})`)]; }));
+    }
+  }
+}
+
+/* ---- a value checked, its bytes, and read back from bytes ---- */
+
+const show = (v: unknown): string => { const s = typeof v === 'string' ? JSON.stringify(v) : typeof v === 'number' || typeof v === 'boolean' ? String(v) : v === null ? 'null' : v === undefined ? 'nothing' : Array.isArray(v) ? 'a series' : typeof v === 'object' ? 'a record' : typeof v; return s.length > 40 ? `${s.slice(0, 40)}…` : s; };
+const ENC_LABEL = (enc: TextEncoding) => textEncoding(enc).label;
+
+/** the characters of a text as its type's bytes, without its end; filled out with spaces to a length */
+function textOf(t: Extract<BlockType, { kind: 'text' }>, v: string, where: string, counts: Readonly<Record<string, unknown>>): Uint8Array {
+  const r = textBytes(v, t.enc);
+  if (r.bad.length) fail(`${where}: ${r.bad.slice(0, 4).map(c => JSON.stringify(c)).join(', ')} ${r.bad.length === 1 ? 'is no character' : 'are no characters'} of ${ENC_LABEL(t.enc)}`);
+  const n = countOf(t.length, counts, `${where}: the text`);
+  if (n != null) {
+    if (r.bytes.length > n) fail(`${where}: ${JSON.stringify(v.length > 24 ? `${v.slice(0, 24)}…` : v)} has ${r.bytes.length} characters: ${n} at most`);
+    const out = new Uint8Array(n).fill(0x20); out.set(r.bytes); return out;
+  }
+  if (t.end === 'zero' && r.bytes.includes(0)) fail(`${where}: ${t.enc.startsWith('screen') ? '@ is 0 in screen codes' : 'the text has a 0 in it'}: it would end there`);
+  if (t.end === 'length' && r.bytes.length > 255) fail(`${where}: a text of ${r.bytes.length} characters: the byte before it counts 255 at most`);
+  if (t.end === 'bit7' && !r.bytes.length) fail(`${where}: an empty text has no last character to set bit 7 in`);
+  if (t.end === 'bit7' && r.bytes.some(b => b >= 0x80)) fail(`${where}: a character of the text has bit 7 set: bit 7 cannot say which is the last`);
+  return r.bytes;
+}
+
+/**
+ * A value checked against its type and made plain (a copy: numbers, booleans, strings, arrays and objects): what a
+ * script gives as an output, and what an input is given. `where` names it in what is said; `counts`: the inputs'
+ * values, for a count or a length by name. Throws a BlockError that says which value is wrong and why.
+ */
+export function blockValue(t: BlockType, v: unknown, where: string, counts: Readonly<Record<string, unknown>> = {}): unknown {
+  switch (t.kind) {
+    case 'num': {
+      if (t.of === 'bool') { if (v === true || v === false) return v; if (v === 1 || v === 0) return v === 1; return fail(`${where}: ${show(v)} is no bool (true or false)`); }
+      if (typeof v === 'boolean' && t.of !== 'number') v = v ? 1 : 0;
+      if (typeof v !== 'number' || !Number.isFinite(v)) return fail(`${where}: ${show(v)} is no number`);
+      if (t.of === 'number') return v;
+      const [lo, hi] = RANGE[t.of];
+      if (!Number.isInteger(v)) return fail(`${where}: ${v} is not a whole number (a ${t.of} is ${lo} to ${hi}): round it in the script`);
+      if (v < lo || v > hi) return fail(`${where}: ${v} is not a ${t.of} (${lo} to ${hi})`);
+      return v;
+    }
+    case 'text': {
+      if (typeof v !== 'string') return fail(`${where}: ${show(v)} is no text`);
+      textOf(t, v, where, counts);
+      return v;
+    }
+    case 'record': {
+      if (!v || typeof v !== 'object' || Array.isArray(v) || ArrayBuffer.isView(v)) return fail(`${where}: ${show(v)} is no record ({ ${t.fields.map(f => f.name).join(', ')} })`);
+      const o = v as Record<string, unknown>, out: Record<string, unknown> = {};
+      for (const k of Object.keys(o)) if (!t.fields.some(f => f.name === k)) fail(`${where}: the record has a field ${k} its type has not (${t.fields.map(f => f.name).join(', ')})`);
+      for (const f of t.fields) { if (o[f.name] === undefined) fail(`${where}: the record has no ${f.name}`); out[f.name] = blockValue(f.type, o[f.name], `${where}.${f.name}`, counts); }
+      return out;
+    }
+    case 'list': {
+      if (!Array.isArray(v) && !ArrayBuffer.isView(v)) return fail(`${where}: ${show(v)} is no series (a list of values)`);
+      const a = Array.from(v as ArrayLike<unknown>), n = countOf(t.count, counts, `${where}: the series`);
+      if (a.length > BLOCK_VALUES) fail(`${where}: a series of ${a.length} values: ${BLOCK_VALUES} at most`);
+      if (n != null && a.length !== n) fail(`${where}: ${a.length} value${a.length === 1 ? '' : 's'}, and its type says ${n}${typeof t.count === 'string' ? ` (the input ${t.count})` : ''}`);
+      return a.map((x, k) => blockValue(t.of, x, `${where}[${k}]`, counts));
+    }
+  }
+}
+
+/** The bytes of a value of a type (checked: blockValue), as the source has them: a word's low byte first, a text with
+ *  its end, a record's fields one after the other. A series of words as lohi: the low bytes, then the high bytes. */
+export function blockBytes(t: BlockType, v: unknown, counts: Readonly<Record<string, unknown>> = {}): Uint8Array {
+  const out: number[] = [];
+  const put = (t: BlockType, v: unknown): void => {
+    switch (t.kind) {
+      case 'num': {
+        if (t.of === 'number') { fail('a number has no bytes'); return; }
+        const n = t.of === 'bool' ? (v ? 1 : 0) : (v as number);
+        out.push(n & 0xff); if (t.of === 'word' || t.of === 'sword') out.push((n >> 8) & 0xff);
+        return;
+      }
+      case 'text': {
+        const b = textOf(t, v as string, 'the text', counts);
+        if (t.end === 'length') out.push(b.length);
+        b.forEach((x, k) => out.push(t.end === 'bit7' && k === b.length - 1 ? x | 0x80 : x));
+        if (t.end === 'zero') out.push(0);
+        return;
+      }
+      case 'record': for (const f of t.fields) put(f.type, (v as Record<string, unknown>)[f.name]); return;
+      case 'list': {
+        const a = v as unknown[];
+        if (t.lohi) { for (const x of a) out.push((x as number) & 0xff); for (const x of a) out.push(((x as number) >> 8) & 0xff); return; }
+        for (const x of a) put(t.of, x);
+      }
+    }
+  };
+  put(t, v);
+  if (out.length > BLOCK_BYTES) fail(`${out.length} bytes: ${BLOCK_BYTES} at most`);
+  return Uint8Array.from(out);
+}
+
+/** A value of a type read from bytes: `byte(a)` gives the byte at an address (and throws a BlockError where there is
+ *  none to read), `end` is the address after the last byte of the table (null: not known, so what is read has to say
+ *  its own length). Gives the value and the address after it. */
+export function blockRead(t: BlockType, byte: (a: number) => number, at: number, end: number | null, counts: Readonly<Record<string, unknown>> = {}): { value: unknown; next: number } {
+  const need = (a: number, n: number, what: string) => { if (end != null && a + n > end) fail(`${what} at $${h4(a & 0xffff)} goes past the end of the table ($${h4((end - 1) & 0xffff)} is its last byte)`); };
+  const read = (t: BlockType, a: number): { value: unknown; next: number } => {
+    switch (t.kind) {
+      case 'num': {
+        if (t.of === 'number') return fail('a number is not read from bytes: byte, sbyte, word and sword are');
+        const two = t.of === 'word' || t.of === 'sword';
+        need(a, two ? 2 : 1, `a ${t.of}`);
+        const raw = two ? byte(a) | (byte(a + 1) << 8) : byte(a);
+        const value = t.of === 'bool' ? raw !== 0 : t.of === 'sbyte' ? (raw << 24) >> 24 : t.of === 'sword' ? (raw << 16) >> 16 : raw;
+        return { value, next: a + (two ? 2 : 1) };
+      }
+      case 'text': {
+        const char = textEncoding(t.enc).char;
+        let n: number, from = a, hi = false;
+        const len = countOf(t.length, counts, 'the text');
+        if (len != null) n = len;
+        else if (t.end === 'length') { need(a, 1, 'a text'); n = byte(a); from = a + 1; }
+        else if (t.end === 'zero') { n = 0; while (byte(a + n) !== 0) { n++; if (end != null ? a + n >= end : n > BLOCK_VALUES) fail(`the text at $${h4(a)} has no 0 that ends it${end != null ? ' before the end of the table' : ''}`); } }
+        else if (t.end === 'bit7') { n = 1; hi = true; while (byte(a + n - 1) < 0x80) { n++; if (end != null ? a + n > end : n > BLOCK_VALUES) fail(`the text at $${h4(a)} has no character with bit 7 set that ends it${end != null ? ' before the end of the table' : ''}`); } }
+        else if (end != null) n = Math.max(0, end - a);
+        else return fail('a text with no length and no end cannot be read from a table: its type says neither (textsc[16], textsc zero)');
+        need(from, n, 'a text');
+        let s = '';
+        for (let k = 0; k < n; k++) {
+          const b = byte(from + k) & (hi && k === n - 1 ? 0x7f : 0xff), c = char(b);
+          if (c == null) fail(`the byte $${h2(b)} at $${h4((from + k) & 0xffff)} is no character of ${ENC_LABEL(t.enc)}: an input that is byte[] takes the bytes as they are`);
+          s += c;
+        }
+        return { value: s, next: from + n + (t.end === 'zero' ? 1 : 0) };
+      }
+      case 'record': {
+        const o: Record<string, unknown> = {};
+        let p = a;
+        for (const f of t.fields) { const r = read(f.type, p); o[f.name] = r.value; p = r.next; }
+        return { value: o, next: p };
+      }
+      case 'list': {
+        const n = countOf(t.count, counts, 'the series'), out: unknown[] = [];
+        let p = a;
+        if (t.lohi) return fail('a series that is lohi is two tables: it is read from each');
+        if (n != null) { for (let k = 0; k < n; k++) { const r = read(t.of, p); out.push(r.value); p = r.next; } return { value: out, next: p }; }
+        if (end == null) return fail('a series of any length cannot be read where the table\'s end is not known');
+        const size = blockTypeSize(t.of, counts);
+        if (size != null && (end - a) % size) fail(`the table has ${end - a} bytes from $${h4(a)}: not a whole number of ${size}-byte ${t.of.kind === 'record' ? 'records' : 'values'}`);
+        while (p < end) { const r = read(t.of, p); if (r.next <= p) fail('a value of the series has no bytes'); out.push(r.value); p = r.next; if (out.length > BLOCK_VALUES) fail(`more than ${BLOCK_VALUES} values`); }
+        return { value: out, next: p };
+      }
+    }
+  };
+  return read(t, at);
+}
+
+/** a value in a few words, for what shows it: `256 values: 0, 3, 6, 9 …`, `"HELLO"`, `{ x: 1, y: 2 }` */
+export function blockValueText(t: BlockType, v: unknown, max = 60): string {
+  const one = (t: BlockType, v: unknown): string => {
+    switch (t.kind) {
+      case 'num': return t.of === 'bool' ? String(!!v) : t.fmt === 'dec' || t.of === 'number' || (v as number) < 0 ? String(v) : t.fmt === 'bin' ? `%${(v as number).toString(2)}` : `$${t.of === 'byte' || t.of === 'sbyte' ? h2(v as number) : h4(v as number)}`;
+      case 'text': return JSON.stringify(v);
+      case 'record': return `{ ${t.fields.map(f => `${f.name}: ${one(f.type, (v as Record<string, unknown>)[f.name])}`).join(', ')} }`;
+      case 'list': return `[${(v as unknown[]).slice(0, 12).map(x => one(t.of, x)).join(', ')}${(v as unknown[]).length > 12 ? ', …' : ''}]`;
+    }
+  };
+  let s: string;
+  if (t.kind === 'list') { const a = v as unknown[], what = t.of.kind === 'record' ? 'record' : t.of.kind === 'text' ? 'text' : 'value'; s = `${a.length} ${what}${a.length === 1 ? '' : 's'}${a.length ? `: ${one(t, v).slice(1, -1)}` : ''}`; }
+  else s = one(t, v);
+  return s.length > max ? `${s.slice(0, max - 1)}…` : s;
+}
+
+/* ---- `block`, as a script has it ---- */
+
+/** what a block of the source gives the script it runs: its inputs' values (checked), and its name */
+export interface ScriptBlockData { inputs: Record<string, unknown> }
+/** what a run gave a block: its outputs by name (checked against their types, plain values) */
+export interface ScriptBlockResult { outputs: Record<string, unknown> }
+
+/** An input's value when a run is given none: what its declaration says (a number, a text, a series written out; a
+ *  name of the program cannot be read here), else nothing of its type: 0, "", an empty series. */
+export function blockDefault(p: BlockPort, counts: Readonly<Record<string, unknown>> = {}): unknown {
+  const empty = (t: BlockType): unknown => (t.kind === 'num' ? (t.of === 'bool' ? false : 0) : t.kind === 'text' ? '' : t.kind === 'record' ? Object.fromEntries(t.fields.map(f => [f.name, empty(f.type)])) : Array.from({ length: typeof t.count === 'number' ? t.count : 0 }, () => empty(t.of)));
+  if (p.default != null) { try { return blockValue(p.type, blockFromWritten(p.type, parseBlockWritten(p.default), null), p.name, counts); } catch { /* it names the program: nothing here */ } }
+  return empty(p.type);
+}
+
+/**
+ * `block` for a run: the inputs (`data`'s, else the declarations' own values), and output(name, value), which checks
+ * the value against the output's type and throws what is wrong with it (the script's line says where). `given` is
+ * told each output.
+ */
+export function blockApi(spec: ScriptBlockSpec, data: ScriptBlockData | null, given: (r: ScriptBlockResult) => void): Record<string, unknown> {
+  const inputs: Record<string, unknown> = {};
+  // (the numbers first: a series' count may be one of them)
+  for (const p of [...spec.inputs].sort((a, b) => +(b.type.kind === 'num') - +(a.type.kind === 'num'))) inputs[p.name] = data && p.name in data.inputs ? data.inputs[p.name] : blockDefault(p, inputs);
+  const ordered = Object.fromEntries(spec.inputs.map(p => [p.name, inputs[p.name]]));
+  const outputs: Record<string, unknown> = {};
+  const port = (p: BlockPort) => Object.freeze({ name: p.name, type: p.typeText, comment: p.comment, ...(p.default != null ? { default: p.default } : {}) });
+  const api = {
+    run: !!data,
+    about: spec.about,
+    inputs: Object.freeze(ordered),
+    declared: Object.freeze({ inputs: Object.freeze(spec.inputs.map(port)), outputs: Object.freeze(spec.outputs.map(port)) }),
+    input(name: unknown) {
+      if (!spec.inputs.some(p => p.name === name)) throw new ReferenceError(`block.input: the script declares no input "${String(name)}"${spec.inputs.length ? ` (it has ${spec.inputs.map(p => p.name).join(', ')})` : ': a line // @in name: type declares one'}`);
+      return ordered[String(name)];
+    },
+    output(name: unknown, value: unknown) {
+      const p = spec.outputs.find(x => x.name === name);
+      if (!p) throw new ReferenceError(`block.output: the script declares no output "${String(name)}"${spec.outputs.length ? ` (it has ${spec.outputs.map(x => x.name).join(', ')})` : ': a line // @out name: type declares one'}`);
+      try { outputs[p.name] = blockValue(p.type, value, p.name, ordered); if (p.type.kind !== 'num' || p.type.of !== 'number') blockBytes(p.type, outputs[p.name], ordered); }
+      catch (e) { if (e instanceof BlockError) throw new TypeError(`block.output: ${e.message} (the output ${p.name} is ${p.typeText})`); throw e; }
+      given({ outputs: { ...outputs } });
+    },
+    toString: () => `a script block: ${spec.inputs.length} input${spec.inputs.length === 1 ? '' : 's'}, ${spec.outputs.length} output${spec.outputs.length === 1 ? '' : 's'}`,
+  };
+  Object.defineProperty(api, 'outputs', { enumerable: true, get: () => Object.freeze({ ...outputs }) });
+  return api;
+}

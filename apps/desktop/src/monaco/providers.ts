@@ -39,7 +39,17 @@ export const asmContext: { names: ReadonlyMap<string, number>; kinds: ReadonlyMa
   /** the zero page's bytes free for the program (asm-zp.ts), suggested where a name is given an address */
   zpFree: readonly ZpByte[];
   /** what most likely comes next at the caret is suggested (asmSuggest; Settings → General) */
-  suggestNext: boolean } = { names: new Map(), kinds: new Map(), notify: () => { }, macros: [], useMacro: () => { }, hideHeat: () => { }, opsAt: () => [], zpFree: [], suggestNext: true };
+  suggestNext: boolean;
+  /** the script blocks of a file (spec 10.7): the line of each one's @script and how it stands; a lens over that line
+   *  runs the block again or shows its dialog (the Assembler sets these, and says when the blocks have changed) */
+  scriptBlocks: (file: string) => readonly { line: number; state: string; msg: string }[];
+  runScriptBlock: (file: string, line: number) => void;
+  editScriptBlock: (file: string, line: number) => void;
+  scriptBlocksChanged: () => void } = { names: new Map(), kinds: new Map(), notify: () => { }, macros: [], useMacro: () => { }, hideHeat: () => { }, opsAt: () => [], zpFree: [], suggestNext: true, scriptBlocks: () => [], runScriptBlock: () => { }, editScriptBlock: () => { }, scriptBlocksChanged: () => { } };
+/** the commands of a script block's lens */
+const BLOCK_RUN_CMD = 'mimir.asm.scriptBlockRun', BLOCK_EDIT_CMD = 'mimir.asm.scriptBlockEdit';
+/** how a script block stands, in the few words its lens has room for */
+const BLOCK_SAID: Record<string, string> = { ok: 'as its script and inputs make it', new: 'not run yet', stale: 'its script or an input has changed: run it again', edited: 'its lines were changed by hand', unknown: 'the program does not assemble' };
 
 /** A name given an address on the line before the caret (Kick Assembler's `.label ptr = `, `.const`, `.var`; 64tass's
  *  `ptr = `, `ptr := `): where the value typed so far starts (a column, 1-based); null: none. */
@@ -210,6 +220,7 @@ export const JS_API: readonly { label: string; insert: string; detail: string }[
   { label: 'disk', insert: 'disk', detail: 'the mounted disk, or null: disk.files, disk.read("NAME"), disk.sector(track, sector)' },
   { label: 'disks', insert: 'disks', detail: 'disk images made and changed: disks.create("d64" or "d81", { name, id }), disks.open(bytes), disks.mounted (a copy of the mounted disk); a disk\'s files, add("name", bytes), remove, rename, sector(t, s), validate(), save("name.d64") and mount()' },
   { label: 'debug', insert: 'debug', detail: 'a debugger: debug.start(address, a name or a check) gives a session that steps code in the script\'s memory, debug.c64() one in a whole C64 of the script\'s own (the raster, the screen, keys, joystick, disk and tape, and steps back: back(), backOver(), backOut()): step(), over(), out(), loop(), run(), runTo(), breakAt(address or file, line, { when, every }), watch(address), stopOnAccess(address), the registers (pc, a, x, y, sp, p, flags), line, calls(), stack(), code(), trace(), profile(), coverage(); debug.live is the app\'s debugger as it stood (the re-assembler\'s, or the Assembler\'s) with step(), continue(), runTo() … for it to do; debug.breakpoints, setBreakpoints, addBreakpoint, addAccessStop, addWatch and debug.open({ go, machine, from, to }) are the app\'s own, done when the run has ended well' },
+  { label: 'block', insert: 'block', detail: 'what a script block of an Assembler project\'s source gives the script and takes from it. The script declares it in comments: @in name: type = value and @out name: type (byte, sbyte, word, sword, bool, number, text, textsc, a series type[], type[8], type[input], word[] lohi, a record { x: byte, name: textsc[8] }). block.inputs.name is an input\'s value (the declaration\'s own when the script is run by itself: block.run says which), block.output("name", value) gives an output, checked against its type; the block writes the outputs into the source as tables' },
   { label: 'assembler', insert: 'assembler', detail: 'the Assembler: in an Assembler project its files (assembler.files, read, lines), changed in the script\'s copy and written when the run has ended well (write, insert, replaceLines, remove, rename, setMain), the program they make (assembler.check(): problems, names, lineAt, addrOf, cycles, export, release), patch(), names and refs, build() and run(); in any project assembler.assemble(text) assembles a source of the script\'s own' },
   { label: 'cartridges', insert: 'cartridges', detail: 'cartridge images made and changed: cartridges.create("normal", { name, size, data }) with the standard structures as templates (cartridges.layouts), cartridges.fromProgram(bytes), cartridges.open(bytes), cartridges.project (a copy of the project\'s cartridge); a cartridge\'s chips, add(bank, load, bytes), read, write, peek and poke by bank, setStart(cold), save("name.crt") and run()' },
   { label: 'tapes', insert: 'tapes', detail: 'tape images made and changed: tapes.create("tap" or "t64", { name }), tapes.open(bytes), tapes.mounted (a copy of the tape in the datasette); a tape\'s files, add("name", bytes, { load }), remove, rename, toT64(), toTap(), save("name.tap") and insert(); a TAP\'s pulses, pause() and cut()' },
@@ -316,6 +327,30 @@ export function registerProviders(monaco: typeof Monaco): void {
   // (a library macro chosen: the project gets it)
   monaco.editor.registerCommand(USE_MACRO_CMD, (_: unknown, name: string) => asmContext.useMacro(name));
   monaco.editor.registerCommand(HIDE_HEAT_CMD, () => asmContext.hideHeat());
+  // a script block of an Assembler project's source (spec 10.7): over its first line, Run again and Edit…, and how it stands
+  monaco.editor.registerCommand(BLOCK_RUN_CMD, (_: unknown, file: string, line: number) => asmContext.runScriptBlock(file, line));
+  monaco.editor.registerCommand(BLOCK_EDIT_CMD, (_: unknown, file: string, line: number) => asmContext.editScriptBlock(file, line));
+  const lenses = new monaco.Emitter<Monaco.languages.CodeLensProvider>();
+  const lensProvider: Monaco.languages.CodeLensProvider = {
+    onDidChange: lenses.event,
+    provideCodeLenses(model) {
+      if (model.uri.scheme !== 'asm') return { lenses: [], dispose() { } };
+      const file = model.uri.path.replace(/^\//, ''), n = model.getLineCount();
+      return {
+        lenses: asmContext.scriptBlocks(file).filter(b => b.line >= 1 && b.line <= n).flatMap(b => {
+          const range = new monaco.Range(b.line, 1, b.line, 1), said = BLOCK_SAID[b.state] ?? b.msg;
+          return [
+            { range, command: { id: BLOCK_RUN_CMD, title: b.state === 'new' ? '▶ Run' : '▶ Run again', tooltip: 'Run the block\'s script with the inputs as the source has them now, and write its tables anew', arguments: [file, b.line] } },
+            { range, command: { id: BLOCK_EDIT_CMD, title: 'Edit…', tooltip: 'The block\'s script, its inputs and its outputs', arguments: [file, b.line] } },
+            { range, command: { id: BLOCK_EDIT_CMD, title: said.length > 90 ? `${said.slice(0, 88)}…` : said, tooltip: b.msg, arguments: [file, b.line] } },
+          ];
+        }),
+        dispose() { },
+      };
+    },
+  };
+  asmContext.scriptBlocksChanged = () => lenses.fire(lensProvider);
+  for (const lang of [KICKASS, TASS64]) monaco.languages.registerCodeLensProvider(lang, lensProvider);
   // the suggestions' details (a library macro's description and what choosing it does, a name's address) open from the
   // start, not only after Ctrl+Space: Monaco keeps that in its storage, one for all its editors, so it is set once, by
   // the first editor's suggestion box (Ctrl+Space still closes them, and they stay closed then)

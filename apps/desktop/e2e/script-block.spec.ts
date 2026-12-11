@@ -1,0 +1,249 @@
+/* Script blocks in an Assembler project (spec 10.7, Skriptblock): Insert block's kind Script puts a call of a script in
+ * the source with the tables the script gave; the dialog shows what the script takes and gives, an input is a number or
+ * a table of the source, and what keeps a block from doing harm: types checked, lines changed by hand not written over
+ * unasked, a block whose inputs have changed said so. */
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Page } from '@playwright/test';
+import { expect, test } from './fixtures';
+import { stubDialogs, toast } from './helpers';
+
+test.use({ start: 'none' });
+
+/** a screenshot for a person looking at the work (MIMIR_E2E_SHOTS: the folder they go in) */
+const shot = async (page: Page, name: string) => { if (process.env.MIMIR_E2E_SHOTS) await page.screenshot({ path: join(process.env.MIMIR_E2E_SHOTS, `${name}.png`) }); };
+
+const SOURCE = [
+  'BasicUpstart2(start)',
+  'start:  ldx #0',
+  '        lda sine,x',
+  '        rts',
+  'enemies:',
+  '        .byte 80, 60, 2',
+  '        .text "ghost   "',
+  '        .byte 24, 120, $ff',
+  '        .text "bat     "',
+  '',
+].join('\n');
+
+test('a script block in the Assembler: Insert block → Script calls a script with numbers and a table of the source as its inputs and writes its tables, checked; Run again, Edit…, and lines changed by hand are not written over unasked', async ({ workDir: work, app, page }) => {
+  const dir = join(work, 'sb');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'main.asm'), SOURCE);
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await page.locator('.scr-editor .view-lines').waitFor();
+  const editor = page.locator('.scr-editor');
+  const disk = () => readFileSync(join(dir, 'main.asm'), 'utf8');
+  const insert = page.getByRole('dialog', { name: 'Insert block' }), own = page.getByRole('dialog', { name: 'Script block' });
+  const lens = (name: string | RegExp) => editor.locator('.codelens-decoration a', { hasText: name });
+  /** the caret on a line of the source */
+  const goLine = async (n: number) => {
+    await page.keyboard.press('Control+Home');
+    for (let i = 1; i < n; i++) await page.keyboard.press('ArrowDown');
+  };
+  const toEnd = async () => {
+    await editor.locator('.view-lines').click();
+    await expect(editor.locator('.inputarea')).toBeFocused();
+    await page.keyboard.press('Control+End');
+  };
+
+  await test.step('the kind Script: a template\'s copy is the script, its inputs and outputs are shown with their types', async () => {
+    await toEnd();
+    await page.getByRole('button', { name: 'Insert block' }).click();
+    await insert.getByRole('radio', { name: 'Script' }).click();
+    await expect(insert.getByRole('radio', { name: 'Script' })).toHaveAttribute('aria-checked', 'true');
+    await expect(insert.getByText('No script of the project or the library declares an output yet')).toBeVisible();
+    await insert.getByLabel('Script', { exact: true }).selectOption({ label: 'Sine table, for a script block · JavaScript' });
+    await expect(insert.getByText('One period of a sine wave as a table of bytes')).toBeVisible();
+    const inputs = insert.getByRole('table', { name: 'Inputs' }), outputs = insert.getByRole('table', { name: 'Outputs' });
+    await expect(inputs.getByRole('row')).toHaveCount(3);
+    await expect(inputs.getByRole('row').nth(0)).toContainText('count');
+    await expect(inputs.getByRole('row').nth(0)).toContainText('word');
+    await expect(insert.getByLabel('Input count reads')).toContainText('$0100');
+    await expect(insert.getByLabel('Input count reads')).toContainText('the script\'s own value');
+    await expect(outputs.getByRole('row').nth(0)).toContainText('byte[count]');
+    await expect(insert.getByLabel('Label of sine')).toHaveValue('sine');
+    await expect(insert.getByLabel('Label of size')).toHaveValue('size');
+  });
+
+  await test.step('an input that does not fit its type stops the block before the script runs', async () => {
+    await insert.getByLabel('Input count', { exact: true }).fill('70000');
+    await expect(insert.getByLabel('Input count reads')).toHaveText(/count: 70000 is not a word \(0 to 65535\)/);
+    await expect(insert.getByRole('button', { name: 'Run and insert' })).toBeDisabled();
+    await expect(insert.getByRole('button', { name: 'Try it' })).toBeDisabled();
+    // a constant of the program's by its name, an expression
+    await insert.getByLabel('Input count', { exact: true }).fill('4 * 2');
+    await expect(insert.getByLabel('Input count reads')).toContainText('$0008');
+    await insert.getByLabel('Input high', { exact: true }).fill('100');
+  });
+
+  await test.step('Try it shows the lines and that the sources assemble with them; Run and insert puts them in', async () => {
+    await insert.getByLabel('Label of size').fill('SINE_LEN');
+    await insert.getByRole('button', { name: 'Try it' }).click();
+    await expect(insert.getByLabel('The lines')).toContainText('.byte $32, $55, $64, $55, $32, $0f, $00, $0f');
+    await expect(insert.getByLabel('Checked')).toHaveText(/with the block in them the sources assemble \(\d+ bytes\), and the table holds and the constant is what the script gave/);
+    await expect(insert.getByLabel('The script printed')).toHaveText('8 values from 0 to 100');
+    // (nothing is in the source yet)
+    expect(disk()).toBe(SOURCE);
+    await shot(page, 'script-block-dialog');
+    await insert.getByRole('button', { name: 'Run and insert' }).click();
+    await expect(insert).toBeHidden();
+    await expect(toast(page, /Inserted the script block table_sine: sine \(8 bytes\), SINE_LEN/)).toBeVisible();
+    await expect.poll(disk).toContain([
+      '// @script table_sine', '// @in  count = 4 * 2', '// @in  high  = 100', '// @out sine  = sine', '// @out size  = SINE_LEN',
+    ].join('\n'));
+    expect(disk()).toMatch(/\/\/ @generated [0-9a-f]{8} [0-9a-f]{8} - Mimir wrote the lines down to @endscript/);
+    expect(disk()).toContain(['// @block data', 'sine:', '        // sine: byte[count] · the table: one period of the wave, count values', '        .byte $32, $55, $64, $55, $32, $0f, $00, $0f', '// @end'].join('\n'));
+    expect(disk()).toMatch(/\.const SINE_LEN = \$08 +\/\/ size: number/);
+    expect(disk()).toContain('// @endscript\n');
+    // the program assembles now (lda sine,x has its table), and the block says how it stands over its first line
+    await expect(lens('Run again')).toBeVisible();
+    await expect(lens('as its script and inputs make it')).toBeVisible();
+  });
+
+  await test.step('Edit… shows the block as the source has it; a changed input and Run and update write its lines anew', async () => {
+    await lens('Edit…').click();
+    await expect(own.getByLabel('Script', { exact: true })).toHaveValue('table_sine');
+    await expect(own.getByLabel('Input count', { exact: true })).toHaveValue('4 * 2');
+    await expect(own.getByLabel('Label of size')).toHaveValue('SINE_LEN');
+    await own.getByLabel('Input count', { exact: true }).fill('4');
+    await own.getByRole('button', { name: 'Run and update' }).click();
+    await expect(own).toBeHidden();
+    await expect.poll(disk).toContain('        .byte $32, $64, $32, $00\n');
+    expect(disk()).toContain('// @in  count = 4\n');
+    expect(disk().match(/@script/g)).toHaveLength(1);
+    // one step of the undo takes the update back, one more the block
+    await page.keyboard.press('Control+z');
+    await expect.poll(disk).toContain('.byte $32, $55, $64, $55, $32, $0f, $00, $0f');
+    await page.keyboard.press('Control+Shift+z');
+    await expect.poll(disk).toContain('        .byte $32, $64, $32, $00\n');
+  });
+
+  await test.step('mixed types: records of the source\'s own table are the input, sorted records, texts and low/high tables the outputs', async () => {
+    await toEnd();
+    await page.getByRole('button', { name: 'Insert block' }).click();
+    await insert.getByRole('radio', { name: 'Script' }).click();
+    await insert.getByLabel('Script', { exact: true }).selectOption({ label: 'Records sorted, for a script block · JavaScript' });
+    await expect(insert.getByRole('table', { name: 'Inputs' }).getByRole('row').nth(0)).toContainText('{ x: byte, y: byte, speed: sbyte, name: textsc[8] }[]');
+    // the tables of the source are offered: the one with the records, by its label
+    await expect(insert.getByLabel('A table for records').locator('option')).toHaveText(['From a table…', /^start · \$08[0-9a-f]{2} · /, /^enemies · \$08[0-9a-f]{2} · 22 bytes$/, /^sine · \$08[0-9a-f]{2} · 4 bytes$/].slice(0, 1).concat([/^enemies · \$08[0-9a-f]{2} · 22 bytes$/, /^sine · \$08[0-9a-f]{2} · 4 bytes$/]));
+    await insert.getByLabel('A table for records').selectOption('enemies');
+    await expect(insert.getByLabel('Input records', { exact: true })).toHaveValue('enemies');
+    await expect(insert.getByLabel('Input records reads')).toContainText('2 records');
+    await expect(insert.getByLabel('Input records reads')).toHaveText(/read from enemies \(\$08[0-9a-f]{2}, 22 bytes\)/);
+    // a table that is not whole records is refused
+    await insert.getByLabel('Input records', { exact: true }).fill('enemies+1');
+    await expect(insert.getByLabel('Input records reads')).toHaveText(/not a whole number of 11-byte records/);
+    await insert.getByLabel('Input records', { exact: true }).fill('enemies');
+    // a label the sources have already is refused
+    await insert.getByLabel('Label of sorted').fill('start');
+    await expect(insert.getByRole('alert')).toContainText('the output sorted: the sources have the name start already (main.asm line 2)');
+    await insert.getByLabel('Label of sorted').fill('by_x');
+    await insert.getByRole('button', { name: 'Run and insert' }).click();
+    await expect(insert).toBeHidden();
+    await expect.poll(disk).toContain(['// @script table_records', '// @in  records = enemies', '// @out sorted  = by_x', '// @out names   = names', '// @out starts  = starts'].join('\n'));
+    expect(disk()).toContain([
+      'by_x:',
+      '        // sorted: { x: byte, y: byte, speed: sbyte, name: textsc[8] }[] · the records, sorted',
+      '        .byte $18, $78, $ff                     // 0: x, y, speed',
+      '        .byte $02, $01, $14, $20, $20, $20, $20, $20  //    name "BAT     "',
+      '        .byte $50, $3c, $02                     // 1: x, y, speed',
+      '        .byte $07, $08, $0f, $13, $14, $20, $20, $20  //    name "GHOST   "',
+    ].join('\n'));
+    expect(disk()).toContain(['names:', '        // names: textsc zero[] · their names, each ended by a 0', '        .encoding "screencode_upper"', '        .text "BAT"'].join('\n'));
+    expect(disk()).toContain(['starts_lo:', '        // starts: word[] lohi · where each name starts in names, counted from its first byte', '        .byte <$0000, <$0004', 'starts_hi:', '        .byte >$0000, >$0004'].join('\n'));
+    await expect(lens('Run again')).toHaveCount(2);
+    await shot(page, 'script-block-source');
+  });
+
+  await test.step('the table the block reads is changed: the block says so, and Run again writes its lines anew', async () => {
+    // line 6 of the source: the ghost's x, 80 → 8
+    await editor.locator('.view-lines').click();
+    await expect(editor.locator('.inputarea')).toBeFocused();
+    await page.keyboard.press('Control+Home');
+    for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowDown');
+    // (Home: the line's first character; six on is the value after ".byte ")
+    await page.keyboard.press('Home');
+    for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Delete');
+    await page.keyboard.press('Delete');
+    await page.keyboard.type('8');
+    await expect.poll(disk).toContain('        .byte 8, 60, 2\n');
+    // (the editor draws the lenses of the lines it shows: the caret on the block's first line shows its lens)
+    await goLine(disk().split('\n').findIndex(l => l.includes('@script table_records')) + 1);
+    await expect(lens('its script or an input has changed: run it again')).toHaveCount(1);
+    await lens('Run again').last().click();
+    await expect(toast(page, /Updated the script block table_records/)).toBeVisible();
+    await expect.poll(disk).toContain('        .byte $08, $3c, $02                     // 0: x, y, speed');
+    expect(disk()).toContain(['        .text "GHOST"', '        .byte 0                                 // the end of the text', '        .text "BAT"'].join('\n'));
+    await expect(lens('its script or an input has changed: run it again')).toHaveCount(0);
+    await expect(lens('as its script and inputs make it').last()).toBeVisible();
+  });
+
+  await test.step('a line of the block changed by hand: Run again does not write over it, the block\'s dialog asks first', async () => {
+    const before = disk();
+    // the sine block's .byte line: a value changed by hand
+    const at = before.split('\n').findIndex(l => l.includes('.byte $32, $64, $32, $00')) + 1;
+    await editor.locator('.view-lines').click();
+    await expect(editor.locator('.inputarea')).toBeFocused();
+    await page.keyboard.press('Control+Home');
+    for (let i = 1; i < at; i++) await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('End');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.type('1');
+    await expect.poll(disk).toContain('        .byte $32, $64, $32, $01\n');
+    await expect(lens('its lines were changed by hand')).toHaveCount(1);
+    await lens('Run again').first().click();
+    await expect(own).toBeVisible();
+    await expect(toast(page, /were changed by hand since the script wrote them/)).toBeVisible();
+    await expect(own.getByRole('button', { name: 'Run and update' })).toBeDisabled();
+    expect(disk()).toContain('        .byte $32, $64, $32, $01\n');
+    await own.getByLabel(/were changed by hand since the script wrote them: write over them/).check();
+    await own.getByRole('button', { name: 'Run and update' }).click();
+    await expect(own).toBeHidden();
+    await expect.poll(disk).toContain('        .byte $32, $64, $32, $00\n');
+    await expect(lens('its lines were changed by hand')).toHaveCount(0);
+    await expect(lens('as its script and inputs make it').first()).toBeVisible();
+  });
+});
+
+test('a script block with a script in Python: the same block, the script run in Python', async ({ workDir: work, app, page }) => {
+  const dir = join(work, 'sbpy');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'main.asm'), 'BasicUpstart2(start)\n.const STEPS = 8\nstart:  rts\n');
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await page.locator('.scr-editor .view-lines').waitFor();
+  const editor = page.locator('.scr-editor'), insert = page.getByRole('dialog', { name: 'Insert block' });
+  const disk = () => readFileSync(join(dir, 'main.asm'), 'utf8');
+  await editor.locator('.view-lines').click();
+  await expect(editor.locator('.inputarea')).toBeFocused();
+  await page.keyboard.press('Control+End');
+  await page.getByRole('button', { name: 'Insert block' }).click();
+  await insert.getByRole('radio', { name: 'Script' }).click();
+  await insert.getByLabel('Script', { exact: true }).selectOption({ label: 'Sine table, for a script block · Python' });
+  // an input by a constant of the program's
+  await insert.getByLabel('Input count', { exact: true }).fill('STEPS');
+  await expect(insert.getByLabel('Input count reads')).toContainText('$0008');
+  await insert.getByLabel('Input high', { exact: true }).fill('100');
+  await insert.getByRole('button', { name: 'Run and insert' }).click();
+  // (Python is loaded the first time: some seconds)
+  await expect(insert).toBeHidden({ timeout: 60_000 });
+  await expect.poll(disk).toContain(['// @script table_sine', '// @in  count = STEPS', '// @in  high  = 100', '// @out sine  = sine', '// @out size  = size'].join('\n'));
+  expect(disk()).toContain('        .byte $32, $55, $64, $55, $32, $0f, $00, $0f\n');
+  // the constant the block reads is changed: the block says it is not as its inputs make it
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('End');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.type('4');
+  await expect.poll(disk).toContain('.const STEPS = 4\n');
+  await expect(editor.locator('.codelens-decoration a', { hasText: 'its script or an input has changed: run it again' })).toHaveCount(1);
+  await editor.locator('.codelens-decoration a', { hasText: 'Run again' }).click();
+  await expect(toast(page, /Updated the script block table_sine: sine \(4 bytes\)/)).toBeVisible({ timeout: 60_000 });
+  await expect.poll(disk).toContain('        .byte $32, $64, $32, $00\n');
+  await shot(page, 'script-block-python');
+});

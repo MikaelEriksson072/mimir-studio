@@ -3525,6 +3525,13 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       if (r) toast(`Saved the scripting guide as a PDF, ${r.pages} pages: ${r.path}`);
     } catch (e) { toast(`The guide could not be saved as a PDF: ${errorText(e)}`, 'err'); }
   };
+  /** a template's copy added to the project for a script block of the Assembler (spec 10.7): the Assembler's dialog
+   *  stays open, so the Scripts tab is not shown; gives the name the copy got */
+  const addBlockScript = (t: ScriptTemplate): string => {
+    const name = scriptName(latest.current.project.userScripts ?? [], t.name);
+    update(`Add template "${name}"`, d => { d.userScripts = [...(d.userScripts ?? []), { id: newId(), name, lang: codeLang, ...(t.code ? { code: t.code } : {}), source: templateSource(t, codeLang), pads: [] }]; });
+    return name;
+  };
   /** a copy of a template in the project (script-templates.ts): its code checked with its scratchpads out of the way,
    *  then each scratchpad placed where there is room, away from the code and from what the code reaches (`from`
    *  'guide': an example of the scripting guide, added as a template is) */
@@ -6443,6 +6450,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
               // (an item clicked before the analysis has the program the check drew it from: nothing to go to yet)
               onPick={(c, extend) => { if (A.owner[c.a] >= 0) pickCell(c, extend && cursor != null); }}
               onBookmark={openAsmBookmark} onBookmarkSelect={id => { setAsmBmSel(id); showBookmarks(); }} onBookmarkLines={moveAsmBookmarks} onBookmarksRenamed={renameAsmBookmarks}
+              scripts={userScripts} onAddBlockScript={addBlockScript} onOpenScript={n => { const s = userScripts.find(x => x.name === n); if (s) openUserScript(s.id); }}
               onInfo={(label, c) => update(label, d => { if (d.asm) Object.assign(d.asm, c); })} />}
             {tab === 'listing' && !project.files.length && <div className="empty-project">
               <Icon name={home ? 'folder' : 'doc'} size={30} />

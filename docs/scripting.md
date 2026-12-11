@@ -469,6 +469,7 @@ Each is in the [API reference](scripting-api.md) with all its members; the edito
 | [`sindri`](scripting-api.md#api-g-sindri) | Sindri: the unpacker on a file, a whole C64 to run, type into and read the screen of, the disassembler, BASIC lines |
 | [`brokkr`](scripting-api.md#api-g-brokkr) | Brokkr: a program packed to a file that unpacks itself, streams crunched and decrunched |
 | [`debug`](scripting-api.md#api-g-debug) | a debugger over the script's memory (`debug.start`) or in a whole C64 of the script's own (`debug.c64`): step, over, out, loop, breakpoints with conditions, watches, stops on access, the stack and the calls, the trace, the profile, what ran, the raster, the screen, keys and joystick; the app's own debugger (the re-assembler's, the Assembler's) read as it stands and told what to do (`debug.live`), its breakpoints, stops and watches set, its Debug started |
+| [`block`](scripting-api.md#api-g-block) | what a [script block](#g-script-blocks) of an Assembler project's source gives the script and takes from it: the inputs it declares with `@in`, the outputs it gives with `block.output` |
 | [`assembler`](scripting-api.md#api-g-assembler) | the Assembler project's files read and changed, its program checked (names, lines, cycles, exports, releases), a source of the script's own assembled |
 | [`build`](scripting-api.md#api-g-build) | the last build, and a verify, a Build & Run or a start of a PRG of the script's own asked for |
 | [`exporter`](scripting-api.md#api-g-exporter) | the export's files read and changed, and the export asked for |
@@ -949,6 +950,101 @@ level2, 512, $77
 Each run sets the values for itself only and **writes nothing into the program**. What a run gives is its *Result*
 scratchpads it wrote, else the other scratchpads it wrote, else the longest stretch of memory it wrote; the files are
 named `script_01.prg`, `script_02.prg` … and saved to a folder, added to the project or opened as a new project.
+
+## <a id="g-script-blocks"></a>Scripts for a script block
+
+In an Assembler project a script can make the tables of the program. A **script block** is a block of the source that
+calls a script and holds what the script gave: the Assembler's **Insert block → Script** puts one where the caret is.
+The script says in comments what it takes and what it gives, each with a type; the block gives the inputs their values
+from the assembler code (a number, a constant, a table the source already has) and writes the outputs into the source
+as tables with labels.
+
+```js
+// @about One period of a sine wave as a table of bytes
+// @in  count: word = 256     // how many values the table has
+// @in  high:  byte = 255     // the highest value of the wave
+// @out sine:  byte[count]    // the table
+// @out size:  number         // how many values it has, as a constant
+
+const { count, high } = block.inputs;
+const sine = [];
+for (let i = 0; i < count; i++) sine.push(Math.floor(high / 2 + high / 2 * Math.sin(i / count * 2 * Math.PI) + 0.5));
+block.output("sine", sine);
+block.output("size", count);
+```
+
+The same in Python, where the lines start with `#`:
+
+```py
+# @in  count: word = 256     # how many values the table has
+# @in  high:  byte = 255     # the highest value of the wave
+# @out sine:  byte[count]    # the table
+
+import math
+
+count, high = block.inputs.count, block.inputs.high
+block.output("sine", [math.floor(high / 2 + high / 2 * math.sin(i / count * 2 * math.pi) + 0.5) for i in range(count)])
+```
+
+`@in name: type = value` declares an input (the value is what it has when the block gives it none, and when the script
+is run by itself in the Scripts tab: `block.run` says which), `@out name: type` an output, `@about` what the script
+does. [`block`](scripting-api.md#api-g-block) has the inputs' values (`block.inputs.count`) and takes the outputs
+(`block.output("sine", values)`). An output is checked against its type as it is given: a value that does not fit
+stops the run at that line.
+
+| Type | What it is |
+|---|---|
+| `byte`, `sbyte`, `word`, `sword`, `bool` | one number: 0 to 255, -128 to 127, 0 to 65535, -32768 to 32767, true or false. `dec` or `bin` after it writes it so in the source (`byte bin`); hex is the usual |
+| `number` | a number that is no bytes: an output of it is written as a constant (`.const size = $08`) |
+| `text`, `textsc`, `textmix`, `textscmix` | a text in PETSCII or in screen codes (`sc`), with capitals only or with both cases (`mix`). `text[8]` is 8 characters, filled out with spaces; `text zero` ends with a 0, `text length` starts with its length, `text bit7` has bit 7 set in its last character |
+| `byte[]`, `word[16]`, `byte[count]` | a series: as many as there are, 16, or as many as the input `count` says |
+| `word[] lohi` | a series of words as two tables: the low bytes at `name_lo`, the high bytes at `name_hi` |
+| `{ x: byte, at: word, name: textsc[8] }` | a record: fields of different types after each other. `{ … }[]` is a series of records, which is how a table with mixed types is read and written; a field can itself be a record or a series |
+
+In the source the block is comments around the lines Mimir writes (`;` starts them in 64tass):
+
+```text
+// @script sine_table
+// @in  count = STEPS
+// @in  high  = 100
+// @out sine  = sin_tab
+// @generated 1a2b3c4d 5e6f7a8b - Mimir wrote the lines down to @endscript …
+// @block data
+sin_tab:
+        .byte $32, $55, $64, $55, $32, $0f, $00, $0f
+// @end
+// @endscript
+```
+
+What an `@in` line gives an input:
+
+- a number, a name of the program or an expression of them: `8`, `$20`, `STEPS`, `STEPS * 2`, `<table`;
+- for a series, a record or a text, **a table of the source by its label**: `ramp` reads the bytes at `ramp` to the
+  table's end (the next label, the end of its `@block`, the first instruction), `ramp[16]` 16 values from it, `ramp+4`
+  from its fifth byte. A series that is `lohi` is read from `name_lo` and `name_hi`. The dialog lists the tables;
+- values written out: `[1, 2, $ff]`, `{ x: 1, y: 2 }`, `[{ x: 1, name: "BAT" }, …]`, `"HELLO"`.
+
+The lines from `@generated` to `@endscript` are the script's: **Run again** over the block's first line runs the
+script with the inputs as the source has them now and writes them anew, **Edit…** shows the block's dialog. The line
+over the block also says how it stands: as its script and inputs make it, not run yet, or that its script or an input
+has changed since it was run (a build then says so too, and takes the tables as they are).
+
+A block cannot do harm to the source:
+
+- a run changes the block's own lines and nothing else. What else the script asks for (files, a build, changes to the
+  project) is left undone and said;
+- every input is checked against its type before the script runs, every output when it is given; when one is wrong or
+  missing, nothing is written;
+- a table is read to its end and not past it, and never from the lines the block writes itself;
+- an output's label must be one the sources do not have;
+- before the lines go in, the sources are assembled with them: they must assemble, and each label must hold exactly
+  the bytes the script gave;
+- lines of the block that were changed by hand are not written over until you say so in its dialog;
+- a script that runs for more than 30 seconds is stopped; the code cannot change while it is debugged.
+
+The templates *Sine table, for a script block* and *Records sorted, for a script block* (JavaScript and Python) are
+scripts to start from; the second reads a table of records with numbers and a text each, and gives records, texts and
+low/high tables.
 
 ## <a id="g-run-on-files"></a>Running on files
 

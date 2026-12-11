@@ -28,6 +28,7 @@ export const TYPE_TITLE: Partial<Record<JsType, string>> = {
   guiChoice: 'A choice: radio buttons or a select', guiList: 'A list', guiTable: 'A table', guiTree: 'A tree', guiHex: 'A hex view', guiText: 'A text of several lines', guiCanvas: 'A canvas', guiMenu: 'A menu of a window', guiMenuItem: 'A menu item',
   guiApp: 'Mimir\'s own window', guiPicture: 'A picture', guiTimer: 'A timer',
   debug: 'The debugger', dbgSession: 'A debugger session', dbgC64: 'A debugger session in a whole C64', dbgLive: 'The app\'s debugger as it stands', dbgStop: 'Why a session stopped', dbgTrace: 'An instruction that ran', dbgProfile: 'Where a run\'s time went',
+  scriptBlock: 'A script block\'s inputs and outputs', scriptBlockPorts: 'What a script declares for a block', scriptBlockPort: 'An input or an output declared',
   assembler: 'The Assembler', asmChecked: 'A checked program', asmFileRow: 'A file of the Assembler project', asmProblem: 'A problem a check found', asmCycles: 'The cycles along a path',
   cartridges: 'Cartridge images', cartImage: 'A cartridge image', cartChip: 'A chip of a cartridge', cartLayout: 'A standard cartridge structure', cartStart: 'How a cartridge starts',
   tapes: 'Tape images', tapeImage: 'A tape image', tapeEntry: 'A file on a tape',

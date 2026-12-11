@@ -1,0 +1,513 @@
+/* Script blocks (spec 10.7): what a script declares it takes and gives (its types, also mixed ones), a block of an
+ * Assembler project's source that calls it: its inputs read from the source (numbers, names, tables), the script run,
+ * its outputs written as tables, and what keeps a block from doing harm. */
+import { beforeAll, describe, expect, it } from 'vitest';
+import { loadPython } from './helpers/python';
+import {
+  asmScriptBlocks, blockBytes, blockNumber, blockRead, blockTypeText, blockValue, blockWorld, checkAsm, parseBlockType, parseBlockWritten, blockFromWritten, runJs, scriptBlockFinish, scriptBlockJob,
+  scriptBlockPrepare, scriptBlockRun, scriptBlockSpec, scriptBlockStates, runPy, JS_TEMPLATES, PY_TEMPLATES, type BlockScript, type ScriptBlockJob, type ScriptBlockPlan, type ScriptEnv, type ScriptLang, type Vfs,
+} from '../src';
+
+const lines = (...l: string[]) => l.join('\n');
+
+/* ---- types ---- */
+
+describe('a script block\'s types', () => {
+  it('reads numbers, texts, series and records, and writes them back as they are written', () => {
+    const same = ['byte', 'sbyte', 'word dec', 'bool', 'number', 'byte[]', 'byte[16]', 'byte[count] bin', 'word[] lohi', 'text[16]', 'textsc zero', 'textsc zero[4]', 'textmix[8][]', 'text bit7',
+      '{ x: byte, y: byte, name: textsc[8] }', '{ x: byte, y: byte, handler: word, name: textsc[8] }[]', '{ pos: { x: byte, y: byte }, row: byte[4] dec }[3]', 'byte[4][]'];
+    for (const s of same) expect(blockTypeText(parseBlockType(s))).toBe(s);
+    expect(blockTypeText(parseBlockType('u8 [ 4 ]'))).toBe('byte[4]');
+    expect(blockTypeText(parseBlockType('{x:byte,y:addr}'))).toBe('{ x: byte, y: word }');
+    expect(parseBlockType('textsc[8]')).toEqual({ kind: 'text', enc: 'screen', length: 8 });
+    expect(parseBlockType('textsc[]')).toEqual({ kind: 'list', of: { kind: 'text', enc: 'screen' } });
+  });
+
+  it('says what is wrong with a type', () => {
+    const why = (s: string) => { try { parseBlockType(s); return 'ok'; } catch (e) { return (e as Error).message; } };
+    expect(why('bytes')).toMatch(/"bytes" is no type/);
+    expect(why('byte[')).toMatch(/a series is written/);
+    expect(why('{ x: byte, x: word }')).toBe('the field x is there twice');
+    expect(why('{ x byte }')).toMatch(/a : and a type are wanted after the field x/);
+    expect(why('byte zero')).toMatch(/says how a text ends: this is no text/);
+    expect(why('text dec')).toMatch(/says how a number is written: this is a text/);
+    expect(why('textsc[8] zero')).toMatch(/a text of a length has no end/);
+    expect(why('byte[] lohi')).toBe('lohi is for a series of words: word[] lohi');
+    expect(why('number[]')).toMatch(/a number is a value of the script's, not bytes/);
+    expect(why('{ n: number }')).toMatch(/not bytes/);
+    expect(why('byte[4] foo')).toMatch(/"foo" after the type is not understood/);
+    expect(why('byte[70000]')).toMatch(/65536 at most/);
+  });
+
+  it('checks a value against its type, and says which value is wrong', () => {
+    const t = parseBlockType('{ x: byte, y: sbyte, at: word, name: textsc[4] }[]');
+    expect(blockValue(t, [{ x: 1, y: -2, at: 0x1234, name: 'AB' }], 'o')).toEqual([{ x: 1, y: -2, at: 0x1234, name: 'AB' }]);
+    const why = (type: string, v: unknown, counts = {}) => { try { blockValue(parseBlockType(type), v, 'o', counts); return 'ok'; } catch (e) { return (e as Error).message; } };
+    expect(why('byte', 256)).toBe('o: 256 is not a byte (0 to 255)');
+    expect(why('byte', 1.5)).toMatch(/o: 1.5 is not a whole number/);
+    expect(why('byte', '1')).toBe('o: "1" is no number');
+    expect(why('byte', NaN)).toMatch(/is no number/);
+    expect(why('byte[]', [1, 2, 300])).toBe('o[2]: 300 is not a byte (0 to 255)');
+    expect(why('byte[]', Uint8Array.of(1, 2))).toBe('ok');
+    expect(why('byte[3]', [1, 2])).toBe('o: 2 values, and its type says 3');
+    expect(why('byte[count]', [1, 2], { count: 4 })).toBe('o: 2 values, and its type says 4 (the input count)');
+    expect(why('byte[count]', [1, 2], {})).toMatch(/as many as the input count says, which is not given/);
+    expect(why('{ x: byte, y: byte }[]', [{ x: 1, y: 2 }, { x: 1 }])).toBe('o[1]: the record has no y');
+    expect(why('{ x: byte }', { x: 1, z: 2 })).toMatch(/has a field z its type has not/);
+    expect(why('{ x: byte }[]', [{ x: -1 }])).toBe('o[0].x: -1 is not a byte (0 to 255)');
+    expect(why('textsc[4]', 'HELLO')).toMatch(/has 5 characters: 4 at most/);
+    expect(why('textsc', 'h€')).toMatch(/"€" is no character of/);
+    expect(why('textsc zero', 'A@B')).toMatch(/@ is 0 in screen codes/);
+    expect(why('bool', 2)).toMatch(/is no bool/);
+    expect(why('word[] lohi', [0x1234, 70000])).toMatch(/o\[1\]: 70000 is not a word/);
+  });
+
+  it('gives a value\'s bytes, and reads them back: words low byte first, texts with their ends, lohi as two tables', () => {
+    const round = (type: string, v: unknown) => {
+      const t = parseBlockType(type), b = blockBytes(t, v);
+      return { bytes: [...b], back: blockRead(t, a => b[a], 0, b.length).value };
+    };
+    expect(round('{ x: byte, y: sbyte, at: word, name: textsc[4] }[]', [{ x: 1, y: -2, at: 0x1234, name: 'AB' }, { x: 3, y: 4, at: 5, name: 'CDEF' }])).toEqual({
+      bytes: [1, 0xfe, 0x34, 0x12, 1, 2, 0x20, 0x20, 3, 4, 5, 0, 3, 4, 5, 6],
+      back: [{ x: 1, y: -2, at: 0x1234, name: 'AB  ' }, { x: 3, y: 4, at: 5, name: 'CDEF' }],
+    });
+    expect(round('textsc zero[]', ['HI', 'YOU'])).toEqual({ bytes: [8, 9, 0, 25, 15, 21, 0], back: ['HI', 'YOU'] });
+    expect(round('text length[]', ['HI', ''])).toEqual({ bytes: [2, 0x48, 0x49, 0], back: ['HI', ''] });
+    expect(round('text bit7[]', ['HI', 'A'])).toEqual({ bytes: [0x48, 0xc9, 0xc1], back: ['HI', 'A'] });
+    expect(round('sword[]', [-1, 258])).toEqual({ bytes: [0xff, 0xff, 2, 1], back: [-1, 258] });
+    expect([...blockBytes(parseBlockType('word[] lohi'), [0x1234, 0xabcd])]).toEqual([0x34, 0xcd, 0x12, 0xab]);
+    // a table that is not whole records, a text that does not end, a byte that is no character
+    const t = parseBlockType('{ x: byte, at: word }[]');
+    expect(() => blockRead(t, () => 0, 0, 7)).toThrow('the table has 7 bytes from $0000: not a whole number of 3-byte records');
+    expect(() => blockRead(parseBlockType('textsc zero'), () => 1, 0, 4)).toThrow(/has no 0 that ends it before the end of the table/);
+    expect(() => blockRead(parseBlockType('text[2]'), () => 0x01, 0, 2)).toThrow(/the byte \$01 at \$0000 is no character of PETSCII/);
+    expect(() => blockRead(parseBlockType('byte[8]'), () => 0, 0, 4)).toThrow(/goes past the end of the table/);
+  });
+
+  it('reads numbers and values as they are written', () => {
+    const names = new Map([['LEN', 16], ['table', 0x0900]]);
+    expect(blockNumber('$7f')).toBe(0x7f);
+    expect(blockNumber('%1010 + 0x10')).toBe(26);
+    expect(blockNumber('LEN * 2 - 1', names)).toBe(31);
+    expect(blockNumber('<table+$34', names)).toBe(0x34);
+    expect(blockNumber('>table', names)).toBe(9);
+    expect(blockNumber('(1 + 2) * 3')).toBe(9);
+    expect(blockNumber('1.5')).toBe(1.5);
+    expect(() => blockNumber('nothing', names)).toThrow('"nothing" is no label or constant of the program');
+    expect(() => blockNumber('1 / 0')).toThrow(/divides by 0/);
+    expect(() => blockNumber('1 +')).toThrow(/ends where a value is wanted/);
+    const read = (type: string, text: string) => blockFromWritten(parseBlockType(type), parseBlockWritten(text), names);
+    expect(read('byte[]', '[1, $ff, LEN, <table]')).toEqual([1, 255, 16, 0]);
+    expect(read('{ x: byte, name: textsc[8] }[]', '[{ x: 1, name: "A, B" }, { name: "C", x: LEN }]')).toEqual([{ x: 1, name: 'A, B' }, { name: 'C', x: 16 }]);
+    expect(read('bool', 'yes')).toBe(true);
+    expect(() => read('byte[]', '[1, 2')).toThrow(/it does not end/);
+    expect(() => read('{ x: byte }', '{ y: 1 }')).toThrow(/the record has no field y/);
+    expect(() => read('text', 'hello')).toThrow(/a text is wanted, in quotes/);
+  });
+});
+
+/* ---- what a script declares, and `block` in its run ---- */
+
+const SINE = lines(
+  '// @about A table from another: each value doubled, and how many there are',
+  '// @in  scale: byte = 2            // what each value is multiplied by',
+  '// @in  source: byte[] = [1, 2, 3] // the table to start from',
+  '// @out doubled: byte[]            // the values, multiplied',
+  '// @out count: number              // how many there are',
+  'block.output("doubled", block.inputs.source.map(v => v * block.inputs.scale));',
+  'block.output("count", block.inputs.source.length);',
+  'print(block.run, block.input("scale"));',
+);
+const env: ScriptEnv = { files: [], names: new Map() };
+const script = (source: string) => ({ id: 's', name: 's', lang: 'kickass' as const, code: 'js' as const, source, pads: [] });
+
+describe('what a script declares', () => {
+  it('reads its inputs and outputs, their types, values and comments', () => {
+    const s = scriptBlockSpec(SINE, 'js');
+    expect(s.about).toBe('A table from another: each value doubled, and how many there are');
+    expect(s.inputs.map(p => [p.name, p.typeText, p.default, p.comment, p.line])).toEqual([['scale', 'byte', '2', 'what each value is multiplied by', 2], ['source', 'byte[]', '[1, 2, 3]', 'the table to start from', 3]]);
+    expect(s.outputs.map(p => [p.name, p.typeText, p.comment])).toEqual([['doubled', 'byte[]', 'the values, multiplied'], ['count', 'number', 'how many there are']]);
+    expect(s.problems).toEqual([]);
+    // Python's comments, a text with the comment's sign in it, a count by an input's name
+    const py = scriptBlockSpec(lines('# @in n: word = 4 # how many', '# @in title: textsc = "A # B"', '# @out t: byte[n]'), 'py');
+    expect(py.inputs.map(p => [p.name, p.default, p.comment])).toEqual([['n', '4', 'how many'], ['title', '"A # B"', '']]);
+    expect(py.problems).toEqual([]);
+  });
+
+  it('says which declarations are not read', () => {
+    const s = scriptBlockSpec(lines('// @in a: bytes', '// @in b', '// @in c: byte', '// @in c: word', '// @out d: byte[m]', '// @out e: byte = 4'), 'js');
+    expect(s.problems.map(p => `${p.line}: ${p.msg}`)).toEqual([
+      expect.stringMatching(/^1: the input a: "bytes" is no type/), expect.stringMatching(/^2: @in: write @in name: type/), '4: the input c is declared twice',
+      '6: the output e has a value after its type: an output is what the script gives', '5: d: "m" in its type is no input that is a number (declare it: @in m: word = 16)',
+    ]);
+  });
+
+  it('gives a run the declarations\' own values, and takes its outputs checked', () => {
+    const r = runJs(env, script(SINE));
+    expect(r.error).toBeUndefined();
+    expect(r.prints).toEqual(['false 2']);
+    expect(r.block).toEqual({ outputs: { doubled: [2, 4, 6], count: 3 } });
+    // a block's values in place of them
+    const b = runJs(env, script(SINE), { block: { inputs: { scale: 3, source: [10, 20] } } });
+    expect(b.prints).toEqual(['true 3']);
+    expect(b.block).toEqual({ outputs: { doubled: [30, 60], count: 2 } });
+  });
+
+  it('stops a run that gives an output its type does not hold, at the script\'s line', () => {
+    const r = runJs(env, script(SINE), { block: { inputs: { scale: 200, source: [1, 2] } } });
+    expect(r.error).toEqual({ msg: 'TypeError: block.output: doubled[1]: 400 is not a byte (0 to 255) (the output doubled is byte[])', line: 6 });
+    expect(r.block).toBeUndefined();
+    expect(runJs(env, script('block.output("x", 1)')).error?.msg).toMatch(/the script declares no output "x": a line \/\/ @out name: type declares one/);
+    expect(runJs(env, script(lines('// @out x: byte', 'block.input("y")'))).error?.msg).toMatch(/the script declares no input "y"/);
+  });
+});
+
+/* ---- a block in the source ---- */
+
+const SOURCE = lines(
+  'BasicUpstart2(start)',
+  '.const SCALE = 3',
+  'start:  ldx #0',
+  '        lda doubled,x',
+  '        rts',
+  '// @block data',
+  'ramp:',
+  '        .byte 1, 2, 3, 4',
+  '// @end',
+  'other:  .byte 9, 9',
+  '// @script double',
+  '// @in  scale  = SCALE',
+  '// @in  source = ramp',
+  '// @out doubled = doubled',
+  '// @out count   = RAMP_LEN',
+  '// @endscript',
+  'after:  .byte $aa',
+  '',
+);
+const DOUBLE: BlockScript = { name: 'double', source: SINE, code: 'js' };
+
+/** a block run as the app runs it: its inputs read, the script run with them, its outputs finished (once more with
+ *  the inputs the sources with the block in them give, when those are others) */
+function runBlock(source: string, s: BlockScript, o: { lang?: ScriptLang; change?: (job: ScriptBlockJob) => ScriptBlockJob; more?: Vfs } = {}): { plan: ScriptBlockPlan; job: ScriptBlockJob } {
+  const lang = o.lang ?? 'kickass', vfs: Vfs = { 'main.asm': source, ...o.more };
+  const files = Object.entries(vfs).filter(([, v]) => typeof v === 'string').map(([path, text]) => ({ path, text: text as string }));
+  const check = checkAsm(vfs, 'main.asm', lang), world = blockWorld(check, files, lang);
+  const block = asmScriptBlocks(files).blocks.find(b => b.script === s.name)!;
+  let job = scriptBlockJob(world, block, s);
+  if (o.change) job = o.change(job);
+  let prep = scriptBlockPrepare(job), plan: ScriptBlockPlan | null = null;
+  for (let round = 0; round < 2; round++) {
+    if (prep.problems.length) return { plan: scriptBlockFinish(job, prep, null, { vfs, main: 'main.asm' }), job };
+    const r = runJs({ files: [], names: new Map(check.names) }, { source: s.source, pads: [] }, { block: { inputs: prep.inputs } });
+    plan = scriptBlockFinish(job, prep, r.block ?? null, { vfs, main: 'main.asm' }, r.error ? `the script stopped${r.error.line ? ` on its line ${r.error.line}` : ''}: ${r.error.msg}` : null);
+    if (!plan.again) break;
+    prep = plan.again;
+  }
+  return { plan: plan!, job };
+}
+
+describe('a script block in the source', () => {
+  it('is read from its lines: the script, the inputs as written, the outputs\' labels', () => {
+    const { blocks, warnings } = asmScriptBlocks([{ path: 'main.asm', text: SOURCE }]);
+    expect(warnings).toEqual([]);
+    expect(blocks).toEqual([{
+      file: 'main.asm', line: 11, script: 'double', ins: [{ name: 'scale', value: 'SCALE', line: 12 }, { name: 'source', value: 'ramp', line: 13 }],
+      outs: [{ name: 'doubled', label: 'doubled', line: 14 }, { name: 'count', label: 'RAMP_LEN', line: 15 }], made: null, head: 15, end: 16, last: 16, loose: false,
+    }]);
+    const odd = asmScriptBlocks([{ path: 'a.asm', text: lines('; @script "Sine table"', '; @in a', '; @in a = 1', '; @in a = 2', '; @out t', '; @script two', '; @endscript', '; @endscript', '; @out x = y') }]);
+    expect(odd.blocks.map(b => [b.script, b.line, b.end, b.ins.length, b.outs.map(x => x.label).join()])).toEqual([['Sine table', 1, null, 1, 't'], ['two', 6, 7, 0, '']]);
+    expect(odd.warnings.map(w => `${w.line}: ${w.msg}`)).toEqual([
+      '2: @in: write @in name = value', '4: @in: a is given twice: the first one counts', '6: a @script before the @endscript of the one on line 1: that one has no end',
+      '8: @endscript without a @script before it', '9: @out outside a script block (a // @script line starts one)',
+    ]);
+  });
+
+  it('reads its inputs from the program: a constant by its name, a table to its end', () => {
+    const vfs = { 'main.asm': SOURCE }, check = checkAsm(vfs, 'main.asm', 'kickass');
+    // (the code names a table the block has not made yet: the program does not assemble, and its names are read all the same)
+    expect(check.ok).toBe(false);
+    const world = blockWorld(check, [{ path: 'main.asm', text: SOURCE }], 'kickass');
+    const prep = scriptBlockPrepare(scriptBlockJob(world, asmScriptBlocks(world.files).blocks[0], DOUBLE));
+    expect(prep.problems).toEqual([]);
+    expect(prep.inputs).toEqual({ scale: 3, source: [1, 2, 3, 4] });
+    expect(prep.info.map(i => [i.name, i.type, i.text, i.shown, i.from?.label, i.from?.bytes])).toEqual([['scale', 'byte', 'SCALE', '$03', undefined, undefined], ['source', 'byte[]', 'ramp', '4 values: $01, $02, $03, $04', 'ramp', 4]]);
+  });
+
+  it('writes the script\'s outputs as tables with their labels, and checks the sources with them in', () => {
+    const { plan } = runBlock(SOURCE, DOUBLE);
+    expect(plan.problems).toEqual([]);
+    expect(plan.ok).toBe(true);
+    expect(plan.outputs).toEqual([{ name: 'doubled', label: 'doubled', type: 'byte[]', what: '4 bytes' }, { name: 'count', label: 'RAMP_LEN', type: 'number', what: 'the constant RAMP_LEN = $04' }]);
+    expect(plan.edit).toEqual({ from: 11, to: 16 });
+    expect(plan.verified).toMatch(/^with the block in them the sources assemble \(\d+ bytes\), and the table holds and the constant is what the script gave$/);
+    const out = plan.text.split('\n');
+    expect(out.slice(0, 5)).toEqual(['// @script double', '// @in  scale   = SCALE', '// @in  source  = ramp', '// @out doubled = doubled', '// @out count   = RAMP_LEN']);
+    expect(out[5]).toMatch(/^\/\/ @generated [0-9a-f]{8} [0-9a-f]{8} - Mimir wrote the lines down to @endscript/);
+    expect(out.slice(6)).toEqual([
+      '// @block data', 'doubled:', '        // doubled: byte[] · the values, multiplied', '        .byte $03, $06, $09, $0c', '// @end',
+      expect.stringMatching(/^\.const RAMP_LEN = \$04 +\/\/ count: number · how many there are$/), '// @endscript', '',
+    ]);
+    // the program with the block: the table where its label is, the line after the block untouched
+    const c = checkAsm({ 'main.asm': plan.newText }, 'main.asm', 'kickass');
+    expect(c.ok).toBe(true);
+    expect([...c.asm.mem.subarray(c.names.get('doubled')!, c.names.get('doubled')! + 4)]).toEqual([3, 6, 9, 12]);
+    expect(c.names.get('RAMP_LEN')).toBe(4);
+    expect(c.asm.mem[c.names.get('after')!]).toBe(0xaa);
+    // run again as it stands: the same lines
+    const again = runBlock(plan.newText, DOUBLE);
+    expect(again.plan.ok).toBe(true);
+    expect(again.plan.newText).toBe(plan.newText);
+    expect(again.plan.edited).toBe(false);
+  });
+
+  it('writes mixed types: records with numbers, words and texts, texts with their ends, words as low and high tables', () => {
+    const MIXED: BlockScript = { name: 'mixed', code: 'js', source: lines(
+      '// @in  enemies: { x: byte, y: sbyte, handler: word, name: textsc[6] }[]',
+      '// @in  words: word[] lohi',
+      '// @out sorted: { x: byte, y: sbyte, handler: word, name: textsc[6] }[]',
+      '// @out names: textsc zero[]',
+      '// @out rows: word[] lohi',
+      '// @out first: { x: byte dec, flags: byte bin }',
+      'const e = [...block.inputs.enemies].sort((a, b) => a.x - b.x);',
+      'block.output("sorted", e);',
+      'block.output("names", e.map(r => r.name.trim()));',
+      'block.output("rows", block.inputs.words.map(w => w + 1));',
+      'block.output("first", { x: e[0].x, flags: 5 });',
+    ) };
+    const src = lines(
+      '* = $1000', 'start:  rts', 'fire:   rts',
+      'enemies:',
+      '        .byte 20, $fe', '        .word fire', '        .text "ghost "',
+      '        .byte 10, 2', '        .word start', '        .text "bat   "',
+      'tab_lo: .byte <$0400, <$0428',
+      'tab_hi: .byte >$0400, >$0428',
+      '// @script mixed', '// @in enemies = enemies', '// @in words = tab', '// @out sorted = sorted', '// @out names = names', '// @out rows = rows', '// @out first = first', '// @endscript', '',
+    );
+    const { plan } = runBlock(src, MIXED);
+    expect(plan.problems).toEqual([]);
+    expect(plan.outputs.map(o => o.what)).toEqual(['2 records of 10 bytes, 20 bytes', '2 texts, 10 bytes', 'two tables of 2 bytes', 'a record, 2 bytes']);
+    const text = plan.text;
+    expect(text).toContain(lines(
+      'sorted:',
+      '        // sorted: { x: byte, y: sbyte, handler: word, name: textsc[6] }[]',
+      '        .byte $0a, $02                          // 0: x, y',
+      '        .word $1000                             //    handler',
+      '        .byte $02, $01, $14, $20, $20, $20      //    name "BAT   "',
+      '        .byte $14, $fe                          // 1: x, y',
+      '        .word $1001                             //    handler',
+      '        .byte $07, $08, $0f, $13, $14, $20      //    name "GHOST "',
+    ));
+    expect(text).toContain(lines('// @block text screen', 'names:', '        // names: textsc zero[]'));
+    expect(text).toContain(lines('        .encoding "screencode_upper"', '        .text "BAT"', '        .byte 0                                 // the end of the text'));
+    expect(text).toContain('        .encoding "screencode_mixed"            // as before the block');
+    expect(text).toContain(lines('rows_lo:', '        // rows: word[] lohi', '        .byte <$0401, <$0429', 'rows_hi:', '        .byte >$0401, >$0429'));
+    expect(text).toMatch(/\.byte 10, %00000101 +\/\/ x, flags/);
+    const c = checkAsm({ 'main.asm': plan.newText }, 'main.asm', 'kickass');
+    expect(c.ok).toBe(true);
+    expect([...c.asm.mem.subarray(c.names.get('names')!, c.names.get('names')! + 10)]).toEqual([2, 1, 20, 0, 7, 8, 15, 19, 20, 0]);
+  });
+
+  it('does the same in 64tass', () => {
+    const src = lines('* = $1000', 'start   rts', 'ramp    .byte 1, 2, 3', '; @script double', '; @in source = ramp', '; @out doubled = twice', '; @out count = N', '; @endscript', '');
+    const { plan } = runBlock(src, DOUBLE, { lang: '64tass' });
+    expect(plan.problems).toEqual([]);
+    expect(plan.text).toContain(lines('; @block data', 'twice', '        ; doubled: byte[] · the values, multiplied', '        .byte $02, $04, $06', '; @end'));
+    expect(plan.text).toMatch(/^N = \$03 +; count: number/m);
+    expect(plan.verified).toMatch(/the sources assemble/);
+  });
+});
+
+/* ---- what keeps a block from doing harm ---- */
+
+describe('a script block\'s safeguards', () => {
+  const why = (p: ScriptBlockPlan) => p.problems.join(' | ');
+  const withBlock = (head: string[], before: string[] = []) => lines('* = $1000', 'start:  rts', 'ramp:   .byte 1, 2, 3, 4', 'next:   .byte 7, 8', ...before, ...head, '// @endscript', '');
+
+  it('reads a table to its end, not past it, unless the block says how many', () => {
+    const FOUR: BlockScript = { name: 'six', code: 'js', source: lines('// @in source: byte[6]', '// @out copy: byte[]', 'block.output("copy", block.inputs.source);') };
+    const short = runBlock(withBlock(['// @script six', '// @in source = ramp', '// @out copy = copy']), FOUR);
+    expect(short.plan.ok).toBe(false);
+    expect(why(short.plan)).toMatch(/the input source: a byte at \$1005 goes past the end of the table \(\$1004 is its last byte\): the table ramp has 4 bytes \(to the next label, the end of its block or the first instruction\); ramp\[n\] reads n values on past that/);
+    const said = runBlock(withBlock(['// @script six', '// @in source = ramp[6]', '// @out copy = copy']), FOUR);
+    expect(why(said.plan)).toBe('');
+    expect(said.plan.text).toContain('.byte $01, $02, $03, $04, $07, $08');
+    // an offset, and code that is no table
+    const ANY: BlockScript = { name: 'any', code: 'js', source: lines('// @in source: byte[]', '// @out copy: byte[]', 'block.output("copy", block.inputs.source);') };
+    expect(runBlock(withBlock(['// @script any', '// @in source = ramp+2', '// @out copy = copy']), ANY).plan.text).toContain('.byte $03, $04\n');
+    expect(why(runBlock(withBlock(['// @script any', '// @in source = start', '// @out copy = copy']), ANY).plan)).toMatch(/start is code, not a table: start\[16\] reads 16 values from it all the same/);
+    expect(why(runBlock(withBlock(['// @script any', '// @in source = nowhere', '// @out copy = copy']), ANY).plan)).toMatch(/"nowhere" is no label of the program/);
+  });
+
+  it('checks an input against its type before the script runs', () => {
+    const s: BlockScript = { name: 'typed', code: 'js', source: lines('// @in n: byte', '// @in recs: { a: byte, b: word }[]', '// @out t: byte[]', 'throw new Error("it ran");') };
+    const p = runBlock(withBlock(['// @script typed', '// @in n = 300', '// @in recs = ramp', '// @out t = t']), s).plan;
+    expect(p.problems).toEqual([
+      'the input n: 300 is not a byte (0 to 255)',
+      'the input recs: the table has 4 bytes from $1001: not a whole number of 3-byte records',
+    ]);
+    expect(p.text).toBe('');
+    const none = runBlock(withBlock(['// @script typed', '// @in zz = 1', '// @out t = t', '// @out q = q']), s).plan;
+    expect(none.problems).toEqual(expect.arrayContaining(['the script has no input "zz" (it has n, recs)', 'the input n: it has no value (the script gives it none either)', 'the script has no output "q" (it has t)']));
+  });
+
+  it('writes nothing when an output is wrong or missing, or the script stops', () => {
+    const big: BlockScript = { name: 'big', code: 'js', source: lines('// @out t: byte[]', '// @out u: byte[]', 'block.output("t", [1, 2, 999]);') };
+    const p = runBlock(withBlock(['// @script big', '// @out t = t', '// @out u = u']), big).plan;
+    expect(p.ok).toBe(false);
+    expect(p.problems).toEqual(['the script stopped on its line 3: TypeError: block.output: t[2]: 999 is not a byte (0 to 255) (the output t is byte[])']);
+    expect(p.newText).toBe(withBlock(['// @script big', '// @out t = t', '// @out u = u']));
+    const half: BlockScript = { name: 'half', code: 'js', source: lines('// @out t: byte[]', '// @out u: byte[]', 'block.output("t", [1]);') };
+    expect(runBlock(withBlock(['// @script half', '// @out t = t', '// @out u = u']), half).plan.problems).toEqual(['the script gave no output u: block.output("u", …) gives it']);
+  });
+
+  it('gives an output a label only when the sources have none of that name', () => {
+    const one: BlockScript = { name: 'one', code: 'js', source: lines('// @out t: byte[]', '// @out w: word[] lohi', 'block.output("t", [1]); block.output("w", [2]);') };
+    expect(why(runBlock(withBlock(['// @script one', '// @out t = ramp', '// @out w = w']), one).plan)).toBe('the output t: the sources have the name ramp already (main.asm line 3)');
+    expect(why(runBlock(withBlock(['// @script one', '// @out t = lda', '// @out w = w']), one).plan)).toMatch(/"lda" is no label/);
+    expect(why(runBlock(withBlock(['// @script one', '// @out t = t', '// @out w = w']), one, { change: j => ({ ...j, outs: { t: 'q_lo', w: 'q' } }) }).plan)).toBe('the output w: the label q_lo is another output\'s too');
+    expect(why(runBlock(withBlock(['// @script one', '// @out t = t', '// @out w = w'], ['w_hi:   .byte 0']), one).plan)).toBe('the output w: the sources have the name w_hi already (main.asm line 5)');
+    // its own labels are its own: a block run again keeps them
+    const first = runBlock(withBlock(['// @script one', '// @out t = t', '// @out w = w']), one).plan;
+    expect(first.ok).toBe(true);
+    expect(runBlock(first.newText, one).plan.ok).toBe(true);
+  });
+
+  it('never reads what the block itself writes', () => {
+    const grow: BlockScript = { name: 'grow', code: 'js', source: lines('// @in source: byte[]', '// @out t: byte[]', 'block.output("t", [...block.inputs.source, 1]);') };
+    const first = runBlock(withBlock(['// @script grow', '// @in source = ramp', '// @out t = t']), grow).plan;
+    expect(first.ok).toBe(true);
+    const self = runBlock(first.newText.replace('@in  source = ramp', '@in  source = t'), grow).plan;
+    expect(why(self)).toMatch(/the input source: the byte at \$[0-9a-f]{4} is written by the block itself \(line \d+\): an input cannot be what the block makes/);
+  });
+
+  it('writes nothing when the sources would not assemble with the block, or the lines would not make the script\'s bytes', () => {
+    // a label the code after the block uses changes its meaning: an instruction's operand no longer fits
+    const s: BlockScript = { name: 'k', code: 'js', source: lines('// @out k: number', 'block.output("k", 4096);') };
+    const src = lines('* = $1000', 'start:  lda #K', '        rts', '// @script k', '// @out k = K', '// @endscript', '');
+    const p = runBlock(src, s).plan;
+    // (KickAss takes the low byte of an immediate value: the program assembles, and the constant is what the script gave)
+    expect(p.ok).toBe(true);
+    const bad = runBlock(lines('* = $1000', 'start:  rts', '.const t = 5', '// @script grow2', '// @out t = u', '// @endscript', 'u: .byte 1', ''), { name: 'grow2', code: 'js', source: lines('// @out t: byte[]', 'block.output("t", [1]);') }).plan;
+    expect(why(bad)).toBe('the output t: the sources have the name u already (main.asm line 7)');
+    // the trial itself: a program that assembled, and does not with the block
+    const clash: BlockScript = { name: 'clash', code: 'js', source: lines('// @out t: byte[]', 'block.output("t", [1]);') };
+    const p2 = runBlock(lines('* = $1000', 'start:  rts', '#import "lib.asm"', '// @script clash', '// @out t = hidden', '// @endscript', ''), clash, { more: { 'lib.asm': 'hidden: .byte 0\n' } }).plan;
+    expect(p2.ok).toBe(false);
+    expect(why(p2)).toMatch(/the sources have the name hidden already \(lib\.asm line 1\)|with the block in them the sources do not assemble/);
+  });
+
+  it('says how a block stands: not run, as its inputs make it, stale, changed by hand, broken', () => {
+    const state = (text: string, scripts: BlockScript[] = [DOUBLE]) => {
+      const files = [{ path: 'main.asm', text }], world = blockWorld(checkAsm({ 'main.asm': text }, 'main.asm', 'kickass'), files, 'kickass');
+      return scriptBlockStates(world, asmScriptBlocks(files).blocks, n => scripts.find(s => s.name === n) ?? null).map(s => `${s.state}: ${s.msg}`);
+    };
+    const src = lines('* = $1000', 'start:  rts', '.const SCALE = 3', 'ramp:   .byte 1, 2, 3, 4', '// @script double', '// @in scale = SCALE', '// @in source = ramp', '// @out doubled = doubled', '// @endscript', '');
+    expect(state(src)).toEqual(['new: it has not been run yet']);
+    expect(state(src, [])).toEqual(['broken: no script is called "double" (JavaScript or Python, in the project or the library)']);
+    const done = runBlock(src, DOUBLE).plan.newText;
+    expect(state(done)).toEqual(['ok: as its script and its inputs make it']);
+    // the table it reads changed, the constant changed, the script changed
+    expect(state(done.replace('.byte 1, 2, 3, 4', '.byte 1, 2, 3, 5'))).toEqual(['stale: the script "double" or an input of the block has changed since it was run: run it again']);
+    expect(state(done.replace('SCALE = 3', 'SCALE = 4'))[0]).toMatch(/^stale/);
+    expect(state(done, [{ ...DOUBLE, source: `${SINE}\n// changed` }])[0]).toMatch(/^stale/);
+    // a line of its own changed by hand
+    expect(state(done.replace('$03, $06, $09, $0c', '$03, $06, $09, $0d'))).toEqual(['edited: its lines were changed by hand since the script wrote them: running it writes them again']);
+    expect(runBlock(done.replace('$03, $06, $09, $0c', '$03, $06, $09, $0d'), DOUBLE).plan.edited).toBe(true);
+    // lines only laid out anew are the same lines
+    expect(state(done.replace('        .byte $03, $06, $09, $0c', '    .byte   $03,$06,  $09, $0c   '))).toEqual(['ok: as its script and its inputs make it']);
+    // an input that cannot be read
+    expect(state(done.replace('@in  source  = ramp', '@in  source  = nowhere'))[0]).toMatch(/^broken: the input source: "nowhere" is no label of the program/);
+    expect(state(done.replace('// @endscript\n', ''))[0]).toBe('broken: the block has no @endscript');
+  });
+});
+
+/* ---- a block run from its inputs to its lines, and the scripts Mimir comes with ---- */
+
+describe('a script block run', () => {
+  const sources = (text: string) => ({ vfs: { 'main.asm': text } as Vfs, main: 'main.asm' });
+  const jobOf = (text: string, s: BlockScript, lang: ScriptLang = 'kickass') => {
+    const files = [{ path: 'main.asm', text }], world = blockWorld(checkAsm({ 'main.asm': text }, 'main.asm', lang), files, lang);
+    return scriptBlockJob(world, asmScriptBlocks(files).blocks[0], s);
+  };
+  const js = (s: BlockScript) => (inputs: Record<string, unknown>) => { const r = runJs(env, script(s.source), { block: { inputs } }); return { block: r.block ?? null, problem: r.error ? r.error.msg : null }; };
+
+  it('runs the script once more when the sources with the block in them give an input another value', async () => {
+    // the input is the address of a label after the block: the block's own table moves it
+    const s: BlockScript = { name: 'where', code: 'js', source: lines('// @in at: word', '// @out t: word[]', 'block.output("t", [block.inputs.at, 1, 2]);') };
+    const src = lines('* = $1000', 'start:  rts', '// @script where', '// @in at = after', '// @out t = t', '// @endscript', 'after:  .byte 1', '');
+    const { plan, runs } = await scriptBlockRun(jobOf(src, s), sources(src), js(s));
+    expect(plan.problems).toEqual([]);
+    expect(runs).toBe(2);
+    expect(plan.ok).toBe(true);
+    // (the table is six bytes: after is at $1007 with it in)
+    expect(plan.text).toContain('.word $1007, $0001, $0002');
+    const c = checkAsm({ 'main.asm': plan.newText }, 'main.asm', 'kickass');
+    expect(c.names.get('after')).toBe(0x1007);
+    // nothing is run while an input is wrong
+    let ran = 0;
+    const none = await scriptBlockRun(jobOf(src.replace('= after', '= nowhere'), s), sources(src), () => { ran++; return {}; });
+    expect([none.plan.ok, none.runs, ran]).toEqual([false, 0, 0]);
+  });
+
+  it('does not write a block that does not settle', async () => {
+    // as many values as the label after the block is far away: each run moves it further
+    const s: BlockScript = { name: 'grows', code: 'js', source: lines('// @in n: word', '// @out t: byte[]', 'block.output("t", new Array(block.inputs.n & 0xff).fill(0));') };
+    const src = lines('* = $1000', 'start:  rts', '// @script grows', '// @in n = after - start', '// @out t = t', '// @endscript', 'after:  .byte 1', '');
+    const { plan, runs } = await scriptBlockRun(jobOf(src, s), sources(src), js(s));
+    expect(runs).toBe(3);
+    expect(plan.ok).toBe(false);
+    expect(plan.problems.join()).toMatch(/the block does not settle/);
+  });
+
+  describe('with the templates', () => {
+    beforeAll(async () => { await loadPython(); });
+    const SRC = (cm: string, label: (n: string) => string, script: string, head: string[]) => lines(
+      '* = $1000', `${label('start')}  rts`, `${label('enemies')}`,
+      '        .byte 80, 60, 2', '        .text "ghost   "', '        .byte 24, 120, $ff', '        .text "bat     "', '        .byte 50, 9, 0', '        .text "spider  "',
+      `${cm} @script ${script}`, ...head.map(h => `${cm} ${h}`), `${cm} @endscript`, '');
+    for (const code of ['js', 'py'] as const) {
+      const list = code === 'js' ? JS_TEMPLATES : PY_TEMPLATES;
+      const runIt = (s: BlockScript) => (inputs: Record<string, unknown>) => {
+        const r = (code === 'js' ? runJs : runPy)(env, { source: s.source, code, pads: [] }, { block: { inputs } });
+        return { block: r.block ?? null, problem: r.error ? r.error.msg : null };
+      };
+      it(`${code}: the sine table is as many bytes as the block asks for, with its size as a constant`, async () => {
+        const t = list.find(x => x.name === 'table_sine')!, s: BlockScript = { name: t.name, source: t.source, code };
+        const spec = scriptBlockSpec(t.source, code);
+        expect(spec.problems).toEqual([]);
+        expect([spec.inputs.map(p => `${p.name}: ${p.typeText} = ${p.default}`), spec.outputs.map(p => `${p.name}: ${p.typeText}`)]).toEqual([['count: word = 256', 'low: byte = 0', 'high: byte = 255'], ['sine: byte[count]', 'size: number']]);
+        const src = SRC('//', n => `${n}:`, 'table_sine', ['@in count = 8', '@in high = 100', '@out sine = sin8', '@out size = SIN_LEN']);
+        const { plan } = await scriptBlockRun(jobOf(src, s), sources(src), runIt(s));
+        expect(plan.problems).toEqual([]);
+        expect(plan.text).toContain('        .byte $32, $55, $64, $55, $32, $0f, $00, $0f');
+        expect(plan.text).toMatch(/^\.const SIN_LEN = \$08 /m);
+        // run by itself it gives the table its declarations ask for
+        const alone = (code === 'js' ? runJs : runPy)(env, { source: t.source, code, pads: [] });
+        expect(alone.error).toBeUndefined();
+        expect((alone.block!.outputs.sine as number[]).length).toBe(256);
+        expect(alone.prints).toEqual(['256 values from 0 to 255: a script block writes them into the source']);
+      });
+
+      it(`${code}: records of mixed types are read from a table of the source, sorted, and written with their names`, async () => {
+        const t = list.find(x => x.name === 'table_records')!, s: BlockScript = { name: t.name, source: t.source, code };
+        expect(scriptBlockSpec(t.source, code).problems).toEqual([]);
+        for (const lang of ['kickass', '64tass'] as const) {
+          const tass = lang === '64tass';
+          const src = SRC(tass ? ';' : '//', n => (tass ? n : `${n}:`), 'table_records', ['@in records = enemies', '@out sorted = by_x', '@out names = enemy_names', '@out starts = name_at'])
+            .replace(/\.text "(\w+) *"/g, tass ? (_m, w: string) => `.byte ${[...w.padEnd(8)].map(ch => (ch === ' ' ? 32 : ch.charCodeAt(0) - 96)).join(', ')}` : '$&');
+          const { plan } = await scriptBlockRun(jobOf(src, s, lang), sources(src), runIt(s));
+          expect(plan.problems, lang).toEqual([]);
+          expect(plan.outputs.map(o => `${o.label}: ${o.what}`)).toEqual(['by_x: 3 records of 11 bytes, 33 bytes', 'enemy_names: 3 texts, 17 bytes', 'name_at: two tables of 3 bytes']);
+          const c = checkAsm({ 'main.asm': plan.newText }, 'main.asm', lang);
+          expect(c.ok, lang).toBe(true);
+          const at = (n: string, len: number) => [...c.asm.mem.subarray(c.names.get(n)!, c.names.get(n)! + len)];
+          // bat (x 24), spider (50), ghost (80)
+          expect(at('by_x', 11)).toEqual([24, 120, 0xff, 2, 1, 20, 32, 32, 32, 32, 32]);
+          expect(at('by_x', 33).filter((_, k) => k % 11 === 0)).toEqual([24, 50, 80]);
+          expect(at('enemy_names', 17)).toEqual([2, 1, 20, 0, 19, 16, 9, 4, 5, 18, 0, 7, 8, 15, 19, 20, 0]);
+          expect([at('name_at_lo', 3), at('name_at_hi', 3)]).toEqual([[0, 4, 11], [0, 0, 0]]);
+        }
+      });
+    }
+  });
+});

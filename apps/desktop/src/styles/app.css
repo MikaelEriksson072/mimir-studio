@@ -2703,6 +2703,24 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .asm-block .ab-sid { margin: 0; }
 .asm-block .ab-typed { margin: 0; }
 .asm-block .ab-typed textarea { width: 100%; box-sizing: border-box; min-height: 58px; font-size: 13px; line-height: 1.45; }
+/* a script block (the kind Script): the script, its inputs and outputs a row each, what a run made */
+.asm-script-block.modal { width: min(860px, 94vw); }
+.asm-script-block .scb-script { height: 26px; min-width: 260px; max-width: 420px; border-radius: 5px; border: 1px solid var(--line-2); background: var(--panel-2); color: var(--fg); font-size: 13px; padding: 0 6px; }
+.asm-script-block .scb-about, .asm-script-block .scb-none, .asm-script-block .scb-note, .asm-script-block .scb-verified { margin: 0; }
+.asm-script-block .scb-ports { display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
+.asm-script-block .scb-ports-head { color: var(--fg-2); }
+.asm-script-block .scb-ports-head > span { color: var(--fg-3); }
+.asm-script-block .scb-port { display: grid; grid-template-columns: minmax(150px, 30%) 1fr; gap: 10px; align-items: start; }
+.asm-script-block .scb-port-name { display: flex; flex-direction: column; gap: 1px; min-width: 0; padding-top: 3px; }
+.asm-script-block .scb-type { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.asm-script-block .scb-port-value { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.asm-script-block .scb-port-field { display: flex; align-items: center; gap: 8px; }
+.asm-script-block .scb-port-field input { flex: 1; min-width: 0; height: 26px; }
+.asm-script-block .scb-pick { height: 26px; width: 150px; border-radius: 5px; border: 1px solid var(--line-2); background: var(--panel-2); color: var(--fg); font-size: 12px; padding: 0 4px; }
+.asm-script-block .scb-port-said { min-height: 16px; overflow-wrap: anywhere; }
+.asm-script-block .scb-made { color: var(--ok); }
+.asm-script-block .scb-prints { margin: 0; padding: 6px 10px; background: var(--editor); border: 1px solid var(--line); border-radius: 6px; max-height: 110px; overflow: auto; white-space: pre-wrap; }
+.asm-script-block .scb-problems p { margin: 0 0 3px; }
 /* Memory and Graphics while the Assembler debugs: the machine's memory, said over it */
 .gfxv-live { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; padding: 4px 10px; border-radius: 6px; color: var(--fg); background: color-mix(in srgb, var(--live) 13%, transparent); border: 1px solid color-mix(in srgb, var(--live) 45%, transparent); }
 .gfxv-live .where-tag { align-self: flex-start; margin-top: 1px; }

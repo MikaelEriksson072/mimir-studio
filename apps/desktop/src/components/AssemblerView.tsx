@@ -12,6 +12,9 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent a
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
 import { AsmC64, asmFormat, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, asmRoutineAt, asmTestLines, asmLoopAt, asmLoopLeft, debugLiveData, profileRows, RunTrace, type ScriptDebugLive, runAsmTests, asmZeroPage, type ZpMap, asmLint, type AsmLint, ASM_TEMPLATES, asmTemplateFile, type AsmTemplateFile, hardwareInclude, type AsmTemplateId, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, C64Pace, C64_TURBO, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type RasterBeam, type VicLineUse, type VicWriteMark, type VicSpriteShow, type Roms, type VicScreen } from '@mimir/core';
 import { asmEncodingAt, debugCommandText } from '@mimir/core';
+import { asmScriptBlockAt, asmScriptBlocks, blockWorld, checkScript, scriptBlockEdited, scriptBlockJob, scriptBlockRun, scriptBlockStates, type AsmScriptBlock, type BlockScript, type BlockWorld, type ScriptBlockPlan, type ScriptTemplate, type UserScript, type Vfs } from '@mimir/core';
+import { runScriptInWorker, stopScript } from '../lib/scriptrun';
+import type { BlockRan, BlockScriptChoice } from './AsmScriptBlock';
 import { newWatchState, RunBack, VIC_SCREEN, type BackEnd, type BackFrame, type BackStops } from '@mimir/core';
 import type { MediaTimeline, ScriptAssemblerData, ScriptAssemblerRequest, ScriptDebugRequest, Settings } from '@mimir/core';
 import { secondsText, type LoadPlace } from './LoadTimeline';
@@ -75,6 +78,8 @@ const DEBUG_SLICE = 400_000;
 const WRITE_MS = 500;
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
+/** how long a script block's script may run before it is stopped (Python is loaded in that time, the first time) */
+const BLOCK_RUN_MS = 30000;
 /** the editors' options (the first and the split's are alike) */
 const editorOptions = (): Monaco.editor.IStandaloneEditorConstructionOptions => ({
   model: null, theme: 'mimir', automaticLayout: true, fontFamily: "'JetBrains Mono', ui-monospace, Consolas, monospace",
@@ -322,6 +327,12 @@ export interface AssemblerTabProps {
   /** an item of a picture in the editor clicked (lib/asmgfx.ts): its bytes picked, as a click on one in the listing picks
    *  them (`extend`: with Shift, the selection up to them) */
   onPick: (c: { a: Addr; n: number }, extend: boolean) => void;
+  /** the project's scripts (a script block of the source calls one by its name; the script library's are read from
+   *  their store), a template's copy added to the project for a block (gives the name it got), and a script shown in
+   *  the Scripts tab */
+  scripts: readonly UserScript[];
+  onAddBlockScript: (t: ScriptTemplate) => string;
+  onOpenScript: (name: string) => void;
 }
 
 /** The Assembler tab of an Assembler project: its folder opened (listed, watched), then the files and the code. */
@@ -343,7 +354,7 @@ interface WorkspaceProps extends AssemblerTabProps {
   onFolder: (f: AsmFolder) => void;
 }
 
-function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onMenu, menuOwner, messages, onClearMessages, onRelease, toolArgs, tools, onSettings, onFormatRules, hw, onBookmark, onBookmarkSelect, onBookmarkLines, onBookmarksRenamed, onPick }: WorkspaceProps) {
+function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onMenu, menuOwner, messages, onClearMessages, onRelease, toolArgs, tools, onSettings, onFormatRules, hw, onBookmark, onBookmarkSelect, onBookmarkLines, onBookmarksRenamed, onPick, scripts, onAddBlockScript, onOpenScript }: WorkspaceProps) {
   const dir = folder.dir;
   const ui = useAssembler();
   const activeRef = useRef(active); activeRef.current = active;
@@ -512,6 +523,21 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     if (!loaded || !main || !(main in quiet)) return null;
     try { return checkAsm({ ...quiet, ...bins, ...imported }, main, lang, { args }); } catch { return null; }
   }, [quiet, bins, imported, main, lang, loaded, args]);
+  // the script blocks of the sources (spec 10.7, asm-script-blocks.ts): the blocks that call a script and hold the
+  // tables it gave, the scripts they can call (the project's JavaScript and Python scripts, then the library's of
+  // other names), and how each block stands (not run, as its script and inputs make it, stale, changed by hand, broken)
+  const libScripts = useScripts(s => s.library);
+  const blockScripts = useMemo<BlockScriptChoice[]>(() => {
+    const mine = scripts.filter(s => s.code === 'js' || s.code === 'py').map(s => ({ name: s.name, source: s.source, code: s.code, from: 'project' as const }));
+    const has = new Set(mine.map(s => s.name));
+    return [...mine, ...libScripts.filter(l => (l.code === 'js' || l.code === 'py') && !has.has(l.name)).map(l => ({ name: l.name, source: l.source, code: l.code, from: 'library' as const }))];
+  }, [scripts, libScripts]);
+  const scriptBlocks = useMemo(() => asmScriptBlocks(Object.entries(quiet).filter(([p]) => ASM_SOURCE.test(p)).map(([path, text]) => ({ path, text }))), [quiet]);
+  const blockStates = useMemo(() => {
+    if (!scriptBlocks.blocks.length) return [];
+    const files = Object.entries(quiet).filter(([p]) => ASM_SOURCE.test(p)).map(([path, text]) => ({ path, text }));
+    try { return scriptBlockStates(blockWorld(check, files, lang), scriptBlocks.blocks, n => blockScripts.find(s => s.name === n) ?? null); } catch { return []; }
+  }, [scriptBlocks, check, blockScripts, lang]); // eslint-disable-line react-hooks/exhaustive-deps
   // the likely mistakes (spec 10.7, asm-lint.ts): of the last check that assembled, in the project's own sources
   const lintLast = useRef<AsmLint[] | null>(null);
   const lint = useMemo(() => {
@@ -633,7 +659,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   /** (`soft`: the debugger's line, scrolled to only when it is out of view, the focus left where it is) */
   const reveal = useRef<{ path: string; line: number; col?: number; soft?: boolean } | null>(null);
   /** what the editor's keys and the gutter do (the editor is made once; these change every render) */
-  const keys = useRef({ debugger: () => { }, block: () => { }, run: () => { }, build: () => { }, step: () => { }, over: () => { }, out: () => { }, loop: () => { }, back: () => { }, backOver: () => { }, backOut: () => { }, runBack: () => { }, snap: () => { }, lastSnap: () => { }, cont: () => { }, toggleBp: (_p: string, _line: number) => { }, write: () => { }, open: (_p: string, _o?: OpenAt) => { }, tab: (_step: number) => { }, closeTab: () => { },
+  const keys = useRef({ blockRun: () => { }, blockEdit: () => { }, debugger: () => { }, block: () => { }, run: () => { }, build: () => { }, step: () => { }, over: () => { }, out: () => { }, loop: () => { }, back: () => { }, backOver: () => { }, backOut: () => { }, runBack: () => { }, snap: () => { }, lastSnap: () => { }, cont: () => { }, toggleBp: (_p: string, _line: number) => { }, write: () => { }, open: (_p: string, _o?: OpenAt) => { }, tab: (_step: number) => { }, closeTab: () => { },
     bookmark: () => { }, bmJump: (_dir: 1 | -1) => { }, bmClick: (_p: string, _line: number) => { }, bmSync: () => { }, bmFlush: () => { }, codeLib: (_kind: CodeLibKind) => { },
     split: () => { }, side: (_p: string, _o?: OpenAt) => { } });
 
@@ -817,6 +843,9 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     // the caret is
     const here = (f: () => void) => () => { toPane(which); f(); };
     editor.addAction({ id: 'mimir.insertBlock', label: 'Insert block…', contextMenuGroupId: '1_modification', contextMenuOrder: 0, run: here(() => keys.current.block()) });
+    // (the script block the caret is in: run again, or its dialog; the lens over its first line does the same)
+    editor.addAction({ id: 'mimir.scriptBlockRun', label: 'Script block: run again', run: here(() => keys.current.blockRun()) });
+    editor.addAction({ id: 'mimir.scriptBlockEdit', label: 'Script block: edit…', run: here(() => keys.current.blockEdit()) });
     // format assist (spec 10.7): Return lays out the line left by the rules while it is on; Shift+Alt+F the lines
     // selected or the whole file, on or off
     // (onDidType: what the keyboard typed, after it is in the text; not a paste, an undo or an edit of Mimir's. It is
@@ -1197,6 +1226,26 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     }
   }, [check, build, state, texts, blocks, notes, lint, makeProblems]);
   const blockDecos = useRef<Record<string, string[]>>({});
+  // the script blocks: what is not understood in their lines, and how each stands, said on its @script line; the lenses
+  // over those lines (Run again, Edit…: providers.ts) are told
+  useEffect(() => {
+    const monaco = monacoRef.current;
+    if (state !== 'ready' || !monaco) return;
+    for (const [p, m] of Object.entries(models.current)) {
+      if (m.isDisposed()) continue;
+      const on = (line: number) => line > 0 && line <= m.getLineCount();
+      const at = (line: number, severity: Monaco.MarkerSeverity, message: string) => ({ severity, message, source: 'Mimir\'s script blocks', startLineNumber: line, startColumn: 1, endLineNumber: line, endColumn: m.getLineMaxColumn(line) });
+      monaco.editor.setModelMarkers(m, 'asm-scriptblocks', [
+        ...scriptBlocks.warnings.filter(x => x.file === p && on(x.line)).map(x => at(x.line, monaco.MarkerSeverity.Warning, x.msg)),
+        ...blockStates.filter(x => x.block.file === p && on(x.block.line) && x.state !== 'ok' && x.state !== 'unknown')
+          .map(x => at(x.block.line, x.state === 'stale' || x.state === 'broken' ? monaco.MarkerSeverity.Warning : monaco.MarkerSeverity.Info, `The script block ${x.block.script}: ${x.msg}`)),
+      ]);
+    }
+    void import('../monaco/providers').then(({ asmContext }) => {
+      asmContext.scriptBlocks = file => blockStates.filter(x => x.block.file === file).map(x => ({ line: x.block.line, state: x.state, msg: x.msg }));
+      asmContext.scriptBlocksChanged();
+    });
+  }, [scriptBlocks, blockStates, state, texts]);
   // the Profile's heat (spec 10.7): the lines that ran coloured in the margin, the hottest the hottest, what each took in
   // its hover (Heat in the code; the last run's profile until another run, or until the code is changed: the lines are
   // then no longer the ones that ran; the link in the hover hides it at once)
@@ -1349,6 +1398,9 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     if (!kr || building.current) return null;
     if (!main) { toast('There is no source to build: + makes one', 'warn'); return null; }
     if (!/\.asm$/i.test(main)) { toast(`${main} is the main file, but ${tool} builds a .asm file here: rename it, or make another the main file`, 'warn'); return null; }
+    // (the build takes the script blocks' tables as the sources have them: said when a block's script or inputs have changed since)
+    const old = blockStates.filter(x => x.state === 'stale' || x.state === 'new');
+    if (old.length) toast(`${old.length === 1 ? 'A script block is' : `${old.length} script blocks are`} not as ${old.length === 1 ? 'its script and inputs make it' : 'their scripts and inputs make them'} now (${old.slice(0, 3).map(x => `${x.block.script}, ${x.block.file} line ${x.block.line}`).join('; ')}${old.length > 3 ? ' …' : ''}): the build takes the tables as they are; Run again over a block writes them anew`, 'warn');
     building.current = true;
     try {
       await writeAll();
@@ -1956,7 +2008,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     stopped(d);
   };
   const lastSnapDbg = () => { const d = dbgRef.current, s = d ? debugSnaps('asm').find(x => x.run === d) : null; if (s) goSnapDbg(s); else if (d) toast('No snapshot is taken yet: Snapshots beside Stop, or Ctrl+F9', 'info'); };
-  keys.current = { ...keys.current, snap: takeSnapDbg, lastSnap: lastSnapDbg, debugger: () => void runInDebugger(), block: () => askBlock(), run: () => void run(), build: () => void doBuild(false), step: () => (dirBack() ? backDbg() : stepDbg()), over: () => (dirBack() ? backOverDbg() : overDbg()), out: () => (dirBack() ? backOutDbg() : outDbg()), loop: loopDbg, back: backDbg, backOver: backOverDbg, backOut: backOutDbg, runBack: runBackDbg, cont: () => (dirBack() ? runBackDbg() : contDbg()), toggleBp,
+  keys.current = { ...keys.current, snap: takeSnapDbg, lastSnap: lastSnapDbg, debugger: () => void runInDebugger(), block: () => askBlock(), blockRun: () => blockAtCaret(true), blockEdit: () => blockAtCaret(false), run: () => void run(), build: () => void doBuild(false), step: () => (dirBack() ? backDbg() : stepDbg()), over: () => (dirBack() ? backOverDbg() : overDbg()), out: () => (dirBack() ? backOutDbg() : outDbg()), loop: loopDbg, back: backDbg, backOver: backOverDbg, backOut: backOutDbg, runBack: runBackDbg, cont: () => (dirBack() ? runBackDbg() : contDbg()), toggleBp,
     // (Ctrl+S writes the file of the editor used; in the split Ctrl+Tab is its next file and Ctrl+F4 closes it)
     write: () => { const p = act().path; if (p) void write(p); }, open: openFile, tab: step => { if (act().side) stepSide(step); else stepTab(step); },
     closeTab: () => { if (act().side) closeSplit(); else if (shownRef.current) closeTabs([shownRef.current]); }, codeLib: (k: CodeLibKind, into?: string) => codeLibAdd(k, into),
@@ -2606,15 +2658,122 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
 
   /* ---- Insert block: sprites, a charset, a bitmap, a screen, music or data, in the source where the caret is ---- */
   /** (`path`, `side`: the source and the editor it goes in, the one used when it was asked for) */
-  const [blockAsk, setBlockAsk] = useState<{ kind?: AsmBlockKind; lib?: LibraryRef | null; path: string; side: boolean; enc: string } | null>(null);
+  /** (`sb`: what a script block's dialog works on, read when it was asked for: the source's text, the line a new block
+   *  goes before or the block to change, the program as the sources made it then; `startScript`: the kind is Script) */
+  const [blockAsk, setBlockAsk] = useState<{ kind?: AsmBlockKind; lib?: LibraryRef | null; path: string; side: boolean; enc: string; startScript?: boolean;
+    sb?: { text: string; at: number; block: AsmScriptBlock | null; world: BlockWorld; vfs: Vfs; check: AsmCheck | null } | null } | null>(null);
   const askBlock = (kind?: AsmBlockKind, lib?: LibraryRef) => {
     const a = act(), p = a.path;
     if (dbgRef.current) { toast('Stop debugging first: the code cannot change while it is debugged', 'warn'); return; }
     if (!p || !(p in textsRef.current) || !ASM_SOURCE.test(p)) { toast('Open a source to put the block in: it goes where the caret is', 'warn'); return; }
     // (the text encoding the source has where the block goes: a text block puts it back after its lines)
     const m = models.current[p], line = Math.min(a.e?.getPosition()?.lineNumber ?? m?.getLineCount() ?? 1, m?.getLineCount() ?? 1);
-    setBlockAsk({ kind, lib: lib ?? null, path: p, side: a.side, enc: asmEncodingAt(m?.getValue() ?? textsRef.current[p] ?? '', line, lang) });
+    // (a script block: the sources as they are now; a new one goes before the script block the caret is in, not into it)
+    const n = main ? blockNow() : null, inside = n ? asmScriptBlockAt(asmScriptBlocks(n.files).blocks, p, line) : null;
+    setBlockAsk({ kind, lib: lib ?? null, path: p, side: a.side, enc: asmEncodingAt(m?.getValue() ?? textsRef.current[p] ?? '', line, lang),
+      sb: n ? { text: n.texts[p] ?? '', at: inside ? inside.line : line, block: null, world: n.world, vfs: n.vfs, check: n.check } : null });
   };
+  /* ---- script blocks (spec 10.7): a block of the source that calls a script and holds the tables it gave ---- */
+  /** the sources as the editors have them now, and the program they make (the check is a moment behind the keys) */
+  const blockNow = () => {
+    const now: Record<string, string> = { ...textsRef.current };
+    for (const [p, m] of Object.entries(models.current)) if (p in now && !m.isDisposed()) now[p] = m.getValue();
+    const vfs: Vfs = { ...now, ...bins, ...importedRef.current };
+    const files = Object.entries(now).filter(([p]) => ASM_SOURCE.test(p)).map(([path, text]) => ({ path, text }));
+    let c: AsmCheck | null = null;
+    if (main && main in now) { try { c = checkAsm(vfs, main, lang, { args }); } catch { c = null; } }
+    return { texts: now, vfs, files, check: c, world: blockWorld(c, files, lang) };
+  };
+  /** A block's script run with the block's inputs, in the scripts' worker: it is given the program as the check has it
+   *  (its bytes and names) and the inputs, and what it gives with block.output comes back. Nothing else it asks for is
+   *  done (said in `notes`); a run that goes on for more than half a minute is stopped. */
+  const runBlockScript = async (s: BlockScript, inputs: Record<string, unknown>, c: AsmCheck | null): Promise<BlockRan> => {
+    if (useScripts.getState().running) return { problem: 'another script is running: wait for it, or stop it in the Scripts tab' };
+    const files: { load: number; bytes: Uint8Array }[] = [];
+    if (c) { const w = c.asm.written; for (let a = 0; a < 0x10000; a++) if (w[a]) { let e = a; while (e < 0x10000 && w[e]) e++; files.push({ load: a, bytes: c.asm.mem.slice(a, e) }); a = e; } }
+    const env = { files, names: new Map(c?.names ?? []) };
+    const script = { source: s.source, lang, ...(s.code ? { code: s.code } : {}), pads: [] };
+    const ok = checkScript(env, script);
+    if (!ok.ok) { const e = ok.problems.find(x => x.level === 'error'); return { problem: `the script "${s.name}" does not check out${e?.line ? ` (line ${e.line})` : ''}: ${e?.msg ?? 'it cannot run'}` }; }
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; stopScript(); }, BLOCK_RUN_MS);
+    useScripts.getState().set({ running: `block:${s.name}` });
+    try {
+      const r = await runScriptInWorker(env, script, { block: { inputs }, ...(/\bassembler\b/.test(s.source) ? { assembler: scriptDataRef.current() } : {}) });
+      const prints = r.prints ?? [];
+      if (r.error) return { problem: `the script stopped${r.error.line ? ` on its line ${r.error.line}` : ''}: ${r.error.msg}`, prints };
+      const asked = [r.made?.length && 'files saved', r.exports && 'an export', r.builds?.length && 'a build', r.plays?.length && 'music played', r.library?.length && 'items for the library', r.snapshot && 'a snapshot kept', r.scripts?.length && 'changes to the scripts',
+        r.disk && 'a disk mounted', r.tape && 'a tape inserted', r.cartridge && 'a cartridge started', r.assembler && 'changes to the Assembler project', r.debug && 'the debugger', (r.changes.length || r.actions?.length) && 'changes to the program'].filter((x): x is string => !!x);
+      return { block: r.block ?? null, prints, notes: asked.length ? [`The script also asked for ${asked.join(', ')}: a block's run writes its tables and nothing else, so that was left undone.`] : [] };
+    } catch (e) {
+      const msg = errorText(e);
+      return { problem: msg === 'stopped' ? (timedOut ? `the script ran for more than ${BLOCK_RUN_MS / 1000} seconds and was stopped` : 'the script was stopped') : `the script did not run: ${msg}` };
+    } finally { clearTimeout(timer); useScripts.getState().set({ running: null }); }
+  };
+  /** A block's lines put in the source, one step of its undo: in place of the block as it was, or before the line a
+   *  new one goes at. `text0`: the source as it was when the block's inputs were read (changed since: nothing is written). */
+  const applyScriptBlock = (plan: ScriptBlockPlan, p: string, text0: string, what: string): boolean => {
+    const monaco = monacoRef.current, m = models.current[p];
+    if (dbgRef.current) { toast('Stop debugging first: the code cannot change while it is debugged', 'warn'); return false; }
+    if (!plan.ok || !monaco || !m || m.isDisposed()) { toast('The source is not open any more', 'warn'); return false; }
+    if (m.getValue() !== text0) { toast('The source was changed while the script ran: nothing was written. Run the block again', 'warn'); return false; }
+    const body = plan.text.replace(/\n$/, '');
+    let range: Monaco.Range, text: string, at: number;
+    if (plan.edit) { range = new monaco.Range(plan.edit.from, 1, plan.edit.to, m.getLineMaxColumn(plan.edit.to)); text = body; at = plan.edit.from; }
+    else {
+      const line = Math.max(1, Math.min(plan.at, m.getLineCount()));
+      // an empty line before it and after it, where the lines next to it have text
+      const before = line > 1 && m.getLineContent(line - 1).trim() ? '\n' : '', after = m.getLineContent(line).trim() ? '\n' : '';
+      range = new monaco.Range(line, 1, line, 1); text = `${before}${body}\n${after}`; at = line + (before ? 1 : 0);
+    }
+    const e = [ed.current, ed2.current].find(x => x?.getModel() === m) ?? null;
+    if (e) { e.pushUndoStop(); e.executeEdits('script-block', [{ range, text, forceMoveMarkers: true }]); e.pushUndoStop(); e.setPosition({ lineNumber: at, column: 1 }); e.revealLineInCenterIfOutsideViewport(at); e.focus(); }
+    else { m.pushStackElement(); m.pushEditOperations([], [{ range, text, forceMoveMarkers: true }], () => null); m.pushStackElement(); }
+    toast(`${plan.edit ? 'Updated' : 'Inserted'} the ${what}: ${plan.outputs.map(o => `${o.label} (${o.what})`).join(', ')}${plan.warnings.length ? `. ${plan.warnings[0]}` : ''}`, plan.warnings.length ? 'warn' : 'ok');
+    return true;
+  };
+  /** the dialog of the script block on a line of a file */
+  const editScriptBlock = (file: string, line: number) => {
+    if (dbgRef.current) { toast('Stop debugging first: the code cannot change while it is debugged', 'warn'); return; }
+    const n = blockNow(), b = asmScriptBlockAt(asmScriptBlocks(n.files).blocks, file, line), m = models.current[file];
+    if (!b || !m) { toast('There is no script block on that line any more', 'info'); return; }
+    setBlockAsk({ path: file, side: ed2.current?.getModel() === m && ed.current?.getModel() !== m, enc: '', lib: null, sb: { text: n.texts[file] ?? '', at: b.line, block: b, world: n.world, vfs: n.vfs, check: n.check } });
+  };
+  /** Run again: the script block on a line of a file run as the source has it, and its lines written anew. Lines changed
+   *  by hand are not written over from here: the block's dialog asks. */
+  const blockRunning = useRef(false);
+  const rerunScriptBlock = async (file: string, line: number) => {
+    if (dbgRef.current) { toast('Stop debugging first: the code cannot change while it is debugged', 'warn'); return; }
+    if (blockRunning.current) { toast('A script block is running: wait for it', 'info'); return; }
+    if (!main) { toast('There is no main file yet: the block\'s tables cannot be checked in the program', 'warn'); return; }
+    const n = blockNow(), b = asmScriptBlockAt(asmScriptBlocks(n.files).blocks, file, line), text0 = n.texts[file] ?? '';
+    if (!b) { toast('There is no script block on that line any more', 'info'); return; }
+    const s = blockScripts.find(x => x.name === b.script);
+    if (!s) { toast(`No script is called "${b.script}" (JavaScript or Python, in the project or the library): Edit… over the block chooses another`, 'warn'); return; }
+    if (scriptBlockEdited(text0, b)) { toast(`The lines of the script block ${b.script} were changed by hand since the script wrote them: its dialog asks before they are written over`, 'info'); editScriptBlock(file, line); return; }
+    blockRunning.current = true;
+    try {
+      const { plan } = await scriptBlockRun(scriptBlockJob(n.world, b, s), { vfs: n.vfs, main, args }, inputs => runBlockScript(s, inputs, n.check));
+      if (!plan.ok) { toast(`The script block ${b.script} was not written: ${plan.problems[0] ?? 'it could not be run'}${plan.problems.length > 1 ? ` (and ${plan.problems.length - 1} more: Edit… over the block shows them)` : ''}`, 'warn'); return; }
+      if (plan.newText === text0) { toast(`The script block ${b.script} is as its script and inputs make it: nothing changed`, 'ok'); return; }
+      applyScriptBlock(plan, file, text0, `script block ${b.script}`);
+    } catch (e) { toast(`The script block ${b.script} could not be run: ${errorText(e)}`, 'err'); }
+    finally { blockRunning.current = false; }
+  };
+  /** the script block the caret is in: run again, or its dialog */
+  const blockAtCaret = (runIt: boolean) => {
+    const a = act(), line = a.e?.getPosition()?.lineNumber ?? 0;
+    const b = a.path ? asmScriptBlockAt(asmScriptBlocks([{ path: a.path, text: a.e?.getModel()?.getValue() ?? '' }]).blocks, a.path, line) : null;
+    if (!a.path || !b) { toast('The caret is in no script block (Insert block → Script makes one)', 'info'); return; }
+    if (runIt) void rerunScriptBlock(a.path, b.line); else editScriptBlock(a.path, b.line);
+  };
+  // (the lenses over a block's first line: providers.ts calls these)
+  const blockCmds = useRef({ run: (_f: string, _l: number) => { }, edit: (_f: string, _l: number) => { } });
+  blockCmds.current = { run: (f, l) => void rerunScriptBlock(f, l), edit: editScriptBlock };
+  useEffect(() => {
+    void import('../monaco/providers').then(({ asmContext }) => { asmContext.runScriptBlock = (f, l) => blockCmds.current.run(f, l); asmContext.editScriptBlock = (f, l) => blockCmds.current.edit(f, l); });
+    return () => { void import('../monaco/providers').then(({ asmContext }) => { asmContext.scriptBlocks = () => []; asmContext.runScriptBlock = () => { }; asmContext.editScriptBlock = () => { }; asmContext.scriptBlocksChanged(); }); };
+  }, []);
   const insertBlock = async (b: AsmBlockInsert, into: { path: string; side: boolean }) => {
     const p = into.path, e = into.side ? ed2.current : ed.current, monaco = monacoRef.current, m = p ? models.current[p] : null;
     if (!p || !e || !monaco || !m || e.getModel() !== m) { toast('The source is not open any more', 'warn'); return; }
@@ -3270,6 +3429,9 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       {importAsk && <AsmImport lang={lang} hw={hw} dir={dir} paths={new Set(folder.entries.map(e => e.path))} folders={folder.entries.filter(e => e.dir).map(e => e.path)} main={main} names={new Set(check?.names.keys() ?? [])}
         folder={importAsk.folder} onImport={r => void importFiles(r)} onClose={() => setImportAsk(null)} />}
       {blockAsk && <AsmBlockDialog lang={lang} dir={dir} source={blockAsk.path} paths={paths} names={new Set(check?.names.keys() ?? [])} kind={blockAsk.kind} lib={blockAsk.lib} encBefore={blockAsk.enc}
+        script={blockAsk.sb && main ? { lang, file: blockAsk.path, text: blockAsk.sb.text, at: blockAsk.sb.at, block: blockAsk.sb.block, world: blockAsk.sb.world, scripts: blockScripts, sources: { vfs: blockAsk.sb.vfs, main, args },
+          run: (s, inputs) => runBlockScript(s, inputs, blockAsk.sb!.check), stop: stopScript, addTemplate: onAddBlockScript, openScript: n => { setBlockAsk(null); onOpenScript(n); } } : null}
+        startScript={blockAsk.startScript} onScriptBlock={(plan, what) => { if (applyScriptBlock(plan, blockAsk.path, blockAsk.sb?.text ?? '', what)) setBlockAsk(null); }}
         onInsert={b => void insertBlock(b, blockAsk)} onClose={() => { const to = blockAsk.side ? ed2 : ed; setBlockAsk(null); requestAnimationFrame(() => to.current?.focus()); }} />}
     </div>
   );

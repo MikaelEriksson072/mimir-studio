@@ -166,6 +166,7 @@ mimir-studio/
 │     │              CommandPalette, Settings, ContextMenu}.tsx
 │     ├─ components/{AssemblerView, AsmTree, AsmOutput}.tsx   Assemblern: filerna bredvid koden, Run, Debug (10.7)
 │     ├─ components/AsmBlockDialog.tsx   Insert block: sprites, charset, bitmap, skärm, musik, data (bytes, ord, lo/hi-tabeller), text i källan (10.7)
+│     ├─ components/AsmScriptBlock.tsx   Skriptblock: Insert blocks slag Script, ett skripts inputs och outputs, tabellerna det ger (10.7)
 │     ├─ components/AsmRelease.tsx       Release: bygget som D64, TAP, CRT eller PRG, packat eller inte (10.7)
 │     ├─ components/AsmExport.tsx        Export: programmet, ett adressområde eller en fil som .bin, .prg, .asm, VICE-etiketter, C, BASIC … (10.7)
 │     ├─ components/HwRegisterTip.tsx    rutan med ett I/O-registers bitar, en vektor eller en ROM-rutins parametrar i listningen (14.3)
@@ -187,6 +188,8 @@ mimir-studio/
 │  ├─ src/asm-export.ts            Assemblern: Export-formaten och en källfil med importerna inlagda (10.7)
 │  ├─ src/asm-c64.ts               Assemblern i hela C64:an: Sindris C64, start med RUN, bilden rad för rad, tangentbordet (10.7)
 │  ├─ src/asm-blocks.ts            Assemblerns block: markeringarna i källan, ett nytt blocks rader (Insert block) (10.7)
+│  ├─ src/asm-script-blocks.ts     Assemblerns skriptblock: @script … @endscript i källan, inputs lästa, raderna skrivna och kontrollerade (10.7)
+│  ├─ src/script-block.ts          Skriptblockens typer och skriptets `block`: @in/@out, värden mot typ, bytes (10.3, 10.7)
 │  ├─ src/asm-write.ts             Assemblern: ändrade bytes tillbaka i raderna som skriver dem (det man ritar) (10.7)
 │  ├─ src/asm-cycles.ts            Assemblern: varje rads cykler, koden i valda rader (cyclePath) (10.7)
 │  ├─ src/asm-names.ts             Assemblern: var ett namn står och definieras (referenser, namnbyte, översikt) (10.7)
@@ -4380,7 +4383,16 @@ $06, $08` i `.asm`-filen efter en körning.
     `guiMenuItem`, `guiApp`, `guiPicture`, `guiTimer`; `GUI_MAKES` säger vad varje metod ger), guiden har kapitlet
     *Windows of the script's own* (`g-gui`), API-referensen avsnittet `gui` och gränserna, och det finns tre mallar i
     båda språken: *Try XOR keys in a window* (`gui_xor`), *Sprites in a window* (`gui_sprites`) och *Find bytes,
-    with dialogs* (`gui_find`), 34 mallar i allt per språk.
+    with dialogs* (`gui_find`), 34 mallar i allt per språk (36 med skriptblockens två, nedan).
+  - **`block`, för ett skriptblock i Assemblern** (10.7, Skriptblock, 2026-12-11; `script-block.ts`): ett JavaScript-
+    eller Python-skript deklarerar i kommentarer vad det tar och ger (`@in namn: typ = värde`, `@out namn: typ`,
+    `@about`), läser `block.inputs` och ger sina outputs med `block.output(namn, värde)`, kontrollerade mot typen.
+    Ett skriptblock i en Assembler-källa ger inputs deras värden och skriver outputs som tabeller; kört för sig har
+    skriptet deklarationernas egna värden (`block.run` är då `false`) och ändrar ingenting. Körningen ger
+    `ScriptRun.block` (`{ outputs }`), och `JsExtras.block` (`{ inputs }`) är vad blocket ger den. Editorn föreslår
+    `block` och dess medlemmar (`scriptBlock` i `jsmembers.ts`), guiden har kapitlet *Scripts for a script block*
+    (`g-script-blocks`), och mallarna *Sine table, for a script block* (`table_sine`) och *Records sorted, for a
+    script block* (`table_records`) finns i båda språken, sist i listorna.
   - **Inte gjort**: inga egna OS-fönster och ingen dockning i Mimirs paneler (fönstren flyter i appens fönster);
     inga fönster som lever efter körningen; `mem` följer inte det som ändras i appen under körningen; utskrifter
     visas inte löpande; inga bilder ur filer (PNG) på en canvas; ingen dra-och-släpp; assemblerskript har inget
@@ -4707,6 +4719,76 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     får sin typ), `asm-blocks.integration.test.ts` (KickAss.jar och 64tass ger samma bytes som Mimirs assembler för
     ord, lo/hi-tabeller och texter i alla fyra kodningar med alla slut, med `"`, £, ↑, ← och RETURN) och e2e
     "Insert block in the Assembler: data as words and as low/high byte tables …".
+- **Skriptblock** (`asm-script-blocks.ts`, `script-block.ts`, `components/AsmScriptBlock.tsx`, 2026-12-11). Användaren:
+  "I assemblern, lägg till en ny blocktyp bland blocks, script block, lägger till script call i .asm koden. I blocket
+  skall du se vad skriptet har för inputs och outputs, och du skall kunna sätta dom parametrarna från assemblern koden,
+  du skall kunna sätta evntuella referense som skriptet kräver till data från skriptet, om tex det krävs en serie av
+  .bytes som input skall jag kunna hämta dessa från en existerande tabell som finns i assembler koden. Som output,
+  skall blocket kunna generera tabbellerna. Men det måste finnas safeguards. Skall även klara komplicerade type,
+  blandade typer i en serie." *Insert block* har ett åttonde slag, **Script**: ett block i källan som anropar ett
+  skript (JavaScript eller Python, projektets eller skriptbibliotekets, efter namn) och håller tabellerna skriptet gav.
+  - **Skriptet deklarerar** vad det tar och ger, i kommentarer (10.3): `// @about text`, `// @in namn: typ = värde //
+    vad det är`, `// @out namn: typ // vad det är` (`#` i Python). I koden är `block.inputs.namn` en inputs värde
+    (deklarationens eget när skriptet körs för sig i Scripts-fliken: `block.run` säger vilket), och
+    `block.output("namn", värde)` ger en output, som kontrolleras mot sin typ på en gång (fel värde stoppar körningen på
+    den raden). `block.about`, `block.input(namn)`, `block.outputs` och `block.declared` finns också.
+  - **Typerna** (`parseBlockType`): `byte`, `sbyte`, `word`, `sword`, `bool` (med `dec` eller `bin` efter för hur talet
+    skrivs i källan, annars hex), `number` (ett tal som inte är bytes: som output en konstant, `.const` eller `namn =`),
+    texter `text`, `textsc`, `textmix`, `textscmix` (PETSCII eller skärmkoder, bara versaler eller båda) med `[8]` för
+    fast längd (fylls med mellanslag) eller slutet `zero`, `length`, `bit7`; serier `typ[]`, `typ[16]`, `typ[input]`
+    (så många som en input säger) och `word[] lohi` (två tabeller, `namn_lo` och `namn_hi`); poster `{ x: byte, at:
+    word, name: textsc[8] }` och serier av poster `{ … }[]`, det vill säga **blandade typer i en serie**; fält kan
+    själva vara poster eller serier.
+  - **I källan** är blocket kommentarer kring raderna Mimir skriver (`;` i 64tass): `// @script namn`, `// @in namn =
+    värde`, `// @out namn = etikett`, `// @generated <summa> <summa> - …`, sedan varje output som ett eget `@block`
+    (`data`, `table` för lo/hi, `text` med kodningen satt och återställd) med sin etikett och en kommentar med outputens
+    namn och typ, eller en konstant, och sist `// @endscript`. En serie av poster skrivs en post per radgrupp, `.byte`
+    och `.word` efter fälten, med fältens namn i kommentaren (texter med vad de säger). Ett `@in`-värde är ett tal, ett
+    namn ur programmet eller ett uttryck (`STEPS * 2`, `<table`); för en serie, en post eller en text **en tabell i
+    källan vid sin etikett** (`ramp`: till tabellens slut; `ramp[16]`: 16 värden; `ramp+4`: från dess femte byte;
+    `lohi` läses ur `namn_lo` och `namn_hi`) eller utskrivna värden (`[1, 2, $ff]`, `{ x: 1, y: 2 }`, `"HELLO"`).
+  - **Dialogen** (Insert block → Script, och *Edit…* för ett block som finns): skriptet väljs (projektets, bibliotekets,
+    eller en mall som då läggs i projektet: *Sine table, for a script block* och *Records sorted, for a script block*,
+    i JavaScript och Python), dess *about* visas, och varje input på en rad med namn, typ, ett fält för värdet (tomt:
+    skriptets eget) och för allt som inte är ett tal en lista *From a table…* med källans tabeller (etikett, adress,
+    antal bytes; för `lohi` paren `_lo`/`_hi`). Under fältet står vad värdet läses som (`4 values: $01, $02 …`, `read
+    from ramp ($0811, 22 bytes)`) eller vad som är fel. Varje output har en kryssruta (skrivs eller inte), sin typ och
+    ett fält för etiketten (först outputens namn, numrerat tills det är ledigt). *Try it* kör skriptet och visar raderna
+    som skulle skrivas, vad skriptet skrev ut och kontrollraden, utan att ändra källan; *Run and insert* / *Run and
+    update* kör och skriver. *Show the script* öppnar skriptet i Scripts-fliken.
+  - **I editorn** står en rad över blockets första rad (en CodeLens, `registerCodeLensProvider` i
+    `monaco/providers.ts`): *▶ Run again*, *Edit…* och hur blocket står: som skriptet och dess inputs gör det, inte kört
+    än, **skriptet eller en input har ändrats sedan det kördes** (då också en varning på raden, och ett bygge säger det
+    och tar tabellerna som de står), raderna ändrade för hand, eller varför det inte kan köras. *Run again* kör med
+    källan som den står nu och skriver raderna på nytt, som ett ångra-steg. Paletten (F1 i editorn) har *Script block:
+    run again* och *Script block: edit…* för blocket markören står i.
+  - **Det som skyddar** (`scriptBlockPrepare`, `scriptBlockFinish`, `scriptBlockRun`): (1) en körning ändrar bara
+    blockets egna rader; vad skriptet annars ber om (filer, bygge, ändringar i projektet eller programmet) görs inte och
+    sägs; (2) varje input kontrolleras mot sin typ innan skriptet körs, varje output när den ges, och saknas eller
+    felar en skrivs ingenting; (3) en tabell läses till sitt slut (nästa etikett, slutet på dess `@block`, första
+    instruktionen, samma fil) och inte förbi, utom med `etikett[n]`, och aldrig ur raderna blocket självt skriver; kod
+    är ingen tabell; (4) en outputs etikett måste vara ledig i källorna (också `_lo`/`_hi`, också i importerade filer);
+    (5) innan raderna läggs in **assembleras källorna med dem**: de måste assemblera (när de gjorde det förut), varje
+    etikett måste hålla exakt de bytes skriptet gav och varje konstant sitt värde, annars skrivs ingenting; (6) läser
+    inputs något annat när blocket väl står i källan (programmet assemblerade inte utan blockets tabeller, eller en
+    etikett flyttades) körs skriptet en gång till med de värdena, och ett block som inte stannar efter tre körningar
+    skrivs inte; (7) `@generated` håller en summa av raderna (blanktecken utanför texter räknas inte, så format assist
+    stör inte): **rader ändrade för hand skrivs inte över** förrän man kryssar för det i dialogen, och *Run again*
+    öppnar då dialogen i stället; och en summa av skriptet och inputs, som gör att blocket vet när det är inaktuellt;
+    (8) källan får inte ha ändrats medan skriptet körde, koden kan inte ändras under debug, ett skript som kör längre
+    än 30 sekunder stoppas, och gränserna är 65536 värden och bytes och 40000 rader.
+  - **Mina val, inte användarens ord:** deklarationerna som kommentarer i skriptet, typernas namn, markeringarnas
+    form, att bara JavaScript och Python kan anropas (inte 6510-skript), och att ett inaktuellt block inte körs om av
+    sig självt före ett bygge (det sägs, och körs med *Run again*).
+  - **Inte byggt:** omkörning av alla inaktuella block på en gång eller före bygget, *Last run* i Scripts-fliken som
+    visar en fristående körnings outputs, inputs ur filer.
+  - Testat: `asm-script-blocks.test.ts` (27: typerna och deras fel, värden mot typ, bytes fram och åter, tal och
+    utskrivna värden, deklarationerna, `block` i en körning, blocket läst ur källan, tabell och konstant som input,
+    raderna för byte-, ord-, lo/hi-, text- och posttabeller i Kick Assembler och 64tass, varje skydd, hur ett block
+    står, omkörningen som stannar och den som inte gör det, och mallarna i JavaScript och Python med en posttabell ur
+    källan i båda assemblerna), mallarnas egna tester, `guide.test.ts` (guidens exempel körs) och e2e
+    `script-block.spec.ts` (hela flödet i appen med JavaScript: typfel, *Try it*, infoga, *Edit…*, ångra, poster ur
+    källans tabell, upptagen etikett, inaktuellt block och *Run again*, handändrad rad; och med Python).
 - **Continue in the Assembler** (2026-11-25): i ett vanligt projekt (re-assemblern) gör *File → Continue in the Assembler…*
   (och paletten) ett Assembler-projekt av programmet, att skriva vidare på som sitt eget. Dialogen frågar som *New…*
   (namnet, `<projekt>-asm` först, mappen det hamnar i, Kick Assembler eller 64tass, git) och säger hur många källfiler

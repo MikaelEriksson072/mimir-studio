@@ -5,7 +5,8 @@
  * (numbers, labels) or a sequence; text is typed here and written as .text lines in screen codes or PETSCII, each text
  * with its end (a 0 after it, its length before it, bit 7 of its last character). The block's marks (`// @block sprite`
  * … `// @end`) make the project's views show its bytes as what they are; the rest of the program is code. Core
- * asm-blocks.ts writes the lines (asmBlockText). */
+ * asm-blocks.ts writes the lines (asmBlockText). An eighth kind, Script, is a block that calls a script and holds the
+ * tables it gave (AsmScriptBlock.tsx). */
 import { useEffect, useMemo, useState } from 'react';
 import { ASM_BLOCK_INFO, ASM_BLOCK_KINDS, TEXT_ENCODINGS, asmBlockBytes, asmBlockText, asmLabel, asmNumber, asmSequence, asmTextBytes, asmTextProblem, asmTypedTexts, asmValues, h4, libraryLabel, parsePsid, pictureFromData, writePicture, type AsmBlockKind, type AsmBlockRequest, type AsmDataAs, type AsmTextEnd, type LibraryItem, type ScriptLang, type TextEncoding } from '@mimir/core';
 import type { AsmPickDataResult } from '../../shared/ipc';
@@ -16,6 +17,8 @@ import { relPath } from '../../shared/projects';
 import { useLibrary, type LibraryRef } from '../store/library';
 import { LibraryThumb } from './LibraryThumb';
 import { Modal } from './Modal';
+import { AsmScriptBlockPane, type AsmScriptBlockHost } from './AsmScriptBlock';
+import type { ScriptBlockPlan } from '@mimir/core';
 
 const kr = typeof window !== 'undefined' ? window.kr : undefined;
 
@@ -35,6 +38,11 @@ export interface AsmBlockDialogProps {
   lib?: LibraryRef | null;
   /** the assembler's text encoding where the block goes (asmEncodingAt): a text block's lines put it back */
   encBefore?: string;
+  /** a script block (the kind Script): what its dialog works on; `block` in it: the dialog is that block's alone.
+   *  `startScript`: the kind the dialog starts at is Script */
+  script?: AsmScriptBlockHost | null;
+  startScript?: boolean;
+  onScriptBlock?: (plan: ScriptBlockPlan, what: string) => void;
   onInsert: (b: AsmBlockInsert) => void;
   onClose: () => void;
 }
@@ -70,6 +78,7 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
   useEffect(() => { if (!listing) void load(); }, [listing, load]);
   const libItems = useMemo(() => libraryOrder(listing?.items ?? []), [listing]);
   const startItem = p.lib ? libItems.find(i => i.kind === p.lib!.kind && i.file === p.lib!.file) ?? null : null;
+  const [isScript, setIsScript] = useState(!!p.script && (!!p.script.block || !!p.startScript));
   const [kind, setKindState] = useState<AsmBlockKind>(p.kind ?? (p.lib ? (ASM_BLOCK_KINDS.find(k => ASM_BLOCK_INFO[k].library === p.lib!.kind) ?? 'sprite') : 'sprite'));
   const info = ASM_BLOCK_INFO[kind];
   const ofKind = useMemo(() => libItems.filter(i => i.kind === info.library), [libItems, info.library]);
@@ -100,6 +109,7 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
   const shapeInfo = SHAPES.find(s => s.id === shape)!;
 
   const setKind = (k: AsmBlockKind) => {
+    setIsScript(false);
     setKindState(k); setLibSel(null); setPicked(null); setPickError(null); setCount(String(EMPTY_COUNT[k])); setMc(null);
     setFrom(f => (k === 'text' ? 'typed' : k === 'music' ? (f === 'file' ? 'file' : 'library') : (f === 'typed' || f === 'sequence') && k !== 'data' ? 'empty' : f === 'library' && !ASM_BLOCK_INFO[k].library ? 'empty' : f));
     setAs(k === 'bitmap' || k === 'music' ? 'file' : 'bytes');
@@ -205,15 +215,25 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
     p.onInsert({ text: text.text, labelLine: text.labelLine, file: filePlan?.bytes ? { path: filePlan.path, bytes: filePlan.bytes } : null, what: `${isData && shape === 'words' ? 'words' : lohi ? 'low/high byte tables' : info.label.toLowerCase()} ${label}` });
   };
 
+  const kinds = (
+    <div className="seg wide ab-kinds" role="radiogroup" aria-label="Kind of block">
+      {ASM_BLOCK_KINDS.map(k => (
+        <button key={k} role="radio" aria-checked={!isScript && kind === k} className={cx(!isScript && kind === k && 'on')} onClick={() => setKind(k)} title={KIND_TITLE[k]}>
+          <Icon name={KIND_ICON[k]} size={13} />{ASM_BLOCK_INFO[k].label}</button>
+      ))}
+      {p.script && <button role="radio" aria-checked={isScript} className={cx(isScript && 'on')} onClick={() => setIsScript(true)} title="A block that calls a script (JavaScript or Python) and holds the tables it gave: the script's inputs are given numbers, names or tables of the source, its outputs get labels">
+        <Icon name="script" size={13} />Script</button>}
+    </div>
+  );
+  if (isScript && p.script) return (
+    <Modal title={p.script.block ? 'Script block' : 'Insert block'} onClose={p.onClose} className="asm-block asm-script-block" wide>
+      <AsmScriptBlockPane host={p.script} kinds={p.script.block ? null : kinds} onApply={(plan, what) => p.onScriptBlock?.(plan, what)} onClose={p.onClose} />
+    </Modal>
+  );
   return (
     <Modal title="Insert block" onClose={p.onClose} className="asm-block" wide>
       <div className="modal-body">
-        <div className="seg wide ab-kinds" role="radiogroup" aria-label="Kind of block">
-          {ASM_BLOCK_KINDS.map(k => (
-            <button key={k} role="radio" aria-checked={kind === k} className={cx(kind === k && 'on')} onClick={() => setKind(k)} title={KIND_TITLE[k]}>
-              <Icon name={KIND_ICON[k]} size={13} />{ASM_BLOCK_INFO[k].label}</button>
-          ))}
-        </div>
+        {kinds}
         {isData && <div className="ab-row" role="radiogroup" aria-label="Its values as">
           <span className="ab-head">As</span>
           {SHAPES.map(s => <label key={s.id} className="check" title={s.title}><input type="radio" name="ab-shape" checked={shape === s.id} onChange={() => setShape(s.id)} /><span>{s.label}</span></label>)}

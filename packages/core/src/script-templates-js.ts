@@ -1441,4 +1441,75 @@ const guiFind = js('gui_find', 'Find bytes, with dialogs', 'A dialog asks for th
 ]);
 
 /** The JavaScript templates, in the order the Scripts tab lists them. */
-export const JS_TEMPLATES: readonly ScriptTemplate[] = [xor, findText, findBytes, jumpTable, rle, diskFiles, callMany, sindriUnpack, sindriRun, brokkrPack, loaderFiles, exportOwn, buildPacked, sidFiles, sidNotes, libraryItems, blockRecords, snapshotState, scriptTools, diskMake, tapeMake, cartProgram, cartMake, cartList, asmCheck, debugTrace, debugProfile, debugC64, debugLive, screenShow, hexDump, guiXor, guiSprites, guiFind];
+/* ---- scripts a script block of an Assembler project calls (spec 10.7, Skriptblock): they declare what they take and
+ * give with @in and @out lines, and the block writes what they give into the source as tables ---- */
+
+const tableSine = js('table_sine', 'Sine table, for a script block', 'A script for a script block of the Assembler (Insert block → Script): it declares what it takes and gives, and makes a sine table of as many values as the block asks for.', [], [
+  ...box('A sine table, for a script block', [
+  'A script block of an Assembler project calls this script and writes what',
+  'it gives into the source, as a table with a label (Assembler → Insert',
+  'block → Script). The lines that start with @in and @out declare what the',
+  'script takes and gives, each with its type: the block shows them, checks',
+  'the values against them on the way in and on the way out, and gives an',
+  'input a number, a constant of the program or a table of the source.',
+  '',
+  'Run here in the Scripts tab it takes the values written after each @in.',
+  ]),
+  '',
+  '// @about One period of a sine wave as a table of bytes',
+  '// @in  count: word = 256     // how many values the table has (one period of the wave)',
+  '// @in  low:   byte = 0       // the lowest value of the wave',
+  '// @in  high:  byte = 255     // the highest value of the wave',
+  '// @out sine:  byte[count]    // the table: one period of the wave, count values',
+  '// @out size:  number         // how many values the table has, as a constant',
+  '',
+  part('settings: change these'),
+  'const phase = 0;           // where in the period the table starts, in degrees (90: at its top)',
+  '',
+  part('the table'),
+  'const { count, low, high } = block.inputs;',
+  'const middle = (low + high) / 2, swing = (high - low) / 2;',
+  'const sine = [];',
+  'for (let i = 0; i < count; i++) sine.push(Math.floor(middle + swing * Math.sin((i / count + phase / 360) * 2 * Math.PI) + 0.5));',
+  '// (each output is checked against its type here: a value that is no byte stops the run)',
+  'block.output("sine", sine);',
+  'block.output("size", count);',
+  'print(count + " values from " + low + " to " + high + (block.run ? "" : ": a script block writes them into the source"));',
+]);
+
+const tableRecords = js('table_records', 'Records sorted, for a script block', 'A script for a script block with mixed types: a table of records (numbers and a text each) read from the source and sorted, their names as texts, and where each name starts.', [], [
+  ...box('Records of mixed types, for a script block', [
+  'A script block of an Assembler project calls this script (Assembler →',
+  'Insert block → Script). Its input is a series of records, each with',
+  'numbers and a text: the block reads them from a table of the source (the',
+  'input is given the table\'s label), 11 bytes a record, or from records',
+  'written out. Its outputs are the records sorted, their names as texts',
+  'that each end with a 0, and where each name starts among those, as a',
+  'table of low bytes and one of high bytes.',
+  '',
+  'Run here in the Scripts tab it takes the records written after @in.',
+  ]),
+  '',
+  '// @about Records sorted by a field, their names, and where each name starts',
+  '// @in  records: { x: byte, y: byte, speed: sbyte, name: textsc[8] }[] = [{ x: 80, y: 60, speed: 2, name: "GHOST" }, { x: 24, y: 120, speed: -1, name: "BAT" }] // the table to sort',
+  '// @out sorted:  { x: byte, y: byte, speed: sbyte, name: textsc[8] }[]   // the records, sorted',
+  '// @out names:   textsc zero[]   // their names, each ended by a 0',
+  '// @out starts:  word[] lohi     // where each name starts in names, counted from its first byte',
+  '',
+  part('settings: change these'),
+  'const by = "x";            // the field the records are sorted by: "x", "y", "speed" or "name"',
+  'const descending = false;  // the largest first (true) or the smallest first (false)',
+  '',
+  part('the tables'),
+  'const sorted = [...block.inputs.records].sort((a, b) => (a[by] < b[by] ? -1 : a[by] > b[by] ? 1 : 0) * (descending ? -1 : 1));',
+  'const names = sorted.map(r => r.name.trimEnd());',
+  'const starts = [];',
+  'let at = 0;',
+  'for (const n of names) { starts.push(at); at += n.length + 1; }',
+  'block.output("sorted", sorted);',
+  'block.output("names", names);',
+  'block.output("starts", starts);',
+  'print(sorted.length + " records sorted by " + by + ": " + names.join(", "));',
+]);
+
+export const JS_TEMPLATES: readonly ScriptTemplate[] = [xor, findText, findBytes, jumpTable, rle, diskFiles, callMany, sindriUnpack, sindriRun, brokkrPack, loaderFiles, exportOwn, buildPacked, sidFiles, sidNotes, libraryItems, blockRecords, snapshotState, scriptTools, diskMake, tapeMake, cartProgram, cartMake, cartList, asmCheck, debugTrace, debugProfile, debugC64, debugLive, screenShow, hexDump, guiXor, guiSprites, guiFind, tableSine, tableRecords];

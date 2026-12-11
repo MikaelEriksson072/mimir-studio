@@ -56,8 +56,8 @@ const capitals = (name: string) => name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').t
 beforeAll(async () => { await loadPython(); });
 
 describe('the Python templates', () => {
-  it('are thirty-four, the JavaScript ones one for one, each Python with a comment that says what it does and settings the Settings tab shows', () => {
-    expect(PY_TEMPLATES.map(t => t.name)).toEqual(['xor_py', 'find_text', 'find_bytes', 'jump_table', 'rle_unpack', 'disk_files', 'call_many', 'sindri_unpack', 'sindri_run', 'brokkr_pack', 'loader_files', 'export_own', 'build_packed', 'sid_files', 'sid_notes', 'library_items', 'block_records', 'snapshot_state', 'script_tools', 'disk_make', 'tape_make', 'cart_program', 'cart_make', 'cart_list', 'asm_check', 'debug_trace', 'debug_profile', 'debug_c64', 'debug_live', 'screen_show', 'screen_hexdump', 'gui_xor', 'gui_sprites', 'gui_find']);
+  it('are thirty-six, the JavaScript ones one for one, each Python with a comment that says what it does and settings the Settings tab shows', () => {
+    expect(PY_TEMPLATES.map(t => t.name)).toEqual(['xor_py', 'find_text', 'find_bytes', 'jump_table', 'rle_unpack', 'disk_files', 'call_many', 'sindri_unpack', 'sindri_run', 'brokkr_pack', 'loader_files', 'export_own', 'build_packed', 'sid_files', 'sid_notes', 'library_items', 'block_records', 'snapshot_state', 'script_tools', 'disk_make', 'tape_make', 'cart_program', 'cart_make', 'cart_list', 'asm_check', 'debug_trace', 'debug_profile', 'debug_c64', 'debug_live', 'screen_show', 'screen_hexdump', 'gui_xor', 'gui_sprites', 'gui_find', 'table_sine', 'table_records']);
     expect(PY_TEMPLATES.length).toBe(JS_TEMPLATES.length);
     PY_TEMPLATES.forEach((t, i) => {
       const js = JS_TEMPLATES[i];
