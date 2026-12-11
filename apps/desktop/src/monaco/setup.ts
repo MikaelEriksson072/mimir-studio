@@ -12,6 +12,7 @@ import 'monaco-editor/esm/vs/basic-languages/powershell/powershell.contribution'
 import 'monaco-editor/esm/vs/basic-languages/ini/ini.contribution';
 import EditorWorker from 'monaco-editor/esm/vs/editor/editor.worker?worker';
 import { registerKickAssembler } from './kickass-language';
+import { registerBlockCommentPair } from './block-comment';
 import { register64tass } from './tass-language';
 import { registerMakefile } from './make-language';
 import { registerProviders } from './providers';
@@ -29,6 +30,7 @@ window.addEventListener('unhandledrejection', e => {
 });
 
 registerKickAssembler(monaco);
+registerBlockCommentPair(monaco);
 register64tass(monaco);
 registerMakefile(monaco);
 registerProviders(monaco);

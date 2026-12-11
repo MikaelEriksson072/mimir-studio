@@ -5665,6 +5665,31 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     out each line as I leave it*.
   - Inte byggt: regler per projekt, reglerna gissade ur en fils egen uppställning, uppläggning när flera rader
     klistras in, och skriptens 6510-editor.
+- **Blockkommentaren stängs av sig själv** (2026-12-11). Användaren: "I assemblern vill jag att om man skriver /*, så
+  vill jag automatiskt ha tillagt */ och cursor mellan." I Kick Assembler får `/*` sitt `*/` direkt efter markören,
+  som en parentes får sin: `lda #1 /*` blir `lda #1 /*|*/`, och det som skrivs hamnar mellan dem. Det gäller där
+  Monaco stänger en parentes: i radens slut, före blanktecken eller ett tecken som stänger (`)`, `]`, `}`, `;`, `,` …),
+  inte före ett ord (`/*` framför `lda` för att kommentera bort koden får inget `*/`), och inte i en kommentar eller en
+  sträng (också en sträng som inte är avslutad än: `.text "/*`). Som för en parentes som Monaco själv lagt dit:
+  - **Backspace** direkt efter `/*`, utan något mellan det och `*/`, tar bort `*` och `*/` tillsammans (kvar: `/`),
+    så att inget `/*/` blir kvar och gör resten av filen till en kommentar. Ett eget ångra-steg.
+  - **`*/` som skrivs** före det `*/` som lades dit stänger kommentaren där, och det som lades dit tas bort: inget
+    `*/*/`, som Kick Assembler inte godtar. Också över rader: Return i `/*|*/` lägger `*/` på nästa rad, och `*/`
+    som skrivs där stänger. Om kommentaren slutar vid det som skrevs avgörs av hur Kick Assembler läser den (`/*/`
+    stänger inte, `/* a/*/` gör det).
+  - Bara ett `*/` som editorn lade dit, medan markören är kvar i kommentaren; ett `*/` som skrivits, klistrats in eller
+    stod där förut, eller ett efter att markören lämnat kommentaren, är användarens. Format assist lägger upp raden som
+    vanligt (kommentaren till kommentarkolumnen).
+  - I alla editorer för Kick Assembler: Assemblerns två (också delningens) och skriptens 6510-editor. Inte i 64tass,
+    där `/*` inte är en kommentar (där är det `;` och `.comment` … `.endc`).
+  - I editorn: paret `/*`–`*/` i språkets `autoClosingPairs` (`kickass-language.ts`, `notIn: string, comment`;
+    parenteserna stängs som förut), en oavslutad sträng är en sträng för tokenizern, och `monaco/block-comment.ts`
+    gör Backspace och `*/` för varje editor (`onDidCreateEditor`): kommentaren som fick sitt `*/` hålls som en
+    dekoration från `/*` till `*/`, och Monacos egna tokens säger om `*/` efter markören fortfarande är i en
+    kommentar (Monaco tar själv bort och skriver över bara par av ett tecken). Monaco sätter bara dit `*/` på en rad
+    vars tokens den har eller kan få genom att läsa just den raden; efter att format assist lagt upp raden ovanför har
+    den inte det förrän dess tokenizer, som väntar medan tangenter kommer, hunnit ikapp, och ett `*` som skrevs
+    direkt fick inget `*/` (e2e-testet: 5 av 5 fel). Därför ber `/` som skrivs om radens tokens (en rad eller två).
 - **Templates**: färdig kod (en raster-IRQ, en stabil raster-IRQ, en sprite-multiplexer, en scroller, musik i en IRQ)
   är en flik i *Macros and code*, se 10.8.
 - **Debuggerns rad** (2026-11-25): raden programräknaren står på markeras i koden (▶ och bandet, rött på en brytpunkt),
