@@ -112,6 +112,8 @@ test('the Assembler: a new project with a program, its files beside the code, ch
   await page.getByRole('button', { name: /C64 screen/ }).click();
   await expect.poll(screenRows).toEqual([...reset, '', '']);
   expect(await cursorAt()).toEqual([0, 6]);
+  // (no line under it of how to print on it: that is the Scripts tab's)
+  await expect(page.locator('.scr-screen-col')).not.toContainText('Nothing printed yet');
   await shot(page, '4-reset-screen');
   // Debug: the program in Mimir's 6510, stopped before its first instruction (line 7, lda #BORDER); its screen as the
   // C64's when RUN is typed under READY.

@@ -917,7 +917,9 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
         aimOn ? 'With Raster on, a click on a line of the picture runs on to that raster line, fast (a breakpoint stops it first).' : '',
         shownLines ? 'The bars at its left edge are the cycles the VIC takes of each line (red: a bad line, cyan: sprites); point at a line for its numbers.' : '',
         shownWrites ? 'The dots are the program\'s writes to the VIC, where the beam was: point at one for the write, click it for its instruction.' : ''].filter(Boolean).join(' '))}
-      {!screen ? <p className="c64s-note">Nothing printed yet. In JavaScript or Python: <code>screen.print("HELLO")</code>; in assembler: <code>lda #'H'</code> <code>jsr $ffd2</code>, or a screen code into <code>$0400</code> and its colour into <code>$d800</code>, as on a C64.{font.state === 'none' ? ' The letters are Mimir\'s own: VICE\'s character ROM was not found (Settings → Toolchain → VICE).' : ''}</p>
+      {/* (the Assembler's, its screen after a reset: no line of how to print on it, only the letters' note) */}
+      {!screen && resetIdle ? (font.state === 'none' ? <p className="c64s-note">The letters are Mimir's own: VICE's character ROM was not found (Settings → Toolchain → VICE).</p> : null)
+        : !screen ? <p className="c64s-note">Nothing printed yet. In JavaScript or Python: <code>screen.print("HELLO")</code>; in assembler: <code>lda #'H'</code> <code>jsr $ffd2</code>, or a screen code into <code>$0400</code> and its colour into <code>$d800</code>, as on a C64.{font.state === 'none' ? ' The letters are Mimir\'s own: VICE\'s character ROM was not found (Settings → Toolchain → VICE).' : ''}</p>
         : other ? <p className="c64s-note">Printed on {screen.cols}×{screen.rows}{screen.c64 ? ' (the whole C64\'s screen)' : ''}: shown from its top left. The next run gets {sizeText}.</p>
         : font.state === 'none' && !screen.font ? <p className="c64s-note">The letters are Mimir's own, without the graphics: VICE's character ROM was not found (Settings → Toolchain → VICE).</p> : null}
       {large && createPortal(
