@@ -5151,6 +5151,15 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   (`toolchain:build`, PRG:n i `out\` bredvid) och startar den i VICE med etiketterna (`toolchain:run`). **Build**
   (Ctrl+Shift+B) bygger utan att starta. Byggets problem (fil och rad från huvudfilens mapp) visas under *Problems*, som
   markeringar och i listan, och editorn öppnar det första felet.
+  - **Byggets problem i en fil som har ändrats sedan** (2026-12-11). Ett problem gäller filens text som bygget läste den
+    (bygget sparar de texterna, `seen`). När filen har ändrats sedan kan raderna vara andra och felet vara rättat: det
+    bygget hittade där visas inte längre, varken som markering på raden, i listan, i flikens eller filens siffra; under
+    *Problems* står i stället *colors.asm has changed since this build: what it found there is not shown. Run … or
+    Build … builds it again*, och byggets rad säger `… · colors.asm has changed since`. Fliken *Build* visar bygget som
+    det gick. En fil som inte har ändrats behåller sina problem, och en fil som skrivs tillbaka till samma text får dem
+    igen (`apps/desktop/src/lib/asmbuild.ts`). Förut låg de kvar till nästa bygge, och Debug bygger med Mimirs egen
+    assembler, inte KickAss.jar: ett rättat `rts8` stod kvar som fel (användaren: "felet försvinner inte i asm koden,
+    ser fortfarande ett litet rött streck där felet var innan").
 - **Projektets inställningar** (2026-11-26). I ett Assembler-projekt har Settings sidan *Assembler project* i gruppen
   Project i stället för *Analysis* och *Assembler output* (de gäller ett återassemblerat program): **språket**,
   **huvudfilen** (källorna i mappen, eller den Mimir hittar), **fler argument** till assemblern för just det här

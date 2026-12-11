@@ -11,6 +11,7 @@ import { ZeroPagePane } from './AsmZp';
 import { MessagesPanel } from './BottomPanel';
 import { Icon } from '../lib/icons';
 import { cx, fmtBytes } from '../lib/util';
+import { problemsNow } from '../lib/asmbuild';
 import type { AsmOutTab } from '../store/assembler';
 import type { Message } from '../lib/types';
 
@@ -31,6 +32,10 @@ export interface AsmBuild {
   /** the build was for Run: VICE started with it (`started`), or why not */
   vice?: string;
   at: number;
+  /** the texts of the files its problems are in, as it read them; and the files changed since (the window's, as they are
+   *  now): what it found in those is not shown (asmbuild.ts) */
+  seen?: Record<string, string>;
+  changed?: string[];
 }
 /** the cycles of the lines chosen (Cycles on): along one path with the branches marked as taken; the line and the code of
  *  an address, and a branch marked taken or not */
@@ -100,8 +105,10 @@ export function AsmOutput({ check, build, kept, tab, folded, height, onTab, onFo
   // (a test that fails: one of the problems too, at its line)
   const testFails = (tests?.results ?? []).filter(r => !r.ok).flatMap(r => r.fails.map(f => ({ file: r.test.file, line: f.line, msg: `Test ${r.test.name}: ${f.msg}` })));
   const lints = lint ?? [];
-  const own = (check?.problems.length ?? 0) + testFails.length + makes.length, built = build?.problems.length ?? 0, warned = notes.filter(n => n.level === 'warning').length + (check?.warnings.length ?? 0) + lints.filter(l => l.level === 'warning').length;
-  const builtErrors = build?.problems.filter(p => p.severity === 'error').length ?? 0;
+  // (what the build found in a file changed since is not counted: asmbuild.ts)
+  const buildNow = problemsNow(build);
+  const own = (check?.problems.length ?? 0) + testFails.length + makes.length, built = buildNow.length, warned = notes.filter(n => n.level === 'warning').length + (check?.warnings.length ?? 0) + lints.filter(l => l.level === 'warning').length;
+  const builtErrors = buildNow.filter(p => p.severity === 'error').length;
   const tabs: { k: AsmOutTab; label: string; tip: string; badge: React.ReactNode }[] = [
     { k: 'problems', label: 'Problems', tip: 'What Mimir\'s check finds in the sources as you type, what the assembler found in the last build, and what the C64 does with the program that the assembler cannot see',
       badge: <span className={cx('count', own || builtErrors ? 'bad' : warned ? 'warn' : '')}>{own + built + warned}</span> },
@@ -158,10 +165,12 @@ export function buildLine(b: AsmBuild): string {
   if (b.running) return `Building ${b.main} with ${b.tool}…`;
   if (b.ok === null) return b.log.split('\n')[0] || 'The build could not start';
   const errors = b.problems.filter(p => p.severity === 'error').length;
-  if (!b.ok) return `${b.tool}: ${errors ? plural(errors, 'error') : 'it failed'} in ${b.main}`;
+  if (!b.ok) return `${b.tool}: ${errors ? plural(errors, 'error') : 'it failed'} in ${b.main}${changedLine(b)}`;
   return `Built ${b.prg ? `${baseOf(b.prg.path)}, ${fmtBytes(b.prg.size)} at $${h4(b.prg.load)}` : b.main} in ${(b.ms / 1000).toFixed(1)} s${b.vice ? ` · ${b.vice}` : ''}`;
 }
 const baseOf = (p: string) => p.slice(Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\')) + 1);
+/** the files changed since the build, after its line ('' when none has) */
+const changedLine = (b: AsmBuild) => (b.changed?.length ? ` · ${b.changed.length === 1 ? `${b.changed[0]} has` : `${b.changed.length} files have`} changed since` : '');
 
 function ProblemRow({ file, line, msg, level, onGo }: { file: string; line: number; msg: string; level: 'error' | 'warning' | 'info'; onGo: (file: string, line: number) => void }) {
   return (
@@ -176,6 +185,7 @@ function ProblemRow({ file, line, msg, level, onGo }: { file: string; line: numb
 }
 
 function ProblemsPane({ check, build, notes, testFails, lints, makes, onGo }: { check: AsmCheck | null; build: AsmBuild | null; notes: AsmNote[]; testFails: { file: string; line: number; msg: string }[]; lints: AsmLint[]; makes: AsmMakeLine[]; onGo: (file: string, line: number) => void }) {
+  const shown = problemsNow(build);
   return (
     <section className="scr-pane asm-problems" aria-label="Problems">
       <div className="scr-pane-body asm-pane-scroll">
@@ -204,8 +214,10 @@ function ProblemsPane({ check, build, notes, testFails, lints, makes, onGo }: { 
         {!!check?.prints.length && <><h4 className="asm-out-head">.print</h4><pre className="asm-out-pre mono small">{check.prints.join('\n')}</pre></>}
         {build && !build.running && build.ok !== null && <>
           <h4 className="asm-out-head">{build.tool} <span className="muted small">the last build, {new Date(build.at).toLocaleTimeString()}</span></h4>
-          {build.problems.length ? <ul className="asm-problem-list" aria-label="What the build found">{build.problems.map((p, i) => <ProblemRow key={i} file={p.file} line={p.line} msg={p.msg} level={p.severity} onGo={onGo} />)}</ul>
-            : <p className="small asm-out-p">{build.ok ? 'No problems.' : 'It failed: see Build.'}</p>}
+          {shown.length ? <ul className="asm-problem-list" aria-label="What the build found">{shown.map((p, i) => <ProblemRow key={i} file={p.file} line={p.line} msg={p.msg} level={p.severity} onGo={onGo} />)}</ul>
+            : !build.changed?.length && <p className="small asm-out-p">{build.ok ? 'No problems.' : 'It failed: see Build.'}</p>}
+          {/* (a file changed since: what the build found in it may be put right, its lines may be others) */}
+          {!!build.changed?.length && <p className="muted small asm-out-p asm-build-changed">{build.changed.join(', ')} {build.changed.length === 1 ? 'has' : 'have'} changed since this build: what it found there is not shown. Run (Ctrl+Enter) or Build (Ctrl+Shift+B) builds {build.changed.length === 1 ? 'it' : 'them'} again.</p>}
         </>}
       </div>
     </section>

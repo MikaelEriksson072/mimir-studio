@@ -25,6 +25,7 @@ import type { MenuItem, Message } from '../lib/types';
 import { Icon } from '../lib/icons';
 import { HelpTip } from './HelpTip';
 import { LINT_SOURCE, MAKE_SOURCE } from '../lib/assembler';
+import { buildSeen, problemsNow, withChanged } from '../lib/asmbuild';
 import { cx, errorText, fmtBytes } from '../lib/util';
 import { DirSwitch, backKey, unseen, useAltHeld, useDebugDir } from './DebugDir';
 import { SNAPS_MOST, SnapshotsButton, debugSnaps, dropDebugSnaps, findDebugSnap, removeDebugSnap, renameDebugSnap, takeDebugSnap, type DebugSnap } from './DebugSnapshots';
@@ -1177,6 +1178,16 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
 
   // the problems as markers on their lines: what Mimir's check finds, and what the last build found
   const [build, setBuild] = useState<AsmBuild | null>(null);
+  /** a file's text as the window has it now, a file from outside the folder too: its editor's (as a build reads it
+   *  once written), else as read */
+  const sourceNow = (f: string): string | undefined => {
+    const m = models.current[f];
+    if (m && !m.isDisposed()) return m.getValue();
+    const o = outsideRef.current[f];
+    return textsRef.current[f] ?? (typeof o === 'string' ? o : undefined);
+  };
+  // (the last build with the files changed since named: what it found in them is not shown, asmbuild.ts)
+  const buildNow = useMemo(() => withChanged(build, sourceNow), [build, texts, outside]); // eslint-disable-line react-hooks/exhaustive-deps
   // the C64 checks (the window's analysis of the program) at the lines that write their bytes
   const c64Notes = useAsmLink(s => s.notes);
   const notes = useMemo(() => c64Notes.map(n => { const l = check ? asmLineAt(check, n.addr) : null; return { file: l?.file ?? '', line: l?.line ?? 0, level: n.level, msg: n.msg }; }), [c64Notes, check]);
@@ -1221,12 +1232,12 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
         range: new monaco.Range(x.line, 1, x.line, m.getLineMaxColumn(x.line)),
         options: { hoverMessage: { value: `A block of ${kindInfo(x.kind).label.toLowerCase()}, lines ${x.line}-${Math.min(x.end, lines)}: Graphics, Memory, the inspector and the Explorer show its bytes as that. The rest of the program is code.` } },
       }]));
-      monaco.editor.setModelMarkers(m, 'asm-build', (build?.problems ?? []).filter(x => x.file === p && on(x.line)).map(x => ({
-        severity: x.severity === 'error' ? monaco.MarkerSeverity.Error : monaco.MarkerSeverity.Warning, message: x.msg, source: build!.tool,
+      monaco.editor.setModelMarkers(m, 'asm-build', problemsNow(buildNow).filter(x => x.file === p && on(x.line)).map(x => ({
+        severity: x.severity === 'error' ? monaco.MarkerSeverity.Error : monaco.MarkerSeverity.Warning, message: x.msg, source: buildNow!.tool,
         startLineNumber: x.line, startColumn: Math.max(1, x.column || 1), endLineNumber: x.line, endColumn: m.getLineMaxColumn(x.line),
       })));
     }
-  }, [check, build, state, texts, blocks, notes, lint, makeProblems]);
+  }, [check, buildNow, state, texts, blocks, notes, lint, makeProblems]);
   const blockDecos = useRef<Record<string, string[]>>({});
   // the script blocks: what is not understood in their lines, and how each stands, said on its @script line; the lenses
   // over those lines (Run again, Edit…: providers.ts) are told
@@ -1302,10 +1313,10 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   const problemsOf = useMemo(() => {
     const n = new Map<string, number>();
     for (const p of check?.problems ?? []) if (p.file) n.set(p.file, (n.get(p.file) ?? 0) + 1);
-    for (const p of build?.problems ?? []) if (p.file && p.severity === 'error') n.set(p.file, (n.get(p.file) ?? 0) + 1);
+    for (const p of problemsNow(buildNow)) if (p.file && p.severity === 'error') n.set(p.file, (n.get(p.file) ?? 0) + 1);
     for (const [p, l] of Object.entries(makeProblems)) n.set(p, (n.get(p) ?? 0) + l.length);
     return n;
-  }, [check, build, makeProblems]);
+  }, [check, buildNow, makeProblems]);
 
   /* ---- the files' changes from the list: new, renamed, deleted ---- */
   const change = async (req: AsmChangeRequest, done?: string): Promise<boolean> => {
@@ -1406,6 +1417,9 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     building.current = true;
     try {
       await writeAll();
+      // (the texts the build reads: what it finds in a file goes when the file has changed since, asmbuild.ts)
+      const read: Record<string, string> = {};
+      for (const p of new Set([...Object.keys(textsRef.current), ...Object.keys(models.current)])) { const t = sourceNow(p); if (t !== undefined) read[p] = t; }
       const sub = parentOf(main), at = Date.now();
       const base: AsmBuild = { running: true, tool, main, ok: null, log: '', commands: [], problems: [], ms: 0, prg: null, at };
       setBuild(base);
@@ -1416,7 +1430,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       const problems: AsmBuildProblem[] = r.problems.map(p => ({ file: p.file ? tidyPath(sub ? `${sub}/${p.file}` : p.file) : '', line: p.line, column: p.column, msg: p.message, severity: p.severity }));
       const prg = o?.ok && o.prg && o.prg.length > 2 ? { path: o.prgPath, load: o.prg[0] | (o.prg[1] << 8), size: o.prg.length - 2 } : null;
       const ok = !!o && r.ok && !!prg;
-      setBuild({ ...base, running: false, ok: o ? ok : null, log: r.stdout || problems.map(p => p.msg).join('\n'), commands: r.commands, problems, ms: r.ms, prg });
+      setBuild({ ...base, running: false, ok: o ? ok : null, log: r.stdout || problems.map(p => p.msg).join('\n'), commands: r.commands, problems, ms: r.ms, prg, seen: buildSeen(problems, f => read[f]) });
       if (!ok) {
         ui.set({ outTab: problems.some(p => p.file) ? 'problems' : 'build', outFolded: false });
         const p = problems.find(x => x.severity === 'error');
@@ -3460,7 +3474,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
             const room = Math.max(0, (editRow.current?.offsetHeight ?? 140) - 140);
             ui.set({ outH: Math.max(110, Math.min(window.innerHeight - 200, now + room, now - d)) });
           }} />}
-          <AsmOutput check={check} build={build} kept={kept} tab={ui.outTab} folded={ui.outFolded} height={ui.outH} lang={lang} onInsertCall={(r, o) => void insertCall(r, o)}
+          <AsmOutput check={check} build={buildNow} kept={kept} tab={ui.outTab} folded={ui.outFolded} height={ui.outH} lang={lang} onInsertCall={(r, o) => void insertCall(r, o)}
             onTab={t => ui.set({ outTab: t })} onFold={v => { if (v !== useAssembler.getState().outFolded) ui.set({ outFolded: v, outOpen: !v }); }} onGo={(f, l) => { if (paths.has(f) || f === '<command line>' || f in outside || isOutsidePath(f)) openFile(f, { line: l || 1 }); }} onScreen={() => setC64({ open: true })} cycles={cycles} notes={notes} raster={rasterView()}
             profile={profileView()} heat={ui.heat} onHeat={v => { ui.set({ heat: v }); if (v) setHeatHidden(false); }} tests={tests} onAddTest={addTest} zp={zpMap} lint={lint} makes={makeLines}
             messages={messages} onClearMessages={onClearMessages} />

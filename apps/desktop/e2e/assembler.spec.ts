@@ -156,8 +156,30 @@ test('the Assembler: a new project with a program, its files beside the code, ch
     await expect(page.locator('.scr-run-stat')).toContainText('error in main.asm', { timeout: 60_000 });
     await expect(page.getByRole('list', { name: 'What the build found' })).toContainText('colors.asm:2');
     await expect(shownTab(page)).toHaveAccessibleName('colors.asm');
+    // put right in the editor (Debug builds with Mimir's own assembler, not KickAss.jar, so no build comes after): what
+    // the build found in colors.asm goes from its line and from Problems, as the file has changed since; the Build tab
+    // keeps the build as it went (asmbuild.ts; the mark and the problem stayed till 2026-12-11)
+    const editor = page.locator('.scr-editor');
+    await expect(editor.locator('.squiggly-error').first()).toBeVisible();
+    await editor.locator('.view-lines').click();
+    await expect(editor.locator('.inputarea')).toBeFocused();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.press('Shift+Home');
+    await page.keyboard.press('Backspace');
+    await expect(page.locator('.scr-check')).toContainText('Ready', { timeout: 10_000 });
+    await expect(editor.locator('.squiggly-error')).toHaveCount(0);
+    await expect(page.getByRole('list', { name: 'What the build found' })).toBeHidden();
+    await expect(page.locator('.asm-build-changed')).toContainText('colors.asm has changed since this build: what it found there is not shown');
+    await expect(page.locator('.scr-run-stat')).toContainText('error in main.asm · colors.asm has changed since');
+    await shot(page, '6-build-put-right');
+    await expect.poll(() => readFileSync(join(dir, 'colors.asm'), 'utf8')).not.toContain('lda');
+    // the same text as the build read: what it found is there again
+    writeFileSync(join(dir, 'colors.asm'), '.const BORDER = 6\n  lda #\n');
+    await expect(page.getByRole('list', { name: 'What the build found' })).toContainText('colors.asm:2', { timeout: 10_000 });
     writeFileSync(join(dir, 'colors.asm'), '.const BORDER = 6\n');
     await expect(page.locator('.scr-check')).toContainText('Ready', { timeout: 10_000 });
+    await expect(page.getByRole('list', { name: 'What the build found' })).toBeHidden();
   }
   mkdirSync(join(dir, 'gfx'));
   await expect(tree(page).getByRole('treeitem', { name: 'gfx' })).toBeVisible({ timeout: 10_000 });
