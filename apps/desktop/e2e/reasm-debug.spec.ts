@@ -6,7 +6,7 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import { expect, repoDir, test } from './fixtures';
-import { fromFileMenu, fromSubmenu, goTo, listing, openSection, screenView, statusBar, stubDialogs, toast, waitForListing } from './helpers';
+import { fromBuildMenu, fromFileMenu, fromSubmenu, goTo, listing, openSection, screenView, statusBar, stubDialogs, toast, waitForListing } from './helpers';
 
 /** a screenshot for a person looking at the work (MIMIR_E2E_SHOTS: the folder they go in) */
 const shot = async (page: Page, name: string) => { if (process.env.MIMIR_E2E_SHOTS) await page.screenshot({ path: join(process.env.MIMIR_E2E_SHOTS, `${name}.png`) }); };
@@ -1717,6 +1717,85 @@ test('a Pause lights the line the run stands at for a moment: in the live code a
   });
   await bar.getByRole('button', { name: 'Stop' }).click();
   await expect(bar).toBeHidden();
+});
+
+test('Build & Run runs the program in Mimir\'s C64 until VICE is picked beside it: built and verified, then Debug in the whole C64 going on at once, what Debug runs in as it was picked; VICE from the menu runs it there and is F5\'s from then on', async ({ app, page, workDir }) => {
+  const vice = 'C:\\C64\\VICE';
+  const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };
+  test.skip(!process.env.C64_ROMS && !found(), 'needs VICE\'s ROMs');
+  const standIn = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'where.exe');
+  test.skip(!existsSync(standIn), 'needs where.exe');
+  const file = join(workDir, 'spin.prg');
+  writeFileSync(file, Uint8Array.from(SPIN));
+  await waitForListing(page);
+  await stubDialogs(app, { open: [file] });
+  await page.keyboard.press('Control+o');
+  await expect(toast(page, 'Loaded spin.prg at $0801')).toBeVisible();
+  await waitForListing(page);
+  const title = page.locator('.titlebar'), build = title.getByRole('button', { name: 'Build & Run' });
+  const more = title.getByRole('button', { name: 'Build, verify and export' }), menu = page.getByRole('menu');
+  const bar = page.getByRole('group', { name: 'Debugging' }), log = page.locator('.build-log');
+
+  await test.step('as it starts: Build & Run says Mimir\'s C64, and the menu beside it has it ticked', async () => {
+    await expect(build).toHaveAttribute('title', /^Build with .+ and run in Mimir's C64 \(F5\): Debug in Mimir going on in the C64's time, its screen beside the listing/);
+    await expect(more).toHaveAttribute('title', /^Where Build & Run runs the program \(now Mimir's C64;/);
+    await more.click();
+    await expect(menu.getByRole('menuitemcheckbox', { name: /^Mimir's C64/ })).toBeChecked();
+    await expect(menu.getByRole('menuitemcheckbox', { name: /^VICE/ })).not.toBeChecked();
+    await more.click();
+    await expect(menu).toBeHidden();
+  });
+
+  await test.step('F5: built and verified, then the whole C64 runs it on in its time though Debug is set to memory only, which it stays', async () => {
+    await runsIn(page, /memory only/);
+    await page.keyboard.press('F5');
+    await expect(toast(page, /^Mimir's C64 runs it \(RUN typed at READY\): Pause, Step and Stop are in the debugger's bar\. VICE is in the menu on the arrow beside Build & Run$/)).toBeVisible({ timeout: 120_000 });
+    await expect(bar).toContainText('the whole C64: RUN typed at READY');
+    const pause = bar.getByRole('button', { name: 'Pause' });
+    await expect(pause).toBeVisible();
+    await page.getByRole('tab', { name: 'Build output' }).click();
+    await expect(log).toContainText('> Mimir\'s C64 runs it: Debug in Mimir, RUN typed at READY, on in the C64\'s time');
+    await page.waitForTimeout(300);
+    await pause.click();
+    await expect(bar.getByRole('button', { name: /^Continue/ })).toBeVisible();
+    await bar.getByRole('button', { name: 'Stop' }).click();
+    await expect(bar).toBeHidden();
+    await page.keyboard.press('Control+F5');
+    await expect(bar).toContainText('Mimir\'s 6510, memory only');
+  });
+
+  await test.step('F5 while Debug goes on: it is stopped, and the new build runs in the whole C64 from its start', async () => {
+    await page.keyboard.press('F5');
+    await expect(bar).toContainText('the whole C64: RUN typed at READY', { timeout: 120_000 });
+    await expect(bar.getByRole('button', { name: 'Pause' })).toBeVisible();
+    await bar.getByRole('button', { name: 'Stop' }).click();
+    await expect(bar).toBeHidden();
+  });
+
+  await test.step('VICE from the menu: started there now (a Windows program that ends at once stands in), F5\'s from then on, kept for the next start', async () => {
+    await page.evaluate(v => (window as unknown as { kr: { setSettings(p: object): Promise<unknown> } }).kr.setSettings({ vicePath: v }), standIn);
+    await fromBuildMenu(page, /^VICE/);
+    await expect(toast(page, /^VICE started/)).toBeVisible({ timeout: 120_000 });
+    await expect(log).toContainText(/> VICE started \(pid -?\d+\): /);
+    await expect(bar).toBeHidden();
+    await expect(build).toHaveAttribute('title', /^Build with .+ and run in VICE \(F5\)\. The arrow's menu runs it in Mimir's C64 instead$/);
+    expect(await page.evaluate(() => localStorage.getItem('kr.runIn'))).toBe('"vice"');
+    await more.click();
+    await expect(menu.getByRole('menuitemcheckbox', { name: /^VICE/ })).toBeChecked();
+    await expect(menu.getByRole('menuitemcheckbox', { name: /^VICE/ })).toContainText('F5');
+    await more.click();
+    await page.keyboard.press('F5');
+    await expect(log).toContainText(/> VICE started \(pid -?\d+\): /, { timeout: 120_000 });
+    await expect(bar).toBeHidden();
+  });
+
+  await test.step('Mimir\'s C64 from the menu again: the whole C64 runs it', async () => {
+    await fromBuildMenu(page, /^Mimir's C64/);
+    await expect(bar).toContainText('the whole C64: RUN typed at READY', { timeout: 120_000 });
+    expect(await page.evaluate(() => localStorage.getItem('kr.runIn'))).toBe('"mimir"');
+    await bar.getByRole('button', { name: 'Stop' }).click();
+    await expect(bar).toBeHidden();
+  });
 });
 
 test('a tape\'s boot file that starts itself as it loads is loaded by the KERNAL for Debug: LOAD typed at READY, the run at the file\'s first instruction in the middle of the load', async ({ app, page }) => {

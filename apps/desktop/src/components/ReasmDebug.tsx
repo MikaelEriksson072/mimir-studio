@@ -334,8 +334,8 @@ export interface ReasmDebugger {
   /** start debugging (`from`: at this address instead of the program's start; `go`: and run on to a breakpoint;
    *  `until`: and run on to this address; `as`: in this machine, which Debug is then set to run in) */
   /** `lib`: a snapshot of the library's (spec 10.6) the Debug goes on from, in the whole C64: the machine as the
-   *  snapshot has it, in the place of the program's own start */
-  start: (from?: Addr | null, go?: boolean, until?: Addr | null, as?: ReasmMachineKind, lib?: { vsf: Uint8Array; name: string }) => Promise<void>;
+   *  snapshot has it, in the place of the program's own start. `o`: as Build & Run starts it (ReasmStartOptions) */
+  start: (from?: Addr | null, go?: boolean, until?: Addr | null, as?: ReasmMachineKind, lib?: { vsf: Uint8Array; name: string }, o?: ReasmStartOptions) => Promise<void>;
   /** the debugger as it is this moment, whatever render the caller is from (a script's requests, done one after the
    *  other: App): the run debugged (null: none), and whether it runs on or is being started */
   now: () => { d: Debugging | null; busy: boolean };
@@ -425,6 +425,14 @@ export interface ReasmDebugger {
   host: ReasmDebugHost;
   c64Keys: (e: React.KeyboardEvent, down: boolean) => void;
   c64Release: () => void;
+}
+
+/** How Build & Run starts the program in Mimir's C64 (spec 13.2): `files`, the built files by the project's file where
+ *  the scripts that run before Build & Run changed them (null: the file as the project has it); `once`: the machine
+ *  start is given (`as`) is for this run only, what Debug runs in stays as it was picked */
+export interface ReasmStartOptions {
+  files?: readonly ({ load: Addr; bytes: Uint8Array } | null)[] | null;
+  once?: boolean;
 }
 
 /** two cheats write the same bytes */
@@ -662,14 +670,18 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   const ram = (): Uint8Array | null => { const d = dbgRef.current; return !d ? null : d.m instanceof AsmC64 ? d.m.m.ram : asmMachineMemory(d.m); };
   const pokeRam = (a: Addr, v: number) => { const d = dbgRef.current; if (!d) return; cheatIo(d)[1](a & 0xffff, v & 0xff); if (!busyRef.current) changed(d); };
   const cover = (): Uint16Array | null => dbgRef.current?.m.cover ?? null;
-  const start = async (from: Addr | null = null, andGo = false, until: Addr | null = null, as?: ReasmMachineKind, lib?: { vsf: Uint8Array; name: string }) => {
+  const start = async (from: Addr | null = null, andGo = false, until: Addr | null = null, as?: ReasmMachineKind, lib?: { vsf: Uint8Array; name: string }, o?: ReasmStartOptions) => {
     if (dbgRef.current || starting.current) return;
     // (a new run goes forwards: it has no past to go back in yet)
     useDebugDir.getState().setBack(false);
-    const { A, project, labels, toast } = h.current;
-    // (a script's Debug in a machine it names: Debug is set to it, as the arrow beside Debug sets it)
+    const { A: A0, project, labels, toast } = h.current;
+    // (a script's Debug in a machine it names: Debug is set to it, as the arrow beside Debug sets it; Build & Run's
+    // is for its run only)
     const kind = as ?? kindNow;
-    if (as && as !== kindNow) setKind(as);
+    if (as && as !== kindNow && !o?.once) setKind(as);
+    // (Build & Run's: the built files the scripts that run before it changed, in the place of the project's)
+    const built = o?.files;
+    const A = built?.some(Boolean) ? { ...A0, files: A0.files.map((f, i) => { const b = built[i]; return b ? { ...f, load: b.load, bytes: b.bytes } : f; }) } : A0;
     // (a tape's or a disk's boot file that starts itself as it loads: the whole C64 loads it, as a C64 does)
     const p = reasmDebugProgram(A, project, lib ? { labels, snapshot: lib.vsf } : { from, labels, load: from == null && kind === 'c64' ? h.current.loadFromTape() ?? h.current.loadFromDisk() : null });
     if ('problem' in p) { toast(p.problem, 'warn'); return; }

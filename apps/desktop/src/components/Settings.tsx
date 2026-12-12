@@ -411,7 +411,7 @@ export function SettingsModal({ settings, prefs: prefs0, desktop, editors, asm: 
     ] },
     { id: 'vice', label: 'VICE & music', group: 'Toolchain', where: tools, foot: chooseFolder, sections: [
       { title: 'VICE', items: [
-        path('vicePath', 'VICE emulator (x64sc)', 'Build & Run (F5) starts the program in it. Sindri and the C64 look of the Explorer use its ROMs.', 'Choose folder…: the VICE folder (x64sc is in it or in its bin folder).'),
+        path('vicePath', 'VICE emulator (x64sc)', 'Build & Run (F5) starts the program in it when VICE is picked on its arrow (Mimir\'s C64 is picked as it starts). Sindri, Mimir\'s C64 and the C64 look of the Explorer use its ROMs.', 'Choose folder…: the VICE folder (x64sc is in it or in its bin folder).'),
         txt('viceArgs', 'Extra VICE arguments'),
         path('viceQuicksave', 'VICE quicksave snapshot', 'F9 opens the newest. Empty: the one Alt+F11 writes.',
           'Empty: C64SC.vsf (x64sc) or C64.vsf (x64) in VICE\'s settings folder (%APPDATA%\\vice), where Snapshot → Quicksave snapshot (Alt+F11) writes it. The Explorer can open each new one by itself.'),

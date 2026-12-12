@@ -225,7 +225,7 @@ function ProblemsPane({ check, build, notes, testFails, lints, makes, onGo }: { 
 }
 
 function BuildPane({ build, onGo }: { build: AsmBuild | null; onGo: (file: string, line: number) => void }) {
-  if (!build) return <section className="scr-pane" aria-label="Build"><p className="muted small asm-out-p">Nothing built yet. Run (Ctrl+Enter or F5) builds the main file and starts it in VICE; Build (Ctrl+Shift+B) only builds it.</p></section>;
+  if (!build) return <section className="scr-pane" aria-label="Build"><p className="muted small asm-out-p">Nothing built yet. Run (Ctrl+Enter or F5) builds the main file and starts it in Mimir's C64 or in VICE, as picked on Run's arrow; Build (Ctrl+Shift+B) only builds it.</p></section>;
   const first = build.problems.find(p => p.severity === 'error');
   return (
     <section className="scr-pane" aria-label="Build">

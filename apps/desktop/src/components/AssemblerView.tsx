@@ -33,7 +33,7 @@ import { asmMachineOf, NO_TABS, useAssembler, type AsmMachineKind, type AsmSplit
 import { runDebugCommands } from '../lib/scriptdebug';
 import { useAsmLink, type AsmBuilt, type AsmDropped, type AsmInsert, type AsmSidChoice } from '../store/asmlink';
 import { runScreenSize, useScripts } from '../store/scripts';
-import { useUi } from '../store/ui';
+import { useUi, type RunIn } from '../store/ui';
 import { Splitter } from './Splitter';
 import { DebugPanel, regsOf, type DebugRegs } from './ScriptDebug';
 import { ScriptScreenPanel } from './ScriptScreen';
@@ -103,6 +103,15 @@ void (navigator as unknown as { keyboard?: { getLayoutMap?: () => Promise<Map<st
 const splitSize = (v: number) => Math.max(0.15, Math.min(0.85, v));
 /** a file's name in a path of the computer's (\ or /), as baseName is of a path in the folder */
 const fileName = (path: string) => path.replace(/^.*[\\/]/, '');
+/** how the PRG Mimir assembled differs from the one the build made, as words after "and …" (null: they are the same) */
+const prgDiff = (own: Uint8Array, built: Uint8Array): string | null => {
+  const at = (p: Uint8Array) => (p.length >= 2 ? p[0] | (p[1] << 8) : 0);
+  if (at(own) !== at(built)) return `its load address $${h4(at(own))} is not that of`;
+  if (own.length !== built.length) return `its ${own.length - 2} bytes are not the ${built.length - 2} of`;
+  let n = 0;
+  for (let i = 2; i < own.length; i++) if (own[i] !== built[i]) n++;
+  return n ? `${n} of its ${own.length - 2} bytes are not as in` : null;
+};
 /** `fn` on each of `items`, `n` at a time */
 async function inParallel<T>(items: readonly T[], n: number, fn: (t: T) => Promise<void>): Promise<void> {
   let i = 0;
@@ -1404,8 +1413,10 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     { label: 'Read the files again', icon: 'refresh', run: () => void relist() },
   ]);
 
-  /* ---- Build and Run: the main file with KickAss.jar or 64tass, then VICE ---- */
+  /* ---- Build and Run: the main file with KickAss.jar or 64tass, then Mimir's C64 or VICE ---- */
   const tool = lang === '64tass' ? '64tass' : 'KickAss.jar';
+  /** where Run starts the program (its arrow's menu picks it; spec 10.7) */
+  const runWhere = useUi(st => st.runIn);
   const building = useRef(false);
   /** the main file built (what is not written yet is first): its PRG and labels, or null (said why) */
   const doBuild = async (forRun: boolean): Promise<{ prgPath: string; vsPath: string | null; prg: Uint8Array; main: string } | null> => {
@@ -1444,7 +1455,8 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     } finally { building.current = false; }
   };
   buildRef.current = () => doBuild(true);
-  thenRef.current = { run: () => run(), build: () => doBuild(false), debug: (go, until) => startDebugRef.current(go, until) };
+  // (a script's run of the Assembler starts VICE, as its API says, whatever Run's arrow picked)
+  thenRef.current = { run: () => run('vice'), build: () => doBuild(false), debug: (go, until) => startDebugRef.current(go, until) };
   /** the build in Retro Debugger or C64 Debugger (Settings → Toolchain), as Build & Run's Shift+F5 (spec 13.2b): with
    *  the sources (their lines and the bytes each made), the labels and the breakpoints */
   const runInDebugger = async () => {
@@ -1464,8 +1476,33 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       toast(`The debugger did not start: ${errorText(e)} (Settings → Toolchain)`, 'err');
     }
   };
-  const run = async () => {
+  /** Run in Mimir's C64 (spec 10.7): the main file built with KickAss.jar or 64tass as for VICE, then Debug in the whole
+   *  C64 from its start as Debug starts it (what Mimir assembles of the source, with its lines and breakpoints), going on
+   *  at once in the C64's time with the screen beside the code. What Debug is set to run in stays as it was picked. */
+  const runInMimir = async () => {
+    const b = await doBuild(true);
+    if (!b) return;
+    const own = check?.ok ? check.asm.prg : null;
+    await startDebug(true, null, 'c64');
+    const d = dbgRef.current;
+    if (!d) {
+      setBuild(x => x && { ...x, vice: 'Mimir\'s C64 did not start it' });
+      toast(`Run in VICE (the menu on Run's arrow) starts the PRG ${tool} built`, 'info');
+      return;
+    }
+    const how = d.m instanceof AsmC64 ? `${d.m.typed} typed at READY` : 'in memory only';
+    setBuild(x => x && { ...x, vice: `Mimir's C64 runs it (${how})` });
+    // (the run is of what Mimir assembles, as Debug's is: said when the PRG the build made has other bytes; a build that
+    // makes a disk or tape image is not compared)
+    const diff = own && /\.prg$/i.test(b.prgPath) ? prgDiff(own, b.prg) : null;
+    if (diff) toast(`Mimir's C64 runs what Mimir assembles of the source, and ${diff} the PRG ${tool} built: Run in VICE (the menu on Run's arrow) starts ${tool}'s`, 'warn');
+    else toast(`Mimir's C64 runs ${fileName(b.prgPath)} (${how}): Pause, Step and Stop are in the debugger's bar. VICE is in the menu on Run's arrow`, 'ok');
+  };
+  /** Run (Ctrl+Enter, F5): built and started where Run starts it (`where`; missing: the one picked on its arrow,
+   *  UiState.runIn), Mimir's C64 or VICE; while debugging, Continue */
+  const run = async (where: RunIn = useUi.getState().runIn) => {
     if (dbgRef.current) { contDbg(); return; }
+    if (where === 'mimir') { await runInMimir(); return; }
     const b = await doBuild(true);
     if (!b || !kr) return;
     try {
@@ -1727,7 +1764,8 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     toast(text, ok ? 'ok' : 'warn');
   };
   const startDebugRef = useRef<(go: boolean, until?: Addr | null) => Promise<unknown>>(() => Promise.resolve());
-  const startDebug = async (andGo = false, until: Addr | null = null) => {
+  /** (`as`: the machine for this run only, Run in Mimir's C64's; missing: the one Debug is set to run in) */
+  const startDebug = async (andGo = false, until: Addr | null = null, as?: AsmMachineKind) => {
     if (dbgRef.current || building.current || starting.current) return;
     // (a new run goes forwards: it has no past to go back in yet)
     useDebugDir.getState().setBack(false);
@@ -1736,7 +1774,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     if (check.cpus.length) { toast(`The program is written for the ${check.cpus.join(' and ')} (.cpu): Mimir's debugger runs a 6510, as the C64 has`, 'warn'); return; }
     let m: ScriptMachine | AsmC64;
     const c = check;
-    let kind = machineKind;
+    let kind = as ?? machineKind;
     if (kind === 'c64') {
       starting.current = true;
       // (asked again while there are none: VICE may have been set in Settings since; main keeps them per VICE path)
@@ -2324,11 +2362,16 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     };
     put(ed.current, lineCyc); put(ed2.current, lineCyc2);
   }, [lineCyc, lineCyc2, taken, state, ed2Gen]);
-  /** the menu on Run's arrow: Build, Release… and the external debugger (spec 10.7, Assemblerns verktygsrad) */
+  /** the menu on Run's arrow: where Run starts the program (Mimir's C64 or VICE: the one clicked runs it now and is Run's
+   *  from then on, spec 13.2), Build, Release… and the external debugger (spec 10.7, Assemblerns verktygsrad) */
   const runMenu = (e: ReactMouseEvent<HTMLElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
+    const runIn = (w: RunIn) => { useUi.getState().set({ runIn: w }); void run(w); };
     onMenu(r.right - 300, r.bottom + 2, [
-      { label: `Run: build ${main} with ${tool} and start it in VICE`, key: 'Ctrl+Enter', icon: 'play', run: () => void run() },
+      { header: 'Run (Ctrl+Enter, F5) starts it in' },
+      { label: `Mimir's C64: build ${main} with ${tool} and run it there, Debug going on`, key: runWhere === 'mimir' ? 'Ctrl+Enter' : undefined, checked: runWhere === 'mimir', run: () => runIn('mimir') },
+      { label: `VICE (x64sc): build ${main} with ${tool} and start it there`, key: runWhere === 'vice' ? 'Ctrl+Enter' : undefined, checked: runWhere === 'vice', run: () => runIn('vice') },
+      { sep: true },
       { label: `Build ${main} with ${tool}, without starting it`, key: 'Ctrl+Shift+B', run: () => void doBuild(false) },
       { label: 'Release… (a disk, tape or cartridge image of it, or a PRG)', run: onRelease },
       { sep: true },
@@ -3395,10 +3438,10 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
                 its arrow (spec 10.7, Assemblerns verktygsrad) */}
             <span className="tb-split asm-run-split">
               <button className="btn primary scr-run asm-run" disabled={!main || !!build?.running} onClick={() => void run()}
-                title={main ? `Build ${main} with ${tool} and start it in VICE (Ctrl+Enter or F5); what is not written yet is written first. Shift+F5 starts it in Retro Debugger or C64 Debugger (Settings → Toolchain) with the sources and the breakpoints` : 'There is no source to run'}>
+                title={main ? `Build ${main} with ${tool} and ${runWhere === 'vice' ? 'start it in VICE' : 'run it in Mimir\'s C64: Debug in the whole C64 going on in the C64\'s time, the screen beside the code'} (Ctrl+Enter or F5); what is not written yet is written first. The arrow's menu starts it in ${runWhere === 'vice' ? 'Mimir\'s C64' : 'VICE'} instead; Shift+F5 starts it in Retro Debugger or C64 Debugger (Settings → Toolchain) with the sources and the breakpoints` : 'There is no source to run'}>
                 <Icon name="play" />{build?.running ? 'Building…' : 'Run'}<kbd>Ctrl+Enter</kbd></button>
               <button className="btn primary tb-split-more" aria-label="Build and release" aria-haspopup="menu" aria-expanded={menuOwner === 'asm-run'} disabled={!main || !!build?.running}
-                onMouseDown={e => e.stopPropagation()} onClick={runMenu} title={`Build ${main ?? 'the main file'} without starting it, Release… (a disk, tape or cartridge image of it), or start it in Retro Debugger or C64 Debugger`}>
+                onMouseDown={e => e.stopPropagation()} onClick={runMenu} title={`Where Run starts the program (now ${runWhere === 'vice' ? 'VICE' : 'Mimir\'s C64'}; the other is a click away), build ${main ?? 'the main file'} without starting it, Release… (a disk, tape or cartridge image of it), or start it in Retro Debugger or C64 Debugger`}>
                 <Icon name="down" size={12} /></button>
             </span>
             <span className="tb-split asm-debug-split">

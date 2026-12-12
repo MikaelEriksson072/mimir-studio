@@ -3,7 +3,7 @@
  * is typed and written to its file; Debug runs the program in Mimir's 6510; Run builds it with KickAss.jar and starts it
  * in VICE (where.exe stands in for VICE); Graphics, Memory and the Explorer show the program the sources make. The
  * folders are the test's own. */
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, repoDir, test } from './fixtures';
@@ -141,14 +141,26 @@ test('the Assembler: a new project with a program, its files beside the code, ch
     const prg = readFileSync(join(dir, 'out', 'main.prg'));
     expect([prg[0], prg[1]]).toEqual([0x01, 0x08]);
     await shot(page, '6-built');
-    // Run (Ctrl+Enter in the code): built again, then VICE starts it (a Windows program that ends at once stands in)
+    // Run (Ctrl+Enter in the code): built again, then Mimir's C64 runs it, Debug going on (without VICE's ROMs here:
+    // Mimir's 6510, memory only), to its end
+    await page.locator('.scr-editor .view-lines').click();
+    await page.keyboard.press('Control+Enter');
+    await expect(page.locator('.scr-run-stat')).toContainText('Built main.prg', { timeout: 60_000 });
+    await expect(page.locator('.scr-run-stat')).toContainText('Mimir\'s C64 runs it (in memory only)');
+    await expect(page.getByRole('tabpanel', { name: 'Last run' })).toContainText('Returned with an RTS');
+    // VICE from the menu on Run's arrow: started there now, and Run's from then on (a Windows program that ends at once
+    // stands in for it)
     const standIn = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'where.exe');
     if (existsSync(standIn)) {
       await page.evaluate(v => (window as unknown as { kr: { setSettings(p: object): Promise<unknown> } }).kr.setSettings({ vicePath: v }), standIn);
-      await page.locator('.scr-editor .view-lines').click();
-      await page.keyboard.press('Control+Enter');
+      await fromAsmRunMenu(page, /^VICE/);
       await expect(page.locator('.scr-run-stat')).toContainText('VICE started it', { timeout: 60_000 });
+      await expect(page.getByRole('button', { name: /^Run/ })).toHaveAttribute('title', /^Build main\.asm with KickAss\.jar and start it in VICE \(Ctrl\+Enter or F5\)/);
+      await fromAsmRunMenu(page, /^Mimir's C64/);
+      await expect(page.locator('.scr-run-stat')).toContainText('Mimir\'s C64 runs it (in memory only)', { timeout: 60_000 });
     }
+    // (the run has ended: Run and its arrow are back in the toolbar)
+    await expect(page.getByRole('button', { name: 'Build and release' })).toBeVisible();
     // a build that fails says where, in the problems and on the line
     writeFileSync(join(dir, 'colors.asm'), '.const BORDER = 6\n  lda #\n');
     await expect(page.locator('.scr-check')).toContainText('colors.asm', { timeout: 10_000 });
@@ -1145,6 +1157,77 @@ test('Run back in the Assembler\'s debugger: after Continue past a breakpoint in
   });
   await tools.getByRole('button', { name: 'Stop' }).click();
   await asmRunsIn(page, 'memory');
+});
+
+test('Run starts the program in Mimir\'s C64 until VICE is picked on its arrow: built with KickAss.jar, then Debug in the whole C64 going on at once, what Debug runs in as it was picked; VICE from the menu runs it there and is Run\'s from then on', async ({ workDir: work, app, page }) => {
+  const vice = 'C:\\C64\\VICE';
+  const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };
+  test.skip(!process.env.C64_ROMS && !found(), 'needs VICE\'s ROMs');
+  const kickJar = (await page.evaluate(() => (window as unknown as { kr: { getSettings(): Promise<{ kickJar: string }> } }).kr.getSettings())).kickJar;
+  test.skip(!kickJar || !existsSync(kickJar), 'needs KickAss.jar');
+  const standIn = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'where.exe');
+  test.skip(!existsSync(standIn), 'needs where.exe');
+  const dir = join(work, 'runmimir');
+  mkdirSync(dir);
+  // the border's colour counted up for ever
+  writeFileSync(join(dir, 'main.asm'), ['BasicUpstart2(start)', 'start:  inc $d020', '        jmp start', ''].join('\n'));
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  const bar = page.locator('.asm-toolbar'), tools = page.getByRole('group', { name: 'Debugging' });
+  const run = bar.getByRole('button', { name: /^Run/ }), stat = page.locator('.scr-run-stat');
+  const runKey = async () => { await page.locator('.scr-editor .view-lines').click(); await page.keyboard.press('Control+Enter'); };
+
+  await test.step('as it starts: Run says Mimir\'s C64, and its arrow\'s menu has it ticked', async () => {
+    await expect(run).toHaveAttribute('title', /^Build main\.asm with KickAss\.jar and run it in Mimir's C64: Debug in the whole C64 going on in the C64's time, the screen beside the code \(Ctrl\+Enter or F5\)/);
+    await expect(bar.getByRole('button', { name: 'Build and release' })).toHaveAttribute('title', /^Where Run starts the program \(now Mimir's C64; the other is a click away\)/);
+    await bar.getByRole('button', { name: 'Build and release' }).click();
+    await expect(page.getByRole('menu').getByRole('menuitemcheckbox', { name: /^Mimir's C64/ })).toBeChecked();
+    await expect(page.getByRole('menu').getByRole('menuitemcheckbox', { name: /^VICE/ })).not.toBeChecked();
+    await bar.getByRole('button', { name: 'Build and release' }).click();
+    await expect(page.getByRole('menu')).toBeHidden();
+  });
+
+  await test.step('Ctrl+Enter: built, then the whole C64 runs it on in its time though Debug is set to memory only, which it stays', async () => {
+    await asmRunsIn(page, 'memory');
+    await runKey();
+    await expect(toast(page, /^Mimir's C64 runs main\.prg \(RUN typed at READY\): Pause, Step and Stop are in the debugger's bar\. VICE is in the menu on Run's arrow$/)).toBeVisible({ timeout: 60_000 });
+    await expect(stat).toContainText(/^Built main\.prg, .* · Mimir's C64 runs it \(RUN typed at READY\)$/);
+    expect(existsSync(join(dir, 'out', 'main.prg'))).toBe(true);
+    await expect(page.getByRole('note').filter({ hasText: 'Debugging in the whole C64' })).toBeVisible();
+    const pause = tools.getByRole('button', { name: 'Pause' });
+    await expect(pause).toBeVisible();
+    await page.waitForTimeout(300);
+    await pause.click();
+    await expect(tools.getByRole('button', { name: /^Continue/ })).toBeVisible();
+    await tools.getByRole('button', { name: 'Stop' }).click();
+    await expect(tools).toBeHidden();
+    await expect(bar.getByRole('button', { name: 'What Debug runs in' })).toHaveAttribute('title', /memory only$/);
+  });
+
+  await test.step('VICE from the arrow\'s menu: started there now (a Windows program that ends at once stands in), and by Ctrl+Enter from then on, kept for the next start', async () => {
+    await page.evaluate(v => (window as unknown as { kr: { setSettings(p: object): Promise<unknown> } }).kr.setSettings({ vicePath: v }), standIn);
+    await fromAsmRunMenu(page, /^VICE/);
+    await expect(stat).toContainText('VICE started it', { timeout: 60_000 });
+    await expect(run).toHaveAttribute('title', /^Build main\.asm with KickAss\.jar and start it in VICE \(Ctrl\+Enter or F5\)/);
+    expect(await page.evaluate(() => localStorage.getItem('kr.runIn'))).toBe('"vice"');
+    // (built again: the PRG is there anew, and VICE has it; no Debug)
+    rmSync(join(dir, 'out', 'main.prg'));
+    await runKey();
+    await expect.poll(() => existsSync(join(dir, 'out', 'main.prg')), { timeout: 60_000 }).toBe(true);
+    await expect(stat).toContainText('VICE started it', { timeout: 60_000 });
+    await expect(tools).toBeHidden();
+  });
+
+  await test.step('Mimir\'s C64 from the menu again: the whole C64 runs it', async () => {
+    await fromAsmRunMenu(page, /^Mimir's C64/);
+    await expect(stat).toContainText('Mimir\'s C64 runs it (RUN typed at READY)', { timeout: 60_000 });
+    await expect(tools.getByRole('button', { name: 'Pause' })).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem('kr.runIn'))).toBe('"mimir"');
+    await tools.getByRole('button', { name: 'Stop' }).click();
+    await expect(tools).toBeHidden();
+  });
 });
 
 test('a macro\'s own code in the Assembler\'s debugger: Step goes into it (its file at its line, the call\'s line marked), Over runs the rest, a breakpoint in its body stops in it', async ({ workDir: work, app, page }) => {
@@ -2456,8 +2539,8 @@ test('a disk in an Assembler project: Mimir\'s check makes the .disk as Kick Ass
   const d64 = readFileSync(join(dir, 'out', 'game.d64'));
   expect(d64.length).toBe(174848);
   expect(d64.subarray(0x16590, 0x16597).toString('latin1')).toBe('MY GAME');
-  await page.locator('.scr-editor .view-lines').click();
-  await page.keyboard.press('Control+Enter');
+  // (Run starts it in VICE once VICE is picked on its arrow: the disk image the build made)
+  await fromAsmRunMenu(page, /^VICE/);
   await expect(page.locator('.toast-msg', { hasText: 'VICE started game.d64' })).toBeVisible({ timeout: 60_000 });
   await shot(page, '27-asm-disk');
   await closeProject(page, 'disk');
@@ -4238,11 +4321,13 @@ test("the Assembler's toolbar is one row in the window as it opens: Split, Cycle
     await expect(bar.getByRole('textbox')).toHaveCount(0);
   });
 
-  await test.step('Run\'s arrow: Run, Build, Release… and the external debugger, with their keys; a second click closes it', async () => {
+  await test.step('Run\'s arrow: where Run starts it (Mimir\'s C64 ticked, VICE), Build, Release… and the external debugger, with their keys; a second click closes it', async () => {
     const more = bar.getByRole('button', { name: 'Build and release' });
     await more.click();
     await expect(more).toHaveAttribute('aria-expanded', 'true');
-    await expect(menu.getByRole('menuitem')).toHaveText([/^Run: build main\.asm with KickAss\.jar and start it in VICE\s*Ctrl\+Enter$/, /^Build main\.asm with KickAss\.jar, without starting it\s*Ctrl\+Shift\+B$/, /^Release…/, /^Start it in Retro Debugger or C64 Debugger\s*Shift\+F5$/]);
+    await expect(menu.getByRole('menuitemcheckbox')).toHaveText([/^Mimir's C64: build main\.asm with KickAss\.jar and run it there, Debug going on\s*Ctrl\+Enter$/, /^VICE \(x64sc\): build main\.asm with KickAss\.jar and start it there$/]);
+    await expect(menu.getByRole('menuitemcheckbox', { name: /^Mimir's C64/ })).toBeChecked();
+    await expect(menu.getByRole('menuitem')).toHaveText([/^Build main\.asm with KickAss\.jar, without starting it\s*Ctrl\+Shift\+B$/, /^Release…/, /^Start it in Retro Debugger or C64 Debugger\s*Shift\+F5$/]);
     // (beside Run, under it)
     const run = (await bar.getByRole('button', { name: /^Run/ }).boundingBox())!, m = (await more.boundingBox())!;
     expect(Math.abs(m.x - (run.x + run.width))).toBeLessThan(2);

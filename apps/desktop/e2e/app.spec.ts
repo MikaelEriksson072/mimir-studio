@@ -2005,7 +2005,8 @@ test('open a cartridge: every bank is in the listing, one after the other, and t
     const standIn = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'where.exe');
     test.skip(!existsSync(standIn), 'needs where.exe');
     await page.evaluate(v => (window as unknown as { kr: { setSettings(p: object): Promise<unknown> } }).kr.setSettings({ vicePath: v }), standIn);
-    await page.keyboard.press('F5');
+    // (Build & Run runs in Mimir's C64 unless VICE is picked: VICE from the menu beside it, which runs it there)
+    await fromBuildMenu(page, /^VICE/);
     await expect(toast(page, /^VICE started the cartridge mimir-demo\.crt/)).toBeVisible({ timeout: 120_000 });
     const log = await page.locator('.build-log').innerText();
     const started = /> VICE started \(pid -?\d+\): the cartridge (.+?\.crt) attached \(-cartcrt\)/.exec(log);
@@ -2439,7 +2440,8 @@ test('a program Unpack saved under the BASIC ROM keeps its $01 with the start: B
   await expect(done).toContainText('Unpacked packed-rom.prg: packed-rom-unpacked.prg, $a000-$a005, starting at $a000 with $01 = $36 (set as the program start).', { timeout: 30_000 });
   await openSection(page, 'Program start');
   await expect(page.locator('.start-vice')).toContainText('Build & Run: VICE loads it and starts it at $a000 with $01 = $36, through a stub at $02a7 (sys 679)');
-  await page.keyboard.press('F5');
+  // (Build & Run runs in Mimir's C64 unless VICE is picked: VICE from the menu beside it, which runs it there)
+  await fromBuildMenu(page, /^VICE/);
   await expect(toast(page, /^VICE started at \$a000 with \$01 = \$36/)).toBeVisible({ timeout: 120_000 });
   await page.getByRole('tab', { name: 'Build output' }).click();
   await expect(page.locator('.build-log')).toContainText('starting at $a000 with $01 = $36 (after loading, POKEs put a stub at $02a7 that sets $01 and jumps there, and sys 679 runs it: BASIC cannot set $01 itself)');
@@ -2468,7 +2470,8 @@ test('a program Unpack saved in I/O of its own keeps it with the start: Build & 
   await expect(done).toContainText(/Unpacked start-io\.prg.*: start-io-unpacked\.prg, \$1000-\$1006, starting at \$1000 and the I\/O it started in \(\d+ steps: VIC bank 1, .*the raster interrupt on, CIA 1's interrupts off, the SID's volume 15, interrupts off, the colour RAM\) \(set as the program start\)\./, { timeout: 30_000 });
   await openSection(page, 'Program start');
   await expect(page.locator('.start-vice')).toContainText(/Build & Run: VICE loads it from the monitor and jumps to \$1000, after a routine sets the I\/O it started in \(\d+ steps: VIC bank 1, /);
-  await page.keyboard.press('F5');
+  // (Build & Run runs in Mimir's C64 unless VICE is picked: VICE from the menu beside it, which runs it there)
+  await fromBuildMenu(page, /^VICE/);
   await expect(toast(page, /^VICE started at \$1000 and the I\/O it started in \(/)).toBeVisible({ timeout: 120_000 });
   await page.getByRole('tab', { name: 'Build output' }).click();
   const log = page.locator('.build-log');
@@ -6063,14 +6066,15 @@ test('Build & Run restarts a VICE snapshot as it was taken, with the built progr
   await waitForListing(page);
   const vsf = join(repoDir, 'fixtures/vsf/raster-demo.vsf');
   await page.evaluate(v => (window as unknown as { kr: { setSettings(p: object): Promise<unknown> } }).kr.setSettings({ vicePath: v }), standIn);
-  const build = page.getByRole('button', { name: 'Build & Run' });
-  await expect(build).toHaveAttribute('title', 'Build with KickAss.jar and run in VICE (F5)');
+  const build = page.getByRole('button', { name: 'Build & Run', exact: true });
+  // (in Mimir's C64 as it starts: the menu beside it picks VICE)
+  await expect(build).toHaveAttribute('title', /^Build with KickAss\.jar and run in Mimir's C64 \(F5\): Debug in Mimir going on/);
   await stubDialogs(app, { open: [vsf] });
   await openSection(page, 'Files');
   await fromFileMenu(page, 'Open a VICE snapshot (.vsf)…');
   await expect(toast(page, 'Loaded raster-demo.prg at $0200 from a VICE 3.10 snapshot')).toBeVisible();
-  await expect(build).toHaveAttribute('title', /restart the snapshot in VICE as it was taken/);
-  await page.keyboard.press('F5');
+  await expect(build).toHaveAttribute('title', /^Build with KickAss\.jar and restart the snapshot in Mimir's C64 as it was taken, with the built program in its RAM \(F5\)/);
+  await fromBuildMenu(page, /^VICE/);
   await expect(toast(page, 'VICE restarted the snapshot as it was taken (PC $08c7, $01 = $37), with the built program in its RAM')).toBeVisible({ timeout: 120_000 });
   await page.getByRole('tab', { name: 'Build output' }).click();
   const log = await page.locator('.build-log').innerText();
@@ -6079,6 +6083,8 @@ test('Build & Run restarts a VICE snapshot as it was taken, with the built progr
   expect(log).toContain('the snapshot restarted as it was taken (PC $08c7, $01 = $37), the built program in its RAM');
   // the program is byte-identical, so the snapshot VICE gets is the one that was opened
   expect(readFileSync(started![1])).toEqual(readFileSync(vsf));
+  // (and Build & Run restarts it in VICE from now on)
+  await expect(build).toHaveAttribute('title', /^Build with KickAss\.jar and restart the snapshot in VICE as it was taken, with the built program in its RAM \(F5\)\. The arrow's menu runs it in Mimir's C64 instead$/);
 });
 
 test('Build & Run in a debugger (Shift+F5): Settings picks Retro Debugger or C64 Debugger, which gets the program with start code at its load address', async ({ app, page }) => {
@@ -7566,7 +7572,8 @@ test('a tape in the datasette: its files in the Explorer and the Tape tab, TapeT
   await test.step('Build & Run: VICE loads the tape with the built boot file and its header on it', async () => {
     test.skip(!existsSync(standIn), 'needs where.exe');
     await page.evaluate(v => (window as unknown as { kr: { setSettings(p: object): Promise<unknown> } }).kr.setSettings({ vicePath: v }), standIn);
-    await page.keyboard.press('F5');
+    // (Build & Run runs in Mimir's C64 unless VICE is picked: VICE from the menu beside it, which runs it there)
+    await fromBuildMenu(page, /^VICE/);
     await expect(toast(page, /^VICE loads .+\.tap: the built .+ and its header \(.+\) as its first file, then mimir-demo\.tap from after "MIMIR TAPE"$/)).toBeVisible({ timeout: 120_000 });
     await page.getByRole('tab', { name: 'Build output' }).click();
     const log = await page.locator('.build-log').innerText();
@@ -8088,7 +8095,8 @@ test('a T64 in the datasette: its directory in the Explorer and the Tape tab, Sa
     await expectFiles(page, ['MIMIR BOOT.prg']);
     test.skip(!existsSync(standIn), 'needs where.exe');
     await page.evaluate(v => (window as unknown as { kr: { setSettings(p: object): Promise<unknown> } }).kr.setSettings({ vicePath: v }), standIn);
-    await page.keyboard.press('F5');
+    // (Build & Run runs in Mimir's C64 unless VICE is picked: VICE from the menu beside it, which runs it there)
+    await fromBuildMenu(page, /^VICE/);
     await expect(toast(page, /^VICE autostarts .+\.t64: the built .+ as its first file, then the files of mimir-demo\.t64 after "MIMIR BOOT"$/)).toBeVisible({ timeout: 120_000 });
     await page.getByRole('tab', { name: 'Build output' }).click();
     const log = await page.locator('.build-log').innerText();
@@ -9012,11 +9020,14 @@ test('the title bar: Verify and Export in the menu beside Build & Run, Terminal 
     await expect(bar.getByRole('button', { name: /Build & Run/ })).toContainText('Build & Run');
   });
 
-  await test.step('the menu: Build & Run, Verify, Export, the editor and the terminal; Verify from it verifies', async () => {
+  await test.step('the menu: where Build & Run runs it (Mimir\'s C64 ticked, VICE), Verify, Export, the editor and the terminal; Verify from it verifies', async () => {
     await more.click();
     await expect(more).toHaveAttribute('aria-expanded', 'true');
     const menu = page.getByRole('menu');
-    await expect(menu.getByRole('menuitem')).toHaveText([/^Build with KickAss.jar and run in VICE/, /^Verify the round-trip/, /^Export the Kick Assembler project to a folder…/, /^Open the export in/, /^Open a terminal in the project folder/]);
+    await expect(menu.getByRole('menuitemcheckbox')).toHaveText([/^Mimir's C64: build with KickAss.jar and run there, Debug in Mimir going on\s*F5$/, /^VICE \(x64sc\): build with KickAss.jar and run there$/]);
+    await expect(menu.getByRole('menuitemcheckbox', { name: /^Mimir's C64/ })).toBeChecked();
+    await expect(menu.getByRole('menuitemcheckbox', { name: /^VICE/ })).not.toBeChecked();
+    await expect(menu.getByRole('menuitem')).toHaveText([/^Verify the round-trip/, /^Export the Kick Assembler project to a folder…/, /^Open the export in/, /^Open a terminal in the project folder/]);
     // in the window, under the button
     const m = (await menu.boundingBox())!, b = (await more.boundingBox())!;
     expect(m.y).toBeGreaterThanOrEqual(b.y + b.height);
@@ -11773,7 +11784,8 @@ test('more ways to start a script: a command of the palette, a key of its own, a
     const standIn = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'where.exe');
     test.skip(!existsSync(standIn), 'needs where.exe');
     await page.evaluate(v => (window as unknown as { kr: { setSettings(p: object): Promise<unknown> } }).kr.setSettings({ vicePath: v }), standIn);
-    await page.keyboard.press('F5');
+    // (Build & Run runs in Mimir's C64 unless VICE is picked: VICE from the menu beside it, which runs it there)
+    await fromBuildMenu(page, /^VICE/);
     await expect(toast(page, /^VICE /).last()).toBeVisible({ timeout: 120_000 });
     const log = await page.locator('.build-log').innerText();
     expect(log).toContain('> the script "script" ran on the built program: 32 bytes changed in 1 place');

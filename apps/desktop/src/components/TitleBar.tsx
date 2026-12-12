@@ -2,6 +2,7 @@ import type { MouseEvent } from 'react';
 import { Icon } from '../lib/icons';
 import { Logo } from './Logo';
 import { cx } from '../lib/util';
+import type { RunIn } from '../store/ui';
 
 interface TitleBarProps {
   projectName: string; undoLabel: string | null; canRedo: boolean;
@@ -16,6 +17,8 @@ interface TitleBarProps {
   snapshot?: boolean;
   /** the project was opened from a cartridge: Build & Run attaches the rebuilt image */
   cartridge?: boolean;
+  /** where Build & Run starts the program: Mimir's own C64 or VICE (its arrow's menu picks it) */
+  runIn: RunIn;
   /** the File menu (open PRG files, a cartridge, a VICE snapshot, mount a D64, save the project): its button opens it,
    *  and closes it while it is open */
   onFile: (e: MouseEvent<HTMLElement>) => void; fileOpen: boolean;
@@ -35,6 +38,14 @@ interface TitleBarProps {
 }
 
 const TERMINAL = 'Terminal: open a terminal in the project folder, where VICE (x64sc) is on PATH and kickass <file.asm> runs Kick Assembler';
+
+/** Build & Run's tooltip: what builds the project, and what is started where (spec 13.2: Mimir's C64 or VICE) */
+const buildTitle = (p: TitleBarProps): string => {
+  const tool = p.asmTool ?? 'KickAss.jar';
+  if (p.runIn === 'vice') return `${p.snapshot ? `Build with ${tool} and restart the snapshot in VICE as it was taken, with the built program in its RAM` : p.cartridge ? `Build with ${tool}, rebuild the cartridge and start it in VICE` : `Build with ${tool} and run in VICE`} (F5). The arrow's menu runs it in Mimir's C64 instead`;
+  const what = p.snapshot ? 'restart the snapshot in Mimir\'s C64 as it was taken, with the built program in its RAM' : p.cartridge ? 'start the cartridge in Mimir\'s C64' : 'run in Mimir\'s C64';
+  return `Build with ${tool} and ${what} (F5): Debug in Mimir going on in the C64's time, its screen beside the listing; Pause, Step and Stop in the debugger's bar. The arrow's menu runs it in VICE instead`;
+};
 
 export function TitleBar(p: TitleBarProps) {
   return (
@@ -65,9 +76,9 @@ export function TitleBar(p: TitleBarProps) {
         <button className="icon-btn" onClick={p.onEditor} disabled={p.busy} aria-label="Editor" title={`Open the export in ${p.editor ?? 'an external editor (Sublime Text, Visual Studio Code; Settings → Toolchain)'}: its folder, with the first .asm file open. The project is exported first when it has not been`}><Icon name="code" /></button>
         {/* Build & Run, and beside it the menu with Verify and Export (spec 14.1, Titelraden) */}
         <span className="tb-split">
-          <button className="btn primary" onClick={p.onBuild} disabled={p.busy} title={p.snapshot ? `Build with ${p.asmTool ?? 'KickAss.jar'} and restart the snapshot in VICE as it was taken, with the built program in its RAM (F5)` : p.cartridge ? `Build with ${p.asmTool ?? 'KickAss.jar'}, rebuild the cartridge and start it in VICE (F5)` : `Build with ${p.asmTool ?? 'KickAss.jar'} and run in VICE (F5)`}><Icon name="play" /><span className="hide-narrow">Build &amp; Run</span></button>
+          <button className="btn primary" onClick={p.onBuild} disabled={p.busy} title={buildTitle(p)}><Icon name="play" /><span className="hide-narrow">Build &amp; Run</span></button>
           <button className="btn primary tb-split-more" onMouseDown={e => e.stopPropagation()} onClick={p.onBuildMenu} disabled={p.busy} aria-label="Build, verify and export" aria-haspopup="menu" aria-expanded={p.buildOpen}
-            title={`Verify the round-trip (F7), export the ${p.asmTool === '64tass' ? '64tass' : 'Kick Assembler'} project to a folder (Ctrl+E), open it in an editor or a terminal`}><Icon name="down" size={12} /></button>
+            title={`Where Build & Run runs the program (now ${p.runIn === 'vice' ? 'VICE' : 'Mimir\'s C64'}; the other is a click away), verify the round-trip (F7), export the ${p.asmTool === '64tass' ? '64tass' : 'Kick Assembler'} project to a folder (Ctrl+E), open it in an editor or a terminal`}><Icon name="down" size={12} /></button>
         </span>
         <button className="icon-btn" onClick={p.onSettings} aria-label="Settings" title="Settings (Ctrl+,): the theme is on its General page"><Icon name="sliders" /></button>
         <button className="icon-btn only-narrow" aria-label="Toggle inspector" onClick={p.onToggleInspector}><Icon name="panel" /></button>

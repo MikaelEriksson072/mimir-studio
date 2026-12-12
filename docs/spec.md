@@ -2748,7 +2748,7 @@ out here*, *Remove the runs*, ångra och Sindris körning ur paletten; Unpack so
 | Kopiera rader | `Ctrl+C` i listningen, högerklick → *Copy N selected lines* / *Copy line*, kommandopaletten | Markeringens rader som källkoden skriver dem, i ordning och med indrag: instruktioner och data, etiketter och kommentarsrader inuti den, och rubriken på ett block som markeringen täcker helt. Ett ihopfällt block i markeringen följer med helt. Utan markering kopieras raden vid markören. Text som markerats med musen någon annanstans (loggen, inspektorn) kopieras som vanligt |
 | Ångra / gör om | `Ctrl+Z` / `Ctrl+Y` | Hela projektet; senaste åtgärden visas i tooltip |
 | Kommandopalett | `Ctrl+Shift+P`, `F1` | Alla kommandon sökbara |
-| Verifiera / bygg och kör | `F7` / `F5` | Round-trip / KickAss + VICE |
+| Verifiera / bygg och kör | `F7` / `F5` | Round-trip / KickAss + Mimirs C64 (eller VICE, valt i menyn vid *Build & Run*, 13.2) |
 | Bygg och kör i en debugger | `Shift+F5` | KickAss + Retro Debugger eller C64 Debugger, startat som i VICE (13.2b) |
 | Brytpunkt för debuggern på raden | `F8` | sätts eller tas bort på en instruktionsrad (13.2b) |
 | Bevaka radens adress i debuggern | `Shift+F8` | sätts eller tas bort (13.2b) |
@@ -5095,7 +5095,8 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   "Reac". Nu är *Split*, *Cycles*, *Block…* och *C64 screen* sina ikoner (namnen i tipsen och för skärmläsare,
   `.asm-view`), *Language* är borta ur raden (statusraden säger språket, inställningarna byter det), och *Run* och
   *Debug* är var sin knapp i två delar (`.tb-split`, som *Build & Run* i titelraden, 14.1 *Titelraden*). Pilen vid
-  *Run* (*Build and release*) har en meny (`runMenu`): *Run* (`Ctrl+Enter`), *Build* med verktyget, utan att starta
+  *Run* (*Build and release*) har en meny (`runMenu`): var *Run* startar programmet, *Mimir's C64* eller *VICE* med en bock
+  (ett klick kör där och gör det till *Run*s, 13.2 *Var programmet körs*), *Build* med verktyget, utan att starta
   (`Ctrl+Shift+B`), *Release…* och *Start it in Retro Debugger or C64 Debugger* (`Shift+F5`); pilen är grå som *Run*
   (ingen huvudfil, ett bygge pågår). Pilen vid *Debug* (*What Debug runs in*, samma namn som i re-assemblerns flikrad)
   har valet som stod i *Runs in* (`debugMenu`): *The whole C64* / *Mimir's 6510, memory only*, med en bock; den är
@@ -5261,7 +5262,8 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     Ctrl+Shift+O) räknar ett makros, en funktions och ett pseudokommandos namn som definierat där direktivet namnger det,
     och 64tass `.name` som ett anrop när källan har ett sådant makro.
 - **Run** (Ctrl+Enter, F5) skriver det som inte är skrivet, bygger huvudfilen med KickAss.jar eller 64tass i dess mapp
-  (`toolchain:build`, PRG:n i `out\` bredvid) och startar den i VICE med etiketterna (`toolchain:run`). **Build**
+  (`toolchain:build`, PRG:n i `out\` bredvid) och startar den i Mimirs C64, Debug i hela C64:an som går vidare med en
+  gång, eller med VICE valt i pilens meny i VICE med etiketterna (`toolchain:run`; 13.2 *Var programmet körs*). **Build**
   (Ctrl+Shift+B) bygger utan att starta. Byggets problem (fil och rad från huvudfilens mapp) visas under *Problems*, som
   markeringar och i listan, och editorn öppnar det första felet.
   - **Byggets problem i en fil som har ändrats sedan** (2026-12-11). Ett problem gäller filens text som bygget läste den
@@ -7365,6 +7367,28 @@ fönster under 720 px har sidorna på en rad över sidan. Meddelanden som säger
 | Exomizer | den medföljande Exomizer 3.1.1 i installationen (`resources\exomizer\exomizer.exe`); i ett utvecklingsbygge den som hittas i `C:\C64` (och `win32\` i undermappar), `EXOMIZER` eller `PATH`, annars tom | Packar det byggda programmet i vyn Pack (13.8) |
 
 ### 13.2 Bygg och kör (F5)
+
+**Var programmet körs** (2026-12-12; användaren: "run/build både i re-assembler och assembler använd mimir emulation
+som standard, låt användaren välja vice run i dropdown meny"). *Build & Run* i titelraden (`F5`, Build-panelens *Run*,
+paletten) och Assemblerns *Run* (`Ctrl+Enter`, `F5`, 10.7) startar programmet i **Mimirs C64** om inte VICE är valt:
+bygget och verifieringen går som förut (skripten som körs före Build & Run också), och sedan startar *Debug i Mimir*
+(13.2c) i hela C64:an (Sindri med VICE:s ROM:ar) från programmets start och går genast vidare i C64:ans tid, med skärmen
+bredvid listningen och felsökarens rad (*Pause*, *Step*, *Stop*). En Debug som pågår stoppas och den nya startar från
+början. Disken i station 8, bandet i datasetten, en cartridge och en snapshot följer med som för Debug. Vad *Debug* är
+inställd att köra i (minne eller hela C64:an, pilen vid *Debug*) ändras inte: körningen är alltid i hela C64:an
+(`ReasmStartOptions.once`; Assemblern: `startDebug`s `as`). Skript som körs före Build & Run och ändrar det byggda
+programmet ger de ändrade filerna (`ReasmStartOptions.files`, i projektets filers ställe). Utan VICE:s ROM:ar säger
+re-assemblern att hela C64:an behöver dem; Assemblern kör då i Mimirs 6510, bara minne, som dess Debug gör. Byggloggen
+får `> Mimir's C64 runs it: Debug in Mimir, RUN typed at READY, on in the C64's time`, och en toast säger att VICE finns
+i menyn. Assemblern kör det Mimir assemblerar av källan (som dess Debug, med raderna och brytpunkterna); gav KickAss.jar
+eller 64tass en PRG med andra byte säger en varning det (`prgDiff`: laddadress, längd eller antal byte som skiljer).
+**Valet** står i menyn på pilen bredvid knappen, överst under rubriken *Build & Run (F5) runs it in* (Assemblern: *Run
+(Ctrl+Enter, F5) starts it in*): *Mimir's C64: …* och *VICE (x64sc): …*, med en bock vid det som gäller och tangenten vid
+det. Ett klick på ett av dem kör där med en gång och gör det till knappens från och med nu (`UiState.runIn`,
+`kr.runIn`, sparas mellan starter, samma val för re-assemblern och Assemblern). Paletten har `build-other`: kör i
+det andra och byt. Knappens tips säger var den kör. Skripts `build.run()` och en körning som ett skript ber Assemblern
+om (`assembler`, `then: 'run'`) startar VICE som förut, oavsett valet.
+Kortet *Program start* beskriver fortfarande hur VICE startar programmet. Stegen nedan är körningen i VICE.
 
 1. Spara/exportera projektet till projektmappen (eller temporär mapp).
 2. `java -jar KickAss.jar main.asm -odir out -vicesymbols -showmem` (ett projekt för 64tass: `64tass -a -C --cbm-prg -o out/main.prg --vice-labels -l out/main.vs main.asm`, 11.8).

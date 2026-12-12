@@ -50,7 +50,8 @@ test('Settings: pages by group, More, a search over every page, and the page it 
     await expect(dialog.locator('#set-tab-general')).toHaveClass(/dim/);
 
     await search.fill('snapshot');
-    await expect(found.locator('.set-crumb')).toHaveText(['Project › Analysis', 'Toolchain › VICE & music', 'Toolchain › Debuggers']);
+    // (the library's folder keeps the debugger's snapshots too, spec 10.6)
+    await expect(found.locator('.set-crumb')).toHaveText(['App › General', 'Project › Analysis', 'Toolchain › VICE & music', 'Toolchain › Debuggers']);
     // the word only in what More says: it is open
     await expect(found).toContainText('A VICE snapshot is restarted in C64 Debugger');
     await expect(found.locator('mark').first()).toHaveText(/^snapshot$/i);

@@ -27,7 +27,7 @@ import {
   addRunSeed, dropRunSeed, ownRun, runSeedText, seedFromCover, seedFromFileUse, type RunSeedPart,
 } from '@mimir/core';
 import { forgetUnsavedWork, keepDeclinedWork, keepUnsavedWork, newProjectSettings, unsavedWork, unsavedWorkChanged, useProject, workChanged } from './store/project';
-import { useUi, type Activity, type BottomTab, type EditorTab, type InspectorMode } from './store/ui';
+import { useUi, type Activity, type BottomTab, type EditorTab, type InspectorMode, type RunIn } from './store/ui';
 import { runScreenSize, useScripts, type GuideTo, type LibraryScript } from './store/scripts';
 import type { GuidePlace } from './components/ScriptGuide';
 import { exampleTemplate } from './lib/guide';
@@ -2064,7 +2064,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     if (r.git?.ok) await ignoreOut(r.home.dir);
     setAsmContinue(null);
     enter(made, r.home); resetView(); setExportDir(null);
-    toast(`${r.home.name} is an Assembler project of the program${gitNote(r).text}: ${s.main} is its main file, ${s.blocks === 1 ? 'a block' : `${s.blocks} blocks`} marked in its source; Run (F5) builds it and starts it in VICE`, 'ok');
+    toast(`${r.home.name} is an Assembler project of the program${gitNote(r).text}: ${s.main} is its main file, ${s.blocks === 1 ? 'a block' : `${s.blocks} blocks`} marked in its source; Run (F5) builds it and starts it in ${useUi.getState().runIn === 'vice' ? 'VICE' : 'Mimir\'s C64'}`, 'ok');
   };
   /** a project file dropped on the window: its folder is not known, so it is work without a project */
   const openDroppedProject = (p: Project, name: string) => { setMediaReady(false); leaveProject(); replace(p); resetView(); void restoreMedia(p); toast(`Opened project ${name} as work without a project: Save creates a project from it`, 'ok'); };
@@ -3850,7 +3850,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     if (r.exports && !(await exportProject(r.exports.elsewhere, { request: r.exports, changed, script: name })) && (r.builds?.length || r.plays?.length || r.library?.length)) { toast(`"${name}": the export was not written, so what it asked to build, start and play was not done`, 'warn'); return; }
     for (const b of r.builds ?? []) {
       if (b.kind === 'verify') { const v = await runVerify(); if (!v?.ok) return; continue; }
-      if (b.kind === 'run') { await runBuild(b.debugger); continue; }
+      // (a script's Build & Run starts VICE, as build.run() says, whatever Build & Run's arrow picked)
+      if (b.kind === 'run') { await runBuild(b.debugger, 'vice'); continue; }
       const emu = b.debugger ? debuggerName : 'VICE';
       if (!kr) return needDesktop();
       try {
@@ -4905,10 +4906,39 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         kick: res.kick ? { ...res.kick, compared: res.kick.compared.map((x, i) => (prgs[i] ? { ...x, prg: prgs[i], prgPath: `${w.dir}/${names[i]}` } : x)) } : res.kick };
     } catch (e) { toast(`${errorText(e) === 'stopped' ? 'The script was stopped' : errorText(e)}: ${emu} was not started`, 'err'); return null; }
   };
-  /** Build & Run: build and verify, then start the program in VICE (F5), or (`inDebugger`, Shift+F5) in the debugger
-   *  Settings → Toolchain names, the way VICE starts it (spec 13.2b) */
-  const runBuild = async (inDebugger = false) => {
+  /** Build & Run in Mimir's C64 (spec 13.2): built and verified as for VICE, the scripts that run before Build & Run
+   *  too, then Debug in Mimir from the program's start in the whole C64, going on at once in the C64's time with its
+   *  screen beside the listing (the disk in drive 8 and the tape in the datasette as Debug has them). A Debug going on is
+   *  stopped for it; what Debug is set to run in stays as it was picked. */
+  const runInMimir = async () => {
+    const emu = 'Mimir\'s C64';
+    const verified = await runVerify({ quiet: true });
+    setUi({ bottom: 'build', panelOpen: true });
+    if (!verified) return;
+    if (!verified.ok) { toast(`Build failed verification; ${emu} was not started`, 'err'); return; }
+    const res = await withBuildScripts(verified, emu);
+    if (!res) return;
+    // (what the scripts changed is run: the built files in the place of the project's)
+    const files = res === verified ? null : res.V.results.map(x => (x.prg && x.prg.length > 2 ? { load: x.prg[0] | (x.prg[1] << 8), bytes: x.prg.slice(2) } : null));
+    const g = () => reasmDbgRef.current;
+    if (g().now().d) g().stop(true);
+    showDebugTab();
+    setBuildBusy(`Starting ${emu}`);
+    try { await g().start(null, true, null, 'c64', undefined, { files, once: true }); } finally { setBuildBusy(null); }
+    const d = g().now().d;
+    if (!d) { setBuild(b => b && { ...b, log: `${b.log}\n\n> ${emu} was not started (the message says why). VICE is in the menu on the arrow beside Build & Run` }); return; }
+    const { project: p } = latest.current, m = d.m;
+    const how = !(m instanceof AsmC64) ? 'in memory only' : p.cart ? 'the cartridge started from the C64\'s reset' : m.typed ? `${m.typed} typed at READY` : 'the snapshot gone on from as it was taken';
+    const has = d.has.length ? `, ${d.has.join(' and ')}` : '';
+    setBuild(b => b && { ...b, log: `${b.log}\n\n> ${emu} runs it: Debug in Mimir, ${how}${has}${files ? ', the built program as the scripts left it' : ''}, on in the C64's time` });
+    toast(`${emu} runs it (${how}${has}): Pause, Step and Stop are in the debugger's bar. VICE is in the menu on the arrow beside Build & Run`, 'ok');
+  };
+  /** Build & Run: build and verify, then start the program where Build & Run runs it (`where`; missing: the one picked
+   *  on its arrow, UiState.runIn): in Mimir's C64 (runInMimir) or in VICE (F5); or (`inDebugger`, Shift+F5) in the
+   *  debugger Settings → Toolchain names, the way VICE starts it (spec 13.2b) */
+  const runBuild = async (inDebugger = false, where: RunIn = useUi.getState().runIn) => {
     if (!kr) return needDesktop();
+    if (!inDebugger && where === 'mimir') return runInMimir();
     const emu = inDebugger ? debuggerName : 'VICE';
     const verified = await runVerify({ quiet: true });
     setUi({ bottom: 'build', panelOpen: true });
@@ -5652,7 +5682,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     // (on an Assembler project's Assembler tab the panel under the code is its output: spec 10.7, En panel under)
     { id: 'panel', label: 'Toggle bottom panel', key: 'Ctrl+J', run: () => { if (asmMode && useUi.getState().tab === 'asm') { const a = useAssembler.getState(); a.set({ outFolded: !a.outFolded, outOpen: a.outFolded }); } else setUi({ panelOpen: !useUi.getState().panelOpen }); } },
     { id: 'verify', label: 'Verify round-trip (re-assemble and compare)', key: 'F7', run: () => void runVerify() },
-    { id: 'build', label: `Build with ${asmTool} & run in VICE`, key: 'F5', run: () => void runBuild() },
+    { id: 'build', label: `Build with ${asmTool} & run in ${ui.runIn === 'vice' ? 'VICE' : 'Mimir\'s C64 (Debug in Mimir going on, the whole C64)'}`, key: 'F5', run: () => void runBuild() },
+    { id: 'build-other', label: `Build with ${asmTool} & run in ${ui.runIn === 'vice' ? 'Mimir\'s C64 (Debug in Mimir going on, the whole C64)' : 'VICE'}, and F5 from now on`, run: () => { const w: RunIn = ui.runIn === 'vice' ? 'mimir' : 'vice'; setUi({ runIn: w }); void runBuild(false, w); } },
     { id: 'build-debugger', label: `Build with ${asmTool} & run in ${debuggerName} (started as in VICE; Settings → Toolchain picks the debugger)`, key: 'Shift+F5', run: () => void runBuild(true) },
     { id: 'pack', label: `Pack with ${project.pack?.packer === 'exomizer' ? 'Exomizer' : 'Brokkr'} (build, verify, pack as the Pack view says)`, run: () => void runPack() },
     { id: 'pack-view', label: 'Show the Pack view (Exomizer)', run: () => setUi({ activity: 'pack', sidePanel: true }) },
@@ -5709,7 +5740,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   const asmTool2 = stored.asm?.lang === '64tass' ? '64tass' : 'KickAss.jar';
   const commands: Command[] = asmMode ? [
     { id: 'tab-asm', label: 'Show the Assembler: the project\'s sources, checked as you type', run: () => setUi({ tab: 'asm' }) },
-    { id: 'build', label: `Run: build the main file with ${asmTool2} and start it in VICE`, key: 'F5', run: () => asmAsk('run') },
+    { id: 'build', label: `Run: build the main file with ${asmTool2} and start it in ${ui.runIn === 'vice' ? 'VICE' : 'Mimir\'s C64 (Debug going on, the whole C64)'}`, key: 'F5', run: () => asmAsk('run') },
+    { id: 'build-other', label: `Run: build the main file with ${asmTool2} and start it in ${ui.runIn === 'vice' ? 'Mimir\'s C64 (Debug going on, the whole C64)' : 'VICE'}, and F5 from now on`, run: () => { setUi({ runIn: ui.runIn === 'vice' ? 'mimir' : 'vice' }); asmAsk('run'); } },
     { id: 'asm-build', label: `Build the main file with ${asmTool2}, without starting it`, run: () => asmAsk('build') },
     { id: 'asm-debug', label: 'Debug the program a step at a time (the Assembler tab: Runs in memory only or the whole C64)', run: () => { setUi({ tab: 'asm' }); asmAsk('debug'); } },
     { id: 'asm-pack', label: `Pack with ${project.pack?.packer === 'exomizer' ? 'Exomizer' : 'Brokkr'}: build the main file with ${asmTool2} and pack it as the Pack view says`, run: () => { setUi({ activity: 'pack', sidePanel: true }); void runPack(); } },
@@ -6457,13 +6489,19 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   };
   /** the debugger's bar is over the view (the listing, the source, Memory, Graphics or Cheats) */
   const dbgBar = reasmDbg.on && !!reasmDbg.d && (tab === 'listing' || tab === 'source' || tab === 'mem' || tab === 'gfx' || tab === 'cheats');
-  /** the title bar's menu beside Build & Run (spec 14.1, Titelraden): Build & Run again, Verify and Export, which had
+  /** the title bar's menu beside Build & Run (spec 14.1, Titelraden): where Build & Run runs the program (Mimir's C64 or
+   *  VICE: the one clicked runs it now and is Build & Run's from then on, spec 13.2), Verify and Export, which had
    *  buttons of their own, and the external editor and the terminal, which are icons beside it */
   const buildMenu = (e: ReactMouseEvent<HTMLElement>) => {
     if (menu?.owner === 'build') { setMenu(null); return; }
     const r = e.currentTarget.getBoundingClientRect(), tool = asmTool === '64tass' ? '64tass' : 'Kick Assembler';
+    const what = project.cart ? 'start the rebuilt cartridge' : project.files.some(f => f.vsf) ? 'restart the snapshot' : 'run';
+    const runIn = (w: RunIn) => { setUi({ runIn: w }); void runBuild(false, w); };
     setMenu({ owner: 'build', x: r.right, y: r.bottom + 2, items: [
-      { label: `Build with ${asmTool} and ${project.cart ? 'start the rebuilt cartridge' : project.files.some(f => f.vsf) ? 'restart the snapshot' : 'run'} in VICE`, key: 'F5', icon: 'play', run: () => void runBuild() },
+      { header: 'Build & Run (F5) runs it in' },
+      { label: `Mimir's C64: build with ${asmTool} and ${what} there, Debug in Mimir going on`, key: ui.runIn === 'mimir' ? 'F5' : undefined, checked: ui.runIn === 'mimir', run: () => runIn('mimir') },
+      { label: `VICE (x64sc): build with ${asmTool} and ${what} there`, key: ui.runIn === 'vice' ? 'F5' : undefined, checked: ui.runIn === 'vice', run: () => runIn('vice') },
+      { sep: true },
       { label: 'Verify the round-trip: re-assemble and compare byte by byte', key: 'F7', icon: 'check', run: () => void runVerify() },
       { sep: true },
       { label: `Export the ${tool} project to a folder…`, key: 'Ctrl+E', icon: 'folder', run: () => void exportProject() },
@@ -6486,7 +6524,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   return (
     <AssemblerContext.Provider value={asm}>
     <div className={cx('app', drawer && `drawer-${drawer}`, !sidePanel && 'side-closed', inspMode === 'auto' && 'insp-auto', scriptsFull && 'scripts-full')} style={{ '--side-w': sizes.side + 'px', '--insp-w': sizes.insp + 'px', '--bottom-h': sizes.bottom + 'px' } as React.CSSProperties}>
-      <TitleBar asm={asmMode} asmTool={asmTool} projectName={project.name} home={home?.name ?? null} changed={unsavedChanges} onProject={projectMenu} undoLabel={undoLabel} canRedo={!!future.length} busy={!!buildBusy} snapshot={project.files.some(f => f.vsf)} cartridge={!!project.cart}
+      <TitleBar asm={asmMode} asmTool={asmTool} projectName={project.name} home={home?.name ?? null} changed={unsavedChanges} onProject={projectMenu} undoLabel={undoLabel} canRedo={!!future.length} busy={!!buildBusy} snapshot={project.files.some(f => f.vsf)} cartridge={!!project.cart} runIn={ui.runIn}
         onFile={fileMenu} fileOpen={menu?.owner === 'file'} onUndo={undo} onRedo={redo} onPalette={() => setModal('palette')}
         onBuild={() => void runBuild()} onBuildMenu={buildMenu} buildOpen={menu?.owner === 'build'} onTerminal={() => void openTerminal()}
         editor={editors?.current?.name ?? null} onEditor={() => void openEditor()}

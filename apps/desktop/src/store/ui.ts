@@ -15,6 +15,8 @@ export type InspectorMode = 'open' | 'auto';
 /** how the Explorer lists the mounted disk: Mimir's own list, or the C64's screen after LOAD"$",8 and LIST (its font,
  *  PETSCII and colours) */
 export type DiskLook = 'mimir' | 'c64';
+/** where Build & Run and the Assembler's Run start the program (UiState.runIn) */
+export type RunIn = 'mimir' | 'vice';
 /** what the listing's left column shows: the memory address of the line, or its line number in the .asm file */
 export type Gutter = 'addr' | 'line';
 /** the Graphics tab: memory as characters, sprites or bitmaps, and how it is drawn */
@@ -123,6 +125,9 @@ interface UiState {
   quickPack: PackPrefs;
   /** New project makes a git repository in the project's folder too (the box as it was ticked last) */
   newProjectGit: boolean;
+  /** where Build & Run (F5) and the Assembler's Run start the program: in Mimir's own C64 (Debug in Mimir going on, the
+   *  whole C64) or in VICE; picked on the arrow beside the button (spec 13.2, 10.7) */
+  runIn: RunIn;
   /** the side panel's sections opened in this run (by id); not persisted: every section is closed when the app starts */
   sideOpen: string[];
   /** the Blocks view's folders (a block type each) opened in this run; not persisted: every folder is closed when the app starts */
@@ -141,7 +146,7 @@ export const OWN_BM_COLORS = 8;
 export const bmColorsOf = (saved: unknown): string[] =>
   Array.from({ length: OWN_BM_COLORS }, (_, i) => { const c = Array.isArray(saved) ? saved[i] : null; return typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c) ? c.toLowerCase() : ''; });
 
-const PERSIST = ['theme', 'tab', 'sidePanel', 'panelOpen', 'inspector', 'welcome', 'heatFit', 'gutter', 'cycles', 'offsets', 'textCols', 'gfxPictures', 'dataGraphs', 'autoUnpack', 'followQuicksave', 'startScreen', 'overview', 'diskLook', 'autoMerge', 'learnRoutines', 'asmSuggest', 'formatAssist', 'asmFormat', 'commentBlocks', 'quickPack', 'newProjectGit', 'bmColors', 'gfx', 'mon', 'sizes'] as const;
+const PERSIST = ['theme', 'tab', 'sidePanel', 'panelOpen', 'inspector', 'welcome', 'heatFit', 'gutter', 'cycles', 'offsets', 'textCols', 'gfxPictures', 'dataGraphs', 'autoUnpack', 'followQuicksave', 'startScreen', 'overview', 'diskLook', 'autoMerge', 'learnRoutines', 'asmSuggest', 'formatAssist', 'asmFormat', 'commentBlocks', 'quickPack', 'newProjectGit', 'runIn', 'bmColors', 'gfx', 'mon', 'sizes'] as const;
 
 export const useUi = create<UiState>((set) => ({
   theme: store.get<Theme>('kr.theme', 'dark'),
@@ -173,6 +178,7 @@ export const useUi = create<UiState>((set) => ({
   commentBlocks: commentPrefs(store.get<unknown>('kr.commentBlocks', null)),
   quickPack: { ...DEFAULT_PACK, ...store.get<Partial<PackPrefs>>('kr.quickPack', {}) },
   newProjectGit: store.get<unknown>('kr.newProjectGit', false) === true,
+  runIn: store.get<unknown>('kr.runIn', 'mimir') === 'vice' ? 'vice' : 'mimir',
   sideOpen: [],
   blkOpen: [],
   bmColors: bmColorsOf(store.get<unknown>('kr.bmColors', [])),

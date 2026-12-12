@@ -293,7 +293,7 @@ export function StartScreen({ resume, onStarted }: StartScreenProps) {
     await kr.assemblerWrite({ dir: r.home.dir, path: 'main.asm', text: asmTemplate(lang, name) });
     if (r.git?.ok) await ignoreOut(r.home.dir);
     enter(project, r.home);
-    onStarted(`Created the Assembler project ${r.home.name} in ${r.home.dir}${gitNote(r).text}: its main.asm is an empty program to write in, Run (F5) builds it and starts it in VICE`);
+    onStarted(`Created the Assembler project ${r.home.name} in ${r.home.dir}${gitNote(r).text}: its main.asm is an empty program to write in, Run (F5) builds it and starts it in ${useUi.getState().runIn === 'vice' ? 'VICE' : 'Mimir\'s C64'}`);
   };
   /** a folder of sources opened as an Assembler project: the project in it (its project file), or one made of it, its
    *  project file written into the folder (written for the assembler its main file looks written for) */

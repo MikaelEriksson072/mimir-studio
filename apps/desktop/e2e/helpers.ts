@@ -188,18 +188,20 @@ export async function fromFileMenu(page: Page, item: string): Promise<void> {
   await page.getByRole('menu').getByRole('menuitem', { name: item }).click();
 }
 
-/** A choice in the menu beside Build & Run in the title bar (spec 14.1, Titelraden): Verify, Export, …, e.g.
- *  `fromBuildMenu(page, /^Export/)` */
+/** A choice in the menu beside Build & Run in the title bar (spec 14.1, Titelraden): where it runs (Mimir's C64, VICE:
+ *  ticked items, run there), Verify, Export, …, e.g. `fromBuildMenu(page, /^Export/)` */
 export async function fromBuildMenu(page: Page, item: string | RegExp): Promise<void> {
   await page.locator('.titlebar').getByRole('button', { name: 'Build, verify and export' }).click();
-  await page.getByRole('menu').getByRole('menuitem', { name: item }).click();
+  const menu = page.getByRole('menu');
+  await menu.getByRole('menuitem', { name: item }).or(menu.getByRole('menuitemcheckbox', { name: item })).click();
 }
 
 /** A choice in the menu on the arrow beside the Assembler's Run (spec 10.7, Assemblerns verktygsrad): Build, Release…,
  *  the external debugger, e.g. `fromAsmRunMenu(page, /^Build /)` */
 export async function fromAsmRunMenu(page: Page, item: string | RegExp): Promise<void> {
   await page.locator('.asm-toolbar').getByRole('button', { name: 'Build and release' }).click();
-  await page.getByRole('menu').getByRole('menuitem', { name: item }).click();
+  const menu = page.getByRole('menu');
+  await menu.getByRole('menuitem', { name: item }).or(menu.getByRole('menuitemcheckbox', { name: item })).click();
 }
 
 /** What the Assembler's Debug runs the program in, picked from the menu on the arrow beside Debug (spec 10.7,
