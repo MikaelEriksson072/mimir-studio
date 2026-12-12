@@ -8758,8 +8758,11 @@ Ultimates som finns (ett UDP-datagram `json…` till port 64, som enheterna svar
 värdnamn och om de har lösenord); ett klick på en hittad tar dess adress. Samma två rutor och knappar finns i
 fönstret nedan, så adressen kan ges där den behövs.
 
-**Fönstret C64 Ultimate.** Titelradens knapp *C64 Ultimate* (ett chip med nätverksvågor; i accentfärgen när
-enheten har svarat) och palettens *C64 Ultimate…* öppnar det. Överst adressen, lösenordet, *Connect* (sparar
+**Fönstret C64 Ultimate.** Titelradens knapp *Ultimate* (ett chip med nätverksvågor och namnet bredvid; i
+accentfärgen när enheten har svarat; i ett smalt fönster bara ikonen) öppnar det, liksom *C64 Ultimate…: its
+window* i Build-menyn och i menyn på Assemblerns Run-pil, och palettens *C64 Ultimate…*. Knappen var först bara
+ikonen, och användaren hittade den inte: "det är svårt att nå c64 ultimate menyn, hittar bara den på command
+paletten". Överst adressen, lösenordet, *Connect* (sparar
 adressen och frågar enheten; *Refresh* när den redan svarat) och statusraden: `Connected: Ultimate 64 Elite "u64",
 firmware 3.14d, core 1.49 at 192.168.1.64`, eller felet i ord. Sedan:
 
@@ -8828,10 +8831,12 @@ och e2e `ultimate.spec.ts` (fönstret med alla delar, Build & Run med RUN, SYS o
 "voltron", firmware 1.1.0, core 1.49): *Find on the network* hittar den (dess svar är ett av kärnans test: produkten
 heter där `C64 Ultimate (V1.49) 1.1.0`, som `ultimateProduct` läser som `C64 Ultimate`), och utan lösenord svarar
 den 403 på varje anrop, som Mimir säger som `The C64 Ultimate at … has a network password: set it in Settings →
-Toolchain → C64 Ultimate`. **Anropen bakom lösenordet är inte prövade mot den** (lösenordet skrivs in av
-användaren, inte av den som bygger). Det dokumentationen inte säger och som därför är antaget: att filer tas som
-anropets råa kropp (inte multipart), att `readmem` visar bussen (ROM där det är inbankat), och hur länge `load_prg`
-dröjer innan READY.
+Toolchain → C64 Ultimate`. Med lösenordet inskrivet i Settings (av användaren, inte av den som bygger) styr användaren enheten från Mimir:
+"jag kan styra ultimate, så lösenords delen fungerar", och på frågan om Build & Run (Alt+F5) och minnesläsningen
+också fungerade mot den: "Ja, allt fungerar" (2026-12-12). Det dokumentationen inte säger, och som därmed håller
+på en Commodore 64 Ultimate med firmware 1.1.0: filer tas som anropets råa kropp (inte multipart), och minnet läses
+med `readmem`. Inte mätt av den som bygger: hur länge `load_prg` dröjer innan READY (Mimir väntar högst 6 s), och
+en Ultimate-II+ eller Ultimate 64 med firmware 3.x är inte prövad.
 
 Mina val, inte användarens ord: vilka delar fönstret har, att Build & Run på Ultimaten är en egen tangent (Alt+F5)
 och inte ett val för F5, att disken läggs i drive A och programmet laddas från den när det är diskens första fil,

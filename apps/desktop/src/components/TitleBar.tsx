@@ -49,10 +49,11 @@ const buildTitle = (p: TitleBarProps): string => {
   return `Build with ${tool} and ${what} (F5): Debug in Mimir going on in the C64's time, its screen beside the listing; Pause, Step and Stop in the debugger's bar. The arrow's menu runs it in VICE instead`;
 };
 
-/** the C64 Ultimate's button: lit once the device at the address set has answered */
+/** the C64 Ultimate's button, with its name beside the icon (the icon alone was not found: "hittar bara den på
+ *  command paletten"): lit once the device at the address set has answered */
 const ultimateButton = (p: TitleBarProps) => (
-  <button className={cx('icon-btn', p.ultimate === 'on' && 'ult-on')} onClick={p.onUltimate} aria-label="C64 Ultimate"
-    title={`C64 Ultimate: a real C64 on the network (${p.ultimate === 'none' ? 'none is set yet: its window asks for the address' : p.ultimate === 'on' ? 'connected' : 'its address is set'}). Run the program on it (Alt+F5), reset it, put disks in its drives, read and write its memory, type on it`}><Icon name="ultimate" /></button>);
+  <button className={cx('btn ghost ult-btn', p.ultimate === 'on' && 'ult-on')} onClick={p.onUltimate} aria-label="C64 Ultimate"
+    title={`C64 Ultimate: a real C64 on the network (${p.ultimate === 'none' ? 'none is set yet: its window asks for the address' : p.ultimate === 'on' ? 'connected' : 'its address is set'}). Run the program on it (Alt+F5), reset it, put disks in its drives, read and write its memory, type on it`}><Icon name="ultimate" /><span className="hide-narrow">Ultimate</span></button>);
 
 export function TitleBar(p: TitleBarProps) {
   return (

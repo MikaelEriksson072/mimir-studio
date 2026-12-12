@@ -2434,6 +2434,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       { label: `Mimir's C64: build ${main} with ${tool} and run it there, Debug going on`, key: runWhere === 'mimir' ? 'Ctrl+Enter' : undefined, checked: runWhere === 'mimir', run: () => runIn('mimir') },
       { label: `VICE (x64sc): build ${main} with ${tool} and start it there`, key: runWhere === 'vice' ? 'Ctrl+Enter' : undefined, checked: runWhere === 'vice', run: () => runIn('vice') },
       { label: `C64 Ultimate, a real C64 on the network: build ${main} with ${tool} and run it there`, key: 'Alt+F5', icon: 'ultimate', run: () => void runOnUltimate() },
+      { label: 'C64 Ultimate…: its window (reset, its drives, its memory, its keyboard, the address)', icon: 'ultimate', run: () => ultimateWindow() },
       { sep: true },
       { label: `Build ${main} with ${tool}, without starting it`, key: 'Ctrl+Shift+B', run: () => void doBuild(false) },
       { label: 'Release… (a disk, tape or cartridge image of it, or a PRG)', run: onRelease },

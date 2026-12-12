@@ -6669,6 +6669,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       { sep: true },
       { header: 'On a real C64, over the network' },
       { label: toolchain.ultimateHost.trim() ? `C64 Ultimate at ${toolchain.ultimateHost.trim()}: build with ${asmTool} and ${project.cart ? 'start the rebuilt cartridge' : 'run'} on it` : `C64 Ultimate: build with ${asmTool} and run on it (its address is asked for first)`, key: 'Alt+F5', icon: 'ultimate', run: () => void runOnUltimate() },
+      { label: 'C64 Ultimate…: its window (reset, its drives, its memory, its keyboard, the address)', icon: 'ultimate', run: () => setModal('ultimate') },
       { sep: true },
       { label: 'Verify the round-trip: re-assemble and compare byte by byte', key: 'F7', icon: 'check', run: () => void runVerify() },
       { sep: true },

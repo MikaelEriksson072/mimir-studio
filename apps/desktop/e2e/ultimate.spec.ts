@@ -43,6 +43,12 @@ test('the C64 Ultimate window: the address kept, the machine\'s buttons, a disk 
 
     await test.step('with no address: the button says so, its window asks for one and its buttons are off', async () => {
       await expect(titleButton(page)).toHaveAttribute('title', /none is set yet/);
+      // the button has its name beside the icon, and the window is in the Build menu too
+      await expect(titleButton(page)).toHaveText('Ultimate');
+      await fromBuildMenu(page, /^C64 Ultimate…: its window/);
+      await expect(win(page)).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(win(page)).toBeHidden();
       await titleButton(page).click();
       await expect(status(page)).toContainText('No address is set');
       await expect(win(page).getByRole('region', { name: 'Machine' }).getByRole('button', { name: 'Reset', exact: true })).toBeDisabled();
@@ -245,6 +251,10 @@ test.describe('from the start screen', () => {
     expect(fake.ran!.file[0] | (fake.ran!.file[1] << 8)).toBe(0x0801);
 
     // the menu on Run's arrow, and the key
+    await fromAsmRunMenu(page, /^C64 Ultimate…: its window/);
+    await expect(status(page)).toContainText('Connected:');
+    await page.keyboard.press('Escape');
+    await expect(win(page)).toBeHidden();
     const n = fake.calls.length;
     await fromAsmRunMenu(page, /^C64 Ultimate, a real C64 on the network/);
     await expect.poll(() => fake.routes().slice(n), { timeout: 120_000 }).toEqual(['POST runners:run_prg']);

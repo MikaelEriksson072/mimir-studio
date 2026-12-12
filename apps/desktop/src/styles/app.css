@@ -3777,4 +3777,5 @@ select.sg-input { padding: 0 4px; }
 .ult-diffs li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .ult-diffs li.same b { color: var(--ok); }
 .ult-diffs li.differs b { color: var(--warn); }
-.titlebar .icon-btn.ult-on { color: var(--accent-hi); }
+.titlebar .ult-btn { gap: 6px; padding: 0 8px; }
+.titlebar .ult-btn.ult-on { color: var(--accent-hi); }
