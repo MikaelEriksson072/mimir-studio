@@ -40,6 +40,7 @@ import { exportWorker, useAnalysis, verifyInWorker } from './lib/analysis';
 import { PROJECT_FOLDERS } from '../shared/projects';
 import { bankAdr, cx, errorText, filesKey, ROW, store, uid } from './lib/util';
 import { mediaKept, mediaWanted } from './lib/media';
+import { attachC64CartAgain, detachC64Cart, pickC64Cart, useC64Cart } from './lib/c64cart';
 import { GUIDE_PDF_NAME, guidePdfPage } from './lib/guide-pdf';
 import { labelRefs } from './lib/labelrefs';
 
@@ -2646,6 +2647,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     if (t0 && !t0.header && !isT64(t0.tap) && tapes.some(t => t.bytes === t0.tap) && t0.file.format === 'cbm' && t0.file.header && startsAsItLoads(f0, false)) return 'LOAD';
     return null;
   })();
+  /** the cartridge attached to Mimir's C64 (spec 13.2h), and the one detached last */
+  const c64Cart = useC64Cart(s => s.cart), c64CartLast = useC64Cart(s => s.last);
   const reasmDbg = useReasmDebug({
     A, project, labels: dbgLabels, addrText: dbgAddr, namesIn: dbgNamesIn, nameOf: a => linkName(R, A, a).name, breakpoints: breakpointSet, breakOff: breakOffSet, breakInfo: project.breakInfo ?? NO_BREAK_INFO, onBreakList: showBreakList, onBreakpoint: toggleLiveBreakpoint, driveBreaks: driveBreakSet, driveLive: driveLiveSet, onDriveBreak: toggleDriveBreakpoint, breakConds: project.breakConds ?? NO_CONDS, names: scriptsNames, onBreakCond: openBreakCond, watches: project.watches ?? NO_WATCHES, accessStops: project.accessStops ?? NO_STOPS, accessLive: liveStops.accessStops, watchStops: watchList, onAccessStop: switchAccessStop, screenStops: screenList, onScreenMark: markScreenSquare, cheats: project.cheats ?? NO_CHEATS, valueOf: t => initValue(t, scriptsNames), disk: disk?.bytes ?? null, toast,
     onMenu: (x, y, items) => setMenu({ x, y, items }),
@@ -4945,7 +4948,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     const d = g().now().d;
     if (!d) { setBuild(b => b && { ...b, log: `${b.log}\n\n> ${emu} was not started (the message says why). VICE is in the menu on the arrow beside Build & Run` }); return; }
     const { project: p } = latest.current, m = d.m;
-    const how = !(m instanceof AsmC64) ? 'in memory only' : p.cart ? 'the cartridge started from the C64\'s reset' : m.typed ? `${m.typed} typed at READY` : 'the snapshot gone on from as it was taken';
+    const how = !(m instanceof AsmC64) ? 'in memory only' : m.attached ? `from the reset of ${m.attached}, attached to the C64, the program in memory and nothing typed` : p.cart ? 'the cartridge started from the C64\'s reset' : m.typed ? `${m.typed} typed at READY` : 'the snapshot gone on from as it was taken';
     const has = d.has.length ? `, ${d.has.join(' and ')}` : '';
     setBuild(b => b && { ...b, log: `${b.log}\n\n> ${emu} runs it: Debug in Mimir, ${how}${has}${files ? ', the built program as the scripts left it' : ''}, on in the C64's time` });
     toast(`${emu} runs it (${how}${has}): Pause, Step and Stop are in the debugger's bar. VICE is in the menu on the arrow beside Build & Run`, 'ok');
@@ -5638,6 +5641,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       { id: 'debug-loop', label: 'Debug: run the loop it is in to its end', key: 'Ctrl+F6', run: () => reasmDbg.loop() },
       { id: 'debug-pause', label: 'Debug: pause the run where it is', run: () => reasmDbg.pause() },
       ...(reasmDbg.canFreeze ? [{ id: 'debug-freeze', label: 'Debug: press the cartridge\'s freeze button', run: () => reasmDbg.freeze() }] : []),
+      ...(c64Cart ? [{ id: 'debug-cart-detach', label: `Debug: detach ${c64Cart.text} from Mimir's C64 (it starts the program as before)`, run: () => detachC64Cart(toast) }] : []),
       { id: 'debug-stop', label: 'Debug: stop debugging', key: 'Ctrl+Shift+F5', run: () => reasmDbg.stop() },
     ] : [
       { id: 'debug', label: `Debug in Mimir: run the program ${reasmDbg.kind === 'c64' ? 'in the whole C64' : 'in Mimir\'s 6510, memory only'} an instruction at a time, stopped before its first`, key: 'Ctrl+F5', run: () => startDebug() },
@@ -5652,6 +5656,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     ...(asmMode ? [] : [{ id: 'cheats', label: 'Cheats: find cheats in the game (search its memory as it runs, scan its code for lives and collisions)', run: () => openCheats() }]),
     { id: 'debug-tidy', label: dbgTidyOn ? 'Debug: keep the window as it is while debugging (the notes over the listing, the inspector)' : 'Debug: tidy the window while debugging (the notes over the listing and the inspector fold away, and the side panel after Debug in the Analysis overview)', run: () => { setDbgTidy(!dbgTidyOn); toast(dbgTidyOn ? 'The window stays as it is while the program is debugged' : 'While the program is debugged, the notes over the listing are left out and the inspector folds into its strip, and Debug in the Analysis overview folds the side panel: all are back when debugging stops', 'ok'); } },
     { id: 'debug-follow', label: reasmDbg.follow ? 'Debug: close the drive\'s code beside the listing' : 'Debug: follow the C64\'s and the drive\'s code side by side', run: () => { switchFollow(); toast(reasmDbg.follow ? 'The drive\'s code is closed' : 'While the whole C64 is debugged the 1541\'s code is beside the C64\'s live code, where its CPU is, and both are live as the program runs', 'ok'); } },
+    ...(!asmMode && !project.cart ? [{ id: 'debug-cart-attach', label: 'Debug: attach a cartridge to Mimir\'s C64… (.crt: an Action Replay or another freezer, a fast loader; the whole C64 starts from its reset, the program in memory)', run: () => void pickC64Cart(toast) }] : []),
     { id: 'debug-written', label: reasmDbg.stopWritten ? 'Debug: do not stop where the run jumps into code the program wrote' : 'Debug: stop where the run jumps into code the program wrote (an unpacker handing over)', run: () => { reasmDbg.setStopWritten(!reasmDbg.stopWritten); toast(reasmDbg.stopWritten ? 'Debug no longer stops where the run jumps into code the program wrote' : 'Debug stops where the run jumps into code the program wrote: at an unpacker\'s hand-over, the memory can be taken into the project', 'ok'); } },
     { id: 'debug-machine', label: reasmDbg.kind === 'c64' ? 'Debug runs in: Mimir\'s 6510, memory only (now the whole C64)' : 'Debug runs in: the whole C64 (now Mimir\'s 6510, memory only)', run: () => { reasmDbg.setKind(reasmDbg.kind === 'c64' ? 'memory' : 'c64'); toast(reasmDbg.kind === 'c64' ? 'Debug runs in Mimir\'s 6510 with the program\'s memory only: no ROMs or I/O' : 'Debug runs in the whole C64 (Sindri with VICE\'s ROMs)', 'ok'); } },
     { id: 'watch', label: 'Watch / stop watching the address at the cursor (in the debugger\'s watch list)', key: 'Shift+F8', run: () => { if (cursor != null) toggleWatch(cursor); } },
@@ -6484,6 +6489,15 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         { header: reasmDbg.on ? 'The next Debug runs in' : 'Debug runs in' },
         { label: 'The whole C64 (Sindri, VICE\'s ROMs)', checked: reasmDbg.kind === 'c64', run: () => reasmDbg.setKind('c64') },
         { label: 'Mimir\'s 6510, memory only', checked: reasmDbg.kind === 'memory', run: () => reasmDbg.setKind('memory') },
+        { sep: true } as MenuItem,
+      ]),
+      // (a cartridge attached to Mimir's C64, spec 13.2h: the whole C64 starts from its reset; not beside a cartridge
+      // project's own)
+      ...(project.cart ? [] : [
+        { header: 'Cartridge in the whole C64\'s expansion port' },
+        ...(c64Cart ? [{ label: `${c64Cart.text}: detach it`, checked: true, run: () => detachC64Cart(toast) }] : []),
+        { label: c64Cart ? 'Attach another cartridge… (.crt)' : 'Attach a cartridge… (.crt: an Action Replay, a fast loader)', run: () => void pickC64Cart(toast) },
+        ...(!c64Cart && c64CartLast ? [{ label: `Attach ${c64CartLast.text} again`, run: () => attachC64CartAgain(toast) }] : []),
         { sep: true } as MenuItem,
       ]),
       { label: 'Stop when it jumps into code it wrote', checked: reasmDbg.stopWritten, run: () => reasmDbg.setStopWritten(!reasmDbg.stopWritten) },

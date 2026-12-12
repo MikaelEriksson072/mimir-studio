@@ -24,10 +24,11 @@ import { asListed, copiedFrom, listedAt, liveBytes, liveLines, liveRangeText, li
 import { RunBack, VIC_SCREEN, type BackEnd, type BackFrame, type BackStops, type FilmMarks } from '@mimir/core';
 import { screenHitText, screenKey, type ScreenHit, type ScreenStop } from '@mimir/core';
 import { keepWatchSeen, newWatchState, watchAfter, watchBefore, watchCond, watchNext, watchOnSentence, watchSet, type WatchHit, type WatchSet, type WatchState, AsmC64, asmC64Text, asmEndText, asmLoopAt, asmLoopLeft, asmMachineMemory, c64Held, c64Key, C64Pace, C64_TURBO, PAL_CLOCK, cartModeName, crtMode, endedWell, h2, h4, reasmC64, reasmCallSite, reasmDebugProgram, reasmMachine, SPACE,
-  type AccessStop, type Addr, type AnalysisResult, type AsmC64DiskLoad, type AsmC64TapeLoad, type C64Key, type ReasmDebugProgram, type ReasmDebugProject, type RasterBeam, type Roms, type ScriptMachine, type VicScreen } from '@mimir/core';
+  type AccessStop, type Addr, type AnalysisResult, type AttachedCart, type AsmC64DiskLoad, type AsmC64TapeLoad, type C64Key, type ReasmDebugProgram, type ReasmDebugProject, type RasterBeam, type Roms, type ScriptMachine, type VicScreen } from '@mimir/core';
 import type { MenuItem, ToastKind } from '../lib/types';
 import { Icon } from '../lib/icons';
 import { cx, errorText, store } from '../lib/util';
+import { screenCart, useC64Cart } from '../lib/c64cart';
 import { runScreenSize, useScripts } from '../store/scripts';
 import { Splitter } from './Splitter';
 import { DebugFoldsCtx, DebugPanel, DebugSection, DebugValue, regsOf, type DebugFolds, type DebugRegs } from './ScriptDebug';
@@ -130,6 +131,9 @@ export interface Debugging {
   screenHit: ScreenHit | null;
   /** what the whole C64 was given besides the program, in words (the disk in drive 8, the tape in the datasette) */
   has: string[];
+  /** the cartridge attached to Mimir's C64 that the machine was started with (spec 13.2h; null: none): another
+   *  attached, or this one detached, starts the run anew */
+  attach: AttachedCart | null;
   /** where the files have the bytes that are at an address outside them, when the program copied them there (-1: they
    *  are no copy), with the bytes the answer was for (`sig`: asked again when they are others) */
   copies: Map<Addr, { sig: number; from: number }>;
@@ -429,10 +433,12 @@ export interface ReasmDebugger {
 
 /** How Build & Run starts the program in Mimir's C64 (spec 13.2): `files`, the built files by the project's file where
  *  the scripts that run before Build & Run changed them (null: the file as the project has it); `once`: the machine
- *  start is given (`as`) is for this run only, what Debug runs in stays as it was picked */
+ *  start is given (`as`) is for this run only, what Debug runs in stays as it was picked; `byCart`: the run is started
+ *  anew because a cartridge was attached to Mimir's C64 or detached (spec 13.2h), which was said then */
 export interface ReasmStartOptions {
   files?: readonly ({ load: Addr; bytes: Uint8Array } | null)[] | null;
   once?: boolean;
+  byCart?: boolean;
 }
 
 /** two cheats write the same bytes */
@@ -538,7 +544,8 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     const now = performance.now();
     if (running && now - liveAt.current < 300) return;
     liveAt.current = now;
-    const whole = d.m instanceof AsmC64, mem = memOf(d), c64m = d.m instanceof AsmC64 ? d.m : null, cart = !!c64m?.cart;
+    // (one attached beside the program is not the listing's: Memory and Graphics show the RAM, where the program is)
+    const whole = d.m instanceof AsmC64, mem = memOf(d), c64m = d.m instanceof AsmC64 ? d.m : null, cart = !!c64m?.cart && !c64m.attached;
     // (a cartridge: Memory and Graphics show what the CPU sees, the ROM of the bank shown where it is mapped)
     setLive(l => ({ mem: cart ? c64m!.memory() : mem, pc: d.m.cpu.pc, whole, running, n: (l?.n ?? 0) + 1, cart, space: c64m?.space ?? 0 }));
     // (what the run shows, a few times a second while it goes on)
@@ -683,7 +690,10 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     const built = o?.files;
     const A = built?.some(Boolean) ? { ...A0, files: A0.files.map((f, i) => { const b = built[i]; return b ? { ...f, load: b.load, bytes: b.bytes } : f; }) } : A0;
     // (a tape's or a disk's boot file that starts itself as it loads: the whole C64 loads it, as a C64 does)
-    const p = reasmDebugProgram(A, project, lib ? { labels, snapshot: lib.vsf } : { from, labels, load: from == null && kind === 'c64' ? h.current.loadFromTape() ?? h.current.loadFromDisk() : null });
+    // (a cartridge attached to Mimir's C64, spec 13.2h: the whole C64 starts from its reset with it in the port and the
+    // program in memory; nothing is typed, and no file is loaded by the KERNAL)
+    const attach = kind === 'c64' && !lib ? useC64Cart.getState().cart : null;
+    const p = reasmDebugProgram(A, project, lib ? { labels, snapshot: lib.vsf } : { from, labels, attach, load: from == null && kind === 'c64' && !attach ? h.current.loadFromTape() ?? h.current.loadFromDisk() : null });
     if ('problem' in p) { toast(p.problem, 'warn'); return; }
     let m: ScriptMachine | AsmC64;
     const has: string[] = [];
@@ -716,13 +726,14 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
         if (inDrive) has.push('the disk in drive 8');
         if (tape) has.push('the tape in the datasette with PLAY down');
         if (lib) toast(`Debugging from ${lib.name}: the C64 as the snapshot has it${inDrive ? ', the disk in a drive just switched on' : ''}`, 'info');
+        if (m.attached && !o?.byCart) toast(`${m.attached} is attached: the C64 ${m.atReady ? 'started with it in its expansion port and stands at READY (the cartridge leaves the start to the C64)' : 'starts from the cartridge\'s reset'}, the program in memory and nothing typed. The program is started from the cartridge, or from READY with SYS${p.entry}; Detach is in the cartridge's menu in the C64 screen's head`, 'info');
         if (m.loadFailed) toast(`The program's file was not loaded from the ${p.load && 'disk' in p.load ? 'disk' : 'tape'} as a C64 loads it: ${m.loadFailed}. It is put in memory and started with ${m.typed} instead`, 'warn');
         setC64({ open: true });
       } catch (e) { toast(errorText(e), 'err'); return; } finally { starting.current = false; }
     } else {
       try { m = reasmMachine(p, runScreenSize()); } catch (e) { toast(errorText(e), 'err'); return; }
     }
-    const d: Debugging = { m, p, prev: null, watched: null, hits: new Map(), watch: newWatchState(), watchHit: null, screenHit: null, has, copies: new Map() };
+    const d: Debugging = { m, p, prev: null, watched: null, hits: new Map(), watch: newWatchState(), watchHit: null, screenHit: null, has, attach: p.cart?.attached ? attach : null, copies: new Map() };
     showSide('regs'); showCode('live'); lookAway();
     setSeen(null);
     setDbg(d); dbgRef.current = d;
@@ -1119,6 +1130,16 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     if (!quiet) h.current.toast(d.m instanceof AsmC64 ? `Debugging stopped. ${endText(d).text}` : 'Debugging stopped', 'info');
     parked(d);
   };
+  // A cartridge attached to Mimir's C64 or detached (spec 13.2h) while the whole C64 is debugged: the run starts anew,
+  // from the cartridge's reset or as the program starts without one, and goes on in the C64's time (a C64 is switched
+  // off to change its cartridge). A cartridge project's run has its own cartridge, and stays.
+  const attachedCart = useC64Cart(s => s.cart);
+  useEffect(() => {
+    const d = dbgRef.current;
+    if (!d || !(d.m instanceof AsmC64) || d.attach === attachedCart || (d.p.cart && !d.p.cart.attached)) return;
+    stop(true);
+    void start(null, true, null, 'c64', undefined, { once: true, byCart: true });
+  }, [attachedCart]); // eslint-disable-line react-hooks/exhaustive-deps
   // Snapshots (spec 10.7, Snapshots): the whole C64 as it stands kept with a name (AsmC64.snapshot), to set it back to
   // later and start from that moment again (restore). They are the window's (DebugSnapshots.tsx), not the run's: a
   // snapshot is there after its Debug is stopped, and going to it takes that Debug up again, its machine put back. With
@@ -1276,7 +1297,7 @@ function WhereChip({ g, d }: { g: ReasmDebugger; d: Debugging }) {
       title = `The run stands at ${cpu}, in memory the listing does not have, or no longer has as it is (loaded, unpacked or made by the program): the live code over the listing shows the machine's memory there`;
     } else {
       const cart = m instanceof AsmC64 ? m.cart : null, a = m.cpu.pc;
-      tag = 'ROM'; at = cpu; tail = cart && a >= 0x8000 && place.addr >= SPACE ? 'a bank the project does not have' : a >= 0xe000 ? 'KERNAL' : a >= 0xa000 && a < 0xc000 ? 'BASIC' : null;
+      tag = 'ROM'; at = cpu; tail = cart && place.addr >= SPACE && m instanceof AsmC64 && m.attached ? 'the cartridge attached' : cart && a >= 0x8000 && place.addr >= SPACE ? 'a bank the project does not have' : a >= 0xe000 ? 'KERNAL' : a >= 0xa000 && a < 0xc000 ? 'BASIC' : null;
       title = `The run stands at ${cpu}, in ROM the project does not have: the listing marks the instruction of the program that called it, or that an interrupt came before`;
     }
   }
@@ -1321,7 +1342,7 @@ export function ReasmDebugBar({ g, onToCursor, findings, onFindings, onFollow, o
   const back = whole && (picked || alt || g.backward);
   const needs = d.m instanceof AsmC64 && !d.m.past ? 'It needs the run\'s past kept: Rewind in the C64 screen\'s Views (the icon in its head), with the Timeline on' : '';
   const how = d.m instanceof AsmC64
-    ? `${d.p.start === 'reset' ? 'the whole C64 from its reset, the cartridge in its expansion port' : d.p.start === 'snapshot' ? 'the whole C64, gone on with from the snapshot' : d.m.byLoad && d.p.load && 'disk' in d.p.load ? `the whole C64: ${d.m.typed} typed at READY, and the program's file started itself as the KERNAL loaded it from the disk` : d.m.byLoad ? 'the whole C64: LOAD typed at READY with the tape at the program\'s file, which started itself as the KERNAL loaded it (the rest of the file is still on the tape)' : `the whole C64: ${d.m.typed} typed at READY`}${d.has.length ? `, ${d.has.join(' and ')}` : ''}`
+    ? `${d.p.cart?.attached ? `the whole C64 from its reset, ${d.p.cart.attached} attached in its expansion port and the program in memory${d.m.atReady ? ' (the cartridge left the start to the C64: READY)' : ''}` : d.p.start === 'reset' ? 'the whole C64 from its reset, the cartridge in its expansion port' : d.p.start === 'snapshot' ? 'the whole C64, gone on with from the snapshot' : d.m.byLoad && d.p.load && 'disk' in d.p.load ? `the whole C64: ${d.m.typed} typed at READY, and the program's file started itself as the KERNAL loaded it from the disk` : d.m.byLoad ? 'the whole C64: LOAD typed at READY with the tape at the program\'s file, which started itself as the KERNAL loaded it (the rest of the file is still on the tape)' : `the whole C64: ${d.m.typed} typed at READY`}${d.has.length ? `, ${d.has.join(' and ')}` : ''}`
     : 'Mimir\'s 6510, memory only: no ROMs or I/O';
   const written = g.stopWritten ? 'It stops where it jumps into code the program wrote. ' : '';
   return (
@@ -1500,6 +1521,8 @@ function PokeForm({ g }: { g: ReasmDebugger }) {
  *  the screen, its stop the panel (useRun's `side`). `rowWidth`: the width the listing and these share. */
 export function ReasmDebugSide({ g, names: plain, rowWidth }: { g: ReasmDebugger; names: ReadonlyMap<Addr, string>; rowWidth: () => number }) {
   const { c64, setC64 } = useScripts();
+  // (the cartridge attached to Mimir's C64, for the screen's head: spec 13.2h)
+  const cartState = useC64Cart();
   // the panel's sections fold, and which are closed is kept (Change memory is, until it is opened)
   const [closed, setClosed] = useState<ReadonlySet<string>>(readFolds);
   const folds = useMemo<DebugFolds>(() => ({
@@ -1527,7 +1550,7 @@ export function ReasmDebugSide({ g, names: plain, rowWidth }: { g: ReasmDebugger
   // a cartridge: the names of the bank it shows (the banks share addresses)
   const names = cart && m instanceof AsmC64 ? g.host.namesIn(m.space) : plain;
   const named = (a: Addr) => { const n = nameOf(a); return n.startsWith('$') ? n : `${n} (${addrText(a)})`; };
-  const out = cart && cpc >= 0x8000 && pc >= SPACE && !own ? 'a bank of the cartridge the project does not have' : outside(cpc);
+  const out = cart && pc >= SPACE && !own && m instanceof AsmC64 && m.attached ? `the cartridge attached (${m.attached})` : cart && cpc >= 0x8000 && pc >= SPACE && !own ? 'a bank of the cartridge the project does not have' : outside(cpc);
   const at = own ? (place!.kind === 'copy' ? `At $${h4(cpc)}, in a copy the program made of ${named(pc)}: the listing marks the instruction it was copied from` : named(pc))
     : place?.kind === 'live' ? `At ${names.get(cpc) ? `${names.get(cpc)} ($${h4(cpc)})` : `$${h4(cpc)}`}, in memory the listing does not have${m.wroteAt(cpc) ? ': the program put it there (loaded, unpacked or made)' : ''}. The live code over the listing shows it`
     : g.site ? `At ${names.get(cpc) ? `${names.get(cpc)} ($${h4(cpc)})` : `$${h4(cpc)}`} in ${out}, ${g.site.by === 'jsr' ? `inside the JSR at ${named(g.site.at)}` : `in an interrupt that came before ${named(g.site.at)}`}`
@@ -1581,6 +1604,7 @@ export function ReasmDebugSide({ g, names: plain, rowWidth }: { g: ReasmDebugger
             raster={c64.raster} onRaster={v => setC64({ raster: v })} onRasterLine={m instanceof AsmC64 && !g.busy ? g.runToLine : null}
             speed={c64.speed} onSpeed={v => setC64({ speed: v })} rate={rate}
             bar={m instanceof AsmC64 && (g.host.media.disks.length > 1 || g.host.media.tapes.length > 1) ? <MediaBar media={g.host.media} /> : null}
+            cart={m instanceof AsmC64 ? screenCart(cartState, { toast, own: d.p.cart && !d.p.cart.attached ? g.host.project.cart?.name ?? 'the project\'s cartridge' : null, canFreeze: g.canFreeze, onFreeze: g.freeze }) : null}
             tools={m instanceof AsmC64 ? <select className="reasm-dbg-joy" aria-label="Keys on the C64 screen" value={g.joy} onChange={e => g.setJoy(Number(e.target.value) as ReasmJoy)}
               title="What the PC's keys are when the C64's screen has the focus: its keyboard, or with a joystick the arrow keys (or 8 2 4 6 on the number pad) its directions and Right Ctrl (or 0 on the number pad) its fire button; the other keys stay the keyboard's. Most games read the joystick in port 2">
               <option value={0}>Keyboard</option><option value={2}>Joystick 2</option><option value={1}>Joystick 1</option>
@@ -1727,7 +1751,8 @@ export function ReasmLiveCode({ g, names, cursor, onMemory, onSave }: { g: Reasm
     else if (e.key === 'Escape' && pick) { e.stopPropagation(); setPick(null); }
   };
   const wrote = kind === 'live' ? writtenAround(a => m.wroteAt(a), at) : null;
-  const inRom = at >= 0xe000 ? 'the KERNAL' : at >= 0xa000 && at < 0xc000 ? 'BASIC' : 'a ROM';
+  // (a cartridge attached to Mimir's C64, spec 13.2h: its ROM where it is mapped, the KERNAL's place in Ultimax mode too)
+  const inRom = m instanceof AsmC64 && m.attached && m.here(at) >= SPACE ? 'the cartridge attached' : at >= 0xe000 ? 'the KERNAL' : at >= 0xa000 && at < 0xc000 ? 'BASIC' : 'a ROM';
   const name = names.get(at), named = name ? <span className="dim"> · {name}</span> : null, pc = <b className="mono">${h4(at)}</b>;
   const LISTED = 'The lines below are the listing, the re-assembler\'s code: the program as its files have it, with the project\'s names, comments and blocks.';
   const head: Record<typeof kind, [live: ReactNode, liveTitle: string, listing: ReactNode, listingTitle: string]> = {

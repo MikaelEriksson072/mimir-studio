@@ -10,7 +10,7 @@
  * (AssemblerHome) makes a new Assembler project, or makes one of a folder of sources. */
 import { useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
-import { AsmC64, asmFormat, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, asmRoutineAt, asmTestLines, asmLoopAt, asmLoopLeft, debugLiveData, profileRows, RunTrace, type ScriptDebugLive, runAsmTests, asmZeroPage, type ZpMap, asmLint, type AsmLint, ASM_TEMPLATES, asmTemplateFile, type AsmTemplateFile, hardwareInclude, type AsmTemplateId, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, C64Pace, C64_TURBO, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type RasterBeam, type VicLineUse, type VicWriteMark, type VicSpriteShow, type Roms, type VicScreen } from '@mimir/core';
+import { attachedCartFor, type AttachedCart, AsmC64, asmFormat, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, asmRoutineAt, asmTestLines, asmLoopAt, asmLoopLeft, debugLiveData, profileRows, RunTrace, type ScriptDebugLive, runAsmTests, asmZeroPage, type ZpMap, asmLint, type AsmLint, ASM_TEMPLATES, asmTemplateFile, type AsmTemplateFile, hardwareInclude, type AsmTemplateId, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, C64Pace, C64_TURBO, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type RasterBeam, type VicLineUse, type VicWriteMark, type VicSpriteShow, type Roms, type VicScreen } from '@mimir/core';
 import { asmEncodingAt, commentLabelAt, debugCommandText } from '@mimir/core';
 import { asmScriptBlockAt, asmScriptBlocks, blockWorld, checkScript, scriptBlockEdited, scriptBlockJob, scriptBlockRun, scriptBlockStates, type AsmScriptBlock, type BlockScript, type BlockWorld, type ScriptBlockPlan, type ScriptTemplate, type UserScript, type Vfs } from '@mimir/core';
 import { runScriptInWorker, stopScript } from '../lib/scriptrun';
@@ -37,6 +37,7 @@ import { useUi, type RunIn } from '../store/ui';
 import { Splitter } from './Splitter';
 import { DebugPanel, regsOf, type DebugRegs } from './ScriptDebug';
 import { ScriptScreenPanel } from './ScriptScreen';
+import { screenCart, useC64Cart } from '../lib/c64cart';
 import { AsmTabs as TabRow, AsmTree, baseName, fileIcon, isOutsidePath, parentOf, type TreeEdit } from './AsmTree';
 import { AsmOutput, type AsmBuild, type AsmBuildProblem, type AsmCycles, type AsmRunKept } from './AsmOutput';
 import { AsmBlockDialog, type AsmBlockInsert } from './AsmBlockDialog';
@@ -277,7 +278,8 @@ function NewFolderForm({ parent: parent0, onCreate, onCancel, name: name0 = '', 
 
 /** a run of the program going an instruction at a time, in Mimir's 6510 (memory only) or in the whole C64 (AsmC64):
  *  its machine and check, the registers before the last step (what it changed is marked) */
-interface Debugging { m: ScriptMachine | AsmC64; c: AsmCheck; prev: DebugRegs | null }
+/** (`attach`: the cartridge attached to Mimir's C64 that the whole C64 was started with, spec 13.2h) */
+interface Debugging { m: ScriptMachine | AsmC64; c: AsmCheck; prev: DebugRegs | null; attach?: AttachedCart | null }
 
 const NO_BOOKMARKS: Record<string, AsmBookmark> = {};
 /** how long after the last key the bookmarks' new lines are kept in the project */
@@ -1490,7 +1492,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       toast(`Run in VICE (the menu on Run's arrow) starts the PRG ${tool} built`, 'info');
       return;
     }
-    const how = d.m instanceof AsmC64 ? `${d.m.typed} typed at READY` : 'in memory only';
+    const how = d.m instanceof AsmC64 ? (d.m.attached ? `from the reset of ${d.m.attached}, attached to the C64, the program in memory` : `${d.m.typed} typed at READY`) : 'in memory only';
     setBuild(x => x && { ...x, vice: `Mimir's C64 runs it (${how})` });
     // (the run is of what Mimir assembles, as Debug's is: said when the PRG the build made has other bytes; a build that
     // makes a disk or tape image is not compared)
@@ -1764,8 +1766,9 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     toast(text, ok ? 'ok' : 'warn');
   };
   const startDebugRef = useRef<(go: boolean, until?: Addr | null) => Promise<unknown>>(() => Promise.resolve());
-  /** (`as`: the machine for this run only, Run in Mimir's C64's; missing: the one Debug is set to run in) */
-  const startDebug = async (andGo = false, until: Addr | null = null, as?: AsmMachineKind) => {
+  /** (`as`: the machine for this run only, Run in Mimir's C64's; missing: the one Debug is set to run in; `byCart`: it
+   *  is started anew because a cartridge was attached to Mimir's C64 or detached, which was said then) */
+  const startDebug = async (andGo = false, until: Addr | null = null, as?: AsmMachineKind, byCart = false) => {
     if (dbgRef.current || building.current || starting.current) return;
     // (a new run goes forwards: it has no past to go back in yet)
     useDebugDir.getState().setBack(false);
@@ -1775,6 +1778,9 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     let m: ScriptMachine | AsmC64;
     const c = check;
     let kind = as ?? machineKind;
+    // (a cartridge attached to Mimir's C64, spec 13.2h: the whole C64 is switched on with it in its port and the
+    // program in memory, and starts from the cartridge's reset; nothing is typed)
+    let attach: AttachedCart | null = null;
     if (kind === 'c64') {
       starting.current = true;
       // (asked again while there are none: VICE may have been set in Settings since; main keeps them per VICE path)
@@ -1788,7 +1794,9 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     if (kind === 'c64') {
       try {
         // started as from READY (RUN or SYS typed), stopped at its first instruction; the screen beside the code shows it
-        const whole = m = new AsmC64(c, { roms: roms.current! });
+        attach = useC64Cart.getState().cart;
+        const whole = m = new AsmC64(c, { roms: roms.current!, ...(attach ? { cart: attachedCartFor(attach, c.asm.written) } : {}) });
+        if (attach && !byCart) toast(`${attach.text} is attached: the C64 ${whole.atReady ? 'started with it in its expansion port and stands at READY (the cartridge leaves the start to the C64)' : 'starts from the cartridge\'s reset'}, the program in memory and nothing typed. The program is started from the cartridge, or from READY${c.entry != null ? ` with SYS${c.entry}` : ''}; Detach is in the cartridge's menu in the C64 screen's head`, 'info');
         // the run's past kept (Rewind and the Timeline on in the screen's Views), for the steps back and a click in the timeline;
         // a run that is a new one from where it was set back ends the timeline there at once
         // (while a run backwards goes on: it ends where the machine stands)
@@ -1805,7 +1813,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     // (the trace of the last instructions and what ran: a script reads them, debug.live)
     m.cover ??= new Uint16Array(c.asm.written.length);
     m.trace ??= new RunTrace();
-    const d: Debugging = { m, c, prev: null };
+    const d: Debugging = { m, c, prev: null, attach };
     setDbg(d); dbgRef.current = d;
     setHeatHidden(false);
     stopped(d);
@@ -2025,6 +2033,26 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     if (d.m instanceof AsmC64) { const { text } = keepRun(d); ui.set({ outTab: 'run', outFolded: false }); toast(text, 'info'); return; }
     toast('Debugging stopped', 'info');
   };
+  // A cartridge attached to Mimir's C64 or detached (spec 13.2h) while the whole C64 runs: the run starts anew, from
+  // the cartridge's reset or as the program starts without one, and goes on in the C64's time
+  const cartState = useC64Cart();
+  useEffect(() => {
+    const d = dbgRef.current;
+    if (!d || !(d.m instanceof AsmC64) || (d.attach ?? null) === cartState.cart) return;
+    stopDbg(true);
+    void startDebug(true, null, 'c64', true);
+  }, [cartState.cart]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** the attached cartridge's freeze button: the CPU takes its NMI after the instruction it is in */
+  const freezeDbg = () => {
+    const d = dbgRef.current, m = d?.m;
+    if (!d || !(m instanceof AsmC64)) return;
+    if (!m.freeze()) {
+      toast(!m.canFreeze ? 'The cartridge has no freeze button that works now' : m.cart?.frozen ? 'The cartridge is frozen already: its own software ends the freeze'
+        : 'The freeze button does nothing now: the NMI line is held low already (a program that locks the NMI out)', 'warn');
+      return;
+    }
+    if (!busyRef.current) { toast('The freeze button is pressed: the CPU takes its NMI after the next instruction (Step, or Continue), and the cartridge has the machine from there', 'info'); setTick(t => t + 1); }
+  };
   // the keys typed on the C64's screen go into its keyboard matrix (the PC's held, each where it is on the C64)
   const heldKeys = useRef(new Map<string, C64Key>());
   const c64Keys = (e: React.KeyboardEvent, down: boolean) => {
@@ -2210,7 +2238,10 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
           case 'runToRaster': if (!whole) return `a raster line is the whole C64's: Debug runs in memory only, so raster line ${c.line} was not run to`; runToLine(c.line); return;
           case 'set': d.prev = regsOf(m); if (c.reg === 'p') m.cpu.p = (c.value & 0xff) | 0x20; else if (c.reg === 'pc') m.cpu.pc = c.value & 0xffff; else m.cpu[c.reg] = c.value & 0xff; if (c.reg === 'pc') stopped(d); else changed(); return;
           case 'poke': c.bytes.forEach((b, i) => m.poke((c.at + i) & 0xffff, b & 0xff)); changed(); return;
-          case 'freeze': return 'an Assembler project has no cartridge, so there is no freeze button to press';
+          case 'freeze':
+            if (!(m instanceof AsmC64) || !m.cart) return 'no cartridge is attached to Mimir\'s C64, so there is no freeze button to press (the C64 screen\'s head attaches one)';
+            if (!m.freeze()) return 'the cartridge\'s freeze button does nothing now (it has none, it is frozen already, or the NMI line is held low)';
+            changed(); return;
           case 'resetProfile': if (m.profile) { m.profile.reset(); takeProfile(d, false); } return;
         }
       },
@@ -3461,7 +3492,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
         </div>
         {dbg && (dbg.m instanceof AsmC64
           // (a line, the rest behind its ?: spec 10.7, Debuggerns anteckningar)
-          ? <p className="scr-howto scr-dbg-note" role="note"><Icon name="info" size={13} /><span className="scr-dbg-line">Debugging in the whole C64: {dbg.m.typed} was typed at READY and the program stopped at its first instruction.</span>
+          ? <p className="scr-howto scr-dbg-note" role="note"><Icon name="info" size={13} /><span className="scr-dbg-line">{dbg.m.attached ? `Debugging in the whole C64, from the reset of ${dbg.m.attached}: the program is in memory, and nothing was typed.` : `Debugging in the whole C64: ${dbg.m.typed} was typed at READY and the program stopped at its first instruction.`}</span>
             <HelpTip label="How debugging works here" align="right" onClose={() => ed.current?.focus()}>It runs in Sindri, with VICE's ROMs. <b>Continue</b> runs it in the C64's time (at the CPU speed picked in the screen's head) with the screen live; click the screen and type to use the C64's keyboard. The code cannot be changed until you stop; a click left of a line number sets a breakpoint.</HelpTip></p>
           : <p className="scr-howto scr-dbg-note" role="note"><Icon name="info" size={13} /><span className="scr-dbg-line">Debugging in Mimir's 6510{machineKind === 'c64' ? ', memory only, as VICE\'s ROMs were not found' : ''}: the code cannot be changed until you stop.</span>
             <HelpTip label="How debugging works here" align="right" onClose={() => ed.current?.focus()}>{machineKind === 'c64' ? 'Set VICE in Settings → Toolchain for the whole C64. ' : ''}A click left of a line number sets a breakpoint. It has no ROMs or I/O: the KERNAL's printing routines are done on the C64 screen.</HelpTip></p>)}
@@ -3523,7 +3554,8 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
                 setC64({ width: Math.max(240, Math.min(rowW - other, useScripts.getState().c64.width - d)) });
               }} />
               <div className="scr-screen-col" style={{ width: c64.width }}>
-                <ScriptScreenPanel screen={dbg ? (dbg.m instanceof AsmC64 ? dbg.m.text() : dbg.m.screen.state()) : kept?.run.screen ?? null} live={!!dbg} extended={c64.extended} zoom={c64.zoom} mag={c64.mag} size={c64.size}
+                <ScriptScreenPanel cart={(dbg ? dbg.m instanceof AsmC64 : machineKind === 'c64') ? screenCart(cartState, { toast, canFreeze: dbg?.m instanceof AsmC64 && dbg.m.canFreeze, onFreeze: freezeDbg }) : null}
+                  screen={dbg ? (dbg.m instanceof AsmC64 ? dbg.m.text() : dbg.m.screen.state()) : kept?.run.screen ?? null} live={!!dbg} extended={c64.extended} zoom={c64.zoom} mag={c64.mag} size={c64.size}
                   picture={dbg ? (dbg.m instanceof AsmC64 ? pic?.p ?? null : null) : kept?.picture ?? null} frame={pic?.n ?? 0}
                   beam={dbg ? (dbg.m instanceof AsmC64 ? pic?.beam ?? null : null) : kept?.beam ?? null} lines={dbg ? (dbg.m instanceof AsmC64 ? pic?.lines ?? null : null) : kept?.lines ?? null}
                   writes={dbg ? (dbg.m instanceof AsmC64 ? pic?.writes ?? null : null) : kept?.writes ?? null} writesOn={c64.writes} onWritesOn={v => setC64({ writes: v })} writeWhere={writeWhere} onWrite={writeGo}

@@ -2095,6 +2095,13 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
    under its icon (the head clips what goes past it); the icon in the accent's colour while something is drawn over the
    picture. While a square is being marked to watch, a pill in the head says so (a click on it stops) */
 .c64s-views-btn.on { color: var(--accent); }
+/* the Cartridge button (spec 13.2h): in the accent's colour while a cartridge is attached; its menu is the camera's */
+.c64s-cart-btn.on { color: var(--accent); }
+.c64s-cart-btn[aria-expanded="true"] { background: var(--row-hover); color: var(--fg); }
+.c64s-cart-menu { min-width: 260px; }
+.c64s-cart-menu button:disabled { color: var(--fg-3); cursor: default; background: none; }
+.c64s-cart-now { color: var(--fg); font-weight: 600; }
+.c64s-cart-fixed { white-space: normal; max-width: 300px; }
 .c64s-views-btn[aria-expanded="true"] { background: var(--row-hover); color: var(--fg); }
 .c64s-views { position: fixed; z-index: 49; width: 310px; display: flex; flex-direction: column; padding: 4px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--panel); box-shadow: var(--shadow); overflow-y: auto; font-size: 12.5px; }
 .c64s-views-head { padding: 7px 8px 3px; color: var(--fg-3); font-size: 10.5px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; }

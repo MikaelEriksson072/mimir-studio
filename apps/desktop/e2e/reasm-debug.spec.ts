@@ -1213,6 +1213,119 @@ test('a freezer cartridge debugged in Mimir: the Freeze button has the cartridge
   });
 });
 
+/** 10 SYS2061: the border's colour counted for ever
+ *    080d inc $d020 / 0810 jmp $080d */
+const BORDER = [0x01, 0x08, 0x0b, 0x08, 0x0a, 0x00, 0x9e, 0x32, 0x30, 0x36, 0x31, 0x00, 0x00, 0x00, 0xee, 0x20, 0xd0, 0x4c, 0x0d, 0x08];
+
+test('a cartridge attached to Mimir\'s C64 in the C64 screen\'s head: the whole C64 starts from its reset with the program in memory, its freeze button takes the machine, and detached the program starts as before', async ({ app, page, workDir }) => {
+  const vice = 'C:\\C64\\VICE';
+  const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };
+  test.skip(!process.env.C64_ROMS && !found(), 'needs VICE\'s ROMs');
+  const prg = join(workDir, 'border.prg'), crt = join(workDir, 'freezer.crt');
+  writeFileSync(prg, Uint8Array.from(BORDER));
+  writeFileSync(crt, freezer());
+  await waitForListing(page);
+  await stubDialogs(app, { open: [prg] });
+  await page.keyboard.press('Control+o');
+  await expect(toast(page, 'Loaded border.prg at $0801')).toBeVisible();
+  await waitForListing(page);
+  await expect(listing(page)).toContainText('VIC_BORDER_COLOR');
+  const panel = page.getByRole('complementary', { name: 'Debugger' });
+  const bar = page.getByRole('group', { name: 'Debugging' });
+  const status = panel.getByRole('status');
+  const where = bar.getByRole('group', { name: 'Where the run is' });
+  const screen = page.getByRole('region', { name: 'C64 screen' });
+  const cartBtn = screen.getByRole('button', { name: 'Cartridge', exact: true }), cartMenu = page.getByRole('menu', { name: 'Cartridge in the expansion port' });
+  const start = await openSection(page, 'Program start');
+  const name = 'Action Replay V5 (freezer.crt)';
+
+  await test.step('with nothing attached the program starts with RUN, and the screen\'s head has the Cartridge button with an empty port', async () => {
+    await expect(start.locator('.start-mimir')).toContainText('types RUN at READY');
+    await page.keyboard.press('Control+F5');
+    await expect(bar).toContainText('the whole C64: RUN typed at READY', { timeout: 30_000 });
+    await expect(pcAdr(page)).toHaveText('080d');
+    await page.getByRole('tab', { name: 'C64 screen', exact: true }).click();
+    await expect(cartBtn).not.toHaveClass(/\bon\b/);
+    await cartBtn.click();
+    await expect(cartMenu).toContainText('Expansion port: empty');
+    await expect(cartMenu.getByRole('menuitem')).toHaveText(['Attach a cartridge… (.crt)']);
+  });
+
+  await test.step('Attach: the run starts anew from the cartridge\'s reset and goes on, the program in memory', async () => {
+    await stubDialogs(app, { open: [crt] });
+    await cartMenu.getByRole('menuitem', { name: 'Attach a cartridge… (.crt)' }).click();
+    await expect(toast(page, new RegExp(`^Attached ${name.replace(/[()]/g, '\\$&')}: Mimir's whole C64 is switched on with it in its expansion port and starts from the cartridge's reset, the program in memory`))).toBeVisible();
+    await expect(bar).toContainText(`the whole C64 from its reset, ${name} attached in its expansion port and the program in memory`, { timeout: 30_000 });
+    // (it goes on in the C64's time: the cartridge's loop)
+    await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
+    await expect(cartBtn).toHaveClass(/\bon\b/);
+    await expect(start.locator('.start-mimir')).toContainText(`Mimir's C64 is switched on with ${name} attached and the program in memory, and starts from the cartridge's reset: nothing is typed`);
+    await page.getByRole('button', { name: 'Pause' }).click();
+    // the cartridge's ROM is not the listing's: the place is the machine's, and the live code shows its loop
+    await expect(where).toHaveText(/ROM\s*\$800[ad]\s*the cartridge attached/);
+    await page.getByRole('tab', { name: 'Registers', exact: true }).click();
+    await expect(status).toContainText(`the cartridge attached (${name})`);
+    await expect(status).toContainText('the cartridge shows bank 0, 8K mode');
+    await expect(page.getByRole('region', { name: 'Live code' })).toContainText('$0400');
+    await shot(page, 'reasm-attach-1-cartridge');
+  });
+
+  await test.step('its menu has the freeze button: the cartridge takes the machine at the next instruction', async () => {
+    await page.getByRole('tab', { name: 'C64 screen', exact: true }).click();
+    await cartBtn.click();
+    await expect(cartMenu).toContainText(`Expansion port: ${name}`);
+    await expect(cartMenu.getByRole('menuitem')).toHaveText(['Freeze: press its button', 'Attach another cartridge… (.crt)', 'Detach it']);
+    await shot(page, 'reasm-attach-2-menu');
+    await cartMenu.getByRole('menuitem', { name: 'Freeze: press its button' }).click();
+    await expect(toast(page, /^The freeze button is pressed: the CPU takes its NMI after the next instruction/)).toBeVisible();
+    await expect(cartMenu).toBeHidden();
+    await page.keyboard.press('F8');
+    await expect(where).toHaveText(/ROM\s*\$e300\s*the cartridge attached/);
+    await page.getByRole('tab', { name: 'Registers', exact: true }).click();
+    await expect(status).toContainText('the cartridge shows bank 0, Ultimax mode, its RAM at $8000, frozen');
+    // (the debugger's bar has the button too)
+    await expect(bar.getByRole('button', { name: 'Freeze' })).toBeVisible();
+  });
+
+  await test.step('Detach: the run starts anew as the program starts, with RUN, and the cartridge can be put back', async () => {
+    await page.getByRole('tab', { name: 'C64 screen', exact: true }).click();
+    await cartBtn.click();
+    await cartMenu.getByRole('menuitem', { name: 'Detach it' }).click();
+    await expect(toast(page, `Detached ${name}: Mimir's C64 starts the program as before`)).toBeVisible();
+    await expect(bar).toContainText('the whole C64: RUN typed at READY', { timeout: 30_000 });
+    await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
+    await page.getByRole('button', { name: 'Pause' }).click();
+    await expect(where).toHaveText(/LISTING\s*\$08(0d|10)/);
+    await expect(start.locator('.start-mimir')).toContainText('types RUN at READY');
+    // (the stop showed the registers)
+    await page.getByRole('tab', { name: 'C64 screen', exact: true }).click();
+    await expect(cartBtn).not.toHaveClass(/\bon\b/);
+    await cartBtn.click();
+    await expect(cartMenu.getByRole('menuitem')).toHaveText(['Attach a cartridge… (.crt)', `Attach ${name} again`]);
+    await page.keyboard.press('Escape');
+    await expect(cartMenu).toBeHidden();
+    await page.keyboard.press('Control+Shift+F5');
+    await expect(bar).toBeHidden();
+  });
+
+  await test.step('the menu beside Debug attaches it too: Debug then stands at the cartridge\'s first instruction, and Debug from here is refused', async () => {
+    await page.getByRole('button', { name: 'What Debug runs in' }).click();
+    await page.getByRole('menuitem', { name: `Attach ${name} again` }).click();
+    await expect(toast(page, new RegExp(`^Attached ${name.replace(/[()]/g, '\\$&')}`))).toBeVisible();
+    await page.keyboard.press('Control+F5');
+    await expect(bar).toContainText(`the whole C64 from its reset, ${name} attached in its expansion port`, { timeout: 30_000 });
+    await expect(toast(page, new RegExp(`^${name.replace(/[()]/g, '\\$&')} is attached: the C64 starts from the cartridge's reset, the program in memory and nothing typed\\. The program is started from the cartridge, or from READY with SYS2061`))).toBeVisible();
+    await expect(where).toHaveText(/ROM\s*\$8009\s*the cartridge attached/);
+    // (the menu is beside Stop now: its ticked item detaches the cartridge, and the run starts anew with RUN)
+    await page.getByRole('button', { name: 'What Debug runs in' }).click();
+    await page.getByRole('menuitemcheckbox', { name: `${name}: detach it` }).click();
+    await expect(bar).toContainText('the whole C64: RUN typed at READY', { timeout: 30_000 });
+    await page.getByRole('button', { name: 'Pause' }).click();
+    await page.keyboard.press('Control+Shift+F5');
+    await expect(bar).toBeHidden();
+  });
+});
+
 /** 10 SYS2061: a routine copied to $0200 as it is and to $0300 with a byte changed, then run at $0200, which goes on
  *  to $0300 and stays there (the branch is not taken, $fb being 0: it makes the routine code in the listing)
  *    080d lda $fb / 080f bne $0827 / 0811 ldx #11 / 0813 lda $0827,x / 0816 sta $0200,x / 0819 sta $0300,x / 081c dex

@@ -149,11 +149,15 @@ export const NOWHERE = 0x1000_0000;
 /** A cartridge for the whole C64's expansion port (the re-assembler's cartridge project, reasm-debug.ts): its image,
  *  and where the listing has each bank's ROM, by the bank's number in Sindri's cartridge (Cart.bankOf of the image's):
  *  the listing's address of ROML's first byte and of ROMH's (-1: the listing has no such ROM in the bank; a bank it
- *  has none of is missing). `ram`: the bytes of RAM that are the program's own (files that are not chips). */
+ *  has none of is missing). `ram`: the bytes of RAM that are the program's own (files that are not chips).
+ *  `attached`: the cartridge is not the program's own but one attached to the C64 beside it (attach-cart.ts: a
+ *  freezer, a fast loader), what it is in words; the listing has none of its banks (`bases` is empty) and the
+ *  program is in RAM. */
 export interface AsmC64Cart {
   image: CartImage;
   bases: ReadonlyMap<number, { lo: Addr; hi: Addr }>;
   ram?: Uint8Array | null;
+  attached?: string | null;
 }
 
 /** A file of the program's that the whole C64 loads as a C64 does, LOAD typed at READY (AsmC64Options.load): from a
@@ -194,7 +198,8 @@ export interface AsmC64Options {
    *  which says how long the load may take (the tape's time from `at` to there, and half a minute). */
   load?: AsmC64Load | null;
   /** a cartridge in the expansion port: the C64 is powered on with it and started from its reset (nothing is typed),
-   *  and stands where the first instruction of the cartridge's ROM is about to run */
+   *  and stands where the first instruction of the cartridge's ROM is about to run. One attached beside the program
+   *  (AsmC64Cart.attached) that leaves the start to the C64 (a freezer that waits for its button) stands at READY. */
   cart?: AsmC64Cart | null;
 }
 
@@ -295,6 +300,11 @@ export class AsmC64 {
   readonly cart: Cart | null = null;
   private readonly bases: ReadonlyMap<number, { lo: Addr; hi: Addr }> | null = null;
   private readonly ramOwn: Uint8Array | null = null;
+  /** the cartridge in the port is not the program's own but one attached beside it (AsmC64Cart.attached): what it is,
+   *  in words; null: no cartridge, or the program's */
+  readonly attached: string | null = null;
+  /** an attached cartridge left the start to the C64: the machine stands at READY, not in the cartridge's ROM */
+  atReady = false;
   /** where the listing has the instruction run last (`at`, or its bank address in a cartridge's bank: here()) */
   atHere: Addr;
   /** the 1541's DOS ROM (null: the ROMs have none, and no disk can go in) */
@@ -338,6 +348,7 @@ export class AsmC64 {
       m.ram.set(POWER_ON);
       this.cart = new Cart(o.cart.image);
       this.bases = o.cart.bases; this.ramOwn = o.cart.ram ?? new Uint8Array(0x10000);
+      this.attached = o.cart.attached ?? null;
       m.attachCart(this.cart);
       m.reset();
     } else m = readyC64(o.roms);
@@ -453,7 +464,11 @@ export class AsmC64 {
       m.icount++;
       this.c0 = m.cycles; this.i0 = m.icount; this.at = this.atHere = this.cpu.pc;
       const inCart = () => { const k = m.map[this.cpu.pc >> 8]; return k === ROML || k === ROMH; };
+      // (one attached beside the program that does not take the reset, a freezer that waits for its button: the C64
+      // starts as it does with nothing in the port, and stands where the KERNAL waits for a key at READY)
+      const atReady = () => !!this.attached && this.cpu.pc === READY_WAIT && m.map[READY_WAIT >> 8] === 3;
       while (!inCart()) {
+        if (atReady()) { this.atReady = true; break; }
         if (m.cycles - this.c0 > START_CYCLES) throw new Error(`The cartridge did not start: ${START_CYCLES / PAL_CLOCK} seconds of the C64's time after its reset the CPU had not run an instruction of the cartridge's ROM (it was at $${h4(this.cpu.pc)}). The KERNAL starts a cartridge that has CBM80 at $8004, an Ultimax cartridge has the reset vector itself.`);
         if (!this.step()) throw new Error(`The C64 jammed at $${h4(this.at)} before the cartridge started.`);
       }

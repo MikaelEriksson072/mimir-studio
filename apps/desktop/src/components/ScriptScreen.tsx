@@ -30,6 +30,7 @@ import { builtinFont } from '../lib/gfxview';
 import { Icon } from '../lib/icons';
 import { HelpTip } from './HelpTip';
 import { C64, hexRgb } from '../lib/palette';
+import type { ScreenCart } from '../lib/c64cart';
 import type { ToastKind } from '../lib/types';
 import { cx, errorText } from '../lib/util';
 import { SCREEN_MAGS, SCREEN_ZOOMS, type TimelineLanes } from '../store/scripts';
@@ -70,6 +71,10 @@ export interface ScriptScreenProps {
   tools?: React.ReactNode;
   /** a row under the head (the re-assembler's debugger: the disks and the tapes mounted, a button for each) */
   bar?: React.ReactNode;
+  /** the whole C64's expansion port (spec 13.2h): the head has the Cartridge button, whose menu attaches a cartridge
+   *  image (.crt) to Mimir's C64 (an Action Replay beside the program: the C64 then starts from the cartridge's
+   *  reset), presses its freeze button and detaches it; in the accent's colour while one is attached */
+  cart?: ScreenCart | null;
   /** where the whole C64's raster beam is now (AsmC64.beam): given with `picture` and `onRaster`, the head has the
    *  Raster switch, and with it on (`raster`) a line over the picture shows the beam's line (what $D012 and bit 7 of
    *  $D011 read) and its cycle, and a second the raster interrupt's line (`compare`: written to them) */
@@ -529,7 +534,7 @@ function Picture({ base, cursor, scale, dpr, label, beam = null, lines = null, a
   );
 }
 
-export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, size, live, onExtended, onZoom, onMag, onSize, onCopy, onClose, picture = null, frame = 0, keys = null, tools = null, bar = null, beam = null, lines: vicLines = null, writes = null, writesOn = true, onWritesOn, writeWhere = null, onWrite = null, raster = false, onRaster, sprites = null, spritesOn = false, onSpritesOn, onRasterLine = null, speed = 1, onSpeed, rate = null, media = null, loadsOn = true, onLoadsOn, lanes = ALL_LANES, onLanes, onLoadAddr = null, onLoadMenu = null, backOn = true, onBackOn, onLoadGo = null, resetIdle = false, squares = null, onSquare = null, markReq = 0, toast }: ScriptScreenProps) {
+export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, size, live, onExtended, onZoom, onMag, onSize, onCopy, onClose, picture = null, frame = 0, keys = null, tools = null, bar = null, cart = null, beam = null, lines: vicLines = null, writes = null, writesOn = true, onWritesOn, writeWhere = null, onWrite = null, raster = false, onRaster, sprites = null, spritesOn = false, onSpritesOn, onRasterLine = null, speed = 1, onSpeed, rate = null, media = null, loadsOn = true, onLoadsOn, lanes = ALL_LANES, onLanes, onLoadAddr = null, onLoadMenu = null, backOn = true, onBackOn, onLoadGo = null, resetIdle = false, squares = null, onSquare = null, markReq = 0, toast }: ScriptScreenProps) {
   // (a C64's picture is the VIC's: never extended)
   const extended = wantExtended && !picture;
   // the raster beam over the VIC's picture, while the Raster switch is on; debugging, a click on a line runs to it
@@ -798,6 +803,27 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
     try { const r = await kr.saveFile({ name, bytes, title: 'Save the picture of the C64 screen' }); if (r) toast?.(`Saved ${r.path} (${bytes.length} bytes)${note}`, 'ok'); } catch (e) { toast?.(`Save failed: ${errorText(e)}`, 'err'); }
   };
 
+  // the head's Cartridge (spec 13.2h): what is in the whole C64's expansion port, in a menu under its icon (fixed there,
+  // as the camera's): attach an image, press its freeze button, detach it; a click outside or Esc closes it
+  const [cartAt, setCartAt] = useState<{ top: number; right: number } | null>(null);
+  const cartBtn = useRef<HTMLButtonElement>(null), cartMenu = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!cartAt) return;
+    const close = (e: MouseEvent) => { if (!cartMenu.current?.contains(e.target as Node) && !cartBtn.current?.contains(e.target as Node)) setCartAt(null); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setCartAt(null); cartBtn.current?.focus(); } };
+    document.addEventListener('mousedown', close);
+    window.addEventListener('keydown', esc, true);
+    cartMenu.current?.querySelector<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')?.focus();
+    return () => { document.removeEventListener('mousedown', close); window.removeEventListener('keydown', esc, true); };
+  }, [cartAt]);
+  useEffect(() => { if (!cart) setCartAt(null); }, [cart]);
+  const openCart = () => {
+    if (cartAt) { setCartAt(null); return; }
+    const r = cartBtn.current?.getBoundingClientRect(), head = cartBtn.current?.closest('.c64s-head')?.getBoundingClientRect();
+    if (r) setCartAt({ top: Math.max(r.bottom, head?.bottom ?? 0) + 4, right: Math.max(4, window.innerWidth - r.right) });
+  };
+  const cartDo = (run: () => void) => () => { setCartAt(null); cartBtn.current?.focus(); run(); };
+
   // the head's Views: the switches of what is shown over the picture and under it, in a box under its icon (fixed there:
   // the head clips what goes past it); a click outside or Esc closes it
   const canLanes = canLoads && !!onLanes, canBack = !!picture && !!media && !!onBackOn;
@@ -871,6 +897,9 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
             <option value={0}>Fit</option>
             {SCREEN_MAGS.map(m => <option key={m} value={m}>{m}×</option>)}
           </select>}
+        {cart && <button ref={cartBtn} className={cx('icon-btn c64s-cart-btn', cart.now && 'on')} aria-label="Cartridge" aria-haspopup="menu" aria-expanded={!!cartAt}
+          title={cart.now ? `Cartridge: ${cart.now} is in the C64's expansion port${cart.own ? '' : ', attached to Mimir\'s C64: the whole C64 starts from its reset, the program in memory. Its menu detaches it'}${cart.freezer ? ', and presses its freeze button' : ''}` : 'Cartridge: attach a cartridge image (.crt) to Mimir\'s C64, an Action Replay or another freezer, a fast loader, a monitor. The whole C64 is then switched on with it in its expansion port and starts from the cartridge\'s reset, with the program in memory and the disk in drive 8'}
+          onClick={openCart}><Icon name="cartridge" size={14} /></button>}
         {hasViews && <button ref={viewsBtn} className={cx('icon-btn c64s-views-btn', overOn && 'on')} aria-label="Views" aria-haspopup="dialog" aria-expanded={!!views}
           title="Views: what is shown over the picture (Raster, Writes, Sprites), a square to watch, and the timeline under it, its lanes each on its own (Disk drive, Disk map, Tape, Memory, Screen history), and Rewind"
           onClick={openViews}><Icon name="sliders" size={14} /></button>}
@@ -950,6 +979,18 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
           {takeAs(taken).map(s => <button key={s.id} role="menuitem" title={takeTitle(taken, s)} onClick={() => void saveTaken(taken, s)}>
             {s.label}{s.pic && s.pic.off > 0 && <span className="c64s-take-off">{s.pic.off.toLocaleString('en-US')} pixels differ</span>}
           </button>)}
+        </div>,
+        document.body,
+      )}
+      {cart && cartAt && createPortal(
+        <div ref={cartMenu} className="gfxv-menu c64s-take-menu c64s-cart-menu" role="menu" aria-label="Cartridge in the expansion port" style={{ top: cartAt.top, right: cartAt.right }}>
+          <div className="c64s-take-head c64s-cart-head" role="presentation">Expansion port: {cart.now ? <b className="c64s-cart-now">{cart.now}</b> : 'empty'}</div>
+          {cart.freezer && <button role="menuitem" disabled={!cart.canFreeze} onClick={cartDo(cart.onFreeze)}
+            title={cart.canFreeze ? 'Press the cartridge\'s freeze button: the CPU takes its NMI after the instruction it is in, and the cartridge has the machine from there (its freezer\'s menu)' : 'The freeze button works while the whole C64 runs with the cartridge in it, and not while it is frozen already'}>Freeze: press its button</button>}
+          {!cart.fixed && <button role="menuitem" onClick={cartDo(cart.onAttach)} title="Pick a cartridge image (.crt): the whole C64 is switched on with it in its expansion port and starts from the cartridge's reset, the program in memory. A Debug or a run going on in the whole C64 starts anew from it">{cart.now ? 'Attach another cartridge… (.crt)' : 'Attach a cartridge… (.crt)'}</button>}
+          {!cart.fixed && !cart.now && cart.last && <button role="menuitem" onClick={cartDo(cart.onAgain)} title="The cartridge detached last, in the port again">Attach {cart.last} again</button>}
+          {!cart.fixed && cart.now && <button role="menuitem" onClick={cartDo(cart.onDetach)} title="Take the cartridge out: the C64 starts the program as before. A Debug or a run going on in the whole C64 starts anew without it">Detach it</button>}
+          {cart.fixed && <div className="c64s-take-head c64s-cart-fixed" role="note">{cart.fixed}</div>}
         </div>,
         document.body,
       )}

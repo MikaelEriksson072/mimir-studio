@@ -11,6 +11,7 @@ import { bankAdr, cx, fmtBytes, groupOfKind, musicPlayTitle } from '../lib/util'
 import type { MountedDisk, MountedTape } from '../lib/types';
 import type { QuicksaveEntry, QuicksaveInfo } from '../../shared/ipc';
 import { useUi, type Activity } from '../store/ui';
+import { useC64Cart } from '../lib/c64cart';
 import { useAssembler } from '../lib/assembler';
 import { useScripts, type LibraryScript } from '../store/scripts';
 import { BookmarksView, type BookmarkEditing } from './Bookmarks';
@@ -1002,7 +1003,9 @@ function ProgramStart({ A, R, project, onNavigate, onSetStart, startLoad = null 
   const snap = useMemo(() => snapshotPc(A.files, A.owner), [A.files, A.owner]);
   const vice = viceStartText(A, project.entryPoint, snapshot, project.entryPort, project.entryIo);
   // (how Mimir's C64 starts it, as Debug in the whole C64 does: Build & Run runs it there unless VICE is picked)
-  const mimir = useMemo(() => reasmStartText(A, project, startLoad), [A, project, startLoad]);
+  // (with a cartridge attached to Mimir's C64, spec 13.2h: from its reset)
+  const attached = useC64Cart(s => s.cart);
+  const mimir = useMemo(() => reasmStartText(A, project, startLoad, attached), [A, project, startLoad, attached]);
   const runIn = useUi(s => s.runIn);
   const apply = () => {
     const t = parseGoto(v, n => { for (const [a, l] of R.labels) if (l.name === n) return a; return undefined; });

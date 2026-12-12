@@ -8592,6 +8592,89 @@ watchpoints; en sprites data och pekare följs inte som källor (en ändrad spri
 "sprite n is drawn over it"); en skrivning i samma frame som källorna byts (strax efter att $D018 flyttat
 skärmen) hittas först av bilden; andra storlekar än 8 × 8 och rutor utanför teckenrutnätet.
 
+### 13.2h Cartridge ansluten till Mimirs C64 (Attach i C64-skärmens huvud)
+
+En **ansluten cartridge** är en cartridge-avbild (.crt) som sitter i expansionsporten på Mimirs hela C64 *bredvid*
+programmet, som när man sätter en Action Replay i C64:an innan man slår på den (2026-12-12). Den är utgångspunkten
+för körningen: C64:an slås på med den i porten och startar från cartridgens reset, så cartridgen har maskinen
+först (frysarens startskärm, en snabbladdare, en monitor), med programmets filer i minnet och disken i station 8.
+Det användaren bad om: "i c64 screen, låt användaren 'attach' en .crt på mimir emu. som utgångs punkt. Exempel:
+action replay."
+
+**Ansluta.** C64-skärmens huvud har knappen *Cartridge* (ikonen av en cartridge; i accentfärgen medan en sitter
+i porten) när skärmen är hela C64:ans: i re-assemblerns debugger (13.2c) och i Assemblerns (10.7), där också innan
+något körs när Debug är satt till hela C64:an. Dess meny säger vad porten har (*Expansion port: empty* eller
+`Action Replay V5 (bacchus.CRT)`) och har:
+
+| Val | Gör |
+|---|---|
+| *Attach a cartridge… (.crt)* / *Attach another cartridge…* | en fildialog; avbilden läses och sätts i porten |
+| *Attach … again* | den som togs ur senast sätts tillbaka (finns när porten är tom) |
+| *Freeze: press its button* | frysknappen (en frysare; grå medan ingen C64 kör med den) |
+| *Detach it* | tar ur den |
+
+Samma val finns i menyn på pilen bredvid Debug (*Cartridge in the whole C64's expansion port*: den anslutna med
+en bock, ett klick tar ur den) och i paletten (`debug-cart-attach`, `debug-cart-detach`). Ett cartridge-projekt har
+sin egen cartridge i porten (13.2c): där finns inget att ansluta, och menyn säger varför.
+
+**Vad som går att ansluta** är de sorter Sindris C64 har (`CART_TYPES` i `cart.ts`: vanliga 8/16 KB och Ultimax,
+Ocean, Magic Desk, Fun Play, Super Games, C64GS, Dinamic, EasyFlash, och frysarna: Action Replay med MK2–MK4, Atomic
+Power, Retro Replay, Final Cartridge I och III, Super Snapshot V4 och V5, KCS Power, Expert, Game Killer, Freeze
+Frame, Freeze Machine, Snapshot 64). En annan sort avvisas med sitt namn ("… is a cartridge of a kind Mimir's C64
+does not have (Epyx Fastload): it cannot be attached. VICE runs it"), liksom en fil som inte är en C64-cartridge.
+En avbild som är avklippt så att den går att rätta rättas som ett cartridge-projekts (`repairCrt`), och det sägs.
+
+**Starten.** Varje hel C64 som startas medan en cartridge är ansluten (Debug, Ctrl+F5; Build & Run och
+Assemblerns Run i Mimirs C64, 13.2) slås på med den i porten: programmets filer läggs i RAM där de laddas, disken
+sitter i station 8 och bandet i bandspelaren, och C64:an körs från reset tills den första instruktionen i
+cartridgens ROM ska köras. Där står debuggern (Build & Run och Run går vidare direkt i C64:ans tid). Inget skrivs
+vid READY, ingen fil laddas av KERNAL (en startfil som startar sig själv under laddningen, 13.2c, laddas alltså
+inte), och $01 och I/O är resetens. En cartridge som lämnar starten åt C64:an (en frysare som väntar på sin
+knapp, en avbild utan `CBM80`) ger en C64 som står vid READY med cartridgen i porten (`AsmC64.atReady`). Programmet
+startas sedan från cartridgen (dess snabbladdare, dess monitor) eller för hand vid READY: ett meddelande säger
+`SYS` och startadressen. KERNAL:s reset lämnar RAM från $0400 som det var, men BASIC:s kallstart nollar
+radlänken i $0801/$0802, så efter en *normal reset* ur en Action Replay finns BASIC-raden inte kvar för RUN
+medan `SYS2061` går (eller cartridgens `OLD`); $0002–$03FF töms av KERNAL. *Debug from here* (en startadress)
+avvisas medan en cartridge är ansluten: C64:an startar från reset. Ett projekt som är en VICE-snapshot startar också
+från reset, med projektets filer i RAM. Debug i bara minnet (Mimirs 6510) har ingen expansionsport och startar
+som förut.
+
+**Medan en körning pågår.** Ansluts en cartridge eller tas den ur medan hela C64:an debuggas eller kör, startas
+körningen om från början (med cartridgen från dess reset, utan den som programmet startar) och går vidare i
+C64:ans tid: en C64 stängs av för att byta cartridge. Den anslutna gäller sedan varje start, för alla program och
+båda debuggarna, tills den tas ur eller appen stängs.
+
+**I debuggern.** Cartridgens ROM hör inte till listningen (`AsmC64.here` ger `NOWHERE`; `bases` är tom): raden
+säger `ROM $800d the cartridge attached`, panelen "… in the cartridge attached (Action Replay V5 (bacchus.CRT))"
+med banken och läget (*the cartridge shows bank 0, 8K mode*, *Ultimax mode, its RAM at $8000, frozen*), och den
+levande koden visar ROM:en som minnet har den. Programmets egna bytes i RAM är listningens som vanligt
+(brytpunkter, watchpoints, vad som körts). Memory och Graphics visar RAM, där programmet är, inte cartridgens
+ROM. *Freeze* finns i re-assemblerns debuggerrad och i cartridgens meny: CPU:n tar NMI efter instruktionen den är
+i, och frysaren har maskinen (dess meny, med Continue). Explorerns *Program start* säger starten: "Mimir's C64 is
+switched on with Action Replay V5 (bacchus.CRT) attached and the program in memory, and starts from the cartridge's
+reset: nothing is typed". Ett skripts `debug.live` kan trycka på frysknappen (`freeze`) också i ett
+Assembler-projekt när en cartridge är ansluten.
+
+**Kärna.** `attach-cart.ts`: `attachCart(bytes, file)` → `AttachedCart` (filnamn, cartridgens namn, sort,
+`freezer`, avbilden för Sindris `Cart`, `text`), `attachedCartFor(cart, written)` → `AsmC64Cart` med `attached`.
+`reasmDebugProgram(…, { attach })` ger programmet med `start: 'reset'` och den anslutna cartridgen i `cart`
+(inte för ett cartridge-projekt eller en snapshot ur biblioteket); `reasmStartText(…, attach)`. Skrivbordet:
+`lib/c64cart.ts` (`useC64Cart`: den anslutna och den senast urtagna; `pickC64Cart`, `detachC64Cart`,
+`screenCart` för skärmens huvud), `ScriptScreenPanel`s `cart`.
+
+Mätt med riktiga cartridgar (`C:\C64\CRT`): Action Replay 5.1 (bacchus.CRT) och 7.5 visar sina startmenyer med
+programmet kvar i minnet, Super Snapshot V5 sin; i appen med 5.1: F3 (*normal reset*) ger READY, `SYS2061`
+startar programmet, och Freeze ger frysarens meny.
+
+Mina val, inte användarens ord: att programmets filer ligger i minnet vid starten, att en pågående körning
+startas om, menyn bredvid Debug och paletten, *Attach … again*, att Memory och Graphics visar RAM, att en
+cartridge utan egen start ger READY.
+
+Inte byggt: att den anslutna cartridgen finns kvar efter att appen stängts (eller sparas i projektet), en lista
+över senast använda, en cartridge ansluten utan omstart (i en C64 som kör), cartridgens ROM i listningen (öppna
+.crt-filen som ett projekt för det), cartridgen i en sparad snapshot (10.6) och i skripts egna C64, VICE startad
+med samma cartridge (Build & Run i VICE startar programmet utan den).
+
 ### 13.3 VICE binary monitor (M3)
 
 Med `-binarymonitor` (TCP 6502) kan appen: sätta brytpunkter från listningen, läsa minne och register live, synka listningsmarkören med PC vid stopp, och "hot reload" genom att skriva om ett minnesområde utan omstart. Det ger också dynamisk täckning: adresser som körs i VICE men inte hittats statiskt kan föreslås som nya startpunkter.
