@@ -897,6 +897,9 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
             <option value={0}>Fit</option>
             {SCREEN_MAGS.map(m => <option key={m} value={m}>{m}×</option>)}
           </select>}
+        {cart && <button className="icon-btn c64s-reset-btn" aria-label="Reset the C64" disabled={!cart.canReset} onClick={cart.onReset}
+          title={cart.canReset ? `Reset: the C64's reset button. ${cart.now ? `${cart.now} in its expansion port starts anew (its start menu, where it has one)` : 'The KERNAL starts the C64 anew, to READY'}; the 1541 is reset with it. Memory stays as it is, the program still in it, and nothing is typed. To start the program anew, start Debug or the run again`
+            : 'Reset: the C64\'s reset button, while a Debug or a run is going on in the whole C64'}><Icon name="reset" size={14} /></button>}
         {cart && <button ref={cartBtn} className={cx('icon-btn c64s-cart-btn', cart.now && 'on')} aria-label="Cartridge" aria-haspopup="menu" aria-expanded={!!cartAt}
           title={cart.now ? `Cartridge: ${cart.now} is in the C64's expansion port${cart.own ? '' : `, attached to Mimir's C64: ${cart.leave ? 'the whole C64 starts from its reset, the program in memory' : 'the whole C64 is taken to READY with it, past its start menu, and the program is started there'}. Its menu detaches it`}${cart.freezer ? ', and presses its freeze button' : ''}` : 'Cartridge: attach a cartridge image (.crt) to Mimir\'s C64, an Action Replay or another freezer, a fast loader, a monitor. The whole C64 is then switched on with it in its expansion port and taken to READY, past the cartridge\'s start menu, where the program is started as before; or the start is left to the cartridge'}
           onClick={openCart}><Icon name="cartridge" size={14} /></button>}

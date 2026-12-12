@@ -864,6 +864,36 @@ export class AsmC64 {
     return true;
   }
 
+  /** how many times the C64's reset button was pressed since the program started (reset) */
+  resets = 0;
+  /**
+   * The C64's reset button: its reset line pulled low (Sindri's C64.reset: the processor port all inputs, so every ROM
+   * in view, and the CPU at the reset vector), with what else hangs on that line. The two CIAs: their interrupts off
+   * and flags gone, their timers stopped, their ports inputs (the VIC back in bank 0). The 1541, whose CPU starts at
+   * its own reset vector (a loader's code in the drive is over). And the cartridge in the expansion port, which starts
+   * anew: an Action Replay comes with its start menu, a cartridge with CBM80 is started by the KERNAL. RAM stays as
+   * it is, so the program is still in memory, and nothing is typed: the KERNAL's start-up ends at READY with nothing
+   * in the port (BASIC's cold start zeroes $0801/$0802: SYS starts a program there, RUN finds no line). A jam is over.
+   */
+  reset(): void {
+    this.resetNow();
+    this.past?.note({ kind: 'reset' });
+  }
+  private resetNow(): void {
+    const m = this.m;
+    for (const cia of [0xdc00, 0xdd00]) {
+      m.write(cia + 0x0d, 0x7f); m.write(cia + 0x0e, 0); m.write(cia + 0x0f, 0);
+      m.write(cia + 2, 0); m.write(cia + 3, 0);
+    }
+    m.cia1.icr = 0; m.cia2.icr = 0;
+    if (m.drive) { m.syncDrive(); m.drive.reset(); }
+    m.reset();
+    this.cpu.jammed = false; this.end = null;
+    this.frames.clear(); this.ints.clear();
+    this.atReady = false;
+    this.resets++;
+  }
+
   /** a joystick's switches held: bit 0 up, 1 down, 2 left, 3 right, 4 fire; port 2 is the one most games read */
   setJoy(port: 1 | 2, bits: number): void {
     const i = this.m.input;
@@ -1038,6 +1068,7 @@ export class AsmC64 {
       case 'disk': this.putDisk(i.image); break;
       case 'tape': this.putTapeIn(i.tap, i.at); break;
       case 'freeze': this.m.freeze(); break;
+      case 'reset': this.resetNow(); break;
       case 'poke': this.m.write(i.a, i.v); break;
       case 'ram': this.m.ram[i.a] = i.v; break;
       case 'reg': this.cpu[i.reg] = i.value; break;

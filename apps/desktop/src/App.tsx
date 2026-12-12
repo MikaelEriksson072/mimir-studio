@@ -5641,6 +5641,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       { id: 'debug-loop', label: 'Debug: run the loop it is in to its end', key: 'Ctrl+F6', run: () => reasmDbg.loop() },
       { id: 'debug-pause', label: 'Debug: pause the run where it is', run: () => reasmDbg.pause() },
       ...(reasmDbg.canFreeze ? [{ id: 'debug-freeze', label: 'Debug: press the cartridge\'s freeze button', run: () => reasmDbg.freeze() }] : []),
+      ...(reasmDbg.whole ? [{ id: 'debug-reset', label: 'Debug: reset the C64 (its reset button: the C64 and the cartridge in its port start anew, memory as it is)', run: () => reasmDbg.reset() }] : []),
       ...(c64Cart ? [{ id: 'debug-cart-detach', label: `Debug: detach ${c64Cart.text} from Mimir's C64 (it starts the program as before)`, run: () => detachC64Cart(toast) }] : []),
       { id: 'debug-stop', label: 'Debug: stop debugging', key: 'Ctrl+Shift+F5', run: () => reasmDbg.stop() },
     ] : [

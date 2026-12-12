@@ -37,7 +37,7 @@ import { useUi, type RunIn } from '../store/ui';
 import { Splitter } from './Splitter';
 import { DebugPanel, regsOf, type DebugRegs } from './ScriptDebug';
 import { ScriptScreenPanel } from './ScriptScreen';
-import { screenCart, useC64Cart } from '../lib/c64cart';
+import { resetC64, screenCart, useC64Cart } from '../lib/c64cart';
 import { AsmTabs as TabRow, AsmTree, baseName, fileIcon, isOutsidePath, parentOf, type TreeEdit } from './AsmTree';
 import { AsmOutput, type AsmBuild, type AsmBuildProblem, type AsmCycles, type AsmRunKept } from './AsmOutput';
 import { AsmBlockDialog, type AsmBlockInsert } from './AsmBlockDialog';
@@ -2054,6 +2054,14 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     }
     if (!busyRef.current) { toast('The freeze button is pressed: the CPU takes its NMI after the next instruction (Step, or Continue), and the cartridge has the machine from there', 'info'); setTick(t => t + 1); }
   };
+  /** the whole C64's reset button: the C64, its 1541 and the cartridge in its port start anew, memory as it is */
+  const resetDbg = () => {
+    const d = dbgRef.current, m = d?.m;
+    if (!d || !(m instanceof AsmC64)) return;
+    const running = busyRef.current;
+    resetC64(m, running, toast);
+    if (!running) { publishLive(d, false); setTick(t => t + 1); showPic(m, true); }
+  };
   // the keys typed on the C64's screen go into its keyboard matrix (the PC's held, each where it is on the C64)
   const heldKeys = useRef(new Map<string, C64Key>());
   const c64Keys = (e: React.KeyboardEvent, down: boolean) => {
@@ -3555,7 +3563,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
                 setC64({ width: Math.max(240, Math.min(rowW - other, useScripts.getState().c64.width - d)) });
               }} />
               <div className="scr-screen-col" style={{ width: c64.width }}>
-                <ScriptScreenPanel cart={(dbg ? dbg.m instanceof AsmC64 : machineKind === 'c64') ? screenCart(cartState, { toast, canFreeze: dbg?.m instanceof AsmC64 && dbg.m.canFreeze, onFreeze: freezeDbg }) : null}
+                <ScriptScreenPanel cart={(dbg ? dbg.m instanceof AsmC64 : machineKind === 'c64') ? screenCart(cartState, { toast, canFreeze: dbg?.m instanceof AsmC64 && dbg.m.canFreeze, onFreeze: freezeDbg, canReset: dbg?.m instanceof AsmC64, onReset: resetDbg }) : null}
                   screen={dbg ? (dbg.m instanceof AsmC64 ? dbg.m.text() : dbg.m.screen.state()) : kept?.run.screen ?? null} live={!!dbg} extended={c64.extended} zoom={c64.zoom} mag={c64.mag} size={c64.size}
                   picture={dbg ? (dbg.m instanceof AsmC64 ? pic?.p ?? null : null) : kept?.picture ?? null} frame={pic?.n ?? 0}
                   beam={dbg ? (dbg.m instanceof AsmC64 ? pic?.beam ?? null : null) : kept?.beam ?? null} lines={dbg ? (dbg.m instanceof AsmC64 ? pic?.lines ?? null : null) : kept?.lines ?? null}

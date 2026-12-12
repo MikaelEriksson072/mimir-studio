@@ -48,6 +48,8 @@ export type PastInput =
   | { kind: 'disk'; image: Uint8Array | null }
   | { kind: 'tape'; tap: Uint8Array | null; at: number }
   | { kind: 'freeze' }
+  /** the C64's reset button (AsmC64.reset) */
+  | { kind: 'reset' }
   | { kind: 'poke'; a: number; v: number }
   /** a byte of the RAM itself, whatever is banked in over it (a cheat's) */
   | { kind: 'ram'; a: number; v: number }

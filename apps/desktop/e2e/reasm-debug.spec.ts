@@ -5,7 +5,7 @@
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
-import { expect, repoDir, test } from './fixtures';
+import { closeApp, expect, launchApp, repoDir, test } from './fixtures';
 import { fromBuildMenu, fromFileMenu, fromSubmenu, goTo, listing, openSection, screenView, statusBar, stubDialogs, toast, waitForListing } from './helpers';
 
 /** a screenshot for a person looking at the work (MIMIR_E2E_SHOTS: the folder they go in) */
@@ -1393,6 +1393,136 @@ test('a cartridge attached to Mimir\'s C64 in the C64 screen\'s head: the whole 
     await expect(where).toHaveText(/ROM\s*\$8009\s*the cartridge attached/);
     await page.keyboard.press('Control+Shift+F5');
     await expect(bar).toBeHidden();
+  });
+});
+
+test('the cartridge attached to Mimir\'s C64 is remembered, for another program and when Mimir is started again, and the C64 screen\'s Reset button starts the C64 and the cartridge anew with memory as it is', async ({ app, page, workDir, userData }) => {
+  const vice = 'C:\\C64\\VICE';
+  const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };
+  test.skip(!process.env.C64_ROMS && !found(), 'needs VICE\'s ROMs');
+  const prg = join(workDir, 'border.prg'), other = join(workDir, 'other.prg'), crt = join(workDir, 'freezer.crt');
+  writeFileSync(prg, Uint8Array.from(BORDER));
+  writeFileSync(other, Uint8Array.from(BORDER));
+  writeFileSync(crt, menuFreezer());
+  const name = 'Action Replay V5 (freezer.crt)', nameRe = name.replace(/[()]/g, '\\$&');
+  const parts = (p: Page) => {
+    const bar = p.getByRole('group', { name: 'Debugging' }), screen = p.getByRole('region', { name: 'C64 screen' });
+    return {
+      bar, where: bar.getByRole('group', { name: 'Where the run is' }),
+      reset: screen.getByRole('button', { name: 'Reset the C64', exact: true }), cartBtn: screen.getByRole('button', { name: 'Cartridge', exact: true }),
+      cartMenu: p.getByRole('menu', { name: 'Cartridge in the expansion port' }),
+      screenTab: p.getByRole('tab', { name: 'C64 screen', exact: true }),
+    };
+  };
+  const open = async (a: typeof app, p: Page, file: string, said: string) => {
+    await stubDialogs(a, { open: [file] });
+    await p.keyboard.press('Control+o');
+    await expect(toast(p, said)).toBeVisible();
+    await waitForListing(p);
+    await expect(listing(p)).toContainText('VIC_BORDER_COLOR');
+  };
+  await waitForListing(page);
+  await open(app, page, prg, 'Loaded border.prg at $0801');
+  const { bar, where, reset, cartBtn, cartMenu, screenTab } = parts(page);
+
+  await test.step('with nothing in the port: Reset takes the C64 to its reset, the program still in memory, and nothing is typed', async () => {
+    await page.keyboard.press('Control+F5');
+    await expect(bar).toContainText('the whole C64: RUN typed at READY', { timeout: 30_000 });
+    await expect(pcAdr(page)).toHaveText('080d');
+    await screenTab.click();
+    await expect(reset).toBeEnabled();
+    await expect(reset).toHaveAttribute('title', /^Reset: the C64's reset button\. The KERNAL starts the C64 anew, to READY; the 1541 is reset with it\. Memory stays as it is/);
+    await reset.click();
+    await expect(toast(page, 'The C64 is reset: the KERNAL starts it anew, to READY. Memory is as it was, the program still in it, and nothing is typed. Continue or Step runs it on from the reset')).toBeVisible();
+    // (stopped, it stands at the KERNAL's reset routine)
+    await expect(where).toHaveText(/\$fce2/);
+    await page.getByRole('button', { name: /^Continue/ }).click();
+    await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+    // the KERNAL's start-up goes to READY, where it waits for a key (its loop, or its interrupt): not the program
+    await page.waitForTimeout(2500);
+    await page.getByRole('button', { name: 'Pause', exact: true }).click();
+    await expect(where).toHaveText(/ROM\s*\$[ef][0-9a-f]{3}/);
+    // (the program's bytes are where they were)
+    await goTo(page, '080d');
+    await expect(listing(page)).toContainText('VIC_BORDER_COLOR');
+    await page.keyboard.press('Control+Shift+F5');
+    await expect(bar).toBeHidden();
+  });
+
+  await test.step('a cartridge attached: Reset starts it anew, and it waits in its start menu; in a run going on the run goes on', async () => {
+    await page.getByRole('button', { name: 'What Debug runs in' }).click();
+    await stubDialogs(app, { open: [crt] });
+    await page.getByRole('menuitem', { name: /^Attach a cartridge…/ }).click();
+    await expect(toast(page, new RegExp(`^Attached ${nameRe}: .* It stays there for every program and project, also when Mimir is started again`))).toBeVisible();
+    await page.keyboard.press('Control+F5');
+    await expect(bar).toContainText(`the whole C64: RUN typed at READY, ${name} attached, F3 pressed in its start menu`, { timeout: 30_000 });
+    await expect(where).toHaveText(/LISTING\s*\$080d/);
+    await screenTab.click();
+    await expect(reset).toHaveAttribute('title', new RegExp(`^Reset: the C64's reset button\\. ${nameRe} in its expansion port starts anew \\(its start menu, where it has one\\)`));
+    await reset.click();
+    await expect(toast(page, `The C64 is reset with ${name} in its expansion port: the cartridge starts anew (its start menu, where it has one). Memory is as it was, the program still in it, and nothing is typed. Continue or Step runs it on from the reset`)).toBeVisible();
+    await expect(where).toHaveText(/\$fce2/);
+    await page.getByRole('button', { name: /^Continue/ }).click();
+    await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+    await page.waitForTimeout(1500);
+    await page.getByRole('button', { name: 'Pause', exact: true }).click();
+    // (its loop that reads the keyboard: nothing was pressed in it)
+    await expect(where).toHaveText(/ROM\s*\$80(24|27|29)\s*the cartridge attached/);
+    await screenTab.click();
+    await expect(reset).toBeVisible();
+    await shot(page, 'reasm-reset-1-cart-menu');
+    // F5 starts the program anew, past the menu; then Reset in the run going on: said without the Continue
+    await page.keyboard.press('Control+F5');
+    await expect(bar).toContainText(`the whole C64: RUN typed at READY, ${name} attached, F3 pressed in its start menu`, { timeout: 30_000 });
+    await page.getByRole('button', { name: /^Continue/ }).click();
+    await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+    await screenTab.click();
+    await reset.click();
+    await expect(toast(page, /in its expansion port: the cartridge starts anew \(its start menu, where it has one\)\. Memory is as it was, the program still in it, and nothing is typed$/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+    await page.waitForTimeout(1500);
+    await page.getByRole('button', { name: 'Pause', exact: true }).click();
+    await expect(where).toHaveText(/ROM\s*\$80(24|27|29)\s*the cartridge attached/);
+    await page.keyboard.press('Control+Shift+F5');
+    await expect(bar).toBeHidden();
+  });
+
+  await test.step('another program opened: the cartridge is still in the port', async () => {
+    await open(app, page, other, 'Loaded other.prg at $0801');
+    const start = await openSection(page, 'Program start');
+    await expect(start.locator('.start-mimir')).toContainText(`Mimir's C64 is switched on with ${name} attached and gets it to READY, past the cartridge's start menu`);
+    await page.getByRole('button', { name: 'What Debug runs in' }).click();
+    await expect(page.getByRole('menuitemcheckbox', { name: `${name}: detach it` })).toHaveAttribute('aria-checked', 'true');
+    await page.keyboard.press('Escape');
+  });
+
+  await test.step('Mimir started again: the cartridge is in the port as it was, with nothing said, and the program starts past its menu', async () => {
+    await app.close();
+    const again = await launchApp(userData);
+    try {
+      const page2 = await again.firstWindow();
+      await page2.waitForLoadState('domcontentloaded');
+      await page2.getByRole('button', { name: 'Without a project' }).click();
+      await waitForListing(page2);
+      await open(again, page2, prg, 'Loaded border.prg at $0801');
+      const p2 = parts(page2);
+      const start = await openSection(page2, 'Program start');
+      await expect(start.locator('.start-mimir')).toContainText(`Mimir's C64 is switched on with ${name} attached and gets it to READY, past the cartridge's start menu`);
+      await page2.keyboard.press('Control+F5');
+      await expect(p2.bar).toContainText(`the whole C64: RUN typed at READY, ${name} attached, F3 pressed in its start menu`, { timeout: 30_000 });
+      await p2.screenTab.click();
+      await expect(p2.cartBtn).toHaveClass(/\bon\b/);
+      // detached, it is gone for the next start too
+      await p2.cartBtn.click();
+      await p2.cartMenu.getByRole('menuitem', { name: 'Detach it' }).click();
+      await expect(toast(page2, `Detached ${name}: Mimir's C64 starts the program with nothing in its expansion port, from now on and when Mimir is started again`)).toBeVisible();
+      await expect(p2.bar).not.toContainText('attached', { timeout: 30_000 });
+      expect(await page2.evaluate(() => localStorage.getItem('kr.c64cart'))).toBeNull();
+      await page2.keyboard.press('Control+Shift+F5');
+      await expect(p2.bar).toBeHidden();
+    } finally {
+      await closeApp(again);
+    }
   });
 });
 

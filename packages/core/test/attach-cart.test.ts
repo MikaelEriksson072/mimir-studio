@@ -3,7 +3,7 @@
  * start left to the cartridge, the program in memory and the C64 started from the cartridge's reset. */
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { analyze, attachCart, attachedCartFor, AsmC64, createProject, makeCrt, NOWHERE, openCartridge, reasmC64, reasmDebugProgram, reasmMachine, reasmStartText, type ReasmDebugProgram } from '../src';
+import { analyze, attachCart, attachedCartFor, AsmC64, C64_KEYS, createProject, makeCrt, NOWHERE, openCartridge, reasmC64, reasmDebugProgram, reasmMachine, reasmStartText, type ReasmDebugProgram } from '../src';
 import { findC64Roms } from '../src/node';
 import { fromSource } from './helpers/programs';
 
@@ -196,6 +196,27 @@ describe.skipIf(!roms)('the whole C64 with a cartridge attached', () => {
     const own = reasmC64(ok(reasmDebugProgram(A, proj, { attach: { ...cart, own: true } })), { roms: roms! });
     expect([own.cartStart, own.cartWay, own.typed, own.cpu.pc]).toEqual(['own', null, '', 0x8009]);
     expect([...own.m.ram.subarray(0x0801, 0x0806)]).toEqual([0x0b, 0x08, 0x0a, 0x00, 0x9e]);
+  });
+
+  it('the C64\'s reset button starts the cartridge anew: its start menu comes, the program still in memory, and nothing is pressed in it', () => {
+    const { A, p: proj } = project(GAME), cart = attachCart(menu(), 'ar.crt');
+    const m = reasmC64(ok(reasmDebugProgram(A, proj, { attach: cart })), { roms: roms! });
+    expect([m.cartStart, m.cpu.pc]).toEqual(['ready', 0x080d]);
+    m.runUntil(null, 2000);
+    // (after its Normal reset the cartridge is switched off: RAM at $8000)
+    expect(m.m.map[0x80]).toBeLessThanOrEqual(1);
+    m.reset();
+    expect([m.cpu.pc, m.resets]).toEqual([0xfce2, 1]);
+    // the KERNAL finds CBM80 and starts the cartridge, which waits in its menu's key loop
+    const inCart = (x: AsmC64) => x.here() >= NOWHERE && x.cpu.pc >= 0x8000 && x.cpu.pc < 0xa000;
+    expect(m.runUntil(inCart, 1_000_000)).toBe('stopped');
+    m.runUntil(null, 200_000);
+    expect([inCart(m), m.end, m.cartStart]).toEqual([true, null, 'ready']);
+    expect([...m.m.ram.subarray(0x0803, 0x0806), m.m.ram[0x080d]]).toEqual([0x0a, 0x00, 0x9e, 0xee]);
+    // F3 by hand leaves the menu for READY, as on the C64
+    m.setKeys([C64_KEYS.F3]);
+    expect(m.runUntil(x => x.cpu.pc === 0xe5cd && x.m.map[0xe5] === 3 && !x.m.ram[0xc6], 5_000_000)).toBe('stopped');
+    expect(m.m.ram[0x080d]).toBe(0xee);
   });
 
   it('one that never gets to READY stands at its first instruction, the program in memory, and its ROM is not the listing\'s', () => {

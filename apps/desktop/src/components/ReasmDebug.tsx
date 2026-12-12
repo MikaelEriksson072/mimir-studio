@@ -28,7 +28,7 @@ import { keepWatchSeen, newWatchState, watchAfter, watchBefore, watchCond, watch
 import type { MenuItem, ToastKind } from '../lib/types';
 import { Icon } from '../lib/icons';
 import { cx, errorText, store } from '../lib/util';
-import { screenCart, useC64Cart } from '../lib/c64cart';
+import { resetC64, screenCart, useC64Cart } from '../lib/c64cart';
 import { runScreenSize, useScripts } from '../store/scripts';
 import { Splitter } from './Splitter';
 import { DebugFoldsCtx, DebugPanel, DebugSection, DebugValue, regsOf, type DebugFolds, type DebugRegs } from './ScriptDebug';
@@ -402,6 +402,9 @@ export interface ReasmDebugger {
    *  its NMI after the instruction it is in, and the cartridge has the machine from there */
   canFreeze: boolean;
   freeze: () => void;
+  /** the whole C64's reset button pressed: the C64, its 1541 and the cartridge in its port start anew, memory as it
+   *  is and nothing typed (AsmC64.reset) */
+  reset: () => void;
   /** stop debugging where it is (`quiet`: nothing is said, the program in the window is another now) */
   stop: (quiet?: boolean) => void;
   /** Snapshots (spec 10.7): the whole C64 as it stands kept, running or stopped (`takeSnap`; `snapWhy`: why none can
@@ -1098,6 +1101,14 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     // (running, the NMI is taken at once; stopped, by the next instruction that runs)
     if (!busyRef.current) { h.current.toast('The freeze button is pressed: the CPU takes its NMI after the next instruction (Step, or Continue), and the cartridge has the machine from there', 'info'); setTick(t => t + 1); }
   };
+  const reset = () => {
+    const d = dbgRef.current, m = d?.m;
+    if (!d || !(m instanceof AsmC64)) return;
+    const running = busyRef.current;
+    if (!running) { before(d); left(); }
+    resetC64(m, running, h.current.toast);
+    if (!running) changed(d);
+  };
   // The disk in drive 8 and the tape in the datasette are the Explorer's (spec 13.5r): another put in while the whole
   // C64 is debugged (its buttons beside the C64's screen, the Explorer's, Alt+N) goes into its drive as a hand changes
   // it (the old one out, the drive empty half a second, the new one in), and into its datasette (PLAY up, half a
@@ -1264,7 +1275,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     on: !!dbg, busy, whole: dbg?.m instanceof AsmC64, timed: busy && timed, follow, setFollow, pc, site, place, liveAt: idle && place?.kind === 'live' ? place.at : null, atBp: !!idle && !!place && host.breakpoints.has(place.addr) && !host.breakOff.has(place.addr), kind, setKind, live, seen, joy, setJoy, stopWritten, setStopWritten, entered, takeMemory,
     loadStops, switchLoadStop, clearLoadStops, loadMenu, goToTime,
     start, now, steps, runTo, driveRunTo, driveStep, runToLine, showAt, look, pcFlash, setReg, setPcAt, poke, ram, pokeRam, cover, condNow, watchNext: watchNextNow, resetProfile, step, over, out, loop, cont, pause, stop, back, backOver, backOut, goBack, runBack, backward: busy && backward, canBack: !!idle && idle.m instanceof AsmC64 && idle.m.canStepBack, canBackOut: !!idle && idle.m instanceof AsmC64 && idle.m.canOutBack, d: dbg, host, c64Keys, c64Release,
-    canFreeze: dbg?.m instanceof AsmC64 && dbg.m.canFreeze, freeze,
+    canFreeze: dbg?.m instanceof AsmC64 && dbg.m.canFreeze, freeze, reset,
     takeSnap, snapWhy: snapWhyOf(dbg), snaps, goSnap, lastSnap, dropSnaps, snapTake, snapGo,
   };
 }
@@ -1607,7 +1618,7 @@ export function ReasmDebugSide({ g, names: plain, rowWidth }: { g: ReasmDebugger
             raster={c64.raster} onRaster={v => setC64({ raster: v })} onRasterLine={m instanceof AsmC64 && !g.busy ? g.runToLine : null}
             speed={c64.speed} onSpeed={v => setC64({ speed: v })} rate={rate}
             bar={m instanceof AsmC64 && (g.host.media.disks.length > 1 || g.host.media.tapes.length > 1) ? <MediaBar media={g.host.media} /> : null}
-            cart={m instanceof AsmC64 ? screenCart(cartState, { toast, own: d.p.cart && !d.p.cart.attached ? g.host.project.cart?.name ?? 'the project\'s cartridge' : null, canFreeze: g.canFreeze, onFreeze: g.freeze }) : null}
+            cart={m instanceof AsmC64 ? screenCart(cartState, { toast, own: d.p.cart && !d.p.cart.attached ? g.host.project.cart?.name ?? 'the project\'s cartridge' : null, canFreeze: g.canFreeze, onFreeze: g.freeze, canReset: true, onReset: g.reset }) : null}
             tools={m instanceof AsmC64 ? <select className="reasm-dbg-joy" aria-label="Keys on the C64 screen" value={g.joy} onChange={e => g.setJoy(Number(e.target.value) as ReasmJoy)}
               title="What the PC's keys are when the C64's screen has the focus: its keyboard, or with a joystick the arrow keys (or 8 2 4 6 on the number pad) its directions and Right Ctrl (or 0 on the number pad) its fire button; the other keys stay the keyboard's. Most games read the joystick in port 2">
               <option value={0}>Keyboard</option><option value={2}>Joystick 2</option><option value={1}>Joystick 1</option>
