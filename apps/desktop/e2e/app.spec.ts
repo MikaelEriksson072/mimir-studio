@@ -692,7 +692,10 @@ test('set the program start by hand', async ({ page }) => {
   const hasRow = async (text: string) => (await listingRows(page)).some(r => r.text.startsWith(text));
   await expect(section).toContainText('$0810');
   await expect(section).toContainText('BASIC SYS');
-  await expect(section).toContainText('Build & Run: VICE starts it with RUN, no start address');
+  // (how Build & Run starts it in Mimir's C64, which it runs in, and under it how VICE does, picked in its menu)
+  await expect(section.locator('.start-run')).toHaveText([
+    'Build & Run (F5): Mimir\'s C64 puts it in memory as LOAD leaves it and types RUN at READY (the BASIC line\'s SYS 2064)',
+    'Or, from the arrow\'s menu: VICE starts it with RUN, no start address']);
   await expect(section.getByRole('button', { name: 'Clear' })).toHaveCount(0);
 
   await test.step('typing a label in the Explorer moves `start` there', async () => {
@@ -701,7 +704,8 @@ test('set the program start by hand', async ({ page }) => {
     await expect(toast(page, 'The program starts at $0866')).toBeVisible();
     await expect(section).toContainText('$0866');
     await expect(section).toContainText('set by you');
-    await expect(section).toContainText('Build & Run: VICE loads it and types sys 2150');
+    await expect(section.locator('.start-mimir')).toHaveText('Build & Run (F5): Mimir\'s C64 puts it in memory and types SYS2150 at READY');
+    await expect(section.locator('.start-vice')).toHaveText('Or, from the arrow\'s menu: VICE loads it and types sys 2150');
     await expect(statusBar(page)).toContainText('$0866 · start');
     // the BASIC stub still SYSes $0810, which keeps its code under its own name
     await expect.poll(() => hasRow('BasicUpstart2(entry_0810)')).toBe(true);
@@ -719,7 +723,8 @@ test('set the program start by hand', async ({ page }) => {
     await section.getByRole('button', { name: 'Clear' }).click();
     await expect(toast(page, 'Program start cleared: Build & Run starts the program with RUN')).toBeVisible();
     await expect(section).toContainText('BASIC SYS');
-    await expect(section).toContainText('Build & Run: VICE starts it with RUN, no start address');
+    await expect(section.locator('.start-mimir')).toContainText('types RUN at READY (the BASIC line\'s SYS 2064)');
+    await expect(section.locator('.start-vice')).toContainText('VICE starts it with RUN, no start address');
     await expect(section.getByRole('button', { name: 'Clear' })).toHaveCount(0);
     await expect.poll(() => hasRow('BasicUpstart2(start)')).toBe(true);
     await page.keyboard.press('Control+j');
@@ -2439,7 +2444,8 @@ test('a program Unpack saved under the BASIC ROM keeps its $01 with the start: B
   await bar.getByRole('button', { name: 'Unpack', exact: true }).click();
   await expect(done).toContainText('Unpacked packed-rom.prg: packed-rom-unpacked.prg, $a000-$a005, starting at $a000 with $01 = $36 (set as the program start).', { timeout: 30_000 });
   await openSection(page, 'Program start');
-  await expect(page.locator('.start-vice')).toContainText('Build & Run: VICE loads it and starts it at $a000 with $01 = $36, through a stub at $02a7 (sys 679)');
+  await expect(page.locator('.start-vice')).toContainText('Or, from the arrow\'s menu: VICE loads it and starts it at $a000 with $01 = $36, through a stub at $02a7 (sys 679)');
+  await expect(page.locator('.start-mimir')).toHaveText('Build & Run (F5): Mimir\'s C64 puts it in memory and types SYS40960 at READY; at $a000 it sets $01 = $36');
   // (Build & Run runs in Mimir's C64 unless VICE is picked: VICE from the menu beside it, which runs it there)
   await fromBuildMenu(page, /^VICE/);
   await expect(toast(page, /^VICE started at \$a000 with \$01 = \$36/)).toBeVisible({ timeout: 120_000 });
@@ -2448,7 +2454,9 @@ test('a program Unpack saved under the BASIC ROM keeps its $01 with the start: B
   // a start of the user's own: Sindri's $01 was for the one Unpack set
   await page.locator('.start-row input').fill('$a003');
   await page.locator('.start-row').getByRole('button', { name: 'Set' }).click();
-  await expect(page.locator('.start-vice')).toContainText('Build & Run: VICE loads it and types sys 40963');
+  // (VICE picked in the menu: Build & Run's now, first; Mimir's C64 under it)
+  await expect(page.locator('.start-run')).toHaveText(['Build & Run (F5): VICE loads it and types sys 40963',
+    'Or, from the arrow\'s menu: Mimir\'s C64 puts it in memory and types SYS40963 at READY']);
 });
 
 test('a program Unpack saved in I/O of its own keeps it with the start: Build & Run starts it from the monitor through a routine that sets it', async ({ app, page }) => {
@@ -2469,7 +2477,8 @@ test('a program Unpack saved in I/O of its own keeps it with the start: Build & 
   await bar.getByRole('button', { name: 'Unpack', exact: true }).click();
   await expect(done).toContainText(/Unpacked start-io\.prg.*: start-io-unpacked\.prg, \$1000-\$1006, starting at \$1000 and the I\/O it started in \(\d+ steps: VIC bank 1, .*the raster interrupt on, CIA 1's interrupts off, the SID's volume 15, interrupts off, the colour RAM\) \(set as the program start\)\./, { timeout: 30_000 });
   await openSection(page, 'Program start');
-  await expect(page.locator('.start-vice')).toContainText(/Build & Run: VICE loads it from the monitor and jumps to \$1000, after a routine sets the I\/O it started in \(\d+ steps: VIC bank 1, /);
+  await expect(page.locator('.start-vice')).toContainText(/Or, from the arrow's menu: VICE loads it from the monitor and jumps to \$1000, after a routine sets the I\/O it started in \(\d+ steps: VIC bank 1, /);
+  await expect(page.locator('.start-mimir')).toContainText(/^Build & Run \(F5\): Mimir's C64 puts it in memory and types SYS4096 at READY; at \$1000 it sets the I\/O it started in \(\d+ steps: VIC bank 1, .*, the colour RAM\)$/);
   // (Build & Run runs in Mimir's C64 unless VICE is picked: VICE from the menu beside it, which runs it there)
   await fromBuildMenu(page, /^VICE/);
   await expect(toast(page, /^VICE started at \$1000 and the I\/O it started in \(/)).toBeVisible({ timeout: 120_000 });
@@ -2486,7 +2495,8 @@ test('a program Unpack saved in I/O of its own keeps it with the start: Build & 
   // a start of the user's own: Sindri's I/O was for the one Unpack set
   await page.locator('.start-row input').fill('$1003');
   await page.locator('.start-row').getByRole('button', { name: 'Set' }).click();
-  await expect(page.locator('.start-vice')).toContainText('Build & Run: VICE loads it and types sys 4099');
+  await expect(page.locator('.start-vice')).toHaveText('Build & Run (F5): VICE loads it and types sys 4099');
+  await expect(page.locator('.start-mimir')).toHaveText('Or, from the arrow\'s menu: Mimir\'s C64 puts it in memory and types SYS4099 at READY');
 });
 
 test('a VICE snapshot that still holds packed data: Sindri goes on from it, and Unpack gives the program', async ({ app, page }) => {

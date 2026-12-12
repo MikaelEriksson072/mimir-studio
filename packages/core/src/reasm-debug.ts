@@ -37,7 +37,8 @@ import { fileSpaces, SPACE } from './spaces';
 import { OPC } from './cpu/opcodes';
 import { RunTrace } from './run-trace';
 import { asmProfile, Profile, type ProfileSummary } from './asm-profile';
-import { h4 } from './util/hex';
+import { h2, h4 } from './util/hex';
+import { ioSummary } from './sindri';
 import { readTape, replaceTapeFile, type TapeFile } from './c64/tap';
 import { readD64File, writeDiskFile, type D64File } from './c64/d64';
 import { makePrg } from './c64/prg';
@@ -203,6 +204,33 @@ export function reasmMachine(p: ReasmDebugProgram, screen: Partial<ScreenSize> =
 /** The program in the whole C64 (AsmC64): loaded and started from READY as `p.start` says, stopped before its first
  *  instruction; a snapshot's goes on from its machine. `disk`: the disk in drive 8 (the ROMs must have the 1541's). */
 // (`tape`: a .tap in the datasette with PLAY down, wound to `at`: a program that goes on loading from tape finds it)
+/** Whether a file that loads at `load` starts itself as the KERNAL loads it, so that the whole C64 has it loaded with
+ *  LOAD (reasmTapeLoad, reasmDiskLoad): it loads over the system's vectors ($028f-$0333), or, from a disk (`disk`),
+ *  over the stack page up to where the LOAD's own return address is ($01f8/$01f9). */
+export function startsAsItLoads(program: Pick<FileInput, 'load' | 'bytes'>, disk: boolean): boolean {
+  const end = program.load + program.bytes.length;
+  return (program.load < 0x0334 && end > 0x028f) || (disk && program.load < 0x01f8 && end > 0x01f9);
+}
+
+/**
+ * How Mimir's C64 starts the project's program when Build & Run runs it there or Debug in the whole C64 starts (spec
+ * 13.2, 10.7), in a sentence for the Explorer's Program start beside VICE's: the start reasmDebugProgram picks.
+ * `load`: what is typed at READY when the program's first file starts itself as it loads from its disk or tape (the
+ * one Debug would load it from): LOAD"name",8,1 for a disk, LOAD for a tape; null: none. `warn`: it cannot be started.
+ */
+export function reasmStartText(A: Pick<AnalysisResult, 'insLen' | 'basics' | 'entry'> & { files: readonly FileInput[] }, project: ReasmDebugProject,
+  load: string | null): { text: string; warn?: boolean } {
+  const p = reasmDebugProgram(A, project);
+  if ('problem' in p) return { text: `Mimir's C64 cannot start it: ${p.problem}`, warn: true };
+  if (p.start === 'reset') return { text: 'Mimir\'s C64 is switched on with the cartridge in its expansion port and starts it from the reset' };
+  if (p.start === 'snapshot') return { text: `Mimir's C64 goes on from the snapshot as it was taken, at $${h4(p.entry)}` };
+  const own = project.entryPoint != null && project.entryPoint >= 0 && project.entryPoint < 0x10000 && !!p.check.written[project.entryPoint];
+  if (load && !own) return { text: `Mimir's C64 types ${load} at READY${load.startsWith('LOAD"') ? '' : ' with the tape wound to the file'}, and the file starts itself as the KERNAL loads it` };
+  if (p.start === 'run') return { text: `Mimir's C64 puts it in memory as LOAD leaves it and types RUN at READY (the BASIC line's SYS ${p.entry})` };
+  const then = [p.io ? `the I/O it started in (${ioSummary(p.io)}${p.io.color ? ', the colour RAM' : ''})` : null, p.port != null && p.port !== 0x37 ? `$01 = $${h2(p.port)}` : null].filter(Boolean);
+  return { text: `Mimir's C64 puts it in memory and types SYS${p.entry} at READY${then.length ? `; at $${h4(p.entry)} it sets ${then.join(' and ')}` : ''}` };
+}
+
 /**
  * The tape the debugger's whole C64 loads the program's first file from, LOAD typed at READY (ReasmDebugProgram.load),
  * or null when the file is put in memory and started.
@@ -221,7 +249,7 @@ export function reasmMachine(p: ReasmDebugProgram, screen: Partial<ScreenSize> =
 export function reasmTapeLoad(tape: { bytes: Uint8Array; files: readonly TapeFile[] }, file: TapeFile, program: Pick<FileInput, 'load' | 'bytes'>,
   header: Pick<FileInput, 'bytes'> | null): AsmC64TapeLoad | null {
   if (file.format !== 'cbm' || !file.header) return null;
-  if (!(program.load < 0x0334 && program.load + program.bytes.length > 0x028f)) return null;
+  if (!startsAsItLoads(program, false)) return null;
   const same = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((v, i) => v === b[i]);
   if (program.load === file.load && same(program.bytes, file.data) && (!header || same(header.bytes, file.header))) {
     const i = tape.files.indexOf(file);
@@ -257,8 +285,7 @@ export function reasmTapeLoad(tape: { bytes: Uint8Array; files: readonly TapeFil
 export function reasmDiskLoad(disk: Uint8Array, file: Pick<D64File, 'name' | 'raw' | 'type' | 'blocks' | 'track' | 'sector'>, program: Pick<FileInput, 'load' | 'bytes'>): AsmC64DiskLoad | null {
   if (file.type !== 'PRG' || !file.track) return null;
   const end = program.load + program.bytes.length;
-  // (over the vectors, or over the stack page up to where the LOAD's own return address is)
-  if (!(program.load < 0x0334 && end > 0x028f) && !(program.load < 0x01f8 && end > 0x01f9)) return null;
+  if (!startsAsItLoads(program, true)) return null;
   // (the name as the directory has it, without its padding of shifted spaces)
   let n = file.raw.length;
   while (n > 0 && file.raw[n - 1] === 0xa0) n--;

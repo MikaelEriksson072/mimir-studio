@@ -148,7 +148,7 @@ export { SCREEN_ONS, SCREEN_SQUARE, SCREEN_STOPS_MAX, ScreenWatch, screenCell, s
 export { RunBack, type BackCounts, type BackEnd, type BackFrame, type BackStops, type FilmMarks } from './run-back';
 export { WATCH_ONS, keepWatchSeen, newWatchState, tidyWatch, watchAfter, watchBefore, watchByteText, watchBytesText, watchCond, watchCondError, watchNext, watchOnSentence, watchOnText, watchSet, watchStopsAfter, type WatchHit, type WatchOn, type WatchSeen, type WatchSet, type WatchState, type WatchWrite } from './watchpoints';
 export { readOceanDisk, type OceanDisk, type OceanDiskFile } from './c64/ocean-disk';
-export { reasmC64, reasmCallSite, reasmDebugProgram, reasmMachine, reasmTapeLoad, reasmDiskLoad, type ReasmDebugProgram, type ReasmDebugProject, type ReasmStart } from './reasm-debug';
+export { reasmC64, reasmCallSite, reasmDebugProgram, reasmMachine, reasmTapeLoad, reasmDiskLoad, reasmStartText, startsAsItLoads, type ReasmDebugProgram, type ReasmDebugProject, type ReasmStart } from './reasm-debug';
 export { asListed, copiedFrom, listedAt, liveLines, LIVE_CODE, LIVE_DATA, LIVE_DATA_ROW, type LiveLine, type LiveListed } from './reasm-debug';
 export { liveBytes, liveListing, liveRangeText, liveSource, type LiveSourceOptions } from './live-source';
 export { ACCESS_READ, ACCESS_WRITE, accessMask, accessOf, accessStops, nextAccess, reasmRunFindings, toggleAccessStop, entersWritten, writtenAround, reasmProfile, profileAddrOf, profileLineOf, PROFILE_LISTING, type RunFinding } from './reasm-debug';

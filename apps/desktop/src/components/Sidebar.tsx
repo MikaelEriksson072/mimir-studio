@@ -2,7 +2,7 @@
  * The Explorer's sections are cards that fold up (closed when the app starts, the user's choice kept for the run), each with what it holds in a few words
  * beside its title. */
 import { useMemo, useState, type KeyboardEvent } from 'react';
-import { bootBank, cartModeName, chipAddress, chipTypeName, covertSummary, dlocSummary, crtBanks, crtBase, crtSourceName, crtTypeName, h2, h4, hwSymbol, ioSummary, kindInfo, krillPackerName, overwritesSystemArea, parseVsf, pastEndText, startsFromMonitor, patchEnd, patchFileName, scriptEndText, scriptPatches, START_STUB, SYSTEM_AREA, type Addr, type AsmBookmark, type AnalysisResult, type Block, type BlockKind, type Crt, type D64File, type LoaderPart, type MusicPlayer, type PackingInfo, type Patch, type Project, type RenderResult, type ScriptCheck, type StartIo, type SymbolRef, tapeDirectory, tapeDirEntry, tapeScreen, type TapeFile, type UserScript, type JunkArea, shiftText, viewOffsetProblem, type ViewOffset } from '@mimir/core';
+import { bootBank, cartModeName, chipAddress, chipTypeName, covertSummary, dlocSummary, crtBanks, crtBase, crtSourceName, crtTypeName, h2, h4, hwSymbol, ioSummary, kindInfo, reasmStartText, krillPackerName, overwritesSystemArea, parseVsf, pastEndText, startsFromMonitor, patchEnd, patchFileName, scriptEndText, scriptPatches, START_STUB, SYSTEM_AREA, type Addr, type AsmBookmark, type AnalysisResult, type Block, type BlockKind, type Crt, type D64File, type LoaderPart, type MusicPlayer, type PackingInfo, type Patch, type Project, type RenderResult, type ScriptCheck, type StartIo, type SymbolRef, tapeDirectory, tapeDirEntry, tapeScreen, type TapeFile, type UserScript, type JunkArea, shiftText, viewOffsetProblem, type ViewOffset } from '@mimir/core';
 import { blockFolders, blockView, type BlockView } from '../lib/blockfolders';
 import { Icon } from '../lib/icons';
 import { parseGoto } from '../lib/goto';
@@ -52,6 +52,10 @@ interface SidebarProps {
   onAdd: () => void;
   /** set the program start (null: back to the detected one) */
   onSetStart: (a: Addr | null) => void;
+  /** what Mimir's C64 types at READY to have the KERNAL load the program's first file, when it starts itself as it
+   *  loads from a disk or a tape mounted (LOAD"name",8,1, or LOAD for a tape; null or left out: the program is put in
+   *  memory) */
+  startLoad?: string | null;
   /** the mounted disk (the File menu mounts one), the one in drive 8 of the disks mounted (`disks`, spec 13.5r) */
   disk: MountedDisk | null; onEject: () => void; disks?: MediaSet;
   /** the tape in the datasette (the File menu inserts one), the one in of the tapes there (`tapes`) */
@@ -180,7 +184,7 @@ interface QuicksaveProps {
   onFavouriteKept: (q: QuicksaveEntry, on: boolean) => void;
 }
 
-export function Sidebar({ asm, asmBm, view, A, R, project, colors, cursor, onNavigate, onLabel, onAdd, onDemo, onRemoveFile, onSetStart, disk, onEject, disks, tape, onEjectTape, tapes, onOpenFromTape, onShowTape, onDiskFileMenu, onTapeFileMenu, diskOpen, tapeOpen, cart, onOpenBank, onOneSource, fileAddr, bankView, onShowSpindle, onShowBitfire, onShowBooze, onShowSparkle, onShowKrill, onShowCovert, onShowDloc, onShowIffl, onShowPirateSlayer, onShowParaProtect, onShowDiskSpeed, onOpenFromDisk, packing, bmSel, onBmSelect, onBmGo, onBmAdd, onBmEdit, onBmDelete, bmEditing, pack, quicksave, patches, junk, viewOffsets, scripts, onPlayMusic, musicPlayer = 'vice', onShowBlock, library, codelib }: SidebarProps) {
+export function Sidebar({ asm, asmBm, view, A, R, project, colors, cursor, onNavigate, onLabel, onAdd, onDemo, onRemoveFile, onSetStart, startLoad, disk, onEject, disks, tape, onEjectTape, tapes, onOpenFromTape, onShowTape, onDiskFileMenu, onTapeFileMenu, diskOpen, tapeOpen, cart, onOpenBank, onOneSource, fileAddr, bankView, onShowSpindle, onShowBitfire, onShowBooze, onShowSparkle, onShowKrill, onShowCovert, onShowDloc, onShowIffl, onShowPirateSlayer, onShowParaProtect, onShowDiskSpeed, onOpenFromDisk, packing, bmSel, onBmSelect, onBmGo, onBmAdd, onBmEdit, onBmDelete, bmEditing, pack, quicksave, patches, junk, viewOffsets, scripts, onPlayMusic, musicPlayer = 'vice', onShowBlock, library, codelib }: SidebarProps) {
   const [q, setQ] = useState('');
   const [symTab, setSymTab] = useState<'labels' | 'hw'>('labels');
   const sideOpen = useUi(s => s.sideOpen);
@@ -239,7 +243,7 @@ export function Sidebar({ asm, asmBm, view, A, R, project, colors, cursor, onNav
           {junk.list.length > 0 && <JunkSection {...junk} A={A} project={project} fileAddr={fileAddr} />}
           {viewOffsets.list.length > 0 && <ViewOffsetsSection {...viewOffsets} A={A} R={R} />}
           {!empty.some(e => e.id === 'loaders') && <LoadersSection A={A} packed={packing.some(p => p?.verdict === 'packed')} onNavigate={onNavigate} />}
-          <ProgramStart A={A} R={R} project={project} onNavigate={onNavigate} onSetStart={onSetStart} />
+          <ProgramStart A={A} R={R} project={project} onNavigate={onNavigate} onSetStart={onSetStart} startLoad={startLoad} />
         </>}
         <SideSection id="map" title="Memory map" summary={`${segs.length} block${segs.length === 1 ? '' : 's'}`}>
           <div className="mmap">
@@ -985,7 +989,7 @@ function viceStartText(A: AnalysisResult, ep: Addr | null, snapshot?: string | n
 }
 
 /** Where the program starts: detected (BASIC SYS target or the load address) or typed in by the user. */
-function ProgramStart({ A, R, project, onNavigate, onSetStart }: Pick<SidebarProps, 'A' | 'R' | 'project' | 'onNavigate' | 'onSetStart'>) {
+function ProgramStart({ A, R, project, onNavigate, onSetStart, startLoad = null }: Pick<SidebarProps, 'A' | 'R' | 'project' | 'onNavigate' | 'onSetStart' | 'startLoad'>) {
   const [v, setV] = useState('');
   const [err, setErr] = useState('');
   const sys = A.basics.find(b => b.sys != null)?.sys;
@@ -997,6 +1001,9 @@ function ProgramStart({ A, R, project, onNavigate, onSetStart }: Pick<SidebarPro
   const snapshot = useMemo(() => { if (!vsf) return null; try { const s = parseVsf(vsf); return [s.cpu ? `PC $${h4(s.cpu.pc)}` : null, `$01 = $${h2(s.port.data)}`].filter(Boolean).join(', '); } catch { return null; } }, [vsf]);
   const snap = useMemo(() => snapshotPc(A.files, A.owner), [A.files, A.owner]);
   const vice = viceStartText(A, project.entryPoint, snapshot, project.entryPort, project.entryIo);
+  // (how Mimir's C64 starts it, as Debug in the whole C64 does: Build & Run runs it there unless VICE is picked)
+  const mimir = useMemo(() => reasmStartText(A, project, startLoad), [A, project, startLoad]);
+  const runIn = useUi(s => s.runIn);
   const apply = () => {
     const t = parseGoto(v, n => { for (const [a, l] of R.labels) if (l.name === n) return a; return undefined; });
     if (!('addr' in t)) { setErr('Enter one hex address like $0810 or a label name.'); return; }
@@ -1023,7 +1030,13 @@ function ProgramStart({ A, R, project, onNavigate, onSetStart }: Pick<SidebarPro
           onClick={() => { setErr(''); setV(''); onSetStart(null); }}><Icon name="x" size={12} />Clear</button>}
       </div>
       {err && <div className="err-text small">{err}</div>}
-      <div className={cx('small start-vice', vice.warn ? 'warn-text' : 'muted')}><Icon name="play" size={11} />Build &amp; Run: {vice.text}</div>
+      {(runIn === 'vice' ? ['vice', 'mimir'] as const : ['mimir', 'vice'] as const).map((w, i) => {
+        const t = w === 'vice' ? vice : mimir;
+        return <div key={w} className={cx('small start-run', `start-${w}`, i > 0 && 'start-other', t.warn ? 'warn-text' : 'muted')}
+          title={w === 'vice' ? `${i ? 'Picked in the menu on the arrow beside Build & Run' : 'Build & Run (F5)'}: built, then started in VICE (x64sc) this way`
+            : `${i ? 'Picked in the menu on the arrow beside Build & Run' : 'Build & Run (F5)'}: built, then Debug in Mimir starts it this way in the whole C64 and goes on in the C64's time; Debug in the whole C64 (Ctrl+F5) starts it the same way and stands at its first instruction`}>
+          <Icon name="play" size={11} />{i ? 'Or, from the arrow\'s menu' : 'Build & Run (F5)'}: {t.text}</div>;
+      })}
     </SideSection>
   );
 }

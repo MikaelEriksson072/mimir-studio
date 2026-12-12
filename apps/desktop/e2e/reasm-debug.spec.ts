@@ -1813,6 +1813,9 @@ test('a tape\'s boot file that starts itself as it loads is loaded by the KERNAL
   await page.getByRole('list', { name: 'Files on vector-start-demo.tap' }).getByRole('listitem').filter({ hasText: 'VECTOR BOOT' }).click();
   await expect(toast(page, 'Loaded VECTOR BOOT.prg at $02c0')).toBeVisible();
   await waitForListing(page);
+  // (the Explorer's Program start says how Mimir's C64 starts it, as Build & Run and Debug do)
+  await openSection(page, 'Program start');
+  await expect(page.locator('.start-mimir')).toHaveText('Build & Run (F5): Mimir\'s C64 types LOAD at READY with the tape wound to the file, and the file starts itself as the KERNAL loads it');
   const panel = page.getByRole('complementary', { name: 'Debugger' });
   const bar = page.getByRole('group', { name: 'Debugging' });
 
@@ -1857,6 +1860,9 @@ test('a disk\'s boot file that starts itself through the system\'s vectors is lo
   await page.getByRole('list', { name: 'Files on vector-start-demo.d64' }).getByRole('listitem').filter({ hasText: 'BOOT' }).click();
   await expect(toast(page, /^Loaded BOOT\.prg at \$0302/)).toBeVisible();
   await waitForListing(page);
+  // (the Explorer's Program start says how Mimir's C64 starts it, as Build & Run and Debug do)
+  await openSection(page, 'Program start');
+  await expect(page.locator('.start-mimir')).toHaveText('Build & Run (F5): Mimir\'s C64 types LOAD"BOOT",8,1 at READY, and the file starts itself as the KERNAL loads it');
   // (BOOT's own listing: the vectors are words, and the program starts where the main loop's leads. The listing draws
   // only the rows in view, and how many of them are over the program's start is the window's and the screen's to say:
   // it is taken to the label, which is there once BOOT's analysis is)

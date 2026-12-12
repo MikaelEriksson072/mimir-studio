@@ -493,9 +493,12 @@ main.main { container: editor / inline-size; }
 .start-row { display: flex; gap: 6px; margin-top: 6px; }
 .start-row input { flex: 1; min-width: 0; height: 26px; padding: 0 8px; border-radius: 5px; border: 1px solid var(--line-2); background: var(--editor); color: var(--fg); outline: none; }
 .start-row input:focus { border-color: var(--accent); }
-/* how Build & Run starts the program: RUN, sys <start> or the monitor */
-.start-vice { display: flex; gap: 5px; align-items: baseline; margin-top: 6px; line-height: 1.4; }
-.start-vice .icon { flex: none; position: relative; top: 1px; }
+/* how Build & Run starts the program, in Mimir's C64 (RUN, SYS, LOAD, the snapshot, the cartridge's reset) and in VICE
+   (RUN, sys <start> or the monitor): the one F5 runs in first, the other under it */
+.start-run { display: flex; gap: 5px; align-items: baseline; margin-top: 6px; line-height: 1.4; }
+.start-run + .start-run { margin-top: 3px; }
+.start-run .icon { flex: none; position: relative; top: 1px; }
+.start-other .icon { opacity: .45; }
 .start-pc { padding: 3px 6px; }
 .fold { flex: none; width: 18px; height: 18px; margin-left: -6px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 4px; background: none; color: var(--fg-3); cursor: pointer; padding: 0; }
 .fold:hover { background: var(--row-hover); color: var(--fg); }

@@ -1,7 +1,7 @@
 /* The re-assembler's debugger with a cartridge project (spec 13.2c): the cartridge in the whole C64's expansion port,
  * started from reset, its banks' places the listing's bank addresses. */
 import { describe, expect, it } from 'vitest';
-import { analyze, createProject, makeCrt, openCartridge, reasmC64, reasmDebugProgram, reasmMachine, reasmProfile, reasmRunFindings, SPACE, NOWHERE, type ReasmDebugProgram } from '../src';
+import { analyze, createProject, makeCrt, openCartridge, reasmC64, reasmDebugProgram, reasmMachine, reasmProfile, reasmStartText, reasmRunFindings, SPACE, NOWHERE, type ReasmDebugProgram } from '../src';
 import { findC64Roms } from '../src/node';
 import { fromSource } from './helpers/programs';
 
@@ -68,6 +68,8 @@ describe('a cartridge project for the debugger', () => {
     expect(p.check.mem[2 * SPACE + 0x8004]).toBe(0x22);
     expect(p.check.written[0x0340]).toBe(0);
     expect(p.files).toEqual([]);
+    const { A, p: project } = cartProject(MAGIC);
+    expect(reasmStartText(A, project, null).text).toBe('Mimir\'s C64 is switched on with the cartridge in its expansion port and starts it from the reset');
   });
 
   it('has the project\'s chips as they are now', () => {

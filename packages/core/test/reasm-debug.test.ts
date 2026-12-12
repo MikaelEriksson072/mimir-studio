@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { ACCESS_READ, ACCESS_WRITE, accessMask, accessOf, accessStops, deserializeProject, nextAccess, serializeProject, toggleAccessStop, asmMachineMemory, reasmRunFindings, findBlock, RunTrace, entersWritten, writtenAround, reasmProfile, profileAddrOf, profileLineOf, PROFILE_LISTING, analyze, asmLoopAt, asmLoopLeft, createProject, openC64File, reasmC64, reasmCallSite, reasmDebugProgram, reasmMachine, FRAME_CYCLES, type FileInput, type ReasmDebugProgram } from '../src';
+import { ACCESS_READ, ACCESS_WRITE, accessMask, accessOf, accessStops, deserializeProject, nextAccess, serializeProject, toggleAccessStop, asmMachineMemory, reasmRunFindings, findBlock, RunTrace, entersWritten, writtenAround, reasmProfile, profileAddrOf, profileLineOf, PROFILE_LISTING, analyze, asmLoopAt, asmLoopLeft, createProject, openC64File, reasmC64, reasmCallSite, reasmDebugProgram, reasmMachine, reasmStartText, startsAsItLoads, FRAME_CYCLES, type FileInput, type ReasmDebugProgram } from '../src';
 import { findC64Roms } from '../src/node';
 import { fromSource } from './helpers/programs';
 
@@ -60,6 +60,24 @@ describe('the re-assembler\'s program for a debugger', () => {
     expect(programOf([{ ...COUNT, chip: 0 }], { cart: { name: 'x.crt', crt: new Uint8Array(0) } })).toEqual({ problem: expect.stringContaining('The cartridge image cannot be read') });
     const basic = fromSource('basic.prg', '.pc = $0801\n.byte $0b, $08, $0a, $00, $99, $22, $48, $49, $22, $00, $00, $00\n');
     expect(programOf([basic])).toEqual({ problem: expect.stringContaining('BASIC with no SYS') });
+  });
+
+  it('says how Mimir\'s C64 starts it, for the Explorer\'s Program start: RUN, SYS with its $01, LOAD, or why it cannot', () => {
+    const A = (files: FileInput[]) => analyze(createProject({ name: 'p', files }));
+    expect(reasmStartText(A([COUNT, DATA]), {}, null)).toEqual({ text: 'Mimir\'s C64 puts it in memory as LOAD leaves it and types RUN at READY (the BASIC line\'s SYS 2061)' });
+    expect(reasmStartText(A([COUNT]), { entryPoint: 0x080f }, null)).toEqual({ text: 'Mimir\'s C64 puts it in memory and types SYS2063 at READY' });
+    expect(reasmStartText(A([COUNT]), { entryPoint: 0x080f, entryPort: 0x35 }, null).text).toBe('Mimir\'s C64 puts it in memory and types SYS2063 at READY; at $080f it sets $01 = $35');
+    // (a file that starts itself as it loads is loaded with LOAD, unless the project has a start of its own in it)
+    expect(reasmStartText(A([COUNT]), {}, 'LOAD"BOOT",8,1').text).toBe('Mimir\'s C64 types LOAD"BOOT",8,1 at READY, and the file starts itself as the KERNAL loads it');
+    expect(reasmStartText(A([COUNT]), {}, 'LOAD').text).toBe('Mimir\'s C64 types LOAD at READY with the tape wound to the file, and the file starts itself as the KERNAL loads it');
+    expect(reasmStartText(A([COUNT]), { entryPoint: 0x080f }, 'LOAD"BOOT",8,1').text).toContain('types SYS2063 at READY');
+    const basic = fromSource('basic.prg', '.pc = $0801\n.byte $0b, $08, $0a, $00, $99, $22, $48, $49, $22, $00, $00, $00\n');
+    expect(reasmStartText(A([basic]), {}, null)).toEqual({ text: expect.stringMatching(/^Mimir's C64 cannot start it: The program is BASIC with no SYS/), warn: true });
+    // which files start themselves as they load: over the system's vectors, or from a disk over the LOAD's return address
+    const f = (load: number, n: number) => ({ load, bytes: new Uint8Array(n) });
+    expect([startsAsItLoads(f(0x0302, 50), true), startsAsItLoads(f(0x0302, 50), false)]).toEqual([true, true]);
+    expect([startsAsItLoads(f(0x0100, 257), true), startsAsItLoads(f(0x0100, 257), false)]).toEqual([true, false]);
+    expect([startsAsItLoads(f(0x0334, 100), true), startsAsItLoads(f(0x0801, 100), true), startsAsItLoads(f(0x0200, 0x8f), true)]).toEqual([false, false, false]);
   });
 
   it('runs in Mimir\'s 6510: stepping, over a JSR, a loop to its end, the KERNAL\'s printing on its screen', () => {
@@ -162,6 +180,7 @@ describe.skipIf(!roms)('the re-assembler\'s program in the whole C64', () => {
     const p = ok(reasmDebugProgram(A, {}));
     expect(p.start).toBe('snapshot');
     expect(p.entry).toBe(p.resume!.cpu.pc);
+    expect(reasmStartText(A, {}, null).text).toBe(`Mimir's C64 goes on from the snapshot as it was taken, at $${p.entry.toString(16).padStart(4, '0')}`);
     const m = reasmC64(p, { roms: roms! });
     expect(m.typed).toBe('');
     expect(m.cpu.pc).toBe(p.entry);

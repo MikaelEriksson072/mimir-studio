@@ -7388,7 +7388,16 @@ det. Ett klick på ett av dem kör där med en gång och gör det till knappens 
 `kr.runIn`, sparas mellan starter, samma val för re-assemblern och Assemblern). Paletten har `build-other`: kör i
 det andra och byt. Knappens tips säger var den kör. Skripts `build.run()` och en körning som ett skript ber Assemblern
 om (`assembler`, `then: 'run'`) startar VICE som förut, oavsett valet.
-Kortet *Program start* beskriver fortfarande hur VICE startar programmet. Stegen nedan är körningen i VICE.
+Kortet *Program start* i Explorern (2026-12-12) säger hur programmet startas i båda: först där *Build & Run (F5)*
+kör det, sedan det andra under *Or, from the arrow's menu*. Mimirs C64 som Debug i hela C64:an startar det
+(`reasmStartText` i core, av samma val som `reasmDebugProgram` gör): *puts it in memory as LOAD leaves it and types RUN
+at READY (the BASIC line's SYS 2064)*; *puts it in memory and types SYS2150 at READY*, med `; at $a000 it sets $01 = $36`
+och den I/O den startade i när programstarten har dem; *types LOAD"BOOT",8,1 at READY, and the file starts itself as the
+KERNAL loads it* (från ett band: *types LOAD at READY with the tape wound to the file*) för en fil som startar sig själv
+när den laddas (`startsAsItLoads`: över systemets vektorer, från disk också över LOAD:s returadress på stacken) och
+som kommer från en disk eller ett band som är monterat; *goes on from the snapshot as it was taken, at $0815*; *is
+switched on with the cartridge in its expansion port and starts it from the reset*; och *cannot start it: …* (gult) när
+Debug inte kan. Raderna har klasserna `start-mimir` och `start-vice`. Stegen nedan är körningen i VICE.
 
 1. Spara/exportera projektet till projektmappen (eller temporär mapp).
 2. `java -jar KickAss.jar main.asm -odir out -vicesymbols -showmem` (ett projekt för 64tass: `64tass -a -C --cbm-prg -o out/main.prg --vice-labels -l out/main.vs main.asm`, 11.8).
