@@ -1,8 +1,10 @@
 /* The cartridge attached to Mimir's C64 (spec 13.2h): a cartridge image (.crt) in the whole C64's expansion port beside
  * the program, an Action Replay beside a game. It is the window's, for every program and both debuggers (the
  * re-assembler's and the Assembler's), until it is detached or the app is closed: each whole C64 started while it is
- * attached is powered on with it and starts from its reset (core attach-cart.ts). It is attached and detached in the
- * C64 screen's head (ScriptScreenPanel's `cart`) and in the menu on the arrow beside Debug. */
+ * attached is powered on with it and taken to READY, past the cartridge's start menu, where the program is started
+ * as with nothing in the port; or, with the start left to the cartridge (`leave`), it starts from the cartridge's
+ * reset with the program in memory (core attach-cart.ts). It is attached and detached in the C64 screen's head
+ * (ScriptScreenPanel's `cart`) and in the menu on the arrow beside Debug. */
 import { create } from 'zustand';
 import { attachCart, type AttachedCart } from '@mimir/core';
 import type { ToastKind } from './types';
@@ -12,21 +14,29 @@ interface C64CartState {
   /** the cartridge in the port (null: none), and the one taken out last, to put back with a click */
   cart: AttachedCart | null;
   last: AttachedCart | null;
+  /** the start is left to the cartridge (the cartridge in the port has it as its `own`): the C64 starts from its
+   *  reset with the program in memory; false: Mimir takes it to READY and starts the program there */
+  leave: boolean;
   put: (c: AttachedCart) => void;
   out: () => void;
+  setLeave: (leave: boolean) => void;
 }
 
+const withStart = (c: AttachedCart, leave: boolean): AttachedCart => ({ ...c, own: leave });
+
 export const useC64Cart = create<C64CartState>(set => ({
-  cart: null, last: null,
-  put: c => set({ cart: c, last: null }),
+  cart: null, last: null, leave: false,
+  put: c => set(s => ({ cart: withStart(c, s.leave), last: null })),
   out: () => set(s => ({ cart: null, last: s.cart ?? s.last })),
+  // (the cartridge in the port is a new one then: a run going on in the whole C64 starts anew with it)
+  setLeave: leave => set(s => ({ leave, cart: s.cart ? withStart(s.cart, leave) : null })),
 }));
 
 type Toast = (msg: string, kind?: ToastKind) => void;
 
 /** what a cartridge attached means for the runs, said once it is in the port */
-const attachedText = (c: AttachedCart): string =>
-  `Attached ${c.text}: Mimir's whole C64 is switched on with it in its expansion port and starts from the cartridge's reset, the program in memory (Debug, and Build & Run or Run in Mimir's C64).${c.freezer ? ' Its freeze button is in the cartridge\'s menu in the C64 screen\'s head.' : ''} Detach it there to start the program as before`;
+const attachedText = (c: AttachedCart, leave: boolean): string =>
+  `Attached ${c.text}: Mimir's whole C64 is switched on with it in its expansion port and ${leave ? 'starts from the cartridge\'s reset, the program in memory' : 'taken to READY, past the cartridge\'s start menu, where the program is started as before'} (Debug, and Build & Run or Run in Mimir's C64).${c.freezer ? ' Its freeze button is in the cartridge\'s menu in the C64 screen\'s head.' : ''} Detach it there to start the program with nothing in the port`;
 
 /** A cartridge image picked in a dialog and attached; false: none was (cancelled, or the file cannot be attached:
  *  said). */
@@ -47,7 +57,7 @@ export function attachC64Cart(bytes: Uint8Array, name: string, toast: Toast): bo
   try { c = attachCart(bytes, name); } catch (e) { toast(errorText(e), 'err'); return false; }
   useC64Cart.getState().put(c);
   if (c.repaired) toast(`${name} was repaired on the way in: ${c.repaired}`, 'warn');
-  toast(attachedText(c), 'ok');
+  toast(attachedText(c, useC64Cart.getState().leave), 'ok');
   return true;
 }
 
@@ -56,7 +66,17 @@ export function attachC64CartAgain(toast: Toast): void {
   const c = useC64Cart.getState().last;
   if (!c) return;
   useC64Cart.getState().put(c);
-  toast(attachedText(c), 'ok');
+  toast(attachedText(c, useC64Cart.getState().leave), 'ok');
+}
+
+/** who starts the program with a cartridge attached: Mimir at READY, or the cartridge (`leave`) */
+export function leaveC64CartStart(leave: boolean, toast: Toast): void {
+  const s = useC64Cart.getState();
+  if (s.leave === leave) return;
+  s.setLeave(leave);
+  const c = s.cart?.text ?? 'a cartridge attached';
+  toast(leave ? `The start is left to ${c}: the C64 starts from the cartridge's reset with the program in memory, and nothing is typed (the cartridge's own menu, its fast loader)`
+    : `Mimir starts the program with ${c}: the C64 is taken to READY, past the cartridge's start menu, and the program is started there`, 'ok');
 }
 
 /** the cartridge taken out of the port */
@@ -64,7 +84,7 @@ export function detachC64Cart(toast: Toast): void {
   const c = useC64Cart.getState().cart;
   if (!c) return;
   useC64Cart.getState().out();
-  toast(`Detached ${c.text}: Mimir's C64 starts the program as before`, 'ok');
+  toast(`Detached ${c.text}: Mimir's C64 starts the program with nothing in its expansion port`, 'ok');
 }
 
 /** The cartridge of a C64 screen's head (ScriptScreenPanel's `cart`): what is in the port, and what its menu does. */
@@ -80,6 +100,9 @@ export interface ScreenCart {
   /** the cartridge has a freeze button; `canFreeze`: it works now (a C64 runs with the cartridge in it, not frozen) */
   freezer: boolean;
   canFreeze: boolean;
+  /** the start is left to the cartridge (false: Mimir takes it to READY and starts the program there) */
+  leave: boolean;
+  onLeave: (leave: boolean) => void;
   onAttach: () => void;
   onAgain: () => void;
   onDetach: () => void;
@@ -91,12 +114,13 @@ export interface ScreenCart {
  * project's; null: none), with which none is attached; `running`: a whole C64 runs now, `canFreeze` its cartridge's
  * freeze button works, `onFreeze` presses it.
  */
-export function screenCart(s: Pick<C64CartState, 'cart' | 'last'>, o: { toast: Toast; own?: string | null; canFreeze: boolean; onFreeze: () => void }): ScreenCart {
+export function screenCart(s: Pick<C64CartState, 'cart' | 'last' | 'leave'>, o: { toast: Toast; own?: string | null; canFreeze: boolean; onFreeze: () => void }): ScreenCart {
   const own = o.own ?? null;
   return {
     now: own ?? s.cart?.text ?? null, own: !!own, last: own ? null : s.last?.text ?? null,
     fixed: own ? 'The project is a cartridge: its own is in the C64\'s expansion port, which has room for one' : null,
     freezer: own ? o.canFreeze : !!s.cart?.freezer, canFreeze: o.canFreeze,
+    leave: s.leave, onLeave: leave => leaveC64CartStart(leave, o.toast),
     onAttach: () => void pickC64Cart(o.toast), onAgain: () => attachC64CartAgain(o.toast), onDetach: () => detachC64Cart(o.toast), onFreeze: o.onFreeze,
   };
 }

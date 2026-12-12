@@ -1,5 +1,7 @@
 /* A cartridge attached to Mimir's C64 beside the program (spec 13.2h): the whole C64 powered on with it in its
- * expansion port and the program in memory, started from the cartridge's reset. */
+ * expansion port and taken to READY, past the cartridge's start menu, where the program is started; or, with the
+ * start left to the cartridge, the program in memory and the C64 started from the cartridge's reset. */
+import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { analyze, attachCart, attachedCartFor, AsmC64, createProject, makeCrt, NOWHERE, openCartridge, reasmC64, reasmDebugProgram, reasmMachine, reasmStartText, type ReasmDebugProgram } from '../src';
 import { findC64Roms } from '../src/node';
@@ -52,6 +54,40 @@ start:  sei
   return makeCrt({ name: 'FREEZER', hw: 1, exrom: 0, game: 1, chips: [0, 1, 2, 3].map(bank => ({ bank, load: 0x8000, bytes: bank ? new Uint8Array(0x2000).fill(0xea) : b0 })) });
 };
 
+/** an Action Replay with a start menu: it waits for F3 (the keyboard's column 0, row 5), then switches itself off
+ *  ($DE00: EXROM high, the register off) from RAM and resets the C64, as the real one's Normal reset; its NMI routine as the freezer's */
+const menu = (): Uint8Array => {
+  const b0 = chip(`.pc = $8000
+        .word start, start
+        .byte $c3, $c2, $cd, $38, $30
+start:  sei
+        lda #$ff
+        sta $dc02
+        lda #$00
+        sta $dc03
+        ldx #7
+copy:   lda leave,x
+        sta $033c,x
+        dex
+        bpl copy
+        lda #$fe
+        sta $dc00
+wait:   lda $dc01
+        and #$20
+        bne wait
+        jmp $033c
+leave:  lda #$06
+        sta $de00
+        jmp $fce2
+`);
+  b0.set(fromSource('nmi.prg', `.pc = $e300
+        lda #$40
+        sta $de00
+`).bytes, 0x300);
+  b0.set([0x00, 0xe3], 0x1ffa);
+  return makeCrt({ name: 'MENU', hw: 1, exrom: 0, game: 1, chips: [0, 1, 2, 3].map(bank => ({ bank, load: 0x8000, bytes: bank ? new Uint8Array(0x2000).fill(0xea) : b0 })) });
+};
+
 const project = (...files: ReturnType<typeof fromSource>[]) => { const p = createProject({ files }); return { p, A: analyze(p) }; };
 const ok = (r: ReasmDebugProgram | { problem: string }): ReasmDebugProgram => { if ('problem' in r) throw new Error(r.problem); return r; };
 
@@ -82,10 +118,28 @@ describe('a cartridge image read for the C64\'s port', () => {
 });
 
 describe('a program for the debugger with a cartridge attached', () => {
-  it('starts from the C64\'s reset with the cartridge in the port and its files in memory', () => {
+  it('is started at READY as with nothing in the port, the cartridge with it', () => {
     const { A, p: proj } = project(GAME), cart = attachCart(PLAIN, 'plain.crt');
     const p = ok(reasmDebugProgram(A, proj, { attach: cart }));
+    expect([p.start, p.entry, p.entryFrom, p.resume]).toEqual(['run', 0x080d, 'basic', null]);
+    expect([p.cart!.attached, p.cart!.own, p.cart!.image === cart.image, p.cart!.bases.size]).toEqual([cart.text, undefined, true, 0]);
+    expect(reasmStartText(A, proj, null, cart).text).toBe(`Mimir's C64 is switched on with ${cart.text} attached and gets it to READY, past the cartridge's start menu; there it puts it in memory as LOAD leaves it and types RUN at READY (the BASIC line's SYS 2061)`);
+    expect(reasmStartText(A, proj, 'LOAD"BOOT",8,1', cart).text).toBe(`Mimir's C64 is switched on with ${cart.text} attached and gets it to READY, past the cartridge's start menu; there it types LOAD"BOOT",8,1 at READY, and the file starts itself as the KERNAL loads it`);
+    // at an address asked for too
+    const from = ok(reasmDebugProgram(A, proj, { attach: cart, from: 0x0810 }));
+    expect([from.start, from.entry, from.cart!.attached]).toEqual(['sys', 0x0810, cart.text]);
+    // a BASIC program with no SYS has no start there, as without a cartridge
+    const basic = project(fromSource('basic.prg', `.pc = $0801
+        .byte $07, $08, $0a, $00, $99, $00, $00, $00
+`));
+    expect('problem' in reasmDebugProgram(basic.A, basic.p, { attach: cart })).toBe(true);
+  });
+
+  it('with the start left to the cartridge: from the C64\'s reset with the cartridge in the port and its files in memory', () => {
+    const { A, p: proj } = project(GAME), cart = { ...attachCart(PLAIN, 'plain.crt'), own: true };
+    const p = ok(reasmDebugProgram(A, proj, { attach: cart }));
     expect([p.start, p.entry, p.entryFrom, p.load, p.resume, p.port, p.io]).toEqual(['reset', 0x080d, 'label', null, null, null, null]);
+    expect(p.cart!.own).toBe(true);
     expect(p.cart!.attached).toBe(cart.text);
     expect(p.cart!.image).toBe(cart.image);
     expect(p.cart!.bases.size).toBe(0);
@@ -98,10 +152,10 @@ describe('a program for the debugger with a cartridge attached', () => {
     expect(reasmStartText(A, proj, null).text).toMatch(/types RUN at READY/);
   });
 
-  it('is not started at an address, and a BASIC program with no SYS can be there', () => {
-    const { A, p: proj } = project(GAME), cart = attachCart(PLAIN, 'plain.crt');
+  it('with the start left to the cartridge it is not started at an address, and a BASIC program with no SYS can be there', () => {
+    const { A, p: proj } = project(GAME), cart = { ...attachCart(PLAIN, 'plain.crt'), own: true };
     const r = reasmDebugProgram(A, proj, { attach: cart, from: 0x080d });
-    expect('problem' in r && r.problem).toMatch(/is attached to Mimir's C64, which starts from the cartridge's reset, not at an address: detach it/);
+    expect('problem' in r && r.problem).toMatch(/is attached to Mimir's C64 with the start left to the cartridge: the C64 starts from the cartridge's reset, not at an address\. Let Mimir start the program at READY/);
     const basic = project(fromSource('basic.prg', `.pc = $0801
         .byte $07, $08, $0a, $00, $99, $00, $00, $00
 `));
@@ -123,9 +177,31 @@ describe('a program for the debugger with a cartridge attached', () => {
 });
 
 describe.skipIf(!roms)('the whole C64 with a cartridge attached', () => {
-  it('stands at the cartridge\'s first instruction, the program in memory, and the cartridge\'s ROM is not the listing\'s', () => {
+  it('is taken past the cartridge\'s start menu to READY, where the program is started; its freeze button is there as the program runs', () => {
+    const { A, p: proj } = project(GAME), cart = attachCart(menu(), 'ar.crt');
+    const m = reasmC64(ok(reasmDebugProgram(A, proj, { attach: cart })), { roms: roms! });
+    // F3 pressed in its menu, RUN typed at READY: at the program's first instruction, as with nothing in the port
+    expect([m.cartStart, m.cartWay, m.typed, m.cpu.pc, m.here(), m.attached, m.atReady]).toEqual(['ready', { key: 'F3' }, 'RUN', 0x080d, 0x080d, cart.text, false]);
+    expect([...m.m.ram.subarray(0x0801, 0x0806)]).toEqual([0x0b, 0x08, 0x0a, 0x00, 0x9e]);
+    expect([...m.m.input.keys]).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
+    m.runUntil(null, 20);
+    expect([m.end, m.canFreeze]).toEqual([null, true]);
+    expect(m.freeze()).toBe(true);
+    m.step();
+    expect([m.cpu.pc, m.here(), m.cart!.frozen]).toEqual([0xe300, NOWHERE + 0xe300, true]);
+    // the same key the next time (kept for the image), and at an address asked for: SYS typed
+    const again = reasmC64(ok(reasmDebugProgram(A, proj, { attach: cart, from: 0x0810 })), { roms: roms! });
+    expect([again.cartStart, again.cartWay, again.typed, again.cpu.pc]).toEqual(['ready', { key: 'F3' }, 'SYS2064', 0x0810]);
+    // with the start left to it the C64 waits in its menu, the program in memory
+    const own = reasmC64(ok(reasmDebugProgram(A, proj, { attach: { ...cart, own: true } })), { roms: roms! });
+    expect([own.cartStart, own.cartWay, own.typed, own.cpu.pc]).toEqual(['own', null, '', 0x8009]);
+    expect([...own.m.ram.subarray(0x0801, 0x0806)]).toEqual([0x0b, 0x08, 0x0a, 0x00, 0x9e]);
+  });
+
+  it('one that never gets to READY stands at its first instruction, the program in memory, and its ROM is not the listing\'s', () => {
     const { A, p: proj } = project(GAME, HIGH), cart = attachCart(PLAIN, 'plain.crt');
     const m = reasmC64(ok(reasmDebugProgram(A, proj, { attach: cart })), { roms: roms! });
+    expect([m.cartStart, m.cartWay]).toEqual(['stuck', null]);
     expect([m.cpu.pc, m.typed, m.attached, m.atReady, m.canFreeze]).toEqual([0x8009, '', cart.text, false, false]);
     expect(m.here()).toBe(NOWHERE + 0x8009);
     // the files where they load, as they are
@@ -155,10 +231,21 @@ describe.skipIf(!roms)('the whole C64 with a cartridge attached', () => {
     expect([m.cart!.frozen, m.canFreeze]).toEqual([false, true]);
   });
 
-  it('one that leaves the start to the C64 stands at READY, the program still in memory', () => {
+  it('one that leaves the start to the C64 is at READY by itself: the program is started there', () => {
     const { A, p: proj } = project(HIGH), cart = attachCart(SILENT, 'silent.crt');
     const m = reasmC64(ok(reasmDebugProgram(A, proj, { attach: cart })), { roms: roms! });
-    expect([m.atReady, m.cpu.pc, m.attached]).toEqual([true, 0xe5cd, cart.text]);
+    expect([m.cartStart, m.cartWay, m.typed, m.cpu.pc, m.atReady, m.m.ram[0xc000]]).toEqual(['ready', { key: null }, 'SYS49152', 0xc000, false, 0xee]);
+    // an Assembler's run too (its check has the PRG)
+    const p = ok(reasmDebugProgram(A, proj));
+    const prg = new Uint8Array(HIGH.bytes.length + 2); prg[0] = 0x00; prg[1] = 0xc0; prg.set(HIGH.bytes, 2);
+    const a = new AsmC64({ ...p, asm: { prg, written: p.asm.written } }, { roms: roms!, cart: attachedCartFor(cart, p.asm.written) });
+    expect([a.cartStart, a.typed, a.cpu.pc, a.attached]).toEqual(['ready', 'SYS49152', 0xc000, cart.text]);
+  });
+
+  it('with the start left to it, one that leaves the start to the C64 stands at READY, the program still in memory', () => {
+    const { A, p: proj } = project(HIGH), cart = { ...attachCart(SILENT, 'silent.crt'), own: true };
+    const m = reasmC64(ok(reasmDebugProgram(A, proj, { attach: cart })), { roms: roms! });
+    expect([m.cartStart, m.atReady, m.cpu.pc, m.attached]).toEqual(['own', true, 0xe5cd, cart.text]);
     expect(m.m.ram[0xc000]).toBe(0xee);
     // (READY. on the screen, in screen codes)
     const screen = m.m.ram.subarray(0x0400, 0x07e8), ready = [0x12, 0x05, 0x01, 0x04, 0x19, 0x2e];
@@ -172,5 +259,25 @@ describe.skipIf(!roms)('the whole C64 with a cartridge attached', () => {
     const prg = new Uint8Array(HIGH.bytes.length + 2); prg[0] = 0x00; prg[1] = 0xc0; prg.set(HIGH.bytes, 2);
     const m = new AsmC64({ ...p, asm: { prg, written: p.asm.written } }, { roms: roms!, cart: attachedCartFor(cart, p.asm.written) });
     expect([m.cpu.pc, m.attached, m.m.ram[0xc000]]).toEqual([0x8009, cart.text, 0xee]);
+  });
+});
+
+/** real cartridges, where they are on this machine: the key that leaves each one's start menu for READY */
+const REAL: [string, string, string | null][] = [
+  ['C:/C64/CRT/bacchus.CRT', 'Action Replay 5.1', 'F3'],
+  ['C:/C64/CRT/ar-75hacked.CRT', 'Action Replay 7.5', 'F3'],
+  ['C:/C64/CRT/ss5-pal.crt', 'Super Snapshot 5', 'F7'],
+  ['C:/C64/vice/GTK3VICE-3.10-win64/bin/RetroReplay.crt', 'VICE\'s Retro Replay', null],
+];
+describe.skipIf(!roms)('real cartridges attached: past the start menu to READY, the program run from there', () => {
+  for (const [file, name, key] of REAL) it.skipIf(!existsSync(file))(`${name}: ${key ?? 'no key'}`, () => {
+    const { A, p: proj } = project(GAME), cart = attachCart(new Uint8Array(readFileSync(file)), file.split('/').pop()!);
+    const m = reasmC64(ok(reasmDebugProgram(A, proj, { attach: cart })), { roms: roms! });
+    expect([m.cartStart, m.cartWay, m.typed, m.cpu.pc]).toEqual(['ready', { key }, 'RUN', 0x080d]);
+    // the program runs: the border's colour counts
+    const b0 = m.text().border;
+    m.runUntil(null, 9);
+    expect([m.end, m.text().border !== b0 || m.cpu.pc >= 0x080d]).toEqual([null, true]);
+    if (cart.freezer) expect(m.canFreeze).toBe(true);
   });
 });

@@ -11,7 +11,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
 import { attachedCartFor, type AttachedCart, AsmC64, asmFormat, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, asmRoutineAt, asmTestLines, asmLoopAt, asmLoopLeft, debugLiveData, profileRows, RunTrace, type ScriptDebugLive, runAsmTests, asmZeroPage, type ZpMap, asmLint, type AsmLint, ASM_TEMPLATES, asmTemplateFile, type AsmTemplateFile, hardwareInclude, type AsmTemplateId, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, C64Pace, C64_TURBO, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type RasterBeam, type VicLineUse, type VicWriteMark, type VicSpriteShow, type Roms, type VicScreen } from '@mimir/core';
-import { asmEncodingAt, commentLabelAt, debugCommandText } from '@mimir/core';
+import { asmEncodingAt, CART_KEYS_TRIED, commentLabelAt, debugCommandText } from '@mimir/core';
 import { asmScriptBlockAt, asmScriptBlocks, blockWorld, checkScript, scriptBlockEdited, scriptBlockJob, scriptBlockRun, scriptBlockStates, type AsmScriptBlock, type BlockScript, type BlockWorld, type ScriptBlockPlan, type ScriptTemplate, type UserScript, type Vfs } from '@mimir/core';
 import { runScriptInWorker, stopScript } from '../lib/scriptrun';
 import type { BlockRan, BlockScriptChoice } from './AsmScriptBlock';
@@ -1492,7 +1492,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       toast(`Run in VICE (the menu on Run's arrow) starts the PRG ${tool} built`, 'info');
       return;
     }
-    const how = d.m instanceof AsmC64 ? (d.m.attached ? `from the reset of ${d.m.attached}, attached to the C64, the program in memory` : `${d.m.typed} typed at READY`) : 'in memory only';
+    const how = d.m instanceof AsmC64 ? (d.m.cartStart === 'ready' ? `${d.m.typed} typed at READY, ${d.m.cartHow()}` : d.m.cartHow() ?? `${d.m.typed} typed at READY`) : 'in memory only';
     setBuild(x => x && { ...x, vice: `Mimir's C64 runs it (${how})` });
     // (the run is of what Mimir assembles, as Debug's is: said when the PRG the build made has other bytes; a build that
     // makes a disk or tape image is not compared)
@@ -1796,7 +1796,8 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
         // started as from READY (RUN or SYS typed), stopped at its first instruction; the screen beside the code shows it
         attach = useC64Cart.getState().cart;
         const whole = m = new AsmC64(c, { roms: roms.current!, ...(attach ? { cart: attachedCartFor(attach, c.asm.written) } : {}) });
-        if (attach && !byCart) toast(`${attach.text} is attached: the C64 ${whole.atReady ? 'started with it in its expansion port and stands at READY (the cartridge leaves the start to the C64)' : 'starts from the cartridge\'s reset'}, the program in memory and nothing typed. The program is started from the cartridge, or from READY${c.entry != null ? ` with SYS${c.entry}` : ''}; Detach is in the cartridge's menu in the C64 screen's head`, 'info');
+        if (whole.cartStart === 'stuck') toast(`${whole.attached} did not get to READY (Mimir tried ${CART_KEYS_TRIED.join(', ')} in its start): the C64 runs from the cartridge's reset with the program in memory, and nothing is typed. The program is started from the cartridge, or from READY with SYS${c.entry}`, 'warn');
+        else if (whole.cartStart === 'own' && !byCart) toast(`${whole.attached} is attached with the start left to it: the C64 ${whole.atReady ? 'started with it in its expansion port and stands at READY (the cartridge does not take the reset)' : 'starts from the cartridge\'s reset'}, the program in memory and nothing typed. The program is started from the cartridge, or from READY with SYS${c.entry}; Start the program at READY and Detach are in the cartridge's menu in the C64 screen's head`, 'info');
         // the run's past kept (Rewind and the Timeline on in the screen's Views), for the steps back and a click in the timeline;
         // a run that is a new one from where it was set back ends the timeline there at once
         // (while a run backwards goes on: it ends where the machine stands)
@@ -3492,7 +3493,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
         </div>
         {dbg && (dbg.m instanceof AsmC64
           // (a line, the rest behind its ?: spec 10.7, Debuggerns anteckningar)
-          ? <p className="scr-howto scr-dbg-note" role="note"><Icon name="info" size={13} /><span className="scr-dbg-line">{dbg.m.attached ? `Debugging in the whole C64, from the reset of ${dbg.m.attached}: the program is in memory, and nothing was typed.` : `Debugging in the whole C64: ${dbg.m.typed} was typed at READY and the program stopped at its first instruction.`}</span>
+          ? <p className="scr-howto scr-dbg-note" role="note"><Icon name="info" size={13} /><span className="scr-dbg-line">{dbg.m.cartStart && dbg.m.cartStart !== 'ready' ? `Debugging in the whole C64, ${dbg.m.cartHow()}.` : `Debugging in the whole C64${dbg.m.cartStart ? ` (${dbg.m.cartHow()})` : ''}: ${dbg.m.typed} was typed at READY and the program stopped at its first instruction.`}</span>
             <HelpTip label="How debugging works here" align="right" onClose={() => ed.current?.focus()}>It runs in Sindri, with VICE's ROMs. <b>Continue</b> runs it in the C64's time (at the CPU speed picked in the screen's head) with the screen live; click the screen and type to use the C64's keyboard. The code cannot be changed until you stop; a click left of a line number sets a breakpoint.</HelpTip></p>
           : <p className="scr-howto scr-dbg-note" role="note"><Icon name="info" size={13} /><span className="scr-dbg-line">Debugging in Mimir's 6510{machineKind === 'c64' ? ', memory only, as VICE\'s ROMs were not found' : ''}: the code cannot be changed until you stop.</span>
             <HelpTip label="How debugging works here" align="right" onClose={() => ed.current?.focus()}>{machineKind === 'c64' ? 'Set VICE in Settings → Toolchain for the whole C64. ' : ''}A click left of a line number sets a breakpoint. It has no ROMs or I/O: the KERNAL's printing routines are done on the C64 screen.</HelpTip></p>)}

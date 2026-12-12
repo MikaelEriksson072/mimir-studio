@@ -40,7 +40,7 @@ import { exportWorker, useAnalysis, verifyInWorker } from './lib/analysis';
 import { PROJECT_FOLDERS } from '../shared/projects';
 import { bankAdr, cx, errorText, filesKey, ROW, store, uid } from './lib/util';
 import { mediaKept, mediaWanted } from './lib/media';
-import { attachC64CartAgain, detachC64Cart, pickC64Cart, useC64Cart } from './lib/c64cart';
+import { attachC64CartAgain, detachC64Cart, leaveC64CartStart, pickC64Cart, useC64Cart } from './lib/c64cart';
 import { GUIDE_PDF_NAME, guidePdfPage } from './lib/guide-pdf';
 import { labelRefs } from './lib/labelrefs';
 
@@ -2648,7 +2648,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     return null;
   })();
   /** the cartridge attached to Mimir's C64 (spec 13.2h), and the one detached last */
-  const c64Cart = useC64Cart(s => s.cart), c64CartLast = useC64Cart(s => s.last);
+  const c64Cart = useC64Cart(s => s.cart), c64CartLast = useC64Cart(s => s.last), c64CartLeave = useC64Cart(s => s.leave);
   const reasmDbg = useReasmDebug({
     A, project, labels: dbgLabels, addrText: dbgAddr, namesIn: dbgNamesIn, nameOf: a => linkName(R, A, a).name, breakpoints: breakpointSet, breakOff: breakOffSet, breakInfo: project.breakInfo ?? NO_BREAK_INFO, onBreakList: showBreakList, onBreakpoint: toggleLiveBreakpoint, driveBreaks: driveBreakSet, driveLive: driveLiveSet, onDriveBreak: toggleDriveBreakpoint, breakConds: project.breakConds ?? NO_CONDS, names: scriptsNames, onBreakCond: openBreakCond, watches: project.watches ?? NO_WATCHES, accessStops: project.accessStops ?? NO_STOPS, accessLive: liveStops.accessStops, watchStops: watchList, onAccessStop: switchAccessStop, screenStops: screenList, onScreenMark: markScreenSquare, cheats: project.cheats ?? NO_CHEATS, valueOf: t => initValue(t, scriptsNames), disk: disk?.bytes ?? null, toast,
     onMenu: (x, y, items) => setMenu({ x, y, items }),
@@ -4948,7 +4948,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     const d = g().now().d;
     if (!d) { setBuild(b => b && { ...b, log: `${b.log}\n\n> ${emu} was not started (the message says why). VICE is in the menu on the arrow beside Build & Run` }); return; }
     const { project: p } = latest.current, m = d.m;
-    const how = !(m instanceof AsmC64) ? 'in memory only' : m.attached ? `from the reset of ${m.attached}, attached to the C64, the program in memory and nothing typed` : p.cart ? 'the cartridge started from the C64\'s reset' : m.typed ? `${m.typed} typed at READY` : 'the snapshot gone on from as it was taken';
+    const how = !(m instanceof AsmC64) ? 'in memory only' : m.cartStart && m.cartStart !== 'ready' ? m.cartHow()! : p.cart ? 'the cartridge started from the C64\'s reset' : m.typed ? `${m.typed} typed at READY${m.cartStart ? `, ${m.cartHow()}` : ''}` : 'the snapshot gone on from as it was taken';
     const has = d.has.length ? `, ${d.has.join(' and ')}` : '';
     setBuild(b => b && { ...b, log: `${b.log}\n\n> ${emu} runs it: Debug in Mimir, ${how}${has}${files ? ', the built program as the scripts left it' : ''}, on in the C64's time` });
     toast(`${emu} runs it (${how}${has}): Pause, Step and Stop are in the debugger's bar. VICE is in the menu on the arrow beside Build & Run`, 'ok');
@@ -6491,13 +6491,15 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         { label: 'Mimir\'s 6510, memory only', checked: reasmDbg.kind === 'memory', run: () => reasmDbg.setKind('memory') },
         { sep: true } as MenuItem,
       ]),
-      // (a cartridge attached to Mimir's C64, spec 13.2h: the whole C64 starts from its reset; not beside a cartridge
+      // (a cartridge attached to Mimir's C64, spec 13.2h: the whole C64 is taken to READY with it and the program
+      // started there, or the start is left to the cartridge and the C64 starts from its reset; not beside a cartridge
       // project's own)
       ...(project.cart ? [] : [
         { header: 'Cartridge in the whole C64\'s expansion port' },
         ...(c64Cart ? [{ label: `${c64Cart.text}: detach it`, checked: true, run: () => detachC64Cart(toast) }] : []),
         { label: c64Cart ? 'Attach another cartridge… (.crt)' : 'Attach a cartridge… (.crt: an Action Replay, a fast loader)', run: () => void pickC64Cart(toast) },
         ...(!c64Cart && c64CartLast ? [{ label: `Attach ${c64CartLast.text} again`, run: () => attachC64CartAgain(toast) }] : []),
+        { label: 'Start the program at READY (past the cartridge\'s start menu)', checked: !c64CartLeave, run: () => leaveC64CartStart(!c64CartLeave, toast) },
         { sep: true } as MenuItem,
       ]),
       { label: 'Stop when it jumps into code it wrote', checked: reasmDbg.stopWritten, run: () => reasmDbg.setStopWritten(!reasmDbg.stopWritten) },

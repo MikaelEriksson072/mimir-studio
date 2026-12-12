@@ -27,9 +27,11 @@
  * are as long as the listing's spaces then, and what ran, the trace and the profile are kept by bank address.
  *
  * A cartridge attached to Mimir's C64 (attach-cart.ts, spec 13.2h: an Action Replay beside a game) is not the
- * project's: the whole C64 is powered on with it in its port and the program's files in memory where they load, and
- * started from its reset, so the cartridge has the machine first. Nothing is typed; the program is started from the
- * cartridge (its fast loader, its monitor) or from READY by hand. The listing has none of the cartridge's ROM.
+ * project's: the whole C64 is powered on with it in its port and taken to READY, past the cartridge's start menu, and
+ * the program is started there as with nothing in the port (RUN or SYS typed, its file loaded). With the start left
+ * to the cartridge (AttachedCart.own), and when nothing gets it to READY, the C64 starts from the cartridge's reset
+ * with the program's files in memory where they load: nothing is typed, the program is started from the cartridge
+ * (its fast loader, its monitor) or from READY by hand. The listing has none of the cartridge's ROM.
  * ===================================================================== */
 import { Cart, CART_TYPES, vsfMachine, type MachineState, type Roms, type StartIo } from '@mimir/sindri';
 import type { AccessStop, Addr, AnalysisResult, BlockKind, Cartridge, FileInput } from './types';
@@ -94,9 +96,11 @@ export interface ReasmDebugProject { entryPoint?: Addr | null; entryPort?: numbe
 export function reasmDebugProgram(A: Pick<AnalysisResult, 'insLen' | 'basics' | 'entry'> & { files: readonly FileInput[] }, project: ReasmDebugProject,
   o: { from?: Addr | null; labels?: ReadonlyMap<Addr, string>; load?: AsmC64Load | null; snapshot?: Uint8Array | null; attach?: AttachedCart | null } = {}): ReasmDebugProgram | { problem: string } {
   // (a cartridge attached to the C64, `attach`: not with a cartridge project, whose own is in the port, nor with a
-  // snapshot of the library's to go on from; the C64 starts from its reset, so not at an address asked for)
-  const attach = o.attach && !o.snapshot && !A.files.some(f => f.chip != null) ? o.attach : null;
-  if (attach && o.from != null) return { problem: `${attach.text} is attached to Mimir's C64, which starts from the cartridge's reset, not at an address: detach it (the C64 screen's head, or the menu beside Debug) to debug from here` };
+  // snapshot of the library's to go on from. With the start left to the cartridge the C64 starts from its reset, so
+  // not at an address asked for; a project that is a snapshot has no start at READY, so its start is the cartridge's)
+  const attached = o.attach && !o.snapshot && !A.files.some(f => f.chip != null) ? o.attach : null;
+  const attach = attached && !attached.own && A.files.some(f => f.vsf) ? { ...attached, own: true } : attached;
+  if (attach?.own && o.from != null) return { problem: `${attach.text} is attached to Mimir's C64 with the start left to the cartridge: the C64 starts from the cartridge's reset, not at an address. Let Mimir start the program at READY (the cartridge's menu in the C64 screen's head), or detach it, to debug from here` };
   if (o.snapshot && A.files.some(f => f.chip != null)) return { problem: 'A cartridge starts from the C64\'s reset: a snapshot has no cartridge in it to go on in' };
   if (A.files.some(f => f.chip != null)) return project.cart ? cartProgram(A, project.cart, o) : { problem: 'The project\'s files are chips of a cartridge, but it has no cartridge image to run them in' };
   if (!A.files.length) return { problem: 'There is no program to debug: open a PRG or a snapshot first' };
@@ -123,7 +127,7 @@ export function reasmDebugProgram(A: Pick<AnalysisResult, 'insLen' | 'basics' | 
   } else if (resume) { entry = resume.cpu.pc & 0xffff; start = 'snapshot'; }
   else if (ours(project.entryPoint)) { entry = project.entryPoint; port = project.entryPort ?? null; io = project.entryIo ?? null; }
   else if (basic) { entry = basic.sys!; start = 'run'; }
-  else if (attach) entry = A.files[0].load;
+  else if (attach?.own) entry = A.files[0].load;
   else if (A.basics.some(b => b.start === A.files[0].load)) return { problem: 'The program is BASIC with no SYS into its machine code: there is no 6510 code to start in (put the cursor on an instruction and use Debug from here)' };
   else if (ours(A.entry)) entry = A.entry;
   else if (ours(A.files[0].load)) entry = A.files[0].load;
@@ -140,10 +144,11 @@ export function reasmDebugProgram(A: Pick<AnalysisResult, 'insLen' | 'basics' | 
   };
   // (a file the KERNAL loads from its tape or its disk: not when the start is asked for, a snapshot's, or the project's own)
   const load = o.load && o.from == null && !resume && !ours(project.entryPoint) ? o.load : null;
-  // a cartridge attached: the C64 with it in its port and the program's files in memory, from its reset (nothing is
-  // typed, no file is loaded by the KERNAL, $01 and the I/O are the reset's)
-  if (attach) return { ok: true, entry, entryFrom: 'label', start: 'reset', asm: { prg: null, written }, check, files, port: null, io: null, resume: null, sid: null, cart: attachedCartFor(attach, written), load: null };
-  return { ok: true, entry, entryFrom: start === 'run' ? 'basic' : 'label', start, asm: { prg: null, written }, check, files: o.snapshot ? [] : files, port, io, resume, sid, cart: null, load };
+  // a cartridge attached with the start left to it: the C64 with it in its port and the program's files in memory,
+  // from its reset (nothing is typed, no file is loaded by the KERNAL, $01 and the I/O are the reset's)
+  if (attach?.own) return { ok: true, entry, entryFrom: 'label', start: 'reset', asm: { prg: null, written }, check, files, port: null, io: null, resume: null, sid: null, cart: attachedCartFor(attach, written), load: null };
+  // (one attached that Mimir takes to READY: the program is started there as with nothing in the port)
+  return { ok: true, entry, entryFrom: start === 'run' ? 'basic' : 'label', start, asm: { prg: null, written }, check, files: o.snapshot ? [] : files, port, io, resume, sid, cart: attach ? attachedCartFor(attach, written) : null, load };
 }
 
 /** A cartridge project's program: the cartridge for the C64's port, and the listing's maps by bank address. */
@@ -238,14 +243,16 @@ export function reasmStartText(A: Pick<AnalysisResult, 'insLen' | 'basics' | 'en
   load: string | null, attach: AttachedCart | null = null): { text: string; warn?: boolean } {
   const p = reasmDebugProgram(A, project, { attach });
   if ('problem' in p) return { text: `Mimir's C64 cannot start it: ${p.problem}`, warn: true };
-  if (p.cart?.attached) return { text: `Mimir's C64 is switched on with ${p.cart.attached} attached and the program in memory, and starts from the cartridge's reset: nothing is typed` };
+  if (p.cart?.attached && p.cart.own) return { text: `Mimir's C64 is switched on with ${p.cart.attached} attached and the program in memory, and starts from the cartridge's reset: nothing is typed` };
+  // (a cartridge attached that Mimir takes to READY: then as with nothing in the port)
+  const with_ = (text: string) => ({ text: p.cart?.attached ? text.replace(/^Mimir's C64 /, () => `Mimir's C64 is switched on with ${p.cart!.attached} attached and gets it to READY, past the cartridge's start menu; there it `) : text });
   if (p.start === 'reset') return { text: 'Mimir\'s C64 is switched on with the cartridge in its expansion port and starts it from the reset' };
   if (p.start === 'snapshot') return { text: `Mimir's C64 goes on from the snapshot as it was taken, at $${h4(p.entry)}` };
   const own = project.entryPoint != null && project.entryPoint >= 0 && project.entryPoint < 0x10000 && !!p.check.written[project.entryPoint];
-  if (load && !own) return { text: `Mimir's C64 types ${load} at READY${load.startsWith('LOAD"') ? '' : ' with the tape wound to the file'}, and the file starts itself as the KERNAL loads it` };
-  if (p.start === 'run') return { text: `Mimir's C64 puts it in memory as LOAD leaves it and types RUN at READY (the BASIC line's SYS ${p.entry})` };
+  if (load && !own) return with_(`Mimir's C64 types ${load} at READY${load.startsWith('LOAD"') ? '' : ' with the tape wound to the file'}, and the file starts itself as the KERNAL loads it`);
+  if (p.start === 'run') return with_(`Mimir's C64 puts it in memory as LOAD leaves it and types RUN at READY (the BASIC line's SYS ${p.entry})`);
   const then = [p.io ? `the I/O it started in (${ioSummary(p.io)}${p.io.color ? ', the colour RAM' : ''})` : null, p.port != null && p.port !== 0x37 ? `$01 = $${h2(p.port)}` : null].filter(Boolean);
-  return { text: `Mimir's C64 puts it in memory and types SYS${p.entry} at READY${then.length ? `; at $${h4(p.entry)} it sets ${then.join(' and ')}` : ''}` };
+  return with_(`Mimir's C64 puts it in memory and types SYS${p.entry} at READY${then.length ? `; at $${h4(p.entry)} it sets ${then.join(' and ')}` : ''}`);
 }
 
 /**

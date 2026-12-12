@@ -1230,32 +1230,42 @@ test('Run starts the program in Mimir\'s C64 until VICE is picked on its arrow: 
   });
 });
 
-/** An Action Replay image for the C64's port: bank 0 starts (CBM80, $8009: sei / inc $0400 / jmp $800a); its NMI
- *  routine, at $e300 in Ultimax mode, ends the freeze (lda #$40 / sta $de00) */
-const freezerCrt = (): Uint8Array => {
+/** An Action Replay with a start menu (hardware type 1, four banks of 8 KB). Bank 0 starts (CBM80): it waits for F3
+ *  (the keyboard's column 0, row 5), then switches itself off from RAM and resets the C64, as the real one's Normal
+ *  reset:
+ *    8009 sei / 800a lda #$ff / 800c sta $dc02 / 800f lda #$00 / 8011 sta $dc03
+ *    8014 ldx #7 / 8016 lda $802e,x / 8019 sta $033c,x / 801c dex / 801d bpl $8016
+ *    801f lda #$fe / 8021 sta $dc00 / 8024 lda $dc01 / 8027 and #$20 / 8029 bne $8024 / 802b jmp $033c
+ *    802e lda #$06 / 8030 sta $de00 / 8033 jmp $fce2
+ *  Its NMI routine, at $e300 in Ultimax mode, ends the freeze (lda #$40 / sta $de00) */
+const menuCrt = (): Uint8Array => {
   const out = new Uint8Array(0x40 + 4 * (0x10 + 0x2000)).fill(0xff);
   const text = (at: number, s: string) => { for (let i = 0; i < s.length; i++) out[at + i] = s.charCodeAt(i); };
   out.fill(0, 0, 0x40);
-  text(0, 'C64 CARTRIDGE   '); out[0x13] = 0x40; out[0x14] = 1; out[0x17] = 1; out[0x18] = 0; out[0x19] = 1; text(0x20, 'FREEZER');
+  text(0, 'C64 CARTRIDGE   '); out[0x13] = 0x40; out[0x14] = 1; out[0x17] = 1; out[0x18] = 0; out[0x19] = 1; text(0x20, 'MENU');
   for (let i = 0; i < 4; i++) {
     const p = 0x40 + i * 0x2010;
     out.fill(0, p, p + 0x10);
     text(p, 'CHIP'); out[p + 6] = 0x20; out[p + 7] = 0x10; out[p + 11] = i; out[p + 12] = 0x80; out[p + 14] = 0x20;
   }
   const rom = 0x50;
-  out.set([0x09, 0x80, 0x09, 0x80, 0xc3, 0xc2, 0xcd, 0x38, 0x30, 0x78, 0xee, 0x00, 0x04, 0x4c, 0x0a, 0x80], rom);
+  out.set([0x09, 0x80, 0x09, 0x80, 0xc3, 0xc2, 0xcd, 0x38, 0x30,
+    0x78, 0xa9, 0xff, 0x8d, 0x02, 0xdc, 0xa9, 0x00, 0x8d, 0x03, 0xdc,
+    0xa2, 0x07, 0xbd, 0x2e, 0x80, 0x9d, 0x3c, 0x03, 0xca, 0x10, 0xf7,
+    0xa9, 0xfe, 0x8d, 0x00, 0xdc, 0xad, 0x01, 0xdc, 0x29, 0x20, 0xd0, 0xf9, 0x4c, 0x3c, 0x03,
+    0xa9, 0x06, 0x8d, 0x00, 0xde, 0x4c, 0xe2, 0xfc], rom);
   out.set([0xa9, 0x40, 0x8d, 0x00, 0xde], rom + 0x300);
   out.set([0x00, 0xe3], rom + 0x1ffa);
   return out;
 };
 
-test('a cartridge attached to Mimir\'s C64 in the Assembler: the whole C64 starts from its reset with the program in memory, its menu in the screen\'s head freezes and detaches it', async ({ workDir: work, app, page }) => {
+test('a cartridge attached to Mimir\'s C64 in the Assembler: the whole C64 is taken past the cartridge\'s start menu to READY and the program started there, its menu in the screen\'s head freezes it, leaves the start to it and detaches it', async ({ workDir: work, app, page }) => {
   const vice = 'C:\\C64\\VICE';
   const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };
   test.skip(!process.env.C64_ROMS && !found(), 'needs VICE\'s ROMs');
   const dir = join(work, 'attach'), crt = join(work, 'freezer.crt');
   mkdirSync(dir);
-  writeFileSync(crt, freezerCrt());
+  writeFileSync(crt, menuCrt());
   writeFileSync(join(dir, 'main.asm'), ['BasicUpstart2(start)', 'start:  inc $d020', '        jmp start', ''].join('\n'));
   await page.getByRole('button', { name: 'Assembler…' }).click();
   await stubDialogs(app, { open: [dir] });
@@ -1266,6 +1276,8 @@ test('a cartridge attached to Mimir\'s C64 in the Assembler: the whole C64 start
   const screen = page.getByRole('region', { name: 'C64 screen' });
   const cartBtn = screen.getByRole('button', { name: 'Cartridge', exact: true }), cartMenu = page.getByRole('menu', { name: 'Cartridge in the expansion port' });
   const name = 'Action Replay V5 (freezer.crt)', nameRe = name.replace(/[()]/g, '\\$&');
+  const tick = cartMenu.getByRole('menuitemcheckbox', { name: 'Start the program at READY' });
+  const ready = `Debugging in the whole C64 (${name} attached, F3 pressed in its start menu): RUN was typed at READY and the program stopped at its first instruction.`;
 
   await test.step('Debug with nothing attached: RUN typed at READY, the port empty', async () => {
     await page.getByRole('button', { name: /^Debug/ }).click();
@@ -1276,34 +1288,51 @@ test('a cartridge attached to Mimir\'s C64 in the Assembler: the whole C64 start
     await expect(cartMenu).toContainText('Expansion port: empty');
   });
 
-  await test.step('Attach: the run starts anew from the cartridge\'s reset and goes on', async () => {
+  await test.step('Attach: the run starts anew, the cartridge taken past its start menu to READY and the program started there', async () => {
     await stubDialogs(app, { open: [crt] });
     await cartMenu.getByRole('menuitem', { name: 'Attach a cartridge… (.crt)' }).click();
-    await expect(toast(page, new RegExp(`^Attached ${nameRe}: Mimir's whole C64 is switched on with it in its expansion port`))).toBeVisible();
-    await expect(page.getByRole('note').filter({ hasText: `Debugging in the whole C64, from the reset of ${name}: the program is in memory, and nothing was typed.` })).toBeVisible({ timeout: 30_000 });
+    await expect(toast(page, new RegExp(`^Attached ${nameRe}: Mimir's whole C64 is switched on with it in its expansion port and taken to READY, past the cartridge's start menu`))).toBeVisible();
+    await expect(page.getByRole('note').filter({ hasText: ready })).toBeVisible({ timeout: 30_000 });
     await expect(cartBtn).toHaveClass(/\bon\b/);
     const pause = tools.getByRole('button', { name: 'Pause' });
     await expect(pause).toBeVisible();
     await pause.click();
     await expect(tools.getByRole('button', { name: /^Continue/ })).toBeVisible();
-    // (the cartridge's loop: the PC is in its ROM)
-    await expect(dbgPanel.getByRole('table', { name: 'Registers' })).toContainText(/\$800[ad]/);
+    // (the program's loop: inc $d020 at $080e, jmp at $0811)
+    await expect(dbgPanel.getByRole('table', { name: 'Registers' })).toContainText(/\$08(0e|11)/);
   });
 
   await test.step('Freeze in its menu: the next instruction is followed by the cartridge\'s NMI routine', async () => {
     await cartBtn.click();
     await expect(cartMenu.getByRole('menuitem')).toHaveText(['Freeze: press its button', 'Attach another cartridge… (.crt)', 'Detach it']);
+    await expect(tick).toHaveAttribute('aria-checked', 'true');
     await cartMenu.getByRole('menuitem', { name: 'Freeze: press its button' }).click();
     await expect(toast(page, /^The freeze button is pressed: the CPU takes its NMI after the next instruction/)).toBeVisible();
     await tools.getByRole('button', { name: /^Step/ }).first().click();
     await expect(dbgPanel.getByRole('table', { name: 'Registers' })).toContainText('$e300');
   });
 
-  await test.step('Detach: the run starts anew with RUN; stopped, the cartridge is put back and the next Debug starts from it', async () => {
+  await test.step('the start left to the cartridge: the run starts anew from the cartridge\'s reset, which waits in its menu', async () => {
+    await cartBtn.click();
+    await tick.click();
+    await expect(toast(page, new RegExp(`^The start is left to ${nameRe}: the C64 starts from the cartridge's reset with the program in memory, and nothing is typed`))).toBeVisible();
+    await expect(page.getByRole('note').filter({ hasText: `Debugging in the whole C64, from the reset of ${name}, attached to the C64 with the start left to it: the program in memory and nothing typed.` })).toBeVisible({ timeout: 30_000 });
+    await tools.getByRole('button', { name: 'Pause' }).click();
+    await expect(tools.getByRole('button', { name: /^Continue/ })).toBeVisible();
+    // (its loop that reads the keyboard)
+    await expect(dbgPanel.getByRole('table', { name: 'Registers' })).toContainText(/\$80(24|27|29)/);
+    await cartBtn.click();
+    await expect(tick).toHaveAttribute('aria-checked', 'false');
+    await tick.click();
+    await expect(toast(page, new RegExp(`^Mimir starts the program with ${nameRe}: the C64 is taken to READY`))).toBeVisible();
+    await expect(page.getByRole('note').filter({ hasText: ready })).toBeVisible({ timeout: 30_000 });
+  });
+
+  await test.step('Detach: the run starts anew with RUN and nothing in the port; stopped, the cartridge is put back and the next Debug starts with it', async () => {
     await cartBtn.click();
     await cartMenu.getByRole('menuitem', { name: 'Detach it' }).click();
-    await expect(toast(page, `Detached ${name}: Mimir's C64 starts the program as before`)).toBeVisible();
-    await expect(page.getByRole('note').filter({ hasText: 'RUN was typed at READY' })).toBeVisible({ timeout: 30_000 });
+    await expect(toast(page, `Detached ${name}: Mimir's C64 starts the program with nothing in its expansion port`)).toBeVisible();
+    await expect(page.getByRole('note').filter({ hasText: 'Debugging in the whole C64: RUN was typed at READY' })).toBeVisible({ timeout: 30_000 });
     await expect(cartBtn).not.toHaveClass(/\bon\b/);
     await tools.getByRole('button', { name: 'Pause' }).click();
     await tools.getByRole('button', { name: 'Stop' }).click();
@@ -1313,9 +1342,9 @@ test('a cartridge attached to Mimir\'s C64 in the Assembler: the whole C64 start
     await cartMenu.getByRole('menuitem', { name: `Attach ${name} again` }).click();
     await expect(toast(page, new RegExp(`^Attached ${nameRe}`))).toBeVisible();
     await page.getByRole('button', { name: /^Debug/ }).click();
-    await expect(page.getByRole('note').filter({ hasText: `from the reset of ${name}` })).toBeVisible({ timeout: 30_000 });
-    await expect(toast(page, new RegExp(`^${nameRe} is attached: the C64 starts from the cartridge's reset, the program in memory and nothing typed\\. The program is started from the cartridge, or from READY with SYS2062`))).toBeVisible();
-    await expect(dbgPanel.getByRole('table', { name: 'Registers' })).toContainText('$8009');
+    await expect(page.getByRole('note').filter({ hasText: ready })).toBeVisible({ timeout: 30_000 });
+    await expect(dbgPanel.getByRole('status')).toContainText('main.asm line 2');
+    await expect(dbgPanel.getByRole('table', { name: 'Registers' })).toContainText('$080e');
     await tools.getByRole('button', { name: 'Stop' }).click();
     await expect(tools).toBeHidden();
     await cartBtn.click();

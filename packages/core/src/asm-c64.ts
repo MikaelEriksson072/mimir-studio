@@ -152,12 +152,84 @@ export const NOWHERE = 0x1000_0000;
  *  has none of is missing). `ram`: the bytes of RAM that are the program's own (files that are not chips).
  *  `attached`: the cartridge is not the program's own but one attached to the C64 beside it (attach-cart.ts: a
  *  freezer, a fast loader), what it is in words; the listing has none of its banks (`bases` is empty) and the
- *  program is in RAM. */
+ *  program is in RAM. The C64 is then taken to READY with it first (cartAtReady: past its start menu) and the program
+ *  started there as with nothing in the port; `own`: not so, the start is left to the cartridge (the C64 stands at
+ *  its reset with the program in memory, and nothing is typed). */
 export interface AsmC64Cart {
   image: CartImage;
   bases: ReadonlyMap<number, { lo: Addr; hi: Addr }>;
   ram?: Uint8Array | null;
   attached?: string | null;
+  own?: boolean;
+}
+
+/** how long an attached cartridge has to get to READY by itself, how long a key of its start menu is held down, and
+ *  how long it has after the key (the C64's cycles) */
+const CART_MENU = 3 * PAL_CLOCK, CART_KEY = Math.round(0.2 * PAL_CLOCK), CART_AFTER = 3 * PAL_CLOCK;
+/** The key that leaves a cartridge's start menu for READY, by its hardware type, as measured on real images: F3,
+ *  Normal reset, of an Action Replay (5.1, 7.2 and 7.5: READY 0.35 s after it); F7, Exit, of a Super Snapshot 5
+ *  (0.65 s). */
+const CART_MENU_KEY: Readonly<Record<number, string>> = { 1: 'F3', 20: 'F7' };
+/** the keys tried, in this order, for a start menu of a cartridge that has no key above (or whose key did not do it) */
+const CART_KEYS = ['F3', 'F7', 'F1', 'RETURN', 'SPACE'];
+/** (for what is said when none of them did it) */
+export const CART_KEYS_TRIED: readonly string[] = CART_KEYS;
+/** what got each cartridge image to READY (null key: nothing was pressed), or 'none': nothing tried did */
+const cartWays = new WeakMap<CartImage, { key: string | null } | 'none'>();
+
+/** How an attached cartridge was taken to READY: the key pressed in its start menu (null: none, it got there by
+ *  itself). */
+export interface CartWay { key: string | null }
+
+/**
+ * A C64 powered on with this cartridge in its expansion port and taken to where the KERNAL waits for a key at READY,
+ * as a hand does before it types RUN: a cartridge that leaves the start to the C64 gets there by itself; one that
+ * shows a start menu (an Action Replay: F1 Configure memory, F3 Normal reset, F5 Utilities, F7 Install fastload) has
+ * the key pressed that leaves the menu for READY. The key is the one known for the cartridge's kind, else found by
+ * trying (each on a C64 powered on anew), and kept for the image. Null: nothing tried got it to READY (a game, a
+ * cartridge whose own prompt is not the KERNAL's).
+ */
+function cartAtReady(roms: Roms, image: CartImage): { m: C64; cart: Cart; way: CartWay } | null {
+  const known = cartWays.get(image);
+  if (known === 'none') return null;
+  const ready = (m: C64) => m.cpu.pc === READY_WAIT && m.map[READY_WAIT >> 8] === 3 && !m.ram[0xc6];
+  // (an instruction of the bare machine, as Sindri's start-up runs them)
+  const until = (m: C64, n: number): boolean => {
+    const cpu = m.cpu, to = m.cycles + n;
+    while (m.cycles < to) {
+      if (ready(m)) return true;
+      const iWas = cpu.i;
+      m.dmaWait();
+      const cycles = cpu.step();
+      m.icount++;
+      if (cpu.jammed) return false;
+      m.advance(cycles);
+      if (m.irqDue() && !(cpu.lastOp === 0x40 ? cpu.i : iWas)) m.advance(m.takeIrq());
+      if (m.nmiDue()) m.advance(m.takeNmi());
+    }
+    return ready(m);
+  };
+  const go = (key: string | null): { m: C64; cart: Cart; way: CartWay } | null => {
+    const m = new C64(roms), cart = new Cart(image);
+    m.ram.set(POWER_ON);
+    m.attachCart(cart);
+    m.reset();
+    if (until(m, CART_MENU)) return { m, cart, way: { key: null } };
+    const at = key ? C64_KEYS[key] : null;
+    if (!at) return null;
+    m.input.keys[at[0]] |= 1 << at[1];
+    const got = until(m, CART_KEY);
+    m.input.keys[at[0]] &= ~(1 << at[1]);
+    return got || until(m, CART_AFTER) ? { m, cart, way: { key } } : null;
+  };
+  // (the key that did it before first: when it does not now, with other ROMs, the keys are tried again)
+  const first = known ? known.key : CART_MENU_KEY[image.hw] ?? CART_KEYS[0];
+  for (const key of [first, ...CART_KEYS.filter(k => k !== first)]) {
+    const r = go(key);
+    if (r) { cartWays.set(image, r.way); return r; }
+  }
+  cartWays.set(image, 'none');
+  return null;
 }
 
 /** A file of the program's that the whole C64 loads as a C64 does, LOAD typed at READY (AsmC64Options.load): from a
@@ -199,7 +271,9 @@ export interface AsmC64Options {
   load?: AsmC64Load | null;
   /** a cartridge in the expansion port: the C64 is powered on with it and started from its reset (nothing is typed),
    *  and stands where the first instruction of the cartridge's ROM is about to run. One attached beside the program
-   *  (AsmC64Cart.attached) that leaves the start to the C64 (a freezer that waits for its button) stands at READY. */
+   *  (AsmC64Cart.attached) is taken to READY first, past its start menu, and the program is started there as with
+   *  nothing in the port (RUN or SYS typed, or its file loaded); when it does not get to READY, or the start is left
+   *  to it (AsmC64Cart.own), the C64 stands at the cartridge's reset with the program in memory. */
   cart?: AsmC64Cart | null;
 }
 
@@ -297,14 +371,32 @@ export class AsmC64 {
   private readonly written: Uint8Array;
   /** the cartridge in the expansion port (null: none), where the listing has its banks, and the RAM that is the
    *  program's own beside it */
-  readonly cart: Cart | null = null;
+  readonly cart: Cart | null;
   private readonly bases: ReadonlyMap<number, { lo: Addr; hi: Addr }> | null = null;
   private readonly ramOwn: Uint8Array | null = null;
   /** the cartridge in the port is not the program's own but one attached beside it (AsmC64Cart.attached): what it is,
    *  in words; null: no cartridge, or the program's */
   readonly attached: string | null = null;
+  /** How an attached cartridge's C64 started. 'ready': it was taken to READY (`cartWay`: the key pressed in its start
+   *  menu) and the program started there as from READY (`typed`); 'own': the start was left to the cartridge
+   *  (AsmC64Cart.own); 'stuck': nothing got it to READY. In the last two the C64 stands at the cartridge's reset, or at
+   *  READY (`atReady`) when the cartridge does not take the reset, the program in memory and nothing typed. Null: no
+   *  cartridge attached. */
+  readonly cartStart: 'ready' | 'own' | 'stuck' | null = null;
+  readonly cartWay: CartWay | null = null;
   /** an attached cartridge left the start to the C64: the machine stands at READY, not in the cartridge's ROM */
   atReady = false;
+  /** How the attached cartridge's C64 started, in words for a debugger's notes (null: none attached). Taken to READY:
+   *  `Action Replay V5 (ar.crt) attached, F3 pressed in its start menu`, to go with what was typed there; else the
+   *  whole start: `from the reset of … attached to the C64 …, the program in memory and nothing typed`. */
+  cartHow(): string | null {
+    const c = this.attached;
+    if (!c || !this.cartStart) return null;
+    if (this.cartStart === 'ready') return `${c} attached${this.cartWay?.key ? `, ${this.cartWay.key} pressed in its start menu` : ''}`;
+    const stands = this.atReady ? 'the C64 at READY with' : 'from the reset of';
+    return this.cartStart === 'own' ? `${stands} ${c}, attached to the C64 with the start left to it: the program in memory and nothing typed`
+      : `${stands} ${c}, attached to the C64, which did not get to READY: the program in memory and nothing typed`;
+  }
   /** where the listing has the instruction run last (`at`, or its bank address in a cartridge's bank: here()) */
   atHere: Addr;
   /** the 1541's DOS ROM (null: the ROMs have none, and no disk can go in) */
@@ -341,17 +433,26 @@ export class AsmC64 {
   constructor(c: AsmC64Program, o: AsmC64Options) {
     if (!c.ok || c.entry == null) throw new Error('The program does not assemble in Mimir, so it cannot run in the C64.');
     let m: C64 | null;
+    // (a cartridge attached beside the program: the C64 at READY with it, past its start menu, where the program is
+    // started as with nothing in the port)
+    const synced = o.cart?.attached && !o.cart.own && !o.resume ? cartAtReady(o.roms, o.cart.image) : null;
     if (o.cart) {
-      // a C64 powered on with the cartridge in its port: its reset runs the KERNAL's start-up, which finds the
-      // cartridge (CBM80 at $8004), or the cartridge's own reset vector does (Ultimax)
-      m = new C64(o.roms);
-      m.ram.set(POWER_ON);
-      this.cart = new Cart(o.cart.image);
       this.bases = o.cart.bases; this.ramOwn = o.cart.ram ?? new Uint8Array(0x10000);
       this.attached = o.cart.attached ?? null;
-      m.attachCart(this.cart);
-      m.reset();
-    } else m = readyC64(o.roms);
+      if (this.attached) this.cartStart = synced ? 'ready' : o.cart.own ? 'own' : 'stuck';
+      if (synced) { m = synced.m; this.cart = synced.cart; this.cartWay = synced.way; }
+      else {
+        // a C64 powered on with the cartridge in its port: its reset runs the KERNAL's start-up, which finds the
+        // cartridge (CBM80 at $8004), or the cartridge's own reset vector does (Ultimax)
+        m = new C64(o.roms);
+        m.ram.set(POWER_ON);
+        this.cart = new Cart(o.cart.image);
+        m.attachCart(this.cart);
+        m.reset();
+      }
+    } else { m = readyC64(o.roms); this.cart = null; }
+    // (the start is the cartridge's: from its reset, nothing typed)
+    const byCart = !!o.cart && !synced;
     if (!m) throw new Error('The C64 did not start with these ROMs: a run in the whole C64 needs the ROM files of VICE (Settings → Toolchain).');
     this.profile = new Profile(c.asm.written.length);
     const tapeLoad = o.load && 'tap' in o.load ? o.load : null, diskLoad = o.load && 'disk' in o.load ? o.load : null;
@@ -421,7 +522,7 @@ export class AsmC64 {
     // game from $0326 up has its own bytes over the KERNAL's vectors at $0326-$0333, and the first character printed
     // went through CHROUT's vector into them: the SYS never got to the start). A snapshot's files and a cartridge's
     // are in memory as the machine starts, and a BASIC line is there for RUN to read.
-    const held = !!o.also && !o.resume && !o.cart && c.entryFrom !== 'basic';
+    const held = !!o.also && !o.resume && !byCart && c.entryFrom !== 'basic';
     // The zero page as the LOAD that got the program into memory left it, which RUN and SYS leave alone: on a C64 no
     // program is in memory without one. Above all the device it came from in $ba: a loader of the program's own asks
     // it which drive to send its drive code to (Next Level's silences each drive from 8 to 11 that is not
@@ -430,7 +531,7 @@ export class AsmC64 {
     // the serial bus's flags and last bytes, the name's length and where BASIC kept it (the top of its strings), file
     // 1 on channel $60, and the start BASIC gave the KERNAL; from a tape with no disk in the drive, device 1 alone. Put
     // before the program's files, so that a file with bytes of its own there keeps them.
-    if (!o.resume && !o.cart && !o.load) {
+    if (!o.resume && !byCart && !o.load) {
       if (o.tape && !o.disk) m.ram[0xba] = 1;
       else {
         const basic = o.also?.find(f => f.load === 0x0801)?.bytes, bytes = prg && prg.length > 2 ? prg : basic ?? o.also?.[0]?.bytes;
@@ -458,7 +559,7 @@ export class AsmC64 {
       return;
     }
     // a cartridge: from the reset on to the first instruction of its ROM
-    if (this.cart) {
+    if (byCart) {
       this.typed = '';
       this.startS = -8;
       m.icount++;
@@ -485,7 +586,7 @@ export class AsmC64 {
     // pulses or taking the file from the drive over the serial bus, on until an instruction of the file's bytes is
     // about to run, or READY is back (the file loaded and did not start)
     let loaded = false;
-    if (o.load) {
+    if (o.load && !byCart) {
       const text = (s: string) => [...s].map(ch => ch.charCodeAt(0));
       let limit = LOAD_SPARE, d: Datasette | null = null, keys: number[], line = 'LOAD';
       if (tapeLoad) {

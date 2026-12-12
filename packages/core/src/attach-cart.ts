@@ -1,9 +1,14 @@
 /* =====================================================================
  * A cartridge attached to Mimir's C64 (spec 13.2h): a cartridge image (.crt) that is not the program's own, put in the
  * whole C64's expansion port beside the program, as a hand plugs an Action Replay into the C64 before it is switched
- * on. The C64 a Debug or a run starts is then powered on with it and started from its reset: the cartridge has the
- * machine first (a freezer's start screen, a fast loader's, a monitor's), with the program's files in memory where they
- * load and the disk in drive 8, and its freeze button is there to be pressed while the program runs.
+ * on. The C64 a Debug or a run starts is then powered on with it, and the program's start waits for the cartridge:
+ * the C64 is taken to READY with it first, past the cartridge's start menu (the key that leaves it pressed: an Action
+ * Replay's F3, Normal reset), and there the program is started as with nothing in the port, RUN or SYS typed or its
+ * file loaded (AsmC64's cartAtReady). The cartridge's freeze button is there to be pressed while the program runs.
+ *
+ * Or the start is left to the cartridge (AttachedCart.own, and when nothing gets it to READY): the C64 starts from
+ * its reset, so the cartridge has the machine first (a freezer's start menu, a fast loader's, a monitor's), with the
+ * program's files in memory where they load and the disk in drive 8, and nothing is typed.
  *
  * It is the machine's, not the project's: the listing has none of its banks (AsmC64.here gives NOWHERE for its ROM),
  * and what runs in it is shown as the memory is (the debugger's live code).
@@ -28,6 +33,9 @@ export interface AttachedCart {
   text: string;
   /** the image was cut short and was put right on the way in (repairCrt): what was wrong, in a sentence */
   repaired?: string;
+  /** the start is left to the cartridge: the C64 starts from its reset with the program in memory and nothing is
+   *  typed (missing: Mimir takes it to READY and starts the program there) */
+  own?: boolean;
 }
 
 /**
@@ -50,4 +58,4 @@ export function attachCart(bytes: Uint8Array, file: string): AttachedCart {
 
 /** The attached cartridge for a whole C64 (AsmC64Options.cart) beside a program whose own bytes are `written` (64 KB,
  *  a byte for each address the program has): none of its banks is the listing's. */
-export const attachedCartFor = (c: AttachedCart, written: Uint8Array): AsmC64Cart => ({ image: c.image, bases: new Map(), ram: written.subarray(0, 0x10000), attached: c.text });
+export const attachedCartFor = (c: AttachedCart, written: Uint8Array): AsmC64Cart => ({ image: c.image, bases: new Map(), ram: written.subarray(0, 0x10000), attached: c.text, ...(c.own ? { own: true } : {}) });

@@ -11,7 +11,7 @@
  * row of buttons, ReasmDebugSide the panel beside the listing. */
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { create } from 'zustand';
-import { cheatRevert, cheatsApply, type Cheat } from '@mimir/core';
+import { CART_KEYS_TRIED, cheatRevert, cheatsApply, type Cheat } from '@mimir/core';
 import { cheatWrites } from '../lib/cheatrun';
 import { accessKey, compileCond, condStops, condText, type BreakInfo, disassembleBytes, entersWritten, kindInfo, readyConds, tidyCond, writtenAround, type BreakCond, type CondContext, type ReadyCond, type RunFinding, type RunTrace } from '@mimir/core';
 import { Modal } from './Modal';
@@ -690,10 +690,11 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     const built = o?.files;
     const A = built?.some(Boolean) ? { ...A0, files: A0.files.map((f, i) => { const b = built[i]; return b ? { ...f, load: b.load, bytes: b.bytes } : f; }) } : A0;
     // (a tape's or a disk's boot file that starts itself as it loads: the whole C64 loads it, as a C64 does)
-    // (a cartridge attached to Mimir's C64, spec 13.2h: the whole C64 starts from its reset with it in the port and the
-    // program in memory; nothing is typed, and no file is loaded by the KERNAL)
+    // (a cartridge attached to Mimir's C64, spec 13.2h: the whole C64 is taken to READY with it in the port, and the
+    // program started there as with nothing in it; with the start left to the cartridge the C64 starts from its reset
+    // with the program in memory: nothing is typed, and no file is loaded by the KERNAL)
     const attach = kind === 'c64' && !lib ? useC64Cart.getState().cart : null;
-    const p = reasmDebugProgram(A, project, lib ? { labels, snapshot: lib.vsf } : { from, labels, attach, load: from == null && kind === 'c64' && !attach ? h.current.loadFromTape() ?? h.current.loadFromDisk() : null });
+    const p = reasmDebugProgram(A, project, lib ? { labels, snapshot: lib.vsf } : { from, labels, attach, load: from == null && kind === 'c64' && !attach?.own ? h.current.loadFromTape() ?? h.current.loadFromDisk() : null });
     if ('problem' in p) { toast(p.problem, 'warn'); return; }
     let m: ScriptMachine | AsmC64;
     const has: string[] = [];
@@ -726,7 +727,9 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
         if (inDrive) has.push('the disk in drive 8');
         if (tape) has.push('the tape in the datasette with PLAY down');
         if (lib) toast(`Debugging from ${lib.name}: the C64 as the snapshot has it${inDrive ? ', the disk in a drive just switched on' : ''}`, 'info');
-        if (m.attached && !o?.byCart) toast(`${m.attached} is attached: the C64 ${m.atReady ? 'started with it in its expansion port and stands at READY (the cartridge leaves the start to the C64)' : 'starts from the cartridge\'s reset'}, the program in memory and nothing typed. The program is started from the cartridge, or from READY with SYS${p.entry}; Detach is in the cartridge's menu in the C64 screen's head`, 'info');
+        // (taken to READY and started there: the bar's note says so; else what to do)
+        if (m.cartStart === 'stuck') toast(`${m.attached} did not get to READY (Mimir tried ${CART_KEYS_TRIED.join(', ')} in its start): the C64 runs from the cartridge's reset with the program in memory, and nothing is typed. The program is started from the cartridge, or from READY with SYS${p.entry}`, 'warn');
+        else if (m.cartStart === 'own' && !o?.byCart) toast(`${m.attached} is attached with the start left to it: the C64 ${m.atReady ? 'started with it in its expansion port and stands at READY (the cartridge does not take the reset)' : 'starts from the cartridge\'s reset'}, the program in memory and nothing typed. The program is started from the cartridge, or from READY with SYS${p.entry}; Start the program at READY and Detach are in the cartridge's menu in the C64 screen's head`, 'info');
         if (m.loadFailed) toast(`The program's file was not loaded from the ${p.load && 'disk' in p.load ? 'disk' : 'tape'} as a C64 loads it: ${m.loadFailed}. It is put in memory and started with ${m.typed} instead`, 'warn');
         setC64({ open: true });
       } catch (e) { toast(errorText(e), 'err'); return; } finally { starting.current = false; }
@@ -1342,7 +1345,7 @@ export function ReasmDebugBar({ g, onToCursor, findings, onFindings, onFollow, o
   const back = whole && (picked || alt || g.backward);
   const needs = d.m instanceof AsmC64 && !d.m.past ? 'It needs the run\'s past kept: Rewind in the C64 screen\'s Views (the icon in its head), with the Timeline on' : '';
   const how = d.m instanceof AsmC64
-    ? `${d.p.cart?.attached ? `the whole C64 from its reset, ${d.p.cart.attached} attached in its expansion port and the program in memory${d.m.atReady ? ' (the cartridge left the start to the C64: READY)' : ''}` : d.p.start === 'reset' ? 'the whole C64 from its reset, the cartridge in its expansion port' : d.p.start === 'snapshot' ? 'the whole C64, gone on with from the snapshot' : d.m.byLoad && d.p.load && 'disk' in d.p.load ? `the whole C64: ${d.m.typed} typed at READY, and the program's file started itself as the KERNAL loaded it from the disk` : d.m.byLoad ? 'the whole C64: LOAD typed at READY with the tape at the program\'s file, which started itself as the KERNAL loaded it (the rest of the file is still on the tape)' : `the whole C64: ${d.m.typed} typed at READY`}${d.has.length ? `, ${d.has.join(' and ')}` : ''}`
+    ? `${d.m.cartStart && d.m.cartStart !== 'ready' ? `the whole C64 ${d.m.cartHow()}` : d.p.start === 'reset' ? 'the whole C64 from its reset, the cartridge in its expansion port' : d.p.start === 'snapshot' ? 'the whole C64, gone on with from the snapshot' : d.m.byLoad && d.p.load && 'disk' in d.p.load ? `the whole C64: ${d.m.typed} typed at READY, and the program's file started itself as the KERNAL loaded it from the disk` : d.m.byLoad ? 'the whole C64: LOAD typed at READY with the tape at the program\'s file, which started itself as the KERNAL loaded it (the rest of the file is still on the tape)' : `the whole C64: ${d.m.typed} typed at READY`}${d.m.cartStart === 'ready' ? `, ${d.m.cartHow()}` : ''}${d.has.length ? `, ${d.has.join(' and ')}` : ''}`
     : 'Mimir\'s 6510, memory only: no ROMs or I/O';
   const written = g.stopWritten ? 'It stops where it jumps into code the program wrote. ' : '';
   return (
