@@ -9168,7 +9168,7 @@ test('the title bar: Verify and Export in the menu beside Build & Run, Terminal 
     await expect(menu.getByRole('menuitemcheckbox')).toHaveText([/^Mimir's C64: build with KickAss.jar and run there, Debug in Mimir going on\s*F5$/, /^VICE \(x64sc\): build with KickAss.jar and run there$/]);
     await expect(menu.getByRole('menuitemcheckbox', { name: /^Mimir's C64/ })).toBeChecked();
     await expect(menu.getByRole('menuitemcheckbox', { name: /^VICE/ })).not.toBeChecked();
-    await expect(menu.getByRole('menuitem')).toHaveText([/^Verify the round-trip/, /^Export the Kick Assembler project to a folder…/, /^Open the export in/, /^Open a terminal in the project folder/]);
+    await expect(menu.getByRole('menuitem')).toHaveText([/^C64 Ultimate: build with KickAss\.jar and run on it \(its address is asked for first\)\s*Alt\+F5$/, /^Verify the round-trip/, /^Export the Kick Assembler project to a folder…/, /^Open the export in/, /^Open a terminal in the project folder/]);
     // in the window, under the button
     const m = (await menu.boundingBox())!, b = (await more.boundingBox())!;
     expect(m.y).toBeGreaterThanOrEqual(b.y + b.height);

@@ -32,6 +32,8 @@ interface TitleBarProps {
   onToggleSide: () => void; onToggleInspector: () => void;
   /** the Analysis overview (14.1b) opened again, as after a load; without files to analyse there is none */
   onOverview: () => void; canOverview: boolean;
+  /** the C64 Ultimate window (spec 13.2i), and whether a device is set: none, an address is set, or it has answered */
+  onUltimate: () => void; ultimate: 'none' | 'set' | 'on';
   /** an Assembler project (spec 10.7): no overview, verify, export, external editor or Run here (the Assembler tab has
    *  its own Run, F5 and Ctrl+Enter); false: another project */
   asm?: boolean;
@@ -46,6 +48,11 @@ const buildTitle = (p: TitleBarProps): string => {
   const what = p.snapshot ? 'restart the snapshot in Mimir\'s C64 as it was taken, with the built program in its RAM' : p.cartridge ? 'start the cartridge in Mimir\'s C64' : 'run in Mimir\'s C64';
   return `Build with ${tool} and ${what} (F5): Debug in Mimir going on in the C64's time, its screen beside the listing; Pause, Step and Stop in the debugger's bar. The arrow's menu runs it in VICE instead`;
 };
+
+/** the C64 Ultimate's button: lit once the device at the address set has answered */
+const ultimateButton = (p: TitleBarProps) => (
+  <button className={cx('icon-btn', p.ultimate === 'on' && 'ult-on')} onClick={p.onUltimate} aria-label="C64 Ultimate"
+    title={`C64 Ultimate: a real C64 on the network (${p.ultimate === 'none' ? 'none is set yet: its window asks for the address' : p.ultimate === 'on' ? 'connected' : 'its address is set'}). Run the program on it (Alt+F5), reset it, put disks in its drives, read and write its memory, type on it`}><Icon name="ultimate" /></button>);
 
 export function TitleBar(p: TitleBarProps) {
   return (
@@ -66,12 +73,14 @@ export function TitleBar(p: TitleBarProps) {
       <button className="cmd-search hide-narrow" onClick={p.onPalette}><Icon name="search" size={14} /><span>{p.projectName}</span><kbd>Ctrl+Shift+P</kbd></button>
       <span className="grow" />
       {p.asm ? <div className="tb-group">
+        {ultimateButton(p)}
         <button className="icon-btn" onClick={p.onTerminal} aria-label="Terminal" title={TERMINAL}><Icon name="prompt" /></button>
         <button className="icon-btn" onClick={p.onSettings} aria-label="Settings" title="Settings (Ctrl+,): the theme is on its General page"><Icon name="sliders" /></button>
         <button className="icon-btn only-narrow" aria-label="Toggle inspector" onClick={p.onToggleInspector}><Icon name="panel" /></button>
       </div> : <div className="tb-group">
         <button className="icon-btn" onClick={p.onOverview} disabled={!p.canOverview} aria-label="Analysis overview"
           title={p.canOverview ? 'Analysis overview: what the analysis found, with links to each part (the window that opens after a load)' : 'Analysis overview: open a file first'}><Icon name="overview" /></button>
+        {ultimateButton(p)}
         <button className="icon-btn" onClick={p.onTerminal} aria-label="Terminal" title={TERMINAL}><Icon name="prompt" /></button>
         <button className="icon-btn" onClick={p.onEditor} disabled={p.busy} aria-label="Editor" title={`Open the export in ${p.editor ?? 'an external editor (Sublime Text, Visual Studio Code; Settings → Toolchain)'}: its folder, with the first .asm file open. The project is exported first when it has not been`}><Icon name="code" /></button>
         {/* Build & Run, and beside it the menu with Verify and Export (spec 14.1, Titelraden) */}

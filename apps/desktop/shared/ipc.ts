@@ -3,6 +3,7 @@
  * process registers exactly these channels and the preload exposes
  * exactly these functions as `window.kr`.
  * ===================================================================== */
+import type { UltimateDiskType, UltimateDrive, UltimateFail, UltimateFound, UltimateInfo, UltimateMachine, UltimateMountMode, UltimateStart } from '@mimir/core';
 import type { AssemblerId, Cartridge, CodeLibItem, CodeLibKind, DebugInfo, ExomizerReport, KickProblem, LibraryColors, LibraryEntry, LibraryItem, LibraryKind, LoadedFile, PackCheck, PackPrefs, PackTried, PictureFormat, Project, Roms, StartIo, ToolchainSettings } from '@mimir/core';
 
 export const CHANNELS = {
@@ -44,6 +45,7 @@ export const CHANNELS = {
   viceQuicksaveFavourite: 'vice:quicksave-favourite',
   viceCharRom: 'vice:chargen',
   deepSidPlay: 'deepsid:play',
+  ultimate: 'ultimate:call',
   settingsGet: 'settings:get',
   settingsSet: 'settings:set',
   settingsLocate: 'settings:locate',
@@ -356,6 +358,35 @@ export interface GuidePdfResult { path: string; pages: number }
 export interface DeepSidPlayRequest { name: string; sid: Uint8Array }
 export interface DeepSidPlayResult { played: boolean; path: string; url: string; problem?: string }
 
+/**
+ * A C64 Ultimate on the network (spec 13.2i). One channel, the request says what is asked of the device at the
+ * address in the settings (ultimateHost, with ultimatePassword):
+ * - `info`: what it is and what is in its drives. With `host` (and `password`) another address is asked instead:
+ *   Settings tries an address before it is saved;
+ * - `find`: the devices that answer on the local network (no address needed);
+ * - `machine`: reset, reboot, pause, resume, the menu button, power off;
+ * - `start`: Build & Run on it (core UltimateStart: a disk, a cartridge or a program, more files, a typed start);
+ * - `play`: a .sid or an Amiga module in the device's player;
+ * - `mount` a disk image in drive a or b; `drive`: eject, reset, on, off;
+ * - `read` the C64's memory from..to (the CPU held meanwhile unless `pause` is false), `write` parts of it,
+ *   `type` a text through the keyboard buffer.
+ * The answer is never an exception: `ok` false comes with why, in words (`kind`: core UltimateFail).
+ */
+export type UltimateRequest =
+  | { op: 'info'; host?: string; password?: string }
+  | { op: 'find' }
+  | { op: 'machine'; cmd: UltimateMachine }
+  | { op: 'start'; start: UltimateStart }
+  | { op: 'play'; kind: 'sid' | 'mod'; file: Uint8Array; song?: number }
+  | { op: 'mount'; drive: 'a' | 'b'; image: Uint8Array; type: UltimateDiskType; mode?: UltimateMountMode }
+  | { op: 'drive'; drive: 'a' | 'b'; cmd: 'eject' | 'reset' | 'on' | 'off' }
+  | { op: 'read'; from: number; to: number; pause?: boolean }
+  | { op: 'write'; parts: { address: number; bytes: Uint8Array }[] }
+  | { op: 'type'; text: string };
+export type UltimateResult =
+  | { ok: true; /** the address asked, as Mimir names it */ at?: string; info?: UltimateInfo; drives?: UltimateDrive[]; found?: UltimateFound[]; did?: string[]; bytes?: Uint8Array; typed?: number }
+  | { ok: false; kind: UltimateFail; error: string };
+
 /** VICE binary monitor (milestone M3); the channels exist so the contract is complete. */
 export interface ViceAttachRequest { host?: string; port?: number }
 export interface ViceCommandRequest { command: string }
@@ -596,6 +627,8 @@ export interface KrApi {
   saveGuidePdf(req: GuidePdfRequest): Promise<GuidePdfResult | null>;
   /** a music block's .sid playing in DeepSID, in a window of its own */
   playInDeepSid(req: DeepSidPlayRequest): Promise<DeepSidPlayResult>;
+  /** a call to the C64 Ultimate on the network (the address in the settings) */
+  ultimate(req: UltimateRequest): Promise<UltimateResult>;
   viceAttach(req?: ViceAttachRequest): Promise<ViceResult>;
   viceCommand(req: ViceCommandRequest): Promise<ViceResult>;
   getSettings(): Promise<ToolchainSettings>;

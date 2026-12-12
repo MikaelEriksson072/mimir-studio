@@ -39,6 +39,7 @@ const api: KrApi = {
   pickFiles: req => invoke(CHANNELS.filePick, req ?? {}),
   saveGuidePdf: req => invoke(CHANNELS.guidePdf, req),
   playInDeepSid: req => invoke(CHANNELS.deepSidPlay, req),
+  ultimate: req => invoke(CHANNELS.ultimate, req),
   viceAttach: req => invoke(CHANNELS.viceAttach, req ?? {}),
   viceCommand: req => invoke(CHANNELS.viceCommand, req),
   openQuicksave: req => invoke(CHANNELS.viceQuicksave, req ?? {}),

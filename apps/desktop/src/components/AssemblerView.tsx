@@ -11,7 +11,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
 import { attachedCartFor, type AttachedCart, AsmC64, asmFormat, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, asmRoutineAt, asmTestLines, asmLoopAt, asmLoopLeft, debugLiveData, profileRows, RunTrace, type ScriptDebugLive, runAsmTests, asmZeroPage, type ZpMap, asmLint, type AsmLint, ASM_TEMPLATES, asmTemplateFile, type AsmTemplateFile, hardwareInclude, type AsmTemplateId, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, C64Pace, C64_TURBO, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type RasterBeam, type VicLineUse, type VicWriteMark, type VicSpriteShow, type Roms, type VicScreen } from '@mimir/core';
-import { asmEncodingAt, CART_KEYS_TRIED, commentLabelAt, debugCommandText } from '@mimir/core';
+import { asmEncodingAt, CART_KEYS_TRIED, commentLabelAt, debugCommandText, ultimateDiskType } from '@mimir/core';
 import { asmScriptBlockAt, asmScriptBlocks, blockWorld, checkScript, scriptBlockEdited, scriptBlockJob, scriptBlockRun, scriptBlockStates, type AsmScriptBlock, type BlockScript, type BlockWorld, type ScriptBlockPlan, type ScriptTemplate, type UserScript, type Vfs } from '@mimir/core';
 import { runScriptInWorker, stopScript } from '../lib/scriptrun';
 import type { BlockRan, BlockScriptChoice } from './AsmScriptBlock';
@@ -34,6 +34,7 @@ import { runDebugCommands } from '../lib/scriptdebug';
 import { useAsmLink, type AsmBuilt, type AsmDropped, type AsmInsert, type AsmSidChoice } from '../store/asmlink';
 import { runScreenSize, useScripts } from '../store/scripts';
 import { useUi, type RunIn } from '../store/ui';
+import { ultimateDo, ultimateName, ultimateWindow, useUltimate } from '../lib/ultimate';
 import { Splitter } from './Splitter';
 import { DebugPanel, regsOf, type DebugRegs } from './ScriptDebug';
 import { ScriptScreenPanel } from './ScriptScreen';
@@ -672,7 +673,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   /** (`soft`: the debugger's line, scrolled to only when it is out of view, the focus left where it is) */
   const reveal = useRef<{ path: string; line: number; col?: number; soft?: boolean } | null>(null);
   /** what the editor's keys and the gutter do (the editor is made once; these change every render) */
-  const keys = useRef({ blockRun: () => { }, blockEdit: () => { }, debugger: () => { }, block: () => { }, comment: () => { }, run: () => { }, build: () => { }, step: () => { }, over: () => { }, out: () => { }, loop: () => { }, back: () => { }, backOver: () => { }, backOut: () => { }, runBack: () => { }, snap: () => { }, lastSnap: () => { }, cont: () => { }, toggleBp: (_p: string, _line: number) => { }, write: () => { }, open: (_p: string, _o?: OpenAt) => { }, tab: (_step: number) => { }, closeTab: () => { },
+  const keys = useRef({ ultimate: () => { }, blockRun: () => { }, blockEdit: () => { }, debugger: () => { }, block: () => { }, comment: () => { }, run: () => { }, build: () => { }, step: () => { }, over: () => { }, out: () => { }, loop: () => { }, back: () => { }, backOver: () => { }, backOut: () => { }, runBack: () => { }, snap: () => { }, lastSnap: () => { }, cont: () => { }, toggleBp: (_p: string, _line: number) => { }, write: () => { }, open: (_p: string, _o?: OpenAt) => { }, tab: (_step: number) => { }, closeTab: () => { },
     bookmark: () => { }, bmJump: (_dir: 1 | -1) => { }, bmClick: (_p: string, _line: number) => { }, bmSync: () => { }, bmFlush: () => { }, codeLib: (_kind: CodeLibKind) => { },
     split: () => { }, side: (_p: string, _o?: OpenAt) => { } });
 
@@ -785,6 +786,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => { act().e?.trigger('run', 'hideSuggestWidget', null); if (dbgRef.current) keys.current.cont(); else keys.current.run(); });
     editor.addCommand(monaco.KeyCode.F5, () => keys.current.run());
     editor.addCommand(monaco.KeyMod.Shift | monaco.KeyCode.F5, () => keys.current.debugger());
+    editor.addCommand(monaco.KeyMod.Alt | monaco.KeyCode.F5, () => keys.current.ultimate());
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.KeyB, () => keys.current.build());
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => keys.current.write());
     editor.addCommand(monaco.KeyCode.F8, () => keys.current.step());
@@ -1500,6 +1502,25 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     if (diff) toast(`Mimir's C64 runs what Mimir assembles of the source, and ${diff} the PRG ${tool} built: Run in VICE (the menu on Run's arrow) starts ${tool}'s`, 'warn');
     else toast(`Mimir's C64 runs ${fileName(b.prgPath)} (${how}): Pause, Step and Stop are in the debugger's bar. VICE is in the menu on Run's arrow`, 'ok');
   };
+  /** Run on the C64 Ultimate (spec 13.2i, Alt+F5): the main file built as for VICE, then the PRG sent to the device at
+   *  the address in the settings, which resets the C64, puts the program in memory and starts it with RUN (a build
+   *  that makes a cartridge image is started as one, a disk image put in drive A and loaded from) */
+  const runOnUltimate = async () => {
+    if (!useUltimate.getState().host) { ultimateWindow(); toast('No C64 Ultimate is set yet: give its address here (or find it on the network), then run on it', 'info'); return; }
+    const b = await doBuild(true);
+    if (!b || !kr) return;
+    const name = fileName(b.prgPath), disk = ultimateDiskType(name);
+    const start = /\.crt$/i.test(name) ? { crt: b.prg } : disk ? { disk: { bytes: b.prg, type: disk, name }, type: 'load"*",8,1\n' } : { prg: b.prg, run: true };
+    const r = await ultimateDo(`Sending ${name}`, { op: 'start', start });
+    if (!r.ok) {
+      setBuild(x => x && { ...x, vice: `The C64 Ultimate did not get it: ${r.error}` });
+      toast(r.error, 'err');
+      return;
+    }
+    const to = ultimateName(r.at ?? '');
+    setBuild(x => x && { ...x, vice: `${to[0].toUpperCase()}${to.slice(1)} runs it`, log: `${x.log}\n\n> ${to} runs ${name}:\n${(r.did ?? []).map(d => `  ${d}`).join('\n')}` });
+    toast(`${to[0].toUpperCase()}${to.slice(1)} runs ${name}: ${(r.did ?? []).join('; ')}`, 'ok');
+  };
   /** Run (Ctrl+Enter, F5): built and started where Run starts it (`where`; missing: the one picked on its arrow,
    *  UiState.runIn), Mimir's C64 or VICE; while debugging, Continue */
   const run = async (where: RunIn = useUi.getState().runIn) => {
@@ -2120,7 +2141,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   };
   const goSnapDbg = (snap: DebugSnap) => { const why = snapGo(snap); if (why && dbgRef.current && snap.run === dbgRef.current) toast(why, 'info'); };
   const lastSnapDbg = () => { const d = dbgRef.current, s = d ? debugSnaps('asm').find(x => x.run === d) : null; if (s) goSnapDbg(s); else if (d) toast('No snapshot is taken yet: Snapshots beside Stop, or Ctrl+F9', 'info'); };
-  keys.current = { ...keys.current, snap: takeSnapDbg, lastSnap: lastSnapDbg, debugger: () => void runInDebugger(), block: () => askBlock(), comment: () => askBlock(undefined, undefined, true), blockRun: () => blockAtCaret(true), blockEdit: () => blockAtCaret(false), run: () => void run(), build: () => void doBuild(false), step: () => (dirBack() ? backDbg() : stepDbg()), over: () => (dirBack() ? backOverDbg() : overDbg()), out: () => (dirBack() ? backOutDbg() : outDbg()), loop: loopDbg, back: backDbg, backOver: backOverDbg, backOut: backOutDbg, runBack: runBackDbg, cont: () => (dirBack() ? runBackDbg() : contDbg()), toggleBp,
+  keys.current = { ...keys.current, ultimate: () => void runOnUltimate(), snap: takeSnapDbg, lastSnap: lastSnapDbg, debugger: () => void runInDebugger(), block: () => askBlock(), comment: () => askBlock(undefined, undefined, true), blockRun: () => blockAtCaret(true), blockEdit: () => blockAtCaret(false), run: () => void run(), build: () => void doBuild(false), step: () => (dirBack() ? backDbg() : stepDbg()), over: () => (dirBack() ? backOverDbg() : overDbg()), out: () => (dirBack() ? backOutDbg() : outDbg()), loop: loopDbg, back: backDbg, backOver: backOverDbg, backOut: backOutDbg, runBack: runBackDbg, cont: () => (dirBack() ? runBackDbg() : contDbg()), toggleBp,
     // (Ctrl+S writes the file of the editor used; in the split Ctrl+Tab is its next file and Ctrl+F4 closes it)
     write: () => { const p = act().path; if (p) void write(p); }, open: openFile, tab: step => { if (act().side) stepSide(step); else stepTab(step); },
     closeTab: () => { if (act().side) closeSplit(); else if (shownRef.current) closeTabs([shownRef.current]); }, codeLib: (k: CodeLibKind, into?: string) => codeLibAdd(k, into),
@@ -2161,6 +2182,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       if (end && e && monaco) requestAnimationFrame(() => requestAnimationFrame(() => { const m = e.getModel(); if (m && pathOfUri(m.uri) === ask.at) e.setSelection(new monaco.Range(ask.line!, 1, Math.min(end, m.getLineCount()), m.getLineMaxColumn(Math.min(end, m.getLineCount())))); }));
       return;
     }
+    if (ask.what === 'ultimate') { void runOnUltimate(); return; }
     if (ask.what === 'run') void run(); else if (ask.what === 'build') void doBuild(false); else if (ask.what === 'block') askBlock(ask.kind, ask.lib, ask.comment); else if (ask.what === 'debugger') void runInDebugger(); else if (ask.what === 'write') { if (ask.changes) void writeBytes(ask.changes); } else if (ask.what === 'drop') { if (ask.files) void dropFiles(ask.files, ask.at ?? null); } else if (ask.what === 'log') { if (ask.text) setBuild(b => (b ? { ...b, log: `${b.log}\n\n${ask.text}` } : b)); ui.set({ outTab: 'build', outFolded: false }); } else if (ask.what === 'disk') openDisk(null); else if (ask.what === 'blockType') { if (ask.markKind) setBlockType(ask.markKind); } else if (ask.what === 'blockMc') { if (ask.mcs?.length) setBlockMc(ask.mcs); } else void startDebug();
   }, [ask]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { useAsmLink.getState().set({ building: !!build?.running }); }, [build?.running]);
@@ -2411,6 +2433,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       { header: 'Run (Ctrl+Enter, F5) starts it in' },
       { label: `Mimir's C64: build ${main} with ${tool} and run it there, Debug going on`, key: runWhere === 'mimir' ? 'Ctrl+Enter' : undefined, checked: runWhere === 'mimir', run: () => runIn('mimir') },
       { label: `VICE (x64sc): build ${main} with ${tool} and start it there`, key: runWhere === 'vice' ? 'Ctrl+Enter' : undefined, checked: runWhere === 'vice', run: () => runIn('vice') },
+      { label: `C64 Ultimate, a real C64 on the network: build ${main} with ${tool} and run it there`, key: 'Alt+F5', icon: 'ultimate', run: () => void runOnUltimate() },
       { sep: true },
       { label: `Build ${main} with ${tool}, without starting it`, key: 'Ctrl+Shift+B', run: () => void doBuild(false) },
       { label: 'Release… (a disk, tape or cartridge image of it, or a PRG)', run: onRelease },
@@ -3339,6 +3362,8 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       // (a switch or a check box is not typed in: F8 steps with Raster view just turned on)
       if ((e.target as HTMLElement | null)?.closest?.('input:not([type=checkbox]):not([type=radio]), select')) return;
       if (e.key === 'F5' && !e.ctrlKey && !e.altKey) { e.preventDefault(); if (e.shiftKey) keys.current.debugger(); else keys.current.run(); }
+      // Alt+F5: Run on the C64 Ultimate (13.2i)
+      if (e.key === 'F5' && e.altKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); keys.current.ultimate(); }
       else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'b') { e.preventDefault(); keys.current.build(); }
       else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 's') { e.preventDefault(); void writeAll(); }
       else if (ctrl && !e.shiftKey && !e.altKey && e.key === 'F6') { e.preventDefault(); keys.current.loop(); }

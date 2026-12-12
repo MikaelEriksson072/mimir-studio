@@ -105,6 +105,8 @@ export const toolchainSettingsSchema = z.object({
   libraryDir: z.string().max(1024),
   bitmapFormatMc: z.enum(['koala', 'ocp']),
   bitmapFormatHires: z.enum(['art', 'doodle']),
+  ultimateHost: z.string().max(255),
+  ultimatePassword: z.string().max(128),
 });
 
 /** settings:locate: which tool's folder to ask for, and the path in the form (where the dialog opens) */
@@ -394,6 +396,32 @@ export const deepSidPlaySchema = z.object({
   name: z.string().regex(/^[A-Za-z0-9_.-]{1,60}\.sid$/, 'not a plain .sid file name'),
   sid: z.instanceof(Uint8Array).refine(b => b.length > 0x7c && b.length <= 0x10000 + 0x7e && (b[0] === 0x50 || b[0] === 0x52) && b[1] === 0x53 && b[2] === 0x49 && b[3] === 0x44, 'not a PSID or RSID file'),
 });
+
+/** ultimate:call (spec 13.2i): what is asked of the C64 Ultimate. A disk image is at most a D81 or a G71 with room
+ *  to spare, a cartridge at most an EasyFlash's megabyte with its chip headers, a program at most the C64's memory */
+const u8 = (max: number, min = 1) => z.instanceof(Uint8Array).refine(b => b.length >= min && b.length <= max, 'empty or too large');
+const ultimateDrive = z.enum(['a', 'b']);
+const ultimateDisk = z.enum(['d64', 'g64', 'd71', 'g71', 'd81']);
+const ultimateStart = z.object({
+  disk: z.object({ bytes: u8(2 * 1024 * 1024), type: ultimateDisk, drive: ultimateDrive.optional(), name: z.string().max(260).optional() }).strict().nullable().optional(),
+  crt: u8(16 * 1024 * 1024 + 0x10000, 0x40).nullable().optional(),
+  prg: u8(0x10002, 3).nullable().optional(),
+  run: z.boolean().optional(),
+  more: z.array(z.object({ address: z.number().int().min(0).max(0xffff), bytes: u8(0x10000, 0) }).strict()).max(256).optional(),
+  type: z.string().max(200).nullable().optional(),
+}).strict();
+export const ultimateSchema = z.discriminatedUnion('op', [
+  z.object({ op: z.literal('info'), host: z.string().max(255).optional(), password: z.string().max(128).optional() }).strict(),
+  z.object({ op: z.literal('find') }).strict(),
+  z.object({ op: z.literal('machine'), cmd: z.enum(['reset', 'reboot', 'pause', 'resume', 'menu_button', 'poweroff']) }).strict(),
+  z.object({ op: z.literal('start'), start: ultimateStart }).strict(),
+  z.object({ op: z.literal('play'), kind: z.enum(['sid', 'mod']), file: u8(8 * 1024 * 1024, 4), song: z.number().int().min(1).max(256).optional() }).strict(),
+  z.object({ op: z.literal('mount'), drive: ultimateDrive, image: u8(2 * 1024 * 1024), type: ultimateDisk, mode: z.enum(['readwrite', 'readonly', 'unlinked']).optional() }).strict(),
+  z.object({ op: z.literal('drive'), drive: ultimateDrive, cmd: z.enum(['eject', 'reset', 'on', 'off']) }).strict(),
+  z.object({ op: z.literal('read'), from: z.number().int().min(0).max(0xffff), to: z.number().int().min(0).max(0xffff), pause: z.boolean().optional() }).strict(),
+  z.object({ op: z.literal('write'), parts: z.array(z.object({ address: z.number().int().min(0).max(0xffff), bytes: u8(0x10000) }).strict()).min(1).max(256) }).strict(),
+  z.object({ op: z.literal('type'), text: z.string().min(1).max(2000) }).strict(),
+]);
 
 /** the guide's page to print (some MB of HTML at most) and the name the dialog suggests */
 export const guidePdfSchema = z.object({ html: z.string().min(1).max(16 * 1024 * 1024), name: fileName.refine(n => /\.pdf$/i.test(n), 'not a .pdf') });

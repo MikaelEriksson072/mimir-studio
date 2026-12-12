@@ -12,3 +12,5 @@ export type { IdentifyResult, UnpackOptions, UnpackResult } from './unpack';
 export { DESFX_OUT, runExomizer } from './exomizer';
 export { brokkrThreads, packWithBrokkrThreads, serveBrokkr } from './brokkr';
 export type { ExomizerOptions, ExomizerResult } from './exomizer';
+export { findUltimates, Ultimate, UltimateError } from './ultimate';
+export type { UltimateAt } from './ultimate';

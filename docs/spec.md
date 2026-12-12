@@ -7339,8 +7339,8 @@ inspektorn och disken och bandet i Explorer; *Format assist*: Assemblerns format
 appen), **Project** (*Analysis* och *Assembler output*; sparas i
 projektet, och en fil som öppnas härnäst behåller dem) och **Toolchain** (sparas av appen, för alla projekt; tabellen
 nedan): *Assemblers* (Java, KickAss.jar, 64tass, utdatamappen), *VICE & music* (VICE, dess quicksave, var musikblock
-spelas), *Debuggers* (Shift+F5, Retro Debugger, C64 Debugger) och *Packers & editor* (den externa uppackaren, Exomizer,
-den externa editorn). En sida har rubriker för sina delar, och varje inställning har en rad som säger vad den gör; resten
+spelas), *Debuggers* (Shift+F5, Retro Debugger, C64 Debugger), *Packers & editor* (den externa uppackaren, Exomizer,
+den externa editorn) och *C64 Ultimate* (adressen till en riktig C64 på nätverket, 13.2i). En sida har rubriker för sina delar, och varje inställning har en rad som säger vad den gör; resten
 av förklaringen ligger bakom *More*. Sökrutan överst letar i alla sidor: de inställningar där varje ord som skrivits finns
 (i namnet, raden, *More*, ett val, delens eller sidans namn) visas under sin sida med orden markerade, *More* är öppen där
 ordet står, listan visar antalet träffar per sida, och en sidrubrik går till sidan. Esc tömmer rutan innan det stänger
@@ -7364,6 +7364,7 @@ fönster under 720 px har sidorna på en rad över sidan. Meddelanden som säger
 | Extern uppackare | tom: Sindri, den inbyggda uppackaren | Ett externt verktyg (unp64) som packar upp packade PRG:er i stället för den inbyggda (8.11b) |
 | Den externa uppackarens argument | `{in}` | `{in}` = den packade PRG:n, `{out}` = ett namn för resultatet; exomizer: `desfx -o {out} {in}` |
 | VICE quicksave snapshot | tom: `C64SC.vsf`/`C64.vsf` i VICE:s inställningsmapp (`%APPDATA%\vice`) | Filen som Alt+F11 i VICE skriver och F9 öppnar (13.7b) |
+| C64 Ultimate: adress, nätverkslösenord | tomma | Den riktiga C64:an över nätverket (13.2i): IP-adress eller värdnamn, och lösenordet om enheten har ett |
 | Exomizer | den medföljande Exomizer 3.1.1 i installationen (`resources\exomizer\exomizer.exe`); i ett utvecklingsbygge den som hittas i `C:\C64` (och `win32\` i undermappar), `EXOMIZER` eller `PATH`, annars tom | Packar det byggda programmet i vyn Pack (13.8) |
 
 ### 13.2 Bygg och kör (F5)
@@ -8739,6 +8740,110 @@ och med en egen tangent, en reset som också startar programmet (Debug och F5 g�
 .crt-filen som ett projekt för det), cartridgen i en sparad snapshot (10.6) och i skripts egna C64, VICE startad
 med samma cartridge (Build & Run i VICE startar programmet utan den).
 
+### 13.2i C64 Ultimate (en riktig C64 över nätverket)
+
+Mimir kan koppla upp sig mot en **C64 Ultimate**: en 1541 Ultimate-II+ eller II+L i en riktig C64, en Ultimate 64
+(Elite, Elite II) eller Commodore 64 Ultimate, över enhetens nätverksgränssnitt (2026-12-12). Det användaren bad
+om: "gör det möjligt att koppla upp sig till en c64 ultimate, tänk ut olika saker som kan vara bra att ha för en
+ultimate." Enheten har ett REST-API (`http://<adress>/v1/…`, firmware 3.11 och senare på Ultimate-II+ och Ultimate 64; Commodore 64 Ultimate har sin egen numrering, 1.1.0 på användarens), och det är det Mimir
+talar: programmet byggs i Mimir och körs på den riktiga maskinen, en disk läggs i dess drive, dess minne läses,
+jämförs och skrivs medan programmet kör, och C64:an resettas, pausas och får text skriven.
+
+**Adressen.** *Settings → Toolchain → C64 Ultimate* har *Address* (IP-adress eller värdnamn, som `192.168.1.64`;
+`http://` och en port får stå med) och *Network password* (bara när enheten har ett nätverkslösenord satt,
+firmware 3.12 och senare; skickas som `X-Password`, sparas som det skrevs i appens inställningar). *Test* frågar
+enheten på adressen som står i rutan, också innan den sparats (`It answers: Ultimate 64 Elite "u64", firmware
+3.14d, core 1.49; 2 drives.` eller varför inte), och *Find on the network* frågar det lokala nätet vilka
+Ultimates som finns (ett UDP-datagram `json…` till port 64, som enheterna svarar på med produkt, firmware,
+värdnamn och om de har lösenord); ett klick på en hittad tar dess adress. Samma två rutor och knappar finns i
+fönstret nedan, så adressen kan ges där den behövs.
+
+**Fönstret C64 Ultimate.** Titelradens knapp *C64 Ultimate* (ett chip med nätverksvågor; i accentfärgen när
+enheten har svarat) och palettens *C64 Ultimate…* öppnar det. Överst adressen, lösenordet, *Connect* (sparar
+adressen och frågar enheten; *Refresh* när den redan svarat) och statusraden: `Connected: Ultimate 64 Elite "u64",
+firmware 3.14d, core 1.49 at 192.168.1.64`, eller felet i ord. Sedan:
+
+| Del | Har |
+|---|---|
+| *The C64* | *Reset* (resetlinjen: programmet i minnet står kvar), *Reboot* (enheten sätter upp sin cartridge på nytt, sedan reset), *Pause* och *Resume* (CPU:n hålls med DMA; timrarna går), *Menu button* (Ultimatens meny på C64:ans skärm, eller bort igen) och, på en enhet som är hela C64:an, *Power off* |
+| *Send to it* | *Build & Run on it* (se nedan) och *Send a file…*: en .prg läggs i minnet och körs, en .crt startas som cartridge, en diskavbild (.d64, .g64, .d71, .g71, .d81) läggs i drive A, en .sid eller .mod spelas av enhetens spelare |
+| *Its drives* | per drive (A och B): vad den är och har (`Drive A (device 8, 1541): demo.d64`), *Put <disken> in it* (disken i Mimirs drive 8, som den är byggd nu), *Image…* (en avbild från datorn), *Eject*, *Switch on/off* och *Reset*. En avbild som läggs i är en kopia på enheten: datorns fil skrivs inte |
+| *The C64's memory* | *From* och *To* (hex), *Hold the CPU meanwhile* (pausar medan minnet läses, så att allt är av samma ögonblick, och kör vidare efteråt), *Open as a program* (det lästa som ett nytt projekt, `ultimate-c000-c0ff.prg`), *Save as PRG…* och *Compare with the program*: minnet läses där projektets filer laddas, och fönstret listar per fil hur många bytes som skiljer och de första ställena (`$0810: 8d → 4c`), med *Show* som går dit i listningen. Under det *Write at* och *Bytes (hex)* med *Write*: bytes skrivs i den körande C64:ans minne (`$d020`: kanten) |
+| *Its keyboard* | en text med *RETURN after it* och *Type it*: den skrivs genom KERNAL:ens tangentbuffert (`$0277`, tio tecken i taget, `$C6` väntas tom mellan dem), så det fungerar vid READY och i program som läser tangenterna genom KERNAL |
+
+Minnet läses och skrivs genom DMA, som enhetens API gör det: det är det C64:ans buss visar, alltså ROM och I/O där
+programmet har dem inbankade, inte RAM under dem. CIA:ernas avbrottsregister (`$DC0D`, `$DD0D`) och VIC-II:s
+kollisionsregister (`$D01E`, `$D01F`) läses inte (en läsning ändrar dem); de ges som 0. `$00`/`$01` kan inte
+skrivas den vägen.
+
+**Build & Run på den (Alt+F5).** Build-menyn har rubriken *On a real C64, over the network* med *C64 Ultimate at
+<adress>: build with Kick Assembler and run on it* (Alt+F5), paletten har samma och fönstrets delar, och i ett
+Assembler-projekt står valet i menyn
+på Runs pil (*C64 Ultimate, a real C64 on the network: build … and run it there*) och Alt+F5 gäller också i
+editorn. Utan adress öppnas fönstret med en rad som ber om den. Annars byggs programmet som för F5 (verifieringen
+och byggskripten med), och sedan, i den ordningen:
+
+1. Har projektet en disk (13.5) läggs den, som den är byggd nu, i enhetens drive A.
+2. Ett cartridge-projekt startas med `runners:run_crt` (den ombyggda cartridgen). Ett projekt vars program är
+   diskens första fil, utan satt programstart, startas med diskens egen boot: reset, och `LOAD"*",8,1` skrivs vid
+   READY.
+3. Annars: ett program som startar med RUN körs med `runners:run_prg` (enheten resettar, lägger det i minnet och
+   skriver RUN). Ett med en startadress som inte är BASIC-radens laddas med `runners:load_prg`, Mimir väntar tills
+   C64:an står vid READY (markören blinkar: `$CC` = 0, högst 6 s), skriver projektets övriga filer i minnet (de
+   som inte ligger på disken eller bandet och laddas i `$0800-$CFFF` eller `$E000-$FFFF`; de andra sägs) och skriver `SYS <adress>`; behöver starten ett `$01` eller en
+   I/O-uppsättning (Program start, 13.2) läggs samma startkod som Mimirs C64 använder (`startCode`) i minnet och
+   SYS går till den.
+
+Loggen och toasten säger vad som gjordes: `The Ultimate 64 Elite "u64" at 192.168.1.64 runs it: RUN typed by the
+device, demo.d64 in its drive A`. En snapshot (.vsf) kan inte köras så, och det sägs. Ett program som laddas över
+BASIC:s arbetsminne eller READY-skärmen får en varning om att starten vid READY kan skriva över det. F5 är som
+förut Mimirs C64 eller VICE (13.2); Ultimaten är en egen knapp och tangent, inte ett tredje val för F5.
+
+**Musik.** Bibliotekets SID-filer har högerklicksvalet *Play on the C64 Ultimate (its own SID)*, och paletten
+*Play the music on the C64 Ultimate*: musikblocket under markören skickas som en .sid till enhetens spelare
+(`runners:sidplay`), så det hörs i den riktiga SID-kretsen. *Send a file…* tar också .mod (`runners:modplay`).
+
+**Fel i ord.** Ingen på adressen (`No C64 Ultimate answers at 192.168.2.64: nothing came in 5 s. Is it switched on, and on
+the same network as this computer?`), en adress som vägrar,
+fel eller saknat lösenord (403), ett svar som inte är en Ultimates (en annan webbserver på adressen), och
+enhetens egna fel (`errors` i dess svar) sägs som de är.
+
+**Kärna.** `ultimate.ts` (ren): `ultimateBase` (adressen som skrevs → bas-URL), `ultimateInfoOf`,
+`ultimateDrivesOf`, `ultimateFoundOf` (svaren lästa), `ultimateFileKind`, `ultimateDiskType`, `ultimateKeys`
+(text → PETSCII för tangentbufferten, och tecknen som inte finns), `ultimateReadParts`, `ultimateProgramStart`
+(RUN, SYS eller startkod, med varningar), `ULTIMATE_NO_READ`. `node/ultimate.ts`: klassen `Ultimate` (`info`,
+`drives`, `machine`, `runPrg`, `loadPrg`, `runCrt`, `playSid`, `playMod`, `mount`, `eject`, `drive`, `driveMode`,
+`readMem`, `readRange`, `writeMem`, `type`, `atReady`, `start`, `configCategories`, `config`, `setConfig`),
+`UltimateError` (`kind`: address, unreachable, timeout, password, refused, answer) och `findUltimates`. Ett anrop
+i taget per enhet (en kö), `node:http` med `Connection: close`. Filer skickas som anropets kropp
+(`application/octet-stream`). Skrivbordet: anropen går från huvudprocessen (rendererns CSP tillåter dem inte och
+enheten har ingen CORS) genom en IPC-kanal, `ultimate:call` (13.4), `electron/main/ultimate.ts`; `lib/ultimate.ts`
+(`useUltimate`: adressen, enhetens svar, drivarna, felet; `ultimateDo`, `ultimateRefresh`, `ultimateWindow`,
+`ultimateSendFile`), `UltimateModal`.
+
+**Prövat.** Mot en efterbildad enhet (`test/helpers/fake-ultimate.ts`: API:ets vägar som dokumentationen
+beskriver dem, minne, drivar, tangentbuffert som töms, lösenord, UDP-svar): kärnans `ultimate.test.ts` (18 test)
+och e2e `ultimate.spec.ts` (fönstret med alla delar, Build & Run med RUN, SYS och disk, Settings' *Test*, minnet
+öppnat som program; Assemblern med menyn och Alt+F5). Mot användarens riktiga enhet (en Commodore 64 Ultimate,
+"voltron", firmware 1.1.0, core 1.49): *Find on the network* hittar den (dess svar är ett av kärnans test: produkten
+heter där `C64 Ultimate (V1.49) 1.1.0`, som `ultimateProduct` läser som `C64 Ultimate`), och utan lösenord svarar
+den 403 på varje anrop, som Mimir säger som `The C64 Ultimate at … has a network password: set it in Settings →
+Toolchain → C64 Ultimate`. **Anropen bakom lösenordet är inte prövade mot den** (lösenordet skrivs in av
+användaren, inte av den som bygger). Det dokumentationen inte säger och som därför är antaget: att filer tas som
+anropets råa kropp (inte multipart), att `readmem` visar bussen (ROM där det är inbankat), och hur länge `load_prg`
+dröjer innan READY.
+
+Mina val, inte användarens ord: vilka delar fönstret har, att Build & Run på Ultimaten är en egen tangent (Alt+F5)
+och inte ett val för F5, att disken läggs i drive A och programmet laddas från den när det är diskens första fil,
+att minnet läses med CPU:n hållen, att lösenordet sparas i klartext i appens inställningar, att musiken är ett eget
+val och inte ett tredje värde för var musikblock spelas.
+
+Inte byggt: enhetens bild och ljud i Mimir (dess video- och ljudströmmar över UDP, U64 och C64 Ultimate),
+tangenter och joystick till en U64 (`machine:input`), Ultimatens meny som text (`machine:menu_screen`), dess
+inställningar i ett eget fönster (kärnan har `config`/`setConfig`), dess filsystem (filer på USB-stickan, skapa
+avbilder där), drive B i Build & Run, bandet, Debug mot den riktiga maskinen (brytpunkter finns inte i API:et),
+Cheats mot dess minne, skriptens API mot den, och F5 eller *Play music* med Ultimaten som förval.
+
 ### 13.3 VICE binary monitor (M3)
 
 Med `-binarymonitor` (TCP 6502) kan appen: sätta brytpunkter från listningen, läsa minne och register live, synka listningsmarkören med PC vid stopp, och "hot reload" genom att skriva om ett minnesområde utan omstart. Det ger också dynamisk täckning: adresser som körs i VICE men inte hittats statiskt kan föreslås som nya startpunkter.
@@ -8757,6 +8862,7 @@ Med `-binarymonitor` (TCP 6502) kan appen: sätta brytpunkter från listningen, 
 | `project:forget` | renderer → main | `{ file }` → listan: ett projekt struket ur listan över de senaste (mappen rörs inte) |
 | `prg:open` | renderer → main | `{ paths?, zeroPage? }` → `OpenedPrg[]` (`LoadedFile`, för en VICE-snapshot också `vsf`, `entries`, `start` och `snapshot`, 13.7) |
 | `disk:open` | renderer → main | `{ path? }` → `{ path, name, bytes }` för en `.d64` (dialog om sökväg saknas; `null` om den avbryts) |
+| `ultimate:call` | renderer → main | `{ op, … }` → `{ ok, … }` eller `{ ok: false, kind, error }`: ett anrop till C64 Ultimaten på adressen i inställningarna (13.2i). `op`: `info` (med `host`/`password` för en adress som inte sparats), `find`, `machine`, `start`, `play`, `mount`, `drive`, `read`, `write`, `type`; kastar aldrig, felet kommer i ord |
 | `media:restore` | renderer → main | `{ disks?, tapes? }` (sökvägar) → `{ disks, tapes }`, per avbild `{ path, name, bytes }` eller `{ path, name, error }`: avbilderna ett projekt hade monterade, lästa igen när det öppnas (13.5t); ingen dialog, så bara avbilder användaren monterat från en dialog förut (eller i en mapp vald i sessionen) läses |
 | `file:smart` | renderer → main | `{ zeroPage? }` → `{ files, disk, project, asm, left, problems }`: **Smart attach** (13.4b), en dialog för alla slags filer, var och en läst som dess filändelse säger; mapparna får användas under sessionen (`null` om dialogen avbryts) |
 | `export:write` | renderer → main | `{ dir \| target, files: Record<string, string \| Uint8Array> }` → `{ dir, written: string[] }`; `target`: `pick` (mappdialog), `temp` (ny mapp i temp), `project` (projektets `source`), `build` (projektets `build`, utan projekt en ny mapp i temp) |

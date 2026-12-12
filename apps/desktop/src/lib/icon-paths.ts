@@ -19,6 +19,8 @@ export const ICONS = {
   moon: 'M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z', sun: 'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
   // the C64's reset button (the C64 screen's head): a ring open at the top with a stroke through the gap
   reset: 'M12 3v8M7 6.3a8 8 0 1 0 10 0',
+  // a C64 Ultimate on the network (the title bar): the machine's case with its keyboard, radio waves over it
+  ultimate: 'M3 13.5h18l-1.5 6.5h-15zM6.5 16.5h11M8.4 9.6a5.2 5.2 0 0 1 7.2 0M5.6 6.8a9.1 9.1 0 0 1 12.8 0M12 11.2v.01',
   // a cartridge: its case with a label, the edge connector under it (one attached to Mimir's C64, the C64 screen's head)
   cartridge: 'M4.5 4h15v11.5h-15zM8 7.5h8M7.5 15.5V20h9v-4.5M10.5 17.5V20M13.5 17.5V20',
   x: 'M6 6l12 12M18 6 6 18', chip: 'M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4',

@@ -1,11 +1,13 @@
 /* Settings: pages in a list on the left, grouped by where they are kept: the app's own preferences (General, kept by
  * the window), the project's analysis and assembler output (saved in the project) and the toolchain (stored by the main
- * process), split into Assemblers, VICE & music, Debuggers and Packers & editor. In an Assembler project the Project group
+ * process), split into Assemblers, VICE & music, Debuggers, C64 Ultimate and Packers & editor. In an Assembler project the Project group
  * is its own page instead (Assembler project: the language, the main file, its own arguments for the assembler, where
  * Debug runs, and names or addresses for the registers and KERNAL routines in the code Mimir writes), the analysis and the
  * assembler output being a re-assembled program's. Each setting has a line saying what
  * it does and the rest of its explanation behind More; the search box looks through every page. */
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { ultimateTitle, type UltimateFound } from '@mimir/core';
+import { ultimateAsk } from '../lib/ultimate';
 import { asmFormatText, DEFAULT_ASM_FORMAT, type AsmFormatRules, DEFAULT_SETTINGS, PICTURE_FORMATS_HIRES, PICTURE_FORMATS_MC, pictureFormatName, type ScriptLang, type Settings } from '@mimir/core';
 import { cx } from '../lib/util';
 import type { DiskLook, InspectorMode, Theme } from '../store/ui';
@@ -103,7 +105,7 @@ export interface AsmSettings {
 /** what the page shows besides: the sources in the folder, the main file Mimir finds */
 export interface AsmSettingsInfo { sources: string[]; found: string | null }
 
-type PageId = 'general' | 'format' | 'analysis' | 'output' | 'asmproject' | 'assemblers' | 'vice' | 'debuggers' | 'tools';
+type PageId = 'general' | 'format' | 'analysis' | 'output' | 'asmproject' | 'assemblers' | 'vice' | 'debuggers' | 'ultimate' | 'tools';
 export type SettingsPage = PageId;
 type Group = 'App' | 'Project' | 'Toolchain';
 const GROUPS: readonly Group[] = ['App', 'Project', 'Toolchain'];
@@ -168,6 +170,23 @@ export function SettingsModal({ settings, prefs: prefs0, desktop, editors, asm: 
     } catch (err) {
       setMissing(m => ({ ...m, [k]: err instanceof Error ? err.message : String(err) }));
     }
+  };
+
+  /** the C64 Ultimate page: what the address in the form answered to Test, and the devices Find found */
+  const [ultTest, setUltTest] = useState<{ ok: boolean; text: string } | null>(null);
+  const [ultFound, setUltFound] = useState<UltimateFound[] | null>(null);
+  const [ultBusy, setUltBusy] = useState<'test' | 'find' | null>(null);
+  const testUltimate = async () => {
+    setUltBusy('test'); setUltTest(null);
+    const r = await ultimateAsk({ op: 'info', host: s.ultimateHost, password: s.ultimatePassword });
+    setUltBusy(null);
+    setUltTest(r.ok && r.info ? { ok: true, text: `It answers: ${ultimateTitle(r.info)}${r.info.core ? `, core ${r.info.core}` : ''}${r.drives?.length ? `; ${r.drives.filter(d => d.id !== 'softiec').length} drives` : ''}. Save settings keeps the address.` } : { ok: false, text: r.ok ? 'It did not say what it is' : r.error });
+  };
+  const findUltimate = async () => {
+    setUltBusy('find'); setUltFound(null);
+    const r = await ultimateAsk({ op: 'find' });
+    setUltBusy(null);
+    if (r.ok) setUltFound(r.found ?? []); else setUltTest({ ok: false, text: r.error });
   };
 
   // ---- the controls, each with its label, line and More ----
@@ -458,6 +477,23 @@ export function SettingsModal({ settings, prefs: prefs0, desktop, editors, asm: 
           `It exports the project first when it has not been. Empty: the first found of Sublime Text and Visual Studio Code${editorFound}. Choose folder… finds Sublime Text, Visual Studio Code or Notepad++ in the folder; another editor is picked in the file dialog that then opens.`,
           { placeholder: editors[0]?.path ?? 'Sublime Text or Visual Studio Code', extra: editors.map(e => <button key={e.path} type="button" className="btn small" title={`Use ${e.path}`} onClick={() => set('editorPath', e.path)}>{e.name}</button>) }),
         txt('editorArgs', 'External editor arguments', '`{dir}` is the export\'s folder, `{file}` its first .asm file.', 'Sublime Text and Visual Studio Code: {dir} {file} (the folder, with the file open in it) · Notepad++: {file}'),
+      ] },
+    ] },
+    { id: 'ultimate', label: 'C64 Ultimate', group: 'Toolchain', where: desktop ? 'Kept by the app, for every project. A real C64 on the network: Mimir talks to the device\'s web server (its REST API: firmware 3.11 and later of an Ultimate-II+ and Ultimate 64, any of a Commodore 64 Ultimate).' : 'Running outside the desktop app: a C64 Ultimate is reached from the desktop app only.', sections: [
+      { items: [
+        { id: 'ultimateHost', label: 'Address', help: 'The device\'s IP address or host name, as `192.168.1.64`. Empty: none is set.',
+          more: 'A 1541 Ultimate-II+ in a C64\'s cartridge port, an Ultimate 64 or a Commodore 64 Ultimate, on the same network as this computer. The device shows its address in its menu (F2, Network settings; or F1 on the menu\'s first screen). Its web remote control must be on (Network settings → Services).\n'
+            + 'With an address set: Build & Run on it (`Alt+F5`, and in the menu on Build & Run\'s arrow) sends the built program, its disk or its cartridge and starts it; the C64 Ultimate window (the title bar\'s button) resets and pauses the C64, puts disk images in its drives, reads its memory into Mimir as a program to take apart, compares it with the program in the window, writes bytes to it and types on its keyboard.\n'
+            + 'Find on the network asks every C64 Ultimate on this computer\'s network to answer (UDP port 64); one behind another router does not hear it.',
+          control: <div className="field-row"><input id="set-ultimateHost" className="mono" value={s.ultimateHost} placeholder="192.168.1.64" aria-describedby="set-ultimateHost-help" spellCheck={false} onChange={e => { set('ultimateHost', e.target.value); setUltTest(null); }} />
+            {desktop && kr && <button type="button" className="btn small" disabled={!!ultBusy || !s.ultimateHost.trim()} onClick={() => void testUltimate()} title="Ask the device at this address what it is, before the address is saved">{ultBusy === 'test' ? 'Asking…' : 'Test'}</button>}
+            {desktop && kr && <button type="button" className="btn small" disabled={!!ultBusy} onClick={() => void findUltimate()} title="Ask the local network which C64 Ultimates are on it">{ultBusy === 'find' ? 'Looking…' : 'Find on the network'}</button>}</div>,
+          after: <>{ultTest && <small className={ultTest.ok ? 'ok-text' : 'warn-text'} role="status">{ultTest.text}</small>}
+            {ultFound && (ultFound.length ? <div className="ult-found" role="list" aria-label="C64 Ultimates found">{ultFound.map(f => <button key={f.id ?? f.address} type="button" role="listitem" className="ult-found-row" title="Use this address" onClick={() => { set('ultimateHost', f.address); setUltFound(null); setUltTest(null); }}><b className="mono">{f.address}</b><span>{ultimateTitle(f)}{f.password ? ' · has a network password' : ''}</span></button>)}</div>
+              : <small className="warn-text" role="status">No C64 Ultimate answered on this computer's network. One in another network does not hear the search: give its address.</small>)}</> },
+        { id: 'ultimatePassword', label: 'Network password', help: 'Only when the device has one set (its Network settings). Empty: none.',
+          more: 'Sent with every call (the header `X-Password`; firmware 3.12 and later). It is kept as typed in the app\'s settings file on this computer, and goes over the network unencrypted, as the device\'s web server takes it.',
+          control: <input id="set-ultimatePassword" className="mono" type="password" autoComplete="off" value={s.ultimatePassword} aria-describedby="set-ultimatePassword-help" onChange={e => { set('ultimatePassword', e.target.value); setUltTest(null); }} /> },
       ] },
     ] },
   ];

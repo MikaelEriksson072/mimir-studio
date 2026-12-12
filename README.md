@@ -64,6 +64,9 @@ or [64tass](https://sourceforge.net/projects/tass64/) project that assembles bac
 - **The toolchain built in:** Build & Run in VICE (`F5`) or a debugger (`Shift+F5`), packing with
   [Brokkr](https://github.com/MikaelEriksson072/Brokkr), Mimir's own cruncher, or Exomizer, build templates, a terminal
   and a Git tab.
+- **A real C64 over the network:** a C64 Ultimate (1541 Ultimate-II+, Ultimate 64, Commodore 64 Ultimate) at its
+  address: Build & Run on it (`Alt+F5`), a disk in its drive, its memory read, compared with the program and
+  written while it runs, reset, pause and its menu button, text typed at READY, music in its own SID.
 
 <table>
   <tr>

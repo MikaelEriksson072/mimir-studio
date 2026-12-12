@@ -4465,7 +4465,7 @@ test("the Assembler's toolbar is one row in the window as it opens: Split, Cycle
     await expect(more).toHaveAttribute('aria-expanded', 'true');
     await expect(menu.getByRole('menuitemcheckbox')).toHaveText([/^Mimir's C64: build main\.asm with KickAss\.jar and run it there, Debug going on\s*Ctrl\+Enter$/, /^VICE \(x64sc\): build main\.asm with KickAss\.jar and start it there$/]);
     await expect(menu.getByRole('menuitemcheckbox', { name: /^Mimir's C64/ })).toBeChecked();
-    await expect(menu.getByRole('menuitem')).toHaveText([/^Build main\.asm with KickAss\.jar, without starting it\s*Ctrl\+Shift\+B$/, /^Release…/, /^Start it in Retro Debugger or C64 Debugger\s*Shift\+F5$/]);
+    await expect(menu.getByRole('menuitem')).toHaveText([/^C64 Ultimate, a real C64 on the network: build main\.asm with KickAss\.jar and run it there\s*Alt\+F5$/, /^Build main\.asm with KickAss\.jar, without starting it\s*Ctrl\+Shift\+B$/, /^Release…/, /^Start it in Retro Debugger or C64 Debugger\s*Shift\+F5$/]);
     // (beside Run, under it)
     const run = (await bar.getByRole('button', { name: /^Run/ }).boundingBox())!, m = (await more.boundingBox())!;
     expect(Math.abs(m.x - (run.x + run.width))).toBeLessThan(2);

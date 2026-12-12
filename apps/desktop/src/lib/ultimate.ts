@@ -1,0 +1,88 @@
+/* A C64 Ultimate on the network (spec 13.2i), the window's side: every call goes through the main process
+ * (kr.ultimate), which asks the device at the address in the settings. Here: the call with its answer in one shape
+ * whether or not the app is the desktop one, what the device is and has in its drives as the app last heard it (the
+ * store useUltimate, for the title bar's button, the C64 Ultimate window and the menus), and Send a file. */
+import { create } from 'zustand';
+import { ultimateDiskType, ultimateFileKind, ultimateTitle, type UltimateDrive, type UltimateInfo } from '@mimir/core';
+import type { UltimateRequest, UltimateResult } from '../../shared/ipc';
+import type { ToastKind } from './types';
+import { errorText } from './util';
+
+type Toast = (msg: string, kind?: ToastKind) => void;
+
+interface UltimateState {
+  /** the address in the settings (trimmed; empty: none is set), kept here by the app for the views that have no
+   *  settings of their own, and how many times the C64 Ultimate window was asked for by one of them */
+  host: string;
+  wanted: number;
+  /** the address the answers below came from, as Mimir names it; null: nothing has answered yet */
+  at: string | null;
+  info: UltimateInfo | null;
+  drives: UltimateDrive[];
+  /** why the last call did not go through */
+  error: string | null;
+  /** what is asked of the device now (`Reading memory`): one thing at a time */
+  busy: string | null;
+  set: (p: Partial<UltimateState>) => void;
+}
+
+export const useUltimate = create<UltimateState>(set => ({ host: '', wanted: 0, at: null, info: null, drives: [], error: null, busy: null, set: p => set(p) }));
+
+/** the C64 Ultimate window opened (the app shows it), with why in a message: no address is set yet */
+export function ultimateWindow(): void { const s = useUltimate.getState(); s.set({ wanted: s.wanted + 1 }); }
+
+/** a call to the device: its answer, or why there is none (outside the desktop app there is no way to it) */
+export async function ultimateAsk(req: UltimateRequest): Promise<UltimateResult> {
+  const kr = window.kr;
+  if (!kr) return { ok: false, kind: 'unreachable', error: 'A C64 Ultimate is reached from the desktop app only' };
+  try { return await kr.ultimate(req); } catch (e) { return { ok: false, kind: 'answer', error: errorText(e) }; }
+}
+
+/** A call with the store kept: `busy` says `what` while it goes on, an answer with the drives in it takes their
+ *  place, and a call that did not go through is in `error`. */
+export async function ultimateDo(what: string, req: UltimateRequest): Promise<UltimateResult> {
+  const s = useUltimate.getState();
+  if (s.busy) return { ok: false, kind: 'refused', error: `The C64 Ultimate is busy (${s.busy}): wait for it` };
+  s.set({ busy: what });
+  const r = await ultimateAsk(req);
+  if (r.ok) useUltimate.getState().set({ busy: null, error: null, ...(r.at ? { at: r.at } : {}), ...(r.info ? { info: r.info } : {}), ...(r.drives ? { drives: r.drives } : {}) });
+  else useUltimate.getState().set({ busy: null, error: r.error, ...(r.kind === 'unreachable' || r.kind === 'timeout' || r.kind === 'address' ? { info: null, drives: [] } : {}) });
+  return r;
+}
+
+/** what it is and what is in its drives, asked anew */
+export const ultimateRefresh = (): Promise<UltimateResult> => ultimateDo('Asking what it is', { op: 'info' });
+
+/** `the Ultimate 64 Elite "den" at 192.168.2.64`, or `the C64 Ultimate at …` before it has said what it is */
+export function ultimateName(host: string): string {
+  const s = useUltimate.getState();
+  return `the ${s.info ? ultimateTitle({ product: s.info.product, hostname: s.info.hostname, firmware: '' }) : 'C64 Ultimate'} at ${s.at ?? host.trim()}`;
+}
+
+/** Send a file…: picked in a dialog and sent by what its name says it is: a program is loaded and run, a cartridge
+ *  started, a disk image put in drive A, a SID tune or a module played. Says what was done. */
+export async function ultimateSendFile(host: string, toast: Toast): Promise<void> {
+  const kr = window.kr;
+  if (!kr) return;
+  let picked;
+  try {
+    picked = await kr.pickFiles({ title: 'Send a file to the C64 Ultimate', filters: [{ name: 'Programs, cartridges, disks, music', extensions: ['prg', 'p00', 'crt', 'd64', 'g64', 'd71', 'g71', 'd81', 'sid', 'mod'] }, { name: 'All files', extensions: ['*'] }] });
+  } catch (e) { toast(errorText(e), 'err'); return; }
+  const f = picked?.files[0];
+  if (!f) { if (picked?.skipped.length) toast(`Not read: ${picked.skipped.join('; ')}`, 'warn'); return; }
+  const kind = ultimateFileKind(f.name), to = ultimateName(host);
+  if (!kind) { toast(`${f.name} is nothing a C64 Ultimate takes over the network: a .prg, .crt, .d64, .g64, .d71, .d81, .sid or .mod is`, 'warn'); return; }
+  // (a .p00 is a PRG behind a header of 26 bytes)
+  const bytes = /\.p00$/i.test(f.name) && f.bytes.length > 28 ? f.bytes.slice(26) : f.bytes;
+  const r = kind === 'prg' ? await ultimateDo(`Sending ${f.name}`, { op: 'start', start: { prg: bytes, run: true } })
+    : kind === 'crt' ? await ultimateDo(`Sending ${f.name}`, { op: 'start', start: { crt: bytes } })
+    : kind === 'disk' ? await ultimateDo(`Sending ${f.name}`, { op: 'mount', drive: 'a', image: bytes, type: ultimateDiskType(f.name)! })
+    : await ultimateDo(`Sending ${f.name}`, { op: 'play', kind, file: bytes });
+  if (!r.ok) { toast(r.error, 'err'); return; }
+  toast(kind === 'prg' ? `${f.name} runs on ${to}: the C64 was reset, the program put in memory and started with RUN`
+    : kind === 'crt' ? `${f.name} is started on ${to}: the C64 was reset with the cartridge in its port`
+    : kind === 'disk' ? `${f.name} is in drive A of ${to} (a copy on the device)`
+    : `${f.name} plays on ${to}`, 'ok');
+}
+
+export { typedAddress, typedBytes } from './ultimate-typed';

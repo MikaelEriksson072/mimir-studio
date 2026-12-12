@@ -41,6 +41,9 @@ import { PROJECT_FOLDERS } from '../shared/projects';
 import { bankAdr, cx, errorText, filesKey, ROW, store, uid } from './lib/util';
 import { mediaKept, mediaWanted } from './lib/media';
 import { attachC64CartAgain, detachC64Cart, leaveC64CartStart, pickC64Cart, useC64Cart } from './lib/c64cart';
+import { ultimateDo, ultimateName, ultimateSendFile, useUltimate } from './lib/ultimate';
+import { UltimateModal } from './components/UltimateModal';
+import { ultimateDiskType, ultimateProgramStart, type UltimateStart } from '@mimir/core';
 import { GUIDE_PDF_NAME, guidePdfPage } from './lib/guide-pdf';
 import { labelRefs } from './lib/labelrefs';
 
@@ -358,7 +361,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   const [heatMode, setHeatMode] = useState<HeatMode>('type');
   /** the page Settings opens at this time (the Assembler's settings button: Assembler project); none: the one it was last on */
   const [settingsPage, setSettingsPage] = useState<SettingsPage | undefined>();
-  const [modal, setModal] = useState<'settings' | 'goto' | 'palette' | 'merge' | 'size' | 'patch' | 'project' | 'reloc' | 'voff' | 'overview' | 'templates' | 'library' | 'junk' | null>(null);
+  const [modal, setModal] = useState<'settings' | 'goto' | 'palette' | 'merge' | 'size' | 'patch' | 'project' | 'reloc' | 'voff' | 'overview' | 'templates' | 'library' | 'junk' | 'ultimate' | null>(null);
   /** the range Mark range as junk… starts with (11.7) */
   const [junkInit, setJunkInit] = useState<{ start: Addr; end: Addr } | null>(null);
   /** the block the Block size dialog changes (its start when the dialog opened) */
@@ -4479,6 +4482,20 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   };
   /** A SID of the library played: in DeepSID as it is, in VICE with Mimir's player (init with the song, then play
    *  each frame; an RSID's interrupts as they start them, a sample player's as the entry says) */
+  /** a .sid played by the C64 Ultimate's own SID player, on its SID chip (13.2i); with no address set its window opens */
+  const playOnUltimate = async (name: string, sid: Uint8Array) => {
+    if (!kr) return needDesktop();
+    if (!toolchain.ultimateHost.trim()) { setModal('ultimate'); toast('No C64 Ultimate is set yet: give its address here (or find it on the network), then play it again', 'info'); return; }
+    const r = await ultimateDo(`Sending ${name}`, { op: 'play', kind: 'sid', file: sid });
+    toast(r.ok ? `${name} plays on ${ultimateName(toolchain.ultimateHost)}: its SID player has the .sid (the C64 was reset for it)` : r.error, r.ok ? 'ok' : 'err');
+  };
+  /** the music block at an address as the .sid the export writes, on the C64 Ultimate */
+  const playMusicOnUltimate = (at: Addr | null | undefined) => {
+    const b = at != null ? findBlock(A.blocks, at) : null;
+    if (!b || b.type !== 'music') { toast('Put the cursor on a music block to play it on the C64 Ultimate', 'warn'); return; }
+    const { load, name, d } = musicData(b);
+    try { void playOnUltimate(name, musicSidFile(d, `${project.name || 'music'} ${h4(load)}`)); } catch (e) { toast(`Could not make a .sid of ${name}: ${errorText(e)}`, 'err'); }
+  };
   const playLibrary = async (item: LibraryItem, o: { player?: 'vice' | 'deepsid'; song?: number } = {}) => {
     if (!kr) return needDesktop();
     if (item.kind === 'snapshots') { debugLibrarySnapshot(item); return; }
@@ -4559,6 +4576,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       ...(item.kind === 'sid' ? [
         { label: `Play in ${musicPlayerName}`, icon: 'play', run: () => void playLibrary(item) },
         { label: `Play in ${other === 'vice' ? 'VICE' : 'DeepSID'}`, run: () => void playLibrary(item, { player: other }) },
+        { label: 'Play on the C64 Ultimate (its own SID)', icon: 'ultimate', run: () => void playOnUltimate(item.name, item.data) },
         { sep: true },
       ] satisfies MenuItem[] : []),
       // an Assembler project (spec 10.7): the item as a block of the source the Assembler shows, where its caret is
@@ -4841,7 +4859,14 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
    * `wrote`: the files written back; `skipped`: why others were not.
    */
   const diskCopy = async (built?: (i: number) => Uint8Array | null): Promise<{ path: string; wrote: string[]; skipped: string[] } | undefined> => {
-    if (!disk || !kr) return undefined;
+    const d = diskAsBuilt(built);
+    if (!d || !kr) return undefined;
+    const w = await kr.writeExport({ target: 'temp', name: 'disk', files: { [d.copy]: d.bytes } });
+    return w ? { path: `${w.dir}/${d.copy}`, wrote: d.wrote, skipped: d.skipped } : undefined;
+  };
+  /** the mounted disk's image with the built files written back (diskCopy says how), and the name its copy gets */
+  const diskAsBuilt = (built?: (i: number) => Uint8Array | null): { bytes: Uint8Array; copy: string; wrote: string[]; skipped: string[] } | undefined => {
+    if (!disk) return undefined;
     const ext = disk.img.format === 'G64' ? 'g64' : 'd64';
     const copy = /\.[dg]64$/i.test(disk.name) ? disk.name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_') : `disk.${ext}`; // eslint-disable-line no-control-regex
     let bytes = disk.bytes;
@@ -4858,8 +4883,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         } catch (e) { skipped.push(`${f.name}: ${errorText(e)}`); }
       });
     }
-    const w = await kr.writeExport({ target: 'temp', name: 'disk', files: { [copy]: bytes } });
-    return w ? { path: `${w.dir}/${copy}`, wrote, skipped } : undefined;
+    return { bytes, copy, wrote, skipped };
   };
 
   /** the project's files that came from the T64 in the datasette, as built, by their directory slot; `wrote`: the
@@ -4952,6 +4976,85 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     const has = d.has.length ? `, ${d.has.join(' and ')}` : '';
     setBuild(b => b && { ...b, log: `${b.log}\n\n> ${emu} runs it: Debug in Mimir, ${how}${has}${files ? ', the built program as the scripts left it' : ''}, on in the C64's time` });
     toast(`${emu} runs it (${how}${has}): Pause, Step and Stop are in the debugger's bar. VICE is in the menu on the arrow beside Build & Run`, 'ok');
+  };
+  /** the address of the C64 Ultimate (and its network password) kept as the app's settings; the device there is then
+   *  asked what it is (the C64 Ultimate window does, as the address it shows changes) */
+  const saveUltimate = async (host: string, password: string): Promise<boolean> => {
+    try { setToolchain(kr ? await kr.setSettings({ ultimateHost: host, ultimatePassword: password }) : { ...toolchain, ultimateHost: host, ultimatePassword: password }); return true; }
+    catch (e) { toast(`The address was not kept: ${errorText(e)}`, 'err'); return false; }
+  };
+  /** Build & Run on the C64 Ultimate (spec 13.2i, Alt+F5): built and verified as for VICE, the scripts that run before
+   *  Build & Run too, then sent to the device at the address in the settings: the disk in drive 8 (with the built
+   *  files written back) into its drive A; a cartridge started; else the first file put in memory through DMA and
+   *  started as Build & Run starts it (RUN, sys, or a routine that sets $01 and the I/O first), or, when it is the
+   *  disk's first program and no start is set, the disk's own boot (LOAD"*",8,1 typed). A snapshot cannot be
+   *  restarted on a real C64 and a tape is not sent (the device's API has no tape): said, not done. */
+  const runOnUltimate = async () => {
+    if (!kr) return needDesktop();
+    const emu = 'The C64 Ultimate';
+    if (!toolchain.ultimateHost.trim()) { setModal('ultimate'); toast('No C64 Ultimate is set yet: give its address here (or find it on the network), then Build & Run on it', 'info'); return; }
+    if (latest.current.project.files.some(f => f.vsf)) { toast('A VICE snapshot cannot be restarted on a real C64 (its CPU, VIC and CIA state cannot be put back over the network): Build & Run restarts it in Mimir\'s C64 or VICE', 'warn'); return; }
+    const verified = await runVerify({ quiet: true });
+    setUi({ bottom: 'build', panelOpen: true });
+    if (!verified) return;
+    if (!verified.ok) { toast(`Build failed verification; nothing was sent to the C64 Ultimate`, 'err'); return; }
+    const res = await withBuildScripts(verified, emu);
+    if (!res) return;
+    const { A, R, project } = latest.current;
+    const say = (line: string) => setBuild(b => b && { ...b, log: `${b.log}\n\n${line}` });
+    try {
+      setBuildBusy('Sending it to the C64 Ultimate');
+      const built = (i: number) => res.kick?.compared[i]?.prg ?? res.V.results[i]?.prg ?? null;
+      const start: UltimateStart = {}, notes: string[] = [];
+      const d = diskAsBuilt(built);
+      if (d?.skipped.length) notes.push(`not written back to the disk's copy: ${d.skipped.join('; ')}`);
+      if (d && disk) {
+        const type = ultimateDiskType(d.copy);
+        if (type) start.disk = { bytes: d.bytes, type, name: `${disk.name}${d.wrote.length ? ` (with ${d.wrote.join(', ')} written back as built)` : ''}` };
+        else notes.push(`${disk.name} is not a disk image the device's drive takes, so it is not sent`);
+      }
+      if (tape) notes.push(`${tape.name} is not sent: the device's tape player is not in its network API`);
+      let how: string;
+      const p0 = project.files[0], first = disk?.img.files.find(f => f.type === 'PRG' && f.track);
+      if (project.cart) {
+        const crt = res.cart?.crt ?? null;
+        if (!crt) throw new Error('the cartridge was not rebuilt');
+        start.crt = crt;
+        how = `the rebuilt cartridge ${res.cart?.name ?? project.cart.name} started`;
+      } else if (start.disk && disk && p0 && first && project.entryPoint == null && diskOf.current.get(p0.id) === disk.bytes && diskFileOf.current.get(p0.id)?.track === first.track && diskFileOf.current.get(p0.id)?.sector === first.sector) {
+        // the disk's first program, with no start set: the disk's own boot loads it, as VICE's autostart of the disk
+        start.type = 'load"*",8,1\n';
+        how = `the disk's own boot (LOAD"*",8,1 typed at READY: it loads "${first.name}")`;
+      } else {
+        const prg = built(0);
+        if (!prg || prg.length < 3) throw new Error('nothing to run');
+        const ep = project.entryPoint, at = ep != null && A.owner[ep] === 0 ? ep : null;
+        if (ep != null && at == null && A.owner[ep] >= 0) notes.push(`the program start $${h4(ep)} is in another file than the one that is sent; it starts with RUN`);
+        const s = ultimateProgramStart(prg, { start: at, port: at != null ? project.entryPort : null, io: at != null ? project.entryIo : null });
+        Object.assign(start, s.start);
+        if (s.warn) notes.push(s.warn);
+        // the project's other files that are on no disk or tape: written where they load, when that is RAM a write
+        // at READY does not disturb ($0800-$cfff, $e000-$ffff); the rest is said
+        const others: string[] = [];
+        project.files.forEach((pf, i) => {
+          const b = i > 0 ? built(i) : null;
+          if (!b || b.length < 3 || (disk && diskOf.current.get(pf.id) === disk.bytes) || tapeOf.current.get(pf.id)) return;
+          const load = b[0] | (b[1] << 8), end = load + b.length - 2;
+          if ((load >= 0x0800 && end <= 0xd000) || (load >= 0xe000 && end <= 0x10000)) { (start.more ??= []).push({ address: load, bytes: b.subarray(2) }); others.push(R.fileNames[i] ?? pf.name); }
+          else notes.push(`${R.fileNames[i] ?? pf.name} ($${h4(load)}-$${h4(end - 1)}) is not written to the device's memory: over the system's memory or the I/O at READY`);
+        });
+        if (start.more?.length && start.run) { start.run = false; start.type = 'run\n'; }
+        how = `${R.fileNames[0] ?? p0?.name ?? 'the program'} ${s.how}${others.length ? `, with ${others.join(', ')} written to memory where ${others.length === 1 ? 'it loads' : 'they load'}` : ''}`;
+      }
+      const r = await ultimateDo('Build & Run', { op: 'start', start });
+      const to = ultimateName(toolchain.ultimateHost);
+      if (!r.ok) { say(`> ${emu}: ${r.error}`); toast(r.error, 'err'); return; }
+      say(`> ${to} runs it: ${how}\n${(r.did ?? []).map(x => `  ${x}`).join('\n')}${notes.length ? `\n  (${notes.join('; ')})` : ''}`);
+      toast(`${to[0].toUpperCase()}${to.slice(1)} runs it: ${how}${start.disk && disk ? `, ${disk.name} in its drive A` : ''}${notes.length ? ` (${notes.join('; ')})` : ''}`, notes.length ? 'warn' : 'ok');
+    } catch (e) {
+      toast(errorText(e), 'err');
+      say(`> ${emu}: ${errorText(e)}`);
+    } finally { setBuildBusy(null); }
   };
   /** Build & Run: build and verify, then start the program where Build & Run runs it (`where`; missing: the one picked
    *  on its arrow, UiState.runIn): in Mimir's C64 (runInMimir) or in VICE (F5); or (`inDebugger`, Shift+F5) in the
@@ -5568,6 +5671,28 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
 
   /* ---- commands & keys ---- */
   const undoLabel = past.length ? past[past.length - 1].label : null;
+  /** the C64 Ultimate (13.2i) in the palette: its window, and, once an address is set, its buttons a command away */
+  const ultimateInfo = useUltimate(s => s.info);
+  const ultHost = toolchain.ultimateHost.trim();
+  // (the address for the views without settings of their own, and the window opened when one of them asks for it)
+  useEffect(() => { useUltimate.getState().set({ host: ultHost }); }, [ultHost]);
+  useEffect(() => useUltimate.subscribe((s, p) => { if (s.wanted !== p.wanted) setModal('ultimate'); }), []);
+  const ultimateMachine = async (cmd: 'reset' | 'pause' | 'resume' | 'menu_button', what: string, done: string) => {
+    const r = await ultimateDo(what, { op: 'machine', cmd });
+    toast(r.ok ? `${done} (${ultimateName(ultHost)})` : r.error, r.ok ? 'ok' : 'err');
+  };
+  const ultimateCommands: Command[] = [
+    { id: 'ultimate', label: `C64 Ultimate: the window of the real C64 on the network${ultHost ? ` at ${ultHost}` : ''} (connect, reset, drives, memory, keyboard)`, run: () => setModal('ultimate') },
+    ...(ultHost ? [
+      { id: 'ultimate-reset', label: `C64 Ultimate: reset the C64 at ${ultHost}`, run: () => void ultimateMachine('reset', 'Resetting', 'The C64 is reset') },
+      { id: 'ultimate-pause', label: `C64 Ultimate: pause the C64 at ${ultHost} (its CPU held)`, run: () => void ultimateMachine('pause', 'Pausing', 'The C64 is paused: its CPU is held') },
+      { id: 'ultimate-resume', label: `C64 Ultimate: let the C64 at ${ultHost} run on`, run: () => void ultimateMachine('resume', 'Resuming', 'The C64 runs on') },
+      { id: 'ultimate-menu', label: `C64 Ultimate: press the menu button of the device at ${ultHost}`, run: () => void ultimateMachine('menu_button', 'Pressing the menu button', 'The menu button is pressed') },
+      ...(!asmMode ? [{ id: 'ultimate-music', label: 'C64 Ultimate: play the music block at the cursor on its SID (the .sid the export writes)', run: () => playMusicOnUltimate(cursor) }] : []),
+      { id: 'ultimate-send', label: 'C64 Ultimate: send a file… (a .prg is run, a .crt started, a disk image put in drive A, a .sid or .mod played)', run: () => void ultimateSendFile(ultHost, toast) },
+      ...(disk ? [{ id: 'ultimate-disk', label: `C64 Ultimate: put ${disk.name}, the disk in Mimir's drive 8, in its drive A`, run: () => { const type = ultimateDiskType(disk.name) ?? (disk.img.format === 'G64' ? 'g64' : 'd64'); void ultimateDo(`Sending ${disk.name}`, { op: 'mount', drive: 'a', image: disk.bytes, type }).then(r => toast(r.ok ? `${disk.name} is in drive A of ${ultimateName(ultHost)}: a copy on the device` : r.error, r.ok ? 'ok' : 'err')); } }] : []),
+    ] : []),
+  ];
   const allCommands: Command[] = [
     { id: 'smart', label: 'Smart attach: open any file as its extension says (PRG, snapshot, cartridge, D64, G64, TAP, project; Brokkr packs a .asm)…', run: () => void smartAttach() },
     { id: 'open', label: 'Open PRG files…', key: 'Ctrl+O', run: () => void openPrgs(false) },
@@ -5708,6 +5833,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     { id: 'build', label: `Build with ${asmTool} & run in ${ui.runIn === 'vice' ? 'VICE' : 'Mimir\'s C64 (Debug in Mimir going on, the whole C64)'}`, key: 'F5', run: () => void runBuild() },
     { id: 'build-other', label: `Build with ${asmTool} & run in ${ui.runIn === 'vice' ? 'Mimir\'s C64 (Debug in Mimir going on, the whole C64)' : 'VICE'}, and F5 from now on`, run: () => { const w: RunIn = ui.runIn === 'vice' ? 'mimir' : 'vice'; setUi({ runIn: w }); void runBuild(false, w); } },
     { id: 'build-debugger', label: `Build with ${asmTool} & run in ${debuggerName} (started as in VICE; Settings → Toolchain picks the debugger)`, key: 'Shift+F5', run: () => void runBuild(true) },
+    { id: 'build-ultimate', label: `Build with ${asmTool} & run on the C64 Ultimate${toolchain.ultimateHost.trim() ? ` at ${toolchain.ultimateHost.trim()}` : ' (a real C64 on the network: its address is asked for first)'}`, key: 'Alt+F5', run: () => void runOnUltimate() },
+    ...ultimateCommands,
     { id: 'pack', label: `Pack with ${project.pack?.packer === 'exomizer' ? 'Exomizer' : 'Brokkr'} (build, verify, pack as the Pack view says)`, run: () => void runPack() },
     { id: 'pack-view', label: 'Show the Pack view (Exomizer)', run: () => setUi({ activity: 'pack', sidePanel: true }) },
     { id: 'library-show', label: 'Show the library: the SIDs, sprites, charsets, bitmaps and debugger snapshots kept for every project', run: () => showLibrary() },
@@ -5759,7 +5886,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     { id: 'name-known', label: suggested.length ? `Name the ${suggested.length} routine${suggested.length === 1 ? '' : 's'} known from other projects (${suggested.slice(0, 3).map(m => m.name).join(', ')}${suggested.length > 3 ? ' …' : ''})` : 'Name the routines known from other projects (none here)', run: () => nameKnown() },
     { id: 'learn-project', label: `Learn the routines named in this project, so other projects get their names suggested (Mimir knows ${library.length})`, run: learnThisProject },
   ];
-  const asmAsk = (what: 'run' | 'build' | 'debug' | 'debugger' | 'block') => useAsmLink.getState().request(what);
+  const asmAsk = (what: 'run' | 'build' | 'debug' | 'debugger' | 'block' | 'ultimate') => useAsmLink.getState().request(what);
   const asmTool2 = stored.asm?.lang === '64tass' ? '64tass' : 'KickAss.jar';
   const commands: Command[] = asmMode ? [
     { id: 'tab-asm', label: 'Show the Assembler: the project\'s sources, checked as you type', run: () => setUi({ tab: 'asm' }) },
@@ -5787,6 +5914,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     { id: 'asm-format-assist', label: `Format assist: turn it ${ui.formatAssist ? 'off' : 'on'} (a line typed in is laid out by your rules as you leave it, with Return, the arrow keys or a click: labels, code, operands and comments at their columns)`, run: () => setUi({ formatAssist: !ui.formatAssist }) },
     { id: 'asm-format', label: 'Format the source by the rules: the lines selected in the Assembler, or the whole file', key: 'Shift+Alt+F', run: () => asmAsk2('format') },
     { id: 'asm-format-rules', label: 'Format assist: the rules (the columns of labels, code, operands and comments, directives, case)', run: formatSettings },
+    { id: 'build-ultimate', label: `Run on the C64 Ultimate${toolchain.ultimateHost.trim() ? ` at ${toolchain.ultimateHost.trim()}` : ' (a real C64 on the network: its address is asked for first)'}: build the main file with ${asmTool2} and start it there`, key: 'Alt+F5', run: () => asmAsk('ultimate') },
+    ...ultimateCommands,
     { id: 'asm-debugger', label: `Run in ${debuggerName}: build the main file with ${asmTool2} and start it there with the sources and the breakpoints`, key: 'Shift+F5', run: () => asmAsk('debugger') },
     { id: 'asm-block', label: 'Insert a block where the caret is: sprites, a charset, a bitmap, a screen, music or data (from the library, a file, or empty .byte lines)', run: () => { setUi({ tab: 'asm' }); asmAsk('block'); } },
     { id: 'asm-comment', label: 'Insert a comment block above the caret\'s line: a routine\'s, a file\'s header, a section … from a template, or one of your own design', run: () => { setUi({ tab: 'asm' }); useAsmLink.getState().request('block', { comment: true }); } },
@@ -5927,6 +6056,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       if (e.key === 'F8' && ctrl && !e.shiftKey && !e.altKey && !typing && !k.modal && !k.editing && k.tab === 'listing') return run('breakpoint');
       // Ctrl+F10: on to the cursor's instruction (it starts the debugger when it is not on)
       if (e.key === 'F10' && ctrl && !e.altKey && !e.shiftKey && !k.asm && !typing && !k.modal && !k.editing && k.tab === 'listing') return run('debug-to');
+      // Alt+F5: Build & Run on the C64 Ultimate (13.2i)
+      if (e.key === 'F5' && e.altKey && !ctrl && !e.shiftKey) return run('build-ultimate');
       if (e.key === 'F5') return run(e.shiftKey ? (k.asm ? 'asm-debugger' : 'build-debugger') : 'build');
       // Ctrl+F9: a snapshot of the whole C64 that is debugged; Ctrl+Shift+F9: back to the one taken last
       // (an Assembler project's debugger has the keys itself)
@@ -6536,6 +6667,9 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       { label: `Mimir's C64: build with ${asmTool} and ${what} there, Debug in Mimir going on`, key: ui.runIn === 'mimir' ? 'F5' : undefined, checked: ui.runIn === 'mimir', run: () => runIn('mimir') },
       { label: `VICE (x64sc): build with ${asmTool} and ${what} there`, key: ui.runIn === 'vice' ? 'F5' : undefined, checked: ui.runIn === 'vice', run: () => runIn('vice') },
       { sep: true },
+      { header: 'On a real C64, over the network' },
+      { label: toolchain.ultimateHost.trim() ? `C64 Ultimate at ${toolchain.ultimateHost.trim()}: build with ${asmTool} and ${project.cart ? 'start the rebuilt cartridge' : 'run'} on it` : `C64 Ultimate: build with ${asmTool} and run on it (its address is asked for first)`, key: 'Alt+F5', icon: 'ultimate', run: () => void runOnUltimate() },
+      { sep: true },
       { label: 'Verify the round-trip: re-assemble and compare byte by byte', key: 'F7', icon: 'check', run: () => void runVerify() },
       { sep: true },
       { label: `Export the ${tool} project to a folder…`, key: 'Ctrl+E', icon: 'folder', run: () => void exportProject() },
@@ -6562,7 +6696,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         onFile={fileMenu} fileOpen={menu?.owner === 'file'} onUndo={undo} onRedo={redo} onPalette={() => setModal('palette')}
         onBuild={() => void runBuild()} onBuildMenu={buildMenu} buildOpen={menu?.owner === 'build'} onTerminal={() => void openTerminal()}
         editor={editors?.current?.name ?? null} onEditor={() => void openEditor()}
-        onSettings={() => setModal('settings')}
+        onSettings={() => setModal('settings')} onUltimate={() => setModal('ultimate')} ultimate={toolchain.ultimateHost.trim() ? (ultimateInfo ? 'on' : 'set') : 'none'}
         onOverview={() => setModal('overview')} canOverview={project.files.length > 0 || !!project.cart}
         onToggleSide={() => setDrawer(d => d === 'side' ? null : 'side')} onToggleInspector={() => setDrawer(d => d === 'insp' ? null : 'insp')} />
 
@@ -6890,6 +7024,13 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         onSave={(s, prefs, asm) => void saveSettings(s, prefs, asm)} onClose={() => { setModal(null); setSettingsPage(undefined); }} />}
       {modal === 'goto' && <GotoModal R={R} resolve={(a, bank) => { const r = resolveAddr(a, bank); return shownTarget(R.viewOffsets, r)?.at ?? r; }} onGo={a => { setModal(null); nav(a); }} onSelect={(s, e) => { setModal(null); selectRange(s, e); }} onClose={() => setModal(null)} />}
       {modal === 'palette' && <CommandPalette commands={commands} onClose={() => setModal(null)} />}
+      {modal === 'ultimate' && <UltimateModal host={toolchain.ultimateHost} password={toolchain.ultimatePassword} onAddress={saveUltimate} toast={toast}
+        onRun={asmMode ? (stored.asm ? () => asmAsk('ultimate') : null) : project.files.length || project.cart ? () => void runOnUltimate() : null}
+        runWhat={asmMode ? `Build the main file with ${asmTool2} and start it on the device: the C64 is reset, the program put in memory and started with RUN (Alt+F5)` : `Build with ${asmTool} and verify, then send it to the device (Alt+F5): ${project.cart ? 'the rebuilt cartridge is started' : `${disk ? `${disk.name} goes in its drive A, ` : ''}the program is put in memory and started as Build & Run starts it`}`}
+        disk={disk ? { name: disk.name, bytes: disk.bytes } : null}
+        files={asmMode || project.cart ? [] : A.files.map((f, i) => ({ name: R.fileNames[i] ?? f.name, load: f.load, bytes: f.bytes }))}
+        onOpen={asmMode ? null : (name, prg, what) => { try { setModal(null); addFiles([withId(parsePrg(name, prg))], false, { note: `${name} (${what}) opened as a new project`, show: true }); } catch (e) { toast(errorText(e), 'err'); } }}
+        onShow={asmMode ? null : a => nav(a)} onClose={() => setModal(null)} />}
       {modal === 'library' && libDraft && <LibraryAddModal draft={libDraft} findSame={libSame} onAdd={a => void addToLibrary(a)}
         onShow={i => { setModal(null); setLibDraft(null); showLibrary({ kind: i.kind, file: i.file }); }} onClose={() => { setModal(null); setLibDraft(null); }} />}
       {watchCondAsk != null && (() => {
