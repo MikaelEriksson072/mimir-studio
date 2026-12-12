@@ -130,8 +130,9 @@ export interface PictureColorsAt {
   screen: Addr | null;
   color: Addr | null;
   bg: number | null;
-  /** the paint program whose layout has them there; vic: the screen the VIC shows with it ($d018) */
-  by: PictureFormat | 'vic' | null;
+  /** the paint program whose layout has them there; vic: the screen the VIC shows with it ($d018); set: where the
+   *  Graphics tab's Bitmaps view takes them from (its Colours in memory) */
+  by: PictureFormat | 'vic' | 'set' | null;
 }
 
 /** whether 1000 bytes read as colour RAM: nine in ten with nothing in the high nibble (colour RAM has four bits; a

@@ -72,6 +72,7 @@ export {
   findPictureColors, flatColors, picture, pictureData, pictureFormatName, pictureFormatOf, pictureFromData, PICTURE_FORMATS, PICTURE_FORMATS_HIRES, PICTURE_FORMATS_MC, PICTURE_INFO, PICTURE_READS, readPicture, writePicture,
   type C64Picture, type PictureColors, type PictureColorsAt, type PictureFormat, type PictureFormatInfo,
 } from './c64/pictures';
+export { findBitmapColors, findColorRams, findScreens, type ColorsBy, type ColorsFound } from './c64/picture-colors';
 export { drawPicture, shotBorder, shotCharsAt, shotHires, shotMulticolor, shotOffText, shotPictures, shotPng, shotSource, SHOT_LOAD, type ScreenShot, type ShotPicture } from './c64/screen-shot';
 export { crc32, pngIndexed, zlibDeflate } from './c64/png';
 export { picturesApi, PICTURE_FILE_FORMATS, type PicturesContext } from './script-pictures';

@@ -12219,6 +12219,67 @@ från början, `GfxPrefs.vicColors`). Varje vy får de färger VIC:en ritar den 
 Väljs en färg i *Colours* ritas vyn i dina färger igen (rutan går ur, med den valda färgen och resten som VIC:ens). Bitmappen
 VIC:en visade ritas med cellernas färger exakt som `vicScreen` ritar skärmen (`vicgfx.test.ts` jämför dem punkt för punkt).
 Listningens bilder och inspektorn ritar som förut i flikens egna färger.
+
+**Färgerna i minnet** (2026-12-12; användaren: "I graphics/bitmap, låt användaren söka efter färgerna i minnet ($d800
+placering)"). En bitmapp ritades förut i en enda färguppsättning (utom den en snapshots VIC visade). I Bitmaps har vyns
+ruta nu gruppen **Colours in memory**, där vyn får veta var cellernas färger ligger i minnet, och kan leta efter dem:
+- **Colour RAM** (bara multicolor): adressen till de 1000 byte som programmet lägger i färg-RAM (`$d800`), färgen för
+  bitparet 11 i varje cell (låg nibble; den höga är inte färg-RAM:s). **Screen**: skärmmatrisen, färgerna för 01 (hög
+  nibble) och 10 (låg nibble), i hires för satta bitar (hög) och nollställda (låg). En adress är var cell 0 (skärmens
+  övre vänstra hörn) skulle ligga, som `$d800` är för färg-RAM, så en loggas tabell börjar 40 byte per rad efter den.
+- Fälten tar hex eller en etikett (`Enter` eller att lämna fältet; tomt: ingen, vyns färger; annat blir rött och tas
+  inte). `↑`/`↓` och mushjulet stegar en byte, med `Shift` en rad (40), för att hitta rätt byte med ögat. Bredvid
+  varje fält: pilar som stegar genom ställena *Find* hittade (runt), *Show … in the listing* och *No … from memory*.
+- **Find** letar efter färgerna till bitmappen som markeringen börjar i (annars den överst i bilden), i dess 64 KB (en
+  cartridgebanks egna), bland de byte som är laddade (`findBitmapColors` i `packages/core/src/c64/picture-colors.ts`,
+  ungefär 0,1–0,2 s). Det troligaste stället för var och en tas (ett som passar bitmappen, eller ett känt ställe), och ett
+  ritprograms bakgrundsbyte blir vyns BG (inte med *Snapshot's VIC* på). Under fälten står vad som togs:
+  `Colour RAM · 1 of 3: found by its bytes, fit 62 %`.
+- **Alla bitmappar ritas cell för cell i de färgerna** (`memCellColors` i `lib/gfxview.ts`, en `CellColors` som
+  `drawMemory` och `gfxImage` redan tar; en del utan adress har vyns färg, 00 är vyns BG). De går före snapshotens.
+  *Save…* skriver PNG:n så, och bilden i det läge som ritas får dem: Koala (multicolor) eller Art Studio (hires), med
+  menytexten *…, its colours from memory*; den andra formaten har vyns färger som förut. *Add to library* öppnar
+  dialogen med de adresserna (`PictureColorsAt.by` `'set'`: *As the Graphics tab draws it, with its colours from
+  memory …*).
+- Adresserna gäller det öppna programmet och sparas inte (`UiState.gfxMem`, tomt igen när ett annat program öppnas;
+  de står kvar när fliken byts). Det *Find* hittade står kvar tills minnets byte ändras.
+
+**Hur sökningen avgör.** Det som skiljer färger från andra byte är bitmappen själv: en cell visar en färg bara när
+dess pixlar använder den (multicolor: 11 färg-RAM, 01 skärmbytens höga nibble, 10 den låga; hires: satta bitar den höga,
+nollställda den låga), och ritprogram och konverterare lämnar färger som ingen pixel visar på ett och samma värde (oftast
+0). På rätt ställe, på rätt byte, är därför cellerna som inte visar en färg mycket mer överens om ett värde än de som
+visar den. **Fit** är den skillnaden: andelen av cellerna som inte visar färgen som har det vanligaste värdet bland dem,
+minus andelen av cellerna som visar den som har det (0–100 %). Bara teckenraderna bilden står i räknas (från första
+raden med en pixel till den sista): en loggas tabeller har bara dess rader, och utan det gav varje fyllning som slutar
+där loggan står en träff. Ställena, i ordning:
+1. **Kända ställen**, de som passar först: ett ritprograms plats intill bitmappen (Koala Painter, Advanced Art Studio,
+   med skärm och bakgrund; `findPictureColors`, och Koalas plats även med annat än färger i de höga nibblarna när de
+   låga passar eller skärmen före dem gör det), direkt efter en skärm som hittats respektive direkt före ett färg-RAM
+   som hittats (ett ritprograms ordning, behållen där bitmappen flyttats; Art Studios 16 byte emellan när de 14 oanvända
+   är nollor), tabellerna programmet kopierar till `$d800` (`A.vic.colorRam`, den med flest färger i rad först),
+   skärmarna analysen känner i bitmappens VIC-bank, och för hires Art Studios (efter bitmappen) och Doodle!s (1 KB före).
+2. **Hittade på sina byte** (*found by its bytes*, högst 12): varje adress där bildens rader är laddade och passar
+   bitmappen tillräckligt, den bästa först och ingen inom en tabells längd från en bättre (samma tabell på en annan
+   byte). Kravet är högre där få celler finns åt något håll (`4,5/√n`, minst 25 %: bäst av 60 000 försök; ett känt
+   ställe är ett enda försök och behöver `2,5/√n`). En skärm måste passa i båda nibblarna (annars togs färg-RAM, vars
+   låga nibblar ensamma passar, för en skärm), och byte vars höga nibblar passar som en skärms föreslås inte som
+   färg-RAM. Fyllningar (98 % samma värde) tas inte.
+3. Ett ritprograms plats för skärmen efter bitmappen vars byte inte passar, sist.
+
+Där bitmappen inte kan avgöra (färre än 40 celler åt något håll: varje cell visar färgen, eller ingen) hittas färg-RAM
+bara på sina byte när nio av tio har tom hög nibble och värdena går igen över celler, och annars direkt efter skärmen.
+**Mätt på riktiga bilder** (sex Koala-filer ur arkivets Graphics, delarna lagda isär bland ROM-kod, slumpbyte och
+nollor): skärmen hittades först i alla sex (fit 28–84 %), färg-RAM på sina byte i tre (34–75 %) utan falska träffar; av
+de andra tre har en enfärgat färg-RAM (inget att hitta), och två visar färg-RAM i nästan varje cell, så bitmappen kan
+inte avgöra. Fyra av de sex har alla 16 värden i färg-RAM:s höga nibblar (sparat från `$d800`, där de bitarna inte
+finns), så regeln "nio av tio med tom hög nibble" (som `findPictureColors` har) kan inte vara ett krav. Showcasens
+logga (fem rader) gav före radregeln och det högre kravet sex falska skärmar (60–83 %) och tio falska färg-RAM; nu ger
+den tabellen programmet kopierar till `$d800` och skärmen VIC visar. Mina val, inte användarens ord: att skärmen
+letas efter också, fälten och stegningen, att alla bitmappar ritas i färgerna, att Save… och Add to library tar dem,
+att adresserna inte sparas. Inte byggt: att spara adresserna i projektet, att visa i listningen var en loggas tabell
+börjar (adressen är cell 0:s), sökning i andra banker än bitmappens. Test: `packages/core/test/picture-colors.test.ts`
+(8 tester), `apps/desktop/test/gfxview.test.ts` (*bitmaps in colours taken from memory*) och e2e-testet *Bitmaps: Find
+looks for the colours in memory*.
 Under vyn står byten under pekaren, med teckennummer i sitt 2 KB-teckensnitt, spritepekare och VIC-bank, eller
 rad och kolumn i bitmappen, samt blocket den ligger i. Valen sparas per användare.
 

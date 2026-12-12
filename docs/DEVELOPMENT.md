@@ -558,7 +558,9 @@ fixtures/crt     mimir-demo.crt, a Magic Desk cartridge of 2 banks made from sou
   at `$1000-$1fff` and `$9000-$9fff`, I/O at `$d000-$dfff`), and the same 40 screen codes (the first row of the screen). A click, `Shift`+click or a drag selects cells. The selection is the
   listing's, and *Mark as Charset / Sprite data / Bitmap / Screen matrix* sets the block. *Save…*
   saves it as raw bytes, with a load address (.prg/.64c), as a Koala or Art Studio picture, as a PNG image or as Kick
-  Assembler `.byte` source shaped like the graphics (`packages/core/src/c64/gfxfiles.ts`). The
+  Assembler `.byte` source shaped like the graphics (`packages/core/src/c64/gfxfiles.ts`). Bitmaps can be
+  drawn in colours taken from memory (*Colours in memory* in the view's box: the screen matrix and the table that goes
+  to colour RAM, `$d800`), which *Find* looks for (`findBitmapColors` in `packages/core/src/c64/picture-colors.ts`). The
   geometry and drawing are in `src/lib/gfxview.ts`; see spec 14.5.
 - **Cycle counting.** *Cycles* in the listing toolbar shows each instruction's 6510 cycles: `4`, `4+` (one more across a
   page) and, for branches, a `2/3` button that marks the branch as taken. `cyclePath()`

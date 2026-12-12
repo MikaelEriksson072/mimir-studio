@@ -1,6 +1,6 @@
 /* The memory graphics browser's geometry and drawing (src/lib/gfxview.ts). */
 import { describe, expect, it } from 'vitest';
-import { pixelAt, bitmapAround, bitmapRowsOf, bitmapWindowOf, cellFrom, isWholeBitmap, windowBitmap, windowPieces, windowSpan, WHOLE_BITMAP, builtinFont, byteAt, cellAt, cellBytes, cellLayout, cellOf, cellRange, charsetAround, drawMemory, fontRowsLayout, LOADED, MARKED, markedRgb, NOT_LOADED, fontRowStarts, gfxImage, noFont, gfxLayout, rangeRects, rowAddr, screenPointer, spriteColsOf, spritePointer, stepCell } from '../src/lib/gfxview';
+import { pixelAt, bitmapAround, bitmapRowsOf, bitmapWindowOf, cellFrom, isWholeBitmap, windowBitmap, windowPieces, windowSpan, WHOLE_BITMAP, builtinFont, byteAt, cellAt, cellBytes, cellLayout, cellOf, cellRange, charsetAround, drawMemory, fontRowsLayout, LOADED, MARKED, markedRgb, NOT_LOADED, fontRowStarts, gfxImage, memCellColors, noFont, gfxLayout, rangeRects, rowAddr, screenPointer, spriteColsOf, spritePointer, stepCell } from '../src/lib/gfxview';
 import { C64, hexRgb } from '../src/lib/palette';
 
 describe('memory graphics layout', () => {
@@ -425,5 +425,43 @@ describe('the pixel a point is on (drawing in the Graphics tab)', () => {
     // a gap, a screen: no pixel
     expect(pixelAt(S, 25, 4, false)).toBe(null);
     expect(pixelAt(gfxLayout('screens', 2), 3, 3, false)).toBe(null);
+  });
+});
+
+describe('bitmaps in colours taken from memory (Colours in memory)', () => {
+  const colors = { bg: 6, fg: 1, mc1: 15, mc2: 12 };
+  it('gives every bitmap cell its screen byte\'s nibbles and its colour RAM nibble, the view\'s colours for a part not set', () => {
+    const mem = new Uint8Array(0x10000);
+    mem[0x5000 + 41] = 0x2e; mem[0x6000 + 41] = 0xf7;
+    const both = memCellColors(mem, { screen: 0x5000, color: 0x6000 }, true, colors)!;
+    // multicolour: 00 the view's background, 01 the high nibble, 10 the low one, 11 colour RAM's low nibble (not its high)
+    expect(both('bitmap', 0x2000, 41)).toEqual({ pal: [6, 2, 14, 7], mc: true });
+    // every bitmap is drawn so, wherever it is; other views keep their colours
+    expect(both('bitmap', 0x4000, 41)).toEqual({ pal: [6, 2, 14, 7], mc: true });
+    expect(both('screens', 0x5000, 41)).toBeNull();
+    expect(both('bitmap', 0x2000, 1000)).toBeNull();
+    expect(memCellColors(mem, { screen: null, color: 0x6000 }, true, colors)!('bitmap', 0x2000, 41)).toEqual({ pal: [6, 15, 12, 7], mc: true });
+    expect(memCellColors(mem, { screen: 0x5000, color: null }, true, colors)!('bitmap', 0x2000, 41)).toEqual({ pal: [6, 2, 14, 1], mc: true });
+    // hires: clear bits the low nibble, set bits the high one; colour RAM is not shown
+    expect(memCellColors(mem, { screen: 0x5000, color: 0x6000 }, false, colors)!('bitmap', 0x2000, 41)).toEqual({ pal: [14, 0, 0, 2], mc: false });
+    expect(memCellColors(mem, { screen: null, color: 0x6000 }, false, colors)).toBeUndefined();
+    expect(memCellColors(mem, { screen: null, color: null }, true, colors)).toBeUndefined();
+    // past the end of the memory: the view's colours
+    expect(memCellColors(mem, { screen: 0xfff0, color: null }, true, colors)!('bitmap', 0x2000, 41)).toEqual({ pal: [6, 15, 12, 1], mc: true });
+  });
+
+  it('draws the bitmap and its image with them', () => {
+    const mem = new Uint8Array(0x10000), rgb = C64.map(hexRgb);
+    // cell 1 of the bitmap at $2000: the pairs 00 01 10 11 in its first row
+    mem[0x2000 + 8] = 0b00011011; mem[0x5000 + 1] = 0x2e; mem[0x6000 + 1] = 0x07;
+    const cells = memCellColors(mem, { screen: 0x5000, color: 0x6000 }, true, colors);
+    const L = gfxLayout('bitmap', 1), px = new Uint8ClampedArray(L.width * L.height * 4);
+    drawMemory(px, L, mem, () => LOADED, true, colors, undefined, undefined, 0, L.rows, cells);
+    // (the bitmap at $2000 is the second frame down)
+    const y = L.cellH + L.gapY, at = (x: number) => [...px.subarray((y * L.width + x) * 4, (y * L.width + x) * 4 + 3)];
+    expect([at(8), at(10), at(12), at(14)]).toEqual([rgb[6], rgb[2], rgb[14], rgb[7]]);
+    const img = gfxImage('bitmap', mem, 0x2000, 0x2000 + 8000, true, colors, { cells });
+    const pt = (x: number) => [...img.rgba.subarray(x * 4, x * 4 + 3)];
+    expect([pt(8), pt(10), pt(12), pt(14)]).toEqual([rgb[6], rgb[2], rgb[14], rgb[7]]);
   });
 });

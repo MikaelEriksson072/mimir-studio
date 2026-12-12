@@ -135,6 +135,10 @@ interface UiState {
   /** the user's own bookmark colours, for every project: eight places, each #rrggbb or empty */
   bmColors: string[];
   gfx: GfxPrefs;
+  /** the Graphics tab's Bitmaps: where the cells' colours are taken from in memory (the screen matrix and the colour RAM
+   *  table, spec 14.5 Färgerna i minnet), for the project open; `all`: the addresses are bank addresses (every bank of
+   *  a cartridge shown at once). Not persisted, and none again when another program is opened */
+  gfxMem: { screen: number | null; color: number | null; all: boolean };
   mon: MonPrefs;
   sizes: Sizes;
   set: (patch: Partial<Omit<UiState, 'set'>>) => void;
@@ -183,6 +187,7 @@ export const useUi = create<UiState>((set) => ({
   blkOpen: [],
   bmColors: bmColorsOf(store.get<unknown>('kr.bmColors', [])),
   gfx: gfxPrefs(store.get<Partial<GfxPrefs>>('kr.gfx', {})),
+  gfxMem: { screen: null, color: null, all: false },
   mon: monPrefs(store.get<Partial<MonPrefs>>('kr.mon', {})),
   sizes: store.get<Sizes>('kr.sizes', { side: 272, insp: 312, bottom: 230 }),
   set: patch => set(patch),

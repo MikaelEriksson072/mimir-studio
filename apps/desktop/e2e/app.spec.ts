@@ -4221,6 +4221,137 @@ test('a part in the middle of a bitmap: Rows and Columns draw it, a click select
   });
 });
 
+test('Bitmaps: Find looks for the colours in memory, the screen matrix and what goes to $d800, and the bitmap is drawn in them', async ({ workDir: work, app, page }) => {
+  await waitForListing(page);
+  // A picture as a paint program leaves it, its parts apart in a file of other bytes ($2000-$7fff): the bitmap at
+  // $2000, the 1000 bytes that go to colour RAM at $4567 (with anything in their high nibbles, as saved from $d800) and
+  // the screen matrix at $5123. Areas of a few cells have their own three colours, each cell shows some of them, and a
+  // colour a cell does not show is left at 0
+  let seed = 4711;
+  const rnd = () => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return (seed >>> 16) & 255; };
+  const bitmap = new Uint8Array(8000), screen = new Uint8Array(1000), color = new Uint8Array(1000);
+  for (let i = 0; i < 1000; i++) {
+    const area = (Math.floor(i / 40) >> 2) * 5 + ((i % 40) >> 3), use = rnd() & 7;
+    const pairs = [0, ...(use & 1 ? [1] : []), ...(use & 2 ? [2] : []), ...(use & 4 ? [3] : [])];
+    screen[i] = (use & 1 ? (1 + (area * 7) % 15) << 4 : 0) | (use & 2 ? 1 + (area * 3 + 5) % 15 : 0);
+    color[i] = (use & 4 ? 1 + (area * 11 + 2) % 15 : 0) | (rnd() & 0xf0);
+    for (let y = 0; y < 8; y++) { let b = 0; for (let k = 0; k < 4; k++) b = (b << 2) | pairs[y === 0 && k < pairs.length ? k : rnd() % pairs.length]; bitmap[i * 8 + y] = b; }
+  }
+  const body = Uint8Array.from({ length: 0x6000 }, rnd);
+  body.set(bitmap, 0); body.set(color, 0x2567); body.set(screen, 0x3123);
+  const file = join(work, 'picture.prg');
+  writeFileSync(file, Buffer.concat([Buffer.from([0x00, 0x20]), body]));
+  await stubDialogs(app, { open: [file] });
+  await page.keyboard.press('Control+o');
+  await expect(statusBar(page)).toContainText('24 KB');
+  await page.getByRole('tab', { name: 'Graphics' }).click();
+  const view = page.getByLabel('Memory as graphics'), box = page.getByRole('dialog', { name: 'Graphics view' });
+  const colorAt = view.getByLabel('Colour RAM in memory'), screenAt = view.getByLabel('Screen matrix in memory'), note = view.locator('.gfxv-cmem-note');
+  /** the picture as drawn */
+  const drawn = () => view.locator('.gfxv-canvas canvas').evaluate(c => (c as HTMLCanvasElement).toDataURL());
+  await view.getByRole('button', { name: 'Bitmaps' }).click();
+  await view.getByLabel('Go to address, label or range').fill('$2000');
+  await view.getByLabel('Go to address, label or range').press('Enter');
+  await expect(view.getByRole('status')).toContainText('$2000–$3f3f (8000 bytes)');
+  await page.getByRole('button', { name: 'Graphics view', exact: true }).click();
+  await view.getByLabel('Multicolor').check();
+  const flat = await drawn();
+
+  await test.step('nothing is taken from memory until Find: the fields are empty and the arrows wait for it', async () => {
+    await expect(colorAt).toHaveValue('');
+    await expect(screenAt).toHaveValue('');
+    await expect(box.getByRole('button', { name: 'Next Colour RAM found' })).toBeDisabled();
+    await expect(note).toHaveCount(0);
+  });
+
+  let found = '';
+  await test.step('Find takes the likeliest of each: both found by their bytes, at the byte they start at', async () => {
+    await box.getByRole('button', { name: 'Find the colours in memory' }).click();
+    await expect(colorAt).toHaveValue('$4567');
+    await expect(screenAt).toHaveValue('$5123');
+    await expect(note).toContainText(/Colour RAM · 1 of \d+: found by its bytes, fit \d\d+ %/);
+    await expect(note).toContainText(/Screen · 1 of \d+: found by its bytes, fit \d\d+ %/);
+    await expect.poll(drawn).not.toBe(flat);
+    found = await drawn();
+    await page.screenshot({ path: join(repoDir, 'apps/desktop/test-results/gfx-colour-find.png') });
+  });
+
+  await test.step('an address typed, stepped with the arrow keys, and the places found stepped through', async () => {
+    await screenAt.fill('$5124');
+    await screenAt.press('Enter');
+    await expect(note).toContainText(/Screen · \d+ found for the bitmap at \$2000/);
+    await expect.poll(drawn).not.toBe(found);
+    await screenAt.press('ArrowDown');
+    await expect(screenAt).toHaveValue('$5123');
+    await expect.poll(drawn).toBe(found);
+    // a row of 40 with Shift
+    await colorAt.press('Shift+ArrowUp');
+    await expect(colorAt).toHaveValue('$458f');
+    await colorAt.press('Shift+ArrowDown');
+    await expect(colorAt).toHaveValue('$4567');
+    // what is not an address is not taken
+    await colorAt.fill('nowhere');
+    await colorAt.press('Enter');
+    await expect(colorAt).toHaveClass(/bad/);
+    await colorAt.fill('$4567');
+    await colorAt.press('Enter');
+    // the last place found for the screen is the paint programs' right after the bitmap, whose bytes do not fit
+    await box.getByRole('button', { name: 'Previous Screen found' }).click();
+    await expect(screenAt).toHaveValue('$3f40');
+    await expect(note).toContainText(/Screen · (\d+) of \1: right after the bitmap, where Koala Painter's files have it, fit 0 %, too little to say so/);
+    await box.getByRole('button', { name: 'Next Screen found' }).click();
+    await expect(screenAt).toHaveValue('$5123');
+    await expect.poll(drawn).toBe(found);
+  });
+
+  await test.step('none taken draws the view\'s colours again; hires has no colour RAM', async () => {
+    await box.getByRole('button', { name: 'No Colour RAM from memory' }).click();
+    await box.getByRole('button', { name: 'No Screen from memory' }).click();
+    await expect(colorAt).toHaveValue('');
+    await expect.poll(drawn).toBe(flat);
+    await view.getByLabel('Multicolor').uncheck();
+    await expect(colorAt).toHaveCount(0);
+    await expect(screenAt).toBeVisible();
+    await view.getByLabel('Multicolor').check();
+    await box.getByRole('button', { name: 'Find the colours in memory' }).click();
+    await expect(colorAt).toHaveValue('$4567');
+    await expect.poll(drawn).toBe(found);
+    await page.keyboard.press('Escape');
+    await expect(box).toBeHidden();
+  });
+
+  await test.step('Save… writes the Koala Painter picture with them, Add to library takes them', async () => {
+    await stubDialogs(app, { save: join(work, 'found.kla') });
+    await view.getByRole('button', { name: 'Save…' }).click();
+    await view.getByRole('menu', { name: 'Save the selection as' }).getByRole('menuitem', { name: 'Koala Painter picture, multicolour, its colours from memory (.kla)' }).click();
+    await expect(toast(page, `Saved ${join(work, 'found.kla')}`)).toBeVisible();
+    const kla = readFileSync(join(work, 'found.kla'));
+    expect(kla.length).toBe(10003);
+    expect([...kla.subarray(2, 8002)]).toEqual([...bitmap]);
+    expect([...kla.subarray(8002, 9002)]).toEqual([...screen]);
+    // colour RAM's four bits: what was above them in the file is not colour
+    expect([...kla.subarray(9002, 10002)]).toEqual([...color].map(v => v & 15));
+    await view.getByRole('button', { name: 'Add to library' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Add to library' });
+    await expect(dialog.getByLabel('Screen matrix at')).toHaveValue('$5123');
+    await expect(dialog.locator('.lib-add-found')).toHaveText('As the Graphics tab draws it, with its colours from memory: the screen at $5123, colour RAM at $4567.');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(dialog).toBeHidden();
+  });
+
+  await test.step('Show in the listing goes to the bytes; the fields are as they were when the tab is opened again', async () => {
+    await page.getByRole('button', { name: 'Graphics view', exact: true }).click();
+    await box.getByRole('button', { name: 'Show the Colour RAM in the listing' }).click();
+    await expect(page.getByRole('tab', { name: 'Listing' })).toHaveAttribute('aria-selected', 'true');
+    await expect(statusBar(page)).toContainText('$4567');
+    await page.getByRole('tab', { name: 'Graphics' }).click();
+    await page.getByRole('button', { name: 'Graphics view', exact: true }).click();
+    await expect(colorAt).toHaveValue('$4567');
+    await expect(screenAt).toHaveValue('$5123');
+    await page.keyboard.press('Escape');
+  });
+});
+
 test('Unmark in the Graphics tab makes the graphics in the selection data, in every view', async ({ page }) => {
   await waitForListing(page);
   await page.getByRole('tab', { name: 'Graphics' }).click();

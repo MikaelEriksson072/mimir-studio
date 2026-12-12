@@ -300,6 +300,28 @@ export interface GfxColors { bg: number; fg: number; mc1: number; mc2: number }
  *  and whether it is drawn multicolour; null: the view's colours */
 export type CellColors = (kind: GfxKind, base: Addr, i: number) => { pal: readonly number[]; mc: boolean } | null;
 
+/** where the Bitmaps view takes its cells' colours from in memory (spec 14.5, Färgerna i minnet): the screen matrix and
+ *  the colour RAM table, each an address or null (the view's colours) */
+export interface GfxColorMem { screen: Addr | null; color: Addr | null }
+
+/**
+ * The colours of every bitmap's cells from memory, as the VIC would draw it with that screen matrix and colour RAM:
+ * multicolour 00 the view's background, 01 and 10 the screen byte's high and low nibble, 11 the colour RAM byte's low
+ * nibble (its high one is not colour RAM's); hires clear bits the screen byte's low nibble and set bits its high one
+ * (colour RAM is not shown). A part that has no address, or lies past the end of the memory, keeps the view's colours;
+ * undefined when nothing is taken from memory.
+ */
+export function memCellColors(mem: Uint8Array, at: GfxColorMem, mc: boolean, colors: GfxColors): CellColors | undefined {
+  if (at.screen == null && (!mc || at.color == null)) return undefined;
+  return (kind, _base, i) => {
+    if (kind !== 'bitmap' || i < 0 || i >= SCREEN_BYTES) return null;
+    const s = at.screen != null && at.screen + i < mem.length ? mem[at.screen + i] : null;
+    if (!mc) return s == null ? null : { pal: [s & 15, 0, 0, s >> 4], mc: false };
+    const c = at.color != null && at.color + i < mem.length ? mem[at.color + i] & 15 : colors.fg;
+    return { pal: [colors.bg, s == null ? colors.mc1 : s >> 4, s == null ? colors.mc2 : s & 15, c], mc: true };
+  };
+}
+
 /** how `drawMemory` draws a byte: not loaded, loaded, or in a block already marked as graphics */
 export type Shade = 0 | 1 | 2;
 export const NOT_LOADED: Shade = 0, LOADED: Shade = 1, MARKED: Shade = 2;

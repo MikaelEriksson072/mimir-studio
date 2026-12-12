@@ -3,21 +3,23 @@
  * memory. *Font per row* draws a picture whose character rows each have their own font (2 KB apart, passing over memory
  * where no font can be) and the same 40 screen codes. A click selects a cell, Shift+click or a drag more; the selection is the listing's and is marked as Charset,
  * Sprite data, Bitmap or Screen matrix from here, its graphics unmarked (made data), or saved: as bytes, with a load address, as a Koala or Art Studio
- * picture, as a PNG image or as .byte source. A cartridge's bank is picked in the head: the picture stays where it is,
+ * picture, as a PNG image or as .byte source. Bitmaps can take their cells' colours from memory (*Colours in memory*: the
+ * screen matrix and the table that goes to colour RAM, $d800), which *Find* looks for (core findBitmapColors).
+ * A cartridge's bank is picked in the head: the picture stays where it is,
  * and the cursor goes along, to the same address when the bank has it; *All banks* lays every bank's loaded memory out
  * one after the other, at bank addresses (`1:$8000`). The tab opens where the editor was in memory (the listing's or
  * Memory's top, spec 14.6b), and says where it was scrolled to for the tab opened next. Only the rows on screen and a
  * screen above and below are drawn, so a cartridge of 1 MB fits too. */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { artStudioPicture, findBlock, gfxSource, h2, h4, kindInfo, koalaPicture, makePrg, validLabel, type Addr, type AnalysisResult, type BlockKind, type RenderResult } from '@mimir/core';
+import { artStudioPicture, findBitmapColors, findBlock, gfxSource, h2, h4, kindInfo, koalaPicture, makePrg, picture, validLabel, writePicture, type Addr, type AnalysisResult, type BlockKind, type ColorsFound, type RenderResult } from '@mimir/core';
 import { Icon } from '../lib/icons';
 import { BankPick, OptGroup, ViewBox, ViewModes, type BankPickProps } from './ViewModes';
 import { HelpTip } from './HelpTip';
 import { parseGoto } from '../lib/goto';
 import { snapshotVic } from '../lib/overview';
 import { vicCellColors, vicGfxColors } from '../lib/vicgfx';
-import { pixelAt, bitmapAround, BITMAP_BYTES, BITMAP_COLS, BITMAP_ROW_BYTES, BITMAP_ROWS, bitmapWindowOf, builtinFont, cellFrom, isWholeBitmap, windowBitmap, windowPieces, type BitmapWindow, byteAt, cellAt, cellBytes, cellLayout, cellOf, cellRange, charsetAround, drawMemory, fontRowsLayout, fontRowStarts, FONT_ROWS, gfxImage, LOADED, MARKED, MARKED_TINT, NO_FONT, NOT_LOADED, gfxLayout, MAX_SPRITE_COLS, rangeRects, rowAddr, screenPointer, spritePointer, stepCell, type CellColors, type GfxColors, type GfxKind, type GfxLayout, type Shade } from '../lib/gfxview';
+import { pixelAt, bitmapAround, BITMAP_BYTES, BITMAP_COLS, BITMAP_ROW_BYTES, BITMAP_ROWS, bitmapWindowOf, builtinFont, cellFrom, isWholeBitmap, windowBitmap, windowPieces, type BitmapWindow, byteAt, cellAt, cellBytes, cellLayout, cellOf, cellRange, charsetAround, drawMemory, fontRowsLayout, fontRowStarts, FONT_ROWS, gfxImage, LOADED, MARKED, MARKED_TINT, NO_FONT, NOT_LOADED, gfxLayout, MAX_SPRITE_COLS, memCellColors, rangeRects, rowAddr, screenPointer, spritePointer, stepCell, type CellColors, type GfxColorMem, type GfxColors, type GfxKind, type GfxLayout, type Shade } from '../lib/gfxview';
 import { C64, C64_NAMES } from '../lib/palette';
 import { cx, groupOfKind } from '../lib/util';
 import type { Sel } from '../lib/types';
@@ -79,7 +81,7 @@ export interface MemoryGfxProps {
   onSave: (name: string, bytes: Uint8Array) => void;
   /** the selection as characters, sprites or a bitmap to the library (spec 10.6), drawn as here; a part of a bitmap is
    *  its 8000 bytes (`range`) with only that part's in `bitmap` */
-  onLibrary?: (range: { start: Addr; end: Addr }, kind: 'chars' | 'sprites' | 'bitmap', mc: boolean, colors: GfxColors, bitmap?: Uint8Array) => void;
+  onLibrary?: (range: { start: Addr; end: Addr }, kind: 'chars' | 'sprites' | 'bitmap', mc: boolean, colors: GfxColors, bitmap?: Uint8Array, colorMem?: GfxColorMem) => void;
   /** a cartridge's banks: the one shown and picking another (null without a cartridge) */
   bank?: BankPickProps | null;
   /** where the editor was in memory (14.6b): the tab opens with it at the top (null: at the cursor) */
@@ -107,6 +109,25 @@ const winText = (w: BitmapWindow) => `character rows ${w.top}–${w.top + w.rows
 /** every bitmap drawn whole again */
 const WHOLE_PREFS: Partial<GfxPrefs> = { bitmapTop: 0, bitmapRows: BITMAP_ROWS, bitmapLeft: 0, bitmapCols: BITMAP_COLS };
 
+/** bitmaps: no colours taken from memory */
+const NO_COLOR_MEM: GfxColorMem = { screen: null, color: null };
+/** what says a bitmap's colour RAM (`color`) or screen matrix is at a place found (core ColorsFound.by) */
+const foundBy = (f: ColorsFound, color: boolean, fmt: (a: Addr) => string): string => {
+  switch (f.by) {
+    case 'koala': return color ? "Koala Painter's place: after the bitmap and its screen" : "right after the bitmap, where Koala Painter's files have it";
+    case 'ocp': return "Advanced Art Studio's place: after the bitmap, its screen and 16 bytes";
+    case 'art': return "right after the bitmap, where Art Studio's files have it";
+    case 'doodle': return "the 1 KB before the bitmap, where Doodle!'s files have it";
+    case 'vic': return "a screen matrix the analysis knows in the bitmap's VIC bank";
+    case 'copy': return 'a table the program copies to $d800';
+    case 'beside': return color ? `right after the screen${f.screen != null ? ` at ${fmt(f.screen)}` : ''}, a paint program's order` : "right before the colour RAM, a paint program's order";
+    default: return 'found by its bytes';
+  }
+};
+/** how well a place found fits the bitmap */
+const fitText = (f: ColorsFound) => `fit ${Math.round(f.fit * 100)} %${f.fits ? '' : ', too little to say so'}`;
+const FIT_HELP = 'Fit: how much more the cells that show no pixel of a colour agree on one value there than the cells that show it (paint programs leave the colours no pixel shows at one value). 0 %: the bytes have no such tie to the bitmap, or the bitmap cannot tell (every cell shows the colour, or none does). Only the character rows the picture is in count; the address is where the top left cell would be, as $d800 is to colour RAM';
+
 /** where each view's colours come from with Snapshot's VIC on (lib/vicgfx.ts) */
 const VIC_COLOURS_OF: Record<GfxKind, string> = {
   chars: 'the background and multicolours $d021-$d023, and the colour most cells have in colour RAM',
@@ -130,7 +151,7 @@ export function MemoryGfx({ source = false, live = null, onDraw, A, R, cursor, s
   const snapVic = useMemo(() => snapshotVic(A.files), [A.files]);
   const fromVic = !!snapVic && vicColors;
   const colors = useMemo(() => (fromVic ? vicGfxColors(snapVic!, A.mem, kind, mc) : prefs.colors), [fromVic, snapVic, A.mem, kind, mc, prefs.colors]);
-  const cells = useMemo(() => (fromVic ? vicCellColors(snapVic!, A.mem) : undefined), [fromVic, snapVic, A.mem]);
+  const vicCells = useMemo(() => (fromVic ? vicCellColors(snapVic!, A.mem) : undefined), [fromVic, snapVic, A.mem]);
   // how each byte is drawn: not loaded, loaded, or in a block already marked as graphics (tinted orange when `marked`)
   const shades = useMemo(() => {
     const s = new Uint8Array(A.mem.length);
@@ -166,6 +187,19 @@ export function MemoryGfx({ source = false, live = null, onDraw, A, R, cursor, s
   useEffect(() => { if (!drawn.size) return; const t = setTimeout(() => setDrawn(new Map()), 8000); return () => clearTimeout(t); }, [drawn]);
   const mem = useMemo(() => { if (!drawn.size) return A.mem; const v = A.mem.slice(); for (const [a, b] of drawn) v[a] = b; return v; }, [A.mem, drawn]);
   const L = useMemo(() => (kind === 'fontrows' ? fontRowsLayout(fontRows.starts, codes) : gfxLayout(kind, cols, offset, parts ?? undefined, win)), [kind, cols, offset, fontRows, codes, parts, win]);
+  // bitmaps: the cells' colours taken from memory (spec 14.5, Färgerna i minnet), the screen matrix and the table that
+  // goes to colour RAM; they come before the snapshot's (you set them). Addresses of the other address space (every
+  // bank at once, or one) are not this one's
+  const savedMem = useUi(s => s.gfxMem);
+  const colorMem: GfxColorMem = savedMem.all === !!parts ? savedMem : NO_COLOR_MEM;
+  const setColorMem = (m: Partial<GfxColorMem>) => setUi({ gfxMem: { screen: colorMem.screen, color: colorMem.color, ...m, all: !!parts } });
+  const memCells = useMemo(() => (kind === 'bitmap' ? memCellColors(mem, { screen: colorMem.screen, color: colorMem.color }, mc, colors) : undefined), [kind, mem, colorMem.screen, colorMem.color, mc, colors]);
+  const cells = memCells ?? vicCells;
+  /** what Find found last: the places for the bitmap it looked for, the likeliest first */
+  const [found, setFound] = useState<{ bitmap: Addr; mc: boolean; mem: Uint8Array; screens: ColorsFound[]; colors: ColorsFound[] } | null>(null);
+  // other bytes in memory (another program, a step of the debugger): what was found was that memory's. An analysis done
+  // again gives the same bytes in a new array, and keeps it
+  useEffect(() => { setFound(f => (!f || f.mem === A.mem || (f.mem.length === A.mem.length && f.mem.every((v, i) => v === A.mem[i])) ? f : null)); }, [A.mem]);
   const canvas = useRef<HTMLCanvasElement>(null), scroller = useRef<HTMLDivElement>(null), root = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<Addr | null>(null);
   /** a font per row: the row and column under the pointer */
@@ -401,6 +435,41 @@ export function MemoryGfx({ source = false, live = null, onDraw, A, R, cursor, s
 
   const range = sel?.multi || (sel && sel.end - sel.start > 1) ? { start: sel!.start, end: sel!.end } : null;
   const rects = range ? rangeRects(L, range.start, range.end) : [];
+  /** the bitmap the colours are looked for: the one the selection starts in, else the one at the top of the picture */
+  const colorBitmap = () => { const a = range?.start ?? topAt.current ?? cursor ?? L.offset; return cellOf(L, a)?.start ?? bitmapAround(a).start; };
+  /** Find: the screen matrix and the colour RAM of that bitmap looked for in its 64 KB (a cartridge bank's own), among
+   *  the bytes loaded; the likeliest of each is taken when it fits the bitmap or a known place says so (a paint
+   *  program's, a table copied to $d800), with a paint program's background */
+  const findColors = () => {
+    const bitmap = colorBitmap(), base = bitmap - (bitmap & 0xffff), inSpace = (a: Addr) => a >= base && a < base + 0x10000;
+    const r = findBitmapColors(A.mem.subarray(base, base + 0x10000), bitmap - base, mc, a => A.owner[base + a] >= 0, {
+      screens: A.blocks.filter(b => b.type === 'screen' && inSpace(b.start)).map(b => b.start - base),
+      copies: (A.vic?.colorRam ?? []).filter(inSpace).map(a => a - base),
+    });
+    const up = (f: ColorsFound): ColorsFound => ({ ...f, at: f.at + base, ...(f.screen != null ? { screen: f.screen + base } : {}) });
+    const screens = r.screens.map(up), cs = r.colors.map(up);
+    setFound({ bitmap, mc, mem: A.mem, screens, colors: cs });
+    const c = cs[0] && (cs[0].fits || cs[0].by !== 'bytes') ? cs[0] : null;
+    const scr = c?.screen ?? (screens[0]?.fits ? screens[0].at : null);
+    setColorMem({ screen: scr ?? colorMem.screen, color: mc ? c?.at ?? colorMem.color : colorMem.color });
+    // a paint program's background byte: the view's background, unless a snapshot's VIC gives the colours
+    if (c?.bg != null && !fromVic && c.bg !== prefs.colors.bg) set({ colors: { ...prefs.colors, bg: c.bg } });
+  };
+  /** the place found before or after the one taken (around, from the last to the first) */
+  const stepFound = (which: keyof GfxColorMem, d: number) => {
+    const list = found ? (which === 'screen' ? found.screens : found.colors) : [];
+    if (!list.length) return;
+    const i = list.findIndex(f => f.at === colorMem[which]);
+    setColorMem({ [which]: list[i < 0 ? (d > 0 ? 0 : list.length - 1) : (i + d + list.length) % list.length].at });
+  };
+  /** what a field's address is, of what Find found: its place in the list, what says so and how well it fits */
+  const foundText = (which: keyof GfxColorMem): string | null => {
+    const list = found ? (which === 'screen' ? found.screens : found.colors) : null, at = colorMem[which];
+    if (!list) return null;
+    const i = at == null ? -1 : list.findIndex(f => f.at === at);
+    if (i < 0) return list.length ? `${list.length} found for the bitmap at ${fmt(found!.bitmap)}${at == null ? ': none taken' : ''}` : `none found for the bitmap at ${fmt(found!.bitmap)}`;
+    return `${i + 1} of ${list.length}: ${foundBy(list[i], which === 'color', fmt)}, ${fitText(list[i])}`;
+  };
   const rowH = stepY * zoom, every = Math.max(1, Math.ceil(14 / rowH));
   const blockAt = (a: Addr) => findBlock(A.blocks, a);
   const blockText = (a: Addr) => { const b = blockAt(a); if (!b) return 'not loaded'; const l = R.labels.get(b.start); return `${kindInfo(b.type).label}${l ? ` ${l.name}` : ''} (${fmt(b.start)}–${fmt(b.end - 1)})`; };
@@ -450,9 +519,17 @@ export function MemoryGfx({ source = false, live = null, onDraw, A, R, cursor, s
     const data = () => A.mem.slice(range.start, range.end);
     // a picture of a part of a bitmap: its 8000 bytes with only that part's
     const bitmap = () => (kind === 'bitmap' && !wholeWin ? windowBitmap(A.mem, frameOf(range.start), win) : data());
+    // with colours from memory the picture of the mode drawn has them: its screen matrix and colour RAM as they are
+    // there (a part that is not set: the view's colours), the view's background
+    const part = (at: Addr | null, flat: number) => (at == null ? new Uint8Array(1000).fill(flat) : A.mem.slice(at, at + 1000));
+    const fromMem = !!memCells;
     const pictures: SaveAs[] = [
-      { id: 'kla', label: 'Koala Painter picture, multicolour (.kla)', ext: 'kla', make: () => koalaPicture(bitmap(), colors) },
-      { id: 'art', label: 'Art Studio picture, hires (.art)', ext: 'art', make: () => artStudioPicture(bitmap(), colors) },
+      { id: 'kla', label: `Koala Painter picture, multicolour${fromMem && mc ? ', its colours from memory' : ''} (.kla)`, ext: 'kla', make: () => (fromMem && mc
+        ? writePicture('koala', picture({ mc: true, bitmap: bitmap(), screen: part(colorMem.screen, (colors.mc1 << 4) | colors.mc2), color: part(colorMem.color, colors.fg), bg: colors.bg }))
+        : koalaPicture(bitmap(), colors)) },
+      { id: 'art', label: `Art Studio picture, hires${fromMem && !mc ? ', its colours from memory' : ''} (.art)`, ext: 'art', make: () => (fromMem && !mc
+        ? writePicture('art', picture({ mc: false, bitmap: bitmap(), screen: part(colorMem.screen, (colors.fg << 4) | colors.bg), bg: colors.bg }))
+        : artStudioPicture(bitmap(), colors)) },
     ];
     return [
       { id: 'bin', label: 'Raw bytes (.bin)', ext: 'bin', make: data },
@@ -568,6 +645,20 @@ export function MemoryGfx({ source = false, live = null, onDraw, A, R, cursor, s
                 </label>
               ))}
             </OptGroup>
+            {kind === 'bitmap' && <OptGroup title="Colours in memory" className="gfxv-cmem">
+              <button className="btn small" aria-label="Find the colours in memory"
+                title={`Look in memory for the colours of the bitmap ${range ? 'the selection starts in' : 'at the top of the picture'}: its screen matrix${mc ? ' (the colours of 01 and 10) and the 1000 bytes that go to colour RAM, $d800 (the colour of 11)' : ' (the colours of set and clear bits)'}. Looked at: where a paint program's file has them, the screens and the tables copied to $d800 the analysis knows, and every 1000 loaded bytes that fit the bitmap's cells (cells that do not show a colour mostly have one value there). The likeliest is taken; the arrows step through the others`}
+                onClick={findColors}><Icon name="search" size={13} />Find</button>
+              {mc && <ColorMemField label="Colour RAM" aria="Colour RAM in memory" what="the 1000 bytes that go to colour RAM ($d800): the colour of 11 in each cell" value={colorMem.color} list={found?.colors ?? null} fmt={fmt} labels={R.labels} resolve={resolve}
+                onSet={a => setColorMem({ color: a })} onStep={d => stepFound('color', d)} onShow={onShow} />}
+              <ColorMemField label="Screen" aria="Screen matrix in memory" what={mc ? 'the screen matrix (1000 bytes): the colours of 01 (high nibble) and 10 (low nibble) in each cell' : 'the screen matrix (1000 bytes): the colours of set bits (high nibble) and clear bits (low nibble) in each cell'} value={colorMem.screen} list={found?.screens ?? null} fmt={fmt} labels={R.labels} resolve={resolve}
+                onSet={a => setColorMem({ screen: a })} onStep={d => stepFound('screen', d)} onShow={onShow} />
+              {(found || memCells) && <span className="gfxv-cmem-note muted small" aria-live="polite" title={found ? FIT_HELP : undefined}>
+                {mc && foundText('color') && <span>Colour RAM · {foundText('color')}</span>}
+                {foundText('screen') && <span>Screen · {foundText('screen')}</span>}
+                {!found && <span>Every bitmap is drawn in these colours, cell by cell. Save… and Add to library take them</span>}
+              </span>}
+            </OptGroup>}
         </ViewBox>
         {bank && <BankPick {...bank} />}{kind !== 'fontrows' && <form className="gfxv-go" onSubmit={e => { e.preventDefault(); go(); }}>
           <input aria-label="Go to address, label or range" className={cx('mono', gotoErr && 'bad')} value={goto} title={gotoErr ?? 'Go to an address, a label or a range ($2000-$27ff)'} placeholder="$3000, label, range" spellCheck={false} onChange={e => { setGoto(e.target.value); setGotoErr(null); }} />
@@ -586,8 +677,9 @@ export function MemoryGfx({ source = false, live = null, onDraw, A, R, cursor, s
             : `Keep a copy of the selection as ${kind === 'chars' ? 'a charset' : 'sprites'} in the library (the Library view in the activity bar), in these colours, for every project`}
             onClick={() => {
               // a part of a bitmap: the bitmap's 8000 bytes with only that part's
-              if (kind === 'bitmap' && !wholeWin) { const f = frameOf(range.start); onLibrary({ start: f, end: f + BITMAP_BYTES }, kind, mc, colors, windowBitmap(A.mem, f, win)); }
-              else onLibrary(range, kind, mc, colors);
+              const fromMem = kind === 'bitmap' && memCells ? { screen: colorMem.screen, color: colorMem.color } : undefined;
+              if (kind === 'bitmap' && !wholeWin) { const f = frameOf(range.start); onLibrary({ start: f, end: f + BITMAP_BYTES }, kind, mc, colors, windowBitmap(A.mem, f, win), fromMem); }
+              else onLibrary(range, kind, mc, colors, undefined, fromMem);
             }}><Icon name="library" size={13} />Add to library</button>}
           <span className="gfxv-save" ref={saveRef}>
             <button className="btn small" aria-haspopup="menu" aria-expanded={saveOpen} onClick={() => setSaveOpen(o => !o)} title="Save the selection as a file"><Icon name="download" size={13} />Save…</button>
@@ -649,6 +741,48 @@ function CellFocus({ L, at, mem, shades, mc, colors, cells, font, label, childre
       <figcaption className="mono">{children}</figcaption>
     </figure>,
     document.body,
+  );
+}
+
+/** Where a part of the bitmaps' colours is in memory (the screen matrix or the colour RAM table): an address typed as
+ *  hex or a label (Enter or leaving the field takes it; empty: none, the view's colours), stepped a byte with the arrow
+ *  keys or the mouse wheel and a row of 40 with Shift (to find the byte a table starts at by eye), the arrows beside it
+ *  through the places Find found (`list`), then Show in the listing and Clear */
+function ColorMemField({ label, aria, what, value, list, fmt, labels, resolve, onSet, onStep, onShow }: {
+  label: string; aria: string; what: string; value: Addr | null; list: readonly ColorsFound[] | null; fmt: (a: Addr) => string; labels: RenderResult['labels'];
+  resolve?: (a: Addr, bank: number | null) => Addr; onSet: (a: Addr | null) => void; onStep: (d: number) => void; onShow: (a: Addr) => void;
+}) {
+  const shown = value == null ? '' : fmt(value);
+  const [text, setText] = useState(shown);
+  const [err, setErr] = useState<string | null>(null);
+  const lastWheel = useRef(0), typed = useRef(false);
+  useEffect(() => { setText(shown); setErr(null); typed.current = false; }, [shown]);
+  const take = () => {
+    if (!typed.current) return;
+    typed.current = false;
+    if (!text.trim()) { onSet(null); return; }
+    const t = parseGoto(text, n => { for (const [a, l] of labels) if (l.name === n) return a; return undefined; }, resolve);
+    if ('error' in t) { setErr(t.error); typed.current = true; return; }
+    const a = 'addr' in t ? t.addr : t.start;
+    if (a === value) setText(shown); else onSet(a);
+  };
+  /** a step inside the 64 KB the address is in (a bank's own) */
+  const step = (d: number) => { if (value == null) return; const base = value - (value & 0xffff), a = (value & 0xffff) + d; if (a >= 0 && a + 1000 <= 0x10000) { typed.current = false; onSet(base + a); } };
+  const n = list?.length ?? 0;
+  return (
+    <span className="gfxv-field gfxv-cmem-field" title={err ?? `Where ${what}. An address or a label; empty: the view's colours. ↑ / ↓ or the mouse wheel step it a byte, with Shift a row of 40`}>{label}
+      <input aria-label={aria} className={cx('mono gfxv-addr', err && 'bad')} value={text} placeholder="none" spellCheck={false}
+        onChange={e => { setText(e.target.value); setErr(null); typed.current = true; }} onBlur={take}
+        onKeyDown={e => {
+          if (e.key === 'Enter') { e.preventDefault(); take(); }
+          else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); step((e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 40 : 1)); }
+        }}
+        onWheel={e => { const now = performance.now(); if (!e.deltaY || now - lastWheel.current < 60) return; lastWheel.current = now; step((e.deltaY < 0 ? 1 : -1) * (e.shiftKey ? 40 : 1)); }} />
+      <button className="icon-btn small" aria-label={`Previous ${label} found`} title={n ? 'The place found before this one' : 'Find first: the arrows step through the places found'} disabled={n < 1} onClick={() => onStep(-1)}><Icon name="up" size={14} /></button>
+      <button className="icon-btn small" aria-label={`Next ${label} found`} title={n ? 'The next place found' : 'Find first: the arrows step through the places found'} disabled={n < 1} onClick={() => onStep(1)}><Icon name="down" size={14} /></button>
+      <button className="icon-btn small" aria-label={`Show the ${label} in the listing`} title="Show these 1000 bytes in the listing" disabled={value == null} onClick={() => { if (value != null) onShow(value); }}><Icon name="list" size={14} /></button>
+      <button className="icon-btn small" aria-label={`No ${label} from memory`} title="Take none from memory: the view's colours" disabled={value == null} onClick={() => onSet(null)}><Icon name="x" size={14} /></button>
+    </span>
   );
 }
 

@@ -68,6 +68,7 @@ function foundText(f: PictureColorsAt, mc: boolean): string {
   if (f.by === 'art') return `The screen right after the bitmap, at ${hex4(f.screen!)}, as Art Studio has it.`;
   if (f.by === 'doodle') return `The screen in the 1 KB before the bitmap, at ${hex4(f.screen!)}, as Doodle! has it.`;
   if (f.by === 'vic') return `The screen the VIC shows with the bitmap ($d018), at ${hex4(f.screen!)}${!mc ? '' : f.color != null ? `; colour RAM from the table the program copies to $d800, at ${hex4(f.color)}` : '. Colour RAM is not in memory: 11 is one colour'}.`;
+  if (f.by === 'set') return `As the Graphics tab draws it, with its colours from memory: ${[f.screen != null ? `the screen at ${hex4(f.screen)}` : '', mc && f.color != null ? `colour RAM at ${hex4(f.color)}` : ''].filter(Boolean).join(', ')}${mc && f.color == null ? '. Colour RAM is not set: 11 is one colour' : f.screen == null ? '. The screen is not set: its colours are one set' : ''}.`;
   return 'No screen or colour RAM was found beside it: one set of colours, as the Graphics tab draws it.';
 }
 

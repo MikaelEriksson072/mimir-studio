@@ -640,7 +640,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   /** the relocated blocks the bytes at `a` run in, the innermost first (where each one is loaded) */
   const relocsAround = (a: Addr): Addr[] => { const out: Addr[] = []; for (let r = relocAt(A, a); r && out.length < 64; r = relocAt(A, r.start)) out.push(r.start); return out; };
   const unfold = (starts: Addr[]) => { const shut = starts.filter(s => folded.has(s)); if (shut.length) setFolded(f => { const n = new Set(f); for (const s of shut) n.delete(s); return n; }); };
-  const resetView = () => { setCursor(null); setBuild(null); setSel(null); setFolded(new Set()); foldBasic.current = true; navHist.current = { back: [], fwd: [] }; viewAt.current = null; setViewSpace(null); setGfxGo(null); setMemGo(null); };
+  const resetView = () => { setCursor(null); setBuild(null); setSel(null); setFolded(new Set()); foldBasic.current = true; navHist.current = { back: [], fwd: [] }; viewAt.current = null; setViewSpace(null); setGfxGo(null); setMemGo(null); useUi.getState().set({ gfxMem: { screen: null, color: null, all: false } }); };
   /** fold or unfold the block that starts at (or contains) `a` */
   const toggleFold = (a: Addr) => { const b = findBlock(A.blocks, a); if (!b) return; setFolded(f => { const n = new Set(f); if (n.has(b.start)) n.delete(b.start); else n.add(b.start); return n; }); if (cursor != null && cursor > b.start && cursor < b.end) setCursor(b.start); };
   // a relocated block holds code too: it is no block of data to fold
@@ -4410,7 +4410,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   };
   /** The block at `at` (a music, sprite, charset or bitmap block) in the Add to library dialog; `gfx`: a selection the
    *  Graphics tab shows as characters, sprites or a bitmap, drawn as there */
-  const startLibraryAdd = (at: Addr | null | undefined, gfx?: { start: Addr; end: Addr; kind: 'chars' | 'sprites' | 'bitmap'; mc: boolean; colors: LibraryColors; bitmap?: Uint8Array }) => {
+  const startLibraryAdd = (at: Addr | null | undefined, gfx?: { start: Addr; end: Addr; kind: 'chars' | 'sprites' | 'bitmap'; mc: boolean; colors: LibraryColors; bitmap?: Uint8Array; colorMem?: { screen: Addr | null; color: Addr | null } }) => {
     if (!kr) return needDesktop();
     const b = gfx ? null : at != null ? findBlock(A.blocks, at) : null;
     const kind: LibraryKind | null = gfx ? (gfx.kind === 'bitmap' ? 'bitmaps' : gfx.kind) : b ? libraryKindOf(b.type) : null;
@@ -4428,8 +4428,13 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       const bitmap = gfx?.bitmap ?? A.mem.slice(start, Math.min(end, start + 8000));
       const label = R.labels.get(start)?.name ?? `bitmap_${h4(at64)}`;
       const mc = gfx ? gfx.mc : blockMc(A, b!);
+      // the Graphics tab's colours from memory (14.5, Färgerna i minnet), in the bitmap's 64 KB, for the mode it draws in:
+      // the picture has them, as it is drawn there
+      const in64 = (a: Addr | null | undefined) => (a != null && a >= base && a + 1000 <= base + 0x10000 ? a - base : null);
+      const set = gfx?.colorMem ? { screen: in64(gfx.colorMem.screen), color: in64(gfx.colorMem.color) } : null;
+      const setFor = (m: boolean) => (set && m === gfx!.mc && (set.screen != null || (m && set.color != null)) ? { screen: set.screen, color: m ? set.color : null, bg: null, by: 'set' as const } : null);
       setLibDraft({ kind, bytes: bitmap, data: bitmap, name: label, from, mc, colors: gfx ? gfx.colors : { ...useUi.getState().gfx.colors },
-        pic: { bitmap, at: at64, mem, find: m => findPictureColors(mem, at64, m, ok, screens, (A.vic.colorRam ?? []).filter(c => c >= base && c < base + 0x10000).map(c => c - base)), formats: { mc: toolchain.bitmapFormatMc, hires: toolchain.bitmapFormatHires } } });
+        pic: { bitmap, at: at64, mem, find: m => setFor(m) ?? findPictureColors(mem, at64, m, ok, screens, (A.vic.colorRam ?? []).filter(c => c >= base && c < base + 0x10000).map(c => c - base)), formats: { mc: toolchain.bitmapFormatMc, hires: toolchain.bitmapFormatHires } } });
     } else if (kind === 'sid') {
       const { d, name, dg } = musicData(b!);
       const sid = musicSidFile(d, name);
@@ -6757,7 +6762,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
                 onMark={(id, r, mc, ps) => { if (!(ps && ps.length > 1 ? ps.every(q => dbgMarkable({ start: g(q.start), end: g(q.end) })) : dbgMarkable(r ? { start: g(r.start), end: g(r.end) } : sel))) return; if (ps && ps.length > 1) markPieces(id, ps.map(q => ({ start: g(q.start), end: g(q.end) })), mc); else mark(id, r && { start: g(r.start), end: g(r.end) }, { mc }); }} onUnmark={r => { if (dbgMarkable({ start: g(r.start), end: g(r.end) })) unmark({ start: g(r.start), end: g(r.end) }); }}
                 onMulticolor={(r, view, mc) => (asmMode ? asmGfxMc : setGfxMc)({ start: g(r.start), end: g(r.end) }, view, mc)}
                 onShow={a => navigate(g(a), { center: true, listing: true })} onSave={(name, bytes) => void saveGraphics(name, bytes)}
-                onLibrary={(r, kind, mc, cols, bitmap) => startLibraryAdd(null, { start: g(r.start), end: g(r.end), kind, mc, colors: { ...cols }, ...(bitmap ? { bitmap } : {}) })} />)(allGfx ? (a: Addr) => a : inBank)}
+                onLibrary={(r, kind, mc, cols, bitmap, colorMem) => startLibraryAdd(null, { start: g(r.start), end: g(r.end), kind, mc, colors: { ...cols }, ...(bitmap ? { bitmap } : {}), ...(colorMem ? { colorMem: { screen: colorMem.screen != null ? g(colorMem.screen) : null, color: colorMem.color != null ? g(colorMem.color) : null } } : {}) })} />)(allGfx ? (a: Addr) => a : inBank)}
               {tab === 'mem' && (g => <MemoryDump source={asmMode} live={liveNote ?? dbgLiveNote} key={allBanks ? 'all' : 'one'} A={liveA ?? dbgLiveA ?? (allBanks ? A : As)} R={allBanks ? R : Rs} cursor={allBanks ? cursor : vCursor} sel={allBanks ? sel : vSel} bank={bankPick} start={startIn(allBanks)} goTo={memGoIn(allBanks)} onView={(t, e) => { seeIn(allBanks)(t, e); setMemGo(null); }}
                 spaces={allBanks ? A.spaces : null} fmt={allBanks ? bankText : undefined} resolve={allBanks ? resolveAddr : undefined}
                 onCursor={a => { const b = g(a); navigate(b, { noHistory: true }); setSel({ start: b, end: b + 1, multi: false, anchor: b, anchorEnd: b + 1 }); }}
