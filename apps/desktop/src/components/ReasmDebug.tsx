@@ -1842,16 +1842,41 @@ export function ReasmRunPanel({ findings, on, nameOf, fmt, onNavigate, onMarkCod
 }
 
 const FLAG_LETTERS = 'NV-BDIZC';
-/** the flags as letters, those set in capitals and the others as dots */
-const flagText = (p: number) => [...FLAG_LETTERS].map((f, i) => (p & (0x80 >> i) ? f : '.')).join('');
 /** how many instructions the Trace tab shows until all are asked for */
 const TRACE_SHOWN = 200;
+
+/** an instruction of the trace in the listing's colours: the mnemonic, numbers, names and the rest of the operand */
+function TraceIns({ text, ill }: { text: string; ill: boolean }) {
+  const sp = text.indexOf(' ');
+  const mn = sp < 0 ? text : text.slice(0, sp);
+  // (the operand: #$20, $d020, a name, and what is around them: ( ) , x y)
+  const parts = sp < 0 ? [] : text.slice(sp + 1).match(/[#(),]|[^#(),]+/g) ?? [];
+  const kind = (s: string, i: number) => (s === '#' || /^\$[0-9a-f]+$/i.test(s) ? 'syn-num'
+    : /^[(),]$/.test(s) || (/^[xy]$/.test(s) && parts[i - 1] === ',') ? 'syn-p' : 'syn-label');
+  return (
+    <>
+      <span className={ill ? 'syn-ill' : 'syn-mn'}>{mn}</span>{parts.length ? ' ' : ''}
+      {parts.map((s, i) => <span key={i} className={kind(s, i)}>{s}</span>)}
+    </>
+  );
+}
+
+/** the flags as letters, those set in capitals and the others as dots; a flag the instruction before changed is marked */
+function TraceFlags({ p, was }: { p: number; was: number | null }) {
+  return <>{[...FLAG_LETTERS].map((f, i) => {
+    // (bit 5 is no flag: always dim)
+    const bit = 0x80 >> i, set = (p & bit) !== 0;
+    return <span key={i} className={cx(set && bit !== 0x20 ? 'fl-on' : 'fl-off', bit !== 0x20 && was != null && ((was ^ p) & bit) !== 0 && 'fl-chg')}>{set ? f : '.'}</span>;
+  })}</>;
+}
 
 /**
  * The Trace tab of the bottom panel (spec 13.2c): the last instructions the run made, the oldest first, each with the
  * registers it was about to run with (what the one before it changed is marked), so that how the run got to where it
  * stands can be read back. An instruction an interrupt was taken before is the handler's first, and says so. A click
  * on one of the program's goes to it in the listing. `on`: the debugger is on (the trace is as of its last stop).
+ * The columns have widths of their own (a long name or instruction is cut short, its whole text in the tooltip), so the
+ * rows that come with each stop do not move them sideways.
  */
 export function ReasmTracePanel({ trace, n, on, names, namesIn, fmt, inProgram, onNavigate }: {
   trace: RunTrace; n: number; on: boolean; names: ReadonlyMap<Addr, string>; namesIn: (space: number) => ReadonlyMap<Addr, string>; fmt: (a: Addr) => string;
@@ -1863,7 +1888,15 @@ export function ReasmTracePanel({ trace, n, on, names, namesIn, fmt, inProgram, 
   const shown = all || rows.length <= TRACE_SHOWN ? rows : rows.slice(1);
   const before = (i: number) => rows[rows.indexOf(shown[i]) - 1];
   const end = useRef<HTMLTableRowElement | null>(null);
-  useEffect(() => { end.current?.scrollIntoView({ block: 'nearest' }); }, [n, all]);
+  // the last row in view: the box the panel scrolls in is scrolled down to it, never sideways
+  useEffect(() => {
+    const row = end.current;
+    let box = row?.parentElement ?? null;
+    while (box && !(box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
+    if (!row || !box) return;
+    const below = row.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom;
+    if (below > 0) box.scrollTop += below;
+  }, [n, all]);
   const have = trace.length;
   return (
     <div className="xref relocs reasm-trace">
@@ -1871,18 +1904,26 @@ export function ReasmTracePanel({ trace, n, on, names, namesIn, fmt, inProgram, 
         <span className="muted"> · of {trace.count.toLocaleString('en-US')} in all, the oldest first; the registers are as each was about to run{on ? ', as of the run\'s last stop' : ''}</span>
         {have > TRACE_SHOWN && <button className="btn small reloc-new" onClick={() => setAll(v => !v)}>{all ? `Show the last ${TRACE_SHOWN}` : `Show all ${have.toLocaleString('en-US')}`}</button>}</div>
       {shown.length > 0 ? (
-        <table className="tbl" aria-label="Trace of the run"><thead><tr><th>#</th><th>At</th><th>Instruction</th><th>A</th><th>X</th><th>Y</th><th>S</th><th>Flags</th></tr></thead><tbody>
+        <table className="tbl trace-tbl" aria-label="Trace of the run">
+          <colgroup><col className="tc-n" /><col className="tc-at" /><col className="tc-ins" /><col className="tc-r" /><col className="tc-r" /><col className="tc-r" /><col className="tc-r" /><col className="tc-p" /><col /></colgroup>
+          <thead><tr><th className="tc-num">#</th><th>At</th><th>Instruction</th><th className="reg">A</th><th className="reg">X</th><th className="reg">Y</th><th className="reg">S</th><th>Flags</th><th /></tr></thead><tbody>
           {shown.map((t, i) => {
             // (an instruction of a cartridge's bank is at its bank address: read at the CPU's, with the bank's names)
-            const was = before(i), text = disassembleBytes([t.op, t.b1, t.b2], t.pc % SPACE, t.pc < SPACE ? names : namesIn(Math.floor(t.pc / SPACE)))[0]?.text ?? '';
-            const c = (k: 'a' | 'x' | 'y' | 's' | 'p') => cx('mono', was && was[k] !== t[k] && 'chg');
-            const own = inProgram(t.pc);
+            const was = before(i), ins = disassembleBytes([t.op, t.b1, t.b2], t.pc % SPACE, t.pc < SPACE ? names : namesIn(Math.floor(t.pc / SPACE)))[0];
+            const text = ins?.text ?? '';
+            const c = (k: 'a' | 'x' | 'y' | 's') => cx('mono reg', was && was[k] !== t[k] && 'chg');
+            const own = inProgram(t.pc), adr = own ? fmt(t.pc) : `$${h4(t.pc)}`, name = names.get(t.pc);
+            const last = i === shown.length - 1;
             return (
-              <tr key={t.n} ref={i === shown.length - 1 ? end : undefined} className={cx(t.irq !== 0 && 'trace-irq', !own && 'trace-out')} onClick={() => { if (own) onNavigate(t.pc); }}>
-                <td className="mono muted">{t.n.toLocaleString('en-US')}</td>
-                <td className="mono">{own ? <button className="addr-link" onClick={e => { e.stopPropagation(); onNavigate(t.pc); }}>{fmt(t.pc)}</button> : `$${h4(t.pc)}`}{names.get(t.pc) ? <span className="muted"> {names.get(t.pc)}</span> : null}</td>
-                <td className="mono">{text}{t.irq ? <span className="trace-tag" title={`${t.irq === 2 ? 'An NMI' : 'An IRQ'} was taken before this instruction: it is the first of the interrupt's routine`}>{t.irq === 2 ? 'NMI' : 'IRQ'}</span> : null}</td>
-                <td className={c('a')}>{h2(t.a)}</td><td className={c('x')}>{h2(t.x)}</td><td className={c('y')}>{h2(t.y)}</td><td className={c('s')}>{h2(t.s)}</td><td className={c('p')}>{flagText(t.p)}</td>
+              <tr key={t.n} ref={last ? end : undefined} className={cx(t.n % 2 === 1 && 'odd', t.irq !== 0 && 'trace-irq', !own && 'trace-out', last && 'trace-last')} onClick={() => { if (own) onNavigate(t.pc); }}>
+                <td className="mono tc-num">{t.n.toLocaleString('en-US')}</td>
+                <td className="mono" title={name ? `${adr} ${name}` : undefined}>{own ? <button className="addr-link" onClick={e => { e.stopPropagation(); onNavigate(t.pc); }}>{adr}</button> : <span className="trace-adr">{adr}</span>}{name ? <span className="trace-name"> {name}</span> : null}</td>
+                <td className="mono" title={text.length > 28 ? text : undefined}>
+                  {t.irq ? <span className={cx('trace-tag', t.irq === 2 && 'nmi')} title={`${t.irq === 2 ? 'An NMI' : 'An IRQ'} was taken before this instruction: it is the first of the interrupt's routine`}>{t.irq === 2 ? 'NMI' : 'IRQ'}</span> : null}
+                  <TraceIns text={text} ill={ins?.ill ?? false} /></td>
+                <td className={c('a')}>{h2(t.a)}</td><td className={c('x')}>{h2(t.x)}</td><td className={c('y')}>{h2(t.y)}</td><td className={c('s')}>{h2(t.s)}</td>
+                <td className="mono trace-flags"><TraceFlags p={t.p} was={was ? was.p : null} /></td>
+                <td />
               </tr>);
           })}
         </tbody></table>

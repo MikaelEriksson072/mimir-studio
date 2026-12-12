@@ -3449,10 +3449,39 @@ button.dbg-flag.dbg-flag-set:hover { border-color: var(--accent-hi); }
 .reasm-dbg-poke input:first-child { flex: 1 1 45%; }
 .reasm-dbg-poke input:nth-child(2) { flex: 1 1 55%; }
 .reasm-dbg-poke-bad { color: var(--err); margin: 3px 0 0; }
-.reasm-trace td.chg { color: var(--warn); }
-.reasm-trace tr.trace-out td { color: var(--fg-3); }
-.reasm-trace tr.trace-irq td { border-top: 1px dashed var(--hint); }
-.reasm-trace .trace-tag { margin-left: 8px; padding: 0 5px; border-radius: 3px; font: 600 10px/15px var(--font-code); color: #fff; background: var(--hint); }
+/* (the Trace tab's columns have widths of their own, so that the rows each stop brings do not move them sideways: the
+   last column takes what is left; the instruction in the listing's colours, the registers in a band, the flags set lit) */
+.reasm-trace { font-variant-numeric: tabular-nums; }
+.reasm-trace .trace-tbl { table-layout: fixed; font-family: var(--font-code); }
+.trace-tbl col.tc-n { width: calc(12ch + 16px); }
+.trace-tbl col.tc-at { width: calc(22ch + 16px); }
+.trace-tbl col.tc-ins { width: calc(30ch + 16px); }
+.trace-tbl col.tc-r { width: calc(2ch + 20px); }
+.trace-tbl col.tc-p { width: calc(8ch + 26px); }
+.trace-tbl th { font-family: var(--font-ui); position: sticky; top: 26px; z-index: 1; background: var(--bg); border-bottom: 0; box-shadow: inset 0 -1px 0 var(--line); }
+.trace-tbl th.reg { color: var(--syn-hw); }
+.trace-tbl td { padding-top: 2px; padding-bottom: 2px; border-bottom: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-2); }
+.trace-tbl .tc-num { text-align: right; }
+.trace-tbl td.tc-num { color: var(--fg-3); }
+.trace-tbl .reg { text-align: center; padding-left: 0; padding-right: 0; }
+.trace-tbl td.reg { color: var(--fg); background: color-mix(in srgb, var(--syn-hw) 6%, transparent); }
+.trace-tbl td.reg.chg { color: var(--warn); font-weight: 600; background: color-mix(in srgb, var(--warn) 17%, transparent); }
+.trace-tbl td.trace-flags { padding-left: 14px; letter-spacing: 0.04em; }
+.trace-tbl .fl-on { color: var(--hint); font-weight: 600; }
+.trace-tbl .fl-off { color: var(--fg-3); opacity: 0.7; }
+.trace-tbl .fl-chg { color: var(--warn); opacity: 1; border-radius: 2px; background: color-mix(in srgb, var(--warn) 20%, transparent); }
+.trace-tbl .trace-adr { color: var(--fg-2); }
+.trace-tbl .trace-name { color: var(--syn-label); }
+.trace-tbl tbody tr.odd { background: color-mix(in srgb, var(--fg) 3%, transparent); }
+.trace-tbl tbody tr:hover { background: var(--row-hover); }
+.trace-tbl tbody tr.trace-out td { opacity: 0.6; }
+.trace-tbl tbody tr.trace-out { cursor: default; }
+.trace-tbl tbody tr.trace-irq td { border-top: 1px dashed color-mix(in srgb, var(--hint) 70%, transparent); }
+.trace-tbl tbody tr.trace-irq td:first-child { box-shadow: inset 2px 0 var(--hint); }
+.trace-tbl tbody tr.trace-last { background: color-mix(in srgb, var(--accent) 13%, transparent); }
+.trace-tbl tbody tr.trace-last td:first-child { box-shadow: inset 3px 0 var(--accent); color: var(--accent-hi); }
+.reasm-trace .trace-tag { float: right; margin-left: 6px; padding: 0 5px; border-radius: 3px; font: 600 10px/15px var(--font-code); color: var(--hint); background: color-mix(in srgb, var(--hint) 18%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hint) 55%, transparent); }
+.reasm-trace .trace-tag.nmi { color: var(--bm-pink); background: color-mix(in srgb, var(--bm-pink) 18%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bm-pink) 55%, transparent); }
 .reasm-dbg-entered { margin: 8px 0 2px; padding: 7px 9px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--ok) 45%, var(--line)); background: color-mix(in srgb, var(--ok) 9%, transparent); }
 .reasm-dbg-entered p { margin: 0 0 6px; color: var(--fg-2); }
 .reasm-dbg-entered-btns { display: flex; flex-wrap: wrap; gap: 5px; }
