@@ -1572,7 +1572,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   const [pic, setPic] = useState<{ p: VicScreen; n: number; beam: RasterBeam | null; lines: (VicLineUse | null)[]; writes: VicWriteMark[]; sprites: VicSpriteShow[]; media: MediaTimeline | null } | null>(null);
   /** (stopped, `now`: this frame as far as the beam has got; running, the last frame drawn whole, or slower than the
    *  C64, `slow`: the picture as the beam draws it, the frame before after the beam) */
-  const showPic = (m: AsmC64, now: boolean, slow = false) => setPic(x => ({ p: slow ? m.pictureSoFar() : m.picture(now), n: (x?.n ?? 0) + 1, beam: m.beam(), lines: m.vicLines(now || slow), writes: m.vicWrites(now || slow), sprites: slow ? m.vicSpritesSoFar() : m.vicSprites(now), media: m.timeline() }));
+  const showPic = (m: AsmC64, now: boolean, slow = false) => setPic(x => ({ p: slow ? m.pictureSoFar() : m.picture(now), n: (x?.n ?? 0) + 1, beam: m.beam(), lines: slow ? m.vicLinesSoFar() : m.vicLines(now), writes: m.vicWrites(now || slow), sprites: slow ? m.vicSpritesSoFar() : m.vicSprites(now), media: m.timeline() }));
   /** a frame of a run backwards' film (RunBack.picture): the picture the run had drawn then, with its raster lines, the
    *  marks of its writes to the VIC and its sprites' boxes, the raster beam at the film's time in it (RunBack.marks), and
    *  the timeline at its time */

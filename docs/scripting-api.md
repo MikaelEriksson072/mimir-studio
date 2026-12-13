@@ -1282,7 +1282,7 @@ From `debug.c64(…)`.
 | <a id="api-t-dbgC64-screen"></a>`screen()` | the text screen's 25 lines | [a list](#api-t-list) of [texts](#api-t-text) |
 | <a id="api-t-dbgC64-picture"></a>`picture()` | the VIC's picture: { width, height, pixels }, a C64 colour a pixel | [picture](#api-t-picture) |
 | <a id="api-t-dbgC64-sprites"></a>`sprites()` | the sprites as the VIC drew them in the last frame | [a list](#api-t-list) |
-| <a id="api-t-dbgC64-vicLines"></a>`vicLines()` | what the VIC had on each raster line of the last frame | [a list](#api-t-list) |
+| <a id="api-t-dbgC64-vicLines"></a>`vicLines()` | what the VIC had on each raster line of the last frame: the cycles it took (bad, sprites, waited) and what it showed (gfx: border, display, d011, d016, d018, bank, vc, rc, screen, colours, sprites) | [a list](#api-t-list) |
 | <a id="api-t-dbgC64-vicWrites"></a>`vicWrites()` | the writes to the VIC in the last frame, each with its line and cycle | [a list](#api-t-list) |
 | <a id="api-t-dbgC64-type"></a>`type(text)` | into the keyboard buffer (10 characters at most) |  |
 | <a id="api-t-dbgC64-keys"></a>`keys(["a", "space"])` | the keys held down from now on (none: let go) |  |

@@ -11,6 +11,7 @@ import { findC64Roms } from '../src/node';
 import { beamPixel, VIC_SCREEN } from '../src/c64/vicscreen';
 import { VicBeam, vicFrame, VIC_BANK, type VicWrite } from '../src/c64/vic-beam';
 import { baCycles, badCycles, baRuns } from '../src/c64/vic-lines';
+import { lineGfxOf, lineGfxText, type VicLineGfx } from '../src/c64/vic-line-gfx';
 import type { AsmC64Options } from '../src/asm-c64';
 import { readPng } from './helpers/png';
 
@@ -182,6 +183,57 @@ describe.skipIf(!roms)('a running C64\'s screen against VICE', () => {
     expect(now.slice(0, 120).every(u => u && !u.before)).toBe(true);
     expect(now.slice(120).every(u => u && u.before)).toBe(true);
     expect(taking(now)).toEqual(taking(ready));
+  });
+
+  it('says what the VIC showed on each raster line: the border, or the mode and where the line\'s graphics are in memory', () => {
+    const run = (prg: Uint8Array, frames: number) => {
+      const c = { ok: true, entry: 0x080e, entryFrom: 'basic', asm: { prg, written: new Uint8Array(0x10000) }, check: { names: new Map(), lines: [] } };
+      const m = new AsmC64(c as unknown as ConstructorParameters<typeof AsmC64>[0], { roms: roms! } as AsmC64Options);
+      m.runFor(frames * FRAME_CYCLES, null);
+      return m;
+    };
+    const text = (ls: ReturnType<AsmC64['vicLines']>, L: number) => lineGfxText(ls[L]!.gfx!, L).join(' · ');
+    // the KERNAL's screen: the borders, rows of 40 from $0400 and $D800 in the character ROM's upper case
+    const loop = run(new Uint8Array([0x01, 0x08, 0x0b, 0x08, 0x0a, 0x00, 0x9e, 0x32, 0x30, 0x36, 0x32, 0x00, 0x00, 0x00, 0x00, 0x4c, 0x0e, 0x08]), 3);
+    const ready = loop.vicLines();
+    expect(text(ready, 50)).toBe('Upper border: no graphics, the border\'s colour only');
+    expect(text(ready, 51)).toBe('Text · character row 0, pixel row 0 · screen $0400-$0427, colour RAM $D800-$D827 · characters $1000-$17FF (the character ROM: upper case)');
+    expect(text(ready, 99)).toBe('Text · character row 6, pixel row 0 · screen $04F0-$0517, colour RAM $D8F0-$D917 · characters $1000-$17FF (the character ROM: upper case)');
+    expect(text(ready, 250)).toBe('Text · character row 24, pixel row 7 · screen $07C0-$07E7, colour RAM $DBC0-$DBE7 · characters $1000-$17FF (the character ROM: upper case)');
+    expect(text(ready, 251)).toBe('Lower border: no graphics, the border\'s colour only');
+    for (let L = 51; L < 251; L++) expect(ready[L]!.gfx).toMatchObject({ border: false, display: true, bad: (L - 51) % 8 === 0, bank: 0, vc: 40 * ((L - 51) >> 3), rc: (L - 51) & 7, screen: 0x0400 + 40 * ((L - 51) >> 3), changed: 0, sprites: 0 });
+    // FLI: a bitmap at $6000 in bank 1, each line's colours read from the screen $D018 has on it ($4000 + $400 × the
+    // line's low bits; the first three characters not read from memory), $D018 written in cycle 15 on line 52
+    const fli = run(fixture('fli.prg'), 60).vicLines();
+    for (let L = 53; L < 148; L++) {
+      const row = (L - 51) >> 3;
+      expect(fli[L]!.gfx).toMatchObject({ display: true, bad: true, bank: 1, vc: 40 * row, rc: (L - 51) & 7, screen: 0x4000 + 0x400 * (L & 7) + 40 * row, colours: 40 * row });
+    }
+    expect(text(fli, 100)).toBe('Bitmap · character row 6, pixel row 1 · bitmap $6000-$7F3F: the line\'s bytes $6781, $6789 … $68B9 · screen $50F0-$5117 (their colours)');
+    expect(text(fli, 52)).toMatch(/ · \$D018 written in cycle 15 changes the rest of the line$/);
+    // FLD: no row in lines 51-148 (no bad line: idle), the bottom border opened, sprite 0 drawn in it
+    const fld = run(fixture('fld.prg'), 60).vicLines();
+    for (let L = 51; L < 149; L++) expect(fld[L]!.gfx).toMatchObject({ border: false, display: false });
+    expect(text(fld, 100)).toBe('Idle state: no row of the screen, the byte at $3FFF in black');
+    expect(text(fld, 260)).toBe('Border opened, idle state: no row of the screen, the byte at $3FFF in black · sprite 0 drawn on it');
+    // the line buffer kept: row 0's screen drawn on and on under the charsets switched in the middle of the line
+    const buffer = run(fixture('buffer.prg'), 60).vicLines();
+    expect(text(buffer, 100)).toBe('Text · character row 0, pixel row 4 · screen $0400-$0427, colour RAM $D800-$D827 · characters $1000-$17FF (the character ROM: upper case) · $D018 written in cycle 30 changes the rest of the line');
+    expect(text(buffer, 148)).toMatch(/^Text · character row 0, pixel row 4 · screen \$0400-\$0427, .* · characters \$1800-\$1FFF \(the character ROM: lower case\) · /);
+    // sprites.asm: the eight drawn on lines 61-81 (sprite 3 twice as tall to 102)
+    const sprites = run(fixture('sprites.prg'), 100).vicLines();
+    expect(sprites[70]!.gfx!.sprites).toBe(0xff);
+    expect(sprites[90]!.gfx!.sprites).toBe(0x08);
+    // stopped on line 120: as picture(true) draws it, the lines from the beam's on as the C64 stands now; as the beam
+    // draws (vicLinesSoFar), the frame before's from there
+    loop.runUntil(loop.untilLine(120), 100_000);
+    const now = loop.vicLines(true), so = loop.vicLinesSoFar();
+    expect(now.slice(51, 120).every(u => !u!.gfx!.ahead && !u!.gfx!.before)).toBe(true);
+    expect(now.slice(120, 312).every(u => u!.gfx!.ahead)).toBe(true);
+    expect(text(now, 200)).toMatch(/^Text · character row 18, pixel row 5 · .* \(the beam is not there yet: as the C64 stands now\)$/);
+    expect(so.slice(0, 120).every(u => !u!.gfx!.before)).toBe(true);
+    expect(so.slice(120).every(u => u!.gfx!.before)).toBe(true);
+    expect(text(so, 200)).toMatch(/ \(the frame before\)$/);
   });
 
   it('says where each write to the VIC was made in the frame, and by which instruction', () => {
@@ -675,5 +727,81 @@ describe('vicFrame', () => {
     // the next frame's top: open (the background, $3fff is 0) with the carry, the border without it
     expect(vicFrame(start(), [], ram, color, null, one.carry).pixels[(20 - 16) * 384 + 200]).toBe(6);
     expect(vicFrame(start(), [], ram, color).pixels[(20 - 16) * 384 + 200]).toBe(14);
+  });
+});
+
+describe('the graphics of a raster line (VicBeam.gfx, lineGfxOf, lineGfxText)', () => {
+  // the text screen of vicFrame's tests: $0400, the characters at $2000 ($D018 $18), YSCROLL 3
+  const ram = new Uint8Array(0x10000), color = new Uint8Array(0x400);
+  ram.fill(0x20, 0x0400, 0x07e8); ram.fill(0xff, 0x3000, 0x303f); ram[0x07f8] = 0xc0;
+  const regs = () => { const r = new Array(VIC_BANK + 1).fill(0); Object.assign(r, { 0x00: 100, 0x01: 100, 0x11: 0x1b, 0x15: 0x01, 0x16: 0x08, 0x18: 0x18, 0x20: 14, 0x21: 6, 0x27: 1 }); return r; };
+  const at = (line: number, cycle: number) => line * 63 + cycle;
+  /** a frame drawn from the start with the writes, and the next frame's start: the frame's lines */
+  const frame = (writes: VicWrite[] = []) => {
+    const b = new VicBeam({ ram, color, chars: null }, regs(), { clock: 0, line: 0, cycle: 0 });
+    for (const w of writes) b.write(w.at, w.reg, w.value);
+    b.run(at(312, 0));
+    return { b, line: (L: number) => lineGfxOf(b.gfx(true), L) };
+  };
+
+  it('keeps each line of the frame: the border, the rows of the screen with VC and RC, the bad lines and where the screen was read', () => {
+    const { line } = frame();
+    expect(line(50)).toMatchObject({ border: true });
+    expect(line(251)).toMatchObject({ border: true });
+    expect(line(51)).toMatchObject({ border: false, display: true, bad: true, d011: 0x1b, d016: 0x08, d018: 0x18, bank: 0, vc: 0, rc: 0, screen: 0x0400, colours: 0, changed: 0 });
+    expect(line(60)).toMatchObject({ bad: false, vc: 40, rc: 1, screen: 0x0428, colours: 40 });
+    expect(line(250)).toMatchObject({ vc: 960, rc: 7, screen: 0x07c0 });
+    // the sprite: Y 100, drawn on lines 101-121
+    expect([100, 101, 121, 122].map(L => line(L)!.sprites)).toEqual([0, 1, 1, 0]);
+    // (the frame being drawn has none yet; the copy's own go on by themselves)
+    const { b } = frame();
+    expect(lineGfxOf(b.gfx(false), 60)).toBe(null);
+    const c = b.clone();
+    c.run(at(312 + 100, 0));
+    expect(lineGfxOf(c.gfx(false), 60)).toMatchObject({ vc: 40 });
+    expect(lineGfxOf(b.gfx(false), 60)).toBe(null);
+  });
+
+  it('takes the registers at the line\'s first graphics fetch, and tells a write that changed the mode or the memory later in the line', () => {
+    const { line } = frame([
+      { at: at(100, 10), reg: 0x18, value: 0x1a }, { at: at(100, 30), reg: 0x18, value: 0x1c },
+      { at: at(110, 20), reg: 0x16, value: 0x18 }, { at: at(120, 20), reg: 0x20, value: 1 }, { at: at(130, 20), reg: 0x18, value: 0x1d },
+      { at: at(140, 54), reg: 0x11, value: 0x5b }, { at: at(150, 40), reg: VIC_BANK, value: 3 },
+    ].sort((a, b) => a.at - b.at));
+    // (written in cycle 10: before the fetch, the line's own; in cycle 30: a change)
+    expect(line(100)).toMatchObject({ d018: 0x1a, changed: 30, changedReg: 0x18 });
+    expect(line(101)).toMatchObject({ d018: 0x1c, changed: 0 });
+    expect(line(110)).toMatchObject({ changed: 20, changedReg: 0x16 });
+    // (a colour is not of the graphics' place; $D018's lowest bit is not used)
+    expect(line(120)!.changed).toBe(0);
+    expect(line(130)!.changed).toBe(0);
+    // (ECM written after the line's fetches: the next line's)
+    expect(line(140)).toMatchObject({ d011: 0x1b, changed: 0 });
+    expect(line(141)!.d011).toBe(0x5b);
+    expect(line(150)).toMatchObject({ bank: 0, changed: 40, changedReg: 0x40 });
+    expect(line(151)!.bank).toBe(3);
+  });
+
+  it('says it in words: the border, idle state, each mode with its memory, the row, a change, the sprites, a line not drawn yet', () => {
+    const g = (o: Partial<VicLineGfx>): VicLineGfx => ({ border: false, display: true, bad: false, d011: 0x1b, d016: 0x08, d018: 0x14, bank: 0, vc: 80, rc: 3, screen: 0x0450, colours: 80, changed: 0, changedReg: 0, sprites: 0, ...o });
+    const say = (o: Partial<VicLineGfx>, L = 70) => lineGfxText(g(o), L);
+    expect(say({ border: true }, 30)).toEqual(['Upper border: no graphics, the border\'s colour only']);
+    expect(say({ border: true, d011: 0x0b, changed: 30, changedReg: 0x18 }, 100)).toEqual(['Lower border: no graphics, the border\'s colour only', 'the screen is off ($D011 bit 4 is 0)']);
+    expect(say({})).toEqual(['Text', 'character row 2, pixel row 3', 'screen $0450-$0477, colour RAM $D850-$D877', 'characters $1000-$17FF (the character ROM: upper case)']);
+    // (bank 3: the characters in RAM, $D000 of the VIC's 16 KB not the character ROM there)
+    expect(say({ bank: 3, d018: 0x16, d016: 0x18, screen: 0xc450 })).toEqual(['Multicolour text', 'character row 2, pixel row 3', 'screen $C450-$C477, colour RAM $D850-$D877', 'characters $D800-$DFFF']);
+    expect(say({ d011: 0x5b, d018: 0x18 })).toEqual(['Extended colour text', 'character row 2, pixel row 3', 'screen $0450-$0477, colour RAM $D850-$D877', 'characters $2000-$21FF']);
+    expect(say({ d011: 0x3b, d018: 0x18 })).toEqual(['Bitmap', 'character row 2, pixel row 3', 'bitmap $2000-$3F3F: the line\'s bytes $2283, $228B … $23BB', 'screen $0450-$0477 (their colours)']);
+    expect(say({ d011: 0x3b, d016: 0x18, d018: 0x10, bank: 2, screen: 0x8450 })).toEqual(['Multicolour bitmap', 'character row 2, pixel row 3', 'bitmap $8000-$9F3F (its $1000-$1FFF the character ROM): the line\'s bytes $8283, $828B … $83BB', 'screen $8450-$8477 (their colours), colour RAM $D850-$D877']);
+    expect(say({ d011: 0x7b })[0]).toBe('Invalid mode (ECM with BMM or MCM): black');
+    // (the row of the line buffer for characters, VC's for a bitmap; one not at a row's start)
+    expect(say({ vc: 200, colours: 0, screen: 0x0400 }).slice(1, 3)).toEqual(['character row 0, pixel row 3', 'screen $0400-$0427, colour RAM $D800-$D827']);
+    expect(say({ vc: 3, colours: 3, screen: 0x0403 })[1]).toBe('VC $003, not at a row\'s start, pixel row 3');
+    expect(say({ display: false })).toEqual(['Idle state: no row of the screen, the byte at $3FFF in black']);
+    expect(say({ display: false, d011: 0x5b, bank: 1 }, 260)).toEqual(['Border opened, idle state: no row of the screen, the byte at $79FF in black']);
+    expect(say({ changed: 30, changedReg: 0x18, sprites: 0x81 }).slice(4)).toEqual(['$D018 written in cycle 30 changes the rest of the line', 'sprites 0, 7 drawn on it']);
+    expect(say({ changed: 22, changedReg: 0x40, sprites: 4 }).slice(4)).toEqual(['$DD00 (the bank) written in cycle 22 changes the rest of the line', 'sprite 2 drawn on it']);
+    expect(say({ ahead: true }).at(-1)).toBe('characters $1000-$17FF (the character ROM: upper case) (the beam is not there yet: as the C64 stands now)');
+    expect(say({ border: true, before: true }, 300)).toEqual(['Lower border: no graphics, the border\'s colour only (the frame before)']);
   });
 });

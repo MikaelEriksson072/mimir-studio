@@ -806,7 +806,9 @@ test('the re-assembler\'s debugger goes on from a VICE snapshot: the whole C64 a
   await expect(screen.getByRole('group', { name: /^Writes to the VIC in the frame .*: \d+/ })).toBeAttached();
   // (the pointer went to Views in the head: back on the line)
   await page.mouse.move(...at);
-  await expect(aim).toHaveAttribute('aria-label', / · (the VIC took no cycles: the CPU had all 63|.*BA low in cycles? [\d–, ]+, \d+ cycles? · the CPU waited \d+ of 63)( \(the frame before\))?$/);
+  // (what the VIC took of it, then what it shows on it: the border, idle state or a mode with its row)
+  await expect(aim).toHaveAttribute('aria-label', / · (the VIC took no cycles: the CPU had all 63|.*BA low in cycles? [\d–, ]+, \d+ cycles? · the CPU waited \d+ of 63)( \(the frame before\))? · ((Upper|Lower) border: no graphics|(Border opened, idle|Idle) state: no row of the screen|(Border opened · )?(Text|Multicolour text|Bitmap|Multicolour bitmap|Extended colour text|Invalid mode \(ECM with BMM or MCM\): black) · (character row \d+|VC \$[0-9A-F]{3}, not at a row's start), pixel row [0-7] · screen \$[0-9A-F]{4}-)/);
+  await expect(aim.locator('.c64s-raster-gfx')).toBeVisible();
   await bar.getByRole('button', { name: 'Stop' }).click();
   await expect(toast(page, /^Debugging stopped\. Stopped at \$/)).toBeVisible();
 });

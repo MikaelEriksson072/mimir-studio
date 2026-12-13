@@ -21,7 +21,7 @@
  * shows the C64's screen after a reset (resetIdle), the others an empty screen. */
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { baCycles, badCycles, baRuns, beamPixel, c64SpeedText, h4, ioRegister, VIC_BANK, C64_SPEEDS, C64_TURBO, C64_BACKGROUND, C64_BORDER, C64_TEXT, h2, resetScreen, SCREEN_C64, screenRowText, screenSize, VIC_SCREEN, type RasterBeam, type MediaTimeline, type ScreenSize, type ScriptScreen, type VicLineUse, type VicScreen, type VicSpriteShow, type VicWriteMark } from '@mimir/core';
+import { baCycles, badCycles, baRuns, beamPixel, c64SpeedText, h4, ioRegister, lineGfxText, VIC_BANK, C64_SPEEDS, C64_TURBO, C64_BACKGROUND, C64_BORDER, C64_TEXT, h2, resetScreen, SCREEN_C64, screenRowText, screenSize, VIC_SCREEN, type RasterBeam, type MediaTimeline, type ScreenSize, type ScriptScreen, type VicLineUse, type VicScreen, type VicSpriteShow, type VicWriteMark } from '@mimir/core';
 import { SCREEN_SQUARE, screenOnText, screenSquareAt, screenSquareText, type ScreenOn } from '@mimir/core';
 import { makePrg, shotOffText, shotPictures, shotSource, SHOT_LOAD, writePicture, type ScreenShot, type ShotPicture } from '@mimir/core';
 import { charRom } from '../lib/charrom';
@@ -482,20 +482,25 @@ function SpriteBoxes({ shows, scale, pw, ph }: { shows: VicSpriteShow[]; scale: 
   );
 }
 
+/** a tag's parts, each unbroken, the tag wrapping between them */
+const tagParts = (parts: string[]) => parts.join(' · ').split(' · ').map((t, i) => <Fragment key={i}>{i ? ' ' : ''}<span>{i ? `· ${t}` : t}</span></Fragment>);
+
 /** the raster line under the pointer (Raster on), dashed in the accent colour, its words on the side away from the
  *  pointer (`x`: the pointer's pixel): its $D012 and bit 7 of $D011, what the VIC took of it (`use`; false: not
- *  known), and debugging (`click`) that a click runs to it */
+ *  known), and debugging (`click`) that a click runs to it; under them, on a line of their own, what the VIC showed on
+ *  it (use.gfx: the border, or the mode and where in memory the line's graphics are) */
 type RasterAim = { line: number; x: number };
 function AimLine({ aim, scale, pw, click, use }: { aim: RasterAim; scale: number; pw: number; click: boolean; use: VicLineUse | null | undefined | false }) {
   const y = aim.line - VIC_SCREEN.firstLine;
   const parts = [`${click ? 'Click: run to raster line' : 'Raster line'} ${aim.line} · $D012 $${h2(aim.line & 0xff).toUpperCase()}, $D011 bit 7 ${aim.line >> 8}`];
   if (use !== false) parts.push(lineUseText(use));
+  const gfx = use && use.gfx ? lineGfxText(use.gfx, aim.line) : [];
   return (
-    <div className="c64s-raster aim" role="group" aria-label={parts.join(' · ')} style={{ top: y * scale, height: Math.max(1, scale) }}>
-      <span className={cx('c64s-raster-tag', y < 24 && 'below', aim.x > pw / 2 ? 'left' : 'right')} aria-hidden="true">
-        {/* (each part unbroken, the tag wrapping between them) */}
-        {parts.join(' · ').split(' · ').map((t, i) => <Fragment key={i}>{i ? ' ' : ''}<span>{i ? `· ${t}` : t}</span></Fragment>)}
-      </span>
+    <div className="c64s-raster aim" role="group" aria-label={[...parts, ...gfx].join(' · ')} style={{ top: y * scale, height: Math.max(1, scale) }}>
+      <div className={cx('c64s-raster-tag', y < 24 && 'below', aim.x > pw / 2 ? 'left' : 'right')} aria-hidden="true">
+        {tagParts(parts)}
+        {gfx.length > 0 && <div className="c64s-raster-gfx">{tagParts(gfx)}</div>}
+      </div>
     </div>
   );
 }
@@ -953,7 +958,7 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
       <pre className="sr-only" aria-label="Text on the C64 screen">{lines.join('\n')}</pre>
       {keys && (more => <p className="c64s-note c64s-keys"><span className="c64s-line">{keys.hint}</span>{more && <HelpTip label="How the C64 screen is used here" align="right">{more}</HelpTip>}</p>)([keys.more,
         aimOn ? 'With Raster on, a click on a line of the picture runs on to that raster line, fast (a breakpoint stops it first).' : '',
-        shownLines ? 'The bars at its left edge are the cycles the VIC takes of each line (red: a bad line, cyan: sprites); point at a line for its numbers.' : '',
+        shownLines ? 'The bars at its left edge are the cycles the VIC takes of each line (red: a bad line, cyan: sprites); point at a line for its numbers and what the VIC shows on it.' : '',
         shownWrites ? 'The dots are the program\'s writes to the VIC, where the beam was: point at one for the write, click it for its instruction.' : ''].filter(Boolean).join(' '))}
       {/* (the Assembler's, its screen after a reset: no line of how to print on it, only the letters' note) */}
       {!screen && resetIdle ? (font.state === 'none' ? <p className="c64s-note">The letters are Mimir's own: VICE's character ROM was not found (Settings → Toolchain → VICE).</p> : null)

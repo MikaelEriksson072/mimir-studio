@@ -373,7 +373,7 @@ export function c64Session(ctx: DebugCtx, c: DebugC64Ctx, where: unknown, opts: 
     screen: () => c64ScreenLines(m.m),
     picture() { const p = m.picture(true); return { width: p.width, height: p.height, pixels: p.pixels.slice() }; },
     sprites: () => m.vicSprites(true).map(s => Object.freeze({ ...s })),
-    vicLines: () => m.vicLines(true).map(u => (u ? Object.freeze({ ...u }) : null)),
+    vicLines: () => m.vicLines(true).map(u => (u ? Object.freeze({ ...u, gfx: u.gfx ? Object.freeze({ ...u.gfx }) : null }) : null)),
     vicWrites: () => m.vicWrites(true).map(w => Object.freeze({ ...w })),
     type(text: unknown) {
       const keys = [...String(text)].map(ch => (ch === '\r' || ch === '\n' ? 0x0d : ch.toUpperCase().charCodeAt(0) & 0xff)).slice(0, 10);

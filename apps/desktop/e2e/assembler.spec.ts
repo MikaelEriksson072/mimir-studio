@@ -533,15 +533,25 @@ test('the Assembler in the whole C64: RUN typed at READY, stopped at the program
   // each; the line under the pointer says its numbers (one pixel at a time to a bad line: a line can be under a pixel)
   await expect(screen.getByRole('group', { name: /^Cycles the VIC took, line by line/ })).toHaveAttribute('aria-label', /: 25 bad lines, sprite fetches on 0 lines, the CPU waited [\d,]+ cycles in the frame$/);
   await screenHelp('The bars at its left edge are the cycles the VIC takes of each line (red: a bad line, cyan: sprites)');
-  let badLine = '';
+  // (and under them, on a line of their own, what the VIC shows on the line: the KERNAL's text screen, the row and its
+  // pixel row, the screen's and colour RAM's 40 bytes, the character ROM)
+  const shows = (n: number) => ` · Text · character row ${(n - 51) >> 3}, pixel row ${(n - 51) & 7} · screen $${(0x400 + 40 * ((n - 51) >> 3)).toString(16).toUpperCase().padStart(4, '0')}-`;
+  let badLine = '', badN = 0;
   for (let dy = -2; dy <= 3 && !badLine; dy++) {
     const at = await onLine(99);
     await page.mouse.move(at[0], at[1] + dy);
     const label = (await aim.getAttribute('aria-label'))!, n = Number(/line (\d+)/.exec(label)![1]);
-    if ((n - 51) % 8 === 0) badLine = label;
-    else expect(label).toContain(' · the VIC took no cycles: the CPU had all 63');
+    expect(label).toContain(shows(n));
+    if ((n - 51) % 8 === 0) { badLine = label; badN = n; }
+    else expect(label).toContain(' · the VIC took no cycles: the CPU had all 63 · Text · ');
   }
-  expect(badLine).toMatch(/ · bad line: BA low in cycles 11–53, 43 cycles · the CPU waited \d+ of 63$/);
+  const row = (badN - 51) >> 3, scr = (a: number) => (a + 40 * row).toString(16).toUpperCase().padStart(4, '0');
+  expect(badLine).toMatch(new RegExp(` · bad line: BA low in cycles 11–53, 43 cycles · the CPU waited \\d+ of 63 · Text · character row ${row}, pixel row 0 · screen \\$${scr(0x400)}-\\$${scr(0x427)}, colour RAM \\$${scr(0xd800)}-\\$${scr(0xd827)} · characters \\$1000-\\$17FF \\(the character ROM: upper case\\)$`));
+  // (the tag's second line, below the first)
+  const gfxRow = aim.locator('.c64s-raster-gfx');
+  await expect(gfxRow).toHaveText(`Text · character row ${row}, pixel row 0 · screen $${scr(0x400)}-$${scr(0x427)}, colour RAM $${scr(0xd800)}-$${scr(0xd827)} · characters $1000-$17FF (the character ROM: upper case)`);
+  expect((await gfxRow.boundingBox())!.y).toBeGreaterThan((await aim.locator('.c64s-raster-tag > span').first().boundingBox())!.y);
+  await shot(page, '9b-raster-line-graphics');
   await page.mouse.move(0, 0);
 
   // Continue: it waits for a key in the C64's own time; a breakpoint on the store, a key typed on the screen

@@ -2136,6 +2136,9 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 /* (its two parts, the registers and the cycle, on two lines where one is too narrow for them) */
 .c64s-raster-tag { position: absolute; bottom: calc(100% + 3px); width: max-content; max-width: calc(100% - 8px); padding: 1px 5px; border-radius: 4px; background: rgb(0 0 0 / 0.72); color: #fff; font: 10.5px/1.35 var(--font-code); overflow: hidden; }
 .c64s-raster-tag > span { white-space: nowrap; }
+/* (under the line's numbers, on a line of its own: what the VIC showed on it, in a lighter blue) */
+.c64s-raster-gfx { color: #bfe0ff; }
+.c64s-raster-gfx > span { white-space: nowrap; }
 .c64s-raster-tag.below { bottom: auto; top: calc(100% + 3px); }
 /* (each line's words edged in its colour: the beam's white, the raster interrupt's amber; the interrupt's line faint
    while $D01A does not enable it) */

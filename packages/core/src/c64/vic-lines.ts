@@ -3,6 +3,7 @@
  * read; and how many cycles the CPU waited for it in the line. A whole C64's run (AsmC64) keeps them for the frame the
  * VIC is drawing and the one before, as Sindri's VIC runs them, so that what is shown is what the run did. */
 import type { C64 } from '@mimir/sindri';
+import type { VicLineGfx } from './vic-line-gfx';
 
 /** a PAL frame: raster lines and cycles a line */
 const LINES = 312, CYCLES = 63;
@@ -22,6 +23,9 @@ export interface VicLineUse {
   waited: number;
   /** from the frame before: stopped, the lines from the raster beam's on are the frame before's */
   before: boolean;
+  /** what the VIC showed on the line, as the picture shown with the lines has it (AsmC64.vicLines; null: the VIC that
+   *  draws the picture did not draw the line) */
+  gfx?: VicLineGfx | null;
 }
 
 /** how many cycles of the line BA was low in */

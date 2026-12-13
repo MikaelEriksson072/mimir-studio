@@ -340,6 +340,10 @@ describe.skipIf(!roms)('a run backwards, its film', () => {
       expect(k!.sprites).toEqual(then.sprites);
       // (the program's frame: the screen's 25 bad lines or none, its two writes at line 255)
       if (bad[bad.length - 1]?.n !== f.n) bad.push({ n: f.n, bad: k!.lines.filter(u => u?.bad).length });
+      // (what the VIC showed on the lines too: the screen's 200 rows of pixels, or none and the border with the screen off)
+      const shownRows = k!.lines.filter(u => u?.gfx?.display && !u.gfx.border).length;
+      expect(shownRows).toBe(k!.lines.filter(u => u?.bad).length * 8);
+      expect(k!.lines[30]?.gfx?.border).toBe(true);
       expect(k!.writes).toMatchObject([{ reg: 0x20, line: 255, ins: 'inc $d020' }, { reg: 0x11, line: 255, ins: 'sta $d011' }]);
       // the beam is in the frame, its raster interrupt's line the frame's; while one frame is shown it goes up
       expect(k!.beam.line).toBeGreaterThanOrEqual(0);

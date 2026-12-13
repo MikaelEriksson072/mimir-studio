@@ -6166,6 +6166,33 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     strålens rad och den förra därifrån. Prövat mot fixturerna: KERNAL:s skärm 25 bad lines (51, 59 … 243, CPU:n väntar
     43 i en `jmp`-loop), FLI en bad line på varje rad från 52 (BA låg från cykel 15, efter `$D011` i cykel 13), FLD
     ingen på raderna 50–149, och spriten i den öppnade nedre ramen på sina 21 rader (cykel 54–58).
+  - **Grafiken på en rad** (2026-12-13, användaren: "I debug läget, när du pekar på en rasterline, vilja jag också
+    se vad grafiken ligger på den raden. Så lägg till en rad till efter d012, d011."): taggen vid linjen under
+    pekaren har en andra rad (ljusblå, `.c64s-raster-gfx`) under radens siffror, med vad VIC:en visade på raden, som
+    bilden har den: *Upper border: no graphics, the border's colour only* (med *the screen is off ($D011 bit 4 is 0)*),
+    *Idle state: no row of the screen, the byte at $3FFF in black* (`$39FF` med ECM, i VIC:ens bank; *Border opened,
+    idle state* i en öppnad ram) eller läget och var radens grafik ligger i minnet, t.ex. *Text · character row 6,
+    pixel row 0 · screen $04F0-$0517, colour RAM $D8F0-$D917 · characters $1000-$17FF (the character ROM: upper
+    case)* eller *Bitmap · character row 6, pixel row 1 · bitmap $6000-$7F3F: the line's bytes $6781, $6789 … $68B9 ·
+    screen $50F0-$5117 (their colours)*. Lägena: *Text*, *Multicolour text*, *Extended colour text* (bara 64
+    tecken, t.ex. `$2000-$21FF`), *Bitmap*, *Multicolour bitmap* (med colour RAM) och *Invalid mode (ECM with BMM or MCM): black*.
+    Därtill en skrivning till `$D011`/`$D016`/`$D018`/banken som ändrade läget eller minnet efter radens första
+    grafikhämtning (*$D018 written in cycle 30 changes the rest of the line*), spritarna med pixlar på raden utanför
+    ramen (*sprites 0, 3 drawn on it*), och stillastående en rad strålen inte nått än (*the beam is not there yet: as
+    the C64 stands now*: bilden ritas vidare därifrån som C64:an står nu) eller, när bilden visas som strålen ritar
+    (långsammare än C64:an), en rad från bildrutan före. Gruppens `aria-label` har den efter radens siffror.
+    Uppgifterna är den ritande VIC:ens (`VicBeam`): vid radens cykel 15 sparas `$D011` (ECM och BMM som grafiken
+    hämtas i, en cykel sent), `$D016`, `$D018`, banken, display/idle, bad line, VC och RC; i cykel 16 om den
+    vertikala ramen är på; i cykel 54 var radbuffertens sista tecken lästes (`vmlAt[39]`: det första kan vara läst
+    utan buss, FLI:s tre första), varifrån skärmens 40 byte och deras plats i colour RAM räknas; spritarna med
+    pixlar under raden. Tecknens rad är radbuffertens (radbufferttricket visar rad 0:s skärm vidare), en bitmaps
+    VC:s. Tre tal per rad i två bildrutor (`gfx(last)`, `c64/vic-line-gfx.ts`: `lineGfxOf`, `lineGfxText`), som
+    kopieras med `clone()` och följer med C64:ans dåtid och Run backs film (`KeptFrame.gfx`). `VicLineUse.gfx` från
+    `AsmC64.vicLines(now)` (stillastående från en kopia som ritat klart bildrutan, som `picture(true)`) och nya
+    `vicLinesSoFar()` (som `pictureSoFar`); skripts `debug.live.vicLines()` har `gfx` också. Prövat mot fixturerna:
+    KERNAL:s skärm, FLI (skärmen `$4000 + $400 ×` radens låga bitar), FLD (idle på 51–148, spriten i den öppnade
+    ramen), radbufferttricket (rad 0:s skärm under teckenuppsättningar bytta mitt på raden) och sprites.asm.
+    Inte byggt: läget för varje del av en rad som ändras mitt på (bara den första ändringen sägs).
   - **Registerskrivningar på bilden** (samma dag, användarens önskan): med *Raster* på har huvudet brytaren *Writes*
     (på från början, sparad som `writes` med skärmens inställningar). Den lägger en prick över bilden för varje
     skrivning programmet gjort till VIC:ens register i bildrutan, där strålen var när den gjordes: på skrivcykelns

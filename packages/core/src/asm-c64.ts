@@ -26,6 +26,7 @@ import { ScreenWatch } from './screen-watch';
 import { h2, h4 } from './util/hex';
 import { RasterLog, rasterSummary, type RasterSource, type RasterSummary } from './asm-raster';
 import { linesOf, VicLineLog, type VicLineUse, type VicLinesKept } from './c64/vic-lines';
+import { lineGfxOf, type VicLineGfx } from './c64/vic-line-gfx';
 import { Profile, type ProfileWhere } from './asm-profile';
 import { MediaLog, type MediaTimeline } from './c64/media-log';
 import { C64Past, type PastInput, type PastMark } from './c64/time-travel';
@@ -62,12 +63,20 @@ function writeMarks(ws: readonly VicWrite[], frameAt: number, before: boolean, f
 /** What a run backwards' film keeps of a frame besides its picture (AsmC64.frameKept): its raster lines, the writes
  *  to the VIC's registers made in it (`writesAt`: the cycle the frame began at), the sprites drawn, and the raster beam
  *  as the frame was done. */
-export interface KeptFrame { lines: VicLinesKept | null; writes: readonly VicWrite[]; writesAt: number; sprites: readonly VicSpriteShow[]; beam: RasterBeam }
+export interface KeptFrame {
+  lines: VicLinesKept | null; writes: readonly VicWrite[]; writesAt: number; sprites: readonly VicSpriteShow[]; beam: RasterBeam;
+  /** what the VIC showed on each of its lines (VicBeam.gfx; null: not kept) */
+  gfx?: Int32Array | null;
+}
 /** A kept frame's raster lines, writes and sprites as a run forwards shows those of the last frame drawn whole
  *  (vicLines, vicWrites, vicSprites). */
 export function keptMarks(k: KeptFrame): { lines: (VicLineUse | null)[]; writes: VicWriteMark[]; sprites: VicSpriteShow[] } {
-  return { lines: k.lines ? linesOf(k.lines) : [], writes: writeMarks(k.writes, k.writesAt, false), sprites: [...k.sprites] };
+  const g = k.gfx;
+  return { lines: k.lines ? withGfx(linesOf(k.lines), L => (g ? lineGfxOf(g, L) : null)) : [], writes: writeMarks(k.writes, k.writesAt, false), sprites: [...k.sprites] };
 }
+
+/** raster lines with what the VIC showed on each (VicLineUse.gfx) */
+const withGfx = (lines: (VicLineUse | null)[], gfx: (L: number) => VicLineGfx | null): (VicLineUse | null)[] => lines.map((u, L) => (u ? { ...u, gfx: gfx(L) } : null));
 
 /** Turbo: the whole C64 run as fast as the computer manages (C64_SPEEDS' last) */
 export const C64_TURBO = 0;
@@ -1260,8 +1269,25 @@ export class AsmC64 {
 
   /** What the VIC took of each raster line (0-311) from the CPU: its bad lines and sprite fetches (BA low) and the
    *  cycles the CPU waited for it. Running, the last frame the VIC drew whole (as picture()); stopped (`now`), this
-   *  frame above the raster beam's line and the frame before from there on (VicLineUse.before). */
-  vicLines(now = false): (VicLineUse | null)[] { return this.lines.lines(now ? this.m.vic.line : null); }
+   *  frame above the raster beam's line and the frame before from there on (VicLineUse.before). With each, what the
+   *  VIC showed on the line (VicLineUse.gfx) as picture() has it: stopped, the lines the beam has not got to as the C64
+   *  stands now (VicLineGfx.ahead). */
+  vicLines(now = false): (VicLineUse | null)[] {
+    const d = this.drawer, lines = this.lines.lines(now ? this.m.vic.line : null);
+    if (!now) { const g = d.gfx(true); return withGfx(lines, L => lineGfxOf(g, L)); }
+    const ahead = d.clone();
+    ahead.finish();
+    const g = ahead.gfx(true), line = d.line, cycle = d.cycle;
+    // (a line's graphics are taken at its cycle 15)
+    return withGfx(lines, L => lineGfxOf(g, L, L > line || (L === line && cycle <= 15) ? 'ahead' : null));
+  }
+
+  /** The raster lines as pictureSoFar has them: this frame's down to the raster beam, the frame before's from its line
+   *  on (VicLineUse.before, and VicLineGfx.before for what the VIC showed on them). */
+  vicLinesSoFar(): (VicLineUse | null)[] {
+    const d = this.drawer, now = d.gfx(false), last = d.gfx(true), line = d.line, cycle = d.cycle;
+    return withGfx(this.lines.lines(this.m.vic.line), L => (L < line || (L === line && cycle > 15) ? lineGfxOf(now, L) : lineGfxOf(last, L, 'before')));
+  }
 
   /** The writes to the VIC's registers (and its bank) of a frame, each where the raster beam was and with the
    *  instruction that made it (a read-modify-write's two one mark): running, the last frame drawn whole (as picture());
@@ -1277,7 +1303,7 @@ export class AsmC64 {
    *  raster lines, the writes to the VIC's registers and the sprites drawn in it, and the raster beam as it is now,
    *  just past the frame's end. Taken in the instruction the frame ended in, as RunBack takes its frames. */
   frameKept(): KeptFrame {
-    return { lines: this.lines.done(this.m.vic.line), writes: this.lastWrites ?? [], writesAt: this.lastFrameAt, sprites: this.drawer.shown, beam: this.beam() };
+    return { lines: this.lines.done(this.m.vic.line), writes: this.lastWrites ?? [], writesAt: this.lastFrameAt, sprites: this.drawer.shown, beam: this.beam(), gfx: this.drawer.gfx(true).slice() };
   }
 
 

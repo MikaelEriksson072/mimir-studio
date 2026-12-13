@@ -4,6 +4,7 @@
  * the VIC has done its own of that cycle, so that a program that changes the screen, a character set, a sprite's
  * pointer or its picture while the beam is on its way down is drawn as the beam found each of them. */
 import { VIC_SCREEN, type VicScreen, type VicSpriteShow } from './vicscreen';
+import { GFX_BAD, GFX_BORDER, GFX_CELL, GFX_CHANGED, GFX_DISPLAY, GFX_MASKS, GFX_REG, GFX_SEEN, GFX_SPRITES, GFX_WORDS } from './vic-line-gfx';
 
 /** A write to the VIC during a frame: register `reg` ($00-$3f), or its bank (`reg` VIC_BANK, `value` 0-3), made in
  *  cycle `at` of the frame (raster line × 63 + the line's cycle, 0-62, as Sindri counts them) */
@@ -185,6 +186,10 @@ export class VicBeam {
   /** the byte the VIC read in the first half of the cycle being drawn (VICE's last_read_phi1): what the CPU reads
    *  where nothing drives the bus in its half (openBus) */
   private phi1 = 0xff;
+  /** what it showed on each raster line (vic-line-gfx.ts: GFX_WORDS numbers a line, lineGfxOf reads them): this
+   *  frame's so far, and the last frame drawn whole's */
+  private gNow = new Int32Array(LINES * GFX_WORDS);
+  private gLast = new Int32Array(LINES * GFX_WORDS);
 
   /**
    * `mem`: the memory it reads (as it is when it reads); `regs`: its registers ($00-$3f) and bank (at VIC_BANK) now;
@@ -239,6 +244,10 @@ export class VicBeam {
     return b as unknown as VicBeam;
   }
 
+  /** What it showed on each raster line (lineGfxOf reads a line of it): of the last frame drawn whole (`last`), or of
+   *  this one so far (the lines the beam has not got to: none). Its own: not to be written to. */
+  gfx(last: boolean): Int32Array { return last ? this.gLast : this.gNow; }
+
   /** the cycle (counted as the C64's) the frame being drawn started in */
   get frameStart(): number { return this.clock - (this.line * CYCLES + this.cycle); }
 
@@ -271,6 +280,16 @@ export class VicBeam {
     this.touch(clock);
     const r = this.regs;
     if (pcByte != null) this.pcByte = pcByte;
+    // (the mode, the memory or the bank changed after the line's first graphics fetch, while it has more: told with
+    // the line's graphics, the first time in the line)
+    const c = this.cycle;
+    if (c >= 15 && c <= 53) {
+      const k = reg === 0x11 ? 0 : reg === 0x16 ? 1 : reg === 0x18 ? 2 : reg === VIC_BANK ? 3 : -1;
+      if (k >= 0 && (value ^ r[reg]) & GFX_MASKS[k as 0 | 1 | 2 | 3]) {
+        const g = this.gNow, o = this.line * GFX_WORDS + 1;
+        if (!((g[o] >> GFX_CHANGED) & 63)) g[o] |= (c << GFX_CHANGED) | (k << GFX_REG);
+      }
+    }
     if (reg === VIC_BANK) { r[VIC_BANK] = value & 3; return; }
     if (reg >= 0x20 && reg <= 0x2e) this.grey |= 1 << (reg - 0x20);
     else if (reg === 0x17) {
@@ -339,6 +358,8 @@ export class VicBeam {
     this.frames++;
     this.shown = this.showing; this.showing = [];
     this.sShow.fill(-1);
+    const g = this.gLast;
+    this.gLast = this.gNow; this.gNow = g; g.fill(0);
   }
 
   /** Sprite `n` is started on line `L` at the picture's pixel `x` (its row's first), `ink` whether the row has a pixel
@@ -391,6 +412,13 @@ export class VicBeam {
     // the graphics fetch (the first half of the cycle), into the pipe the pixels take them from a cycle later
     this.g1 = this.g0; this.code1 = this.code0; this.col1 = this.col0;
     this.g0 = 0; this.code0 = 0; this.col0 = 0;
+    // (the line's graphics as its first fetch has them: the registers, display state, VC and RC; where its line
+    // buffer was read from, the border and the sprites are added later in the line)
+    if (s === 15) {
+      const g = this.gNow, o = L * GFX_WORDS;
+      g[o] = (d011 & ~0x60) | (gmode & 0x60) | (r[0x16] << 8) | (r[0x18] << 16) | (r[VIC_BANK] << 24) | (this.display ? GFX_DISPLAY : 0) | (bad ? GFX_BAD : 0) | GFX_SEEN;
+      g[o + 1] |= this.vc | (this.rc << 10);
+    }
     if (s >= 15 && s <= 54) {
       const ecm = (gmode & 0x40) !== 0;
       if (this.display) {
@@ -436,6 +464,9 @@ export class VicBeam {
         this.vmlAt[this.vmli] = (this.vc << 16) | (r[VIC_BANK] << 14) | ca;
       } else { this.vmlCode[this.vmli] = 0xff; this.vmlColor[this.vmli] = this.pcByte & 15; this.vmlAt[this.vmli] = -1; }
     }
+    // (where the line buffer the line was drawn from was read, once a bad line in it has read all it reads: its last
+    // character's place, which the last bad line read also where its first ones were not read, FLI's)
+    if (s === 54) { const g = this.gNow, o = L * GFX_WORDS; g[o + 2] = this.vmlAt[39]; g[o] |= GFX_CELL; }
     if (s === 57) {
       if (this.rc === 7) { this.vcbase = this.vc; this.display = false; }
       if (bad) this.display = true;
@@ -517,6 +548,7 @@ export class VicBeam {
       const rsel = (d011 & 8) !== 0, top = rsel ? 51 : 55, bottom = rsel ? 251 : 247;
       if (L === bottom) this.vborder = true; else if (L === top && d011 & 0x10) this.vborder = false;
       if (s === 16 && !this.vborder && this.mainBorder) flipAt = d016 & 8 ? 0 : 7;
+      if (s === 16 && this.vborder) this.gNow[L * GFX_WORDS] |= GFX_BORDER;
     } else if (s === 54) { if (!(d016 & 8) && !this.mainBorder) { flipAt = 7; flipTo = true; } }
     else if (s === 56) { if (d016 & 8 && !this.mainBorder) { flipAt = 0; flipTo = true; } }
     const grey = this.grey;
@@ -532,7 +564,7 @@ export class VicBeam {
     const border = r[0x20] & 15, bg0 = r[0x21] & 15;
     const ecm = (d011 & 0x40) !== 0, bmm = (d011 & 0x20) !== 0, mcBefore = (d016 & 0x10) !== 0, mcAfter = (r[0x16] & 0x10) !== 0, xs = d016 & 7;
     let mb = this.mainBorder, gbuf = this.gbuf, gcode = this.gcode, gcol = this.gcol, gphase = this.gphase, gpair = this.gpair;
-    let pending = this.sPending, active = this.sActive, touchedSprites = 0, touchedGraphics = 0;
+    let pending = this.sPending, active = this.sActive, touchedSprites = 0, touchedGraphics = 0, drawn = 0;
     const sX = this.sX;
     if (sprites) for (let n = 0; n < 8; n++) sX[n] = r[n * 2] | (r[0x10] >> n & 1 ? 0x100 : 0);
     for (let p = 0; p < 8; p++) {
@@ -589,7 +621,7 @@ export class VicBeam {
           if (this.sPix[n]) { won = n; pix = this.sPix[n]; here |= m; }
         }
         // (the sprites with a pixel here touch the graphics' foreground, and each other where they are two or more)
-        if (here) { if (f) touchedGraphics |= here; if (here & (here - 1)) touchedSprites |= here; }
+        if (here) { if (f) touchedGraphics |= here; if (here & (here - 1)) touchedSprites |= here; if (!mb) drawn |= here; }
         // (behind the graphics it gives way to their foreground)
         if (won >= 0 && !(r[0x1b] >> won & 1 && f)) {
           if (pix === 1) { c = r[0x25] & 15; src = 5; } else if (pix === 3) { c = r[0x26] & 15; src = 6; } else { c = r[0x27 + won] & 15; src = 7 + won; }
@@ -605,6 +637,7 @@ export class VicBeam {
     this.gbuf = gbuf; this.gcode = gcode; this.gcol = gcol; this.gphase = gphase; this.gpair = gpair;
     this.sPending = pending; this.sActive = active;
     this.spriteSprite |= touchedSprites; this.spriteGraphics |= touchedGraphics;
+    if (drawn) this.gNow[L * GFX_WORDS + 1] |= drawn << GFX_SPRITES;
   }
 }
 
