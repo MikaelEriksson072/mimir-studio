@@ -13,7 +13,7 @@
  * device on Wi-Fi alone has none to send. Its screen is then drawn from the C64's memory (core Ultimate.picture), a
  * few times a second, and sent to the window as the same `frame` events; there is no sound that way. */
 import type { WebContents } from 'electron';
-import { findUltimates, Ultimate, UltimateError, UltimateStreams } from '@mimir/core/node';
+import { findUltimates, Ultimate, UltimateError, UltimatePictures, UltimateStreams } from '@mimir/core/node';
 import type { ToolchainSettings, UltimateInputEvent } from '@mimir/core';
 import { CHANNELS, type UltimateRequest, type UltimateResult, type UltimateStreamEvent } from '../../shared/ipc';
 
@@ -67,10 +67,11 @@ async function watch(u: Ultimate, video: boolean, audio: boolean, to: WebContent
   to.on('did-start-navigation', nav as never);
   if (memory) {
     // the first picture within the request, so that what is wrong (the password, the address) is its answer
-    const chars = memory.chars ?? null, every = 1000 / memory.rate;
+    // (the pictures keep what they read: most are two reads, every fourth a whole one)
+    const pictures = new UltimatePictures(u, memory.chars ?? null), every = memory.rate > 0 ? 1000 / memory.rate : 0;
     let on = true, number = 0;
     const show = async () => {
-      const p = await u.picture(chars);
+      const p = await pictures.next();
       if (on && watching === mine) tell(to, { kind: 'frame', number: number++, width: p.width, height: p.height, pixels: p.pixels, lost: 0, ...(p.hidden ? { hidden: true } : {}) });
     };
     mine.streams = { close: () => { on = false; return Promise.resolve(); } };
@@ -79,14 +80,16 @@ async function watch(u: Ultimate, video: boolean, audio: boolean, to: WebContent
       throw e;
     }
     if (watching !== mine) return { ok: false, kind: 'refused', error: 'The window went away before the C64\'s memory was read' };
-    void (async () => {
+    // (rate 0: the one picture, and no more until the window asks again. A read halts the C64's CPU while its bytes
+    // are copied, which a program that counts cycles does not survive: this is the way to look at such a one)
+    if (every > 0) void (async () => {
       // a read that fails now and then (the device busy with a file) is waited out; three in a row end it
       for (let failed = 0; on && watching === mine;) {
         const t0 = Date.now();
         try { await show(); failed = 0; } catch (e) {
           if (++failed >= 3) { if (watching === mine) void endWatch({ kind: 'end', error: e instanceof Error ? e.message : String(e) }); return; }
         }
-        await new Promise((r) => setTimeout(r, Math.max(10, every - (Date.now() - t0))));
+        await new Promise((r) => setTimeout(r, Math.max(2, every - (Date.now() - t0))));
       }
     })();
     return { ok: true, at: u.shown, watching: { video: null, audio: null } };

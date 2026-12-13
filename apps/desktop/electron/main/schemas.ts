@@ -428,7 +428,7 @@ export const ultimateSchema = z.discriminatedUnion('op', [
     z.object({ kind: z.literal('release_all') }).strict(),
   ])).min(1).max(64) }).strict(),
   z.object({ op: z.literal('key'), codes: z.array(z.number().int().min(0).max(255)).min(1).max(10) }).strict(),
-  z.object({ op: z.literal('watch'), video: z.boolean(), audio: z.boolean(), memory: z.object({ rate: z.number().min(0.2).max(10), chars: z.instanceof(Uint8Array).refine(b => b.length === 0x1000, 'not a character ROM').optional() }).strict().optional() }).strict(),
+  z.object({ op: z.literal('watch'), video: z.boolean(), audio: z.boolean(), memory: z.object({ rate: z.number().min(0).max(50), chars: z.instanceof(Uint8Array).refine(b => b.length === 0x1000, 'not a character ROM').optional() }).strict().optional() }).strict(),
 ]);
 
 /** the guide's page to print (some MB of HTML at most) and the name the dialog suggests */

@@ -8913,7 +8913,41 @@ VICE:s där inställningarna har ett, annars Mimirs egna bokstäver. Huvudproces
 (`watch` med `memory: { rate, chars }`) och skickar bilden som samma `frame`-händelser; tre misslyckade läsningar
 i rad avslutar det med enhetens ord.
 
-Fotens val *Picture from* säger vilket: *Stream (with sound)* eller *Memory, 1/2/5/10 a second* (sparas). Svarar
+**Snabbare bilder.** Användaren, när bilden ur minnet prövats: "det hackar mycket, men det beror nog på att det
+går genom wifi", och på frågan vad som hackar: "Bilden i Mimir". Det som kostar är anropen (vart och ett en egen
+anslutning, över Wi-Fi tiotals millisekunder), inte bytena. `UltimatePictures` (kärnan, `next()`) behåller därför
+det som lästs mellan bilderna: varje bild läser registren `$D000-$D01D` (spritarnas platser, läget, scrollen,
+minnespekarna) och det bilden mest består av (skärmen i textlägena, bitmappen i bitmaplägena, den i en läsning
+om 8000 bytes): två läsningar. Var fjärde bild, och den första, är hel: också färgregistren `$D020-$D02E`,
+banken, färgminnet, skärmen i ett bitmapläge, teckenuppsättningen och alla spritar som är på. Genast, vilken tur
+det än är: minne som VIC:en pekats om till (en annan skärm, teckenuppsättning eller bitmap, ett annat läge), en
+sprite vars data inte lästs, och färgregistren när en sprite slås på eller av. En färg som ändras syns alltså
+några bilder sent. En enhet som inte ger 8000 bytes i en läsning får bitmappen i delar om 4 KB från och med då.
+Valet har också *Memory, 25 a second*; statusraden säger hur många det
+blir.
+
+**En läsning stannar C64:an.** Användaren, med 10 och 25 bilder i sekunden på demot Aloft (Genesis Project, 2026,
+en Sparkle-disk): "det crashar, på ultimate nu … den laddar på ultimate som det ska, men när jag skriver run... så
+blir skärmen svart, kör jag på 1x ser jag lite mer av starten innan det blir svart", och "det blir svart både på
+ultimate och mimir". Firmwarens källkod (`c64_subsys.cc`, `dma_load_raw_buffer`; `c64.cc`, `stop(false)` och
+`resume()`) säger varför: en minnesläsning stannar 6510:n (vid en säker R/W-följd, annars tvingat), kopierar alla
+bytes i ett stycke och släpper den igen: ett stopp per läsning, så långt som kopian, ungefär en millisekund för
+skärmen och åtta för en bitmap, medan VIC:en, CIA:ernas timrar och diskdrivens kod går vidare. Ett program som
+räknar cykler (rasteravbrott i kedja, en snabbladdare) tål inte det, och ju fler läsningar desto förr träffas det.
+Slutsatsen är min ur källkoden och användarens iakttagelse; ingen stopptid är mätt. Därför:
+
+- *Memory, on a click* (hastighet 0): en bild läses när fönstret öppnas och sedan bara när *Take a picture* klickas
+  (knappen finns i foten i det läget); däremellan läses inget, och tangenterna och joysticken (13.2k), som inte
+  stannar CPU:n, går till C64:an ändå. Statusraden: `384 × 272 · a still picture from the C64's memory: Take a
+  picture reads it again · no sound`.
+- Förvalet är åter 2 bilder i sekunden, statusraden slutar med `· each read halts the C64 a moment`, valets
+  hjälptext säger risken och vad som väljs för ett demo, och toasten när fönstret går över till minnet säger den.
+
+Användaren på den riktiga enheten, tillfrågad om Aloft går att köra med *Memory, on a click* valt: "Ja, den går".
+Inte prövat: en bild tagen mitt i en laddning eller en tidskritisk del.
+
+Fotens val *Picture from* säger vilket: *Stream (with sound)*, *Memory, on a click* eller *Memory, 1/2/5/10/25 a
+second* (sparas). Svarar
 enheten att den saknar kabel (`kind: 'cable'`) när strömmen är vald går fönstret själv över till *Memory, 2 a
 second* och säger det i en toast; *Sound* är då grå, och statusraden säger `384 × 272 · drawn from the C64's
 memory, 1.9 a second · no sound`. Gränserna, som valets hjälptext säger: bilden är den registren ger i
@@ -8958,11 +8992,16 @@ en egen teckenuppsättning och en hires-bitmap, ett lösenord som saknas) och e2
 kabel (toasten, *Memory, 2 a second*, bilden med ett tecken, den följer `$D020`, `$D01E/$D01F` läses aldrig, valet
 sparas, *Stream* när kabeln finns, och stängt läses inget mer). Inte prövat mot den riktiga enheten av den som
 bygger: hur många bilder i sekunden det blir över Wi-Fi, och hur mycket läsningarna stör ett program som går.
+Bilderna efter varandra: fem test till i `ultimate-picture.test.ts` (READY: fem läsningar, sedan tre bilder om
+två, sedan en hel; en teckenuppsättning, en sprite och en spritepekare lästa genast; en bitmap i en läsning; en
+enhet som ger mindre åt gången; det som ligger under I/O-området sägs i varje bild). E2e-testets steg har
+*Memory, on a click*: inget läses förrän *Take a picture* klickas, och då en hel bild (fem läsningar).
 Användaren, på sin Commodore 64 Ultimate (firmware 1.1.0) över Wi-Fi utan kabel, 2026-12-13: "Ja, bilden kommer".
 Takten och störningen är inte mätta.
 
 Mina val, inte användarens ord: bilden ur minnet som reserv och att fönstret går över till den av sig självt,
-två bilder i sekunden till att börja med, att CPU:n inte hålls stilla medan en bild läses;
+två bilder i sekunden till att börja med, var fjärde bild hel, bilden på ett klick för program som inte tål
+läsningarna, att CPU:n inte hålls stilla medan en bild läses;
 ett eget fönster som står kvar (inte en del av dialogen), knapparna under bilden,
 att ljudet tas emot också när det är avslaget, att bilden ritas med kvadratiska pixlar i Mimirs palett, att Esc
 stänger fönstret.

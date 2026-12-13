@@ -38,6 +38,10 @@ export function UltimateScreen({ toast, onWindow }: { toast: (msg: string, kind?
   const [said, setSaid] = useState<string | null>(null);
   const [seen, setSeen] = useState<Seen>(NONE);
   const memory = win.from === 'memory';
+  /** the memory's picture only when it is asked for: nothing is read in between */
+  const still = memory && win.rate === 0;
+  /** a picture is on the canvas (a still one read anew keeps it there meanwhile) */
+  const drawn = useRef(false);
   const [again, setAgain] = useState(0);
 
   useEffect(() => {
@@ -63,6 +67,7 @@ export function UltimateScreen({ toast, onWindow }: { toast: (msg: string, kind?
       image ??= ctx.createImageData(f.width, f.height);
       ultimateFrameRgba(f, pal, image.data);
       ctx.putImageData(image, 0, 0);
+      drawn.current = true;
     };
     const off = kr.onUltimateStream(e => {
       if (!alive) return;
@@ -91,7 +96,7 @@ export function UltimateScreen({ toast, onWindow }: { toast: (msg: string, kind?
       if (r.ok) { setState('on'); count(); return; }
       if (r.kind === 'cable' && !memory) {
         // no cable for the streams: the picture from the C64's memory instead (the effect runs anew)
-        toast(`${r.error.replace(/: connect a network cable.*$/, '')}. Until it has one the picture is drawn from the C64's memory instead, without sound`, 'warn');
+        toast(`${r.error.replace(/: connect a network cable.*$/, '')}. Until it has one the picture is drawn from the C64's memory instead, without sound. Each read of the memory halts the C64's CPU for a moment: a demo or a fast loader may crash from it, and for those the choice under the picture has Memory, on a click`, 'warn');
         setWin({ from: 'memory' });
         return;
       }
@@ -205,7 +210,8 @@ export function UltimateScreen({ toast, onWindow }: { toast: (msg: string, kind?
   const status = state === 'asking' ? (memory ? `Reading the memory of the C64 in ${name}…` : `Asking ${name} to send its picture and sound…`)
     : state === 'failed' ? said ?? 'The picture ended'
     : said ? said
-    : seen.fps && memory ? `384 × ${seen.height ?? 272} · drawn from the C64's memory, ${seen.fps} a second · no sound${seen.hidden ? ' · part of the VIC\'s memory is under the I/O area ($D000-$DFFF), where it is not seen' : ''}`
+    : still && seen.height ? `384 × ${seen.height} · a still picture from the C64's memory: Take a picture reads it again · no sound${seen.hidden ? ' · part of the VIC\'s memory is under the I/O area ($D000-$DFFF), where it is not seen' : ''}`
+    : seen.fps && memory ? `384 × ${seen.height ?? 272} · drawn from the C64's memory, ${seen.fps} a second · no sound · each read halts the C64 a moment${seen.hidden ? ' · part of the VIC\'s memory is under the I/O area ($D000-$DFFF), where it is not seen' : ''}`
     : seen.fps ? `${seen.height ? `384 × ${seen.height}` : '384 wide'} · ${seen.fps} frames/s${seen.rate ? ` · sound ${seen.rate} Hz` : ''}${seen.lost ? ` · ${seen.lost} packet${seen.lost === 1 ? '' : 's'} lost` : ''}`
     : 'Waiting for the first frame…';
   const keysHint = keySaid ? keySaid
@@ -224,7 +230,7 @@ export function UltimateScreen({ toast, onWindow }: { toast: (msg: string, kind?
       <div className={cx('ult-screen-body', focus && 'keys')} tabIndex={0} aria-label="The C64 Ultimate: keys typed here go to its keyboard"
         onKeyDown={e => onKey(e, true)} onKeyUp={e => onKey(e, false)} onFocus={onFocus} onBlur={() => { setFocus(false); letGo(); }}>
         <canvas ref={canvas} width={384} height={272} aria-label="The C64 Ultimate's picture" />
-        {(state !== 'on' || (!seen.fps && said)) && <p className="ult-screen-over">{status}</p>}
+        {(state !== 'on' || (!seen.fps && said && !still)) && !(still && state === 'asking' && drawn.current) && <p className="ult-screen-over">{status}</p>}
       </div>
       <p className="ult-screen-info">
         <span className={cx('ult-screen-hint', keySaid && 'err')} aria-label="Keys on the C64 Ultimate" title={keysHint}>{keysHint}</span>
@@ -233,9 +239,9 @@ export function UltimateScreen({ toast, onWindow }: { toast: (msg: string, kind?
       <div className="ult-screen-foot">
         <select className="ult-screen-from" aria-label="Picture from" value={memory ? `m${win.rate}` : 'stream'}
           onChange={e => setWin(e.target.value === 'stream' ? { from: 'stream' } : { from: 'memory', rate: +e.target.value.slice(1) })}
-          title={'Where the picture comes from. Stream: the picture and the sound as the device sends them, every frame; they leave through its Ethernet port only, so it needs a network cable, also when it is reached over Wi-Fi. Memory: the screen drawn from the C64\'s memory, read so many times a second; it works over Wi-Fi, has no sound, and shows what the VIC-II\'s registers say at the moment of the read (no raster effects). Each picture is five to fifteen reads, and a read holds the C64\'s CPU for a moment, which code that counts cycles may notice: fewer a second disturb less'}>
+          title={'Where the picture comes from. Stream: the picture and the sound as the device sends them, every frame; they leave through its Ethernet port only, so it needs a network cable, also when it is reached over Wi-Fi. Memory: the screen drawn from the C64\'s memory, read so many times a second; it works over Wi-Fi, has no sound, and shows what the VIC-II\'s registers say at the moment of the read (no raster effects). Most pictures are two reads (the registers, and the screen or the bitmap), every fourth a whole one of five to fifteen, so a colour that changes shows a few pictures late. Mind: a read halts the C64\'s CPU while its bytes are copied (about a millisecond for the screen, eight for a bitmap). A program that counts cycles, as most demos and fast loaders do, can crash from that: for those choose Memory, on a click (nothing is read until Take a picture is clicked; the keys and the joystick go to the C64 all the same), or the stream, which does not touch the C64'}>
           <option value="stream">Stream (with sound)</option>
-          {ULTIMATE_MEMORY_RATES.map(r => <option key={r} value={`m${r}`}>Memory, {r} a second</option>)}
+          {ULTIMATE_MEMORY_RATES.map(r => <option key={r} value={`m${r}`}>{r ? `Memory, ${r} a second` : 'Memory, on a click'}</option>)}
         </select>
         <select className="ult-screen-from" aria-label="Keys on the C64 Ultimate screen" value={buffer ? 0 : win.joy} disabled={buffer} onChange={e => setWin({ joy: Number(e.target.value) as 0 | 1 | 2 })}
           title={buffer ? 'This device takes no joystick over the network: its firmware has no call for it' : 'What the PC\'s keys are when the picture has the focus: the C64\'s keyboard, or with a joystick the arrow keys (or 8 2 4 6 on the number pad) its directions and Right Ctrl (or 0 on the number pad) its fire button; the other keys stay the keyboard\'s. Most games read the joystick in port 2'}>
@@ -246,6 +252,7 @@ export function UltimateScreen({ toast, onWindow }: { toast: (msg: string, kind?
         <button className="btn small" disabled={!!busy} onClick={() => void machine('reset', 'The C64 is reset')} title="The C64's reset line: the program in memory stays, the C64 starts anew"><Icon name="reset" size={13} />Reset</button>
         <button className="btn small" disabled={!!busy} onClick={() => void machine('pause', 'The C64 is paused: its CPU is held (the timers go on)')} title="Hold the CPU (DMA): the picture stands still, the timers go on"><Icon name="pause" size={13} />Pause</button>
         <button className="btn small" disabled={!!busy} onClick={() => void machine('resume', 'The C64 runs on')} title="Let the CPU go on"><Icon name="play" size={13} />Resume</button>
+        {still && state !== 'failed' && <button className="btn small" disabled={state === 'asking'} onClick={() => setAgain(n => n + 1)} title="Read the C64's memory once and draw the picture: five to fifteen reads, each halting the C64's CPU for a moment"><Icon name="camera" size={13} />Take a picture</button>}
         {state === 'failed' && <button className="btn small" onClick={() => setAgain(n => n + 1)} title="Ask the device again to send its picture and sound">Try again</button>}
         <button className="btn small ghost" onClick={onWindow} title="The C64 Ultimate window: its drives, its memory, its keyboard, the address">Window…</button>
       </div>

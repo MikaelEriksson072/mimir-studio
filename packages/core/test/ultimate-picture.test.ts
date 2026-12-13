@@ -2,7 +2,7 @@
 // where its streams need a network cable. Against the tests' made device, whose memory read gives its memory.
 import { afterEach, describe, expect, it } from 'vitest';
 import { vicScreen, vicState } from '../src';
-import { Ultimate, UltimateError } from '../src/node';
+import { Ultimate, UltimateError, UltimatePictures } from '../src/node';
 import { fakeUltimate, type FakeUltimate } from './helpers/fake-ultimate';
 
 /** a character ROM whose character n has the byte n in each of its eight rows */
@@ -58,7 +58,7 @@ describe('the C64\'s screen drawn from its memory', () => {
     expect(p.pixels.every((c) => c === 14)).toBe(true);
   });
 
-  it('a multicolour bitmap in bank 3 with sprites: the bitmap in parts, the sprites that are on, neighbours in one read', async () => {
+  it('a multicolour bitmap in bank 3 with sprites: the bitmap in one read, the sprites that are on, neighbours in one read', async () => {
     fake = await fakeUltimate();
     const m = fake.mem;
     atReady(fake);
@@ -73,7 +73,7 @@ describe('the C64\'s screen drawn from its memory', () => {
     m.fill(0xaa, 0xc800, 0xc840);
     const p = await new Ultimate({ host: fake.address }).picture(chars);
     expect(p.state).toMatchObject({ mode: 'mc-bitmap', bank: 3, screen: 0xcc00, bitmap: 0xe000 });
-    expect(reads(fake)).toEqual(['D000/1e', 'D020/f', 'DD00/1', 'CC00/400', 'D800/3e8', 'E000/1000', 'F000/f40', 'C400/80', 'C800/40']);
+    expect(reads(fake)).toEqual(['D000/1e', 'D020/f', 'DD00/1', 'CC00/400', 'D800/3e8', 'E000/1f40', 'C400/80', 'C800/40']);
     expect(p.hidden).toBe(false);
     expect(Buffer.from(p.pixels).equals(Buffer.from(straight(fake, 3).pixels))).toBe(true);
     // a sprite's pixel: sprite 0 (white, all bits set) at x 60, y 80: its middle
@@ -107,7 +107,7 @@ describe('the C64\'s screen drawn from its memory', () => {
     fake.mem[0xd011] = 0x3b; fake.mem[0xd018] = 0x18; fake.mem[0xd016] = 0xc8; // hires bitmap at $2000
     p = await new Ultimate({ host: fake.address }).picture(null);
     expect(p.state.mode).toBe('bitmap');
-    expect(reads(fake, n)).toEqual(['D000/1e', 'D020/f', 'DD00/1', '0400/400', '2000/1000', '3000/f40']);
+    expect(reads(fake, n)).toEqual(['D000/1e', 'D020/f', 'DD00/1', '0400/400', '2000/1f40']);
     expect(Buffer.from(p.pixels).equals(Buffer.from(straight(fake, 0, null).pixels))).toBe(true);
   });
 
@@ -116,5 +116,107 @@ describe('the C64\'s screen drawn from its memory', () => {
     const e = await new Ultimate({ host: fake.address }).picture(chars).catch((x: unknown) => x);
     expect(e).toBeInstanceOf(UltimateError);
     expect((e as UltimateError).kind).toBe('password');
+  });
+});
+
+describe('pictures one after the other: what was read is kept', () => {
+  let fake: FakeUltimate | null = null;
+  afterEach(async () => { await fake?.close(); fake = null; });
+  /** the next picture and the reads it took */
+  const next = async (p: UltimatePictures) => { const n = fake!.calls.length; const pic = await p.next(); return { pic, reads: reads(fake!, n) }; };
+
+  it('at READY: a whole picture in five reads, then three of two reads each, then a whole one again', async () => {
+    fake = await fakeUltimate();
+    atReady(fake);
+    const p = new UltimatePictures(new Ultimate({ host: fake.address }), chars);
+    const whole = ['D000/1e', 'D020/f', 'DD00/1', '0400/400', 'D800/3e8'], fast = ['D000/1e', '0400/400'];
+    const first = await next(p);
+    expect(first.reads).toEqual(whole);
+    expect(first.pic.calls).toBe(5);
+    expect(Buffer.from(first.pic.pixels).equals(Buffer.from(straight(fake, 0).pixels))).toBe(true);
+    // what is typed shows in the next picture: the screen is read every time
+    fake.mem[0x0401] = 0x81;
+    const second = await next(p);
+    expect(second.reads).toEqual(fast);
+    expect(Buffer.from(second.pic.pixels).equals(Buffer.from(straight(fake, 0).pixels))).toBe(true);
+    // a colour changed shows with the next whole picture, the fourth after the first
+    fake.mem[0xd020] = 2;
+    expect((await next(p)).pic.pixels[0]).toBe(14);
+    expect((await next(p)).reads).toEqual(fast);
+    const fifth = await next(p);
+    expect(fifth.reads).toEqual(whole);
+    expect(fifth.pic.pixels[0]).toBe(2);
+    expect(Buffer.from(fifth.pic.pixels).equals(Buffer.from(straight(fake, 0).pixels))).toBe(true);
+  });
+
+  it('reads at once what the VIC is pointed to anew: another character set, another mode, a sprite not read yet', async () => {
+    fake = await fakeUltimate();
+    const m = fake.mem;
+    atReady(fake);
+    for (let i = 0; i < 0x800; i++) m[0x2000 + i] = 0x0f;
+    m.fill(0xff, 0x3000, 0x3080);
+    const p = new UltimatePictures(new Ultimate({ host: fake.address }), null);
+    await next(p);
+    // the character set moved to $2000: the screen, the colours and the new set, not the colours' registers
+    m[0xd018] = 0x18;
+    let r = await next(p);
+    expect(r.reads).toEqual(['D000/1e', '0400/400', 'D800/3e8', '2000/800']);
+    expect(Buffer.from(r.pic.pixels).equals(Buffer.from(straight(fake, 0, null).pixels))).toBe(true);
+    // the next one is cheap again: the character set is kept
+    expect((await next(p)).reads).toEqual(['D000/1e', '0400/400']);
+    // a sprite switched on: its data is read once and the colours' registers with it, and it moves with the registers
+    // read every time
+    m[0xd015] = 1; m[0x07f8] = 0xc0; m[0xd000] = 100; m[0xd001] = 100; m[0xd027] = 1;
+    r = await next(p);
+    expect(r.reads).toEqual(['D000/1e', 'D020/f', '0400/400', '3000/40']);
+    expect(r.pic.pixels[(100 + 10 - 16) * 384 + 100 + 8 + 5]).toBe(1);
+    // (the fifth picture is a whole one: everything again)
+    expect((await next(p)).reads).toEqual(['D000/1e', 'D020/f', 'DD00/1', '0400/400', 'D800/3e8', '2000/800', '3000/40']);
+    m[0xd000] = 140;
+    r = await next(p);
+    expect(r.reads).toEqual(['D000/1e', '0400/400']);
+    expect(r.pic.pixels[(100 + 10 - 16) * 384 + 140 + 8 + 5]).toBe(1);
+    // its pointer changed to data not read yet: read at once
+    m.fill(0xff, 0x3040, 0x3080); m[0x07f8] = 0xc1;
+    expect((await next(p)).reads).toEqual(['D000/1e', '0400/400', '3040/40']);
+  });
+
+  it('a bitmap: the bitmap is read every time in one read, its colours with the whole pictures', async () => {
+    fake = await fakeUltimate();
+    const m = fake.mem;
+    atReady(fake);
+    m[0xd011] = 0x3b; m[0xd018] = 0x18; m[0xd016] = 0xd8;
+    for (let i = 0; i < 8000; i++) m[0x2000 + i] = (i * 5) & 0xff;
+    const p = new UltimatePictures(new Ultimate({ host: fake.address }), null);
+    expect((await next(p)).reads).toEqual(['D000/1e', 'D020/f', 'DD00/1', '0400/400', 'D800/3e8', '2000/1f40']);
+    m[0x2000] = 0xff;
+    const r = await next(p);
+    expect(r.reads).toEqual(['D000/1e', '2000/1f40']);
+    expect(Buffer.from(r.pic.pixels).equals(Buffer.from(straight(fake, 0, null).pixels))).toBe(true);
+  });
+
+  it('a device that gives less memory at a time gets the bitmap in parts from then on', async () => {
+    fake = await fakeUltimate();
+    const m = fake.mem;
+    atReady(fake);
+    m[0xd011] = 0x3b; m[0xd018] = 0x18;
+    for (let i = 0; i < 8000; i++) m[0x2000 + i] = (i * 3) & 0xff;
+    fake.readMost = 0x1000;
+    const p = new UltimatePictures(new Ultimate({ host: fake.address }), null);
+    const first = await next(p);
+    expect(first.reads).toEqual(['D000/1e', 'D020/f', 'DD00/1', '0400/400', '2000/1f40', '2000/1000', '3000/f40']);
+    expect(Buffer.from(first.pic.pixels).equals(Buffer.from(straight(fake, 0, null).pixels))).toBe(true);
+    expect((await next(p)).reads).toEqual(['D000/1e', '2000/1000', '3000/f40']);
+  });
+
+  it('what lies under the I/O area is said in every picture, also one that reads little', async () => {
+    fake = await fakeUltimate();
+    atReady(fake);
+    fake.mem[0xdd00] = 0x94; fake.mem[0xd018] = 0x14;
+    const p = new UltimatePictures(new Ultimate({ host: fake.address }), chars);
+    expect((await next(p)).pic.hidden).toBe(true);
+    const r = await next(p);
+    expect(r.reads).toEqual(['D000/1e', 'C400/400']);
+    expect(r.pic.hidden).toBe(true);
   });
 });

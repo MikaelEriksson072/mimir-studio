@@ -296,9 +296,9 @@ test('the C64 Ultimate\'s screen: its picture and sound in a window that stays o
       const reads = () => fake.calls.filter(c => c.route === 'machine:readmem').length;
       await titleButton(page).click();
       await win(page).getByRole('button', { name: 'Show its screen' }).click();
-      await expect(toast(page, 'has no network cable to send through (it said: No Operational Network Interface)')).toContainText('Until it has one the picture is drawn from the C64\'s memory instead, without sound');
+      await expect(toast(page, 'has no network cable to send through (it said: No Operational Network Interface)')).toContainText('Until it has one the picture is drawn from the C64\'s memory instead, without sound. Each read of the memory halts the C64\'s CPU for a moment');
       await expect(from).toHaveValue('m2');
-      await expect(state).toHaveText(/^384 × 272 · drawn from the C64's memory, [\d.]+ a second · no sound$/, { timeout: 20_000 });
+      await expect(state).toHaveText(/^384 × 272 · drawn from the C64's memory, [\d.]+ a second · no sound · each read halts the C64 a moment$/, { timeout: 20_000 });
       await expect(screen.getByRole('button', { name: 'Sound' })).toBeDisabled();
       await expect.poll(() => pixel(2, 2)).toBe('#6c5eb5');
       expect(await pixel(192, 136)).toBe('#352879');
@@ -312,14 +312,34 @@ test('the C64 Ultimate\'s screen: its picture and sound in a window that stays o
       await from.selectOption('m5');
       await expect(state).toHaveText(/drawn from the C64's memory/, { timeout: 20_000 });
       expect(JSON.parse(await page.evaluate(() => localStorage.getItem('kr.ultScreen') ?? '{}'))).toMatchObject({ from: 'memory', rate: 5 });
+      // on a click: one picture, then nothing is read until it is asked for (a read halts the C64's CPU)
+      await from.selectOption('m0');
+      await expect(state).toHaveText('384 × 272 · a still picture from the C64\'s memory: Take a picture reads it again · no sound', { timeout: 20_000 });
+      await page.waitForTimeout(400);
+      const still = reads();
+      m[0xd020] = 7;
+      await page.waitForTimeout(700);
+      expect(reads()).toBe(still);
+      expect(await pixel(2, 2)).toBe('#68372b');
+      await screen.getByRole('button', { name: 'Take a picture' }).click();
+      await expect.poll(() => pixel(2, 2)).toBe('#b8c76f');
+      await expect.poll(() => reads()).toBe(still + 5);
+      await expect(screen.locator('.ult-screen-over')).toBeHidden();
+      expect(JSON.parse(await page.evaluate(() => localStorage.getItem('kr.ultScreen') ?? '{}'))).toMatchObject({ from: 'memory', rate: 0 });
       // the cable put in: Stream shows the device's own picture, with its sound
       fake.noCable = false;
       await from.selectOption('stream');
       await expect(state).toHaveText(/frames\/s · sound 47983 Hz/, { timeout: 20_000 });
       await expect(screen.getByRole('button', { name: 'Sound' })).toBeEnabled();
       // and closed from the memory's picture: nothing more is read
-      await from.selectOption('m10');
+      await from.selectOption('m25');
       await expect(state).toHaveText(/drawn from the C64's memory/, { timeout: 20_000 });
+      // most pictures are two reads: many more pictures than whole ones
+      const seen = fake.calls.length;
+      await page.waitForTimeout(1500);
+      const since = fake.calls.slice(seen).filter(x => x.route === 'machine:readmem').map(x => x.query.address);
+      expect(since.filter(x => x === 'D000').length).toBeGreaterThan(10);
+      expect(since.filter(x => x === 'D800').length).toBeLessThan(since.filter(x => x === 'D000').length / 2);
       await expect.poll(() => fake.streams).toEqual({ video: null, audio: null });
       await screen.getByRole('button', { name: 'Close the C64 Ultimate screen' }).click();
       await expect(screen).toBeHidden();

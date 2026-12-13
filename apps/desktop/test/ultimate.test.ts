@@ -58,7 +58,10 @@ describe('ultimate:call', () => {
     expect(ok({ op: 'input', events: [] })).toBe(false);
     expect(ok({ op: 'key', codes: [0x41, 13] })).toBe(true);
     expect(ok({ op: 'key', codes: [300] })).toBe(false);
-    expect(ok({ op: 'watch', video: false, audio: false, memory: { rate: 50 } })).toBe(false);
+    expect(ok({ op: 'watch', video: false, audio: false, memory: { rate: 25 } })).toBe(true);
+    // (0: one picture, when it is asked for)
+    expect(ok({ op: 'watch', video: false, audio: false, memory: { rate: 0 } })).toBe(true);
+    expect(ok({ op: 'watch', video: false, audio: false, memory: { rate: 500 } })).toBe(false);
     expect(ok({ op: 'watch', video: false, audio: false, memory: { rate: 2, chars: new Uint8Array(100) } })).toBe(false);
   });
   it('refuses what is no call: another op, a command the device has not, an address past $ffff, more fields', () => {

@@ -37,8 +37,9 @@ export interface UltimateScreenWin {
   /** the joystick the PC's keys are with the picture in focus (0: none, the keys are the keyboard's only; 13.2k) */
   joy: 0 | 1 | 2;
 }
-/** how often the picture can be drawn from memory, times a second */
-export const ULTIMATE_MEMORY_RATES = [1, 2, 5, 10] as const;
+/** how often the picture can be drawn from memory, times a second; 0: only when it is asked for (a read halts the
+ *  C64's CPU while its bytes are copied, which a demo or a fast loader may not survive) */
+export const ULTIMATE_MEMORY_RATES = [0, 1, 2, 5, 10, 25] as const;
 
 /** the screen window's size and its sound, kept with the user's preferences (not that it was open) */
 const SCREEN_KEY = 'kr.ultScreen';

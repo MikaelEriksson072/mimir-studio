@@ -68,6 +68,8 @@ export interface FakeUltimate {
   taps: string[];
   /** a firmware from before machine:input: the call is no route of its API */
   noInput: boolean;
+  /** the most bytes one read of memory gives (0: as many as asked); a longer one is refused */
+  readMost: number;
   close(): Promise<void>;
 }
 
@@ -88,7 +90,7 @@ export async function fakeUltimate(o: FakeUltimateOptions = {}): Promise<FakeUlt
       b: { enabled: false, bus: 9, type: '1581', image: null, name: '', mode: '' },
     },
     paused: false, ran: null, resets: 0, menu: false, off: false, typed: [], takesKeys: true, comesToReady: true,
-    streams: { video: null, audio: null }, framesSent: 0, silent: false, noCable: false, held: { keys: [], joy: [[], []] }, taps: [], noInput: false,
+    streams: { video: null, audio: null }, framesSent: 0, silent: false, noCable: false, held: { keys: [], joy: [[], []] }, taps: [], noInput: false, readMost: 0,
     config: { 'Drive A Settings': { Drive: 'Enabled', 'Drive Type': '1541', 'Drive Bus ID': 8 }, 'Audio Mixer': { 'Vol UltiSid 1': '0 dB' } },
     close: async () => undefined,
   };
@@ -134,6 +136,7 @@ export async function fakeUltimate(o: FakeUltimateOptions = {}): Promise<FakeUlt
         const at = parseInt(query.address ?? '', 16), n = query.length ? +query.length : 256;
         if (!Number.isFinite(at) || at < 0 || at > 0xffff) return no(res, 400, 'Invalid address');
         if (!(n >= 1) || at + n > 0x10000) return no(res, 400, 'Memory read may not exceed $FFFF');
+        if (u.readMost && n > u.readMost) return no(res, 400, 'Length too large');
         res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': n });
         res.end(Buffer.from(u.mem.subarray(at, at + n)));
         return;

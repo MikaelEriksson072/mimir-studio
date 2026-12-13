@@ -317,38 +317,7 @@ export class Ultimate {
    * $D01E/$D01F are left alone (a read empties them). `chars`: the character ROM, which no read gives.
    */
   async picture(chars: Uint8Array | null = null): Promise<UltimatePicture> {
-    const ram = new Uint8Array(0x10000), regs = new Uint8Array(0x40), colorRam = new Uint8Array(0x400);
-    let calls = 0, hidden = false;
-    const read = (at: number, length: number): Promise<Uint8Array> => { calls++; return this.readMem(at, length); };
-    /** RAM the VIC sees, read where the bus shows RAM */
-    const see = async (at: number, length: number): Promise<void> => {
-      const end = Math.min(0x10000, at + length);
-      for (let a = at; a < end;) {
-        if (a >= 0xd000 && a < 0xe000) { hidden = true; a = 0xe000; continue; }
-        const n = Math.min(0x1000, end - a, a < 0xd000 ? 0xd000 - a : 0x10000);
-        ram.set(await read(a, n), a);
-        a += n;
-      }
-    };
-    regs.set(await read(0xd000, 0x1e));
-    regs.set(await read(0xd020, 0x0f), 0x20);
-    const bank = 3 - ((await read(0xdd00, 1))[0] & 3);
-    let st = vicState(regs, bank, ram);
-    if (st.den) {
-      await see(st.screen, 0x400);
-      st = vicState(regs, bank, ram);
-      if (st.mode !== 'bitmap') { const c = await read(0xd800, 1000); for (let i = 0; i < c.length; i++) colorRam[i] = c[i] & 15; }
-      if (st.bmm) { if (st.mode !== 'invalid') await see(st.bitmap, 8000); } else if (!st.charRom) await see(st.charset, 0x800);
-      // the sprites that are on, neighbours in one read
-      const at = [...new Set(st.sprites.filter((s) => s.on).map((s) => s.addr & 0xffff))].sort((a, b) => a - b);
-      for (let i = 0; i < at.length;) {
-        let j = i;
-        while (j + 1 < at.length && at[j + 1] === at[j] + 64) j++;
-        await see(at[i], (j - i + 1) * 64);
-        i = j + 1;
-      }
-    }
-    return { ...vicScreen(st, ram, colorRam, chars), state: st, calls, hidden };
+    return new UltimatePictures(this, chars).next();
   }
 
   /**
@@ -457,6 +426,87 @@ export function findUltimates(wait = 1500, also: string[] = [], port = 64): Prom
 /** the C64's screen drawn from its memory (Ultimate.picture): the picture, what the VIC-II was set to, how many reads
  *  it took, and whether some of the VIC's memory lies under the I/O area, where a read does not see it */
 export interface UltimatePicture extends VicScreen { state: VicState; calls: number; hidden: boolean }
+
+/**
+ * Pictures of the C64's screen drawn from its memory, one after the other (spec 13.2j): what has been read is kept,
+ * so that most pictures are two reads and not five to fifteen. Each read is a call of its own to the device, and
+ * the calls are what a picture costs (over Wi-Fi tens of milliseconds each), not the bytes.
+ * - Every picture reads the VIC-II's registers $D000-$D01D (the sprites' places, the mode, the scroll, the memory
+ *   pointers) and what the picture is mostly made of: the screen in the text modes, the bitmap in the bitmap modes.
+ * - Every `every`th picture (the first one too) is a whole one: also the colours' registers $D020-$D02E, the bank
+ *   ($DD00), the colour RAM, the screen in a bitmap mode, the character set and every sprite that is on. So a
+ *   colour that changes shows a few pictures late.
+ * - At once, whatever the turn: memory the VIC was pointed to anew (another screen, character set or bitmap, the
+ *   mode changed), a sprite whose data has not been read yet, and the colours' registers when a sprite is switched
+ *   on or off.
+ * A bitmap is asked for in one read; a device that does not give that much at a time gets it in parts from then on.
+ */
+export class UltimatePictures {
+  private readonly ram = new Uint8Array(0x10000);
+  private readonly regs = new Uint8Array(0x40);
+  private readonly colorRam = new Uint8Array(0x400);
+  private bank = 0;
+  private count = 0;
+  /** the VIC's memory as the last picture had it: the mode and where the screen, the characters and the bitmap are */
+  private layout = '';
+  /** the sprites' data read since the last whole picture, by address */
+  private readonly sprites = new Set<number>();
+  /** the most bytes asked for in one read */
+  private most = 0x2000;
+
+  constructor(private readonly device: Ultimate, private readonly chars: Uint8Array | null = null, private readonly every = 4) {}
+
+  async next(): Promise<UltimatePicture> {
+    const { ram, regs, colorRam } = this;
+    const whole = this.count++ % Math.max(1, this.every) === 0;
+    let calls = 0, hidden = false;
+    const read = (at: number, length: number): Promise<Uint8Array> => { calls++; return this.device.readMem(at, length); };
+    /** RAM the VIC sees, read where the bus shows RAM (`now` false: only looked at for what lies under the I/O) */
+    const see = async (at: number, length: number, now = true): Promise<void> => {
+      const end = Math.min(0x10000, at + length);
+      for (let a = at; a < end;) {
+        if (a >= 0xd000 && a < 0xe000) { hidden = true; a = 0xe000; continue; }
+        const n = Math.min(this.most, end - a, a < 0xd000 ? 0xd000 - a : 0x10000);
+        if (now) {
+          try { ram.set(await read(a, n), a); } catch (e) {
+            // (a firmware that gives less at a time: in parts of 4 KB from now on, as the memory window reads)
+            if (n <= 0x1000 || !(e instanceof UltimateError) || (e.kind !== 'refused' && e.kind !== 'answer')) throw e;
+            this.most = 0x1000;
+            continue;
+          }
+        }
+        a += n;
+      }
+    };
+    const on0 = regs[0x15];
+    regs.set(await read(0xd000, 0x1e));
+    // (a sprite switched on or off: the colours' registers at once, or it would have the colour of the one before it)
+    if (whole || regs[0x15] !== on0) regs.set(await read(0xd020, 0x0f), 0x20);
+    if (whole) this.bank = 3 - ((await read(0xdd00, 1))[0] & 3);
+    let st = vicState(regs, this.bank, ram);
+    if (st.den) {
+      const layout = `${st.mode} ${st.screen} ${st.charRom ? 'rom' : st.charset} ${st.bitmap}`;
+      const all = whole || layout !== this.layout;
+      this.layout = layout;
+      await see(st.screen, 0x400, all || !st.bmm);
+      st = vicState(regs, this.bank, ram);
+      if (all && st.mode !== 'bitmap') { const c = await read(0xd800, 1000); for (let i = 0; i < c.length; i++) colorRam[i] = c[i] & 15; }
+      if (st.bmm) { if (st.mode !== 'invalid') await see(st.bitmap, 8000); } else if (!st.charRom) await see(st.charset, 0x800, all);
+      // the sprites that are on, neighbours in one read: all of them in a whole picture, else those not read yet
+      if (all) this.sprites.clear();
+      const on = [...new Set(st.sprites.filter((p) => p.on).map((p) => p.addr & 0xffff))].sort((x, y) => x - y);
+      const at = on.filter((x) => !this.sprites.has(x));
+      for (const x of on) { if (this.sprites.has(x)) await see(x, 64, false); this.sprites.add(x); }
+      for (let i = 0; i < at.length;) {
+        let j = i;
+        while (j + 1 < at.length && at[j + 1] === at[j] + 64) j++;
+        await see(at[i], (j - i + 1) * 64);
+        i = j + 1;
+      }
+    } else this.layout = '';
+    return { ...vicScreen(st, ram, colorRam, this.chars), state: st, calls, hidden };
+  }
+}
 
 export interface UltimateWatch {
   video?: boolean;
