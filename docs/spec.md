@@ -8844,7 +8844,7 @@ att minnet läses med CPU:n hållen, att lösenordet sparas i klartext i appens 
 val och inte ett tredje värde för var musikblock spelas.
 
 Enhetens bild och ljud är 13.2j. Inte byggt:
-tangenter och joystick till en U64 (`machine:input`), Ultimatens meny som text (`machine:menu_screen`), dess
+Ultimatens meny som text (`machine:menu_screen`), dess
 inställningar i ett eget fönster (kärnan har `config`/`setConfig`), dess filsystem (filer på USB-stickan, skapa
 avbilder där), drive B i Build & Run, bandet, Debug mot den riktiga maskinen (brytpunkter finns inte i API:et),
 Cheats mot dess minne, skriptens API mot den, och F5 eller *Play music* med Ultimaten som förval.
@@ -8967,9 +8967,73 @@ ett eget fönster som står kvar (inte en del av dialogen), knapparna under bild
 att ljudet tas emot också när det är avslaget, att bilden ritas med kvadratiska pixlar i Mimirs palett, att Esc
 stänger fönstret.
 
-Inte byggt: tangenter och joystick till maskinen från bilden (`machine:input`), en bild av skärmen sparad
+Tangenter och joystick från bilden är 13.2k. Inte byggt: en bild av skärmen sparad
 (kameran i Mimirs egen C64-skärm, 10.7), bilden i helskärm, en inspelning, debugströmmen (enhetens tredje ström:
 bussens åtkomster cykel för cykel), ljudets volym, PAL:s pixelförhållande, strömmarna till en multicast-adress.
+
+### 13.2k Tangenter och joystick till C64 Ultimate från bilden
+
+Skärmfönstret (13.2j) tar tangenter: bilden klickad har fokus, och de tangenter som hålls nere på datorn hålls då
+nere på den riktiga C64:ans tangentbord; med en joystick vald är piltangenterna dess riktningar (2026-12-13). Det
+användaren bad om: "lägg till tangenter och joystick från bilden".
+
+**Enhetens anrop.** `POST /v1/machine:input` med en JSON-kropp `{ "events": [...] }` (Content-Type exakt
+`application/json`; 1-64 händelser, alla eller ingen), i firmwaren från juni 2026 (`route_input.cc`), bara på en
+Ultimate 64 och en Commodore 64 Ultimate (annars 501). En händelse är `{ kind: 'keyboard', inputs, transition }`
+(1-8 tangenter vid namn: `return`, `a`, `left_shift`, `run_stop`, `cursor_left_right`, `commodore` …; matrisens 64
+och `restore`), `{ kind: 'joystick', port: 1|2, inputs, transition }` (`up`, `down`, `left`, `right`, `fire`,
+`fire2`, `fire3`) eller `{ kind: 'release_all' }`; `transition` är `press` (hålls tills den släpps), `release`
+eller `tap`. RESTORE är ingen tangent i matrisen och kan bara `tap`. En reset av C64:an släpper allt. Är enhetens
+meny uppe går tangenterna till den. Svaret säger vad som hålls nere.
+
+**I fönstret.** Bilden är fokuserbar (ram i accentfärgen när tangenterna går till C64:an). Tangenterna ligger där
+Mimirs egen C64-skärm har dem (kärnans `c64Key`, VICE:s mappning): bokstäver, siffror, Return, Backspace = INST/DEL,
+Home = CLR/HOME, Esc = RUN/STOP (stänger då inte fönstret), Tab och Ctrl = CTRL, vänster Alt = C=, Shift-tangenterna,
+piltangenterna (vänster och upp är SHIFT och höger respektive ner), F1-F8, och skiljetecknen efter tecknet de
+skriver (`"` är SHIFT och 2). Page Up knackar RESTORE. Vad som hålls skickas som skillnaden mot det som senast
+skickades (`ultimateKeyEvents`: det släppta först, sedan det nya), så en tangent som hålls nere skickar inget mer.
+Valet *Keyboard / Joystick 2 / Joystick 1* i foten (sparas, `kr.ultScreen.joy`): med en joystick är piltangenterna
+(och 8 2 4 6 på numeriska tangentbordet) dess riktningar och höger Ctrl (och numeriska 0) dess eldknapp, övriga
+tangenter är tangentbordets; höger Ctrl som eldknapp hindrar inte andra tangenter (mellanslag med knappen nere).
+Allt släpps (`release_all`) när bilden tappar fokus, när porten byts och när fönstret stängs; när bilden får
+fokus släpps det ett tidigare fönster kan ha lämnat, vilket också säger om enheten har anropet innan en tangent
+skrivits. Raden under bilden säger vart tangenterna går (`The keys go to the C64; the arrow keys are the joystick
+in port 2, Right Ctrl its fire button. Esc is RUN/STOP, Alt is C=, Tab is CTRL, Page Up is RESTORE.`), med
+statusen till höger.
+
+**En enhet utan anropet** (äldre firmware: 404; en 1541 Ultimate: 501) ger felet `input`, och fönstret säger det
+i en toast och går över till KERNAL:ens tangentbordsbuffert (`op: 'key'`, `Ultimate.typeCodes`): varje tangent
+skrivs som sin PETSCII-kod (`ultimateKeyCode`: tecknen, RETURN, DEL/INST, HOME/CLR, markörtangenterna, F1-F8, Esc
+som kod 3), vilket READY och program som frågar KERNAL:en efter tangenter ser, men inte ett program som läser
+tangentbordet självt, och ingen joystick (valet är då grått). Tar C64:an inte emot tangenten inom en halv sekund
+säger raden under bilden det.
+
+**Kärna.** `ultimate-input.ts` (ren): `ULTIMATE_KEY_NAMES` (enhetens namn på matrisens tangenter, på samma plats
+som `C64_KEYS`), `ULTIMATE_KEYS`, `ULTIMATE_JOY_NAMES`, `ULTIMATE_JOY_INPUTS`, `ULTIMATE_JOY_KEYS`,
+`ultimateKeyName`, `ultimateKeysHeld`, `ultimateKeyEvents`, `ultimateJoyEvents`, `ultimateInputOf`,
+`ultimateKeyCode`. `node/ultimate.ts`: `Ultimate.input(events)` (felet `input` för 404, 405 och 501) och
+`typeCodes(codes, wait)`. Skrivbordet: `ultimate:call` har `op: 'input'` (händelserna, namnen kontrollerade mot
+listorna) och `op: 'key'` (1-10 koder).
+
+**Prövat.** Mot testernas enhet, som nu har anropet som firmwarens källkod har det (`held`, `taps`; `noInput`: en
+äldre firmware): kärnans `ultimate-input.test.ts` (11 test: namnen, vad datorns tangenter håller, händelserna av en
+ändring, joystickens, svaret, PETSCII-koderna; anropet: håll och släpp i ordning, RESTORE, `release_all`, reset
+släpper, en enhet utan anropet i ord, ett okänt namn, koder genom bufferten) och ett nytt e2e-test i
+`ultimate.spec.ts` (en tangent hålls och släpps, Shift med en siffra, vänsterpil, Esc utan att fönstret stängs,
+Page Up, joystick i port 2 med eldknapp och mellanslag samtidigt, fokus bort släpper allt, port 1 på numeriska
+tangentbordet, och en äldre firmware: toasten, bufferten, valet grått, ett program som inte tar tangenterna).
+Användaren, på sin Commodore 64 Ultimate (firmware 1.1.0), på frågan om tangenterna går fram när bilden klickats
+och något skrivs, eller om notisen om en enhet utan anropet kommer: "Ja, de går fram" (2026-12-13). Av
+det svaret, inte av något mätt: firmware 1.1.0 har `machine:input`. Joysticken är inte bekräftad, och den som
+bygger har inte prövat något mot den riktiga enheten.
+
+Mina val, inte användarens ord: tangenterna som på Mimirs egen C64-skärm, Page Up som RESTORE, joysticken på
+piltangenterna med höger Ctrl som eldknapp (som i debuggerns skärm), att allt släpps när bilden tappar fokus,
+tangentbordsbufferten som reserv.
+
+Inte byggt: en riktig joystick eller gamepad på datorn till C64:an, musen (anropet har `mouse`), `fire2`/`fire3`,
+tangenter klickade på en ritad C64-tangentbordsbild, text inklistrad på bilden (C64 Ultimate-fönstrets *Its
+keyboard* skriver en text), enhetens meny som text (`machine:menu_screen`).
 
 ### 13.3 VICE binary monitor (M3)
 
@@ -8989,7 +9053,7 @@ Med `-binarymonitor` (TCP 6502) kan appen: sätta brytpunkter från listningen, 
 | `project:forget` | renderer → main | `{ file }` → listan: ett projekt struket ur listan över de senaste (mappen rörs inte) |
 | `prg:open` | renderer → main | `{ paths?, zeroPage? }` → `OpenedPrg[]` (`LoadedFile`, för en VICE-snapshot också `vsf`, `entries`, `start` och `snapshot`, 13.7) |
 | `disk:open` | renderer → main | `{ path? }` → `{ path, name, bytes }` för en `.d64` (dialog om sökväg saknas; `null` om den avbryts) |
-| `ultimate:call` | renderer → main | `{ op, … }` → `{ ok, … }` eller `{ ok: false, kind, error }`: ett anrop till C64 Ultimaten på adressen i inställningarna (13.2i). `op`: `info` (med `host`/`password` för en adress som inte sparats), `find`, `machine`, `start`, `play`, `mount`, `drive`, `read`, `write`, `type`, `watch` (enhetens bild och ljud, eller med `memory` bilden ritad ur minnet, 13.2j); kastar aldrig, felet kommer i ord |
+| `ultimate:call` | renderer → main | `{ op, … }` → `{ ok, … }` eller `{ ok: false, kind, error }`: ett anrop till C64 Ultimaten på adressen i inställningarna (13.2i). `op`: `info` (med `host`/`password` för en adress som inte sparats), `find`, `machine`, `start`, `play`, `mount`, `drive`, `read`, `write`, `type`, `watch` (enhetens bild och ljud, eller med `memory` bilden ritad ur minnet, 13.2j); `input` och `key` (tangenter och joystick, 13.2k); kastar aldrig, felet kommer i ord |
 | `ultimate:stream` | main → renderer | det som kommer av en bevakad C64 Ultimate (13.2j): `{ kind: 'frame', number, width, height, pixels, lost }`, `{ kind: 'sound', samples, rate }`, `{ kind: 'note', text }` eller `{ kind: 'end', error? }`, till fönstret som bad om det |
 | `media:restore` | renderer → main | `{ disks?, tapes? }` (sökvägar) → `{ disks, tapes }`, per avbild `{ path, name, bytes }` eller `{ path, name, error }`: avbilderna ett projekt hade monterade, lästa igen när det öppnas (13.5t); ingen dialog, så bara avbilder användaren monterat från en dialog förut (eller i en mapp vald i sessionen) läses |
 | `file:smart` | renderer → main | `{ zeroPage? }` → `{ files, disk, project, asm, left, problems }`: **Smart attach** (13.4b), en dialog för alla slags filer, var och en läst som dess filändelse säger; mapparna får användas under sessionen (`null` om dialogen avbryts) |

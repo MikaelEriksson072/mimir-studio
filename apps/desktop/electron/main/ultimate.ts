@@ -14,7 +14,7 @@
  * few times a second, and sent to the window as the same `frame` events; there is no sound that way. */
 import type { WebContents } from 'electron';
 import { findUltimates, Ultimate, UltimateError, UltimateStreams } from '@mimir/core/node';
-import type { ToolchainSettings } from '@mimir/core';
+import type { ToolchainSettings, UltimateInputEvent } from '@mimir/core';
 import { CHANNELS, type UltimateRequest, type UltimateResult, type UltimateStreamEvent } from '../../shared/ipc';
 
 type Nav = (...args: unknown[]) => void;
@@ -143,6 +143,9 @@ export async function ultimateCall(req: UltimateRequest, settings: ToolchainSett
         return { ok: true, at: u.shown };
       }
       case 'type': return { ok: true, at: u.shown, typed: await u.type(req.text) };
+      case 'input': return { ok: true, at: u.shown, input: await u.input(req.events as UltimateInputEvent[]) };
+      // (a key at a time, typed by hand: a program that does not take it is said after half a second, not three)
+      case 'key': return { ok: true, at: u.shown, typed: await u.typeCodes(req.codes, 500) };
       case 'watch':
         if (!from) return { ok: false, kind: 'refused', error: 'No window to show the picture in' };
         return await inTurn(() => watch(u, req.video, req.audio, from, req.memory));

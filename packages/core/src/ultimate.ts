@@ -14,7 +14,9 @@ import { coversReadyScreen, overwritesSystemArea, READY_SCREEN, START_STUB, SYST
  *  the network password (or another); the device said no (its `errors`); the answer was not what the API gives */
 export type UltimateFail = 'address' | 'unreachable' | 'timeout' | 'password' | 'refused' | 'answer'
   /** its streams asked for, and the device has no network cable to send them through (13.2j) */
-  | 'cable';
+  | 'cable'
+  /** keys or a joystick sent, and the device has no call for them (its firmware, or it is no whole C64; 13.2k) */
+  | 'input';
 
 export interface UltimateInfo {
   /** `Ultimate 64 Elite`, `Ultimate-II+`, `C64 Ultimate` … as the device names itself */

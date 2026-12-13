@@ -343,6 +343,108 @@ test('the C64 Ultimate\'s screen: its picture and sound in a window that stays o
   } finally { await fake.close(); }
 });
 
+test('keys and joystick on the C64 Ultimate\'s screen: the PC\'s keys held are held on the C64, a joystick on the arrow keys, an older firmware through the keyboard buffer', async ({ page }) => {
+  const fake = await fakeUltimate();
+  const screen = page.getByRole('dialog', { name: 'C64 Ultimate screen' });
+  const picture = screen.getByLabel('The C64 Ultimate: keys typed here go to its keyboard');
+  const hint = screen.getByLabel('Keys on the C64 Ultimate', { exact: true });
+  const keys = screen.getByRole('combobox', { name: 'Keys on the C64 Ultimate screen' });
+  /** the events of the calls of machine:input since `from` */
+  const events = (from = 0) => fake.calls.slice(from).filter(c => c.route === 'machine:input').flatMap(c => (JSON.parse(Buffer.from(c.body).toString('utf8')) as { events: { kind: string; inputs?: string[]; transition?: string; port?: number }[] }).events);
+  try {
+    await waitForListing(page);
+    await connect(page, fake);
+    await win(page).getByRole('button', { name: 'Show its screen' }).click();
+    await expect(screen).toBeVisible();
+    await expect(hint).toHaveText('Click the picture and type: the keys go to the C64\'s keyboard.');
+
+    await test.step('the picture clicked has the focus: a key held on the PC is held on the C64 until it is let go', async () => {
+      await picture.click();
+      await expect(hint).toHaveText('The keys go to the C64. Esc is RUN/STOP, Alt is C=, Tab is CTRL, Page Up is RESTORE.');
+      // (what an earlier window may have left held is let go first)
+      await expect.poll(() => events()).toEqual([{ kind: 'release_all' }]);
+      await page.keyboard.down('KeyA');
+      await expect.poll(() => fake.held.keys).toEqual(['a']);
+      await page.keyboard.up('KeyA');
+      await expect.poll(() => fake.held.keys).toEqual([]);
+      // Shift is the C64's SHIFT, with the key it is held with
+      await page.keyboard.down('ShiftLeft');
+      await page.keyboard.down('Digit2');
+      await expect.poll(() => [...fake.held.keys].sort()).toEqual(['2', 'left_shift']);
+      await page.keyboard.up('Digit2');
+      await page.keyboard.up('ShiftLeft');
+      await expect.poll(() => fake.held.keys).toEqual([]);
+      // the cursor keys: left is SHIFT and the left/right key
+      await page.keyboard.down('ArrowLeft');
+      await expect.poll(() => [...fake.held.keys].sort()).toEqual(['cursor_left_right', 'left_shift']);
+      await page.keyboard.up('ArrowLeft');
+      await expect.poll(() => fake.held.keys).toEqual([]);
+    });
+
+    await test.step('Esc is RUN/STOP and does not close the window, Page Up taps RESTORE', async () => {
+      const n = fake.calls.length;
+      await page.keyboard.press('Escape');
+      await expect.poll(() => events(n)).toEqual([{ kind: 'keyboard', inputs: ['run_stop'], transition: 'press' }, { kind: 'keyboard', inputs: ['run_stop'], transition: 'release' }]);
+      await expect(screen).toBeVisible();
+      await page.keyboard.press('PageUp');
+      await expect.poll(() => fake.taps).toEqual(['restore']);
+    });
+
+    await test.step('a joystick chosen: the arrow keys are its directions, Right Ctrl its fire button, the other keys the keyboard\'s', async () => {
+      await keys.selectOption('2');
+      expect(JSON.parse(await page.evaluate(() => localStorage.getItem('kr.ultScreen') ?? '{}'))).toMatchObject({ joy: 2 });
+      await picture.click();
+      await expect(hint).toHaveText('The keys go to the C64; the arrow keys are the joystick in port 2, Right Ctrl its fire button. Esc is RUN/STOP, Alt is C=, Tab is CTRL, Page Up is RESTORE.');
+      await page.keyboard.down('ArrowUp');
+      await page.keyboard.down('ControlRight');
+      await expect.poll(() => fake.held.joy).toEqual([[], ['up', 'fire']]);
+      await page.keyboard.down('Space');
+      await expect.poll(() => fake.held.keys).toEqual(['space']);
+      await page.keyboard.up('ArrowUp');
+      await expect.poll(() => fake.held.joy).toEqual([[], ['fire']]);
+      await shot(page, 'ultimate-6-screen-keys');
+      // the picture loses the focus with keys held: everything is let go
+      await screen.getByRole('button', { name: 'Window…' }).focus();
+      await expect.poll(() => fake.held).toEqual({ keys: [], joy: [[], []] });
+      await expect(hint).toHaveText('Click the picture and type: the keys go to the C64\'s keyboard, the arrow keys to the joystick in port 2.');
+      await page.keyboard.up('ControlRight');
+      await page.keyboard.up('Space');
+      // port 1
+      await keys.selectOption('1');
+      await picture.click();
+      await page.keyboard.down('Numpad6');
+      await expect.poll(() => fake.held.joy).toEqual([['right'], []]);
+      await page.keyboard.up('Numpad6');
+      await expect.poll(() => fake.held.joy).toEqual([[], []]);
+      await keys.selectOption('0');
+    });
+
+    await test.step('a firmware with no call for keys: what is typed goes through the KERNAL\'s keyboard buffer, and there is no joystick', async () => {
+      await screen.getByRole('button', { name: 'Close the C64 Ultimate screen' }).click();
+      await expect(screen).toBeHidden();
+      fake.noInput = true;
+      await titleButton(page).click();
+      await win(page).getByRole('button', { name: 'Show its screen' }).click();
+      await picture.click();
+      await expect(toast(page, 'takes no keys or joystick over the network (it said: Unknown route or command: POST machine:input)')).toContainText('goes through the KERNAL\'s keyboard buffer instead');
+      await expect(hint).toContainText('this device takes no keys over the network');
+      await expect(keys).toBeDisabled();
+      await page.keyboard.press('KeyA');
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('F1');
+      await expect.poll(() => fake.typed).toEqual([0x41, 13, 0x11, 0x85]);
+      // a program that does not read the keyboard through the KERNAL: said in the line under the picture
+      fake.takesKeys = false;
+      await page.keyboard.press('KeyB');
+      await page.keyboard.press('KeyC');
+      await expect(hint).toContainText('The C64 does not take the keys typed', { timeout: 20_000 });
+      await screen.getByRole('button', { name: 'Close the C64 Ultimate screen' }).click();
+      await expect(screen).toBeHidden();
+    });
+  } finally { await fake.close(); }
+});
+
 test.describe('from the start screen', () => {
   test.use({ start: 'none' });
   test('the Assembler runs its program on the C64 Ultimate: from the menu on Run\'s arrow and with Alt+F5', async ({ workDir: work, app, page }) => {

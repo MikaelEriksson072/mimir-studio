@@ -1,6 +1,7 @@
 /* zod schemas for everything that crosses the IPC boundary or is read from disk (spec 4.2). */
 import { z } from 'zod';
 import { CODE_LIB_DESCRIPTION_MAX, CODE_LIB_FILE_MAX, CODE_LIB_NAME_MAX, extraProblem, isBookmarkColor, isCodeLibFileName, isLibraryFileName, isScriptFileName, SCRIPT_FILE_MAX, LEGACY_PROJECT_FORMAT, libraryMaxBytes, MAX_BLANKS, MEDIA_MAX, type BlockKind } from '@mimir/core';
+import { ULTIMATE_JOY_INPUTS, ULTIMATE_KEYS } from '@mimir/core';
 
 const addr = z.number().int().min(0).max(0x10000);
 /** an address in the project's work: in a cartridge's bank s, s * $10000 + the address (spec 13.9b) */
@@ -421,6 +422,12 @@ export const ultimateSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('read'), from: z.number().int().min(0).max(0xffff), to: z.number().int().min(0).max(0xffff), pause: z.boolean().optional() }).strict(),
   z.object({ op: z.literal('write'), parts: z.array(z.object({ address: z.number().int().min(0).max(0xffff), bytes: u8(0x10000) }).strict()).min(1).max(256) }).strict(),
   z.object({ op: z.literal('type'), text: z.string().min(1).max(2000) }).strict(),
+  z.object({ op: z.literal('input'), events: z.array(z.union([
+    z.object({ kind: z.literal('keyboard'), inputs: z.array(z.enum(ULTIMATE_KEYS as [string, ...string[]])).min(1).max(8), transition: z.enum(['press', 'release', 'tap']) }).strict(),
+    z.object({ kind: z.literal('joystick'), port: z.union([z.literal(1), z.literal(2)]), inputs: z.array(z.enum(ULTIMATE_JOY_INPUTS as [string, ...string[]])).min(1).max(7), transition: z.enum(['press', 'release', 'tap']) }).strict(),
+    z.object({ kind: z.literal('release_all') }).strict(),
+  ])).min(1).max(64) }).strict(),
+  z.object({ op: z.literal('key'), codes: z.array(z.number().int().min(0).max(255)).min(1).max(10) }).strict(),
   z.object({ op: z.literal('watch'), video: z.boolean(), audio: z.boolean(), memory: z.object({ rate: z.number().min(0.2).max(10), chars: z.instanceof(Uint8Array).refine(b => b.length === 0x1000, 'not a character ROM').optional() }).strict().optional() }).strict(),
 ]);
 

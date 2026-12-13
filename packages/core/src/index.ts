@@ -227,5 +227,9 @@ export {
   ULTIMATE_AUDIO_PORT, ULTIMATE_AUDIO_RATE, ULTIMATE_AUDIO_SAMPLES, ULTIMATE_VIDEO_LINES, ULTIMATE_VIDEO_PORT, ULTIMATE_VIDEO_WIDTH, UltimateFrames, UltimateSound,
   ultimateAudioOf, ultimateAudioPacket, ultimateAudioRate, ultimateFrameRgba, ultimatePalette, ultimateVideoPacket,
 } from './ultimate-stream';
+export {
+  ULTIMATE_JOY_INPUTS, ULTIMATE_JOY_KEYS, ULTIMATE_JOY_NAMES, ULTIMATE_KEYS, ULTIMATE_KEY_NAMES, ultimateInputOf, ultimateJoyEvents, ultimateKeyCode,
+  ultimateKeyEvents, ultimateKeyName, ultimateKeysHeld, type UltimateInputEvent, type UltimateInputState, type UltimateTransition,
+} from './ultimate-input';
 export type { UltimateFrame } from './ultimate-stream';
 export { CURSOR_OFF, KEY_BUFFER, KEY_BUFFER_SIZE, KEY_COUNT, ULTIMATE_NO_READ, ultimateBase, ultimateDiskType, ultimateDrivesOf, ultimateDriveText, ultimateDumpName, ultimateFileKind, ultimateFoundOf, ultimateHex, ultimateInfoOf, ultimateKeys, ultimateProgramStart, ultimateProduct, ultimateReadParts, ultimateTitle, type UltimateDiskType, type UltimateDrive, type UltimateFail, type UltimateFound, type UltimateInfo, type UltimateMachine, type UltimateMountMode, type UltimateStart } from './ultimate';

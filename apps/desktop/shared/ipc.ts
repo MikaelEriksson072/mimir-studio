@@ -3,7 +3,7 @@
  * process registers exactly these channels and the preload exposes
  * exactly these functions as `window.kr`.
  * ===================================================================== */
-import type { UltimateDiskType, UltimateDrive, UltimateFail, UltimateFound, UltimateInfo, UltimateMachine, UltimateMountMode, UltimateStart } from '@mimir/core';
+import type { UltimateDiskType, UltimateDrive, UltimateFail, UltimateFound, UltimateInfo, UltimateInputEvent, UltimateInputState, UltimateMachine, UltimateMountMode, UltimateStart } from '@mimir/core';
 import type { AssemblerId, Cartridge, CodeLibItem, CodeLibKind, DebugInfo, ExomizerReport, KickProblem, LibraryColors, LibraryEntry, LibraryItem, LibraryKind, LoadedFile, PackCheck, PackPrefs, PackTried, PictureFormat, Project, Roms, StartIo, ToolchainSettings } from '@mimir/core';
 
 export const CHANNELS = {
@@ -377,6 +377,9 @@ export interface DeepSidPlayResult { played: boolean; path: string; url: string;
  *   the C64's memory instead, `rate` times a second (core Ultimate.picture; no sound): what a device reached over
  *   Wi-Fi alone can show, as its streams leave through its Ethernet port only (`kind: 'cable'` says that one has
  *   none). `chars` is the character ROM the picture is drawn with (4 KB).
+ * - `input` keys of the C64's keyboard and a joystick's switches held down, let go or tapped on the device (spec
+ *   13.2k, its machine:input call; `kind: 'input'` says that the device has none), `key` PETSCII codes put in the
+ *   KERNAL's keyboard buffer instead (what such a device can take).
  * The answer is never an exception: `ok` false comes with why, in words (`kind`: core UltimateFail).
  */
 export type UltimateRequest =
@@ -390,9 +393,11 @@ export type UltimateRequest =
   | { op: 'read'; from: number; to: number; pause?: boolean }
   | { op: 'write'; parts: { address: number; bytes: Uint8Array }[] }
   | { op: 'type'; text: string }
-  | { op: 'watch'; video: boolean; audio: boolean; memory?: { rate: number; chars?: Uint8Array } };
+  | { op: 'watch'; video: boolean; audio: boolean; memory?: { rate: number; chars?: Uint8Array } }
+  | { op: 'input'; events: UltimateInputEvent[] }
+  | { op: 'key'; codes: number[] };
 export type UltimateResult =
-  | { ok: true; /** the address asked, as Mimir names it */ at?: string; /** where the device sends each stream: `ip` or `ip:port` of this computer */ watching?: { video: string | null; audio: string | null }; info?: UltimateInfo; drives?: UltimateDrive[]; found?: UltimateFound[]; did?: string[]; bytes?: Uint8Array; typed?: number }
+  | { ok: true; /** the address asked, as Mimir names it */ at?: string; /** where the device sends each stream: `ip` or `ip:port` of this computer */ watching?: { video: string | null; audio: string | null }; info?: UltimateInfo; drives?: UltimateDrive[]; found?: UltimateFound[]; did?: string[]; bytes?: Uint8Array; typed?: number; /** what the device holds down after `input` */ input?: UltimateInputState }
   | { ok: false; kind: UltimateFail; error: string };
 
 /** VICE binary monitor (milestone M3); the channels exist so the contract is complete. */

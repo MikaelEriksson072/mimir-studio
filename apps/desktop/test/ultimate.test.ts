@@ -50,6 +50,14 @@ describe('ultimate:call', () => {
     // the picture drawn from the C64's memory, so many times a second, with a character ROM
     expect(ok({ op: 'watch', video: false, audio: false, memory: { rate: 2, chars: new Uint8Array(0x1000) } })).toBe(true);
     expect(ok({ op: 'watch', video: false, audio: false, memory: { rate: 5 } })).toBe(true);
+    // keys and joystick (13.2k): the device's own names only
+    expect(ok({ op: 'input', events: [{ kind: 'keyboard', inputs: ['left_shift', 'a'], transition: 'press' }, { kind: 'joystick', port: 2, inputs: ['up', 'fire'], transition: 'release' }, { kind: 'release_all' }] })).toBe(true);
+    expect(ok({ op: 'input', events: [{ kind: 'keyboard', inputs: ['restore'], transition: 'tap' }] })).toBe(true);
+    expect(ok({ op: 'input', events: [{ kind: 'keyboard', inputs: ['hyper'], transition: 'press' }] })).toBe(false);
+    expect(ok({ op: 'input', events: [{ kind: 'joystick', port: 3, inputs: ['up'], transition: 'press' }] })).toBe(false);
+    expect(ok({ op: 'input', events: [] })).toBe(false);
+    expect(ok({ op: 'key', codes: [0x41, 13] })).toBe(true);
+    expect(ok({ op: 'key', codes: [300] })).toBe(false);
     expect(ok({ op: 'watch', video: false, audio: false, memory: { rate: 50 } })).toBe(false);
     expect(ok({ op: 'watch', video: false, audio: false, memory: { rate: 2, chars: new Uint8Array(100) } })).toBe(false);
   });

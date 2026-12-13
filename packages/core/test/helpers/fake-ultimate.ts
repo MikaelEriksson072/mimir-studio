@@ -3,6 +3,7 @@
  * 64 KB of memory, two drives and a log of what was asked of it, and the UDP service that answers the search. It is
  * no emulation: a program sent to it is put in its memory and nothing runs. Also used by the desktop's e2e tests. */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { ULTIMATE_JOY_INPUTS, ULTIMATE_KEYS } from '../../src/ultimate-input';
 import { createSocket, type Socket } from 'node:dgram';
 import type { AddressInfo } from 'node:net';
 import { ULTIMATE_AUDIO_PORT, ULTIMATE_AUDIO_SAMPLES, ULTIMATE_VIDEO_PORT, ULTIMATE_VIDEO_WIDTH, ultimateAudioPacket, ultimateVideoPacket } from '../../src/ultimate-stream';
@@ -61,6 +62,12 @@ export interface FakeUltimate {
   silent: boolean;
   /** reached over Wi-Fi with no cable in its Ethernet port: a stream's start is answered as a real device does */
   noCable: boolean;
+  /** the keys of the C64's keyboard and each port's joystick switches held down now (machine:input), by name */
+  held: { keys: string[]; joy: [string[], string[]] };
+  /** what was tapped through machine:input, oldest first: `restore`, `joy2:fire` */
+  taps: string[];
+  /** a firmware from before machine:input: the call is no route of its API */
+  noInput: boolean;
   close(): Promise<void>;
 }
 
@@ -81,13 +88,13 @@ export async function fakeUltimate(o: FakeUltimateOptions = {}): Promise<FakeUlt
       b: { enabled: false, bus: 9, type: '1581', image: null, name: '', mode: '' },
     },
     paused: false, ran: null, resets: 0, menu: false, off: false, typed: [], takesKeys: true, comesToReady: true,
-    streams: { video: null, audio: null }, framesSent: 0, silent: false, noCable: false,
+    streams: { video: null, audio: null }, framesSent: 0, silent: false, noCable: false, held: { keys: [], joy: [[], []] }, taps: [], noInput: false,
     config: { 'Drive A Settings': { Drive: 'Enabled', 'Drive Type': '1541', 'Drive Bus ID': 8 }, 'Audio Mixer': { 'Vol UltiSid 1': '0 dB' } },
     close: async () => undefined,
   };
 
   /** the C64 after a reset: the keyboard buffer empty, and at READY the cursor on with its countdown going */
-  const reset = () => { u.resets++; u.paused = false; u.mem[0xc6] = 0; u.mem[0xcc] = u.comesToReady ? 0 : 0x0c; u.mem[0xcd] = u.comesToReady ? 0x0c : 0; };
+  const reset = () => { u.held = { keys: [], joy: [[], []] }; u.resets++; u.paused = false; u.mem[0xc6] = 0; u.mem[0xcc] = u.comesToReady ? 0 : 0x0c; u.mem[0xcd] = u.comesToReady ? 0x0c : 0; };
 
   const handle = (req: IncomingMessage, res: ServerResponse, body: Uint8Array) => {
     const url = new URL(req.url ?? '/', 'http://x');
@@ -197,6 +204,36 @@ export async function fakeUltimate(o: FakeUltimateOptions = {}): Promise<FakeUlt
         cat[cfg[2]] = typeof cat[cfg[2]] === 'number' ? +query.value : query.value;
         return ok(res);
       }
+    }
+    if (route === 'machine:input' && !u.noInput && (verb === 'POST' || verb === 'GET')) {
+      // (as the firmware's route_input.cc: all the events or none)
+      if (o.whole === false) return no(res, 501, 'Keyboard and joystick injection require Ultimate 64-class hardware.');
+      const state = () => ({ keyboard: { inputs: u.held.keys }, joysticks: [{ port: 1, inputs: u.held.joy[0] }, { port: 2, inputs: u.held.joy[1] }], mouse: { attached: false, inputs: [], pending: 0 } });
+      if (verb === 'GET') return json(res, 200, state());
+      if (String(req.headers['content-type'] ?? '').toLowerCase() !== 'application/json') return no(res, 400, "Content type should be 'application/json'");
+      let events: unknown;
+      try { events = (JSON.parse(Buffer.from(body).toString('utf8')) as { events?: unknown }).events; } catch { return no(res, 400, 'Invalid JSON'); }
+      if (!Array.isArray(events) || events.length < 1 || events.length > 64) return no(res, 400, '`events` must be an array of 1 to 64 events.');
+      const keys = new Set(u.held.keys), joy = [new Set(u.held.joy[0]), new Set(u.held.joy[1])], taps: string[] = [];
+      for (const [i, e] of (events as Record<string, unknown>[]).entries()) {
+        const bad = (why: string) => no(res, 400, `events[${i}]: ${why}`);
+        if (e.kind === 'release_all') { keys.clear(); joy[0].clear(); joy[1].clear(); continue; }
+        if (e.kind !== 'keyboard' && e.kind !== 'joystick') return bad('`kind` must be one of `keyboard`, `joystick`, `mouse`, or `release_all`.');
+        const inputs = e.inputs as unknown, t = e.transition;
+        if (t !== 'press' && t !== 'release' && t !== 'tap') return bad('`transition` must be one of `press`, `release`, or `tap`.');
+        const most = e.kind === 'keyboard' ? 8 : 7, known = e.kind === 'keyboard' ? ULTIMATE_KEYS : ULTIMATE_JOY_INPUTS;
+        if (!Array.isArray(inputs) || inputs.length < 1 || inputs.length > most) return bad(`\`inputs\` must hold 1 to ${most} names.`);
+        for (const n of inputs as unknown[]) if (typeof n !== 'string' || !known.includes(n)) return bad(`\`${String(n)}\` is not a valid ${e.kind} input.`);
+        if (e.kind === 'keyboard' && (inputs as string[]).includes('restore') && t !== 'tap') return bad('`restore` is only valid with transition `tap`.');
+        if (e.kind === 'joystick' && e.port !== 1 && e.port !== 2) return bad('`port` must be 1 or 2.');
+        const set = e.kind === 'keyboard' ? keys : joy[(e.port as number) - 1];
+        for (const n of inputs as string[]) {
+          if (t === 'press') set.add(n); else if (t === 'release') set.delete(n); else taps.push(e.kind === 'keyboard' ? n : `joy${e.port as number}:${n}`);
+        }
+      }
+      u.held = { keys: [...keys], joy: [[...joy[0]], [...joy[1]]] };
+      u.taps.push(...taps);
+      return json(res, 200, state());
     }
     return no(res, 404, `Unknown route or command: ${verb} ${route}`);
   };

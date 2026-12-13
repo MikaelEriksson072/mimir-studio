@@ -69,6 +69,7 @@ or [64tass](https://sourceforge.net/projects/tass64/) project that assembles bac
   written while it runs, reset, pause and its menu button, text typed at READY, music in its own SID. An
   Ultimate 64 or Commodore 64 Ultimate shows its picture and plays its sound in a window beside the code (with
   a network cable in the device; over Wi-Fi alone the picture is drawn from the C64's memory, without sound).
+  The PC's keys typed on that picture go to the real C64's keyboard, and the arrow keys to a joystick.
 
 <table>
   <tr>

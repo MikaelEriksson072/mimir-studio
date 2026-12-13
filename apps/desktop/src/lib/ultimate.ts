@@ -34,6 +34,8 @@ export interface UltimateScreenWin {
   /** where the picture comes from: the device's streams (picture and sound; they need a network cable in the
    *  device), or the C64's memory read `rate` times a second and drawn (no sound; also over Wi-Fi) */
   from: 'stream' | 'memory'; rate: number;
+  /** the joystick the PC's keys are with the picture in focus (0: none, the keys are the keyboard's only; 13.2k) */
+  joy: 0 | 1 | 2;
 }
 /** how often the picture can be drawn from memory, times a second */
 export const ULTIMATE_MEMORY_RATES = [1, 2, 5, 10] as const;
@@ -41,7 +43,7 @@ export const ULTIMATE_MEMORY_RATES = [1, 2, 5, 10] as const;
 /** the screen window's size and its sound, kept with the user's preferences (not that it was open) */
 const SCREEN_KEY = 'kr.ultScreen';
 function keptScreen(): UltimateScreenWin {
-  const win: UltimateScreenWin = { open: false, x: null, y: null, width: 792, height: 632, sound: true, from: 'stream', rate: 2 };
+  const win: UltimateScreenWin = { open: false, x: null, y: null, width: 792, height: 632, sound: true, from: 'stream', rate: 2, joy: 0 };
   try {
     const k = JSON.parse(globalThis.localStorage?.getItem(SCREEN_KEY) ?? 'null') as Partial<UltimateScreenWin> | null;
     if (k && typeof k === 'object') {
@@ -49,6 +51,7 @@ function keptScreen(): UltimateScreenWin {
       if (typeof k.height === 'number' && k.height >= 200) win.height = Math.round(k.height);
       if (typeof k.sound === 'boolean') win.sound = k.sound;
       if (k.from === 'memory' || k.from === 'stream') win.from = k.from;
+      if (k.joy === 1 || k.joy === 2) win.joy = k.joy;
       if ((ULTIMATE_MEMORY_RATES as readonly number[]).includes(k.rate as number)) win.rate = k.rate as number;
     }
   } catch { /* nothing kept */ }
@@ -58,7 +61,7 @@ function keptScreen(): UltimateScreenWin {
 export const useUltimate = create<UltimateState>(set => ({ host: '', wanted: 0, at: null, info: null, drives: [], error: null, busy: null, screen: keptScreen(),
   setScreen: p => set(s => {
     const screen = { ...s.screen, ...p };
-    try { globalThis.localStorage?.setItem(SCREEN_KEY, JSON.stringify({ width: screen.width, height: screen.height, sound: screen.sound, from: screen.from, rate: screen.rate })); } catch { /* not kept */ }
+    try { globalThis.localStorage?.setItem(SCREEN_KEY, JSON.stringify({ width: screen.width, height: screen.height, sound: screen.sound, from: screen.from, rate: screen.rate, joy: screen.joy })); } catch { /* not kept */ }
     return { screen };
   }),
   set: p => set(p) }));

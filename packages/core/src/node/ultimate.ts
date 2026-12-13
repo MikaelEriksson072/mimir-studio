@@ -20,6 +20,7 @@ import {
   ULTIMATE_AUDIO_PORT, ULTIMATE_VIDEO_PORT, UltimateFrames, UltimateSound, ultimateAudioRate, type UltimateFrame,
 } from '../ultimate-stream';
 import { vicScreen, vicState, type VicScreen, type VicState } from '../c64/vicscreen';
+import { ULTIMATE_INPUT_EVENTS, ultimateInputOf, type UltimateInputEvent, type UltimateInputState } from '../ultimate-input';
 
 export class UltimateError extends Error {
   constructor(public kind: UltimateFail, message: string, public status?: number) { super(message); this.name = 'UltimateError'; }
@@ -56,7 +57,7 @@ function send(base: string, shown: string, verb: string, path: string, headers: 
     const fail = (e: UltimateError) => { if (!done) { done = true; reject(e); } };
     const req = request(`${base}${path}`, {
       method: verb, agent: false, insecureHTTPParser: true,
-      headers: { Connection: 'close', Accept: '*/*', ...headers, ...(body ? { 'Content-Type': 'application/octet-stream', 'Content-Length': String(body.length) } : {}) },
+      headers: { Connection: 'close', Accept: '*/*', ...(body ? { 'Content-Type': 'application/octet-stream', 'Content-Length': String(body.length) } : {}), ...headers },
     }, (res) => {
       const parts: Buffer[] = [];
       res.on('data', (c: Buffer) => parts.push(c));
@@ -105,10 +106,10 @@ export class Ultimate {
     this.timeout = Math.max(500, at.timeout ?? 5000);
   }
 
-  private async call(verb: 'GET' | 'PUT' | 'POST', route: string, query: Record<string, string | number | undefined> = {}, body: Uint8Array | null = null): Promise<Answer> {
+  private async call(verb: 'GET' | 'PUT' | 'POST', route: string, query: Record<string, string | number | undefined> = {}, body: Uint8Array | null = null, type?: string): Promise<Answer> {
     const qs = Object.entries(query).filter(([, v]) => v !== undefined).map(([k, v]) => `${k}=${encodeURIComponent(String(v)).replace(/%3A/gi, ':')}`).join('&');
     const path = `/v1/${routePath(route)}${qs ? `?${qs}` : ''}`;
-    const headers: Record<string, string> = this.password ? { 'X-Password': this.password } : {};
+    const headers: Record<string, string> = { ...(this.password ? { 'X-Password': this.password } : {}), ...(type ? { 'Content-Type': type } : {}) };
     const a = await inTurn(this.base, () => send(this.base, this.shown, verb, path, headers, body, body ? this.timeout * 4 : this.timeout));
     if (a.status === 403) {
       throw new UltimateError('password', this.password
@@ -216,6 +217,12 @@ export class Ultimate {
   async type(text: string, wait = 3000): Promise<number> {
     const { keys, not } = ultimateKeys(text);
     if (not != null) throw new UltimateError('refused', `"${not}" is not on the C64's keyboard: nothing was typed`);
+    return this.typeCodes(keys, wait);
+  }
+
+  /** PETSCII codes put in the KERNAL's keyboard buffer, as `type` does with a text's: also the keys that are no
+   *  characters (the cursor keys, F1-F8, HOME). How many went in. */
+  async typeCodes(keys: readonly number[], wait = 3000): Promise<number> {
     for (let i = 0; i < keys.length; i += KEY_BUFFER_SIZE) {
       const until = Date.now() + wait;
       while ((await this.readMem(KEY_COUNT, 1))[0] !== 0) {
@@ -342,6 +349,33 @@ export class Ultimate {
       }
     }
     return { ...vicScreen(st, ram, colorRam, chars), state: st, calls, hidden };
+  }
+
+  /**
+   * Keys of the C64's keyboard and a joystick's switches held down, let go or tapped on the device (spec 13.2k;
+   * POST machine:input, an Ultimate 64 or Commodore 64 Ultimate with firmware from June 2026 on): the events in
+   * their order, all or none. What the device holds down afterwards. A device with no such call (HTTP 404 or 501:
+   * an older firmware, a 1541 Ultimate in a real C64) fails with the kind `input`.
+   */
+  async input(events: readonly UltimateInputEvent[]): Promise<UltimateInputState> {
+    if (!events.length) return { keys: [], joy: [[], []] };
+    let state: UltimateInputState = { keys: [], joy: [[], []] };
+    try {
+      for (let i = 0; i < events.length; i += ULTIMATE_INPUT_EVENTS) {
+        const body = Buffer.from(JSON.stringify({ events: events.slice(i, i + ULTIMATE_INPUT_EVENTS) }), 'utf8');
+        const a = await this.call('POST', 'machine:input', {}, body, 'application/json');
+        let j: unknown = {};
+        try { j = a.body.length ? JSON.parse(a.body.toString('utf8')) : {}; } catch { /* an answer that is no JSON: the keys went in all the same */ }
+        state = ultimateInputOf(j);
+      }
+    } catch (e) {
+      if (e instanceof UltimateError && (e.status === 404 || e.status === 405 || e.status === 501)) {
+        const said = /said no: (.*)$/.exec(e.message)?.[1];
+        throw new UltimateError('input', `The C64 Ultimate at ${this.shown} takes no keys or joystick over the network${said ? ` (it said: ${said})` : ''}: that needs an Ultimate 64 or a Commodore 64 Ultimate with firmware from June 2026 or later`, e.status);
+      }
+      throw e;
+    }
+    return state;
   }
 
   /** the device's host, as its base URL has it (a name or an IP address) */
