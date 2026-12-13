@@ -437,7 +437,7 @@ export const ultimateSchema = z.discriminatedUnion('op', [
  * to the device's FTP server); what a path may name is the main process' to decide. */
 // eslint-disable-next-line no-control-regex
 const fmText = (max: number) => z.string().max(max).regex(/^[^\u0000-\u001f\u007f]*$/, 'a control character');
-const fmPlace = z.object({ dev: z.enum(['pc', 'ult']), path: fmText(4096), inside: z.boolean().optional() }).strict();
+const fmPlace = z.object({ dev: z.enum(['pc', 'ult']), path: fmText(4096), inside: z.boolean().optional(), sub: z.array(z.string().regex(/^\d{1,2}:[0-9a-f]{32}$/)).max(24).optional() }).strict();
 const fmIds = z.array(fmText(1024).min(1)).min(1).max(5000);
 const fmJob = z.number().int().min(1).max(0x7fffffff);
 const fmBytes = (n: number) => z.instanceof(Uint8Array).refine(b => b.length === n, `not ${n} bytes`);
@@ -447,7 +447,8 @@ export const filesSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('copy'), from: fmPlace, ids: fmIds, to: fmPlace, move: z.boolean().optional(), over: z.enum(['ask', 'yes', 'skip']).optional(), as: z.enum(['plain', 'pc64']).optional(), job: fmJob.optional() }).strict(),
   z.object({ op: z.literal('cancel'), job: fmJob }).strict(),
   z.object({ op: z.literal('delete'), at: fmPlace, ids: fmIds, job: fmJob.optional() }).strict(),
-  z.object({ op: z.literal('mkdir'), at: fmPlace, name: fmText(200).min(1) }).strict(),
+  z.object({ op: z.literal('mkdir'), at: fmPlace, name: fmText(200).min(1), tracks: z.number().int().min(3).max(79).optional() }).strict(),
+  z.object({ op: z.literal('locate'), path: fmText(4096).min(1) }).strict(),
   z.object({ op: z.literal('rename'), at: fmPlace, id: fmText(1024).min(1), to: fmText(200), raw: fmBytes(16).optional() }).strict(),
   z.object({ op: z.literal('new'), at: fmPlace, kind: z.enum(['d64', 'd71', 'd81', 't64', 'tap', 'lnx']), file: fmText(200).min(1), name: fmText(24), id: fmText(5) }).strict(),
   z.object({ op: z.literal('read'), at: fmPlace, id: fmText(1024).min(1) }).strict(),

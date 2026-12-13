@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
-  c64FileOfHost, containerAdd, containerKindOf, containerKindOfName, containerList, containerNew, containerRead, containerRemove, containerRename,
+  c64FileOfHost, containerAdd, containerMakeDir, containerKindOf, containerKindOfName, containerList, containerNew, containerRead, containerRemove, containerRename,
   containerSame, DIR_ART_LINES, dirArtBytes, dirArtCode, dirArtEnd, dirArtIsLine, dirArtKept, dirArtLine, dirArtLines, dirArtLost, dirArtRow, dirArtScreen, dirArtSpaced, dirArtText, dirArtTwin, DiskEdit,
   hostFileBytes, hostFileName, isLnx, isPc64, lnxFileBytes, makeLnx, makePc64, makeTap, openDisk, parseD64, pc64Name, pc64TypeOf, readLnx, readPc64,
   readT64, readTape, screenRowText, type C64File, type ContainerKind,
@@ -114,6 +114,59 @@ describe('a disk image', () => {
     expect(after.items.length).toBe(before.items.length + 1);
     expect(containerRead(added.bytes, 'g64', after.items.length - 1).data).toEqual(B);
     expect(parseD64(added.bytes).files.at(-1)!.name).toBe('MIMIR TEST');
+  });
+});
+
+describe('a 1581 disk image\'s sub-directories', () => {
+  it('are made, listed as what is gone into, and take, give, rename and lose files as the disk itself', () => {
+    let b = containerNew('d81', 'big', 'ab');
+    b = containerAdd(b, 'd81', [file('root file', A)]).bytes;
+    expect(containerList(b, 'd81').dirs, 'tracks 41-80: the file is on track 39').toEqual({ most: 40 });
+    const made = containerMakeDir(b, 'd81', 'games', 10);
+    b = made.bytes;
+    expect([made.track, made.name]).toEqual([71, 'GAMES']);
+    const root = containerList(b, 'd81'), sub = root.items[1];
+    expect([sub.name, sub.type, sub.blocks, sub.dir, sub.readable, sub.note]).toEqual(['GAMES', 'CBM', 400, { track: 71, tracks: 10 }, false, 'a sub-directory: tracks 71-80, 360 blocks for files']);
+    expect([root.free, root.sub, root.dirs]).toEqual([3160 - 12 - 400, undefined, { most: 38 }]);
+    expect(() => containerRead(b, 'd81', 1)).toThrow(/"GAMES" is a sub-directory: go into it and copy its files/);
+    // in it: by the track it starts at
+    const empty = containerList(b, 'd81', 71);
+    expect([empty.what, empty.title, empty.id, empty.free, empty.blocks, empty.items, empty.sub, empty.dirs, empty.directory]).toEqual(['a sub-directory of a 1581 disk: tracks 71-80', 'GAMES', 'AB 3D', 360, 360, [], { track: 71, tracks: 10 }, { most: 9 }, true]);
+    const add = containerAdd(b, 'd81', [file('first', A), file('notes', TEXT, 'SEQ')], false, 71);
+    b = add.bytes;
+    expect(add.did).toEqual(['FIRST added, 12 blocks', 'NOTES added, 2 blocks']);
+    expect(containerList(b, 'd81', 71).items.map(i => `${i.name} ${i.type} ${i.size}`)).toEqual(['FIRST PRG 3002', 'NOTES SEQ 300']);
+    expect(containerRead(b, 'd81', 0, 71).data).toEqual(A);
+    expect(containerList(b, 'd81').items.map(i => i.name), 'the disk\'s own directory does not have them').toEqual(['ROOT FILE', 'GAMES']);
+    b = containerRename(b, 'd81', 1, 'readme', undefined, 71);
+    const gone = containerRemove(b, 'd81', [0], 71);
+    b = gone.bytes;
+    expect([gone.did, containerList(b, 'd81', 71).items.map(i => i.name), containerList(b, 'd81', 71).free]).toEqual([['FIRST removed'], ['README'], 358]);
+    // one inside it; a file does not take a sub-directory's place, and the directory is changed there too
+    b = containerMakeDir(b, 'd81', 'deep', 3, 71).bytes;
+    expect(containerList(b, 'd81', 78).what).toBe('a sub-directory of a 1581 disk: tracks 78-80');
+    expect(containerAdd(b, 'd81', [file('deep', A)], true, 71).not).toEqual(['"deep": a sub-directory has that name']);
+    const d = openDisk(b, 71);
+    d.disk.setDirRows([...d.disk.dirRows].reverse());
+    b = d.done();
+    // (DEEP took the entry FIRST left empty, before README: now the other way round)
+    expect(containerList(b, 'd81', 71).items.map(i => i.name)).toEqual(['README', 'DEEP']);
+    // removed with all that is in it
+    const all = containerRemove(b, 'd81', [1]);
+    expect(all.did).toEqual(['GAMES removed with all that was in it: 400 blocks free again']);
+    expect([containerList(all.bytes, 'd81').items.map(i => i.name), containerList(all.bytes, 'd81').free]).toEqual([['ROOT FILE'], 3160 - 12]);
+    expect(() => containerList(all.bytes, 'd81', 71)).toThrow(/there is no sub-directory from track 71 on the disk any more/);
+  });
+
+  it('are a 1581 disk\'s alone, and say what there is no room for', () => {
+    for (const kind of ['d64', 'd71', 't64', 'lnx'] as const) {
+      expect(() => containerMakeDir(containerNew(kind), kind, 'x', 3)).toThrow(/Only a 1581 disk \(\.d81\) has sub-directories/);
+      expect(containerList(containerNew(kind), kind).dirs).toBeUndefined();
+    }
+    expect(() => containerList(containerNew('t64'), 't64', 5)).toThrow(/T64 has no sub-directories/);
+    const b = containerNew('d81');
+    expect(() => containerMakeDir(b, 'd81', 'x', 2)).toThrow(/^A sub-directory is 3 tracks \(120 blocks\) or more/);
+    expect(() => containerMakeDir(b, 'd81', 'x', 41)).toThrow(/^No 41 whole tracks next to each other are free \(the longest free run is 40 tracks: 1600 blocks\)/);
   });
 });
 

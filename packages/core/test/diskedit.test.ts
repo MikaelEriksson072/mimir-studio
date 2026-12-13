@@ -237,3 +237,103 @@ describe.each(['d64', 'd71', 'd81'] as const)('the directory of a %s as it is wr
     expect(d.files).toHaveLength(1);
   });
 });
+
+describe('a 1581 disk\'s sub-directories', () => {
+  it('makes one on whole free tracks, as a partition with its own header, BAM and directory', () => {
+    const d = DiskEdit.format('d81', 'root', 'r1');
+    d.add('first', A);
+    const free = d.free, e = d.makeDir('games', 10);
+    expect([e.type, e.track, e.sector, e.blocks, e.closed]).toEqual(['CBM', 71, 0, 400, true]);
+    expect(d.free).toBe(free - 400);
+    expect(d.dirOf(e)).toEqual({ track: 71, tracks: 10 });
+    const s = d.dir(e);
+    // (its blocks free are its tracks but the first, which is its directory's: as the disk's own count leaves out track 40)
+    expect([s.name, s.id, s.dosType, s.free, s.room, s.dirTrack, s.part, s.files]).toEqual(['GAMES', 'R1', '3D', 360, 360, 71, { track: 71, tracks: 10 }, []]);
+    expect([...s.sector(71, 0).subarray(0, 3)], 'the header leads to the directory').toEqual([71, 3, 0x44]);
+    expect([...s.sector(71, 1).subarray(0, 4)], 'the BAM\'s first sector').toEqual([71, 2, 0x44, 0xbb]);
+    expect([s.isFree(71, 3), s.isFree(71, 4), s.isFree(72, 0), s.isFree(70, 0), s.isFree(1, 0)], 'only its own tracks are free to take').toEqual([false, true, true, false, false]);
+    // files go into it, on its own tracks, and the disk's own directory does not see them
+    s.add('inside', bytes(60000, 7)); s.add('more', B, 'SEQ');
+    expect(s.files.map(f => `${f.name} ${f.type} ${f.blocks}`)).toEqual(['INSIDE PRG 237', 'MORE SEQ 3']);
+    expect(s.read('inside')).toEqual(bytes(60000, 7));
+    expect(s.files.flatMap(f => s.chain(f)).every(([t]) => t >= 72 && t <= 80)).toBe(true);
+    expect([s.free, d.free, d.files.map(f => f.name)]).toEqual([120, free - 400, ['FIRST', 'GAMES']]);
+    expect(() => s.add('too big', bytes(254 * 121, 1))).toThrow(/needs 121 blocks and the disk has 120 free/);
+    expect([s.validate(), d.validate()]).toEqual([[], []]);
+    expect([s.free, d.free]).toEqual([120, free - 400]);
+    // the same image seen again: the sub-directory is found by its entry, and by its first track
+    const again = new DiskEdit(d.bytes.slice());
+    expect(again.dir(again.find('games')!).files.map(f => f.name)).toEqual(['INSIDE', 'MORE']);
+    expect(again.dirAt(71)?.name).toBe('GAMES');
+    expect([again.dirAt(72), again.dirAt(40)]).toEqual([null, null]);
+  });
+
+  it('has sub-directories inside one, and gives a removed one\'s tracks back', () => {
+    const d = DiskEdit.format('d81', 'root', 'r1');
+    const outer = d.dir(d.makeDir('outer', 20));
+    expect(outer.part).toEqual({ track: 61, tracks: 20 });
+    const inner = outer.dir(outer.makeDir('inner', 3));
+    expect([inner.part, inner.free, outer.free]).toEqual([{ track: 78, tracks: 3 }, 80, 19 * 40 - 120]);
+    inner.add('deep', C);
+    expect(d.dirAt(78)?.files.map(f => f.name)).toEqual(['DEEP']);
+    expect(d.dirAt(61)?.files.map(f => `${f.name} ${f.type}`)).toEqual(['INNER CBM']);
+    expect([d.validate(), outer.validate(), inner.validate()]).toEqual([[], [], []]);
+    // (the directory's own track is never part of one: the outer one has 19 tracks to give, of which 3 are taken)
+    expect(outer.freeTracks).toEqual([62, 16]);
+    expect(() => outer.makeDir('more', 17)).toThrow(/no 17 whole tracks next to each other are free \(the longest free run is 16 tracks: 640 blocks\)/);
+    outer.removeEntry(outer.find('inner')!);
+    expect([outer.free, outer.files, outer.freeTracks]).toEqual([19 * 40, [], [62, 19]]);
+    const free = d.free;
+    d.removeEntry(d.find('outer')!);
+    expect([d.free, d.files]).toEqual([free + 800, []]);
+  });
+
+  it('says what cannot be one', () => {
+    const d = DiskEdit.format('d81', 'root', 'r1');
+    expect(() => d.makeDir('x', 2)).toThrow(/3 tracks \(120 blocks\) or more/);
+    expect(() => d.makeDir('seventeen letters', 3)).toThrow(/1 to 16 characters/);
+    expect(() => DiskEdit.format('d64').makeDir('x', 3)).toThrow(/only a 1581 disk/);
+    d.makeDir('one', 3);
+    expect(() => d.makeDir('one', 3)).toThrow(/is on the disk already/);
+    // the disk's own tracks on each side of track 40: 39 below, 37 left above
+    expect(d.freeTracks).toEqual([1, 39]);
+    expect(() => d.makeDir('wide', 40)).toThrow(/the longest free run is 39 tracks/);
+    // a partition that was never formatted as one is a partition like any other, and a file is none
+    const e = d.find('one')!;
+    d.sector(e.track, 0).fill(0, 0, 3);
+    expect(d.dirOf(d.find('one')!)).toBeNull();
+    expect(() => d.dir(d.find('one')!)).toThrow(/the partition is not formatted as one/);
+    const f = d.add('file', A);
+    expect(d.dirOf(f)).toBeNull();
+    expect(() => d.dir(f)).toThrow(/"FILE" is not a sub-directory$/);
+  });
+
+  it.runIf(existsSync(C1541))('is the sub-directory VICE formats, and has every file in the sectors c1541 puts it in', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mimir-disk-'));
+    const c = (...args: string[]) => execFileSync(C1541, args, { cwd: dir, stdio: ['ignore', 'pipe', 'ignore'] }).toString().replace(/\x1b\[[0-9;]*m/g, '');
+    const big = bytes(60000, 5), big2 = bytes(40000, 6);
+    writeFileSync(join(dir, 'a.bin'), A); writeFileSync(join(dir, 'b.bin'), B); writeFileSync(join(dir, 'big.bin'), big); writeFileSync(join(dir, 'big2.bin'), big2);
+    const mine = DiskEdit.format('d81', 'work', '01');
+    mine.add('first', A);
+    const sub = mine.dir(mine.makeDir('sub', 12));
+    // the partition formatted again by VICE's drive (N in the selected partition): the same bytes
+    writeFileSync(join(dir, 'ref.d81'), mine.bytes);
+    expect(c('-attach', 'ref.d81', '-@', '/0:sub', '-@', 'n0:sub,01')).toMatch(/SELECTED PARTITION,\s*69,\s*80/);
+    expect(Buffer.from(readFileSync(join(dir, 'ref.d81'))).equals(Buffer.from(mine.bytes))).toBe(true);
+    // files written there by c1541, and here: the same sectors, the same blocks free, the same after its validate
+    const out = c('-attach', 'ref.d81', '-@', '/0:sub', '-write', 'a.bin', 'first', '-write', 'big.bin', 'big', '-write', 'big2.bin', 'big2', '-write', 'b.bin', 'last', '-validate', '-dir');
+    sub.add('first', A); sub.add('big', big); sub.add('big2', big2); sub.add('last', B);
+    expect(out).toContain(`${sub.free} blocks free.`);
+    const ref = new DiskEdit(new Uint8Array(readFileSync(join(dir, 'ref.d81')))), rsub = ref.dir(ref.find('sub')!);
+    expect(rsub.files.map(f => f.name)).toEqual(['FIRST', 'BIG', 'BIG2', 'LAST']);
+    for (const [i, f] of rsub.files.entries()) expect(sub.chain(sub.files[i]).join(' ')).toBe(rsub.chain(f).join(' '));
+    expect([rsub.free, ref.free]).toEqual([sub.free, mine.free]);
+    for (const s of [0, 1, 2]) expect([...rsub.sector(69, s)], `track 69 sector ${s}`).toEqual([...sub.sector(69, s)]);
+    for (const s of [1, 2]) expect([...ref.sector(40, s)], `the disk's own BAM, sector ${s}`).toEqual([...mine.sector(40, s)]);
+    // and c1541 reads what was added here to its own image's sub-directory
+    rsub.add('mine', C);
+    writeFileSync(join(dir, 'ref.d81'), ref.bytes);
+    c('-attach', 'ref.d81', '-@', '/0:sub', '-read', 'mine', 'mine.bin');
+    expect(new Uint8Array(readFileSync(join(dir, 'mine.bin')))).toEqual(C);
+  });
+});

@@ -9148,7 +9148,7 @@ Med `-binarymonitor` (TCP 6502) kan appen: sätta brytpunkter från listningen, 
 | `disk:open` | renderer → main | `{ path? }` → `{ path, name, bytes }` för en `.d64` (dialog om sökväg saknas; `null` om den avbryts) |
 | `ultimate:call` | renderer → main | `{ op, … }` → `{ ok, … }` eller `{ ok: false, kind, error }`: ett anrop till C64 Ultimaten på adressen i inställningarna (13.2i). `op`: `info` (med `host`/`password` för en adress som inte sparats), `find`, `machine`, `start`, `play`, `mount`, `mountPath` (en avbild som är en fil på enheten, 13.5u), `drive`, `read`, `write`, `type`, `watch` (enhetens bild och ljud, eller med `memory` bilden ritad ur minnet, 13.2j); `input` och `key` (tangenter och joystick, 13.2k); kastar aldrig, felet kommer i ord |
 | `ultimate:stream` | main → renderer | det som kommer av en bevakad C64 Ultimate (13.2j): `{ kind: 'frame', number, width, height, pixels, lost }`, `{ kind: 'sound', samples, rate }`, `{ kind: 'note', text }` eller `{ kind: 'end', error? }`, till fönstret som bad om det |
-| `files:call` | renderer → main | `{ op, … }` → `{ ok, … }` eller `{ ok: false, error, kind? }`: filhanteraren (13.5u). En plats är `{ dev: 'pc' \| 'ult', path, inside? }` (en mapp på datorn, en på C64 Ultimaten över FTP, eller med `inside` en fil där som håller C64-filer). `op`: `places`, `list`, `copy` (`from`, `ids`, `to`, `move?`, `over?: 'ask' \| 'yes' \| 'skip'`, `as?: 'plain' \| 'pc64'`, `job?`; med `ask` och namn som redan finns görs inget och de kommer i `exists`), `cancel`, `delete`, `mkdir`, `rename`, `new` (en tom avbild), `read`, `dir` och `setdir` (en disks katalog som den står), `validate`, `reveal`. Undantaget från sökvägspolicyn (4.2): vilken mapp som helst på datorn; det som tas bort där går till papperskorgen |
+| `files:call` | renderer → main | `{ op, … }` → `{ ok, … }` eller `{ ok: false, error, kind? }`: filhanteraren (13.5u). En plats är `{ dev: 'pc' \| 'ult', path, inside?, sub? }` (en mapp på datorn, en på C64 Ultimaten över FTP, eller med `inside` en fil där som håller C64-filer; `sub`: i en 1581-avbild underkatalogerna nedåt, var och en med spåret den börjar på och sitt namns byte). `op`: `places`, `list`, `copy` (`from`, `ids`, `to`, `move?`, `over?: 'ask' \| 'yes' \| 'skip'`, `as?: 'plain' \| 'pc64'`, `job?`; med `ask` och namn som redan finns görs inget och de kommer i `exists`), `cancel`, `delete`, `mkdir` (i en 1581-avbild en underkatalog om `tracks` spår), `rename`, `new` (en tom avbild), `locate` (mappen en släppt fil ligger i), `read`, `dir` och `setdir` (en disks katalog som den står), `validate`, `reveal`. Undantaget från sökvägspolicyn (4.2): vilken mapp som helst på datorn; det som tas bort där går till papperskorgen |
 | `files:progress` | main → renderer | `{ job, name, done, total }`: hur långt en kopiering eller borttagning kommit, till fönstret som bad om den |
 | `media:restore` | renderer → main | `{ disks?, tapes? }` (sökvägar) → `{ disks, tapes }`, per avbild `{ path, name, bytes }` eller `{ path, name, error }`: avbilderna ett projekt hade monterade, lästa igen när det öppnas (13.5t); ingen dialog, så bara avbilder användaren monterat från en dialog förut (eller i en mapp vald i sessionen) läses |
 | `file:smart` | renderer → main | `{ zeroPage? }` → `{ files, disk, project, asm, left, problems }`: **Smart attach** (13.4b), en dialog för alla slags filer, var och en läst som dess filändelse säger; mapparna får användas under sessionen (`null` om dialogen avbryts) |
@@ -11538,18 +11538,73 @@ förlopp och stopp), kanalerna `files:call` och `files:progress` (13.4), `compon
 `components/DirArt.tsx`. FTP-porten är 21; `MIMIR_ULTIMATE_FTP_PORT` är en annan bara för testerna, vars låtsade
 server inte står på port 21.
 
+**1581:ans underkataloger och släppta filer** (användaren 2026-12-13: "lägg till stöd för 1581 underkataloger, också om
+man droppar en fil skall man hamna i det directory som filen tillhör").
+
+En 1581:s underkatalog är en **partition** (en post av typen CBM: en följd av hela spår, med första sektorn och
+antalet block i posten) som har det disken själv har på spår 40 på sitt eget första spår `t`: `t/0` huvudet (länken
+till `t/3`, `D`, namnet, ID:t, `3D`), `t/1` och `t/2` en BAM över alla 80 spår där bara partitionens egna är lediga
+att ta, `t/3`… katalogen. Spår- och sektornummer i den är diskens egna. Driven tar en partition för en underkatalog
+när den är 120 block eller mer, börjar på en sektor 0, slutar vid ett spårs slut och inte går över katalogspåret i
+den katalog den ligger i. Block lediga räknas som diskens egna: det egna katalogspåret räknas inte (en underkatalog
+om 5 spår har 160). `DiskEdit` (`diskedit.ts`) fick `part`, `dirOf` (är posten en formaterad underkatalog?), `dir`
+(underkatalogen som en disk för sig: samma avbild sedd från det spåret, så det som skrivs där står på disken),
+`dirAt` (underkatalogen som börjar på ett spår, sökt också i dem som ligger i varandra), `freeTracks`, `room` och
+`makeDir` (en ny, tom: den sista följden hela lediga spår som räcker, alltså bort från katalogspåret där filerna
+läggs; tagen i katalogens BAM, förd in som CBM-post, formaterad med postens namn och diskens ID). Tilldelning,
+validering och katalogens ordning är diskens egna rutiner inom partitionens spår. Mot VICE:s c1541 (`@ "/0:namn"`
+väljer partitionen): den underkatalog `makeDir` gör är byte för byte den VICE:s drive formaterar (`N` i vald
+partition), filer skrivna där av c1541 och här hamnar i samma sektorer, och BAM:en är densamma efter dess validering.
+Containerfunktionerna (`container.ts`) tar ett sista argument `dir` (spåret underkatalogen börjar på; 0 är diskens
+egen katalog), `containerMakeDir` är ny, en post som är en underkatalog har `dir: { track, tracks }`, och en lista
+har `dirs: { most }` (en 1581-disk: den längsta följden hela lediga spår) och `sub`.
+
+I fönstret är en underkatalog en rad av slaget *Sub-directory* med mappikon: **Enter** går in i den, brödsmulorna
+visar vägen (`disk.d81 › GAMES › DEEP`), **Backspace** går upp med markören på den, statusraden har underkatalogens
+eget namn, ID och block lediga. Allt som går i en avbild går i den: filer in och ut, mellan två kataloger i samma
+avbild (de två sidorna kan stå i var sin; en sådan kopia eller flytt är en ändring av avbildens byte, skriven en
+gång), nytt namn, *Edit directory…* (underkatalogens egna namn, ID och poster), *Validate*. **F7** i en D81 (eller i
+en underkatalog) frågar efter namn och **storlek i spår** (3 till den längsta lediga följden; rutan säger blocken:
+`200 blocks of the disk: 160 for files`); storleken är sedan fast, som en partitions är. **F8** på en underkatalog
+tar bort den med allt i (frågan säger det) och ger blocken tillbaka. En underkatalog kopieras inte som en helhet
+(sägs: gå in i den och kopiera filerna), och en fil skriver inte över en underkatalog med samma namn. Platsen är
+`{ …, inside: true, sub: [...] }` där varje led är spåret underkatalogen börjar på och dess namns byte
+(`76:47414d4553a0…`): spåret står kvar vad som än läggs till runt om, och har posten fått ett annat namn eller
+försvunnit sägs det (*go up and into it again*).
+
+**En fil släppt på fönstret** (från Utforskaren): sidan den släpps på går till **mappen filen ligger i**, med
+markören på filen; flera filer blir alla markerade; en mapp som släpps går sidan in i. Släpps den utanför de två
+sidorna (på fönstret eller ytan runt det) tar sidan som används den. Inget öppnas då i Mimir bakom fönstret. Sökvägen kommer ur preload
+(`droppedPath`: Electrons `webUtils.getPathForFile`), och `files:call` har `op: 'locate'`.
+
 Mina val, inte användarens ord: ett fönster över appen (inte en flik), tangenterna F5–F8 som i en filkommanderare,
 papperskorgen på datorn, frågan före överskrivning, PC64 som val, att en avbild på enheten ändras på plats över
 FTP, att *Into drive A* sätter i enhetens egen fil, och allt i directory art-editorn utöver att den finns.
 
 Inte byggt: REL-filer in i en avbild (de läses ut som en följd av byte), `.g71`, `.d80`/`.d82`, `.crt` och `.sid`
-som mappar, GEOS-filer, CMD-partitioner och 1581-underkataloger, en katalog över mer än katalogspåret, visning av
-en fils innehåll (hex/BASIC) i fönstret, jämförelse av två mappar, filer släppta från Utforskaren på en sida, flera
-jobb samtidigt, FTP mot annat än enheten i inställningarna, `.zip`.
+som mappar, GEOS-filer, CMD-partitioner, en katalog över mer än katalogspåret, visning av en fils innehåll
+(hex/BASIC) i fönstret, jämförelse av två mappar, flera jobb samtidigt, FTP mot annat än enheten i inställningarna,
+`.zip`. Av underkatalogerna: en hel underkatalog kopierad till en mapp eller en mapp till en underkatalog, en
+underkatalogs storlek ändrad, en partition som inte är en underkatalog läst eller gjord, underkatalogerna i
+Explorerns disklista och i Mimirs egen drive (`/0:namn`). Av släppet: filer släppta för att **kopieras** dit (de
+visas bara), och något släppt på enhetens sida från datorn gör detsamma som på en annan sida.
 
 Inte provat mot den riktiga enheten av den som bygger (nätverkslösenordet skrivs av användaren): vad dess rot
 heter, om `STOR` skriver över en fil som finns (filhanteraren tar därför bort den först), om `RMD` tar en mapp som
 inte är tom (mappens innehåll tas bort först), hur fort en D81 går över Wi-Fi, och `mount` med en sökväg.
+
+Testat (underkataloger och släpp): `diskedit.test.ts` har fyra tester till (en underkatalog gjord, fylld, validerad
+och funnen igen; underkataloger i varandra och spåren tillbaka; vad som inte kan bli en; mot c1541: samma byte som
+VICE:s formatering, samma sektorer för filerna, samma BAM efter validering, c1541 läser en fil lagd här),
+`container.test.ts` två (genom containerfunktionerna; bara en 1581-disk har dem), `files.test.ts` två (F7 i en D64
+vägrad och i en D81 gjord, in i den, filer dit, kopia upp och flytt ner inom samma avbild, ut till en mapp,
+katalogen skriven och validerad där, en underkatalog i den, nytt namn gör platsen gammal, borttagen med allt i;
+`locate` för en fil, en mapp, något som inte finns) och schemat (`sub`, `tracks`); e2e `files.spec.ts` har ett
+tredje test (F7 med namn och spår, raden *Sub-directory*, Enter, en fil kopierad dit och bara dit, *Edit directory…*
+där med underkatalogens namn och poster, Backspace med markören på den, F8 efter fråga; två filer släppta på en
+sida: mappen de ligger i, markören på den första, båda markerade, inget öppnat i Mimir bakom; en fil släppt bredvid
+sidorna: sidan som används tar den). Släppet i testet är ett `drop` gjort i sidan med filer som har riktiga
+sökvägar; ett drag från Windows Utforskare är inte gjort av den som bygger.
 
 Testat: `packages/core/test/diskedit.test.ts` (D71; filer över många spår mot c1541 för d64, d71 och d81;
 katalogen som den står), `container.test.ts` (21 tester; det sista är namnets slut: användarens namn listat med B, med tvillingen och med

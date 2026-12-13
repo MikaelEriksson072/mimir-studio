@@ -78,6 +78,8 @@ export interface ContainerItem {
   note?: string;
   /** it has bytes that read() gives */
   readable: boolean;
+  /** a 1581's sub-directory, gone into as a folder: its first track (what it is known by) and how many it has */
+  dir?: { track: number; tracks: number };
 }
 
 export interface ContainerList {
@@ -93,6 +95,10 @@ export interface ContainerList {
   writable: boolean; why: string | null;
   /** it has a directory whose entries can be put in another order and drawn in (a disk's) */
   directory: boolean;
+  /** a 1581 disk: sub-directories can be made in it, and the longest run of whole free tracks one could take */
+  dirs?: { most: number };
+  /** what is listed is a sub-directory: its first track and its tracks */
+  sub?: { track: number; tracks: number };
 }
 
 const blocksOf = (n: number): number => Math.max(1, Math.ceil(n / 254));
@@ -110,7 +116,11 @@ const sameName = (a: Uint8Array, b: Uint8Array): boolean => { const x = trimmed(
 
 /** A disk image opened to be changed: a D64, D71 or D81 as it is, a G64 through its sectors. `done()` gives the
  *  image's bytes with what was changed on `disk` (a G64's changed sectors written back into its tracks). */
-export function openDisk(bytes: Uint8Array): { disk: DiskEdit; kind: ContainerKind; done: () => Uint8Array } {
+export function openDisk(bytes: Uint8Array, dir = 0): { disk: DiskEdit; kind: ContainerKind; done: () => Uint8Array } {
+  if (dir) {
+    const root = new DiskEdit(bytes.slice());
+    return { disk: diskIn(root, dir), kind: root.kind, done: () => root.bytes };
+  }
   if (isG64(bytes)) {
     const before = diskSectors(bytes), disk = new DiskEdit(before.slice());
     return {
@@ -132,10 +142,19 @@ export function openDisk(bytes: Uint8Array): { disk: DiskEdit; kind: ContainerKi
   return { disk, kind: disk.kind, done: () => disk.bytes };
 }
 
+/** a 1581's sub-directory by its first track (0: the disk's own directory) */
+function diskIn(root: DiskEdit, dir: number): DiskEdit {
+  if (!dir) return root;
+  const sub = root.dirAt(dir);
+  if (!sub) throw new Error(`there is no sub-directory from track ${dir} on the disk any more`);
+  return sub;
+}
+
 function diskItem(d: DiskEdit, f: DiskEntry, id: number): ContainerItem {
   let size: number | null = null, note: string | undefined, load: number | null = null;
-  const art = f.type === 'DEL' && f.track === 0;
-  if (f.type === 'CBM') note = 'a partition of the 1581: its blocks one after the other, not a file';
+  const art = f.type === 'DEL' && f.track === 0, dir = d.dirOf(f);
+  if (dir) note = `a sub-directory: tracks ${dir.track}-${dir.track + dir.tracks - 1}, ${(dir.tracks - 1) * 40} blocks for files`;
+  else if (f.type === 'CBM') note = 'a partition of the 1581 that is no sub-directory: its blocks one after the other, not a file';
   else if (art) size = 0;
   else {
     try {
@@ -149,7 +168,7 @@ function diskItem(d: DiskEdit, f: DiskEntry, id: number): ContainerItem {
     } catch (e) { note = e instanceof Error ? e.message : String(e); }
   }
   if (f.type === 'REL' && !note) note = 'a relative file: its records are read as one run of bytes';
-  return { id, name: f.name, raw: f.raw, type: f.type, closed: f.closed, locked: f.locked, blocks: f.blocks, size, load, ...(note ? { note } : {}), readable: size != null && f.type !== 'CBM' };
+  return { id, name: f.name, raw: f.raw, type: f.type, closed: f.closed, locked: f.locked, blocks: f.blocks, size, load, ...(note ? { note } : {}), readable: size != null && f.type !== 'CBM', ...(dir ? { dir } : {}) };
 }
 
 /* ---- tapes ---- */
@@ -201,17 +220,20 @@ const tapeName = (f: C64File): string => (f.raw ? petsciiName(padded(f.raw, f.na
 /* ---- the same for every kind ---- */
 
 /** What a container holds. Throws in words when its bytes are not what `kind` says. */
-export function containerList(bytes: Uint8Array, kind: ContainerKind): ContainerList {
+export function containerList(bytes: Uint8Array, kind: ContainerKind, dir = 0): ContainerList {
   const base = { kind, id: '', free: null as number | null, blocks: null as number | null, directory: false };
   if (kind === 'd64' || kind === 'd71' || kind === 'd81' || kind === 'g64') {
-    const disk = kind === 'g64' ? new DiskEdit(diskSectors(bytes)) : new DiskEdit(bytes);
-    if (kind !== 'g64' && disk.kind !== kind) throw new Error(`not a .${kind}: its ${bytes.length} bytes are a ${disk.kind.toUpperCase()}'s`);
+    const root = kind === 'g64' ? new DiskEdit(diskSectors(bytes)) : new DiskEdit(bytes);
+    if (kind !== 'g64' && root.kind !== kind) throw new Error(`not a .${kind}: its ${bytes.length} bytes are a ${root.kind.toUpperCase()}'s`);
+    const disk = diskIn(root, dir), part = disk.part;
     return {
-      ...base, what: `${CONTAINER_KINDS[kind].label}: ${CONTAINER_KINDS[kind].what}, ${disk.tracks} tracks`,
-      title: disk.name, id: `${disk.id} ${disk.dosType}`, free: disk.free, blocks: DISK_KINDS[disk.kind].blocks,
+      ...base, what: part ? `a sub-directory of a 1581 disk: tracks ${part.track}-${part.track + part.tracks - 1}` : `${CONTAINER_KINDS[kind].label}: ${CONTAINER_KINDS[kind].what}, ${disk.tracks} tracks`,
+      title: disk.name, id: `${disk.id} ${disk.dosType}`, free: disk.free, blocks: disk.room,
       items: disk.files.map((f, i) => diskItem(disk, f, i)), writable: true, why: null, directory: true,
+      ...(disk.kind === 'd81' ? { dirs: { most: disk.freeTracks[1] } } : {}), ...(part ? { sub: part } : {}),
     };
   }
+  if (dir) throw new Error(`${CONTAINER_KINDS[kind].label} has no sub-directories: those are a 1581 disk's`);
   if (kind === 't64') {
     const img = readT64(bytes);
     return {
@@ -239,14 +261,15 @@ export function containerList(bytes: Uint8Array, kind: ContainerKind): Container
 }
 
 /** A file read out of a container, by its place (ContainerItem.id). */
-export function containerRead(bytes: Uint8Array, kind: ContainerKind, id: number): C64File & { item: ContainerItem } {
-  const list = containerList(bytes, kind), item = list.items[id];
+export function containerRead(bytes: Uint8Array, kind: ContainerKind, id: number, dir = 0): C64File & { item: ContainerItem } {
+  const list = containerList(bytes, kind, dir), item = list.items[id];
   if (!item) throw new RangeError(`there is no file ${id + 1} in it (it has ${list.items.length})`);
+  if (item.dir) throw new Error(`"${item.name}" is a sub-directory: go into it and copy its files`);
   if (!item.readable) throw new Error(`"${item.name}" cannot be read${item.note ? `: ${item.note}` : ''}`);
   const type = item.type === 'SEQ' || item.type === 'USR' || item.type === 'DEL' ? item.type : item.type === 'DATA' || item.type === 'REL' ? 'SEQ' : 'PRG';
   let data: Uint8Array;
   if (kind === 'd64' || kind === 'd71' || kind === 'd81' || kind === 'g64') {
-    const disk = new DiskEdit(kind === 'g64' ? diskSectors(bytes) : bytes);
+    const disk = diskIn(new DiskEdit(kind === 'g64' ? diskSectors(bytes) : bytes), dir);
     data = disk.readEntry(disk.files[id]);
   } else if (kind === 't64') data = tapeBytes(readT64(bytes).files[id]);
   else if (kind === 'tap') data = tapeBytes(readTape(bytes).files[id]);
@@ -271,16 +294,18 @@ export interface ContainerChange {
  * in `not`). A file that does not fit, or that the container has no place for (a sequential file in a T64), is
  * said in `not` and the others go in.
  */
-export function containerAdd(bytes: Uint8Array, kind: ContainerKind, files: readonly C64File[], replace = false): ContainerChange {
+export function containerAdd(bytes: Uint8Array, kind: ContainerKind, files: readonly C64File[], replace = false, dir = 0): ContainerChange {
   const did: string[] = [], not: string[] = [];
   const blocks = (n: number) => `${n} block${n === 1 ? '' : 's'}`;
   if (kind === 'd64' || kind === 'd71' || kind === 'd81' || kind === 'g64') {
-    const { disk, done } = openDisk(bytes);
+    const { disk, done } = openDisk(bytes, dir);
     for (const f of files) {
       const raw = padded(f.raw, f.name);
       try {
         const there = disk.files.filter(e => sameName(e.raw, raw));
         if (there.length && !replace) { not.push(`"${f.name}" is there already`); continue; }
+        // (a file does not take a partition's place: that would be all the partition holds, gone)
+        if (there.some(e => e.type === 'CBM')) { not.push(`"${f.name}": a ${there.some(e => disk.dirOf(e)) ? 'sub-directory' : 'partition'} has that name`); continue; }
         const keep = disk.bytes.slice();
         for (const e of there) disk.removeEntry(e);
         try {
@@ -340,16 +365,17 @@ export function containerAdd(bytes: Uint8Array, kind: ContainerKind, files: read
 }
 
 /** Files taken out, by their places. */
-export function containerRemove(bytes: Uint8Array, kind: ContainerKind, ids: readonly number[]): ContainerChange {
+export function containerRemove(bytes: Uint8Array, kind: ContainerKind, ids: readonly number[], dir = 0): ContainerChange {
   const did: string[] = [], not: string[] = [], gone = new Set(ids);
   if (kind === 'd64' || kind === 'd71' || kind === 'd81' || kind === 'g64') {
-    const { disk, done } = openDisk(bytes), files = disk.files;
+    const { disk, done } = openDisk(bytes, dir), files = disk.files;
     for (const id of ids) {
       const f = files[id];
       if (!f) { not.push(`there is no file ${id + 1}`); continue; }
-      if (f.type === 'CBM') { not.push(`"${f.name}" is a partition: it is not removed here`); continue; }
+      // (a partition's blocks are its own run of sectors: given back to the directory it is in, with all it held)
+      const sub = disk.dirOf(f);
       disk.removeEntry(f);
-      did.push(`${f.name} removed`);
+      did.push(f.type === 'CBM' ? `${f.name} removed with all that was in it: ${f.blocks} blocks free again${sub ? '' : ' (a partition)'}` : `${f.name} removed`);
     }
     return { bytes: did.length ? done() : bytes, did, not };
   }
@@ -373,12 +399,12 @@ export function containerRemove(bytes: Uint8Array, kind: ContainerKind, ids: rea
 }
 
 /** A file given another name: as typed (`to`, upper case PETSCII), or as its 16 bytes (`raw`). */
-export function containerRename(bytes: Uint8Array, kind: ContainerKind, id: number, to: string, raw?: Uint8Array): Uint8Array {
+export function containerRename(bytes: Uint8Array, kind: ContainerKind, id: number, to: string, raw?: Uint8Array, dir = 0): Uint8Array {
   const n = [...to].length;
   if (!raw && (n < 1 || n > 16)) throw new RangeError(`A C64 file's name is 1 to 16 characters ("${to}" is ${n})`);
   const name = padded(raw, to);
   if (kind === 'd64' || kind === 'd71' || kind === 'd81' || kind === 'g64') {
-    const { disk, done } = openDisk(bytes), f = disk.files[id];
+    const { disk, done } = openDisk(bytes, dir), f = disk.files[id];
     if (!f) throw new RangeError(`there is no file ${id + 1} on the disk`);
     if (disk.files.some(e => e.at !== f.at && sameName(e.raw, name))) throw new RangeError(`"${petsciiName(name)}" is on the disk already`);
     disk.renameRaw(f, name);
@@ -403,6 +429,17 @@ export function containerRename(bytes: Uint8Array, kind: ContainerKind, id: numb
   const odd = lnx.files.find(f => f.type === 'REL' || f.type === 'DEL');
   if (odd) throw new Error(`The archive has the ${odd.type} file "${odd.name}", which would be lost when it is written anew: nothing was changed`);
   return makeLnx(lnx.files.map((f, i) => ({ raw: i === id ? name : f.raw, type: f.type as 'PRG' | 'SEQ' | 'USR', data: lnxFileBytes(bytes, f) })));
+}
+
+/** A new, empty sub-directory of so many tracks in a 1581 disk's directory (`dir`: in the sub-directory from that
+ *  track). Gives the image and the track the new one starts at. */
+export function containerMakeDir(bytes: Uint8Array, kind: ContainerKind, name: string, tracks: number, dir = 0): { bytes: Uint8Array; track: number; name: string } {
+  if (kind !== 'd81') throw new Error(`Only a 1581 disk (.d81) has sub-directories: ${CONTAINER_KINDS[kind].label} has none`);
+  const { disk, done } = openDisk(bytes, dir);
+  try {
+    const e = disk.makeDir(name, tracks);
+    return { bytes: done(), track: e.track, name: e.name };
+  } catch (e) { throw new Error((e instanceof Error ? e.message : String(e)).replace(/^makeDir: /, '').replace(/^./, c => c.toUpperCase())); }
 }
 
 /** A new, empty one: a formatted disk with a name and an ID, an archive or a tape with no files. */

@@ -1,6 +1,6 @@
 /* Preload (sandboxed): exposes the narrow, typed `window.kr` API (spec 4.1). It never exposes
  * ipcRenderer itself; arguments get a cheap shape check here and full validation in main. */
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
 import { CHANNELS, type FsChangedEvent, type InvokeChannel, type KrApi, type QuicksaveEvent, type UltimateStreamEvent, type FmProgress } from '../../shared/ipc';
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -41,6 +41,7 @@ const api: KrApi = {
   playInDeepSid: req => invoke(CHANNELS.deepSidPlay, req),
   ultimate: req => invoke(CHANNELS.ultimate, req),
   files: req => invoke(CHANNELS.files, req),
+  droppedPath: (file) => { try { return webUtils.getPathForFile(file); } catch { return ''; } },
   onFilesProgress: cb => {
     if (typeof cb !== 'function') throw new TypeError('onFilesProgress expects a function');
     const listener = (_e: IpcRendererEvent, data: FmProgress) => { if (data && typeof data === 'object' && typeof data.job === 'number') cb(data); };

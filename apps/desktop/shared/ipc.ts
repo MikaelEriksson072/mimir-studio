@@ -420,7 +420,12 @@ export interface FsChangedEvent { path: string }
  * archive), whose files are then the place's entries.
  * The answer is never an exception: `ok` false comes with why, in words.
  */
-export interface FmPlace { dev: 'pc' | 'ult'; path: string; inside?: boolean }
+export interface FmPlace {
+  dev: 'pc' | 'ult'; path: string; inside?: boolean;
+  /** inside a 1581 disk image: the sub-directories gone into, from the disk's own directory down, each by the track
+   *  it starts at and its name's bytes (`71:47414d4553a0…`: FmEntry.sub) */
+  sub?: string[];
+}
 export interface FmEntry {
   /** what the requests are told: a file's or folder's name; inside a file that holds C64 files, the file's place (`0`, `1` …) */
   id: string;
@@ -430,6 +435,8 @@ export interface FmEntry {
   size: number | null;
   /** when it was changed (ms since 1970); null: not said */
   modified: number | null;
+  /** a 1581's sub-directory: gone into as a folder is, with this added to the place's `sub` */
+  sub?: string;
   /** a file that holds C64 files: it is gone into as a folder is */
   holds?: ContainerKind;
   /** a C64 file: its type (PRG, SEQ …), its blocks as the directory says them, `<` and `*`, where a program loads,
@@ -445,7 +452,12 @@ export interface FmListing {
   entries: FmEntry[];
   /** the file that holds the entries: what it is, the disk's name and ID, its blocks free and in all, whether it can
    *  be changed (else why not), and whether it has a directory to draw in */
-  inside?: { kind: ContainerKind; what: string; title: string; id: string; free: number | null; blocks: number | null; writable: boolean; why: string | null; directory: boolean };
+  inside?: { kind: ContainerKind; what: string; title: string; id: string; free: number | null; blocks: number | null; writable: boolean; why: string | null; directory: boolean;
+    /** a 1581 disk: sub-directories can be made here, of at most so many tracks (the longest run of whole free ones) */
+    dirs?: { most: number };
+    /** the entries are a sub-directory's: its first track and its tracks */
+    sub?: { track: number; tracks: number };
+  };
   /** the drive's bytes free and in all (this computer's folders) */
   free?: number | null; total?: number | null;
 }
@@ -462,7 +474,11 @@ export type FmRequest =
   | { op: 'cancel'; job: number }
   /** entries removed: this computer's go to the Recycle Bin; the device's and a C64 file are gone for good */
   | { op: 'delete'; at: FmPlace; ids: string[]; job?: number }
-  | { op: 'mkdir'; at: FmPlace; name: string }
+  /** a new folder; in a 1581 disk image a sub-directory of so many tracks (3 or more, 40 blocks each) */
+  | { op: 'mkdir'; at: FmPlace; name: string; tracks?: number }
+  /** where a file or a folder of this computer is (one dropped on the window): the folder it is in, listed, and its
+   *  name there; a folder's own listing with no name */
+  | { op: 'locate'; path: string }
   | { op: 'rename'; at: FmPlace; id: string; to: string; /** a C64 name's 16 bytes, in place of `to` */ raw?: Uint8Array }
   /** a new, empty disk image, tape or archive in a folder: `file` its file name, `name` and `id` a disk's own */
   | { op: 'new'; at: FmPlace; kind: FmNewKind; file: string; name: string; id: string }
@@ -735,6 +751,8 @@ export interface KrApi {
   onUltimateStream(cb: (e: UltimateStreamEvent) => void): () => void;
   /** the file manager (13.5u): this computer's folders, the C64 Ultimate's over FTP, and what is in disk images */
   files(req: FmRequest): Promise<FmResult>;
+  /** the path on this computer of a file or a folder dropped on the window; '': it has none */
+  droppedPath(file: File): string;
   /** how far a copy or a removal of the file manager has come; the answer ends the listening */
   onFilesProgress(cb: (e: FmProgress) => void): () => void;
   viceAttach(req?: ViceAttachRequest): Promise<ViceResult>;

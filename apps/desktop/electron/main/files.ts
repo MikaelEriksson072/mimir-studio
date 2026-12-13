@@ -12,6 +12,11 @@
  * disk meanwhile is read, not written over by an old copy; an entry in such a file is asked for by its place and its
  * name's bytes, and a request whose entry is no longer there is refused.
  *
+ * A 1581 disk's sub-directories (core: DiskEdit.dir) are gone into as folders inside the image: the place says which
+ * (`sub`: each by the track it starts at and its name's bytes, from the disk's own directory down), and the same
+ * functions then work in that directory. Two sides in two directories of one image are one file: a copy between
+ * them is one change of its bytes, written once.
+ *
  * Nothing is thrown: a request that did not go through answers with why, in words. */
 import { promises as fs } from 'node:fs';
 import * as np from 'node:path';
@@ -19,7 +24,7 @@ import { posix } from 'node:path';
 import type { WebContents } from 'electron';
 import { FtpClient, FtpError } from '@mimir/core/node';
 import {
-  c64FileOfHost, CONTAINER_KINDS, containerAdd, containerKindOf, containerKindOfName, containerList, containerNew, containerRead, containerRemove,
+  c64FileOfHost, CONTAINER_KINDS, containerAdd, containerMakeDir, containerKindOf, containerKindOfName, containerList, containerNew, containerRead, containerRemove,
   containerRename, containerSame, hostFileBytes, hostFileName, openDisk,
   type C64File, type ContainerKind, type ContainerList, type ToolchainSettings,
 } from '@mimir/core';
@@ -203,16 +208,26 @@ export function createFiles(deps: FilesDeps): Files {
   const at = (p: FmPlace): FmPlace => {
     if (p.dev === 'ult') {
       if (!p.path.startsWith('/')) throw new Error(`Not a folder of the C64 Ultimate: ${p.path}`);
-      return { dev: 'ult', path: posix.normalize(p.path).replace(/(.)\/+$/, '$1'), ...(p.inside ? { inside: true } : {}) };
+      return { dev: 'ult', path: posix.normalize(p.path).replace(/(.)\/+$/, '$1'), ...(p.inside ? { inside: true } : {}), ...subOf(p) };
     }
     if (p.path === '' && !p.inside) return { dev: 'pc', path: win ? '' : '/' };
     if (!np.isAbsolute(p.path)) throw new Error(`Not a folder of this computer: ${p.path}`);
-    return { dev: 'pc', path: np.resolve(p.path), ...(p.inside ? { inside: true } : {}) };
+    return { dev: 'pc', path: np.resolve(p.path), ...(p.inside ? { inside: true } : {}), ...subOf(p) };
   };
-  const samePlace = (a: FmPlace, b: FmPlace): boolean => a.dev === b.dev && !!a.inside === !!b.inside && low(a.path) === low(b.path);
+  const subOf = (p: FmPlace): { sub?: string[] } => (p.inside && p.sub?.length ? { sub: [...p.sub] } : {});
+  /** the same file that holds C64 files (whatever directory of it) */
+  const sameFile = (a: FmPlace, b: FmPlace): boolean => a.dev === b.dev && !!a.inside && !!b.inside && low(a.path) === low(b.path);
+  const samePlace = (a: FmPlace, b: FmPlace): boolean => a.dev === b.dev && !!a.inside === !!b.inside && low(a.path) === low(b.path) && (a.sub ?? []).join('/') === (b.sub ?? []).join('/');
 
-  /** a file that holds C64 files, read whole */
-  async function hold(p: FmPlace): Promise<{ dev: Dev; bytes: Uint8Array; kind: ContainerKind; list: ContainerList; name: string }> {
+  interface Held {
+    dev: Dev; bytes: Uint8Array; kind: ContainerKind; list: ContainerList; name: string;
+    /** the sub-directory the place is in: the track it starts at (0: the disk's own directory), and the names down to it */
+    dir: number; trail: string[];
+  }
+  /** a sub-directory's id: the track it starts at, and its name's bytes */
+  const subId = (i: { dir?: { track: number }; raw: Uint8Array }): string => `${i.dir?.track ?? 0}:${hex(i.raw)}`;
+  /** a file that holds C64 files, read whole: what the place's directory of it has */
+  async function hold(p: FmPlace): Promise<Held> {
     const dev = devOf(p), name = dev.base(p.path);
     const s = await dev.stat(p.path);
     if (!s || s.dir) throw new Error(`${name} is not there any more`);
@@ -220,9 +235,16 @@ export function createFiles(deps: FilesDeps): Files {
     const bytes = await dev.read(p.path);
     const kind = containerKindOf(bytes) ?? null;
     if (!kind) throw new Error(`${name} is none of the kinds Mimir goes into (${Object.values(CONTAINER_KINDS).map(k => k.label).join(', ')}): its ${bytes.length} bytes are not one of them`);
-    let list: ContainerList;
+    let list: ContainerList, dir = 0;
+    const trail: string[] = [];
     try { list = containerList(bytes, kind); } catch (e) { throw new Error(`${name} cannot be read as ${CONTAINER_KINDS[kind].what}: ${say(e)}`); }
-    return { dev, bytes, kind, list, name };
+    for (const id of p.sub ?? []) {
+      const item = list.items.find(i => i.dir && subId(i) === id);
+      if (!item?.dir) throw new Error(`${name}: the sub-directory ${trail.length ? `in ${trail.join(' / ')} ` : ''}is not there any more (or has another name now): go up and into it again`);
+      dir = item.dir.track; trail.push(item.name);
+      list = containerList(bytes, kind, dir);
+    }
+    return { dev, bytes, kind, list, name, dir, trail };
   }
   /** an entry's id inside such a file: its place and its name's bytes */
   const idOf = (i: { id: number; raw: Uint8Array }): string => `${i.id}:${hex(i.raw)}`;
@@ -235,33 +257,43 @@ export function createFiles(deps: FilesDeps): Files {
     });
   }
 
-  function crumbsOf(p: FmPlace): FmListing['crumbs'] {
+  function crumbsOf(p: FmPlace, trail: readonly string[] = []): FmListing['crumbs'] {
     const dev = devOf(p), out: FmListing['crumbs'] = [];
     for (let path: string | null = p.path, first = true; path != null && path !== ''; path = dev.up(path), first = false) {
       const isRoot = dev.up(path) == null || dev.up(path) === '';
       out.unshift({ name: p.dev === 'ult' && path === '/' ? 'C64 Ultimate' : isRoot ? path.replace(/[\\/]+$/, '') || path : dev.base(path), place: { dev: p.dev, path, ...(first && p.inside ? { inside: true } : {}) } });
     }
     if (p.dev === 'pc' && win) out.unshift({ name: 'This PC', place: { dev: 'pc', path: '' } });
+    (p.sub ?? []).forEach((_id, k) => out.push({ name: trail[k] ?? '?', place: { dev: p.dev, path: p.path, inside: true, sub: p.sub!.slice(0, k + 1) } }));
     return out;
   }
 
   function entriesOf(list: ContainerList): FmEntry[] {
     return list.items.map(i => ({
       id: idOf(i), name: i.name, kind: 'c64' as const, size: i.size, modified: null, type: i.type, blocks: i.blocks, locked: i.locked, closed: i.closed,
-      load: i.load, raw: i.raw, readable: i.readable, ...(i.note ? { note: i.note } : {}),
+      load: i.load, raw: i.raw, readable: i.readable, ...(i.note ? { note: i.note } : {}), ...(i.dir ? { sub: subId(i) } : {}),
     }));
   }
   const insideOf = (h: { kind: ContainerKind; list: ContainerList }): NonNullable<FmListing['inside']> => ({
     kind: h.kind, what: h.list.what, title: h.list.title, id: h.list.id, free: h.list.free, blocks: h.list.blocks, writable: h.list.writable, why: h.list.why, directory: h.list.directory,
+    ...(h.list.dirs ? { dirs: h.list.dirs } : {}), ...(h.list.sub ? { sub: h.list.sub } : {}),
   });
+  /** the place above one inside a file: the directory the sub-directory is in, else the folder the file is in */
+  const above = (p: FmPlace): FmPlace | null => {
+    if (p.sub?.length) return { dev: p.dev, path: p.path, inside: true, ...(p.sub.length > 1 ? { sub: p.sub.slice(0, -1) } : {}) };
+    const up = devOf(p).up(p.path);
+    return up == null ? null : { dev: p.dev, path: up };
+  };
+  /** what a held file's directory lists as: `bytes`, the file as it is after a change */
+  const heldListing = (p: FmPlace, h: Held, bytes?: Uint8Array): FmListing => {
+    const list = bytes ? containerList(bytes, h.kind, h.dir) : h.list;
+    return { place: p, crumbs: crumbsOf(p, h.trail), parent: above(p), entries: entriesOf(list), inside: insideOf({ kind: h.kind, list }) };
+  };
 
   async function listing(place: FmPlace): Promise<FmListing> {
     const p = at(place), dev = devOf(p);
     const parent = (): FmPlace | null => { const up = dev.up(p.path); return up == null ? null : { dev: p.dev, path: up }; };
-    if (p.inside) {
-      const h = await hold(p);
-      return { place: p, crumbs: crumbsOf(p), parent: parent(), entries: entriesOf(h.list), inside: insideOf(h) };
-    }
+    if (p.inside) return heldListing(p, await hold(p));
     if (p.dev === 'pc' && p.path === '') {
       return { place: p, crumbs: crumbsOf(p), parent: null, entries: (await drives()).map(d => ({ id: d.place.path, name: d.label, kind: 'dir' as const, size: null, modified: null })) };
     }
@@ -351,7 +383,7 @@ export function createFiles(deps: FilesDeps): Files {
         if (srcHold) {
           const n = srcPlaces[i], item = srcHold.list.items[n];
           j.tell(item.name, i, total);
-          try { files.push({ f: containerRead(srcHold.bytes, srcHold.kind, n), from: n }); } catch (e) { j.not.push(say(e)); }
+          try { files.push({ f: containerRead(srcHold.bytes, srcHold.kind, n, srcHold.dir), from: n }); } catch (e) { j.not.push(say(e)); }
           continue;
         }
         const path = pathOf(from, req.ids[i]), s = await src.stat(path), name = req.ids[i];
@@ -371,17 +403,20 @@ export function createFiles(deps: FilesDeps): Files {
       const go = over === 'skip' ? files.filter(x => !clash.includes(x)) : files;
       if (over === 'skip') for (const x of clash) j.not.push(`"${containerSame(h.list, x.f)[0].name}" is there already`);
       j.check();
-      const ch = containerAdd(h.bytes, h.kind, go.map(x => x.f), over === 'yes');
+      const ch = containerAdd(h.bytes, h.kind, go.map(x => x.f), over === 'yes', h.dir);
       if (ch.did.length) await h.dev.write(to.path, ch.bytes);
       j.did.push(...ch.did); j.not.push(...ch.not);
+      let after = ch.bytes;
       if (move && ch.did.length) {
         /* what went in, read back and compared: only that is taken away where it came from */
-        const now = containerList(ch.bytes, h.kind);
-        const went = go.filter(x => containerSame(now, x.f).some((item) => { try { return sameBytes(containerRead(ch.bytes, h.kind, item.id).data, x.f.data); } catch { return false; } }));
-        await takeAway(went.map(x => x.from));
+        const now = containerList(ch.bytes, h.kind, h.dir);
+        const went = go.filter(x => containerSame(now, x.f).some((item) => { try { return sameBytes(containerRead(ch.bytes, h.kind, item.id, h.dir).data, x.f.data); } catch { return false; } }));
+        // (two directories of one disk image: taken out of the bytes that have what went in, which are then the file's)
+        const one = !!srcHold && sameFile(from, to), left = await takeAway(went.map(x => x.from), one ? ch.bytes : undefined);
+        if (one && left) after = left;
       }
       j.tell('', total, total);
-      return { ok: true, did: j.did, not: j.not, listing: { place: to, crumbs: crumbsOf(to), parent: { dev: to.dev, path: h.dev.up(to.path) ?? '' }, entries: entriesOf(containerList(ch.bytes, h.kind)), inside: insideOf({ kind: h.kind, list: containerList(ch.bytes, h.kind) }) } };
+      return { ok: true, did: j.did, not: j.not, listing: heldListing(to, h, after) };
     }
 
     /* into a folder */
@@ -390,6 +425,7 @@ export function createFiles(deps: FilesDeps): Files {
       const taken = new Set<string>(), out: { n: number; name: string; item: ContainerList['items'][number] }[] = [];
       for (const n of srcPlaces) {
         const item = srcHold.list.items[n];
+        if (item.dir) { j.not.push(`"${item.name}" is a sub-directory: go into it and copy its files`); continue; }
         if (!item.readable) { j.not.push(`"${item.name}" cannot be read${item.note ? `: ${item.note}` : ''}`); continue; }
         out.push({ n, item, name: hostFileName(item, how, taken) });
       }
@@ -403,7 +439,7 @@ export function createFiles(deps: FilesDeps): Files {
         if (old?.dir) { j.not.push(`${o.name}: a folder of that name is in the way`); continue; }
         if (old && over === 'skip') { j.not.push(`${o.name} is there already`); continue; }
         try {
-          const f = containerRead(srcHold.bytes, srcHold.kind, o.n), bytes = hostFileBytes(f, how), path = dst.join(to.path, o.name);
+          const f = containerRead(srcHold.bytes, srcHold.kind, o.n, srcHold.dir), bytes = hostFileBytes(f, how), path = dst.join(to.path, o.name);
           if (old && dst.id === 'ult') await dst.remove(path, false).catch(() => undefined);
           await dst.write(path, bytes);
           j.did.push(`${o.item.name} ${verb} as ${o.name}`); went.push(o.n);
@@ -440,20 +476,23 @@ export function createFiles(deps: FilesDeps): Files {
     j.tell('', raws.length, raws.length);
     return { ok: true, did: j.did, not: j.not };
 
-    /** what was moved, taken away where it came from */
-    async function takeAway(what: (string | number)[]): Promise<void> {
-      if (!what.length) return;
+    /** what was moved, taken away where it came from (`bytes`: the file it came from as it is now, when that is the
+     *  file it went into); the file's bytes after it, where it is a file that holds C64 files */
+    async function takeAway(what: (string | number)[], bytes?: Uint8Array): Promise<Uint8Array | undefined> {
+      if (!what.length) return undefined;
       if (srcHold) {
         try {
-          const ch = containerRemove(srcHold.bytes, srcHold.kind, what as number[]);
+          const ch = containerRemove(bytes ?? srcHold.bytes, srcHold.kind, what as number[], srcHold.dir);
           if (ch.did.length) await srcHold.dev.write(from.path, ch.bytes);
           j.not.push(...ch.not);
+          return ch.bytes;
         } catch (e) { j.not.push(`Copied, but not taken out of ${srcHold.name}: ${say(e)}`); }
-        return;
+        return undefined;
       }
       for (const path of what as string[]) {
         try { await src.remove(path, false); } catch (e) { j.not.push(`Copied, but ${src.base(path)} is left where it was: ${say(e)}`); }
       }
+      return undefined;
     }
   }
 
@@ -462,7 +501,7 @@ export function createFiles(deps: FilesDeps): Files {
     if (p.inside) {
       const h = await hold(p);
       if (!h.list.writable) return { ok: false, error: `${h.name}: ${h.list.why ?? 'it cannot be changed'}` };
-      const ch = containerRemove(h.bytes, h.kind, placesOf(h.list, req.ids, h.name));
+      const ch = containerRemove(h.bytes, h.kind, placesOf(h.list, req.ids, h.name), h.dir);
       if (ch.did.length) await dev.write(p.path, ch.bytes);
       return { ok: true, did: ch.did, not: ch.not };
     }
@@ -491,7 +530,14 @@ export function createFiles(deps: FilesDeps): Files {
       case 'delete': return remove(req, sender);
       case 'mkdir': {
         const p = at(req.at), dev = devOf(p);
-        if (p.inside) return { ok: false, error: 'A disk image or a tape has no folders' };
+        if (p.inside) {
+          const h = await hold(p);
+          if (h.kind !== 'd81') return { ok: false, error: `${CONTAINER_KINDS[h.kind].label} has no folders: only a 1581 disk (.d81) has sub-directories` };
+          const most = h.list.dirs?.most ?? 0;
+          const made = containerMakeDir(h.bytes, h.kind, req.name, req.tracks ?? Math.max(3, Math.min(10, most)), h.dir);
+          await dev.write(p.path, made.bytes);
+          return { ok: true, made: made.name, did: [`${made.name} made: a sub-directory on tracks ${made.track}-${made.track + (req.tracks ?? Math.max(3, Math.min(10, most))) - 1}`] };
+        }
         if (p.dev === 'pc' && p.path === '') return { ok: false, error: 'Go into a drive first' };
         const name = nameOk(req.name, 'A folder\'s name'), path = dev.join(p.path, name);
         if (await dev.stat(path)) return { ok: false, error: `${name} is there already` };
@@ -504,7 +550,7 @@ export function createFiles(deps: FilesDeps): Files {
           const h = await hold(p);
           if (!h.list.writable) return { ok: false, error: `${h.name}: ${h.list.why ?? 'it cannot be changed'}` };
           const [n] = placesOf(h.list, [req.id], h.name);
-          await dev.write(p.path, containerRename(h.bytes, h.kind, n, req.to, req.raw));
+          await dev.write(p.path, containerRename(h.bytes, h.kind, n, req.to, req.raw, h.dir));
           return { ok: true };
         }
         const to = nameOk(req.to), from = pathOf(p, req.id), path = dev.join(p.path, to);
@@ -526,7 +572,7 @@ export function createFiles(deps: FilesDeps): Files {
         const p = at(req.at), dev = devOf(p);
         const h = await hold({ ...p, inside: true });
         if (!h.list.directory) return { ok: false, error: `${h.name} has no directory to change: that is a disk's` };
-        const d = openDisk(h.bytes);
+        const d = openDisk(h.bytes, h.dir);
         if (req.name) d.disk.rawName = req.name;
         if (req.id) d.disk.rawId = req.id;
         if (req.rows) d.disk.setDirRows(req.rows);
@@ -537,7 +583,7 @@ export function createFiles(deps: FilesDeps): Files {
         const p = at(req.at), dev = devOf(p);
         const h = await hold({ ...p, inside: true });
         if (!h.list.directory) return { ok: false, error: `${h.name} is not a disk` };
-        const d = openDisk(h.bytes), found = d.disk.validate();
+        const d = openDisk(h.bytes, h.dir), found = d.disk.validate();
         await dev.write(p.path, d.done());
         return { ok: true, did: found.length ? found : ['Nothing was wrong: the BAM is as the files say'] };
       }
@@ -563,7 +609,7 @@ export function createFiles(deps: FilesDeps): Files {
           const p = at(req.at), dev = devOf(p);
           if (p.inside) {
             const h = await hold(p), [n] = placesOf(h.list, [req.id], h.name);
-            const f = containerRead(h.bytes, h.kind, n);
+            const f = containerRead(h.bytes, h.kind, n, h.dir);
             return { ok: true, bytes: f.data, name: hostFileName(f.item) };
           }
           const path = pathOf(p, req.id), s = await dev.stat(path);
@@ -574,8 +620,16 @@ export function createFiles(deps: FilesDeps): Files {
         case 'dir': {
           const p = at(req.at), h = await hold({ ...p, inside: true });
           if (!h.list.directory) return { ok: false, error: `${h.name} has no directory to draw in: that is a disk's` };
-          const { disk } = openDisk(h.bytes);
-          return { ok: true, name: h.name, dir: { name: disk.rawName, id: disk.rawId, rows: disk.dirRows, free: disk.free, room: disk.dirRoom, kind: h.kind } };
+          const { disk } = openDisk(h.bytes, h.dir);
+          return { ok: true, name: h.trail.length ? `${h.name} / ${h.trail.join(' / ')}` : h.name, dir: { name: disk.rawName, id: disk.rawId, rows: disk.dirRows, free: disk.free, room: disk.dirRoom, kind: h.kind } };
+        }
+        case 'locate': {
+          /* a file or a folder dropped on the window: the folder it is in, and its name there; a folder is gone into */
+          if (!np.isAbsolute(req.path)) return { ok: false, error: `Not a path of this computer: ${req.path}` };
+          const path = np.resolve(req.path), s = await pc.stat(path);
+          if (!s) return { ok: false, error: `${path} is not there` };
+          if (s.dir) return { ok: true, listing: await listing({ dev: 'pc', path }) };
+          return { ok: true, listing: await listing({ dev: 'pc', path: np.dirname(path) }), name: np.basename(path) };
         }
         case 'reveal': {
           const p = at(req.at);

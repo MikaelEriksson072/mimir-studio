@@ -36,7 +36,9 @@ interface Pane {
   busy: boolean; sel: ReadonlySet<string>; at: number; filter: string; by: SortBy; desc: boolean;
 }
 type Ask =
-  | { kind: 'text'; title: string; label: string; value: string; max?: number; ok: string; note?: string; run: (v: string) => void }
+  | { kind: 'text'; title: string; label: string; value: string; max?: number; ok: string; note?: string; run: (v: string, n: number) => void;
+    /** a number asked for with the text: a sub-directory's tracks */
+    num?: { label: string; value: number; min: number; max: number; says: (n: number) => string } }
   | { kind: 'confirm'; title: string; lines: string[]; ok: string; danger?: boolean; alt?: { label: string; run: () => void }; run: () => void }
   | { kind: 'new' }
   | { kind: 'info'; title: string; rows: [string, string][] };
@@ -54,12 +56,13 @@ export const fmSize = (n: number): string => (n >= 1073741824 ? `${(n / 10737418
 const p2 = (n: number) => String(n).padStart(2, '0');
 const fmDate = (ms: number): string => { const d = new Date(ms); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`; };
 const h4 = (n: number) => n.toString(16).padStart(4, '0');
-const samePlace = (a: FmPlace, b: FmPlace) => a.dev === b.dev && !!a.inside === !!b.inside && a.path.toLowerCase() === b.path.toLowerCase();
+const samePlace = (a: FmPlace, b: FmPlace) => a.dev === b.dev && !!a.inside === !!b.inside && a.path.toLowerCase() === b.path.toLowerCase() && (a.sub ?? []).join('/') === (b.sub ?? []).join('/');
 const baseOf = (p: FmPlace): string => p.path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? '';
 
 /** what an entry is, for the Kind column */
 export function fmKind(e: FmEntry): string {
   if (e.kind === 'dir') return 'Folder';
+  if (e.sub) return 'Sub-directory';
   if (e.kind === 'c64') return `${e.closed === false ? '*' : ''}${e.type ?? ''}${e.locked ? '<' : ''}`;
   if (e.holds) return `${CONTAINER_KINDS[e.holds].label}: ${CONTAINER_KINDS[e.holds].what}`;
   const m = /\.([a-z0-9]{1,8})$/i.exec(e.name);
@@ -70,7 +73,7 @@ function kept(): { places: FmPlace[]; as: 'plain' | 'pc64' } | null {
   try {
     const k = JSON.parse(localStorage.getItem(KEY) ?? 'null') as { places?: FmPlace[]; as?: string } | null;
     const ok = (p: unknown): p is FmPlace => !!p && typeof p === 'object' && ((p as FmPlace).dev === 'pc' || (p as FmPlace).dev === 'ult') && typeof (p as FmPlace).path === 'string';
-    if (k && Array.isArray(k.places) && k.places.length === 2 && k.places.every(ok)) return { places: k.places.map(p => ({ dev: p.dev, path: p.path, ...(p.inside ? { inside: true } : {}) })), as: k.as === 'pc64' ? 'pc64' : 'plain' };
+    if (k && Array.isArray(k.places) && k.places.length === 2 && k.places.every(ok)) return { places: k.places.map(p => ({ dev: p.dev, path: p.path, ...(p.inside ? { inside: true } : {}), ...(p.inside && Array.isArray(p.sub) && p.sub.length && p.sub.every(s => typeof s === 'string') ? { sub: p.sub } : {}) })), as: k.as === 'pc64' ? 'pc64' : 'plain' };
   } catch { /* nothing kept */ }
   return null;
 }
@@ -179,11 +182,13 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
   const busy = !!work;
 
   const reload = (i: 0 | 1, on?: string) => load(i, live.current[i].place, on);
-  const goUp = (i: 0 | 1) => { const p = live.current[i]; if (p.listing?.parent) void load(i, p.listing.parent, baseOf(p.place)); };
+  // (up: the cursor on what the side was in: the folder, the image, the sub-directory)
+  const goUp = (i: 0 | 1) => { const p = live.current[i]; if (p.listing?.parent) void load(i, p.listing.parent, p.place.sub?.length ? p.listing.crumbs[p.listing.crumbs.length - 1]?.name : baseOf(p.place)); };
   const enter = (i: 0 | 1, e: FmEntry) => {
     const p = live.current[i].place;
     if (e.kind === 'dir') { void load(i, { dev: p.dev, path: p.dev === 'pc' && p.path === '' ? e.id : join(p, e.id) }); return; }
     if (e.kind === 'file' && e.holds) { void load(i, { dev: p.dev, path: join(p, e.id), inside: true }); return; }
+    if (e.sub) { void load(i, { dev: p.dev, path: p.path, inside: true, sub: [...(p.sub ?? []), e.sub] }); return; }
     if ((e.kind === 'c64' && e.type === 'PRG' && e.readable !== false) || (e.kind === 'file' && /\.(prg|p00|crt|vsf)$/i.test(e.name))) { void openInMimir([e], i); return; }
     info(e, i);
   };
@@ -232,7 +237,8 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
     if (!list.length) return;
     const names = list.slice(0, 6).map(e => e.name).join(', ') + (list.length > 6 ? ` and ${list.length - 6} more` : '');
     const it = list.length === 1;
-    const where = a.place.inside ? `${it ? 'It is' : 'They are'} taken out of ${baseOf(a.place)}, for good.` : a.place.dev === 'pc' ? `${it ? 'It goes' : 'They go'} to the Recycle Bin.`
+    const subs = list.filter(e => e.type === 'CBM').length;
+    const where = a.place.inside ? `${it ? 'It is' : 'They are'} taken out of ${baseOf(a.place)}, for good${subs ? `: ${subs === 1 && it ? 'the sub-directory' : subs === 1 ? 'a sub-directory' : 'sub-directories'} with all that is in ${subs === 1 ? 'it' : 'them'}` : ''}.` : a.place.dev === 'pc' ? `${it ? 'It goes' : 'They go'} to the Recycle Bin.`
       : `${it ? 'It is' : 'They are'} removed from the C64 Ultimate for good, a folder with all that is in it.`;
     setPrompt({
       kind: 'confirm', title: `Remove ${list.length === 1 ? list[0].name : `${list.length} entries`}?`, lines: [names, where],
@@ -260,7 +266,20 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
   };
   const mkdir = () => {
     const a = live.current[active];
-    if (a.place.inside) { toast('A disk image or a tape has no folders', 'info'); return; }
+    if (a.place.inside) {
+      const dirs = a.listing?.inside?.dirs;
+      if (!dirs) { toast('A disk image or a tape has no folders: only a 1581 disk (.d81) has sub-directories', 'info'); return; }
+      if (dirs.most < 3) { toast(`A sub-directory takes 3 whole free tracks next to each other or more (120 blocks): ${a.listing?.inside?.sub ? 'this sub-directory' : 'the disk'} has no such run`, 'info'); return; }
+      setPrompt({
+        kind: 'text', title: 'New sub-directory', label: 'Its name, 16 characters at most', value: '', max: 16, ok: 'Make it',
+        num: { label: `Its size in tracks: 3 to ${dirs.most}, the longest run of whole free tracks`, value: Math.min(10, dirs.most), min: 3, max: dirs.most, says: n => `${n * 40} blocks of the ${a.listing?.inside?.sub ? 'sub-directory it is in' : 'disk'}: ${(n - 1) * 40} for files, its first track for its own directory. A 1581's sub-directory is a partition: its size stays as it is made.` },
+        run: (name, tracks) => {
+          setPrompt(null);
+          void (async () => { const r = await run('Making the sub-directory', () => ({ op: 'mkdir', at: a.place, name, tracks })); if (r) { if (r.did?.length) toast(r.did[0], 'ok'); void reload(active, r.made); void reload(active === 0 ? 1 : 0); } })();
+        },
+      });
+      return;
+    }
     setPrompt({ kind: 'text', title: 'New folder', label: `Its name, in ${baseOf(a.place) || 'this place'}`, value: '', max: 200, ok: 'Make it', run: (name) => {
       setPrompt(null);
       void (async () => { const r = await run('Making the folder', () => ({ op: 'mkdir', at: a.place, name })); if (r) void reload(active, r.made); })();
@@ -284,6 +303,7 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
       if (e.raw) out.push(['The name\'s bytes', Array.from(e.raw, b => b.toString(16).padStart(2, '0')).join(' ')]);
       out.push(['Flags', [e.closed === false ? 'never closed (*)' : 'closed', e.locked ? 'locked (<)' : 'not locked'].join(', ')]);
       if (e.note) out.push(['Note', e.note]);
+      if (e.sub) out.push(['Holds', 'C64 files: Enter goes into it']);
       out.push(['In', a.place.path]);
     } else {
       if (e.size != null) out.push(['Size', `${fmSize(e.size)} (${e.size} bytes)`]);
@@ -353,7 +373,7 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
   /** the directory of a disk, to draw in: the disk the side is in, or the disk image under the cursor */
   const artTarget = (): { at: FmPlace; name: string } | null => {
     const l = pane.listing;
-    if (l?.inside?.directory) return { at: { dev: l.place.dev, path: l.place.path }, name: baseOf(l.place) };
+    if (l?.inside?.directory) return { at: { dev: l.place.dev, path: l.place.path, inside: true, ...(l.place.sub?.length ? { sub: l.place.sub } : {}) }, name: l.place.sub?.length ? `${baseOf(l.place)} / ${l.crumbs.slice(-l.place.sub.length).map(c => c.name).join(' / ')}` : baseOf(l.place) };
     if (one?.holds && ['d64', 'd71', 'd81', 'g64'].includes(one.holds)) return { at: { dev: pane.place.dev, path: join(pane.place, one.id) }, name: one.name };
     return null;
   };
@@ -428,7 +448,24 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
     e.dataTransfer.setData(DND, JSON.stringify({ from: i, ids: p.sel.has(row.id) ? [...p.sel] : [row.id] }));
     e.dataTransfer.effectAllowed = 'copyMove';
   };
+  /** a file or a folder of this computer dropped on a side (from Windows' Explorer): the side goes to the folder the
+   *  file is in, with the cursor on it (several: all of them marked); a folder dropped is gone into */
+  const dropped = async (i: 0 | 1, files: FileList) => {
+    const paths = Array.from(files, f => window.kr?.droppedPath(f) ?? '').filter(Boolean);
+    if (!paths.length) { toast('What was dropped has no path on this computer to go to', 'info'); return; }
+    const r = await ask({ op: 'locate', path: paths[0] });
+    if (!r.ok) { toast(r.error, 'err'); return; }
+    setActive(i);
+    await load(i, r.listing!.place, r.name, r.listing);
+    if (r.name && paths.length > 1) {
+      const names = new Set(paths.map(p => (p.split(/[\\/]/).pop() ?? '').toLowerCase()));
+      patch(i, p => ({ sel: new Set((p.listing?.entries ?? []).filter(e => names.has(e.name.toLowerCase())).map(e => e.id)) }));
+    }
+    lists.current[i]?.focus();
+  };
+  const hasFiles = (e: DragEvent) => [...e.dataTransfer.types].includes('Files');
   const onDrop = (i: 0 | 1) => (e: DragEvent) => {
+    if (hasFiles(e)) { e.preventDefault(); e.stopPropagation(); if (!art && !prompt) void dropped(i, e.dataTransfer.files); return; }
     const data = e.dataTransfer.getData(DND);
     if (!data) return;
     e.preventDefault(); e.stopPropagation();
@@ -455,7 +492,8 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
     );
     const start = starts.find(s => l && samePlace(s.place, l.place)) ?? null;
     return (
-      <section className={cx('fm-pane', on && 'on')} aria-label={i === 0 ? 'Left side' : 'Right side'} onMouseDown={() => setActive(i)} onDragOver={(e) => { if ([...e.dataTransfer.types].includes(DND)) { e.preventDefault(); e.dataTransfer.dropEffect = e.shiftKey ? 'move' : 'copy'; } }} onDrop={onDrop(i)}>
+      <section className={cx('fm-pane', on && 'on')} aria-label={i === 0 ? 'Left side' : 'Right side'} onMouseDown={() => setActive(i)} onDrop={onDrop(i)}
+        onDragOver={(e) => { if (hasFiles(e)) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'link'; } else if ([...e.dataTransfer.types].includes(DND)) { e.preventDefault(); e.dataTransfer.dropEffect = e.shiftKey ? 'move' : 'copy'; } }}>
         <div className="fm-where">
           <select className="fm-places" aria-label={`${i === 0 ? 'Left' : 'Right'} side: go to`} value={start ? starts.indexOf(start) : -1}
             onChange={(e) => { const s = starts[Number(e.target.value)]; if (s) void load(i, s.place); }}>
@@ -505,10 +543,10 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
               {list.slice(0, ROWS_MAX).map((e, k) => {
                 const at = k + up, sel = p.sel.has(e.id);
                 return (
-                  <div key={e.id} className={cx('fm-row', e.kind, sel && 'sel', p.at === at && (on ? 'cur' : 'was'), e.holds && 'holds')} role="option" aria-selected={sel} aria-label={e.name} data-cur={p.at === at}
+                  <div key={e.id} className={cx('fm-row', e.kind, sel && 'sel', p.at === at && (on ? 'cur' : 'was'), e.holds && 'holds', e.sub && 'sub')} role="option" aria-selected={sel} aria-label={e.name} data-cur={p.at === at}
                     title={e.note ?? (e.kind === 'c64' && e.size != null ? `${e.size} bytes${e.load != null ? `, loads at $${h4(e.load)}` : ''}` : undefined)}
                     draggable onDragStart={onDragStart(i, at)} onMouseDown={ev => onRow(i, at, ev)} onDoubleClick={() => enter(i, e)}>
-                    <span className="fm-name"><Icon name={e.kind === 'dir' ? 'folder' : e.holds ? 'disk' : e.kind === 'c64' ? (e.type === 'PRG' ? 'play' : 'doc') : 'doc'} size={13} /><span className={cx(e.kind === 'c64' && 'mono')}>{e.name}</span></span>
+                    <span className="fm-name"><Icon name={e.kind === 'dir' || e.sub ? 'folder' : e.holds ? 'disk' : e.kind === 'c64' ? (e.type === 'PRG' ? 'play' : 'doc') : 'doc'} size={13} /><span className={cx(e.kind === 'c64' && 'mono')}>{e.name}</span></span>
                     <span className="fm-size">{e.kind === 'c64' ? `${e.blocks ?? 0} bl.` : e.size != null ? fmSize(e.size) : ''}</span>
                     <span className="fm-kind">{p.place.dev === 'pc' && p.place.path === '' ? 'Drive' : fmKind(e)}</span>
                     <span className="fm-date">{e.modified != null ? fmDate(e.modified) : e.kind === 'c64' && e.load != null ? `$${h4(e.load)}` : ''}</span>
@@ -540,7 +578,10 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
   const sendWhat = sendKind === 'prg' ? 'Run on the Ultimate' : sendKind === 'crt' ? 'Start on the Ultimate' : sendKind === 'sid' || sendKind === 'mod' ? 'Play on the Ultimate' : 'Into drive A';
   const canSend = !!sendKind || (!!pane.listing?.inside && !!ultimateDiskType(baseOf(pane.place)));
   return (
-    <div className="modal-back" onMouseDown={() => { if (!work && !prompt && !art) onClose(); }}>
+    <div className="modal-back" onMouseDown={() => { if (!work && !prompt && !art) onClose(); }}
+      // (a file dropped outside the two sides, on the window or beside it, goes to the side in use: never through to
+      // Mimir behind, which would open it)
+      onDragOver={(e) => { if (hasFiles(e)) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'link'; } }} onDrop={onDrop(active)}>
       <div className="modal fm-modal" role="dialog" aria-modal="true" aria-label="Files" onMouseDown={e => e.stopPropagation()}>
         <div className="modal-head"><span><Icon name="files" size={15} /> Files: this computer, the C64 Ultimate, and what disks and tapes hold</span>
           <button className="icon-btn" onClick={onClose} disabled={busy} aria-label="Close"><Icon name="x" /></button></div>
@@ -551,7 +592,7 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
             <div className="fm-bar" role="toolbar" aria-label="File commands">
               <button className="btn small" disabled={busy || !mine.length} onClick={() => void copy(false)} title="Copy what is marked (else the row under the cursor) to the other side (F5). Into a disk image or a tape the files go in as C64 files; out of one they become .prg, .seq and .usr files"><kbd>F5</kbd> Copy</button>
               <button className="btn small" disabled={busy || !mine.length} onClick={() => void copy(true)} title="Move it to the other side (F6): copied, then taken away here"><kbd>F6</kbd> Move</button>
-              <button className="btn small" disabled={busy || !!pane.place.inside} onClick={mkdir} title="A new folder here (F7)"><kbd>F7</kbd> New folder</button>
+              <button className="btn small" disabled={busy || (!!pane.place.inside && !pane.listing?.inside?.dirs)} onClick={mkdir} title={pane.listing?.inside?.dirs ? 'A new sub-directory in the 1581 disk (F7): a partition of whole tracks with a directory of its own' : 'A new folder here (F7)'}><kbd>F7</kbd> New folder</button>
               <button className="btn small" disabled={busy || !mine.length} onClick={remove} title="Remove what is marked (F8 or Delete): this computer's files go to the Recycle Bin; the device's, and a file in a disk image, are gone for good"><kbd>F8</kbd> Delete</button>
               <button className="btn small" disabled={busy || !one} onClick={rename} title="Another name for the row under the cursor (F2)"><kbd>F2</kbd> Rename</button>
               <span className="fm-gap" />
@@ -592,6 +633,8 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
 
 function Prompt({ ask, onClose, onNew }: { ask: Ask; onClose: () => void; onNew: (kind: FmNewKind, file: string, name: string, id: string) => void }) {
   const [value, setValue] = useState(ask.kind === 'text' ? ask.value : '');
+  const num = ask.kind === 'text' ? ask.num : undefined;
+  const [n, setN] = useState(num?.value ?? 0), nOk = !num || (Number.isInteger(n) && n >= num.min && n <= num.max);
   const [kind, setKind] = useState<FmNewKind>('d64'), [file, setFile] = useState(''), [name, setName] = useState(''), [id, setId] = useState('01');
   const firstRef = useRef<HTMLInputElement>(null), okRef = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (firstRef.current) { firstRef.current.focus(); firstRef.current.select(); } else okRef.current?.focus(); }, []);
@@ -602,10 +645,12 @@ function Prompt({ ask, onClose, onNew }: { ask: Ask; onClose: () => void; onNew:
       <form className="fm-ask" role="dialog" aria-label={ask.kind === 'new' ? 'New disk' : ask.title} onMouseDown={e => e.stopPropagation()} onKeyDown={stop}
         onSubmit={(e) => {
           e.preventDefault();
-          if (ask.kind === 'text') { if (value.trim()) ask.run(value.trim()); } else if (ask.kind === 'confirm') ask.run(); else if (ask.kind === 'new') { if (file.trim()) onNew(kind, file.trim(), name, id); } else onClose();
+          if (ask.kind === 'text') { if (value.trim() && nOk) ask.run(value.trim(), n); } else if (ask.kind === 'confirm') ask.run(); else if (ask.kind === 'new') { if (file.trim()) onNew(kind, file.trim(), name, id); } else onClose();
         }}>
         <h3>{ask.kind === 'new' ? 'A new, empty disk, tape or archive' : ask.title}</h3>
         {ask.kind === 'text' && <label className="field">{ask.label}<input ref={firstRef} value={value} maxLength={ask.max} onChange={e => setValue(e.target.value)} spellCheck={false} /></label>}
+        {num && <label className="field">{num.label}<input type="number" value={Number.isFinite(n) ? n : ''} min={num.min} max={num.max} step={1} onChange={e => setN(e.target.value === '' ? NaN : Number(e.target.value))} /></label>}
+        {num && <p className="side-hint">{nOk ? num.says(n) : `${num.min} to ${num.max} tracks`}</p>}
         {ask.kind === 'confirm' && ask.lines.map((l, i) => <p key={i}>{l}</p>)}
         {ask.kind === 'info' && <dl className="fm-info">{ask.rows.map(([k, v], i) => <div key={i}><dt>{k}</dt><dd className={cx(/bytes$|^Path$|^In$|^Loads/.test(k) && 'mono')}>{v}</dd></div>)}</dl>}
         {ask.kind === 'new' && (
@@ -620,7 +665,7 @@ function Prompt({ ask, onClose, onNew }: { ask: Ask; onClose: () => void; onNew:
           {ask.kind === 'info' ? <button ref={okRef} type="submit" className="btn primary">Close</button> : (
             <>
               <button ref={ask.kind === 'confirm' ? okRef : undefined} type="submit" className={cx('btn', ask.kind === 'confirm' && ask.danger ? 'danger' : 'primary')}
-                disabled={(ask.kind === 'text' && !value.trim()) || (ask.kind === 'new' && !file.trim())}>{ask.kind === 'new' ? 'Make it' : ask.ok}</button>
+                disabled={(ask.kind === 'text' && (!value.trim() || !nOk)) || (ask.kind === 'new' && !file.trim())}>{ask.kind === 'new' ? 'Make it' : ask.ok}</button>
               {ask.kind === 'confirm' && ask.alt && <button type="button" className="btn" onClick={ask.alt.run}>{ask.alt.label}</button>}
               <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
             </>

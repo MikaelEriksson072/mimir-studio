@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { toast, waitForListing } from './helpers';
-import { containerList } from '../../../packages/core/src/c64/container';
+import { containerList, containerNew } from '../../../packages/core/src/c64/container';
 import { fakeFtp, type FakeFtp } from '../../../packages/core/test/helpers/fake-ftp';
 import { fakeUltimate } from '../../../packages/core/test/helpers/fake-ultimate';
 
@@ -316,4 +316,109 @@ test('the file manager on the C64 Ultimate over FTP: its folders listed, files s
       await expect(side(page, 'Right').getByRole('navigation')).toContainText('mimir-e2e-files');
     });
   } finally { await fake.close(); }
+});
+
+test('a 1581 disk\'s sub-directories in the file manager: made with F7, gone into, files copied into one, removed with all in it; a file dropped on a side takes the side to its folder', async ({ page, workDir }) => {
+  writeFileSync(join(workDir, 'spin.prg'), Uint8Array.from(SPIN));
+  writeFileSync(join(workDir, 'big.d81'), containerNew('d81', 'BIG', 'B1'));
+  mkdirSync(join(workDir, 'deep', 'inner'), { recursive: true });
+  writeFileSync(join(workDir, 'deep', 'inner', 'found.prg'), Uint8Array.from(SPIN));
+  writeFileSync(join(workDir, 'deep', 'inner', 'other.prg'), Uint8Array.from(SPIN));
+  await waitForListing(page);
+  await titleButton(page).click();
+  await goTo(page, 'Left', workDir);
+  await goTo(page, 'Right', workDir);
+
+  await test.step('F7 in a D81 asks for a name and a size in tracks, and makes a sub-directory', async () => {
+    await row(files(page, 'Right'), 'big.d81').click();
+    await page.keyboard.press('Enter');
+    await expect(foot(page, 'Right')).toContainText('"BIG" B1 3D · 3160 blocks free');
+    await page.keyboard.press('F7');
+    const ask = prompt(page, 'New sub-directory');
+    await ask.getByLabel('Its name, 16 characters at most').fill('games');
+    const size = ask.getByLabel(/Its size in tracks: 3 to 40/);
+    await expect(size).toHaveValue('10');
+    await size.fill('2');
+    await expect(ask.getByRole('button', { name: 'Make it' })).toBeDisabled();
+    await size.fill('5');
+    await expect(ask).toContainText('200 blocks of the disk: 160 for files, its first track for its own directory.');
+    await ask.getByRole('button', { name: 'Make it' }).click();
+    await expect(toast(page, 'GAMES made: a sub-directory on tracks 76-80')).toBeVisible();
+    const games = row(files(page, 'Right'), 'GAMES');
+    await expect(games).toHaveClass(/cur/);
+    await expect(games.locator('.fm-kind')).toHaveText('Sub-directory');
+    await expect(foot(page, 'Right')).toContainText('2960 blocks free');
+  });
+
+  await test.step('Enter goes into it: its own name and blocks, the way down to it; a file copied there is in the sub-directory alone', async () => {
+    await page.keyboard.press('Enter');
+    await expect(side(page, 'Right').getByRole('navigation')).toContainText(/big\.d81.*GAMES/);
+    await expect(foot(page, 'Right')).toContainText('"GAMES" B1 3D · 160 blocks free');
+    await expect(names(page, 'Right')).toHaveText(['..']);
+    await row(files(page, 'Left'), 'spin.prg').click();
+    await page.keyboard.press('F5');
+    await expect(names(page, 'Right')).toHaveText(['..', 'SPIN']);
+    await expect(foot(page, 'Right')).toContainText('159 blocks free');
+    const image = new Uint8Array(readFileSync(join(workDir, 'big.d81')));
+    expect([containerList(image, 'd81').items.map(i => i.name), containerList(image, 'd81', 76).items.map(i => i.name)]).toEqual([['GAMES'], ['SPIN']]);
+    await shot(page, 'files-5-subdir');
+    // Edit directory… there is the sub-directory's own: its name in the head, its one entry, its blocks
+    await files(page, 'Right').focus();
+    await command(page, 'Edit directory…').click();
+    const art = win(page).getByLabel('The directory of big.d81 / GAMES', { exact: true });
+    await expect(art.locator('.da-sub')).toContainText('1 of 296 entries · 159 blocks free');
+    // (the name's row is the chosen one: its cells are G A M E S and the padding)
+    await expect(art.getByRole('option', { name: 'The disk\'s name' })).toHaveAttribute('aria-selected', 'true');
+    await expect(art.locator('.da-cell span')).toHaveText(['47', '41', '4d', '45', '53', ...Array(11).fill('a0')]);
+    await art.getByRole('button', { name: 'Files', exact: true }).click();
+    await expect(art).toBeHidden();
+    await expect(names(page, 'Right')).toHaveText(['..', 'SPIN']);
+  });
+
+  await test.step('Backspace goes up with the cursor on the sub-directory; F8 removes it with all that is in it, after a question', async () => {
+    await files(page, 'Right').focus();
+    await page.keyboard.press('Backspace');
+    await expect(row(files(page, 'Right'), 'GAMES')).toHaveClass(/cur/);
+    await expect(foot(page, 'Right')).toContainText('"BIG" B1 3D · 2960 blocks free');
+    await page.keyboard.press('F8');
+    const ask = prompt(page, 'Remove GAMES?');
+    await expect(ask).toContainText('It is taken out of big.d81, for good: the sub-directory with all that is in it.');
+    await ask.getByRole('button', { name: 'Remove' }).click();
+    await expect(names(page, 'Right')).toHaveText(['..']);
+    await expect(foot(page, 'Right')).toContainText('3160 blocks free');
+  });
+
+  await test.step('a file dropped on a side (as from Windows\' Explorer): the side goes to the folder the file is in, the cursor on it', async () => {
+    // a file with a path of this computer, as a drop has it: picked into an input of the test's own, then dropped
+    await page.evaluate(() => { const i = document.createElement('input'); i.type = 'file'; i.multiple = true; i.id = 'e2e-drop'; i.style.position = 'fixed'; i.style.top = '0'; document.body.append(i); });
+    await page.locator('#e2e-drop').setInputFiles([join(workDir, 'deep', 'inner', 'found.prg'), join(workDir, 'deep', 'inner', 'other.prg')]);
+    await page.evaluate(() => {
+      const input = document.getElementById('e2e-drop') as HTMLInputElement, data = new DataTransfer();
+      for (const f of Array.from(input.files ?? [])) data.items.add(f);
+      const to = document.querySelector('[aria-label="Left side"]')!;
+      to.dispatchEvent(new DragEvent('dragover', { dataTransfer: data, bubbles: true, cancelable: true }));
+      to.dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }));
+      input.remove();
+    });
+    await expect(side(page, 'Left').getByRole('navigation')).toContainText(/deep.*inner/);
+    await expect(names(page, 'Left')).toHaveText(['..', 'found.prg', 'other.prg']);
+    await expect(row(files(page, 'Left'), 'found.prg')).toHaveClass(/cur/);
+    await expect(foot(page, 'Left')).toContainText('2 marked');
+    await expect(files(page, 'Left')).toBeFocused();
+    // (nothing was opened in Mimir behind the window, and its own "Drop … to open them" was never shown)
+    await expect(win(page)).toBeVisible();
+    await expect(page.locator('.drop')).toHaveCount(0);
+    await expect(page.locator('.statusbar')).not.toContainText('found');
+    // dropped beside the two sides (on the window's head): the side in use takes it; a folder dropped is gone into
+    await page.evaluate(() => { const i = document.createElement('input'); i.type = 'file'; i.id = 'e2e-drop'; i.style.position = 'fixed'; i.style.top = '0'; document.body.append(i); });
+    await page.locator('#e2e-drop').setInputFiles(join(workDir, 'spin.prg'));
+    await page.evaluate(() => {
+      const input = document.getElementById('e2e-drop') as HTMLInputElement, data = new DataTransfer();
+      data.items.add(input.files![0]);
+      document.querySelector('.fm-modal')!.firstElementChild!.dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }));
+      input.remove();
+    });
+    await expect(row(files(page, 'Left'), 'spin.prg')).toHaveClass(/cur/);
+    await expect(names(page, 'Right')).toHaveText(['..']);
+  });
 });

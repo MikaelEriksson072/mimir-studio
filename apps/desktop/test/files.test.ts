@@ -188,7 +188,86 @@ describe('the file manager on this computer', () => {
     expect((await ask({ op: 'copy', from: here('work'), ids: ['first.prg'], to: here('out'), over: 'yes', job: 7 })).did).toEqual(['first.prg copied']);
   });
 
+  it('makes sub-directories in a 1581 disk image, goes into them, and copies and moves files between the directories of one image', async () => {
+    await mkdir(join(root, 'big'));
+    await writeFile(join(root, 'big', 'one.prg'), prg(0x0801, 600));
+    await writeFile(join(root, 'big', 'two.prg'), prg(0xc000, 3000, 0x60));
+    await ask({ op: 'new', at: here('big'), kind: 'd81', file: 'disk', name: 'BIG', id: 'B1' });
+    const disk: FmPlace = { ...here('big', 'disk.d81'), inside: true };
+    expect((await list(disk)).inside).toMatchObject({ kind: 'd81', free: 3160, dirs: { most: 40 } });
+    // F7 in a D64 is refused in words; in the D81 it is a sub-directory of so many tracks
+    await expect(ask({ op: 'mkdir', at: { ...here('work', 'game.d64'), inside: true }, name: 'x' })).rejects.toThrow(/D64 has no folders: only a 1581 disk \(\.d81\) has sub-directories/);
+    const made = await ask({ op: 'mkdir', at: disk, name: 'games', tracks: 5 });
+    expect([made.made, made.did]).toEqual(['GAMES', ['GAMES made: a sub-directory on tracks 76-80']]);
+    await expect(ask({ op: 'mkdir', at: disk, name: 'games', tracks: 3 })).rejects.toThrow(/"games" is on the disk already/);
+    let l = await list(disk);
+    const entry = l.entries[0];
+    expect(entry).toMatchObject({ name: 'GAMES', kind: 'c64', type: 'CBM', blocks: 200, note: 'a sub-directory: tracks 76-80, 160 blocks for files' });
+    expect(entry.sub).toBe(`76:47414d4553${'a0'.repeat(11)}`);
+    expect(l.inside).toMatchObject({ free: 2960, dirs: { most: 39 } });
+    // into it: the way down, the place above, its own blocks
+    const sub: FmPlace = { ...disk, sub: [entry.sub!] };
+    l = await list(sub);
+    expect([l.entries, l.parent, l.crumbs.slice(-2).map(c => c.name), l.crumbs.at(-1)!.place]).toEqual([[], disk, ['disk.d81', 'GAMES'], sub]);
+    expect(l.inside).toMatchObject({ kind: 'd81', title: 'GAMES', id: 'B1 3D', free: 160, blocks: 160, what: 'a sub-directory of a 1581 disk: tracks 76-80', sub: { track: 76, tracks: 5 }, dirs: { most: 4 } });
+    // files from a folder into it, and one into the disk's own directory
+    const into = await ask({ op: 'copy', from: here('big'), ids: ['one.prg', 'two.prg'], to: sub });
+    expect([into.did, into.listing!.entries.map(e => e.name), into.listing!.parent, into.listing!.inside!.free]).toEqual([['ONE added, 3 blocks', 'TWO added, 12 blocks'], ['ONE', 'TWO'], disk, 145]);
+    await ask({ op: 'copy', from: here('big'), ids: ['one.prg'], to: disk });
+    expect(names(await list(disk))).toEqual(['GAMES', 'ONE']);
+    // between two directories of the one image: a copy up, a move down, in one write of its bytes each
+    l = await list(sub);
+    const up = await ask({ op: 'copy', from: sub, ids: [l.entries[1].id], to: disk });
+    expect([up.did, up.listing!.entries.map(e => e.name)]).toEqual([['TWO added, 12 blocks'], ['GAMES', 'ONE', 'TWO']]);
+    expect(names(await list(sub)), 'the sub-directory still has both').toEqual(['ONE', 'TWO']);
+    const rootList = await list(disk);
+    await expect(ask({ op: 'copy', from: disk, ids: [rootList.entries[1].id], to: sub, over: 'ask' })).resolves.toMatchObject({ exists: ['ONE'] });
+    const down = await ask({ op: 'copy', from: disk, ids: [rootList.entries[1].id, rootList.entries[2].id], to: sub, move: true, over: 'yes' });
+    expect(down.did).toEqual(['ONE replaced, 3 blocks', 'TWO replaced, 12 blocks']);
+    expect([names(await list(disk)), names(await list(sub)), (await list(sub)).inside!.free, (await list(disk)).inside!.free]).toEqual([['GAMES'], ['ONE', 'TWO'], 145, 2960]);
+    // a sub-directory itself is not copied: its files are; out to a folder they go as from any image
+    await expect(ask({ op: 'copy', from: disk, ids: [(await list(disk)).entries[0].id], to: here('out') })).resolves.toMatchObject({ did: [], not: ['"GAMES" is a sub-directory: go into it and copy its files'] });
+    l = await list(sub);
+    await mkdir(join(root, 'from-sub'));
+    await ask({ op: 'copy', from: sub, ids: [l.entries[1].id], to: here('from-sub') });
+    expect(new Uint8Array(await readFile(join(root, 'from-sub', 'two.prg')))).toEqual(prg(0xc000, 3000, 0x60));
+    // its directory as it is written, the name its header has, and validate: all in the sub-directory
+    const dir = (await ask({ op: 'dir', at: sub })).dir!;
+    expect([String.fromCharCode(...dir.name.subarray(0, 5)), dir.rows.length, dir.free, dir.room]).toEqual(['GAMES', 2, 145, 296]);
+    await ask({ op: 'setdir', at: sub, name: dirArtText('arcade'), rows: [dirArtBytes(dirArtLine(dirArtText('--------'))), ...dir.rows] });
+    expect([(await list(sub)).inside!.title, names(await list(sub)), (await list(disk)).inside!.title]).toEqual(['ARCADE', ['--------', 'ONE', 'TWO'], 'BIG']);
+    expect((await ask({ op: 'validate', at: sub })).did).toEqual(['Nothing was wrong: the BAM is as the files say']);
+    expect((await ask({ op: 'validate', at: disk })).did).toEqual(['Nothing was wrong: the BAM is as the files say']);
+    expect((await list(sub)).inside!.free).toBe(145);
+    // a sub-directory inside it, and what the image is to the rest of Mimir's readers: the same disk
+    const deep = await ask({ op: 'mkdir', at: sub, name: 'deep', tracks: 3 });
+    expect(deep.did).toEqual(['DEEP made: a sub-directory on tracks 78-80']);
+    const inner: FmPlace = { ...disk, sub: [entry.sub!, (await list(sub)).entries.find(e => e.name === 'DEEP')!.sub!] };
+    expect([(await list(inner)).crumbs.slice(-3).map(c => c.name), (await list(inner)).parent]).toEqual([['disk.d81', 'GAMES', 'DEEP'], sub]);
+    const image = new DiskEdit(new Uint8Array(await readFile(join(root, 'big', 'disk.d81'))));
+    expect([image.files.map(f => f.name), image.dirAt(76)?.files.map(f => f.name), image.dirAt(78)?.files]).toEqual([['GAMES'], ['--------', 'ONE', 'TWO', 'DEEP'], []]);
+    // renamed in the disk's directory, the side that is in it is told to go up; removed with all in it
+    const g = (await list(disk)).entries[0];
+    await ask({ op: 'rename', at: disk, id: g.id, to: 'old games' });
+    await expect(list(sub)).rejects.toThrow(/disk\.d81: the sub-directory is not there any more \(or has another name now\): go up and into it again/);
+    const gone = await ask({ op: 'delete', at: disk, ids: [(await list(disk)).entries[0].id] });
+    expect(gone.did).toEqual(['OLD GAMES removed with all that was in it: 200 blocks free again']);
+    expect((await list(disk)).inside).toMatchObject({ free: 3160, dirs: { most: 40 } });
+  });
+
+  it('finds the folder of a file dropped on the window, and goes into a folder that is dropped', async () => {
+    const a = await ask({ op: 'locate', path: join(root, 'work', 'first.prg') });
+    expect([a.listing!.place, a.name, names(a.listing!).includes('first.prg')]).toEqual([here('work'), 'first.prg', true]);
+    const b = await ask({ op: 'locate', path: join(root, 'work', 'sub') });
+    expect([b.listing!.place, b.name, names(b.listing!)]).toEqual([here('work', 'sub'), undefined, ['deep.prg']]);
+    await expect(ask({ op: 'locate', path: join(root, 'work', 'no-such.prg') })).rejects.toThrow(/no-such\.prg is not there/);
+    await expect(ask({ op: 'locate', path: 'first.prg' })).rejects.toThrow(/Not a path of this computer/);
+  });
+
   it('takes no path with a line break in it', () => {
+    expect(filesSchema.safeParse({ op: 'list', at: { dev: 'pc', path: 'C:\\x', inside: true, sub: ['71:47414d4553a0a0a0a0a0a0a0a0a0a0a0'] } }).success).toBe(true);
+    for (const sub of [['71'], ['771:47414d4553a0a0a0a0a0a0a0a0a0a0a0'], ['71:../x'], [71]]) expect(filesSchema.safeParse({ op: 'list', at: { dev: 'pc', path: 'C:\\x', inside: true, sub } }).success, String(sub)).toBe(false);
+    for (const tracks of [2, 80, 3.5]) expect(filesSchema.safeParse({ op: 'mkdir', at: { dev: 'pc', path: 'C:\\x', inside: true }, name: 'x', tracks }).success, String(tracks)).toBe(false);
     expect(filesSchema.safeParse({ op: 'list', at: { dev: 'ult', path: '/Usb0\r\nDELE /x' } }).success).toBe(false);
     expect(filesSchema.safeParse({ op: 'delete', at: { dev: 'ult', path: '/Usb0' }, ids: ['a\nb'] }).success).toBe(false);
     expect(filesSchema.safeParse({ op: 'list', at: { dev: 'usb', path: '/' } }).success).toBe(false);
