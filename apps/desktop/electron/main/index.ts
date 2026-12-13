@@ -19,6 +19,7 @@ import { QuicksaveHistory, QuicksaveWatcher } from './quicksave';
 import { RecentFolders } from './recent';
 import { KnownMedia } from './media-known';
 import { SettingsStore } from './settings';
+import { ultimateStopWatching, ultimateWatched } from './ultimate';
 
 // the settings of KickReasm Studio, as Mimir Studio was called, come along once (before the window opens its storage)
 bringOldSettings(app.getPath('appData'), app.getPath('userData'), app.getName());
@@ -107,7 +108,13 @@ app.whenReady().then(() => {
   createWindow();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
   // not before-quit: that comes before the windows close, and a window whose page asks about unsaved work may stay
-  app.on('will-quit', () => { watcher.close(); asmWatcher.close(); quicksave.close(); });
+  let ultimateTold = false;
+  app.on('will-quit', (e) => {
+    // a C64 Ultimate whose picture is shown is told to stop sending first (13.2j): it would go on sending else.
+    // Once, and not waited for longer than a moment: a device that is switched off never answers
+    if (!ultimateTold && ultimateWatched()) { ultimateTold = true; e.preventDefault(); void ultimateStopWatching().finally(() => app.quit()); return; }
+    watcher.close(); asmWatcher.close(); quicksave.close();
+  });
 });
 
 app.on('window-all-closed', () => {

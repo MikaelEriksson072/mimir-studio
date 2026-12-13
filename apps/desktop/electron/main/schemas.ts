@@ -421,6 +421,7 @@ export const ultimateSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('read'), from: z.number().int().min(0).max(0xffff), to: z.number().int().min(0).max(0xffff), pause: z.boolean().optional() }).strict(),
   z.object({ op: z.literal('write'), parts: z.array(z.object({ address: z.number().int().min(0).max(0xffff), bytes: u8(0x10000) }).strict()).min(1).max(256) }).strict(),
   z.object({ op: z.literal('type'), text: z.string().min(1).max(2000) }).strict(),
+  z.object({ op: z.literal('watch'), video: z.boolean(), audio: z.boolean(), memory: z.object({ rate: z.number().min(0.2).max(10), chars: z.instanceof(Uint8Array).refine(b => b.length === 0x1000, 'not a character ROM').optional() }).strict().optional() }).strict(),
 ]);
 
 /** the guide's page to print (some MB of HTML at most) and the name the dialog suggests */

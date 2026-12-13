@@ -41,8 +41,9 @@ import { PROJECT_FOLDERS } from '../shared/projects';
 import { bankAdr, cx, errorText, filesKey, ROW, store, uid } from './lib/util';
 import { mediaKept, mediaWanted } from './lib/media';
 import { attachC64CartAgain, detachC64Cart, leaveC64CartStart, pickC64Cart, useC64Cart } from './lib/c64cart';
-import { ultimateDo, ultimateName, ultimateSendFile, useUltimate } from './lib/ultimate';
+import { ultimateDo, ultimateName, ultimateScreen, ultimateSendFile, useUltimate } from './lib/ultimate';
 import { UltimateModal } from './components/UltimateModal';
+import { UltimateScreen } from './components/UltimateScreen';
 import { ultimateDiskType, ultimateProgramStart, type UltimateStart } from '@mimir/core';
 import { GUIDE_PDF_NAME, guidePdfPage } from './lib/guide-pdf';
 import { labelRefs } from './lib/labelrefs';
@@ -5673,6 +5674,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   const undoLabel = past.length ? past[past.length - 1].label : null;
   /** the C64 Ultimate (13.2i) in the palette: its window, and, once an address is set, its buttons a command away */
   const ultimateInfo = useUltimate(s => s.info);
+  const ultScreen = useUltimate(s => s.screen.open);
   const ultHost = toolchain.ultimateHost.trim();
   // (the address for the views without settings of their own, and the window opened when one of them asks for it)
   useEffect(() => { useUltimate.getState().set({ host: ultHost }); }, [ultHost]);
@@ -5684,6 +5686,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   const ultimateCommands: Command[] = [
     { id: 'ultimate', label: `C64 Ultimate: the window of the real C64 on the network${ultHost ? ` at ${ultHost}` : ''} (connect, reset, drives, memory, keyboard)`, run: () => setModal('ultimate') },
     ...(ultHost ? [
+      { id: 'ultimate-screen', label: `C64 Ultimate: show the screen of the C64 at ${ultHost} (its picture and sound, in a window that stays open)`, run: () => ultimateScreen() },
       { id: 'ultimate-reset', label: `C64 Ultimate: reset the C64 at ${ultHost}`, run: () => void ultimateMachine('reset', 'Resetting', 'The C64 is reset') },
       { id: 'ultimate-pause', label: `C64 Ultimate: pause the C64 at ${ultHost} (its CPU held)`, run: () => void ultimateMachine('pause', 'Pausing', 'The C64 is paused: its CPU is held') },
       { id: 'ultimate-resume', label: `C64 Ultimate: let the C64 at ${ultHost} run on`, run: () => void ultimateMachine('resume', 'Resuming', 'The C64 runs on') },
@@ -7025,6 +7028,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         onSave={(s, prefs, asm) => void saveSettings(s, prefs, asm)} onClose={() => { setModal(null); setSettingsPage(undefined); }} />}
       {modal === 'goto' && <GotoModal R={R} resolve={(a, bank) => { const r = resolveAddr(a, bank); return shownTarget(R.viewOffsets, r)?.at ?? r; }} onGo={a => { setModal(null); nav(a); }} onSelect={(s, e) => { setModal(null); selectRange(s, e); }} onClose={() => setModal(null)} />}
       {modal === 'palette' && <CommandPalette commands={commands} onClose={() => setModal(null)} />}
+      {ultScreen && <UltimateScreen toast={toast} onWindow={() => setModal('ultimate')} />}
       {modal === 'ultimate' && <UltimateModal host={toolchain.ultimateHost} password={toolchain.ultimatePassword} onAddress={saveUltimate} toast={toast}
         onRun={asmMode ? (stored.asm ? () => asmAsk('ultimate') : null) : project.files.length || project.cart ? () => void runOnUltimate() : null}
         runWhat={asmMode ? `Build the main file with ${asmTool2} and start it on the device: the C64 is reset, the program put in memory and started with RUN (Alt+F5)` : `Build with ${asmTool} and verify, then send it to the device (Alt+F5): ${project.cart ? 'the rebuilt cartridge is started' : `${disk ? `${disk.name} goes in its drive A, ` : ''}the program is put in memory and started as Build & Run starts it`}`}

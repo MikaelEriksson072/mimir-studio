@@ -8843,11 +8843,133 @@ och inte ett val för F5, att disken läggs i drive A och programmet laddas frå
 att minnet läses med CPU:n hållen, att lösenordet sparas i klartext i appens inställningar, att musiken är ett eget
 val och inte ett tredje värde för var musikblock spelas.
 
-Inte byggt: enhetens bild och ljud i Mimir (dess video- och ljudströmmar över UDP, U64 och C64 Ultimate),
+Enhetens bild och ljud är 13.2j. Inte byggt:
 tangenter och joystick till en U64 (`machine:input`), Ultimatens meny som text (`machine:menu_screen`), dess
 inställningar i ett eget fönster (kärnan har `config`/`setConfig`), dess filsystem (filer på USB-stickan, skapa
 avbilder där), drive B i Build & Run, bandet, Debug mot den riktiga maskinen (brytpunkter finns inte i API:et),
 Cheats mot dess minne, skriptens API mot den, och F5 eller *Play music* med Ultimaten som förval.
+
+### 13.2j C64 Ultimatens bild och ljud (fönstret *its screen*)
+
+Mimir visar den riktiga C64:ans **bild och ljud** i ett eget fönster, som enheten skickar dem över nätverket
+(2026-12-13). Det användaren bad om, efter 13.2i: "visa ultimatens bild och ljud i mimir". En Ultimate 64 och en
+Commodore 64 Ultimate *är* hela C64:an och har därför bilden och ljudet att skicka (enhetens *data streams*); en
+1541 Ultimate i en riktig C64 har dem inte (C64:ans egen videoutgång har dem), och knappen är då grå med den
+förklaringen.
+
+**Fönstret.** *Show its screen* i C64 Ultimate-fönstrets del *The C64* (och palettens *C64 Ultimate: show the
+screen…*) stänger dialogen och öppnar fönstret `<enheten> at <adress> · its screen` över appen. Det är ingen
+dialog: det står kvar bredvid koden, flyttas i huvudet och storleksändras i hörnet (storleken sparas med
+användarens inställningar, `kr.ultScreen`), så att det Build & Run på enheten (Alt+F5) startar syns och hörs där.
+Bilden fyller fönstret så stor som dess 384:272 ryms, med skarpa pixlar, i Mimirs C64-palett. Under den:
+
+| Knapp | Gör |
+|---|---|
+| *Sound* | ljudet hörs på datorn eller inte (sparas); strömmen tas emot ändå, så att det hörs direkt när det slås på |
+| *Reset*, *Pause*, *Resume* | som i C64 Ultimate-fönstret (13.2i) |
+| *Window…* | C64 Ultimate-fönstret (drivarna, minnet, tangentbordet, adressen), över skärmen som fortsätter |
+| *Try again* | när det inte gick: enheten ombeds på nytt |
+
+och en statusrad: `384 × 272 · 50 frames/s · sound 47983 Hz`, med `· n packets lost` när paket uteblivit. Esc i
+fönstret, eller krysset, stänger det, och enheten sägs då sluta skicka. Det gör den också när appens fönster
+stängs eller laddas om, och innan appen avslutas (`will-quit` väntar högst 1,5 s på det): en enhet som inte får
+veta det fortsätter skicka.
+
+**Strömmarna.** Enheten ombeds över REST-API:et (`PUT /v1/streams/video:start?ip=…` och `…/audio:start`, `:stop`
+för att sluta) att skicka till den här datorns adress: den som enheten nås från (vägen ett datagram till den
+skulle ta; inget skickas för att ta reda på det), och bara på den lyssnar Mimir. Portarna är strömmarnas egna där
+de är lediga (11000 bild, 11001 ljud; då ges bara adressen), annars lediga portar som ges som `adress:port`.
+
+- **Bild**, UDP: ett paket är 12 bytes huvud och 4 rader om 384 pixlar, 4 bitar per pixel (en VIC-II-färg; den
+  låga halvbyten är den vänstra av en bytes två pixlar): 780 bytes. Huvudet: löpnummer, bildnummer, radnummer (bit
+  15 satt i bildens sista paket), pixlar per rad (384), rader per paket (4), bitar per pixel (4), kodning (0). En
+  PAL-bild är 272 rader (68 paket), en NTSC-bild 240.
+- **Ljud**, UDP: ett löpnummer (16 bitar) och 192 stereosamplingar, 16 bitar med tecken, vänster först: 770 bytes.
+  47983 samplingar per sekund på en PAL-maskin, 47940 på en NTSC-maskin (Mimir ser vilken på bildens höjd).
+
+UDP tappar paket och kan ge dem i fel ordning: en bild ges med de rader som kom och de andra som de var i bilden
+före, en bild vars sista paket uteblev ges när nästa bilds första kommer, och uteblivna paket räknas. Ljudets
+paket samlas till block om 20 ms innan de går till fönstret (50 meddelanden per sekund i stället för 250), och
+spelas på en ljudutgång som går i strömmens egen takt (inget samplas om block för block). Enhetens klocka och
+datorns är två: kommer blocken fortare än de spelas hoppas ett över då och då (mer än 0,4 s före), tar de slut
+börjar nästa 80 ms senare. Det hörs som ett knäpp, sällan.
+
+**Nätverkskabeln.** Enheten skickar strömmarna bara genom sin trådbundna Ethernet-port, vilken väg anropet än kom
+(firmwarens källkod: "The streams leave through the wired Ethernet port only"). Nås den över Wi-Fi utan kabel
+svarar den nej: användarens enhet (firmware 1.1.0) sa `No Operational Network Interface` (2026-12-13, "får
+denna"). Mimir säger det då i ord, över bilden och med *Try again*: `The C64 Ultimate at 192.168.1.173 has no
+network cable to send through (it said: No Operational Network Interface). Its picture and sound leave through its
+Ethernet port only, also when it is reached over Wi-Fi: connect a network cable from the device to the same
+network as this computer, then try again`. Knappen *Show its screen* säger det också i sin hjälptext.
+
+**Bilden ur minnet.** Användaren, efter beskedet om kabeln: "Har ingen kabel". Utan kabel finns inga strömmar,
+men minnet går att läsa vilken väg enheten än nås (13.2i). Fönstret ritar då skärmen av C64:ans minne i stället,
+utan ljud: kärnans `Ultimate.picture(chars)` läser VIC-II:ns register (`$D000-$D01D` och `$D020-$D02E`;
+`$D01E/$D01F` lämnas, en läsning tömmer dem), bankbitarna i `$DD00`, skärmminnet med spritepekarna, färgminnet
+(inte för en hires-bitmap), teckenuppsättningen (om den inte är teckenrommet) eller bitmappen, och de spritar
+som är på (grannar i en läsning), och ritar dem som en VICE-snapshots skärm ritas (`vicScreen`, 13.7): 384 × 272.
+Vid READY är det fem läsningar, med bitmap och spritar upp till femton. Teckenrommet ger ingen läsning: det är
+VICE:s där inställningarna har ett, annars Mimirs egna bokstäver. Huvudprocessen gör det `rate` gånger i sekunden
+(`watch` med `memory: { rate, chars }`) och skickar bilden som samma `frame`-händelser; tre misslyckade läsningar
+i rad avslutar det med enhetens ord.
+
+Fotens val *Picture from* säger vilket: *Stream (with sound)* eller *Memory, 1/2/5/10 a second* (sparas). Svarar
+enheten att den saknar kabel (`kind: 'cable'`) när strömmen är vald går fönstret själv över till *Memory, 2 a
+second* och säger det i en toast; *Sound* är då grå, och statusraden säger `384 × 272 · drawn from the C64's
+memory, 1.9 a second · no sound`. Gränserna, som valets hjälptext säger: bilden är den registren ger i
+läsögonblicket (inga rastereffekter, ingen delad skärm, spritar som används två gånger syns en gång), läsningarna
+är inte av ett och samma ögonblick, och varje läsning håller C64:ans CPU ett ögonblick, vilket kod som räknar
+cykler kan märka (färre bilder i sekunden stör mindre). En läsning ser det C64:ans buss visar: VIC:ens minne under
+I/O-området (`$D000-$DFFF`, en teckenuppsättning där i bank 3) läses inte och statusraden säger det, och minne
+under ett ROM som är inkopplat läses som ROM:et.
+
+**Kommer inget.** Enheten säger ja och skickar, men datagrammen kan stoppas på vägen. Har inget paket kommit
+efter tre sekunder säger fönstret det över bilden: `Nothing comes from the C64 Ultimate at … yet, though it said
+it sends to 192.168.1.169 and 192.168.1.169 (UDP). A firewall on this computer may be holding it back: let Mimir
+Studio receive from private networks (Windows asks the first time), then show the screen again`. En enhet utan
+strömmar svarar nej, och fönstret säger dess ord med *Try again*.
+
+**Kärna.** `ultimate-stream.ts` (ren): `UltimateFrames` (paket → `UltimateFrame`: nummer, bredd, höjd, en färg
+per pixel, uteblivna paket), `UltimateSound` (paket → block), `ultimateAudioOf`, `ultimateAudioRate`,
+`ultimateFrameRgba` och `ultimatePalette` (en bild som RGBA för en canvas), `ultimateVideoPacket` och
+`ultimateAudioPacket` (gjorda paket, för testerna och testernas enhet). `node/ultimate.ts`: `Ultimate.stream(name,
+to)` och `UltimateStreams.open(device, { video, audio, onFrame, onSound, ports })` med `to`, `stats()` och
+`close()`. Skrivbordet: `ultimate:call` har `op: 'watch'` (`video`, `audio`; båda falska: sluta), och det som
+kommer går till fönstret som bad om det som händelser på `ultimate:stream` (`frame`, `sound`, `note`, `end`); ett
+fönster i taget, och en begäran i taget (ett stopp som kommer medan en start ännu talar med enheten väntar på
+den). Fönstret: `components/UltimateScreen.tsx`, ljudet `lib/ultimate-sound.ts` (`UltimateSoundOut`), läget
+`useUltimate.screen` med `ultimateScreen()`.
+
+**Prövat.** Mot testernas enhet, som nu skickar båda strömmarna (var 20:e ms en bild med kanten i `$D020`s färg
+runt en skärm i `$D021`s, och en ton på 440 Hz; `silent`: den säger ja och skickar inget): kärnans
+`ultimate-stream.test.ts` (11 test: en bild ur 68 paket och pixlarnas ordning, NTSC, ett uteblivet paket, ett
+uteblivet sista paket, paket i fel ordning och sådant som inte är strömmens, paletten; ljudets paket och block;
+mottagaren mot enheten: bild och ljud, vart enheten sägs skicka, stopp vid `close`, strömmarnas egna portar, en
+enhet utan strömmar) och e2e `ultimate.spec.ts` (fönstret öppnas, bilden har C64:ans färger och följer maskinen
+när `$D020` ändras, *Sound* sparas, *Reset*, C64 Ultimate-fönstret över skärmen, stängt säger det åt enheten att
+sluta, och en enhet som inget skickar ger raden om brandväggen). **Inte prövat mot den riktiga enheten** av den
+som bygger: strömmarna startas bakom nätverkslösenordet, som användaren skriver in. Antaget ur dokumentationen:
+att `ip` tas i frågesträngen, med `:port` efter adressen, och att en brandvägg på datorn kan behöva släppa in
+UDP till Mimir Studio.
+
+Bilden ur minnet: kärnans `ultimate-picture.test.ts` (6 test: READY med fem läsningar och bilden lika med den som
+ritas rakt ur minnet, skärmen avstängd, en flerfärgsbitmap i bank 3 med spritar, det som ligger under I/O-området,
+en egen teckenuppsättning och en hires-bitmap, ett lösenord som saknas) och e2e-testets steg med en enhet utan
+kabel (toasten, *Memory, 2 a second*, bilden med ett tecken, den följer `$D020`, `$D01E/$D01F` läses aldrig, valet
+sparas, *Stream* när kabeln finns, och stängt läses inget mer). Inte prövat mot den riktiga enheten av den som
+bygger: hur många bilder i sekunden det blir över Wi-Fi, och hur mycket läsningarna stör ett program som går.
+Användaren, på sin Commodore 64 Ultimate (firmware 1.1.0) över Wi-Fi utan kabel, 2026-12-13: "Ja, bilden kommer".
+Takten och störningen är inte mätta.
+
+Mina val, inte användarens ord: bilden ur minnet som reserv och att fönstret går över till den av sig självt,
+två bilder i sekunden till att börja med, att CPU:n inte hålls stilla medan en bild läses;
+ett eget fönster som står kvar (inte en del av dialogen), knapparna under bilden,
+att ljudet tas emot också när det är avslaget, att bilden ritas med kvadratiska pixlar i Mimirs palett, att Esc
+stänger fönstret.
+
+Inte byggt: tangenter och joystick till maskinen från bilden (`machine:input`), en bild av skärmen sparad
+(kameran i Mimirs egen C64-skärm, 10.7), bilden i helskärm, en inspelning, debugströmmen (enhetens tredje ström:
+bussens åtkomster cykel för cykel), ljudets volym, PAL:s pixelförhållande, strömmarna till en multicast-adress.
 
 ### 13.3 VICE binary monitor (M3)
 
@@ -8867,7 +8989,8 @@ Med `-binarymonitor` (TCP 6502) kan appen: sätta brytpunkter från listningen, 
 | `project:forget` | renderer → main | `{ file }` → listan: ett projekt struket ur listan över de senaste (mappen rörs inte) |
 | `prg:open` | renderer → main | `{ paths?, zeroPage? }` → `OpenedPrg[]` (`LoadedFile`, för en VICE-snapshot också `vsf`, `entries`, `start` och `snapshot`, 13.7) |
 | `disk:open` | renderer → main | `{ path? }` → `{ path, name, bytes }` för en `.d64` (dialog om sökväg saknas; `null` om den avbryts) |
-| `ultimate:call` | renderer → main | `{ op, … }` → `{ ok, … }` eller `{ ok: false, kind, error }`: ett anrop till C64 Ultimaten på adressen i inställningarna (13.2i). `op`: `info` (med `host`/`password` för en adress som inte sparats), `find`, `machine`, `start`, `play`, `mount`, `drive`, `read`, `write`, `type`; kastar aldrig, felet kommer i ord |
+| `ultimate:call` | renderer → main | `{ op, … }` → `{ ok, … }` eller `{ ok: false, kind, error }`: ett anrop till C64 Ultimaten på adressen i inställningarna (13.2i). `op`: `info` (med `host`/`password` för en adress som inte sparats), `find`, `machine`, `start`, `play`, `mount`, `drive`, `read`, `write`, `type`, `watch` (enhetens bild och ljud, eller med `memory` bilden ritad ur minnet, 13.2j); kastar aldrig, felet kommer i ord |
+| `ultimate:stream` | main → renderer | det som kommer av en bevakad C64 Ultimate (13.2j): `{ kind: 'frame', number, width, height, pixels, lost }`, `{ kind: 'sound', samples, rate }`, `{ kind: 'note', text }` eller `{ kind: 'end', error? }`, till fönstret som bad om det |
 | `media:restore` | renderer → main | `{ disks?, tapes? }` (sökvägar) → `{ disks, tapes }`, per avbild `{ path, name, bytes }` eller `{ path, name, error }`: avbilderna ett projekt hade monterade, lästa igen när det öppnas (13.5t); ingen dialog, så bara avbilder användaren monterat från en dialog förut (eller i en mapp vald i sessionen) läses |
 | `file:smart` | renderer → main | `{ zeroPage? }` → `{ files, disk, project, asm, left, problems }`: **Smart attach** (13.4b), en dialog för alla slags filer, var och en läst som dess filändelse säger; mapparna får användas under sessionen (`null` om dialogen avbryts) |
 | `export:write` | renderer → main | `{ dir \| target, files: Record<string, string \| Uint8Array> }` → `{ dir, written: string[] }`; `target`: `pick` (mappdialog), `temp` (ny mapp i temp), `project` (projektets `source`), `build` (projektets `build`, utan projekt en ny mapp i temp) |

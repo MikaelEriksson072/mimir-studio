@@ -23,10 +23,52 @@ interface UltimateState {
   error: string | null;
   /** what is asked of the device now (`Reading memory`): one thing at a time */
   busy: string | null;
+  /** the window with the device's picture and sound (spec 13.2j): open or not, where it is, and whether the sound is heard */
+  screen: UltimateScreenWin;
+  setScreen: (p: Partial<UltimateScreenWin>) => void;
   set: (p: Partial<UltimateState>) => void;
 }
 
-export const useUltimate = create<UltimateState>(set => ({ host: '', wanted: 0, at: null, info: null, drives: [], error: null, busy: null, set: p => set(p) }));
+export interface UltimateScreenWin {
+  open: boolean; x: number | null; y: number | null; width: number; height: number; sound: boolean;
+  /** where the picture comes from: the device's streams (picture and sound; they need a network cable in the
+   *  device), or the C64's memory read `rate` times a second and drawn (no sound; also over Wi-Fi) */
+  from: 'stream' | 'memory'; rate: number;
+}
+/** how often the picture can be drawn from memory, times a second */
+export const ULTIMATE_MEMORY_RATES = [1, 2, 5, 10] as const;
+
+/** the screen window's size and its sound, kept with the user's preferences (not that it was open) */
+const SCREEN_KEY = 'kr.ultScreen';
+function keptScreen(): UltimateScreenWin {
+  const win: UltimateScreenWin = { open: false, x: null, y: null, width: 792, height: 632, sound: true, from: 'stream', rate: 2 };
+  try {
+    const k = JSON.parse(globalThis.localStorage?.getItem(SCREEN_KEY) ?? 'null') as Partial<UltimateScreenWin> | null;
+    if (k && typeof k === 'object') {
+      if (typeof k.width === 'number' && k.width >= 240) win.width = Math.round(k.width);
+      if (typeof k.height === 'number' && k.height >= 200) win.height = Math.round(k.height);
+      if (typeof k.sound === 'boolean') win.sound = k.sound;
+      if (k.from === 'memory' || k.from === 'stream') win.from = k.from;
+      if ((ULTIMATE_MEMORY_RATES as readonly number[]).includes(k.rate as number)) win.rate = k.rate as number;
+    }
+  } catch { /* nothing kept */ }
+  return win;
+}
+
+export const useUltimate = create<UltimateState>(set => ({ host: '', wanted: 0, at: null, info: null, drives: [], error: null, busy: null, screen: keptScreen(),
+  setScreen: p => set(s => {
+    const screen = { ...s.screen, ...p };
+    try { globalThis.localStorage?.setItem(SCREEN_KEY, JSON.stringify({ width: screen.width, height: screen.height, sound: screen.sound, from: screen.from, rate: screen.rate })); } catch { /* not kept */ }
+    return { screen };
+  }),
+  set: p => set(p) }));
+
+/** the window with the device's picture and sound opened; with no address set, the C64 Ultimate window, which asks for it */
+export function ultimateScreen(): void {
+  const s = useUltimate.getState();
+  if (!s.host) { ultimateWindow(); return; }
+  s.setScreen({ open: true });
+}
 
 /** the C64 Ultimate window opened (the app shows it), with why in a message: no address is set yet */
 export function ultimateWindow(): void { const s = useUltimate.getState(); s.set({ wanted: s.wanted + 1 }); }

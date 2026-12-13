@@ -8,7 +8,7 @@ import { makePrg, ultimateDiskType, ultimateDriveText, ultimateDumpName, ultimat
 import { Modal } from './Modal';
 import { Icon } from '../lib/icons';
 import type { ToastKind } from '../lib/types';
-import { typedAddress, typedBytes, ultimateAsk, ultimateDo, ultimateName, ultimateRefresh, ultimateSendFile, useUltimate } from '../lib/ultimate';
+import { typedAddress, typedBytes, ultimateAsk, ultimateDo, ultimateName, ultimateRefresh, ultimateScreen, ultimateSendFile, useUltimate } from '../lib/ultimate';
 import { cx, errorText, fmtBytes } from '../lib/util';
 
 const kr = window.kr;
@@ -178,6 +178,8 @@ export function UltimateModal({ host, password, onAddress, toast, onRun, runWhat
         <section className="ult-sec" aria-label="Machine">
           <h3>The C64</h3>
           <div className="ult-row wrap">
+            <button className="btn small primary" disabled={!on || u.info?.whole === false} onClick={() => { onClose(); ultimateScreen(); }}
+              title={u.info?.whole === false ? 'A 1541 Ultimate in a real C64 has no picture or sound to send: the C64\'s own video output has them. An Ultimate 64 and a Commodore 64 Ultimate send theirs' : 'The C64\'s picture and sound in a window of their own, as the device sends them over the network; the window stays open beside the code. The device sends them through its Ethernet port only: it needs a network cable, also when it is reached over Wi-Fi'}><Icon name="screen" size={13} />Show its screen</button>
             <button className="btn small" disabled={!on} onClick={() => void machine('reset', 'Resetting', 'The C64 is reset')} title="The C64's reset line: the program in memory stays, the C64 starts anew"><Icon name="reset" size={13} />Reset</button>
             <button className="btn small" disabled={!on} onClick={() => void machine('reboot', 'Rebooting', 'The C64 is rebooted: the device\'s cartridge set up anew, then a reset')} title="The device sets its cartridge up anew (as its settings say), then resets the C64">Reboot</button>
             <button className="btn small" disabled={!on} onClick={() => void machine('pause', 'Pausing', 'The C64 is paused: its CPU is held (the timers go on)')} title="Hold the CPU (DMA): the picture stands still, the timers go on"><Icon name="pause" size={13} />Pause</button>

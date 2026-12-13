@@ -17,7 +17,7 @@ const shot = async (page: Page, name: string) => { if (process.env.MIMIR_E2E_SHO
 const SPIN = [0x01, 0x08, 0x0b, 0x08, 0x0a, 0x00, 0x9e, 0x32, 0x30, 0x36, 0x31, 0x00, 0x00, 0x00, 0xee, 0x20, 0xd0, 0x4c, 0x0d, 0x08];
 
 const titleButton = (page: Page) => page.locator('.titlebar').getByRole('button', { name: 'C64 Ultimate' });
-const win = (page: Page) => page.getByRole('dialog', { name: 'C64 Ultimate' });
+const win = (page: Page) => page.getByRole('dialog', { name: 'C64 Ultimate', exact: true });
 const status = (page: Page) => win(page).getByRole('status', { name: 'C64 Ultimate status' });
 
 /** the window opened and the made device's address given: it says what answers there */
@@ -217,6 +217,128 @@ test('the C64 Ultimate window: the address kept, the machine\'s buttons, a disk 
       await waitForListing(page);
       await expect(page.locator('.listing .row .adr').filter({ hasText: /^c000$/i }).first()).toBeVisible();
       await shot(page, 'ultimate-3-opened');
+    });
+  } finally { await fake.close(); }
+});
+
+test('the C64 Ultimate\'s screen: its picture and sound in a window that stays open, the device told to stop when it closes', async ({ page }) => {
+  const fake = await fakeUltimate();
+  fake.mem[0xd020] = 14; fake.mem[0xd021] = 6;
+  const screen = page.getByRole('dialog', { name: 'C64 Ultimate screen' });
+  const state = screen.getByRole('status', { name: 'C64 Ultimate screen status' });
+  /** the colour of a pixel of the picture, as #rrggbb */
+  const pixel = (x: number, y: number) => screen.locator('canvas').evaluate((c, at) => {
+    const d = (c as HTMLCanvasElement).getContext('2d')!.getImageData(at.x, at.y, 1, 1).data;
+    return '#' + [d[0], d[1], d[2]].map(v => v.toString(16).padStart(2, '0')).join('');
+  }, { x, y });
+  try {
+    await waitForListing(page);
+    await connect(page, fake);
+
+    await test.step('Show its screen: the window opens over the app, the dialog closes, the device sends', async () => {
+      await win(page).getByRole('button', { name: 'Show its screen' }).click();
+      await expect(win(page)).toBeHidden();
+      await expect(screen).toBeVisible();
+      await expect(screen).toContainText('Ultimate 64 Elite "fake-u64"');
+      await expect(state).toHaveText(/^384 × 272 · \d+ frames\/s · sound 47983 Hz$/, { timeout: 20_000 });
+      expect(fake.routes().slice(-2)).toEqual(['PUT streams/video:start', 'PUT streams/audio:start']);
+      expect(fake.streams.video).toMatch(/^127\.0\.0\.1(:\d+)?$/);
+      expect(fake.streams.audio).toMatch(/^127\.0\.0\.1(:\d+)?$/);
+      // the picture in the C64's colours: the border light blue, the screen blue
+      await expect.poll(() => pixel(2, 2)).toBe('#6c5eb5');
+      expect(await pixel(192, 136)).toBe('#352879');
+      expect(await screen.locator('canvas').evaluate(c => [(c as HTMLCanvasElement).width, (c as HTMLCanvasElement).height])).toEqual([384, 272]);
+      await shot(page, 'ultimate-4-screen');
+    });
+
+    await test.step('it follows the machine: the border\'s colour changed on the C64 is the picture\'s', async () => {
+      fake.mem[0xd020] = 2;
+      await expect.poll(() => pixel(2, 2)).toBe('#68372b');
+      expect(await pixel(192, 136)).toBe('#352879');
+    });
+
+    await test.step('its buttons: Sound off and on (kept), Reset; the rest of the app is still there under it', async () => {
+      const sound = screen.getByRole('button', { name: 'Sound' });
+      await expect(sound).toHaveAttribute('aria-pressed', 'true');
+      await sound.click();
+      await expect(sound).toHaveAttribute('aria-pressed', 'false');
+      expect(JSON.parse(await page.evaluate(() => localStorage.getItem('kr.ultScreen') ?? '{}'))).toMatchObject({ sound: false });
+      await sound.click();
+      await expect(sound).toHaveAttribute('aria-pressed', 'true');
+      const resets = fake.resets;
+      await screen.getByRole('button', { name: 'Reset' }).click();
+      await expect(toast(page, 'The C64 is reset')).toBeVisible();
+      expect(fake.resets).toBe(resets + 1);
+      // no dialog: the C64 Ultimate window opens over it and closes again, the picture going on
+      await screen.getByRole('button', { name: 'Window…' }).click();
+      await expect(status(page)).toContainText('Connected:');
+      await page.keyboard.press('Escape');
+      await expect(win(page)).toBeHidden();
+      await expect(screen).toBeVisible();
+      await expect(state).toHaveText(/frames\/s/);
+    });
+
+    await test.step('closed: the device is told to stop sending both', async () => {
+      await screen.getByRole('button', { name: 'Close the C64 Ultimate screen' }).click();
+      await expect(screen).toBeHidden();
+      await expect.poll(() => fake.streams).toEqual({ video: null, audio: null });
+      expect(fake.routes().slice(-2).sort()).toEqual(['PUT streams/audio:stop', 'PUT streams/video:stop']);
+    });
+
+    await test.step('a device on Wi-Fi with no network cable: the picture is drawn from the C64\'s memory instead, without sound', async () => {
+      // the C64 at READY, with a reversed space in white in the top left cell
+      const m = fake.mem;
+      m[0xd011] = 0x1b; m[0xd016] = 0xc8; m[0xd018] = 0x15; m[0xdd00] = 0x97; m[0xd020] = 14; m[0xd021] = 6;
+      m.fill(0x20, 0x0400, 0x07e8); m.fill(14, 0xd800, 0xdbe8);
+      m[0x0400] = 0xa0; m[0xd800] = 1;
+      fake.noCable = true;
+      const from = screen.getByRole('combobox', { name: 'Picture from' });
+      const reads = () => fake.calls.filter(c => c.route === 'machine:readmem').length;
+      await titleButton(page).click();
+      await win(page).getByRole('button', { name: 'Show its screen' }).click();
+      await expect(toast(page, 'has no network cable to send through (it said: No Operational Network Interface)')).toContainText('Until it has one the picture is drawn from the C64\'s memory instead, without sound');
+      await expect(from).toHaveValue('m2');
+      await expect(state).toHaveText(/^384 × 272 · drawn from the C64's memory, [\d.]+ a second · no sound$/, { timeout: 20_000 });
+      await expect(screen.getByRole('button', { name: 'Sound' })).toBeDisabled();
+      await expect.poll(() => pixel(2, 2)).toBe('#6c5eb5');
+      expect(await pixel(192, 136)).toBe('#352879');
+      expect(await pixel(33, 36)).toBe('#ffffff');
+      await shot(page, 'ultimate-5-screen-from-memory');
+      // it follows the machine, and the registers a read empties are never read
+      m[0xd020] = 2;
+      await expect.poll(() => pixel(2, 2)).toBe('#68372b');
+      expect(fake.calls.filter(c => c.route === 'machine:readmem').map(c => c.query.address).filter(x => /^D01[EF]$/i.test(x ?? ''))).toEqual([]);
+      // how often is chosen and kept
+      await from.selectOption('m5');
+      await expect(state).toHaveText(/drawn from the C64's memory/, { timeout: 20_000 });
+      expect(JSON.parse(await page.evaluate(() => localStorage.getItem('kr.ultScreen') ?? '{}'))).toMatchObject({ from: 'memory', rate: 5 });
+      // the cable put in: Stream shows the device's own picture, with its sound
+      fake.noCable = false;
+      await from.selectOption('stream');
+      await expect(state).toHaveText(/frames\/s · sound 47983 Hz/, { timeout: 20_000 });
+      await expect(screen.getByRole('button', { name: 'Sound' })).toBeEnabled();
+      // and closed from the memory's picture: nothing more is read
+      await from.selectOption('m10');
+      await expect(state).toHaveText(/drawn from the C64's memory/, { timeout: 20_000 });
+      await expect.poll(() => fake.streams).toEqual({ video: null, audio: null });
+      await screen.getByRole('button', { name: 'Close the C64 Ultimate screen' }).click();
+      await expect(screen).toBeHidden();
+      await page.waitForTimeout(400);
+      const n = reads();
+      await page.waitForTimeout(600);
+      expect(reads()).toBe(n);
+    });
+
+    await test.step('a device that never sends: the window says what may hold it back', async () => {
+      fake.silent = true;
+      await titleButton(page).click();
+      await win(page).getByRole('button', { name: 'Show its screen' }).click();
+      await expect(screen).toBeVisible();
+      // (the window opens as it was left, drawing from memory: the stream is chosen again)
+      await screen.getByRole('combobox', { name: 'Picture from' }).selectOption('stream');
+      await expect(screen.locator('.ult-screen-over')).toContainText('Nothing comes from the C64 Ultimate at', { timeout: 20_000 });
+      await expect(screen.locator('.ult-screen-over')).toContainText('A firewall on this computer may be holding it back');
+      await page.keyboard.press('Escape');
     });
   } finally { await fake.close(); }
 });

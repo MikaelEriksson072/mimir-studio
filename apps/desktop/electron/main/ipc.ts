@@ -417,7 +417,7 @@ export function registerIpc(deps: IpcDeps): void {
   handle(CHANNELS.viceCharRom, z.undefined().or(z.object({}).strict()), () => readCharRom(charRomFiles(settings.get().vicePath)));
   handle(CHANNELS.deepSidPlay, deepSidPlaySchema, req => playInDeepSid(req));
   // the C64 Ultimate (13.2i): at the address in the settings, never one the renderer gives (but to try one in Settings)
-  handle(CHANNELS.ultimate, ultimateSchema, req => ultimateCall(req, settings.get()));
+  handle(CHANNELS.ultimate, ultimateSchema, (req, e) => ultimateCall(req, settings.get(), e.sender));
   // git (13.10b): always in the repository of the project that is open, never in a folder the renderer names
   const none = z.undefined().or(z.object({}).strict());
   handle(CHANNELS.gitVersion, none, () => git.version());

@@ -3779,3 +3779,16 @@ select.sg-input { padding: 0 4px; }
 .ult-diffs li.differs b { color: var(--warn); }
 .titlebar .ult-btn { gap: 6px; padding: 0 8px; }
 .titlebar .ult-btn.ult-on { color: var(--accent-hi); }
+
+/* the C64 Ultimate's screen (components/UltimateScreen.tsx, spec 13.2j): a script window's frame (.sg-win) over the
+   app, under the dialogs; the picture fills it, as large as its 384:272 fits */
+.ult-screen { z-index: 40; }
+.ult-screen-body { position: relative; flex: 1 1 auto; min-height: 0; display: flex; background: #000; }
+.ult-screen-body canvas { flex: 1 1 auto; min-width: 0; min-height: 0; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
+.ult-screen-over { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; padding: 16px 24px; text-align: center; color: #d8d8e4; background: rgb(0 0 0 / 0.6); line-height: 1.45; }
+.ult-screen.failed .ult-screen-over { color: #ffb4a8; }
+.ult-screen-foot { display: flex; align-items: center; gap: 6px; flex: none; padding: 6px 18px 6px 8px; border-top: 1px solid var(--line); }
+.ult-screen-foot .btn.on { color: var(--accent-hi); border-color: color-mix(in srgb, var(--accent) 55%, var(--line-2)); }
+.ult-screen-status { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-3); font-size: 11.5px; }
+
+.ult-screen-from { flex: none; height: 24px; padding: 0 4px; font-size: 11.5px; max-width: 170px; }

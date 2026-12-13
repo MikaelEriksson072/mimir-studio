@@ -5,6 +5,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { createSocket, type Socket } from 'node:dgram';
 import type { AddressInfo } from 'node:net';
+import { ULTIMATE_AUDIO_PORT, ULTIMATE_AUDIO_SAMPLES, ULTIMATE_VIDEO_PORT, ULTIMATE_VIDEO_WIDTH, ultimateAudioPacket, ultimateVideoPacket } from '../../src/ultimate-stream';
 
 export interface FakeUltimateOptions {
   product?: string;
@@ -18,6 +19,8 @@ export interface FakeUltimateOptions {
   delay?: number;
   /** also answer the search, on a UDP port of its own (`udpPort`) */
   ident?: boolean;
+  /** an NTSC machine: frames of 240 lines (PAL's are 272) */
+  ntsc?: boolean;
 }
 
 export interface FakeCall { verb: string; route: string; query: Record<string, string>; body: Uint8Array }
@@ -48,6 +51,16 @@ export interface FakeUltimate {
   /** a reset ends at READY (the cursor blinking); false: a cartridge's own screen, the cursor never comes */
   comesToReady: boolean;
   config: Record<string, Record<string, string | number>>;
+  /** where each data stream is sent (`ip` or `ip:port`, as it was asked for); null: not started. A started video
+   *  stream sends a frame every 20 ms: the border in $D020's colour around a screen (320 × 200 from pixel 32, line 36)
+   *  in $D021's; the audio stream a 440 Hz tone */
+  streams: { video: string | null; audio: string | null };
+  /** frames sent since the video stream was last started */
+  framesSent: number;
+  /** the streams are started and nothing is sent: what a firewall between the device and the computer looks like */
+  silent: boolean;
+  /** reached over Wi-Fi with no cable in its Ethernet port: a stream's start is answered as a real device does */
+  noCable: boolean;
   close(): Promise<void>;
 }
 
@@ -68,6 +81,7 @@ export async function fakeUltimate(o: FakeUltimateOptions = {}): Promise<FakeUlt
       b: { enabled: false, bus: 9, type: '1581', image: null, name: '', mode: '' },
     },
     paused: false, ran: null, resets: 0, menu: false, off: false, typed: [], takesKeys: true, comesToReady: true,
+    streams: { video: null, audio: null }, framesSent: 0, silent: false, noCable: false,
     config: { 'Drive A Settings': { Drive: 'Enabled', 'Drive Type': '1541', 'Drive Bus ID': 8 }, 'Audio Mixer': { 'Vol UltiSid 1': '0 dB' } },
     close: async () => undefined,
   };
@@ -158,6 +172,19 @@ export async function fakeUltimate(o: FakeUltimateOptions = {}): Promise<FakeUlt
       }
     }
 
+    const stream = /^streams\/(\w+):(start|stop)$/.exec(route);
+    if (stream && verb === 'PUT') {
+      if (o.whole === false) return no(res, 404, 'Not available on this product');
+      const name = stream[1];
+      if (name !== 'video' && name !== 'audio') return no(res, name === 'debug' ? 501 : 404, `Stream '${name}' not available`);
+      if (stream[2] === 'stop') { u.streams[name] = null; return ok(res); }
+      if (u.noCable) return no(res, 500, 'No Operational Network Interface');
+      if (!/^\d+\.\d+\.\d+\.\d+(:\d+)?$/.test(query.ip ?? '')) return no(res, 400, 'Invalid IP address');
+      if (name === 'video') u.framesSent = 0;
+      u.streams[name] = query.ip;
+      return ok(res);
+    }
+
     if (is('GET', 'configs')) return ok(res, { categories: Object.keys(u.config) });
     const cfg = /^configs\/([^/]+)(?:\/(.+))?$/.exec(route);
     if (cfg) {
@@ -200,6 +227,36 @@ export async function fakeUltimate(o: FakeUltimateOptions = {}): Promise<FakeUlt
     u.udpPort = udp.address().port;
   }
 
-  u.close = () => new Promise<void>((r) => { udp?.close(); server.closeAllConnections?.(); server.close(() => r()); });
+  // the data streams: every 20 ms a frame of the picture and 20 ms of sound, to where each was asked for
+  const out = createSocket('udp4');
+  out.on('error', () => undefined);
+  const lines = o.ntsc ? 240 : 272;
+  let vseq = 0, aseq = 0, frame = 0, phase = 0;
+  const where = (to: string, own: number): [number, string] => { const [ip, port] = to.split(':'); return [port ? +port : own, ip]; };
+  const tick = setInterval(() => {
+    if (u.off || u.silent) return;
+    if (u.streams.video) {
+      const [port, ip] = where(u.streams.video, ULTIMATE_VIDEO_PORT);
+      const border = u.mem[0xd020] & 15, back = u.mem[0xd021] & 15;
+      const edge = new Uint8Array(ULTIMATE_VIDEO_WIDTH).fill(border), mid = edge.slice();
+      mid.fill(back, 32, 352);
+      for (let l = 0; l < lines; l += 4) {
+        const rows = [0, 1, 2, 3].map((i) => (l + i >= 36 && l + i < 236 ? mid : edge));
+        out.send(ultimateVideoPacket(vseq++ & 0xffff, frame & 0xffff, l, l + 4 >= lines, rows), port, ip);
+      }
+      frame++;
+      u.framesSent++;
+    }
+    if (u.streams.audio) {
+      const [port, ip] = where(u.streams.audio, ULTIMATE_AUDIO_PORT);
+      for (let k = 0; k < 5; k++) {
+        const s16 = new Int16Array(ULTIMATE_AUDIO_SAMPLES * 2);
+        for (let i = 0; i < ULTIMATE_AUDIO_SAMPLES; i++) { const v = Math.round(Math.sin(phase) * 8000); phase += (2 * Math.PI * 440) / 47983; s16[i * 2] = v; s16[i * 2 + 1] = v; }
+        out.send(ultimateAudioPacket(aseq++ & 0xffff, s16), port, ip);
+      }
+    }
+  }, 20);
+
+  u.close = () => new Promise<void>((r) => { clearInterval(tick); try { out.close(); } catch { /* closed */ } udp?.close(); server.closeAllConnections?.(); server.close(() => r()); });
   return u;
 }

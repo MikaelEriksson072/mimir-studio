@@ -44,6 +44,14 @@ describe('ultimate:call', () => {
     expect(ok({ op: 'mount', drive: 'b', image: new Uint8Array(174848), type: 'd64' })).toBe(true);
     expect(ok({ op: 'play', kind: 'sid', file: new Uint8Array(200), song: 2 })).toBe(true);
     expect(ok({ op: 'start', start: { prg: new Uint8Array([1, 8, 0x60]), run: true } })).toBe(true);
+    // its picture and sound watched (13.2j), and the watching ended
+    expect(ok({ op: 'watch', video: true, audio: true })).toBe(true);
+    expect(ok({ op: 'watch', video: false, audio: false })).toBe(true);
+    // the picture drawn from the C64's memory, so many times a second, with a character ROM
+    expect(ok({ op: 'watch', video: false, audio: false, memory: { rate: 2, chars: new Uint8Array(0x1000) } })).toBe(true);
+    expect(ok({ op: 'watch', video: false, audio: false, memory: { rate: 5 } })).toBe(true);
+    expect(ok({ op: 'watch', video: false, audio: false, memory: { rate: 50 } })).toBe(false);
+    expect(ok({ op: 'watch', video: false, audio: false, memory: { rate: 2, chars: new Uint8Array(100) } })).toBe(false);
   });
   it('refuses what is no call: another op, a command the device has not, an address past $ffff, more fields', () => {
     expect(ok({ op: 'format' })).toBe(false);
@@ -55,6 +63,9 @@ describe('ultimate:call', () => {
     expect(ok({ op: 'type', text: '' })).toBe(false);
     expect(ok({ op: 'mount', drive: 'a', image: new Uint8Array(10), type: 'tap' })).toBe(false);
     expect(ok({ op: 'find', url: 'http://example.com/' })).toBe(false);
+    // where the streams go is this computer, never an address the window gives
+    expect(ok({ op: 'watch', video: true, audio: true, ip: '10.0.0.9' })).toBe(false);
+    expect(ok({ op: 'watch', video: true })).toBe(false);
     expect(ok(undefined)).toBe(false);
   });
 });

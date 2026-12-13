@@ -7,7 +7,8 @@
  * each other), every call has its own connection, and Node's http is used with its lenient parser. A file is sent
  * as the body of a POST as it is (application/octet-stream); what kind of file it is the route or its `type` says. */
 import { request } from 'node:http';
-import { createSocket } from 'node:dgram';
+import { createSocket, type Socket } from 'node:dgram';
+import { lookup } from 'node:dns/promises';
 import { networkInterfaces } from 'node:os';
 import {
   CURSOR_OFF, KEY_BUFFER, KEY_BUFFER_SIZE, KEY_COUNT, ultimateBase, ultimateDrivesOf, ultimateFoundOf, ultimateHex, ultimateInfoOf,
@@ -15,6 +16,10 @@ import {
   type UltimateDiskType, type UltimateDrive, type UltimateFail, type UltimateFound, type UltimateInfo,
   type UltimateMachine, type UltimateMountMode, type UltimateStart,
 } from '../ultimate';
+import {
+  ULTIMATE_AUDIO_PORT, ULTIMATE_VIDEO_PORT, UltimateFrames, UltimateSound, ultimateAudioRate, type UltimateFrame,
+} from '../ultimate-stream';
+import { vicScreen, vicState, type VicScreen, type VicState } from '../c64/vicscreen';
 
 export class UltimateError extends Error {
   constructor(public kind: UltimateFail, message: string, public status?: number) { super(message); this.name = 'UltimateError'; }
@@ -101,7 +106,7 @@ export class Ultimate {
   }
 
   private async call(verb: 'GET' | 'PUT' | 'POST', route: string, query: Record<string, string | number | undefined> = {}, body: Uint8Array | null = null): Promise<Answer> {
-    const qs = Object.entries(query).filter(([, v]) => v !== undefined).map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).join('&');
+    const qs = Object.entries(query).filter(([, v]) => v !== undefined).map(([k, v]) => `${k}=${encodeURIComponent(String(v)).replace(/%3A/gi, ':')}`).join('&');
     const path = `/v1/${routePath(route)}${qs ? `?${qs}` : ''}`;
     const headers: Record<string, string> = this.password ? { 'X-Password': this.password } : {};
     const a = await inTurn(this.base, () => send(this.base, this.shown, verb, path, headers, body, body ? this.timeout * 4 : this.timeout));
@@ -294,6 +299,70 @@ export class Ultimate {
     if (c && typeof c === 'object') for (const [k, v] of Object.entries(c as Record<string, unknown>)) if (typeof v === 'string' || typeof v === 'number') out[k] = v;
     return out;
   }
+  /**
+   * What the C64 shows now, drawn from its memory (spec 13.2j): the VIC-II's registers, CIA 2's bank bits, the
+   * screen, the colour RAM, the character set or the bitmap, and the sprites that are on, read through the device's
+   * memory read (which works whichever way the device is reached, where its streams need a network cable), and
+   * drawn as a VICE snapshot's screen is (vicScreen). It is the picture the registers make at the moment they were
+   * read: what a program changes during the frame (raster bars, a split screen, sprites used twice) is not in it,
+   * and the reads are not of one moment. A read sees what the C64's bus shows: the VIC's memory under the I/O area
+   * ($D000-$DFFF) is not read (`hidden`), and memory under a ROM that is banked in is read as the ROM.
+   * $D01E/$D01F are left alone (a read empties them). `chars`: the character ROM, which no read gives.
+   */
+  async picture(chars: Uint8Array | null = null): Promise<UltimatePicture> {
+    const ram = new Uint8Array(0x10000), regs = new Uint8Array(0x40), colorRam = new Uint8Array(0x400);
+    let calls = 0, hidden = false;
+    const read = (at: number, length: number): Promise<Uint8Array> => { calls++; return this.readMem(at, length); };
+    /** RAM the VIC sees, read where the bus shows RAM */
+    const see = async (at: number, length: number): Promise<void> => {
+      const end = Math.min(0x10000, at + length);
+      for (let a = at; a < end;) {
+        if (a >= 0xd000 && a < 0xe000) { hidden = true; a = 0xe000; continue; }
+        const n = Math.min(0x1000, end - a, a < 0xd000 ? 0xd000 - a : 0x10000);
+        ram.set(await read(a, n), a);
+        a += n;
+      }
+    };
+    regs.set(await read(0xd000, 0x1e));
+    regs.set(await read(0xd020, 0x0f), 0x20);
+    const bank = 3 - ((await read(0xdd00, 1))[0] & 3);
+    let st = vicState(regs, bank, ram);
+    if (st.den) {
+      await see(st.screen, 0x400);
+      st = vicState(regs, bank, ram);
+      if (st.mode !== 'bitmap') { const c = await read(0xd800, 1000); for (let i = 0; i < c.length; i++) colorRam[i] = c[i] & 15; }
+      if (st.bmm) { if (st.mode !== 'invalid') await see(st.bitmap, 8000); } else if (!st.charRom) await see(st.charset, 0x800);
+      // the sprites that are on, neighbours in one read
+      const at = [...new Set(st.sprites.filter((s) => s.on).map((s) => s.addr & 0xffff))].sort((a, b) => a - b);
+      for (let i = 0; i < at.length;) {
+        let j = i;
+        while (j + 1 < at.length && at[j + 1] === at[j] + 64) j++;
+        await see(at[i], (j - i + 1) * 64);
+        i = j + 1;
+      }
+    }
+    return { ...vicScreen(st, ram, colorRam, chars), state: st, calls, hidden };
+  }
+
+  /** the device's host, as its base URL has it (a name or an IP address) */
+  get hostname(): string { return new URL(this.base).hostname; }
+
+  /** a data stream of the device (spec 13.2j; an Ultimate 64 or Commodore 64 Ultimate only) started towards `to`,
+   *  an IP address with or without `:port` (the stream's own port without: 11000 video, 11001 audio), or stopped
+   *  (`to` null). Starting the video stream stops the debug stream */
+  async stream(name: 'video' | 'audio' | 'debug', to: string | null): Promise<void> {
+    if (to == null) { await this.json('PUT', `streams/${name}:stop`); return; }
+    try { await this.json('PUT', `streams/${name}:start`, { ip: to }); } catch (e) {
+      // the streams leave through the device's wired Ethernet port only, whichever way the call came: reached over
+      // Wi-Fi with no cable in it, it says "No Operational Network Interface" (firmware 1.1.0 of a Commodore 64
+      // Ultimate; the firmware's source: "Wired Ethernet link is down or has no IP address")
+      if (e instanceof UltimateError && e.kind === 'refused' && /network interface|ethernet/i.test(e.message)) {
+        throw new UltimateError('cable', `The C64 Ultimate at ${this.shown} has no network cable to send through (it said: ${e.message.replace(/^.*said no: /, '')}). Its picture and sound leave through its Ethernet port only, also when it is reached over Wi-Fi: connect a network cable from the device to the same network as this computer, then try again`, e.status);
+      }
+      throw e;
+    }
+  }
+
   /** a setting changed for now: it is the device's until it is switched off, not saved to its flash */
   async setConfig(category: string, item: string, value: string | number): Promise<void> {
     await this.json('PUT', `configs/${category}/${item}`, { value });
@@ -347,5 +416,131 @@ export function findUltimates(wait = 1500, also: string[] = [], port = 64): Prom
       for (const to of [...broadcasts(), ...also]) sock.send(ask, port, to, () => undefined);
       setTimeout(end, wait);
     });
+  });
+}
+
+/** what is watched of a device's picture and sound (UltimateStreams.open) */
+/** the C64's screen drawn from its memory (Ultimate.picture): the picture, what the VIC-II was set to, how many reads
+ *  it took, and whether some of the VIC's memory lies under the I/O area, where a read does not see it */
+export interface UltimatePicture extends VicScreen { state: VicState; calls: number; hidden: boolean }
+
+export interface UltimateWatch {
+  video?: boolean;
+  audio?: boolean;
+  /** a frame of the C64's screen, as each is complete (50 a second on a PAL machine) */
+  onFrame?: (frame: UltimateFrame) => void;
+  /** a block of sound: samples left and right in turn, and how many a second (of each channel) */
+  onSound?: (samples: Int16Array, rate: number) => void;
+  /** the UDP ports to listen on: the streams' own (11000, 11001) where they are free, else any; 0: any (the tests) */
+  ports?: { video?: number; audio?: number };
+}
+
+export interface UltimateStreamStats {
+  frames: number;
+  /** packets of the video and of the audio stream that came, and that never did */
+  video: number; videoMissed: number;
+  audio: number; audioMissed: number;
+  /** lines of the last frame: 272 (PAL) or 240 (NTSC); null before the first */
+  height: number | null;
+}
+
+/** a UDP socket at `local`, on `port` where it is free, else on any */
+function listen(local: string, port: number): Promise<Socket> {
+  const open = (p: number) => new Promise<Socket>((resolve, reject) => {
+    // the video stream is 3400 packets a second: room for a moment in which the process is busy
+    const sock = createSocket({ type: 'udp4', recvBufferSize: 4 * 1024 * 1024 });
+    sock.once('error', (e) => { try { sock.close(); } catch { /* not open */ } reject(e); });
+    sock.bind(p, local, () => { sock.removeAllListeners('error'); sock.on('error', () => undefined); resolve(sock); });
+  });
+  return port ? open(port).catch(() => open(0)) : open(0);
+}
+
+/** The picture and the sound of a C64 Ultimate, as it sends them (spec 13.2j): UDP sockets on this computer that
+ *  the device's video and audio streams are started towards, their packets made into frames and blocks of sound for
+ *  `onFrame` and `onSound`. The sockets are on the address of this computer that the device is reached from, so
+ *  nothing else is listened to. `close` stops the streams at the device and closes the sockets. */
+export class UltimateStreams {
+  private socks: Socket[] = [];
+  private closed = false;
+  private readonly frames = new UltimateFrames();
+  private sound = new UltimateSound(20);
+  private nFrames = 0;
+  private height: number | null = null;
+  /** where the device was told to send each stream (`ip` or `ip:port`); null: not watched */
+  readonly to: { video: string | null; audio: string | null } = { video: null, audio: null };
+
+  private constructor(private readonly device: Ultimate) {}
+
+  static async open(device: Ultimate, watch: UltimateWatch): Promise<UltimateStreams> {
+    const s = new UltimateStreams(device);
+    try {
+      const { local } = await addressTo(device.hostname, device.shown);
+      const told = (sock: Socket, own: number) => (sock.address().port === own ? local : `${local}:${sock.address().port}`);
+      if (watch.video !== false) {
+        const sock = await listen(local, watch.ports?.video ?? ULTIMATE_VIDEO_PORT);
+        s.socks.push(sock);
+        sock.on('message', (msg) => {
+          const f = s.frames.packet(msg);
+          if (!f) return;
+          s.nFrames++;
+          s.height = f.height;
+          watch.onFrame?.(f);
+        });
+        s.to.video = told(sock, ULTIMATE_VIDEO_PORT);
+      }
+      if (watch.audio !== false) {
+        const sock = await listen(local, watch.ports?.audio ?? ULTIMATE_AUDIO_PORT);
+        s.socks.push(sock);
+        sock.on('message', (msg) => {
+          const block = s.sound.packet(msg);
+          if (block) watch.onSound?.(block, ultimateAudioRate(s.height));
+        });
+        s.to.audio = told(sock, ULTIMATE_AUDIO_PORT);
+      }
+      if (s.to.video) await device.stream('video', s.to.video);
+      if (s.to.audio) await device.stream('audio', s.to.audio);
+      return s;
+    } catch (e) {
+      await s.close();
+      throw e;
+    }
+  }
+
+  stats(): UltimateStreamStats {
+    return { frames: this.nFrames, video: this.frames.packets, videoMissed: this.frames.missed, audio: this.sound.packets, audioMissed: this.sound.missed, height: this.height };
+  }
+
+  /** the streams stopped at the device (what it answers is not waited for longer than a call is) and the sockets
+   *  closed; nothing is thrown: a device that is switched off has stopped already */
+  async close(): Promise<void> {
+    if (this.closed) return;
+    this.closed = true;
+    const stops: Promise<unknown>[] = [];
+    if (this.to.video) stops.push(this.device.stream('video', null).catch(() => undefined));
+    if (this.to.audio) stops.push(this.device.stream('audio', null).catch(() => undefined));
+    for (const sock of this.socks) { try { sock.close(); } catch { /* closed */ } }
+    this.socks = [];
+    await Promise.all(stops);
+  }
+}
+
+/** the address of this computer that the device at `host` is reached from (what it is told to send to), found by
+ *  the route a datagram to it would take: nothing is sent */
+async function addressTo(host: string, shown: string): Promise<{ local: string; remote: string }> {
+  let remote: string;
+  try { remote = (await lookup(host, { family: 4 })).address; } catch {
+    throw new UltimateError('unreachable', `No C64 Ultimate answers at ${shown}: the name is not known on this network`);
+  }
+  return new Promise((resolve, reject) => {
+    const sock = createSocket('udp4');
+    const fail = () => { try { sock.close(); } catch { /* not open */ } reject(new UltimateError('unreachable', `No C64 Ultimate answers at ${shown}: the address cannot be reached from this computer: is it on the same network?`)); };
+    sock.once('error', fail);
+    try {
+      sock.connect(9, remote, () => {
+        const local = sock.address().address;
+        try { sock.close(); } catch { /* closed */ }
+        resolve({ local, remote });
+      });
+    } catch { fail(); }
   });
 }

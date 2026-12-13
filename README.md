@@ -66,7 +66,9 @@ or [64tass](https://sourceforge.net/projects/tass64/) project that assembles bac
   and a Git tab.
 - **A real C64 over the network:** a C64 Ultimate (1541 Ultimate-II+, Ultimate 64, Commodore 64 Ultimate) at its
   address: Build & Run on it (`Alt+F5`), a disk in its drive, its memory read, compared with the program and
-  written while it runs, reset, pause and its menu button, text typed at READY, music in its own SID.
+  written while it runs, reset, pause and its menu button, text typed at READY, music in its own SID. An
+  Ultimate 64 or Commodore 64 Ultimate shows its picture and plays its sound in a window beside the code (with
+  a network cable in the device; over Wi-Fi alone the picture is drawn from the C64's memory, without sound).
 
 <table>
   <tr>

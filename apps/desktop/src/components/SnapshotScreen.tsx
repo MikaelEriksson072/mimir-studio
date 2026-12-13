@@ -11,7 +11,7 @@ import { builtinLower } from './C64Screen';
 const PAL = C64.map(hexRgb);
 
 /** Mimir's letters as a character ROM: the upper case set, then the lower case one */
-function builtinRom(): Uint8Array {
+export function builtinRom(): Uint8Array {
   const f = new Uint8Array(0x1000);
   f.set(builtinFont());
   f.set(builtinLower(), 0x800);

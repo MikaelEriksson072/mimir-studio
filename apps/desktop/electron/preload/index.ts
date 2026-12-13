@@ -1,7 +1,7 @@
 /* Preload (sandboxed): exposes the narrow, typed `window.kr` API (spec 4.1). It never exposes
  * ipcRenderer itself; arguments get a cheap shape check here and full validation in main. */
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
-import { CHANNELS, type FsChangedEvent, type InvokeChannel, type KrApi, type QuicksaveEvent } from '../../shared/ipc';
+import { CHANNELS, type FsChangedEvent, type InvokeChannel, type KrApi, type QuicksaveEvent, type UltimateStreamEvent } from '../../shared/ipc';
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -40,6 +40,12 @@ const api: KrApi = {
   saveGuidePdf: req => invoke(CHANNELS.guidePdf, req),
   playInDeepSid: req => invoke(CHANNELS.deepSidPlay, req),
   ultimate: req => invoke(CHANNELS.ultimate, req),
+  onUltimateStream: cb => {
+    if (typeof cb !== 'function') throw new TypeError('onUltimateStream expects a function');
+    const listener = (_e: IpcRendererEvent, data: UltimateStreamEvent) => { if (data && typeof data === 'object' && typeof data.kind === 'string') cb(data); };
+    ipcRenderer.on(CHANNELS.ultimateStream, listener);
+    return () => { ipcRenderer.removeListener(CHANNELS.ultimateStream, listener); };
+  },
   viceAttach: req => invoke(CHANNELS.viceAttach, req ?? {}),
   viceCommand: req => invoke(CHANNELS.viceCommand, req),
   openQuicksave: req => invoke(CHANNELS.viceQuicksave, req ?? {}),

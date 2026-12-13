@@ -46,6 +46,7 @@ export const CHANNELS = {
   viceCharRom: 'vice:chargen',
   deepSidPlay: 'deepsid:play',
   ultimate: 'ultimate:call',
+  ultimateStream: 'ultimate:stream',
   settingsGet: 'settings:get',
   settingsSet: 'settings:set',
   settingsLocate: 'settings:locate',
@@ -95,7 +96,7 @@ export const CHANNELS = {
   windowClosing: 'window:closing',
 } as const;
 
-export type InvokeChannel = Exclude<(typeof CHANNELS)[keyof typeof CHANNELS], 'fs:changed' | 'vice:quicksaved' | 'window:closing'>;
+export type InvokeChannel = Exclude<(typeof CHANNELS)[keyof typeof CHANNELS], 'fs:changed' | 'vice:quicksaved' | 'window:closing' | 'ultimate:stream'>;
 
 /** The page's answer when its window is to close (electron/main/closing.ts): `close`, it closes now; else it waits
  *  (the page asks the user, and answers again) */
@@ -370,6 +371,12 @@ export interface DeepSidPlayResult { played: boolean; path: string; url: string;
  * - `mount` a disk image in drive a or b; `drive`: eject, reset, on, off;
  * - `read` the C64's memory from..to (the CPU held meanwhile unless `pause` is false), `write` parts of it,
  *   `type` a text through the keyboard buffer.
+ * - `watch` its picture and its sound (spec 13.2j): the device's video and audio streams are started towards this
+ *   computer, and what comes is sent to the window that asked as `ultimate:stream` events (UltimateStreamEvent)
+ *   until `watch` with both false, the window closing or another `watch`. With `memory` the picture is drawn from
+ *   the C64's memory instead, `rate` times a second (core Ultimate.picture; no sound): what a device reached over
+ *   Wi-Fi alone can show, as its streams leave through its Ethernet port only (`kind: 'cable'` says that one has
+ *   none). `chars` is the character ROM the picture is drawn with (4 KB).
  * The answer is never an exception: `ok` false comes with why, in words (`kind`: core UltimateFail).
  */
 export type UltimateRequest =
@@ -382,9 +389,10 @@ export type UltimateRequest =
   | { op: 'drive'; drive: 'a' | 'b'; cmd: 'eject' | 'reset' | 'on' | 'off' }
   | { op: 'read'; from: number; to: number; pause?: boolean }
   | { op: 'write'; parts: { address: number; bytes: Uint8Array }[] }
-  | { op: 'type'; text: string };
+  | { op: 'type'; text: string }
+  | { op: 'watch'; video: boolean; audio: boolean; memory?: { rate: number; chars?: Uint8Array } };
 export type UltimateResult =
-  | { ok: true; /** the address asked, as Mimir names it */ at?: string; info?: UltimateInfo; drives?: UltimateDrive[]; found?: UltimateFound[]; did?: string[]; bytes?: Uint8Array; typed?: number }
+  | { ok: true; /** the address asked, as Mimir names it */ at?: string; /** where the device sends each stream: `ip` or `ip:port` of this computer */ watching?: { video: string | null; audio: string | null }; info?: UltimateInfo; drives?: UltimateDrive[]; found?: UltimateFound[]; did?: string[]; bytes?: Uint8Array; typed?: number }
   | { ok: false; kind: UltimateFail; error: string };
 
 /** VICE binary monitor (milestone M3); the channels exist so the contract is complete. */
@@ -393,6 +401,14 @@ export interface ViceCommandRequest { command: string }
 export type ViceResult = { ok: true; response: string } | { ok: false; error: string };
 
 export interface FsChangedEvent { path: string }
+/** what comes of a watched C64 Ultimate (`watch`): a frame of its screen (a VIC-II colour a pixel), a block of its
+ *  sound (left and right in turn, `rate` samples a second each), a note in words (nothing comes: a firewall?), or
+ *  the end (the device went away, another window took over) */
+export type UltimateStreamEvent =
+  | { kind: 'frame'; number: number; width: number; height: number; pixels: Uint8Array; lost: number; /** drawn from memory: part of the VIC's memory lies under the I/O area and is not seen */ hidden?: boolean }
+  | { kind: 'sound'; samples: Int16Array; rate: number }
+  | { kind: 'note'; text: string }
+  | { kind: 'end'; error?: string };
 
 /** the toolchain settings that are a path to a program or file (Settings → Toolchain, Choose folder…) */
 export type LocateKey = 'javaPath' | 'kickJar' | 'tassPath' | 'vicePath' | 'viceQuicksave' | 'unpackerPath' | 'editorPath' | 'exomizerPath' | 'retroDebuggerPath' | 'c64DebuggerPath';
@@ -629,6 +645,8 @@ export interface KrApi {
   playInDeepSid(req: DeepSidPlayRequest): Promise<DeepSidPlayResult>;
   /** a call to the C64 Ultimate on the network (the address in the settings) */
   ultimate(req: UltimateRequest): Promise<UltimateResult>;
+  /** the picture and the sound of the watched C64 Ultimate, as they come; the answer ends the listening */
+  onUltimateStream(cb: (e: UltimateStreamEvent) => void): () => void;
   viceAttach(req?: ViceAttachRequest): Promise<ViceResult>;
   viceCommand(req: ViceCommandRequest): Promise<ViceResult>;
   getSettings(): Promise<ToolchainSettings>;

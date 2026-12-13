@@ -12,7 +12,9 @@ import { coversReadyScreen, overwritesSystemArea, READY_SCREEN, START_STUB, SYST
 
 /** why a call did not go through: the address is no address; nothing answers there; it answered too late; it wants
  *  the network password (or another); the device said no (its `errors`); the answer was not what the API gives */
-export type UltimateFail = 'address' | 'unreachable' | 'timeout' | 'password' | 'refused' | 'answer';
+export type UltimateFail = 'address' | 'unreachable' | 'timeout' | 'password' | 'refused' | 'answer'
+  /** its streams asked for, and the device has no network cable to send them through (13.2j) */
+  | 'cable';
 
 export interface UltimateInfo {
   /** `Ultimate 64 Elite`, `Ultimate-II+`, `C64 Ultimate` … as the device names itself */
