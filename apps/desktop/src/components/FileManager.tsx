@@ -1,0 +1,632 @@
+/* The file manager (spec 13.5u): two places side by side, files copied and moved between them. A place is a folder
+ * of this computer, a folder of the C64 Ultimate (over FTP, at the address in the settings) or a file there that
+ * holds C64 files (a disk image, a tape, an archive), gone into as a folder. Every request goes to the main process
+ * (kr.files); what is shown is what it last answered.
+ *
+ * The keys are a file commander's: Tab to the other side, Enter into a folder or an image, Backspace up, Insert or
+ * Space marks, F5 copies and F6 moves to the other side, F7 a new folder, F8 or Delete removes, F2 renames. With
+ * nothing marked, the row the cursor is on is what a command takes. */
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
+import { CONTAINER_KINDS, ultimateDiskType, ultimateFileKind, ultimateTitle, type UltimateFound } from '@mimir/core';
+import type { FmEntry, FmListing, FmNewKind, FmPlace, FmProgress, FmRequest, FmResult, FmStart } from '../../shared/ipc';
+import { Icon } from '../lib/icons';
+import type { ToastKind } from '../lib/types';
+import { ultimateAsk, ultimateDo, ultimateMountDisk, ultimateName, useUltimate } from '../lib/ultimate';
+import { cx, errorText } from '../lib/util';
+import { DirArt } from './DirArt';
+
+type Toast = (msg: string, kind?: ToastKind) => void;
+
+export interface FileManagerProps {
+  /** the C64 Ultimate's address and network password in the settings, and an address found here kept as them */
+  host: string;
+  password: string;
+  onAddress: (host: string, password: string) => Promise<boolean>;
+  toast: Toast;
+  /** files opened in Mimir, as if they were dropped on its window */
+  onOpen: (files: { name: string; bytes: Uint8Array }[]) => void;
+  /** the C64 Ultimate window (its address, its password) */
+  onUltimate: () => void;
+  onClose: () => void;
+}
+
+type SortBy = 'none' | 'name' | 'size' | 'kind' | 'date';
+interface Pane {
+  place: FmPlace; listing: FmListing | null; error: string | null; why?: 'address' | 'password' | 'cancelled';
+  busy: boolean; sel: ReadonlySet<string>; at: number; filter: string; by: SortBy; desc: boolean;
+}
+type Ask =
+  | { kind: 'text'; title: string; label: string; value: string; max?: number; ok: string; note?: string; run: (v: string) => void }
+  | { kind: 'confirm'; title: string; lines: string[]; ok: string; danger?: boolean; alt?: { label: string; run: () => void }; run: () => void }
+  | { kind: 'new' }
+  | { kind: 'info'; title: string; rows: [string, string][] };
+
+const KEY = 'kr.files';
+const NEW_KINDS: { kind: FmNewKind; label: string; disk: boolean }[] = [
+  { kind: 'd64', label: 'D64: a 1541 disk, 664 blocks', disk: true }, { kind: 'd71', label: 'D71: a 1571 disk, 1328 blocks', disk: true },
+  { kind: 'd81', label: 'D81: a 1581 disk, 3160 blocks', disk: true }, { kind: 't64', label: 'T64: a tape archive', disk: false },
+  { kind: 'tap', label: 'TAP: a tape, in the KERNAL\'s own format', disk: false }, { kind: 'lnx', label: 'LNX: a Lynx archive', disk: false },
+];
+/** the most rows a side draws: a folder with more is narrowed with the filter */
+const ROWS_MAX = 3000;
+
+export const fmSize = (n: number): string => (n >= 1073741824 ? `${(n / 1073741824).toFixed(1)} GB` : n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : n >= 1024 ? `${(n / 1024).toFixed(n >= 10240 ? 0 : 1)} KB` : `${n} B`);
+const p2 = (n: number) => String(n).padStart(2, '0');
+const fmDate = (ms: number): string => { const d = new Date(ms); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`; };
+const h4 = (n: number) => n.toString(16).padStart(4, '0');
+const samePlace = (a: FmPlace, b: FmPlace) => a.dev === b.dev && !!a.inside === !!b.inside && a.path.toLowerCase() === b.path.toLowerCase();
+const baseOf = (p: FmPlace): string => p.path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? '';
+
+/** what an entry is, for the Kind column */
+export function fmKind(e: FmEntry): string {
+  if (e.kind === 'dir') return 'Folder';
+  if (e.kind === 'c64') return `${e.closed === false ? '*' : ''}${e.type ?? ''}${e.locked ? '<' : ''}`;
+  if (e.holds) return `${CONTAINER_KINDS[e.holds].label}: ${CONTAINER_KINDS[e.holds].what}`;
+  const m = /\.([a-z0-9]{1,8})$/i.exec(e.name);
+  return m ? `${m[1].toUpperCase()} file` : 'File';
+}
+
+function kept(): { places: FmPlace[]; as: 'plain' | 'pc64' } | null {
+  try {
+    const k = JSON.parse(localStorage.getItem(KEY) ?? 'null') as { places?: FmPlace[]; as?: string } | null;
+    const ok = (p: unknown): p is FmPlace => !!p && typeof p === 'object' && ((p as FmPlace).dev === 'pc' || (p as FmPlace).dev === 'ult') && typeof (p as FmPlace).path === 'string';
+    if (k && Array.isArray(k.places) && k.places.length === 2 && k.places.every(ok)) return { places: k.places.map(p => ({ dev: p.dev, path: p.path, ...(p.inside ? { inside: true } : {}) })), as: k.as === 'pc64' ? 'pc64' : 'plain' };
+  } catch { /* nothing kept */ }
+  return null;
+}
+
+const emptyPane = (place: FmPlace): Pane => ({ place, listing: null, error: null, busy: true, sel: new Set(), at: 0, filter: '', by: 'name', desc: false });
+
+async function ask(req: FmRequest): Promise<FmResult> {
+  const kr = window.kr;
+  if (!kr) return { ok: false, error: 'The file manager works in the desktop app only' };
+  try { return await kr.files(req); } catch (e) { return { ok: false, error: errorText(e) }; }
+}
+
+/** the rows a side shows: the filter's, in the order asked for (folders first) */
+function shownOf(p: Pane): FmEntry[] {
+  let list = p.listing?.entries ?? [];
+  const f = p.filter.trim().toLowerCase();
+  if (f) list = list.filter(e => e.name.toLowerCase().includes(f));
+  if (p.by === 'none') return list;
+  const dir = p.desc ? -1 : 1;
+  const cmp = (a: FmEntry, b: FmEntry): number => {
+    const byName = a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true });
+    if (p.by === 'size') return ((a.size ?? a.blocks ?? -1) - (b.size ?? b.blocks ?? -1)) * dir || byName;
+    if (p.by === 'date') return ((a.modified ?? 0) - (b.modified ?? 0)) * dir || byName;
+    if (p.by === 'kind') return fmKind(a).localeCompare(fmKind(b)) * dir || byName;
+    return byName * dir;
+  };
+  return [...list].sort((a, b) => Number(b.kind === 'dir') - Number(a.kind === 'dir') || cmp(a, b));
+}
+
+export function FileManager({ host, password, onAddress, toast, onOpen, onUltimate, onClose }: FileManagerProps) {
+  const [panes, setPanes] = useState<[Pane, Pane]>(() => {
+    const k = kept();
+    return [emptyPane(k?.places[0] ?? { dev: host.trim() ? 'ult' : 'pc', path: host.trim() ? '/' : '' }), emptyPane(k?.places[1] ?? { dev: 'pc', path: '' })];
+  });
+  const [active, setActive] = useState<0 | 1>(0);
+  const [starts, setStarts] = useState<FmStart[]>([]);
+  const [as, setAs] = useState<'plain' | 'pc64'>(() => kept()?.as ?? 'plain');
+  const [prompt, setPrompt] = useState<Ask | null>(null);
+  const [work, setWork] = useState<{ what: string; job: number; name: string; done: number; total: number } | null>(null);
+  const [art, setArt] = useState<{ at: FmPlace; name: string } | null>(null);
+  const [found, setFound] = useState<UltimateFound[] | 'asking' | null>(null);
+  const jobs = useRef(1), lists = useRef<[HTMLDivElement | null, HTMLDivElement | null]>([null, null]);
+  const live = useRef(panes);
+  live.current = panes;
+  const ult = useUltimate();
+  /** the device's address as FTP has it: the host alone */
+  const ftpHost = host.trim().replace(/^[a-z]+:\/\//i, '').replace(/[:/].*$/, '');
+
+  const patch = useCallback((i: 0 | 1, p: Partial<Pane> | ((old: Pane) => Partial<Pane>)) => setPanes((old) => {
+    const next: [Pane, Pane] = [old[0], old[1]];
+    next[i] = { ...old[i], ...(typeof p === 'function' ? p(old[i]) : p) };
+    return next;
+  }), []);
+
+  /** a side listed: at `place`; `on`: the name the cursor goes to (the folder that was left) */
+  const load = useCallback(async (i: 0 | 1, place: FmPlace, on?: string, listing?: FmListing) => {
+    patch(i, { busy: true });
+    const r: FmResult = listing ? { ok: true, listing } : await ask({ op: 'list', at: place });
+    if (!r.ok) {
+      // (a place that cannot be listed: the side stays where it was, when it was somewhere)
+      const was = live.current[i];
+      if (was.listing && !samePlace(was.place, place)) { patch(i, { busy: false }); toast(r.error, 'err'); return; }
+      patch(i, { place, listing: null, error: r.error, why: r.kind, busy: false, sel: new Set(), at: 0 });
+      return;
+    }
+    const l = r.listing!;
+    patch(i, (old) => {
+      const fresh = !old.listing || !samePlace(old.place, l.place);
+      const by: SortBy = fresh ? (l.inside ? 'none' : old.by === 'none' ? 'name' : old.by) : old.by;
+      const next: Pane = { ...old, place: l.place, listing: l, error: null, why: undefined, busy: false, by, filter: fresh ? '' : old.filter, sel: fresh ? new Set() : new Set([...old.sel].filter(id => l.entries.some(e => e.id === id))) };
+      const rows = shownOf(next), up = l.parent ? 1 : 0;
+      const want = on != null ? rows.findIndex(e => e.name.toLowerCase() === on.toLowerCase()) : -1;
+      next.at = want >= 0 ? want + up : fresh ? 0 : Math.min(old.at, rows.length - 1 + up);
+      return next;
+    });
+  }, [patch, toast]);
+
+  useEffect(() => {
+    void ask({ op: 'places' }).then((r) => { if (r.ok && r.places) setStarts(r.places); });
+    void load(0, live.current[0].place);
+    void load(1, live.current[1].place);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // (the address or the password changed: the device's sides are asked again)
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) { first.current = false; return; }
+    void ask({ op: 'places' }).then((r) => { if (r.ok && r.places) setStarts(r.places); });
+    for (const i of [0, 1] as const) if (live.current[i].place.dev === 'ult') void load(i, live.current[i].listing ? live.current[i].place : { dev: 'ult', path: '/' });
+  }, [host, password, load]);
+  useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify({ places: panes.map(p => p.place), as })); } catch { /* not kept */ } }, [panes, as]);
+  useEffect(() => window.kr?.onFilesProgress((e: FmProgress) => setWork(w => (w && w.job === e.job ? { ...w, name: e.name, done: e.done, total: e.total } : w))), []);
+  useEffect(() => { if (!prompt && !art) lists.current[active]?.focus(); }, [active, prompt, art]);
+
+  const pane = panes[active];
+  const rows = useMemo(() => [shownOf(panes[0]), shownOf(panes[1])] as const, [panes]);
+  const upRow = (p: Pane) => (p.listing?.parent ? 1 : 0);
+  /** what a command takes on a side: the marked rows, else the row the cursor is on */
+  const taken = (i: 0 | 1): FmEntry[] => {
+    const p = panes[i], list = rows[i];
+    if (p.sel.size) return list.filter(e => p.sel.has(e.id));
+    const e = list[p.at - upRow(p)];
+    return e ? [e] : [];
+  };
+  const mine = taken(active), one = mine.length === 1 ? mine[0] : null;
+  const busy = !!work;
+
+  const reload = (i: 0 | 1, on?: string) => load(i, live.current[i].place, on);
+  const goUp = (i: 0 | 1) => { const p = live.current[i]; if (p.listing?.parent) void load(i, p.listing.parent, baseOf(p.place)); };
+  const enter = (i: 0 | 1, e: FmEntry) => {
+    const p = live.current[i].place;
+    if (e.kind === 'dir') { void load(i, { dev: p.dev, path: p.dev === 'pc' && p.path === '' ? e.id : join(p, e.id) }); return; }
+    if (e.kind === 'file' && e.holds) { void load(i, { dev: p.dev, path: join(p, e.id), inside: true }); return; }
+    if ((e.kind === 'c64' && e.type === 'PRG' && e.readable !== false) || (e.kind === 'file' && /\.(prg|p00|crt|vsf)$/i.test(e.name))) { void openInMimir([e], i); return; }
+    info(e, i);
+  };
+  const join = (p: FmPlace, name: string): string => (p.dev === 'ult' ? `${p.path.replace(/\/+$/, '')}/${name}` : `${p.path.replace(/[\\/]+$/, '')}${p.path.includes('/') && !p.path.includes('\\') ? '/' : '\\'}${name}`);
+
+  /** a change asked of the main process, with its progress shown; null: it did not go through (said) */
+  const run = async (what: string, req: (job: number) => FmRequest): Promise<Extract<FmResult, { ok: true }> | null> => {
+    const job = jobs.current++;
+    setWork({ what, job, name: '', done: 0, total: 0 });
+    const r = await ask(req(job));
+    setWork(null);
+    if (!r.ok) { toast(r.error, r.kind === 'cancelled' ? 'warn' : 'err'); return null; }
+    return r;
+  };
+  /** what a change did and did not do, said */
+  const tell = (r: { did?: string[]; not?: string[] }, done: string) => {
+    const did = r.did ?? [], not = r.not ?? [];
+    if (did.length) toast(did.length === 1 ? did[0] : `${did.length} ${done}`, 'ok');
+    if (not.length) toast(`${did.length ? 'Not all of it' : 'Nothing was done'}: ${not.slice(0, 4).join('; ')}${not.length > 4 ? `; and ${not.length - 4} more` : ''}`, 'warn');
+  };
+
+  const copy = async (move: boolean, from: 0 | 1 = active, ids = taken(from).map(e => e.id), over: 'ask' | 'yes' | 'skip' = 'ask') => {
+    const to: 0 | 1 = from === 0 ? 1 : 0, a = live.current[from], b = live.current[to];
+    if (!ids.length || !a.listing) { toast('Nothing is marked, and the cursor is on no file', 'info'); return; }
+    if (!b.listing) { toast('The other side shows no place to put it in', 'warn'); return; }
+    const r = await run(move ? 'Moving' : 'Copying', job => ({ op: 'copy', from: a.place, ids, to: b.place, move, over, as, job }));
+    if (!r) { void reload(from); void reload(to); return; }
+    if (r.exists?.length) {
+      const n = r.exists.length;
+      setPrompt({
+        kind: 'confirm', title: `${n === 1 ? `${r.exists[0]} is` : `${n} of them are`} there already`,
+        lines: [`${n === 1 ? 'It is' : 'They are'} in ${baseOf(b.place) || 'the other side'}: ${r.exists.slice(0, 6).join(', ')}${n > 6 ? ` and ${n - 6} more` : ''}.`, 'Write over what is there, or leave those out?'],
+        ok: 'Write over', danger: true, alt: { label: n === ids.length ? 'Leave it' : 'Skip those', run: () => { setPrompt(null); if (n < ids.length) void copy(move, from, ids, 'skip'); } },
+        run: () => { setPrompt(null); void copy(move, from, ids, 'yes'); },
+      });
+      return;
+    }
+    tell(r, move ? 'moved' : 'copied');
+    patch(from, { sel: new Set() });
+    void load(to, b.place, undefined, r.listing);
+    if (move) void reload(from);
+  };
+
+  const remove = () => {
+    const a = live.current[active], list = mine;
+    if (!list.length) return;
+    const names = list.slice(0, 6).map(e => e.name).join(', ') + (list.length > 6 ? ` and ${list.length - 6} more` : '');
+    const it = list.length === 1;
+    const where = a.place.inside ? `${it ? 'It is' : 'They are'} taken out of ${baseOf(a.place)}, for good.` : a.place.dev === 'pc' ? `${it ? 'It goes' : 'They go'} to the Recycle Bin.`
+      : `${it ? 'It is' : 'They are'} removed from the C64 Ultimate for good, a folder with all that is in it.`;
+    setPrompt({
+      kind: 'confirm', title: `Remove ${list.length === 1 ? list[0].name : `${list.length} entries`}?`, lines: [names, where],
+      ok: 'Remove', danger: true,
+      run: () => {
+        setPrompt(null);
+        void (async () => {
+          const r = await run('Removing', job => ({ op: 'delete', at: a.place, ids: list.map(e => e.id), job }));
+          if (r) tell(r, 'removed');
+          patch(active, { sel: new Set() });
+          void reload(active);
+        })();
+      },
+    });
+  };
+
+  /** a side sent to a path that is typed: a folder of this computer, or of the device when it starts with / there */
+  const goTo = (i: 0 | 1) => {
+    const p = live.current[i];
+    setPrompt({ kind: 'text', title: 'Go to a folder', label: p.place.dev === 'ult' ? 'Its path on the C64 Ultimate (/Usb0/games), or a folder of this computer (C:\\…)' : 'Its path on this computer; a path that starts with / is the C64 Ultimate\'s', value: p.place.inside ? p.listing?.parent?.path ?? '' : p.place.path, max: 1000, ok: 'Go', run: (v) => {
+      setPrompt(null);
+      const ult = v.startsWith('/') && (p.place.dev === 'ult' || navigator.userAgent.includes('Windows'));
+      void load(i, { dev: ult ? 'ult' : 'pc', path: v });
+    } });
+  };
+  const mkdir = () => {
+    const a = live.current[active];
+    if (a.place.inside) { toast('A disk image or a tape has no folders', 'info'); return; }
+    setPrompt({ kind: 'text', title: 'New folder', label: `Its name, in ${baseOf(a.place) || 'this place'}`, value: '', max: 200, ok: 'Make it', run: (name) => {
+      setPrompt(null);
+      void (async () => { const r = await run('Making the folder', () => ({ op: 'mkdir', at: a.place, name })); if (r) void reload(active, r.made); })();
+    } });
+  };
+  const rename = () => {
+    const a = live.current[active], e = one;
+    if (!e) { toast('Put the cursor on the one to rename', 'info'); return; }
+    const c64 = e.kind === 'c64';
+    setPrompt({ kind: 'text', title: `Rename ${e.name}`, label: c64 ? 'Its new name: 16 characters at most, as typed on a C64 (its graphics characters are drawn in Edit directory)' : 'Its new name', value: e.name, max: c64 ? 16 : 200, ok: 'Rename', run: (to) => {
+      setPrompt(null);
+      void (async () => { const r = await run('Renaming', () => ({ op: 'rename', at: a.place, id: e.id, to })); if (r) void reload(active, r.made ?? to.toUpperCase()); })();
+    } });
+  };
+  const info = (e: FmEntry, i: 0 | 1 = active) => {
+    const a = live.current[i], out: [string, string][] = [['Name', e.name], ['Kind', fmKind(e)]];
+    if (e.kind === 'c64') {
+      out.push(['Blocks', `${e.blocks ?? 0} (as the directory says)`]);
+      if (e.size != null) out.push(['Bytes', `${e.size}${e.size ? ` = ${Math.ceil(e.size / 254)} block${Math.ceil(e.size / 254) === 1 ? '' : 's'} of 254` : ''}`]);
+      if (e.load != null && e.size != null && e.size >= 2) out.push(['Loads at', `$${h4(e.load)}-$${h4((e.load + e.size - 3) & 0xffff)}`]);
+      if (e.raw) out.push(['The name\'s bytes', Array.from(e.raw, b => b.toString(16).padStart(2, '0')).join(' ')]);
+      out.push(['Flags', [e.closed === false ? 'never closed (*)' : 'closed', e.locked ? 'locked (<)' : 'not locked'].join(', ')]);
+      if (e.note) out.push(['Note', e.note]);
+      out.push(['In', a.place.path]);
+    } else {
+      if (e.size != null) out.push(['Size', `${fmSize(e.size)} (${e.size} bytes)`]);
+      if (e.modified != null) out.push(['Changed', fmDate(e.modified)]);
+      out.push(['Path', a.place.dev === 'pc' && a.place.path === '' ? e.id : join(a.place, e.id)]);
+      out.push(['On', a.place.dev === 'ult' ? `the C64 Ultimate at ${ftpHost}` : 'this computer']);
+      if (e.holds) out.push(['Holds', `C64 files: Enter goes into it`]);
+    }
+    setPrompt({ kind: 'info', title: e.name, rows: out });
+  };
+  const placeInfo = () => {
+    const l = pane.listing;
+    if (!l?.inside) { if (one) info(one); return; }
+    const k = l.inside;
+    setPrompt({ kind: 'info', title: baseOf(l.place), rows: [
+      ['Kind', k.what], ...(k.title ? [['Name', k.title] as [string, string]] : []), ...(k.id.trim() ? [['ID', k.id] as [string, string]] : []),
+      ['Files', String(l.entries.length)], ...(k.free != null ? [['Blocks free', `${k.free} of ${k.blocks}`] as [string, string]] : []),
+      ['Can be changed', k.writable ? 'yes' : k.why ?? 'no'], ['Path', l.place.path],
+    ] });
+  };
+
+  /** an entry's bytes, read */
+  const read = async (i: 0 | 1, e: FmEntry): Promise<{ name: string; bytes: Uint8Array } | null> => {
+    const r = await ask({ op: 'read', at: live.current[i].place, id: e.id });
+    if (!r.ok) { toast(r.error, 'err'); return null; }
+    return r.bytes ? { name: r.name ?? e.name, bytes: r.bytes } : null;
+  };
+  const openInMimir = async (list: FmEntry[], i: 0 | 1 = active) => {
+    const files = list.filter(e => e.kind !== 'dir');
+    if (!files.length) { toast('Put the cursor on a file to open in Mimir', 'info'); return; }
+    if (files.length > 16) { toast('16 files at most are opened at once', 'warn'); return; }
+    const out: { name: string; bytes: Uint8Array }[] = [];
+    for (const e of files) { const f = await read(i, e); if (!f) return; out.push(f); }
+    onOpen(out);
+    onClose();
+  };
+  /** what the device does with the entry under the cursor: a program run, a cartridge started, a disk put in drive A */
+  const toUltimate = async () => {
+    const a = live.current[active], l = a.listing;
+    if (!host.trim()) { toast('No C64 Ultimate is set yet: give its address in its window', 'info'); onUltimate(); return; }
+    // (in a disk image with nothing under the cursor that the device takes: the image itself)
+    const e = one;
+    const kind = e ? (e.kind === 'c64' ? (e.type === 'PRG' ? 'prg' : null) : ultimateFileKind(e.name)) : null;
+    if (kind === 'disk' || (!kind && l?.inside && ultimateDiskType(baseOf(a.place)))) {
+      const path = kind === 'disk' ? join(a.place, e!.id) : a.place.path, name = kind === 'disk' ? e!.name : baseOf(a.place);
+      if (a.place.dev === 'ult') {
+        // (a file of the device's own: the file itself goes in the drive, so what the C64 saves is written to it)
+        const r = await ultimateDo(`Putting ${name} in drive A`, { op: 'mountPath', drive: 'a', path });
+        if (r.ok) useUltimate.getState().set({ diskIn: null });
+        toast(r.ok ? `${name} is in drive A of ${ultimateName(host)}: the file itself, so what the C64 saves on the disk is written to it` : r.error, r.ok ? 'ok' : 'err');
+        return;
+      }
+      const r = await ask({ op: 'read', at: kind === 'disk' ? a.place : l!.parent ?? a.place, id: name });
+      if (!r.ok) { toast(r.error, 'err'); return; }
+      if (r.bytes) await ultimateMountDisk(host, toast, 'a', name, r.bytes, '', null);
+      return;
+    }
+    if (!e || !kind) { toast('The C64 Ultimate takes a program (it is run), a cartridge (.crt), a disk image (into drive A), a .sid or a .mod: put the cursor on one', 'info'); return; }
+    const f = await read(active, e);
+    if (!f) return;
+    const bytes = /\.p00$/i.test(e.name) && f.bytes.length > 28 ? f.bytes.slice(26) : f.bytes, to = ultimateName(host);
+    const r = kind === 'prg' ? await ultimateDo(`Sending ${e.name}`, { op: 'start', start: { prg: bytes, run: true } })
+      : kind === 'crt' ? await ultimateDo(`Sending ${e.name}`, { op: 'start', start: { crt: bytes } })
+      : await ultimateDo(`Sending ${e.name}`, { op: 'play', kind: kind as 'sid' | 'mod', file: bytes });
+    toast(!r.ok ? r.error : kind === 'prg' ? `${e.name} runs on ${to}: the C64 was reset, the program put in memory and started with RUN` : kind === 'crt' ? `${e.name} is started on ${to}` : `${e.name} plays on ${to}`, r.ok ? 'ok' : 'err');
+  };
+  /** the directory of a disk, to draw in: the disk the side is in, or the disk image under the cursor */
+  const artTarget = (): { at: FmPlace; name: string } | null => {
+    const l = pane.listing;
+    if (l?.inside?.directory) return { at: { dev: l.place.dev, path: l.place.path }, name: baseOf(l.place) };
+    if (one?.holds && ['d64', 'd71', 'd81', 'g64'].includes(one.holds)) return { at: { dev: pane.place.dev, path: join(pane.place, one.id) }, name: one.name };
+    return null;
+  };
+  const artAt = artTarget();
+  const find = async () => {
+    setFound('asking');
+    const r = await ultimateAsk({ op: 'find' });
+    if (!r.ok) { setFound(null); toast(r.error, 'err'); return; }
+    setFound(r.found ?? []);
+  };
+
+  /* ---- keys and the mouse ---- */
+
+  const move = (i: 0 | 1, to: number, mark = false) => patch(i, (p) => {
+    const n = rows[i].length + upRow(p), at = Math.max(0, Math.min(n - 1, to));
+    if (!mark) return { at };
+    const sel = new Set(p.sel), e = rows[i][p.at - upRow(p)];
+    if (e) { if (sel.has(e.id)) sel.delete(e.id); else sel.add(e.id); }
+    return { at, sel };
+  });
+  useEffect(() => { lists.current[active]?.querySelector('[data-cur="true"]')?.scrollIntoView({ block: 'nearest' }); }, [panes, active]);
+
+  const onKey = (i: 0 | 1) => (e: KeyboardEvent<HTMLDivElement>) => {
+    const p = panes[i], n = rows[i].length + upRow(p), ctrl = e.ctrlKey || e.metaKey;
+    const done = () => { e.preventDefault(); e.stopPropagation(); };
+    if (busy) { if (e.key !== 'Tab') done(); return; }
+    switch (e.key) {
+      case 'Tab': done(); setActive(i === 0 ? 1 : 0); return;
+      case 'ArrowDown': done(); move(i, p.at + 1, e.shiftKey); return;
+      case 'ArrowUp': done(); move(i, p.at - 1, e.shiftKey); return;
+      case 'PageDown': done(); move(i, p.at + 15); return;
+      case 'PageUp': done(); move(i, p.at - 15); return;
+      case 'Home': done(); move(i, 0); return;
+      case 'End': done(); move(i, n - 1); return;
+      case 'Insert': case ' ': done(); move(i, p.at + 1, true); return;
+      case 'Backspace': done(); goUp(i); return;
+      case 'Enter': {
+        done();
+        if (p.at < upRow(p)) { goUp(i); return; }
+        const row = rows[i][p.at - upRow(p)];
+        if (row) enter(i, row);
+        return;
+      }
+      case 'F2': done(); rename(); return;
+      case 'F5': done(); void copy(false); return;
+      case 'F6': done(); void copy(true); return;
+      case 'F7': done(); mkdir(); return;
+      case 'F8': case 'Delete': done(); remove(); return;
+      default:
+    }
+    if (ctrl && e.key.toLowerCase() === 'a') { done(); patch(i, { sel: new Set(rows[i].map(r => r.id)) }); return; }
+    if (ctrl && e.key.toLowerCase() === 'r') { done(); void reload(i); return; }
+    if (ctrl && e.key.toLowerCase() === 'l') { done(); goTo(i); }
+  };
+  const onRow = (i: 0 | 1, at: number, e: MouseEvent) => {
+    setActive(i);
+    patch(i, (p) => {
+      const up = upRow(p), row = rows[i][at - up];
+      if (e.ctrlKey || e.metaKey) { const sel = new Set(p.sel); if (row) { if (sel.has(row.id)) sel.delete(row.id); else sel.add(row.id); } return { at, sel }; }
+      if (e.shiftKey) { const [a, b] = [Math.min(p.at, at), Math.max(p.at, at)]; return { at, sel: new Set(rows[i].slice(Math.max(0, a - up), b - up + 1).map(r => r.id)) }; }
+      return { at, sel: new Set() };
+    });
+  };
+  const sortBy = (i: 0 | 1, by: SortBy) => patch(i, p => (p.by === by ? (p.desc && p.listing?.inside ? { by: 'none', desc: false } : { desc: !p.desc }) : { by, desc: false }));
+  const DND = 'application/x-mimir-files';
+  const onDragStart = (i: 0 | 1, at: number) => (e: DragEvent) => {
+    const p = panes[i], row = rows[i][at - upRow(p)];
+    if (!row || busy) { e.preventDefault(); return; }
+    // (a row that is not marked is dragged alone)
+    if (!p.sel.has(row.id)) patch(i, { at, sel: new Set() });
+    setActive(i);
+    e.dataTransfer.setData(DND, JSON.stringify({ from: i, ids: p.sel.has(row.id) ? [...p.sel] : [row.id] }));
+    e.dataTransfer.effectAllowed = 'copyMove';
+  };
+  const onDrop = (i: 0 | 1) => (e: DragEvent) => {
+    const data = e.dataTransfer.getData(DND);
+    if (!data) return;
+    e.preventDefault(); e.stopPropagation();
+    try { const d = JSON.parse(data) as { from: 0 | 1; ids: string[] }; if (d.from !== i) void copy(e.shiftKey, d.from, d.ids); } catch { /* not ours */ }
+  };
+
+  useEffect(() => {
+    const k = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape' || art) return;
+      e.stopPropagation();
+      if (prompt) setPrompt(null); else if (found) setFound(null); else if (!work) onClose();
+    };
+    window.addEventListener('keydown', k, true);
+    return () => window.removeEventListener('keydown', k, true);
+  }, [prompt, art, work, found, onClose]);
+
+  const side = (i: 0 | 1) => {
+    const p = panes[i], l = p.listing, list = rows[i], up = upRow(p), on = active === i;
+    const marked = list.filter(e => p.sel.has(e.id)), bytes = marked.reduce((n, e) => n + (e.size ?? 0), 0);
+    const head = (by: SortBy, label: string, cls: string) => (
+      <button className={cx('fm-col', cls, p.by === by && 'on')} onClick={() => sortBy(i, by)} title={`Sort by ${label.toLowerCase()}${l?.inside ? ' (a third click: the order of the directory)' : ''}`}>
+        {label}{p.by === by && <span aria-hidden="true">{p.desc ? ' ▾' : ' ▴'}</span>}
+      </button>
+    );
+    const start = starts.find(s => l && samePlace(s.place, l.place)) ?? null;
+    return (
+      <section className={cx('fm-pane', on && 'on')} aria-label={i === 0 ? 'Left side' : 'Right side'} onMouseDown={() => setActive(i)} onDragOver={(e) => { if ([...e.dataTransfer.types].includes(DND)) { e.preventDefault(); e.dataTransfer.dropEffect = e.shiftKey ? 'move' : 'copy'; } }} onDrop={onDrop(i)}>
+        <div className="fm-where">
+          <select className="fm-places" aria-label={`${i === 0 ? 'Left' : 'Right'} side: go to`} value={start ? starts.indexOf(start) : -1}
+            onChange={(e) => { const s = starts[Number(e.target.value)]; if (s) void load(i, s.place); }}>
+            <option value={-1} disabled>Go to…</option>
+            {starts.map((s, k) => <option key={k} value={k}>{s.kind === 'ultimate' ? `${s.label} (${s.note})` : s.kind === 'drive' ? `Drive ${s.label}` : s.label}</option>)}
+          </select>
+          <button className="icon-btn" disabled={!l?.parent} onClick={() => goUp(i)} title="Up one level (Backspace)" aria-label="Up one level"><Icon name="left" size={14} /></button>
+          <button className="icon-btn" onClick={() => void reload(i)} title="Read this place again (Ctrl+R)" aria-label="Read again"><Icon name="reset" size={14} /></button>
+          <button className="icon-btn" onClick={() => goTo(i)} title="Go to a folder by its path (Ctrl+L)" aria-label="Go to a path"><Icon name="text" size={14} /></button>
+          <input className="fm-filter" value={p.filter} onChange={e => patch(i, { filter: e.target.value, at: 0 })} placeholder="Filter" aria-label="Filter the names" spellCheck={false}
+            onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); patch(i, { filter: '' }); lists.current[i]?.focus(); } if (e.key === 'Enter' || e.key === 'ArrowDown') { e.preventDefault(); lists.current[i]?.focus(); } }} />
+        </div>
+        <nav className="fm-crumbs" aria-label="Where this side is">
+          {(l?.crumbs ?? []).map((c, k, all) => (
+            <span key={k}>{k > 0 && <span className="fm-sep" aria-hidden="true">›</span>}
+              <button className={cx('fm-crumb', k === all.length - 1 && 'last')} onClick={() => void load(i, c.place)} title={c.place.path || c.name}>{c.place.dev === 'ult' && k === 0 ? <><Icon name="ultimate" size={12} /> {c.name}</> : c.name}</button></span>
+          ))}
+          {!l && <span className="fm-crumb last">{p.place.dev === 'ult' ? 'C64 Ultimate' : p.place.path || 'This PC'}</span>}
+        </nav>
+        <div className="fm-cols" role="presentation">
+          {head('name', 'Name', 'name')}{head('size', 'Size', 'size')}{head('kind', 'Kind', 'kind')}{head('date', 'Date', 'date')}
+        </div>
+        <div className="fm-list" role="listbox" aria-multiselectable="true" aria-label={i === 0 ? 'Left side files' : 'Right side files'} tabIndex={0} ref={(el) => { lists.current[i] = el; }}
+          onKeyDown={onKey(i)} onFocus={() => setActive(i)} aria-busy={p.busy}>
+          {p.error != null && !l ? (
+            <div className="fm-error" role="alert">
+              <p>{p.error}</p>
+              <div className="fm-error-btns">
+                <button className="btn small" onClick={() => void reload(i)}>Try again</button>
+                {p.place.dev === 'ult' && <button className="btn small" onClick={onUltimate}>C64 Ultimate window…</button>}
+                {p.why === 'address' && <button className="btn small" disabled={found === 'asking'} onClick={() => void find()}>{found === 'asking' ? 'Searching…' : 'Find on the network'}</button>}
+              </div>
+              {Array.isArray(found) && p.why === 'address' && (found.length
+                ? <div className="fm-found" role="list" aria-label="C64 Ultimates found">{found.map(f => (
+                  <button key={f.id ?? f.address} role="listitem" className="btn small" title="Use this address" onClick={() => { setFound(null); void onAddress(f.address, password); }}>
+                    <Icon name="ultimate" size={13} /><b className="mono">{f.address}</b> {ultimateTitle(f)}{f.password ? ' · has a network password' : ''}</button>))}</div>
+                : <p className="fm-note">No C64 Ultimate answered on this computer's network: give its address in the C64 Ultimate window.</p>)}
+            </div>
+          ) : (
+            <>
+              {up === 1 && (
+                <div className={cx('fm-row up', on && p.at === 0 && 'cur')} role="option" aria-selected={false} aria-label="Up one level" data-cur={p.at === 0}
+                  onMouseDown={e => onRow(i, 0, e)} onDoubleClick={() => goUp(i)}>
+                  <span className="fm-name"><Icon name="left" size={13} /><span>..</span></span><span className="fm-size" /><span className="fm-kind">Up one level</span><span className="fm-date" />
+                </div>
+              )}
+              {list.slice(0, ROWS_MAX).map((e, k) => {
+                const at = k + up, sel = p.sel.has(e.id);
+                return (
+                  <div key={e.id} className={cx('fm-row', e.kind, sel && 'sel', p.at === at && (on ? 'cur' : 'was'), e.holds && 'holds')} role="option" aria-selected={sel} aria-label={e.name} data-cur={p.at === at}
+                    title={e.note ?? (e.kind === 'c64' && e.size != null ? `${e.size} bytes${e.load != null ? `, loads at $${h4(e.load)}` : ''}` : undefined)}
+                    draggable onDragStart={onDragStart(i, at)} onMouseDown={ev => onRow(i, at, ev)} onDoubleClick={() => enter(i, e)}>
+                    <span className="fm-name"><Icon name={e.kind === 'dir' ? 'folder' : e.holds ? 'disk' : e.kind === 'c64' ? (e.type === 'PRG' ? 'play' : 'doc') : 'doc'} size={13} /><span className={cx(e.kind === 'c64' && 'mono')}>{e.name}</span></span>
+                    <span className="fm-size">{e.kind === 'c64' ? `${e.blocks ?? 0} bl.` : e.size != null ? fmSize(e.size) : ''}</span>
+                    <span className="fm-kind">{p.place.dev === 'pc' && p.place.path === '' ? 'Drive' : fmKind(e)}</span>
+                    <span className="fm-date">{e.modified != null ? fmDate(e.modified) : e.kind === 'c64' && e.load != null ? `$${h4(e.load)}` : ''}</span>
+                  </div>
+                );
+              })}
+              {l && !list.length && <p className="fm-note">{p.filter ? 'No name has that in it.' : l.inside ? 'No files in it yet: copy some here from the other side (F5).' : 'Nothing here.'}</p>}
+              {list.length > ROWS_MAX && <p className="fm-note">The first {ROWS_MAX} of {list.length} are shown: narrow them with the filter.</p>}
+            </>
+          )}
+        </div>
+        <div className="fm-foot" role="status" aria-label={`${i === 0 ? 'Left' : 'Right'} side status`}>
+          {p.busy ? 'Reading…' : !l ? '' : (
+            <>
+              <span>{marked.length ? `${marked.length} marked${bytes ? `, ${fmSize(bytes)}` : ''}` : `${list.length} ${l.inside ? 'file' : 'entr'}${list.length === 1 ? (l.inside ? '' : 'y') : l.inside ? 's' : 'ies'}`}</span>
+              <span className="grow" />
+              <span title={l.inside?.why ?? undefined}>
+                {l.inside ? `${l.inside.title ? `"${l.inside.title}" ` : ''}${l.inside.id.trim() ? `${l.inside.id} · ` : ''}${l.inside.free != null ? `${l.inside.free} blocks free` : CONTAINER_KINDS[l.inside.kind].label}${l.inside.writable ? '' : ' · read only'}`
+                  : l.free != null && l.total != null ? `${fmSize(l.free)} free of ${fmSize(l.total)}` : l.place.dev === 'ult' ? `over FTP at ${ftpHost}` : ''}
+              </span>
+            </>
+          )}
+        </div>
+      </section>
+    );
+  };
+
+  const sendKind = one ? (one.kind === 'c64' ? (one.type === 'PRG' ? 'prg' : null) : ultimateFileKind(one.name)) : null;
+  const sendWhat = sendKind === 'prg' ? 'Run on the Ultimate' : sendKind === 'crt' ? 'Start on the Ultimate' : sendKind === 'sid' || sendKind === 'mod' ? 'Play on the Ultimate' : 'Into drive A';
+  const canSend = !!sendKind || (!!pane.listing?.inside && !!ultimateDiskType(baseOf(pane.place)));
+  return (
+    <div className="modal-back" onMouseDown={() => { if (!work && !prompt && !art) onClose(); }}>
+      <div className="modal fm-modal" role="dialog" aria-modal="true" aria-label="Files" onMouseDown={e => e.stopPropagation()}>
+        <div className="modal-head"><span><Icon name="files" size={15} /> Files: this computer, the C64 Ultimate, and what disks and tapes hold</span>
+          <button className="icon-btn" onClick={onClose} disabled={busy} aria-label="Close"><Icon name="x" /></button></div>
+        {art ? (
+          <DirArt at={art.at} name={art.name} toast={toast} onClose={(changed) => { setArt(null); if (changed) { void reload(0); void reload(1); } }} />
+        ) : (
+          <>
+            <div className="fm-bar" role="toolbar" aria-label="File commands">
+              <button className="btn small" disabled={busy || !mine.length} onClick={() => void copy(false)} title="Copy what is marked (else the row under the cursor) to the other side (F5). Into a disk image or a tape the files go in as C64 files; out of one they become .prg, .seq and .usr files"><kbd>F5</kbd> Copy</button>
+              <button className="btn small" disabled={busy || !mine.length} onClick={() => void copy(true)} title="Move it to the other side (F6): copied, then taken away here"><kbd>F6</kbd> Move</button>
+              <button className="btn small" disabled={busy || !!pane.place.inside} onClick={mkdir} title="A new folder here (F7)"><kbd>F7</kbd> New folder</button>
+              <button className="btn small" disabled={busy || !mine.length} onClick={remove} title="Remove what is marked (F8 or Delete): this computer's files go to the Recycle Bin; the device's, and a file in a disk image, are gone for good"><kbd>F8</kbd> Delete</button>
+              <button className="btn small" disabled={busy || !one} onClick={rename} title="Another name for the row under the cursor (F2)"><kbd>F2</kbd> Rename</button>
+              <span className="fm-gap" />
+              <button className="btn small" disabled={busy || !!pane.place.inside || (pane.place.dev === 'pc' && pane.place.path === '')} onClick={() => setPrompt({ kind: 'new' })} title="A new, empty disk image (D64, D71, D81), tape (TAP, T64) or Lynx archive in this folder"><Icon name="disk" size={13} /> New disk…</button>
+              <button className="btn small" disabled={busy || !artAt} onClick={() => artAt && setArt(artAt)} title="The disk's directory as a C64 lists it: its entries moved, lines of PETSCII graphics drawn between them, the disk's name and ID, names with any bytes (directory art)"><Icon name="grid" size={13} /> Edit directory…</button>
+              <button className="btn small" disabled={busy || (!one && !pane.listing?.inside)} onClick={() => (one ? info(one) : placeInfo())} title="What the row under the cursor is; with nothing under it in a disk image, what the image is"><Icon name="hint" size={13} /> Info</button>
+              <span className="fm-gap" />
+              <button className="btn small" disabled={busy || !mine.some(e => e.kind !== 'dir')} onClick={() => void openInMimir(mine)} title="Open the files in Mimir, as if they were dropped on its window: a program is disassembled, a disk or a tape mounted"><Icon name="doc" size={13} /> Open in Mimir</button>
+              <button className="btn small" disabled={busy || !canSend || !!ult.busy} onClick={() => void toUltimate()} title="To the C64 Ultimate: a program is run, a cartridge started, a .sid or .mod played, a disk image put in drive A (a file of the device's own as the file itself, another as a copy)"><Icon name="ultimate" size={13} /> {sendWhat}</button>
+              <span className="grow" />
+              <label className="fm-as" title="How a C64 file is written in a folder: as name.prg (.seq, .usr), or as a PC64 file (.p00, .s00, .u00), which keeps the name's own bytes">Out of an image as
+                <select value={as} onChange={e => setAs(e.target.value === 'pc64' ? 'pc64' : 'plain')} aria-label="How a C64 file is written in a folder">
+                  <option value="plain">name.prg</option><option value="pc64">PC64 (.p00)</option>
+                </select></label>
+            </div>
+            <div className="fm-panes">{side(0)}{side(1)}</div>
+            <div className="fm-status" role="status" aria-label="File manager status">
+              {work ? (
+                <>
+                  <span className="fm-work">{work.what}{work.name ? ` ${work.name}` : ''}{work.total ? ` (${Math.min(work.done + 1, work.total)} of ${work.total})` : ''}…</span>
+                  {work.total > 0 && <progress value={work.done} max={work.total} />}
+                  <button className="btn tiny" onClick={() => void ask({ op: 'cancel', job: work.job })} title="Stop after the file that is on its way: what is done stays done">Stop</button>
+                </>
+              ) : (
+                <span className="fm-keys"><kbd>Tab</kbd> the other side · <kbd>Enter</kbd> into a folder or an image · <kbd>Backspace</kbd> up · <kbd>Ins</kbd> or <kbd>Space</kbd> marks · <kbd>Ctrl+A</kbd> all · <kbd>Ctrl+L</kbd> a path · drag to the other side copies, with Shift moves</span>
+              )}
+            </div>
+          </>
+        )}
+        {prompt && <Prompt ask={prompt} onClose={() => setPrompt(null)} onNew={(kind, file, name, id) => {
+          setPrompt(null);
+          void (async () => { const r = await run('Making it', () => ({ op: 'new', at: live.current[active].place, kind, file, name, id })); if (r) { toast(`${r.made} is made, empty: Enter goes into it`, 'ok'); void reload(active, r.made); } })();
+        }} />}
+      </div>
+    </div>
+  );
+}
+
+function Prompt({ ask, onClose, onNew }: { ask: Ask; onClose: () => void; onNew: (kind: FmNewKind, file: string, name: string, id: string) => void }) {
+  const [value, setValue] = useState(ask.kind === 'text' ? ask.value : '');
+  const [kind, setKind] = useState<FmNewKind>('d64'), [file, setFile] = useState(''), [name, setName] = useState(''), [id, setId] = useState('01');
+  const firstRef = useRef<HTMLInputElement>(null), okRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (firstRef.current) { firstRef.current.focus(); firstRef.current.select(); } else okRef.current?.focus(); }, []);
+  const isDisk = NEW_KINDS.find(k => k.kind === kind)!.disk;
+  const stop = (e: KeyboardEvent) => { if (e.key !== 'Escape') e.stopPropagation(); };
+  return (
+    <div className="fm-ask-back" onMouseDown={onClose}>
+      <form className="fm-ask" role="dialog" aria-label={ask.kind === 'new' ? 'New disk' : ask.title} onMouseDown={e => e.stopPropagation()} onKeyDown={stop}
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (ask.kind === 'text') { if (value.trim()) ask.run(value.trim()); } else if (ask.kind === 'confirm') ask.run(); else if (ask.kind === 'new') { if (file.trim()) onNew(kind, file.trim(), name, id); } else onClose();
+        }}>
+        <h3>{ask.kind === 'new' ? 'A new, empty disk, tape or archive' : ask.title}</h3>
+        {ask.kind === 'text' && <label className="field">{ask.label}<input ref={firstRef} value={value} maxLength={ask.max} onChange={e => setValue(e.target.value)} spellCheck={false} /></label>}
+        {ask.kind === 'confirm' && ask.lines.map((l, i) => <p key={i}>{l}</p>)}
+        {ask.kind === 'info' && <dl className="fm-info">{ask.rows.map(([k, v], i) => <div key={i}><dt>{k}</dt><dd className={cx(/bytes$|^Path$|^In$|^Loads/.test(k) && 'mono')}>{v}</dd></div>)}</dl>}
+        {ask.kind === 'new' && (
+          <>
+            <label className="field">Kind<select value={kind} onChange={e => setKind(e.target.value as FmNewKind)}>{NEW_KINDS.map(k => <option key={k.kind} value={k.kind}>{k.label}</option>)}</select></label>
+            <label className="field">The file's name (.{kind} is added)<input ref={firstRef} value={file} maxLength={120} onChange={e => setFile(e.target.value)} spellCheck={false} /></label>
+            {(isDisk || kind === 't64') && <label className="field">{isDisk ? 'The disk\'s name, 16 characters at most' : 'The archive\'s name'}<input value={name} maxLength={isDisk ? 16 : 24} onChange={e => setName(e.target.value)} spellCheck={false} /></label>}
+            {isDisk && <label className="field">Its ID, two characters<input value={id} maxLength={2} onChange={e => setId(e.target.value)} spellCheck={false} /></label>}
+          </>
+        )}
+        <div className="fm-ask-btns">
+          {ask.kind === 'info' ? <button ref={okRef} type="submit" className="btn primary">Close</button> : (
+            <>
+              <button ref={ask.kind === 'confirm' ? okRef : undefined} type="submit" className={cx('btn', ask.kind === 'confirm' && ask.danger ? 'danger' : 'primary')}
+                disabled={(ask.kind === 'text' && !value.trim()) || (ask.kind === 'new' && !file.trim())}>{ask.kind === 'new' ? 'Make it' : ask.ok}</button>
+              {ask.kind === 'confirm' && ask.alt && <button type="button" className="btn" onClick={ask.alt.run}>{ask.alt.label}</button>}
+              <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
+            </>
+          )}
+        </div>
+      </form>
+    </div>
+  );
+}

@@ -13,4 +13,5 @@ export { DESFX_OUT, runExomizer } from './exomizer';
 export { brokkrThreads, packWithBrokkrThreads, serveBrokkr } from './brokkr';
 export type { ExomizerOptions, ExomizerResult } from './exomizer';
 export { findUltimates, Ultimate, UltimateError, UltimatePictures, UltimateStreams } from './ultimate';
+export { FtpClient, FtpError, ftpJoin, ftpListEntry, ftpMlsdEntry, type FtpAt, type FtpEntry, type FtpFail } from './ftp';
 export type { UltimateAt, UltimatePicture, UltimateStreamStats, UltimateWatch } from './ultimate';

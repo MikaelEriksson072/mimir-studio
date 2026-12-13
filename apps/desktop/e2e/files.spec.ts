@@ -1,0 +1,286 @@
+/* The file manager (spec 13.5u): the title bar's button Files. This computer's folders (the test's own temporary
+ * one), a disk image made and gone into, files copied into it, its directory drawn in (directory art) and saved, a
+ * file opened in Mimir; and the C64 Ultimate's side over FTP, against a made FTP server that answers as the
+ * firmware's own (packages/core/test/helpers/fake-ftp.ts) beside the made device of the REST calls. */
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Locator, Page } from '@playwright/test';
+import { expect, test } from './fixtures';
+import { toast, waitForListing } from './helpers';
+import { containerList } from '../../../packages/core/src/c64/container';
+import { fakeFtp, type FakeFtp } from '../../../packages/core/test/helpers/fake-ftp';
+import { fakeUltimate } from '../../../packages/core/test/helpers/fake-ultimate';
+
+const shot = async (page: Page, name: string) => { if (process.env.MIMIR_E2E_SHOTS) await page.screenshot({ path: join(process.env.MIMIR_E2E_SHOTS, `${name}.png`) }); };
+
+/** 10 SYS2061, then inc $d020 / jmp $080d */
+const SPIN = [0x01, 0x08, 0x0b, 0x08, 0x0a, 0x00, 0x9e, 0x32, 0x30, 0x36, 0x31, 0x00, 0x00, 0x00, 0xee, 0x20, 0xd0, 0x4c, 0x0d, 0x08];
+
+const titleButton = (page: Page) => page.locator('.titlebar').getByRole('button', { name: 'Files', exact: true });
+const win = (page: Page) => page.getByRole('dialog', { name: 'Files', exact: true });
+const side = (page: Page, which: 'Left' | 'Right') => win(page).getByRole('region', { name: `${which} side` });
+const files = (page: Page, which: 'Left' | 'Right') => win(page).getByRole('listbox', { name: `${which} side files` });
+const names = (page: Page, which: 'Left' | 'Right') => files(page, which).getByRole('option').locator('.fm-name');
+const foot = (page: Page, which: 'Left' | 'Right') => win(page).getByRole('status', { name: `${which} side status` });
+const command = (page: Page, name: string | RegExp) => win(page).getByRole('toolbar', { name: 'File commands' }).getByRole('button', { name });
+const prompt = (page: Page, name: string | RegExp) => win(page).getByRole('dialog', { name });
+
+/** a side sent to a folder by its path */
+async function goTo(page: Page, which: 'Left' | 'Right', path: string): Promise<void> {
+  await side(page, which).getByRole('button', { name: 'Go to a path' }).click();
+  const ask = prompt(page, 'Go to a folder');
+  await ask.getByRole('textbox').fill(path);
+  await ask.getByRole('button', { name: 'Go', exact: true }).click();
+  await expect(ask).toBeHidden();
+}
+const row = (list: Locator, name: string) => list.getByRole('option', { name, exact: true });
+
+let ftp: FakeFtp;
+test.beforeAll(async () => { ftp = await fakeFtp(); process.env.MIMIR_ULTIMATE_FTP_PORT = String(ftp.port); });
+test.afterAll(async () => { delete process.env.MIMIR_ULTIMATE_FTP_PORT; await ftp.close(); });
+
+test('the file manager on this computer: a disk image made and gone into, files copied into it, its directory drawn in and saved, a file opened in Mimir', async ({ page, workDir }) => {
+  writeFileSync(join(workDir, 'spin.prg'), Uint8Array.from(SPIN));
+  writeFileSync(join(workDir, 'notes.seq'), new Uint8Array(300).fill(0x41));
+  mkdirSync(join(workDir, 'sub'));
+  await waitForListing(page);
+
+  await test.step('the title bar\'s button opens it; with no C64 Ultimate set both sides are this computer\'s', async () => {
+    await expect(titleButton(page)).toHaveText('Files');
+    await titleButton(page).click();
+    await expect(win(page)).toBeVisible();
+    await expect(side(page, 'Left').getByRole('navigation')).toHaveText('This PC');
+    await expect(names(page, 'Left').first()).toHaveText(/^[A-Z]:$/);
+    await goTo(page, 'Left', workDir);
+    await goTo(page, 'Right', workDir);
+    await expect(names(page, 'Left')).toHaveText(['..', 'sub', 'notes.seq', 'spin.prg']);
+    await expect(foot(page, 'Left')).toContainText('3 entries');
+    await expect(foot(page, 'Left')).toContainText(/free of/);
+    await shot(page, 'files-1-folders');
+  });
+
+  await test.step('New disk… makes an empty D64 in the folder; Enter goes into it', async () => {
+    await files(page, 'Right').focus();
+    await command(page, 'New disk…').click();
+    const ask = prompt(page, 'New disk');
+    await ask.getByLabel(/The file's name/).fill('game');
+    await ask.getByLabel(/The disk's name/).fill('MY DISK');
+    await ask.getByLabel(/Its ID/).fill('MS');
+    await ask.getByRole('button', { name: 'Make it' }).click();
+    await expect(toast(page, 'game.d64 is made, empty: Enter goes into it')).toBeVisible();
+    // the cursor is on the new file
+    await expect(row(files(page, 'Right'), 'game.d64')).toHaveClass(/cur/);
+    await expect(row(files(page, 'Right'), 'game.d64').locator('.fm-kind')).toHaveText('D64: a 1541 disk');
+    await page.keyboard.press('Enter');
+    await expect(foot(page, 'Right')).toContainText('"MY DISK" MS 2A · 664 blocks free');
+    await expect(side(page, 'Right').getByRole('navigation')).toContainText('game.d64');
+    expect(readFileSync(join(workDir, 'game.d64')).length).toBe(174848);
+  });
+
+  await test.step('F5 copies what is marked into the image as C64 files; a second time it asks first', async () => {
+    await page.keyboard.press('Tab');
+    await expect(files(page, 'Left')).toBeFocused();
+    // Home is the row "..": down to sub, notes.seq and spin.prg, the last two marked with Insert
+    await page.keyboard.press('Home');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Insert');
+    await page.keyboard.press('Insert');
+    await expect(foot(page, 'Left')).toContainText('2 marked, 320 B');
+    await page.keyboard.press('F5');
+    await expect(toast(page, '2 copied')).toBeVisible();
+    await expect(names(page, 'Right')).toHaveText(['..', 'NOTES', 'SPIN']);
+    await expect(row(files(page, 'Right'), 'SPIN').locator('.fm-kind')).toHaveText('PRG');
+    await expect(row(files(page, 'Right'), 'SPIN').locator('.fm-size')).toHaveText('1 bl.');
+    await expect(foot(page, 'Right')).toContainText('661 blocks free');
+    expect(containerList(new Uint8Array(readFileSync(join(workDir, 'game.d64'))), 'd64').items.map(i => `${i.name} ${i.type} ${i.size}`)).toEqual(['NOTES SEQ 300', 'SPIN PRG 20']);
+    // the marks are gone; the cursor is on spin.prg's row still, and F5 takes that one
+    await row(files(page, 'Left'), 'spin.prg').click();
+    await page.keyboard.press('F5');
+    const ask = prompt(page, 'SPIN is there already');
+    await expect(ask).toContainText('Write over what is there, or leave those out?');
+    await ask.getByRole('button', { name: 'Leave it' }).click();
+    await expect(ask).toBeHidden();
+    await shot(page, 'files-2-disk');
+  });
+
+  await test.step('Edit directory…: a line added over the files, a name typed, saved to the disk', async () => {
+    await files(page, 'Right').focus();
+    await command(page, 'Edit directory…').click();
+    const art = win(page).getByLabel('The directory of game.d64', { exact: true });
+    await expect(art).toBeVisible();
+    await expect(art.getByRole('img', { name: /as LOAD"\$",8 and LIST show it/ })).toBeVisible();
+    const entries = art.getByRole('listbox', { name: 'The directory\'s entries' });
+    await expect(entries.getByRole('option')).toHaveCount(4);
+    await expect(art.getByRole('button', { name: 'Save to the disk' })).toBeDisabled();
+    // a line of the ready-made ones under the first entry, then moved to the top
+    await entries.getByRole('option', { name: 'Entry 1' }).click();
+    await art.getByRole('combobox', { name: 'Add a line' }).selectOption('stars');
+    await expect(entries.getByRole('option')).toHaveCount(5);
+    await expect(entries.getByRole('option', { name: 'Entry 2' })).toHaveAttribute('aria-selected', 'true');
+    await art.getByRole('button', { name: '▲ Up' }).click();
+    await expect(entries.getByRole('option', { name: 'Entry 1' })).toHaveAttribute('aria-selected', 'true');
+    await expect(entries.getByRole('option', { name: 'Entry 1' }).locator('.da-type')).toHaveText('DEL');
+    // its name typed in the cells: MIMIR over the first stars
+    const cells = art.getByRole('group', { name: /^Entry 1: a line, no file behind it/ });
+    await cells.locator('.da-cell').first().click();
+    await page.keyboard.type('mimir');
+    await expect(cells.locator('.da-cell span').first()).toHaveText('4d');
+    await expect(cells.locator('.da-cell span').nth(5)).toHaveText('2a');
+    // a text as lines, and Undo takes them back
+    await art.getByRole('textbox', { name: 'Text to add as lines' }).fill('hello\nworld');
+    await art.getByRole('button', { name: 'Add as lines' }).click();
+    await expect(entries.getByRole('option')).toHaveCount(7);
+    await art.getByRole('button', { name: 'Undo' }).click();
+    await expect(entries.getByRole('option')).toHaveCount(5);
+    await shot(page, 'files-3-dirart');
+    await art.getByRole('button', { name: 'Save to the disk' }).click();
+    await expect(toast(page, 'The directory of game.d64 is written: 3 entries')).toBeVisible();
+    await expect(art.getByRole('button', { name: 'Save to the disk' })).toBeDisabled();
+    const items = containerList(new Uint8Array(readFileSync(join(workDir, 'game.d64'))), 'd64').items;
+    expect(items.map(i => `${i.name} ${i.type} ${i.blocks}`)).toEqual(['MIMIR*********** DEL 0', 'NOTES SEQ 2', 'SPIN PRG 1']);
+    await art.getByRole('button', { name: 'Files', exact: true }).click();
+    await expect(art).toBeHidden();
+    await expect(names(page, 'Right')).toHaveText(['..', 'MIMIR***********', 'NOTES', 'SPIN']);
+  });
+
+  await test.step('a file is removed from the image after a question; Backspace goes up', async () => {
+    await row(files(page, 'Right'), 'NOTES').click();
+    await page.keyboard.press('F8');
+    const ask = prompt(page, 'Remove NOTES?');
+    await expect(ask).toContainText('It is taken out of game.d64, for good.');
+    await ask.getByRole('button', { name: 'Remove', exact: true }).click();
+    await expect(toast(page, 'NOTES removed')).toBeVisible();
+    await expect(names(page, 'Right')).toHaveText(['..', 'MIMIR***********', 'SPIN']);
+    await files(page, 'Right').focus();
+    await page.keyboard.press('Backspace');
+    // the cursor is on the image that was left
+    await expect(row(files(page, 'Right'), 'game.d64')).toHaveClass(/cur/);
+  });
+
+  await test.step('F7 makes a folder, F2 renames it, Info says what a row is; Escape closes the question, not the window', async () => {
+    await files(page, 'Right').focus();
+    await page.keyboard.press('F7');
+    await prompt(page, 'New folder').getByRole('textbox').fill('new');
+    await page.keyboard.press('Enter');
+    await expect(row(files(page, 'Right'), 'new')).toHaveClass(/cur/);
+    expect(existsSync(join(workDir, 'new'))).toBe(true);
+    await page.keyboard.press('F2');
+    await prompt(page, 'Rename new').getByRole('textbox').fill('other');
+    await page.keyboard.press('Enter');
+    await expect(row(files(page, 'Right'), 'other')).toHaveClass(/cur/);
+    expect(existsSync(join(workDir, 'other'))).toBe(true);
+    expect(existsSync(join(workDir, 'new'))).toBe(false);
+    await row(files(page, 'Right'), 'game.d64').click();
+    await command(page, 'Info').click();
+    const info = prompt(page, 'game.d64');
+    await expect(info).toContainText('171 KB (174848 bytes)');
+    await expect(info).toContainText('C64 files: Enter goes into it');
+    await page.keyboard.press('Escape');
+    await expect(info).toBeHidden();
+    await expect(win(page)).toBeVisible();
+  });
+
+  await test.step('Open in Mimir opens the file as if it were dropped on the window', async () => {
+    await row(files(page, 'Left'), 'spin.prg').click();
+    await command(page, 'Open in Mimir').click();
+    await expect(win(page)).toBeHidden();
+    await expect(toast(page, /spin\.prg/)).toBeVisible();
+    await waitForListing(page);
+  });
+});
+
+test('the file manager on the C64 Ultimate over FTP: its folders listed, files sent and fetched, a disk image on it gone into, a program run and a disk put in its drive', async ({ page, workDir }) => {
+  const fake = await fakeUltimate();
+  fake.fileAt = p => ftp.fileAt(p);
+  ftp.files.clear(); ftp.dirs.clear();
+  for (const d of ['/Flash', '/Temp', '/Usb0', '/Usb0/games']) ftp.dirs.add(d);
+  ftp.files.set('/Usb0/games/hello.prg', Uint8Array.from(SPIN));
+  try {
+    writeFileSync(join(workDir, 'spin.prg'), Uint8Array.from(SPIN));
+    await waitForListing(page);
+
+    await test.step('with no address set the device\'s side says so, and its window is a click away', async () => {
+      await page.evaluate(() => localStorage.setItem('kr.files', JSON.stringify({ places: [{ dev: 'ult', path: '/' }, { dev: 'pc', path: '' }], as: 'plain' })));
+      await titleButton(page).click();
+      await expect(side(page, 'Left').getByRole('alert')).toContainText('No C64 Ultimate is set');
+      await expect(side(page, 'Left').getByRole('button', { name: 'Find on the network' })).toBeVisible();
+      await side(page, 'Left').getByRole('button', { name: 'C64 Ultimate window…' }).click();
+      const ult = page.getByRole('dialog', { name: 'C64 Ultimate', exact: true });
+      await ult.getByRole('textbox', { name: 'Address of the C64 Ultimate' }).fill(`http://${fake.address}/`);
+      await ult.getByRole('button', { name: 'Connect' }).click();
+      await expect(ult.getByRole('status', { name: 'C64 Ultimate status' })).toContainText('Connected');
+      await page.keyboard.press('Escape');
+      await expect(ult).toBeHidden();
+    });
+
+    await test.step('the device\'s root over FTP, and into a folder', async () => {
+      await titleButton(page).click();
+      await expect(names(page, 'Left')).toHaveText(['Flash', 'Temp', 'Usb0']);
+      await expect(side(page, 'Left').getByRole('navigation')).toHaveText('C64 Ultimate');
+      await expect(foot(page, 'Left')).toContainText('over FTP at 127.0.0.1');
+      await row(files(page, 'Left'), 'Usb0').dblclick();
+      await expect(names(page, 'Left')).toHaveText(['..', 'games']);
+      await page.keyboard.press('End');
+      await page.keyboard.press('Enter');
+      await expect(names(page, 'Left')).toHaveText(['..', 'hello.prg']);
+      await expect(side(page, 'Left').getByRole('navigation')).toHaveText(/C64 Ultimate›Usb0›games/);
+      await shot(page, 'files-4-ultimate');
+    });
+
+    await test.step('a file sent to the device with F5 and one fetched from it', async () => {
+      await goTo(page, 'Right', workDir);
+      await row(files(page, 'Right'), 'spin.prg').click();
+      await page.keyboard.press('F5');
+      await expect(toast(page, 'spin.prg copied')).toBeVisible();
+      await expect(names(page, 'Left')).toHaveText(['..', 'hello.prg', 'spin.prg']);
+      expect([...ftp.fileAt('/Usb0/games/spin.prg')!]).toEqual(SPIN);
+      await row(files(page, 'Left'), 'hello.prg').click();
+      await page.keyboard.press('F5');
+      await expect(toast(page, 'hello.prg copied')).toBeVisible();
+      expect([...readFileSync(join(workDir, 'hello.prg'))]).toEqual(SPIN);
+    });
+
+    await test.step('a disk image made on the device, a program copied into it there', async () => {
+      await files(page, 'Left').focus();
+      await command(page, 'New disk…').click();
+      const ask = prompt(page, 'New disk');
+      await ask.getByLabel('Kind').selectOption('d81');
+      await ask.getByLabel(/The file's name/).fill('big');
+      await ask.getByLabel(/The disk's name/).fill('ON THE DEVICE');
+      await ask.getByRole('button', { name: 'Make it' }).click();
+      await expect(row(files(page, 'Left'), 'big.d81')).toHaveClass(/cur/);
+      expect(ftp.fileAt('/Usb0/games/big.d81')!.length).toBe(819200);
+      await page.keyboard.press('Enter');
+      await expect(foot(page, 'Left')).toContainText('"ON THE DEVICE" 01 3D · 3160 blocks free');
+      await row(files(page, 'Right'), 'spin.prg').click();
+      await page.keyboard.press('F5');
+      await expect(toast(page, 'SPIN added, 1 block')).toBeVisible();
+      await expect(names(page, 'Left')).toHaveText(['..', 'SPIN']);
+      expect(containerList(ftp.fileAt('/Usb0/games/big.d81')!, 'd81').items.map(i => i.name)).toEqual(['SPIN']);
+    });
+
+    await test.step('a program in the image run on the device, and the image put in its drive A as the file it is', async () => {
+      await row(files(page, 'Left'), 'SPIN').click();
+      await command(page, 'Run on the Ultimate').click();
+      await expect(toast(page, /^SPIN runs on the Ultimate 64 Elite "fake-u64"/)).toBeVisible();
+      expect(fake.ran?.how).toBe('run_prg');
+      expect([...fake.ran!.file]).toEqual(SPIN);
+      // with the cursor on "..", the command is the image itself
+      await files(page, 'Left').focus();
+      await page.keyboard.press('Home');
+      await command(page, 'Into drive A').click();
+      await expect(toast(page, /^big\.d81 is in drive A of .*: the file itself/)).toBeVisible();
+      expect(fake.drives.a.name).toBe('/Usb0/games/big.d81');
+      expect(fake.drives.a.image!.length).toBe(819200);
+    });
+
+    await test.step('the places are kept: the window opens where it was', async () => {
+      await page.keyboard.press('Escape');
+      await expect(win(page)).toBeHidden();
+      await titleButton(page).click();
+      await expect(names(page, 'Left')).toHaveText(['..', 'SPIN']);
+      await expect(side(page, 'Right').getByRole('navigation')).toContainText('mimir-e2e-files');
+    });
+  } finally { await fake.close(); }
+});

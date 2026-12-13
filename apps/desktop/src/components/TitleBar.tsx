@@ -34,6 +34,8 @@ interface TitleBarProps {
   onOverview: () => void; canOverview: boolean;
   /** the C64 Ultimate window (spec 13.2i), and whether a device is set: none, an address is set, or it has answered */
   onUltimate: () => void; ultimate: 'none' | 'set' | 'on';
+  /** the file manager (spec 13.5u) */
+  onFiles: () => void;
   /** an Assembler project (spec 10.7): no overview, verify, export, external editor or Run here (the Assembler tab has
    *  its own Run, F5 and Ctrl+Enter); false: another project */
   asm?: boolean;
@@ -55,6 +57,13 @@ const ultimateButton = (p: TitleBarProps) => (
   <button className={cx('btn ghost ult-btn', p.ultimate === 'on' && 'ult-on')} onClick={p.onUltimate} aria-label="C64 Ultimate"
     title={`C64 Ultimate: a real C64 on the network (${p.ultimate === 'none' ? 'none is set yet: its window asks for the address' : p.ultimate === 'on' ? 'connected' : 'its address is set'}). Run the program on it (Alt+F5), reset it, put disks in its drives, read and write its memory, type on it`}><Icon name="ultimate" /><span className="hide-narrow">Ultimate</span></button>);
 
+/** the file manager's button, with its name beside the icon */
+const filesButton = (p: TitleBarProps) => (
+  <button className="btn ghost ult-btn" onClick={p.onFiles} aria-label="Files"
+    title="Files: the file manager. This computer and the C64 Ultimate (over FTP) side by side; disk images, tapes and archives are gone into as folders; files are copied and moved between them, and a disk's directory is drawn in (directory art)">
+    <Icon name="files" size={15} /><span className="hide-narrow">Files</span></button>
+);
+
 export function TitleBar(p: TitleBarProps) {
   return (
     <header className="titlebar">
@@ -74,6 +83,7 @@ export function TitleBar(p: TitleBarProps) {
       <button className="cmd-search hide-narrow" onClick={p.onPalette}><Icon name="search" size={14} /><span>{p.projectName}</span><kbd>Ctrl+Shift+P</kbd></button>
       <span className="grow" />
       {p.asm ? <div className="tb-group">
+        {filesButton(p)}
         {ultimateButton(p)}
         <button className="icon-btn" onClick={p.onTerminal} aria-label="Terminal" title={TERMINAL}><Icon name="prompt" /></button>
         <button className="icon-btn" onClick={p.onSettings} aria-label="Settings" title="Settings (Ctrl+,): the theme is on its General page"><Icon name="sliders" /></button>
@@ -81,6 +91,7 @@ export function TitleBar(p: TitleBarProps) {
       </div> : <div className="tb-group">
         <button className="icon-btn" onClick={p.onOverview} disabled={!p.canOverview} aria-label="Analysis overview"
           title={p.canOverview ? 'Analysis overview: what the analysis found, with links to each part (the window that opens after a load)' : 'Analysis overview: open a file first'}><Icon name="overview" /></button>
+        {filesButton(p)}
         {ultimateButton(p)}
         <button className="icon-btn" onClick={p.onTerminal} aria-label="Terminal" title={TERMINAL}><Icon name="prompt" /></button>
         <button className="icon-btn" onClick={p.onEditor} disabled={p.busy} aria-label="Editor" title={`Open the export in ${p.editor ?? 'an external editor (Sublime Text, Visual Studio Code; Settings → Toolchain)'}: its folder, with the first .asm file open. The project is exported first when it has not been`}><Icon name="code" /></button>

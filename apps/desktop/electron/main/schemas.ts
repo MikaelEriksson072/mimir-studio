@@ -428,7 +428,33 @@ export const ultimateSchema = z.discriminatedUnion('op', [
     z.object({ kind: z.literal('release_all') }).strict(),
   ])).min(1).max(64) }).strict(),
   z.object({ op: z.literal('key'), codes: z.array(z.number().int().min(0).max(255)).min(1).max(10) }).strict(),
+  // eslint-disable-next-line no-control-regex
+  z.object({ op: z.literal('mountPath'), drive: ultimateDrive, path: z.string().min(2).max(1024).regex(/^\/[^\u0000-\u001f?#&]*$/), mode: z.enum(['readwrite', 'readonly', 'unlinked']).optional() }).strict(),
   z.object({ op: z.literal('watch'), video: z.boolean(), audio: z.boolean(), memory: z.object({ rate: z.number().min(0).max(50), chars: z.instanceof(Uint8Array).refine(b => b.length === 0x1000, 'not a character ROM').optional() }).strict().optional() }).strict(),
+]);
+
+/* The file manager (spec 13.5u). A path has no control characters (a line break in one would be a command of its own
+ * to the device's FTP server); what a path may name is the main process' to decide. */
+// eslint-disable-next-line no-control-regex
+const fmText = (max: number) => z.string().max(max).regex(/^[^\u0000-\u001f\u007f]*$/, 'a control character');
+const fmPlace = z.object({ dev: z.enum(['pc', 'ult']), path: fmText(4096), inside: z.boolean().optional() }).strict();
+const fmIds = z.array(fmText(1024).min(1)).min(1).max(5000);
+const fmJob = z.number().int().min(1).max(0x7fffffff);
+const fmBytes = (n: number) => z.instanceof(Uint8Array).refine(b => b.length === n, `not ${n} bytes`);
+export const filesSchema = z.discriminatedUnion('op', [
+  z.object({ op: z.literal('places') }).strict(),
+  z.object({ op: z.literal('list'), at: fmPlace, fresh: z.boolean().optional() }).strict(),
+  z.object({ op: z.literal('copy'), from: fmPlace, ids: fmIds, to: fmPlace, move: z.boolean().optional(), over: z.enum(['ask', 'yes', 'skip']).optional(), as: z.enum(['plain', 'pc64']).optional(), job: fmJob.optional() }).strict(),
+  z.object({ op: z.literal('cancel'), job: fmJob }).strict(),
+  z.object({ op: z.literal('delete'), at: fmPlace, ids: fmIds, job: fmJob.optional() }).strict(),
+  z.object({ op: z.literal('mkdir'), at: fmPlace, name: fmText(200).min(1) }).strict(),
+  z.object({ op: z.literal('rename'), at: fmPlace, id: fmText(1024).min(1), to: fmText(200), raw: fmBytes(16).optional() }).strict(),
+  z.object({ op: z.literal('new'), at: fmPlace, kind: z.enum(['d64', 'd71', 'd81', 't64', 'tap', 'lnx']), file: fmText(200).min(1), name: fmText(24), id: fmText(5) }).strict(),
+  z.object({ op: z.literal('read'), at: fmPlace, id: fmText(1024).min(1) }).strict(),
+  z.object({ op: z.literal('dir'), at: fmPlace }).strict(),
+  z.object({ op: z.literal('setdir'), at: fmPlace, name: fmBytes(16).optional(), id: fmBytes(5).optional(), rows: z.array(fmBytes(30)).max(296).optional() }).strict(),
+  z.object({ op: z.literal('validate'), at: fmPlace }).strict(),
+  z.object({ op: z.literal('reveal'), at: fmPlace }).strict(),
 ]);
 
 /** the guide's page to print (some MB of HTML at most) and the name the dialog suggests */

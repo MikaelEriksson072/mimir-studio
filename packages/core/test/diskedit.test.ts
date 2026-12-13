@@ -1,5 +1,6 @@
-/* Disk images made and changed (c64/diskedit.ts): a D64 and a D81 formatted, files added, removed and renamed, the
- * BAM validated; the images compared with those VICE's c1541 makes of the same files, when it is there. */
+/* Disk images made and changed (c64/diskedit.ts): a D64, a D71 and a D81 formatted, files added, removed and renamed,
+ * the BAM validated, the directory's entries put in another order; the images compared with those VICE's c1541 makes
+ * of the same files, when it is there (also files that go on over many tracks and fill the disk). */
 import { describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -127,6 +128,112 @@ describe('a D64 read by the readers the rest of Mimir uses', () => {
     e.add('third', C);
     expect(e.read('third')).toEqual(C);
     expect(e.sector(40, 16)).toHaveLength(256);
-    expect(() => new DiskEdit(new Uint8Array(1000))).toThrow(/not a \.d64 or \.d81 disk image: 1000 bytes/);
+    expect(() => new DiskEdit(new Uint8Array(1000))).toThrow(/not a \.d64, \.d71 or \.d81 disk image: 1000 bytes/);
+  });
+});
+
+describe('a d71 made and changed', () => {
+  it('is formatted with both sides in its BAM, track 53 taken whole', () => {
+    const d = DiskEdit.format('d71', 'two sides', '71');
+    expect([d.kind, d.name, d.id, d.dosType, d.tracks, d.free, diskKindOf(d.bytes), d.bytes.length]).toEqual(['d71', 'TWO SIDES', '71', '2A', 70, 1328, 'd71', 349696]);
+    expect([d.sectorsOn(1), d.sectorsOn(35), d.sectorsOn(36), d.sectorsOn(53), d.sectorsOn(70)]).toEqual([21, 17, 21, 19, 17]);
+    expect([d.isFree(36, 0), d.isFree(70, 16), d.isFree(53, 0), d.isFree(53, 18), d.freeOn(53), d.freeOn(36)]).toEqual([true, true, false, false, 0, 21]);
+    expect(d.sector(18, 0)[3]).toBe(0x80);
+    expect(() => d.sector(71, 0)).toThrow(/there is no track 71/);
+  });
+
+  it('adds, reads, removes and validates files on both sides', () => {
+    const d = DiskEdit.format('d71', 'work', '01');
+    const big = bytes(200000, 9);
+    d.add('first', A); d.add('big', big); d.add('second', B, 'SEQ');
+    expect(d.files.map(f => `${f.name}:${f.type}:${f.blocks}`)).toEqual(['FIRST:PRG:12', 'BIG:PRG:788', 'SECOND:SEQ:3']);
+    expect(d.free).toBe(1328 - 803);
+    expect(d.read('big')).toEqual(big);
+    // the big one goes on from track 17 down to 1, then from 19 up, and over to the other side
+    const tracks = [...new Set(d.chain(d.find('big')!).map(([t]) => t))];
+    expect([tracks[0], tracks[16], tracks[17], tracks.includes(18), tracks.includes(53), Math.max(...tracks) > 35]).toEqual([17, 1, 19, false, false, true]);
+    expect(d.validate()).toEqual([]);
+    d.remove('big');
+    expect(d.free).toBe(1328 - 15);
+    expect(d.validate()).toEqual([]);
+    const full = DiskEdit.format('d71', 'full', '01');
+    full.add('all', new Uint8Array(1328 * 254));
+    expect(full.free).toBe(0);
+    expect(full.validate()).toEqual([]);
+  });
+});
+
+describe.each(['d64', 'd71', 'd81'] as const)('a %s filled with files that go on over many tracks', kind => {
+  it.runIf(existsSync(C1541))('has every file in the sectors c1541 puts it in', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mimir-disk-'));
+    const c = (...args: string[]) => execFileSync(C1541, args, { cwd: dir, stdio: ['ignore', 'pipe', 'ignore'] }).toString();
+    const big = bytes(kind === 'd64' ? 60000 : 170000, 5), big2 = bytes(kind === 'd64' ? 95000 : 150000, 6);
+    writeFileSync(join(dir, 'a.bin'), A); writeFileSync(join(dir, 'b.bin'), B); writeFileSync(join(dir, 'big.bin'), big); writeFileSync(join(dir, 'big2.bin'), big2);
+    c('-format', 'work,01', kind, `ref.${kind}`, '-write', 'a.bin', 'first', '-write', 'big.bin', 'big', '-write', 'big2.bin', 'big2', '-write', 'b.bin', 'last');
+    const mine = DiskEdit.format(kind, 'work', '01');
+    mine.add('first', A); mine.add('big', big); mine.add('big2', big2); mine.add('last', B);
+    const ref = new DiskEdit(new Uint8Array(readFileSync(join(dir, `ref.${kind}`))));
+    expect(mine.files.map(f => f.name)).toEqual(ref.files.map(f => f.name));
+    for (const [i, f] of ref.files.entries()) expect(mine.chain(mine.files[i]).join(' ')).toBe(ref.chain(f).join(' '));
+    expect(mine.free).toBe(ref.free);
+    // the same but the bytes after each file's last one, which c1541 leaves as they were in its buffer
+    const tail = new Uint8Array(ref.bytes.length);
+    for (const f of mine.files) { const [lt, ls] = mine.chain(f).pop()!, o = mine.offset(lt, ls); tail.fill(1, o + mine.bytes[o + 1] + 1, o + 256); }
+    const diff: number[] = [];
+    for (let i = 0; i < ref.bytes.length && diff.length < 12; i++) if (ref.bytes[i] !== mine.bytes[i] && !tail[i]) diff.push(i);
+    expect(diff).toEqual([]);
+  });
+});
+
+describe.each(['d64', 'd71', 'd81'] as const)('the directory of a %s as it is written', kind => {
+  it('has its entries put in another order, lines with no file put in between, and names of any bytes', () => {
+    const d = DiskEdit.format(kind, 'art', '01');
+    d.add('first', A); d.add('second', B); d.add('third', C);
+    const rows = d.dirRows;
+    expect(rows.map(r => r.length)).toEqual([30, 30, 30]);
+    expect([rows[0][0], rows[0][28], String.fromCharCode(...rows[0].subarray(3, 8))]).toEqual([0x82, 12, 'FIRST']);
+    // a line of no file (a closed DEL of no blocks) first, the files the other way round, a line between them
+    const line = new Uint8Array(30);
+    line[0] = 0x80; line.fill(0xc0, 3, 19);
+    d.setDirRows([line, rows[2], rows[1], line, rows[0]]);
+    expect(d.files.map(f => `${f.name}:${f.type}:${f.blocks}:${f.track}`).map(s => s.replace(/:\d+$/, ''))).toEqual(['················:DEL:0', 'THIRD:PRG:1', 'SECOND:PRG:3', '················:DEL:0', 'FIRST:PRG:12']);
+    expect(d.read('first')).toEqual(A);
+    expect(d.readEntry(d.files[2])).toEqual(B);
+    // validate leaves the lines and their blocks alone, and the BAM was right
+    const shown = d.dirRows[0].slice();
+    shown[28] = 99;
+    d.setDirRows([shown, ...d.dirRows.slice(1)]);
+    expect(d.validate()).toEqual([]);
+    expect(d.files[0].blocks).toBe(99);
+    // one of two files with the same name is read and removed by its entry
+    const twice = d.files[3];
+    d.removeEntry(twice);
+    expect(d.files.map(f => f.name)).toEqual(['················', 'THIRD', 'SECOND', 'FIRST']);
+    // a name's 16 bytes as they are, and a file added with such a name
+    const raw = Uint8Array.from([0x12, 0x05, 0x41, 0xa0, 0xa0, 0xa0, 0xa0, 0xa0, 0xa0, 0xa0, 0xa0, 0xa0, 0xa0, 0xa0, 0xa0, 0xa0]);
+    d.renameRaw(d.files[1], raw);
+    expect(d.files[1].raw).toEqual(raw);
+    expect(() => d.add('x', D, 'PRG', raw)).toThrow(/is on the disk already/);
+    raw[0] = 0x13;
+    expect(d.add('x', D, 'PRG', raw).raw).toEqual(raw);
+    expect(d.validate()).toEqual([]);
+  });
+
+  it('takes more sectors of the directory\'s track as the entries need them, and says when there is no room', () => {
+    const d = DiskEdit.format(kind, 'many', '01'), free = d.free;
+    const line = (n: number) => { const r = new Uint8Array(30); r[0] = 0x80; r.fill(0xa0, 3, 19); r[3] = 0x30 + (n % 10); r[28] = n & 255; return r; };
+    expect(d.dirRoom).toBe(kind === 'd81' ? 296 : 144);
+    d.setDirRows(Array.from({ length: 30 }, (_, i) => line(i)));
+    expect(d.files).toHaveLength(30);
+    expect(d.files[29].blocks).toBe(29);
+    // (the directory's track is not counted in the blocks free)
+    expect(d.free).toBe(free);
+    expect(d.validate()).toEqual([]);
+    d.setDirRows(Array.from({ length: d.dirRoom }, (_, i) => line(i)));
+    expect(d.files).toHaveLength(d.dirRoom);
+    expect(() => d.setDirRows(Array.from({ length: d.dirRoom + 1 }, (_, i) => line(i)))).toThrow(/has room for/);
+    expect(() => d.setDirRows([new Uint8Array(29)])).toThrow(/30 bytes/);
+    d.setDirRows([line(1)]);
+    expect(d.files).toHaveLength(1);
   });
 });

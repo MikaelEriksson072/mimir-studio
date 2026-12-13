@@ -22,13 +22,14 @@ import { quicksaveFileName, quicksaveFiles, quicksaveInfo, readQuicksave, type Q
 import { charRomFiles, readCharRom } from './chargen';
 import { playInDeepSid } from './deepsid';
 import { ultimateCall } from './ultimate';
+import type { Files } from './files';
 import { htmlToPdf, pdfPages } from './print-pdf';
 import { findInFolder, startFolder, toolLook } from './locate';
 import { openC64File } from '@mimir/core';
 import { findEditors } from '@mimir/core/node';
 import { openedPrg } from './project-fs';
 import {
-  buildSchema, deepSidPlaySchema, ultimateSchema, diskOpenSchema, locateSchema, mediaRestoreSchema, tapeOpenSchema, editorOpenSchema, exportWriteSchema, fileSaveSchema, guidePdfSchema, packSchema, prgOpenSchema, projectCreateSchema, projectForgetSchema, projectOpenSchema, projectSaveSchema, quicksaveEntrySchema, quicksaveFavouriteSchema, quicksaveRenameSchema, quicksaveSaveSchema,
+  buildSchema, deepSidPlaySchema, ultimateSchema, filesSchema, diskOpenSchema, locateSchema, mediaRestoreSchema, tapeOpenSchema, editorOpenSchema, exportWriteSchema, fileSaveSchema, guidePdfSchema, packSchema, prgOpenSchema, projectCreateSchema, projectForgetSchema, projectOpenSchema, projectSaveSchema, quicksaveEntrySchema, quicksaveFavouriteSchema, quicksaveRenameSchema, quicksaveSaveSchema,
   quicksaveSchema, runSchema, smartAttachSchema, terminalOpenSchema, unpackSchema, toolchainSettingsSchema, viceAttachSchema, viceCommandSchema, windowCloseSchema,
   gitCommitSchema, gitDiffSchema, gitPathsSchema, gitRangeSchema, gitRemoteSchema, gitStatusSchema,
   scriptsFileSchema, scriptsSaveSchema, libraryAddSchema, libraryFileSchema, libraryPickSchema, libraryRevealSchema, libraryUpdateSchema, codelibExportSchema, codelibFileSchema, codelibImportSchema, codelibRevealSchema, codelibSaveSchema,
@@ -70,6 +71,8 @@ export interface IpcDeps {
   asmWatcher: ExportWatcher;
   /** a file or folder moved to the Recycle Bin */
   trash: (path: string) => Promise<void>;
+  /** the file manager (spec 13.5u): this computer's folders, the C64 Ultimate's over FTP, what disk images hold */
+  files: Files;
 }
 
 const windowOf = (wc: WebContents) => BrowserWindow.fromWebContents(wc) ?? undefined;
@@ -423,6 +426,7 @@ export function registerIpc(deps: IpcDeps): void {
   handle(CHANNELS.deepSidPlay, deepSidPlaySchema, req => playInDeepSid(req));
   // the C64 Ultimate (13.2i): at the address in the settings, never one the renderer gives (but to try one in Settings)
   handle(CHANNELS.ultimate, ultimateSchema, (req, e) => ultimateCall(req, settings.get(), e.sender));
+  handle(CHANNELS.files, filesSchema, (req, e) => deps.files.call(req, e.sender));
   // git (13.10b): always in the repository of the project that is open, never in a folder the renderer names
   const none = z.undefined().or(z.object({}).strict());
   handle(CHANNELS.gitVersion, none, () => git.version());

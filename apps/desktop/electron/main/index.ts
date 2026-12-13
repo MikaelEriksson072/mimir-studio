@@ -20,6 +20,7 @@ import { RecentFolders } from './recent';
 import { KnownMedia } from './media-known';
 import { SettingsStore } from './settings';
 import { ultimateStopWatching, ultimateWatched } from './ultimate';
+import { createFiles } from './files';
 
 // the settings of KickReasm Studio, as Mimir Studio was called, come along once (before the window opens its storage)
 bringOldSettings(app.getPath('appData'), app.getPath('userData'), app.getName());
@@ -103,7 +104,15 @@ app.whenReady().then(() => {
   const asmWatcher = new ExportWatcher(path => {
     for (const w of appWindows()) w.webContents.send(CHANNELS.fsChanged, { path });
   });
-  registerIpc({ scripts, policy: new PathPolicy(), settings, recent: new RecentFolders(app.getPath('userData')), media: new KnownMedia(app.getPath('userData')), watcher, isTrustedUrl, quicksave, history, projects, git: new GitService(() => projects.current?.dir ?? null), library, codelib, asm: new AsmStore(app.getPath('userData')), asmWatcher, trash: p => shell.trashItem(p) });
+  const files = createFiles({
+    settings: () => settings.get(), trash: p => shell.trashItem(p), reveal: (p) => { void shell.openPath(p); },
+    folders: () => [
+      ...(projects.current ? [{ label: 'The project', path: projects.current.dir }] : []),
+      ...(['desktop', 'documents', 'downloads', 'home'] as const).map(k => ({ label: k[0].toUpperCase() + k.slice(1), path: (() => { try { return app.getPath(k); } catch { return ''; } })() })),
+    ],
+  });
+  app.on('will-quit', () => files.close());
+  registerIpc({ scripts, policy: new PathPolicy(), settings, recent: new RecentFolders(app.getPath('userData')), media: new KnownMedia(app.getPath('userData')), watcher, isTrustedUrl, quicksave, history, projects, git: new GitService(() => projects.current?.dir ?? null), library, codelib, asm: new AsmStore(app.getPath('userData')), asmWatcher, trash: p => shell.trashItem(p), files });
   buildMenu();
   createWindow();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });

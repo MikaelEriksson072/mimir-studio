@@ -1,0 +1,600 @@
+/* The file manager (spec 13.5u): two places side by side, files copied and moved between them. A place is a folder of
+ * this computer, a folder of the C64 Ultimate (its file system, over FTP: the device's own FTP server, with the
+ * network password of the settings), or a file there that holds C64 files (a disk image, a tape, an archive), gone
+ * into as a folder is.
+ *
+ * This channel is the one exception to the path policy (spec 4.2): a file manager goes where the user goes, so it
+ * lists and changes any folder of the computer. What it removes there goes to the Recycle Bin; nothing it reads is
+ * added to the folders the other channels may use.
+ *
+ * A file that holds C64 files is read whole, changed (core's container functions) and written whole again: on the
+ * device that is a RETR and a STOR. Nothing is kept between two requests, so what the C64 itself wrote to a mounted
+ * disk meanwhile is read, not written over by an old copy; an entry in such a file is asked for by its place and its
+ * name's bytes, and a request whose entry is no longer there is refused.
+ *
+ * Nothing is thrown: a request that did not go through answers with why, in words. */
+import { promises as fs } from 'node:fs';
+import * as np from 'node:path';
+import { posix } from 'node:path';
+import type { WebContents } from 'electron';
+import { FtpClient, FtpError } from '@mimir/core/node';
+import {
+  c64FileOfHost, CONTAINER_KINDS, containerAdd, containerKindOf, containerKindOfName, containerList, containerNew, containerRead, containerRemove,
+  containerRename, containerSame, hostFileBytes, hostFileName, openDisk,
+  type C64File, type ContainerKind, type ContainerList, type ToolchainSettings,
+} from '@mimir/core';
+import { CHANNELS, type FmEntry, type FmListing, type FmPlace, type FmProgress, type FmRequest, type FmResult, type FmStart } from '../../shared/ipc';
+
+/** the most of a file that is gone into as a folder, and of a file that is copied to or from the device */
+const HOLD_MAX = 16 * 1024 * 1024;
+const FILE_MAX = 256 * 1024 * 1024;
+
+export interface FilesDeps {
+  settings: () => ToolchainSettings;
+  /** a file or a folder of this computer to the Recycle Bin */
+  trash: (path: string) => Promise<void>;
+  /** this computer's own file manager at a folder */
+  reveal: (path: string) => void;
+  /** the user's folders to start from (Desktop, Documents …) */
+  folders: () => { label: string; path: string }[];
+}
+
+interface Raw { name: string; dir: boolean; size: number | null; modified: number | null }
+
+/** a file system: this computer's, or the device's */
+interface Dev {
+  id: 'pc' | 'ult';
+  /** what it is called in what is said */
+  shown: string;
+  join(dir: string, name: string): string;
+  /** the folder above; null: there is none */
+  up(path: string): string | null;
+  base(path: string): string;
+  list(dir: string): Promise<Raw[]>;
+  /** null: there is no such file or folder */
+  stat(path: string): Promise<Raw | null>;
+  read(path: string): Promise<Uint8Array>;
+  write(path: string, bytes: Uint8Array): Promise<void>;
+  mkdir(path: string): Promise<void>;
+  rename(from: string, to: string): Promise<void>;
+  /** gone for good (a folder with what is in it) */
+  remove(path: string, dir: boolean): Promise<void>;
+}
+
+class Stopped extends Error { constructor() { super('Stopped'); } }
+class Told extends Error { constructor(message: string, public kind: 'address' | 'password') { super(message); } }
+
+const say = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+const low = (s: string): string => s.toLowerCase();
+const hex = (b: Uint8Array): string => Array.from(b, v => v.toString(16).padStart(2, '0')).join('');
+const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((v, i) => v === b[i]);
+/** a name of a file or a folder, as typed: no folders in it, nothing a file system refuses */
+function nameOk(name: string, what = 'A name'): string {
+  const n = name.trim();
+  // eslint-disable-next-line no-control-regex
+  if (!n || n === '.' || n === '..' || /[\\/:*?"<>|\u0000-\u001f]/.test(n)) throw new Error(`${what} cannot be empty or have any of \\ / : * ? " < > | in it`);
+  if (n.length > 200) throw new Error(`${what} is at most 200 characters`);
+  return n;
+}
+
+/* ---- this computer ---- */
+
+const win = process.platform === 'win32';
+const pcErr = (e: unknown, what: string): Error => {
+  const code = (e as NodeJS.ErrnoException | null)?.code;
+  const why = code === 'ENOENT' ? 'it is not there' : code === 'EACCES' || code === 'EPERM' ? 'Windows does not allow it (no access, or the file is in use)'
+    : code === 'EBUSY' ? 'it is in use' : code === 'ENOSPC' ? 'the disk is full' : code === 'EEXIST' ? 'it is there already' : code === 'ENOTEMPTY' ? 'the folder is not empty' : say(e);
+  return new Error(`${what}: ${why}`);
+};
+const pc: Dev = {
+  id: 'pc', shown: 'This computer',
+  join: (dir, name) => np.join(dir, name),
+  up: (path) => { const d = np.dirname(path); return d === path ? (win ? '' : null) : d; },
+  base: (path) => np.basename(path) || path,
+  async list(dir) {
+    let names: import('node:fs').Dirent[];
+    try { names = await fs.readdir(dir, { withFileTypes: true }); } catch (e) { throw pcErr(e, `${dir} cannot be listed`); }
+    const out: Raw[] = [];
+    // (a few at a time: a folder of thousands of files is not asked about all at once)
+    for (let i = 0; i < names.length; i += 64) {
+      await Promise.all(names.slice(i, i + 64).map(async (d) => {
+        try {
+          const s = await fs.stat(np.join(dir, d.name));
+          out.push({ name: d.name, dir: s.isDirectory(), size: s.isDirectory() ? null : s.size, modified: s.mtimeMs });
+        } catch {
+          // (what cannot be asked about, a system file or a link to nowhere, is listed as it is named)
+          out.push({ name: d.name, dir: d.isDirectory(), size: null, modified: null });
+        }
+      }));
+    }
+    return out;
+  },
+  async stat(path) {
+    try { const s = await fs.stat(path); return { name: np.basename(path), dir: s.isDirectory(), size: s.isDirectory() ? null : s.size, modified: s.mtimeMs }; } catch { return null; }
+  },
+  async read(path) { try { return new Uint8Array(await fs.readFile(path)); } catch (e) { throw pcErr(e, `${path} cannot be read`); } },
+  async write(path, bytes) { try { await fs.writeFile(path, bytes); } catch (e) { throw pcErr(e, `${path} cannot be written`); } },
+  async mkdir(path) { try { await fs.mkdir(path); } catch (e) { throw pcErr(e, `The folder ${path} cannot be made`); } },
+  async rename(from, to) { try { await fs.rename(from, to); } catch (e) { throw pcErr(e, `${from} cannot be renamed`); } },
+  async remove(path, dir) { try { await fs.rm(path, { recursive: dir, force: false }); } catch (e) { throw pcErr(e, `${path} cannot be removed`); } },
+};
+
+/** the drives of this computer that are there (Windows); elsewhere the root */
+async function drives(): Promise<FmStart[]> {
+  if (!win) return [{ label: '/', place: { dev: 'pc', path: '/' }, kind: 'drive' }];
+  const found = await Promise.all('ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map(async (l) => {
+    const path = `${l}:\\`;
+    const there = await Promise.race([fs.stat(path).then(() => true, () => false), new Promise<boolean>(r => setTimeout(() => r(false), 1500))]);
+    return there ? path : null;
+  }));
+  return found.filter((p): p is string => p != null).map(path => ({ label: path.slice(0, 2), place: { dev: 'pc' as const, path }, kind: 'drive' as const }));
+}
+
+/* ---- the C64 Ultimate, over FTP ---- */
+
+/** the address of the settings as FTP wants it: the host alone */
+const ftpHost = (s: ToolchainSettings): string => s.ultimateHost.trim().replace(/^[a-z]+:\/\//i, '').replace(/[:/].*$/, '');
+/** the port of the device's FTP server; another one only for the tests, whose made device is not on port 21 */
+const ftpPort = (): number => { const n = Number(process.env.MIMIR_ULTIMATE_FTP_PORT); return Number.isInteger(n) && n > 0 && n < 65536 ? n : 21; };
+
+function ultimate(deps: FilesDeps): Dev & { close(): void } {
+  let client: FtpClient | null = null, key = '', opening: Promise<FtpClient> | null = null;
+  const open = async (): Promise<{ c: FtpClient; fresh: boolean }> => {
+    const s = deps.settings(), host = ftpHost(s), port = ftpPort();
+    if (!host) throw new Told('No C64 Ultimate is set: give its address in Settings → Toolchain → C64 Ultimate, or let Mimir find it on the network', 'address');
+    const k = `${host}\n${port}\n${s.ultimatePassword}`;
+    if (client && client.alive && key === k) return { c: client, fresh: false };
+    if (opening && key === k) return { c: await opening, fresh: true };
+    client?.close();
+    client = null; key = k;
+    const mine = FtpClient.connect({ host, port, password: s.ultimatePassword, shown: `The C64 Ultimate at ${host}` });
+    opening = mine;
+    try { client = await mine; return { c: client, fresh: true }; } finally { if (opening === mine) opening = null; }
+  };
+  /** a call to the device; a connection the device closed meanwhile (five minutes of silence) is opened once more */
+  const call = async <T>(fn: (c: FtpClient) => Promise<T>): Promise<T> => {
+    const { c, fresh } = await open();
+    try { return await fn(c); } catch (e) {
+      if (fresh || !(e instanceof FtpError) || (e.kind !== 'unreachable' && e.kind !== 'timeout') || c.alive) throw e;
+      return fn((await open()).c);
+    }
+  };
+  const norm = (path: string): string => posix.normalize(`/${path}`).replace(/\/+$/, '') || '/';
+  const dev: Dev & { close(): void } = {
+    id: 'ult', shown: 'The C64 Ultimate',
+    join: (dir, name) => norm(`${dir}/${name}`),
+    up: (path) => (norm(path) === '/' ? null : posix.dirname(norm(path))),
+    base: (path) => posix.basename(norm(path)) || '/',
+    list: (dir) => call(async c => (await c.list(norm(dir))).map(e => ({ name: e.name, dir: e.dir, size: e.dir ? null : e.size, modified: e.modified }))),
+    async stat(path) {
+      const p = norm(path);
+      if (p === '/') return { name: '/', dir: true, size: null, modified: null };
+      const name = low(posix.basename(p));
+      try { return (await dev.list(posix.dirname(p))).find(e => low(e.name) === name) ?? null; } catch (e) { if (e instanceof Told || (e instanceof FtpError && e.kind !== 'refused')) throw e; return null; }
+    },
+    read: (path) => call(c => c.read(norm(path))),
+    write: (path, bytes) => call(c => c.write(norm(path), bytes)),
+    mkdir: (path) => call(c => c.mkdir(norm(path))),
+    rename: (from, to) => call(c => c.rename(norm(from), norm(to))),
+    async remove(path, dir) {
+      const p = norm(path);
+      if (!dir) { await call(c => c.remove(p)); return; }
+      for (const e of await dev.list(p)) await dev.remove(dev.join(p, e.name), e.dir);
+      await call(c => c.rmdir(p));
+    },
+    close() { client?.close(); client = null; },
+  };
+  return dev;
+}
+
+/* ---- the manager ---- */
+
+export interface Files { call(req: FmRequest, from?: WebContents): Promise<FmResult>; close(): void }
+
+export function createFiles(deps: FilesDeps): Files {
+  const ult = ultimate(deps);
+  const devOf = (p: FmPlace): Dev => (p.dev === 'ult' ? ult : pc);
+  const stopped = new Set<number>();
+  /** one change at a time: a file read, changed and written again is not changed by another request in between */
+  let turn: Promise<unknown> = Promise.resolve();
+  const inTurn = <T>(fn: () => Promise<T>): Promise<T> => { const p = turn.then(fn, fn); turn = p.catch(() => undefined); return p; };
+
+  /** a place as it is used: a path this side made, not one with `..` in it */
+  const at = (p: FmPlace): FmPlace => {
+    if (p.dev === 'ult') {
+      if (!p.path.startsWith('/')) throw new Error(`Not a folder of the C64 Ultimate: ${p.path}`);
+      return { dev: 'ult', path: posix.normalize(p.path).replace(/(.)\/+$/, '$1'), ...(p.inside ? { inside: true } : {}) };
+    }
+    if (p.path === '' && !p.inside) return { dev: 'pc', path: win ? '' : '/' };
+    if (!np.isAbsolute(p.path)) throw new Error(`Not a folder of this computer: ${p.path}`);
+    return { dev: 'pc', path: np.resolve(p.path), ...(p.inside ? { inside: true } : {}) };
+  };
+  const samePlace = (a: FmPlace, b: FmPlace): boolean => a.dev === b.dev && !!a.inside === !!b.inside && low(a.path) === low(b.path);
+
+  /** a file that holds C64 files, read whole */
+  async function hold(p: FmPlace): Promise<{ dev: Dev; bytes: Uint8Array; kind: ContainerKind; list: ContainerList; name: string }> {
+    const dev = devOf(p), name = dev.base(p.path);
+    const s = await dev.stat(p.path);
+    if (!s || s.dir) throw new Error(`${name} is not there any more`);
+    if ((s.size ?? 0) > HOLD_MAX) throw new Error(`${name} is ${Math.round((s.size ?? 0) / 1048576)} MB: too large to be a disk or a tape image`);
+    const bytes = await dev.read(p.path);
+    const kind = containerKindOf(bytes) ?? null;
+    if (!kind) throw new Error(`${name} is none of the kinds Mimir goes into (${Object.values(CONTAINER_KINDS).map(k => k.label).join(', ')}): its ${bytes.length} bytes are not one of them`);
+    let list: ContainerList;
+    try { list = containerList(bytes, kind); } catch (e) { throw new Error(`${name} cannot be read as ${CONTAINER_KINDS[kind].what}: ${say(e)}`); }
+    return { dev, bytes, kind, list, name };
+  }
+  /** an entry's id inside such a file: its place and its name's bytes */
+  const idOf = (i: { id: number; raw: Uint8Array }): string => `${i.id}:${hex(i.raw)}`;
+  /** the places the ids name; refused when the file is not as it was listed */
+  function placesOf(list: ContainerList, ids: readonly string[], name: string): number[] {
+    return ids.map((id) => {
+      const n = Number.parseInt(id, 10), item = list.items[n];
+      if (!item || idOf(item) !== id) throw new Error(`${name} has changed since it was listed: it is listed again`);
+      return n;
+    });
+  }
+
+  function crumbsOf(p: FmPlace): FmListing['crumbs'] {
+    const dev = devOf(p), out: FmListing['crumbs'] = [];
+    for (let path: string | null = p.path, first = true; path != null && path !== ''; path = dev.up(path), first = false) {
+      const isRoot = dev.up(path) == null || dev.up(path) === '';
+      out.unshift({ name: p.dev === 'ult' && path === '/' ? 'C64 Ultimate' : isRoot ? path.replace(/[\\/]+$/, '') || path : dev.base(path), place: { dev: p.dev, path, ...(first && p.inside ? { inside: true } : {}) } });
+    }
+    if (p.dev === 'pc' && win) out.unshift({ name: 'This PC', place: { dev: 'pc', path: '' } });
+    return out;
+  }
+
+  function entriesOf(list: ContainerList): FmEntry[] {
+    return list.items.map(i => ({
+      id: idOf(i), name: i.name, kind: 'c64' as const, size: i.size, modified: null, type: i.type, blocks: i.blocks, locked: i.locked, closed: i.closed,
+      load: i.load, raw: i.raw, readable: i.readable, ...(i.note ? { note: i.note } : {}),
+    }));
+  }
+  const insideOf = (h: { kind: ContainerKind; list: ContainerList }): NonNullable<FmListing['inside']> => ({
+    kind: h.kind, what: h.list.what, title: h.list.title, id: h.list.id, free: h.list.free, blocks: h.list.blocks, writable: h.list.writable, why: h.list.why, directory: h.list.directory,
+  });
+
+  async function listing(place: FmPlace): Promise<FmListing> {
+    const p = at(place), dev = devOf(p);
+    const parent = (): FmPlace | null => { const up = dev.up(p.path); return up == null ? null : { dev: p.dev, path: up }; };
+    if (p.inside) {
+      const h = await hold(p);
+      return { place: p, crumbs: crumbsOf(p), parent: parent(), entries: entriesOf(h.list), inside: insideOf(h) };
+    }
+    if (p.dev === 'pc' && p.path === '') {
+      return { place: p, crumbs: crumbsOf(p), parent: null, entries: (await drives()).map(d => ({ id: d.place.path, name: d.label, kind: 'dir' as const, size: null, modified: null })) };
+    }
+    const raws = await dev.list(p.path);
+    raws.sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
+    const entries: FmEntry[] = raws.map((r) => {
+      const holds = !r.dir && (r.size ?? 0) <= HOLD_MAX ? containerKindOfName(r.name) : null;
+      return { id: r.name, name: r.name, kind: r.dir ? 'dir' as const : 'file' as const, size: r.size, modified: r.modified, ...(holds ? { holds } : {}) };
+    });
+    const out: FmListing = { place: p, crumbs: crumbsOf(p), parent: parent(), entries };
+    if (p.dev === 'pc') {
+      try { const s = await fs.statfs(p.path); out.free = Number(s.bavail) * Number(s.bsize); out.total = Number(s.blocks) * Number(s.bsize); } catch { /* not said */ }
+    }
+    return out;
+  }
+
+  /** the path of an entry of a folder */
+  const pathOf = (p: FmPlace, id: string): string => {
+    if (p.dev === 'pc' && p.path === '') { if (!/^[A-Za-z]:\\$/.test(id)) throw new Error(`Not a drive: ${id}`); return id; }
+    return devOf(p).join(p.path, nameOk(id, 'A file\'s name'));
+  };
+
+  interface Job { tell: (name: string, done: number, total: number) => void; check: () => void; did: string[]; not: string[] }
+  function jobOf(job: number | undefined, from?: WebContents): Job {
+    return {
+      did: [], not: [],
+      tell: (name, done, total) => {
+        if (job == null || !from) return;
+        const e: FmProgress = { job, name, done, total };
+        try { if (!from.isDestroyed()) from.send(CHANNELS.filesProgress, e); } catch { /* the window is gone */ }
+      },
+      check: () => { if (job != null && stopped.has(job)) throw new Stopped(); },
+    };
+  }
+
+  /** a file or a folder copied into a folder; true: all of it went */
+  async function copyOne(src: Dev, from: string, raw: Raw, dst: Dev, toDir: string, as: string, there: Map<string, Raw>, over: 'yes' | 'skip', j: Job): Promise<boolean> {
+    j.check();
+    const to = dst.join(toDir, as), old = there.get(low(as));
+    if (raw.dir) {
+      if (old && !old.dir) { j.not.push(`${as}: a file of that name is in the way`); return false; }
+      if (!old) await dst.mkdir(to);
+      const inner = new Map((old ? await dst.list(to) : []).map(r => [low(r.name), r] as const));
+      let all = true;
+      for (const r of await src.list(from)) {
+        try { if (!await copyOne(src, src.join(from, r.name), r, dst, to, r.name, inner, over, j)) all = false; } catch (e) {
+          if (e instanceof Stopped || e instanceof Told) throw e;
+          j.not.push(`${r.name}: ${say(e)}`); all = false;
+        }
+      }
+      return all;
+    }
+    if (old?.dir) { j.not.push(`${as}: a folder of that name is in the way`); return false; }
+    if (old && over === 'skip') { j.not.push(`${as} is there already`); return false; }
+    if ((raw.size ?? 0) > FILE_MAX) { j.not.push(`${as}: larger than ${FILE_MAX / 1048576} MB`); return false; }
+    if (src.id === 'pc' && dst.id === 'pc') {
+      try { await fs.copyFile(from, to); } catch (e) { throw pcErr(e, `${as} cannot be copied`); }
+    } else {
+      const bytes = await src.read(from);
+      // (whether the device writes over a file that is there is not known: it is taken away first)
+      if (old && dst.id === 'ult') await dst.remove(to, false).catch(() => undefined);
+      await dst.write(to, bytes);
+    }
+    j.did.push(as);
+    return true;
+  }
+
+  async function copy(req: Extract<FmRequest, { op: 'copy' }>, sender?: WebContents): Promise<FmResult> {
+    const from = at(req.from), to = at(req.to), how = req.as ?? 'plain', over = req.over ?? 'ask', move = !!req.move;
+    if (samePlace(from, to)) return { ok: false, error: `Both sides show the same place: ${move ? 'nothing to move' : 'a copy needs another place to go to'}` };
+    if (from.dev === 'pc' && from.path === '' && !from.inside) return { ok: false, error: 'A whole drive is not copied: go into it and choose what to copy' };
+    if (to.dev === 'pc' && to.path === '' && !to.inside) return { ok: false, error: 'Go into a drive first: files cannot be put among the drives' };
+    const src = devOf(from), dst = devOf(to), j = jobOf(req.job, sender), total = req.ids.length;
+    const verb = move ? 'moved' : 'copied';
+
+    /* what is to go: C64 files out of a file that holds them, or files and folders of a folder */
+    const srcHold = from.inside ? await hold(from) : null;
+    const srcPlaces = srcHold ? placesOf(srcHold.list, req.ids, srcHold.name) : [];
+
+    if (to.inside) {
+      /* into a file that holds C64 files */
+      const h = await hold(to), label = CONTAINER_KINDS[h.kind].label;
+      if (!h.list.writable) return { ok: false, error: `${h.name}: ${h.list.why ?? 'it cannot be changed'}` };
+      const files: { f: C64File; from: string | number }[] = [];
+      for (let i = 0; i < req.ids.length; i++) {
+        j.check();
+        if (srcHold) {
+          const n = srcPlaces[i], item = srcHold.list.items[n];
+          j.tell(item.name, i, total);
+          try { files.push({ f: containerRead(srcHold.bytes, srcHold.kind, n), from: n }); } catch (e) { j.not.push(say(e)); }
+          continue;
+        }
+        const path = pathOf(from, req.ids[i]), s = await src.stat(path), name = req.ids[i];
+        j.tell(name, i, total);
+        if (!s) { j.not.push(`${name} is not there any more`); continue; }
+        if (s.dir) { j.not.push(`${name} is a folder: a ${label} has none`); continue; }
+        if (containerKindOfName(name)) { j.not.push(`${name} is itself ${CONTAINER_KINDS[containerKindOfName(name)!].what}: go into it and copy its files`); continue; }
+        if ((s.size ?? 0) > HOLD_MAX) { j.not.push(`${name}: too large for a ${label}`); continue; }
+        try {
+          const f = c64FileOfHost(name, await src.read(path));
+          files.push({ f, from: path });
+          if (f.cut) j.not.push(`${name}: its name is longer than a C64 file's 16 characters and was cut to "${f.name}"`);
+        } catch (e) { if (e instanceof Told) throw e; j.not.push(`${name}: ${say(e)}`); }
+      }
+      const clash = files.filter(x => containerSame(h.list, x.f).length > 0);
+      if (clash.length && over === 'ask') return { ok: true, exists: clash.map(x => containerSame(h.list, x.f)[0].name) };
+      const go = over === 'skip' ? files.filter(x => !clash.includes(x)) : files;
+      if (over === 'skip') for (const x of clash) j.not.push(`"${containerSame(h.list, x.f)[0].name}" is there already`);
+      j.check();
+      const ch = containerAdd(h.bytes, h.kind, go.map(x => x.f), over === 'yes');
+      if (ch.did.length) await h.dev.write(to.path, ch.bytes);
+      j.did.push(...ch.did); j.not.push(...ch.not);
+      if (move && ch.did.length) {
+        /* what went in, read back and compared: only that is taken away where it came from */
+        const now = containerList(ch.bytes, h.kind);
+        const went = go.filter(x => containerSame(now, x.f).some((item) => { try { return sameBytes(containerRead(ch.bytes, h.kind, item.id).data, x.f.data); } catch { return false; } }));
+        await takeAway(went.map(x => x.from));
+      }
+      j.tell('', total, total);
+      return { ok: true, did: j.did, not: j.not, listing: { place: to, crumbs: crumbsOf(to), parent: { dev: to.dev, path: h.dev.up(to.path) ?? '' }, entries: entriesOf(containerList(ch.bytes, h.kind)), inside: insideOf({ kind: h.kind, list: containerList(ch.bytes, h.kind) }) } };
+    }
+
+    /* into a folder */
+    const there = new Map((await dst.list(to.path)).map(r => [low(r.name), r] as const));
+    if (srcHold) {
+      const taken = new Set<string>(), out: { n: number; name: string; item: ContainerList['items'][number] }[] = [];
+      for (const n of srcPlaces) {
+        const item = srcHold.list.items[n];
+        if (!item.readable) { j.not.push(`"${item.name}" cannot be read${item.note ? `: ${item.note}` : ''}`); continue; }
+        out.push({ n, item, name: hostFileName(item, how, taken) });
+      }
+      const clash = out.filter(o => there.has(low(o.name)));
+      if (clash.length && over === 'ask') return { ok: true, exists: clash.map(o => o.name) };
+      const went: number[] = [];
+      for (let i = 0; i < out.length; i++) {
+        const o = out[i];
+        j.check(); j.tell(o.name, i, out.length);
+        const old = there.get(low(o.name));
+        if (old?.dir) { j.not.push(`${o.name}: a folder of that name is in the way`); continue; }
+        if (old && over === 'skip') { j.not.push(`${o.name} is there already`); continue; }
+        try {
+          const f = containerRead(srcHold.bytes, srcHold.kind, o.n), bytes = hostFileBytes(f, how), path = dst.join(to.path, o.name);
+          if (old && dst.id === 'ult') await dst.remove(path, false).catch(() => undefined);
+          await dst.write(path, bytes);
+          j.did.push(`${o.item.name} ${verb} as ${o.name}`); went.push(o.n);
+        } catch (e) { if (e instanceof Told || e instanceof Stopped) throw e; j.not.push(`"${o.item.name}": ${say(e)}`); }
+      }
+      if (move) await takeAway(went);
+      j.tell('', out.length, out.length);
+      return { ok: true, did: j.did, not: j.not };
+    }
+    const raws: { id: string; path: string; raw: Raw }[] = [];
+    for (const id of req.ids) {
+      const path = pathOf(from, id), raw = await src.stat(path);
+      if (!raw) { j.not.push(`${id} is not there any more`); continue; }
+      if (raw.dir && src.id === dst.id && (low(to.path) === low(path) || low(to.path).startsWith(low(path) + (src.id === 'pc' ? np.sep : '/')))) { j.not.push(`${id}: a folder cannot go into itself`); continue; }
+      raws.push({ id, path, raw: { ...raw, name: id } });
+    }
+    const clash = raws.filter(r => there.has(low(r.id)));
+    if (clash.length && over === 'ask') return { ok: true, exists: clash.map(r => r.id) };
+    for (let i = 0; i < raws.length; i++) {
+      const r = raws[i], old = there.get(low(r.id));
+      j.check(); j.tell(r.id, i, raws.length);
+      try {
+        const before = j.did.length;
+        /* a move within one file system is a new name, where nothing is in the way */
+        if (move && src.id === dst.id && !old) {
+          try { await src.rename(r.path, dst.join(to.path, r.id)); j.did.push(`${r.id} moved`); continue; } catch (e) { if (src.id !== 'pc') throw e; /* another drive: copied and removed */ }
+        }
+        const all = await copyOne(src, r.path, r.raw, dst, to.path, r.id, there, over === 'skip' ? 'skip' : 'yes', j);
+        if (r.raw.dir) { j.did.length = before; if (all) j.did.push(`${r.id} ${verb} (a folder)`); else j.not.push(`${r.id}: not all of the folder went${move ? ', so it is left where it was' : ''}`); }
+        else if (all) j.did[j.did.length - 1] = `${r.id} ${verb}`;
+        if (move && all) await src.remove(r.path, r.raw.dir);
+      } catch (e) { if (e instanceof Told || e instanceof Stopped) throw e; j.not.push(`${r.id}: ${say(e)}`); }
+    }
+    j.tell('', raws.length, raws.length);
+    return { ok: true, did: j.did, not: j.not };
+
+    /** what was moved, taken away where it came from */
+    async function takeAway(what: (string | number)[]): Promise<void> {
+      if (!what.length) return;
+      if (srcHold) {
+        try {
+          const ch = containerRemove(srcHold.bytes, srcHold.kind, what as number[]);
+          if (ch.did.length) await srcHold.dev.write(from.path, ch.bytes);
+          j.not.push(...ch.not);
+        } catch (e) { j.not.push(`Copied, but not taken out of ${srcHold.name}: ${say(e)}`); }
+        return;
+      }
+      for (const path of what as string[]) {
+        try { await src.remove(path, false); } catch (e) { j.not.push(`Copied, but ${src.base(path)} is left where it was: ${say(e)}`); }
+      }
+    }
+  }
+
+  async function remove(req: Extract<FmRequest, { op: 'delete' }>, sender?: WebContents): Promise<FmResult> {
+    const p = at(req.at), dev = devOf(p), j = jobOf(req.job, sender);
+    if (p.inside) {
+      const h = await hold(p);
+      if (!h.list.writable) return { ok: false, error: `${h.name}: ${h.list.why ?? 'it cannot be changed'}` };
+      const ch = containerRemove(h.bytes, h.kind, placesOf(h.list, req.ids, h.name));
+      if (ch.did.length) await dev.write(p.path, ch.bytes);
+      return { ok: true, did: ch.did, not: ch.not };
+    }
+    if (p.dev === 'pc' && p.path === '') return { ok: false, error: 'A drive is not removed' };
+    for (let i = 0; i < req.ids.length; i++) {
+      const id = req.ids[i], path = pathOf(p, id);
+      j.check(); j.tell(id, i, req.ids.length);
+      try {
+        if (p.dev === 'pc') {
+          try { await deps.trash(path); j.did.push(`${id} to the Recycle Bin`); } catch (e) { throw new Error(`it did not go to the Recycle Bin (${say(e)})`); }
+        } else {
+          const s = await dev.stat(path);
+          if (!s) throw new Error('it is not there any more');
+          await dev.remove(path, s.dir);
+          j.did.push(`${id} removed`);
+        }
+      } catch (e) { if (e instanceof Told || e instanceof Stopped) throw e; j.not.push(`${id}: ${say(e)}`); }
+    }
+    j.tell('', req.ids.length, req.ids.length);
+    return { ok: true, did: j.did, not: j.not };
+  }
+
+  async function change(req: FmRequest, sender?: WebContents): Promise<FmResult> {
+    switch (req.op) {
+      case 'copy': return copy(req, sender);
+      case 'delete': return remove(req, sender);
+      case 'mkdir': {
+        const p = at(req.at), dev = devOf(p);
+        if (p.inside) return { ok: false, error: 'A disk image or a tape has no folders' };
+        if (p.dev === 'pc' && p.path === '') return { ok: false, error: 'Go into a drive first' };
+        const name = nameOk(req.name, 'A folder\'s name'), path = dev.join(p.path, name);
+        if (await dev.stat(path)) return { ok: false, error: `${name} is there already` };
+        await dev.mkdir(path);
+        return { ok: true, made: name };
+      }
+      case 'rename': {
+        const p = at(req.at), dev = devOf(p);
+        if (p.inside) {
+          const h = await hold(p);
+          if (!h.list.writable) return { ok: false, error: `${h.name}: ${h.list.why ?? 'it cannot be changed'}` };
+          const [n] = placesOf(h.list, [req.id], h.name);
+          await dev.write(p.path, containerRename(h.bytes, h.kind, n, req.to, req.raw));
+          return { ok: true };
+        }
+        const to = nameOk(req.to), from = pathOf(p, req.id), path = dev.join(p.path, to);
+        if (low(to) !== low(req.id) && await dev.stat(path)) return { ok: false, error: `${to} is there already` };
+        if (to !== req.id) await dev.rename(from, path);
+        return { ok: true, made: to };
+      }
+      case 'new': {
+        const p = at(req.at), dev = devOf(p);
+        if (p.inside || (p.dev === 'pc' && p.path === '')) return { ok: false, error: 'Go into a folder first: that is where the new file is made' };
+        let file = nameOk(req.file, 'The file\'s name');
+        if (!new RegExp(`\\.${req.kind}$`, 'i').test(file)) file += `.${req.kind}`;
+        const path = dev.join(p.path, file);
+        if (await dev.stat(path)) return { ok: false, error: `${file} is there already` };
+        await dev.write(path, containerNew(req.kind, req.name, req.id || '01'));
+        return { ok: true, made: file };
+      }
+      case 'setdir': {
+        const p = at(req.at), dev = devOf(p);
+        const h = await hold({ ...p, inside: true });
+        if (!h.list.directory) return { ok: false, error: `${h.name} has no directory to change: that is a disk's` };
+        const d = openDisk(h.bytes);
+        if (req.name) d.disk.rawName = req.name;
+        if (req.id) d.disk.rawId = req.id;
+        if (req.rows) d.disk.setDirRows(req.rows);
+        await dev.write(p.path, d.done());
+        return { ok: true };
+      }
+      case 'validate': {
+        const p = at(req.at), dev = devOf(p);
+        const h = await hold({ ...p, inside: true });
+        if (!h.list.directory) return { ok: false, error: `${h.name} is not a disk` };
+        const d = openDisk(h.bytes), found = d.disk.validate();
+        await dev.write(p.path, d.done());
+        return { ok: true, did: found.length ? found : ['Nothing was wrong: the BAM is as the files say'] };
+      }
+      default: return { ok: false, error: 'Not a change' };
+    }
+  }
+
+  async function call(req: FmRequest, sender?: WebContents): Promise<FmResult> {
+    try {
+      switch (req.op) {
+        case 'places': {
+          const s = deps.settings(), host = ftpHost(s);
+          const folders: FmStart[] = [];
+          for (const f of deps.folders()) if (f.path && await pc.stat(f.path)) folders.push({ label: f.label, place: { dev: 'pc', path: f.path }, kind: 'folder' });
+          return { ok: true, places: [
+            { label: 'C64 Ultimate', place: { dev: 'ult', path: '/' }, kind: 'ultimate', note: host || 'no address is set' },
+            ...await drives(), ...folders,
+          ] };
+        }
+        case 'list': return { ok: true, listing: await listing(req.at) };
+        case 'cancel': stopped.add(req.job); return { ok: true };
+        case 'read': {
+          const p = at(req.at), dev = devOf(p);
+          if (p.inside) {
+            const h = await hold(p), [n] = placesOf(h.list, [req.id], h.name);
+            const f = containerRead(h.bytes, h.kind, n);
+            return { ok: true, bytes: f.data, name: hostFileName(f.item) };
+          }
+          const path = pathOf(p, req.id), s = await dev.stat(path);
+          if (!s || s.dir) return { ok: false, error: `${req.id} is not a file that is there` };
+          if ((s.size ?? 0) > HOLD_MAX) return { ok: false, error: `${req.id} is larger than ${HOLD_MAX / 1048576} MB` };
+          return { ok: true, bytes: await dev.read(path), name: req.id };
+        }
+        case 'dir': {
+          const p = at(req.at), h = await hold({ ...p, inside: true });
+          if (!h.list.directory) return { ok: false, error: `${h.name} has no directory to draw in: that is a disk's` };
+          const { disk } = openDisk(h.bytes);
+          return { ok: true, name: h.name, dir: { name: disk.rawName, id: disk.rawId, rows: disk.dirRows, free: disk.free, room: disk.dirRoom, kind: h.kind } };
+        }
+        case 'reveal': {
+          const p = at(req.at);
+          if (p.dev !== 'pc' || !p.path) return { ok: false, error: 'Only a folder of this computer is shown in its own file manager' };
+          deps.reveal(p.path);
+          return { ok: true };
+        }
+        default: {
+          const job = 'job' in req ? req.job : undefined;
+          try { return await inTurn(() => change(req, sender)); } finally { if (job != null) stopped.delete(job); }
+        }
+      }
+    } catch (e) {
+      if (e instanceof Stopped) return { ok: false, kind: 'cancelled', error: 'Stopped: what was done before that stays done' };
+      if (e instanceof Told) return { ok: false, kind: e.kind, error: e.message };
+      if (e instanceof FtpError && e.kind === 'password') return { ok: false, kind: 'password', error: e.message };
+      return { ok: false, error: say(e) };
+    }
+  }
+
+  return { call, close: () => ult.close() };
+}

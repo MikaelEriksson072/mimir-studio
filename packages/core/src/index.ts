@@ -46,7 +46,7 @@ export {
 } from './c64/crt';
 export { d64FileName, diskSectors, isDiskImage, looseChains, makeD64, parseD64, pastEndText, petsciiName, readD64File, sectorOwners, sectorsOnTrack, writeDiskFile, type D64File, type D64FileType, type D64Image, type LooseChain, type SectorOwner } from './c64/d64';
 export { nextSides, releaseOrder } from './c64/sides';
-export { C64_BACKGROUND, C64_BORDER, C64_TEXT, directoryProgram, directoryScreen, screenRowText, type DirPart, type DirScreen, type DirScreenRow } from './c64/dirlist';
+export { C64_BACKGROUND, C64_BORDER, C64_TEXT, directoryProgram, directoryProgramOf, directoryScreen, listScreen, screenRowText, type DirPart, type DirScreen, type DirScreenRow } from './c64/dirlist';
 export { tapeDirectory, tapeDirEntry, tapeScreen, type TapeDirEntry, type TapePart, type TapeScreen } from './c64/tapelist';
 export { PIRATESLAYER_SIGNATURE, pirateSlayerFileList, pirateSlayerFileName, pirateSlayerPrg, readPirateSlayerDisk, type PirateSlayerBoot, type PirateSlayerDisk, type PirateSlayerFile, type PirateSlayerKey, type PirateSlayerVersion } from './c64/pirateslayer';
 export { paraProtectFileList, paraProtectFileName, paraProtectPrg, readParaProtectDisk, type ParaProtectBoot, type ParaProtectDisk, type ParaProtectFile, type ParaProtectKind, type ParaProtectRequest, type ParaProtectStepping } from './c64/paraprotect';
@@ -222,7 +222,15 @@ export { safeStem, sourceStem } from './util/names';
 export { fileOffsetBases, offsetText } from './offsets';
 export { charsetFile, fileStem, isLibraryFileName, LIBRARY_EXT, libraryExt, LIBRARY_FOLDERS, LIBRARY_INDEX, LIBRARY_KINDS, LIBRARY_MAX_BYTES, LIBRARY_SNAPSHOT_MAX_BYTES, libraryMaxBytes, LIBRARY_READS, libraryHash, libraryIndexJson, libraryItems, libraryRange, librarySourceText, libraryStem, readLibraryFile, readLibraryIndex, safeFileName, sidWithTexts, spriteFile, uniqueLibraryName, type LibraryColors, type LibraryDigi, type LibraryEntry, type LibraryFile, type LibraryItem, type LibraryKind, type LibrarySource } from './library';
 export { knownRoutines, learnable, learnProject, learnRoutine, readRoutineLibrary, ROUTINE_MAX, ROUTINE_MIN, routineAt, routineSuggestions, sameRoutine, startsRoutine, type KnownRoutine, type Routine, type RoutineMatch } from './routines';
-export { DiskEdit, diskKindOf, diskName, type DiskEntry, type DiskFileType, type DiskKind } from './c64/diskedit';
+export { DISK_KINDS, DiskEdit, diskKindOf, diskName, type DiskEntry, type DiskFileType, type DiskKind } from './c64/diskedit';
+export { isLnx, lnxFileBytes, makeLnx, readLnx, type LnxArchive, type LnxFile, type LnxType } from './c64/lnx';
+export { isPc64, makePc64, pc64Name, pc64TypeOf, readPc64, PC64_HEADER, type Pc64Type } from './c64/pc64';
+export {
+  c64FileOfHost, CONTAINER_KINDS, containerAdd, containerKindOf, containerKindOfName, containerList, containerNew, containerRead, containerRemove,
+  containerRename, containerSame, hostFileBytes, hostFileName, openDisk,
+  type C64File, type C64FileType, type ContainerChange, type ContainerItem, type ContainerKind, type ContainerList, type NewContainerKind,
+} from './c64/container';
+export { DIR_ART_LINES, DIR_TYPES, dirArtBytes, dirArtCode, dirArtIsLine, dirArtLine, dirArtLines, dirArtRow, dirArtScreen, dirArtText, type DirArtRow } from './c64/dirart';
 export {
   ULTIMATE_AUDIO_PORT, ULTIMATE_AUDIO_RATE, ULTIMATE_AUDIO_SAMPLES, ULTIMATE_VIDEO_LINES, ULTIMATE_VIDEO_PORT, ULTIMATE_VIDEO_WIDTH, UltimateFrames, UltimateSound,
   ultimateAudioOf, ultimateAudioPacket, ultimateAudioRate, ultimateFrameRgba, ultimatePalette, ultimateVideoPacket,

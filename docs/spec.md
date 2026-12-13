@@ -9146,8 +9146,10 @@ Med `-binarymonitor` (TCP 6502) kan appen: sätta brytpunkter från listningen, 
 | `project:forget` | renderer → main | `{ file }` → listan: ett projekt struket ur listan över de senaste (mappen rörs inte) |
 | `prg:open` | renderer → main | `{ paths?, zeroPage? }` → `OpenedPrg[]` (`LoadedFile`, för en VICE-snapshot också `vsf`, `entries`, `start` och `snapshot`, 13.7) |
 | `disk:open` | renderer → main | `{ path? }` → `{ path, name, bytes }` för en `.d64` (dialog om sökväg saknas; `null` om den avbryts) |
-| `ultimate:call` | renderer → main | `{ op, … }` → `{ ok, … }` eller `{ ok: false, kind, error }`: ett anrop till C64 Ultimaten på adressen i inställningarna (13.2i). `op`: `info` (med `host`/`password` för en adress som inte sparats), `find`, `machine`, `start`, `play`, `mount`, `drive`, `read`, `write`, `type`, `watch` (enhetens bild och ljud, eller med `memory` bilden ritad ur minnet, 13.2j); `input` och `key` (tangenter och joystick, 13.2k); kastar aldrig, felet kommer i ord |
+| `ultimate:call` | renderer → main | `{ op, … }` → `{ ok, … }` eller `{ ok: false, kind, error }`: ett anrop till C64 Ultimaten på adressen i inställningarna (13.2i). `op`: `info` (med `host`/`password` för en adress som inte sparats), `find`, `machine`, `start`, `play`, `mount`, `mountPath` (en avbild som är en fil på enheten, 13.5u), `drive`, `read`, `write`, `type`, `watch` (enhetens bild och ljud, eller med `memory` bilden ritad ur minnet, 13.2j); `input` och `key` (tangenter och joystick, 13.2k); kastar aldrig, felet kommer i ord |
 | `ultimate:stream` | main → renderer | det som kommer av en bevakad C64 Ultimate (13.2j): `{ kind: 'frame', number, width, height, pixels, lost }`, `{ kind: 'sound', samples, rate }`, `{ kind: 'note', text }` eller `{ kind: 'end', error? }`, till fönstret som bad om det |
+| `files:call` | renderer → main | `{ op, … }` → `{ ok, … }` eller `{ ok: false, error, kind? }`: filhanteraren (13.5u). En plats är `{ dev: 'pc' \| 'ult', path, inside? }` (en mapp på datorn, en på C64 Ultimaten över FTP, eller med `inside` en fil där som håller C64-filer). `op`: `places`, `list`, `copy` (`from`, `ids`, `to`, `move?`, `over?: 'ask' \| 'yes' \| 'skip'`, `as?: 'plain' \| 'pc64'`, `job?`; med `ask` och namn som redan finns görs inget och de kommer i `exists`), `cancel`, `delete`, `mkdir`, `rename`, `new` (en tom avbild), `read`, `dir` och `setdir` (en disks katalog som den står), `validate`, `reveal`. Undantaget från sökvägspolicyn (4.2): vilken mapp som helst på datorn; det som tas bort där går till papperskorgen |
+| `files:progress` | main → renderer | `{ job, name, done, total }`: hur långt en kopiering eller borttagning kommit, till fönstret som bad om den |
 | `media:restore` | renderer → main | `{ disks?, tapes? }` (sökvägar) → `{ disks, tapes }`, per avbild `{ path, name, bytes }` eller `{ path, name, error }`: avbilderna ett projekt hade monterade, lästa igen när det öppnas (13.5t); ingen dialog, så bara avbilder användaren monterat från en dialog förut (eller i en mapp vald i sessionen) läses |
 | `file:smart` | renderer → main | `{ zeroPage? }` → `{ files, disk, project, asm, left, problems }`: **Smart attach** (13.4b), en dialog för alla slags filer, var och en läst som dess filändelse säger; mapparna får användas under sessionen (`null` om dialogen avbryts) |
 | `export:write` | renderer → main | `{ dir \| target, files: Record<string, string \| Uint8Array> }` → `{ dir, written: string[] }`; `target`: `pick` (mappdialog), `temp` (ny mapp i temp), `project` (projektets `source`), `build` (projektets `build`, utan projekt en ny mapp i temp) |
@@ -11407,6 +11409,144 @@ har disken tillbaka och filen markerad, ett projekt gjort av det har dem i proje
 stället och projektet öppnat igen har sin egen disk i station 8 med den andra efter, efter omstart öppnas det från
 startskärmen med disken och säger till om en som är borta, och ett omladdat fönster har disken kvar; ett band på
 samma sätt, med filen markerad i Tape-fliken.
+
+
+### 13.5u Filhanteraren (två sidor, C64 Ultimate över FTP, avbilder som mappar, directory art)
+
+Användaren, med en bild av ett program med två fillistor (enheten till vänster, datorns disk till höger; knapparna
+Delete, MakeDir, Rename, Create Disk, Info, Select All, Edit Disk): "Skapa en disk hanterare typ en enklare 'total
+commander', skall kunna hitta c64 ultimated genom ftp. Skall även kunna jobba med alla c64 formanten och disk/tape
+typer. Flytta .prg filer, skapa directory art och annat som du kan tänka dig är bra att ha."
+
+Titelradens knapp **Files** (och paletten: *Files: the file manager …*) öppnar fönstret *Files*: två sidor bredvid
+varandra, kommandon över dem, en statusrad under. En sida visar en **plats**:
+
+- en mapp på datorn (`This PC` är listan över enheterna),
+- en mapp på C64 Ultimaten, över **FTP** mot adressen i inställningarna (13.2i) med enhetens nätverkslösenord,
+- eller en fil där som **håller C64-filer**, som man går in i som i en mapp: en diskavbild (`.d64`, `.d71`,
+  `.d81`, `.g64`), ett band (`.tap`), ett bandarkiv (`.t64`) eller ett Lynx-arkiv (`.lnx`). Det gäller på datorn
+  och på enheten lika.
+
+**Tangenterna** är en filkommanderares: Tab till andra sidan, Enter in i en mapp eller avbild, Backspace upp,
+Insert eller mellanslag markerar, Ctrl+A alla, **F5** kopierar och **F6** flyttar till andra sidan, **F7** ny mapp,
+**F8**/Delete tar bort, **F2** byter namn, Ctrl+R läser om, Ctrl+L går till en inskriven sökväg. Utan något
+markerat tar ett kommando raden markören står på. Klick flyttar markören, Ctrl+klick markerar, Shift+klick ett
+område; rader dras till andra sidan (kopierar, med Shift flyttar). Kolumnerna (Name, Size, Kind, Date) sorterar;
+i en avbild är ordningen från början katalogens egen (ett tredje klick ger den tillbaka). *Filter* smalnar av
+namnen. Platserna minns fönstret (`kr.files`), liksom hur C64-filer skrivs ut.
+
+**Mellan platserna:**
+
+| Från → till | Vad som händer |
+|---|---|
+| mapp → mapp | filer och mappar med allt i (dator ↔ dator, dator ↔ enhet, enhet ↔ enhet). Flytt inom samma filsystem är ett namnbyte (på enheten `RNFR`/`RNTO`), annars kopia och sedan borttagning |
+| mapp → avbild | filen blir en C64-fil: `.prg`, `.seq`, `.usr` och `.del` ger typen och tas bort ur namnet, annat blir ett program med hela namnet; namnet kortas till 16 tecken (sägs). En PC64-fil (`.p00`, `.s00`, `.u00`) går in med namnet i sitt huvud, byte för byte. En mapp eller en annan avbild går inte in (sägs) |
+| avbild → mapp | `NAMN.prg` (`.seq`, `.usr`), eller med valet *Out of an image as: PC64* `.p00`/`.s00`/`.u00`, som behåller namnets byte. Två filer med samma namn ger ` (2)` |
+| avbild → avbild | filen med sitt namns 16 byte som de är |
+
+Finns namnet redan frågar fönstret först (*Write over* / *Skip those*); ingenting är då gjort. En flytt tar bara
+bort det som verkligen kom fram: i en avbild läses filen tillbaka och jämförs innan källan rörs. Ett jobb visar hur
+långt det kommit och har *Stop* (det som är gjort förblir gjort).
+
+**Vad som går att ändra i en avbild** (`packages/core/src/c64/container.ts`):
+
+| Slag | Ändras |
+|---|---|
+| D64, D71, D81 | allt (`DiskEdit`): filer in, ut, nytt namn, diskens namn och ID, katalogens ordning |
+| G64 | detsamma genom sektorerna: en ändrad sektors datablock skrivs där det låg (`writeG64Sectors`), så resten av spåren (ett kopieringsskydds bitar) står kvar. Går en sektor inte att skriva vägras ändringen |
+| T64, LNX | skrivs om med de filer de då håller (T64: bara program; ett LNX med REL-filer skrivs inte om) |
+| TAP | bara ett band som helt består av filer i KERNAL:ens eget format, lästa utan fel (ett band gjort här är ett sådant). Ett turboband är skrivskyddat: filerna kopieras ut ur det, och sidfoten säger varför |
+
+`DiskEdit` (`diskedit.ts`) fick för detta **D71** (70 spår, sida 2:s BAM i 53/0, 1328 block), filers placering
+**som VICE:s c1541** också över flera spår (närmaste spår till katalogen, steg 10/6/1, bytet av sida) — jämfört
+sektorkedja för sektorkedja mot c1541 för d64, d71 och d81 — och katalogen som den står (`dirRows`, `setDirRows`,
+`rawName`, `rawId`, `readEntry`, `removeEntry`, `renameRaw`, `add` med namnets byte). Nytt är också `lnx.ts`
+(Lynx läst och skrivet), `pc64.ts` (PC64-filer) och `dirart.ts`.
+
+**Kommandona** utöver tangenternas: *New disk…* (en ny, tom D64, D71, D81, T64, TAP eller LNX i mappen, på datorn
+eller på enheten), *Edit directory…* (nedan), *Info* (vad raden är: block, byte, laddadress, namnets byte, en
+avbilds slag och lediga block), *Open in Mimir* (filerna öppnas som om de släpptes på fönstret) och knappen till
+enheten, som heter efter vad raden är: *Run on the Ultimate* (ett program: återställs, läggs i minnet, RUN),
+*Start on the Ultimate* (`.crt`), *Play on the Ultimate* (`.sid`, `.mod`), *Into drive A* (en diskavbild). En
+avbild som är en fil **på enheten** sätts i station A som filen själv (`PUT drives/a:mount?image=<sökväg>`,
+`Ultimate.mountPath`, `ultimate:call` med `op: 'mountPath'`), så det C64:an sparar hamnar i den; en avbild på
+datorn går dit som en kopia, som förut.
+
+Det som tas bort på datorn går till **papperskorgen**; på enheten och i en avbild är det borta (fönstret frågar
+först och säger vilket). Kanalen är undantaget från sökvägspolicyn (4.2): en filhanterare går dit användaren går,
+så den listar och ändrar vilken mapp som helst på datorn; inget den läser läggs till de mappar andra kanaler får
+använda.
+
+**FTP** (`packages/core/src/node/ftp.ts`, `FtpClient`): en egen klient för det enhetens server kan (firmwarens
+`software/network/ftpd.cc`): `USER`/`PASS` (lösenordet är nätverkslösenordet; fel ger `530` och sägs med var det
+ställs in), `FEAT`, `MLSD` (annars `LIST`), `RETR`, `STOR`, `DELE`, `RMD`, `MKD`, `RNFR`/`RNTO`, `SIZE`, bara
+passivt läge, binärt. Kommandona går ett i taget på en anslutning som hålls öppen och öppnas igen när enheten
+stängt den (fem minuters tystnad); enheten tar fyra sessioner. En tom fil kan inte skickas (servern skapar filen
+först när de första byten kommer; sägs). En avbild på enheten läses hel (`RETR`), ändras och skrivs hel (`STOR`).
+Inget sparas mellan två förfrågningar, så det C64:an själv skrivit till en monterad disk under tiden läses, inte
+skrivs över av en gammal kopia; en post i en avbild anges med sin plats och sitt namns byte, och en förfrågan vars
+post inte längre finns där vägras (*… has changed since it was listed*). En sökväg får inga styrtecken (en
+radbrytning vore ett eget kommando till servern; schemat). Utan adress säger enhetens sida det och har *C64
+Ultimate window…* och *Find on the network* (sökningen i 13.2i; en hittad adress sparas).
+
+**Directory art** (*Edit directory…*, på disken sidan står i eller diskavbilden under markören): det `LOAD"$",8`
+och `LIST` visar är katalogens poster i sin ordning, var och en med sina block, sitt namns 16 byte och sin typ. Så
+ritas linjer med poster utan fil bakom (en DEL om 0 block, spår 0), de riktiga filerna läggs där bilden vill ha
+dem, och ett namns byte kan vara vilka som helst. Editorn har tre delar:
+
+- **As a C64 lists it**: skärmen som kärnans listningsemulering (`dirlist.ts`, 13.5) ger av katalogen som den står
+  i editorn, med VICE:s teckenrom, så ett namn med styrkoder ser ut som det kommer att göra. Ett klick på en rad
+  väljer posten.
+- **Posterna**: diskens namn, dess ID, och varje post (block, namn ritat i PETSCII, typ; en ikon för en post med fil
+  bakom). *▲ Up* / *▼ Down* (Alt+↑/↓) flyttar, *+ Line…* lägger in en färdig linje (streck, stjärnor, ramens
+  överkant, sidor och underkant, rundad ram, rutmönster, tom rad …), *Duplicate* en linje med samma namn, *Remove*
+  tar bort en linje (en post med fil bakom tas bort i filhanteraren, som också ger blocken tillbaka), och en text
+  blir rader om 16 tecken (*Add as lines*, centrerat eller inte).
+- **Namnets byte**: 16 celler (5 för ID:t) med markör. En bokstav skrivs som sin versal, med Shift som tangentens
+  grafiktecken; Shift+mellanslag är det skiftade mellanslaget (`$a0`) som ett namn slutar vid; eller klicka ett
+  tecken i paletten (PETSCII `$20`–`$5f` och `$a0`–`$df`). *Centre*, *Clear*, *Fill to the end*. För en post också
+  typ, *Blocks* (talet listningen visar, vad filen än tar), *Locked <* och *Closed*.
+
+Inget skrivs förrän *Save to the disk* (`files:call` med `op: 'setdir'`: namn, ID och posterna som de står).
+*Undo* (Ctrl+Z, 200 steg), *Revert* (som på disken), *Lower case set* (samma byte, andra former) och *Validate*
+(diskens BAM räknad om från filerna som drivens V-kommando; linjer utan fil bakom står kvar). Lämnas editorn med
+osparade ändringar frågar den (*Save and go back* / *Discard them* / *Keep editing*).
+
+Skrivbordet: `apps/desktop/electron/main/files.ts` (`createFiles`: datorns filsystem och enhetens bakom samma
+gränssnitt, avbilderna, kopiera/flytta/ta bort/ny mapp/nytt namn/ny avbild/läs/katalogen/validera, jobb med
+förlopp och stopp), kanalerna `files:call` och `files:progress` (13.4), `components/FileManager.tsx` och
+`components/DirArt.tsx`. FTP-porten är 21; `MIMIR_ULTIMATE_FTP_PORT` är en annan bara för testerna, vars låtsade
+server inte står på port 21.
+
+Mina val, inte användarens ord: ett fönster över appen (inte en flik), tangenterna F5–F8 som i en filkommanderare,
+papperskorgen på datorn, frågan före överskrivning, PC64 som val, att en avbild på enheten ändras på plats över
+FTP, att *Into drive A* sätter i enhetens egen fil, och allt i directory art-editorn utöver att den finns.
+
+Inte byggt: REL-filer in i en avbild (de läses ut som en följd av byte), `.g71`, `.d80`/`.d82`, `.crt` och `.sid`
+som mappar, GEOS-filer, CMD-partitioner och 1581-underkataloger, en katalog över mer än katalogspåret, visning av
+en fils innehåll (hex/BASIC) i fönstret, jämförelse av två mappar, filer släppta från Utforskaren på en sida, flera
+jobb samtidigt, FTP mot annat än enheten i inställningarna, `.zip`.
+
+Inte provat mot den riktiga enheten av den som bygger (nätverkslösenordet skrivs av användaren): vad dess rot
+heter, om `STOR` skriver över en fil som finns (filhanteraren tar därför bort den först), om `RMD` tar en mapp som
+inte är tom (mappens innehåll tas bort först), hur fort en D81 går över Wi-Fi, och `mount` med en sökväg.
+
+Testat: `packages/core/test/diskedit.test.ts` (D71; filer över många spår mot c1541 för d64, d71 och d81;
+katalogen som den står), `container.test.ts` (20 tester: varje slag listat, läst, ändrat och nygjort; ett
+turboband skrivskyddat; G64 genom sektorerna; Lynx; PC64; namnen till och från datorn; directory art),
+`ftp.test.ts` (8 tester mot en låtsad server som svarar ordagrant som firmwarens: listning med MLSD och LIST,
+läsa, skriva, ta bort, mappar, nytt namn, fel lösenord, sessionsgränsen, en stängd anslutning),
+`ultimate.test.ts` (`mountPath`); `apps/desktop/test/files.test.ts` (17 tester: platserna, en mapp, en ny disk,
+kopiera in med fråga/hoppa över/skriv över, ut som de är och som PC64, flytt mellan avbilder, en post som inte är
+som den listades, mappar kopierade och flyttade, papperskorgen, katalogen läst och skriven, validering, stopp,
+inga radbrytningar i en sökväg; mot enheten: roten, filer och mappar dit och hem, in i en avbild på enheten och
+ändra den där, mappar och avbilder gjorda, namnbyte, flytt som `RNFR`/`RNTO`, en mapp med innehåll borttagen, ny
+anslutning efter att enheten stängt, fel lösenord och saknad adress i ord) och e2e `files.spec.ts` (två tester:
+knappen, en mapp, *New disk…*, in i avbilden, F5 med markeringar, frågan andra gången, *Edit directory…* med en
+linje tillagd, flyttad, omskriven och sparad, en fil borttagen ur avbilden efter fråga, *Open in Mimir*; och
+enhetens sida: utan adress, roten över FTP, en fil dit och en hem, en D81 gjord på enheten och ett program
+kopierat in i den där, programmet kört på enheten, avbilden i station A som filen själv, platserna kvar nästa
+gång).
 
 
 ### 13.6 Terminal

@@ -137,6 +137,7 @@ export async function ultimateCall(req: UltimateRequest, settings: ToolchainSett
       case 'start': return { ok: true, at: u.shown, did: await u.start(req.start) };
       case 'play': if (req.kind === 'sid') await u.playSid(req.file, req.song); else await u.playMod(req.file); return { ok: true, at: u.shown };
       case 'mount': await u.mount(req.drive, req.image, req.type, req.mode); return { ok: true, at: u.shown, drives: await u.drives().catch(() => []) };
+      case 'mountPath': await u.mountPath(req.drive, req.path, undefined, req.mode); return { ok: true, at: u.shown, drives: await u.drives().catch(() => []) };
       case 'drive':
         if (req.cmd === 'eject') await u.eject(req.drive); else await u.drive(req.drive, req.cmd);
         return { ok: true, at: u.shown, drives: await u.drives().catch(() => []) };

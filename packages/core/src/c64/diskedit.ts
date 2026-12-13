@@ -1,14 +1,19 @@
 /* =====================================================================
- * Disk images made and changed: a 1541 disk (.d64, 35 tracks; one of 40 or 42 is read, and written on its first 35)
- * and a 1581 disk (.d81, 80 tracks of 40 sectors). A DiskEdit is an image with its directory, its block availability
- * map (BAM) and its files' sector chains kept in step: a file added takes free sectors as the drive's DOS picks them
- * (from the track next to the directory's outwards; 10 sectors apart on a 1541, one after the other on a 1581), a
- * file removed gives its sectors back, and validate() works the BAM out again from the files, as the drive's V command.
+ * Disk images made and changed: a 1541 disk (.d64, 35 tracks; one of 40 or 42 is read, and written on its first 35),
+ * a 1571 disk (.d71, both sides: 70 tracks) and a 1581 disk (.d81, 80 tracks of 40 sectors). A DiskEdit is an image
+ * with its directory, its block availability map (BAM) and its files' sector chains kept in step: a file added takes
+ * free sectors as VICE's c1541 picks them (its first on the track nearest the directory's that has a free one; the
+ * next 10 sectors on on a 1541, 6 on a 1571, one on a 1581; from a full track on to the next one away from the
+ * directory, at the sector the step gives), a file removed gives its sectors back, and validate() works the BAM out
+ * again from the files, as the drive's V command.
  *
  * The layouts, as VICE's c1541 writes them (its images and these are the same, byte for byte, for the same files):
  *   D64  18/0  the link to the directory (18/1), "A", then four bytes a track from byte 4: how many sectors are free
  *              and a bit a sector (set: free); the disk's name at $90 (16, padded with $a0), its ID at $a2, "2A" at $a5
  *        18/1… the directory, eight entries a sector, the next sector three on
+ *   D71  18/0  as a D64's, with $80 at byte 3 (two sides) and, from $dd, how many sectors are free on each of the
+ *              tracks 36-70; 53/0 has their bits, three bytes a track. Track 53 (the directory's on the other side)
+ *              is taken whole and has no files
  *   D81  40/0  the link to the directory (40/3), "D", the name at 4, the ID at $16, "3D" at $19
  *        40/1  the BAM of tracks 1-40: the link to 40/2, "D", $bb, the ID, $c0, and from $10 six bytes a track: how
  *              many sectors are free and 40 bits; 40/2 the same for tracks 41-80
@@ -18,7 +23,7 @@
  * ===================================================================== */
 import { petsciiName } from './d64';
 
-export type DiskKind = 'd64' | 'd81';
+export type DiskKind = 'd64' | 'd71' | 'd81';
 export type DiskFileType = 'DEL' | 'SEQ' | 'PRG' | 'USR' | 'REL' | 'CBM';
 const TYPES: (DiskFileType | null)[] = ['DEL', 'SEQ', 'PRG', 'USR', 'REL', 'CBM', null, null];
 
@@ -33,9 +38,16 @@ export interface DiskEntry {
 }
 
 const D64_SIZES: Record<number, number> = { 174848: 35, 175531: 35, 196608: 40, 197376: 40, 205312: 42, 206114: 42 };
+const D71_SIZES: readonly number[] = [349696, 351062];
 const D81_SIZES: readonly number[] = [819200, 822400];
-/** what kind of image bytes are, by their size: null for neither */
-export const diskKindOf = (b: Uint8Array): DiskKind | null => (D64_SIZES[b.length] ? 'd64' : D81_SIZES.includes(b.length) ? 'd81' : null);
+/** what kind of image bytes are, by their size: null for none of them */
+export const diskKindOf = (b: Uint8Array): DiskKind | null => (D64_SIZES[b.length] ? 'd64' : D71_SIZES.includes(b.length) ? 'd71' : D81_SIZES.includes(b.length) ? 'd81' : null);
+/** a new image's size, and how many blocks an empty disk has free */
+export const DISK_KINDS: Record<DiskKind, { label: string; size: number; blocks: number; drive: string }> = {
+  d64: { label: 'D64', size: 174848, blocks: 664, drive: '1541' },
+  d71: { label: 'D71', size: 349696, blocks: 1328, drive: '1571' },
+  d81: { label: 'D81', size: 819200, blocks: 3160, drive: '1581' },
+};
 
 /** a name as the disk has it: 16 bytes of PETSCII padded with $a0 (letters in upper case, as typed on a C64) */
 export function diskName(name: string, n = 16): Uint8Array {
@@ -60,22 +72,27 @@ export class DiskEdit {
 
   constructor(bytes: Uint8Array) {
     const kind = diskKindOf(bytes);
-    if (!kind) throw new Error(`not a .d64 or .d81 disk image: ${bytes.length} bytes (a D64 has 174848, a D81 819200)`);
+    if (!kind) throw new Error(`not a .d64, .d71 or .d81 disk image: ${bytes.length} bytes (a D64 has 174848, a D71 349696, a D81 819200)`);
     this.kind = kind; this.bytes = bytes;
-    this.tracks = kind === 'd81' ? 80 : D64_SIZES[bytes.length];
+    this.tracks = kind === 'd81' ? 80 : kind === 'd71' ? 70 : D64_SIZES[bytes.length];
     this.dirTrack = kind === 'd81' ? 40 : 18;
-    this.bamTracks = kind === 'd81' ? 80 : 35;
+    this.bamTracks = kind === 'd81' ? 80 : kind === 'd71' ? 70 : 35;
   }
 
   /** a new, formatted disk: empty, with a name and an ID (two characters) */
   static format(kind: DiskKind, name = '', id = '01'): DiskEdit {
-    const d = new DiskEdit(new Uint8Array(kind === 'd81' ? 819200 : 174848));
+    const d = new DiskEdit(new Uint8Array(DISK_KINDS[kind].size));
     d.formatDisk(name, id);
     return d;
   }
 
   /* ---- sectors ---- */
-  sectorsOn(t: number): number { return this.kind === 'd81' ? 40 : t <= 17 ? 21 : t <= 24 ? 19 : t <= 30 ? 18 : 17; }
+  sectorsOn(t: number): number {
+    if (this.kind === 'd81') return 40;
+    // (a 1571's second side has the first one's zones again)
+    const u = this.kind === 'd71' && t > 35 ? t - 35 : t;
+    return u <= 17 ? 21 : u <= 24 ? 19 : u <= 30 ? 18 : 17;
+  }
   has(t: number, s: number): boolean { return Number.isInteger(t) && Number.isInteger(s) && t >= 1 && t <= this.tracks && s >= 0 && s < this.sectorsOn(t); }
   offset(t: number, s: number): number {
     if (!this.has(t, s)) throw new RangeError(`there is no track ${t} sector ${s} on the disk (tracks 1-${this.tracks}, ${this.kind === 'd81' ? '40 sectors each' : '17 to 21 sectors each'})`);
@@ -91,33 +108,37 @@ export class DiskEdit {
 
   /* ---- the BAM ---- */
   private get header(): number { return this.offset(this.dirTrack, 0); }
-  /** where a track's BAM entry is: its count of free sectors, then its bits; -1 for a track the BAM has none for */
-  private bamAt(t: number): number {
+  /** where a track's count of free sectors is in the BAM; -1 for a track the BAM has none for */
+  private countAt(t: number): number {
     if (t < 1 || t > this.bamTracks) return -1;
-    if (this.kind === 'd64') return this.header + 4 * t;
-    return this.offset(40, t <= 40 ? 1 : 2) + 0x10 + 6 * ((t - 1) % 40);
+    if (this.kind === 'd81') return this.offset(40, t <= 40 ? 1 : 2) + 0x10 + 6 * ((t - 1) % 40);
+    return t > 35 ? this.header + 0xdd + (t - 36) : this.header + 4 * t;
+  }
+  /** where a track's bits are (set: the sector is free) */
+  private bitsAt(t: number): number {
+    if (t < 1 || t > this.bamTracks) return -1;
+    return this.kind === 'd71' && t > 35 ? this.offset(53, 0) + 3 * (t - 36) : this.countAt(t) + 1;
   }
   isFree(t: number, s: number): boolean {
-    const b = this.bamAt(t);
-    return this.has(t, s) && b >= 0 && !!(this.bytes[b + 1 + (s >> 3)] & (1 << (s & 7)));
+    const b = this.bitsAt(t);
+    return this.has(t, s) && b >= 0 && !!(this.bytes[b + (s >> 3)] & (1 << (s & 7)));
   }
   /** a sector taken (true when it was free) */
   allocate(t: number, s: number): boolean {
     if (!this.isFree(t, s)) { this.offset(t, s); return false; }
-    const b = this.bamAt(t);
-    this.bytes[b + 1 + (s >> 3)] &= ~(1 << (s & 7)); this.bytes[b]--;
+    this.bytes[this.bitsAt(t) + (s >> 3)] &= ~(1 << (s & 7)); this.bytes[this.countAt(t)]--;
     return true;
   }
   /** a sector given back (true when it was taken) */
   release(t: number, s: number): boolean {
-    const b = this.bamAt(t);
+    const b = this.bitsAt(t);
     this.offset(t, s);
     if (b < 0 || this.isFree(t, s)) return false;
-    this.bytes[b + 1 + (s >> 3)] |= 1 << (s & 7); this.bytes[b]++;
+    this.bytes[b + (s >> 3)] |= 1 << (s & 7); this.bytes[this.countAt(t)]++;
     return true;
   }
   /** how many sectors of a track are free */
-  freeOn(t: number): number { const b = this.bamAt(t); return b < 0 ? 0 : this.bytes[b]; }
+  freeOn(t: number): number { const b = this.countAt(t); return b < 0 ? 0 : this.bytes[b]; }
   /** "blocks free", as the drive counts them: the directory's track left out */
   get free(): number { let n = 0; for (let t = 1; t <= this.bamTracks; t++) if (t !== this.dirTrack) n += this.freeOn(t); return n; }
 
@@ -137,12 +158,17 @@ export class DiskEdit {
   formatDisk(name: string, id: string): void {
     const b = this.bytes, total = this.sectors * 256;
     b.fill(0, 0, total);
-    if (this.kind === 'd64') {
+    if (this.kind !== 'd81') {
       const h = this.header;
       b[h] = 18; b[h + 1] = 1; b[h + 2] = 0x41;
       for (let t = 1; t <= 35; t++) { const n = this.sectorsOn(t), e = h + 4 * t; b[e] = n; b[e + 1] = 0xff; b[e + 2] = 0xff; b[e + 3] = (1 << (n - 16)) - 1; }
       b.fill(0xa0, h + 0x90, h + 0xab);
       b[h + 0xa5] = 0x32; b[h + 0xa6] = 0x41;
+      if (this.kind === 'd71') {
+        b[h + 3] = 0x80;
+        // (the other side: its counts here, its bits in 53/0; track 53 itself is taken whole)
+        for (let t = 36; t <= 70; t++) { if (t === 53) continue; const n = this.sectorsOn(t), e = this.bitsAt(t); b[this.countAt(t)] = n; b[e] = 0xff; b[e + 1] = 0xff; b[e + 2] = (1 << (n - 16)) - 1; }
+      }
       this.allocate(18, 0); this.allocate(18, 1);
       b[this.offset(18, 1) + 1] = 0xff;
     } else {
@@ -210,8 +236,9 @@ export class DiskEdit {
     return out;
   }
   /** a file's bytes (a PRG's with its load address first) */
-  read(name: string): Uint8Array {
-    const f = this.need(name, 'read');
+  read(name: string): Uint8Array { return this.readEntry(this.need(name, 'read')); }
+  /** the same by its entry: two files of a disk may have one name */
+  readEntry(f: DiskEntry): Uint8Array {
     if (f.type === 'CBM') throw new Error(`"${f.name}" is a partition, not a file: its sectors are read one by one`);
     const c = this.chain(f), parts: Uint8Array[] = [];
     c.forEach(([t, s], i) => { const sec = this.sector(t, s); parts.push(sec.subarray(2, i === c.length - 1 ? Math.max(2, sec[1] + 1) : 256)); });
@@ -221,30 +248,39 @@ export class DiskEdit {
     return out;
   }
 
-  /** the tracks a file's sectors are looked for on: from the one next to the directory's outwards, below it first */
-  private trackOrder(): number[] {
-    const out: number[] = [];
-    for (let d = 1; d < this.bamTracks; d++) { if (this.dirTrack - d >= 1) out.push(this.dirTrack - d); if (this.dirTrack + d <= this.bamTracks) out.push(this.dirTrack + d); }
-    return out;
-  }
   /** the next free sector for a file whose last one was `prev` (null: its first), taken; null when the disk is full */
   private nextSector(prev: [number, number] | null): [number, number] | null {
-    const step = this.kind === 'd81' ? 1 : 10;
-    const order = this.trackOrder();
     const onTrack = (t: number, from: number): number => { const n = this.sectorsOn(t); for (let i = 0; i < n; i++) { const s = (from + i) % n; if (this.isFree(t, s)) return s; } return -1; };
-    if (prev && this.freeOn(prev[0]) > 0) {
-      const n = this.sectorsOn(prev[0]);
+    const take = (t: number, from: number): [number, number] | null => {
+      const got = this.freeOn(t) > 0 ? onTrack(t, from) : -1;
+      if (got < 0) return null;
+      this.allocate(t, got);
+      return [t, got];
+    };
+    if (!prev) {
+      // a file's first sector: on the track nearest the directory's that has one free (below it before above it)
+      for (let d = 1; d < this.bamTracks; d++) for (const t of [this.dirTrack - d, this.dirTrack + d]) {
+        const got = t >= 1 && t <= this.bamTracks ? take(t, 0) : null;
+        if (got) return got;
+      }
+      return null;
+    }
+    // the next one: a step on along the track (past its end: from its start again, one less on a 1541 and a 1571)
+    const step = this.kind === 'd81' ? 1 : this.kind === 'd71' ? 6 : 10;
+    const stepped = (t: number): number => {
+      const n = this.sectorsOn(t);
       let s = prev[1] + step;
-      if (s >= n) { s -= n; if (s > 0 && this.kind === 'd64') s--; }
-      const got = onTrack(prev[0], s);
-      if (got >= 0) { this.allocate(prev[0], got); return [prev[0], got]; }
-    }
-    // (the tracks after the last one's in the order, then those before: a file goes on away from the directory)
-    const at = prev ? order.indexOf(prev[0]) : -1;
-    for (const t of [...order.slice(at + 1), ...order.slice(0, at + 1)]) {
-      const got = this.freeOn(t) > 0 ? onTrack(t, 0) : -1;
-      if (got >= 0) { this.allocate(t, got); return [t, got]; }
-    }
+      if (s >= n) { s -= n; if (s > 0 && this.kind !== 'd81') s--; }
+      return s;
+    };
+    // then the tracks on, away from the directory, at that sector; and when that side is full the other one's from
+    // the directory out, a step from sector 0
+    const down: number[] = [], up: number[] = [];
+    for (let t = Math.min(prev[0], this.dirTrack) - 1; t >= 1; t--) down.push(t);
+    for (let t = Math.max(prev[0], this.dirTrack) + 1; t <= this.bamTracks; t++) up.push(t);
+    const [on, other] = prev[0] < this.dirTrack ? [down, up] : [up, down];
+    for (const t of [prev[0], ...on]) { const got = take(t, stepped(t)); if (got) return got; }
+    for (const t of other) { const got = take(t, step); if (got) return got; }
     return null;
   }
   /** a free entry of the directory, a new directory sector taken for it when all are full; null when there is no room */
@@ -252,6 +288,7 @@ export class DiskEdit {
     const dir = this.dirSectors();
     for (const [t, s] of dir) for (let e = 0; e < 8; e++) { const at = this.offset(t, s) + e * 32; if (!this.bytes[at + 2]) return at; }
     const [lt, ls] = dir[dir.length - 1], n = this.sectorsOn(this.dirTrack), step = this.kind === 'd81' ? 1 : 3;
+    if (lt !== this.dirTrack) return null;
     for (let i = 0; i < n; i++) {
       const s = (ls + step + i) % n;
       if (!this.isFree(this.dirTrack, s)) continue;
@@ -267,12 +304,15 @@ export class DiskEdit {
   /** how many blocks bytes take as a file */
   static blocksFor(length: number): number { return Math.max(1, Math.ceil(length / 254)); }
 
-  /** a file added: its bytes (a PRG's with its load address first) in free sectors, and its entry in the directory */
-  add(name: string, data: Uint8Array, type: DiskFileType = 'PRG'): DiskEntry {
+  /** a file added: its bytes (a PRG's with its load address first) in free sectors, and its entry in the directory.
+   *  `raw`: the name's 16 bytes as another disk has them (padded with $a0), kept as they are: graphics, colours and
+   *  all; `name` is then what the file is called in what is said */
+  add(name: string, data: Uint8Array, type: DiskFileType = 'PRG', raw?: Uint8Array): DiskEntry {
     const n = [...name].length;
-    if (n < 1 || n > 16) throw new RangeError(`add: a file's name is 1 to 16 characters ("${name}" is ${n})`);
+    if (!raw && (n < 1 || n > 16)) throw new RangeError(`add: a file's name is 1 to 16 characters ("${name}" is ${n})`);
+    if (raw && raw.length !== 16) throw new RangeError(`add: a name's bytes are 16, padded with $a0 (${raw.length} were given)`);
     if (type === 'REL' || type === 'CBM') throw new TypeError(`add: a ${type} file is not made here (PRG, SEQ, USR or DEL)`);
-    if (this.find(name)) throw new RangeError(`add: "${name}" is on the disk already (remove it first, or give this one another name)`);
+    if (raw ? this.files.some(f => f.raw.every((v, i) => v === raw[i])) : this.find(name)) throw new RangeError(`add: "${name}" is on the disk already (remove it first, or give this one another name)`);
     const need = DiskEdit.blocksFor(data.length);
     if (need > this.free) throw new RangeError(`add: "${name}" needs ${need} block${need === 1 ? '' : 's'} and the disk has ${this.free} free`);
     const keep = this.bytes.slice();
@@ -295,18 +335,76 @@ export class DiskEdit {
     b.fill(0, entry + 2, entry + 32);
     b[entry + 2] = 0x80 | TYPES.indexOf(type);
     b[entry + 3] = chain[0][0]; b[entry + 4] = chain[0][1];
-    b.set(diskName(name), entry + 5);
+    b.set(raw ?? diskName(name), entry + 5);
     b[entry + 30] = need & 0xff; b[entry + 31] = need >> 8;
     return this.entryAt(entry)!;
   }
 
+  /* ---- the directory as it is written: its entries in their order (directory art, files put in another order) ---- */
+  /** how many entries the directory has room for: eight a sector of its track (but the header's, and a 1581's BAM) */
+  get dirRoom(): number { return (this.sectorsOn(this.dirTrack) - (this.kind === 'd81' ? 3 : 1)) * 8; }
+  /** the directory's entries that are not empty, in their order, each as its 30 bytes: the type (with $80 closed and
+   *  $40 locked), the first track and sector, the name's 16 bytes, what a REL or a GEOS file keeps, the blocks */
+  get dirRows(): Uint8Array[] {
+    const out: Uint8Array[] = [];
+    for (const [t, s] of this.dirSectors()) for (let e = 0; e < 8; e++) { const at = this.offset(t, s) + e * 32; if (this.bytes[at + 2]) out.push(this.bytes.slice(at + 2, at + 32)); }
+    return out;
+  }
+  /** The directory written with these entries in this order (each its 30 bytes, as dirRows gives them): an entry
+   *  moved, one put in between with no file behind it (a line of directory art: a DEL of no blocks), a name's bytes
+   *  changed. Sectors of the directory's track are taken as the entries need them; the files' own sectors are not
+   *  touched, so an entry left out leaves its file's sectors taken until validate() frees them. */
+  setDirRows(rows: readonly Uint8Array[]): void {
+    if (rows.some(r => r.length !== 30)) throw new RangeError('a directory entry is 30 bytes: its type, track and sector, its name, and its blocks last');
+    if (rows.length > this.dirRoom) throw new RangeError(`the directory has room for ${this.dirRoom} entries (${rows.length} were given)`);
+    const keep = this.bytes.slice();
+    const dir = this.dirSectors(), n = this.sectorsOn(this.dirTrack), step = this.kind === 'd81' ? 1 : 3;
+    while (dir.length * 8 < rows.length) {
+      const [lt, ls] = dir[dir.length - 1];
+      let got = -1;
+      for (let i = 0; i < n && got < 0 && lt === this.dirTrack; i++) { const s = (ls + step + i) % n; if (this.isFree(this.dirTrack, s)) got = s; }
+      if (got < 0) { this.bytes.set(keep); throw new RangeError(`the directory's track has no free sector for more than ${dir.length * 8} entries`); }
+      this.allocate(this.dirTrack, got);
+      const o = this.offset(this.dirTrack, got), last = this.offset(lt, ls);
+      this.bytes.fill(0, o, o + 256); this.bytes[o + 1] = 0xff;
+      this.bytes[last] = this.dirTrack; this.bytes[last + 1] = got;
+      dir.push([this.dirTrack, got]);
+    }
+    dir.forEach(([t, s], k) => {
+      for (let e = 0; e < 8; e++) {
+        const at = this.offset(t, s) + e * 32, row = rows[k * 8 + e];
+        this.bytes.fill(0, at + 2, at + 32);
+        if (row) this.bytes.set(row, at + 2);
+      }
+    });
+  }
+
   /** a file taken off the disk: its sectors are free again, its entry empty (as the drive's S command) */
-  remove(name: string): DiskEntry {
-    const f = this.need(name, 'remove');
-    for (const [t, s] of this.chain(f)) this.release(t, s);
+  remove(name: string): DiskEntry { return this.removeEntry(this.need(name, 'remove')); }
+  /** the same by its entry. A file whose chain is broken gives back its sectors as far as the chain goes */
+  removeEntry(f: DiskEntry): DiskEntry {
+    let chain: [number, number][] = [];
+    try { chain = this.chain(f); } catch {
+      const seen = new Set<number>(); let t = f.track, s = f.sector;
+      while (t !== 0 && this.has(t, s) && !seen.has(this.offset(t, s))) { seen.add(this.offset(t, s)); chain.push([t, s]); const o = this.offset(t, s); [t, s] = [this.bytes[o], this.bytes[o + 1]]; }
+    }
+    // (the directory's own sectors and the header's are no file's to give back: an entry of directory art may point there)
+    const own = new Set(this.dirSectors().map(([t, s]) => this.offset(t, s)));
+    own.add(this.header);
+    for (const [t, s] of chain) if (!own.has(this.offset(t, s))) this.release(t, s);
     this.bytes[f.at + 2] = 0;
     return f;
   }
+  /** a file's name set to these 16 bytes (padded with $a0), whatever they are */
+  renameRaw(f: DiskEntry, raw: Uint8Array): void {
+    if (raw.length !== 16) throw new RangeError(`rename: a name's bytes are 16, padded with $a0 (${raw.length} were given)`);
+    this.bytes.set(raw, f.at + 5);
+  }
+  /** the disk's name as its 16 bytes, and its ID with the DOS type as the five a directory listing shows */
+  get rawName(): Uint8Array { return this.bytes.slice(this.nameAt, this.nameAt + 16); }
+  set rawName(v: Uint8Array) { if (v.length !== 16) throw new RangeError('a disk\'s name is 16 bytes, padded with $a0'); this.bytes.set(v, this.nameAt); }
+  get rawId(): Uint8Array { return this.bytes.slice(this.idAt, this.idAt + 5); }
+  set rawId(v: Uint8Array) { if (v.length !== 5) throw new RangeError('a disk\'s ID is 5 bytes as a listing shows it: the ID, a shifted space, the DOS type'); this.bytes.set(v, this.idAt); }
   rename(name: string, to: string): void {
     const f = this.need(name, 'rename'), n = [...to].length;
     if (n < 1 || n > 16) throw new RangeError(`rename: a file's name is 1 to 16 characters ("${to}" is ${n})`);
@@ -340,8 +438,11 @@ export class DiskEdit {
     const take = (t: number, s: number) => { if (t <= this.bamTracks) { this.allocate(t, s); now.add(this.offset(t, s)); } };
     take(this.dirTrack, 0);
     if (this.kind === 'd81') { take(40, 1); take(40, 2); }
+    if (this.kind === 'd71') for (let s = 0; s < this.sectorsOn(53); s++) take(53, s);
     for (const [t, s] of this.dirSectors()) take(t, s);
     for (const f of this.files) {
+      // (a line of directory art: an entry with no file behind it, and the blocks it shows are its own business)
+      if (f.type === 'DEL' && f.track === 0) continue;
       if (!f.closed) { this.bytes[f.at + 2] = 0; problems.push(`"${f.name}" was never closed: taken out of the directory`); continue; }
       let c: [number, number][] = [];
       try { c = this.chain(f); } catch (e) {

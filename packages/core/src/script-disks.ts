@@ -31,7 +31,7 @@ export interface ScriptDisksData { name: string; bytes: Uint8Array }
 /** what a script asked for with a disk's mount(): the image to mount */
 export interface ScriptDiskRequest { name: string; kind: DiskKind; bytes: Uint8Array; files: number; free: number }
 
-export const diskRequestText = (r: ScriptDiskRequest): string => `${r.name} mounted (${r.kind === 'd81' ? 'a D81' : 'a D64'}, ${r.files} file${r.files === 1 ? '' : 's'}, ${r.free} blocks free)`;
+export const diskRequestText = (r: ScriptDiskRequest): string => `${r.name} mounted (a ${r.kind.toUpperCase()}, ${r.files} file${r.files === 1 ? '' : 's'}, ${r.free} blocks free)`;
 
 const FILE_TYPES: readonly string[] = ['PRG', 'SEQ', 'USR', 'DEL'];
 
@@ -101,7 +101,7 @@ export function disksApi(mounted: ScriptDisksData | null, ctx: { addr: (where: u
         const n = name == null ? file : String(name);
         asked({ name: /\.[A-Za-z0-9]{1,4}$/.test(n) ? n : `${n}.${ext}`, kind: d.kind, bytes: d.bytes.slice(), files: d.files.length, free: d.free });
       },
-      toString: () => `${d.kind === 'd81' ? 'D81' : 'D64'} "${d.name}" ${d.id}: ${d.files.length} file${d.files.length === 1 ? '' : 's'}, ${d.free} blocks free`,
+      toString: () => `${d.kind.toUpperCase()} "${d.name}" ${d.id}: ${d.files.length} file${d.files.length === 1 ? '' : 's'}, ${d.free} blocks free`,
     };
     Object.defineProperties(o, {
       name: { enumerable: true, get: () => d.name, set: (v: unknown) => { d.name = String(v); } },

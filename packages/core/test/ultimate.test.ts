@@ -155,6 +155,19 @@ describe('the calls to the device', () => {
     expect((await failure(u.mount('c', d64, 'd64'))).message).toContain("Drive 'c' not found");
   });
 
+  it('puts a disk image that is a file on the device in a drive: the file itself, by its path', async () => {
+    const f = await fake(), u = new Ultimate({ host: f.address });
+    const d81 = new Uint8Array(819200).fill(7);
+    f.fileAt = path => (path.toLowerCase() === '/usb0/games/big.d81' ? d81 : null);
+    await u.mountPath('a', '/Usb0/games/big.d81');
+    expect(f.calls.at(-1)).toMatchObject({ verb: 'PUT', route: 'drives/a:mount', query: { image: '/Usb0/games/big.d81', mode: 'readwrite' } });
+    expect(f.drives.a).toMatchObject({ name: '/Usb0/games/big.d81', mode: 'readwrite' });
+    expect(f.drives.a.image).toBe(d81);
+    await u.mountPath('b', '/Usb0/games/big.d81', 'd81', 'readonly');
+    expect(f.calls.at(-1)!.query).toMatchObject({ type: 'd81', mode: 'readonly' });
+    expect((await failure(u.mountPath('a', '/Usb0/none.d64'))).message).toContain('not found');
+  });
+
   it('presses the machine\'s buttons', async () => {
     const f = await fake();
     const u = new Ultimate({ host: f.address });

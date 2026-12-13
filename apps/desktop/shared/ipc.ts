@@ -3,7 +3,7 @@
  * process registers exactly these channels and the preload exposes
  * exactly these functions as `window.kr`.
  * ===================================================================== */
-import type { UltimateDiskType, UltimateDrive, UltimateFail, UltimateFound, UltimateInfo, UltimateInputEvent, UltimateInputState, UltimateMachine, UltimateMountMode, UltimateStart } from '@mimir/core';
+import type { ContainerKind, UltimateDiskType, UltimateDrive, UltimateFail, UltimateFound, UltimateInfo, UltimateInputEvent, UltimateInputState, UltimateMachine, UltimateMountMode, UltimateStart } from '@mimir/core';
 import type { AssemblerId, Cartridge, CodeLibItem, CodeLibKind, DebugInfo, ExomizerReport, KickProblem, LibraryColors, LibraryEntry, LibraryItem, LibraryKind, LoadedFile, PackCheck, PackPrefs, PackTried, PictureFormat, Project, Roms, StartIo, ToolchainSettings } from '@mimir/core';
 
 export const CHANNELS = {
@@ -47,6 +47,8 @@ export const CHANNELS = {
   deepSidPlay: 'deepsid:play',
   ultimate: 'ultimate:call',
   ultimateStream: 'ultimate:stream',
+  files: 'files:call',
+  filesProgress: 'files:progress',
   settingsGet: 'settings:get',
   settingsSet: 'settings:set',
   settingsLocate: 'settings:locate',
@@ -96,7 +98,7 @@ export const CHANNELS = {
   windowClosing: 'window:closing',
 } as const;
 
-export type InvokeChannel = Exclude<(typeof CHANNELS)[keyof typeof CHANNELS], 'fs:changed' | 'vice:quicksaved' | 'window:closing' | 'ultimate:stream'>;
+export type InvokeChannel = Exclude<(typeof CHANNELS)[keyof typeof CHANNELS], 'fs:changed' | 'vice:quicksaved' | 'window:closing' | 'ultimate:stream' | 'files:progress'>;
 
 /** The page's answer when its window is to close (electron/main/closing.ts): `close`, it closes now; else it waits
  *  (the page asks the user, and answers again) */
@@ -397,7 +399,9 @@ export type UltimateRequest =
   | { op: 'type'; text: string }
   | { op: 'watch'; video: boolean; audio: boolean; memory?: { rate: number; chars?: Uint8Array } }
   | { op: 'input'; events: UltimateInputEvent[] }
-  | { op: 'key'; codes: number[] };
+  | { op: 'key'; codes: number[] }
+  /** a disk image that is a file on the device put in a drive: the file itself, not a copy (the file manager, 13.5u) */
+  | { op: 'mountPath'; drive: 'a' | 'b'; path: string; mode?: UltimateMountMode };
 export type UltimateResult =
   | { ok: true; /** the address asked, as Mimir names it */ at?: string; /** where the device sends each stream: `ip` or `ip:port` of this computer */ watching?: { video: string | null; audio: string | null }; info?: UltimateInfo; drives?: UltimateDrive[]; found?: UltimateFound[]; did?: string[]; bytes?: Uint8Array; typed?: number; /** what the device holds down after `input` */ input?: UltimateInputState }
   | { ok: false; kind: UltimateFail; error: string };
@@ -408,6 +412,81 @@ export interface ViceCommandRequest { command: string }
 export type ViceResult = { ok: true; response: string } | { ok: false; error: string };
 
 export interface FsChangedEvent { path: string }
+
+/**
+ * The file manager (spec 13.5u). One channel, the request says what is asked. A place is a folder of this computer
+ * (`pc`; the path '' is the list of its drives) or of the C64 Ultimate at the address in the settings, reached over
+ * FTP (`ult`; '/' is its root), or, with `inside`, a file there that holds C64 files (a disk image, a tape, an
+ * archive), whose files are then the place's entries.
+ * The answer is never an exception: `ok` false comes with why, in words.
+ */
+export interface FmPlace { dev: 'pc' | 'ult'; path: string; inside?: boolean }
+export interface FmEntry {
+  /** what the requests are told: a file's or folder's name; inside a file that holds C64 files, the file's place (`0`, `1` …) */
+  id: string;
+  name: string;
+  kind: 'dir' | 'file' | 'c64';
+  /** its bytes; null: not known (a folder, a file whose sector chain is broken) */
+  size: number | null;
+  /** when it was changed (ms since 1970); null: not said */
+  modified: number | null;
+  /** a file that holds C64 files: it is gone into as a folder is */
+  holds?: ContainerKind;
+  /** a C64 file: its type (PRG, SEQ …), its blocks as the directory says them, `<` and `*`, where a program loads,
+   *  its name's 16 bytes, what is unusual about it, and whether its bytes can be read */
+  type?: string; blocks?: number; locked?: boolean; closed?: boolean; load?: number | null; raw?: Uint8Array; note?: string; readable?: boolean;
+}
+export interface FmListing {
+  place: FmPlace;
+  /** the place's parts, from the device down: each a place to go to */
+  crumbs: { name: string; place: FmPlace }[];
+  /** the place above; null: there is none (the drives, the device's root) */
+  parent: FmPlace | null;
+  entries: FmEntry[];
+  /** the file that holds the entries: what it is, the disk's name and ID, its blocks free and in all, whether it can
+   *  be changed (else why not), and whether it has a directory to draw in */
+  inside?: { kind: ContainerKind; what: string; title: string; id: string; free: number | null; blocks: number | null; writable: boolean; why: string | null; directory: boolean };
+  /** the drive's bytes free and in all (this computer's folders) */
+  free?: number | null; total?: number | null;
+}
+/** a place to start from: a drive, a folder of the user's, the C64 Ultimate */
+export interface FmStart { label: string; place: FmPlace; kind: 'drive' | 'folder' | 'ultimate'; note?: string }
+export type FmNewKind = 'd64' | 'd71' | 'd81' | 't64' | 'tap' | 'lnx';
+export type FmRequest =
+  | { op: 'places' }
+  | { op: 'list'; at: FmPlace; /** read anew what is kept of the device's file */ fresh?: boolean }
+  /** entries copied (or moved) to another place. `over`: what to do with names that are there already: `ask` (the
+   *  default) does nothing and answers with them in `exists`. `as`: how a C64 file is written in a folder (plain:
+   *  name.prg; pc64: .p00 with the name's bytes). `job`: a number of the window's, for the progress and to cancel */
+  | { op: 'copy'; from: FmPlace; ids: string[]; to: FmPlace; move?: boolean; over?: 'ask' | 'yes' | 'skip'; as?: 'plain' | 'pc64'; job?: number }
+  | { op: 'cancel'; job: number }
+  /** entries removed: this computer's go to the Recycle Bin; the device's and a C64 file are gone for good */
+  | { op: 'delete'; at: FmPlace; ids: string[]; job?: number }
+  | { op: 'mkdir'; at: FmPlace; name: string }
+  | { op: 'rename'; at: FmPlace; id: string; to: string; /** a C64 name's 16 bytes, in place of `to` */ raw?: Uint8Array }
+  /** a new, empty disk image, tape or archive in a folder: `file` its file name, `name` and `id` a disk's own */
+  | { op: 'new'; at: FmPlace; kind: FmNewKind; file: string; name: string; id: string }
+  /** an entry's bytes (a C64 file: a PRG's with its load address first), 16 MB at most */
+  | { op: 'read'; at: FmPlace; id: string }
+  /** a disk's directory as it is written (`at`: inside a disk image): read, or written with these parts */
+  | { op: 'dir'; at: FmPlace }
+  | { op: 'setdir'; at: FmPlace; name?: Uint8Array; id?: Uint8Array; rows?: Uint8Array[] }
+  /** a disk's BAM worked out again from its files (the drive's V command) */
+  | { op: 'validate'; at: FmPlace }
+  /** this computer's file manager at a folder */
+  | { op: 'reveal'; at: FmPlace };
+export type FmResult =
+  | {
+    ok: true; places?: FmStart[]; listing?: FmListing; did?: string[]; not?: string[]; exists?: string[]; name?: string; bytes?: Uint8Array;
+    /** the directory of a disk: its name (16 bytes), its ID with the DOS type (5), its entries (30 bytes each), the
+     *  blocks free, how many entries there is room for, and what kind of disk it is */
+    dir?: { name: Uint8Array; id: Uint8Array; rows: Uint8Array[]; free: number; room: number; kind: ContainerKind };
+    /** the place a new file or folder got */
+    made?: string;
+  }
+  | { ok: false; error: string; /** `address`: no C64 Ultimate is set; `password`: it wants its network password */ kind?: 'address' | 'password' | 'cancelled' };
+/** how far a copy or a removal has come: the entry it is at, and how many are done of how many */
+export interface FmProgress { job: number; name: string; done: number; total: number }
 /** what comes of a watched C64 Ultimate (`watch`): a frame of its screen (a VIC-II colour a pixel), a block of its
  *  sound (left and right in turn, `rate` samples a second each), a note in words (nothing comes: a firewall?), or
  *  the end (the device went away, another window took over) */
@@ -654,6 +733,10 @@ export interface KrApi {
   ultimate(req: UltimateRequest): Promise<UltimateResult>;
   /** the picture and the sound of the watched C64 Ultimate, as they come; the answer ends the listening */
   onUltimateStream(cb: (e: UltimateStreamEvent) => void): () => void;
+  /** the file manager (13.5u): this computer's folders, the C64 Ultimate's over FTP, and what is in disk images */
+  files(req: FmRequest): Promise<FmResult>;
+  /** how far a copy or a removal of the file manager has come; the answer ends the listening */
+  onFilesProgress(cb: (e: FmProgress) => void): () => void;
   viceAttach(req?: ViceAttachRequest): Promise<ViceResult>;
   viceCommand(req: ViceCommandRequest): Promise<ViceResult>;
   getSettings(): Promise<ToolchainSettings>;

@@ -70,6 +70,9 @@ export interface FakeUltimate {
   noInput: boolean;
   /** the most bytes one read of memory gives (0: as many as asked); a longer one is refused */
   readMost: number;
+  /** the device's own files, for a disk image mounted by its path (drives/a:mount?image=…): the bytes of the file at
+   *  a path, null when there is none. A test gives the made FTP server's files (fake-ftp.ts) */
+  fileAt: ((path: string) => Uint8Array | null) | null;
   close(): Promise<void>;
 }
 
@@ -90,7 +93,7 @@ export async function fakeUltimate(o: FakeUltimateOptions = {}): Promise<FakeUlt
       b: { enabled: false, bus: 9, type: '1581', image: null, name: '', mode: '' },
     },
     paused: false, ran: null, resets: 0, menu: false, off: false, typed: [], takesKeys: true, comesToReady: true,
-    streams: { video: null, audio: null }, framesSent: 0, silent: false, noCable: false, held: { keys: [], joy: [[], []] }, taps: [], noInput: false, readMost: 0,
+    streams: { video: null, audio: null }, framesSent: 0, silent: false, noCable: false, held: { keys: [], joy: [[], []] }, taps: [], noInput: false, readMost: 0, fileAt: null,
     config: { 'Drive A Settings': { Drive: 'Enabled', 'Drive Type': '1541', 'Drive Bus ID': 8 }, 'Audio Mixer': { 'Vol UltiSid 1': '0 dB' } },
     close: async () => undefined,
   };
@@ -170,6 +173,13 @@ export async function fakeUltimate(o: FakeUltimateOptions = {}): Promise<FakeUlt
         if (!/^(d64|g64|d71|g71|d81)$/.test(query.type ?? '')) return no(res, 400, 'Invalid image type');
         if (query.mode && !/^(readwrite|readonly|unlinked)$/.test(query.mode)) return no(res, 400, 'Invalid mode');
         d.image = body; d.name = `temp${u.calls.length}.${query.type}`; d.mode = query.mode ?? 'readwrite';
+        return ok(res);
+      }
+      if (cmd === 'mount' && verb === 'PUT') {
+        if (!query.image) return no(res, 400, 'No image given');
+        const file = u.fileAt?.(query.image) ?? null;
+        if (!file) return no(res, 404, `File '${query.image}' not found`);
+        d.image = file; d.name = query.image; d.mode = query.mode ?? 'readwrite';
         return ok(res);
       }
       if (verb === 'PUT' && cmd === 'remove') { d.image = null; d.name = ''; return ok(res); }

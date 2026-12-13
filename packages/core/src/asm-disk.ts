@@ -24,6 +24,7 @@ export interface AsmDiskFile { name: string; type: AsmDiskType; how: AsmDiskHow;
 /** what each kind of disk holds, in blocks, and its directory's files */
 export const ASM_DISK_INFO: Record<DiskKind, { label: string; blocks: number; files: number }> = {
   d64: { label: 'D64 (a 1541 disk)', blocks: 664, files: 144 },
+  d71: { label: 'D71 (a 1571 disk)', blocks: 1328, files: 144 },
   d81: { label: 'D81 (a 1581 disk)', blocks: 3160, files: 296 },
 };
 

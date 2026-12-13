@@ -107,6 +107,19 @@ export function directoryProgram(image: Uint8Array): DirProgram {
   return directoryLines(lines);
 }
 
+/**
+ * The same from a directory's parts, whatever disk they are of (a 1571's or a 1581's, or a directory being edited): the
+ * disk's name (16 bytes) and its ID with the DOS type (5), its entries in their order (each from its type byte: 30
+ * bytes, as DiskEdit.dirRows gives them) and the blocks free. An entry's part says which of `rows` it is.
+ */
+export function directoryProgramOf(o: { name: ArrayLike<number>; id: ArrayLike<number>; rows: readonly Uint8Array[]; free: number }): DirProgram {
+  const lines: { n: number; text: number[]; part: DirPart }[] = [{ n: 0, text: headerLine(o.name, o.id), part: { kind: 'header' } }];
+  const entry = new Uint8Array(32);
+  o.rows.forEach((row, file) => { entry.set(row, 2); lines.push({ n: row[28] | (row[29] << 8), text: entryText(entry, 0), part: { kind: 'entry', file } }); });
+  lines.push({ n: o.free, text: [...ascii('BLOCKS FREE.'), ...new Array<number>(13).fill(0x20)], part: { kind: 'free' } });
+  return directoryLines(lines);
+}
+
 const COLOR_CODES: Record<number, number> = { 0x05: 1, 0x1c: 2, 0x1e: 5, 0x1f: 6, 0x81: 8, 0x90: 0, 0x95: 9, 0x96: 10, 0x97: 11, 0x98: 12, 0x99: 13, 0x9a: 14, 0x9b: 15, 0x9c: 4, 0x9e: 7, 0x9f: 3 };
 
 /** The C64's screen editor as CHROUT drives it, on a screen that grows downwards instead of scrolling (the tape's

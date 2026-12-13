@@ -43,6 +43,7 @@ import { mediaKept, mediaWanted } from './lib/media';
 import { attachC64CartAgain, detachC64Cart, leaveC64CartStart, pickC64Cart, useC64Cart } from './lib/c64cart';
 import { ultimateDo, ultimateName, ultimateScreen, ultimateSendFile, useUltimate } from './lib/ultimate';
 import { UltimateModal } from './components/UltimateModal';
+import { FileManager } from './components/FileManager';
 import { UltimateScreen } from './components/UltimateScreen';
 import { ultimateDiskType, ultimateProgramStart, type UltimateStart } from '@mimir/core';
 import { GUIDE_PDF_NAME, guidePdfPage } from './lib/guide-pdf';
@@ -362,7 +363,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   const [heatMode, setHeatMode] = useState<HeatMode>('type');
   /** the page Settings opens at this time (the Assembler's settings button: Assembler project); none: the one it was last on */
   const [settingsPage, setSettingsPage] = useState<SettingsPage | undefined>();
-  const [modal, setModal] = useState<'settings' | 'goto' | 'palette' | 'merge' | 'size' | 'patch' | 'project' | 'reloc' | 'voff' | 'overview' | 'templates' | 'library' | 'junk' | 'ultimate' | null>(null);
+  const [modal, setModal] = useState<'settings' | 'goto' | 'palette' | 'merge' | 'size' | 'patch' | 'project' | 'reloc' | 'voff' | 'overview' | 'templates' | 'library' | 'junk' | 'ultimate' | 'files' | null>(null);
   /** the range Mark range as junk… starts with (11.7) */
   const [junkInit, setJunkInit] = useState<{ start: Addr; end: Addr } | null>(null);
   /** the block the Block size dialog changes (its start when the dialog opened) */
@@ -5688,6 +5689,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     toast(r.ok ? `${done} (${ultimateName(ultHost)})` : r.error, r.ok ? 'ok' : 'err');
   };
   const ultimateCommands: Command[] = [
+    { id: 'files', label: 'Files: the file manager (this computer and the C64 Ultimate over FTP side by side, disk images and tapes gone into, files copied and moved, directory art)', run: () => setModal('files') },
     { id: 'ultimate', label: `C64 Ultimate: the window of the real C64 on the network${ultHost ? ` at ${ultHost}` : ''} (connect, reset, drives, memory, keyboard)`, run: () => setModal('ultimate') },
     ...(ultHost ? [
       { id: 'ultimate-screen', label: `C64 Ultimate: show the screen of the C64 at ${ultHost} (its picture and sound, in a window that stays open)`, run: () => ultimateScreen() },
@@ -6704,7 +6706,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         onFile={fileMenu} fileOpen={menu?.owner === 'file'} onUndo={undo} onRedo={redo} onPalette={() => setModal('palette')}
         onBuild={() => void runBuild()} onBuildMenu={buildMenu} buildOpen={menu?.owner === 'build'} onTerminal={() => void openTerminal()}
         editor={editors?.current?.name ?? null} onEditor={() => void openEditor()}
-        onSettings={() => setModal('settings')} onUltimate={() => setModal('ultimate')} ultimate={toolchain.ultimateHost.trim() ? (ultimateInfo ? 'on' : 'set') : 'none'}
+        onSettings={() => setModal('settings')} onFiles={() => setModal('files')} onUltimate={() => setModal('ultimate')} ultimate={toolchain.ultimateHost.trim() ? (ultimateInfo ? 'on' : 'set') : 'none'}
         onOverview={() => setModal('overview')} canOverview={project.files.length > 0 || !!project.cart}
         onToggleSide={() => setDrawer(d => d === 'side' ? null : 'side')} onToggleInspector={() => setDrawer(d => d === 'insp' ? null : 'insp')} />
 
@@ -7033,6 +7035,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       {modal === 'goto' && <GotoModal R={R} resolve={(a, bank) => { const r = resolveAddr(a, bank); return shownTarget(R.viewOffsets, r)?.at ?? r; }} onGo={a => { setModal(null); nav(a); }} onSelect={(s, e) => { setModal(null); selectRange(s, e); }} onClose={() => setModal(null)} />}
       {modal === 'palette' && <CommandPalette commands={commands} onClose={() => setModal(null)} />}
       {ultScreen && <UltimateScreen toast={toast} onWindow={() => setModal('ultimate')} {...ultDisks} />}
+      {modal === 'files' && <FileManager host={toolchain.ultimateHost} password={toolchain.ultimatePassword} onAddress={saveUltimate} toast={toast}
+        onOpen={files => void readDropped(files.map(f => new File([f.bytes as BlobPart], f.name)) as unknown as FileList, false)} onUltimate={() => setModal('ultimate')} onClose={() => setModal(null)} />}
       {modal === 'ultimate' && <UltimateModal host={toolchain.ultimateHost} password={toolchain.ultimatePassword} onAddress={saveUltimate} toast={toast}
         onRun={asmMode ? (stored.asm ? () => asmAsk('ultimate') : null) : project.files.length || project.cart ? () => void runOnUltimate() : null}
         runWhat={asmMode ? `Build the main file with ${asmTool2} and start it on the device: the C64 is reset, the program put in memory and started with RUN (Alt+F5)` : `Build with ${asmTool} and verify, then send it to the device (Alt+F5): ${project.cart ? 'the rebuilt cartridge is started' : `${disk ? `${disk.name} goes in its drive A, ` : ''}the program is put in memory and started as Build & Run starts it`}`}

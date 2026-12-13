@@ -170,6 +170,11 @@ export class Ultimate {
   async mount(drive: string, image: Uint8Array, type: UltimateDiskType, mode: UltimateMountMode = 'readwrite'): Promise<void> {
     await this.json('POST', `drives/${drive}:mount`, { type, mode }, image);
   }
+  /** a disk image that is a file on the device (`/Usb0/games/a.d64`) put in drive `a` or `b`: the file itself, so
+   *  what the C64 writes to the disk is written to it */
+  async mountPath(drive: string, path: string, type?: UltimateDiskType, mode: UltimateMountMode = 'readwrite'): Promise<void> {
+    await this.json('PUT', `drives/${drive}:mount`, { image: path, type, mode });
+  }
   /** the disk taken out of the drive */
   async eject(drive: string): Promise<void> { await this.json('PUT', `drives/${drive}:remove`); }
   /** `reset` the drive, switch it `on` (a drive that is on is reset) or `off` (not on the serial bus) */
