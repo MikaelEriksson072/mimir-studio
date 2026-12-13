@@ -3819,6 +3819,15 @@ select.sg-input { padding: 0 4px; }
 .fm-pane.on { border-color: var(--accent); }
 .fm-where { display: flex; align-items: center; gap: 4px; padding: 5px 6px 3px; }
 .fm-places { flex: 0 1 190px; min-width: 90px; }
+/* favourites: the star beside the Go to… list, and their editor */
+.icon-btn.fm-fav.on { color: var(--warn); }
+.fm-fav.on .icon { fill: currentColor; }
+.fm-favs-list { list-style: none; margin: 0 0 4px; padding: 0; max-height: 360px; overflow-y: auto; }
+.fm-favs-list > li { padding: 5px 0; border-bottom: 1px solid var(--line); }
+.fm-favs-row { display: flex; align-items: center; gap: 3px; }
+.fm-favs-row input { flex: 1 1 auto; min-width: 0; height: 26px; border-radius: 5px; border: 1px solid var(--line-2); background: var(--editor); color: var(--fg); padding: 0 7px; font-size: 12.5px; outline: none; }
+.fm-favs-row input:focus { border-color: var(--accent); }
+.fm-favs-where { display: block; margin: 2px 0 0 2px; font-size: 11px; color: var(--fg-3); overflow-wrap: anywhere; }
 .fm-filter { flex: 1 1 80px; min-width: 60px; height: 24px; border-radius: 5px; border: 1px solid var(--line-2); background: var(--panel); color: var(--fg); padding: 0 7px; font-size: 12px; outline: none; }
 .fm-filter:focus { border-color: var(--accent); }
 .fm-crumbs { display: flex; flex-wrap: wrap; align-items: center; padding: 0 8px 4px; font-size: 12px; min-height: 22px; }

@@ -5,10 +5,12 @@
  *
  * The keys are a file commander's: Tab to the other side, Enter into a folder or an image, Backspace up, Insert or
  * Space marks, F5 copies and F6 moves to the other side, F7 a new folder, F8 or Delete removes, F2 renames. With
- * nothing marked, the row the cursor is on is what a command takes. */
+ * nothing marked, the row the cursor is on is what a command takes. Places come back to are favourites (Ctrl+D, the
+ * star beside the Go to… list; lib/fmfavs.ts), in the Go to… list of both sides. */
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
 import { CONTAINER_KINDS, ultimateDiskType, ultimateFileKind, ultimateTitle, type UltimateFound } from '@mimir/core';
 import type { FmEntry, FmListing, FmNewKind, FmPlace, FmProgress, FmRequest, FmResult, FmStart } from '../../shared/ipc';
+import { FAV_LABEL_MAX, FAVS_MAX, cleanPlace, favAt, favMove, favsOf, favToggle, favWhere, samePlace, type FmFav } from '../lib/fmfavs';
 import { Icon } from '../lib/icons';
 import type { ToastKind } from '../lib/types';
 import { ultimateAsk, ultimateDo, ultimateMountDisk, ultimateName, useUltimate } from '../lib/ultimate';
@@ -45,7 +47,8 @@ type Ask =
     num?: { label: string; value: number; min: number; max: number; says: (n: number) => string } }
   | { kind: 'confirm'; title: string; lines: string[]; ok: string; danger?: boolean; alt?: { label: string; run: () => void }; run: () => void }
   | { kind: 'new' }
-  | { kind: 'info'; title: string; rows: [string, string][] };
+  | { kind: 'info'; title: string; rows: [string, string][] }
+  | { kind: 'favs' };
 
 const KEY = 'kr.files';
 const NEW_KINDS: { kind: FmNewKind; label: string; disk: boolean }[] = [
@@ -60,7 +63,6 @@ export const fmSize = (n: number): string => (n >= 1073741824 ? `${(n / 10737418
 const p2 = (n: number) => String(n).padStart(2, '0');
 const fmDate = (ms: number): string => { const d = new Date(ms); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`; };
 const h4 = (n: number) => n.toString(16).padStart(4, '0');
-const samePlace = (a: FmPlace, b: FmPlace) => a.dev === b.dev && !!a.inside === !!b.inside && a.path.toLowerCase() === b.path.toLowerCase() && (a.sub ?? []).join('/') === (b.sub ?? []).join('/');
 const baseOf = (p: FmPlace): string => p.path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? '';
 
 /** what an entry is, for the Kind column */
@@ -75,11 +77,15 @@ export function fmKind(e: FmEntry): string {
 
 function kept(): { places: FmPlace[]; as: 'plain' | 'pc64' } | null {
   try {
-    const k = JSON.parse(localStorage.getItem(KEY) ?? 'null') as { places?: FmPlace[]; as?: string } | null;
-    const ok = (p: unknown): p is FmPlace => !!p && typeof p === 'object' && ((p as FmPlace).dev === 'pc' || (p as FmPlace).dev === 'ult') && typeof (p as FmPlace).path === 'string';
-    if (k && Array.isArray(k.places) && k.places.length === 2 && k.places.every(ok)) return { places: k.places.map(p => ({ dev: p.dev, path: p.path, ...(p.inside ? { inside: true } : {}), ...(p.inside && Array.isArray(p.sub) && p.sub.length && p.sub.every(s => typeof s === 'string') ? { sub: p.sub } : {}) })), as: k.as === 'pc64' ? 'pc64' : 'plain' };
+    const k = JSON.parse(localStorage.getItem(KEY) ?? 'null') as { places?: unknown[]; as?: string } | null;
+    const places = k && Array.isArray(k.places) ? k.places.map(cleanPlace) : [];
+    if (places.length === 2 && places.every(p => p)) return { places: places as FmPlace[], as: k?.as === 'pc64' ? 'pc64' : 'plain' };
   } catch { /* nothing kept */ }
   return null;
+}
+/** the favourites kept (kr.files' favs), the same for both sides */
+function keptFavs(): FmFav[] {
+  try { return favsOf(JSON.parse(localStorage.getItem(KEY) ?? 'null')); } catch { return []; }
 }
 
 const emptyPane = (place: FmPlace): Pane => ({ place, listing: null, error: null, busy: true, sel: new Set(), at: 0, filter: '', by: 'name', desc: false });
@@ -115,6 +121,7 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
   const [active, setActive] = useState<0 | 1>(0);
   const [starts, setStarts] = useState<FmStart[]>([]);
   const [as, setAs] = useState<'plain' | 'pc64'>(() => kept()?.as ?? 'plain');
+  const [favs, setFavs] = useState<FmFav[]>(keptFavs);
   const [prompt, setPrompt] = useState<Ask | null>(null);
   const [work, setWork] = useState<{ what: string; job: number; name: string; done: number; total: number } | null>(null);
   const [art, setArt] = useState<{ at: FmPlace; name: string } | null>(null);
@@ -174,7 +181,7 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
     void ask({ op: 'places' }).then((r) => { if (r.ok && r.places) setStarts(r.places); });
     for (const i of [0, 1] as const) if (live.current[i].place.dev === 'ult') void load(i, live.current[i].listing ? live.current[i].place : { dev: 'ult', path: '/' });
   }, [host, password, load]);
-  useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify({ places: panes.map(p => p.place), as })); } catch { /* not kept */ } }, [panes, as]);
+  useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify({ places: panes.map(p => p.place), as, favs })); } catch { /* not kept */ } }, [panes, as, favs]);
   useEffect(() => window.kr?.onFilesProgress((e: FmProgress) => setWork(w => (w && w.job === e.job ? { ...w, name: e.name, done: e.done, total: e.total } : w))), []);
   useEffect(() => { if (!prompt && !art) lists.current[active]?.focus(); }, [active, prompt, art]);
 
@@ -273,6 +280,16 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
       const ult = v.startsWith('/') && (p.place.dev === 'ult' || navigator.userAgent.includes('Windows'));
       void load(i, { dev: ult ? 'ult' : 'pc', path: v });
     } });
+  };
+  /** the place side `i` is in made a favourite, or taken out of the favourites when it is one (Ctrl+D, the star) */
+  const toggleFav = (i: 0 | 1) => {
+    const l = live.current[i].listing;
+    if (!l) { toast('This side shows no place to keep: go to one first', 'info'); return; }
+    const r = favToggle(favs, l.place, l.crumbs.map(c => c.name));
+    if (r === 'full') { toast(`${FAVS_MAX} favourites at most: take one out in Edit favourites… first`, 'warn'); return; }
+    const was = favs[favAt(favs, l.place)];
+    setFavs(r.favs);
+    toast(r.added ? `${r.added.label} is a favourite: it is in the Go to… list of both sides` : `${was?.label ?? 'It'} is no longer a favourite`, r.added ? 'ok' : 'info');
   };
   const mkdir = () => {
     const a = live.current[active];
@@ -436,7 +453,8 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
     }
     if (ctrl && e.key.toLowerCase() === 'a') { done(); patch(i, { sel: new Set(rows[i].map(r => r.id)) }); return; }
     if (ctrl && e.key.toLowerCase() === 'r') { done(); void reload(i); return; }
-    if (ctrl && e.key.toLowerCase() === 'l') { done(); goTo(i); }
+    if (ctrl && e.key.toLowerCase() === 'l') { done(); goTo(i); return; }
+    if (ctrl && e.key.toLowerCase() === 'd') { done(); toggleFav(i); }
   };
   const onRow = (i: 0 | 1, at: number, e: MouseEvent) => {
     setActive(i);
@@ -507,15 +525,31 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
       </button>
     );
     const start = starts.find(s => l && samePlace(s.place, l.place)) ?? null;
+    const fav = l ? favAt(favs, l.place) : -1;
+    const goPick = (v: string) => {
+      if (v === 'star') { toggleFav(i); return; }
+      if (v === 'edit') { setPrompt({ kind: 'favs' }); return; }
+      const k = Number(v.slice(1)), place = v[0] === 's' ? starts[k]?.place : v[0] === 'f' ? favs[k]?.place : undefined;
+      if (place) void load(i, place);
+    };
     return (
       <section className={cx('fm-pane', on && 'on')} aria-label={i === 0 ? 'Left side' : 'Right side'} onMouseDown={() => setActive(i)} onDrop={onDrop(i)}
         onDragOver={(e) => { if (hasFiles(e)) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'link'; } else if ([...e.dataTransfer.types].includes(DND)) { e.preventDefault(); e.dataTransfer.dropEffect = e.shiftKey ? 'move' : 'copy'; } }}>
         <div className="fm-where">
-          <select className="fm-places" aria-label={`${i === 0 ? 'Left' : 'Right'} side: go to`} value={start ? starts.indexOf(start) : -1}
-            onChange={(e) => { const s = starts[Number(e.target.value)]; if (s) void load(i, s.place); }}>
-            <option value={-1} disabled>Go to…</option>
-            {starts.map((s, k) => <option key={k} value={k}>{s.kind === 'ultimate' ? `${s.label} (${s.note})` : s.kind === 'drive' ? `Drive ${s.label}` : s.label}</option>)}
+          <select className="fm-places" aria-label={`${i === 0 ? 'Left' : 'Right'} side: go to`} value={start ? `s${starts.indexOf(start)}` : fav >= 0 ? `f${fav}` : ''}
+            onChange={e => goPick(e.target.value)}>
+            <option value="" disabled>Go to…</option>
+            {starts.map((s, k) => <option key={`s${k}`} value={`s${k}`}>{s.kind === 'ultimate' ? `${s.label} (${s.note})` : s.kind === 'drive' ? `Drive ${s.label}` : s.label}</option>)}
+            {/* (the favourites, the same on both sides; then the place this side is in added or taken out, and the list edited) */}
+            <optgroup label="Favourites">
+              {favs.map((f, k) => <option key={`f${k}`} value={`f${k}`} title={favWhere(f)}>{f.label}{f.place.dev === 'ult' ? ' (C64 Ultimate)' : ''}</option>)}
+              <option value="star" disabled={!l}>{fav >= 0 ? '☆ Take this place out of the favourites' : '★ Add this place to the favourites'}</option>
+              {favs.length > 0 && <option value="edit">Edit favourites…</option>}
+            </optgroup>
           </select>
+          <button className={cx('icon-btn fm-fav', fav >= 0 && 'on')} disabled={!l} aria-pressed={fav >= 0} onClick={() => toggleFav(i)}
+            title={fav >= 0 ? `A favourite, ${favs[fav].label}: click to take it out of the Go to… list (Ctrl+D)` : 'Make this place a favourite: it comes in the Go to… list of both sides (Ctrl+D)'}
+            aria-label={fav >= 0 ? 'Take this place out of the favourites' : 'Add this place to the favourites'}><Icon name="star" size={14} /></button>
           <button className="icon-btn" disabled={!l?.parent} onClick={() => goUp(i)} title="Up one level (Backspace)" aria-label="Up one level"><Icon name="left" size={14} /></button>
           <button className="icon-btn" onClick={() => void reload(i)} title="Read this place again (Ctrl+R)" aria-label="Read again"><Icon name="reset" size={14} /></button>
           <button className="icon-btn" onClick={() => goTo(i)} title="Go to a folder by its path (Ctrl+L)" aria-label="Go to a path"><Icon name="text" size={14} /></button>
@@ -633,12 +667,13 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
                   <button className="btn tiny" onClick={() => void ask({ op: 'cancel', job: work.job })} title="Stop after the file that is on its way: what is done stays done">Stop</button>
                 </>
               ) : (
-                <span className="fm-keys"><kbd>Tab</kbd> the other side · <kbd>Enter</kbd> into a folder or an image · <kbd>Backspace</kbd> up · <kbd>Ins</kbd> or <kbd>Space</kbd> marks · <kbd>Ctrl+A</kbd> all · <kbd>Ctrl+L</kbd> a path · drag to the other side copies, with Shift moves</span>
+                <span className="fm-keys"><kbd>Tab</kbd> the other side · <kbd>Enter</kbd> into a folder or an image · <kbd>Backspace</kbd> up · <kbd>Ins</kbd> or <kbd>Space</kbd> marks · <kbd>Ctrl+A</kbd> all · <kbd>Ctrl+L</kbd> a path · <kbd>Ctrl+D</kbd> a favourite · drag to the other side copies, with Shift moves</span>
               )}
             </div>
           </>
         )}
-        {prompt && <Prompt ask={prompt} onClose={() => setPrompt(null)} onNew={(kind, file, name, id) => {
+        {prompt?.kind === 'favs' && <FavsEdit favs={favs} onClose={() => setPrompt(null)} onSave={(f) => { setFavs(f); setPrompt(null); toast(f.length ? 'The favourites are kept as they are now' : 'No favourites now', 'ok'); }} />}
+        {prompt && prompt.kind !== 'favs' && <Prompt ask={prompt} onClose={() => setPrompt(null)} onNew={(kind, file, name, id) => {
           setPrompt(null);
           void (async () => { const r = await run('Making it', () => ({ op: 'new', at: live.current[active].place, kind, file, name, id })); if (r) { toast(`${r.made} is made, empty: Enter goes into it`, 'ok'); void reload(active, r.made); } })();
         }} />}
@@ -647,7 +682,45 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
   );
 }
 
-function Prompt({ ask, onClose, onNew }: { ask: Ask; onClose: () => void; onNew: (kind: FmNewKind, file: string, name: string, id: string) => void }) {
+/** the favourites edited: named, put in another order, taken out; nothing is kept until Save */
+function FavsEdit({ favs, onSave, onClose }: { favs: FmFav[]; onSave: (favs: FmFav[]) => void; onClose: () => void }) {
+  const [list, setList] = useState(favs);
+  const firstRef = useRef<HTMLInputElement>(null);
+  useEffect(() => { firstRef.current?.focus(); firstRef.current?.select(); }, []);
+  const ok = list.every(f => f.label.trim()), changed = JSON.stringify(list) !== JSON.stringify(favs);
+  const keyOf = (f: FmFav) => `${f.place.dev}|${f.place.inside ? 1 : 0}|${f.place.path}|${(f.place.sub ?? []).join('/')}`;
+  return (
+    <div className="fm-ask-back" onMouseDown={onClose}>
+      <form className="fm-ask fm-favs" role="dialog" aria-label="Favourites" onMouseDown={e => e.stopPropagation()} onKeyDown={(e) => { if (e.key !== 'Escape') e.stopPropagation(); }}
+        onSubmit={(e) => { e.preventDefault(); if (ok && changed) onSave(list.map(f => ({ ...f, label: f.label.trim() }))); }}>
+        <h3>Favourites</h3>
+        <p>The places in the Go to… list of both sides, in this order. The star beside the list (or <kbd>Ctrl+D</kbd>) makes the place a side is in a favourite, or takes it out.</p>
+        {list.length ? (
+          <ul className="fm-favs-list" aria-label="The favourites">
+            {list.map((f, k) => (
+              <li key={keyOf(f)}>
+                <div className="fm-favs-row">
+                  <input ref={k === 0 ? firstRef : undefined} value={f.label} maxLength={FAV_LABEL_MAX} spellCheck={false} aria-label={`Name of favourite ${k + 1}`}
+                    onChange={e => setList(l => l.map((g, j) => (j === k ? { ...g, label: e.target.value } : g)))} />
+                  <button type="button" className="icon-btn" disabled={k === 0} onClick={() => setList(l => favMove(l, k, -1))} title="Up in the list" aria-label={`Move ${f.label} up`}><Icon name="up" size={14} /></button>
+                  <button type="button" className="icon-btn" disabled={k === list.length - 1} onClick={() => setList(l => favMove(l, k, 1))} title="Down in the list" aria-label={`Move ${f.label} down`}><Icon name="down" size={14} /></button>
+                  <button type="button" className="icon-btn" onClick={() => setList(l => l.filter((_, j) => j !== k))} title="Take it out of the favourites (the folder itself is not touched)" aria-label={`Remove ${f.label} from the favourites`}><Icon name="trash" size={14} /></button>
+                </div>
+                <span className="fm-favs-where mono" title={favWhere(f)}>{favWhere(f)}</span>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="fm-note">No favourites left: Save takes them all out.</p>}
+        <div className="fm-ask-btns">
+          <button type="submit" className="btn primary" disabled={!ok || !changed}>Save</button>
+          <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function Prompt({ ask, onClose, onNew }: { ask: Exclude<Ask, { kind: 'favs' }>; onClose: () => void; onNew: (kind: FmNewKind, file: string, name: string, id: string) => void }) {
   const [value, setValue] = useState(ask.kind === 'text' ? ask.value : '');
   const num = ask.kind === 'text' ? ask.num : undefined;
   const [n, setN] = useState(num?.value ?? 0), nOk = !num || (Number.isInteger(n) && n >= num.min && n <= num.max);

@@ -11433,7 +11433,7 @@ Insert eller mellanslag markerar, Ctrl+A alla, **F5** kopierar och **F6** flytta
 markerat tar ett kommando raden markören står på. Klick flyttar markören, Ctrl+klick markerar, Shift+klick ett
 område; rader dras till andra sidan (kopierar, med Shift flyttar). Kolumnerna (Name, Size, Kind, Date) sorterar;
 i en avbild är ordningen från början katalogens egen (ett tredje klick ger den tillbaka). *Filter* smalnar av
-namnen. Platserna minns fönstret (`kr.files`), liksom hur C64-filer skrivs ut.
+namnen. Platserna minns fönstret (`kr.files`), liksom hur C64-filer skrivs ut och favoriterna (nedan; Ctrl+D).
 
 **Mellan platserna:**
 
@@ -11589,6 +11589,24 @@ någon sökväg, som en släppt inte har), ett band bandens, ett projekt projekt
 de släppta sökvägarna (`filesAt`) och ger dem till `FileManager` (`start`, `onStart`); `locate` har `dialogs`, som
 låter main minnas mappen (`RecentFolders.remember` med `recentKindOfFile`). Det läser inget och tillåter inget:
 sökvägspolicyn (4.2) är som förut, och en släppt disk har fortfarande ingen sökväg i projektet (13.5t).
+
+**Favoriter** (användaren 2026-12-13, med en bild av en sidas *Go to…*-lista: "gör det möjligt att lägga till favorit
+directory som kommer upp i listan, för återkommande mappar"): **stjärnan** bredvid *Go to…* (eller **Ctrl+D** på en
+sida) gör platsen sidan står i till en favorit, och tar den ur favoriterna om den redan är en (stjärnan är då
+fylld). Favoriterna står i *Go to…*-listan på **båda** sidorna, i en grupp *Favourites*, och i gruppen finns också
+*★ Add this place to the favourites* (eller *☆ Take this place out…*) och *Edit favourites…*. En favorit är en plats
+som en sida har den: en mapp på datorn eller på C64 Ultimaten, en diskavbild eller ett band (gås in i), en 1581:s
+underkatalog. Den får namnet på sin plats (sista brödsmulan); har en annan favorit redan det namnet står mappen den
+ligger i före (`tools › demos`). *Edit favourites…* byter namn, flyttar upp och ner och tar bort (mappen själv rörs
+inte), och inget sparas förrän *Save*. Väljs en favorit som inte finns längre sägs det, och sidan står kvar där den
+stod. De sparas i `kr.files` (`favs`) bredvid sidornas platser, högst 40, varje plats en gång
+(`apps/desktop/src/lib/fmfavs.ts`). Mina val, inte användarens ord: stjärnan och Ctrl+D, att listan är gemensam för
+båda sidorna, att avbilder och enhetens mappar också kan vara favoriter, namnet med mappen före, och
+redigeringsrutan. Testat: `apps/desktop/test/fmfavs.test.ts` (sex tester: det sparade läst, en plats rensad,
+namnet, lägga till och ta bort, flytta, var den ligger med underkatalogens namn) och ett femte test i e2e
+`files.spec.ts` (stjärnan, listan på andra sidan, Ctrl+D, en andra mapp med samma namn, en D64 som favorit och in i
+den från andra sidan, Ctrl+D igen tar bort, en borttagen mapp vald, *Edit favourites…* med Cancel och med Save,
+kvar efter att fönstret stängts och öppnats).
 
 Mina val, inte användarens ord: ett fönster över appen (inte en flik), tangenterna F5–F8 som i en filkommanderare,
 papperskorgen på datorn, frågan före överskrivning, PC64 som val, att en avbild på enheten ändras på plats över

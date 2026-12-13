@@ -2,7 +2,7 @@
  * one), a disk image made and gone into, files copied into it, its directory drawn in (directory art) and saved, a
  * file opened in Mimir; and the C64 Ultimate's side over FTP, against a made FTP server that answers as the
  * firmware's own (packages/core/test/helpers/fake-ftp.ts) beside the made device of the REST calls. */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
@@ -473,5 +473,103 @@ test('a file dropped on Mimir\'s own window is opened as before, and Files begin
     await titleButton(page).click();
     await expect(side(page, 'Right').getByRole('navigation')).toContainText(/games.*one/);
     await expect(row(files(page, 'Right'), 'zz.seq')).toHaveClass(/cur/);
+  });
+});
+
+test('favourite places in the Go to… list: made with the star and Ctrl+D, the same on both sides, a disk image too, named, moved and taken out, kept', async ({ page, workDir }) => {
+  mkdirSync(join(workDir, 'games', 'demos'), { recursive: true });
+  mkdirSync(join(workDir, 'tools', 'demos'), { recursive: true });
+  writeFileSync(join(workDir, 'games', 'demos', 'spin.prg'), Uint8Array.from(SPIN));
+  writeFileSync(join(workDir, 'tools', 'disk.d64'), containerNew('d64', 'TOOLS', 'TL'));
+  await waitForListing(page);
+  const goList = (which: 'Left' | 'Right') => side(page, which).getByRole('combobox', { name: `${which} side: go to` });
+  const favOptions = (which: 'Left' | 'Right') => goList(which).locator('optgroup[label="Favourites"] option');
+  const add = (which: 'Left' | 'Right') => side(page, which).getByRole('button', { name: 'Add this place to the favourites' });
+  const takeOut = (which: 'Left' | 'Right') => side(page, which).getByRole('button', { name: 'Take this place out of the favourites' });
+
+  await test.step('the star makes the place a side is in a favourite: it is in the Go to… list of both sides', async () => {
+    await titleButton(page).click();
+    await expect(favOptions('Left')).toHaveText(['★ Add this place to the favourites']);
+    await goTo(page, 'Left', join(workDir, 'games', 'demos'));
+    await expect(add('Left')).toHaveAttribute('aria-pressed', 'false');
+    await add('Left').click();
+    await expect(toast(page, 'demos is a favourite: it is in the Go to… list of both sides')).toBeVisible();
+    await expect(takeOut('Left')).toHaveAttribute('aria-pressed', 'true');
+    await expect(goList('Left').locator('option:checked')).toHaveText('demos');
+    await expect(favOptions('Right')).toHaveText(['demos', '★ Add this place to the favourites', 'Edit favourites…']);
+    // the right side goes there by the list
+    await goList('Right').selectOption({ label: 'demos' });
+    await expect(names(page, 'Right')).toHaveText(['..', 'spin.prg']);
+    await expect(takeOut('Right')).toBeVisible();
+  });
+
+  await test.step('Ctrl+D on a side does the same; a second folder of the name is called by the folder it is in; a disk image is one too', async () => {
+    await goTo(page, 'Right', join(workDir, 'tools', 'demos'));
+    // (listed first: Ctrl+D takes the place the side shows)
+    await expect(names(page, 'Right')).toHaveText(['..']);
+    await expect(add('Right')).toBeVisible();
+    await files(page, 'Right').focus();
+    await page.keyboard.press('Control+d');
+    await expect(toast(page, 'tools › demos is a favourite')).toBeVisible();
+    // into the disk image, a favourite with the option in the list
+    await goTo(page, 'Right', join(workDir, 'tools'));
+    await row(files(page, 'Right'), 'disk.d64').dblclick();
+    await expect(foot(page, 'Right')).toContainText('"TOOLS" TL 2A · 664 blocks free');
+    await goList('Right').selectOption({ label: '★ Add this place to the favourites' });
+    await expect(toast(page, 'disk.d64 is a favourite')).toBeVisible();
+    await expect(favOptions('Left')).toHaveText(['demos', 'tools › demos', 'disk.d64', '☆ Take this place out of the favourites', 'Edit favourites…']);
+    // the left side goes into the image by it
+    await goList('Left').selectOption({ label: 'disk.d64' });
+    await expect(foot(page, 'Left')).toContainText('"TOOLS" TL 2A · 664 blocks free');
+    await shot(page, 'files-favourites');
+  });
+
+  await test.step('Ctrl+D again takes it out; a favourite that is no longer there leaves the side where it was', async () => {
+    await files(page, 'Left').focus();
+    await page.keyboard.press('Control+d');
+    await expect(toast(page, 'disk.d64 is no longer a favourite')).toBeVisible();
+    await expect(add('Left')).toBeVisible();
+    await expect(favOptions('Right')).toHaveText(['demos', 'tools › demos', '★ Add this place to the favourites', 'Edit favourites…']);
+    rmSync(join(workDir, 'tools', 'demos'), { recursive: true });
+    await goList('Left').selectOption({ label: 'tools › demos' });
+    await expect(toast(page, /demos cannot be listed: it is not there/)).toBeVisible();
+    await expect(foot(page, 'Left')).toContainText('"TOOLS" TL 2A');
+  });
+
+  await test.step('Edit favourites…: named, moved and taken out; nothing is kept until Save', async () => {
+    await goList('Left').selectOption({ label: 'Edit favourites…' });
+    const ask = prompt(page, 'Favourites');
+    await expect(ask.getByRole('textbox')).toHaveCount(2);
+    await expect(ask.getByLabel('Name of favourite 1')).toBeFocused();
+    await expect(ask.getByRole('listitem').nth(1)).toContainText(join(workDir, 'tools', 'demos'));
+    await expect(ask.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await ask.getByLabel('Name of favourite 1').fill('My demos');
+    await ask.getByRole('button', { name: 'Move tools › demos up' }).click();
+    await expect(ask.getByLabel('Name of favourite 1')).toHaveValue('tools › demos');
+    // Cancel keeps nothing of it
+    await ask.getByRole('button', { name: 'Cancel' }).click();
+    await expect(favOptions('Left')).toHaveText(['demos', 'tools › demos', '★ Add this place to the favourites', 'Edit favourites…']);
+    await goList('Left').selectOption({ label: 'Edit favourites…' });
+    await ask.getByLabel('Name of favourite 1').fill('My demos');
+    await shot(page, 'files-favourites-edit');
+    await ask.getByRole('button', { name: 'Remove tools › demos from the favourites' }).click();
+    await ask.getByRole('button', { name: 'Save' }).click();
+    await expect(ask).toBeHidden();
+    await expect(toast(page, 'The favourites are kept as they are now')).toBeVisible();
+    // (both sides are in disk.d64, which is no favourite now)
+    await expect(favOptions('Right')).toHaveText(['My demos', '★ Add this place to the favourites', 'Edit favourites…']);
+    await expect(files(page, 'Left')).toBeFocused();
+  });
+
+  await test.step('they are kept: closed and opened again, the list has them', async () => {
+    await page.keyboard.press('Escape');
+    await expect(win(page)).toBeHidden();
+    const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('kr.files') ?? 'null') as { favs: unknown });
+    expect(kept.favs).toEqual([{ label: 'My demos', place: { dev: 'pc', path: join(workDir, 'games', 'demos') } }]);
+    await titleButton(page).click();
+    await expect(favOptions('Left')).toHaveText(['My demos', '★ Add this place to the favourites', 'Edit favourites…']);
+    await goList('Left').selectOption({ label: 'My demos' });
+    await expect(names(page, 'Left')).toHaveText(['..', 'spin.prg']);
+    await expect(takeOut('Left')).toBeVisible();
   });
 });
