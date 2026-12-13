@@ -5,7 +5,7 @@
  * Nothing is written until Save: the directory then goes to the disk image as it stands here (kr.files, setdir). */
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import {
-  C64_BACKGROUND, C64_BORDER, C64_TEXT, CONTAINER_KINDS, DIR_ART_LINES, DIR_TYPES, dirArtBytes, dirArtCode, dirArtIsLine, dirArtLine, dirArtLines, dirArtRow, dirArtScreen,
+  C64_BACKGROUND, C64_BORDER, C64_TEXT, CONTAINER_KINDS, DIR_ART_LINES, DIR_TYPES, dirArtBytes, dirArtCode, dirArtEnd, dirArtIsLine, dirArtKept, dirArtLine, dirArtLines, dirArtLost, dirArtRow, dirArtScreen, dirArtSpaced, dirArtTwin,
   petsciiToScreen, type ContainerKind, type DirArtRow,
 } from '@mimir/core';
 import type { FmPlace, FmRequest, FmResult } from '../../shared/ipc';
@@ -34,6 +34,11 @@ const PALETTE: number[] = [...Array.from({ length: 0x40 }, (_, i) => 0x20 + i), 
 /** how many of the screen's 40 columns the picture shows: a listing's 28, or as far as a name's control codes print */
 const COLS_MIN = 29;
 const hex2 = (n: number) => n.toString(16).padStart(2, '0');
+/** what the listing shows of a byte after the name's end, in words: the byte with bit 7 cleared */
+const listedAs = (b: number): string => {
+  const c = b & 0x7f;
+  return c < 0x20 ? 'a control code' : c === 0x20 ? 'a space' : c < 0x5b ? String.fromCharCode(c) : c < 0x60 ? '[£]↑←'[c - 0x5b] : `the character $${hex2(c)}`;
+};
 const typeText = (r: DirArtRow): string => `${r.closed ? '' : '*'}${DIR_TYPES[r.type] ?? '???'}${r.locked ? '<' : ''}`;
 const sameDir = (a: Dir, b: Dir): boolean => a.rows.length === b.rows.length && a.name.every((v, i) => v === b.name[i]) && a.id.every((v, i) => v === b.id[i])
   && a.rows.every((r, i) => dirArtBytes(r).every((v, k) => v === dirArtBytes(b.rows[i])[k]));
@@ -101,8 +106,11 @@ export function DirArt({ at, name: fileName, toast, onClose }: { at: FmPlace; na
   const setBytes = (t: Target, b: Uint8Array) => change(d => (t === 'name' ? { ...d, name: b } : t === 'id' ? { ...d, id: b } : { ...d, rows: d.rows.map((r, k) => (k === t ? { ...r, raw: b } : r)) }));
   const put = (code: number) => {
     if (!dir) return;
-    const b = bytesOf(dir, cur).slice();
-    b[Math.min(caret, len - 1)] = code;
+    const b = bytesOf(dir, cur).slice(), i = Math.min(caret, len - 1);
+    b[i] = code;
+    // (after the name's end, and in the ID, the listing shows only a byte with no bit 7 as it is: the character's twin
+    // from $60-$7f, which is drawn the same, is written in its place)
+    if (cur !== 'name' && dirArtLost(b, cur === 'id').includes(i)) b[i] = dirArtTwin(code) ?? code;
     setBytes(cur, b);
     setCaret(c => Math.min(len - 1, c + 1));
   };
@@ -217,6 +225,10 @@ export function DirArt({ at, name: fileName, toast, onClose }: { at: FmPlace; na
   }
   if (!dir || !meta || !screen || !flat) return <p className="fm-note">Reading the directory of {fileName}…</p>;
   const bytes = bytesOf(dir, cur), row = typeof cur === 'number' ? dir.rows[cur] : null;
+  // what the listing shows as other characters than the ones written here: after the name's end, and in the ID
+  const lost = cur === 'name' ? [] : dirArtLost(bytes, cur === 'id'), end = typeof cur === 'number' ? dirArtEnd(bytes) : len;
+  const canKeep = lost.some(i => dirArtTwin(bytes[i]) != null), canSpace = typeof cur === 'number' && bytes[end] === 0xa0;
+  const lostText = `${lost.slice(0, 4).map(i => `cell ${i + 1} ($${hex2(bytes[i])})${cur === 'id' ? '' : ` as ${listedAs(bytes[i])}`}`).join(', ')}${lost.length > 4 ? ` and ${lost.length - 4} more` : ''}`;
   const what = cur === 'name' ? 'The disk\'s name' : cur === 'id' ? 'The disk\'s ID and DOS type' : `Entry ${cur + 1}: ${row && dirArtIsLine(row) ? 'a line, no file behind it' : 'a file'}`;
   return (
     <div className="da" aria-label={`The directory of ${fileName}`}>
@@ -266,8 +278,8 @@ export function DirArt({ at, name: fileName, toast, onClose }: { at: FmPlace; na
             <div className={cx('da-row head', cur === 'id' && 'on')} role="option" aria-selected={cur === 'id'} aria-label="The disk's ID" onClick={() => setCur('id')}>
               <span className="da-n" /><Chars codes={Array.from(dir.id, cellCode)} cols={16} glyphs={glyphs} className="da-name" /><span className="da-type">ID</span></div>
             {dir.rows.map((r, i) => (
-              <div key={i} className={cx('da-row', cur === i && 'on', dirArtIsLine(r) && 'line')} role="option" aria-selected={cur === i} aria-label={`Entry ${i + 1}`} onClick={() => setCur(i)} onDoubleClick={() => cells.current?.focus()}
-                title={dirArtIsLine(r) ? 'A line: no file behind it' : `A file, from track ${r.track} sector ${r.sector}`}>
+              <div key={i} className={cx('da-row', cur === i && 'on', dirArtIsLine(r) && 'line', dirArtLost(r.raw).length > 0 && 'lost')} role="option" aria-selected={cur === i} aria-label={`Entry ${i + 1}`} onClick={() => setCur(i)} onDoubleClick={() => cells.current?.focus()}
+                title={`${dirArtIsLine(r) ? 'A line: no file behind it' : `A file, from track ${r.track} sector ${r.sector}`}${dirArtLost(r.raw).length ? '. Some of its characters are listed as others: see the picture' : ''}`}>
                 <span className="da-n">{r.blocks}</span><Chars codes={Array.from(r.raw, cellCode)} cols={16} glyphs={glyphs} className="da-name" /><span className="da-type">{typeText(r)}</span>
                 {!dirArtIsLine(r) && <Icon name="doc" size={11} className="da-file" />}
               </div>
@@ -283,11 +295,25 @@ export function DirArt({ at, name: fileName, toast, onClose }: { at: FmPlace; na
           <h4>{what}</h4>
           <div className="da-cells" tabIndex={0} ref={cells} onKeyDown={onCells} role="group" aria-label={`${what}: its ${len} bytes`}>
             {Array.from({ length: len }, (_, i) => (
-              <button key={i} tabIndex={-1} className={cx('da-cell', i === caret && 'on', bytes[i] === 0xa0 && 'pad')} onMouseDown={(e) => { e.preventDefault(); setCaret(i); cells.current?.focus(); }} title={`Byte ${i + 1}: $${hex2(bytes[i])}`}>
+              <button key={i} tabIndex={-1} className={cx('da-cell', i === caret && 'on', bytes[i] === 0xa0 && 'pad', lost.includes(i) && 'lost', i === end && 'end')} onMouseDown={(e) => { e.preventDefault(); setCaret(i); cells.current?.focus(); }}
+                title={`Byte ${i + 1}: $${hex2(bytes[i])}${lost.includes(i) ? (cur === 'id' ? ', listed as a BASIC word' : `, listed as ${listedAs(bytes[i])}`) : i === end ? ': the name ends here, and the listing has its closing quote in this place' : ''}`}>
                 <Chars codes={[cellCode(bytes[i])]} cols={1} glyphs={glyphs} /><span>{hex2(bytes[i])}</span></button>
             ))}
           </div>
-          <p className="side-hint">Click the cells and type: a letter is its capital, with Shift the graphics character of that key. Shift+Space is the shifted space ($a0) a name ends at. Or click a character below.</p>
+          {lost.length > 0 && (
+            <div className="da-lost" role="note" aria-label="Listed as other characters">
+              <p>{cur === 'id'
+                ? `The ID stands outside the quotes, where LIST takes a byte with bit 7 for a BASIC word: ${lostText} ${lost.length === 1 ? 'is' : 'are'} not listed as drawn here.`
+                : `The name ends at cell ${end + 1} (its first ${bytes[end] === 0x22 ? 'quote' : 'shifted space, $a0'}), and a 1541 lists what stands after it with bit 7 cleared: ${lostText}.`}</p>
+              <div>
+                <button className="btn tiny" disabled={!canKeep} onClick={() => setBytes(cur, dirArtKept(bytes, cur === 'id'))}
+                  title={canKeep ? `The same shapes from $60-$7f, which have no bit 7 and are listed as they are ($c2 becomes $62)${cur === 'id' ? '' : '. The name ends where it does'}` : 'These characters have no twin without bit 7: only $c0-$df have one'}>Keep the shapes</button>
+                {cur !== 'id' && <button className="btn tiny" disabled={!canSpace} onClick={() => setBytes(cur, dirArtSpaced(bytes))}
+                  title={canSpace ? `The shifted spaces before the last character become spaces ($20), so the name is all that is written and nothing stands after its end${row && !dirArtIsLine(row) ? '. LOAD then wants the whole name, or its start and a *' : ''}` : 'The name ends at a quote: nothing after a quote is part of the name'}>Spaces in place of $a0</button>}
+              </div>
+            </div>
+          )}
+          <p className="side-hint">Click the cells and type: a letter is its capital, with Shift the graphics character of that key. Shift+Space is the shifted space ($a0) a name ends at; a graphics character typed after it is written as its twin from $60-$7f, since the drive lists what stands there with bit 7 cleared. Or click a character below.</p>
           <div className="da-cell-btns">
             <button className="btn tiny" onClick={() => { const n = [...bytes].reduce((m, b, i) => (b !== 0xa0 ? i + 1 : m), 0), lead = Math.floor((len - n) / 2); if (cur !== 'id' && n < len) { const b = new Uint8Array(len).fill(0xa0); b.fill(0x20, 0, lead); b.set(bytes.subarray(0, n), lead); setBytes(cur, b); } }} disabled={cur === 'id'} title="The name put in the middle of its 16 characters, with spaces before it">Centre</button>
             <button className="btn tiny" onClick={() => { setBytes(cur, new Uint8Array(len).fill(0xa0)); setCaret(0); }} title="All its bytes the shifted space: an empty name">Clear</button>

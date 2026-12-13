@@ -3908,6 +3908,13 @@ select.sg-input { padding: 0 4px; }
 .da-cell.pad canvas { opacity: 0.45; }
 .da-cells:focus .da-cell.on { border-color: var(--live); box-shadow: 0 0 0 1px var(--live); }
 .da-cell.on { border-color: var(--fg-2); }
+.da-cell.lost { border-color: var(--warn); }
+.da-cell.lost span { color: var(--warn); }
+.da-cell.end span { text-decoration: underline; }
+.da-row.lost .da-type { color: var(--warn); }
+.da-lost { margin: 6px 0 2px; padding: 6px 8px; border: 1px solid color-mix(in srgb, var(--warn) 50%, transparent); border-radius: 6px; font-size: 12px; color: var(--fg-2); }
+.da-lost p { margin: 0 0 6px; }
+.da-lost div { display: flex; flex-wrap: wrap; gap: 5px; }
 .da-cell-btns { display: flex; gap: 5px; margin: 6px 0 8px; }
 .da-palette { display: grid; grid-template-columns: repeat(16, 22px); gap: 1px; }
 .da-pal { width: 22px; height: 22px; padding: 2px; border: 1px solid transparent; border-radius: 2px; background: none; cursor: pointer; }

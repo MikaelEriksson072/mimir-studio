@@ -11507,6 +11507,26 @@ dem, och ett namns byte kan vara vilka som helst. Editorn har tre delar:
   tecken i paletten (PETSCII `$20`–`$5f` och `$a0`–`$df`). *Centre*, *Clear*, *Fill to the end*. För en post också
   typ, *Blocks* (talet listningen visar, vad filen än tar), *Locked <* och *Closed*.
 
+**Efter namnets slut** (användaren 2026-12-13, med en bild där en ram runt en fils namn fick ett B i högerkanten: "när
+jag editerar en d64 dir, får jag fel tecken ibland … Istället för ett streck, får jag ett B."). Bilden visade rätt:
+en 1541 bygger raden av namnets 16 byte (ROM `$C783`–`$C7A8`) så att namnet slutar vid sitt första skiftade
+mellanslag (`$a0`) eller citattecken, där det avslutande citattecknet hamnar, och allt därefter listas med bit 7
+nollad (`LDA #$7F`, `AND`), eftersom LIST utanför citattecknen skulle ta en sådan byte för ett BASIC-ord. Ett streck
+(`$c2`) efter en fils `$a0`-utfyllnad listas alltså som `B`. Samma former finns på `$60`–`$7f`, som saknar bit 7 och
+listas som de är. Diskens ID står helt utanför citattecknen och skickas som det är: där skriver LIST en byte med
+bit 7 som ett BASIC-ord (`$c1` som `ATN`). Editorn (kärnans `dirArtEnd`, `dirArtLost`, `dirArtTwin`, `dirArtKept`,
+`dirArtSpaced`):
+
+- ett grafiktecken som skrivs eller klickas **efter namnets slut** (eller i ID:t) skrivs som sin tvilling ur
+  `$60`–`$7f` (`$c2` blir `$62`), så det listas som det ritas; hjälptexten säger det;
+- står där redan tecken som listas som andra (en disk gjord på annat håll, eller ett `$a0` satt mitt i ett namn)
+  säger en ruta under cellerna det i ord (*The name ends at cell 10 (its first shifted space, $a0), and a 1541 lists
+  what stands after it with bit 7 cleared: cell 16 ($c2) as B.*), cellerna och posten i listan är märkta, och två
+  knappar behåller bilden: **Keep the shapes** (tvillingarna; namnet slutar där det gjorde) och **Spaces in place of
+  $a0** (de skiftade mellanslagen före sista tecknet blir mellanslag, så namnet är allt som står där och
+  citattecknet hamnar sist; LOAD vill då ha hela namnet eller början och `*`). `$a1`–`$bf` har ingen tvilling
+  (bara den andra knappen hjälper), och efter ett citattecken hjälper bara den första.
+
 Inget skrivs förrän *Save to the disk* (`files:call` med `op: 'setdir'`: namn, ID och posterna som de står).
 *Undo* (Ctrl+Z, 200 steg), *Revert* (som på disken), *Lower case set* (samma byte, andra former) och *Validate*
 (diskens BAM räknad om från filerna som drivens V-kommando; linjer utan fil bakom står kvar). Lämnas editorn med
@@ -11532,7 +11552,8 @@ heter, om `STOR` skriver över en fil som finns (filhanteraren tar därför bort
 inte är tom (mappens innehåll tas bort först), hur fort en D81 går över Wi-Fi, och `mount` med en sökväg.
 
 Testat: `packages/core/test/diskedit.test.ts` (D71; filer över många spår mot c1541 för d64, d71 och d81;
-katalogen som den står), `container.test.ts` (20 tester: varje slag listat, läst, ändrat och nygjort; ett
+katalogen som den står), `container.test.ts` (21 tester; det sista är namnets slut: användarens namn listat med B, med tvillingen och med
+mellanslag, ID:t med `ATN`, och e2e `files.spec.ts` har ett steg för rutan, knapparna och tvillingen; i övrigt: varje slag listat, läst, ändrat och nygjort; ett
 turboband skrivskyddat; G64 genom sektorerna; Lynx; PC64; namnen till och från datorn; directory art),
 `ftp.test.ts` (8 tester mot en låtsad server som svarar ordagrant som firmwarens: listning med MLSD och LIST,
 läsa, skriva, ta bort, mappar, nytt namn, fel lösenord, sessionsgränsen, en stängd anslutning),

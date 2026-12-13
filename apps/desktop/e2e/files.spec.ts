@@ -127,6 +127,39 @@ test('the file manager on this computer: a disk image made and gone into, files 
     await page.keyboard.type('mimir');
     await expect(cells.locator('.da-cell span').first()).toHaveText('4d');
     await expect(cells.locator('.da-cell span').nth(5)).toHaveText('2a');
+    // after a name's end a 1541 lists a character with bit 7 cleared (a bar, $c2, as B): said under the cells, with
+    // two ways to keep the picture, and a graphics character typed there is written as its twin from $60-$7f
+    const cell = (n: number) => cells.locator('.da-cell').nth(n - 1), lostNote = art.getByRole('note', { name: 'Listed as other characters' });
+    await cell(16).click();
+    await page.keyboard.type('B');
+    await expect(cell(16).locator('span')).toHaveText('c2');
+    await expect(lostNote).toBeHidden();
+    await cell(8).click();
+    await page.keyboard.press('Shift+Space');
+    await expect(cell(8).locator('span')).toHaveText('a0');
+    await expect(lostNote).toContainText('The name ends at cell 8 (its first shifted space, $a0), and a 1541 lists what stands after it with bit 7 cleared: cell 16 ($c2) as B.');
+    await expect(cell(16)).toHaveClass(/lost/);
+    await expect(cell(16)).toHaveAttribute('title', 'Byte 16: $c2, listed as B');
+    await expect(entries.getByRole('option', { name: 'Entry 1' })).toHaveClass(/lost/);
+    await shot(page, 'files-3b-lost');
+    await lostNote.getByRole('button', { name: 'Keep the shapes' }).click();
+    await expect(cell(16).locator('span')).toHaveText('62');
+    await expect(lostNote).toBeHidden();
+    await art.getByRole('button', { name: 'Undo' }).click();
+    await lostNote.getByRole('button', { name: 'Spaces in place of $a0' }).click();
+    await expect(cell(8).locator('span')).toHaveText('20');
+    await expect(cell(16).locator('span')).toHaveText('c2');
+    await expect(lostNote).toBeHidden();
+    await cell(8).click();
+    await page.keyboard.press('Shift+Space');
+    await cell(12).click();
+    await page.keyboard.type('A');
+    await expect(cell(12).locator('span')).toHaveText('61');
+    await expect(lostNote).toContainText('cell 16 ($c2) as B');
+    // (the stars back, for the name the rest of the test expects)
+    for (const n of [8, 12, 16]) { await cell(n).click(); await page.keyboard.type('*'); }
+    await expect(lostNote).toBeHidden();
+    await expect(entries.getByRole('option', { name: 'Entry 1' })).not.toHaveClass(/lost/);
     // a text as lines, and Undo takes them back
     await art.getByRole('textbox', { name: 'Text to add as lines' }).fill('hello\nworld');
     await art.getByRole('button', { name: 'Add as lines' }).click();

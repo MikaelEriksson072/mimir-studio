@@ -94,6 +94,49 @@ export function dirArtText(text: string, centre = false): Uint8Array {
   return out;
 }
 
+/* ---- what the drive does to a name in the listing ----
+ * The 1541 builds an entry's line from the name's 16 bytes (its ROM at $C783-$C7A8): the first shifted space ($a0)
+ * or quote is where the name ends and gets the closing quote, and every byte after it is listed too, but with bit 7
+ * cleared (LDA #$7F, AND), since LIST would take such a byte outside the quotes for a BASIC word. So a graphics
+ * character from $c0-$df after the name's end lists as a letter ($c2 as B), and the shifted space as a space. The
+ * same shapes are at $60-$7f, which have no bit 7 and list as they are. The disk's ID stands outside the quotes
+ * altogether, and the drive sends it as it is: there LIST does write a byte with bit 7 as a BASIC word. */
+
+/** where the listing ends an entry's name: its first shifted space or quote; 16 with neither */
+export const dirArtEnd = (raw: ArrayLike<number>): number => {
+  for (let i = 0; i < raw.length; i++) if (raw[i] === 0xa0 || raw[i] === 0x22) return i;
+  return raw.length;
+};
+
+/** The places in an entry's name that the listing shows as another character than the one written: after the name's
+ *  end, every byte with bit 7 but the shifted space. `id`: the disk's ID, where it is every such byte but π. */
+export function dirArtLost(raw: ArrayLike<number>, id = false): number[] {
+  const out: number[] = [], end = id ? -1 : dirArtEnd(raw);
+  for (let i = end + 1; i < raw.length; i++) if (raw[i] >= 0x80 && raw[i] !== 0xa0 && !(id && raw[i] === 0xff)) out.push(i);
+  return out;
+}
+
+/** the code with no bit 7 that is drawn as this one: $c0-$df have $60-$7f, π $7e; null: there is none ($a1-$bf) */
+export const dirArtTwin = (b: number): number | null => (b < 0x80 ? b : b >= 0xc0 && b <= 0xdf ? b - 0x60 : b === 0xff ? 0x7e : null);
+
+/** The same picture with the name's end where it is: what the listing would change becomes its twin with no bit 7,
+ *  where it has one. */
+export function dirArtKept(raw: Uint8Array, id = false): Uint8Array {
+  const out = raw.slice();
+  for (const i of dirArtLost(raw, id)) out[i] = dirArtTwin(raw[i]) ?? raw[i];
+  return out;
+}
+
+/** The same picture with the name as long as what is written: the shifted spaces before its last character become
+ *  spaces, so nothing stands after the name's end (LOAD then wants all of it, or a *). */
+export function dirArtSpaced(raw: Uint8Array): Uint8Array {
+  const out = raw.slice();
+  let last = out.length - 1;
+  while (last >= 0 && out[last] === 0xa0) last--;
+  for (let i = 0; i < last; i++) if (out[i] === 0xa0) out[i] = 0x20;
+  return out;
+}
+
 /** a text's lines as lines of the picture (empty ones too), 16 characters of each */
 export const dirArtLines = (text: string, centre = false): DirArtRow[] =>
   text.replace(/\r/g, '').replace(/\n+$/, '').split('\n').map(l => dirArtLine(l.trim() ? dirArtText(centre ? l.trim() : l, centre) : fill(0x20)));

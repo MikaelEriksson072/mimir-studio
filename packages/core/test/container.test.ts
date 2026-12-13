@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
   c64FileOfHost, containerAdd, containerKindOf, containerKindOfName, containerList, containerNew, containerRead, containerRemove, containerRename,
-  containerSame, DIR_ART_LINES, dirArtBytes, dirArtCode, dirArtIsLine, dirArtLine, dirArtLines, dirArtRow, dirArtScreen, dirArtText, DiskEdit,
+  containerSame, DIR_ART_LINES, dirArtBytes, dirArtCode, dirArtEnd, dirArtIsLine, dirArtKept, dirArtLine, dirArtLines, dirArtLost, dirArtRow, dirArtScreen, dirArtSpaced, dirArtText, dirArtTwin, DiskEdit,
   hostFileBytes, hostFileName, isLnx, isPc64, lnxFileBytes, makeLnx, makePc64, makeTap, openDisk, parseD64, pc64Name, pc64TypeOf, readLnx, readPc64,
   readT64, readTape, screenRowText, type C64File, type ContainerKind,
 } from '../src';
@@ -262,5 +262,43 @@ describe('the directory as a picture', () => {
     // each entry's rows say which entry they are
     const parts = screen.rows.map(r => screen.parts[r.part]).filter(p => p.kind === 'entry').map(p => (p.kind === 'entry' ? p.file : -1));
     expect(parts).toEqual([0, 1, 2]);
+  });
+
+  it('says what a 1541 lists as other characters after a name\'s end, and keeps the picture two ways', () => {
+    // a file's name with a bar before it and one in the last place, the shifted spaces of its padding between:
+    // the drive ends the name at the first of them and clears bit 7 of what follows, so the last bar lists as B
+    const raw = Uint8Array.of(0xc2, 0x49, 0x27, 0x4d, 0x20, 0x42, 0x41, 0x43, 0x4b, 0xa0, 0xa0, 0xa0, 0xa0, 0xa0, 0xa0, 0xc2);
+    const d = DiskEdit.format('d64', 'art', '2a');
+    // the screen codes of an entry's line, from its opening quote: 18 places
+    const listed = (r: Uint8Array, id = d.rawId): number[] => {
+      const s = dirArtScreen({ name: d.rawName, id, rows: [{ ...dirArtLine(r), blocks: 46, type: 2 }], free: 618 });
+      const row = s.rows.find(x => s.parts[x.part].kind === 'entry')!;
+      return [...row.codes.subarray(5, 23)];
+    };
+    const BAR = 0x42, QUOTE = 0x22, B = 0x02;
+    expect([dirArtEnd(raw), dirArtLost(raw)]).toEqual([9, [15]]);
+    expect(listed(raw)).toEqual([QUOTE, BAR, 0x09, 0x27, 0x0d, 0x20, 0x02, 0x01, 0x03, 0x0b, QUOTE, 0x20, 0x20, 0x20, 0x20, 0x20, B, 0x20]);
+    // the bar's twin with no bit 7 ($62) is listed as the bar, the name ending where it did
+    const kept = dirArtKept(raw);
+    expect([kept[15], dirArtEnd(kept), dirArtLost(kept)]).toEqual([0x62, 9, []]);
+    expect(listed(kept)).toEqual([QUOTE, BAR, 0x09, 0x27, 0x0d, 0x20, 0x02, 0x01, 0x03, 0x0b, QUOTE, 0x20, 0x20, 0x20, 0x20, 0x20, BAR, 0x20]);
+    // or spaces in place of the shifted ones: the name is all 16, with the closing quote after the bar
+    const spaced = dirArtSpaced(raw);
+    expect([[...spaced.subarray(9)], dirArtEnd(spaced), dirArtLost(spaced)]).toEqual([[0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0xc2], 16, []]);
+    expect(listed(spaced)).toEqual([QUOTE, BAR, 0x09, 0x27, 0x0d, 0x20, 0x02, 0x01, 0x03, 0x0b, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, BAR, QUOTE]);
+    // only $c0-$df (and pi) have such a twin; a quote ends a name as a shifted space does; padding alone loses nothing
+    expect([0xc0, 0xdf, 0xff, 0x41, 0xa1, 0xbf, 0x92].map(dirArtTwin)).toEqual([0x60, 0x7f, 0x7e, 0x41, null, null, null]);
+    const mixed = Uint8Array.of(0x41, 0x22, 0xc1, 0xa6, 0xa0, 0x42, 0xa0, 0xa0, 0xa0, 0xa0, 0xa0, 0xa0, 0xa0, 0xa0, 0xa0, 0xa0);
+    expect([dirArtEnd(mixed), dirArtLost(mixed), [...dirArtKept(mixed).subarray(0, 4)], dirArtLost(dirArtKept(mixed))]).toEqual([1, [2, 3], [0x41, 0x22, 0x61, 0xa6], [3]]);
+    expect([dirArtLost(dirArtText('game')), dirArtLost(dirArtSpaced(dirArtText('game'))), [...dirArtSpaced(dirArtText('game'))]]).toEqual([[], [], [...dirArtText('game')]]);
+    expect(DIR_ART_LINES.every(l => dirArtLost(l.raw).length === 0)).toBe(true);
+    // the disk's ID stands outside the quotes with its bytes as they are: LIST writes one with bit 7 as a BASIC
+    // word ($c1 is ATN), and its twin as the character
+    const id = Uint8Array.of(0x31, 0xc1, 0xa0, 0x32, 0x41);
+    expect(dirArtLost(id, true)).toEqual([1]);
+    const header = (i: Uint8Array) => screenRowText(dirArtScreen({ name: d.rawName, id: i, rows: [], free: 664 }).rows[0]);
+    expect(header(id)).toContain('1ATN 2A');
+    expect([[...dirArtKept(id, true)], dirArtLost(dirArtKept(id, true), true)]).toEqual([[0x31, 0x61, 0xa0, 0x32, 0x41], []]);
+    expect(header(dirArtKept(id, true))).not.toContain('ATN');
   });
 });
