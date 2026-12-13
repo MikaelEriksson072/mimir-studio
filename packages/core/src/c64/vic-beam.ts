@@ -17,6 +17,8 @@ export interface VicWrite {
   ins?: number; code?: number;
   /** a write the picture does not take ($d012, $d019, $d01a): kept for the marks only, left out of vicFrame */
   markOnly?: boolean;
+  /** (the bank) what the CPU wrote to CIA 2: the register, 0 ($dd00) or 2 ($dd02), in bits 8-11, the byte in 0-7 */
+  port?: number;
 }
 /** VicWrite's `reg` for the VIC's bank (CIA 2's port A), and the bank's place in a frame's registers (vicFrame) */
 export const VIC_BANK = 0x40;

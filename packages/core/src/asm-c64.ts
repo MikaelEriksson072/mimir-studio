@@ -51,8 +51,11 @@ function writeMarks(ws: readonly VicWrite[], frameAt: number, before: boolean, f
     const n = ws[i + 1], code = w.code ?? 0, pc = (w.ins ?? 0) & 0xffff;
     // (an INC or ASL writes the value it read back, then the new one in the next cycle)
     const rmw = n && n.reg === w.reg && n.ins === w.ins && n.at === w.at + 1;
+    // (the bank: what was written to CIA 2, $dd00 or $dd02, besides the bank it gives)
+    const p = rmw ? n.port : w.port;
     out.push({
       line: Math.floor(t / LINE_CYCLES), cycle: t % LINE_CYCLES, reg: w.reg, value: rmw ? n.value : w.value, ...(rmw ? { first: w.value } : {}),
+      ...(p != null ? { port: { reg: (p >> 8) & 15, value: p & 0xff, ...(rmw && w.port != null ? { first: w.port & 0xff } : {}) } } : {}),
       at: w.ins ?? 0, ins: disassemble(a => (code >> (8 * ((a - pc) & 0xffff))) & 0xff, pc).text, before,
     });
     if (rmw) i++;
@@ -498,11 +501,11 @@ export class AsmC64 {
     m.onMemWrite = at => { drawer.touch(at); this.wrote = true; };
     // (the writes kept with the instruction that made each, for the marks of the writes; $d012, $d019 and $d01a for
     // the marks only)
-    m.onVicWrite = (reg, value, at, pc) => {
+    m.onVicWrite = (reg, value, at, pc, port) => {
       if (reg !== VIC_BANK_REG && reg >= 0x2f) return;
       const ip = this.at, code = m.peek(ip) | (m.peek((ip + 1) & 0xffff) << 8) | (m.peek((ip + 2) & 0xffff) << 16);
       const markOnly = reg === 0x12 || reg === 0x19 || reg === 0x1a;
-      this.writes.push({ at, reg: reg === VIC_BANK_REG ? VIC_BANK : reg, value, pc, ins: this.atHere, code, markOnly: markOnly || undefined });
+      this.writes.push({ at, reg: reg === VIC_BANK_REG ? VIC_BANK : reg, value, pc, ins: this.atHere, code, markOnly: markOnly || undefined, ...(port != null ? { port } : {}) });
       if (!markOnly) drawer.write(at, reg === VIC_BANK_REG ? VIC_BANK : reg, value, m.ram[pc & 0xffff]);
     };
     // The sprites' collisions are the drawing VIC's, which has the pixels: a read of $D01E or $D01F gets them as they

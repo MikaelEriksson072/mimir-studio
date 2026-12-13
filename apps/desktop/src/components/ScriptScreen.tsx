@@ -21,10 +21,11 @@
  * shows the C64's screen after a reset (resetIdle), the others an empty screen. */
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { baCycles, badCycles, baRuns, beamPixel, c64SpeedText, h4, ioRegister, lineGfxText, VIC_BANK, C64_SPEEDS, C64_TURBO, C64_BACKGROUND, C64_BORDER, C64_TEXT, h2, resetScreen, SCREEN_C64, screenRowText, screenSize, VIC_SCREEN, type RasterBeam, type MediaTimeline, type ScreenSize, type ScriptScreen, type VicLineUse, type VicScreen, type VicSpriteShow, type VicWriteMark } from '@mimir/core';
+import { baCycles, badCycles, baRuns, beamPixel, c64SpeedText, h4, lineGfxText, VIC_BANK, C64_SPEEDS, C64_TURBO, C64_BACKGROUND, C64_BORDER, C64_TEXT, h2, resetScreen, SCREEN_C64, screenRowText, screenSize, VIC_SCREEN, type RasterBeam, type MediaTimeline, type ScreenSize, type ScriptScreen, type VicLineUse, type VicScreen, type VicSpriteShow, type VicWriteMark } from '@mimir/core';
 import { SCREEN_SQUARE, screenOnText, screenSquareAt, screenSquareText, type ScreenOn } from '@mimir/core';
 import { makePrg, shotOffText, shotPictures, shotSource, SHOT_LOAD, writePicture, type ScreenShot, type ShotPicture } from '@mimir/core';
 import { charRom } from '../lib/charrom';
+import { writeParts } from '../lib/vicwrite';
 import { pngOf } from '../lib/gfxmodes';
 import { builtinFont } from '../lib/gfxview';
 import { Icon } from '../lib/icons';
@@ -375,19 +376,6 @@ const WRITE_RGB: Record<WriteKind, string> = { control: '#ffd84a', memory: '#7ee
 const writePoint = (w: VicWriteMark, pw: number, ph: number): { x: number; y: number; out: boolean } => {
   const { x, y } = beamPixel(w), cx2 = Math.max(0, Math.min(pw - 1, x)), cy = Math.max(0, Math.min(ph - 1, y));
   return { x: cx2, y: cy, out: cx2 !== x || cy !== y };
-};
-
-/** a write in words: the register and value, what the register is, where the beam was, the instruction (and its
- *  place: `where`) */
-const writeParts = (w: VicWriteMark, where: string | null, click: boolean): string[] => {
-  const v = `$${h2(w.value).toUpperCase()}`;
-  const bank = 3 - (w.value & 3);
-  const reg = w.reg === VIC_BANK ? `$DD00 = ${v}` : `$${h4(0xd000 + w.reg).toUpperCase()} = ${v}`;
-  const what = w.reg === VIC_BANK ? `the VIC's bank ${bank} ($${h4(bank * 0x4000)}-$${h4(bank * 0x4000 + 0x3fff)})` : ioRegister(0xd000 + w.reg)?.title ?? 'VIC register';
-  const parts = [reg, what, `line ${w.line}, cycle ${w.cycle}${w.before ? ' (the frame before)' : ''}`, `${w.ins} at $${h4(w.at & 0xffff)}${where ? ` (${where})` : ''}`];
-  if (w.first != null) parts.push(`$${h2(w.first).toUpperCase()} written back a cycle before (a read-modify-write)`);
-  if (click) parts.push('Click: show it in the code');
-  return parts;
 };
 
 /** The writes to the VIC's registers of the frame shown, a dot each where the beam was as it was made, coloured by

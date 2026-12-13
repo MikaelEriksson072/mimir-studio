@@ -269,6 +269,17 @@ describe.skipIf(!roms)('a running C64\'s screen against VICE', () => {
     expect(now.filter(w => w.before).every(w => t(w) >= t(b))).toBe(true);
     expect(now.filter(w => w.line === 60).map(w => w.reg)).toEqual([0x11, 0x21, 0x20]);
     expect(now.filter(w => w.line === 200 && w.before).map(w => w.reg)).toEqual(ws.filter(w => w.line === 200).map(w => w.reg));
+    // the VIC's bank: the mark's value is the bank, its port what was written to CIA 2 ($dd00, $dd02). 10 SYS2062:
+    // lda #$94 / sta $dd00 (bits 0-1 %00: bank 3) / inc $dd00 (the byte read written back, then one more: %01, bank
+    // 2) / lda #$3f / sta $dd02 / jmp $080e
+    const prg = new Uint8Array([0x01, 0x08, 0x0b, 0x08, 0x0a, 0x00, 0x9e, 0x32, 0x30, 0x36, 0x32, 0x00, 0x00, 0x00, 0x00,
+      0xa9, 0x94, 0x8d, 0x00, 0xdd, 0xee, 0x00, 0xdd, 0xa9, 0x3f, 0x8d, 0x02, 0xdd, 0x4c, 0x0e, 0x08]);
+    const c = { ok: true, entry: 0x080e, entryFrom: 'basic', asm: { prg, written: new Uint8Array(0x10000) }, check: { names: new Map(), lines: [] } };
+    const m = new AsmC64(c as unknown as ConstructorParameters<typeof AsmC64>[0], { roms: roms! } as AsmC64Options);
+    m.runFor(3 * FRAME_CYCLES, null);
+    const banks = m.vicWrites().filter(w => w.reg === VIC_BANK).slice(0, 3);
+    expect(banks.map(w => [w.ins, w.value, w.port?.reg, w.port?.value])).toEqual([['sta $dd00', 3, 0, 0x94], ['inc $dd00', 2, 0, banks[1].port!.first! + 1], ['sta $dd02', 2, 2, 0x3f]]);
+    expect([banks[1].first, banks[1].port!.first! & 0x3f]).toEqual([3, 0x14]);
   });
 
   it('shows the picture as the beam draws it: this frame down to the beam, the frame before after it', () => {

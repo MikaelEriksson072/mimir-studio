@@ -875,9 +875,10 @@ export class C64 implements Bus {
   /** the cartridge's freeze button was pressed (freeze): the NMI it asked for is not taken yet */
   private freezing = false;
   /** told of each write to the VIC's registers (`reg` $00-$3f) and of each to CIA 2's port A or its direction
-   *  (`reg` VIC_BANK_REG, `value` the VIC's bank 0-3), with the cycle it is made in and the CPU's PC after it (the
-   *  next instruction's): a picture drawn cycle by cycle (Mimir's C64 screen) plays them back */
-  onVicWrite: ((reg: number, value: number, at: number, pc: number) => void) | null = null;
+   *  (`reg` VIC_BANK_REG, `value` the VIC's bank 0-3, `port` the CIA's register written, 0 or 2, in bits 8-11 and the
+   *  byte written in bits 0-7), with the cycle it is made in and the CPU's PC after it (the next instruction's): a
+   *  picture drawn cycle by cycle (Mimir's C64 screen) plays them back */
+  onVicWrite: ((reg: number, value: number, at: number, pc: number, port?: number) => void) | null = null;
   /** called before each write to RAM or to the colour RAM, with the cycle it is made in (a VIC drawn along with the
    *  run does its fetches of that cycle first, from memory as it was) */
   onMemWrite: ((at: number) => void) | null = null;
@@ -1308,7 +1309,7 @@ export class C64 implements Bus {
       this.cia2.write(a & 0x0f, v, this.lastCycle);
       this.timerStart(this.cia2);
       if (serial) this.serialOut();
-      if ((a & 0x0d) === 0) this.onVicWrite?.(VIC_BANK_REG, this.vicBank, this.writeCycle(a), this.cpu.pc);
+      if ((a & 0x0d) === 0) this.onVicWrite?.(VIC_BANK_REG, this.vicBank, this.writeCycle(a), this.cpu.pc, ((a & 0x0f) << 8) | v);
     }
     else if (this.cart) {
       // the expansion port's I/O: the cartridge's bank and lines

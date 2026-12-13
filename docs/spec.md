@@ -6212,7 +6212,13 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     kod programmet gjort), svarar klicket med ett meddelande. Medan C64:an kör är pricken under en stilla pekare
     den nya bildrutans skrivning på samma plats (register, rad, cykel), så att rutan står kvar och klicket går
     fram; förr släcktes den vid varje bildruta tills pekaren rörde sig. En
-    read-modify-write (`inc`, `asl $d019`) är en prick med båda värdena. Gruppen runt prickarna räknar bildrutans
+    read-modify-write (`inc`, `asl $d019`) är en prick med båda värdena. En skrivning till CIA 2:s port A eller dess
+    riktning säger byten som skrevs och banken den gav, t.ex. *$DD00 = $96 · the VIC's bank 1 ($4000-$7FFF)* eller
+    *$DD02 = $3F · the VIC's bank 0 ($0000-$3FFF)* (2026-12-13, användaren: "fixa Felet med bankskrivningen ($DD00) i
+    pricktaggen": taggen visade banknumret som `$DD00`-värdet och vände banken en gång till, så bank 1 kallades 2).
+    Sindris `onVicWrite` ger för banken nu också registret och byten (`port`, femte argumentet), `VicWrite.port` och
+    `VicWriteMark.port` (`reg` 0 eller 2, `value`, och en read-modify-writes `first`) bär dem; markens `value` är
+    banken (0–3) som förut. Orden byggs i `lib/vicwrite.ts` (`writeParts`). Gruppen runt prickarna räknar bildrutans
     skrivningar per register. `AsmC64.vicWrites(now)` (`VicWriteMark`) tar skrivningarna som bilden spelas upp med,
     nu med instruktionens adress och bytes, och `$D012`, `$D019` och `$D01A`, som bilden inte använder
     (`markOnly`). Medan det kör gäller det den senast hela bildrutan, stillastående den här och den förras efter

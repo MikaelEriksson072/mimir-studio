@@ -100,6 +100,9 @@ export interface VicWriteMark {
   value: number;
   /** a read-modify-write's (INC, ASL …): the value it wrote back first, a cycle before `value` */
   first?: number;
+  /** (the bank: `value` is the bank, 0-3: $0000, $4000 …) what the CPU wrote to CIA 2: the register, 0 ($dd00) or 2
+   *  ($dd02, its direction), the byte, and a read-modify-write's byte written back first */
+  port?: { reg: number; value: number; first?: number };
   /** the instruction that wrote it: its address as the listing has it, and its text (`sta $d020`) */
   at: number;
   ins: string;
