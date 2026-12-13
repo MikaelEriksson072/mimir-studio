@@ -11,6 +11,12 @@ const KINDS = ['prg', 'disk', 'tape', 'project', 'export', 'pack', 'snapshot', '
 const folder = z.string().min(1).max(4096);
 const fileSchema = z.object({ last: folder.optional(), ...Object.fromEntries(KINDS.map(k => [k, folder.optional()])) }).partial();
 
+/** whose dialog a file of this name is opened with: a disk image the disks', a tape the tapes', a project the
+ *  projects', any other file the programs' (a file dropped on the window: 13.5u) */
+export function recentKindOfFile(name: string): RecentKind {
+  return /\.(d64|g64|d71|g71|d81)$/i.test(name) ? 'disk' : /\.(tap|t64)$/i.test(name) ? 'tape' : /\.json$/i.test(name) ? 'project' : 'prg';
+}
+
 const isDir = (p: string | undefined): p is string => { try { return !!p && existsSync(p) && statSync(p).isDirectory(); } catch { return false; } };
 
 export class RecentFolders {

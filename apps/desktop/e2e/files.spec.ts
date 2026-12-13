@@ -422,3 +422,56 @@ test('a 1581 disk\'s sub-directories in the file manager: made with F7, gone int
     await expect(names(page, 'Right')).toHaveText(['..']);
   });
 });
+
+test('a file dropped on Mimir\'s own window is opened as before, and Files begins in the folder the file is in', async ({ page, workDir }) => {
+  mkdirSync(join(workDir, 'games', 'one'), { recursive: true });
+  writeFileSync(join(workDir, 'games', 'one', 'spin.prg'), Uint8Array.from(SPIN));
+  writeFileSync(join(workDir, 'games', 'one', 'other.prg'), Uint8Array.from(SPIN));
+  writeFileSync(join(workDir, 'games', 'one', 'zz.seq'), new Uint8Array(10));
+  await waitForListing(page);
+  /** files with their paths on this computer dropped on the window, as from Windows' Explorer */
+  const drop = async (paths: string[]) => {
+    await page.evaluate(() => { const i = document.createElement('input'); i.type = 'file'; i.multiple = true; i.id = 'e2e-drop'; i.style.position = 'fixed'; i.style.top = '0'; document.body.append(i); });
+    await page.locator('#e2e-drop').setInputFiles(paths);
+    await page.evaluate(() => {
+      const input = document.getElementById('e2e-drop') as HTMLInputElement, data = new DataTransfer();
+      for (const f of Array.from(input.files ?? [])) data.items.add(f);
+      input.remove();
+      document.querySelector('.app')!.dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }));
+    });
+  };
+
+  await test.step('the file is opened in Mimir, as a dropped file always was; Files is not opened by it', async () => {
+    await drop([join(workDir, 'games', 'one', 'spin.prg'), join(workDir, 'games', 'one', 'other.prg')]);
+    await expect(page.locator('.statusbar')).toContainText('2 files');
+    await expect(win(page)).toBeHidden();
+  });
+
+  await test.step('Files, opened after it, is in the files\' folder: the cursor on the first, both marked; the other side where it was', async () => {
+    await titleButton(page).click();
+    await expect(side(page, 'Left').getByRole('navigation')).toContainText(/games.*one/);
+    await expect(names(page, 'Left')).toHaveText(['..', 'other.prg', 'spin.prg', 'zz.seq']);
+    await expect(row(files(page, 'Left'), 'spin.prg')).toHaveClass(/cur/);
+    await expect(foot(page, 'Left')).toContainText('2 marked');
+    await expect(files(page, 'Left')).toBeFocused();
+    await expect(side(page, 'Right').getByRole('navigation')).toHaveText('This PC');
+  });
+
+  await test.step('it is where the drop put it once: moved elsewhere and opened again, Files is where it was left', async () => {
+    await goTo(page, 'Left', workDir);
+    await expect(names(page, 'Left')).toHaveText(['..', 'games']);
+    await page.keyboard.press('Escape');
+    await expect(win(page)).toBeHidden();
+    await titleButton(page).click();
+    await expect(names(page, 'Left')).toHaveText(['..', 'games']);
+  });
+
+  await test.step('with the left side on the C64 Ultimate, the right side takes a dropped file\'s folder', async () => {
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => localStorage.setItem('kr.files', JSON.stringify({ places: [{ dev: 'ult', path: '/' }, { dev: 'pc', path: '' }], as: 'plain' })));
+    await drop([join(workDir, 'games', 'one', 'zz.seq')]);
+    await titleButton(page).click();
+    await expect(side(page, 'Right').getByRole('navigation')).toContainText(/games.*one/);
+    await expect(row(files(page, 'Right'), 'zz.seq')).toHaveClass(/cur/);
+  });
+});

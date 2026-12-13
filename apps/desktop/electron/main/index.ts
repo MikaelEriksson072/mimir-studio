@@ -16,7 +16,7 @@ import { CodeLibStore } from './code-library';
 import { ScriptStore } from './scripts';
 import { AsmStore } from './assembler';
 import { QuicksaveHistory, QuicksaveWatcher } from './quicksave';
-import { RecentFolders } from './recent';
+import { RecentFolders, recentKindOfFile } from './recent';
 import { KnownMedia } from './media-known';
 import { SettingsStore } from './settings';
 import { ultimateStopWatching, ultimateWatched } from './ultimate';
@@ -104,15 +104,17 @@ app.whenReady().then(() => {
   const asmWatcher = new ExportWatcher(path => {
     for (const w of appWindows()) w.webContents.send(CHANNELS.fsChanged, { path });
   });
+  const recent = new RecentFolders(app.getPath('userData'));
   const files = createFiles({
     settings: () => settings.get(), trash: p => shell.trashItem(p), reveal: (p) => { void shell.openPath(p); },
+    dropped: (dir, name) => recent.remember(name ? recentKindOfFile(name) : 'prg', dir),
     folders: () => [
       ...(projects.current ? [{ label: 'The project', path: projects.current.dir }] : []),
       ...(['desktop', 'documents', 'downloads', 'home'] as const).map(k => ({ label: k[0].toUpperCase() + k.slice(1), path: (() => { try { return app.getPath(k); } catch { return ''; } })() })),
     ],
   });
   app.on('will-quit', () => files.close());
-  registerIpc({ scripts, policy: new PathPolicy(), settings, recent: new RecentFolders(app.getPath('userData')), media: new KnownMedia(app.getPath('userData')), watcher, isTrustedUrl, quicksave, history, projects, git: new GitService(() => projects.current?.dir ?? null), library, codelib, asm: new AsmStore(app.getPath('userData')), asmWatcher, trash: p => shell.trashItem(p), files });
+  registerIpc({ scripts, policy: new PathPolicy(), settings, recent, media: new KnownMedia(app.getPath('userData')), watcher, isTrustedUrl, quicksave, history, projects, git: new GitService(() => projects.current?.dir ?? null), library, codelib, asm: new AsmStore(app.getPath('userData')), asmWatcher, trash: p => shell.trashItem(p), files });
   buildMenu();
   createWindow();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });

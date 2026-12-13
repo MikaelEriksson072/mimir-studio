@@ -9148,7 +9148,7 @@ Med `-binarymonitor` (TCP 6502) kan appen: sätta brytpunkter från listningen, 
 | `disk:open` | renderer → main | `{ path? }` → `{ path, name, bytes }` för en `.d64` (dialog om sökväg saknas; `null` om den avbryts) |
 | `ultimate:call` | renderer → main | `{ op, … }` → `{ ok, … }` eller `{ ok: false, kind, error }`: ett anrop till C64 Ultimaten på adressen i inställningarna (13.2i). `op`: `info` (med `host`/`password` för en adress som inte sparats), `find`, `machine`, `start`, `play`, `mount`, `mountPath` (en avbild som är en fil på enheten, 13.5u), `drive`, `read`, `write`, `type`, `watch` (enhetens bild och ljud, eller med `memory` bilden ritad ur minnet, 13.2j); `input` och `key` (tangenter och joystick, 13.2k); kastar aldrig, felet kommer i ord |
 | `ultimate:stream` | main → renderer | det som kommer av en bevakad C64 Ultimate (13.2j): `{ kind: 'frame', number, width, height, pixels, lost }`, `{ kind: 'sound', samples, rate }`, `{ kind: 'note', text }` eller `{ kind: 'end', error? }`, till fönstret som bad om det |
-| `files:call` | renderer → main | `{ op, … }` → `{ ok, … }` eller `{ ok: false, error, kind? }`: filhanteraren (13.5u). En plats är `{ dev: 'pc' \| 'ult', path, inside?, sub? }` (en mapp på datorn, en på C64 Ultimaten över FTP, eller med `inside` en fil där som håller C64-filer; `sub`: i en 1581-avbild underkatalogerna nedåt, var och en med spåret den börjar på och sitt namns byte). `op`: `places`, `list`, `copy` (`from`, `ids`, `to`, `move?`, `over?: 'ask' \| 'yes' \| 'skip'`, `as?: 'plain' \| 'pc64'`, `job?`; med `ask` och namn som redan finns görs inget och de kommer i `exists`), `cancel`, `delete`, `mkdir` (i en 1581-avbild en underkatalog om `tracks` spår), `rename`, `new` (en tom avbild), `locate` (mappen en släppt fil ligger i), `read`, `dir` och `setdir` (en disks katalog som den står), `validate`, `reveal`. Undantaget från sökvägspolicyn (4.2): vilken mapp som helst på datorn; det som tas bort där går till papperskorgen |
+| `files:call` | renderer → main | `{ op, … }` → `{ ok, … }` eller `{ ok: false, error, kind? }`: filhanteraren (13.5u). En plats är `{ dev: 'pc' \| 'ult', path, inside?, sub? }` (en mapp på datorn, en på C64 Ultimaten över FTP, eller med `inside` en fil där som håller C64-filer; `sub`: i en 1581-avbild underkatalogerna nedåt, var och en med spåret den börjar på och sitt namns byte). `op`: `places`, `list`, `copy` (`from`, `ids`, `to`, `move?`, `over?: 'ask' \| 'yes' \| 'skip'`, `as?: 'plain' \| 'pc64'`, `job?`; med `ask` och namn som redan finns görs inget och de kommer i `exists`), `cancel`, `delete`, `mkdir` (i en 1581-avbild en underkatalog om `tracks` spår), `rename`, `new` (en tom avbild), `locate` (mappen en släppt fil ligger i; med `dialogs` också var fildialogerna av filens slag öppnas härnäst), `read`, `dir` och `setdir` (en disks katalog som den står), `validate`, `reveal`. Undantaget från sökvägspolicyn (4.2): vilken mapp som helst på datorn; det som tas bort där går till papperskorgen |
 | `files:progress` | main → renderer | `{ job, name, done, total }`: hur långt en kopiering eller borttagning kommit, till fönstret som bad om den |
 | `media:restore` | renderer → main | `{ disks?, tapes? }` (sökvägar) → `{ disks, tapes }`, per avbild `{ path, name, bytes }` eller `{ path, name, error }`: avbilderna ett projekt hade monterade, lästa igen när det öppnas (13.5t); ingen dialog, så bara avbilder användaren monterat från en dialog förut (eller i en mapp vald i sessionen) läses |
 | `file:smart` | renderer → main | `{ zeroPage? }` → `{ files, disk, project, asm, left, problems }`: **Smart attach** (13.4b), en dialog för alla slags filer, var och en läst som dess filändelse säger; mapparna får användas under sessionen (`null` om dialogen avbryts) |
@@ -11577,6 +11577,19 @@ markören på filen; flera filer blir alla markerade; en mapp som släpps går s
 sidorna (på fönstret eller ytan runt det) tar sidan som används den. Inget öppnas då i Mimir bakom fönstret. Sökvägen kommer ur preload
 (`droppedPath`: Electrons `webUtils.getPathForFile`), och `files:call` har `op: 'locate'`.
 
+**En fil släppt på Mimirs eget fönster** (användaren, tillfrågad om den andra läsningen av samma mening: "Ja, bygg det";
+och, tillfrågad hur, eftersom analysöversikten och Files är samma slags fönster och bara ett visas åt gången: "Files
+minns mappen"): filen öppnas som den alltid har gjort (med sin analysöversikt), Files öppnas inte av släppet, men
+**nästa gång Files öppnas** står en sida i mappen den släppta filen ligger i, med markören på filen (flera släppta:
+alla markerade). Sidan är den som stod på den här datorn (den vänstra om båda gjorde det; stod den vänstra på C64
+Ultimaten tar den högra mappen), den andra står kvar. Det gäller en gång: efter det är Files där den lämnades, som
+förut. Finns filen inte kvar står sidan där den stod. Dessutom öppnas **fildialogerna** av filens slag i den mappen
+nästa gång: en diskavbild diskarnas (*Mount disk…*, *Add…*, C64 Ultimatens *Image…* när disken i drive 8 inte har
+någon sökväg, som en släppt inte har), ett band bandens, ett projekt projektens, annat programmens. `App.tsx` håller
+de släppta sökvägarna (`filesAt`) och ger dem till `FileManager` (`start`, `onStart`); `locate` har `dialogs`, som
+låter main minnas mappen (`RecentFolders.remember` med `recentKindOfFile`). Det läser inget och tillåter inget:
+sökvägspolicyn (4.2) är som förut, och en släppt disk har fortfarande ingen sökväg i projektet (13.5t).
+
 Mina val, inte användarens ord: ett fönster över appen (inte en flik), tangenterna F5–F8 som i en filkommanderare,
 papperskorgen på datorn, frågan före överskrivning, PC64 som val, att en avbild på enheten ändras på plats över
 FTP, att *Into drive A* sätter i enhetens egen fil, och allt i directory art-editorn utöver att den finns.
@@ -11587,7 +11600,8 @@ som mappar, GEOS-filer, CMD-partitioner, en katalog över mer än katalogspåret
 `.zip`. Av underkatalogerna: en hel underkatalog kopierad till en mapp eller en mapp till en underkatalog, en
 underkatalogs storlek ändrad, en partition som inte är en underkatalog läst eller gjord, underkatalogerna i
 Explorerns disklista och i Mimirs egen drive (`/0:namn`). Av släppet: filer släppta för att **kopieras** dit (de
-visas bara), och något släppt på enhetens sida från datorn gör detsamma som på en annan sida.
+visas bara), något släppt på enhetens sida från datorn gör detsamma som på en annan sida, Files öppnat av sig självt
+vid ett släpp på Mimirs fönster (valt bort av användaren), och en släppt disks sökväg sparad i projektet.
 
 Inte provat mot den riktiga enheten av den som bygger (nätverkslösenordet skrivs av användaren): vad dess rot
 heter, om `STOR` skriver över en fil som finns (filhanteraren tar därför bort den först), om `RMD` tar en mapp som
@@ -11603,7 +11617,12 @@ katalogen skriven och validerad där, en underkatalog i den, nytt namn gör plat
 tredje test (F7 med namn och spår, raden *Sub-directory*, Enter, en fil kopierad dit och bara dit, *Edit directory…*
 där med underkatalogens namn och poster, Backspace med markören på den, F8 efter fråga; två filer släppta på en
 sida: mappen de ligger i, markören på den första, båda markerade, inget öppnat i Mimir bakom; en fil släppt bredvid
-sidorna: sidan som används tar den). Släppet i testet är ett `drop` gjort i sidan med filer som har riktiga
+sidorna: sidan som används tar den) och ett fjärde (två filer släppta på Mimirs fönster: öppnade som förut, Files
+inte öppnat; Files öppnat efteråt står i deras mapp med markören på den första och båda markerade, den andra sidan
+kvar; flyttad därifrån och öppnad igen står Files där den lämnades; med vänster sida på enheten tar den högra
+mappen); `files.test.ts` har `dialogs` (mappen sägs till main för en fil och en mapp, inte för något som inte
+finns, och inte utan `dialogs`) och `recentKindOfFile`. Att fildialogerna sedan öppnas där är inte provat i ett
+test (dialogerna är Windows egna). Släppet i testerna är ett `drop` gjort i sidan med filer som har riktiga
 sökvägar; ett drag från Windows Utforskare är inte gjort av den som bygger.
 
 Testat: `packages/core/test/diskedit.test.ts` (D71; filer över många spår mot c1541 för d64, d71 och d81;

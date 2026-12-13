@@ -28,6 +28,10 @@ export interface FileManagerProps {
   /** the C64 Ultimate window (its address, its password) */
   onUltimate: () => void;
   onClose: () => void;
+  /** files of this computer the window begins at (those last dropped on Mimir's own window): a side of this computer
+   *  shows the folder the first is in, the cursor on it; `onStart`: they were taken */
+  start?: string[] | null;
+  onStart?: () => void;
 }
 
 type SortBy = 'none' | 'name' | 'size' | 'kind' | 'date';
@@ -103,7 +107,7 @@ function shownOf(p: Pane): FmEntry[] {
   return [...list].sort((a, b) => Number(b.kind === 'dir') - Number(a.kind === 'dir') || cmp(a, b));
 }
 
-export function FileManager({ host, password, onAddress, toast, onOpen, onUltimate, onClose }: FileManagerProps) {
+export function FileManager({ host, password, onAddress, toast, onOpen, onUltimate, onClose, start, onStart }: FileManagerProps) {
   const [panes, setPanes] = useState<[Pane, Pane]>(() => {
     const k = kept();
     return [emptyPane(k?.places[0] ?? { dev: host.trim() ? 'ult' : 'pc', path: host.trim() ? '/' : '' }), emptyPane(k?.places[1] ?? { dev: 'pc', path: '' })];
@@ -153,8 +157,14 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
 
   useEffect(() => {
     void ask({ op: 'places' }).then((r) => { if (r.ok && r.places) setStarts(r.places); });
-    void load(0, live.current[0].place);
-    void load(1, live.current[1].place);
+    // (files dropped on Mimir's window since the last time: the side that was this computer's goes to their folder,
+    // the left one if both were; where they are no longer there, the side is where it was)
+    const to: 0 | 1 | null = start?.length ? (live.current[0].place.dev === 'pc' ? 0 : 1) : null;
+    onStart?.();
+    for (const i of [0, 1] as const) {
+      if (i === to) void goToPaths(i, start!).then((ok) => { if (!ok) void load(i, live.current[i].place); });
+      else void load(i, live.current[i].place);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // (the address or the password changed: the device's sides are asked again)
@@ -453,8 +463,13 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
   const dropped = async (i: 0 | 1, files: FileList) => {
     const paths = Array.from(files, f => window.kr?.droppedPath(f) ?? '').filter(Boolean);
     if (!paths.length) { toast('What was dropped has no path on this computer to go to', 'info'); return; }
+    await goToPaths(i, paths, true);
+  };
+  /** side `i` at the folder the first of `paths` is in, the cursor on it, all of them that are there marked when
+   *  there are several; false: it is not there (`say`: said) */
+  const goToPaths = async (i: 0 | 1, paths: string[], say = false): Promise<boolean> => {
     const r = await ask({ op: 'locate', path: paths[0] });
-    if (!r.ok) { toast(r.error, 'err'); return; }
+    if (!r.ok) { if (say) toast(r.error, 'err'); return false; }
     setActive(i);
     await load(i, r.listing!.place, r.name, r.listing);
     if (r.name && paths.length > 1) {
@@ -462,6 +477,7 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
       patch(i, p => ({ sel: new Set((p.listing?.entries ?? []).filter(e => names.has(e.name.toLowerCase())).map(e => e.id)) }));
     }
     lists.current[i]?.focus();
+    return true;
   };
   const hasFiles = (e: DragEvent) => [...e.dataTransfer.types].includes('Files');
   const onDrop = (i: 0 | 1) => (e: DragEvent) => {

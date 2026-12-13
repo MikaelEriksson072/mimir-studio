@@ -42,6 +42,9 @@ export interface FilesDeps {
   reveal: (path: string) => void;
   /** the user's folders to start from (Desktop, Documents …) */
   folders: () => { label: string; path: string }[];
+  /** a file dropped on Mimir's own window was found in `dir` (`name`: the file; '' for a folder): where the file
+   *  dialogs of its kind open next. It reads nothing and allows nothing */
+  dropped?: (dir: string, name: string) => void;
 }
 
 interface Raw { name: string; dir: boolean; size: number | null; modified: number | null }
@@ -628,6 +631,7 @@ export function createFiles(deps: FilesDeps): Files {
           if (!np.isAbsolute(req.path)) return { ok: false, error: `Not a path of this computer: ${req.path}` };
           const path = np.resolve(req.path), s = await pc.stat(path);
           if (!s) return { ok: false, error: `${path} is not there` };
+          if (req.dialogs) deps.dropped?.(s.dir ? path : np.dirname(path), s.dir ? '' : np.basename(path));
           if (s.dir) return { ok: true, listing: await listing({ dev: 'pc', path }) };
           return { ok: true, listing: await listing({ dev: 'pc', path: np.dirname(path) }), name: np.basename(path) };
         }

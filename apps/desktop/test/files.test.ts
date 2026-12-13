@@ -8,11 +8,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS, containerList, containerRead, DiskEdit, dirArtBytes, dirArtLine, dirArtText, readPc64, type ToolchainSettings } from '@mimir/core';
 import { fakeFtp, type FakeFtp } from '../../../packages/core/test/helpers/fake-ftp';
 import { createFiles, type Files } from '../electron/main/files';
+import { recentKindOfFile } from '../electron/main/recent';
 import { filesSchema, ultimateSchema } from '../electron/main/schemas';
 import type { FmListing, FmPlace, FmRequest, FmResult } from '../shared/ipc';
 
 let root = '', ftp: FakeFtp, files: Files;
-const trashed: string[] = [];
+const trashed: string[] = [], droppedAt: [string, string][] = [];
 const settings: ToolchainSettings = { ...DEFAULT_SETTINGS, ultimateHost: '127.0.0.1', ultimatePassword: 'secret' };
 const prg = (load: number, n: number, fill = 0xea) => { const b = new Uint8Array(n + 2).fill(fill); b[0] = load & 255; b[1] = load >> 8; return b; };
 const here = (...parts: string[]): FmPlace => ({ dev: 'pc', path: join(root, ...parts) });
@@ -33,6 +34,7 @@ beforeAll(async () => {
   files = createFiles({
     settings: () => settings, reveal: () => undefined, folders: () => [{ label: 'Test', path: root }, { label: 'Gone', path: join(root, 'no-such') }],
     trash: async (p) => { trashed.push(p); await rm(p, { recursive: true }); },
+    dropped: (dir, name) => { droppedAt.push([dir, name]); },
   });
   await mkdir(join(root, 'work', 'sub'), { recursive: true });
   await mkdir(join(root, 'out'));
@@ -262,6 +264,15 @@ describe('the file manager on this computer', () => {
     expect([b.listing!.place, b.name, names(b.listing!)]).toEqual([here('work', 'sub'), undefined, ['deep.prg']]);
     await expect(ask({ op: 'locate', path: join(root, 'work', 'no-such.prg') })).rejects.toThrow(/no-such\.prg is not there/);
     await expect(ask({ op: 'locate', path: 'first.prg' })).rejects.toThrow(/Not a path of this computer/);
+    // dropped on Mimir's own window (`dialogs`): the folder is told, for the file dialogs of the file's kind; only then
+    expect(droppedAt).toEqual([]);
+    const c = await ask({ op: 'locate', path: join(root, 'work', 'game.d64'), dialogs: true });
+    expect([c.listing!.place, c.name]).toEqual([here('work'), 'game.d64']);
+    await ask({ op: 'locate', path: join(root, 'work', 'sub'), dialogs: true });
+    await expect(ask({ op: 'locate', path: join(root, 'work', 'no-such.d64'), dialogs: true })).rejects.toThrow(/is not there/);
+    expect(droppedAt).toEqual([[join(root, 'work'), 'game.d64'], [join(root, 'work', 'sub'), '']]);
+    expect(['a.d64', 'B.G64', 'c.d71', 'd.d81', 'e.tap', 'f.T64', 'g.mimir.json', 'h.prg', 'i.vsf', 'j.crt', 'k'].map(recentKindOfFile)).toEqual(['disk', 'disk', 'disk', 'disk', 'tape', 'tape', 'project', 'prg', 'prg', 'prg', 'prg']);
+    expect(filesSchema.safeParse({ op: 'locate', path: 'C:\\x', dialogs: 'yes' }).success).toBe(false);
   });
 
   it('takes no path with a line break in it', () => {

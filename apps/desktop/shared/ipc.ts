@@ -478,7 +478,8 @@ export type FmRequest =
   | { op: 'mkdir'; at: FmPlace; name: string; tracks?: number }
   /** where a file or a folder of this computer is (one dropped on the window): the folder it is in, listed, and its
    *  name there; a folder's own listing with no name */
-  | { op: 'locate'; path: string }
+  /** `dialogs`: the folder is also where the file dialogs of the file's kind open next (a file dropped on Mimir's window) */
+  | { op: 'locate'; path: string; dialogs?: boolean }
   | { op: 'rename'; at: FmPlace; id: string; to: string; /** a C64 name's 16 bytes, in place of `to` */ raw?: Uint8Array }
   /** a new, empty disk image, tape or archive in a folder: `file` its file name, `name` and `id` a disk's own */
   | { op: 'new'; at: FmPlace; kind: FmNewKind; file: string; name: string; id: string }

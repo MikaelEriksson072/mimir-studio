@@ -386,6 +386,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   buildNow.current = build;
   const [buildBusy, setBuildBusy] = useState<string | null>(null);
   const [dropping, setDropping] = useState(false);
+  /** the files last dropped on the window, by their paths: where Files begins the next time it is opened */
+  const filesAt = useRef<string[] | null>(null);
   const [disk, setDisk] = useState<MountedDisk | null>(null);
   const [tape, setTape] = useState<MountedTape | null>(null);
   /** the disks mounted, in order (spec 13.5r): `disk` is the one in drive 8, the others are ready to go in when a game
@@ -2122,7 +2124,15 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     const leave = (e: DragEvent) => { if (!e.relatedTarget) setDropping(false); };
     // (in an Assembler project, the folder or file of the file list it was dropped on)
     const listed = (e: DragEvent) => (e.target instanceof Element ? e.target.closest('[role="treeitem"][data-path]')?.getAttribute('data-path') ?? null : null);
-    const drop = (e: DragEvent) => { e.preventDefault(); setDropping(false); if (e.dataTransfer?.files.length) void readDropped(e.dataTransfer.files, e.shiftKey, listed(e)); };
+    const drop = (e: DragEvent) => {
+      e.preventDefault(); setDropping(false);
+      if (!e.dataTransfer?.files.length) return;
+      // (where the files lie on this computer: Files begins there the next time it is opened, and the file dialogs of
+      // the first one's kind open there; 13.5u)
+      const paths = Array.from(e.dataTransfer.files, f => window.kr?.droppedPath(f) ?? '').filter(Boolean);
+      if (paths.length) { filesAt.current = paths; void window.kr?.files({ op: 'locate', path: paths[0], dialogs: true }).catch(() => undefined); }
+      void readDropped(e.dataTransfer.files, e.shiftKey, listed(e));
+    };
     window.addEventListener('dragover', over); window.addEventListener('dragleave', leave); window.addEventListener('drop', drop);
     return () => { window.removeEventListener('dragover', over); window.removeEventListener('dragleave', leave); window.removeEventListener('drop', drop); };
   });
@@ -7036,7 +7046,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       {modal === 'palette' && <CommandPalette commands={commands} onClose={() => setModal(null)} />}
       {ultScreen && <UltimateScreen toast={toast} onWindow={() => setModal('ultimate')} {...ultDisks} />}
       {modal === 'files' && <FileManager host={toolchain.ultimateHost} password={toolchain.ultimatePassword} onAddress={saveUltimate} toast={toast}
-        onOpen={files => void readDropped(files.map(f => new File([f.bytes as BlobPart], f.name)) as unknown as FileList, false)} onUltimate={() => setModal('ultimate')} onClose={() => setModal(null)} />}
+        onOpen={files => void readDropped(files.map(f => new File([f.bytes as BlobPart], f.name)) as unknown as FileList, false)} onUltimate={() => setModal('ultimate')} onClose={() => setModal(null)} start={filesAt.current} onStart={() => { filesAt.current = null; }} />}
       {modal === 'ultimate' && <UltimateModal host={toolchain.ultimateHost} password={toolchain.ultimatePassword} onAddress={saveUltimate} toast={toast}
         onRun={asmMode ? (stored.asm ? () => asmAsk('ultimate') : null) : project.files.length || project.cart ? () => void runOnUltimate() : null}
         runWhat={asmMode ? `Build the main file with ${asmTool2} and start it on the device: the C64 is reset, the program put in memory and started with RUN (Alt+F5)` : `Build with ${asmTool} and verify, then send it to the device (Alt+F5): ${project.cart ? 'the rebuilt cartridge is started' : `${disk ? `${disk.name} goes in its drive A, ` : ''}the program is put in memory and started as Build & Run starts it`}`}
