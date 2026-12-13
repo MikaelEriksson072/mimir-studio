@@ -1,0 +1,110 @@
+/* The Cheats tab. One of the app's style sheets, loaded after app.css in the order main.tsx imports them
+ * (app.css, views, scripts, library, assembler, debugger, media, cheats, files): the order is the cascade's. */
+/* ---- the Cheats tab (spec 13.2d): the search of the memory, the code that writes a byte, the counts found in the code
+   and the project's cheats, beside the debugger's panel and the C64's screen ---- */
+.reasm-dbg-row > .cheats { flex: 1; min-width: 0; }
+.cheats { display: flex; flex-direction: column; min-height: 0; container: cheats / inline-size; background: var(--editor); }
+.cheats-head { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); color: var(--fg-2); flex: none; }
+.cheats-head > .icon { color: var(--warn); flex: none; }
+.cheats-head p { margin: 0; flex: 1; min-width: 0; }
+.cheats-head .btn { flex: none; }
+.cheats-body { flex: 1; min-height: 0; overflow: auto; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 14px; padding: 4px 10px 14px; align-content: start; }
+@container cheats (max-width: 900px) { .cheats-body { grid-template-columns: minmax(0, 1fr); } }
+.cheats-col { min-width: 0; }
+.cheat-pane { padding: 8px 0 10px; border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent); min-width: 0; }
+.cheat-pane:last-child { border-bottom: 0; }
+.cheat-pane h3 { margin: 0 0 6px; font-size: 12.5px; font-weight: 600; color: var(--fg); display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.cheat-pane h3 .muted { font-weight: 400; font-size: 11.5px; }
+.cheat-pane h3 .cheat-scan { margin-left: auto; }
+.cheat-form { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin-bottom: 6px; }
+.cheat-form select, .cheat-form input { height: 24px; font-size: 12px; background: var(--input, var(--panel)); color: var(--fg); border: 1px solid var(--line-2); border-radius: 4px; padding: 0 6px; }
+.cheat-form input.mono { width: 9.5em; font-family: var(--font-code); }
+.cheat-form .btn.on { border-color: var(--warn); color: var(--warn); }
+.cheat-now { padding: 0 4px; }
+.cheat-form select:disabled { opacity: .6; }
+.cheat-pair { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 6px; }
+.cheat-note { margin: 4px 0; color: var(--fg-3); line-height: 1.45; max-width: 70ch; }
+.cheat-bad { margin: 2px 0 6px; color: var(--err); }
+.cheat-left { margin: 2px 0 6px; }
+.cheat-hits td.chg { color: var(--warn); }
+.cheat-hits .row-actions, .cheat-counts .row-actions { white-space: nowrap; text-align: right; }
+.cheat-ran { color: var(--ok); font-size: 11.5px; }
+.cheat-try { color: var(--warn); font-size: 11px; border: 1px solid color-mix(in srgb, var(--warn) 50%, transparent); border-radius: 3px; padding: 0 4px; }
+.cheat-counts tr.s3 td:nth-child(2) { color: var(--fg); font-weight: 500; }
+.cheat-counts tr.s1 td:nth-child(2) { color: var(--fg-3); }
+.cheat-writers, .cheat-offers, .cheat-coll, .cheat-list { list-style: none; margin: 0; padding: 0; }
+.cheat-maybe { padding: 4px 0 0; }
+.cheat-writer { padding: 5px 0; border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
+.cheat-writer-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.cheat-writer-head code, .cheat-offers code, .cheat-coll code { font: 12px var(--font-code); color: var(--fg); }
+.cheat-offers { margin: 4px 0 0 14px; display: grid; gap: 3px; }
+.cheat-offers li, .cheat-coll li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cheat-coll { margin-bottom: 6px; display: grid; gap: 3px; }
+.cheat-item { display: flex; align-items: flex-start; gap: 8px; padding: 6px 0; border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
+.cheat-item > .switch { margin-top: 3px; }
+.cheat-item.cheat-off .cheat-name, .cheat-item.cheat-off .cheat-pokes { opacity: 0.6; }
+.cheat-item-main { flex: 1; min-width: 0; }
+.cheat-name { border: 0; background: none; color: var(--fg); font: inherit; font-size: 12.5px; font-weight: 500; padding: 0; cursor: text; text-align: left; }
+.cheat-name:hover { text-decoration: underline dotted; }
+.cheat-name-in { height: 22px; font-size: 12.5px; width: min(100%, 28em); background: var(--input, var(--panel)); color: var(--fg); border: 1px solid var(--accent); border-radius: 3px; padding: 0 4px; }
+.cheat-state { margin-left: 8px; font-size: 11px; padding: 0 5px; border-radius: 3px; border: 1px solid var(--line-2); color: var(--fg-3); white-space: nowrap; }
+.cheat-state.cheat-ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 50%, transparent); }
+.cheat-state.cheat-warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 50%, transparent); }
+.cheat-pokes { font-size: 11.5px; color: var(--fg-2); display: flex; flex-wrap: wrap; gap: 0 12px; margin-top: 2px; }
+.cheat-poke { white-space: nowrap; }
+.cheat-item-btns { display: flex; gap: 4px; flex: none; }
+
+/* The C64 Ultimate window (spec 13.2i): the connection, then a section for each thing done with the device */
+.modal.ult-modal { width: min(760px, 100%); }
+.ult-body { display: flex; flex-direction: column; gap: 14px; padding-bottom: 16px; }
+.ult-sec { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ult-sec h3 { margin: 0; padding-bottom: 4px; border-bottom: 1px solid var(--line); font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg-3); }
+.ult-row { display: flex; align-items: flex-end; gap: 8px; min-width: 0; }
+.ult-row.wrap { flex-wrap: wrap; }
+.ult-row .btn.small { flex: none; gap: 5px; }
+.ult-row .check { margin: 0; height: 24px; font-size: 12px; white-space: nowrap; }
+.ult-field { display: flex; flex-direction: column; gap: 3px; min-width: 0; font-size: 11px; color: var(--fg-3); }
+.ult-field.grow { flex: 1 1 160px; }
+.ult-field.narrow { width: 84px; flex: none; }
+.ult-field input { height: 24px; min-width: 0; width: 100%; }
+.ult-status { margin: 0; font-size: 12px; line-height: 1.45; color: var(--fg-3); }
+.ult-status.ok { color: var(--ok); }
+.ult-status.bad { color: var(--warn); }
+.ult-note { margin: 0; font-size: 11.5px; line-height: 1.45; color: var(--fg-3); }
+.ult-found { display: flex; flex-direction: column; gap: 2px; }
+.ult-found-row { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--fg-2); font-size: 12px; text-align: left; cursor: pointer; }
+.ult-found-row:hover { background: var(--row-hover); color: var(--fg); }
+.ult-drive { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 12px; }
+.ult-drive-text { display: inline-flex; align-items: center; gap: 6px; flex: 1 1 220px; min-width: 0; color: var(--fg-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ult-diffs { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--fg-2); }
+.ult-diffs li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ult-diffs li.same b { color: var(--ok); }
+.ult-diffs li.differs b { color: var(--warn); }
+.titlebar .ult-btn { gap: 6px; padding: 0 8px; }
+.titlebar .ult-btn.ult-on { color: var(--accent-hi); }
+
+/* the C64 Ultimate's screen (components/UltimateScreen.tsx, spec 13.2j): a script window's frame (.sg-win) over the
+   app, under the dialogs; the picture fills it, as large as its 384:272 fits */
+.ult-screen { z-index: 40; }
+.ult-screen-body { position: relative; flex: 1 1 auto; min-height: 0; display: flex; background: #000; }
+.ult-screen-body canvas { flex: 1 1 auto; min-width: 0; min-height: 0; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
+.ult-screen-over { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; padding: 16px 24px; text-align: center; color: #d8d8e4; background: rgb(0 0 0 / 0.6); line-height: 1.45; }
+.ult-screen.failed .ult-screen-over { color: #ffb4a8; }
+.ult-screen-disks { flex: none; padding: 5px 10px 0; }
+.ult-disks .media-name { flex: 1 1 0; }
+.ult-disks .ult-disks-more { flex: none; height: 20px; padding: 0 7px; }
+.ult-disks .media-btn:disabled, .ult-disks .media-next:disabled { opacity: .55; cursor: default; }
+.ult-drive-disks { margin: 0 0 6px; }
+.ult-screen-foot { display: flex; align-items: center; gap: 6px; flex: none; padding: 6px 18px 6px 8px; border-top: 1px solid var(--line); }
+.ult-screen-foot .btn.on { color: var(--accent-hi); border-color: color-mix(in srgb, var(--accent) 55%, var(--line-2)); }
+.ult-screen-status { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-3); font-size: 11.5px; }
+
+.ult-screen-from { flex: none; height: 24px; padding: 0 4px; font-size: 11.5px; max-width: 170px; }
+
+/* keys to the C64 Ultimate (13.2k): the picture in focus takes them; the line under it says so, beside the status */
+.ult-screen-body:focus { outline: none; }
+.ult-screen-body.keys { box-shadow: inset 0 0 0 2px var(--accent); }
+.ult-screen-info { display: flex; align-items: baseline; gap: 12px; flex: none; margin: 0; padding: 4px 10px 0; font-size: 11.5px; color: var(--fg-3); }
+.ult-screen-hint { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ult-screen-hint.err { color: var(--err, #e5786d); }
+.ult-screen-info .ult-screen-status { flex: 0 1 auto; max-width: 60%; text-align: right; }

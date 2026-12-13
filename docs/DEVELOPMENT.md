@@ -165,6 +165,28 @@ Playwright inspector).
 The e2e tests are not part of `pnpm test`. Build & Run (`F5`) is not covered because it starts VICE. Failures
 attach a screenshot of the window; results go to `apps/desktop/test-results/`.
 
+The tests are in one file per part of the app. What was one file of 13,700 lines is five since 2026-12-13:
+`app.spec.ts` (the listing and the window), `app-media.spec.ts` (disks, tapes, cartridges, snapshots, loaders),
+`app-graphics.spec.ts` (Graphics, Memory, graphics in the listing), `app-build.spec.ts` (export, Verify, Build & Run,
+packing, music, the library) and `app-scripts.spec.ts` (the Scripts tab); `app-helpers.ts` has what they share.
+
+**A test that fails only in a full run** is found by running it under load, many times at once:
+
+```bash
+pnpm --filter @mimir/desktop exec playwright test --fully-parallel --workers=8 --repeat-each=30 -g "<part of its title>"
+```
+
+The suite itself runs one test at a time (`workers: 1`); eight apps at once make the analysis come late and the page
+answer slowly, which is what a full run does now and then. Tried on the whole suite 2026-12-13, this found four
+faults of the app's (a project file read half written, a jump lost when an analysis came in after it, an edit undone
+that still scrolled the listing back, keys to the C64 Ultimate lost when typed fast) and a handful of tests that
+took something for granted (a row's place before the listing had scrolled to it, a picture before it was drawn, the
+whole canvas where only the rows on screen are the same each time). With eight workers two tests still fail now and
+then, and are left so: *the speed of the whole C64* and *Run back in the whole C64 shows the run's pictures* measure
+real time, which eight emulated C64s at once do not leave; and tests that read the clipboard share it with the
+others. To see what a failing run did, record in the page (`window.rec.push(...)` from a timer or from events) from
+before the step, and print the record in a `catch` around the failing expectation.
+
 ### Windows package (electron-builder)
 
 ```bash

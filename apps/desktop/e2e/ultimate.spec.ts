@@ -457,6 +457,9 @@ test('keys and joystick on the C64 Ultimate\'s screen: the PC\'s keys held are h
       // a program that does not read the keyboard through the KERNAL: said in the line under the picture
       fake.takesKeys = false;
       await page.keyboard.press('KeyB');
+      // (the first key goes into the buffer, which was empty; the next one finds it still there. The keys are sent one
+      // call at a time, those typed during a call together in the next: the C waits until the B is in the buffer)
+      await expect.poll(() => fake.mem[0xc6]).toBe(1);
       await page.keyboard.press('KeyC');
       await expect(hint).toContainText('The C64 does not take the keys typed', { timeout: 20_000 });
       await screen.getByRole('button', { name: 'Close the C64 Ultimate screen' }).click();

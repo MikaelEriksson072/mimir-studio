@@ -138,6 +138,9 @@ const bytesText = (m: ByteMove) => (m.end - m.start > 1 ? `$${h4(m.start)}-$${h4
 const intoText = (m: ByteMove, dir: 'prev' | 'next') => `the ${kindInfo(m.into.type).label} block ${dir === 'prev' ? 'above' : 'below'}`;
 const moveTip = (mv: Moves) => ['Drag the address or the bytes into the block next to it:', mv.prev && `↑ ${bytesText(mv.prev)} into ${intoText(mv.prev, 'prev')}`, mv.next && `↓ ${bytesText(mv.next)} into ${intoText(mv.next, 'next')}`].filter(Boolean).join('\n');
 
+/** a line of the listing made anew that is the same place as one of the listing before: its kind, address and bytes */
+const samePlace = (a: ListingLine, b: ListingLine): boolean =>
+  a === b || (a.k === b.k && 'a' in a && 'a' in b && a.a === b.a && ('n' in a ? 'n' in b && a.n === b.n : !('n' in b)));
 /** how long the pointer rests on a line before the peek stays put when the pointer goes into it (ms) */
 const PIN_MS = 300;
 /** how long the pointer rests on another byte of the line the peek is for before the peek's code starts there (ms) */
@@ -442,8 +445,14 @@ export function Listing({ lines, lineNo, folded, hidden, onToggleFold, excluded,
     const cell = onPeek ? null : cellOver(over, i);
     // another byte of the line: the code starts there once the pointer has rested on it
     if (!settle && cell !== k.cellAt) { clearTimeout(k.cell); k.cellAt = cell; if (cell != null) k.cell = window.setTimeout(() => peekNow(true), CELL_MS); }
-    setPeekRow(q => {
-      if (settle) return q && q.i === i && q.line === latest.current.lines[i] && cell != null && q.at !== cell ? { ...q, at: cell, x: p.x } : q;
+    setPeekRow(q0 => {
+      // An analysis that came in while the box is up (the deep one, after a change) made the listing's lines anew: the
+      // line under the pointer that is the same place (its kind, address and bytes) is still the box's line, with the
+      // byte its code starts at and the time the pointer has rested. Taken for another line, the box stayed on the byte
+      // before when the pointer came to rest on a new one, and started over from the line's first byte at the next move.
+      const here = latest.current.lines[i];
+      const q = q0 && q0.i === i && here && q0.line !== here && samePlace(q0.line, here) ? { ...q0, line: here } : q0;
+      if (settle) return q && q.i === i && q.line === here && cell != null && q.at !== cell ? { ...q, at: cell, x: p.x } : q;
       if (onPeek && q && now - q.since >= PIN_MS) return q;
       if (p.y < r.top || p.y >= r.bottom || i < 0 || i >= latest.current.lines.length) return onPeek ? q : null;
       // on its way into the box beside the line, once it has rested there: rightwards, at the box's height

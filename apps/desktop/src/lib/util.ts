@@ -44,3 +44,10 @@ export const musicPlayTitle = (name: string, player: MusicPlayer, digi: { nmi: b
   return `Play ${name} in ${player === 'deepsid' ? 'DeepSID' : 'VICE'}${how}. Settings → Toolchain picks VICE or DeepSID`;
 };
 export const errorText = (e: unknown): string => String((e as Error)?.message ?? e).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
+
+/** A row of tabs with more of them than fit scrolls sideways (it has no scroll bar): the mouse wheel over it scrolls
+ *  it too, as Shift and the wheel do. */
+export const wheelSideways = (e: { shiftKey: boolean; ctrlKey: boolean; deltaY: number; currentTarget: HTMLElement }): void => {
+  const el = e.currentTarget;
+  if (!e.shiftKey && !e.ctrlKey && e.deltaY && el.scrollWidth > el.clientWidth) el.scrollLeft += e.deltaY;
+};

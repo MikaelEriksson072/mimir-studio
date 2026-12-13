@@ -79,6 +79,21 @@ export async function screenView(screen: Locator, name: string, on?: boolean): P
   return now;
 }
 
+/** An element's box once it stays where it is. The C64 screen's picture is drawn once at 1× as its tab opens and then
+ *  fitted to its column, and a place worked out from the box of that first frame is another line of the fitted one
+ *  (line 224 for line 200 in a column 319 pixels wide); a row of the listing is on its way while the listing scrolls
+ *  to it, and a pointer put where it was a moment ago is on another row when it gets there. */
+export async function settledBox(el: Locator): Promise<{ x: number; y: number; width: number; height: number }> {
+  const got = { box: null as Awaited<ReturnType<Locator['boundingBox']>>, was: '' };
+  await expect.poll(async () => {
+    got.box = await el.boundingBox();
+    const now = JSON.stringify(got.box), same = !!got.box && now === got.was;
+    got.was = now;
+    return same;
+  }, { intervals: [60], timeout: 10_000 }).toBe(true);
+  return got.box!;
+}
+
 /** Wait until the analysis worker delivered the first listing, and (a new project has the deep analysis on) the deep
  *  analysis took the place of the normal one shown first: a test starts from where the listing stays. */
 export async function waitForListing(page: Page): Promise<void> {

@@ -1,11 +1,12 @@
 /* Toolchain settings (spec 13.1), stored as JSON in the user data folder. Only the main process
  * decides which executables run: the renderer can change them through settings:set, but the paths
  * are validated here and builds always read them from this store. */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DEFAULT_SETTINGS, TOOLCHAIN_KEYS, type ToolchainSettings } from '@mimir/core';
 import { find64tass, findExomizer, findKickAssJar, findVice } from '@mimir/core/node';
 import { toolchainSettingsSchema } from './schemas';
+import { writeFileSafeSync } from './safe-write';
 
 /** the Exomizer the installer puts in resources\exomizer (vendor/exomizer), or null */
 export function bundledExomizer(resources: string | undefined = process.resourcesPath): string | null {
@@ -71,6 +72,6 @@ export class SettingsStore {
 
   private write(): void {
     mkdirSync(join(this.file, '..'), { recursive: true });
-    writeFileSync(this.file, JSON.stringify(this.value, null, 2));
+    writeFileSafeSync(this.file, JSON.stringify(this.value, null, 2));
   }
 }

@@ -15,7 +15,7 @@
  * and Right Ctrl its fire button. All is let go when the picture loses the focus. A device with no such call (an
  * older firmware) takes what is typed through the KERNAL's keyboard buffer instead, and no joystick. */
 import React, { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
-import { c64Held, c64Key, type C64Key, ULTIMATE_JOY_KEYS, ultimateFrameRgba, type UltimateInputEvent, ultimateJoyEvents, ultimateKeyCode, ultimateKeyEvents, ultimateKeysHeld, ultimatePalette, ultimateTitle } from '@mimir/core';
+import { c64Held, c64Key, type C64Key, KEY_BUFFER_SIZE, ULTIMATE_JOY_KEYS, ultimateFrameRgba, type UltimateInputEvent, ultimateJoyEvents, ultimateKeyCode, ultimateKeyEvents, ultimateKeysHeld, ultimatePalette, ultimateTitle } from '@mimir/core';
 import { Icon } from '../lib/icons';
 import { C64 } from '../lib/palette';
 import { cx } from '../lib/util';
@@ -149,6 +149,27 @@ export function UltimateScreen({ toast, onWindow, disks, diskAt, onPutDisk, onMo
     sentKeys.current = []; sentJoy.current = null;
     if (had && way.current === 'input') send([{ kind: 'release_all' }]);
   };
+  /** Keys for the KERNAL's keyboard buffer go to the device one call at a time, in the order typed; those typed while a
+   *  call is on its way go together in the next (the buffer holds ten). A call reads the buffer's count before it
+   *  writes: two at once both found it empty and wrote the same place, so a key typed fast was lost or came twice, and
+   *  a C64 that takes no keys was not noticed (the second call is the one that finds the first key still there). */
+  const bufKeys = useRef({ wait: [] as number[], busy: false });
+  const typeBuffered = (code: number) => {
+    const q = bufKeys.current;
+    q.wait.push(code);
+    if (q.busy) return;
+    q.busy = true;
+    void (async () => {
+      try {
+        while (q.wait.length) {
+          const r = await ultimateAsk({ op: 'key', codes: q.wait.splice(0, KEY_BUFFER_SIZE) });
+          setKeySaid(r.ok ? null : r.error);
+          // (what was typed while the C64 took no keys is not kept for when it does)
+          if (!r.ok) q.wait.length = 0;
+        }
+      } finally { q.busy = false; }
+    })();
+  };
   const onKey = (e: React.KeyboardEvent, down: boolean) => {
     if (way.current === 'buffer') {
       // (Ctrl and Alt with a key are the app's own commands)
@@ -156,7 +177,7 @@ export function UltimateScreen({ toast, onWindow, disks, diskAt, onPutDisk, onMo
       const code = ultimateKeyCode(e.code, e.key, e.shiftKey);
       if (code == null) return;
       e.preventDefault(); e.stopPropagation();
-      void ultimateAsk({ op: 'key', codes: [code] }).then(r => setKeySaid(r.ok ? null : r.error));
+      typeBuffered(code);
       return;
     }
     // a joystick's keys first (its fire button is Right Ctrl, which is held with the arrow keys)

@@ -1,0 +1,238 @@
+/* The macro and code libraries, and the library. One of the app's style sheets, loaded after app.css in the order main.tsx imports them
+ * (app.css, views, scripts, library, assembler, debugger, media, cheats, files): the order is the cascade's. */
+/* ---------- the macro and code libraries (spec 10.8): the view (letters, colours, the list in groups) and the dialog ---------- */
+/* (the list scrolls under the title, the libraries, the search and the letters, which stay) */
+.cl-side { height: 100%; min-height: 0; }
+.cl-side .lib-title .icon-btn { width: 24px; height: 24px; align-self: center; }
+.cl-side .cl-sub { margin: -4px 14px 6px; }
+.cl-clear { width: 18px; height: 18px; margin-right: -4px; }
+.cl-colors { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 14px 6px; }
+.cl-colors .bm-sw { width: 14px; height: 14px; }
+.cl-colors .bm-sw.on { box-shadow: var(--edge), 0 0 0 2px var(--panel), 0 0 0 3.5px var(--fg); }
+.bm-sw.none { background: linear-gradient(135deg, transparent 0 44%, color-mix(in srgb, var(--fg) 50%, transparent) 44% 56%, transparent 56% 100%); box-shadow: inset 0 0 0 1px var(--line-2); }
+.cl-letters { display: flex; flex-wrap: wrap; gap: 1px; padding: 0 10px 6px; }
+.cl-letters button { min-width: 15px; height: 17px; padding: 0 2px; border: 0; border-radius: 3px; background: none; color: var(--fg-2); font: 600 10.5px/17px var(--font-ui); cursor: pointer; }
+.cl-letters button:hover:not(:disabled) { background: var(--row-hover); color: var(--fg); }
+.cl-letters button:disabled { color: var(--fg-3); opacity: 0.45; cursor: default; }
+.cl-list { position: relative; flex: 1; min-height: 0; overflow: auto; padding: 0 6px 8px; border-top: 1px solid var(--line); }
+.cl-group { display: flex; flex-direction: column; gap: 1px; }
+.cl-letter { position: sticky; top: 0; z-index: 1; display: flex; align-items: baseline; gap: 6px; padding: 6px 8px 3px; background: var(--panel); color: var(--accent-hi); font-weight: 700; font-size: 12px; }
+.cl-letter .lib-n { font-weight: 400; font-size: 11px; }
+.cl-item { --cl: transparent; border-radius: 6px; box-shadow: inset 3px 0 0 var(--cl); }
+.cl-item.tinted { background: color-mix(in srgb, var(--cl) 7%, transparent); }
+.cl-item.open { background: var(--panel-2); box-shadow: inset 3px 0 0 var(--cl), inset 0 0 0 1px var(--line-2); }
+.cl-row { display: flex; flex-direction: column; align-items: stretch; gap: 1px; width: 100%; padding: 5px 8px 5px 11px; border: 0; border-radius: 6px; background: none; color: var(--fg-2); text-align: left; cursor: pointer; min-width: 0; }
+.cl-row:hover { background: var(--row-hover); color: var(--fg); }
+.cl-row:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+.cl-name-row { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.cl-name { flex: 1; min-width: 0; color: var(--fg); font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cl-date { flex: none; font-size: 10.5px; color: var(--fg-3); }
+.cl-lang { flex: none; padding: 0 4px; border-radius: 3px; font-size: 10px; color: var(--warn); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 45%, transparent); }
+.cl-sig { font-size: 11.5px; color: var(--accent-hi); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cl-desc { font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cl-hit { color: var(--fg-3); font-style: italic; }
+.cl-body { padding: 2px 8px 8px 11px; display: flex; flex-direction: column; gap: 6px; }
+.cl-text { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; color: var(--fg); font-size: 12.5px; max-height: 220px; overflow: auto; }
+.cl-code { margin: 0; padding: 6px 8px; max-height: 300px; overflow: auto; border-radius: 5px; background: var(--editor); border: 1px solid var(--line); color: var(--fg); font-size: 11.5px; line-height: 1.5; white-space: pre; user-select: text; tab-size: 8; }
+.cl-more { align-self: flex-start; }
+.cl-meta { display: flex; flex-direction: column; gap: 1px; overflow-wrap: anywhere; }
+.modal.cl-dialog { width: min(760px, 100%); }
+.cl-dialog .modal-body { display: flex; flex-direction: column; gap: 2px; }
+.cl-dlg-row { display: flex; flex-wrap: wrap; gap: 16px; }
+.cl-dlg-row .seg { margin-left: 0; }
+.cl-wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin: -2px 0 8px; font-size: 12px; }
+.cl-wrap .check { display: flex; align-items: center; gap: 6px; color: var(--fg-2); }
+.cl-wrap .cl-params { flex: 1; min-width: 200px; flex-direction: row; align-items: center; gap: 8px; margin: 0; }
+.cl-wrap .cl-params input { flex: 1; }
+.cl-code-edit { min-height: 220px; font: 12.5px/1.5 var(--font-code); white-space: pre; tab-size: 8; resize: vertical; }
+.cl-notes { display: flex; flex-direction: column; gap: 3px; margin: -4px 0 8px; }
+.cl-notes:empty { display: none; }
+.cl-made { margin: 4px 0 0; overflow-wrap: anywhere; }
+/* the colours above the list; a macro's file beside it */
+.cl-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 0 14px 6px; }
+.cl-tools .cl-colors { padding: 0; }
+/* a file of several macros: a folder in the list under its name's letter; open, its bar and its macros A–Ö */
+.cl-folder > .cl-row .cl-name-row { align-items: center; }
+.cl-folder > .cl-row .cl-desc { padding-left: 35px; }
+.cl-folder-ic { flex: none; color: var(--accent-hi); }
+.cl-folder > .cl-row .lib-n { flex: none; }
+.cl-folder.unfolded { background: color-mix(in srgb, var(--panel-2) 70%, transparent); box-shadow: inset 3px 0 0 var(--cl), inset 0 0 0 1px var(--line); }
+.cl-file-bar { align-self: stretch; margin: 0 4px 4px 18px; padding: 3px 5px; border-radius: 5px; border: 1px solid var(--line); background: var(--panel-2); display: flex; flex-direction: column; gap: 3px; }
+.cl-file-desc { color: var(--fg-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cl-folder-list { display: flex; flex-direction: column; gap: 1px; margin: 0 4px 4px 16px; padding-left: 4px; border-left: 1px solid var(--line-2); }
+.cl-file-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.cl-file-btns .btn.small { height: 22px; padding: 0 6px; gap: 4px; font-size: 11px; }
+.cl-folder .cl-file-btns { flex-wrap: nowrap; }
+.cl-folder .cl-file-btns .btn.small { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cl-folder .cl-file-btns .icon-btn { flex: none; }
+.cl-chev { flex: none; align-self: center; color: var(--fg-3); transition: transform 0.12s; }
+.cl-chev.on { transform: rotate(90deg); }
+.cl-in { flex: none; max-width: 40%; padding: 0 4px; border-radius: 3px; font-size: 10px; color: var(--accent-hi); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cl-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 0 8px 6px 28px; padding: 5px 8px; border-radius: 5px; background: color-mix(in srgb, var(--warn) 12%, transparent); overflow-wrap: anywhere; }
+.cl-into select, .cl-into input { min-width: 180px; }
+/* the project's macro file at the top of the macro library; a macro in it marked in the list */
+.cl-proj { align-self: stretch; margin: 0 10px 6px; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel-2); display: flex; flex-direction: column; gap: 2px; }
+.cl-proj.cl-proj-none { flex-direction: row; align-items: center; gap: 8px; color: var(--fg-2); }
+.cl-proj.cl-proj-none .btn { flex: none; }
+.cl-proj.cl-proj-none .small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cl-proj-row { display: flex; align-items: center; gap: 6px; min-height: 22px; }
+.cl-proj-row .check { display: flex; align-items: center; gap: 4px; color: var(--fg-2); }
+.cl-proj-row .icon-btn { width: 22px; height: 22px; }
+.cl-proj-name { display: inline-flex; align-items: center; gap: 5px; min-width: 0; padding: 0; border: 0; background: none; color: var(--fg); font-size: 12.5px; font-weight: 600; cursor: default; white-space: nowrap; overflow: hidden; }
+.cl-proj-name .mono { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cl-proj-count { flex: none; font-size: 11px; white-space: nowrap; }
+.cl-proj-name .lib-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 400; font-size: 11px; }
+.cl-proj-sum { overflow-wrap: anywhere; }
+.cl-proj-note { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 3px; padding: 4px 6px; border-radius: 5px; background: color-mix(in srgb, var(--accent) 9%, transparent); color: var(--fg-2); overflow-wrap: anywhere; }
+.cl-proj-note > span { flex: 1 1 160px; min-width: 0; }
+.cl-proj-note .btn.small { height: 22px; padding: 0 7px; font-size: 11px; }
+.cl-proj-list { display: flex; flex-direction: column; max-height: 180px; overflow: auto; padding: 2px 0 0; }
+.cl-proj-item { display: flex; align-items: center; gap: 6px; min-height: 20px; font-size: 12px; white-space: nowrap; }
+.cl-proj-item .mono { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cl-proj-item .muted { flex: none; }
+.cl-proj-item .icon-btn { width: 18px; height: 18px; }
+.cl-infile { flex: none; display: inline-flex; align-items: center; gap: 2px; padding: 0 4px; border-radius: 3px; font-size: 10px; color: var(--ok, var(--accent-hi)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ok, var(--accent)) 40%, transparent); }
+.cl-infile:not(.added) { opacity: 0.75; }
+.cl-why { display: inline-flex; align-items: center; gap: 3px; }
+.btn.small.on { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); color: var(--accent-hi); }
+/* the project's macro file in the editor: the folded list under the import line (a view zone), and the file opened */
+.am-zone-host { position: absolute; pointer-events: auto; }
+.am-zone { height: 100%; margin-left: 2px; border-left: 2px solid color-mix(in srgb, var(--accent) 60%, transparent); background: color-mix(in srgb, var(--accent) 6%, transparent); font-family: var(--font-code); font-size: 12px; color: var(--fg-2); overflow: hidden; }
+.am-zone-head, .am-row, .am-group { display: flex; align-items: center; gap: 6px; padding: 0 8px 0 4px; white-space: nowrap; overflow: hidden; }
+.am-zone-head { color: var(--fg-2); }
+.am-fold, .am-open { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; padding: 0; border: 0; border-radius: 3px; background: none; color: var(--fg-3); cursor: pointer; }
+.am-fold:hover, .am-open:hover { background: var(--row-hover); color: var(--fg); }
+.am-open { margin-left: auto; }
+.am-sum { min-width: 0; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.am-sum > .mono:first-child { color: var(--fg); }
+.am-names { color: var(--accent-hi); }
+.am-desc { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg); font-family: var(--font-ui); }
+.am-desc b { color: var(--accent-hi); font-weight: 600; margin-right: 4px; }
+.am-group { padding-left: 24px; color: var(--fg-3); font-family: var(--font-ui); font-size: 11px; }
+.am-row { padding-left: 40px; cursor: default; }
+.am-row:hover { background: var(--row-hover); }
+.am-sig { color: var(--accent-hi); overflow: hidden; text-overflow: ellipsis; }
+.am-why { flex: none; font-family: var(--font-ui); font-size: 10px; color: var(--fg-3); }
+.am-why.added { color: var(--ok, var(--accent-hi)); }
+.am-bar { display: flex; align-items: center; gap: 6px; padding: 3px 10px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--accent) 7%, var(--panel)); color: var(--fg-2); }
+.am-bar .btn.small { height: 22px; padding: 0 8px; font-size: 11px; }
+.am-panel { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--editor); }
+.am-note { display: flex; align-items: flex-start; gap: 6px; margin: 0; padding: 8px 14px 6px; }
+.am-list { flex: 1; min-height: 0; overflow: auto; padding: 0 10px 8px; }
+.am-pgroup { margin-top: 6px; }
+.am-pgroup-head { display: flex; align-items: center; gap: 6px; width: 100%; padding: 3px 4px; border: 0; border-radius: 5px; background: none; color: var(--fg); font-weight: 600; font-size: 12.5px; cursor: pointer; text-align: left; }
+.am-pgroup-head:hover { background: var(--row-hover); }
+.am-pgroup-head .lib-n { font-weight: 400; font-size: 11px; }
+.am-rest { margin: 2px 0 2px 30px; padding: 2px 8px; border-left: 2px solid var(--line-2); color: var(--fg-3); font-size: 11.5px; white-space: pre; overflow: auto; }
+.am-prow { position: relative; margin-left: 18px; border-radius: 5px; }
+.am-go { position: absolute; top: 3px; right: 6px; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 3px; background: none; color: var(--fg-3); cursor: pointer; opacity: 0; }
+.am-prow:hover .am-go, .am-go:focus-visible { opacity: 1; }
+.am-go:hover { background: var(--row-hover); color: var(--fg); }
+.am-prow.open { background: var(--panel-2); }
+.am-prow-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 2px 6px; border: 0; border-radius: 5px; background: none; color: var(--fg-2); font-size: 12.5px; cursor: pointer; text-align: left; }
+.am-prow-head:hover { background: var(--row-hover); }
+.am-code { margin: 2px 6px 6px 24px; }
+.am-detail { flex: none; display: grid; align-content: start; align-items: start; min-height: 58px; max-height: 30%; overflow: auto; padding: 8px 14px; border-top: 1px solid var(--line); background: var(--panel); font-size: 12.5px; }
+/* all the descriptions in one cell, the one pointed at shown: the box keeps the height of the highest */
+.am-detail-one { grid-area: 1 / 1; min-width: 0; visibility: hidden; }
+.am-detail-one.on { visibility: visible; }
+.am-detail-text { margin-top: 3px; white-space: pre-wrap; color: var(--fg); }
+/* the export dialog: the macros checked, a collection's under it */
+.modal.cl-export { width: min(640px, 100%); }
+.cl-ex-search { margin: 0 0 6px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; }
+.cl-ex-list { height: min(46vh, 380px); overflow: auto; padding: 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--editor); }
+.cl-ex-row { display: flex; align-items: center; gap: 4px; min-height: 24px; }
+.cl-ex-row .check, .cl-ex-sub { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--fg); font-size: 12.5px; }
+.cl-ex-row .muted { margin-left: auto; padding-right: 6px; }
+.cl-ex-chev { width: 18px; height: 18px; flex: none; display: inline-flex; align-items: center; justify-content: center; }
+.cl-ex-coll { font-weight: 600; }
+.cl-ex-subs { display: flex; flex-direction: column; padding: 0 0 4px 44px; }
+.cl-ex-sub { min-height: 21px; font-size: 12px; }
+.cl-ex-desc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cl-ex-to { margin-top: 10px; align-items: flex-end; }
+.cl-ex-opt { display: flex; align-items: center; gap: 6px; padding-bottom: 6px; font-size: 12px; color: var(--fg-2); }
+
+/* ---------- the library (spec 10.6): the Library view, the Library tab and Add to library ---------- */
+.lib-thumb { display: block; image-rendering: pixelated; max-width: 100%; height: auto; }
+.lib-title .icon-btn { width: 24px; height: 24px; align-self: center; }
+.lib-n { color: var(--fg-3); font-variant-numeric: tabular-nums; }
+.lib-kinds button { padding: 2px 4px; white-space: nowrap; }
+/* (six of them, with Snapshots: a second row in a narrow side panel, where one row cut the last off) */
+.lib-side .lib-kinds { flex-wrap: wrap; }
+.seg button.on .lib-n { color: var(--fg-2); }
+.lib-list { flex: 1; overflow: auto; padding: 0 6px 8px; display: flex; flex-direction: column; gap: 2px; }
+.lib-row { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 6px; cursor: pointer; color: var(--fg-2); min-width: 0; }
+.lib-row:hover { background: var(--row-hover); color: var(--fg); }
+.lib-row.on { background: var(--sel); color: var(--fg); }
+.lib-row-pic { flex: none; width: 48px; min-height: 28px; display: grid; place-items: center; border-radius: 4px; background: #161434; overflow: hidden; color: var(--g-music); }
+.lib-row-meta { flex: 1; min-width: 0; }
+.lib-row-name { font-size: 12.5px; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-row-from, .lib-card-from { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.icon-btn.lib-play { width: 22px; height: 22px; border-radius: 50%; color: var(--g-music); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--g-music) 45%, transparent); }
+.icon-btn.lib-play:hover { background: var(--g-music); color: #fff; }
+.icon-btn.lib-play svg { margin-left: 1px; }
+.lib-empty { margin: 6px 14px; }
+.lib-empty p { margin: 0 0 6px; }
+.lib-side .side-hint { margin: 6px 14px; }
+.lib-dir { margin: 4px 14px 12px; text-align: left; font-size: 11px; color: var(--fg-3); overflow-wrap: anywhere; }
+
+.lib-tab { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 400px); }
+/* nothing picked: the cards take the whole tab */
+.lib-tab.none { grid-template-columns: minmax(0, 1fr); }
+.lib-tab.none .lib-gallery { border-right: 0; }
+.lib-gallery { min-width: 0; min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--line); }
+.lib-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.lib-bar .seg { margin-left: 0; }
+.lib-bar .lib-search { margin: 0; width: 240px; max-width: 100%; }
+.lib-cards-wrap { flex: 1; min-height: 0; overflow: auto; padding: 10px 12px 16px; }
+.lib-group + .lib-group { margin-top: 14px; }
+.lib-group-head { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--fg-2); }
+.lib-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.lib-card { display: flex; flex-direction: column; gap: 3px; padding: 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); cursor: pointer; min-width: 0; color: var(--fg-2); }
+.lib-card:hover { border-color: var(--line-2); background: var(--panel-2); }
+.lib-card.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.lib-card-pic { display: grid; place-items: center; min-height: 72px; padding: 6px; border-radius: 6px; background: #161434; margin-bottom: 4px; overflow: hidden; }
+.lib-card-sid { display: flex; flex-direction: column; align-items: center; gap: 4px; color: var(--g-music); text-align: center; }
+.lib-card-sid span { color: #c9c6ef; max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-card-name { font-size: 12.5px; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-hint { max-width: 520px; margin: 30px auto; text-align: center; line-height: 1.5; }
+.lib-hint h2 { font-size: 15px; margin: 8px 0; color: var(--fg); }
+.lib-hint .icon { color: var(--fg-3); }
+.lib-detail { min-width: 0; min-height: 0; overflow: auto; padding: 10px 14px 16px; background: var(--panel); }
+.lib-show-head { display: flex; align-items: center; gap: 6px; min-height: 32px; margin-bottom: 6px; }
+.lib-show-head > .icon { color: var(--accent-hi); flex: none; }
+.lib-show-name { margin: 0; font-size: 14px; font-weight: 600; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.lib-rename { flex: 1; min-width: 0; height: 28px; border-radius: 6px; border: 1px solid var(--accent); background: var(--editor); color: var(--fg); padding: 0 8px; outline: none; }
+.lib-trash { margin: 0 0 10px; align-items: center; }
+.lib-trash span { flex: 1 1 200px; }
+.lib-play-row { align-items: center; }
+.lib-play-row .btn { flex: 0 1 auto; }
+.lib-song { display: inline-flex; align-items: center; gap: 5px; color: var(--fg-2); }
+.lib-song select, .lib-anim-tools select { height: 24px; border-radius: 5px; border: 1px solid var(--line-2); background: var(--panel-2); color: var(--fg); font-size: 12px; }
+.lib-kv { grid-template-columns: 92px minmax(0, 1fr); }
+.lib-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 0 10px; font-size: 12px; color: var(--fg-2); }
+.lib-big { padding: 10px; border-radius: 6px; background: #161434; border: 1px solid var(--line); overflow: auto; margin-bottom: 8px; }
+.lib-big-pic { cursor: crosshair; max-width: none; }
+.lib-pick { margin: 0 0 10px; padding: 6px 8px; border-radius: 6px; background: var(--panel-2); color: var(--fg-2); }
+.lib-pick-bytes { margin-top: 2px; color: var(--fg); overflow-wrap: anywhere; }
+.lib-anim { display: flex; align-items: center; gap: 12px; margin: 0 0 10px; flex-wrap: wrap; }
+.lib-anim-pic { padding: 8px; border-radius: 6px; background: #161434; border: 1px solid var(--line); }
+.lib-anim-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; color: var(--fg-2); }
+.lib-anim-tools input { width: 52px; height: 24px; border-radius: 5px; border: 1px solid var(--line-2); background: var(--editor); color: var(--fg); padding: 0 4px; }
+.lib-file { text-align: left; overflow-wrap: anywhere; }
+@container editor (max-width: 760px) { .lib-tab:not(.none) { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(220px, 1fr); } .lib-gallery { border-right: 0; border-bottom: 1px solid var(--line); } }
+
+.modal.lib-add { width: min(560px, 100%); }
+.lib-add .field input { width: 100%; min-width: 0; }
+.lib-add-what { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 4px 0 12px; }
+.lib-add-what .lib-thumb { padding: 6px; background: #161434; border-radius: 6px; box-sizing: content-box; }
+.lib-add-sid { padding: 6px 8px; border-radius: 6px; background: var(--panel-2); color: var(--fg); }
+.lib-add-file { margin: 2px 0 6px; overflow-wrap: anywhere; }
+/* a bitmap's picture: where its screen and colour RAM are, its colours and the format its file gets */
+.lib-add-pic { display: flex; flex-direction: column; gap: 6px; margin: -4px 0 12px; font-size: 12px; color: var(--fg-2); }
+.lib-add-pic-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.lib-add-pic .check { margin: 0; }
+.lib-add .lib-add-pic .lib-add-addr { width: 64px; height: 24px; border-radius: 5px; border: 1px solid var(--line-2); background: var(--editor); color: var(--fg); padding: 0 6px; font-size: 12px; }
+.lib-add .lib-add-pic .lib-add-addr.bad { border-color: var(--err, #e5484d); }
+.lib-add-found { margin: 0; }
+.lib-big-bitmap { cursor: default; }

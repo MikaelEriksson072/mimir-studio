@@ -6,7 +6,7 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import { closeApp, expect, launchApp, repoDir, test } from './fixtures';
-import { fromBuildMenu, fromFileMenu, fromSubmenu, goTo, listing, openSection, screenView, statusBar, stubDialogs, toast, waitForListing } from './helpers';
+import { fromBuildMenu, fromFileMenu, fromSubmenu, goTo, listing, openSection, screenView, settledBox, statusBar, stubDialogs, toast, waitForListing } from './helpers';
 
 /** a screenshot for a person looking at the work (MIMIR_E2E_SHOTS: the folder they go in) */
 const shot = async (page: Page, name: string) => { if (process.env.MIMIR_E2E_SHOTS) await page.screenshot({ path: join(process.env.MIMIR_E2E_SHOTS, `${name}.png`) }); };
@@ -22,19 +22,6 @@ const PRG = [0x01, 0x08, 0x0b, 0x08, 0x0a, 0x00, 0x9e, 0x32, 0x30, 0x36, 0x31, 0
 /** the address of the listing's line the debugger is at ('' when none is marked) */
 const pcRow = (page: Page) => listing(page).locator('.row.at-pc');
 const pcAdr = (page: Page) => pcRow(page).locator('.adr');
-/** an element's box once it stays where it is: the C64 screen's picture is drawn once at 1× as its tab opens and then
- *  fitted to its column, and a place worked out from the box of that first frame is another line of the fitted one
- *  (line 224 for line 200 in a column 319 pixels wide) */
-const settledBox = async (el: Locator) => {
-  const got = { box: null as Awaited<ReturnType<Locator['boundingBox']>>, was: '' };
-  await expect.poll(async () => {
-    got.box = await el.boundingBox();
-    const now = JSON.stringify(got.box), same = !!got.box && now === got.was;
-    got.was = now;
-    return same;
-  }, { intervals: [60], timeout: 10_000 }).toBe(true);
-  return got.box!;
-};
 /** the debugger's bar as it is drawn: the buttons not wholly in it (none, where every one is seen), and "n rows" where its
  *  groups take more than two rows */
 const barFits = (bar: Locator) => bar.evaluate(b => {
@@ -3600,6 +3587,7 @@ test('Run back in the whole C64 shows the run\'s pictures the last first: an ani
     await screenTab.click();
     await screenView(screen, 'Raster view', true);
     await speed.selectOption('0.25');
+    const watched = Date.now();
     await watch();
     await regsTab.click();
     // (the screen is shown while it runs back, as while Continue runs)
@@ -3612,18 +3600,27 @@ test('Run back in the whole C64 shows the run\'s pictures the last first: an ani
     // the screen's 25 bad lines, the INC of the border at line 255, and the beam going up the frame as the film goes back
     await expect(screen.getByRole('group', { name: /^Cycles the VIC took, line by line/ })).toHaveAttribute('aria-label', /: 25 bad lines, sprite fetches on 0 lines, the CPU waited [\d,]+ cycles in the frame$/);
     await expect(screen.getByRole('group', { name: /^Writes to the VIC in the frame/ })).toHaveAttribute('aria-label', /: 1, \$D020 ×1$/);
-    const beamLines = await screen.getByRole('group', { name: /^Raster beam\./ }).evaluate(async el => {
-      const out: number[] = [];
-      for (let i = 0; i < 80; i++) {
+    // (the beam's line each time it is another, with the time it was seen. At a quarter of the speed the beam goes
+    // up a frame in 80 ms, 39 lines in 10: which way it went between two lines can be told only when they were seen
+    // soon after one another, less than half a frame, 40 ms, apart. A busy computer draws the screen more seldom, and
+    // two lines seen 100 ms apart say nothing of the way; then it is looked at for longer, until 20 steps can be told)
+    const beamSeen = await screen.getByRole('group', { name: /^Raster beam\./ }).evaluate(async el => {
+      const out: { line: number; at: number }[] = [];
+      const told = () => out.filter((s, i) => i > 0 && s.at - out[i - 1].at < 35).length;
+      for (let i = 0; i < 400 && (i < 80 || told() < 20); i++) {
         const m = /^Raster beam\. Line (\d+):/.exec(el.getAttribute('aria-label') ?? '');
-        if (m && +m[1] !== out[out.length - 1]) out.push(+m[1]);
+        if (m && +m[1] !== out[out.length - 1]?.line) out.push({ line: +m[1], at: performance.now() });
         await new Promise(r => setTimeout(r, 10));
       }
       return out;
     });
-    const ups = beamLines.filter((l, i) => i > 0 && l < beamLines[i - 1]).length, downs = beamLines.length - 1 - ups;
-    expect(ups, `the beam's lines: ${beamLines.join(' ')}`).toBeGreaterThan(8);
-    expect(ups, `the beam's lines: ${beamLines.join(' ')}`).toBeGreaterThan(2 * downs);
+    // (up the frame, round its top to its bottom: a step over the top ends on a higher line number, and has still
+    // gone up; so the way round that is the shorter of the two)
+    const steps = beamSeen.flatMap((s, i) => i > 0 && s.at - beamSeen[i - 1].at < 35 ? [(beamSeen[i - 1].line - s.line + 312) % 312 < 156] : []);
+    const ups = steps.filter(up => up).length, downs = steps.length - ups;
+    const beamSaid = `the beam's lines and when: ${beamSeen.map(s => `${s.line}@${Math.round(s.at - beamSeen[0].at)}`).join(' ')}`;
+    expect(ups, beamSaid).toBeGreaterThan(8);
+    expect(ups, beamSaid).toBeGreaterThan(2 * downs);
     await shot(page, 'reasm-run-back-film');
     await pause.click();
     // (the line the run stands at lit for a moment, as at a Pause going forwards)
@@ -3633,11 +3630,12 @@ test('Run back in the whole C64 shows the run\'s pictures the last first: an ani
     await screenTab.click();
     // (the last one seen is the picture of the run as it stands now: the frame shown had just been drawn, and the
     // border is set for the next one)
-    const all = await seen(), now = await border();
+    const all = await seen(), now = await border(), took = Date.now() - watched;
     const back = all[all.length - 1] === now && next.get(all[all.length - 2]) === now ? all.slice(0, -1) : all;
-    // (the first is the picture as the run stood; a colour is on the screen for 80 ms, so some 25 of them were)
+    // (the first is the picture as the run stood; a colour is on the screen for 80 ms, so some 25 of them were in the
+    // 2.5 s the checks take, and no more than the time it was watched has room for: a busy computer makes it longer)
     expect(back.length).toBeGreaterThan(12);
-    expect(back.length).toBeLessThan(45);
+    expect(back.length, `${back.length} colours in ${took} ms`).toBeLessThan(Math.max(45, Math.ceil(took / 80 * 1.25) + 3));
     const wrong = back.slice(1).filter((c, i) => next.get(c) !== back[i]);
     expect(wrong, `the colours shown: ${back.join(' ')}`).toEqual([]);
     // the run stands where the picture stood

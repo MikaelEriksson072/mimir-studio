@@ -2,9 +2,10 @@
  * in the user data folder so they survive a restart. A project opened again has the images it had mounted put in again,
  * without a dialog; only an image the user picked before is read that way (the paths come from a project file or from
  * the window, see PathPolicy). */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, normalize, resolve } from 'node:path';
 import { z } from 'zod';
+import { writeFileSafeSync } from './safe-write';
 
 /** how many images are kept (the ones mounted last) */
 export const KNOWN_MEDIA = 2000;
@@ -45,7 +46,7 @@ export class KnownMedia {
     while (this.paths.size > KNOWN_MEDIA) this.paths.delete(this.paths.keys().next().value!);
     try {
       mkdirSync(join(this.file, '..'), { recursive: true });
-      writeFileSync(this.file, JSON.stringify({ paths: [...this.paths.values()] }, null, 1));
+      writeFileSafeSync(this.file, JSON.stringify({ paths: [...this.paths.values()] }, null, 1));
     } catch { /* remembering is best effort */ }
   }
 }

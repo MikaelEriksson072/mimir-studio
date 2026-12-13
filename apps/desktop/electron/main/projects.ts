@@ -2,13 +2,14 @@
  * writes for it: source\ (the Kick Assembler export), build\ (KickAss.jar's output) and packed\ (the packed file).
  * What was worked on last (a project, or work without one, which the window keeps), the projects opened last and
  * where new projects go are kept as JSON in the user data folder, so the start screen can offer them. */
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { copyFile, cp, mkdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve } from 'node:path';
 import { z } from 'zod';
 import type { ProjectCreateResult, ProjectHome, ProjectStartInfo, RecentProject } from '../../shared/ipc';
 import { PROJECT_FOLDERS, projectFileName, projectNameOf, projectNameProblem, type ProjectFolder } from '../../shared/projects';
+import { writeFileSafeSync } from './safe-write';
 
 /** how many projects the start screen lists */
 export const RECENT_PROJECTS = 10;
@@ -142,7 +143,7 @@ export class ProjectStore {
   private write(): void {
     try {
       mkdirSync(dirname(this.file), { recursive: true });
-      writeFileSync(this.file, JSON.stringify(this.value, null, 2));
+      writeFileSafeSync(this.file, JSON.stringify(this.value, null, 2));
     } catch { /* remembering is best effort */ }
   }
 }

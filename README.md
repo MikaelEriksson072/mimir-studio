@@ -39,31 +39,28 @@ or [64tass](https://sourceforge.net/projects/tass64/) project that assembles bac
   saved as one PDF.
 - **Graphics and Memory tabs** to browse all 64 KB, mark what you find and save it (PNG, Koala, raw, source), and a
   **library** for the SID tunes, sprites, charsets and pictures you collect.
-- **A debugger in a whole C64** (`Ctrl+F5`), with its 1541 and datasette: a timeline shows what was loaded when, and a
-  click in it sets the whole machine back to that time, the drive in the middle of a load too. Run back is Continue
-  backwards: to the last breakpoint or watchpoint before where the run stands, the C64's screen showing the run's
-  pictures the last first at the CPU speed picked, and Pause stopping it where the picture stands. Back goes an
-  instruction back at a time, Back over and Back out go back over a routine and out to its call; scripts step back
-  too (`back()`, `backOver()`, `backOut()`), in the app's debugger and in a whole C64 of their own. The Assembler's
-  own debugger goes back the same way. **C64 + drive** puts the 1541's code beside the listing, its CPU where a real
-  drive's is at the C64's cycle (registers, head, motor, the serial bus's lines and who pulls them), and while the
-  program runs both sides are live, the loops they run lit: a fast loader's two ends side by side. Breakpoints go in
-  the drive's code too: the whole C64 stops when the 1541's CPU gets to one, before its instruction runs. And the
-  drive steps alone (`Ctrl+Alt+F8`): one instruction of the 1541's, the C64 following in time.
-- **A Cheats tab** to find cheats in a game as a freezer's trainer finder does: play it in the whole C64 and search
-  its memory each time the number on the screen changes (three lives, two, one) until the byte is left, see the
-  instructions that write it, and write a recipe over the one that takes a life (`DEC` → `LDA`/`BIT`/`NOP`,
-  `SBC #1` → `#0`), or freeze the byte. A number that goes above 255 (a score, money, a clock) is searched for as
-  16 bits: pairs of bytes, the low byte first or the high one, in binary or BCD. The code is scanned on its own too, for counts that look like lives and for
-  reads of the VIC's collision registers. Cheats are kept in the project, copied as POKEs, or written into the files
-  as a patch. For what is seen on the screen and not found in memory there is a **breakpoint on the picture**: turn
-  on Watch over the C64 screen and click a square of it (8 × 8 pixels, a character), and the run stops after the
-  instruction that writes a byte the picture there is drawn from (the screen's byte, its colour, the character's
-  picture, the bitmap), or as the frame ends in which a sprite or a register changed it. The squares are rows of the
-  list of breakpoints.
-- **The toolchain built in:** Build & Run in VICE (`F5`) or a debugger (`Shift+F5`), packing with
-  [Brokkr](https://github.com/MikaelEriksson072/Brokkr), Mimir's own cruncher, or Exomizer, build templates, a terminal
-  and a Git tab.
+- **A debugger in a whole C64** (`Ctrl+F5`), with its 1541 and datasette: breakpoints, watchpoints, snapshots, and a
+  timeline of what was loaded when, where a click sets the whole machine back to that time. It all runs backwards
+  too: Run back to the last breakpoint before, Back an instruction, Back over a routine and Back out to its call,
+  the screen showing the run's pictures the last first. The C64's screen shows the raster beam, the sprites, each
+  write to a VIC register where it landed, and all the VIC's registers as they were at the place you click.
+  **C64 + drive** puts the 1541's code beside the listing, both live, with breakpoints and steps of the drive's own:
+  a fast loader's two ends side by side.
+- **A Cheats tab** that finds cheats as a freezer's trainer finder does: play the game in the whole C64, search its
+  memory each time the lives or the score change (8 or 16 bits, binary or BCD), see the instructions that write the
+  byte, and patch the one that takes a life or freeze the byte. Cheats are kept in the project, copied as POKEs or
+  written into the files. For what is on the screen and not found in memory there is a **breakpoint on the
+  picture**: click a square of the C64's screen, and the run stops when something draws there.
+- **Write your own programs too.** An Assembler project is a folder of Kick Assembler or 64tass source in the same
+  window, with Graphics, Memory, the library and Git: checks as you type, templates and macro libraries, sprites and
+  charsets drawn in the source, the raster time and a profile of each run, tests of routines, and Run and Debug in
+  Mimir's own C64.
+- **The toolchain built in:** Build & Run (`F5`) in Mimir's own C64 or in VICE, an external debugger (`Shift+F5`),
+  packing with [Brokkr](https://github.com/MikaelEriksson072/Brokkr), Mimir's own cruncher, or Exomizer, build
+  templates, a terminal and a Git tab.
+- **A file manager** (`Files`) with two panes: folders on the PC and on a C64 Ultimate (over FTP), and disk images,
+  tapes and archives (`.d64`, `.d71`, `.d81`, `.g64`, `.tap`, `.t64`, `.lnx`) opened like folders. Copy and move
+  files between them, make new disks and draw directory art.
 - **A real C64 over the network:** a C64 Ultimate (1541 Ultimate-II+, Ultimate 64, Commodore 64 Ultimate) at its
   address: Build & Run on it (`Alt+F5`), a disk in its drive, its memory read, compared with the program and
   written while it runs, reset, pause and its menu button, text typed at READY, music in its own SID. An
@@ -92,8 +89,8 @@ Get Mimir Studio from [Releases](https://github.com/MikaelEriksson072/mimir-stud
 - **`Mimir-Studio-<version>-portable.exe`** runs without installing: download it and double-click.
 - **`Mimir-Studio-<version>-setup.exe`** installs it, with shortcuts in the Start menu and on the desktop.
 
-Nothing else is needed to open, analyse, verify and export; Exomizer and 64tass come with it. Build & Run also needs
-[VICE](https://vice-emu.sourceforge.io/), and a Kick Assembler project needs Java with KickAss.jar. Mimir finds them in
+Nothing else is needed to open, analyse, verify, export and run; Exomizer and 64tass come with it. Build & Run in VICE
+needs [VICE](https://vice-emu.sourceforge.io/), and a Kick Assembler project needs Java with KickAss.jar. Mimir finds them in
 the usual folders, and **Settings → Toolchain** changes them. The files are not code-signed, so Windows may say "Windows protected your PC":
 click **More info → Run anyway**.
 

@@ -22,7 +22,7 @@ export interface AsmProfileView {
   lineHead?: string;
 }
 
-/** the heat's eight steps, from a cool yellow to the hottest red (the margin's bars are these, styles/app.css .asm-heat) */
+/** the heat's eight steps, from a cool yellow to the hottest red (the margin's bars are these, styles/assembler.css .asm-heat) */
 export const HEAT_COLOURS = ['#e8d35a', '#ebc14f', '#eeae45', '#f09a3e', '#ef8439', '#ec6c38', '#e75439', '#e03c3c'];
 
 export { HIDE_HEAT_CMD } from '../lib/assembler';

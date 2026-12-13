@@ -10,6 +10,14 @@ import '@fontsource/jetbrains-mono/700.css';
 import '@fontsource/silkscreen/400.css';
 import './styles/tokens.css';
 import './styles/app.css';
+import './styles/views.css';
+import './styles/scripts.css';
+import './styles/library.css';
+import './styles/assembler.css';
+import './styles/debugger.css';
+import './styles/media.css';
+import './styles/cheats.css';
+import './styles/files.css';
 import './styles/tailwind.css';
 import { App } from './App';
 

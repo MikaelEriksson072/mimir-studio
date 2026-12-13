@@ -15,7 +15,7 @@ import type { MenuItem } from '../lib/types';
 import { PadCompare, PadEditor } from './PadTools';
 import { FileToPad, type ScriptFileChoice } from './ScriptFiles';
 import { Icon } from '../lib/icons';
-import { cx } from '../lib/util';
+import { cx, wheelSideways } from '../lib/util';
 import { initValue } from '../lib/scriptinit';
 import { useScripts, type ChangeShown, type OutTab, type PadMode, type ScriptRunKept } from '../store/scripts';
 import type { ScriptsViewProps } from './ScriptsView';
@@ -114,7 +114,7 @@ export function ScriptOutput(props: ScriptOutputProps) {
   const label = tabs.find(t => t.k === outTab)?.label ?? 'Output';
   return (
     <>
-      <div className="tabs small scr-out-tabs" role="tablist" aria-label="Output of the script">
+      <div className="tabs small scr-out-tabs" role="tablist" aria-label="Output of the script" onWheel={wheelSideways}>
         {tabs.map(t => (
           <button key={t.k} role="tab" id={`scr-tab-${t.k}`} aria-selected={!folded && outTab === t.k} aria-controls="scr-out" className={cx('tab', !folded && outTab === t.k && 'on', folded && outTab === t.k && 'last')}
             onClick={() => open(t.k)} title={t.tip}>{t.label}{t.badge}</button>
@@ -125,9 +125,9 @@ export function ScriptOutput(props: ScriptOutputProps) {
           {stale && <span className="pill mid">code changed since</span>}
         </button>}
         {folded && errors > 0 && <span className="scr-out-bad">{plural(errors, 'error')}</span>}
-        <button className="icon-btn panel-toggle" aria-label="Output" aria-expanded={!folded} aria-controls="scr-out" onClick={() => set({ outFolded: !folded })}
+        <span className="panel-toggle-box"><button className="icon-btn panel-toggle" aria-label="Output" aria-expanded={!folded} aria-controls="scr-out" onClick={() => set({ outFolded: !folded })}
           title={folded ? 'Show the output: Init, the watch list, what the script changed, the scratchpads, the last run and the problems' : 'Fold the output down: the code gets the room'}>
-          <Icon name="down" size={14} className={folded ? 'flip' : ''} /></button>
+          <Icon name="down" size={14} className={folded ? 'flip' : ''} /></button></span>
       </div>
       {!folded && <div className={cx('scr-out', `scr-out-${outTab}`)} id="scr-out" role="tabpanel" aria-labelledby={`scr-tab-${outTab}`} aria-label={label} style={{ height, maxHeight: height }}>
         {outTab === 'settings' && <SettingsPane script={script} params={params} canRun={check.ok} onSource={props.onSource} onRunValues={props.onRunValues} onGoLine={props.onGoLine} toast={props.toast} />}

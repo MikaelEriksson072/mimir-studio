@@ -1,9 +1,10 @@
 /* The folder each file dialog was last used in (PRG, disk image, tape image, project, export, packed file, saved snapshot, Smart attach, a tool's folder in Settings, the macro and code libraries' import and export, the scripting guide as a PDF), stored as JSON in
  * the user data folder so it survives a restart. A dialog opens there, or else where any dialog was last used. It only sets
  * where a dialog starts: access still comes from what the user picks (see PathPolicy). */
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { writeFileSafeSync } from './safe-write';
 
 export type RecentKind = 'prg' | 'disk' | 'tape' | 'project' | 'export' | 'pack' | 'snapshot' | 'asm' | 'asmdata' | 'asmimport' | 'smart' | 'tool' | 'codelib' | 'pdf' | 'script' | 'ultimate';
 
@@ -41,7 +42,7 @@ export class RecentFolders {
     this.value = { ...this.value, [kind]: dir, last: dir };
     try {
       mkdirSync(join(this.file, '..'), { recursive: true });
-      writeFileSync(this.file, JSON.stringify(this.value, null, 2));
+      writeFileSafeSync(this.file, JSON.stringify(this.value, null, 2));
     } catch { /* remembering is best effort */ }
   }
 }

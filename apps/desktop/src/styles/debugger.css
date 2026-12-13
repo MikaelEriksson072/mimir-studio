@@ -1,0 +1,396 @@
+/* The re-assembler's debugger and the list of breakpoints. One of the app's style sheets, loaded after app.css in the order main.tsx imports them
+ * (app.css, views, scripts, library, assembler, debugger, media, cheats, files): the order is the cascade's. */
+/* ---- the re-assembler's debugger (spec 13.2c): Debug in the listing's tools, its row of buttons above the listing,
+   its panel and the C64's screen beside it, the line of the instruction it is at ---- */
+.dbg-seg { display: inline-flex; align-items: center; margin-right: 4px; }
+.dbg-seg .dbg-start.on { color: var(--err); }
+.dbg-seg .icon-btn.dbg-more { width: 16px; min-width: 16px; padding: 0; }
+.reasm-dbg-bar { --dir: var(--accent); border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--dir) 8%, var(--panel)); transition: background-color 0.12s; flex: none; min-width: 0; position: relative; overflow: hidden; container: dbgbar / inline-size; }
+/* the groups of buttons (on and step, step back, run to and stop) and where the run is with the rest, each with a line
+   before it, on as many rows as the bar needs: a group that has no room on a row starts the next. The line of the
+   group a row starts with is out of the bar (the rows begin 13px left of it, and the bar shows none of that). */
+.reasm-dbg-rows { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 12px; padding: 5px 10px; margin-left: -13px; }
+.reasm-dbg-rows > * { border-left: 1px solid var(--line-2); padding-left: 12px; }
+.reasm-dbg-rows > .scr-dbg-tools { flex: none; max-width: 100%; flex-wrap: wrap; row-gap: 5px; }
+/* a step and its step back (and Continue, Run back and Pause) in one place as wide as the widest of them, the one not
+   in use there unseen: the row does not move as the direction changes, or as a run starts and stops */
+.dbg-pair { display: inline-grid; }
+.dbg-pair > .btn { grid-area: 1 / 1; justify-content: center; }
+.dbg-pair > .btn[aria-hidden="true"] { visibility: hidden; }
+/* The debugger's two directions (spec 10.7, Framåt och bakåt), each in a colour of its own: forwards the accent,
+   backwards --rev. The switch at the start of the row, then the steps of the direction it is on */
+.reasm-dbg-bar.back, .dbg-steps.back { --dir: var(--rev); }
+.reasm-dbg-bar.back { background: color-mix(in srgb, var(--rev) 13%, var(--panel)); }
+.dbg-steps { --dir: var(--accent); }
+/* (in the Assembler's toolbar the steps are a part of its Debugging group, beside Loop and Stop) */
+.scr-dbg-tools > .dbg-steps { display: contents; }
+.dbg-steps .btn:not(.primary) { border-color: color-mix(in srgb, var(--dir) 38%, var(--line-2)); }
+.dbg-steps .btn:not(.primary):not(:disabled):hover { border-color: var(--dir); }
+.dbg-steps .btn:not(.primary) .icon { color: var(--dir); }
+.dbg-steps.back .btn.primary { background: var(--rev); border-color: var(--rev); color: var(--rev-ink); }
+.dbg-steps.back .btn.primary:not(:disabled):hover { background: var(--rev-hi); border-color: var(--rev-hi); }
+.dbg-steps.back .btn.primary kbd { border-color: color-mix(in srgb, var(--rev-ink) 30%, transparent); }
+.dbg-dir { display: inline-flex; flex: none; height: 24px; border: 1px solid var(--line-2); border-radius: 6px; overflow: hidden; background: var(--panel-2); }
+.dbg-dir > button { display: grid; place-items: center; width: 24px; padding: 0; border: 0; background: transparent; color: var(--fg-3); cursor: pointer; }
+.dbg-dir > button + button { border-left: 1px solid var(--line-2); }
+.dbg-dir > button:hover { color: var(--fg); }
+.dbg-dir > .dbg-dir-fwd[aria-checked="true"] { background: var(--accent); color: var(--accent-ink); }
+.dbg-dir > .dbg-dir-back[aria-checked="true"] { background: var(--rev); color: var(--rev-ink); }
+.scr-main .dbg-dir { height: 28px; }
+.scr-main .dbg-dir > button { width: 26px; }
+/* where the run is, how it is debugged, the findings and the views: beside the buttons where the row has room for
+   them, a row of their own where it has not (by a width of their own, so that a longer place or the findings coming
+   do not move them from one row to the other) */
+.reasm-dbg-state { flex: 1 1 385px; min-width: 0; display: flex; align-items: center; gap: 10px; container: dbgstate / inline-size; }
+/* the row lit up for a moment as it comes up with a new run: over the row, so nothing in it moves */
+.reasm-dbg-lit { position: absolute; inset: 0; z-index: 1; pointer-events: none; opacity: 0; background: color-mix(in srgb, var(--dir) 34%, transparent); box-shadow: inset 0 0 0 2px var(--dir); animation: reasm-dbg-lit 2.4s ease-out; }
+@keyframes reasm-dbg-lit { 0% { opacity: 0; } 8%, 20% { opacity: 1; } 32% { opacity: 0.35; } 44%, 58% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes reasm-dbg-lit-still { 0%, 98% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .reasm-dbg-lit { animation-name: reasm-dbg-lit-still; } }
+.reasm-dbg-bar .scr-dbg-tools kbd { margin-left: 4px; }
+.reasm-dbg-note { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; overflow: hidden; white-space: nowrap; cursor: help; }
+.reasm-dbg-how { overflow: hidden; text-overflow: ellipsis; }
+/* a kind of place in a word (WhereTag): the listing's the accent's, the machine's memory the live colour, a ROM the call site's */
+.where-tag { flex: none; display: inline-block; padding: 0 5px; border-radius: 4px; font: 700 10px/16px var(--font-ui); letter-spacing: 0.07em; color: var(--bg); background: var(--fg-3); }
+.where-tag.k-listing { background: var(--accent); color: var(--accent-ink); }
+.where-tag.k-live, .where-tag.k-copy { background: var(--live); }
+.where-tag.k-rom { background: var(--hint); }
+/* where the run is: the tag, the PC, and what it is there */
+.reasm-dbg-where { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px 0 4px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--bg); font-size: 12px; white-space: nowrap; overflow: hidden; cursor: help; }
+.reasm-dbg-where b { font-weight: 600; color: var(--fg); }
+.reasm-dbg-where-tail { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg-2); }
+.reasm-dbg-where.k-listing { border-color: color-mix(in srgb, var(--accent) 55%, var(--line-2)); }
+.reasm-dbg-where.k-live { border-color: var(--live); background: color-mix(in srgb, var(--live) 16%, var(--bg)); }
+.reasm-dbg-where.k-copy { border: 1px dashed var(--live); background: color-mix(in srgb, var(--live) 8%, var(--bg)); }
+.reasm-dbg-where.k-rom { border-color: color-mix(in srgb, var(--hint) 60%, var(--line-2)); }
+.reasm-dbg-note .icon { color: var(--hint); flex: none; margin-right: 5px; }
+/* the buttons by the bar's width: with their keys as long as the groups have room for them on two rows (the bar is
+   one row where all of it has room), then without them, and in a narrow bar each is its icon (the words stay their
+   names, and are in their tooltips). Measured: the groups with their keys are 525 and 398px wide (in the whole C64,
+   with the switch of the directions and each step as wide as its step back, 639 and 398; Stop has the Debug menu's ▾); where the run is takes 385 (its words go by its own width, below),
+   beside Run to and stop on the second row. */
+@container dbgbar (max-width: 799.98px) { .reasm-dbg-rows > .scr-dbg-tools kbd { display: none; } }
+/* one row where all of it has room without the keys (spec 14.1, Debuggerns rad): where the run is beside Loop, To cursor
+   and Stop, the keys in the buttons' tooltips. Measured without their keys the groups are 413 and 260px wide in the
+   whole C64, 298 and 260 in memory only, so one row with where the run is (385) from a bar of 1089 and 974px; with
+   the keys from 1453 and 1339. Four pixels to spare each way. The bar of the window as it opens (1480) is 1115 px. A
+   cartridge's Freeze makes the second group wider: its bar keeps the keys on two rows. */
+@container dbgbar (min-width: 1093px) and (max-width: 1456.98px) { .reasm-dbg-bar.whole:not(:has(.dbg-freeze)) .reasm-dbg-rows > .scr-dbg-tools kbd { display: none; } }
+@container dbgbar (min-width: 978px) and (max-width: 1342.98px) { .reasm-dbg-bar:not(.whole):not(:has(.dbg-freeze)) .reasm-dbg-rows > .scr-dbg-tools kbd { display: none; } }
+@container dbgbar (max-width: 664.98px) {
+  .reasm-dbg-rows > .scr-dbg-tools .btn .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .reasm-dbg-rows > .scr-dbg-tools { gap: 4px; }
+  .reasm-dbg-rows > .scr-dbg-tools .btn { width: 28px; padding: 0; justify-content: center; }
+  .reasm-dbg-rows > .scr-dbg-tools .btn.dbg-stop-more { width: 20px; }
+}
+/* Stop and the ▾ of the Debug menu as one button in two parts (spec 14.1, Dubbletter i debuggern) */
+.dbg-stop-split { display: inline-flex; flex: none; }
+.dbg-stop-split > .btn:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.dbg-stop-split > .dbg-stop-more { margin-left: -1px; padding: 0 5px; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.dbg-stop-split > .dbg-stop-more[aria-expanded="true"] { border-color: var(--accent); color: var(--fg); }
+/* where the run is and the rest by their own width: how it is debugged in words, then the views' words */
+@container dbgstate (max-width: 394.98px) { .reasm-dbg-bar:not(.whole) .reasm-dbg-how { display: none; } .reasm-dbg-bar:not(.whole) .reasm-dbg-note .icon { margin-right: 0; } }
+@container dbgstate (max-width: 479.98px) { .reasm-dbg-bar.whole .reasm-dbg-how { display: none; } .reasm-dbg-bar.whole .reasm-dbg-note .icon { margin-right: 0; } }
+@container dbgstate (max-width: 399.98px) {
+  .reasm-dbg-state .reasm-dbg-follow .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .reasm-dbg-state .reasm-dbg-follow { width: 28px; padding: 0; justify-content: center; }
+}
+@container dbgstate (max-width: 329.98px) {
+  .reasm-dbg-state .reasm-dbg-screen .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .reasm-dbg-state .reasm-dbg-screen { width: 28px; padding: 0; justify-content: center; }
+}
+/* Snapshots (spec 10.7): the button in the debugger's row (its word where the row's right part has room, the count of
+   those taken beside its flag), and its box: Take a snapshot, and each one taken with the picture the screen had */
+.dsnap-btn { flex: none; gap: 5px; }
+.dsnap-btn.has { color: var(--fg); }
+.dsnap-btn[aria-expanded="true"] { background: var(--row-hover); color: var(--fg); }
+.dsnap-n { min-width: 15px; padding: 0 4px; border-radius: 8px; background: var(--accent); color: var(--accent-ink); font: 600 10px/15px var(--font-ui); text-align: center; }
+@container dbgstate (max-width: 619.98px) {
+  .reasm-dbg-state .dsnap-btn .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .reasm-dbg-state .dsnap-btn { min-width: 28px; padding: 0 5px; justify-content: center; }
+}
+/* (in the Assembler's toolbar: its flag and the count, the word its name) */
+.toolbar .dsnap-btn .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.toolbar .dsnap-btn { padding: 0 7px; }
+.c64s-views.dsnap-box { width: 340px; max-width: calc(100vw - 8px); padding: 6px; gap: 4px; }
+.dsnap-head { display: flex; align-items: center; gap: 6px; }
+.dsnap-take { flex: 1; justify-content: center; }
+.dsnap-take kbd { margin-left: 6px; }
+.dsnap-why, .dsnap-none, .dsnap-foot { margin: 0; padding: 2px 4px; color: var(--fg-3); font-size: 11.5px; line-height: 1.4; }
+.dsnap-why { color: var(--fg-2); }
+.dsnap-foot { padding-top: 4px; border-top: 1px solid var(--line); }
+.dsnap-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.dsnap-row { display: flex; align-items: center; gap: 6px; padding: 3px; border-radius: 6px; }
+.dsnap-row:hover { background: var(--row-hover); }
+.dsnap-go { flex: none; width: 84px; height: 60px; padding: 0; border: 1px solid var(--line-2); border-radius: 4px; background: #000; overflow: hidden; cursor: pointer; }
+.dsnap-go:hover, .dsnap-go:focus-visible { border-color: var(--accent); }
+.dsnap-go > img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.dsnap-nopic { display: block; width: 100%; height: 100%; background: var(--panel-2); }
+.dsnap-text { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; }
+.dsnap-name { max-width: 100%; padding: 0; border: 0; background: none; color: var(--fg); font: 600 12.5px/1.35 var(--font-ui); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.dsnap-name:hover { color: var(--accent); }
+.dsnap-name-in { width: 100%; height: 22px; padding: 0 5px; border: 1px solid var(--accent); border-radius: 4px; background: var(--bg); color: var(--fg); font: 600 12.5px var(--font-ui); }
+.dsnap-at { max-width: 100%; color: var(--fg-2); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsnap-old { padding: 0 5px; border-radius: 4px; background: var(--panel-2); color: var(--fg-3); font: 600 10px/15px var(--font-ui); letter-spacing: 0.04em; text-transform: uppercase; }
+.dsnap-act { flex: none; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--fg-3); cursor: pointer; }
+.dsnap-act:hover { background: var(--panel-2); color: var(--fg); }
+.dsnap-act.dsnap-saved { color: var(--ok, #3fb950); }
+.reasm-dbg-row { flex: 1; min-height: 0; display: flex; container: dbgrow / inline-size; }
+.reasm-dbg-row > .listing-wrap { min-width: 0; }
+/* the panel and the screen beside the listing, which keeps 420px; a row too narrow for the three has the screen over the panel */
+.reasm-dbg-side { display: flex; flex: none; min-width: 0; max-width: calc(100% - 420px); }
+.reasm-dbg-side > .splitter.v { width: 4px; flex: none; display: block; }
+.reasm-dbg-side > .scr-screen-col { flex: 0 1 auto; min-width: 220px; max-width: none; }
+/* (the two as tabs, where the row is too narrow for both: one of them at a time, each with the column's whole height) */
+.reasm-dbg-side-tabs { display: none; }
+@container dbgrow (max-width: 1150px) {
+  .reasm-dbg-side { flex-direction: column; width: 320px; max-width: 50%; }
+  .reasm-dbg-side > .tabs.reasm-dbg-side-tabs { display: flex; height: 26px; border-left: 1px solid var(--line); }
+  .reasm-dbg-side-tabs .tab { flex: 1; justify-content: center; padding: 0 8px; font-size: 11.5px; }
+  .reasm-dbg-side-tabs .tab:last-child { border-right: 0; }
+  .reasm-dbg-side > .splitter.v { display: none; }
+  .reasm-dbg-side > .scr-screen-col { width: auto !important; flex: 1; min-width: 0; min-height: 0; border-left: 1px solid var(--line); }
+  .reasm-dbg-side > .scr-debug { width: auto; flex: 1; min-height: 0; }
+  .reasm-dbg-side.t-screen > .scr-debug, .reasm-dbg-side.t-regs > .scr-screen-col { display: none; }
+  /* (the head's room is for what the screen is used with: its size and "now" are left out, and its icon (the tab names
+     it), with smaller gaps, so that the CPU speed keeps its words) */
+  .reasm-dbg-side .c64s-head :is(.c64s-size, .c64s-live) { display: none; }
+  .reasm-dbg-side .c64s-head { gap: 2px 4px; padding: 2px 4px 2px 6px; }
+  .reasm-dbg-side .c64s-head > svg:first-child { display: none; }
+  .reasm-dbg-side .c64s-head .c64s-ext { padding: 0 4px; }
+}
+/* (a C64's picture is never extended: the switch that cannot be used is left out of the screen's head) */
+.c64s-head .c64s-ext:has(input:disabled) { display: none; }
+/* the debugger's live code over the listing: the machine's memory around the PC, where the listing has nothing */
+/* (it has most of the listing's column while it shows: the listing has nothing of where the run is) */
+/* the live code has the listing's whole place (over it), or with the listing picked only its head is left, over the listing */
+.reasm-live { flex: none; min-height: 0; display: flex; flex-direction: column; background: color-mix(in srgb, var(--live) 5%, var(--editor)); box-shadow: inset 3px 0 0 var(--live); }
+.reasm-live.over { position: absolute; inset: 0; z-index: 6; }
+.reasm-live.under { background: var(--panel); box-shadow: inset 3px 0 0 var(--accent); }
+.reasm-live.under .reasm-live-head { background: color-mix(in srgb, var(--accent) 9%, transparent); border-bottom-color: color-mix(in srgb, var(--accent) 35%, var(--line)); }
+.reasm-live-pick { flex: none; display: inline-flex; margin-right: 4px; border-radius: 5px; overflow: hidden; border: 1px solid var(--line-2); }
+.reasm-live-pick button { border: 0; padding: 0 8px; background: var(--bg); color: var(--fg-3); font: 700 10px/20px var(--font-ui); letter-spacing: 0.07em; cursor: pointer; }
+.reasm-live-pick button:hover { color: var(--fg); }
+.reasm-live-pick button.on.k-live { background: var(--live); color: var(--bg); }
+.reasm-live-pick button.on.k-listing { background: var(--accent); color: var(--accent-ink); }
+/* the listing's PC line when the run is in a copy of it: the live colour, dashed, and where the copy runs */
+.row.at-pc.at-pc-copy { background: color-mix(in srgb, var(--live) 14%, transparent); box-shadow: inset 3px 0 0 var(--live); outline: 1px dashed var(--live); outline-offset: -1px; }
+.zp-tag.copy-tag { color: var(--bg); background: var(--live); border-color: transparent; text-transform: none; letter-spacing: 0; font-weight: 600; }
+.reasm-live-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 4px 10px 4px 12px; border-bottom: 1px solid color-mix(in srgb, var(--live) 35%, var(--line)); background: color-mix(in srgb, var(--live) 14%, transparent); color: var(--fg); }
+.reasm-live-head svg { vertical-align: -2px; }
+.reasm-live-code { flex: 1; min-height: 0; overflow: auto; font: 13px/20px var(--font-code); font-variant-ligatures: none; }
+.reasm-live-code table { border-collapse: collapse; width: 100%; }
+.reasm-live-code td { padding: 0 8px 0 0; white-space: pre; vertical-align: top; }
+.reasm-live-code .live-bp { width: 22px; padding: 0 2px 0 6px; }
+.live-bp-btn { width: 12px; height: 12px; border-radius: 50%; border: 1px solid transparent; background: transparent; padding: 0; cursor: pointer; vertical-align: -1px; }
+.live-row:hover .live-bp-btn { border-color: color-mix(in srgb, var(--err) 55%, transparent); }
+.live-bp-btn.on { background: var(--err); border-color: var(--err); }
+.live-bp-btn.on.off { background: transparent; }
+.reasm-live-code .live-adr { color: var(--fg-3); width: 5ch; }
+.reasm-live-code .live-bytes { color: var(--fg-3); width: 10ch; }
+.reasm-live-code .live-text.ill { color: var(--warn-fg, var(--bm-amber)); }
+/* the instructions that ran since the lines were drawn last: one after a step, the loop a run is in */
+.live-row.lit { background: color-mix(in srgb, var(--live) 11%, transparent); box-shadow: inset 3px 0 0 color-mix(in srgb, var(--live) 55%, transparent); }
+.live-row.lit .live-adr { color: var(--live); }
+.live-row.lit.at-pc { background: color-mix(in srgb, var(--live) 28%, transparent); box-shadow: inset 3px 0 0 var(--live); }
+/* (a narrow column of code has no room for the bytes) */
+.reasm-live { container: livecode / inline-size; }
+@container livecode (max-width: 330px) { .reasm-live-code .live-bytes { display: none; } .reasm-live-head { padding-left: 8px; } }
+/* the drive's code beside the listing (C64 + drive): a column of its own between the listing and the panel, with
+   the drive's registers, the head and the serial bus over its memory read as code */
+.reasm-dbg-row.following > .listing-wrap { flex: 1 1 0; min-width: min(250px, 42%); }
+.reasm-dbg-row > .splitter.v.reasm-drive-split { width: 4px; flex: none; display: block; }
+.reasm-drive { flex: 0 1 400px; min-width: 190px; min-height: 0; display: flex; flex-direction: column; background: var(--editor); container: drive / inline-size; }
+.reasm-drive-head { display: flex; align-items: center; gap: 6px; padding: 4px 4px 4px 10px; min-height: 29px; border-bottom: 1px solid color-mix(in srgb, var(--hint) 35%, var(--line)); background: color-mix(in srgb, var(--hint) 12%, transparent); white-space: nowrap; min-width: 0; }
+.reasm-drive-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.reasm-drive-what b { font-weight: 600; }
+.reasm-drive-step { flex: none; }
+@container drive (max-width: 400px) { .reasm-drive-step { width: 26px; padding: 0; justify-content: center; } .reasm-drive-step .lbl { display: none; } }
+.reasm-drive-x { width: 22px; padding: 0; justify-content: center; font-size: 15px; line-height: 1; flex: none; }
+.dbg-regs.dense.reasm-drive-regs { padding: 4px 10px 0; width: auto; flex: none; overflow: hidden; }
+.reasm-drive-state { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; padding: 3px 10px 5px; border-bottom: 1px solid var(--line); color: var(--fg-2); }
+.drv-lamp { color: var(--fg-3); }
+.drv-lamp::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 4px; background: var(--line-2); }
+.drv-lamp.on { color: var(--fg); }
+.drv-lamp.on::before { background: var(--ok); }
+.drv-lamp.led.on::before { background: var(--err); }
+.drv-buses { display: inline-flex; gap: 9px; font: 11.5px var(--font-code); }
+.drv-bus { color: var(--fg-3); }
+.drv-bus b { font-weight: 600; color: var(--fg-2); }
+.drv-bus.low { color: var(--warn); }
+.drv-bus.low b { color: var(--fg); }
+.reasm-drive-code td.live-adr { padding-left: 2px; width: calc(5ch + 2px); }
+.reasm-drive-bps { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 3px 6px; padding: 3px 10px; border-bottom: 1px solid var(--line); color: var(--fg-2); }
+.drv-bps-name { color: var(--fg-3); margin-right: 2px; }
+.drv-bp { display: inline-flex; align-items: center; gap: 1px; padding: 0 1px 0 5px; border-radius: 9px; border: 1px solid color-mix(in srgb, var(--err) 45%, transparent); font-size: 11.5px; line-height: 16px; }
+.drv-bp::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--err); margin-right: 4px; }
+.drv-bp.at { background: color-mix(in srgb, var(--err) 26%, transparent); }
+.drv-bp.off { opacity: 0.55; }
+.drv-bp.off::before { background: transparent; box-shadow: inset 0 0 0 1.5px var(--err); }
+.drv-bp-x { border: 0; background: transparent; color: var(--fg-3); cursor: pointer; padding: 0 4px; font-size: 13px; line-height: 16px; }
+.drv-bp-x:hover { color: var(--fg); }
+.drv-bp-add { width: 7ch; box-sizing: content-box; padding: 0 5px; height: 17px; font-size: 11.5px; border: 1px solid var(--line-2); border-radius: 3px; background: var(--bg); color: var(--fg); }
+.drv-bp-add::placeholder { color: var(--fg-3); }
+.drv-at-break { color: var(--err); font-weight: 600; }
+.reasm-drive-code .drv-note { color: var(--fg-3); }
+.reasm-drive-none { padding: 10px 12px; white-space: normal; }
+@container drive (max-width: 330px) { .reasm-drive-code .live-bytes, .reasm-drive-code .drv-note { display: none; } }
+@container drive (max-width: 470px) { .reasm-drive-code .drv-note { display: none; } }
+.live-row.data .live-text { color: var(--fg-3); }
+/* (the listing's cursor, on a line of the live code the listing has: where Ctrl+F8 and Ctrl+F10 go) */
+.live-row.cur { background: var(--cur); }
+.live-row.cur .live-adr { box-shadow: 0 0 0 1px var(--accent-hi); }
+.reasm-live-code:focus { outline: none; }
+.reasm-live-code:focus-visible { box-shadow: inset 0 0 0 1px var(--accent-hi); }
+.live-row.ran .live-adr { color: var(--fg-1); }
+.live-row.at-pc { background: color-mix(in srgb, var(--live) 28%, transparent); box-shadow: inset 3px 0 0 var(--live); }
+/* (a place asked for, shown in the PC's place: the instruction a write's dot on the C64 screen is of) */
+.live-row.look { background: color-mix(in srgb, var(--bm-amber) 22%, transparent); box-shadow: inset 3px 0 0 var(--bm-amber); }
+.live-row.look .live-adr { color: var(--bm-amber); }
+.live-row.at-pc.at-pc-bp { background: color-mix(in srgb, var(--err) 30%, transparent); box-shadow: inset 3px 0 0 var(--err); }
+/* the lines selected (to save or copy them): a tint over what the line is besides (the PC's, a lit one), as the lines
+   are selected by the row and not as text */
+.reasm-live-code:not(.reasm-drive-code) table { user-select: none; }
+.reasm-live-code .live-row.pick { background-image: linear-gradient(color-mix(in srgb, var(--accent) 26%, transparent), color-mix(in srgb, var(--accent) 26%, transparent)); }
+.reasm-live-save svg { margin-right: 2px; }
+.row.at-pc { background: color-mix(in srgb, var(--accent) 26%, transparent); box-shadow: inset 3px 0 0 var(--accent); }
+.row.at-pc.at-pc-bp { background: color-mix(in srgb, var(--err) 30%, transparent); box-shadow: inset 3px 0 0 var(--err); }
+.row.at-call { background: color-mix(in srgb, var(--hint) 14%, transparent); box-shadow: inset 3px 0 0 var(--hint); }
+/* a Pause lit the line it stopped at (spec 10.7, Pausen visar raden): the line's own background flares up twice in its
+   colour, with a ring, and settles into the PC's mark (the keyframes have no end: the line's own colours are it) */
+.row.pc-flash, .live-row.pc-flash { --flash: var(--accent); animation: pc-flash 1.6s ease-out; }
+.live-row.pc-flash, .row.pc-flash.at-pc-copy { --flash: var(--live); }
+.row.pc-flash.at-call { --flash: var(--hint); }
+.row.pc-flash.at-pc-bp, .live-row.pc-flash.at-pc-bp { --flash: var(--err); }
+@keyframes pc-flash {
+  0%, 14%, 42%, 56% { background-color: color-mix(in srgb, var(--flash) 48%, transparent); box-shadow: inset 0 0 0 2px var(--flash); }
+  28% { background-color: color-mix(in srgb, var(--flash) 18%, transparent); box-shadow: inset 0 0 0 2px var(--flash); }
+}
+/* (less motion: lit once, held, and gone, as the debugger's row is) */
+@keyframes pc-flash-still { 0%, 70% { background-color: color-mix(in srgb, var(--flash) 40%, transparent); box-shadow: inset 0 0 0 2px var(--flash); } }
+@keyframes pc-flash-band-still { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .row.pc-flash, .live-row.pc-flash { animation-name: pc-flash-still; }
+  .monaco-editor .pc-flash { animation-name: pc-flash-band-still; }
+}
+.reasm-dbg-watch tr.chg td { color: var(--warn); }
+.zp-tag.stop-tag { color: #fff; background: color-mix(in srgb, var(--warn) 80%, #000); border-color: transparent; }
+.dbg-stop-btn { border: 1px solid var(--line-2); background: none; color: var(--fg-3); border-radius: 4px; padding: 0 5px; font: 10.5px/16px var(--font-code); cursor: pointer; }
+.dbg-stop-btn:hover { color: var(--fg); border-color: var(--fg-3); }
+.dbg-stop-btn.on { color: #fff; background: color-mix(in srgb, var(--warn) 80%, #000); border-color: transparent; }
+.reasm-dbg-stops td:last-child, .reasm-dbg-watch td:last-child { text-align: right; padding-right: 0; }
+/* the debugger's values that can be changed, memory written by hand, the Trace tab */
+.dbg-edit { border: 0; background: none; padding: 0 2px; margin: 0 -2px; border-radius: 3px; font: inherit; color: inherit; cursor: text; }
+.dbg-edit:hover { background: var(--row-hover); box-shadow: 0 0 0 1px var(--line-2); }
+.dbg-edit-in { width: auto; min-width: 0; height: 18px; padding: 0 3px; margin: -1px -4px; border: 1px solid var(--accent); border-radius: 3px; background: var(--bg); color: var(--fg); font: inherit; }
+.dbg-edit-in.bad { border-color: var(--err); }
+button.dbg-flag.dbg-flag-set { padding: 0; cursor: pointer; }
+button.dbg-flag.dbg-flag-set:hover { border-color: var(--accent-hi); }
+.reasm-dbg-poke { display: flex; gap: 4px; align-items: center; }
+.reasm-dbg-poke input { min-width: 0; height: 22px; padding: 0 5px; border: 1px solid var(--line-2); border-radius: 4px; background: var(--bg); color: var(--fg); font-size: 11.5px; }
+.reasm-dbg-poke input:first-child { flex: 1 1 45%; }
+.reasm-dbg-poke input:nth-child(2) { flex: 1 1 55%; }
+.reasm-dbg-poke-bad { color: var(--err); margin: 3px 0 0; }
+/* (the Trace tab's columns have widths of their own, so that the rows each stop brings do not move them sideways: the
+   last column takes what is left; the instruction in the listing's colours, the registers in a band, the flags set lit) */
+.reasm-trace { font-variant-numeric: tabular-nums; }
+.reasm-trace .trace-tbl { table-layout: fixed; font-family: var(--font-code); }
+.trace-tbl col.tc-n { width: calc(12ch + 16px); }
+.trace-tbl col.tc-at { width: calc(22ch + 16px); }
+.trace-tbl col.tc-ins { width: calc(30ch + 16px); }
+.trace-tbl col.tc-r { width: calc(2ch + 20px); }
+.trace-tbl col.tc-p { width: calc(8ch + 26px); }
+.trace-tbl th { font-family: var(--font-ui); position: sticky; top: 26px; z-index: 1; background: var(--bg); border-bottom: 0; box-shadow: inset 0 -1px 0 var(--line); }
+.trace-tbl th.reg { color: var(--syn-hw); }
+.trace-tbl td { padding-top: 2px; padding-bottom: 2px; border-bottom: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-2); }
+.trace-tbl .tc-num { text-align: right; }
+.trace-tbl td.tc-num { color: var(--fg-3); }
+.trace-tbl .reg { text-align: center; padding-left: 0; padding-right: 0; }
+.trace-tbl td.reg { color: var(--fg); background: color-mix(in srgb, var(--syn-hw) 6%, transparent); }
+.trace-tbl td.reg.chg { color: var(--warn); font-weight: 600; background: color-mix(in srgb, var(--warn) 17%, transparent); }
+.trace-tbl td.trace-flags { padding-left: 14px; letter-spacing: 0.04em; }
+.trace-tbl .fl-on { color: var(--hint); font-weight: 600; }
+.trace-tbl .fl-off { color: var(--fg-3); opacity: 0.7; }
+.trace-tbl .fl-chg { color: var(--warn); opacity: 1; border-radius: 2px; background: color-mix(in srgb, var(--warn) 20%, transparent); }
+.trace-tbl .trace-adr { color: var(--fg-2); }
+.trace-tbl .trace-name { color: var(--syn-label); }
+.trace-tbl tbody tr.odd { background: color-mix(in srgb, var(--fg) 3%, transparent); }
+.trace-tbl tbody tr:hover { background: var(--row-hover); }
+.trace-tbl tbody tr.trace-out td { opacity: 0.6; }
+.trace-tbl tbody tr.trace-out { cursor: default; }
+.trace-tbl tbody tr.trace-irq td { border-top: 1px dashed color-mix(in srgb, var(--hint) 70%, transparent); }
+.trace-tbl tbody tr.trace-irq td:first-child { box-shadow: inset 2px 0 var(--hint); }
+.trace-tbl tbody tr.trace-last { background: color-mix(in srgb, var(--accent) 13%, transparent); }
+.trace-tbl tbody tr.trace-last td:first-child { box-shadow: inset 3px 0 var(--accent); color: var(--accent-hi); }
+.reasm-trace .trace-tag { float: right; margin-left: 6px; padding: 0 5px; border-radius: 3px; font: 600 10px/15px var(--font-code); color: var(--hint); background: color-mix(in srgb, var(--hint) 18%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hint) 55%, transparent); }
+.reasm-trace .trace-tag.nmi { color: var(--bm-pink); background: color-mix(in srgb, var(--bm-pink) 18%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bm-pink) 55%, transparent); }
+.reasm-dbg-entered { margin: 8px 0 2px; padding: 7px 9px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--ok) 45%, var(--line)); background: color-mix(in srgb, var(--ok) 9%, transparent); }
+.reasm-dbg-entered p { margin: 0 0 6px; color: var(--fg-2); }
+.reasm-dbg-entered-btns { display: flex; flex-wrap: wrap; gap: 5px; }
+.dbg-cond { border: 0; background: none; padding: 0; font: inherit; color: var(--fg); cursor: pointer; text-align: left; }
+.dbg-cond:hover { text-decoration: underline; }
+.dbg-cond.off { color: var(--fg-3); }
+.dbg-cond.bad { color: var(--err); }
+.reasm-dbg-breaks td:last-child { text-align: right; padding-right: 0; }
+.reasm-dbg-breaks tr.bp-off td, .reasm-dbg-stops tr.bp-off td { opacity: 0.55; }
+.reasm-dbg-list { margin-top: 4px; }
+/* ---- the list of breakpoints (13.2e): a tab of the bottom panel ---- */
+.breaks-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.breaks-head .grow { flex: 1; }
+.breaks-filter { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 7px; border: 1px solid var(--line); border-radius: 5px; background: var(--bg); color: var(--fg-3); }
+.breaks-filter input { width: 22ch; border: 0; background: none; outline: none; color: var(--fg); font-size: 12px; }
+.breaks-add { display: inline-flex; align-items: center; gap: 4px; }
+.breaks-add select, .breaks-add input { height: 24px; border: 1px solid var(--line-2); border-radius: 5px; background: var(--bg); color: var(--fg); font-size: 12px; padding: 0 6px; }
+.breaks-add input { width: 20ch; }
+.breaks-add input[aria-invalid="true"] { border-color: var(--err); }
+.breaks-error { margin: -2px 0 6px; }
+.breaks-tbl td { white-space: nowrap; vertical-align: middle; }
+.breaks-tbl th:first-child, .breaks-tbl td.break-on { width: 22px; padding-right: 0; }
+.breaks-tbl tbody tr { cursor: default; }
+.breaks-tbl tbody tr:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+.breaks-tbl tbody tr.cur td:first-child { box-shadow: inset 2px 0 var(--accent); }
+.breaks-tbl tbody tr.here { background: color-mix(in srgb, var(--err) 12%, transparent); }
+.breaks-tbl tbody tr.off .break-where, .breaks-tbl tbody tr.off .break-cond, .breaks-tbl tbody tr.off .addr-link, .breaks-tbl tbody tr.off .break-kind { opacity: 0.5; }
+.break-kind { display: inline-block; padding: 0 6px; border-radius: 4px; font: 600 10px/16px var(--font-ui); text-transform: uppercase; letter-spacing: 0.05em; color: #fff; background: #d6373c; }
+.break-kind.k-access { color: var(--warn); background: transparent; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 60%, transparent); }
+.break-kind.k-screen { color: #ff8a98; background: transparent; box-shadow: inset 0 0 0 1px color-mix(in srgb, #ff5a6e 70%, transparent); }
+.break-kind.k-drive { color: var(--hint); background: transparent; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hint) 60%, transparent); }
+.break-here { margin-left: 6px; color: var(--err); font: 600 10.5px var(--font-ui); }
+.break-name { min-width: 14ch; }
+.break-name input { width: 100%; min-width: 18ch; height: 22px; border: 1px solid var(--accent); border-radius: 4px; background: var(--bg); color: var(--fg); font-size: 12.5px; padding: 0 5px; }
+.break-name-btn { border: 0; background: none; padding: 1px 4px; margin-left: -4px; border-radius: 4px; font: inherit; font-weight: 600; color: var(--fg); cursor: text; max-width: 34ch; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.break-name-btn:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.break-name-btn.none { font-weight: 400; color: var(--fg-3); font-style: italic; }
+.break-where { max-width: 46ch; overflow: hidden; text-overflow: ellipsis; }
+.break-code { margin-left: 10px; color: var(--fg-3); font-size: 12px; }
+.break-cond .dbg-cond.none { color: var(--fg-3); }
+.break-cond .dbg-cond { display: inline-block; max-width: 30ch; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+.break-writer { display: inline-block; max-width: 18ch; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+.break-hits { color: var(--fg-2); }
+.break-hits span + span { margin-left: 6px; }
+/* a watchpoint's row (spec 13.2f): what stops at it, and its bytes as they are now */
+.break-cond .break-when { height: 22px; max-width: 21ch; margin-right: 6px; border: 1px solid var(--line-2); border-radius: 4px; background: var(--bg); color: var(--fg); font-size: 12px; padding: 0 3px; }
+.breaks-tbl tbody tr.only .break-when { color: var(--fg-3); }
+.break-value { max-width: 44ch; overflow: hidden; text-overflow: ellipsis; }
+.break-byte { display: inline-block; margin-right: 5px; padding: 0 2px; border-radius: 3px; }
+.break-byte.chg { color: var(--err); background: color-mix(in srgb, var(--err) 14%, transparent); font-weight: 600; }
+.break-word, .break-was { margin-right: 6px; font-size: 12px; }
+.break-writer { margin-left: 4px; font-size: 12px; color: var(--fg-2); }
+.breaks-tbl .break-on input:disabled { opacity: 0.35; }
+.breaks-tbl .row-actions { text-align: right; padding-right: 0; }
+.breaks-tbl .row-actions .icon-btn { width: 24px; height: 22px; }
+.breaks-help { margin: 8px 0 0; }
+.break-cond .field { margin-bottom: 8px; }
+/* the Debugger tab of the bottom panel: tabs of its own over what the run left */
+.reasm-dbg-tabs { display: flex; flex-direction: column; min-height: 100%; }
+/* (the panel's body scrolls: its tabs stay at the top, also when the trace goes to its last line) */
+.reasm-dbg-tabs > .reasm-dbg-tablist { height: 26px; background: var(--bg); position: sticky; top: 0; z-index: 2; }
+.reasm-dbg-tabs > .reasm-dbg-tablist .tab { font-size: 11.5px; padding: 0 10px; }
+/* Mimir's debugger in the source tab: the code beside the panel, a breakpoint's dot, the line it is at and the one it runs for */
+.reasm-dbg-row > .source { min-width: 0; }
+.monaco-editor .mon-bp-gut { width: 9px !important; height: 9px !important; margin: 5px 0 0 2px; border-radius: 50%; background: var(--err); }
+.monaco-editor .mon-bp-gut.off { background: transparent; box-shadow: inset 0 0 0 1.5px var(--err); }
+.monaco-editor .mon-pc-gut { background: var(--accent); width: 3px !important; margin-left: 3px; }
+.monaco-editor .mon-call-gut { background: var(--hint); width: 3px !important; margin-left: 3px; }
+/* the debugger's row: what the PC's keys are on the C64's screen */
+.reasm-dbg-joy { height: 22px; font-size: 11.5px; padding: 0 4px; border: 1px solid var(--line-2); border-radius: 4px; background: var(--bg); color: var(--fg-2); flex: none; }

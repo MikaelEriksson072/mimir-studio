@@ -126,6 +126,21 @@ Fyra designprinciper bär hela arkitekturen:
   en omstart (`electron/main/recent.ts`). En mapp som inte längre finns hoppas över. Exportdialogen öppnas i mappen
   runt den senaste exporten. Minnet anger bara var dialogen börjar: åtkomst får appen fortfarande bara till det
   användaren väljer.
+- **Säkra skrivningar** (2026-12-13, `electron/main/safe-write.ts`): projektfilen, Assemblerns källfiler och appens
+  egna små filer (`settings.json`, `projects.json`, `recent.json`, `assembler.json`, de kända avbildernas lista)
+  skrivs till en fil bredvid (`<fil>.<pid>.mimir-tmp`) som sedan tar filens plats i ett steg (`rename`), och
+  skrivningar av samma fil görs en i taget i den ordning de begärdes. En vanlig skrivning tömmer filen först: det som
+  ligger på disken tills den är klar är en del av filen, och projektfilen sparas en halv sekund efter varje ändring.
+  Felet hittades av ett e2e-test som läste projektfilen medan den sparades (med sex fönster i gång samtidigt:
+  `Unexpected end of JSON input`); mätt med en läsare bredvid 40 skrivningar av 200 KB såg den förut en halv fil i
+  29 av 45 läsningar, nu i ingen. Avslutas appen eller går strömmen mitt i en sparning är filen den gamla eller den
+  nya. Kan filen inte bytas (ett annat program håller den längre än fem försök på 30–150 ms, eller ingen fil kan
+  göras i mappen) skrivs den på det vanliga sättet, och ett fel är då den skrivningens. En fil bredvid som blivit
+  kvar efter en avbruten sparning visas inte i Assemblerns fillista (`isSafeWriteTemp`). Inte så skrivna: exporten,
+  byggets och packningens filer (de görs om), bibliotekets filer och filhanterarens kopior. Testat:
+  `apps/desktop/test/safe-write.test.ts` (fem tester: ny och ersatt fil utan något kvar bredvid, läsaren som aldrig
+  ser en halv fil, 25 skrivningar på en gång där den sista blir filen, det vanliga sättet när filen inte kan bytas
+  och felet när mappen saknas, Assemblerns källor och fillistan).
 
 ### 4.3 Dataflöde
 
@@ -154,6 +169,7 @@ mimir-studio/
 │  │  ├─ main/toolchain.ts        KickAss- och VICE-körning, felparsning
 │  │  ├─ main/vice-monitor.ts     binary monitor-protokoll (TCP 6502)
 │  │  ├─ main/project-fs.ts       öppna/spara .mimir, exportera projektmapp
+│  │  ├─ main/safe-write.ts       filer skrivna i ett steg: aldrig en halv fil på disken (4.2)
 │  │  ├─ main/assembler.ts        Assemblerns mapp: listan, filerna bara med sin väg i mappen, mapparna som öppnats (10.7)
 │  │  ├─ main/code-library.ts     makro- och kodbiblioteken: mapparna Macros och Code i bibliotekets mapp, filerna och deras makron, import och export (10.8)
 │  │  └─ preload/index.ts         contextBridge → window.kr
@@ -174,7 +190,7 @@ mimir-studio/
 │     ├─ store/asmlink.ts          Assembler-projektet i projektfönstret: programmet till vyerna, visa en rad, Run (10.7)
 │     ├─ components/{CodeLibView, CodeLibDialog, CodeLibExportDialog}.tsx, store/codelib.ts   makro- och kodbiblioteken: vyn, dialogen och exporten (10.8)
 │     ├─ monaco/{kickass-language.ts, theme.ts, providers.ts}
-│     └─ styles/{tokens.css, tailwind.css}
+│     └─ styles/{tokens.css, app.css, views.css, scripts.css, library.css, assembler.css, debugger.css, media.css, cheats.css, files.css, tailwind.css}   färgerna, appens stilar i den ordning main.tsx läser in dem (ordningen är kaskadens), Tailwind sist
 ├─ packages/core/
 │  ├─ src/cpu/{opcodes.ts, decode.ts}
 │  ├─ src/c64/{symbols.ts, ioregs.ts, hwinfo.ts, basic.ts, prg.ts, psid.ts}
@@ -2753,6 +2769,26 @@ out here*, *Remove the runs*, ångra och Sindris körning ur paletten; Unpack so
 | Brytpunkt för debuggern på raden | `F8` | sätts eller tas bort på en instruktionsrad (13.2b) |
 | Bevaka radens adress i debuggern | `Shift+F8` | sätts eller tas bort (13.2b) |
 
+**Ett hopp medan en analys är på väg stannar där det hamnade** (2026-12-13; tre fel som bara visade sig när datorn
+var upptagen och analysen kom sent, funna genom att köra e2e-testerna åtta åt gången):
+
+- *En ändring som ångras innan dess analys är inne* (`C` och genast `Ctrl+Z`) visades ändå som ändrad när nästa
+  analys kom: listningen rullade tillbaka till blocket, ramat in som "Marked as Code", bort från platsen man gått
+  till under tiden. Ångra och gör om tar nu bort den väntande visningen (`pendingChange`, `pendingGo` i `App.tsx`).
+- *Ett hopp (Go to, en länk, Back) medan en ändrings analys är på väg*: när analysen kommer ramas det ändrade
+  blocket in som förut, men listningen står kvar där hoppet tog den (`stay` på den väntande visningen).
+- *Go to besvarad i samma ögonblick som en öppnad fils analys visas*: markören gick till programstarten i stället
+  för dit man bett om. Effekten som sätter markören på starten "när ingen markör finns" hörde till renderingen före
+  hoppet; den frågar nu vad markören senast sattes till (`cursorNow`), inte bara vad dess rendering visade.
+- *Titta åt andra hållet* (`Ctrl` över en rad) höll kvar rutan på förra byten, eller började om från radens första
+  byte, när den djupa analysen gjorde om listningens rader medan rutan var uppe: raden under pekaren som är samma
+  plats (slag, adress, längd) är nu fortfarande rutans rad (`samePlace` i `Listing.tsx`).
+
+Prövat: e2e *an edit taken back and another place gone to before its analysis is in: …* (`app.spec.ts`; tre
+tangenter från sidan själv så att ingen analys hinner emellan; faller utan rättningen), och *Ctrl over a line peeks
+at its block the other way* och *scripts: the output folds down …* 40 gånger var med åtta appar igång samtidigt.
+Inte byggt: samma skydd för Graphics- och Memory-flikens egna hopp.
+
 **Listningens vy** (2026-12-09, användarens önskan: "sätt dessa i en pull down meny, sätt dom närmare asm kod
 fönstret (kanske i övre högra hörnet i asm fönstret), så det är lätt att förstå att den tillhör asm koden", om *Data as
 code*, *Offset*, *Cycles*, *Text* och *Address*/*Line* i editorns flikrad). En ikon med en pil (reglage, *Listing
@@ -4206,6 +4242,7 @@ $06, $08` i `.asm`-filen efter en körning.
       `pictures.draw(delar)` ritar en bitmapps delar (det `bitmap` ger, ett bibliotekets objekt, `color_ram` i en
       Python-dict också). En bild med en bitmapps delar sparas av dem i deras slag, utan omräkning.
     - `pictures.formats`: formaten `file()` skriver.
+    - Inte byggt: en mall som använder bilder, en bild av skriptens egen textskärm (`screen.picture()`).
   - **Skärmeditorn** (`TextScreen`) är KERNAL:ens som CHROUT driver den: PETSCII skrivs där markören står,
     färgkoderna, RVS ON/OFF, CLR och HOME, markörförflyttningarna, DEL och INST, citatläge (kontrollkoder inom citat
     visas inverterade), båda teckenseten ($0e/$8e), logiska rader på två rader (en rad som går förbi sista kolumnen
@@ -4446,7 +4483,7 @@ $06, $08` i `.asm`-filen efter en körning.
     standardbiblioteket.
   - Tester: `packages/core/test/script-py.test.ts`, `script-py-scripts.test.ts` och `script-templates-py.test.ts`
     (Pyodide laddad i Node, `test/helpers/python.ts`), skrivbordets `guide.test.ts`, och e2e *scripts in Python: …*
-    (`app.spec.ts`), som kör Python i den byggda appen.
+    (`app-scripts.spec.ts`), som kör Python i den byggda appen.
 
 - **Skriptens egna fönster** (`script-gui.ts`, `gui`, 2026-12-05): ett JavaScript- eller Python-skript bygger
   **fönster i Mimir**: knappar, fält, listor, tabeller, träd, en hexvy, en canvas att rita på; dialoger som skriptet
@@ -4535,7 +4572,7 @@ $06, $08` i `.asm`-filen efter en körning.
     `gui`.
   - Tester: `packages/core/test/script-gui.test.ts` (19, med en ställföreträdande värd, `test/helpers/gui-stage.ts`;
     tre i Python), mallarnas tester i `script-templates-js.test.ts` och `script-templates-py.test.ts`, skrivbordets
-    `guide.test.ts`, och e2e *scripts with windows of their own: …* (`app.spec.ts`), som öppnar fönster i den byggda
+    `guide.test.ts`, och e2e *scripts with windows of their own: …* (`app-scripts.spec.ts`), som öppnar fönster i den byggda
     appen från JavaScript och Python.
 
 ### 10.4 Visningsoffset (bara i editorn)
@@ -5042,7 +5079,7 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     form, att bara JavaScript och Python kan anropas (inte 6510-skript), och att ett inaktuellt block inte körs om av
     sig självt före ett bygge (det sägs, och körs med *Run again*).
   - **Inte byggt:** omkörning av alla inaktuella block på en gång eller före bygget, *Last run* i Scripts-fliken som
-    visar en fristående körnings outputs, inputs ur filer.
+    visar en fristående körnings outputs, inputs ur filer, poster för blocken i editorns snabbmeny.
   - Testat: `asm-script-blocks.test.ts` (27: typerna och deras fel, värden mot typ, bytes fram och åter, tal och
     utskrivna värden, deklarationerna, `block` i en körning, blocket läst ur källan, tabell och konstant som input,
     raderna för byte-, ord-, lo/hi-, text- och posttabeller i Kick Assembler och 64tass, varje skydd, hur ett block
@@ -5895,7 +5932,7 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   - **`*/` som skrivs** före det `*/` som lades dit stänger kommentaren där, och det som lades dit tas bort: inget
     `*/*/`, som Kick Assembler inte godtar. Också över rader: Return i `/*|*/` lägger `*/` på nästa rad, och `*/`
     som skrivs där stänger. Om kommentaren slutar vid det som skrevs avgörs av hur Kick Assembler läser den (`/*/`
-    stänger inte, `/* a/*/` gör det).
+    stänger inte, `/* a/*/` gör det). Return i `/*|*/` ger ingen tom rad mellan dem.
   - Bara ett `*/` som editorn lade dit, medan markören är kvar i kommentaren; ett `*/` som skrivits, klistrats in eller
     stod där förut, eller ett efter att markören lämnat kommentaren, är användarens. Format assist lägger upp raden som
     vanligt (kommentaren till kommentarkolumnen).
@@ -6210,7 +6247,8 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     adressen i PC:ns ställe, instruktionens rad märkt (`.live-row.look`) och huvudet säger t.ex. *Live code at
     $6bc9: the sta $d011 that wrote $D011 on line 129, cycle 20 · the run stands at $ea31*. Den står kvar tills
     körningen rör sig (ett steg, Continue, Pause) eller *Show the PC* trycks (`g.showAt`, `LiveLook` med `stay`:
-    PC:n när den bads om, -1 när det kör). I Assemblern, där ingen källrad finns (KERNAL:s egna skrivningar,
+    PC:n när den bads om, -1 när det kör). Har minnet på adressen ändrats sedan skrivningen visar klicket det som
+    står där nu, inte instruktionen som skrev. I Assemblern, där ingen källrad finns (KERNAL:s egna skrivningar,
     kod programmet gjort), svarar klicket med ett meddelande. Medan C64:an kör är pricken under en stilla pekare
     den nya bildrutans skrivning på samma plats (register, rad, cykel), så att rutan står kvar och klicket går
     fram; förr släcktes den vid varje bildruta tills pekaren rörde sig. En
@@ -8657,8 +8695,8 @@ Kostnad: utan rutor ingen. Med rutor en jämförelse av källorna efter varje in
 VIC:ens besked på de bevakade raderna.
 
 Inte byggt: rutor i Debug i bara minnet (det finns ingen VIC där: knappen visas inte), i ett Assembler-projekts
-debugger och i ett skripts eget C64; *Run back* (Continue bakåt) frågar inte rutorna, bara brytpunkter och
-watchpoints; en sprites data och pekare följs inte som källor (en ändrad sprite stannar när framen är färdig, med
+debugger och i ett skripts eget C64 (*Run back* frågar rutorna sedan 2026-12-09, 10.7 *Körning baklänges*:
+`run-back.ts` tar skärmens stopp som brytpunkternas); en sprites data och pekare följs inte som källor (en ändrad sprite stannar när framen är färdig, med
 "sprite n is drawn over it"); en skrivning i samma frame som källorna byts (strax efter att $D018 flyttat
 skärmen) hittas först av bilden; andra storlekar än 8 × 8 och rutor utanför teckenrutnätet.
 
@@ -8914,9 +8952,9 @@ val och inte ett tredje värde för var musikblock spelas.
 
 Enhetens bild och ljud är 13.2j. Inte byggt:
 Ultimatens meny som text (`machine:menu_screen`), dess
-inställningar i ett eget fönster (kärnan har `config`/`setConfig`), dess filsystem (filer på USB-stickan, skapa
-avbilder där), drive B i Build & Run, bandet, Debug mot den riktiga maskinen (brytpunkter finns inte i API:et),
-Cheats mot dess minne, skriptens API mot den, och F5 eller *Play music* med Ultimaten som förval.
+inställningar i ett eget fönster (kärnan har `config`/`setConfig`), drive B i Build & Run, bandet, Debug mot den riktiga maskinen (brytpunkter finns inte i API:et),
+Cheats mot dess minne, skriptens API mot den, och F5 eller *Play music* med Ultimaten som förval. (Enhetens
+filsystem, som stod här som inte byggt, är filhanteraren, 13.5u: filer och avbilder på enheten över FTP.)
 
 ### 13.2j C64 Ultimatens bild och ljud (fönstret *its screen*)
 
@@ -9066,7 +9104,8 @@ två, sedan en hel; en teckenuppsättning, en sprite och en spritepekare lästa 
 enhet som ger mindre åt gången; det som ligger under I/O-området sägs i varje bild). E2e-testets steg har
 *Memory, on a click*: inget läses förrän *Take a picture* klickas, och då en hel bild (fem läsningar).
 Användaren, på sin Commodore 64 Ultimate (firmware 1.1.0) över Wi-Fi utan kabel, 2026-12-13: "Ja, bilden kommer".
-Takten och störningen är inte mätta.
+Takten och störningen är inte mätta. Inte byggt: uppkopplingar som hålls öppna mellan anropen, en bild tagen vid en
+vald rasterrad, en varning efter vad för slags program som går.
 
 Mina val, inte användarens ord: bilden ur minnet som reserv och att fönstret går över till den av sig självt,
 två bilder i sekunden till att börja med, var fjärde bild hel, bilden på ett klick för program som inte tål
@@ -9114,7 +9153,12 @@ i en toast och går över till KERNAL:ens tangentbordsbuffert (`op: 'key'`, `Ult
 skrivs som sin PETSCII-kod (`ultimateKeyCode`: tecknen, RETURN, DEL/INST, HOME/CLR, markörtangenterna, F1-F8, Esc
 som kod 3), vilket READY och program som frågar KERNAL:en efter tangenter ser, men inte ett program som läser
 tangentbordet självt, och ingen joystick (valet är då grått). Tar C64:an inte emot tangenten inom en halv sekund
-säger raden under bilden det.
+säger raden under bilden det. Tangenterna går till enheten **ett anrop i taget**, i den ordning de skrevs, och de
+som skrivs medan ett anrop är på väg går tillsammans i nästa (bufferten rymmer tio; `typeBuffered` i
+`UltimateScreen.tsx`, 2026-12-13). Förut gick varje tangent i sitt eget anrop, och ett anrop läser buffertens
+antal innan det skriver: två samtidigt fann den båda tom och skrev på samma plats, så en tangent skriven snabbt
+kunde försvinna eller komma två gånger (pil ned kom som F1:s kod), och en C64 som inte tar emot tangenter märktes
+inte. Det som skrevs medan C64:an inte tog emot sparas inte tills den gör det.
 
 **Kärna.** `ultimate-input.ts` (ren): `ULTIMATE_KEY_NAMES` (enhetens namn på matrisens tangenter, på samma plats
 som `C64_KEYS`), `ULTIMATE_KEYS`, `ULTIMATE_JOY_NAMES`, `ULTIMATE_JOY_INPUTS`, `ULTIMATE_JOY_KEYS`,
@@ -9185,7 +9229,8 @@ senaste mapp (`ultimate`).
 Mina val, inte användarens ord: att Mimirs drive 8 följer med, att knapparna finns på båda ställena, att fokus
 stannar på bilden, *Add…*/*Mount disks…* i raden. Inte byggt:
 att ett diskbyte i Mimir (Alt+N, Explorerns knappar, debuggerns skärm) går till enheten av sig självt, drive B,
-diskar som bara finns för enheten (utan att vara monterade i Mimir), enhetens eget filsystem.
+diskar som bara finns för enheten (utan att vara monterade i Mimir; filhanterarens *Into drive A* sätter i en
+avbild som ligger på enheten, 13.5u), att driven töms innan den nya avbilden sätts i.
 
 Användaren på den riktiga enheten (en Commodore 64 Ultimate, firmware 1.1.0), tillfrågad om diskbytet med knapparna
 under bilden fungerar: "Ja, det fungerar". Vilket program och vilka diskar det prövades med är inte sagt, och
@@ -9310,7 +9355,7 @@ andra, 13.5e). Ett projekt öppnas för sig, eftersom det tar arbetets plats: ä
 var bakom, listningens tangenter väntar så länge vyn är öppen, och **Back to \<projektet\>** (*Back to the work* utan
 projekt) går tillbaka till det. Dialogen öppnas där Smart attach senast användes (`recent-folders.json`, `smart`).
 
-**Test:** `e2e/app.spec.ts` (*Smart attach opens each file as its extension says*): en PRG och en D64 i samma dialog
+**Test:** `e2e/app-media.spec.ts` (*Smart attach opens each file as its extension says*): en PRG och en D64 i samma dialog
 (PRG:n öppnas, disken monteras, dialogens titel och filter), en `.vsf` och en `.crt`, en `.asm` (en andra källa lämnas;
 *Pack a file* över arbetet med Brokkr vald; med KickAss.jar assembleras och packas `my border.asm`; `g` öppnar inte
 *Go to*; *Back to the work* lämnar filerna som de var) och en projektfil (en PRG bredvid lämnas, projektet öppnas).
@@ -9375,7 +9420,7 @@ defaults* visar disken som förut.
 **Test:** `test/dirlist.test.ts` jämför skärmen cell för cell (skärmkod och färg) med x64sc 3.10:s, med äkta
 drivemulering (1541:ans egen ROM), för diskar med udda namn, typ 5–7 och ett disknamn med citattecken och kontrollkoder;
 mot VICE stämmer också varje synlig rad på 14 diskar ur CSDB:s topp 200 (*The Lab*, *1337*, *The Hat*, *Aloft*, *Edge
-of Disgrace* …). `e2e/app.spec.ts` (*the disk as a C64 lists it*): inställningen, raderna, öppna, lägga till, piltangenter,
+of Disgrace* …). `e2e/app-media.spec.ts` (*the disk as a C64 lists it*): inställningen, raderna, öppna, lägga till, piltangenter,
 Aa och tillbaka till listan.
 
 Vid **Build & Run** läggs en kopia av den monterade disken i VICE:s drive 8 (`-8 <kopia>.d64` eller `.g64`, i en ny
@@ -10007,7 +10052,7 @@ missade DATA4:s huvud men läste dess datablock skrev `FOUND ENEAKY ONE`, DATA1:
 över sig, som bufferten här säger. `fixtures/tap/mimir-demo.tap` (TapeTools bootfil, huvud och data i en kopia
 var) jämförs inte: efter `FOUND MIMIR TAPE` tömmer VICE skärmen och står på `READY.`. På arkivets 921 band (874 med
 KERNAL-filer) ger skärmen 1 200 `FOUND`-rader, 8 av dem från datablock; 314 band har namn med kontrollkoder, och på 9
-skriver ett namns koder över ett annat (oftast en CLR i bootfilens namn). `e2e/app.spec.ts` (*the tape as a C64 finds
+skriver ett namns koder över ett annat (oftast en CLR i bootfilens namn). `e2e/app-media.spec.ts` (*the tape as a C64 finds
 its files*): inställningen, raderna, öppna, lägga till en turbofil under skärmen, Aa och tillbaka till listan.
 
 **Tape-fliken** (bottenpanelen, bara med ett band i datasetten) visar allt på bandet i bandordning: tid, offset i
@@ -10624,7 +10669,7 @@ filer och från en post; fixturen `fixtures/t64/mimir-demo.t64` och Sindri med d
 startar det, rasterdemot och en sinustabell vars post slutar vid `$c3c6`; VICE autostartar den och visar rasterdemot.
 Sindri: `packages/sindri/test/tape.test.ts` (katalogen, LOAD efter och före bootfilen med stand-ins och ROM:ar, inga
 pulser). `test/vice.integration.test.ts` autostartar T64:or i riktiga VICE och lägger en i datasetten.
-`packages/cli/test/cli.test.ts` och `e2e/app.spec.ts` (*a T64 in the datasette*) prövar CLI:t och appen.
+`packages/cli/test/cli.test.ts` och `e2e/app-media.spec.ts` (*a T64 in the datasette*) prövar CLI:t och appen.
 
 ### 13.5k Diskar för Krills loader (cc1541:s kommandorad)
 
@@ -10714,7 +10759,7 @@ kopior (också 16-bitars längder, långa offset och en upprepad offset), filer 
 är en sådan fil (också byte som slutar på plats efter några få och lämnar resten), katalogen med BASIC-program, dir-art-namn, en rad utan fil och en loop-fil,
 filnamnen, PRG:erna, cc1541-namnen och kommandoraden, och andra loaders diskar. `fixtures/d64/krill-demo.d64` är en av
 diskarna: ett BASIC-startprogram, rasterdemot packat med slut, en fil packad på plats under ett dir-art-namn och en rad
-dir-art. `e2e/app.spec.ts` (*a mounted disk for Krill's loader*) monterar den.
+dir-art. `e2e/app-media.spec.ts` (*a mounted disk for Krill's loader*) monterar den.
 
 **Revision 166 med TinyCrunch** (Fossil, *Space Beer*, 2019). Mimir sa att startprogrammet hade Krills loader men läste
 inga filer på disken, så det fanns ingen Krill script-flik och filerna gick inte att öppna en och en: loadern är byggd
@@ -10749,7 +10794,7 @@ med ChristopherJams TinyCrunch, som läsaren inte kände. Formatet är läst ur 
   ström skriven för hand, alla sorters token, på plats, ett slut som uppackningen skrivit (som J), byte som inte är en
   sådan fil (också två korta literaler i rad och ett startprogram som "slutar" på sin första byte), och disken.
   `fixtures/d64/krill-tc-demo.d64` (rasterdemot packat på plats, en fil som packas upp på annat ställe) monteras av
-  `e2e/app.spec.ts` (*a mounted disk for Krill's loader built with TinyCrunch*).
+  `e2e/app-media.spec.ts` (*a mounted disk for Krill's loader built with TinyCrunch*).
 
 **Exomizer, och filer efter spår och sektor** (Triad, *Continuum*, Datastorm 2014, Year-top20 2014 nr 5). Mimir sa
 *A fast loader (not one of the known ones)* om det uppackade programmet och läste ingenting på disken: alla filer är
@@ -10843,7 +10888,7 @@ namn utan ett spår och en sektor: `ldx #spår / ldy #sektor / jsr $020b`. Med c
   framåt till ett annat ställe, på plats och en byte för nära, protokoll 7 och 39, en disk efter namn, en disk efter
   spår och sektor med en del som laddar på alla tre sätten och en kedja utanför katalogen, ett ensamt anrop och ett som
   pekar mitt i en fil, programmets skript (spårat och inte spårat, efter namn), och fixturerna
-  `fixtures/d64/krill-ts-demo.d64` och `fixtures/prg/krill-ts-script.prg`, som `e2e/app.spec.ts` (*Krill's loader
+  `fixtures/d64/krill-ts-demo.d64` och `fixtures/prg/krill-ts-script.prg`, som `e2e/app-media.spec.ts` (*Krill's loader
   loading by track and sector*) öppnar.
 
 ### 13.5l Diskar för Covert Bitops-loadern (makedisks och maked64:s kommandofil) – och GoatLight
@@ -10998,7 +11043,7 @@ och med namn), version 3:s disk (maked64 med skrivordning och en fils egen inter
 dem), filnamnen och PRG:erna, att skriptet skriver samma disk igen byte för byte (makedisk, maked64, maked64 med `dir`),
 en disk som inget verktyg lagt, och andra loaders diskar. `fixtures/d64/covert-demo.d64` är en av diskarna:
 ett BASIC-startprogram som laddar `"01"` med bokstäver, rasterdemot packat med `exomizer level`, en Pucrunch-fil, en
-Exomizer 3-fil och en fil som den är, lagda av makedisk. `e2e/app.spec.ts` (*a mounted disk for the Covert Bitops
+Exomizer 3-fil och en fil som den är, lagda av makedisk. `e2e/app-media.spec.ts` (*a mounted disk for the Covert Bitops
 loader*) monterar den. `test/krill-disk.test.ts` har Doynax LZ (en egen skrivare i `test/helpers/krill-disk.ts`), och
 `test/loaders.test.ts` version 2 och Krills version 146. `packages/cli/test/cli.test.ts` kör `mimir disks` på
 fixture-diskarna.
@@ -11369,7 +11414,7 @@ datasetten: en bestämd, eller nästa (`MediaSwitch.tsx`, `disks` och `tapes` i 
 
 Testat: `packages/core/test/asm-c64.test.ts` (en LOAD hittar den andra diskens fil efter bytet, en station kopplas in
 och matas ut, bandets tid och sense-linje), `sides.test.ts` (`releaseOrder`), e2e *several disks and tapes mounted*
-(`app.spec.ts`) och *several disks mounted: the one put in while the whole C64 is debugged…* (`reasm-debug.spec.ts`:
+(`app-media.spec.ts`) och *several disks mounted: the one put in while the whole C64 is debugged…* (`reasm-debug.spec.ts`:
 `fixtures/d64/turn-disk-a.d64` ber om sidan, en tangent med sida A i frågar igen, sida B med knappen över skärmen och
 PART2:s slinga vid `$c000` körs).
 
@@ -11594,7 +11639,9 @@ bit 7 som ett BASIC-ord (`$c1` som `ATN`). Editorn (kärnans `dirArtEnd`, `dirAr
   knappar behåller bilden: **Keep the shapes** (tvillingarna; namnet slutar där det gjorde) och **Spaces in place of
   $a0** (de skiftade mellanslagen före sista tecknet blir mellanslag, så namnet är allt som står där och
   citattecknet hamnar sist; LOAD vill då ha hela namnet eller början och `*`). `$a1`–`$bf` har ingen tvilling
-  (bara den andra knappen hjälper), och efter ett citattecken hjälper bara den första.
+  (bara den andra knappen hjälper), och efter ett citattecken hjälper bara den första. Inte byggt: listningen som
+  en annan drive än 1541:an gör den (1581:ans och 1571:ans egen rutin är inte läst), en kontrollkod efter namnets
+  slut sagd i ord, och tvillingen i filhanterarens eget *Rename* (ett namn som byts där skrivs som det står).
 
 Inget skrivs förrän *Save to the disk* (`files:call` med `op: 'setdir'`: namn, ID och posterna som de står).
 *Undo* (Ctrl+Z, 200 steg), *Revert* (som på disken), *Lower case set* (samma byte, andra former) och *Validate*
@@ -11657,7 +11704,8 @@ nästa gång: en diskavbild diskarnas (*Mount disk…*, *Add…*, C64 Ultimatens
 någon sökväg, som en släppt inte har), ett band bandens, ett projekt projektens, annat programmens. `App.tsx` håller
 de släppta sökvägarna (`filesAt`) och ger dem till `FileManager` (`start`, `onStart`); `locate` har `dialogs`, som
 låter main minnas mappen (`RecentFolders.remember` med `recentKindOfFile`). Det läser inget och tillåter inget:
-sökvägspolicyn (4.2) är som förut, och en släppt disk har fortfarande ingen sökväg i projektet (13.5t).
+sökvägspolicyn (4.2) är som förut, och en släppt disk har fortfarande ingen sökväg i projektet (13.5t). Mappen från
+ett släpp hålls inte över en omstart av appen (dialogernas mapp gör det).
 
 **Favoriter** (användaren 2026-12-13, med en bild av en sidas *Go to…*-lista: "gör det möjligt att lägga till favorit
 directory som kommer upp i listan, för återkommande mappar"): **stjärnan** bredvid *Go to…* (eller **Ctrl+D** på en
@@ -11677,7 +11725,9 @@ redigeringsrutan. Testat: `apps/desktop/test/fmfavs.test.ts` (sex tester: det sp
 namnet, lägga till och ta bort, flytta, var den ligger med underkatalogens namn) och ett femte test i e2e
 `files.spec.ts` (stjärnan, listan på andra sidan, Ctrl+D, en andra mapp med samma namn, en D64 som favorit och in i
 den från andra sidan, Ctrl+D igen tar bort, en borttagen mapp vald, *Edit favourites…* med Cancel och med Save,
-kvar efter att fönstret stängts och öppnats).
+kvar efter att fönstret stängts och öppnats). Inte byggt: favoriter i Mimirs egna fildialoger, en favorit dragen
+till en annan plats i listan (redigeringsrutan flyttar upp och ned), favoriter sparade någon annanstans än i
+appens eget lager.
 
 Mina val, inte användarens ord: ett fönster över appen (inte en flik), tangenterna F5–F8 som i en filkommanderare,
 papperskorgen på datorn, frågan före överskrivning, PC64 som val, att en avbild på enheten ändras på plats över
@@ -12696,6 +12746,17 @@ efter en omstart; bottenpanelens under en ny nyckel (`kr.bottomPanel`), så att 
 förvalet börjar ihopfälld en gång. E2e-testerna har den öppen (`e2e/fixtures.ts`), eftersom de flesta läser den utan
 att klicka på dess flik först; testet av förvalet tar bort valet igen. I ett smalt fönster (under 900 px) öppnar och stänger `Ctrl+Shift+B` sidopanelens låda.
 
+**Flikrader som är bredare än fönstret** (2026-12-13; hittat i en genomgång av varje vy i 1480, 1100 och 820 pixlars
+bredd, i båda teman): bottenpanelens flikar, Assemblerns utdata och skriptens utdata har fler flikar än ett smalt
+fönster rymmer (vid 820 px slutar bottenpanelens rad mitt i *Statistics*). Raden rullade i sidled men utan rullist,
+och pilen som fäller ihop panelen låg sist i den, utom synhåll: panelen gick då bara att fälla med `Ctrl+J`. Nu står
+pilen **kvar vid radens högra kant** (`.panel-toggle-box`, `position: sticky`; flikarna rullar in under den),
+**mushjulet över raden rullar den i sidled** (`wheelSideways` i `lib/util.ts`, som Shift och hjulet gör), flikarna
+krymper inte, och **fliken som visas rullas fram** hel, före pilen (`scroll-padding-right`), när den väljs med en
+tangent, från statusraden eller översikten. Prövat: e2e *a window too narrow for the bottom panel's tabs: …*
+(`app.spec.ts`: 820 och 760 px, hjulet, `Ctrl+Alt+B`, ihopfälld). Inte byggt: pilar eller en meny för flikarna
+som inte får plats, och en skugga som säger att raden fortsätter.
+
 **Inspektorn infälld:** Settings → General → *Inspector (the panel on the right)* väljer *Always open* (standard) eller
 *Folded in*. Infälld är inspektorn en list längst till höger (28 px, *Inspector* på högkant), och editorn med listningen
 får resten av bredden (288 px med standardbredden). Ett klick på listen fäller ut inspektorn över editorns högra del, i
@@ -13358,7 +13419,7 @@ Demo, går igenom turen med F2, hittar alla blocktyper i Blocks-vyn och verifier
 | Golden files | Korpus av riktiga PRG → förväntad `.asm`; diff vid ändring kräver granskning |
 | Round-trip | Hela korpusen och fuzzning (fast-check): slumpade PRG, overrides och inställningar ska alltid ge byte-identisk utdata |
 | Integration | Riktig KickAss.jar i CI (Java i containern); VICE headless (`-console -limitcycles`) för täckningsmätning |
-| UI | Playwright for Electron: ladda PRG, döp om, markera, exportera, bygg |
+| UI | Playwright for Electron: ladda PRG, döp om, markera, exportera, bygg. Testerna ligger i `apps/desktop/e2e/`, en fil per del av appen; det som var en enda fil på 13 700 rader är sedan 2026-12-13 fem: `app.spec.ts` (listningen och fönstret), `app-media.spec.ts` (diskar, band, cartridges, snapshots, loaders), `app-graphics.spec.ts` (Graphics, Memory, grafik i listningen), `app-build.spec.ts` (export, Verify, Build & Run, packning, musik, biblioteket) och `app-scripts.spec.ts` (Scripts-fliken), med det de delar i `app-helpers.ts`. Varje test är flyttat som det var |
 | Prestanda | Benchmark per commit för analys/render på 64 KB-fall |
 
 ## 17. Roadmap

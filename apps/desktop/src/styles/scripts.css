@@ -1,0 +1,844 @@
+/* The Scripts tab. One of the app's style sheets, loaded after app.css in the order main.tsx imports them
+ * (app.css, views, scripts, library, assembler, debugger, media, cheats, files): the order is the cascade's. */
+/* ---- the Scripts tab (spec 10.3): the list of scripts, the editor, and the output with the scratchpads ---- */
+.scripts { flex: 1; min-height: 0; display: flex; }
+/* the bottom panel cannot be dragged over the Scripts tab: the editor area's own height is what the tab wants (its
+   toolbar, notes and links, 140px of code, the output's tab row and the output at the height it was dragged to; the
+   list and the code row count with no height of their own: the list scrolls, Monaco takes what it is given). The
+   bottom panel gives way first (its flex-shrink is 100000 times the editor area's), down to its tab row; only a low
+   window makes the editor area give way after it. Then the output gives way down to its least, and what still does not
+   fit is cut off at the editor area's foot, never drawn over the bottom panel */
+.editor:has(> .scripts) { flex: 1 1 auto; overflow: hidden; }
+main.main:has(> .editor > .scripts) > .bottom { flex-shrink: 100000; }
+/* the script editor in full screen (Alt+Enter, the button at the toolbar's right end): the window's grid is the editor
+   area alone, and the title bar, the activity bar, the side panel and the inspector with their splitters, the tab row,
+   the bottom panel and the status bar are hidden until it is left (menus, dialogs and messages still show over it).
+   Each keeps its size and state, so leaving brings the window back as it was */
+.app.scripts-full { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); grid-template-areas: "main"; }
+.app.scripts-full > :is(.titlebar, .activity, .sidebar, .side-collapse, .side-split, .insp-split, .insp-col, .insp-rail, .statusbar, .drawer-back),
+.app.scripts-full main.main > :not(.editor) { display: none !important; }
+.scr-full-btn.on { color: var(--accent-hi); }
+.scr-list, .scr-edit-row { contain: size; }
+.scripts-empty p { max-width: 560px; margin: 0; }
+.scr-list { width: 150px; flex: none; display: flex; flex-direction: column; gap: 1px; padding: 6px; border-right: 1px solid var(--line); background: var(--panel); overflow: auto; }
+/* the list's edge (ScriptsView: its width kept by the app): dragged wider or narrower, a double-click fits the longest
+   name; shown on narrow windows too, where the window's own column edges are not */
+.scripts > .scr-list:has(+ .scr-list-split) { border-right: 0; }
+.scripts > .splitter.v.scr-list-split { display: block; width: 4px; flex: none; }
+.scr-list-head { display: flex; align-items: center; gap: 6px; padding: 2px 2px 6px 6px; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg-3); }
+/* the list folded in to a strip: unfold, a new script, and each script by its first letters */
+.scr-list.folded { width: 38px; align-items: center; gap: 4px; padding: 6px 3px; }
+.scr-rail-sep { width: 20px; height: 1px; margin: 2px 0; background: var(--line); flex: none; }
+.scr-rail-item { position: relative; width: 30px; height: 26px; border-radius: 5px; color: var(--fg-2); }
+.scr-rail-item.on { background: var(--sel); color: var(--fg); }
+.scr-rail-name { font: 600 11px/1 var(--font-code); }
+.scr-rail-item .scr-busy { position: absolute; top: 2px; right: 2px; width: 6px; height: 6px; }
+.scr-item { display: flex; align-items: center; gap: 7px; width: 100%; padding: 5px 8px; border: 0; background: none; text-align: left; border-radius: 5px; cursor: pointer; color: var(--fg-2); min-width: 0; }
+.scr-item:hover { background: var(--row-hover); color: var(--fg); }
+.scr-item.on { background: var(--sel); color: var(--fg); }
+.scr-item-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-code); font-size: 12px; }
+.scr-busy { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex: none; animation: scr-pulse 0.9s ease-in-out infinite alternate; }
+@keyframes scr-pulse { from { opacity: 0.35; } to { opacity: 1; } }
+.scr-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; container: scrmain / inline-size; }
+.scr-main .toolbar { flex-wrap: nowrap; }
+/* (the name gives way before the chip beside it does: the chip says whether the script can run) */
+.scr-name { width: 14em; min-width: 6em; flex-shrink: 8; height: 28px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--panel-2); color: var(--fg); padding: 0 8px; font: 12.5px var(--font-code); }
+.scr-check { margin-left: 0; display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: default; font-size: 11.5px; padding: 2px 9px; }
+.scr-check.lo { cursor: pointer; }
+/* a script's language beside its check; another than the project's is marked */
+.scr-lang { font-size: 11px; padding: 2px 8px; white-space: nowrap; cursor: default; }
+.scr-lang.other { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
+.scr-move { white-space: nowrap; }
+.scr-run kbd { margin-left: 6px; }
+.scr-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.scr-fallback { flex: 1; min-height: 0; resize: none; border: 0; padding: 8px 12px; background: var(--editor); color: var(--fg); font: 13px/20px var(--font-code); }
+/* the toolbar's groups: the name and its check · safe mode · Run and Debug · the library and delete · full screen */
+.tb-sep { width: 1px; height: 18px; flex: none; margin: 0 2px; background: var(--line-2); }
+/* the output under a script's editor (10.3): a tab row as the window's bottom panel has (Init, Watch, In the program,
+   Scratchpads, Last run, Problems), each tab saying what it holds, the last run's end at its right; under it the tab
+   shown, with the panel's whole width. It has the height it was dragged to (height and max-height): the code row gets
+   the rest of the room, and the bottom panel stops above it. Only a low window makes it give way, down to 110px (a
+   scratchpad's head and its buttons with two rows between); its tabs never draw outside it */
+.scr-out-tabs { border-top: 1px solid var(--line); }
+.scr-out-tabs .tab { gap: 7px; }
+.scr-out-tabs .tab.last { color: var(--fg-2); }
+.scr-out-tabs .count { min-width: 16px; text-align: center; }
+.count.scr-count-on { background: color-mix(in srgb, var(--accent) 26%, transparent); color: var(--accent-hi); }
+.count.scr-count-warn { background: color-mix(in srgb, var(--warn) 28%, transparent); color: var(--warn); }
+.count.scr-count-safe { display: inline-flex; align-items: center; gap: 3px; margin-left: -3px; background: color-mix(in srgb, var(--ok) 20%, transparent); color: var(--ok); }
+.scr-tab-ok { color: var(--ok); }
+.scr-tab-warn { color: var(--warn); }
+.scr-run-stat { display: inline-flex; align-items: center; gap: 6px; align-self: center; height: 24px; min-width: 0; max-width: 48%; margin: 0 4px; padding: 0 8px; border: 0; border-radius: 5px; background: none; color: var(--fg-2); font-size: 11.5px; white-space: nowrap; cursor: pointer; }
+.scr-run-stat:hover { background: var(--row-hover); color: var(--fg); }
+.scr-run-stat .scr-end { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.scr-run-stat > .icon { flex: none; }
+.scr-run-stat.ok > .icon { color: var(--ok); }
+.scr-run-stat.warn { color: var(--warn); }
+.scr-run-stat .pill { flex: none; margin-left: 0; }
+.scr-out { flex: 0 1 auto; display: flex; flex-direction: column; min-height: 110px; overflow: hidden; background: var(--panel); container: scrout / inline-size; }
+.scr-out > .scr-pane-body { flex: 1; }
+/* a tab: a bar with what it is about and its tools, and its content under it */
+.scr-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.scr-pane-bar { flex: none; display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 12px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.scr-pane-bar .pill { margin-left: 0; }
+.scr-pane-bar .btn.small { padding: 0 6px; }
+.scr-pane-bar .btn.on { color: var(--accent-hi); }
+.scr-pane-body { flex: 1; min-height: 0; overflow: auto; padding: 10px 12px 12px; }
+.scr-pane-help { flex: 1 1 380px; min-width: 0; margin: 2px 0; color: var(--fg-3); font-size: 12px; line-height: 1.45; }
+.scr-group-h { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg-3); white-space: nowrap; }
+.scr-empty { margin: 0; max-width: 72ch; color: var(--fg-3); font-size: 12px; line-height: 1.5; }
+.scr-note { margin: 4px 0 6px; color: var(--fg-3); font-size: 11.5px; line-height: 1.45; }
+/* In the program and Scratchpads: the list at the left, what is picked in it at the right (stacked when narrow) */
+.scr-split { flex: 1; min-height: 0; display: flex; }
+.scr-master { width: 300px; flex: none; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); }
+.scr-master.scr-pads-master { width: 440px; }
+.scr-master .scr-pane-bar { flex-wrap: nowrap; padding: 4px 8px 4px 12px; }
+.scr-master-body { flex: 1; min-height: 0; overflow: auto; padding: 6px 8px 10px; }
+.scr-master-body > .scr-empty, .scr-master-body > .scr-note { padding: 2px 4px; }
+.scr-sub-h { display: flex; align-items: center; gap: 6px; margin: 12px 0 0; padding: 10px 4px 0; border-top: 1px solid var(--line); }
+.scr-would-sec .scr-group-h > .icon { color: var(--ok); }
+.scr-would-sec > .scr-note { padding: 0 4px; }
+.scr-view-empty { padding: 12px 14px; }
+@container scrout (max-width: 680px) {
+  .scr-split { flex-direction: column; }
+  .scr-master, .scr-master.scr-pads-master { width: auto; max-height: 45%; border-right: 0; border-bottom: 1px solid var(--line); }
+}
+/* Problems: the check's problems, where the code is, .print */
+.scr-ok-line { display: flex; align-items: center; gap: 7px; margin: 0; color: var(--fg-2); font-size: 12.5px; }
+.scr-ok-line .icon { color: var(--ok); }
+.scr-where { display: flex; align-items: flex-start; gap: 7px; max-width: 92ch; margin: 12px 0 0; padding-top: 10px; border-top: 1px solid var(--line); color: var(--fg-3); font-size: 12px; line-height: 1.45; }
+.scr-where .icon { flex: none; position: relative; top: 2px; color: var(--hint); }
+.scr-prints-h { margin: 14px 0 6px; }
+/* Last run: what it ended with, as facts */
+.scr-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 7px 22px; max-width: 900px; margin: 0; font-size: 12.5px; }
+.scr-facts dt { padding-top: 1px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg-3); }
+.scr-facts dd { margin: 0; color: var(--fg); }
+.scr-facts .pill { margin: 0 6px 0 0; }
+.scr-end-text { display: flex; align-items: center; gap: 6px; }
+.scr-end-text .icon { flex: none; }
+.scr-end-text.ok .icon { color: var(--ok); }
+.scr-end-text.warn { color: var(--warn); }
+.scr-facts .scr-regs { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12.5px; color: var(--fg); }
+.scr-reg b { margin-right: 5px; font-weight: 600; color: var(--fg-3); }
+.scr-safe-txt { display: inline-flex; align-items: center; gap: 5px; color: var(--ok); }
+.scr-run-notes { display: flex; flex-direction: column; gap: 4px; max-width: 900px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.scr-run-notes p { margin: 0; }
+.scr-problems { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; }
+.scr-problems li { display: flex; align-items: baseline; gap: 6px; }
+.scr-problems li > .icon { flex: none; position: relative; top: 2px; }
+.scr-problems li.bad > .icon { color: var(--err); }
+.scr-problems li.warn > .icon { color: var(--warn); }
+.scr-problems .linkish { flex: none; font-size: 12px; }
+.pad-table { display: flex; flex-direction: column; gap: 1px; }
+/* a block copied into a scratchpad (From a block…): which block, into which scratchpad, what it becomes */
+.pad-from { display: flex; flex-direction: column; gap: 6px; margin: 0 0 8px; padding: 8px; border-radius: 6px; background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--line); }
+.pad-from label { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: center; gap: 6px; font-size: 12px; color: var(--fg-2); }
+.pad-from select { min-width: 0; width: 100%; }
+.pad-from p { margin: 0; }
+.pad-from-act { display: flex; gap: 6px; justify-content: flex-end; }
+/* a scratchpad in the list: its fields read as a table, and show as fields where the pointer is and on the one picked */
+.pad-row { display: grid; grid-template-columns: 8px minmax(0, 1fr) 60px 56px 40px 66px 24px; gap: 4px; align-items: center; padding: 2px 2px 2px 4px; border-radius: 5px; cursor: pointer; }
+.pad-row:hover { background: var(--row-hover); }
+.pad-row.on { background: var(--sel); box-shadow: inset 2px 0 0 var(--accent); }
+.pad-row input { height: 24px; min-width: 0; border-radius: 4px; border: 1px solid transparent; background: transparent; color: var(--fg); padding: 0 5px; font: 12px var(--font-code); }
+.pad-row:hover input, .pad-row.on input { border-color: var(--line-2); background: var(--panel-2); }
+.pad-row input:focus { border-color: var(--accent); outline: none; }
+.pad-row.bad input { border-color: color-mix(in srgb, var(--err) 70%, transparent); }
+.pad-row.warn input[aria-label="Scratchpad name"] { border-color: color-mix(in srgb, var(--warn) 70%, transparent); }
+.pad-row .icon-btn { width: 24px; height: 24px; }
+.pad-row select { height: 24px; min-width: 0; width: 100%; padding: 0 2px 0 4px; border-radius: 4px; border: 1px solid transparent; background: transparent; color: var(--fg); font-size: 12px; }
+.pad-row:hover select, .pad-row.on select { border-color: var(--line-2); background: var(--panel-2); }
+/* a script's Settings: the values at the top of the code, a field each; Run with values: a table of them.
+   (sp-, not set-: .set-row is the Settings dialog's, and these rules made its checkboxes dots) */
+.sp-table { display: flex; flex-direction: column; gap: 2px; max-width: 760px; }
+.sp-row { display: grid; grid-template-columns: 120px 160px minmax(0, 1fr); gap: 10px; align-items: center; padding: 7px 0 5px; }
+.sp-row input { height: 24px; min-width: 0; border-radius: 4px; border: 1px solid var(--line-2); background: var(--panel-2); color: var(--fg); padding: 0 6px; font: 12px var(--font-code); }
+.sp-row input:focus { border-color: var(--accent); outline: none; }
+.sp-name { text-align: left; overflow: hidden; text-overflow: ellipsis; }
+.sp-what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.values-table { width: 100%; min-height: 150px; resize: vertical; border-radius: 6px; border: 1px solid var(--line-2); background: var(--panel-2); color: var(--fg); padding: 8px 10px; font: 12.5px/1.5 var(--font-code); }
+.values-problems { list-style: none; margin: 6px 0 0; padding: 0; font-size: 12px; color: var(--err); }
+/* the list's heading holds four buttons (new, new in JavaScript, new in Python, fold): narrow ones, so that all fit;
+   in a list dragged narrower than they need, the heading's word gives way */
+.scr-list-head { gap: 2px; }
+.scr-list-head > span:first-child { margin-right: 4px; flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; }
+.scr-list-head .icon-btn { width: 22px; height: 24px; flex: none; }
+.scr-list-head .icon-btn.scr-new-js { width: 19px; }
+/* the templates' three tabs: those in assembler, in JavaScript and in Python */
+.scr-tpl-tabs { display: flex; gap: 2px; margin: 2px 4px 4px; padding: 2px; min-width: 0; border-radius: 6px; background: var(--panel-2); }
+.scr-tpl-tabs button { flex: 1 1 0; min-width: 0; height: 22px; padding: 0 2px; border: 0; border-radius: 4px; background: none; color: var(--fg-2); font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.scr-tpl-tabs button:hover { color: var(--fg); }
+.scr-tpl-tabs button.on { background: var(--panel); color: var(--fg); box-shadow: 0 0 0 1px var(--line-2); }
+/* a script of the library that fits this program */
+.scr-fits-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--ok, #3fb950); }
+.scr-lib-item.fits .scr-item-name { color: var(--fg); font-weight: 600; }
+/* a new script in JavaScript, and one in Python: buttons beside the + */
+.icon-btn.scr-new-js { font: 600 10.5px var(--font-code); letter-spacing: 0.02em; }
+.scr-prints-run { margin: 4px 0 0; max-height: 180px; overflow: auto; }
+/* Init: what the script runs in and where it stops; Last run: the memory it wrote */
+.init-machine { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; max-width: 300px; }
+.init-stop { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--fg-2); }
+.init-stop input { width: 120px; height: 24px; border-radius: 4px; border: 1px solid var(--line-2); background: var(--panel-2); color: var(--fg); padding: 0 6px; font: 12px var(--font-code); }
+.init-stop input.bad { border-color: color-mix(in srgb, var(--err) 70%, transparent); }
+.init-stop-bad { color: var(--err); margin: 0; }
+.init-starts { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; max-width: 320px; }
+.init-stop select { height: 24px; border-radius: 4px; border: 1px solid var(--line-2); background: var(--panel-2); color: var(--fg); padding: 0 4px; font-size: 12px; }
+.init-when { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--fg-2); cursor: pointer; }
+.scr-wrote { margin-top: 10px; }
+.scr-wrote-list { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.scr-wrote-list li { display: flex; align-items: center; gap: 10px; padding: 2px 0; font-size: 12.5px; }
+.scr-wrote-list li > .mono { min-width: 108px; }
+.scr-made-list li > .scr-made-name { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scr-acted-list { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 12.5px; }
+.scr-acted-list li { display: flex; align-items: center; gap: 7px; }
+.scr-wrote-list li > .muted { min-width: 84px; }
+/* Run on files…: under the scratchpads' table, with what it does in a line */
+.pad-files { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 8px 4px 0; border-top: 1px solid var(--line); }
+.pad-files .btn { flex: none; }
+/* the dialog: the files with a box each, by where they are from */
+.files-run-modal { width: min(620px, 100%); }
+.files-run-how { margin: 4px 0 10px; color: var(--fg-2); line-height: 1.45; }
+.files-run-bar { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+.files-run-list { max-height: min(46vh, 380px); overflow: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2); padding: 4px 0; }
+.files-run-gh { display: flex; align-items: center; gap: 8px; padding: 5px 10px 3px; font-size: 12px; position: sticky; top: -4px; background: var(--panel-2); }
+.files-run-row { display: grid; grid-template-columns: 16px minmax(0, 1fr) 48px 56px; gap: 8px; align-items: center; padding: 2px 10px 2px 26px; font-size: 12px; cursor: pointer; }
+.files-run-row:hover { background: var(--row-hover); }
+.files-run-row.at { background: var(--sel); }
+.files-run-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.files-run-size { text-align: right; }
+.files-run-then { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-top: 10px; font-size: 12.5px; }
+.files-run-then label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+.files-run-busy { display: inline-flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pad-dot-cell { display: grid; place-items: center; }
+.pad-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.pad-head { cursor: default; padding-top: 0; padding-bottom: 2px; font-size: 10.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--fg-3); }
+.pad-head > span { padding-left: 6px; }
+.pad-head:hover { background: none; }
+.scr-prints { margin: 0; padding: 6px 8px; border-radius: 6px; background: var(--editor); font: 12px/1.5 var(--font-code); white-space: pre-wrap; max-height: 160px; overflow: auto; }
+.scr-changes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+.scr-change { width: 100%; text-align: left; border: 0; background: none; padding: 4px 8px; border-radius: 5px; cursor: pointer; color: var(--fg-2); font: 12px var(--font-code); }
+.scr-change:hover { background: var(--row-hover); color: var(--fg); }
+.scr-change.on { background: var(--sel); color: var(--fg); box-shadow: inset 2px 0 0 var(--accent); }
+.scr-view { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; container: scrview / inline-size; }
+.scr-view-head { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 12px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.scr-view-head .seg { margin-left: 0; }
+.scr-view-title { font: 600 12px var(--font-code); }
+.scr-dump { flex: 1; min-height: 0; margin: 0; padding: 8px 12px; overflow: auto; background: var(--editor); font-size: 12px; line-height: 18px; white-space: pre; color: var(--fg); }
+.scr-view-actions { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-top: 1px solid var(--line); flex-wrap: wrap; }
+.scr-target { width: 10em; height: 24px; border-radius: 5px; border: 1px solid var(--line-2); background: var(--panel-2); color: var(--fg); padding: 0 6px; font-size: 12px; }
+@container scrview (max-width: 620px) {
+  .scr-view-actions .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .scr-view-actions .btn.small { padding: 0 6px; }
+  .scr-target { width: 7.5em; }
+}
+.scr-lib-head { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
+.scr-lib-n { font-family: var(--font-code); letter-spacing: 0; }
+.scr-lib-empty { margin: 0 6px; font-size: 11.5px; color: var(--fg-3); }
+.scr-lib-item { display: flex; align-items: center; gap: 2px; padding: 2px 2px 2px 8px; border-radius: 5px; color: var(--fg-2); }
+.scr-lib-item:hover { background: var(--row-hover); color: var(--fg); }
+.scr-lib-item .icon-btn { width: 22px; height: 22px; }
+/* the templates: a heading that folds them in */
+.scr-tpl-head { padding-left: 2px; }
+.scr-tpl-fold { display: inline-flex; align-items: center; gap: 4px; padding: 1px 4px 1px 2px; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; cursor: pointer; }
+.scr-tpl-fold:hover { color: var(--fg); background: var(--row-hover); }
+.scr-tpl-fold:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.scr-change-row { display: flex; align-items: center; gap: 6px; }
+.scr-change-row .scr-change { flex: 1; min-width: 0; }
+.scr-change-row.off .scr-change { color: var(--fg-3); text-decoration: line-through; }
+.scr-failed { display: flex; gap: 6px; align-items: baseline; color: var(--warn); }
+.scr-failed .icon { flex: none; position: relative; top: 2px; }
+.scr-howto { display: flex; align-items: flex-start; gap: 7px; margin: 0; padding: 6px 12px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--hint) 8%, var(--panel)); color: var(--fg-2); font-size: 12px; line-height: 1.45; }
+.scr-howto .icon { flex: none; color: var(--hint); position: relative; top: 2px; }
+/* the output folded down to its tab row: how many errors the code has */
+.scr-out-bad { flex: none; align-self: center; margin-right: 4px; color: var(--err); font-weight: 600; font-size: 11.5px; }
+/* a scratchpad's start content (10.3): the editor, and the pill of a scratchpad shown as a run starts it */
+.scr-start-pill, .scr-edit-pill { flex: none; }
+.scr-start-pill { color: var(--hint); background: color-mix(in srgb, var(--hint) 14%, transparent); }
+.pad-edit { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.pad-edit-head { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.pad-edit-head .seg { margin-left: 0; }
+.pad-edit-status { flex: 1; min-width: 12em; }
+.pad-edit-status.bad { color: var(--err); }
+.pad-edit-text { flex: 1; min-height: 60px; margin: 0; padding: 8px 12px; border: 0; resize: none; background: var(--editor); color: var(--fg); font: 12.5px/18px var(--font-code); tab-size: 8; outline: none; }
+.pad-edit-text::placeholder { color: var(--fg-3); opacity: 0.7; }
+.pad-edit .scr-view-actions kbd { margin-left: 6px; }
+/* two scratchpads compared (10.3): the numbers, the heat map, its legend and the rows that differ */
+.scr-cmp-with { height: 24px; border-radius: 5px; border: 1px solid var(--line-2); background: var(--panel-2); color: var(--fg); padding: 0 4px; font: 12px var(--font-code); }
+.pad-cmp { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.pad-cmp-stats { margin: 0; padding: 6px 12px 4px; color: var(--fg-2); }
+.pad-cmp-body { flex: 1; min-height: 0; display: flex; border-top: 1px solid var(--line); }
+.pad-cmp-body.stacked { flex-direction: column; }
+.pad-cmp-map { flex: none; display: flex; flex-direction: column; min-height: 0; max-width: 55%; padding: 6px 12px 4px; }
+.pad-cmp-body.stacked .pad-cmp-map { max-width: none; max-height: 50%; }
+.pad-heat-wrap { position: relative; flex: none; overflow: auto; padding-bottom: 6px; }
+.pad-heat { display: block; cursor: crosshair; image-rendering: pixelated; }
+.pad-heat-tip { position: absolute; z-index: 5; pointer-events: none; padding: 4px 7px; border-radius: 5px; background: var(--panel-2); border: 1px solid var(--line-2); box-shadow: 0 4px 14px rgb(0 0 0 / 0.3); font-size: 11.5px; line-height: 1.45; white-space: nowrap; color: var(--fg); }
+.pad-cmp-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--fg-3); }
+.pad-cmp-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.pad-cmp-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; background: var(--err); }
+.pad-cmp-legend i.heat-same { background: var(--line-2); }
+.pad-cmp-legend i.heat-only { background: var(--hint); opacity: 0.55; }
+.pad-diff { flex: 1; min-width: 0; min-height: 0; overflow: auto; padding: 4px 12px 8px; border-left: 1px solid var(--line); background: var(--editor); font-size: 12px; line-height: 18px; white-space: pre; }
+.pad-cmp-body.stacked .pad-diff { border-left: 0; border-top: 1px solid var(--line); }
+.pad-diff-row { padding: 2px 4px; border-radius: 4px; }
+.pad-diff-row + .pad-diff-row { margin-top: 2px; }
+.pad-diff-row.on { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.pad-diff-adr { display: inline-block; width: 12ch; color: var(--fg-3); }
+.pad-diff-name { display: inline-block; width: 7ch; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; color: var(--syn-label); }
+.pad-diff .pad-focus { outline: 1px solid var(--accent); border-radius: 2px; }
+.pad-diff-more { padding: 4px; color: var(--fg-3); white-space: normal; font-family: var(--font-ui); }
+/* Init (10.3): what a script's runs start with — the registers, the flags, zero-page bytes, a group each side by side */
+.init-groups { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px 40px; }
+.init-group { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.init-zp-group { flex: 1 1 320px; max-width: 480px; }
+.init-group .scr-group-h { min-height: 24px; }
+.init-group .scr-group-h .btn { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.init-group .scr-note { margin: 0; }
+.init-regs { display: flex; align-items: center; gap: 12px; }
+.init-reg { display: inline-flex; align-items: center; gap: 5px; font: 600 12px var(--font-code); color: var(--fg-2); }
+.init-reg input, .init-zp-row input, .init-zp-row select { height: 24px; min-width: 0; border-radius: 5px; border: 1px solid var(--line-2); background: var(--panel-2); color: var(--fg); padding: 0 6px; font: 12px var(--font-code); }
+.init-reg input { width: 50px; }
+.init-flags { display: flex; align-items: center; gap: 3px; height: 24px; }
+.dbg-flag.init-flag { width: 22px; height: 22px; padding: 0; cursor: pointer; }
+.dbg-flag.init-flag:hover { border-color: var(--accent); }
+.init-flag:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.init-p { margin-left: 4px; font-size: 11px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--fg-3); }
+.init-zp { display: flex; flex-direction: column; gap: 2px; }
+.init-zp-row { display: grid; grid-template-columns: minmax(0, 1fr) 70px 64px 24px; gap: 4px; align-items: center; padding: 1px 0; }
+.init-zp-row select { padding: 0 2px; }
+.init-zp-head { font-size: 10.5px; color: var(--fg-3); }
+.init-zp-row.bad input { border-color: color-mix(in srgb, var(--err) 70%, transparent); }
+.init-zp-row.warn input:first-child { border-color: color-mix(in srgb, var(--warn) 70%, transparent); }
+.init-zp-row .icon-btn { width: 24px; height: 24px; }
+/* the watch list (spec 10.3): the output's Watch tab (what the values are, adding, a table with a heading), and while
+   debugging the debugger's panel (compact: the bytes under their row) */
+.wl-mode-lbl { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg-3); cursor: help; }
+.wl-mode { padding: 1px 8px; border-radius: 9px; background: var(--line); color: var(--fg-2); font-size: 11.5px; }
+.wl-mode.wl-mode-run { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
+.wl-mode.wl-mode-now { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--accent-hi); }
+.wl { display: flex; flex-direction: column; gap: 1px; font-size: 12px; }
+.wl.wide { gap: 0; max-width: 1180px; }
+.wl.wide .wl-row { grid-template-columns: minmax(130px, 1.1fr) 104px 128px minmax(210px, 1.7fr) 92px 24px; column-gap: 14px; min-height: 27px; padding: 0 4px 0 6px; border-radius: 0; border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
+.wl.wide .wl-row > * { grid-row: 1; }
+.wl.wide .wl-row > .wl-name { grid-column: 1; }
+.wl.wide .wl-row > .wl-addr { grid-column: 2; justify-self: start; text-align: left; }
+.wl.wide .wl-row > .wl-val { grid-column: 3; text-align: left; }
+.wl.wide .wl-row > .wl-bytes { grid-column: 4; flex-wrap: nowrap; overflow: hidden; padding: 0; }
+.wl.wide .wl-row > .wl-src { grid-column: 5; }
+.wl.wide .wl-row > .icon-btn { grid-column: 6; }
+.wl.wide .wl-head { min-height: 24px; font-size: 10.5px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg-3); border-bottom-color: var(--line); }
+.wl.wide .wl-head:hover { background: none; }
+.wl-src { justify-self: start; border: 0; background: none; padding: 0; color: var(--fg-2); font: 11.5px var(--font-code); white-space: nowrap; cursor: pointer; }
+button.wl-src:hover { color: var(--accent-hi); text-decoration: underline; text-underline-offset: 2px; }
+span.wl-src.wl-user { color: var(--syn-label); font-family: var(--font-ui); cursor: default; }
+.wl-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto 22px; column-gap: 8px; align-items: center; min-height: 22px; padding: 0 2px 0 4px; border-radius: 4px; }
+.wl.compact .wl-row { grid-template-columns: minmax(0, 1fr) auto auto; padding: 0; }
+.wl-row:hover { background: var(--row-hover); }
+.wl-name { min-width: 0; border: 0; background: none; padding: 0; text-align: left; color: var(--fg); font: 12px var(--font-code); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.wl-name:hover { color: var(--accent-hi); }
+.wl-row.user .wl-name { color: var(--syn-label); }
+.wl-row.bad .wl-name { color: var(--err); }
+.wl-addr { border: 0; background: none; padding: 0; color: var(--fg-3); font: 11.5px var(--font-code); white-space: nowrap; }
+button.wl-addr { cursor: pointer; }
+button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text-underline-offset: 2px; }
+.wl-val { font: 12px var(--font-code); color: var(--fg-2); text-align: right; white-space: nowrap; }
+.wl-was { color: var(--fg-3); }
+.wl-arrow { margin: 0 3px; color: var(--fg-3); }
+.wl-chg { color: var(--warn); font-weight: 600; }
+.wl-bad { color: var(--err); }
+.wl-row .icon-btn { width: 22px; height: 22px; }
+.wl-bytes { grid-column: 1 / -1; display: flex; gap: 0 0.55em; flex-wrap: wrap; padding: 0 0 2px 10px; font: 11.5px var(--font-code); color: var(--fg-2); }
+.wl-bytes > .wl-was:first-child { margin-right: 0.35em; }
+.wl-n { margin-left: 0.35em; color: var(--fg-3); font-weight: 400; }
+.wl-hidden { font-size: 11.5px; }
+.wl-add { display: flex; align-items: center; gap: 4px; }
+.wl-add input { width: 200px; }
+.wl-add select { width: 92px; }
+.wl-add input, .wl-add select { height: 24px; min-width: 0; border-radius: 5px; border: 1px solid var(--line-2); background: var(--panel-2); color: var(--fg); padding: 0 6px; font: 12px var(--font-code); }
+.wl-add select { padding: 0 2px; }
+/* safe mode (10.3): the switch in the toolbar, the mark in the lists, what a safe run would change */
+.scr-safe { display: inline-flex; align-items: center; gap: 5px; flex: none; height: 28px; padding: 0 8px; border-radius: 6px; color: var(--fg-2); font-size: 12px; cursor: pointer; user-select: none; }
+.scr-safe:hover { background: var(--row-hover); color: var(--fg); }
+.scr-safe.on { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
+.scr-safe .switch:checked { background: var(--ok); }
+.scr-safe-ico { flex: none; color: var(--ok); }
+.scr-howto.scr-safe-note { background: color-mix(in srgb, var(--ok) 9%, var(--panel)); }
+.scr-howto.scr-safe-note .icon { color: var(--ok); }
+.scr-write { margin-top: 6px; }
+.scr-would-pill { display: inline-flex; align-items: center; gap: 4px; color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
+.script-row .scr-safe-ico { margin-left: 5px; vertical-align: -1px; }
+/* a script's links (10.3): names of the program linked from the listing or the source; a click writes one in the code */
+.scr-links { display: flex; align-items: center; gap: 6px; flex: none; min-height: 30px; padding: 3px 12px; border-bottom: 1px solid var(--line); background: var(--panel); overflow-x: auto; white-space: nowrap; scrollbar-width: thin; }
+.scr-links-head { flex: none; font: 600 10.5px/1 var(--font-ui); text-transform: uppercase; letter-spacing: 0.06em; color: var(--fg-3); cursor: help; }
+.scr-links-empty { color: var(--fg-3); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+.scr-link { flex: none; display: inline-flex; align-items: stretch; border-radius: 5px; box-shadow: inset 0 0 0 1px var(--line-2); background: var(--panel-2); }
+.scr-link-name { border: 0; background: none; padding: 2px 4px 2px 8px; font: 12px/18px var(--font-code); color: var(--syn-label); cursor: pointer; border-radius: 5px 0 0 5px; }
+.scr-link-hardware .scr-link-name { color: var(--syn-hw); }
+.scr-link-address .scr-link-name { color: var(--syn-num); }
+.scr-link-name:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.scr-link-x { border: 0; background: none; padding: 0 5px; color: var(--fg-3); cursor: pointer; display: inline-flex; align-items: center; border-radius: 0 5px 5px 0; }
+.scr-link-x:hover { color: var(--fg); background: color-mix(in srgb, var(--err) 18%, transparent); }
+/* the scripts at an address of the program: after its label in the listing, and after its line in the source */
+.zp-tag.script-tag { display: inline-flex; align-items: center; gap: 3px; text-transform: none; letter-spacing: 0; color: var(--accent-hi); cursor: pointer; }
+.zp-tag.script-tag:hover { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.mon-script-tag { color: var(--accent-hi) !important; font-style: italic; cursor: pointer; opacity: 0.85; }
+.mon-script-tag:hover { opacity: 1; text-decoration: underline; }
+/* while debugging: the scratchpad as the run has it, the bytes the last step changed marked */
+.scr-live { flex: none; }
+.pad-chg { color: var(--accent-ink); background: var(--accent-hi); border-radius: 2px; }
+/* the script debugger (10.3): the code and, beside it, the registers, the next instructions and the stack */
+.scr-edit-row { flex: 1; min-height: 140px; display: flex; }
+.scr-edit-row .scr-editor { flex: 1; min-width: 0; min-height: 0; }
+.scr-edit-row .scr-fallback { flex: 1; min-width: 0; }
+.scr-dbg-tools { display: flex; align-items: center; gap: 6px; flex: none; }
+/* the C64 screen beside a script's code (ScriptScreen.tsx) */
+.scr-edit-row > .splitter.v { width: 4px; flex: none; display: block; }
+.scr-screen-col { flex: none; display: flex; min-width: 0; max-width: 75%; }
+.scr-screen-col > .c64s { flex: 1; border-left: 0; }
+.c64s { flex: none; display: flex; flex-direction: column; min-width: 240px; min-height: 0; border-left: 1px solid var(--line); background: var(--bg); container: c64s / inline-size; }
+/* a narrow panel: its head keeps its buttons, leaving out Extended's word, then the title, then the size (the switches
+   of what is shown are in Views, at every width) */
+@container c64s (max-width: 430px) { .c64s-head .c64s-ext .lbl { display: none; } }
+@container c64s (max-width: 350px) { .c64s-head .c64s-title { display: none; } }
+@container c64s (max-width: 280px) { .c64s-head .c64s-size { display: none; } }
+/* (a head too narrow for its parts goes on on a second row, from the right: nothing of it is cut off) */
+.c64s-head { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px 6px; flex: none; min-height: 30px; padding: 2px 6px 2px 8px; border-bottom: 1px solid var(--line); background: var(--panel); color: var(--fg-2); font-size: 12px; white-space: nowrap; overflow: hidden; }
+.c64s-title { font-weight: 600; color: var(--fg); cursor: help; }
+.c64s-size { font: 11px/1 var(--font-code); flex: none; }
+.c64s-live { flex: none; color: var(--accent); }
+.c64s-ext { display: inline-flex; align-items: center; gap: 5px; flex: none; height: 24px; padding: 0 6px; border-radius: 6px; cursor: pointer; user-select: none; }
+.c64s-ext:hover { background: var(--row-hover); color: var(--fg); }
+.c64s-ext.on { color: var(--accent); }
+.c64s-zoom { flex: none; height: 22px; font-size: 11.5px; }
+/* the CPU speed: a speedometer and its words before the choice, whole in a narrow head too ("CPU 100%" alone reads as
+   the CPU's load); the speedometer alone only in a very narrow one */
+.c64s-spd { display: inline-flex; align-items: center; gap: 5px; flex: none; height: 24px; padding-left: 4px; }
+.c64s-spd.on { color: var(--accent); }
+@container c64s (max-width: 300px) { .c64s-head .c64s-spd .lbl { display: none; } }
+.c64s-speed.on { color: var(--accent); border-color: var(--accent); }
+/* the CPU speed the C64 goes at now, before the speed's words ("87% CPU speed 100%"), in a group with them that does
+   not wrap: its place is kept, as wide as "1400%", while it is not said (stopped, or going at the speed picked), so
+   that nothing in the head moves or goes to another row as it comes and goes; the speedometer in the warning's colour
+   while the computer does not keep up (all that says it in a narrow head) */
+.c64s-spdg { display: inline-flex; align-items: center; gap: 2px; flex: none; }
+.c64s-rate { flex: none; margin-left: 0; min-width: calc(5.5ch + 16px); text-align: center; font-variant-numeric: tabular-nums; }
+.c64s-rate.c64s-rate-idle { visibility: hidden; }
+.c64s-rate.behind { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 60%, transparent); }
+.c64s-spd.behind > svg { color: var(--warn); }
+@container c64s (max-width: 430px) { .c64s-head .c64s-rate { display: none; } }
+/* the picture in the middle while it fits (margin: auto, so that a zoomed one bigger than the panel scrolls from its
+   top left); a zoomed one scrolls, and moves with a drag */
+.c64s-body { flex: 1; min-height: 0; position: relative; overflow: hidden; display: flex; }
+.c64s-body.zoomed { overflow: auto; }
+.c64s-body.pan { cursor: grab; }
+.c64s-body.pan:active { cursor: grabbing; }
+.c64s-pic { position: relative; flex: none; margin: auto; }
+/* the screen shown large, over the window (below dialogs, menus and messages) */
+/* the camera's menu (a picture of the screen, saved): fixed under the camera, as the head clips what goes past it */
+.c64s-take.on { background: var(--row-hover); color: var(--fg); }
+.c64s-take-menu { position: fixed; left: auto; z-index: 49; min-width: 330px; }
+.c64s-take-head { padding: 4px 10px 6px; color: var(--fg-3); font-size: 11.5px; white-space: nowrap; }
+.c64s-take-off { margin-left: 10px; color: var(--fg-3); font-size: 11px; }
+/* Views in the head (ScriptScreen.tsx): the switches of what is shown over the picture and under it, in a box fixed
+   under its icon (the head clips what goes past it); the icon in the accent's colour while something is drawn over the
+   picture. While a square is being marked to watch, a pill in the head says so (a click on it stops) */
+.c64s-views-btn.on { color: var(--accent); }
+/* the Cartridge button (spec 13.2h): in the accent's colour while a cartridge is attached; its menu is the camera's */
+.c64s-cart-btn.on { color: var(--accent); }
+.c64s-cart-btn[aria-expanded="true"] { background: var(--row-hover); color: var(--fg); }
+.c64s-cart-menu { min-width: 260px; }
+.c64s-cart-menu button:disabled { color: var(--fg-3); cursor: default; background: none; }
+.c64s-cart-now { color: var(--fg); font-weight: 600; }
+.c64s-cart-fixed { white-space: normal; max-width: 300px; }
+.c64s-cart-tick { display: inline-block; width: 1.3em; color: var(--accent); }
+.c64s-views-btn[aria-expanded="true"] { background: var(--row-hover); color: var(--fg); }
+.c64s-views { position: fixed; z-index: 49; width: 310px; display: flex; flex-direction: column; padding: 4px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--panel); box-shadow: var(--shadow); overflow-y: auto; font-size: 12.5px; }
+.c64s-views-head { padding: 7px 8px 3px; color: var(--fg-3); font-size: 10.5px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; }
+.c64s-view { display: flex; align-items: flex-start; gap: 9px; padding: 5px 8px; border-radius: 5px; color: var(--fg); cursor: pointer; user-select: none; }
+.c64s-view:hover { background: var(--row-hover); }
+.c64s-view.sub { padding-left: 30px; }
+.c64s-view .switch { margin-top: 1px; }
+.c64s-view.on .lbl { color: var(--accent); }
+.c64s-view-words { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.c64s-view-note { color: var(--fg-3); font-size: 11px; line-height: 1.3; }
+.c64s-view.c64s-view-dim { opacity: 0.45; cursor: default; }
+.c64s-view.c64s-view-dim:hover { background: none; }
+.c64s-view.c64s-view-dim .switch { cursor: default; }
+.c64s-marking { display: inline-flex; align-items: center; gap: 4px; flex: none; margin-left: 0; border: 1px solid var(--accent); background: none; color: var(--accent); font: inherit; font-size: 11.5px; cursor: pointer; }
+.c64s-marking:hover { background: var(--row-hover); }
+.c64s-large { position: fixed; inset: 0; z-index: 48; display: flex; flex-direction: column; background: rgb(6 6 12 / 0.95); color: #c9c6dc; }
+.c64s-large-head { display: flex; align-items: center; gap: 8px; flex: none; height: 36px; padding: 0 8px 0 14px; font-size: 12px; white-space: nowrap; }
+.c64s-large-head .c64s-title { color: #f1effa; cursor: default; }
+.c64s-large-head .icon-btn { color: #c9c6dc; }
+.c64s-large-head .icon-btn:hover { color: #fff; background: rgb(255 255 255 / 0.1); }
+.c64s-large-hint { color: #8d8aa3; }
+.c64s-large-body { flex: 1; min-height: 0; display: flex; overflow: hidden; margin: 0 16px 16px; cursor: zoom-out; }
+.c64s-pic canvas { display: block; }
+/* the raster beam over a whole C64's picture (Raster in the head; ScriptScreen.tsx): a line on the beam's line, white
+   edged with black so that it shows on every colour (dashed at the picture's edge when the line is in a blank it does
+   not show), the beam's cycle marked on it in the accent colour, its words beside it on the side away from the mark */
+.c64s-raster { position: absolute; left: 0; right: 0; z-index: 1; pointer-events: none; background: #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.7); }
+.c64s-raster.out { background: repeating-linear-gradient(90deg, #fff 0 6px, transparent 6px 10px); box-shadow: none; filter: drop-shadow(0 0 1px #000); }
+.c64s-raster-mark { position: absolute; box-sizing: border-box; background: var(--accent); border: 1px solid #000; box-shadow: 0 0 0 1px #fff; }
+.c64s-raster-mark.out { opacity: 0.7; }
+/* (its two parts, the registers and the cycle, on two lines where one is too narrow for them) */
+.c64s-raster-tag { position: absolute; bottom: calc(100% + 3px); width: max-content; max-width: calc(100% - 8px); padding: 1px 5px; border-radius: 4px; background: rgb(0 0 0 / 0.72); color: #fff; font: 10.5px/1.35 var(--font-code); overflow: hidden; }
+.c64s-raster-tag > span { white-space: nowrap; }
+/* (under the line's numbers, on a line of its own: what the VIC showed on it, in a lighter blue) */
+.c64s-raster-gfx { color: #bfe0ff; }
+.c64s-raster-gfx > span { white-space: nowrap; }
+/* the VIC's registers at a place of the picture (VicRegsBox): cells coloured by what each register sets (--k) */
+.c64s-pin { position: absolute; box-sizing: border-box; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px #000, inset 0 0 0 1px #000; pointer-events: none; z-index: 3; }
+.c64s-pin::after { content: ''; position: absolute; left: 50%; top: 50%; width: 2px; height: 2px; margin: -1px 0 0 -1px; background: #fff; box-shadow: 0 0 0 1px #000; }
+.c64s-body.regs:not(.pan):not(.aim) { cursor: crosshair; }
+.vregs { position: fixed; z-index: 55; width: 470px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 6px 10px 10px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--panel); box-shadow: var(--shadow); color: var(--fg); font: 12px/17px var(--font-ui); }
+.vregs-head { display: flex; align-items: center; gap: 8px; cursor: move; user-select: none; margin: 0 -4px; padding: 2px 0 2px 4px; }
+.vregs-title { font-weight: 600; }
+.vregs-place { font-family: var(--font-code); color: var(--fg-2); font-variant-ligatures: none; }
+.vregs-when { color: var(--fg-3); font-size: 11.5px; }
+.vregs-when.ahead { color: var(--warn, #e0a030); }
+.vregs-sum { font: 11.5px/16px var(--font-code); color: var(--fg); font-variant-ligatures: none; }
+.vregs-key { display: flex; flex-wrap: wrap; gap: 3px 10px; font-size: 11px; color: var(--fg-2); }
+.vregs-kind { display: inline-flex; align-items: center; gap: 4px; cursor: default; }
+.vregs-kind > i { width: 10px; height: 10px; border-radius: 2px; background: var(--k); }
+.vregs-kind.set-key > i { background: none; border: 1.5px solid var(--fg); border-radius: 50%; width: 7px; height: 7px; }
+.vregs-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 3px; }
+.vregs-cell { position: relative; display: flex; flex-direction: column; align-items: stretch; min-width: 0; padding: 2px 4px 2px 6px; border-radius: 4px; border: 1px solid color-mix(in srgb, var(--k) 45%, transparent); border-left: 3px solid var(--k); background: color-mix(in srgb, var(--k) 13%, var(--panel)); color: var(--fg); text-align: left; cursor: pointer; font: inherit; }
+.vregs-cell:hover, .vregs-cell:focus-visible { background: color-mix(in srgb, var(--k) 26%, var(--panel)); outline: none; }
+.vregs-cell.on { box-shadow: 0 0 0 1.5px var(--k); }
+.vregs-cell.now { border-style: dashed; border-left-style: solid; opacity: 0.8; }
+.vregs-cell.set::after { content: ''; position: absolute; top: 3px; right: 3px; width: 5px; height: 5px; border-radius: 50%; border: 1.5px solid var(--fg); }
+.vregs-a { font: 9.5px/12px var(--font-code); color: var(--fg-3); font-variant-ligatures: none; }
+.vregs-v { display: flex; align-items: center; gap: 3px; font: 600 13px/16px var(--font-code); font-variant-ligatures: none; }
+.vregs-sw { flex: none; width: 9px; height: 9px; border-radius: 2px; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.6), 0 0 0 2px rgb(255 255 255 / 0.25); }
+.vregs-n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9.5px; line-height: 12px; color: var(--fg-2); }
+.vregs-detail { min-height: 150px; padding-top: 4px; border-top: 1px solid var(--line); }
+.vregs-detail p { margin: 0 0 3px; color: var(--fg-2); }
+.vregs-hint { font-style: italic; }
+.vregs-dhead { font: 600 12.5px/18px var(--font-code); margin-bottom: 2px; font-variant-ligatures: none; }
+.vregs-detail table { border-collapse: collapse; margin: 4px 0 0; width: 100%; }
+.vregs-detail th { text-align: left; font-weight: 600; color: var(--fg-3); font-size: 11px; padding: 1px 8px 2px 0; border-bottom: 1px solid var(--line); }
+.vregs-detail td { padding: 1px 8px 1px 0; border-bottom: 1px solid color-mix(in srgb, var(--line) 50%, transparent); }
+.vregs-detail td.mono { white-space: nowrap; }
+.vregs-here { color: var(--accent); }
+.vregs-go { margin: 1px 0 3px; padding: 0; border: 0; background: none; color: var(--accent); cursor: pointer; font: inherit; text-decoration: underline; }
+.vregs-foot { display: flex; justify-content: flex-end; }
+.c64s-raster-tag.below { bottom: auto; top: calc(100% + 3px); }
+/* (each line's words edged in its colour: the beam's white, the raster interrupt's amber; the interrupt's line faint
+   while $D01A does not enable it) */
+.c64s-raster-tag { border-left: 3px solid #fff; }
+.c64s-raster.irq { background: #ffb020; }
+.c64s-raster.irq.out { background: repeating-linear-gradient(90deg, #ffb020 0 6px, transparent 6px 10px); }
+.c64s-raster.irq .c64s-raster-tag { border-left-color: #ffb020; }
+.c64s-raster.irq.irq-off { opacity: 0.6; }
+/* (debugging, Raster on: the line under the pointer, which a click runs to, dashed in the accent colour over the rest) */
+.c64s-body.aim:not(.pan) { cursor: crosshair; }
+.c64s-raster.aim { z-index: 2; background: repeating-linear-gradient(90deg, var(--accent) 0 4px, transparent 4px 7px); box-shadow: none; filter: drop-shadow(0 0 1px #000); }
+.c64s-raster.aim .c64s-raster-tag { border-left-color: var(--accent); }
+/* the cycles the VIC takes of each line, as bars over the picture's left border (63 cycles across) */
+.c64s-cycles { position: absolute; left: 0; top: 0; pointer-events: none; }
+.c64s-pic .c64s-cycles canvas { width: 100%; height: 100%; image-rendering: pixelated; }
+/* the program's writes to the VIC, a dot each where the beam was; the one under the pointer ringed, its words beside it */
+.c64s-writes { position: absolute; left: 0; top: 0; z-index: 1; pointer-events: none; }
+.c64s-pic .c64s-writes canvas { width: 100%; height: 100%; }
+.c64s-body.on-write:not(.pan) { cursor: pointer; }
+.c64s-write { position: absolute; width: 0; height: 0; z-index: 3; pointer-events: none; }
+.c64s-write::before { content: ''; position: absolute; left: -8px; top: -8px; width: 16px; height: 16px; box-sizing: border-box; border: 2px solid var(--wr, #fff); border-radius: 50%; box-shadow: 0 0 0 1px #000, inset 0 0 0 1px #000; }
+.c64s-write-tag { position: absolute; width: max-content; max-width: min(380px, 80cqw); padding: 1px 5px; border-radius: 4px; border-left: 3px solid var(--wr, #fff); background: rgb(14 14 18 / 0.97); box-shadow: 0 1px 4px rgb(0 0 0 / 0.5); color: #fff; font: 10.5px/1.35 var(--font-code); }
+.c64s-write-tag > span { white-space: nowrap; }
+.c64s-write-tag.above { bottom: 11px; }
+.c64s-write-tag.below { top: 11px; }
+.c64s-write-tag.right { left: 6px; }
+.c64s-write-tag.left { right: 6px; }
+.c64s-raster-tag.right { right: 4px; }
+.c64s-raster-tag.left { left: 4px; }
+/* the sprites the VIC drew (Sprites in the head): a box round each in its number's colour (--sc), edged with black so
+   that it shows on any colour, the number in its top left corner; one from the frame before faint */
+.c64s-sprites { position: absolute; left: 0; top: 0; z-index: 1; pointer-events: none; }
+.c64s-sbox { position: absolute; box-sizing: border-box; border: 1px solid var(--sc, #fff); box-shadow: 0 0 0 1px rgb(0 0 0 / 0.65), inset 0 0 0 1px rgb(0 0 0 / 0.65); }
+.c64s-sbox.before { opacity: 0.45; }
+/* the squares of the picture that are watched (spec 13.2g): a box round each, edged with black so that it shows on any
+   colour (dashed: it does not stop the run; lit: the run stands at its stop), and the square under the pointer while
+   one is being marked, with what a click does beside it */
+.c64s-squares { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+.c64s-sq { position: absolute; box-sizing: border-box; min-width: 4px; min-height: 4px; border: 1px solid #ff5a6e; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.75), inset 0 0 0 1px rgb(0 0 0 / 0.75); }
+.c64s-sq.sq-drawn { border-color: #ffb020; }
+.c64s-sq.sq-idle { border-style: dashed; border-color: #c8c8c8; }
+.c64s-sq.sq-hit { border-width: 2px; margin: -1px; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.75), 0 0 0 3px color-mix(in srgb, var(--warn) 80%, transparent); }
+.c64s-sq.sq-aim { border-color: #fff; border-style: solid; }
+.c64s-sq-tag { position: absolute; bottom: calc(100% + 4px); width: max-content; padding: 1px 5px; border-radius: 4px; background: rgb(0 0 0 / 0.78); color: #fff; font: 10.5px/1.35 var(--font-code); white-space: nowrap; }
+.c64s-sq-tag.below { bottom: auto; top: calc(100% + 4px); }
+.c64s-sq-tag.right { left: 0; }
+.c64s-sq-tag.left { right: 0; }
+.c64s-body.marking:not(.pan) { cursor: crosshair; }
+.c64s-sbox-n { position: absolute; top: -1px; min-width: 12px; box-sizing: border-box; padding: 0 2px; border-radius: 0 0 3px 0; background: var(--sc, #fff); color: #000; font: 600 10px/12px var(--font-code); text-align: center; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.65); }
+/* the timeline of loads under the whole C64's picture (LoadTimeline.tsx): drawn on a canvas, what the pointer is at
+   said over it */
+.c64s-loads { flex: none; position: relative; border-top: 1px solid var(--line); background: #0d0c12; user-select: none; touch-action: none; }
+.c64s-loads > canvas { display: block; }
+.c64s-loads.on-call { cursor: pointer; }
+.c64s-loads.dragging { cursor: grabbing; }
+.c64s-loads-tag { position: absolute; left: 0; bottom: calc(100% + 4px); z-index: 6; width: max-content; max-width: min(460px, calc(100% - 4px)); padding: 2px 6px; border-radius: 4px; border-left: 3px solid #62d394; background: rgb(14 14 18 / 0.97); box-shadow: 0 1px 4px rgb(0 0 0 / 0.5); color: #fff; font: 10.5px/1.4 var(--font-code); pointer-events: none; }
+/* the drive's own code (DriveCodeModal.tsx, a click on the timeline's CPU lane): address, bytes, instruction, how often
+   the PC was there as a bar, the register or the ROM routine it uses */
+.modal.drive-code-modal { width: min(780px, 100%); height: min(720px, calc(100vh - 32px)); }
+.drv-code { width: 100%; border-collapse: collapse; font-size: 11.5px; line-height: 1.5; }
+.drv-code td { padding: 0 8px 0 0; white-space: nowrap; vertical-align: middle; }
+.drv-code .drv-adr { color: var(--fg-2); }
+.drv-code .drv-bytes { color: var(--fg-2); opacity: 0.8; width: 9ch; }
+.drv-code .drv-ins { width: 16ch; color: var(--fg); }
+.drv-code .drv-heat { width: 110px; }
+.drv-code .drv-heat span { display: inline-block; height: 7px; margin-right: 5px; border-radius: 1px; background: #ffa64d; vertical-align: middle; }
+.drv-code .drv-heat em { font-style: normal; color: var(--fg-2); font-size: 10.5px; }
+.drv-code .drv-note { color: var(--fg-2); white-space: normal; }
+.drv-code tr.not-ran td { opacity: 0.45; }
+.drv-code tr.hot td { background: color-mix(in srgb, #ffa64d 14%, transparent); }
+/* the read of a sector picked in the disk map, on the timeline; Map at its lower left */
+.c64s-focus { position: absolute; top: 0; box-sizing: border-box; min-width: 2px; border-left: 1px solid #ffd666; border-right: 1px solid #ffd666; background: rgb(255 214 102 / 0.22); pointer-events: none; }
+/* the disk map under the timeline (DiskMap.tsx): its disk (a button each with several), File or Order, the grid */
+.c64s-dmap { flex: none; position: relative; border-top: 1px solid var(--line); background: #0d0c12; user-select: none; }
+.c64s-dmap > canvas { display: block; }
+.c64s-dmap > canvas.on-read { cursor: pointer; }
+.dmap-head { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 4px; padding: 3px 4px 3px 6px; color: var(--fg-2); font-size: 10.5px; white-space: nowrap; }
+.dmap-name { color: var(--fg); font-family: var(--font-code); overflow: hidden; text-overflow: ellipsis; }
+.dmap-sum { margin-left: 6px; }
+.dmap-btn { height: 17px; padding: 0 6px; border: 1px solid var(--line-2); border-radius: 4px; background: none; color: var(--fg-2); font: inherit; cursor: pointer; }
+.dmap-btn:hover { color: var(--fg); }
+.dmap-btn.on { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--line-2)); }
+/* (the screen as it was then, at the top of the words: half the C64's picture) */
+.c64s-loads-tag .c64s-loads-go { color: #ffd666; }
+.c64s-loads-tag .c64s-shot { display: block; width: 192px; height: 136px; margin: 2px 0 3px; border-radius: 2px; }
+.c64s-note { flex: none; margin: 0; padding: 5px 8px; border-top: 1px solid var(--line); color: var(--fg-2); font-size: 11.5px; line-height: 1.45; }
+.c64s-note code { font: 11px var(--font-code); color: var(--fg); }
+.btn.scr-screen-btn[aria-pressed="true"] { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--line-2)); }
+/* the scripting guide beside the code (ScriptGuide.tsx; in the empty tab beside its text): its head, its search, and
+   what it found or its contents over the top of the page */
+.btn.scr-guide-btn[aria-pressed="true"] { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--line-2)); }
+.scr-guide-col { flex: none; display: flex; min-width: 0; max-width: 75%; }
+.scripts > .scr-guide-col { max-width: 60%; }
+.scripts > .splitter.v { display: block; width: 4px; flex: none; }
+.gd { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--line); background: var(--bg); container: gd / inline-size; }
+.gd-head { display: flex; align-items: center; gap: 6px; flex: none; height: 30px; padding: 0 6px 0 8px; border-bottom: 1px solid var(--line); background: var(--panel); color: var(--fg-2); font-size: 12px; white-space: nowrap; overflow: hidden; }
+.gd-title { font-weight: 600; color: var(--fg); overflow: hidden; text-overflow: ellipsis; }
+.gd-toc-btn.on { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--line-2)); }
+.gd-pdf-btn { display: inline-flex; align-items: center; gap: 4px; }
+.gd-search { display: flex; align-items: center; gap: 6px; flex: none; padding: 5px 8px; border-bottom: 1px solid var(--line); background: var(--panel); color: var(--fg-3); }
+.gd-search input { flex: 1; min-width: 0; height: 24px; padding: 0 8px; border: 1px solid var(--line-2); border-radius: 6px; background: var(--bg); color: var(--fg); font: inherit; font-size: 12.5px; }
+.gd-search input:focus { outline: none; border-color: var(--accent); }
+.gd-count { flex: none; font-size: 11px; color: var(--fg-3); }
+.gd-main { flex: 1; min-height: 0; position: relative; display: flex; }
+.gd-pane { flex: 1; min-width: 0; position: relative; display: flex; }
+.gd-body { flex: 1; min-width: 0; overflow: auto; }
+.gd-found, .gd-toc { position: absolute; inset: 0 0 auto 0; z-index: 2; max-height: 72%; overflow: auto; padding: 4px; border-bottom: 1px solid var(--line-2); background: var(--panel); box-shadow: 0 10px 22px rgb(0 0 0 / 0.28); }
+.gd-found-item { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 6px 8px; border: 0; border-radius: 6px; background: none; color: var(--fg); text-align: left; cursor: pointer; }
+.gd-found-item:hover, .gd-found-item:focus-visible { background: var(--row-hover); outline: none; }
+.gd-found-title { display: flex; align-items: baseline; gap: 8px; font-size: 12.5px; font-weight: 600; }
+.gd-found-doc { font-size: 10px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg-3); }
+.gd-found-text { font-size: 11.5px; line-height: 1.4; color: var(--fg-2); overflow-wrap: anywhere; }
+.gd-none { margin: 8px; font-size: 12.5px; color: var(--fg-2); }
+.gd-toc-doc + .gd-toc-doc { margin-top: 10px; }
+.gd-toc-title { padding: 4px 8px 6px; font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--fg-3); }
+.gd-toc-row { display: flex; align-items: center; gap: 2px; }
+.gd-toc-fold { width: 18px; height: 18px; flex: none; }
+.gd-toc a { padding: 3px 6px; border-radius: 5px; font-size: 12.5px; color: var(--fg-2); text-decoration: none; }
+.gd-toc a:hover { background: var(--row-hover); color: var(--fg); }
+.gd-toc a.gd-toc-sub { display: block; margin-left: 24px; font-size: 12px; }
+/* the page: the spec's look, made for a column beside the code */
+.gd-doc.spec-body { overflow: visible; padding: 14px 16px 28px; font-size: 13.5px; line-height: 1.6; }
+.gd-doc.spec-body > div { max-width: 860px; }
+.gd-doc.spec-body h1 { font-size: 22px; }
+.gd-doc.spec-body h2 { font-size: 17px; margin: 30px 0 10px; padding-top: 12px; }
+.gd-doc.spec-body h3 { font-size: 14.5px; margin: 22px 0 6px; }
+.gd-doc.spec-body table { font-size: 12.5px; }
+.gd-doc.spec-body td code { overflow-wrap: anywhere; }
+.gd-api { border-top: 2px solid var(--line-2); }
+.gd-code { margin: 8px 0 14px; overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.gd-doc.spec-body .gd-code pre { margin: 0; border: 0; border-radius: 0; }
+.gd-code-bar { display: flex; align-items: center; gap: 6px; padding: 3px 6px 3px 10px; border-bottom: 1px solid var(--line); font-size: 11px; color: var(--fg-3); }
+.gd-code-lang { flex: 1; }
+.gd-code-btn { height: 20px; padding: 0 8px; border: 1px solid var(--line-2); border-radius: 5px; background: var(--bg); color: var(--fg-2); font: inherit; font-size: 11px; cursor: pointer; }
+.gd-code-btn:hover { border-color: var(--accent); color: var(--fg); }
+.gd-no-new .gd-code-btn[data-act="new"] { display: none; }
+/* the guide in a tab of its own in the editor: the contents a column at its left, the page larger and centred */
+.gd.gd-wide { border-left: 0; }
+.gd-wide .gd-head { height: 34px; padding: 0 8px 0 12px; }
+.gd-wide .gd-search { padding: 6px 12px; }
+.gd-wide .gd-search input { max-width: 520px; }
+.gd-wide .gd-toc { position: static; flex: none; width: 260px; max-height: none; padding: 8px 6px 24px; border-bottom: 0; border-right: 1px solid var(--line); box-shadow: none; }
+.gd-wide .gd-found { max-height: 80%; }
+.gd-wide .gd-doc.spec-body { padding: 24px 40px 48px; font-size: 14.5px; line-height: 1.65; }
+.gd-wide .gd-doc.spec-body > div { max-width: 920px; margin: 0 auto; }
+.gd-wide .gd-doc.spec-body p, .gd-wide .gd-doc.spec-body li { max-width: none; }
+.gd-wide .gd-doc.spec-body h1 { font-size: 27px; }
+.gd-wide .gd-doc.spec-body h2 { font-size: 20px; }
+.gd-wide .gd-doc.spec-body h3 { font-size: 16px; }
+.gd-wide .gd-doc.spec-body table { font-size: 13.5px; }
+.gd-flash { animation: gd-flash 1.6s ease-out; }
+@keyframes gd-flash { from { background: color-mix(in srgb, var(--accent) 32%, transparent); } to { background: transparent; } }
+@container gd (max-width: 340px) { .gd-head .gd-title { display: none; } }
+/* (debugging: Continue, Step, Over, Out, Loop and Stop with their keys need the room; the keys are in their titles) */
+@container scrmain (max-width: 1400px) { .scr-main .scr-dbg-tools kbd { display: none; } }
+/* (in the whole C64, with the switch of the directions and the steps as wide as the steps back, Split, Cycles, Block…
+   and C64 screen are their icons where the row is not a wide one: the steps took the room their words had) */
+@container scrmain (max-width: 1400px) {
+  .scr-main .toolbar:has(.dbg-dir) > .btn .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+@container scrmain (max-width: 980px) {
+  .scr-main .toolbar kbd { display: none; }
+  .scr-main .toolbar .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
+.scr-debug { width: 300px; flex: none; overflow: auto; border-left: 1px solid var(--line); background: var(--panel); padding: 8px 10px 12px; font-size: 12px; }
+.scr-debug h4 { display: flex; align-items: baseline; gap: 6px; margin: 8px 0 3px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg-3); }
+.scr-debug h4 .muted { text-transform: none; letter-spacing: 0; }
+.dbg-where { font-weight: 600; color: var(--fg); line-height: 1.4; }
+.dbg-count { margin: 2px 0 8px; }
+.dbg-regs, .dbg-stack { border-collapse: collapse; width: 100%; }
+.dbg-regs th { width: 2.2em; text-align: left; font: 600 12px var(--font-code); color: var(--fg-2); padding: 1px 4px 1px 0; }
+.dbg-regs td { padding: 1px 6px 1px 0; white-space: nowrap; }
+.dbg-regs tr.chg td, .dbg-regs tr.chg th { color: var(--warn); }
+.scr-debug .dim { color: var(--fg-3); }
+/* the dense panel (the re-assembler's): the registers on two lines, where the run is on one, sections that fold */
+.dbg-where.one { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.scr-debug.dense .dbg-where { cursor: pointer; }
+.scr-debug.dense .dbg-count { margin: 1px 0 5px; }
+.dbg-regs.dense, .dbg-regs.dense tbody { display: block; }
+.dbg-regs.dense tr { display: flex; align-items: center; min-width: 0; }
+.dbg-regs.dense th { width: auto; flex: none; padding: 1px 4px 1px 0; }
+.dbg-regs.dense td { flex: none; padding: 1px 9px 1px 0; }
+.dbg-regs.dense .chg { color: var(--warn); }
+.dbg-regs.dense .dbg-flags { padding-right: 8px; }
+.dbg-regs.dense .dbg-pc-name { flex: 1 1 0; min-width: 0; padding-right: 0; overflow: hidden; text-overflow: ellipsis; }
+.scr-debug h4.dbg-fold { margin: 6px 0 2px; }
+.scr-debug h4.dbg-fold button { display: flex; align-items: baseline; gap: 6px; width: 100%; padding: 1px 0; border: 0; background: none; font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; cursor: pointer; text-align: left; }
+.scr-debug h4.dbg-fold button:hover { color: var(--fg); }
+.dbg-fold-mark { flex: none; width: 9px; margin-right: -2px; font-size: 10px; }
+.dbg-flags { display: flex; gap: 2px; }
+.dbg-flag { display: inline-grid; place-items: center; width: 15px; height: 17px; border-radius: 3px; font: 600 11px var(--font-code); color: var(--fg-3); background: var(--bg); border: 1px solid var(--line); }
+.dbg-flag.on { color: var(--accent-ink); background: var(--accent); border-color: var(--accent); }
+.dbg-flag.chg { box-shadow: 0 0 0 1px var(--warn); }
+.dbg-next { list-style: none; margin: 0; padding: 0; font-size: 12px; line-height: 18px; }
+.dbg-next li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dbg-next li.cur { color: var(--fg); font-weight: 600; background: var(--sel); border-radius: 3px; }
+.dbg-pc { display: inline-block; width: 1.3em; color: var(--accent-hi); }
+.dbg-stack td { padding: 1px 6px 1px 0; vertical-align: top; }
+/* the address and the value as wide as they are and no wider, the notes taking the rest of the width: with the width
+   shared out by what the cells hold, the value jumped sideways as the notes beside it changed (a return address
+   pushed, a note of a watch's) */
+.dbg-stack td.mono { width: 1%; white-space: nowrap; }
+.dbg-stack tr.ret td:first-child, .dbg-stack tr.ret td:nth-child(2) { color: var(--syn-label); }
+.dbg-stack tr.top td { border-bottom: 1px dashed var(--accent); }
+.dbg-note { color: var(--fg-2); }
+.dbg-sp { margin-left: 6px; color: var(--accent-hi); font-family: var(--font-code); }
+/* in the editor: a breakpoint (a red dot left of the line number), the line about to run, the line whose JSR runs */
+.monaco-editor .scr-bp::before { content: ''; display: block; width: 10px; height: 10px; margin: 5px 0 0 5px; border-radius: 50%; background: var(--err); }
+.monaco-editor .scr-pc-line { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.monaco-editor .scr-pc-glyph::after, .monaco-editor .scr-call-glyph::after { content: '▶'; display: block; margin: 1px 0 0 5px; font-size: 12px; line-height: 18px; color: var(--accent-hi); }
+.monaco-editor .scr-call-line { background: color-mix(in srgb, var(--hint) 14%, transparent); }
+/* a Pause lit the line it stopped at (spec 10.7, Pausen visar raden): a band over the PC's mark that flares up twice and
+   goes (usePcFlash) */
+.monaco-editor .pc-flash { background: color-mix(in srgb, var(--accent) 45%, transparent); box-shadow: inset 0 0 0 2px var(--accent); opacity: 0; animation: pc-flash-band 1.6s ease-out; }
+@keyframes pc-flash-band { 0%, 14% { opacity: 1; } 28% { opacity: 0.3; } 42%, 56% { opacity: 1; } 100% { opacity: 0; } }
+/* stopped on a breakpoint: a red band with a bar at its left, and the arrow on the red dot in the margin */
+.monaco-editor .scr-pc-line.scr-pc-bp { background: color-mix(in srgb, var(--err) 30%, transparent); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--err) 70%, transparent), inset 0 -1px 0 color-mix(in srgb, var(--err) 70%, transparent); }
+.monaco-editor .scr-pc-bp-bar { background: var(--err); width: 4px !important; margin-left: 2px; }
+.monaco-editor .scr-pc-bp-glyph::before { content: ''; display: block; position: absolute; width: 14px; height: 14px; margin: 3px 0 0 3px; border-radius: 50%; background: var(--err); box-shadow: 0 0 0 2px color-mix(in srgb, var(--err) 35%, transparent); }
+.monaco-editor .scr-pc-bp-glyph::after { content: '▶'; display: block; position: relative; margin: 1px 0 0 6px; font-size: 10px; line-height: 18px; color: #fff; }
+.dbg-bp { display: flex; align-items: center; gap: 6px; margin: 2px 0 4px; padding: 3px 8px; border-radius: 4px; background: color-mix(in srgb, var(--err) 18%, transparent); color: var(--fg); font-weight: 600; font-size: 12px; }
+.dbg-bp-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--err); flex: none; }
+.monaco-editor .scr-call-glyph::after { content: '↳'; color: var(--hint); }
+/* the Scripts view of the side panel (10.3): its own button in the activity bar */
+.scripts-side-body { padding: 0 10px 12px; }
+.scripts-side-body > .side-hint:first-child { margin: 0 4px 6px; }
+.side-sub { margin: 8px 0 4px; font-size: 10.5px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg-3); }
+.script-lib { display: flex; flex-wrap: wrap; gap: 4px; }
+.script-lib .btn { font-family: var(--font-code); }
+.script-row .script-bad { color: var(--err); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.script-row.running .file-name::after { content: ''; display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: var(--accent); vertical-align: middle; animation: scr-pulse 0.9s ease-in-out infinite alternate; }
+.script-row .icon-btn:disabled { opacity: 0.35; cursor: default; }
+
+/* the Git tab (spec 13.10b): the repository's lists at the left, the shown file's changes at the right; stacked when
+   the editor is narrow */
+.git { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(300px, 440px) minmax(0, 1fr); }
+@container editor (max-width: 760px) { .git { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1.3fr) minmax(180px, 1fr); } .git-main { border-right: 0; border-bottom: 1px solid var(--line); } }
+.git-main { min-height: 0; min-width: 0; overflow: auto; padding: 10px 14px 14px; border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 12px; }
+.git-head { display: flex; align-items: center; gap: 8px; min-height: 30px; min-width: 0; }
+.git-head > .icon { color: var(--accent-hi); flex: none; }
+.git-branch { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.git-up { font-size: 12px; white-space: nowrap; }
+.git-head .pill, .git-sec h3 .pill, .git-diff-head .pill { margin-left: 0; flex: none; }
+.git-busy { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; white-space: nowrap; }
+.git-root { margin-top: -8px; font-size: 11.5px; color: var(--fg-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.git-commit-box textarea { display: block; width: 100%; box-sizing: border-box; resize: vertical; min-height: 60px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--editor); color: var(--fg); padding: 6px 8px; font: 12.5px/1.45 var(--font-ui); outline: none; }
+.git-commit-box textarea:focus { border-color: var(--accent); }
+.git-commit-row { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+.git-sec h3 { display: flex; align-items: center; gap: 6px; min-height: 24px; margin: 0 0 2px; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--fg-2); }
+.git-sec h3 .pill, .git-sec h3 .muted { letter-spacing: 0; text-transform: none; font-weight: 400; }
+.git-files, .git-log { list-style: none; margin: 0; padding: 0; }
+.git-file { display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 2px 0 6px; border-radius: 5px; cursor: pointer; font-size: 12.5px; min-width: 0; }
+.git-file:hover { background: var(--row-hover); }
+.git-file.on { background: var(--sel); }
+.git-file .icon-btn { width: 22px; height: 22px; margin-left: auto; opacity: 0; }
+.git-file:hover .icon-btn, .git-file.on .icon-btn, .git-file .icon-btn:focus-visible { opacity: 1; }
+.git-letter { flex: none; width: 14px; text-align: center; font: 600 11px/1 var(--font-code); }
+.gl-M, .gl-T { color: var(--warn); }
+.gl-A, .gl-U { color: var(--ok); }
+.gl-D, .gl-x { color: var(--err); }
+.gl-R, .gl-C { color: var(--hint); }
+.git-name { flex: none; max-width: 62%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.git-dir { min-width: 0; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.git-remote { display: flex; align-items: center; gap: 8px; min-height: 26px; padding-left: 6px; font-size: 12.5px; min-width: 0; }
+.git-remote-name { flex: none; font-weight: 600; }
+.git-remote-url { min-width: 0; font-size: 11.5px; color: var(--fg-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.git-remote-form { margin-top: 4px; }
+.git-remote-form p { margin: 0 0 6px; line-height: 1.5; }
+.git-remote-row { display: flex; gap: 6px; }
+.git-remote-row input { flex: 1; min-width: 0; height: 26px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--editor); color: var(--fg); padding: 0 8px; font-size: 12px; outline: none; }
+.git-remote-row input:focus { border-color: var(--accent); }
+.git-log li { display: flex; align-items: baseline; gap: 8px; padding: 3px 6px; border-radius: 5px; font-size: 12.5px; min-width: 0; }
+.git-log li:hover { background: var(--row-hover); }
+.git-commit { cursor: pointer; }
+.git-commit.on { background: var(--sel); }
+.git-commit.on:hover { background: var(--sel); }
+.git-commit.vs { box-shadow: inset 2px 0 0 var(--accent); }
+.git-commit .pill { flex: none; margin-left: 0; font-size: 10.5px; }
+.git-commit:focus-visible, .git-file:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+.git-more { margin-top: 4px; }
+.git-hint { max-width: 460px; line-height: 1.55; }
+.git-hint p { margin: 0 0 8px; }
+.git-cmt { flex: none; display: flex; flex-direction: column; gap: 6px; max-height: 50%; min-height: 0; overflow: auto; padding: 8px 12px 10px; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+.git-cmt-meta { font-size: 11.5px; }
+.git-cmt-body { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; color: var(--fg-2); }
+.git-cmp { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.git-cmp > span { flex: none; color: var(--fg-2); font-size: 12px; }
+.git-cmp select { flex: 1; min-width: 0; height: 26px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--panel-2); color: var(--fg); padding: 0 6px; font-size: 12px; }
+.git-cmp select:focus { border-color: var(--accent); outline: none; }
+.git-cmp-sum { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.git-cmp-files .git-file { padding-right: 6px; }
+.git-count { flex: none; margin-left: auto; font: 11px var(--font-code); white-space: nowrap; }
+.git-add { color: var(--ok); }
+.git-del { color: var(--err); }
+.git-diff-sub { min-height: 28px; background: var(--panel-2); }
+.git-hash { flex: none; font-size: 11.5px; color: var(--syn-label); }
+.git-subject { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.git-when { flex: none; font-size: 11.5px; }
+.git-out { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 12px; }
+.git-out.bad { border-color: color-mix(in srgb, var(--err) 50%, transparent); }
+.git-out summary { cursor: pointer; color: var(--fg-2); }
+.git-out.bad summary { color: var(--err); }
+.git-out pre { max-height: 240px; overflow: auto; margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 11.5px/1.5 var(--font-code); color: var(--fg-2); }
+.git-foot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: auto; }
+.git-foot > span:last-child { margin-left: auto; }
+.git-diff { min-height: 0; min-width: 0; display: flex; flex-direction: column; background: var(--editor); }
+.git-diff-head { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 8px 0 12px; border-bottom: 1px solid var(--line); }
+.git-diff-path { min-width: 0; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.git-diff-text { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 6px 0; font: 12px/1.55 var(--font-code); color: var(--fg-2); }
+.git-diff-text > div { min-width: max-content; padding: 0 12px; white-space: pre; }
+.git-diff-text .add { background: color-mix(in srgb, var(--ok) 14%, transparent); color: var(--fg); }
+.git-diff-text .del { background: color-mix(in srgb, var(--err) 14%, transparent); color: var(--fg); }
+.git-diff-text .hunk { color: var(--hint); }
+.git-diff-text .meta { color: var(--fg-3); }
+.git-empty .empty-actions + p { margin-top: 0; }
+.np-git { margin: 10px 0 0; }
+.np-git small { line-height: 1.5; }
+.check.off { color: var(--fg-3); }
+.git-file:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }

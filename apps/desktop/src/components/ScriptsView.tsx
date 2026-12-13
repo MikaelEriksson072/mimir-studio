@@ -839,7 +839,7 @@ ${cryptWhereText(l)}`}>
           {/* the output gives way only when the window is low (the bottom panel stops above it): a drag goes on from the
               height it has, and goes up only as far as the code has more than its 140px (a higher output would grow
               down under the edge, pushing the bottom panel away); while debugging it can be made as low as its least,
-              110px (app.css .scr-out) */}
+              110px (scripts.css .scr-out) */}
           {!outFolded && <Splitter dir="h" onDrag={d => {
             const k = dbg ? 'dbgOutH' : 'outH', h = useScripts.getState()[k], shown = Math.min(h, document.getElementById('scr-out')?.offsetHeight ?? h);
             const room = Math.max(0, (editRow.current?.offsetHeight ?? 140) - 140);

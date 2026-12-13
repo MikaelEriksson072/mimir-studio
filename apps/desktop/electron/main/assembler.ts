@@ -2,12 +2,13 @@
  * (the newest first) are kept as JSON in the user data folder, so the Assembler can offer them again; a file is only
  * ever named by its path inside the folder (no absolute paths, no `..`), and the folder must be one the user picked in
  * this session or one opened in the Assembler before. Deleting moves a file to the Recycle Bin. */
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 import { z } from 'zod';
 import type { AsmChangeRequest, AsmEntry, AsmFolder, AsmOutsideResult, AsmReadResult, AsmRecent } from '../../shared/ipc';
 import { projectNameProblem } from '../../shared/projects';
+import { isSafeWriteTemp, writeFileSafe, writeFileSafeSync } from './safe-write';
 
 /** how many folders the Assembler lists */
 export const RECENT_ASM = 12;
@@ -61,7 +62,7 @@ export class AsmStore {
   }
 
   private write(): void {
-    try { mkdirSync(dirname(this.file), { recursive: true }); writeFileSync(this.file, JSON.stringify(this.value, null, 2)); } catch { /* best effort */ }
+    try { mkdirSync(dirname(this.file), { recursive: true }); writeFileSafeSync(this.file, JSON.stringify(this.value, null, 2)); } catch { /* best effort */ }
   }
 }
 
@@ -86,7 +87,7 @@ export async function listFolder(dir: string): Promise<AsmFolder> {
     try { items = await readdir(rel ? join(root, rel) : root, { withFileTypes: true }); } catch { return; }
     items.sort((a, b) => +b.isDirectory() - +a.isDirectory() || a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
     for (const it of items) {
-      if (SKIP.has(it.name) || it.isSymbolicLink()) continue;
+      if (SKIP.has(it.name) || it.isSymbolicLink() || isSafeWriteTemp(it.name)) continue;
       if (entries.length >= ASM_LIST_MAX) { more = true; return; }
       const p = rel ? `${rel}/${it.name}` : it.name;
       if (it.isDirectory()) { entries.push({ path: p, dir: true, size: 0, mtime: 0 }); await walk(p, depth + 1); }
@@ -134,7 +135,8 @@ export async function readOutside(dir: string, path: string, libdirs: readonly s
 export async function writeInFolder(dir: string, rel: string, data: string | Uint8Array): Promise<{ mtime: number }> {
   const full = inFolder(dir, rel);
   await mkdir(dirname(full), { recursive: true });
-  if (typeof data === 'string') await writeFile(full, data, 'utf8'); else await writeFile(full, data);
+  // (a source is the user's work: the file is never half written, safe-write.ts)
+  await writeFileSafe(full, data);
   return { mtime: (await stat(full)).mtimeMs };
 }
 

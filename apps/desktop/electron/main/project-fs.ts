@@ -1,12 +1,13 @@
 /* Project files (.mimir.json), PRG input (VICE snapshots too), exported project folders and their file watcher. */
 import { watch, type FSWatcher } from 'node:fs';
-import { mkdtemp, readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative } from 'node:path';
 import { diskKindOf, deserializeProject, isCrt, isT64, isTap, nextSides, openC64File, releaseOrder, openCartridge, parseD64, serializeProject, withId, type OpenedFile, type OpenOptions, type Project, type SerializedProject, type Settings } from '@mimir/core';
 import type { DiskOpenResult, DiskSide, MediaRestored, MediaRestoreRequest, MediaRestoreResult, OpenedPrg, TapeOpenResult } from '../../shared/ipc';
 import { writeVfs } from '@mimir/core/node';
 import { serializedProjectSchema } from './schemas';
+import { writeFileSafe } from './safe-write';
 
 export async function readProjectFile(path: string): Promise<Project> {
   let json: unknown;
@@ -24,7 +25,8 @@ export async function readProjectFile(path: string): Promise<Project> {
 export type SaveableProject = Omit<Project, 'settings'> & { settings: Partial<Settings> };
 
 export async function writeProjectFile(path: string, project: SaveableProject): Promise<void> {
-  await writeFile(path, JSON.stringify(serializeProject(project as Project), null, 1));
+  // (the project file is all a project's work, saved after each change: never half of it on the disk)
+  await writeFileSafe(path, JSON.stringify(serializeProject(project as Project), null, 1));
 }
 
 /** PRG files, VICE snapshots (.vsf) as their RAM from $0200 (`zeroPage`: from $0002) with the entry points they give,

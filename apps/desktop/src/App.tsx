@@ -38,7 +38,7 @@ import { setGuiHandlers, type GuiAppHandlers } from './lib/scriptgui';
 import { RunOnFilesModal, RunValuesModal, type FilesRunBusy, type FilesRunThen, type ScriptFileChoice } from './components/ScriptFiles';
 import { exportWorker, useAnalysis, verifyInWorker } from './lib/analysis';
 import { PROJECT_FOLDERS } from '../shared/projects';
-import { bankAdr, cx, errorText, filesKey, ROW, store, uid } from './lib/util';
+import { bankAdr, cx, errorText, filesKey, ROW, store, uid, wheelSideways } from './lib/util';
 import { mediaKept, mediaWanted } from './lib/media';
 import { attachC64CartAgain, detachC64Cart, leaveC64CartStart, pickC64Cart, useC64Cart } from './lib/c64cart';
 import { ultimateDo, ultimateName, ultimateScreen, ultimateSendFile, useUltimate } from './lib/ultimate';
@@ -295,7 +295,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   // Assembler project), as a project opens and when the choice changes; its two buttons switch it until then
   const asmHw = asmMode ? stored.settings.hwInclude : null;
   useEffect(() => { if (asmHw) useAssembler.getState().set({ callName: asmHw !== 'none' }); }, [asmHw, home?.dir]);
-  const { update, replace, undo, redo, enter, setHome } = useProject.getState();
+  const { update, replace, undo: undoProject, redo: redoProject, enter, setHome } = useProject.getState();
   /** analysis settings from the project, toolchain paths from the app */
   const S: Settings = useMemo(() => ({ ...A.S, ...toolchain }), [A.S, toolchain]);
   /** the assembler the project's source is written for (spec 11.8) */
@@ -320,7 +320,15 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   const setUi = ui.set;
 
   const [srcPath, setSrcPath] = useState<string | null>(null);
-  const [cursor, setCursor] = useState<Addr | null>(null);
+  const [cursor, setCursorState] = useState<Addr | null>(null);
+  /** the cursor as it was last asked for: known at once, before the render that shows it. An effect belongs to the
+   *  render it was made in, and runs a moment after it: what was asked for in between (Go to answered as a new
+   *  analysis is shown) is not in its `cursor` yet, and "no cursor" there was taken for none now */
+  const cursorNow = useRef<Addr | null>(null);
+  const setCursor = useCallback((to: Addr | null | ((cur: Addr | null) => Addr | null)) => {
+    cursorNow.current = typeof to === 'function' ? to(cursorNow.current) : to;
+    setCursorState(cursorNow.current);
+  }, []);
   const [sel, setSel] = useState<Sel | null>(null);
   // (an Assembler project: the pictures in its editor show what is picked, as the listing's do)
   const selStart = sel?.start ?? null, selEnd = sel?.end ?? null;
@@ -503,7 +511,9 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   useEffect(() => {
     if (rProject !== project) return;
     const at = snapPc?.loaded ? snapPc.pc : A.entry;
-    if (cursor == null && at != null) { setCursor(at); setScrollReq({ addr: at, center: true, n: Date.now() }); }
+    // (no cursor now, not only in this effect's render: a place gone to since, with Go to answered just as the
+    // analysis of a file opened was shown, stays; the cursor went to the start instead, and the jump was lost)
+    if (cursor == null && cursorNow.current == null && at != null) { setCursor(at); setScrollReq({ addr: at, center: true, n: Date.now() }); }
   }, [A]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** a notice in the corner, kept in the Messages tab: an error stays until it is dismissed (or four newer ones push it
@@ -635,7 +645,13 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     // a jump takes Graphics and Memory to its bank
     setViewSpace(spaceOf(addr));
     if (!opts.keepSel) setSel(null);
-    if (!opts.fromSource && !opts.stay) setScrollReq({ addr, center: !!opts.center, n: Date.now(), ...(opts.end != null ? { end: opts.end } : {}) });
+    if (!opts.fromSource && !opts.stay) {
+      setScrollReq({ addr, center: !!opts.center, n: Date.now(), ...(opts.end != null ? { end: opts.end } : {}) });
+      // a place gone to while an edit's analysis is on its way: when it comes the changed block is framed, but the
+      // listing stays where it was taken (it went back to the changed block, the jump lost)
+      if (pendingChange.current) pendingChange.current.stay = true;
+      pendingGo.current = null;
+    }
     // (an Assembler project has no listing: its sources are shown at the address's line)
     if (opts.listing && asmMode) { if (useUi.getState().tab !== 'asm') setUi({ tab: 'asm' }); useAsmLink.getState().showAddr(addr); }
     else if (opts.listing && useUi.getState().tab !== 'listing') setUi({ tab: 'listing' });
@@ -2189,7 +2205,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   /* a block whose type changed: the cursor goes to its start, and once the listing has the new lines it shows that
      start where it was on screen (else a third of the way down) and frames the block a moment */
   const [changed, setChanged] = useState<Changed | null>(null);
-  const pendingChange = useRef<{ start: Addr; end: Addr; label: string; y: number | null } | null>(null);
+  const pendingChange = useRef<{ start: Addr; end: Addr; label: string; y: number | null; stay?: boolean } | null>(null);
   const showChanged = (start: Addr, end: Addr, label: string) => {
     const el = listRef.current, i = lineOf[start], y = el && i >= 0 ? i * ROW - el.scrollTop : -1;
     pendingChange.current = { start, end, label, y: el && y >= 0 && y + ROW <= el.clientHeight ? y : null };
@@ -2204,7 +2220,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     // the analysis of the edit (or of a later one) is in
     if (rProject !== useProject.getState().present) return;
     pendingChange.current = null;
-    setScrollReq({ addr: p.start, center: false, n: Date.now(), ...(p.y != null ? { y: p.y } : {}) });
+    // (not when another place was gone to while the analysis was on its way: the listing stays there)
+    if (!p.stay) setScrollReq({ addr: p.start, center: false, n: Date.now(), ...(p.y != null ? { y: p.y } : {}) });
     setChanged({ start: p.start, end: p.end, label: p.label, at: Date.now() });
   }, [rProject]);
   /** where the listing goes once the analysis of an edit is in (the line after bytes that became junk): `y` is the
@@ -2216,6 +2233,11 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     pendingGo.current = null;
     setScrollReq({ addr: p.addr, center: false, n: Date.now(), ...(p.y != null ? { y: p.y } : {}) });
   }, [rProject]);
+  /** Undo and redo. An edit taken back before its analysis was in is not shown as changed when the next analysis
+   *  comes: the listing was scrolled back to the block of an edit that was no longer there, framed as "Marked as
+   *  Code", away from wherever it had been taken in the meantime. */
+  const undo = () => { pendingChange.current = null; pendingGo.current = null; undoProject(); };
+  const redo = () => { pendingChange.current = null; pendingGo.current = null; redoProject(); };
   useEffect(() => { if (!changed) return; const t = setTimeout(() => setChanged(null), CHANGED_MS); return () => clearTimeout(t); }, [changed]);
   const targetRange = () => {
     if (sel && sel.multi && sel.end > sel.start) return sel;
@@ -6482,6 +6504,9 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   const diskNo = (d: MountedDisk) => { const m = diskNos.current; let n = m.of.get(d); if (n == null) m.of.set(d, n = ++m.n); return n; };
   // the row scrolls when the panel is narrow: the disk's script tab is brought into view
   useEffect(() => { if (disk) bottomRef.current?.querySelector<HTMLElement>('.tab.disk-script')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [disk]);
+  // the tab shown is in view in its row (a narrow window has more tabs than fit: one picked from the status bar, the
+  // overview or by a key was shown below a row that did not have it in sight)
+  useEffect(() => { bottomRef.current?.querySelector<HTMLElement>('.bottom-tabs > .tab.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [shownBottom, panelOpen]);
   /** the Relocated tab's count: the relocated blocks (placed or not) and the copy loops found */
   const relocCount = project.relocs.length + A.copies.length;
   const blk = cursor != null ? findBlock(A.blocks, cursor) : null;
@@ -6946,11 +6971,12 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
             not the one kept: dragged up as far as it goes, it is kept as high as it was shown */}
         {tab !== 'spec' && tab !== 'guide' && bottomTabs.length > 0 && panelOpen && <Splitter dir="h" onDrag={d => { const s = useUi.getState().sizes; setUi({ sizes: { ...s, bottom: Math.max(120, Math.min(520, Math.min(s.bottom, bottomRef.current?.offsetHeight ?? s.bottom) - d)) } }); }} />}
         {tab !== 'spec' && tab !== 'guide' && bottomTabs.length > 0 && <section ref={bottomRef} className={cx('bottom', !panelOpen && 'collapsed')} aria-label="Panels">
-          <div className="tabs small" role="tablist">
+          {/* (more tabs than the window is wide: the row scrolls sideways, by the wheel too, and the fold button stays at its end) */}
+          <div className="tabs small bottom-tabs" role="tablist" onWheel={wheelSideways}>
             {bottomTabs.map(([k, l]) => { const n = k === 'log' ? A.log.length : k === 'messages' ? messages.length : k === 'problems' ? problems.length : k === 'irqs' ? A.raster.length : k === 'relocs' ? relocCount : k === 'breaks' ? breakList.length : k === 'debug' ? runFindings.length : k === 'spindle' ? A.spindle.length + (disk?.spindle?.jobs.length ?? 0) : k === 'bitfire' ? (disk?.bitfire?.files.length ?? 0) : k === 'booze' ? (A.booze?.steps.filter(s => s.kind === 'load').length ?? 0) + (disk?.booze?.files.length ?? 0) : k === 'sparkle' ? (disk?.sparkle?.bundles.length ?? 0) : k === 'krill' ? (A.krill?.steps.length ?? 0) + (disk?.krill?.files.length ?? 0) : k === 'covert' ? (disk?.covert?.files.length ?? 0) : k === 'dloc' ? (disk?.dloc?.files.length ?? 0) : k === 'iffl' ? (disk?.iffl?.files.reduce((a, f) => a + f.parts.length, 0) ?? 0) : k === 'tape' ? (tape?.img.files.length ?? 0) : null; return (
               <button key={disk && diskScriptTab(k) ? `${k}:${diskNo(disk)}` : k} role="tab" aria-selected={shownBottom === k} className={cx('tab', shownBottom === k && 'on', diskScriptTab(k) && 'disk-script')} title={disk && diskScriptTab(k) ? `Read from the mounted disk ${disk.name}` : undefined} onClick={() => setUi({ bottom: k, panelOpen: true })}>{l}{n != null && <span className={cx('count', k === 'problems' && problems.some(p => p.lvl === 'err') && 'bad')}>{n}</span>}</button>); })}
             <span className="grow" />
-            <button className="icon-btn panel-toggle" onClick={() => setUi({ panelOpen: !panelOpen })} aria-label={panelOpen ? 'Collapse panel' : 'Expand panel'} title={panelOpen ? 'Collapse panel' : 'Expand panel'}><Icon name="down" size={14} className={panelOpen ? '' : 'flip'} /></button>
+            <span className="panel-toggle-box"><button className="icon-btn panel-toggle" onClick={() => setUi({ panelOpen: !panelOpen })} aria-label={panelOpen ? 'Collapse panel' : 'Expand panel'} title={panelOpen ? 'Collapse panel' : 'Expand panel'}><Icon name="down" size={14} className={panelOpen ? '' : 'flip'} /></button></span>
           </div>
           <div className="bottom-body"><ErrorBoundary>
             {shownBottom === 'log' && <LogList items={A.log} onNavigate={nav} empty="No analysis messages." />}

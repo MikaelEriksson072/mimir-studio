@@ -10,7 +10,7 @@ import { TestsPane, type AsmTestsView } from './AsmTests';
 import { ZeroPagePane } from './AsmZp';
 import { MessagesPanel } from './BottomPanel';
 import { Icon } from '../lib/icons';
-import { cx, fmtBytes } from '../lib/util';
+import { cx, fmtBytes, wheelSideways } from '../lib/util';
 import { problemsNow } from '../lib/asmbuild';
 import type { AsmOutTab } from '../store/assembler';
 import type { Message } from '../lib/types';
@@ -132,7 +132,7 @@ export function AsmOutput({ check, build, kept, tab, folded, height, onTab, onFo
   const label = tabs.find(t => t.k === tab)?.label ?? 'Output';
   return (
     <>
-      <div className="tabs small scr-out-tabs" role="tablist" aria-label="Output of the Assembler">
+      <div className="tabs small scr-out-tabs" role="tablist" aria-label="Output of the Assembler" onWheel={wheelSideways}>
         {tabs.map(t => (
           <button key={t.k} role="tab" id={`asm-tab-${t.k}`} aria-selected={!folded && tab === t.k} aria-controls="asm-out" className={cx('tab', !folded && tab === t.k && 'on', folded && tab === t.k && 'last')}
             onClick={() => { onTab(t.k); onFold(false); }} title={t.tip}>{t.label}{t.badge}</button>
@@ -140,9 +140,9 @@ export function AsmOutput({ check, build, kept, tab, folded, height, onTab, onFo
         <span className="grow" />
         {build && <button className={cx('scr-run-stat', build.running ? '' : build.ok ? 'ok' : 'warn')} onClick={() => { onTab('build'); onFold(false); }} title="The last build: a click shows it">
           {build.running ? <span className="scr-busy" /> : <Icon name={build.ok ? 'check' : 'warn'} size={12} />}<span className="scr-end">{buildLine(build)}</span></button>}
-        <button className="icon-btn panel-toggle" aria-label="Output" aria-expanded={!folded} aria-controls="asm-out" onClick={() => onFold(!folded)}
+        <span className="panel-toggle-box"><button className="icon-btn panel-toggle" aria-label="Output" aria-expanded={!folded} aria-controls="asm-out" onClick={() => onFold(!folded)}
           title={folded ? 'Show the output: the problems, the last build and the last run' : 'Fold the output down: the code gets the room'}>
-          <Icon name="down" size={14} className={folded ? 'flip' : ''} /></button>
+          <Icon name="down" size={14} className={folded ? 'flip' : ''} /></button></span>
       </div>
       {!folded && <div className={cx('scr-out', `asm-out-${tab}`)} id="asm-out" role="tabpanel" aria-labelledby={`asm-tab-${tab}`} aria-label={label} style={{ height, maxHeight: height }}>
         {tab === 'problems' && <ProblemsPane check={check} build={build} notes={notes} testFails={testFails} lints={lints} makes={makes} onGo={onGo} />}
