@@ -517,7 +517,8 @@ test('favourite places in the Go to… list: made with the star and Ctrl+D, the 
     await expect(foot(page, 'Right')).toContainText('"TOOLS" TL 2A · 664 blocks free');
     await goList('Right').selectOption({ label: '★ Add this place to the favourites' });
     await expect(toast(page, 'disk.d64 is a favourite')).toBeVisible();
-    await expect(favOptions('Left')).toHaveText(['demos', 'tools › demos', 'disk.d64', '☆ Take this place out of the favourites', 'Edit favourites…']);
+    // (the side is in a favourite: the list has no option to add it, and none to take it out: that is Edit favourites…)
+    await expect(favOptions('Left')).toHaveText(['demos', 'tools › demos', 'disk.d64', 'Edit favourites…']);
     // the left side goes into the image by it
     await goList('Left').selectOption({ label: 'disk.d64' });
     await expect(foot(page, 'Left')).toContainText('"TOOLS" TL 2A · 664 blocks free');

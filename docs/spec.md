@@ -11594,7 +11594,9 @@ sökvägspolicyn (4.2) är som förut, och en släppt disk har fortfarande ingen
 directory som kommer upp i listan, för återkommande mappar"): **stjärnan** bredvid *Go to…* (eller **Ctrl+D** på en
 sida) gör platsen sidan står i till en favorit, och tar den ur favoriterna om den redan är en (stjärnan är då
 fylld). Favoriterna står i *Go to…*-listan på **båda** sidorna, i en grupp *Favourites*, och i gruppen finns också
-*★ Add this place to the favourites* (eller *☆ Take this place out…*) och *Edit favourites…*. En favorit är en plats
+*★ Add this place to the favourites* (bara när platsen sidan står i inte är en favorit) och *Edit favourites…*. Ur
+listan tas en favorit bort bara i *Edit favourites…* (användaren, om ett val *☆ Take this place out of the
+favourites* som listan först hade: "ta bort denna, låt användaren ta bort i edit favorites"). En favorit är en plats
 som en sida har den: en mapp på datorn eller på C64 Ultimaten, en diskavbild eller ett band (gås in i), en 1581:s
 underkatalog. Den får namnet på sin plats (sista brödsmulan); har en annan favorit redan det namnet står mappen den
 ligger i före (`tools › demos`). *Edit favourites…* byter namn, flyttar upp och ner och tar bort (mappen själv rörs

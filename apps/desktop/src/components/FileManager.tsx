@@ -540,10 +540,11 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
             onChange={e => goPick(e.target.value)}>
             <option value="" disabled>Go to…</option>
             {starts.map((s, k) => <option key={`s${k}`} value={`s${k}`}>{s.kind === 'ultimate' ? `${s.label} (${s.note})` : s.kind === 'drive' ? `Drive ${s.label}` : s.label}</option>)}
-            {/* (the favourites, the same on both sides; then the place this side is in added or taken out, and the list edited) */}
+            {/* (the favourites, the same on both sides; then the place this side is in added when it is none, and the list
+                edited: a favourite is taken out there) */}
             <optgroup label="Favourites">
               {favs.map((f, k) => <option key={`f${k}`} value={`f${k}`} title={favWhere(f)}>{f.label}{f.place.dev === 'ult' ? ' (C64 Ultimate)' : ''}</option>)}
-              <option value="star" disabled={!l}>{fav >= 0 ? '☆ Take this place out of the favourites' : '★ Add this place to the favourites'}</option>
+              {fav < 0 && <option value="star" disabled={!l}>★ Add this place to the favourites</option>}
               {favs.length > 0 && <option value="edit">Edit favourites…</option>}
             </optgroup>
           </select>
