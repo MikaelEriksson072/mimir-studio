@@ -9096,6 +9096,17 @@ Gruppen finns på två ställen: under bilden i skärmfönstret (13.2j), där et
 att tangenterna (13.2k) stannar hos C64:an för det SPACE som programmet väntar på efter bytet; och överst i
 delen *Its drives* i C64 Ultimate-fönstret.
 
+**Tangenten.** Användaren, efter 511d8fa: "lägg till en tangent för nästa disk". I skärmfönstret är Page Down *Next
+disk* (`ultimateNextDisk`), var fokus än är i fönstret och också medan tangenterna går till C64:an: Page Down är
+ingen tangent på C64:an och skickas inte dit (Page Up är RESTORE, 13.2k). Hållen tangent upprepas inte; i ett av
+fotens val är Page Down valets egen tangent. Med färre än två diskar säger en toast det. Raden under bilden
+slutar då med `Page Up is RESTORE, Page Down the next disk.` (med minst två diskar), och knappens hjälp nämner
+tangenten. Mitt val, inte användarens ord: Page Down, och att den bara gäller i skärmfönstret. Inte byggt: en
+tangent för disken före, tangenten i C64 Ultimate-fönstret eller i resten av appen (där är Alt+N Mimirs egen).
+E2e-testet har ett steg för den (nästa disk i enhetens drive, ingenting skickat till `machine:input`, SPACE
+direkt efter går fram). Användaren på den riktiga enheten, tillfrågad om Page Down för nästa disk fungerar: "Ja, det
+fungerar".
+
 **Image… öppnar rätt mapp.** Dialogen `file:pick` delade sin senaste mapp med skriptens fildialog (`RecentKind
 'script'`), därav fel mapp. `FilePickRequest` har nu `from` (`script`, `disk`, `ultimate`: vems senaste mapp
 dialogen öppnar i och sparas som) och `near` (en fil vars mapp den öppnar i, om mappen finns kvar). *Image…*
@@ -9103,7 +9114,7 @@ dialogen öppnar i och sparas som) och `near` (en fil vars mapp den öppnar i, o
 senaste mapp (`ultimate`).
 
 Mina val, inte användarens ord: att Mimirs drive 8 följer med, att knapparna finns på båda ställena, att fokus
-stannar på bilden, *Add…*/*Mount disks…* i raden. Inte byggt: en tangent för nästa disk medan bilden har fokus,
+stannar på bilden, *Add…*/*Mount disks…* i raden. Inte byggt:
 att ett diskbyte i Mimir (Alt+N, Explorerns knappar, debuggerns skärm) går till enheten av sig självt, drive B,
 diskar som bara finns för enheten (utan att vara monterade i Mimir), enhetens eget filsystem.
 

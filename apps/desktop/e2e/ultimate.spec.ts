@@ -514,6 +514,27 @@ test('disks for the C64 Ultimate: the disks mounted in Mimir have buttons under 
       await expect(picture).toBeFocused();
     });
 
+    await test.step('Page Down is Next disk while the keys go to the C64, and is no key sent to it', async () => {
+      const hint = screen.getByLabel('Keys on the C64 Ultimate', { exact: true });
+      await expect(hint).toHaveText('The keys go to the C64. Esc is RUN/STOP, Alt is C=, Tab is CTRL, Page Up is RESTORE, Page Down the next disk.');
+      const n = fake.calls.length;
+      await page.keyboard.press('PageDown');
+      await expect.poll(() => inA(names[1])).toBe(true);
+      await expect(disks.getByRole('button', { name: `Disk 2 into the C64 Ultimate: ${names[1]}` })).toHaveAttribute('aria-pressed', 'true');
+      // (the toast of the click before may still be there: the last one is this key's)
+      await expect(toast(page, new RegExp(`^Disk 2 of 2: ${names[1].replace('.', '\\.')} is in drive A`)).last()).toBeVisible();
+      expect(fake.calls.slice(n).filter(c => c.route === 'machine:input')).toHaveLength(0);
+      await expect(picture).toBeFocused();
+      // a key of the C64's right after it arrives: the SPACE a program waits for after the disk
+      await page.keyboard.down('Space');
+      await expect.poll(() => fake.held.keys).toEqual(['space']);
+      await page.keyboard.up('Space');
+      await expect.poll(() => fake.held.keys).toEqual([]);
+      await page.keyboard.press('PageDown');
+      await expect.poll(() => inA(names[0])).toBe(true);
+      await expect(disks.getByRole('button', { name: `Disk 1 into the C64 Ultimate: ${names[0]}` })).toHaveAttribute('aria-pressed', 'true');
+    });
+
     await test.step('the C64 Ultimate window has the same buttons over its drives; Eject leaves none pressed', async () => {
       await screen.getByRole('button', { name: 'Window…' }).click();
       const drives = win(page).getByRole('region', { name: 'Drives' });

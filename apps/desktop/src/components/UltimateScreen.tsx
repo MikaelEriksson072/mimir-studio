@@ -23,7 +23,7 @@ import { ULTIMATE_MEMORY_RATES, ultimateAsk, ultimateDo, useUltimate } from '../
 import { charRom } from '../lib/charrom';
 import { builtinRom } from './SnapshotScreen';
 import { UltimateSoundOut } from '../lib/ultimate-sound';
-import { UltimateDisks } from './UltimateDisks';
+import { UltimateDisks, ultimateNextDisk } from './UltimateDisks';
 import type { ToastKind } from '../lib/types';
 
 interface Seen { fps: number; height: number | null; lost: number; rate: number | null; hidden: boolean }
@@ -228,13 +228,21 @@ export function UltimateScreen({ toast, onWindow, disks, diskAt, onPutDisk, onMo
     : 'Waiting for the first frame…';
   const keysHint = keySaid ? keySaid
     : buffer ? 'Click the picture and type: this device takes no keys over the network, so what is typed goes through the KERNAL\'s keyboard buffer (READY, and programs that ask the KERNAL for keys). No joystick.'
-    : focus ? `The keys go to the C64${win.joy ? `; the arrow keys are the joystick in port ${win.joy}, Right Ctrl its fire button` : ''}. Esc is RUN/STOP, Alt is C=, Tab is CTRL, Page Up is RESTORE.`
+    : focus ? `The keys go to the C64${win.joy ? `; the arrow keys are the joystick in port ${win.joy}, Right Ctrl its fire button` : ''}. Esc is RUN/STOP, Alt is C=, Tab is CTRL, Page Up is RESTORE${disks.length > 1 ? ', Page Down the next disk' : ''}.`
     : `Click the picture and type: the keys go to the C64's keyboard${win.joy ? `, the arrow keys to the joystick in port ${win.joy}` : ''}.`;
   const close = () => setWin({ open: false });
   return (
     <div ref={el} className={cx('sg-win front ult-screen', state === 'failed' && 'failed')} role="dialog" aria-label="C64 Ultimate screen" tabIndex={-1}
       style={{ left: x, top: y, width: win.width, height: win.height, maxHeight: `calc(100vh - ${Math.max(0, y)}px - 4px)` }}
-      onKeyDown={e => { if (e.key === 'Escape' && !document.querySelector('.modal-back')) { e.stopPropagation(); close(); } }}>
+      onKeyDown={e => {
+        if (e.key === 'Escape' && !document.querySelector('.modal-back')) { e.stopPropagation(); close(); }
+        // Page Down is Next disk (13.2l), whether or not the keys go to the C64: it is no key of the C64's (in a
+        // choice of the foot it is the choice's own key)
+        else if (e.code === 'PageDown' && !e.ctrlKey && !e.altKey && !e.metaKey && !(e.target instanceof HTMLSelectElement)) {
+          e.preventDefault(); e.stopPropagation();
+          if (!e.repeat) ultimateNextDisk(host, toast, disks, diskAt, onPutDisk);
+        }
+      }}>
       <div className="sg-head" onPointerDown={e => drag(e, false)}>
         <Icon name="ultimate" size={13} /><span className="sg-title">{name}{at ? ` at ${at}` : ''} · its screen</span>
         <button className="icon-btn sg-x" aria-label="Close the C64 Ultimate screen" title="Close the window: the device is told to stop sending its picture and sound" onClick={close}><Icon name="x" size={13} /></button>
@@ -248,7 +256,7 @@ export function UltimateScreen({ toast, onWindow, disks, diskAt, onPutDisk, onMo
         <span className={cx('ult-screen-hint', keySaid && 'err')} aria-label="Keys on the C64 Ultimate" title={keysHint}>{keysHint}</span>
         <span className="ult-screen-status" role="status" aria-label="C64 Ultimate screen status" title={status}>{status}</span>
       </p>
-      <UltimateDisks host={host} toast={toast} disks={disks} mimirAt={diskAt} onPut={onPutDisk} onMount={onMountDisks} keepFocus className="ult-screen-disks" />
+      <UltimateDisks host={host} toast={toast} disks={disks} mimirAt={diskAt} onPut={onPutDisk} onMount={onMountDisks} keepFocus nextKey="Page Down" className="ult-screen-disks" />
       <div className="ult-screen-foot">
         <select className="ult-screen-from" aria-label="Picture from" value={memory ? `m${win.rate}` : 'stream'}
           onChange={e => setWin(e.target.value === 'stream' ? { from: 'stream' } : { from: 'memory', rate: +e.target.value.slice(1) })}
