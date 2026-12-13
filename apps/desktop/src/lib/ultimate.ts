@@ -23,6 +23,9 @@ interface UltimateState {
   error: string | null;
   /** what is asked of the device now (`Reading memory`): one thing at a time */
   busy: string | null;
+  /** the image Mimir last put in the device's drive A (the bytes of a disk mounted in Mimir), for the disks'
+   *  buttons; null: none, or the drive was emptied, or another device is asked now */
+  diskIn: Uint8Array | null;
   /** the window with the device's picture and sound (spec 13.2j): open or not, where it is, and whether the sound is heard */
   screen: UltimateScreenWin;
   setScreen: (p: Partial<UltimateScreenWin>) => void;
@@ -59,7 +62,7 @@ function keptScreen(): UltimateScreenWin {
   return win;
 }
 
-export const useUltimate = create<UltimateState>(set => ({ host: '', wanted: 0, at: null, info: null, drives: [], error: null, busy: null, screen: keptScreen(),
+export const useUltimate = create<UltimateState>(set => ({ host: '', wanted: 0, at: null, info: null, drives: [], error: null, busy: null, diskIn: null, screen: keptScreen(),
   setScreen: p => set(s => {
     const screen = { ...s.screen, ...p };
     try { globalThis.localStorage?.setItem(SCREEN_KEY, JSON.stringify({ width: screen.width, height: screen.height, sound: screen.sound, from: screen.from, rate: screen.rate, joy: screen.joy })); } catch { /* not kept */ }
@@ -105,6 +108,18 @@ export function ultimateName(host: string): string {
   return `the ${s.info ? ultimateTitle({ product: s.info.product, hostname: s.info.hostname, firmware: '' }) : 'C64 Ultimate'} at ${s.at ?? host.trim()}`;
 }
 
+/** A disk image into one of the device's drives (a copy on the device), said in a toast (`lead`: before the name,
+ *  as `Disk 2 of 3: `). `mounted`: the bytes as a disk mounted in Mimir has them, kept as the disk in drive A.
+ *  False: it did not go in (said). */
+export async function ultimateMountDisk(host: string, toast: Toast, drive: 'a' | 'b', name: string, bytes: Uint8Array, lead = '', mounted: Uint8Array | null = bytes): Promise<boolean> {
+  const type = ultimateDiskType(name) ?? (bytes.length >= 8 && String.fromCharCode(...bytes.subarray(0, 8)) === 'GCR-1541' ? 'g64' : bytes.length === 174848 || bytes.length === 175531 || bytes.length === 196608 || bytes.length === 197376 ? 'd64' : null);
+  if (!type) { toast(`${name} is not a disk image the device's drives take: a .d64, .g64, .d71, .g71 or .d81 is`, 'warn'); return false; }
+  const r = await ultimateDo(`Sending ${name}`, { op: 'mount', drive, image: bytes, type });
+  if (r.ok && drive === 'a') useUltimate.getState().set({ diskIn: mounted });
+  toast(r.ok ? `${lead}${name} is in drive ${drive.toUpperCase()} of ${ultimateName(host)}: a copy on the device, so this computer's file is not written to` : r.error, r.ok ? 'ok' : 'err');
+  return r.ok;
+}
+
 /** Send a file…: picked in a dialog and sent by what its name says it is: a program is loaded and run, a cartridge
  *  started, a disk image put in drive A, a SID tune or a module played. Says what was done. */
 export async function ultimateSendFile(host: string, toast: Toast): Promise<void> {
@@ -112,7 +127,7 @@ export async function ultimateSendFile(host: string, toast: Toast): Promise<void
   if (!kr) return;
   let picked;
   try {
-    picked = await kr.pickFiles({ title: 'Send a file to the C64 Ultimate', filters: [{ name: 'Programs, cartridges, disks, music', extensions: ['prg', 'p00', 'crt', 'd64', 'g64', 'd71', 'g71', 'd81', 'sid', 'mod'] }, { name: 'All files', extensions: ['*'] }] });
+    picked = await kr.pickFiles({ title: 'Send a file to the C64 Ultimate', from: 'ultimate', filters: [{ name: 'Programs, cartridges, disks, music', extensions: ['prg', 'p00', 'crt', 'd64', 'g64', 'd71', 'g71', 'd81', 'sid', 'mod'] }, { name: 'All files', extensions: ['*'] }] });
   } catch (e) { toast(errorText(e), 'err'); return; }
   const f = picked?.files[0];
   if (!f) { if (picked?.skipped.length) toast(`Not read: ${picked.skipped.join('; ')}`, 'warn'); return; }

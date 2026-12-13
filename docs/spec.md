@@ -9074,6 +9074,49 @@ Inte byggt: en riktig joystick eller gamepad på datorn till C64:an, musen (anro
 tangenter klickade på en ritad C64-tangentbordsbild, text inklistrad på bilden (C64 Ultimate-fönstrets *Its
 keyboard* skriver en text), enhetens meny som text (`machine:menu_screen`).
 
+### 13.2l Diskbyte på C64 Ultimate
+
+Användaren: "skulle vilja göra det lättare att byta disk för ultimate, det jag gör nu är att köra i debug läge, då
+får jag upp diskarna i c64 screen. Så när det är tid för att öppna nästa disk trycket jag på next i c64 screen
+meny'n. sen går jag in i ultimate meny och trycker på den nya disken. Men detta fungerar ju bara i debugläget.
+Försökte trycka på image... men då kom jag till fel mapp, så jag var tvungen att söka upp rätt mapp."
+
+**Diskarnas knappar.** `components/UltimateDisks.tsx` (gruppen *Disks for the C64 Ultimate*) har en knapp för
+varje disk som är monterad i Mimir (13.5r), numrerad i den ordning de går in, och *Next disk* (efter den sista
+den första). Ett klick skickar den avbilden till enhetens drive A (en kopia på enheten, `op: 'mount'`) och lägger
+samma disk i Mimirs egen drive 8 (`putDisk`, tyst), så att de två går i takt; ingen debugger behöver gå. Den disk
+som Mimir senast lade i drive A är nedtryckt (`useUltimate.diskIn`: avbildens bytes som Mimir har dem; satt av
+knapparna, av *Put … in it* för drive A och av Build & Run på enheten; tömd av *Eject* på drive A, av en avbild som
+inte är någon av de monterade, och när adressen byts). Vad enheten själv har i driven vet Mimir inte: en avbild som
+skickats har ett namn enheten hittat på. *Next disk* går vidare från den nedtryckta, annars från den i Mimirs drive
+8. Raden säger `<namn> in drive A`, eller `a click puts that disk in drive A`, eller `no disk is mounted in Mimir`,
+och har *Add…* (Mimirs dialog *Add disk images*, bredvid de monterade) eller, utan diskar, *Mount disks…*.
+
+Gruppen finns på två ställen: under bilden i skärmfönstret (13.2j), där ett klick inte tar fokus från bilden, så
+att tangenterna (13.2k) stannar hos C64:an för det SPACE som programmet väntar på efter bytet; och överst i
+delen *Its drives* i C64 Ultimate-fönstret.
+
+**Image… öppnar rätt mapp.** Dialogen `file:pick` delade sin senaste mapp med skriptens fildialog (`RecentKind
+'script'`), därav fel mapp. `FilePickRequest` har nu `from` (`script`, `disk`, `ultimate`: vems senaste mapp
+dialogen öppnar i och sparas som) och `near` (en fil vars mapp den öppnar i, om mappen finns kvar). *Image…*
+öppnar i mappen för disken i Mimirs drive 8, annars där en diskavbild senast valdes; *Send a file…* har en egen
+senaste mapp (`ultimate`).
+
+Mina val, inte användarens ord: att Mimirs drive 8 följer med, att knapparna finns på båda ställena, att fokus
+stannar på bilden, *Add…*/*Mount disks…* i raden. Inte byggt: en tangent för nästa disk medan bilden har fokus,
+att ett diskbyte i Mimir (Alt+N, Explorerns knappar, debuggerns skärm) går till enheten av sig självt, drive B,
+diskar som bara finns för enheten (utan att vara monterade i Mimir), enhetens eget filsystem.
+
+Användaren på den riktiga enheten (en Commodore 64 Ultimate, firmware 1.1.0), tillfrågad om diskbytet med knapparna
+under bilden fungerar: "Ja, det fungerar". Vilket program och vilka diskar det prövades med är inte sagt, och
+*Image…*s mapp är inte nämnd i svaret.
+
+Inte prövat på den riktiga enheten av den som bygger (nätverkslösenordet skrivs av användaren). Test: e2e
+`ultimate.spec.ts` har ett nytt test mot den efterbildade enheten (utan diskar *Mount disks…*; två diskar
+monterade ger två knappar; ett klick: avbilden i enhetens drive A, knappen nedtryckt, Explorerns knapp för samma
+disk nedtryckt, bilden har kvar fokus; *Next disk*; samma knappar i fönstret; *Eject* lämnar ingen nedtryckt;
+*Image…* öppnar i den monterade diskens mapp); `main.test.ts` har `from` och `near` i `filePickSchema`s test.
+
 ### 13.3 VICE binary monitor (M3)
 
 Med `-binarymonitor` (TCP 6502) kan appen: sätta brytpunkter från listningen, läsa minne och register live, synka listningsmarkören med PC vid stopp, och "hot reload" genom att skriva om ett minnesområde utan omstart. Det ger också dynamisk täckning: adresser som körs i VICE men inte hittats statiskt kan föreslås som nya startpunkter.

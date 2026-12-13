@@ -4,11 +4,11 @@
  * device is, the machine's buttons, a disk put in its drive, its memory compared, written, read and opened as a
  * program, a text typed; Build & Run on it (Alt+F5 and the menu on Build & Run's arrow); Settings' page with Test;
  * and the Assembler's Run on it. */
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, repoDir, test } from './fixtures';
-import { fromAsmRunMenu, fromBuildMenu, fromFileMenu, fromSubmenu, goTo, listing, stubDialogs, toast, waitForListing } from './helpers';
+import { dialogOptions, fromAsmRunMenu, fromBuildMenu, fromFileMenu, fromSubmenu, goTo, listing, stubDialogs, toast, waitForListing } from './helpers';
 import { fakeUltimate, type FakeUltimate } from '../../../packages/core/test/helpers/fake-ultimate';
 
 const shot = async (page: Page, name: string) => { if (process.env.MIMIR_E2E_SHOTS) await page.screenshot({ path: join(process.env.MIMIR_E2E_SHOTS, `${name}.png`) }); };
@@ -461,6 +461,84 @@ test('keys and joystick on the C64 Ultimate\'s screen: the PC\'s keys held are h
       await expect(hint).toContainText('The C64 does not take the keys typed', { timeout: 20_000 });
       await screen.getByRole('button', { name: 'Close the C64 Ultimate screen' }).click();
       await expect(screen).toBeHidden();
+    });
+  } finally { await fake.close(); }
+});
+
+test('disks for the C64 Ultimate: the disks mounted in Mimir have buttons under its picture and in its window, a click puts one in drive A and in Mimir\'s drive 8, Image… opens where the disks are', async ({ page, app }) => {
+  const fake = await fakeUltimate();
+  const screen = page.getByRole('dialog', { name: 'C64 Ultimate screen' });
+  const picture = screen.getByLabel('The C64 Ultimate: keys typed here go to its keyboard');
+  const disksOf = (l: Locator) => l.getByRole('group', { name: 'Disks for the C64 Ultimate' });
+  const dir = join(repoDir, 'fixtures', 'd64');
+  const inA = (name: string) => Buffer.from(fake.drives.a.image ?? []).equals(readFileSync(join(dir, name)));
+  try {
+    await waitForListing(page);
+    await connect(page, fake);
+    await win(page).getByRole('button', { name: 'Show its screen' }).click();
+    await expect(screen).toBeVisible();
+    const disks = disksOf(screen);
+    let names: string[] = [];
+
+    await test.step('no debugger runs and no disk is mounted: Mount disks… is under the picture, and each disk mounted gets a button', async () => {
+      await expect(disks).toContainText('no disk is mounted in Mimir');
+      await stubDialogs(app, { open: [join(dir, 'kernal-load.d64'), join(dir, 'mimir-demo.d64')] });
+      await disks.getByRole('button', { name: 'Mount disks…' }).click();
+      await expect(disks.getByRole('button', { name: /^Disk \d into the C64 Ultimate: / })).toHaveCount(2);
+      names = (await disks.getByRole('button', { name: /^Disk \d into the C64 Ultimate: / }).evaluateAll(els => els.map(e => e.getAttribute('aria-label') ?? ''))).map(l => l.replace(/^.*: /, ''));
+      expect([...names].sort()).toEqual(['kernal-load.d64', 'mimir-demo.d64']);
+      await expect(disks).toContainText('a click puts that disk in drive A');
+      await expect(disks.getByRole('button', { name: 'Add…' })).toBeVisible();
+      expect(fake.drives.a.image).toBeNull();
+    });
+
+    await test.step('a click sends that disk to drive A and puts it in Mimir\'s drive 8; the keys stay with the C64', async () => {
+      await picture.click();
+      await expect(picture).toBeFocused();
+      await disks.getByRole('button', { name: `Disk 2 into the C64 Ultimate: ${names[1]}` }).click();
+      await expect(toast(page, new RegExp(`^Disk 2 of 2: ${names[1].replace('.', '\\.')} is in drive A of the Ultimate 64 Elite "fake-u64" at .+: a copy on the device`))).toBeVisible();
+      expect(inA(names[1])).toBe(true);
+      await expect(disks.getByRole('button', { name: `Disk 2 into the C64 Ultimate: ${names[1]}` })).toHaveAttribute('aria-pressed', 'true');
+      await expect(disks).toContainText(`${names[1]} in drive A`);
+      await expect(picture).toBeFocused();
+      // Mimir's own drive 8 has the same disk: the Explorer's buttons say so
+      await expect(page.getByRole('group', { name: 'Disks mounted' }).first().getByRole('button', { name: `Disk 2: ${names[1]}` })).toHaveAttribute('aria-pressed', 'true');
+      await shot(page, 'ultimate-disks');
+    });
+
+    await test.step('Next disk: after the last, the first', async () => {
+      await disks.getByRole('button', { name: 'Next disk' }).click();
+      await expect.poll(() => inA(names[0])).toBe(true);
+      await expect(disks.getByRole('button', { name: `Disk 1 into the C64 Ultimate: ${names[0]}` })).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.getByRole('group', { name: 'Disks mounted' }).first().getByRole('button', { name: `Disk 1: ${names[0]}` })).toHaveAttribute('aria-pressed', 'true');
+      await expect(picture).toBeFocused();
+    });
+
+    await test.step('the C64 Ultimate window has the same buttons over its drives; Eject leaves none pressed', async () => {
+      await screen.getByRole('button', { name: 'Window…' }).click();
+      const drives = win(page).getByRole('region', { name: 'Drives' });
+      const there = disksOf(drives);
+      await expect(there.getByRole('button', { name: `Disk 1 into the C64 Ultimate: ${names[0]}` })).toHaveAttribute('aria-pressed', 'true');
+      await there.getByRole('button', { name: `Disk 2 into the C64 Ultimate: ${names[1]}` }).click();
+      await expect.poll(() => inA(names[1])).toBe(true);
+      await expect(there.getByRole('button', { name: `Disk 2 into the C64 Ultimate: ${names[1]}` })).toHaveAttribute('aria-pressed', 'true');
+      await drives.getByRole('button', { name: 'Eject' }).first().click();
+      await expect(toast(page, 'Drive A of the C64 Ultimate: the disk is taken out')).toBeVisible();
+      await expect(there.getByRole('button', { name: /^Disk \d into the C64 Ultimate: /, pressed: true })).toHaveCount(0);
+      await expect(there).toContainText('a click puts that disk in drive A');
+    });
+
+    await test.step('Image… opens in the folder of the disk mounted in Mimir, not where a script last opened a file', async () => {
+      const drives = win(page).getByRole('region', { name: 'Drives' });
+      await stubDialogs(app, { open: [join(dir, 'bitfire-demo.d64')] });
+      await drives.getByRole('button', { name: 'Image…' }).first().click();
+      await expect(toast(page, /^bitfire-demo\.d64 is in drive A of the Ultimate 64 Elite/)).toBeVisible();
+      expect(inA('bitfire-demo.d64')).toBe(true);
+      const asked = (await dialogOptions(app)).filter(o => o.title === 'A disk image for drive A of the C64 Ultimate');
+      expect(asked).toHaveLength(1);
+      expect(asked[0].defaultPath?.toLowerCase()).toBe(dir.toLowerCase());
+      // an image that is none of the disks mounted: no button is pressed
+      await expect(disksOf(drives).getByRole('button', { name: /^Disk \d into the C64 Ultimate: /, pressed: true })).toHaveCount(0);
     });
   } finally { await fake.close(); }
 });

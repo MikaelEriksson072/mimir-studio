@@ -8,7 +8,8 @@ import { makePrg, ultimateDiskType, ultimateDriveText, ultimateDumpName, ultimat
 import { Modal } from './Modal';
 import { Icon } from '../lib/icons';
 import type { ToastKind } from '../lib/types';
-import { typedAddress, typedBytes, ultimateAsk, ultimateDo, ultimateName, ultimateRefresh, ultimateScreen, ultimateSendFile, useUltimate } from '../lib/ultimate';
+import { typedAddress, typedBytes, ultimateAsk, ultimateDo, ultimateName, ultimateRefresh, ultimateScreen, ultimateSendFile, useUltimate, ultimateMountDisk } from '../lib/ultimate';
+import { UltimateDisks } from './UltimateDisks';
 import { cx, errorText, fmtBytes } from '../lib/util';
 
 const kr = window.kr;
@@ -27,6 +28,13 @@ export interface UltimateModalProps {
   runWhat: string;
   /** the disk in Mimir's drive 8, as it is (null: none) */
   disk: { name: string; bytes: Uint8Array } | null;
+  /** the disks mounted in Mimir, for drive A's buttons: the one in drive 8 (-1: none), a disk put in Mimir's drive
+   *  too, Mimir's dialog for more, and the file of the one in drive 8 (where Image… opens) */
+  disks: readonly { name: string; bytes: Uint8Array }[];
+  diskAt: number;
+  onPutDisk: (i: number) => void;
+  onMountDisks: ((add: boolean) => void) | null;
+  near: string | null;
   /** the program in the window, for Compare: each file's name, where it loads and its bytes */
   files: { name: string; load: number; bytes: Uint8Array }[];
   /** the memory read opened as a program (null: not here, an Assembler project) */
@@ -38,7 +46,7 @@ export interface UltimateModalProps {
 
 interface Diff { name: string; same: boolean; differ: number; total: number; first: number | null }
 
-export function UltimateModal({ host, password, onAddress, toast, onRun, runWhat, disk, files, onOpen, onShow, onClose }: UltimateModalProps) {
+export function UltimateModal({ host, password, onAddress, toast, onRun, runWhat, disk, disks, diskAt, onPutDisk, onMountDisks, near, files, onOpen, onShow, onClose }: UltimateModalProps) {
   const u = useUltimate();
   const [addr, setAddr] = useState(host), [pw, setPw] = useState(password);
   const [found, setFound] = useState<UltimateFound[] | null>(null), [finding, setFinding] = useState(false);
@@ -74,18 +82,15 @@ export function UltimateModal({ host, password, onAddress, toast, onRun, runWhat
   };
   const drive = async (id: 'a' | 'b', cmd: 'eject' | 'reset' | 'on' | 'off', done: string) => {
     const r = await ultimateDo(`Drive ${id.toUpperCase()}`, { op: 'drive', drive: id, cmd });
+    if (r.ok && id === 'a' && cmd === 'eject') useUltimate.getState().set({ diskIn: null });
     toast(r.ok ? `Drive ${id.toUpperCase()} of the C64 Ultimate: ${done}` : r.error, r.ok ? 'ok' : 'err');
   };
-  const mount = async (id: 'a' | 'b', name: string, bytes: Uint8Array) => {
-    const type = ultimateDiskType(name) ?? (bytes.length >= 8 && String.fromCharCode(...bytes.subarray(0, 8)) === 'GCR-1541' ? 'g64' : bytes.length === 174848 || bytes.length === 175531 || bytes.length === 196608 || bytes.length === 197376 ? 'd64' : null);
-    if (!type) { toast(`${name} is not a disk image the device's drives take: a .d64, .g64, .d71, .g71 or .d81 is`, 'warn'); return; }
-    const r = await ultimateDo(`Sending ${name}`, { op: 'mount', drive: id, image: bytes, type });
-    toast(r.ok ? `${name} is in drive ${id.toUpperCase()} of ${ultimateName(host)}: a copy on the device, so this computer's file is not written to` : r.error, r.ok ? 'ok' : 'err');
-  };
+  const mount = (id: 'a' | 'b', name: string, bytes: Uint8Array, mounted: Uint8Array | null = null) => ultimateMountDisk(host, toast, id, name, bytes, '', mounted);
   const mountPicked = async (id: 'a' | 'b') => {
     if (!kr) return;
     try {
-      const p = await kr.pickFiles({ title: `A disk image for drive ${id.toUpperCase()} of the C64 Ultimate`, filters: [{ name: 'Disk images', extensions: ['d64', 'g64', 'd71', 'g71', 'd81'] }] });
+      // (it opens where the disk mounted in Mimir is, else where disk images were last picked)
+      const p = await kr.pickFiles({ title: `A disk image for drive ${id.toUpperCase()} of the C64 Ultimate`, from: 'disk', ...(near ? { near } : {}), filters: [{ name: 'Disk images', extensions: ['d64', 'g64', 'd71', 'g71', 'd81'] }] });
       const f = p?.files[0];
       if (f) await mount(id, f.name, f.bytes);
     } catch (e) { toast(errorText(e), 'err'); }
@@ -199,11 +204,12 @@ export function UltimateModal({ host, password, onAddress, toast, onRun, runWhat
 
         <section className="ult-sec" aria-label="Drives">
           <h3>Its drives</h3>
+          {(disks.length > 0 || onMountDisks) && <UltimateDisks host={host} toast={toast} disks={disks} mimirAt={diskAt} onPut={onPutDisk} onMount={on || disks.length ? onMountDisks : null} className="ult-drive-disks" />}
           {drives.length ? drives.map(d => { const id = d.id as 'a' | 'b'; return (
             <div key={d.id} className="ult-drive">
               <span className="ult-drive-text" title={d.path ? `${d.path}/${d.image}` : undefined}><Icon name="disk" size={14} />{ultimateDriveText(d)}</span>
-              {disk && <button className="btn small" disabled={!on} onClick={() => void mount(id, disk.name, disk.bytes)} title={`Put ${disk.name}, the disk in Mimir's drive 8, in this drive: a copy on the device`}>Put {disk.name} in it</button>}
-              <button className="btn small" disabled={!on} onClick={() => void mountPicked(id)} title="Put a disk image from this computer in this drive: a copy on the device">Image…</button>
+              {disk && <button className="btn small" disabled={!on} onClick={() => void mount(id, disk.name, disk.bytes, id === 'a' ? disk.bytes : null)} title={`Put ${disk.name}, the disk in Mimir's drive 8, in this drive: a copy on the device`}>Put {disk.name} in it</button>}
+              <button className="btn small" disabled={!on} onClick={() => void mountPicked(id)} title="Put a disk image from this computer in this drive: a copy on the device. The dialog opens where the disk mounted in Mimir is, else where a disk image was last picked">Image…</button>
               <button className="btn small" disabled={!on || !d.image} onClick={() => void drive(id, 'eject', 'the disk is taken out')} title="Take the disk out"><Icon name="eject" size={13} />Eject</button>
               <button className="btn small" disabled={!on} onClick={() => void drive(id, d.enabled ? 'off' : 'on', d.enabled ? 'switched off (not on the serial bus)' : 'switched on')} title={d.enabled ? 'Switch the drive off: it is not on the serial bus then' : 'Switch the drive on'}>{d.enabled ? 'Switch off' : 'Switch on'}</button>
               <button className="btn small" disabled={!on || !d.enabled} onClick={() => void drive(id, 'reset', 'reset')} title="Reset the drive: a loader's code in it is over">Reset</button>

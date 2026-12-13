@@ -437,6 +437,7 @@ export const fileSaveSchema = z.object({ name: fileName, bytes: z.instanceof(Uin
 /** files a script asks for (gui.openFile): the dialog's title and kinds of file, and whether several may be picked */
 export const filePickSchema = z.object({
   title: z.string().max(200).optional(), many: z.boolean().optional(),
+  from: z.enum(['script', 'disk', 'ultimate']).optional(), near: z.string().min(1).max(4096).optional(),
   filters: z.array(z.object({ name: z.string().min(1).max(60), extensions: z.array(z.string().regex(/^(\*|[a-z0-9]{1,12})$/)).min(1).max(40) }).strict()).max(20).optional(),
 }).strict().default({});
 /** the most of a file, and of all the files picked at once, that a script is given */

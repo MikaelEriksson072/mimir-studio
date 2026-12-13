@@ -657,6 +657,10 @@ describe('schemas', () => {
     // files a script asks for (gui.openFile): nothing said is any file; a kind of file is letters and digits, or *
     expect(filePickSchema.parse(undefined)).toEqual({});
     expect(filePickSchema.safeParse({ title: 'Open a level', many: true, filters: [{ name: 'Levels', extensions: ['bin', 'prg'] }, { name: 'All', extensions: ['*'] }] }).success).toBe(true);
+    // (whose last folder it opens in, and a file to open beside)
+    expect(filePickSchema.safeParse({ from: 'disk', near: 'C:\\disks\\side1.d64' }).success).toBe(true);
+    expect(filePickSchema.safeParse({ from: 'ultimate' }).success).toBe(true);
+    expect(filePickSchema.safeParse({ from: 'elsewhere' }).success).toBe(false);
     expect(filePickSchema.safeParse({ filters: [{ name: 'Bad', extensions: ['../x'] }] }).success).toBe(false);
     expect(filePickSchema.safeParse({ filters: [{ name: 'None', extensions: [] }] }).success).toBe(false);
     expect(filePickSchema.safeParse({ path: 'C:/secret.txt' }).success).toBe(false);

@@ -342,7 +342,9 @@ export interface FileSaveResult { path: string }
 /** Files picked in a dialog and read (a script's gui.openFile, spec 10.3): `many`: several may be picked; `filters`: the
  *  kinds of file the dialog offers (All files is always there). null: the dialog was cancelled. `skipped`: what was
  *  not read (larger than a script is given), by name. */
-export interface FilePickRequest { title?: string; many?: boolean; filters?: { name: string; extensions: string[] }[] }
+/** `from`: whose last folder the dialog opens in and is kept as (a script's dialogs; the disk images'; the files sent
+ *  to a C64 Ultimate); `near`: a file whose folder it opens in instead, where that folder is still there */
+export interface FilePickRequest { title?: string; many?: boolean; filters?: { name: string; extensions: string[] }[]; from?: 'script' | 'disk' | 'ultimate'; near?: string }
 export interface FilePickResult { files: { name: string; bytes: Uint8Array }[]; skipped: string[] }
 
 /** The scripting guide saved as a PDF (spec 10.3): the page to print (lib/guide.ts guidePrintPage) and the file's

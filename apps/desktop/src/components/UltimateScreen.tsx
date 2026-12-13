@@ -23,12 +23,24 @@ import { ULTIMATE_MEMORY_RATES, ultimateAsk, ultimateDo, useUltimate } from '../
 import { charRom } from '../lib/charrom';
 import { builtinRom } from './SnapshotScreen';
 import { UltimateSoundOut } from '../lib/ultimate-sound';
+import { UltimateDisks } from './UltimateDisks';
 import type { ToastKind } from '../lib/types';
 
 interface Seen { fps: number; height: number | null; lost: number; rate: number | null; hidden: boolean }
 const NONE: Seen = { fps: 0, height: null, lost: 0, rate: null, hidden: false };
 
-export function UltimateScreen({ toast, onWindow }: { toast: (msg: string, kind?: ToastKind) => void; onWindow: () => void }) {
+export interface UltimateScreenProps {
+  toast: (msg: string, kind?: ToastKind) => void;
+  onWindow: () => void;
+  /** the disks mounted in Mimir, for the buttons under the picture (spec 13.2l): the one in Mimir's drive 8 (-1:
+   *  none), a disk put in Mimir's drive too, and Mimir's dialog for more */
+  disks: readonly { name: string; bytes: Uint8Array }[];
+  diskAt: number;
+  onPutDisk: (i: number) => void;
+  onMountDisks: ((add: boolean) => void) | null;
+}
+
+export function UltimateScreen({ toast, onWindow, disks, diskAt, onPutDisk, onMountDisks }: UltimateScreenProps) {
   const win = useUltimate(s => s.screen), setWin = useUltimate(s => s.setScreen), host = useUltimate(s => s.host), info = useUltimate(s => s.info), at = useUltimate(s => s.at), busy = useUltimate(s => s.busy);
   const el = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), sound = useRef<UltimateSoundOut | null>(null);
   const heard = useRef(win.sound);
@@ -236,6 +248,7 @@ export function UltimateScreen({ toast, onWindow }: { toast: (msg: string, kind?
         <span className={cx('ult-screen-hint', keySaid && 'err')} aria-label="Keys on the C64 Ultimate" title={keysHint}>{keysHint}</span>
         <span className="ult-screen-status" role="status" aria-label="C64 Ultimate screen status" title={status}>{status}</span>
       </p>
+      <UltimateDisks host={host} toast={toast} disks={disks} mimirAt={diskAt} onPut={onPutDisk} onMount={onMountDisks} keepFocus className="ult-screen-disks" />
       <div className="ult-screen-foot">
         <select className="ult-screen-from" aria-label="Picture from" value={memory ? `m${win.rate}` : 'stream'}
           onChange={e => setWin(e.target.value === 'stream' ? { from: 'stream' } : { from: 'memory', rate: +e.target.value.slice(1) })}

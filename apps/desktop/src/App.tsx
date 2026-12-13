@@ -999,13 +999,13 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   };
   /** Disk `i` of the ones mounted into drive 8, as a hand changes it: the Explorer shows it, and a run of the whole C64
    *  being debugged gets it in its drive (`why`: said in the toast) */
-  const putDisk = (i: number, why = '') => {
+  const putDisk = (i: number, why = '', quiet = false) => {
     const { disks: set, disk: cur } = mediaNow.current, e = set[i];
     if (!e || cur?.bytes === e.bytes) return;
     try {
       const d = readDisk(e, set.slice(i + 1));
       setDisk(d);
-      toast(`Drive 8: disk ${i + 1} of ${set.length}${why}, ${e.name}: ${diskWords(d)}`, 'info');
+      if (!quiet) toast(`Drive 8: disk ${i + 1} of ${set.length}${why}, ${e.name}: ${diskWords(d)}`, 'info');
     } catch (err) { toast(`${e.name}: ${errorText(err)}`, 'err'); }
   };
   /** the next disk mounted into drive 8 (`step` -1: the one before); after the last, the first */
@@ -5048,6 +5048,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         how = `${R.fileNames[0] ?? p0?.name ?? 'the program'} ${s.how}${others.length ? `, with ${others.join(', ')} written to memory where ${others.length === 1 ? 'it loads' : 'they load'}` : ''}`;
       }
       const r = await ultimateDo('Build & Run', { op: 'start', start });
+      if (r.ok && start.disk && disk) useUltimate.getState().set({ diskIn: disk.bytes });
       const to = ultimateName(toolchain.ultimateHost);
       if (!r.ok) { say(`> ${emu}: ${r.error}`); toast(r.error, 'err'); return; }
       say(`> ${to} runs it: ${how}\n${(r.did ?? []).map(x => `  ${x}`).join('\n')}${notes.length ? `\n  (${notes.join('; ')})` : ''}`);
@@ -5677,7 +5678,10 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   const ultScreen = useUltimate(s => s.screen.open);
   const ultHost = toolchain.ultimateHost.trim();
   // (the address for the views without settings of their own, and the window opened when one of them asks for it)
-  useEffect(() => { useUltimate.getState().set({ host: ultHost }); }, [ultHost]);
+  // (another address: what Mimir put in the drive of the device before is not in this one's)
+  useEffect(() => { useUltimate.getState().set({ host: ultHost, diskIn: null }); }, [ultHost]);
+  /** the disks mounted, for the C64 Ultimate's drive A (spec 13.2l): a disk sent there goes in Mimir's drive 8 too */
+  const ultDisks = { disks, diskAt: disk ? disks.findIndex(d => d.bytes === disk.bytes) : -1, onPutDisk: (i: number) => putDisk(i, '', true), onMountDisks: kr ? (add: boolean) => void mountDisk(add) : null };
   useEffect(() => useUltimate.subscribe((s, p) => { if (s.wanted !== p.wanted) setModal('ultimate'); }), []);
   const ultimateMachine = async (cmd: 'reset' | 'pause' | 'resume' | 'menu_button', what: string, done: string) => {
     const r = await ultimateDo(what, { op: 'machine', cmd });
@@ -7028,11 +7032,11 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         onSave={(s, prefs, asm) => void saveSettings(s, prefs, asm)} onClose={() => { setModal(null); setSettingsPage(undefined); }} />}
       {modal === 'goto' && <GotoModal R={R} resolve={(a, bank) => { const r = resolveAddr(a, bank); return shownTarget(R.viewOffsets, r)?.at ?? r; }} onGo={a => { setModal(null); nav(a); }} onSelect={(s, e) => { setModal(null); selectRange(s, e); }} onClose={() => setModal(null)} />}
       {modal === 'palette' && <CommandPalette commands={commands} onClose={() => setModal(null)} />}
-      {ultScreen && <UltimateScreen toast={toast} onWindow={() => setModal('ultimate')} />}
+      {ultScreen && <UltimateScreen toast={toast} onWindow={() => setModal('ultimate')} {...ultDisks} />}
       {modal === 'ultimate' && <UltimateModal host={toolchain.ultimateHost} password={toolchain.ultimatePassword} onAddress={saveUltimate} toast={toast}
         onRun={asmMode ? (stored.asm ? () => asmAsk('ultimate') : null) : project.files.length || project.cart ? () => void runOnUltimate() : null}
         runWhat={asmMode ? `Build the main file with ${asmTool2} and start it on the device: the C64 is reset, the program put in memory and started with RUN (Alt+F5)` : `Build with ${asmTool} and verify, then send it to the device (Alt+F5): ${project.cart ? 'the rebuilt cartridge is started' : `${disk ? `${disk.name} goes in its drive A, ` : ''}the program is put in memory and started as Build & Run starts it`}`}
-        disk={disk ? { name: disk.name, bytes: disk.bytes } : null}
+        disk={disk ? { name: disk.name, bytes: disk.bytes } : null} {...ultDisks} near={disk?.path ?? null}
         files={asmMode || project.cart ? [] : A.files.map((f, i) => ({ name: R.fileNames[i] ?? f.name, load: f.load, bytes: f.bytes }))}
         onOpen={asmMode ? null : (name, prg, what) => { try { setModal(null); addFiles([withId(parsePrg(name, prg))], false, { note: `${name} (${what}) opened as a new project`, show: true }); } catch (e) { toast(errorText(e), 'err'); } }}
         onShow={asmMode ? null : a => nav(a)} onClose={() => setModal(null)} />}

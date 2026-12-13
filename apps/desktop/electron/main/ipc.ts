@@ -351,9 +351,14 @@ export function registerIpc(deps: IpcDeps): void {
   });
   // files a script asks for (gui.openFile, 10.3): picked in a dialog and read; the script gets their names and bytes
   handle(CHANNELS.filePick, filePickSchema, async (req, e): Promise<FilePickResult | null> => {
-    const paths = await pick(e, 'script', { title: req.title ?? 'Open a file', properties: req.many ? ['openFile', 'multiSelections'] : ['openFile'], filters: [...(req.filters ?? []).filter(f => !f.extensions.includes('*')), { name: 'All files', extensions: ['*'] }] });
+    const kind: RecentKind = req.from ?? 'script';
+    const options: OpenDialogOptions = { title: req.title ?? 'Open a file', properties: req.many ? ['openFile', 'multiSelections'] : ['openFile'], filters: [...(req.filters ?? []).filter(f => !f.extensions.includes('*')), { name: 'All files', extensions: ['*'] }] };
+    // (`near`: the folder of a file the window has, as the disk mounted: only where the dialog opens)
+    let near: string | null = null;
+    try { const d = req.near ? dirname(req.near) : null; if (d && statSync(d).isDirectory()) near = d; } catch { /* gone: the kind's last folder */ }
+    const paths = near ? await pickPaths(e, { ...options, defaultPath: near }) : await pick(e, kind, options);
     if (!paths.length) return null;
-    recent.remember('script', dirname(paths[0]));
+    recent.remember(kind, dirname(paths[0]));
     const files: FilePickResult['files'] = [], skipped: string[] = [];
     let total = 0;
     for (const path of paths) {
