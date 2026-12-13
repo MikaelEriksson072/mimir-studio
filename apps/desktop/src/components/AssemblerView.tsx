@@ -41,7 +41,7 @@ import { BreakpointsPanel, type BreakAddKind } from './Breakpoints';
 import { BreakCondModal } from './ReasmDebug';
 import { asmBreakKey, asmBreakPlace, asmBreakRows, asmWatchSpan, parseAsmBreakPlace, type AsmLineBreak } from '../lib/asmbreaks';
 import { initValue } from '../lib/scriptinit';
-import { ASM_WATCH_MAX, SCREEN_STOPS_MAX, compileCond, h2, screenKey, type AsmWatchRow, asmWatchRows, asmWatchedStops, asmWatchText, condStops, condText, keepWatchSeen, parseAsmWatch, readyConds, screenHitText, screenSquareText, tidyAsmScreenStops, tidyAsmWatchpoints, tidyBreakName, tidyCond, watchAfter, watchBefore, watchNext, watchOnSentence, watchSet, type AsmScreenStop, type AsmWatchpoint, type BreakCond, type BreakRow, type CondContext, type ReadyCond, type ScreenHit, type ScreenOn, type WatchHit, type WatchOn, type WatchSet, type WatchState } from '@mimir/core';
+import { ASM_WATCH_MAX, SCREEN_STOPS_MAX, compileCond, h2, screenKey, tidyAsmBreakpoints, type AsmLineBreakpoint, type AsmWatchRow, asmWatchRows, asmWatchedStops, asmWatchText, condStops, condText, keepWatchSeen, parseAsmWatch, readyConds, screenHitText, screenSquareText, tidyAsmScreenStops, tidyAsmWatchpoints, tidyBreakName, tidyCond, watchAfter, watchBefore, watchNext, watchOnSentence, watchSet, type AsmScreenStop, type AsmWatchpoint, type BreakCond, type BreakRow, type CondContext, type ReadyCond, type ScreenHit, type ScreenOn, type WatchHit, type WatchOn, type WatchSet, type WatchState } from '@mimir/core';
 import { ScriptScreenPanel } from './ScriptScreen';
 import { resetC64, screenCart, useC64Cart } from '../lib/c64cart';
 import { AsmTabs as TabRow, AsmTree, baseName, fileIcon, isOutsidePath, parentOf, type TreeEdit } from './AsmTree';
@@ -348,6 +348,9 @@ export interface AssemblerTabProps {
   onBookmark: (at: { file: string; line: number; end: number | null; id: string | null }) => void;
   onBookmarkSelect: (id: string) => void;
   onBookmarkLines: (moved: Record<string, { line: number; end?: number }>) => void;
+  /** the breakpoints on lines as they are now (set, taken away, said something of, or moved with their lines): kept in
+   *  the project (info.breakpoints), from where they are read as the project opens */
+  onBreakLines: (list: AsmLineBreakpoint[]) => void;
   onBookmarksRenamed: (from: string, to: string) => void;
   /** an item of a picture in the editor clicked (lib/asmgfx.ts): its bytes picked, as a click on one in the listing picks
    *  them (`extend`: with Shift, the selection up to them) */
@@ -367,6 +370,8 @@ export function AssemblerTab(p: AssemblerTabProps) {
   const { dir, toast } = p;
   useEffect(() => {
     let gone = false;
+    // (the breakpoints on lines the project keeps are the Assembler's from here on: before any file has an editor)
+    useAssembler.getState().seedBps(dir, p.info.breakpoints ?? []);
     kr?.assemblerOpen({ path: dir }).then(f => { if (!gone && f) setFolder(withoutProjectFile(f, p.name)); }, (e: unknown) => { if (!gone) { setError(errorText(e)); toast(`The project's folder could not be opened: ${errorText(e)}`, 'err'); } });
     return () => { gone = true; void kr?.assemblerClose({ dir }).catch(() => null); useAsmLink.getState().reset(); };
   }, [dir]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -379,7 +384,7 @@ interface WorkspaceProps extends AssemblerTabProps {
   onFolder: (f: AsmFolder) => void;
 }
 
-function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onMenu, menuOwner, messages, onClearMessages, onRelease, toolArgs, tools, onSettings, onFormatRules, hw, onBookmark, onBookmarkSelect, onBookmarkLines, onBookmarksRenamed, onPick, scripts, onAddBlockScript, onOpenScript }: WorkspaceProps) {
+function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onMenu, menuOwner, messages, onClearMessages, onRelease, toolArgs, tools, onSettings, onFormatRules, hw, onBookmark, onBookmarkSelect, onBookmarkLines, onBreakLines, onBookmarksRenamed, onPick, scripts, onAddBlockScript, onOpenScript }: WorkspaceProps) {
   const dir = folder.dir;
   const ui = useAssembler();
   const activeRef = useRef(active); activeRef.current = active;
@@ -488,7 +493,12 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     for (const [p, text] of Object.entries(read)) {
       const m = models.current[p];
       // (a file changed outside: its bookmarks go back to the lines kept, as nothing says where its lines went)
-      if (m && !m.isDisposed() && m.getValue() !== text) { applying.current = true; m.pushEditOperations([], [{ range: m.getFullModelRange(), text }], () => null); m.pushStackElement(); applying.current = false; dropBmDecos(p); }
+      // (its breakpoints too: on the lines they were on, as far as the new text has them)
+      if (m && !m.isDisposed() && m.getValue() !== text) {
+        const had = bpList(p);
+        applying.current = true; m.pushEditOperations([], [{ range: m.getFullModelRange(), text }], () => null); m.pushStackElement(); applying.current = false; dropBmDecos(p);
+        if (had.length) setBps(p, had.map(b => b.line), undefined, new Map(had.map(b => [b.line, b.info])));
+      }
     }
     setTexts(t => { const n = { ...t }; for (const p of gone) delete n[p]; for (const [p, text] of Object.entries(read)) n[p] = text; return n; });
   };
@@ -685,7 +695,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   const reveal = useRef<{ path: string; line: number; col?: number; soft?: boolean } | null>(null);
   /** what the editor's keys and the gutter do (the editor is made once; these change every render) */
   const keys = useRef({ ultimate: () => { }, blockRun: () => { }, blockEdit: () => { }, debugger: () => { }, block: () => { }, comment: () => { }, run: () => { }, build: () => { }, step: () => { }, over: () => { }, out: () => { }, loop: () => { }, back: () => { }, backOver: () => { }, backOut: () => { }, runBack: () => { }, snap: () => { }, lastSnap: () => { }, cont: () => { }, toggleBp: (_p: string, _line: number) => { }, write: () => { }, open: (_p: string, _o?: OpenAt) => { }, tab: (_step: number) => { }, closeTab: () => { },
-    bookmark: () => { }, bmJump: (_dir: 1 | -1) => { }, bmClick: (_p: string, _line: number) => { }, bmSync: () => { }, bmFlush: () => { }, codeLib: (_kind: CodeLibKind) => { },
+    bookmark: () => { }, bmJump: (_dir: 1 | -1) => { }, bmClick: (_p: string, _line: number) => { }, bmSync: () => { }, bmFlush: () => { }, bpSync: () => { }, bpFlush: () => { }, codeLib: (_kind: CodeLibKind) => { },
     split: () => { }, side: (_p: string, _o?: OpenAt) => { } });
 
   /* ---- the split: a second editor beside the first (or under it), on the same file or another, to write in two places
@@ -956,6 +966,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       alive = false; opener?.dispose();
       void writeAll();
       keys.current.bmFlush();
+      keys.current.bpFlush();
       for (const [p, m] of Object.entries(models.current)) if (!m.isDisposed()) { const l = bpList(p); useAssembler.getState().setBps(dir, p, l.map(b => b.line), Object.fromEntries(l.filter(b => b.info).map(b => [b.line, b.info!]))); }
       placeCounts.current.main = () => { };
       ed.current?.dispose(); ed.current = null; pcDeco.current = null;
@@ -979,6 +990,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
         setTexts(t => ({ ...t, [p]: m.getValue() }));
         schedule(p);
         keys.current.bmSync();
+        if ((bpIds.current[p] ?? []).length) keys.current.bpSync();
         // a preview typed in is kept open
         const t = tabsNow();
         if (t.preview === p && (ed.current?.getModel() === m || ed2.current?.getModel() === m)) setTabs({ ...t, preview: null });
@@ -1387,7 +1399,13 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     // (the tabs, the file shown and where it was shown follow the files: fixTabs asks where each went)
     moves.current = p => (under(p) ? moved(p) : null);
     for (const v of [views.current, views2.current]) for (const p of Object.keys(v)) if (under(p)) v[moved(p)] = v[p];
-    try { if (!await change({ dir, op: 'rename', path: from, to }, `${from} is ${to} now`)) return; } finally { moves.current = null; }
+    // (the breakpoints follow their files: kept for the new names before the files have them, where their editors
+    // are made with them; the old names' go when the files have gone)
+    const bpsMoved = bpFiles().filter(under).map(p => ({ p, list: bpList(p) })).filter(x => x.list.length);
+    const bpsTo = (path: (p: string) => string, list: (l: { line: number; info: AsmBreakInfo | undefined }[]) => typeof l) => { for (const x of bpsMoved) { const l = list(x.list); useAssembler.getState().setBps(dir, path(x.p), l.map(b => b.line), Object.fromEntries(l.filter(b => b.info).map(b => [b.line, b.info!]))); } };
+    bpsTo(moved, l => l);
+    let renamed = false;
+    try { renamed = !!(await change({ dir, op: 'rename', path: from, to }, `${from} is ${to} now`)); if (!renamed) return; } finally { moves.current = null; bpsTo(renamed ? p => p : moved, () => []); if (bpsMoved.length) bpChanged(); }
     if (chosen && under(chosen)) onInfo('Main file', { main: moved(chosen) });
     if (Object.values(bookmarks).some(b => under(b.file))) onBookmarksRenamed(from, to);
     ui.setExpanded(dir, [...expanded].map(p => (under(p) ? moved(p) : p)));
@@ -1631,7 +1649,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       options: { glyphMarginClassName: cx('scr-bp', said.get(l)?.off && 'scr-bp-off', (said.get(l)?.when || (said.get(l)?.every ?? 0) > 1) && 'scr-bp-cond'), glyphMarginHoverMessage: { value: bpHover(said.get(l)) }, stickiness: monaco.editor.TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges },
     })));
     bpMeta.current[p] = at.map(l => said.get(l));
-    bpVer.current++;
+    bpChanged();
     useAssembler.getState().setBps(dir, p, at, Object.fromEntries(at.filter(l => said.get(l)).map(l => [l, said.get(l)!])));
   }
   const toggleBp = (p: string, line: number) => {
@@ -1646,11 +1664,32 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     said.set(line, change ? { ...said.get(line), ...change } : undefined);
     if (models.current[p] && !models.current[p].isDisposed()) setBps(p, list.map(b => b.line), undefined, said);
     else useAssembler.getState().setBps(dir, p, list.map(b => b.line), Object.fromEntries([...said].filter(([, i]) => i).map(([l, i]) => [l, i!])));
-    bpVer.current++;
+    bpChanged();
     setTick(t => t + 1);
   };
-  /** every file that has a breakpoint: the ones open in an editor, and the ones the store keeps for when they are */
-  const bpFiles = (): string[] => [...new Set([...Object.keys(models.current), ...Object.keys(useAssembler.getState().bps).filter(k => k.startsWith(`${dir}|`)).map(k => k.slice(dir.length + 1))])];
+  /** every file that has a breakpoint: the ones open in an editor, and the ones the store keeps for when they are (a
+   *  file of the folder that is there, or a source outside it that is read when the check asks for it) */
+  const pathsNow = useRef(paths); pathsNow.current = paths;
+  const bpFiles = (): string[] => [...new Set([...Object.keys(models.current), ...Object.keys(useAssembler.getState().bps).filter(k => k.startsWith(`${dir}|`)).map(k => k.slice(dir.length + 1)).filter(p => pathsNow.current.has(p) || isOutsidePath(p))])];
+  /** the breakpoints on lines as the project keeps them: every file's, where they are now with what is said of each */
+  const bpKept = (): AsmLineBreakpoint[] => tidyAsmBreakpoints(bpFiles().flatMap(p => bpList(p).map(b => ({ file: p, line: b.line, ...b.info }))));
+  /** kept in the project when they are not as it has them (a moment after the last change, or now): not before the
+   *  folder's texts are read and have their editors, where the breakpoints are on their lines */
+  const bpTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const bpReady = useRef(false); bpReady.current = loaded && state === 'ready';
+  const bpFlush = () => {
+    clearTimeout(bpTimer.current);
+    if (!bpReady.current) return;
+    const now = bpKept();
+    if (JSON.stringify(now) !== JSON.stringify(infoNow.current.breakpoints ?? [])) onBreakLines(now);
+  };
+  keys.current.bpFlush = bpFlush;
+  keys.current.bpSync = () => { clearTimeout(bpTimer.current); bpTimer.current = setTimeout(() => keys.current.bpFlush(), BM_SYNC_MS); };
+  useEffect(() => () => clearTimeout(bpTimer.current), []);
+  // (the project's list set back by an undo of something else, or the editors just made: as the breakpoints are)
+  useEffect(() => { if (loaded && state === 'ready') keys.current.bpSync(); }, [loaded, state, info.breakpoints]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** a breakpoint was set, taken away or said something of: the runs read their stops again, and the project keeps it */
+  const bpChanged = () => { bpVer.current++; keys.current.bpSync(); };
   /** the breakpoints of the project: each on its line, with the address of the line in a checked program (null: none) */
   const bpAll = (c: AsmCheck | null): AsmLineBreak[] => bpFiles().flatMap(p => bpList(p).map(b => {
     const at = libLines.current.back(p, b.line) ?? { file: p, line: b.line };
@@ -2439,7 +2478,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
         const lines = want.get(p) ?? [];
         if (lines.length && !(p in textsRef.current)) { unknown++; continue; }
         // (a file open in the editor shows them in its margin; another keeps them for when it is opened)
-        if (models.current[p] && !models.current[p].isDisposed()) setBps(p, lines); else useAssembler.getState().setBps(dir, p, [...new Set(lines)].sort((a, b) => a - b));
+        if (models.current[p] && !models.current[p].isDisposed()) setBps(p, lines); else { useAssembler.getState().setBps(dir, p, [...new Set(lines)].sort((a, b) => a - b)); bpChanged(); }
       }
       setTick(t => t + 1);
       toast(`"${by}" set ${r.breakpoints.length - unknown === 1 ? 'a breakpoint' : `${r.breakpoints.length - unknown} breakpoints`} in the Assembler${unknown ? ` (${unknown} in files the project does not have were left out)` : ''}`, unknown ? 'warn' : 'ok');
@@ -3503,7 +3542,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     for (const [p, ls] of lines) {
       const left = bpList(p).filter(b => !ls.includes(b.line));
       if (models.current[p] && !models.current[p].isDisposed()) setBps(p, left.map(b => b.line));
-      else { useAssembler.getState().setBps(dir, p, left.map(b => b.line)); bpVer.current++; }
+      else { useAssembler.getState().setBps(dir, p, left.map(b => b.line)); bpChanged(); }
     }
     const wi = new Set(gone.flatMap(s => (s?.t === 'watch' ? [s.i] : []))), sk = new Set(gone.flatMap(s => (s?.t === 'screen' ? [`${s.x},${s.y}`] : [])));
     if (wi.size) setWatchpoints(wi.size === 1 ? 'Remove a watchpoint' : `Remove ${wi.size} watchpoints`, watchList.filter((_, i) => !wi.has(i)));
@@ -3534,7 +3573,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       if (at.line > lines) return `${at.file} has ${lines} line${lines === 1 ? '' : 's'}`;
       if (bpLines(at.file).includes(at.line)) return `There is already a breakpoint on ${asmBreakPlace(at)}`;
       if (models.current[at.file] && !models.current[at.file].isDisposed()) setBps(at.file, [...bpLines(at.file), at.line]);
-      else { useAssembler.getState().setBps(dir, at.file, [...bpLines(at.file), at.line].sort((a, b) => a - b)); bpVer.current++; }
+      else { useAssembler.getState().setBps(dir, at.file, [...bpLines(at.file), at.line].sort((a, b) => a - b)); bpChanged(); }
       setTick(t => t + 1);
       return null;
     }

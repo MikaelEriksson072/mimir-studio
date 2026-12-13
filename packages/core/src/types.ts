@@ -607,6 +607,8 @@ export interface AsmProjectInfo {
   macros?: AsmMacroFile | null;
   /** the watchpoints of Mimir's debugger in this project (spec 13.2f): memory that is watched, each by its place in
    *  the sources' own words (a name of the program's, with what is added to it, or a number) */
+  /** the breakpoints on lines of the sources, as they were last (they move with their lines as the code is edited) */
+  breakpoints?: AsmLineBreakpoint[];
   watchpoints?: AsmWatchpoint[];
   /** the squares of the C64's screen that are watched (spec 13.2g), each with its name and whether it is switched off */
   screenStops?: AsmScreenStop[];
@@ -626,6 +628,10 @@ export interface AsmBookmark { file: string; line: number; end?: number; title: 
 export interface AsmWatchpoint { at: string; len?: number; on: AccessStop['on']; when?: string; every?: number; name?: string; off?: boolean }
 /** A watched square of the screen in an Assembler project: a ScreenStop with the user's name for it and whether it is
  *  switched off (the re-assembler keeps those in Project.breakInfo). */
+/** a breakpoint on a line of an Assembler project's sources (spec 10.7, Brytpunktslistan i ett Assembler-projekt): its
+ *  file (a path in the project's folder) and line, a name of the user's own, off (the run goes past it), and its
+ *  condition (an expression that must hold, every n-th time) */
+export interface AsmLineBreakpoint { file: string; line: number; name?: string; off?: boolean; when?: string; every?: number }
 export interface AsmScreenStop extends ScreenStop { name?: string; off?: boolean }
 
 /** What `analyze()` and `render()` need; tests and the CLI build these directly. */

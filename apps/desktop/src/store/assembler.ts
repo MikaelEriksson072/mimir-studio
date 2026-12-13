@@ -79,6 +79,8 @@ interface AsmState extends Layout {
   setShown: (dir: string, path: string | null) => void;
   setExpanded: (dir: string, paths: string[]) => void;
   setBps: (dir: string, path: string, lines: number[], info?: Record<number, AsmBreakInfo>) => void;
+  /** a folder's breakpoints as its project keeps them (as the project opens): in place of any kept for it here */
+  seedBps: (dir: string, list: readonly ({ file: string; line: number } & AsmBreakInfo)[]) => void;
   setTabs: (dir: string, tabs: AsmTabs) => void;
   setMachine: (dir: string, kind: AsmMachineKind) => void;
   setSplit: (dir: string, split: AsmSplit | null) => void;
@@ -113,6 +115,18 @@ export const useAssembler = create<AsmState>((set, get) => ({
     if (sp && (sp.side !== get().splitSide || sp.size !== get().splitSize)) get().set({ splitSide: sp.side, splitSize: sp.size });
   },
   setTabs: (dir, t) => { const tabs = { ...get().tabs, [dir]: t }; store.set(TABS_KEY, tabs); set({ tabs }); },
+  seedBps: (dir, list) => {
+    const mine = (k: string) => k.startsWith(`${dir}|`);
+    const bps = Object.fromEntries(Object.entries(get().bps).filter(([k]) => !mine(k))), bpInfo = Object.fromEntries(Object.entries(get().bpInfo).filter(([k]) => !mine(k)));
+    for (const b of list) {
+      const k = `${dir}|${b.file}`;
+      if ((bps[k] ??= []).includes(b.line)) continue;
+      bps[k].push(b.line);
+      if (b.name || b.off || b.when || (b.every ?? 0) > 1) (bpInfo[k] ??= {})[b.line] = { ...(b.name ? { name: b.name } : {}), ...(b.off ? { off: true } : {}), ...(b.when ? { when: b.when } : {}), ...((b.every ?? 0) > 1 ? { every: b.every } : {}) };
+    }
+    for (const k of Object.keys(bps)) if (mine(k)) bps[k].sort((a, b) => a - b);
+    set({ bps, bpInfo });
+  },
   setBps: (dir, path, lines, info) => {
     const k = `${dir}|${path}`, had = get().bps[k], hadInfo = get().bpInfo[k];
     // (what is said of a line that has a breakpoint, with something in it; missing: as it was)

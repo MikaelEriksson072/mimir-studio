@@ -6839,10 +6839,22 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     kvar i listan och säger att de gäller hela C64:an.
     **Var de ligger**: watchpoints och rutor i projektfilen (`Project.asm.watchpoints`,
     `Project.asm.screenStops`, högst 64 av var; i projektfilens båda scheman), ändrade med `onInfo`.
-    Radbrytpunkterna ligger kvar i Assemblerns eget lager som förut (per mapp och fil, `bps`), nu med det som
-    sagts om var och en bredvid (`bpInfo`: namn, av, villkor): de flyttar med sina rader medan filen ändras, och
-    finns så länge appen är igång. Kärnan: `asm-breaks.ts` (`asmPlace`, `parseAsmWatch`, `asmWatchRows`,
-    `asmWatchedStops`, `asmWatchText`, `tidyAsmWatchpoints`, `tidyAsmScreenStops`). Skrivbordet:
+    Radbrytpunkterna ligger medan projektet är öppet i Assemblerns eget lager som förut (per mapp och fil, `bps`),
+    med det som sagts om var och en bredvid (`bpInfo`: namn, av, villkor), och flyttar med sina rader medan filen
+    ändras. **De sparas också i projektfilen** (2026-12-13, användaren efter att resten var klart: "spara
+    radbrytpunkterna mellan omstarter också"): `Project.asm.breakpoints`, en lista av
+    `AsmLineBreakpoint { file, line, name, off, when, every }` efter fil och rad (högst 256, varje rad en gång; i
+    projektfilens båda scheman). När projektet öppnas är projektfilens lista Assemblerns (`seedBps`, innan någon
+    fil har fått sin redigerare), så brytpunkterna står i marginalen och i listan igen efter en omstart, på
+    raderna de flyttat till, med namn, av och villkor. När en sätts, tas bort, får något sagt om sig eller flyttar
+    med sin rad skrivs listan till projektet en stund efter (`bpSync`, 400 ms som bokmärkena; `bpFlush` när
+    vyn stängs), utan eget ångra-steg (`amend`, `keepAsmBreaks` i `App`, bara i projektet som mappen hör
+    till) och inte förrän mappens texter är lästa och har sina redigerare. En fil som byter namn tar sina
+    brytpunkter med sig (förut föll de bort), en fil som tagits bort har inga kvar, en källfil utanför mappen
+    behåller sina tills den lästs, och en fil som ändrats utanför appen har dem kvar på samma radnummer (förut
+    hamnade de där den nya texten började). Kärnan: `asm-breaks.ts` (`asmPlace`, `parseAsmWatch`, `asmWatchRows`,
+    `asmWatchedStops`, `asmWatchText`, `tidyAsmBreakpoints`, `tidyAsmWatchpoints`, `tidyAsmScreenStops`).
+    Skrivbordet:
     `lib/asmbreaks.ts` (`asmBreakRows`, `parseAsmBreakPlace`, `asmWatchSpan`, `AsmBreakInfo`), och i
     `AssemblerView` `watchNow` (raderna och `WatchSet`, gjorda om när projektets watchpoints eller programmets
     namn ändras), `before`, `watchArm`, `stepOne`, `screensTo`, `bpConds` och stoppfunktionen i `go`, som
@@ -6850,10 +6862,10 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     av eller tas bort medan körningen går gäller från nästa del. `BreakpointsPanel` har fått `asm`, `spanOf`
     (platsen som den skrevs) och `onListed` som kan vara `null`; `BreakCondModal` har fått `place`.
     Mina val, inte användarens ord: listan som en flik i Assemblerns utdatapanel, samma lista som re-assemblerns;
-    watchpoints sparade som text och följande sina etiketter; watchpoints och rutor i projektfilen men
-    radbrytpunkterna kvar i Assemblerns lager; namn, av/på och villkor också på radbrytpunkterna; ringen och den
+    watchpoints sparade som text och följande sina etiketter; watchpoints och rutor i projektfilen; radbrytpunkterna i
+    projektfilen utan ångra-steg, med Assemblerns lager som det som gäller medan projektet är öppet; namn, av/på och villkor också på radbrytpunkterna; ringen och den
     ljusa mitten i marginalen; att avstängda brytpunkter inte ges till en yttre debugger.
-    Inte byggt: radbrytpunkterna sparade mellan omstarter (med sina namn och villkor); en tangent som sätter en
+    Inte byggt: en tangent som sätter en
     brytpunkt på markörens rad; en watchpoint satt från redigeraren (namnet under markören); watchpoints och rutor
     i skriptens API för ett Assembler-projekt; `Ctrl+Z` för en borttagen radbrytpunkt. När hela C64:an stoppas
     visar utdatapanelen *Last run* som förut, så listan är ett klick på sin flik bort.
@@ -6866,7 +6878,14 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     villkoret sant, före en läsning; en radbrytpunkt med villkor; en rad till ovanför flyttar brytpunkterna och
     watchpoints; i hela C64:an en ruta satt på bilden, stoppet efter skrivningen i den, *Run back* till
     watchpointen på `score` efter skrivningen som gjorde den 3, rutan med namn och borttagen; borttaget i listan).
-    Inte prövat i e2e: *Run back* till en bevakad ruta, *Over* och *Loop* mot en watchpoint, en watchpoint vars
+    E2e *the breakpoints on lines of an Assembler project are kept in its project file: …*: brytpunkter från
+    marginalen och listan (en med namn och villkor, en av, en i en fil som inte visas) står i projektfilen; en rad
+    till ovanför ger de nya radnumren där; en fil som byter namn tar sin med; efter omstart står de i marginalen
+    (ring, ljus mitt) och i listan, debuggern stannar vid den med villkor, och en som tas bort i marginalen
+    försvinner ur projektfilen. Kärnans test har `tidyAsmBreakpoints` och projektfilen fram och åter,
+    `test/main.test.ts` schemana.
+    Inte prövat i e2e: en fil ändrad utanför appen med brytpunkter i, en borttagen fils brytpunkter,
+    *Run back* till en bevakad ruta, *Over* och *Loop* mot en watchpoint, en watchpoint vars
     namn försvunnit (kärnans test har den).
   - **En panel under** (2026-12-10, användaren valde det härnäst). Under utdatapanelen låg fönstrets egen panel under,
     som i ett Assembler-projekt bara hade *Messages*: två rader flikar under koden, två pilar. Nu är **Messages** en flik

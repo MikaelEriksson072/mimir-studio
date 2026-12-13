@@ -1,7 +1,7 @@
 /* The watchpoints and the watched squares of an Assembler project (asm-breaks.ts): a watchpoint's place read with the
  * program's names, what is typed into the list, what a project keeps of them, and what a run follows. */
 import { describe, expect, it } from 'vitest';
-import { asmPlace, asmWatchRows, asmWatchText, asmWatchedStops, createProject, deserializeProject, parseAsmWatch, serializeProject, tidyAsmScreenStops, tidyAsmWatchpoints, type AsmWatchpoint } from '../src/index';
+import { asmPlace, asmWatchRows, asmWatchText, asmWatchedStops, createProject, deserializeProject, parseAsmWatch, serializeProject, tidyAsmBreakpoints, tidyAsmScreenStops, tidyAsmWatchpoints, type AsmWatchpoint } from '../src/index';
 
 const names = new Map<string, number>([['score', 0x0900], ['table', 0x0a00], ['table_end', 0x0a0f], ['zp', 0xfb], ['game.lives', 0x0920]]);
 
@@ -82,8 +82,33 @@ describe('what a project keeps of them', () => {
     expect(back.asm?.watchpoints).toEqual(p.asm?.watchpoints);
     expect(back.asm?.screenStops).toEqual([{ x: 40, y: 43, on: 'write', name: 'Ship' }]);
     // (a project with none has no lists)
-    const none = createProject({ name: 'game', files: [], asm: { lang: 'kickass', watchpoints: [], screenStops: [] } });
+    const none = createProject({ name: 'game', files: [], asm: { lang: 'kickass', breakpoints: [], watchpoints: [], screenStops: [] } });
     expect(none.asm).toEqual({ lang: 'kickass', main: null });
+  });
+});
+
+describe('the breakpoints on lines a project keeps', () => {
+  it('are a file and a line each, once, by file and line, with a name, off and a condition where they have them', () => {
+    expect(tidyAsmBreakpoints([
+      { file: 'src\\irq.asm', line: 40, off: true },
+      { file: 'main.asm', line: 12, name: '  The loop ', when: ' x == 3 ', every: 2 },
+      { file: 'main.asm', line: 3, off: false, every: 1, when: '' },
+      { file: 'main.asm', line: 12, name: 'Again' },
+      { file: '', line: 1 }, { file: 'main.asm', line: 0 }, { file: 'main.asm', line: 1.5 },
+      null as never, { file: 7 as never, line: 2 },
+    ])).toEqual([
+      { file: 'main.asm', line: 3 },
+      { file: 'main.asm', line: 12, name: 'The loop', when: 'x == 3', every: 2 },
+      { file: 'src/irq.asm', line: 40, off: true },
+    ]);
+    expect(tidyAsmBreakpoints(null)).toEqual([]);
+    expect(tidyAsmBreakpoints(Array.from({ length: 300 }, (_, i) => ({ file: 'main.asm', line: i + 1 }))).length).toBe(256);
+  });
+  it('are written to the project file and read back', () => {
+    const p = createProject({ name: 'game', files: [], asm: { lang: 'kickass', main: 'main.asm', breakpoints: [{ file: 'main.asm', line: 12, name: 'The loop', when: 'x == 3' }, { file: 'main.asm', line: 4, off: true }] } });
+    expect(p.asm?.breakpoints).toEqual([{ file: 'main.asm', line: 4, off: true }, { file: 'main.asm', line: 12, name: 'The loop', when: 'x == 3' }]);
+    const back = deserializeProject(JSON.parse(JSON.stringify(serializeProject(p))));
+    expect(back.asm?.breakpoints).toEqual(p.asm?.breakpoints);
   });
 });
 

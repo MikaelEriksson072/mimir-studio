@@ -219,6 +219,12 @@ const asmInfo = z.object({
     collections: z.array(z.string().max(100)).max(1000),
     called: z.boolean().optional(),
   }).nullable().optional().catch(undefined),
+  /** the breakpoints on lines of the sources (spec 10.7, Brytpunktslistan i ett Assembler-projekt): each a file and a
+   *  line, the user's name, whether it is switched off, and its condition */
+  breakpoints: z.array(z.object({
+    file: z.string().min(1).max(260), line: z.number().int().min(1).max(10_000_000), name: z.string().max(60).optional(), off: z.boolean().optional(),
+    when: z.string().max(200).optional(), every: z.number().int().min(1).max(1_000_000_000).optional(),
+  })).max(256).optional().catch(undefined),
   /** the watchpoints of Mimir's debugger (spec 13.2f in an Assembler project): each a place as the sources say it and a
    *  length, what of it stops the run, its condition, the user's name and whether it is switched off */
   watchpoints: z.array(z.object({

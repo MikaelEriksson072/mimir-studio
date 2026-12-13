@@ -5,7 +5,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { expect, test } from './fixtures';
+import { closeApp, expect, launchApp, test } from './fixtures';
 import { asmRunsIn, screenView, stubDialogs, toast } from './helpers';
 
 test.use({ start: 'none' });
@@ -264,5 +264,115 @@ test('the Breakpoints tab of an Assembler project: breakpoints on lines named, s
     await row('a2083-2087').getByRole('button', { name: 'Remove the watchpoint on table,4' }).click();
     await expect(rows).toHaveCount(2);
     await expect.poll(() => saved().watchpoints).toEqual([{ at: 'score', on: 'write', when: 'value == 3', off: true }]);
+  });
+});
+
+test('the breakpoints on lines of an Assembler project are kept in its project file: there again after a restart, on the lines they moved to, with their names, off and conditions', async ({ workDir: work, userData, app, page }) => {
+  test.setTimeout(180_000);
+  const dir = join(work, 'keep');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'main.asm'), SOURCE);
+  writeFileSync(join(dir, 'irq.asm'), ['irq:    inc $d020', '        rts', ''].join('\n'));
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  const saved = () => JSON.parse(readFileSync(join(dir, 'keep.mimir.json'), 'utf8')).asm.breakpoints;
+  const parts = (p: Page) => {
+    const editor = p.locator('.scr-editor').first(), list = p.getByRole('region', { name: 'Breakpoints' });
+    const table = list.getByRole('table', { name: 'All breakpoints' });
+    return { editor, list, rows: table.locator('tbody tr'), row: (key: string) => table.locator(`tbody tr[data-key="${key}"]`),
+      kind: list.getByRole('combobox', { name: 'What the new stop is' }), place: list.getByRole('textbox', { name: 'Address of the new stop' }) };
+  };
+  const { editor, list, rows, row, kind, place } = parts(page);
+  const add = async (text: string) => { await kind.selectOption('code'); await place.fill(text); await place.press('Enter'); };
+
+  await test.step('breakpoints set in the margin and in the list, one named with a condition, one off, one in a file that is not shown: in the project file', async () => {
+    await editor.locator('.view-lines').click();
+    await expect(editor.locator('.inputarea')).toBeFocused();
+    await page.keyboard.press('Control+Alt+b');
+    const box = await editor.locator('.line-numbers', { hasText: /^4$/ }).boundingBox();
+    const glyph = await editor.locator('.glyph-margin').boundingBox();
+    await page.mouse.click(glyph!.x + glyph!.width / 2, box!.y + box!.height / 2);
+    await expect(rows).toHaveCount(1);
+    await expect.poll(saved).toEqual([{ file: 'main.asm', line: 4 }]);
+    await row('lmain.asm:4').getByRole('button', { name: 'Give the breakpoint at main.asm:4 a name' }).click();
+    const field = list.getByRole('textbox', { name: 'Name of the breakpoint at main.asm:4' });
+    await field.fill('Store');
+    await field.press('Enter');
+    await row('lmain.asm:4').getByRole('button', { name: 'Condition of the breakpoint at main.asm:4' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Breakpoint condition: main.asm:4' });
+    await dialog.getByLabel('Stop when').fill('x == 2');
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await expect(dialog).toBeHidden();
+    await add('loop');
+    await row('lmain.asm:3').getByRole('checkbox', { name: 'the breakpoint at main.asm:3 is on' }).uncheck();
+    await add('irq.asm:2');
+    await expect(list.getByRole('alert')).toHaveCount(0);
+    await expect(rows).toHaveCount(3);
+    await expect.poll(saved).toEqual([{ file: 'irq.asm', line: 2 }, { file: 'main.asm', line: 3, off: true }, { file: 'main.asm', line: 4, name: 'Store', when: 'x == 2' }]);
+  });
+
+  await test.step('a line put in above: the project file has the lines they moved to', async () => {
+    await editor.locator('.view-lines').click();
+    await expect(editor.locator('.inputarea')).toBeFocused();
+    await page.keyboard.press('Control+Home');
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('nop');
+    await expect(row('lmain.asm:5')).toContainText('$0812');
+    await expect.poll(saved).toEqual([{ file: 'irq.asm', line: 2 }, { file: 'main.asm', line: 4, off: true }, { file: 'main.asm', line: 5, name: 'Store', when: 'x == 2' }]);
+    // (the source is written too: the next start reads both)
+    await expect.poll(() => readFileSync(join(dir, 'main.asm'), 'utf8').split('\n')[1]).toBe('nop');
+  });
+
+  await test.step('a file renamed in the list takes its breakpoints along', async () => {
+    const tree = page.getByRole('tree', { name: 'Files' });
+    await tree.getByRole('treeitem', { name: 'irq.asm' }).getByRole('button', { name: 'More for irq.asm' }).click({ force: true });
+    await page.getByRole('menuitem', { name: /^Rename/ }).click();
+    await tree.getByLabel('New name of irq.asm').fill('raster.asm');
+    await tree.getByLabel('New name of irq.asm').press('Enter');
+    await expect(tree.getByRole('treeitem', { name: 'raster.asm' })).toBeVisible();
+    await expect(row('lraster.asm:2')).toContainText('raster.asm:2');
+    await expect(rows).toHaveCount(3);
+    await expect.poll(saved).toEqual([{ file: 'main.asm', line: 4, off: true }, { file: 'main.asm', line: 5, name: 'Store', when: 'x == 2' }, { file: 'raster.asm', line: 2 }]);
+  });
+
+  await test.step('the next start: the project opens with them in the margin and in the list, and the debugger stops at the one with the condition', async () => {
+    await app.close();
+    const again = await launchApp(userData);
+    try {
+      const page2 = await again.firstWindow();
+      await page2.getByRole('button', { name: 'Continue with the project keep' }).click();
+      await expect(page2.locator('.scr-check')).toContainText('Ready');
+      const p2 = parts(page2);
+      await expect(p2.editor.locator('.scr-bp')).toHaveCount(2);
+      await expect(p2.editor.locator('.scr-bp.scr-bp-off')).toHaveCount(1);
+      await expect(p2.editor.locator('.scr-bp.scr-bp-cond')).toHaveCount(1);
+      await p2.editor.locator('.view-lines').click();
+      await expect(p2.editor.locator('.inputarea')).toBeFocused();
+      await page2.keyboard.press('Control+Alt+b');
+      await expect(p2.rows).toHaveCount(3);
+      await expect(p2.row('lraster.asm:2')).toContainText('raster.asm:2');
+      await expect(p2.row('lmain.asm:4').getByRole('checkbox', { name: 'the breakpoint at main.asm:4 is on' })).not.toBeChecked();
+      await expect(p2.row('lmain.asm:5').getByRole('button', { name: 'Name of the breakpoint at main.asm:5: Store' })).toBeVisible();
+      await expect(p2.row('lmain.asm:5')).toContainText('when x == 2');
+      // (nothing changed: the project file is as it was)
+      expect(saved()).toEqual([{ file: 'main.asm', line: 4, off: true }, { file: 'main.asm', line: 5, name: 'Store', when: 'x == 2' }, { file: 'raster.asm', line: 2 }]);
+      await asmRunsIn(page2, 'memory');
+      await page2.getByRole('button', { name: /^Debug/ }).click();
+      const dbgPanel = page2.getByRole('complementary', { name: 'Debugger' });
+      await expect(dbgPanel.getByRole('status')).toContainText('main.asm line 3');
+      await page2.getByRole('group', { name: 'Debugging' }).getByRole('button', { name: /^Continue/ }).click();
+      await expect(dbgPanel).toContainText('Stopped at the breakpoint on “Store”, main.asm line 5 (when x == 2)');
+      await page2.getByRole('button', { name: 'Stop' }).click();
+      await expect(dbgPanel).toBeHidden();
+      // taken away in the margin: gone from the project file
+      const box = await p2.editor.locator('.line-numbers', { hasText: /^5$/ }).boundingBox();
+      const glyph = await p2.editor.locator('.glyph-margin').boundingBox();
+      await page2.mouse.click(glyph!.x + glyph!.width / 2, box!.y + box!.height / 2);
+      await expect(p2.rows).toHaveCount(2);
+      await expect.poll(saved).toEqual([{ file: 'main.asm', line: 4, off: true }, { file: 'raster.asm', line: 2 }]);
+    } finally { await closeApp(again); }
   });
 });

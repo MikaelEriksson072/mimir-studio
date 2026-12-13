@@ -8,7 +8,7 @@ import { readTemplate } from './build-template';
 import { packRunSeed, unpackRunSeed } from './runseed';
 import { tidyBreakInfo } from './break-list';
 import { tidyScreenStops } from './screen-watch';
-import { tidyAsmScreenStops, tidyAsmWatchpoints } from './asm-breaks';
+import { tidyAsmBreakpoints, tidyAsmScreenStops, tidyAsmWatchpoints } from './asm-breaks';
 
 export const newId = (): string =>
   typeof globalThis.crypto?.randomUUID === 'function' ? globalThis.crypto.randomUUID().slice(0, 8) : Math.random().toString(36).slice(2, 9);
@@ -78,6 +78,7 @@ function asmInfo(a: AsmProjectInfo): AsmProjectInfo {
     lang: a.lang === '64tass' ? '64tass' : 'kickass', main: a.main || null, ...(args ? { args } : {}),
     ...(bookmarks.length ? { bookmarks: Object.fromEntries(bookmarks.map(([id, b]) => [id, asmBookmark(b)])) } : {}),
     ...(a.macros?.file ? { macros: asmMacroFile(a.macros) } : {}),
+    ...(tidyAsmBreakpoints(a.breakpoints).length ? { breakpoints: tidyAsmBreakpoints(a.breakpoints) } : {}),
     ...(tidyAsmWatchpoints(a.watchpoints).length ? { watchpoints: tidyAsmWatchpoints(a.watchpoints) } : {}),
     ...(tidyAsmScreenStops(a.screenStops).length ? { screenStops: tidyAsmScreenStops(a.screenStops) } : {}),
   };
@@ -139,7 +140,7 @@ export function serializeProject(p: Project): SerializedProject {
     ...(p.patches?.length ? { patches: p.patches.map(({ id: _, bytes, old, ...q }) => ({ ...q, bytes: b64enc(bytes), old: b64enc(old) })) } : {}),
     ...(p.userScripts?.length ? { userScripts: p.userScripts.map(({ pads, ...u }) => ({ ...u, pads: pads.map(({ bytes, data, ...d }) => ({ ...d, ...(bytes ? { bytes: b64enc(bytes) } : {}), ...(data ? { data: b64enc(data) } : {}) })) })) } : {}),
     ...(p.cart ? { cart: { name: p.cart.name, data: b64enc(p.cart.crt), ...(p.cart.repaired ? { repaired: p.cart.repaired } : {}) } } : {}),
-    ...(p.asm ? { asm: (({ lang, main, args, bookmarks, macros, watchpoints, screenStops }) => ({ lang, ...(main ? { main } : {}), ...(args ? { args } : {}), ...(bookmarks ? { bookmarks } : {}), ...(macros ? { macros } : {}), ...(watchpoints ? { watchpoints } : {}), ...(screenStops ? { screenStops } : {}) }))(asmInfo(p.asm)) } : {}),
+    ...(p.asm ? { asm: (({ lang, main, args, bookmarks, macros, breakpoints, watchpoints, screenStops }) => ({ lang, ...(main ? { main } : {}), ...(args ? { args } : {}), ...(bookmarks ? { bookmarks } : {}), ...(macros ? { macros } : {}), ...(breakpoints ? { breakpoints } : {}), ...(watchpoints ? { watchpoints } : {}), ...(screenStops ? { screenStops } : {}) }))(asmInfo(p.asm)) } : {}),
     ...(p.ran && (p.ran.starts.length || p.ran.read.length) ? { ran: (({ from, starts, read }) => ({ from, starts: b64enc(starts), read: b64enc(read) }))(packRunSeed(p.ran)) } : {}),
     settings: p.settings,
   };

@@ -428,19 +428,23 @@ describe('schemas', () => {
     expect(serializedProjectSchema.parse(json).asm?.macros).toBeUndefined();
   });
 
-  it('reads an Assembler project\'s watchpoints and watched squares (spec 13.2f, 13.2g): kept in both forms, a list that is not one left out', () => {
+  it('reads an Assembler project\'s breakpoints on lines, watchpoints and watched squares (spec 10.7, 13.2f, 13.2g): kept in both forms, a list that is not one left out', () => {
+    const breakpoints = [{ file: 'main.asm', line: 4, name: 'Store', when: 'x == 2', every: 3 }, { file: 'src/irq.asm', line: 40, off: true }];
     const watchpoints = [{ at: 'score', on: 'change' as const, when: 'value > old', name: 'The score', off: true }, { at: 'table', len: 16, on: 'none' as const }];
     const screenStops = [{ x: 40, y: 43, on: 'write' as const, name: 'The ship', off: true }];
-    const p = { ...demoProject(), asm: { lang: 'kickass' as const, main: 'main.asm', watchpoints, screenStops } };
+    const p = { ...demoProject(), asm: { lang: 'kickass' as const, main: 'main.asm', breakpoints, watchpoints, screenStops } };
     // (the project as the window sends it to be saved)
-    expect(projectSchema.parse(p).asm).toMatchObject({ watchpoints, screenStops });
+    expect(projectSchema.parse(p).asm).toMatchObject({ breakpoints, watchpoints, screenStops });
     const json = JSON.parse(JSON.stringify(serializeProject(p)));
     const back = deserializeProject(serializedProjectSchema.parse(json) as SerializedProject).asm!;
+    expect(back.breakpoints).toEqual(breakpoints);
     expect(back.watchpoints).toEqual(watchpoints);
     expect(back.screenStops).toEqual(screenStops);
+    json.asm.breakpoints = [{ file: 'main.asm', line: 0 }];
     json.asm.watchpoints = [{ at: 'score', on: 'peek' }];
     json.asm.screenStops = 'none';
     const odd = serializedProjectSchema.parse(json).asm!;
+    expect(odd.breakpoints).toBeUndefined();
     expect(odd.watchpoints).toBeUndefined();
     expect(odd.screenStops).toBeUndefined();
     expect(odd.main).toBe('main.asm');

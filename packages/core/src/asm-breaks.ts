@@ -14,10 +14,13 @@
 import { accessKey, tidyBreakName } from './break-list';
 import { tidyCond } from './break-cond';
 import { screenKey, tidyScreenStops } from './screen-watch';
-import type { AccessStop, Addr, AsmScreenStop, AsmWatchpoint, ScreenStop } from './types';
+import type { AccessStop, Addr, AsmLineBreakpoint, AsmScreenStop, AsmWatchpoint, ScreenStop } from './types';
 
 /** the most watchpoints an Assembler project keeps, the longest one, and the longest place as text */
 export const ASM_WATCH_MAX = 64;
+/** the most breakpoints on lines a project keeps, and the longest path of one's file */
+export const ASM_BREAK_MAX = 256;
+export const ASM_BREAK_FILE_MAX = 260;
 export const ASM_WATCH_LEN_MAX = 0x10000;
 export const ASM_WATCH_AT_MAX = 80;
 
@@ -100,6 +103,22 @@ export function tidyAsmWatchpoints(list: readonly AsmWatchpoint[] | null | undef
     out.push({ at, ...(len > 1 ? { len } : {}), on, ...(c?.when ? { when: c.when } : {}), ...(c?.every ? { every: c.every } : {}), ...(name ? { name } : {}), ...(w.off === true && on !== 'none' ? { off: true } : {}) });
   }
   return out;
+}
+
+/** the breakpoints on lines as a project keeps them: a file and a line (1 or more), each line once (the first said
+ *  counts), a name, off and a condition where it has them; by file and line, ASM_BREAK_MAX at most */
+export function tidyAsmBreakpoints(list: readonly AsmLineBreakpoint[] | null | undefined): AsmLineBreakpoint[] {
+  const out: AsmLineBreakpoint[] = [], had = new Set<string>();
+  for (const b of list ?? []) {
+    if (!b || typeof b.file !== 'string' || !Number.isInteger(b.line) || b.line < 1 || out.length >= ASM_BREAK_MAX) continue;
+    const file = b.file.replace(/\\/g, '/').trim();
+    if (!file || file.length > ASM_BREAK_FILE_MAX || had.has(`${file}:${b.line}`)) continue;
+    had.add(`${file}:${b.line}`);
+    const c = tidyCond({ when: typeof b.when === 'string' ? b.when : undefined, every: typeof b.every === 'number' ? b.every : undefined });
+    const name = tidyBreakName(typeof b.name === 'string' ? b.name : '');
+    out.push({ file, line: b.line, ...(name ? { name } : {}), ...(b.off === true ? { off: true } : {}), ...(c?.when ? { when: c.when } : {}), ...(c?.every ? { every: c.every } : {}) });
+  }
+  return out.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line));
 }
 
 /** the watched squares as a project keeps them: as tidyScreenStops has them, each with its name and off */
