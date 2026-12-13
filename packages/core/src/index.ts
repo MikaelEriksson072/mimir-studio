@@ -33,13 +33,14 @@ export { snapshotForC64Debugger, type DebuggerSnapshot, type DebuggerSnapshotOpt
 export { isVsf, openC64File, parseVsf, patchSnapshot, snapshotConfig, snapshotVicBank, SNAPSHOT_LOAD, SNAPSHOT_ZP_LOAD, type OpenedFile, type OpenOptions, type Snapshot, type SnapshotVic, type VsfModule } from './c64/vsf';
 export { baCycles, badCycles, baRuns, VicLineLog, type VicLineUse } from './c64/vic-lines';
 export { lineGfxMode, lineGfxOf, lineGfxText, type VicLineGfx } from './c64/vic-line-gfx';
+export { putWrite, regsPlayed, regsRead, regsSummary, VIC_NOW_REGS, VIC_REG_COUNT, type VicNow, type VicRegsAt } from './c64/vic-regs';
 export { C64Past, PAST_BUDGET, type PastInput, type PastMark } from './c64/time-travel';
 export { loadStopChoices, loadStopText, MediaLog, MEDIA_SLICE, mediaSeconds, sameLoadStop, type LoadStop, type MediaCall, type MediaChange, type MediaDisk, type MediaSector, type MediaTapeSpan, type MediaTimeline } from './c64/media-log';
 export { LoadFlow, type MediaMem } from './c64/load-flow';
 export { MAX_SHOTS, MediaShots, packScreen, shotPixel, type MediaShot } from './c64/media-shots';
 export { DRIVE_CPU_PARTS, DRIVE_CPU_WORDS, driveCodeBytes, driveCodeLines, driveCodeText, driveCpuPart, driveOperandNote, type DriveCodeLine, type DriveCodeSnap, type DriveCpuPart } from './c64/drive-cpu';
 export { busLineText, driveLiveLines, driveNow, drivePeek, liveSpan, type BusLine, type DriveLiveLine, type DriveNow } from './c64/drive-live';
-export { beamPixel, snapshotVicState, vicScreen, vicState, VIC_SCREEN, type RasterBeam, type VicWriteMark, type VicSpriteShow, type VicMode, type VicScreen, type VicSprite, type VicState } from './c64/vicscreen';
+export { beamPixel, pixelBeam, snapshotVicState, vicScreen, vicState, VIC_SCREEN, type RasterBeam, type VicWriteMark, type VicSpriteShow, type VicMode, type VicScreen, type VicSprite, type VicState } from './c64/vicscreen';
 export { VicBeam, vicFrame, VIC_BANK, type VicWrite, type VicCarry, type VicSpriteCarry, type VicMemory } from './c64/vic-beam';
 export {
   bankFiles, bootBank, cartMode, cartModeName, cartridgeSource, chipAddress, chipFromPrg, chipName, chipTypeName, compareCrt, crtBanks, crtBase, crtMode, crtOffsetText, crtOutputName, crtSourceName, crtTypeName, CRT_TYPES, projectCartMode,

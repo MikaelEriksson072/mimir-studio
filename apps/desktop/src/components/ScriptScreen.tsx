@@ -21,11 +21,11 @@
  * shows the C64's screen after a reset (resetIdle), the others an empty screen. */
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { baCycles, badCycles, baRuns, beamPixel, c64SpeedText, h4, lineGfxText, VIC_BANK, C64_SPEEDS, C64_TURBO, C64_BACKGROUND, C64_BORDER, C64_TEXT, h2, resetScreen, SCREEN_C64, screenRowText, screenSize, VIC_SCREEN, type RasterBeam, type MediaTimeline, type ScreenSize, type ScriptScreen, type VicLineUse, type VicScreen, type VicSpriteShow, type VicWriteMark } from '@mimir/core';
+import { baCycles, badCycles, baRuns, beamPixel, pixelBeam, c64SpeedText, h4, lineGfxText, VIC_BANK, C64_SPEEDS, C64_TURBO, C64_BACKGROUND, C64_BORDER, C64_TEXT, h2, resetScreen, SCREEN_C64, screenRowText, screenSize, VIC_SCREEN, type RasterBeam, type MediaTimeline, type ScreenSize, type ScriptScreen, type VicLineUse, type VicScreen, type VicRegsAt, type VicSpriteShow, type VicWriteMark } from '@mimir/core';
 import { SCREEN_SQUARE, screenOnText, screenSquareAt, screenSquareText, type ScreenOn } from '@mimir/core';
 import { makePrg, shotOffText, shotPictures, shotSource, SHOT_LOAD, writePicture, type ScreenShot, type ShotPicture } from '@mimir/core';
 import { charRom } from '../lib/charrom';
-import { writeParts } from '../lib/vicwrite';
+import { writeKind, writeParts, WRITE_RGB } from '../lib/vicwrite';
 import { pngOf } from '../lib/gfxmodes';
 import { builtinFont } from '../lib/gfxview';
 import { Icon } from '../lib/icons';
@@ -37,6 +37,7 @@ import { cx, errorText } from '../lib/util';
 import { SCREEN_MAGS, SCREEN_ZOOMS, type TimelineLanes } from '../store/scripts';
 import { builtinLower } from './C64Screen';
 import { ALL_LANES, LoadTimeline, type LoadPlace } from './LoadTimeline';
+import { VicRegsBox } from './VicRegsBox';
 
 /** the border round the characters, in C64 pixels (VICE shows 32 at each side, 35 above and 37 below) */
 const BX = 32, BY = 36;
@@ -100,8 +101,13 @@ export interface ScriptScreenProps {
   spritesOn?: boolean;
   onSpritesOn?: (on: boolean) => void;
   /** debugging in the whole C64, stopped: with Raster on, a click on a line of the picture runs on to that raster line
-   *  (the line under the pointer shown as it moves). Null while it runs: a click is then the keyboard's focus only */
+   *  (the line under the pointer shown as it moves), Shift+click where `regsAt` is given. Null while it runs: a click
+   *  is then the keyboard's focus only */
   onRasterLine?: ((line: number) => void) | null;
+  /** debugging in the whole C64, stopped: the VIC's registers at a place of the picture (AsmC64.vicRegsAt, stopped).
+   *  Given, a click on the picture opens the box of the VIC's registers there (VicRegsBox), a mark on the place; it
+   *  stays as the debugger steps, its values those of each new stop, and is hidden while the C64 runs (null) */
+  regsAt?: ((line: number, cycle: number) => VicRegsAt) | null;
   /** how fast a whole C64 goes when it runs on in its time (Continue): a share of the C64's own speed (C64_SPEEDS; 1
    *  is the C64's, C64_TURBO as fast as the computer manages). Given with `onSpeed`, the head has the CPU speed choice;
    *  `rate` is the speed the run goes at now, measured (null: it does not run) */
@@ -363,14 +369,6 @@ function CycleStrip({ lines, scale, ph }: { lines: (VicLineUse | null)[]; scale:
   );
 }
 
-/** what a write to a VIC register sets, for its dot's colour: the screen's control (scroll, mode, rows and columns:
- *  $d011, $d016), where the VIC reads its memory ($d018, the bank), a colour, a sprite, the raster interrupt */
-type WriteKind = 'control' | 'memory' | 'colour' | 'sprite' | 'irq' | 'other';
-const writeKind = (reg: number): WriteKind =>
-  reg === 0x11 || reg === 0x16 ? 'control' : reg === 0x18 || reg === VIC_BANK ? 'memory' : reg >= 0x20 ? 'colour'
-    : reg <= 0x10 || reg === 0x15 || reg === 0x17 || (reg >= 0x1b && reg <= 0x1d) ? 'sprite' : reg === 0x12 || reg === 0x19 || reg === 0x1a ? 'irq' : 'other';
-const WRITE_RGB: Record<WriteKind, string> = { control: '#ffd84a', memory: '#7ee07e', colour: '#f48cff', sprite: '#3fd3ea', irq: '#ffb020', other: '#c8c8c8' };
-
 /** where a write's dot is in the picture (the first pixel of its cycle, as the picture shows the write from it), kept
  *  inside it (`out`: at its edge, the write made in a blank the picture does not show) */
 const writePoint = (w: VicWriteMark, pw: number, ph: number): { x: number; y: number; out: boolean } => {
@@ -475,12 +473,12 @@ const tagParts = (parts: string[]) => parts.join(' · ').split(' · ').map((t, i
 
 /** the raster line under the pointer (Raster on), dashed in the accent colour, its words on the side away from the
  *  pointer (`x`: the pointer's pixel): its $D012 and bit 7 of $D011, what the VIC took of it (`use`; false: not
- *  known), and debugging (`click`) that a click runs to it; under them, on a line of their own, what the VIC showed on
+ *  known), and debugging (`click`: 'Click' or 'Shift+click') that a click runs to it; under them, on a line of their own, what the VIC showed on
  *  it (use.gfx: the border, or the mode and where in memory the line's graphics are) */
 type RasterAim = { line: number; x: number };
-function AimLine({ aim, scale, pw, click, use }: { aim: RasterAim; scale: number; pw: number; click: boolean; use: VicLineUse | null | undefined | false }) {
+function AimLine({ aim, scale, pw, click, use }: { aim: RasterAim; scale: number; pw: number; click: string; use: VicLineUse | null | undefined | false }) {
   const y = aim.line - VIC_SCREEN.firstLine;
-  const parts = [`${click ? 'Click: run to raster line' : 'Raster line'} ${aim.line} · $D012 $${h2(aim.line & 0xff).toUpperCase()}, $D011 bit 7 ${aim.line >> 8}`];
+  const parts = [`${click ? `${click}: run to raster line` : 'Raster line'} ${aim.line} · $D012 $${h2(aim.line & 0xff).toUpperCase()}, $D011 bit 7 ${aim.line >> 8}`];
   if (use !== false) parts.push(lineUseText(use));
   const gfx = use && use.gfx ? lineGfxText(use.gfx, aim.line) : [];
   return (
@@ -494,7 +492,7 @@ function AimLine({ aim, scale, pw, click, use }: { aim: RasterAim; scale: number
 }
 
 /** The screen's picture (a C64 pixel a canvas pixel in `base`) at a scale, with the blinking cursor. */
-function Picture({ base, cursor, scale, dpr, label, beam = null, lines = null, aim = null, click = false, writes = null, hot = null, hotWhere = null, hotClick = false, sprites = null, squares = null, mark = null }: { squares?: ScreenSquare[] | null; mark?: { x: number; y: number } | null; base: HTMLCanvasElement; cursor: CursorPic | null; scale: number; dpr: number; label: string; beam?: RasterBeam | null; lines?: (VicLineUse | null)[] | null; aim?: RasterAim | null; click?: boolean; writes?: VicWriteMark[] | null; hot?: VicWriteMark | null; hotWhere?: string | null; hotClick?: boolean; sprites?: VicSpriteShow[] | null }) {
+function Picture({ base, cursor, scale, dpr, label, beam = null, lines = null, aim = null, click = '', writes = null, hot = null, hotWhere = null, hotClick = false, sprites = null, squares = null, mark = null, pin = null }: { squares?: ScreenSquare[] | null; mark?: { x: number; y: number } | null; pin?: { x: number; y: number } | null; base: HTMLCanvasElement; cursor: CursorPic | null; scale: number; dpr: number; label: string; beam?: RasterBeam | null; lines?: (VicLineUse | null)[] | null; aim?: RasterAim | null; click?: string; writes?: VicWriteMark[] | null; hot?: VicWriteMark | null; hotWhere?: string | null; hotClick?: boolean; sprites?: VicSpriteShow[] | null }) {
   const pw = base.width, ph = base.height, { k, pixelated } = drawing(scale, dpr, pw, ph);
   const cv = useRef<HTMLCanvasElement>(null), cc = useRef<HTMLCanvasElement>(null);
   useLayoutEffect(() => {
@@ -523,17 +521,28 @@ function Picture({ base, cursor, scale, dpr, label, beam = null, lines = null, a
       {hot && <WriteTag w={hot} scale={scale} pw={pw} ph={ph} where={hotWhere} click={hotClick} />}
       {aim && <AimLine aim={aim} scale={scale} pw={pw} click={click} use={lines ? lines[aim.line] : false} />}
       {squares && (squares.length > 0 || mark) && <Squares squares={squares} mark={mark} scale={scale} pw={pw} />}
+      {pin && <span className="c64s-pin" aria-hidden="true" style={{ left: (pin.x + 0.5) * scale, top: (pin.y + 0.5) * scale }} />}
     </div>
   );
 }
 
-export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, size, live, onExtended, onZoom, onMag, onSize, onCopy, onClose, picture = null, frame = 0, keys = null, tools = null, bar = null, cart = null, beam = null, lines: vicLines = null, writes = null, writesOn = true, onWritesOn, writeWhere = null, onWrite = null, raster = false, onRaster, sprites = null, spritesOn = false, onSpritesOn, onRasterLine = null, speed = 1, onSpeed, rate = null, media = null, loadsOn = true, onLoadsOn, lanes = ALL_LANES, onLanes, onLoadAddr = null, onLoadMenu = null, backOn = true, onBackOn, onLoadGo = null, resetIdle = false, squares = null, onSquare = null, markReq = 0, toast }: ScriptScreenProps) {
+export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, size, live, onExtended, onZoom, onMag, onSize, onCopy, onClose, picture = null, frame = 0, keys = null, tools = null, bar = null, cart = null, beam = null, lines: vicLines = null, writes = null, writesOn = true, onWritesOn, writeWhere = null, onWrite = null, raster = false, onRaster, sprites = null, spritesOn = false, onSpritesOn, onRasterLine = null, regsAt = null, speed = 1, onSpeed, rate = null, media = null, loadsOn = true, onLoadsOn, lanes = ALL_LANES, onLanes, onLoadAddr = null, onLoadMenu = null, backOn = true, onBackOn, onLoadGo = null, resetIdle = false, squares = null, onSquare = null, markReq = 0, toast }: ScriptScreenProps) {
   // (a C64's picture is the VIC's: never extended)
   const extended = wantExtended && !picture;
   // the raster beam over the VIC's picture, while the Raster switch is on; debugging, a click on a line runs to it
   const canRaster = !!picture && !!onRaster, shownBeam = canRaster && raster ? beam : null;
   // (the line under the pointer shown with Raster on; debugging, stopped, a click runs to it)
   const hoverOn = !!shownBeam, aimOn = hoverOn && !!onRasterLine, shownLines = shownBeam ? vicLines : null;
+  // the VIC's registers at a place of the picture (debugging, stopped): a click opens them, the place marked; they stay
+  // as the debugger steps (each stop's), hidden while the C64 runs, and go with the picture
+  const regsOn = !!picture && !!regsAt, hasPic = !!picture;
+  const [pin, setPin] = useState<{ x: number; y: number; cx: number; cy: number; left: number; right: number } | null>(null);
+  useEffect(() => { if (!hasPic) setPin(null); }, [hasPic]);
+  const pinAt = pin ? pixelBeam(pin.x, pin.y) : null;
+  // (worked out again for each new picture, the debugger's stop: `regsAt` may be a new function each time)
+  const regsAtRef = useRef(regsAt);
+  regsAtRef.current = regsAt;
+  const regs = useMemo(() => (pinAt && regsAtRef.current ? regsAtRef.current(pinAt.line, pinAt.cycle) : null), [pin, regsOn, frame]); // eslint-disable-line react-hooks/exhaustive-deps
   // the writes to the VIC as dots (Raster and Writes on); the one under the pointer said, a click on it going to its
   // instruction
   const shownWrites = shownBeam && writesOn ? writes : null;
@@ -589,6 +598,13 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
     if (!pic || !picture) return null;
     const r = pic.getBoundingClientRect(), x = (e.clientX - r.left) / scale, y = (e.clientY - r.top) / scale;
     return x < 0 || x >= picture.width || y < 0 || y >= picture.height ? null : screenSquareAt(x, y);
+  };
+  /** the picture's pixel under the pointer (on the line the aim shows, where it shows one); null off the picture */
+  const pixelAt = (e: React.MouseEvent): { x: number; y: number } | null => {
+    const pic = body?.querySelector<HTMLElement>('.c64s-pic');
+    if (!pic || !picture) return null;
+    const r = pic.getBoundingClientRect(), x = Math.floor((e.clientX - r.left) / scale), y = Math.floor((e.clientY - r.top) / scale), a = aimRef.current;
+    return x < 0 || x >= picture.width || y < 0 || y >= picture.height ? null : { x, y: a ? a.line - VIC_SCREEN.firstLine : y };
   };
   const aimAt = (e: React.MouseEvent): RasterAim | null => {
     const pic = body?.querySelector<HTMLElement>('.c64s-pic');
@@ -902,13 +918,13 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
         <button ref={takeBtn} className={cx('icon-btn c64s-take', taken && 'on')} aria-label="Take a picture of the screen" aria-haspopup="menu" aria-expanded={!!taken}
           title="Take a picture of the screen and save it on the computer: as an image (PNG, the border with it), as a Koala Painter or Art Studio picture, or as a bitmap's bytes or source (the 40 × 25 characters, each 8 × 8 cell in the colours a bitmap cell can have). It is taken as the screen is at the click, while the C64 runs on"
           onClick={takeShot}><Icon name="camera" size={14} /></button>
-        <button ref={largeBtn} className="icon-btn" aria-label="Show the screen large" aria-pressed={large} title="Show the screen large: as big as the window has room for, over it (a click or Esc puts it back; a double-click on the screen does the same, but where a click on it runs to a raster line). While debugging it shows the run as it goes" onClick={() => setLarge(true)}><Icon name="zoomin" size={14} /></button>
+        <button ref={largeBtn} className="icon-btn" aria-label="Show the screen large" aria-pressed={large} title="Show the screen large: as big as the window has room for, over it (a click or Esc puts it back; a double-click on the screen does the same, but not while debugging stopped in the whole C64, where a click on it shows the VIC's registers there or runs to a raster line). While debugging it shows the run as it goes" onClick={() => setLarge(true)}><Icon name="zoomin" size={14} /></button>
         <button className="icon-btn" aria-label="Copy the screen as text" title="Copy what is on the screen as text" disabled={!shown}
           onClick={() => { if (!shown) return; const l = [...lines]; while (l.length && !l[l.length - 1]) l.pop(); onCopy(l.join('\n'), 'the screen\'s text'); }}><Icon name="copy" size={13} /></button>
         <button className="icon-btn" aria-label="Close the C64 screen" title="Close the C64 screen (what the run printed is kept: open it again to see it)" onClick={onClose}><Icon name="x" size={13} /></button>
       </div>
       {bar && <div className="c64s-bar">{bar}</div>}
-      <div className={cx('c64s-body', zoomed && 'zoomed', scrolls && 'pan', keys && 'keys', aimOn && 'aim', hot && onWrite && 'on-write', marking && 'marking')} ref={setBody}
+      <div className={cx('c64s-body', zoomed && 'zoomed', scrolls && 'pan', keys && 'keys', aimOn && 'aim', regsOn && 'regs', hot && onWrite && 'on-write', marking && 'marking')} ref={setBody}
         {...(keys ? { tabIndex: 0, 'aria-label': 'The C64: keys typed here go to its keyboard', onKeyDown: (e: React.KeyboardEvent) => keys.onKey(e, true), onKeyUp: (e: React.KeyboardEvent) => keys.onKey(e, false), onBlur: keys.onBlur } : {})}
         onPointerDown={e => {
           downAt.current = { x: e.clientX, y: e.clientY };
@@ -934,18 +950,21 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
           // (on a write's dot: its instruction in the code)
           const w = hotRef.current;
           if (w && onWrite) { onWrite(w.at, w); return; }
-          if (!aimOn) return;
-          const a = aimRef.current ?? aimAt(e);
-          if (a) onRasterLine!(a.line);
+          // (on to the line: a click, or Shift+click where a click shows the VIC's registers)
+          if (aimOn && (e.shiftKey || !regsOn)) { const a = aimRef.current ?? aimAt(e); if (a) onRasterLine!(a.line); return; }
+          // (the VIC's registers there)
+          if (regsOn) { const p = pixelAt(e), r = body?.getBoundingClientRect(); if (p && r) setPin({ ...p, cx: e.clientX, cy: e.clientY, left: r.left, right: r.right }); }
         }}
-        onDoubleClick={() => { if (!aimOn && !marking) setLarge(true); }}>
-        <Picture base={base} cursor={cursor} scale={scale} dpr={room.dpr} label={label} beam={shownBeam} lines={shownLines} aim={hoverOn ? aim : null} click={aimOn}
+        onDoubleClick={() => { if (!aimOn && !regsOn && !marking) setLarge(true); }}>
+        <Picture base={base} cursor={cursor} scale={scale} dpr={room.dpr} label={label} beam={shownBeam} lines={shownLines} aim={hoverOn ? aim : null} click={aimOn ? (regsOn ? 'Shift+click' : 'Click') : ''} pin={regs ? pin : null}
           writes={shownWrites} hot={shownWrites ? hot : null} hotWhere={hot && writeWhere ? writeWhere(hot.at) : null} hotClick={!!onWrite} sprites={shownSprites} squares={canMark ? squares ?? [] : null} mark={marking ? mark : null} />
       </div>
+      {regs && pin && <VicRegsBox regs={regs} anchor={{ x: pin.cx, y: pin.cy, left: pin.left, right: pin.right }} where={writeWhere} onWrite={onWrite} onRunTo={onRasterLine} onClose={() => setPin(null)} />}
       {shownMedia && <LoadTimeline t={shownMedia} lanes={lanes} onAddr={onLoadAddr} onMenu={onLoadMenu} onGo={onLoadGo} />}
       <pre className="sr-only" aria-label="Text on the C64 screen">{lines.join('\n')}</pre>
       {keys && (more => <p className="c64s-note c64s-keys"><span className="c64s-line">{keys.hint}</span>{more && <HelpTip label="How the C64 screen is used here" align="right">{more}</HelpTip>}</p>)([keys.more,
-        aimOn ? 'With Raster on, a click on a line of the picture runs on to that raster line, fast (a breakpoint stops it first).' : '',
+        regsOn ? 'A click on the picture shows the VIC\'s registers as they were there, as the beam drew that place.' : '',
+        aimOn ? `With Raster on, ${regsOn ? 'Shift+click' : 'a click'} on a line of the picture runs on to that raster line, fast (a breakpoint stops it first).` : '',
         shownLines ? 'The bars at its left edge are the cycles the VIC takes of each line (red: a bad line, cyan: sprites); point at a line for its numbers and what the VIC shows on it.' : '',
         shownWrites ? 'The dots are the program\'s writes to the VIC, where the beam was: point at one for the write, click it for its instruction.' : ''].filter(Boolean).join(' '))}
       {/* (the Assembler's, its screen after a reset: no line of how to print on it, only the letters' note) */}

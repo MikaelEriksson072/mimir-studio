@@ -2040,6 +2040,8 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     const d = dbgRef.current; if (!d || !(d.m instanceof AsmC64) || busyRef.current) return;
     go(d.m.untilLine(line), false, false);
   };
+  /** stopped in the whole C64: the VIC's registers at a place of the C64 screen's picture, for the box a click on it opens */
+  const regsM = dbg?.m instanceof AsmC64 && !dbgBusy ? dbg.m : null;
   /** Continue: on to a breakpoint (the whole C64: in its own time, the screen live); not debugging, Debug and on */
   startDebugRef.current = (go, until) => startDebug(go, until);
   const contDbg = () => { const d = dbgRef.current; if (!d) void startDebug(true); else go(null, false, d.m instanceof AsmC64); };
@@ -3595,7 +3597,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
                   beam={dbg ? (dbg.m instanceof AsmC64 ? pic?.beam ?? null : null) : kept?.beam ?? null} lines={dbg ? (dbg.m instanceof AsmC64 ? pic?.lines ?? null : null) : kept?.lines ?? null}
                   writes={dbg ? (dbg.m instanceof AsmC64 ? pic?.writes ?? null : null) : kept?.writes ?? null} writesOn={c64.writes} onWritesOn={v => setC64({ writes: v })} writeWhere={writeWhere} onWrite={writeGo}
                   sprites={dbg ? (dbg.m instanceof AsmC64 ? pic?.sprites ?? null : null) : kept?.sprites ?? null} spritesOn={c64.sprites} onSpritesOn={v => setC64({ sprites: v })}
-                  raster={c64.raster} onRaster={v => setC64({ raster: v })} onRasterLine={dbg?.m instanceof AsmC64 && !dbgBusy ? runToLine : null}
+                  raster={c64.raster} onRaster={v => setC64({ raster: v })} onRasterLine={dbg?.m instanceof AsmC64 && !dbgBusy ? runToLine : null} regsAt={regsM ? (l, c) => regsM.vicRegsAt(l, c, true) : null}
                   speed={c64.speed} onSpeed={(dbg ? dbg.m instanceof AsmC64 : machineKind === 'c64') ? v => setC64({ speed: v }) : undefined} rate={rate}
                   media={dbg?.m instanceof AsmC64 ? pic?.media ?? null : null} loadsOn={c64.loads} onLoadsOn={v => setC64({ loads: v })} lanes={c64.lanes} onLanes={l => setC64({ lanes: l })} onLoadMenu={loadMenu}
                   backOn={c64.back} onBackOn={v => setC64({ back: v })} onLoadGo={dbg?.m instanceof AsmC64 && dbg.m.past ? goToTime : null}

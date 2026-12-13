@@ -786,17 +786,19 @@ test('the re-assembler\'s debugger goes on from a VICE snapshot: the whole C64 a
   await expect(panel.locator('.dbg-count')).toContainText(/\d{2},\d{3} instructions/, { timeout: 15_000 });
   await page.getByRole('button', { name: 'Pause' }).click();
   await expect(page.getByRole('button', { name: /^Continue/ })).toBeVisible();
-  // stopped: a click on a line of the picture runs on to that raster line, the beam then on it
+  // stopped: Shift+click on a line of the picture runs on to that raster line, the beam then on it
   await page.getByRole('tab', { name: 'C64 screen', exact: true }).click();
   // (the picture's box as it stays: the tab has just opened, and its first frame is not fitted to the column yet)
   const pic = await settledBox(screen.getByRole('img')), at = [pic.x + pic.width / 2, pic.y + (200 - 16 + 0.5) * pic.width / 384] as const;
   // (the line the aim shows under the pointer: a C64 line can be less than a pixel)
   await page.mouse.move(...at);
-  const aim = screen.getByRole('group', { name: /^Click: run to raster line/ });
+  const aim = screen.getByRole('group', { name: /^Shift\+click: run to raster line/ });
   await expect(aim).toBeVisible();
   const hit = Number(/line (\d+)/.exec((await aim.getAttribute('aria-label'))!)![1]);
   expect(Math.abs(hit - 200)).toBeLessThanOrEqual(1);
+  await page.keyboard.down('Shift');
   await page.mouse.click(...at);
+  await page.keyboard.up('Shift');
   await expect(beam).toHaveAttribute('aria-label', new RegExp(`^Raster beam\\. Line ${hit}: \\$D012 \\$${hit.toString(16).toUpperCase()}, \\$D011 bit 7 0 · cycle \\d+`));
   await expect(screen).toContainText(`Stopped on raster line ${hit}, cycle`);
   // (what the VIC took of each line: the strip at the picture's left edge, and the line under the pointer says it)
@@ -809,6 +811,22 @@ test('the re-assembler\'s debugger goes on from a VICE snapshot: the whole C64 a
   // (what the VIC took of it, then what it shows on it: the border, idle state or a mode with its row)
   await expect(aim).toHaveAttribute('aria-label', / · (the VIC took no cycles: the CPU had all 63|.*BA low in cycles? [\d–, ]+, \d+ cycles? · the CPU waited \d+ of 63)( \(the frame before\))? · ((Upper|Lower) border: no graphics|(Border opened, idle|Idle) state: no row of the screen|(Border opened · )?(Text|Multicolour text|Bitmap|Multicolour bitmap|Extended colour text|Invalid mode \(ECM with BMM or MCM\): black) · (character row \d+|VC \$[0-9A-F]{3}, not at a row's start), pixel row [0-7] · screen \$[0-9A-F]{4}-)/);
   await expect(aim.locator('.c64s-raster-gfx')).toBeVisible();
+  // a click there: the VIC's registers on the line (past the beam's cycle: as they are now), $D012 reading the line;
+  // they stay as the debugger steps, each stop's, and Esc closes them
+  await page.mouse.click(...at);
+  const regsBox = page.getByRole('dialog', { name: new RegExp(`^VIC registers at raster line ${hit}, cycle \\d+$`) });
+  await expect(regsBox).toBeVisible();
+  await expect(regsBox.getByRole('group', { name: /^The VIC's registers/ }).getByRole('button')).toHaveCount(48);
+  await expect(regsBox.getByRole('button', { name: /^\$D012 / })).toHaveAttribute('aria-label', new RegExp(`^\\$D012 [^:]+: \\$${(hit & 0xff).toString(16).toUpperCase().padStart(2, '0')}`));
+  await expect(regsBox.getByLabel('What the registers set there')).toHaveText(/^(Text|Multicolour text|Bitmap|Multicolour bitmap|Extended colour text|Invalid mode .*) · screen \$[0-9A-F]{4} · .* · bank [0-3] · /);
+  // (a step with the Step button: F8 typed on the C64's screen goes to the C64's keyboard. The snapshot's loop at $0863
+  // jumps to itself: the beam moves on)
+  const beamThen = await beam.getAttribute('aria-label');
+  await bar.getByRole('button', { name: /^Step\b/ }).click();
+  await expect(beam).not.toHaveAttribute('aria-label', beamThen!);
+  await expect(regsBox).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(regsBox).toHaveCount(0);
   await bar.getByRole('button', { name: 'Stop' }).click();
   await expect(toast(page, /^Debugging stopped\. Stopped at \$/)).toBeVisible();
 });

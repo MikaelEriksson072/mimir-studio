@@ -471,6 +471,7 @@ test('the Assembler in the whole C64: RUN typed at READY, stopped at the program
     await page.mouse.move(img!.x + (x + 0.5) * s, img!.y + (y + 0.5) * s);
   }
   await expect(wrote).toHaveAttribute('aria-label', /^VIC write\. \$D020 = \$00 · Border colour · line \d+, cycle \d+ · sta \$d020 at \$[0-9a-f]{4} \(main\.asm line 4\) · Click: show it in the code$/);
+  const wroteLine = Number(/ · line (\d+), cycle/.exec((await wrote.getAttribute('aria-label'))!)![1]);
   // (a click on it: its instruction in the code)
   await page.mouse.down(); await page.mouse.up();
   await expect(editor.locator('.line-numbers.active-line-number')).toHaveText('4');
@@ -482,6 +483,53 @@ test('the Assembler in the whole C64: RUN typed at READY, stopped at the program
   await screenView(screen, 'Register writes', true);
   await expect(dots).toHaveCount(1);
   await shot(page, '9-c64-debug');
+  // a click on the picture (not on a dot): the VIC's registers as they were there, in a box beside it, the place marked,
+  // each register coloured by what it sets (spec 10.7, VIC-registren på en plats). Eight lines above the write, this
+  // frame before it: the border light blue as the frame began; eight below, past the beam: the registers as they are
+  // now, $D020 black, written on the write's line
+  {
+    const regsBox = page.getByRole('dialog', { name: /^VIC registers at raster line \d+, cycle \d+$/ });
+    const cell = (addr: string) => regsBox.getByRole('button', { name: new RegExp(`^\\${addr} `) });
+    const onPic = async (l: number) => { const pic = (await screen.getByRole('img').boundingBox())!, k = pic.width / 384; return [pic.x + 200.5 * k, pic.y + (l - 16 + 0.5) * k] as const; };
+    const pinned = screen.locator('.c64s-pin');
+    await expect(regsBox).toHaveCount(0);
+    expect(wroteLine - 8 >= 16 || wroteLine + 8 < 288).toBe(true);
+    if (wroteLine - 8 >= 16) {
+      await page.mouse.click(...await onPic(wroteLine - 8));
+      await expect(regsBox).toBeVisible();
+      await expect(regsBox).toContainText('This frame, as the beam drew it here');
+      await expect(cell('$D020')).toHaveAttribute('aria-label', /^\$D020 Border colour: \$FE, light blue(, written \$0E)?$/);
+      await expect(pinned).toBeVisible();
+    }
+    if (wroteLine + 8 < 288) {
+      await page.mouse.click(...await onPic(wroteLine + 8));
+      await expect(regsBox).toContainText('The beam has not got here yet: the registers as they are now');
+      await expect(cell('$D020')).toHaveAttribute('aria-label', `$D020 Border colour: $F0, black, written $00, written in the frame on line ${wroteLine}`);
+      // (pointed at: its bits and its last write)
+      await cell('$D020').hover();
+      const said = regsBox.getByRole('region', { name: 'The register pointed at' });
+      await expect(said).toContainText('$D020 · Border colour');
+      await expect(said).toContainText(new RegExp(`Last written in this frame, before the beam: \\$D020 = \\$00 on line ${wroteLine}, cycle \\d+, by sta \\$d020 at \\$[0-9a-f]{4} \\(main\\.asm line 4\\)`));
+    }
+    await expect(regsBox.getByRole('group', { name: /^The VIC's registers/ }).getByRole('button')).toHaveCount(48);
+    await expect(regsBox.getByLabel('What the registers set there')).toHaveText('Text · screen $0400 · characters $1000 (the character ROM: upper case) · bank 0 · the screen on, 25 rows, 40 columns · scroll X 0, Y 3');
+    await expect(cell('$DD00')).toHaveAttribute('aria-label', '$DD00 The VIC\'s bank: 0, $0000-$3FFF');
+    // (the colours: yellow the screen's control, green the memory, pink the colours, cyan the sprites, amber the raster IRQ)
+    const edge = (addr: string) => cell(addr).evaluate(el => getComputedStyle(el).borderLeftColor);
+    expect(await Promise.all(['$D011', '$D018', '$D020', '$D000', '$D012', '$D01E'].map(edge))).toEqual(['rgb(255, 216, 74)', 'rgb(126, 224, 126)', 'rgb(244, 140, 255)', 'rgb(63, 211, 234)', 'rgb(255, 176, 32)', 'rgb(200, 200, 200)']);
+    await shot(page, '9c-vic-registers');
+    if (wroteLine + 8 < 288) {
+      // (a click keeps the register; its write shown in the code)
+      await cell('$D020').click();
+      await expect(cell('$D020')).toHaveAttribute('aria-pressed', 'true');
+      await regsBox.getByRole('button', { name: 'Show that write in the code' }).click();
+      await expect(editor.locator('.line-numbers.active-line-number')).toHaveText('4');
+    }
+    // Esc closes it, and the mark with it
+    await page.keyboard.press('Escape');
+    await expect(regsBox).toHaveCount(0);
+    await expect(pinned).toHaveCount(0);
+  }
   // a step into the KERNAL's GETIN, where no line of the sources is: the JSR's line is marked, and the status says it
   await page.getByRole('button', { name: /^Step/ }).click();
   await expect(dbgPanel.getByRole('status')).toContainText('At GETIN ($ffe4), inside the JSR on main.asm line 6');
@@ -495,18 +543,20 @@ test('the Assembler in the whole C64: RUN typed at READY, stopped at the program
   await expect(dbgPanel.getByRole('status')).toContainText('main.asm line 7');
   await expect(editor.locator('.scr-call-line')).toHaveCount(0);
   await expect(editor.locator('.scr-pc-line')).toHaveCount(1);
-  // stopped with Raster on: the line under the pointer is the one a click runs to, fast, and the beam is then on it
+  // stopped with Raster on: the line under the pointer is the one Shift+click runs to, fast, and the beam is then on it
   // (where the picture is now: the timeline under it gets a lane as the run goes on, and the picture fitted is then smaller)
   const onLine = async (l: number) => { const pic = (await screen.getByRole('img').boundingBox())!; return [pic.x + pic.width * 0.3, pic.y + (l - 16 + 0.5) * pic.width / 384] as const; };
-  const aim = screen.getByRole('group', { name: /^Click: run to raster line/ }), hx = (n: number) => (n & 0xff).toString(16).toUpperCase().padStart(2, '0');
+  const aim = screen.getByRole('group', { name: /^Shift\+click: run to raster line/ }), hx = (n: number) => (n & 0xff).toString(16).toUpperCase().padStart(2, '0');
   /** points at line l, takes the line the aim shows (a C64 line can be less than a pixel), clicks there; the line clicked */
   const clickLine = async (l: number) => {
     await page.mouse.move(...await onLine(l));
     await expect(aim).toBeVisible();
     const n = Number(/line (\d+)/.exec((await aim.getAttribute('aria-label'))!)![1]);
     expect(Math.abs(n - l)).toBeLessThanOrEqual(1);
-    expect(await aim.getAttribute('aria-label')).toContain(`Click: run to raster line ${n} · $D012 $${hx(n)}, $D011 bit 7 ${n >> 8} · `);
+    expect(await aim.getAttribute('aria-label')).toContain(`Shift+click: run to raster line ${n} · $D012 $${hx(n)}, $D011 bit 7 ${n >> 8} · `);
+    await page.keyboard.down('Shift');
     await page.mouse.click(...await onLine(l));
+    await page.keyboard.up('Shift');
     return n;
   };
   // (the first instruction on the line: the beam in one of its first cycles, left of the picture before cycle 12)
@@ -519,7 +569,8 @@ test('the Assembler in the whole C64: RUN typed at READY, stopped at the program
     await q.click();
     await expect(screen.getByRole('note', { name: 'How the C64 screen is used here' })).toHaveCount(0);
   };
-  await screenHelp('a click on a line of the picture runs on to that raster line');
+  await screenHelp('Shift+click on a line of the picture runs on to that raster line');
+  await screenHelp('A click on the picture shows the VIC\'s registers as they were there');
   await page.mouse.move(...await onLine(100));
   let hit = await clickLine(100);
   await expect(screen).toContainText(`Stopped on raster line ${hit}, cycle`);

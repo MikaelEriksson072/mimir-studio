@@ -27,6 +27,7 @@ import { h2, h4 } from './util/hex';
 import { RasterLog, rasterSummary, type RasterSource, type RasterSummary } from './asm-raster';
 import { linesOf, VicLineLog, type VicLineUse, type VicLinesKept } from './c64/vic-lines';
 import { lineGfxOf, type VicLineGfx } from './c64/vic-line-gfx';
+import { putWrite, regsPlayed, regsRead, VIC_REG_COUNT, type VicRegsAt } from './c64/vic-regs';
 import { Profile, type ProfileWhere } from './asm-profile';
 import { MediaLog, type MediaTimeline } from './c64/media-log';
 import { C64Past, type PastInput, type PastMark } from './c64/time-travel';
@@ -364,6 +365,11 @@ export class AsmC64 {
   /** the last frame drawn whole: the cycle it started in and the writes made in it (vicWrites) */
   private lastFrameAt = 0;
   private lastWrites: VicWrite[] | null = null;
+  /** the VIC's registers (VIC_REG_COUNT, as the program wrote them) and its bank (at VIC_BANK) as the frame the VIC is
+   *  drawing began, and as the last one drawn whole began (vicRegsAt); the first frame's are those the run started
+   *  with (the writes made in it before the run are not known) */
+  private startRegs = new Uint8Array(VIC_BANK + 1);
+  private lastStartRegs: Uint8Array | null = null;
   /** the last frame drawn whole, and how many were (the drawer's own count: those it finished in a write too) */
   private frame: VicScreen | null = null;
   drawn = 0;
@@ -487,6 +493,8 @@ export class AsmC64 {
     // the VIC that draws the picture, from where the beam is now with the registers as they are: before each write to
     // memory it does its own of that cycle, and it takes each write to its registers in the cycle it is made in
     this.frameAt = m.cycles - (m.vic.line * LINE_CYCLES + m.vic.lineCycle);
+    // (the registers as written: $D012 is the raster interrupt's line, which Sindri keeps as the compare)
+    this.startRegs.set(m.vic.regs.subarray(0, VIC_REG_COUNT)); this.startRegs[0x12] = m.vic.compare & 0xff; this.startRegs[VIC_BANK] = m.vicBank;
     const regs = new Uint8Array(VIC_BANK + 1);
     regs.set(m.vic.regs.subarray(0, 0x40)); regs[VIC_BANK] = m.vicBank;
     // (a VICE snapshot says what its VIC was in: an opened border, the line buffer, the sprites on their way)
@@ -1302,6 +1310,35 @@ export class AsmC64 {
     return [...writeMarks(this.writes, this.frameAt, false), ...(last ? writeMarks(last, this.lastFrameAt, true, v.line * LINE_CYCLES + v.lineCycle) : [])];
   }
 
+  /**
+   * The VIC's registers at a place of the frame shown (spec 10.7, VIC-registren på en plats): raster line `line`, cycle
+   * `cycle` of it. Running, the last frame drawn whole (as picture()); stopped (`now`), the frame the beam is drawing
+   * before the beam, and past it the registers as they are now (picture(true) draws that part as the C64 stands now).
+   * What the program had written to each register there (the writes made in the place's cycle too), what a read gives
+   * there, the bank, and the last write to each before it. The light pen's latches, the interrupt flags and the
+   * collisions are as the VIC has them now (VIC_NOW_REGS).
+   */
+  vicRegsAt(line: number, cycle: number, now = false): VicRegsAt {
+    const v = this.m.vic, place = line * LINE_CYCLES + cycle, beam = v.line * LINE_CYCLES + v.lineCycle;
+    const when: VicRegsAt['when'] = !now ? 'last' : place < beam ? 'frame' : 'ahead';
+    const last = when === 'last' && this.lastWrites && this.lastStartRegs;
+    const start = last ? this.lastStartRegs! : this.startRegs, ws = last ? this.lastWrites! : this.writes, at = last ? this.lastFrameAt : this.frameAt;
+    // (ahead of the beam: all the frame's writes so far, the registers as they are now)
+    const upTo = when === 'ahead' ? Infinity : place;
+    const played = regsPlayed(start, ws, at, upTo), written = played.slice(0, VIC_REG_COUNT);
+    const nowRegs = { 0x13: v.regs[0x13], 0x14: v.regs[0x14], 0x19: v.read(0x19), 0x1e: v.regs[0x1e], 0x1f: v.regs[0x1f] };
+    for (const k of [0x13, 0x14, 0x19, 0x1e, 0x1f] as const) written[k] = nowRegs[k];
+    // (the last write to each register up to the place, marked alone: a read-modify-write's two together)
+    const lastAt = new Map<number, number>();
+    for (let i = 0; i < ws.length && ws[i].at - at <= upTo; i++) lastAt.set(ws[i].reg, i);
+    const set = new Map<number, VicWriteMark>();
+    for (const [reg, i] of lastAt) {
+      const p = ws[i - 1], rmw = !!p && p.reg === reg && p.ins === ws[i].ins && p.at + 1 === ws[i].at;
+      set.set(reg, writeMarks(ws.slice(rmw ? i - 1 : i, i + 1), at, false)[0]);
+    }
+    return { line, cycle, when, written, read: regsRead(written, line, nowRegs), bank: played[VIC_BANK] & 3, set };
+  }
+
   /** What a run backwards' film keeps of the frame the VIC has just drawn whole, besides its picture (lastFrame): its
    *  raster lines, the writes to the VIC's registers and the sprites drawn in it, and the raster beam as it is now,
    *  just past the frame's end. Taken in the instruction the frame ended in, as RunBack takes its frames. */
@@ -1335,6 +1372,10 @@ export class AsmC64 {
       const at = m.cycles - (line * LINE_CYCLES + m.vic.lineCycle);
       const n = this.writes.findIndex(w => w.at >= at), done = n < 0 ? this.writes : this.writes.slice(0, n);
       this.lastWrites = done; this.lastFrameAt = this.frameAt;
+      // (the registers the new frame began with: the old one's with its writes)
+      const start = this.startRegs.slice();
+      for (const w of done) putWrite(start, w);
+      this.lastStartRegs = this.startRegs; this.startRegs = start;
       this.writes = n < 0 ? [] : this.writes.slice(n);
       this.frameAt = at;
     }

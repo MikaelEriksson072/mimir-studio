@@ -1,6 +1,15 @@
 /* A write to the VIC in words (spec 10.7, Registerskrivningar på bilden): the tag of a dot on the C64 screen. */
 import { h2, h4, ioRegister, VIC_BANK, type VicWriteMark } from '@mimir/core';
 
+/** what a VIC register sets, for its colour (a write's dot, the register in the box of the VIC's registers): the screen's
+ *  control (scroll, mode, rows and columns: $d011, $d016), where the VIC reads its memory ($d018, the bank), a colour,
+ *  a sprite, the raster interrupt, the rest (the light pen, the collisions) */
+export type WriteKind = 'control' | 'memory' | 'colour' | 'sprite' | 'irq' | 'other';
+export const writeKind = (reg: number): WriteKind =>
+  reg === 0x11 || reg === 0x16 ? 'control' : reg === 0x18 || reg === VIC_BANK ? 'memory' : reg >= 0x20 ? 'colour'
+    : reg <= 0x10 || reg === 0x15 || reg === 0x17 || (reg >= 0x1b && reg <= 0x1d) ? 'sprite' : reg === 0x12 || reg === 0x19 || reg === 0x1a ? 'irq' : 'other';
+export const WRITE_RGB: Record<WriteKind, string> = { control: '#ffd84a', memory: '#7ee07e', colour: '#f48cff', sprite: '#3fd3ea', irq: '#ffb020', other: '#c8c8c8' };
+
 const hex2 = (v: number) => `$${h2(v).toUpperCase()}`, hex4 = (v: number) => `$${h4(v).toUpperCase()}`;
 
 /**

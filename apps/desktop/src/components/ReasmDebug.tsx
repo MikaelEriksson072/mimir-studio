@@ -1615,7 +1615,7 @@ export function ReasmDebugSide({ g, names: plain, rowWidth }: { g: ReasmDebugger
             sprites={m instanceof AsmC64 ? pic?.sprites ?? null : null} spritesOn={c64.sprites} onSpritesOn={v => setC64({ sprites: v })}
             squares={m instanceof AsmC64 ? g.host.screenStops.map(s => ({ x: s.x, y: s.y, on: s.on, off: s.off, hit: !g.busy && d.screenHit?.key === screenKey(s), name: g.host.breakInfo[screenKey(s)]?.name })) : null}
             onSquare={m instanceof AsmC64 ? g.host.onScreenMark : null} markReq={markReq}
-            raster={c64.raster} onRaster={v => setC64({ raster: v })} onRasterLine={m instanceof AsmC64 && !g.busy ? g.runToLine : null}
+            raster={c64.raster} onRaster={v => setC64({ raster: v })} onRasterLine={m instanceof AsmC64 && !g.busy ? g.runToLine : null} regsAt={m instanceof AsmC64 && !g.busy ? (l, c) => m.vicRegsAt(l, c, true) : null}
             speed={c64.speed} onSpeed={v => setC64({ speed: v })} rate={rate}
             bar={m instanceof AsmC64 && (g.host.media.disks.length > 1 || g.host.media.tapes.length > 1) ? <MediaBar media={g.host.media} /> : null}
             cart={m instanceof AsmC64 ? screenCart(cartState, { toast, own: d.p.cart && !d.p.cart.attached ? g.host.project.cart?.name ?? 'the project\'s cartridge' : null, canFreeze: g.canFreeze, onFreeze: g.freeze, canReset: true, onReset: g.reset }) : null}

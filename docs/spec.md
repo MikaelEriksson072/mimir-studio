@@ -6150,7 +6150,9 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     line 120 · $D012 $78, $D011 bit 7 0*), och klicket kör till just den raden: pekarens koordinater har decimaler, ett
     klicks är hela pixlar och kan hamna en rad fel när en C64-rad är mindre än en pixel. Medan programmet kör är ett
     klick på skärmen fortfarande bara fokus för tangentbordet. Stillastående med *Raster* på öppnar ett dubbelklick inte
-    den stora skärmen (knappen gör det), och ett drag som panorerar en inzoomad skärm är inget klick.
+    den stora skärmen (knappen gör det), och ett drag som panorerar en inzoomad skärm är inget klick. Sedan
+    2026-12-13 är det *Shift+klick* som kör till raden (*Shift+click: run to raster line 120 · …*): ett vanligt klick
+    visar VIC-registren på platsen (se *VIC-registren på en plats*).
   - **Bad lines och cykler per rad** (samma dag, användarens önskan): med *Raster* på visar staplar över bildens vänstra
     ram hur många cykler VIC:en tar av varje rad, 63 cykler över 24 pixlar: en bad lines del röd (BA låg i cykel
     11–53 för de 40 teckenhämtningarna) och spritarnas cyan. Rader från bildrutan före (stillastående: från strålens
@@ -6223,6 +6225,40 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     nu med instruktionens adress och bytes, och `$D012`, `$D019` och `$D01A`, som bilden inte använder
     (`markOnly`). Medan det kör gäller det den senast hela bildrutan, stillastående den här och den förras efter
     strålen. Bilderna är fortfarande VICE:s pixel för pixel.
+  - **VIC-registren på en plats** (2026-12-13, användaren: "I pauseläge, låt användaren klicka på vilken plats som
+    helst på c64 screen och då se hela vic register värderna på den platsen på skärmen. Gör det lätt att se registerna
+    med någon typ av färgkoder vilken typ den till hör."): stillastående i hela C64:an (Assemblern och re-assemblerns
+    debugger, med eller utan *Raster*) öppnar ett klick på bilden en ruta (`VicRegsBox`, `role=dialog` *VIC registers at
+    raster line 120, cycle 30*) med alla VIC-II:s register `$D000-$D02E` och banken (`$DD00`) som de var där strålen
+    ritade platsen; platsen märks med en ring på bilden. Användaren valde att ett klick visar registren och att
+    *Shift+klick* kör till raden som förut; rutans knapp *Run to raster line N* gör det också. Ett klick på en
+    skrivprick visar fortfarande dess instruktion, och ett dubbelklick öppnar inte den stora skärmen.
+    Registren står i ett rutnät 8 × 6 i adressordning (banken i `$D02F`:s ställe), var och en med adress, värde och
+    kort namn (*Border*, *Control 1*, *S3 Y* …), färgad efter vad den ställer in, med samma färger som skrivprickarna
+    och en nyckel överst: gul styrning (`$D011`, `$D016`), grön minne (`$D018`, banken), rosa färger (`$D020-$D02E`,
+    med en ruta i C64-färgen), cyan spritar, bärnstensgul rasteravbrottet (`$D012`, `$D019`, `$D01A`) och grå
+    ljuspennan och kollisionerna. Ett register som skrevs i bildrutan före platsen har en ring i hörnet. Värdet är
+    det en läsning ger där (som VICE:s monitor): `$D012` och `$D011` bit 7 platsens rad, de bitar som inget gör 1
+    (`$D016` 6–7, `$D018` 0, `$D01A` 4–7, färgernas 4–7). Ljuspennan (`$D013`, `$D014`), avbrottsflaggorna
+    (`$D019`) och kollisionerna (`$D01E`, `$D01F`) sparas inte per plats: de visas som VIC:en har dem nu, streckade.
+    Överst står platsen, vilken bildruta den är i (*This frame, as the beam drew it here*; efter strålen *The beam has
+    not got here yet: the registers as they are now*, som bilden ritas därifrån) och vad registren ställer in, t.ex.
+    *Text · screen $0400 · characters $1000 (the character ROM: upper case) · bank 0 · the screen on, 25 rows, 40
+    columns · scroll X 0, Y 3*. Pekaren på ett register (eller ett klick, som håller kvar det) visar det bit för bit
+    (I/O-registrens beskrivningar, `fieldValue`), värdet som skrivet där det skiljer (`$D012`: rasteravbrottets rad)
+    och dess senaste skrivning före platsen, t.ex. *Last written before here: $D020 = $00 on line 225, cycle 62, by sta
+    $d020 at $0810 (main.asm line 4)*, med *Show that write in the code*. Rutan står bredvid skärmpanelen där fönstret
+    har plats (annars bredvid klicket), dras i sitt huvud och stängs med × eller Esc. Den står kvar när debuggern
+    stegar, med varje ny stopps värden på samma plats, och är dold medan C64:an kör. Kärnan: `AsmC64` sparar
+    registren (som skrivna, `$D012` som jämförelseraden) och banken som varje bildruta började med (`startRegs`,
+    `lastStartRegs`, nästa = förra plus dess skrivningar); `AsmC64.vicRegsAt(rad, cykel, now)` spelar bildrutans
+    skrivningar på dem fram till platsen, skrivningen i platsens egen cykel med (`c64/vic-regs.ts`: `regsPlayed`,
+    `regsRead`, `regsSummary`, `VicRegsAt` med `written`, `read`, `bank`, `set` = senaste skrivningen per register);
+    `pixelBeam` ger raden och cykeln för en bildpunkt (`beamPixel` baklänges). Den första bildrutan i en körning
+    börjar med registren som körningen startade med; skrivningar i den före starten är okända. Orden byggs i
+    `lib/vicregs.ts`, färgerna delas med prickarna i `lib/vicwrite.ts` (`writeKind`, `WRITE_RGB`). Mina val, inte
+    användarens: läsvärdena i rutnätet, adressordningen, nyckeln, ringen för skrivna, platsen bredvid panelen.
+    Inte byggt: ljuspennans, flaggornas och kollisionernas värden per plats, och registren i skripts API.
   - **Spritevyn** (2026-12-05, användarens önskan: "i debug läge och i c64 screen, låt användaren slå på/av sprite
     view, visar vad som är sprites på skärmen med rutor. I rutans ena hörn skall det visas en siffra vilket sprite
     nummer som spriten har"): brytaren *Sprites* i skärmens *Views* (av från början, sparad som `sprites` med skärmens

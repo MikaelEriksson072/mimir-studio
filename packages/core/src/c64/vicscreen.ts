@@ -135,6 +135,9 @@ export interface VicSpriteShow {
  *  cycle − 104, as vicFrame draws a cycle's eight pixels). Below 0 or past the picture's size it is in a blank the
  *  picture does not show: lines 0-15 above it and 288-311 below, cycles 0-11 left of it and 60-62 right. */
 export const beamPixel = (b: RasterBeam): { x: number; y: number } => ({ x: 8 * b.cycle - 104 - VIC_SCREEN.firstX, y: b.line - VIC_SCREEN.firstLine });
+/** The raster line and the cycle a pixel of VIC_SCREEN's picture is drawn in (beamPixel the other way): the cycle whose
+ *  eight pixels it is one of. */
+export const pixelBeam = (x: number, y: number): { line: number; cycle: number } => ({ line: y + VIC_SCREEN.firstLine, cycle: Math.floor((x + 104 + VIC_SCREEN.firstX) / 8) });
 
 export interface VicScreen {
   width: number; height: number;

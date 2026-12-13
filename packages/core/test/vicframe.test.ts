@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { AsmC64, C64Pace, c64Speed, c64SpeedText, C64_SPEEDS, C64_TURBO, FRAME_CYCLES, PAL_CLOCK } from '../src/asm-c64';
 import { readyC64 } from '@mimir/sindri';
 import { findC64Roms } from '../src/node';
-import { beamPixel, VIC_SCREEN } from '../src/c64/vicscreen';
+import { beamPixel, pixelBeam, VIC_SCREEN } from '../src/c64/vicscreen';
 import { VicBeam, vicFrame, VIC_BANK, type VicWrite } from '../src/c64/vic-beam';
 import { baCycles, badCycles, baRuns } from '../src/c64/vic-lines';
 import { lineGfxOf, lineGfxText, type VicLineGfx } from '../src/c64/vic-line-gfx';
@@ -280,6 +280,44 @@ describe.skipIf(!roms)('a running C64\'s screen against VICE', () => {
     const banks = m.vicWrites().filter(w => w.reg === VIC_BANK).slice(0, 3);
     expect(banks.map(w => [w.ins, w.value, w.port?.reg, w.port?.value])).toEqual([['sta $dd00', 3, 0, 0x94], ['inc $dd00', 2, 0, banks[1].port!.first! + 1], ['sta $dd02', 2, 2, 0x3f]]);
     expect([banks[1].first, banks[1].port!.first! & 0x3f]).toEqual([3, 0x14]);
+  });
+
+  it('says the VIC\'s registers at a place of the frame: as written there, as a read gives them, the last write to each (vicRegsAt)', () => {
+    // 10 SYS2062: sei / loop: wait for line 100, $d020 = 2; line 150, $d020 = 5 and $d018 = $17 (lower case); line 200,
+    // $d018 = $15 / jmp loop
+    const prg = new Uint8Array([0x01, 0x08, 0x0b, 0x08, 0x0a, 0x00, 0x9e, 0x32, 0x30, 0x36, 0x32, 0x00, 0x00, 0x00, 0x00, 0x78,
+      0xa9, 0x64, 0xcd, 0x12, 0xd0, 0xd0, 0xfb, 0xa9, 0x02, 0x8d, 0x20, 0xd0,
+      0xa9, 0x96, 0xcd, 0x12, 0xd0, 0xd0, 0xfb, 0xa9, 0x05, 0x8d, 0x20, 0xd0, 0xa9, 0x17, 0x8d, 0x18, 0xd0,
+      0xa9, 0xc8, 0xcd, 0x12, 0xd0, 0xd0, 0xfb, 0xa9, 0x15, 0x8d, 0x18, 0xd0, 0x4c, 0x0f, 0x08]);
+    const c = { ok: true, entry: 0x080e, entryFrom: 'basic', asm: { prg, written: new Uint8Array(0x10000) }, check: { names: new Map(), lines: [] } };
+    const m = new AsmC64(c as unknown as ConstructorParameters<typeof AsmC64>[0], { roms: roms! } as AsmC64Options);
+    m.runFor(5 * FRAME_CYCLES, null);
+    // running: the last frame drawn whole
+    const was = m.vicRegsAt(120, 30);
+    expect([was.when, was.written[0x20], was.written[0x18]]).toEqual(['last', 2, 0x15]);
+    expect(m.runUntil(m.untilLine(180), 1_000_000)).toBe('stopped');
+    expect(m.beam().line).toBe(180);
+    // above line 100: the frame began with the frame before's last writes, none made in it yet; the KERNAL's $D011
+    // ($9B: its bit 7 the raster IRQ's line's ninth, $137) and $D012 as written, a read giving the place's line
+    const top = m.vicRegsAt(60, 30, true);
+    expect([top.when, top.written[0x20], top.written[0x18], top.set.has(0x20), top.set.has(0x18), top.bank]).toEqual(['frame', 5, 0x15, false, false, 0]);
+    expect([top.written[0x11], top.written[0x12], top.read[0x11], top.read[0x12], top.read[0x20], top.read[0x16], top.read[0x18]]).toEqual([0x9b, 0x37, 0x1b, 60, 0xf5, 0xc8, 0x15]);
+    // past line 100: $D020 2, the STA that wrote it its last write
+    const mid = m.vicRegsAt(120, 30, true), d020 = mid.set.get(0x20)!;
+    expect([mid.written[0x20], mid.read[0x20], d020.ins, d020.value]).toEqual([2, 0xf2, 'sta $d020', 2]);
+    expect(d020.line === 100 || d020.line === 101).toBe(true);
+    // (the place is the write's own cycle: the write is in it, as the picture shows it from that cycle; a cycle before,
+    // it is not)
+    expect(m.vicRegsAt(d020.line, d020.cycle, true).written[0x20]).toBe(2);
+    expect(m.vicRegsAt(d020.line, d020.cycle - 1, true).written[0x20]).toBe(5);
+    // past line 150, before the beam: $D020 5, lower case
+    const low = m.vicRegsAt(170, 10, true);
+    expect([low.written[0x20], low.written[0x18], low.read[0x12]]).toEqual([5, 0x17, 170]);
+    // past the beam: the registers as they are now (line 200's $D018 not written yet), the writes so far
+    const ahead = m.vicRegsAt(270, 0, true);
+    expect([ahead.when, ahead.written[0x18], ahead.set.get(0x18)!.ins, ahead.read[0x11] & 0x80, ahead.read[0x12]]).toEqual(['ahead', 0x17, 'sta $d018', 0x80, 270 & 0xff]);
+    // the interrupt flags, the light pen and the collisions as the VIC has them now
+    expect(top.written[0x19]).toBe(ahead.written[0x19]);
   });
 
   it('shows the picture as the beam draws it: this frame down to the beam, the frame before after it', () => {
@@ -652,6 +690,13 @@ describe('beamPixel', () => {
     expect(beamPixel({ line: 16, cycle: 11 }).x).toBe(-8);
     expect(beamPixel({ line: 287, cycle: 59 })).toEqual({ x: 376, y: 271 });
     expect(beamPixel({ line: 288, cycle: 60 })).toEqual({ x: 384, y: 272 });
+  });
+  it('goes back from a pixel to the line and the cycle whose eight pixels it is one of (pixelBeam)', () => {
+    expect(pixelBeam(32, 35)).toEqual({ line: 51, cycle: 16 });
+    expect(pixelBeam(39, 35)).toEqual({ line: 51, cycle: 16 });
+    expect(pixelBeam(40, 35)).toEqual({ line: 51, cycle: 17 });
+    expect([pixelBeam(0, 0), pixelBeam(383, 271)]).toEqual([{ line: 16, cycle: 12 }, { line: 287, cycle: 59 }]);
+    for (const b of [{ line: 100, cycle: 30 }, { line: 16, cycle: 12 }, { line: 287, cycle: 59 }]) { const p = beamPixel(b); expect(pixelBeam(p.x, p.y)).toEqual(b); }
   });
 });
 
