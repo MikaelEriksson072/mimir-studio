@@ -94,13 +94,15 @@ interface AsmOutputProps {
    *  the window's (spec 10.7, En panel under), and their clearing */
   messages?: Message[];
   onClearMessages?: () => void;
+  /** the list of breakpoints (spec 13.2e): how many stops it has and how many of them are on, and the list itself */
+  breaks?: { count: number; on: number; node: React.ReactNode };
 }
 /** a C64 check's finding at its line (file '': no line writes the byte) */
 export interface AsmNote { file: string; line: number; level: 'warning' | 'info'; msg: string }
 /** a line of one of the folder's makefiles that make stops at (asm-files.ts asmMakeProblems) */
 export interface AsmMakeLine { file: string; line: number; msg: string }
 
-export function AsmOutput({ check, build, kept, tab, folded, height, onTab, onFold, onGo, onScreen, cycles, notes, lang, onInsertCall, raster, profile, heat, onHeat, tests, onAddTest, zp, lint, makes = [], messages, onClearMessages }: AsmOutputProps) {
+export function AsmOutput({ check, build, kept, tab, folded, height, onTab, onFold, onGo, onScreen, cycles, notes, lang, onInsertCall, raster, profile, heat, onHeat, tests, onAddTest, zp, lint, makes = [], messages, onClearMessages, breaks }: AsmOutputProps) {
   const rasterWarned = raster?.summary.warnings.length ?? 0;
   // (a test that fails: one of the problems too, at its line)
   const testFails = (tests?.results ?? []).filter(r => !r.ok).flatMap(r => r.fails.map(f => ({ file: r.test.file, line: f.line, msg: `Test ${r.test.name}: ${f.msg}` })));
@@ -116,6 +118,8 @@ export function AsmOutput({ check, build, kept, tab, folded, height, onTab, onFo
       badge: build && !build.running && <Icon name={build.ok ? 'check' : 'warn'} size={12} className={build.ok ? 'scr-tab-ok' : 'scr-tab-warn'} /> },
     { k: 'run', label: 'Last run', tip: kept ? `The last run in Mimir: ${kept.text}` : 'How the last run in Mimir\'s 6510 ended: Debug (F8), then Continue to its end',
       badge: kept && <Icon name={kept.ok ? 'check' : 'warn'} size={12} className={kept.ok ? 'scr-tab-ok' : 'scr-tab-warn'} /> },
+    ...(breaks ? [{ k: 'breaks' as const, label: 'Breakpoints', tip: 'Every place Mimir\'s debugger stops at in this project (Ctrl+Alt+B): the breakpoints on lines of the sources, the watchpoints on memory and the watched squares of the C64\'s screen, each with a name, a switch and a condition',
+      badge: breaks.count > 0 && <span className="count" title={`${breaks.count} in the list, ${breaks.on} that stop${breaks.on === 1 ? 's' : ''} the run`}>{breaks.count}</span> }] : []),
     ...(cycles ? [{ k: 'cycles' as const, label: 'Cycles', tip: 'The 6510 cycles of the lines chosen in the editor, along one path with the branches marked as taken',
       badge: cycles.path && cycles.path.instructions > 0 && <span className="count">{cycles.path.total}</span> }] : []),
     { k: 'kernal', label: 'KERNAL', tip: 'Every KERNAL routine a program calls, with what it is called with and gives back: a double-click (or Insert) puts jsr … in the code at the caret', badge: null },
@@ -154,6 +158,7 @@ export function AsmOutput({ check, build, kept, tab, folded, height, onTab, onFo
         {tab === 'profile' && <ProfilePane view={profile} heat={heat} onHeat={onHeat} onGo={onGo} />}
         {tab === 'tests' && <TestsPane view={tests} lang={lang} onGo={onGo} onAdd={onAddTest} />}
         {tab === 'zp' && <ZeroPagePane map={zp} onGo={onGo} />}
+        {tab === 'breaks' && breaks?.node}
         {tab === 'messages' && messages && <MessagesPanel items={messages} onClear={() => onClearMessages?.()} />}
       </div>}
     </>

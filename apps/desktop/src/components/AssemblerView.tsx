@@ -29,7 +29,7 @@ import { buildSeen, problemsNow, withChanged } from '../lib/asmbuild';
 import { cx, errorText, fmtBytes } from '../lib/util';
 import { DirSwitch, backKey, unseen, useAltHeld, useDebugDir } from './DebugDir';
 import { SNAPS_MOST, SnapshotsButton, debugSnaps, dropDebugSnaps, findDebugSnap, removeDebugSnap, renameDebugSnap, takeDebugSnap, type DebugSnap } from './DebugSnapshots';
-import { asmMachineOf, NO_TABS, useAssembler, type AsmMachineKind, type AsmSplit, type AsmTabs } from '../store/assembler';
+import { asmMachineOf, NO_TABS, useAssembler, type AsmBreakInfo, type AsmMachineKind, type AsmSplit, type AsmTabs } from '../store/assembler';
 import { runDebugCommands } from '../lib/scriptdebug';
 import { useAsmLink, type AsmBuilt, type AsmDropped, type AsmInsert, type AsmSidChoice } from '../store/asmlink';
 import { runScreenSize, useScripts } from '../store/scripts';
@@ -37,6 +37,11 @@ import { useUi, type RunIn } from '../store/ui';
 import { ultimateDo, ultimateName, ultimateWindow, useUltimate } from '../lib/ultimate';
 import { Splitter } from './Splitter';
 import { DebugPanel, regsOf, type DebugRegs } from './ScriptDebug';
+import { BreakpointsPanel, type BreakAddKind } from './Breakpoints';
+import { BreakCondModal } from './ReasmDebug';
+import { asmBreakKey, asmBreakPlace, asmBreakRows, asmWatchSpan, parseAsmBreakPlace, type AsmLineBreak } from '../lib/asmbreaks';
+import { initValue } from '../lib/scriptinit';
+import { ASM_WATCH_MAX, SCREEN_STOPS_MAX, compileCond, h2, screenKey, type AsmWatchRow, asmWatchRows, asmWatchedStops, asmWatchText, condStops, condText, keepWatchSeen, parseAsmWatch, readyConds, screenHitText, screenSquareText, tidyAsmScreenStops, tidyAsmWatchpoints, tidyBreakName, tidyCond, watchAfter, watchBefore, watchNext, watchOnSentence, watchSet, type AsmScreenStop, type AsmWatchpoint, type BreakCond, type BreakRow, type CondContext, type ReadyCond, type ScreenHit, type ScreenOn, type WatchHit, type WatchOn, type WatchSet, type WatchState } from '@mimir/core';
 import { ScriptScreenPanel } from './ScriptScreen';
 import { resetC64, screenCart, useC64Cart } from '../lib/c64cart';
 import { AsmTabs as TabRow, AsmTree, baseName, fileIcon, isOutsidePath, parentOf, type TreeEdit } from './AsmTree';
@@ -280,7 +285,13 @@ function NewFolderForm({ parent: parent0, onCreate, onCancel, name: name0 = '', 
 /** a run of the program going an instruction at a time, in Mimir's 6510 (memory only) or in the whole C64 (AsmC64):
  *  its machine and check, the registers before the last step (what it changed is marked) */
 /** (`attach`: the cartridge attached to Mimir's C64 that the whole C64 was started with, spec 13.2h) */
-interface Debugging { m: ScriptMachine | AsmC64; c: AsmCheck; prev: DebugRegs | null; attach?: AttachedCart | null }
+/** (`hits`: the times the run was at each breakpoint, by its address; `watch`: what the run saw of the watchpoints;
+ *  `watchHit`, `screenHit`: the watchpoint or the watched square that stopped it where it stands; `watched`: the
+ *  watchpoints' first bytes before the last step) */
+const NO_WATCHPOINTS: readonly AsmWatchpoint[] = [], NO_SQUARES: readonly AsmScreenStop[] = [], NO_NAMES: ReadonlyMap<string, number> = new Map();
+/** the bytes of a watchpoint whose values are kept from before a step */
+const WATCH_SHOWN = 8;
+interface Debugging { m: ScriptMachine | AsmC64; c: AsmCheck; prev: DebugRegs | null; attach?: AttachedCart | null; hits: Map<Addr, number>; watch: WatchState; watchHit: WatchHit | null; screenHit: ScreenHit | null; watched: Map<Addr, number> | null }
 
 const NO_BOOKMARKS: Record<string, AsmBookmark> = {};
 /** how long after the last key the bookmarks' new lines are kept in the project */
@@ -945,7 +956,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       alive = false; opener?.dispose();
       void writeAll();
       keys.current.bmFlush();
-      for (const [p, m] of Object.entries(models.current)) if (!m.isDisposed()) useAssembler.getState().setBps(dir, p, bpLines(p));
+      for (const [p, m] of Object.entries(models.current)) if (!m.isDisposed()) { const l = bpList(p); useAssembler.getState().setBps(dir, p, l.map(b => b.line), Object.fromEntries(l.filter(b => b.info).map(b => [b.line, b.info!]))); }
       placeCounts.current.main = () => { };
       ed.current?.dispose(); ed.current = null; pcDeco.current = null;
       Object.values(models.current).forEach(m => m.dispose()); models.current = {};
@@ -1586,35 +1597,81 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     if (mc) { const g = libLines.current.to(mc.file, mc.line); return `${g ? baseName(g.file) : mc.file} line ${g ? g.line : mc.line}, in ${mc.name} (called on ${mc.call.file === mc.file ? '' : `${mc.call.file} `}line ${mc.call.line})`; }
     const l = asmLineAt(c, a); return l ? `${l.file} line ${l.line}` : null;
   };
+  /** an address in words, for what the debugger says: its label, else its file and line, with the address */
+  const placeName = (c: AsmCheck, a: Addr): string => { const n = c.check.labels.get(a), l = n ? null : lineText(c, a); return n ? `${n} ($${h4(a)})` : l ? `$${h4(a)} (${l})` : `$${h4(a)}`; };
   // the breakpoints of each file, as decorations (they move with the lines as the code is edited)
+  // (what is said of each, the list of breakpoints' (spec 13.2e): its name, that it is off, its condition; `bpMeta` has
+  // it beside each decoration, so that it moves with its line too)
   const bpIds = useRef<Record<string, string[]>>({});
-  const bpLines = (p: string): number[] => {
-    const m = models.current[p];
-    if (!m || m.isDisposed()) return useAssembler.getState().bps[`${dir}|${p}`] ?? [];
-    return (bpIds.current[p] ?? []).map(d => m.getDecorationRange(d)?.startLineNumber).filter((n): n is number => !!n);
+  const bpMeta = useRef<Record<string, (AsmBreakInfo | undefined)[]>>({});
+  /** a file's breakpoints as the store keeps them (a file not open in an editor, or one whose model is being made) */
+  const bpStored = (p: string): { line: number; info: AsmBreakInfo | undefined }[] => {
+    const st = useAssembler.getState(), k = `${dir}|${p}`;
+    return (st.bps[k] ?? []).map(line => ({ line, info: st.bpInfo[k]?.[line] }));
   };
-  function setBps(p: string, lines: number[], model?: Monaco.editor.ITextModel) {
+  const bpList = (p: string): { line: number; info: AsmBreakInfo | undefined }[] => {
+    const m = models.current[p];
+    if (!m || m.isDisposed()) return bpStored(p);
+    return (bpIds.current[p] ?? []).map((d, i) => ({ line: m.getDecorationRange(d)?.startLineNumber ?? 0, info: bpMeta.current[p]?.[i] })).filter(b => b.line > 0);
+  };
+  const bpLines = (p: string): number[] => bpList(p).map(b => b.line);
+  /** what the margin says of a breakpoint */
+  const bpHover = (i: AsmBreakInfo | undefined) => {
+    const c = tidyCond({ when: i?.when, every: i?.every });
+    return `Breakpoint${i?.name ? ` “${i.name}”` : ''}: ${i?.off ? 'switched off, debugging runs past this line' : `debugging stops before this line runs${c ? `, ${condText(c)}` : ''}`} (a click takes it away; the Breakpoints tab under the code names it, switches it off and gives it a condition)`;
+  };
+  /** (`infos`: what is said of the lines; missing: as it is said now, or for a model that is being made as the store keeps it) */
+  function setBps(p: string, lines: number[], model?: Monaco.editor.ITextModel, infos?: ReadonlyMap<number, AsmBreakInfo | undefined>) {
     const monaco = monacoRef.current, m = model ?? models.current[p];
     if (!monaco || !m) return;
+    const said = infos ?? new Map((model ? bpStored(p) : bpList(p)).map(b => [b.line, b.info]));
     const at = [...new Set(lines)].filter(l => l >= 1 && l <= m.getLineCount()).sort((a, b) => a - b);
     bpIds.current[p] = m.deltaDecorations(bpIds.current[p] ?? [], at.map(l => ({
       range: new monaco.Range(l, 1, l, 1),
-      options: { glyphMarginClassName: 'scr-bp', glyphMarginHoverMessage: { value: 'Breakpoint: debugging stops before this line runs (a click takes it away)' }, stickiness: monaco.editor.TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges },
+      options: { glyphMarginClassName: cx('scr-bp', said.get(l)?.off && 'scr-bp-off', (said.get(l)?.when || (said.get(l)?.every ?? 0) > 1) && 'scr-bp-cond'), glyphMarginHoverMessage: { value: bpHover(said.get(l)) }, stickiness: monaco.editor.TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges },
     })));
-    useAssembler.getState().setBps(dir, p, at);
+    bpMeta.current[p] = at.map(l => said.get(l));
+    bpVer.current++;
+    useAssembler.getState().setBps(dir, p, at, Object.fromEntries(at.filter(l => said.get(l)).map(l => [l, said.get(l)!])));
   }
   const toggleBp = (p: string, line: number) => {
     const now = bpLines(p);
     setBps(p, now.includes(line) ? now.filter(l => l !== line) : [...now, line]);
     setTick(t => t + 1);
   };
-  /** the addresses of the breakpoints' lines in a checked program */
-  const bpAddrs = (c: AsmCheck): Set<Addr> => {
-    const out = new Set<Addr>();
+  /** what is said of the breakpoint on a line changed (`change` null: all of it gone) */
+  const bpSay = (p: string, line: number, change: Partial<AsmBreakInfo> | null) => {
+    const list = bpList(p), said = new Map(list.map(b => [b.line, b.info]));
+    if (!said.has(line)) return;
+    said.set(line, change ? { ...said.get(line), ...change } : undefined);
+    if (models.current[p] && !models.current[p].isDisposed()) setBps(p, list.map(b => b.line), undefined, said);
+    else useAssembler.getState().setBps(dir, p, list.map(b => b.line), Object.fromEntries([...said].filter(([, i]) => i).map(([l, i]) => [l, i!])));
+    bpVer.current++;
+    setTick(t => t + 1);
+  };
+  /** every file that has a breakpoint: the ones open in an editor, and the ones the store keeps for when they are */
+  const bpFiles = (): string[] => [...new Set([...Object.keys(models.current), ...Object.keys(useAssembler.getState().bps).filter(k => k.startsWith(`${dir}|`)).map(k => k.slice(dir.length + 1))])];
+  /** the breakpoints of the project: each on its line, with the address of the line in a checked program (null: none) */
+  const bpAll = (c: AsmCheck | null): AsmLineBreak[] => bpFiles().flatMap(p => bpList(p).map(b => {
+    const at = libLines.current.back(p, b.line) ?? { file: p, line: b.line };
+    return { file: p, line: b.line, info: b.info, addr: c ? asmAddrOf(c, at.file, at.line) ?? asmMacroAddrs(c, at.file, at.line)[0] ?? null : null };
+  }));
+  /** the breakpoints' lines in a checked program by address: the line each is on and what is said of it */
+  const bpAt = (c: AsmCheck): Map<Addr, { file: string; line: number; info: AsmBreakInfo | undefined }> => {
+    const out = new Map<Addr, { file: string; line: number; info: AsmBreakInfo | undefined }>();
     // (a line of a macro's body: in every call of it)
     // (a line of a file of the macro library: the line of the macro file that is built from it)
-    for (const p of Object.keys(models.current)) for (const l of bpLines(p)) { const b = libLines.current.back(p, l) ?? { file: p, line: l }; const a = asmAddrOf(c, b.file, b.line); if (a != null) out.add(a); for (const m of asmMacroAddrs(c, b.file, b.line)) out.add(m); }
+    // (a file not opened in an editor yet has the ones the store keeps for it)
+    for (const p of bpFiles()) for (const bp of bpList(p)) { const b = libLines.current.back(p, bp.line) ?? { file: p, line: bp.line }, here = { file: p, line: bp.line, info: bp.info }; const a = asmAddrOf(c, b.file, b.line); if (a != null) out.set(a, here); for (const m of asmMacroAddrs(c, b.file, b.line)) out.set(m, here); }
     return out;
+  };
+  /** the addresses a run stops at: the breakpoints' lines in a checked program, without those switched off */
+  const bpAddrs = (c: AsmCheck): Set<Addr> => new Set([...bpAt(c)].filter(([, b]) => !b.info?.off).map(([a]) => a));
+  /** the breakpoints' conditions ready for a run, by address (the names: the program's own) */
+  const bpConds = (c: AsmCheck): Map<Addr, ReadyCond> => {
+    const conds: Record<number, BreakCond> = {};
+    for (const [a, b] of bpAt(c)) { const k = tidyCond({ when: b.info?.when, every: b.info?.every }); if (k) conds[a] = k; }
+    return readyConds(conds, c.names);
   };
 
   /* ---- bookmarks (as the re-assembler's, on lines): each a decoration that moves with its lines (its area) and its
@@ -1725,6 +1782,8 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   useEffect(() => { if (!dbg) useAsmLink.getState().set({ live: null }); }, [dbg]);
   const stopped = (d: Debugging) => {
     if (dbgRef.current !== d) return;
+    // (a watched square of the screen that stopped the run: said where it stands)
+    if (d.m instanceof AsmC64) { const sh = d.m.screens.takeHit(); if (sh) d.screenHit = sh; }
     flashes.clear();
     if (d.m.end) { finishDbg(d); return; }
     publishLive(d, false);
@@ -1786,6 +1845,55 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     ui.set({ outTab: 'run', outFolded: false });
     toast(text, ok ? 'ok' : 'warn');
   };
+  // ---- the watchpoints and the watched squares (spec 13.2f and 13.2g, as the re-assembler's debugger has them): the
+  // project's (info.watchpoints, info.screenStops), a watchpoint read with the names of the program that is debugged ----
+  const infoNow = useRef(info); infoNow.current = info;
+  const checkNow = useRef(check); checkNow.current = check;
+  const watching = useRef<{ list: readonly AsmWatchpoint[] | null; names: ReadonlyMap<string, number> | null; rows: AsmWatchRow[]; set: WatchSet | null }>({ list: null, names: null, rows: [], set: null });
+  /** the watchpoints as they are now: their rows, and ready for a run (made again when the project's change or the
+   *  program's names do; what a run saw of one that is gone goes with it) */
+  const watchNow = (d: Debugging | null = dbgRef.current) => {
+    const list = infoNow.current.watchpoints ?? NO_WATCHPOINTS, names = (d?.c ?? checkNow.current)?.names ?? NO_NAMES, w = watching.current;
+    if (w.list !== list || w.names !== names) {
+      const rows = asmWatchRows(list, names);
+      watching.current = { list, names, rows, set: watchSet(asmWatchedStops(rows), names) };
+      if (d) keepWatchSeen(d.watch, watching.current.set);
+    }
+    return watching.current;
+  };
+  const watchOf = (d: Debugging | null = dbgRef.current): WatchSet | null => watchNow(d).set;
+  /** what a condition reads of the machine as it stands */
+  const condCtx = (m: ScriptMachine | AsmC64): CondContext => { const c = m.cpu; return { a: c.a, x: c.x, y: c.y, s: c.s, p: c.p, pc: c.pc, peek: a => m.peek(a), raster: m instanceof AsmC64 ? m.m.vic.line : 0, cycle: m instanceof AsmC64 ? m.m.vic.lineCycle : 0 }; };
+  /** the first bytes of each watchpoint, as they are now */
+  const watchedNow = (d: Debugging) => {
+    const out = new Map<Addr, number>();
+    for (const r of watchNow(d).rows) if (r.start != null) for (let a = r.start; a < Math.min(r.end, r.start + WATCH_SHOWN); a++) out.set(a, d.m.peek(a));
+    return out;
+  };
+  /** before the run goes on: the registers and the watched bytes as they are, for what changed; no stop is said */
+  const before = (d: Debugging) => { d.prev = regsOf(d.m); d.watched = watchedNow(d); d.watchHit = null; d.screenHit = null; };
+  /** the access the instruction at the PC makes is kept for the watchpoints (it runs next, without being asked about) */
+  const watchArm = (d: Debugging) => {
+    const ws = watchOf(d), m = d.m;
+    if (ws) watchBefore(ws, d.watch, a => m.peek(a), m.cpu, () => m.cpu.pc, () => condCtx(m), false); else d.watch.pending = null;
+  };
+  /** one instruction, the watchpoints following it (a change it made is said where the run stands) */
+  const stepOne = (d: Debugging) => {
+    watchArm(d);
+    const m = d.m; m.step();
+    const ws = watchOf(d);
+    if (ws) { const hit = watchAfter(ws, d.watch, a => m.peek(a), m.at, () => condCtx(m)); if (hit) d.watchHit = hit; }
+  };
+  /** the squares of the screen the whole C64 watches: the project's. They are the machine's own, put back with it when
+   *  it is set back in time: set again then */
+  const screensTo = (m: Debugging['m']) => { if (m instanceof AsmC64) m.setScreenStops(infoNow.current.screenStops ?? NO_SQUARES); };
+  useEffect(() => { const d = dbgRef.current; if (d) { screensTo(d.m); if (!busyRef.current) setTick(t => t + 1); } }, [dbg, info.screenStops]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** counted up when a breakpoint is set, taken away or said something of: a run reads its stops again */
+  const bpVer = useRef(0);
+  /** the list of breakpoints: the row whose condition is asked for (its key), and the times the list was asked for with
+   *  its key (Ctrl+Alt+B: its rows take the keyboard) */
+  const [condAsk, setCondAsk] = useState<string | null>(null);
+  const [breaksAsk, setBreaksAsk] = useState(0);
   const startDebugRef = useRef<(go: boolean, until?: Addr | null) => Promise<unknown>>(() => Promise.resolve());
   /** (`as`: the machine for this run only, Run in Mimir's C64's; missing: the one Debug is set to run in; `byCart`: it
    *  is started anew because a cartridge was attached to Mimir's C64 or detached, which was said then) */
@@ -1835,7 +1943,8 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     // (the trace of the last instructions and what ran: a script reads them, debug.live)
     m.cover ??= new Uint16Array(c.asm.written.length);
     m.trace ??= new RunTrace();
-    const d: Debugging = { m, c, prev: null, attach };
+    const d: Debugging = { m, c, prev: null, attach, hits: new Map(), watch: newWatchState(), watchHit: null, screenHit: null, watched: null };
+    screensTo(m);
     setDbg(d); dbgRef.current = d;
     setHeatHidden(false);
     stopped(d);
@@ -1847,9 +1956,31 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
    *  Turbo, which can be changed as it goes; its picture drawn each animation frame) */
   const go = (stop: ((m: Pick<ScriptMachine, 'cpu'>) => boolean) | null, keepPrev = false, live = false) => {
     const d = dbgRef.current; if (!d || busyRef.current) return;
-    const bps = bpAddrs(d.c);
-    const at = (m: Pick<ScriptMachine, 'cpu'>) => (stop ? stop(m) : false) || (bps.size > 0 && bps.has(m.cpu.pc));
-    if (!keepPrev) d.prev = regsOf(d.m);
+    const mach = d.m, peek = (a: Addr) => mach.peek(a), ctx = () => condCtx(mach), by = () => mach.cpu.pc;
+    // (a square's stop met before, by a Step: not this run's)
+    if (mach instanceof AsmC64) mach.screens.takeHit();
+    /** the run's stops as they are now, asked for as each part starts: a breakpoint or a watchpoint set, switched off
+     *  or taken away while it runs is the next part's. A breakpoint stops when its condition holds, every n-th time
+     *  (the times are counted); a watchpoint after the instruction that changed it (or wrote it, with a condition),
+     *  else before the one that is about to read or write it; a watched square after the instruction that met it */
+    let made: { ver: number; ws: WatchSet | null; sw: unknown; fn: (m: Pick<ScriptMachine, 'cpu'>) => boolean } | null = null;
+    const stops = () => {
+      const ws = watchOf(d), sw = mach instanceof AsmC64 && mach.screens.stopping ? mach.screens : null;
+      if (made && made.ver === bpVer.current && made.ws === ws && made.sw === sw) return made.fn;
+      const bps = bpAddrs(d.c), conds = bpConds(d.c);
+      const atBreak = () => bps.size > 0 && bps.has(mach.cpu.pc) && condStops(conds.get(mach.cpu.pc), ctx(), d.hits, mach.cpu.pc);
+      const fn = !ws && !sw ? (m: Pick<ScriptMachine, 'cpu'>) => (stop ? stop(m) : false) || atBreak() : (m: Pick<ScriptMachine, 'cpu'>) => {
+        if (ws) { const post = watchAfter(ws, d.watch, peek, mach.at, ctx); if (post) { d.watchHit = post; return true; } }
+        if ((stop ? stop(m) : false) || atBreak()) return true;
+        if (ws) { const pre = watchBefore(ws, d.watch, peek, m.cpu, by, ctx); if (pre) { d.watchHit = pre; return true; } }
+        return sw != null && sw.hit != null;
+      };
+      made = { ver: bpVer.current, ws, sw, fn };
+      return fn;
+    };
+    if (!keepPrev) before(d);
+    // (the instruction the run stands at runs first, without being asked about: the watchpoints are told of it)
+    watchArm(d);
     pauseReq.current = false; byPause.current = false; busyRef.current = true; setDbgBusy(true);
     const done = () => {
       busyRef.current = false; setDbgBusy(false); setRate(null); stopped(d);
@@ -1864,7 +1995,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
         // the C64's time since the last frame at the speed picked (C64Pace: at most three of its frames' time is made
         // up for, so a window that was busy does not race on; Turbo: as many frames as the animation frame has time for)
         const speed = useScripts.getState().c64.speed;
-        const r = pace.frame(c64m, t, speed, at, () => performance.now());
+        const r = pace.frame(c64m, t, speed, stops(), () => performance.now());
         showPic(c64m, false, speed !== C64_TURBO && speed < 1); setRate(pace.rate); setTick(n => n + 1); publishLive(d, true);
         if (r === 'more') { requestAnimationFrame(frame); return; }
         done();
@@ -1874,7 +2005,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     }
     const part = () => {
       if (dbgRef.current !== d) return;
-      const r = pauseReq.current ? 'stopped' : d.m.runUntil(at, DEBUG_SLICE);
+      const r = pauseReq.current ? 'stopped' : d.m.runUntil(stops(), DEBUG_SLICE);
       if (r === 'more') { if (c64m) showPic(c64m, false); setTick(t => t + 1); publishLive(d, true); setTimeout(part, 0); return; }
       done();
     };
@@ -1883,7 +2014,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   const stepDbg = () => {
     const d = dbgRef.current; if (!d) { void startDebug(); return; }
     if (busyRef.current) return;
-    d.prev = regsOf(d.m); d.m.step(); stopped(d);
+    before(d); stepOne(d); stopped(d);
   };
   const overDbg = () => {
     const d = dbgRef.current; if (!d) { void startDebug(); return; }
@@ -1898,8 +2029,9 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       return;
     }
     const s0 = m.cpu.s, back = (m.cpu.pc + 3) & 0xffff;
-    d.prev = regsOf(m); m.step();
-    if (m.end || (m.cpu.s === s0 && m.cpu.pc === back)) { stopped(d); return; }
+    before(d); stepOne(d);
+    // (ended, back already, or a watchpoint or a watched square stopped it in the JSR itself)
+    if (m.end || (m.cpu.s === s0 && m.cpu.pc === back) || d.watchHit || (m instanceof AsmC64 && m.screens.hit != null)) { stopped(d); return; }
     go(x => x.cpu.s === s0 && x.cpu.pc === back, true);
   };
   const outDbg = () => { const d = dbgRef.current; if (!d || busyRef.current) return; const s0 = d.m.cpu.s; go(x => x.cpu.lastOp === 0x60 && x.cpu.s > s0); };
@@ -1918,8 +2050,9 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     // (not while a run backwards looks through the past: Pause first)
     if (!d || !(m instanceof AsmC64) || !m.past || backRun.current) return;
     const running = busyRef.current;
-    if (!running) d.prev = regsOf(m);
+    if (!running) before(d);
     const at = m.goTo(cycles);
+    screensTo(m); m.screens.takeHit();
     if (at != null && at > cycles + PAL_CLOCK / 4) toast(`The C64 is back at ${secondsText(at)}, the earliest time kept: the older ones were let go for the memory they took`, 'info');
     if (running) { showPic(m, false); return; }
     stopped(d);
@@ -1932,8 +2065,9 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     if (!m.past) return 'Going back needs the run\'s past kept: Rewind in the C64 screen\'s Views (the icon in its head) or in the right-click menu of the timeline under it, with the Timeline on';
     if (how === 'out' && m.calledAt == null) return 'Nothing to go back out of: the run is in no routine that a JSR called or an interrupt started';
     if (how === 'out' ? !m.canOutBack : !m.canStepBack) return how === 'out' ? 'The routine was called before the earliest time the run\'s past is kept from' : 'No further back: this is the earliest the run\'s past is kept from';
-    d.prev = regsOf(m);
+    before(d);
     if (how === 'step') m.stepBack(steps); else if (how === 'over') m.overBack(); else m.outBack();
+    screensTo(m); m.screens.takeHit();
     stopped(d);
   };
   const sayBack = (how: 'step' | 'over' | 'out') => { const why = goBack(how); if (why) toast(why, 'info'); };
@@ -1960,24 +2094,31 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       : !m.past ? 'Running backwards needs the run\'s past kept: Rewind in the C64 screen\'s Views (the icon in its head) or in the right-click menu of the timeline under it, with the Timeline on'
         : !m.canStepBack ? 'No further back: this is the earliest the run\'s past is kept from' : null;
     if (why || !(m instanceof AsmC64)) { if (why) toast(why, 'info'); return; }
-    d.prev = regsOf(m);
+    before(d);
     keysUp(m);
-    // (the debugger's own counts: the Assembler's breakpoints stop each time, so there is nothing to count back)
-    const search = new RunBack(m, { hits: new Map(), watch: newWatchState() });
-    /** the stops as they are now: a breakpoint set or taken away while it runs is the next part's */
+    // (the debugger's own counts and what it saw of the watchpoints go back with the run)
+    const search = new RunBack(m, d);
+    /** the stops as they are now: a breakpoint or a watchpoint set, switched off or taken away while it runs is the
+     *  next part's */
+    let made: { ver: number; bps: Set<Addr>; conds: Map<Addr, ReadyCond> } | null = null;
     const stops = (): BackStops => {
-      const bps = bpAddrs(d.c);
+      if (!made || made.ver !== bpVer.current) made = { ver: bpVer.current, bps: bpAddrs(d.c), conds: bpConds(d.c) };
+      const { bps, conds } = made;
       return {
-        breakAt: () => (bps.has(m.cpu.pc) ? { at: m.cpu.pc, cond: undefined } : null),
-        watch: null, by: () => m.cpu.pc,
-        ctx: () => { const c = m.cpu; return { a: c.a, x: c.x, y: c.y, s: c.s, p: c.p, pc: c.pc, peek: a => m.peek(a), raster: m.m.vic.line, cycle: m.m.vic.lineCycle }; },
+        breakAt: () => (bps.has(m.cpu.pc) ? { at: m.cpu.pc, cond: conds.get(m.cpu.pc) } : null),
+        watch: watchOf(d), by: () => m.cpu.pc, ctx: () => condCtx(m),
+        // (the watched squares are the machine's own, put back with it)
+        ready: () => screensTo(m),
       };
     };
     pauseReq.current = false; busyRef.current = true; setDbgBusy(true); setBackward(true);
     backRun.current = search; backCut.current = false;
     const ended = (e: BackEnd) => {
       backRun.current = null; busyRef.current = false; setDbgBusy(false); setBackward(false);
+      screensTo(m); m.screens.takeHit();
       const now = secondsText(m.cycles), by = `${e.steps.toLocaleString('en-US')} instruction${e.steps === 1 ? '' : 's'}`;
+      if (e.why === 'watch') { d.watchHit = e.hit; toast(`Ran back ${by} to ${now}: the watchpoint on ${placeName(d.c, e.hit.addr)}, ${e.hit.after ? 'after' : 'before'} the instruction that ${e.hit.how === 'read' ? 'reads' : e.hit.after ? 'wrote' : 'writes'} it`, 'info'); }
+      else if (e.why === 'screen') { d.screenHit = e.hit; toast(`Ran back ${by} to ${now}: ${screenHitText(e.hit, a => placeName(d.c, a))}`, 'info'); }
       if (e.why === 'break') toast(`Ran back ${by} to ${now}: the breakpoint on ${lineText(d.c, e.at) ?? `$${h4(e.at)}`}`, 'info');
       else if (e.why === 'start') toast(e.steps ? `Ran back to ${now}, the earliest time the run's past is kept from: no breakpoint stopped it on the way` : 'No further back: this is the earliest the run\'s past is kept from', 'info');
       else if (e.why === 'paused') toast(`Paused at ${now}, ${by} back: no breakpoint stopped the run backwards on the way`, 'info');
@@ -2132,9 +2273,10 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     if (!d || snap.run !== d || !(m instanceof AsmC64)) return 'The snapshot is of a Debug that was stopped';
     if (backRun.current) return 'Pause the run backwards first';
     const running = busyRef.current;
-    if (!running) { d.prev = regsOf(m); keysUp(m); }
+    if (!running) { before(d); keysUp(m); }
     let how: 'line' | 'new';
     try { how = m.restore(snap.s); } catch (e) { return errorText(e); }
+    screensTo(m); m.screens.takeHit();
     m.keepPast(backOn);
     toast(how === 'line' ? `The C64 is back at ${snap.name}, ${snap.time}. What the run recorded after it stays until something else is done to the C64` : `The C64 is back at ${snap.name}, ${snap.time}: the run starts again from it`, 'info');
     if (running) { showPic(m, false); return null; }
@@ -2185,6 +2327,8 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       return;
     }
     if (ask.what === 'ultimate') { void runOnUltimate(); return; }
+    // (the list of breakpoints asked for with its key: its tab under the code, its rows taking the keyboard)
+    if (ask.what === 'breaks') { ui.set({ outTab: 'breaks', outFolded: false, outOpen: true }); setBreaksAsk(n => n + 1); return; }
     if (ask.what === 'run') void run(); else if (ask.what === 'build') void doBuild(false); else if (ask.what === 'block') askBlock(ask.kind, ask.lib, ask.comment); else if (ask.what === 'debugger') void runInDebugger(); else if (ask.what === 'write') { if (ask.changes) void writeBytes(ask.changes); } else if (ask.what === 'drop') { if (ask.files) void dropFiles(ask.files, ask.at ?? null); } else if (ask.what === 'log') { if (ask.text) setBuild(b => (b ? { ...b, log: `${b.log}\n\n${ask.text}` } : b)); ui.set({ outTab: 'build', outFolded: false }); } else if (ask.what === 'disk') openDisk(null); else if (ask.what === 'blockType') { if (ask.markKind) setBlockType(ask.markKind); } else if (ask.what === 'blockMc') { if (ask.mcs?.length) setBlockMc(ask.mcs); } else void startDebug();
   }, [ask]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { useAsmLink.getState().set({ building: !!build?.running }); }, [build?.running]);
@@ -3304,7 +3448,174 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   // elsewhere), the line it is running for: the JSR's, or the line an interrupt came before
   const pcDeco = useRef<Monaco.editor.IEditorDecorationsCollection | null>(null);
   const pcDeco2 = useRef<Monaco.editor.IEditorDecorationsCollection | null>(null);
-  const atBp = dbg && !dbgBusy && bpAddrs(dbg.c).has(dbg.m.cpu.pc) ? lineText(dbg.c, dbg.m.cpu.pc) : null;
+  // ---- the list of breakpoints (spec 13.2e, in an Assembler project): its rows and what is done to them. The
+  // breakpoints on lines are the Assembler's own (its store, with what is said of each); the watchpoints and the
+  // watched squares are the project's (info), changed with onInfo ----
+  const listC = dbg?.c ?? check ?? null;
+  const watchList = info.watchpoints ?? NO_WATCHPOINTS, screenList = info.screenStops ?? NO_SQUARES;
+  const watchRows = watchNow(dbg).rows;
+  const breakLines = bpAll(listC);
+  const breakList = asmBreakRows({ breaks: breakLines, watch: watchRows, screens: screenList });
+  const rowSrc = (r: BreakRow) => breakList.src.get(r.key);
+  const watchOfRow = (r: BreakRow) => { const s = rowSrc(r); return s?.t === 'watch' ? watchRows[s.i] ?? null : null; };
+  const srcText = (f: string, l: number) => { const m = models.current[f]; return (m && !m.isDisposed() ? (l <= m.getLineCount() ? m.getLineContent(l) : '') : (texts[f] ?? '').split('\n')[l - 1] ?? '').trim(); };
+  const setWatchpoints = (label: string, list: AsmWatchpoint[]) => onInfo(label, { watchpoints: tidyAsmWatchpoints(list) });
+  const setSquares = (label: string, list: AsmScreenStop[]) => onInfo(label, { screenStops: tidyAsmScreenStops(list) });
+  const bpHere = dbg && !dbgBusy ? bpAt(dbg.c).get(dbg.m.cpu.pc) : undefined;
+  const bpHereCond = bpHere ? tidyCond({ when: bpHere.info?.when, every: bpHere.info?.every }) : null;
+  const bpHereHolds = (() => { if (!dbg || !bpHereCond?.when) return true; const k = bpConds(dbg.c).get(dbg.m.cpu.pc); return !k?.fn || !!k.fn(condCtx(dbg.m)); })();
+  const goBreakRow = (r: BreakRow) => {
+    const s = rowSrc(r);
+    if (s?.t === 'line') { openFile(s.file, { line: s.line }); return; }
+    if (s?.t === 'screen') {
+      const what = `The square at ${screenSquareText(s)}`;
+      if (dbg?.m instanceof AsmC64) { setC64({ open: true }); toast(`${what} has a box round it on the C64 screen beside the code`, 'info'); }
+      else toast(`${what} is a part of the C64's picture: it is shown, and watched, while the whole C64 is debugged (Debug with Runs in: Whole C64)`, 'info');
+      return;
+    }
+    const w = watchOfRow(r);
+    if (!w) return;
+    if (w.start == null || !listC) { toast(w.start == null ? `${asmWatchText(w.w)}: ${w.error ?? 'it is nowhere now'}` : 'The program does not assemble now: where the watchpoint is is not known', 'info'); return; }
+    const l = asmLineAt(listC, w.start);
+    if (l && (paths.has(l.file) || l.file in outside || isOutsidePath(l.file))) openFile(l.file, { line: l.line || 1 });
+    else toast(`${asmWatchText(w.w)} is $${h4(w.start)}, memory that no line of the sources writes: there is no line to show`, 'info');
+  };
+  const nameBreakRow = (r: BreakRow, name: string) => {
+    const s = rowSrc(r), n = tidyBreakName(name);
+    if (s?.t === 'line') bpSay(s.file, s.line, { name: n || undefined });
+    else if (s?.t === 'watch') setWatchpoints('Name a watchpoint', watchList.map((w, i) => (i === s.i ? { ...w, name: n } : w)));
+    else if (s?.t === 'screen') setSquares('Name a watched square', screenList.map(q => (q.x === s.x && q.y === s.y ? { ...q, name: n } : q)));
+  };
+  const switchBreakRows = (rows: BreakRow[], on: boolean) => {
+    let ws = [...watchList], sq = [...screenList], wc = false, sc = false;
+    for (const r of rows) {
+      const s = rowSrc(r);
+      if (s?.t === 'line') bpSay(s.file, s.line, { off: on ? undefined : true });
+      else if (s?.t === 'watch') { if (ws[s.i] && ws[s.i].on !== 'none') { ws = ws.map((w, i) => (i === s.i ? { ...w, off: !on } : w)); wc = true; } }
+      else if (s?.t === 'screen') { sq = sq.map(q => (q.x === s.x && q.y === s.y && q.on !== 'none' ? { ...q, off: !on } : q)); sc = true; }
+    }
+    if (wc) setWatchpoints(on ? 'Switch watchpoints on' : 'Switch watchpoints off', ws);
+    if (sc) setSquares(on ? 'Switch watched squares on' : 'Switch watched squares off', sq);
+  };
+  const removeBreakRows = (rows: BreakRow[]) => {
+    const gone = rows.map(rowSrc), lines = new Map<string, number[]>();
+    for (const s of gone) if (s?.t === 'line') lines.set(s.file, [...(lines.get(s.file) ?? []), s.line]);
+    for (const [p, ls] of lines) {
+      const left = bpList(p).filter(b => !ls.includes(b.line));
+      if (models.current[p] && !models.current[p].isDisposed()) setBps(p, left.map(b => b.line));
+      else { useAssembler.getState().setBps(dir, p, left.map(b => b.line)); bpVer.current++; }
+    }
+    const wi = new Set(gone.flatMap(s => (s?.t === 'watch' ? [s.i] : []))), sk = new Set(gone.flatMap(s => (s?.t === 'screen' ? [`${s.x},${s.y}`] : [])));
+    if (wi.size) setWatchpoints(wi.size === 1 ? 'Remove a watchpoint' : `Remove ${wi.size} watchpoints`, watchList.filter((_, i) => !wi.has(i)));
+    if (sk.size) setSquares(sk.size === 1 ? 'Remove a watched square' : `Remove ${sk.size} watched squares`, screenList.filter(q => !sk.has(`${q.x},${q.y}`)));
+    if (lines.size) setTick(t => t + 1);
+  };
+  const setWatchOnRow = (r: BreakRow, on: WatchOn) => { const s = rowSrc(r); if (s?.t === 'watch') setWatchpoints('Watchpoint', watchList.map((w, i) => (i === s.i ? { ...w, on } : w))); };
+  const setScreenOnRow = (r: BreakRow, on: ScreenOn) => { const s = rowSrc(r); if (s?.t === 'screen') setSquares('Watched square', screenList.map(q => (q.x === s.x && q.y === s.y ? { ...q, on } : q))); };
+  /** a square of the picture clicked with the screen's Watch switch on: put in (it stops at the write), or taken away */
+  const markSquare = (at: { x: number; y: number }) => {
+    const had = screenList.find(q => q.x === at.x && q.y === at.y);
+    if (!had && screenList.length >= SCREEN_STOPS_MAX) { toast(`${SCREEN_STOPS_MAX} squares are watched already: take one away first (the Breakpoints tab under the code)`, 'warn'); return; }
+    setSquares(had ? 'Remove a watched square' : 'Watch a square of the screen', had ? screenList.filter(q => q !== had) : [...screenList, { x: at.x, y: at.y, on: 'write' }]);
+    toast(had ? `The square at ${screenSquareText(at)} is no longer watched` : `The square at ${screenSquareText(at)} is watched: the run stops after the instruction that writes a byte its picture is drawn from (the Breakpoints tab under the code has it)`, 'info');
+  };
+  /** a stop typed into the list: a breakpoint on a line, or a watchpoint; the answer is why it cannot be set, or null */
+  const addBreakRow = (kind: BreakAddKind, text: string): string | null => {
+    if (kind === 'drive') return 'An Assembler project has no breakpoints in the 1541\'s code';
+    if (kind === 'code') {
+      const at = parseAsmBreakPlace(text, [...paths].filter(p => ASM_SOURCE.test(p)), name => {
+        const a = listC?.names.get(name);
+        if (a == null) return undefined;
+        const l = listC ? asmLineAt(listC, a) : null;
+        return l && paths.has(l.file) ? { file: l.file, line: l.line } : null;
+      });
+      if ('error' in at) return at.error;
+      const lines = at.file in textsRef.current ? textsRef.current[at.file].split('\n').length : models.current[at.file]?.getLineCount() ?? 0;
+      if (at.line > lines) return `${at.file} has ${lines} line${lines === 1 ? '' : 's'}`;
+      if (bpLines(at.file).includes(at.line)) return `There is already a breakpoint on ${asmBreakPlace(at)}`;
+      if (models.current[at.file] && !models.current[at.file].isDisposed()) setBps(at.file, [...bpLines(at.file), at.line]);
+      else { useAssembler.getState().setBps(dir, at.file, [...bpLines(at.file), at.line].sort((a, b) => a - b)); bpVer.current++; }
+      setTick(t => t + 1);
+      return null;
+    }
+    if (!listC) return 'The program does not assemble yet: a watchpoint is on a label of the program or an address, read with the program\'s names';
+    const w = parseAsmWatch(text, listC.names);
+    if ('error' in w) return w.error;
+    const on: WatchOn = kind === 'watch' ? 'none' : kind, len = w.len > 1 ? w.len : undefined;
+    const same = watchRows.find(r => r.start === w.start && r.end === w.start + w.len);
+    if (same && same.w.on === on) return on === 'none' ? `${asmWatchText(same.w)} is watched already` : `Mimir's Debug stops on ${asmWatchText(same.w)} ${watchOnSentence(on)} already`;
+    if (!same && watchList.length >= ASM_WATCH_MAX) return `The project has ${ASM_WATCH_MAX} watchpoints already: remove one first`;
+    setWatchpoints('Watchpoint', same ? watchList.map((x, i) => (i === same.i ? { ...x, on } : x)) : [...watchList, { at: w.at, ...(len ? { len } : {}), on }]);
+    return null;
+  };
+  /** the condition asked for: of a line's breakpoint or of a watchpoint (BreakCondModal) */
+  const condRow = condAsk ? breakList.rows.find(r => r.key === condAsk) ?? null : null;
+  const saveCond = (c: BreakCond | null) => {
+    const s = condRow ? rowSrc(condRow) : null;
+    if (s?.t === 'line') bpSay(s.file, s.line, { when: c?.when, every: c?.every });
+    else if (s?.t === 'watch') setWatchpoints('Watchpoint condition', watchList.map((w, i) => (i === s.i ? { at: w.at, len: w.len, on: w.on, name: w.name, off: w.off, ...(c?.when ? { when: c.when } : {}), ...(c?.every ? { every: c.every } : {}) } : w)));
+    setCondAsk(null);
+  };
+  /** the times the run was at each line's breakpoint (a line of a macro's body: in every call of it) */
+  const hitsByRow = (() => { const out = new Map<string, number>(); if (dbg) for (const [a, b] of bpAt(dbg.c)) { const k = asmBreakKey(b.file, b.line); out.set(k, (out.get(k) ?? 0) + (dbg.hits.get(a) ?? 0)); } return out; })();
+  const condsNow = dbg ? bpConds(dbg.c) : null;
+  const pokeDbg = (a: Addr, v: number) => { const d = dbgRef.current; if (!d || busyRef.current) return; if (d.m instanceof AsmC64) d.m.pokeRam(a, v); else d.m.poke(a, v); stopped(d); };
+  const breaksPanel = (
+    <BreakpointsPanel asm rows={breakList.rows} focusReq={breaksAsk}
+      addrText={r => { const s = rowSrc(r); return s?.t === 'line' ? asmBreakPlace(s) : `$${h4(r.addr & 0xffff)}`; }}
+      spanOf={r => asmWatchSpan(watchRows, r.key) ?? `$${h4(r.addr & 0xffff)}`}
+      whereOf={r => {
+        const s = rowSrc(r);
+        if (s?.t === 'line') return r.addr < 0 ? '' : listC?.check.labels.get(r.addr) ? `${listC.check.labels.get(r.addr)} · $${h4(r.addr)}` : `$${h4(r.addr)}`;
+        const w = watchOfRow(r);
+        if (w) return w.start == null ? w.error ?? 'nowhere now' : `$${h4(w.start)}${w.end - w.start > 1 ? `-$${h4(w.end - 1)}` : ''}${w.error ? ` · ${w.error}` : ''}`;
+        return r.kind === 'screen' ? screenSquareText({ x: r.x ?? 0, y: r.y ?? 0 }) : '';
+      }}
+      codeOf={r => { const s = rowSrc(r); if (s?.t === 'line') return r.addr < 0 ? null : srcText(s.file, s.line); const w = watchOfRow(r); if (!w || w.start == null || !listC) return ''; const l = asmLineAt(listC, w.start); return l && paths.has(l.file) ? `${l.file}:${l.line}` : ''; }}
+      atCursor={r => { const s = rowSrc(r); return s?.t === 'line' && s.file === shown && ed.current?.getPosition()?.lineNumber === s.line; }}
+      bytesOf={r => {
+        const w = watchOfRow(r);
+        if (!w || w.start == null) return null;
+        const n = Math.min(w.end - w.start, WATCH_SHOWN), start = w.start;
+        if (dbg) return Array.from({ length: n }, (_, i) => dbg.m.peek((start + i) & 0xffff) & 0xff);
+        // (not debugging: the bytes the program has there as it is assembled; memory it does not write is known in a run)
+        const a = listC?.asm;
+        if (!a) return null;
+        for (let i = 0; i < n; i++) if (!a.written[start + i]) return null;
+        return Array.from({ length: n }, (_, i) => a.mem[start + i]);
+      }}
+      condError={r => { const w = watchOfRow(r); if (!w?.w.when || !listC) return null; const k = compileCond(w.w.when, listC.names, true); return 'error' in k ? k.error : null; }}
+      nameOf={a => (listC ? placeName(listC, a) : `$${h4(a)}`)}
+      dbg={dbg ? {
+        busy: dbgBusy,
+        at: r => { if (dbgBusy) return false; const s = rowSrc(r); return s?.t === 'line' ? !!bpHere && bpHere.file === s.file && bpHere.line === s.line : r.kind === 'access' ? dbg.watchHit?.key === r.key : r.kind === 'screen' && dbg.screenHit?.key === r.key; },
+        hits: r => (r.kind === 'code' ? hitsByRow.get(r.key) ?? 0 : 0),
+        condNow: r => { const k = r.kind === 'code' && r.addr >= 0 ? condsNow?.get(r.addr) : undefined; return k ? { holds: !k.fn || !!k.fn(condCtx(dbg.m)), ...(k.error ? { error: k.error } : {}) } : null; },
+        was: a => dbg.watched?.get(a), seen: r => dbg.watch.seen.get(r.key),
+        shot: r => { const m = dbg.m; return r.kind === 'screen' && m instanceof AsmC64 ? { seen: m.screens.seen.get(r.key), src: m.screens.sources(r.key) } : null; },
+      } : null}
+      onGo={goBreakRow} onName={nameBreakRow} onSwitch={switchBreakRows} onRemove={removeBreakRows} onCond={r => setCondAsk(r.key)} onWatchOn={setWatchOnRow} onScreenOn={setScreenOnRow} onListed={null}
+      valueOf={t => initValue(t, listC?.names ?? NO_NAMES)} onPoke={dbg && !dbgBusy ? (r, v) => { if (r.addr >= 0) pokeDbg(r.addr, v); } : null}
+      onWriter={writeGo}
+      onRunTo={dbgBusy ? null : r => { if (r.addr < 0) { toast('The line has no code now: there is nothing to run to', 'info'); return; } const d = dbgRef.current; if (!d) void startDebug(false, r.addr); else go(x => x.cpu.pc === r.addr); }}
+      onAdd={addBreakRow} onCopy={(t, what) => void navigator.clipboard.writeText(t).then(() => toast(what, 'ok'))} onMenu={onMenu} />
+  );
+  const breaksOn = breakList.rows.filter(r => !r.off && !(r.kind === 'access' && r.on === 'none') && !(r.kind === 'screen' && r.shot === 'none')).length;
+  /** why the run stands where it does when it is not at a breakpoint: a watchpoint or a watched square stopped it, or
+   *  the next instruction makes an access a watchpoint stops at; at a breakpoint whose condition does not hold now
+   *  (stepped onto it), that */
+  const dbgNote = (() => {
+    if (!dbg || dbgBusy) return null;
+    const c = dbg.c, m = dbg.m, named = (a: Addr) => placeName(c, a), wh = dbg.watchHit, sh = dbg.screenHit;
+    const spanOf = (s: { start: number; end: number }) => { const r = watchRows.find(w => w.start === s.start && w.end === s.end); return r ? `${asmWatchText(r.w)}${r.w.name ? ` (“${r.w.name}”)` : ''}` : `$${h4(s.start)}`; };
+    const condOf = (s: { when?: string; every?: number }) => { const k = tidyCond({ when: s.when, every: s.every }); return k ? `, ${condText(k)}` : ''; };
+    if (bpHere && !bpHere.info?.off && bpHereCond && !bpHereHolds) return `At the breakpoint on ${lineText(c, m.cpu.pc) ?? `$${h4(m.cpu.pc)}`}, which does not stop the run now: its condition (${condText(bpHereCond)}) does not hold`;
+    if (wh?.after) return `Stopped after ${named(wh.by)} ${wh.how === 'rmw' ? 'changed' : 'wrote'} ${named(wh.addr)}: it was $${h2(wh.old)} and is $${h2(wh.value)} now. The watchpoint on ${spanOf(wh.stop)} stops the run ${watchOnSentence(wh.stop.on)}${condOf(wh.stop)}`;
+    if (sh) return `${screenHitText(sh, named)}. It stops the run ${sh.stop.on === 'drawn' ? 'when the picture in it is drawn changed' : 'at a write to a byte it is drawn from'} (the Breakpoints tab under the code)`;
+    const ws = watchOf(dbg), acc = ws ? watchNext(ws, a => m.peek(a), m.cpu, () => condCtx(m)) : null;
+    return acc ? `Stopped before it ${acc.how === 'read' ? 'reads' : acc.how === 'write' ? 'writes' : 'reads and writes'} ${named(acc.addr)}: the watchpoint on ${spanOf(acc.stop)} stops the run ${watchOnSentence(acc.stop.on)}${condOf(acc.stop)}` : null;
+  })();
+  const atBp = dbg && bpHere && !bpHere.info?.off && bpHereHolds && lineText(dbg.c, dbg.m.cpu.pc) ? `${bpHere.info?.name ? `“${bpHere.info.name}”, ` : ''}${lineText(dbg.c, dbg.m.cpu.pc)}${bpHereCond ? ` (${condText(bpHereCond)})` : ''}` : null;
   // (a macro's code: the line of its body is the debugger's, the line that calls it marked as the JSR's is)
   // (a line of the macro file: the line of the library's file it is from; `pcBuilt`: the line as the program has it,
   // marked too when the macro file's code is shown)
@@ -3584,7 +3895,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
                 </div>
               </>}
             </div>
-            {dbg && <DebugPanel m={dbg.m} prev={dbg.prev} names={names} busy={dbgBusy} running={backward ? 'Running back…' : undefined} atBp={atBp} lineOf={a => lineText(dbg.c, a)} via={via} />}
+            {dbg && <DebugPanel m={dbg.m} prev={dbg.prev} names={names} busy={dbgBusy} running={backward ? 'Running back…' : undefined} atBp={atBp} note={dbgNote} lineOf={a => lineText(dbg.c, a)} via={via} />}
             {c64.open && <>
               <Splitter dir="v" onDrag={d => {
                 const rowW = editRow.current?.offsetWidth ?? 1200, other = (dbg ? 300 : 0) + 200;
@@ -3597,7 +3908,8 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
                   beam={dbg ? (dbg.m instanceof AsmC64 ? pic?.beam ?? null : null) : kept?.beam ?? null} lines={dbg ? (dbg.m instanceof AsmC64 ? pic?.lines ?? null : null) : kept?.lines ?? null}
                   writes={dbg ? (dbg.m instanceof AsmC64 ? pic?.writes ?? null : null) : kept?.writes ?? null} writesOn={c64.writes} onWritesOn={v => setC64({ writes: v })} writeWhere={writeWhere} onWrite={writeGo}
                   sprites={dbg ? (dbg.m instanceof AsmC64 ? pic?.sprites ?? null : null) : kept?.sprites ?? null} spritesOn={c64.sprites} onSpritesOn={v => setC64({ sprites: v })}
-                  raster={c64.raster} onRaster={v => setC64({ raster: v })} onRasterLine={dbg?.m instanceof AsmC64 && !dbgBusy ? runToLine : null} regsAt={regsM ? (l, c) => regsM.vicRegsAt(l, c, true) : null}
+                  raster={c64.raster} onRaster={v => setC64({ raster: v })} onRasterLine={dbg?.m instanceof AsmC64 && !dbgBusy ? runToLine : null}
+                  squares={dbg?.m instanceof AsmC64 ? screenList.map(s => ({ x: s.x, y: s.y, on: s.on, off: s.off, hit: !dbgBusy && dbg.screenHit?.key === screenKey(s), name: s.name })) : null} onSquare={dbg?.m instanceof AsmC64 ? markSquare : null} regsAt={regsM ? (l, c) => regsM.vicRegsAt(l, c, true) : null}
                   speed={c64.speed} onSpeed={(dbg ? dbg.m instanceof AsmC64 : machineKind === 'c64') ? v => setC64({ speed: v }) : undefined} rate={rate}
                   media={dbg?.m instanceof AsmC64 ? pic?.media ?? null : null} loadsOn={c64.loads} onLoadsOn={v => setC64({ loads: v })} lanes={c64.lanes} onLanes={l => setC64({ lanes: l })} onLoadMenu={loadMenu}
                   backOn={c64.back} onBackOn={v => setC64({ back: v })} onLoadGo={dbg?.m instanceof AsmC64 && dbg.m.past ? goToTime : null}
@@ -3617,9 +3929,15 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
           <AsmOutput check={check} build={buildNow} kept={kept} tab={ui.outTab} folded={ui.outFolded} height={ui.outH} lang={lang} onInsertCall={(r, o) => void insertCall(r, o)}
             onTab={t => ui.set({ outTab: t })} onFold={v => { if (v !== useAssembler.getState().outFolded) ui.set({ outFolded: v, outOpen: !v }); }} onGo={(f, l) => { if (paths.has(f) || f === '<command line>' || f in outside || isOutsidePath(f)) openFile(f, { line: l || 1 }); }} onScreen={() => setC64({ open: true })} cycles={cycles} notes={notes} raster={rasterView()}
             profile={profileView()} heat={ui.heat} onHeat={v => { ui.set({ heat: v }); if (v) setHeatHidden(false); }} tests={tests} onAddTest={addTest} zp={zpMap} lint={lint} makes={makeLines}
-            messages={messages} onClearMessages={onClearMessages} />
+            messages={messages} onClearMessages={onClearMessages} breaks={{ count: breakList.rows.length, on: breaksOn, node: breaksPanel }} />
         </div>
       </div>
+      {condRow && (() => {
+        const s = rowSrc(condRow), line = s?.t === 'line' ? s : null;
+        return <BreakCondModal addr={Math.max(0, condRow.addr)} cond={condRow.cond} names={listC?.names ?? NO_NAMES} onSave={saveCond} onClose={() => setCondAsk(null)}
+          name={line ? `${line.file} line ${line.line}${condRow.addr >= 0 ? ` ($${h4(condRow.addr)})` : ''}` : asmWatchSpan(watchRows, condRow.key) ?? ''}
+          {...(line ? { place: asmBreakPlace(line) } : { watch: condRow.on ?? 'write' })} />;
+      })()}
       {exporting && main && <AsmExportModal check={check} main={main} lang={lang} file={exporting.file} fileBytes={exporting.bytes} vfs={exportVfs} args={args} start={exporting.start}
         onSave={(n, b) => void saveExport(n, b)} onClose={() => setExporting(null)} />}
       {diskAsk && main && <AsmDiskExport main={main} check={check} entries={folder.entries} read={diskRead} start={diskAsk.start} busy={diskBusy}

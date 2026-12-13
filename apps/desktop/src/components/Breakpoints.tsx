@@ -58,7 +58,7 @@ export interface BreakpointsPanelProps {
   /** a watched square of the screen: what of it stops the run */
   onScreenOn: (r: BreakRow, on: ScreenOn) => void;
   /** a watchpoint of one byte: on the debugger's own watch list (beside the registers) too, or off it */
-  onListed: (r: BreakRow) => void;
+  onListed: ((r: BreakRow) => void) | null;
   /** a number as typed for a watched byte ($hex, %binary, decimal; null: not one), and the byte set to it in the
    *  machine (null: not now, the run goes on or nothing is debugged) */
   valueOf: (text: string) => number | null;
@@ -71,6 +71,12 @@ export interface BreakpointsPanelProps {
   onAdd: (kind: BreakAddKind, text: string) => string | null;
   onCopy: (text: string, what: string) => void;
   onMenu: (x: number, y: number, items: MenuItem[]) => void;
+  /** a watchpoint's place as its row writes it, where it is not its addresses (an Assembler project's: `score`,
+   *  `table,16`; missing: `$d020-$d021`) */
+  spanOf?: (r: BreakRow) => string;
+  /** the list is an Assembler project's (spec 13.2e): its breakpoints are on lines of the sources, there is no drive's
+   *  code to stop in, and its words say so */
+  asm?: boolean;
 }
 
 /** the bytes of a watchpoint a row shows */
@@ -86,14 +92,14 @@ const kindTitle = (r: BreakRow) => (r.kind === 'screen' ? `A square of the C64's
 const ADD_HINT: Record<BreakAddKind, string> = { code: '$0810 or a label', write: '$d020 or $d020-$d02e', read: '$d020 or $d020-$d02e', access: '$d020 or $d020-$d02e', change: '$d020 or $d020-$d02e', watch: '$d020 or $d020-$d02e', drive: '$0500' };
 
 /** a row in words, for the buttons' names: `the breakpoint at $0810` */
-export const breakWhat = (r: BreakRow, addr = `$${h4(r.addr)}`): string => (r.kind === 'screen' ? `the watched square at ${squareOf(r)}` : r.kind === 'drive' ? `the drive's breakpoint at $${h4(r.addr)}` : r.kind === 'access' ? `the watchpoint on ${breakSpan(r, h4)}` : `the breakpoint at ${addr}`);
+export const breakWhat = (r: BreakRow, addr = `$${h4(r.addr)}`, span = breakSpan(r, h4)): string => (r.kind === 'screen' ? `the watched square at ${squareOf(r)}` : r.kind === 'drive' ? `the drive's breakpoint at $${h4(r.addr)}` : r.kind === 'access' ? `the watchpoint on ${span}` : `the breakpoint at ${addr}`);
 
 /** the list as text, a line a stop: what Copy puts on the clipboard */
-export const breakListText = (rows: BreakRow[], addrText: (r: BreakRow) => string, whereOf: (r: BreakRow) => string, bytesOf: (r: BreakRow) => number[] | null = () => null): string => rows.map(r => {
+export const breakListText = (rows: BreakRow[], addrText: (r: BreakRow) => string, whereOf: (r: BreakRow) => string, bytesOf: (r: BreakRow) => number[] | null = () => null, span: (r: BreakRow) => string = r => breakSpan(r, h4)): string => rows.map(r => {
   const b = r.kind === 'access' ? bytesOf(r) : null;
   return [
     (r.kind === 'access' && r.on === 'none') || (r.kind === 'screen' && r.shot === 'none') ? '   ' : r.off ? 'off' : 'on ', KIND_TAG[r.kind].padEnd(6),
-    (r.kind === 'access' ? breakSpan(r, h4) : addrText(r)).padEnd(11), r.name ? `"${r.name}"` : '', whereOf(r), r.kind === 'access' ? watchOnText(r.on ?? 'write') : r.kind === 'screen' ? screenOnText(r.shot ?? 'write') : '', r.cond ? condText(r.cond) : '',
+    (r.kind === 'access' ? span(r) : addrText(r)).padEnd(11), r.name ? `"${r.name}"` : '', whereOf(r), r.kind === 'access' ? watchOnText(r.on ?? 'write') : r.kind === 'screen' ? screenOnText(r.shot ?? 'write') : '', r.cond ? condText(r.cond) : '',
     b ? `= ${b.slice(0, SHOWN).map(h2).join(' ')}${r.end - r.addr > SHOWN ? ' …' : ''}` : '',
   ].filter(Boolean).join('  ');
 }).join('\n');
@@ -101,7 +107,9 @@ export const breakListText = (rows: BreakRow[], addrText: (r: BreakRow) => strin
 /** the last request for the keyboard the list answered */
 let focused = 0;
 
-export function BreakpointsPanel({ rows, addrText, whereOf, codeOf, atCursor, bytesOf, condError, nameOf, dbg, focusReq, onGo, onName, onSwitch, onRemove, onCond, onWatchOn, onScreenOn, onListed, valueOf, onPoke, onWriter, onRunTo, onAdd, onCopy, onMenu }: BreakpointsPanelProps) {
+export function BreakpointsPanel({ rows, addrText, whereOf, codeOf, atCursor, bytesOf, condError, nameOf, dbg, focusReq, onGo, onName, onSwitch, onRemove, onCond, onWatchOn, onScreenOn, onListed, valueOf, onPoke, onWriter, onRunTo, onAdd, onCopy, onMenu, spanOf, asm = false }: BreakpointsPanelProps) {
+  const span = (r: BreakRow) => (spanOf ? spanOf(r) : breakSpan(r, h4));
+  const whatOf = (r: BreakRow) => breakWhat(r, addrText(r), span(r));
   const [q, setQ] = useState('');
   const [naming, setNaming] = useState<{ key: string; text: string } | null>(null);
   const [kind, setKind] = useState<BreakAddKind>('code');
@@ -139,10 +147,10 @@ export function BreakpointsPanel({ rows, addrText, whereOf, codeOf, atCursor, by
   const valueText = (r: BreakRow) => { const b = bytesOf(r); return b ? b.map(h2).join(' ') : null; };
   const menu = (e: ReactMouseEvent, r: BreakRow) => {
     e.preventDefault();
-    const what = breakWhat(r, addrText(r)), seen = r.kind === 'access' ? dbg?.seen(r) : undefined, value = r.kind === 'access' ? valueText(r) : null, shotLast = r.kind === 'screen' ? dbg?.shot(r)?.seen?.last : undefined;
+    const what = whatOf(r), seen = r.kind === 'access' ? dbg?.seen(r) : undefined, value = r.kind === 'access' ? valueText(r) : null, shotLast = r.kind === 'screen' ? dbg?.shot(r)?.seen?.last : undefined;
     onMenu(e.clientX, e.clientY, [
       { header: `${what[0].toUpperCase()}${what.slice(1)}${r.name ? `: ${r.name}` : ''}` },
-      { label: r.kind === 'screen' ? 'Show it on the C64 screen' : r.kind === 'drive' ? 'Show the drive\'s code' : 'Go to it in the code', key: 'Enter', icon: 'target', run: () => onGo(r) },
+      { label: r.kind === 'screen' ? 'Show it on the C64 screen' : r.kind === 'drive' ? 'Show the drive\'s code' : asm && r.kind === 'access' ? 'Go to its label in the sources' : 'Go to it in the code', key: 'Enter', icon: 'target', run: () => onGo(r) },
       ...(shotLast ? [{ label: `Show the instruction that wrote it last (${nameOf(shotLast.by)})`, run: () => onWriter(shotLast.by) }] : []),
       ...(r.kind === 'screen' ? [{ label: 'The run stops', children: SCREEN_ONS.map((on): MenuItem => ({ label: screenOnText(on), checked: r.shot === on, run: () => onScreenOn(r, on) })) }] : []),
       ...(r.kind === 'code' && onRunTo ? [{ label: dbg ? 'Run to here' : 'Debug and run to here', run: () => onRunTo(r) }] : []),
@@ -154,9 +162,9 @@ export function BreakpointsPanel({ rows, addrText, whereOf, codeOf, atCursor, by
       ...(r.kind === 'access' ? [
         { label: 'The run stops', children: WATCH_ONS.map((on): MenuItem => ({ label: watchOnText(on), checked: r.on === on, run: () => onWatchOn(r, on) })) },
         ...(only(r) ? [] : [{ label: r.cond ? `Condition… (${condText(r.cond)})` : 'Stop only when… (a condition on its value)', run: () => onCond(r) }]),
-        ...(r.end - r.addr === 1 ? [{ label: 'Beside the registers too (the debugger\'s watch list)', checked: !!r.listed, run: () => onListed(r) }] : []),
+        ...(r.end - r.addr === 1 && onListed ? [{ label: 'Beside the registers too (the debugger\'s watch list)', checked: !!r.listed, run: () => onListed(r) }] : []),
       ] : []),
-      ...(r.kind === 'screen' ? [] : [{ label: 'Copy the address', icon: 'copy' as const, run: () => onCopy(r.kind === 'access' ? breakSpan(r, h4) : `$${h4(r.addr & 0xffff)}`, 'Copied the address') }]),
+      ...(r.kind === 'screen' ? [] : [{ label: 'Copy the address', icon: 'copy' as const, run: () => onCopy(r.kind === 'access' ? (asm && r.addr < 0 ? span(r) : breakSpan(r, h4)) : r.addr < 0 ? addrText(r) : `$${h4(r.addr & 0xffff)}`, 'Copied the address') }]),
       ...(value ? [{ label: 'Copy the value', icon: 'copy' as const, run: () => onCopy(value, 'Copied the value') }] : []),
       { sep: true },
       { label: 'Remove', key: 'Del', icon: 'trash', run: () => remove(r) },
@@ -176,7 +184,7 @@ export function BreakpointsPanel({ rows, addrText, whereOf, codeOf, atCursor, by
   /** a watchpoint's bytes: the ones the last step changed marked; one byte is written with a click while the run stands */
   const valueCell = (r: BreakRow) => {
     const bytes = bytesOf(r), n = r.end - r.addr, seen = dbg?.seen(r), last = seen?.last;
-    if (!bytes) return <span className="muted" title="Memory the program does not have: its value is known while the program is debugged (Ctrl+F5)">–</span>;
+    if (!bytes) return <span className="muted" title={asm ? 'Its value is known while the program is debugged: it is memory the program does not write itself, or the watchpoint is nowhere now' : 'Memory the program does not have: its value is known while the program is debugged (Ctrl+F5)'}>–</span>;
     const was = (i: number) => dbg?.was(r.addr + i), changed = (i: number) => { const w = was(i); return w != null && w !== bytes[i]; };
     const word = n === 2 && bytes.length >= 2 ? bytes[0] | (bytes[1] << 8) : null;
     return (
@@ -195,7 +203,7 @@ export function BreakpointsPanel({ rows, addrText, whereOf, codeOf, atCursor, by
    *  instruction that wrote one of them last */
   const squareCell = (r: BreakRow) => {
     const s = dbg?.shot(r);
-    if (!s) return <span className="muted" title="What its picture is drawn from is known while the whole C64 is debugged (Ctrl+F5, Debug's arrow: the whole C64)">–</span>;
+    if (!s) return <span className="muted" title={asm ? 'What its picture is drawn from is known while the whole C64 is debugged (Debug with Runs in: Whole C64)' : 'What its picture is drawn from is known while the whole C64 is debugged (Ctrl+F5, Debug\'s arrow: the whole C64)'}>–</span>;
     const main = s.src.filter(o => o.kind === 'char' || o.kind === 'colour'), rest = s.src.length - main.length, last = s.seen?.last;
     return (
       <>
@@ -209,19 +217,19 @@ export function BreakpointsPanel({ rows, addrText, whereOf, codeOf, atCursor, by
   return (
     <div className="xref breaks" role="region" aria-label="Breakpoints">
       <div className="xref-head breaks-head">
-        <span title="Every place Mimir's debugger stops at, and the memory it watches: the breakpoints, the watchpoints and the breakpoints in the 1541's code"><b>{stops}</b> stop{stops === 1 ? '' : 's'}{watched > 0 && <span className="muted"> · {watched} watched only</span>}{off > 0 && <span className="muted"> · {off} off</span>}{q.trim() && shown.length !== rows.length && <span className="muted"> · {shown.length} shown</span>}</span>
+        <span title={asm ? 'Every place Mimir\'s debugger stops at in this project, and what it watches: the breakpoints on lines of the sources, the watchpoints on memory and the watched squares of the C64\'s screen' : 'Every place Mimir\'s debugger stops at, and the memory it watches: the breakpoints, the watchpoints and the breakpoints in the 1541\'s code'}><b>{stops}</b> stop{stops === 1 ? '' : 's'}{watched > 0 && <span className="muted"> · {watched} watched only</span>}{off > 0 && <span className="muted"> · {off} off</span>}{q.trim() && shown.length !== rows.length && <span className="muted"> · {shown.length} shown</span>}</span>
         {rows.length > 0 && <label className="breaks-filter"><Icon name="search" size={13} /><span className="sr-only">Filter the breakpoints</span>
-          <input value={q} spellCheck={false} placeholder="Filter by name, address, label…" onChange={e => setQ(e.target.value)} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') setQ(''); }} /></label>}
+          <input value={q} spellCheck={false} placeholder={asm ? 'Filter by name, file, label…' : 'Filter by name, address, label…'} onChange={e => setQ(e.target.value)} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') setQ(''); }} /></label>}
         <form className="breaks-add" aria-label="Add a breakpoint" onSubmit={e => { e.preventDefault(); add(); }}>
           <select aria-label="What the new stop is" value={kind} onChange={e => { setKind(e.target.value as BreakAddKind); setError(null); }} onKeyDown={e => e.stopPropagation()}
-            title="A breakpoint on an instruction; a watchpoint, memory that is watched (a byte or a range) and that stops the run when it is written, read, either or changed, or never; or a breakpoint in the 1541's code">
+            title={asm ? 'A breakpoint on a line of the sources; or a watchpoint, memory that is watched (a byte or a range, by a label or an address) and that stops the run when it is written, read, either or changed, or never' : 'A breakpoint on an instruction; a watchpoint, memory that is watched (a byte or a range) and that stops the run when it is written, read, either or changed, or never; or a breakpoint in the 1541\'s code'}>
             <option value="code">Breakpoint</option>
             <optgroup label="Watchpoint: memory">
               <option value="write">Stop on write</option><option value="read">Stop on read</option><option value="access">Stop on read or write</option><option value="change">Stop on change</option><option value="watch">Watch only</option>
             </optgroup>
-            <option value="drive">In the 1541's code</option>
+            {!asm && <option value="drive">In the 1541's code</option>}
           </select>
-          <input className="mono" aria-label="Address of the new stop" value={typed} spellCheck={false} maxLength={80} placeholder={ADD_HINT[kind]} aria-invalid={!!error}
+          <input className="mono" aria-label="Address of the new stop" value={typed} spellCheck={false} maxLength={80} placeholder={asm ? (kind === 'code' ? 'main.asm:12 or a label' : 'score, table,16 or $d020-$d02e') : ADD_HINT[kind]} aria-invalid={!!error}
             onChange={e => { setTyped(e.target.value); setError(null); }} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') { setTyped(''); setError(null); } }} />
           <button type="submit" className="btn small" disabled={!typed.trim()}><Icon name="plus" size={13} />Add</button>
         </form>
@@ -229,17 +237,17 @@ export function BreakpointsPanel({ rows, addrText, whereOf, codeOf, atCursor, by
         {rows.length > 0 && <>
           <button className="btn small" disabled={!shown.some(r => r.off)} onClick={() => onSwitch(shown, true)} title="Switch on every stop in the list (those shown, with a filter)">All on</button>
           <button className="btn small" disabled={!shown.some(r => !r.off && !only(r))} onClick={() => onSwitch(shown, false)} title="Switch off every stop in the list without removing it (those shown, with a filter): the debugger runs past them">All off</button>
-          <button className="btn small" disabled={!shown.length} onClick={() => onCopy(breakListText(shown, addrText, whereOf, bytesOf), `Copied ${shown.length} row${shown.length === 1 ? '' : 's'} as text`)} title="Copy the list as text, a line a stop"><Icon name="copy" size={13} />Copy</button>
-          <button className="btn small ghost" disabled={!shown.length} onClick={() => onRemove(shown)} title="Remove every stop in the list (those shown, with a filter); Ctrl+Z brings them back"><Icon name="trash" size={13} />Remove {q.trim() && shown.length !== rows.length ? 'shown' : 'all'}</button>
+          <button className="btn small" disabled={!shown.length} onClick={() => onCopy(breakListText(shown, addrText, whereOf, bytesOf, span), `Copied ${shown.length} row${shown.length === 1 ? '' : 's'} as text`)} title="Copy the list as text, a line a stop"><Icon name="copy" size={13} />Copy</button>
+          <button className="btn small ghost" disabled={!shown.length} onClick={() => onRemove(shown)} title={asm ? 'Remove every stop in the list (those shown, with a filter)' : 'Remove every stop in the list (those shown, with a filter); Ctrl+Z brings them back'}><Icon name="trash" size={13} />Remove {q.trim() && shown.length !== rows.length ? 'shown' : 'all'}</button>
         </>}
       </div>
       {error && <div className="err-text small breaks-error" role="alert">{error}</div>}
       {rows.length > 0 ? (
         <table className="tbl breaks-tbl" aria-label="All breakpoints">
-          <thead><tr><th aria-label="On" /><th>Kind</th><th>Address</th><th>Name</th><th>Where</th><th>Stops</th><th>Value</th><th>{dbg ? 'Hits' : ''}</th><th /></tr></thead>
+          <thead><tr><th aria-label="On" /><th>Kind</th><th>{asm ? 'Place' : 'Address'}</th><th>Name</th><th>Where</th><th>Stops</th><th>Value</th><th>{dbg ? 'Hits' : ''}</th><th /></tr></thead>
           <tbody ref={body}>
             {shown.map(r => {
-              const what = breakWhat(r, addrText(r)), code = codeOf(r), here = !!dbg?.at(r), n = dbg ? dbg.hits(r) : 0;
+              const what = whatOf(r), code = codeOf(r), here = !!dbg?.at(r), n = dbg ? dbg.hits(r) : 0;
               const now = r.kind === 'code' && r.cond && dbg && !dbg.busy ? dbg.condNow(r) : null;
               const shot = r.kind === 'screen' ? dbg?.shot(r)?.seen : undefined;
               const seen = r.kind === 'access' ? dbg?.seen(r) : undefined, bad = r.kind === 'access' && r.cond ? condError(r) : null;
@@ -250,7 +258,7 @@ export function BreakpointsPanel({ rows, addrText, whereOf, codeOf, atCursor, by
                     ? <input type="checkbox" checked={false} disabled aria-label={`${what} never stops the run`} title="It is watched only: nothing of it stops the run, so there is nothing to switch off" />
                     : <input type="checkbox" checked={!r.off} aria-label={`${what} is on`} title={r.off ? `Switched off: the debugger runs past it${r.kind === 'access' ? ' (it is watched still)' : ''}. Tick to switch it on` : 'On: the debugger stops here. Untick to switch it off without removing it'} onChange={() => onSwitch([r], r.off)} onDoubleClick={e => e.stopPropagation()} />}</td>
                   <td><span className={cx('break-kind', `k-${r.kind}`)} title={kindTitle(r)}>{KIND_TAG[r.kind]}</span></td>
-                  <td className="mono"><button className="addr-link" title={r.kind === 'screen' ? 'Show it on the C64 screen' : r.kind === 'drive' ? 'Show the drive\'s code beside the listing' : 'Show it in the code'} onClick={() => onGo(r)} onDoubleClick={e => e.stopPropagation()}>{r.kind === 'access' ? breakSpan(r, h4) : addrText(r)}</button>{here && <span className="break-here" title="The run stands here now">◀ here</span>}</td>
+                  <td className="mono"><button className="addr-link" title={r.kind === 'screen' ? 'Show it on the C64 screen' : r.kind === 'drive' ? 'Show the drive\'s code beside the listing' : 'Show it in the code'} onClick={() => onGo(r)} onDoubleClick={e => e.stopPropagation()}>{r.kind === 'access' ? span(r) : addrText(r)}</button>{here && <span className="break-here" title="The run stands here now">◀ here</span>}</td>
                   <td className="break-name" onDoubleClick={e => e.stopPropagation()}>
                     {naming?.key === r.key
                       ? <input autoFocus value={naming.text} maxLength={BREAK_NAME_MAX} spellCheck={false} aria-label={`Name of ${what}`} placeholder="A name of your own"
@@ -258,12 +266,12 @@ export function BreakpointsPanel({ rows, addrText, whereOf, codeOf, atCursor, by
                         onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); keep(r, naming.text); } else if (e.key === 'Escape') { e.preventDefault(); refocus.current = r.key; setNaming(null); } }} />
                       : <button className={cx('break-name-btn', !r.name && 'none')} aria-label={r.name ? `Name of ${what}: ${r.name}` : `Give ${what} a name`} title="A name of your own for it: click (or F2) to write it" onClick={() => name(r)}>{r.name || 'name…'}</button>}
                   </td>
-                  <td className="break-where"><span>{whereOf(r)}</span>{code != null ? <span className="mono break-code">{code}</span> : r.kind !== 'drive' && r.kind !== 'screen' && <span className="muted break-code">not in the listing</span>}</td>
+                  <td className="break-where"><span>{whereOf(r)}</span>{code != null ? <span className="mono break-code">{code}</span> : r.kind !== 'drive' && r.kind !== 'screen' && <span className="muted break-code">{asm ? (r.kind === 'code' ? 'no code on this line now' : '') : 'not in the listing'}</span>}</td>
                   <td className="break-cond" onDoubleClick={e => e.stopPropagation()}>
                     {r.kind === 'code' && <button className={cx('dbg-cond', !r.cond && 'none', now && !now.holds && 'off', now?.error && 'bad')} aria-label={`Condition of ${what}`} onClick={() => onCond(r)}
                       title={now?.error ? `The condition cannot be read (${now.error}): the breakpoint stops every time. A click changes it` : r.cond ? `${now ? (now.holds ? 'It holds now. ' : 'It does not hold now. ') : ''}A click changes the condition` : 'It stops every time. A click gives it a condition: stop only when an expression holds, or every n-th time'}>{r.cond ? condText(r.cond) : 'every time'}</button>}
                     {r.kind === 'access' && <>
-                      <select className="break-when" aria-label={`What stops at ${breakSpan(r, h4)}`} value={r.on ?? 'write'} title={`${watchTitle(r.on)[0].toUpperCase()}${watchTitle(r.on).slice(1)}`} onChange={e => onWatchOn(r, e.target.value as WatchOn)} onKeyDown={e => e.stopPropagation()}>
+                      <select className="break-when" aria-label={`What stops at ${span(r)}`} value={r.on ?? 'write'} title={`${watchTitle(r.on)[0].toUpperCase()}${watchTitle(r.on).slice(1)}`} onChange={e => onWatchOn(r, e.target.value as WatchOn)} onKeyDown={e => e.stopPropagation()}>
                         {WATCH_ONS.map(on => <option key={on} value={on}>{watchOnText(on)}</option>)}
                       </select>
                       {!only(r) && <button className={cx('dbg-cond', !r.cond && 'none', bad && 'bad')} aria-label={`Condition of ${what}`} onClick={() => onCond(r)}
@@ -283,13 +291,14 @@ export function BreakpointsPanel({ rows, addrText, whereOf, codeOf, atCursor, by
                   <td className="row-actions" onDoubleClick={e => e.stopPropagation()}>
                     {r.kind === 'code' && onRunTo && <button className="icon-btn" aria-label={`Run to ${addrText(r)}`} title={dbg ? 'Run on to this instruction' : 'Debug and run to this instruction'} onClick={() => onRunTo(r)}><Icon name="tocursor" size={14} /></button>}
                     <button className="icon-btn" aria-label={`Go to ${what}`} title={r.kind === 'screen' ? 'Show it on the C64 screen (Enter)' : r.kind === 'drive' ? 'Show the drive\'s code beside the listing' : 'Go to it in the code (Enter)'} onClick={() => onGo(r)}><Icon name="target" size={14} /></button>
-                    <button className="icon-btn" aria-label={`Remove ${what}`} title="Remove it (Del); Ctrl+Z brings it back" onClick={() => remove(r)}><Icon name="trash" size={14} /></button>
+                    <button className="icon-btn" aria-label={`Remove ${what}`} title={asm ? 'Remove it (Del)' : 'Remove it (Del); Ctrl+Z brings it back'} onClick={() => remove(r)}><Icon name="trash" size={14} /></button>
                   </td>
                 </tr>);
             })}
           </tbody>
         </table>
-      ) : <div className="empty small">No breakpoints or watchpoints yet. <kbd>F8</kbd> on an instruction in the listing sets a breakpoint (<kbd>Ctrl+F8</kbd> while Mimir debugs); a right-click there has a breakpoint with a condition, and under Block the watchpoints on memory. A square of the picture is watched from the C64 screen beside the listing while the whole C64 is debugged: its Watch switch, and a click on the picture. Or pick a kind above, type an address, a range or a label, and press Add.</div>}
+      ) : asm ? <div className="empty small">No breakpoints or watchpoints yet. A click in the margin left of a line of the sources sets a breakpoint there. A watchpoint is memory that is watched: pick a kind above, type a label of the program, a place and a length (<span className="mono">table,16</span>) or addresses (<span className="mono">$d020-$d02e</span>), and press Add. A square of the picture is watched from the C64 screen beside the code while the whole C64 is debugged: Watch a square in its Views, and a click on the picture.</div>
+        : <div className="empty small">No breakpoints or watchpoints yet. <kbd>F8</kbd> on an instruction in the listing sets a breakpoint (<kbd>Ctrl+F8</kbd> while Mimir debugs); a right-click there has a breakpoint with a condition, and under Block the watchpoints on memory. A square of the picture is watched from the C64 screen beside the listing while the whole C64 is debugged: its Watch switch, and a click on the picture. Or pick a kind above, type an address, a range or a label, and press Add.</div>}
       {rows.length > 0 && !shown.length && <div className="empty small">No stop matches “{q}”.</div>}
       {rows.length > 0 && <p className="muted small breaks-help">Click the address to go there · click the name to write one · <kbd>↑</kbd> <kbd>↓</kbd> move · <kbd>Enter</kbd> goes there · <kbd>Space</kbd> switches on or off · <kbd>F2</kbd> names · <kbd>Del</kbd> removes · a right-click has the rest</p>}
     </div>

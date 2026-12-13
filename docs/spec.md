@@ -6613,9 +6613,10 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     *Continue* med tiden åt andra hållet. Samma sökning (`RunBack`, `AssemblerView`s `runBackDbg`): maskinen läggs
     tillbaka en del i taget och delen körs igen, och efter varje instruktion frågas brytpunkterna som *Continue*
     frågar dem, adresserna för raderna som har en (`bpAddrs`, en rad i ett makros kropp i varje anrop av det).
-    Assemblerns brytpunkter har inga villkor och ingen var n:te gång, och dess C64 har ingen station, inget band,
-    inga watchpoints och inga bevakade rutor, så det är brytpunkterna som stoppar den; räknarna som går tillbaka
-    är tomma. En brytpunkt som sätts eller tas bort medan den går gäller från nästa del. Den stannar vid sista
+    Assemblerns C64 har ingen station och inget band. Sedan 2026-12-13 har brytpunkterna villkor och var n:te
+    gång, och projektet watchpoints och bevakade rutor (*Brytpunktslistan i ett Assembler-projekt* nedan): de
+    frågas bakåt som framåt, och räknarna (gångerna vid en brytpunkt, det en watchpoint sett) går tillbaka med
+    körningen (`new RunBack(m, d)`). En brytpunkt som sätts eller tas bort medan den går gäller från nästa del. Den stannar vid sista
     gången en brytpunkt nåddes före där körningen står, med maskinen som *Continue* lämnade den där (samma
     instruktioner och cykler, register och stack), och statusraden säger det (*Ran back … instructions to … s:
     the breakpoint on main.asm line 4*); finns ingen går den till programmets första instruktion, där det
@@ -6788,6 +6789,85 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     så en panel som var öppen fälls ihop en gång, som appens panel under (14.1). Prövat: e2e *the Assembler's output
     panel starts folded to its tabs: …*; fixturen håller den öppen för de andra testerna (`{"outOpen":true}`), som den
     gör med appens panel.
+  - **Brytpunktslistan i ett Assembler-projekt** (2026-12-13; användaren, om en av punkterna jag räknat upp som
+    inte byggda: "kan du titta på 'Assembler-projekt saknar bevakade rutor, watchpoints och fliken Breakpoints'").
+    Det re-assemblerns debugger har i 13.2e, 13.2f och 13.2g har Assemblerns nu också: listan över alla stopp,
+    watchpoints på minne och bevakade rutor av C64:ans skärm.
+    **Fliken Breakpoints** är en flik i Assemblerns utdatapanel (`AsmOutTab` `breaks`, efter *Last run*), med
+    antalet stopp på fliken; `Ctrl+Alt+B` tar fram den (kommandot *Show the breakpoints*, `asm-breakpoints`;
+    `AsmAsk.what` `breaks`: panelen fälls upp och listans rader tar tangenterna). Det är samma lista som
+    re-assemblerns (`BreakpointsPanel` med `asm`: filter, *All on*, *All off*, *Copy*, *Remove all*, namn med
+    klick eller `F2`, `Del`, radens meny), med Assemblerns ord: kolumnen heter *Place*, och en tom lista säger
+    hur en brytpunkt och en watchpoint sätts.
+    **En brytpunkt på en rad** står som sin fil och rad (`main.asm:4`), med radens adress och etikett under
+    *Where* (*loop · $0810*) och radens text; en rad som inte ger någon kod nu säger det (*no code on this line
+    now*) och stoppar inget. Den får **namn**, stängs **av** (körningen går förbi den; i marginalen är den en ring)
+    och får **villkor** (*if…* i raden öppnar `BreakCondModal`, rubriken *Breakpoint condition: main.asm:4*:
+    uttrycket som i 13.2c, och var n:te gång; i marginalen har den ljus mitt). Panelen säger namnet och villkoret
+    där körningen stannar (*Stopped at the breakpoint on “Store”, main.asm line 4 (when x == 2)*), och *Hits*
+    räknar gångerna. Står körningen på en brytpunkt vars villkor inte håller (stegad dit) säger panelen det. I
+    rutan *Add* skrivs en brytpunkt som fil och rad (`main.asm:12`, `src/irq.asm 40`; filens namn räcker när bara
+    en heter så) eller som en etikett i programmet (raden den står på); det som inte går sägs (ingen sådan fil
+    eller etikett, flera filer med namnet, raden finns inte, brytpunkten finns redan). Ett klick i marginalen
+    sätter och tar bort som förut. En avstängd brytpunkt ges inte till en debugger startad med `Shift+F5`; en med
+    villkor ges dit utan villkoret. En brytpunkt i en fil som inte öppnats i redigeraren än stoppar nu också
+    (förut räknades bara de öppnade filernas).
+    **En watchpoint** skrivs i *Add* med sitt slag (*Stop on write*, *read*, *read or write*, *change*, *Watch
+    only*) och sin plats **med programmets ord**: en etikett eller konstant (`score`), en plats och en längd
+    (`table,16`), adresser (`$d020-$d02e`), med `+` och `-` (`score+1`); tal som `$hex`, `%binärt` eller
+    decimalt. Den sparas som texten, inte som adressen (`AsmWatchpoint { at, len, on, when, every, name, off }`),
+    och läses med programmets namn vid varje kontroll: **den följer sin etikett** när koden ändras (en rad till
+    ovanför flyttar `score` från $0821 till $0822, och raden med den). Finns namnet inte längre står raden kvar,
+    säger varför (*The program has no label or constant named score*) och stoppar inget; hamnar två på samma
+    minne är den övre körningens och den undre säger det. Raden visar platsen som den skrevs, adresserna och
+    raden i källkoden som skriver minnet under *Where*, de första åtta bytena (medan programmet debuggas maskinens,
+    annars de programmet lägger där; minne programmet inte skriver visas först i en körning), vad de var före
+    steget, senaste skrivningen (ett klick visar instruktionen) och antalet; ett värde skrivs dit medan körningen
+    står. Den stoppar som i 13.2f: **före** instruktionen som läser eller skriver den, **efter** den som ändrade
+    den, och efter den som skrev den när den har villkor (`value`, `old`); panelen säger vilket (*Stopped before
+    it writes score ($0821): the watchpoint on score stops the run when it is written*; *Stopped after $0811
+    (main.asm line 4) wrote score ($0821): it was $00 and is $01 now. …*), med adresserna som etikett eller fil
+    och rad. Gäller *Step*, *Over*, *Continue*, *Loop*, kör till rad och *Run back*, i bara minnet och i hela
+    C64:an.
+    **En bevakad ruta** (13.2g) sätts på C64-skärmen bredvid koden medan hela C64:an debuggas: *Watch a square*
+    under skärmens *Views*, sedan ett klick på bilden (ett klick till på rutan tar bort den). Den är en rad i
+    listan (namn, av/på, *at the write* / *when drawn* / *never*), ritas med ram på skärmen, och körningen stannar
+    efter instruktionen som skriver en byte rutans bild ritas av, eller när framen är färdig och bilden i den
+    ändrats; panelen säger vad som skrevs var (*… wrote $39 to $0427, the screen's byte of its character in the
+    square at column 39, row 0: it was $20 …*). Rutorna är maskinens egna och sätts igen när den ställs tillbaka i
+    tiden (ett klick i tidslinjen, *Back*, en snapshot, *Run back*). I bara minnet finns ingen bild: raderna står
+    kvar i listan och säger att de gäller hela C64:an.
+    **Var de ligger**: watchpoints och rutor i projektfilen (`Project.asm.watchpoints`,
+    `Project.asm.screenStops`, högst 64 av var; i projektfilens båda scheman), ändrade med `onInfo`.
+    Radbrytpunkterna ligger kvar i Assemblerns eget lager som förut (per mapp och fil, `bps`), nu med det som
+    sagts om var och en bredvid (`bpInfo`: namn, av, villkor): de flyttar med sina rader medan filen ändras, och
+    finns så länge appen är igång. Kärnan: `asm-breaks.ts` (`asmPlace`, `parseAsmWatch`, `asmWatchRows`,
+    `asmWatchedStops`, `asmWatchText`, `tidyAsmWatchpoints`, `tidyAsmScreenStops`). Skrivbordet:
+    `lib/asmbreaks.ts` (`asmBreakRows`, `parseAsmBreakPlace`, `asmWatchSpan`, `AsmBreakInfo`), och i
+    `AssemblerView` `watchNow` (raderna och `WatchSet`, gjorda om när projektets watchpoints eller programmets
+    namn ändras), `before`, `watchArm`, `stepOne`, `screensTo`, `bpConds` och stoppfunktionen i `go`, som
+    läser stoppen på nytt när något av dem ändrats (`bpVer`), så en brytpunkt eller watchpoint som sätts, stängs
+    av eller tas bort medan körningen går gäller från nästa del. `BreakpointsPanel` har fått `asm`, `spanOf`
+    (platsen som den skrevs) och `onListed` som kan vara `null`; `BreakCondModal` har fått `place`.
+    Mina val, inte användarens ord: listan som en flik i Assemblerns utdatapanel, samma lista som re-assemblerns;
+    watchpoints sparade som text och följande sina etiketter; watchpoints och rutor i projektfilen men
+    radbrytpunkterna kvar i Assemblerns lager; namn, av/på och villkor också på radbrytpunkterna; ringen och den
+    ljusa mitten i marginalen; att avstängda brytpunkter inte ges till en yttre debugger.
+    Inte byggt: radbrytpunkterna sparade mellan omstarter (med sina namn och villkor); en tangent som sätter en
+    brytpunkt på markörens rad; en watchpoint satt från redigeraren (namnet under markören); watchpoints och rutor
+    i skriptens API för ett Assembler-projekt; `Ctrl+Z` för en borttagen radbrytpunkt. När hela C64:an stoppas
+    visar utdatapanelen *Last run* som förut, så listan är ett klick på sin flik bort.
+    Prövat: kärnans `test/asm-breaks.test.ts` (platser, områden, det ett projekt behåller, rader med namn som
+    flyttat eller försvunnit, det en körning följer); skrivbordets `test/asmbreaks.test.ts` (raderna, deras
+    ordning och nycklar, en brytpunkt skriven i listan) och `test/main.test.ts` (projektfilens scheman behåller
+    watchpoints och rutor); e2e `asm-breaks.spec.ts` *the Breakpoints tab of an Assembler project: …* (`Ctrl+Alt+B`,
+    en brytpunkt från marginalen med namn, en från en etikett, det som inte går, av med ring; watchpoints på
+    `score` och `table,4` i projektfilen; stopp före skrivningen, efter ändringen, efter skrivningen som gör
+    villkoret sant, före en läsning; en radbrytpunkt med villkor; en rad till ovanför flyttar brytpunkterna och
+    watchpoints; i hela C64:an en ruta satt på bilden, stoppet efter skrivningen i den, *Run back* till
+    watchpointen på `score` efter skrivningen som gjorde den 3, rutan med namn och borttagen; borttaget i listan).
+    Inte prövat i e2e: *Run back* till en bevakad ruta, *Over* och *Loop* mot en watchpoint, en watchpoint vars
+    namn försvunnit (kärnans test har den).
   - **En panel under** (2026-12-10, användaren valde det härnäst). Under utdatapanelen låg fönstrets egen panel under,
     som i ett Assembler-projekt bara hade *Messages*: två rader flikar under koden, två pilar. Nu är **Messages** en flik
     sist i utdatapanelen (App ger Assemblern sina `messages` och deras *Clear*; samma lista, `MessagesPanel`, och fliken
@@ -8497,7 +8577,8 @@ RAM skrivs), och en färdig trainer-meny framför spelet (ett fusk blir en patch
 
 Alla ställen där Mimirs debugger stannar står i en lista: fliken **Breakpoints** i nedre panelen (2026-12-09), efter
 *Relocated*, med antalet på fliken. Den finns alltid i ett re-assembler-projekt, också utan brytpunkter (då säger den
-hur en sätts), och inte i ett Assembler-projekt (dess brytpunkter står på rader i källkoden, 10.7). Listan tas fram
+hur en sätts). Ett Assembler-projekt har sin egen lista under koden, med brytpunkterna per fil och rad (sedan
+2026-12-13: 10.7 *Brytpunktslistan i ett Assembler-projekt*). Listan tas fram
 med `Ctrl+Alt+B` (kommandot *Show the breakpoints* i paletten, `breakpoints`), med *Breakpoints: the list* i menyn vid
 Debug-knappens pil, eller med **The list…** under brytpunkterna i debuggerns panel (13.2c). Med tangenten får raden
 för markörens rad i listningen tangentbordet (annars den första).
@@ -8552,8 +8633,7 @@ Analysen, källkoden och utdata ser inget av det.
 Rättat på vägen: `driveBreaks` saknades i projektfilens två scheman (`schemas.ts`), så brytpunkter i stationens kod
 föll bort när projektet sparades eller öppnades i skrivbordsappen. De finns där nu, med `breakInfo`.
 
-Inte byggt: listan för ett Assembler-projekts brytpunkter (de ligger per fil och rad i Assemblerns eget lager, inte i
-projektet), namn från ett skript (`debug.addBreakpoint` sätter inget namn; `debug.breakpoints` listar också de
+Inte byggt: namn från ett skript (`debug.addBreakpoint` sätter inget namn; `debug.breakpoints` listar också de
 avstängda). Bevakningarna (watches) kom med i listan i 13.2f, och de bevakade rutorna av skärmen i 13.2g.
 
 ### 13.2f Watchpoints (bevakat minne i listan över brytpunkter)
@@ -8631,7 +8711,8 @@ aldrig stannar. En extern debugger (Shift+F5) får inga watchpoints, som förut.
 Kostnad: med minst en watchpoint (också en som bara bevakas, eller en byte på bevakningslistan) läser debuggern
 varje instruktions adresseringssätt före den körs, som den redan gjorde för stopp på åtkomst.
 
-Inte byggt: watchpoints i ett Assembler-projekt och i 1541:ans minne; värdet visat som annat än hex i raden
+Inte byggt: watchpoints i 1541:ans minne (ett Assembler-projekt har dem sedan 2026-12-13, 10.7 *Brytpunktslistan i ett
+Assembler-projekt*); värdet visat som annat än hex i raden
 (decimalt, binärt och tecken finns i pekarens text); en logg över alla skrivningar (raden har den senaste och
 antalet); ändring av flera bytes i ett område från raden (Memory-fliken gör det).
 
@@ -8694,8 +8775,9 @@ frysning) räknas inte som programmets skrivning.
 Kostnad: utan rutor ingen. Med rutor en jämförelse av källorna efter varje instruktion som skrev i minnet, och
 VIC:ens besked på de bevakade raderna.
 
-Inte byggt: rutor i Debug i bara minnet (det finns ingen VIC där: knappen visas inte), i ett Assembler-projekts
-debugger och i ett skripts eget C64 (*Run back* frågar rutorna sedan 2026-12-09, 10.7 *Körning baklänges*:
+Inte byggt: rutor i Debug i bara minnet (det finns ingen VIC där: knappen visas inte) och i ett skripts eget C64
+(ett Assembler-projekts debugger har dem sedan 2026-12-13, 10.7 *Brytpunktslistan i ett Assembler-projekt*;
+*Run back* frågar rutorna sedan 2026-12-09, 10.7 *Körning baklänges*:
 `run-back.ts` tar skärmens stopp som brytpunkternas); en sprites data och pekare följs inte som källor (en ändrad sprite stannar när framen är färdig, med
 "sprite n is drawn over it"); en skrivning i samma frame som källorna byts (strax efter att $D018 flyttat
 skärmen) hittas först av bilden; andra storlekar än 8 × 8 och rutor utanför teckenrutnätet.

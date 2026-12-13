@@ -219,6 +219,14 @@ const asmInfo = z.object({
     collections: z.array(z.string().max(100)).max(1000),
     called: z.boolean().optional(),
   }).nullable().optional().catch(undefined),
+  /** the watchpoints of Mimir's debugger (spec 13.2f in an Assembler project): each a place as the sources say it and a
+   *  length, what of it stops the run, its condition, the user's name and whether it is switched off */
+  watchpoints: z.array(z.object({
+    at: z.string().min(1).max(80), len: z.number().int().min(1).max(0x10000).optional(), on: z.enum(['write', 'access', 'read', 'change', 'none']),
+    when: z.string().max(200).optional(), every: z.number().int().min(1).max(1_000_000_000).optional(), name: z.string().max(60).optional(), off: z.boolean().optional(),
+  })).max(64).optional().catch(undefined),
+  /** the squares of the C64's screen that are watched (spec 13.2g), with the user's name and whether each is off */
+  screenStops: z.array(z.object({ x: z.number().int().min(0).max(383), y: z.number().int().min(0).max(271), on: z.enum(['write', 'drawn', 'none']), name: z.string().max(60).optional(), off: z.boolean().optional() })).max(64).optional().catch(undefined),
 });
 
 /** .mimir.json on disk (and a .krproj.json saved before the rename) */

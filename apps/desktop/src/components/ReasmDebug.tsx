@@ -1976,8 +1976,11 @@ export function ReasmTracePanel({ trace, n, on, names, namesIn, fmt, inProgram, 
  * every n-th time. The expression is read as it is typed, and what is wrong with it is said; Save keeps it with the
  * breakpoint in the project (the breakpoint is set when it is not), Remove the condition makes it a plain one.
  */
-export function BreakCondModal({ addr, name, cond, names, watch, onSave, onClose }: {
+export function BreakCondModal({ addr, name, cond, names, watch, place, onSave, onClose }: {
   addr: Addr; name: string; cond: BreakCond | null; names: ReadonlyMap<string, number>; onSave: (c: BreakCond | null) => void; onClose: () => void;
+  /** the breakpoint is on a line of a source (an Assembler project's, `main.asm:12`): said in the address's place,
+   *  `name` then what the text says of it (the line, with its address when it has code) */
+  place?: string;
   /** the condition is a watchpoint's (spec 13.2f; `name`: its bytes, `$d020-$d021`): what of it stops the run */
   watch?: AccessStop['on'];
 }) {
@@ -1991,10 +1994,10 @@ export function BreakCondModal({ addr, name, cond, names, watch, onSave, onClose
   const go = () => { if (!error) onSave(next); };
   const enter = (e: React.KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
   return (
-    <Modal title={watch ? `Watchpoint condition: ${name}` : `Breakpoint condition: $${h4(addr)}`} onClose={onClose}>
+    <Modal title={watch ? `Watchpoint condition: ${name}` : `Breakpoint condition: ${place ?? `$${h4(addr)}`}`} onClose={onClose}>
       <div className="modal-body merge-range break-cond">
         {watch ? <p className="muted small">Mimir's Debug stops on <span className="mono">{name}</span> {watchOnSentence(watch)} only when this holds. <span className="mono">value</span> is the byte's value ({watch === 'read' ? 'the one about to be read' : watch === 'change' ? 'the new one' : 'the one written, or about to be read'}), <span className="mono">old</span> what it was before the write, <span className="mono">addr</span> the byte's address.{watch === 'write' || watch === 'access' ? ' With an expression, a write stops the run after its instruction: the value it writes is not known before.' : ''}</p>
-          : <p className="muted small">Mimir's Debug stops at <span className="mono">{name === `$${h4(addr)}` ? name : `${name} ($${h4(addr)})`}</span> only when this holds as the instruction is about to run. A debugger started with Shift+F5 gets the breakpoint without it.</p>}
+          : <p className="muted small">Mimir's Debug stops at <span className="mono">{place || name === `$${h4(addr)}` ? name : `${name} ($${h4(addr)})`}</span> only when this holds as the instruction is about to run. A debugger started with Shift+F5 gets the breakpoint without it.</p>}
         <label className="field"><span>Stop when</span><input id="cond-when" className="mono" value={when} spellCheck={false} autoFocus onChange={e => setWhen(e.target.value)} onKeyDown={enter} placeholder={watch ? 'value == $05' : 'a == $20 && x < 3'} aria-invalid={'error' in read} /></label>
         <label className="field"><span>Every</span><input id="cond-every" className="mono" value={every} spellCheck={false} inputMode="numeric" onChange={e => setEvery(e.target.value)} onKeyDown={enter} placeholder="1" aria-invalid={everyBad} /></label>
         {error ? <div className="err-text small" role="alert">{error}</div>

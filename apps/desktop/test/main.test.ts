@@ -428,6 +428,24 @@ describe('schemas', () => {
     expect(serializedProjectSchema.parse(json).asm?.macros).toBeUndefined();
   });
 
+  it('reads an Assembler project\'s watchpoints and watched squares (spec 13.2f, 13.2g): kept in both forms, a list that is not one left out', () => {
+    const watchpoints = [{ at: 'score', on: 'change' as const, when: 'value > old', name: 'The score', off: true }, { at: 'table', len: 16, on: 'none' as const }];
+    const screenStops = [{ x: 40, y: 43, on: 'write' as const, name: 'The ship', off: true }];
+    const p = { ...demoProject(), asm: { lang: 'kickass' as const, main: 'main.asm', watchpoints, screenStops } };
+    // (the project as the window sends it to be saved)
+    expect(projectSchema.parse(p).asm).toMatchObject({ watchpoints, screenStops });
+    const json = JSON.parse(JSON.stringify(serializeProject(p)));
+    const back = deserializeProject(serializedProjectSchema.parse(json) as SerializedProject).asm!;
+    expect(back.watchpoints).toEqual(watchpoints);
+    expect(back.screenStops).toEqual(screenStops);
+    json.asm.watchpoints = [{ at: 'score', on: 'peek' }];
+    json.asm.screenStops = 'none';
+    const odd = serializedProjectSchema.parse(json).asm!;
+    expect(odd.watchpoints).toBeUndefined();
+    expect(odd.screenStops).toBeUndefined();
+    expect(odd.main).toBe('main.asm');
+  });
+
   it('reads the user scripts with what their scratchpads hold, and older files without them', () => {
     const init = { a: 0x10, x: 3, p: 0x25, zp: [{ at: 0xfb, value: 0x0830, word: true }, { at: 0x02, value: 0x7f }] };
     const script = { id: 's1', name: 'decrypt', lang: 'kickass' as const, source: '* = $c000\nstart: rts', safe: true, init, pads: [{ name: 'pad1', start: 0xc800, size: 4, bytes: new Uint8Array([1, 2, 3, 4]) }, { name: 'pad2', start: 0xc900, size: 16, fill: 0xff, data: new Uint8Array([9, 8]), src: { form: 'hex' as const, text: '09 08' } }] };

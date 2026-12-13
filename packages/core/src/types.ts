@@ -605,6 +605,11 @@ export interface AsmProjectInfo {
   bookmarks?: Record<string, AsmBookmark>;
   /** the project's macro file, which Mimir builds from the macro library (missing or null: none) */
   macros?: AsmMacroFile | null;
+  /** the watchpoints of Mimir's debugger in this project (spec 13.2f): memory that is watched, each by its place in
+   *  the sources' own words (a name of the program's, with what is added to it, or a number) */
+  watchpoints?: AsmWatchpoint[];
+  /** the squares of the C64's screen that are watched (spec 13.2g), each with its name and whether it is switched off */
+  screenStops?: AsmScreenStop[];
 }
 /** The project's macro file (spec 10.8): one file in the project's folder that Mimir builds from the macro library as
  *  the code changes, which the main source imports once in place of the library's files: the macros added (`macros`,
@@ -614,6 +619,14 @@ export interface AsmMacroFile { file: string; macros: string[]; collections: str
 /** A bookmark in an Assembler project's sources, as a Bookmark is on an address: on a line of a file (`end`: the last
  *  line of its area; missing: the line only), with its title, note and colour. Kept in the project file. */
 export interface AsmBookmark { file: string; line: number; end?: number; title: string; text: string; color?: string }
+/** A watchpoint of an Assembler project (asm-breaks.ts): `len` bytes (missing: one) from the place `at` says, which is
+ *  read anew with the program's names each time it is checked (`score`, `score+2`, `$d020`), so it follows its label
+ *  as the code is edited. `on`, `when` and `every` as an AccessStop's; `name`: the user's own for it; `off`: it is
+ *  switched off (watched still, and never stops). Kept in the project file. */
+export interface AsmWatchpoint { at: string; len?: number; on: AccessStop['on']; when?: string; every?: number; name?: string; off?: boolean }
+/** A watched square of the screen in an Assembler project: a ScreenStop with the user's name for it and whether it is
+ *  switched off (the re-assembler keeps those in Project.breakInfo). */
+export interface AsmScreenStop extends ScreenStop { name?: string; off?: boolean }
 
 /** What `analyze()` and `render()` need; tests and the CLI build these directly. */
 export interface ProjectInput {

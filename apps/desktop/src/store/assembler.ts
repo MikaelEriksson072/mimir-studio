@@ -3,11 +3,14 @@
  * the output's tab and height, and whether the file list is folded. The folder, its files and their texts are the Assembler's own (AssemblerView). */
 import { create } from 'zustand';
 import type { ScriptLang } from '@mimir/core';
+import type { AsmBreakInfo } from '../lib/asmbreaks';
 import { store } from '../lib/util';
 
 /** the output's tabs: what the check and the build found, the build's output, how the last run in Mimir ended, and the
  *  cycles of the lines chosen */
-export type AsmOutTab = 'problems' | 'build' | 'run' | 'cycles' | 'kernal' | 'raster' | 'profile' | 'tests' | 'zp' | 'messages';
+export type AsmOutTab = 'problems' | 'build' | 'run' | 'cycles' | 'kernal' | 'raster' | 'profile' | 'tests' | 'zp' | 'breaks' | 'messages';
+// (what is said of a breakpoint on a line: lib/asmbreaks.ts, which has no part of the window in it)
+export type { AsmBreakInfo };
 
 const MAINS_KEY = 'kr.asmMain', LANGS_KEY = 'kr.asmLang', OPEN_KEY = 'kr.asmOpen', LAYOUT_KEY = 'kr.asmLayout', TABS_KEY = 'kr.asmTabs', MACHINE_KEY = 'kr.asmMachine', SPLIT_KEY = 'kr.asmSplit';
 
@@ -45,7 +48,7 @@ const readLayout = (): Layout => {
   const v = store.get<Partial<Layout> | null>(LAYOUT_KEY, null) ?? {};
   return {
     outH: Number.isFinite(v.outH) ? Math.max(110, Math.min(1200, v.outH!)) : 200, outFolded: v.outOpen !== true, outOpen: v.outOpen === true, listFolded: v.listFolded === true,
-    listW: Number.isFinite(v.listW) ? Math.max(160, Math.min(700, v.listW!)) : 240, outTab: v.outTab === 'build' || v.outTab === 'run' || v.outTab === 'cycles' || v.outTab === 'kernal' || v.outTab === 'raster' || v.outTab === 'profile' || v.outTab === 'tests' || v.outTab === 'zp' || v.outTab === 'messages' ? v.outTab : 'problems',
+    listW: Number.isFinite(v.listW) ? Math.max(160, Math.min(700, v.listW!)) : 240, outTab: v.outTab === 'build' || v.outTab === 'run' || v.outTab === 'cycles' || v.outTab === 'kernal' || v.outTab === 'raster' || v.outTab === 'profile' || v.outTab === 'breaks' || v.outTab === 'tests' || v.outTab === 'zp' || v.outTab === 'messages' ? v.outTab : 'problems',
     cycles: v.cycles === true, splitSide: v.splitSide === 'down' ? 'down' : 'right', splitSize: Number.isFinite(v.splitSize) ? Math.max(0.15, Math.min(0.85, v.splitSize!)) : 0.5,
     callName: v.callName !== false, callRegs: v.callRegs === true, heat: v.heat !== false,
   };
@@ -62,6 +65,8 @@ interface AsmState extends Layout {
   expanded: Record<string, string[]>;
   /** the breakpoints by folder and file: the lines */
   bps: Record<string, number[]>;
+  /** what is said of the breakpoints (bps' keys): by line */
+  bpInfo: Record<string, Record<number, AsmBreakInfo>>;
   /** the tabs of each folder (by the folder's path) */
   tabs: Record<string, AsmTabs>;
   /** what each folder's runs in Mimir run in (missing: the whole C64, `asmMachineOf`) */
@@ -73,7 +78,7 @@ interface AsmState extends Layout {
   setLang: (dir: string, lang: ScriptLang | null) => void;
   setShown: (dir: string, path: string | null) => void;
   setExpanded: (dir: string, paths: string[]) => void;
-  setBps: (dir: string, path: string, lines: number[]) => void;
+  setBps: (dir: string, path: string, lines: number[], info?: Record<number, AsmBreakInfo>) => void;
   setTabs: (dir: string, tabs: AsmTabs) => void;
   setMachine: (dir: string, kind: AsmMachineKind) => void;
   setSplit: (dir: string, split: AsmSplit | null) => void;
@@ -89,6 +94,7 @@ export const useAssembler = create<AsmState>((set, get) => ({
   shown: store.get<Record<string, string>>(OPEN_KEY, {}),
   expanded: {},
   bps: {},
+  bpInfo: {},
   tabs: store.get<Record<string, AsmTabs>>(TABS_KEY, {}),
   machines: store.get<Record<string, AsmMachineKind>>(MACHINE_KEY, {}),
   splits: readSplits(),
@@ -107,10 +113,13 @@ export const useAssembler = create<AsmState>((set, get) => ({
     if (sp && (sp.side !== get().splitSide || sp.size !== get().splitSize)) get().set({ splitSide: sp.side, splitSize: sp.size });
   },
   setTabs: (dir, t) => { const tabs = { ...get().tabs, [dir]: t }; store.set(TABS_KEY, tabs); set({ tabs }); },
-  setBps: (dir, path, lines) => {
-    const k = `${dir}|${path}`, had = get().bps[k];
+  setBps: (dir, path, lines, info) => {
+    const k = `${dir}|${path}`, had = get().bps[k], hadInfo = get().bpInfo[k];
+    // (what is said of a line that has a breakpoint, with something in it; missing: as it was)
+    const said = Object.fromEntries(Object.entries(info ?? hadInfo ?? {}).filter(([l, i]) => lines.includes(Number(l)) && i && (i.name || i.off || i.when || (i.every ?? 0) > 1)));
+    const same = (had ? had.length === lines.length && had.every((l, i) => l === lines[i]) : !lines.length) && JSON.stringify(said) === JSON.stringify(hadInfo ?? {});
     // (nothing changes: no new state, so a file's breakpoints set as its model is made draw nothing again)
-    if (had ? had.length === lines.length && had.every((l, i) => l === lines[i]) : !lines.length) return;
-    set({ bps: lines.length ? { ...get().bps, [k]: lines } : without(get().bps, k) });
+    if (same) return;
+    set({ bps: lines.length ? { ...get().bps, [k]: lines } : without(get().bps, k), bpInfo: lines.length && Object.keys(said).length ? { ...get().bpInfo, [k]: said } : without(get().bpInfo, k) });
   },
 }));
