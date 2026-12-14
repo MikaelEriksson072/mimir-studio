@@ -16,6 +16,22 @@ import { tidyCond } from './break-cond';
 import { screenKey, tidyScreenStops } from './screen-watch';
 import type { AccessStop, Addr, AsmLineBreakpoint, AsmScreenStop, AsmWatchpoint, ScreenStop } from './types';
 
+const DEBUG_NAMES = new WeakMap<object, ReadonlyMap<string, number>>();
+/**
+ * The names a place of the debugger's is read with (a watchpoint's `score`, a condition's `peek(ptr)`): the checked
+ * program's labels and constants, and its `.var`s that are numbers (Kick Assembler: `.var test = $fb` names a byte of
+ * the zero page as a constant does; each with the value it has as the assembly ends). A label or constant of the same
+ * name counts, not the `.var`. The same map each time for the same check.
+ */
+export function asmDebugNames(c: { names: ReadonlyMap<string, number>; vars?: ReadonlyMap<string, number> } | null | undefined): ReadonlyMap<string, number> {
+  if (!c) return NO_DEBUG_NAMES;
+  if (!c.vars?.size) return c.names;
+  let all = DEBUG_NAMES.get(c);
+  if (!all) { all = new Map([...c.vars, ...c.names]); DEBUG_NAMES.set(c, all); }
+  return all;
+}
+const NO_DEBUG_NAMES: ReadonlyMap<string, number> = new Map();
+
 /** the most watchpoints an Assembler project keeps, the longest one, and the longest place as text */
 export const ASM_WATCH_MAX = 64;
 /** the most breakpoints on lines a project keeps, and the longest path of one's file */
@@ -52,7 +68,7 @@ export function asmPlace(text: string, names: ReadonlyMap<string, number>): { ad
     if (n != null) { sum += sign * n; continue; }
     if (!NAME.test(term)) return { error: `"${term}" is not a label or a number: a place is a label of the program or an address like $d020, with + or - a number` };
     const v = names.get(term);
-    if (v == null) return { error: `The program has no label or constant named ${term}` };
+    if (v == null) return { error: `The program has no label, constant or .var named ${term}` };
     sum += sign * v;
   }
   if (!Number.isInteger(sum) || sum < 0 || sum > 0xffff) return { error: `"${text.trim()}" is ${sum < 0 ? 'below $0000' : 'past $ffff'}: not an address of the C64's memory` };

@@ -146,6 +146,10 @@ export interface AsmCheck {
   bytes: number;
   /** its labels and constants that are numbers, by name (the editor suggests them, the hover says them) */
   names: Map<string, number>;
+  /** Kick Assembler's `.var`s of the top level that are numbers, with the value each has as the assembly ends, when
+   *  no label or constant has the name (`.var ptr = $fb`): no part of `names` (they are no symbols of the program: not
+   *  exported, not linted), but a place of the debugger's is read with them too (asmDebugNames) */
+  vars?: Map<string, number>;
   /** whose line each byte's is: `fileOf[a]` - 1 is an index into `files` (0: no line) */
   files: string[];
   fileOf: Uint16Array;
@@ -222,6 +226,8 @@ export function checkAsm(vfs: Vfs, main: string, lang: ScriptLang, o: { args?: r
   const ranges = maskRanges(written), bytes = ranges.reduce((n, r) => n + r.end - r.start, 0);
   const names = new Map<string, number>();
   for (const [k, v] of asm.symbols) if (typeof v === 'number' && Number.isFinite(v) && /^[A-Za-z_][\w.]*$/.test(k)) names.set(k, v);
+  const vars = new Map<string, number>();
+  for (const [k, v] of asm.vars ?? []) if (typeof v === 'number' && Number.isFinite(v) && /^[A-Za-z_]\w*$/.test(k) && !names.has(k)) vars.set(k, v);
   // where a run starts: the SYS of a BASIC line at $0801 that goes into the program, else a start label, else the first byte
   let entry: Addr | null = null, entryFrom: AsmCheck['entryFrom'] = null;
   if (written[0x0801]) {
@@ -241,7 +247,7 @@ export function checkAsm(vfs: Vfs, main: string, lang: ScriptLang, o: { args?: r
     ok, problems: problems.map(p => ({ level: 'error' as const, msg: p.msg, ...(p.line ? { line: p.line } : {}) })), entry, code: ranges, bytes, place: 'own', prints: asm.prints,
     mem, written, lines: asm.lines, starts: asm.starts, ops: asm.ops, labels, uses: [], access: [], actions: [],
   };
-  return { ok, problems, warnings, programFile, entry, entryFrom, ranges, bytes, names, files, fileOf, prints: asm.prints, cpus: asm.cpus ?? [], missing: [...missing], asm, check };
+  return { ok, problems, warnings, programFile, entry, entryFrom, ranges, bytes, names, ...(vars.size ? { vars } : {}), files, fileOf, prints: asm.prints, cpus: asm.cpus ?? [], missing: [...missing], asm, check };
 }
 
 /** where in the sources the byte at `a` comes from (null: no line there) */

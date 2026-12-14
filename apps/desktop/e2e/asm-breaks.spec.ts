@@ -92,7 +92,7 @@ test('the Breakpoints tab of an Assembler project: breakpoints on lines named, s
 
   await test.step('watchpoints by label: on a write to score, on a read of four bytes of table; kept in the project file', async () => {
     await add('write', 'lives');
-    await expect(list.getByRole('alert')).toContainText('The program has no label or constant named lives');
+    await expect(list.getByRole('alert')).toContainText('The program has no label, constant or .var named lives');
     await add('write', 'score');
     await expect(list.getByRole('alert')).toHaveCount(0);
     await expect(row(SCORE).getByRole('combobox', { name: 'What stops at score' })).toHaveValue('write');
@@ -374,5 +374,66 @@ test('the breakpoints on lines of an Assembler project are kept in its project f
       await expect(p2.rows).toHaveCount(2);
       await expect.poll(saved).toEqual([{ file: 'main.asm', line: 4, off: true }, { file: 'raster.asm', line: 2 }]);
     } finally { await closeApp(again); }
+  });
+});
+
+// the user, with this source: "det går inte övervaka en variabel" (the list said "The program has no label or constant
+// named test")
+test('a watchpoint on a .var of an Assembler project: .var test = $fb is a name of a place as a label is, the debugger stands before inc test writes it, and the watchpoint follows the value the .var has', async ({ workDir: work, app, page }) => {
+  const dir = join(work, 'varwatch');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'main.asm'), ['// test_asm', '', '', '.var test = $fb', 'BasicUpstart2(start)', '', 'start:', '        inc test', '        rts', ''].join('\n'));
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  const editor = page.locator('.scr-editor').first(), list = page.getByRole('region', { name: 'Breakpoints' });
+  const table = list.getByRole('table', { name: 'All breakpoints' }), rows = table.locator('tbody tr');
+  const kind = list.getByRole('combobox', { name: 'What the new stop is' }), place = list.getByRole('textbox', { name: 'Address of the new stop' });
+  const dbgPanel = page.getByRole('complementary', { name: 'Debugger' }), status = dbgPanel.getByRole('status');
+  await editor.locator('.view-lines').click();
+  await expect(editor.locator('.inputarea')).toBeFocused();
+  await page.keyboard.press('Control+Alt+b');
+
+  await test.step('Stop on write, test: a row at $00fb, and nothing said to be wrong', async () => {
+    await kind.selectOption('write');
+    await place.fill('test');
+    await place.press('Enter');
+    await expect(list.getByRole('alert')).toHaveCount(0);
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first()).toContainText('test');
+    await expect(rows.first()).toContainText('$00fb');
+    await expect.poll(() => JSON.parse(readFileSync(join(dir, 'varwatch.mimir.json'), 'utf8')).asm.watchpoints).toEqual([{ at: 'test', on: 'write' }]);
+    // a name the program does not have is still said, with the .var among what it could be
+    await place.fill('nothere');
+    await place.press('Enter');
+    await expect(list.getByRole('alert')).toContainText('The program has no label, constant or .var named nothere');
+    await place.fill('');
+  });
+
+  await test.step('Debug: inc test is the first instruction, so the run stands before the write as it starts, and a step writes the byte', async () => {
+    await asmRunsIn(page, 'memory');
+    await page.getByRole('button', { name: /^Debug/ }).click();
+    await expect(status).toContainText('main.asm line 8');
+    await expect(dbgPanel).toContainText('Stopped before it reads and writes test ($00fb): the watchpoint on test stops the run when it is written');
+    await page.getByRole('tablist', { name: 'Output of the Assembler' }).getByRole('tab', { name: /^Breakpoints/ }).click();
+    await expect(rows.first().locator('.break-value .break-byte').first()).toHaveText('00');
+    // a step: the byte is written, and its row has the new value
+    await page.getByRole('group', { name: 'Debugging' }).getByRole('button', { name: /^Step/ }).first().click();
+    await expect(status).toContainText('main.asm line 9');
+    await expect(rows.first().locator('.break-value .break-byte').first()).toHaveText('01');
+    await page.getByRole('button', { name: 'Stop' }).click();
+    await expect(dbgPanel).toBeHidden();
+  });
+
+  await test.step('the .var given another value in the source: the watchpoint follows it', async () => {
+    await editor.locator('.view-lines').click();
+    await expect(editor.locator('.inputarea')).toBeFocused();
+    await page.keyboard.press('Control+Home');
+    for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('End');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.type('d');
+    await expect(rows.first()).toContainText('$00fd');
   });
 });

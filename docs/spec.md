@@ -6852,8 +6852,30 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     decimalt. Den sparas som texten, inte som adressen (`AsmWatchpoint { at, len, on, when, every, name, off }`),
     och läses med programmets namn vid varje kontroll: **den följer sin etikett** när koden ändras (en rad till
     ovanför flyttar `score` från $0821 till $0822, och raden med den). Finns namnet inte längre står raden kvar,
-    säger varför (*The program has no label or constant named score*) och stoppar inget; hamnar två på samma
-    minne är den övre körningens och den undre säger det. Raden visar platsen som den skrevs, adresserna och
+    säger varför (*The program has no label, constant or .var named score*) och stoppar inget; hamnar två på samma
+    minne är den övre körningens och den undre säger det.
+    **En `.var` är också ett namn** (2026-12-14). Användaren, med `.var test = $fb` och `inc test` i källan och
+    *The program has no label or constant named test* i listan: "det går inte övervaka en variabel". Kontrollens
+    namn (`AsmCheck.names`) är assemblerns symboler: etiketter och konstanter. Kick Assemblers `.var` ligger inte
+    där, fast `.var ptr = $fb` är det vanliga sättet att ge en byte i nollsidan ett namn. Kontrollen har dem nu
+    bredvid (`AsmCheck.vars`: toppnivåns `.var` som är tal, med värdet var och en har när assembleringen slutar,
+    när ingen etikett eller konstant har namnet), och debuggerns platser läses med båda (`asmDebugNames(check)` i
+    `asm-breaks.ts`, samma karta för samma kontroll): en watchpoints plats, värdet som skrivs i dess rad och
+    villkoren (`peek(test) == 1` i en brytpunkts eller en watchpoints villkor). En etikett eller konstant med
+    samma namn gäller före variabeln. Watchpointen följer variabeln när källan ger den ett annat värde. `names`
+    är orörd, så det som exporteras (etiketter, symboler), det redigeraren föreslår och det som granskas är som
+    förut. I 64tass är ett namn som ges ett värde (`test = $fb`) en konstant och fanns redan; dess `.var` finns
+    bland symbolerna och gäller också. Det debuggern säger namnger adressen med namnet watchpointen skrevs med när
+    ingen etikett står där (*Stopped before it reads and writes test ($00fb): …*; förut bara `$00fb`, också för
+    en konstant). Står debuggern redan på instruktionen som skriver (programmets första, som i användarens källa)
+    säger panelen det direkt när Debug startar; *Continue* går sedan förbi den, som från varje stopp före en
+    åtkomst.
+    Inte byggt: en `.var` i ett namnrum eller ett block (bara toppnivåns), värdet en `.var` hade tidigare under
+    assembleringen (det sista gäller), `.var` i redigerarens förslag och i det som visas när man pekar på namnet.
+    Prövat: kärnans `test/asm-breaks.test.ts` (tre tester: `vars` med sista värdet, inte text, inte ett namn en
+    etikett har; platser och villkor med `asmDebugNames`; 64tass) och e2e *a watchpoint on a .var of an Assembler
+    project* med användarens källa (raden på $00fb, det som sägs om ett okänt namn, debuggern före `inc test`,
+    ett steg skriver byten, variabeln flyttad till $fd tar watchpointen med). Raden visar platsen som den skrevs, adresserna och
     raden i källkoden som skriver minnet under *Where*, de första åtta bytena (medan programmet debuggas maskinens,
     annars de programmet lägger där; minne programmet inte skriver visas först i en körning), vad de var före
     steget, senaste skrivningen (ett klick visar instruktionen) och antalet; ett värde skrivs dit medan körningen

@@ -1,7 +1,7 @@
 /* The watchpoints and the watched squares of an Assembler project (asm-breaks.ts): a watchpoint's place read with the
  * program's names, what is typed into the list, what a project keeps of them, and what a run follows. */
 import { describe, expect, it } from 'vitest';
-import { asmPlace, asmWatchRows, asmWatchText, asmWatchedStops, createProject, deserializeProject, parseAsmWatch, serializeProject, tidyAsmBreakpoints, tidyAsmScreenStops, tidyAsmWatchpoints, type AsmWatchpoint } from '../src/index';
+import { asmDebugNames, checkAsm, compileCond, asmPlace, asmWatchRows, asmWatchText, asmWatchedStops, createProject, deserializeProject, parseAsmWatch, serializeProject, tidyAsmBreakpoints, tidyAsmScreenStops, tidyAsmWatchpoints, type AsmWatchpoint } from '../src/index';
 
 const names = new Map<string, number>([['score', 0x0900], ['table', 0x0a00], ['table_end', 0x0a0f], ['zp', 0xfb], ['game.lives', 0x0920]]);
 
@@ -19,7 +19,7 @@ describe('a place in an Assembler project\'s memory', () => {
   });
   it('says why it has no address', () => {
     expect(asmPlace('', names)).toMatchObject({ error: expect.stringContaining('No place') });
-    expect(asmPlace('lives', names)).toMatchObject({ error: 'The program has no label or constant named lives' });
+    expect(asmPlace('lives', names)).toMatchObject({ error: 'The program has no label, constant or .var named lives' });
     expect(asmPlace('score+', names)).toMatchObject({ error: expect.stringContaining('not a place') });
     expect(asmPlace('sco re*2', names)).toMatchObject({ error: expect.stringContaining('not a label or a number') });
     expect(asmPlace('zp-$100', names)).toMatchObject({ error: expect.stringContaining('below $0000') });
@@ -146,5 +146,51 @@ describe('the watchpoints read with the program\'s names', () => {
       { start: 0xfb, end: 0xfd, on: 'none' },
     ]);
     expect(asmWatchedStops(asmWatchRows(undefined, names))).toEqual([]);
+  });
+});
+
+// the user, 2026-12-14, with `.var test = $fb` and `inc test` in the source: "det går inte övervaka en variabel"
+// (the list said "The program has no label or constant named test")
+describe('a .var of the program is a name of a place too', () => {
+  const SOURCE = '.var test = $fb\n.var both = $10\n.const both2 = $20\n.var text = "no number"\n.var count = 0\n.eval count = count + 3\nBasicUpstart2(start)\nstart:\n  inc test\n  rts\nboth: .byte 0\n';
+  const c = checkAsm({ 'main.asm': SOURCE }, 'main.asm', 'kickass');
+
+  it('Kick Assembler\'s .var that is a number: with the value it has as the assembly ends, not among the program\'s names', () => {
+    expect(c.problems).toEqual([]);
+    expect(c.names.has('test')).toBe(false);
+    expect(c.vars?.get('test')).toBe(0xfb);
+    expect(c.vars?.get('count')).toBe(3);
+    // (a text is no place; a label of the same name is the name, not the .var)
+    expect(c.vars?.has('text')).toBe(false);
+    expect(c.vars?.has('both')).toBe(false);
+  });
+
+  it('the debugger\'s places are read with the labels, the constants and the .vars; a label of the same name counts', () => {
+    const all = asmDebugNames(c);
+    expect(parseAsmWatch('test', all)).toEqual({ at: 'test', len: 1, start: 0xfb });
+    expect(parseAsmWatch('test,2', all)).toEqual({ at: 'test', len: 2, start: 0xfb });
+    expect(asmPlace('both2', all)).toEqual({ addr: 0x20 });
+    expect(asmPlace('both', all)).toEqual({ addr: c.names.get('both') });
+    expect(asmPlace('start', all)).toEqual({ addr: c.names.get('start') });
+    // a condition reads it too (a breakpoint's, a watchpoint's); with the program's names alone it is unknown
+    expect('error' in compileCond('peek(test) == 1', all, true)).toBe(false);
+    expect('error' in compileCond('peek(test) == 1', c.names, true)).toBe(true);
+    // the same map for the same check (a run's watchpoints are made again only when the names change)
+    expect(asmDebugNames(c)).toBe(all);
+    // a program with no .var: its names as they are; no program: none
+    const plain = checkAsm({ 'main.asm': '* = $c000\nstart: rts\n' }, 'main.asm', 'kickass');
+    expect(plain.vars).toBeUndefined();
+    expect(asmDebugNames(plain)).toBe(plain.names);
+    expect(asmDebugNames(null).size).toBe(0);
+    // a watchpoint on it follows the .var as the source gives it another value
+    const moved = checkAsm({ 'main.asm': SOURCE.replace('$fb', '$fd') }, 'main.asm', 'kickass');
+    expect(asmWatchRows([{ at: 'test', on: 'write' }], asmDebugNames(moved))[0]).toMatchObject({ start: 0xfd, end: 0xfe });
+  });
+
+  it('64tass: a name given a value is a constant of the program, and its .var a name too', () => {
+    const t = checkAsm({ 'main.s': 'test = $fb\ncount .var 3\n* = $c000\nstart\n  inc test\n  rts\n' }, 'main.s', '64tass');
+    expect(t.problems).toEqual([]);
+    expect(asmPlace('test', asmDebugNames(t))).toEqual({ addr: 0xfb });
+    expect(asmPlace('count', asmDebugNames(t))).toEqual({ addr: 3 });
   });
 });

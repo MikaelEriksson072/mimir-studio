@@ -42,7 +42,7 @@ import { BreakpointsPanel, type BreakAddKind } from './Breakpoints';
 import { BreakCondModal } from './ReasmDebug';
 import { asmBreakKey, asmBreakPlace, asmBreakRows, asmWatchSpan, parseAsmBreakPlace, type AsmLineBreak } from '../lib/asmbreaks';
 import { initValue } from '../lib/scriptinit';
-import { ASM_WATCH_MAX, SCREEN_STOPS_MAX, compileCond, h2, screenKey, tidyAsmBreakpoints, type AsmLineBreakpoint, type AsmWatchRow, asmWatchRows, asmWatchedStops, asmWatchText, condStops, condText, keepWatchSeen, parseAsmWatch, readyConds, screenHitText, screenSquareText, tidyAsmScreenStops, tidyAsmWatchpoints, tidyBreakName, tidyCond, watchAfter, watchBefore, watchNext, watchOnSentence, watchSet, type AsmScreenStop, type AsmWatchpoint, type BreakCond, type BreakRow, type CondContext, type ReadyCond, type ScreenHit, type ScreenOn, type WatchHit, type WatchOn, type WatchSet, type WatchState } from '@mimir/core';
+import { ASM_WATCH_MAX, SCREEN_STOPS_MAX, compileCond, h2, screenKey, tidyAsmBreakpoints, asmDebugNames, type AsmLineBreakpoint, type AsmWatchRow, asmWatchRows, asmWatchedStops, asmWatchText, condStops, condText, keepWatchSeen, parseAsmWatch, readyConds, screenHitText, screenSquareText, tidyAsmScreenStops, tidyAsmWatchpoints, tidyBreakName, tidyCond, watchAfter, watchBefore, watchNext, watchOnSentence, watchSet, type AsmScreenStop, type AsmWatchpoint, type BreakCond, type BreakRow, type CondContext, type ReadyCond, type ScreenHit, type ScreenOn, type WatchHit, type WatchOn, type WatchSet, type WatchState } from '@mimir/core';
 import { ScriptScreenPanel } from './ScriptScreen';
 import { resetC64, screenCart, useC64Cart } from '../lib/c64cart';
 import { AsmTabs as TabRow, AsmTree, baseName, fileIcon, isOutsidePath, parentOf, type TreeEdit } from './AsmTree';
@@ -1537,8 +1537,12 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     if (mc) { const g = libLines.current.to(mc.file, mc.line); return `${g ? baseName(g.file) : mc.file} line ${g ? g.line : mc.line}, in ${mc.name} (called on ${mc.call.file === mc.file ? '' : `${mc.call.file} `}line ${mc.call.line})`; }
     const l = asmLineAt(c, a); return l ? `${l.file} line ${l.line}` : null;
   };
-  /** an address in words, for what the debugger says: its label, else its file and line, with the address */
-  const placeName = (c: AsmCheck, a: Addr): string => { const n = c.check.labels.get(a), l = n ? null : lineText(c, a); return n ? `${n} ($${h4(a)})` : l ? `$${h4(a)} (${l})` : `$${h4(a)}`; };
+  /** an address in words, for what the debugger says: its label (else the name a watchpoint that starts there is typed
+   *  with: a constant or a .var, as `.var test = $fb`), else its file and line, with the address */
+  const placeName = (c: AsmCheck, a: Addr): string => {
+    const n = c.check.labels.get(a) ?? watching.current.rows.find(r => r.start === a && /^[A-Za-z_][\w.]*$/.test(r.w.at))?.w.at, l = n ? null : lineText(c, a);
+    return n ? `${n} ($${h4(a)})` : l ? `$${h4(a)} (${l})` : `$${h4(a)}`;
+  };
   // the breakpoints of each file, as decorations (they move with the lines as the code is edited)
   // (what is said of each, the list of breakpoints' (spec 13.2e): its name, that it is off, its condition; `bpMeta` has
   // it beside each decoration, so that it moves with its line too)
@@ -1632,7 +1636,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   const bpConds = (c: AsmCheck): Map<Addr, ReadyCond> => {
     const conds: Record<number, BreakCond> = {};
     for (const [a, b] of bpAt(c)) { const k = tidyCond({ when: b.info?.when, every: b.info?.every }); if (k) conds[a] = k; }
-    return readyConds(conds, c.names);
+    return readyConds(conds, asmDebugNames(c));
   };
 
   /* ---- bookmarks (as the re-assembler's, on lines): each a decoration that moves with its lines (its area) and its
@@ -1814,7 +1818,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   /** the watchpoints as they are now: their rows, and ready for a run (made again when the project's change or the
    *  program's names do; what a run saw of one that is gone goes with it) */
   const watchNow = (d: Debugging | null = dbgRef.current) => {
-    const list = infoNow.current.watchpoints ?? NO_WATCHPOINTS, names = (d?.c ?? checkNow.current)?.names ?? NO_NAMES, w = watching.current;
+    const list = infoNow.current.watchpoints ?? NO_WATCHPOINTS, names = asmDebugNames(d?.c ?? checkNow.current), w = watching.current;
     if (w.list !== list || w.names !== names) {
       const rows = asmWatchRows(list, names);
       watching.current = { list, names, rows, set: watchSet(asmWatchedStops(rows), names) };
@@ -3500,7 +3504,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       return null;
     }
     if (!listC) return 'The program does not assemble yet: a watchpoint is on a label of the program or an address, read with the program\'s names';
-    const w = parseAsmWatch(text, listC.names);
+    const w = parseAsmWatch(text, asmDebugNames(listC));
     if ('error' in w) return w.error;
     const on: WatchOn = kind === 'watch' ? 'none' : kind, len = w.len > 1 ? w.len : undefined;
     const same = watchRows.find(r => r.start === w.start && r.end === w.start + w.len);
@@ -3545,7 +3549,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
         for (let i = 0; i < n; i++) if (!a.written[start + i]) return null;
         return Array.from({ length: n }, (_, i) => a.mem[start + i]);
       }}
-      condError={r => { const w = watchOfRow(r); if (!w?.w.when || !listC) return null; const k = compileCond(w.w.when, listC.names, true); return 'error' in k ? k.error : null; }}
+      condError={r => { const w = watchOfRow(r); if (!w?.w.when || !listC) return null; const k = compileCond(w.w.when, asmDebugNames(listC), true); return 'error' in k ? k.error : null; }}
       nameOf={a => (listC ? placeName(listC, a) : `$${h4(a)}`)}
       dbg={dbg ? {
         busy: dbgBusy,
@@ -3556,7 +3560,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
         shot: r => { const m = dbg.m; return r.kind === 'screen' && m instanceof AsmC64 ? { seen: m.screens.seen.get(r.key), src: m.screens.sources(r.key) } : null; },
       } : null}
       onGo={goBreakRow} onName={nameBreakRow} onSwitch={switchBreakRows} onRemove={removeBreakRows} onCond={r => setCondAsk(r.key)} onWatchOn={setWatchOnRow} onScreenOn={setScreenOnRow} onListed={null}
-      valueOf={t => initValue(t, listC?.names ?? NO_NAMES)} onPoke={dbg && !dbgBusy ? (r, v) => { if (r.addr >= 0) pokeDbg(r.addr, v); } : null}
+      valueOf={t => initValue(t, asmDebugNames(listC))} onPoke={dbg && !dbgBusy ? (r, v) => { if (r.addr >= 0) pokeDbg(r.addr, v); } : null}
       onWriter={writeGo}
       onRunTo={dbgBusy ? null : r => { if (r.addr < 0) { toast('The line has no code now: there is nothing to run to', 'info'); return; } const d = dbgRef.current; if (!d) void startDebug(false, r.addr); else go(x => x.cpu.pc === r.addr); }}
       onAdd={addBreakRow} onCopy={(t, what) => void navigator.clipboard.writeText(t).then(() => toast(what, 'ok'))} onMenu={onMenu} />
@@ -3895,7 +3899,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       </div>
       {condRow && (() => {
         const s = rowSrc(condRow), line = s?.t === 'line' ? s : null;
-        return <BreakCondModal addr={Math.max(0, condRow.addr)} cond={condRow.cond} names={listC?.names ?? NO_NAMES} onSave={saveCond} onClose={() => setCondAsk(null)}
+        return <BreakCondModal addr={Math.max(0, condRow.addr)} cond={condRow.cond} names={asmDebugNames(listC)} onSave={saveCond} onClose={() => setCondAsk(null)}
           name={line ? `${line.file} line ${line.line}${condRow.addr >= 0 ? ` ($${h4(condRow.addr)})` : ''}` : asmWatchSpan(watchRows, condRow.key) ?? ''}
           {...(line ? { place: asmBreakPlace(line) } : { watch: condRow.on ?? 'write' })} />;
       })()}
