@@ -355,10 +355,20 @@ export function ScreenEditWindow({ what, doc, codesAt = null, colorsAt = null, n
 
   /* ---- what is said ---- */
   const at = hover ?? (tool === 'type' ? caret : null);
+  // Where the cell is on the C64's screen: debugging, where the VIC reads it now (codesAt is its matrix, colorsAt
+  // $D800); a screen in the source or a new one, the screen as a C64 has it after a reset ($0400). Colour RAM is
+  // always at $D800. A block's own bytes in the program are said after them, where they are not those.
+  const scrAt = live && codesAt != null ? codesAt : 0x0400, ramAt = live && colorsAt != null ? colorsAt : 0xd800;
+  const inSource = !live && codesAt != null && codesAt !== scrAt;
+  const srcText = (n: number) => inSource && codesAt != null
+    ? `in the program $${h4((codesAt + n) & 0xffff)}${colorsAt != null ? `, colour $${h4((colorsAt + n) & 0xffff)}` : ''}` : null;
   const cellText = at == null ? 'Point at a cell' : at >= d.cells ? `Column ${at % COLS}, row ${Math.floor(at / COLS)}: not a part of this screen (it has ${d.cells} characters)`
-    : [`Column ${at % COLS}, row ${Math.floor(at / COLS)}`, codesAt != null ? `$${h4((codesAt + at) & 0xffff)}` : `cell ${at}`, `screen code $${h2(d.codes[at])}`,
-      d.colored ? `colour ${colourName(d.colors[at])}${colorsAt != null ? ` at $${h4((colorsAt + at) & 0xffff)}` : ''}` : 'no colours',
+    : [`Column ${at % COLS}, row ${Math.floor(at / COLS)}`, `cell ${at}`, `screen $${h4((scrAt + at) & 0xffff)}`, `colour RAM $${h4((ramAt + at) & 0xffff)}`,
+      `screen code $${h2(d.codes[at])}`, d.colored ? `colour ${colourName(d.colors[at])}` : 'no colours', ...[srcText(at)].filter(Boolean),
       ...(d.raster ? [`raster lines ${d.raster.first + Math.floor(at / COLS) * 8}-${d.raster.first + Math.floor(at / COLS) * 8 + 7}`] : [])].join(' · ');
+  const cellTip = live
+    ? `Screen: where the VIC reads the cell's screen code now, $${h4(scrAt)} + the cell ($D018 and the bank in $DD00 put the screen there). Colour RAM: the cell's colour, $${h4(ramAt)} + the cell.`
+    : `Screen: where the cell is on the C64's screen as it is after a reset, $0400 + the cell (a program that moves the screen with $D018 and $DD00 has it elsewhere). Colour RAM: the cell's colour, $D800 + the cell, wherever the screen is.${inSource ? ` In the program: where the block's own bytes are, $${h4(codesAt!)} + the cell${colorsAt != null ? `, its colours $${h4(colorsAt)} + the cell` : ''}.` : ''}`;
   const lines = Array.from({ length: Math.ceil(d.cells / COLS) }, (_, r) => { const codes = d.codes.subarray(r * COLS, Math.min(d.cells, r * COLS + COLS)); return screenRowText({ codes, colors: codes, part: 0 }, lower); });
   const box = (r: ScreenDocRect) => ({ left: r.col * 8 * scale, top: r.row * 8 * scale, width: r.cols * 8 * scale, height: r.rows * 8 * scale });
   const cellBox = (i: number) => box({ col: i % COLS, row: Math.floor(i / COLS), cols: 1, rows: 1 });
@@ -530,7 +540,7 @@ export function ScreenEditWindow({ what, doc, codesAt = null, colorsAt = null, n
           <p className="sed-help">Right-click a cell (or Alt+click) to pick its character and colour. Ctrl+Z takes a step back. Ctrl+C, Ctrl+X and Ctrl+V copy, cut and paste what is selected, between screens too.</p>
         </div>
       </div>
-      <div className="sed-status" role="status" aria-label="Cell under the pointer"><span className="mono">{cellText}</span><span className="grow" />
+      <div className="sed-status" role="status" aria-label="Cell under the pointer"><span className="mono" title={at != null && at < d.cells ? cellTip : undefined}>{cellText}</span><span className="grow" />
         {floating ? <span>Click where the {floating.cols} × {floating.rows} characters go · Esc lets them go</span> : <span>{TOOLS.find(t => t.id === tool)!.label}{tool === 'type' ? ' · type on the keyboard · Esc leaves typing' : ''}</span>}</div>
       <pre className="sr-only" aria-label="Text of the screen being edited">{lines.join('\n')}</pre>
     </div>,

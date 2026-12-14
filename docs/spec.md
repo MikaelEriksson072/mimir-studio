@@ -7304,9 +7304,13 @@ skärmen maskinens, och i ett Assembler-projekt är den en del av källkoden. Do
     där en färg 8-15 ritar tecknet i pixelpar, eller utökad bakgrundsfärg där skärmkodens två högsta bitar väljer
     bakgrund; `screenDocPixels` ritar alla tre). Tecknen är tecken-ROM:ens (VICE:s, som i resten av appen; annars
     appens inbyggda), eller programmets egna när den debuggade maskinen har en egen teckenuppsättning.
-  - **Statusraden** säger rutan under pekaren: kolumn och rad, adressen där dess skärmkod står (i maskinen, eller i
-    programmet för en skärm i källkoden), skärmkoden, färgen och färgens adress. Skärmens text finns också som text
-    för skärmläsare.
+  - **Statusraden** säger rutan under pekaren: kolumn och rad, rutans nummer, var den är på C64:ans skärm (`screen
+    $06dc · colour RAM $dadc`), skärmkoden och färgen (värdet i färg-RAM, också där ett mellanslag bara visar
+    bakgrunden). Skärmens adress är i debugläget där VIC:en läser den nu
+    (`$D018` och banken i `$DD00`), annars skärmen som en C64 har den efter reset, `$0400` + rutan (en ny skärm finns
+    ingenstans än, och ett block i källan kopieras eller pekas dit av programmet); färg-RAM är alltid `$D800` + rutan.
+    För en skärm i källkoden står också var blockets egna byte är i programmet (`in the program $202a, colour $242a`).
+    Ett tips på texten säger vad adresserna är. Skärmens text finns också som text för skärmläsare.
   - **File**: *Open a file…* läser en skärm ur en fil (1000 byte är tecknen, 2000 tecknen och sedan färgerna, med
     eller utan laddadress; `screenDocFromBytes`) i den här skärmens ställe, i ett steg. *Save as source*, *Save the
     characters*, *Save the colours*, *Save both in one file* och *Save as an image* sparar skärmen på datorn; *Copy

@@ -98,18 +98,20 @@ test.describe('in an Assembler project', () => {
       // a stroke of the reversed space the pen starts with, in cyan
       await ed.colour(3).click();
       await ed.drag(0, 3, 5, 3);
-      await expect(ed.status).toContainText('Column 5, row 3 · cell 125 · screen code $a0 · colour 3 cyan');
+      await expect(ed.status).toContainText('Column 5, row 3 · cell 125 · screen $047d · colour RAM $d87d · screen code $a0 · colour 3 cyan');
+      // (a new screen is nowhere yet: the place said is the C64's screen after a reset, and its tip says so)
+      await expect(ed.status.locator('.mono')).toHaveAttribute('title', /as it is after a reset, \$0400 \+ the cell .*Colour RAM: the cell's colour, \$D800 \+ the cell/);
       // a box, taken back and made again
       await ed.tool('Box').click();
       await ed.drag(10, 5, 14, 8);
       await ed.click(12, 6);
       await page.mouse.move(...Object.values(await ed.cell(10, 5)) as [number, number]);
-      await expect(ed.status).toContainText('Column 10, row 5 · cell 210 · screen code $a0');
+      await expect(ed.status).toContainText('Column 10, row 5 · cell 210 · screen $04d2 · colour RAM $d8d2 · screen code $a0');
       await page.keyboard.press('Control+z');   // (the click: a box of one cell)
       await page.keyboard.press('Control+z');
-      await expect(ed.status).toContainText('Column 10, row 5 · cell 210 · screen code $20');
+      await expect(ed.status).toContainText('Column 10, row 5 · cell 210 · screen $04d2 · colour RAM $d8d2 · screen code $20');
       await page.keyboard.press('Control+y');
-      await expect(ed.status).toContainText('Column 10, row 5 · cell 210 · screen code $a0');
+      await expect(ed.status).toContainText('Column 10, row 5 · cell 210 · screen $04d2 · colour RAM $d8d2 · screen code $a0');
       // the border red, the background black
       await ed.target('Border').click();
       await ed.colour(2).click();
@@ -147,7 +149,8 @@ test.describe('in an Assembler project', () => {
       await expect(apply).toBeDisabled();
       // where the cell is in the program
       await page.mouse.move(...Object.values(await ed.cell(2, 1)) as [number, number]);
-      await expect(ed.status).toContainText(/Column 2, row 1 · \$[0-9a-f]{4} · screen code \$08 · colour 7 yellow at \$[0-9a-f]{4}/);
+      await expect(ed.status).toContainText(/Column 2, row 1 · cell 42 · screen \$042a · colour RAM \$d82a · screen code \$08 · colour 7 yellow · in the program \$[0-9a-f]{4}, colour \$[0-9a-f]{4}/);
+      await expect(ed.status.locator('.mono')).toHaveAttribute('title', /In the program: where the block's own bytes are, \$[0-9a-f]{4} \+ the cell, its colours \$[0-9a-f]{4} \+ the cell\.$/);
       await ed.colour(1).click();
       await typeAt(page, ed, 2, 2, 'c64');
       await page.keyboard.press('Escape');
@@ -200,7 +203,8 @@ test.describe('in an Assembler project', () => {
       await expect(ed.win.getByRole('button', { name: /^Apply/ })).toHaveCount(0);
       await expect(ed.win.getByRole('combobox', { name: 'Screen mode' })).toBeDisabled();
       await page.mouse.move(...Object.values(await ed.cell(2, 1)) as [number, number]);
-      await expect(ed.status).toContainText('Column 2, row 1 · $042a · screen code $08 · colour 7 yellow at $d82a');
+      await expect(ed.status).toContainText('Column 2, row 1 · cell 42 · screen $042a · colour RAM $d82a · screen code $08 · colour 7 yellow');
+      await expect(ed.status.locator('.mono')).toHaveAttribute('title', /^Screen: where the VIC reads the cell's screen code now, \$0400 \+ the cell/);
       await typeAt(page, ed, 2, 8, 'live');
       await page.keyboard.press('Escape');
       await page.keyboard.press('Escape');
@@ -444,7 +448,7 @@ test('the re-assembler\'s debugger: the pencil in the C64 screen\'s head edits t
   expect((await ed.rows())[2]).toBe('    ABC');
   await expect(ed.target('Border')).toHaveAttribute('title', /now 5 green$/);
   await page.mouse.move(...Object.values(await ed.cell(6, 2)) as [number, number]);
-  await expect(ed.status).toContainText('Column 6, row 2 · $0456 · screen code $03');
+  await expect(ed.status).toContainText('Column 6, row 2 · cell 86 · screen $0456 · colour RAM $d856 · screen code $03');
   await page.keyboard.press('Escape');
   await expect(ed.win).toBeHidden();
   // a step of the program after it: the run goes on with the screen as it was drawn
