@@ -57,7 +57,8 @@ or [64tass](https://sourceforge.net/projects/tass64/) project that assembles bac
   Mimir's own C64.
 - **A screen editor** for the C64's text screen: draw and type 40 × 25 characters with the character set and the 16
   colours. In an Assembler project the screen is source (`.byte` rows under a label, written back as you apply);
-  while debugging it is the machine's own screen, written as you draw.
+  while debugging it is the machine's own screen, written as you draw, and the colours the program changes with the
+  raster (`$D020`-`$D024`) are drawn line by line and changed in the code's own numbers.
 - **The toolchain built in:** Build & Run (`F5`) in Mimir's own C64 or in VICE, an external debugger (`Shift+F5`),
   packing with [Brokkr](https://github.com/MikaelEriksson072/Brokkr), Mimir's own cruncher, or Exomizer, build
   templates, a terminal and a Git tab.

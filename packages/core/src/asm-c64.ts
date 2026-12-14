@@ -1311,6 +1311,15 @@ export class AsmC64 {
     return [...writeMarks(this.writes, this.frameAt, false), ...(last ? writeMarks(last, this.lastFrameAt, true, v.line * LINE_CYCLES + v.lineCycle) : [])];
   }
 
+  /** The colours of the last frame drawn whole (the screen editor's, spec 10.9): $D020-$D024 as the frame began, and
+   *  its writes to them in order, each where the raster beam was and with the instruction that made it. Null: no
+   *  frame is drawn whole yet. */
+  vicColours(): { start: Uint8Array; writes: VicWriteMark[] } | null {
+    const last = this.lastWrites, start = this.lastStartRegs;
+    if (!last || !start) return null;
+    return { start: start.slice(0x20, 0x25), writes: writeMarks(last, this.lastFrameAt, false).filter(w => w.reg >= 0x20 && w.reg <= 0x24) };
+  }
+
   /**
    * The VIC's registers at a place of the frame shown (spec 10.7, VIC-registren på en plats): raster line `line`, cycle
    * `cycle` of it. Running, the last frame drawn whole (as picture()); stopped (`now`), the frame the beam is drawing

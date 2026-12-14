@@ -1,8 +1,10 @@
 /* The C64 screen editor (spec 10.9): a text screen of 40 × 25 characters drawn in and typed in. In an Assembler
  * project a new screen is put in the source under a label, and a screen of the source (a block marked @block screen)
  * is edited and written back into its .byte lines; while debugging (the Assembler's debugger and the re-assembler's)
- * the screen is the machine's, written as it is drawn. The folders are the test's own. */
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+ * the screen is the machine's, written as it is drawn. The three more backgrounds ($D022-$D024) are colours of the
+ * editor too, names of the source's screen, and in the whole C64 the colours the program writes during the frame are
+ * drawn by raster line and changed in the code's numbers. The folders are the test's own. */
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
@@ -29,7 +31,7 @@ const editorOf = (page: Page) => {
     },
     tool: (name: string) => win.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name, exact: true }),
     colour: (n: number) => win.getByRole('button', { name: new RegExp(`^Colour ${n} `) }),
-    target: (name: string) => win.getByRole('radio', { name }),
+    target: (name: string) => win.getByRole('radio', { name, exact: true }),
     /** the screen's rows as text */
     rows: async () => ((await win.getByLabel('Text of the screen being edited').textContent()) ?? '').split('\n'),
     status: win.getByRole('status', { name: 'Cell under the pointer' }),
@@ -239,6 +241,144 @@ test.describe('in an Assembler project', () => {
       await expect.poll(() => rowOf('title', 8)).toBe(`        .byte $20, $20, $0c, $09, $16, $05, ${Array(34).fill('$20').join(', ')}  // row 8`);
       await page.keyboard.press('Escape');
       await expect(ed.win).toBeHidden();
+    });
+  });
+
+  /** a split screen in multicolour text: the background and background 1 red from raster line 100, the background from
+   *  a table and background 2 yellow from line 180 */
+  const SPLIT = [
+    'BasicUpstart2(start)', 'start:  sei', '        lda #$d8', '        sta $d016', 'top:    lda #100', '!w:     cmp $d012', '        bne !w-',
+    '        lda #$02', '        sta $d021', '        sta $d022', '        lda #180', '!w:     cmp $d012', '        bne !w-',
+    '        lda tbl', '        sta $d021', '        ldx #$07', '        stx $d023', '        jmp top', 'tbl:    .byte 5', '', '',
+  ].join('\n');
+
+  test('the three more backgrounds: colours of a multicolour screen kept as names of the source, and in the whole C64 the colours the program writes with the raster, changed in the code\'s numbers', async ({ workDir: work, app, page }) => {
+    test.setTimeout(180_000);
+    const vice = 'C:\\C64\\VICE';
+    const roms = !!process.env.C64_ROMS || (() => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } })();
+    const dir = join(work, 'split');
+    mkdirSync(dir);
+    writeFileSync(join(dir, 'main.asm'), SPLIT);
+    await page.getByRole('button', { name: 'Assembler…' }).click();
+    await stubDialogs(app, { open: [dir] });
+    await page.getByRole('button', { name: 'Open folder…' }).click();
+    const check = page.locator('.scr-check');
+    await expect(check).toContainText('Ready');
+    const source = () => readFileSync(join(dir, 'main.asm'), 'utf8').split('\n').map(l => l.replace(/\r$/, ''));
+    const editor = page.locator('.scr-editor').first();
+    const button = page.locator('.asm-toolbar').getByRole('button', { name: 'Screen editor' });
+    const ed = editorOf(page);
+    const mode = ed.win.getByRole('combobox', { name: 'Screen mode' });
+    const more = ed.win.getByRole('radiogroup', { name: 'What a colour clicked sets: the backgrounds the mode adds' });
+
+    await test.step('a new screen in multicolour text: Bg 1 and Bg 2 are colours to set, put in the source as name_bg1 and name_bg2', async () => {
+      await editor.locator('.view-lines').click();
+      await expect(editor.locator('.inputarea')).toBeFocused();
+      await page.keyboard.press('Control+End');
+      await button.click();
+      await expect(ed.win).toBeVisible();
+      await expect(more).toHaveCount(0);
+      await mode.selectOption('ecm');
+      await expect(more.getByRole('radio')).toHaveText(['Bg 1', 'Bg 2', 'Bg 3']);
+      await mode.selectOption('mc');
+      await expect(more.getByRole('radio')).toHaveText(['Bg 1', 'Bg 2']);
+      await more.getByRole('radio', { name: 'Bg 1' }).click();
+      await ed.colour(5).click();
+      await expect(more.getByRole('radio', { name: 'Bg 1' })).toHaveAttribute('title', /^Background 1 \(\$D022\): the multicolour characters' pixel pairs %01: now 5 green$/);
+      await page.keyboard.press('Control+z');
+      await expect(more.getByRole('radio', { name: 'Bg 1' })).toHaveAttribute('title', /now 1 white$/);
+      await page.keyboard.press('Control+y');
+      await ed.win.getByRole('textbox', { name: 'The screen\'s name' }).fill('pic');
+      await ed.win.getByRole('button', { name: /^Insert/ }).click();
+      await expect(ed.win).toBeHidden();
+      await expect.poll(() => source().some(x => /^\.label pic_bg1 = \$05\s+\/\/ its multicolour 1 \(\$d022\)/.test(x))).toBe(true);
+      expect(source().some(x => /^\.label pic_bg2 = \$02\s+\/\/ its multicolour 2 \(\$d023\)/.test(x))).toBe(true);
+      expect(source().some(x => x.includes('pic_bg3'))).toBe(false);
+      await expect(check).toContainText('Ready');
+    });
+
+    await test.step('opened again it is a multicolour screen with those colours; Apply writes a changed one into its name', async () => {
+      await button.click();
+      await expect(ed.win).toContainText('pic in main.asm');
+      await expect(mode).toHaveValue('mc');
+      await expect(more.getByRole('radio', { name: 'Bg 1' })).toHaveAttribute('title', /now 5 green$/);
+      await more.getByRole('radio', { name: 'Bg 2' }).click();
+      await ed.colour(7).click();
+      await page.keyboard.press('Control+s');
+      await expect.poll(() => source().some(x => /^\.label pic_bg2 = \$07\s/.test(x))).toBe(true);
+      expect(source().some(x => /^\.label pic_bg1 = \$05\s/.test(x))).toBe(true);
+      await ed.win.getByRole('button', { name: 'Close the screen editor' }).click();
+      await expect(ed.win).toBeHidden();
+    });
+
+    if (roms) await test.step('the whole C64, its program splitting the screen: the writes of the frame are listed, the picture is drawn by raster line, and a split\'s colour is changed in the number of the code', async () => {
+      const screen = page.getByRole('region', { name: 'C64 screen' });
+      const pencil = screen.getByRole('button', { name: 'Edit the screen' });
+      const tools = page.getByRole('group', { name: 'Debugging' });
+      const splits = ed.win.getByRole('radiogroup', { name: 'Colours the program writes during the frame' });
+      /** the colour of a pixel of the editor's picture, as #rrggbb */
+      const pixel = (col: number, row: number) => ed.win.getByRole('img', { name: /^The screen being edited/ }).evaluate((cv, [x, y]) => {
+        const p = (cv as HTMLCanvasElement).getContext('2d')!.getImageData(x, y, 1, 1).data;
+        return '#' + [p[0], p[1], p[2]].map(v => v.toString(16).padStart(2, '0')).join('');
+      }, [col * 8, row * 8] as const);
+      await asmRunsIn(page, 'c64');
+      await page.getByRole('button', { name: /^Debug/ }).click();
+      await expect(page.getByRole('complementary', { name: 'Debugger' }).getByRole('status')).toContainText('main.asm line 2', { timeout: 30_000 });
+      await tools.getByRole('button', { name: /^Continue/ }).click();
+      await expect(page.getByRole('button', { name: 'Pause' }).first()).toBeVisible();
+      // (some frames of the program's own)
+      await page.waitForTimeout(600);
+      await page.getByRole('button', { name: 'Pause' }).first().click();
+      await expect(pencil).toBeEnabled();
+      await pencil.click();
+      await expect(ed.win).toBeVisible();
+      await expect(ed.win.getByRole('note')).toContainText('The program writes $D021, $D022, $D023 during the frame: the picture shows each raster line as the last frame drew it.');
+      await expect(mode).toHaveValue('mc');
+      await expect(splits.getByRole('radio')).toHaveCount(4);
+      const red = splits.getByRole('radio', { name: '$D021 background, raster line 100, 2 red, sta $d021 at $081d' });
+      await expect(red).toHaveAttribute('title', /^sta \$d021 at \$081d \(main\.asm line 9\) writes the background \(\$D021\) on raster line 100 of the frame\. Its value is the number of the instruction before it, at \$081c/);
+      await expect(splits.getByRole('radio', { name: /^\$D021 background, raster line 180, 5 green, sta \$d021 at / })).toHaveAttribute('title', /Its value is not a number in the code/);
+      // drawn by raster line: the top rows green (the table's), red from line 101 (row 7 is lines 107-114), green again from 181 (row 17: lines 187-194)
+      const colours = async () => [await pixel(0, 2), await pixel(0, 7), await pixel(0, 17)];
+      const [green, redPx] = [await pixel(0, 2), await pixel(0, 7)];
+      expect(await colours()).toEqual([green, redPx, green]);
+      expect(green).not.toBe(redPx);
+      await page.mouse.move(...Object.values(await ed.cell(0, 7)) as [number, number]);
+      await expect(ed.status).toContainText('raster lines 107-114');
+      // the red split made cyan: the lda's number in the machine, and the picture as it will be drawn
+      await red.click();
+      await ed.colour(3).click();
+      await expect(splits.getByRole('radio', { name: '$D021 background, raster line 100, 3 cyan, sta $d021 at $081d' })).toHaveAttribute('aria-checked', 'true');
+      // (the same number is stored in $D022 by the sta after it)
+      await expect(splits.getByRole('radio', { name: '$D022 background 1, raster line 100, 3 cyan, sta $d022 at $0820' })).toBeVisible();
+      const cyan = await pixel(0, 7);
+      expect(cyan).not.toBe(redPx);
+      expect(await colours()).toEqual([green, cyan, green]);
+      // one written from a table says where it is written
+      await splits.getByRole('radio', { name: /^\$D021 background, raster line 180/ }).click();
+      await ed.colour(1).click();
+      await expect(toast(page, /^sta \$d021 at \$\w{4} \(main\.asm line 15\) writes the background \(\$D021\) with a value that is not a number in the code/)).toBeVisible();
+      // the register set by hand where the program writes it: said, and the picture stays the program's
+      await ed.target('Background').click();
+      await ed.colour(0).click();
+      await expect(toast(page, /^The program writes the background \(\$D021\) during the frame: it is as set here until the program writes it again/)).toBeVisible();
+      expect(await colours()).toEqual([green, cyan, green]);
+      await shot(page, 'screen-edit-5-raster');
+      await ed.win.getByRole('button', { name: 'Close the screen editor' }).click();
+      await expect(ed.win).toBeHidden();
+      // the run goes on: the program draws the split in cyan, and the editor reads it so from the machine
+      await tools.getByRole('button', { name: /^Continue/ }).click();
+      await page.waitForTimeout(600);
+      await page.getByRole('button', { name: 'Pause' }).first().click();
+      await expect(pencil).toBeEnabled();
+      await pencil.click();
+      await expect(splits.getByRole('radio', { name: '$D021 background, raster line 100, 3 cyan, sta $d021 at $081d' })).toBeVisible();
+      expect(await colours()).toEqual([green, cyan, green]);
+      await ed.win.getByRole('button', { name: 'Close the screen editor' }).click();
+      await page.getByRole('button', { name: 'Stop' }).click();
+      await expect(tools).toBeHidden();
+      // the source is as it was
+      expect(source()[7]).toBe('        lda #$02');
     });
   });
 });

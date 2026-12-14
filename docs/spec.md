@@ -7230,7 +7230,10 @@ skärmen maskinens, och i ett Assembler-projekt är den en del av källkoden. Do
     där om, med bara *Characters* behåller rutorna sina färger. Minst en av dem är på.
   - **Tecknet** väljs i teckenuppsättningens 256 tecken (16 per rad efter skärmkod, den nedre halvan inverterad) och
     **färgen** bland C64:ans 16. Tre knappar säger vad en klickad färg sätter: *Pen*, *Background* (`$D021`) eller
-    *Border* (`$D020`). Ett högerklick (eller Alt+klick) på en ruta tar dess tecken och färg till pennan.
+    *Border* (`$D020`). Med multicolor-text finns två till, *Bg 1* och *Bg 2* (`$D022`, `$D023`: tecknens pixelpar
+    `%01` och `%10`), och med utökad bakgrundsfärg tre, *Bg 1*-*Bg 3* (`$D022`-`$D024`: bakgrunden för skärmkoderna
+    `$40-$7f`, `$80-$bf` och `$c0-$ff`); de är steg att ångra som de andra (`ScreenDocEdit.setBg`). Ett högerklick
+    (eller Alt+klick) på en ruta tar dess tecken och färg till pennan.
   - **Skriva** går som på C64:an (`screenDocTyped`): en bokstav är bokstaven, med Shift det skiftade tecknet (ett
     grafiktecken i den stora teckenuppsättningen), siffror och skiljetecken som de står; `@ [ £ ] ^ _` ger C64:ans
     tecken på de platserna. Piltangenterna, Home och End flyttar markören, Return går till nästa rads början,
@@ -7261,25 +7264,53 @@ skärmen maskinens, och i ett Assembler-projekt är den en del av källkoden. Do
   de två registren i I/O-området oavsett vad `$01` har bankat in (`AsmC64.pokeIo`; skrivningen hör till körningens
   förflutna, så att ett steg bakåt och framåt igen gör den på nytt). I minnesläget skrivs de på körningens skärm, som
   är minnet på `$0400` och `$D800`. Visar VIC:en en bitmap sägs det: skärmens byte är då bitmappens färger.
+  De tre extra bakgrunderna skrivs i `$D022`-`$D024`.
   Ingenting skrivs i källkoden eller i projektet: det är maskinen som ändras, och nästa körning börjar som förut.
+- **Färger som programmet byter med rastern** (hela C64:an; 2026-12-14, efter användarens "det kan ju ändras med
+  rastern"). Ett program som skriver `$D020`-`$D024` under bilden (rasterbalkar, en delad skärm) har inte *en*
+  bakgrundsfärg, och ett värde man sätter i registret står bara kvar tills programmet skriver det igen. Editorn läser
+  därför den senaste hela bildens skrivningar till de fem registren (`AsmC64.vicColours`: registren som bilden
+  började, och varje skrivning med rasterrad, cykel och instruktionen som gjorde den) och gör tre saker med dem
+  (`ScreenDocRaster`, `screenDocRaster`):
+  - **Bilden ritas rasterrad för rasterrad**: varje pixelrad får de färger dess rasterrad hade (`screenDocColourAt`;
+    en färg per rad, tagen mitt i raden, cykel 36; skärmens första pixelrad är rasterrad 48 + YSCROLL, 51 som C64:an
+    startar), och ramen runt bilden ritas på samma sätt när programmet skriver `$D020`. Ett register programmet inte
+    skriver under bilden ritas som förut med sitt värde. En rad under fönstrets huvud säger vilka register det gäller,
+    och statusraden säger rutans rasterrader.
+  - **Skrivningarna listas** under *Raster colours*, en rad per instruktion som skriver ett av registren
+    (`rasterSplits`): färgen eller färgerna den skrev, registret, rasterraderna och instruktionen; radens ruta säger
+    adressen och, i ett Assembler-projekt, källraden.
+  - **En skrivnings färg ändras där värdet är ett tal i koden.** Man väljer raden och klickar en färg. Är
+    instruktionen en `sta` (`stx`, `sty`) direkt efter en `lda #` (`ldx #`, `ldy #`) med just den färgen, med bara
+    andra `sta` emellan, skrivs den nya färgen i talets låga fyra bitar i maskinens RAM (`ScreenDocEdit.setSplit`,
+    skrivningen `mem`; `AsmC64.pokeRam`), och bilden ritas som programmet kommer att rita den; delar flera `sta` på
+    samma `lda #` byter alla färg. Ctrl+Z skriver tillbaka talet. Källkoden ändras inte: raden man ska ändra står i
+    listan. Kommer värdet från en tabell, en summa eller en `inc` säger editorn var det skrivs och ändrar ingenting.
+  - Sätter man *Background*, *Border* eller *Bg 1*-*Bg 3* för hand på ett register programmet skriver under bilden
+    skrivs registret, och editorn säger en gång per register att värdet bara står kvar tills programmet skriver det
+    igen och att bilden förblir programmets.
+  Minnesläget har ingen VIC och därför inget av detta.
 - **I ett Assembler-projekt är skärmen källkod.**
   - **En skärm i källan** (`asmScreenAt`) är ett block markerat `@block screen` som skriver bytes, högst 1000 (ett
     kortare block är skärmens första rader; resten är streckat och går inte att rita i). Dess **färger** är blocket
     `@block screen` vid etiketten *skärmens etikett*`_colors` (också `_colours`, `_color`, `_colour`, `_col`), och
     dess **ram och bakgrund** är namnen *etikett*`_border` och *etikett*`_background` (eller `_bg`) när källan ger
-    dem ett tal. Saknas färgblocket har skärmen inga färger och editorn ritar bara tecken; det sägs under fönstrets
-    huvud.
+    dem ett tal. De tre extra bakgrunderna är *etikett*`_bg1`, `_bg2` och `_bg3`: finns alla tre öppnas skärmen
+    med utökad bakgrundsfärg, finns de två första med multicolor-text, annars som text (läget står inte i källan på
+    annat sätt, och kan bytas i editorn). Saknas färgblocket har skärmen inga färger och editorn ritar bara tecken;
+    det sägs under fönstrets huvud.
   - ***Apply*** (Ctrl+S) skriver det som ändrats sedan skärmen lästes in i raderna som skriver bytesen: varje
     `.byte`-rad får det nya värdet på sin plats, skrivet som värdet stod (`asmWriteBytes`, samma som när man ritar i
     Graphics), i ett steg som Ctrl+Z i kodeditorn tar tillbaka. Ramen och bakgrunden skrivs i raden som ger namnet
     dess tal (`asmConstEdit`: `.label`, `.const`, `.var` eller `namn = tal`; talet behåller sin form och radens
     kommentar står kvar). En byte som inte skrivs av en `.byte`-rad eller en binärfil (till exempel `.text` eller en
-    loop) ändras inte, och ett meddelande säger var; en färg utan namn i källan likaså.
+    loop) ändras inte, och ett meddelande säger var; en färg utan namn i källan likaså (också en av `_bg1`-`_bg3`).
   - **En ny skärm** får ett namn i fönstrets huvud (*Name*; `screen`, `screen2` … föreslås, och ett namn programmet
     redan har tas inte). ***Insert*** (Ctrl+S) sätter in den där markören står (`screenDocSource`): skärmkoderna vid
     namnet och färgerna vid *namn*`_colors`, vart och ett ett block markerat `@block screen` med en rad om 40 `.byte`
     per skärmrad, och ramen och bakgrunden som *namn*`_border` och *namn*`_background` (`.label` i Kick Assembler,
-    så att kod ovanför kan använda dem; `namn = tal` i 64tass). Ett steg att ångra i filen. Graphics och Memory
+    så att kod ovanför kan använda dem; `namn = tal` i 64tass), och med multicolor-text också *namn*`_bg1` och
+    `_bg2`, med utökad bakgrundsfärg `_bg1`-`_bg3`. Ett steg att ångra i filen. Graphics och Memory
     visar blocken som skärmar, och markören står sedan i skärmens block, så knappen öppnar den igen.
   - Stängs editorn med något ritat som inte står i källan frågar den först (*Apply and close*, *Close without it*,
     *Keep editing*).
@@ -7288,17 +7319,25 @@ skärmen maskinens, och i ett Assembler-projekt är den en del av källkoden. Do
   och justering görs därför för en skärm bara där programmet pekar VIC:ens skärmmatris på den: där något värde det
   skriver till `$D018` (inget alls: `$15`, som C64:an startar) lägger matrisen i skärmens egen bank över blocket.
   Förut varnade varje skärm som inte låg på en multipel av `$400`, alltså varje skärm editorn satte in.
-- **Avgränsningar** (inte byggt): skärmeditorn finns inte i Scripts-flikens debugger; de tre extra bakgrundsfärgerna
-  (`$D022`-`$D024`) visas som maskinen har dem men ändras inte; ett färgblock skapas inte åt en skärm i källan som
+- **Avgränsningar** (inte byggt): skärmeditorn finns inte i Scripts-flikens debugger; en rasterfärg som kommer från en
+  tabell eller räknas fram ändras inte (bara ett tal i koden); en färg som byts mitt i en rasterrad ritas från nästa
+  rad eller hela raden (en färg per rad); läget, teckenuppsättningen och skärmminnet ritas inte per rasterrad (en
+  skärm delad mellan bitmap och text, eller mellan två skärmminnen, ritas med det VIC:en har när debuggern står);
+  rasterfärgerna är den senaste hela bildens, också när debuggern står mitt i en bild; namnen `_bg1`-`_bg3` läggs inte
+  till en skärm i källan som saknar dem (*Apply* säger det); ett färgblock skapas inte åt en skärm i källan som
   saknar ett; en skärm i en `.text`-rad eller en binärfil med annat än rena bytes skrivs inte tillbaka; bara
   textskärmar (bitmappar ritas i Graphics); ingen egen teckenuppsättning väljs för en skärm i källan (den ritas med
   ROM:ens); inget PETSCII-filformat (`.pet`, `.c`, PETSCII-editorers egna) läses eller skrivs.
 - **Prövat**: `core/test/screen-doc.test.ts` (ritningen i de tre lägena, verktygen, stegen, filerna, källkoden fram
   och tillbaka i båda assemblerarna, en skärm i minnesmaskinen och i hela C64:an med skärmen flyttad och I/O bankat
-  ut), `core/test/asm-c64check.test.ts` (en skärm som kopieras, en som visas på plats) och
+  ut; de tre extra bakgrunderna som steg och som namn i källan med läget läst ur dem; instruktionerna som skriver
+  färgerna under en bild och talet var och en lagrar, färgerna per rasterrad och ritade så, ett tal ändrat och ångrat;
+  ett program som delar skärmen i hela C64:an, där en ändrad delning ritas så av programmet efteråt), `core/test/asm-c64check.test.ts` (en skärm som kopieras, en som visas på plats) och
   `e2e/screen-edit.spec.ts` (en ny skärm ritad och insatt, skärmen i källan ändrad och skriven tillbaka, körningens
   skärm ritad i medan debuggern står, i Assemblern och i re-assemblerns debugger, och den senaste körningens skärm
-  tagen in i källans).
+  tagen in i källans; en multicolor-skärm med *Bg 1* och *Bg 2* insatt, öppnad igen i sitt läge och ändrad; och i hela
+  C64:an ett program som delar skärmen: listan *Raster colours*, bilden ritad per rasterrad, en delnings färg ändrad i
+  kodens tal och ritad så av programmet när körningen går vidare, en från en tabell som bara sägs).
 
 ## 11. Kick Assembler-generatorn
 

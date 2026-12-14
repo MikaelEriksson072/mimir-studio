@@ -46,6 +46,92 @@ export interface ScreenDoc {
   lower: boolean;
   /** the character set's 2 KB when it is not the ROM's */
   font: Uint8Array | null;
+  /** a debugged C64's whose program writes $d020-$d024 during the frame: the colours by raster line (null: none) */
+  raster: ScreenDocRaster | null;
+}
+
+/* ---- colours the program changes with the raster ---- */
+
+/** $d020-$d024 in the order the raster's tables have them (0-4): the border, the background, the three more */
+export const RASTER_REGS: readonly number[] = [0x20, 0x21, 0x22, 0x23, 0x24];
+export const RASTER_REG_TEXT: readonly string[] = ['border', 'background', 'background 1', 'background 2', 'background 3'];
+/** the raster lines of a frame, and the cycle of a line a colour is taken at for a picture that has one colour a line:
+ *  the middle of the characters */
+export const RASTER_LINES = 312, RASTER_CYCLE = 36;
+
+/** a write to one of the five colours in a frame: where the raster beam was, the register (0-4, RASTER_REGS), the
+ *  colour, and the instruction that wrote it */
+export interface RasterWrite { line: number; cycle: number; reg: number; value: number; at: Addr; ins: string }
+
+/** An instruction that writes one of the five colours during the frame: the register (0-4), the instruction and its
+ *  address, the raster lines of its first and last write, how many times it wrote and the colours it wrote. `imm`: where
+ *  the number it stores is in memory when it is a number of the code (the `lda #` before the `sta`), and that byte. */
+export interface RasterSplit {
+  reg: number; at: Addr; ins: string; first: number; last: number; times: number; values: number[];
+  imm: Addr | null; immByte: number;
+}
+
+/** The five colours of a frame as the program wrote them: the raster line of the screen's first pixel row (51 as the
+ *  C64 starts), the colours as the frame began, its writes in order, the instructions that made them, which of the
+ *  five were written at all (`driven`), and each raster line's five colours (`lines`: 312 × 5, at RASTER_CYCLE). */
+export interface ScreenDocRaster { first: number; start: Uint8Array; writes: RasterWrite[]; splits: RasterSplit[]; driven: boolean[]; lines: Uint8Array }
+
+function rasterLines(start: ArrayLike<number>, writes: readonly RasterWrite[]): Uint8Array {
+  const out = new Uint8Array(RASTER_LINES * 5), r = Uint8Array.from(start, v => v & 15);
+  let i = 0;
+  for (let L = 0; L < RASTER_LINES; L++) {
+    for (; i < writes.length && (writes[i].line < L || (writes[i].line === L && writes[i].cycle <= RASTER_CYCLE)); i++) r[writes[i].reg] = writes[i].value & 15;
+    out.set(r, L * 5);
+  }
+  return out;
+}
+
+/** Where the number an instruction stores comes from, when it is the number loaded just before it: `lda #n` before
+ *  `sta` (`ldx #` before `stx`, `ldy #` before `sty`), with other stores of the same register between them, and
+ *  `n` the colour written. Null: it is not found there (a table, a sum, another way to store). */
+function immediateOf(at: Addr, value: number, mem: (a: Addr) => number): Addr | null {
+  const op = mem(at), load = op === 0x8d ? 0xa9 : op === 0x8e ? 0xa2 : op === 0x8c ? 0xa0 : -1;
+  if (load < 0) return null;
+  let p = at;
+  for (let n = 0; n < 8; n++) {
+    if (mem((p - 2) & 0xffff) === load && (mem((p - 1) & 0xffff) & 15) === (value & 15)) return (p - 1) & 0xffff;
+    if (mem((p - 3) & 0xffff) !== op) return null;
+    p -= 3;
+  }
+  return null;
+}
+
+/** The instructions that made a frame's writes to the five colours, by the raster line of their first write. */
+export function rasterSplits(writes: readonly RasterWrite[], mem: (a: Addr) => number): RasterSplit[] {
+  const by = new Map<string, RasterSplit>();
+  for (const w of writes) {
+    const k = `${w.reg}:${w.at}`;
+    let s = by.get(k);
+    if (!s) by.set(k, s = { reg: w.reg, at: w.at, ins: w.ins, first: w.line, last: w.line, times: 0, values: [], imm: null, immByte: 0 });
+    s.times++; s.first = Math.min(s.first, w.line); s.last = Math.max(s.last, w.line);
+    if (!s.values.includes(w.value & 15)) s.values.push(w.value & 15);
+  }
+  for (const s of by.values()) {
+    const imm = s.values.length === 1 ? immediateOf(s.at, s.values[0], mem) : null;
+    if (imm != null) { s.imm = imm; s.immByte = mem(imm) & 0xff; }
+  }
+  return [...by.values()].sort((a, b) => a.first - b.first || a.reg - b.reg || a.at - b.at);
+}
+
+/** A frame's five colours by raster line: `start` as it began, `writes` in order (the registers 0-4), `first` the
+ *  raster line of the screen's first pixel row, `mem` the memory the instructions are in. Null: no write at all. */
+export function screenDocRaster(first: number, start: ArrayLike<number>, writes: readonly RasterWrite[], mem: (a: Addr) => number): ScreenDocRaster | null {
+  if (!writes.length) return null;
+  const ws = writes.map(w => ({ ...w, value: w.value & 15 }));
+  return { first, start: Uint8Array.from(start, v => v & 15), writes: ws, splits: rasterSplits(ws, mem), driven: RASTER_REGS.map((_, r) => ws.some(w => w.reg === r)), lines: rasterLines(start, ws) };
+}
+
+/** One of the five colours (0-4, RASTER_REGS) on a raster line: as the program's writes had it there, or the
+ *  document's own where the program does not write it during the frame. */
+export function screenDocColourAt(d: ScreenDoc, reg: number, line: number): number {
+  const R = d.raster;
+  if (R && R.driven[reg] && line >= 0 && line < RASTER_LINES) return R.lines[line * 5 + reg];
+  return reg === 0 ? d.border : reg === 1 ? d.background : d.bg[reg - 2];
 }
 
 /** A screen: cleared (spaces in the C64's light blue on blue), or with what `from` gives. */
@@ -58,6 +144,7 @@ export function screenDoc(from: Partial<ScreenDoc> = {}): ScreenDoc {
     border: (from.border ?? C64_BORDER) & 15, background: (from.background ?? C64_BACKGROUND) & 15,
     bg: from.bg ? [from.bg[0] & 15, from.bg[1] & 15, from.bg[2] & 15] : [1, 2, 3], mode: from.mode ?? 'text', lower: !!from.lower,
     font: from.font ? from.font.slice(0, 0x800) : null,
+    raster: from.raster ? { ...from.raster, start: from.raster.start.slice(), writes: from.raster.writes.map(w => ({ ...w })), splits: from.raster.splits.map(s => ({ ...s, values: s.values.slice() })), driven: from.raster.driven.slice(), lines: from.raster.lines.slice() } : null,
   };
 }
 
@@ -77,14 +164,18 @@ export function screenDocOf(s: ScriptScreen): ScreenDoc {
 
 /** A character of the screen into `out` (a colour a pixel, `stride` pixels a row) at `at`, as the screen's mode draws
  *  it: `glyphs` is the character set's 2 KB. */
-function drawCell(d: ScreenDoc, glyphs: ArrayLike<number>, code: number, color: number, out: Uint8Array, at: number, stride: number): void {
+function drawCell(d: ScreenDoc, glyphs: ArrayLike<number>, code: number, color: number, out: Uint8Array, at: number, stride: number, top = -1): void {
   const ecm = d.mode === 'ecm', mc = d.mode === 'mc' && (color & 8) !== 0;
-  const g = (ecm ? code & 0x3f : code) * 8, back = ecm && code >> 6 ? d.bg[(code >> 6) - 1] : d.background;
+  const g = (ecm ? code & 0x3f : code) * 8, sel = ecm ? code >> 6 : 0, R = top >= 0 ? d.raster : null;
+  let b0 = d.background, b1 = d.bg[0], b2 = d.bg[1], b3 = d.bg[2];
   for (let y = 0; y < 8; y++) {
     const bits = glyphs[g + y] ?? 0, o = at + y * stride;
+    // (the colours the program writes during the frame: as the raster line had them)
+    if (R) { b0 = screenDocColourAt(d, 1, R.first + top + y); b1 = screenDocColourAt(d, 2, R.first + top + y); b2 = screenDocColourAt(d, 3, R.first + top + y); b3 = screenDocColourAt(d, 4, R.first + top + y); }
+    const back = sel === 0 ? b0 : sel === 1 ? b1 : sel === 2 ? b2 : b3;
     if (mc) {
       for (let x = 0; x < 4; x++) {
-        const p = (bits >> (6 - 2 * x)) & 3, c = p === 0 ? d.background : p === 1 ? d.bg[0] : p === 2 ? d.bg[1] : color & 7;
+        const p = (bits >> (6 - 2 * x)) & 3, c = p === 0 ? b0 : p === 1 ? b1 : p === 2 ? b2 : color & 7;
         out[o + 2 * x] = c; out[o + 2 * x + 1] = c;
       }
     } else for (let x = 0; x < 8; x++) out[o + x] = (bits >> (7 - x)) & 1 ? color & 15 : back;
@@ -92,12 +183,14 @@ function drawCell(d: ScreenDoc, glyphs: ArrayLike<number>, code: number, color: 
 }
 
 /** The screen's 320 × 200 pixels, a C64 colour each, drawn from the character set `glyphs` (2 KB: the document's own
- *  `font`, or the half of the character ROM its `lower` picks). A cell the document does not have is the background. */
+ *  `font`, or the half of the character ROM its `lower` picks). A cell the document does not have is the background.
+ *  A debugged C64's whose program writes the background colours during the frame (`raster`) has each pixel row in the
+ *  colours its raster line had. */
 export function screenDocPixels(d: ScreenDoc, glyphs: ArrayLike<number>, out: Uint8Array = new Uint8Array(320 * 200)): Uint8Array {
   const ink = d.colored ? -1 : C64_TEXT;
   for (let i = 0; i < CELLS; i++) {
     const at = Math.floor(i / COLS) * 8 * 320 + (i % COLS) * 8;
-    if (i < d.cells) drawCell(d, glyphs, d.codes[i], ink < 0 ? d.colors[i] : ink, out, at, 320);
+    if (i < d.cells) drawCell(d, glyphs, d.codes[i], ink < 0 ? d.colors[i] : ink, out, at, 320, Math.floor(i / COLS) * 8);
     else for (let y = 0; y < 8; y++) out.fill(d.background, at + y * 320, at + y * 320 + 8);
   }
   return out;
@@ -114,8 +207,9 @@ export function screenDocChars(d: ScreenDoc, glyphs: ArrayLike<number>, color: n
 
 /** a cell and what it is given: a screen code, a colour, or both */
 export interface ScreenDocCell { i: number; code?: number; color?: number }
-/** a write a step made: a cell's screen code or colour, the border or the background */
-export type ScreenDocWrite = { what: 'code' | 'color'; i: number; value: number } | { what: 'border' | 'background'; value: number };
+/** a write a step made: a cell's screen code or colour, the border or the background, one of the three more
+ *  backgrounds (`n` 0-2: $d022-$d024), or a byte of memory (the number an instruction stores in a colour) */
+export type ScreenDocWrite = { what: 'code' | 'color'; i: number; value: number } | { what: 'border' | 'background'; value: number } | { what: 'bg'; n: number; value: number } | { what: 'mem'; addr: Addr; value: number };
 
 /** the cell at a column and a row, or -1 outside the screen */
 export const screenDocCell = (col: number, row: number): number => (col < 0 || col >= COLS || row < 0 || row >= ROWS ? -1 : row * COLS + col);
@@ -206,8 +300,11 @@ export function screenDocTyped(ch: string): number | null {
 
 /* ---- steps, taken back and made again ---- */
 
-/** what a step changed, as it was before: the cells' screen codes and colours, the border, the background */
-interface Step { cells: Map<number, number>; border: number | null; background: number | null }
+/** what a step changed, as it was before: the cells' screen codes and colours, the border, the background, the three
+ *  more backgrounds, and the bytes of the numbers instructions store in a colour (by address) */
+interface Step { cells: Map<number, number>; border: number | null; background: number | null; bg: (number | null)[]; imms: Map<Addr, number> }
+const newStep = (): Step => ({ cells: new Map(), border: null, background: null, bg: [null, null, null], imms: new Map() });
+const emptyStep = (s: Step): boolean => !s.cells.size && s.border == null && s.background == null && s.bg.every(v => v == null) && !s.imms.size;
 const STEPS_MAX = 500;
 
 /**
@@ -235,7 +332,7 @@ export class ScreenDocEdit {
 
   private step(): Step {
     if (this.open) return this.open;
-    const s: Step = { cells: new Map(), border: null, background: null };
+    const s = newStep();
     this.undos.push(s);
     if (this.undos.length > STEPS_MAX) this.undos.shift();
     this.redos = [];
@@ -245,7 +342,7 @@ export class ScreenDocEdit {
   /** (a step that changed nothing is none) */
   private tidy(): void {
     const s = this.undos[this.undos.length - 1];
-    if (s && !s.cells.size && s.border == null && s.background == null && s !== this.open) this.undos.pop();
+    if (s && emptyStep(s) && s !== this.open) this.undos.pop();
   }
 
   /** Cells given screen codes and colours: those the screen has, and a colour only on a screen with colours. */
@@ -281,10 +378,43 @@ export class ScreenDocEdit {
     d.background = value; this.version++;
     return [{ what: 'background', value }];
   }
+  /** one of the three more backgrounds (`n` 0-2: $d022-$d024) */
+  setBg(n: number, v: number): ScreenDocWrite[] {
+    const d = this.doc, value = v & 15;
+    if (n < 0 || n > 2 || value === d.bg[n]) return [];
+    const s = this.step();
+    s.bg[n] ??= d.bg[n];
+    d.bg[n] = value; this.version++;
+    return [{ what: 'bg', n, value }];
+  }
+  /** the byte at `imm` (the number of a `lda #`) is `byte`: every instruction that stores it writes its colour, and
+   *  the raster lines are as they will be drawn */
+  private immIs(imm: Addr, byte: number): ScreenDocWrite[] {
+    const R = this.doc.raster;
+    if (!R) return [];
+    for (const s of R.splits) {
+      if (s.imm !== imm) continue;
+      s.immByte = byte & 0xff; s.values = [byte & 15];
+      for (const w of R.writes) if (w.reg === s.reg && w.at === s.at) w.value = byte & 15;
+    }
+    R.lines = rasterLines(R.start, R.writes);
+    this.version++;
+    return [{ what: 'mem', addr: imm, value: byte & 0xff }];
+  }
+  /** A colour the program writes during the frame given another value where the instruction (`raster.splits[k]`) stores
+   *  a number of the code: the number is changed in memory (its low four bits), as a write for the machine. Nothing
+   *  where the colour is not such a number (`imm` null). */
+  setSplit(k: number, v: number): ScreenDocWrite[] {
+    const s = this.doc.raster?.splits[k], value = v & 15;
+    if (!s || s.imm == null || (s.immByte & 15) === value) return [];
+    const st = this.step();
+    if (!st.imms.has(s.imm)) st.imms.set(s.imm, s.immByte);
+    return this.immIs(s.imm, (s.immByte & 0xf0) | value);
+  }
 
   /** a step's old values put back: the writes made, and the step that puts back what they replaced */
   private swap(s: Step): { writes: ScreenDocWrite[]; back: Step } {
-    const d = this.doc, writes: ScreenDocWrite[] = [], back: Step = { cells: new Map(), border: null, background: null };
+    const d = this.doc, writes: ScreenDocWrite[] = [], back = newStep();
     for (const [i, was] of s.cells) {
       const code = was & 0xff, color = was >> 8;
       back.cells.set(i, d.codes[i] | (d.colors[i] << 8));
@@ -293,6 +423,13 @@ export class ScreenDocEdit {
     }
     if (s.border != null) { back.border = d.border; if (d.border !== s.border) { d.border = s.border; writes.push({ what: 'border', value: s.border }); } }
     if (s.background != null) { back.background = d.background; if (d.background !== s.background) { d.background = s.background; writes.push({ what: 'background', value: s.background }); } }
+    for (let n = 0; n < 3; n++) { const was = s.bg[n]; if (was == null) continue; back.bg[n] = d.bg[n]; if (d.bg[n] !== was) { d.bg[n] = was; writes.push({ what: 'bg', n, value: was }); } }
+    for (const [imm, was] of s.imms) {
+      const now = d.raster?.splits.find(x => x.imm === imm)?.immByte;
+      if (now == null) continue;
+      back.imms.set(imm, now);
+      if (now !== was) writes.push(...this.immIs(imm, was));
+    }
     this.version++;
     return { writes, back };
   }
@@ -344,6 +481,8 @@ export function screenDocBytes(d: ScreenDoc, what: 'codes' | 'colors' | 'both'):
 export const SCREEN_DOC_COLOR_NAMES: readonly string[] = ['_colors', '_colours', '_color', '_colour', '_col'];
 export const SCREEN_DOC_BORDER_NAMES: readonly string[] = ['_border'];
 export const SCREEN_DOC_BACKGROUND_NAMES: readonly string[] = ['_background', '_bg'];
+/** the three more backgrounds ($d022-$d024), which multicolour text (the first two) and extended background use */
+export const SCREEN_DOC_BG_NAMES: readonly string[] = ['_bg1', '_bg2', '_bg3'];
 
 /**
  * A screen as source for its assembler: its screen codes at `name` and (a screen with colours, unless `colors` is
@@ -372,6 +511,9 @@ export function screenDocSource(d: ScreenDoc, name: string, lang: ScriptLang, o:
     const def = (n: string, v: number, note: string) => out.push(cmt(tass ? `${n} = $${h2(v)}` : `.label ${n} = $${h2(v)}`, note));
     def(`${name}${SCREEN_DOC_BORDER_NAMES[0]}`, d.border, 'its border colour ($d020)');
     def(`${name}${SCREEN_DOC_BACKGROUND_NAMES[0]}`, d.background, 'its background colour ($d021)');
+    // (the colours its mode adds: multicolour text's two, extended background's three)
+    for (let n = 0; n < (d.mode === 'ecm' ? 3 : d.mode === 'mc' ? 2 : 0); n++)
+      def(`${name}${SCREEN_DOC_BG_NAMES[n]}`, d.bg[n], `${d.mode === 'ecm' ? `the background of its screen codes $${h2(0x40 * (n + 1))}-$${h2(0x40 * (n + 1) + 0x3f)}` : `its multicolour ${n + 1}`} ($d02${n + 2})`);
   }
   return { text: `${out.join('\n')}\n`, labelLine };
 }
@@ -411,6 +553,8 @@ export interface AsmScreen {
   colors: AsmScreenBlock | null;
   border: { name: string; value: number } | null;
   background: { name: string; value: number } | null;
+  /** $d022-$d024 where the program has `name`_bg1, _bg2 and _bg3 */
+  bg: ({ name: string; value: number } | null)[];
   doc: ScreenDoc;
 }
 
@@ -419,8 +563,9 @@ const withEnd = (label: string, ends: readonly string[]): string | null => { for
 /**
  * The screen a line of a source is in: the block marked `@block screen` there is its screen codes, and the block
  * named after it (`name`_colors) its colours; on a line of the colours' block, the screen they are the colours of.
- * `name`_border and `name`_background, where the program has them, are its border and background. Null: the line is
- * in no screen block that writes bytes.
+ * `name`_border and `name`_background, where the program has them, are its border and background, and `name`_bg1,
+ * _bg2 and _bg3 the three more backgrounds: with all three the screen is one of extended background colour, with the
+ * first two one of multicolour text (how it is drawn at first). Null: the line is in no screen block that writes bytes.
  */
 export function asmScreenAt(c: Check, marks: readonly AsmBlockMark[], file: string, line: number): AsmScreen | null {
   const blocks = asmScreenBlocks(c, marks);
@@ -437,14 +582,15 @@ export function asmScreenAt(c: Check, marks: readonly AsmBlockMark[], file: stri
     if (label) for (const e of ends) for (const [n, v] of c.names) if (n.toLowerCase() === (label + e).toLowerCase() && v >= 0 && v <= 15) return { name: n, value: v };
     return null;
   };
-  const border = value(SCREEN_DOC_BORDER_NAMES), background = value(SCREEN_DOC_BACKGROUND_NAMES);
+  const border = value(SCREEN_DOC_BORDER_NAMES), background = value(SCREEN_DOC_BACKGROUND_NAMES), bg = SCREEN_DOC_BG_NAMES.map(e => value([e]));
   const cells = Math.min(CELLS, codes.len), mem = c.asm.mem;
   const doc = screenDoc({
     codes: mem.subarray(codes.addr, codes.addr + cells), cells, colored: !!colors,
     ...(colors ? { colors: mem.subarray(colors.addr, colors.addr + Math.min(cells, colors.len)) } : {}),
     ...(border ? { border: border.value } : {}), ...(background ? { background: background.value } : {}),
+    bg: [bg[0]?.value ?? 1, bg[1]?.value ?? 2, bg[2]?.value ?? 3], mode: bg[0] && bg[1] ? (bg[2] ? 'ecm' : 'mc') : 'text',
   });
-  return { codes, colors, border, background, doc };
+  return { codes, colors, border, background, bg, doc };
 }
 
 /** The bytes of the program that differ between a screen as it was read from the sources and as it is now: its screen
@@ -481,7 +627,8 @@ export function asmConstEdit(text: string, name: string, value: number, lang: Sc
 export type ScreenMachine = AsmC64 | { readonly screen: TextScreen };
 
 /** a debugged machine's screen: the document, where its screen codes and its colours are in the machine's memory, and
- *  what the VIC shows other than text (a bitmap: the screen's bytes are then its colours) */
+ *  what the VIC shows other than text (a bitmap: the screen's bytes are then its colours). The document's `raster`
+ *  has the colours the program writes during the frame. */
 export interface MachineScreen { doc: ScreenDoc; codesAt: Addr; colorsAt: Addr; bitmap: boolean }
 
 /** The text screen of a machine as it stands: a whole C64's as its VIC has it (the screen matrix where $d018 and CIA
@@ -492,26 +639,32 @@ export function machineScreen(m: ScreenMachine): MachineScreen {
     const c = m.m, regs = c.vic.regs, s = c64TextScreen(c, true), doc = screenDocOf(s);
     doc.mode = regs[0x11] & 0x40 ? 'ecm' : regs[0x16] & 0x10 ? 'mc' : 'text';
     doc.bg = [regs[0x22] & 15, regs[0x23] & 15, regs[0x24] & 15];
+    // (the colours the program writes during the frame: by raster line, as the last frame drawn whole had them)
+    const vc = m.vicColours(), ram = c.ram;
+    if (vc) doc.raster = screenDocRaster(48 + (regs[0x11] & 7), vc.start, vc.writes.map(w => ({ line: w.line, cycle: w.cycle, reg: w.reg - 0x20, value: w.value, at: w.at, ins: w.ins })), a => ram[a & 0xffff]);
     return { doc, codesAt: vicMatrix(c), colorsAt: 0xd800, bitmap: (regs[0x11] & 0x20) !== 0 };
   }
   return { doc: screenDocOf(m.screen.state()), codesAt: 0x0400, colorsAt: 0xd800, bitmap: false };
 }
 
 /** Writes of the screen editor made in a machine: a whole C64's screen matrix in its RAM, its colour RAM and the
- *  VIC's border and background whatever is banked in at $d000 (AsmC64.pokeRam, pokeIo); a run in memory's screen. */
+ *  VIC's border and backgrounds whatever is banked in at $d000 (AsmC64.pokeRam, pokeIo), the number an instruction
+ *  stores in a colour in its RAM; a run in memory's screen (which has the border and the background only). */
 export function machineScreenWrite(m: ScreenMachine, writes: readonly ScreenDocWrite[]): void {
   if (m instanceof AsmC64) {
     const at = vicMatrix(m.m);
     for (const w of writes) {
       if (w.what === 'code') m.pokeRam((at + w.i) & 0xffff, w.value);
       else if (w.what === 'color') m.pokeIo(0xd800 + w.i, w.value);
+      else if (w.what === 'bg') m.pokeIo(0xd022 + w.n, w.value);
+      else if (w.what === 'mem') m.pokeRam(w.addr, w.value);
       else m.pokeIo(w.what === 'border' ? 0xd020 : 0xd021, w.value);
     }
     return;
   }
   const s = m.screen;
   for (const w of writes) {
-    if (!('i' in w)) { if (w.what === 'border') s.border = w.value; else s.background = w.value; }
+    if (!('i' in w)) { if (w.what === 'border') s.border = w.value; else if (w.what === 'background') s.background = w.value; }
     else {
       const col = w.i % COLS, row = Math.floor(w.i / COLS);
       if (col >= s.cols || row >= s.rows) continue;

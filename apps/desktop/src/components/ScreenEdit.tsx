@@ -10,10 +10,15 @@
  *    and Apply writes what changed into the lines that write the bytes (`apply`); or a new screen, put in the source
  *    where the caret is under a label (`insert`).
  * Either saves the screen as a file (source, its bytes, an image) and copies it as source. Core's screen-doc.ts has
- * the document and what is done to it. */
+ * the document and what is done to it.
+ * The colours: the pen's, the border and the background, and with multicolour text or extended background the two or
+ * three more ($D022-$D024). A debugged C64 whose program writes $D020-$D024 during the frame (raster bars, a split
+ * screen) is drawn with each raster line in the colours the last frame had there, and the writes are listed (Raster
+ * colours): one whose value is a number of the code (lda # before the sta) gets another colour, written into that
+ * number in the machine's memory. */
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { asmLabel, copyScreenDoc, h2, h4, screenDocBox, screenDocBytes, screenDocChars, screenDocClip, ScreenDocEdit, screenDocFlood, screenDocFromBytes, screenDocLine, screenDocPaste, screenDocPixels, screenDocRect, screenDocSource, screenDocTyped, screenRowText, SCREEN_DOC_CELLS, SCREEN_DOC_COLOR_NAMES, SCREEN_DOC_MODES, SCREEN_DOC_MODE_TEXT, type Addr, type ScreenDoc, type ScreenDocCell, type ScreenDocClip, type ScreenDocMode, type ScreenDocRect, type ScreenDocWrite, type ScriptLang } from '@mimir/core';
+import { asmLabel, copyScreenDoc, h2, h4, RASTER_REG_TEXT, screenDocColourAt, screenDocBox, screenDocBytes, screenDocChars, screenDocClip, ScreenDocEdit, screenDocFlood, screenDocFromBytes, screenDocLine, screenDocPaste, screenDocPixels, screenDocRect, screenDocSource, screenDocTyped, screenRowText, SCREEN_DOC_CELLS, SCREEN_DOC_COLOR_NAMES, SCREEN_DOC_MODES, SCREEN_DOC_MODE_TEXT, type Addr, type ScreenDoc, type ScreenDocCell, type ScreenDocClip, type ScreenDocMode, type ScreenDocRect, type ScreenDocWrite, type ScriptLang } from '@mimir/core';
 import { charRom } from '../lib/charrom';
 import { pngOf } from '../lib/gfxmodes';
 import { builtinFont } from '../lib/gfxview';
@@ -60,6 +65,8 @@ export interface ScreenEditProps {
    *  put in (the editor is closed by its host then) */
   insert?: { name: string; names: ReadonlySet<string>; where: string; run: (doc: ScreenDoc, name: string) => Promise<boolean> } | null;
   takes?: ScreenTake[];
+  /** debugging: where an address of the program is in its sources, in words ("main.asm line 12"; null: nowhere) */
+  lineOf?: ((a: Addr) => string | null) | null;
   /** the assembler the source it copies and saves is written for */
   lang: ScriptLang;
   toast: (msg: string, kind: ToastKind) => void;
@@ -82,9 +89,9 @@ function paint(cv: HTMLCanvasElement | null, pixels: Uint8Array, w: number, h: n
 }
 const colourName = (c: number) => `${c} ${C64_NAMES[c & 15]}`;
 const fileStamp = (d: Date): string => { const p = (n: number) => String(n).padStart(2, '0'); return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`; };
-const sameDoc = (a: ScreenDoc, b: ScreenDoc): boolean => a.border === b.border && a.background === b.background && a.codes.every((v, i) => v === b.codes[i]) && a.colors.every((v, i) => v === b.colors[i]);
+const sameDoc = (a: ScreenDoc, b: ScreenDoc): boolean => a.border === b.border && a.background === b.background && a.bg.every((v, n) => v === b.bg[n]) && a.codes.every((v, i) => v === b.codes[i]) && a.colors.every((v, i) => v === b.colors[i]);
 
-export function ScreenEditWindow({ what, doc, codesAt = null, colorsAt = null, note = null, live = null, apply = null, insert = null, takes = [], lang, toast, onClose }: ScreenEditProps) {
+export function ScreenEditWindow({ what, doc, codesAt = null, colorsAt = null, note = null, live = null, apply = null, insert = null, takes = [], lineOf = null, lang, toast, onClose }: ScreenEditProps) {
   const edit = useRef<ScreenDocEdit>(null as unknown as ScreenDocEdit);
   if (!edit.current) edit.current = new ScreenDocEdit(copyScreenDoc(doc));
   const e = edit.current, d = e.doc;
@@ -94,7 +101,9 @@ export function ScreenEditWindow({ what, doc, codesAt = null, colorsAt = null, n
   const [tool, setTool] = useState<ScreenTool>('draw');
   const [pen, setPenState] = useState({ ...PEN });
   const setPen = (p: Partial<typeof PEN>) => setPenState(o => { const n = { ...o, ...p }; Object.assign(PEN, n); return n; });
-  const [target, setTarget] = useState<'pen' | 'background' | 'border'>('pen');
+  /** what a colour clicked sets: the pen, the border, the background, one of the three more backgrounds (bg0-bg2), or
+   *  a write of the program's during the frame (split<n>: raster.splits[n]) */
+  const [target, setTarget] = useState('pen');
   const [rvs, setRvs] = useState(false);
   const [lower, setLower] = useState(d.lower);
   const [mode, setMode] = useState<ScreenDocMode>(d.mode);
@@ -348,14 +357,53 @@ export function ScreenEditWindow({ what, doc, codesAt = null, colorsAt = null, n
   const at = hover ?? (tool === 'type' ? caret : null);
   const cellText = at == null ? 'Point at a cell' : at >= d.cells ? `Column ${at % COLS}, row ${Math.floor(at / COLS)}: not a part of this screen (it has ${d.cells} characters)`
     : [`Column ${at % COLS}, row ${Math.floor(at / COLS)}`, codesAt != null ? `$${h4((codesAt + at) & 0xffff)}` : `cell ${at}`, `screen code $${h2(d.codes[at])}`,
-      d.colored ? `colour ${colourName(d.colors[at])}${colorsAt != null ? ` at $${h4((colorsAt + at) & 0xffff)}` : ''}` : 'no colours'].join(' · ');
+      d.colored ? `colour ${colourName(d.colors[at])}${colorsAt != null ? ` at $${h4((colorsAt + at) & 0xffff)}` : ''}` : 'no colours',
+      ...(d.raster ? [`raster lines ${d.raster.first + Math.floor(at / COLS) * 8}-${d.raster.first + Math.floor(at / COLS) * 8 + 7}`] : [])].join(' · ');
   const lines = Array.from({ length: Math.ceil(d.cells / COLS) }, (_, r) => { const codes = d.codes.subarray(r * COLS, Math.min(d.cells, r * COLS + COLS)); return screenRowText({ codes, colors: codes, part: 0 }, lower); });
   const box = (r: ScreenDocRect) => ({ left: r.col * 8 * scale, top: r.row * 8 * scale, width: r.cols * 8 * scale, height: r.rows * 8 * scale });
   const cellBox = (i: number) => box({ col: i % COLS, row: Math.floor(i / COLS), cols: 1, rows: 1 });
   const shownSel = drag && tool === 'select' ? screenDocRect(drag.from, drag.to) : sel;
   const ghost = floating && hover != null ? { col: hover % COLS, row: Math.floor(hover / COLS), cols: Math.min(floating.cols, COLS - (hover % COLS)), rows: Math.min(floating.rows, ROWS - Math.floor(hover / COLS)) } : null;
-  const colourNow = target === 'pen' ? pen.color : target === 'border' ? d.border : d.background;
-  const setColour = (c: number) => { if (target === 'pen') setPen({ color: c }); else wrote(target === 'border' ? e.setBorder(c) : e.setBackground(c)); };
+  const R = d.raster, splitAt = target.startsWith('split') ? +target.slice(5) : -1, split = splitAt >= 0 ? R?.splits[splitAt] ?? null : null;
+  const bgN = /^bg[012]$/.test(target) ? +target[2] : -1, bgCount = mode === 'ecm' ? 3 : mode === 'mc' ? 2 : 0;
+  const colourNow = target === 'pen' ? pen.color : target === 'border' ? d.border : target === 'background' ? d.background : bgN >= 0 ? d.bg[bgN] : split && split.values.length === 1 ? split.values[0] : -1;
+  const regName = (reg: number) => `the ${RASTER_REG_TEXT[reg]} ($D02${reg})`;
+  const whereText = (a: Addr) => { const l = lineOf?.(a); return `$${h4(a)}${l ? ` (${l})` : ''}`; };
+  /** (said once a register: a colour set by hand does not last where the program writes it during the frame) */
+  const warned = useRef(new Set<number>());
+  const setColour = (c: number) => {
+    if (target === 'pen') { setPen({ color: c }); return; }
+    if (split) {
+      if (split.imm == null) { toast(`${split.ins} at ${whereText(split.at)} writes ${regName(split.reg)} with a value that is not a number in the code (a table, a sum): change it in the program`, 'warn'); return; }
+      wrote(e.setSplit(splitAt, c));
+      return;
+    }
+    const reg = target === 'border' ? 0 : target === 'background' ? 1 : bgN + 2;
+    wrote(reg === 0 ? e.setBorder(c) : reg === 1 ? e.setBackground(c) : e.setBg(bgN, c));
+    if (live && R?.driven[reg] && !warned.current.has(reg)) {
+      warned.current.add(reg);
+      toast(`The program writes ${regName(reg)} during the frame: it is as set here until the program writes it again, and the picture stays as the program draws it. Pick its write under Raster colours to change that`, 'info');
+    }
+  };
+  // (a background the mode does not have is not what a colour sets)
+  useEffect(() => { if (bgN >= bgCount) setTarget('pen'); }, [bgN, bgCount]);
+  /** the frame round the picture: the border's colour, or where the program writes it during the frame the colour of
+   *  each raster line beside it */
+  const frameBg = (): string => {
+    if (!R?.driven[0]) return C64[d.border & 15];
+    const n = Math.ceil(edge / scale), stops: string[] = [];
+    let from = 0, cur = -1;
+    for (let L = R.first - n; L <= R.first + 200 + n; L++) {
+      const c = L < R.first + 200 + n ? screenDocColourAt(d, 0, Math.max(0, Math.min(311, L))) : -2, px = Math.max(0, edge + (L - R.first) * scale);
+      if (c === cur) continue;
+      if (cur >= 0) stops.push(`${C64[cur]} ${from}px ${px}px`);
+      cur = c; from = px;
+    }
+    return `linear-gradient(to bottom, ${stops.join(', ')})`;
+  };
+  const drivenNames = R ? R.driven.map((on, reg) => (on ? `$D02${reg}` : '')).filter(Boolean) : [];
+  const rasterNote = drivenNames.length ? `The program writes ${drivenNames.join(', ')} during the frame: the picture shows each raster line as the last frame drew it.` : null;
+  const noteText = [note, rasterNote].filter(Boolean).join(' ') || null;
   const fullRows = Math.floor(d.cells / COLS), rest = d.cells % COLS;
 
   return createPortal(
@@ -391,7 +439,7 @@ export function ScreenEditWindow({ what, doc, codesAt = null, colorsAt = null, n
         {insert && <button className="btn primary small sed-apply" disabled={busy || !!nameBad} onClick={() => void commit()} title={nameBad ?? `Put the screen in ${insert.where}: two blocks of .byte lines (its screen codes, its colours) and its border and background as names (Ctrl+S)`}><Icon name="check" size={13} />Insert<kbd>Ctrl+S</kbd></button>}
         <button className="icon-btn sed-close" aria-label="Close the screen editor" onClick={close} title="Close the screen editor (Esc)"><Icon name="x" size={15} /></button>
       </div>
-      {(note || nameBad) && <p className={cx('sed-note', nameBad && 'bad')} role="note"><Icon name={nameBad ? 'warn' : 'info'} size={13} />{nameBad ?? note}</p>}
+      {(noteText || nameBad) && <p className={cx('sed-note', nameBad && 'bad')} role="note"><Icon name={nameBad ? 'warn' : 'info'} size={13} />{nameBad ?? noteText}</p>}
       {asking && <div className="sed-ask" role="alertdialog" aria-label="The screen is not in the source">
         <span>{apply ? 'What you drew is not written into the source.' : 'The screen is not put in the source.'}</span>
         <button className="btn primary small" disabled={busy || (!!insert && !!nameBad)} onClick={() => void commit().then(ok => { if (ok && apply) onClose(); else if (!ok) setAsking(false); })}>{apply ? 'Apply and close' : 'Insert'}</button>
@@ -418,7 +466,7 @@ export function ScreenEditWindow({ what, doc, codesAt = null, colorsAt = null, n
           <button className="btn small sed-clear" onClick={() => put(Array.from({ length: d.cells }, (_, i) => ({ i, code: 0x20, ...(pen.colors ? { color: pen.color } : {}) })))} title="Clear the screen: a space in every cell (in the colour picked, with Colours on). One step: Ctrl+Z takes it back"><Icon name="trash" size={13} />Clear</button>
         </div>
         <div className="sed-stage" ref={setStage}>
-          <div className="sed-frame" style={{ padding: edge, background: C64[d.border & 15] }}>
+          <div className="sed-frame" style={{ padding: edge, background: frameBg() }}>
             <div ref={pic} className={cx('sed-pic', `tool-${tool}`, floating && 'pasting')} style={{ width: 320 * scale, height: 200 * scale }}
               onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerLeave={() => { if (!drag && last.current == null) setHover(null); }}>
               <canvas ref={cv} width={320} height={200} role="img" aria-label="The screen being edited, 40 by 25 characters" style={{ width: 320 * scale, height: 200 * scale }} />
@@ -449,9 +497,36 @@ export function ScreenEditWindow({ what, doc, codesAt = null, colorsAt = null, n
               <button key={id} role="radio" aria-checked={target === id} className={cx('sed-target', target === id && 'on')} title={`${title}: now ${colourName(c)}`} onClick={() => setTarget(id)}>
                 <i style={{ background: C64[c & 15] }} />{label}</button>))}
           </div>
+          {bgCount > 0 && <div className="sed-targets" role="radiogroup" aria-label="What a colour clicked sets: the backgrounds the mode adds">
+            {Array.from({ length: bgCount }, (_, n) => {
+              const what = mode === 'ecm' ? `the background of the screen codes $${h2(0x40 * (n + 1))}-$${h2(0x40 * (n + 1) + 0x3f)}` : `the multicolour characters' pixel pairs %${n ? '10' : '01'}`;
+              return <button key={n} role="radio" aria-checked={target === `bg${n}`} className={cx('sed-target', target === `bg${n}` && 'on')} title={`Background ${n + 1} ($D02${n + 2}): ${what}${live ? `; written to $D02${n + 2}` : ''}: now ${colourName(d.bg[n])}`} onClick={() => setTarget(`bg${n}`)}>
+                <i style={{ background: C64[d.bg[n] & 15] }} />Bg {n + 1}</button>;
+            })}
+          </div>}
           <div className="sed-colours" role="group" aria-label="Colours">
             {C64.map((hex, c) => <button key={c} className={cx('sed-colour', colourNow === c && 'on')} aria-label={`Colour ${colourName(c)}`} aria-pressed={colourNow === c} title={colourName(c)} style={{ background: hex }} onClick={() => setColour(c)} />)}
           </div>
+          {R && R.splits.length > 0 && <>
+            <div className="sed-group">Raster colours</div>
+            <div className="sed-splits" role="radiogroup" aria-label="Colours the program writes during the frame">
+              {R.splits.slice(0, 48).map((s, k) => {
+                const lines = s.first === s.last ? `raster line ${s.first}` : `raster lines ${s.first}-${s.last}`, on = target === `split${k}`;
+                return <button key={k} role="radio" aria-checked={on} className={cx('sed-split', on && 'on', s.imm == null && 'sed-split-set')} onClick={() => setTarget(`split${k}`)}
+                  aria-label={`$D02${s.reg} ${RASTER_REG_TEXT[s.reg]}, ${lines}, ${s.values.map(colourName).join(', ')}, ${s.ins} at $${h4(s.at)}`}
+                  title={`${s.ins} at ${whereText(s.at)} writes ${regName(s.reg)}${s.times > 1 ? ` ${s.times} times` : ''} on ${lines} of the frame. ${s.imm != null
+                    ? `Its value is the number of the instruction before it, at $${h4(s.imm)}: a colour clicked is written into that number, in the machine's memory (the source is as it was), and the picture shows the frame as it will be drawn`
+                    : 'Its value is not a number in the code (a table, a sum): it is changed in the program'}`}>
+                  <span className="sed-split-cols">{s.values.slice(0, 5).map(v => <i key={v} style={{ background: C64[v] }} />)}{s.values.length > 5 && <em>+{s.values.length - 5}</em>}</span>
+                  <span className="mono sed-split-reg">$D02{s.reg}</span>
+                  <span className="sed-split-lines">{s.first === s.last ? `line ${s.first}` : `lines ${s.first}-${s.last}`}</span>
+                  <span className="mono sed-split-ins">{s.ins}</span>
+                </button>;
+              })}
+            </div>
+            {R.splits.length > 48 && <p className="sed-help">and {R.splits.length - 48} more instructions that write a colour during the frame</p>}
+            <p className="sed-help">The program's writes to the colours during the frame. Pick one, then a colour: where the value is a number in the code (lda # before the sta) it is changed there, in the machine's memory.</p>
+          </>}
           <p className="sed-help">Right-click a cell (or Alt+click) to pick its character and colour. Ctrl+Z takes a step back. Ctrl+C, Ctrl+X and Ctrl+V copy, cut and paste what is selected, between screens too.</p>
         </div>
       </div>

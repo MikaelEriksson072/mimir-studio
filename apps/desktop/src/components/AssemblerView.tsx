@@ -2561,6 +2561,12 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       if (now[k] === was[k]) continue;
       if (!c || !setNameValue(c.name, now[k])) lost.push(k);
     }
+    // (the backgrounds the mode adds, $d022-$d024: the names _bg1, _bg2, _bg3)
+    for (let n = 0; n < 3; n++) {
+      if (now.bg[n] === was.bg[n]) continue;
+      const c = ed.at.bg[n];
+      if (!c || !setNameValue(c.name, now.bg[n])) lost.push(`bg${n + 1}`);
+    }
     if (lost.length) toast(`The ${lost.join(' and the ')} colour ${lost.length > 1 ? 'are' : 'is'} not in the source: ${ed.at.codes.label ? `no line gives ${lost.map(k => `${ed.at.codes.label}_${k}`).join(' or ')} a number` : 'the screen\'s block has no label to name it after'}`, 'warn');
     else if (ok && !changes.length) toast('Written into the source', 'ok');
     return ok;
@@ -3973,7 +3979,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
           const s = screenEd.s, whole = dbg?.m instanceof AsmC64;
           return <ScreenEditWindow what={whole ? 'the C64\'s screen, as the debugger stands' : 'the run\'s screen, as the debugger stands'} doc={s.doc} codesAt={s.codesAt} colorsAt={s.colorsAt} lang={lang} toast={toast} onClose={close}
             note={s.bitmap ? 'The VIC shows a bitmap now ($D011 bit 5): the screen\'s bytes are the bitmap\'s colours, drawn here as characters.' : s.doc.font ? 'The characters are the program\'s own, from where $D018 has the character set.' : null}
-            live={w => writeScreenDbg(w)} />;
+            lineOf={a => { const dd = dbgRef.current; return dd ? lineText(dd.c, a) : null; }} live={w => writeScreenDbg(w)} />;
         }
         if (screenEd.kind === 'block') {
           const at = screenEd.at, n = at.codes.label ?? `the screen on line ${at.codes.line}`;

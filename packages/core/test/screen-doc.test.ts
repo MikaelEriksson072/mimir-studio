@@ -2,6 +2,7 @@
  * are taken back, its bytes and its source, a screen of an Assembler project's source read and written back, and the
  * screen of a debugged machine read and written. */
 import { describe, expect, it } from 'vitest';
+import { RASTER_CYCLE, rasterSplits, screenDocColourAt, screenDocRaster, type RasterWrite } from '../src/screen-doc';
 import { AsmC64, asmBlockMarks, asmConstEdit, asmMachine, asmScreenAt, asmScreenBlocks, asmWriteBytes, checkAsm, copyScreenDoc, FRAME_CYCLES, machineScreen, machineScreenWrite, screenDoc, screenDocBox, screenDocBytes, screenDocCell, screenDocChanges, screenDocChars, screenDocClip, ScreenDocEdit, screenDocFlood, screenDocFromBytes, screenDocLine, screenDocOf, screenDocPaste, screenDocPixels, screenDocRect, screenDocSource, screenDocTyped, type ScreenDocWrite } from '../src/index';
 import { findC64Roms } from '../src/node';
 
@@ -190,6 +191,91 @@ describe('a screen as bytes and as source', () => {
   });
 });
 
+describe('the three more backgrounds and the colours a program writes with the raster', () => {
+  it('sets $d022-$d024 as steps of their own, taken back and made again', () => {
+    const e = new ScreenDocEdit(screenDoc());
+    expect(e.setBg(1, 7)).toEqual([{ what: 'bg', n: 1, value: 7 }]);
+    expect(e.setBg(1, 7)).toEqual([]);
+    expect(e.setBg(3, 7)).toEqual([]);
+    expect(e.doc.bg).toEqual([1, 7, 3]);
+    expect(e.undo()).toEqual([{ what: 'bg', n: 1, value: 2 }]);
+    expect(e.doc.bg).toEqual([1, 2, 3]);
+    expect(e.redo()).toEqual([{ what: 'bg', n: 1, value: 7 }]);
+  });
+  it('writes the backgrounds a mode adds as names of the source, and reads the mode from them', () => {
+    const mc = screenDocSource(screenDoc({ mode: 'mc', bg: [4, 5, 6] }), 'pic', 'kickass').text;
+    expect(mc).toMatch(/^\.label pic_bg1 = \$04\s+\/\/ its multicolour 1 \(\$d022\)$/m);
+    expect(mc).toMatch(/^\.label pic_bg2 = \$05\s+\/\/ its multicolour 2 \(\$d023\)$/m);
+    expect(mc).not.toContain('pic_bg3');
+    expect(screenDocSource(screenDoc(), 'pic', 'kickass').text).not.toContain('pic_bg1');
+    const ecm = screenDocSource(screenDoc({ mode: 'ecm', bg: [4, 5, 6] }), 'pic', '64tass').text;
+    expect(ecm).toMatch(/^pic_bg3 = \$06\s+; the background of its screen codes \$c0-\$ff \(\$d024\)$/m);
+    for (const [src, lang, mode] of [[mc, 'kickass', 'mc'], [ecm, '64tass', 'ecm']] as const) {
+      const text = lang === 'kickass' ? `* = $2000\n${src}` : `* = $2000\n${src}`;
+      const c = checkAsm({ 'main.asm': text }, 'main.asm', lang);
+      expect(c.problems).toEqual([]);
+      const at = asmScreenAt(c, asmBlockMarks([{ path: 'main.asm', text }]).marks, 'main.asm', 4)!;
+      expect([at.doc.mode, at.doc.bg, at.bg.map(b => b?.name ?? null)]).toEqual([mode, mode === 'ecm' ? [4, 5, 6] : [4, 5, 3], mode === 'ecm' ? ['pic_bg1', 'pic_bg2', 'pic_bg3'] : ['pic_bg1', 'pic_bg2', null]]);
+    }
+  });
+  /** code at $1000: lda #$02 / sta $d021 / sta $d022 · ldx #$f7 / stx $d020 · lda $1100 / sta $d021 · inc $d023 */
+  const CODE = [0xa9, 0x02, 0x8d, 0x21, 0xd0, 0x8d, 0x22, 0xd0, 0xa2, 0xf7, 0x8e, 0x20, 0xd0, 0xad, 0x00, 0x11, 0x8d, 0x21, 0xd0, 0xee, 0x23, 0xd0];
+  const mem = (a: number) => CODE[a - 0x1000] ?? 0;
+  const WRITES: RasterWrite[] = [
+    { line: 60, cycle: 10, reg: 1, value: 2, at: 0x1002, ins: 'sta $d021' }, { line: 60, cycle: 14, reg: 2, value: 2, at: 0x1005, ins: 'sta $d022' },
+    { line: 60, cycle: 20, reg: 0, value: 7, at: 0x100a, ins: 'stx $d020' },
+    { line: 100, cycle: RASTER_CYCLE + 1, reg: 1, value: 9, at: 0x1010, ins: 'sta $d021' }, { line: 140, cycle: 5, reg: 1, value: 10, at: 0x1010, ins: 'sta $d021' },
+    { line: 200, cycle: 5, reg: 3, value: 8, at: 0x1013, ins: 'inc $d023' },
+  ];
+  it('finds the instructions that write the colours during a frame, and the number each stores where it is one of the code', () => {
+    const s = rasterSplits(WRITES, mem);
+    expect(s.map(x => [x.reg, x.at, x.first, x.last, x.times, x.values, x.imm, x.immByte])).toEqual([
+      [0, 0x100a, 60, 60, 1, [7], 0x1009, 0xf7],         // ldx #$f7 before the stx
+      [1, 0x1002, 60, 60, 1, [2], 0x1001, 0x02],         // lda #$02 before the sta
+      [2, 0x1005, 60, 60, 1, [2], 0x1001, 0x02],         // the same lda, a sta between them
+      [1, 0x1010, 100, 140, 2, [9, 10], null, 0],        // from a table: two colours
+      [3, 0x1013, 200, 200, 1, [8], null, 0],            // inc: no number
+    ]);
+    expect(screenDocRaster(51, [14, 6, 1, 2, 3], [], mem)).toBeNull();
+  });
+  it('has each raster line in the colours the frame had there, drawn so, and a split\'s number changed as a write of memory', () => {
+    const d = screenDoc({ mode: 'mc', colors: new Uint8Array(1000).fill(9), codes: new Uint8Array(1000).fill(1) });
+    d.raster = screenDocRaster(51, [14, 6, 1, 2, 3], WRITES, mem);
+    const R = d.raster!;
+    expect(R.driven).toEqual([true, true, true, true, false]);
+    // the background by raster line: 6 until the write on line 60, 2 from it; the write after the line's middle from the next
+    expect([59, 60, 99, 100, 101, 139, 140, 311].map(L => screenDocColourAt(d, 1, L))).toEqual([6, 2, 2, 2, 9, 9, 10, 10]);
+    expect([59, 60].map(L => screenDocColourAt(d, 0, L))).toEqual([14, 7]);
+    // (a colour the program does not write is the document's own)
+    d.bg[2] = 12;
+    expect(screenDocColourAt(d, 4, 100)).toBe(12);
+    // drawn: glyph 1 is %00000001 in every row (the pair %01: background 1), the pixels before it the background
+    const g = new Uint8Array(0x800).fill(1), px = screenDocPixels(d, g);
+    expect([px[0], px[8 * 320], px[9 * 320], px[50 * 320]]).toEqual([6, 6, 2, 9]);   // raster lines 51, 59, 60, 101
+    expect([px[6], px[8 * 320 + 6], px[9 * 320 + 6]]).toEqual([1, 1, 2]);             // background 1: 1, then 2 from line 60
+    // the character palette is drawn with the document's own colours
+    expect(screenDocChars(d, g, 9)[0]).toBe(d.background);
+    // the split of $d021 on line 60: its number is the lda's, shared with the write of $d022
+    const e = new ScreenDocEdit(d), k = R.splits.findIndex(x => x.reg === 1 && x.at === 0x1002);
+    expect(e.setSplit(k, 5)).toEqual([{ what: 'mem', addr: 0x1001, value: 0x05 }]);
+    expect([screenDocColourAt(d, 1, 60), screenDocColourAt(d, 2, 60), screenDocColourAt(d, 1, 101)]).toEqual([5, 5, 9]);
+    expect(R.splits.filter(x => x.imm === 0x1001).map(x => x.values)).toEqual([[5], [5]]);
+    expect(e.setSplit(k, 5)).toEqual([]);
+    // the border's keeps the number's high bits
+    expect(e.setSplit(R.splits.findIndex(x => x.reg === 0), 3)).toEqual([{ what: 'mem', addr: 0x1009, value: 0xf3 }]);
+    // one whose value is not a number of the code is not changed
+    expect(e.setSplit(R.splits.findIndex(x => x.at === 0x1010), 3)).toEqual([]);
+    expect(e.undo()).toEqual([{ what: 'mem', addr: 0x1009, value: 0xf7 }]);
+    expect(e.undo()).toEqual([{ what: 'mem', addr: 0x1001, value: 0x02 }]);
+    expect([screenDocColourAt(d, 1, 60), screenDocColourAt(d, 2, 60), screenDocColourAt(d, 0, 60)]).toEqual([2, 2, 7]);
+    expect(e.redo()).toEqual([{ what: 'mem', addr: 0x1001, value: 0x05 }]);
+    // a copy shares nothing
+    const c = copyScreenDoc(d);
+    c.raster!.lines[60 * 5 + 1] = 0; c.raster!.splits[0].values[0] = 0;
+    expect([screenDocColourAt(d, 1, 60), R.splits[0].values[0]]).toEqual([5, 7]);
+  });
+});
+
 describe('the screen of a run in memory', () => {
   it('is read and written through the run\'s screen', () => {
     const c = checkAsm({ 'main.asm': 'BasicUpstart2(start)\nstart:\n  lda #1\n  sta $0400\n  rts\n' }, 'main.asm', 'kickass');
@@ -235,5 +321,62 @@ start:
     // the picture has the border's new colour once the VIC has drawn a frame with it
     m.runFor(FRAME_CYCLES * 2, null);
     expect(m.picture().pixels[0]).toBe(7);
+  });
+  /** a split screen: the background and background 1 red from raster line 100, the background from a table and
+   *  background 2 yellow from line 180, the border never written in the frame */
+  const SPLIT = `BasicUpstart2(start)
+start:
+  sei
+  lda #$d8
+  sta $d016
+top:
+  lda #100
+!w: cmp $d012
+  bne !w-
+  lda #$02
+  sta $d021
+  sta $d022
+  lda #180
+!w: cmp $d012
+  bne !w-
+  lda tbl
+  sta $d021
+  ldx #$07
+  stx $d023
+  jmp top
+tbl: .byte 5
+`;
+  it('has the colours the program writes during the frame by raster line, and changes a split\'s colour in the code\'s number', () => {
+    const c = checkAsm({ 'main.asm': SPLIT }, 'main.asm', 'kickass');
+    expect(c.problems).toEqual([]);
+    const m = new AsmC64(c, { roms: roms! });
+    m.runFor(FRAME_CYCLES * 4, null);
+    const s = machineScreen(m), R = s.doc.raster!;
+    expect(s.doc.mode).toBe('mc');
+    expect(R.first).toBe(51);
+    expect(R.driven).toEqual([false, true, true, true, false]);
+    expect(R.splits.map(x => [x.reg, x.ins, x.first, x.values, x.imm != null])).toEqual([
+      [1, 'sta $d021', 100, [2], true], [2, 'sta $d022', 100, [2], true], [1, 'sta $d021', 180, [5], false], [3, 'stx $d023', 180, [7], true],
+    ]);
+    // the top of the screen is as the frame before left it: the table's green; red from line 101 (the write on line 100
+    // is past the line's middle or not: one line either way), green again from 181
+    expect([60, 99, 102, 179, 182].map(L => screenDocColourAt(s.doc, 1, L))).toEqual([5, 5, 2, 2, 5]);
+    expect([99, 102].map(L => screenDocColourAt(s.doc, 2, L))).toEqual([2, 2]);
+    // the split's red made cyan: the number of the lda, in the machine's RAM; the program draws it so from then on
+    const e = new ScreenDocEdit(s.doc), k = R.splits.findIndex(x => x.reg === 1 && x.first === 100);
+    const w = e.setSplit(k, 3);
+    expect(w).toEqual([{ what: 'mem', addr: R.splits[k].imm, value: 0x03 }]);
+    machineScreenWrite(m, w);
+    expect(m.m.ram[R.splits[k].imm!]).toBe(3);
+    // background 3, which the program never writes, set in the register
+    machineScreenWrite(m, e.setBg(2, 11));
+    expect(m.m.vic.regs[0x24] & 15).toBe(11);
+    m.runFor(FRAME_CYCLES * 3, null);
+    const now = machineScreen(m).doc;
+    expect([102, 179].map(L => screenDocColourAt(now, 1, L))).toEqual([3, 3]);
+    expect(screenDocColourAt(now, 2, 102)).toBe(3);
+    expect(now.bg[2]).toBe(11);
+    // the picture the editor draws is the editor's own guess of the same frame
+    expect([102, 179].map(L => screenDocColourAt(s.doc, 1, L))).toEqual([3, 3]);
   });
 });
