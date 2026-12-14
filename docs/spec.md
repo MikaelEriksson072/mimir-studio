@@ -11897,7 +11897,8 @@ varandra, kommandon över dem, en statusrad under. En sida visar en **plats**:
   `.d81`, `.g64`), ett band (`.tap`), ett bandarkiv (`.t64`) eller ett Lynx-arkiv (`.lnx`). Det gäller på datorn
   och på enheten lika.
 
-**Tangenterna** är en filkommanderares: Tab till andra sidan, Enter in i en mapp eller avbild, Backspace upp,
+**Tangenterna** är en filkommanderares: Tab till andra sidan, Enter in i en mapp eller avbild (på ett program, en
+källa eller en `.sid`: öppnas i Mimir, nedan), Backspace upp,
 Insert eller mellanslag markerar, Ctrl+A alla, **F5** kopierar och **F6** flyttar till andra sidan, **F7** ny mapp,
 **F8**/Delete tar bort, **F2** byter namn, Ctrl+R läser om, Ctrl+L går till en inskriven sökväg. Utan något
 markerat tar ett kommando raden markören står på. Klick flyttar markören, Ctrl+klick markerar, Shift+klick ett
@@ -12395,15 +12396,23 @@ program, en projektfil och annat) öppnas inte: toasten säger vad varje slag g�
 `PathPolicy.allow` i main), så Assemblern och projektet kan öppna den; det är ingen ny makt, eftersom
 filhanterarens kanal redan når vilken mapp som helst. En textfil utan projekt, och allt annat filhanteraren läser,
 släpper inte fram något. Knappens **tips** säger vad filen under markören öppnas som (`mimirOpenText`); med flera
-markerade säger det reglerna. Enter i listan öppnar som förut bara program (`.prg`, `.p00`, `.crt`, `.vsf`, en PRG i en
-avbild), men en `.p00` blir nu programmet i den.
+markerade säger det reglerna. Enter i listan öppnar program (`.prg`, `.p00`, `.crt`, `.vsf`, en PRG i en avbild),
+och en `.p00` blir nu programmet i den.
+
+**Enter på en källa och en `.sid`** (användaren 2026-12-14: "Lägg till Enter på .asm och .sid också"): Enter (och
+dubbelklick) på en källfil (`ASM_SOURCE`: `.asm`, `.s`, `.inc` …) eller en `.sid` öppnar den i Mimir som *Open in
+Mimir* gör: källan i Assemblern med projektet den hör till, `.sid`:ens musik i återassemblern med översikten. En
+textfil, en bild och det andra Mimir inte öppnar ger som förut *Info*. Tangentraden längst ner säger det (*Enter into a
+folder or an image, a program, a source or a .sid opened in Mimir*). Mitt val, inte användarens ord: alla källors
+efternamn, inte bara `.asm`. Testat: e2e `files.spec.ts`, testet ovan öppnar `.sid`:en och källan i undermappen med
+Enter.
 
 Mina val, inte användarens ord: tabellen utom `.prg` och `.asm` (bilders filer och filer utan efternamn som
 program, `.sid` som musik vid sin adress, `.d71`/`.d81` vägrade med hänvisning till Enter), att översikten öppnas
 också när den är avslagen, att ett Assembler-projekt stängs för ett program, uppletningen tre mappar upp, att en
 återassemblerares projektmapp vägras, att olika slag inte öppnas tillsammans. Inte byggt: Enter på en källa eller en
-`.sid` (Enter är som förut), en `.d81` för skripten (Mimirs station är en 1541), sökvägen till en disk som sätts i
-så (den sätts i utan, som en släppt). Testat:
+`.sid` (byggt efter: stycket ovan), en `.d81` för skripten (Mimirs station är en 1541), sökvägen till en disk som
+sätts i så (den sätts i utan, som en släppt). Testat:
 `apps/desktop/test/openkind.test.ts` (5 tester: varje slag, C64-filer efter typ, varför, meningarna),
 `files.test.ts` (`mimir`: en källa i projektets mapp och två mappar ner, en textfil i projektet, projektfilen som
 heter som mappen fast en annan finns, en källa utan projekt och en textfil där, en återassemblerares mapp vägrad och

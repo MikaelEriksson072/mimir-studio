@@ -3,8 +3,8 @@
  * holds C64 files (a disk image, a tape, an archive), gone into as a folder. Every request goes to the main process
  * (kr.files); what is shown is what it last answered.
  *
- * The keys are a file commander's: Tab to the other side, Enter into a folder or an image, Backspace up, Insert or
- * Space marks, F5 copies and F6 moves to the other side, F7 a new folder, F8 or Delete removes, F2 renames. With
+ * The keys are a file commander's: Tab to the other side, Enter into a folder or an image (on a program, a source or
+ * a .sid: opened in Mimir, as Open in Mimir opens it), Backspace up, Insert or Space marks, F5 copies and F6 moves to the other side, F7 a new folder, F8 or Delete removes, F2 renames. With
  * nothing marked, the row the cursor is on is what a command takes. Places come back to are favourites (Ctrl+D, the
  * star beside the Go to… list; lib/fmfavs.ts), in the Go to… list of both sides.
  *
@@ -252,7 +252,9 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
     if (e.kind === 'dir') { void load(i, { dev: p.dev, path: p.dev === 'pc' && p.path === '' ? e.id : join(p, e.id) }); return; }
     if (e.kind === 'file' && e.holds) { void load(i, { dev: p.dev, path: join(p, e.id), inside: true }); return; }
     if (e.sub) { void load(i, { dev: p.dev, path: p.path, inside: true, sub: [...(p.sub ?? []), e.sub] }); return; }
-    if ((e.kind === 'c64' && e.type === 'PRG' && e.readable !== false) || (e.kind === 'file' && /\.(prg|p00|crt|vsf)$/i.test(e.name))) { void openInMimir([e], i); return; }
+    // (a program, a source or a .sid: opened in Mimir as Open in Mimir opens it; anything else is said by Info)
+    const k = mimirOpenKind(e);
+    if ((e.kind === 'c64' && e.type === 'PRG' && e.readable !== false) || (e.kind === 'file' && (/\.(prg|p00|crt|vsf)$/i.test(e.name) || k.mode === 'source' || (k.mode === 'analyse' && k.as === 'sid')))) { void openInMimir([e], i); return; }
     info(e, i);
   };
   const join = (p: FmPlace, name: string): string => (p.dev === 'ult' ? `${p.path.replace(/\/+$/, '')}/${name}` : `${p.path.replace(/[\\/]+$/, '')}${p.path.includes('/') && !p.path.includes('\\') ? '/' : '\\'}${name}`);
@@ -796,7 +798,7 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
                   <button className="btn tiny" onClick={() => void ask({ op: 'cancel', job: work.job })} title="Stop after the file that is on its way: what is done stays done">Stop</button>
                 </>
               ) : (
-                <span className="fm-keys"><kbd>Tab</kbd> the other side · <kbd>Enter</kbd> into a folder or an image · <kbd>Backspace</kbd> up · <kbd>Ins</kbd> or <kbd>Space</kbd> marks · <kbd>Ctrl+A</kbd> all · <kbd>Ctrl+L</kbd> a path · <kbd>Ctrl+D</kbd> a favourite · drag to the other side copies, with Shift moves</span>
+                <span className="fm-keys"><kbd>Tab</kbd> the other side · <kbd>Enter</kbd> into a folder or an image, a program, a source or a .sid opened in Mimir · <kbd>Backspace</kbd> up · <kbd>Ins</kbd> or <kbd>Space</kbd> marks · <kbd>Ctrl+A</kbd> all · <kbd>Ctrl+L</kbd> a path · <kbd>Ctrl+D</kbd> a favourite · drag to the other side copies, with Shift moves</span>
               )}
             </div>
           </>

@@ -245,10 +245,12 @@ test('Open in Mimir opens each file as what it is: a program or a .sid analysed 
   };
   await waitForListing(page);
 
-  await test.step('a .sid: its music analysed where it loads, init and play traced, and the overview opens though Settings have it off', async () => {
+  await test.step('a .sid (Enter, as Open in Mimir): its music analysed where it loads, init and play traced, and the overview opens though Settings have it off', async () => {
     await open(workDir, 'tune.sid');
     await expect(command(page, 'Open in Mimir')).toHaveAttribute('title', /tune\.sid: its music, at the address the \.sid loads it to, with init and play as entry points analysed in the re-assembler/);
-    await command(page, 'Open in Mimir').click();
+    await expect(win(page).locator('.fm-keys')).toContainText('Enter into a folder or an image, a program, a source or a .sid opened in Mimir · Backspace up');
+    await expect(files(page, 'Left')).toBeFocused();
+    await page.keyboard.press('Enter');
     await expect(win(page)).toBeHidden();
     await expect(toast(page, 'Loaded the music of tune.sid ("Tune") at $1000-$1006 as tune.prg: init $1000, play $1003, traced from there')).toBeVisible();
     await expect(overview).toBeVisible({ timeout: 30_000 });
@@ -266,9 +268,10 @@ test('Open in Mimir opens each file as what it is: a program or a .sid analysed 
     expect(JSON.parse(readFileSync(join(workDir, 'asmdemo', 'asmdemo.mimir.json'), 'utf8')).asm).toBeTruthy();
   });
 
-  await test.step('a source in a folder below: the Assembler project open shows it', async () => {
+  await test.step('a source in a folder below (Enter): the Assembler project open shows it', async () => {
     await open(join(workDir, 'asmdemo', 'lib'), 'irq.asm');
-    await command(page, 'Open in Mimir').click();
+    await expect(files(page, 'Left')).toBeFocused();
+    await page.keyboard.press('Enter');
     await expect(win(page)).toBeHidden();
     await expect(shownTab).toContainText('irq.asm');
     await expect(page.getByRole('tablist', { name: 'Open files' }).getByRole('tab', { name: /main\.asm/ })).toBeVisible();
@@ -293,6 +296,12 @@ test('Open in Mimir opens each file as what it is: a program or a .sid analysed 
     await command(page, 'Open in Mimir').click();
     await expect(toast(page, /^shot\.png is not opened in Mimir: a picture of this computer's: Mimir opens C64 pictures/)).toBeVisible();
     await expect(win(page)).toBeVisible();
+    // (Enter on it is Info, as before)
+    await files(page, 'Left').focus();
+    await page.keyboard.press('Enter');
+    await expect(prompt(page, 'shot.png')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(prompt(page, 'shot.png')).toBeHidden();
     await page.keyboard.press('Escape');
     await expect(win(page)).toBeHidden();
     await open(join(workDir, 'asmdemo'), 'main.asm', 'asmdemo.mimir.json');
