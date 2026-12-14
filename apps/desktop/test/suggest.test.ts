@@ -1,7 +1,7 @@
 /* What the script editor suggests where the cursor is (spec 10.3): words that start with what is typed, the right
  * kind for the place, and nothing for an index register. */
 import { describe, expect, it } from 'vitest';
-import { asmMacroSuggestions, dottedNameAt, jsSuggestions, scriptSuggestions, type AsmLibMacro } from '../src/monaco/providers';
+import { asmMacroSuggestions, dottedNameAt, jsSuggestions, nameValue, scriptSuggestions, type AsmLibMacro } from '../src/monaco/providers';
 
 const names = new Map([['tabell', 0x0939], ['SID_POT_X', 0xd419], ['VIC_SPR0_X', 0xd000], ['loop_0870', 0x0870], ['text_out', 0x2000], ['pad1', 0xc800], ['pad1_end', 0xc900]]);
 const pads = [{ name: 'pad1' }];
@@ -36,6 +36,19 @@ describe('script suggestions', () => {
 
   it('give names in a directive\'s list after its commas', () => {
     expect(labels('        .word loop_0870, ', 'te')).toEqual(['text_out']);
+  });
+
+  it('give a Kick Assembler .var of the program as a name: its value, that it is a .var and the line that declares it; a value that is no whole number as it is', () => {
+    const all = new Map([['test', 0xfb], ['tempo', 1.5], ['table', 0x0939]]);
+    const kinds = new Map([['test', 'a .var · main.asm line 4'], ['tempo', 'a .var · main.asm line 5'], ['table', 'a label · main.asm line 9']]);
+    expect(scriptSuggestions('        inc ', 'te', all, [], { kinds })).toEqual([
+      { label: 'test', kind: 'name', detail: '$00fb · a .var · main.asm line 4' },
+      { label: 'tempo', kind: 'name', detail: '1.5 · a .var · main.asm line 5' },
+    ]);
+    expect(nameValue(0xfb)).toBe('$00fb');
+    expect(nameValue(70000)).toBe('$1170 (70000)');
+    expect(nameValue(-1)).toBe('$ffff (-1)');
+    expect(nameValue(1.5)).toBe('1.5');
   });
 
   it('give the script\'s links first, the program\'s names before the hardware\'s, and say what each is', () => {

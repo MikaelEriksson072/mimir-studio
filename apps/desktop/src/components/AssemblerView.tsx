@@ -12,7 +12,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent a
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
 import { attachFormatAssist, formatLinesNow } from '../monaco/format-assist';
 import { attachedCartFor, type AttachedCart, AsmC64, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, asmRoutineAt, asmTestLines, asmLoopAt, asmLoopLeft, debugLiveData, profileRows, RunTrace, type ScriptDebugLive, runAsmTests, asmZeroPage, type ZpMap, asmLint, type AsmLint, ASM_TEMPLATES, asmTemplateFile, type AsmTemplateFile, hardwareInclude, type AsmTemplateId, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, C64Pace, C64_TURBO, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type RasterBeam, type VicLineUse, type VicWriteMark, type VicSpriteShow, type Roms, type VicScreen } from '@mimir/core';
-import { asmEncodingAt, CART_KEYS_TRIED, commentLabelAt, debugCommandText, ultimateDiskType } from '@mimir/core';
+import { asmEncodingAt, asmNames, CART_KEYS_TRIED, commentLabelAt, debugCommandText, ultimateDiskType } from '@mimir/core';
 import { asmScriptBlockAt, asmScriptBlocks, blockWorld, checkScript, scriptBlockEdited, scriptBlockJob, scriptBlockRun, scriptBlockStates, type AsmScriptBlock, type BlockScript, type BlockWorld, type ScriptBlockPlan, type ScriptTemplate, type UserScript, type Vfs } from '@mimir/core';
 import { runScriptInWorker, stopScript } from '../lib/scriptrun';
 import type { BlockRan, BlockScriptChoice } from './AsmScriptBlock';
@@ -647,16 +647,28 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     void import('../monaco/providers').then(({ asmContext }) => { asmContext.opsAt = opsAt; });
   }, [check]);
   useEffect(() => () => { void import('../monaco/providers').then(({ asmContext }) => { asmContext.opsAt = () => []; }); }, []);
-  // the names the editor suggests and the hover says: the program's labels and constants (the last check that had them)
+  // the names the editor suggests and the hover says: the program's labels and constants, and Kick Assembler's .vars
+  // of the top level with the value each has as the assembly ends (the last check that had any). A .var is said with
+  // the line that declares it, as the sources have it now (the assembler keeps no line of a .var)
   useEffect(() => {
-    if (!check?.names.size) return;
+    const all = asmDebugNames(check);
+    if (!check || !all.size) return;
     const kinds = new Map<string, string>();
     for (const [n, v] of check.names) {
       const l = v >= 0 && v < 0x10000 && check.asm.written[v] ? asmLineAt(check, v) : null;
       kinds.set(n, l ? `a label · ${l.file} line ${l.line}` : 'a constant');
     }
-    void import('../monaco/providers').then(({ asmContext }) => { asmContext.names = check.names; asmContext.kinds = kinds; asmContext.notify = msg => toast(msg, 'warn'); });
-  }, [check]);
+    if (check.vars?.size) {
+      const at = new Map<string, string>();
+      for (const f of check.files) {
+        const m = models.current[f], t = m && !m.isDisposed() ? m.getValue() : textsRef.current[f];
+        if (t == null || !/\.var\b/.test(t)) continue;
+        for (const n of asmNames(t, lang)) if (n.def && n.how === 'value' && check.vars.has(n.name) && !at.has(n.name)) at.set(n.name, `${f} line ${n.line}`);
+      }
+      for (const n of check.vars.keys()) kinds.set(n, `a .var${at.has(n) ? ` · ${at.get(n)}` : ''}`);
+    }
+    void import('../monaco/providers').then(({ asmContext }) => { asmContext.names = all; asmContext.kinds = kinds; asmContext.notify = msg => toast(msg, 'warn'); });
+  }, [check]); // eslint-disable-line react-hooks/exhaustive-deps
   // the program the sources make, to the project's views (Graphics, Memory, the inspector, the Explorer): the last check
   // that assembled, a moment after it (the analysis of it runs in its worker), and only when it is another program
   const sent = useRef<{ key: string; prog: AsmProgram } | null>(null);

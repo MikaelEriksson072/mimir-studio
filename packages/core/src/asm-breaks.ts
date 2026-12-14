@@ -71,7 +71,8 @@ export function asmPlace(text: string, names: ReadonlyMap<string, number>): { ad
     if (v == null) return { error: `The program has no label, constant or .var named ${term}` };
     sum += sign * v;
   }
-  if (!Number.isInteger(sum) || sum < 0 || sum > 0xffff) return { error: `"${text.trim()}" is ${sum < 0 ? 'below $0000' : 'past $ffff'}: not an address of the C64's memory` };
+  if (!Number.isInteger(sum)) return { error: `"${text.trim()}" is ${sum}: not a whole number, so not an address of the C64's memory` };
+  if (sum < 0 || sum > 0xffff) return { error: `"${text.trim()}" is ${sum < 0 ? 'below $0000' : 'past $ffff'}: not an address of the C64's memory` };
   return { addr: sum };
 }
 

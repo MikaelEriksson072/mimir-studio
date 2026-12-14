@@ -159,7 +159,7 @@ export interface ZpMap {
 
 /** The program's use of the zero page (`c`, the last check that assembled): each instruction with a zero page
  *  operand, an absolute one under $0100 too (lda.abs $fb), both bytes of the pointer (zp),y and (zp,x) read. */
-export function asmZeroPage(c: Pick<AsmCheck, 'asm' | 'files' | 'fileOf' | 'names'>): ZpMap {
+export function asmZeroPage(c: Pick<AsmCheck, 'asm' | 'files' | 'fileOf' | 'names' | 'vars'>): ZpMap {
   const { mem, ops, lines } = c.asm;
   const uses = new Map<number, ZpUse>();
   const use = (b: number) => { let u = uses.get(b); if (!u) uses.set(b, u = { addr: b, names: [], reads: 0, writes: 0, pointer: false, lines: [] }); return u; };
@@ -183,6 +183,8 @@ export function asmZeroPage(c: Pick<AsmCheck, 'asm' | 'files' | 'fileOf' | 'name
   }
   // the program's names of the bytes it uses (its labels and constants under $0100)
   for (const [n, v] of c.names) if (v >= 0 && v < 0x100 && uses.has(v)) uses.get(v)!.names.push(n);
+  // (and Kick Assembler's .vars: `.var ptr = $fb` names a byte as a constant does)
+  for (const [n, v] of c.vars ?? []) if (Number.isInteger(v) && v >= 0 && v < 0x100 && uses.has(v)) uses.get(v)!.names.push(n);
   const used = [...uses.values()].sort((x, y) => x.addr - y.addr);
   for (const u of used) u.lines.sort((x, y) => x.file.localeCompare(y.file) || x.line - y.line);
   const rank: Partial<Record<ZpOwner, number>> = { free: 0, tape: 1, basic: 2 };

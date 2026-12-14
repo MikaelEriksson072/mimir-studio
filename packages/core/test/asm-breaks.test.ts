@@ -175,6 +175,10 @@ describe('a .var of the program is a name of a place too', () => {
     // a condition reads it too (a breakpoint's, a watchpoint's); with the program's names alone it is unknown
     expect('error' in compileCond('peek(test) == 1', all, true)).toBe(false);
     expect('error' in compileCond('peek(test) == 1', c.names, true)).toBe(true);
+    // a .var that is no whole number is no address, and is said so
+    const half = asmDebugNames(checkAsm({ 'main.asm': '.var half = 1.5\n* = $1000\n  rts\n' }, 'main.asm', 'kickass'));
+    expect(half.get('half')).toBe(1.5);
+    expect(asmPlace('half', half)).toEqual({ error: '"half" is 1.5: not a whole number, so not an address of the C64\'s memory' });
     // the same map for the same check (a run's watchpoints are made again only when the names change)
     expect(asmDebugNames(c)).toBe(all);
     // a program with no .var: its names as they are; no program: none

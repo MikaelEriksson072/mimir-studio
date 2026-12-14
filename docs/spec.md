@@ -6872,12 +6872,32 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     en konstant). Står debuggern redan på instruktionen som skriver (programmets första, som i användarens källa)
     säger panelen det direkt när Debug startar; *Continue* går sedan förbi den, som från varje stopp före en
     åtkomst.
+    **I redigeraren också** (2026-12-14). Användaren, om punkten under "Inte byggt": "kan du fixa detta:
+    Redigerarens förslag och rutan som visas när man pekar på namnet känner fortfarande inte till .var".
+    Redigerarens namn (`asmContext.names`) är nu kontrollens namn och dess `.var` (samma karta som debuggerns,
+    `asmDebugNames`), och vad var och en är (`asmContext.kinds`) säger *a .var · main.asm line 4*: raden som
+    deklarerar den, läst ur källorna som de är nu (`asmNames`; assemblern sparar ingen rad för en `.var`).
+    **Förslagen** ger den som en etikett eller konstant ges (`dec tes` → *test*, *$00fb · a .var · main.asm line
+    4*). **Rutan vid pekning** säger namnet, värdet, vad den är och *the value it has as the assembly ends* (en
+    `.var` som ges ett nytt värde på vägen har bara det sista), och under den det hårdvaran har på adressen, som
+    för en konstant. Ett värde som inte är ett heltal (`.var tempo = 1.5`) sägs som talet det är, inte som en
+    adress (`nameValue` i `monaco/providers.ts`); som plats för en watchpoint sägs det *"tempo" is 1.5: not a
+    whole number, so not an address of the C64's memory* (förut *past $ffff*). Konturen (dokumentets symboler)
+    har värdet bredvid en `.var` också, och byte om namn räknar en `.var` som ett taget namn. **Nollsidans
+    karta** (fliken Zero page) säger namnet en `.var` ger en byte programmet använder (`asmZeroPage` läser
+    `vars` också: *$fb … test*), bredvid en konstants. Mina val, inte användarens ord: raden i det som sägs,
+    meningen om det sista värdet, talet som det är, och nollsidans karta (samma lucka, inte nämnd).
     Inte byggt: en `.var` i ett namnrum eller ett block (bara toppnivåns), värdet en `.var` hade tidigare under
-    assembleringen (det sista gäller), `.var` i redigerarens förslag och i det som visas när man pekar på namnet.
+    assembleringen (det sista gäller), `.var` bland de exporterade etiketterna och symbolerna och i det som
+    granskas (aldrig använd), en `.var` i ett 6510-skript i Scripts-fliken.
     Prövat: kärnans `test/asm-breaks.test.ts` (tre tester: `vars` med sista värdet, inte text, inte ett namn en
     etikett har; platser och villkor med `asmDebugNames`; 64tass) och e2e *a watchpoint on a .var of an Assembler
     project* med användarens källa (raden på $00fb, det som sägs om ett okänt namn, debuggern före `inc test`,
-    ett steg skriver byten, variabeln flyttad till $fd tar watchpointen med). Raden visar platsen som den skrevs, adresserna och
+    ett steg skriver byten, variabeln flyttad till $fd tar watchpointen med). För redigeraren: kärnans
+    `test/asm-zp.test.ts` (en byte med en `.var` och en konstant) och `test/asm-breaks.test.ts` (en plats som
+    inte är ett heltal), skrivbordets `test/suggest.test.ts` (förslagens rad för en `.var`, `nameValue`) och e2e
+    *a Kick Assembler .var in the editor* i `io-registers.spec.ts` (rutan på `test` i `inc test`, förslaget
+    *test* taget med Tab, *tempo* med 1.5, nollsidans rad för $fb). Raden visar platsen som den skrevs, adresserna och
     raden i källkoden som skriver minnet under *Where*, de första åtta bytena (medan programmet debuggas maskinens,
     annars de programmet lägger där; minne programmet inte skriver visas först i en körning), vad de var före
     steget, senaste skrivningen (ett klick visar instruktionen) och antalet; ett värde skrivs dit medan körningen

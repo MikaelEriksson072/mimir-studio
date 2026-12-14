@@ -378,4 +378,62 @@ test.describe('the Assembler', () => {
     await expect(j).toContainText('$6c indirect · 3 bytes · cycles 5');
     await expect(j).toContainText('takes the high byte of the address from $xx00');
   });
+
+  test('a Kick Assembler .var in the editor: the hover says its value, that it is a .var and the line that declares it; the suggestions offer it with the same; the zero page map names its byte', async ({ workDir: work, app, page }) => {
+    const dir = join(work, 'varedit');
+    mkdirSync(dir, { recursive: true });
+    // (the user's source, with a .var that is no whole number beside it)
+    writeFileSync(join(dir, 'main.asm'), ['// test_asm', '', '', '.var test = $fb', '.var tempo = 1.5', 'BasicUpstart2(start)', '', 'start:', '        inc test', '        rts', ''].join('\n'));
+    await page.getByRole('button', { name: 'Assembler…' }).click();
+    await stubDialogs(app, { open: [dir] });
+    await page.getByRole('button', { name: 'Open folder…' }).click();
+    await expect(page.locator('.scr-check')).toContainText('Ready');
+    const editor = page.locator('.scr-editor').first();
+
+    await test.step('the hover on test in inc test', async () => {
+      await expect(async () => {
+        await page.keyboard.press('Escape');
+        const h = await hoverAt(page, 'inc test');
+        await expect(h).toContainText('test — $00fb', { timeout: 2000 });
+        await expect(h).toContainText('a .var · main.asm line 4', { timeout: 2000 });
+        await expect(h).toContainText('the value it has as the assembly ends', { timeout: 2000 });
+      }).toPass({ timeout: 30_000 });
+      await page.keyboard.press('Escape');
+    });
+
+    const focused = page.locator('.monaco-editor .suggest-widget.visible .monaco-list-row.focused');
+    await test.step('the suggestions: te in an operand gives test, with its value and what it is; Tab takes it', async () => {
+      await editor.locator('.view-lines').click();
+      await expect(editor.locator('.inputarea')).toBeFocused();
+      await page.keyboard.press('Control+Home');
+      for (let i = 0; i < 8; i++) await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('End');
+      await page.keyboard.press('Enter');
+      await page.keyboard.type('dec tes');
+      await expect(focused.locator('.label-name')).toHaveText('test');
+      await expect(focused).toHaveAttribute('aria-label', /\$00fb · a \.var · main\.asm line 4/);
+      await page.keyboard.press('Tab');
+      await expect(editor.locator('.view-line', { hasText: /^\s*dec\stest$/ })).toHaveCount(1);
+      await expect(page.locator('.scr-check')).toContainText('Ready');
+    });
+
+    await test.step('a .var that is no whole number is offered with the number it is', async () => {
+      await page.keyboard.press('End');
+      await page.keyboard.press('Enter');
+      await page.keyboard.type('.print tem');
+      await expect(focused.locator('.label-name')).toHaveText('tempo');
+      await expect(focused).toHaveAttribute('aria-label', /1\.5 · a \.var · main\.asm line 5/);
+      await page.keyboard.press('Tab');
+      await expect(editor.locator('.view-line', { hasText: /^\s*\.print\stempo$/ })).toHaveCount(1);
+      await expect(page.locator('.scr-check')).toContainText('Ready');
+    });
+
+    await test.step('the zero page map: $fb with the name the .var gives it', async () => {
+      await page.getByRole('tab', { name: /^Zero page/ }).click();
+      const used = page.getByRole('tabpanel', { name: 'Zero page' }).getByRole('list', { name: 'The bytes the program uses' }).getByRole('listitem');
+      await expect(used).toHaveCount(1);
+      await expect(used.first().locator('button.mono').first()).toHaveText('$fb');
+      await expect(used.first()).toContainText('test');
+    });
+  });
 });

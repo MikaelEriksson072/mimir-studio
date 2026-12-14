@@ -62,4 +62,11 @@ describe('the zero page', () => {
     expect(z.free.some(f => f.addr === 0x61)).toBe(false);
     expect(z.free.at(-1)!.owner).toBe('basic');
   });
+
+  it('a byte named by a Kick Assembler .var is said with that name, beside a constant of the same byte', () => {
+    const c = checkAsm({ 'main.asm': '.var test = $fb\n.const same = $fb\n.var big = $1234\n.var half = 1.5\n* = $1000\n  inc test\n  lda big\n  rts\n' }, 'main.asm', 'kickass');
+    expect(c.problems).toEqual([]);
+    const z = asmZeroPage(c);
+    expect(z.used.map(u => [u.addr, u.names])).toEqual([[0xfb, ['same', 'test']]]);
+  });
 });

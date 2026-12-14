@@ -24,8 +24,12 @@ export const scriptContext: { names: ReadonlyMap<string, number>; pads: readonly
  *  choosing it does to the project (it goes in macros.asm) */
 export interface AsmLibMacro { name: string; how: 'macro' | 'pseudocommand' | 'function' | 'segment' | 'sfunction'; sig: string; snippet: string; description: string; in: string | null; note: string }
 
+/** a name's value as the suggestions and the hover say it: an address in hex, a whole number that is none with the
+ *  number too, and a number that is not whole (a .var's: `.var speed = 1.5`) as it is */
+export const nameValue = (a: number): string => (Number.isInteger(a) ? `$${h4(a)}${a > 0xffff || a < 0 ? ` (${a})` : ''}` : String(a));
+
 /** The Assembler's files (models of the `asm` scheme, spec 10.7): the names the program defines (its labels and
- *  constants, as Mimir's check of it last found them) and what each is. */
+ *  constants, and Kick Assembler's .vars of the top level, as Mimir's check of it last found them) and what each is. */
 export const asmContext: { names: ReadonlyMap<string, number>; kinds: ReadonlyMap<string, string>;
   /** says why a rename was not done (Monaco's standalone editor shows a rename's refusal nowhere) */
   notify: (msg: string) => void;
@@ -157,6 +161,9 @@ const AT_INDEX = /^\s*(?:(?:![A-Za-z_]\w*|!|[A-Za-z_]\w*)\s*:\s*)?[A-Za-z]{3}(?:
  *  mnemonic (a word that is a mnemonic itself is the instruction: its operand comes next) */
 const TASS_AT_MNEMONIC = { test: (s: string) => { const m = /^\s*(?:([A-Za-z_]\w*)(:?)\s+|[+-]\s+)?$/.exec(s); return !!m && !(m[1] && !m[2] && TASS_ALL_MNEMONICS.has(m[1].toLowerCase())); } };
 const TASS_AT_INDEX = /^\s*(?:(?:[A-Za-z_]\w*:?|[+-])\s+)?[A-Za-z]{3}\s+[^;]*,\s*$/;
+/** a name's value in a suggestion's detail: its address, or the number a .var has that is not whole */
+const nameDetail = (a: number): string => (Number.isInteger(a) ? `$${h4(a)}` : String(a));
+
 export interface ScriptSuggestion { label: string; kind: 'link' | 'pad' | 'name' | 'hardware' | 'mnemonic' | 'word'; detail?: string }
 
 /**
@@ -183,7 +190,7 @@ export function scriptSuggestions(before: string, typed: string, names: Readonly
     const head = /(?<![\w.$%!])([A-Za-z_]\w*)\.$/.exec(before)?.[1];
     if (!head) return [];
     return [...names].filter(([n]) => n.startsWith(`${head}.`) && starts(n.slice(head.length)))
-      .map(([n, a]) => ({ label: n.slice(head.length), kind: 'name' as const, detail: `$${h4(a)} · ${more.kinds?.get(n) ?? 'label'}` }));
+      .map(([n, a]) => ({ label: n.slice(head.length), kind: 'name' as const, detail: `${nameDetail(a)} · ${more.kinds?.get(n) ?? 'label'}` }));
   }
   if (atMnemonic.test(before)) return typed ? [...new Set(OPC.filter(o => !o.ill).map(o => o.mn.toLowerCase()))].filter(starts).map(label => ({ label, kind: 'mnemonic' as const })) : [];
   const fits = (s: string) => !typed || starts(s) || inPart(s);
@@ -196,7 +203,7 @@ export function scriptSuggestions(before: string, typed: string, names: Readonly
   for (const [n, a] of names) {
     if (more.links?.has(n) || !fits(n)) continue;
     const kind = own.has(n) ? 'pad' : isHardware(n) ? 'hardware' : 'name';
-    out.push({ label: n, kind, detail: `$${h4(a)} · ${kind === 'pad' ? 'scratchpad' : kind === 'hardware' ? 'hardware' : more.kinds?.get(n) ?? 'label'}` });
+    out.push({ label: n, kind, detail: `${nameDetail(a)} · ${kind === 'pad' ? 'scratchpad' : kind === 'hardware' ? 'hardware' : more.kinds?.get(n) ?? 'label'}` });
   }
   for (const x of words) if (x[0] !== '.' && fits(x)) out.push({ label: x, kind: 'word' });
   return out;
@@ -463,7 +470,9 @@ export function registerProviders(monaco: typeof Monaco): void {
           // and one of $73 CHRGET only as a jsr's or a jmp's)
           const lineText = model.getLineContent(pos.lineNumber);
           const io = !kind.startsWith('a label') && hwInfoAt(a, a < 0x100 ? operandMn(lineText.slice(0, w.startColumn - 1)) : '') ? hwContents(a, hwCtx()) : [];
-          return { contents: [{ value: `**${asmContext.names.has(d) ? d : name}** — $${h4(a)}${a > 0xffff || a < 0 ? ` (${a})` : ''}  \n${kind}` }, ...io] };
+          // (a .var has the value the assembly ended with: one that is given another value on the way is said so)
+          const more = kind.startsWith('a .var') ? '  \nthe value it has as the assembly ends' : '';
+          return { contents: [{ value: `**${asmContext.names.has(d) ? d : name}** — ${nameValue(a)}  \n${kind}${more}` }, ...io] };
         }
       }
       // a script's scratchpad
@@ -586,7 +595,7 @@ export function registerProviders(monaco: typeof Monaco): void {
       const K = monaco.languages.SymbolKind;
       return asmNames(model.getValue(), langOf(model)).filter(n => n.def).map(n => {
         const range = new monaco.Range(n.line, n.col, n.line, n.col + n.name.length), a = asmContext.names.get(n.name);
-        return { name: n.name, detail: a != null ? `$${h4(a)}` : '', kind: n.how === 'value' ? K.Constant : n.how === 'macro' ? K.Function : K.Field, tags: [], range, selectionRange: range };
+        return { name: n.name, detail: a != null ? nameDetail(a) : '', kind: n.how === 'value' ? K.Constant : n.how === 'macro' ? K.Function : K.Field, tags: [], range, selectionRange: range };
       });
     },
   });
