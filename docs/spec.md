@@ -12260,8 +12260,8 @@ och ett eget namn i rutan").
   förut. Med *A file for each program* finns inget fält (raden "Each as name-brokkr.prg." står kvar).
 Mina val, inte användarens ord: knappar upp och ned (inte dra), minnet varje program fyller i raden, att
 startvalet följer programmet, att namnfältet är förifyllt med namnet det skulle få, `.prg` efter ett namn i en
-mapp, att fältet också finns i Unpack och för ett ensamt program. Inte byggt: raderna dragna med musen, en knapp
-som ordnar efter laddadress, egna namn när flera filer skrivs. Testat: `filepack.test.ts` (1 nytt: `fileOwnName`
+mapp, att fältet också finns i Unpack och för ett ensamt program. Inte byggt: egna namn när flera filer skrivs
+(raderna dragna med musen och en knapp som ordnar efter laddadress: *Dra rader och ordna efter laddadress* nedan). Testat: `filepack.test.ts` (1 nytt: `fileOwnName`
 i en mapp och i en avbild, det som vägras), `files.test.ts` (testet för en fil av flera: ordning och namn
 tillsammans, frågan när namnet finns, överlappet åt båda håll med vems byte och vilket namn och vilken start, ett
 namn för flera filer och ett som en mapp inte tar vägrade, uppackat under eget namn, i en D64 ett C64-namn och ett
@@ -12270,6 +12270,26 @@ testet: uppackat i avbilden som `DEMO`, ett för långt namn sagt, i mappen `sma
 sagt; i testet för flera program: raderna flyttade i överlappssteget med varningen, starten och namnet som följer,
 och ett nytt steg med demon flyttad först, ett program valt att starta som förblir valt, och filen `demo all.prg`
 på andra sidan).
+
+**Dra rader och ordna efter laddadress** (användaren 2026-12-14, om två punkter under "Inte byggt": "kan du fixa:
+raderna dragna med musen och ordna efter laddadress").
+- **Dra.** En rad i *Order of the programs* dras med musen till en annan plats (HTML:s drag och släpp, `li draggable`;
+  pekaren är en hand över raden). Medan den dras är raden nedtonad (`fm-order-drag`), och en linje i accentfärgen
+  visar var den hamnar: över raden pekaren är på, eller under den sista när pekaren är i dess nedre halva
+  (`fm-order-before`, `fm-order-after`). Släppt på övre halvan av en rad hamnar den före raden, på nedre halvan
+  efter. En plats som inte flyttar något (raden själv, eller strax före nästa) visas inte och ändrar inget. Släppt
+  utanför listan händer inget. Pilknapparna finns kvar (tangentbordet), och rubriken säger "drag a row, or use its
+  arrows". Efter ett släpp läses programmen igen i den nya ordningen, som när en pil trycks.
+- **Order by load address.** Knappen under listan lägger programmen efter var de laddas, lägst först; två med samma
+  laddadress behåller sin inbördes ordning. Den är av tills programmen är lästa och när de redan ligger så, och då
+  står "They are in the order of where they load." bredvid. Det lägst laddade ger då filen dess namn, och där två
+  överlappar är det högre laddades byte kvar.
+Mina val, inte användarens ord: linjen som visar var raden hamnar, övre och nedre halvan, att knappen ordnar lägst
+först och är av när ordningen redan är den, texten bredvid. Inte byggt: högst först, ett handtag att dra i (hela
+raden dras), dragning med pekskärm. Testat: e2e `files.spec.ts`, ett nytt steg i testet för flera program
+(knappen: demon först och filens namn efter den, knappen av och texten; den sista raden dragen med musen överst,
+den första släppt på den sistas nedre halva, en rad släppt strax före nästa som inte flyttar något, och medan en
+rad dras: den nedtonad och linjen över den första).
 
 
 ### 13.6 Terminal

@@ -67,6 +67,11 @@
 .fm-ask-btns { display: flex; gap: 8px; margin-top: 12px; }
 .fm-order { list-style: none; margin: 4px 0 0; padding: 2px 0; max-height: 150px; overflow-y: auto; border: 1px solid var(--line-2); border-radius: 6px; }
 .fm-order > li { display: flex; align-items: center; gap: 6px; padding: 1px 4px 1px 8px; font-size: 12.5px; color: var(--fg); }
+.fm-order > li[draggable] { cursor: grab; }
+.fm-order > li.fm-order-drag { opacity: 0.45; }
+.fm-order > li.fm-order-before { box-shadow: inset 0 2px 0 var(--accent); }
+.fm-order > li.fm-order-after { box-shadow: inset 0 -2px 0 var(--accent); }
+.fm-order-foot { display: flex; align-items: center; gap: 8px; margin-top: 5px; min-height: 24px; font-size: 11.5px; color: var(--fg-3); }
 .fm-order-n { flex: none; width: 14px; color: var(--fg-3); font-size: 11px; }
 .fm-order-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fm-order-at { flex: none; color: var(--fg-3); font-size: 11.5px; }

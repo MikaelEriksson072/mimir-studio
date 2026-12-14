@@ -924,4 +924,49 @@ test('Pack in the file manager: several programs packed into one file, which lea
     await expect(row(files(page, 'Right'), 'demo all.prg')).toHaveClass(/cur|was/);
     expect(existsSync(join(workDir, 'out', 'demo all.prg'))).toBe(true);
   });
+
+  await test.step('the rows dragged with the mouse, and ordered by where they load', async () => {
+    await row(files(page, 'Left'), 'music.prg').click();
+    await mark();
+    await page.keyboard.press('Alt+F5');
+    await expect(pack().getByLabel('What is made')).toHaveValue('one');
+    const order = pack().getByRole('list', { name: 'Order of the programs' }).getByRole('listitem');
+    const byLoad = pack().getByRole('button', { name: 'Order by load address' });
+    await expect(order).toHaveText(['1chars.prg$4000-$41ff', '2music.prg$c000-$c0ff', /^3raster-demo\.prg/]);
+    await expect(pack()).toContainText('drag a row, or use its arrows');
+    // by load address: the demo at $0801 first, and the file gets its name
+    await byLoad.click();
+    await expect(order).toHaveText([/^1raster-demo\.prg/, '2chars.prg$4000-$41ff', '3music.prg$c000-$c0ff']);
+    await expect(byLoad).toBeDisabled();
+    await expect(pack()).toContainText('They are in the order of where they load.');
+    await expect(pack().getByLabel('Name of the file written')).toHaveValue('raster-demo-brokkr.prg');
+    // the last row dragged to the top of the first: it is first, and the others move down
+    await order.nth(2).dragTo(order.nth(0), { sourcePosition: { x: 60, y: 10 }, targetPosition: { x: 60, y: 3 } });
+    await expect(order).toHaveText(['1music.prg$c000-$c0ff', /^2raster-demo\.prg/, '3chars.prg$4000-$41ff']);
+    await expect(byLoad).toBeEnabled();
+    await expect(pack().getByLabel('Name of the file written')).toHaveValue('music-brokkr.prg');
+    await expect(pack().getByLabel('What it starts with').locator('option').first()).toHaveText('What Brokkr finds: the SYS of the BASIC line at $0801 ($0810)');
+    // the first row dropped on the lower half of the last: it is last
+    const last = await order.nth(2).boundingBox();
+    await order.nth(0).dragTo(order.nth(2), { sourcePosition: { x: 60, y: 10 }, targetPosition: { x: 60, y: last!.height - 3 } });
+    await expect(order).toHaveText([/^1raster-demo\.prg/, '2chars.prg$4000-$41ff', '3music.prg$c000-$c0ff']);
+    await expect(byLoad).toBeDisabled();
+    // a row dropped on itself, or just before the next one, moves nothing
+    await order.nth(1).dragTo(order.nth(2), { sourcePosition: { x: 60, y: 10 }, targetPosition: { x: 60, y: 3 } });
+    await expect(order).toHaveText([/^1raster-demo\.prg/, '2chars.prg$4000-$41ff', '3music.prg$c000-$c0ff']);
+    await expect(pack().locator('.fm-order-drag, .fm-order-before, .fm-order-after')).toHaveCount(0);
+    // while a row is dragged it is dimmed, and a line shows where it would land
+    const from = (await order.nth(2).boundingBox())!, to = (await order.nth(0).boundingBox())!;
+    await page.mouse.move(from.x + 60, from.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(to.x + 60, to.y + 8, { steps: 5 });
+    await page.mouse.move(to.x + 60, to.y + 3, { steps: 2 });
+    await expect(order.nth(0)).toHaveClass(/fm-order-before/);
+    await expect(order.nth(2)).toHaveClass(/fm-order-drag/);
+    await shot(page, 'files-pack-one-5-drag');
+    await page.mouse.up();
+    await expect(order).toHaveText(['1music.prg$c000-$c0ff', /^2raster-demo\.prg/, '3chars.prg$4000-$41ff']);
+    await expect(pack().locator('.fm-order-drag, .fm-order-before, .fm-order-after')).toHaveCount(0);
+    await pack().getByRole('button', { name: 'Cancel' }).click();
+  });
 });

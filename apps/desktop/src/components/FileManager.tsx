@@ -849,6 +849,17 @@ function MakeAsk({ ask, prefs, inside, otherInside, onGo, onClose, onLook }: {
   /** the program of the look that is ask.list's number k (when every program was read) */
   const progOf = (k: number) => (seen && seen.look.programs.length === n ? seen.look.programs[seen.of.indexOf(k)] ?? null : null);
   const move = (i: number, d: -1 | 1) => setOrder((o) => { const t = [...o]; [t[i], t[i + d]] = [t[i + d], t[i]]; return t; });
+  // a row dragged with the mouse: the place it is taken from, and the place it would land before (n: after the last)
+  const dragFrom = useRef<number | null>(null), [drag, setDrag] = useState<{ from: number; to: number | null } | null>(null);
+  /** where a row dropped on the row at i lands: before it, or after it when the pointer is in its lower half */
+  const landing = (i: number, e: DragEvent): number => { const r = e.currentTarget.getBoundingClientRect(); return e.clientY > r.top + r.height / 2 ? i + 1 : i; };
+  const put = (from: number, to: number) => setOrder((o) => { if (to === from || to === from + 1) return o; const t = [...o], [x] = t.splice(from, 1); t.splice(to > from ? to - 1 : to, 0, x); return t; });
+  const dragDone = () => { dragFrom.current = null; setDrag(null); };
+  // (a landing that moves nothing is not shown)
+  const lands = drag && drag.to != null && drag.to !== drag.from && drag.to !== drag.from + 1 ? drag.to : null;
+  // the programs by where they load, lowest first; two that load at the same address stay as they are
+  const byLoad = seen && seen.look.programs.length === n ? [...order].sort((a, b) => (progOf(a)?.load ?? 0) - (progOf(b)?.load ?? 0)) : null;
+  const isByLoad = byLoad != null && byLoad.every((k, i) => k === order[i]);
   const where = ask.here == null ? 'other' : ask.other == null ? 'here' : p.where, toInside = where === 'here' ? inside : otherInside;
   // several programs: a file for each, or one file that holds them all, in the order chosen
   const one = several && p.one, single = n === 1 || one;
@@ -877,19 +888,25 @@ function MakeAsk({ ask, prefs, inside, otherInside, onGo, onClose, onLook }: {
             : ' run in Sindri\'s emulated C64 until the program it holds is unpacked, and that program is written as a file. Sindri knows Brokkr\'s files, Exomizer\'s and the older packers\'; a program that is not packed is said to be, and nothing is written of it.'}</p>
         {several && <label className="field">Makes<select value={one ? 'one' : 'each'} aria-label="What is made" onChange={e => setP({ ...p, one: e.target.value === 'one' })}>
           <option value="each">A file for each program</option><option value="one">One file of all {n}: loaded together, one started</option></select></label>}
-        {one && <div className="field">Order they are put in memory: a later one's bytes are over an earlier one's
+        {one && <div className="field">Order they are put in memory (drag a row, or use its arrows): a later one's bytes are over an earlier one's
           <ol className="fm-order" aria-label="Order of the programs">
             {order.map((k, i) => {
               const e = ask.list[k], g = progOf(k);
               return (
-                <li key={e.id}>
+                <li key={e.id} draggable className={cx(drag?.from === i && 'fm-order-drag', lands === i && 'fm-order-before', lands === n && i === n - 1 && 'fm-order-after')}
+                  onDragStart={(ev) => { ev.stopPropagation(); dragFrom.current = i; setDrag({ from: i, to: null }); ev.dataTransfer.setData('application/x-mimir-order', e.name); ev.dataTransfer.effectAllowed = 'move'; }}
+                  onDragOver={(ev) => { if (dragFrom.current == null) return; ev.preventDefault(); ev.stopPropagation(); ev.dataTransfer.dropEffect = 'move'; const to = landing(i, ev); setDrag(d => (d && d.to !== to ? { ...d, to } : d)); }}
+                  onDrop={(ev) => { const from = dragFrom.current; if (from == null) return; ev.preventDefault(); ev.stopPropagation(); put(from, landing(i, ev)); dragDone(); }}
+                  onDragEnd={dragDone}>
                   <span className="fm-order-n">{i + 1}</span><span className="mono fm-order-name">{e.name}</span><span className="mono fm-order-at">{g ? span(g.load, g.end) : ''}</span>
                   <button type="button" className="icon-btn" disabled={i === 0} onClick={() => move(i, -1)} title="Earlier" aria-label={`Move ${e.name} up`}><Icon name="up" size={14} /></button>
                   <button type="button" className="icon-btn" disabled={i === n - 1} onClick={() => move(i, 1)} title="Later" aria-label={`Move ${e.name} down`}><Icon name="down" size={14} /></button>
                 </li>
               );
             })}
-          </ol></div>}
+          </ol>
+          <div className="fm-order-foot"><button type="button" className="btn small" disabled={!byLoad || isByLoad} onClick={() => { if (byLoad) setOrder(byLoad); }}
+            title="The program that loads lowest first, the one that loads highest last">Order by load address</button>{isByLoad ? 'They are in the order of where they load.' : ''}</div></div>}
         {pack && <label className="field">Format<select value={p.format} aria-label="Format" onChange={e => setP({ ...p, format: e.target.value as PackFormat })}>{FORMATS.map(f => <option key={f.value} value={f.value}>{f.label}</option>)}</select></label>}
         {pack && <label className="field">Effort<select value={p.effort} aria-label="Effort" onChange={e => setP({ ...p, effort: e.target.value as PackEffort })}>{EFFORTS.map(f => <option key={f.value} value={f.value}>{f.label}</option>)}</select></label>}
         {one && <label className="field">Starts with, after decrunching<select value={startAs} aria-label="What it starts with" onChange={e => setStartAs(e.target.value)}>
