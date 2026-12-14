@@ -13,7 +13,7 @@ import { filesSchema, ultimateSchema } from '../electron/main/schemas';
 import type { FmListing, FmPlace, FmRequest, FmResult } from '../shared/ipc';
 
 let root = '', ftp: FakeFtp, files: Files;
-const trashed: string[] = [], droppedAt: [string, string][] = [], unpackedWith: (number | null)[] = [];
+const trashed: string[] = [], droppedAt: [string, string][] = [], unpackedWith: (number | null)[] = [], allowed: string[] = [];
 const settings: ToolchainSettings = { ...DEFAULT_SETTINGS, ultimateHost: '127.0.0.1', ultimatePassword: 'secret' };
 const prg = (load: number, n: number, fill = 0xea) => { const b = new Uint8Array(n + 2).fill(fill); b[0] = load & 255; b[1] = load >> 8; return b; };
 const here = (...parts: string[]): FmPlace => ({ dev: 'pc', path: join(root, ...parts) });
@@ -35,6 +35,7 @@ beforeAll(async () => {
     settings: () => settings, reveal: () => undefined, folders: () => [{ label: 'Test', path: root }, { label: 'Gone', path: join(root, 'no-such') }],
     trash: async (p) => { trashed.push(p); await rm(p, { recursive: true }); },
     dropped: (dir, name) => { droppedAt.push([dir, name]); },
+    allow: dir => { allowed.push(dir); },
     // (the app runs these in worker threads; here they run in the test, Sindri with its stand-in ROMs)
     pack: req => packWithBrokkr(req.files, req.prefs),
     unpack: async (prg, disk) => { unpackedWith.push(disk ? disk.length : null); return unpackPrg(prg, null, disk); },
@@ -276,6 +277,52 @@ describe('the file manager on this computer', () => {
     expect(droppedAt).toEqual([[join(root, 'work'), 'game.d64'], [join(root, 'work', 'sub'), '']]);
     expect(['a.d64', 'B.G64', 'c.d71', 'd.d81', 'e.tap', 'f.T64', 'g.mimir.json', 'h.prg', 'i.vsf', 'j.crt', 'k'].map(recentKindOfFile)).toEqual(['disk', 'disk', 'disk', 'disk', 'tape', 'tape', 'project', 'prg', 'prg', 'prg', 'prg']);
     expect(filesSchema.safeParse({ op: 'locate', path: 'C:\\x', dialogs: 'yes' }).success).toBe(false);
+  });
+
+  it('finds the Assembler project a source opened in Mimir is in, and allows only the folder it opens (mimir)', async () => {
+    const m = (...p: string[]) => join(root, 'mimir', ...p);
+    const project = (asm: boolean) => JSON.stringify({ version: 1, name: 'x', files: [], ...(asm ? { asm: { lang: 'kickass', main: null } } : {}) });
+    await mkdir(m('game', 'src', 'lib'), { recursive: true });
+    await mkdir(m('loose'), { recursive: true });
+    await mkdir(m('reasm', 'export'), { recursive: true });
+    await writeFile(m('game', 'game.mimir.json'), project(true));
+    await writeFile(m('game', 'other.mimir.json'), project(false));
+    await writeFile(m('game', 'main.asm'), '* = $0801\n');
+    await writeFile(m('game', 'src', 'lib', 'macros.asm'), '.macro x() {}\n');
+    await writeFile(m('game', 'build.bat'), 'java -jar kickass.jar main.asm\n');
+    await writeFile(m('loose', 'demo.s'), '* = $1000\n');
+    await writeFile(m('loose', 'notes.txt'), 'notes\n');
+    await writeFile(m('reasm', 'reasm.mimir.json'), project(false));
+    await writeFile(m('reasm', 'reasm.asm'), '* = $0801\n');
+    await writeFile(m('reasm', 'export', 'reasm.asm'), '* = $0801\n');
+    allowed.length = 0;
+    // a source in the project's folder, and two folders down: the project (the file named after the folder, though another is there)
+    expect(await ask({ op: 'mimir', path: m('game', 'main.asm') })).toEqual({ ok: true, path: m('game', 'main.asm'), asm: { dir: m('game'), file: m('game', 'game.mimir.json') } });
+    expect((await ask({ op: 'mimir', path: m('game', 'src', 'lib', 'macros.asm') })).asm).toEqual({ dir: m('game'), file: m('game', 'game.mimir.json') });
+    // a text file of the project's folder: its project too
+    expect((await ask({ op: 'mimir', path: m('game', 'build.bat') })).asm).toEqual({ dir: m('game'), file: m('game', 'game.mimir.json') });
+    expect(allowed).toEqual([m('game'), m('game'), m('game')]);
+    // a source with no project above it: its folder becomes one (no project file yet); a text file there has none, and nothing is allowed for it
+    allowed.length = 0;
+    expect((await ask({ op: 'mimir', path: m('loose', 'demo.s') })).asm).toEqual({ dir: m('loose'), file: null });
+    expect(await ask({ op: 'mimir', path: m('loose', 'notes.txt') })).toEqual({ ok: true, path: m('loose', 'notes.txt') });
+    expect(allowed).toEqual([m('loose')]);
+    // a re-assembler project's own folder is not taken; a folder below it becomes an Assembler project of its own
+    allowed.length = 0;
+    await expect(ask({ op: 'mimir', path: m('reasm', 'reasm.asm') })).rejects.toThrow(/reasm\.asm is in the folder of the project x \(reasm\.mimir\.json\), which is a project of the re-assembler/);
+    expect((await ask({ op: 'mimir', path: m('reasm', 'export', 'reasm.asm') })).asm).toEqual({ dir: m('reasm', 'export'), file: null });
+    expect(allowed).toEqual([m('reasm', 'export')]);
+    // a project file: its folder; what is none of these, a folder, a relative path and a file that is not there are refused
+    allowed.length = 0;
+    expect(await ask({ op: 'mimir', path: m('reasm', 'reasm.mimir.json') })).toEqual({ ok: true, path: m('reasm', 'reasm.mimir.json') });
+    expect(allowed).toEqual([m('reasm')]);
+    allowed.length = 0;
+    await expect(ask({ op: 'mimir', path: join(root, 'work', 'first.prg') })).rejects.toThrow(/first\.prg is not a project, a source or a text file/);
+    await expect(ask({ op: 'mimir', path: m('game') })).rejects.toThrow(/is not a file that is there/);
+    await expect(ask({ op: 'mimir', path: m('game', 'gone.asm') })).rejects.toThrow(/is not a file that is there/);
+    await expect(ask({ op: 'mimir', path: 'main.asm' })).rejects.toThrow(/Not a path of this computer/);
+    expect(allowed).toEqual([]);
+    expect(filesSchema.safeParse({ op: 'mimir', path: '' }).success).toBe(false);
   });
 
   it('takes no path with a line break in it', () => {

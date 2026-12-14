@@ -3,7 +3,8 @@
  * Assembler (AssemblerView). A project is a folder of its own: its project file and what Mimir writes for it (the Kick Assembler source,
  * the build, the packed file) go there. The New project form is the one "Create a project from this work" shows too. */
 import { useEffect, useState, type FormEvent } from 'react';
-import { ASM_SOURCE, asmTemplate, createProject, demoProject, mainFile, sourceLang, type Project, type ScriptLang } from '@mimir/core';
+import { asmTemplate, createProject, demoProject, type Project, type ScriptLang } from '@mimir/core';
+import { ASM_SETTINGS, asmProjectFile, joinPath } from '../lib/asmopen';
 import { Icon } from '../lib/icons';
 import { cx, errorText } from '../lib/util';
 import { forgetUnsavedWork, unsavedWork, unsavedWorkChanged, useProject, workChanged } from '../store/project';
@@ -38,9 +39,6 @@ export function gitNote(r: ProjectCreateResult): { text: string; bad: boolean } 
   return { text: `, as a git repository${g.nested ? ` of its own inside the repository ${g.nested}` : ''} (the Git tab stages, commits and pushes)`, bad: false };
 }
 
-/** an Assembler project's analysis settings: the normal analysis (the program is known: its code is the code the sources
- *  write), not the deep one a program to re-assemble starts with */
-const ASM_SETTINGS = { deepAnalysis: false } as const;
 /** the folder's .gitignore leaves out what the Assembler's builds and Pack write (out, packed) too (asmGitIgnore);
  *  `existingOnly`: only in a .gitignore that is there (a folder that is a repository) */
 export async function ignoreOut(dir: string, existingOnly = false): Promise<void> {
@@ -50,9 +48,6 @@ export async function ignoreOut(dir: string, existingOnly = false): Promise<void
   const next = asmGitIgnore(r?.text ?? '');
   if (next != null) await kr.assemblerWrite({ dir, path: '.gitignore', text: next }).catch(() => null);
 }
-
-/** `parent` and `name` joined as Windows (or the folder's own separators) writes them */
-const joinPath = (parent: string, name: string) => { const sep = parent.includes('/') && !parent.includes('\\') ? '/' : '\\'; return `${parent.replace(/[\\/]+$/, '')}${sep}${name}`; };
 
 interface NewProjectProps {
   /** the name it starts with */
@@ -301,22 +296,11 @@ export function StartScreen({ resume, onStarted }: StartScreenProps) {
     if (!kr) return;
     const f = await kr.assemblerOpen(path ? { path } : {});
     if (!f) return;
-    const own = f.entries.filter(e => !e.dir && !e.path.includes('/') && /\.mimir\.json$/i.test(e.path));
-    const there = own.find(e => e.path.toLowerCase() === projectFileName(f.name).toLowerCase()) ?? own[0];
-    const file = joinPath(f.dir, there ? there.path : projectFileName(f.name));
-    if (!there) {
-      const problem = projectNameProblem(f.name);
-      if (problem) throw new Error(`${f.name} cannot be a project's name (${problem}): rename the folder`);
-      const sources = f.entries.filter(e => !e.dir && ASM_SOURCE.test(e.path) && e.size <= 1 << 20).slice(0, 200);
-      const texts = await Promise.all(sources.map(e => kr.assemblerRead({ dir: f.dir, path: e.path }).then(r => ({ path: e.path, text: r.text ?? '' }), () => ({ path: e.path, text: '' }))));
-      const main = mainFile(texts), lang = main ? sourceLang(texts.find(t => t.path === main)?.text ?? '') : 'kickass';
-      const project = createProject({ name: f.name, files: [], settings: { ...settings(), ...ASM_SETTINGS }, asm: { lang, main: null } });
-      await kr.saveProject({ project, path: file });
-    }
+    const { file, made } = await asmProjectFile(f, settings());
     const r = await kr.openProject({ path: file });
     if (!r) return;
     enter(r.project, r.home);
-    onStarted(there ? `Opened the project ${r.home.name} (${r.home.dir})` : `${r.home.name} is an Assembler project now: ${projectFileName(r.home.name)} is written in its folder (${r.home.dir})`);
+    onStarted(made ? `${r.home.name} is an Assembler project now: ${projectFileName(r.home.name)} is written in its folder (${r.home.dir})` : `Opened the project ${r.home.name} (${r.home.dir})`);
   };
   const forget = async (r: RecentProject) => {
     if (!kr || !info) return;

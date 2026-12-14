@@ -106,7 +106,10 @@ app.whenReady().then(() => {
     for (const w of appWindows()) w.webContents.send(CHANNELS.fsChanged, { path });
   });
   const recent = new RecentFolders(app.getPath('userData'));
+  const policy = new PathPolicy();
   const files = createFiles({
+    // (Open in Mimir on a project or a source: its folder, as the project or the Assembler opens it there)
+    allow: dir => { policy.allow(dir); },
     settings: () => settings.get(), trash: p => shell.trashItem(p), reveal: (p) => { void shell.openPath(p); },
     dropped: (dir, name) => recent.remember(name ? recentKindOfFile(name) : 'prg', dir),
     // Pack and Unpack: Brokkr and Sindri, each in a worker thread; Sindri with the user's VICE's ROMs, as in the app
@@ -117,7 +120,7 @@ app.whenReady().then(() => {
     ],
   });
   app.on('will-quit', () => files.close());
-  registerIpc({ scripts, policy: new PathPolicy(), settings, recent, media: new KnownMedia(app.getPath('userData')), watcher, isTrustedUrl, quicksave, history, projects, git: new GitService(() => projects.current?.dir ?? null), library, codelib, asm: new AsmStore(app.getPath('userData')), asmWatcher, trash: p => shell.trashItem(p), files });
+  registerIpc({ scripts, policy, settings, recent, media: new KnownMedia(app.getPath('userData')), watcher, isTrustedUrl, quicksave, history, projects, git: new GitService(() => projects.current?.dir ?? null), library, codelib, asm: new AsmStore(app.getPath('userData')), asmWatcher, trash: p => shell.trashItem(p), files });
   buildMenu();
   createWindow();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });

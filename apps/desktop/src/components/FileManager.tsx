@@ -16,6 +16,7 @@ import { C64_PACKED, C64_UNPACKED, c64PackedName, c64UnpackedName, CONTAINER_KIN
 import type { FmEntry, FmListing, FmNewKind, FmPlace, FmProgress, FmReport, FmRequest, FmResult, FmStart } from '../../shared/ipc';
 import { FAV_LABEL_MAX, FAVS_MAX, cleanPlace, favAt, favMove, favsOf, favToggle, favWhere, samePlace, type FmFav } from '../lib/fmfavs';
 import { Icon } from '../lib/icons';
+import { mimirOpenKind, mimirOpenText, type MimirOpenFile } from '../lib/openkind';
 import type { ToastKind } from '../lib/types';
 import { ultimateAsk, ultimateDo, ultimateDriveSaid, ultimateMountDisk, ultimateName, useUltimate } from '../lib/ultimate';
 import { cx, errorText } from '../lib/util';
@@ -29,8 +30,9 @@ export interface FileManagerProps {
   password: string;
   onAddress: (host: string, password: string) => Promise<boolean>;
   toast: Toast;
-  /** files opened in Mimir, as if they were dropped on its window */
-  onOpen: (files: { name: string; bytes: Uint8Array }[]) => void;
+  /** files opened in Mimir by what each is (Open in Mimir): a program analysed, a disk or a tape put in, a source in the
+   *  Assembler, a project file opened */
+  onOpen: (files: MimirOpenFile[]) => void;
   /** the C64 Ultimate window (its address, its password) */
   onUltimate: () => void;
   onClose: () => void;
@@ -446,12 +448,21 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
     if (!r.ok) { toast(r.error, 'err'); return null; }
     return r.bytes ? { name: r.name ?? e.name, bytes: r.bytes } : null;
   };
+  /** the files opened in Mimir as what they are (lib/openkind.ts): read, with their path on this computer; what Mimir
+   *  does not open is not read, and when that is all of them it is said here and the window stays */
   const openInMimir = async (list: FmEntry[], i: 0 | 1 = active) => {
     const files = list.filter(e => e.kind !== 'dir');
     if (!files.length) { toast('Put the cursor on a file to open in Mimir', 'info'); return; }
     if (files.length > 16) { toast('16 files at most are opened at once', 'warn'); return; }
-    const out: { name: string; bytes: Uint8Array }[] = [];
-    for (const e of files) { const f = await read(i, e); if (!f) return; out.push(f); }
+    const p = live.current[i].place, out: MimirOpenFile[] = [];
+    for (const e of files) {
+      const kind = mimirOpenKind(e);
+      if (kind.mode === 'none') { out.push({ name: e.name, bytes: new Uint8Array(0), kind, path: null }); continue; }
+      const f = await read(i, e);
+      if (!f) return;
+      out.push({ ...f, kind, path: p.dev === 'pc' && !p.inside ? join(p, e.id) : null });
+    }
+    if (out.every(f => f.kind.mode === 'none')) { toast(mimirOpenText(out[0].name, out[0].kind), 'warn'); return; }
     onOpen(out);
     onClose();
   };
@@ -735,6 +746,10 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
     drivesAsked.current = true;
     void ultimateAsk({ op: 'info' }).then(r => { if (r.ok && r.drives) useUltimate.getState().set({ drives: r.drives, ...(r.at ? { at: r.at } : {}), ...(r.info ? { info: r.info } : {}) }); });
   }, [forDisk, host, ult.drives.length, ult.busy]);
+  // (what Open in Mimir does: with one file, what it opens that file as)
+  const openFiles = mine.filter(e => e.kind !== 'dir');
+  const openTip = openFiles.length === 1 ? `Open in Mimir by what it is. ${mimirOpenText(openFiles[0].name, mimirOpenKind(openFiles[0]))}`
+    : 'Open the files in Mimir by what each is: a program (a .prg, a .p00, a picture\'s file, a .sid, a snapshot or a cartridge) analysed in the re-assembler with the Analysis overview, a disk image or a tape in Mimir\'s drive or datasette, a source in the Assembler (the Assembler project of its folder), a project file as the project';
   const sendTip = forDisk
     ? `Put the disk image in drive A of the C64 Ultimate on the network${driveA?.bus ? `, device ${driveA.bus} on its serial bus` : ''}${driveA && !driveA.enabled ? ' (switched off on the device: switch it on in the C64 Ultimate window)' : ''}, not in a drive of this computer. A file of the device's own goes in as the file itself, so what the C64 saves is written to it; a file of this computer's is sent as a copy`
     : 'To the C64 Ultimate: a program is run, a cartridge started, a .sid or .mod played, a disk image put in drive A (a file of the device\'s own as the file itself, another as a copy)';
@@ -764,7 +779,7 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
               <button className="btn small" disabled={busy || !mine.some(isProgram)} onClick={() => askMake('pack')} title="Pack the programs marked (else the one under the cursor) with Brokkr (Alt+F5): each into a self-extracting file of its own, or all of them into one, which decrunches itself when it is run, written beside it or on the other side"><Icon name="pack" size={13} /> Pack…</button>
               <button className="btn small" disabled={busy || !mine.some(isProgram)} onClick={() => askMake('unpack')} title="Unpack the packed programs marked (else the one under the cursor) with Sindri (Alt+F9): each is run in an emulated C64 until the program it holds is unpacked, and that program is written beside it or on the other side. Sindri knows Brokkr's files, Exomizer's and the older packers'"><Icon name="expand" size={13} /> Unpack…</button>
               <span className="fm-gap" />
-              <button className="btn small" disabled={busy || !mine.some(e => e.kind !== 'dir')} onClick={() => void openInMimir(mine)} title="Open the files in Mimir, as if they were dropped on its window: a program is disassembled, a disk or a tape mounted"><Icon name="doc" size={13} /> Open in Mimir</button>
+              <button className="btn small" disabled={busy || !mine.some(e => e.kind !== 'dir')} onClick={() => void openInMimir(mine)} title={openTip}><Icon name="doc" size={13} /> Open in Mimir</button>
               <button className="btn small" disabled={busy || !canSend || !!ult.busy} onClick={() => void toUltimate()} title={sendTip}><Icon name="ultimate" size={13} /> {sendWhat}</button>
               <span className="grow" />
               <label className="fm-as" title="How a C64 file is written in a folder: as name.prg (.seq, .usr), or as a PC64 file (.p00, .s00, .u00), which keeps the name's own bytes">Out of an image as

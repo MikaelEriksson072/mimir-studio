@@ -10,6 +10,7 @@ import type { Locator, Page } from '@playwright/test';
 import { expect, repoDir, test } from './fixtures';
 import { toast, waitForListing } from './helpers';
 import { containerList, containerNew } from '../../../packages/core/src/c64/container';
+import { makePsid } from '../../../packages/core/src/c64/psid';
 import { fakeFtp, type FakeFtp } from '../../../packages/core/test/helpers/fake-ftp';
 import { fakeUltimate } from '../../../packages/core/test/helpers/fake-ultimate';
 
@@ -216,12 +217,87 @@ test('the file manager on this computer: a disk image made and gone into, files 
     await expect(win(page)).toBeVisible();
   });
 
-  await test.step('Open in Mimir opens the file as if it were dropped on the window', async () => {
+  await test.step('Open in Mimir opens a program in the re-assembler', async () => {
     await row(files(page, 'Left'), 'spin.prg').click();
     await command(page, 'Open in Mimir').click();
     await expect(win(page)).toBeHidden();
     await expect(toast(page, /spin\.prg/)).toBeVisible();
     await waitForListing(page);
+  });
+});
+
+test('Open in Mimir opens each file as what it is: a program or a .sid analysed with the overview, a source in the Assembler with its folder\'s project, a project file as the project; what Mimir does not open is said', async ({ page, workDir }) => {
+  writeFileSync(join(workDir, 'spin.prg'), Uint8Array.from(SPIN));
+  // (init rts at $1000, play inc $d020 / rts at $1003)
+  writeFileSync(join(workDir, 'tune.sid'), makePsid(Uint8Array.from([0x60, 0xea, 0xea, 0xee, 0x20, 0xd0, 0x60]), 0x1000, 0x1000, 0x1003, 'Tune'));
+  writeFileSync(join(workDir, 'shot.png'), new Uint8Array(40));
+  mkdirSync(join(workDir, 'asmdemo', 'lib'), { recursive: true });
+  writeFileSync(join(workDir, 'asmdemo', 'main.asm'), '* = $0801 "main"\n        BasicUpstart2(start)\nstart:  inc $d020\n        jmp start\n#import "lib/irq.asm"\n');
+  writeFileSync(join(workDir, 'asmdemo', 'lib', 'irq.asm'), '// the interrupt\nirq:    rti\n');
+  const overview = page.getByRole('dialog', { name: 'Analysis overview' });
+  const shownTab = page.getByRole('tablist', { name: 'Open files' }).getByRole('tab', { selected: true });
+  /** the file opened in Mimir from the left side of Files, in the folder `dir` */
+  const open = async (dir: string, ...marked: string[]) => {
+    await titleButton(page).click();
+    await goTo(page, 'Left', dir);
+    if (marked.length === 1) await row(files(page, 'Left'), marked[0]).click();
+    else for (const name of marked) await row(files(page, 'Left'), name).click({ modifiers: ['Control'] });
+  };
+  await waitForListing(page);
+
+  await test.step('a .sid: its music analysed where it loads, init and play traced, and the overview opens though Settings have it off', async () => {
+    await open(workDir, 'tune.sid');
+    await expect(command(page, 'Open in Mimir')).toHaveAttribute('title', /tune\.sid: its music, at the address the \.sid loads it to, with init and play as entry points analysed in the re-assembler/);
+    await command(page, 'Open in Mimir').click();
+    await expect(win(page)).toBeHidden();
+    await expect(toast(page, 'Loaded the music of tune.sid ("Tune") at $1000-$1006 as tune.prg: init $1000, play $1003, traced from there')).toBeVisible();
+    await expect(overview).toBeVisible({ timeout: 30_000 });
+    await page.keyboard.press('Escape');
+    await expect(overview).toBeHidden();
+  });
+
+  await test.step('a source: its folder becomes an Assembler project, the file shown in it', async () => {
+    await open(join(workDir, 'asmdemo'), 'main.asm');
+    await expect(command(page, 'Open in Mimir')).toHaveAttribute('title', /main\.asm opens in the Assembler/);
+    await command(page, 'Open in Mimir').click();
+    await expect(win(page)).toBeHidden();
+    await expect(toast(page, `asmdemo is an Assembler project now: asmdemo.mimir.json is written in its folder (${join(workDir, 'asmdemo')}), and main.asm is open in it`)).toBeVisible();
+    await expect(shownTab).toContainText('main.asm');
+    expect(JSON.parse(readFileSync(join(workDir, 'asmdemo', 'asmdemo.mimir.json'), 'utf8')).asm).toBeTruthy();
+  });
+
+  await test.step('a source in a folder below: the Assembler project open shows it', async () => {
+    await open(join(workDir, 'asmdemo', 'lib'), 'irq.asm');
+    await command(page, 'Open in Mimir').click();
+    await expect(win(page)).toBeHidden();
+    await expect(shownTab).toContainText('irq.asm');
+    await expect(page.getByRole('tablist', { name: 'Open files' }).getByRole('tab', { name: /main\.asm/ })).toBeVisible();
+  });
+
+  await test.step('a program while the Assembler project is open: the project is closed, saved, and the program analysed with the overview', async () => {
+    await open(workDir, 'spin.prg');
+    await command(page, 'Open in Mimir').click();
+    await expect(toast(page, 'The Assembler project asmdemo is closed, saved as it was: the program opens in the re-assembler without a project (Save makes a project of it)')).toBeVisible();
+    await expect(toast(page, /Loaded spin\.prg at \$0801/)).toBeVisible();
+    await expect(overview).toBeVisible({ timeout: 30_000 });
+    await page.keyboard.press('Escape');
+    await waitForListing(page);
+  });
+
+  await test.step('the project file opens the project again; a picture of this computer\'s and two kinds marked together are said', async () => {
+    await open(join(workDir, 'asmdemo'), 'asmdemo.mimir.json');
+    await command(page, 'Open in Mimir').click();
+    await expect(toast(page, `Opened the project asmdemo (${join(workDir, 'asmdemo')})`)).toBeVisible();
+    await expect(shownTab).toContainText('irq.asm');
+    await open(workDir, 'shot.png');
+    await command(page, 'Open in Mimir').click();
+    await expect(toast(page, /^shot\.png is not opened in Mimir: a picture of this computer's: Mimir opens C64 pictures/)).toBeVisible();
+    await expect(win(page)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(win(page)).toBeHidden();
+    await open(join(workDir, 'asmdemo'), 'main.asm', 'asmdemo.mimir.json');
+    await command(page, 'Open in Mimir').click();
+    await expect(toast(page, /^Open one kind at a time: sources \(main\.asm\) open in the Assembler, a project file \(asmdemo\.mimir\.json\) as its project\. Mark only one kind$/)).toBeVisible();
   });
 });
 

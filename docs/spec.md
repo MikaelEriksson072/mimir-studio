@@ -11935,7 +11935,8 @@ sektorkedja för sektorkedja mot c1541 för d64, d71 och d81 — och katalogen s
 
 **Kommandona** utöver tangenternas: *New disk…* (en ny, tom D64, D71, D81, T64, TAP eller LNX i mappen, på datorn
 eller på enheten), *Edit directory…* (nedan), *Info* (vad raden är: block, byte, laddadress, namnets byte, en
-avbilds slag och lediga block), *Open in Mimir* (filerna öppnas som om de släpptes på fönstret) och knappen till
+avbilds slag och lediga block), *Open in Mimir* (varje fil öppnas som det den är: ett program analyseras, en källa
+öppnas i Assemblern, en avbild sätts i; nedan) och knappen till
 enheten, som heter efter vad raden är: *Run on the Ultimate* (ett program: återställs, läggs i minnet, RUN),
 *Start on the Ultimate* (`.crt`), *Play on the Ultimate* (`.sid`, `.mod`), *Into the Ultimate's drive A (8)* (en
 diskavbild; numret är stationens på enhetens seriella buss, nedan). En
@@ -11946,7 +11947,7 @@ datorn går dit som en kopia, som förut.
 Det som tas bort på datorn går till **papperskorgen**; på enheten och i en avbild är det borta (fönstret frågar
 först och säger vilket). Kanalen är undantaget från sökvägspolicyn (4.2): en filhanterare går dit användaren går,
 så den listar och ändrar vilken mapp som helst på datorn; inget den läser läggs till de mappar andra kanaler får
-använda.
+använda, utom mappen till en källa eller ett projekt som öppnas i Mimir därifrån (*Open in Mimir*, nedan).
 
 **FTP** (`packages/core/src/node/ftp.ts`, `FtpClient`): en egen klient för det enhetens server kan (firmwarens
 `software/network/ftpd.cc`): `USER`/`PASS` (lösenordet är nätverkslösenordet; fel ger `530` och sägs med var det
@@ -12352,6 +12353,65 @@ station B, som är avslagen i den efterbildade enheten, *(device 9)* och raden o
 `mount`), e2e `files.spec.ts` (toasten med *(device 8)* och raden om en avslagen station) och `ultimate.spec.ts`
 (toasterna från fönstret, Build & Run och diskknapparna, loggen, raden under knapparna, och i *Next disk* med
 station A avslagen toasten och `…, switched off`).
+
+**Open in Mimir öppnar filen som det den är** (användaren 2026-12-14: "om man trycker på 'open in mimir'. kolla
+vad det är för typ man försöker öppna och välj rätt mimir läge. till exempel: slutar med .prg, öppna så vi kan
+analysera den (och öppna Analysis overview), .asm öppna med assembler. osv.)"). Förut gick filerna som om de släpptes
+på fönstret: allt som inte var en avbild, ett band eller en `.json` öppnades som ett program (en `.sid` med sitt
+huvud som laddadress, en `.p00` med sitt), och i ett Assembler-projekt kopierades de in i dess mapp. Nu avgör namnet
+(i en avbild, ett band eller ett arkiv: C64-filens typ) läget (`mimirOpenKind` i `lib/openkind.ts`):
+
+| Filen | Läget |
+|---|---|
+| `.prg`, en bilds fil (`.koa`, `.kla`, `.art`, `.ocp`, `.dd` …), en fil utan eller med okänt efternamn, en PRG i en avbild | analyseras i återassembleraren |
+| `.p00` (PC64) | programmet i den, under sitt C64-namn |
+| `.sid` | musiken där filen laddar den, *init* och *play* som ingångar (`tune.prg`; toasten säger adresserna och låtarna) |
+| `.vsf`, `.crt` | snapshoten, cartridgen, som förut |
+| `.d64`, `.g64`, `.tap`, `.t64` | i Mimirs station eller bandspelare, som förut |
+| en källfil (`ASM_SOURCE`: `.asm`, `.s`, `.inc` …) på datorn | Assemblern, med projektet den hör till |
+| en textfil (`ASM_TEXT`: `.txt`, `.bat`, `Makefile` …) på datorn | Assemblern, när den ligger i ett Assembler-projekts mapp |
+| `.json` | projektet |
+| `.d71`, `.d81`, `.lnx`, en SEQ/USR/REL, `.s00`, en bild från datorn, ett arkiv, en `.exe`, ett dokument, ljud | öppnas inte; sägs, med varför |
+
+Ett **program** analyseras utan projekt och **översikten** (14.1b) öppnas när analysen är klar, också när den är
+avslagen i inställningarna (`addFiles` med `overview`, `overviewFor.force`). Är ett **Assembler-projekt** öppet
+stängs det först (det skrivs och sparas som det är; har arbetet utan projekt som fönstret håller ändringar frågas
+det först, som när ett projekt lämnas för filer), och en toast säger det; programmen läses innan projektet stängs, så
+en fil som inte går att läsa inte stänger det. Diskar och band sätts i som förut, också i ett Assembler-projekt.
+
+En **källfil** öppnar det Assembler-projekt den ligger i: main (`files:call` med `op: 'mimir'`) letar efter en
+projektfil i filens mapp och upp till tre mappar ovanför (`src/`, `lib/` …); den första mappen med en projektfil
+avgör. Är det ett Assembler-projekts (`asm` satt) öppnas det; är det en återassemblerares projektfil i filens egen
+mapp vägras det med varför (Assemblern skulle ta den för sin egen); annars blir **filens mapp ett Assembler-projekt**
+som med Starts *Open folder…* (projektfilen skrivs i mappen, assemblern efter huvudfilen; `asmProjectFile` i
+`lib/asmopen.ts`, som Start nu också använder). Filerna läggs i projektets flikar och den första visas; är projektet
+redan öppet visas filen där (`request('line')`). En textfil som inte ligger i ett Assembler-projekt öppnas inte. En
+källfil som inte är datorns (på enheten, i en avbild) kopieras in i det öppna Assembler-projektet, som en släppt fil;
+utan ett sådant sägs att Assemblern öppnar en mapp på datorn. En **projektfil** på datorn öppnas som projektet med
+sin sökväg; en på enheten blir arbete utan projekt, som en släppt. Olika slag markerade tillsammans (källor och
+program, en projektfil och annat) öppnas inte: toasten säger vad varje slag gör och ber om ett i taget.
+
+**Sökvägspolicyn**: mappen till en källa eller ett projekt som öppnas så får de andra kanalerna använda (`FilesDeps.allow`,
+`PathPolicy.allow` i main), så Assemblern och projektet kan öppna den; det är ingen ny makt, eftersom
+filhanterarens kanal redan når vilken mapp som helst. En textfil utan projekt, och allt annat filhanteraren läser,
+släpper inte fram något. Knappens **tips** säger vad filen under markören öppnas som (`mimirOpenText`); med flera
+markerade säger det reglerna. Enter i listan öppnar som förut bara program (`.prg`, `.p00`, `.crt`, `.vsf`, en PRG i en
+avbild), men en `.p00` blir nu programmet i den.
+
+Mina val, inte användarens ord: tabellen utom `.prg` och `.asm` (bilders filer och filer utan efternamn som
+program, `.sid` som musik vid sin adress, `.d71`/`.d81` vägrade med hänvisning till Enter), att översikten öppnas
+också när den är avslagen, att ett Assembler-projekt stängs för ett program, uppletningen tre mappar upp, att en
+återassemblerares projektmapp vägras, att olika slag inte öppnas tillsammans. Inte byggt: Enter på en källa eller en
+`.sid` (Enter är som förut), en `.d81` för skripten (Mimirs station är en 1541), sökvägen till en disk som sätts i
+så (den sätts i utan, som en släppt). Testat:
+`apps/desktop/test/openkind.test.ts` (5 tester: varje slag, C64-filer efter typ, varför, meningarna),
+`files.test.ts` (`mimir`: en källa i projektets mapp och två mappar ner, en textfil i projektet, projektfilen som
+heter som mappen fast en annan finns, en källa utan projekt och en textfil där, en återassemblerares mapp vägrad och
+mappen under den ett eget projekt, en projektfil, det som vägras, och exakt vilka mappar som släpps fram) och e2e
+`files.spec.ts` (ett nytt test: en `.sid` med toasten och översikten fast fixturen slagit av den, en källa vars mapp
+blir ett Assembler-projekt med filen visad, en källa i en undermapp som det öppna projektet visar, ett program medan
+projektet är öppet med toasten om att det stängts och översikten, projektfilen som öppnar projektet igen, en `.png`
+som sägs medan fönstret står kvar, och två slag markerade).
 
 
 ### 13.6 Terminal

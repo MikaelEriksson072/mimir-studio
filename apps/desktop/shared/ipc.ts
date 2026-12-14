@@ -480,6 +480,10 @@ export type FmRequest =
    *  name there; a folder's own listing with no name */
   /** `dialogs`: the folder is also where the file dialogs of the file's kind open next (a file dropped on Mimir's window) */
   | { op: 'locate'; path: string; dialogs?: boolean }
+  /** a file of this computer opened in Mimir by its path (Open in Mimir): a project file, a source or a text file. A
+   *  project's folder is one the other channels may use from then on; a source's or a text file's answer says the
+   *  Assembler project it belongs to (`asm`) */
+  | { op: 'mimir'; path: string }
   | { op: 'rename'; at: FmPlace; id: string; to: string; /** a C64 name's 16 bytes, in place of `to` */ raw?: Uint8Array }
   /** a new, empty disk image, tape or archive in a folder: `file` its file name, `name` and `id` a disk's own */
   | { op: 'new'; at: FmPlace; kind: FmNewKind; file: string; name: string; id: string }
@@ -516,6 +520,10 @@ export type FmResult =
     report?: FmReport[];
     /** `packlook`: what the programs come to as one file */
     look?: FilesLook;
+    /** `mimir`: the file's full path, and for a source or a text file the Assembler project it belongs to: its folder
+     *  and its project file (null: the source's folder has none yet, and becomes one); missing: none (a text file) */
+    path?: string;
+    asm?: { dir: string; file: string | null };
   }
   | { ok: false; error: string; /** `address`: no C64 Ultimate is set; `password`: it wants its network password */ kind?: 'address' | 'password' | 'cancelled' };
 /** a file packed or unpacked: its name, the name of what was written of it, and what came of it */

@@ -10,7 +10,7 @@ import {
   gfxToData, keepCutTypes, markIdOf, moveFrom, splitBlock, type BlockResize,
   formatOverride, openC64File, reasmTapeLoad, reasmDiskLoad, startsAsItLoads, repairKeyTrack, readOceanDisk, type OceanDisk, overwritesSystemArea, coversReadyScreen, parseVsf, patchSnapshot, editRanges, showcaseProject, parseD64, parsePrg, pastEndText, projectNameFor, unpackedName, rangeCover, bitfireFileName, boozeFileName, readBitfireDisk, readBoozeDisk, readCovertDisk, readIfflDisk, IFFL_PACKER, ifflPartName, ifflPieceName, ifflPiecePrg, covertDiskFile, covertFileName, covertFilePrg, covertScript, covertScriptText, covertSummary, covertUnpackedName, dlocFileName, dlocFilePrg, dlocScript, dlocScriptText, dlocSummary, dlocUnpackedName, readDlocDisk, readD64File, readKrillDisk, cc1541Script, krillPackerName, krillScriptText, krillDiskPrg, krillFileName, krillFilePrg, krillUnpackedName, readSparkleDisk, sparkleChunkName, sparkleChunkPrg, sparkleScript, pirateSlayerFileList, pirateSlayerFileName, pirateSlayerPrg, readPirateSlayerDisk, paraProtectFileList, paraProtectPrg, readParaProtectDisk, diskSpeedFileList, diskSpeedPrg, readDiskSpeedDisk, writeDiskFile, readSpindleDisk, readTape, replaceTapeFile, tapeBoot, tapeFileName, tapeToolScript, writeT64, spinChunkName, spinScript, d64writeScript, boozeFileList, projectTextFiles, shellWord, SYSTEM_AREA, READY_SCREEN, START_STUB, textLabel, TOOLCHAIN_KEYS, validLabel, withId, ASSEMBLERS, assemblerOf, isLabelDefinition, labelFor,
   patchAt, patchEnd, patchesOn, patchFileName, patchPrg, planPatch, switchPatch, withoutPatch, withPatch, cheatName, cheatRuns, type Cheat, notPacked, packedData, packerNames, unpackLog, ioSummary, sidPlayer, musicPlayData, musicSidFile, decode, zpPairable,
-  charsetFile, libraryStem, parsePsid, sidWithTexts, spriteFile, writeSnapshot, findPictureColors, type LibraryColors, type LibraryItem, type LibraryKind, type LibrarySource,
+  charsetFile, libraryStem, parsePsid, readPc64, sidWithTexts, spriteFile, writeSnapshot, findPictureColors, type LibraryColors, type LibraryItem, type LibraryKind, type LibrarySource,
   addReloc, loadAddress, loadRange, moveReloc, relocAt, relocLoadedAt, removeReloc, type Reloc,
   addJunk, junkPlan, removeJunk, type JunkArea,
   removeViewOffset, setViewOffset, shiftText, shownAddress, shownTarget, viewOffsetAt, type ViewOffset,
@@ -37,7 +37,9 @@ import { runScriptInWorker, stopScript, type ScriptRunOpts } from './lib/scriptr
 import { setGuiHandlers, type GuiAppHandlers } from './lib/scriptgui';
 import { RunOnFilesModal, RunValuesModal, type FilesRunBusy, type FilesRunThen, type ScriptFileChoice } from './components/ScriptFiles';
 import { exportWorker, useAnalysis, verifyInWorker } from './lib/analysis';
-import { PROJECT_FOLDERS } from '../shared/projects';
+import { PROJECT_FOLDERS, projectFileName } from '../shared/projects';
+import { asmProjectFile } from './lib/asmopen';
+import { mimirOpenText, type MimirOpenFile } from './lib/openkind';
 import { bankAdr, cx, errorText, filesKey, ROW, store, uid, wheelSideways } from './lib/util';
 import { mediaKept, mediaWanted } from './lib/media';
 import { attachC64CartAgain, detachC64Cart, leaveC64CartStart, pickC64Cart, useC64Cart } from './lib/c64cart';
@@ -96,7 +98,7 @@ import { Inspector } from './components/Inspector';
 import { AsmBlockType } from './components/AsmBlockType';
 import { BitfirePanel, BoozePanel, BOTTOM_TABS, BuildPanel, CovertPanel, DlocPanel, IfflPanel, KrillPanel, LogList, MessagesPanel, DiskSpeedPanel, ParaProtectPanel, PirateSlayerPanel, ProblemsPanel, RasterPanel, RelocPanel, SparklePanel, SpindlePanel, StatsPanel, TapePanel, XrefPanel } from './components/BottomPanel';
 import { SettingsModal, type AppPrefs, type AsmSettings, type SettingsPage } from './components/Settings';
-import { asmMachineOf, useAssembler } from './store/assembler';
+import { asmMachineOf, NO_TABS, useAssembler } from './store/assembler';
 import { runDebugCommands } from './lib/scriptdebug';
 import { findDebugSnap, removeDebugSnap, renameDebugSnap, savedDebugSnap, scriptDebugSnaps, snapSaver, type DebugSnap } from './components/DebugSnapshots';
 import { CommandPalette, GotoModal } from './components/CommandPalette';
@@ -239,6 +241,10 @@ function asmView(p: Project, prog: AsmProgram | null): Project {
   return { ...p, files: prog?.files ?? [], overrides: prog?.overrides ?? [], labels: prog?.labels ?? {}, entryPoint: prog?.entryPoint ?? null, entryPort: null, entryIo: null,
     entries: [], comments: {}, blockComments: {}, notes: {}, blanks: {}, relocs: [], excluded: [], binary: [], junk: [], viewOffsets: [], patches: [], bankZones: [], zpPairs: {}, cart: null };
 }
+
+/** what Open in Mimir read of programs, disks and tapes (Workspace's openProgramsFrom), put in together; `note`: the
+ *  toast of a .sid's music opened alone */
+interface ReadOpened { prgs: OpenedPrg[]; disks: DiskSide[]; tapes: DiskSide[]; note?: string }
 
 function Studio({ note, onStartScreen }: { note: Note | null; onStartScreen: () => void }) {
   const stored = useProject(s => s.present), home = useProject(s => s.home);
@@ -751,8 +757,9 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   /** `undoLabel`: the new project is an undoable step (Ctrl+Z brings the one before back); `note`: the toast instead;
    *  `what`: what "The work is not saved" calls it (the files' names), `asked`: that was answered;
    *  `show`: the Explorer shows what was opened (the File menu's choices), the cartridge or the files;
-   *  `gfx`: a file from a loader's script or the tape, whose start Graphics shows (14.6b) */
-  const addFiles = (opened: OpenedPrg[], add: boolean, opts: { undoLabel?: string; note?: string; what?: string; asked?: boolean; show?: boolean; gfx?: boolean } = {}) => {
+   *  `gfx`: a file from a loader's script or the tape, whose start Graphics shows (14.6b); `overview`: the overview of
+   *  the analysis opens once it is in, whatever Settings say (Open in Mimir, 13.5u) */
+  const addFiles = (opened: OpenedPrg[], add: boolean, opts: { undoLabel?: string; note?: string; what?: string; asked?: boolean; show?: boolean; gfx?: boolean; overview?: boolean } = {}) => {
     if (!opened.length) return;
     // an Assembler project's program is what its sources make: nothing is loaded into it (spec 10.7)
     if (asmMode) { toast(`${opened.map(f => f.name).slice(0, 3).join(', ')} ${opened.length === 1 ? 'was' : 'were'} not opened: an Assembler project's program is what its sources make. Open ${opened.length === 1 ? 'it' : 'them'} in another project (Close the project, then Without a project or a project of its own)`, 'warn'); return; }
@@ -772,7 +779,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       replace(createProject({ files, settings: newProjectSettings(project.settings), cart }), undoLabel); resetView();
       // however it was opened, the Explorer shows the cartridge's banks
       showSection('cart');
-      afterLoad(files.map(f => f.id), false);
+      afterLoad(files.map(f => f.id), false, false, opts.overview);
       let what = '';
       try { what = `: ${describeCrt(parseCrt(cart.crt, cart.name))}`; } catch { /* the files say enough */ }
       const chips = files.filter(f => f.chip != null);
@@ -792,7 +799,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     else { replace({ ...createProject({ name: projectNameFor(files[0].name), files, settings: newProjectSettings(project.settings) }), entries, entryPoint: start ?? null }, undoLabel); resetView(); }
     if (opts.gfx) setGfxGo({ id: files[0].id, n: Date.now() });
     if (opts.show) setUi({ activity: 'explorer', sidePanel: true });
-    afterLoad(files.map(f => f.id), add);
+    afterLoad(files.map(f => f.id), add, false, opts.overview);
     if (note) { toast(note, 'ok'); return; }
     toast(`Loaded ${opened.map(f => `${f.name} at $${h4(f.load)}${f.snapshot ? ` from a ${f.snapshot}${f.entries?.length ? `; traced from ${f.entries.map(e => `$${h4(e)}`).join(', ')}` : ''}${f.start != null && !add ? `; program start $${h4(f.start)}` : ''}` : ''}`).join(', ')}${leftNote}`, 'ok');
   };
@@ -814,19 +821,20 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   const toUnpack = useRef(new Set<string>());
   /** the files the scripts that run after a load wait for, whether they were added to a project, and when they were loaded */
   const scriptsFor = useRef<{ ids: string[]; add: boolean; n: number } | null>(null);
-  /** the files the overview of the analysis waits for (Settings → General), and when they were loaded */
-  const overviewFor = useRef<{ ids: string[]; n: number } | null>(null);
+  /** the files the overview of the analysis waits for (Settings → General), and when they were loaded; `force`: it
+   *  opens though Settings have it off (Open in Mimir) */
+  const overviewFor = useRef<{ ids: string[]; n: number; force?: boolean } | null>(null);
   /** after a load (14.1): the Explorer's Files section folds up at once; once the analysis is of the files loaded,
    *  Loaders opens when they hold a loader and Program start when the start is known. The other sections stay as they
    *  are, and the Explorer is shown only where the load shows it. Unpack's result is a load too (`unpacked`: it is not
-   *  unpacked again) */
-  const afterLoad = (ids: string[], add: boolean, unpacked = false) => {
+   *  unpacked again; `overview`: the overview opens whatever Settings say) */
+  const afterLoad = (ids: string[], add: boolean, unpacked = false, overview = false) => {
     const open = useUi.getState().sideOpen;
     if (open.includes('files')) setUi({ sideOpen: open.filter(x => x !== 'files') });
     loaded.current = { ids, add, n: Date.now() };
     if (!unpacked && useUi.getState().autoUnpack) for (const id of ids) toUnpack.current.add(id);
     // the overview of the analysis opens once it is in (14.1b); an unpack's result takes the place of the packed file's
-    overviewFor.current = useUi.getState().overview ? { ids, n: Date.now() } : null;
+    overviewFor.current = overview || useUi.getState().overview ? { ids, n: Date.now(), ...(overview ? { force: true } : {}) } : null;
     // the scripts that run after a load (10.3) run once its analysis is in, and the unpack it waits for is done
     scriptsFor.current = { ids, add, n: Date.now() };
   };
@@ -2134,6 +2142,139 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     }
     if (copied.length) useAsmLink.getState().request('drop', { files: copied, at });
     addFiles(prgs, add);
+  };
+  /* ---- Open in Mimir (the file manager, 13.5u): each file opened as what it is (lib/openkind.ts). Programs (a .prg, a
+     PC64 file's, a picture's file, a .sid's music, a snapshot, a cartridge) are analysed in the re-assembler and the
+     overview of the analysis opens, an Assembler project open being closed first; disks and tapes go in; a source opens
+     in the Assembler with the Assembler project of its folder (a folder without one becomes one); a project file opens
+     as the project. One kind at a time ---- */
+  const openFromFiles = async (list: MimirOpenFile[]) => {
+    for (const f of list.filter(x => x.kind.mode === 'none').slice(0, 3)) toast(mimirOpenText(f.name, f.kind), 'warn');
+    const rest = list.filter(f => f.kind.mode !== 'none');
+    const sources = rest.filter(f => f.kind.mode === 'source' || f.kind.mode === 'text'), projects = rest.filter(f => f.kind.mode === 'project');
+    const programs = rest.filter(f => f.kind.mode === 'analyse' || f.kind.mode === 'disk' || f.kind.mode === 'tape');
+    if ([sources, projects, programs].filter(x => x.length).length > 1 || projects.length > 1) {
+      toast(`Open one kind at a time: ${[sources.length && `sources (${sources[0].name}) open in the Assembler`, projects.length && `a project file (${projects[0].name}) as its project`, programs.length && `programs, disks and tapes (${programs[0].name}) in the re-assembler`].filter(Boolean).join(', ')}. Mark only one kind`, 'warn');
+      return;
+    }
+    if (projects.length) await openProjectFrom(projects[0]);
+    else if (sources.length) await openSourcesFrom(sources);
+    else if (programs.length) openProgramsFrom(programs);
+  };
+  /** a project file of the file manager's: by its path when it is this computer's (its folder is the project's), else
+   *  as work without a project, as one dropped on the window */
+  const openProjectFrom = async (f: MimirOpenFile) => {
+    if (!kr) return needDesktop();
+    await useAsmLink.getState().flush().catch(() => null);
+    if (f.path) {
+      const r = await kr.files({ op: 'mimir', path: f.path });
+      if (!r.ok) { toast(r.error, 'err'); return; }
+      await openProject(r.path ?? f.path);
+      return;
+    }
+    let p: Project;
+    try { p = deserializeProject(JSON.parse(new TextDecoder().decode(f.bytes)) as SerializedProject); } catch (e) { toast(`${f.name} is not a project file Mimir reads: ${errorText(e)}`, 'err'); return; }
+    if (!askFirst(f.name, !!home, () => later.current.openDroppedProject(p, f.name))) openDroppedProject(p, f.name);
+  };
+  /** sources (or text files) of the file manager's in the Assembler: the Assembler project they are in, opened (one in
+   *  their folder or a folder above it, else their folder made one, as Start's Open folder… does), with the files in
+   *  its tabs and the first shown; the project open already shows them. A file that is not this computer's is copied
+   *  into the Assembler project open */
+  const openSourcesFrom = async (list: MimirOpenFile[]) => {
+    if (!kr) return needDesktop();
+    const first = list[0];
+    if (!first.path) {
+      if (asmMode && home) { setUi({ tab: 'asm' }); useAsmLink.getState().request('drop', { files: list.map(f => ({ name: f.name, bytes: f.bytes })), at: null }); return; }
+      toast(`${first.name} is not on this computer: the Assembler opens a folder of this computer's. Copy it to a folder here (F5), then open it in Mimir from there`, 'warn');
+      return;
+    }
+    try {
+      const r = await kr.files({ op: 'mimir', path: first.path });
+      if (!r.ok) { toast(r.error, 'err'); return; }
+      if (!r.asm) { toast(`${first.name} is not in the folder of an Assembler project: the Assembler shows the text files of its project's folder. Open a source of the folder, and the folder becomes one`, 'warn'); return; }
+      const { dir } = r.asm;
+      /** the files' paths in the project's folder, as the Assembler names them */
+      const inDir = (p: string) => (p.toLowerCase().startsWith(`${dir.toLowerCase().replace(/[\\/]+$/, '')}\\`) || p.toLowerCase().startsWith(`${dir.toLowerCase().replace(/[\\/]+$/, '')}/`) ? p.slice(dir.replace(/[\\/]+$/, '').length + 1).replace(/\\/g, '/') : null);
+      const rels = [...new Set(list.map(f => (f.path ? inDir(f.path) : null)).filter((p): p is string => !!p))];
+      if (!rels.length) return;
+      /** the files in the folder's tabs, the first shown as the Assembler opens */
+      const tabsFor = (key: string) => {
+        const st = useAssembler.getState(), t = st.tabs[key] ?? NO_TABS;
+        st.setTabs(key, { open: [...t.open, ...rels.filter(p => !t.open.includes(p))], preview: t.preview && rels.includes(t.preview) ? null : t.preview });
+        st.setShown(key, rels[0]);
+      };
+      if (asmMode && home && home.dir.toLowerCase().replace(/[\\/]+$/, '') === dir.toLowerCase().replace(/[\\/]+$/, '')) {
+        tabsFor(home.dir);
+        setUi({ tab: 'asm' });
+        useAsmLink.getState().request('line', { at: rels[0], line: 1 });
+        return;
+      }
+      await useAsmLink.getState().flush().catch(() => null);
+      await saveNow();
+      let file = r.asm.file, made = false;
+      if (!file) {
+        const f = await kr.assemblerOpen({ path: dir });
+        if (!f) return;
+        ({ file, made } = await asmProjectFile(f, project.settings));
+      }
+      const o = await kr.openProject({ path: file });
+      if (!o) return;
+      tabsFor(o.home.dir);
+      setMediaReady(false); enter(o.project, o.home); resetView(); setExportDir(null); setUi({ tab: 'asm' });
+      const shown = rels.length === 1 ? rels[0] : `${rels[0]} and ${rels.length - 1} more`;
+      toast(made ? `${o.home.name} is an Assembler project now: ${projectFileName(o.home.name)} is written in its folder (${o.home.dir}), and ${shown} is open in it` : `Opened the Assembler project ${o.home.name} (${o.home.dir}) with ${shown}`, 'ok');
+      void restoreMedia(o.project);
+    } catch (e) { toast(errorText(e), 'err'); }
+  };
+  /** programs, disks and tapes of the file manager's: the disks and tapes put in as dropped ones are, the programs (as
+   *  each kind is read) opened without a project with the overview of the analysis; an Assembler project is closed for
+   *  them first (saved as it is), after asking about the work without a project the window keeps when it has changes */
+  const openProgramsFrom = (list: MimirOpenFile[]) => {
+    const prgs: OpenedPrg[] = [], disks: DiskSide[] = [], tapes: DiskSide[] = [];
+    let note: string | undefined;
+    for (const f of list) {
+      const k = f.kind;
+      try {
+        if (k.mode === 'disk') { disks.push({ name: f.name, bytes: f.bytes }); continue; }
+        if (k.mode === 'tape') { tapes.push({ name: f.name, bytes: f.bytes }); continue; }
+        if (k.mode !== 'analyse') continue;
+        const stem = f.name.replace(/\.[^.]*$/, '') || f.name;
+        if (k.as === 'sid') {
+          // (a .sid's music where it loads, init and play traced as code)
+          const s = parsePsid(f.bytes), entries = [...new Set([s.init, s.play].filter(a => a > 0))];
+          prgs.push({ ...withId({ name: `${stem}.prg`, load: s.location, bytes: s.data.slice() }), entries });
+          note = `Loaded the music of ${f.name}${s.name ? ` ("${s.name}"${s.author && s.author !== '<?>' ? ` by ${s.author}` : ''})` : ''} at $${h4(s.location)}-$${h4(Math.min(0xffff, s.location + s.data.length - 1))} as ${stem}.prg: init $${h4(s.init)}${s.play ? `, play $${h4(s.play)}` : ' (an RSID: init starts the interrupts that play it)'}, traced from there${s.songs > 1 ? `; ${s.songs} songs` : ''}`;
+          continue;
+        }
+        if (k.as === 'crt' || isCrt(f.bytes)) {
+          if (!isCrt(f.bytes)) throw new Error('not a cartridge image: it does not start with "C64 CARTRIDGE"');
+          const o = openCartridge(f.name, f.bytes); prgs.push(...o.files.map(x => ({ ...withId(x), cart: o.cart }))); continue;
+        }
+        // (a PC64 file: its program, under its own C64 name)
+        const pc = k.as === 'p00' ? readPc64(f.bytes) : null;
+        const o = openC64File(pc ? `${pc.name.trim() || stem}.prg` : f.name, pc ? pc.data : f.bytes, { zeroPage: !!project.settings.snapshotZeroPage });
+        prgs.push({ ...withId(o), ...(o.entries ? { entries: o.entries } : {}), ...(o.snapshot ? { snapshot: o.snapshot } : {}), ...(o.start != null ? { start: o.start } : {}) });
+      } catch (e) { toast(`${f.name}: ${errorText(e)}`, 'err'); }
+    }
+    const read: ReadOpened = { prgs, disks, tapes, ...(note && prgs.length === 1 ? { note } : {}) };
+    if (!(asmMode && home && prgs.length)) { putInOpened(read, null); return; }
+    const go = () => void (async () => {
+      await useAsmLink.getState().flush().catch(() => null);
+      const was = leaveProject();
+      // (after the render without the Assembler project: the programs open in the re-assembler)
+      setAfterSave({ go: () => later.current.putInOpened(read, was) });
+    })();
+    if (!askFirst(prgs.map(f => f.name).join(', '), true, go)) go();
+  };
+  /** what Open in Mimir read put in: the disks and tapes, then the programs, with the overview of the analysis; `left`:
+   *  the Assembler project closed for them */
+  const putInOpened = (o: ReadOpened, left: ProjectHome | null) => {
+    const both = o.disks.length > 0 && o.tapes.length > 0;
+    const inOrder = (l: DiskSide[]) => releaseOrder(l.map(d => d.name)).map(n => l.find(d => d.name === n)!);
+    if (o.tapes.length) { const [t, ...more] = inOrder(o.tapes); try { insertTapeBytes(t.name, null, t.bytes, both, false, more); } catch (e) { toast(`${t.name}: ${errorText(e)}`, 'err'); } }
+    if (o.disks.length) { const [d, ...sides] = inOrder(o.disks); try { mountBytes(d.name, null, d.bytes, sides, both, false); } catch (e) { toast(`${d.name}: ${errorText(e)}`, 'err'); } }
+    if (left) toast(`The Assembler project ${left.name} is closed, saved as it was: ${o.prgs.length === 1 ? 'the program opens' : 'the programs open'} in the re-assembler without a project (Save makes a project of ${o.prgs.length === 1 ? 'it' : 'them'})`, 'info');
+    addFiles(o.prgs, false, { overview: true, ...(left ? { asked: true } : {}), ...(o.note ? { note: o.note } : {}) });
   };
   useEffect(() => {
     const over = (e: DragEvent) => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { e.preventDefault(); setDropping(true); } };
@@ -5589,8 +5730,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   };
   /** the actions as this render has them: an answer to "The work is not saved" goes on with the work as it is then (a
    *  project made of it first) */
-  const later = useRef({ addFiles, loadDemo, openDroppedProject });
-  later.current = { addFiles, loadDemo, openDroppedProject };
+  const later = useRef({ addFiles, loadDemo, openDroppedProject, putInOpened });
+  later.current = { addFiles, loadDemo, openDroppedProject, putInOpened };
   const saveSettings = async (s: Settings, prefs: AppPrefs, asm: AsmSettings | null) => {
     const tc = pickToolchain(s);
     try { setToolchain(kr ? await kr.setSettings(tc) : tc); } catch (e) { toast(`Toolchain settings rejected: ${errorText(e)}`, 'err'); return; }
@@ -5984,7 +6125,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       return () => clearTimeout(t);
     }
     overviewFor.current = null;
-    if (dialog || overWork || !useUi.getState().overview || !project.files.some(f => o.ids.includes(f.id))) return;
+    if (dialog || overWork || (!o.force && !useUi.getState().overview) || !project.files.some(f => o.ids.includes(f.id))) return;
     setModal('overview');
   }, [A, rProject, project, final, overviewTick, dialog, overWork]);
   /* ---- the scripts that run after a load (UserScript.when 'load', 10.3): once the analysis of the files just loaded is
@@ -7081,7 +7222,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       {modal === 'palette' && <CommandPalette commands={commands} onClose={() => setModal(null)} />}
       {ultScreen && <UltimateScreen toast={toast} onWindow={() => setModal('ultimate')} {...ultDisks} />}
       {modal === 'files' && <FileManager host={toolchain.ultimateHost} password={toolchain.ultimatePassword} onAddress={saveUltimate} toast={toast}
-        onOpen={files => void readDropped(files.map(f => new File([f.bytes as BlobPart], f.name)) as unknown as FileList, false)} onUltimate={() => setModal('ultimate')} onClose={() => setModal(null)} start={filesAt.current} onStart={() => { filesAt.current = null; }} />}
+        onOpen={files => void openFromFiles(files)} onUltimate={() => setModal('ultimate')} onClose={() => setModal(null)} start={filesAt.current} onStart={() => { filesAt.current = null; }} />}
       {modal === 'ultimate' && <UltimateModal host={toolchain.ultimateHost} password={toolchain.ultimatePassword} onAddress={saveUltimate} toast={toast}
         onRun={asmMode ? (stored.asm ? () => asmAsk('ultimate') : null) : project.files.length || project.cart ? () => void runOnUltimate() : null}
         runWhat={asmMode ? `Build the main file with ${asmTool2} and start it on the device: the C64 is reset, the program put in memory and started with RUN (Alt+F5)` : `Build with ${asmTool} and verify, then send it to the device (Alt+F5): ${project.cart ? 'the rebuilt cartridge is started' : `${disk ? `${disk.name} goes in its drive A, ` : ''}the program is put in memory and started as Build & Run starts it`}`}

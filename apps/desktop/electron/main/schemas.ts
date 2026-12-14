@@ -463,6 +463,7 @@ export const filesSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('delete'), at: fmPlace, ids: fmIds, job: fmJob.optional() }).strict(),
   z.object({ op: z.literal('mkdir'), at: fmPlace, name: fmText(200).min(1), tracks: z.number().int().min(3).max(79).optional() }).strict(),
   z.object({ op: z.literal('locate'), path: fmText(4096).min(1), dialogs: z.boolean().optional() }).strict(),
+  z.object({ op: z.literal('mimir'), path: fmText(4096).min(1) }).strict(),
   z.object({ op: z.literal('rename'), at: fmPlace, id: fmText(1024).min(1), to: fmText(200), raw: fmBytes(16).optional() }).strict(),
   z.object({ op: z.literal('new'), at: fmPlace, kind: z.enum(['d64', 'd71', 'd81', 't64', 'tap', 'lnx']), file: fmText(200).min(1), name: fmText(24), id: fmText(5) }).strict(),
   z.object({ op: z.literal('read'), at: fmPlace, id: fmText(1024).min(1) }).strict(),

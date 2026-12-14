@@ -5,7 +5,8 @@
  *
  * This channel is the one exception to the path policy (spec 4.2): a file manager goes where the user goes, so it
  * lists and changes any folder of the computer. What it removes there goes to the Recycle Bin; nothing it reads is
- * added to the folders the other channels may use.
+ * added to the folders the other channels may use, but the folder of a project or a source the user opens in Mimir
+ * from here (`mimir`: the project, or the Assembler project the source is in or becomes, opens there).
  *
  * A file that holds C64 files is read whole, changed (core's container functions) and written whole again: on the
  * device that is a RETR and a STOR. Nothing is kept between two requests, so what the C64 itself wrote to a mounted
@@ -29,7 +30,7 @@ import { posix } from 'node:path';
 import type { WebContents } from 'electron';
 import { FtpClient, FtpError } from '@mimir/core/node';
 import {
-  PRG_MAX, c64FileOfHost, c64PackedName, c64UnpackedName, CONTAINER_KINDS, containerAdd, containerMakeDir, containerKindOf, containerKindOfName, containerList, containerNew, containerRead, containerRemove,
+  ASM_SOURCE, ASM_TEXT, PRG_MAX, c64FileOfHost, c64PackedName, c64UnpackedName, CONTAINER_KINDS, containerAdd, containerMakeDir, containerKindOf, containerKindOfName, containerList, containerNew, containerRead, containerRemove,
   containerRename, containerSame, fileOwnName, filePackedName, filePackPrefs, filePackText, filesPackLook, filesPackPrefs, filesPackText, fileUnpackedName, fileUnpackText, hostFileBytes, hostFileName, openDisk,
   type BrokkrPack, type C64File, type ContainerKind, type ContainerList, type ToolchainSettings, type UnpackRun,
 } from '@mimir/core';
@@ -54,7 +55,13 @@ export interface FilesDeps {
   pack?: (req: PackRequest) => Promise<BrokkrPack>;
   /** Sindri on a program, off this thread (Unpack): `disk`, the D64 or G64 the file is on, is in its drive */
   unpack?: (prg: Uint8Array, disk: Uint8Array | null) => Promise<UnpackRun>;
+  /** a folder the other channels may use from now on (the path policy's): the folder of a project or a source opened
+   *  in Mimir from here (Open in Mimir) */
+  allow?: (dir: string) => void;
 }
+
+/** how many folders above a source's the Assembler project it is in is looked for (src/, lib/ …) */
+const ASM_UP = 3;
 
 interface Raw { name: string; dir: boolean; size: number | null; modified: number | null }
 
@@ -215,6 +222,38 @@ export function createFiles(deps: FilesDeps): Files {
   /** one change at a time: a file read, changed and written again is not changed by another request in between */
   let turn: Promise<unknown> = Promise.resolve();
   const inTurn = <T>(fn: () => Promise<T>): Promise<T> => { const p = turn.then(fn, fn); turn = p.catch(() => undefined); return p; };
+
+  /** Open in Mimir on a file of this computer (`mimir`): a project file's folder is allowed (the project opens by its
+   *  path); a source or a text file is looked for in an Assembler project, the folder of a project file whose project is
+   *  one (`asm` set), in the file's folder and up to ASM_UP above it. The first folder with a project file decides: an
+   *  Assembler project's is allowed and answered; a re-assembler project's in the file's own folder is said (the
+   *  Assembler would take that project file for its own); else a source's folder is allowed, to become an Assembler
+   *  project, and a text file has none */
+  const openedInMimir = async (p: string): Promise<FmResult> => {
+    if (!np.isAbsolute(p)) return { ok: false, error: `Not a path of this computer: ${p}` };
+    const path = np.resolve(p), s = await pc.stat(path);
+    if (!s || s.dir) return { ok: false, error: `${path} is not a file that is there` };
+    const name = np.basename(path), here = np.dirname(path);
+    if (/\.json$/i.test(name)) { deps.allow?.(here); return { ok: true, path }; }
+    if (!ASM_TEXT.test(name)) return { ok: false, error: `${name} is not a project, a source or a text file` };
+    for (let dir = here, up = 0; up <= ASM_UP; up++) {
+      const names = await fs.readdir(dir).catch(() => [] as string[]);
+      const own = names.filter(n => /\.mimir\.json$/i.test(n));
+      const file = own.find(n => low(n) === low(`${np.basename(dir)}.mimir.json`)) ?? own.sort()[0];
+      if (file) {
+        const j = await fs.readFile(np.join(dir, file), 'utf8').then(t => JSON.parse(t) as { asm?: unknown; name?: unknown }, () => null);
+        if (j && j.asm && typeof j.asm === 'object') { deps.allow?.(dir); return { ok: true, path, asm: { dir, file: np.join(dir, file) } }; }
+        if (dir === here) return { ok: false, error: `${name} is in the folder of the project ${typeof j?.name === 'string' && j.name ? j.name : file} (${file}), which is a project of the re-assembler, not of the Assembler: open that project (Open in Mimir on ${file}), or put ${name} in a folder of its own to open it in the Assembler` };
+        break;
+      }
+      const above = np.dirname(dir);
+      if (above === dir) break;
+      dir = above;
+    }
+    if (!ASM_SOURCE.test(name)) return { ok: true, path };
+    deps.allow?.(here);
+    return { ok: true, path, asm: { dir: here, file: null } };
+  };
 
   /** a place as it is used: a path this side made, not one with `..` in it */
   const at = (p: FmPlace): FmPlace => {
@@ -776,6 +815,7 @@ export function createFiles(deps: FilesDeps): Files {
           if (s.dir) return { ok: true, listing: await listing({ dev: 'pc', path }) };
           return { ok: true, listing: await listing({ dev: 'pc', path: np.dirname(path) }), name: np.basename(path) };
         }
+        case 'mimir': return await openedInMimir(req.path);
         case 'reveal': {
           const p = at(req.at);
           if (p.dev !== 'pc' || !p.path) return { ok: false, error: 'Only a folder of this computer is shown in its own file manager' };
