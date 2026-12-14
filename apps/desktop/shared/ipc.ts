@@ -496,7 +496,7 @@ export type FmRequest =
    *  in, or the other side's): `format` and `effort` are Brokkr's, `start` where the program starts once decrunched
    *  (none: the SYS of its BASIC line, RUN for a BASIC program without one, else where it loads). `over` as for
    *  `copy`; what each file came to is in `report` */
-  | { op: 'pack'; at: FmPlace; ids: string[]; to: FmPlace; format: PackFormat; effort: PackEffort; start?: number; over?: 'ask' | 'yes' | 'skip'; job?: number }
+  | { op: 'pack'; at: FmPlace; ids: string[]; to: FmPlace; format: PackFormat; effort: PackEffort; start?: number; one?: boolean; over?: 'ask' | 'yes' | 'skip'; job?: number }
   /** packed programs unpacked with Sindri, each run in its emulated C64 (a file of a D64 or G64 with the disk in the
    *  drive) and the program it leaves written in `to` */
   | { op: 'unpack'; at: FmPlace; ids: string[]; to: FmPlace; over?: 'ask' | 'yes' | 'skip'; job?: number };

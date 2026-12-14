@@ -12126,8 +12126,8 @@ för att packa och packa upp), som tar **programmen** bland det markerade (annar
 avbild eller ett band, en `.prg` eller en PC64-fil `.p00` i en mapp, på datorn eller på enheten. På något annat är
 knapparna av, och tangenten säger vad kommandot tar.
 
-- **Pack** packar varje program med **Brokkr** (13.8) till en **självuppackande fil** för sig: den laddas och körs
-  som programmet, och packar upp sig själv först. Rutan frågar efter *Format* (Exomizers, Brokkrs eget, Brokkrs
+- **Pack** packar varje program med **Brokkr** (13.8) till en **självuppackande fil** för sig (eller alla till en
+  enda: *Flera program i en fil* nedan): den laddas och körs som programmet, och packar upp sig själv först. Rutan frågar efter *Format* (Exomizers, Brokkrs eget, Brokkrs
   snabba, eller *Auto*: alla tre prövas och den minsta tas), *Effort* (Fast, Normal, Max) och, för ett ensamt
   program, *Starts at* (`$080d` hexadecimalt eller `2061` som en SYS har det). Utan adress startar filen med
   **SYS:en i sin BASIC-rad**, med **RUN** när den är ett BASIC-program utan SYS, annars **där den laddas**
@@ -12164,7 +12164,7 @@ och skrivs en gång. *Stop* gäller mellan två filer: det som är gjort skrivs,
 
 Mina val, inte användarens ord: att *unpack* är Sindri (Brokkr har ingen uppackare), en självuppackande fil och inte
 packad data, en fil per program, tangenterna, rutan med format, ansträngning och startadress, namnen och ändelserna,
-valet mellan bredvid och andra sidan, rapporten. Inte byggt: flera program packade ihop till en fil, packad data
+valet mellan bredvid och andra sidan, rapporten. Inte byggt: packad data
 utan uppackare (`mem`) och Exomizer härifrån (Pack-vyn och *Pack a file* har dem), Pack-vyns övriga val (var
 uppackaren arbetar, `$01` och avbrott efteråt, kanteffekten), ett band i Sindris bandstation för en fil ur en
 `.tap`, en disks nästa sidor, och ett eget namn skrivet i rutan (F2 byter efteråt). *Stop* avbryter inte en
@@ -12177,6 +12177,36 @@ avbild med disken i Sindris drive och två namn som blir samma, på enheten öve
 rapporten, Alt+F9 uppackat på andra sidan till demons byte, ett opackat program, packat in i en D64 som C64-fil
 med frågan andra gången, uppackat i avbilden). Inte provat: mot den riktiga enheten, `Max` i fönstret, och *Stop*
 under ett jobb med flera filer.
+
+**Flera program i en fil** (användaren 2026-12-14, om punkten under "Inte byggt": "se om det är möjligt att flera
+program packade ihop till en fil"). Det är möjligt: Brokkr tar flera filer och lägger dem i ett minne innan det
+packar (Pack-vyn gör så med ett byggs PRG-filer). Med två eller fler program valda har rutan *Pack with Brokkr*
+valet *Makes*: *A file for each program* (som förut) eller *One file of all n: loaded together, one started*; valet
+minns fönstret (`kr.files`, `make.one`), och med ett enda program finns det inte. En fil av alla: programmen
+läggs där vart och ett laddas, i den ordning listan har dem, till ett stycke minne (`filesPackImage`); där två
+fyller samma byte är det senares byte där (som när de laddas efter varandra), och det som ligger mellan dem är
+nollor. Brokkr packar det stycket till en självuppackande fil, som laddas och körs som ett program, packar upp sig
+och sedan har alla i minnet, och ett startas: med SYS:en i BASIC-raden som programmen lämnar vid $0801, med RUN när
+det är ett BASIC-program utan SYS där, annars med ett hopp dit det första av dem laddas (`filesPackStart`), eller
+på adressen i rutans fält *Starts at* (som nu visas också här). Filen får det första programmets namn
+(`chars-brokkr.prg`; i en avbild `CHARS.BRK`), och rutan säger det ("As chars-brokkr.prg, after the first of
+them."). Finns namnet redan frågar fönstret *Write over* eller *Leave it*. Rapporten har en rad för filen, med
+programmens namn (`chars.prg + music.prg + raster-demo.prg`, fler än fyra: de tre första och "+ n more") och vad
+det blev: "3 programs, 13061 bytes, packed into one file of 2131 (16.3 %): they fill $0801-$c0ff, with 34304 bytes
+between them that are zeros; Exomizer's format; it starts with the SYS of the BASIC line at $0801, and was
+decrunched to the same bytes in Brokkr's emulated C64", och där två överlappar "A and B both fill $20f0-$20ff,
+where the bytes are B's" (`filesPackText`). Det som inte är program bland det valda sägs på egna rader som förut,
+och blir bara ett program kvar packas det som ett ensamt. Teknik: `files:call`s `pack` har `one`; `make()` i
+`files.ts` gör ett enda arbete av alla (`filesPackPrefs`, `FilesDeps.pack` med alla filerna). Mina val, inte
+användarens ord: valet i rutan och att det minns, listans ordning som ordningen de läggs i, det första programmets
+namn, starten ur det som ligger vid $0801 och annars det första programmets laddadress, nollor emellan, att
+överlapp tillåts och sägs. Inte byggt: en egen ordning eller ett eget namn i rutan, vilket program som startas valt
+ur en lista (adressen skrivs), varning före packningen när två överlappar (rapporten säger det efteråt). Testat:
+`filepack.test.ts` (4 nya: minnet av flera med överlapp och nollor, starten, demon och två tabeller packade till en
+fil som Sindri packar upp till alla tre på plats, överlapp och startadress i ord), `files.test.ts` (1 nytt: en fil
+i mappen med de andras rad, Sindri ger alla tre, frågan och hoppa över, fem program med startadress, ett ensamt,
+i en D64) och e2e `files.spec.ts` (1 nytt: valet i rutan, en fil med rapporten, uppackad på andra sidan till alla
+tre, andra gången valet kvar och frågan med *Leave it*, ett ensamt program utan valet).
 
 
 ### 13.6 Terminal

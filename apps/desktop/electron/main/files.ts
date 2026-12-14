@@ -30,7 +30,7 @@ import type { WebContents } from 'electron';
 import { FtpClient, FtpError } from '@mimir/core/node';
 import {
   PRG_MAX, c64FileOfHost, c64PackedName, c64UnpackedName, CONTAINER_KINDS, containerAdd, containerMakeDir, containerKindOf, containerKindOfName, containerList, containerNew, containerRead, containerRemove,
-  containerRename, containerSame, filePackedName, filePackPrefs, filePackText, fileUnpackedName, fileUnpackText, hostFileBytes, hostFileName, openDisk,
+  containerRename, containerSame, filePackedName, filePackPrefs, filePackText, filesPackPrefs, filesPackText, fileUnpackedName, fileUnpackText, hostFileBytes, hostFileName, openDisk,
   type BrokkrPack, type C64File, type ContainerKind, type ContainerList, type ToolchainSettings, type UnpackRun,
 } from '@mimir/core';
 import { CHANNELS, type FmEntry, type FmListing, type FmPlace, type FmProgress, type FmReport, type FmRequest, type FmResult, type FmStart, type PackRequest } from '../../shared/ipc';
@@ -538,7 +538,8 @@ export function createFiles(deps: FilesDeps): Files {
 
   /** Programs packed with Brokkr, or packed ones unpacked with Sindri: each read where it lies, and what comes of it
    *  written in `to` under a name of its own (in a folder game-brokkr.prg and game-unpacked.prg; inside a file that
-   *  holds C64 files the name with .BRK or .UNP after it). What each file came to is in the answer's `report`. */
+   *  holds C64 files the name with .BRK or .UNP after it). With `one`, Pack makes a single file of all the programs,
+   *  each where it loads, under the first one's name. What each file came to is in the answer's `report`. */
   async function make(req: Extract<FmRequest, { op: 'pack' | 'unpack' }>, sender?: WebContents): Promise<FmResult> {
     const from = at(req.at), to = at(req.to), over = req.over ?? 'ask';
     const pack = req.op === 'pack' ? deps.pack : undefined, unpack = req.op === 'unpack' ? deps.unpack : undefined;
@@ -551,7 +552,7 @@ export function createFiles(deps: FilesDeps): Files {
 
     /* the programs asked for, each with the name of what is written of it */
     interface In { shown: string; f: C64File; host: string; out: string; c64: { name: string; raw?: Uint8Array } }
-    const ins: In[] = [], outs = new Map<string, string>();
+    const ins: In[] = [], outs = new Map<string, string>(), one = req.op === 'pack' && !!req.one;
     const places = srcHold ? placesOf(srcHold.list, req.ids, srcHold.name) : [];
     for (let i = 0; i < req.ids.length; i++) {
       let shown = req.ids[i];
@@ -577,18 +578,22 @@ export function createFiles(deps: FilesDeps): Files {
         if (f.data.length < 3 || f.data.length > PRG_MAX) { report.push({ name: shown, text: f.data.length < 3 ? 'it has no bytes after its load address' : 'more bytes than a C64\'s memory holds' }); continue; }
         const out = pack ? filePackedName(host) : fileUnpackedName(host), c64 = (pack ? c64PackedName : c64UnpackedName)({ name: f.name, raw: f.raw });
         const key = low(dstHold ? c64.name : out), same = outs.get(key);
-        if (same != null) { report.push({ name: shown, text: `it would be written as ${dstHold ? c64.name.toUpperCase() : out}, as ${same} is: ${req.op} it on its own, or give one of them another name first` }); continue; }
+        if (same != null && !one) { report.push({ name: shown, text: `it would be written as ${dstHold ? c64.name.toUpperCase() : out}, as ${same} is: ${req.op} it on its own, or give one of them another name first` }); continue; }
         outs.set(key, shown);
         ins.push({ shown, f, host, out, c64 });
       } catch (e) { if (e instanceof Told) throw e; report.push({ name: shown, text: say(e) }); }
     }
 
+    /* all of them into one file: a single piece of work, with the first one's name */
+    const joined = one && ins.length > 1 ? ins : null;
+    const work: In[] = joined ? [{ ...joined[0], shown: joined.length > 4 ? `${joined.slice(0, 3).map(x => x.shown).join(' + ')} + ${joined.length - 3} more` : joined.map(x => x.shown).join(' + ') }] : ins;
+
     /* names that are there already: asked about before anything is packed */
     const there = dstHold ? null : new Map((await dst.list(to.path)).map(r => [low(r.name), r] as const));
     const inWay = (x: In): string | null => (dstHold ? containerSame(dstHold.list, x.c64)[0]?.name ?? null : there!.get(low(x.out))?.name ?? null);
-    const clash = ins.filter(x => inWay(x) != null);
+    const clash = work.filter(x => inWay(x) != null);
     if (clash.length && over === 'ask') return { ok: true, exists: clash.map(x => inWay(x)!) };
-    const todo = ins.filter((x) => {
+    const todo = work.filter((x) => {
       if (!dstHold && there!.get(low(x.out))?.dir) { report.push({ name: x.shown, text: `${x.out}: a folder of that name is in the way` }); return false; }
       if (over === 'skip' && clash.includes(x)) { report.push({ name: x.shown, text: `${inWay(x)} is there already` }); return false; }
       return true;
@@ -604,9 +609,12 @@ export function createFiles(deps: FilesDeps): Files {
       try {
         let out: Uint8Array | null, text: string;
         if (pack) {
-          const prefs = filePackPrefs(x.f.data, { format: req.op === 'pack' ? req.format : 'exomizer', effort: req.op === 'pack' ? req.effort : 'normal', start: req.op === 'pack' ? req.start : undefined });
-          const r = await pack({ files: [{ name: x.host, prg: x.f.data }], prefs });
-          out = r.ok && r.prg ? r.prg : null; text = filePackText(r, x.f.data, prefs);
+          const choice = { format: req.op === 'pack' ? req.format : 'exomizer', effort: req.op === 'pack' ? req.effort : 'normal', start: req.op === 'pack' ? req.start : undefined } as const;
+          const group = joined ?? [x];
+          const prefs = joined ? filesPackPrefs(group.map(g => g.f.data), choice) : filePackPrefs(x.f.data, choice);
+          const r = await pack({ files: group.map(g => ({ name: g.host, prg: g.f.data })), prefs });
+          out = r.ok && r.prg ? r.prg : null;
+          text = joined ? filesPackText(r, group.map(g => ({ name: g.shown, prg: g.f.data })), prefs) : filePackText(r, x.f.data, prefs);
         } else {
           const u = fileUnpackText(await unpack!(x.f.data, disk));
           out = u.prg; text = u.text;

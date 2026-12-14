@@ -1,9 +1,9 @@
 /* A program packed or unpacked as it is (spec 13.5u, the file manager's Pack and Unpack): how it starts once it is
  * decrunched, the settings Brokkr packs it with, the names of what is written, and what a run of Brokkr and of Sindri
- * says in a line. */
+ * says in a line; and several programs packed into one file. */
 import { describe, expect, it } from 'vitest';
 import {
-  C64_PACKED, C64_UNPACKED, c64NameWith, c64PackedName, c64UnpackedName, diskName, filePackedName, filePackPrefs, filePackStart, filePackText, fileUnpackedName, fileUnpackText, makeDemo, makePrg, packWithBrokkr, parsePrg, unpackPrg,
+  C64_PACKED, C64_UNPACKED, c64NameWith, c64PackedName, c64UnpackedName, diskName, filePackedName, filePackPrefs, filePackStart, filePackText, filesPackImage, filesPackPrefs, filesPackStart, filesPackText, fileUnpackedName, fileUnpackText, makeDemo, makePrg, packWithBrokkr, parsePrg, unpackPrg,
 } from '../src';
 
 const demo = makeDemo();
@@ -93,5 +93,64 @@ describe('a program packed with Brokkr and unpacked with Sindri, as the file man
     const u = fileUnpackText(unpackPrg(demo.prg));
     expect(u.prg).toBeNull();
     expect(u.text).toMatch(/^not packed: Sindri ran it as it is and it never jumped into code it wrote \(it stopped: /);
+  });
+});
+
+describe('several programs packed into one file', () => {
+  const fill = (at: number, n: number, v: number) => makePrg(at, new Uint8Array(n).fill(v));
+  /** a table that is not all one byte, so that it is seen to be in place */
+  const table = (at: number, n: number) => makePrg(at, Uint8Array.from({ length: n }, (_, i) => (i * 7 + 3) & 0xff));
+
+  it('are one piece of memory: each where it loads, the later one over the earlier, zeros between', () => {
+    const img = filesPackImage([fill(0x1000, 0x20, 1), fill(0x1010, 0x20, 2), fill(0x1040, 0x10, 3)]);
+    expect([img.start, img.end, img.zeros]).toEqual([0x1000, 0x1050, 0x10]);
+    expect(img.overlaps).toEqual([{ a: 0, b: 1, start: 0x1010, end: 0x1020 }]);
+    expect([img.prg[0], img.prg[1], img.prg.length]).toEqual([0x00, 0x10, 0x52]);
+    const at = (a: number) => img.prg[a - 0x1000 + 2];
+    expect([at(0x100f), at(0x1010), at(0x102f), at(0x1030), at(0x103f), at(0x1040), at(0x104f)]).toEqual([1, 2, 2, 0, 0, 3, 3]);
+    // the order is what says whose bytes are there
+    expect(filesPackImage([fill(0x1010, 0x20, 2), fill(0x1000, 0x20, 1)]).prg[0x1010 - 0x1000 + 2]).toBe(1);
+    // one program is itself; none is nothing
+    expect(filesPackImage([demo.prg])).toMatchObject({ prg: demo.prg, zeros: 0, overlaps: [] });
+    expect(filesPackImage([])).toMatchObject({ start: 0, end: 0, zeros: 0 });
+  });
+
+  it('start with the BASIC line they leave at $0801, else where the first of them loads', () => {
+    expect(filesPackStart([table(0xc000, 64), demo.prg])).toEqual({ start: 'sys', jmp: null, text: 'the SYS of the BASIC line at $0801 ($0810)' });
+    expect(filesPackStart([HI, table(0xc000, 64)])).toEqual({ start: 'basic', jmp: null, text: 'RUN (a BASIC program is at $0801)' });
+    expect(filesPackStart([table(0xc000, 64), table(0x4000, 64)])).toEqual({ start: 'jmp', jmp: 0xc000, text: 'a jump to where the first of them loads ($c000)' });
+    // a later program over the BASIC line: the line is gone, and so is its SYS
+    expect(filesPackStart([demo.prg, fill(0x0801, 0x20, 0xea)])).toMatchObject({ start: 'jmp', jmp: 0x0801 });
+    expect(filesPackPrefs([table(0xc000, 64), demo.prg], { format: 'brokkr', effort: 'fast' })).toMatchObject({ packer: 'brokkr', mode: 'sfx', format: 'brokkr', effort: 'fast', start: 'sys', jmp: null, ranges: null });
+    expect(filesPackPrefs([table(0xc000, 64), table(0x4000, 64)], { format: 'exomizer', effort: 'normal' })).toMatchObject({ start: 'jmp', jmp: 0xc000 });
+    expect(filesPackPrefs([table(0xc000, 64), demo.prg], { format: 'exomizer', effort: 'normal', start: 0x4000 })).toMatchObject({ start: 'jmp', jmp: 0x4000 });
+  });
+
+  it('Brokkr packs the demo and two tables into one file, and Sindri gives all three back in place', async () => {
+    const files = [{ name: 'raster-demo.prg', prg: demo.prg }, { name: 'chars.prg', prg: table(0x4000, 0x200) }, { name: 'music.prg', prg: table(0xc000, 0x100) }];
+    const prgs = files.map(f => f.prg), prefs = filesPackPrefs(prgs, { format: 'exomizer', effort: 'normal' });
+    const packed = await packWithBrokkr(files, prefs);
+    expect(packed.error).toBeUndefined();
+    const sum = prgs.reduce((n, p) => n + p.length, 0), end = 0x0801 + demo.prg.length - 2, zeros = 0x4000 - end + (0xc000 - 0x4200);
+    expect(packed.prg!.length).toBeLessThan(sum);
+    expect(filesPackText(packed, files, prefs)).toBe(`3 programs, ${sum} bytes, packed into one file of ${packed.prg!.length} (${(100 * packed.prg!.length / sum).toFixed(1)} %): they fill $0801-$c0ff, with ${zeros} bytes between them that are zeros; Exomizer's format; it starts with the SYS of the BASIC line at $0801, and was decrunched to the same bytes in Brokkr's emulated C64`);
+
+    const u = fileUnpackText(unpackPrg(packed.prg!));
+    expect(u.text).toMatch(/ peeled off: \$[0-9a-f]{4}-\$c0ff, \d+ bytes; start it with SYS 2064 \(\$0810\)$/);
+    const out = parsePrg('out', u.prg!);
+    for (const f of files) {
+      const p = parsePrg(f.name, f.prg);
+      expect(out.load, f.name).toBeLessThanOrEqual(p.load);
+      expect(out.bytes.subarray(p.load - out.load, p.load - out.load + p.bytes.length), f.name).toEqual(p.bytes);
+    }
+  });
+
+  it('says whose bytes are where two overlap, the start given, and why a pack failed', async () => {
+    const files = [{ name: 'A', prg: table(0x2000, 0x100) }, { name: 'B', prg: fill(0x20f0, 0x20, 0xea) }, { name: 'C', prg: fill(0x2110, 1, 0x60) }];
+    const prefs = filesPackPrefs(files.map(f => f.prg), { format: 'fast', effort: 'normal', start: 0x20f0 });
+    const packed = await packWithBrokkr(files, prefs);
+    expect(packed.error).toBeUndefined();
+    expect(filesPackText(packed, files, prefs)).toBe(`3 programs, ${0x102 + 0x22 + 3} bytes, packed into one file of ${packed.prg!.length} (${(100 * packed.prg!.length / (0x102 + 0x22 + 3)).toFixed(1)} %): they fill $2000-$2110; A and B both fill $20f0-$20ff, where the bytes are B's; Brokkr's fast format; it starts with a jump to $20f0, and was decrunched to the same bytes in Brokkr's emulated C64`);
+    expect(filesPackText({ ok: false, error: 'No room for the decruncher.' }, files, prefs)).toBe('No room for the decruncher.');
   });
 });

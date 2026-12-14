@@ -483,6 +483,59 @@ describe('Pack and Unpack in the file manager', () => {
     expect(holdsDemo(await readFile(join(root, 'pk', 'sub', 'raster-demo-brokkr-unpacked.prg')))).toBe(true);
   });
 
+  it('packs several programs into one file: under the first one\'s name, and all of them are in memory when it has run', async () => {
+    /** a table that is not all one byte, as a program at `at` */
+    const table = (at: number, n: number) => Uint8Array.from([at & 0xff, at >> 8, ...Array.from({ length: n }, (_, i) => (i * 7 + 3) & 0xff)]);
+    const one = (...parts: string[]) => here('one', ...parts);
+    const parts = { 'raster-demo.prg': demo.prg, 'chars.prg': table(0x4000, 0x200), 'music.prg': table(0xc000, 0x100) };
+    await mkdir(join(root, 'one'), { recursive: true });
+    for (const [name, prg] of Object.entries(parts)) await writeFile(join(root, 'one', name), prg);
+    await writeFile(join(root, 'one', 'notes.txt'), 'hello');
+    const req: Extract<FmRequest, { op: 'pack' }> = { op: 'pack', at: one(), ids: ['chars.prg', 'music.prg', 'notes.txt', 'raster-demo.prg'], to: one(), format: 'exomizer', effort: 'normal', one: true };
+    const r = await ask(req);
+    expect(r.report!.map(x => [x.name, x.out])).toEqual([['notes.txt', undefined], ['chars.prg + music.prg + raster-demo.prg', 'chars-brokkr.prg']]);
+    expect(r.report![1].text).toMatch(/^3 programs, \d+ bytes, packed into one file of \d+ \(\d+\.\d %\): they fill \$0801-\$c0ff, with \d+ bytes between them that are zeros; Exomizer's format; it starts with the SYS of the BASIC line at \$0801, and was decrunched to the same bytes in Brokkr's emulated C64$/);
+    expect(r.made).toBe('chars-brokkr.prg');
+    // one file is written, and no other
+    expect(names(await list(one())).sort()).toEqual(['chars-brokkr.prg', 'chars.prg', 'music.prg', 'notes.txt', 'raster-demo.prg']);
+    const packed = await readFile(join(root, 'one', 'chars-brokkr.prg'));
+    expect(packed.length).toBeLessThan(Object.values(parts).reduce((n, p) => n + p.length, 0));
+    // run by Sindri it leaves all three, each where it loads
+    const u = await ask({ op: 'unpack', at: one(), ids: ['chars-brokkr.prg'], to: one() });
+    expect(u.report!.map(x => [x.name, x.out])).toEqual([['chars-brokkr.prg', 'chars-brokkr-unpacked.prg']]);
+    const out = parsePrg('out', await readFile(join(root, 'one', 'chars-brokkr-unpacked.prg')));
+    for (const [name, prg] of Object.entries(parts)) {
+      const p = parsePrg(name, prg);
+      expect(Buffer.from(out.bytes.subarray(p.load - out.load, p.load - out.load + p.bytes.length)).equals(Buffer.from(p.bytes)), name).toBe(true);
+    }
+    // there already: asked about, and left with what is there
+    expect(await ask(req)).toEqual({ ok: true, exists: ['chars-brokkr.prg'] });
+    expect((await ask({ ...req, over: 'skip' })).report![1]).toEqual({ name: 'chars.prg + music.prg + raster-demo.prg', text: 'chars-brokkr.prg is there already' });
+    expect(await readFile(join(root, 'one', 'chars-brokkr.prg'))).toEqual(packed);
+    // the start given, and more names than the row says: a jump into the first table
+    const five = ['a', 'b', 'c', 'd', 'e'].map((n, i) => ({ name: `${n}.prg`, prg: table(0x2000 + i * 0x100, 0x100) }));
+    for (const f of five) await writeFile(join(root, 'one', f.name), f.prg);
+    const many = await ask({ ...req, ids: five.map(f => f.name), format: 'fast', start: 0x2000 });
+    expect(many.report).toHaveLength(1);
+    expect(many.report![0]).toMatchObject({ name: 'a.prg + b.prg + c.prg + 2 more', out: 'a-brokkr.prg' });
+    expect(many.report![0].text).toMatch(/^5 programs, 1290 bytes, packed into one file of \d+ \(\d+\.\d %\): they fill \$2000-\$24ff; Brokkr's fast format; it starts with a jump to \$2000, and was decrunched/);
+    // one program alone is packed as it is on its own
+    const alone = await ask({ ...req, ids: ['raster-demo.prg'] });
+    expect(alone.report!.map(x => [x.name, x.out])).toEqual([['raster-demo.prg', 'raster-demo-brokkr.prg']]);
+    expect(alone.report![0].text).toContain('it starts with the SYS of its BASIC line');
+
+    // inside a disk image: one file beside them, with the first one's name
+    await ask({ op: 'new', at: one(), kind: 'd64', file: 'set', name: 'SET', id: '01' });
+    const disk: FmPlace = { ...one('set.d64'), inside: true };
+    await ask({ op: 'copy', from: one(), ids: ['raster-demo.prg', 'chars.prg', 'music.prg'], to: disk });
+    const l = await list(disk);
+    expect(names(l)).toEqual(['RASTER-DEMO', 'CHARS', 'MUSIC']);
+    const d = await ask({ ...req, at: disk, to: disk, ids: l.entries.map(e => e.id) });
+    expect(d.report!.map(x => [x.name, x.out])).toEqual([['RASTER-DEMO + CHARS + MUSIC', 'RASTER-DEMO.BRK']]);
+    expect(names(d.listing!)).toEqual(['RASTER-DEMO', 'CHARS', 'MUSIC', 'RASTER-DEMO.BRK']);
+    expect(filesSchema.safeParse({ ...req, one: 'yes' }).success).toBe(false);
+  }, 60_000);
+
   it('without Brokkr or Sindri there it says so', async () => {
     const bare = createFiles({ settings: () => settings, reveal: () => undefined, folders: () => [], trash: async () => undefined });
     expect(await bare.call({ op: 'pack', at: pk(), ids: ['raster-demo.prg'], to: pk(), format: 'exomizer', effort: 'normal' })).toEqual({ ok: false, error: 'Brokkr is not there to pack with' });

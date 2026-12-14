@@ -2,7 +2,8 @@
  * one), a disk image made and gone into, files copied into it, its directory drawn in (directory art) and saved, a
  * file opened in Mimir; and the C64 Ultimate's side over FTP, against a made FTP server that answers as the
  * firmware's own (packages/core/test/helpers/fake-ftp.ts) beside the made device of the REST calls. Pack and Unpack:
- * a program packed with Brokkr beside it, unpacked with Sindri on the other side, and packed into a disk image. */
+ * a program packed with Brokkr beside it, unpacked with Sindri on the other side, and packed into a disk image; and
+ * several programs packed into one file. */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
@@ -707,5 +708,92 @@ test('Pack and Unpack in the file manager: a program packed with Brokkr beside i
     await expect(names(page, 'Right')).toHaveText(['..', 'RASTER-DEMO.BRK', 'RASTER-DEMO.UNP']);
     await expect(row(files(page, 'Right'), 'RASTER-DEMO.UNP')).toHaveClass(/cur/);
     await shot(page, 'files-pack-3-disk');
+  });
+});
+
+test('Pack in the file manager: several programs packed into one file, which leaves them all in memory', async ({ page, workDir }) => {
+  /** a table that is not all one byte, as a program at `at` */
+  const table = (at: number, n: number) => Buffer.from([at & 0xff, at >> 8, ...Array.from({ length: n }, (_, i) => (i * 7 + 3) & 0xff)]);
+  const parts: Record<string, Buffer> = { 'chars.prg': table(0x4000, 0x200), 'music.prg': table(0xc000, 0x100), 'raster-demo.prg': readFileSync(join(repoDir, 'fixtures/prg/raster-demo.prg')) };
+  for (const [name, prg] of Object.entries(parts)) writeFileSync(join(workDir, name), prg);
+  mkdirSync(join(workDir, 'out'));
+  await waitForListing(page);
+  await titleButton(page).click();
+  await goTo(page, 'Left', workDir);
+  await goTo(page, 'Right', join(workDir, 'out'));
+  const pack = () => prompt(page, 'Pack with Brokkr');
+  const mark = async () => { for (const name of Object.keys(parts)) await row(files(page, 'Left'), name).click({ modifiers: ['Control'] }); await expect(foot(page, 'Left')).toContainText('3 marked'); };
+
+  await test.step('with several programs marked the dialog asks what is made: a file for each, or one of them all', async () => {
+    await mark();
+    await page.keyboard.press('Alt+F5');
+    await expect(pack()).toContainText('3 programs (chars.prg, music.prg, raster-demo.prg) are each packed into a self-extracting file');
+    await expect(pack().getByLabel('What is made')).toHaveValue('each');
+    await expect(pack().getByLabel('Start address')).toHaveCount(0);
+    await expect(pack()).toContainText('Each as name-brokkr.prg.');
+    await pack().getByLabel('What is made').selectOption('one');
+    await expect(pack()).toContainText('3 programs (chars.prg, music.prg, raster-demo.prg) are together packed into one self-extracting file');
+    await expect(pack()).toContainText('else where the first of them loads (chars.prg)');
+    await expect(pack()).toContainText('As chars-brokkr.prg, after the first of them.');
+    // the start can be given, as for one program
+    await pack().getByLabel('Start address').fill('zz');
+    await expect(pack().getByRole('button', { name: 'Pack', exact: true })).toBeDisabled();
+    await pack().getByLabel('Start address').fill('');
+    await shot(page, 'files-pack-one-1-dialog');
+    await pack().getByRole('button', { name: 'Pack', exact: true }).click();
+  });
+
+  await test.step('one file is written, with the first one\'s name, and the report says what it holds', async () => {
+    const report = prompt(page, 'Packed with Brokkr: chars-brokkr.prg');
+    await expect(report).toBeVisible({ timeout: 120_000 });
+    const done = report.getByRole('list', { name: 'What was done' });
+    await expect(done.getByRole('listitem')).toHaveCount(1);
+    await expect(done).toContainText('chars.prg + music.prg + raster-demo.prg→chars-brokkr.prg');
+    await expect(done).toContainText(/3 programs, \d+ bytes, packed into one file of \d+ \(\d+\.\d %\): they fill \$0801-\$c0ff, with \d+ bytes between them that are zeros; Exomizer's format; it starts with the SYS of the BASIC line at \$0801/);
+    await shot(page, 'files-pack-one-2-report');
+    await report.getByRole('button', { name: 'Close' }).click();
+    await expect(names(page, 'Left')).toHaveText(['..', 'out', 'chars-brokkr.prg', 'chars.prg', 'music.prg', 'raster-demo.prg']);
+    await expect(row(files(page, 'Left'), 'chars-brokkr.prg')).toHaveClass(/cur/);
+    const packed = readFileSync(join(workDir, 'chars-brokkr.prg'));
+    expect([packed[0], packed[1]]).toEqual([0x01, 0x08]);
+    expect(packed.length).toBeLessThan(Object.values(parts).reduce((n, p) => n + p.length, 0));
+  });
+
+  await test.step('run by Sindri it leaves all three in memory, each where it loads', async () => {
+    await expect(files(page, 'Left')).toBeFocused();
+    await page.keyboard.press('Alt+F9');
+    const unpack = prompt(page, 'Unpack with Sindri');
+    await unpack.getByLabel('Where it is written').selectOption('other');
+    await unpack.getByRole('button', { name: 'Unpack', exact: true }).click();
+    const report = prompt(page, 'Unpacked with Sindri: chars-brokkr-unpacked.prg');
+    await expect(report).toBeVisible({ timeout: 120_000 });
+    await expect(report).toContainText(/peeled off: \$[0-9a-f]{4}-\$c0ff, \d+ bytes; start it with SYS 2064 \(\$0810\)/);
+    await report.getByRole('button', { name: 'Close' }).click();
+    const out = readFileSync(join(workDir, 'out', 'chars-brokkr-unpacked.prg')), load = out[0] | (out[1] << 8);
+    for (const [name, prg] of Object.entries(parts)) {
+      const at = (prg[0] | (prg[1] << 8)) - load;
+      expect(at, name).toBeGreaterThanOrEqual(0);
+      expect(out.subarray(2 + at, 2 + at + prg.length - 2).equals(prg.subarray(2)), name).toBe(true);
+    }
+  });
+
+  await test.step('a second time the choice is kept, and the file that is there is asked about: written over or left', async () => {
+    await mark();
+    await command(page, /^Pack…$/).click();
+    await expect(pack().getByLabel('What is made')).toHaveValue('one');
+    await pack().getByLabel('Where it is written').selectOption('here');
+    await pack().getByRole('button', { name: 'Pack', exact: true }).click();
+    const ask = prompt(page, 'chars-brokkr.prg is there already');
+    await expect(ask).toBeVisible({ timeout: 120_000 });
+    await expect(ask.getByRole('button', { name: 'Skip those' })).toHaveCount(0);
+    await ask.getByRole('button', { name: 'Leave it' }).click();
+    await expect(ask).toBeHidden();
+    // one program alone has no such choice
+    await row(files(page, 'Left'), 'music.prg').click();
+    await page.keyboard.press('Alt+F5');
+    await expect(pack()).toContainText('music.prg is packed into a self-extracting file');
+    await expect(pack().getByLabel('What is made')).toHaveCount(0);
+    await expect(pack()).toContainText('As music-brokkr.prg.');
+    await pack().getByRole('button', { name: 'Cancel' }).click();
   });
 });
