@@ -120,6 +120,24 @@ export const filePackedName = (name: string): string => packOutName({ ...DEFAULT
 // (the name made safe as the packed one's is: no character a file system refuses)
 export const fileUnpackedName = (name: string): string => unpackedName(packFileName(name));
 
+/**
+ * A name typed for the one file a Pack or an Unpack writes, in place of the name it would get. In a folder: a file
+ * name without a folder in it or a character a file system refuses, with `.prg` put after it when it does not end so.
+ * Inside a disk image or a tape (`inside`): a C64 name of 1 to 16 characters. `error` says what is wrong with it.
+ */
+export function fileOwnName(typed: string, inside: boolean): { name: string } | { error: string } {
+  const n = typed.trim();
+  if (inside) {
+    const len = [...n].length;
+    return len >= 1 && len <= 16 ? { name: n } : { error: len ? `A C64 file's name is 16 characters at most: this is ${len}` : 'A C64 file\'s name is 1 to 16 characters' };
+  }
+  // eslint-disable-next-line no-control-regex
+  if (!n || n === '.' || n === '..' || /[\\/:*?"<>|\u0000-\u001f]/.test(n)) return { error: 'A file\'s name cannot be empty or have any of \\ / : * ? " < > | in it' };
+  if (n.endsWith('.')) return { error: 'A file\'s name cannot end with a dot' };
+  if (n.length > 200) return { error: 'A file\'s name is at most 200 characters' };
+  return { name: /\.prg$/i.test(n) ? n : `${n}.prg` };
+}
+
 /** what a C64 file's name ends with when it is the packed or the unpacked one of another, inside a disk image or a
  *  tape, where a name has 16 characters */
 export const C64_PACKED = '.BRK';

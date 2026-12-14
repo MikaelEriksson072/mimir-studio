@@ -606,7 +606,7 @@ test('Pack and Unpack in the file manager: a program packed with Brokkr beside i
     await expect(pack().getByLabel('Format').locator('option')).toHaveCount(4);
     await expect(pack().getByLabel('Effort')).toHaveValue('normal');
     await expect(pack().getByLabel('Where it is written')).toHaveValue('here');
-    await expect(pack()).toContainText('As raster-demo-brokkr.prg.');
+    await expect(pack().getByLabel('Name of the file written')).toHaveValue('raster-demo-brokkr.prg');
     // an address that is none
     await pack().getByLabel('Start address').fill('zz');
     await expect(pack()).toContainText('An address is $0000 to $ffff');
@@ -637,7 +637,7 @@ test('Pack and Unpack in the file manager: a program packed with Brokkr beside i
     await expect(files(page, 'Left')).toBeFocused();
     await page.keyboard.press('Alt+F9');
     await expect(unpack()).toContainText('raster-demo-brokkr.prg is run in Sindri\'s emulated C64');
-    await expect(unpack()).toContainText('As raster-demo-brokkr-unpacked.prg.');
+    await expect(unpack().getByLabel('Name of the file written')).toHaveValue('raster-demo-brokkr-unpacked.prg');
     await unpack().getByLabel('Where it is written').selectOption('other');
     await unpack().getByRole('button', { name: 'Unpack', exact: true }).click();
     const report = prompt(page, 'Unpacked with Sindri: raster-demo-brokkr-unpacked.prg');
@@ -673,7 +673,7 @@ test('Pack and Unpack in the file manager: a program packed with Brokkr beside i
     await row(files(page, 'Left'), 'raster-demo.prg').click();
     await page.keyboard.press('Alt+F5');
     await expect(pack().getByLabel('Where it is written')).toHaveValue('other');
-    await expect(pack()).toContainText('As RASTER-DEMO.BRK.');
+    await expect(pack().getByLabel('Name of the file written')).toHaveValue('RASTER-DEMO.BRK');
     await pack().getByLabel('Format').selectOption('fast');
     await pack().getByRole('button', { name: 'Pack', exact: true }).click();
     const report = prompt(page, 'Packed with Brokkr: RASTER-DEMO.BRK');
@@ -699,7 +699,7 @@ test('Pack and Unpack in the file manager: a program packed with Brokkr beside i
     await row(files(page, 'Right'), 'RASTER-DEMO.BRK').click();
     await command(page, 'Unpack…').click();
     await unpack().getByLabel('Where it is written').selectOption('here');
-    await expect(unpack()).toContainText('As RASTER-DEMO.UNP.');
+    await expect(unpack().getByLabel('Name of the file written')).toHaveValue('RASTER-DEMO.UNP');
     await unpack().getByRole('button', { name: 'Unpack', exact: true }).click();
     const report = prompt(page, 'Unpacked with Sindri: RASTER-DEMO.UNP');
     await expect(report).toBeVisible({ timeout: 120_000 });
@@ -708,6 +708,40 @@ test('Pack and Unpack in the file manager: a program packed with Brokkr beside i
     await expect(names(page, 'Right')).toHaveText(['..', 'RASTER-DEMO.BRK', 'RASTER-DEMO.UNP']);
     await expect(row(files(page, 'Right'), 'RASTER-DEMO.UNP')).toHaveClass(/cur/);
     await shot(page, 'files-pack-3-disk');
+  });
+
+  await test.step('a name of one\'s own in the dialog: what is unpacked is written under it; a name the image cannot have is said', async () => {
+    await row(files(page, 'Right'), 'RASTER-DEMO.BRK').click();
+    await page.keyboard.press('Alt+F9');
+    const name = unpack().getByLabel('Name of the file written');
+    await expect(name).toHaveValue('RASTER-DEMO.UNP');
+    await expect(unpack()).toContainText('A C64 file\'s name is 16 characters at most.');
+    await name.fill('A NAME THAT IS TOO LONG');
+    await expect(unpack()).toContainText('A C64 file\'s name is 16 characters at most: this is 23');
+    await expect(unpack().getByRole('button', { name: 'Unpack', exact: true })).toBeDisabled();
+    await name.fill('demo');
+    await unpack().getByRole('button', { name: 'Unpack', exact: true }).click();
+    const report = prompt(page, 'Unpacked with Sindri: DEMO');
+    await expect(report).toBeVisible({ timeout: 120_000 });
+    await expect(report).toContainText('RASTER-DEMO.BRK→DEMO');
+    await report.getByRole('button', { name: 'Close' }).click();
+    await expect(names(page, 'Right')).toHaveText(['..', 'RASTER-DEMO.BRK', 'RASTER-DEMO.UNP', 'DEMO']);
+    // in a folder the name gets .prg, and a name a folder cannot have is said
+    await row(files(page, 'Left'), 'raster-demo.prg').click();
+    await page.keyboard.press('Alt+F5');
+    await pack().getByLabel('Where it is written').selectOption('here');
+    await pack().getByLabel('Name of the file written').fill('what?');
+    await expect(pack()).toContainText('A file\'s name cannot be empty or have any of \\ / : * ? " < > | in it');
+    await expect(pack().getByRole('button', { name: 'Pack', exact: true })).toBeDisabled();
+    await pack().getByLabel('Name of the file written').fill('small');
+    await expect(pack()).toContainText('A name of your own gets .prg after it when it does not end so.');
+    await pack().getByRole('button', { name: 'Pack', exact: true }).click();
+    const packed = prompt(page, 'Packed with Brokkr: small.prg');
+    await expect(packed).toBeVisible({ timeout: 120_000 });
+    await expect(packed).toContainText('raster-demo.prg→small.prg');
+    await packed.getByRole('button', { name: 'Close' }).click();
+    await expect(row(files(page, 'Left'), 'small.prg')).toHaveClass(/cur/);
+    expect(existsSync(join(workDir, 'small.prg'))).toBe(true);
   });
 });
 
@@ -735,7 +769,7 @@ test('Pack in the file manager: several programs packed into one file, which lea
     await expect(pack()).toContainText('Each as name-brokkr.prg.');
     await pack().getByLabel('What is made').selectOption('one');
     await expect(pack()).toContainText('3 programs (chars.prg, music.prg, raster-demo.prg) are together packed into one self-extracting file');
-    await expect(pack()).toContainText('As chars-brokkr.prg, after the first of them.');
+    await expect(pack().getByLabel('Name of the file written')).toHaveValue('chars-brokkr.prg');
     // the programs are read for the dialog: what the file starts with is chosen from a list, and what they fill is said
     const starts = pack().getByLabel('What it starts with');
     await expect(starts.locator('option')).toHaveText([
@@ -806,7 +840,8 @@ test('Pack in the file manager: several programs packed into one file, which lea
     await page.keyboard.press('Alt+F5');
     await expect(pack()).toContainText('music.prg is packed into a self-extracting file');
     await expect(pack().getByLabel('What is made')).toHaveCount(0);
-    await expect(pack()).toContainText('As music-brokkr.prg.');
+    await expect(pack().getByLabel('Name of the file written')).toHaveValue('music-brokkr.prg');
+    await expect(pack().getByRole('list', { name: 'Order of the programs' })).toHaveCount(0);
     await pack().getByRole('button', { name: 'Cancel' }).click();
   });
 
@@ -815,7 +850,21 @@ test('Pack in the file manager: several programs packed into one file, which lea
     await expect(foot(page, 'Left')).toContainText('2 marked');
     await page.keyboard.press('Alt+F5');
     await expect(pack().getByLabel('What is made')).toHaveValue('one');
-    await expect(pack().getByRole('alert')).toHaveText('Overlap: chars.prg and patch.prg both fill $41f0-$41ff. The bytes there will be patch.prg\'s, which comes later in the list: what chars.prg has there is lost.');
+    const alert = 'Overlap: chars.prg and patch.prg both fill $41f0-$41ff. The bytes there will be patch.prg\'s, which comes later in the order: what chars.prg has there is lost.';
+    await expect(pack().getByRole('alert')).toHaveText(alert);
+    // the order is the user's: patch.prg moved before chars.prg, and the bytes are chars.prg's; the name and the start follow
+    const order = pack().getByRole('list', { name: 'Order of the programs' }).getByRole('listitem');
+    await expect(order).toHaveText(['1chars.prg$4000-$41ff', '2patch.prg$41f0-$420f']);
+    await expect(pack().getByRole('button', { name: 'Move chars.prg up' })).toBeDisabled();
+    await pack().getByRole('button', { name: 'Move patch.prg up' }).click();
+    await expect(order).toHaveText(['1patch.prg$41f0-$420f', '2chars.prg$4000-$41ff']);
+    await expect(pack().getByRole('alert')).toHaveText('Overlap: patch.prg and chars.prg both fill $41f0-$41ff. The bytes there will be chars.prg\'s, which comes later in the order: what patch.prg has there is lost.');
+    await expect(pack().getByLabel('What it starts with').locator('option')).toHaveText(['What Brokkr finds: a jump to where the first of them loads ($41f0)', 'patch.prg: where it loads, $41f0', 'chars.prg: where it loads, $4000', 'An address typed']);
+    await expect(pack().getByLabel('Name of the file written')).toHaveValue('patch-brokkr.prg');
+    await pack().getByRole('button', { name: 'Move patch.prg down' }).click();
+    await expect(order).toHaveText(['1chars.prg$4000-$41ff', '2patch.prg$41f0-$420f']);
+    await expect(pack().getByRole('alert')).toHaveText(alert);
+    await expect(pack().getByLabel('Name of the file written')).toHaveValue('chars-brokkr.prg');
     await expect(pack()).toContainText('Together they fill $4000-$420f.');
     await expect(pack()).not.toContainText('No two of them overlap');
     const starts = pack().getByLabel('What it starts with');
@@ -838,6 +887,41 @@ test('Pack in the file manager: several programs packed into one file, which lea
     await pack().getByLabel('What is made').selectOption('each');
     await expect(pack().getByRole('alert')).toHaveCount(0);
     await expect(pack().getByLabel('What it starts with')).toHaveCount(0);
+    await expect(pack().getByRole('list', { name: 'Order of the programs' })).toHaveCount(0);
+    await expect(pack().getByLabel('Name of the file written')).toHaveCount(0);
+    await expect(pack()).toContainText('Each as name-brokkr.prg.');
     await pack().getByRole('button', { name: 'Cancel' }).click();
+  });
+
+  await test.step('an order and a name of one\'s own: the demo first, the file named in the dialog; the program picked to start stays picked', async () => {
+    // (the two marked for the dialog that was closed are let go: a click without Ctrl marks nothing)
+    await row(files(page, 'Left'), 'music.prg').click();
+    await mark();
+    await page.keyboard.press('Alt+F5');
+    await pack().getByLabel('What is made').selectOption('one');
+    const order = pack().getByRole('list', { name: 'Order of the programs' }).getByRole('listitem');
+    await expect(order).toHaveText(['1chars.prg$4000-$41ff', '2music.prg$c000-$c0ff', /^3raster-demo\.prg\$0801-\$[0-9a-f]{4}$/]);
+    await pack().getByLabel('What it starts with').selectOption({ label: 'music.prg: where it loads, $c000' });
+    await pack().getByRole('button', { name: 'Move raster-demo.prg up' }).click();
+    await pack().getByRole('button', { name: 'Move raster-demo.prg up' }).click();
+    await expect(order).toHaveText([/^1raster-demo\.prg/, '2chars.prg$4000-$41ff', '3music.prg$c000-$c0ff']);
+    await expect(pack().getByRole('button', { name: 'Move raster-demo.prg up' })).toBeDisabled();
+    await expect(pack().getByRole('button', { name: 'Move music.prg down' })).toBeDisabled();
+    await expect(pack().getByLabel('What it starts with').locator('option:checked')).toHaveText('music.prg: where it loads, $c000');
+    // the name is the first one's until one is typed
+    const name = pack().getByLabel('Name of the file written');
+    await expect(name).toHaveValue('raster-demo-brokkr.prg');
+    await name.fill('demo all');
+    await pack().getByLabel('Where it is written').selectOption('other');
+    await expect(name).toHaveValue('demo all');
+    await shot(page, 'files-pack-one-4-order');
+    await pack().getByRole('button', { name: 'Pack', exact: true }).click();
+    const report = prompt(page, 'Packed with Brokkr: demo all.prg');
+    await expect(report).toBeVisible({ timeout: 120_000 });
+    await expect(report).toContainText('raster-demo.prg + chars.prg + music.prg→demo all.prg');
+    await expect(report).toContainText('it starts with a jump to $c000');
+    await report.getByRole('button', { name: 'Close' }).click();
+    await expect(row(files(page, 'Right'), 'demo all.prg')).toHaveClass(/cur|was/);
+    expect(existsSync(join(workDir, 'out', 'demo all.prg'))).toBe(true);
   });
 });

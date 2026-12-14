@@ -3,7 +3,7 @@
  * says in a line; and several programs packed into one file. */
 import { describe, expect, it } from 'vitest';
 import {
-  C64_PACKED, C64_UNPACKED, c64NameWith, c64PackedName, c64UnpackedName, diskName, filePackedName, filePackPrefs, filePackStart, filePackText, filesPackImage, filesPackLook, filesPackPrefs, filesPackStart, filesPackText, fileUnpackedName, fileUnpackText, makeDemo, makePrg, packWithBrokkr, parsePrg, unpackPrg,
+  C64_PACKED, C64_UNPACKED, c64NameWith, c64PackedName, c64UnpackedName, diskName, fileOwnName, filePackedName, filePackPrefs, filePackStart, filePackText, filesPackImage, filesPackLook, filesPackPrefs, filesPackStart, filesPackText, fileUnpackedName, fileUnpackText, makeDemo, makePrg, packWithBrokkr, parsePrg, unpackPrg,
 } from '../src';
 
 const demo = makeDemo();
@@ -36,6 +36,20 @@ describe('the names of what Pack and Unpack write', () => {
     expect(fileUnpackedName('game-brokkr.prg')).toBe('game-brokkr-unpacked.prg');
     expect(fileUnpackedName('game-unpacked.prg')).toBe('game-unpacked_2.prg');
     expect(fileUnpackedName('GAME')).toBe('GAME-unpacked.prg');
+  });
+
+  it('a name of one\'s own: a file name with .prg in a folder, 1 to 16 characters in an image', () => {
+    expect(fileOwnName('  game ', false)).toEqual({ name: 'game.prg' });
+    expect(fileOwnName('Game.PRG', false)).toEqual({ name: 'Game.PRG' });
+    expect(fileOwnName('my game v1.2', false)).toEqual({ name: 'my game v1.2.prg' });
+    for (const bad of ['', '   ', '..', 'a/b', 'a\\b', 'c:x', 'what?', 'a*b', 'a|b', '<a>']) expect(fileOwnName(bad, false), bad).toEqual({ error: 'A file\'s name cannot be empty or have any of \\ / : * ? " < > | in it' });
+    expect(fileOwnName('game.', false)).toEqual({ error: 'A file\'s name cannot end with a dot' });
+    expect(fileOwnName('x'.repeat(201), false)).toEqual({ error: 'A file\'s name is at most 200 characters' });
+    // in an image the name is the C64's: any characters, 16 at most, and no .prg is put after it
+    expect(fileOwnName(' GAME/+3 ', true)).toEqual({ name: 'GAME/+3' });
+    expect(fileOwnName('ABCDEFGHIJKLMNOP', true)).toEqual({ name: 'ABCDEFGHIJKLMNOP' });
+    expect(fileOwnName('ABCDEFGHIJKLMNOPQ', true)).toEqual({ error: 'A C64 file\'s name is 16 characters at most: this is 17' });
+    expect(fileOwnName('  ', true)).toEqual({ error: 'A C64 file\'s name is 1 to 16 characters' });
   });
 
   it('inside a disk image or a tape: the name in 16 characters, cut to make room', () => {

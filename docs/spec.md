@@ -9600,7 +9600,7 @@ Med `-binarymonitor` (TCP 6502) kan appen: sätta brytpunkter från listningen, 
 | `disk:open` | renderer → main | `{ path? }` → `{ path, name, bytes }` för en `.d64` (dialog om sökväg saknas; `null` om den avbryts) |
 | `ultimate:call` | renderer → main | `{ op, … }` → `{ ok, … }` eller `{ ok: false, kind, error }`: ett anrop till C64 Ultimaten på adressen i inställningarna (13.2i). `op`: `info` (med `host`/`password` för en adress som inte sparats), `find`, `machine`, `start`, `play`, `mount`, `mountPath` (en avbild som är en fil på enheten, 13.5u), `drive`, `read`, `write`, `type`, `watch` (enhetens bild och ljud, eller med `memory` bilden ritad ur minnet, 13.2j); `input` och `key` (tangenter och joystick, 13.2k); kastar aldrig, felet kommer i ord |
 | `ultimate:stream` | main → renderer | det som kommer av en bevakad C64 Ultimate (13.2j): `{ kind: 'frame', number, width, height, pixels, lost }`, `{ kind: 'sound', samples, rate }`, `{ kind: 'note', text }` eller `{ kind: 'end', error? }`, till fönstret som bad om det |
-| `files:call` | renderer → main | `{ op, … }` → `{ ok, … }` eller `{ ok: false, error, kind? }`: filhanteraren (13.5u). En plats är `{ dev: 'pc' \| 'ult', path, inside?, sub? }` (en mapp på datorn, en på C64 Ultimaten över FTP, eller med `inside` en fil där som håller C64-filer; `sub`: i en 1581-avbild underkatalogerna nedåt, var och en med spåret den börjar på och sitt namns byte). `op`: `places`, `list`, `copy` (`from`, `ids`, `to`, `move?`, `over?: 'ask' \| 'yes' \| 'skip'`, `as?: 'plain' \| 'pc64'`, `job?`; med `ask` och namn som redan finns görs inget och de kommer i `exists`), `cancel`, `delete`, `mkdir` (i en 1581-avbild en underkatalog om `tracks` spår), `rename`, `new` (en tom avbild), `locate` (mappen en släppt fil ligger i; med `dialogs` också var fildialogerna av filens slag öppnas härnäst), `read`, `dir` och `setdir` (en disks katalog som den står), `validate`, `reveal`, `pack` och `unpack` (program packade med Brokkr och uppackade med Sindri där de ligger, det som görs skrivet i `to`; svaret har `report`; `pack` med `one` gör en fil av alla), `packlook` (programmen lästa före en sådan packning: svaret har `look`). Undantaget från sökvägspolicyn (4.2): vilken mapp som helst på datorn; det som tas bort där går till papperskorgen |
+| `files:call` | renderer → main | `{ op, … }` → `{ ok, … }` eller `{ ok: false, error, kind? }`: filhanteraren (13.5u). En plats är `{ dev: 'pc' \| 'ult', path, inside?, sub? }` (en mapp på datorn, en på C64 Ultimaten över FTP, eller med `inside` en fil där som håller C64-filer; `sub`: i en 1581-avbild underkatalogerna nedåt, var och en med spåret den börjar på och sitt namns byte). `op`: `places`, `list`, `copy` (`from`, `ids`, `to`, `move?`, `over?: 'ask' \| 'yes' \| 'skip'`, `as?: 'plain' \| 'pc64'`, `job?`; med `ask` och namn som redan finns görs inget och de kommer i `exists`), `cancel`, `delete`, `mkdir` (i en 1581-avbild en underkatalog om `tracks` spår), `rename`, `new` (en tom avbild), `locate` (mappen en släppt fil ligger i; med `dialogs` också var fildialogerna av filens slag öppnas härnäst), `read`, `dir` och `setdir` (en disks katalog som den står), `validate`, `reveal`, `pack` och `unpack` (program packade med Brokkr och uppackade med Sindri där de ligger, det som görs skrivet i `to`; svaret har `report`; `pack` med `one` gör en fil av alla, i `ids` ordning; `name` är ett eget namn på den enda filen som skrivs), `packlook` (programmen lästa före en sådan packning: svaret har `look`). Undantaget från sökvägspolicyn (4.2): vilken mapp som helst på datorn; det som tas bort där går till papperskorgen |
 | `files:progress` | main → renderer | `{ job, name, done, total }`: hur långt en kopiering eller borttagning kommit, till fönstret som bad om den |
 | `media:restore` | renderer → main | `{ disks?, tapes? }` (sökvägar) → `{ disks, tapes }`, per avbild `{ path, name, bytes }` eller `{ path, name, error }`: avbilderna ett projekt hade monterade, lästa igen när det öppnas (13.5t); ingen dialog, så bara avbilder användaren monterat från en dialog förut (eller i en mapp vald i sessionen) läses |
 | `file:smart` | renderer → main | `{ zeroPage? }` → `{ files, disk, project, asm, left, problems }`: **Smart attach** (13.4b), en dialog för alla slags filer, var och en läst som dess filändelse säger; mapparna får användas under sessionen (`null` om dialogen avbryts) |
@@ -12167,7 +12167,7 @@ packad data, en fil per program, tangenterna, rutan med format, ansträngning oc
 valet mellan bredvid och andra sidan, rapporten. Inte byggt: packad data
 utan uppackare (`mem`) och Exomizer härifrån (Pack-vyn och *Pack a file* har dem), Pack-vyns övriga val (var
 uppackaren arbetar, `$01` och avbrott efteråt, kanteffekten), ett band i Sindris bandstation för en fil ur en
-`.tap`, en disks nästa sidor, och ett eget namn skrivet i rutan (F2 byter efteråt). *Stop* avbryter inte en
+`.tap`, och en disks nästa sidor (ett eget namn i rutan finns sedan *Egen ordning och eget namn* nedan). *Stop* avbryter inte en
 packning som pågår. Testat: `packages/core/test/filepack.test.ts` (7 tester: starten på tre sätt, inställningarna,
 namnen i en mapp och i en avbild med namnets byte, demon packad och uppackad till samma byte, `auto`, ett fel i
 ord, ett program som inte är packat), `apps/desktop/test/files.test.ts` (6 nya: packat bredvid med vad de andra
@@ -12200,7 +12200,7 @@ och blir bara ett program kvar packas det som ett ensamt. Teknik: `files:call`s 
 `files.ts` gör ett enda arbete av alla (`filesPackPrefs`, `FilesDeps.pack` med alla filerna). Mina val, inte
 användarens ord: valet i rutan och att det minns, listans ordning som ordningen de läggs i, det första programmets
 namn, starten ur det som ligger vid $0801 och annars det första programmets laddadress, nollor emellan, att
-överlapp tillåts och sägs. Inte byggt: en egen ordning eller ett eget namn i rutan. Testat:
+överlapp tillåts och sägs (en egen ordning och ett eget namn: *Egen ordning och eget namn* nedan). Testat:
 `filepack.test.ts` (4 nya: minnet av flera med överlapp och nollor, starten, demon och två tabeller packade till en
 fil som Sindri packar upp till alla tre på plats, överlapp och startadress i ord), `files.test.ts` (1 nytt: en fil
 i mappen med de andras rad, Sindri ger alla tre, frågan och hoppa över, fem program med startadress, ett ensamt,
@@ -12223,7 +12223,7 @@ all n* har rutan då:
 - raden **Together they fill $0801-$c0ff, with 34304 bytes between them that are zeros.**, och "No two of them
   overlap." när det är så.
 - **varningen**, en ruta för varje par som överlappar (högst tre, sedan "And n more pairs overlap."): "Overlap:
-  chars.prg and patch.prg both fill $41f0-$41ff. The bytes there will be patch.prg's, which comes later in the list:
+  chars.prg and patch.prg both fill $41f0-$41ff. The bytes there will be patch.prg's, which comes later in the order:
   what chars.prg has there is lost." Packningen hindras inte: användaren ser det före och väljer.
 Med *A file for each program* finns varken listan eller varningen, och med ett ensamt program är rutan som förut
 (adressfältet). Teknik: `programsOf` i `files.ts` läser programmen för både `packlook` och `pack`/`unpack`;
@@ -12237,6 +12237,39 @@ raden för det som inte är program, programmen med sina adresser, ett överlapp
 `files.spec.ts` (testet för flera program: listans rader, raden om vad de fyller, adressfältet bara med *An
 address typed*; ett nytt steg med två som överlappar: varningen, ett program valt i listan, rapporten med överlappet
 och "a jump to $41f0", och ingen varning med en fil per program).
+
+**Egen ordning och eget namn** (användaren 2026-12-14, om punkten under "Inte byggt": "kan du fixa: en egen ordning
+och ett eget namn i rutan").
+- **Ordningen.** Med *One file of all n* har rutan listan *Order they are put in memory: a later one's bytes are
+  over an earlier one's* (`ol` *Order of the programs*): en rad för varje program med dess nummer, namn och minnet
+  det fyller (`$4000-$41ff`, ur `look`), och knapparna upp och ned (*Move chars.prg up* / *down*; av på den
+  första och den sista). Listan börjar som filhanterarens lista har programmen. Ordningen är den programmen läggs i
+  minnet i: där två överlappar är det senares byte kvar, det första ger filen dess namn, och finns ingen BASIC-rad
+  vid $0801 startar filen där det första laddas. När en rad flyttas läser rutan programmen igen i den nya
+  ordningen (`packlook` med `ids` i den), så varningen för överlapp, *What Brokkr finds* och namnet följer med;
+  ett program valt i *Starts with* förblir valt (valet hålls per program, inte per plats). Ordningen skickas som
+  `pack`s `ids`, som main redan lägger programmen efter. En lång lista rullar (150 px).
+- **Namnet.** När en fil skrivs (ett ensamt program i Pack eller Unpack, eller *One file of all n*) har rutan fältet
+  *Name of the file* med namnet filen får (`raster-demo-brokkr.prg`, `RASTER-DEMO.BRK`), att skriva över. Det
+  följer det första programmet och valet av plats tills något skrivs i det; tomt, eller samma som det skulle bli,
+  är inget eget namn. I en mapp får ett eget namn `.prg` efter sig när det inte slutar så, och får inte ha
+  `\ / : * ? " < > |` eller sluta med punkt; i en avbild är det ett C64-namn på 1 till 16 tecken, som det skrivs
+  (versaler i katalogen). Ett namn som inte går sägs under fältet och knappen är av (kärnans `fileOwnName`, som
+  main också prövar med). Namnet skickas som `name` i `pack` och `unpack`; med fler än en fil att skriva
+  vägras det ("A name of its own is for one file: 3 would be written"). Finns namnet redan frågar fönstret som
+  förut. Med *A file for each program* finns inget fält (raden "Each as name-brokkr.prg." står kvar).
+Mina val, inte användarens ord: knappar upp och ned (inte dra), minnet varje program fyller i raden, att
+startvalet följer programmet, att namnfältet är förifyllt med namnet det skulle få, `.prg` efter ett namn i en
+mapp, att fältet också finns i Unpack och för ett ensamt program. Inte byggt: raderna dragna med musen, en knapp
+som ordnar efter laddadress, egna namn när flera filer skrivs. Testat: `filepack.test.ts` (1 nytt: `fileOwnName`
+i en mapp och i en avbild, det som vägras), `files.test.ts` (testet för en fil av flera: ordning och namn
+tillsammans, frågan när namnet finns, överlappet åt båda håll med vems byte och vilket namn och vilken start, ett
+namn för flera filer och ett som en mapp inte tar vägrade, uppackat under eget namn, i en D64 ett C64-namn och ett
+på 17 tecken vägrat) och e2e `files.spec.ts` (namnfältets värde där raden "As …" stod; ett nytt steg i det första
+testet: uppackat i avbilden som `DEMO`, ett för långt namn sagt, i mappen `small.prg` och ett namn med `?`
+sagt; i testet för flera program: raderna flyttade i överlappssteget med varningen, starten och namnet som följer,
+och ett nytt steg med demon flyttad först, ett program valt att starta som förblir valt, och filen `demo all.prg`
+på andra sidan).
 
 
 ### 13.6 Terminal

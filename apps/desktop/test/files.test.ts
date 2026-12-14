@@ -536,6 +536,29 @@ describe('Pack and Unpack in the file manager', () => {
     expect(alone.report!.map(x => [x.name, x.out])).toEqual([['raster-demo.prg', 'raster-demo-brokkr.prg']]);
     expect(alone.report![0].text).toContain('it starts with the SYS of its BASIC line');
 
+    // an order and a name of one's own: the programs in the order asked, the file under the name, .prg put after it
+    const mine = await ask({ ...req, ids: ['raster-demo.prg', 'music.prg', 'chars.prg'], name: ' all ' });
+    expect(mine.report!.map(x => [x.name, x.out])).toEqual([['raster-demo.prg + music.prg + chars.prg', 'all.prg']]);
+    expect(mine.made).toBe('all.prg');
+    expect(await ask({ ...req, ids: ['raster-demo.prg', 'music.prg', 'chars.prg'], name: 'all.prg' })).toEqual({ ok: true, exists: ['all.prg'] });
+    // the order says whose bytes are there where two overlap, and whose name and load address are the file's
+    await writeFile(join(root, 'one', 'patch.prg'), Uint8Array.from([0xf0, 0x41, ...new Array<number>(0x20).fill(0xea)]));
+    const ab = await ask({ ...req, ids: ['chars.prg', 'patch.prg'], name: 'ab' }), ba = await ask({ ...req, ids: ['patch.prg', 'chars.prg'] });
+    expect(ab.report![0]).toMatchObject({ name: 'chars.prg + patch.prg', out: 'ab.prg' });
+    expect(ab.report![0].text).toContain("chars.prg and patch.prg both fill $41f0-$41ff, where the bytes are patch.prg's");
+    expect(ab.report![0].text).toContain('it starts with a jump to $4000');
+    expect(ba.report![0]).toMatchObject({ name: 'patch.prg + chars.prg', out: 'patch-brokkr.prg' });
+    expect(ba.report![0].text).toContain("patch.prg and chars.prg both fill $41f0-$41ff, where the bytes are chars.prg's");
+    expect(ba.report![0].text).toContain('it starts with a jump to $41f0');
+    // a name is for one file, and one a folder can have
+    expect(await files.call({ ...req, one: false, name: 'x' })).toEqual({ ok: false, error: 'A name of its own is for one file: 3 would be written' });
+    expect(await files.call({ ...req, name: 'a/b' })).toEqual({ ok: false, error: 'A file\'s name cannot be empty or have any of \\ / : * ? " < > | in it' });
+    expect(filesSchema.safeParse({ ...req, name: 'x'.repeat(201) }).success).toBe(false);
+    // unpacked under a name of one's own
+    const back = await ask({ op: 'unpack', at: one(), ids: ['all.prg'], to: one(), name: 'back' });
+    expect(back.report!.map(x => [x.name, x.out])).toEqual([['all.prg', 'back.prg']]);
+    expect((await readFile(join(root, 'one', 'back.prg'))).length).toBeGreaterThan(demo.prg.length);
+
     // inside a disk image: one file beside them, with the first one's name
     await ask({ op: 'new', at: one(), kind: 'd64', file: 'set', name: 'SET', id: '01' });
     const disk: FmPlace = { ...one('set.d64'), inside: true };
@@ -546,8 +569,13 @@ describe('Pack and Unpack in the file manager', () => {
     expect(d.report!.map(x => [x.name, x.out])).toEqual([['RASTER-DEMO + CHARS + MUSIC', 'RASTER-DEMO.BRK']]);
     expect(names(d.listing!)).toEqual(['RASTER-DEMO', 'CHARS', 'MUSIC', 'RASTER-DEMO.BRK']);
     expect((await ask({ op: 'packlook', at: disk, ids: l.entries.map(e => e.id) })).look!.programs.map(g => [g.name, g.at])).toEqual([['RASTER-DEMO', 0x0810], ['CHARS', 0x4000], ['MUSIC', 0xc000]]);
+    // in the image a name of one's own is a C64 name: as typed, 16 characters at most
+    const dn = await ask({ ...req, at: disk, to: disk, ids: l.entries.map(e => e.id).reverse(), name: 'all in one' });
+    expect(dn.report!.map(x => [x.name, x.out])).toEqual([['MUSIC + CHARS + RASTER-DEMO', 'ALL IN ONE']]);
+    expect(names(dn.listing!)).toEqual(['RASTER-DEMO', 'CHARS', 'MUSIC', 'RASTER-DEMO.BRK', 'ALL IN ONE']);
+    expect(await files.call({ ...req, at: disk, to: disk, ids: l.entries.map(e => e.id), name: 'ABCDEFGHIJKLMNOPQ' })).toEqual({ ok: false, error: 'A C64 file\'s name is 16 characters at most: this is 17' });
     expect(filesSchema.safeParse({ ...req, one: 'yes' }).success).toBe(false);
-  }, 60_000);
+  }, 120_000);
 
   it('without Brokkr or Sindri there it says so', async () => {
     const bare = createFiles({ settings: () => settings, reveal: () => undefined, folders: () => [], trash: async () => undefined });

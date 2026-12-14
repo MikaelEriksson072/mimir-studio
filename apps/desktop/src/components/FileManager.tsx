@@ -12,7 +12,7 @@
  * into a self-extracting file, or unpacked with Sindri, and what comes of each is written beside it or on the other
  * side (the main process' `pack` and `unpack`); a report says what each file came to. */
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
-import { C64_PACKED, C64_UNPACKED, c64PackedName, c64UnpackedName, CONTAINER_KINDS, filePackedName, fileUnpackedName, ultimateDiskType, ultimateFileKind, ultimateTitle, type FilesLook, type PackEffort, type PackFormat, type UltimateFound } from '@mimir/core';
+import { C64_PACKED, C64_UNPACKED, c64PackedName, c64UnpackedName, CONTAINER_KINDS, fileOwnName, filePackedName, fileUnpackedName, ultimateDiskType, ultimateFileKind, ultimateTitle, type FilesLook, type PackEffort, type PackFormat, type UltimateFound } from '@mimir/core';
 import type { FmEntry, FmListing, FmNewKind, FmPlace, FmProgress, FmReport, FmRequest, FmResult, FmStart } from '../../shared/ipc';
 import { FAV_LABEL_MAX, FAVS_MAX, cleanPlace, favAt, favMove, favsOf, favToggle, favWhere, samePlace, type FmFav } from '../lib/fmfavs';
 import { Icon } from '../lib/icons';
@@ -308,12 +308,12 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
     setPrompt({ kind: 'make', op, from, list, here, other });
   };
   /** the programs packed or unpacked, and what each came to shown */
-  const make = async (op: 'pack' | 'unpack', from: 0 | 1, ids: string[], where: 'here' | 'other', choice: { format: PackFormat; effort: PackEffort; start: number | null; one?: boolean }, over: 'ask' | 'yes' | 'skip' = 'ask') => {
+  const make = async (op: 'pack' | 'unpack', from: 0 | 1, ids: string[], where: 'here' | 'other', choice: { format: PackFormat; effort: PackEffort; start: number | null; one?: boolean; name?: string }, over: 'ask' | 'yes' | 'skip' = 'ask') => {
     const other: 0 | 1 = from === 0 ? 1 : 0, a = live.current[from], b = live.current[other];
     const side = where === 'other' ? other : from, to = live.current[side].place;
     const r = await run(op === 'pack' ? 'Packing with Brokkr' : 'Unpacking with Sindri', job => (op === 'pack'
-      ? { op, at: a.place, ids, to, format: choice.format, effort: choice.effort, ...(choice.start != null ? { start: choice.start } : {}), ...(choice.one ? { one: true } : {}), over, job }
-      : { op, at: a.place, ids, to, over, job }));
+      ? { op, at: a.place, ids, to, format: choice.format, effort: choice.effort, ...(choice.start != null ? { start: choice.start } : {}), ...(choice.one ? { one: true } : {}), ...(choice.name ? { name: choice.name } : {}), over, job }
+      : { op, at: a.place, ids, to, ...(choice.name ? { name: choice.name } : {}), over, job }));
     if (!r) { void reload(from); void reload(other); return; }
     if (r.exists?.length) {
       const n = r.exists.length;
@@ -768,8 +768,8 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
         )}
         {prompt?.kind === 'favs' && <FavsEdit favs={favs} onClose={() => setPrompt(null)} onSave={(f) => { setFavs(f); setPrompt(null); toast(f.length ? 'The favourites are kept as they are now' : 'No favourites now', 'ok'); }} />}
         {prompt?.kind === 'make' && <MakeAsk ask={prompt} prefs={makePrefs} inside={!!live.current[prompt.from].place.inside} otherInside={!!live.current[prompt.from === 0 ? 1 : 0].place.inside} onClose={() => setPrompt(null)}
-          onLook={async () => { const r = await ask({ op: 'packlook', at: live.current[prompt.from].place, ids: prompt.list.map(e => e.id) }); return r.ok ? r.look ?? null : null; }}
-          onGo={(p, start) => { setMakePrefs(p); const m = prompt; setPrompt(null); void make(m.op, m.from, m.list.map(e => e.id), m.here == null ? 'other' : m.other == null ? 'here' : p.where, { format: p.format, effort: p.effort, start, one: m.op === 'pack' && p.one && m.list.length > 1 }); }} />}
+          onLook={async (ids) => { const r = await ask({ op: 'packlook', at: live.current[prompt.from].place, ids }); return r.ok ? r.look ?? null : null; }}
+          onGo={(p, start, ids, name) => { setMakePrefs(p); const m = prompt; setPrompt(null); void make(m.op, m.from, ids, m.here == null ? 'other' : m.other == null ? 'here' : p.where, { format: p.format, effort: p.effort, start, one: m.op === 'pack' && p.one && m.list.length > 1, ...(name ? { name } : {}) }); }} />}
         {prompt && prompt.kind !== 'favs' && prompt.kind !== 'make' && <Prompt ask={prompt} onClose={() => setPrompt(null)} onNew={(kind, file, name, id) => {
           setPrompt(null);
           void (async () => { const r = await run('Making it', () => ({ op: 'new', at: live.current[active].place, kind, file, name, id })); if (r) { toast(`${r.made} is made, empty: Enter goes into it`, 'ok'); void reload(active, r.made); } })();
@@ -817,69 +817,100 @@ function FavsEdit({ favs, onSave, onClose }: { favs: FmFav[]; onSave: (favs: FmF
   );
 }
 
-/** Pack or Unpack asked about: what it takes, how Brokkr packs, where what is made goes */
+/** Pack or Unpack asked about: what it takes, how Brokkr packs, where what is made goes and under what name */
 function MakeAsk({ ask, prefs, inside, otherInside, onGo, onClose, onLook }: {
   ask: Extract<Ask, { kind: 'make' }>; prefs: MakePrefs; inside: boolean; otherInside: boolean;
-  onGo: (prefs: MakePrefs, start: number | null) => void; onClose: () => void;
-  /** several programs read before the pack: what they come to as one file (null: they could not be read) */
-  onLook: () => Promise<FilesLook | null>;
+  /** `ids`: the programs, in the order they are packed in; `name`: a name typed for the one file written (null: the name it gets) */
+  onGo: (prefs: MakePrefs, start: number | null, ids: string[], name: string | null) => void; onClose: () => void;
+  /** several programs read before the pack, in the order given: what they come to as one file (null: they could not be read) */
+  onLook: (ids: string[]) => Promise<FilesLook | null>;
 }) {
   const [p, setP] = useState(prefs), [start, setStart] = useState('');
-  // one file of several: what the programs fill together, read once, and what the file starts with: what Brokkr
-  // finds at $0801 ('auto'), one of the programs ('p:' and its number in the look), or an address typed
-  const [look, setLook] = useState<FilesLook | null>(null), [startAs, setStartAs] = useState('auto');
-  const several = ask.op === 'pack' && ask.list.length > 1;
+  const pack = ask.op === 'pack', n = ask.list.length, several = pack && n > 1;
+  // one file of several: the order they are put in memory (numbers of ask.list; as the list has them until moved)
+  const [order, setOrder] = useState<number[]>(() => ask.list.map((_, i) => i));
+  // what they come to together, read for the order `of`; and what the file starts with: what Brokkr finds at $0801
+  // ('auto'), one of the programs ('p:' and its number in ask.list), or an address typed
+  const [seen, setSeen] = useState<{ look: FilesLook; of: number[] } | null>(null), [startAs, setStartAs] = useState('auto');
+  // a name typed for the one file written (null: the name it gets)
+  const [name, setName] = useState<string | null>(null);
+  const orderKey = order.join(',');
   useEffect(() => {
     if (!several) return;
     let on = true;
-    void onLook().then((l) => { if (on) setLook(l); });
+    const of = order;
+    void onLook(of.map(k => ask.list[k].id)).then((l) => { if (on) setSeen(l ? { look: l, of } : null); });
     return () => { on = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [several]);
+  }, [several, orderKey]);
   const okRef = useRef<HTMLButtonElement>(null);
   useEffect(() => { okRef.current?.focus(); }, []);
-  const pack = ask.op === 'pack', n = ask.list.length, first = ask.list[0];
+  const look = seen?.look ?? null;
+  /** the program of the look that is ask.list's number k (when every program was read) */
+  const progOf = (k: number) => (seen && seen.look.programs.length === n ? seen.look.programs[seen.of.indexOf(k)] ?? null : null);
+  const move = (i: number, d: -1 | 1) => setOrder((o) => { const t = [...o]; [t[i], t[i + d]] = [t[i + d], t[i]]; return t; });
   const where = ask.here == null ? 'other' : ask.other == null ? 'here' : p.where, toInside = where === 'here' ? inside : otherInside;
-  // several programs: a file for each, or one file that holds them all
-  const one = pack && n > 1 && p.one;
+  // several programs: a file for each, or one file that holds them all, in the order chosen
+  const one = several && p.one, single = n === 1 || one;
+  const list = one ? order.map(k => ask.list[k]) : ask.list, first = list[0];
   const typed = pack && (n === 1 || (one && startAs === 'typed'));
-  const picked = one && startAs.startsWith('p:') ? look?.programs[Number(startAs.slice(2))]?.at ?? null : null;
+  const picked = one && startAs.startsWith('p:') ? progOf(Number(startAs.slice(2)))?.at ?? null : null;
+  // (a program picked whose address is not read yet: the pack waits for it)
+  const waiting = one && startAs.startsWith('p:') && picked == null;
   const at = typed ? fmAddress(start) : picked, bad = at != null && Number.isNaN(at);
   const span = (a: number, b: number): string => `$${h4(a)}-$${h4(b - 1)}`;
-  // the name of what one program is written as, as the main process makes it
+  // the name of what one file is written as, as the main process makes it: the (first) program's own
   const host = first.kind === 'c64' ? `${first.name}.prg` : first.name.replace(/\.p\d\d$/i, '.prg');
   const out = toInside ? (pack ? c64PackedName : c64UnpackedName)({ name: first.kind === 'c64' ? first.name : first.name.replace(/\.(prg|p\d\d)$/i, '') }).name.toUpperCase() : pack ? filePackedName(host) : fileUnpackedName(host);
   const names = toInside ? `its name with ${pack ? C64_PACKED : C64_UNPACKED} after it` : pack ? 'name-brokkr.prg' : 'name-unpacked.prg';
+  // a name typed that is not the one it gets anyway
+  const own = single && name != null && name.trim() !== '' && name.trim() !== out ? fileOwnName(name, toInside) : null;
+  const nameBad = own && 'error' in own ? own.error : null;
   return (
     <div className="fm-ask-back" onMouseDown={onClose}>
       <form className="fm-ask" role="dialog" aria-label={pack ? 'Pack with Brokkr' : 'Unpack with Sindri'} onMouseDown={e => e.stopPropagation()} onKeyDown={(e) => { if (e.key !== 'Escape') e.stopPropagation(); }}
-        onSubmit={(e) => { e.preventDefault(); if (!bad) onGo({ ...p, where }, at); }}>
+        onSubmit={(e) => { e.preventDefault(); if (!bad && !nameBad && !waiting) onGo({ ...p, where }, at, list.map(x => x.id), own && 'name' in own ? name!.trim() : null); }}>
         <h3>{pack ? 'Pack with Brokkr' : 'Unpack with Sindri'}</h3>
         <p>{n === 1 ? <><b className="mono">{first.name}</b> is</> : <>{n} programs ({ask.list.slice(0, 4).map(e => e.name).join(', ')}{n > 4 ? ` and ${n - 4} more` : ''}) are {one ? 'together' : 'each'}</>}
           {one ? ' packed into one self-extracting file: it loads and runs as a program does, decrunches itself, and then they are all in memory, each where it loads, and one of them is started. Brokkr runs the packed file in its emulated C64 and compares before anything is written.'
             : pack ? ' packed into a self-extracting file: it loads and runs as the program does, and decrunches itself first. Brokkr runs each packed file in its emulated C64 and compares before anything is written.'
             : ' run in Sindri\'s emulated C64 until the program it holds is unpacked, and that program is written as a file. Sindri knows Brokkr\'s files, Exomizer\'s and the older packers\'; a program that is not packed is said to be, and nothing is written of it.'}</p>
-        {pack && n > 1 && <label className="field">Makes<select value={one ? 'one' : 'each'} aria-label="What is made" onChange={e => setP({ ...p, one: e.target.value === 'one' })}>
+        {several && <label className="field">Makes<select value={one ? 'one' : 'each'} aria-label="What is made" onChange={e => setP({ ...p, one: e.target.value === 'one' })}>
           <option value="each">A file for each program</option><option value="one">One file of all {n}: loaded together, one started</option></select></label>}
+        {one && <div className="field">Order they are put in memory: a later one's bytes are over an earlier one's
+          <ol className="fm-order" aria-label="Order of the programs">
+            {order.map((k, i) => {
+              const e = ask.list[k], g = progOf(k);
+              return (
+                <li key={e.id}>
+                  <span className="fm-order-n">{i + 1}</span><span className="mono fm-order-name">{e.name}</span><span className="mono fm-order-at">{g ? span(g.load, g.end) : ''}</span>
+                  <button type="button" className="icon-btn" disabled={i === 0} onClick={() => move(i, -1)} title="Earlier" aria-label={`Move ${e.name} up`}><Icon name="up" size={14} /></button>
+                  <button type="button" className="icon-btn" disabled={i === n - 1} onClick={() => move(i, 1)} title="Later" aria-label={`Move ${e.name} down`}><Icon name="down" size={14} /></button>
+                </li>
+              );
+            })}
+          </ol></div>}
         {pack && <label className="field">Format<select value={p.format} aria-label="Format" onChange={e => setP({ ...p, format: e.target.value as PackFormat })}>{FORMATS.map(f => <option key={f.value} value={f.value}>{f.label}</option>)}</select></label>}
         {pack && <label className="field">Effort<select value={p.effort} aria-label="Effort" onChange={e => setP({ ...p, effort: e.target.value as PackEffort })}>{EFFORTS.map(f => <option key={f.value} value={f.value}>{f.label}</option>)}</select></label>}
         {one && <label className="field">Starts with, after decrunching<select value={startAs} aria-label="What it starts with" onChange={e => setStartAs(e.target.value)}>
           <option value="auto">{look ? `What Brokkr finds: ${look.auto.text}` : 'What Brokkr finds at $0801'}</option>
-          {look?.programs.map((g, i) => g.at != null && <option key={i} value={`p:${i}`}>{g.name}: {g.what === 'sys' ? 'the SYS of its BASIC line' : 'where it loads'}, ${h4(g.at)}</option>)}
+          {order.map((k) => { const g = progOf(k); return g && g.at != null && <option key={k} value={`p:${k}`}>{g.name}: {g.what === 'sys' ? 'the SYS of its BASIC line' : 'where it loads'}, ${h4(g.at)}</option>; })}
           <option value="typed">An address typed</option></select></label>}
         {typed && <label className="field">Starts at, after decrunching{one ? '' : ' (empty: Brokkr finds it)'}
           <input value={start} maxLength={6} onChange={e => setStart(e.target.value)} spellCheck={false} placeholder="$080d or 2061" aria-label="Start address" aria-invalid={bad} /></label>}
         {pack && <p className="side-hint">{bad ? 'An address is $0000 to $ffff: $080d in hex, or 2061 as a SYS has it.' : one ? (look ? `Together they fill ${span(look.start, look.end)}${look.zeros ? `, with ${look.zeros} ${look.zeros === 1 ? 'byte' : 'bytes'} between them that ${look.zeros === 1 ? 'is zero' : 'are zeros'}` : ''}.${look.overlaps.length ? '' : ' No two of them overlap.'}` : 'Each is put where it loads, in the order of the list; what lies between them is zeros.') : `${n === 1 ? 'With none given it' : 'Each'} starts with the SYS of its BASIC line, with RUN when it is a BASIC program without one, else where it loads.`}</p>}
         {one && look?.overlaps.slice(0, 3).map(o => <p key={`${o.a}-${o.b}`} className="fm-warn" role="alert">Overlap: {look.programs[o.a].name} and {look.programs[o.b].name} both
-          fill <span className="mono">{span(o.start, o.end)}</span>. The bytes there will be {look.programs[o.b].name}'s, which comes later in the list: what {look.programs[o.a].name} has there is lost.</p>)}
+          fill <span className="mono">{span(o.start, o.end)}</span>. The bytes there will be {look.programs[o.b].name}'s, which comes later in the order: what {look.programs[o.a].name} has there is lost.</p>)}
         {one && look && look.overlaps.length > 3 && <p className="fm-warn" role="alert">And {look.overlaps.length - 3} more {look.overlaps.length === 4 ? 'pair overlaps' : 'pairs overlap'}.</p>}
         {ask.here != null && ask.other != null
           ? <label className="field">Written<select value={where} aria-label="Where it is written" onChange={e => setP({ ...p, where: e.target.value === 'other' ? 'other' : 'here' })}>
             <option value="here">Beside it, in {ask.here}</option><option value="other">On the other side, in {ask.other}</option></select></label>
           : <p className="side-hint">{ask.here != null ? `Written beside it, in ${ask.here}.` : `Written on the other side, in ${ask.other}: the place it is in cannot be written in.`}</p>}
-        <p className="side-hint">{n === 1 || one ? <>As <span className="mono">{out}</span>{one ? ', after the first of them' : ''}.</> : `Each as ${names}.`}{toInside ? ' A C64 file\'s name is 16 characters: a longer one is cut to make room.' : ''}</p>
+        {single && <label className="field">Name of the file{one ? ' (as it is: after the first of them)' : ''}
+          <input value={name ?? out} maxLength={200} onChange={e => setName(e.target.value)} spellCheck={false} placeholder={out} aria-label="Name of the file written" aria-invalid={!!nameBad} /></label>}
+        <p className="side-hint">{single ? nameBad ?? (toInside ? 'A C64 file\'s name is 16 characters at most.' : 'A name of your own gets .prg after it when it does not end so.') : `Each as ${names}.${toInside ? ' A C64 file\'s name is 16 characters: a longer one is cut to make room.' : ''}`}</p>
         <div className="fm-ask-btns">
-          <button ref={okRef} type="submit" className="btn primary" disabled={bad}>{pack ? 'Pack' : 'Unpack'}</button>
+          <button ref={okRef} type="submit" className="btn primary" disabled={bad || !!nameBad || waiting}>{pack ? 'Pack' : 'Unpack'}</button>
           <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
         </div>
       </form>

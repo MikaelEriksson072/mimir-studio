@@ -30,7 +30,7 @@ import type { WebContents } from 'electron';
 import { FtpClient, FtpError } from '@mimir/core/node';
 import {
   PRG_MAX, c64FileOfHost, c64PackedName, c64UnpackedName, CONTAINER_KINDS, containerAdd, containerMakeDir, containerKindOf, containerKindOfName, containerList, containerNew, containerRead, containerRemove,
-  containerRename, containerSame, filePackedName, filePackPrefs, filePackText, filesPackLook, filesPackPrefs, filesPackText, fileUnpackedName, fileUnpackText, hostFileBytes, hostFileName, openDisk,
+  containerRename, containerSame, fileOwnName, filePackedName, filePackPrefs, filePackText, filesPackLook, filesPackPrefs, filesPackText, fileUnpackedName, fileUnpackText, hostFileBytes, hostFileName, openDisk,
   type BrokkrPack, type C64File, type ContainerKind, type ContainerList, type ToolchainSettings, type UnpackRun,
 } from '@mimir/core';
 import { CHANNELS, type FmEntry, type FmListing, type FmPlace, type FmProgress, type FmReport, type FmRequest, type FmResult, type FmStart, type PackRequest } from '../../shared/ipc';
@@ -598,7 +598,15 @@ export function createFiles(deps: FilesDeps): Files {
 
     /* all of them into one file: a single piece of work, with the first one's name */
     const joined = one && ins.length > 1 ? ins : null;
-    const work: In[] = joined ? [{ ...joined[0], shown: joined.length > 4 ? `${joined.slice(0, 3).map(x => x.shown).join(' + ')} + ${joined.length - 3} more` : joined.map(x => x.shown).join(' + ') }] : ins;
+    const work: In[] = joined ? [{ ...joined[0], shown: joined.length > 4 ? `${joined.slice(0, 3).map(x => x.shown).join(' + ')} + ${joined.length - 3} more` : joined.map(x => x.shown).join(' + ') }] : [...ins];
+    /* a name of the user's own, for the one file written */
+    const typed = req.name?.trim();
+    if (typed && work.length > 1) return { ok: false, error: `A name of its own is for one file: ${work.length} would be written` };
+    if (typed && work.length === 1) {
+      const own = fileOwnName(typed, !!dstHold);
+      if ('error' in own) return { ok: false, error: own.error };
+      work[0] = { ...work[0], out: own.name, c64: { name: own.name } };
+    }
 
     /* names that are there already: asked about before anything is packed */
     const there = dstHold ? null : new Map((await dst.list(to.path)).map(r => [low(r.name), r] as const));

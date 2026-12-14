@@ -494,15 +494,16 @@ export type FmRequest =
   | { op: 'reveal'; at: FmPlace }
   /** programs packed with Brokkr, each into a self-extracting file of its own, written in `to` (the place they are
    *  in, or the other side's): `format` and `effort` are Brokkr's, `start` where the program starts once decrunched
-   *  (none: the SYS of its BASIC line, RUN for a BASIC program without one, else where it loads). `over` as for
-   *  `copy`; what each file came to is in `report` */
-  | { op: 'pack'; at: FmPlace; ids: string[]; to: FmPlace; format: PackFormat; effort: PackEffort; start?: number; one?: boolean; over?: 'ask' | 'yes' | 'skip'; job?: number }
+   *  (none: the SYS of its BASIC line, RUN for a BASIC program without one, else where it loads). `one`: a single
+   *  file of them all, put in memory in the order of `ids`. `name`: the name of what is written, when that is one
+   *  file (none: the program's own with -brokkr or .BRK). `over` as for `copy`; what each file came to is in `report` */
+  | { op: 'pack'; at: FmPlace; ids: string[]; to: FmPlace; format: PackFormat; effort: PackEffort; start?: number; one?: boolean; name?: string; over?: 'ask' | 'yes' | 'skip'; job?: number }
   /** the programs among `ids` looked at before they are packed into one file: the memory they fill together, what
    *  starts each, and the bytes two of them both fill (`look`); what is no program is in `report` */
   | { op: 'packlook'; at: FmPlace; ids: string[] }
   /** packed programs unpacked with Sindri, each run in its emulated C64 (a file of a D64 or G64 with the disk in the
    *  drive) and the program it leaves written in `to` */
-  | { op: 'unpack'; at: FmPlace; ids: string[]; to: FmPlace; over?: 'ask' | 'yes' | 'skip'; job?: number };
+  | { op: 'unpack'; at: FmPlace; ids: string[]; to: FmPlace; /** as for `pack` */ name?: string; over?: 'ask' | 'yes' | 'skip'; job?: number };
 export type FmResult =
   | {
     ok: true; places?: FmStart[]; listing?: FmListing; did?: string[]; not?: string[]; exists?: string[]; name?: string; bytes?: Uint8Array;
