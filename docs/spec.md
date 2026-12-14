@@ -6887,9 +6887,27 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     karta** (fliken Zero page) säger namnet en `.var` ger en byte programmet använder (`asmZeroPage` läser
     `vars` också: *$fb … test*), bredvid en konstants. Mina val, inte användarens ord: raden i det som sägs,
     meningen om det sista värdet, talet som det är, och nollsidans karta (samma lucka, inte nämnd).
+    **I ett 6510-skript i Scripts-fliken** (10.3; 2026-12-14). Användaren, om punkten under "Inte byggt": "kan du
+    fixa detta: en .var i ett 6510-skript i Scripts-fliken". Skriptets redigerare kände programmets namn,
+    hårdvarans och skriptets scratchpads, men inget av skriptets egna: varken en etikett, en konstant eller en
+    `.var`. Skriptets kontroll har dem nu (`ScriptCheck.own`, `ScriptOwnName { value, what }`): dess etiketter
+    (`label`: där dess kod eller data ligger), dess konstanter (`.label`, `.const`, `namn = värde`: `constant`)
+    och toppnivåns `.var` som är tal, med värdet var och en har när assembleringen slutar (`var`; inte en som en
+    etikett eller konstant har namnet på). I 64tass är ett namn som ges ett värde, och dess `.var`, en konstant.
+    Ett JavaScript- eller Python-skript har inga. **Redigeraren** (`scriptContext.names`, `kinds`, `own`) får dem
+    före programmets namn med samma namn, som när skriptet assembleras: **förslagen** ger dem där ett namn går
+    (`dec zv` → *zvar*, *$00fb · a .var of the script · line 1*), och **rutan vid pekning** säger namnet, värdet,
+    vad det är och raden i skriptet som ger det (*a .var of the script · line 1*, *a constant of the script · line
+    2*, *a label of the script · line 3*; raden läst med `asmNames`), för en `.var` också *the value it has as
+    the assembly ends*, och för en som inte är en etikett det hårdvaran har på adressen. **Bevakningslistan**
+    (fliken Watch) tar ett ställe skrivet med skriptets egna konstant eller `.var` (`zvar+1` → $fc); förut
+    bara programmets namn och skriptets etiketter. Mina val, inte användarens ord: att etiketter och konstanter
+    följer med (redigeraren kände inget av skriptets egna, och en `.var` ensam hade varit en halv sak), att
+    skriptets namn går före programmets, bevakningslistan.
     Inte byggt: en `.var` i ett namnrum eller ett block (bara toppnivåns), värdet en `.var` hade tidigare under
     assembleringen (det sista gäller), `.var` bland de exporterade etiketterna och symbolerna och i det som
-    granskas (aldrig använd), en `.var` i ett 6510-skript i Scripts-fliken.
+    granskas (aldrig använd); i ett skript: skriptets egna namn i debuggerns panel (den namnger adresser med
+    programmets namn och skriptets etiketter) och i fältet för var en körning stannar.
     Prövat: kärnans `test/asm-breaks.test.ts` (tre tester: `vars` med sista värdet, inte text, inte ett namn en
     etikett har; platser och villkor med `asmDebugNames`; 64tass) och e2e *a watchpoint on a .var of an Assembler
     project* med användarens källa (raden på $00fb, det som sägs om ett okänt namn, debuggern före `inc test`,
@@ -6897,7 +6915,11 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     `test/asm-zp.test.ts` (en byte med en `.var` och en konstant) och `test/asm-breaks.test.ts` (en plats som
     inte är ett heltal), skrivbordets `test/suggest.test.ts` (förslagens rad för en `.var`, `nameValue`) och e2e
     *a Kick Assembler .var in the editor* i `io-registers.spec.ts` (rutan på `test` i `inc test`, förslaget
-    *test* taget med Tab, *tempo* med 1.5, nollsidans rad för $fb). Raden visar platsen som den skrevs, adresserna och
+    *test* taget med Tab, *tempo* med 1.5, nollsidans rad för $fb). För skripten: kärnans `test/script.test.ts`
+    (ett skripts egna namn: etiketter, konstanter, `.var` med sista värdet, inte programmets namn, inte text,
+    inte en `.var` med en etiketts namn; 64tass; ett JavaScript-skript har inga) och e2e *a 6510 script's own
+    names in its editor* i `app-scripts.spec.ts` (rutan på en `.var`, en konstant och en etikett, förslaget *zvar*
+    taget med Tab, `zvar+1` på bevakningslistan på $fc). Raden visar platsen som den skrevs, adresserna och
     raden i källkoden som skriver minnet under *Where*, de första åtta bytena (medan programmet debuggas maskinens,
     annars de programmet lägger där; minne programmet inte skriver visas först i en körning), vad de var före
     steget, senaste skrivningen (ett klick visar instruktionen) och antalet; ett värde skrivs dit medan körningen

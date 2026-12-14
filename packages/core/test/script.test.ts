@@ -24,6 +24,23 @@ const env: ScriptEnv = { files: [program], names: new Map([['decrypt', 0x0810], 
 const script = (source: string, pads: UserScript['pads'] = [{ name: 'pad1', start: 0xc800, size: 16 }]): UserScript => ({ id: 's', name: 's', lang: 'kickass', source, pads });
 
 describe('user scripts', () => {
+  it('have their own names in the check: labels, constants and Kick Assembler\'s .vars with the value each ends with; not the program\'s names, a text or a .var a label has the name of', () => {
+    const c = checkScript(env, script(['.var ptr = $fb', '.var half = 1.5', '.var count = 0', '.eval count = count + 3', '.const COLOR = 5', '.label out = $0400', '.var text = "no number"', '.var table = 7',
+      '* = $c000', 'start:  lda #COLOR', 'again:  sta out', '        inc ptr', '        jsr decrypt', '        rts', 'table:  .byte 1, 2'].join('\n')));
+    expect(c.problems).toEqual([]);
+    expect(Object.fromEntries(c.own!)).toEqual({
+      start: { value: 0xc000, what: 'label' }, again: { value: 0xc002, what: 'label' }, table: { value: 0xc00b, what: 'label' },
+      COLOR: { value: 5, what: 'constant' }, out: { value: 0x0400, what: 'constant' },
+      ptr: { value: 0xfb, what: 'var' }, half: { value: 1.5, what: 'var' }, count: { value: 3, what: 'var' },
+    });
+    // 64tass: a name given a value is a constant, its .var too
+    const t = checkScript(env, { ...script(['ptr = $fb', 'count .var 3', '* = $c000', 'start lda #1', ' sta ptr', ' rts'].join('\n')), lang: '64tass' });
+    expect(t.problems).toEqual([]);
+    expect(Object.fromEntries(t.own!)).toEqual({ start: { value: 0xc000, what: 'label' }, ptr: { value: 0xfb, what: 'constant' }, count: { value: 3, what: 'constant' } });
+    // a JavaScript script has none
+    expect(checkScript(env, { ...script(''), code: 'js' as const, source: 'log(1)' }).own).toBeUndefined();
+  });
+
   it('call the program\'s own routine: the decrypted bytes are listed as changes, the copy goes to the scratchpad', () => {
     const s = script(['* = $c000', 'start: jsr decrypt', '        ldx #15', '!:      lda data,x', '        sta pad1,x', '        dex', '        bpl !-', '        rts'].join('\n'));
     const check = checkScript(env, s);

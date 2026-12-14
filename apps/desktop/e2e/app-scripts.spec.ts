@@ -3510,3 +3510,78 @@ test('scripts with windows of their own: a window with widgets a click, a key an
     await expect(page.locator('.scr-end')).toContainText('Ran to its end');
   });
 });
+
+test('scripts: a 6510 script\'s own names in its editor: a .var, a constant and a label are said by the hover with what each is and its line, suggested where a name goes, and a spot of the watch list is typed with a .var', async ({ app, page }) => {
+  await waitForListing(page);
+  await stubDialogs(app, { open: [join(repoDir, 'fixtures/prg/raster-demo.prg')] });
+  await page.keyboard.press('Control+o');
+  await expect(toast(page, 'Loaded raster-demo.prg at $0801')).toBeVisible();
+  await page.getByRole('tab', { name: 'Scripts' }).click();
+  await page.getByRole('button', { name: 'New script' }).first().click();
+  const editor = page.locator('.scr-editor');
+  await editor.locator('.view-lines').click();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.insertText(['.var zvar = $fb', '.const COLOR = 5', 'begin:  lda #COLOR', '        sta $d020', '        inc zvar', '        jmp begin'].join('\n'));
+  await expect(page.locator('.scr-check')).toHaveText('Ready to run');
+  /** the hover on the last character of line `n` (Ctrl+K Ctrl+I, as the pointer) */
+  const hoverEnd = async (n: number) => {
+    await editor.locator('.view-lines').click();
+    await expect(editor.locator('.inputarea')).toBeFocused();
+    await page.keyboard.press('Control+Home');
+    for (let i = 1; i < n; i++) await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('End');
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('Control+k');
+    await page.keyboard.press('Control+i');
+    return page.locator('.monaco-hover:not(.hidden)');
+  };
+
+  await test.step('the hover: the .var with its value, its line and that the value is the last; the constant; the label', async () => {
+    await expect(async () => {
+      await page.keyboard.press('Escape');
+      const h = await hoverEnd(5);
+      await expect(h).toContainText('zvar — $00fb', { timeout: 2000 });
+      await expect(h).toContainText('a .var of the script · line 1', { timeout: 2000 });
+      await expect(h).toContainText('the value it has as the assembly ends', { timeout: 2000 });
+    }).toPass({ timeout: 30_000 });
+    await expect(async () => {
+      await page.keyboard.press('Escape');
+      const h = await hoverEnd(3);
+      await expect(h).toContainText('COLOR — $0005', { timeout: 2000 });
+      await expect(h).toContainText('a constant of the script · line 2', { timeout: 2000 });
+    }).toPass({ timeout: 30_000 });
+    await expect(async () => {
+      await page.keyboard.press('Escape');
+      const h = await hoverEnd(6);
+      await expect(h).toContainText('begin — $', { timeout: 2000 });
+      await expect(h).toContainText('a label of the script · line 3', { timeout: 2000 });
+    }).toPass({ timeout: 30_000 });
+    await page.keyboard.press('Escape');
+  });
+
+  await test.step('the suggestions: zv in an operand gives the .var, with its value and what it is; Tab takes it', async () => {
+    const focused = page.locator('.monaco-editor .suggest-widget.visible .monaco-list-row.focused');
+    await editor.locator('.view-lines').click();
+    await expect(editor.locator('.inputarea')).toBeFocused();
+    await page.keyboard.press('Control+Home');
+    for (let i = 1; i < 5; i++) await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('dec zv');
+    await expect(focused.locator('.label-name')).toHaveText('zvar');
+    await expect(focused).toHaveAttribute('aria-label', /\$00fb · a \.var of the script · line 1/);
+    await page.keyboard.press('Tab');
+    await expect(editor.locator('.view-line', { hasText: /^\s*dec\szvar$/ })).toHaveCount(1);
+    await expect(page.locator('.scr-check')).toHaveText('Ready to run');
+  });
+
+  await test.step('the watch list: a spot typed with the .var and + 1 is the byte after it', async () => {
+    await outTab(page, 'Watch');
+    const section = page.getByRole('region', { name: 'Watch' });
+    await section.getByLabel('Watch address').fill('zvar+1');
+    await section.getByRole('button', { name: 'Watch', exact: true }).click();
+    const row = section.getByRole('list', { name: 'Watch' }).getByRole('listitem').filter({ has: page.locator('.wl-name', { hasText: /^zvar\+1$/ }) });
+    await expect(row).toHaveCount(1);
+    await expect(row.locator('.wl-addr')).toHaveText(/^\$(00)?fc$/);
+  });
+});

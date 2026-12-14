@@ -9,7 +9,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
 import { attachFormatAssist, formatLinesNow } from '../monaco/format-assist';
 import { useUi } from '../store/ui';
-import { padNow, padStart, checkScript, codeTitle, LANG_TITLE, SCRIPT_TEMPLATES, JS_TEMPLATES, PY_TEMPLATES, scriptIn64tass, type ScriptLang, type ScriptTemplate, h4, padName, padStoreAt, padStoreLine, padStoreReach, rangeText, scriptEndText, ScriptMachine, scriptNames, scriptPatches, scriptPlace, scriptStartMemory, scriptWatches, userWatches, watchEntryKey, watchView, withAddressNames, type Addr, type Patch, type ScriptCheck, type ScriptEnv, type ScriptLink, type ScriptMemory, type ScriptRun, type ScriptWatchEntry, type UserScript, type WatchSpot, cryptStepsText, cryptWhereText, type CryptLoop } from '@mimir/core';
+import { asmNames, padNow, padStart, checkScript, codeTitle, LANG_TITLE, SCRIPT_TEMPLATES, JS_TEMPLATES, PY_TEMPLATES, scriptIn64tass, type ScriptLang, type ScriptTemplate, h4, padName, padStoreAt, padStoreLine, padStoreReach, rangeText, scriptEndText, ScriptMachine, scriptNames, scriptPatches, scriptPlace, scriptStartMemory, scriptWatches, userWatches, watchEntryKey, watchView, withAddressNames, type Addr, type Patch, type ScriptCheck, type ScriptEnv, type ScriptLink, type ScriptMemory, type ScriptRun, type ScriptWatchEntry, type UserScript, type WatchSpot, cryptStepsText, cryptWhereText, type CryptLoop } from '@mimir/core';
 import type { MenuItem } from '../lib/types';
 import { Icon } from '../lib/icons';
 import { cx, store } from '../lib/util';
@@ -114,6 +114,8 @@ export interface ScriptsViewProps {
 
 const $ = (a: number) => '$' + h4(a);
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
+
+const NO_OWN: ReadonlySet<string> = new Set();
 
 export function ScriptsView({ scripts, lang, env, envFor, patches, theme, linkOf, kinds, onNew, onNewJs, onNewPy, onAdd, onAddTemplate, onSaveGuidePdf, onGuideLarger, onEdit, onRemove, onRun, onWrite, onSafe, onFinish, onTakeOut, onSwitchPatch, onShow, onCopy, onSave, onSaveText, toast, onMenu, blocks, cursorBlock, onCopyBlock, fits, userNames, onRevealLibrary, loops, onAddLoop, files, onRunOnFiles, onRunValues, onToProject }: ScriptsViewProps) {
   const livePads = useScripts(s => s.livePads), padsWin = useScripts(s => s.padsWin), setPadsWin = useScripts(s => s.setPadsWin);
@@ -362,15 +364,39 @@ export function ScriptsView({ scripts, lang, env, envFor, patches, theme, linkOf
   const wCheck = dbg ? dbg.m.check : check, wSource = dbg ? dbg.source : source;
   const autoSpots = useMemo(() => (cur && wCheck ? scriptWatches(wCheck, wSource, cur.pads, cur.lang) : []), [wCheck, wSource, cur?.pads, cur?.lang]); // eslint-disable-line react-hooks/exhaustive-deps
   /** the names an added spot can be written with: the program's, the hardware's, the scratchpads' and the script's own labels */
-  const watchNames = useMemo(() => { const m = new Map(names); for (const n of env.values ?? []) m.delete(n); for (const [a, n] of wCheck?.labels ?? []) m.set(n, a); return m; }, [names, env, wCheck]);
+  // (the script's own constants and .vars too: `.var ptr = $fb` names a byte as a label of the program does)
+  const watchNames = useMemo(() => {
+    const m = new Map(names);
+    for (const n of env.values ?? []) m.delete(n);
+    for (const [n, o] of wCheck?.own ?? []) if (Number.isInteger(o.value) && o.value >= 0 && o.value <= 0xffff) m.set(n, o.value);
+    for (const [a, n] of wCheck?.labels ?? []) m.set(n, a);
+    return m;
+  }, [names, env, wCheck]);
   /** an address or a name typed for the watch list: a name Mimir gave (`colors_0939`) also when the analysis has named
    *  its bytes anew since (`tbl_0939`), as the code's names are (withAddressNames) */
   const watchAt = (e: string) => initValue(e, watchNames) ?? initValue(e, withAddressNames(new Map(watchNames), e));
   const userSpots = useMemo(() => (cur && wCheck ? userWatches(cur.watch ?? [], watchAt, wCheck, cur.pads) : []), [cur?.watch, watchNames, wCheck, cur?.pads]); // eslint-disable-line react-hooks/exhaustive-deps
+  // a 6510 script's own names (its labels, constants and .vars, as its check has them), with what each is and the
+  // line of the code that gives it; they come before the program's of the same name, as they do when it assembles
+  const ownNames = useMemo(() => {
+    const own = cur && !cur.code ? check?.own : undefined;
+    if (!own?.size) return null;
+    const lines = new Map<string, number>();
+    for (const n of asmNames(source, cur!.lang)) if (n.def && !lines.has(n.name)) lines.set(n.name, n.line);
+    const all = new Map(names), what = new Map(kinds);
+    for (const [n, o] of own) {
+      all.set(n, o.value);
+      what.set(n, `${o.what === 'var' ? 'a .var' : o.what === 'label' ? 'a label' : 'a constant'} of the script${lines.has(n) ? ` · line ${lines.get(n)}` : ''}`);
+    }
+    return { names: all, kinds: what, own: new Set(own.keys()) };
+  }, [check, names, kinds]); // eslint-disable-line react-hooks/exhaustive-deps
   // the names the editor completes and the hovers show, for this script: its links first
   useEffect(() => {
-    void import('../monaco/providers').then(({ scriptContext }) => { scriptContext.names = names; scriptContext.pads = cur?.pads ?? []; scriptContext.links = linkNames; scriptContext.kinds = kinds; });
-  }, [names, cur?.pads, linkNames, kinds]);
+    void import('../monaco/providers').then(({ scriptContext }) => {
+      scriptContext.names = ownNames?.names ?? names; scriptContext.pads = cur?.pads ?? []; scriptContext.links = linkNames;
+      scriptContext.kinds = ownNames?.kinds ?? kinds; scriptContext.own = ownNames?.own ?? NO_OWN;
+    });
+  }, [names, cur?.pads, linkNames, kinds, ownNames]);
 
   // the check's problems as markers on their lines
   useEffect(() => {

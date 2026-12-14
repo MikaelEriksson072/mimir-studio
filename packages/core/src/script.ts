@@ -282,6 +282,10 @@ function checkInit(init: ScriptInit | undefined, problems: ScriptProblem[]): voi
 }
 
 /** A script checked: assembled, and its scratchpads looked at. It can run when `ok`. */
+/** a name of a 6510 script's own that is a number: a label (where its code or data is), a constant (`.label`,
+ *  `.const`, `name = value`), or a `.var` of Kick Assembler's top level with the value it has as the assembly ends */
+export interface ScriptOwnName { value: number; what: 'label' | 'constant' | 'var' }
+
 export interface ScriptCheck {
   ok: boolean;
   problems: ScriptProblem[];
@@ -303,6 +307,10 @@ export interface ScriptCheck {
   starts: Uint8Array;
   /** the script's own labels at its own addresses (its code and data), by address: the first one at each */
   labels: Map<Addr, string>;
+  /** the script's own names that are numbers, by name (ScriptOwnName): the editor suggests them and the hover says
+   *  them, and a spot of the watch list is typed with them. A .var is there when no label or constant has its name.
+   *  (`labels` has the labels by address: the first at each) */
+  own?: Map<string, ScriptOwnName>;
   /** the program's names the code uses (not its scratchpads'): each with the line it is first used on and its address */
   uses: { name: string; line: number; at: Addr }[];
   /** where its instructions start (not its data) */
@@ -461,7 +469,10 @@ export function checkScript(env: ScriptEnv, script: Pick<UserScript, 'source' | 
   for (const p of act.problems) err(p.msg, p.line);
   const labels = new Map<Addr, string>();
   for (const [k, v] of asm.symbols) if (typeof v === 'number' && /^[A-Za-z_]\w*$/.test(k) && v >= 0 && v < 0x10000 && asm.written[v] && !labels.has(v)) labels.set(v, k);
-  return { ok: !problems.some(p => p.level === 'error'), problems, entry, code, bytes, place, prints: asm.prints, mem: asm.mem, written: asm.written, lines: asm.lines, starts: asm.starts, ops: asm.ops, labels, uses: used, access, actions: act.actions };
+  const ownNames = new Map<string, ScriptOwnName>();
+  for (const [k, v] of asm.symbols) if (typeof v === 'number' && Number.isFinite(v) && /^[A-Za-z_]\w*$/.test(k)) ownNames.set(k, { value: v, what: Number.isInteger(v) && v >= 0 && v < 0x10000 && asm.written[v] ? 'label' : 'constant' });
+  for (const [k, v] of asm.vars ?? []) if (typeof v === 'number' && Number.isFinite(v) && /^[A-Za-z_]\w*$/.test(k) && !ownNames.has(k)) ownNames.set(k, { value: v, what: 'var' });
+  return { ok: !problems.some(p => p.level === 'error'), problems, entry, code, bytes, place, prints: asm.prints, mem: asm.mem, written: asm.written, lines: asm.lines, starts: asm.starts, ops: asm.ops, labels, ...(ownNames.size ? { own: ownNames } : {}), uses: used, access, actions: act.actions };
 }
 
 /** An address of the program linked to a script (UserScript.links), with the name its code writes for it and what that

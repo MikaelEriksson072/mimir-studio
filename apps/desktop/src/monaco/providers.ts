@@ -12,12 +12,14 @@ import { TASS64 } from './tass-language';
 /** The analysis shown in the editor; SourceView keeps it current. */
 export const monacoContext: { A: AnalysisResult | null; R: RenderResult | null } = { A: null, R: null };
 
-/** The script shown in the Scripts tab (models of the `script:` scheme): the names its code may use, its scratchpads,
- *  the names of its links (UserScript.links) and what kind of block each of the program's labels is on. */
-export const scriptContext: { names: ReadonlyMap<string, number>; pads: readonly ScriptPad[]; links: ReadonlySet<string>; kinds: ReadonlyMap<string, string>;
+/** The script shown in the Scripts tab (models of the `script:` scheme): the names its code may use (the program's,
+ *  and a 6510 script's own: its labels, constants and .vars, which come before the program's of the same name), its
+ *  scratchpads, the names of its links (UserScript.links), what kind of block each of the program's labels is on and
+ *  what each of the script's own names is, and which names are the script's own (`own`). */
+export const scriptContext: { names: ReadonlyMap<string, number>; pads: readonly ScriptPad[]; links: ReadonlySet<string>; kinds: ReadonlyMap<string, string>; own: ReadonlySet<string>;
   /** a store's line written into a scratchpad too (its index; -1: a new one): ScriptsView's, null while the code cannot
    *  be changed (debugging) */
-  padStore: ((line: number, pad: number) => void) | null } = { names: new Map(), pads: [], links: new Set(), kinds: new Map(), padStore: null };
+  padStore: ((line: number, pad: number) => void) | null } = { names: new Map(), pads: [], links: new Set(), kinds: new Map(), own: new Set(), padStore: null };
 
 /** a macro of the macro library as the Assembler's editor suggests it (spec 10.8): its name and kind, its call as the
  *  list shows it and as a snippet (its parameters places to type in), its description, its file, and what
@@ -457,6 +459,16 @@ export function registerProviders(monaco: typeof Monaco): void {
       const name = w.word;
       // in a script: a name with a dot in it, as a whole (`music.location`: LoadSid's music)
       if (model.uri.scheme === 'script') {
+        // a name of the script's own (a label, a constant, a .var): what it is and the line that gives it, and for one
+        // that is no label what the hardware has at its address, as for a constant of an Assembler project
+        const o = scriptContext.own.has(name) ? scriptContext.names.get(name) : undefined;
+        if (o != null) {
+          const kind = scriptContext.kinds.get(name) ?? 'a name of the script';
+          const more = kind.startsWith('a .var') ? '  \nthe value it has as the assembly ends' : '';
+          const lineText = model.getLineContent(pos.lineNumber);
+          const io = !kind.startsWith('a label') && Number.isInteger(o) && hwInfoAt(o, o < 0x100 ? operandMn(lineText.slice(0, w.startColumn - 1)) : '') ? hwContents(o, hwCtx()) : [];
+          return { contents: [{ value: `**${name}** — ${nameValue(o)}  \n${kind}${more}` }, ...io] };
+        }
         const d = dottedNameAt(model.getLineContent(pos.lineNumber), pos.column - 1), a = d != null ? scriptContext.names.get(d) : undefined;
         if (d != null && a != null) return { contents: [{ value: `**${d}** — $${h4(a)}` }, { value: scriptContext.kinds.get(d) ?? 'a name of the program' }] };
       }
