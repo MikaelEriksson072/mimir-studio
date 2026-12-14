@@ -13534,9 +13534,13 @@ Synlig fokusmarkering, tangentbordsnavigering överallt, `aria`-etiketter på ik
 Fliken **Graphics** (även kommandopaletten) ritar hela minnet, oavsett vilka block analysen eller användaren satt, för
 att man ska hitta grafik med ögonen, som i ICU64. Geometri och ritning ligger i `src/lib/gfxview.ts` och testas i
 `test/gfxview.test.ts`. **Lägesraden** överst (`ViewModes`, gemensam med Memory) har en knapp per läge med ikon och cellens storlek (*8×8*,
-*24×21*, *320×200*, *40×25*). Det valda läget är ifyllt med accentfärgen, och bredvid står lägets namn med vad vyn
-visar (*Sprites · 64 bytes each · 8 a row · hires · 2×*). Där står också *Go*-fältet. I en smal editor döljs först
-storlekarna och sedan knapparnas namn (ikonerna och raden bredvid står kvar).
+*24×21*, *320×200*, *40×25*). Det valda läget är ifyllt med accentfärgen, och bredvid står lägets namn i accentfärgen
+med vad vyn visar, var sak i en egen bricka (*Sprites* [*64 bytes each*] [*8 a row*] [*hires*] [*2×*]). Där står också
+*Go*-fältet. Raden är skild från bilden eller dumpen under den, som är full av bytes (2026-12-14, användaren: "gör raden
+mer tydlig. Den försvinner i röran"): en egen bakgrund med en dragning åt accentfärgen, en linje i accentfärgen under
+den och en skugga över raden under; knapparnas namn i textens fulla färg. Måtten är desamma, så att raden ryms på en
+rad i standardfönstret som förut. I en smal editor döljs först storlekarna och sedan knapparnas namn (ikonerna och
+raden bredvid står kvar).
 
 **Vyns inställningar** (2026-12-10, användarens önskan att göra GUI:t "mer slimmad, och mer lätt arbetad", förslaget om
 Graphics och Memorys inställningsrader). Inställningarna stod förut i en rad av grupper under lägesraden, en eller två

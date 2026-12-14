@@ -1,6 +1,7 @@
 /* The mode switch over the Graphics and Memory tabs: the mode the view is in stands out (filled with the accent), each
- * with its icon or monitor command and what one cell is, and a line beside it says what the view shows now. With a
- * cartridge, the bank they show is picked beside it. */
+ * with its icon or monitor command and what one cell is, and a line beside it says what the view shows now, each thing
+ * in a chip. The head is set apart from the busy picture or dump under it (a tinted background, an accent line under it:
+ * view-head in app.css). With a cartridge, the bank they show is picked beside it. */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Icon, type IconName } from '../lib/icons';
 import { cx } from '../lib/util';
