@@ -11932,7 +11932,8 @@ sektorkedja för sektorkedja mot c1541 för d64, d71 och d81 — och katalogen s
 eller på enheten), *Edit directory…* (nedan), *Info* (vad raden är: block, byte, laddadress, namnets byte, en
 avbilds slag och lediga block), *Open in Mimir* (filerna öppnas som om de släpptes på fönstret) och knappen till
 enheten, som heter efter vad raden är: *Run on the Ultimate* (ett program: återställs, läggs i minnet, RUN),
-*Start on the Ultimate* (`.crt`), *Play on the Ultimate* (`.sid`, `.mod`), *Into drive A* (en diskavbild). En
+*Start on the Ultimate* (`.crt`), *Play on the Ultimate* (`.sid`, `.mod`), *Into the Ultimate's drive A (8)* (en
+diskavbild; numret är stationens på enhetens seriella buss, nedan). En
 avbild som är en fil **på enheten** sätts i station A som filen själv (`PUT drives/a:mount?image=<sökväg>`,
 `Ultimate.mountPath`, `ultimate:call` med `op: 'mountPath'`), så det C64:an sparar hamnar i den; en avbild på
 datorn går dit som en kopia, som förut.
@@ -12303,6 +12304,25 @@ raden dras), dragning med pekskärm. Testat: e2e `files.spec.ts`, ett nytt steg 
 (knappen: demon först och filens namn efter den, knappen av och texten; den sista raden dragen med musen överst,
 den första släppt på den sistas nedre halva, en rad släppt strax före nästa som inte flyttar något, och medan en
 rad dras: den nedtonad och linjen över den första).
+
+**Knappen till enhetens drive A säger att det är C64 Ultimate och vilket enhetsnummer** (användaren 2026-12-14, som
+frågade om *Into drive A* menade drive 8: "Ja, visa enhetsnumret i knappen. Men man måste kanske förklara att det
+är till c64 ultimate det handlar om. Lätt att tro att det hamnar på pc"). Knappen för en diskavbild heter nu
+*Into the Ultimate's drive A (8)*: stationens namn som enheten har det (A och B, `drives/a`), och i parentes
+numret den har på enhetens seriella buss (`bus_id` i `GET drives`, `UltimateDrive.bus`), som ställs i enhetens
+meny (från början A = 8, B = 9). Är station A avslagen på enheten står det *(8, off)*. Numret är det enheten
+senast sade (`useUltimate.drives`: C64 Ultimate-fönstret, en disk som sänts dit); när en avbild står under
+markören och det inte är känt frågar filhanteraren enheten en gång (`ultimateAsk` med `op: 'info'`, inte
+`ultimateDo`: en enhet som inte svarar lämnar inget fel efter sig och knappen hålls inte av medan den frågas), och
+utan svar heter knappen *Into the Ultimate's drive A*. Tipset säger att avbilden sätts i station A på C64
+Ultimate i nätverket, enhet 8 på dess seriella buss, inte i en station på den här datorn, att en avslagen station
+slås på i C64 Ultimate-fönstret, och hur en fil på enheten och en på datorn sätts i (filen själv, en kopia).
+Knapparna för program, cartridge och musik hette redan *… on the Ultimate*. Mina val, inte användarens ord:
+texten, att stationens bokstav står kvar bredvid numret, *off*, frågan till enheten när numret inte är känt.
+Inte byggt: numret i meddelandena efter att disken satts i (de säger *drive A of the Ultimate 64 Elite "…" at
+…*), och i menyerna och Build & Runs text. Testat: e2e `files.spec.ts`, steget där avbilden sätts i enhetens
+station: knappens text med *(8)* och tipset, och efter att station A slagits av i den efterbildade enheten
+*(8, off)* och tipsets rad om det.
 
 
 ### 13.6 Terminal

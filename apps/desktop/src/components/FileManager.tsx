@@ -716,8 +716,26 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
   };
 
   const sendKind = one ? (one.kind === 'c64' ? (one.type === 'PRG' ? 'prg' : null) : ultimateFileKind(one.name)) : null;
-  const sendWhat = sendKind === 'prg' ? 'Run on the Ultimate' : sendKind === 'crt' ? 'Start on the Ultimate' : sendKind === 'sid' || sendKind === 'mod' ? 'Play on the Ultimate' : 'Into drive A';
+  // (a disk image goes to the device's drive A, named with its number on the device's serial bus when the device has
+  // said it, so that it is not taken for a drive of this computer: "Into the Ultimate's drive A (8)")
+  const driveA = ult.drives.find(d => d.id === 'a');
+  const driveAis = driveA ? [driveA.bus ? String(driveA.bus) : '', driveA.enabled ? '' : 'off'].filter(Boolean).join(', ') : '';
+  const sendWhat = sendKind === 'prg' ? 'Run on the Ultimate' : sendKind === 'crt' ? 'Start on the Ultimate' : sendKind === 'sid' || sendKind === 'mod' ? 'Play on the Ultimate'
+    : `Into the Ultimate's drive A${driveAis ? ` (${driveAis})` : ''}`;
   const canSend = !!sendKind || (!!pane.listing?.inside && !!ultimateDiskType(baseOf(pane.place)));
+  const forDisk = canSend && (!sendKind || sendKind === 'disk');
+  /** the device asked once what is in its drives, when a disk would go to drive A and that is not known yet (the C64
+   *  Ultimate window and a disk sent there tell it too): not through ultimateDo, so that a device that does not answer
+   *  leaves no error behind and the button is not held while it is asked */
+  const drivesAsked = useRef(false);
+  useEffect(() => {
+    if (!forDisk || !host.trim() || drivesAsked.current || ult.drives.length || ult.busy) return;
+    drivesAsked.current = true;
+    void ultimateAsk({ op: 'info' }).then(r => { if (r.ok && r.drives) useUltimate.getState().set({ drives: r.drives, ...(r.at ? { at: r.at } : {}), ...(r.info ? { info: r.info } : {}) }); });
+  }, [forDisk, host, ult.drives.length, ult.busy]);
+  const sendTip = forDisk
+    ? `Put the disk image in drive A of the C64 Ultimate on the network${driveA?.bus ? `, device ${driveA.bus} on its serial bus` : ''}${driveA && !driveA.enabled ? ' (switched off on the device: switch it on in the C64 Ultimate window)' : ''}, not in a drive of this computer. A file of the device's own goes in as the file itself, so what the C64 saves is written to it; a file of this computer's is sent as a copy`
+    : 'To the C64 Ultimate: a program is run, a cartridge started, a .sid or .mod played, a disk image put in drive A (a file of the device\'s own as the file itself, another as a copy)';
   return (
     <div className="modal-back" onMouseDown={() => { if (!work && !prompt && !art) onClose(); }}
       // (a file dropped outside the two sides, on the window or beside it, goes to the side in use: never through to
@@ -745,7 +763,7 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
               <button className="btn small" disabled={busy || !mine.some(isProgram)} onClick={() => askMake('unpack')} title="Unpack the packed programs marked (else the one under the cursor) with Sindri (Alt+F9): each is run in an emulated C64 until the program it holds is unpacked, and that program is written beside it or on the other side. Sindri knows Brokkr's files, Exomizer's and the older packers'"><Icon name="expand" size={13} /> Unpack…</button>
               <span className="fm-gap" />
               <button className="btn small" disabled={busy || !mine.some(e => e.kind !== 'dir')} onClick={() => void openInMimir(mine)} title="Open the files in Mimir, as if they were dropped on its window: a program is disassembled, a disk or a tape mounted"><Icon name="doc" size={13} /> Open in Mimir</button>
-              <button className="btn small" disabled={busy || !canSend || !!ult.busy} onClick={() => void toUltimate()} title="To the C64 Ultimate: a program is run, a cartridge started, a .sid or .mod played, a disk image put in drive A (a file of the device's own as the file itself, another as a copy)"><Icon name="ultimate" size={13} /> {sendWhat}</button>
+              <button className="btn small" disabled={busy || !canSend || !!ult.busy} onClick={() => void toUltimate()} title={sendTip}><Icon name="ultimate" size={13} /> {sendWhat}</button>
               <span className="grow" />
               <label className="fm-as" title="How a C64 file is written in a folder: as name.prg (.seq, .usr), or as a PC64 file (.p00, .s00, .u00), which keeps the name's own bytes">Out of an image as
                 <select value={as} onChange={e => setAs(e.target.value === 'pc64' ? 'pc64' : 'plain')} aria-label="How a C64 file is written in a folder">

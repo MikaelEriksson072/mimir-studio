@@ -304,8 +304,17 @@ test('the file manager on the C64 Ultimate over FTP: its folders listed, files s
       // with the cursor on "..", the command is the image itself
       await files(page, 'Left').focus();
       await page.keyboard.press('Home');
-      await command(page, 'Into drive A').click();
+      // (the button says it is the device's drive A, with its device number, asked of the device when not known yet)
+      const into = command(page, /^Into the Ultimate's drive A/);
+      await expect(into).toHaveText('Into the Ultimate\'s drive A (8)');
+      await expect(into).toHaveAttribute('title', /^Put the disk image in drive A of the C64 Ultimate on the network, device 8 on its serial bus, not in a drive of this computer/);
+      fake.drives.a.enabled = false;
+      await into.click();
       await expect(toast(page, /^big\.d81 is in drive A of .*: the file itself/)).toBeVisible();
+      // (what the device said after the disk went in: drive A switched off there)
+      await expect(into).toHaveText('Into the Ultimate\'s drive A (8, off)');
+      await expect(into).toHaveAttribute('title', /switched off on the device: switch it on in the C64 Ultimate window/);
+      fake.drives.a.enabled = true;
       expect(fake.drives.a.name).toBe('/Usb0/games/big.d81');
       expect(fake.drives.a.image!.length).toBe(819200);
     });
