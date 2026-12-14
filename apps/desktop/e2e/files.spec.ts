@@ -1,11 +1,12 @@
 /* The file manager (spec 13.5u): the title bar's button Files. This computer's folders (the test's own temporary
  * one), a disk image made and gone into, files copied into it, its directory drawn in (directory art) and saved, a
  * file opened in Mimir; and the C64 Ultimate's side over FTP, against a made FTP server that answers as the
- * firmware's own (packages/core/test/helpers/fake-ftp.ts) beside the made device of the REST calls. */
+ * firmware's own (packages/core/test/helpers/fake-ftp.ts) beside the made device of the REST calls. Pack and Unpack:
+ * a program packed with Brokkr beside it, unpacked with Sindri on the other side, and packed into a disk image. */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
-import { expect, test } from './fixtures';
+import { expect, repoDir, test } from './fixtures';
 import { toast, waitForListing } from './helpers';
 import { containerList, containerNew } from '../../../packages/core/src/c64/container';
 import { fakeFtp, type FakeFtp } from '../../../packages/core/test/helpers/fake-ftp';
@@ -572,5 +573,139 @@ test('favourite places in the Go to… list: made with the star and Ctrl+D, the 
     await goList('Left').selectOption({ label: 'My demos' });
     await expect(names(page, 'Left')).toHaveText(['..', 'spin.prg']);
     await expect(takeOut('Left')).toBeVisible();
+  });
+});
+
+test('Pack and Unpack in the file manager: a program packed with Brokkr beside it, unpacked with Sindri on the other side, packed into a disk image', async ({ page, workDir }) => {
+  const demo = readFileSync(join(repoDir, 'fixtures/prg/raster-demo.prg'));
+  writeFileSync(join(workDir, 'raster-demo.prg'), demo);
+  writeFileSync(join(workDir, 'notes.seq'), new Uint8Array(300).fill(0x41));
+  mkdirSync(join(workDir, 'out'));
+  writeFileSync(join(workDir, 'out', 'made.d64'), containerNew('d64', 'MADE', '01'));
+  await waitForListing(page);
+  await titleButton(page).click();
+  await goTo(page, 'Left', workDir);
+  await goTo(page, 'Right', join(workDir, 'out'));
+  const pack = () => prompt(page, 'Pack with Brokkr'), unpack = () => prompt(page, 'Unpack with Sindri');
+
+  await test.step('Pack… takes a program: on a file that is none the buttons are off, and Alt+F5 says what it takes', async () => {
+    await row(files(page, 'Left'), 'notes.seq').click();
+    await expect(command(page, /^Pack…$/)).toBeDisabled();
+    await expect(command(page, 'Unpack…')).toBeDisabled();
+    await page.keyboard.press('Alt+F5');
+    await expect(toast(page, /Pack takes C64 programs/)).toBeVisible();
+    await row(files(page, 'Left'), 'raster-demo.prg').click();
+    await expect(command(page, /^Pack…$/)).toBeEnabled();
+  });
+
+  await test.step('the dialog: Brokkr\'s format and effort, the start address, where it is written and as what', async () => {
+    await command(page, /^Pack…$/).click();
+    await expect(pack()).toContainText('raster-demo.prg is packed into a self-extracting file');
+    await expect(pack().getByLabel('Format')).toHaveValue('exomizer');
+    await expect(pack().getByLabel('Format').locator('option')).toHaveCount(4);
+    await expect(pack().getByLabel('Effort')).toHaveValue('normal');
+    await expect(pack().getByLabel('Where it is written')).toHaveValue('here');
+    await expect(pack()).toContainText('As raster-demo-brokkr.prg.');
+    // an address that is none
+    await pack().getByLabel('Start address').fill('zz');
+    await expect(pack()).toContainText('An address is $0000 to $ffff');
+    await expect(pack().getByRole('button', { name: 'Pack', exact: true })).toBeDisabled();
+    await pack().getByLabel('Start address').fill('');
+    await expect(pack()).toContainText('With none given it starts with the SYS of its BASIC line');
+    await shot(page, 'files-pack-1-dialog');
+    await pack().getByRole('button', { name: 'Pack', exact: true }).click();
+  });
+
+  await test.step('the packed file is written beside it, the cursor on it, and a report says what it came to', async () => {
+    const report = prompt(page, 'Packed with Brokkr: raster-demo-brokkr.prg');
+    await expect(report).toBeVisible({ timeout: 120_000 });
+    const done = report.getByRole('list', { name: 'What was done' });
+    await expect(done.getByRole('listitem')).toHaveCount(1);
+    await expect(done).toContainText('raster-demo.prg→raster-demo-brokkr.prg');
+    await expect(done).toContainText(/\d+ bytes packed to \d+ \(\d+\.\d %\), Exomizer's format; it starts with the SYS of its BASIC line/);
+    await shot(page, 'files-pack-2-report');
+    await report.getByRole('button', { name: 'Close' }).click();
+    await expect(names(page, 'Left')).toHaveText(['..', 'out', 'notes.seq', 'raster-demo-brokkr.prg', 'raster-demo.prg']);
+    await expect(row(files(page, 'Left'), 'raster-demo-brokkr.prg')).toHaveClass(/cur/);
+    const packed = readFileSync(join(workDir, 'raster-demo-brokkr.prg'));
+    expect([packed[0], packed[1]]).toEqual([0x01, 0x08]);
+    expect(packed.length).toBeLessThan(demo.length);
+  });
+
+  await test.step('Alt+F9 unpacks it with Sindri, on the other side: the demo is back', async () => {
+    await expect(files(page, 'Left')).toBeFocused();
+    await page.keyboard.press('Alt+F9');
+    await expect(unpack()).toContainText('raster-demo-brokkr.prg is run in Sindri\'s emulated C64');
+    await expect(unpack()).toContainText('As raster-demo-brokkr-unpacked.prg.');
+    await unpack().getByLabel('Where it is written').selectOption('other');
+    await unpack().getByRole('button', { name: 'Unpack', exact: true }).click();
+    const report = prompt(page, 'Unpacked with Sindri: raster-demo-brokkr-unpacked.prg');
+    await expect(report).toBeVisible({ timeout: 120_000 });
+    await expect(report).toContainText(/Brokkr \/ Exomizer format \(stage 1\) → Brokkr \/ Exomizer format \(depacker\) peeled off: .* start it with SYS 2064 \(\$0810\)/);
+    await report.getByRole('button', { name: 'Close' }).click();
+    await expect(names(page, 'Right')).toHaveText(['..', 'made.d64', 'raster-demo-brokkr-unpacked.prg']);
+    await expect(row(files(page, 'Right'), 'raster-demo-brokkr-unpacked.prg')).toHaveClass(/cur|was/);
+    // the demo's bytes are in what Sindri saved, where they load
+    const out = readFileSync(join(workDir, 'out', 'raster-demo-brokkr-unpacked.prg'));
+    const at = (demo[0] | (demo[1] << 8)) - (out[0] | (out[1] << 8));
+    expect(at).toBeGreaterThanOrEqual(0);
+    expect(out.subarray(2 + at, 2 + at + demo.length - 2).equals(demo.subarray(2))).toBe(true);
+  });
+
+  await test.step('a program that is not packed is said to be, and nothing is written of it', async () => {
+    await row(files(page, 'Left'), 'raster-demo.prg').click();
+    await command(page, 'Unpack…').click();
+    // (where it is written is kept from the last time)
+    await expect(unpack().getByLabel('Where it is written')).toHaveValue('other');
+    await unpack().getByRole('button', { name: 'Unpack', exact: true }).click();
+    const report = prompt(page, 'Not unpacked: raster-demo.prg');
+    await expect(report).toBeVisible({ timeout: 120_000 });
+    await expect(report).toContainText('raster-demo.prg→nothing written');
+    await expect(report).toContainText('not packed: Sindri ran it as it is');
+    await report.getByRole('button', { name: 'Close' }).click();
+    expect(existsSync(join(workDir, 'out', 'raster-demo-unpacked.prg'))).toBe(false);
+  });
+
+  await test.step('packed into a disk image on the other side as a C64 file; a second time it asks first', async () => {
+    await row(files(page, 'Right'), 'made.d64').dblclick();
+    await expect(foot(page, 'Right')).toContainText('"MADE" 01 2A · 664 blocks free');
+    await row(files(page, 'Left'), 'raster-demo.prg').click();
+    await page.keyboard.press('Alt+F5');
+    await expect(pack().getByLabel('Where it is written')).toHaveValue('other');
+    await expect(pack()).toContainText('As RASTER-DEMO.BRK.');
+    await pack().getByLabel('Format').selectOption('fast');
+    await pack().getByRole('button', { name: 'Pack', exact: true }).click();
+    const report = prompt(page, 'Packed with Brokkr: RASTER-DEMO.BRK');
+    await expect(report).toBeVisible({ timeout: 120_000 });
+    await expect(report).toContainText("Brokkr's fast format");
+    await report.getByRole('button', { name: 'Close' }).click();
+    await expect(names(page, 'Right')).toHaveText(['..', 'RASTER-DEMO.BRK']);
+    const items = containerList(new Uint8Array(readFileSync(join(workDir, 'out', 'made.d64'))), 'd64').items;
+    expect(items.map(i => `${i.name} ${i.type}`)).toEqual(['RASTER-DEMO.BRK PRG']);
+    expect(items[0].size!).toBeLessThan(demo.length);
+    expect(items[0].load).toBe(0x0801);
+
+    await page.keyboard.press('Alt+F5');
+    await expect(pack().getByLabel('Format')).toHaveValue('fast');
+    await pack().getByRole('button', { name: 'Pack', exact: true }).click();
+    const ask = prompt(page, 'RASTER-DEMO.BRK is there already');
+    await expect(ask).toContainText('What Pack would write is in made.d64 already: RASTER-DEMO.BRK.');
+    await ask.getByRole('button', { name: 'Leave it' }).click();
+    await expect(ask).toBeHidden();
+  });
+
+  await test.step('inside the image: the packed C64 file unpacked beside it, under its name with .UNP', async () => {
+    await row(files(page, 'Right'), 'RASTER-DEMO.BRK').click();
+    await command(page, 'Unpack…').click();
+    await unpack().getByLabel('Where it is written').selectOption('here');
+    await expect(unpack()).toContainText('As RASTER-DEMO.UNP.');
+    await unpack().getByRole('button', { name: 'Unpack', exact: true }).click();
+    const report = prompt(page, 'Unpacked with Sindri: RASTER-DEMO.UNP');
+    await expect(report).toBeVisible({ timeout: 120_000 });
+    await expect(report).toContainText('Brokkr / fast format');
+    await report.getByRole('button', { name: 'Close' }).click();
+    await expect(names(page, 'Right')).toHaveText(['..', 'RASTER-DEMO.BRK', 'RASTER-DEMO.UNP']);
+    await expect(row(files(page, 'Right'), 'RASTER-DEMO.UNP')).toHaveClass(/cur/);
+    await shot(page, 'files-pack-3-disk');
   });
 });

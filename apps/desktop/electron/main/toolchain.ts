@@ -3,7 +3,7 @@
 import { existsSync, statSync } from 'node:fs';
 import { Worker } from 'node:worker_threads';
 import { join } from 'node:path';
-import type { BrokkrPack, KickProblem, ToolchainSettings } from '@mimir/core';
+import type { BrokkrPack, KickProblem, Roms, ToolchainSettings, UnpackRun } from '@mimir/core';
 import { canIdentify, DEBUGGERS, editorName, findC64Roms, findEditors, identifyPacker, launchDebugger, launchEditor, launchTerminal, launchVice, run64tass, runExomizer, runKickAssembler, runUnpacker, splitArgs } from '@mimir/core/node';
 import { rm, writeFile } from 'node:fs/promises';
 import type { BuildRequest, BuildResult, EditorInfo, EditorOpenResult, IdentifyResponse, PackRequest, PackResponse, RomsResponse, RunRequest, RunResult, TerminalOpenResult, UnpackRequest, UnpackResponse } from '../../shared/ipc';
@@ -114,7 +114,7 @@ export async function keepPacked(r: PackResponse, to: string | null): Promise<Pa
 }
 
 /** Brokkr in a worker thread: out/main/brokkr-worker.js, built from electron/main/brokkr-worker.ts. */
-async function packInWorker(req: PackRequest): Promise<BrokkrPack> {
+export async function packInWorker(req: PackRequest): Promise<BrokkrPack> {
   const worker = new Worker(join(__dirname, 'brokkr-worker.js'));
   try {
     const reply = await new Promise<{ ok: true; result: BrokkrPack } | { ok: false; error: string }>((resolve, reject) => {
@@ -125,6 +125,24 @@ async function packInWorker(req: PackRequest): Promise<BrokkrPack> {
     });
     if (!reply.ok) throw new Error(`Brokkr failed: ${reply.error}`);
     return reply.result;
+  } finally {
+    await worker.terminate();
+  }
+}
+
+/** Sindri in a worker thread (the file manager's Unpack): out/main/sindri-worker.js, built from
+ * electron/main/sindri-worker.ts. `disk`: the D64 or G64 the program is on, in the emulated drive. */
+export async function unpackInWorker(prg: Uint8Array, roms: Roms | null, disk: Uint8Array | null): Promise<UnpackRun> {
+  const worker = new Worker(join(__dirname, 'sindri-worker.js'));
+  try {
+    const reply = await new Promise<{ ok: true; run: UnpackRun } | { ok: false; error: string }>((resolve, reject) => {
+      worker.once('message', resolve);
+      worker.once('error', reject);
+      worker.once('exit', code => reject(new Error(`Sindri's worker stopped (exit code ${code}) before it answered.`)));
+      worker.postMessage({ prg, roms, disk });
+    });
+    if (!reply.ok) throw new Error(`Sindri failed: ${reply.error}`);
+    return reply.run;
   } finally {
     await worker.terminate();
   }

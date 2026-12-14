@@ -65,6 +65,14 @@
 .fm-ask p { margin: 0 0 8px; font-size: 12.5px; line-height: 1.5; color: var(--fg-2); overflow-wrap: anywhere; }
 .fm-ask .field select { height: 28px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--editor); color: var(--fg); padding: 0 6px; }
 .fm-ask-btns { display: flex; gap: 8px; margin-top: 12px; }
+.fm-ask.wide { width: min(640px, calc(100% - 40px)); }
+.fm-ask .field input[aria-invalid="true"] { border-color: var(--err); }
+.fm-report { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.fm-report li { padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--editor); }
+.fm-report li.not { border-color: var(--line-2); opacity: 0.92; }
+.fm-report-names { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12.5px; font-weight: 600; overflow-wrap: anywhere; }
+.fm-report li.not .fm-report-names span:last-child { font-weight: 400; color: var(--fg-3); }
+.fm-report p { margin: 4px 0 0; font-size: 12px; }
 .fm-info { margin: 0; font-size: 12.5px; }
 .fm-info > div { display: grid; grid-template-columns: 118px minmax(0, 1fr); gap: 8px; padding: 3px 0; border-bottom: 1px solid var(--line); }
 .fm-info dt { color: var(--fg-3); }

@@ -17,6 +17,11 @@
  * functions then work in that directory. Two sides in two directories of one image are one file: a copy between
  * them is one change of its bytes, written once.
  *
+ * Pack and Unpack work where the files lie: a program is read as any file is, packed with Brokkr into a
+ * self-extracting file, or run by Sindri, which saves the program a packed one leaves, and what comes of it is
+ * written beside it (or in the other side's place) under a name of its own. Brokkr and Sindri each run in a worker
+ * thread (FilesDeps.pack, unpack).
+ *
  * Nothing is thrown: a request that did not go through answers with why, in words. */
 import { promises as fs } from 'node:fs';
 import * as np from 'node:path';
@@ -24,11 +29,11 @@ import { posix } from 'node:path';
 import type { WebContents } from 'electron';
 import { FtpClient, FtpError } from '@mimir/core/node';
 import {
-  c64FileOfHost, CONTAINER_KINDS, containerAdd, containerMakeDir, containerKindOf, containerKindOfName, containerList, containerNew, containerRead, containerRemove,
-  containerRename, containerSame, hostFileBytes, hostFileName, openDisk,
-  type C64File, type ContainerKind, type ContainerList, type ToolchainSettings,
+  PRG_MAX, c64FileOfHost, c64PackedName, c64UnpackedName, CONTAINER_KINDS, containerAdd, containerMakeDir, containerKindOf, containerKindOfName, containerList, containerNew, containerRead, containerRemove,
+  containerRename, containerSame, filePackedName, filePackPrefs, filePackText, fileUnpackedName, fileUnpackText, hostFileBytes, hostFileName, openDisk,
+  type BrokkrPack, type C64File, type ContainerKind, type ContainerList, type ToolchainSettings, type UnpackRun,
 } from '@mimir/core';
-import { CHANNELS, type FmEntry, type FmListing, type FmPlace, type FmProgress, type FmRequest, type FmResult, type FmStart } from '../../shared/ipc';
+import { CHANNELS, type FmEntry, type FmListing, type FmPlace, type FmProgress, type FmReport, type FmRequest, type FmResult, type FmStart, type PackRequest } from '../../shared/ipc';
 
 /** the most of a file that is gone into as a folder, and of a file that is copied to or from the device */
 const HOLD_MAX = 16 * 1024 * 1024;
@@ -45,6 +50,10 @@ export interface FilesDeps {
   /** a file dropped on Mimir's own window was found in `dir` (`name`: the file; '' for a folder): where the file
    *  dialogs of its kind open next. It reads nothing and allows nothing */
   dropped?: (dir: string, name: string) => void;
+  /** Brokkr on a program, off this thread (Pack); without it the file manager packs nothing */
+  pack?: (req: PackRequest) => Promise<BrokkrPack>;
+  /** Sindri on a program, off this thread (Unpack): `disk`, the D64 or G64 the file is on, is in its drive */
+  unpack?: (prg: Uint8Array, disk: Uint8Array | null) => Promise<UnpackRun>;
 }
 
 interface Raw { name: string; dir: boolean; size: number | null; modified: number | null }
@@ -527,9 +536,107 @@ export function createFiles(deps: FilesDeps): Files {
     return { ok: true, did: j.did, not: j.not };
   }
 
+  /** Programs packed with Brokkr, or packed ones unpacked with Sindri: each read where it lies, and what comes of it
+   *  written in `to` under a name of its own (in a folder game-brokkr.prg and game-unpacked.prg; inside a file that
+   *  holds C64 files the name with .BRK or .UNP after it). What each file came to is in the answer's `report`. */
+  async function make(req: Extract<FmRequest, { op: 'pack' | 'unpack' }>, sender?: WebContents): Promise<FmResult> {
+    const from = at(req.at), to = at(req.to), over = req.over ?? 'ask';
+    const pack = req.op === 'pack' ? deps.pack : undefined, unpack = req.op === 'unpack' ? deps.unpack : undefined;
+    if (!pack && !unpack) return { ok: false, error: req.op === 'pack' ? 'Brokkr is not there to pack with' : 'Sindri is not there to unpack with' };
+    if (to.dev === 'pc' && to.path === '' && !to.inside) return { ok: false, error: 'Go into a drive first: files cannot be put among the drives' };
+    const src = devOf(from), dst = devOf(to), j = jobOf(req.job, sender), report: FmReport[] = [];
+    const srcHold = from.inside ? await hold(from) : null;
+    const dstHold = to.inside ? await hold(to) : null;
+    if (dstHold && !dstHold.list.writable) return { ok: false, error: `${dstHold.name}: ${dstHold.list.why ?? 'it cannot be changed'}` };
+
+    /* the programs asked for, each with the name of what is written of it */
+    interface In { shown: string; f: C64File; host: string; out: string; c64: { name: string; raw?: Uint8Array } }
+    const ins: In[] = [], outs = new Map<string, string>();
+    const places = srcHold ? placesOf(srcHold.list, req.ids, srcHold.name) : [];
+    for (let i = 0; i < req.ids.length; i++) {
+      let shown = req.ids[i];
+      try {
+        let f: C64File, host: string;
+        if (srcHold) {
+          const item = srcHold.list.items[places[i]];
+          shown = item.name;
+          if (item.dir) { report.push({ name: shown, text: 'a sub-directory: go into it and choose its programs' }); continue; }
+          if (item.type !== 'PRG') { report.push({ name: shown, text: `a ${item.type} file: only a program (PRG) is ${req.op}ed` }); continue; }
+          f = containerRead(srcHold.bytes, srcHold.kind, places[i], srcHold.dir);
+          host = hostFileName(item);
+        } else {
+          const path = pathOf(from, shown), s = await src.stat(path);
+          if (!s) { report.push({ name: shown, text: 'it is not there any more' }); continue; }
+          if (s.dir) { report.push({ name: shown, text: `a folder: go into it and choose its programs` }); continue; }
+          if (!/\.(prg|p\d\d)$/i.test(shown)) { report.push({ name: shown, text: `not a .prg or .p00 file: a C64 program, its load address first, is what is ${req.op}ed` }); continue; }
+          if ((s.size ?? 0) > PRG_MAX + 26) { report.push({ name: shown, text: `${s.size} bytes: more than a C64's memory holds, so not a program` }); continue; }
+          f = c64FileOfHost(shown, await src.read(path));
+          host = f.raw ? hostFileName({ name: f.name, type: 'PRG' }) : shown;
+        }
+        if (f.type !== 'PRG') { report.push({ name: shown, text: `a ${f.type} file: only a program (PRG) is ${req.op}ed` }); continue; }
+        if (f.data.length < 3 || f.data.length > PRG_MAX) { report.push({ name: shown, text: f.data.length < 3 ? 'it has no bytes after its load address' : 'more bytes than a C64\'s memory holds' }); continue; }
+        const out = pack ? filePackedName(host) : fileUnpackedName(host), c64 = (pack ? c64PackedName : c64UnpackedName)({ name: f.name, raw: f.raw });
+        const key = low(dstHold ? c64.name : out), same = outs.get(key);
+        if (same != null) { report.push({ name: shown, text: `it would be written as ${dstHold ? c64.name.toUpperCase() : out}, as ${same} is: ${req.op} it on its own, or give one of them another name first` }); continue; }
+        outs.set(key, shown);
+        ins.push({ shown, f, host, out, c64 });
+      } catch (e) { if (e instanceof Told) throw e; report.push({ name: shown, text: say(e) }); }
+    }
+
+    /* names that are there already: asked about before anything is packed */
+    const there = dstHold ? null : new Map((await dst.list(to.path)).map(r => [low(r.name), r] as const));
+    const inWay = (x: In): string | null => (dstHold ? containerSame(dstHold.list, x.c64)[0]?.name ?? null : there!.get(low(x.out))?.name ?? null);
+    const clash = ins.filter(x => inWay(x) != null);
+    if (clash.length && over === 'ask') return { ok: true, exists: clash.map(x => inWay(x)!) };
+    const todo = ins.filter((x) => {
+      if (!dstHold && there!.get(low(x.out))?.dir) { report.push({ name: x.shown, text: `${x.out}: a folder of that name is in the way` }); return false; }
+      if (over === 'skip' && clash.includes(x)) { report.push({ name: x.shown, text: `${inWay(x)} is there already` }); return false; }
+      return true;
+    });
+
+    let bytes = dstHold?.bytes, wrote = 0, made: string | undefined;
+    // (Sindri has the disk the file is on in its drive: a program that goes on loading finds its files)
+    const disk = srcHold && (srcHold.kind === 'd64' || srcHold.kind === 'g64') ? srcHold.bytes : null;
+    for (let i = 0; i < todo.length; i++) {
+      const x = todo[i];
+      try { j.check(); } catch { for (const y of todo.slice(i)) report.push({ name: y.shown, text: 'not done: it was stopped before this file' }); break; }
+      j.tell(x.shown, i, todo.length);
+      try {
+        let out: Uint8Array | null, text: string;
+        if (pack) {
+          const prefs = filePackPrefs(x.f.data, { format: req.op === 'pack' ? req.format : 'exomizer', effort: req.op === 'pack' ? req.effort : 'normal', start: req.op === 'pack' ? req.start : undefined });
+          const r = await pack({ files: [{ name: x.host, prg: x.f.data }], prefs });
+          out = r.ok && r.prg ? r.prg : null; text = filePackText(r, x.f.data, prefs);
+        } else {
+          const u = fileUnpackText(await unpack!(x.f.data, disk));
+          out = u.prg; text = u.text;
+        }
+        if (!out) { report.push({ name: x.shown, text }); continue; }
+        let name = x.out;
+        if (dstHold) {
+          const ch = containerAdd(bytes!, dstHold.kind, [{ ...x.c64, type: 'PRG', data: out }], over === 'yes', dstHold.dir);
+          if (!ch.did.length) { report.push({ name: x.shown, text: `${text}. Not written: ${ch.not.join('; ') || `${dstHold.name} did not take it`}` }); continue; }
+          bytes = ch.bytes; wrote++;
+          name = containerSame(containerList(bytes, dstHold.kind, dstHold.dir), x.c64)[0]?.name ?? x.c64.name;
+        } else {
+          const path = dst.join(to.path, x.out);
+          // (whether the device writes over a file that is there is not known: it is taken away first)
+          if (there!.has(low(x.out)) && dst.id === 'ult') await dst.remove(path, false).catch(() => undefined);
+          await dst.write(path, out);
+        }
+        report.push({ name: x.shown, out: name, text });
+        made = name;
+      } catch (e) { if (e instanceof Told) throw e; report.push({ name: x.shown, text: say(e) }); }
+    }
+    if (dstHold && wrote) await dstHold.dev.write(to.path, bytes!);
+    j.tell('', todo.length, todo.length);
+    return { ok: true, report, ...(made ? { made } : {}), ...(dstHold ? { listing: heldListing(to, dstHold, bytes) } : {}) };
+  }
+
   async function change(req: FmRequest, sender?: WebContents): Promise<FmResult> {
     switch (req.op) {
       case 'copy': return copy(req, sender);
+      case 'pack': case 'unpack': return make(req, sender);
       case 'delete': return remove(req, sender);
       case 'mkdir': {
         const p = at(req.at), dev = devOf(p);

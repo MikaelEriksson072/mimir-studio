@@ -4,7 +4,7 @@
  * exactly these functions as `window.kr`.
  * ===================================================================== */
 import type { ContainerKind, UltimateDiskType, UltimateDrive, UltimateFail, UltimateFound, UltimateInfo, UltimateInputEvent, UltimateInputState, UltimateMachine, UltimateMountMode, UltimateStart } from '@mimir/core';
-import type { AssemblerId, Cartridge, CodeLibItem, CodeLibKind, DebugInfo, ExomizerReport, KickProblem, LibraryColors, LibraryEntry, LibraryItem, LibraryKind, LoadedFile, PackCheck, PackPrefs, PackTried, PictureFormat, Project, Roms, StartIo, ToolchainSettings } from '@mimir/core';
+import type { AssemblerId, Cartridge, CodeLibItem, CodeLibKind, DebugInfo, ExomizerReport, KickProblem, LibraryColors, LibraryEntry, LibraryItem, LibraryKind, LoadedFile, PackCheck, PackEffort, PackFormat, PackPrefs, PackTried, PictureFormat, Project, Roms, StartIo, ToolchainSettings } from '@mimir/core';
 
 export const CHANNELS = {
   projectOpen: 'project:open',
@@ -491,7 +491,15 @@ export type FmRequest =
   /** a disk's BAM worked out again from its files (the drive's V command) */
   | { op: 'validate'; at: FmPlace }
   /** this computer's file manager at a folder */
-  | { op: 'reveal'; at: FmPlace };
+  | { op: 'reveal'; at: FmPlace }
+  /** programs packed with Brokkr, each into a self-extracting file of its own, written in `to` (the place they are
+   *  in, or the other side's): `format` and `effort` are Brokkr's, `start` where the program starts once decrunched
+   *  (none: the SYS of its BASIC line, RUN for a BASIC program without one, else where it loads). `over` as for
+   *  `copy`; what each file came to is in `report` */
+  | { op: 'pack'; at: FmPlace; ids: string[]; to: FmPlace; format: PackFormat; effort: PackEffort; start?: number; over?: 'ask' | 'yes' | 'skip'; job?: number }
+  /** packed programs unpacked with Sindri, each run in its emulated C64 (a file of a D64 or G64 with the disk in the
+   *  drive) and the program it leaves written in `to` */
+  | { op: 'unpack'; at: FmPlace; ids: string[]; to: FmPlace; over?: 'ask' | 'yes' | 'skip'; job?: number };
 export type FmResult =
   | {
     ok: true; places?: FmStart[]; listing?: FmListing; did?: string[]; not?: string[]; exists?: string[]; name?: string; bytes?: Uint8Array;
@@ -500,8 +508,12 @@ export type FmResult =
     dir?: { name: Uint8Array; id: Uint8Array; rows: Uint8Array[]; free: number; room: number; kind: ContainerKind };
     /** the place a new file or folder got */
     made?: string;
+    /** `pack` and `unpack`: each file asked for, the file written of it (none: nothing was) and what came of it in words */
+    report?: FmReport[];
   }
   | { ok: false; error: string; /** `address`: no C64 Ultimate is set; `password`: it wants its network password */ kind?: 'address' | 'password' | 'cancelled' };
+/** a file packed or unpacked: its name, the name of what was written of it, and what came of it */
+export interface FmReport { name: string; out?: string; text: string }
 /** how far a copy or a removal has come: the entry it is at, and how many are done of how many */
 export interface FmProgress { job: number; name: string; done: number; total: number }
 /** what comes of a watched C64 Ultimate (`watch`): a frame of its screen (a VIC-II colour a pixel), a block of its

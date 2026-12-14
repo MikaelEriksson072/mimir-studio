@@ -64,7 +64,8 @@ or [64tass](https://sourceforge.net/projects/tass64/) project that assembles bac
   templates, a terminal and a Git tab.
 - **A file manager** (`Files`) with two panes: folders on the PC and on a C64 Ultimate (over FTP), and disk images,
   tapes and archives (`.d64`, `.d71`, `.d81`, `.g64`, `.tap`, `.t64`, `.lnx`) opened like folders. Copy and move
-  files between them, make new disks and draw directory art.
+  files between them, make new disks and draw directory art. Pack a program with Brokkr (`Alt+F5`) or unpack a
+  packed one with Sindri (`Alt+F9`) where it lies, in a folder, on the device or inside a disk image.
 - **A real C64 over the network:** a C64 Ultimate (1541 Ultimate-II+, Ultimate 64, Commodore 64 Ultimate) at its
   address: Build & Run on it (`Alt+F5`), a disk in its drive, its memory read, compared with the program and
   written while it runs, reset, pause and its menu button, text typed at READY, music in its own SID. An

@@ -470,6 +470,8 @@ export const filesSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('setdir'), at: fmPlace, name: fmBytes(16).optional(), id: fmBytes(5).optional(), rows: z.array(fmBytes(30)).max(296).optional() }).strict(),
   z.object({ op: z.literal('validate'), at: fmPlace }).strict(),
   z.object({ op: z.literal('reveal'), at: fmPlace }).strict(),
+  z.object({ op: z.literal('pack'), at: fmPlace, ids: fmIds, to: fmPlace, format: z.enum(['exomizer', 'brokkr', 'fast', 'auto']), effort: z.enum(['fast', 'normal', 'max']), start: z.number().int().min(0).max(0xffff).optional(), over: z.enum(['ask', 'yes', 'skip']).optional(), job: fmJob.optional() }).strict(),
+  z.object({ op: z.literal('unpack'), at: fmPlace, ids: fmIds, to: fmPlace, over: z.enum(['ask', 'yes', 'skip']).optional(), job: fmJob.optional() }).strict(),
 ]);
 
 /** the guide's page to print (some MB of HTML at most) and the name the dialog suggests */

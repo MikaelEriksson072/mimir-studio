@@ -21,6 +21,7 @@ import { KnownMedia } from './media-known';
 import { SettingsStore } from './settings';
 import { ultimateStopWatching, ultimateWatched } from './ultimate';
 import { createFiles } from './files';
+import { c64Roms, packInWorker, unpackInWorker } from './toolchain';
 
 // the settings of KickReasm Studio, as Mimir Studio was called, come along once (before the window opens its storage)
 bringOldSettings(app.getPath('appData'), app.getPath('userData'), app.getName());
@@ -108,6 +109,8 @@ app.whenReady().then(() => {
   const files = createFiles({
     settings: () => settings.get(), trash: p => shell.trashItem(p), reveal: (p) => { void shell.openPath(p); },
     dropped: (dir, name) => recent.remember(name ? recentKindOfFile(name) : 'prg', dir),
+    // Pack and Unpack: Brokkr and Sindri, each in a worker thread; Sindri with the user's VICE's ROMs, as in the app
+    pack: req => packInWorker(req), unpack: (prg, disk) => unpackInWorker(prg, c64Roms(settings.get().vicePath), disk),
     folders: () => [
       ...(projects.current ? [{ label: 'The project', path: projects.current.dir }] : []),
       ...(['desktop', 'documents', 'downloads', 'home'] as const).map(k => ({ label: k[0].toUpperCase() + k.slice(1), path: (() => { try { return app.getPath(k); } catch { return ''; } })() })),

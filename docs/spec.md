@@ -9600,7 +9600,7 @@ Med `-binarymonitor` (TCP 6502) kan appen: sätta brytpunkter från listningen, 
 | `disk:open` | renderer → main | `{ path? }` → `{ path, name, bytes }` för en `.d64` (dialog om sökväg saknas; `null` om den avbryts) |
 | `ultimate:call` | renderer → main | `{ op, … }` → `{ ok, … }` eller `{ ok: false, kind, error }`: ett anrop till C64 Ultimaten på adressen i inställningarna (13.2i). `op`: `info` (med `host`/`password` för en adress som inte sparats), `find`, `machine`, `start`, `play`, `mount`, `mountPath` (en avbild som är en fil på enheten, 13.5u), `drive`, `read`, `write`, `type`, `watch` (enhetens bild och ljud, eller med `memory` bilden ritad ur minnet, 13.2j); `input` och `key` (tangenter och joystick, 13.2k); kastar aldrig, felet kommer i ord |
 | `ultimate:stream` | main → renderer | det som kommer av en bevakad C64 Ultimate (13.2j): `{ kind: 'frame', number, width, height, pixels, lost }`, `{ kind: 'sound', samples, rate }`, `{ kind: 'note', text }` eller `{ kind: 'end', error? }`, till fönstret som bad om det |
-| `files:call` | renderer → main | `{ op, … }` → `{ ok, … }` eller `{ ok: false, error, kind? }`: filhanteraren (13.5u). En plats är `{ dev: 'pc' \| 'ult', path, inside?, sub? }` (en mapp på datorn, en på C64 Ultimaten över FTP, eller med `inside` en fil där som håller C64-filer; `sub`: i en 1581-avbild underkatalogerna nedåt, var och en med spåret den börjar på och sitt namns byte). `op`: `places`, `list`, `copy` (`from`, `ids`, `to`, `move?`, `over?: 'ask' \| 'yes' \| 'skip'`, `as?: 'plain' \| 'pc64'`, `job?`; med `ask` och namn som redan finns görs inget och de kommer i `exists`), `cancel`, `delete`, `mkdir` (i en 1581-avbild en underkatalog om `tracks` spår), `rename`, `new` (en tom avbild), `locate` (mappen en släppt fil ligger i; med `dialogs` också var fildialogerna av filens slag öppnas härnäst), `read`, `dir` och `setdir` (en disks katalog som den står), `validate`, `reveal`. Undantaget från sökvägspolicyn (4.2): vilken mapp som helst på datorn; det som tas bort där går till papperskorgen |
+| `files:call` | renderer → main | `{ op, … }` → `{ ok, … }` eller `{ ok: false, error, kind? }`: filhanteraren (13.5u). En plats är `{ dev: 'pc' \| 'ult', path, inside?, sub? }` (en mapp på datorn, en på C64 Ultimaten över FTP, eller med `inside` en fil där som håller C64-filer; `sub`: i en 1581-avbild underkatalogerna nedåt, var och en med spåret den börjar på och sitt namns byte). `op`: `places`, `list`, `copy` (`from`, `ids`, `to`, `move?`, `over?: 'ask' \| 'yes' \| 'skip'`, `as?: 'plain' \| 'pc64'`, `job?`; med `ask` och namn som redan finns görs inget och de kommer i `exists`), `cancel`, `delete`, `mkdir` (i en 1581-avbild en underkatalog om `tracks` spår), `rename`, `new` (en tom avbild), `locate` (mappen en släppt fil ligger i; med `dialogs` också var fildialogerna av filens slag öppnas härnäst), `read`, `dir` och `setdir` (en disks katalog som den står), `validate`, `reveal`, `pack` och `unpack` (program packade med Brokkr och uppackade med Sindri där de ligger, det som görs skrivet i `to`; svaret har `report`). Undantaget från sökvägspolicyn (4.2): vilken mapp som helst på datorn; det som tas bort där går till papperskorgen |
 | `files:progress` | main → renderer | `{ job, name, done, total }`: hur långt en kopiering eller borttagning kommit, till fönstret som bad om den |
 | `media:restore` | renderer → main | `{ disks?, tapes? }` (sökvägar) → `{ disks, tapes }`, per avbild `{ path, name, bytes }` eller `{ path, name, error }`: avbilderna ett projekt hade monterade, lästa igen när det öppnas (13.5t); ingen dialog, så bara avbilder användaren monterat från en dialog förut (eller i en mapp vald i sessionen) läses |
 | `file:smart` | renderer → main | `{ zeroPage? }` → `{ files, disk, project, asm, left, problems }`: **Smart attach** (13.4b), en dialog för alla slags filer, var och en läst som dess filändelse säger; mapparna får användas under sessionen (`null` om dialogen avbryts) |
@@ -12119,6 +12119,64 @@ linje tillagd, flyttad, omskriven och sparad, en fil borttagen ur avbilden efter
 enhetens sida: utan adress, roten över FTP, en fil dit och en hem, en D81 gjord på enheten och ett program
 kopierat in i den där, programmet kört på enheten, avbilden i station A som filen själv, platserna kvar nästa
 gång).
+
+**Pack och Unpack** (användaren 2026-12-14: "i file commander, låt användaren ha möjlighet att packa/unpack i
+brokker"). Två kommandon i raden, **Pack…** (Alt+F5) och **Unpack…** (Alt+F9; tangenterna är en filkommanderares
+för att packa och packa upp), som tar **programmen** bland det markerade (annars raden under markören): en PRG i en
+avbild eller ett band, en `.prg` eller en PC64-fil `.p00` i en mapp, på datorn eller på enheten. På något annat är
+knapparna av, och tangenten säger vad kommandot tar.
+
+- **Pack** packar varje program med **Brokkr** (13.8) till en **självuppackande fil** för sig: den laddas och körs
+  som programmet, och packar upp sig själv först. Rutan frågar efter *Format* (Exomizers, Brokkrs eget, Brokkrs
+  snabba, eller *Auto*: alla tre prövas och den minsta tas), *Effort* (Fast, Normal, Max) och, för ett ensamt
+  program, *Starts at* (`$080d` hexadecimalt eller `2061` som en SYS har det). Utan adress startar filen med
+  **SYS:en i sin BASIC-rad**, med **RUN** när den är ett BASIC-program utan SYS, annars **där den laddas**
+  (kärnans `filePackStart`). Brokkr kör varje packad fil i sin emulerade C64 och jämför innan något skrivs, som i
+  Pack-vyn.
+- **Unpack** kör varje program i **Sindri** (med användarens VICE:s ROM, som i appen) tills programmet det håller är
+  uppackat, och skriver det programmet. Brokkr själv packar bara; Sindri är Mimirs uppackare, känner Brokkrs filer
+  vid namn (alla tre formaten), Exomizers och de äldre packarnas, och packar upp okända lager också. Ligger filen i
+  en D64 eller G64 sitter disken i Sindris drive, så ett program som laddar vidare hittar sina filer. Ett program
+  som **inte är packat** sägs vara det, och inget skrivs.
+
+**Var det skrivs:** *Beside it* (platsen programmet ligger i) eller *On the other side*; valet finns när båda går
+(en plats som inte kan skrivas i, ett turboband, lämnar bara den andra sidan; visar båda sidorna samma plats finns
+bara den). **Namnet:** i en mapp `namn-brokkr.prg` och `namn-unpacked.prg` (uppackad igen `-unpacked_2`); i en
+avbild, där ett namn har 16 tecken, namnet med **`.BRK`** eller **`.UNP`** efter sig, kortat så att det får plats
+(`LONGFILENAME1234` → `LONGFILENAME.BRK`), namnets egna byte kvar som de är, och den enas ändelse byts mot den
+andras (`GAME.BRK` uppackad är `GAME.UNP`). Rutan säger namnet. Finns det redan frågar fönstret först (*Write
+over* / *Skip those*), innan något packas; två program som skulle få samma namn: det andra sägs och lämnas.
+Efteråt står markören på det som gjordes, och en **rapport** säger rad för rad vad varje fil blev: `12289 bytes
+packed to 1828 (14.9 %), Exomizer's format; it starts with the SYS of its BASIC line, and was decrunched to the same
+bytes in Brokkr's emulated C64`, eller `Brokkr / Exomizer format (stage 1) → Brokkr / Exomizer format (depacker)
+peeled off: $0801-$…, … bytes; start it with SYS 2064 ($0810)`, eller varför inget skrevs (inte ett program,
+inte packat, ingen plats för uppackaren, disken full). Formatet, ansträngningen och var det skrivs minns fönstret
+(`kr.files`, `make`).
+
+Huvudprocessen: `files:call` med `op: 'pack'` (`at`, `ids`, `to`, `format`, `effort`, `start?`, `over?`, `job?`) och
+`op: 'unpack'` (`at`, `ids`, `to`, `over?`, `job?`); svaret har `report` (`{ name, out?, text }` per fil), `made`
+och, när det skrevs i en avbild, dess `listing`. Programmen läses som alla filer läses (en avbild hel, på enheten
+över FTP), Brokkr kör i sin arbetstråd (`brokkr-worker`) och Sindri i en egen (`electron/main/sindri-worker.ts`,
+en andra ingång i bygget; `FilesDeps.pack` och `unpack`), det som görs i en avbild läggs in fil för fil i dess byte
+och skrivs en gång. *Stop* gäller mellan två filer: det som är gjort skrivs, resten sägs som inte gjort. Kärnan:
+`packages/core/src/filepack.ts` (`filePackStart`, `filePackPrefs`, `filePackedName`, `fileUnpackedName`,
+`c64NameWith`, `c64PackedName`, `c64UnpackedName`, `filePackText`, `fileUnpackText`).
+
+Mina val, inte användarens ord: att *unpack* är Sindri (Brokkr har ingen uppackare), en självuppackande fil och inte
+packad data, en fil per program, tangenterna, rutan med format, ansträngning och startadress, namnen och ändelserna,
+valet mellan bredvid och andra sidan, rapporten. Inte byggt: flera program packade ihop till en fil, packad data
+utan uppackare (`mem`) och Exomizer härifrån (Pack-vyn och *Pack a file* har dem), Pack-vyns övriga val (var
+uppackaren arbetar, `$01` och avbrott efteråt, kanteffekten), ett band i Sindris bandstation för en fil ur en
+`.tap`, en disks nästa sidor, och ett eget namn skrivet i rutan (F2 byter efteråt). *Stop* avbryter inte en
+packning som pågår. Testat: `packages/core/test/filepack.test.ts` (7 tester: starten på tre sätt, inställningarna,
+namnen i en mapp och i en avbild med namnets byte, demon packad och uppackad till samma byte, `auto`, ett fel i
+ord, ett program som inte är packat), `apps/desktop/test/files.test.ts` (6 nya: packat bredvid med vad de andra
+är, frågan/hoppa över/skriv över med startadress, uppackat in i en avbild på andra sidan, packat och uppackat i en
+avbild med disken i Sindris drive och två namn som blir samma, på enheten över FTP, utan Brokkr och Sindri) och e2e
+`files.spec.ts` (ett nytt test: knapparna av på en fil som inte är ett program, rutan, packat bredvid med
+rapporten, Alt+F9 uppackat på andra sidan till demons byte, ett opackat program, packat in i en D64 som C64-fil
+med frågan andra gången, uppackat i avbilden). Inte provat: mot den riktiga enheten, `Max` i fönstret, och *Stop*
+under ett jobb med flera filer.
 
 
 ### 13.6 Terminal

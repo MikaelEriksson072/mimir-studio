@@ -6,10 +6,14 @@
  * The keys are a file commander's: Tab to the other side, Enter into a folder or an image, Backspace up, Insert or
  * Space marks, F5 copies and F6 moves to the other side, F7 a new folder, F8 or Delete removes, F2 renames. With
  * nothing marked, the row the cursor is on is what a command takes. Places come back to are favourites (Ctrl+D, the
- * star beside the Go to… list; lib/fmfavs.ts), in the Go to… list of both sides. */
+ * star beside the Go to… list; lib/fmfavs.ts), in the Go to… list of both sides.
+ *
+ * Pack (Alt+F5) and Unpack (Alt+F9), a file commander's keys for them: the programs marked are packed with Brokkr, each
+ * into a self-extracting file, or unpacked with Sindri, and what comes of each is written beside it or on the other
+ * side (the main process' `pack` and `unpack`); a report says what each file came to. */
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
-import { CONTAINER_KINDS, ultimateDiskType, ultimateFileKind, ultimateTitle, type UltimateFound } from '@mimir/core';
-import type { FmEntry, FmListing, FmNewKind, FmPlace, FmProgress, FmRequest, FmResult, FmStart } from '../../shared/ipc';
+import { C64_PACKED, C64_UNPACKED, c64PackedName, c64UnpackedName, CONTAINER_KINDS, filePackedName, fileUnpackedName, ultimateDiskType, ultimateFileKind, ultimateTitle, type PackEffort, type PackFormat, type UltimateFound } from '@mimir/core';
+import type { FmEntry, FmListing, FmNewKind, FmPlace, FmProgress, FmReport, FmRequest, FmResult, FmStart } from '../../shared/ipc';
 import { FAV_LABEL_MAX, FAVS_MAX, cleanPlace, favAt, favMove, favsOf, favToggle, favWhere, samePlace, type FmFav } from '../lib/fmfavs';
 import { Icon } from '../lib/icons';
 import type { ToastKind } from '../lib/types';
@@ -48,7 +52,34 @@ type Ask =
   | { kind: 'confirm'; title: string; lines: string[]; ok: string; danger?: boolean; alt?: { label: string; run: () => void }; run: () => void }
   | { kind: 'new' }
   | { kind: 'info'; title: string; rows: [string, string][] }
-  | { kind: 'favs' };
+  /** what a Pack or an Unpack came to, file by file */
+  | { kind: 'report'; title: string; rows: FmReport[] }
+  | { kind: 'favs' }
+  /** Pack or Unpack asked about: the programs it takes, on side `from`, and where what is made can go */
+  | { kind: 'make'; op: 'pack' | 'unpack'; from: 0 | 1; list: FmEntry[]; here: string | null; other: string | null };
+
+/** how Pack packs and where Pack and Unpack write, kept with the window's places */
+interface MakePrefs { format: PackFormat; effort: PackEffort; where: 'here' | 'other' }
+const MAKE: MakePrefs = { format: 'exomizer', effort: 'normal', where: 'here' };
+const FORMATS: { value: PackFormat; label: string }[] = [
+  { value: 'exomizer', label: 'Exomizer\'s format: quick to decrunch' },
+  { value: 'brokkr', label: 'Brokkr\'s own: the smallest, slow to decrunch' },
+  { value: 'fast', label: 'Brokkr\'s fast: larger, the quickest to decrunch' },
+  { value: 'auto', label: 'Auto: each of the three tried, the smallest taken' },
+];
+const EFFORTS: { value: PackEffort; label: string }[] = [
+  { value: 'fast', label: 'Fast' }, { value: 'normal', label: 'Normal' }, { value: 'max', label: 'Max: much slower to pack, a little smaller' },
+];
+/** a program a Pack or an Unpack takes: a PRG in a disk image or a tape, a .prg or a PC64 .p00 file in a folder */
+const isProgram = (e: FmEntry): boolean => (e.kind === 'c64' ? e.type === 'PRG' && !e.sub && e.readable !== false : e.kind === 'file' && /\.(prg|p\d\d)$/i.test(e.name));
+/** an address as typed: $080d or 0x080d in hex, 2061 as a SYS has it; null: none; NaN: not one */
+export function fmAddress(text: string): number | null {
+  const t = text.trim();
+  if (!t) return null;
+  const m = /^(?:\$|0x)([0-9a-f]{1,4})$/i.exec(t);
+  const n = m ? Number.parseInt(m[1], 16) : /^\d{1,5}$/.test(t) ? Number(t) : NaN;
+  return n >= 0 && n <= 0xffff ? n : NaN;
+}
 
 const KEY = 'kr.files';
 const NEW_KINDS: { kind: FmNewKind; label: string; disk: boolean }[] = [
@@ -73,6 +104,17 @@ export function fmKind(e: FmEntry): string {
   if (e.holds) return `${CONTAINER_KINDS[e.holds].label}: ${CONTAINER_KINDS[e.holds].what}`;
   const m = /\.([a-z0-9]{1,8})$/i.exec(e.name);
   return m ? `${m[1].toUpperCase()} file` : 'File';
+}
+
+/** how Pack and Unpack were last asked to work (kr.files' make) */
+function keptMake(): MakePrefs {
+  try {
+    const m = (JSON.parse(localStorage.getItem(KEY) ?? 'null') as { make?: Partial<MakePrefs> } | null)?.make;
+    return {
+      format: FORMATS.some(f => f.value === m?.format) ? m!.format! : MAKE.format, effort: EFFORTS.some(f => f.value === m?.effort) ? m!.effort! : MAKE.effort,
+      where: m?.where === 'other' ? 'other' : 'here',
+    };
+  } catch { return MAKE; }
 }
 
 function kept(): { places: FmPlace[]; as: 'plain' | 'pc64' } | null {
@@ -122,6 +164,7 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
   const [starts, setStarts] = useState<FmStart[]>([]);
   const [as, setAs] = useState<'plain' | 'pc64'>(() => kept()?.as ?? 'plain');
   const [favs, setFavs] = useState<FmFav[]>(keptFavs);
+  const [makePrefs, setMakePrefs] = useState<MakePrefs>(keptMake);
   const [prompt, setPrompt] = useState<Ask | null>(null);
   const [work, setWork] = useState<{ what: string; job: number; name: string; done: number; total: number } | null>(null);
   const [art, setArt] = useState<{ at: FmPlace; name: string } | null>(null);
@@ -181,7 +224,7 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
     void ask({ op: 'places' }).then((r) => { if (r.ok && r.places) setStarts(r.places); });
     for (const i of [0, 1] as const) if (live.current[i].place.dev === 'ult') void load(i, live.current[i].listing ? live.current[i].place : { dev: 'ult', path: '/' });
   }, [host, password, load]);
-  useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify({ places: panes.map(p => p.place), as, favs })); } catch { /* not kept */ } }, [panes, as, favs]);
+  useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify({ places: panes.map(p => p.place), as, favs, make: makePrefs })); } catch { /* not kept */ } }, [panes, as, favs, makePrefs]);
   useEffect(() => window.kr?.onFilesProgress((e: FmProgress) => setWork(w => (w && w.job === e.job ? { ...w, name: e.name, done: e.done, total: e.total } : w))), []);
   useEffect(() => { if (!prompt && !art) lists.current[active]?.focus(); }, [active, prompt, art]);
 
@@ -247,6 +290,47 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
     patch(from, { sel: new Set() });
     void load(to, b.place, undefined, r.listing);
     if (move) void reload(from);
+  };
+
+  /** Pack or Unpack asked about: the programs among what is marked (else the row under the cursor) */
+  const askMake = (op: 'pack' | 'unpack') => {
+    const from = active, to: 0 | 1 = from === 0 ? 1 : 0, a = live.current[from], b = live.current[to];
+    const list = mine.filter(isProgram);
+    if (!list.length || !a.listing) {
+      toast(`${op === 'pack' ? 'Pack' : 'Unpack'} takes C64 programs: a PRG in a disk image or a tape, a .prg or .p00 file in a folder. Put the cursor on one, or mark some`, 'info');
+      return;
+    }
+    // (what is made is written beside the program, where that place can be written in, or on the other side)
+    const here = a.listing.inside && !a.listing.inside.writable ? null : a.place.dev === 'pc' && a.place.path === '' ? null : baseOf(a.place) || a.place.path;
+    const other = !b.listing || samePlace(a.place, b.place) || (b.listing.inside && !b.listing.inside.writable) || (b.place.dev === 'pc' && b.place.path === '' && !b.place.inside) ? null : baseOf(b.place) || b.place.path;
+    if (here == null && other == null) { toast(`${baseOf(a.place) || 'This place'} cannot be written in${a.listing.inside?.why ? ` (${a.listing.inside.why})` : ''}: show a folder or a disk image on the other side for what is made to go to`, 'warn'); return; }
+    setPrompt({ kind: 'make', op, from, list, here, other });
+  };
+  /** the programs packed or unpacked, and what each came to shown */
+  const make = async (op: 'pack' | 'unpack', from: 0 | 1, ids: string[], where: 'here' | 'other', choice: { format: PackFormat; effort: PackEffort; start: number | null }, over: 'ask' | 'yes' | 'skip' = 'ask') => {
+    const other: 0 | 1 = from === 0 ? 1 : 0, a = live.current[from], b = live.current[other];
+    const side = where === 'other' ? other : from, to = live.current[side].place;
+    const r = await run(op === 'pack' ? 'Packing with Brokkr' : 'Unpacking with Sindri', job => (op === 'pack'
+      ? { op, at: a.place, ids, to, format: choice.format, effort: choice.effort, ...(choice.start != null ? { start: choice.start } : {}), over, job }
+      : { op, at: a.place, ids, to, over, job }));
+    if (!r) { void reload(from); void reload(other); return; }
+    if (r.exists?.length) {
+      const n = r.exists.length;
+      setPrompt({
+        kind: 'confirm', title: `${n === 1 ? `${r.exists[0]} is` : `${n} of them are`} there already`,
+        lines: [`What ${op === 'pack' ? 'Pack' : 'Unpack'} would write is in ${baseOf(to) || 'that place'} already: ${r.exists.slice(0, 6).join(', ')}${n > 6 ? ` and ${n - 6} more` : ''}.`, 'Write over what is there, or leave those out?'],
+        ok: 'Write over', danger: true, alt: { label: n === ids.length ? 'Leave it' : 'Skip those', run: () => { setPrompt(null); if (n < ids.length) void make(op, from, ids, where, choice, 'skip'); } },
+        run: () => { setPrompt(null); void make(op, from, ids, where, choice, 'yes'); },
+      });
+      return;
+    }
+    const rows = r.report ?? [], done = rows.filter(x => x.out).length;
+    patch(from, { sel: new Set() });
+    // (the cursor on what was made last; the other side too when it shows the same place)
+    void load(side, to, r.made, r.listing);
+    if (samePlace(a.place, b.place) || (a.place.inside && b.place.inside && a.place.dev === b.place.dev && a.place.path.toLowerCase() === b.place.path.toLowerCase())) void reload(side === from ? other : from);
+    const verb = op === 'pack' ? 'Packed with Brokkr' : 'Unpacked with Sindri';
+    setPrompt({ kind: 'report', title: rows.length === 1 ? (done ? `${verb}: ${rows[0].out}` : `${op === 'pack' ? 'Not packed' : 'Not unpacked'}: ${rows[0].name}`) : `${verb}: ${done} of ${rows.length}`, rows });
   };
 
   const remove = () => {
@@ -427,6 +511,8 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
     const p = panes[i], n = rows[i].length + upRow(p), ctrl = e.ctrlKey || e.metaKey;
     const done = () => { e.preventDefault(); e.stopPropagation(); };
     if (busy) { if (e.key !== 'Tab') done(); return; }
+    // (a file commander's keys: Alt+F5 packs, Alt+F9 unpacks)
+    if (e.altKey && !ctrl && (e.key === 'F5' || e.key === 'F9')) { done(); askMake(e.key === 'F5' ? 'pack' : 'unpack'); return; }
     switch (e.key) {
       case 'Tab': done(); setActive(i === 0 ? 1 : 0); return;
       case 'ArrowDown': done(); move(i, p.at + 1, e.shiftKey); return;
@@ -651,6 +737,9 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
               <button className="btn small" disabled={busy || !artAt} onClick={() => artAt && setArt(artAt)} title="The disk's directory as a C64 lists it: its entries moved, lines of PETSCII graphics drawn between them, the disk's name and ID, names with any bytes (directory art)"><Icon name="grid" size={13} /> Edit directory…</button>
               <button className="btn small" disabled={busy || (!one && !pane.listing?.inside)} onClick={() => (one ? info(one) : placeInfo())} title="What the row under the cursor is; with nothing under it in a disk image, what the image is"><Icon name="hint" size={13} /> Info</button>
               <span className="fm-gap" />
+              <button className="btn small" disabled={busy || !mine.some(isProgram)} onClick={() => askMake('pack')} title="Pack the programs marked (else the one under the cursor) with Brokkr (Alt+F5): each into a self-extracting file of its own, which decrunches itself when it is run, written beside it or on the other side"><Icon name="pack" size={13} /> Pack…</button>
+              <button className="btn small" disabled={busy || !mine.some(isProgram)} onClick={() => askMake('unpack')} title="Unpack the packed programs marked (else the one under the cursor) with Sindri (Alt+F9): each is run in an emulated C64 until the program it holds is unpacked, and that program is written beside it or on the other side. Sindri knows Brokkr's files, Exomizer's and the older packers'"><Icon name="expand" size={13} /> Unpack…</button>
+              <span className="fm-gap" />
               <button className="btn small" disabled={busy || !mine.some(e => e.kind !== 'dir')} onClick={() => void openInMimir(mine)} title="Open the files in Mimir, as if they were dropped on its window: a program is disassembled, a disk or a tape mounted"><Icon name="doc" size={13} /> Open in Mimir</button>
               <button className="btn small" disabled={busy || !canSend || !!ult.busy} onClick={() => void toUltimate()} title="To the C64 Ultimate: a program is run, a cartridge started, a .sid or .mod played, a disk image put in drive A (a file of the device's own as the file itself, another as a copy)"><Icon name="ultimate" size={13} /> {sendWhat}</button>
               <span className="grow" />
@@ -674,7 +763,9 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
           </>
         )}
         {prompt?.kind === 'favs' && <FavsEdit favs={favs} onClose={() => setPrompt(null)} onSave={(f) => { setFavs(f); setPrompt(null); toast(f.length ? 'The favourites are kept as they are now' : 'No favourites now', 'ok'); }} />}
-        {prompt && prompt.kind !== 'favs' && <Prompt ask={prompt} onClose={() => setPrompt(null)} onNew={(kind, file, name, id) => {
+        {prompt?.kind === 'make' && <MakeAsk ask={prompt} prefs={makePrefs} inside={!!live.current[prompt.from].place.inside} otherInside={!!live.current[prompt.from === 0 ? 1 : 0].place.inside} onClose={() => setPrompt(null)}
+          onGo={(p, start) => { setMakePrefs(p); const m = prompt; setPrompt(null); void make(m.op, m.from, m.list.map(e => e.id), m.here == null ? 'other' : m.other == null ? 'here' : p.where, { format: p.format, effort: p.effort, start }); }} />}
+        {prompt && prompt.kind !== 'favs' && prompt.kind !== 'make' && <Prompt ask={prompt} onClose={() => setPrompt(null)} onNew={(kind, file, name, id) => {
           setPrompt(null);
           void (async () => { const r = await run('Making it', () => ({ op: 'new', at: live.current[active].place, kind, file, name, id })); if (r) { toast(`${r.made} is made, empty: Enter goes into it`, 'ok'); void reload(active, r.made); } })();
         }} />}
@@ -721,7 +812,49 @@ function FavsEdit({ favs, onSave, onClose }: { favs: FmFav[]; onSave: (favs: FmF
   );
 }
 
-function Prompt({ ask, onClose, onNew }: { ask: Exclude<Ask, { kind: 'favs' }>; onClose: () => void; onNew: (kind: FmNewKind, file: string, name: string, id: string) => void }) {
+/** Pack or Unpack asked about: what it takes, how Brokkr packs, where what is made goes */
+function MakeAsk({ ask, prefs, inside, otherInside, onGo, onClose }: {
+  ask: Extract<Ask, { kind: 'make' }>; prefs: MakePrefs; inside: boolean; otherInside: boolean;
+  onGo: (prefs: MakePrefs, start: number | null) => void; onClose: () => void;
+}) {
+  const [p, setP] = useState(prefs), [start, setStart] = useState('');
+  const okRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => { okRef.current?.focus(); }, []);
+  const pack = ask.op === 'pack', n = ask.list.length, first = ask.list[0];
+  const where = ask.here == null ? 'other' : ask.other == null ? 'here' : p.where, toInside = where === 'here' ? inside : otherInside;
+  const at = pack && n === 1 ? fmAddress(start) : null, bad = at != null && Number.isNaN(at);
+  // the name of what one program is written as, as the main process makes it
+  const host = first.kind === 'c64' ? `${first.name}.prg` : first.name.replace(/\.p\d\d$/i, '.prg');
+  const out = toInside ? (pack ? c64PackedName : c64UnpackedName)({ name: first.kind === 'c64' ? first.name : first.name.replace(/\.(prg|p\d\d)$/i, '') }).name.toUpperCase() : pack ? filePackedName(host) : fileUnpackedName(host);
+  const names = toInside ? `its name with ${pack ? C64_PACKED : C64_UNPACKED} after it` : pack ? 'name-brokkr.prg' : 'name-unpacked.prg';
+  return (
+    <div className="fm-ask-back" onMouseDown={onClose}>
+      <form className="fm-ask" role="dialog" aria-label={pack ? 'Pack with Brokkr' : 'Unpack with Sindri'} onMouseDown={e => e.stopPropagation()} onKeyDown={(e) => { if (e.key !== 'Escape') e.stopPropagation(); }}
+        onSubmit={(e) => { e.preventDefault(); if (!bad) onGo({ ...p, where }, at); }}>
+        <h3>{pack ? 'Pack with Brokkr' : 'Unpack with Sindri'}</h3>
+        <p>{n === 1 ? <><b className="mono">{first.name}</b> is</> : <>{n} programs ({ask.list.slice(0, 4).map(e => e.name).join(', ')}{n > 4 ? ` and ${n - 4} more` : ''}) are each</>}
+          {pack ? ' packed into a self-extracting file: it loads and runs as the program does, and decrunches itself first. Brokkr runs each packed file in its emulated C64 and compares before anything is written.'
+            : ' run in Sindri\'s emulated C64 until the program it holds is unpacked, and that program is written as a file. Sindri knows Brokkr\'s files, Exomizer\'s and the older packers\'; a program that is not packed is said to be, and nothing is written of it.'}</p>
+        {pack && <label className="field">Format<select value={p.format} aria-label="Format" onChange={e => setP({ ...p, format: e.target.value as PackFormat })}>{FORMATS.map(f => <option key={f.value} value={f.value}>{f.label}</option>)}</select></label>}
+        {pack && <label className="field">Effort<select value={p.effort} aria-label="Effort" onChange={e => setP({ ...p, effort: e.target.value as PackEffort })}>{EFFORTS.map(f => <option key={f.value} value={f.value}>{f.label}</option>)}</select></label>}
+        {pack && n === 1 && <label className="field">Starts at, after decrunching (empty: Brokkr finds it)
+          <input value={start} maxLength={6} onChange={e => setStart(e.target.value)} spellCheck={false} placeholder="$080d or 2061" aria-label="Start address" aria-invalid={bad} /></label>}
+        {pack && <p className="side-hint">{bad ? 'An address is $0000 to $ffff: $080d in hex, or 2061 as a SYS has it.' : `${n === 1 ? 'With none given it' : 'Each'} starts with the SYS of its BASIC line, with RUN when it is a BASIC program without one, else where it loads.`}</p>}
+        {ask.here != null && ask.other != null
+          ? <label className="field">Written<select value={where} aria-label="Where it is written" onChange={e => setP({ ...p, where: e.target.value === 'other' ? 'other' : 'here' })}>
+            <option value="here">Beside it, in {ask.here}</option><option value="other">On the other side, in {ask.other}</option></select></label>
+          : <p className="side-hint">{ask.here != null ? `Written beside it, in ${ask.here}.` : `Written on the other side, in ${ask.other}: the place it is in cannot be written in.`}</p>}
+        <p className="side-hint">{n === 1 ? <>As <span className="mono">{out}</span>.</> : `Each as ${names}.`}{toInside ? ' A C64 file\'s name is 16 characters: a longer one is cut to make room.' : ''}</p>
+        <div className="fm-ask-btns">
+          <button ref={okRef} type="submit" className="btn primary" disabled={bad}>{pack ? 'Pack' : 'Unpack'}</button>
+          <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function Prompt({ ask, onClose, onNew }: { ask: Exclude<Ask, { kind: 'favs' | 'make' }>; onClose: () => void; onNew: (kind: FmNewKind, file: string, name: string, id: string) => void }) {
   const [value, setValue] = useState(ask.kind === 'text' ? ask.value : '');
   const num = ask.kind === 'text' ? ask.num : undefined;
   const [n, setN] = useState(num?.value ?? 0), nOk = !num || (Number.isInteger(n) && n >= num.min && n <= num.max);
@@ -732,7 +865,7 @@ function Prompt({ ask, onClose, onNew }: { ask: Exclude<Ask, { kind: 'favs' }>; 
   const stop = (e: KeyboardEvent) => { if (e.key !== 'Escape') e.stopPropagation(); };
   return (
     <div className="fm-ask-back" onMouseDown={onClose}>
-      <form className="fm-ask" role="dialog" aria-label={ask.kind === 'new' ? 'New disk' : ask.title} onMouseDown={e => e.stopPropagation()} onKeyDown={stop}
+      <form className={cx('fm-ask', ask.kind === 'report' && 'wide')} role="dialog" aria-label={ask.kind === 'new' ? 'New disk' : ask.title} onMouseDown={e => e.stopPropagation()} onKeyDown={stop}
         onSubmit={(e) => {
           e.preventDefault();
           if (ask.kind === 'text') { if (value.trim() && nOk) ask.run(value.trim(), n); } else if (ask.kind === 'confirm') ask.run(); else if (ask.kind === 'new') { if (file.trim()) onNew(kind, file.trim(), name, id); } else onClose();
@@ -742,6 +875,11 @@ function Prompt({ ask, onClose, onNew }: { ask: Exclude<Ask, { kind: 'favs' }>; 
         {num && <label className="field">{num.label}<input type="number" value={Number.isFinite(n) ? n : ''} min={num.min} max={num.max} step={1} onChange={e => setN(e.target.value === '' ? NaN : Number(e.target.value))} /></label>}
         {num && <p className="side-hint">{nOk ? num.says(n) : `${num.min} to ${num.max} tracks`}</p>}
         {ask.kind === 'confirm' && ask.lines.map((l, i) => <p key={i}>{l}</p>)}
+        {ask.kind === 'report' && <ul className="fm-report" aria-label="What was done">{ask.rows.map((r, i) => (
+          <li key={i} className={cx(!r.out && 'not')}>
+            <div className="fm-report-names mono"><span>{r.name}</span><span aria-hidden="true">→</span><span>{r.out ?? 'nothing written'}</span></div>
+            <p>{r.text}</p>
+          </li>))}</ul>}
         {ask.kind === 'info' && <dl className="fm-info">{ask.rows.map(([k, v], i) => <div key={i}><dt>{k}</dt><dd className={cx(/bytes$|^Path$|^In$|^Loads/.test(k) && 'mono')}>{v}</dd></div>)}</dl>}
         {ask.kind === 'new' && (
           <>
@@ -752,7 +890,7 @@ function Prompt({ ask, onClose, onNew }: { ask: Exclude<Ask, { kind: 'favs' }>; 
           </>
         )}
         <div className="fm-ask-btns">
-          {ask.kind === 'info' ? <button ref={okRef} type="submit" className="btn primary">Close</button> : (
+          {ask.kind === 'info' || ask.kind === 'report' ? <button ref={okRef} type="submit" className="btn primary">Close</button> : (
             <>
               <button ref={ask.kind === 'confirm' ? okRef : undefined} type="submit" className={cx('btn', ask.kind === 'confirm' && ask.danger ? 'danger' : 'primary')}
                 disabled={(ask.kind === 'text' && (!value.trim() || !nOk)) || (ask.kind === 'new' && !file.trim())}>{ask.kind === 'new' ? 'Make it' : ask.ok}</button>

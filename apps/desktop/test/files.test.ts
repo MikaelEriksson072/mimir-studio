@@ -5,7 +5,7 @@ import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { DEFAULT_SETTINGS, containerList, containerRead, DiskEdit, dirArtBytes, dirArtLine, dirArtText, readPc64, type ToolchainSettings } from '@mimir/core';
+import { DEFAULT_SETTINGS, containerList, containerRead, DiskEdit, dirArtBytes, dirArtLine, dirArtText, makeDemo, packWithBrokkr, parsePrg, readPc64, unpackPrg, type ToolchainSettings } from '@mimir/core';
 import { fakeFtp, type FakeFtp } from '../../../packages/core/test/helpers/fake-ftp';
 import { createFiles, type Files } from '../electron/main/files';
 import { recentKindOfFile } from '../electron/main/recent';
@@ -13,7 +13,7 @@ import { filesSchema, ultimateSchema } from '../electron/main/schemas';
 import type { FmListing, FmPlace, FmRequest, FmResult } from '../shared/ipc';
 
 let root = '', ftp: FakeFtp, files: Files;
-const trashed: string[] = [], droppedAt: [string, string][] = [];
+const trashed: string[] = [], droppedAt: [string, string][] = [], unpackedWith: (number | null)[] = [];
 const settings: ToolchainSettings = { ...DEFAULT_SETTINGS, ultimateHost: '127.0.0.1', ultimatePassword: 'secret' };
 const prg = (load: number, n: number, fill = 0xea) => { const b = new Uint8Array(n + 2).fill(fill); b[0] = load & 255; b[1] = load >> 8; return b; };
 const here = (...parts: string[]): FmPlace => ({ dev: 'pc', path: join(root, ...parts) });
@@ -35,6 +35,9 @@ beforeAll(async () => {
     settings: () => settings, reveal: () => undefined, folders: () => [{ label: 'Test', path: root }, { label: 'Gone', path: join(root, 'no-such') }],
     trash: async (p) => { trashed.push(p); await rm(p, { recursive: true }); },
     dropped: (dir, name) => { droppedAt.push([dir, name]); },
+    // (the app runs these in worker threads; here they run in the test, Sindri with its stand-in ROMs)
+    pack: req => packWithBrokkr(req.files, req.prefs),
+    unpack: async (prg, disk) => { unpackedWith.push(disk ? disk.length : null); return unpackPrg(prg, null, disk); },
   });
   await mkdir(join(root, 'work', 'sub'), { recursive: true });
   await mkdir(join(root, 'out'));
@@ -381,5 +384,109 @@ describe('the file manager on the C64 Ultimate, over FTP', () => {
     expect(r).toMatchObject({ ok: false, kind: 'address' });
     settings.ultimateHost = 'http://127.0.0.1:80/';
     expect(names(await list(dev('/')))).toEqual(['Flash', 'Temp', 'Usb0']);
+  });
+});
+
+describe('Pack and Unpack in the file manager', () => {
+  const demo = makeDemo();
+  /** the demo's bytes are in a program, in place */
+  const holdsDemo = (bytes: Uint8Array): boolean => {
+    const f = parsePrg('demo', demo.prg), out = parsePrg('out', bytes), at = f.load - out.load;
+    return at >= 0 && Buffer.from(out.bytes.subarray(at, at + f.bytes.length)).equals(Buffer.from(f.bytes));
+  };
+  const pk = (...parts: string[]) => here('pk', ...parts);
+
+  it('packs a program with Brokkr beside it, and says what the others are', async () => {
+    await mkdir(join(root, 'pk', 'sub'), { recursive: true });
+    await writeFile(join(root, 'pk', 'raster-demo.prg'), demo.prg);
+    await writeFile(join(root, 'pk', 'notes.txt'), 'hello');
+    const r = await ask({ op: 'pack', at: pk(), ids: ['raster-demo.prg', 'notes.txt', 'sub'], to: pk(), format: 'exomizer', effort: 'normal' });
+    expect(r.report!.map(x => [x.name, x.out])).toEqual([['notes.txt', undefined], ['sub', undefined], ['raster-demo.prg', 'raster-demo-brokkr.prg']]);
+    expect(r.report![0].text).toBe('not a .prg or .p00 file: a C64 program, its load address first, is what is packed');
+    expect(r.report![1].text).toBe('a folder: go into it and choose its programs');
+    expect(r.report![2].text).toMatch(/^\d+ bytes packed to \d+ \(\d+\.\d %\), Exomizer's format; it starts with the SYS of its BASIC line, and was decrunched to the same bytes in Brokkr's emulated C64$/);
+    expect(r.made).toBe('raster-demo-brokkr.prg');
+    const packed = await readFile(join(root, 'pk', 'raster-demo-brokkr.prg'));
+    expect([packed[0], packed[1]]).toEqual([0x01, 0x08]);
+    expect(packed.length).toBeLessThan(demo.prg.length);
+    expect(names(await list(pk()))).toEqual(['sub', 'notes.txt', 'raster-demo-brokkr.prg', 'raster-demo.prg']);
+  });
+
+  it('asks before it writes over the packed file; skips it, or writes over it, with the start given', async () => {
+    const before = await readFile(join(root, 'pk', 'raster-demo-brokkr.prg'));
+    const req: Extract<FmRequest, { op: 'pack' }> = { op: 'pack', at: pk(), ids: ['raster-demo.prg'], to: pk(), format: 'fast', effort: 'normal', start: 0x0810 };
+    expect(await ask(req)).toEqual({ ok: true, exists: ['raster-demo-brokkr.prg'] });
+    expect((await ask({ ...req, over: 'skip' })).report).toEqual([{ name: 'raster-demo.prg', text: 'raster-demo-brokkr.prg is there already' }]);
+    expect(await readFile(join(root, 'pk', 'raster-demo-brokkr.prg'))).toEqual(before);
+    const r = await ask({ ...req, over: 'yes' });
+    expect(r.report![0]).toMatchObject({ name: 'raster-demo.prg', out: 'raster-demo-brokkr.prg' });
+    expect(r.report![0].text).toContain("Brokkr's fast format; it starts with a jump to $0810");
+    expect(await readFile(join(root, 'pk', 'raster-demo-brokkr.prg'))).not.toEqual(before);
+    // nowhere to write, and a format Brokkr has none of
+    expect(await files.call({ ...req, to: { dev: 'pc', path: '' } })).toEqual({ ok: false, error: 'Go into a drive first: files cannot be put among the drives' });
+    expect(filesSchema.safeParse({ ...req, format: 'zip' }).success).toBe(false);
+    expect(filesSchema.safeParse({ ...req, start: 0x10000 }).success).toBe(false);
+  });
+
+  it('unpacks with Sindri into a disk image on the other side: the packed one gives the demo, the demo is not packed', async () => {
+    await ask({ op: 'new', at: pk(), kind: 'd64', file: 'made', name: 'MADE', id: '01' });
+    const disk: FmPlace = { ...pk('made.d64'), inside: true };
+    const r = await ask({ op: 'unpack', at: pk(), ids: ['raster-demo-brokkr.prg', 'raster-demo.prg'], to: disk });
+    expect(r.report!.map(x => [x.name, x.out])).toEqual([['raster-demo-brokkr.prg', 'RASTER-DEMO-.UNP'], ['raster-demo.prg', undefined]]);
+    expect(r.report![0].text).toMatch(/^Brokkr \/ fast format \(stage 1\) → Brokkr \/ fast format \(depacker\) peeled off: \$[0-9a-f]{4}-\$[0-9a-f]{4}, \d+ bytes; start it with SYS 2064 \(\$0810\)$/);
+    expect(r.report![1].text).toMatch(/^not packed: Sindri ran it as it is/);
+    // the listing that comes back is the image's with the file in it, and its bytes hold the demo
+    expect(names(r.listing!)).toEqual(['RASTER-DEMO-.UNP']);
+    const got = await ask({ op: 'read', at: disk, id: r.listing!.entries[0].id });
+    expect(holdsDemo(got.bytes!)).toBe(true);
+    expect(unpackedWith.slice(-2)).toEqual([null, null]);
+  });
+
+  it('packs and unpacks inside a disk image: beside the file, the disk in Sindri\'s drive, a name that would be written twice said', async () => {
+    const disk: FmPlace = { ...pk('made.d64'), inside: true };
+    let l = await list(disk);
+    const r = await ask({ op: 'pack', at: disk, ids: [l.entries[0].id], to: disk, format: 'exomizer', effort: 'normal' });
+    expect(r.report!.map(x => [x.name, x.out])).toEqual([['RASTER-DEMO-.UNP', 'RASTER-DEMO-.BRK']]);
+    expect(names(r.listing!)).toEqual(['RASTER-DEMO-.UNP', 'RASTER-DEMO-.BRK']);
+    l = await list(disk);
+    expect(l.entries[1].blocks).toBeLessThan(l.entries[0].blocks!);
+    // there already: asked about first
+    expect(await ask({ op: 'pack', at: disk, ids: [l.entries[0].id], to: disk, format: 'exomizer', effort: 'normal' })).toEqual({ ok: true, exists: ['RASTER-DEMO-.BRK'] });
+    // out of the image into the folder, unpacked: Sindri has the disk in its drive
+    const u = await ask({ op: 'unpack', at: disk, ids: [l.entries[1].id], to: pk() });
+    expect(u.report!.map(x => [x.name, x.out])).toEqual([['RASTER-DEMO-.BRK', 'RASTER-DEMO-.BRK-unpacked.prg']]);
+    expect(unpackedWith.at(-1)).toBe(174848);
+    expect(holdsDemo(await readFile(join(root, 'pk', 'RASTER-DEMO-.BRK-unpacked.prg')))).toBe(true);
+    // two programs whose names are the same once cut: the second is said, the first written
+    await writeFile(join(root, 'pk', 'longfilename1234.prg'), demo.prg);
+    await writeFile(join(root, 'pk', 'longfilename5678.prg'), demo.prg);
+    await ask({ op: 'copy', from: pk(), ids: ['longfilename1234.prg', 'longfilename5678.prg'], to: disk });
+    l = await list(disk);
+    const two = await ask({ op: 'pack', at: disk, ids: l.entries.filter(e => e.name.startsWith('LONGFILENAME')).map(e => e.id), to: disk, format: 'exomizer', effort: 'normal' });
+    expect(two.report!.map(x => [x.name, x.out])).toEqual([['LONGFILENAME5678', undefined], ['LONGFILENAME1234', 'LONGFILENAME.BRK']]);
+    expect(two.report![0].text).toBe('it would be written as LONGFILENAME.BRK, as LONGFILENAME1234 is: pack it on its own, or give one of them another name first');
+    // a file that is no program
+    await ask({ op: 'copy', from: here('work'), ids: ['notes.seq'], to: disk });
+    l = await list(disk);
+    expect((await ask({ op: 'unpack', at: disk, ids: [l.entries.find(e => e.name === 'NOTES')!.id], to: disk })).report).toEqual([{ name: 'NOTES', text: 'a SEQ file: only a program (PRG) is unpacked' }]);
+  });
+
+  it('packs a program on the C64 Ultimate, over FTP', async () => {
+    await ask({ op: 'copy', from: pk(), ids: ['raster-demo.prg'], to: dev('/Temp') });
+    const r = await ask({ op: 'pack', at: dev('/Temp'), ids: ['raster-demo.prg'], to: dev('/Temp'), format: 'exomizer', effort: 'normal' });
+    expect(r.report![0]).toMatchObject({ name: 'raster-demo.prg', out: 'raster-demo-brokkr.prg' });
+    const packed = ftp.fileAt('/Temp/raster-demo-brokkr.prg')!;
+    expect(packed.length).toBeLessThan(demo.prg.length);
+    // and unpacked from the device to this computer
+    const u = await ask({ op: 'unpack', at: dev('/Temp'), ids: ['raster-demo-brokkr.prg'], to: pk('sub') });
+    expect(u.report![0].out).toBe('raster-demo-brokkr-unpacked.prg');
+    expect(holdsDemo(await readFile(join(root, 'pk', 'sub', 'raster-demo-brokkr-unpacked.prg')))).toBe(true);
+  });
+
+  it('without Brokkr or Sindri there it says so', async () => {
+    const bare = createFiles({ settings: () => settings, reveal: () => undefined, folders: () => [], trash: async () => undefined });
+    expect(await bare.call({ op: 'pack', at: pk(), ids: ['raster-demo.prg'], to: pk(), format: 'exomizer', effort: 'normal' })).toEqual({ ok: false, error: 'Brokkr is not there to pack with' });
+    expect(await bare.call({ op: 'unpack', at: pk(), ids: ['raster-demo.prg'], to: pk() })).toEqual({ ok: false, error: 'Sindri is not there to unpack with' });
+    bare.close();
   });
 });
