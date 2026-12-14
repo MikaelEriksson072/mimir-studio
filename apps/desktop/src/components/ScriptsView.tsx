@@ -7,6 +7,8 @@
  * be saved as a file. The library keeps scripts for every project. */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
+import { attachFormatAssist, formatLinesNow } from '../monaco/format-assist';
+import { useUi } from '../store/ui';
 import { padNow, padStart, checkScript, codeTitle, LANG_TITLE, SCRIPT_TEMPLATES, JS_TEMPLATES, PY_TEMPLATES, scriptIn64tass, type ScriptLang, type ScriptTemplate, h4, padName, padStoreAt, padStoreLine, padStoreReach, rangeText, scriptEndText, ScriptMachine, scriptNames, scriptPatches, scriptPlace, scriptStartMemory, scriptWatches, userWatches, watchEntryKey, watchView, withAddressNames, type Addr, type Patch, type ScriptCheck, type ScriptEnv, type ScriptLink, type ScriptMemory, type ScriptRun, type ScriptWatchEntry, type UserScript, type WatchSpot, cryptStepsText, cryptWhereText, type CryptLoop } from '@mimir/core';
 import type { MenuItem } from '../lib/types';
 import { Icon } from '../lib/icons';
@@ -161,7 +163,14 @@ export function ScriptsView({ scripts, lang, env, envFor, patches, theme, linkOf
   const byPause = useRef(false), flashes = usePcFlash();
   const dbgRef = useRef(dbg); dbgRef.current = dbg;
   /** what the editor's keys and the gutter do (the editor is made once; these change every render) */
-  const keys = useRef({ step: () => { }, over: () => { }, out: () => { }, cont: () => { }, toggleBp: (_line: number) => { }, padStoreMenu: (_line: number, _x: number, _y: number) => { }, padStore: (_line: number, _pad: number | null) => { } });
+  const keys = useRef({ step: () => { }, over: () => { }, out: () => { }, cont: () => { }, toggleBp: (_line: number) => { }, padStoreMenu: (_line: number, _x: number, _y: number) => { }, padStore: (_line: number, _pad: number | null) => { }, format: () => { } });
+  // format assist (spec 10.7), as in the Assembler's editor and by the same rules: a 6510 script's line is laid out as
+  // the caret leaves it, lines pasted in as they come; a script in JavaScript or Python is never laid out
+  const formatAssist = useUi(s => s.formatAssist), formatRules = useUi(s => s.asmFormat);
+  const fmt = useRef({ on: formatAssist, rules: formatRules });
+  fmt.current = { on: formatAssist, rules: formatRules };
+  /** the editor shows a 6510 script (its Format by the rules is in the menu then, with Shift+Alt+F) */
+  const asmKey = useRef<Monaco.editor.IContextKey<boolean> | null>(null);
   /** the breakpoints of each model, as decorations (they move with the lines as the code is edited) */
   const bpIds = useRef<Record<string, string[]>>({});
 
@@ -217,6 +226,17 @@ export function ScriptsView({ scripts, lang, env, envFor, patches, theme, linkOf
           const topic = m && pos && s ? guideTopic(m.getLineContent(pos.lineNumber), pos.column - 1, m.getValue(), s.code ?? 'asm', s.pads.map(p => p.name)) : null;
           useScripts.getState().openGuide(topic ?? undefined);
         },
+      });
+      const formatTarget = (e: Monaco.editor.IStandaloneCodeEditor) => {
+        const s = curRef.current, m = e.getModel();
+        return s && m && !s.code && models.current[s.id] === m ? { rules: { ...fmt.current.rules, tabSize: m.getOptions().tabSize }, lang: s.lang } : null;
+      };
+      attachFormatAssist(monaco, editor, { on: () => fmt.current.on, target: formatTarget });
+      asmKey.current = editor.createContextKey<boolean>('mimirScriptAsm', false);
+      // Shift+Alt+F, or the right-click menu: the lines selected, or with none the whole script, laid out by the rules
+      editor.addAction({
+        id: 'mimir.format', label: 'Format by the rules', keybindings: [monaco.KeyMod.Shift | monaco.KeyMod.Alt | monaco.KeyCode.KeyF], contextMenuGroupId: '1_modification', contextMenuOrder: 0.4,
+        precondition: 'mimirScriptAsm', run: () => keys.current.format(),
       });
       editor.onDidChangeModelContent(() => {
         const s = curRef.current, m = editor.getModel();
@@ -324,6 +344,7 @@ export function ScriptsView({ scripts, lang, env, envFor, patches, theme, linkOf
     }
     if (m.getLanguageId() !== language) monaco.editor.setModelLanguage(m, language);
     if (e.getModel() !== m) e.setModel(m);
+    asmKey.current?.set(!cur.code);
   }, [state, cur?.id, cur?.source, cur?.lang, cur?.code, scripts]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const source = cur ? live[cur.id] ?? cur.source : '';
@@ -588,7 +609,19 @@ export function ScriptsView({ scripts, lang, env, envFor, patches, theme, linkOf
     setDbg(null); dbgRef.current = null; busyRef.current = false; setDbgBusy(false);
     if (!quiet) toast(curRef.current?.safe ? 'Debugging stopped (safe mode: nothing goes into the program in any case)' : 'Debugging stopped: nothing went into the program (Run, or debugging to the end, writes the changes)', 'info');
   };
-  keys.current = { step: stepDbg, over: overDbg, out: outDbg, cont: contDbg, toggleBp, padStoreMenu, padStore: padStoreInto };
+  /** The lines selected, or with none the whole script, laid out by the rules of Settings → Format assist (Shift+Alt+F,
+   *  the editor's menu): whether format assist is on or not. A 6510 script only. */
+  const formatNow = () => {
+    const monaco = monacoRef.current, e = ed.current, s = curRef.current, m = e?.getModel();
+    if (!monaco || !e || !s || !m || s.code) return;
+    if (dbgRef.current) { toast('The code cannot be changed while it is being debugged: stop first', 'info'); return; }
+    const r = formatLinesNow(monaco, e, { ...fmt.current.rules, tabSize: m.getOptions().tabSize }, s.lang);
+    if (!r) return;
+    const what = r.whole ? `"${s.name}"` : r.to > r.from ? `Lines ${r.from}–${r.to}` : `Line ${r.from}`;
+    if (!r.changed) { toast(`${what} ${r.whole || r.to === r.from ? 'is' : 'are'} laid out by the rules already`, 'info'); return; }
+    toast(`${what}: ${r.changed} ${r.changed === 1 ? 'line' : 'lines'} laid out by the rules (Ctrl+Z takes it back)`, 'ok');
+  };
+  keys.current = { step: stepDbg, over: overDbg, out: outDbg, cont: contDbg, toggleBp, padStoreMenu, padStore: padStoreInto, format: formatNow };
 
   // the library, and below it the templates Mimir comes with
   const libraryList = <>
@@ -764,6 +797,11 @@ ${cryptWhereText(l)}`}>
             <input type="checkbox" role="switch" className="switch" aria-label="Safe mode" checked={!!cur.safe} onChange={e => onSafe(cur.id, e.target.checked)} />
             <Icon name="shield" size={14} /><span className="lbl">Safe mode</span>
           </label>
+          {/* format assist (spec 10.7), in a 6510 script: the Assembler's switch and rules */}
+          {!cur.code && <button className={cx('btn scr-format-btn', formatAssist && 'on')} aria-label="Format assist" aria-pressed={formatAssist} onClick={() => useUi.getState().set({ formatAssist: !formatAssist })}
+            title={formatAssist ? 'Format assist is on: as you leave a line you typed in (Return, the arrow keys, a click in another line) it is laid out by your rules (labels, code, operands and comments at their columns), and lines you paste in are laid out as they come. A click turns it off; Ctrl+Z takes a layout back. Shift+Alt+F lays out the lines selected or the whole script; the rules are in Settings → Format assist'
+              : 'Format assist: type the code straight on, and as you press Return the line is laid out by your rules (labels, code, operands and comments at their columns, instructions in lower case); lines you paste in too. The same switch as the Assembler\'s. Shift+Alt+F lays out the lines selected or the whole script now; the rules are in Settings → Format assist'}>
+            <Icon name="format" size={14} /><span className="lbl">Format assist</span></button>}
           <button className="btn scr-screen-btn" aria-pressed={c64.open} onClick={() => setC64({ open: !c64.open })}
             title={c64.open ? 'Close the C64 screen beside the code' : 'Open a C64 screen beside the code, for the script to print on: screen.print(…) in JavaScript and Python, JSR $FFD2 (CHROUT) in assembler. Its Extended mode gives it more columns and rows than 40×25'}>
             <Icon name="screen" size={14} /><span className="lbl">C64 screen</span></button>

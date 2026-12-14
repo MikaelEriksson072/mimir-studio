@@ -5859,7 +5859,7 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   läses som etiketter, sats och kommentar.
   - **Av och på:** knappen *Format assist* i Assemblerns verktygsrad (en ikon, tänd när det är på), kryssrutan
     *Settings → Format assist → Lay out each line as I leave it* och paletten (`formatAssist` i `store/ui.ts`, av
-    från början, sparas av appen). Knappens pil har en meny: av/på, *Format the whole file now* (med rader markerade:
+    från början, sparas av appen); samma av/på gäller 6510-skripten i fliken *Scripts*, som har sin egen knapp. Knappens pil har en meny: av/på, *Format the whole file now* (med rader markerade:
     *Format the lines selected now*) och *The rules…*, som öppnar Settings på sidan.
   - **Hela filen:** Shift+Alt+F, editorns högerklicksmeny (*Format by the rules*), pilens meny och paletten lägger upp
     de markerade raderna, eller utan markering hela filen, efter samma regler, vare sig format assist är på eller inte.
@@ -5899,9 +5899,11 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     25 Kick Assembler-filer, 12 140 rader, med två uppsättningar regler. I ingen fil ändrades något annat än blanktecken
     och instruktioners versaler, och varje fil var stilla efter en omgång (upplagd en gång till: ingen ändring).
     Core-testet assemblerar dessutom en källa före och efter med flera regeluppsättningar, i båda språken: samma byte.
-  - **I editorn** (`AssemblerView.tsx`): Monacos `onDidType` (det tangentbordet skrev, inte inklistrat, ångrat eller
-    Mimirs egna ändringar) med `\n` → `formatOnReturn`, i båda editorerna (också delningens); ändringarna görs direkt
-    med `executeEdits` mellan två ångra-stopp. Monacos egen *format on type* används inte: den räknar ändringarna i sin
+  - **I editorn** (`monaco/format-assist.ts`, `attachFormatAssist`, sedan 2026-12-14 delad av Assemblerns båda
+    editorer och skriptens; förut i `AssemblerView.tsx`): Monacos `onDidType` (det tangentbordet skrev, inte
+    inklistrat, ångrat eller Mimirs egna ändringar) med `\n` → `onReturn`; ändringarna görs direkt med
+    `executeEdits` mellan två ångra-stopp. Editorn säger själv om format assist är på och efter vilka regler dess
+    text läggs upp (`FormatAssistHost`: `on`, `target`). Monacos egen *format on type* används inte: den räknar ändringarna i sin
     worker och släpper dem om något skrivs på den nya raden under tiden.
   - **Raden lämnas på annat sätt än med Return** (2026-12-10). Användaren: "formatera även när raden lämnas med
     piltangenter", och sedan: "räkna allt som lämnar raden". En rad som det skrivits i läggs upp på samma sätt när
@@ -5917,10 +5919,42 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     `typedIn` är raden markören står i sedan något skrivits, tagits bort eller klistrats in i den
     (`onDidChangeModelContent`: en ändring, utan radbyte, på markörens rad, inte hela rader som tas bort (då står
     markören i en rad ingen skrev i), inte ångra/gör om och inte format assists egna ändringar, `fmtOwn`);
-    `onDidChangeCursorSelection` med en ensam tom markör på en annan rad → `formatOnLeave`. Kryssrutan heter *Lay
+    `onDidChangeCursorSelection` med en ensam tom markör på en annan rad → `onLeave`. Kryssrutan heter *Lay
     out each line as I leave it*.
-  - Inte byggt: regler per projekt, reglerna gissade ur en fils egen uppställning, uppläggning när flera rader
-    klistras in, och skriptens 6510-editor.
+  - **Inklistrade rader** (2026-12-14). Användaren, om en punkt i listan över det som inte var byggt: "nu vill jag
+    att du skall titta på denna punkt: Format assist lägger inte ut inklistrade rader och finns inte i
+    Scripts-flikens 6510-editor". Med format assist på läggs flera rader som klistras in (Ctrl+V, Shift+Insert,
+    menyns *Paste*) upp direkt: varje rad som inklistringen satte text i, också raden den började i (med det som
+    stod före markören) och raden den slutade i. Markören står kvar i slutet av det inklistrade: i radens slut när
+    den stod där, annars efter samma tecken (bara blanktecken och versaler ändras). Uppläggningen är ett eget
+    ångra-steg: Ctrl+Z tar tillbaka den och låter raderna stå som de klistrades in, Ctrl+Z en gång till tar bort dem.
+    En rad som inklistringen inte rörde lämnas som den är: hela rader inklistrade framför en rad (också en rad
+    kopierad utan markering, som editorn klistrar in ovanför markörens rad) ändrar inte den raden. Text utan
+    radbyte som klistras in i en rad är som förut text skriven i raden: den läggs upp när markören lämnar raden.
+    Inklistrat vid flera markörer, eller med en markering kvar efteråt, läggs inte upp. I editorn: `onDidPaste`
+    säger att texten kom från en inklistring, och ändringen närmast före (`onDidChangeModelContent`, samma
+    versionsnummer) är dess; `pastedLines` (`lib/formatassist.ts`) ger raderna och `caretAfterFormat`
+    markörens plats.
+  - **Skriptens 6510-editor** (2026-12-14, samma begäran). Ett 6510-skript i fliken *Scripts* har format assist
+    med samma av/på och samma regler som Assemblern (`formatAssist`, `asmFormat` i `store/ui.ts`), i skriptets
+    språk (Kick Assembler eller 64tass): raden som lämnas läggs upp, inklistrade rader likaså. Knappen *Format
+    assist* står i skriptets verktygsrad före *C64 screen* (tänd när det är på; bara ikonen där raden är smalare än
+    1320 px, så att *Ready to run* får plats), och Shift+Alt+F eller editorns högerklicksmeny (*Format by the rules*)
+    lägger upp de markerade raderna eller hela skriptet, vare sig format assist är på eller inte, med en toast om
+    hur många rader som ändrades; inte medan skriptet debuggas. Ett skript i JavaScript eller Python läggs aldrig
+    upp och har varken knappen eller menyraden (kontextnyckeln `mimirScriptAsm`). Mimirs egna direktiv
+    (`.mark`, `.name`, `.note`, `.junk`) läses likadant efter uppläggningen, i vilken kolumn de än hamnar.
+    Mätt: alla sex 6510-mallarna, i båda språken och med tre uppsättningar regler, ger samma kod, samma körning och
+    är stilla efter en omgång (kärnans `test/script-templates.test.ts`).
+    Mina val, inte användarens ord: att raden inklistringen slutar i läggs upp direkt (inte först när den lämnas);
+    att skripten delar Assemblerns av/på och regler i stället för egna; knappen i verktygsraden utan egen meny.
+  - Prövat: skrivbordets `test/formatassist.test.ts` (vilka rader en inklistring satte text i, markörens plats);
+    e2e `format-assist.spec.ts`: fyra rader inklistrade på en ny rad, Ctrl+Z och Ctrl+Y, markören i slutet, hela
+    rader framför en rad som lämnas, text inklistrad i en rad, av; och i ett 6510-skript Return, inklistring,
+    Shift+Alt+F och att ett JavaScript-skript inte har något av det.
+  - Inte byggt: regler per projekt, reglerna gissade ur en fils egen uppställning, uppläggning av det som klistras
+    in vid flera markörer, det som Mimir själv sätter in (ett block, en mall, kod ur biblioteket), skriptens
+    uppläggning i kommandopaletten och i reservrutan som visas när editorn inte kan laddas.
 - **Blockkommentaren stängs av sig själv** (2026-12-11). Användaren: "I assemblern vill jag att om man skriver /*, så
   vill jag automatiskt ha tillagt */ och cursor mellan." I Kick Assembler får `/*` sitt `*/` direkt efter markören,
   som en parentes får sin: `lda #1 /*` blir `lda #1 /*|*/`, och det som skrivs hamnar mellan dem. Det gäller där

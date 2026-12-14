@@ -4130,6 +4130,8 @@ test('names or addresses in an Assembler project (Settings → Assembler project
   await expect(detail).toContainText('Registers and KERNAL routines as addresses ($d020, $ffd2) (Settings → Assembler project).');
   await dialog.getByRole('button', { name: /^Import \d+ files?$/ }).click();
   await expect(dialog).toHaveCount(0);
+  // (the dialog closes before the files are written)
+  await expect.poll(() => existsSync(join(dir, 'border', 'border.asm'))).toBe(true);
   const plain = readFileSync(join(dir, 'border', 'border.asm'), 'utf8');
   expect(plain).toMatch(/sta \$d020 +\/\/ Border color/);
   expect(plain).toMatch(/jsr \$ffd2 +\/\/ Output character/);
@@ -4143,6 +4145,7 @@ test('names or addresses in an Assembler project (Settings → Assembler project
   await expect(detail).toContainText('Registers and KERNAL routines by name, defined in its sources (Settings → Assembler project).');
   await dialog.getByRole('button', { name: /^Import \d+ files?$/ }).click();
   await expect(dialog).toHaveCount(0);
+  await expect.poll(() => existsSync(join(dir, 'border-2', 'border.asm'))).toBe(true);
   const named = readFileSync(join(dir, 'border-2', 'border.asm'), 'utf8');
   expect(named).toContain('.label VIC_BORDER_COLOR = $d020');
   expect(named).toContain('.label CHROUT = $ffd2');
@@ -4156,7 +4159,7 @@ test('names or addresses in an Assembler project (Settings → Assembler project
   await expect(detail).toContainText('Registers and KERNAL routines by name, from include/c64-hardware.asm');
   await dialog.getByRole('button', { name: /^Import \d+ files?$/ }).click();
   await expect(dialog).toHaveCount(0);
-  expect(readFileSync(join(dir, 'border-3', 'border.asm'), 'utf8')).toContain('#import "include/c64-hardware.asm"');
+  await expect.poll(() => existsSync(join(dir, 'border-3', 'border.asm')) ? readFileSync(join(dir, 'border-3', 'border.asm'), 'utf8') : '').toContain('#import "include/c64-hardware.asm"');
   // (written just after the source: once in a full run it was not there yet as the dialog closed)
   await expect.poll(() => existsSync(join(dir, 'border-3', 'include', 'c64-hardware.asm'))).toBe(true);
   await expect(page.locator('.scr-check')).toContainText('Ready');

@@ -683,6 +683,11 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 @container scrmain (max-width: 1400px) {
   .scr-main .toolbar:has(.dbg-dir) > .btn .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
+/* (a 6510 script's Format assist is its icon where the row is not a wide one: with its words the "Ready to run" pill
+   was cut to "Rea" in a window of the size the app opens with) */
+@container scrmain (max-width: 1320px) {
+  .scr-main .toolbar .scr-format-btn .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
 @container scrmain (max-width: 980px) {
   .scr-main .toolbar kbd { display: none; }
   .scr-main .toolbar .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

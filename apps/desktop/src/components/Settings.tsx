@@ -322,11 +322,13 @@ export function SettingsModal({ settings, prefs: prefs0, desktop, editors, asm: 
           + 'The letters come from VICE\'s character ROM (Toolchain → VICE & music); without it, from Mimir\'s own C64 letters, with no graphics. A click on a file opens it as in Mimir\'s list; Aa beside the eject button switches the character set, as Commodore+Shift does. The screen is as wide as the side panel: drag its edge to see it larger.'),
       ] },
     ] },
-    { id: 'format', label: 'Format assist', group: 'App', where: desktop ? 'Kept by the app, for every Assembler project.' : 'Running outside the desktop app.', sections: [
+    { id: 'format', label: 'Format assist', group: 'App', where: desktop ? 'Kept by the app, for every Assembler project and every 6510 script of the Scripts tab.' : 'Running outside the desktop app.', sections: [
       { items: [
-        pchk('formatAssist', 'Lay out each line as I leave it', 'In the Assembler\'s editor: type the code straight on, and the line you leave falls into place by the rules below.',
+        pchk('formatAssist', 'Lay out each line as I leave it', 'In the Assembler\'s editor and a 6510 script\'s: type the code straight on, and the line you leave falls into place by the rules below. Lines you paste in do too.',
           'With format assist on, Return lays out the line the caret leaves: its label goes to the label column, its code to the code column, the operand and the comment to theirs. The new line starts where code goes; a label typed there moves out to the left by itself when you press Return again. Only the line you leave changes, as a step of its own: Ctrl+Z takes the layout back and leaves the new line.\n'
           + 'A line you typed in is laid out the same way however you leave it for another line: the arrow keys, Page Up and Page Down, Ctrl+Home and Ctrl+End, a click in another line, Go to line, a problem or a label you go to. The caret goes where you put it. A line you only pass is left as it is. While you select text the layout waits, until the caret stands alone in another line.\n'
+          + 'Several lines pasted in are laid out as they come, each line the paste put text in, as a step of its own: Ctrl+Z takes the layout back and leaves the lines as they were pasted. Text pasted into one line is text typed in it: laid out as you leave the line. A paste at several carets is left as it is.\n'
+          + 'A 6510 script of the Scripts tab has it too, by the same rules and with the same switch (the Format assist button beside its C64 screen button, Shift+Alt+F for the lines selected or the whole script). A script in JavaScript or Python is never laid out.\n'
           + 'Strings and comments are never changed, nor the lines of a block comment or a line Mimir does not know how to read (a statement that goes on from the line above).\n'
           + 'The Format button in the Assembler\'s toolbar turns it on and off too. Its arrow, Shift+Alt+F and the editor\'s right-click menu lay out the lines selected, or the whole file, by the same rules, whether format assist is on or not.'),
       ] },

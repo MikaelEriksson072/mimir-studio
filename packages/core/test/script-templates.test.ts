@@ -1,7 +1,7 @@
 /* The script templates (spec 10.3): each decrypts what a reference of its method encrypted, into a scratchpad, into a
  * table of the program and in place, and encrypts it back to the same bytes. */
 import { describe, expect, it } from 'vitest';
-import { checkScript, runScript, SCRIPT_TEMPLATES, templateSource, type ScriptEnv, type ScriptRun, type UserScript } from '../src';
+import { asmFormatText, checkScript, DEFAULT_ASM_FORMAT, runScript, scriptDirectives, SCRIPT_TEMPLATES, templateSource, type AsmFormatRules, type ScriptEnv, type ScriptRun, type UserScript } from '../src';
 
 const N = 300;
 const PLAIN = Array.from({ length: N }, (_, i) => (i * 37 + (i >> 3) * 11 + 5) & 0xff);
@@ -95,6 +95,34 @@ describe.each(['kickass', '64tass'] as const)('script templates in %s', lang => 
       expect(t.source).toContain('Seen in');
       // it runs as it comes (the program's first $100 bytes into the scratchpad)
       expect(runScript(e, s, c).end).toBe('rts');
+    }
+  });
+
+  // format assist in the Scripts tab's editor (spec 10.7): a 6510 script is laid out by the Assembler's rules
+  it('each laid out by format assist\'s rules is the same script: its code at the same addresses, the same run, the same directives of Mimir\'s', () => {
+    const sets: Partial<AsmFormatRules>[] = [{}, { code: 4, comment: 24, label: 'own', hex: 'upper', lists: 'space' }, { tabs: true, operand: 8, nest: 8, directives: 'code', commentLine: 'code' }];
+    for (const t0 of SCRIPT_TEMPLATES) {
+      const t = tpl(t0.name), e = envOf(PLAIN), was = scriptOf(t.name, t.source), c0 = checkScript(e, was), r0 = runScript(e, was, c0);
+      for (const set of sets) {
+        const laid = asmFormatText(t.source, { ...DEFAULT_ASM_FORMAT, ...set }, lang), s = scriptOf(t.name, laid), c = checkScript(e, s);
+        expect(c.problems, t.name).toEqual([]);
+        expect(c.entry).toBe(c0.entry);
+        expect(c.code.reduce((n, x) => n + x.end - x.start, 0), t.name).toBe(c0.code.reduce((n, x) => n + x.end - x.start, 0));
+        const r = runScript(e, s, c);
+        expect(r.end).toBe('rts');
+        expect(padOf(r), t.name).toEqual(padOf(r0));
+        // (laid out once more: as it is)
+        expect(asmFormatText(laid, { ...DEFAULT_ASM_FORMAT, ...set }, lang)).toBe(laid);
+      }
+    }
+    // Mimir's own directives are read after the layout as before it, whatever column they went to
+    const own = tass ? 'start   lda #1\n.mark start, start+2, code\n  .name $c000 , "A Name"\nlbl .note start, "kept  as  it is"\n        rts\n' : 'start:  lda #1\n.mark start, start+2, code\n  .name $c000 , "A Name"\nlbl: .note start, "kept  as  it is"\n        rts\n';
+    const dirs = (text: string) => scriptDirectives(text, lang).directives.map(d => [d.name, d.args.replace(/\s+/g, ' ')]);
+    for (const set of sets) {
+      const laid = asmFormatText(own, { ...DEFAULT_ASM_FORMAT, ...set }, lang);
+      expect(dirs(laid).map(d => d[0])).toEqual(['mark', 'name', 'note']);
+      expect(dirs(laid).map(d => d[1].toLowerCase())).toEqual(dirs(own).map(d => d[1].toLowerCase()));
+      expect(laid).toContain('"kept  as  it is"');
     }
   });
 

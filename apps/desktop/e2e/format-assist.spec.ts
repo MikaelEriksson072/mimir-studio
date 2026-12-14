@@ -3,9 +3,9 @@
  * and its menu lays out a whole file. */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Page } from '@playwright/test';
+import type { ElectronApplication, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { statusBar, stubDialogs, toast } from './helpers';
+import { statusBar, stubDialogs, toast, waitForListing } from './helpers';
 
 test.use({ start: 'none' });
 
@@ -314,4 +314,153 @@ test('format assist and what comes next: a line typed with no spaces, !:lda#, ge
   await page.keyboard.type('ff');
   await page.keyboard.press('Enter');
   await expect.poll(disk).toContain('!:      lda #$01\n        ldx #$ff\n');
+});
+
+/** the editor's lines as they are shown, top to bottom */
+const editorText = (page: Page) => page.locator('.scr-editor .view-lines').evaluate(el => [...el.querySelectorAll<HTMLElement>('.view-line')].sort((a, b) => parseFloat(a.style.top) - parseFloat(b.style.top)).map(l => (l.textContent ?? '').replace(/\u00a0/g, ' ')).join('\n'));
+/** `text` pasted where the caret is (the clipboard's text, Ctrl+V) */
+const paste = async (app: ElectronApplication, page: Page, text: string) => {
+  await app.evaluate(({ clipboard }, t) => clipboard.writeText(t), text);
+  await page.keyboard.press('Control+v');
+};
+
+test('format assist: lines pasted in are laid out as they come, the caret at the end of what was pasted; Ctrl+Z takes the layout back and leaves the lines as pasted; a line only passed stays; text pasted into one line is laid out as the line is left; off, a paste stays as it is', async ({ workDir: work, app, page }) => {
+  const dir = join(work, 'fmtpaste');
+  mkdirSync(dir);
+  // (RTS in the left edge: a line nothing is typed or pasted in, which stays as it is through all of it)
+  writeFileSync(join(dir, 'main.asm'), 'BasicUpstart2(start)\nstart:  lda #1\nRTS\n');
+  await page.evaluate(() => localStorage.setItem('kr.formatAssist', 'true'));
+  await page.reload();
+  await page.waitForLoadState('domcontentloaded');
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await page.locator('.scr-editor .view-lines').waitFor();
+  const editor = page.locator('.scr-editor');
+  const assist = page.locator('.asm-toolbar').getByRole('button', { name: 'Format assist', exact: true });
+  const disk = () => readFileSync(join(dir, 'main.asm'), 'utf8');
+  const file = (...lines: string[]) => ['BasicUpstart2(start)', ...lines, ''].join('\n');
+  const laid = (code: string, comment: string) => `        ${code}`.padEnd(40) + comment;
+  await expect(assist).toHaveAttribute('title', /lines you paste in are laid out as they come/);
+  await editor.locator('.view-lines').click();
+  await expect(editor.locator('.inputarea')).toBeFocused();
+
+  await test.step('four lines pasted on a new line, the last without a line break: all four at their columns, in lower case', async () => {
+    await page.keyboard.press('Control+Home');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    await paste(app, page, 'LDX #$0E // x\nloop: STX $d020\nINX\nBNE loop');
+    await expect.poll(disk).toBe(file('start:  lda #1', laid('ldx #$0E', '// x'), 'loop:   stx $d020', '        inx', '        bne loop', 'RTS'));
+  });
+
+  await test.step('Ctrl+Z takes the layout back and leaves the lines as they were pasted; Ctrl+Y lays them out again', async () => {
+    await page.keyboard.press('Control+z');
+    await expect.poll(disk).toBe(file('start:  lda #1', '        LDX #$0E // x', 'loop: STX $d020', 'INX', 'BNE loop', 'RTS'));
+    await page.keyboard.press('Control+y');
+    await expect.poll(disk).toBe(file('start:  lda #1', laid('ldx #$0E', '// x'), 'loop:   stx $d020', '        inx', '        bne loop', 'RTS'));
+  });
+
+  await test.step('the caret is at the end of what was pasted: Return and a line typed go on from there', async () => {
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('NOP');
+    await page.keyboard.press('Enter');
+    await expect.poll(disk).toBe(file('start:  lda #1', laid('ldx #$0E', '// x'), 'loop:   stx $d020', '        inx', '        bne loop', '        nop', '        ', 'RTS'));
+  });
+
+  // (the empty line Return left keeps its blanks: a line only passed)
+  await test.step('whole lines pasted in front of a line: they are laid out, the line that was there is as it was', async () => {
+    await page.keyboard.press('Control+End');
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('Home');
+    await paste(app, page, 'DEY\nBPL loop\n');
+    await expect.poll(disk).toBe(file('start:  lda #1', laid('ldx #$0E', '// x'), 'loop:   stx $d020', '        inx', '        bne loop', '        nop', '        ', '        dey', '        bpl loop', 'RTS'));
+  });
+
+  await test.step('text pasted into one line is text typed in it: laid out as the caret leaves the line', async () => {
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('End');
+    await paste(app, page, ' // on');
+    await expect.poll(disk).toContain('        bpl loop // on\nRTS\n');
+    await page.keyboard.press('ArrowUp');
+    await expect.poll(disk).toContain(`${laid('bpl loop', '// on')}\nRTS\n`);
+  });
+
+  await test.step('off: lines pasted stay as they are', async () => {
+    await assist.click();
+    await expect(assist).toHaveAttribute('aria-pressed', 'false');
+    await editor.locator('.view-lines').click();
+    await expect(editor.locator('.inputarea')).toBeFocused();
+    await page.keyboard.press('Control+End');
+    await paste(app, page, 'CLC\nADC #1\n');
+    await expect.poll(disk).toContain('RTS\nCLC\nADC #1\n');
+  });
+});
+
+test.describe('in the Scripts tab', () => {
+  test.use({ start: 'without' });
+
+  test('format assist in a 6510 script: the same switch and rules as the Assembler\'s; Return and a paste lay out, Shift+Alt+F the whole script; a JavaScript script has none of it', async ({ app, page }) => {
+    await waitForListing(page);
+    await page.getByRole('tab', { name: 'Scripts' }).click();
+    await page.getByRole('button', { name: 'New script' }).first().click();
+    const editor = page.locator('.scr-editor'), bar = page.locator('.scr-main .toolbar');
+    const assist = bar.getByRole('button', { name: 'Format assist', exact: true });
+    const focus = async () => { await editor.locator('.view-lines').click(); await expect(editor.locator('.inputarea')).toBeFocused(); };
+    await focus();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.insertText('start: LDA #1\nRTS');
+
+    await test.step('off as the app comes: a line stays as it is typed', async () => {
+      await expect(assist).toHaveAttribute('aria-pressed', 'false');
+      await page.keyboard.press('Enter');
+      await page.keyboard.type('SEC // typed');
+      await page.keyboard.press('Enter');
+      await expect.poll(() => editorText(page)).toBe('start: LDA #1\nRTS\nSEC // typed\n');
+    });
+
+    await test.step('on (the app\'s one switch): the line left by Return is laid out, the new line starts at the code column', async () => {
+      await assist.click();
+      await expect(assist).toHaveAttribute('aria-pressed', 'true');
+      await expect(assist).toHaveAttribute('title', /^Format assist is on/);
+      expect(await page.evaluate(() => localStorage.getItem('kr.formatAssist'))).toBe('true');
+      await focus();
+      await page.keyboard.press('Control+End');
+      await page.keyboard.type('loop: INC $d020 // flash');
+      await page.keyboard.press('Enter');
+      await expect.poll(() => editorText(page)).toBe(['start: LDA #1', 'RTS', 'SEC // typed', 'loop:   inc $d020                       // flash', '        '].join('\n'));
+    });
+
+    await test.step('lines pasted in are laid out as they come', async () => {
+      await paste(app, page, 'DEX\nBNE loop');
+      await expect.poll(() => editorText(page)).toBe(['start: LDA #1', 'RTS', 'SEC // typed', 'loop:   inc $d020                       // flash', '        dex', '        bne loop'].join('\n'));
+    });
+
+    await test.step('Shift+Alt+F lays out the whole script, and says so; once more: laid out already', async () => {
+      await page.keyboard.press('Shift+Alt+f');
+      await expect(toast(page, /3 lines laid out by the rules \(Ctrl\+Z takes it back\)/)).toBeVisible();
+      await expect.poll(() => editorText(page)).toBe(['start:  lda #1', '        rts', '        sec                             // typed', 'loop:   inc $d020                       // flash', '        dex', '        bne loop'].join('\n'));
+      await page.keyboard.press('Shift+Alt+f');
+      await expect(toast(page, /is laid out by the rules already/)).toBeVisible();
+      // (the button beside the others leaves the pill its words: with its own words "Ready to run" was cut to "Rea" in a
+      // window of this size, so it is its icon here; the pill's text ends inside the pill)
+      const pill = page.locator('.scr-check');
+      await expect(pill).toHaveText('Ready to run');
+      expect(await pill.evaluate(el => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect().right <= el.getBoundingClientRect().right + 0.5; })).toBe(true);
+      await shot(page, 'format-assist-script');
+    });
+
+    await test.step('a JavaScript script: no Format assist button, and a line typed stays as it is', async () => {
+      await page.getByRole('button', { name: 'New JavaScript script' }).first().click();
+      await expect(page.locator('.scr-lang')).toHaveText('JavaScript');
+      await expect(assist).toHaveCount(0);
+      await focus();
+      await page.keyboard.press('Control+a');
+      await page.keyboard.type('let  X  =  1;');
+      await page.keyboard.press('Enter');
+      await page.keyboard.type('print(X)');
+      await page.keyboard.press('ArrowUp');
+      await expect.poll(() => editorText(page)).toContain('let  X  =  1;\nprint(X)');
+    });
+  });
 });
