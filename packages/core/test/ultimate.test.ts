@@ -4,7 +4,7 @@
  * and written, a text typed, the network password, the errors in words, and the search on the network. */
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  ULTIMATE_NO_READ, ultimateBase, ultimateDiskType, ultimateDriveText, ultimateDumpName, ultimateFileKind, ultimateFoundOf,
+  ULTIMATE_NO_READ, ultimateBase, ultimateDiskType, ultimateDriveName, ultimateDriveOff, ultimateDriveText, ultimateDumpName, ultimateFileKind, ultimateFoundOf,
   ultimateInfoOf, ultimateKeys, ultimateProduct, ultimateProgramStart, ultimateReadParts, ultimateTitle, makePrg, START_STUB,
 } from '../src';
 import { findUltimates, Ultimate, UltimateError } from '../src/node';
@@ -55,6 +55,13 @@ describe('the address and the answers', () => {
     expect(ultimateDriveText({ id: 'a', enabled: true, bus: 8, type: '1541', rom: null, image: 'GAME.D64', path: '/Usb0' })).toBe('Drive A (device 8, 1541): GAME.D64');
     expect(ultimateDriveText({ id: 'b', enabled: false, bus: 9, type: '1581', rom: null, image: null, path: null })).toBe('Drive B (device 9, 1581, off): no disk');
     expect(ultimateDriveText({ id: 'softiec', enabled: true, bus: 11, type: 'DOS emulation', rom: null, image: null, path: null })).toBe('Software IEC (device 11, DOS emulation)');
+    // a drive as the messages after a disk went in name it: with its number on the bus, off when it is switched off
+    const drives = [{ id: 'a', enabled: true, bus: 10, type: '1541', rom: null, image: null, path: null }, { id: 'b', enabled: false, bus: 9, type: '1581', rom: null, image: null, path: null }];
+    expect(ultimateDriveName('a', drives)).toEqual({ name: 'drive A (device 10)', off: false });
+    expect(ultimateDriveName('B', drives)).toEqual({ name: 'drive B (device 9)', off: true });
+    expect(ultimateDriveName('a', null)).toEqual({ name: 'drive A', off: false });
+    expect(ultimateDriveName('a', [{ ...drives[0], bus: 0 }])).toEqual({ name: 'drive A', off: false });
+    expect(ultimateDriveOff('b')).toBe('drive B is switched off on the device: the C64 does not see the disk in it');
   });
 
   it('knows a file by its name, and the keys of a text', () => {
@@ -247,12 +254,13 @@ describe('the calls to the device', () => {
     const d64 = new Uint8Array(174848);
     const did = await u.start({ disk: { bytes: d64, type: 'd64', name: 'game.d64' }, prg, more: [{ address: 0xc000, bytes: Uint8Array.of(7, 8) }, { address: 0x2000, bytes: new Uint8Array(0) }], type: 'sys2061\n' });
     expect(did).toEqual([
-      "game.d64 is in drive A (a copy on the device: this computer's file is not written to)",
+      "game.d64 is in drive A (device 8): a copy on the device, so this computer's file is not written to",
       'the C64 is reset and the program put in memory at $0801',
       '2 bytes written at $c000',
       'SYS2061 typed at READY',
     ]);
-    expect(f.routes().filter((r) => !r.includes('readmem'))).toEqual(['POST drives/a:mount', 'POST runners:load_prg', 'PUT machine:writemem', 'PUT machine:writemem', 'PUT machine:writemem']);
+    expect(f.routes().filter((r) => !r.includes('readmem'))).toEqual(['POST drives/a:mount', 'GET drives', 'POST runners:load_prg', 'PUT machine:writemem', 'PUT machine:writemem', 'PUT machine:writemem']);
+    expect(u.lastDrives?.find((d) => d.id === 'a')).toMatchObject({ bus: 8, enabled: true });
     expect(f.drives.a.image!.length).toBe(174848);
     expect([...f.mem.subarray(0xc000, 0xc002)]).toEqual([7, 8]);
     expect(String.fromCharCode(...f.typed)).toBe('SYS2061\r');
@@ -268,9 +276,11 @@ describe('the calls to the device', () => {
     expect(f.ran!.how).toBe('run_crt');
     f.calls.length = 0; f.typed.length = 0;
     expect(await u.start({ disk: { bytes: d64, type: 'd64', drive: 'b' }, type: 'load"*",8,1\n' })).toEqual([
-      "the disk is in drive B (a copy on the device: this computer's file is not written to)", 'the C64 is reset', 'LOAD"*",8,1 typed at READY',
+      // (drive B of the made device is switched off: said)
+      "the disk is in drive B (device 9): a copy on the device, so this computer's file is not written to; but drive B is switched off on the device: the C64 does not see the disk in it",
+      'the C64 is reset', 'LOAD"*",8,1 typed at READY',
     ]);
-    expect(f.routes().slice(0, 2)).toEqual(['POST drives/b:mount', 'PUT machine:reset']);
+    expect(f.routes().slice(0, 3)).toEqual(['POST drives/b:mount', 'GET drives', 'PUT machine:reset']);
     expect(String.fromCharCode(...f.typed)).toBe('LOAD"*",8,1\r');
   });
 

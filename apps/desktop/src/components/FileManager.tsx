@@ -17,7 +17,7 @@ import type { FmEntry, FmListing, FmNewKind, FmPlace, FmProgress, FmReport, FmRe
 import { FAV_LABEL_MAX, FAVS_MAX, cleanPlace, favAt, favMove, favsOf, favToggle, favWhere, samePlace, type FmFav } from '../lib/fmfavs';
 import { Icon } from '../lib/icons';
 import type { ToastKind } from '../lib/types';
-import { ultimateAsk, ultimateDo, ultimateMountDisk, ultimateName, useUltimate } from '../lib/ultimate';
+import { ultimateAsk, ultimateDo, ultimateDriveSaid, ultimateMountDisk, ultimateName, useUltimate } from '../lib/ultimate';
 import { cx, errorText } from '../lib/util';
 import { DirArt } from './DirArt';
 
@@ -467,8 +467,10 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
       if (a.place.dev === 'ult') {
         // (a file of the device's own: the file itself goes in the drive, so what the C64 saves is written to it)
         const r = await ultimateDo(`Putting ${name} in drive A`, { op: 'mountPath', drive: 'a', path });
-        if (r.ok) useUltimate.getState().set({ diskIn: null });
-        toast(r.ok ? `${name} is in drive A of ${ultimateName(host)}: the file itself, so what the C64 saves on the disk is written to it` : r.error, r.ok ? 'ok' : 'err');
+        if (!r.ok) { toast(r.error, 'err'); return; }
+        useUltimate.getState().set({ diskIn: null });
+        const at = ultimateDriveSaid('a', r.drives);
+        toast(`${name} is in ${at.name} of ${ultimateName(host)}: the file itself, so what the C64 saves on the disk is written to it${at.off ? `. But ${at.off}` : ''}`, at.off ? 'warn' : 'ok');
         return;
       }
       const r = await ask({ op: 'read', at: kind === 'disk' ? a.place : l!.parent ?? a.place, id: name });

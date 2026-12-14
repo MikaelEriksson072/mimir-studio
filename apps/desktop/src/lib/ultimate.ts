@@ -3,7 +3,7 @@
  * whether or not the app is the desktop one, what the device is and has in its drives as the app last heard it (the
  * store useUltimate, for the title bar's button, the C64 Ultimate window and the menus), and Send a file. */
 import { create } from 'zustand';
-import { ultimateDiskType, ultimateFileKind, ultimateTitle, type UltimateDrive, type UltimateInfo } from '@mimir/core';
+import { ultimateDiskType, ultimateDriveName, ultimateDriveOff, ultimateFileKind, ultimateTitle, type UltimateDrive, type UltimateInfo } from '@mimir/core';
 import type { UltimateRequest, UltimateResult } from '../../shared/ipc';
 import type { ToastKind } from './types';
 import { errorText } from './util';
@@ -108,6 +108,14 @@ export function ultimateName(host: string): string {
   return `the ${s.info ? ultimateTitle({ product: s.info.product, hostname: s.info.hostname, firmware: '' }) : 'C64 Ultimate'} at ${s.at ?? host.trim()}`;
 }
 
+/** The drive a disk went in, as the messages after it name it: `drive A (device 8)` (`name`), from the device's answer
+ *  (`drives`; without one, what the app last heard), and `off`, what is said after it when the drive is switched off
+ *  on the device (null: it is on, or that is not known) */
+export function ultimateDriveSaid(id: 'a' | 'b', drives?: readonly UltimateDrive[] | null): { name: string; off: string | null } {
+  const d = ultimateDriveName(id, drives?.length ? drives : useUltimate.getState().drives);
+  return { name: d.name, off: d.off ? `${ultimateDriveOff(id)} until it is switched on (the C64 Ultimate window)` : null };
+}
+
 /** A disk image into one of the device's drives (a copy on the device), said in a toast (`lead`: before the name,
  *  as `Disk 2 of 3: `). `mounted`: the bytes as a disk mounted in Mimir has them, kept as the disk in drive A.
  *  False: it did not go in (said). */
@@ -116,8 +124,10 @@ export async function ultimateMountDisk(host: string, toast: Toast, drive: 'a' |
   if (!type) { toast(`${name} is not a disk image the device's drives take: a .d64, .g64, .d71, .g71 or .d81 is`, 'warn'); return false; }
   const r = await ultimateDo(`Sending ${name}`, { op: 'mount', drive, image: bytes, type });
   if (r.ok && drive === 'a') useUltimate.getState().set({ diskIn: mounted });
-  toast(r.ok ? `${lead}${name} is in drive ${drive.toUpperCase()} of ${ultimateName(host)}: a copy on the device, so this computer's file is not written to` : r.error, r.ok ? 'ok' : 'err');
-  return r.ok;
+  if (!r.ok) { toast(r.error, 'err'); return false; }
+  const at = ultimateDriveSaid(drive, r.drives);
+  toast(`${lead}${name} is in ${at.name} of ${ultimateName(host)}: a copy on the device, so this computer's file is not written to${at.off ? `. But ${at.off}` : ''}`, at.off ? 'warn' : 'ok');
+  return true;
 }
 
 /** Send a file…: picked in a dialog and sent by what its name says it is: a program is loaded and run, a cartridge
@@ -140,10 +150,11 @@ export async function ultimateSendFile(host: string, toast: Toast): Promise<void
     : kind === 'disk' ? await ultimateDo(`Sending ${f.name}`, { op: 'mount', drive: 'a', image: bytes, type: ultimateDiskType(f.name)! })
     : await ultimateDo(`Sending ${f.name}`, { op: 'play', kind, file: bytes });
   if (!r.ok) { toast(r.error, 'err'); return; }
+  const at = kind === 'disk' ? ultimateDriveSaid('a', r.drives) : null;
   toast(kind === 'prg' ? `${f.name} runs on ${to}: the C64 was reset, the program put in memory and started with RUN`
     : kind === 'crt' ? `${f.name} is started on ${to}: the C64 was reset with the cartridge in its port`
-    : kind === 'disk' ? `${f.name} is in drive A of ${to} (a copy on the device)`
-    : `${f.name} plays on ${to}`, 'ok');
+    : at ? `${f.name} is in ${at.name} of ${to} (a copy on the device)${at.off ? `. But ${at.off}` : ''}`
+    : `${f.name} plays on ${to}`, at?.off ? 'warn' : 'ok');
 }
 
 export { typedAddress, typedBytes } from './ultimate-typed';

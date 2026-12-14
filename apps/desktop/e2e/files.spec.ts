@@ -310,7 +310,7 @@ test('the file manager on the C64 Ultimate over FTP: its folders listed, files s
       await expect(into).toHaveAttribute('title', /^Put the disk image in drive A of the C64 Ultimate on the network, device 8 on its serial bus, not in a drive of this computer/);
       fake.drives.a.enabled = false;
       await into.click();
-      await expect(toast(page, /^big\.d81 is in drive A of .*: the file itself/)).toBeVisible();
+      await expect(toast(page, /^big\.d81 is in drive A \(device 8\) of .*: the file itself, so what the C64 saves on the disk is written to it\. But drive A is switched off on the device: the C64 does not see the disk in it until it is switched on \(the C64 Ultimate window\)$/)).toBeVisible();
       // (what the device said after the disk went in: drive A switched off there)
       await expect(into).toHaveText('Into the Ultimate\'s drive A (8, off)');
       await expect(into).toHaveAttribute('title', /switched off on the device: switch it on in the C64 Ultimate window/);

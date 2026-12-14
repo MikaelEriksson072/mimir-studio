@@ -186,6 +186,19 @@ export function ultimateDriveText(d: UltimateDrive): string {
   return `${name}${what ? ` (${what})` : ''}${d.id === 'softiec' ? '' : `: ${d.image ?? 'no disk'}`}`;
 }
 
+/** A drive as the messages after a disk went in name it: `drive A (device 8)`, with the number it has on the device's
+ *  serial bus from what the device said of its drives (`drive A` alone when that is not known); `off`: the drive is
+ *  switched off on the device, so the C64 does not see the disk in it */
+export function ultimateDriveName(id: string, drives: readonly UltimateDrive[] | null | undefined): { name: string; off: boolean } {
+  const d = drives?.find((x) => x.id === id.toLowerCase());
+  return { name: `drive ${id.toUpperCase()}${d?.bus ? ` (device ${d.bus})` : ''}`, off: !!d && !d.enabled };
+}
+
+/** what is said after a disk went in a drive that is switched off on the device */
+export function ultimateDriveOff(id: string): string {
+  return `drive ${id.toUpperCase()} is switched off on the device: the C64 does not see the disk in it`;
+}
+
 /** the kind of disk image a file is to the device's drives, by its name; null for what they do not take */
 export function ultimateDiskType(name: string): UltimateDiskType | null {
   const m = /\.(d64|g64|d71|g71|d81)$/i.exec(name);

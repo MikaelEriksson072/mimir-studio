@@ -41,7 +41,7 @@ import { PROJECT_FOLDERS } from '../shared/projects';
 import { bankAdr, cx, errorText, filesKey, ROW, store, uid, wheelSideways } from './lib/util';
 import { mediaKept, mediaWanted } from './lib/media';
 import { attachC64CartAgain, detachC64Cart, leaveC64CartStart, pickC64Cart, useC64Cart } from './lib/c64cart';
-import { ultimateDo, ultimateName, ultimateScreen, ultimateSendFile, useUltimate } from './lib/ultimate';
+import { ultimateDo, ultimateDriveSaid, ultimateName, ultimateScreen, ultimateSendFile, useUltimate } from './lib/ultimate';
 import { UltimateModal } from './components/UltimateModal';
 import { FileManager } from './components/FileManager';
 import { UltimateScreen } from './components/UltimateScreen';
@@ -5088,7 +5088,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       const to = ultimateName(toolchain.ultimateHost);
       if (!r.ok) { say(`> ${emu}: ${r.error}`); toast(r.error, 'err'); return; }
       say(`> ${to} runs it: ${how}\n${(r.did ?? []).map(x => `  ${x}`).join('\n')}${notes.length ? `\n  (${notes.join('; ')})` : ''}`);
-      toast(`${to[0].toUpperCase()}${to.slice(1)} runs it: ${how}${start.disk && disk ? `, ${disk.name} in its drive A` : ''}${notes.length ? ` (${notes.join('; ')})` : ''}`, notes.length ? 'warn' : 'ok');
+      const at = start.disk && disk ? ultimateDriveSaid('a', r.drives) : null;
+      toast(`${to[0].toUpperCase()}${to.slice(1)} runs it: ${how}${at && disk ? `, ${disk.name} in its ${at.name}` : ''}${notes.length ? ` (${notes.join('; ')})` : ''}${at?.off ? `. But ${at.off}` : ''}`, notes.length || at?.off ? 'warn' : 'ok');
     } catch (e) {
       toast(errorText(e), 'err');
       say(`> ${emu}: ${errorText(e)}`);
@@ -5734,7 +5735,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       { id: 'ultimate-menu', label: `C64 Ultimate: press the menu button of the device at ${ultHost}`, run: () => void ultimateMachine('menu_button', 'Pressing the menu button', 'The menu button is pressed') },
       ...(!asmMode ? [{ id: 'ultimate-music', label: 'C64 Ultimate: play the music block at the cursor on its SID (the .sid the export writes)', run: () => playMusicOnUltimate(cursor) }] : []),
       { id: 'ultimate-send', label: 'C64 Ultimate: send a file… (a .prg is run, a .crt started, a disk image put in drive A, a .sid or .mod played)', run: () => void ultimateSendFile(ultHost, toast) },
-      ...(disk ? [{ id: 'ultimate-disk', label: `C64 Ultimate: put ${disk.name}, the disk in Mimir's drive 8, in its drive A`, run: () => { const type = ultimateDiskType(disk.name) ?? (disk.img.format === 'G64' ? 'g64' : 'd64'); void ultimateDo(`Sending ${disk.name}`, { op: 'mount', drive: 'a', image: disk.bytes, type }).then(r => toast(r.ok ? `${disk.name} is in drive A of ${ultimateName(ultHost)}: a copy on the device` : r.error, r.ok ? 'ok' : 'err')); } }] : []),
+      ...(disk ? [{ id: 'ultimate-disk', label: `C64 Ultimate: put ${disk.name}, the disk in Mimir's drive 8, in its drive A`, run: () => { const type = ultimateDiskType(disk.name) ?? (disk.img.format === 'G64' ? 'g64' : 'd64'); void ultimateDo(`Sending ${disk.name}`, { op: 'mount', drive: 'a', image: disk.bytes, type }).then(r => { if (!r.ok) { toast(r.error, 'err'); return; } const at = ultimateDriveSaid('a', r.drives); toast(`${disk.name} is in ${at.name} of ${ultimateName(ultHost)}: a copy on the device${at.off ? `. But ${at.off}` : ''}`, at.off ? 'warn' : 'ok'); }); } }] : []),
     ] : []),
   ];
   const allCommands: Command[] = [

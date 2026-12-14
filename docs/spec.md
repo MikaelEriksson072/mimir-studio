@@ -9260,7 +9260,8 @@ och byggskripten med), och sedan, i den ordningen:
    SYS går till den.
 
 Loggen och toasten säger vad som gjordes: `The Ultimate 64 Elite "u64" at 192.168.1.64 runs it: RUN typed by the
-device, demo.d64 in its drive A`. En snapshot (.vsf) kan inte köras så, och det sägs. Ett program som laddas över
+device, demo.d64 in its drive A (device 8)` (numret på enhetens seriella buss, 13.5u). En snapshot (.vsf) kan
+inte köras så, och det sägs. Ett program som laddas över
 BASIC:s arbetsminne eller READY-skärmen får en varning om att starten vid READY kan skriva över det. F5 är som
 förut Mimirs C64 eller VICE (13.2); Ultimaten är en egen knapp och tangent, inte ett tredje val för F5.
 
@@ -12323,10 +12324,34 @@ Ultimate i nätverket, enhet 8 på dess seriella buss, inte i en station på den
 slås på i C64 Ultimate-fönstret, och hur en fil på enheten och en på datorn sätts i (filen själv, en kopia).
 Knapparna för program, cartridge och musik hette redan *… on the Ultimate*. Mina val, inte användarens ord:
 texten, att stationens bokstav står kvar bredvid numret, *off*, frågan till enheten när numret inte är känt.
-Inte byggt: numret i meddelandena efter att disken satts i (de säger *drive A of the Ultimate 64 Elite "…" at
-…*), och i menyerna och Build & Runs text. Testat: e2e `files.spec.ts`, steget där avbilden sätts i enhetens
-station: knappens text med *(8)* och tipset, och efter att station A slagits av i den efterbildade enheten
-*(8, off)* och tipsets rad om det.
+Inte byggt: numret i meddelandena efter att disken satts i (nedan), i menyerna och Build & Runs text. Testat: e2e
+`files.spec.ts`, steget där avbilden sätts i enhetens station: knappens text med *(8)* och tipset, och efter att
+station A slagits av i den efterbildade enheten *(8, off)* och tipsets rad om det.
+
+**Numret i meddelandena efter att disken satts i** (användaren 2026-12-14: "visa numret i meddelandena efter att
+disken satts i också"). Varje meddelande som säger att en disk är i en av enhetens stationer har numret:
+`big.d81 is in drive A (device 8) of the Ultimate 64 Elite "den" at 192.168.2.64: the file itself, …` (filhanterarens
+knapp med en fil på enheten), `… is in drive A (device 8) of …: a copy on the device, …` (filhanterarens knapp med en
+fil på datorn, C64 Ultimate-fönstrets *Image…* och *Put … in it*, diskknapparna under bilden och *Next disk*), *Send
+a file…* och palettens *C64 Ultimate: put … in its drive A*, Build & Runs toast (`…, demo.d64 in its drive A (device
+8)`) och dess logg (`demo.d64 is in drive A (device 8): a copy on the device, so this computer's file is not written
+to`; förut stod det inom parentes). Raden under diskknapparna säger `demo.d64 in drive A (device 8)`. Numret är det
+enheten säger om sina stationer direkt efter att disken satts i: `mount` och `mountPath` svarade redan med
+stationerna, och `start` (Build & Run) gör det nu också (kärnans `Ultimate.start` frågar `GET drives` efter
+`drives/a:mount` för sin loggrad, och `Ultimate.lastDrives` håller svaret, som main skickar med). Svarar enheten
+inte på den frågan står det bara *drive A*. Är stationen avslagen på enheten läggs till: `. But drive A is switched
+off on the device: the C64 does not see the disk in it until it is switched on (the C64 Ultimate window)`, och
+toasten är en varning (loggen: `; but drive A is switched off on the device: the C64 does not see the disk in it`;
+raden under knapparna: `…, switched off`). Kärnan har `ultimateDriveName(id, drives)` (`drive A (device 8)` och
+`off`) och `ultimateDriveOff(id)`, appen `ultimateDriveSaid` i `lib/ultimate.ts` (svarets stationer, annars de appen
+senast hörde). Mina val, inte användarens ord: *(device 8)* i meningarna (knappen har bara *(8)*), att Build & Run
+frågar efter stationerna, raden under knapparna, varningen för en avslagen station. Inte byggt: numret i menyernas
+och tipsens texter (*put … in its drive A*, *a click puts that disk in drive A*). Testat: kärnans
+`ultimate.test.ts` (`ultimateDriveName` och `ultimateDriveOff`; Build & Runs loggrader med *(device 8)* och för
+station B, som är avslagen i den efterbildade enheten, *(device 9)* och raden om det, och `GET drives` efter
+`mount`), e2e `files.spec.ts` (toasten med *(device 8)* och raden om en avslagen station) och `ultimate.spec.ts`
+(toasterna från fönstret, Build & Run och diskknapparna, loggen, raden under knapparna, och i *Next disk* med
+station A avslagen toasten och `…, switched off`).
 
 
 ### 13.6 Terminal

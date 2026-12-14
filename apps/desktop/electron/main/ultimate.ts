@@ -134,7 +134,8 @@ export async function ultimateCall(req: UltimateRequest, settings: ToolchainSett
         return { ok: true, at: u.shown, info, drives: await u.drives().catch(() => []) };
       }
       case 'machine': await u.machine(req.cmd); return { ok: true, at: u.shown };
-      case 'start': return { ok: true, at: u.shown, did: await u.start(req.start) };
+      // (with a disk, the drives as the device said them after it went in: the app names the drive with its number)
+      case 'start': { const did = await u.start(req.start); return { ok: true, at: u.shown, did, ...(u.lastDrives ? { drives: u.lastDrives } : {}) }; }
       case 'play': if (req.kind === 'sid') await u.playSid(req.file, req.song); else await u.playMod(req.file); return { ok: true, at: u.shown };
       case 'mount': await u.mount(req.drive, req.image, req.type, req.mode); return { ok: true, at: u.shown, drives: await u.drives().catch(() => []) };
       case 'mountPath': await u.mountPath(req.drive, req.path, undefined, req.mode); return { ok: true, at: u.shown, drives: await u.drives().catch(() => []) };

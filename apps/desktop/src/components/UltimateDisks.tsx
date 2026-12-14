@@ -5,6 +5,7 @@
  * more disks ("TURN DISK AND PRESS SPACE") run on the real C64: no debugger has to run for the buttons to be there.
  * Under the picture in the C64 Ultimate's screen window, and in the C64 Ultimate window's part Its drives.
  * ===================================================================== */
+import { ultimateDriveName } from '@mimir/core';
 import { Icon } from '../lib/icons';
 import { cx } from '../lib/util';
 import { ultimateMountDisk, useUltimate } from '../lib/ultimate';
@@ -51,8 +52,10 @@ export function ultimateNextDisk(host: string, toast: Say, disks: Disks, mimirAt
 }
 
 export function UltimateDisks({ host, toast, disks, mimirAt, onPut, onMount, keepFocus, nextKey, className }: UltimateDisksProps) {
-  const busy = useUltimate(s => s.busy), diskIn = useUltimate(s => s.diskIn);
+  const busy = useUltimate(s => s.busy), diskIn = useUltimate(s => s.diskIn), drives = useUltimate(s => s.drives);
   const at = diskIn ? disks.findIndex(d => d.bytes === diskIn) : -1;
+  // (drive A named with its number on the device's serial bus, as the device last said it: `drive A (device 8)`)
+  const driveA = ultimateDriveName('a', drives);
   const next = ultimateNextDiskAt(disks, mimirAt);
   const put = (i: number) => ultimatePutDisk(host, toast, disks, i, onPut);
   return (
@@ -74,8 +77,8 @@ export function UltimateDisks({ host, toast, disks, mimirAt, onPut, onMount, kee
           <span className="lbl">Next disk</span><Icon name="right" size={12} />
         </button>
       )}
-      <span className="media-name mono small" title={at >= 0 ? `${disks[at].name} is in the C64 Ultimate's drive A: Mimir put it there` : undefined}>
-        {at >= 0 ? `${disks[at].name} in drive A` : disks.length ? 'a click puts that disk in drive A' : 'no disk is mounted in Mimir'}
+      <span className="media-name mono small" title={at >= 0 ? `${disks[at].name} is in the C64 Ultimate's ${driveA.name}: Mimir put it there${driveA.off ? `. The drive is switched off on the device: the C64 does not see the disk until it is switched on (the C64 Ultimate window)` : ''}` : undefined}>
+        {at >= 0 ? `${disks[at].name} in ${driveA.name}${driveA.off ? ', switched off' : ''}` : disks.length ? 'a click puts that disk in drive A' : 'no disk is mounted in Mimir'}
       </span>
       {onMount && (
         <button type="button" className="btn small ult-disks-more" onClick={() => onMount(disks.length > 0)}

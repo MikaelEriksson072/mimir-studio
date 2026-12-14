@@ -11,7 +11,7 @@ import { createSocket, type Socket } from 'node:dgram';
 import { lookup } from 'node:dns/promises';
 import { networkInterfaces } from 'node:os';
 import {
-  CURSOR_OFF, KEY_BUFFER, KEY_BUFFER_SIZE, KEY_COUNT, ultimateBase, ultimateDrivesOf, ultimateFoundOf, ultimateHex, ultimateInfoOf,
+  CURSOR_OFF, KEY_BUFFER, KEY_BUFFER_SIZE, KEY_COUNT, ultimateBase, ultimateDriveName, ultimateDriveOff, ultimateDrivesOf, ultimateFoundOf, ultimateHex, ultimateInfoOf,
   ultimateKeys, ultimateReadParts,
   type UltimateDiskType, type UltimateDrive, type UltimateFail, type UltimateFound, type UltimateInfo,
   type UltimateMachine, type UltimateMountMode, type UltimateStart,
@@ -143,7 +143,10 @@ export class Ultimate {
     return info;
   }
 
-  async drives(): Promise<UltimateDrive[]> { return ultimateDrivesOf(await this.json('GET', 'drives')); }
+  /** what the device said of its drives the last time it was asked (drives()); null before */
+  lastDrives: UltimateDrive[] | null = null;
+
+  async drives(): Promise<UltimateDrive[]> { return (this.lastDrives = ultimateDrivesOf(await this.json('GET', 'drives'))); }
 
   /** reset (the C64's reset line), reboot (the device's cartridge set up anew, then a reset), pause and resume (the
    *  CPU held with DMA; timers go on), menu_button (the Ultimate's menu on the C64's screen, or away), poweroff (a
@@ -263,7 +266,10 @@ export class Ultimate {
     if (s.disk) {
       const drive = s.disk.drive ?? 'a';
       await this.mount(drive, s.disk.bytes, s.disk.type);
-      did.push(`${s.disk.name ?? 'the disk'} is in drive ${drive.toUpperCase()} (a copy on the device: this computer's file is not written to)`);
+      // (the drive named with its number on the serial bus, as the device has it; when the device does not say what
+      // its drives are, without it)
+      const at = ultimateDriveName(drive, await this.drives().catch(() => null));
+      did.push(`${s.disk.name ?? 'the disk'} is in ${at.name}: a copy on the device, so this computer's file is not written to${at.off ? `; but ${ultimateDriveOff(drive)}` : ''}`);
     }
     const typed = s.type ?? '';
     if (s.crt) {
