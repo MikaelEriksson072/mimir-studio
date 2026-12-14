@@ -79,6 +79,27 @@ export function filesPackStart(prgs: readonly Uint8Array[]): { start: PackStart;
   return { start: 'jmp', jmp: load, text: `a jump to where the first of them loads ($${h4(load)})` };
 }
 
+/** One of several programs packed into one file, as the file manager's dialog lists it before the pack: where it
+ *  loads (`end` exclusive), and what starting it means: the SYS of its own BASIC line (`at`: where that goes), where
+ *  it loads (`at`), or RUN for a BASIC program without a SYS (`at` null: no address starts it). */
+export interface FilesLookProgram { name: string; load: number; end: number; what: 'sys' | 'basic' | 'load'; at: number | null }
+
+/** What several programs come to as one file, before anything is packed: the memory they fill and the zeros between
+ *  them, how the file starts when nothing else is said (filesPackStart), each program with the address that starts
+ *  it, and the bytes two of them both fill (`a` before `b`: `b`'s are there). */
+export interface FilesLook { start: number; end: number; zeros: number; auto: { start: PackStart; jmp: number | null; text: string }; programs: FilesLookProgram[]; overlaps: FilesImage['overlaps'] }
+
+export function filesPackLook(files: readonly { name: string; prg: Uint8Array }[]): FilesLook {
+  const prgs = files.map(f => f.prg), img = filesPackImage(prgs);
+  return {
+    start: img.start, end: img.end, zeros: img.zeros, auto: filesPackStart(prgs), overlaps: img.overlaps,
+    programs: files.map((f) => {
+      const load = f.prg[0] | (f.prg[1] << 8), s = startOf(f.prg);
+      return { name: f.name, load, end: load + f.prg.length - 2, what: s.start === 'sys' ? 'sys' : s.start === 'basic' ? 'basic' : 'load', at: s.start === 'sys' ? s.sys : s.start === 'basic' ? null : load };
+    }),
+  };
+}
+
 /** Brokkr's settings for a PRG packed as it is: a self-extracting file, started as filePackStart says (or at
  *  `choice.start`), everything else Brokkr's own choice. */
 export function filePackPrefs(prg: Uint8Array, choice: FilePackChoice): PackPrefs {

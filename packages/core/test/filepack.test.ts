@@ -3,7 +3,7 @@
  * says in a line; and several programs packed into one file. */
 import { describe, expect, it } from 'vitest';
 import {
-  C64_PACKED, C64_UNPACKED, c64NameWith, c64PackedName, c64UnpackedName, diskName, filePackedName, filePackPrefs, filePackStart, filePackText, filesPackImage, filesPackPrefs, filesPackStart, filesPackText, fileUnpackedName, fileUnpackText, makeDemo, makePrg, packWithBrokkr, parsePrg, unpackPrg,
+  C64_PACKED, C64_UNPACKED, c64NameWith, c64PackedName, c64UnpackedName, diskName, filePackedName, filePackPrefs, filePackStart, filePackText, filesPackImage, filesPackLook, filesPackPrefs, filesPackStart, filesPackText, fileUnpackedName, fileUnpackText, makeDemo, makePrg, packWithBrokkr, parsePrg, unpackPrg,
 } from '../src';
 
 const demo = makeDemo();
@@ -124,6 +124,23 @@ describe('several programs packed into one file', () => {
     expect(filesPackPrefs([table(0xc000, 64), demo.prg], { format: 'brokkr', effort: 'fast' })).toMatchObject({ packer: 'brokkr', mode: 'sfx', format: 'brokkr', effort: 'fast', start: 'sys', jmp: null, ranges: null });
     expect(filesPackPrefs([table(0xc000, 64), table(0x4000, 64)], { format: 'exomizer', effort: 'normal' })).toMatchObject({ start: 'jmp', jmp: 0xc000 });
     expect(filesPackPrefs([table(0xc000, 64), demo.prg], { format: 'exomizer', effort: 'normal', start: 0x4000 })).toMatchObject({ start: 'jmp', jmp: 0x4000 });
+  });
+
+  it('are looked at before the pack: the memory they fill, what starts each, and where two overlap', () => {
+    const look = filesPackLook([{ name: 'chars', prg: table(0x4000, 0x200) }, { name: 'demo', prg: demo.prg }, { name: 'hi', prg: HI }, { name: 'patch', prg: fill(0x41f0, 0x20, 0xea) }]);
+    expect([look.start, look.end]).toEqual([0x0801, 0x4210]);
+    expect(look.zeros).toBe(0x4000 - (0x0801 + demo.prg.length - 2));
+    expect(look.programs).toEqual([
+      { name: 'chars', load: 0x4000, end: 0x4200, what: 'load', at: 0x4000 },
+      { name: 'demo', load: 0x0801, end: 0x0801 + demo.prg.length - 2, what: 'sys', at: 0x0810 },
+      { name: 'hi', load: 0x0801, end: 0x080d, what: 'basic', at: null },
+      { name: 'patch', load: 0x41f0, end: 0x4210, what: 'load', at: 0x41f0 },
+    ]);
+    // the BASIC program lies over the demo's line: together they RUN it, and both overlaps are said
+    expect(look.auto).toEqual({ start: 'basic', jmp: null, text: 'RUN (a BASIC program is at $0801)' });
+    expect(look.overlaps).toEqual([{ a: 0, b: 3, start: 0x41f0, end: 0x4200 }, { a: 1, b: 2, start: 0x0801, end: 0x080d }]);
+    expect(filesPackLook([{ name: 'chars', prg: table(0x4000, 0x200) }, { name: 'demo', prg: demo.prg }])).toMatchObject({ zeros: 0x4000 - (0x0801 + demo.prg.length - 2), overlaps: [], auto: { start: 'sys', text: 'the SYS of the BASIC line at $0801 ($0810)' } });
+    expect(filesPackLook([])).toEqual({ start: 0, end: 0, zeros: 0, auto: { start: 'jmp', jmp: 0, text: 'a jump to where the first of them loads ($0000)' }, programs: [], overlaps: [] });
   });
 
   it('Brokkr packs the demo and two tables into one file, and Sindri gives all three back in place', async () => {

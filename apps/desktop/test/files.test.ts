@@ -492,6 +492,18 @@ describe('Pack and Unpack in the file manager', () => {
     for (const [name, prg] of Object.entries(parts)) await writeFile(join(root, 'one', name), prg);
     await writeFile(join(root, 'one', 'notes.txt'), 'hello');
     const req: Extract<FmRequest, { op: 'pack' }> = { op: 'pack', at: one(), ids: ['chars.prg', 'music.prg', 'notes.txt', 'raster-demo.prg'], to: one(), format: 'exomizer', effort: 'normal', one: true };
+    // looked at first, for the dialog: the memory they fill, what starts each, and that none overlap; nothing is written
+    const look = await ask({ op: 'packlook', at: one(), ids: req.ids });
+    expect(look.report).toEqual([{ name: 'notes.txt', text: 'not a .prg or .p00 file: a C64 program, its load address first, is what is packed' }]);
+    expect(look.look).toMatchObject({ start: 0x0801, end: 0xc100, overlaps: [], auto: { start: 'sys', jmp: null, text: 'the SYS of the BASIC line at $0801 ($0810)' } });
+    expect(look.look!.programs.map(g => [g.name, g.what, g.at])).toEqual([['chars.prg', 'load', 0x4000], ['music.prg', 'load', 0xc000], ['raster-demo.prg', 'sys', 0x0810]]);
+    // one that lies over another's end is said, with whose bytes are first and whose later
+    await writeFile(join(root, 'one', 'patch.prg'), Uint8Array.from([0xf0, 0x41, ...new Array<number>(0x20).fill(0xea)]));
+    expect((await ask({ op: 'packlook', at: one(), ids: ['chars.prg', 'patch.prg'] })).look).toMatchObject({ start: 0x4000, end: 0x4210, zeros: 0, overlaps: [{ a: 0, b: 1, start: 0x41f0, end: 0x4200 }], auto: { start: 'jmp', jmp: 0x4000 } });
+    await rm(join(root, 'one', 'patch.prg'));
+    expect(names(await list(one())).sort()).toEqual(['chars.prg', 'music.prg', 'notes.txt', 'raster-demo.prg']);
+    expect(filesSchema.safeParse({ op: 'packlook', at: one(), ids: req.ids, to: one() }).success).toBe(false);
+
     const r = await ask(req);
     expect(r.report!.map(x => [x.name, x.out])).toEqual([['notes.txt', undefined], ['chars.prg + music.prg + raster-demo.prg', 'chars-brokkr.prg']]);
     expect(r.report![1].text).toMatch(/^3 programs, \d+ bytes, packed into one file of \d+ \(\d+\.\d %\): they fill \$0801-\$c0ff, with \d+ bytes between them that are zeros; Exomizer's format; it starts with the SYS of the BASIC line at \$0801, and was decrunched to the same bytes in Brokkr's emulated C64$/);
@@ -533,6 +545,7 @@ describe('Pack and Unpack in the file manager', () => {
     const d = await ask({ ...req, at: disk, to: disk, ids: l.entries.map(e => e.id) });
     expect(d.report!.map(x => [x.name, x.out])).toEqual([['RASTER-DEMO + CHARS + MUSIC', 'RASTER-DEMO.BRK']]);
     expect(names(d.listing!)).toEqual(['RASTER-DEMO', 'CHARS', 'MUSIC', 'RASTER-DEMO.BRK']);
+    expect((await ask({ op: 'packlook', at: disk, ids: l.entries.map(e => e.id) })).look!.programs.map(g => [g.name, g.at])).toEqual([['RASTER-DEMO', 0x0810], ['CHARS', 0x4000], ['MUSIC', 0xc000]]);
     expect(filesSchema.safeParse({ ...req, one: 'yes' }).success).toBe(false);
   }, 60_000);
 

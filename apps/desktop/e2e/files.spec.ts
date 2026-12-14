@@ -716,6 +716,8 @@ test('Pack in the file manager: several programs packed into one file, which lea
   const table = (at: number, n: number) => Buffer.from([at & 0xff, at >> 8, ...Array.from({ length: n }, (_, i) => (i * 7 + 3) & 0xff)]);
   const parts: Record<string, Buffer> = { 'chars.prg': table(0x4000, 0x200), 'music.prg': table(0xc000, 0x100), 'raster-demo.prg': readFileSync(join(repoDir, 'fixtures/prg/raster-demo.prg')) };
   for (const [name, prg] of Object.entries(parts)) writeFileSync(join(workDir, name), prg);
+  // (a patch over the end of chars.prg, for the overlap; it is not among what mark() marks)
+  writeFileSync(join(workDir, 'patch.prg'), Buffer.from([0xf0, 0x41, ...new Array<number>(0x20).fill(0xea)]));
   mkdirSync(join(workDir, 'out'));
   await waitForListing(page);
   await titleButton(page).click();
@@ -733,12 +735,23 @@ test('Pack in the file manager: several programs packed into one file, which lea
     await expect(pack()).toContainText('Each as name-brokkr.prg.');
     await pack().getByLabel('What is made').selectOption('one');
     await expect(pack()).toContainText('3 programs (chars.prg, music.prg, raster-demo.prg) are together packed into one self-extracting file');
-    await expect(pack()).toContainText('else where the first of them loads (chars.prg)');
     await expect(pack()).toContainText('As chars-brokkr.prg, after the first of them.');
-    // the start can be given, as for one program
+    // the programs are read for the dialog: what the file starts with is chosen from a list, and what they fill is said
+    const starts = pack().getByLabel('What it starts with');
+    await expect(starts.locator('option')).toHaveText([
+      'What Brokkr finds: the SYS of the BASIC line at $0801 ($0810)', 'chars.prg: where it loads, $4000', 'music.prg: where it loads, $c000',
+      'raster-demo.prg: the SYS of its BASIC line, $0810', 'An address typed',
+    ]);
+    await expect(starts).toHaveValue('auto');
+    await expect(pack()).toContainText('Together they fill $0801-$c0ff, with 34304 bytes between them that are zeros. No two of them overlap.');
+    await expect(pack().getByRole('alert')).toHaveCount(0);
+    // an address of one's own is typed only when that is chosen
+    await expect(pack().getByLabel('Start address')).toHaveCount(0);
+    await starts.selectOption('typed');
     await pack().getByLabel('Start address').fill('zz');
     await expect(pack().getByRole('button', { name: 'Pack', exact: true })).toBeDisabled();
-    await pack().getByLabel('Start address').fill('');
+    await starts.selectOption('auto');
+    await expect(pack().getByRole('button', { name: 'Pack', exact: true })).toBeEnabled();
     await shot(page, 'files-pack-one-1-dialog');
     await pack().getByRole('button', { name: 'Pack', exact: true }).click();
   });
@@ -752,7 +765,7 @@ test('Pack in the file manager: several programs packed into one file, which lea
     await expect(done).toContainText(/3 programs, \d+ bytes, packed into one file of \d+ \(\d+\.\d %\): they fill \$0801-\$c0ff, with \d+ bytes between them that are zeros; Exomizer's format; it starts with the SYS of the BASIC line at \$0801/);
     await shot(page, 'files-pack-one-2-report');
     await report.getByRole('button', { name: 'Close' }).click();
-    await expect(names(page, 'Left')).toHaveText(['..', 'out', 'chars-brokkr.prg', 'chars.prg', 'music.prg', 'raster-demo.prg']);
+    await expect(names(page, 'Left')).toHaveText(['..', 'out', 'chars-brokkr.prg', 'chars.prg', 'music.prg', 'patch.prg', 'raster-demo.prg']);
     await expect(row(files(page, 'Left'), 'chars-brokkr.prg')).toHaveClass(/cur/);
     const packed = readFileSync(join(workDir, 'chars-brokkr.prg'));
     expect([packed[0], packed[1]]).toEqual([0x01, 0x08]);
@@ -794,6 +807,37 @@ test('Pack in the file manager: several programs packed into one file, which lea
     await expect(pack()).toContainText('music.prg is packed into a self-extracting file');
     await expect(pack().getByLabel('What is made')).toHaveCount(0);
     await expect(pack()).toContainText('As music-brokkr.prg.');
+    await pack().getByRole('button', { name: 'Cancel' }).click();
+  });
+
+  await test.step('two programs that overlap: the dialog warns before the pack, and the one to start is picked from the list', async () => {
+    for (const name of ['chars.prg', 'patch.prg']) await row(files(page, 'Left'), name).click({ modifiers: ['Control'] });
+    await expect(foot(page, 'Left')).toContainText('2 marked');
+    await page.keyboard.press('Alt+F5');
+    await expect(pack().getByLabel('What is made')).toHaveValue('one');
+    await expect(pack().getByRole('alert')).toHaveText('Overlap: chars.prg and patch.prg both fill $41f0-$41ff. The bytes there will be patch.prg\'s, which comes later in the list: what chars.prg has there is lost.');
+    await expect(pack()).toContainText('Together they fill $4000-$420f.');
+    await expect(pack()).not.toContainText('No two of them overlap');
+    const starts = pack().getByLabel('What it starts with');
+    await expect(starts.locator('option')).toHaveText(['What Brokkr finds: a jump to where the first of them loads ($4000)', 'chars.prg: where it loads, $4000', 'patch.prg: where it loads, $41f0', 'An address typed']);
+    await starts.selectOption({ label: 'patch.prg: where it loads, $41f0' });
+    await pack().getByLabel('Where it is written').selectOption('other');
+    await shot(page, 'files-pack-one-3-overlap');
+    await pack().getByRole('button', { name: 'Pack', exact: true }).click();
+    const report = prompt(page, 'Packed with Brokkr: chars-brokkr.prg');
+    await expect(report).toBeVisible({ timeout: 120_000 });
+    await expect(report).toContainText('chars.prg + patch.prg→chars-brokkr.prg');
+    await expect(report).toContainText("they fill $4000-$420f; chars.prg and patch.prg both fill $41f0-$41ff, where the bytes are patch.prg's");
+    await expect(report).toContainText('it starts with a jump to $41f0');
+    await report.getByRole('button', { name: 'Close' }).click();
+    expect(existsSync(join(workDir, 'out', 'chars-brokkr.prg'))).toBe(true);
+    // with a file for each program nothing overlaps, and nothing is warned of
+    for (const name of ['chars.prg', 'patch.prg']) await row(files(page, 'Left'), name).click({ modifiers: ['Control'] });
+    await page.keyboard.press('Alt+F5');
+    await expect(pack().getByRole('alert')).toHaveCount(1);
+    await pack().getByLabel('What is made').selectOption('each');
+    await expect(pack().getByRole('alert')).toHaveCount(0);
+    await expect(pack().getByLabel('What it starts with')).toHaveCount(0);
     await pack().getByRole('button', { name: 'Cancel' }).click();
   });
 });

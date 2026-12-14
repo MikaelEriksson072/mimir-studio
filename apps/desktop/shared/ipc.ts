@@ -4,7 +4,7 @@
  * exactly these functions as `window.kr`.
  * ===================================================================== */
 import type { ContainerKind, UltimateDiskType, UltimateDrive, UltimateFail, UltimateFound, UltimateInfo, UltimateInputEvent, UltimateInputState, UltimateMachine, UltimateMountMode, UltimateStart } from '@mimir/core';
-import type { AssemblerId, Cartridge, CodeLibItem, CodeLibKind, DebugInfo, ExomizerReport, KickProblem, LibraryColors, LibraryEntry, LibraryItem, LibraryKind, LoadedFile, PackCheck, PackEffort, PackFormat, PackPrefs, PackTried, PictureFormat, Project, Roms, StartIo, ToolchainSettings } from '@mimir/core';
+import type { AssemblerId, Cartridge, CodeLibItem, CodeLibKind, DebugInfo, ExomizerReport, FilesLook, KickProblem, LibraryColors, LibraryEntry, LibraryItem, LibraryKind, LoadedFile, PackCheck, PackEffort, PackFormat, PackPrefs, PackTried, PictureFormat, Project, Roms, StartIo, ToolchainSettings } from '@mimir/core';
 
 export const CHANNELS = {
   projectOpen: 'project:open',
@@ -497,6 +497,9 @@ export type FmRequest =
    *  (none: the SYS of its BASIC line, RUN for a BASIC program without one, else where it loads). `over` as for
    *  `copy`; what each file came to is in `report` */
   | { op: 'pack'; at: FmPlace; ids: string[]; to: FmPlace; format: PackFormat; effort: PackEffort; start?: number; one?: boolean; over?: 'ask' | 'yes' | 'skip'; job?: number }
+  /** the programs among `ids` looked at before they are packed into one file: the memory they fill together, what
+   *  starts each, and the bytes two of them both fill (`look`); what is no program is in `report` */
+  | { op: 'packlook'; at: FmPlace; ids: string[] }
   /** packed programs unpacked with Sindri, each run in its emulated C64 (a file of a D64 or G64 with the disk in the
    *  drive) and the program it leaves written in `to` */
   | { op: 'unpack'; at: FmPlace; ids: string[]; to: FmPlace; over?: 'ask' | 'yes' | 'skip'; job?: number };
@@ -510,6 +513,8 @@ export type FmResult =
     made?: string;
     /** `pack` and `unpack`: each file asked for, the file written of it (none: nothing was) and what came of it in words */
     report?: FmReport[];
+    /** `packlook`: what the programs come to as one file */
+    look?: FilesLook;
   }
   | { ok: false; error: string; /** `address`: no C64 Ultimate is set; `password`: it wants its network password */ kind?: 'address' | 'password' | 'cancelled' };
 /** a file packed or unpacked: its name, the name of what was written of it, and what came of it */

@@ -222,7 +222,7 @@ export {
   checkDecrunched, DEFAULT_PACK, editRanges, extraProblem, keepText, MEMORY_PLACES, mergeRanges, nothingPacked, placeSpan, ZP_PLACES, type PackPlace, packArgs, packEffective, packFileName, packImage, packInputs, packOptions, packOutName, packParts, packProblem, parseKeep,
   parseExomizer, rangeCover, shellWord, type ExomizerArea, type ExomizerReport, type PackCheck, type PackFile, type PackPart,
 } from './pack';
-export { C64_PACKED, C64_UNPACKED, PRG_MAX, c64NameWith, c64PackedName, c64UnpackedName, filePackedName, filePackPrefs, filePackStart, filePackText, filesPackImage, filesPackPrefs, filesPackStart, filesPackText, fileUnpackedName, fileUnpackText, type FilePackChoice, type FilesImage } from './filepack';
+export { C64_PACKED, C64_UNPACKED, PRG_MAX, c64NameWith, c64PackedName, c64UnpackedName, filePackedName, filePackPrefs, filePackStart, filePackText, filesPackImage, filesPackLook, filesPackPrefs, filesPackStart, filesPackText, fileUnpackedName, fileUnpackText, type FilePackChoice, type FilesImage, type FilesLook, type FilesLookProgram } from './filepack';
 export { splitArgs } from './util/args';
 export { safeStem, sourceStem } from './util/names';
 export { fileOffsetBases, offsetText } from './offsets';

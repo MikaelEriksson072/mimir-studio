@@ -12,7 +12,7 @@
  * into a self-extracting file, or unpacked with Sindri, and what comes of each is written beside it or on the other
  * side (the main process' `pack` and `unpack`); a report says what each file came to. */
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
-import { C64_PACKED, C64_UNPACKED, c64PackedName, c64UnpackedName, CONTAINER_KINDS, filePackedName, fileUnpackedName, ultimateDiskType, ultimateFileKind, ultimateTitle, type PackEffort, type PackFormat, type UltimateFound } from '@mimir/core';
+import { C64_PACKED, C64_UNPACKED, c64PackedName, c64UnpackedName, CONTAINER_KINDS, filePackedName, fileUnpackedName, ultimateDiskType, ultimateFileKind, ultimateTitle, type FilesLook, type PackEffort, type PackFormat, type UltimateFound } from '@mimir/core';
 import type { FmEntry, FmListing, FmNewKind, FmPlace, FmProgress, FmReport, FmRequest, FmResult, FmStart } from '../../shared/ipc';
 import { FAV_LABEL_MAX, FAVS_MAX, cleanPlace, favAt, favMove, favsOf, favToggle, favWhere, samePlace, type FmFav } from '../lib/fmfavs';
 import { Icon } from '../lib/icons';
@@ -768,6 +768,7 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
         )}
         {prompt?.kind === 'favs' && <FavsEdit favs={favs} onClose={() => setPrompt(null)} onSave={(f) => { setFavs(f); setPrompt(null); toast(f.length ? 'The favourites are kept as they are now' : 'No favourites now', 'ok'); }} />}
         {prompt?.kind === 'make' && <MakeAsk ask={prompt} prefs={makePrefs} inside={!!live.current[prompt.from].place.inside} otherInside={!!live.current[prompt.from === 0 ? 1 : 0].place.inside} onClose={() => setPrompt(null)}
+          onLook={async () => { const r = await ask({ op: 'packlook', at: live.current[prompt.from].place, ids: prompt.list.map(e => e.id) }); return r.ok ? r.look ?? null : null; }}
           onGo={(p, start) => { setMakePrefs(p); const m = prompt; setPrompt(null); void make(m.op, m.from, m.list.map(e => e.id), m.here == null ? 'other' : m.other == null ? 'here' : p.where, { format: p.format, effort: p.effort, start, one: m.op === 'pack' && p.one && m.list.length > 1 }); }} />}
         {prompt && prompt.kind !== 'favs' && prompt.kind !== 'make' && <Prompt ask={prompt} onClose={() => setPrompt(null)} onNew={(kind, file, name, id) => {
           setPrompt(null);
@@ -817,18 +818,34 @@ function FavsEdit({ favs, onSave, onClose }: { favs: FmFav[]; onSave: (favs: FmF
 }
 
 /** Pack or Unpack asked about: what it takes, how Brokkr packs, where what is made goes */
-function MakeAsk({ ask, prefs, inside, otherInside, onGo, onClose }: {
+function MakeAsk({ ask, prefs, inside, otherInside, onGo, onClose, onLook }: {
   ask: Extract<Ask, { kind: 'make' }>; prefs: MakePrefs; inside: boolean; otherInside: boolean;
   onGo: (prefs: MakePrefs, start: number | null) => void; onClose: () => void;
+  /** several programs read before the pack: what they come to as one file (null: they could not be read) */
+  onLook: () => Promise<FilesLook | null>;
 }) {
   const [p, setP] = useState(prefs), [start, setStart] = useState('');
+  // one file of several: what the programs fill together, read once, and what the file starts with: what Brokkr
+  // finds at $0801 ('auto'), one of the programs ('p:' and its number in the look), or an address typed
+  const [look, setLook] = useState<FilesLook | null>(null), [startAs, setStartAs] = useState('auto');
+  const several = ask.op === 'pack' && ask.list.length > 1;
+  useEffect(() => {
+    if (!several) return;
+    let on = true;
+    void onLook().then((l) => { if (on) setLook(l); });
+    return () => { on = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [several]);
   const okRef = useRef<HTMLButtonElement>(null);
   useEffect(() => { okRef.current?.focus(); }, []);
   const pack = ask.op === 'pack', n = ask.list.length, first = ask.list[0];
   const where = ask.here == null ? 'other' : ask.other == null ? 'here' : p.where, toInside = where === 'here' ? inside : otherInside;
   // several programs: a file for each, or one file that holds them all
   const one = pack && n > 1 && p.one;
-  const at = pack && (n === 1 || one) ? fmAddress(start) : null, bad = at != null && Number.isNaN(at);
+  const typed = pack && (n === 1 || (one && startAs === 'typed'));
+  const picked = one && startAs.startsWith('p:') ? look?.programs[Number(startAs.slice(2))]?.at ?? null : null;
+  const at = typed ? fmAddress(start) : picked, bad = at != null && Number.isNaN(at);
+  const span = (a: number, b: number): string => `$${h4(a)}-$${h4(b - 1)}`;
   // the name of what one program is written as, as the main process makes it
   const host = first.kind === 'c64' ? `${first.name}.prg` : first.name.replace(/\.p\d\d$/i, '.prg');
   const out = toInside ? (pack ? c64PackedName : c64UnpackedName)({ name: first.kind === 'c64' ? first.name : first.name.replace(/\.(prg|p\d\d)$/i, '') }).name.toUpperCase() : pack ? filePackedName(host) : fileUnpackedName(host);
@@ -846,9 +863,16 @@ function MakeAsk({ ask, prefs, inside, otherInside, onGo, onClose }: {
           <option value="each">A file for each program</option><option value="one">One file of all {n}: loaded together, one started</option></select></label>}
         {pack && <label className="field">Format<select value={p.format} aria-label="Format" onChange={e => setP({ ...p, format: e.target.value as PackFormat })}>{FORMATS.map(f => <option key={f.value} value={f.value}>{f.label}</option>)}</select></label>}
         {pack && <label className="field">Effort<select value={p.effort} aria-label="Effort" onChange={e => setP({ ...p, effort: e.target.value as PackEffort })}>{EFFORTS.map(f => <option key={f.value} value={f.value}>{f.label}</option>)}</select></label>}
-        {pack && (n === 1 || one) && <label className="field">Starts at, after decrunching (empty: Brokkr finds it)
+        {one && <label className="field">Starts with, after decrunching<select value={startAs} aria-label="What it starts with" onChange={e => setStartAs(e.target.value)}>
+          <option value="auto">{look ? `What Brokkr finds: ${look.auto.text}` : 'What Brokkr finds at $0801'}</option>
+          {look?.programs.map((g, i) => g.at != null && <option key={i} value={`p:${i}`}>{g.name}: {g.what === 'sys' ? 'the SYS of its BASIC line' : 'where it loads'}, ${h4(g.at)}</option>)}
+          <option value="typed">An address typed</option></select></label>}
+        {typed && <label className="field">Starts at, after decrunching{one ? '' : ' (empty: Brokkr finds it)'}
           <input value={start} maxLength={6} onChange={e => setStart(e.target.value)} spellCheck={false} placeholder="$080d or 2061" aria-label="Start address" aria-invalid={bad} /></label>}
-        {pack && <p className="side-hint">{bad ? 'An address is $0000 to $ffff: $080d in hex, or 2061 as a SYS has it.' : one ? `With none given it starts with the SYS of the BASIC line the programs leave at $0801, with RUN when a BASIC program without one is there, else where the first of them loads (${first.name}). Where two of them fill the same bytes the later one's are there; what lies between them is zeros.` : `${n === 1 ? 'With none given it' : 'Each'} starts with the SYS of its BASIC line, with RUN when it is a BASIC program without one, else where it loads.`}</p>}
+        {pack && <p className="side-hint">{bad ? 'An address is $0000 to $ffff: $080d in hex, or 2061 as a SYS has it.' : one ? (look ? `Together they fill ${span(look.start, look.end)}${look.zeros ? `, with ${look.zeros} ${look.zeros === 1 ? 'byte' : 'bytes'} between them that ${look.zeros === 1 ? 'is zero' : 'are zeros'}` : ''}.${look.overlaps.length ? '' : ' No two of them overlap.'}` : 'Each is put where it loads, in the order of the list; what lies between them is zeros.') : `${n === 1 ? 'With none given it' : 'Each'} starts with the SYS of its BASIC line, with RUN when it is a BASIC program without one, else where it loads.`}</p>}
+        {one && look?.overlaps.slice(0, 3).map(o => <p key={`${o.a}-${o.b}`} className="fm-warn" role="alert">Overlap: {look.programs[o.a].name} and {look.programs[o.b].name} both
+          fill <span className="mono">{span(o.start, o.end)}</span>. The bytes there will be {look.programs[o.b].name}'s, which comes later in the list: what {look.programs[o.a].name} has there is lost.</p>)}
+        {one && look && look.overlaps.length > 3 && <p className="fm-warn" role="alert">And {look.overlaps.length - 3} more {look.overlaps.length === 4 ? 'pair overlaps' : 'pairs overlap'}.</p>}
         {ask.here != null && ask.other != null
           ? <label className="field">Written<select value={where} aria-label="Where it is written" onChange={e => setP({ ...p, where: e.target.value === 'other' ? 'other' : 'here' })}>
             <option value="here">Beside it, in {ask.here}</option><option value="other">On the other side, in {ask.other}</option></select></label>

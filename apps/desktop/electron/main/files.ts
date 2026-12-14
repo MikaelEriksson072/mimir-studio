@@ -30,7 +30,7 @@ import type { WebContents } from 'electron';
 import { FtpClient, FtpError } from '@mimir/core/node';
 import {
   PRG_MAX, c64FileOfHost, c64PackedName, c64UnpackedName, CONTAINER_KINDS, containerAdd, containerMakeDir, containerKindOf, containerKindOfName, containerList, containerNew, containerRead, containerRemove,
-  containerRename, containerSame, filePackedName, filePackPrefs, filePackText, filesPackPrefs, filesPackText, fileUnpackedName, fileUnpackText, hostFileBytes, hostFileName, openDisk,
+  containerRename, containerSame, filePackedName, filePackPrefs, filePackText, filesPackLook, filesPackPrefs, filesPackText, fileUnpackedName, fileUnpackText, hostFileBytes, hostFileName, openDisk,
   type BrokkrPack, type C64File, type ContainerKind, type ContainerList, type ToolchainSettings, type UnpackRun,
 } from '@mimir/core';
 import { CHANNELS, type FmEntry, type FmListing, type FmPlace, type FmProgress, type FmReport, type FmRequest, type FmResult, type FmStart, type PackRequest } from '../../shared/ipc';
@@ -536,6 +536,41 @@ export function createFiles(deps: FilesDeps): Files {
     return { ok: true, did: j.did, not: j.not };
   }
 
+  /** a program read for a Pack or an Unpack: the name it is shown with, the file, and its name as a file of this computer */
+  interface Got { shown: string; f: C64File; host: string }
+  /** The programs among `ids` in the place `from` (`srcHold`: the file that holds them, when they are inside one), each
+   *  read; what is no program is said in `report`. */
+  async function programsOf(from: FmPlace, srcHold: Held | null, ids: readonly string[], op: 'pack' | 'unpack', report: FmReport[]): Promise<Got[]> {
+    const src = devOf(from), got: Got[] = [];
+    const places = srcHold ? placesOf(srcHold.list, ids, srcHold.name) : [];
+    for (let i = 0; i < ids.length; i++) {
+      let shown = ids[i];
+      try {
+        let f: C64File, host: string;
+        if (srcHold) {
+          const item = srcHold.list.items[places[i]];
+          shown = item.name;
+          if (item.dir) { report.push({ name: shown, text: 'a sub-directory: go into it and choose its programs' }); continue; }
+          if (item.type !== 'PRG') { report.push({ name: shown, text: `a ${item.type} file: only a program (PRG) is ${op}ed` }); continue; }
+          f = containerRead(srcHold.bytes, srcHold.kind, places[i], srcHold.dir);
+          host = hostFileName(item);
+        } else {
+          const path = pathOf(from, shown), s = await src.stat(path);
+          if (!s) { report.push({ name: shown, text: 'it is not there any more' }); continue; }
+          if (s.dir) { report.push({ name: shown, text: `a folder: go into it and choose its programs` }); continue; }
+          if (!/\.(prg|p\d\d)$/i.test(shown)) { report.push({ name: shown, text: `not a .prg or .p00 file: a C64 program, its load address first, is what is ${op}ed` }); continue; }
+          if ((s.size ?? 0) > PRG_MAX + 26) { report.push({ name: shown, text: `${s.size} bytes: more than a C64's memory holds, so not a program` }); continue; }
+          f = c64FileOfHost(shown, await src.read(path));
+          host = f.raw ? hostFileName({ name: f.name, type: 'PRG' }) : shown;
+        }
+        if (f.type !== 'PRG') { report.push({ name: shown, text: `a ${f.type} file: only a program (PRG) is ${op}ed` }); continue; }
+        if (f.data.length < 3 || f.data.length > PRG_MAX) { report.push({ name: shown, text: f.data.length < 3 ? 'it has no bytes after its load address' : 'more bytes than a C64\'s memory holds' }); continue; }
+        got.push({ shown, f, host });
+      } catch (e) { if (e instanceof Told) throw e; report.push({ name: shown, text: say(e) }); }
+    }
+    return got;
+  }
+
   /** Programs packed with Brokkr, or packed ones unpacked with Sindri: each read where it lies, and what comes of it
    *  written in `to` under a name of its own (in a folder game-brokkr.prg and game-unpacked.prg; inside a file that
    *  holds C64 files the name with .BRK or .UNP after it). With `one`, Pack makes a single file of all the programs,
@@ -545,43 +580,20 @@ export function createFiles(deps: FilesDeps): Files {
     const pack = req.op === 'pack' ? deps.pack : undefined, unpack = req.op === 'unpack' ? deps.unpack : undefined;
     if (!pack && !unpack) return { ok: false, error: req.op === 'pack' ? 'Brokkr is not there to pack with' : 'Sindri is not there to unpack with' };
     if (to.dev === 'pc' && to.path === '' && !to.inside) return { ok: false, error: 'Go into a drive first: files cannot be put among the drives' };
-    const src = devOf(from), dst = devOf(to), j = jobOf(req.job, sender), report: FmReport[] = [];
+    const dst = devOf(to), j = jobOf(req.job, sender), report: FmReport[] = [];
     const srcHold = from.inside ? await hold(from) : null;
     const dstHold = to.inside ? await hold(to) : null;
     if (dstHold && !dstHold.list.writable) return { ok: false, error: `${dstHold.name}: ${dstHold.list.why ?? 'it cannot be changed'}` };
 
     /* the programs asked for, each with the name of what is written of it */
-    interface In { shown: string; f: C64File; host: string; out: string; c64: { name: string; raw?: Uint8Array } }
+    interface In extends Got { out: string; c64: { name: string; raw?: Uint8Array } }
     const ins: In[] = [], outs = new Map<string, string>(), one = req.op === 'pack' && !!req.one;
-    const places = srcHold ? placesOf(srcHold.list, req.ids, srcHold.name) : [];
-    for (let i = 0; i < req.ids.length; i++) {
-      let shown = req.ids[i];
-      try {
-        let f: C64File, host: string;
-        if (srcHold) {
-          const item = srcHold.list.items[places[i]];
-          shown = item.name;
-          if (item.dir) { report.push({ name: shown, text: 'a sub-directory: go into it and choose its programs' }); continue; }
-          if (item.type !== 'PRG') { report.push({ name: shown, text: `a ${item.type} file: only a program (PRG) is ${req.op}ed` }); continue; }
-          f = containerRead(srcHold.bytes, srcHold.kind, places[i], srcHold.dir);
-          host = hostFileName(item);
-        } else {
-          const path = pathOf(from, shown), s = await src.stat(path);
-          if (!s) { report.push({ name: shown, text: 'it is not there any more' }); continue; }
-          if (s.dir) { report.push({ name: shown, text: `a folder: go into it and choose its programs` }); continue; }
-          if (!/\.(prg|p\d\d)$/i.test(shown)) { report.push({ name: shown, text: `not a .prg or .p00 file: a C64 program, its load address first, is what is ${req.op}ed` }); continue; }
-          if ((s.size ?? 0) > PRG_MAX + 26) { report.push({ name: shown, text: `${s.size} bytes: more than a C64's memory holds, so not a program` }); continue; }
-          f = c64FileOfHost(shown, await src.read(path));
-          host = f.raw ? hostFileName({ name: f.name, type: 'PRG' }) : shown;
-        }
-        if (f.type !== 'PRG') { report.push({ name: shown, text: `a ${f.type} file: only a program (PRG) is ${req.op}ed` }); continue; }
-        if (f.data.length < 3 || f.data.length > PRG_MAX) { report.push({ name: shown, text: f.data.length < 3 ? 'it has no bytes after its load address' : 'more bytes than a C64\'s memory holds' }); continue; }
-        const out = pack ? filePackedName(host) : fileUnpackedName(host), c64 = (pack ? c64PackedName : c64UnpackedName)({ name: f.name, raw: f.raw });
-        const key = low(dstHold ? c64.name : out), same = outs.get(key);
-        if (same != null && !one) { report.push({ name: shown, text: `it would be written as ${dstHold ? c64.name.toUpperCase() : out}, as ${same} is: ${req.op} it on its own, or give one of them another name first` }); continue; }
-        outs.set(key, shown);
-        ins.push({ shown, f, host, out, c64 });
-      } catch (e) { if (e instanceof Told) throw e; report.push({ name: shown, text: say(e) }); }
+    for (const g of await programsOf(from, srcHold, req.ids, req.op, report)) {
+      const out = pack ? filePackedName(g.host) : fileUnpackedName(g.host), c64 = (pack ? c64PackedName : c64UnpackedName)({ name: g.f.name, raw: g.f.raw });
+      const key = low(dstHold ? c64.name : out), same = outs.get(key);
+      if (same != null && !one) { report.push({ name: g.shown, text: `it would be written as ${dstHold ? c64.name.toUpperCase() : out}, as ${same} is: ${req.op} it on its own, or give one of them another name first` }); continue; }
+      outs.set(key, g.shown);
+      ins.push({ ...g, out, c64 });
     }
 
     /* all of them into one file: a single piece of work, with the first one's name */
@@ -723,6 +735,12 @@ export function createFiles(deps: FilesDeps): Files {
         }
         case 'list': return { ok: true, listing: await listing(req.at) };
         case 'cancel': stopped.add(req.job); return { ok: true };
+        case 'packlook': {
+          /* before several programs are packed into one file: what they come to together, for the dialog to say */
+          const from = at(req.at), report: FmReport[] = [];
+          const got = await programsOf(from, from.inside ? await hold(from) : null, req.ids, 'pack', report);
+          return { ok: true, look: filesPackLook(got.map(g => ({ name: g.shown, prg: g.f.data }))), report };
+        }
         case 'read': {
           const p = at(req.at), dev = devOf(p);
           if (p.inside) {
