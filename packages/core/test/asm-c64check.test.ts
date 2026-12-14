@@ -32,6 +32,21 @@ describe('the C64 checks', () => {
     expect(n).toHaveLength(1);
     expect(n[0].msg).toMatch(/not aligned: the VIC reads a sprite from a multiple of \$40/);
   });
+  it('checks a screen only where the program points the screen matrix at it: else it is bytes the program copies', () => {
+    const screen = (at: string) => `        * = ${at}\n// @block screen\ntitle:  .fill 1000, $20\n// @end\n`;
+    // copied to $0400: not aligned, and nothing is said
+    expect(notes(`BasicUpstart2(start)\nstart:  lda title\n        sta $0400\n        rts\n${screen('$2010')}`)).toEqual([]);
+    // in another bank than the one shown, and never pointed at: nothing either
+    expect(notes(`BasicUpstart2(start)\nstart:  rts\n${screen('$4800')}`)).toEqual([]);
+    // where the matrix is in its bank ($0400 of it, as the C64 starts), in a bank the program does not show: said
+    expect(notes(`BasicUpstart2(start)\nstart:  rts\n${screen('$4400')}`).map(x => x.msg)).toEqual([expect.stringMatching(/^A screen at \$4400-\$47e7 in VIC bank 1 .*but the program shows bank 0/)]);
+    // $d018 = $84: the matrix at $2000, where the screen is not aligned
+    const n = notes(`BasicUpstart2(start)\nstart:  lda #$84\n        sta $d018\n        rts\n${screen('$2010')}`);
+    expect(n).toHaveLength(1);
+    expect(n[0].msg).toMatch(/A screen at \$2010-\$23f7 is not aligned: the VIC reads a screen from a multiple of \$400/);
+    // aligned there: nothing
+    expect(notes(`BasicUpstart2(start)\nstart:  lda #$84\n        sta $d018\n        rts\n${screen('$2000')}`)).toEqual([]);
+  });
   it('says what a sprite pointer shows that is not marked as sprites, or not loaded', () => {
     const n = notes(`BasicUpstart2(start)\nstart:  lda #$80\n        sta $07f8\n        lda #$81\n        sta $07f9\n        rts\n${sprite('$2000', '// (not marked)')}`);
     expect(n.map(x => [x.level, x.addr])).toEqual([['info', 0x2000], ['info', 0x2040]]);

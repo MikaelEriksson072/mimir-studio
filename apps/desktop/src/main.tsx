@@ -18,6 +18,7 @@ import './styles/debugger.css';
 import './styles/media.css';
 import './styles/cheats.css';
 import './styles/files.css';
+import './styles/screenedit.css';
 import './styles/tailwind.css';
 import { App } from './App';
 

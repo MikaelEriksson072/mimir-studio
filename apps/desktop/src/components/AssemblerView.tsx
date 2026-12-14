@@ -44,6 +44,8 @@ import { asmBreakKey, asmBreakPlace, asmBreakRows, asmWatchSpan, parseAsmBreakPl
 import { initValue } from '../lib/scriptinit';
 import { ASM_WATCH_MAX, SCREEN_STOPS_MAX, compileCond, h2, screenKey, tidyAsmBreakpoints, asmDebugNames, type AsmLineBreakpoint, type AsmWatchRow, asmWatchRows, asmWatchedStops, asmWatchText, condStops, condText, keepWatchSeen, parseAsmWatch, readyConds, screenHitText, screenSquareText, tidyAsmScreenStops, tidyAsmWatchpoints, tidyBreakName, tidyCond, watchAfter, watchBefore, watchNext, watchOnSentence, watchSet, type AsmScreenStop, type AsmWatchpoint, type BreakCond, type BreakRow, type CondContext, type ReadyCond, type ScreenHit, type ScreenOn, type WatchHit, type WatchOn, type WatchSet, type WatchState } from '@mimir/core';
 import { ScriptScreenPanel } from './ScriptScreen';
+import { ScreenEditWindow } from './ScreenEdit';
+import { asmConstEdit, asmScreenAt, machineScreen, machineScreenWrite, screenDoc, screenDocChanges, screenDocOf, screenDocSource, type AsmScreen, type MachineScreen, type ScreenDoc, type ScreenDocWrite } from '@mimir/core';
 import { resetC64, screenCart, useC64Cart } from '../lib/c64cart';
 import { AsmTabs as TabRow, AsmTree, baseName, fileIcon, isOutsidePath, parentOf, type TreeEdit } from './AsmTree';
 import { AsmOutput, type AsmBuild, type AsmBuildProblem, type AsmCycles, type AsmRunKept } from './AsmOutput';
@@ -2294,6 +2296,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     if (ask.what === 'ultimate') { void runOnUltimate(); return; }
     // (the list of breakpoints asked for with its key: its tab under the code, its rows taking the keyboard)
     if (ask.what === 'breaks') { ui.set({ outTab: 'breaks', outFolded: false, outOpen: true }); setBreaksAsk(n => n + 1); return; }
+    if (ask.what === 'screen') { openScreenEd(false); return; }
     if (ask.what === 'run') void run(); else if (ask.what === 'build') void doBuild(false); else if (ask.what === 'block') askBlock(ask.kind, ask.lib, ask.comment); else if (ask.what === 'debugger') void runInDebugger(); else if (ask.what === 'write') { if (ask.changes) void writeBytes(ask.changes); } else if (ask.what === 'drop') { if (ask.files) void dropFiles(ask.files, ask.at ?? null); } else if (ask.what === 'log') { if (ask.text) setBuild(b => (b ? { ...b, log: `${b.log}\n\n${ask.text}` } : b)); ui.set({ outTab: 'build', outFolded: false }); } else if (ask.what === 'disk') openDisk(null); else if (ask.what === 'blockType') { if (ask.markKind) setBlockType(ask.markKind); } else if (ask.what === 'blockMc') { if (ask.mcs?.length) setBlockMc(ask.mcs); } else void startDebug();
   }, [ask]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { useAsmLink.getState().set({ building: !!build?.running }); }, [build?.running]);
@@ -2475,10 +2478,11 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   };
 
   /* ---- bytes drawn in the window (the enlarged sprite or character) written into the lines that write them ---- */
-  const writeBytes = async (changes: { addr: Addr; value: number }[]) => {
-    const c = check ?? useAsmLink.getState().check;
-    if (!c) { toast('The sources do not assemble now: the bytes drawn were not written', 'warn'); return; }
-    if (dbgRef.current) { toast('Stop debugging first: the code cannot change while it is debugged', 'warn'); return; }
+  /** (`c0`: the program the addresses are of, when it is not the check's; true: every byte was written) */
+  const writeBytes = async (changes: { addr: Addr; value: number }[], c0?: AsmCheck): Promise<boolean> => {
+    const c = c0 ?? check ?? useAsmLink.getState().check;
+    if (!c) { toast('The sources do not assemble now: the bytes drawn were not written', 'warn'); return false; }
+    if (dbgRef.current) { toast('Stop debugging first: the code cannot change while it is debugged', 'warn'); return false; }
     // (the texts as the editor has them now)
     const now: Record<string, string> = { ...textsRef.current };
     for (const [p, m] of Object.entries(models.current)) if (!m.isDisposed()) now[p] = m.getValue();
@@ -2506,6 +2510,60 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     const where = [...new Set(w.lines.map(l => `${l.file} line ${l.line}`))];
     if (w.problems.length) toast(`${w.problems[0]}${w.problems.length > 1 ? ` (and ${w.problems.length - 1} more)` : ''}`, 'warn');
     else if (where.length) toast(`Drawn into ${where.slice(0, 3).join(', ')}${where.length > 3 ? ` and ${where.length - 3} more` : ''}${Object.keys(w.bins).length ? ` (${Object.keys(w.bins).join(', ')})` : ''}`, 'ok');
+    return !w.problems.length;
+  };
+
+  /* ---- the screen editor (spec 10.9): debugging, the machine's screen written as it is drawn; else a screen of the
+   * source (the block marked @block screen the caret is in, and the block of its colours), or a new one put in ---- */
+  const [screenEd, setScreenEd] = useState<{ kind: 'live'; s: MachineScreen } | { kind: 'block'; at: AsmScreen; check: AsmCheck; file: string } | { kind: 'new'; doc: ScreenDoc; into: { path: string; side: boolean } | null } | null>(null);
+  /** `fromScreen`: asked for in the C64 screen's head: a new screen starts as that screen shows the last run's */
+  const openScreenEd = (fromScreen: boolean) => {
+    const d = dbgRef.current;
+    if (d) {
+      if (busyRef.current) { toast('Pause the run first: the screen editor writes into the machine while it stands still', 'warn'); return; }
+      setScreenEd({ kind: 'live', s: machineScreen(d.m) });
+      return;
+    }
+    const a = act(), p = a.path, source = !!p && p in textsRef.current && ASM_SOURCE.test(p);
+    if (source && !fromScreen) {
+      const m = models.current[p!], line = Math.min(a.e?.getPosition()?.lineNumber ?? 1, m?.getLineCount() ?? 1), n = blockNow();
+      const at = n.check ? asmScreenAt(n.check, asmBlockMarks(n.files).marks, p!, line) : null;
+      if (at && n.check) { setScreenEd({ kind: 'block', at, check: n.check, file: p! }); return; }
+    }
+    const last = fromScreen ? kept?.run.screen ?? null : null;
+    setScreenEd({ kind: 'new', doc: last ? screenDocOf(last) : screenDoc(), into: source ? { path: p!, side: a.side } : null });
+  };
+  /** a name's number changed in the source that defines it (a screen's border or background); false: no source does */
+  const setNameValue = (name: string, value: number): boolean => {
+    const monaco = monacoRef.current;
+    for (const [p, t0] of Object.entries(textsRef.current)) {
+      if (!ASM_SOURCE.test(p)) continue;
+      const m = models.current[p], live = m && !m.isDisposed() ? m : null, r = asmConstEdit(live ? live.getValue() : t0, name, value, lang);
+      if (!r) continue;
+      if (live && monaco) {
+        const t = (r.text.split('\n')[r.line - 1] ?? '').replace(/\r$/, '');
+        applying.current = true;
+        live.pushStackElement(); live.pushEditOperations([], [{ range: new monaco.Range(r.line, 1, r.line, live.getLineMaxColumn(r.line)), text: t }], () => null); live.pushStackElement();
+        applying.current = false;
+        setTexts(x => ({ ...x, [p]: live.getValue() }));
+      } else setTexts(x => ({ ...x, [p]: r.text }));
+      schedule(p);
+      return true;
+    }
+    return false;
+  };
+  const applyScreen = async (ed: { at: AsmScreen; check: AsmCheck }, was: ScreenDoc, now: ScreenDoc): Promise<boolean> => {
+    const changes = screenDocChanges(was, now, ed.at);
+    let ok = true;
+    if (changes.length) ok = await writeBytes(changes, ed.check);
+    const lost: string[] = [];
+    for (const [k, c] of [['border', ed.at.border], ['background', ed.at.background]] as const) {
+      if (now[k] === was[k]) continue;
+      if (!c || !setNameValue(c.name, now[k])) lost.push(k);
+    }
+    if (lost.length) toast(`The ${lost.join(' and the ')} colour ${lost.length > 1 ? 'are' : 'is'} not in the source: ${ed.at.codes.label ? `no line gives ${lost.map(k => `${ed.at.codes.label}_${k}`).join(' or ')} a number` : 'the screen\'s block has no label to name it after'}`, 'warn');
+    else if (ok && !changes.length) toast('Written into the source', 'ok');
+    return ok;
   };
 
   /* ---- Cycles: each instruction's beside its line number, the lines chosen counted along a path (spec 10.7) ---- */
@@ -3043,15 +3101,15 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     void import('../monaco/providers').then(({ asmContext }) => { asmContext.runScriptBlock = (f, l) => blockCmds.current.run(f, l); asmContext.editScriptBlock = (f, l) => blockCmds.current.edit(f, l); });
     return () => { void import('../monaco/providers').then(({ asmContext }) => { asmContext.scriptBlocks = () => []; asmContext.runScriptBlock = () => { }; asmContext.editScriptBlock = () => { }; asmContext.scriptBlocksChanged(); }); };
   }, []);
-  const insertBlock = async (b: AsmBlockInsert, into: { path: string; side: boolean }) => {
+  const insertBlock = async (b: AsmBlockInsert, into: { path: string; side: boolean }): Promise<boolean> => {
     const p = into.path, e = into.side ? ed2.current : ed.current, monaco = monacoRef.current, m = p ? models.current[p] : null;
-    if (!p || !e || !monaco || !m || e.getModel() !== m) { toast('The source is not open any more', 'warn'); return; }
+    if (!p || !e || !monaco || !m || e.getModel() !== m) { toast('The source is not open any more', 'warn'); return false; }
     setBlockAsk(null);
     // its file first (the check reads it), then the lines
     if (b.file) {
       const f = b.file;
       try { const r = await kr!.assemblerWrite({ dir, path: f.path, bytes: f.bytes }); binTimes.current[f.path] = r.mtime; tried.current.add(f.path); setBins(x => ({ ...x, [f.path]: f.bytes })); }
-      catch (err) { toast(`${f.path} was not written: ${errorText(err)}`, 'err'); return; }
+      catch (err) { toast(`${f.path} was not written: ${errorText(err)}`, 'err'); return false; }
       await relist();
     }
     const line = Math.min(e.getPosition()?.lineNumber ?? m.getLineCount(), m.getLineCount());
@@ -3063,6 +3121,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     const at = line + (before ? 1 : 0) + b.labelLine;
     e.setPosition({ lineNumber: at, column: 1 }); e.revealLineInCenter(at); e.focus();
     toast(`Inserted the ${b.what}${b.file ? `, its bytes in ${b.file.path}` : ''}: Graphics and Memory show it once the program assembles`, 'ok');
+    return true;
   };
   /** A comment block (Insert block → Comment) put in above the caret's line, at its start: an empty line before it where
    *  the line above has text, none after it (it is the comment of what follows); on an empty line, in its place. One
@@ -3524,6 +3583,10 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   /** the times the run was at each line's breakpoint (a line of a macro's body: in every call of it) */
   const hitsByRow = (() => { const out = new Map<string, number>(); if (dbg) for (const [a, b] of bpAt(dbg.c)) { const k = asmBreakKey(b.file, b.line); out.set(k, (out.get(k) ?? 0) + (dbg.hits.get(a) ?? 0)); } return out; })();
   const condsNow = dbg ? bpConds(dbg.c) : null;
+  /** stopped: what the screen editor drew, written into the debugged machine's screen (spec 10.9) */
+  const writeScreenDbg = (w: readonly ScreenDocWrite[]) => { const d = dbgRef.current; if (!d || busyRef.current || !w.length) return; machineScreenWrite(d.m, w); stopped(d); };
+  /** a name no name of the program is, for a new screen: screen, screen2 … */
+  const freeScreenName = (): string => { const has = (n: string) => !!check?.names.has(n); for (let i = 1; ; i++) { const n = i === 1 ? 'screen' : `screen${i}`; if (!has(n) && !has(`${n}_colors`)) return n; } };
   const pokeDbg = (a: Addr, v: number) => { const d = dbgRef.current; if (!d || busyRef.current) return; if (d.m instanceof AsmC64) d.m.pokeRam(a, v); else d.m.poke(a, v); stopped(d); };
   const breaksPanel = (
     <BreakpointsPanel asm rows={breakList.rows} focusReq={breaksAsk}
@@ -3748,6 +3811,9 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
           <button className="btn asm-view asm-block-btn" aria-label="Insert block" disabled={!!dbg || !shown || !shownText || !ASM_SOURCE.test(shown) || shownOutside} onClick={() => askBlock()}
             title="Insert a block where the caret is: sprites, a charset, a bitmap, a screen, music or data, from the library, a file, or empty .byte lines to fill in. Graphics and Memory show its bytes as what they are; the rest of the program is code (also in the editor's right-click menu)">
             <Icon name="blocks" size={14} /><span className="lbl">Block…</span></button>
+          <button className="btn asm-view asm-screened-btn" aria-label="Screen editor" onClick={() => openScreenEd(false)}
+            title={dbg ? 'Screen editor: the debugged machine\'s screen as it stands, the 40 × 25 characters and their colours; what is drawn is written into its memory as it is drawn' : 'Screen editor: draw a screen of 40 × 25 characters and its colours with the C64\'s character set. With the caret in a block marked @block screen it edits that screen (and the block of its colours, named after it with _colors), and Apply writes what changed into its .byte lines; elsewhere it starts a new screen, which Insert puts in the source where the caret is'}>
+            <Icon name="pencil" size={14} /><span className="lbl">Screen editor</span></button>
           <button className="btn asm-view scr-screen-btn" aria-pressed={c64.open} onClick={() => setC64({ open: !c64.open })}
             title={c64.open ? 'Close the C64 screen beside the code' : 'Open a C64 screen beside the code: what the program prints and writes to the screen while it is debugged in Mimir'}>
             <Icon name="screen" size={14} /><span className="lbl">C64 screen</span></button>
@@ -3882,6 +3948,9 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
                     : dbgBusy ? { hint: 'Click the screen and type: the keys go to the C64\'s keyboard.', more: 'Esc is RUN/STOP, Alt is C=, Tab is CTRL.' }
                     : { hint: `Stopped on raster line ${dbg.m.m.vic.line}, cycle ${dbg.m.m.vic.lineCycle}.`, more: 'The picture down to that line is this frame\'s, below it the VIC\'s registers as they are now. Continue (Ctrl+Enter) runs the C64; click the screen and type for its keyboard.' }) } : null}
                   onExtended={v => setC64({ extended: v })} onZoom={z => setC64({ zoom: z })} onMag={m => setC64({ mag: m })} onSize={sz => setC64({ size: sz })}
+                  edit={{ run: () => openScreenEd(true), why: dbg && dbgBusy ? 'Edit the screen: pause the run first (the screen editor writes into the machine while it stands still)' : null,
+                    title: dbg ? 'Edit the screen: the screen editor on the debugged machine\'s screen as it stands, the 40 × 25 characters and their colours. What is drawn there is written into its memory as it is drawn, and Continue runs on with it'
+                      : 'Edit the screen: the screen editor on a new screen that starts as this one shows the last run\'s (a cleared one before a run), to draw a screen for the program; Insert puts it in the source where the caret is. The toolbar\'s Screen editor edits the screen block the caret is in' }}
                   onCopy={t => void navigator.clipboard.writeText(t).then(() => toast('Copied the screen\'s text', 'ok'))} onClose={() => setC64({ open: false })} resetIdle toast={toast} />
               </div>
             </>}
@@ -3897,6 +3966,29 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
             messages={messages} onClearMessages={onClearMessages} breaks={{ count: breakList.rows.length, on: breaksOn, node: breaksPanel }} />
         </div>
       </div>
+      {screenEd && (() => {
+        const close = () => { setScreenEd(null); requestAnimationFrame(() => (pane.current === 'side' ? ed2 : ed).current?.focus()); };
+        const takes = kept?.run.screen ? [{ id: 'run', label: 'Take the C64 screen as the last run left it', title: 'The characters, the colours, the border and the background the C64 screen beside the code shows of the last run, in this screen\'s place (one step)', get: () => (kept?.run.screen ? screenDocOf(kept.run.screen) : null) }] : [];
+        if (screenEd.kind === 'live') {
+          const s = screenEd.s, whole = dbg?.m instanceof AsmC64;
+          return <ScreenEditWindow what={whole ? 'the C64\'s screen, as the debugger stands' : 'the run\'s screen, as the debugger stands'} doc={s.doc} codesAt={s.codesAt} colorsAt={s.colorsAt} lang={lang} toast={toast} onClose={close}
+            note={s.bitmap ? 'The VIC shows a bitmap now ($D011 bit 5): the screen\'s bytes are the bitmap\'s colours, drawn here as characters.' : s.doc.font ? 'The characters are the program\'s own, from where $D018 has the character set.' : null}
+            live={w => writeScreenDbg(w)} />;
+        }
+        if (screenEd.kind === 'block') {
+          const at = screenEd.at, n = at.codes.label ?? `the screen on line ${at.codes.line}`;
+          return <ScreenEditWindow what={`${n} in ${screenEd.file}`} doc={at.doc} codesAt={at.codes.addr} colorsAt={at.colors?.addr ?? null} lang={lang} toast={toast} onClose={close} takes={takes}
+            note={[at.doc.cells < 1000 ? `The block has ${at.doc.cells} bytes: ${Math.ceil(at.doc.cells / 40)} row${at.doc.cells > 40 ? 's' : ''} of the screen.` : '',
+              at.colors ? '' : at.codes.label ? `It has no colours: a block marked @block screen at the label ${at.codes.label}_colors would be them.` : 'It has no colours: its block has no label, which the block of its colours is named after (name_colors).',
+              at.colors && !(at.border && at.background) && at.codes.label ? `Its border and background are kept where the source gives ${at.codes.label}_border and ${at.codes.label}_background a number.` : ''].filter(Boolean).join(' ') || null}
+            apply={(was, now) => applyScreen(screenEd, was, now)} />;
+        }
+        const into = screenEd.into;
+        return <ScreenEditWindow what={into ? `a new screen for ${into.path}` : 'a new screen'} doc={screenEd.doc} lang={lang} toast={toast} onClose={close} takes={takes}
+          note={into ? null : 'No source is open to put it in: save it as a file, or copy it as source (File).'}
+          insert={into ? { name: freeScreenName(), names: new Set(check?.names.keys() ?? []), where: `${into.path}, where the caret is`,
+            run: async (doc, name) => { const s = screenDocSource(doc, name, lang); const ok = await insertBlock({ text: s.text, labelLine: s.labelLine, file: null, what: `screen ${name}` }, into); if (ok) setScreenEd(null); return ok; } } : null} />;
+      })()}
       {condRow && (() => {
         const s = rowSrc(condRow), line = s?.t === 'line' ? s : null;
         return <BreakCondModal addr={Math.max(0, condRow.addr)} cond={condRow.cond} names={asmDebugNames(listC)} onSave={saveCond} onClose={() => setCondAsk(null)}

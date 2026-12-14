@@ -33,6 +33,8 @@ import { runScreenSize, useScripts } from '../store/scripts';
 import { Splitter } from './Splitter';
 import { DebugFoldsCtx, DebugPanel, DebugSection, DebugValue, regsOf, type DebugFolds, type DebugRegs } from './ScriptDebug';
 import { ScriptScreenPanel } from './ScriptScreen';
+import { ScreenEditWindow } from './ScreenEdit';
+import { machineScreen, machineScreenWrite, type MachineScreen, type ScreenDocWrite } from '@mimir/core';
 import { secondsText, type LoadPlace } from './LoadTimeline';
 import { MediaSwitch } from './MediaSwitch';
 import { DirSwitch, backKey, unseen, useAltHeld, useDebugDir } from './DebugDir';
@@ -373,6 +375,9 @@ export interface ReasmDebugger {
   /** stopped: the PC put on the listing's instruction at `a` (a cartridge: one of the bank it shows now) */
   setPcAt: (a: Addr) => void;
   poke: (a: Addr, bytes: readonly number[]) => void;
+  /** stopped: what the screen editor drew, written into the machine's screen (spec 10.9: its screen codes where the
+   *  VIC has the screen, colour RAM, the border and the background, whatever is banked in) */
+  screenWrite: (writes: readonly ScreenDocWrite[]) => void;
   /** the machine's memory as it is this moment, running or stopped (the whole C64: its 64 KB of RAM, whatever is banked
    *  in over it; memory only: the program's memory), for the Cheats tab's search; null: not debugging. And a byte of
    *  it written, running or stopped */
@@ -923,6 +928,12 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     bytes.forEach((b, i) => d.m.poke((a + i) & 0xffff, b & 0xff));
     changed(d);
   };
+  const screenWrite = (writes: readonly ScreenDocWrite[]) => {
+    const d = dbgRef.current; if (!d || busyRef.current || !writes.length) return;
+    before(d);
+    machineScreenWrite(d.m, writes);
+    changed(d);
+  };
   const runTo = (a: Addr) => {
     const d = dbgRef.current;
     if (!d) { void start(null, false, a); return; }
@@ -1274,7 +1285,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   return {
     on: !!dbg, busy, whole: dbg?.m instanceof AsmC64, timed: busy && timed, follow, setFollow, pc, site, place, liveAt: idle && place?.kind === 'live' ? place.at : null, atBp: !!idle && !!place && host.breakpoints.has(place.addr) && !host.breakOff.has(place.addr), kind, setKind, live, seen, joy, setJoy, stopWritten, setStopWritten, entered, takeMemory,
     loadStops, switchLoadStop, clearLoadStops, loadMenu, goToTime,
-    start, now, steps, runTo, driveRunTo, driveStep, runToLine, showAt, look, pcFlash, setReg, setPcAt, poke, ram, pokeRam, cover, condNow, watchNext: watchNextNow, resetProfile, step, over, out, loop, cont, pause, stop, back, backOver, backOut, goBack, runBack, backward: busy && backward, canBack: !!idle && idle.m instanceof AsmC64 && idle.m.canStepBack, canBackOut: !!idle && idle.m instanceof AsmC64 && idle.m.canOutBack, d: dbg, host, c64Keys, c64Release,
+    start, now, steps, runTo, driveRunTo, driveStep, runToLine, showAt, look, pcFlash, setReg, setPcAt, poke, screenWrite, ram, pokeRam, cover, condNow, watchNext: watchNextNow, resetProfile, step, over, out, loop, cont, pause, stop, back, backOver, backOut, goBack, runBack, backward: busy && backward, canBack: !!idle && idle.m instanceof AsmC64 && idle.m.canStepBack, canBackOut: !!idle && idle.m instanceof AsmC64 && idle.m.canOutBack, d: dbg, host, c64Keys, c64Release,
     canFreeze: dbg?.m instanceof AsmC64 && dbg.m.canFreeze, freeze, reset,
     takeSnap, snapWhy: snapWhyOf(dbg), snaps, goSnap, lastSnap, dropSnaps, snapTake, snapGo,
   };
@@ -1547,7 +1558,10 @@ export function ReasmDebugSide({ g, names: plain, rowWidth }: { g: ReasmDebugger
   const pic = useRun(s => s.pic);
   useRun(s => s.tick);
   const side = useRun(s => s.side), rate = useRun(s => s.rate), markReq = useRun(s => s.mark);
+  // the screen editor (spec 10.9), open on the machine's screen as it stood when its pencil was clicked
+  const [screenEd, setScreenEd] = useState<MachineScreen | null>(null);
   const d = g.d;
+  useEffect(() => { if (!d) setScreenEd(null); }, [d]);
   if (!d) return null;
   const { nameOf, addrText, labels, toast, watches } = g.host;
   // the tabs' keys: the arrows go to the other tab, as in a row of tabs
@@ -1626,9 +1640,15 @@ export function ReasmDebugSide({ g, names: plain, rowWidth }: { g: ReasmDebugger
             keys={m instanceof AsmC64 ? { onKey: g.c64Keys, onBlur: g.c64Release, ...(g.busy ? { hint: 'Click the screen and type: the keys go to the C64\'s keyboard.', more: `Esc is RUN/STOP, Alt is C=, Tab is CTRL.${g.joy ? ` The arrow keys are the joystick in port ${g.joy}, Right Ctrl its fire button.` : ''}` }
               : { hint: `Stopped on raster line ${m.m.vic.line}, cycle ${m.m.vic.lineCycle}.`, more: 'The picture down to that line is this frame\'s, below it the VIC\'s registers as they are now. Continue (Ctrl+Enter) runs the C64; click the screen and type for its keyboard.' }) } : null}
             onExtended={v => setC64({ extended: v })} onZoom={z => setC64({ zoom: z })} onMag={x => setC64({ mag: x })} onSize={sz => setC64({ size: sz })}
+            edit={{ run: () => setScreenEd(machineScreen(m)), why: g.busy ? 'Edit the screen: pause the run first (the screen editor writes into the machine while it stands still)' : null,
+              title: m instanceof AsmC64 ? 'Edit the screen: the screen editor on the C64\'s screen as it stands, the 40 × 25 characters where the VIC has them and their colours. What is drawn there is written into the C64\'s memory as it is drawn (the screen, colour RAM, $D020, $D021), and Continue runs on with it'
+                : 'Edit the screen: the screen editor on the run\'s screen as it stands. What is drawn there is written into the run\'s memory as it is drawn ($0400, $D800, $D020, $D021)' }}
             onCopy={t => void navigator.clipboard.writeText(t).then(() => toast('Copied the screen\'s text', 'ok'))} onClose={() => setC64({ open: false })} toast={toast} />
         </div>
       </>}
+      {screenEd && <ScreenEditWindow what={m instanceof AsmC64 ? 'the C64\'s screen, as the debugger stands' : 'the run\'s screen, as the debugger stands'} doc={screenEd.doc} codesAt={screenEd.codesAt} colorsAt={screenEd.colorsAt}
+        note={screenEd.bitmap ? 'The VIC shows a bitmap now ($D011 bit 5): the screen\'s bytes are the bitmap\'s colours, drawn here as characters.' : screenEd.doc.font ? 'The characters are the program\'s own, from where $D018 has the character set.' : null}
+        live={w => g.screenWrite(w)} lang={(g.host.project as { settings?: { assembler?: string } }).settings?.assembler === '64tass' ? '64tass' : 'kickass'} toast={toast} onClose={() => setScreenEd(null)} />}
     </div>
   );
 }

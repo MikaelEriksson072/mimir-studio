@@ -1,7 +1,8 @@
 /* =====================================================================
  * C64 checks of an Assembler project's program (spec 10.7): what the assembler cannot see and the analysis can, from
  * the program as it is loaded and the VIC evidence of its code (5.9). Graphics the VIC does not see (outside the VIC
- * banks the program shows, under the character ROM, not aligned), sprite pointers that show no sprites, bytes LOAD
+ * banks the program shows, under the character ROM, not aligned; a screen only where the program points the VIC's
+ * screen matrix at it, since a screen is as often bytes the program copies to $0400), sprite pointers that show no sprites, bytes LOAD
  * writes into the I/O registers, code under a ROM the program never banks out, and bytes over the zero page, the stack
  * and the KERNAL's work area. Each is said at its first byte; the Assembler puts it on the line that writes it.
  * ===================================================================== */
@@ -28,10 +29,14 @@ export function asmC64Notes(A: Pick<AnalysisResult, 'mem' | 'owner' | 'insLen' |
   const bankList = banks.map(bankText).join(', ');
 
   // graphics the VIC does not see
+  /** where the screen matrix is in a VIC bank, by each value the program writes to $d018 (none: as the C64 starts) */
+  const matrices = (A.vic.d018.size ? [...A.vic.d018] : [0x15]).map(v => ((v >> 4) & 15) * 0x400);
   for (const b of A.blocks) {
     const g = GFX[b.type];
     if (!g) continue;
     const bank = b.start >> 14, where = range(b.start, b.end);
+    // (a screen the VIC is never pointed at is bytes the program copies to the screen: where they are is its own choice)
+    if (b.type === 'screen' && !matrices.some(m => (bank << 14) + m < b.end && (bank << 14) + m + 0x400 > b.start)) continue;
     if (!A.vic.banks.has(bank)) out.push({ addr: b.start, end: b.end, level: 'warning', msg: `${g.what} at ${where} in VIC bank ${bankText(bank)}, but the program shows bank ${bankList} ($dd00): the VIC does not see ${b.type === 'sprite' ? 'them' : 'it'} there` });
     const off = b.start & 0x3fff, offEnd = off + (b.end - b.start);
     if ((bank === 0 || bank === 2) && off < 0x2000 && offEnd > 0x1000) out.push({ addr: b.start, end: b.end, level: 'warning', msg: `${g.what} at ${where}: in VIC bank ${bank} the VIC sees the character ROM at ${range(bank * 0x4000 + 0x1000, bank * 0x4000 + 0x2000)}, not the bytes there` });

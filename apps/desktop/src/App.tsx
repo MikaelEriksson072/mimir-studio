@@ -5930,7 +5930,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     { id: 'name-known', label: suggested.length ? `Name the ${suggested.length} routine${suggested.length === 1 ? '' : 's'} known from other projects (${suggested.slice(0, 3).map(m => m.name).join(', ')}${suggested.length > 3 ? ' …' : ''})` : 'Name the routines known from other projects (none here)', run: () => nameKnown() },
     { id: 'learn-project', label: `Learn the routines named in this project, so other projects get their names suggested (Mimir knows ${library.length})`, run: learnThisProject },
   ];
-  const asmAsk = (what: 'run' | 'build' | 'debug' | 'debugger' | 'block' | 'ultimate' | 'breaks') => useAsmLink.getState().request(what);
+  const asmAsk = (what: 'run' | 'build' | 'debug' | 'debugger' | 'block' | 'ultimate' | 'breaks' | 'screen') => useAsmLink.getState().request(what);
   const asmTool2 = stored.asm?.lang === '64tass' ? '64tass' : 'KickAss.jar';
   const commands: Command[] = asmMode ? [
     { id: 'tab-asm', label: 'Show the Assembler: the project\'s sources, checked as you type', run: () => setUi({ tab: 'asm' }) },
@@ -5963,6 +5963,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     ...ultimateCommands,
     { id: 'asm-debugger', label: `Run in ${debuggerName}: build the main file with ${asmTool2} and start it there with the sources and the breakpoints`, key: 'Shift+F5', run: () => asmAsk('debugger') },
     { id: 'asm-block', label: 'Insert a block where the caret is: sprites, a charset, a bitmap, a screen, music or data (from the library, a file, or empty .byte lines)', run: () => { setUi({ tab: 'asm' }); asmAsk('block'); } },
+    { id: 'asm-screen-editor', label: 'Screen editor: draw a screen of 40 × 25 characters and its colours (the screen block the caret is in, or a new one put in the source); debugging, the C64\'s screen as it stands', run: () => { setUi({ tab: 'asm' }); asmAsk('screen'); } },
     { id: 'asm-comment', label: 'Insert a comment block above the caret\'s line: a routine\'s, a file\'s header, a section … from a template, or one of your own design', run: () => { setUi({ tab: 'asm' }); useAsmLink.getState().request('block', { comment: true }); } },
     ...allCommands.filter(c => ASM_COMMANDS.has(c.id) || c.id.startsWith('script-run-')),
   ] : allCommands;

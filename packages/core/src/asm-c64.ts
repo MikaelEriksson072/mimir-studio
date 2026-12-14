@@ -1091,6 +1091,7 @@ export class AsmC64 {
       case 'reset': this.resetNow(); break;
       case 'poke': this.m.write(i.a, i.v); break;
       case 'ram': this.m.ram[i.a] = i.v; break;
+      case 'io': this.ioIs(i.a, i.v); break;
       case 'reg': this.cpu[i.reg] = i.value; break;
       case 'mark': this.wmark = this.m.icount; break;
       case 'profile': this.profile.reset(); break;
@@ -1496,6 +1497,17 @@ export class AsmC64 {
   /** a byte of the RAM itself written by hand, whatever is banked in over it (a cheat's: the code it is written over may
    *  be under a ROM or the I/O when it is written) */
   pokeRam(a: Addr, v: number): void { this.m.ram[a & 0xffff] = v & 0xff; this.screens.poked(a & 0xffff); this.past?.note({ kind: 'ram', a: a & 0xffff, v: v & 0xff }); }
+  /** a byte of the I/O itself written by hand, whatever is banked in at $d000-$dfff when it is written (the screen
+   *  editor's: a colour of colour RAM, a register of the VIC, while the program has RAM or the character ROM there).
+   *  A VIC register changes the picture from the cycle the beam stands at. Other I/O is written as poke writes it. */
+  pokeIo(a: Addr, v: number): void { this.ioIs(a & 0xffff, v & 0xff); this.past?.note({ kind: 'io', a: a & 0xffff, v: v & 0xff }); }
+  private ioIs(a: Addr, v: number): void {
+    const m = this.m;
+    if (a >= 0xd800 && a < 0xdc00) m.color[a & 0x3ff] = v & 15;
+    else if (a >= 0xd000 && a < 0xd400) { m.vic.write(a & 0x3f, v, 0); m.onVicWrite?.(a & 0x3f, v, m.cycles, this.cpu.pc); }
+    else m.write(a, v);
+    this.wrote = false; this.screens.poked(a);
+  }
 
   /** The squares of the screen that are watched from now on (spec 13.2g; `off`: switched off, followed and never a
    *  stop). A debugger's: set again after the machine is set back in time, which puts them back as they were then. */

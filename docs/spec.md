@@ -187,10 +187,11 @@ mimir-studio/
 │     ├─ components/AsmExport.tsx        Export: programmet, ett adressområde eller en fil som .bin, .prg, .asm, VICE-etiketter, C, BASIC … (10.7)
 │     ├─ components/HwRegisterTip.tsx    rutan med ett I/O-registers bitar, en vektor eller en ROM-rutins parametrar i listningen (14.3)
 │     ├─ components/AsmEditorZones.tsx   bilderna av sprites/tecken och makrolistan i varje editor (den första och den delade) (10.7)
+│     ├─ components/ScreenEdit.tsx       skärmeditorn: fönstret där en textskärm ritas och skrivs, i debugläget och i ett Assembler-projekt (10.9)
 │     ├─ store/asmlink.ts          Assembler-projektet i projektfönstret: programmet till vyerna, visa en rad, Run (10.7)
 │     ├─ components/{CodeLibView, CodeLibDialog, CodeLibExportDialog}.tsx, store/codelib.ts   makro- och kodbiblioteken: vyn, dialogen och exporten (10.8)
 │     ├─ monaco/{kickass-language.ts, theme.ts, providers.ts}
-│     └─ styles/{tokens.css, app.css, views.css, scripts.css, library.css, assembler.css, debugger.css, media.css, cheats.css, files.css, tailwind.css}   färgerna, appens stilar i den ordning main.tsx läser in dem (ordningen är kaskadens), Tailwind sist
+│     └─ styles/{tokens.css, app.css, views.css, scripts.css, library.css, assembler.css, debugger.css, media.css, cheats.css, files.css, screenedit.css, tailwind.css}   färgerna, appens stilar i den ordning main.tsx läser in dem (ordningen är kaskadens), Tailwind sist
 ├─ packages/core/
 │  ├─ src/cpu/{opcodes.ts, decode.ts}
 │  ├─ src/c64/{symbols.ts, ioregs.ts, hwinfo.ts, basic.ts, prg.ts, psid.ts}
@@ -210,6 +211,7 @@ mimir-studio/
 │  ├─ src/asm-cycles.ts            Assemblern: varje rads cykler, koden i valda rader (cyclePath) (10.7)
 │  ├─ src/asm-names.ts             Assemblern: var ett namn står och definieras (referenser, namnbyte, översikt) (10.7)
 │  ├─ src/asm-c64check.ts          Assemblern: C64-kontrollerna av programmet (VIC-bank, tecken-ROM, I/O, ROM) (10.7)
+│  ├─ src/screen-doc.ts            skärmeditorn: en textskärm som dokument, verktygen, stegen, källkoden, en skärm i källan och i en debuggad maskin (10.9)
 │  ├─ src/code-library.ts          makro- och kodbiblioteken: filformatet, makrona i en kod, kod gjord till makro, anropen, bokstavsgrupperna, sökningen (10.8)
 │  ├─ src/script-templates.ts      skriptmallarna: dekryptering och kryptering som spelen gör (10.3)
 │  ├─ src/script-debug.ts          en debugger för ett JavaScript-skript: `debug` (en session som stegar kod i skriptets minne, brytpunkter med villkor, bevakningar, stopp vid åtkomst, spår, profil; appens egna debuggers brytpunkter och Debug) (10.3)
@@ -5379,7 +5381,7 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   varningar (eller upplysningar) på raden som skriver den första byten: grafik (sprites, en teckenuppsättning, en bitmap,
   en skärm, som källan markerar dem) i en VIC-bank programmet inte visar (`$dd00`; bank 0 om det aldrig väljer någon),
   under tecken-ROM:en (`$1000-$1fff` i bank 0 och 2) eller inte justerad (sprites på $40, en teckenuppsättning på $800, en
-  bitmap på $2000, en skärm på $400); en spritepekare koden skriver som visar något programmet inte laddar, eller bytes
+  bitmap på $2000, en skärm på $400; en skärm bara där programmet pekar skärmmatrisen på den, 10.9); en spritepekare koden skriver som visar något programmet inte laddar, eller bytes
   som inte är markerade som sprites; bytes i `$d000-$dfff` (också nollorna i en lucka mellan programmets delar), som
   LOAD skriver in i VIC:ens, SID:ens, färg-RAM:ens och CIA:ornas register; kod under BASIC- eller KERNAL-ROM:en när
   programmet aldrig skriver `$01`; och (en upplysning) bytes i `$0002-$03ff`, där LOAD och RUN har sina saker. Antalet
@@ -7199,6 +7201,104 @@ mapparna läses och skrivs bara av huvudprocessen (`electron/main/code-library.t
     - I hela C64:an: raster-IRQ:n på sin rad; den stabila på cykel 9 på rad 129 i 40 bilder trots upp till 7 cyklers
       jitter; multiplexern med 16 sprites i VIC:ens bild och 8 avbrott per bild; scrollern; musiken med vald låt och
       ett spel per bild.
+
+### 10.9 Skärmeditorn
+
+En **skärmeditor** för C64:ans textskärm (2026-12-14): 40 × 25 tecken som man ritar i med musen och skriver i med
+tangentbordet, i ett fönster över hela appen tills det stängs. Det är samma editor på två ställen: i debugläget är
+skärmen maskinens, och i ett Assembler-projekt är den en del av källkoden. Dokumentet och allt som görs med det står i
+`packages/core/src/screen-doc.ts` (inget av det behöver fönstret); fönstret är `components/ScreenEdit.tsx`
+(`ScreenEditWindow`, `styles/screenedit.css`, klasserna `sed-…`).
+
+- **Var den öppnas.**
+  - **Debugläget** (re-assemblerns debugger, 13.2c, och ett Assembler-projekts, 10.7; i minnet eller i hela C64:an):
+    pennan i C64-skärmens huvud (*Edit the screen*), när körningen står still. Medan den går är pennan avstängd och
+    säger varför (*pause the run first*): editorn skriver i en maskin som står.
+  - **Assembler-läget**: knappen med pennan i Assemblerns verktygsrad (*Screen editor*, före *C64 screen*; paletten
+    *Screen editor: draw a screen of 40 × 25 characters …*). Står markören i ett block som källan markerar
+    `@block screen` (eller i blocket med dess färger) öppnas den skärmen; annars en ny, tom skärm som sätts in där
+    markören står. Pennan i C64-skärmens huvud öppnar, när ingenting debuggas, en ny skärm som börjar som skärmen den
+    senaste körningen lämnade.
+- **Fönstret.** Verktygen till vänster, skärmen i mitten (i hela pixlar, så stor som får plats, med ramen i
+  ramfärgen), tecknen och färgerna till höger, en statusrad underst. Alla tangenter är editorns medan den är öppen:
+  appens och debuggerns egna gör ingenting så länge.
+  - **Verktyg**: *Draw* (D) ritar det valda tecknet och den valda färgen i varje ruta pekaren dras över (utan luckor
+    när den dras fort); *Line* (L) en linje mellan två rutor; *Box* (B) en rektangels kant, eller hela med *Filled
+    box*; *Fill* (F) rutan och alla rutor intill som är som den (samma tecken och färg); *Type* (T) skriver där
+    markören står; *Select* (S) markerar en del av skärmen. Linjen och rektangeln visas medan man drar.
+  - **Pennan skriver** tecken, färger eller båda (*Characters*, *Colours*): med bara *Colours* färgas det som står
+    där om, med bara *Characters* behåller rutorna sina färger. Minst en av dem är på.
+  - **Tecknet** väljs i teckenuppsättningens 256 tecken (16 per rad efter skärmkod, den nedre halvan inverterad) och
+    **färgen** bland C64:ans 16. Tre knappar säger vad en klickad färg sätter: *Pen*, *Background* (`$D021`) eller
+    *Border* (`$D020`). Ett högerklick (eller Alt+klick) på en ruta tar dess tecken och färg till pennan.
+  - **Skriva** går som på C64:an (`screenDocTyped`): en bokstav är bokstaven, med Shift det skiftade tecknet (ett
+    grafiktecken i den stora teckenuppsättningen), siffror och skiljetecken som de står; `@ [ £ ] ^ _` ger C64:ans
+    tecken på de platserna. Piltangenterna, Home och End flyttar markören, Return går till nästa rads början,
+    Backspace tar bort tecknet före, Delete tecknet under. *Reversed* (R) skriver inverterat, som efter RVS ON. Esc
+    lämnar skrivandet.
+  - **Markera, kopiera, klistra in**: Ctrl+C kopierar det markerade, Ctrl+X klipper ut det (blanksteg kvar), Del
+    tömmer det, Ctrl+A markerar allt. Ctrl+V hänger det kopierade vid pekaren; ett klick sätter ner det (flera klick
+    sätter ner det flera gånger), Esc släpper det. Det kopierade finns kvar mellan skärmarna man redigerar, så en del
+    av en debuggad C64:as skärm kan klistras in i en skärm i källkoden.
+  - **Ångra**: Ctrl+Z tar tillbaka ett steg och Ctrl+Y (eller Ctrl+Shift+Z) gör om det (`ScreenDocEdit`); ett drag med
+    pennan är ett steg, liksom en skärm som tas in i en annans ställe. *Clear* tömmer skärmen i ett steg.
+  - **Visning**: rutnät (G), den lilla teckenuppsättningen (*Lower case*) och läget (*Mode*: text, multicolor-text
+    där en färg 8-15 ritar tecknet i pixelpar, eller utökad bakgrundsfärg där skärmkodens två högsta bitar väljer
+    bakgrund; `screenDocPixels` ritar alla tre). Tecknen är tecken-ROM:ens (VICE:s, som i resten av appen; annars
+    appens inbyggda), eller programmets egna när den debuggade maskinen har en egen teckenuppsättning.
+  - **Statusraden** säger rutan under pekaren: kolumn och rad, adressen där dess skärmkod står (i maskinen, eller i
+    programmet för en skärm i källkoden), skärmkoden, färgen och färgens adress. Skärmens text finns också som text
+    för skärmläsare.
+  - **File**: *Open a file…* läser en skärm ur en fil (1000 byte är tecknen, 2000 tecknen och sedan färgerna, med
+    eller utan laddadress; `screenDocFromBytes`) i den här skärmens ställe, i ett steg. *Save as source*, *Save the
+    characters*, *Save the colours*, *Save both in one file* och *Save as an image* sparar skärmen på datorn; *Copy
+    as source* lägger källkoden på urklipp. I ett Assembler-projekt finns också *Take the C64 screen as the last run
+    left it*.
+- **I debugläget är skärmen maskinens** (`machineScreen`, `machineScreenWrite`). Den läses där VIC:en har den:
+  tecknen i skärmmatrisen (`$D018` och CIA 2:s bank), färgerna i färg-RAM, ramen och bakgrunden ur `$D020` och
+  `$D021`, läget ur `$D011` och `$D016` (läget kan inte ändras här: det är VIC:ens). Det man ritar skrivs i maskinen
+  medan man ritar, och Ctrl+Z skriver tillbaka det som stod där. I hela C64:an skrivs tecknen i RAM, och färgerna och
+  de två registren i I/O-området oavsett vad `$01` har bankat in (`AsmC64.pokeIo`; skrivningen hör till körningens
+  förflutna, så att ett steg bakåt och framåt igen gör den på nytt). I minnesläget skrivs de på körningens skärm, som
+  är minnet på `$0400` och `$D800`. Visar VIC:en en bitmap sägs det: skärmens byte är då bitmappens färger.
+  Ingenting skrivs i källkoden eller i projektet: det är maskinen som ändras, och nästa körning börjar som förut.
+- **I ett Assembler-projekt är skärmen källkod.**
+  - **En skärm i källan** (`asmScreenAt`) är ett block markerat `@block screen` som skriver bytes, högst 1000 (ett
+    kortare block är skärmens första rader; resten är streckat och går inte att rita i). Dess **färger** är blocket
+    `@block screen` vid etiketten *skärmens etikett*`_colors` (också `_colours`, `_color`, `_colour`, `_col`), och
+    dess **ram och bakgrund** är namnen *etikett*`_border` och *etikett*`_background` (eller `_bg`) när källan ger
+    dem ett tal. Saknas färgblocket har skärmen inga färger och editorn ritar bara tecken; det sägs under fönstrets
+    huvud.
+  - ***Apply*** (Ctrl+S) skriver det som ändrats sedan skärmen lästes in i raderna som skriver bytesen: varje
+    `.byte`-rad får det nya värdet på sin plats, skrivet som värdet stod (`asmWriteBytes`, samma som när man ritar i
+    Graphics), i ett steg som Ctrl+Z i kodeditorn tar tillbaka. Ramen och bakgrunden skrivs i raden som ger namnet
+    dess tal (`asmConstEdit`: `.label`, `.const`, `.var` eller `namn = tal`; talet behåller sin form och radens
+    kommentar står kvar). En byte som inte skrivs av en `.byte`-rad eller en binärfil (till exempel `.text` eller en
+    loop) ändras inte, och ett meddelande säger var; en färg utan namn i källan likaså.
+  - **En ny skärm** får ett namn i fönstrets huvud (*Name*; `screen`, `screen2` … föreslås, och ett namn programmet
+    redan har tas inte). ***Insert*** (Ctrl+S) sätter in den där markören står (`screenDocSource`): skärmkoderna vid
+    namnet och färgerna vid *namn*`_colors`, vart och ett ett block markerat `@block screen` med en rad om 40 `.byte`
+    per skärmrad, och ramen och bakgrunden som *namn*`_border` och *namn*`_background` (`.label` i Kick Assembler,
+    så att kod ovanför kan använda dem; `namn = tal` i 64tass). Ett steg att ångra i filen. Graphics och Memory
+    visar blocken som skärmar, och markören står sedan i skärmens block, så knappen öppnar den igen.
+  - Stängs editorn med något ritat som inte står i källan frågar den först (*Apply and close*, *Close without it*,
+    *Keep editing*).
+- **C64-kontrollerna och en skärm som kopieras** (`asmC64Notes`, 10.7). En skärm i källan är oftast bytes som
+  programmet kopierar till `$0400`, och då är det programmets sak var de står. Kontrollerna av VIC-bank, tecken-ROM
+  och justering görs därför för en skärm bara där programmet pekar VIC:ens skärmmatris på den: där något värde det
+  skriver till `$D018` (inget alls: `$15`, som C64:an startar) lägger matrisen i skärmens egen bank över blocket.
+  Förut varnade varje skärm som inte låg på en multipel av `$400`, alltså varje skärm editorn satte in.
+- **Avgränsningar** (inte byggt): skärmeditorn finns inte i Scripts-flikens debugger; de tre extra bakgrundsfärgerna
+  (`$D022`-`$D024`) visas som maskinen har dem men ändras inte; ett färgblock skapas inte åt en skärm i källan som
+  saknar ett; en skärm i en `.text`-rad eller en binärfil med annat än rena bytes skrivs inte tillbaka; bara
+  textskärmar (bitmappar ritas i Graphics); ingen egen teckenuppsättning väljs för en skärm i källan (den ritas med
+  ROM:ens); inget PETSCII-filformat (`.pet`, `.c`, PETSCII-editorers egna) läses eller skrivs.
+- **Prövat**: `core/test/screen-doc.test.ts` (ritningen i de tre lägena, verktygen, stegen, filerna, källkoden fram
+  och tillbaka i båda assemblerarna, en skärm i minnesmaskinen och i hela C64:an med skärmen flyttad och I/O bankat
+  ut), `core/test/asm-c64check.test.ts` (en skärm som kopieras, en som visas på plats) och
+  `e2e/screen-edit.spec.ts` (en ny skärm ritad och insatt, skärmen i källan ändrad och skriven tillbaka, körningens
+  skärm ritad i medan debuggern står, i Assemblern och i re-assemblerns debugger, och den senaste körningens skärm
+  tagen in i källans).
 
 ## 11. Kick Assembler-generatorn
 

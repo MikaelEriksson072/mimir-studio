@@ -17,7 +17,8 @@
  * runs on in its time: slower than a C64, as a C64, or Turbo. Under the picture of a whole C64 with a disk drive or a
  * datasette, the timeline of what they did (LoadTimeline: Timeline in Views, and its lanes each on its own). The camera in its head takes a picture
  * of the screen as it is and saves it on the computer: as an image, or made a bitmap (core's screen-shot.ts) in the
- * formats the Graphics tab saves a bitmap in. Before anything has run, the Assembler's
+ * formats the Graphics tab saves a bitmap in. The pencil in its head opens the screen editor (ScreenEdit.tsx) on the
+ * screen: a debugged machine's, or in an Assembler project a screen of the source. Before anything has run, the Assembler's
  * shows the C64's screen after a reset (resetIdle), the others an empty screen. */
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -145,6 +146,10 @@ export interface ScriptScreenProps {
   resetIdle?: boolean;
   /** says how saving a picture of the screen went (the head's camera) */
   toast?: (msg: string, kind: ToastKind) => void;
+  /** the screen editor (spec 10.9): the head's pencil opens it (`run`), `title` says on what: debugging, the machine's
+   *  screen as it stands, written as it is drawn; in an Assembler project, a screen of the source. `why`: it cannot
+   *  be opened now, and why */
+  edit?: { run: () => void; title: string; why?: string | null } | null;
 }
 
 /** a picture taken of the screen (the head's camera): the screen as it was then, a C64 colour a pixel and as it is
@@ -526,7 +531,7 @@ function Picture({ base, cursor, scale, dpr, label, beam = null, lines = null, a
   );
 }
 
-export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, size, live, onExtended, onZoom, onMag, onSize, onCopy, onClose, picture = null, frame = 0, keys = null, tools = null, bar = null, cart = null, beam = null, lines: vicLines = null, writes = null, writesOn = true, onWritesOn, writeWhere = null, onWrite = null, raster = false, onRaster, sprites = null, spritesOn = false, onSpritesOn, onRasterLine = null, regsAt = null, speed = 1, onSpeed, rate = null, media = null, loadsOn = true, onLoadsOn, lanes = ALL_LANES, onLanes, onLoadAddr = null, onLoadMenu = null, backOn = true, onBackOn, onLoadGo = null, resetIdle = false, squares = null, onSquare = null, markReq = 0, toast }: ScriptScreenProps) {
+export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, size, live, onExtended, onZoom, onMag, onSize, onCopy, onClose, picture = null, frame = 0, keys = null, tools = null, bar = null, cart = null, beam = null, lines: vicLines = null, writes = null, writesOn = true, onWritesOn, writeWhere = null, onWrite = null, raster = false, onRaster, sprites = null, spritesOn = false, onSpritesOn, onRasterLine = null, regsAt = null, speed = 1, onSpeed, rate = null, media = null, loadsOn = true, onLoadsOn, lanes = ALL_LANES, onLanes, onLoadAddr = null, onLoadMenu = null, backOn = true, onBackOn, onLoadGo = null, resetIdle = false, squares = null, onSquare = null, markReq = 0, toast, edit = null }: ScriptScreenProps) {
   // (a C64's picture is the VIC's: never extended)
   const extended = wantExtended && !picture;
   // the raster beam over the VIC's picture, while the Raster switch is on; debugging, a click on a line runs to it
@@ -912,6 +917,7 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
         {cart && <button ref={cartBtn} className={cx('icon-btn c64s-cart-btn', cart.now && 'on')} aria-label="Cartridge" aria-haspopup="menu" aria-expanded={!!cartAt}
           title={cart.now ? `Cartridge: ${cart.now} is in the C64's expansion port${cart.own ? '' : `, attached to Mimir's C64: ${cart.leave ? 'the whole C64 starts from its reset, the program in memory' : 'the whole C64 is taken to READY with it, past its start menu, and the program is started there'}. Its menu detaches it`}${cart.freezer ? ', and presses its freeze button' : ''}` : 'Cartridge: attach a cartridge image (.crt) to Mimir\'s C64, an Action Replay or another freezer, a fast loader, a monitor. The whole C64 is then switched on with it in its expansion port and taken to READY, past the cartridge\'s start menu, where the program is started as before; or the start is left to the cartridge'}
           onClick={openCart}><Icon name="cartridge" size={14} /></button>}
+        {edit && <button className="icon-btn c64s-edit-btn" aria-label="Edit the screen" disabled={!!edit.why} onClick={edit.run} title={edit.why ?? edit.title}><Icon name="pencil" size={14} /></button>}
         {hasViews && <button ref={viewsBtn} className={cx('icon-btn c64s-views-btn', overOn && 'on')} aria-label="Views" aria-haspopup="dialog" aria-expanded={!!views}
           title="Views: what is shown over the picture (Raster, Writes, Sprites), a square to watch, and the timeline under it, its lanes each on its own (Disk drive, Disk map, Tape, Memory, Screen history), and Rewind"
           onClick={openViews}><Icon name="sliders" size={14} /></button>}

@@ -1,0 +1,73 @@
+/* The C64 screen editor (ScreenEdit.tsx, spec 10.9): over the window, its tools at the left, the screen in the middle
+ * (as big as whole pixels allow) and the characters and colours to draw with at the right. */
+.sed { position: fixed; inset: 0; z-index: 47; display: flex; flex-direction: column; background: var(--bg); color: var(--fg); font-size: 12.5px; outline: none; }
+.sed-head { display: flex; align-items: center; gap: 8px; flex: none; min-height: 40px; padding: 4px 8px 4px 14px; border-bottom: 1px solid var(--line); background: var(--panel); white-space: nowrap; }
+.sed-head .pill { margin-left: 0; flex: none; }
+.sed-title { font-weight: 600; }
+.sed-what { color: var(--fg-2); overflow: hidden; text-overflow: ellipsis; min-width: 40px; }
+.sed-live { border-color: color-mix(in srgb, var(--live) 60%, transparent); color: var(--live); }
+.sed-dirty { border-color: color-mix(in srgb, var(--warn) 60%, transparent); color: var(--warn); }
+.sed-sep { width: 1px; height: 18px; background: var(--line-2); flex: none; }
+.sed-menu-at { position: relative; flex: none; }
+.sed-menu { left: auto; right: 0; z-index: 3; min-width: 250px; }
+.sed-menu-sep { height: 1px; margin: 4px 6px; background: var(--line); }
+.sed-name { display: inline-flex; align-items: center; gap: 6px; flex: none; color: var(--fg-2); }
+.sed-name input { width: 170px; height: 24px; padding: 0 7px; border-radius: 5px; border: 1px solid var(--line-2); background: var(--panel-2); color: var(--fg); font: 12px var(--font-code); }
+.sed-name input:focus { outline: none; border-color: var(--accent); }
+.sed-name input.bad { border-color: var(--err); }
+.sed-apply kbd { background: transparent; border-color: color-mix(in srgb, var(--accent-ink) 35%, transparent); color: inherit; }
+.sed-note { display: flex; align-items: center; gap: 7px; flex: none; margin: 0; padding: 5px 14px; border-bottom: 1px solid var(--line); color: var(--fg-2); font-size: 12px; }
+.sed-note.bad { color: var(--warn); }
+.sed-ask { display: flex; align-items: center; gap: 8px; flex: none; padding: 7px 14px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--warn) 12%, var(--panel)); }
+.sed-ask > span { margin-right: 4px; }
+
+.sed-body { flex: 1; min-height: 0; display: flex; }
+.sed-tools { flex: none; width: 150px; display: flex; flex-direction: column; gap: 2px; padding: 10px 8px; border-right: 1px solid var(--line); background: var(--panel); overflow-y: auto; }
+.sed-tool { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: var(--fg-2); cursor: pointer; text-align: left; font-size: 12.5px; }
+.sed-tool > span { flex: 1; }
+.sed-tool:hover { background: var(--row-hover); color: var(--fg); }
+.sed-tool.on { background: var(--sel-strong); color: var(--fg); }
+.sed-group { display: flex; align-items: center; gap: 6px; margin: 10px 0 2px; padding: 0 4px; color: var(--fg-3); font-size: 10.5px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; }
+.sed-check { display: flex; align-items: center; gap: 7px; min-height: 24px; padding: 0 4px; color: var(--fg); cursor: pointer; user-select: none; }
+.sed-check kbd { margin-left: auto; }
+.sed-check input { accent-color: var(--accent); margin: 0; }
+.sed-dim { color: var(--fg-3); cursor: default; }
+.sed-field { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; padding: 0 4px; color: var(--fg-2); }
+.sed-select { height: 24px; border-radius: 5px; border: 1px solid var(--line-2); background: var(--panel-2); color: var(--fg); font-size: 12px; min-width: 0; }
+.sed-clear { margin-top: 10px; justify-content: center; }
+
+.sed-stage { flex: 1; min-width: 0; min-height: 0; display: grid; place-items: center; overflow: auto; background: var(--editor); }
+.sed-frame { flex: none; line-height: 0; box-shadow: var(--shadow); }
+.sed-pic { position: relative; cursor: crosshair; touch-action: none; user-select: none; }
+.sed-pic.tool-type { cursor: text; }
+.sed-pic.tool-fill { cursor: cell; }
+.sed-pic.pasting { cursor: copy; }
+.sed-pic canvas { display: block; image-rendering: pixelated; }
+.sed-grid, .sed-none, .sed-sel, .sed-ghost, .sed-caret, .sed-hover { position: absolute; pointer-events: none; }
+.sed-grid { inset: 0; background-image: linear-gradient(to right, rgb(255 255 255 / 0.13) 1px, transparent 1px), linear-gradient(to bottom, rgb(255 255 255 / 0.13) 1px, transparent 1px); mix-blend-mode: difference; }
+.sed-none { background: repeating-linear-gradient(45deg, rgb(0 0 0 / 0.55) 0 6px, rgb(0 0 0 / 0.35) 6px 12px); }
+.sed-hover { outline: 1px solid #fff; box-shadow: 0 0 0 2px rgb(0 0 0 / 0.7); }
+.sed-sel { outline: 2px dashed #fff; box-shadow: 0 0 0 2px rgb(0 0 0 / 0.75); background: rgb(255 255 255 / 0.08); }
+.sed-ghost { outline: 2px dashed var(--accent-hi); box-shadow: 0 0 0 2px rgb(0 0 0 / 0.75); }
+.sed-caret { background: rgb(255 255 255 / 0.75); mix-blend-mode: difference; animation: sed-blink 1s steps(1) infinite; }
+@keyframes sed-blink { 50% { opacity: 0; } }
+
+.sed-side { flex: none; width: 296px; display: flex; flex-direction: column; gap: 4px; padding: 4px 12px 10px; border-left: 1px solid var(--line); background: var(--panel); overflow-y: auto; }
+.sed-code { color: var(--fg); font-size: 12px; letter-spacing: 0; }
+.sed-one { width: 24px; height: 24px; margin-left: auto; image-rendering: pixelated; border: 1px solid var(--line-2); }
+.sed-chars { position: relative; flex: none; width: 272px; height: 272px; cursor: pointer; border: 1px solid var(--line-2); touch-action: none; }
+.sed-chars canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+.sed-char-on { position: absolute; width: 6.25%; height: 6.25%; outline: 2px solid var(--accent-hi); box-shadow: 0 0 0 3px rgb(0 0 0 / 0.8); pointer-events: none; }
+.sed-targets { display: flex; gap: 4px; }
+.sed-target { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 26px; padding: 0 4px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--panel-2); color: var(--fg-2); cursor: pointer; font-size: 12px; }
+.sed-target i { width: 12px; height: 12px; border-radius: 3px; border: 1px solid rgb(127 127 127 / 0.6); flex: none; }
+.sed-target.on { border-color: var(--accent); color: var(--fg); background: var(--sel); }
+.sed-colours { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; margin-top: 4px; }
+.sed-colour { height: 28px; border-radius: 5px; border: 1px solid rgb(127 127 127 / 0.5); cursor: pointer; padding: 0; }
+.sed-colour.on { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
+.sed-help { margin: 10px 0 0; color: var(--fg-3); font-size: 11.5px; line-height: 1.45; }
+
+.sed-status { display: flex; align-items: center; gap: 12px; flex: none; height: 26px; padding: 0 14px; border-top: 1px solid var(--line); background: var(--panel); color: var(--fg-2); font-size: 11.5px; white-space: nowrap; overflow: hidden; }
+
+/* the pencil in the C64 screen's head: the accent's colour where a click edits the screen */
+.c64s-edit-btn.on { color: var(--accent); }
