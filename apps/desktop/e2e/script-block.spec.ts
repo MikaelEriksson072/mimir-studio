@@ -332,3 +332,67 @@ test('a script block whose script gives code: its lines and bytes are written as
     await expect(lens('as its script and inputs make it')).toBeVisible();
   });
 });
+
+test('a script block where the caret is inside a { }: the dialog says where the block goes, a macro\'s lines are refused with what to do, a scope with a name takes it, and a label the sources have is said to be the block\'s own to write', async ({ workDir: work, app, page }) => {
+  // (the report: a sine table wanted, "the label sine_2 is not in the program" and "the sources have the name sine_2 already")
+  const dir = join(work, 'sbin');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'main.asm'), ['BasicUpstart2(start)', 'start:  rts', '.macro wait() {', '        nop', '}', 'main: {', '        rts', '}', ''].join('\n'));
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await page.locator('.scr-editor .view-lines').waitFor();
+  const editor = page.locator('.scr-editor'), insert = page.getByRole('dialog', { name: 'Insert block' });
+  const disk = () => readFileSync(join(dir, 'main.asm'), 'utf8');
+  const where = insert.getByLabel('Where the block goes');
+  const open = async (line: number | 'end') => {
+    await editor.locator('.view-lines').click();
+    await expect(editor.locator('.inputarea')).toBeFocused();
+    if (line === 'end') await page.keyboard.press('Control+End');
+    else { await page.keyboard.press('Control+Home'); for (let i = 1; i < line; i++) await page.keyboard.press('ArrowDown'); }
+    await page.getByRole('button', { name: 'Insert block' }).click();
+    await insert.getByRole('radio', { name: 'Script' }).click();
+  };
+
+  await test.step('inside a macro: said before the run, and the run says why nothing is written and where to put the caret', async () => {
+    await open(4);
+    await insert.getByLabel('Script', { exact: true }).selectOption({ label: 'Sine table, for a script block · JavaScript' });
+    await expect(where).toHaveText('The block goes in main.asm above line 4, the caret\'s line, inside the { } that line 3 starts (.macro wait() {) and line 5 ends: its names are known there, and outside it only where that part has a name (name.label).');
+    await insert.getByRole('button', { name: 'Try it' }).click();
+    await expect(insert.getByRole('alert')).toHaveText('the block would be inside the { } that main.asm line 3 starts (".macro wait() {"), and its lines are not assembled there (a macro\'s lines are assembled where the macro is used, an .if\'s when it is true): the label sine, the constant size would not be names of the program. Put the caret on a line outside it (below line 5, which ends it) and insert the block there. Nothing is written');
+    await expect(insert.getByRole('button', { name: 'Run and insert' })).toBeDisabled();
+    await shot(page, 'script-block-inside-macro');
+    await insert.getByRole('button', { name: 'Cancel' }).click();
+    expect(disk()).not.toContain('@script');
+  });
+
+  await test.step('inside a scope with a name: the block is written, and the names are said as the lines outside reach them', async () => {
+    await open(7);
+    await expect(where).toContainText('above line 7, the caret\'s line, inside the { } that line 6 starts (main: {) and line 8 ends');
+    await insert.getByRole('button', { name: 'Try it' }).click();
+    await expect(insert.getByText('the block is inside the { } that main.asm line 6 starts ("main: {"): lines outside it reach its names as main.sine, main.size')).toBeVisible();
+    await expect(insert.getByLabel('Checked')).toContainText('the table holds and the constant is what the script gave');
+    await insert.getByRole('button', { name: 'Run and insert' }).click();
+    await expect(insert).toBeHidden();
+    // (inside the scope, laid out as its lines are)
+    await expect.poll(disk).toMatch(/main: \{\n\s*\/\/ @script table_sine\n\s*\/\/ @out sine = sine\n\s*\/\/ @out size = size\n/);
+    expect(disk()).toMatch(/\.const size = \$0100 .*\n\s*\/\/ @endscript\n\s*rts\n\}/);
+  });
+
+  await test.step('a label the sources have: the field is marked and the text says the block writes the label itself', async () => {
+    await open('end');
+    await expect(where).toHaveText('The block goes in main.asm above line 53, the caret\'s line, at the top level of the source.');
+    await expect(insert.getByLabel('Label of sine')).toHaveValue('sine_2');
+    await expect(insert.getByRole('alert')).toHaveCount(0);
+    await insert.getByLabel('Label of sine').fill('start');
+    await expect(insert.getByRole('alert')).toHaveText('the output sine: the sources have the name start already (main.asm line 2). The block writes that label itself, with its table under it: give the output a name the sources do not have, or take that line away');
+    await expect(insert.getByLabel('Label of sine')).toHaveClass(/\bbad\b/);
+    await expect(insert.getByRole('button', { name: 'Try it' })).toBeDisabled();
+    await insert.getByLabel('Label of sine').fill('sine_2');
+    await expect(insert.getByLabel('Label of sine')).not.toHaveClass(/\bbad\b/);
+    await insert.getByRole('button', { name: 'Run and insert' }).click();
+    await expect(insert).toBeHidden();
+    await expect.poll(disk).toContain('// @out sine = sine_2');
+    await shot(page, 'script-block-top-level');
+  });
+});

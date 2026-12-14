@@ -327,7 +327,7 @@ export function scriptBlockPrepare(job: ScriptBlockJob): ScriptBlockPrepared {
       if (taken.has(n)) { problems.push(`the output ${p.name}: the label ${n} is another output's too`); continue; }
       taken.add(n);
       const d = (W.defs.get(n) ?? []).find(x => !(own && x.file === own.file && x.line >= own.from && x.line <= own.to));
-      if (d) problems.push(`the output ${p.name}: the sources have the name ${n} already (${d.file} line ${d.line})`);
+      if (d) problems.push(`the output ${p.name}: the sources have the name ${n} already (${d.file} line ${d.line}). The block writes that ${p.type.kind === 'num' && p.type.of === 'number' ? 'constant' : 'label'} itself${p.type.kind === 'num' ? '' : p.type.kind === 'code' ? ', with its code under it' : ', with its table under it'}: give the output a name the sources do not have, or take that line away`);
     }
   }
   const sumOf = sum(JSON.stringify([script.source, script.code ?? '', langIs(W.lang), spec.inputs.map(p => [p.name, inputs[p.name] ?? null]), outs.map(p => [p.name, job.outs[p.name].trim()])]));
@@ -483,6 +483,50 @@ function codeBalance(lines: readonly string[], tass: boolean): string | null {
   return depth ? (tass ? `the code starts ${depth === 1 ? 'a block' : `${depth} blocks`} (.proc, .if, .macro …) it does not end` : `the code has ${depth === 1 ? 'a {' : `${depth} {`} it does not close`) : null;
 }
 
+/** what of a source is still open at a line: its first line (from 1), that line's text, and the line that closes it
+ *  (null: it is not closed) */
+export interface AsmWithin { line: number; text: string; close: number | null }
+
+/**
+ * The innermost thing still open at line `at` of a source (from 1; the lines before it are read): Kick Assembler's
+ * `{ }` (a scope, a macro, an .if, a .for), 64tass's .proc, .block, .macro, .if … Null: the line is at the top level.
+ * `after` is the first line read on from to find where it closes (`at` itself: nothing is left out).
+ */
+export function asmWithin(lines: readonly string[], at: number, after: number, lang: ScriptLang): AsmWithin | null {
+  const tass = langIs(lang) === '64tass', stack: number[] = [];
+  let comment = false, close: number | null = null, want = -1;
+  // (a line's code: no texts, no comments, Kick Assembler's /* */ over lines too)
+  const plain = (l: string): string => {
+    if (tass) return plainCode(l, true);
+    let out = '', q = '';
+    for (let i = 0; i < l.length; i++) {
+      const c = l[i];
+      if (comment) { if (c === '*' && l[i + 1] === '/') { comment = false; i++; } continue; }
+      if (q) { if (c === q) q = ''; continue; }
+      if (c === '"' || c === '\'') { q = c; continue; }
+      if (c === '/' && l[i + 1] === '/') break;
+      if (c === '/' && l[i + 1] === '*') { comment = true; i++; continue; }
+      out += c;
+    }
+    return out;
+  };
+  const step = (k: number) => {
+    const p = plain(lines[k]), marks: { at: number; d: number }[] = [];
+    if (tass) { for (const m of p.matchAll(TASS_OPEN)) marks.push({ at: m.index, d: 1 }); for (const m of p.matchAll(TASS_CLOSE)) marks.push({ at: m.index, d: -1 }); marks.sort((a, b) => a.at - b.at); }
+    else for (let i = 0; i < p.length; i++) if (p[i] === '{' || p[i] === '}') marks.push({ at: i, d: p[i] === '{' ? 1 : -1 });
+    for (const m of marks) {
+      if (m.d > 0) stack.push(k + 1);
+      else { stack.pop(); if (want >= 0 && close == null && stack.length < want) close = k + 1; }
+    }
+  };
+  for (let k = 0; k < Math.min(at - 1, lines.length); k++) step(k);
+  if (!stack.length) return null;
+  const line = stack[stack.length - 1];
+  want = stack.length;
+  for (let k = Math.max(after, at) - 1; k < lines.length && close == null; k++) step(k);
+  return { line, text: shortLine(lines[line - 1]), close };
+}
+
 const shortLine = (l: string) => { const s = l.trim(); return s.length > 48 ? `${s.slice(0, 47)}…` : s; };
 
 /**
@@ -613,6 +657,8 @@ export interface ScriptBlockPlan {
    *  (the program did not assemble before the block was in it, or a table moved): the script run again with these,
    *  and its outputs finished with them, settles it */
   again?: ScriptBlockPrepared;
+  /** what of the source the block is inside (a scope, a macro, an .if …; null: nothing, it is at the top level) */
+  within?: AsmWithin | null;
 }
 
 /** how a script block's head is written: the script's name, the inputs given, the outputs' labels */
@@ -702,21 +748,48 @@ export function scriptBlockFinish(job: ScriptBlockJob, prep: ScriptBlockPrepared
   } else if (trial) {
     const bad: string[] = [], t = trial;
     const differs = (a: number, bytes: Uint8Array) => bytes.findIndex((b, i) => !t.asm.written[a + i] || t.asm.mem[a + i] !== b);
+    // the bytes each line of the source wrote, and where the block's own lines are
+    const fi = t.files.indexOf(job.file) + 1, lineAt = new Map<number, number>(), lineBytes = new Map<number, number>();
+    if (fi > 0) for (let a = 0; a < 0x10000; a++) if (t.asm.written[a] && t.fileOf[a] === fi) { const l = t.asm.lines[a]; if (!lineAt.has(l)) lineAt.set(l, a); lineBytes.set(l, (lineBytes.get(l) ?? 0) + 1); }
+    const bodyAt = at + head.length + 1;
+    const wrote = (o: (typeof written)[number]) => { const from = bodyAt + (asGiven ? o.rawFrom : o.from), n = asGiven && o.code ? o.code.raw.length : o.lines.length; let b = 0; for (let l = from; l < from + n; l++) b += lineBytes.get(l) ?? 0; return b; };
+    // what the block is inside (a scope, a macro, an .if): a name written there is the program's under that one's name
+    // (main.sine), or no name of the program at all
+    const within = plan.within = asmWithin(srcLines, at, block ? block.last + 1 : at, lang);
+    const full = (label: string): string | null => {
+      if (t.names.has(label)) return label;
+      const q = [...t.names.keys()].filter(k => k.endsWith(`.${label}`));
+      return q.length === 1 ? q[0] : null;
+    };
+    const scoped: string[] = [], lost: string[] = [], left: string[] = [];
+    let silent = false;
     for (const o of written) {
       for (const x of o.expect) {
-        const a = t.names.get(x.label);
-        if (a == null || a < 0 || a + x.bytes.length > 0x10000) { bad.push(`the label ${x.label} is not in the program`); continue; }
+        const name = full(x.label), a = name == null ? null : t.names.get(name)!;
+        if (a == null || a < 0 || a + x.bytes.length > 0x10000) { lost.push(`the label ${x.label}`); if (x.bytes.length && !wrote(o)) silent = true; continue; }
+        if (name !== x.label) scoped.push(name!);
         const k = differs(a, x.bytes);
-        if (k >= 0) bad.push(`${x.label}: the byte at ${x.label}+${k} is ${t.asm.written[a + k] ? `$${h2(t.asm.mem[a + k])}` : 'not there'} in the program and $${h2(x.bytes[k])} from the script`);
+        if (k === 0 && !t.asm.written[a] && !wrote(o)) left.push(x.label);
+        else if (k >= 0) bad.push(`${x.label}: the byte at ${x.label}+${k} is ${t.asm.written[a + k] ? `$${h2(t.asm.mem[a + k])}` : 'not there'} in the program and $${h2(x.bytes[k])} from the script`);
       }
-      if (o.constant && Number.isInteger(o.constant.value) && t.names.get(o.constant.label) !== o.constant.value) bad.push(`the constant ${o.constant.label} is ${String(t.names.get(o.constant.label))} in the program and ${o.constant.value} from the script`);
+      if (o.constant && Number.isInteger(o.constant.value)) {
+        const name = full(o.constant.label);
+        if (name == null) lost.push(`the constant ${o.constant.label}`);
+        else if (t.names.get(name) !== o.constant.value) bad.push(`the constant ${o.constant.label} is ${String(t.names.get(name))} in the program and ${o.constant.value} from the script`);
+        else if (name !== o.constant.label) scoped.push(name);
+      }
     }
+    // (said once for the block, with where it is and what to do: not as bytes that differ)
+    const some = (l: readonly string[]) => `${l.slice(0, 3).join(', ')}${l.length > 3 ? ` and ${l.length - 3} more` : ''}`;
+    const inside = within ? `${langIs(lang) === '64tass' ? 'the part' : 'the { }'} that ${job.file} line ${within.line} starts ("${within.text}")` : '';
+    const out = within ? `${block ? 'Move the block to lines outside it' : 'Put the caret on a line outside it'}${within.close != null ? ` (below line ${within.close}, which ends it)` : ''}${block ? '' : ' and insert the block there'}` : '';
+    if (lost.length && within) problems.push(`the block ${block ? 'is' : 'would be'} inside ${inside}, ${silent ? 'and its lines are not assembled there (a macro\'s lines are assembled where the macro is used, an .if\'s when it is true)' : 'and a name written there is known only to the lines inside it'}: ${some(lost)} would not be ${lost.length === 1 ? 'a name' : 'names'} of the program. ${out}. Nothing is written`);
+    else if (lost.length) problems.push(`with the block in the source the program does not have ${some(lost)}: the block's lines are not assembled where they are, or their names are known only there. Nothing is written`);
+    if (left.length) problems.push(`the bytes of ${some(left)} are not in the program: ${within ? `the block ${block ? 'is' : 'would be'} inside ${inside}, which the assembler leaves out${langIs(lang) === '64tass' ? ' (64tass assembles a .proc only when a line uses it)' : ''}. ${out}` : 'the lines are where the assembler writes no bytes of the program (a segment that is not part of the program\'s file)'}. Nothing is written`);
+    if (scoped.length && within && !lost.length && !left.length) warnings.push(`the block is inside ${inside}: lines outside it reach ${scoped.length === 1 ? 'its name' : 'its names'} as ${some(scoped)}`);
     // code: the bytes the script gave are where their lines are, and the names the sources had are all still there
     let codeBytes = 0, codeChecked = false;
     if (codes.length) {
-      const fi = t.files.indexOf(job.file) + 1, lineAt = new Map<number, number>(), lineBytes = new Map<number, number>();
-      if (fi > 0) for (let a = 0; a < 0x10000; a++) if (t.asm.written[a] && t.fileOf[a] === fi) { const l = t.asm.lines[a]; if (!lineAt.has(l)) lineAt.set(l, a); lineBytes.set(l, (lineBytes.get(l) ?? 0) + 1); }
-      const bodyAt = at + head.length + 1;
       for (const o of codes) {
         const from = bodyAt + (asGiven ? o.rawFrom : o.from), count = asGiven ? o.code!.raw.length : o.lines.length;
         let n = 0;
@@ -738,7 +811,8 @@ export function scriptBlockFinish(job: ScriptBlockJob, prep: ScriptBlockPrepared
       }
     }
     plan.code = codeBytes;
-    for (const b of bad.slice(0, 4)) problems.push(`the lines do not make what the script gave (${b}): nothing is written`);
+    // (a block that is in the wrong place has been told so: its bytes are not said to differ too)
+    if (!lost.length && !left.length) for (const b of bad.slice(0, 4)) problems.push(`the lines do not make what the script gave (${b}): nothing is written`);
     if (!bad.length && !problems.length) {
       // the inputs once more, from the sources with the block in them
       const files = W.files.map(f => (f.path === job.file ? { path: f.path, text: plan.newText } : f));

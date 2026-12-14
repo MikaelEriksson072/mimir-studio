@@ -453,10 +453,10 @@ describe('a script block\'s safeguards', () => {
 
   it('gives an output a label only when the sources have none of that name', () => {
     const one: BlockScript = { name: 'one', code: 'js', source: lines('// @out t: byte[]', '// @out w: word[] lohi', 'block.output("t", [1]); block.output("w", [2]);') };
-    expect(why(runBlock(withBlock(['// @script one', '// @out t = ramp', '// @out w = w']), one).plan)).toBe('the output t: the sources have the name ramp already (main.asm line 3)');
+    expect(why(runBlock(withBlock(['// @script one', '// @out t = ramp', '// @out w = w']), one).plan)).toBe('the output t: the sources have the name ramp already (main.asm line 3). The block writes that label itself, with its table under it: give the output a name the sources do not have, or take that line away');
     expect(why(runBlock(withBlock(['// @script one', '// @out t = lda', '// @out w = w']), one).plan)).toMatch(/"lda" is no label/);
     expect(why(runBlock(withBlock(['// @script one', '// @out t = t', '// @out w = w']), one, { change: j => ({ ...j, outs: { t: 'q_lo', w: 'q' } }) }).plan)).toBe('the output w: the label q_lo is another output\'s too');
-    expect(why(runBlock(withBlock(['// @script one', '// @out t = t', '// @out w = w'], ['w_hi:   .byte 0']), one).plan)).toBe('the output w: the sources have the name w_hi already (main.asm line 5)');
+    expect(why(runBlock(withBlock(['// @script one', '// @out t = t', '// @out w = w'], ['w_hi:   .byte 0']), one).plan)).toBe('the output w: the sources have the name w_hi already (main.asm line 5). The block writes that label itself, with its table under it: give the output a name the sources do not have, or take that line away');
     // its own labels are its own: a block run again keeps them
     const first = runBlock(withBlock(['// @script one', '// @out t = t', '// @out w = w']), one).plan;
     expect(first.ok).toBe(true);
@@ -479,12 +479,53 @@ describe('a script block\'s safeguards', () => {
     // (KickAss takes the low byte of an immediate value: the program assembles, and the constant is what the script gave)
     expect(p.ok).toBe(true);
     const bad = runBlock(lines('* = $1000', 'start:  rts', '.const t = 5', '// @script grow2', '// @out t = u', '// @endscript', 'u: .byte 1', ''), { name: 'grow2', code: 'js', source: lines('// @out t: byte[]', 'block.output("t", [1]);') }).plan;
-    expect(why(bad)).toBe('the output t: the sources have the name u already (main.asm line 7)');
+    expect(why(bad)).toBe('the output t: the sources have the name u already (main.asm line 7). The block writes that label itself, with its table under it: give the output a name the sources do not have, or take that line away');
     // the trial itself: a program that assembled, and does not with the block
     const clash: BlockScript = { name: 'clash', code: 'js', source: lines('// @out t: byte[]', 'block.output("t", [1]);') };
     const p2 = runBlock(lines('* = $1000', 'start:  rts', '#import "lib.asm"', '// @script clash', '// @out t = hidden', '// @endscript', ''), clash, { more: { 'lib.asm': 'hidden: .byte 0\n' } }).plan;
     expect(p2.ok).toBe(false);
     expect(why(p2)).toMatch(/the sources have the name hidden already \(lib\.asm line 1\)|with the block in them the sources do not assemble/);
+  });
+
+  it('works inside a part that has a name, and says where it is when its names would not be the program\'s', () => {
+    // (the report: a sine table wanted with the caret inside a { }: "the label sine_2 is not in the program")
+    const s: BlockScript = { name: 'sine', code: 'js', source: lines('// @out sine: byte[]', '// @out size: number', 'block.output("sine", [1, 2, 3]); block.output("size", 3);') };
+    const block = (c = '//') => ['@script sine', '@out sine = sine_2', '@out size = size_2', '@endscript'].map(l => `${c} ${l}`);
+    const kick = (open: string[], close = ['}']) => runBlock(lines('* = $1000', 'start:  rts', ...open, ...block(), ...close, ''), s).plan;
+    const tass = (open: string[], close: string[]) => runBlock(lines('* = $1000', 'start   rts', ...open, ...block(';'), ...close, ''), s, { lang: '64tass' }).plan;
+    // a scope with a name: the table is there, under the scope's name
+    const scope = kick(['main: {', '        lda #0'], ['        rts', '}']);
+    expect(why(scope)).toBe('');
+    expect(scope.ok).toBe(true);
+    expect(scope.warnings).toEqual(['the block is inside the { } that main.asm line 3 starts ("main: {"): lines outside it reach its names as main.sine_2, main.size_2']);
+    expect(scope.within).toEqual({ line: 3, text: 'main: {', close: 10 });
+    expect(checkAsm({ 'main.asm': scope.newText }, 'main.asm', 'kickass').names.get('main.sine_2')).toBe(0x1003);
+    // run again where it is: the same
+    expect(runBlock(scope.newText, s).plan.ok).toBe(true);
+    const named = tass(['tab     .block'], ['        .bend']);
+    expect(named.ok).toBe(true);
+    expect(named.warnings).toEqual(['the block is inside the part that main.asm line 3 starts ("tab     .block"): lines outside it reach its names as tab.sine_2, tab.size_2']);
+    // at the top level nothing is said of it
+    const top = runBlock(lines('* = $1000', 'start:  rts', 'main: {', '        rts', '}', ...block(), ''), s).plan;
+    expect(top.ok).toBe(true);
+    expect(top.warnings).toEqual([]);
+    expect(top.within).toBeNull();
+    // a macro and an .if that is false: the lines are not assembled
+    const out = 'Move the block to lines outside it (below line 8, which ends it). Nothing is written';
+    expect(why(kick(['.macro wait() {']))).toBe(`the block is inside the { } that main.asm line 3 starts (".macro wait() {"), and its lines are not assembled there (a macro's lines are assembled where the macro is used, an .if's when it is true): the label sine_2, the constant size_2 would not be names of the program. ${out}`);
+    expect(why(kick(['.if (false) {']))).toMatch(/inside the \{ \} that main\.asm line 3 starts \("\.if \(false\) \{"\), and its lines are not assembled there/);
+    expect(why(tass(['wait    .macro'], ['        .endm']))).toMatch(/inside the part that main\.asm line 3 starts \("wait    \.macro"\), and its lines are not assembled there/);
+    expect(why(tass(['        .if 0'], ['        .fi']))).toMatch(/and its lines are not assembled there/);
+    // a { } with no name: assembled, and its names are its own
+    expect(why(kick(['.if (true) {']))).toBe(`the block is inside the { } that main.asm line 3 starts (".if (true) {"), and a name written there is known only to the lines inside it: the label sine_2, the constant size_2 would not be names of the program. ${out}`);
+    expect(why(kick(['/* { */ {', '        // }'], ['}']))).toMatch(/inside the \{ \} that main\.asm line 3 starts \("\/\* \{ \*\/ \{"\).*\(below line 9, which ends it\)/);
+    // 64tass leaves a .proc out that no line uses
+    expect(why(tass(['tab     .proc'], ['        .pend']))).toBe('the bytes of sine_2 are not in the program: the block is inside the part that main.asm line 3 starts ("tab     .proc"), which the assembler leaves out (64tass assembles a .proc only when a line uses it). Move the block to lines outside it (below line 8, which ends it). Nothing is written');
+    expect(tass(['tab     .proc'], ['        .pend', '        lda tab.sine_2']).ok).toBe(true);
+    // a segment that is no part of the program's file
+    expect(why(runBlock(lines('.segmentdef Data [start=$2000]', '* = $1000', 'start:  rts', '.segment Data', ...block(), ''), s).plan)).toBe('the bytes of sine_2 are not in the program: the lines are where the assembler writes no bytes of the program (a segment that is not part of the program\'s file). Nothing is written');
+    // (the plan is not one to write)
+    expect(kick(['.macro wait() {']).ok).toBe(false);
   });
 
   it('says how a block stands: not run, as its inputs make it, stale, changed by hand, broken', () => {

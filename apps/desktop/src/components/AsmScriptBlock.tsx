@@ -6,7 +6,7 @@
  * the sources with them in; nothing goes in the source while anything is wrong. */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BLOCK_NUMBER_FUNCS, JS_TEMPLATES, PY_TEMPLATES, h4, scriptBlockEdited, scriptBlockLabel, scriptBlockPrepare, scriptBlockRun, scriptBlockSpec,
+  BLOCK_NUMBER_FUNCS, JS_TEMPLATES, PY_TEMPLATES, asmWithin, h4, scriptBlockEdited, scriptBlockLabel, scriptBlockPrepare, scriptBlockRun, scriptBlockSpec,
   type AsmScriptBlock, type BlockScript, type BlockWorld, type ScriptBlockJob, type ScriptBlockPlan, type ScriptBlockPrepared, type ScriptBlockRan, type ScriptLang, type ScriptTemplate, type Vfs,
 } from '@mimir/core';
 import type { ReactNode } from 'react';
@@ -87,6 +87,11 @@ export function AsmScriptBlockPane({ host, kinds, onApply, onClose }: { host: As
     try { return scriptBlockPrepare(job); } catch (e) { return { problems: [errorText(e)], info: [] }; }
   }, [job]);
   const infoOf = (n: string) => prep?.info.find(i => i.name === n);
+  // where the block is or goes, and what of the source that line is inside (a scope, a macro, an .if): said before a run
+  const place = useMemo(() => {
+    const lines = host.text.split(/\r?\n/), line = block ? block.line : Math.max(1, Math.min(host.at, lines.length + 1));
+    return { line, within: asmWithin(lines, line, block ? block.last + 1 : line, host.lang) };
+  }, [host.text, host.at, host.lang, block]);
 
   // the tables of the source an input can be read from: the labels with bytes after them (a series that is lohi: the
   // pairs name_lo / name_hi), the block's own left out
@@ -180,10 +185,11 @@ export function AsmScriptBlockPane({ host, kinds, onApply, onClose }: { host: As
           })}
         </div>}
         <div className="scb-ports" role="table" aria-label="Outputs">
-          <div className="scb-ports-head muted small">Outputs <span>· each one written gets a label: a table with <span className="mono">.byte</span>, <span className="mono">.word</span> or <span className="mono">.text</span> lines, a number a constant, code its instructions</span></div>
+          <div className="scb-ports-head muted small">Outputs <span>· the block writes each ticked one into the source itself, under the label given here, which must be a new name (not one the sources have): a table with <span className="mono">.byte</span>, <span className="mono">.word</span> or <span className="mono">.text</span> lines, a number a constant, code its instructions</span></div>
           {!spec.outputs.length && <p className="small warn-text scb-none">The script declares no output: a line <span className="mono">{script.code === 'py' ? '#' : '//'} @out name: type</span> in its code says what it gives.</p>}
           {spec.outputs.map(p => {
             const on = !off.has(p.name), made = fresh?.plan.outputs.find(o => o.name === p.name), lohi = p.type.kind === 'list' && !!p.type.lohi;
+            const wrong = on && problems.some(x => x.startsWith(`the output ${p.name}: `));
             return (
               <div key={p.name} className="scb-port" role="row">
                 <div className="scb-port-name">
@@ -192,7 +198,7 @@ export function AsmScriptBlockPane({ host, kinds, onApply, onClose }: { host: As
                 </div>
                 <div className="scb-port-value">
                   <div className="scb-port-field">
-                    <input className="mono" aria-label={`Label of ${p.name}`} disabled={!on} value={outs[p.name] ?? ''} spellCheck={false} onChange={e => setOuts(s => ({ ...s, [p.name]: e.target.value }))} />
+                    <input className={cx('mono', wrong && 'bad')} aria-label={`Label of ${p.name}`} disabled={!on} value={outs[p.name] ?? ''} spellCheck={false} onChange={e => setOuts(s => ({ ...s, [p.name]: e.target.value }))} />
                     {lohi && on && <span className="muted small mono">{(outs[p.name] ?? '').trim()}_lo, {(outs[p.name] ?? '').trim()}_hi</span>}
                   </div>
                   <div className="small muted scb-port-said">{made ? <span className="scb-made">{made.what}</span> : null}{p.comment ? <span className="scb-cmt">{made ? ' · ' : ''}{p.comment}</span> : null}</div>
@@ -202,6 +208,9 @@ export function AsmScriptBlockPane({ host, kinds, onApply, onClose }: { host: As
           })}
         </div>
       </>}
+      {spec && script && <p className="small muted scb-where" aria-label="Where the block goes">{block ? `The block is at ${host.file} line ${place.line}` : `The block goes in ${host.file} above line ${place.line}, the caret's line`}{place.within
+        ? <>, inside the {host.lang === '64tass' ? 'part' : '{ }'} that line {place.within.line} starts (<span className="mono">{place.within.text}</span>){place.within.close != null ? ` and line ${place.within.close} ends` : ''}: its names are known there, and outside it only where that part has a name (<span className="mono">name.label</span>)</>
+        : ', at the top level of the source'}.</p>}
       {edited && <label className="check scb-over"><input type="checkbox" checked={over} onChange={e => setOver(e.target.checked)} /><span>The block's lines were changed by hand since the script wrote them: write over them</span></label>}
       {shownLines && <div className="ab-preview">
         <div className="muted small">{plural(shownLines.length, 'line')} {block ? `go in ${host.file} in place of the block's ${plural(block.last - block.line + 1, 'line')}` : `go in ${host.file} above the caret's line`}{fresh!.plan.bytes ? `, ${plural(fresh!.plan.bytes, 'byte')} of tables` : ''}{fresh!.plan.code ? `, ${plural(fresh!.plan.code, 'byte')} of code` : ''}:</div>

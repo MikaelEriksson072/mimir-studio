@@ -1068,7 +1068,12 @@ A block cannot do harm to the source:
 - every input is checked against its type before the script runs, every output when it is given; when one is wrong or
   missing, nothing is written;
 - a table is read to its end and not past it, and never from the lines the block writes itself;
-- an output's label must be one the sources do not have;
+- an output's label must be one the sources do not have: the block writes the label itself, with the table under it
+  (a label written by hand for the table to land on is in its way: take it away, or give the output another name);
+- the block goes above the caret's line, and its dialog says what that line is inside. Inside a part that has a name
+  (Kick Assembler's `main: { }`, 64tass's `tab .block`) the block is written and its names are that part's
+  (`main.sine`); inside a macro, an `.if` that is false or a `{ }` without a name its names would not be names of the
+  program, and nothing is written: the dialog says which line starts that part and below which line the caret goes;
 - before the lines go in, the sources are assembled with them: they must assemble, and each label must hold exactly
   the bytes the script gave;
 - lines of the block that were changed by hand are not written over until you say so in its dialog;

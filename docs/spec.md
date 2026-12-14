@@ -4985,7 +4985,10 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     skriptets eget) och för allt som inte är ett tal en lista *From a table…* med källans tabeller (etikett, adress,
     antal bytes; för `lohi` paren `_lo`/`_hi`). Under fältet står vad värdet läses som (`4 values: $01, $02 …`, `read
     from ramp ($0811, 22 bytes)`) eller vad som är fel. Varje output har en kryssruta (skrivs eller inte), sin typ och
-    ett fält för etiketten (först outputens namn, numrerat tills det är ledigt). *Try it* kör skriptet och visar raderna
+    ett fält för etiketten (först outputens namn, numrerat tills det är ledigt; fältet markeras när etiketten inte
+    duger). Under outputs står **var blocket hamnar** (*Where the block goes*, `asmWithin`): filen och raden (ovanför
+    markörens rad), och vad den raden ligger inuti: översta nivån, eller den `{ }` (64tass: den del, `.proc`, `.block`,
+    `.macro`, `.if` …) som börjar på en rad och slutar på en annan. *Try it* kör skriptet och visar raderna
     som skulle skrivas, vad skriptet skrev ut och kontrollraden, utan att ändra källan; *Run and insert* / *Run and
     update* kör och skriver. *Show the script* öppnar skriptet i Scripts-fliken.
   - **I editorn** står en rad över blockets första rad (en CodeLens, `registerCodeLensProvider` i
@@ -4999,7 +5002,17 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     sägs; (2) varje input kontrolleras mot sin typ innan skriptet körs, varje output när den ges, och saknas eller
     felar en skrivs ingenting; (3) en tabell läses till sitt slut (nästa etikett, slutet på dess `@block`, första
     instruktionen, samma fil) och inte förbi, utom med `etikett[n]`, och aldrig ur raderna blocket självt skriver; kod
-    är ingen tabell; (4) en outputs etikett måste vara ledig i källorna (också `_lo`/`_hi`, också i importerade filer);
+    är ingen tabell; (4) en outputs etikett måste vara ledig i källorna (också `_lo`/`_hi`, också i importerade filer):
+    blocket skriver etiketten självt med tabellen under, och felet säger det ("The block writes that label itself, with
+    its table under it: give the output a name the sources do not have, or take that line away"; rapporten 2026-12-14:
+    användaren hade skrivit etiketten för hand för att tabellen skulle hamna där); (4b) **blockets plats**: inuti en
+    del med namn (Kick Assemblers `main: { }`, 64tass `tab .block`, en `.proc` som används) heter etiketten
+    `main.sine` i programmet; den hittas under det namnet, kontrolleras som vanligt, och en rad säger hur rader
+    utanför når namnen. Inuti ett makro eller en `.if` som är falsk assembleras raderna inte, och inuti en `{ }` utan
+    namn (`.if (true) {`, `.for`) är namnen bara dess egna: då skrivs ingenting, och felet säger vilken rad som börjar
+    delen, varför namnen inte blir programmets och under vilken rad markören ska stå (förut: "the label sine_2 is not
+    in the program", som inte sade varför). En `.proc` som ingen rad använder (64tass lämnar den) och ett segment
+    utanför programfilen sägs på samma sätt ("the bytes of sine are not in the program: …");
     (5) innan raderna läggs in **assembleras källorna med dem**: de måste assemblera (när de gjorde det förut), varje
     etikett måste hålla exakt de bytes skriptet gav och varje konstant sitt värde, annars skrivs ingenting; (6) läser
     inputs något annat när blocket väl står i källan (programmet assemblerade inte utan blockets tabeller, eller en
