@@ -368,7 +368,10 @@ test('the breakpoints on lines of an Assembler project are kept in its project f
       await page2.getByRole('button', { name: 'Stop' }).click();
       await expect(dbgPanel).toBeHidden();
       // taken away in the margin: gone from the project file
-      const box = await p2.editor.locator('.line-numbers', { hasText: /^5$/ }).boundingBox();
+      // the editor comes back in the debugger's place a moment after Stop: its line is looked for once it is seen
+      const lineFive = p2.editor.locator('.line-numbers', { hasText: /^5$/ });
+      await expect(lineFive).toBeVisible();
+      const box = await lineFive.boundingBox();
       const glyph = await p2.editor.locator('.glyph-margin').boundingBox();
       await page2.mouse.click(glyph!.x + glyph!.width / 2, box!.y + box!.height / 2);
       await expect(p2.rows).toHaveCount(2);
