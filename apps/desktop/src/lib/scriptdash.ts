@@ -102,6 +102,5 @@ export function dashList<T>(items: readonly T[], q: string, name: (t: T) => stri
 }
 
 /** a favourite of the dashboard that is not a script of the project (those have UserScript.fav): a script of the
- *  library by its name, a template by its language's tab and its name */
+ *  library, by its name. (A template is no favourite: it is in the Templates list alone.) */
 export const libFavKey = (name: string): string => `l:${name.toLowerCase()}`;
-export const templateFavKey = (tab: 'asm' | 'js' | 'py', name: string): string => `t:${tab}:${name}`;

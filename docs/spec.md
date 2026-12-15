@@ -3028,13 +3028,15 @@ $06, $08` i `.asm`-filen efter en körning.
   om något har ett fel, byte som skripten har ändrat i programmet, skript som startar av sig själva, bibliotekets
   skript och hur många som passar programmet, mallarna), där ett klick går till rutans lista (och visar den om den är
   infälld). Under dem, i en del som rullar, listorna:
-  - *Favourites* (bara när det finns någon): raderna med tänd stjärna, av alla tre slagen i en lista, med en ikon
-    före namnet för vad raden är (projektets skript, bibliotekets, en mall) och mallens språk utskrivet. Stjärnan
-    längst till vänster på varje rad i de andra listorna gör raden till favorit, och tar bort den igen (också från
-    raden i *Favourites*). Ett **projektskripts** stjärna hör till projektet (`UserScript.fav`, sparas med
-    projektfilen, `setScriptFav` i App; en ändring som `Ctrl+Z` tar tillbaka); **bibliotekets** skript och
-    **mallarna** är alla projekts, så deras stjärnor håller appen (`kr.scriptFavs`: `l:<namn>` och
-    `t:<asm|js|py>:<namn>`, `libFavKey`/`templateFavKey`); ett skript som tas ur biblioteket tappar sin.
+  - *Favourites* (bara när det finns någon): raderna med tänd stjärna, projektets skript och bibliotekets i en
+    lista, med en ikon före namnet för vilket av dem raden är. Stjärnan längst till vänster på ett skripts rad i
+    *In this project* och *Library* gör raden till favorit, och tar bort den igen (också från raden i
+    *Favourites*). Ett **projektskripts** stjärna hör till projektet (`UserScript.fav`, sparas med projektfilen,
+    `setScriptFav` i App; en ändring som `Ctrl+Z` tar tillbaka); **bibliotekets** skript är alla projekts, så
+    deras stjärnor håller appen (`kr.scriptFavs`: `l:<namn>`, `libFavKey`); ett skript som tas ur biblioteket
+    tappar sin. **Mallarna har ingen stjärna**: en mall står i listan *Templates* och ingen annanstans (först kunde
+    en mall också vara favorit; användaren: "templets skall bara synas i templets listan"; en kopia som lagts till
+    i projektet är ett skript och kan vara favorit). Stjärnor som appen höll för mallar läses inte längre.
   - *In this project*: en rad per skript med stjärnan, namnet, sköldikonen i safe mode, språket (*Kick Assembler*,
     *64tass*, *JavaScript*, *Python*), vad skriptet är till för (kommentaren som koden börjar med, `scriptAbout`:
     `//`-, `;`- och `#`-rader eller en blockkommentar fram till första tomma raden eller första kodraden, utan en
@@ -3055,8 +3057,8 @@ $06, $08` i `.asm`-filen efter en körning.
     först medan det var kort; nu är ordningen bokstavsordningen, och rutan överst säger hur många som passar);
     mappknappen i rubriken visar bibliotekets mapp.
   - *Templates*: flikarna *Assembler*, *JavaScript* och *Python* i rubriken (med antalet, det som sökningen lämnar;
-    samma val som editorns mallista, `kr.scriptTemplatesTab`), en rad per mall med stjärnan, vad den gör, namnet en
-    kopia får i projektet och *Add*.
+    samma val som editorns mallista, `kr.scriptTemplatesTab`), en rad per mall med en ikon där skriptens stjärna står,
+    vad den gör, namnet en kopia får i projektet och *Add*.
 
   **Ordningen** är bokstavsordningen efter namnet i varje lista (`byName`: stora och små bokstäver ihop, `part2`
   före `part10`, efter datorns språk), oavsett i vilken ordning skripten gjordes; editorns egen smala lista har

@@ -797,7 +797,7 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .scr-dash-tabs button:hover { color: var(--fg); }
 .scr-dash-tabs button.on { background: var(--sel); color: var(--fg); }
 .scr-dash-tabs .scr-dash-n { padding: 0 6px; }
-/* the lists: a line a script, the columns of every list in line (the star, the name, the language, what it is for,
+/* the lists: a line a script, the columns of every list in line (the star or, on a template's row, an icon; the name, the language, what it is for,
    how it stands, how it starts, what to do with it) */
 .scr-rows { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); overflow: hidden; }
 .scr-rows:empty { display: none; }

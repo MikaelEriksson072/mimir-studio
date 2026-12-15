@@ -1,6 +1,6 @@
 /* The Scripts dashboard (spec 10.3, Dashboarden): what the Scripts tab shows before a script is opened, and what the
  * activity bar's Scripts button shows. Everything there is to do with scripts at a glance, as lists of a line a
- * script, each in the alphabet's order: the favourites (a star on a row puts it there), the project's scripts (what
+ * script, each in the alphabet's order: the favourites (a star on a script's row puts it there), the project's scripts (what
  * each is for, how it stands, how it starts; Run, Edit, Save to library, Delete), the loops found in the program, the
  * library's scripts and the templates Mimir comes with, each added with a click. Letters typed anywhere go to the
  * search, which narrows every list and puts the names that start with them first; the arrows pick a row and Enter
@@ -9,12 +9,13 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboa
 import { codeTitle, cryptStepsText, cryptWhereText, h4, JS_TEMPLATES, LANG_TITLE, PY_TEMPLATES, SCRIPT_TEMPLATES, scriptEndText, scriptPatches, type CryptLoop, type Patch, type ScriptCheck, type ScriptCode, type ScriptLang, type ScriptTemplate, type UserScript } from '@mimir/core';
 import { Icon } from '../lib/icons';
 import { cx, store } from '../lib/util';
-import { dashList, libFavKey, scriptAbout, scriptStatus, templateFavKey } from '../lib/scriptdash';
+import { dashList, libFavKey, scriptAbout, scriptStatus } from '../lib/scriptdash';
 import type { LibraryScript, ScriptRunKept } from '../store/scripts';
 
 /** which language's templates are shown (kept by the app; the editor's list of templates shows the same) */
 export const TEMPLATES_TAB_KEY = 'kr.scriptTemplatesTab';
-/** the favourites among the library's scripts and the templates (kept by the app, as they are every project's) */
+/** the favourites among the library's scripts (kept by the app, as they are every project's). The templates have
+ *  no star: a template is in the Templates list and nowhere else */
 const FAVS_KEY = 'kr.scriptFavs';
 /** the lists folded in */
 const FOLDED_KEY = 'kr.scriptDashFolded';
@@ -79,7 +80,7 @@ export function ScriptsDash({ scripts, lang, checks, patches, runs, running, lib
   const [q, setQ] = useState('');
   const [tplTab, setTplTabState] = useState<TemplatesTab>(() => { const k = store.get<string>(TEMPLATES_TAB_KEY, 'asm'); return k === 'js' || k === 'py' ? k : 'asm'; });
   const setTplTab = (k: TemplatesTab) => { store.set(TEMPLATES_TAB_KEY, k); setTplTabState(k); };
-  const [favs, setFavsState] = useState<ReadonlySet<string>>(() => new Set(strings(store.get<unknown>(FAVS_KEY, []))));
+  const [favs, setFavsState] = useState<ReadonlySet<string>>(() => new Set(strings(store.get<unknown>(FAVS_KEY, [])).filter(k => k.startsWith('l:'))));
   const setFav = (key: string, on: boolean) => setFavsState(f => { const n = new Set(f); if (on) n.add(key); else n.delete(key); store.set(FAVS_KEY, [...n]); return n; });
   const [folded, setFoldedState] = useState<ReadonlySet<string>>(() => new Set(strings(store.get<unknown>(FOLDED_KEY, []))));
   const fold = (k: Fold) => setFoldedState(f => { const n = new Set(f); if (!n.delete(k)) n.add(k); store.set(FOLDED_KEY, [...n]); return n; });
@@ -104,12 +105,11 @@ export function ScriptsDash({ scripts, lang, checks, patches, runs, running, lib
   const tpl = (k: TemplatesTab) => dashList(templatesOf(k), q, t => t.title, t => [t.about, t.name]);
   const tplShown = tpl(tplTab);
 
-  // the favourites: the project's scripts with a star, and the library's scripts and the templates the app keeps one for
+  // the favourites: the project's scripts with a star, and the library's scripts the app keeps one for
   type FavRow = { key: string; name: string; texts: (string | undefined)[]; row: () => ReactNode };
   const allFavs: FavRow[] = [
     ...scripts.filter(s => s.fav).map((s): FavRow => ({ key: `p:${s.id}`, name: s.name, texts: mineTexts(s), row: () => scriptRow(s, true) })),
     ...library.filter(l => favs.has(libFavKey(l.name))).map((l): FavRow => ({ key: libFavKey(l.name), name: l.name, texts: libTexts(l), row: () => libraryRow(l, true) })),
-    ...TEMPLATE_TABS.flatMap(([k]) => templatesOf(k).filter(t => favs.has(templateFavKey(k, t.name))).map((t): FavRow => ({ key: templateFavKey(k, t.name), name: t.title, texts: [t.about, t.name], row: () => templateRow(t, k, true) }))),
   ];
   const favRows = dashList(allFavs, q, f => f.name, f => f.texts);
 
@@ -152,7 +152,8 @@ export function ScriptsDash({ scripts, lang, checks, patches, runs, running, lib
     return () => window.removeEventListener('keydown', onKey, true);
   }, []);
 
-  /** what a row of the favourites is, as an icon before its name: the list has all three kinds */
+  /** what a row is, as an icon before its name: in the favourites, which have the project's scripts and the library's,
+   *  and on a template's row, where it stands in the star's place */
   const lead = (icon: 'script' | 'bookmark' | 'doc', what: string) => <span className="scr-row-lead" title={what}><Icon name={icon} size={14} /></span>;
   /** the star of a row: on, the row is among the favourites too */
   const star = (on: boolean, what: string, set: (on: boolean) => void) => (
@@ -223,15 +224,12 @@ export function ScriptsDash({ scripts, lang, checks, patches, runs, running, lib
     );
   }
 
-  /** a template in a line; among the favourites with its language, which its list's tab says */
-  function templateRow(t: ScriptTemplate, k: TemplatesTab, inFavs = false): ReactNode {
-    const key = templateFavKey(k, t.name), kind = kindOf(k === 'asm' ? undefined : k, lang);
+  /** a template in a line (its language is its list's tab) */
+  function templateRow(t: ScriptTemplate): ReactNode {
     return (
-      <div key={key} role="listitem" data-row className="scr-row add" title={templateTip(t)}>
-        {star(favs.has(key), `the template ${t.title}`, on => setFav(key, on))}
-        {inFavs && lead('doc', 'A template')}
+      <div key={t.name} role="listitem" data-row className="scr-row add" title={templateTip(t)}>
+        {lead('doc', 'A template')}
         <span className="scr-row-name"><span className="scr-row-name-text">{t.title}</span>{t.safe && <Icon name="shield" size={13} className="scr-safe-ico" />}</span>
-        {inFavs && <span className={cx('scr-kind', kind.cls)}>{kind.text}</span>}
         <span className="scr-row-about">{t.about}</span>
         <span className="scr-row-as mono" title={`A copy is named "${t.name}" in the project`}>{t.name}</span>
         <span className="scr-row-actions">
@@ -276,7 +274,7 @@ export function ScriptsDash({ scripts, lang, checks, patches, runs, running, lib
 
       <div className="scr-dash-body" ref={body}>
         {allFavs.length > 0 && <section id="scr-dash-favs" aria-label="Favourite scripts">
-          {heading('favs', 'Favourites', favRows.length, allFavs.length, 'The scripts, library scripts and templates with a star: the star on a row puts it here, and takes it out again')}
+          {heading('favs', 'Favourites', favRows.length, allFavs.length, 'The scripts of the project and of the library with a star: the star on a row puts it here, and takes it out again')}
           {shown('favs') && !favRows.length && <p className="scr-dash-none">No favourite matches "{q}".</p>}
           {shown('favs') && <div className="scr-rows" role="list" aria-label="Favourites">{favRows.map(f => f.row())}</div>}
         </section>}
@@ -326,7 +324,7 @@ export function ScriptsDash({ scripts, lang, checks, patches, runs, running, lib
               {TEMPLATE_TABS.map(([k, name, , tip]) => <button key={k} role="tab" aria-selected={tplTab === k} aria-label={name} className={cx(tplTab === k && 'on')} onClick={() => { setTplTab(k); if (folded.has('templates')) fold('templates'); }} title={tip}>{name}<span className="scr-dash-n">{tpl(k).length}</span></button>)}
             </span>)}
           {shown('templates') && !tplShown.length && <p className="scr-dash-none">No {tabTitle[1]} template matches "{q}".</p>}
-          {shown('templates') && <div className="scr-rows" role="list" aria-label={tabTitle[2]} id="scr-templates">{tplShown.map(t => templateRow(t, tplTab))}</div>}
+          {shown('templates') && <div className="scr-rows" role="list" aria-label={tabTitle[2]} id="scr-templates">{tplShown.map(t => templateRow(t))}</div>}
         </section>
       </div>
     </section>

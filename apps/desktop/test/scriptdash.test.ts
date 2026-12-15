@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { JS_TEMPLATES, newScript, PY_TEMPLATES, SCRIPT_TEMPLATES, type Patch, type ScriptRun } from '@mimir/core';
-import { ABOUT_MAX, byName, dashList, dashMatch, libFavKey, scriptAbout, scriptStatus, templateFavKey, type RunSeen } from '../src/lib/scriptdash';
+import { ABOUT_MAX, byName, dashList, dashMatch, libFavKey, scriptAbout, scriptStatus, type RunSeen } from '../src/lib/scriptdash';
 
 describe('what a script is for, read from the comment its code starts with (the dashboard\'s rows)', () => {
   it('reads line comments of each language, up to the first empty line or the code', () => {
@@ -107,12 +107,10 @@ describe('the order of the dashboard\'s lists', () => {
 });
 
 describe('the favourites the app keeps', () => {
-  it('names a library script by its name, whatever the case, and a template by its language and its name', () => {
+  it('names a library script by its name, whatever the case', () => {
     expect(libFavKey('Find Texts')).toBe('l:find texts');
     expect(libFavKey('find texts')).toBe(libFavKey('FIND TEXTS'));
-    expect(templateFavKey('js', 'xor_key')).toBe('t:js:xor_key');
-    expect(templateFavKey('py', 'xor_key')).not.toBe(templateFavKey('js', 'xor_key'));
-    // (a name is one template in its language)
+    // (a template has no star; its name is one template in its language, which its row is known by)
     for (const list of [SCRIPT_TEMPLATES, JS_TEMPLATES, PY_TEMPLATES]) expect(new Set(list.map(t => t.name)).size).toBe(list.length);
   });
 });

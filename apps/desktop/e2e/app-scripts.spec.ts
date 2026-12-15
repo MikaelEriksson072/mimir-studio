@@ -480,26 +480,29 @@ test('the Scripts dashboard, what the activity bar\'s Scripts button and the tab
     await expect(filter).toHaveValue('');
   });
 
-  await test.step('a star makes a favourite: the script and a template are in Favourites at the top; the script\'s star is the project\'s', async () => {
+  await test.step('a star makes a script a favourite: it is in Favourites at the top too, and its star is the project\'s; a template has no star', async () => {
     const favs = dash.getByRole('list', { name: 'Favourites' }).getByRole('listitem');
-    await expect(dash.getByRole('region', { name: 'Favourite scripts' })).toHaveCount(0);
+    const favList = dash.getByRole('region', { name: 'Favourite scripts' });
+    await expect(favList).toHaveCount(0);
     const star = cards.nth(1).getByRole('button', { name: 'Favourite script2', exact: true });
     await expect(star).toHaveAttribute('aria-pressed', 'false');
     await star.click();
     await expect(star).toHaveAttribute('aria-pressed', 'true');
     await expect(favs.locator('.scr-row-name')).toHaveText(['script2']);
     await expect(favs.first().getByRole('status')).toHaveText('Line 1: Unknown symbol "no_such_label"');
-    await dash.getByRole('list', { name: 'Templates', exact: true }).getByRole('button', { name: 'Favourite the template XOR chain' }).click();
-    await expect(favs.locator('.scr-row-name')).toHaveText(['script2', 'XOR chain']);
-    await expect(favs.nth(1).locator('.scr-kind')).toHaveText('Kick Assembler');
-    // Ctrl+Z takes the script's star back, as any change of the project; the template's is kept by the app
+    // the templates are in the Templates list alone: no star on their rows
+    const templates = dash.getByRole('list', { name: 'Templates', exact: true });
+    await expect(templates.getByRole('listitem')).toHaveCount(6);
+    await expect(templates.getByRole('button', { name: /^Favourite/ })).toHaveCount(0);
+    // Ctrl+Z takes the star back, as any change of the project
     await page.keyboard.press('Control+z');
-    await expect(favs.locator('.scr-row-name')).toHaveText(['XOR chain']);
+    await expect(favList).toHaveCount(0);
     await star.click();
-    await expect(favs.locator('.scr-row-name')).toHaveText(['script2', 'XOR chain']);
-    // the star in the favourites takes the row out of them
-    await favs.nth(1).getByRole('button', { name: 'Favourite the template XOR chain' }).click();
     await expect(favs.locator('.scr-row-name')).toHaveText(['script2']);
+    // the star in the favourites takes the row out of them
+    await favs.first().getByRole('button', { name: 'Favourite script2', exact: true }).click();
+    await expect(favList).toHaveCount(0);
+    await star.click();
     // the search narrows the favourites too
     await filter.fill('colours');
     await expect(favs).toHaveCount(0);
@@ -553,6 +556,11 @@ test('the Scripts dashboard, what the activity bar\'s Scripts button and the tab
     await expect(lib.first().locator('.scr-row-name')).toHaveText('script');
     await expect(lib.first().locator('.scr-row-about')).toHaveText('Counts the four colours up by one.');
     await expect(tiles.nth(3)).toContainText('1in the library');
+    // a library script's star: among the favourites with the project's, in the alphabet's order
+    const favs = dash.getByRole('list', { name: 'Favourites' }).getByRole('listitem');
+    await lib.first().getByRole('button', { name: 'Favourite script of the library' }).click();
+    await expect(favs.locator('.scr-row-name')).toHaveText(['script', 'script2']);
+    await expect(favs.first().getByRole('button', { name: 'Add script to the project' })).toBeVisible();
     await lib.first().getByRole('button', { name: 'Add script to the project' }).click();
     await expect(toast(page, '"script3" added from the library')).toBeVisible();
     await expect(page.getByRole('option', { name: 'script3', exact: true })).toHaveAttribute('aria-selected', 'true');
@@ -560,6 +568,8 @@ test('the Scripts dashboard, what the activity bar\'s Scripts button and the tab
     await expect(cards).toHaveCount(3);
     await lib.first().getByRole('button', { name: 'Remove script from the library' }).click();
     await expect(lib).toHaveCount(0);
+    // (its star goes with it)
+    await expect(favs.locator('.scr-row-name')).toHaveText(['script2']);
   });
 
   await test.step('× deletes the script and takes its change out of the program; Ctrl+Z brings both back', async () => {

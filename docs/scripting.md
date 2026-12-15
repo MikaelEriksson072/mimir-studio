@@ -147,9 +147,10 @@ the editor's list of scripts, goes back to it.
   (by name, description and language) and puts the names that start with what you typed first. `↓` and `↑` pick a
   row, `Enter` opens it (a script of the project) or adds it (a library script, a template), `Esc` empties the
   search.
-- **Favourites.** The star at the start of a row makes it a favourite: the favourites are listed first, in a list of
-  their own, whether they are scripts of the project, library scripts or templates. A project script's star is kept
-  in the project; the library's and the templates' are kept by Mimir for every project.
+- **Favourites.** The star at the start of a script's row makes it a favourite: the favourites are listed first, in a
+  list of their own, scripts of the project and library scripts together. A project script's star is kept in the
+  project; a library script's is kept by Mimir for every project. Templates have no star: they are in the Templates
+  list alone (a copy added to the project is a script, and can be a favourite).
 
 ### <a id="g-keys"></a>Keys
 
