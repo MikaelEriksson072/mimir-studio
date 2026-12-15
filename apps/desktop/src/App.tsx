@@ -4651,13 +4651,27 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   };
   /** the item of the library with the bytes the dialog would add (its kind's) */
   const libSame = useCallback((data: Uint8Array) => (libDraft ? sameInLibrary(libListing?.items ?? [], libDraft.kind, data) : null), [libDraft, libListing]);
-  /** the Library view and tab, with `ref` shown */
+  /** the library where Settings → General → Library says (the tab, the side panel's view or both), with `ref` shown */
   const showLibrary = (ref?: LibraryRef) => {
     if (ref) libState().set({ selected: ref, ...(libState().kind !== 'all' && libState().kind !== ref.kind ? { kind: ref.kind } : {}) });
+    const where = useUi.getState().libraryIn;
+    if (where === 'panel') {
+      // (on a narrow window the side panel is the drawer)
+      setUi({ activity: 'library', ...(narrow ? {} : { sidePanel: true }) });
+      setDrawer(narrow ? 'side' : null);
+      return;
+    }
     setLibTabSeen(true);
-    setUi({ tab: 'library', ...(narrow ? {} : { activity: 'library', sidePanel: true }) });
+    setUi({ tab: 'library', ...(narrow || where === 'tab' ? {} : { activity: 'library', sidePanel: true }) });
     setDrawer(null);
   };
+  /** the library in one place only: no Library tab while the side panel shows it, no Library view while the tab does
+   *  (also when Settings change it, or the tab was the one shown when the app was closed) */
+  const libraryIn = ui.libraryIn;
+  useEffect(() => {
+    if (libraryIn === 'panel' && tab === 'library') setUi({ tab: asmMode ? 'asm' : 'listing' });
+    if (libraryIn === 'tab' && activity === 'library') setUi({ activity: 'explorer' });
+  }, [libraryIn, tab, activity, asmMode, setUi]);
   /** A SID of the library played: in DeepSID as it is, in VICE with Mimir's player (init with the song, then play
    *  each frame; an RSID's interrupts as they start them, a sample player's as the entry says) */
   /** a .sid played by the C64 Ultimate's own SID player, on its SID chip (13.2i); with no address set its window opens */
@@ -4764,7 +4778,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         { sep: true },
       ] satisfies MenuItem[] : []),
       ...(asmMode && item.kind !== 'snapshots' ? [{ label: 'Insert in the source as a block…', icon: 'blocks', run: () => { setUi({ tab: 'asm' }); useAsmLink.getState().request('block', { lib: { kind: item.kind, file: item.file } }); } }] satisfies MenuItem[] : []),
-      { label: 'Show it in the Library tab', icon: 'library', run: () => showLibrary({ kind: item.kind, file: item.file }) },
+      { label: useUi.getState().libraryIn === 'panel' ? 'Show it in the Library view' : 'Show it in the Library tab', icon: 'library', run: () => showLibrary({ kind: item.kind, file: item.file }) },
       { label: 'Show its file', icon: 'folder', run: () => revealLibrary({ kind: item.kind, file: item.file }) },
       { sep: true },
       { label: 'Move to the Recycle Bin', icon: 'trash', run: () => { libState().remove({ kind: item.kind, file: item.file }).then(() => toast(`${item.file} is in the Recycle Bin`, 'ok'), e => toast(`Could not move it to the Recycle Bin: ${errorText(e)}`, 'err')); } },
@@ -6878,7 +6892,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     ...(tab === 'spec' ? [['spec', 'doc', 'SPEC.md']] as [typeof tab, 'doc', string][] : []),
     // (the mode for finding cheats: once it was opened, and while the project has cheats)
     ...(tab === 'cheats' || ((cheatTabSeen || !!project.cheats?.length) && !asmMode) ? [['cheats', 'star', 'Cheats']] as [typeof tab, 'star', string][] : []),
-    ...(tab === 'library' || libTabSeen ? [['library', 'library', 'Library']] as [typeof tab, 'library', string][] : []),
+    // (not while Settings → General → Library has the library in the side panel alone)
+    ...((tab === 'library' || libTabSeen) && libraryIn !== 'panel' ? [['library', 'library', 'Library']] as [typeof tab, 'library', string][] : []),
     // (the scripting guide's own tab, once it was opened: 10.3)
     ...(tab === 'guide' || guideTabSeen ? [['guide', 'guide', 'Scripting guide']] as [typeof tab, 'guide', string][] : [])];
   // an Assembler project's: the Assembler in place of the listing, the drive code and the generated source
@@ -6895,16 +6910,20 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         onOverview={() => setModal('overview')} canOverview={project.files.length > 0 || !!project.cart}
         onToggleSide={() => setDrawer(d => d === 'side' ? null : 'side')} onToggleInspector={() => setDrawer(d => d === 'insp' ? null : 'insp')} />
 
-      <ActivityBar hide={asmMode ? ASM_HIDDEN_VIEWS : ASM_ONLY_VIEWS} labels={asmMode ? undefined : REASM_LABELS} activity={sidePanel || narrow ? activity : null} counts={{ bookmarks: asmMode ? Object.keys(asmBms).length : Object.keys(project.bookmarks).length, scripts: userScripts.length, pack: project.pack?.ranges?.length ?? 0, library: libListing?.items.length ?? 0, codelib: codeLibCount }} busy={{ pack: !!packRun, scripts: !!scriptRunning }} onActivity={(a: Activity) => {
+      <ActivityBar hide={asmMode ? ASM_HIDDEN_VIEWS : ASM_ONLY_VIEWS} labels={asmMode ? undefined : REASM_LABELS} activity={sidePanel || narrow ? activity : null} counts={{ bookmarks: asmMode ? Object.keys(asmBms).length : Object.keys(project.bookmarks).length, scripts: userScripts.length, pack: project.pack?.ranges?.length ?? 0, library: libListing?.items.length ?? 0, codelib: codeLibCount }} busy={{ pack: !!packRun, scripts: !!scriptRunning }}
+        tabbed={libraryIn === 'tab' ? { library: tab === 'library' } : undefined} onActivity={(a: Activity) => {
           // the view shown: its button collapses the side panel; collapsed, any view's button brings it back. The
-          // Library's button shows the Library tab too (10.6)
-          if (a === 'library' && !(sidePanel && a === activity && !narrow)) { setLibTabSeen(true); setUi({ tab: 'library' }); }
+          // Library's button shows the Library tab, alone or with the view, or the view alone, as Settings → General →
+          // Library says (10.6)
+          if (a === 'library' && libraryIn === 'tab') { showLibrary(); return; }
+          if (a === 'library' && libraryIn === 'both' && !(sidePanel && a === activity && !narrow)) { setLibTabSeen(true); setUi({ tab: 'library' }); }
           if (narrow) { setUi({ activity: a }); setDrawer('side'); } else if (sidePanel && a === activity) toggleSide(); else setUi({ activity: a, sidePanel: true });
         }} onPalette={() => setModal('palette')} />
 
       <aside className="sidebar"><ErrorBoundary>
         <Sidebar asm={asmMode ? { main: stored.asm?.main ?? null, onShow: a => { navigate(a, { listing: true }); setDrawer(null); } } : null} view={activity} A={A} R={R} project={project} colors={colors} cursor={cursor}
-          library={{ desktop: !!kr, playerName: musicPlayerName, onShow: ref => showLibrary(ref), onPlay: i => void playLibrary(i), onMenu: libraryMenu, onReveal: k => revealLibrary(k ? { kind: k } : undefined) }} onNavigate={a => { nav(a); setDrawer(null); }} onLabel={a => { pickLabel(a); setDrawer(null); }}
+          library={{ desktop: !!kr, playerName: musicPlayerName, onShow: ref => showLibrary(ref), onPlay: i => void playLibrary(i), onMenu: libraryMenu, onReveal: k => revealLibrary(k ? { kind: k } : undefined),
+            ...(libraryIn === 'panel' ? { detail: { player: toolchain.musicPlayer, onPlay: (i, o) => void playLibrary(i, o), onOpenSnapshot: openLibrarySnapshot, onReveal: ref => revealLibrary(ref), toast } } : {}) }} onNavigate={a => { nav(a); setDrawer(null); }} onLabel={a => { pickLabel(a); setDrawer(null); }}
           onAdd={() => void openPrgs(project.files.length > 0, 'add')} onDemo={() => loadDemo()}
           quicksave={{ info: qsInfo, follow: followQuicksave, onOpen: () => void openQuicksave(), onFollow: v => setUi({ followQuicksave: v }),
             kept: qsList, onOpenKept: q => void openKeptQuicksave(q), onRenameKept: (q, name) => void renameKeptQuicksave(q, name), onSaveKept: q => void saveKeptQuicksave(q),
@@ -7214,7 +7233,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         scripts={bottomTabs.filter(([k]) => SCRIPT_TABS.includes(k))} auto={ui.overview} onAuto={v => setUi({ overview: v })} onPlayMusic={a => void playMusic(a)} musicPlayer={toolchain.musicPlayer}
         known={suggested} onNameKnown={() => nameKnown()} crypt={cryptLoops} onCryptScript={addCryptScript} fitting={scriptLibrary.filter(l => scriptFitsHere.has(l.name))} onAddFitting={l => addLibraryScript(l)} links={overviewLinks} onClose={() => setModal(null)}
         debug={!asmMode && project.files.length > 0 ? { on: reasmDbg.on, machine: project.cart ? 'cart' : reasmDbg.kind === 'c64' ? 'c64' : 'memory', start: debugFromOverview, show: showDebugTab } : null} />}
-      {modal === 'settings' && <SettingsModal settings={S} prefs={{ theme, startScreen: ui.startScreen, inspector, gfxPictures, autoUnpack: ui.autoUnpack, overview: ui.overview, diskLook: ui.diskLook, autoMerge: ui.autoMerge, learnRoutines: ui.learnRoutines, asmSuggest: ui.asmSuggest, formatAssist: ui.formatAssist, asmFormat: ui.asmFormat }} desktop={!!kr} editors={editors?.found ?? []}
+      {modal === 'settings' && <SettingsModal settings={S} prefs={{ theme, startScreen: ui.startScreen, inspector, gfxPictures, autoUnpack: ui.autoUnpack, overview: ui.overview, diskLook: ui.diskLook, libraryIn: ui.libraryIn, autoMerge: ui.autoMerge, learnRoutines: ui.learnRoutines, asmSuggest: ui.asmSuggest, formatAssist: ui.formatAssist, asmFormat: ui.asmFormat }} desktop={!!kr} editors={editors?.found ?? []}
         asm={asmMode && home && stored.asm ? { lang: stored.asm.lang, main: stored.asm.main ?? null, args: stored.asm.args ?? '', machine: asmMachineOf(useAssembler.getState().machines, home.dir) } : null}
         asmInfo={{ sources: useAsmLink.getState().sources, found: useAsmLink.getState().found }} page={settingsPage}
         onSave={(s, prefs, asm) => void saveSettings(s, prefs, asm)} onClose={() => { setModal(null); setSettingsPage(undefined); }} />}

@@ -4094,14 +4094,15 @@ test('a snapshot saved to the library: a file of the library\'s Snapshots, shown
     await expect(hits).toHaveText('261w 261r');
     await page.keyboard.press('Control+Shift+F5');
     await expect(bar).toBeHidden();
+    // (the library in its tab alone, as Settings → General → Library has it at first: no Library view in the side panel)
     await page.locator('nav.activity').getByRole('button', { name: 'Library', exact: true }).click();
     await expect(page.getByRole('tab', { name: 'Library' })).toHaveAttribute('aria-selected', 'true');
-    await expect(side.getByRole('listitem')).toHaveCount(1);
-    await expect(side.getByRole('listitem')).toContainText('High is 5');
-    await expect(side.getByRole('listitem')).toContainText(/snapshot, PC \$0815, \d+\.\d\d s · Snapshots/);
+    await expect(side).toHaveCount(0);
     await expect(page.locator('.lib-tab .lib-group-head')).toHaveText(['Snapshots 1']);
-    await expect(page.locator('.lib-side').getByRole('tab', { name: /^Snapshots/ })).toContainText('1');
+    await expect(page.locator('.lib-tab').getByRole('tab', { name: /^Snapshots/ })).toContainText('1');
     await expect(cards).toHaveCount(1);
+    await expect(cards).toContainText('High is 5');
+    await expect(cards).toContainText(/snapshot, PC \$0815, \d+\.\d\d s/);
     await cards.first().click();
     await expect(shown.getByRole('heading', { name: 'High is 5' })).toBeVisible();
     await expect(shown).toContainText('PC $0815');
@@ -4127,9 +4128,10 @@ test('a snapshot saved to the library: a file of the library\'s Snapshots, shown
     await expect(hits).toHaveText('256w 256r');
     await expect(pcAdr(page)).toHaveText('0815');
     await expect(high).toHaveText('05');
-    // a double-click on its row in the Library's view starts it again, the Debug going on stopped for it
+    // a double-click on its card in the Library tab starts it again, the Debug going on stopped for it
     await page.keyboard.press('F8');
-    await side.getByRole('listitem').dblclick();
+    await page.getByRole('tab', { name: 'Library' }).click();
+    await cards.first().dblclick();
     await expect(toast(page, 'Debugging from High is 5: the C64 as the snapshot has it').last()).toBeVisible({ timeout: 30_000 });
     await expect(pcAdr(page)).toHaveText('0815');
     await expect(hits).toHaveText('');

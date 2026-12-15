@@ -3,7 +3,7 @@
  * Library view (its button in the activity bar) and the Library tab list, show and play them; a file is renamed,
  * moved to the Recycle Bin, and one put in the folder by hand is in the library too. The library is in the test's
  * profile (fixtures.ts), never in the documents folder. */
-import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from './fixtures';
@@ -85,9 +85,34 @@ test('blocks go into the library as files named after where they were found; the
 
   const side = page.getByRole('list', { name: 'The library' });
   const cards = page.locator('.lib-tab .lib-card');
+  const libButton = page.locator('nav.activity').getByRole('button', { name: 'Library', exact: true });
+  await test.step('at first the Library button shows the tab alone: the side panel goes on with the view it showed, the button is lit while the tab is shown', async () => {
+    // (the demo shows its tour in the Bookmarks view)
+    const bookmarks = page.locator('nav.activity').getByRole('button', { name: 'Bookmarks', exact: true });
+    await expect(bookmarks).toHaveAttribute('aria-pressed', 'true');
+    await libButton.click();
+    await expect(page.getByRole('tab', { name: 'Library', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(cards).toHaveCount(3);
+    await expect(side).toHaveCount(0);
+    await expect(bookmarks).toHaveAttribute('aria-pressed', 'true');
+    await expect(libButton).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('tab', { name: 'Listing', exact: true }).click();
+    await expect(libButton).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  await test.step('Settings → General → Library: both, the view in the side panel and the tab', async () => {
+    const settings = page.getByRole('dialog', { name: 'Settings' });
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await settings.getByRole('tab', { name: 'General', exact: true }).click();
+    await expect(settings.getByLabel('Show the library in')).toHaveValue('tab');
+    await settings.getByLabel('Show the library in').selectOption('both');
+    await settings.getByRole('button', { name: 'Save settings' }).click();
+    await expect(settings).toBeHidden();
+  });
+
   await test.step('the Library button shows the view and the tab: each with its picture and where it was found', async () => {
-    await page.locator('nav.activity').getByRole('button', { name: 'Library', exact: true }).click();
-    await expect(page.getByRole('tab', { name: 'Library' })).toHaveAttribute('aria-selected', 'true');
+    await libButton.click();
+    await expect(page.getByRole('tab', { name: 'Library', exact: true })).toHaveAttribute('aria-selected', 'true');
     await expect(side.getByRole('listitem')).toHaveCount(3);
     await expect(side.getByRole('listitem').filter({ hasText: 'music_1800' })).toContainText('Mimir Studio · mimir-showcase · $1800-$19cc');
     await expect(cards).toHaveCount(3);
@@ -154,9 +179,82 @@ test('blocks go into the library as files named after where they were found; the
 
   await test.step('a file put in a folder by hand is in the library too', async () => {
     writeFileSync(join(lib, 'Chars', 'my font.64c'), Buffer.concat([Buffer.from([0x00, 0x30]), Buffer.alloc(1024, 0x3c)]));
-    await page.getByRole('button', { name: 'Read the library again' }).click();
+    // (the view's button; the tab beside it has one too)
+    await page.locator('.lib-side').getByRole('button', { name: 'Read the library again' }).click();
     await expect(side.getByRole('listitem')).toHaveCount(3);
     await expect(side.getByRole('listitem').filter({ hasText: 'my font' })).toContainText('put in the folder by hand');
+  });
+});
+
+test('Settings → General → Library puts the library in the side panel alone: the one picked under its list, no Library tab; back to the tab, the view gives way', async ({ page, userData }) => {
+  const lib = join(userData, 'library');
+  mkdirSync(join(lib, 'Chars'), { recursive: true });
+  mkdirSync(join(lib, 'Sprites'), { recursive: true });
+  writeFileSync(join(lib, 'Chars', 'my font.64c'), Buffer.concat([Buffer.from([0x00, 0x30]), Buffer.alloc(1024, 0x3c)]));
+  writeFileSync(join(lib, 'Sprites', 'my sprites.spr'), Buffer.alloc(64 * 3, 0x18));
+  await waitForListing(page);
+  const side = page.getByRole('list', { name: 'The library' });
+  const view = page.locator('.lib-side');
+  const libButton = page.locator('nav.activity').getByRole('button', { name: 'Library', exact: true });
+  const libTab = page.getByRole('tab', { name: 'Library', exact: true });
+  const settings = page.getByRole('dialog', { name: 'Settings' });
+  const showIn = async (where: 'tab' | 'panel' | 'both') => {
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await settings.getByRole('tab', { name: 'General', exact: true }).click();
+    await settings.getByLabel('Show the library in').selectOption(where);
+    await settings.getByRole('button', { name: 'Save settings' }).click();
+    await expect(settings).toBeHidden();
+  };
+
+  await test.step('the Library tab shown goes when the library is put in the side panel', async () => {
+    await libButton.click();
+    await expect(libTab).toHaveAttribute('aria-selected', 'true');
+    await showIn('panel');
+    await expect(libTab).toHaveCount(0);
+    await expect(page.getByRole('tab', { name: 'Listing', exact: true })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  await test.step('the Library button shows the view; a click on one shows it under the list, as the tab would', async () => {
+    await libButton.click();
+    await expect(side.getByRole('listitem')).toHaveCount(2);
+    await expect(libButton).toHaveAttribute('aria-pressed', 'true');
+    await side.getByRole('listitem').filter({ hasText: 'my font' }).click();
+    const show = view.getByLabel('my font in the library');
+    await expect(show).toBeVisible();
+    await expect(show.getByRole('checkbox', { name: 'Multicolor' })).toBeVisible();
+    await expect(show.getByRole('combobox', { name: 'Characters a row' })).toHaveValue('8');
+    await expect(show).toContainText('Chars\\my font.64c');
+    await expect(libTab).toHaveCount(0);
+    // the right-click menu shows another in the view
+    await side.getByRole('listitem').filter({ hasText: 'my sprites' }).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Show it in the Library view' }).click();
+    const sprites = view.getByLabel('my sprites in the library');
+    await expect(sprites).toBeVisible();
+    await expect(sprites.getByRole('combobox', { name: 'Sprites a row' })).toHaveValue('4');
+    await sprites.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(page.locator('.lib-show')).toHaveCount(0);
+    await expect(libTab).toHaveCount(0);
+  });
+
+  await test.step('the command palette\'s Show the library shows the view too', async () => {
+    await page.locator('nav.activity').getByRole('button', { name: 'Explorer', exact: true }).click();
+    await expect(side).toHaveCount(0);
+    await page.keyboard.press('Control+Shift+P');
+    const q = page.getByRole('textbox', { name: 'Command' });
+    await q.fill('Show the library');
+    await q.press('Enter');
+    await expect(side.getByRole('listitem')).toHaveCount(2);
+    await expect(libTab).toHaveCount(0);
+  });
+
+  await test.step('back to a tab: the view gives way to the Explorer, the button opens the tab', async () => {
+    await showIn('tab');
+    await expect(side).toHaveCount(0);
+    await expect(page.locator('nav.activity').getByRole('button', { name: 'Explorer', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await libButton.click();
+    await expect(libTab).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('.lib-tab .lib-card')).toHaveCount(2);
+    await expect(side).toHaveCount(0);
   });
 });
 
@@ -227,11 +325,12 @@ test('a bitmap goes into the library as a picture in the format Settings picks, 
 
   await test.step('the Library tab shows it as its picture; one put in the folder by hand too', async () => {
     writeFileSync(join(lib, 'Bitmaps', 'my picture.kla'), Buffer.concat([Buffer.from([0x00, 0x60]), Buffer.alloc(10001, 0x05)]));
+    // (the library in its tab alone, as at first: the tab reads the folder again too)
     await page.locator('nav.activity').getByRole('button', { name: 'Library', exact: true }).click();
-    await page.getByRole('button', { name: 'Read the library again' }).click();
-    const side = page.getByRole('list', { name: 'The library' });
-    await expect(side.getByRole('listitem')).toHaveCount(2);
-    await expect(side.getByRole('listitem').filter({ hasText: 'my picture' })).toContainText('multicolour bitmap, Koala Painter');
+    await page.locator('.lib-tab').getByRole('button', { name: 'Read the library again' }).click();
+    await expect(page.getByRole('list', { name: 'The library' })).toHaveCount(0);
+    await expect(page.locator('.lib-tab .lib-card')).toHaveCount(2);
+    await expect(page.locator('.lib-tab .lib-card').filter({ hasText: 'my picture' })).toContainText('multicolour bitmap, Koala Painter');
     await expect(page.locator('.lib-tab .lib-group-head')).toHaveText(['Bitmaps 2']);
     await page.locator('.lib-tab .lib-card').filter({ hasText: 'mimir-showcase' }).click();
     const show = page.getByLabel(/in the library$/);

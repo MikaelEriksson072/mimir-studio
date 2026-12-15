@@ -15,6 +15,10 @@ export type InspectorMode = 'open' | 'auto';
 /** how the Explorer lists the mounted disk: Mimir's own list, or the C64's screen after LOAD"$",8 and LIST (its font,
  *  PETSCII and colours) */
 export type DiskLook = 'mimir' | 'c64';
+/** where the library is shown (spec 10.6, Settings → General → Library): the Library tab in the main window, the Library
+ *  view in the side panel (the item picked under its list), or both, the view's click showing the item in the tab */
+export type LibraryIn = 'tab' | 'panel' | 'both';
+export const libraryInOf = (v: unknown): LibraryIn => (v === 'panel' || v === 'both' ? v : 'tab');
 /** where Build & Run and the Assembler's Run start the program (UiState.runIn) */
 export type RunIn = 'mimir' | 'vice';
 /** what the listing's left column shows: the memory address of the line, or its line number in the .asm file */
@@ -105,6 +109,8 @@ interface UiState {
   overview: boolean;
   /** the mounted disk's directory as Mimir lists it or as a C64 does (Settings → General) */
   diskLook: DiskLook;
+  /** where the activity bar's Library button shows the library: a tab, the side panel or both (Settings → General) */
+  libraryIn: LibraryIn;
   /** marking a range (C, D, W, T …) merges it with the blocks of that type right before and after it (Settings → General) */
   autoMerge: boolean;
   /** a routine the user names is kept by its fingerprint, and other projects get the name suggested (Settings → General,
@@ -150,7 +156,7 @@ export const OWN_BM_COLORS = 8;
 export const bmColorsOf = (saved: unknown): string[] =>
   Array.from({ length: OWN_BM_COLORS }, (_, i) => { const c = Array.isArray(saved) ? saved[i] : null; return typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c) ? c.toLowerCase() : ''; });
 
-const PERSIST = ['theme', 'tab', 'sidePanel', 'panelOpen', 'inspector', 'welcome', 'heatFit', 'gutter', 'cycles', 'offsets', 'textCols', 'gfxPictures', 'dataGraphs', 'autoUnpack', 'followQuicksave', 'startScreen', 'overview', 'diskLook', 'autoMerge', 'learnRoutines', 'asmSuggest', 'formatAssist', 'asmFormat', 'commentBlocks', 'quickPack', 'newProjectGit', 'runIn', 'bmColors', 'gfx', 'mon', 'sizes'] as const;
+const PERSIST = ['theme', 'tab', 'sidePanel', 'panelOpen', 'inspector', 'welcome', 'heatFit', 'gutter', 'cycles', 'offsets', 'textCols', 'gfxPictures', 'dataGraphs', 'autoUnpack', 'followQuicksave', 'startScreen', 'overview', 'diskLook', 'libraryIn', 'autoMerge', 'learnRoutines', 'asmSuggest', 'formatAssist', 'asmFormat', 'commentBlocks', 'quickPack', 'newProjectGit', 'runIn', 'bmColors', 'gfx', 'mon', 'sizes'] as const;
 
 export const useUi = create<UiState>((set) => ({
   theme: store.get<Theme>('kr.theme', 'dark'),
@@ -174,6 +180,7 @@ export const useUi = create<UiState>((set) => ({
   startScreen: store.get('kr.startScreen', true),
   overview: store.get('kr.overview', true),
   diskLook: store.get<DiskLook>('kr.diskLook', 'mimir') === 'c64' ? 'c64' : 'mimir',
+  libraryIn: libraryInOf(store.get<unknown>('kr.libraryIn', 'tab')),
   autoMerge: store.get('kr.autoMerge', true),
   learnRoutines: store.get<unknown>('kr.learnRoutines', true) !== false,
   asmSuggest: store.get<unknown>('kr.asmSuggest', true) !== false,

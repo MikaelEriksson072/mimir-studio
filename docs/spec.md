@@ -4727,8 +4727,18 @@ filformat, indexet) står i `packages/core/src/library.ts`; mappen läses och sk
   bitmapp (med flikens färger och multicolor). Dialogen fyller i blockets namn och varifrån, en låt får också *Author*, och den visar filens namn
   medan man skriver. Finns samma byte redan (en `.sid` oavsett dess texter, `sameInLibrary`) säger dialogen det och
   knappen blir *Add again*. Meddelandet säger var filen hamnade (*Added to the library: SIDs\…*).
-- **Titta och lyssna.** Knappen *Library* i aktivitetsfältet visar vyn i sidopanelen och fliken *Library* (som står i
-  flikraden när den öppnats). Vyn listar allt, det nyaste först, med en bild (de första tecknen, de två första
+- **Titta och lyssna.** Knappen *Library* i aktivitetsfältet visar biblioteket där Settings → General → Library → *Show
+  the library in* säger (`libraryIn` bland fönstrets egna inställningar, `kr.libraryIn`; 2026-12-15, användarens önskan:
+  "när man öppnar library, så öppnas explorer panelen en variant och en variant som en tab i main fönstret. Det blir
+  dubbelt, låt användaren göra ett väl i settings, vilken som skall användas"): *A tab in the main window* (det som gäller
+  från början) öppnar fliken *Library* och sidopanelen visar det den visade, knappen lyser medan fliken är den som visas;
+  *The side panel* visar vyn i sidopanelen som de andra vyerna, utan flik *Library*, och ett klick på något i listan
+  visar det under listan med allt fliken visar (`LibraryDetail` med `narrow`: fyra sprites eller åtta tecken på en rad,
+  2×); *Both* visar vyn och fliken (som står i flikraden när den öppnats), ett klick i vyn visar det i fliken, som
+  biblioteket visades före valet. Byts valet går fliken bort när den visas och sidopanelen ska ha biblioteket ensam, och
+  vyn ger plats åt Explorer när fliken ska ha det ensam. Paletten (*Show the library*), högerklickets *Show it in the
+  Library tab* (*… view* när sidopanelen har det) och filnamnet i *Add to library* när byten redan finns visar det där
+  valet säger. Fliken läser bibliotekets mapp när den visas och har en egen knapp för att läsa den igen. Vyn listar allt, det nyaste först, med en bild (de första tecknen, de två första
   spritesarna, bilden) och var det togs; *All / SIDs / Sprites / Chars / Bitmaps / Snapshots* väljer sort (i en smal sidopanel
   på två rader) och filtret letar i namn, källa och
   kompositör. En låts uppspelningsknapp, eller dubbelklick, spelar den i VICE eller DeepSID som Settings → Toolchain

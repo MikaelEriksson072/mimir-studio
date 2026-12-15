@@ -1,5 +1,6 @@
 /* The Library view in the side panel (spec 10.6): the SID tunes, sprites, charsets, bitmaps and debugger snapshots added to the library, the newest
- * first, each with a picture of it and where it was taken from. A click shows it in the Library tab; a SID's play
+ * first, each with a picture of it and where it was taken from. A click shows it in the Library tab, or, when Settings →
+ * General → Library has the library in the side panel alone (`detail`), under the list with all the tab shows of it; a SID's play
  * button plays it in VICE or DeepSID; a snapshot's starts Debug from it; the right-click menu plays, renames, shows its file and moves it to the Recycle
  * Bin. The kinds' buttons list one kind, the filter looks through names, sources and authors. */
 import { useEffect, useMemo } from 'react';
@@ -7,7 +8,8 @@ import { LIBRARY_KINDS, type LibraryItem, type LibraryKind } from '@mimir/core';
 import { Icon } from '../lib/icons';
 import { cx } from '../lib/util';
 import { itemFrom, itemWhat, LIB_COLORS, LIB_KIND, libraryMatches, libraryOrder, sidInfo } from '../lib/library';
-import { sameRef, useLibrary, type LibraryRef } from '../store/library';
+import { itemOf, sameRef, useLibrary, type LibraryRef } from '../store/library';
+import { LibraryDetail, type LibraryTabProps } from './LibraryTab';
 import { LibraryThumb } from './LibraryThumb';
 
 export interface LibraryViewProps {
@@ -18,17 +20,22 @@ export interface LibraryViewProps {
   onPlay: (item: LibraryItem) => void;
   onMenu: (item: LibraryItem, x: number, y: number) => void;
   onReveal: (kind?: LibraryKind) => void;
+  /** the library is in the side panel alone (no Library tab): the item picked is shown under the list, as the tab
+   *  shows it beside its cards */
+  detail?: Pick<LibraryTabProps, 'player' | 'onPlay' | 'onOpenSnapshot' | 'onReveal' | 'toast'>;
 }
 
-export function LibraryView({ desktop, playerName, onShow, onPlay, onMenu, onReveal }: LibraryViewProps) {
+export function LibraryView({ desktop, playerName, onShow, onPlay, onMenu, onReveal, detail }: LibraryViewProps) {
   const { listing, loading, error, selected, kind, q, set, load } = useLibrary();
   // read when the view is shown (the folder may have changed outside Mimir)
   useEffect(() => { void load(); }, [load]);
   const items = useMemo(() => libraryOrder(listing?.items ?? []), [listing]);
   const count = (k: LibraryKind) => items.filter(i => i.kind === k).length;
   const shown = items.filter(i => (kind === 'all' || i.kind === kind) && libraryMatches(i, q));
+  const item = detail ? itemOf(listing?.items, selected) : null;
+  const click = detail ? 'Click to see it under the list' : 'Click to show it in the Library tab';
   return (
-    <div className="side-inner lib-side">
+    <div className={cx('side-inner lib-side', item && 'has-detail')}>
       <div className="side-title lib-title">Library
         <span className="grow" />
         <button className="icon-btn" title="Read the library's folder again" aria-label="Read the library again" disabled={!desktop || loading} onClick={() => void load()}><Icon name="refresh" size={14} /></button>
@@ -46,7 +53,7 @@ export function LibraryView({ desktop, playerName, onShow, onPlay, onMenu, onRev
         {shown.map(i => {
           const ref = { kind: i.kind, file: i.file }, s = sidInfo(i), from = itemFrom(i);
           return (
-            <div key={`${i.kind}/${i.file}`} role="listitem" className={cx('lib-row', sameRef(selected, ref) && 'on')} title={`${i.file}${from ? `\nFrom ${from}` : ''}\nClick to show it in the Library tab${i.kind === 'sid' ? `, double-click to play it in ${playerName}` : i.kind === 'snapshots' ? ', double-click to debug from it' : ''}`}
+            <div key={`${i.kind}/${i.file}`} role="listitem" className={cx('lib-row', sameRef(selected, ref) && 'on')} title={`${i.file}${from ? `\nFrom ${from}` : ''}\n${click}${i.kind === 'sid' ? `, double-click to play it in ${playerName}` : i.kind === 'snapshots' ? ', double-click to debug from it' : ''}`}
               onClick={() => onShow(ref)} onDoubleClick={() => { if (i.kind === 'sid' || i.kind === 'snapshots') onPlay(i); }}
               onContextMenu={e => { e.preventDefault(); onMenu(i, e.clientX, e.clientY); }}>
               <div className="lib-row-pic">
@@ -73,6 +80,10 @@ export function LibraryView({ desktop, playerName, onShow, onPlay, onMenu, onRev
         </div>
           : items.length > 0 && !shown.length ? <p className="side-hint">Nothing {kind === 'all' ? '' : `in ${LIB_KIND[kind].folder} `}matches the filter.</p> : null}
       {listing && <button type="button" className="linkish small lib-dir mono" title="Open the library's folder (Settings → General → Library folder moves it)" onClick={() => onReveal()}>{listing.dir}</button>}
+      {item && detail && <div className="lib-detail lib-side-detail">
+        <LibraryDetail key={`${item.kind}/${item.file}`} narrow item={item} player={detail.player} onPlay={detail.onPlay} onOpenSnapshot={detail.onOpenSnapshot}
+          onReveal={() => detail.onReveal({ kind: item.kind, file: item.file })} onClose={() => set({ selected: null })} toast={detail.toast} />
+      </div>}
     </div>
   );
 }

@@ -27,8 +27,9 @@ export interface LibraryTabProps {
 const PLAYER = { vice: 'VICE', deepsid: 'DeepSID' } as const;
 
 export function LibraryTab({ desktop, player, onPlay, onOpenSnapshot, onReveal, onMenu, toast }: LibraryTabProps) {
-  const { listing, selected, kind, q, set, load } = useLibrary();
-  useEffect(() => { if (!listing) void load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const { listing, loading, selected, kind, q, set, load } = useLibrary();
+  // read when the tab is shown, as the view is (the folder may have changed outside Mimir)
+  useEffect(() => { void load(); }, [load]);
   const items = useMemo(() => libraryOrder(listing?.items ?? []), [listing]);
   const shown = items.filter(i => (kind === 'all' || i.kind === kind) && libraryMatches(i, q));
   const item = itemOf(listing?.items, selected);
@@ -44,6 +45,7 @@ export function LibraryTab({ desktop, player, onPlay, onOpenSnapshot, onReveal, 
           </div>
           <div className="side-search lib-search"><Icon name="search" size={14} /><label htmlFor="lib-tab-q" className="sr-only">Filter the library</label><input id="lib-tab-q" value={q} onChange={e => set({ q: e.target.value })} placeholder="Filter by name, source or author" /></div>
           <span className="grow" />
+          <button className="icon-btn" title="Read the library's folder again" aria-label="Read the library again" disabled={!desktop || loading} onClick={() => void load()}><Icon name="refresh" size={14} /></button>
           <button className="btn ghost small" disabled={!desktop} title={listing ? `Open the library's folder: ${listing.dir}` : undefined} onClick={() => onReveal()}><Icon name="folder" size={14} /><span className="tool-label">Folder</span></button>
         </div>
         <div className="lib-cards-wrap">
@@ -93,15 +95,16 @@ function LibraryCard({ item, on, player, onPick, onPlay, onMenu }: { item: Libra
 const PER: Record<'sprites' | 'chars', number[]> = { sprites: [1, 2, 4, 8, 16], chars: [8, 16, 32, 40] };
 const FPS = [2, 4, 6, 8, 10, 12, 15, 20, 25, 50];
 
-/** the item picked, whole */
-function LibraryDetail({ item, player, onPlay, onOpenSnapshot, onReveal, onClose, toast }: { item: LibraryItem; player: 'vice' | 'deepsid'; onPlay: LibraryTabProps['onPlay']; onOpenSnapshot: LibraryTabProps['onOpenSnapshot']; onReveal: () => void; onClose: () => void; toast: LibraryTabProps['toast'] }) {
+/** the item picked, whole: beside the cards in the tab, or under the list in the side panel (`narrow`, when Settings →
+ *  General → Library has the library there alone), where fewer sprites and characters go on a row */
+export function LibraryDetail({ item, player, onPlay, onOpenSnapshot, onReveal, onClose, toast, narrow = false }: { item: LibraryItem; player: 'vice' | 'deepsid'; onPlay: LibraryTabProps['onPlay']; onOpenSnapshot: LibraryTabProps['onOpenSnapshot']; onReveal: () => void; onClose: () => void; toast: LibraryTabProps['toast']; narrow?: boolean }) {
   const update = useLibrary(s => s.update), remove = useLibrary(s => s.remove);
   const gfx = item.kind === 'sprites' || item.kind === 'chars';
   const [mc, setMc] = useState(!!item.mc);
   const [colors, setColors] = useState<LibraryColors>(item.colors ?? LIB_COLORS);
-  const [per, setPer] = useState(item.kind === 'chars' ? 16 : 8);
+  const [per, setPer] = useState(item.kind === 'chars' ? (narrow ? 8 : 16) : narrow ? 4 : 8);
   // (a picture as wide as the pane, 0)
-  const [zoom, setZoom] = useState(item.kind === 'bitmaps' || item.kind === 'snapshots' ? 0 : item.kind === 'chars' ? 2 : 3);
+  const [zoom, setZoom] = useState(item.kind === 'bitmaps' || item.kind === 'snapshots' ? 0 : item.kind === 'chars' || narrow ? 2 : 3);
   const [pick, setPick] = useState<number | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [trash, setTrash] = useState(false);
@@ -151,7 +154,7 @@ function LibraryDetail({ item, player, onPlay, onOpenSnapshot, onReveal, onClose
         <button className="icon-btn" aria-label="Rename" title="Rename it: its file takes the new name too" onClick={() => { renamed.current = false; setRenaming(item.name); }}><Icon name="pencil" size={14} /></button>
         <button className="icon-btn" aria-label="Show its file" title="Show its file in the file manager" onClick={onReveal}><Icon name="folder" size={14} /></button>
         <button className="icon-btn" aria-label="Move to the Recycle Bin" title="Move its file to the Recycle Bin" onClick={() => setTrash(true)}><Icon name="trash" size={14} /></button>
-        <button className="icon-btn" aria-label="Close" title="Close it: the cards take the whole tab" onClick={onClose}><Icon name="x" size={14} /></button>
+        <button className="icon-btn" aria-label="Close" title={narrow ? 'Close it: the list takes the whole view' : 'Close it: the cards take the whole tab'} onClick={onClose}><Icon name="x" size={14} /></button>
       </div>
       {trash && <div className="notice small lib-trash" role="alertdialog" aria-label="Move it to the Recycle Bin?">
         <span>Move <b>{item.file}</b> to the Recycle Bin? You can put it back from there.</span>
