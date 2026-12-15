@@ -7,7 +7,7 @@ import { bitmapWindowOf, spriteColsOf } from '../lib/gfxview';
 export type Theme = 'dark' | 'light';
 export type EditorTab = 'listing' | 'drive' | 'source' | 'spec' | 'gfx' | 'mem' | 'scripts' | 'git' | 'library' | 'asm' | 'guide' | 'cheats';
 export type BottomTab = 'log' | 'messages' | 'problems' | 'xrefs' | 'irqs' | 'relocs' | 'breaks' | 'debug' | 'spindle' | 'bitfire' | 'booze' | 'sparkle' | 'krill' | 'iffl' | 'covert' | 'dloc' | 'pirateslayer' | 'paraprotect' | 'diskspeed' | 'tape' | 'stats' | 'build';
-export type Activity = 'explorer' | 'blocks' | 'symbols' | 'bookmarks' | 'scripts' | 'pack' | 'library' | 'codelib';
+export type Activity = 'explorer' | 'blocks' | 'symbols' | 'bookmarks' | 'scripts' | 'pack' | 'codelib';
 export interface Sizes { side: number; insp: number; bottom: number }
 /** the inspector (the panel on the right): always open, or folded into a strip at the right edge that opens it over the
  *  editor when it is needed and folds it in again at a click outside it */
@@ -15,10 +15,6 @@ export type InspectorMode = 'open' | 'auto';
 /** how the Explorer lists the mounted disk: Mimir's own list, or the C64's screen after LOAD"$",8 and LIST (its font,
  *  PETSCII and colours) */
 export type DiskLook = 'mimir' | 'c64';
-/** where the library is shown (spec 10.6, Settings → General → Library): the Library tab in the main window, the Library
- *  view in the side panel (the item picked under its list), or both, the view's click showing the item in the tab */
-export type LibraryIn = 'tab' | 'panel' | 'both';
-export const libraryInOf = (v: unknown): LibraryIn => (v === 'panel' || v === 'both' ? v : 'tab');
 /** where Build & Run and the Assembler's Run start the program (UiState.runIn) */
 export type RunIn = 'mimir' | 'vice';
 /** what the listing's left column shows: the memory address of the line, or its line number in the .asm file */
@@ -109,10 +105,8 @@ interface UiState {
   overview: boolean;
   /** the mounted disk's directory as Mimir lists it or as a C64 does (Settings → General) */
   diskLook: DiskLook;
-  /** where the activity bar's Library button shows the library: a tab, the side panel or both (Settings → General) */
-  libraryIn: LibraryIn;
-  /** the side panel was folded in for the Library tab (libraryIn 'tab'), and comes back when another tab is shown;
-   *  kept, so that it does after a restart too */
+  /** the side panel was folded in for the Library tab, and comes back when another tab is shown; kept, so that it does
+   *  after a restart too */
   libFolded: boolean;
   /** marking a range (C, D, W, T …) merges it with the blocks of that type right before and after it (Settings → General) */
   autoMerge: boolean;
@@ -164,10 +158,10 @@ export const bmColorsOf = (saved: unknown): string[] =>
 function libFoldedAtStart(): boolean {
   const kept = store.get<unknown>('kr.libFolded', null);
   if (typeof kept === 'boolean') return kept;
-  return store.get<unknown>('kr.tab', 'listing') === 'library' && store.get<unknown>('kr.sidePanel', true) === false && libraryInOf(store.get<unknown>('kr.libraryIn', 'tab')) === 'tab';
+  return store.get<unknown>('kr.tab', 'listing') === 'library' && store.get<unknown>('kr.sidePanel', true) === false;
 }
 
-const PERSIST = ['theme', 'tab', 'sidePanel', 'panelOpen', 'inspector', 'welcome', 'heatFit', 'gutter', 'cycles', 'offsets', 'textCols', 'gfxPictures', 'dataGraphs', 'autoUnpack', 'followQuicksave', 'startScreen', 'overview', 'diskLook', 'libraryIn', 'libFolded', 'autoMerge', 'learnRoutines', 'asmSuggest', 'formatAssist', 'asmFormat', 'commentBlocks', 'quickPack', 'newProjectGit', 'runIn', 'bmColors', 'gfx', 'mon', 'sizes'] as const;
+const PERSIST = ['theme', 'tab', 'sidePanel', 'panelOpen', 'inspector', 'welcome', 'heatFit', 'gutter', 'cycles', 'offsets', 'textCols', 'gfxPictures', 'dataGraphs', 'autoUnpack', 'followQuicksave', 'startScreen', 'overview', 'diskLook', 'libFolded', 'autoMerge', 'learnRoutines', 'asmSuggest', 'formatAssist', 'asmFormat', 'commentBlocks', 'quickPack', 'newProjectGit', 'runIn', 'bmColors', 'gfx', 'mon', 'sizes'] as const;
 
 export const useUi = create<UiState>((set) => ({
   theme: store.get<Theme>('kr.theme', 'dark'),
@@ -191,7 +185,6 @@ export const useUi = create<UiState>((set) => ({
   startScreen: store.get('kr.startScreen', true),
   overview: store.get('kr.overview', true),
   diskLook: store.get<DiskLook>('kr.diskLook', 'mimir') === 'c64' ? 'c64' : 'mimir',
-  libraryIn: libraryInOf(store.get<unknown>('kr.libraryIn', 'tab')),
   libFolded: libFoldedAtStart(),
   autoMerge: store.get('kr.autoMerge', true),
   learnRoutines: store.get<unknown>('kr.learnRoutines', true) !== false,

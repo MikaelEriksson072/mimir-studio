@@ -1,5 +1,5 @@
 /* The library (spec 10.6) as the window has it: what the main process read from its folder, the item shown, and the
- * Library view's kind and search. The files are the main process's; this asks it again after each change. */
+ * Library tab's kind and search. The files are the main process's; this asks it again after each change. */
 import { create } from 'zustand';
 import type { LibraryItem, LibraryKind } from '@mimir/core';
 import type { LibraryAddRequest, LibraryChangeResult, LibraryFileRequest, LibraryListing, LibraryUpdateRequest } from '../../shared/ipc';
@@ -17,7 +17,7 @@ interface LibraryState {
   error: string | null;
   /** the item the Library tab shows */
   selected: LibraryRef | null;
-  /** the kind the Library view and tab list (all: every kind) */
+  /** the kind the Library tab lists (all: every kind) */
   kind: LibraryKind | 'all';
   q: string;
   set: (s: Partial<Pick<LibraryState, 'selected' | 'kind' | 'q'>>) => void;

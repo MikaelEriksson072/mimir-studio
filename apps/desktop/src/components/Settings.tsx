@@ -10,7 +10,7 @@ import { ultimateTitle, type UltimateFound } from '@mimir/core';
 import { ultimateAsk } from '../lib/ultimate';
 import { asmFormatText, DEFAULT_ASM_FORMAT, type AsmFormatRules, DEFAULT_SETTINGS, PICTURE_FORMATS_HIRES, PICTURE_FORMATS_MC, pictureFormatName, type ScriptLang, type Settings } from '@mimir/core';
 import { cx } from '../lib/util';
-import type { DiskLook, InspectorMode, LibraryIn, Theme } from '../store/ui';
+import type { DiskLook, InspectorMode, Theme } from '../store/ui';
 import type { AsmMachineKind } from '../store/assembler';
 import type { EditorInfo, LocateKey } from '../../shared/ipc';
 import { Modal } from './Modal';
@@ -35,8 +35,6 @@ export interface AppPrefs {
   overview: boolean;
   /** the mounted disk's directory in the Explorer: Mimir's list or the C64's screen */
   diskLook: DiskLook;
-  /** where the library is shown: a tab in the main window, the side panel, or both */
-  libraryIn: LibraryIn;
   /** marking a range merges it with the blocks of that type next to it */
   autoMerge: boolean;
   /** a routine that is named is remembered, and its name suggested in other projects */
@@ -91,7 +89,7 @@ nop
 .fi
 .endm`,
 };
-const DEFAULT_PREFS: AppPrefs = { theme: 'dark', startScreen: true, inspector: 'open', gfxPictures: true, autoUnpack: false, overview: true, diskLook: 'mimir', libraryIn: 'tab', autoMerge: true, learnRoutines: true, asmSuggest: true, formatAssist: false, asmFormat: DEFAULT_ASM_FORMAT };
+const DEFAULT_PREFS: AppPrefs = { theme: 'dark', startScreen: true, inspector: 'open', gfxPictures: true, autoUnpack: false, overview: true, diskLook: 'mimir', autoMerge: true, learnRoutines: true, asmSuggest: true, formatAssist: false, asmFormat: DEFAULT_ASM_FORMAT };
 type PrefBool = { [K in keyof AppPrefs]: AppPrefs[K] extends boolean ? K : never }[keyof AppPrefs];
 
 /** an Assembler project's own settings (Settings → Assembler project): the language, the main file and the arguments
@@ -199,7 +197,7 @@ export function SettingsModal({ settings, prefs: prefs0, desktop, editors, asm: 
     control: <input id={`set-${k}`} type="checkbox" checked={prefs[k]} aria-describedby={described(k, help, more)} onChange={e => setPrefs(p => ({ ...p, [k]: e.target.checked }))} /> });
   const sel = (k: Key, label: string, opts: [string | number, string][], help?: string, more?: string): Item => ({ id: k, label, help, more, words: opts.map(o => o[1]).join(' '),
     control: <select id={`set-${k}`} value={String(s[k])} aria-describedby={described(k, help, more)} onChange={e => set(k, (isNaN(+e.target.value) ? e.target.value : +e.target.value) as never)}>{opts.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select> });
-  const psel = <K extends 'theme' | 'inspector' | 'diskLook' | 'libraryIn'>(k: K, label: string, opts: [AppPrefs[K], string][], help?: string, more?: string): Item => ({ id: k, label, help, more, words: opts.map(o => o[1]).join(' '),
+  const psel = <K extends 'theme' | 'inspector' | 'diskLook'>(k: K, label: string, opts: [AppPrefs[K], string][], help?: string, more?: string): Item => ({ id: k, label, help, more, words: opts.map(o => o[1]).join(' '),
     control: <select id={`set-${k}`} value={prefs[k]} aria-describedby={described(k, help, more)} onChange={e => setPrefs(p => ({ ...p, [k]: e.target.value as AppPrefs[K] }))}>{opts.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select> });
   /** a rule of format assist (prefs.asmFormat): one of a few values */
   const fsel = <K extends Exclude<keyof AsmFormatRules, 'tabs' | 'tabSize'>>(k: K, label: string, opts0: [AsmFormatRules[K], string][], help?: string, more?: string): Item => {
@@ -300,12 +298,6 @@ export function SettingsModal({ settings, prefs: prefs0, desktop, editors, asm: 
           + 'The suggestion is grey text after the caret, only at the end of a line\'s code. Tab takes it, Esc removes it, and anything else you type is typed as always: what does not fit the suggestion makes it go away. Off: nothing is suggested this way. The list of names and instructions that opens as you type stays either way.'),
       ] },
       { title: 'Library', items: [
-        psel('libraryIn', 'Show the library in', [['tab', 'A tab in the main window: the cards, and the one picked large beside them'], ['panel', 'The side panel: the list, and the one picked under it'], ['both', 'Both: the list in the side panel, the one picked in the tab']],
-          'Where the Library button in the activity bar shows the library: one place, or both as before.',
-          'A tab: the Library button opens the Library tab and the side panel folds in while the tab is shown, so the tab has its room; another tab brings the side panel back with the view it showed. The button is lit while the tab is shown. The tab has the cards with their pictures, the kinds and the filter, and the one picked large beside them with all it has: play, the colours, the animation, rename, the Recycle Bin.\n'
-          + 'The side panel: the Library button shows the library in the side panel, as the other views there, and there is no Library tab. A click on one in the list shows it under the list, with the same buttons as the tab has.\n'
-          + 'Both: the list in the side panel and the tab together, a click in the list showing that one in the tab, as the library was shown before this choice.\n'
-          + 'The command palette\'s Show the library, a right-click menu\'s Show it in the library and the file named in Add to library when the bytes are in the library already show it where this says.'),
         { id: 'libraryDir', label: 'Library folder', help: 'Where the SID tunes, sprites, charsets, bitmaps and debugger snapshots you add to the library are kept. Empty: Mimir\\Library in your documents folder.',
           more: 'The library has a folder for each kind (SIDs, Sprites, Chars, Bitmaps, Snapshots), each a file other tools read too (.sid, .spr, .64c, a paint program\'s picture; a snapshot in VICE\'s .vsf format, with the modules Mimir reads) named after where it was found, and library.json, which keeps where each was taken from and how it is drawn. Files you put in those folders yourself are in the library too. A folder picked here is used from the next time the library is read; the files in the old one stay there.',
           words: 'sid sprites chars charset bitmaps snapshots library folder',

@@ -19,7 +19,6 @@ import { DiskScreen } from './DiskScreen';
 import { MediaSwitch } from './MediaSwitch';
 import { MemoryStrip, type CanvasColors } from './Heatmap';
 import { PackView, type PackViewProps } from './Pack';
-import { LibraryView, type LibraryViewProps } from './LibraryView';
 import { CodeLibView, type CodeLibViewProps } from './CodeLibView';
 import { SideSection } from './SideSection';
 
@@ -32,8 +31,6 @@ export interface MediaSet {
 
 interface SidebarProps {
   view: Activity; A: AnalysisResult; R: RenderResult; project: Project; colors: CanvasColors; cursor: Addr | null;
-  /** the Library view (spec 10.6) */
-  library: LibraryViewProps;
   /** the macro and code libraries' view (spec 10.8) */
   codelib?: CodeLibViewProps;
   /** an Assembler project (spec 10.7): the Explorer shows the program its sources make (its file, the disk, the tape and
@@ -164,7 +161,7 @@ interface QuicksaveProps {
   onFavouriteKept: (q: QuicksaveEntry, on: boolean) => void;
 }
 
-export function Sidebar({ asm, asmBm, view, A, R, project, colors, cursor, onNavigate, onLabel, onAdd, onDemo, onRemoveFile, onSetStart, startLoad, disk, onEject, disks, tape, onEjectTape, tapes, onOpenFromTape, onShowTape, onDiskFileMenu, onTapeFileMenu, diskOpen, tapeOpen, cart, onOpenBank, onOneSource, fileAddr, bankView, onShowSpindle, onShowBitfire, onShowBooze, onShowSparkle, onShowKrill, onShowCovert, onShowDloc, onShowIffl, onShowPirateSlayer, onShowParaProtect, onShowDiskSpeed, onOpenFromDisk, packing, bmSel, onBmSelect, onBmGo, onBmAdd, onBmEdit, onBmDelete, bmEditing, pack, quicksave, patches, junk, viewOffsets, onPlayMusic, musicPlayer = 'vice', onShowBlock, library, codelib }: SidebarProps) {
+export function Sidebar({ asm, asmBm, view, A, R, project, colors, cursor, onNavigate, onLabel, onAdd, onDemo, onRemoveFile, onSetStart, startLoad, disk, onEject, disks, tape, onEjectTape, tapes, onOpenFromTape, onShowTape, onDiskFileMenu, onTapeFileMenu, diskOpen, tapeOpen, cart, onOpenBank, onOneSource, fileAddr, bankView, onShowSpindle, onShowBitfire, onShowBooze, onShowSparkle, onShowKrill, onShowCovert, onShowDloc, onShowIffl, onShowPirateSlayer, onShowParaProtect, onShowDiskSpeed, onOpenFromDisk, packing, bmSel, onBmSelect, onBmGo, onBmAdd, onBmEdit, onBmDelete, bmEditing, pack, quicksave, patches, junk, viewOffsets, onPlayMusic, musicPlayer = 'vice', onShowBlock, codelib }: SidebarProps) {
   const [q, setQ] = useState('');
   const [symTab, setSymTab] = useState<'labels' | 'hw'>('labels');
   const sideOpen = useUi(s => s.sideOpen);
@@ -243,7 +240,6 @@ export function Sidebar({ asm, asmBm, view, A, R, project, colors, cursor, onNav
   if (view === 'bookmarks' && asmBm) return <AsmBookmarksView {...asmBm} />;
   if (view === 'bookmarks') return <BookmarksView A={A} editing={bmEditing} bookmarks={project.bookmarks} R={R} cursor={cursor} selected={bmSel} onSelect={onBmSelect} onGo={onBmGo} onAdd={onBmAdd} onEdit={onBmEdit} onDelete={onBmDelete} />;
   if (view === 'pack') return <PackView {...pack} />;
-  if (view === 'library') return <LibraryView {...library} />;
   if (view === 'codelib' && codelib) return <CodeLibView {...codelib} />;
   if (view === 'blocks') return <BlocksView A={A} R={R} cursor={cursor} q={q} setQ={setQ} onNavigate={onNavigate} onPlayMusic={onPlayMusic} musicPlayer={musicPlayer} onShowBlock={onShowBlock} />;
   // symbols

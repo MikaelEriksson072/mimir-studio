@@ -4801,27 +4801,25 @@ filformat, indexet) står i `packages/core/src/library.ts`; mappen läses och sk
   bitmapp (med flikens färger och multicolor). Dialogen fyller i blockets namn och varifrån, en låt får också *Author*, och den visar filens namn
   medan man skriver. Finns samma byte redan (en `.sid` oavsett dess texter, `sameInLibrary`) säger dialogen det och
   knappen blir *Add again*. Meddelandet säger var filen hamnade (*Added to the library: SIDs\…*).
-- **Titta och lyssna.** Knappen *Library* i aktivitetsfältet visar biblioteket där Settings → General → Library → *Show
-  the library in* säger (`libraryIn` bland fönstrets egna inställningar, `kr.libraryIn`; 2026-12-15, användarens önskan:
+- **Titta och lyssna.** Biblioteket visas i fliken *Library*, som alltid står i flikraden: efter den genererade
+  källkodens flik (i ett Assembler-projekt efter *Git*), före flikarna som bara står där medan de används (*SPEC.md*,
+  *Cheats*, skriptguiden). Aktivitetsfältet har ingen knapp för det och sidopanelen ingen vy (2026-12-15, användarens
+  önskan om aktivitetsfältets knapp *Library*: "flytta library från vänster panelen upp till tab menyn"; samma dag hade
   "när man öppnar library, så öppnas explorer panelen en variant och en variant som en tab i main fönstret. Det blir
-  dubbelt, låt användaren göra ett väl i settings, vilken som skall användas"): *A tab in the main window* (det som gäller
-  från början) öppnar fliken *Library*, knappen lyser medan fliken är den som visas, och sidopanelen fälls in medan
-  fliken visas hur den än öppnades ("fäll in explorer fönstret när man öppnar library", samma dag) och kommer tillbaka
-  med vyn den visade när en annan flik visas (mitt val; en sidopanel som öppnats igen medan fliken visas lämnas som den
-  är; inte i ett smalt fönster, där sidopanelen är en låda), också efter en omstart ("Fixa så panelen kommer tillbaka
-  efter omstart också": att den fälldes in för fliken sparas, `libFolded`, `kr.libFolded`; utan sparat värde räknas en
-  app som stängdes på fliken *Library* med sidopanelen infälld som infälld för den, som versionen före sparade inget);
-  *The side panel* visar vyn i sidopanelen som de andra vyerna, utan flik *Library*, och ett klick på något i listan
-  visar det under listan med allt fliken visar (`LibraryDetail` med `narrow`: fyra sprites eller åtta tecken på en rad,
-  2×); *Both* visar vyn och fliken (som står i flikraden när den öppnats), ett klick i vyn visar det i fliken, som
-  biblioteket visades före valet. Byts valet går fliken bort när den visas och sidopanelen ska ha biblioteket ensam, och
-  vyn ger plats åt Explorer när fliken ska ha det ensam. Paletten (*Show the library*), högerklickets *Show it in the
-  Library tab* (*… view* när sidopanelen har det) och filnamnet i *Add to library* när byten redan finns visar det där
-  valet säger. Fliken läser bibliotekets mapp när den visas och har en egen knapp för att läsa den igen. Vyn listar allt, det nyaste först, med en bild (de första tecknen, de två första
-  spritesarna, bilden) och var det togs; *All / SIDs / Sprites / Chars / Bitmaps / Snapshots* väljer sort (i en smal sidopanel
-  på två rader) och filtret letar i namn, källa och
-  kompositör. En låts uppspelningsknapp, eller dubbelklick, spelar den i VICE eller DeepSID som Settings → Toolchain
-  säger. Fliken visar korten, och det valda stort bredvid dem: tecknen och spritesarna med multicolor, fyra färger,
+  dubbelt, låt användaren göra ett väl i settings, vilken som skall användas" gett Settings → General → Library valet
+  *Show the library in*, fliken, sidopanelens vy eller båda; med knappen borta gick vyn och valet också, och ett sparat
+  `kr.libraryIn` läses inte längre). Sidopanelen fälls in medan fliken visas hur den än öppnades ("fäll in explorer
+  fönstret när man öppnar library", samma dag) och kommer tillbaka med vyn den visade när en annan flik visas (mitt
+  val; en sidopanel som öppnats igen medan fliken visas lämnas som den är; inte i ett smalt fönster, där sidopanelen är
+  en låda), också efter en omstart ("Fixa så panelen kommer tillbaka efter omstart också": att den fälldes in för fliken
+  sparas, `libFolded`, `kr.libFolded`; utan sparat värde räknas en app som stängdes på fliken *Library* med
+  sidopanelen infälld som infälld för den, som versionen före sparade inget). Paletten (*Show the library*) och
+  filnamnet i *Add to library* när byten redan finns visar fliken med det valda; ett korts högerklick har *Show it
+  beside the cards*. Fliken läser bibliotekets mapp när den visas och har en egen knapp för att läsa den igen. Den
+  listar allt som kort, det nyaste först, med en bild (de första tecknen, spritesarna, bilden) och var det togs; *All /
+  SIDs / Sprites / Chars / Bitmaps / Snapshots* väljer sort och filtret letar i namn, källa och kompositör. Dubbelklick
+  på en låts kort spelar den i VICE eller DeepSID som Settings → Toolchain säger. Fliken visar det valda stort bredvid
+  korten: tecknen och spritesarna med multicolor, fyra färger,
   antal per rad och zoom (sparas för det, en halv sekund efter senaste ändringen), sprites också som en animation
   (bildruta för bildruta, 2–50 per sekund, från och till), ett klick på ett tecken eller en sprite visar dess byte; en
   låts texter, adresser, init och play med *Play in VICE* och *Play in DeepSID* och, med flera låtar, vilken som startar;
@@ -4831,7 +4829,8 @@ filformat, indexet) står i `packages/core/src/library.ts`; mappen läses och sk
   bildruta, en RSID med de avbrott init startar. Högerklick spelar, visar filen, flyttar den till papperskorgen.
 - **Ändra.** *Rename* döper om både posten och filen (`Comaland side 1 - Title tune ($1000-$1fff).sid`, en låts egen
   text också); *Move to the Recycle Bin* frågar först och flyttar filen dit (`shell.trashItem`), så den kan tas
-  tillbaka. Den som döper om eller tar bort filer i Utforskaren ser det när biblioteket läses igen (knappen i vyn).
+  tillbaka. Den som döper om eller tar bort filer i Utforskaren ser det när biblioteket läses igen (fliken läser det
+  när den visas, och dess knapp *Read the library again*).
 - **Snapshots** (2026-12-11, användarens önskan: "skapa en sektion i librarys för snapshots, låt användaren spara
   snapshots tagna där"). En snapshot tagen i debuggern (10.7, *Snapshots*) finns bara medan projektet är öppet; sparad
   i biblioteket är den en fil i mappen `Snapshots`, för alla projekt och efter en omstart, att börja debugga från igen.
@@ -4883,7 +4882,7 @@ filformat, indexet) står i `packages/core/src/library.ts`; mappen läses och sk
     projekts *Debug* från den med minnet som snapshoten har det), `apps/desktop/test/library.test.ts` (vad en snapshot
     sägs vara, bilden ur filen och ur registren, sökningen), `apps/desktop/test/main.test.ts` (filen i `Snapshots`,
     namnet skrivet i filen vid *Rename*, en fil lagd dit för hand, storleksgränsen per sort) och e2e *a snapshot saved to the library: …*
-    (`reasm-debug.spec.ts`: sparad från rutan, filen och `library.json`, sparad igen, bibliotekets vy och flik med
+    (`reasm-debug.spec.ts`: sparad från rutan, filen och `library.json`, sparad igen, bibliotekets flik med
     bilden, *Debug from it* vid snapshotens PC med räkningen som den var och vidare därifrån, dubbelklick medan en
     *Debug* pågår, *Rename*, *Open as a project*).
   - Inte byggt: driven, datasetten och en cartridge i filen (egna moduler bredvid `MIMIR` är platsen för dem), en

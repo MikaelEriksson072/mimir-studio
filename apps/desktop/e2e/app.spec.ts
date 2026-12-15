@@ -1096,7 +1096,7 @@ test('Ctrl+↓ and Ctrl+↑ go from block to block, the header at the top of the
 
   await test.step('the buttons in the toolbar do the same (the default window has them, a narrower one not), and the last block goes no further', async () => {
     await expect(page.getByRole('button', { name: 'Next block', exact: true })).toBeVisible();
-    // (an editor of 715 px or less: a window of about 1370 px)
+    // (an editor of 740 px or less: a window of about 1395 px)
     await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].setSize(1340, 920); });
     await expect(page.getByRole('button', { name: 'Next block', exact: true })).toBeHidden();
     await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].setSize(1920, 920); });

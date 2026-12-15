@@ -673,8 +673,8 @@ export function MemoryGfx({ source = false, live = null, onDraw, A, R, cursor, s
             title={pieces && pieces.length > 1 ? `Marks the bytes drawn: ${pieces.length} stretches of ${win.cols * 8} bytes, one a character row, each a block of its own. The bytes between them keep their types` : undefined}
             onClick={() => onMark(id, pieces?.length === 1 ? pieces[0] : range, kind === 'screens' ? undefined : mc, pieces ?? undefined)}>Mark as {label}</button>)}
           {!source && <button className="btn small" disabled={!gfxIn.length} title={unmarkTitle} onClick={() => onUnmark(range)}>Unmark</button>}
-          {onLibrary && (kind === 'chars' || kind === 'sprites' || kind === 'bitmap') && <button className="btn small" title={kind === 'bitmap' ? 'Keep a copy of the bitmap the selection starts as a picture in the library (the Library view in the activity bar), for every project: its screen and colour RAM from where they are found in memory, or in these colours'
-            : `Keep a copy of the selection as ${kind === 'chars' ? 'a charset' : 'sprites'} in the library (the Library view in the activity bar), in these colours, for every project`}
+          {onLibrary && (kind === 'chars' || kind === 'sprites' || kind === 'bitmap') && <button className="btn small" title={kind === 'bitmap' ? 'Keep a copy of the bitmap the selection starts as a picture in the library (the Library tab), for every project: its screen and colour RAM from where they are found in memory, or in these colours'
+            : `Keep a copy of the selection as ${kind === 'chars' ? 'a charset' : 'sprites'} in the library (the Library tab), in these colours, for every project`}
             onClick={() => {
               // a part of a bitmap: the bitmap's 8000 bytes with only that part's
               const fromMem = kind === 'bitmap' && memCells ? { screen: colorMem.screen, color: colorMem.color } : undefined;

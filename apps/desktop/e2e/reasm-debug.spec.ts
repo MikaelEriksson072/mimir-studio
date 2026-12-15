@@ -4094,8 +4094,8 @@ test('a snapshot saved to the library: a file of the library\'s Snapshots, shown
     await expect(hits).toHaveText('261w 261r');
     await page.keyboard.press('Control+Shift+F5');
     await expect(bar).toBeHidden();
-    // (the library in its tab alone, as Settings → General → Library has it at first: no Library view in the side panel)
-    await page.locator('nav.activity').getByRole('button', { name: 'Library', exact: true }).click();
+    // (the library in its tab alone, always in the tab row: no Library view in the side panel)
+    await page.getByRole('tab', { name: 'Library', exact: true }).click();
     await expect(page.getByRole('tab', { name: 'Library' })).toHaveAttribute('aria-selected', 'true');
     await expect(side).toHaveCount(0);
     await expect(page.locator('.lib-tab .lib-group-head')).toHaveText(['Snapshots 1']);

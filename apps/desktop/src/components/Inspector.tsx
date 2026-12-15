@@ -251,7 +251,7 @@ export function Inspector({ source, A, R, project, cursor, sel, colors, heatMode
                   : <span className="muted small">as the VIC registers say</span>}
               </div> : <label className="check"><input type="checkbox" checked={mc} onChange={e => setMc(e.target.checked)} /> Multicolor</label>}
               {(blockMcOn || (source && view === 'auto')) && blk && onAddToLibrary && libraryKindOf(blk.type) && <div className="merge-row"><button className="btn small" onClick={() => onAddToLibrary(blk.start)}
-                title={`Keep a copy of the ${blk.type === 'sprite' ? 'sprites' : blk.type === 'bitmap' ? 'bitmap as a picture' : 'charset'} in the library (the Library view in the activity bar), for every project, named after where it was found`}><Icon name="library" size={13} />Add to library</button></div>}
+                title={`Keep a copy of the ${blk.type === 'sprite' ? 'sprites' : blk.type === 'bitmap' ? 'bitmap as a picture' : 'charset'} in the library (the Library tab), for every project, named after where it was found`}><Icon name="library" size={13} />Add to library</button></div>}
               {zoomKind && zoomed != null ? <GfxZoom kind={zoomKind} mem={B.A.mem} start={zStart} addr={zoomed} count={nZoom} mc={mcShown} focus={zoomClicks}
                 colors={zoomKind === 'sprite' ? spritePal : undefined} paint={zoomKind === 'sprite' && spriteBlock && onSpriteColors ? { colors: spriteColors, own: !!ownColors, onChange: paintSprites } : undefined}
                 where={zoomWhere} onPick={pickZoom} onClose={() => setZoom(null)} onGo={zoomGo} onDraw={source?.onDraw} />
@@ -290,7 +290,7 @@ export function Inspector({ source, A, R, project, cursor, sel, colors, heatMode
                   : music.commands ? `VICE plays the block's bytes with routines next to them that call the player with song A's command, then with the frame's each frame from a raster interrupt, as the program does. ${music.commands.songs.length > 1 ? `Keys 1-${Math.min(9, music.commands.songs.length)} start the songs` : 'Key 1 starts it again'}. Settings → Toolchain picks VICE or DeepSID`
                   : 'VICE plays the block\'s bytes (those the .sid holds): init with song $00, then play each frame from a raster interrupt. Keys 1-9 and 0 start songs $00-$09, + and - the next and the one before. Settings → Toolchain picks VICE or DeepSID'}>
                 Play in {musicPlayer === 'deepsid' ? 'DeepSID' : 'VICE'}</button>
-                {onAddToLibrary && <button className="btn small" onClick={() => onAddToLibrary(blk.start)} title="Keep the tune as a .sid in the library (the Library view in the activity bar), for every project, named after where it was found"><Icon name="library" size={13} />Add to library</button>}</div>}
+                {onAddToLibrary && <button className="btn small" onClick={() => onAddToLibrary(blk.start)} title="Keep the tune as a .sid in the library (the Library tab), for every project, named after where it was found"><Icon name="library" size={13} />Add to library</button>}</div>}
             </>
           ) : textPreview ? <pre className="text-prev">{textPreview}</pre>
             : blk.type === 'code' ? <CodeSummary A={A} blk={blk} />

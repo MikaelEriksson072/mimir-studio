@@ -2,7 +2,7 @@ import { Icon, type IconName } from '../lib/icons';
 import { cx } from '../lib/util';
 import type { Activity } from '../store/ui';
 
-const ITEMS: [Activity, IconName, string][] = [['explorer', 'files', 'Explorer'], ['blocks', 'blocks', 'Blocks'], ['symbols', 'tag', 'Symbols'], ['bookmarks', 'bookmark', 'Bookmarks (Ctrl+B)'], ['scripts', 'script', 'Scripts'], ['pack', 'pack', 'Pack (Brokkr or Exomizer)'], ['library', 'library', 'Library (SIDs, sprites, charsets)'], ['codelib', 'codelib', 'Macros and code (Ctrl+Shift+M)']];
+const ITEMS: [Activity, IconName, string][] = [['explorer', 'files', 'Explorer'], ['blocks', 'blocks', 'Blocks'], ['symbols', 'tag', 'Symbols'], ['bookmarks', 'bookmark', 'Bookmarks (Ctrl+B)'], ['scripts', 'script', 'Scripts'], ['pack', 'pack', 'Pack (Brokkr or Exomizer)'], ['codelib', 'codelib', 'Macros and code (Ctrl+Shift+M)']];
 /** what a view at work is doing, in its button's tip */
 const BUSY: Partial<Record<Activity, string>> = { pack: 'packing', scripts: 'a script is running' };
 
@@ -13,12 +13,12 @@ export function ActivityBar({ activity, counts = {}, busy = {}, hide, labels, ta
   labels?: Partial<Record<Activity, string>>;
   /** the view the side panel shows; null: the side panel is collapsed */
   activity: Activity | null;
-  /** a number shown on a view's button (the bookmarks, the scripts, the ranges to pack, what is in the library) */
+  /** a number shown on a view's button (the bookmarks, the scripts, the ranges to pack, the code library's) */
   counts?: Partial<Record<Activity, number>>;
   /** views at work (Pack while it packs, Scripts while one runs): a spinner on the button instead of the number */
   busy?: Partial<Record<Activity, boolean>>;
-  /** views shown in a tab of the main window instead of the side panel (the Library, as Settings → General → Library
-   *  says): the button opens the tab and is lit while it is the tab shown (true) */
+  /** views shown in a tab of the main window instead of the side panel (the Scripts, with their dashboard): the button
+   *  opens the tab and is lit while it is the tab shown (true) */
   tabbed?: Partial<Record<Activity, boolean>>;
   onActivity: (a: Activity) => void; onPalette: () => void;
 }) {
