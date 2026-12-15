@@ -4731,7 +4731,10 @@ filformat, indexet) står i `packages/core/src/library.ts`; mappen läses och sk
   the library in* säger (`libraryIn` bland fönstrets egna inställningar, `kr.libraryIn`; 2026-12-15, användarens önskan:
   "när man öppnar library, så öppnas explorer panelen en variant och en variant som en tab i main fönstret. Det blir
   dubbelt, låt användaren göra ett väl i settings, vilken som skall användas"): *A tab in the main window* (det som gäller
-  från början) öppnar fliken *Library* och sidopanelen visar det den visade, knappen lyser medan fliken är den som visas;
+  från början) öppnar fliken *Library*, knappen lyser medan fliken är den som visas, och sidopanelen fälls in medan
+  fliken visas hur den än öppnades ("fäll in explorer fönstret när man öppnar library", samma dag) och kommer tillbaka
+  med vyn den visade när en annan flik visas (mitt val; en sidopanel som öppnats igen medan fliken visas lämnas som den
+  är; inte i ett smalt fönster, där sidopanelen är en låda);
   *The side panel* visar vyn i sidopanelen som de andra vyerna, utan flik *Library*, och ett klick på något i listan
   visar det under listan med allt fliken visar (`LibraryDetail` med `narrow`: fyra sprites eller åtta tecken på en rad,
   2×); *Both* visar vyn och fliken (som står i flikraden när den öppnats), ett klick i vyn visar det i fliken, som

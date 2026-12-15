@@ -4672,6 +4672,24 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     if (libraryIn === 'panel' && tab === 'library') setUi({ tab: asmMode ? 'asm' : 'listing' });
     if (libraryIn === 'tab' && activity === 'library') setUi({ activity: 'explorer' });
   }, [libraryIn, tab, activity, asmMode, setUi]);
+  /** With the library in its tab alone, the side panel folds in while the Library tab is shown, whichever way it was
+   *  opened (the user: "fäll in explorer fönstret när man öppnar library"), and comes back with the view it showed when
+   *  another tab is shown; a side panel opened again while the tab is shown is left as it is. Not on a narrow window,
+   *  where the side panel is a drawer. */
+  const libFolded = useRef(false);
+  const tabWas = useRef(tab);
+  useEffect(() => {
+    const was = tabWas.current;
+    tabWas.current = tab;
+    if (was === tab) return;
+    if (tab === 'library' && libraryIn === 'tab') {
+      if (useUi.getState().sidePanel && !window.matchMedia?.('(max-width: 900px)').matches) { libFolded.current = true; setUi({ sidePanel: false }); }
+    } else if (was === 'library' && libFolded.current) {
+      libFolded.current = false;
+      setUi({ sidePanel: true });
+    }
+  }, [tab, libraryIn, setUi]);
+  useEffect(() => { if (sidePanel) libFolded.current = false; }, [sidePanel]);
   /** A SID of the library played: in DeepSID as it is, in VICE with Mimir's player (init with the song, then play
    *  each frame; an RSID's interrupts as they start them, a sample player's as the entry says) */
   /** a .sid played by the C64 Ultimate's own SID player, on its SID chip (13.2i); with no address set its window opens */

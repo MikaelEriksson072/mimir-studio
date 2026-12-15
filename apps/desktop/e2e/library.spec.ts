@@ -86,18 +86,29 @@ test('blocks go into the library as files named after where they were found; the
   const side = page.getByRole('list', { name: 'The library' });
   const cards = page.locator('.lib-tab .lib-card');
   const libButton = page.locator('nav.activity').getByRole('button', { name: 'Library', exact: true });
-  await test.step('at first the Library button shows the tab alone: the side panel goes on with the view it showed, the button is lit while the tab is shown', async () => {
+  await test.step('at first the Library button shows the tab alone: the side panel folds in while it is shown and comes back with its view after it, the button is lit while the tab is shown', async () => {
     // (the demo shows its tour in the Bookmarks view)
     const bookmarks = page.locator('nav.activity').getByRole('button', { name: 'Bookmarks', exact: true });
     await expect(bookmarks).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('.app')).not.toHaveClass(/side-closed/);
     await libButton.click();
     await expect(page.getByRole('tab', { name: 'Library', exact: true })).toHaveAttribute('aria-selected', 'true');
     await expect(cards).toHaveCount(3);
     await expect(side).toHaveCount(0);
-    await expect(bookmarks).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('.app')).toHaveClass(/side-closed/);
+    await expect(bookmarks).toHaveAttribute('aria-pressed', 'false');
     await expect(libButton).toHaveAttribute('aria-pressed', 'true');
     await page.getByRole('tab', { name: 'Listing', exact: true }).click();
+    await expect(page.locator('.app')).not.toHaveClass(/side-closed/);
+    await expect(bookmarks).toHaveAttribute('aria-pressed', 'true');
     await expect(libButton).toHaveAttribute('aria-pressed', 'false');
+    // the Library tab clicked in the tab row folds it in too; a side panel opened again beside the tab stays
+    await page.getByRole('tab', { name: 'Library', exact: true }).click();
+    await expect(page.locator('.app')).toHaveClass(/side-closed/);
+    await bookmarks.click();
+    await expect(page.locator('.app')).not.toHaveClass(/side-closed/);
+    await page.getByRole('tab', { name: 'Listing', exact: true }).click();
+    await expect(page.locator('.app')).not.toHaveClass(/side-closed/);
   });
 
   await test.step('Settings → General → Library: both, the view in the side panel and the tab', async () => {
@@ -247,14 +258,19 @@ test('Settings → General → Library puts the library in the side panel alone:
     await expect(libTab).toHaveCount(0);
   });
 
-  await test.step('back to a tab: the view gives way to the Explorer, the button opens the tab', async () => {
+  await test.step('back to a tab: the view gives way to the Explorer, the button opens the tab and folds the side panel in while it is shown', async () => {
     await showIn('tab');
     await expect(side).toHaveCount(0);
-    await expect(page.locator('nav.activity').getByRole('button', { name: 'Explorer', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    const explorer = page.locator('nav.activity').getByRole('button', { name: 'Explorer', exact: true });
+    await expect(explorer).toHaveAttribute('aria-pressed', 'true');
     await libButton.click();
     await expect(libTab).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('.lib-tab .lib-card')).toHaveCount(2);
     await expect(side).toHaveCount(0);
+    await expect(page.locator('.app')).toHaveClass(/side-closed/);
+    await page.getByRole('tab', { name: 'Listing', exact: true }).click();
+    await expect(page.locator('.app')).not.toHaveClass(/side-closed/);
+    await expect(explorer).toHaveAttribute('aria-pressed', 'true');
   });
 });
 
