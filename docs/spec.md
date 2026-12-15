@@ -3016,17 +3016,43 @@ $06, $08` i `.asm`-filen efter en körning.
   rader som listningen skriver dem: så klipper man ut en loop ur programmet. Skriptet heter `script`, `script2`, …,
   har ingen `* =` och ingen scratchpad, och börjar med en kommentar: det körs från första raden till sista RTS, det
   det ändrar i programmets byte går in i programmet och dess `.asm`, koden själv aldrig.
-- **Vyn Scripts** i sidopanelen (en egen knapp i aktivitetsraden, ikonen med en skriftrulle, med antalet skript på
-  knappen och en snurra medan ett skript körs; den låg tidigare som en sektion i Explorer) listar projektets skript:
-  namnet och vad som gäller för skriptet,
-  *ready to run*, *4 bytes changed in the program* (vad dess påslagna patchar skrev), *ran: it changed none of the
-  program's bytes*, *running…* eller, i rött, det första felet (*Line 1: Unknown symbol "x"*) från kontrollen av koden
-  som projektet har den. Varje rad har ▶ (*Run*, grå när skriptet inte går igenom kontrollen eller ett annat körs),
-  som kör skriptet precis som *Run* i fliken (`runUserScript` i App: samma worker, samma patchar och samma meddelande),
-  och × (*Delete*, som tar dess ändringar ur programmet; `Ctrl+Z` tar tillbaka båda). Ett klick på raden öppnar
-  skriptet i fliken Scripts. `+` i rubriken och *New script* gör ett nytt skript och öppnar det där, och under
-  *From the library* lägger en knapp per biblioteksskript till en kopia. Rubriken säger hur många skript projektet
-  har. Fliken Scripts i editorn har samma ikon; kommandopaletten behåller sin `>_`.
+- **Dashboarden** (2026-12-15; `ScriptsDash.tsx`, `lib/scriptdash.ts`): det fliken Scripts visar innan ett skript är
+  öppnat, och det knappen Scripts i aktivitetsraden visar (ikonen med en skriftrulle, med antalet skript på knappen och
+  en snurra medan ett skript körs; knappen lyser medan fliken visas). Skripten har ingen vy i sidopanelen längre (den
+  låg först som en sektion i Explorer, sedan som en egen vy): allt som har med skript att göra syns på en gång i
+  huvudfönstret, som kort, och ett kort kör, öppnar eller lägger till med ett klick. Överst en rubrikrad med ett
+  filter (*Filter scripts, library and templates*: varje ord ska finnas i kortets namn, beskrivning eller språk; Esc
+  tömmer det) och knapparna *New script*, *JavaScript*, *Python* och *Guide*; under den fem rutor som räknar (skript i
+  projektet och om något har ett fel, byte som skripten har ändrat i programmet, skript som startar av sig själva,
+  bibliotekets skript och hur många som passar programmet, mallarna), där ett klick går till rutans sektion. Under dem,
+  i en del som rullar, sektionerna:
+  - *In this project*: ett kort per skript med namnet, sköldikonen i safe mode, språket (*Kick Assembler*, *64tass*,
+    *JavaScript*, *Python*), vad skriptet är till för (kommentaren som koden börjar med, `scriptAbout`: `//`-, `;`- och
+    `#`-rader eller en blockkommentar fram till första tomma raden eller första kodraden, utan en rutas ram och utan
+    bibliotekets huvudrad, högst 220 tecken; två rader på kortet), läget med en färgad punkt (`scriptStatus`:
+    *running…*, det första felet från kontrollen i rött, hur en körning som slutade illa slutade, *safe mode: 4 bytes
+    would change*, *4 bytes changed in the program*, *ran: it changed none of the program's bytes*, *ready to run*;
+    kortets vänsterkant har samma färg), den första raden som den senaste körningen skrev ut, och brickor för hur det
+    startar och vad det har (tangenten, *after a load*, *before Build & Run*, *whole C64*, antalet scratchpads, *ran
+    14:02*). Knapparna: *Run* (grå när skriptet inte går igenom kontrollen eller ett annat körs; *Stop* medan det körs;
+    kör precis som *Run* i editorn, `runUserScript` i App), *Edit* (ett klick på kortet gör detsamma: skriptet i
+    editorn), bokmärket (*Save to the library*) och × (*Delete*, som tar dess ändringar ur programmet; `Ctrl+Z` tar
+    tillbaka båda). Utan skript står *No scripts yet* med vad ett skript är.
+  - *Found in the program* (när analysen har hittat loopar som ändrar byte med en nyckel): ett kort per loop med *Add
+    a script for it*.
+  - *Library*: ett kort per biblioteksskript, de som passar programmet först (grön kant och *fits this program*), med
+    beskrivningen, vad det behöver, om det körs av sig självt, *Add to the project* och × (ur biblioteket);
+    mappknappen i rubriken visar bibliotekets mapp.
+  - *Templates*: flikarna *Assembler*, *JavaScript* och *Python* i rubriken (med antalet, det som filtret lämnar;
+    samma val som editorns mallista, `kr.scriptTemplatesTab`), ett kort per mall med vad den gör och *Add to the
+    project*.
+
+  Ett skript som öppnas, görs eller läggs till visas i editorn (`dash` i `store/scripts.ts` slås av när `set` får ett
+  `selected`); knappen *Dashboard* överst i editorns lista (och i den infällda listans remsa) och knappen i
+  aktivitetsraden tar tillbaka dashboarden, liksom *Show the scripts dashboard* i paletten. Felsökningen stoppas då,
+  som när fliken lämnas, och det som skrivits i editorn skrivs in i projektet. Fliken i flikraden visar det den visade
+  sist; efter en omstart dashboarden. Full screen gäller editorn, inte dashboarden. Guiden öppnas bredvid dashboarden
+  som bredvid koden. Fliken Scripts i editorn har samma ikon; kommandopaletten behåller sin `>_`.
 - **Editorn** är Monaco med Kick Assembler-färgningen (också `!`-etiketter, `.for`, `.while`, `.eval`, `.print`,
   `else` och funktionerna), och visar ett namns adress när pekaren står på det. Den föreslår ord som **börjar** med
   det som skrivits och är längre än det (`scriptSuggestions` i `monaco/providers.ts`): först på en rad mnemonics,
@@ -3188,8 +3214,8 @@ $06, $08` i `.asm`-filen efter en körning.
   *Write into the program* kör skriptet en gång till och skriver det den ändrar in i programmet (ett steg att ångra);
   safe mode förblir på. Scratchpadsen, skriptets eget minne, får vad körningen lämnade i dem (utan scratchpads ändras
   projektet inte alls), och felsökaren som når slutet följer samma regel. Det skriptets körningar skrev innan safe mode
-  slogs på ligger kvar (*Take out* tar ut det, och *In the program* säger det). Listan i fliken och vyn Scripts
-  visar en sköld, och raden säger *safe mode: 4 bytes would change*.
+  slogs på ligger kvar (*Take out* tar ut det, och *In the program* säger det). Listan i fliken och kortet på
+  dashboarden visar en sköld, och kortet säger *safe mode: 4 bytes would change*.
 - **Last run** (en flik) säger hur körningen slutade (*Returned (RTS at $c008) after N instructions, M cycles*),
   registren, tiden, om den gick i safe mode och om koden ändrats sedan, och under det vad som inte kunde skrivas, om
   den skrev över sin egen kod och hur många byte som ändrades utanför programmets byte eller i nollsidan och stacken
@@ -4314,7 +4340,7 @@ $06, $08` i `.asm`-filen efter en körning.
     `d.add` när `d` är en diskavbild, `mem.fill`, `list.map`), ett namn ett skript får (`sindri`), en funktion
     (`addr`), `return {` (skript som bibliotek), `const` vid vänsterkanten (inställningar); i assembler Mimirs
     direktiv (`.mark`), assemblerns (`.for`), en scratchpads namn, `start`, `music.…` och `…_end`. Annars söks ordet.
-    Shift+F1 utanför editorn, knappen *Scripting guide* i vyn Scripts och kommandot *Open the scripting guide* i
+    Shift+F1 utanför editorn, knappen *Guide* på dashboarden och kommandot *Open the scripting guide* i
     paletten öppnar guiden i fliken Scripts. (F1 är fortfarande paletten.)
   - **I en egen flik** (2026-11-30): knappen med fyra hörn i guidens rubrikrad (*Open the guide in a larger view*)
     öppnar guiden i en **egen flik i editorn**, *Scripting guide* (`EditorTab` `'guide'`, syns när den öppnats tills

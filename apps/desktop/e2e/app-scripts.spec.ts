@@ -344,18 +344,20 @@ test('scripts: the watch list finds what the code writes, shows it after a run a
   });
 });
 
-test('the Scripts view, its own button in the activity bar: scripts made, run, shown with what they changed or what is wrong, opened in the Scripts tab, deleted', async ({ app, page }) => {
+test('the Scripts dashboard, what the activity bar\'s Scripts button and the tab show: scripts as cards with what they are for and how they stand, run, opened, saved to the library and deleted from there; the library and the templates as cards; the filter', async ({ app, page }) => {
   await waitForListing(page);
   await stubDialogs(app, { open: [join(repoDir, 'fixtures/prg/raster-demo.prg')] });
   await page.keyboard.press('Control+o');
   await expect(toast(page, 'Loaded raster-demo.prg at $0801')).toBeVisible();
-  // the Explorer has no Scripts section: the scripts have a view of their own
+  // the Explorer has no Scripts section, and the side panel no Scripts view: the scripts have the dashboard
   await expect(page.locator('.side-sec[aria-label="Scripts"]')).toHaveCount(0);
   const button = page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Scripts' });
-  await button.click();
-  await expect(button).toHaveAttribute('aria-pressed', 'true');
-  const section = page.getByRole('region', { name: 'Scripts', exact: true });
-  const rows = section.getByRole('list', { name: 'Scripts in the project' }).getByRole('listitem');
+  const dash = page.getByRole('region', { name: 'Scripts dashboard' });
+  const cards = dash.getByRole('list', { name: 'Scripts in the project' }).getByRole('listitem');
+  const tiles = dash.getByRole('group', { name: 'Scripts in numbers' }).getByRole('button');
+  const lib = dash.getByRole('list', { name: 'Library' }).getByRole('listitem');
+  const filter = dash.getByRole('searchbox', { name: 'Filter the scripts, the library and the templates' });
+  const back = page.getByRole('button', { name: 'Scripts dashboard' });
   const editor = page.locator('.scr-editor');
   const code = async (text: string) => {
     await editor.locator('.view-lines').click();
@@ -363,52 +365,125 @@ test('the Scripts view, its own button in the activity bar: scripts made, run, s
     await page.keyboard.insertText(text);
   };
 
-  await test.step('+ makes a script and opens it in the Scripts tab; the view\'s button counts the scripts', async () => {
-    await expect(section.locator('.side-title')).toHaveText('Scripts 0');
-    await expect(section).toContainText('+ makes one');
-    await expect(button.locator('.act-count')).toHaveCount(0);
-    await section.getByRole('button', { name: 'New script' }).first().click();
+  await test.step('the button shows the Scripts tab with the dashboard: the tiles, no script yet, the templates of each language', async () => {
+    await button.click();
     await expect(page.getByRole('tab', { name: 'Scripts' })).toHaveAttribute('aria-selected', 'true');
-    await code(['        ldx #3', '!:      inc colors_0939,x', '        dex', '        bpl !-', '        rts'].join('\n'));
+    await expect(button).toHaveAttribute('aria-pressed', 'true');
+    await expect(dash).toBeVisible();
+    await expect(page.locator('.scripts-side')).toHaveCount(0);
+    await expect(button.locator('.act-count')).toHaveCount(0);
+    await expect(dash).toContainText('No scripts yet');
+    await expect(tiles).toHaveCount(5);
+    await expect(tiles.nth(0)).toHaveText('0in the projectnone yet');
+    await expect(cards).toHaveCount(0);
+    await expect(lib).toHaveCount(0);
+    const asm = dash.getByRole('list', { name: 'Templates', exact: true }).getByRole('listitem');
+    await expect(asm).toHaveCount(6);
+    await expect(asm.first()).toContainText('XOR key byte');
+    await expect(asm.first().getByRole('button', { name: 'Add the template XOR key byte to the project' })).toBeVisible();
+    await dash.getByRole('tab', { name: 'Python' }).click();
+    await expect(dash.getByRole('list', { name: 'Python templates' }).getByRole('listitem').first()).toContainText('XOR key byte');
+    await dash.getByRole('tab', { name: 'Assembler' }).click();
+    await expect(asm).toHaveCount(6);
+  });
+
+  await test.step('New script opens the new script in its editor; Dashboard goes back, and its card says what it is for and how it stands', async () => {
+    await dash.getByRole('button', { name: 'New script' }).click();
+    await expect(dash).toHaveCount(0);
+    await code(['// Counts the four colours up', '// by one.', '        ldx #3', '!:      inc colors_0939,x', '        dex', '        bpl !-', '        rts'].join('\n'));
     await expect(page.locator('.scr-check')).toHaveText('Ready to run');
-    await page.getByRole('tab', { name: 'Listing' }).click();
-    await expect(rows).toHaveCount(1);
-    await expect(rows.first()).toContainText('script');
-    await expect(rows.first()).toContainText('ready to run');
+    await back.click();
+    await expect(dash).toBeVisible();
+    await expect(editor).toHaveCount(0);
+    await expect(cards).toHaveCount(1);
+    await expect(cards.first().locator('.scr-card-name')).toHaveText('script');
+    await expect(cards.first().locator('.scr-kind')).toHaveText('Kick Assembler');
+    await expect(cards.first().locator('.scr-card-about')).toHaveText('Counts the four colours up by one.');
+    await expect(cards.first().getByRole('status')).toHaveText('ready to run');
+    await expect(tiles.nth(0)).toHaveText('1in the projectall check out');
     await expect(button.locator('.act-count')).toHaveText('1');
   });
 
-  await test.step('Run in the Scripts view: the change goes into the program, and the row says so', async () => {
-    await rows.first().getByRole('button', { name: 'Run script' }).click();
+  await test.step('Run on the card: the change goes into the program, and the card and the tiles say so', async () => {
+    await cards.first().getByRole('button', { name: 'Run script' }).click();
     await expect(toast(page, /script: Returned .* It changed 4 bytes of the program in 1 place/)).toBeVisible();
-    await expect(rows.first()).toContainText('4 bytes changed in the program');
-    await expect(page.getByRole('tab', { name: 'Listing' })).toHaveAttribute('aria-selected', 'true');
+    await expect(cards.first().getByRole('status')).toHaveText('4 bytes changed in the program');
+    await expect(cards.first().locator('.scr-chip', { hasText: /^ran \d/ })).toBeVisible();
+    await expect(tiles.nth(1)).toHaveText('4bytes changed in the programby 1 script');
+    await expect(dash).toBeVisible();
   });
 
-  await test.step('a script that does not check out says why, and cannot run from here', async () => {
-    await section.getByRole('button', { name: 'New script' }).first().click();
+  await test.step('a script that does not check out says why in red, and cannot run from its card', async () => {
+    await dash.getByRole('button', { name: 'New script' }).click();
     await code('        lda no_such_label\n        rts\n');
     await expect(page.locator('.scr-check')).toContainText('Unknown symbol');
-    await page.getByRole('tab', { name: 'Listing' }).click();
-    await expect(rows).toHaveCount(2);
-    await expect(rows.nth(1)).toContainText('Line 1: Unknown symbol "no_such_label"');
-    await expect(rows.nth(1).getByRole('button', { name: 'Run script2' })).toBeDisabled();
+    await back.click();
+    await expect(cards).toHaveCount(2);
+    await expect(cards.nth(1).getByRole('status')).toHaveText('Line 1: Unknown symbol "no_such_label"');
+    await expect(cards.nth(1).getByRole('status')).toHaveClass(/\bst-bad\b/);
+    await expect(cards.nth(1).getByRole('button', { name: 'Run script2' })).toBeDisabled();
+    await expect(tiles.nth(0)).toHaveText('2in the project1 script with an error');
   });
 
-  await test.step('a click on a row opens it in the Scripts tab', async () => {
-    await rows.first().click();
-    await expect(page.getByRole('tab', { name: 'Scripts' })).toHaveAttribute('aria-selected', 'true');
+  await test.step('the filter narrows the cards of every section; Esc empties it', async () => {
+    await filter.fill('colours');
+    await expect(cards).toHaveCount(1);
+    await expect(dash.getByRole('region', { name: 'In this project' }).locator('.scr-dash-n')).toHaveText('1 of 2');
+    await expect(dash.getByRole('list', { name: 'Templates', exact: true }).getByRole('listitem')).toHaveCount(0);
+    await expect(dash).toContainText('No Assembler template matches "colours"');
+    await filter.fill('xor chain');
+    await expect(cards).toHaveCount(0);
+    await expect(dash.getByRole('list', { name: 'Templates', exact: true }).getByRole('listitem')).toHaveText([/XOR chain/]);
+    await filter.press('Escape');
+    await expect(filter).toHaveValue('');
+    await expect(cards).toHaveCount(2);
+  });
+
+  await test.step('a click on a card, and Edit, open the script in its editor; the tab shows what it showed last, the activity bar\'s button the dashboard', async () => {
+    await cards.first().locator('.scr-card-name').click();
+    await expect(dash).toHaveCount(0);
     await expect(page.getByRole('option', { name: 'script', exact: true })).toHaveAttribute('aria-selected', 'true');
     await page.getByRole('tab', { name: 'Listing' }).click();
+    await page.getByRole('tab', { name: 'Scripts' }).click();
+    await expect(editor).toBeVisible();
+    await expect(dash).toHaveCount(0);
+    await button.click();
+    await expect(dash).toBeVisible();
+    await cards.nth(1).getByRole('button', { name: 'Edit script2' }).click();
+    await expect(page.getByRole('option', { name: 'script2', exact: true })).toHaveAttribute('aria-selected', 'true');
+    // the palette shows the dashboard too
+    await page.keyboard.press('Control+Shift+p');
+    const palette = page.getByRole('dialog', { name: 'Command palette' });
+    await palette.getByRole('textbox').fill('scripts dashboard');
+    await expect(palette).toContainText('Show the scripts dashboard');
+    await page.keyboard.press('Enter');
+    await expect(dash).toBeVisible();
   });
 
-  await test.step('delete takes the script and its change out of the program; Ctrl+Z brings both back', async () => {
-    await rows.first().getByRole('button', { name: 'Delete script' }).click();
+  await test.step('the bookmark saves a script to the library: it is a card there, added to the project and removed from the library with a click', async () => {
+    await cards.first().getByRole('button', { name: 'Save script to the library' }).click();
+    await expect(toast(page, '"script" saved in the library')).toBeVisible();
+    await expect(lib).toHaveCount(1);
+    await expect(lib.first().locator('.scr-card-name')).toHaveText('script');
+    await expect(lib.first().locator('.scr-card-about')).toHaveText('Counts the four colours up by one.');
+    await expect(tiles.nth(3)).toContainText('1in the library');
+    await lib.first().getByRole('button', { name: 'Add script to the project' }).click();
+    await expect(toast(page, '"script3" added from the library')).toBeVisible();
+    await expect(page.getByRole('option', { name: 'script3', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await back.click();
+    await expect(cards).toHaveCount(3);
+    await lib.first().getByRole('button', { name: 'Remove script from the library' }).click();
+    await expect(lib).toHaveCount(0);
+  });
+
+  await test.step('× deletes the script and takes its change out of the program; Ctrl+Z brings both back', async () => {
+    await cards.first().getByRole('button', { name: 'Delete script', exact: true }).click();
     await expect(toast(page, 'Script "script" deleted, and what it changed taken out of the program')).toBeVisible();
-    await expect(rows).toHaveCount(1);
+    await expect(cards).toHaveCount(2);
+    await expect(tiles.nth(1)).toHaveText('0bytes changed in the programby no script');
     await page.keyboard.press('Control+z');
-    await expect(rows).toHaveCount(2);
-    await expect(rows.first()).toContainText('4 bytes changed in the program');
+    await expect(cards).toHaveCount(3);
+    await expect(cards.first().getByRole('status')).toHaveText('4 bytes changed in the program');
   });
 });
 
@@ -429,8 +504,7 @@ test('scripts: safe mode runs without changing the program or its .asm, lists wh
   const changes = page.getByRole('list', { name: 'Changed in the program' });
   const tag = listing(page).locator('.patch-tag', { hasText: 'script' });
   const mark = listing(page).locator('.row .syn-comment', { hasText: 'changed by the script "script"' });
-  const section = page.getByRole('region', { name: 'Scripts', exact: true });
-  const row = section.getByRole('list', { name: 'Scripts in the project' }).getByRole('listitem').first();
+  const row = page.getByRole('region', { name: 'Scripts dashboard' }).getByRole('list', { name: 'Scripts in the project' }).getByRole('listitem').first();
   const runIt = async () => { await editor.locator('.view-lines').click(); await page.keyboard.press('Control+Enter'); };
   const inListing = async () => { await page.getByRole('tab', { name: 'Listing' }).click(); await goTo(page, 'colors_0939'); };
 
@@ -455,12 +529,14 @@ test('scripts: safe mode runs without changing the program or its .asm, lists wh
     await inListing();
     await expect(tag).toHaveCount(0);
     await expect(mark).toHaveCount(0);
+    // the dashboard's card says it, with the shield
     await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Scripts' }).click();
     await expect(row).toContainText('safe mode: 4 bytes would change');
+    await expect(row.locator('.scr-safe-ico')).toBeVisible();
   });
 
   await test.step('Write into the program runs it once more and puts the change in; safe mode stays on', async () => {
-    await page.getByRole('tab', { name: 'Scripts' }).click();
+    await row.getByRole('button', { name: 'Edit script' }).click();
     await page.getByRole('button', { name: 'Write into the program' }).click();
     await expect(toast(page, /script: Returned .* It changed 4 bytes of the program in 1 place/)).toBeVisible();
     await expect(changes.getByRole('button')).toHaveText(['$0939-$093c · 4 bytes']);
@@ -1232,21 +1308,11 @@ test('scripts: templates that decrypt and encrypt have a section of their own in
   const list = page.getByRole('list', { name: 'Templates' });
   const fold = page.getByRole('button', { name: 'Templates', exact: true });
 
-  await test.step('the templates are listed under the library, each with what it does and where it was seen', async () => {
-    await expect(list.getByRole('listitem')).toHaveText(['XOR key byte', 'XOR key string', 'XOR rolling', 'XOR chain', 'Add/subtract', 'Several steps']);
+  await test.step('the dashboard has the templates as cards, each with what it does and where it was seen', async () => {
+    await expect(page.getByRole('region', { name: 'Scripts dashboard' })).toBeVisible();
+    await expect(list.getByRole('listitem').locator('.scr-card-name')).toHaveText(['XOR key byte', 'XOR key string', 'XOR rolling', 'XOR chain', 'Add/subtract', 'Several steps']);
+    await expect(list.getByRole('listitem').first().locator('.scr-card-about')).toHaveText(/^Every byte EORed with one key byte/);
     await expect(list.getByRole('listitem').first()).toHaveAttribute('title', /^Every byte EORed with one key byte[\s\S]*Seen in/);
-  });
-
-  await test.step('the heading folds them in, and they stay folded', async () => {
-    await expect(fold).toHaveAttribute('aria-expanded', 'true');
-    await fold.click();
-    await expect(list).toHaveCount(0);
-    await page.getByRole('tab', { name: 'Listing' }).click();
-    await page.getByRole('tab', { name: 'Scripts' }).click();
-    await expect(fold).toHaveAttribute('aria-expanded', 'false');
-    await expect(list).toHaveCount(0);
-    await fold.click();
-    await expect(list.getByRole('listitem')).toHaveCount(6);
   });
 
   await test.step('a copy in the project: its comment and settings, its scratchpad result placed, ready to run', async () => {
@@ -1260,6 +1326,20 @@ test('scripts: templates that decrypt and encrypt have a section of their own in
     await expect(page.getByRole('table', { name: 'Scratchpads' }).locator('.pad-row:not(.pad-head)')).toHaveCount(1);
     await expect(page.getByRole('table', { name: 'Scratchpads' }).getByLabel('Scratchpad name')).toHaveValue('result');
     await expect(page.getByRole('table', { name: 'Scratchpads' }).getByLabel('Scratchpad size')).toHaveValue(/^(\$0400|1024)$/);
+  });
+
+  await test.step('the editor\'s list has them under the library; the heading folds them in, and they stay folded', async () => {
+    await expect(list.getByRole('listitem')).toHaveText(['XOR key byte', 'XOR key string', 'XOR rolling', 'XOR chain', 'Add/subtract', 'Several steps']);
+    await expect(list.getByRole('listitem').first()).toHaveAttribute('title', /^Every byte EORed with one key byte[\s\S]*Seen in/);
+    await expect(fold).toHaveAttribute('aria-expanded', 'true');
+    await fold.click();
+    await expect(list).toHaveCount(0);
+    await page.getByRole('tab', { name: 'Listing' }).click();
+    await page.getByRole('tab', { name: 'Scripts' }).click();
+    await expect(fold).toHaveAttribute('aria-expanded', 'false');
+    await expect(list).toHaveCount(0);
+    await fold.click();
+    await expect(list.getByRole('listitem')).toHaveCount(6);
   });
 
   await test.step('run as it comes: the program\'s first $100 bytes from $0801, EORed with $77, are in result; the program stays as it is', async () => {
@@ -1989,6 +2069,12 @@ test('scripts that run after a load: one of the library with it is added to a pr
 
   await test.step('the project has the copy, with After a file is loaded ticked; the one that needs more is not there', async () => {
     await page.getByRole('tab', { name: 'Scripts' }).click();
+    // (a script added by itself is not opened: the tab shows the dashboard, whose card says how it starts and what it did)
+    const cards = page.getByRole('region', { name: 'Scripts dashboard' }).getByRole('list', { name: 'Scripts in the project' }).getByRole('listitem');
+    await expect(cards.locator('.scr-card-name')).toHaveText(['unscramble']);
+    await expect(cards.first().locator('.scr-chip', { hasText: 'after a load' })).toBeVisible();
+    await expect(cards.first().getByRole('status')).toHaveText('32 bytes changed in the program');
+    await cards.first().getByRole('button', { name: 'Edit unscramble' }).click();
     await expect(page.getByRole('listbox', { name: 'Scripts' }).getByRole('option')).toHaveText([/unscramble/]);
     await outTab(page, 'Init');
     await expect(init.getByRole('checkbox', { name: 'After a file is loaded' })).toBeChecked();
@@ -2393,11 +2479,11 @@ test('scripts: the scripting guide beside the code, with the API reference; Shif
     await expect(page.getByRole('tab', { name: /^Scratchpads/ })).toHaveAttribute('aria-selected', 'true');
   });
 
-  await test.step('the Scripts view, the palette and Shift+F1 outside the code open it in the Scripts tab', async () => {
+  await test.step('the dashboard\'s Guide button, the palette and Shift+F1 outside the code open it in the Scripts tab', async () => {
     await guide.getByRole('button', { name: 'Close the guide' }).click();
     await page.getByRole('tab', { name: 'Listing' }).click();
     await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Scripts' }).click();
-    await page.getByRole('region', { name: 'Scripts', exact: true }).getByRole('button', { name: 'Scripting guide' }).click();
+    await page.getByRole('region', { name: 'Scripts dashboard' }).getByRole('button', { name: 'Guide' }).click();
     await expect(page.getByRole('tab', { name: 'Scripts' })).toHaveAttribute('aria-selected', 'true');
     await expect(guide).toBeVisible();
     await guide.getByRole('button', { name: 'Close the guide' }).click();

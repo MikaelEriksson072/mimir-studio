@@ -4,7 +4,8 @@
  * the program's names and the scratchpads at hand) and runs only when it checks out. What a run changes in the
  * program's bytes goes into the program as the script's patches (the listing, the source, the export and Build & Run
  * have the new bytes; the script's code is never in them); its scratchpads keep data outside the program, which can
- * be saved as a file. The library keeps scripts for every project. */
+ * be saved as a file. The library keeps scripts for every project. Before a script is opened, and when it is asked
+ * for, the tab shows the dashboard in the editor's place (ScriptsDash.tsx): all of them as cards. */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
 import { attachFormatAssist, formatLinesNow } from '../monaco/format-assist';
@@ -25,6 +26,7 @@ import { ScriptOutput, type BlockChoice, type LivePad } from './ScriptOutput';
 import type { ScriptFileChoice } from './ScriptFiles';
 import { ScriptScreenPanel } from './ScriptScreen';
 import { ScriptPadsWindow, type PadShown } from './ScriptPadsWindow';
+import { ScriptsDash, TEMPLATES_TAB_KEY, templateTip } from './ScriptsDash';
 import { usePcFlash } from '../lib/pcflash';
 
 /** a script being debugged: its machine, the code it was assembled from, the registers and its scratchpads' bytes
@@ -39,6 +41,8 @@ type MonacoNs = typeof Monaco;
 
 export interface ScriptsViewProps {
   scripts: readonly UserScript[];
+  /** each script checked as the project has its code (the dashboard's cards say whether it can run, and what is wrong) */
+  checks: ReadonlyMap<string, ScriptCheck>;
   /** the language new scripts and templates are written in: the project's assembler's */
   lang: ScriptLang;
   /** what the scripts are checked with (the program's names, its loaded bytes) */
@@ -117,9 +121,9 @@ const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 const NO_OWN: ReadonlySet<string> = new Set();
 
-export function ScriptsView({ scripts, lang, env, envFor, patches, theme, linkOf, kinds, onNew, onNewJs, onNewPy, onAdd, onAddTemplate, onSaveGuidePdf, onGuideLarger, onEdit, onRemove, onRun, onWrite, onSafe, onFinish, onTakeOut, onSwitchPatch, onShow, onCopy, onSave, onSaveText, toast, onMenu, blocks, cursorBlock, onCopyBlock, fits, userNames, onRevealLibrary, loops, onAddLoop, files, onRunOnFiles, onRunValues, onToProject }: ScriptsViewProps) {
+export function ScriptsView({ scripts, checks, lang, env, envFor, patches, theme, linkOf, kinds, onNew, onNewJs, onNewPy, onAdd, onAddTemplate, onSaveGuidePdf, onGuideLarger, onEdit, onRemove, onRun, onWrite, onSafe, onFinish, onTakeOut, onSwitchPatch, onShow, onCopy, onSave, onSaveText, toast, onMenu, blocks, cursorBlock, onCopyBlock, fits, userNames, onRevealLibrary, loops, onAddLoop, files, onRunOnFiles, onRunValues, onToProject }: ScriptsViewProps) {
   const livePads = useScripts(s => s.livePads), padsWin = useScripts(s => s.padsWin), setPadsWin = useScripts(s => s.setPadsWin);
-  const { selected, runs, running, pad, outH, dbgOutH, outFolded, library, gotoLine, set, saveToLibrary, removeFromLibrary, listFolded, setListFolded, listW, templatesFolded, setTemplatesFolded, c64, setC64, full, guide, setGuide } = useScripts();
+  const { selected, dash, runs, running, pad, outH, dbgOutH, outFolded, library, gotoLine, set, saveToLibrary, removeFromLibrary, listFolded, setListFolded, listW, templatesFolded, setTemplatesFolded, c64, setC64, full, guide, setGuide } = useScripts();
   const cur = scripts.find(s => s.id === selected) ?? scripts[0] ?? null;
   /** the tab, and its list of the project's scripts and the library: the list's edge is dragged */
   const box = useRef<HTMLDivElement>(null), listBox = useRef<HTMLDivElement>(null);
@@ -183,8 +187,8 @@ export function ScriptsView({ scripts, lang, env, envFor, patches, theme, linkOf
     if (m && s && m.getValue() !== s.source) onEditRef.current(p.id, { source: m.getValue() }, `Edit script "${s.name}"`);
   };
 
-  // the editor, once there is a script to show (without one the tab shows how to make one, and no editor)
-  const any = scripts.length > 0;
+  // the editor, once there is a script to show and the dashboard gives way to it (the dashboard has no editor)
+  const any = scripts.length > 0 && !dash;
   useEffect(() => {
     if (!any) return;
     let alive = true;
@@ -306,6 +310,8 @@ export function ScriptsView({ scripts, lang, env, envFor, patches, theme, linkOf
   }, [debugging, noteShown, state, outFolded]);
   // another script shown, or the tab left: the debugging stops
   useEffect(() => { if (dbgRef.current && dbgRef.current.id !== cur?.id) stopDbg(true); }, [cur?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the dashboard shown in the editor's place (the activity bar's Scripts button): the debugging stops too
+  useEffect(() => { if (dash && dbgRef.current) stopDbg(true); }, [dash]); // eslint-disable-line react-hooks/exhaustive-deps
   // a Python script is shown: Python is loaded now, so that its first run does not wait for it
   useEffect(() => { if (cur?.code === 'py') warmPython(); }, [cur?.id, cur?.code]);
   useEffect(() => () => { pauseReq.current = true; }, []);
@@ -510,7 +516,7 @@ export function ScriptsView({ scripts, lang, env, envFor, patches, theme, linkOf
     void import('../monaco/providers').then(({ scriptContext }) => { scriptContext.padStore = dbg ? null : (line, pad) => keys.current.padStore(line, pad < 0 ? null : pad); });
   }, [dbg]);
 
-  /** Run: the code as the editor has it, in the worker (App's runUserScript, the same as Run in the Scripts view of the side panel) */
+  /** Run: the code as the editor has it, in the worker (App's runUserScript, the same as Run on a card of the dashboard) */
   const run = () => {
     const s = curRef.current; if (!s || running) return;
     flush();
@@ -648,6 +654,19 @@ export function ScriptsView({ scripts, lang, env, envFor, patches, theme, linkOf
     toast(`${what}: ${r.changed} ${r.changed === 1 ? 'line' : 'lines'} laid out by the rules (Ctrl+Z takes it back)`, 'ok');
   };
   keys.current = { step: stepDbg, over: overDbg, out: outDbg, cont: contDbg, toggleBp, padStoreMenu, padStore: padStoreInto, format: formatNow };
+  /** a copy of the script in the library (the editor's button and the dashboard's): with the names of the program its
+   *  code uses that the user gave, what it needs of another program */
+  const saveInLibrary = (id: string) => {
+    flush();
+    const s = scriptsRef.current.find(x => x.id === id); if (!s) return;
+    const text = models.current[id]?.getValue() ?? s.source;
+    const c = id === curRef.current?.id && !dash ? check : checks.get(id);
+    const used = s.code ? [...text.matchAll(/["']([A-Za-z_][\w.]*)["']/g)].map(m => m[1]) : (c?.uses ?? []).map(u => u.name);
+    const had = saveToLibrary({ ...s, source: text, needs: [...new Set(used.filter(n => userNames.has(n)))] });
+    toast(had ? `"${s.name}" in the library is replaced by this one` : `"${s.name}" saved in the library: every project can add it`, 'ok');
+  };
+  /** the dashboard in the editor's place (the list's button): the debugging stops, as when the tab is left */
+  const showDash = () => { stopDbg(true); flush(); set({ dash: true, full: false }); };
 
   // the library, and below it the templates Mimir comes with
   const libraryList = <>
@@ -687,17 +706,13 @@ ${cryptWhereText(l)}`}>
     </div>
   </>;
 
-  if (!scripts.length) return (
+  // the dashboard (spec 10.3, Dashboarden): before a script is opened, with none in the project, and when it is asked for
+  if (dash || !scripts.length) return (
     <div className="scripts" ref={box}>
-      <div className="scr-list" ref={listBox} style={{ width: listW }}>{libraryList}</div>
-      {listEdge}
-      <div className="empty-project scripts-empty">
-        <Icon name="prompt" size={30} />
-        <h2>No scripts yet</h2>
-        <p>A script is {LANG_TITLE[lang]} code (the project's assembler's) that runs here in Mimir on the program's bytes. Use the program's labels, variables and tables in it, call its routines or paste its code (a decryption loop, say): what it changes in the program's bytes goes into the program and the source, while the script's own code stays out of the export and Build &amp; Run.</p>
-        <div className="empty-actions"><button className="btn primary" onClick={onNew}><Icon name="plus" size={14} />New script</button><button className="btn" onClick={onNewJs} aria-label="New JavaScript script" title="A script written in JavaScript: loops, arrays and strings over the program's memory, and the program's own 6510 routines called with cpu.call"><Icon name="plus" size={14} />JavaScript</button><button className="btn" onClick={onNewPy} aria-label="New Python script" title="A script written in Python (3.15, it comes with Mimir): the same things a JavaScript script is given, with Python's lists, slices and standard library"><Icon name="plus" size={14} />Python</button>{guideButton}</div>
-        <p className="muted small">Or select lines in the listing, right-click and pick <b>Program → New script from selection</b>, or add one from the library, or start from a template (a decryption: XOR with a key, a chain, add, several steps). The <b>Guide</b> says it all, with examples to start from.</p>
-      </div>
+      <ScriptsDash scripts={scripts} lang={lang} checks={checks} patches={patches} runs={runs} running={running} library={library} fits={fits} loops={loops} guideButton={guideButton}
+        onOpen={id => set({ selected: id, pad: 0, change: null })} onRun={id => { const s = scripts.find(x => x.id === id); if (s && !running) void onRun(id, s.source); }} onStop={() => stopScript()}
+        onRemove={onRemove} onSaveToLibrary={saveInLibrary} onNew={onNew} onNewJs={onNewJs} onNewPy={onNewPy} onAdd={onAdd}
+        onRemoveLibrary={name => { removeFromLibrary(name); toast(`"${name}" removed from the library`, 'ok'); }} onRevealLibrary={onRevealLibrary} onAddTemplate={onAddTemplate} onAddLoop={onAddLoop} />
       {guidePanel}
     </div>
   );
@@ -770,11 +785,15 @@ ${cryptWhereText(l)}`}>
     return scriptPlace(env.files, size, taken, near)?.at ?? 0xc000;
   };
   const stale = !!kept && kept.source !== source;
+  const dashButton = <button className="btn small scr-dash-btn" onClick={showDash} aria-label="Scripts dashboard"
+    title="The dashboard: every script of the project with how it stands, the library and the templates as cards, each run or added from there (the activity bar's Scripts button shows it too)">
+    <Icon name="grid" size={13} /><span className="lbl">Dashboard</span></button>;
 
   return (
     <div className="scripts" ref={box}>
       {listFolded ? <div className="scr-list folded" role="navigation" aria-label="Scripts in the project, folded in">
         <button className="icon-btn" onClick={() => setListFolded(false)} aria-label="Unfold the script list" title="Unfold the list of the project's scripts and the library"><Icon name="side-show" size={16} /></button>
+        {dashButton}
         <button className="icon-btn" onClick={onNew} aria-label="New script" title={`New script: ${LANG_TITLE[lang]} code that runs in Mimir`}><Icon name="plus" size={15} /></button>
           <button className="icon-btn scr-new-js" onClick={onNewJs} aria-label="New JavaScript script" title="New script in JavaScript: loops, arrays and strings over the program's memory, and the program's own 6510 routines called with cpu.call">JS</button>
           <button className="icon-btn scr-new-js scr-new-py" onClick={onNewPy} aria-label="New Python script" title="New script in Python (3.15, it comes with Mimir): the same things a JavaScript script is given (mem, addr, cpu.call, the disk, Sindri …) with Python's lists, slices and standard library">Py</button>
@@ -784,6 +803,7 @@ ${cryptWhereText(l)}`}>
             title={`${s.name}${s.safe ? ' · safe mode' : ''}${running === s.id ? ' · running' : ''}`}><span className="scr-rail-name">{railName(s.name)}</span>{running === s.id && <span className="scr-busy" />}</button>
         ))}
       </div> : <div className="scr-list" ref={listBox} style={{ width: listW }}>
+        <div className="scr-list-dash">{dashButton}</div>
         <div className="scr-list-head"><span>Project</span><span className="grow" />
           <button className="icon-btn" onClick={onNew} aria-label="New script" title={`New script: ${LANG_TITLE[lang]} code that runs in Mimir`}><Icon name="plus" size={15} /></button>
           <button className="icon-btn scr-new-js" onClick={onNewJs} aria-label="New JavaScript script" title="New script in JavaScript: loops, arrays and strings over the program's memory, and the program's own 6510 routines called with cpu.call">JS</button>
@@ -853,10 +873,7 @@ ${cryptWhereText(l)}`}>
             {cur.pads.length > 0 && padsButton}
             <button className="btn scr-debug-btn" disabled={!check.ok || !!running || cur.machine === 'c64' || !!cur.code} onClick={startDebug} title={cur.code ? `Debug goes through assembler code an instruction at a time: this script is ${codeTitle(cur.code)} (print(...) shows values under Last run)` : cur.machine === 'c64' ? 'Debug goes through a run in memory only: this script runs in the whole C64 (Init → Runs in)' : check.ok ? 'Debug: start the run and stop before its first instruction, then go an instruction at a time (F8), over a JSR (F6) or on to a breakpoint (click left of a line number). The registers and the stack show beside the code' : 'The script must check out before it can be debugged: see the errors'}>Debug<kbd>F8</kbd></button>
             <span className="tb-sep" />
-            <button className="btn" onClick={() => { flush(); const s = scriptsRef.current.find(x => x.id === cur.id) ?? cur; const text = models.current[cur.id]?.getValue() ?? s.source;
-              // the names of the program its code uses that the user gave: what it needs of another program
-              const used = s.code ? [...text.matchAll(/["']([A-Za-z_][\w.]*)["']/g)].map(m => m[1]) : (check?.uses ?? []).map(u => u.name);
-              const had = saveToLibrary({ ...s, source: text, needs: [...new Set(used.filter(n => userNames.has(n)))] }); toast(had ? `"${cur.name}" in the library is replaced by this one` : `"${cur.name}" saved in the library: every project can add it`, 'ok'); }}
+            <button className="btn" onClick={() => saveInLibrary(cur.id)}
               title={inLibrary ? 'Save the script in the library again, in place of the one of the same name there' : 'Save a copy of the script in the library, so that other projects can add it'}><Icon name="bookmark" /><span className="lbl">{inLibrary ? 'Update library' : 'Save to library'}</span></button>
             <button className="icon-btn" aria-label="Delete script" title={`Delete the script "${cur.name}"${mine.length ? ', and take what it changed out of the program' : ''} (Ctrl+Z brings it back)`} onClick={() => { flush(); onRemove(cur.id); }}><Icon name="trash" size={15} /></button>
           </>}
@@ -946,15 +963,6 @@ function LibraryList({ library, fits, onReveal, onAdd, onRemove }: { library: Li
   </>;
 }
 
-/** what a template's tooltip says: its line, and its comment up to the settings (what it does, where it was seen) */
-const templateTip = (t: ScriptTemplate) => {
-  const lines = t.source.split('\n');
-  const end = lines.findIndex((l, i) => i > 2 && /^\/\/ =+$/.test(l));
-  const text = lines.slice(3, end > 0 ? end : 20).map(l => l.replace(/^\/\/ {0,2}/, ''));
-  while (text.length && !text[text.length - 1].trim()) text.pop();
-  return `${t.about}\n\n${text.join('\n')}`;
-};
-
 /** The templates Mimir comes with, each added to the project as a copy: a tab for those in assembler (decryptions the
  *  ways games do them, script-templates.ts), one for those in JavaScript (examples of what it is good at,
  *  script-templates-js.ts) and one for the same in Python (script-templates-py.ts). The heading folds the list in; the tab shown and the fold are kept by the app. */
@@ -984,8 +992,6 @@ function TemplateList({ folded, onFold, onAdd }: { folded: boolean; onFold: (v: 
   </>;
 }
 
-/** which tab of the templates is shown (kept by the app) */
-const TEMPLATES_TAB_KEY = 'kr.scriptTemplatesTab';
 function NameField({ value, taken, onCommit, toast }:{ value: string; taken: string[]; onCommit: (n: string) => void; toast: ScriptsViewProps['toast'] }) {
   const [v, setV] = useState(value);
   useEffect(() => setV(value), [value]);

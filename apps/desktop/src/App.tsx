@@ -3634,11 +3634,15 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
    * it is made); what a run changes in the program's bytes
    * goes into the program as the script's patches, the script's code never ---- */
   const userScripts = project.userScripts ?? [];
-  /** the script running (the Scripts view's button has a spinner meanwhile) */
+  /** the script running (the activity bar's Scripts button has a spinner meanwhile) */
   const scriptRunning = useScripts(s => s.running);
   // the script editor in full screen (10.3): while the Scripts tab shows a script, the rest of the window is hidden
-  const scriptsFull = useScripts(s => s.full) && tab === 'scripts' && userScripts.length > 0;
-  const toggleScriptsFull = () => { const st = useScripts.getState(); st.set({ full: !st.full }); };
+  // (the dashboard is not the editor: it is shown in the window as it is)
+  const scriptsDash = useScripts(s => s.dash);
+  const scriptsFull = useScripts(s => s.full) && tab === 'scripts' && userScripts.length > 0 && !scriptsDash;
+  /** the Scripts tab with its dashboard (spec 10.3, Dashboarden): the activity bar's Scripts button, the palette */
+  const showScriptsDash = () => { useScripts.getState().set({ dash: true, full: false }); setUi({ tab: 'scripts' }); setDrawer(null); };
+  const toggleScriptsFull = () => { const st = useScripts.getState(); if (!st.dash) st.set({ full: !st.full }); };
   const scriptsEnv = useMemo(() => scriptEnv(project, R, S, A.blocks, A.music), [project.files, project.cart, R, A, S.hexCase]); // eslint-disable-line react-hooks/exhaustive-deps
   /** what a script runs on: the program without what its earlier runs changed (a decryption runs on the bytes as they
    *  were, not on what it decrypted the last time) */
@@ -3968,7 +3972,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     const acts = scriptActsOf(id, text, run);
     return { written: w.written, failed: w.failed, acted: acts ? { done: acts.done, failed: acts.failed } : undefined, scripts: undefined as ScriptsPlan | undefined };
   };
-  /** a run has ended (Run in the Scripts tab or the Scripts view, or debugging to its end): its changes into the program
+  /** a run has ended (Run in the script's editor or on its card of the dashboard, or debugging to its end): its changes into the program
    *  (in safe mode only worked out, unless `write`: Write into the program), the run kept to show, and what it did said */
   const finishScriptRun = (id: string, r: ScriptRun, text: string, write = false, chain = 0) => {
     const s = latest.current.project.userScripts?.find(x => x.id === id); if (!s) return;
@@ -4229,7 +4233,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       toast(msg === 'stopped' ? `${s.name} stopped` : `${s.name} did not run: ${msg}`, msg === 'stopped' ? 'info' : 'err');
     }
   };
-  /** each script checked as the project has it, for the Scripts view: whether it can run, and what is wrong */
+  /** each script checked as the project has it, for the dashboard's cards: whether it can run, and what is wrong */
   const scriptChecks = useMemo(() => new Map(userScripts.map(s => [s.id, checkScript(scriptsEnv, s)])), [userScripts, scriptsEnv]);
   /** a script in the Scripts tab; `line`: the line of its code to show */
   const openUserScript = (id: string, line?: number) => { useScripts.getState().set({ selected: id, pad: 0, change: null, gotoLine: line ?? null }); setUi({ tab: 'scripts' }); };
@@ -5873,7 +5877,9 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   useEffect(() => {
     if (asmMode && !ASM_TABS.includes(tab)) setUi({ tab: 'asm' });
     else if (!asmMode && tab === 'asm') setUi({ tab: 'listing' });
-    if (asmMode && ASM_HIDDEN_VIEWS.includes(activity)) setUi({ activity: 'explorer' });
+    // (the scripts had a view in the side panel once: an app that kept it shows the Explorer)
+    if (activity === 'scripts') setUi({ activity: 'explorer' });
+    else if (asmMode && ASM_HIDDEN_VIEWS.includes(activity)) setUi({ activity: 'explorer' });
     else if (!asmMode && ASM_ONLY_VIEWS.includes(activity)) setUi({ activity: 'explorer' });
   }, [asmMode, tab, activity]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -6086,9 +6092,10 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     { id: 'tab-source', label: `Show generated ${ASSEMBLERS[asm].name} source`, run: () => setUi({ tab: 'source' }) },
     { id: 'tab-gfx', label: 'Show memory as graphics (characters, sprites, bitmaps) to find and mark graphics', run: () => setUi({ tab: 'gfx' }) },
     { id: 'tab-mem', label: 'Show memory as the VICE monitor does (m: hex and text, i: PETSCII, ii: screen codes)', run: () => setUi({ tab: 'mem' }) },
+    { id: 'scripts-dash', label: 'Show the scripts dashboard: every script of the project, the library and the templates as cards', run: showScriptsDash },
     { id: 'tab-scripts', label: `Show the scripts: ${LANG_TITLE[codeLang]} code that runs in Mimir on a copy of the program`, run: () => setUi({ tab: 'scripts' }) },
     ...(userScripts.length ? [{ id: 'script-full', label: scriptsFull ? 'Leave the script editor\'s full screen (the rest of the window comes back)' : 'Script editor in full screen: it gets the whole window until you leave it', key: 'Alt+Enter',
-      run: () => { useScripts.getState().set({ full: !scriptsFull }); if (!scriptsFull) setUi({ tab: 'scripts' }); } }] : []),
+      run: () => { useScripts.getState().set({ full: !scriptsFull, ...(scriptsFull ? {} : { dash: false }) }); if (!scriptsFull) setUi({ tab: 'scripts' }); } }] : []),
     { id: 'tab-git', label: 'Git: stage, commit and push the project (the Git tab)', run: () => setUi({ tab: 'git' }) },
     ...userScripts.map((s): Command => ({ id: `script-run-${s.id}`, label: `Run the script "${s.name}"${s.safe ? ' (safe mode: nothing goes into the program)' : ''}`, ...(s.key ? { key: s.key } : {}), run: () => void runUserScript(s.id) })),
     { id: 'script-new', label: sel && sel.multi && sel.end > sel.start ? 'New script from the selection (runs in Mimir on a copy of the program)' : `New script (${LANG_TITLE[codeLang]} code that runs in Mimir on a copy of the program)`, run: () => newUserScript(sel && sel.multi && sel.end > sel.start ? rangeLines(sel.start, sel.end) : []) },
@@ -6925,10 +6932,12 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         onToggleSide={() => setDrawer(d => d === 'side' ? null : 'side')} onToggleInspector={() => setDrawer(d => d === 'insp' ? null : 'insp')} />
 
       <ActivityBar hide={asmMode ? ASM_HIDDEN_VIEWS : ASM_ONLY_VIEWS} labels={asmMode ? undefined : REASM_LABELS} activity={sidePanel || narrow ? activity : null} counts={{ bookmarks: asmMode ? Object.keys(asmBms).length : Object.keys(project.bookmarks).length, scripts: userScripts.length, pack: project.pack?.ranges?.length ?? 0, library: libListing?.items.length ?? 0, codelib: codeLibCount }} busy={{ pack: !!packRun, scripts: !!scriptRunning }}
-        tabbed={libraryIn === 'tab' ? { library: tab === 'library' } : undefined} onActivity={(a: Activity) => {
+        tabbed={{ scripts: tab === 'scripts', ...(libraryIn === 'tab' ? { library: tab === 'library' } : {}) }} onActivity={(a: Activity) => {
           // the view shown: its button collapses the side panel; collapsed, any view's button brings it back. The
           // Library's button shows the Library tab, alone or with the view, or the view alone, as Settings → General →
           // Library says (10.6)
+          // The Scripts button shows the Scripts tab with its dashboard (10.3): the scripts have no view in the side panel
+          if (a === 'scripts') { showScriptsDash(); return; }
           if (a === 'library' && libraryIn === 'tab') { showLibrary(); return; }
           if (a === 'library' && libraryIn === 'both' && !(sidePanel && a === activity && !narrow)) { setLibTabSeen(true); setUi({ tab: 'library' }); }
           if (narrow) { setUi({ activity: a }); setDrawer('side'); } else if (sidePanel && a === activity) toggleSide(); else setUi({ activity: a, sidePanel: true });
@@ -6950,7 +6959,6 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
           patches={{ list: project.patches, onGo: goPatch, onEdit: editPatch, onSwitch: switchOnePatch, onSave: p => void savePatchPrg(p), onRemove: removePatch }}
           junk={{ list: project.junk ?? NO_JUNK, onGo: goJunk, onInclude: includeJunk, onIncludeAll: includeAllJunk, onAdd: () => openJunkRange() }}
           viewOffsets={{ list: viewOffsets, shown: R.viewOffsets ?? NO_OFFSETS, onGo: goViewOffset, onEdit: o => startViewOffset({ start: o.start, end: o.end }), onRemove: removeOffset, onRemoveAll: removeAllOffsets }}
-          scripts={{ list: userScripts, checks: scriptChecks, patches: project.patches, onNew: () => newUserScript(), onOpen: id => { openUserScript(id); setDrawer(null); }, onRun: id => void runUserScript(id), onRemove: removeUserScript, onAdd: addLibraryScript, onGuide: () => { openScriptGuide(); setDrawer(null); } }}
           cart={crt} onOpenBank={(bank, leave) => { openBank(bank, leave); setDrawer(null); }}
           onOneSource={oneSource} fileAddr={fileAddr} bankView={{ A: As, base, cursor: vCursor }} onPlayMusic={a => void playMusic(a)} musicPlayer={toolchain.musicPlayer} onShowBlock={b => { showBlock(b); setDrawer(null); }}
           disk={disk} disks={{ names: disks.map(d => d.name), at: disk ? disks.findIndex(d => d.bytes === disk.bytes) : -1, onPut: i => putDisk(i), onNext: () => nextDisk(1), onAdd: () => void mountDisk(true),
@@ -7126,7 +7134,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
                 onExample={x => { addTemplateScript(exampleTemplate(x), 'guide'); setUi({ tab: 'scripts' }); }} onSavePdf={kr ? saveScriptGuidePdf : null} />}
               {tab === 'git' && <GitView home={home} saveNow={saveNow} onCreateProject={() => setModal('project')} onTerminal={() => void openTerminal()} toast={toast} />}
               {tab === 'library' && <LibraryTab desktop={!!kr} player={toolchain.musicPlayer} onPlay={(i, o) => void playLibrary(i, o)} onOpenSnapshot={openLibrarySnapshot} onReveal={ref => revealLibrary(ref)} onMenu={libraryMenu} toast={toast} />}
-              {tab === 'scripts' && <ScriptsView scripts={userScripts} lang={codeLang} env={scriptsEnv} envFor={scriptEnvFor} patches={project.patches} theme={theme} linkOf={scriptLinkOf} kinds={scriptKinds} onNew={() => newUserScript()} onNewJs={() => newUserScript([], [], 'js')} onNewPy={() => newUserScript([], [], 'py')} onAdd={addLibraryScript} onAddTemplate={addTemplateScript} onSaveGuidePdf={kr ? saveScriptGuidePdf : undefined} onGuideLarger={openGuideTab}
+              {tab === 'scripts' && <ScriptsView scripts={userScripts} checks={scriptChecks} lang={codeLang} env={scriptsEnv} envFor={scriptEnvFor} patches={project.patches} theme={theme} linkOf={scriptLinkOf} kinds={scriptKinds} onNew={() => newUserScript()} onNewJs={() => newUserScript([], [], 'js')} onNewPy={() => newUserScript([], [], 'py')} onAdd={addLibraryScript} onAddTemplate={addTemplateScript} onSaveGuidePdf={kr ? saveScriptGuidePdf : undefined} onGuideLarger={openGuideTab}
                 onEdit={editUserScript} onRemove={removeUserScript} onRun={runUserScript} onWrite={(id, text) => runUserScript(id, text, true)} onSafe={setScriptSafe} onFinish={finishScriptRun} onTakeOut={takeOutScript} onSwitchPatch={switchOnePatch}
                 onShow={(s, e) => { if (asmMode) { navigate(s, { listing: true }); return; } setUi({ tab: 'listing' }); selectRange(s, e); }} onCopy={(t, what) => void copyText(t, what ? `Copied ${what}` : undefined)}
                 onSave={(n, b, prg, load) => void saveScriptBytes(n, b, prg, load)} onSaveText={(n, t) => void saveScriptText(n, t)} toast={toast} onMenu={(x, y, items) => setMenu({ x, y, items })}

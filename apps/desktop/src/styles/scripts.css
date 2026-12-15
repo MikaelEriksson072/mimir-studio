@@ -366,7 +366,6 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .scr-howto.scr-safe-note .icon { color: var(--ok); }
 .scr-write { margin-top: 6px; }
 .scr-would-pill { display: inline-flex; align-items: center; gap: 4px; color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
-.script-row .scr-safe-ico { margin-left: 5px; vertical-align: -1px; }
 /* a script's links (10.3): names of the program linked from the listing or the source; a click writes one in the code */
 .scr-links { display: flex; align-items: center; gap: 6px; flex: none; min-height: 30px; padding: 3px 12px; border-bottom: 1px solid var(--line); background: var(--panel); overflow-x: auto; white-space: nowrap; scrollbar-width: thin; }
 .scr-links-head { flex: none; font: 600 10.5px/1 var(--font-ui); text-transform: uppercase; letter-spacing: 0.06em; color: var(--fg-3); cursor: help; }
@@ -755,15 +754,92 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .dbg-bp { display: flex; align-items: center; gap: 6px; margin: 2px 0 4px; padding: 3px 8px; border-radius: 4px; background: color-mix(in srgb, var(--err) 18%, transparent); color: var(--fg); font-weight: 600; font-size: 12px; }
 .dbg-bp-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--err); flex: none; }
 .monaco-editor .scr-call-glyph::after { content: '↳'; color: var(--hint); }
-/* the Scripts view of the side panel (10.3): its own button in the activity bar */
-.scripts-side-body { padding: 0 10px 12px; }
-.scripts-side-body > .side-hint:first-child { margin: 0 4px 6px; }
-.side-sub { margin: 8px 0 4px; font-size: 10.5px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg-3); }
-.script-lib { display: flex; flex-wrap: wrap; gap: 4px; }
-.script-lib .btn { font-family: var(--font-code); }
-.script-row .script-bad { color: var(--err); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.script-row.running .file-name::after { content: ''; display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: var(--accent); vertical-align: middle; animation: scr-pulse 0.9s ease-in-out infinite alternate; }
-.script-row .icon-btn:disabled { opacity: 0.35; cursor: default; }
+/* the Scripts dashboard (10.3, Dashboarden; ScriptsDash.tsx): what the tab shows before a script is opened and what
+   the activity bar's Scripts button shows. A head (the filter, the buttons that make a script), a row of tiles that
+   count, and the sections of cards below, which scroll: the project's scripts, the loops found in the program, the
+   library and the templates */
+.scr-dash { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--editor); container: scr-dash / inline-size; }
+.scr-dash-head { flex: none; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 14px 20px 10px; }
+.scr-dash-head h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 17px; font-weight: 600; color: var(--fg); }
+.scr-dash-head h2 .icon { color: var(--accent-hi); }
+.scr-dash-filter { display: flex; align-items: center; gap: 6px; flex: 0 1 300px; min-width: 160px; height: 28px; padding: 0 9px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--panel); color: var(--fg-3); }
+.scr-dash-filter:focus-within { border-color: var(--accent); }
+.scr-dash-filter input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--fg); font: inherit; font-size: 12.5px; }
+.scr-dash-new.empty-actions { margin: 0; justify-content: flex-end; }
+.scr-dash-tiles { flex: none; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; padding: 0 20px 12px; border-bottom: 1px solid var(--line); }
+.scr-tile { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 9px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--fg-2); text-align: left; cursor: pointer; font: inherit; }
+.scr-tile:hover { border-color: var(--line-2); background: var(--panel-2); }
+.scr-tile-n { font: 600 22px/1 var(--font-code); color: var(--fg); font-variant-numeric: tabular-nums; }
+.scr-tile.bad .scr-tile-n { color: var(--err); }
+.scr-tile.ok .scr-tile-n { color: var(--ok); }
+.scr-tile-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.scr-tile-label { font-size: 12px; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scr-tile-sub { font-size: 11px; color: var(--fg-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scr-dash-body { flex: 1; min-height: 0; overflow: auto; padding: 4px 20px 24px; }
+.scr-dash-body > section { scroll-margin-top: 4px; }
+.scr-dash-h { display: flex; align-items: center; gap: 8px; margin: 16px 0 8px; font-size: 11px; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; color: var(--fg-3); }
+.scr-dash-n { padding: 1px 7px; border-radius: 9px; background: var(--panel-2); color: var(--fg-2); font-size: 10.5px; letter-spacing: 0; text-transform: none; font-variant-numeric: tabular-nums; }
+.scr-dash-h .icon-btn { width: 24px; height: 22px; }
+.scr-dash-none { margin: 0 0 8px; font-size: 12.5px; color: var(--fg-3); }
+.scr-dash-empty { display: flex; align-items: flex-start; gap: 14px; padding: 16px 18px; margin-bottom: 4px; border-radius: 8px; border: 1px dashed var(--line-2); color: var(--fg-2); }
+.scr-dash-empty > .icon { flex: none; margin-top: 2px; color: var(--fg-3); }
+.scr-dash-empty b { color: var(--fg); }
+.scr-dash-empty > div > b { font-size: 14px; }
+.scr-dash-empty p { margin: 6px 0 0; max-width: 760px; font-size: 12.5px; }
+/* the templates' languages, in their heading */
+.scr-dash-tabs { display: inline-flex; gap: 2px; margin-left: 6px; padding: 2px; border-radius: 7px; background: var(--panel); border: 1px solid var(--line); letter-spacing: 0; text-transform: none; }
+.scr-dash-tabs button { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px; border: 0; border-radius: 5px; background: none; color: var(--fg-2); font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; }
+.scr-dash-tabs button:hover { color: var(--fg); }
+.scr-dash-tabs button.on { background: var(--sel); color: var(--fg); }
+.scr-dash-tabs .scr-dash-n { padding: 0 6px; }
+/* the cards: as many a row as have room at 270px or more */
+.scr-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 10px; }
+.scr-card { position: relative; display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 11px 12px 10px; border-radius: 8px; border: 1px solid var(--line); border-left: 3px solid var(--line-2); background: var(--panel); color: var(--fg-2); cursor: pointer; }
+.scr-card:hover { border-color: var(--line-2); border-left-color: var(--line-2); background: var(--panel-2); }
+.scr-card.add { cursor: default; border-left-width: 1px; }
+.scr-card.add:hover { border-left-color: var(--line-2); }
+.scr-card.tone-ready, .scr-card.tone-ready:hover { border-left-color: var(--ok); }
+.scr-card.tone-changed, .scr-card.tone-changed:hover, .scr-card.tone-running, .scr-card.tone-running:hover { border-left-color: var(--accent); }
+.scr-card.tone-ran, .scr-card.tone-ran:hover { border-left-color: var(--fg-3); }
+.scr-card.tone-bad, .scr-card.tone-bad:hover { border-left-color: var(--err); }
+.scr-card.fits { border-color: color-mix(in srgb, var(--ok) 45%, var(--line)); }
+.scr-card-head { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.scr-card-head > .icon:first-child { flex: none; color: var(--fg-3); }
+.scr-card-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 13px var(--font-code); color: var(--fg); }
+.scr-kind { flex: none; margin-left: auto; padding: 1px 7px; border-radius: 9px; border: 1px solid var(--line-2); font-size: 10.5px; color: var(--fg-2); white-space: nowrap; }
+.scr-kind.asm { color: var(--syn-mn); border-color: color-mix(in srgb, var(--syn-mn) 45%, transparent); }
+.scr-kind.js { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
+.scr-kind.py { color: var(--syn-label); border-color: color-mix(in srgb, var(--syn-label) 45%, transparent); }
+.scr-card-about { margin: 0; min-height: 34px; font-size: 12px; line-height: 17px; color: var(--fg-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.scr-card-about.none { color: var(--fg-3); font-style: italic; }
+/* (the tone's class has a prefix: app.css has a .changed of its own, the listing's mark of a change, which hid the line) */
+.scr-card-status { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 12px; color: var(--fg-2); }
+.scr-card-status-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scr-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--fg-3); }
+.scr-card-status.st-ready .scr-dot { background: var(--ok); }
+.scr-card-status.st-changed .scr-dot, .scr-card-status.st-running .scr-dot { background: var(--accent); }
+.scr-card-status.st-bad { color: var(--err); }
+.scr-card-status.st-bad .scr-dot { background: var(--err); }
+.scr-card-status.st-changed { color: var(--fg); }
+.scr-card-print { padding: 3px 7px; border-radius: 4px; background: var(--editor); border: 1px solid var(--line); font: 11.5px var(--font-code); color: var(--fg-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scr-chips { display: flex; flex-wrap: wrap; gap: 4px; min-height: 20px; }
+.scr-chip { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 7px; border-radius: 5px; background: var(--panel-2); font-size: 11px; color: var(--fg-2); white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.scr-card:hover .scr-chip { background: color-mix(in srgb, var(--fg-3) 16%, var(--panel-2)); }
+.scr-chip.muted { color: var(--fg-3); }
+.scr-chip.ok { color: var(--ok); }
+.scr-chip kbd { border: 0; padding: 0; background: none; color: inherit; font-size: 11px; }
+.scr-card-actions { display: flex; align-items: center; gap: 6px; margin-top: auto; padding-top: 4px; cursor: default; }
+.scr-card-actions .icon-btn { width: 24px; height: 24px; }
+.scr-card-actions .btn:disabled, .scr-card-actions .icon-btn:disabled { opacity: 0.4; cursor: default; }
+.scr-card-as { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--fg-3); }
+/* a narrow tab: the tiles three and two a row, then the numbers alone */
+@container scr-dash (max-width: 900px) { .scr-dash-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@container scr-dash (max-width: 560px) { .scr-dash-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .scr-dash-head, .scr-dash-tiles, .scr-dash-body { padding-left: 12px; padding-right: 12px; } }
+/* the editor's way back to the dashboard: a button over its list of scripts (and in the folded list's strip) */
+.scr-list-dash { flex: none; display: flex; padding: 0 0 6px; }
+.scr-list-dash .scr-dash-btn { flex: 1; justify-content: center; gap: 6px; min-width: 0; }
+.scr-list.folded .scr-dash-btn { width: 28px; height: 28px; padding: 0; border: 0; background: none; justify-content: center; }
+.scr-list.folded .scr-dash-btn .lbl { display: none; }
 
 /* the Git tab (spec 13.10b): the repository's lists at the left, the shown file's changes at the right; stacked when
    the editor is narrow */

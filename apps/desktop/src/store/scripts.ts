@@ -137,6 +137,10 @@ export interface PadsWindow { open: boolean; x: number | null; y: number | null;
 
 interface ScriptsState {
   selected: string | null;
+  /** the Scripts tab shows its dashboard (spec 10.3, Dashboarden): every script of the project, the library and the
+   *  templates as cards, in place of one script's editor. On when the app starts; a script shown (`set` with a
+   *  `selected`) takes its place, and the Dashboard button and the activity bar's Scripts button bring it back */
+  dash: boolean;
   runs: Record<string, ScriptRunKept>;
   running: string | null;
   /** what the scratchpads of the run going on hold, by name, as far as the run has told (a JavaScript or Python
@@ -204,7 +208,7 @@ interface ScriptsState {
 }
 
 export const useScripts = create<ScriptsState>((set, get) => ({
-  selected: null, runs: {}, running: null, livePads: null, padsWin: { open: false, x: null, y: null, width: 520, height: 300, pad: 0 },
+  selected: null, dash: true, runs: {}, running: null, livePads: null, padsWin: { open: false, x: null, y: null, width: 520, height: 300, pad: 0 },
   setPadsWin: p => set(s => ({ padsWin: { ...s.padsWin, ...p } })),
   gotoLine: null, outTab: 'watch', pad: 0, change: null, mode: 'hex', screen: false, outH: 300, dbgOutH: 170, outFolded: false, cmpWith: null, full: false,
   library: readLibrary(),
@@ -239,7 +243,8 @@ export const useScripts = create<ScriptsState>((set, get) => ({
   },
   guideTo: to => set({ guideGo: { ...to, n: (get().guideGo?.n ?? 0) + 1 } }),
   setBps: (id, lines) => set(s => ({ bps: { ...s.bps, [id]: lines } })),
-  set: s => set(s),
+  // (a script shown is shown in its editor: the dashboard gives way, unless the same call says otherwise)
+  set: s => set(s.selected && s.dash === undefined ? { ...s, dash: false } : s),
   listFolded: store.get<boolean>(LIST_FOLDED_KEY, false) === true,
   setListFolded: v => { store.set(LIST_FOLDED_KEY, v); set({ listFolded: v }); },
   listW: (w => Number.isFinite(w) ? clampListW(w) : SCRIPT_LIST_W.start)(store.get<number>(LIST_W_KEY, SCRIPT_LIST_W.start)),
