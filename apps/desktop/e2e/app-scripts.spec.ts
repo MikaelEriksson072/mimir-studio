@@ -344,7 +344,7 @@ test('scripts: the watch list finds what the code writes, shows it after a run a
   });
 });
 
-test('the Scripts dashboard, what the activity bar\'s Scripts button and the tab show: scripts as cards with what they are for and how they stand, run, opened, saved to the library and deleted from there; the library and the templates as cards; the filter', async ({ app, page }) => {
+test('the Scripts dashboard, what the activity bar\'s Scripts button and the tab show: scripts in lists of a line each, in the alphabet\'s order, with what they are for and how they stand, run, opened, saved to the library and deleted from there; the library and the templates; the search that letters typed go to, the favourites and the lists folded in', async ({ app, page }) => {
   await waitForListing(page);
   await stubDialogs(app, { open: [join(repoDir, 'fixtures/prg/raster-demo.prg')] });
   await page.keyboard.press('Control+o');
@@ -356,7 +356,7 @@ test('the Scripts dashboard, what the activity bar\'s Scripts button and the tab
   const cards = dash.getByRole('list', { name: 'Scripts in the project' }).getByRole('listitem');
   const tiles = dash.getByRole('group', { name: 'Scripts in numbers' }).getByRole('button');
   const lib = dash.getByRole('list', { name: 'Library' }).getByRole('listitem');
-  const filter = dash.getByRole('searchbox', { name: 'Filter the scripts, the library and the templates' });
+  const filter = dash.getByRole('searchbox', { name: 'Search the scripts, the library and the templates' });
   const back = page.getByRole('button', { name: 'Scripts dashboard' });
   const editor = page.locator('.scr-editor');
   const code = async (text: string) => {
@@ -379,10 +379,11 @@ test('the Scripts dashboard, what the activity bar\'s Scripts button and the tab
     await expect(lib).toHaveCount(0);
     const asm = dash.getByRole('list', { name: 'Templates', exact: true }).getByRole('listitem');
     await expect(asm).toHaveCount(6);
-    await expect(asm.first()).toContainText('XOR key byte');
-    await expect(asm.first().getByRole('button', { name: 'Add the template XOR key byte to the project' })).toBeVisible();
+    await expect(asm.locator('.scr-row-name')).toHaveText(['Add/subtract', 'Several steps', 'XOR chain', 'XOR key byte', 'XOR key string', 'XOR rolling']);
+    await expect(asm.nth(3).getByRole('button', { name: 'Add the template XOR key byte to the project' })).toBeVisible();
     await dash.getByRole('tab', { name: 'Python' }).click();
-    await expect(dash.getByRole('list', { name: 'Python templates' }).getByRole('listitem').first()).toContainText('XOR key byte');
+    await expect(dash.getByRole('list', { name: 'Python templates' }).getByRole('listitem')).toHaveCount(38);
+    await expect(dash.getByRole('list', { name: 'Python templates' })).toContainText('XOR key byte');
     await dash.getByRole('tab', { name: 'Assembler' }).click();
     await expect(asm).toHaveCount(6);
   });
@@ -396,9 +397,9 @@ test('the Scripts dashboard, what the activity bar\'s Scripts button and the tab
     await expect(dash).toBeVisible();
     await expect(editor).toHaveCount(0);
     await expect(cards).toHaveCount(1);
-    await expect(cards.first().locator('.scr-card-name')).toHaveText('script');
+    await expect(cards.first().locator('.scr-row-name')).toHaveText('script');
     await expect(cards.first().locator('.scr-kind')).toHaveText('Kick Assembler');
-    await expect(cards.first().locator('.scr-card-about')).toHaveText('Counts the four colours up by one.');
+    await expect(cards.first().locator('.scr-row-about')).toHaveText('Counts the four colours up by one.');
     await expect(cards.first().getByRole('status')).toHaveText('ready to run');
     await expect(tiles.nth(0)).toHaveText('1in the projectall check out');
     await expect(button.locator('.act-count')).toHaveText('1');
@@ -425,7 +426,7 @@ test('the Scripts dashboard, what the activity bar\'s Scripts button and the tab
     await expect(tiles.nth(0)).toHaveText('2in the project1 script with an error');
   });
 
-  await test.step('the filter narrows the cards of every section; Esc empties it', async () => {
+  await test.step('the search narrows every list; Esc empties it', async () => {
     await filter.fill('colours');
     await expect(cards).toHaveCount(1);
     await expect(dash.getByRole('region', { name: 'In this project' }).locator('.scr-dash-n')).toHaveText('1 of 2');
@@ -439,8 +440,93 @@ test('the Scripts dashboard, what the activity bar\'s Scripts button and the tab
     await expect(cards).toHaveCount(2);
   });
 
+  await test.step('the lists are in the alphabet\'s order, whatever order the scripts were made in', async () => {
+    await dash.getByRole('button', { name: 'New script' }).click();
+    const name = page.getByLabel('Script name');
+    await name.fill('Alpha');
+    await name.press('Enter');
+    await back.click();
+    await expect(cards.locator('.scr-row-name')).toHaveText(['Alpha', 'script', 'script2']);
+    await cards.first().getByRole('button', { name: 'Delete Alpha' }).click();
+    await expect(cards.locator('.scr-row-name')).toHaveText(['script', 'script2']);
+  });
+
+  await test.step('letters typed anywhere on the dashboard go to the search: the names that start with them first, the arrows pick a row and Enter opens it', async () => {
+    const templates = dash.getByRole('list', { name: 'Templates', exact: true });
+    const picked = dash.locator('[data-act] .scr-row-name');
+    // (the focus is on a button, not in a field)
+    await dash.getByRole('tab', { name: 'Assembler' }).focus();
+    await page.keyboard.type('xor');
+    await expect(filter).toBeFocused();
+    await expect(filter).toHaveValue('xor');
+    // the names that start with it, then the template that has it in what it does
+    await expect(templates.locator('.scr-row-name')).toHaveText(['XOR chain', 'XOR key byte', 'XOR key string', 'XOR rolling', 'Several steps']);
+    await expect(picked).toHaveText('XOR chain');
+    await page.keyboard.press('ArrowDown');
+    await expect(picked).toHaveText('XOR key byte');
+    await page.keyboard.press('ArrowUp');
+    await expect(picked).toHaveText('XOR chain');
+    await page.keyboard.press('Escape');
+    await expect(filter).toHaveValue('');
+    await expect(dash.locator('[data-act]')).toHaveCount(0);
+    // a script of the project found by its name and opened with Enter
+    await page.keyboard.type('script2');
+    await expect(cards.locator('.scr-row-name')).toHaveText(['script2']);
+    await expect(picked).toHaveText('script2');
+    await page.keyboard.press('Enter');
+    await expect(dash).toHaveCount(0);
+    await expect(page.getByRole('option', { name: 'script2', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await back.click();
+    await expect(filter).toHaveValue('');
+  });
+
+  await test.step('a star makes a favourite: the script and a template are in Favourites at the top; the script\'s star is the project\'s', async () => {
+    const favs = dash.getByRole('list', { name: 'Favourites' }).getByRole('listitem');
+    await expect(dash.getByRole('region', { name: 'Favourite scripts' })).toHaveCount(0);
+    const star = cards.nth(1).getByRole('button', { name: 'Favourite script2', exact: true });
+    await expect(star).toHaveAttribute('aria-pressed', 'false');
+    await star.click();
+    await expect(star).toHaveAttribute('aria-pressed', 'true');
+    await expect(favs.locator('.scr-row-name')).toHaveText(['script2']);
+    await expect(favs.first().getByRole('status')).toHaveText('Line 1: Unknown symbol "no_such_label"');
+    await dash.getByRole('list', { name: 'Templates', exact: true }).getByRole('button', { name: 'Favourite the template XOR chain' }).click();
+    await expect(favs.locator('.scr-row-name')).toHaveText(['script2', 'XOR chain']);
+    await expect(favs.nth(1).locator('.scr-kind')).toHaveText('Kick Assembler');
+    // Ctrl+Z takes the script's star back, as any change of the project; the template's is kept by the app
+    await page.keyboard.press('Control+z');
+    await expect(favs.locator('.scr-row-name')).toHaveText(['XOR chain']);
+    await star.click();
+    await expect(favs.locator('.scr-row-name')).toHaveText(['script2', 'XOR chain']);
+    // the star in the favourites takes the row out of them
+    await favs.nth(1).getByRole('button', { name: 'Favourite the template XOR chain' }).click();
+    await expect(favs.locator('.scr-row-name')).toHaveText(['script2']);
+    // the search narrows the favourites too
+    await filter.fill('colours');
+    await expect(favs).toHaveCount(0);
+    await expect(dash).toContainText('No favourite matches "colours"');
+    await filter.press('Escape');
+    await expect(favs).toHaveCount(1);
+  });
+
+  await test.step('a list\'s heading folds it in; the search looks in a folded list too', async () => {
+    const fold = dash.getByRole('button', { name: 'Fold Templates' });
+    const templates = dash.getByRole('list', { name: 'Templates', exact: true });
+    await expect(fold).toHaveAttribute('aria-expanded', 'true');
+    await fold.click();
+    await expect(fold).toHaveAttribute('aria-expanded', 'false');
+    await expect(templates).toHaveCount(0);
+    await filter.fill('xor chain');
+    await expect(templates.locator('.scr-row-name')).toHaveText(['XOR chain']);
+    await filter.press('Escape');
+    await expect(templates).toHaveCount(0);
+    // the tile goes to the list and shows it again
+    await tiles.nth(4).click();
+    await expect(templates.getByRole('listitem')).toHaveCount(6);
+    await expect(fold).toHaveAttribute('aria-expanded', 'true');
+  });
+
   await test.step('a click on a card, and Edit, open the script in its editor; the tab shows what it showed last, the activity bar\'s button the dashboard', async () => {
-    await cards.first().locator('.scr-card-name').click();
+    await cards.first().locator('.scr-row-name').click();
     await expect(dash).toHaveCount(0);
     await expect(page.getByRole('option', { name: 'script', exact: true })).toHaveAttribute('aria-selected', 'true');
     await page.getByRole('tab', { name: 'Listing' }).click();
@@ -464,8 +550,8 @@ test('the Scripts dashboard, what the activity bar\'s Scripts button and the tab
     await cards.first().getByRole('button', { name: 'Save script to the library' }).click();
     await expect(toast(page, '"script" saved in the library')).toBeVisible();
     await expect(lib).toHaveCount(1);
-    await expect(lib.first().locator('.scr-card-name')).toHaveText('script');
-    await expect(lib.first().locator('.scr-card-about')).toHaveText('Counts the four colours up by one.');
+    await expect(lib.first().locator('.scr-row-name')).toHaveText('script');
+    await expect(lib.first().locator('.scr-row-about')).toHaveText('Counts the four colours up by one.');
     await expect(tiles.nth(3)).toContainText('1in the library');
     await lib.first().getByRole('button', { name: 'Add script to the project' }).click();
     await expect(toast(page, '"script3" added from the library')).toBeVisible();
@@ -1308,11 +1394,11 @@ test('scripts: templates that decrypt and encrypt have a section of their own in
   const list = page.getByRole('list', { name: 'Templates' });
   const fold = page.getByRole('button', { name: 'Templates', exact: true });
 
-  await test.step('the dashboard has the templates as cards, each with what it does and where it was seen', async () => {
+  await test.step('the dashboard has the templates as rows in the alphabet\'s order, each with what it does and where it was seen', async () => {
     await expect(page.getByRole('region', { name: 'Scripts dashboard' })).toBeVisible();
-    await expect(list.getByRole('listitem').locator('.scr-card-name')).toHaveText(['XOR key byte', 'XOR key string', 'XOR rolling', 'XOR chain', 'Add/subtract', 'Several steps']);
-    await expect(list.getByRole('listitem').first().locator('.scr-card-about')).toHaveText(/^Every byte EORed with one key byte/);
-    await expect(list.getByRole('listitem').first()).toHaveAttribute('title', /^Every byte EORed with one key byte[\s\S]*Seen in/);
+    await expect(list.getByRole('listitem').locator('.scr-row-name')).toHaveText(['Add/subtract', 'Several steps', 'XOR chain', 'XOR key byte', 'XOR key string', 'XOR rolling']);
+    await expect(list.getByRole('listitem').nth(3).locator('.scr-row-about')).toHaveText(/^Every byte EORed with one key byte/);
+    await expect(list.getByRole('listitem').nth(3)).toHaveAttribute('title', /^Every byte EORed with one key byte[\s\S]*Seen in/);
   });
 
   await test.step('a copy in the project: its comment and settings, its scratchpad result placed, ready to run', async () => {
@@ -2071,7 +2157,7 @@ test('scripts that run after a load: one of the library with it is added to a pr
     await page.getByRole('tab', { name: 'Scripts' }).click();
     // (a script added by itself is not opened: the tab shows the dashboard, whose card says how it starts and what it did)
     const cards = page.getByRole('region', { name: 'Scripts dashboard' }).getByRole('list', { name: 'Scripts in the project' }).getByRole('listitem');
-    await expect(cards.locator('.scr-card-name')).toHaveText(['unscramble']);
+    await expect(cards.locator('.scr-row-name')).toHaveText(['unscramble']);
     await expect(cards.first().locator('.scr-chip', { hasText: 'after a load' })).toBeVisible();
     await expect(cards.first().getByRole('status')).toHaveText('32 bytes changed in the program');
     await cards.first().getByRole('button', { name: 'Edit unscramble' }).click();

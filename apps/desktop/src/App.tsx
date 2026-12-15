@@ -3902,6 +3902,11 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     toast(on ? `Safe mode on for "${s.name}": its runs leave the program and its .asm as they are, and show what they would change${had ? '. What its earlier runs wrote stays in (Take out removes it)' : ''}`
       : `Safe mode off for "${s.name}": what a run changes goes into the program and its .asm again`, 'ok');
   };
+  /** a favourite of the Scripts dashboard, or no longer one: kept with the script in the project */
+  const setScriptFav = (id: string, on: boolean) => {
+    const s = userScripts.find(x => x.id === id); if (!s || !!s.fav === on) return;
+    update(`"${s.name}" ${on ? 'made a favourite' : 'no longer a favourite'}`, d => { const t = d.userScripts?.find(x => x.id === id); if (!t) return; if (on) t.fav = true; else delete t.fav; });
+  };
   /** the script goes, and what it changed goes out of the program with it */
   const removeUserScript = (id: string) => {
     const s = userScripts.find(x => x.id === id); if (!s) return;
@@ -7135,7 +7140,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
               {tab === 'git' && <GitView home={home} saveNow={saveNow} onCreateProject={() => setModal('project')} onTerminal={() => void openTerminal()} toast={toast} />}
               {tab === 'library' && <LibraryTab desktop={!!kr} player={toolchain.musicPlayer} onPlay={(i, o) => void playLibrary(i, o)} onOpenSnapshot={openLibrarySnapshot} onReveal={ref => revealLibrary(ref)} onMenu={libraryMenu} toast={toast} />}
               {tab === 'scripts' && <ScriptsView scripts={userScripts} checks={scriptChecks} lang={codeLang} env={scriptsEnv} envFor={scriptEnvFor} patches={project.patches} theme={theme} linkOf={scriptLinkOf} kinds={scriptKinds} onNew={() => newUserScript()} onNewJs={() => newUserScript([], [], 'js')} onNewPy={() => newUserScript([], [], 'py')} onAdd={addLibraryScript} onAddTemplate={addTemplateScript} onSaveGuidePdf={kr ? saveScriptGuidePdf : undefined} onGuideLarger={openGuideTab}
-                onEdit={editUserScript} onRemove={removeUserScript} onRun={runUserScript} onWrite={(id, text) => runUserScript(id, text, true)} onSafe={setScriptSafe} onFinish={finishScriptRun} onTakeOut={takeOutScript} onSwitchPatch={switchOnePatch}
+                onEdit={editUserScript} onRemove={removeUserScript} onRun={runUserScript} onWrite={(id, text) => runUserScript(id, text, true)} onSafe={setScriptSafe} onFav={setScriptFav} onFinish={finishScriptRun} onTakeOut={takeOutScript} onSwitchPatch={switchOnePatch}
                 onShow={(s, e) => { if (asmMode) { navigate(s, { listing: true }); return; } setUi({ tab: 'listing' }); selectRange(s, e); }} onCopy={(t, what) => void copyText(t, what ? `Copied ${what}` : undefined)}
                 onSave={(n, b, prg, load) => void saveScriptBytes(n, b, prg, load)} onSaveText={(n, t) => void saveScriptText(n, t)} toast={toast} onMenu={(x, y, items) => setMenu({ x, y, items })}
                 blocks={scriptBlocks} cursorBlock={cursor != null ? findBlock(A.blocks, cursor)?.start ?? null : null} onCopyBlock={(s, id, pad) => copyBlockIntoPad(s, id, pad)}

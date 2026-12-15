@@ -79,6 +79,8 @@ export interface ScriptsViewProps {
   onWrite: (id: string, text: string) => Promise<void>;
   /** safe mode on or off: on, a run writes nothing into the program and shows what it would change */
   onSafe: (id: string, on: boolean) => void;
+  /** a script made a favourite of the dashboard's, or no longer one */
+  onFav: (id: string, on: boolean) => void;
   /** a run that ended here (debugging to its end): its changes go into the program, the run is kept and said */
   onFinish: (id: string, run: ScriptRun, text: string) => void;
   /** the script's changes taken out of the program */
@@ -121,7 +123,7 @@ const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 const NO_OWN: ReadonlySet<string> = new Set();
 
-export function ScriptsView({ scripts, checks, lang, env, envFor, patches, theme, linkOf, kinds, onNew, onNewJs, onNewPy, onAdd, onAddTemplate, onSaveGuidePdf, onGuideLarger, onEdit, onRemove, onRun, onWrite, onSafe, onFinish, onTakeOut, onSwitchPatch, onShow, onCopy, onSave, onSaveText, toast, onMenu, blocks, cursorBlock, onCopyBlock, fits, userNames, onRevealLibrary, loops, onAddLoop, files, onRunOnFiles, onRunValues, onToProject }: ScriptsViewProps) {
+export function ScriptsView({ scripts, checks, lang, env, envFor, patches, theme, linkOf, kinds, onNew, onNewJs, onNewPy, onAdd, onAddTemplate, onSaveGuidePdf, onGuideLarger, onEdit, onRemove, onRun, onWrite, onSafe, onFav, onFinish, onTakeOut, onSwitchPatch, onShow, onCopy, onSave, onSaveText, toast, onMenu, blocks, cursorBlock, onCopyBlock, fits, userNames, onRevealLibrary, loops, onAddLoop, files, onRunOnFiles, onRunValues, onToProject }: ScriptsViewProps) {
   const livePads = useScripts(s => s.livePads), padsWin = useScripts(s => s.padsWin), setPadsWin = useScripts(s => s.setPadsWin);
   const { selected, dash, runs, running, pad, outH, dbgOutH, outFolded, library, gotoLine, set, saveToLibrary, removeFromLibrary, listFolded, setListFolded, listW, templatesFolded, setTemplatesFolded, c64, setC64, full, guide, setGuide } = useScripts();
   const cur = scripts.find(s => s.id === selected) ?? scripts[0] ?? null;
@@ -711,7 +713,7 @@ ${cryptWhereText(l)}`}>
     <div className="scripts" ref={box}>
       <ScriptsDash scripts={scripts} lang={lang} checks={checks} patches={patches} runs={runs} running={running} library={library} fits={fits} loops={loops} guideButton={guideButton}
         onOpen={id => set({ selected: id, pad: 0, change: null })} onRun={id => { const s = scripts.find(x => x.id === id); if (s && !running) void onRun(id, s.source); }} onStop={() => stopScript()}
-        onRemove={onRemove} onSaveToLibrary={saveInLibrary} onNew={onNew} onNewJs={onNewJs} onNewPy={onNewPy} onAdd={onAdd}
+        onRemove={onRemove} onSaveToLibrary={saveInLibrary} onFav={onFav} onNew={onNew} onNewJs={onNewJs} onNewPy={onNewPy} onAdd={onAdd}
         onRemoveLibrary={name => { removeFromLibrary(name); toast(`"${name}" removed from the library`, 'ok'); }} onRevealLibrary={onRevealLibrary} onAddTemplate={onAddTemplate} onAddLoop={onAddLoop} />
       {guidePanel}
     </div>

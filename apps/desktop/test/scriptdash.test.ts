@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { JS_TEMPLATES, newScript, PY_TEMPLATES, SCRIPT_TEMPLATES, type Patch, type ScriptRun } from '@mimir/core';
-import { ABOUT_MAX, dashMatch, scriptAbout, scriptStatus, type RunSeen } from '../src/lib/scriptdash';
+import { ABOUT_MAX, byName, dashList, dashMatch, libFavKey, scriptAbout, scriptStatus, templateFavKey, type RunSeen } from '../src/lib/scriptdash';
 
-describe('what a script is for, read from the comment its code starts with (the dashboard\'s cards)', () => {
+describe('what a script is for, read from the comment its code starts with (the dashboard\'s rows)', () => {
   it('reads line comments of each language, up to the first empty line or the code', () => {
     expect(scriptAbout('// Decrypts the level data\n// with the key at $0810.\n\n// (more)\nlda #1\n')).toBe('Decrypts the level data with the key at $0810.');
     expect(scriptAbout('; Clears the screen.\n        lda #$20\n')).toBe('Clears the screen.');
@@ -72,12 +72,47 @@ describe('a script\'s status on its card', () => {
   });
 });
 
-describe('the dashboard\'s filter', () => {
-  it('wants each word in one of the card\'s texts, whatever the case', () => {
+describe('the dashboard\'s search', () => {
+  it('wants each word in one of the row\'s texts, whatever the case', () => {
     expect(dashMatch('', 'a')).toBe(true);
     expect(dashMatch('  ', undefined)).toBe(true);
     expect(dashMatch('xor key', 'XOR key byte', 'Every byte EORed')).toBe(true);
     expect(dashMatch('xor python', 'XOR key byte', undefined, 'Python')).toBe(true);
     expect(dashMatch('xor disk', 'XOR key byte', 'Every byte EORed')).toBe(false);
+  });
+});
+
+describe('the order of the dashboard\'s lists', () => {
+  const names = (q: string, list: string[], about: Record<string, string> = {}) => dashList(list, q, n => n, n => [about[n]]);
+  it('is the alphabet\'s, capitals and small letters together and numbers by their value', () => {
+    expect(names('', ['xor_key', 'Decrypt', 'add_key', 'part10', 'part2', 'Zap', 'find texts'])).toEqual(['add_key', 'Decrypt', 'find texts', 'part2', 'part10', 'xor_key', 'Zap']);
+    expect(['b', 'A', 'a2', 'a10'].sort(byName)).toEqual(['A', 'a2', 'a10', 'b']);
+    // the templates of each language, by their titles
+    expect(dashList(SCRIPT_TEMPLATES, '', t => t.title).map(t => t.title)).toEqual(['Add/subtract', 'Several steps', 'XOR chain', 'XOR key byte', 'XOR key string', 'XOR rolling']);
+  });
+  it('puts the names that start with what is typed first, then those that have it in them, then the rest that match', () => {
+    const about = { steps: 'add, subtract, xor, rotate', 'my xor': '', 'xor chain': '', 'XOR key': '', loader: 'reads the disk' };
+    expect(names('xor', Object.keys(about), about)).toEqual(['xor chain', 'XOR key', 'my xor', 'steps']);
+    expect(names('  XOR K', Object.keys(about), about)).toEqual(['XOR key']);
+    expect(names('disk', Object.keys(about), about)).toEqual(['loader']);
+    expect(names('nothing', Object.keys(about), about)).toEqual([]);
+    // each word typed is looked for, the whole of it for the start of a name
+    expect(names('key xor', Object.keys(about), about)).toEqual(['XOR key']);
+  });
+  it('leaves the list it is given as it was', () => {
+    const list = ['b', 'a'];
+    expect(dashList(list, '', n => n)).toEqual(['a', 'b']);
+    expect(list).toEqual(['b', 'a']);
+  });
+});
+
+describe('the favourites the app keeps', () => {
+  it('names a library script by its name, whatever the case, and a template by its language and its name', () => {
+    expect(libFavKey('Find Texts')).toBe('l:find texts');
+    expect(libFavKey('find texts')).toBe(libFavKey('FIND TEXTS'));
+    expect(templateFavKey('js', 'xor_key')).toBe('t:js:xor_key');
+    expect(templateFavKey('py', 'xor_key')).not.toBe(templateFavKey('js', 'xor_key'));
+    // (a name is one template in its language)
+    for (const list of [SCRIPT_TEMPLATES, JS_TEMPLATES, PY_TEMPLATES]) expect(new Set(list.map(t => t.name)).size).toBe(list.length);
   });
 });

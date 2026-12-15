@@ -56,7 +56,7 @@ extension system: there is no other plugin format.
 ### Your first assembler script
 
 1. Open a program. Open the **Scripts** tab (or press the scroll in the activity bar on the left): it shows the
-   dashboard, with every script of the project, the library and the templates as cards.
+   dashboard, with every script of the project, the library and the templates in lists, a line each.
 2. Press **New script** (`+`). The new script has a comment at the top and an `rts`.
 3. Write the code. Say the program has a table the listing calls `my_table`, four bytes long:
 
@@ -137,11 +137,19 @@ step through code, and more) and *Python* (the same ones as JavaScript's, writte
 | **Problems** | what the check found, with a click to the line, and where the code was put |
 
 The **dashboard** is what the Scripts tab shows before a script is opened, and what the scroll in the activity bar
-shows: a card for each script of the project with what it is for (the comment its code starts with), how it stands
+shows: a line for each script of the project with what it is for (the comment its code starts with), how it stands
 (ready, what it changed, what is wrong), **Run**, **Edit**, the bookmark that saves it to the library and a × that
 deletes it (and takes what it changed out of the program); below them the library's scripts and the templates, each
-added with a click. The filter at the top narrows all of them. **Dashboard**, over the editor's list of scripts, goes
-back to it.
+added with a click. Every list is in the alphabet's order, and a click on its heading folds it in. **Dashboard**, over
+the editor's list of scripts, goes back to it.
+
+- **Search by typing.** Letters typed anywhere on the dashboard go to the search at the top: it narrows every list
+  (by name, description and language) and puts the names that start with what you typed first. `↓` and `↑` pick a
+  row, `Enter` opens it (a script of the project) or adds it (a library script, a template), `Esc` empties the
+  search.
+- **Favourites.** The star at the start of a row makes it a favourite: the favourites are listed first, in a list of
+  their own, whether they are scripts of the project, library scripts or templates. A project script's star is kept
+  in the project; the library's and the templates' are kept by Mimir for every project.
 
 ### <a id="g-keys"></a>Keys
 

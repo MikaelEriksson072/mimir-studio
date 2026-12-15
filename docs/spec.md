@@ -3020,32 +3020,59 @@ $06, $08` i `.asm`-filen efter en körning.
   öppnat, och det knappen Scripts i aktivitetsraden visar (ikonen med en skriftrulle, med antalet skript på knappen och
   en snurra medan ett skript körs; knappen lyser medan fliken visas). Skripten har ingen vy i sidopanelen längre (den
   låg först som en sektion i Explorer, sedan som en egen vy): allt som har med skript att göra syns på en gång i
-  huvudfönstret, som kort, och ett kort kör, öppnar eller lägger till med ett klick. Överst en rubrikrad med ett
-  filter (*Filter scripts, library and templates*: varje ord ska finnas i kortets namn, beskrivning eller språk; Esc
-  tömmer det) och knapparna *New script*, *JavaScript*, *Python* och *Guide*; under den fem rutor som räknar (skript i
-  projektet och om något har ett fel, byte som skripten har ändrat i programmet, skript som startar av sig själva,
-  bibliotekets skript och hur många som passar programmet, mallarna), där ett klick går till rutans sektion. Under dem,
-  i en del som rullar, sektionerna:
-  - *In this project*: ett kort per skript med namnet, sköldikonen i safe mode, språket (*Kick Assembler*, *64tass*,
-    *JavaScript*, *Python*), vad skriptet är till för (kommentaren som koden börjar med, `scriptAbout`: `//`-, `;`- och
-    `#`-rader eller en blockkommentar fram till första tomma raden eller första kodraden, utan en rutas ram och utan
-    bibliotekets huvudrad, högst 220 tecken; två rader på kortet), läget med en färgad punkt (`scriptStatus`:
-    *running…*, det första felet från kontrollen i rött, hur en körning som slutade illa slutade, *safe mode: 4 bytes
-    would change*, *4 bytes changed in the program*, *ran: it changed none of the program's bytes*, *ready to run*;
-    kortets vänsterkant har samma färg), den första raden som den senaste körningen skrev ut, och brickor för hur det
-    startar och vad det har (tangenten, *after a load*, *before Build & Run*, *whole C64*, antalet scratchpads, *ran
-    14:02*). Knapparna: *Run* (grå när skriptet inte går igenom kontrollen eller ett annat körs; *Stop* medan det körs;
-    kör precis som *Run* i editorn, `runUserScript` i App), *Edit* (ett klick på kortet gör detsamma: skriptet i
-    editorn), bokmärket (*Save to the library*) och × (*Delete*, som tar dess ändringar ur programmet; `Ctrl+Z` tar
-    tillbaka båda). Utan skript står *No scripts yet* med vad ett skript är.
-  - *Found in the program* (när analysen har hittat loopar som ändrar byte med en nyckel): ett kort per loop med *Add
+  huvudfönstret, som **listor med en rad per skript i bokstavsordning**, och en rad kör, öppnar eller lägger till med
+  ett klick. (Först var det kort, tre–fyra i bredd; användaren: "när man har mycket scripts tar det för mycket plats,
+  sätt dom lister. sortera i alfabets ordning, låt användaren slå i bokstäver, skapa favorit lista, gör det möjligt
+  att söka". En rad är 32 px hög mot kortets ~170.) Överst en rubrikrad med sökfältet (*Search: just type a name*) och
+  knapparna *New script*, *JavaScript*, *Python* och *Guide*; under den fem rutor som räknar (skript i projektet och
+  om något har ett fel, byte som skripten har ändrat i programmet, skript som startar av sig själva, bibliotekets
+  skript och hur många som passar programmet, mallarna), där ett klick går till rutans lista (och visar den om den är
+  infälld). Under dem, i en del som rullar, listorna:
+  - *Favourites* (bara när det finns någon): raderna med tänd stjärna, av alla tre slagen i en lista, med en ikon
+    före namnet för vad raden är (projektets skript, bibliotekets, en mall) och mallens språk utskrivet. Stjärnan
+    längst till vänster på varje rad i de andra listorna gör raden till favorit, och tar bort den igen (också från
+    raden i *Favourites*). Ett **projektskripts** stjärna hör till projektet (`UserScript.fav`, sparas med
+    projektfilen, `setScriptFav` i App; en ändring som `Ctrl+Z` tar tillbaka); **bibliotekets** skript och
+    **mallarna** är alla projekts, så deras stjärnor håller appen (`kr.scriptFavs`: `l:<namn>` och
+    `t:<asm|js|py>:<namn>`, `libFavKey`/`templateFavKey`); ett skript som tas ur biblioteket tappar sin.
+  - *In this project*: en rad per skript med stjärnan, namnet, sköldikonen i safe mode, språket (*Kick Assembler*,
+    *64tass*, *JavaScript*, *Python*), vad skriptet är till för (kommentaren som koden börjar med, `scriptAbout`:
+    `//`-, `;`- och `#`-rader eller en blockkommentar fram till första tomma raden eller första kodraden, utan en
+    rutas ram och utan bibliotekets huvudrad, högst 220 tecken; det som inte får plats på raden står i radens tips),
+    läget med en färgad punkt (`scriptStatus`: *running…*, det första felet från kontrollen i rött, hur en körning
+    som slutade illa slutade, *safe mode: 4 bytes would change*, *4 bytes changed in the program*, *ran: it changed
+    none of the program's bytes*, *ready to run*; radens vänsterkant har samma färg), och brickor för hur det startar
+    och vad det har (tangenten, *after a load*, *before Build & Run*, *whole C64*, antalet scratchpads, *ran 14:02*).
+    Den första raden som den senaste körningen skrev ut står i radens tips. Knapparna: *Run* (grå när skriptet inte
+    går igenom kontrollen eller ett annat körs; *Stop* medan det körs; kör precis som *Run* i editorn,
+    `runUserScript` i App), *Edit* (ett klick på raden gör detsamma: skriptet i editorn), bokmärket (*Save to the
+    library*) och × (*Delete*, som tar dess ändringar ur programmet; `Ctrl+Z` tar tillbaka båda). Utan skript står
+    *No scripts yet* med vad ett skript är.
+  - *Found in the program* (när analysen har hittat loopar som ändrar byte med en nyckel): en rad per loop med *Add
     a script for it*.
-  - *Library*: ett kort per biblioteksskript, de som passar programmet först (grön kant och *fits this program*), med
-    beskrivningen, vad det behöver, om det körs av sig självt, *Add to the project* och × (ur biblioteket);
+  - *Library*: en rad per biblioteksskript med stjärnan, beskrivningen, vad det behöver, om det körs av sig självt,
+    *Add* och × (ur biblioteket); de som passar programmet har grön vänsterkant och *fits this program* (de stod
+    först medan det var kort; nu är ordningen bokstavsordningen, och rutan överst säger hur många som passar);
     mappknappen i rubriken visar bibliotekets mapp.
-  - *Templates*: flikarna *Assembler*, *JavaScript* och *Python* i rubriken (med antalet, det som filtret lämnar;
-    samma val som editorns mallista, `kr.scriptTemplatesTab`), ett kort per mall med vad den gör och *Add to the
-    project*.
+  - *Templates*: flikarna *Assembler*, *JavaScript* och *Python* i rubriken (med antalet, det som sökningen lämnar;
+    samma val som editorns mallista, `kr.scriptTemplatesTab`), en rad per mall med stjärnan, vad den gör, namnet en
+    kopia får i projektet och *Add*.
+
+  **Ordningen** är bokstavsordningen efter namnet i varje lista (`byName`: stora och små bokstäver ihop, `part2`
+  före `part10`, efter datorns språk), oavsett i vilken ordning skripten gjordes; editorns egen smala lista har
+  kvar projektets ordning. **Sökningen**: bokstäver som skrivs var som helst på dashboarden hamnar i sökfältet (en
+  tangent utan Ctrl/Alt när fokus inte står i ett fält, en meny eller ett fönster ovanpå; `keydown` på fönstret i
+  capture-fasen, bara medan dashboarden visas). Varje ord ska finnas i radens namn, beskrivning eller språk
+  (`dashMatch`), och med något skrivet kommer namnen som **börjar** med det först, sedan namnen som har det i sig,
+  sedan raderna som bara träffar i beskrivningen (`dashList`), var grupp i bokstavsordning: ett par bokstäver
+  räcker för att få skriptet de börjar överst. Den första raden är då vald (ram i accentfärgen, `data-act`); ↓ och
+  ↑ flyttar valet genom alla listornas rader, **Enter** öppnar raden (projektets skript i editorn) eller lägger till
+  den (bibliotekets, en mall, en loop), Esc tömmer sökningen. Medan något är skrivet står *n of m* i varje rubrik.
+  **Infällda listor**: ett klick på en listas rubrik (pilen före namnet) fäller in listan och visar den igen
+  (`kr.scriptDashFolded`); medan något är skrivet visas alla listor, så att sökningen ser i en infälld också, och
+  en ruta överst eller en mallflik visar sin lista. I ett smalare fönster tappar raderna först brickorna (under
+  1180 px), sedan beskrivningen och mallens kopienamn (920 px), sedan språket (640 px), och rutorna sin andra rad
+  (900 px).
 
   Ett skript som öppnas, görs eller läggs till visas i editorn (`dash` i `store/scripts.ts` slås av när `set` får ett
   `selected`); knappen *Dashboard* överst i editorns lista (och i den infällda listans remsa) och knappen i
