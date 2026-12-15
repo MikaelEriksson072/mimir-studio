@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { expect, repoDir, test } from './fixtures';
-import { dialogOptions, fromBuildMenu, fromFileMenu, fromSubmenu, goTo, expectFiles, headerRow, listing, listingRows, openSection, statusBar, stubDialogs, toast, waitForListing } from './helpers';
+import { dialogOptions, fromBuildMenu, fromFileMenu, fromSubmenu, goTo, expectFiles, headerRow, listing, listingRows, openSection, statusBar, stubDialogs, templateFolder, toast, waitForListing } from './helpers';
 import { OLD, NEW, outTab, rowAt } from './app-helpers';
 
 test('exclude a block from the build', async ({ page }) => {
@@ -1772,7 +1772,7 @@ test('more ways to start a script: a command of the palette, a key of its own, a
   });
 });
 
-test('the JavaScript templates have a tab of their own: one is added with its settings shown, set there and run on the program', async ({ workDir, app, page }) => {
+test('the JavaScript templates have a folder of their own: one is added with its settings shown, set there and run on the program', async ({ workDir, app, page }) => {
   // the program of the suggestions test: the 32 bytes at $0840 are EORed with $5a; sta $d020 is at $0828
   const TEXT = 'HELLO FROM THE DECRYPTED BLOCK!!';
   const code = [0x0b, 0x08, 0x0a, 0x00, 0x9e, 0x32, 0x30, 0x36, 0x31, 0x00, 0x00, 0x00,
@@ -1796,12 +1796,11 @@ test('the JavaScript templates have a tab of their own: one is added with its se
   const set = async (name: string, value: string) => { const f = settings.getByLabel(`Setting ${name}`, { exact: true }); await f.fill(value); await f.press('Enter'); };
   const runIt = async () => { await editor.locator('.view-lines').click(); await page.keyboard.press('Control+Enter'); await expect(page.locator('.scr-end')).toContainText('Ran to its end'); };
 
-  await test.step('the templates have a tab for assembler and one for JavaScript', async () => {
-    await expect(tabs.getByRole('tab', { name: 'Assembler' })).toHaveAttribute('aria-selected', 'true');
-    await expect(page.getByRole('list', { name: 'Templates', exact: true }).getByRole('listitem')).toHaveCount(6);
-    await tabs.getByRole('tab', { name: 'JavaScript' }).click();
+  await test.step('the dashboard has a folder of templates for JavaScript, closed until it is opened', async () => {
+    await expect(page.getByRole('button', { name: 'JavaScript templates', exact: true })).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.getByRole('list', { name: 'JavaScript templates' })).toHaveCount(0);
     // every one of them, in the alphabet's order (the dashboard's lists are)
-    const js = page.getByRole('list', { name: 'JavaScript templates' }).getByRole('listitem');
+    const js = (await templateFolder(page, 'JavaScript')).getByRole('listitem');
     await expect(js).toHaveCount(38);
     const titles = await js.locator('.scr-row-name').allTextContents();
     expect(titles).toEqual([...titles].sort(new Intl.Collator(undefined, { sensitivity: 'base', numeric: true }).compare));
@@ -1835,7 +1834,7 @@ test('the JavaScript templates have a tab of their own: one is added with its se
     await expect(page.getByRole('switch', { name: 'Safe mode' })).toBeChecked();
   });
 
-  await test.step('the tab shown is kept', async () => {
+  await test.step('the editor\'s list of templates shows the language of the template added from the dashboard, and keeps its tab', async () => {
     await page.getByRole('tab', { name: 'Listing' }).click();
     await page.getByRole('tab', { name: 'Scripts' }).click();
     await expect(tabs.getByRole('tab', { name: 'JavaScript' })).toHaveAttribute('aria-selected', 'true');

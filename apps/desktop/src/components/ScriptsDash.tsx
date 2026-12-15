@@ -2,9 +2,10 @@
  * activity bar's Scripts button shows. Everything there is to do with scripts at a glance, as lists of a line a
  * script, each in the alphabet's order: the favourites (a star on a script's row puts it there), the project's scripts (what
  * each is for, how it stands, how it starts; Run, Edit, Save to library, Delete), the loops found in the program, the
- * library's scripts and the templates Mimir comes with, each added with a click. Letters typed anywhere go to the
- * search, which narrows every list and puts the names that start with them first; the arrows pick a row and Enter
- * opens or adds it. A list's heading folds it in. The tiles at the top count and go to their list. */
+ * library's scripts, and the templates Mimir comes with, a folder each for JavaScript, Python and assembler at the top,
+ * each template added with a click. Letters typed anywhere go to the search, which narrows every list and puts the
+ * names that start with them first; the arrows pick a row and Enter opens or adds it. A list's heading folds it in, a
+ * folder's opens it. The tiles at the top count and go to their list. */
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { codeTitle, cryptStepsText, cryptWhereText, h4, JS_TEMPLATES, LANG_TITLE, PY_TEMPLATES, SCRIPT_TEMPLATES, scriptEndText, scriptPatches, type CryptLoop, type Patch, type ScriptCheck, type ScriptCode, type ScriptLang, type ScriptTemplate, type UserScript } from '@mimir/core';
 import { Icon } from '../lib/icons';
@@ -12,21 +13,26 @@ import { cx, store } from '../lib/util';
 import { dashList, libFavKey, scriptAbout, scriptStatus } from '../lib/scriptdash';
 import type { LibraryScript, ScriptRunKept } from '../store/scripts';
 
-/** which language's templates are shown (kept by the app; the editor's list of templates shows the same) */
+/** which language's templates the editor's list of templates shows (kept by the app): the dashboard sets it to the
+ *  language of the template it adds */
 export const TEMPLATES_TAB_KEY = 'kr.scriptTemplatesTab';
 /** the favourites among the library's scripts (kept by the app, as they are every project's). The templates have
- *  no star: a template is in the Templates list and nowhere else */
+ *  no star: a template is in its folder of templates and nowhere else */
 const FAVS_KEY = 'kr.scriptFavs';
 /** the lists folded in */
 const FOLDED_KEY = 'kr.scriptDashFolded';
-type TemplatesTab = 'asm' | 'js' | 'py';
-const TEMPLATE_TABS: readonly [TemplatesTab, string, string, string][] = [
-  ['asm', 'Assembler', 'Templates', 'Templates in assembler (Kick Assembler or 64tass, as the project\'s is): decryptions and encryptions the ways C64 games do them'],
-  ['js', 'JavaScript', 'JavaScript templates', 'Templates in JavaScript: decrypt a block, find the texts, find a byte pattern, name a jump table, unpack run-length data, read the disk, call a routine with every value …'],
-  ['py', 'Python', 'Python templates', 'Templates in Python: the same as the JavaScript ones, written as Python is'],
+/** the folders of templates open (kept by the app; a folder is closed until it is opened) */
+const TPL_OPEN_KEY = 'kr.scriptTplOpen';
+type TemplatesKind = 'asm' | 'js' | 'py';
+/** the folders of templates, in their order at the top: the language, the folder's name, what its templates do */
+const TEMPLATE_FOLDERS: readonly [TemplatesKind, string, string][] = [
+  ['js', 'JavaScript templates', 'Decrypt a block, find the texts or a byte pattern, name a jump table, unpack, read the disk, pack, debug, make a disk, a tape or a cartridge …'],
+  ['py', 'Python templates', 'The JavaScript templates written in Python, one for one: their settings are names in capitals'],
+  ['asm', 'Assembler templates', 'Decryptions and encryptions the ways C64 games do them, in the project\'s assembler'],
 ];
-const templatesOf = (k: TemplatesTab): readonly ScriptTemplate[] => (k === 'py' ? PY_TEMPLATES : k === 'js' ? JS_TEMPLATES : SCRIPT_TEMPLATES);
-type Fold = 'favs' | 'project' | 'found' | 'library' | 'templates';
+const isKind = (k: string): k is TemplatesKind => k === 'asm' || k === 'js' || k === 'py';
+const templatesOf = (k: TemplatesKind): readonly ScriptTemplate[] => (k === 'py' ? PY_TEMPLATES : k === 'js' ? JS_TEMPLATES : SCRIPT_TEMPLATES);
+type Fold = 'favs' | 'project' | 'found' | 'library';
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
 
 /** what a template's tooltip says: its line, and its comment up to the settings (what it does, where it was seen) */
@@ -78,17 +84,18 @@ const TYPED_ELSEWHERE = 'input, textarea, select, [contenteditable="true"], .mon
 
 export function ScriptsDash({ scripts, lang, checks, patches, runs, running, library, fits, loops, guideButton, onOpen, onRun, onStop, onRemove, onSaveToLibrary, onFav, onNew, onNewJs, onNewPy, onAdd, onRemoveLibrary, onRevealLibrary, onAddTemplate, onAddLoop }: ScriptsDashProps) {
   const [q, setQ] = useState('');
-  const [tplTab, setTplTabState] = useState<TemplatesTab>(() => { const k = store.get<string>(TEMPLATES_TAB_KEY, 'asm'); return k === 'js' || k === 'py' ? k : 'asm'; });
-  const setTplTab = (k: TemplatesTab) => { store.set(TEMPLATES_TAB_KEY, k); setTplTabState(k); };
   const [favs, setFavsState] = useState<ReadonlySet<string>>(() => new Set(strings(store.get<unknown>(FAVS_KEY, [])).filter(k => k.startsWith('l:'))));
   const setFav = (key: string, on: boolean) => setFavsState(f => { const n = new Set(f); if (on) n.add(key); else n.delete(key); store.set(FAVS_KEY, [...n]); return n; });
   const [folded, setFoldedState] = useState<ReadonlySet<string>>(() => new Set(strings(store.get<unknown>(FOLDED_KEY, []))));
   const fold = (k: Fold) => setFoldedState(f => { const n = new Set(f); if (!n.delete(k)) n.add(k); store.set(FOLDED_KEY, [...n]); return n; });
-  // (a list folded in shows while something is typed: the search looks in every list)
+  const [tplOpen, setTplOpenState] = useState<ReadonlySet<TemplatesKind>>(() => new Set(strings(store.get<unknown>(TPL_OPEN_KEY, [])).filter(isKind)));
+  const openTpl = (k: TemplatesKind) => setTplOpenState(o => { const n = new Set(o); if (!n.delete(k)) n.add(k); store.set(TPL_OPEN_KEY, [...n]); return n; });
+  // (a list folded in, and a folder closed, show while something is typed: the search looks in every list)
   const shown = (k: Fold) => !!q.trim() || !folded.has(k);
+  const tplShown = (k: TemplatesKind) => !!q.trim() || tplOpen.has(k);
   const body = useRef<HTMLDivElement>(null), search = useRef<HTMLInputElement>(null);
-  const go = (k: Fold) => {
-    if (folded.has(k)) fold(k);
+  const go = (k: Fold | 'templates') => {
+    if (k !== 'templates' && folded.has(k)) fold(k);
     requestAnimationFrame(() => body.current?.querySelector(`#scr-dash-${k}`)?.scrollIntoView({ block: 'start' }));
   };
 
@@ -102,8 +109,7 @@ export function ScriptsDash({ scripts, lang, checks, patches, runs, running, lib
   const mine = dashList(scripts, q, s => s.name, mineTexts);
   const lib = dashList(library, q, l => l.name, libTexts);
   const found = dashList(loops, q, l => cryptStepsText(l.steps), l => [l.text, '$' + h4(l.start)]);
-  const tpl = (k: TemplatesTab) => dashList(templatesOf(k), q, t => t.title, t => [t.about, t.name]);
-  const tplShown = tpl(tplTab);
+  const tpl = (k: TemplatesKind) => dashList(templatesOf(k), q, t => t.title, t => [t.about, t.name]);
 
   // the favourites: the project's scripts with a star, and the library's scripts the app keeps one for
   type FavRow = { key: string; name: string; texts: (string | undefined)[]; row: () => ReactNode };
@@ -121,10 +127,14 @@ export function ScriptsDash({ scripts, lang, checks, patches, runs, running, lib
   const fitting = library.filter(l => fits.has(l.name)).length;
   const templates = SCRIPT_TEMPLATES.length + JS_TEMPLATES.length + PY_TEMPLATES.length;
 
-  // the row the keys have picked: the first one while something is typed, moved with the arrows, taken with Enter
+  // the row the keys have picked, moved with the arrows, taken with Enter: while something is typed, the first row
+  // whose name starts with it (the templates' folders are over the project's scripts), else the first row
   const [act, setAct] = useState(-1);
   const rows = () => [...(body.current?.querySelectorAll<HTMLElement>('[data-row]') ?? [])];
-  useEffect(() => { setAct(q.trim() ? 0 : -1); }, [q]);
+  useEffect(() => {
+    const typed = q.trim().toLowerCase();
+    setAct(!typed ? -1 : Math.max(0, rows().findIndex(r => (r.dataset.name ?? '').toLowerCase().startsWith(typed))));
+  }, [q]);
   // (marked on the rows as they are drawn: a row does not know its place among all the lists')
   useEffect(() => { for (const [i, r] of rows().entries()) { if (i === act) r.dataset.act = '1'; else delete r.dataset.act; } });
   useEffect(() => { if (act >= 0) rows()[act]?.scrollIntoView({ block: 'nearest' }); if (act === 0 && body.current && q.trim()) body.current.scrollTop = 0; }, [act, q]);
@@ -168,7 +178,7 @@ export function ScriptsDash({ scripts, lang, checks, patches, runs, running, lib
     const hasChanges = scriptPatches(patches, sc.id).length > 0, printed = !isRunning ? kept?.run.prints?.find(l => l.trim()) : undefined;
     const inLibrary = library.some(l => l.name.toLowerCase() === sc.name.toLowerCase());
     return (
-      <div key={`p:${sc.id}`} role="listitem" data-row className={cx('scr-row', `tone-${st.tone}`)} onClick={() => onOpen(sc.id)}
+      <div key={`p:${sc.id}`} role="listitem" data-row data-name={sc.name} className={cx('scr-row', `tone-${st.tone}`)} onClick={() => onOpen(sc.id)}
         title={`Open "${sc.name}" in its editor${about ? `\n${about}` : ''}${sc.safe ? '\nSafe mode: its runs write nothing into the program or its .asm' : ''}${kept ? `\nLast run ${timeOf(kept.at)}: ${scriptEndText(kept.run)}` : ''}${printed ? `\nIt printed first: ${printed}` : ''}`}>
         {star(!!sc.fav, sc.name, on => onFav(sc.id, on))}
         {inFavs && lead('script', 'A script of this project')}
@@ -203,7 +213,7 @@ export function ScriptsDash({ scripts, lang, checks, patches, runs, running, lib
   function libraryRow(l: LibraryScript, inFavs = false): ReactNode {
     const fit = fits.get(l.name), kind = kindOf(l.code, l.lang), about = libAbouts.get(l.name), key = libFavKey(l.name);
     return (
-      <div key={key} role="listitem" data-row className={cx('scr-row add', fit && 'fits')} title={`${l.name} (${l.code ? codeTitle(l.code) : LANG_TITLE[l.lang]}), saved ${new Date(l.saved).toLocaleString()}${l.needs?.length ? `\nIt needs ${l.needs.join(', ')}${fit ? `: this program has ${l.needs.length === 1 ? 'it' : 'them'}${fit.naming.length ? ` (${fit.naming.join(', ')} known from another project: adding the script names ${fit.naming.length === 1 ? 'it' : 'them'})` : ''}` : ''}` : ''}\n\n${l.source.split('\n').slice(0, 12).join('\n')}`}>
+      <div key={key} role="listitem" data-row data-name={l.name} className={cx('scr-row add', fit && 'fits')} title={`${l.name} (${l.code ? codeTitle(l.code) : LANG_TITLE[l.lang]}), saved ${new Date(l.saved).toLocaleString()}${l.needs?.length ? `\nIt needs ${l.needs.join(', ')}${fit ? `: this program has ${l.needs.length === 1 ? 'it' : 'them'}${fit.naming.length ? ` (${fit.naming.join(', ')} known from another project: adding the script names ${fit.naming.length === 1 ? 'it' : 'them'})` : ''}` : ''}` : ''}\n\n${l.source.split('\n').slice(0, 12).join('\n')}`}>
         {star(favs.has(key), `${l.name} of the library`, on => setFav(key, on))}
         {inFavs && lead('bookmark', 'A script of the library')}
         <span className="scr-row-name"><span className="scr-row-name-text">{l.name}</span>{l.safe && <Icon name="shield" size={13} className="scr-safe-ico" />}</span>
@@ -224,16 +234,17 @@ export function ScriptsDash({ scripts, lang, checks, patches, runs, running, lib
     );
   }
 
-  /** a template in a line (its language is its list's tab) */
-  function templateRow(t: ScriptTemplate): ReactNode {
+  /** a template in a line (its language is its folder's). Added, the editor's list of templates shows its language */
+  function templateRow(k: TemplatesKind, t: ScriptTemplate): ReactNode {
+    const add = () => { store.set(TEMPLATES_TAB_KEY, k); onAddTemplate(t); };
     return (
-      <div key={t.name} role="listitem" data-row className="scr-row add" title={templateTip(t)}>
+      <div key={t.name} role="listitem" data-row data-name={t.title} className="scr-row add" title={templateTip(t)}>
         {lead('doc', 'A template')}
         <span className="scr-row-name"><span className="scr-row-name-text">{t.title}</span>{t.safe && <Icon name="shield" size={13} className="scr-safe-ico" />}</span>
         <span className="scr-row-about">{t.about}</span>
         <span className="scr-row-as mono" title={`A copy is named "${t.name}" in the project`}>{t.name}</span>
         <span className="scr-row-actions">
-          <button className="btn small" data-primary aria-label={`Add the template ${t.title} to the project`} onClick={() => onAddTemplate(t)} title={`Add a copy to this project, as "${t.name}": set its settings and run it`}><Icon name="plus" size={12} />Add</button>
+          <button className="btn small" data-primary aria-label={`Add the template ${t.title} to the project`} onClick={add} title={`Add a copy to this project, as "${t.name}": set its settings and run it`}><Icon name="plus" size={12} />Add</button>
         </span>
       </div>
     );
@@ -247,7 +258,6 @@ export function ScriptsDash({ scripts, lang, checks, patches, runs, running, lib
       <span className="scr-dash-n">{q.trim() ? `${n} of ${all}` : all}</span>{more}
     </h3>
   );
-  const tabTitle = TEMPLATE_TABS.find(t => t[0] === tplTab)!;
 
   return (
     <section className="scr-dash" aria-label="Scripts dashboard">
@@ -269,10 +279,29 @@ export function ScriptsDash({ scripts, lang, checks, patches, runs, running, lib
         <Tile n={changedBytes} label={`byte${changedBytes === 1 ? '' : 's'} changed in the program`} sub={changed.length ? `by ${plural(changed.length, 'script')}` : 'by no script'} onClick={() => go('project')} />
         <Tile n={auto} label={`start${auto === 1 ? 's' : ''} by ${auto === 1 ? 'itself' : 'themselves'}`} sub={keyed ? `${keyed} with a key` : 'after a load or before Build & Run'} onClick={() => go('project')} />
         <Tile n={library.length} label="in the library" sub={fitting ? `${fitting} fit${fitting === 1 ? 's' : ''} this program` : 'for every project'} tone={fitting ? 'ok' : undefined} onClick={() => go('library')} />
-        <Tile n={templates} label="templates" sub="assembler, JavaScript, Python" onClick={() => go('templates')} />
+        <Tile n={templates} label="templates" sub="JavaScript, Python, assembler" onClick={() => go('templates')} />
       </div>
 
       <div className="scr-dash-body" ref={body}>
+        <section id="scr-dash-templates" className="scr-folders" aria-label="Script templates">
+          {TEMPLATE_FOLDERS.map(([k, name, about]) => {
+            const all = templatesOf(k), list = tpl(k), open = tplShown(k), typed = !!q.trim();
+            return (
+              <div key={k} className={cx('scr-folder', open && 'open', typed && !list.length && 'none')}>
+                <button className="scr-folder-h" aria-expanded={open} aria-label={name} onClick={() => openTpl(k)} disabled={typed}
+                  title={`${name}: ready scripts Mimir comes with, by name. A copy is added to the project, where its settings are set and it is run\n${typed ? 'While something is typed in the search every folder is open' : open ? 'Click to close the folder' : 'Click to open the folder'}`}>
+                  <Icon name="chevron" size={12} className={cx('scr-dash-chev', open && 'open')} />
+                  <Icon name="folder" size={15} className="scr-folder-ico" />
+                  <span className="scr-folder-name">{name}</span>
+                  <span className="scr-dash-n">{typed ? `${list.length} of ${all.length}` : all.length}</span>
+                  <span className="scr-folder-about">{about}</span>
+                </button>
+                {open && <div className="scr-rows" role="list" aria-label={name}>{list.map(t => templateRow(k, t))}</div>}
+              </div>
+            );
+          })}
+        </section>
+
         {allFavs.length > 0 && <section id="scr-dash-favs" aria-label="Favourite scripts">
           {heading('favs', 'Favourites', favRows.length, allFavs.length, 'The scripts of the project and of the library with a star: the star on a row puts it here, and takes it out again')}
           {shown('favs') && !favRows.length && <p className="scr-dash-none">No favourite matches "{q}".</p>}
@@ -285,7 +314,7 @@ export function ScriptsDash({ scripts, lang, checks, patches, runs, running, lib
             <Icon name="prompt" size={26} />
             <div><b>No scripts yet</b>
               <p>A script is {LANG_TITLE[lang]} code (the project's assembler's), JavaScript or Python that runs here in Mimir on the program's bytes. Use the program's labels, variables and tables in it, call its routines or paste its code (a decryption loop, say): what it changes in the program's bytes goes into the program and the source, while the script's own code stays out of the export and Build &amp; Run.</p>
-              <p className="muted small">Make one with <b>New script</b>, add one from the library or start from a template below. Or select lines in the listing, right-click and pick <b>Program → New script from selection</b>. The <b>Guide</b> says it all, with examples to start from.</p></div>
+              <p className="muted small">Make one with <b>New script</b>, add one from the library or start from a template (the folders at the top). Or select lines in the listing, right-click and pick <b>Program → New script from selection</b>. The <b>Guide</b> says it all, with examples to start from.</p></div>
           </div>}
           {shown('project') && scripts.length > 0 && !mine.length && <p className="scr-dash-none">No script of the project matches "{q}".</p>}
           {shown('project') && <div className="scr-rows" role="list" aria-label="Scripts in the project">{mine.map(s => scriptRow(s))}</div>}
@@ -295,7 +324,7 @@ export function ScriptsDash({ scripts, lang, checks, patches, runs, running, lib
           {heading('found', 'Found in the program', found.length, loops.length, 'Loops of the program that change bytes with a key and store them: decryption, most likely')}
           {shown('found') && <div className="scr-rows" role="list" aria-label="Loops found in the program">
             {found.map(l => (
-              <div key={l.start} role="listitem" data-row className="scr-row add" title={`The loop at $${h4(l.start)}: ${l.text}\n${cryptWhereText(l)}`}>
+              <div key={l.start} role="listitem" data-row data-name={cryptStepsText(l.steps)} className="scr-row add" title={`The loop at $${h4(l.start)}: ${l.text}\n${cryptWhereText(l)}`}>
                 <span className="scr-row-lead"><Icon name="loop" size={14} /></span>
                 <span className="scr-row-name"><span className="scr-row-name-text">{cryptStepsText(l.steps)}</span></span>
                 <span className="scr-kind">${h4(l.start)}</span>
@@ -318,14 +347,6 @@ export function ScriptsDash({ scripts, lang, checks, patches, runs, running, lib
           {shown('library') && <div className="scr-rows" role="list" aria-label="Library">{lib.map(l => libraryRow(l))}</div>}
         </section>
 
-        <section id="scr-dash-templates" aria-label="Script templates">
-          {heading('templates', 'Templates', tplShown.length, templatesOf(tplTab).length, 'Ready scripts Mimir comes with, by name: a copy is added to the project, where its settings are set and it is run',
-            <span className="scr-dash-tabs" role="tablist" aria-label="Templates in">
-              {TEMPLATE_TABS.map(([k, name, , tip]) => <button key={k} role="tab" aria-selected={tplTab === k} aria-label={name} className={cx(tplTab === k && 'on')} onClick={() => { setTplTab(k); if (folded.has('templates')) fold('templates'); }} title={tip}>{name}<span className="scr-dash-n">{tpl(k).length}</span></button>)}
-            </span>)}
-          {shown('templates') && !tplShown.length && <p className="scr-dash-none">No {tabTitle[1]} template matches "{q}".</p>}
-          {shown('templates') && <div className="scr-rows" role="list" aria-label={tabTitle[2]} id="scr-templates">{tplShown.map(t => templateRow(t))}</div>}
-        </section>
       </div>
     </section>
   );

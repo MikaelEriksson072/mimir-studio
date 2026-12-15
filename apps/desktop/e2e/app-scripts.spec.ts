@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import { expect, repoDir, test } from './fixtures';
-import { dialogOptions, fromFileMenu, fromSubmenu, goTo, expectFiles, listing, listingRows, openSection, statusBar, stubDialogs, toast, waitForListing } from './helpers';
+import { dialogOptions, fromFileMenu, fromSubmenu, goTo, expectFiles, listing, listingRows, openSection, statusBar, stubDialogs, templateFolder, toast, waitForListing } from './helpers';
 import { outTab } from './app-helpers';
 
 test('patch with the cycle count kept, where the original has a branch: the code must have the same branch', async ({ page }) => {
@@ -365,7 +365,7 @@ test('the Scripts dashboard, what the activity bar\'s Scripts button and the tab
     await page.keyboard.insertText(text);
   };
 
-  await test.step('the button shows the Scripts tab with the dashboard: the tiles, no script yet, the templates of each language', async () => {
+  await test.step('the button shows the Scripts tab with the dashboard: the tiles, no script yet, a folder of templates each for JavaScript, Python and assembler at the top', async () => {
     await button.click();
     await expect(page.getByRole('tab', { name: 'Scripts' })).toHaveAttribute('aria-selected', 'true');
     await expect(button).toHaveAttribute('aria-pressed', 'true');
@@ -377,14 +377,24 @@ test('the Scripts dashboard, what the activity bar\'s Scripts button and the tab
     await expect(tiles.nth(0)).toHaveText('0in the projectnone yet');
     await expect(cards).toHaveCount(0);
     await expect(lib).toHaveCount(0);
-    const asm = dash.getByRole('list', { name: 'Templates', exact: true }).getByRole('listitem');
+    // the folders, over the project's scripts, closed until opened; no tabs
+    const folders = dash.getByRole('region', { name: 'Script templates' });
+    await expect(folders.locator('.scr-folder-h')).toHaveText([/^JavaScript templates38/, /^Python templates38/, /^Assembler templates6/]);
+    await expect(folders.getByRole('button', { name: 'JavaScript templates', exact: true })).toHaveAttribute('aria-expanded', 'false');
+    await expect(folders.getByRole('listitem')).toHaveCount(0);
+    await expect(dash.getByRole('tablist')).toHaveCount(0);
+    expect(await folders.evaluate(f => f.compareDocumentPosition(document.querySelector('#scr-dash-project')!) & Node.DOCUMENT_POSITION_FOLLOWING)).toBeTruthy();
+    const asm = (await templateFolder(page, 'Assembler')).getByRole('listitem');
     await expect(asm).toHaveCount(6);
     await expect(asm.locator('.scr-row-name')).toHaveText(['Add/subtract', 'Several steps', 'XOR chain', 'XOR key byte', 'XOR key string', 'XOR rolling']);
     await expect(asm.nth(3).getByRole('button', { name: 'Add the template XOR key byte to the project' })).toBeVisible();
-    await dash.getByRole('tab', { name: 'Python' }).click();
-    await expect(dash.getByRole('list', { name: 'Python templates' }).getByRole('listitem')).toHaveCount(38);
-    await expect(dash.getByRole('list', { name: 'Python templates' })).toContainText('XOR key byte');
-    await dash.getByRole('tab', { name: 'Assembler' }).click();
+    const py = await templateFolder(page, 'Python');
+    await expect(py.getByRole('listitem')).toHaveCount(38);
+    await expect(py).toContainText('XOR key byte');
+    await expect(asm).toHaveCount(6);
+    // a click on an open folder's line closes it
+    await folders.getByRole('button', { name: 'Python templates', exact: true }).click();
+    await expect(py).toHaveCount(0);
     await expect(asm).toHaveCount(6);
   });
 
@@ -430,11 +440,14 @@ test('the Scripts dashboard, what the activity bar\'s Scripts button and the tab
     await filter.fill('colours');
     await expect(cards).toHaveCount(1);
     await expect(dash.getByRole('region', { name: 'In this project' }).locator('.scr-dash-n')).toHaveText('1 of 2');
-    await expect(dash.getByRole('list', { name: 'Templates', exact: true }).getByRole('listitem')).toHaveCount(0);
-    await expect(dash).toContainText('No Assembler template matches "colours"');
+    // (every folder of templates is open while something is typed, and says how many of its templates match)
+    await expect(dash.getByRole('list', { name: 'Assembler templates', exact: true }).getByRole('listitem')).toHaveCount(0);
+    await expect(dash.getByRole('button', { name: 'Assembler templates', exact: true }).locator('.scr-dash-n')).toHaveText('0 of 6');
     await filter.fill('xor chain');
     await expect(cards).toHaveCount(0);
-    await expect(dash.getByRole('list', { name: 'Templates', exact: true }).getByRole('listitem')).toHaveText([/XOR chain/]);
+    await expect(dash.getByRole('list', { name: 'Assembler templates', exact: true }).getByRole('listitem')).toHaveText([/XOR chain/]);
+    await expect(dash.getByRole('button', { name: 'JavaScript templates', exact: true })).toHaveAttribute('aria-expanded', 'true');
+    await expect(dash.getByRole('button', { name: 'JavaScript templates', exact: true }).locator('.scr-dash-n')).toHaveText('0 of 38');
     await filter.press('Escape');
     await expect(filter).toHaveValue('');
     await expect(cards).toHaveCount(2);
@@ -452,23 +465,32 @@ test('the Scripts dashboard, what the activity bar\'s Scripts button and the tab
   });
 
   await test.step('letters typed anywhere on the dashboard go to the search: the names that start with them first, the arrows pick a row and Enter opens it', async () => {
-    const templates = dash.getByRole('list', { name: 'Templates', exact: true });
+    const templates = dash.getByRole('list', { name: 'Assembler templates', exact: true });
+    const js = dash.getByRole('list', { name: 'JavaScript templates', exact: true });
     const picked = dash.locator('[data-act] .scr-row-name');
     // (the focus is on a button, not in a field)
-    await dash.getByRole('tab', { name: 'Assembler' }).focus();
+    await dash.getByRole('button', { name: 'Assembler templates', exact: true }).focus();
     await page.keyboard.type('xor');
     await expect(filter).toBeFocused();
     await expect(filter).toHaveValue('xor');
     // the names that start with it, then the template that has it in what it does
     await expect(templates.locator('.scr-row-name')).toHaveText(['XOR chain', 'XOR key byte', 'XOR key string', 'XOR rolling', 'Several steps']);
-    await expect(picked).toHaveText('XOR chain');
+    // the first row picked: the JavaScript folder's is the first on the dashboard
+    await expect(js.locator('.scr-row-name').first()).toHaveText('XOR key byte');
+    await expect(js.locator('[data-act] .scr-row-name')).toHaveText('XOR key byte');
     await page.keyboard.press('ArrowDown');
-    await expect(picked).toHaveText('XOR key byte');
+    await expect(js.locator('[data-act] .scr-row-name')).toHaveText('Try XOR keys in a window');
     await page.keyboard.press('ArrowUp');
-    await expect(picked).toHaveText('XOR chain');
+    await expect(js.locator('[data-act] .scr-row-name')).toHaveText('XOR key byte');
     await page.keyboard.press('Escape');
     await expect(filter).toHaveValue('');
     await expect(dash.locator('[data-act]')).toHaveCount(0);
+    // a name of the project's typed: its row is picked, not a template over it that has the word in its name
+    await page.keyboard.type('script');
+    await expect(js.getByRole('listitem').first()).toBeVisible();
+    await expect(picked).toHaveText('script');
+    await expect(cards.first()).toHaveAttribute('data-act', '1');
+    await page.keyboard.press('Escape');
     // a script of the project found by its name and opened with Enter
     await page.keyboard.type('script2');
     await expect(cards.locator('.scr-row-name')).toHaveText(['script2']);
@@ -490,8 +512,8 @@ test('the Scripts dashboard, what the activity bar\'s Scripts button and the tab
     await expect(star).toHaveAttribute('aria-pressed', 'true');
     await expect(favs.locator('.scr-row-name')).toHaveText(['script2']);
     await expect(favs.first().getByRole('status')).toHaveText('Line 1: Unknown symbol "no_such_label"');
-    // the templates are in the Templates list alone: no star on their rows
-    const templates = dash.getByRole('list', { name: 'Templates', exact: true });
+    // the templates are in their folders alone: no star on their rows
+    const templates = dash.getByRole('list', { name: 'Assembler templates', exact: true });
     await expect(templates.getByRole('listitem')).toHaveCount(6);
     await expect(templates.getByRole('button', { name: /^Favourite/ })).toHaveCount(0);
     // Ctrl+Z takes the star back, as any change of the project
@@ -511,21 +533,41 @@ test('the Scripts dashboard, what the activity bar\'s Scripts button and the tab
     await expect(favs).toHaveCount(1);
   });
 
-  await test.step('a list\'s heading folds it in; the search looks in a folded list too', async () => {
-    const fold = dash.getByRole('button', { name: 'Fold Templates' });
-    const templates = dash.getByRole('list', { name: 'Templates', exact: true });
+  await test.step('a list\'s heading folds it in, a folder\'s line closes it; the search looks in a folded list and a closed folder too; the folders stay as they were left', async () => {
+    const fold = dash.getByRole('button', { name: 'Fold In this project' });
     await expect(fold).toHaveAttribute('aria-expanded', 'true');
     await fold.click();
     await expect(fold).toHaveAttribute('aria-expanded', 'false');
+    await expect(cards).toHaveCount(0);
+    await filter.fill('script2');
+    await expect(cards.locator('.scr-row-name')).toHaveText(['script2']);
+    await filter.press('Escape');
+    await expect(cards).toHaveCount(0);
+    // the tile goes to the list and shows it again
+    await tiles.nth(0).click();
+    await expect(cards).toHaveCount(2);
+    await expect(fold).toHaveAttribute('aria-expanded', 'true');
+    // a folder of templates closed: the search opens it while something is typed
+    const folder = dash.getByRole('button', { name: 'Assembler templates', exact: true });
+    const templates = dash.getByRole('list', { name: 'Assembler templates', exact: true });
+    await folder.click();
+    await expect(folder).toHaveAttribute('aria-expanded', 'false');
     await expect(templates).toHaveCount(0);
     await filter.fill('xor chain');
     await expect(templates.locator('.scr-row-name')).toHaveText(['XOR chain']);
+    await expect(folder).toBeDisabled();
     await filter.press('Escape');
     await expect(templates).toHaveCount(0);
-    // the tile goes to the list and shows it again
+    // the templates' tile goes to the folders at the top
+    await templateFolder(page, 'Assembler');
+    await dash.locator('.scr-dash-body').evaluate(b => { b.scrollTop = b.scrollHeight; });
     await tiles.nth(4).click();
+    await expect(dash.getByRole('region', { name: 'Script templates' })).toBeInViewport();
+    // the folders open and closed are kept: the Assembler one open, the JavaScript one closed, with the tab shown again
+    await page.getByRole('tab', { name: 'Listing' }).click();
+    await page.getByRole('tab', { name: 'Scripts' }).click();
     await expect(templates.getByRole('listitem')).toHaveCount(6);
-    await expect(fold).toHaveAttribute('aria-expanded', 'true');
+    await expect(dash.getByRole('button', { name: 'JavaScript templates', exact: true })).toHaveAttribute('aria-expanded', 'false');
   });
 
   await test.step('a click on a card, and Edit, open the script in its editor; the tab shows what it showed last, the activity bar\'s button the dashboard', async () => {
@@ -1404,8 +1446,9 @@ test('scripts: templates that decrypt and encrypt have a section of their own in
   const list = page.getByRole('list', { name: 'Templates' });
   const fold = page.getByRole('button', { name: 'Templates', exact: true });
 
-  await test.step('the dashboard has the templates as rows in the alphabet\'s order, each with what it does and where it was seen', async () => {
+  await test.step('the dashboard has the templates in their folder as rows in the alphabet\'s order, each with what it does and where it was seen', async () => {
     await expect(page.getByRole('region', { name: 'Scripts dashboard' })).toBeVisible();
+    await templateFolder(page, 'Assembler');
     await expect(list.getByRole('listitem').locator('.scr-row-name')).toHaveText(['Add/subtract', 'Several steps', 'XOR chain', 'XOR key byte', 'XOR key string', 'XOR rolling']);
     await expect(list.getByRole('listitem').nth(3).locator('.scr-row-about')).toHaveText(/^Every byte EORed with one key byte/);
     await expect(list.getByRole('listitem').nth(3)).toHaveAttribute('title', /^Every byte EORed with one key byte[\s\S]*Seen in/);
@@ -1457,7 +1500,7 @@ test('scripts: the output has a tab each for Init, Watch, In the program, Scratc
   await page.keyboard.press('Control+o');
   await expect(toast(page, 'Loaded raster-demo.prg at $0801')).toBeVisible();
   await page.getByRole('tab', { name: 'Scripts' }).click();
-  await page.getByRole('list', { name: 'Templates' }).getByRole('button', { name: 'Add the template XOR key byte to the project' }).click();
+  await (await templateFolder(page, 'Assembler')).getByRole('button', { name: 'Add the template XOR key byte to the project' }).click();
   await expect(page.locator('.scr-check')).toHaveText('Ready to run');
   const tabs = page.getByRole('tablist', { name: 'Output of the script' });
   const table = page.getByRole('table', { name: 'Scratchpads' });
@@ -2065,6 +2108,7 @@ test('scripts\' settings: the values at the top of the code are fields that set 
   const set = async (name: string, value: string) => { const f = settings.getByLabel(`Setting ${name}`, { exact: true }); await f.fill(value); await f.press('Enter'); };
 
   await test.step('a template\'s settings are a tab of fields, each with what its line says it is', async () => {
+    await templateFolder(page, 'Assembler');
     await page.getByRole('button', { name: 'Add the template XOR key byte to the project' }).click();
     await expect(page.getByRole('option', { name: 'xor_key' })).toHaveAttribute('aria-selected', 'true');
     await outTab(page, 'Settings');
@@ -2238,7 +2282,7 @@ test('a JavaScript script has Sindri: the unpacker and a disassembly from its co
   const runIt = async () => { await editor.locator('.view-lines').click(); await page.keyboard.press('Control+Enter'); await expect(page.locator('.scr-end')).toContainText('Ran to its end'); };
 
   await test.step('the template Unpack with Sindri runs Sindri on the program: the demo is not packed, and it says so', async () => {
-    await page.getByRole('tablist', { name: 'Templates in' }).getByRole('tab', { name: 'JavaScript' }).click();
+    await templateFolder(page, 'JavaScript');
     await page.getByRole('button', { name: 'Add the template Unpack with Sindri to the project' }).click();
     await expect(page.getByRole('option', { name: 'sindri_unpack' })).toHaveAttribute('aria-selected', 'true');
     await runIt();
@@ -2740,7 +2784,7 @@ test('a JavaScript script has Brokkr: the template packs the program, checks it 
   const made = page.getByRole('list', { name: 'Files the run made' });
 
   await test.step('Pack with Brokkr prints each format, the check, and makes packed.prg', async () => {
-    await page.getByRole('tablist', { name: 'Templates in' }).getByRole('tab', { name: 'JavaScript' }).click();
+    await templateFolder(page, 'JavaScript');
     await page.getByRole('button', { name: 'Add the template Pack with Brokkr to the project' }).click();
     await expect(page.getByRole('option', { name: 'brokkr_pack' })).toHaveAttribute('aria-selected', 'true');
     await editor.locator('.view-lines').click();
@@ -2772,7 +2816,7 @@ test('a JavaScript script has the loader of the mounted disk: its groups and fil
   const runIt = () => page.locator('button.scr-run').click();
 
   await test.step('with no disk the template says there is no loader', async () => {
-    await page.getByRole('tablist', { name: 'Templates in' }).getByRole('tab', { name: 'JavaScript' }).click();
+    await templateFolder(page, 'JavaScript');
     await page.getByRole('button', { name: 'Add the template List the loader\'s files to the project' }).click();
     await expect(page.getByRole('option', { name: 'loader_files' })).toHaveAttribute('aria-selected', 'true');
     await runIt();
@@ -2825,7 +2869,7 @@ test('a JavaScript script writes the export: its files read and changed, a file 
   const out = join(workDir, 'scripted-export');
 
   await test.step('the template in safe mode says what it would export and writes nothing', async () => {
-    await page.getByRole('tablist', { name: 'Templates in' }).getByRole('tab', { name: 'JavaScript' }).click();
+    await templateFolder(page, 'JavaScript');
     await page.getByRole('button', { name: 'Add the template Export with a header and a file list to the project' }).click();
     await expect(page.getByRole('option', { name: 'export_own' })).toHaveAttribute('aria-selected', 'true');
     await page.getByRole('switch', { name: 'Safe mode' }).click();
@@ -2900,7 +2944,7 @@ test('a JavaScript script has the SID music: the program\'s tunes listed and mad
   const runIt = () => page.locator('button.scr-run').click();
 
   await test.step('the template lists the program\'s music and makes a .sid file of it', async () => {
-    await page.getByRole('tablist', { name: 'Templates in' }).getByRole('tab', { name: 'JavaScript' }).click();
+    await templateFolder(page, 'JavaScript');
     await page.getByRole('button', { name: 'Add the template List the music and make .sid files to the project' }).click();
     await expect(page.getByRole('option', { name: 'sid_files' })).toHaveAttribute('aria-selected', 'true');
     await runIt();
@@ -2960,7 +3004,7 @@ test('a JavaScript script has the library: its items listed, and the program\'s 
   const filesIn = (dir: string, ext: string) => (existsSync(dir) ? readdirSync(dir).filter(n => n.endsWith(ext)) : []);
 
   await test.step('the template lists an empty library', async () => {
-    await page.getByRole('tablist', { name: 'Templates in' }).getByRole('tab', { name: 'JavaScript' }).click();
+    await templateFolder(page, 'JavaScript');
     await page.getByRole('button', { name: 'Add the template List the library and add the music to the project' }).click();
     await expect(page.getByRole('option', { name: 'library_items' })).toHaveAttribute('aria-selected', 'true');
     await runIt();
@@ -3107,7 +3151,7 @@ test('a JavaScript script has the snapshot: the C64, the VIC-II and the drive as
   const runIt = () => page.locator('button.scr-run').click();
 
   await test.step('the template prints the machine as it was saved', async () => {
-    await page.getByRole('tablist', { name: 'Templates in' }).getByRole('tab', { name: 'JavaScript' }).click();
+    await templateFolder(page, 'JavaScript');
     await page.getByRole('button', { name: 'Add the template Print the snapshot and change it to the project' }).click();
     await expect(page.getByRole('option', { name: 'snapshot_state' })).toHaveAttribute('aria-selected', 'true');
     await runIt();
@@ -3225,7 +3269,7 @@ test('a JavaScript script has disks: it makes a D64 and a D81 with files on them
   };
 
   await test.step('the template makes a D64 of the program, lists it and makes it a file', async () => {
-    await page.getByRole('tablist', { name: 'Templates in' }).getByRole('tab', { name: 'JavaScript' }).click();
+    await templateFolder(page, 'JavaScript');
     await page.getByRole('button', { name: 'Add the template Make a disk of the program to the project' }).click();
     await expect(page.getByRole('option', { name: 'disk_make' })).toHaveAttribute('aria-selected', 'true');
     await runIt();
@@ -3296,7 +3340,7 @@ test('a JavaScript script has tapes: it makes a TAP and a T64 with files on them
   };
 
   await test.step('the template makes a TAP of the program, lists it and makes it a file', async () => {
-    await page.getByRole('tablist', { name: 'Templates in' }).getByRole('tab', { name: 'JavaScript' }).click();
+    await templateFolder(page, 'JavaScript');
     await page.getByRole('button', { name: 'Add the template Make a tape of the program to the project' }).click();
     await expect(page.getByRole('option', { name: 'tape_make' })).toHaveAttribute('aria-selected', 'true');
     await runIt();
@@ -3360,7 +3404,7 @@ test('a JavaScript script has cartridges: a template makes one that starts the p
   const made = page.getByRole('list', { name: 'Files the run made' }).getByRole('listitem');
 
   await test.step('the template makes a Magic Desk cartridge of the program, lists its chips and makes it a file', async () => {
-    await page.getByRole('tablist', { name: 'Templates in' }).getByRole('tab', { name: 'JavaScript' }).click();
+    await templateFolder(page, 'JavaScript');
     await page.getByRole('button', { name: 'Add the template Make a cartridge of the program to the project' }).click();
     await expect(page.getByRole('option', { name: 'cart_program' })).toHaveAttribute('aria-selected', 'true');
     await runIt();
@@ -3410,7 +3454,7 @@ test('a JavaScript script builds and starts: the last build read, Verify and a p
   const runIt = () => page.locator('button.scr-run').click();
 
   await test.step('the template in safe mode says what it would build and start, and does neither', async () => {
-    await page.getByRole('tablist', { name: 'Templates in' }).getByRole('tab', { name: 'JavaScript' }).click();
+    await templateFolder(page, 'JavaScript');
     await page.getByRole('button', { name: 'Add the template Pack and start to the project' }).click();
     await expect(page.getByRole('option', { name: 'build_packed' })).toHaveAttribute('aria-selected', 'true');
     await page.getByRole('switch', { name: 'Safe mode' }).click();

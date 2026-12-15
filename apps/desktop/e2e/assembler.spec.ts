@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, repoDir, test } from './fixtures';
-import { asmRunsIn, fromAsmRunMenu, fromFileMenu, openSection, screenView, statusBar, stubDialogs, toast } from './helpers';
+import { asmRunsIn, fromAsmRunMenu, fromFileMenu, openSection, screenView, statusBar, stubDialogs, templateFolder, toast } from './helpers';
 
 test.use({ start: 'none' });
 
@@ -3503,7 +3503,7 @@ test('a JavaScript script has the Assembler: it reads the project\'s sources, ch
   const runIt = () => page.locator('button.scr-run:visible').click();
 
   await test.step('the template checks the project: its files, the program, its names', async () => {
-    await page.getByRole('tablist', { name: 'Templates in' }).getByRole('tab', { name: 'JavaScript' }).click();
+    await templateFolder(page, 'JavaScript');
     await page.getByRole('button', { name: 'Add the template Check the Assembler project to the project' }).click();
     await expect(page.getByRole('option', { name: 'asm_check' })).toHaveAttribute('aria-selected', 'true');
     await runIt();
@@ -3613,7 +3613,7 @@ test('a JavaScript script has a debugger: a session steps the project\'s program
   const runIt = () => page.locator('button.scr-run:visible').click();
 
   await test.step('the template traces the program: each instruction with its line', async () => {
-    await page.getByRole('tablist', { name: 'Templates in' }).getByRole('tab', { name: 'JavaScript' }).click();
+    await templateFolder(page, 'JavaScript');
     await page.getByRole('button', { name: 'Add the template Step through code to the project' }).click();
     await expect(page.getByRole('option', { name: 'debug_trace' })).toHaveAttribute('aria-selected', 'true');
     await runIt();

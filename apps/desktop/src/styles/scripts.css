@@ -791,12 +791,20 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .scr-dash-empty b { color: var(--fg); }
 .scr-dash-empty > div > b { font-size: 14px; }
 .scr-dash-empty p { margin: 6px 0 0; max-width: 760px; font-size: 12.5px; }
-/* the templates' languages, in their heading */
-.scr-dash-tabs { display: inline-flex; gap: 2px; margin-left: 6px; padding: 2px; border-radius: 7px; background: var(--panel); border: 1px solid var(--line); letter-spacing: 0; text-transform: none; }
-.scr-dash-tabs button { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px; border: 0; border-radius: 5px; background: none; color: var(--fg-2); font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; }
-.scr-dash-tabs button:hover { color: var(--fg); }
-.scr-dash-tabs button.on { background: var(--sel); color: var(--fg); }
-.scr-dash-tabs .scr-dash-n { padding: 0 6px; }
+/* the templates: a folder each for JavaScript, Python and assembler at the top, in one box; an open folder's rows under
+   its line, set in */
+.scr-folders { margin: 10px 0 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); overflow: hidden; }
+.scr-folder + .scr-folder { border-top: 1px solid var(--line); }
+.scr-folder-h { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; height: 32px; padding: 0 10px 0 8px; border: 0; background: none; color: var(--fg-2); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.scr-folder-h:hover:not(:disabled) { background: var(--panel-2); color: var(--fg); }
+.scr-folder-h:disabled { cursor: default; }
+.scr-folder-h > * { flex: none; }
+.scr-folder-ico { color: var(--accent-hi); }
+.scr-folder-name { font-weight: 600; font-size: 12.5px; color: var(--fg); }
+.scr-folder-h > .scr-folder-about { flex: 1 1 0; min-width: 0; margin-left: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-3); }
+.scr-folder.none .scr-folder-h { opacity: 0.55; }
+.scr-folder > .scr-rows { border: 0; border-top: 1px solid var(--line); border-radius: 0; padding-left: 26px; background: var(--editor); }
+.scr-folder > .scr-rows > .scr-row { border-left-color: transparent; }
 /* the lists: a line a script, the columns of every list in line (the star or, on a template's row, an icon; the name, the language, what it is for,
    how it stands, how it starts, what to do with it) */
 .scr-rows { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); overflow: hidden; }
@@ -852,7 +860,7 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 /* a narrow tab: the rows lose how they start, then what they are for and the name a template's copy gets */
 @container scr-dash (max-width: 1180px) { .scr-row > .scr-chips { display: none; } }
 @container scr-dash (max-width: 920px) { .scr-row > .scr-row-about, .scr-row-as { display: none; } .scr-row-name { flex: 1 1 0; width: auto; } }
-@container scr-dash (max-width: 640px) { .scr-row > .scr-kind { display: none; } .scr-row-status { width: 150px; } }
+@container scr-dash (max-width: 640px) { .scr-row > .scr-kind { display: none; } .scr-row-status { width: 150px; } .scr-folder-h > .scr-folder-about { display: none; } .scr-folder > .scr-rows { padding-left: 12px; } }
 /* a narrow tab: the tiles lose their second line, then stand three a row */
 @container scr-dash (max-width: 900px) { .scr-tile-sub { display: none; } .scr-tile { padding: 6px 10px; } .scr-tile-n { font-size: 18px; } }
 @container scr-dash (max-width: 560px) { .scr-dash-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } .scr-dash-head, .scr-dash-tiles, .scr-dash-body { padding-left: 12px; padding-right: 12px; } }

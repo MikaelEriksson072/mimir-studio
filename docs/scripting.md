@@ -106,11 +106,14 @@ first run of a Python script takes a second longer: Python is loaded then. [Pyth
 
 ### Start from a template
 
-The list on the left has **Templates**, in three tabs: *Asm* (decryptions in assembler: XOR with a key, a key string,
-a rolling key, a chain, add or subtract, several steps), *JS* (JavaScript: find texts, find bytes, name a jump table,
-unpack RLE, read the disk, unpack with Sindri, pack with Brokkr, make a disk, a tape or a cartridge, list the music,
-step through code, and more) and *Python* (the same ones as JavaScript's, written in Python). `+` adds a copy to the project. Its settings are on the **Settings** tab: change them there and press
-`Ctrl+Enter`. Each template starts with a comment that says what it does.
+The dashboard has the templates at the top, in three folders: **JavaScript templates** (find texts, find bytes, name a
+jump table, unpack RLE, read the disk, unpack with Sindri, pack with Brokkr, make a disk, a tape or a cartridge, list
+the music, step through code, and more), **Python templates** (the same ones as JavaScript's, written in Python) and
+**Assembler templates** (decryptions: XOR with a key, a key string, a rolling key, a chain, add or subtract, several
+steps). A click on a folder opens it (and closes it again); **Add** on a template's row adds a copy to the project.
+In the editor, the list on the left has them too, under **Templates**, in three tabs (*Asm*, *JS*, *Python*), where
+`+` adds a copy. Its settings are on the **Settings** tab: change them there and press `Ctrl+Enter`. Each template
+starts with a comment that says what it does.
 
 ## <a id="g-scripts-tab"></a>The Scripts tab
 
@@ -139,18 +142,19 @@ step through code, and more) and *Python* (the same ones as JavaScript's, writte
 The **dashboard** is what the Scripts tab shows before a script is opened, and what the scroll in the activity bar
 shows: a line for each script of the project with what it is for (the comment its code starts with), how it stands
 (ready, what it changed, what is wrong), **Run**, **Edit**, the bookmark that saves it to the library and a × that
-deletes it (and takes what it changed out of the program); below them the library's scripts and the templates, each
-added with a click. Every list is in the alphabet's order, and a click on its heading folds it in. **Dashboard**, over
-the editor's list of scripts, goes back to it.
+deletes it (and takes what it changed out of the program); below them the library's scripts, added with a click. At the
+top, over them all, the templates in a folder for each language (JavaScript, Python, assembler), closed until a click
+opens one. Every list is in the alphabet's order, and a click on its heading folds it in. **Dashboard**, over the
+editor's list of scripts, goes back to it.
 
 - **Search by typing.** Letters typed anywhere on the dashboard go to the search at the top: it narrows every list
-  (by name, description and language) and puts the names that start with what you typed first. `↓` and `↑` pick a
-  row, `Enter` opens it (a script of the project) or adds it (a library script, a template), `Esc` empties the
-  search.
+  (by name, description and language), opens every folder of templates, and puts the names that start with what you
+  typed first; the first row whose name starts with it is picked. `↓` and `↑` pick a row, `Enter` opens it (a
+  script of the project) or adds it (a library script, a template), `Esc` empties the search.
 - **Favourites.** The star at the start of a script's row makes it a favourite: the favourites are listed first, in a
   list of their own, scripts of the project and library scripts together. A project script's star is kept in the
-  project; a library script's is kept by Mimir for every project. Templates have no star: they are in the Templates
-  list alone (a copy added to the project is a script, and can be a favourite).
+  project; a library script's is kept by Mimir for every project. Templates have no star: they are in their folders
+  alone (a copy added to the project is a script, and can be a favourite).
 
 ### <a id="g-keys"></a>Keys
 

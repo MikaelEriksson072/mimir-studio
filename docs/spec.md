@@ -3027,14 +3027,22 @@ $06, $08` i `.asm`-filen efter en körning.
   knapparna *New script*, *JavaScript*, *Python* och *Guide*; under den fem rutor som räknar (skript i projektet och
   om något har ett fel, byte som skripten har ändrat i programmet, skript som startar av sig själva, bibliotekets
   skript och hur många som passar programmet, mallarna), där ett klick går till rutans lista (och visar den om den är
-  infälld). Under dem, i en del som rullar, listorna:
+  infälld; mallarnas ruta går till mapparna överst). Under dem, i en del som rullar, listorna:
+  - **Mallarna, en mapp per språk, överst**: *JavaScript templates*, *Python templates* och *Assembler templates*
+    (i den ordningen) i en ruta, var mapp en rad med pilen, en mappikon, namnet, antalet och vad mallarna gör. En
+    mapp är stängd tills den öppnas; ett klick på dess rad öppnar den, och mallarna står då under den, indragna, en
+    rad per mall med en ikon där skriptens stjärna står, vad den gör, namnet en kopia får i projektet och *Add*.
+    Ett klick till stänger den. Vilka mappar som är öppna håller appen (`kr.scriptTplOpen`). (Först var mallarna en
+    lista *Templates* längst ner med flikarna *Assembler*, *JavaScript* och *Python* i rubriken; användaren: "I script
+    listorna, ta bort tab templets och låt js, python,asm ha en folder templets med sina scripts lista som ligger
+    överst".) En mall som läggs till härifrån gör att editorns mallista visar dess språk (`kr.scriptTemplatesTab`).
   - *Favourites* (bara när det finns någon): raderna med tänd stjärna, projektets skript och bibliotekets i en
     lista, med en ikon före namnet för vilket av dem raden är. Stjärnan längst till vänster på ett skripts rad i
     *In this project* och *Library* gör raden till favorit, och tar bort den igen (också från raden i
     *Favourites*). Ett **projektskripts** stjärna hör till projektet (`UserScript.fav`, sparas med projektfilen,
     `setScriptFav` i App; en ändring som `Ctrl+Z` tar tillbaka); **bibliotekets** skript är alla projekts, så
     deras stjärnor håller appen (`kr.scriptFavs`: `l:<namn>`, `libFavKey`); ett skript som tas ur biblioteket
-    tappar sin. **Mallarna har ingen stjärna**: en mall står i listan *Templates* och ingen annanstans (först kunde
+    tappar sin. **Mallarna har ingen stjärna**: en mall står i sin mapp av mallar och ingen annanstans (först kunde
     en mall också vara favorit; användaren: "templets skall bara synas i templets listan"; en kopia som lagts till
     i projektet är ett skript och kan vara favorit). Stjärnor som appen höll för mallar läses inte längre.
   - *In this project*: en rad per skript med stjärnan, namnet, sköldikonen i safe mode, språket (*Kick Assembler*,
@@ -3056,9 +3064,6 @@ $06, $08` i `.asm`-filen efter en körning.
     *Add* och × (ur biblioteket); de som passar programmet har grön vänsterkant och *fits this program* (de stod
     först medan det var kort; nu är ordningen bokstavsordningen, och rutan överst säger hur många som passar);
     mappknappen i rubriken visar bibliotekets mapp.
-  - *Templates*: flikarna *Assembler*, *JavaScript* och *Python* i rubriken (med antalet, det som sökningen lämnar;
-    samma val som editorns mallista, `kr.scriptTemplatesTab`), en rad per mall med en ikon där skriptens stjärna står,
-    vad den gör, namnet en kopia får i projektet och *Add*.
 
   **Ordningen** är bokstavsordningen efter namnet i varje lista (`byName`: stora och små bokstäver ihop, `part2`
   före `part10`, efter datorns språk), oavsett i vilken ordning skripten gjordes; editorns egen smala lista har
@@ -3067,13 +3072,17 @@ $06, $08` i `.asm`-filen efter en körning.
   capture-fasen, bara medan dashboarden visas). Varje ord ska finnas i radens namn, beskrivning eller språk
   (`dashMatch`), och med något skrivet kommer namnen som **börjar** med det först, sedan namnen som har det i sig,
   sedan raderna som bara träffar i beskrivningen (`dashList`), var grupp i bokstavsordning: ett par bokstäver
-  räcker för att få skriptet de börjar överst. Den första raden är då vald (ram i accentfärgen, `data-act`); ↓ och
+  räcker för att få skriptet de börjar överst. Den första raden vars namn börjar med det som skrivits är då vald (ram i
+  accentfärgen, `data-act`; finns ingen, den första raden), så att ett skripts namn väljer skriptet och inte en mall
+  ovanför det som har ordet längre in i namnet; ↓ och
   ↑ flyttar valet genom alla listornas rader, **Enter** öppnar raden (projektets skript i editorn) eller lägger till
-  den (bibliotekets, en mall, en loop), Esc tömmer sökningen. Medan något är skrivet står *n of m* i varje rubrik.
+  den (bibliotekets, en mall, en loop), Esc tömmer sökningen. Medan något är skrivet står *n of m* i varje rubrik och
+  på varje mapps rad (en mapp utan träff är blekare).
   **Infällda listor**: ett klick på en listas rubrik (pilen före namnet) fäller in listan och visar den igen
-  (`kr.scriptDashFolded`); medan något är skrivet visas alla listor, så att sökningen ser i en infälld också, och
-  en ruta överst eller en mallflik visar sin lista. I ett smalare fönster tappar raderna först brickorna (under
-  1180 px), sedan beskrivningen och mallens kopienamn (920 px), sedan språket (640 px), och rutorna sin andra rad
+  (`kr.scriptDashFolded`); medan något är skrivet visas alla listor och alla mappar är öppna, så att sökningen ser i
+  en infälld lista och en stängd mapp också (rubrikerna och mapparnas rader går då inte att klicka), och en ruta
+  överst visar sin lista. I ett smalare fönster tappar raderna först brickorna (under 1180 px), sedan beskrivningen
+  och mallens kopienamn (920 px), sedan språket och mapparna sin beskrivning (640 px), och rutorna sin andra rad
   (900 px).
 
   Ett skript som öppnas, görs eller läggs till visas i editorn (`dash` i `store/scripts.ts` slås av när `set` får ett
@@ -3568,9 +3577,9 @@ $06, $08` i `.asm`-filen efter en körning.
   `disk.files.forEach((f, i) => …)`, `const first = disk.files[0]`; uttrycket framför punkten läses bakifrån över
   hela parenteser (`tailExpression`). Efter punkten på ett värde Mimir inte känner föreslås ingenting, och inte inuti
   en text.
-- **Mallar i JavaScript** (`script-templates-js.ts`, `JS_TEMPLATES`, 2026-11-22): listans *Templates* har flikarna
+- **Mallar i JavaScript** (`script-templates-js.ts`, `JS_TEMPLATES`, 2026-11-22): editorns lista *Templates* har flikarna
   *Assembler* (dekrypteringsmallarna, som förut) och *JavaScript* (och sedan 2026-12-05 *Python*, se *Skript i Python*) (vald flik sparas av appen,
-  `kr.scriptTemplatesTab`). JavaScript-mallarna är exempel på det språket är bra på i Mimir, var och en något man
+  `kr.scriptTemplatesTab`); dashboarden har en mapp per språk (se *Dashboarden*). JavaScript-mallarna är exempel på det språket är bra på i Mimir, var och en något man
   vill göra med ett program; en kopia läggs till som ett JavaScript-skript med *Settings* visad:
   - *XOR key byte* (`xor_js`): varje byte EOR:ad med en nyckel, till scratchpaden `result` eller på plats.
   - *Find text* (`find_text`): programmets texter (följder av bokstäver, siffror och skiljetecken, minst

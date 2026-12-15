@@ -66,6 +66,15 @@ export async function listingColumn(page: Page, to?: 'Address' | 'Line'): Promis
   return now;
 }
 
+/** a folder of templates on the Scripts dashboard opened, if it is closed (they are, until opened); its list */
+export async function templateFolder(page: Page, lang: 'JavaScript' | 'Python' | 'Assembler'): Promise<Locator> {
+  const dash = page.getByRole('region', { name: 'Scripts dashboard' });
+  const folder = dash.getByRole('button', { name: `${lang} templates`, exact: true });
+  if ((await folder.getAttribute('aria-expanded')) !== 'true') await folder.click();
+  await expect(folder).toHaveAttribute('aria-expanded', 'true');
+  return dash.getByRole('list', { name: `${lang} templates`, exact: true });
+}
+
 export async function screenView(screen: Locator, name: string, on?: boolean): Promise<boolean> {
   const page = screen.page(), box = page.getByRole('dialog', { name: 'Views' });
   if (!(await box.isVisible())) await screen.getByRole('button', { name: 'Views', exact: true }).click();
