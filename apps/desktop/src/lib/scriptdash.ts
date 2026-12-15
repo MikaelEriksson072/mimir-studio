@@ -84,6 +84,15 @@ export function dashMatch(q: string, ...texts: (string | undefined)[]): boolean 
   return words.every(w => all.includes(w));
 }
 
+/**
+ * Whether a script of the library shows with `q` typed in a search, and why: by its name and its other `texts` (what it
+ * is for, its language), or only by its code too (the list says "found in the code"); null: it does not show.
+ */
+export function scriptLibHit(q: string, texts: readonly (string | undefined)[], code: string): 'text' | 'code' | null {
+  if (dashMatch(q, ...texts)) return 'text';
+  return dashMatch(q, ...texts, code) ? 'code' : null;
+}
+
 const NAMES = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
 /** the order of the dashboard's lists: by name as the alphabet has them, capitals and small letters together, `part2`
  *  before `part10` */

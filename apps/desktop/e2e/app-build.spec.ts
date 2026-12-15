@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { expect, repoDir, test } from './fixtures';
-import { dialogOptions, fromBuildMenu, fromFileMenu, fromSubmenu, goTo, expectFiles, headerRow, listing, listingRows, openSection, statusBar, stubDialogs, templateFolder, toast, waitForListing } from './helpers';
+import { dialogOptions, fromBuildMenu, fromFileMenu, fromSubmenu, goTo, expectFiles, headerRow, listing, listingRows, openSection, statusBar, stubDialogs, libScript, templateFolder, toast, waitForListing } from './helpers';
 import { OLD, NEW, outTab, rowAt } from './app-helpers';
 
 test('exclude a block from the build', async ({ page }) => {
@@ -1671,7 +1671,7 @@ test('the library of scripts is a folder of files: Save to library writes one, a
     await expect(library.getByRole('listitem')).toHaveText([/^by hand/, /^caller/]);
     await page.getByRole('button', { name: 'Add by hand to the project' }).click();
     await expect(page.getByLabel('Language')).toHaveText('JavaScript');
-    await page.getByRole('button', { name: 'Remove by hand from the library' }).click();
+    await (await libScript(page, 'by hand')).getByRole('button', { name: 'Remove by hand from the library' }).click();
     await expect(library.getByRole('listitem')).toHaveText([/^caller/]);
     await expect.poll(() => existsSync(join(folder, 'by hand.js'))).toBe(false);
   });
@@ -1694,6 +1694,98 @@ test('the library of scripts is a folder of files: Save to library writes one, a
     await expect(page.locator('.scr-check')).toHaveText('Ready to run');
     // added, it is no longer offered
     await expect(library.getByLabel('fits this program')).toHaveCount(0);
+  });
+});
+
+test('the library\'s list of scripts is made as the macro and code libraries\' list: a group a letter, the letters, colours kept in the files, a click opens a script, a double-click adds it, the search finds code', async ({ userData, page }) => {
+  const folder = join(userData, 'library', 'Scripts');
+  mkdirSync(folder, { recursive: true });
+  // scripts written by hand: one with a colour, one in JavaScript, one in Python saved long ago, one whose name starts
+  // with no letter and whose code starts with no comment
+  writeFileSync(join(folder, 'DelayCycles.asm'), ['// mimir-script {"lang":"kickass","color":"red"}', '// DelayCycles: waits a number of cycles in a loop', '        ldx #10', 'l:      dex', '        bne l', '        rts', ''].join('\n'));
+  writeFileSync(join(folder, 'decrypt_xor.js'), ['// Decrypt a block XORed with one key byte', 'for (let a = 0x0840; a < 0x0860; a++) mem[a] ^= 0x5a;', ''].join('\n'));
+  writeFileSync(join(folder, 'muppo.py'), ['# Finds the texts in memory', 'print("hi")', ''].join('\n'));
+  writeFileSync(join(folder, '2nd pass.asm'), ['        lda #1', '        rts', ''].join('\n'));
+  const old = new Date(2026, 7, 24, 12, 0, 0);
+  utimesSync(join(folder, 'muppo.py'), old, old);
+  const first = (f: string) => readFileSync(join(folder, f), 'utf8').split('\n')[0];
+  await waitForListing(page);
+  await page.getByRole('tab', { name: 'Scripts', exact: true }).click();
+  const dash = page.getByRole('region', { name: 'Scripts dashboard' });
+  const lib = page.getByRole('list', { name: 'Library', exact: true });
+  const item = (name: string) => lib.getByRole('listitem').filter({ has: page.locator('.cl-name', { hasText: new RegExp(`^${name}$`) }) });
+
+  await test.step('on the dashboard: a group a letter in the alphabet\'s order, a row a script with its language, its day and what it is for, tinted in its colour', async () => {
+    await expect(lib.locator('.cl-letter')).toHaveText(['D2', 'M1', '#1']);
+    await expect(lib.locator('.cl-name')).toHaveText(['decrypt_xor', 'DelayCycles', 'muppo', '2nd pass']);
+    await expect(lib.locator('.scr-kind')).toHaveText(['JavaScript', 'Kick Assembler', 'Python', 'Kick Assembler']);
+    await expect(lib.locator('.cl-desc')).toHaveText(['Decrypt a block XORed with one key byte', 'DelayCycles: waits a number of cycles in a loop', 'Finds the texts in memory', 'lda #1']);
+    await expect(item('muppo').locator('.cl-date')).toHaveText('2026-08-24');
+    await expect(item('DelayCycles')).toHaveClass(/tinted/);
+    await expect(item('muppo')).not.toHaveClass(/tinted/);
+    const letters = dash.getByRole('navigation', { name: 'Letters of the library' });
+    await expect(letters.getByRole('button', { name: 'Go to M' })).toBeEnabled();
+    await expect(letters.getByRole('button', { name: 'Go to A' })).toBeDisabled();
+    await letters.getByRole('button', { name: 'Go to the names that start with no letter' }).click();
+    await expect(item('2nd pass')).toBeInViewport();
+    // (the + of a row adds it, as a double-click does; Remove is in the script opened)
+    await expect(item('muppo').getByRole('button', { name: 'Add muppo to the project' })).toHaveCount(1);
+    await expect(item('muppo').getByRole('button', { name: 'Remove muppo from the library' })).toHaveCount(0);
+  });
+
+  await test.step('a click opens a script: what it is for, its code, its file; a colour given is written in its file, which keeps its time', async () => {
+    const muppo = await libScript(page, 'muppo');
+    await expect(muppo.getByLabel('The code of muppo')).toHaveText('# Finds the texts in memory\nprint("hi")');
+    await expect(muppo.locator('.cl-meta')).toContainText('Python · muppo.py');
+    await muppo.getByRole('group', { name: 'The colour of muppo' }).getByRole('button', { name: 'Teal', exact: true }).click();
+    await expect.poll(() => first('muppo.py')).toBe('# mimir-script {"lang":"kickass","color":"teal"}');
+    expect(statSync(join(folder, 'muppo.py')).mtimeMs).toBe(old.getTime());
+    await expect(item('muppo')).toHaveClass(/tinted/);
+    await expect(item('muppo').locator('.cl-date')).toHaveText('2026-08-24');
+    // the colours over the list show the scripts of one colour alone
+    const colours = dash.getByRole('group', { name: 'Show the scripts of a colour' }).getByRole('button');
+    await expect(colours).toHaveCount(3);
+    await dash.getByRole('button', { name: 'Only the Red scripts' }).click();
+    await expect(lib.locator('.cl-name')).toHaveText(['DelayCycles']);
+    await dash.getByRole('button', { name: 'Only the scripts without a colour' }).click();
+    await expect(lib.locator('.cl-name')).toHaveText(['decrypt_xor', '2nd pass']);
+    await dash.getByRole('button', { name: 'All colours' }).click();
+    await expect(lib.locator('.cl-name')).toHaveCount(4);
+  });
+
+  await test.step('letters typed go to the dashboard\'s search: the script they start picked, Enter adds it', async () => {
+    await page.keyboard.type('mupp');
+    await expect(dash.getByRole('searchbox')).toHaveValue('mupp');
+    await expect(lib.locator('.cl-name')).toHaveText(['muppo']);
+    await expect(item('muppo')).toHaveAttribute('data-act', '1');
+    await page.keyboard.press('Enter');
+    await expect(toast(page, /^"muppo" added from the library/)).toBeVisible();
+    await expect(page.getByRole('option', { name: 'muppo' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  await test.step('beside the editor the same list, the script open there too; its own search finds code; the menu gives a colour; a double-click adds a script; Remove', async () => {
+    await expect(lib.locator('.cl-name')).toHaveText(['decrypt_xor', 'DelayCycles', 'muppo', '2nd pass']);
+    await expect(item('muppo').locator('.cl-row')).toHaveAttribute('aria-expanded', 'true');
+    const search = page.getByRole('textbox', { name: 'Search the library' });
+    await search.fill('0x5a');
+    await expect(lib.locator('.cl-name')).toHaveText(['decrypt_xor']);
+    await expect(item('decrypt_xor')).toContainText('found in the code');
+    await search.press('Escape');
+    await expect(lib.locator('.cl-name')).toHaveCount(4);
+    await item('DelayCycles').locator('.cl-row').click({ button: 'right' });
+    await expect(page.getByRole('menuitem')).toContainText(['Add to the project', 'Copy the code', 'Colour', 'Show it in the folder', 'Remove from the library (to the Recycle Bin)']);
+    // (the colours are ticked: the one it has)
+    await page.getByRole('menuitem', { name: 'Colour', exact: true }).hover();
+    await expect(page.getByRole('menuitemcheckbox', { name: 'Red', exact: true })).toHaveAttribute('aria-checked', 'true');
+    await page.getByRole('menuitemcheckbox', { name: 'No colour', exact: true }).click();
+    await expect.poll(() => first('DelayCycles.asm')).toBe('// mimir-script {"lang":"kickass"}');
+    await expect(item('DelayCycles')).not.toHaveClass(/tinted/);
+    await item('decrypt_xor').locator('.cl-row').dblclick();
+    await expect(toast(page, /^"decrypt_xor" added from the library/)).toBeVisible();
+    await expect(page.getByRole('option', { name: 'decrypt_xor' })).toHaveAttribute('aria-selected', 'true');
+    await (await libScript(page, '2nd pass')).getByRole('button', { name: 'Remove 2nd pass from the library' }).click();
+    await expect(lib.locator('.cl-name')).toHaveText(['decrypt_xor', 'DelayCycles', 'muppo']);
+    await expect.poll(() => existsSync(join(folder, '2nd pass.asm'))).toBe(false);
   });
 });
 

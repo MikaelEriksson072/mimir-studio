@@ -27,6 +27,7 @@ import type { ScriptFileChoice } from './ScriptFiles';
 import { ScriptScreenPanel } from './ScriptScreen';
 import { ScriptPadsWindow, type PadShown } from './ScriptPadsWindow';
 import { ScriptsDash, TEMPLATE_FOLDERS, templateTip, templatesOf } from './ScriptsDash';
+import { ScriptLibList } from './ScriptLibList';
 import { byName } from '../lib/scriptdash';
 import { usePcFlash } from '../lib/pcflash';
 
@@ -104,8 +105,9 @@ export interface ScriptsViewProps {
   fits: ReadonlyMap<string, { naming: string[] }>;
   /** the names the user gave in the program: a script saved to the library keeps those its code uses */
   userNames: ReadonlySet<string>;
-  /** the library's folder of scripts shown in the file manager (missing: there is no folder) */
-  onRevealLibrary?: () => void;
+  /** the library's folder of scripts shown in the file manager, a script's file picked there (missing: there is no
+   *  folder) */
+  onRevealLibrary?: (file?: string) => void;
   /** the program's loops that change bytes with a key (decryption, most likely), and what adds the script for one */
   loops: readonly CryptLoop[];
   onAddLoop: (l: CryptLoop) => void;
@@ -139,7 +141,7 @@ export function ScriptsView({ scripts, checks, lang, env, envFor, patches, theme
    *  templates' titles left out), narrower too when they all have room */
   const fitList = () => {
     const el = listBox.current; if (!el) return;
-    const names = [...el.querySelectorAll<HTMLElement>('.scr-item .scr-item-name, .scr-lib-item:not(.scr-tpl-item) .scr-item-name')];
+    const names = [...el.querySelectorAll<HTMLElement>('.scr-item .scr-item-name, .slib .cl-name')];
     if (!names.length) return;
     const r = document.createRange();
     const need = Math.max(...names.map(e => { r.selectNodeContents(e); return Math.ceil(r.getBoundingClientRect().width) - e.clientWidth; }));
@@ -671,9 +673,14 @@ export function ScriptsView({ scripts, checks, lang, env, envFor, patches, theme
   /** the dashboard in the editor's place (the list's button): the debugging stops, as when the tab is left */
   const showDash = () => { stopDbg(true); flush(); set({ dash: true, full: false }); };
 
-  // the library, and below it the templates Mimir comes with
+  /** a script out of the library (its file to the Recycle Bin), said */
+  const dropFromLibrary = (name: string) => { removeFromLibrary(name); toast(`"${name}" removed from the library`, 'ok'); };
+  // the library (as the macro and code libraries' list: ScriptLibList.tsx), and below it the templates Mimir comes with
   const libraryList = <>
-    <LibraryList library={library} fits={fits} onReveal={onRevealLibrary} onAdd={onAdd} onRemove={name => { removeFromLibrary(name); toast(`"${name}" removed from the library`, 'ok'); }} />
+    <div className="scr-list-head scr-lib-head" title="Scripts kept by Mimir for every project, a group a letter: Save to library puts one here. A click on a script opens it, a double-click adds it to the project"><span>Library</span><span className="grow" /><span className="scr-lib-n">{library.length || ''}</span>
+      {onRevealLibrary && <button className="icon-btn" aria-label="Show the library's folder of scripts" title="Show the library's folder of scripts in the file manager: a file a script (.asm, .js or .py), to share, to keep under version control or to write with another editor. A file put there shows here" onClick={() => onRevealLibrary()}><Icon name="folder" size={13} /></button>}</div>
+    {library.length ? <ScriptLibList library={library} fits={fits} onAdd={onAdd} onRemove={dropFromLibrary} onReveal={onRevealLibrary} onCopy={onCopy} onMenu={onMenu} />
+      : <p className="scr-lib-empty">Save to library keeps a script here for every project.</p>}
     {loops.length > 0 && <>
       <div className="scr-list-head scr-lib-head"><span title="Loops of the program that change bytes with a key and store them: decryption, most likely. + adds a script that does the same into a scratchpad">In the program</span><span className="grow" /><span className="scr-lib-n">{loops.length}</span></div>
       <div role="list" aria-label="Loops found in the program">
@@ -715,7 +722,7 @@ ${cryptWhereText(l)}`}>
       <ScriptsDash scripts={scripts} lang={lang} checks={checks} patches={patches} runs={runs} running={running} library={library} fits={fits} loops={loops} guideButton={guideButton}
         onOpen={id => set({ selected: id, pad: 0, change: null })} onRun={id => { const s = scripts.find(x => x.id === id); if (s && !running) void onRun(id, s.source); }} onStop={() => stopScript()}
         onRemove={onRemove} onSaveToLibrary={saveInLibrary} onFav={onFav} onNew={onNew} onNewJs={onNewJs} onNewPy={onNewPy} onAdd={onAdd}
-        onRemoveLibrary={name => { removeFromLibrary(name); toast(`"${name}" removed from the library`, 'ok'); }} onRevealLibrary={onRevealLibrary} onAddTemplate={onAddTemplate} onAddLoop={onAddLoop} />
+        onRemoveLibrary={dropFromLibrary} onRevealLibrary={onRevealLibrary} onAddTemplate={onAddTemplate} onAddLoop={onAddLoop} onCopy={onCopy} onMenu={onMenu} />
       {guidePanel}
     </div>
   );
@@ -943,27 +950,6 @@ ${cryptWhereText(l)}`}>
       {guidePanel}
     </div>
   );
-}
-
-/** The library's scripts: each can be added to the project, or removed from the library. */
-function LibraryList({ library, fits, onReveal, onAdd, onRemove }: { library: LibraryScript[]; fits: ReadonlyMap<string, { naming: string[] }>; onReveal?: () => void; onAdd: (s: LibraryScript) => void; onRemove: (name: string) => void }) {
-  // those that fit this program first
-  const sorted = [...library].sort((a, b) => +fits.has(b.name) - +fits.has(a.name));
-  return <>
-    <div className="scr-list-head scr-lib-head" title="Scripts kept by Mimir for every project: Save to library puts one here"><span>Library</span><span className="grow" /><span className="scr-lib-n">{library.length || ''}</span>
-      {onReveal && <button className="icon-btn" aria-label="Show the library's folder of scripts" title="Show the library's folder of scripts in the file manager: a file a script (.asm, .js or .py), to share, to keep under version control or to write with another editor. A file put there shows here" onClick={onReveal}><Icon name="folder" size={13} /></button>}</div>
-    {!library.length && <p className="scr-lib-empty">Save to library keeps a script here for every project.</p>}
-    <div role="list" aria-label="Library">
-      {sorted.map(l => (
-        <div key={l.name} role="listitem" className={cx('scr-lib-item', fits.has(l.name) && 'fits')} title={`${l.name}${l.code ? ` (${codeTitle(l.code)})` : ''}, saved ${new Date(l.saved).toLocaleString()}${l.needs?.length ? `\nIt needs ${l.needs.join(', ')}${fits.has(l.name) ? `: this program has ${l.needs.length === 1 ? 'it' : 'them'}${fits.get(l.name)!.naming.length ? ` (${fits.get(l.name)!.naming.join(', ')} known from another project: adding the script names ${fits.get(l.name)!.naming.length === 1 ? 'it' : 'them'})` : ''}` : ''}` : ''}\n\n${l.source.split('\n').slice(0, 12).join('\n')}`}>
-          {fits.has(l.name) && <span className="scr-fits-dot" aria-label="fits this program" />}
-          <span className="scr-item-name">{l.name}</span>
-          <button className="icon-btn" aria-label={`Add ${l.name} to the project`} title="Add a copy to this project" onClick={() => onAdd(l)}><Icon name="plus" size={13} /></button>
-          <button className="icon-btn" aria-label={`Remove ${l.name} from the library`} title="Remove it from the library (the projects keep their copies)" onClick={() => onRemove(l.name)}><Icon name="x" size={13} /></button>
-        </div>
-      ))}
-    </div>
-  </>;
 }
 
 /** The templates Mimir comes with, each added to the project as a copy, in the same folders as on the dashboard: one for

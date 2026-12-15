@@ -538,8 +538,10 @@ export const libraryUpdateSchema = z.object({ kind: libraryKind, file: z.string(
 export const libraryRevealSchema = z.object({ kind: libraryKind.optional(), file: z.string().min(1).max(255).optional() }).strict()
   .refine(r => r.file == null || (r.kind != null && isLibraryFileName(r.kind, r.file)), 'not a plain file name of the kind');
 const scriptFile = z.string().min(1).max(130).refine(isScriptFileName, 'not a plain name of a script\'s file');
-export const scriptsSaveSchema = z.object({ file: scriptFile, text: z.string().max(SCRIPT_FILE_MAX), was: scriptFile.optional() }).strict();
+export const scriptsSaveSchema = z.object({ file: scriptFile, text: z.string().max(SCRIPT_FILE_MAX), was: scriptFile.optional(), keep: z.boolean().optional() }).strict();
 export const scriptsFileSchema = z.object({ file: scriptFile }).strict();
+/** the folder of scripts shown, or one script's file in it */
+export const scriptsRevealSchema = z.object({ file: scriptFile.optional() }).strict();
 /* ---- the macro and code libraries (spec 10.8): a file by its kind and plain name in that kind's folder ---- */
 const codelibKind = z.enum(['macro', 'code', 'reasm']);
 const codelibFile = z.string().min(1).max(130).refine(isCodeLibFileName, 'not a plain file name of the libraries');

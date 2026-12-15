@@ -3066,10 +3066,11 @@ $06, $08` i `.asm`-filen efter en körning.
     *No scripts yet* med vad ett skript är.
   - *Found in the program* (när analysen har hittat loopar som ändrar byte med en nyckel): en rad per loop med *Add
     a script for it*.
-  - *Library*: en rad per biblioteksskript med stjärnan, beskrivningen, vad det behöver, om det körs av sig självt,
-    *Add* och × (ur biblioteket); de som passar programmet har grön vänsterkant och *fits this program* (de stod
-    först medan det var kort; nu är ordningen bokstavsordningen, och rutan överst säger hur många som passar);
-    mappknappen i rubriken visar bibliotekets mapp.
+  - *Library*: bibliotekets lista, **samma lista som bredvid editorn**, gjord som makro- och kodbibliotekens (10.8;
+    se *Bibliotekets lista* nedan), här i en ruta som de andra listorna, med stjärnan före namnet, språket
+    utskrivet och brickorna (vad det behöver, om det körs av sig självt, scratchpads); de som passar programmet har en
+    grön prick och *fits this program* (rutan överst säger hur många som passar); mappknappen i rubriken visar
+    bibliotekets mapp. (Förut en rad per skript som de andra listorna, med *Add* och × på raden.)
 
   **Ordningen** är bokstavsordningen efter namnet i varje lista (`byName`: stora och små bokstäver ihop, `part2`
   före `part10`, efter datorns språk), oavsett i vilken ordning skripten gjordes; editorns egen smala lista har
@@ -3082,7 +3083,8 @@ $06, $08` i `.asm`-filen efter en körning.
   accentfärgen, `data-act`; finns ingen, den första raden), så att ett skripts namn väljer skriptet och inte en mall
   ovanför det som har ordet längre in i namnet; ↓ och
   ↑ flyttar valet genom alla listornas rader, **Enter** öppnar raden (projektets skript i editorn) eller lägger till
-  den (bibliotekets, en mall, en loop), Esc tömmer sökningen. Medan något är skrivet står *n of m* i varje rubrik och
+  den (bibliotekets, en mall, en loop), Esc tömmer sökningen. Bibliotekets skript hittas också i sin kod, som
+  makrona (*found in the code* på raden). Medan något är skrivet står *n of m* i varje rubrik och
   på varje mapps rad (en mapp utan träff är blekare).
   **Infällda listor**: ett klick på en listas rubrik (pilen före namnet) fäller in listan och visar den igen
   (`kr.scriptDashFolded`); medan något är skrivet visas alla listor och alla mappar är öppna, så att sökningen ser i
@@ -4416,8 +4418,39 @@ $06, $08` i `.asm`-filen efter en körning.
     namn, värde och medlem, och vart Shift+F1 går.
 - **Biblioteket** har skript för alla projekt (sparat av appen, `kr.scriptLibrary`). *Save to library* sparar en kopia
   av skriptet (koden och scratchpadsens platser, inte vad de höll) i stället för ett med samma namn (*Update library*
-  när det redan finns). I listan *Library* lägger `+` en kopia i projektet (med ett eget namn när det finns ett
-  likadant) och `×` tar bort det ur biblioteket; projekten behåller sina kopior.
+  när det redan finns; det som ersätts behåller sin färg). I listan *Library* lägger `+` (och ett dubbelklick) en
+  kopia i projektet (med ett eget namn när det finns ett likadant) och *Remove* i det öppnade skriptet tar bort det ur
+  biblioteket; projekten behåller sina kopior.
+- **Bibliotekets lista** (`ScriptLibList.tsx`, 2026-12-15; användaren, med en bild av makro- och kodlistan: "Gör om
+  den egna script library listan likt macro/code listan", båda listorna och med färg) är gjord som makro- och
+  kodbibliotekens (10.8, med deras `cl-*`-regler i `library.css`) och är **samma lista** på dashboarden och i
+  skriptlistan bredvid editorn.
+  - Skripten står i bokstavsordning (`codeLibGroups` som makrona: A–Ö och sist `#` för namn som inte börjar med en
+    bokstav), **en grupp per bokstav** med bokstaven och antalet som rubrik (den står kvar överst medan gruppen rullar
+    förbi). **Bokstavsraden** över listan går till en bokstavs grupp (bokstäver utan skript är bleka). En rad per
+    skript: namnet, skölden för safe mode, språket (*JS*, *Py*, *Kick*, *64tass*; utskrivet på dashboarden),
+    dagen det sparades (filens tid) och på andra raden vad det är till för (kommentaren koden börjar med; utan
+    kommentar den första kodraden, blek). Ett skript som passar programmet har en grön prick. Bredvid editorn faller
+    dagen bort när listan är smalare än 230 px och språket under 180 px (`@container scr-list`).
+  - **Färg**: ett skript kan få en av bokmärkenas färger eller en egen (`#rrggbb`, användarens egna färger);
+    raden tonas i färgen med en kant till vänster. Färgen står i filens `mimir-script`-rad (`color`) och skrivs utan
+    att filens tid ändras (`scriptsSave` med `keep`), så dagen i listan står kvar. **Färgprickarna** över listan (när
+    skripten har mer än en färg; utan färg först) visar bara skripten i en färg eller dem utan, ett klick till visar
+    alla, liksom *All colours*.
+  - **Ett klick öppnar skriptet** i listan, ett i taget (`useScripts.libOpen`, samma i båda listorna, liksom
+    färgen som visas, `libColor`): vad det är till för, koden (14 rader, *All n lines* visar resten), när det
+    sparades, språket och filen, namnen det behöver, scratchpadsen, om det körs av sig självt, safe mode och hela
+    C64:an, färgerna att välja bland, och *Add to the project*, *Copy* (koden), *Show in folder* (filen markerad i
+    filhanteraren, `scriptsReveal` med `file`) och *Remove* (filen till papperskorgen). **Dubbelklick** lägger till
+    skriptet, och raden har ett `+` som gör detsamma när pekaren står på den (över dagen; på dashboarden också på
+    raden tangenterna valt, så att Enter lägger till det). **Högerklick** ger samma som en meny, färgerna i
+    undermenyn *Colour*.
+  - **Sökningen** (dashboardens, eller listans eget fält bredvid editorn: *Search names, descriptions, code*; Esc
+    tömmer det) ser i namn, beskrivning och språk och i koden: ett skript som bara träffas i koden har *found in the
+    code* (`scriptLibHit`).
+  - Mina val, inte användarens ord: att `+` och *Remove* flyttade från raden (`+` står kvar under pekaren, *Remove*
+    finns i det öppnade skriptet och menyn, som makrona har det); att favoriternas lista har kvar sina rader; att
+    listan bredvid editorn har en egen sökning; dagen = filens tid.
 - **Biblioteket är en mapp med filer** (`script-file.ts`, `electron/main/scripts.ts`, 2026-11-22): skripten i
   biblioteket ligger i mappen `Scripts` i bibliotekets mapp (10.6: `Documents\Mimir\Library`, eller den som
   inställningarna säger), en fil per skript, så att skript kan delas, versionshanteras och skrivas i en annan editor.
@@ -4425,7 +4458,9 @@ $06, $08` i `.asm`-filen efter en körning.
     JavaScript; filens namn är skriptets. Det ett skript är utöver koden (assemblern, scratchpadsen med sitt
     startinnehåll, Init, safe mode, maskin och stoppadress, watch-listan, värdetabellen och namnen det behöver) står
     på **en rad överst**, en kommentar för assemblern och för JavaScript: `// mimir-script {"lang":"kickass",…}`
-    (`; mimir-script …` i 64tass). En fil utan raden är också ett skript: koden ensam, i Kick Assembler eller, efter
+    (`; mimir-script …` i 64tass). Raden håller också färgen bibliotekets lista visar skriptet i (`color`, en av
+    bokmärkenas färger eller `#rrggbb`; skriptet självt använder den inte, och en kopia i ett projekt har ingen).
+    En fil utan raden är också ett skript: koden ensam, i Kick Assembler eller, efter
     ändelsen, i JavaScript. Det raden håller läses med försiktighet (`readScriptFile`): det som inte är som det ska
     lämnas ute.
   - Bara huvudprocessens `ScriptStore` rör mappen; fönstret namnger en fil med dess rena namn där (inget
@@ -4438,8 +4473,8 @@ $06, $08` i `.asm`-filen efter en körning.
   - **Ett skript som passar programmet erbjuds** (`scriptFits`): när ett skript sparas i biblioteket följer namnen
     med som dess kod använder och som användaren själv gett i det projektet (`needs`: en rutin, en tabell). I ett
     annat program **passar** skriptet när programmet har alla de namnen, som etiketter eller som rutiner kända från
-    ett annat projekt (10.5) som ännu inte har namn här. Då står det först i *Library* med en grön prick (verktygs-
-    tipset säger vad det behöver), och översikten har kortet *Scripts that fit* med *Add*. Läggs det till får de kända
+    ett annat projekt (10.5) som ännu inte har namn här. Då har det en grön prick i *Library* (verktygstipset och det
+    öppnade skriptet säger vad det behöver), och översikten har kortet *Scripts that fit* med *Add*. Läggs det till får de kända
     rutinerna sina namn först, så att skriptet går att assemblera. Ett skript som redan finns i projektet erbjuds
     inte.
 - **Mallar** (*Templates*, under *Library* i skriptlistan; `script-templates.ts`, `SCRIPT_TEMPLATES`) är färdiga skript

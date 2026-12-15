@@ -144,7 +144,8 @@ The **dashboard** is what the Scripts tab shows before a script is opened, and w
 the editor's list of scripts) and the palette's *Show the scripts dashboard* bring back; while a script runs, the tab
 has a spinner after its name. It shows a line for each script of the project with what it is for (the comment its code starts with), how it stands
 (ready, what it changed, what is wrong), **Run**, **Edit**, the bookmark that saves it to the library and a × that
-deletes it (and takes what it changed out of the program); below them the library's scripts, added with a click. At the
+deletes it (and takes what it changed out of the program); below them the library's scripts, in the same list as
+beside the editor (see [The library](#g-library)). At the
 top, over them all, the templates in a folder for each language (JavaScript, Python, assembler), closed until a click
 opens one. Every list is in the alphabet's order, and a click on its heading folds it in. **Dashboard**, over the
 editor's list of scripts, goes back to it.
@@ -1204,14 +1205,24 @@ in Python; the file's name is the script's name.
 
 - **Save to library** writes the script's file (*Update library* when there is one of that name). The project keeps
   its own copy.
-- In the list, **Library** has every file of the folder: `+` adds a copy to the project (with a name of its own when
-  the project has one like it), `×` moves the file to the Recycle Bin, and the folder button shows the folder in the
-  file manager. The list is read again when Mimir starts and when the Scripts tab shows, so a file put there by hand
-  (one somebody sent you, one from a repository) is there.
+- **Library** (on the dashboard and beside the editor: the same list) has every file of the folder, made as the
+  macro and code libraries' list is: in the alphabet's order, a group a letter with the letters above the list to go
+  to one, a script a row with its name, its language, the day it was saved and what it is for (the comment its code
+  starts with). The folder button shows the folder in the file manager. The list is read again when Mimir starts and
+  when the Scripts tab shows, so a file put there by hand (one somebody sent you, one from a repository) is there.
+- **A click opens a script** in the list: what it is for, its code, its file, what it needs and has, and **Add to the
+  project** (a copy, with a name of its own when the project has one like it), **Copy**, **Show in folder** and
+  **Remove** (the file goes to the Recycle Bin). A **double-click** adds it, and so does the `+` its row shows under the
+  pointer; a right-click has the same as a menu.
+- **Colours.** An opened script (or the right-click's *Colour*) takes one of the bookmarks' colours or one of your own:
+  its row is tinted in it. The colour is kept in the script's file, which keeps its time. The dots above the list show
+  the scripts of one colour alone.
+- **Search** with the dashboard's search, or beside the editor with the list's own: it looks in the names, what the
+  scripts are for, their languages and their code (*found in the code* says when only the code has it).
 - A script **fits** a program when the program has all the names it needs: when a script is saved, the names of the
   program its code uses that you gave yourself go with it (a routine you named `decrypt`, a table). In another
-  program it fits when that program has them, as labels or as routines known from another project. Then it is first in
-  **Library** with a green dot, and the analysis overview has the card *Scripts that fit* with *Add*.
+  program it fits when that program has them, as labels or as routines known from another project. Then it has a green
+  dot in **Library**, and the analysis overview has the card *Scripts that fit* with *Add*.
 
 ### <a id="g-library-file"></a>The file
 
@@ -1238,6 +1249,7 @@ alone, in Kick Assembler or, by its extension, in JavaScript (`.js`) or Python (
 | `watch`, `unwatch` | the watch list's own rows (`{ expr, size, ptr }`) and the found rows taken off |
 | `table` | the table of values for *Run with values…* |
 | `needs` | the names of the program it needs (see *fits* above) |
+| `color` | the colour the library's list shows it in: `"teal"` (a bookmark's colour) or `"#rrggbb"` |
 | `when` | `"load"`: after a file is loaded; `"build"`: before Build & Run |
 
 A file is at most 2 MB. Its key (`Alt+n`) is not in the file: a key belongs to a script in a project.

@@ -2,16 +2,18 @@
  * activity bar's Scripts button shows. Everything there is to do with scripts at a glance, as lists of a line a
  * script, each in the alphabet's order: the favourites (a star on a script's row puts it there), the project's scripts (what
  * each is for, how it stands, how it starts; Run, Edit, Save to library, Delete), the loops found in the program, the
- * library's scripts, and the templates Mimir comes with, a folder each for JavaScript, Python and assembler at the top,
+ * library's scripts (as the macro and code libraries' list is: ScriptLibList.tsx), and the templates Mimir comes with, a folder each for JavaScript, Python and assembler at the top,
  * each template added with a click. Letters typed anywhere go to the search, which narrows every list and puts the
  * names that start with them first; the arrows pick a row and Enter opens or adds it. A list's heading folds it in, a
  * folder's opens it. The tiles at the top count and go to their list. */
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { codeTitle, cryptStepsText, cryptWhereText, h4, JS_TEMPLATES, LANG_TITLE, PY_TEMPLATES, SCRIPT_TEMPLATES, scriptEndText, scriptPatches, type CryptLoop, type Patch, type ScriptCheck, type ScriptCode, type ScriptLang, type ScriptTemplate, type UserScript } from '@mimir/core';
+import type { MenuItem } from '../lib/types';
 import { Icon } from '../lib/icons';
 import { cx, store } from '../lib/util';
 import { dashList, libFavKey, scriptAbout, scriptStatus } from '../lib/scriptdash';
 import { useScripts, type LibraryScript, type ScriptRunKept, type TemplatesKind } from '../store/scripts';
+import { libraryMatching, ScriptLibList } from './ScriptLibList';
 
 /** the favourites among the library's scripts (kept by the app, as they are every project's). The templates have
  *  no star: a template is in its folder of templates and nowhere else */
@@ -64,9 +66,12 @@ export interface ScriptsDashProps {
   onNew: () => void; onNewJs: () => void; onNewPy: () => void;
   onAdd: (l: LibraryScript) => void;
   onRemoveLibrary: (name: string) => void;
-  onRevealLibrary?: () => void;
+  /** the library's folder of scripts shown in the file manager, a script's file picked there */
+  onRevealLibrary?: (file?: string) => void;
   onAddTemplate: (t: ScriptTemplate) => void;
   onAddLoop: (l: CryptLoop) => void;
+  onCopy: (text: string, what?: string) => void;
+  onMenu: (x: number, y: number, items: MenuItem[]) => void;
 }
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -77,7 +82,7 @@ const timeOf = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-di
 /** where a key typed is somebody else's: a field that takes text, a menu, a window over the app */
 const TYPED_ELSEWHERE = 'input, textarea, select, [contenteditable="true"], .monaco-editor, [role="dialog"], [role="menu"], [role="listbox"]';
 
-export function ScriptsDash({ scripts, lang, checks, patches, runs, running, library, fits, loops, guideButton, onOpen, onRun, onStop, onRemove, onSaveToLibrary, onFav, onNew, onNewJs, onNewPy, onAdd, onRemoveLibrary, onRevealLibrary, onAddTemplate, onAddLoop }: ScriptsDashProps) {
+export function ScriptsDash({ scripts, lang, checks, patches, runs, running, library, fits, loops, guideButton, onOpen, onRun, onStop, onRemove, onSaveToLibrary, onFav, onNew, onNewJs, onNewPy, onAdd, onRemoveLibrary, onRevealLibrary, onAddTemplate, onAddLoop, onCopy, onMenu }: ScriptsDashProps) {
   const [q, setQ] = useState('');
   const [favs, setFavsState] = useState<ReadonlySet<string>>(() => new Set(strings(store.get<unknown>(FAVS_KEY, [])).filter(k => k.startsWith('l:'))));
   const setFav = (key: string, on: boolean) => setFavsState(f => { const n = new Set(f); if (on) n.add(key); else n.delete(key); store.set(FAVS_KEY, [...n]); return n; });
@@ -101,7 +106,8 @@ export function ScriptsDash({ scripts, lang, checks, patches, runs, running, lib
   const mineTexts = (s: UserScript) => [abouts.get(s.id), kindOf(s.code, s.lang).text];
   const libTexts = (l: LibraryScript) => [libAbouts.get(l.name), kindOf(l.code, l.lang).text];
   const mine = dashList(scripts, q, s => s.name, mineTexts);
-  const lib = dashList(library, q, l => l.name, libTexts);
+  // (the library's list finds a script by its code too, as the macro and code libraries' list does)
+  const libFound = useMemo(() => libraryMatching(library, q).length, [library, q]);
   const found = dashList(loops, q, l => cryptStepsText(l.steps), l => [l.text, '$' + h4(l.start)]);
   const tpl = (k: TemplatesKind) => dashList(templatesOf(k), q, t => t.title, t => [t.about, t.name]);
 
@@ -258,7 +264,7 @@ export function ScriptsDash({ scripts, lang, checks, patches, runs, running, lib
     <section className="scr-dash" aria-label="Scripts dashboard">
       <header className="scr-dash-head">
         <h2><Icon name="script" size={18} />Scripts</h2>
-        <label className="scr-dash-filter" title="Search the scripts, the library and the templates by name, description and language. Letters typed anywhere on the dashboard go here: the names that start with them come first. ↓ and ↑ pick a row, Enter opens it (a script of the project) or adds it (the library's, a template), Esc empties the search"><Icon name="search" size={13} />
+        <label className="scr-dash-filter" title="Search the scripts, the library and the templates by name, description and language (the library's scripts by their code too). Letters typed anywhere on the dashboard go here: the names that start with them come first. ↓ and ↑ pick a row, Enter opens it (a script of the project) or adds it (the library's, a template), Esc empties the search"><Icon name="search" size={13} />
           <input ref={search} type="search" aria-label="Search the scripts, the library and the templates" placeholder="Search: just type a name" value={q} onChange={e => setQ(e.target.value)} onKeyDown={onSearchKey} /></label>
         <span className="grow" />
         <div className="empty-actions scr-dash-new">
@@ -334,12 +340,12 @@ export function ScriptsDash({ scripts, lang, checks, patches, runs, running, lib
         </section>}
 
         <section id="scr-dash-library" aria-label="Library scripts">
-          {heading('library', 'Library', lib.length, library.length, 'Scripts kept by Mimir for every project, by name: Save to library puts one here', <><span className="grow" />
-            {onRevealLibrary && <button className="icon-btn" aria-label="Show the library's folder of scripts" onClick={onRevealLibrary}
+          {heading('library', 'Library', libFound, library.length, 'Scripts kept by Mimir for every project, a group a letter as the macro and code libraries have them: Save to library puts one here. A click on a script opens it, a double-click adds it to the project', <><span className="grow" />
+            {onRevealLibrary && <button className="icon-btn" aria-label="Show the library's folder of scripts" onClick={() => onRevealLibrary()}
               title="Show the library's folder of scripts in the file manager: a file a script (.asm, .js or .py), to share, to keep under version control or to write with another editor. A file put there shows here"><Icon name="folder" size={14} /></button>}</>)}
           {shown('library') && !library.length && <p className="scr-dash-none">Save to library (the bookmark on a script's row, or in its editor) keeps a script here for every project.</p>}
-          {shown('library') && library.length > 0 && !lib.length && <p className="scr-dash-none">No script of the library matches "{q}".</p>}
-          {shown('library') && <div className="scr-rows" role="list" aria-label="Library">{lib.map(l => libraryRow(l))}</div>}
+          {shown('library') && library.length > 0 && <ScriptLibList library={library} fits={fits} q={q} wide onAdd={onAdd} onReveal={onRevealLibrary} onCopy={onCopy} onMenu={onMenu}
+            fav={{ on: n => favs.has(libFavKey(n)), set: (n, on) => setFav(libFavKey(n), on) }} onRemove={name => { setFav(libFavKey(name), false); onRemoveLibrary(name); }} />}
         </section>
 
       </div>

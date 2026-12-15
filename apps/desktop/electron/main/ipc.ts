@@ -32,7 +32,7 @@ import {
   buildSchema, deepSidPlaySchema, ultimateSchema, filesSchema, diskOpenSchema, locateSchema, mediaRestoreSchema, tapeOpenSchema, editorOpenSchema, exportWriteSchema, fileSaveSchema, guidePdfSchema, packSchema, prgOpenSchema, projectCreateSchema, projectForgetSchema, projectOpenSchema, projectSaveSchema, quicksaveEntrySchema, quicksaveFavouriteSchema, quicksaveRenameSchema, quicksaveSaveSchema,
   quicksaveSchema, runSchema, smartAttachSchema, terminalOpenSchema, unpackSchema, toolchainSettingsSchema, viceAttachSchema, viceCommandSchema, windowCloseSchema,
   gitCommitSchema, gitDiffSchema, gitPathsSchema, gitRangeSchema, gitRemoteSchema, gitStatusSchema,
-  scriptsFileSchema, scriptsSaveSchema, libraryAddSchema, libraryFileSchema, libraryPickSchema, libraryRevealSchema, libraryUpdateSchema, codelibExportSchema, codelibFileSchema, codelibImportSchema, codelibRevealSchema, codelibSaveSchema,
+  scriptsFileSchema, scriptsRevealSchema, scriptsSaveSchema, libraryAddSchema, libraryFileSchema, libraryPickSchema, libraryRevealSchema, libraryUpdateSchema, codelibExportSchema, codelibFileSchema, codelibImportSchema, codelibRevealSchema, codelibSaveSchema,
 } from './schemas';
 import type { LibraryStore } from './library';
 import type { CodeLibStore } from './code-library';
@@ -485,7 +485,8 @@ export function registerIpc(deps: IpcDeps): void {
   handle(CHANNELS.scriptsList, none, () => scripts.list());
   handle(CHANNELS.scriptsSave, scriptsSaveSchema, req => scripts.save(req));
   handle(CHANNELS.scriptsRemove, scriptsFileSchema, req => scripts.remove(req));
-  handle(CHANNELS.scriptsReveal, none, async () => {
+  handle(CHANNELS.scriptsReveal, scriptsRevealSchema, async req => {
+    if (req.file && existsSync(scripts.path(req.file))) { shell.showItemInFolder(scripts.path(req.file)); return; }
     await mkdir(scripts.dir(), { recursive: true });
     const problem = await shell.openPath(scripts.dir());
     if (problem) throw new Error(problem);

@@ -1,7 +1,7 @@
 /* The library of scripts as files (spec 10.3): the folder Scripts in the library's folder, a file a script (its code,
  * with a line at the top that says the rest: core's script-file.ts). Only this store touches the folder; the renderer
  * names a file by its plain name there. One change at a time (a queue), as the library's other files. */
-import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, stat, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isScriptFileName, SCRIPT_FILE_MAX, SCRIPT_FOLDER } from '@mimir/core';
 import type { ScriptsListing } from '../../shared/ipc';
@@ -40,13 +40,16 @@ export class ScriptStore {
   list(): Promise<ScriptsListing> { return this.run(() => this.read()); }
 
   /** a script's file written (in place of the one of that name), and one that it takes the place of under another
-   *  name (`was`: a script renamed, or one that became JavaScript) moved to the Recycle Bin */
-  save(req: { file: string; text: string; was?: string }): Promise<ScriptsListing> {
+   *  name (`was`: a script renamed, or one that became JavaScript) moved to the Recycle Bin. `keep`: the file keeps
+   *  the time it was saved at (its colour in the list set: the script is as it was) */
+  save(req: { file: string; text: string; was?: string; keep?: boolean }): Promise<ScriptsListing> {
     return this.run(async () => {
       const p = this.path(req.file);
       if (req.text.length > SCRIPT_FILE_MAX) throw new Error('the script is too long for the library');
       await mkdir(this.dir(), { recursive: true });
+      const before = req.keep ? await stat(p).catch(() => null) : null;
       await writeFile(p, req.text, 'utf8');
+      if (before) await utimes(p, before.atime, before.mtime);
       if (req.was && req.was.toLowerCase() !== req.file.toLowerCase()) { try { await this.trash(this.path(req.was)); } catch { /* it was not there */ } }
       return this.read();
     });

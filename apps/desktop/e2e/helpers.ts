@@ -75,6 +75,16 @@ export async function templateFolder(page: Page, lang: 'JavaScript' | 'Python' |
   return page.getByRole('list', { name: `${lang} templates`, exact: true });
 }
 
+/** a script of the library's list (the dashboard's or the editor's, whichever is shown), opened if it is not: its row
+ *  with what it is for, its code, its colour and Add to the project, Copy, Show in folder and Remove */
+export async function libScript(page: Page, name: string): Promise<Locator> {
+  const item = page.getByRole('list', { name: 'Library', exact: true }).getByRole('listitem').filter({ has: page.locator('.cl-name', { hasText: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }) });
+  const row = item.locator('.cl-row');
+  if ((await row.getAttribute('aria-expanded')) !== 'true') await row.click();
+  await expect(row).toHaveAttribute('aria-expanded', 'true');
+  return item;
+}
+
 export async function screenView(screen: Locator, name: string, on?: boolean): Promise<boolean> {
   const page = screen.page(), box = page.getByRole('dialog', { name: 'Views' });
   if (!(await box.isVisible())) await screen.getByRole('button', { name: 'Views', exact: true }).click();

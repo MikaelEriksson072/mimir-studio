@@ -2,7 +2,7 @@
  * (its scratchpads and its changes to the program are kept in the project, the rest of a run is not), the one running
  * and the output's height; and the library of scripts, which every project can take a copy of (kept by the app). */
 import { create } from 'zustand';
-import { c64Speed, readScriptFile, scriptFileName, scriptFileText, b64dec, b64enc, tidyInit, SCREEN_C64, screenSize, type ScreenSize, type Patch, type ScriptCode, type ScriptInit, type ScriptLang, type ScriptPad, type ScriptPadSource, type ScriptRun, type ScriptWatchEntry, type ScriptWriteFailure, type ScriptZpInit, type UserScript } from '@mimir/core';
+import { c64Speed, isBookmarkColor, readScriptFile, scriptFileName, scriptFileText, b64dec, b64enc, tidyInit, SCREEN_C64, screenSize, type ScreenSize, type Patch, type ScriptCode, type ScriptInit, type ScriptLang, type ScriptPad, type ScriptPadSource, type ScriptRun, type ScriptWatchEntry, type ScriptWriteFailure, type ScriptZpInit, type UserScript } from '@mimir/core';
 import { store } from '../lib/util';
 
 /** the output's tabs (spec 10.3): what the runs start with, the watch list, what the script changed in the program,
@@ -32,7 +32,9 @@ export interface LibraryScript { name: string; lang: ScriptLang; code?: ScriptCo
   /** when it runs by itself: `load`, it is added to every program opened and run there; `build`, before Build & Run */
   when?: 'build' | 'load';
   /** its file in the library's folder Scripts (missing: kept by the app, where there is no folder) */
-  file?: string }
+  file?: string;
+  /** the colour the library's list shows it in (a bookmark's colour or #rrggbb; in its file's mimir-script line) */
+  color?: string }
 
 /** the scripts moved from the app's own keeping into the library's folder (once) */
 const MOVED_KEY = 'kr.scriptLibraryMoved';
@@ -123,7 +125,7 @@ const readLibrary = (): LibraryScript[] => {
       const init = readInit(s.init), watch = readWatch(s.watch), unwatch = Array.isArray(s.unwatch) ? s.unwatch.filter((k): k is string => typeof k === 'string') : [];
       return {
         name: s.name, lang: s.lang === '64tass' ? '64tass' : 'kickass', ...(s.code === 'js' || s.code === 'py' ? { code: s.code } : {}), source: s.source, saved: Number(s.saved) || 0, ...(s.safe === true ? { safe: true } : {}), ...(init ? { init } : {}), ...(s.machine === 'c64' ? { machine: 'c64' as const } : {}), ...(typeof s.stopAt === 'string' && s.stopAt.trim() ? { stopAt: s.stopAt.slice(0, 200) } : {}),
-        ...(watch.length ? { watch } : {}), ...(unwatch.length ? { unwatch } : {}),
+        ...(watch.length ? { watch } : {}), ...(unwatch.length ? { unwatch } : {}), ...(typeof s.color === 'string' && isBookmarkColor(s.color) ? { color: s.color.toLowerCase() } : {}),
         pads: s.pads.map(({ name, start, size, fill, data, src, role, load }) => {
           const d = readData(data), w = readSrc(src);
           return { name, start, size, ...(fill ? { fill } : {}), ...(d ? { data: d } : {}), ...(w ? { src: w } : {}), ...(role === 'file' || role === 'result' ? { role } : {}), ...(Number.isInteger(load) && load! >= 0 && load! <= 0xffff ? { load } : {}) };
@@ -206,10 +208,17 @@ interface ScriptsState {
   /** the guide (beside the code or in its tab) going to an anchor or searching, shown or not */
   guideTo: (to: GuideTo) => void;
   setBps: (id: string, lines: number[]) => void;
-  set: (s: Partial<Omit<ScriptsState, 'set' | 'library' | 'libraryDir' | 'loadLibrary' | 'saveToLibrary' | 'removeFromLibrary' | 'bps' | 'setBps' | 'listFolded' | 'setListFolded' | 'listW' | 'setListW' | 'tplOpen' | 'setTplOpen' | 'c64' | 'setC64' | 'guide' | 'setGuide' | 'openGuide' | 'guideTo'>>) => void;
+  set: (s: Partial<Omit<ScriptsState, 'set' | 'library' | 'libraryDir' | 'loadLibrary' | 'saveToLibrary' | 'removeFromLibrary' | 'colorInLibrary' | 'bps' | 'setBps' | 'listFolded' | 'setListFolded' | 'listW' | 'setListW' | 'tplOpen' | 'setTplOpen' | 'c64' | 'setC64' | 'guide' | 'setGuide' | 'openGuide' | 'guideTo'>>) => void;
   /** a copy of the script in the library, in place of one of the same name: whether one was replaced */
   saveToLibrary: (s: Pick<UserScript, 'name' | 'lang' | 'code' | 'source' | 'pads' | 'safe' | 'init' | 'watch' | 'unwatch' | 'machine' | 'stopAt' | 'table' | 'when'> & { needs?: string[] }) => boolean;
   removeFromLibrary: (name: string) => void;
+  /** the colour a script of the library is shown in, set (empty: none): written in its file, which keeps its time */
+  colorInLibrary: (name: string, color: string) => void;
+  /** the script of the library opened in its list (its description, its code, what to do with it; the dashboard's
+   *  list and the editor's are one list in two places), by name; null: none */
+  libOpen: string | null;
+  /** the library's list shows the scripts of this colour alone ('' all; 'none' those without a colour) */
+  libColor: string;
 }
 
 export const useScripts = create<ScriptsState>((set, get) => ({
@@ -218,6 +227,8 @@ export const useScripts = create<ScriptsState>((set, get) => ({
   gotoLine: null, outTab: 'watch', pad: 0, change: null, mode: 'hex', screen: false, outH: 300, dbgOutH: 170, outFolded: false, cmpWith: null, full: false,
   library: readLibrary(),
   libraryDir: null,
+  libOpen: null,
+  libColor: '',
   loadLibrary: async () => {
     const kr = window.kr;
     if (!kr) return;
@@ -266,6 +277,8 @@ export const useScripts = create<ScriptsState>((set, get) => ({
     const entry: LibraryScript = { name: s.name, lang: s.lang, ...(s.code ? { code: s.code } : {}), source: s.source, pads: s.pads.map(({ bytes: _, ...p }) => p), saved: Date.now(), ...(s.safe ? { safe: true } : {}), ...(s.init ? { init: structuredClone(s.init) } : {}), ...(s.machine ? { machine: s.machine } : {}), ...(s.stopAt ? { stopAt: s.stopAt } : {}), ...(s.watch?.length ? { watch: structuredClone(s.watch) } : {}), ...(s.unwatch?.length ? { unwatch: [...s.unwatch] } : {}),
       ...(s.table ? { table: s.table } : {}), ...(s.needs?.length ? { needs: [...s.needs] } : {}), ...(s.when ? { when: s.when } : {}) };
     const was = lib.find(x => x.name.toLowerCase() === s.name.toLowerCase());
+    // (the one it takes the place of keeps its colour)
+    if (was?.color) entry.color = was.color;
     const kr = window.kr;
     if (kr) entry.file = scriptFileName(entry);
     const library = [...lib.filter(x => x !== was), entry].sort((a, b) => a.name.localeCompare(b.name));
@@ -281,5 +294,15 @@ export const useScripts = create<ScriptsState>((set, get) => ({
     const kr = window.kr;
     if (kr && gone) void kr.scriptsRemove({ file: gone.file ?? scriptFileName(gone) }).then(l => set({ library: fromFiles(l.files), libraryDir: l.dir }), () => undefined);
     else storeLibrary(library);
+  },
+  colorInLibrary: (name, color) => {
+    const lib = get().library, was = lib.find(x => x.name === name);
+    if (!was || (was.color ?? '') === color) return;
+    const { color: _c, ...rest } = was, entry: LibraryScript = { ...rest, ...(color && isBookmarkColor(color) ? { color: color.toLowerCase() } : {}) };
+    const library = lib.map(x => (x === was ? entry : x));
+    set({ library });
+    const kr = window.kr;
+    if (kr && entry.file) { const { saved: _s, file, ...doc } = entry; void kr.scriptsSave({ file, text: scriptFileText(doc), keep: true }).then(l => set({ library: fromFiles(l.files), libraryDir: l.dir }), () => undefined); }
+    else if (!kr) storeLibrary(library);
   },
 }));

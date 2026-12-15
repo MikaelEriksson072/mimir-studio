@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { JS_TEMPLATES, newScript, PY_TEMPLATES, SCRIPT_TEMPLATES, type Patch, type ScriptRun } from '@mimir/core';
-import { ABOUT_MAX, byName, dashList, dashMatch, libFavKey, scriptAbout, scriptStatus, type RunSeen } from '../src/lib/scriptdash';
+import { ABOUT_MAX, byName, dashList, dashMatch, libFavKey, scriptAbout, scriptLibHit, scriptStatus, type RunSeen } from '../src/lib/scriptdash';
 
 describe('what a script is for, read from the comment its code starts with (the dashboard\'s rows)', () => {
   it('reads line comments of each language, up to the first empty line or the code', () => {
@@ -79,6 +79,19 @@ describe('the dashboard\'s search', () => {
     expect(dashMatch('xor key', 'XOR key byte', 'Every byte EORed')).toBe(true);
     expect(dashMatch('xor python', 'XOR key byte', undefined, 'Python')).toBe(true);
     expect(dashMatch('xor disk', 'XOR key byte', 'Every byte EORed')).toBe(false);
+  });
+});
+
+describe('the search of the library\'s list', () => {
+  it('finds a script by its name and what it is for, else by its code too, and says which', () => {
+    const texts = ['decrypt_xor', 'Decrypt a block XORed with one key byte', 'JavaScript'], code = 'for (let a = 0x0840; a < 0x0860; a++) mem[a] ^= 0x5a;';
+    expect(scriptLibHit('', texts, code)).toBe('text');
+    expect(scriptLibHit('XOR key', texts, code)).toBe('text');
+    expect(scriptLibHit('javascript', texts, code)).toBe('text');
+    expect(scriptLibHit('0x5a', texts, code)).toBe('code');
+    // (each word in one of them: a word of the name with one of the code)
+    expect(scriptLibHit('decrypt 0x0840', texts, code)).toBe('code');
+    expect(scriptLibHit('0x5b', texts, code)).toBeNull();
   });
 });
 

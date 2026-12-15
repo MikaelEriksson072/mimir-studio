@@ -19,6 +19,8 @@ main.main:has(> .editor > .scripts) > .bottom { flex-shrink: 100000; }
 .app.scripts-full main.main > :not(.editor) { display: none !important; }
 .scr-full-btn.on { color: var(--accent-hi); }
 .scr-list, .scr-edit-row { contain: size; }
+/* (the list is a container: the library's rows lose the day and the language when it is narrow) */
+.scr-list { container: scr-list / inline-size; }
 .scripts-empty p { max-width: 560px; margin: 0; }
 .scr-list { width: 150px; flex: none; display: flex; flex-direction: column; gap: 1px; padding: 6px; border-right: 1px solid var(--line); background: var(--panel); overflow: auto; }
 /* the list's edge (ScriptsView: its width kept by the app): dragged wider or narrower, a double-click fits the longest
@@ -166,7 +168,6 @@ main.main:has(> .editor > .scripts) > .bottom { flex-shrink: 100000; }
 .scr-list-head .icon-btn.scr-new-js { width: 19px; }
 /* a script of the library that fits this program */
 .scr-fits-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--ok, #3fb950); }
-.scr-lib-item.fits .scr-item-name { color: var(--fg); font-weight: 600; }
 /* a new script in JavaScript, and one in Python: buttons beside the + */
 .icon-btn.scr-new-js { font: 600 10.5px var(--font-code); letter-spacing: 0.02em; }
 .scr-prints-run { margin: 4px 0 0; max-height: 180px; overflow: auto; }
@@ -232,6 +233,40 @@ main.main:has(> .editor > .scripts) > .bottom { flex-shrink: 100000; }
 .scr-lib-item { display: flex; align-items: center; gap: 2px; padding: 2px 2px 2px 8px; border-radius: 5px; color: var(--fg-2); }
 .scr-lib-item:hover { background: var(--row-hover); color: var(--fg); }
 .scr-lib-item .icon-btn { width: 22px; height: 22px; }
+/* the library's scripts as the macro and code libraries' list (ScriptLibList.tsx, with library.css's cl-* rules), beside
+   the editor and on the dashboard: its search, the colours, the letters, a group a letter, a script a row of two lines */
+.slib { display: flex; flex-direction: column; min-width: 0; }
+.slib .cl-colors, .slib .cl-letters { padding-left: 2px; padding-right: 2px; }
+.slib-search.side-search { margin: 0 0 6px; }
+.slib-groups { display: flex; flex-direction: column; min-width: 0; }
+.slib .cl-group { scroll-margin-top: 4px; }
+.slib-item { position: relative; scroll-margin: 40px 0; }
+.slib-line { display: flex; align-items: flex-start; min-width: 0; }
+.slib-line > .cl-row { flex: 1; min-width: 0; }
+.slib-line > .scr-fav { flex: none; margin: 3px -8px 0 2px; }
+.slib-item:hover .scr-fav { opacity: 1; }
+.slib .cl-name-row > .scr-kind { padding: 0 5px; font-size: 10px; line-height: 15px; }
+.slib .cl-name-row > .scr-safe-ico, .slib .cl-name-row > .scr-fits-dot { align-self: center; }
+.slib-chips { display: flex; gap: 4px; flex: none; }
+.slib-chips .scr-chip { height: 17px; font-size: 10.5px; }
+/* (the + over the day it was saved, under the pointer, and on the row the dashboard's keys picked) */
+.slib-add.icon-btn { position: absolute; top: 3px; right: 4px; width: 22px; height: 22px; opacity: 0; background: var(--panel-2); }
+.slib-item:hover .slib-add, .slib-add:focus-visible, .slib-item[data-act] .slib-add { opacity: 1; }
+.slib-item[data-act] { background: var(--sel); box-shadow: inset 3px 0 0 var(--cl), inset 0 0 0 1px var(--accent); }
+.slib-colors { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.slib-colors .bm-sw { width: 14px; height: 14px; }
+.slib-colors > .small { margin-right: 2px; }
+.slib > .scr-lib-empty, .slib > .scr-dash-none { margin-top: 4px; }
+/* on the dashboard: in a box as its other lists, the letters bigger */
+.slib.wide .slib-groups { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); padding: 0 6px 6px; }
+.slib.wide .slib-groups:empty { display: none; }
+.slib.wide .cl-colors, .slib.wide .cl-letters { padding-left: 0; }
+/* (an open script's text under its name, past the star) */
+.slib.wide .cl-body { padding-left: 29px; }
+.slib.wide .cl-letters button { min-width: 18px; height: 20px; font-size: 11.5px; line-height: 20px; }
+/* a narrow list: the day the script was saved goes, then its language */
+@container scr-list (max-width: 230px) { .slib .cl-date { display: none; } }
+@container scr-list (max-width: 180px) { .slib .cl-name-row > .scr-kind { display: none; } }
 /* the templates: a folder for each language, as on the dashboard; an open folder's templates set in under it */
 .scr-tpl-fold { display: flex; align-items: center; gap: 5px; width: 100%; min-width: 0; padding: 4px 6px 4px 4px; border: 0; border-radius: 5px; background: none; color: var(--fg-2); font: inherit; text-align: left; cursor: pointer; }
 .scr-tpl-fold:hover { color: var(--fg); background: var(--row-hover); }

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import { expect, repoDir, test } from './fixtures';
-import { dialogOptions, fromFileMenu, fromSubmenu, goTo, expectFiles, listing, listingRows, openSection, statusBar, stubDialogs, templateFolder, toast, waitForListing } from './helpers';
+import { dialogOptions, fromFileMenu, fromSubmenu, goTo, expectFiles, listing, listingRows, openSection, statusBar, stubDialogs, libScript, templateFolder, toast, waitForListing } from './helpers';
 import { outTab } from './app-helpers';
 
 test('patch with the cycle count kept, where the original has a branch: the code must have the same branch', async ({ page }) => {
@@ -168,8 +168,9 @@ test('scripts: Kick Assembler that runs in Mimir; what it changes goes into the 
     await expect(page.getByRole('option', { name: 'brighter' })).toHaveAttribute('aria-selected', 'true');
     await expect(editor.locator('.view-lines')).toContainText('inc colors_0939,x');
     await expect(page.getByLabel('Scratchpad name')).toHaveValue('pad1');
-    await page.getByRole('button', { name: 'Remove brighter from the library' }).click();
-    await expect(page.getByRole('list', { name: 'Library' })).not.toContainText('brighter');
+    // (Remove is in the script opened in the list, as the macro and code libraries have it)
+    await (await libScript(page, 'brighter')).getByRole('button', { name: 'Remove brighter from the library' }).click();
+    await expect(page.getByRole('list', { name: 'Library' }).getByRole('listitem').filter({ hasText: 'brighter' })).toHaveCount(0);
   });
 });
 
@@ -593,8 +594,8 @@ test('the Scripts dashboard, what the Scripts tab shows: scripts in lists of a l
     await cards.first().getByRole('button', { name: 'Save script to the library' }).click();
     await expect(toast(page, '"script" saved in the library')).toBeVisible();
     await expect(lib).toHaveCount(1);
-    await expect(lib.first().locator('.scr-row-name')).toHaveText('script');
-    await expect(lib.first().locator('.scr-row-about')).toHaveText('Counts the four colours up by one.');
+    await expect(lib.first().locator('.cl-name')).toHaveText('script');
+    await expect(lib.first().locator('.cl-desc')).toHaveText('Counts the four colours up by one.');
     await expect(tiles.nth(3)).toContainText('1in the library');
     // a library script's star: among the favourites with the project's, in the alphabet's order
     const favs = dash.getByRole('list', { name: 'Favourites' }).getByRole('listitem');
@@ -606,7 +607,7 @@ test('the Scripts dashboard, what the Scripts tab shows: scripts in lists of a l
     await expect(page.getByRole('option', { name: 'script3', exact: true })).toHaveAttribute('aria-selected', 'true');
     await back.click();
     await expect(cards).toHaveCount(3);
-    await lib.first().getByRole('button', { name: 'Remove script from the library' }).click();
+    await (await libScript(page, 'script')).getByRole('button', { name: 'Remove script from the library' }).click();
     await expect(lib).toHaveCount(0);
     // (its star goes with it)
     await expect(favs.locator('.scr-row-name')).toHaveText(['script2']);
@@ -726,7 +727,7 @@ test('scripts: safe mode runs without changing the program or its .asm, lists wh
     await page.getByRole('button', { name: 'Add script to the project' }).click();
     await expect(page.getByRole('option', { name: 'script2' })).toHaveAttribute('aria-selected', 'true');
     await expect(safe).toBeChecked();
-    await page.getByRole('button', { name: 'Remove script from the library' }).click();
+    await (await libScript(page, 'script')).getByRole('button', { name: 'Remove script from the library' }).click();
   });
 
   await test.step('safe mode off: a run writes into the program again', async () => {
@@ -813,7 +814,7 @@ test('scripts: Init sets the registers, the flags and zero-page bytes a run star
     await outTab(page, 'Init');
     await expect(init.getByLabel('Init A')).toHaveValue('$aa');
     await expect(init.getByLabel('Zero-page value')).toHaveCount(2);
-    await page.getByRole('button', { name: 'Remove script from the library' }).click();
+    await (await libScript(page, 'script')).getByRole('button', { name: 'Remove script from the library' }).click();
     await init.getByRole('button', { name: 'Reset' }).click();
     await expect(init.getByLabel('Init A')).toHaveValue('$00');
     await expect(init.getByRole('button', { name: 'Carry' })).toHaveAttribute('aria-pressed', 'false');

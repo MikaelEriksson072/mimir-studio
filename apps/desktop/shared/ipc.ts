@@ -833,11 +833,12 @@ export interface KrApi {
   /** a folder dialog for the library's folder (Settings stores it); null: cancelled */
   libraryPick(req?: { current?: string }): Promise<{ dir: string } | null>;
   /** the library's scripts, a file each in its folder Scripts: listed, written (`was`: the file it takes the place of
-   *  under another name), moved to the Recycle Bin, and the folder shown in the file manager */
+   *  under another name; `keep`: the file keeps its time, as when only its colour changed), moved to the Recycle Bin,
+   *  and the folder (or a script's file in it) shown in the file manager */
   scriptsList(): Promise<ScriptsListing>;
-  scriptsSave(req: { file: string; text: string; was?: string }): Promise<ScriptsListing>;
+  scriptsSave(req: { file: string; text: string; was?: string; keep?: boolean }): Promise<ScriptsListing>;
   scriptsRemove(req: { file: string }): Promise<ScriptsListing>;
-  scriptsReveal(): Promise<void>;
+  scriptsReveal(req?: { file?: string }): Promise<void>;
   /** the macro and code libraries (10.8), a file an item in the library's folders Macros and Code: listed, written,
    *  moved to the Recycle Bin, shown in the file manager (an item's file, a kind's folder) */
   codelibList(): Promise<CodeLibListing>;

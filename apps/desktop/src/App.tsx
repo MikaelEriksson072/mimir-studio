@@ -7120,7 +7120,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
                 onShow={(s, e) => { if (asmMode) { navigate(s, { listing: true }); return; } setUi({ tab: 'listing' }); selectRange(s, e); }} onCopy={(t, what) => void copyText(t, what ? `Copied ${what}` : undefined)}
                 onSave={(n, b, prg, load) => void saveScriptBytes(n, b, prg, load)} onSaveText={(n, t) => void saveScriptText(n, t)} toast={toast} onMenu={(x, y, items) => setMenu({ x, y, items })}
                 blocks={scriptBlocks} cursorBlock={cursor != null ? findBlock(A.blocks, cursor)?.start ?? null : null} onCopyBlock={(s, id, pad) => copyBlockIntoPad(s, id, pad)}
-                loops={cryptLoops} onAddLoop={addCryptScript} fits={scriptFitsHere} userNames={userNames} onRevealLibrary={kr ? () => void kr.scriptsReveal().catch(e => toast(errorText(e), 'err')) : undefined}
+                loops={cryptLoops} onAddLoop={addCryptScript} fits={scriptFitsHere} userNames={userNames} onRevealLibrary={kr ? file => void kr.scriptsReveal(file ? { file } : undefined).catch(e => toast(errorText(e), 'err')) : undefined}
                 files={scriptFileChoices} onRunOnFiles={id => openRunOnFiles(id)} onRunValues={id => setValuesRun(id)} onToProject={padToProject} />}
               {/* every bank at once: bank addresses as they are (a view of one bank: its plain addresses, made bank addresses);
                   another way of showing opens the tab anew */}

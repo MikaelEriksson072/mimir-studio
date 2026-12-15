@@ -6,7 +6,7 @@ import { isScriptFileName, readScriptFile, scriptFileName, scriptFileText, scrip
 const full: StoredScript = {
   name: 'decrypt level', lang: 'kickass', source: '.var key = $77\n        lda #key\n        rts\n',
   pads: [{ name: 'result', start: 0xc000, size: 0x400, fill: 0xff, data: Uint8Array.from([1, 2, 3]), role: 'result' }, { name: 'inp', start: 0xc400, size: 16, role: 'file', load: 0x6000, src: { form: 'hex', text: '01 02' } }],
-  safe: true, init: { a: 1, zp: [{ at: 0xfb, value: 0x1234, word: true }] }, machine: 'c64', stopAt: 'after', watch: [{ expr: '$c000', size: 2 }], unwatch: ['$d020'], table: 'key\n$77\n$12\n', needs: ['decrypt_level'],
+  safe: true, init: { a: 1, zp: [{ at: 0xfb, value: 0x1234, word: true }] }, machine: 'c64', stopAt: 'after', watch: [{ expr: '$c000', size: 2 }], unwatch: ['$d020'], table: 'key\n$77\n$12\n', needs: ['decrypt_level'], color: 'teal',
 };
 
 describe('a script as a file', () => {
@@ -41,6 +41,16 @@ describe('a script as a file', () => {
   it('leaves out what is not as it should be', () => {
     const text = `// mimir-script ${JSON.stringify({ lang: 'cobol', pads: [{ name: 'ok', start: 0xc000, size: 4 }, { name: '9bad', start: 0, size: 4 }, { name: 'far', start: 0xffff, size: 4 }, { name: 'd', start: 0xc100, size: 4, data: '!!!' }], safe: 'yes', init: { a: 999 }, machine: 'amiga', stopAt: 7, needs: ['fine', 'not a name', 3], table: 5 })}\n        rts`;
     expect(readScriptFile('odd.asm', text)).toEqual({ name: 'odd', lang: 'kickass', source: '        rts', pads: [{ name: 'ok', start: 0xc000, size: 4 }, { name: 'd', start: 0xc100, size: 4 }], needs: ['fine'] });
+  });
+
+  it('keeps the colour the library shows it in: a bookmark\'s colour or #rrggbb, nothing else', () => {
+    const red: StoredScript = { name: 'r', lang: 'kickass', source: '        rts', pads: [], color: 'red' };
+    expect(scriptFileText(red).split('\n')[0]).toBe('// mimir-script {"lang":"kickass","color":"red"}');
+    expect(readScriptFile('r.asm', scriptFileText(red))?.color).toBe('red');
+    expect(readScriptFile('o.py', '# mimir-script {"lang":"kickass","color":"#A0B1C2"}\nprint(1)')).toEqual({ name: 'o', lang: 'kickass', code: 'py', source: 'print(1)', pads: [], color: '#a0b1c2' });
+    for (const bad of ['purple', '#abc', 7, '', 'url(x)']) expect(readScriptFile('b.asm', `// mimir-script ${JSON.stringify({ lang: 'kickass', color: bad })}\n        rts`)).not.toHaveProperty('color');
+    // (a colour that is none of those is not written)
+    expect(scriptFileText({ ...red, color: 'mauve' }).split('\n')[0]).toBe('// mimir-script {"lang":"kickass"}');
   });
 
   it('has a plain name: no folder, .asm or .js, not hidden', () => {
