@@ -1789,7 +1789,6 @@ test('the JavaScript templates have a folder of their own: one is added with its
   const overview = page.getByRole('dialog', { name: 'Analysis overview' });
   if (await overview.isVisible()) await page.keyboard.press('Escape');
   await page.getByRole('tab', { name: 'Scripts' }).click();
-  const tabs = page.getByRole('tablist', { name: 'Templates in' });
   const settings = page.getByRole('region', { name: 'Settings' });
   const printed = page.getByLabel('What the run printed');
   const editor = page.locator('.scr-editor');
@@ -1834,11 +1833,13 @@ test('the JavaScript templates have a folder of their own: one is added with its
     await expect(page.getByRole('switch', { name: 'Safe mode' })).toBeChecked();
   });
 
-  await test.step('the editor\'s list of templates shows the language of the template added from the dashboard, and keeps its tab', async () => {
+  await test.step('the editor\'s list has the same folders, no tabs: the JavaScript one open as on the dashboard, and kept so; the Assembler one opens beside it', async () => {
     await page.getByRole('tab', { name: 'Listing' }).click();
     await page.getByRole('tab', { name: 'Scripts' }).click();
-    await expect(tabs.getByRole('tab', { name: 'JavaScript' })).toHaveAttribute('aria-selected', 'true');
-    await tabs.getByRole('tab', { name: 'Assembler' }).click();
-    await expect(page.getByRole('list', { name: 'Templates', exact: true }).getByRole('listitem')).toHaveCount(6);
+    await expect(page.locator('.scr-list').getByRole('tablist')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'JavaScript templates', exact: true })).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.getByRole('list', { name: 'JavaScript templates', exact: true }).getByRole('listitem')).toHaveCount(38);
+    await expect((await templateFolder(page, 'Assembler')).getByRole('listitem')).toHaveCount(6);
+    await expect(page.getByRole('list', { name: 'JavaScript templates', exact: true }).getByRole('listitem')).toHaveCount(38);
   });
 });

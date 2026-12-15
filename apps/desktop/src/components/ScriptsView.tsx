@@ -26,7 +26,8 @@ import { ScriptOutput, type BlockChoice, type LivePad } from './ScriptOutput';
 import type { ScriptFileChoice } from './ScriptFiles';
 import { ScriptScreenPanel } from './ScriptScreen';
 import { ScriptPadsWindow, type PadShown } from './ScriptPadsWindow';
-import { ScriptsDash, TEMPLATES_TAB_KEY, templateTip } from './ScriptsDash';
+import { ScriptsDash, TEMPLATE_FOLDERS, templateTip, templatesOf } from './ScriptsDash';
+import { byName } from '../lib/scriptdash';
 import { usePcFlash } from '../lib/pcflash';
 
 /** a script being debugged: its machine, the code it was assembled from, the registers and its scratchpads' bytes
@@ -125,7 +126,7 @@ const NO_OWN: ReadonlySet<string> = new Set();
 
 export function ScriptsView({ scripts, checks, lang, env, envFor, patches, theme, linkOf, kinds, onNew, onNewJs, onNewPy, onAdd, onAddTemplate, onSaveGuidePdf, onGuideLarger, onEdit, onRemove, onRun, onWrite, onSafe, onFav, onFinish, onTakeOut, onSwitchPatch, onShow, onCopy, onSave, onSaveText, toast, onMenu, blocks, cursorBlock, onCopyBlock, fits, userNames, onRevealLibrary, loops, onAddLoop, files, onRunOnFiles, onRunValues, onToProject }: ScriptsViewProps) {
   const livePads = useScripts(s => s.livePads), padsWin = useScripts(s => s.padsWin), setPadsWin = useScripts(s => s.setPadsWin);
-  const { selected, dash, runs, running, pad, outH, dbgOutH, outFolded, library, gotoLine, set, saveToLibrary, removeFromLibrary, listFolded, setListFolded, listW, templatesFolded, setTemplatesFolded, c64, setC64, full, guide, setGuide } = useScripts();
+  const { selected, dash, runs, running, pad, outH, dbgOutH, outFolded, library, gotoLine, set, saveToLibrary, removeFromLibrary, listFolded, setListFolded, listW, c64, setC64, full, guide, setGuide } = useScripts();
   const cur = scripts.find(s => s.id === selected) ?? scripts[0] ?? null;
   /** the tab, and its list of the project's scripts and the library: the list's edge is dragged */
   const box = useRef<HTMLDivElement>(null), listBox = useRef<HTMLDivElement>(null);
@@ -685,7 +686,7 @@ ${cryptWhereText(l)}`}>
         ))}
       </div>
     </>}
-    <TemplateList folded={templatesFolded} onFold={setTemplatesFolded} onAdd={onAddTemplate} />
+    <TemplateList onAdd={onAddTemplate} />
   </>;
 
   // the scripting guide beside the code (or beside the empty tab's text): its button, and the panel with its edge
@@ -965,32 +966,35 @@ function LibraryList({ library, fits, onReveal, onAdd, onRemove }: { library: Li
   </>;
 }
 
-/** The templates Mimir comes with, each added to the project as a copy: a tab for those in assembler (decryptions the
- *  ways games do them, script-templates.ts), one for those in JavaScript (examples of what it is good at,
- *  script-templates-js.ts) and one for the same in Python (script-templates-py.ts). The heading folds the list in; the tab shown and the fold are kept by the app. */
-function TemplateList({ folded, onFold, onAdd }: { folded: boolean; onFold: (v: boolean) => void; onAdd: (t: ScriptTemplate) => void }) {
-  const [tab, setTabState] = useState<'asm' | 'js' | 'py'>(() => { const k = store.get<string>(TEMPLATES_TAB_KEY, 'asm'); return k === 'js' || k === 'py' ? k : 'asm'; });
-  const setTab = (k: 'asm' | 'js' | 'py') => { store.set(TEMPLATES_TAB_KEY, k); setTabState(k); };
-  const list = tab === 'py' ? PY_TEMPLATES : tab === 'js' ? JS_TEMPLATES : SCRIPT_TEMPLATES;
+/** The templates Mimir comes with, each added to the project as a copy, in the same folders as on the dashboard: one for
+ *  those in JavaScript (examples of what it is good at, script-templates-js.ts), one for the same in Python
+ *  (script-templates-py.ts) and one for those in assembler (decryptions the ways games do them, script-templates.ts),
+ *  each in the alphabet's order. A folder is closed until it is opened; which are open is the dashboard's too
+ *  (useScripts.tplOpen, kept by the app). */
+function TemplateList({ onAdd }: { onAdd: (t: ScriptTemplate) => void }) {
+  const open = useScripts(s => s.tplOpen), setOpen = useScripts(s => s.setTplOpen);
+  const all = SCRIPT_TEMPLATES.length + JS_TEMPLATES.length + PY_TEMPLATES.length;
   return <>
-    <div className="scr-list-head scr-lib-head scr-tpl-head">
-      <button className="scr-tpl-fold" onClick={() => onFold(!folded)} aria-expanded={!folded} aria-controls="scr-templates"
-        title={folded ? 'Show the templates: ready scripts in assembler (decryptions the ways games do them) and in JavaScript and Python (examples of what they are good at)' : 'Fold the templates in'}>
-        <Icon name={folded ? 'chevron' : 'down'} size={11} /><span>Templates</span></button>
-      <span className="grow" /><span className="scr-lib-n">{list.length}</span></div>
-    {!folded && <div className="scr-tpl-tabs" role="tablist" aria-label="Templates in">
-      <button role="tab" aria-selected={tab === 'asm'} className={cx(tab === 'asm' && 'on')} onClick={() => setTab('asm')} title="Templates in assembler (Kick Assembler or 64tass, as the project's is): decryptions and encryptions the ways C64 games do them" aria-label="Assembler">Asm</button>
-      <button role="tab" aria-selected={tab === 'js'} className={cx(tab === 'js' && 'on')} onClick={() => setTab('js')} title="Templates in JavaScript: decrypt a block, find the texts, find a byte pattern, name a jump table, unpack run-length data, read the disk, call a routine with every value" aria-label="JavaScript">JS</button>
-      <button role="tab" aria-selected={tab === 'py'} className={cx(tab === 'py' && 'on')} onClick={() => setTab('py')} title="Templates in Python: the same as the JavaScript ones (decrypt a block, find the texts, name a jump table, read the disk, pack with Brokkr, a debugger's session …), written as Python is" aria-label="Python">Python</button>
-    </div>}
-    {!folded && <div role="list" aria-label={tab === 'py' ? 'Python templates' : tab === 'js' ? 'JavaScript templates' : 'Templates'} id="scr-templates">
-      {list.map(t => (
-        <div key={t.name} role="listitem" className="scr-lib-item scr-tpl-item" title={templateTip(t)}>
-          <span className="scr-item-name">{t.title}</span>
-          <button className="icon-btn" aria-label={`Add the template ${t.title} to the project`} title={`Add a copy to this project, as "${t.name}": set its settings and run it`} onClick={() => onAdd(t)}><Icon name="plus" size={13} /></button>
+    <div className="scr-list-head scr-lib-head" title="Ready scripts Mimir comes with, a folder for each language (the same as on the dashboard): a click opens a folder, + adds a copy of a template to the project"><span>Templates</span><span className="grow" /><span className="scr-lib-n">{all}</span></div>
+    {TEMPLATE_FOLDERS.map(([k, name, word, about]) => {
+      const on = open.includes(k), list = [...templatesOf(k)].sort((a, b) => byName(a.title, b.title));
+      return (
+        <div key={k} className={cx('scr-tpl-folder', on && 'open')}>
+          <button className="scr-tpl-fold" aria-expanded={on} aria-label={name} onClick={() => setOpen(k, !on)}
+            title={`${name}: ${about}\n${on ? 'Click to close the folder' : 'Click to open the folder'} (it is the same folder as on the dashboard)`}>
+            <Icon name="chevron" size={11} className={cx('scr-dash-chev', on && 'open')} /><Icon name="folder" size={13} className="scr-folder-ico" />
+            <span className="scr-item-name">{word}</span><span className="scr-lib-n">{list.length}</span></button>
+          {on && <div role="list" aria-label={name}>
+            {list.map(t => (
+              <div key={t.name} role="listitem" className="scr-lib-item scr-tpl-item" title={templateTip(t)}>
+                <span className="scr-item-name">{t.title}</span>
+                <button className="icon-btn" aria-label={`Add the template ${t.title} to the project`} title={`Add a copy to this project, as "${t.name}": set its settings and run it`} onClick={() => onAdd(t)}><Icon name="plus" size={13} /></button>
+              </div>
+            ))}
+          </div>}
         </div>
-      ))}
-    </div>}
+      );
+    })}
   </>;
 }
 

@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, repoDir, test } from './fixtures';
-import { goTo, listing, listingRows, statusBar, toast, waitForListing } from './helpers';
+import { goTo, listing, listingRows, statusBar, templateFolder, toast, waitForListing } from './helpers';
 
 const pick = async (page: Page, value: 'kick' | '64tass') => {
   await page.getByRole('button', { name: 'Settings' }).click();
@@ -107,7 +107,7 @@ test('64tass: a patch, a script and a template are written in it; a Kick Assembl
   });
 
   await test.step('a template comes in 64tass, and runs: the program\'s first bytes EORed with $77 in its scratchpad', async () => {
-    await page.getByRole('list', { name: 'Templates' }).getByRole('button', { name: 'Add the template XOR key byte to the project' }).click();
+    await (await templateFolder(page, 'Assembler')).getByRole('button', { name: 'Add the template XOR key byte to the project' }).click();
     await expect(page.getByLabel('Script name')).toHaveValue('xor_key');
     await expect(lang).toHaveText('64tass');
     await expect.poll(shown).toMatch(/^; =+\n;  XOR with a key byte/);

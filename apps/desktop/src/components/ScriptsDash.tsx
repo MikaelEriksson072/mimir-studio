@@ -11,27 +11,22 @@ import { codeTitle, cryptStepsText, cryptWhereText, h4, JS_TEMPLATES, LANG_TITLE
 import { Icon } from '../lib/icons';
 import { cx, store } from '../lib/util';
 import { dashList, libFavKey, scriptAbout, scriptStatus } from '../lib/scriptdash';
-import type { LibraryScript, ScriptRunKept } from '../store/scripts';
+import { useScripts, type LibraryScript, type ScriptRunKept, type TemplatesKind } from '../store/scripts';
 
-/** which language's templates the editor's list of templates shows (kept by the app): the dashboard sets it to the
- *  language of the template it adds */
-export const TEMPLATES_TAB_KEY = 'kr.scriptTemplatesTab';
 /** the favourites among the library's scripts (kept by the app, as they are every project's). The templates have
  *  no star: a template is in its folder of templates and nowhere else */
 const FAVS_KEY = 'kr.scriptFavs';
 /** the lists folded in */
 const FOLDED_KEY = 'kr.scriptDashFolded';
-/** the folders of templates open (kept by the app; a folder is closed until it is opened) */
-const TPL_OPEN_KEY = 'kr.scriptTplOpen';
-type TemplatesKind = 'asm' | 'js' | 'py';
-/** the folders of templates, in their order at the top: the language, the folder's name, what its templates do */
-const TEMPLATE_FOLDERS: readonly [TemplatesKind, string, string][] = [
-  ['js', 'JavaScript templates', 'Decrypt a block, find the texts or a byte pattern, name a jump table, unpack, read the disk, pack, debug, make a disk, a tape or a cartridge …'],
-  ['py', 'Python templates', 'The JavaScript templates written in Python, one for one: their settings are names in capitals'],
-  ['asm', 'Assembler templates', 'Decryptions and encryptions the ways C64 games do them, in the project\'s assembler'],
+/** the folders of templates, in their order (at the top of the dashboard, and in the editor's list): the language,
+ *  the folder's name, its word in the editor's narrow list, what its templates do. Which are open is the scripts
+ *  store's (useScripts.tplOpen), the same on the dashboard and in the editor's list */
+export const TEMPLATE_FOLDERS: readonly [TemplatesKind, string, string, string][] = [
+  ['js', 'JavaScript templates', 'JavaScript', 'Decrypt a block, find the texts or a byte pattern, name a jump table, unpack, read the disk, pack, debug, make a disk, a tape or a cartridge …'],
+  ['py', 'Python templates', 'Python', 'The JavaScript templates written in Python, one for one: their settings are names in capitals'],
+  ['asm', 'Assembler templates', 'Assembler', 'Decryptions and encryptions the ways C64 games do them, in the project\'s assembler'],
 ];
-const isKind = (k: string): k is TemplatesKind => k === 'asm' || k === 'js' || k === 'py';
-const templatesOf = (k: TemplatesKind): readonly ScriptTemplate[] => (k === 'py' ? PY_TEMPLATES : k === 'js' ? JS_TEMPLATES : SCRIPT_TEMPLATES);
+export const templatesOf = (k: TemplatesKind): readonly ScriptTemplate[] => (k === 'py' ? PY_TEMPLATES : k === 'js' ? JS_TEMPLATES : SCRIPT_TEMPLATES);
 type Fold = 'favs' | 'project' | 'found' | 'library';
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
 
@@ -88,11 +83,10 @@ export function ScriptsDash({ scripts, lang, checks, patches, runs, running, lib
   const setFav = (key: string, on: boolean) => setFavsState(f => { const n = new Set(f); if (on) n.add(key); else n.delete(key); store.set(FAVS_KEY, [...n]); return n; });
   const [folded, setFoldedState] = useState<ReadonlySet<string>>(() => new Set(strings(store.get<unknown>(FOLDED_KEY, []))));
   const fold = (k: Fold) => setFoldedState(f => { const n = new Set(f); if (!n.delete(k)) n.add(k); store.set(FOLDED_KEY, [...n]); return n; });
-  const [tplOpen, setTplOpenState] = useState<ReadonlySet<TemplatesKind>>(() => new Set(strings(store.get<unknown>(TPL_OPEN_KEY, [])).filter(isKind)));
-  const openTpl = (k: TemplatesKind) => setTplOpenState(o => { const n = new Set(o); if (!n.delete(k)) n.add(k); store.set(TPL_OPEN_KEY, [...n]); return n; });
+  const tplOpen = useScripts(s => s.tplOpen), setTplOpen = useScripts(s => s.setTplOpen);
   // (a list folded in, and a folder closed, show while something is typed: the search looks in every list)
   const shown = (k: Fold) => !!q.trim() || !folded.has(k);
-  const tplShown = (k: TemplatesKind) => !!q.trim() || tplOpen.has(k);
+  const tplShown = (k: TemplatesKind) => !!q.trim() || tplOpen.includes(k);
   const body = useRef<HTMLDivElement>(null), search = useRef<HTMLInputElement>(null);
   const go = (k: Fold | 'templates') => {
     if (k !== 'templates' && folded.has(k)) fold(k);
@@ -234,9 +228,10 @@ export function ScriptsDash({ scripts, lang, checks, patches, runs, running, lib
     );
   }
 
-  /** a template in a line (its language is its folder's). Added, the editor's list of templates shows its language */
+  /** a template in a line (its language is its folder's). Added, its folder is open (in the editor's list too, where the
+   *  copy is shown), also when the search had opened it */
   function templateRow(k: TemplatesKind, t: ScriptTemplate): ReactNode {
-    const add = () => { store.set(TEMPLATES_TAB_KEY, k); onAddTemplate(t); };
+    const add = () => { setTplOpen(k, true); onAddTemplate(t); };
     return (
       <div key={t.name} role="listitem" data-row data-name={t.title} className="scr-row add" title={templateTip(t)}>
         {lead('doc', 'A template')}
@@ -284,11 +279,11 @@ export function ScriptsDash({ scripts, lang, checks, patches, runs, running, lib
 
       <div className="scr-dash-body" ref={body}>
         <section id="scr-dash-templates" className="scr-folders" aria-label="Script templates">
-          {TEMPLATE_FOLDERS.map(([k, name, about]) => {
+          {TEMPLATE_FOLDERS.map(([k, name, , about]) => {
             const all = templatesOf(k), list = tpl(k), open = tplShown(k), typed = !!q.trim();
             return (
               <div key={k} className={cx('scr-folder', open && 'open', typed && !list.length && 'none')}>
-                <button className="scr-folder-h" aria-expanded={open} aria-label={name} onClick={() => openTpl(k)} disabled={typed}
+                <button className="scr-folder-h" aria-expanded={open} aria-label={name} onClick={() => setTplOpen(k, !open)} disabled={typed}
                   title={`${name}: ready scripts Mimir comes with, by name. A copy is added to the project, where its settings are set and it is run\n${typed ? 'While something is typed in the search every folder is open' : open ? 'Click to close the folder' : 'Click to open the folder'}`}>
                   <Icon name="chevron" size={12} className={cx('scr-dash-chev', open && 'open')} />
                   <Icon name="folder" size={15} className="scr-folder-ico" />

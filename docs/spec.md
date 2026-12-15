@@ -3032,10 +3032,13 @@ $06, $08` i `.asm`-filen efter en körning.
     (i den ordningen) i en ruta, var mapp en rad med pilen, en mappikon, namnet, antalet och vad mallarna gör. En
     mapp är stängd tills den öppnas; ett klick på dess rad öppnar den, och mallarna står då under den, indragna, en
     rad per mall med en ikon där skriptens stjärna står, vad den gör, namnet en kopia får i projektet och *Add*.
-    Ett klick till stänger den. Vilka mappar som är öppna håller appen (`kr.scriptTplOpen`). (Först var mallarna en
+    Ett klick till stänger den. Mapparna är **desamma som i editorns lista** (se nedan): vilka som är öppna hålls i
+    `useScripts.tplOpen` och av appen (`kr.scriptTplOpen`), så en mapp som öppnas eller stängs här är öppen eller
+    stängd där också. (Först var mallarna en
     lista *Templates* längst ner med flikarna *Assembler*, *JavaScript* och *Python* i rubriken; användaren: "I script
     listorna, ta bort tab templets och låt js, python,asm ha en folder templets med sina scripts lista som ligger
-    överst".) En mall som läggs till härifrån gör att editorns mallista visar dess språk (`kr.scriptTemplatesTab`).
+    överst".) En mall som läggs till härifrån öppnar sin mapp, också när det var sökningen som visade den, så att
+    editorns lista har den öppen när kopian visas där.
   - *Favourites* (bara när det finns någon): raderna med tänd stjärna, projektets skript och bibliotekets i en
     lista, med en ikon före namnet för vilket av dem raden är. Stjärnan längst till vänster på ett skripts rad i
     *In this project* och *Library* gör raden till favorit, och tar bort den igen (också från raden i
@@ -3577,9 +3580,10 @@ $06, $08` i `.asm`-filen efter en körning.
   `disk.files.forEach((f, i) => …)`, `const first = disk.files[0]`; uttrycket framför punkten läses bakifrån över
   hela parenteser (`tailExpression`). Efter punkten på ett värde Mimir inte känner föreslås ingenting, och inte inuti
   en text.
-- **Mallar i JavaScript** (`script-templates-js.ts`, `JS_TEMPLATES`, 2026-11-22): editorns lista *Templates* har flikarna
-  *Assembler* (dekrypteringsmallarna, som förut) och *JavaScript* (och sedan 2026-12-05 *Python*, se *Skript i Python*) (vald flik sparas av appen,
-  `kr.scriptTemplatesTab`); dashboarden har en mapp per språk (se *Dashboarden*). JavaScript-mallarna är exempel på det språket är bra på i Mimir, var och en något man
+- **Mallar i JavaScript** (`script-templates-js.ts`, `JS_TEMPLATES`, 2026-11-22): mallarna har en mapp per språk, på
+  dashboarden och i editorns lista, *JavaScript*, *Python* (sedan 2026-12-05, se *Skript i Python*) och *Assembler*
+  (dekrypteringsmallarna). (Från början var det flikar, *Assembler* och *JavaScript*, sedan också *Python*, och appen
+  höll den valda, `kr.scriptTemplatesTab`; 2026-12-15 blev de mappar, se *Dashboarden* och *Mallar* nedan.) JavaScript-mallarna är exempel på det språket är bra på i Mimir, var och en något man
   vill göra med ett program; en kopia läggs till som ett JavaScript-skript med *Settings* visad:
   - *XOR key byte* (`xor_js`): varje byte EOR:ad med en nyckel, till scratchpaden `result` eller på plats.
   - *Find text* (`find_text`): programmets texter (följder av bokstäver, siffror och skiljetecken, minst
@@ -4453,8 +4457,14 @@ $06, $08` i `.asm`-filen efter en körning.
   går (Pirate Slayer, Melbourne Houses band) kan ett skript inte efterlikna, eftersom det saknar timers. Det säger
   mallen *XOR rolling*, som hänvisar till Sindri (Unpack) eller VICE. Kontroller med `.error` stoppar skriptet innan
   det körs (`length` mer än `result` rymmer). Mallarna använder nollsidan (`$f6–$fe`, som en körning inte behåller) och
-  pekare, så de når källan och målet var de än ligger. Rubriken *Templates* fäller in listan (appen minns det,
-  `kr.scriptTemplatesFolded`); verktygstipset på en mall är dess rad och kommentar. `+` lägger en kopia i projektet
+  pekare, så de når källan och målet var de än ligger. I editorns lista står mallarna under rubriken *Templates*
+  (med antalet, 82) i **samma mappar som på dashboarden**: *JavaScript*, *Python* och *Assembler*, var och en en rad
+  med pilen, en mappikon, språket och antalet (knappens namn *JavaScript templates* …), stängd tills den öppnas; ett
+  klick öppnar och stänger den, och mallarna står då indragna under den i bokstavsordning (`byName`), som på
+  dashboarden. Vilka mappar som är öppna är dashboardens också (`useScripts.tplOpen`, `kr.scriptTplOpen`). (Användaren,
+  efter mapparna på dashboarden: "gör samma mappar i editorns mallista". Förut hade listan flikarna *Asm*, *JS* och
+  *Python*, mallarna i den ordning de är skrivna, och rubriken fällde in listan, `kr.scriptTemplatesFolded`: den
+  behövs inte när mapparna är stängda.) Verktygstipset på en mall är dess rad och kommentar. `+` lägger en kopia i projektet
   (namnet `xor_key`, `xor_key2`, …) med scratchpaden `result` (1 kB) där det finns plats, bort från koden. Mallarna
   ger samma byte i KickAss.jar som i den inbyggda assemblern (integrationstestet), och ett test per mall dekrypterar
   det en referens av metoden krypterat, till scratchpaden, till en tabell i programmet och på plats, och krypterar
@@ -4539,7 +4549,7 @@ $06, $08` i `.asm`-filen efter en körning.
     `for x in`, `enumerate`, lambda), och Pythons egna (`mimir`, `mimir.hex`, `set_word`, `py`). `Shift+F1` går till
     samma platser i guiden (`guideTopic(…, 'py')`), och Pythons egna ord till kapitlet *Python scripts*.
   - **Mallar i Python** (`script-templates-py.ts`, `PY_TEMPLATES`): JavaScript-mallarna skrivna i Python, en för en
-    och i samma ordning; listans *Templates* har tre flikar, *Asm*, *JS* och *Python*. En mall gör det
+    och i samma ordning; de har mappen *Python templates* på dashboarden och *Python* i editorns lista. En mall gör det
     JavaScript-mallen med samma namn gör (`xor_py` för `xor_js`; de andra har samma namn), med inställningarna i
     versaler.
   - **Guiden** (`docs/scripting.md`) har kapitlet *Python scripts* (`g-python`), och guidens Python-exempel körs av

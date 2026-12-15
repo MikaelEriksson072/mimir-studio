@@ -111,14 +111,15 @@ jump table, unpack RLE, read the disk, unpack with Sindri, pack with Brokkr, mak
 the music, step through code, and more), **Python templates** (the same ones as JavaScript's, written in Python) and
 **Assembler templates** (decryptions: XOR with a key, a key string, a rolling key, a chain, add or subtract, several
 steps). A click on a folder opens it (and closes it again); **Add** on a template's row adds a copy to the project.
-In the editor, the list on the left has them too, under **Templates**, in three tabs (*Asm*, *JS*, *Python*), where
-`+` adds a copy. Its settings are on the **Settings** tab: change them there and press `Ctrl+Enter`. Each template
+In the editor, the list on the left has the same folders under **Templates** (*JavaScript*, *Python*, *Assembler*),
+where `+` adds a copy; a folder opened or closed there is opened or closed on the dashboard too. Its settings are on the **Settings** tab: change them there and press `Ctrl+Enter`. Each template
 starts with a comment that says what it does.
 
 ## <a id="g-scripts-tab"></a>The Scripts tab
 
 - **The list** (left): the project's scripts, the **Library**, the decryption loops the analysis found in the program
-  (**In the program**) and the **Templates**. The heading's button folds the list to a strip.
+  (**In the program**) and the **Templates**, in a folder for each language. The heading's button folds the list to a
+  strip.
 - **The toolbar**: the script's name, the chip that says whether it checks out, its language, **Safe mode**,
   **C64 screen**, **Guide**, **Run** and **Debug**, **Save to library**, delete, and **Full screen**.
 - **Links**: names of the program linked to the script (right-click a label in the listing or the source and pick

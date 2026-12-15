@@ -1436,15 +1436,15 @@ test('scripts: the Scripts tab folds in the side panel, the inspector and the bo
   });
 });
 
-test('scripts: templates that decrypt and encrypt have a section of their own in the list, which folds in; a copy comes with its scratchpad and decrypts the program\'s bytes into it', async ({ app, page }) => {
+test('scripts: templates that decrypt and encrypt have a folder of their own on the dashboard and in the editor\'s list, the same folder in both; a copy comes with its scratchpad and decrypts the program\'s bytes into it', async ({ app, page }) => {
   await waitForListing(page);
   const prg = join(repoDir, 'fixtures/prg/raster-demo.prg');
   await stubDialogs(app, { open: [prg] });
   await page.keyboard.press('Control+o');
   await expect(toast(page, 'Loaded raster-demo.prg at $0801')).toBeVisible();
   await page.getByRole('tab', { name: 'Scripts' }).click();
-  const list = page.getByRole('list', { name: 'Templates' });
-  const fold = page.getByRole('button', { name: 'Templates', exact: true });
+  const list = page.getByRole('list', { name: 'Assembler templates', exact: true });
+  const fold = page.getByRole('button', { name: 'Assembler templates', exact: true });
 
   await test.step('the dashboard has the templates in their folder as rows in the alphabet\'s order, each with what it does and where it was seen', async () => {
     await expect(page.getByRole('region', { name: 'Scripts dashboard' })).toBeVisible();
@@ -1467,17 +1467,28 @@ test('scripts: templates that decrypt and encrypt have a section of their own in
     await expect(page.getByRole('table', { name: 'Scratchpads' }).getByLabel('Scratchpad size')).toHaveValue(/^(\$0400|1024)$/);
   });
 
-  await test.step('the editor\'s list has them under the library; the heading folds them in, and they stay folded', async () => {
-    await expect(list.getByRole('listitem')).toHaveText(['XOR key byte', 'XOR key string', 'XOR rolling', 'XOR chain', 'Add/subtract', 'Several steps']);
-    await expect(list.getByRole('listitem').first()).toHaveAttribute('title', /^Every byte EORed with one key byte[\s\S]*Seen in/);
+  await test.step('the editor\'s list has the same folders under the library, no tabs, the Assembler one open as on the dashboard, in the alphabet\'s order; closed, it stays closed, on the dashboard too', async () => {
+    const editorList = page.locator('.scr-list');
+    await expect(editorList.locator('.scr-tpl-fold')).toHaveText(['JavaScript38', 'Python38', 'Assembler6']);
+    await expect(editorList.getByRole('tablist')).toHaveCount(0);
+    await expect(editorList.getByRole('button', { name: 'JavaScript templates', exact: true })).toHaveAttribute('aria-expanded', 'false');
     await expect(fold).toHaveAttribute('aria-expanded', 'true');
+    await expect(list.getByRole('listitem')).toHaveText(['Add/subtract', 'Several steps', 'XOR chain', 'XOR key byte', 'XOR key string', 'XOR rolling']);
+    await expect(list.getByRole('listitem').nth(3)).toHaveAttribute('title', /^Every byte EORed with one key byte[\s\S]*Seen in/);
     await fold.click();
+    await expect(fold).toHaveAttribute('aria-expanded', 'false');
     await expect(list).toHaveCount(0);
     await page.getByRole('tab', { name: 'Listing' }).click();
     await page.getByRole('tab', { name: 'Scripts' }).click();
     await expect(fold).toHaveAttribute('aria-expanded', 'false');
     await expect(list).toHaveCount(0);
-    await fold.click();
+    // the dashboard's folder is the same one: closed there too, and opened there it is open in the editor's list
+    const dash = page.getByRole('region', { name: 'Scripts dashboard' });
+    await page.getByRole('button', { name: 'Scripts dashboard' }).click();
+    await expect(dash.getByRole('button', { name: 'Assembler templates', exact: true })).toHaveAttribute('aria-expanded', 'false');
+    await dash.getByRole('button', { name: 'Assembler templates', exact: true }).click();
+    await dash.getByRole('button', { name: 'Edit xor_key' }).click();
+    await expect(fold).toHaveAttribute('aria-expanded', 'true');
     await expect(list.getByRole('listitem')).toHaveCount(6);
   });
 
@@ -2062,7 +2073,7 @@ test('scripts in Python: mem and its slices, the program\'s own code called, wha
 
   await test.step('the templates have a tab for Python: a copy is a Python script with its settings in capitals, and decrypts into its scratchpad', async () => {
     const settings = page.getByRole('region', { name: 'Settings' });
-    await page.getByRole('tablist', { name: 'Templates in' }).getByRole('tab', { name: 'Python' }).click();
+    await templateFolder(page, 'Python');
     await expect(page.getByRole('list', { name: 'Python templates' }).getByRole('listitem')).toHaveCount(38);
     await page.getByRole('button', { name: 'Add the template XOR key byte to the project' }).click();
     await expect(page.getByRole('option', { name: 'xor_py' })).toHaveAttribute('aria-selected', 'true');
@@ -3717,7 +3728,7 @@ test('scripts with windows of their own: a window with widgets a click, a key an
   });
 
   await test.step('a template with a window, in Python: the keys that give most text are listed, and one chosen is shown', async () => {
-    await page.getByRole('tablist', { name: 'Templates in' }).getByRole('tab', { name: 'Python' }).click();
+    await templateFolder(page, 'Python');
     await page.getByRole('button', { name: 'Add the template Try XOR keys in a window to the project' }).click();
     await expect(page.getByRole('option', { name: 'gui_xor' })).toHaveAttribute('aria-selected', 'true');
     await page.locator('button.scr-run').click();

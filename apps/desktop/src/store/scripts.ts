@@ -90,7 +90,11 @@ const LIST_W_KEY = 'kr.scriptListW';
 /** the Scripts tab's list: how narrow and how wide its edge can be dragged, and its width at first */
 export const SCRIPT_LIST_W = { min: 120, max: 700, start: 168 } as const;
 export const clampListW = (w: number) => Math.round(Math.max(SCRIPT_LIST_W.min, Math.min(SCRIPT_LIST_W.max, w)));
-const TEMPLATES_FOLDED_KEY = 'kr.scriptTemplatesFolded';
+/** the folders of templates open (the dashboard's and the editor's list's are the same) */
+const TPL_OPEN_KEY = 'kr.scriptTplOpen';
+/** a folder of templates: those in assembler, in JavaScript, in Python */
+export type TemplatesKind = 'asm' | 'js' | 'py';
+const isTplKind = (k: unknown): k is TemplatesKind => k === 'asm' || k === 'js' || k === 'py';
 const isPad = (p: unknown): p is Omit<ScriptPad, 'bytes'> => !!p && typeof (p as ScriptPad).name === 'string' && Number.isInteger((p as ScriptPad).start) && Number.isInteger((p as ScriptPad).size);
 const isByte = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 0xff;
 /** an init as the library keeps it, when it is one (what is not a byte, or not in the zero page, left out) */
@@ -172,9 +176,10 @@ interface ScriptsState {
   /** the list's width, its edge dragged (kept by the app) */
   listW: number;
   setListW: (w: number) => void;
-  /** the list's Templates folded to its heading (kept by the app) */
-  templatesFolded: boolean;
-  setTemplatesFolded: (v: boolean) => void;
+  /** the folders of templates open, on the dashboard and in the editor's list alike (kept by the app; a folder is
+   *  closed until it is opened) */
+  tplOpen: readonly TemplatesKind[];
+  setTplOpen: (k: TemplatesKind, open: boolean) => void;
   /** what Compare compares the shown scratchpad with: another scratchpad (its name), or `@start`, what a run starts it
    *  with (what the last run changed in it) */
   cmpWith: string | null;
@@ -201,7 +206,7 @@ interface ScriptsState {
   /** the guide (beside the code or in its tab) going to an anchor or searching, shown or not */
   guideTo: (to: GuideTo) => void;
   setBps: (id: string, lines: number[]) => void;
-  set: (s: Partial<Omit<ScriptsState, 'set' | 'library' | 'libraryDir' | 'loadLibrary' | 'saveToLibrary' | 'removeFromLibrary' | 'bps' | 'setBps' | 'listFolded' | 'setListFolded' | 'listW' | 'setListW' | 'templatesFolded' | 'setTemplatesFolded' | 'c64' | 'setC64' | 'guide' | 'setGuide' | 'openGuide' | 'guideTo'>>) => void;
+  set: (s: Partial<Omit<ScriptsState, 'set' | 'library' | 'libraryDir' | 'loadLibrary' | 'saveToLibrary' | 'removeFromLibrary' | 'bps' | 'setBps' | 'listFolded' | 'setListFolded' | 'listW' | 'setListW' | 'tplOpen' | 'setTplOpen' | 'c64' | 'setC64' | 'guide' | 'setGuide' | 'openGuide' | 'guideTo'>>) => void;
   /** a copy of the script in the library, in place of one of the same name: whether one was replaced */
   saveToLibrary: (s: Pick<UserScript, 'name' | 'lang' | 'code' | 'source' | 'pads' | 'safe' | 'init' | 'watch' | 'unwatch' | 'machine' | 'stopAt' | 'table' | 'when'> & { needs?: string[] }) => boolean;
   removeFromLibrary: (name: string) => void;
@@ -249,8 +254,13 @@ export const useScripts = create<ScriptsState>((set, get) => ({
   setListFolded: v => { store.set(LIST_FOLDED_KEY, v); set({ listFolded: v }); },
   listW: (w => Number.isFinite(w) ? clampListW(w) : SCRIPT_LIST_W.start)(store.get<number>(LIST_W_KEY, SCRIPT_LIST_W.start)),
   setListW: w => { const v = clampListW(w); if (v === get().listW) return; store.set(LIST_W_KEY, v); set({ listW: v }); },
-  templatesFolded: store.get<boolean>(TEMPLATES_FOLDED_KEY, false) === true,
-  setTemplatesFolded: v => { store.set(TEMPLATES_FOLDED_KEY, v); set({ templatesFolded: v }); },
+  tplOpen: (v => (Array.isArray(v) ? [...new Set(v.filter(isTplKind))] : []))(store.get<unknown>(TPL_OPEN_KEY, [])),
+  setTplOpen: (k, open) => {
+    const was = get().tplOpen;
+    if (was.includes(k) === open) return;
+    const v = open ? [...was, k] : was.filter(x => x !== k);
+    store.set(TPL_OPEN_KEY, v); set({ tplOpen: v });
+  },
   saveToLibrary: s => {
     const lib = get().library, had = lib.some(x => x.name.toLowerCase() === s.name.toLowerCase());
     const entry: LibraryScript = { name: s.name, lang: s.lang, ...(s.code ? { code: s.code } : {}), source: s.source, pads: s.pads.map(({ bytes: _, ...p }) => p), saved: Date.now(), ...(s.safe ? { safe: true } : {}), ...(s.init ? { init: structuredClone(s.init) } : {}), ...(s.machine ? { machine: s.machine } : {}), ...(s.stopAt ? { stopAt: s.stopAt } : {}), ...(s.watch?.length ? { watch: structuredClone(s.watch) } : {}), ...(s.unwatch?.length ? { unwatch: [...s.unwatch] } : {}),
