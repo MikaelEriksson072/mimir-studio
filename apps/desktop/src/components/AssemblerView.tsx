@@ -8,7 +8,7 @@
  * Debug runs it in Mimir's 6510 (or the whole C64) an instruction at a time, with breakpoints, the registers, the stack
  * and the C64 screen; under the code the problems, the last build and the last run. The start screen's Assembler page
  * (AssemblerHome) makes a new Assembler project, or makes one of a folder of sources. */
-import { useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
 import { attachFormatAssist, formatLinesNow } from '../monaco/format-assist';
 import { attachedCartFor, type AttachedCart, AsmC64, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, asmRoutineAt, asmTestLines, asmLoopAt, asmLoopLeft, debugLiveData, profileRows, RunTrace, type ScriptDebugLive, runAsmTests, asmZeroPage, type ZpMap, asmLint, type AsmLint, ASM_TEMPLATES, asmTemplateFile, type AsmTemplateFile, hardwareInclude, type AsmTemplateId, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, C64Pace, C64_TURBO, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type RasterBeam, type VicLineUse, type VicWriteMark, type VicSpriteShow, type Roms, type VicScreen } from '@mimir/core';
@@ -34,7 +34,7 @@ import { asmMachineOf, NO_TABS, useAssembler, type AsmBreakInfo, type AsmMachine
 import { runDebugCommands } from '../lib/scriptdebug';
 import { useAsmLink, type AsmBuilt, type AsmDropped, type AsmInsert, type AsmSidChoice } from '../store/asmlink';
 import { runScreenSize, useScripts } from '../store/scripts';
-import { useUi, type RunIn } from '../store/ui';
+import { CODE_LIB_PART, codeLibPartOf, useUi, type RunIn } from '../store/ui';
 import { ultimateDo, ultimateName, ultimateWindow, useUltimate } from '../lib/ultimate';
 import { Splitter } from './Splitter';
 import { DebugPanel, regsOf, type DebugRegs } from './ScriptDebug';
@@ -364,6 +364,9 @@ export interface AssemblerTabProps {
   scripts: readonly UserScript[];
   onAddBlockScript: (t: ScriptTemplate) => string;
   onOpenScript: (name: string) => void;
+  /** the macro and code libraries (spec 10.8), App's view in its form for the foot of the file list: a line there that
+   *  opens them upward over the files, as an editor's Outline is in VS Code */
+  libDock?: ReactNode;
 }
 
 /** The Assembler tab of an Assembler project: its folder opened (listed, watched), then the files and the code. */
@@ -387,7 +390,7 @@ interface WorkspaceProps extends AssemblerTabProps {
   onFolder: (f: AsmFolder) => void;
 }
 
-function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onMenu, menuOwner, messages, onClearMessages, onRelease, toolArgs, tools, onSettings, onFormatRules, hw, onBookmark, onBookmarkSelect, onBookmarkLines, onBreakLines, onBookmarksRenamed, onPick, scripts, onAddBlockScript, onOpenScript }: WorkspaceProps) {
+function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onMenu, menuOwner, messages, onClearMessages, onRelease, toolArgs, tools, onSettings, onFormatRules, hw, onBookmark, onBookmarkSelect, onBookmarkLines, onBreakLines, onBookmarksRenamed, onPick, scripts, onAddBlockScript, onOpenScript, libDock }: WorkspaceProps) {
   const dir = folder.dir;
   const ui = useAssembler();
   const activeRef = useRef(active); activeRef.current = active;
@@ -3767,6 +3770,9 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     if (room > 0) setSplit({ ...sp, size: splitSize(sp.size - d / room) });
   };
   const listW = ui.listW;
+  // the macro and code libraries at the list's foot: open, and how much of its height they take (spec 10.8)
+  const libOpen = useUi(s => s.codeLibDock), libPart = useUi(s => s.codeLibPart);
+  const listRef = useRef<HTMLDivElement | null>(null);
   return (
     <div className={cx('scripts asm-ws', !active && 'asm-hidden')}>
       {ui.listFolded
@@ -3774,7 +3780,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
           <button className="icon-btn" onClick={() => ui.set({ listFolded: false })} aria-label="Unfold the file list" title="Unfold the list of the folder's files"><Icon name="side-show" size={16} /></button>
           <button className="icon-btn" onClick={() => newIn(shown ? parentOf(shown) : '', 'file')} aria-label="New file" title="New file"><Icon name="plus" size={15} /></button>
         </div>
-        : <div className="scr-list asm-list" style={{ width: listW }}>
+        : <div ref={listRef} className={cx('scr-list asm-list', libDock != null && 'has-lib', libDock != null && libOpen && 'lib-open')} style={{ width: listW, '--dock-part': libPart } as CSSProperties}>
           <div className="asm-top">
             <span className="asm-folder" title={dir}><Icon name="folder" size={13} />{folder.name}</span>
             <button className="icon-btn" aria-label="The folder" title="The project's folder: show it in the file manager, read its files again" onClick={e => { const r = e.currentTarget.getBoundingClientRect(); folderMenu(r.left, r.bottom + 2); }}><Icon name="more" size={15} /></button>
@@ -3795,6 +3801,11 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
               onOpen={(p, keep, inSplit) => { if (inSplit && state !== 'fallback' && p in textsRef.current) showSide(p); else openFile(p, { keep }); }} onToggle={p => ui.setExpanded(dir, expanded.has(p) ? [...expanded].filter(x => x !== p) : [...expanded, p])}
               onMenu={rowMenu} onEdit={n => void named(n)} />}
           {folder.more && <p className="muted small asm-tree-empty">The folder has more files than the list holds.</p>}
+          {/* the libraries at the foot: open, their edge dragged for more or less of the list's height */}
+          {libDock != null && libOpen && <Splitter dir="h" className="dock-split" label="The height of Macros and code" title={`Drag: how much of the file list Macros and code takes. A double-click: back to ${Math.round(CODE_LIB_PART * 100)}%`}
+            onDrag={d => { const h = listRef.current?.clientHeight; if (h) useUi.getState().set({ codeLibPart: codeLibPartOf(useUi.getState().codeLibPart - d / h) }); }}
+            onReset={() => useUi.getState().set({ codeLibPart: CODE_LIB_PART })} />}
+          {libDock}
         </div>}
       {!ui.listFolded && <Splitter dir="v" className="asm-list-split" onDrag={d => ui.set({ listW: Math.max(160, Math.min(700, useAssembler.getState().listW + d)) })} />}
       <div className="scr-main">

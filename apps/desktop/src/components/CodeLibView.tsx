@@ -21,6 +21,11 @@
  * other: the re-assembler's to the user's code library, or to the macro library made a macro; the user's pieces of code
  * and macros alone in their files to the re-assembler's.
  *
+ * In an Assembler project the view is the foot of the Assembler's file list (`dock`), as an editor's Outline is in VS
+ * Code: a line with the libraries' name and how many items they hold, a click on it opening them upward over the files
+ * (their edge dragged for how much of the list they take), a click again folding them down to the line. Open, the line
+ * has the view's buttons; folded down, nothing of it is read or drawn. The re-assembler's window has it in the side panel.
+ *
  * An Assembler project's has a fourth tab, Templates: ready-made code (a raster IRQ, a stable raster IRQ, a sprite
  * multiplexer, a scroller, music in an IRQ), each added to the project as a file of its own (AsmTemplates.tsx). */
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
@@ -32,6 +37,7 @@ import type { MenuItem } from '../lib/types';
 import { Icon } from '../lib/icons';
 import { cx, errorText } from '../lib/util';
 import { useAsmLink, type AsmMacroDefined, type AsmTemplateAdd } from '../store/asmlink';
+import { useUi } from '../store/ui';
 import { codeLibExportKey, codeLibFolder, sameCodeLib, useCodeLib, type CodeLibRef } from '../store/codelib';
 import { bookmarkCss } from './Bookmarks';
 import { TemplateList, templatesMatching } from './AsmTemplates';
@@ -85,6 +91,9 @@ export interface CodeLibViewProps {
   project?: { macros: AsmMacroFile | null; defaultFile: string; onChange: (label: string, m: AsmMacroFile | null) => void; onOpen: (file: string) => void;
     /** a file imported from outside the folder whose macros the macro file has: its import lines taken out */
     onDropImport: (key: string) => void };
+  /** the view at the foot of the Assembler's file list: its line's name (Macros and code) and how many items the libraries
+   *  hold; open or folded down is the app's (useUi.codeLibDock) */
+  dock?: { title: string; count: number };
 }
 
 /** what the project's macro file does with a macro: it is added to it, or in it as the code calls it or another uses it */
@@ -95,11 +104,14 @@ interface FileMark { file: string; lib: string; count: number; added: boolean; w
  *  macros A–Ö: those the search finds) */
 interface ListRow { name: string; file: string; entry?: CodeLibEntry; folder?: { item: CodeLibItem; macros: CodeLibEntry[] } }
 
-export function CodeLibView({ desktop, libs, onGo, lang, onInsert, onNew, onMenu, onCopy, toast, project, templates }: CodeLibViewProps) {
+export function CodeLibView({ desktop, libs, onGo, lang, onInsert, onNew, onMenu, onCopy, toast, project, templates, dock }: CodeLibViewProps) {
+  // (at the foot of the Assembler's file list: shown only while open)
+  const dockOpen = useUi(s => s.codeLibDock);
+  const shown = !dock || dockOpen;
   const { listing, loading, error, kind: picked, q, color, open, unfolded, tpl, set, load, save, remove, importFiles, exportMacros } = useCodeLib();
   // the Templates shown in place of a library (an Assembler project's); while they are, the Assembler reads the
   // project's SIDs for the music
-  const showTpl = !!templates && !!lang && tpl;
+  const showTpl = !!templates && !!lang && tpl && shown;
   useEffect(() => {
     if (!showTpl) return;
     useAsmLink.getState().set({ tplWanted: true });
@@ -111,7 +123,7 @@ export function CodeLibView({ desktop, libs, onGo, lang, onInsert, onNew, onMenu
   const source = lang ? 'the Assembler' : 'the listing';
   const defined = useAsmLink(s => s.macroDefined);
   // (read when the view is shown: the folders may have changed outside Mimir)
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { if (shown) void load(); }, [load, shown]);
   const all = useMemo(() => listing?.items ?? [], [listing]);
   const ofKind = useMemo(() => all.filter(i => i.kind === kind), [all, kind]);
   // every macro on a line of its own (each file's, one or several), a piece of code its file (the code library's and
@@ -153,8 +165,17 @@ export function CodeLibView({ desktop, libs, onGo, lang, onInsert, onNew, onMenu
   const search = useRef<HTMLInputElement | null>(null);
   const focusTick = useCodeLibFocus();
   useEffect(() => { if (focusTick) { search.current?.focus(); search.current?.select(); } }, [focusTick]);
-  // an item opened elsewhere (one just saved) is scrolled into view
-  useEffect(() => { openRef.current?.scrollIntoView?.({ block: 'nearest' }); }, [open, listing]);
+  // an item opened elsewhere (one just saved) is scrolled into view; one opened by a click only after a double-click's
+  // time, so that the row stays under the pointer for the second click of a double-click (which puts it in the source)
+  // also where the list is short, at the foot of the Assembler's file list
+  const byClick = useRef(false);
+  useEffect(() => {
+    const show = () => openRef.current?.scrollIntoView?.({ block: 'nearest' });
+    if (!byClick.current) { show(); return; }
+    byClick.current = false;
+    const t = setTimeout(show, 500);
+    return () => clearTimeout(t);
+  }, [open, listing]);
   // (the list is the groups' offset parent)
   const jump = (l: string) => { const g = groupRef.current[l]; if (g && listRef.current) listRef.current.scrollTop = g.offsetTop; };
   // Export again over a file changed since: asked here
@@ -303,7 +324,7 @@ export function CodeLibView({ desktop, libs, onGo, lang, onInsert, onNew, onMenu
     return <EntryRow key={`${e.file}/${e.macro ?? ''}`} entry={e} showIn={showIn} on={on} q={q} lang={lang} macro={m} needs={needs} primary={primary(e)} go={lang ? null : onGo?.(e) ?? null}
       onMove={(x, y) => onMenu(x, y, [{ header: `Move ${e.name}` }, ...moveMenu(e)])}
       mark={pm ? markOf(e) : undefined} body={markOf(e)}
-      rowRef={on ? openRef : undefined} onToggle={() => set({ open: on ? null : ref })} onInsert={how => onInsert(e, how)} onCopy={() => onCopy(e.code, `Copied ${e.name}`)}
+      rowRef={on ? openRef : undefined} onToggle={() => { byClick.current = true; set({ open: on ? null : ref }); }} onInsert={how => onInsert(e, how)} onCopy={() => onCopy(e.code, `Copied ${e.name}`)}
       onEdit={() => edit(e)} onMenu={(x, y) => menu(e, x, y)} />;
   };
   /** a file of several macros opened: what can be done with it, and its macros */
@@ -344,18 +365,14 @@ export function CodeLibView({ desktop, libs, onGo, lang, onInsert, onNew, onMenu
           <div className="cl-folder-list" role="list" aria-label={`The macros of ${f.file}`}>{ms.map(e => row(e, true))}</div></>}
       </div>);
   };
-  return (
-    <div className="side-inner cl-side">
-      <div className="side-title lib-title">{libs.length === 1 ? (libs[0] === 'reasm' ? 'Re-assembler' : T.tab) : 'Macros and code'}
-        <span className="grow" />
-        {!showTpl && <>
+  const actions = !showTpl && <>
         <button className="icon-btn" title={`A new ${T.one} for the ${T.lib}, of the lines selected in ${source}${lang ? '' : ' (none: the block at the cursor)'}`} aria-label={`New ${T.one}`} disabled={!desktop} onClick={() => onNew(kind)}><Icon name="plus" size={14} /></button>
         <button className="icon-btn" title={kind === 'macro' ? 'Put files of macros in the library, from anywhere (irq_lib.asm: a file and its macros)' : `Put files in the ${T.lib}, from anywhere`} aria-label={`Put files in the ${T.lib}`} disabled={!desktop} onClick={doImport}><Icon name="download" size={14} /></button>
         {kind === 'macro' && <button className="icon-btn" title="Export macros: to a file a source imports, or to a file of the library" aria-label="Export macros" disabled={!desktop || !ofKind.length} onClick={() => set({ exporting: open && open.kind === 'macro' ? [open] : [] })}><Icon name="upload" size={14} /></button>}
         <button className="icon-btn" title="Read the folders again" aria-label="Read the libraries again" disabled={!desktop || loading} onClick={() => void load()}><Icon name="refresh" size={14} /></button>
         <button className="icon-btn" title={listing ? `Open the folder: ${listing.folders[kind]}` : 'Open the folder'} aria-label={`Open the ${T.lib}'s folder`} disabled={!desktop} onClick={() => reveal()}><Icon name="folder" size={14} /></button>
-        </>}
-      </div>
+        </>;
+  const body = <>
       {/* (the re-assembler's own library alone: what it is, under its name) */}
       {libs.length === 1 && kind === 'reasm' && <p className="cl-sub small muted">Code taken from listings, apart from your own Macros and Code</p>}
       {libs.length > 1 && <div className="seg wide lib-kinds" role="tablist" aria-label="Libraries">
@@ -410,6 +427,29 @@ export function CodeLibView({ desktop, libs, onGo, lang, onInsert, onNew, onMenu
             : ofKind.length > 0 && !rows.length ? <p className="side-hint">No {T.one === 'macro' ? 'macro' : 'code'} matches{q.trim() ? ` “${q.trim()}”` : ''}{color ? ' in that colour' : ''}.{libs.filter(k => k !== kind && count(k)).map(k => ` ${count(k)} in ${CODE_LIB_TITLE[k].tab}.`).join('')}</p> : null}
       </div>}
       {!showTpl && listing && <button type="button" className="linkish small lib-dir mono" title="Open the folder (Settings → General → Library folder moves it)" onClick={() => reveal()}>{listing.folders[kind]}</button>}
+  </>;
+  if (dock) {
+    const name = dock.title, n = `${dock.count} item${dock.count === 1 ? '' : 's'}`;
+    return (
+      <section className={cx('cl-dock', dockOpen && 'open')} aria-label={name}>
+        <div className="cl-dock-head">
+          <button className="cl-dock-toggle" aria-expanded={dockOpen} aria-label={name} onClick={() => useUi.getState().set({ codeLibDock: !dockOpen })}
+            title={dockOpen ? `Fold ${name} down to this line: the files have the list again` : `Open ${name} upward over the files: ${n} (Ctrl+Shift+M: with its search)`}>
+            <Icon name="down" size={13} /><span className="cl-dock-name">{name}</span><span className="lib-n">{dock.count}</span>
+          </button>
+          {dockOpen && <span className="cl-dock-tools">{actions}</span>}
+        </div>
+        {dockOpen && <div className="side-inner cl-side">{body}</div>}
+      </section>
+    );
+  }
+  return (
+    <div className="side-inner cl-side">
+      <div className="side-title lib-title">{libs.length === 1 ? (libs[0] === 'reasm' ? 'Re-assembler' : T.tab) : 'Macros and code'}
+        <span className="grow" />
+        {actions}
+      </div>
+      {body}
     </div>
   );
 }

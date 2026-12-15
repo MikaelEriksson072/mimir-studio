@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { goTo, listing, statusBar, stubDialogs, toast, waitForListing } from './helpers';
+import { goTo, listing, openCodeLib, statusBar, stubDialogs, toast, waitForListing } from './helpers';
 
 const shot = async (page: Page, name: string) => { if (process.env.MIMIR_E2E_SHOTS) await page.screenshot({ path: join(process.env.MIMIR_E2E_SHOTS, `${name}.png`) }); };
 const head = (o: object) => `// mimir-library ${JSON.stringify({ lang: 'kickass', created: '2026-11-28T08:00:00.000Z', ...o })}\n`;
@@ -115,7 +115,7 @@ test.describe('in an Assembler project', () => {
     await stubDialogs(app, { open: [dir] });
     await page.getByRole('button', { name: 'Open folder…' }).click();
     await expect(page.locator('.scr-check')).toContainText('Ready');
-    await page.getByRole('button', { name: /^Macros and code/ }).click();
+    await openCodeLib(page);
     const tabs = page.getByRole('tablist', { name: 'Libraries' }).getByRole('tab');
     await expect(tabs).toHaveText([/^Macros/, /^Code\s*1$/, /^Re-assembler\s*1$/, /^Templates\s*5$/]);
 

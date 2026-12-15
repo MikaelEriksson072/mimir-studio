@@ -8,7 +8,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { stubDialogs, toast } from './helpers';
+import { openCodeLib, stubDialogs, toast } from './helpers';
 
 test.use({ start: 'none' });
 
@@ -66,7 +66,7 @@ test('files of several macros in the macro library: a file of macros put in, its
 
   // the file put in the library (the view's button, the open dialog's file): a file of three macros, a folder in the
   // list under R, open
-  await page.getByRole('button', { name: /^Macros and code/ }).click();
+  await openCodeLib(page);
   await stubDialogs(app, { open: [join(outside, 'raster.asm')] });
   await page.getByRole('button', { name: 'Put files in the macro library' }).click();
   await expect(toast(page, 'raster.asm put in the macro library')).toBeVisible();

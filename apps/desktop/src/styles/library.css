@@ -3,6 +3,24 @@
 /* ---------- the macro and code libraries (spec 10.8): the view (letters, colours, the list in groups) and the dialog ---------- */
 /* (the list scrolls under the title, the libraries, the search and the letters, which stay) */
 .cl-side { height: 100%; min-height: 0; }
+/* at the foot of the Assembler's file list: a line (an arrow up, the name, the count) that opens the view upward; open,
+   the line has the view's buttons (on a line of their own under the name where the list is too narrow for both) and the
+   view the rest of its part (--dock-part of the list's height, set on .asm-list) */
+.cl-dock { flex: none; display: flex; flex-direction: column; min-height: 0; border-top: 1px solid var(--line); background: var(--panel); }
+.cl-dock.open { flex: 0 1 calc(var(--dock-part, 0.6) * 100%); min-height: 160px; }
+.cl-dock-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0 2px; min-height: 34px; padding: 0 8px 0 12px; }
+.cl-dock-toggle { display: flex; flex: 1 1 auto; align-items: center; gap: 6px; min-width: 0; height: 34px; padding: 0; border: 0; background: none; color: var(--fg-2); font: 600 11px var(--font-ui); letter-spacing: 0.08em; text-transform: uppercase; text-align: left; white-space: nowrap; cursor: pointer; }
+.cl-dock-toggle:hover { color: var(--fg); }
+.cl-dock-toggle > .icon { flex: none; color: var(--fg-3); transition: transform 0.15s; }
+.cl-dock:not(.open) .cl-dock-toggle > .icon { transform: rotate(180deg); }
+.cl-dock-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cl-dock-toggle .lib-n { flex: none; font: 11.5px var(--font-code); letter-spacing: 0; }
+.cl-dock:not(.open) .cl-dock-toggle .lib-n { margin-left: auto; }
+/* (open, the buttons have the room: the libraries' tabs and the list say how many) */
+.cl-dock.open .cl-dock-toggle .lib-n { display: none; }
+.cl-dock-tools { display: flex; flex: none; align-items: center; margin-left: auto; }
+.cl-dock-tools .icon-btn { width: 22px; height: 24px; }
+.cl-dock > .cl-side { flex: 1; height: auto; min-height: 0; }
 .cl-side .lib-title .icon-btn { width: 24px; height: 24px; align-self: center; }
 .cl-side .cl-sub { margin: -4px 14px 6px; }
 .cl-clear { width: 18px; height: 18px; margin-right: -4px; }

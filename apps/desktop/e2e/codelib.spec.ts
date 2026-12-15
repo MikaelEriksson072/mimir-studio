@@ -173,3 +173,123 @@ test('the macro and code libraries: lines of the Assembler made a macro with a d
   expect(readdirSync(trash)).toEqual(['Dark.asm']);
   await expect(list.getByRole('listitem')).toHaveCount(1);
 });
+
+test('the macro and code libraries at the foot of the Assembler\'s file list: no button in the activity bar, a line with their count that opens them upward over the files, its edge dragged, folded down again, Ctrl+Shift+M from another tab with the list folded in, kept after a restart', async ({ workDir: work, userData, app, page }) => {
+  const dir = join(work, 'foot'), lib = join(userData, 'library');
+  mkdirSync(dir); mkdirSync(join(lib, 'Macros'), { recursive: true }); mkdirSync(join(lib, 'Code'), { recursive: true });
+  const head = (d: string) => `// mimir-library {"lang":"kickass","created":"2026-11-27T08:00:00.000Z","description":"${d}"}\n`;
+  writeFileSync(join(lib, 'Macros', 'DelayCycles.asm'), `${head('Waits a number of cycles')}.macro DelayCycles(cycles) {\n    nop\n}\n`);
+  writeFileSync(join(lib, 'Macros', 'muppo.asm'), `${head('Muppo')}.macro muppo(_line) {\n    nop\n}\n`);
+  writeFileSync(join(lib, 'Code', 'clear.asm'), `${head('Clears the screen')}        lda #$20\n`);
+  writeFileSync(join(dir, 'main.asm'), ['BasicUpstart2(start)', '', 'start:', 'loop:   jmp loop', ''].join('\n'));
+  const openProject = async () => {
+    await page.getByRole('button', { name: 'Assembler…' }).click();
+    await stubDialogs(app, { open: [dir] });
+    await page.getByRole('button', { name: 'Open folder…' }).click();
+    await expect(page.locator('.scr-check')).toContainText('Ready');
+  };
+  await openProject();
+  const views = page.getByRole('navigation', { name: 'Views' });
+  const list = page.locator('.asm-list');
+  const mainFile = page.getByRole('tree', { name: 'Files' }).getByRole('treeitem', { name: 'main.asm' });
+  const dock = list.getByRole('region', { name: 'Macros and code', exact: true });
+  const line = dock.getByRole('button', { name: 'Macros and code', exact: true });
+  const search = page.getByLabel('Search the libraries');
+  const edge = list.getByRole('separator', { name: 'The height of Macros and code' });
+  /** how much of the file list's height the libraries take */
+  const part = async () => { const l = (await list.boundingBox())!, d = (await dock.boundingBox())!; return d.height / l.height; };
+  /** at the very foot of the file list */
+  const atFoot = async () => { const l = (await list.boundingBox())!, d = (await dock.boundingBox())!; expect(Math.abs(d.y + d.height - (l.y + l.height))).toBeLessThan(2); return d; };
+  const drag = async (dy: number) => {
+    const e = (await edge.boundingBox())!;
+    await page.mouse.move(e.x + e.width / 2, e.y + e.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(e.x + e.width / 2, e.y + e.height / 2 + dy, { steps: 6 });
+    await page.mouse.up();
+  };
+
+  await test.step('folded down: a line at the foot of the file list with their count; neither the activity bar nor the side panel has them', async () => {
+    expect(await views.getByRole('button').evaluateAll(bs => bs.map(b => b.getAttribute('aria-label')))).toEqual(['Explorer', 'Blocks', 'Symbols', 'Bookmarks', 'Pack', 'Command palette']);
+    await expect(page.locator('aside.sidebar .cl-dock, aside.sidebar .cl-side')).toHaveCount(0);
+    await expect(line).toHaveAttribute('aria-expanded', 'false');
+    // two macros and a piece of code
+    await expect(line).toHaveText(/^Macros and code\s*3$/);
+    await expect(line).toHaveAttribute('title', /^Open Macros and code upward over the files: 3 items/);
+    await expect(search).toHaveCount(0);
+    await expect(mainFile).toBeVisible();
+    expect((await atFoot()).height).toBeLessThan(40);
+    await shot(page, '42-codelib-foot-folded');
+  });
+
+  await test.step('a click opens them upward: 60% of the list, the libraries\' tabs and list, their buttons in place of the count; the files over them', async () => {
+    await line.click();
+    await expect(line).toHaveAttribute('aria-expanded', 'true');
+    await expect(search).toBeVisible();
+    await expect(dock.getByRole('list', { name: 'The macro library' }).getByRole('group', { name: 'D' })).toContainText('DelayCycles');
+    await expect(dock.getByRole('tab', { name: /^Code\s*1$/ })).toBeVisible();
+    await expect.poll(part).toBeCloseTo(0.6, 1);
+    for (const b of ['New macro', 'Put files in the macro library', 'Export macros', 'Read the libraries again', 'Open the macro library\'s folder']) await expect(dock.getByRole('button', { name: b, exact: true })).toBeVisible();
+    await expect(line.locator('.lib-n')).toBeHidden();
+    // the name whole (the buttons under it where the list is too narrow for both)
+    expect(await dock.locator('.cl-dock-name').evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
+    await atFoot();
+    await expect(mainFile).toBeInViewport();
+    await shot(page, '43-codelib-foot-open');
+  });
+
+  await test.step('their edge dragged up gives them more of the list, kept; at most 85%; a double-click: 60% again', async () => {
+    await drag(-120);
+    const taller = await part();
+    expect(taller).toBeGreaterThan(0.7);
+    expect(Number(await page.evaluate(() => localStorage.getItem('kr.codeLibPart')))).toBeCloseTo(taller, 1);
+    await drag(-2000);
+    await expect.poll(part).toBeLessThan(0.86);
+    await expect(mainFile).toBeInViewport();
+    await edge.dblclick();
+    await expect.poll(part).toBeCloseTo(0.6, 1);
+    await drag(-80);
+    await expect.poll(part).toBeGreaterThan(0.65);
+  });
+
+  await test.step('a click on the line folds them down to it again', async () => {
+    await line.click();
+    await expect(line).toHaveAttribute('aria-expanded', 'false');
+    await expect(search).toHaveCount(0);
+    await expect(dock.getByRole('button', { name: 'New macro' })).toHaveCount(0);
+    await expect(line.locator('.lib-n')).toBeVisible();
+    await atFoot();
+  });
+
+  await test.step('Ctrl+Shift+M on the Graphics tab, the file list folded in: the Assembler, the list unfolded, the libraries open and their search focused', async () => {
+    await page.getByRole('button', { name: 'Fold the file list' }).click();
+    await expect(dock).toHaveCount(0);
+    await page.getByRole('tab', { name: 'Graphics', exact: true }).click();
+    await page.keyboard.press('Control+Shift+M');
+    await expect(page.getByRole('tab', { name: 'Assembler', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(search).toBeFocused();
+    await expect(line).toHaveAttribute('aria-expanded', 'true');
+    await expect(mainFile).toBeVisible();
+  });
+
+  /** the app started again, with the project (opened again by the app, else from the start screen) on the Assembler tab */
+  const restart = async () => {
+    await page.reload();
+    await page.waitForLoadState('domcontentloaded');
+    const start = page.getByRole('button', { name: 'Assembler…' });
+    await expect(start.or(page.locator('.scr-check'))).toBeVisible({ timeout: 30_000 });
+    if (await start.isVisible()) await openProject();
+    else await expect(page.locator('.scr-check')).toContainText('Ready');
+    await expect(page.getByRole('tab', { name: 'Assembler', exact: true })).toHaveAttribute('aria-selected', 'true');
+  };
+  await test.step('after a restart: open, and as much of the list as they were dragged to; folded down, folded down', async () => {
+    const before = await part();
+    await restart();
+    await expect(line).toHaveAttribute('aria-expanded', 'true');
+    await expect(search).toBeVisible();
+    await expect.poll(part).toBeCloseTo(before, 1);
+    await line.click();
+    await restart();
+    await expect(line).toHaveAttribute('aria-expanded', 'false');
+    await atFoot();
+  });
+});

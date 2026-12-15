@@ -85,6 +85,21 @@ export async function libScript(page: Page, name: string): Promise<Locator> {
   return item;
 }
 
+/** an Assembler project's macro and code libraries at the foot of the Assembler's file list, the Assembler tab shown
+ *  (its file list unfolded) and the libraries opened upward if they are folded down (spec 10.8): their region */
+export async function openCodeLib(page: Page): Promise<Locator> {
+  const dock = page.getByRole('region', { name: 'Macros and code', exact: true });
+  const toggle = dock.getByRole('button', { name: 'Macros and code', exact: true });
+  if (!(await dock.isVisible())) {
+    await page.getByRole('tab', { name: 'Assembler', exact: true }).click();
+    const unfold = page.getByRole('button', { name: 'Unfold the file list' });
+    if (await unfold.isVisible()) await unfold.click();
+  }
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  return dock;
+}
+
 export async function screenView(screen: Locator, name: string, on?: boolean): Promise<boolean> {
   const page = screen.page(), box = page.getByRole('dialog', { name: 'Views' });
   if (!(await box.isVisible())) await screen.getByRole('button', { name: 'Views', exact: true }).click();

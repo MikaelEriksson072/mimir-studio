@@ -133,6 +133,11 @@ interface UiState {
   runIn: RunIn;
   /** the side panel's sections opened in this run (by id); not persisted: every section is closed when the app starts */
   sideOpen: string[];
+  /** an Assembler project's macro and code libraries at the foot of the Assembler's file list (spec 10.8): open, upward
+   *  over the files, or only their line at the foot; kept */
+  codeLibDock: boolean;
+  /** how much of the file list's height they take while open (CODE_LIB_PART at first, dragged on their edge); kept */
+  codeLibPart: number;
   /** the Blocks view's folders (a block type each) opened in this run; not persisted: every folder is closed when the app starts */
   blkOpen: BlockKind[];
   /** the user's own bookmark colours, for every project: eight places, each #rrggbb or empty */
@@ -161,7 +166,14 @@ function libFoldedAtStart(): boolean {
   return store.get<unknown>('kr.tab', 'listing') === 'library' && store.get<unknown>('kr.sidePanel', true) === false;
 }
 
-const PERSIST = ['theme', 'tab', 'sidePanel', 'panelOpen', 'inspector', 'welcome', 'heatFit', 'gutter', 'cycles', 'offsets', 'textCols', 'gfxPictures', 'dataGraphs', 'autoUnpack', 'followQuicksave', 'startScreen', 'overview', 'diskLook', 'libFolded', 'autoMerge', 'learnRoutines', 'asmSuggest', 'formatAssist', 'asmFormat', 'commentBlocks', 'quickPack', 'newProjectGit', 'runIn', 'bmColors', 'gfx', 'mon', 'sizes'] as const;
+/** the part of the Assembler's file list the macro and code libraries take while open at its foot, at first */
+export const CODE_LIB_PART = 0.6;
+/** a part kept or dragged, within what leaves both the libraries and the files room (a fifth of the list at least) */
+export function codeLibPartOf(v: unknown): number {
+  return typeof v === 'number' && Number.isFinite(v) ? Math.min(0.85, Math.max(0.2, v)) : CODE_LIB_PART;
+}
+
+const PERSIST = ['theme', 'tab', 'sidePanel', 'panelOpen', 'inspector', 'welcome', 'heatFit', 'gutter', 'cycles', 'offsets', 'textCols', 'gfxPictures', 'dataGraphs', 'autoUnpack', 'followQuicksave', 'startScreen', 'overview', 'diskLook', 'libFolded', 'autoMerge', 'learnRoutines', 'asmSuggest', 'formatAssist', 'asmFormat', 'commentBlocks', 'quickPack', 'newProjectGit', 'runIn', 'codeLibDock', 'codeLibPart', 'bmColors', 'gfx', 'mon', 'sizes'] as const;
 
 export const useUi = create<UiState>((set) => ({
   theme: store.get<Theme>('kr.theme', 'dark'),
@@ -196,6 +208,8 @@ export const useUi = create<UiState>((set) => ({
   newProjectGit: store.get<unknown>('kr.newProjectGit', false) === true,
   runIn: store.get<unknown>('kr.runIn', 'mimir') === 'vice' ? 'vice' : 'mimir',
   sideOpen: [],
+  codeLibDock: store.get<unknown>('kr.codeLibDock', false) === true,
+  codeLibPart: codeLibPartOf(store.get<unknown>('kr.codeLibPart', CODE_LIB_PART)),
   blkOpen: [],
   bmColors: bmColorsOf(store.get<unknown>('kr.bmColors', [])),
   gfx: gfxPrefs(store.get<Partial<GfxPrefs>>('kr.gfx', {})),

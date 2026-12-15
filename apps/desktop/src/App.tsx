@@ -115,7 +115,7 @@ import { LibraryTab } from './components/LibraryTab';
 import { LibraryAddModal, type LibraryAnswer, type LibraryDraft } from './components/LibraryAdd';
 import { useLibrary, type LibraryRef } from './store/library';
 import { useCodeLib } from './store/codelib';
-import { CODE_LIB_TITLE, focusCodeLibSearch, itemMacro, type CodeLibInsert } from './components/CodeLibView';
+import { CODE_LIB_TITLE, CodeLibView, focusCodeLibSearch, itemMacro, type CodeLibInsert, type CodeLibViewProps } from './components/CodeLibView';
 import { CodeLibExportDialog } from './components/CodeLibExportDialog';
 import { CodeLibDialog } from './components/CodeLibDialog';
 import { deepSidName, LIB_COLORS, LIB_KIND, libraryKindOf, sameInLibrary } from './lib/library';
@@ -198,11 +198,12 @@ const isDiskScriptTab = (k: BottomTab): k is (typeof DISK_SCRIPT_TABS)[number] =
 /** the tabs of an Assembler project (spec 10.7): its Assembler first, and the views that are not of the analysis, the
  *  re-assembly or the listing */
 const ASM_TABS: readonly EditorTab[] = ['asm', 'gfx', 'mem', 'scripts', 'git', 'spec', 'library', 'guide'];
-/** the side panel's views an Assembler project has not (none now: its bookmarks are on lines of the sources, moving with
- *  them, and the Pack view packs what the Assembler builds) */
-const ASM_HIDDEN_VIEWS: readonly Activity[] = [];
+/** the side panel's views an Assembler project has not: the libraries' view, its Macros and code being at the foot of the
+ *  Assembler's file list (spec 10.8). (Its bookmarks are on lines of the sources, moving with them, and the Pack view packs
+ *  what the Assembler builds) */
+const ASM_HIDDEN_VIEWS: readonly Activity[] = ['codelib'];
 /** the views only an Assembler project has (none now: the libraries' view shows the re-assembler's code library outside
- *  one, spec 10.8) */
+ *  one, spec 10.8, an Assembler project's being in the Assembler) */
 const ASM_ONLY_VIEWS: readonly Activity[] = [];
 /** the libraries the view shows: an Assembler project's Macros, Code and the re-assembler's; the re-assembler its own */
 const ASM_CODE_LIBS: readonly CodeLibKind[] = ['macro', 'code', 'reasm'];
@@ -3508,8 +3509,13 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   // (a dialog of its own each time one opens)
   const codeLibKey = useMemo(() => uid(), [codeLibEditing]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { void useCodeLib.getState().load(); }, [asmMode]);
-  /** the libraries' view in the side panel (`search`: its search field focused) */
-  const showCodeLib = (search = false) => { setUi({ activity: 'codelib', sidePanel: true }); if (narrow) setDrawer('side'); if (search) focusCodeLibSearch(); };
+  /** the libraries' view (`search`: its search field focused): an Assembler project's Macros and code at the foot of the
+   *  Assembler's file list, opened upward (the list unfolded); the re-assembler's code library in the side panel */
+  const showCodeLib = (search = false) => {
+    if (asmMode) { setUi({ tab: 'asm', codeLibDock: true }); if (useAssembler.getState().listFolded) useAssembler.getState().set({ listFolded: false }); }
+    else { setUi({ activity: 'codelib', sidePanel: true }); if (narrow) setDrawer('side'); }
+    if (search) focusCodeLibSearch();
+  };
   /** Macros and code on its Templates (an Assembler project's): ready-made code to add */
   const showAsmTemplates = () => { useCodeLib.getState().set({ tpl: true }); showCodeLib(); };
   /** an item put in the source where the Assembler's caret is (`call`: a macro's call, its parameters to type in; a
@@ -6905,6 +6911,13 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   // an Assembler project's: the Assembler in place of the listing, the drive code and the generated source
   if (asmMode) tabs.splice(0, tabs.length, ['asm', 'code', 'Assembler'], ...tabs.filter(([k]) => k !== 'listing' && k !== 'drive' && k !== 'source'));
 
+  /** an Assembler project's macro and code libraries: at the foot of the Assembler's file list (spec 10.8) */
+  const asmCodeLib: CodeLibViewProps | null = !asmMode ? null : { desktop: !!kr, libs: ASM_CODE_LIBS, lang: stored.asm?.lang ?? 'kickass', onInsert: insertCodeLib, onNew: (kind, into) => asmAsk2('codeLib', { libKind: kind, ...(into ? { libInto: into } : {}) }), onMenu: (x, y, items) => setMenu({ x, y, items }), onCopy: (t, what) => void copyText(t, what), toast,
+      // the Templates: one added to the project by the Assembler (its file, the call of its init at the caret)
+      templates: { onAdd: t => asmAsk2('template', { template: t }) },
+      // the project's macro file (spec 10.8): kept in the project (undo takes a change back), a new one beside the main source
+      project: { macros: stored.asm?.macros ?? null, defaultFile: `${asmMain?.includes('/') ? asmMain.slice(0, asmMain.lastIndexOf('/') + 1) : ''}macros.asm`,
+        onChange: (label, m) => update(label, d => { if (d.asm) d.asm.macros = m; }), onOpen: file => asmAsk2('line', { at: file, line: 1 }), onDropImport: key => asmAsk2('dropImport', { at: key }) } };
   return (
     <AssemblerContext.Provider value={asm}>
     <div className={cx('app', drawer && `drawer-${drawer}`, !sidePanel && 'side-closed', inspMode === 'auto' && 'insp-auto', scriptsFull && 'scripts-full')} style={{ '--side-w': sizes.side + 'px', '--insp-w': sizes.insp + 'px', '--bottom-h': sizes.bottom + 'px' } as React.CSSProperties}>
@@ -6948,12 +6961,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
           asmBm={asmMode ? { bookmarks: asmBms, selected: asmBmSel, onSelect: setAsmBmSel, onGo: id => asmAsk2('bmGo', { id }), onAdd: () => asmAsk2('bmAdd'), onEdit: editAsmBookmark, onDelete: deleteAsmBookmark,
             editing: asmBmEdit ? { ...asmBmEdit, onSave: saveAsmBookmark, onCancel: () => setAsmBmEdit(null), onPreview: (file, line, end) => asmAsk2('line', { at: file, line, end }) } : null } : null}
           codelib={!asmMode ? { desktop: !!kr, libs: REASM_CODE_LIBS, lang: null, onGo: codeLibGo, onInsert: () => undefined, onNew: () => codeLibFromListing(), onMenu: (x, y, items) => setMenu({ x, y, items }), onCopy: (t, what) => void copyText(t, what), toast }
-            : { desktop: !!kr, libs: ASM_CODE_LIBS, lang: stored.asm?.lang ?? 'kickass', onInsert: insertCodeLib, onNew: (kind, into) => asmAsk2('codeLib', { libKind: kind, ...(into ? { libInto: into } : {}) }), onMenu: (x, y, items) => setMenu({ x, y, items }), onCopy: (t, what) => void copyText(t, what), toast,
-            // the Templates: one added to the project by the Assembler (its file, the call of its init at the caret)
-            templates: { onAdd: t => asmAsk2('template', { template: t }) },
-            // the project's macro file (spec 10.8): kept in the project (undo takes a change back), a new one beside the main source
-            project: { macros: stored.asm?.macros ?? null, defaultFile: `${asmMain?.includes('/') ? asmMain.slice(0, asmMain.lastIndexOf('/') + 1) : ''}macros.asm`,
-              onChange: (label, m) => update(label, d => { if (d.asm) d.asm.macros = m; }), onOpen: file => asmAsk2('line', { at: file, line: 1 }), onDropImport: key => asmAsk2('dropImport', { at: key }) } }}
+            : undefined}
           bmSel={bmSel} onBmSelect={setBmSel} onBmGo={goBookmark} onBmAdd={() => startBookmark()} onBmEdit={openBookmarkEditor} onBmDelete={deleteBookmark}
           bmEditing={bmEdit != null ? {
             addr: bmEdit.at, end: bmEdit.end ?? null, cursorAt: lineAddr() ?? null, cursorEnd: curLine ? lineRange(curLine)?.end ?? null : null, selection: selArea(),
@@ -7029,6 +7037,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
               // (an item clicked before the analysis has the program the check drew it from: nothing to go to yet)
               onPick={(c, extend) => { if (A.owner[c.a] >= 0) pickCell(c, extend && cursor != null); }}
               onBookmark={openAsmBookmark} onBookmarkSelect={id => { setAsmBmSel(id); showBookmarks(); }} onBookmarkLines={moveAsmBookmarks} onBreakLines={list => keepAsmBreaks(home.dir, list)} onBookmarksRenamed={renameAsmBookmarks}
+              libDock={asmCodeLib && <CodeLibView {...asmCodeLib} dock={{ title: 'Macros and code', count: codeLibCount }} />}
               scripts={userScripts} onAddBlockScript={addBlockScript} onOpenScript={n => { const s = userScripts.find(x => x.name === n); if (s) openUserScript(s.id); }}
               onInfo={(label, c) => update(label, d => { if (d.asm) Object.assign(d.asm, c); })} />}
             {tab === 'listing' && !project.files.length && <div className="empty-project">
@@ -7270,7 +7279,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         fill={t => renderTemplate(templateText(t, S, !!project.cart), S, { names: R.fileNames, cart: cartBuild({ ...project, settings: S }), entry: sfxEntry(project) })}
         onSave={saveTemplate} onRemove={name => { useBuildTemplates.getState().remove(name); toast(`The template "${name}" is deleted${project.buildTemplate?.name === name && !project.buildTemplate.builtIn ? ': this project keeps its copy' : ''}`, 'ok'); }}
         onUse={t => applyTemplate(t)} onClose={closeTemplates} />}
-      {codeLibEditing && <CodeLibDialog key={codeLibKey} editing={codeLibEditing} toast={toast} onSaved={() => setUi({ activity: 'codelib', sidePanel: true })} onClose={() => useCodeLib.getState().set({ editing: null })} />}
+      {codeLibEditing && <CodeLibDialog key={codeLibKey} editing={codeLibEditing} toast={toast} onSaved={() => showCodeLib()} onClose={() => useCodeLib.getState().set({ editing: null })} />}
       {codeLibExporting && <CodeLibExportDialog refs={codeLibExporting} toast={toast} onClose={() => useCodeLib.getState().set({ exporting: null })} />}
       {asmRelease && asmMode && <AsmReleaseModal main={asmMain ?? stored.asm?.main ?? 'main.asm'} packer={packPrefs.packer === 'exomizer' ? 'Exomizer' : 'Brokkr'} busy={buildBusy}
         basic={(c => (c ? c.entryFrom === 'basic' : null))(useAsmLink.getState().check)}

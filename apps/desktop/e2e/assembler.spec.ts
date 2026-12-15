@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, repoDir, test } from './fixtures';
-import { asmRunsIn, fromAsmRunMenu, fromFileMenu, openSection, screenView, statusBar, stubDialogs, templateFolder, toast } from './helpers';
+import { asmRunsIn, fromAsmRunMenu, fromFileMenu, openCodeLib, openSection, screenView, statusBar, stubDialogs, templateFolder, toast } from './helpers';
 
 test.use({ start: 'none' });
 
@@ -1844,7 +1844,7 @@ test('Templates in Macros and code: a raster IRQ with its line set and music wit
   await page.keyboard.type('sei');
   await page.keyboard.press('Enter');
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: /^Macros and code/ }).click();
+  await openCodeLib(page);
   await page.getByRole('tablist', { name: 'Libraries' }).getByRole('tab', { name: /^Templates\s*5/ }).click();
   const list = page.getByRole('list', { name: 'The templates' });
   await expect(list.locator('.cl-name')).toHaveText(['Raster IRQ', 'Stable raster IRQ', 'Sprite multiplexer', 'Scroller', 'Music in an IRQ']);
@@ -4173,7 +4173,7 @@ test('the templates write the registers and KERNAL routines as the project does:
     await expect(page.locator('.scr-check')).toContainText('Ready');
     // (the view stays open from the project before)
     const tabs = page.getByRole('tablist', { name: 'Libraries' });
-    if (!(await tabs.isVisible())) await page.getByRole('button', { name: /^Macros and code/ }).click();
+    if (!(await tabs.isVisible())) await openCodeLib(page);
     await tabs.getByRole('tab', { name: /^Templates\s*5/ }).click();
   };
   const settings = page.getByRole('dialog', { name: 'Settings' });

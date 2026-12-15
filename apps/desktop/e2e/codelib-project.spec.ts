@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { asmRunsIn, stubDialogs, toast } from './helpers';
+import { asmRunsIn, openCodeLib, stubDialogs, toast } from './helpers';
 
 test.use({ start: 'none' });
 
@@ -52,7 +52,7 @@ test('the project\'s macro file: built from the library as the code calls its ma
   const file = () => { try { return readFileSync(join(dir, 'macros.asm'), 'utf8'); } catch { return ''; } };
 
   // none yet: one button makes it, and the main source imports it
-  await page.getByRole('button', { name: /^Macros and code/ }).click();
+  await openCodeLib(page);
   await page.getByRole('button', { name: 'Build macros.asm' }).click();
   await expect.poll(file).toContain('// macros.asm: built by Mimir from the macro library');
   expect(file()).toContain('#importonce');
@@ -187,7 +187,7 @@ test('the project\'s macro file when the project imports the same macros from ou
   const file = () => { try { return readFileSync(join(dir, 'macros.asm'), 'utf8'); } catch { return ''; } };
 
   // the file used in the project: its macros are in the project already, through the import from outside
-  await page.getByRole('button', { name: /^Macros and code/ }).click();
+  await openCodeLib(page);
   await page.getByRole('list', { name: 'The macro library' }).getByRole('button', { name: /^raster/ }).click();
   await page.getByRole('region', { name: 'The file raster.asm' }).getByRole('button', { name: 'Use in project' }).click();
   const region = page.getByRole('region', { name: 'The project\'s macro file' });
@@ -293,7 +293,7 @@ test('a macro of the macro file where it is written: the debugger\'s Step and F1
   await stubDialogs(app, { open: [dir] });
   await page.getByRole('button', { name: 'Open folder…' }).click();
   const file = () => { try { return readFileSync(join(dir, 'macros.asm'), 'utf8'); } catch { return ''; } };
-  await page.getByRole('button', { name: /^Macros and code/ }).click();
+  await openCodeLib(page);
   await page.getByRole('button', { name: 'Build macros.asm' }).click();
   await expect.poll(file).toContain('.macro Back(c) {');
   // (the main source imports it: two lines more at its top, ldx on line 5)
