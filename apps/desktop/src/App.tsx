@@ -5866,9 +5866,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   useEffect(() => {
     if (asmMode && !ASM_TABS.includes(tab)) setUi({ tab: 'asm' });
     else if (!asmMode && tab === 'asm') setUi({ tab: 'listing' });
-    // (the scripts had a view in the side panel once: an app that kept it shows the Explorer)
-    if (activity === 'scripts') setUi({ activity: 'explorer' });
-    else if (asmMode && ASM_HIDDEN_VIEWS.includes(activity)) setUi({ activity: 'explorer' });
+    if (asmMode && ASM_HIDDEN_VIEWS.includes(activity)) setUi({ activity: 'explorer' });
     else if (!asmMode && ASM_ONLY_VIEWS.includes(activity)) setUi({ activity: 'explorer' });
   }, [asmMode, tab, activity]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -6918,12 +6916,10 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         onOverview={() => setModal('overview')} canOverview={project.files.length > 0 || !!project.cart}
         onToggleSide={() => setDrawer(d => d === 'side' ? null : 'side')} onToggleInspector={() => setDrawer(d => d === 'insp' ? null : 'insp')} />
 
-      <ActivityBar hide={asmMode ? ASM_HIDDEN_VIEWS : ASM_ONLY_VIEWS} labels={asmMode ? undefined : REASM_LABELS} activity={sidePanel || narrow ? activity : null} counts={{ bookmarks: asmMode ? Object.keys(asmBms).length : Object.keys(project.bookmarks).length, scripts: userScripts.length, pack: project.pack?.ranges?.length ?? 0, codelib: codeLibCount }} busy={{ pack: !!packRun, scripts: !!scriptRunning }}
-        tabbed={{ scripts: tab === 'scripts' }} onActivity={(a: Activity) => {
+      <ActivityBar hide={asmMode ? ASM_HIDDEN_VIEWS : ASM_ONLY_VIEWS} labels={asmMode ? undefined : REASM_LABELS} activity={sidePanel || narrow ? activity : null} counts={{ bookmarks: asmMode ? Object.keys(asmBms).length : Object.keys(project.bookmarks).length, pack: project.pack?.ranges?.length ?? 0, codelib: codeLibCount }} busy={{ pack: !!packRun }}
+        onActivity={(a: Activity) => {
           // the view shown: its button collapses the side panel; collapsed, any view's button brings it back. (The
-          // library has no button here: its tab is always in the tab row, 10.6)
-          // The Scripts button shows the Scripts tab with its dashboard (10.3): the scripts have no view in the side panel
-          if (a === 'scripts') { showScriptsDash(); return; }
+          // scripts and the library have no button here: their tabs are always in the tab row, 10.3, 10.6)
           if (narrow) { setUi({ activity: a }); setDrawer('side'); } else if (sidePanel && a === activity) toggleSide(); else setUi({ activity: a, sidePanel: true });
         }} onPalette={() => setModal('palette')} />
 
@@ -6975,9 +6971,11 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         {/* the row fits the editor's width (container queries in app.css): the tools lose their labels, then the tabs
             theirs, and on the narrowest the tools move into the ⋯ menu */}
         <div className="tabs main-tabs" role="tablist">
-          {tabs.map(([k, ic, l]) => (
-            <button key={k} role="tab" aria-selected={tab === k} className={cx('tab', `tab-${k}`, tab === k && 'on')} title={l} onClick={() => setUi({ tab: k })}><Icon name={ic} size={14} /><span className="tab-label">{l}</span></button>
-          ))}
+          {tabs.map(([k, ic, l]) => {
+            // (a script running: a spinner on the Scripts tab, as the activity bar's button had before it went, 10.3)
+            const busy = k === 'scripts' && !!scriptRunning;
+            return <button key={k} role="tab" aria-selected={tab === k} aria-busy={busy || undefined} className={cx('tab', `tab-${k}`, tab === k && 'on', busy && 'busy')} title={busy ? `${l}: a script is running…` : l} onClick={() => setUi({ tab: k })}><Icon name={ic} size={14} /><span className="tab-label">{l}</span>{busy && <span className="tab-busy spinner" aria-hidden />}</button>;
+          })}
           <span className="grow" />
           {tab === 'listing' && <>
             <div className="tab-tools">

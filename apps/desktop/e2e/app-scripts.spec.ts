@@ -344,14 +344,14 @@ test('scripts: the watch list finds what the code writes, shows it after a run a
   });
 });
 
-test('the Scripts dashboard, what the activity bar\'s Scripts button and the tab show: scripts in lists of a line each, in the alphabet\'s order, with what they are for and how they stand, run, opened, saved to the library and deleted from there; the library and the templates; the search that letters typed go to, the favourites and the lists folded in', async ({ app, page }) => {
+test('the Scripts dashboard, what the Scripts tab shows: scripts in lists of a line each, in the alphabet\'s order, with what they are for and how they stand, run, opened, saved to the library and deleted from there; the library and the templates; the search that letters typed go to, the favourites and the lists folded in', async ({ app, page }) => {
   await waitForListing(page);
   await stubDialogs(app, { open: [join(repoDir, 'fixtures/prg/raster-demo.prg')] });
   await page.keyboard.press('Control+o');
   await expect(toast(page, 'Loaded raster-demo.prg at $0801')).toBeVisible();
   // the Explorer has no Scripts section, and the side panel no Scripts view: the scripts have the dashboard
   await expect(page.locator('.side-sec[aria-label="Scripts"]')).toHaveCount(0);
-  const button = page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Scripts' });
+  const scriptsTab = page.getByRole('tab', { name: 'Scripts', exact: true });
   const dash = page.getByRole('region', { name: 'Scripts dashboard' });
   const cards = dash.getByRole('list', { name: 'Scripts in the project' }).getByRole('listitem');
   const tiles = dash.getByRole('group', { name: 'Scripts in numbers' }).getByRole('button');
@@ -365,13 +365,12 @@ test('the Scripts dashboard, what the activity bar\'s Scripts button and the tab
     await page.keyboard.insertText(text);
   };
 
-  await test.step('the button shows the Scripts tab with the dashboard: the tiles, no script yet, a folder of templates each for JavaScript, Python and assembler at the top', async () => {
-    await button.click();
-    await expect(page.getByRole('tab', { name: 'Scripts' })).toHaveAttribute('aria-selected', 'true');
-    await expect(button).toHaveAttribute('aria-pressed', 'true');
+  await test.step('the Scripts tab shows the dashboard (the activity bar has no Scripts button): the tiles, no script yet, a folder of templates each for JavaScript, Python and assembler at the top', async () => {
+    await expect(page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Scripts' })).toHaveCount(0);
+    await scriptsTab.click();
+    await expect(scriptsTab).toHaveAttribute('aria-selected', 'true');
     await expect(dash).toBeVisible();
     await expect(page.locator('.scripts-side')).toHaveCount(0);
-    await expect(button.locator('.act-count')).toHaveCount(0);
     await expect(dash).toContainText('No scripts yet');
     await expect(tiles).toHaveCount(5);
     await expect(tiles.nth(0)).toHaveText('0in the projectnone yet');
@@ -412,7 +411,6 @@ test('the Scripts dashboard, what the activity bar\'s Scripts button and the tab
     await expect(cards.first().locator('.scr-row-about')).toHaveText('Counts the four colours up by one.');
     await expect(cards.first().getByRole('status')).toHaveText('ready to run');
     await expect(tiles.nth(0)).toHaveText('1in the projectall check out');
-    await expect(button.locator('.act-count')).toHaveText('1');
   });
 
   await test.step('Run on the card: the change goes into the program, and the card and the tiles say so', async () => {
@@ -570,7 +568,7 @@ test('the Scripts dashboard, what the activity bar\'s Scripts button and the tab
     await expect(dash.getByRole('button', { name: 'JavaScript templates', exact: true })).toHaveAttribute('aria-expanded', 'false');
   });
 
-  await test.step('a click on a card, and Edit, open the script in its editor; the tab shows what it showed last, the activity bar\'s button the dashboard', async () => {
+  await test.step('a click on a card, and Edit, open the script in its editor; the tab shows what it showed last, its Dashboard button the dashboard', async () => {
     await cards.first().locator('.scr-row-name').click();
     await expect(dash).toHaveCount(0);
     await expect(page.getByRole('option', { name: 'script', exact: true })).toHaveAttribute('aria-selected', 'true');
@@ -578,7 +576,7 @@ test('the Scripts dashboard, what the activity bar\'s Scripts button and the tab
     await page.getByRole('tab', { name: 'Scripts' }).click();
     await expect(editor).toBeVisible();
     await expect(dash).toHaveCount(0);
-    await button.click();
+    await back.click();
     await expect(dash).toBeVisible();
     await cards.nth(1).getByRole('button', { name: 'Edit script2' }).click();
     await expect(page.getByRole('option', { name: 'script2', exact: true })).toHaveAttribute('aria-selected', 'true');
@@ -625,6 +623,31 @@ test('the Scripts dashboard, what the activity bar\'s Scripts button and the tab
   });
 });
 
+test('a script running: the Scripts tab has a spinner while it runs, also while another tab is shown, and none after', async ({ page }) => {
+  await waitForListing(page);
+  const scriptsTab = page.getByRole('tab', { name: 'Scripts', exact: true });
+  await scriptsTab.click();
+  await page.getByRole('region', { name: 'Scripts dashboard' }).getByRole('button', { name: 'New JavaScript script' }).click();
+  const editor = page.locator('.scr-editor');
+  await editor.locator('.view-lines').click();
+  await page.keyboard.press('Control+a');
+  // (a run of about three seconds)
+  await page.keyboard.insertText('const t = Date.now();\nwhile (Date.now() - t < 3000) { }\n');
+  await expect(scriptsTab).not.toHaveAttribute('aria-busy');
+  await expect(scriptsTab.locator('.tab-busy')).toHaveCount(0);
+  await page.locator('button.scr-run').click();
+  await expect(scriptsTab).toHaveAttribute('aria-busy', 'true');
+  await expect(scriptsTab.locator('.tab-busy')).toBeVisible();
+  await expect(scriptsTab).toHaveAttribute('title', 'Scripts: a script is running…');
+  await page.getByRole('tab', { name: 'Listing', exact: true }).click();
+  await expect(scriptsTab).toHaveAttribute('aria-busy', 'true');
+  await expect(scriptsTab.locator('.tab-busy')).toBeVisible();
+  // the run over: the tab as before
+  await expect(scriptsTab).not.toHaveAttribute('aria-busy', { timeout: 20_000 });
+  await expect(scriptsTab.locator('.tab-busy')).toHaveCount(0);
+  await expect(scriptsTab).toHaveAttribute('title', 'Scripts');
+});
+
 test('scripts: safe mode runs without changing the program or its .asm, lists what a run would change, and writes it in when asked', async ({ app, page }) => {
   await waitForListing(page);
   await stubDialogs(app, { open: [join(repoDir, 'fixtures/prg/raster-demo.prg')] });
@@ -668,7 +691,8 @@ test('scripts: safe mode runs without changing the program or its .asm, lists wh
     await expect(tag).toHaveCount(0);
     await expect(mark).toHaveCount(0);
     // the dashboard's card says it, with the shield
-    await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Scripts' }).click();
+    await page.getByRole('tab', { name: 'Scripts', exact: true }).click();
+    await page.getByRole('button', { name: 'Scripts dashboard' }).click();
     await expect(row).toContainText('safe mode: 4 bytes would change');
     await expect(row.locator('.scr-safe-ico')).toBeVisible();
   });
@@ -2633,7 +2657,8 @@ test('scripts: the scripting guide beside the code, with the API reference; Shif
   await test.step('the dashboard\'s Guide button, the palette and Shift+F1 outside the code open it in the Scripts tab', async () => {
     await guide.getByRole('button', { name: 'Close the guide' }).click();
     await page.getByRole('tab', { name: 'Listing' }).click();
-    await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Scripts' }).click();
+    await page.getByRole('tab', { name: 'Scripts', exact: true }).click();
+    await page.getByRole('button', { name: 'Scripts dashboard' }).click();
     await page.getByRole('region', { name: 'Scripts dashboard' }).getByRole('button', { name: 'Guide' }).click();
     await expect(page.getByRole('tab', { name: 'Scripts' })).toHaveAttribute('aria-selected', 'true');
     await expect(guide).toBeVisible();

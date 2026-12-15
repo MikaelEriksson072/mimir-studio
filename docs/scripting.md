@@ -55,8 +55,8 @@ extension system: there is no other plugin format.
 
 ### Your first assembler script
 
-1. Open a program. Open the **Scripts** tab (or press the scroll in the activity bar on the left): it shows the
-   dashboard, with every script of the project, the library and the templates in lists, a line each.
+1. Open a program. Open the **Scripts** tab in the tab row: it shows the dashboard, with every script of the project,
+   the library and the templates in lists, a line each.
 2. Press **New script** (`+`). The new script has a comment at the top and an `rts`.
 3. Write the code. Say the program has a table the listing calls `my_table`, four bytes long:
 
@@ -140,8 +140,9 @@ starts with a comment that says what it does.
 | **Last run** | how the run ended, its registers and time, what it printed, wrote, made, marked up and asked for |
 | **Problems** | what the check found, with a click to the line, and where the code was put |
 
-The **dashboard** is what the Scripts tab shows before a script is opened, and what the scroll in the activity bar
-shows: a line for each script of the project with what it is for (the comment its code starts with), how it stands
+The **dashboard** is what the Scripts tab shows before a script is opened, and what its **Dashboard** button (over
+the editor's list of scripts) and the palette's *Show the scripts dashboard* bring back; while a script runs, the tab
+has a spinner after its name. It shows a line for each script of the project with what it is for (the comment its code starts with), how it stands
 (ready, what it changed, what is wrong), **Run**, **Edit**, the bookmark that saves it to the library and a × that
 deletes it (and takes what it changed out of the program); below them the library's scripts, added with a click. At the
 top, over them all, the templates in a folder for each language (JavaScript, Python, assembler), closed until a click

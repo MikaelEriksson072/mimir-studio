@@ -3017,8 +3017,11 @@ $06, $08` i `.asm`-filen efter en körning.
   har ingen `* =` och ingen scratchpad, och börjar med en kommentar: det körs från första raden till sista RTS, det
   det ändrar i programmets byte går in i programmet och dess `.asm`, koden själv aldrig.
 - **Dashboarden** (2026-12-15; `ScriptsDash.tsx`, `lib/scriptdash.ts`): det fliken Scripts visar innan ett skript är
-  öppnat, och det knappen Scripts i aktivitetsraden visar (ikonen med en skriftrulle, med antalet skript på knappen och
-  en snurra medan ett skript körs; knappen lyser medan fliken visas). Skripten har ingen vy i sidopanelen längre (den
+  öppnat. Fliken står alltid i flikraden, och **aktivitetsraden har ingen knapp för skripten** (först fanns knappen
+  Scripts där, med antalet skript och en snurra medan ett skript körde, och den visade alltid dashboarden; samma dag
+  som bibliotekets knapp gick blev fliken ensam, användaren: "flytta även scripts till tab menyn"). Medan ett skript
+  körs har fliken en snurra efter namnet (`aria-busy`, tipset *Scripts: a script is running…*), också när den bara
+  visar sin ikon; antalet skript står i dashboardens första ruta. Skripten har ingen vy i sidopanelen längre (den
   låg först som en sektion i Explorer, sedan som en egen vy): allt som har med skript att göra syns på en gång i
   huvudfönstret, som **listor med en rad per skript i bokstavsordning**, och en rad kör, öppnar eller lägger till med
   ett klick. (Först var det kort, tre–fyra i bredd; användaren: "när man har mycket scripts tar det för mycket plats,
@@ -3089,11 +3092,11 @@ $06, $08` i `.asm`-filen efter en körning.
   (900 px).
 
   Ett skript som öppnas, görs eller läggs till visas i editorn (`dash` i `store/scripts.ts` slås av när `set` får ett
-  `selected`); knappen *Dashboard* överst i editorns lista (och i den infällda listans remsa) och knappen i
-  aktivitetsraden tar tillbaka dashboarden, liksom *Show the scripts dashboard* i paletten. Felsökningen stoppas då,
+  `selected`); knappen *Dashboard* överst i editorns lista (och i den infällda listans remsa) tar tillbaka
+  dashboarden, liksom *Show the scripts dashboard* i paletten. Felsökningen stoppas då,
   som när fliken lämnas, och det som skrivits i editorn skrivs in i projektet. Fliken i flikraden visar det den visade
   sist; efter en omstart dashboarden. Full screen gäller editorn, inte dashboarden. Guiden öppnas bredvid dashboarden
-  som bredvid koden. Fliken Scripts i editorn har samma ikon; kommandopaletten behåller sin `>_`.
+  som bredvid koden. Fliken Scripts har skriftrullens ikon; kommandopaletten behåller sin `>_`.
 - **Editorn** är Monaco med Kick Assembler-färgningen (också `!`-etiketter, `.for`, `.while`, `.eval`, `.print`,
   `else` och funktionerna), och visar ett namns adress när pekaren står på det. Den föreslår ord som **börjar** med
   det som skrivits och är längre än det (`scriptSuggestions` i `monaco/providers.ts`): först på en rad mnemonics,
@@ -13351,7 +13354,7 @@ with* jämför med mappen; utan projekt säger fliken att det behövs ett och vi
 | Region | Innehåll |
 |---|---|
 | Titelrad | File-menyn (Smart attach, 13.4b; öppna PRG-filer, en cartridge eller en VICE-snapshot, montera en D64; spara), Ångra/Gör om, kommandosök, Analysis overview (14.1b), Terminal (13.6) och Editor som ikoner, **Build & Run** med sin meny (Verify, Export …, se *Titelraden* nedan), inställningar |
-| Aktivitetsrad | Explorer, Blocks, Symbols, Bookmarks (med antal), Scripts (med antal skript, 10.3), Pack (med antal intervall), specifikation, kommandopalett. Knappen för vyn som visas fäller ihop sidopanelen; är den ihopfälld är ingen knapp vald, och en vys knapp visar panelen igen med den vyn |
+| Aktivitetsrad | Explorer, Blocks, Symbols, Bookmarks (med antal), Pack (med antal intervall), kodbiblioteken (10.8), specifikation, kommandopalett. Skripten och biblioteket har ingen knapp här: deras flikar står alltid i flikraden (10.3, 10.6). Knappen för vyn som visas fäller ihop sidopanelen; är den ihopfälld är ingen knapp vald, och en vys knapp visar panelen igen med den vyn |
 | Sidopanel | **Explorer**: filer, monterad disk (13.5) direkt under dem, VICE-quicksave, patchar (10.2, när det finns några), skräp (11.7, när det finns), loaders, programstart och minneskarta (64 KB-remsa och segmentlista), var och en ett kort vars rubrik öppnar och fäller ihop det (alla kort är stängda när appen startar; det användaren öppnar står öppet resten av körningen men sparas inte, `sideOpen`) med vad det rymmer bredvid rubriken (*1 file*, *none found*, quicksavens tid, startadressen, antal block). *Demo* och *+* (lägg till PRG-filer) står i Files rubrik och **Add PRG file…** under filerna: båda lägger PRG-filer till projektet (ett tomt projekt öppnar dem), medan File-menyn öppnar ett nytt program eller monterar en D64; hjälptexterna är en rad, resten står i knapparnas tips. Pack-vyns sektioner är likadana kort. **Blocks**: filtrerbar lista, en mapp per blocktyp. Ett klick på ett block går till det i listningen; Shift+klick visar det markerat i typens egen vy (`blockView`): sprites, charset, bitmapp och skärmmatris i Graphics ritade som sin typ (multicolor som blocket, en bitmapp så hög som den är, rutnätet flyttat så att en cell börjar vid blocket), text i Memory som `i` (PETSCII) eller `ii` (skärmkoder) med raderna från dess första byte, övriga data (bytes, ord, tabeller, musik, fill) i Memory som `m`, och kod, BASIC och flyttad kod markerad i listningen. Varje rads tips säger vart Shift+klick går. **Symbols**: etiketter (med antal referenser) och använda hårdvaruregister. **Bookmarks**: anteckningarna efter adress (10). **Scripts**: projektets skript, att köra, öppna och ta bort (10.3). **Pack**: packning med Brokkr eller Exomizer (13.8). Vyns rubrik står kvar överst när vyn rullas, och knappen längst till höger på den fäller ihop panelen (se nedan) |
 | Editor | Flikar: **Listing** (interaktiv, virtualiserad; vänsterkolumnen visar adress eller radnummer, och längst till vänster, som i SourceGen, var byten står i filen den öppnades från: `+000050`. En PRG:s byte står efter dess laddadress (`$0801` är `+000002`), ett cartridge-chips i dess CHIP-paket i `.crt`-filen (bank 0:s `$8000` i en vanlig cartridge är `+000050`, efter huvudet och paketets huvud) och en snapshots RAM i dess C64MEM-modul i `.vsf`-filen; tipset säger offseten decimalt och filen. Brytaren *Offset* i listningens vy slår av och på kolumnen, som är på från början och sparas med de andra valen; `fileOffsetBases`, `packages/core/src/offsets.ts`), **Graphics** (allt minne som tecken, sprites eller bitmappar, 14.5), **Memory** (minnet som VICE-monitorns `m`, `i` och `ii`, 14.6), **main.asm** (Monaco), **SPEC.md** |
 | Inspektor | **Memory map** (256 × 256 heatmap, lägen Type/Bytes/Refs, zoom till laddade sidor, zoom med mushjulet, se nedan), **Block** (intervall, evidens, konfidens, typ, etikett, kommentar), **Preview** (sprite/chars/bitmap, multicolor, text, musik- och rutininfo). Rubriken *Inspector* står kvar överst när den rullas, med knappen som fäller in den eller håller den öppen (se nedan) |

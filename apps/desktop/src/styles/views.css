@@ -47,6 +47,8 @@
 .pack-steps .dot { width: 12px; height: 12px; flex: none; border-radius: 50%; border: 2px solid var(--line-2); }
 .activity button.busy { color: var(--accent-hi); }
 .activity .act-busy { position: absolute; right: 3px; top: 4px; width: 12px; height: 12px; color: var(--accent-hi); }
+/* a script running: the Scripts tab's spinner (10.3) */
+.main-tabs .tab-busy { width: 10px; height: 10px; margin-left: 2px; color: var(--accent-hi); }
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } .pack-progress-bar::before { animation-duration: 4s; } }
 /* two short fields side by side ($01 and interrupts after decrunching); one alone takes the row */
 .pack-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: 0 8px; }
