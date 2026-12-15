@@ -4734,7 +4734,9 @@ filformat, indexet) står i `packages/core/src/library.ts`; mappen läses och sk
   från början) öppnar fliken *Library*, knappen lyser medan fliken är den som visas, och sidopanelen fälls in medan
   fliken visas hur den än öppnades ("fäll in explorer fönstret när man öppnar library", samma dag) och kommer tillbaka
   med vyn den visade när en annan flik visas (mitt val; en sidopanel som öppnats igen medan fliken visas lämnas som den
-  är; inte i ett smalt fönster, där sidopanelen är en låda);
+  är; inte i ett smalt fönster, där sidopanelen är en låda), också efter en omstart ("Fixa så panelen kommer tillbaka
+  efter omstart också": att den fälldes in för fliken sparas, `libFolded`, `kr.libFolded`; utan sparat värde räknas en
+  app som stängdes på fliken *Library* med sidopanelen infälld som infälld för den, som versionen före sparade inget);
   *The side panel* visar vyn i sidopanelen som de andra vyerna, utan flik *Library*, och ett klick på något i listan
   visar det under listan med allt fliken visar (`LibraryDetail` med `narrow`: fyra sprites eller åtta tecken på en rad,
   2×); *Both* visar vyn och fliken (som står i flikraden när den öppnats), ett klick i vyn visar det i fliken, som

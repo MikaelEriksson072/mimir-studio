@@ -272,6 +272,37 @@ test('Settings → General → Library puts the library in the side panel alone:
     await expect(page.locator('.app')).not.toHaveClass(/side-closed/);
     await expect(explorer).toHaveAttribute('aria-pressed', 'true');
   });
+
+  await test.step('after a restart on the Library tab, the side panel folded for it comes back when another tab is shown', async () => {
+    await libButton.click();
+    await expect(page.locator('.app')).toHaveClass(/side-closed/);
+    await page.reload();
+    await expect(libTab).toHaveAttribute('aria-selected', 'true', { timeout: 30_000 });
+    await expect(page.locator('.app')).toHaveClass(/side-closed/);
+    await page.getByRole('tab', { name: 'Listing', exact: true }).click();
+    await waitForListing(page);
+    await expect(page.locator('.app')).not.toHaveClass(/side-closed/);
+    await expect(page.locator('nav.activity').getByRole('button', { name: 'Explorer', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  await test.step('a side panel folded by the version that kept no fold, closed on the Library tab, comes back too; one folded by hand on another tab stays', async () => {
+    await libButton.click();
+    await expect(page.locator('.app')).toHaveClass(/side-closed/);
+    // (as that version left it: the Library tab, the side panel folded, nothing more)
+    await page.evaluate(() => localStorage.removeItem('kr.libFolded'));
+    await page.reload();
+    await expect(libTab).toHaveAttribute('aria-selected', 'true', { timeout: 30_000 });
+    await page.getByRole('tab', { name: 'Listing', exact: true }).click();
+    await waitForListing(page);
+    await expect(page.locator('.app')).not.toHaveClass(/side-closed/);
+    // folded by hand on the Listing: still folded after a restart and another tab
+    await page.keyboard.press('Control+Shift+B');
+    await expect(page.locator('.app')).toHaveClass(/side-closed/);
+    await page.reload();
+    await waitForListing(page);
+    await page.getByRole('tab', { name: 'Graphics', exact: true }).click();
+    await expect(page.locator('.app')).toHaveClass(/side-closed/);
+  });
 });
 
 test('a bitmap goes into the library as a picture in the format Settings picks, with the screen found for it', async ({ page, userData }) => {

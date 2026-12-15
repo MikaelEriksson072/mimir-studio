@@ -4674,22 +4674,18 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   }, [libraryIn, tab, activity, asmMode, setUi]);
   /** With the library in its tab alone, the side panel folds in while the Library tab is shown, whichever way it was
    *  opened (the user: "fäll in explorer fönstret när man öppnar library"), and comes back with the view it showed when
-   *  another tab is shown; a side panel opened again while the tab is shown is left as it is. Not on a narrow window,
-   *  where the side panel is a drawer. */
-  const libFolded = useRef(false);
+   *  another tab is shown, also after a restart ("Fixa så panelen kommer tillbaka efter omstart också": the fold is
+   *  kept, UiState.libFolded); a side panel opened again while the tab is shown is left as it is. Not folded on a
+   *  narrow window, where the side panel is a drawer. */
   const tabWas = useRef(tab);
   useEffect(() => {
     const was = tabWas.current;
     tabWas.current = tab;
-    if (was === tab) return;
     if (tab === 'library' && libraryIn === 'tab') {
-      if (useUi.getState().sidePanel && !window.matchMedia?.('(max-width: 900px)').matches) { libFolded.current = true; setUi({ sidePanel: false }); }
-    } else if (was === 'library' && libFolded.current) {
-      libFolded.current = false;
-      setUi({ sidePanel: true });
-    }
+      if (was !== tab && useUi.getState().sidePanel && !window.matchMedia?.('(max-width: 900px)').matches) setUi({ sidePanel: false, libFolded: true });
+    } else if (useUi.getState().libFolded) setUi({ sidePanel: true, libFolded: false });
   }, [tab, libraryIn, setUi]);
-  useEffect(() => { if (sidePanel) libFolded.current = false; }, [sidePanel]);
+  useEffect(() => { if (sidePanel && useUi.getState().libFolded) setUi({ libFolded: false }); }, [sidePanel, setUi]);
   /** A SID of the library played: in DeepSID as it is, in VICE with Mimir's player (init with the song, then play
    *  each frame; an RSID's interrupts as they start them, a sample player's as the entry says) */
   /** a .sid played by the C64 Ultimate's own SID player, on its SID chip (13.2i); with no address set its window opens */

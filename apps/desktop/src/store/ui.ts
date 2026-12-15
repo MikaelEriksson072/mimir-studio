@@ -111,6 +111,9 @@ interface UiState {
   diskLook: DiskLook;
   /** where the activity bar's Library button shows the library: a tab, the side panel or both (Settings → General) */
   libraryIn: LibraryIn;
+  /** the side panel was folded in for the Library tab (libraryIn 'tab'), and comes back when another tab is shown;
+   *  kept, so that it does after a restart too */
+  libFolded: boolean;
   /** marking a range (C, D, W, T …) merges it with the blocks of that type right before and after it (Settings → General) */
   autoMerge: boolean;
   /** a routine the user names is kept by its fingerprint, and other projects get the name suggested (Settings → General,
@@ -156,7 +159,15 @@ export const OWN_BM_COLORS = 8;
 export const bmColorsOf = (saved: unknown): string[] =>
   Array.from({ length: OWN_BM_COLORS }, (_, i) => { const c = Array.isArray(saved) ? saved[i] : null; return typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c) ? c.toLowerCase() : ''; });
 
-const PERSIST = ['theme', 'tab', 'sidePanel', 'panelOpen', 'inspector', 'welcome', 'heatFit', 'gutter', 'cycles', 'offsets', 'textCols', 'gfxPictures', 'dataGraphs', 'autoUnpack', 'followQuicksave', 'startScreen', 'overview', 'diskLook', 'libraryIn', 'autoMerge', 'learnRoutines', 'asmSuggest', 'formatAssist', 'asmFormat', 'commentBlocks', 'quickPack', 'newProjectGit', 'runIn', 'bmColors', 'gfx', 'mon', 'sizes'] as const;
+/** the side panel's fold for the Library tab as it was kept; none kept yet (the version that first folded it kept
+ *  nothing), an app closed on the Library tab with the side panel folded in is taken as folded for it */
+function libFoldedAtStart(): boolean {
+  const kept = store.get<unknown>('kr.libFolded', null);
+  if (typeof kept === 'boolean') return kept;
+  return store.get<unknown>('kr.tab', 'listing') === 'library' && store.get<unknown>('kr.sidePanel', true) === false && libraryInOf(store.get<unknown>('kr.libraryIn', 'tab')) === 'tab';
+}
+
+const PERSIST = ['theme', 'tab', 'sidePanel', 'panelOpen', 'inspector', 'welcome', 'heatFit', 'gutter', 'cycles', 'offsets', 'textCols', 'gfxPictures', 'dataGraphs', 'autoUnpack', 'followQuicksave', 'startScreen', 'overview', 'diskLook', 'libraryIn', 'libFolded', 'autoMerge', 'learnRoutines', 'asmSuggest', 'formatAssist', 'asmFormat', 'commentBlocks', 'quickPack', 'newProjectGit', 'runIn', 'bmColors', 'gfx', 'mon', 'sizes'] as const;
 
 export const useUi = create<UiState>((set) => ({
   theme: store.get<Theme>('kr.theme', 'dark'),
@@ -181,6 +192,7 @@ export const useUi = create<UiState>((set) => ({
   overview: store.get('kr.overview', true),
   diskLook: store.get<DiskLook>('kr.diskLook', 'mimir') === 'c64' ? 'c64' : 'mimir',
   libraryIn: libraryInOf(store.get<unknown>('kr.libraryIn', 'tab')),
+  libFolded: libFoldedAtStart(),
   autoMerge: store.get('kr.autoMerge', true),
   learnRoutines: store.get<unknown>('kr.learnRoutines', true) !== false,
   asmSuggest: store.get<unknown>('kr.asmSuggest', true) !== false,
