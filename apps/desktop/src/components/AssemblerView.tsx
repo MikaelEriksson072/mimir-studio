@@ -13,7 +13,7 @@ import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
 import { attachFormatAssist, formatLinesNow } from '../monaco/format-assist';
 import { attachedCartFor, type AttachedCart, AsmC64, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, asmRoutineAt, asmTestLines, asmLoopAt, asmLoopLeft, debugLiveData, profileRows, RunTrace, type ScriptDebugLive, runAsmTests, asmZeroPage, type ZpMap, asmLint, type AsmLint, ASM_TEMPLATES, asmTemplateFile, type AsmTemplateFile, hardwareInclude, type AsmTemplateId, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, C64Pace, C64_TURBO, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type RasterBeam, type VicLineUse, type VicWriteMark, type VicSpriteShow, type Roms, type VicScreen } from '@mimir/core';
 import { asmEncodingAt, asmNames, CART_KEYS_TRIED, commentLabelAt, debugCommandText, ultimateDiskType } from '@mimir/core';
-import { asmScriptBlockAt, asmScriptBlocks, blockWorld, checkScript, scriptBlockEdited, scriptBlockJob, scriptBlockRun, scriptBlockStates, type AsmScriptBlock, type BlockScript, type BlockWorld, type ScriptBlockPlan, type ScriptTemplate, type UserScript, type Vfs } from '@mimir/core';
+import { asmScriptBlockAt, asmScriptBlocks, blockWorld, checkScript, scriptBlockEdited, scriptBlockJob, scriptBlockRun, scriptBlockStates, type AsmScriptBlock, type BlockScript, type BlockWorld, type ScriptBlockPlan, type ScriptBlockStatus, type ScriptTemplate, type UserScript, type Vfs } from '@mimir/core';
 import { runScriptInWorker, stopScript } from '../lib/scriptrun';
 import type { BlockRan, BlockScriptChoice } from './AsmScriptBlock';
 import { newWatchState, RunBack, VIC_SCREEN, type BackEnd, type BackFrame, type BackStops, type FilmMarks } from '@mimir/core';
@@ -36,7 +36,8 @@ import { asmMachineOf, NO_TABS, useAssembler, type AsmBreakInfo, type AsmMachine
 import { runDebugCommands } from '../lib/scriptdebug';
 import { useAsmLink, type AsmBuilt, type AsmDropped, type AsmInsert, type AsmSidChoice } from '../store/asmlink';
 import { runScreenSize, useScripts } from '../store/scripts';
-import { CODE_LIB_PART, codeLibPartOf, useUi, type RunIn } from '../store/ui';
+import { CODE_LIB_PART, DOCK_ROOM, SCRIPTS_PART, codeLibPartOf, dockParts, scriptsPartOf, useUi, type RunIn } from '../store/ui';
+import { AsmScriptsDock, SCRIPTS_DOCK } from './AsmScriptsDock';
 import { ultimateDo, ultimateName, ultimateWindow, useUltimate } from '../lib/ultimate';
 import { Splitter } from './Splitter';
 import { DebugPanel, regsOf, type DebugRegs } from './ScriptDebug';
@@ -608,6 +609,9 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     const files = Object.entries(quiet).filter(([p]) => ASM_SOURCE.test(p)).map(([path, text]) => ({ path, text }));
     try { return scriptBlockStates(blockWorld(check, files, lang), scriptBlocks.blocks, n => blockScripts.find(s => s.name === n) ?? null); } catch { return []; }
   }, [scriptBlocks, check, blockScripts, lang]); // eslint-disable-line react-hooks/exhaustive-deps
+  // (the rows of Scripts in the code at the list's foot: every block, as it stands when that can be told)
+  const scriptRows = useMemo<ScriptBlockStatus[]>(() => scriptBlocks.blocks.map(b => blockStates.find(x => x.block === b)
+    ?? { block: b, state: 'unknown', msg: 'how it stands cannot be told yet', script: blockScripts.find(s => s.name === b.script) ?? null }), [scriptBlocks, blockStates, blockScripts]);
   // the likely mistakes (spec 10.7, asm-lint.ts): of the last check that assembled, in the project's own sources
   const lintLast = useRef<AsmLint[] | null>(null);
   const lint = useMemo(() => {
@@ -3276,7 +3280,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   /** (`label`: the name a comment block is for, the label of the caret's line or the next one below; `startComment`: the kind is Comment) */
   const [blockAsk, setBlockAsk] = useState<{ kind?: AsmBlockKind; lib?: LibraryRef | null; path: string; side: boolean; enc: string; startScript?: boolean; label: string; startComment?: boolean;
     sb?: { text: string; at: number; block: AsmScriptBlock | null; world: BlockWorld; vfs: Vfs; check: AsmCheck | null } | null } | null>(null);
-  const askBlock = (kind?: AsmBlockKind, lib?: LibraryRef, comment?: boolean) => {
+  const askBlock = (kind?: AsmBlockKind, lib?: LibraryRef, comment?: boolean, script?: boolean) => {
     const a = act(), p = a.path;
     if (dbgRef.current) { toast('Stop debugging first: the code cannot change while it is debugged', 'warn'); return; }
     if (!p || !(p in textsRef.current) || !ASM_SOURCE.test(p)) { toast('Open a source to put the block in: it goes where the caret is', 'warn'); return; }
@@ -3285,7 +3289,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     // (a script block: the sources as they are now; a new one goes before the script block the caret is in, not into it)
     const n = main ? blockNow() : null, inside = n ? asmScriptBlockAt(asmScriptBlocks(n.files).blocks, p, line) : null;
     const text = m?.getValue() ?? textsRef.current[p] ?? '';
-    setBlockAsk({ kind, lib: lib ?? null, path: p, side: a.side, enc: asmEncodingAt(text, line, lang), label: commentLabelAt(text, line, lang), ...(comment ? { startComment: true } : {}),
+    setBlockAsk({ kind, lib: lib ?? null, path: p, side: a.side, enc: asmEncodingAt(text, line, lang), label: commentLabelAt(text, line, lang), ...(comment ? { startComment: true } : {}), ...(script ? { startScript: true } : {}),
       sb: n ? { text: n.texts[p] ?? '', at: inside ? inside.line : line, block: null, world: n.world, vfs: n.vfs, check: n.check } : null });
   };
   /* ---- script blocks (spec 10.7): a block of the source that calls a script and holds the tables it gave ---- */
@@ -3357,6 +3361,8 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   /** Run again: the script block on a line of a file run as the source has it, and its lines written anew. Lines changed
    *  by hand are not written over from here: the block's dialog asks. */
   const blockRunning = useRef(false);
+  /** the block whose script runs now (`file:line` of its @script): its row in Scripts in the code shows it */
+  const [blockBusy, setBlockBusy] = useState<string | null>(null);
   const rerunScriptBlock = async (file: string, line: number) => {
     if (dbgRef.current) { toast('Stop debugging first: the code cannot change while it is debugged', 'warn'); return; }
     if (blockRunning.current) { toast('A script block is running: wait for it', 'info'); return; }
@@ -3367,13 +3373,29 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     if (!s) { toast(`No script is called "${b.script}" (JavaScript or Python, in the project or the library): Edit… over the block chooses another`, 'warn'); return; }
     if (scriptBlockEdited(text0, b)) { toast(`The lines of the script block ${b.script} were changed by hand since the script wrote them: its dialog asks before they are written over`, 'info'); editScriptBlock(file, line); return; }
     blockRunning.current = true;
+    setBlockBusy(`${file}:${b.line}`);
     try {
       const { plan } = await scriptBlockRun(scriptBlockJob(n.world, b, s), { vfs: n.vfs, main, args }, inputs => runBlockScript(s, inputs, n.check));
       if (!plan.ok) { toast(`The script block ${b.script} was not written: ${plan.problems[0] ?? 'it could not be run'}${plan.problems.length > 1 ? ` (and ${plan.problems.length - 1} more: Edit… over the block shows them)` : ''}`, 'warn'); return; }
       if (plan.newText === text0) { toast(`The script block ${b.script} is as its script and inputs make it: nothing changed`, 'ok'); return; }
       applyScriptBlock(plan, file, text0, `script block ${b.script}`);
     } catch (e) { toast(`The script block ${b.script} could not be run: ${errorText(e)}`, 'err'); }
-    finally { blockRunning.current = false; }
+    finally { blockRunning.current = false; setBlockBusy(null); }
+  };
+  /* ---- Scripts in the code (spec 10.7, Skriptblocken i fillistan): the blocks at the foot of the file list ---- */
+  /** a block's row clicked: its source opened at its first line, the caret there */
+  const goScriptBlock = (file: string, line: number) => openFile(file, { line });
+  /** a block's ▶: shown in its source, and its script run as Run again runs it */
+  const runListedBlock = (file: string, line: number) => { openFile(file, { line }); void rerunScriptBlock(file, line); };
+  const scriptRowMenu = (x: number, y: number, r: ScriptBlockStatus) => {
+    const b = r.block, mine = blockScripts.find(s => s.name === b.script)?.from === 'project';
+    onMenu(x, y, [
+      // (while another block runs, Run says to wait for it)
+      { label: 'Run', icon: 'play', run: () => runListedBlock(b.file, b.line) },
+      { label: 'Go to the block', icon: 'doc', run: () => goScriptBlock(b.file, b.line) },
+      { label: 'Edit…', icon: 'pencil', run: () => { goScriptBlock(b.file, b.line); editScriptBlock(b.file, b.line); } },
+      ...(mine ? [{ sep: true } as MenuItem, { label: `Show the script ${b.script}`, icon: 'script' as const, run: () => onOpenScript(b.script) }] : []),
+    ]);
   };
   /** the script block the caret is in: run again, or its dialog */
   const blockAtCaret = (runIt: boolean) => {
@@ -4052,7 +4074,21 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   const listW = ui.listW;
   // the macro and code libraries at the list's foot: open, and how much of its height they take (spec 10.8)
   const libOpen = useUi(s => s.codeLibDock), libPart = useUi(s => s.codeLibPart);
+  // the script blocks of the sources over them (spec 10.7, Skriptblocken i fillistan): open, and their part; the two
+  // open together are made smaller alike when they would leave the files too little (dockParts)
+  const sdockOpen = useUi(s => s.scriptsDock), sdockPart = useUi(s => s.scriptsPart);
+  const parts = dockParts(sdockOpen ? sdockPart : null, libDock != null && libOpen ? libPart : null);
   const listRef = useRef<HTMLDivElement | null>(null);
+  /** an edge at the list's foot dragged (`d`: pixels down since the last move): the part under it grows as the edge
+   *  goes up, as far as the other one open leaves the files room; both are kept as they show, so the edge follows the
+   *  pointer */
+  const dragDock = (d: number, which: 'scripts' | 'lib') => {
+    const h = listRef.current?.clientHeight, u = useUi.getState();
+    if (!h) return;
+    const lib = libDock != null && u.codeLibDock, both = lib && u.scriptsDock, now = dockParts(u.scriptsDock ? u.scriptsPart : null, lib ? u.codeLibPart : null);
+    if (which === 'scripts') u.set({ scriptsPart: scriptsPartOf(Math.min(both ? DOCK_ROOM - now.lib : 1, now.scripts - d / h)), ...(both ? { codeLibPart: codeLibPartOf(now.lib) } : {}) });
+    else u.set({ codeLibPart: codeLibPartOf(Math.min(both ? DOCK_ROOM - now.scripts : 1, now.lib - d / h)), ...(both ? { scriptsPart: scriptsPartOf(now.scripts) } : {}) });
+  };
   return (
     <div className={cx('scripts asm-ws', !active && 'asm-hidden')}>
       {ui.listFolded
@@ -4060,7 +4096,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
           <button className="icon-btn" onClick={() => ui.set({ listFolded: false })} aria-label="Unfold the file list" title="Unfold the list of the folder's files"><Icon name="side-show" size={16} /></button>
           <button className="icon-btn" onClick={() => newIn(shown ? parentOf(shown) : '', 'file')} aria-label="New file" title="New file"><Icon name="plus" size={15} /></button>
         </div>
-        : <div ref={listRef} className={cx('scr-list asm-list', libDock != null && 'has-lib', libDock != null && libOpen && 'lib-open')} style={{ width: listW, '--dock-part': libPart } as CSSProperties}>
+        : <div ref={listRef} className={cx('scr-list asm-list has-lib', ((libDock != null && libOpen) || sdockOpen) && 'lib-open')} style={{ width: listW, '--dock-part': parts.lib, '--sdock-part': parts.scripts } as CSSProperties}>
           <div className="asm-top">
             <span className="asm-folder" title={dir}><Icon name="folder" size={13} />{folder.name}</span>
             <button className="icon-btn" aria-label="The folder" title="The project's folder: show it in the file manager, read its files again" onClick={e => { const r = e.currentTarget.getBoundingClientRect(); folderMenu(r.left, r.bottom + 2); }}><Icon name="more" size={15} /></button>
@@ -4081,10 +4117,13 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
               onOpen={(p, keep, inSplit) => { if (inSplit && state !== 'fallback' && p in textsRef.current) showSide(p); else openFile(p, { keep }); }} onToggle={p => ui.setExpanded(dir, expanded.has(p) ? [...expanded].filter(x => x !== p) : [...expanded, p])}
               onMenu={rowMenu} onEdit={n => void named(n)} />}
           {folder.more && <p className="muted small asm-tree-empty">The folder has more files than the list holds.</p>}
+          {/* the script blocks of the sources, over the libraries: open, their edge dragged as the libraries' is */}
+          {sdockOpen && <Splitter dir="h" className="dock-split" label={`The height of ${SCRIPTS_DOCK}`} title={`Drag: how much of the file list ${SCRIPTS_DOCK} takes. A double-click: back to ${Math.round(SCRIPTS_PART * 100)}%`}
+            onDrag={d => dragDock(d, 'scripts')} onReset={() => useUi.getState().set({ scriptsPart: SCRIPTS_PART })} />}
+          <AsmScriptsDock rows={scriptRows} main={main} running={blockBusy} onGo={goScriptBlock} onRun={runListedBlock} onMenu={scriptRowMenu} onNew={() => askBlock(undefined, undefined, false, true)} />
           {/* the libraries at the foot: open, their edge dragged for more or less of the list's height */}
           {libDock != null && libOpen && <Splitter dir="h" className="dock-split" label="The height of Macros and code" title={`Drag: how much of the file list Macros and code takes. A double-click: back to ${Math.round(CODE_LIB_PART * 100)}%`}
-            onDrag={d => { const h = listRef.current?.clientHeight; if (h) useUi.getState().set({ codeLibPart: codeLibPartOf(useUi.getState().codeLibPart - d / h) }); }}
-            onReset={() => useUi.getState().set({ codeLibPart: CODE_LIB_PART })} />}
+            onDrag={d => dragDock(d, 'lib')} onReset={() => useUi.getState().set({ codeLibPart: CODE_LIB_PART })} />}
           {libDock}
         </div>}
       {!ui.listFolded && <Splitter dir="v" className="asm-list-split" onDrag={d => ui.set({ listW: Math.max(160, Math.min(700, useAssembler.getState().listW + d)) })} />}

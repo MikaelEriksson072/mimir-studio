@@ -396,3 +396,106 @@ test('a script block where the caret is inside a { }: the dialog says where the 
     await shot(page, 'script-block-top-level');
   });
 });
+
+test('Scripts in the code at the foot of the Assembler\'s file list, over Macros and code: the script blocks of the sources with how each stands, a click goes to a block in its source, ▶ runs it, its menu has Edit… and the script', async ({ workDir: work, app, page }) => {
+  const dir = join(work, 'sbdock');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'main.asm'), 'BasicUpstart2(start)\n.const STEPS = 8\nstart:  rts\n#import "tables.asm"\n');
+  // a block written by hand in another source, calling a script the project does not have yet
+  writeFileSync(join(dir, 'tables.asm'), ['// the tables the scripts make', '// @script table_sine', '// @in  count = STEPS', '// @in  high  = 100', '// @out sine  = wave', '// @endscript', ''].join('\n'));
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await page.locator('.scr-editor .view-lines').waitFor();
+  const editor = page.locator('.scr-editor'), insert = page.getByRole('dialog', { name: 'Insert block' }), own = page.getByRole('dialog', { name: 'Script block' });
+  const list = page.locator('.asm-list');
+  const dock = list.getByRole('region', { name: 'Scripts in the code', exact: true });
+  const line = dock.getByRole('button', { name: 'Scripts in the code', exact: true });
+  const libDock = list.getByRole('region', { name: 'Macros and code', exact: true });
+  const rows = dock.getByRole('list', { name: 'The script blocks' }).getByRole('listitem');
+  const tables = () => readFileSync(join(dir, 'tables.asm'), 'utf8'), mainText = () => readFileSync(join(dir, 'main.asm'), 'utf8');
+
+  await test.step('folded: a line over Macros and code with how many blocks the sources have and how many are not as their scripts make them', async () => {
+    await expect(line).toHaveAttribute('aria-expanded', 'false');
+    await expect(line).toHaveText(/^Scripts in the code\s*1\s*1$/);
+    await expect(line.locator('.asd-need.bad')).toHaveAttribute('aria-label', '1 of them is not as its script and inputs make it');
+    const d = (await dock.boundingBox())!, l = (await libDock.boundingBox())!;
+    expect(Math.abs(d.y + d.height - l.y)).toBeLessThan(2);
+    expect(d.height).toBeLessThan(40);
+  });
+
+  await test.step('opened: the block, broken while no script has its name, its tooltip says why', async () => {
+    await line.click();
+    await expect(line).toHaveAttribute('aria-expanded', 'true');
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first().getByRole('button', { name: 'table_sine, tables.asm line 2: cannot run' })).toHaveAttribute('title', /no script is called "table_sine"/);
+    await expect(rows.first().getByRole('button', { name: 'table_sine, tables.asm line 2: cannot run' })).toHaveAttribute('title', /@in  count = STEPS\n@in  high = 100\n@out sine = wave/);
+    // (one file: no file's name over its blocks)
+    await expect(dock.locator('.asd-file')).toHaveCount(0);
+    // about 30% of the list, at the foot over the libraries' line
+    const d = (await dock.boundingBox())!, l = (await list.boundingBox())!;
+    expect(d.height / l.height).toBeGreaterThan(0.2);
+    expect(d.height / l.height).toBeLessThan(0.4);
+  });
+
+  await test.step('+ is Insert block with the kind Script: a block from a template in main.asm, and the script is the project\'s', async () => {
+    await editor.locator('.view-lines').click();
+    await expect(editor.locator('.inputarea')).toBeFocused();
+    await page.keyboard.press('Control+End');
+    await dock.getByRole('button', { name: 'New script block' }).click();
+    await expect(insert.getByRole('radio', { name: 'Script' })).toHaveAttribute('aria-checked', 'true');
+    await insert.getByLabel('Script', { exact: true }).selectOption({ label: 'Sine table, for a script block · JavaScript' });
+    await insert.getByLabel('Input count', { exact: true }).fill('4');
+    await insert.getByLabel('Input high', { exact: true }).fill('100');
+    await insert.getByRole('button', { name: 'Run and insert' }).click();
+    await expect(insert).toBeHidden();
+    await expect.poll(mainText).toContain('// @script table_sine');
+    // both files' blocks, the main file's first, each under its file's name
+    await expect(rows).toHaveCount(2);
+    await expect(dock.locator('.asd-file')).toHaveText(['main.asm', 'tables.asm']);
+    await expect(rows.nth(0).getByRole('button', { name: /^table_sine, main\.asm line \d+: up to date$/ })).toBeVisible();
+    await expect(rows.nth(1).getByRole('button', { name: 'table_sine, tables.asm line 2: not run yet' })).toBeVisible();
+    await expect(rows.nth(1).locator('.asd-outs')).toHaveText('wave');
+  });
+
+  await test.step('a click on a block goes to it: its source in the editor, the caret on its @script line', async () => {
+    await rows.nth(1).getByRole('button', { name: /^table_sine, tables\.asm line 2/ }).click();
+    await expect(page.getByRole('tab', { name: 'tables.asm' })).toHaveAttribute('aria-selected', 'true');
+    await expect(editor.locator('.line-numbers.active-line-number')).toHaveText('2');
+  });
+
+  await test.step('▶ runs the block\'s script and writes its lines; the row says it is up to date', async () => {
+    await rows.nth(1).getByRole('button', { name: 'Run the script block table_sine (tables.asm line 2)' }).click();
+    await expect(toast(page, /the script block table_sine: wave \(8 bytes\)/)).toBeVisible();
+    await expect.poll(tables).toContain('wave:');
+    expect(tables()).toContain('        .byte $32, $55, $64, $55, $32, $0f, $00, $0f\n');
+    expect(tables()).toMatch(/\/\/ @generated [0-9a-f]{8} [0-9a-f]{8}/);
+    await expect(rows.nth(1).getByRole('button', { name: 'table_sine, tables.asm line 2: up to date' })).toBeVisible();
+    await shot(page, 'script-block-dock');
+  });
+
+  await test.step('a row\'s menu: Run, Go to the block, Edit… (the block\'s dialog), Show the script', async () => {
+    await rows.nth(0).click({ button: 'right' });
+    for (const n of ['Run', 'Go to the block', 'Edit…', 'Show the script table_sine']) await expect(page.getByRole('menuitem', { name: n, exact: true })).toBeVisible();
+    await page.getByRole('menuitem', { name: 'Edit…', exact: true }).click();
+    await expect(own.getByLabel('Script', { exact: true })).toHaveValue('table_sine');
+    await expect(own.getByLabel('Input count', { exact: true })).toHaveValue('4');
+    await expect(page.getByRole('tab', { name: 'main.asm' })).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('Escape');
+    await expect(own).toBeHidden();
+  });
+
+  await test.step('Macros and code opened too: both over the files, the files keep their part of the list; folded again, the line has no count of blocks to run', async () => {
+    await libDock.getByRole('button', { name: 'Macros and code', exact: true }).click();
+    await expect(libDock.getByRole('button', { name: 'Macros and code', exact: true })).toHaveAttribute('aria-expanded', 'true');
+    const l = (await list.boundingBox())!, d = (await dock.boundingBox())!, m = (await libDock.boundingBox())!, tree = (await page.getByRole('tree', { name: 'Files' }).boundingBox())!;
+    expect(d.y + d.height).toBeLessThanOrEqual(m.y + 2);
+    expect(tree.height / l.height).toBeGreaterThan(0.1);
+    await expect(rows).toHaveCount(2);
+    await shot(page, 'script-block-dock-both');
+    await libDock.getByRole('button', { name: 'Macros and code', exact: true }).click();
+    await line.click();
+    await expect(line).toHaveAttribute('aria-expanded', 'false');
+    await expect(line).toHaveText(/^Scripts in the code\s*2$/);
+  });
+});

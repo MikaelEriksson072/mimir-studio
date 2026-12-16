@@ -3,6 +3,8 @@ import { create } from 'zustand';
 import { asmFormatRules, commentPrefs, DEFAULT_PACK, MONITOR_PER_ROW, type AsmFormatRules, type BlockKind, type CommentPrefs, type MonitorMode, type MonitorPerRow, type PackPrefs } from '@mimir/core';
 import { store } from '../lib/util';
 import { bitmapWindowOf, spriteColsOf } from '../lib/gfxview';
+import { CODE_LIB_PART, SCRIPTS_PART, codeLibPartOf, scriptsPartOf } from '../lib/dockparts';
+export { CODE_LIB_PART, DOCK_ROOM, SCRIPTS_PART, codeLibPartOf, dockParts, scriptsPartOf } from '../lib/dockparts';
 
 export type Theme = 'dark' | 'light';
 export type EditorTab = 'listing' | 'drive' | 'source' | 'spec' | 'gfx' | 'mem' | 'scripts' | 'git' | 'library' | 'asm' | 'guide' | 'cheats';
@@ -138,6 +140,11 @@ interface UiState {
   codeLibDock: boolean;
   /** how much of the file list's height they take while open (CODE_LIB_PART at first, dragged on their edge); kept */
   codeLibPart: number;
+  /** the script blocks of an Assembler project's sources at the foot of its file list, over Macros and code (spec
+   *  10.7, Skriptblocken i fillistan): open, upward over the files, or only their line; kept */
+  scriptsDock: boolean;
+  /** how much of the file list's height they take while open (SCRIPTS_PART at first, dragged on their edge); kept */
+  scriptsPart: number;
   /** the Blocks view's folders (a block type each) opened in this run; not persisted: every folder is closed when the app starts */
   blkOpen: BlockKind[];
   /** the user's own bookmark colours, for every project: eight places, each #rrggbb or empty */
@@ -166,14 +173,7 @@ function libFoldedAtStart(): boolean {
   return store.get<unknown>('kr.tab', 'listing') === 'library' && store.get<unknown>('kr.sidePanel', true) === false;
 }
 
-/** the part of the Assembler's file list the macro and code libraries take while open at its foot, at first */
-export const CODE_LIB_PART = 0.6;
-/** a part kept or dragged, within what leaves both the libraries and the files room (a fifth of the list at least) */
-export function codeLibPartOf(v: unknown): number {
-  return typeof v === 'number' && Number.isFinite(v) ? Math.min(0.85, Math.max(0.2, v)) : CODE_LIB_PART;
-}
-
-const PERSIST = ['theme', 'tab', 'sidePanel', 'panelOpen', 'inspector', 'welcome', 'heatFit', 'gutter', 'cycles', 'offsets', 'textCols', 'gfxPictures', 'dataGraphs', 'autoUnpack', 'followQuicksave', 'startScreen', 'overview', 'diskLook', 'libFolded', 'autoMerge', 'learnRoutines', 'asmSuggest', 'formatAssist', 'asmFormat', 'commentBlocks', 'quickPack', 'newProjectGit', 'runIn', 'codeLibDock', 'codeLibPart', 'bmColors', 'gfx', 'mon', 'sizes'] as const;
+const PERSIST = ['theme', 'tab', 'sidePanel', 'panelOpen', 'inspector', 'welcome', 'heatFit', 'gutter', 'cycles', 'offsets', 'textCols', 'gfxPictures', 'dataGraphs', 'autoUnpack', 'followQuicksave', 'startScreen', 'overview', 'diskLook', 'libFolded', 'autoMerge', 'learnRoutines', 'asmSuggest', 'formatAssist', 'asmFormat', 'commentBlocks', 'quickPack', 'newProjectGit', 'runIn', 'codeLibDock', 'codeLibPart', 'scriptsDock', 'scriptsPart', 'bmColors', 'gfx', 'mon', 'sizes'] as const;
 
 export const useUi = create<UiState>((set) => ({
   theme: store.get<Theme>('kr.theme', 'dark'),
@@ -210,6 +210,8 @@ export const useUi = create<UiState>((set) => ({
   sideOpen: [],
   codeLibDock: store.get<unknown>('kr.codeLibDock', false) === true,
   codeLibPart: codeLibPartOf(store.get<unknown>('kr.codeLibPart', CODE_LIB_PART)),
+  scriptsDock: store.get<unknown>('kr.scriptsDock', false) === true,
+  scriptsPart: scriptsPartOf(store.get<unknown>('kr.scriptsPart', SCRIPTS_PART)),
   blkOpen: [],
   bmColors: bmColorsOf(store.get<unknown>('kr.bmColors', [])),
   gfx: gfxPrefs(store.get<Partial<GfxPrefs>>('kr.gfx', {})),

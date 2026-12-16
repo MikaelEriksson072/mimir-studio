@@ -1082,6 +1082,11 @@ script with the inputs as the source has them now and writes them anew, **Edit�
 over the block also says how it stands: as its script and inputs make it, not run yet, or that its script or an input
 has changed since it was run (a build then says so too, and takes the tables as they are).
 
+All the blocks of the sources are listed at the foot of the Assembler's file list, over *Macros and code*, in
+**Scripts in the code**: folded, a line with how many there are and how many are not as their scripts make them;
+opened, a row a block with how it stands, its script and its labels. A click on a row goes to the block in its source,
+its ▶ runs the script as Run again does, and its right-click has *Edit…* and the script itself.
+
 A block cannot do harm to the source:
 
 - a run changes the block's own lines and nothing else. What else the script asks for (files, a build, changes to the

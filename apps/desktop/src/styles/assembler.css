@@ -175,6 +175,31 @@
 .asm-list.lib-open > .asm-tree { min-height: 60px; }
 .asm-list > .dock-split { height: 4px; margin-bottom: -4px; background: transparent; }
 .asm-list > .dock-split:hover { background: var(--accent); }
+/* Scripts in the code, over Macros and code (spec 10.7, Skriptblocken i fillistan; AsmScriptsDock.tsx): the script
+   blocks of the sources, its own part of the list (--sdock-part) while open, a row a block as the files' rows */
+.asm-list > .cl-dock.asd-dock.open { flex: 0 1 calc(var(--sdock-part, 0.3) * 100%); min-height: 96px; }
+.asd-list { flex: 1; min-height: 0; overflow: auto; padding: 0 6px 8px; }
+.asd-file { display: flex; align-items: center; gap: 5px; height: 22px; padding-left: 6px; overflow: hidden; color: var(--fg-3); font: 11px var(--font-code); white-space: nowrap; }
+.asd-file > span { overflow: hidden; text-overflow: ellipsis; }
+.asd-file > .icon { flex: none; }
+.asm-row.asd-row { padding-right: 2px; cursor: default; }
+.asd-go { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; height: 100%; padding: 0 2px 0 6px; border: 0; border-radius: 5px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.asd-go:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--accent); }
+.asd-state { flex: none; color: var(--fg-3); }
+.asd-state.ok { color: var(--ok); }
+.asd-state.stale, .asd-state.edited { color: var(--warn); }
+.asd-state.broken { color: var(--err); }
+.asd-name { flex: 0 1 auto; min-width: 2ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); }
+.asd-outs { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-3); font-size: 11px; }
+.asd-line { flex: none; margin-left: auto; color: var(--fg-3); font-size: 11px; }
+.asd-run { flex: none; width: 22px; height: 22px; color: var(--fg-3); }
+.asd-row:hover .asd-run:not(:disabled), .asd-run:focus-visible { color: var(--ok); }
+.asd-run:disabled { opacity: 0.35; }
+.asd-row.busy .asd-run { color: var(--accent); opacity: 1; }
+.asd-empty { margin: 4px 6px; }
+.asd-need { flex: none; margin-left: auto; padding: 0 5px; border-radius: 8px; background: color-mix(in srgb, var(--warn) 22%, transparent); color: var(--warn); font: 600 10.5px var(--font-code); letter-spacing: 0; }
+.asd-need.bad { background: color-mix(in srgb, var(--err) 22%, transparent); color: var(--err); }
+.cl-dock.asd-dock:not(.open) .cl-dock-toggle .asd-need + .lib-n { margin-left: 6px; }
 .asm-row { display: flex; align-items: center; gap: 5px; min-width: 0; height: 24px; padding-right: 4px; border-radius: 5px; cursor: pointer; color: var(--fg-2); font: 12px var(--font-code); outline: none; }
 .asm-row:hover { background: var(--row-hover); color: var(--fg); }
 .asm-row:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }

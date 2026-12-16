@@ -183,6 +183,7 @@ mimir-studio/
 │     ├─ components/{AssemblerView, AsmTree, AsmOutput}.tsx   Assemblern: filerna bredvid koden, Run, Debug (10.7)
 │     ├─ components/AsmBlockDialog.tsx   Insert block: sprites, charset, bitmap, skärm, musik, data (bytes, ord, lo/hi-tabeller), text i källan (10.7)
 │     ├─ components/AsmScriptBlock.tsx   Skriptblock: Insert blocks slag Script, ett skripts inputs och outputs, tabellerna det ger (10.7)
+│     ├─ components/AsmScriptsDock.tsx   Scripts in the code: källornas skriptblock längst ner i Assemblerns fillista, hoppa dit, kör (10.7)
 │     ├─ components/AsmRelease.tsx       Release: bygget som D64, TAP, CRT eller PRG, packat eller inte (10.7)
 │     ├─ components/AsmExport.tsx        Export: programmet, ett adressområde eller en fil som .bin, .prg, .asm, VICE-etiketter, C, BASIC … (10.7)
 │     ├─ components/HwRegisterTip.tsx    rutan med ett I/O-registers bitar, en vektor eller en ROM-rutins parametrar i listningen (14.3)
@@ -5123,6 +5124,27 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     och tar tabellerna som de står), raderna ändrade för hand, eller varför det inte kan köras. *Run again* kör med
     källan som den står nu och skriver raderna på nytt, som ett ångra-steg. Paletten (F1 i editorn) har *Script block:
     run again* och *Script block: edit…* för blocket markören står i.
+  - **Skriptblocken i fillistan** (`components/AsmScriptsDock.tsx`, 2026-12-16). Användaren: "I assembler/file ovanför
+    macro/code, gör en liknande folder till aktiva scripts i asm koden. Gör att man aktivera ett skript, och hoppa till
+    skriptet i asm filen." Längst ner i Assembler-flikens fillista, ovanför *Macros and code* (10.8), står **Scripts in
+    the code**: källornas skriptblock, som NPM Scripts står längst ner i VS Codes Explorer. Hopfälld är den en rad med en
+    pil, namnet och hur många block källorna har, och före antalet ett märke med hur många som inte är som deras skript
+    och inputs gör dem (inte körda, inaktuella, ändrade för hand; rött när något inte kan köras). Ett klick öppnar den
+    uppåt över filerna: 30 % av listan, kanten dras för mer eller mindre (en åttondel till 85 %; ett dubbelklick: 30 %
+    igen), och raden har då **+** (Insert block med slaget Script, där markören står) i stället för antalet. En rad per
+    block: hur det står (en ikon, samma som linsen över blocket säger), skriptets namn, etiketterna dess outputs får och
+    `@script`-radens nummer; med block i flera filer står filens namn över dess block (huvudfilen först, sedan efter
+    namn). Rutan när man pekar på en rad har filen och raden, hur blocket står, dess `@in` och `@out`. **Ett klick på
+    raden hoppar till blocket**: dess källa i editorn och markören på `@script`-raden. **▶ aktiverar skriptet**: blocket
+    visas och körs som *Run again* kör det (raderna skrivs på nytt, ett ångra-steg; ändrade för hand öppnar dialogen
+    först), och raden visar en snurra medan det kör (de andra ▶ väntar). Högerklick: *Run*, *Go to the block*, *Edit…*
+    (blockets dialog) och, för ett skript i projektet, *Show the script …* (Scripts-fliken). Utan block säger listan vad
+    ett skriptblock är och har en länk till Insert block → Script. Öppet eller hopfällt och höjden sparas
+    (`kr.scriptsDock`, `kr.scriptsPart`). Är både den och biblioteken öppna tar de sina delar så länge de tillsammans
+    lämnar filerna en fjärdedel av listan, annars görs båda lika mycket mindre (`dockParts`); en kant som dras då följer
+    pekaren. Mina val, inte användarens ord: att "aktivera" är att köra blocket (som NPM Scripts i VS Code kör ett
+    skript), namnet *Scripts in the code* (inte bara *Scripts*, som är en flik), att listan alltid finns i ett
+    Assembler-projekt (också utan block), märket med antalet att köra, 30 % som början, + i huvudet och menyn.
   - **Det som skyddar** (`scriptBlockPrepare`, `scriptBlockFinish`, `scriptBlockRun`): (1) en körning ändrar bara
     blockets egna rader; vad skriptet annars ber om (filer, bygge, ändringar i projektet eller programmet) görs inte och
     sägs; (2) varje input kontrolleras mot sin typ innan skriptet körs, varje output när den ges, och saknas eller
@@ -7288,7 +7310,8 @@ mapparna läses och skrivs bara av huvudprocessen (`electron/main/code-library.t
   (inte Enter: ett Enter som öppnade dialogen från paletten fick inte spara den). Rader i en fil utanför projektets mapp
   (läses bara, 10.7) går att lägga till som andra.
 - **Längst ner i Assemblerns fillista.** I ett Assembler-projekt har biblioteken ingen knapp i aktivitetsfältet och ingen
-  vy i sidopanelen: de står längst ner i Assembler-flikens fillista, som Outline i VS Code (2026-12-15, användarens
+  vy i sidopanelen: de står längst ner i Assembler-flikens fillista (under *Scripts in the code*, källornas skriptblock,
+  10.7), som Outline i VS Code (2026-12-15, användarens
   önskan: "flytta macro/code menyn från vänstra panelen, till en knapp längst ner … som i vs code. När man trycker på den
   expanderar macro/code … uppåt", och när de först hamnade längst ner i Explorer: "inte explorer fönstret, det ska vara
   i assembler fönstret(längst ner på fil listan"). Hopfällda är de en rad vid listans fot: en pil uppåt, *Macros and code*
