@@ -205,6 +205,7 @@ mimir-studio/
 │  ├─ src/asm-release.ts           Assemblern: Release-avbilderna (disk, band, cartridge, PRG) och när LOAD och RUN inte startar programmet (10.7)
 │  ├─ src/asm-export.ts            Assemblern: Export-formaten och en källfil med importerna inlagda (10.7)
 │  ├─ src/asm-c64.ts               Assemblern i hela C64:an: Sindris C64, start med RUN, bilden rad för rad, tangentbordet (10.7)
+│  ├─ src/asm-snapshot.ts          Assemblern: en snapshot i biblioteket av bygget (buildHash), Debug vidare från den (10.6, 10.7)
 │  ├─ src/asm-blocks.ts            Assemblerns block: markeringarna i källan, ett nytt blocks rader (Insert block) (10.7)
 │  ├─ src/asm-script-blocks.ts     Assemblerns skriptblock: @script … @endscript i källan, inputs lästa, raderna skrivna och kontrollerade (10.7)
 │  ├─ src/script-block.ts          Skriptblockens typer och skriptets `block`: @in/@out, värden mot typ, bytes (10.3, 10.7)
@@ -4940,7 +4941,9 @@ filformat, indexet) står i `packages/core/src/library.ts`; mappen läses och sk
     minnet, som är snapshotens: programmet kan ha packat upp eller ändrat sig sedan det laddades). Debuggerns rad säger
     *the whole C64, gone on with from the snapshot*, och meddelandet *Debugging from …: the C64 as the snapshot has
     it*. SID-registren läggs nu tillbaka också när *Debug* går vidare från ett projekts egen VICE-snapshot (förut var
-    de noll tills programmet skrev dem).
+    de noll tills programmet skrev dem). C64-skärmen visar från start bilden snapshoten hade (2026-12-16: MIMIR-modulens
+    bild, `snapshotPicture`, läggs i den ritande VIC:ens bild, `AsmC64Options.picture`; förut var skärmen svart ovanför
+    strålen tills VIC:en ritat den igen), i båda debuggrarna.
     - **Den ersätter det som pågår** (2026-12-16, användarens önskan: "när man öppnar ett snapshot från library, ska
       den ersätta pågående debug/re-assembler. Om det finns osparad data, låt då användaren få chansen att spara"):
       snapshoten tar platsen för programmet i fönstret och för den *Debug* som pågår, som *Open as a project* nedan, och
@@ -4952,6 +4955,32 @@ filformat, indexet) står i `packages/core/src/library.ts`; mappen läses och sk
       öppna projektets namn, som `saveSnapshot` skrev det) tar bara debuggerns plats: programmet debuggas från den med
       sin listning, sina namn, brytpunkter och watchpoints och sin disk i driven, och debuggerns snapshots finns kvar.
       Annars skulle man lämna sitt eget projekt för att gå tillbaka till ett ögonblick i det.
+    - **I Assemblerns debugger** (2026-12-16, användarens önskan: "undersök om snapshots i Assemblerns debugger kan
+      startas från library", sedan "Bygg det"): i ett Assembler-projekt debuggas en snapshot av **programmet som
+      källorna bygger nu** i Assemblerns debugger, med källornas rader, namn, brytpunkter och watchpoints, och projektet
+      är kvar öppet (`debugLibrarySnapshot` → `useAsmLink.request('debug', { snap })` → `AssemblerView.debugFromSnap` →
+      `startDebug` med `snap`: `new AsmC64(check, { roms, disk, resume, sid })`). Assemblerns flik visas, meddelandet
+      säger *Debugging from …: the C64 as the snapshot has it, at $0814, main.asm line 6*, och raden under verktygsfältet
+      *Debugging in the whole C64, gone on with from the snapshot …*. Den `Debug` som pågår stoppas, och dess snapshots
+      som inte är sparade frågas om först (`askFirst` med `debug`: rutan säger *Debugging from … takes the place of the
+      Debug it is of*; programmet är kvar, så arbetet frågas inte om).
+      - **Minnet är snapshotens.** `AsmC64` med `resume` lägger inte längre programmets PRG över RAM:et (förut gjorde
+        den det): det som körningen räknat och skrivit i programmets egna bytes är kvar som när snapshoten togs, och
+        körningen går vidare cykel för cykel som originalet. Re-assemblerns filer (`also`) läggs som förut.
+      - **Är den av det här bygget?** (`asmSnapshotStart` i `packages/core/src/asm-snapshot.ts`) En snapshot tagen i
+        Assemblerns debugger har bygget den togs av i sin anteckning (`SnapshotNote.build`: `buildHash`, FNV-1a över
+        programmets bytes och deras adresser, `DebugSnap.build` → `saveSnapshot`). Samma bygge: den går. Ett annat
+        (källorna ändrade sedan, en byte flyttad eller ändrad; en kommentar ändrar inget): *The sources changed since the
+        snapshot was taken*. En snapshot utan bygge (en äldre av Mimirs, en från VICE av det byggda programmet) går efter
+        minnet: CPU:n får inte stå mitt i en instruktion som bygget har, och minnet får sakna högst en fjärdedel (minst 2)
+        av byggets instruktioner där bygget har dem (kod som skriver över sig själv).
+      - **Mitt val:** en snapshot av **projektet** (`from.project` är projektets namn) som inte passar bygget debuggas
+        inte, och projektet lämnas inte för den: meddelandet säger varför och att *Open as a project* öppnar den i
+        re-assemblern. En snapshot av ett annat program tar som förut projektets plats. Beslutet tas med källornas
+        kontroll som den är nu (`useAsmLink.checkNow`, inte `check` som följer 350 ms senare), och Assemblern
+        kontrollerar igen innan den startar.
+      - Hela C64:an behövs (utan VICE:s ROM:ar säger meddelandet det); en cartridge som är ansluten läggs inte i
+        snapshotens C64 (meddelandet säger det); disken läggs i en drive som just slagits på, som i re-assemblern.
   - **Open as a project** öppnar snapshoten som en `.vsf` öppnas (13.7), i stället för programmet i fönstret: dess RAM
     från `$0200` som fil, analyserad, med koden CPU:n stod i som ingång (*Loaded … from a Mimir snapshot "Five" of a
     C64, PC $0815*; `Snapshot.mimir` säger att den är Mimirs); *Debug* går vidare från den när den startas. I ett
@@ -4976,8 +5005,14 @@ filformat, indexet) står i `packages/core/src/library.ts`; mappen läses och sk
     library*, snapshoten i programmets plats med *Debug* från den, en snapshot av programmet i fönstret utan fråga)
     och *a snapshot of the library opened in an Assembler project closes the project, …* (`assembler.spec.ts`: en
     VICE-snapshot lagd i biblioteket för hand, Assemblerns osparade snapshot, *Do not save*, projektfilen orörd).
+    Assemblerns: `packages/core/test/asm-snapshot.test.ts` (bygget som hash, i anteckningen; vidare från en snapshot
+    av bygget med minnet som körningen lämnade det; inte från ett annat bygge; utan bygge efter minnet, en flyttad kod
+    och en VICE-snapshot av ett annat program; ingen snapshot, källor som inte assembleras) och e2e *a snapshot of the
+    library of the program the sources build is debugged in the Assembler: …* (`assembler.spec.ts`: sparad i
+    Assemblern, *Debug from it* vid sin rad med X som det var och projektet öppet, frågan om Assemblerns osparade
+    snapshot, *Do not save*, koden ändrad och snapshoten inte debuggad).
   - Inte byggt: driven, datasetten och en cartridge i filen (egna moduler bredvid `MIMIR` är platsen för dem), en
-    fil som VICE säkert läser, *Debug from it* i Assemblerns debugger, snapshots i skriptens `library`.
+    fil som VICE säkert läser, snapshots i skriptens `library`.
 - **IPC.** `library:list`, `library:add`, `library:update`, `library:remove`, `library:reveal`, `library:pick` (13.4);
   sidan anger alltid en fil med sort och rent filnamn i sortens mapp, aldrig en sökväg, och huvudprocessen kontrollerar
   det (`isLibraryFileName`).

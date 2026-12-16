@@ -173,6 +173,8 @@ describe.skipIf(!roms)('a snapshot of the whole C64 as a file', () => {
     const p = reasmDebugProgram(A, {}, { snapshot: vsf });
     if ('problem' in p) throw new Error(p.problem);
     expect([p.start, p.entry, p.files]).toEqual(['snapshot', a.cpu.pc, []]);
+    // (the picture the screen had goes with it: the C64 screen shows it from the start)
+    expect(p.picture).toEqual(a.picture(true).pixels);
     expect(p.sid?.[0x18]).toBe(0x0f);
     const b = reasmC64(p, { roms: roms! });
     expect(stands(b)).toEqual(stands(a));

@@ -971,6 +971,26 @@ writes, VIC registers at a place, the load timeline and going back in time) work
 see [Debugging in Mimir's C64](08-debugger.md). In a narrow window the keys are hidden on the buttons and shown in
 their tooltips.
 
+### Snapshots from the library
+
+A snapshot you save to the library from the Assembler's **Snapshots** box remembers which build of your program it
+was taken of. Later, even on another day, **Debug from it** in the library (or a double-click on its card) goes on
+from that moment in the Assembler's own debugger: the whole C64 as the snapshot has it, at its line in your sources,
+with your names, breakpoints and watchpoints. The project stays open.
+
+- **Memory as it was**: what the run had counted and written, also into your program's own bytes, is kept. Your build
+  is not loaded over it.
+- **Only the same build**: if you have changed the code since (a byte moved or changed), a message says the sources
+  changed since the snapshot was taken, and nothing else happens. Comments and layout do not count. **Open as a
+  project** still opens the snapshot in the re-assembler (the Assembler project is then closed).
+- **A snapshot without a build** (an older one, or one VICE saved of your program) is accepted when its memory holds
+  your build's instructions where the build puts them.
+- **A Debug going on** is stopped first; its snapshots that are not in the library are asked about before they go.
+- A snapshot of another program takes the place of the project, as described in
+  [the library](05-graphics-memory-library.md#using-what-you-keep).
+- It needs the whole C64 (VICE's ROMs). A cartridge attached to Mimir's C64 is not in the snapshot's C64, and a disk
+  goes into a drive that has just been switched on.
+
 ### Where the run is
 
 The line the PC is on is marked in the code, and the editor switches to the file where the run stops. When the run is

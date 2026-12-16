@@ -17,6 +17,7 @@ import { asmScriptBlockAt, asmScriptBlocks, blockWorld, checkScript, scriptBlock
 import { runScriptInWorker, stopScript } from '../lib/scriptrun';
 import type { BlockRan, BlockScriptChoice } from './AsmScriptBlock';
 import { newWatchState, RunBack, VIC_SCREEN, type BackEnd, type BackFrame, type BackStops, type FilmMarks } from '@mimir/core';
+import { asmSnapshotStart, buildHash, type AsmSnapshotStart } from '@mimir/core';
 import { asmOnProjectDisk, asmProjectDisk, loadStopChoices, loadStopText, sameLoadStop, type LoadStop } from '@mimir/core';
 import { asmDriveCode, asmLineStatement, asmRunLineAt, asmRunOf, assembleIn, drivePeek, DRIVE_RAM_END, MODE_LEN, OPC, tidyDriveBreaks, type AsmDriveBlock, type AsmDriveRow } from '@mimir/core';
 import type { MediaTimeline, ScriptAssemblerData, ScriptAssemblerRequest, ScriptDebugRequest, Settings } from '@mimir/core';
@@ -308,7 +309,8 @@ function NewFolderForm({ parent: parent0, onCreate, onCancel, name: name0 = '', 
 const NO_WATCHPOINTS: readonly AsmWatchpoint[] = [], NO_SQUARES: readonly AsmScreenStop[] = [], NO_NAMES: ReadonlyMap<string, number> = new Map();
 /** the bytes of a watchpoint whose values are kept from before a step */
 const WATCH_SHOWN = 8;
-interface Debugging { m: ScriptMachine | AsmC64; c: AsmCheck; prev: DebugRegs | null; attach?: AttachedCart | null; hits: Map<Addr, number>; watch: WatchState; watchHit: WatchHit | null; screenHit: ScreenHit | null; watched: Map<Addr, number> | null }
+/** a Debug: its machine, the check it runs, … (`snap`: the name of the library's snapshot it went on from) */
+interface Debugging { m: ScriptMachine | AsmC64; c: AsmCheck; prev: DebugRegs | null; attach?: AttachedCart | null; snap?: string; hits: Map<Addr, number>; watch: WatchState; watchHit: WatchHit | null; screenHit: ScreenHit | null; watched: Map<Addr, number> | null }
 
 const NO_BOOKMARKS: Record<string, AsmBookmark> = {};
 /** how long after the last key the bookmarks' new lines are kept in the project */
@@ -707,6 +709,10 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   // the program the sources make, to the project's views (Graphics, Memory, the inspector, the Explorer): the last check
   // that assembled, a moment after it (the analysis of it runs in its worker), and only when it is another program
   const sent = useRef<{ key: string; prog: AsmProgram } | null>(null);
+  // (the check as it is now, for what is decided by the sources as they are: App's Debug from a library snapshot)
+  const checkRef = useRef(check);
+  checkRef.current = check;
+  useEffect(() => { useAsmLink.getState().set({ checkNow: () => (checkRef.current?.ok ? checkRef.current : null) }); return () => useAsmLink.getState().set({ checkNow: () => null }); }, []);
   useEffect(() => {
     const link = useAsmLink.getState();
     link.set({ assembles: !!check?.ok });
@@ -2181,8 +2187,9 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   const [breaksAsk, setBreaksAsk] = useState(0);
   const startDebugRef = useRef<(go: boolean, until?: Addr | null) => Promise<unknown>>(() => Promise.resolve());
   /** (`as`: the machine for this run only, Run in Mimir's C64's; missing: the one Debug is set to run in; `byCart`: it
-   *  is started anew because a cartridge was attached to Mimir's C64 or detached, which was said then) */
-  const startDebug = async (andGo = false, until: Addr | null = null, as?: AsmMachineKind, byCart = false) => {
+   *  is started anew because a cartridge was attached to Mimir's C64 or detached, which was said then; `snap`: a
+   *  snapshot of the library it goes on from, found to be of this build (debugFromSnap): the whole C64 as it has it) */
+  const startDebug = async (andGo = false, until: Addr | null = null, as?: AsmMachineKind, byCart = false, snap?: { name: string; fit: AsmSnapshotStart }) => {
     if (dbgRef.current || building.current || starting.current) return;
     // (a new run goes forwards: it has no past to go back in yet)
     useDebugDir.getState().setBack(false);
@@ -2215,8 +2222,9 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     if (kind === 'c64') {
       try {
         // started as from READY (RUN or SYS typed), stopped at its first instruction; the screen beside the code shows it
-        attach = useC64Cart.getState().cart;
-        const whole = m = new AsmC64(c, { roms: roms.current!, disk: inDrive?.bytes ?? null, ...(attach ? { cart: attachedCartFor(attach, c.asm.written) } : {}) });
+        // (a snapshot has no cartridge in it to go on in: one attached is left out of its C64)
+        attach = snap ? null : useC64Cart.getState().cart;
+        const whole = m = new AsmC64(c, { roms: roms.current!, disk: inDrive?.bytes ?? null, ...(snap ? { resume: snap.fit.resume, sid: snap.fit.sid, picture: snap.fit.picture } : attach ? { cart: attachedCartFor(attach, c.asm.written) } : {}) });
         // (the disk's name, for the timeline and the disk map; the stops on loads; a run set back in time that goes on
         // puts in the disks that were put in, and the Explorer follows)
         whole.media?.name(inDrive?.bytes ?? null, inDrive?.name ?? null);
@@ -2229,6 +2237,10 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
         // (while a run backwards goes on: it ends where the machine stands)
         whole.onNewRun = () => { if (backRun.current) backCut.current = true; queueMicrotask(() => { if (dbgRef.current?.m === whole) showPic(whole, !busyRef.current); }); };
         whole.keepPast(useScripts.getState().c64.back && useScripts.getState().c64.loads);
+        if (snap) {
+          const l = asmLineAt(c, snap.fit.pc), held = useC64Cart.getState().cart;
+          toast(`Debugging from ${snap.name}: the C64 as the snapshot has it, at $${h4(snap.fit.pc)}${l ? `, ${l.file} line ${l.line}` : ''}${inDrive ? ', the disk in a drive just switched on' : ''}${held ? `; ${held.text} is not in its C64 (a snapshot has no cartridge in it)` : ''}`, 'info');
+        }
         setC64({ open: true });
       } catch (e) { toast(errorText(e), 'err'); return; }
     } else {
@@ -2240,7 +2252,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     // (the trace of the last instructions and what ran: a script reads them, debug.live)
     m.cover ??= new Uint16Array(c.asm.written.length);
     m.trace ??= new RunTrace();
-    const d: Debugging = { m, c, prev: null, attach, hits: new Map(), watch: newWatchState(), watchHit: null, screenHit: null, watched: null };
+    const d: Debugging = { m, c, prev: null, attach, ...(snap ? { snap: snap.name } : {}), hits: new Map(), watch: newWatchState(), watchHit: null, screenHit: null, watched: null };
     screensTo(m);
     driveTo.current = null; driveTold.current = null; driveStopsTo(m, c);
     setDbg(d); dbgRef.current = d;
@@ -2248,6 +2260,22 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     stopped(d);
     if (until != null && m.cpu.pc !== until) go(x => x.cpu.pc === until);
     else if (andGo) go(null, false, m instanceof AsmC64);
+  };
+  /** Debug from a snapshot of the library (spec 10.7, Debug från en snapshot i biblioteket): the whole C64 as the
+   *  snapshot has it, with the sources' lines, names and breakpoints, when it was taken of the program they build now
+   *  (asmSnapshotStart: its note's build, else its memory); it takes the place of the Debug going on (App asked about
+   *  that Debug's snapshots first). Nothing changes when it cannot: the toast says why. */
+  const debugFromSnap = async (s: { vsf: Uint8Array; name: string }) => {
+    if (building.current || starting.current) return;
+    if (!check?.ok) { toast(`${s.name} cannot be debugged now: the program does not assemble in Mimir`, 'warn'); return; }
+    if (check.cpus.length) { toast(`The program is written for the ${check.cpus.join(' and ')} (.cpu): Mimir's debugger runs a 6510, as the C64 has`, 'warn'); return; }
+    const fit = asmSnapshotStart(check, s.vsf);
+    if ('problem' in fit) { toast(`${s.name} cannot be debugged in the Assembler: ${fit.problem.replace(/^./, x => x.toLowerCase())}`, 'warn'); return; }
+    starting.current = true;
+    try { if (!roms.current) roms.current = (await kr?.c64Roms().catch(() => null)) ?? null; } finally { starting.current = false; }
+    if (!roms.current) { toast(`${s.name} is a snapshot of the whole C64: Debug from it needs VICE's ROMs (set VICE in Settings → Toolchain)`, 'warn'); return; }
+    if (dbgRef.current) stopDbg(true);
+    await startDebug(false, null, 'c64', false, { name: s.name, fit });
   };
   /** on until `stop` holds, a breakpoint's line is next, or the run ends; in parts, so the window keeps drawing (the
    *  whole C64 with `live`: in the C64's time at the CPU speed picked in its screen's head, slower than it, its own or
@@ -2579,7 +2607,8 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     const mod = /^(Control|Shift|Alt)/, held = [...heldKeys.current];
     if (!m.past?.back && held.some(([code]) => mod.test(code))) m.setKeys(c64Held(held.filter(([code]) => !mod.test(code)).map(([code, key]) => ({ code, key }))));
     const l = asmLineAt(d.c, m.cpu.pc), where = `$${h4(m.cpu.pc)}${l ? `, ${l.file} line ${l.line}` : ''}`;
-    const snap = takeDebugSnap('asm', d, m, null, secondsText(m.cycles), where, name);
+    // (the build it is of, kept in its file: a Debug from it in the library goes on only while the sources build the same)
+    const snap = takeDebugSnap('asm', d, m, null, secondsText(m.cycles), where, name, buildHash(d.c.check));
     if (!snap) return `There are ${SNAPS_MOST} snapshots, as many as are kept: remove one first (Snapshots, beside Stop)`;
     toast(`${snap.name} taken at ${snap.time}, ${where}: Snapshots beside Stop sets the C64 back to it`, 'ok');
     return snap;
@@ -2648,6 +2677,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     // (the list of breakpoints asked for with its key: its tab under the code, its rows taking the keyboard)
     if (ask.what === 'breaks') { ui.set({ outTab: 'breaks', outFolded: false, outOpen: true }); setBreaksAsk(n => n + 1); return; }
     if (ask.what === 'screen') { openScreenEd(false); return; }
+    if (ask.what === 'debug' && ask.snap) { void debugFromSnap(ask.snap); return; }
     if (ask.what === 'run') void run(); else if (ask.what === 'build') void doBuild(false); else if (ask.what === 'block') askBlock(ask.kind, ask.lib, ask.comment); else if (ask.what === 'debugger') void runInDebugger(); else if (ask.what === 'write') { if (ask.changes) void writeBytes(ask.changes); } else if (ask.what === 'drop') { if (ask.files) void dropFiles(ask.files, ask.at ?? null); } else if (ask.what === 'log') { if (ask.text) setBuild(b => (b ? { ...b, log: `${b.log}\n\n${ask.text}` } : b)); ui.set({ outTab: 'build', outFolded: false }); } else if (ask.what === 'disk') openDisk(null); else if (ask.what === 'blockType') { if (ask.markKind) setBlockType(ask.markKind, ask.markEnc ?? null); } else if (ask.what === 'blockMc') { if (ask.mcs?.length) setBlockMc(ask.mcs); } else void startDebug();
   }, [ask]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { useAsmLink.getState().set({ building: !!build?.running }); }, [build?.running]);
@@ -4303,7 +4333,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
         </div>
         {dbg && (dbg.m instanceof AsmC64
           // (a line, the rest behind its ?: spec 10.7, Debuggerns anteckningar)
-          ? <p className="scr-howto scr-dbg-note" role="note"><Icon name="info" size={13} /><span className="scr-dbg-line">{dbg.m.cartStart && dbg.m.cartStart !== 'ready' ? `Debugging in the whole C64, ${dbg.m.cartHow()}.` : `Debugging in the whole C64${dbg.m.cartStart ? ` (${dbg.m.cartHow()})` : ''}: ${dbg.m.typed} was typed at READY and the program stopped at its first instruction.`}</span>
+          ? <p className="scr-howto scr-dbg-note" role="note"><Icon name="info" size={13} /><span className="scr-dbg-line">{dbg.snap ? `Debugging in the whole C64, gone on with from the snapshot ${dbg.snap}: its memory, CPU, VIC, SID and CIAs as it has them, nothing typed.` : dbg.m.cartStart && dbg.m.cartStart !== 'ready' ? `Debugging in the whole C64, ${dbg.m.cartHow()}.` : `Debugging in the whole C64${dbg.m.cartStart ? ` (${dbg.m.cartHow()})` : ''}: ${dbg.m.typed} was typed at READY and the program stopped at its first instruction.`}</span>
             <HelpTip label="How debugging works here" align="right" onClose={() => ed.current?.focus()}>It runs in Sindri, with VICE's ROMs. <b>Continue</b> runs it in the C64's time (at the CPU speed picked in the screen's head) with the screen live; click the screen and type to use the C64's keyboard. The code cannot be changed until you stop; a click left of a line number sets a breakpoint.</HelpTip></p>
           : <p className="scr-howto scr-dbg-note" role="note"><Icon name="info" size={13} /><span className="scr-dbg-line">Debugging in Mimir's 6510{machineKind === 'c64' ? ', memory only, as VICE\'s ROMs were not found' : ''}: the code cannot be changed until you stop.</span>
             <HelpTip label="How debugging works here" align="right" onClose={() => ed.current?.focus()}>{machineKind === 'c64' ? 'Set VICE in Settings → Toolchain for the whole C64. ' : ''}A click left of a line number sets a breakpoint. It has no ROMs or I/O: the KERNAL's printing routines are done on the C64 screen.</HelpTip></p>)}

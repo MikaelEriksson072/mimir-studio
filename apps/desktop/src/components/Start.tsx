@@ -138,6 +138,8 @@ interface UnsavedWorkProps {
   work?: boolean;
   /** the names of the debugger's snapshots that are in no library: they go with the program `what` takes the place of */
   snaps?: readonly string[];
+  /** the snapshots go with the Debug they are of, the program staying (Debug starts from `what`, a snapshot) */
+  debug?: boolean;
   onSave: () => void;
   onDiscard: () => void;
   onClose: () => void;
@@ -146,7 +148,7 @@ interface UnsavedWorkProps {
 /** "The work is not saved": work without a project, with changes that are in no project, about to be replaced, or a
  *  program whose debugger has snapshots that are in no library. Save puts the snapshots in the library and makes a
  *  project of the work first */
-export function UnsavedWorkModal({ name, what, left, work = true, snaps = [], onSave, onDiscard, onClose }: UnsavedWorkProps) {
+export function UnsavedWorkModal({ name, what, left, work = true, snaps = [], debug = false, onSave, onDiscard, onClose }: UnsavedWorkProps) {
   const n = snaps.length, names = n > 3 ? `${snaps.slice(0, 3).join(', ')} and ${n - 3} more` : n > 1 ? `${snaps.slice(0, -1).join(', ')} and ${snaps[n - 1]}` : snaps[0];
   return (
     <Modal title={!work ? (n === 1 ? 'The debugger\'s snapshot is not saved' : 'The debugger\'s snapshots are not saved') : left ? 'The work without a project is not saved' : 'The work is not saved'} onClose={onClose}>
@@ -154,10 +156,10 @@ export function UnsavedWorkModal({ name, what, left, work = true, snaps = [], on
         {work && (left
           ? <p>The work without a project Mimir keeps, <b>{name}</b>, has changes that are in no project. Opening {what} leaves {left} (saved as it is) and makes it the work without a project instead: the changes would be gone.</p>
           : <p><b>{name}</b> is work without a project, and its changes are in no project. Opening {what} takes its place: the changes would be gone.</p>)}
-        {n > 0 && <p className="unsaved-snaps">{n === 1 ? <>The debugger&apos;s snapshot <b>{names}</b> is</> : <>The debugger&apos;s {n} snapshots, <b>{names}</b>, are</>} in no library. Opening {what} takes the place of the program {n === 1 ? 'it is of: it would be' : 'they are of: they would be'} gone.</p>}
+        {n > 0 && <p className="unsaved-snaps">{n === 1 ? <>The debugger&apos;s snapshot <b>{names}</b> is</> : <>The debugger&apos;s {n} snapshots, <b>{names}</b>, are</>} in no library. {debug ? <>Debugging from {what} takes the place of the Debug {n === 1 ? 'it is of: it would be' : 'they are of: they would be'} gone.</> : <>Opening {what} takes the place of the program {n === 1 ? 'it is of: it would be' : 'they are of: they would be'} gone.</>}</p>}
         <p className="muted">{work
           ? `Save as a project puts the work in a folder of its own${n ? `, and the ${n === 1 ? 'snapshot' : 'snapshots'} in the library's Snapshots,` : ''} and ${what} opens after that.`
-          : `Save to the library keeps ${n === 1 ? 'it' : 'them'} as ${n === 1 ? 'a file' : 'files'} of the library's Snapshots, to debug from again another day, and ${what} opens after that.`}</p>
+          : `Save to the library keeps ${n === 1 ? 'it' : 'them'} as ${n === 1 ? 'a file' : 'files'} of the library's Snapshots, to debug from again another day, and ${debug ? `Debug starts from ${what}` : `${what} opens`} after that.`}</p>
       </div>
       <div className="modal-foot"><span className="grow" /><button className="btn" onClick={onClose}>Cancel</button><button className="btn" onClick={onDiscard}>Do not save</button><button className="btn primary" autoFocus onClick={onSave}>{work ? 'Save as a project…' : 'Save to the library'}</button></div>
     </Modal>

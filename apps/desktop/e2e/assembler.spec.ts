@@ -5391,3 +5391,100 @@ test('a snapshot of the library opened in an Assembler project closes the projec
     await expect(tools).toHaveCount(1);
   });
 });
+
+test('a snapshot of the library of the program the sources build is debugged in the Assembler: its lines, the project left open; the Debug going on goes, its snapshot in no library asked about first; a snapshot of another build of the project is not debugged', async ({ workDir: work, userData, app, page }) => {
+  // (the user: "undersök om snapshots i Assemblerns debugger kan startas från library" — "Bygg det")
+  const vice = 'C:/C64/VICE';
+  const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };
+  test.skip(!process.env.C64_ROMS && !found(), 'needs VICE\'s ROMs');
+  const dir = join(work, 'asmsnap');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'main.asm'), [
+    'BasicUpstart2(start)', 'start:', '        ldx #5', 'loop:   jsr count', '        dex', '        bne loop', 'done:   jmp done',
+    'count:  inc times', '        rts', 'times:  .byte 0', '',
+  ].join('\n'));
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  const dbgPanel = page.getByRole('complementary', { name: 'Debugger' });
+  const status = dbgPanel.getByRole('status'), regs = dbgPanel.getByRole('table', { name: 'Registers' });
+  const tools = page.getByRole('group', { name: 'Debugging' });
+  const step = tools.getByRole('button', { name: /^Step/ });
+  const snaps = tools.getByRole('button', { name: 'Snapshots' }), box = page.getByRole('dialog', { name: 'Snapshots' });
+  const taken = box.getByRole('list', { name: 'Snapshots taken' }).getByRole('listitem');
+  const lib = join(userData, 'library', 'Snapshots');
+  const card = page.locator('.lib-tab .lib-card[title^="asmsnap - Second pass.vsf"]');
+  const ask = page.getByRole('dialog', { name: 'The debugger\'s snapshot is not saved' });
+  const asmTab = page.locator('.main-tabs').getByRole('tab', { name: 'Assembler' });
+  const fromIt = /^Debugging from Second pass: the C64 as the snapshot has it, at \$\w{4}, main\.asm line 6/;
+
+  await test.step('the whole C64 debugged once round the loop, a snapshot there named and saved to the library, the Debug stopped', async () => {
+    await asmRunsIn(page, 'c64');
+    await page.getByRole('button', { name: /^Debug/ }).click();
+    await expect(status).toContainText('main.asm line 3', { timeout: 30_000 });
+    for (const line of [4, 8, 9, 5, 6]) { await step.click(); await expect(status).toContainText(`main.asm line ${line}`); }
+    await expect(regs.getByRole('row', { name: /^X/ })).toContainText('$04');
+    await page.locator('.scr-editor .view-lines').click();
+    await page.keyboard.press('Control+F9');
+    await expect(toast(page, /^Snapshot 1 taken at \d+\.\d+ s, \$\w{4}, main\.asm line 6/)).toBeVisible();
+    await snaps.click();
+    await taken.first().getByRole('button', { name: 'Rename Snapshot 1' }).click();
+    await box.getByLabel('Name of Snapshot 1').fill('Second pass');
+    await box.getByLabel('Name of Snapshot 1').press('Enter');
+    await taken.first().getByRole('button', { name: 'Save Second pass to the library' }).click();
+    await expect(toast(page, /^Second pass is saved to the library: Snapshots\\asmsnap - Second pass\.vsf/)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await tools.getByRole('button', { name: 'Stop' }).click();
+    await expect(tools).toHaveCount(0);
+  });
+
+  await test.step('Debug from it in the library: nothing asked, the Assembler\'s debugger goes on from it at its line, X as it was, the project open', async () => {
+    await page.getByRole('tab', { name: 'Library', exact: true }).click();
+    await card.dblclick();
+    await expect(toast(page, fromIt)).toBeVisible({ timeout: 30_000 });
+    await expect(ask).toHaveCount(0);
+    await expect(asmTab).toHaveAttribute('aria-selected', 'true');
+    await expect(status).toContainText('main.asm line 6');
+    await expect(regs.getByRole('row', { name: /^X/ })).toContainText('$04');
+    await expect(page.getByRole('button', { name: 'Project asmsnap' })).toHaveCount(1);
+    await expect(page.locator('.scr-dbg-note')).toContainText('Debugging in the whole C64, gone on with from the snapshot Second pass');
+    // (it goes on as the run did: back round the loop)
+    await step.click();
+    await expect(status).toContainText('main.asm line 4');
+    expect(readdirSync(lib)).toEqual(['asmsnap - Second pass.vsf']);
+  });
+
+  await test.step('a snapshot of this Debug taken and not saved: Debug from the library asks about it first, Do not save, and the Debug goes on from the library\'s', async () => {
+    await page.locator('.scr-editor .view-lines').click();
+    await page.keyboard.press('Control+F9');
+    await expect(toast(page, /^Snapshot 1 taken at/)).toBeVisible();
+    await page.getByRole('tab', { name: 'Library', exact: true }).click();
+    await card.dblclick();
+    await expect(ask).toContainText('The debugger\'s snapshot Snapshot 1 is in no library. Debugging from Second pass takes the place of the Debug it is of: it would be gone.');
+    await expect(ask).toContainText('Debug starts from Second pass after that');
+    await shot(page, 'asm-library-snapshot-ask');
+    await ask.getByRole('button', { name: 'Do not save' }).click();
+    await expect(status).toContainText('main.asm line 6', { timeout: 30_000 });
+    await expect(regs.getByRole('row', { name: /^X/ })).toContainText('$04');
+    await expect(asmTab).toHaveAttribute('aria-selected', 'true');
+    await shot(page, 'asm-library-snapshot-debug');
+    expect(readdirSync(lib)).toEqual(['asmsnap - Second pass.vsf']);
+    await tools.getByRole('button', { name: 'Stop' }).click();
+  });
+
+  await test.step('the code changed: the snapshot is of another build, and the project is not left for it', async () => {
+    await page.locator('.scr-editor .view-line').first().click();
+    await page.keyboard.press('Control+End');
+    await expect(page.locator('.scr-check')).toContainText('Ready · 28 bytes');
+    await page.keyboard.type('        nop');
+    // (the sources checked again: the build is a byte longer)
+    await expect(page.locator('.scr-check')).toContainText('Ready · 29 bytes');
+    await page.getByRole('tab', { name: 'Library', exact: true }).click();
+    await card.dblclick();
+    await expect(toast(page, /^Second pass is a snapshot of asmsnap that the Assembler cannot debug: the sources changed since the snapshot was taken/)).toBeVisible();
+    await expect(tools).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Project asmsnap' })).toHaveCount(1);
+    await expect(asmTab).toHaveCount(1);
+  });
+});

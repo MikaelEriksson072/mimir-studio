@@ -29,6 +29,8 @@ export interface AsmAsk {
   comment?: boolean;
   kind?: AsmBlockKind; lib?: LibraryRef; text?: string; changes?: AsmByteChange[]; files?: AsmDropped[]; at?: string | null;
   id?: string; dir?: 1 | -1; line?: number; end?: number | null; libKind?: CodeLibKind; libInto?: string; insert?: AsmInsert; template?: AsmTemplateAdd; script?: ScriptAssemblerRequest; debug?: ScriptDebugRequest;
+  /** (debug) a snapshot of the library the Debug goes on from, in the whole C64 as it has it (its file, its name) */
+  snap?: { vsf: Uint8Array; name: string };
 }
 /** a template added (Macros and code → Templates): which, its settings, the SID the music plays (its key) */
 export interface AsmTemplateAdd { id: AsmTemplateId; values: Record<string, number | string>; sid: string | null }
@@ -56,6 +58,9 @@ interface AsmLinkState {
   /** that check (an address's file and line), and whether the sources as they are now assemble */
   check: AsmCheck | null;
   assembles: boolean;
+  /** the check of the sources as the tab has it now (null: none, or it does not assemble): `check` follows it a moment
+   *  later; what is decided by the sources as they are (Debug from a snapshot of the library) asks this (the tab sets it) */
+  checkNow: () => AsmCheck | null;
   /** an address whose line the Assembler tab is to show (`n` tells one request from the next) */
   show: { addr: Addr; n: number } | null;
   /** Run, Build, Debug or Insert block asked for outside the tab (the title bar, F5 on another tab, the palette, the
@@ -111,7 +116,7 @@ interface AsmLinkState {
   /** the main file built (what is not written yet is written first); null: it was not (the tab said why) */
   buildPrg: () => Promise<AsmBuilt | null>;
   set: (p: Partial<Omit<AsmLinkState, 'set' | 'reset' | 'request' | 'showAddr'>>) => void;
-  request: (what: AsmAsk['what'], o?: Pick<AsmAsk, 'markKind' | 'markEnc' | 'mcs' | 'kind' | 'lib' | 'comment' | 'text' | 'changes' | 'files' | 'at' | 'id' | 'dir' | 'line' | 'end' | 'libKind' | 'libInto' | 'insert' | 'template' | 'script' | 'debug'>) => void;
+  request: (what: AsmAsk['what'], o?: Pick<AsmAsk, 'markKind' | 'markEnc' | 'mcs' | 'kind' | 'lib' | 'comment' | 'text' | 'changes' | 'files' | 'at' | 'id' | 'dir' | 'line' | 'end' | 'libKind' | 'libInto' | 'insert' | 'template' | 'script' | 'debug' | 'snap'>) => void;
   showAddr: (addr: Addr) => void;
   /** the project closed: nothing is kept */
   reset: () => void;
@@ -124,9 +129,9 @@ const noData = () => null;
 const NO_PLACE = { cursor: null, sel: null };
 const NO_TEXT = { textFiles: [], linesOf: () => null, titleAt: (file: string, line: number) => `${file}:${line}`, macroDefined: () => null, macroFile: null, tplSids: [], tplTaken: [], tplHw: 'import' as Settings['hwInclude'], caret: null, selection: null, blockTarget: null };
 export const useAsmLink = create<AsmLinkState>(set => ({
-  program: null, check: null, assembles: false, show: null, ask: null, building: false, main: null, sources: [], found: null, ...NO_TEXT, tplWanted: false, notes: [], analysis: null, place: NO_PLACE, live: null, scriptData: noData, debugLive: noData, flush: none, buildPrg: noBuild,
+  program: null, check: null, assembles: false, show: null, ask: null, building: false, main: null, sources: [], found: null, ...NO_TEXT, tplWanted: false, notes: [], analysis: null, place: NO_PLACE, live: null, checkNow: noData, scriptData: noData, debugLive: noData, flush: none, buildPrg: noBuild,
   set: p => set(p),
   request: (what, o) => set(s => ({ ask: { what, n: (s.ask?.n ?? 0) + 1, ...o } })),
   showAddr: addr => set(s => ({ show: { addr, n: (s.show?.n ?? 0) + 1 } })),
-  reset: () => set({ program: null, check: null, assembles: false, show: null, ask: null, building: false, main: null, sources: [], found: null, ...NO_TEXT, notes: [], analysis: null, place: NO_PLACE, live: null, scriptData: noData, debugLive: noData, flush: none, buildPrg: noBuild }),
+  reset: () => set({ program: null, check: null, assembles: false, show: null, ask: null, building: false, main: null, sources: [], found: null, ...NO_TEXT, notes: [], analysis: null, place: NO_PLACE, live: null, checkNow: noData, scriptData: noData, debugLive: noData, flush: none, buildPrg: noBuild }),
 }));

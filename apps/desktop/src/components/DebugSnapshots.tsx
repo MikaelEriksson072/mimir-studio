@@ -18,7 +18,8 @@ import { cx } from '../lib/util';
  *  counts of the run); `time` and `where`, the C64's time and the place of the run in words; `pic`, the screen's
  *  picture then, small (a data URL; null: none could be made); `info`, what a script is given of it (spec 10.3,
  *  debug.live.snapshots: the registers, the memory, the screen as they were); `parts`, the C64 as it stood for a
- *  file of the library (spec 10.6, core's writeSnapshot), and `saved`, the library's file it was saved as. */
+ *  file of the library (spec 10.6, core's writeSnapshot), and `saved`, the library's file it was saved as; `build`,
+ *  the Assembler's: the build of the program it was taken of (core's buildHash), which its file keeps. */
 export interface DebugSnap<R extends object = object, K = unknown> {
   id: number; name: string;
   by: 'reasm' | 'asm';
@@ -27,6 +28,7 @@ export interface DebugSnap<R extends object = object, K = unknown> {
   info: ScriptSnapInfo;
   parts: SnapshotParts;
   saved?: string;
+  build?: string;
 }
 
 /** the snapshots one debugger keeps at the most: each holds what a whole C64 had that the others do not share */
@@ -71,12 +73,12 @@ export function snapPicture(p: VicScreen): string | null {
  * gave it (debug.live.takeSnapshot("name")); a snapshot of the debugger that has the name already is let go, so that a
  * script run again keeps one.
  */
-export function takeDebugSnap<R extends object, K>(by: DebugSnap['by'], run: R, m: AsmC64, kept: K, time: string, where: string, name?: string): DebugSnap<R, K> | null {
+export function takeDebugSnap<R extends object, K>(by: DebugSnap['by'], run: R, m: AsmC64, kept: K, time: string, where: string, name?: string, build?: string): DebugSnap<R, K> | null {
   const mine = debugSnaps(by), old = name ? mine.find(x => x.name === name) : undefined;
   if (mine.length - (old ? 1 : 0) >= SNAPS_MOST) return null;
   const pic = m.picture(true);
   // (what did not change since the last one of this machine is shared with it)
-  const snap: DebugSnap<R, K> = { id: ++lastId, name: name || `Snapshot ${++numbered[by]}`, by, run, s: m.snapshot(mine.find(x => x.s.of === m)?.s ?? null), kept, time, where, pic: snapPicture(pic), info: snapshotInfo(m, pic), parts: m.fileParts() };
+  const snap: DebugSnap<R, K> = { id: ++lastId, name: name || `Snapshot ${++numbered[by]}`, by, run, s: m.snapshot(mine.find(x => x.s.of === m)?.s ?? null), kept, time, where, pic: snapPicture(pic), info: snapshotInfo(m, pic), parts: m.fileParts(), ...(build ? { build } : {}) };
   useSnaps.setState(s => ({ list: [snap as DebugSnap, ...s.list.filter(x => x !== old)] }));
   return snap;
 }

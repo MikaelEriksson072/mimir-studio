@@ -440,7 +440,9 @@ its file.
   taken; **Open as a project** opens it as a VICE snapshot opens: its memory as a program to take apart. Either takes
   the place of the program in the window and of a Debug going on; an Assembler project is closed, saved as it was. A
   snapshot taken of the program that is open is debugged with that program's listing, names and breakpoints instead,
-  and the program stays.
+  and the program stays. In an Assembler project, a snapshot of the program your sources build now is debugged in the
+  Assembler's debugger with your source lines, and the project stays open; one taken before the code changed is not
+  (see [the Assembler](10-assembler.md#snapshots-from-the-library)).
 - **Nothing unsaved is lost without a question**: work without a project that has changes, and snapshots the
   debugger took that are not in the library, are asked about first (**Save as a project…** or **Save to the library**,
   **Do not save**, **Cancel**).

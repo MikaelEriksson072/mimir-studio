@@ -263,7 +263,8 @@ export interface AsmC64DiskLoad { disk: Uint8Array; name: Uint8Array; shown: str
  *  re-assembler's program (reasm-debug.ts) has more: `also`, the files it has besides the PRG (each put in RAM where
  *  it loads, later over earlier); `port` and `io`, $01 and the I/O the program starts in when they are not READY's
  *  (set as its first instruction is about to run); `resume`, a machine to go on from where it was (a VICE snapshot's:
- *  nothing is typed, the program's bytes are put in its RAM and it stands at the snapshot's PC). */
+ *  nothing is typed, the `also` files' bytes are put in its RAM, not the program's PRG, which its RAM has as the run
+ *  left it, and it stands at the snapshot's PC). */
 export interface AsmC64Options {
   roms: Roms; disk?: Uint8Array | null;
   also?: readonly { load: Addr; bytes: Uint8Array }[];
@@ -271,6 +272,9 @@ export interface AsmC64Options {
   resume?: MachineState | null;
   /** with `resume`: the SID's registers as the snapshot has them last written (a snapshot's machine has none) */
   sid?: Uint8Array | null;
+  /** with `resume`: the picture the screen had (a Mimir snapshot's, VIC_SCREEN's size, a colour a pixel), for the part
+   *  of the frame the beam has drawn already: else it is black until the VIC draws it again */
+  picture?: Uint8Array | null;
   /** a tape (.tap) for the datasette, PLAY held down, wound to pulse `at` (missing: its start): a program that goes
    *  on loading from tape finds it there. It is put in as the program is about to run its first instruction. */
   tape?: { tap: Uint8Array; at?: number } | null;
@@ -505,6 +509,8 @@ export class AsmC64 {
       sprites: { dma: z.sprites.dma, display: z.sprites.display, exp: z.sprites.flop, mc: Uint8Array.from(z.sprites.mc), mcBase: Uint8Array.from(z.sprites.base), ptr: Uint8Array.from(z.sprites.pointer), data: Int32Array.from(z.sprites.data) },
     } : null;
     const drawer = this.drawer = new VicBeam({ ram: m.ram, color: m.color, chars: m.chargen }, regs, { clock: m.cycles, line: m.vic.line, cycle: m.vic.lineCycle }, carry);
+    // (a snapshot's picture above the beam, which was drawn before it was taken)
+    if (o.resume && o.picture?.length === drawer.pixels.length) drawer.pixels.set(o.picture);
     this.screens = new ScreenWatch({ ram: m.ram, color: m.color });
     m.onMemWrite = at => { drawer.touch(at); this.wrote = true; };
     // (the writes kept with the instruction that made each, for the marks of the writes; $d012, $d019 and $d01a for
@@ -562,7 +568,9 @@ export class AsmC64 {
         m.ram[0xc3] = 0x01; m.ram[0xc4] = 0x08;
       }
     }
-    if (prg && prg.length > 2) { if (!held) put(load, prg.subarray(2)); end = Math.min(0x10000, load + prg.length - 2); }
+    // (a snapshot's machine has the program in its memory as the run left it: a build put over it would take back what
+    // the run counted and wrote into the program's own bytes; the re-assembler's files are, which carry its patches)
+    if (prg && prg.length > 2) { if (!held && !o.resume) put(load, prg.subarray(2)); end = Math.min(0x10000, load + prg.length - 2); }
     // (the re-assembler's other files, each where it loads)
     let basicEnd = load === 0x0801 ? end : 0;
     for (const f of o.also ?? []) { if (!held) put(f.load, f.bytes); if (f.load === 0x0801) basicEnd = Math.min(0x10000, f.load + f.bytes.length); }

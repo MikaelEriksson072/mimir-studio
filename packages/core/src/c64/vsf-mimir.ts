@@ -31,8 +31,10 @@ export const MIMIR_MODULE = 'MIMIR';
 const COLOUR_RAM = 761, SPRITES = COLOUR_RAM + 0x400;
 
 /** what a snapshot says of itself: its name, where the run stood (in words), the C64's time then (seconds since the
- *  program started), when it was taken (ms), and the project, the file and the disk or tape it was taken with */
-export interface SnapshotNote { name?: string; where?: string; seconds?: number; taken?: number; project?: string; file?: string; disk?: string }
+ *  program started), when it was taken (ms), the project, the file and the disk or tape it was taken with, and the
+ *  program's build it was taken of (`build`: buildHash of the debugged program's bytes; an Assembler project's Debug
+ *  goes on from it only while its sources build the same, asm-snapshot.ts) */
+export interface SnapshotNote { name?: string; where?: string; seconds?: number; taken?: number; project?: string; file?: string; disk?: string; build?: string }
 
 /** A whole C64 as it stands, for a file (AsmC64.fileParts): Sindri's machine state, the SID's registers, what the
  *  drawing VIC is in now (VicBeam.now), and the picture the screen has (null: none). */
@@ -111,7 +113,7 @@ const num = (v: unknown): number | undefined => (typeof v === 'number' && Number
 /** a note as it is kept: only what a note has, its texts no longer than a file name is */
 export function snapshotNote(v: unknown): SnapshotNote {
   const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>, n: SnapshotNote = {};
-  for (const k of ['name', 'where', 'project', 'file', 'disk'] as const) { const t = str(o[k]); if (t != null) n[k] = t; }
+  for (const k of ['name', 'where', 'project', 'file', 'disk', 'build'] as const) { const t = str(o[k]); if (t != null) n[k] = t; }
   for (const k of ['seconds', 'taken'] as const) { const t = num(o[k]); if (t != null) n[k] = t; }
   return n;
 }
