@@ -81,8 +81,12 @@ function asmInfo(a: AsmProjectInfo): AsmProjectInfo {
     ...(tidyAsmBreakpoints(a.breakpoints).length ? { breakpoints: tidyAsmBreakpoints(a.breakpoints) } : {}),
     ...(tidyAsmWatchpoints(a.watchpoints).length ? { watchpoints: tidyAsmWatchpoints(a.watchpoints) } : {}),
     ...(tidyAsmScreenStops(a.screenStops).length ? { screenStops: tidyAsmScreenStops(a.screenStops) } : {}),
+    ...(tidyDriveBreaks(a.driveBreaks).length ? { driveBreaks: tidyDriveBreaks(a.driveBreaks) } : {}),
   };
 }
+/** breakpoints in the drive's code as they are kept: addresses of its 64 KB once each, in order */
+export const tidyDriveBreaks = (l: readonly number[] | null | undefined): number[] =>
+  [...new Set((Array.isArray(l) ? l : []).filter(a => Number.isInteger(a) && a >= 0 && a <= 0xffff))].sort((a, b) => a - b);
 /** the project's macro file as it is kept: its names once each, `called` only when it is off */
 const asmMacroFile = (m: AsmMacroFile): AsmMacroFile => ({
   file: m.file, macros: [...new Set(m.macros ?? [])], collections: [...new Set(m.collections ?? [])], ...(m.called === false ? { called: false } : {}),
@@ -140,7 +144,7 @@ export function serializeProject(p: Project): SerializedProject {
     ...(p.patches?.length ? { patches: p.patches.map(({ id: _, bytes, old, ...q }) => ({ ...q, bytes: b64enc(bytes), old: b64enc(old) })) } : {}),
     ...(p.userScripts?.length ? { userScripts: p.userScripts.map(({ pads, ...u }) => ({ ...u, pads: pads.map(({ bytes, data, ...d }) => ({ ...d, ...(bytes ? { bytes: b64enc(bytes) } : {}), ...(data ? { data: b64enc(data) } : {}) })) })) } : {}),
     ...(p.cart ? { cart: { name: p.cart.name, data: b64enc(p.cart.crt), ...(p.cart.repaired ? { repaired: p.cart.repaired } : {}) } } : {}),
-    ...(p.asm ? { asm: (({ lang, main, args, bookmarks, macros, breakpoints, watchpoints, screenStops }) => ({ lang, ...(main ? { main } : {}), ...(args ? { args } : {}), ...(bookmarks ? { bookmarks } : {}), ...(macros ? { macros } : {}), ...(breakpoints ? { breakpoints } : {}), ...(watchpoints ? { watchpoints } : {}), ...(screenStops ? { screenStops } : {}) }))(asmInfo(p.asm)) } : {}),
+    ...(p.asm ? { asm: (({ lang, main, args, bookmarks, macros, breakpoints, watchpoints, screenStops, driveBreaks }) => ({ lang, ...(main ? { main } : {}), ...(args ? { args } : {}), ...(bookmarks ? { bookmarks } : {}), ...(macros ? { macros } : {}), ...(breakpoints ? { breakpoints } : {}), ...(watchpoints ? { watchpoints } : {}), ...(screenStops ? { screenStops } : {}), ...(driveBreaks ? { driveBreaks } : {}) }))(asmInfo(p.asm)) } : {}),
     ...(p.ran && (p.ran.starts.length || p.ran.read.length) ? { ran: (({ from, starts, read }) => ({ from, starts: b64enc(starts), read: b64enc(read) }))(packRunSeed(p.ran)) } : {}),
     settings: p.settings,
   };

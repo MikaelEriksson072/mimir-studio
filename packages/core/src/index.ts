@@ -114,7 +114,7 @@ export { makeShowcase, showcaseProject, type ShowcaseProgram } from './showcase'
 // bytes the program copies elsewhere to run there (8.1b)
 export { addReloc, codeWhereLoaded, fileBytesIn, loadAddress, loadRange, moveKeys, moveReloc, relocAt, relocLoadedAt, relocProblem, removeReloc, type RelocKeys } from './relocs';
 export { FORMATTABLE, formatOverride, gfxToData, keepCutTypes, lineMove, markIdOf, markOverride, mergeOverride, mergeRange, moveBlockKeys, moveBytes, moveFrom, resizeBlock, splitBlock, type BlockMerge, type BlockResize, type BlockSplit, type ByteMove, type GfxUnmark, type MarkMerge, type RangeMerge } from './edit';
-export { createProject, demoProject, serializeProject, deserializeProject, projectNameFor, withId, newId, b64enc, b64dec, tidyOrigin, tidyMedia, sameMedia, MEDIA_MAX } from './project';
+export { createProject, demoProject, serializeProject, deserializeProject, projectNameFor, withId, newId, b64enc, b64dec, tidyOrigin, tidyMedia, sameMedia, MEDIA_MAX, tidyDriveBreaks } from './project';
 export { buildScripts, BUILD_SCRIPTS, builtCartridge, cartBuild, cartridgeFiles, expectedCartridge, readme, projectScripts, projectTextFiles, templateScripts, exportFiles, type CartBuild } from './export';
 export {
   BUILT_IN_TEMPLATES, builtInTemplate, fillTemplate, newTemplateName, originalTemplate, placeholdersIn, readTemplate, readTemplateLibrary, renderTemplate,
@@ -126,7 +126,7 @@ export { PY_TEMPLATES } from './script-templates-py';
 export { asmOfLang, assembleIn, codeLabels, codeLines, codeOfLine, commentAt, definedNames, LANG_TITLE, langIs, langOf, LANGS, lineComment, needsTassCpu, setsItsPlace, splitLabel, startsInBlockComment, usedWords, withoutComment } from './code-lang';
 export { asmDebugSources, asmMachineMemory } from './asm-project';
 export { ASM_MAKE, ASM_NEW_KINDS, asmFileKind, asmMakefile, asmMakeProblems, asmNewFileName, asmNewFilePath, asmNewFileText, asmRelDir, type AsmFileKind, type AsmMakeProblem, type AsmNewFileInfo, type AsmNewKind, type AsmNewKindInfo, type AsmTools } from './asm-files';
-export { ASM_SOURCE, ASM_TEXT, asmAddrOf, asmLineSpans, asmPlaceAt, type AsmLineSpan, asmArgCpu, asmArgDefines, asmArgLibdirs, asmCallSite, asmMacroAt, asmMacroAddrs, type AsmMacroPlace, asmDropPath, asmEndText, asmTemplate, asmLineAt, asmMachine, asmStartLine, asmProgram, checkAsm, dataFiles, importsOf, mainFile, sourceLang, type AsmCheck, type AsmProblem, type AsmProgram } from './asm-project';
+export { ASM_SOURCE, ASM_TEXT, asmAddrOf, asmLineSpans, asmPlaceAt, type AsmLineSpan, asmArgCpu, asmArgDefines, asmArgLibdirs, asmCallSite, asmMacroAt, asmMacroAddrs, type AsmMacroPlace, asmDropPath, asmEndText, asmTemplate, asmLineAt, asmRunLineAt, asmRunOf, asmMachine, asmStartLine, asmProgram, checkAsm, dataFiles, importsOf, mainFile, sourceLang, type AsmCheck, type AsmProblem, type AsmProgram } from './asm-project';
 export { asmWriteBytes, type AsmByteChange, type AsmWriteBack } from './asm-write';
 export { asmCode, asmLineCycles, asmLinesRange } from './asm-cycles';
 export { asmNameRefs, asmNames, asmRenameProblem, type AsmNameAt } from './asm-names';

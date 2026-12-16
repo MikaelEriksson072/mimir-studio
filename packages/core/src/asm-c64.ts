@@ -1091,6 +1091,8 @@ export class AsmC64 {
       case 'reset': this.resetNow(); break;
       case 'poke': this.m.write(i.a, i.v); break;
       case 'ram': this.m.ram[i.a] = i.v; break;
+      // (the drive caught up with the C64 first, as a debugger had it when the byte was written)
+      case 'drive': { this.m.syncDrive(); const d = this.m.drive; if (d) d.ram[i.a & 0x7ff] = i.v; break; }
       case 'io': this.ioIs(i.a, i.v); break;
       case 'reg': this.cpu[i.reg] = i.value; break;
       case 'mark': this.wmark = this.m.icount; break;
@@ -1505,6 +1507,16 @@ export class AsmC64 {
   poke(a: Addr, v: number): void { this.m.write(a & 0xffff, v & 0xff); this.wrote = false; this.screens.poked(a & 0xffff); this.past?.note({ kind: 'poke', a: a & 0xffff, v: v & 0xff }); }
   /** a byte of the RAM itself written by hand, whatever is banked in over it (a cheat's: the code it is written over may
    *  be under a ROM or the I/O when it is written) */
+  /** A byte of the 1541's RAM ($0000-$07ff, and its mirrors up to $17ff) given another value by hand: a debugger's, the
+   *  drive's code edited where it stands (caught up with the C64, driveCaughtUp). Kept for going back in time. False:
+   *  no drive, or `a` is not its RAM. */
+  drivePoke(a: Addr, v: number): boolean {
+    const d = this.m.drive;
+    if (!d || (a & 0xffff) >= 0x1800) return false;
+    d.ram[a & 0x7ff] = v & 0xff;
+    this.past?.note({ kind: 'drive', a: a & 0x7ff, v: v & 0xff });
+    return true;
+  }
   pokeRam(a: Addr, v: number): void { this.m.ram[a & 0xffff] = v & 0xff; this.screens.poked(a & 0xffff); this.past?.note({ kind: 'ram', a: a & 0xffff, v: v & 0xff }); }
   /** a byte of the I/O itself written by hand, whatever is banked in at $d000-$dfff when it is written (the screen
    *  editor's: a colour of colour RAM, a register of the VIC, while the program has RAM or the character ROM there).

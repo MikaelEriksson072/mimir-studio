@@ -772,6 +772,9 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .monaco-editor .scr-bp.scr-bp-cond::before { box-shadow: inset 0 0 0 3px var(--err); background: var(--panel); }
 .monaco-editor .scr-bp.scr-bp-cond.scr-bp-off::before { box-shadow: inset 0 0 0 2px var(--err); background: transparent; }
 .monaco-editor .scr-pc-line { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+/* (the line of the program's own drive code the 1541's CPU stands at, while its code is followed beside the code) */
+.monaco-editor .asm-drive-pc-line { background: color-mix(in srgb, var(--hint) 20%, transparent); box-shadow: inset 2px 0 0 var(--hint); }
+.monaco-editor .asm-drive-pc-glyph::after { content: '8'; display: block; margin: 1px 0 0 5px; font: 700 11px/18px var(--font-code); color: var(--hint); }
 .monaco-editor .scr-pc-glyph::after, .monaco-editor .scr-call-glyph::after { content: '▶'; display: block; margin: 1px 0 0 5px; font-size: 12px; line-height: 18px; color: var(--accent-hi); }
 .monaco-editor .scr-call-line { background: color-mix(in srgb, var(--hint) 14%, transparent); }
 /* a Pause lit the line it stopped at (spec 10.7, Pausen visar raden): a band over the PC's mark that flares up twice and

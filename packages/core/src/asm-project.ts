@@ -302,6 +302,33 @@ export function asmAddrOf(c: Pick<AsmCheck, 'files' | 'fileOf' | 'asm'>, file: s
   return null;
 }
 
+/** where the byte the program has at `at` runs, when a `.pseudopc` block (64tass: `.logical`) put it there to run
+ *  at another address (code sent to a 1541's RAM, code copied to its place); null: it runs where it is */
+export function asmRunOf(c: Pick<AsmCheck, 'asm'>, at: Addr): Addr | null {
+  for (const m of c.asm.moved ?? []) { const k = at - m.at; if (k >= 0 && k < m.len) return (m.run + k) & 0xffff; }
+  return null;
+}
+
+/**
+ * Where the instruction that runs at `run` with these `bytes` is in the sources, when it is code the program put in a
+ * `.pseudopc` block (64tass: `.logical`) to run at another address than its bytes have in the program: a fast
+ * loader's drive code sent to a 1541 with M-W, the drive's PC being `run`. The bytes must be the program's for the
+ * instruction, so code the drive got from elsewhere, or that was written over since, is at no line; and two blocks
+ * that run at the same address (a loader's stages sent one after the other) are told apart by them. `at`: where the
+ * bytes are in the program. Null: none.
+ */
+export function asmRunLineAt(c: Pick<AsmCheck, 'files' | 'fileOf' | 'asm'>, run: Addr, bytes: readonly number[]): { file: string; line: number; at: Addr } | null {
+  for (const m of c.asm.moved ?? []) {
+    const k = run - m.run;
+    if (k < 0 || k >= m.len) continue;
+    const at = m.at + k;
+    if (!c.asm.starts[at] || bytes.some((b, i) => c.asm.mem[(at + i) & 0xffff] !== b)) continue;
+    const l = asmLineAt(c, at);
+    if (l) return { ...l, at };
+  }
+  return null;
+}
+
 /** the bytes a line writes: from its first to after its last (a macro's call has its macro's) */
 export interface AsmLineSpan { start: Addr; end: Addr }
 const SPANS = new WeakMap<object, Map<string, Map<number, AsmLineSpan>>>();

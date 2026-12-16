@@ -53,6 +53,8 @@ export type PastInput =
   | { kind: 'poke'; a: number; v: number }
   /** a byte of the RAM itself, whatever is banked in over it (a cheat's) */
   | { kind: 'ram'; a: number; v: number }
+  /** a byte of the 1541's RAM ($0000-$07ff), written by hand (a debugger's: the drive's code edited where it stands) */
+  | { kind: 'drive'; a: number; v: number }
   /** a byte of the I/O itself, whatever is banked in at $d000-$dfff (the screen editor's: colour RAM, the VIC) */
   | { kind: 'io'; a: number; v: number }
   | { kind: 'reg'; reg: 'a' | 'x' | 'y' | 's' | 'p' | 'pc'; value: number }

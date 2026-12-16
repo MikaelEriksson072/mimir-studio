@@ -18,7 +18,7 @@
  * (the program the check gives: else the file a `.file` or an outPrg writes). The desktop app and the CLI can
  * additionally run the real KickAss.jar.
  * ===================================================================== */
-import type { AsmBlock, AsmError, AssembleResult, Vfs } from '../types';
+import type { AsmBlock, AsmError, AsmMoved, AssembleResult, Vfs } from '../types';
 import { BRANCHES, ENC, MODE_LEN, type AddrMode } from '../cpu/opcodes';
 import { parsePsid } from '../c64/psid';
 import { h4 } from '../util/hex';
@@ -122,6 +122,13 @@ export interface AssembleOptions {
 const folderOf = (path: string): string => { const i = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')); return i < 0 ? '' : path.slice(0, i + 1); };
 /** `p` as Kick Assembler finds it from a file at `from`: in that file's folder first, else as it is written (from the
  *  entry file's folder) */
+/** a byte put at `a` to run at `run` (a .pseudopc's, 64tass's .logical's): into the runs of them (AssembleResult.moved) */
+export function movedByte(moved: AsmMoved[], a: number, run: number): void {
+  const l = moved[moved.length - 1];
+  if (l && l.at + l.len === a && l.run + l.len === run) l.len++;
+  else moved.push({ at: a, run, len: 1 });
+}
+
 export function importPath(vfs: Vfs, from: string, p: string): string {
   const dir = folderOf(from);
   if (!dir || /^([A-Za-z]:)?[\\/]/.test(p)) return p;
@@ -613,6 +620,8 @@ export function assemble(vfs: Vfs, entryPath: string, opts: AssembleOptions = {}
   const fileNo = (file: string) => { let i = fileNames.indexOf(file); if (i < 0) i = fileNames.push(file) - 1; return i + 1; };
   // (allFiles: a byte a macro or pseudo command writes, the line of its body that writes it, its file, and the macro)
   const macroLines = all ? new Int32Array(0x10000) : undefined, macroFileOf = all ? new Uint16Array(0x10000) : undefined, macroOf = all ? new Uint16Array(0x10000) : undefined, macroNames: string[] = [];
+  // (the final pass's bytes .pseudopc put elsewhere than they run: AssembleResult.moved)
+  let moved: AsmMoved[] | null = null;
   const macroNo = (name: string) => { let i = macroNames.indexOf(name); if (i < 0) i = macroNames.push(name) - 1; return i + 1; };
   const mine = (st: Stmt) => all || st.file === entryPath;
   /** the line a byte is said to come from: a macro's is the line that calls it (the outermost call) */
@@ -649,6 +658,7 @@ export function assemble(vfs: Vfs, entryPath: string, opts: AssembleOptions = {}
       lines[a] = at.line; if (fresh) starts[a] = 1; if (fileOf) fileOf[a] = fileNo(at.file);
       if (macroLines && calls.length) { macroLines[a] = st.line; macroFileOf![a] = fileNo(st.file); macroOf![a] = macroNo(calls[calls.length - 1].name); }
     }
+    if (off && moved) movedByte(moved, a, pc & 0xffff);
     fresh = false;
     mem[a] = b; written[a] = 1; pc++;
   };
@@ -1112,6 +1122,7 @@ export function assemble(vfs: Vfs, entryPath: string, opts: AssembleOptions = {}
   };
   for (pass = 1; pass <= 12; pass++) { const ch = runPass(false); if (!ch && !unresolved.length && pass > 1) break; }
   pass = 'final';
+  if (all) moved = [];
   runPass(true);
   // the program: <main>.prg, the Default segment; when the code has segments and Default is empty, the file a .file (or
   // an outPrg) writes, the one called <main>.prg first (the build takes that file then)
@@ -1208,6 +1219,7 @@ export function assemble(vfs: Vfs, entryPath: string, opts: AssembleOptions = {}
     mem: out.mem, written: out.written, min, max, errors: once, prg, blocks: blockList, symbols: syms, vars: new Map(root.vars), prints, first: out.first, external,
     lines: out.lines, starts: out.starts, ops: out.ops, ...(out.fileOf ? { fileOf: out.fileOf, fileNames } : {}),
     ...(macroLines && macroNames.length ? { macroLines, macroFileOf, macroOf, macroNames } : {}),
+    ...(moved?.length ? { moved } : {}),
     ...(warnings.length ? { warnings } : {}), ...(usesSegs ? { files, programFile } : {}),
   };
 }

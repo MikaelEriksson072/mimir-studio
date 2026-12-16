@@ -234,6 +234,21 @@
 .drv-at-break { color: var(--err); font-weight: 600; }
 .reasm-drive-code .drv-note { color: var(--fg-3); }
 .reasm-drive-none { padding: 10px 12px; white-space: normal; }
+/* (an Assembler project's: a line of the program's own drive code with its line of the sources, a link to it, and the
+   pencil that writes over a line in the drive's RAM while the run stands still) */
+.reasm-drive-code .live-text.drv-src { color: var(--fg); white-space: pre; }
+.reasm-drive-code td.drv-src-at { width: 1%; white-space: nowrap; padding: 0 4px; }
+.drv-src-link { border: 0; background: transparent; padding: 0; font: 11.5px var(--font-code); color: var(--syn-label); cursor: pointer; }
+.drv-src-link:hover { text-decoration: underline; color: var(--accent-hi); }
+.reasm-drive-code td.drv-act { width: 18px; padding: 0 2px 0 0; text-align: center; }
+.drv-edit-btn { border: 0; background: transparent; padding: 0 2px; color: var(--fg-3); cursor: pointer; opacity: 0; line-height: 1; }
+.live-row:hover .drv-edit-btn, .drv-edit-btn:focus-visible { opacity: 1; }
+.drv-edit-btn:hover { color: var(--fg); }
+.reasm-drive-code td.drv-edit-cell { padding: 1px 4px 1px 0; white-space: normal; }
+.drv-edit { width: 100%; box-sizing: border-box; height: 19px; padding: 0 5px; font-size: 12px; border: 1px solid var(--accent-hi); border-radius: 3px; background: var(--bg); color: var(--fg); }
+.drv-edit.bad { border-color: var(--err); }
+.drv-edit-why { color: var(--err); padding: 2px 0 1px; }
+@container drive (max-width: 250px) { .reasm-drive-code td.drv-src-at { display: none; } }
 @container drive (max-width: 330px) { .reasm-drive-code .live-bytes, .reasm-drive-code .drv-note { display: none; } }
 @container drive (max-width: 470px) { .reasm-drive-code .drv-note { display: none; } }
 .live-row.data .live-text { color: var(--fg-3); }

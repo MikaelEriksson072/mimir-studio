@@ -37,11 +37,11 @@
  * `.word ?`, `.addr ?` take room only. Several passes until the sizes settle, as 64tass. The desktop app and the CLI
  * can additionally run the real 64tass.
  * ===================================================================== */
-import type { AsmError, AssembleResult, Vfs } from '../types';
+import type { AsmError, AsmMoved, AssembleResult, Vfs } from '../types';
 import { TASS_ENC } from '../cpu/opcodes';
 import { ACCU_IMM, alwaysBranch, CPU_MODE_LEN, cpuOp, INDEX_IMM, OPPOSITE, REG_FORMS, REL16_FROM, tassCpu, WIDE_CPUS, type CpuMode, type TassCpu } from './tass-cpu';
 import { h4 } from '../util/hex';
-import { importPath, type AssembleOptions } from './kick-subset-assembler';
+import { importPath, movedByte, type AssembleOptions } from './kick-subset-assembler';
 
 /** a statement: its label, its body and (`cmt`) the comment after it, which a `* =` line's names its block by */
 interface Stmt { file: string; line: number; src: string; label?: string; body: string; cmt?: string; bare?: boolean; indented?: boolean }
@@ -775,6 +775,8 @@ export function assembleTass(vfs: Vfs, entryPath: string, opts: AssembleOptions 
   const fileNo = (file: string) => { let i = fileNames.indexOf(file); if (i < 0) i = fileNames.push(file) - 1; return i + 1; };
   // (allFiles: a byte a macro or function writes, the line of its body that writes it, its file, and the macro)
   const macroLines = all ? new Int32Array(0x10000) : undefined, macroFileOf = all ? new Uint16Array(0x10000) : undefined, macroOf = all ? new Uint16Array(0x10000) : undefined, macroNames: string[] = [];
+  // (the final pass's bytes .logical put elsewhere than they run: AssembleResult.moved)
+  let moved: AsmMoved[] | null = null;
   const macroNo = (name: string) => { let i = macroNames.indexOf(name); if (i < 0) i = macroNames.push(name) - 1; return i + 1; };
   const mine = (st: Stmt) => all || st.file === entryPath;
   /** the line a byte is said to come from: a macro's is the line that calls it (the outermost call) */
@@ -803,6 +805,7 @@ export function assembleTass(vfs: Vfs, entryPath: string, opts: AssembleOptions 
       lines[a] = at.line; if (fresh) starts[a] = 1; if (fileOf) fileOf[a] = fileNo(at.file);
       if (macroLines && calls.length) { macroLines[a] = st.line; macroFileOf![a] = fileNo(st.file); macroOf![a] = macroNo(calls[calls.length - 1].name); }
     }
+    if (off && moved) movedByte(moved, a, pc & 0xffff);
     fresh = false;
     mem[a] = b; written[a] = 1; pc++;
   };
@@ -1552,6 +1555,7 @@ export function assembleTass(vfs: Vfs, entryPath: string, opts: AssembleOptions 
   };
   for (pass = 1; pass <= 12; pass++) { const ch = runPass(false); if (stuck || (!ch && !missing && pass > 1)) break; }
   pass = 'final';
+  if (all) moved = [];
   runPass(true);
   let min = -1, max = -1;
   for (let a = 0; a < 0x10000; a++) if (written[a]) { if (min < 0) min = a; max = a; }
@@ -1561,5 +1565,5 @@ export function assembleTass(vfs: Vfs, entryPath: string, opts: AssembleOptions 
   const once = errors.filter(e => { const k = `${e.file}:${e.line}:${e.msg}`; if (said.has(k)) return false; said.add(k); return true; });
   // the memory map: each `* =` with a name as its comment (`* = $0810 ; Code`), to the next one
   const blockList = blocks.filter(b => b.name).map((b, i, arr) => ({ start: b.start, name: b.name, end: i + 1 < arr.length ? arr[i + 1].start - 1 : max }));
-  return { mem, written, min, max, errors: once, prg, blocks: blockList, symbols: syms, prints, first, external, lines, starts, ops, linePcs, endPc, ...(fileOf ? { fileOf, fileNames } : {}), ...(macroLines && macroNames.length ? { macroLines, macroFileOf, macroOf, macroNames } : {}), warnings: [...warnings], ...(cpusUsed.length ? { cpus: [...cpusUsed] } : {}) };
+  return { mem, written, min, max, errors: once, prg, blocks: blockList, symbols: syms, prints, first, external, lines, starts, ops, linePcs, endPc, ...(fileOf ? { fileOf, fileNames } : {}), ...(macroLines && macroNames.length ? { macroLines, macroFileOf, macroOf, macroNames } : {}), ...(moved?.length ? { moved } : {}), warnings: [...warnings], ...(cpusUsed.length ? { cpus: [...cpusUsed] } : {}) };
 }

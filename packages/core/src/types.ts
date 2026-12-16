@@ -614,6 +614,10 @@ export interface AsmProjectInfo {
   watchpoints?: AsmWatchpoint[];
   /** the squares of the C64's screen that are watched (spec 13.2g), each with its name and whether it is switched off */
   screenStops?: AsmScreenStop[];
+  /** breakpoints in the 1541's code at addresses of its own memory (spec 10.7, Stationens kod bredvid koden): the
+   *  drive's code that is not on a line of the sources (its DOS ROM, code it got from elsewhere); a line of the
+   *  program's own drive code has its breakpoint on the line */
+  driveBreaks?: number[];
 }
 /** The project's macro file (spec 10.8): one file in the project's folder that Mimir builds from the macro library as
  *  the code changes, which the main source imports once in place of the library's files: the macros added (`macros`,
@@ -1439,6 +1443,9 @@ export interface ViewOffset { start: Addr; end: Addr; to: Addr }
 export type Vfs = Record<string, string | Uint8Array>;
 export interface AsmError { msg: string; file: string; line: number }
 export interface AsmBlock { start: Addr; name: string; end: Addr }
+/** bytes a `.pseudopc` (`.logical`) block put at `at` … `at + len - 1` to run at `run` … `run + len - 1` */
+export interface AsmMoved { at: number; run: number; len: number }
+
 export interface AssembleResult {
   /** the values the top level's `.var`s have at the end of the last pass (Kick Assembler; 64tass keeps its constants
    *  among `symbols`): what Mimir's own directives in a script read them from (script-actions.ts) */
@@ -1478,6 +1485,10 @@ export interface AssembleResult {
   macroFileOf?: Uint16Array;
   macroOf?: Uint16Array;
   macroNames?: string[];
+  /** (allFiles) the bytes a `.pseudopc` block (64tass: `.logical`) put at one address to run at another (code sent
+   *  to a 1541 drive, code copied to its place): runs of them, each `len` bytes from `at` in memory that run at `run`
+   *  on; missing when there are none */
+  moved?: AsmMoved[];
   /** what is not an error but likely a mistake (Kick Assembler: a segment with bytes that no file has) */
   warnings?: AsmError[];
   /** (Kick Assembler's segments) the files the build writes besides <main>.prg (.file, outPrg, outBin), and the one the

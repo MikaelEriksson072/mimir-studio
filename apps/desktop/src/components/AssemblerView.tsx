@@ -18,6 +18,7 @@ import { runScriptInWorker, stopScript } from '../lib/scriptrun';
 import type { BlockRan, BlockScriptChoice } from './AsmScriptBlock';
 import { newWatchState, RunBack, VIC_SCREEN, type BackEnd, type BackFrame, type BackStops, type FilmMarks } from '@mimir/core';
 import { asmOnProjectDisk, asmProjectDisk, loadStopChoices, loadStopText, sameLoadStop, type LoadStop } from '@mimir/core';
+import { asmRunLineAt, asmRunOf, assembleIn, drivePeek, MODE_LEN, OPC, tidyDriveBreaks } from '@mimir/core';
 import type { MediaTimeline, ScriptAssemblerData, ScriptAssemblerRequest, ScriptDebugRequest, Settings } from '@mimir/core';
 import { secondsText, type LoadPlace } from './LoadTimeline';
 import { ASM_SOURCE, ASM_TEXT, asmFileKind, asmMakeProblems, asmNewFileName, asmNewFilePath, asmNewFileText, type AsmFileKind, type AsmMakeProblem, type AsmNewKind, type AsmTools, asmAddrOf, asmDiskImage, asmImportInMain, asmArgLibdirs, asmDropPath, asmCallSite, asmEndText, asmLineAt, asmMacroAt, asmMacroAddrs, asmMachine, checkAsm, dataFiles, endedWell, h4, LANG_TITLE, mainFile, splitArgs, splitLabel, type Addr, type AsmCheck, type ScriptLang, type ScriptMachine } from '@mimir/core';
@@ -28,7 +29,7 @@ import { Icon } from '../lib/icons';
 import { HelpTip } from './HelpTip';
 import { LINT_SOURCE, MAKE_SOURCE } from '../lib/assembler';
 import { buildSeen, problemsNow, withChanged } from '../lib/asmbuild';
-import { cx, errorText, fmtBytes } from '../lib/util';
+import { cx, errorText, fmtBytes, store } from '../lib/util';
 import { DirSwitch, backKey, unseen, useAltHeld, useDebugDir } from './DebugDir';
 import { SNAPS_MOST, SnapshotsButton, debugSnaps, dropDebugSnaps, findDebugSnap, removeDebugSnap, renameDebugSnap, takeDebugSnap, type DebugSnap } from './DebugSnapshots';
 import { asmMachineOf, NO_TABS, useAssembler, type AsmBreakInfo, type AsmMachineKind, type AsmSplit, type AsmTabs } from '../store/assembler';
@@ -42,6 +43,7 @@ import { DebugPanel, regsOf, type DebugRegs } from './ScriptDebug';
 import { BreakpointsPanel, type BreakAddKind } from './Breakpoints';
 import { BreakCondModal, LoadStopList } from './ReasmDebug';
 import { MediaSwitch } from './MediaSwitch';
+import { DriveCode, type DriveSourceLine } from './ReasmDrive';
 import { asmBreakKey, asmBreakPlace, asmBreakRows, asmWatchSpan, parseAsmBreakPlace, type AsmLineBreak } from '../lib/asmbreaks';
 import { initValue } from '../lib/scriptinit';
 import { ASM_WATCH_MAX, SCREEN_STOPS_MAX, compileCond, h2, screenKey, tidyAsmBreakpoints, asmDebugNames, type AsmLineBreakpoint, type AsmWatchRow, asmWatchRows, asmWatchedStops, asmWatchText, condStops, condText, keepWatchSeen, parseAsmWatch, readyConds, screenHitText, screenSquareText, tidyAsmScreenStops, tidyAsmWatchpoints, tidyBreakName, tidyCond, watchAfter, watchBefore, watchNext, watchOnSentence, watchSet, type AsmScreenStop, type AsmWatchpoint, type BreakCond, type BreakRow, type CondContext, type ReadyCond, type ScreenHit, type ScreenOn, type WatchHit, type WatchOn, type WatchSet, type WatchState } from '@mimir/core';
@@ -91,6 +93,11 @@ const DEBUG_SLICE = 400_000;
 /** the bytes a D64 holds (664 blocks of 254): a file of the folder bigger than the room left on the project's disk is
  *  not read for it */
 const DISK_ROOM = 664 * 254;
+/** the drive's code followed beside the code while the whole C64 is debugged (kept for the next Debug too) */
+const ASM_FOLLOW_KEY = 'kr.asmFollow';
+/** where the 1541's RAM ends: code a .pseudopc block runs below it is the drive's (code sent to it with M-W) */
+const DRIVE_RAM_END = 0x0800;
+const NO_DRIVE_BREAKS: readonly number[] = [];
 /** a sentence's first letter in capitals */
 const upFirst = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1);
 /** how long after the last key a file is written */
@@ -734,7 +741,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   /** (`soft`: the debugger's line, scrolled to only when it is out of view, the focus left where it is) */
   const reveal = useRef<{ path: string; line: number; col?: number; soft?: boolean } | null>(null);
   /** what the editor's keys and the gutter do (the editor is made once; these change every render) */
-  const keys = useRef({ ultimate: () => { }, blockRun: () => { }, blockEdit: () => { }, debugger: () => { }, block: () => { }, comment: () => { }, run: () => { }, build: () => { }, step: () => { }, over: () => { }, out: () => { }, loop: () => { }, back: () => { }, backOver: () => { }, backOut: () => { }, runBack: () => { }, snap: () => { }, lastSnap: () => { }, cont: () => { }, toggleBp: (_p: string, _line: number) => { }, write: () => { }, open: (_p: string, _o?: OpenAt) => { }, tab: (_step: number) => { }, closeTab: () => { },
+  const keys = useRef({ ultimate: () => { }, blockRun: () => { }, blockEdit: () => { }, debugger: () => { }, block: () => { }, comment: () => { }, run: () => { }, build: () => { }, step: () => { }, over: () => { }, out: () => { }, loop: () => { }, back: () => { }, backOver: () => { }, backOut: () => { }, runBack: () => { }, snap: () => { }, lastSnap: () => { }, cont: () => { }, driveStep: () => { }, toggleBp: (_p: string, _line: number) => { }, write: () => { }, open: (_p: string, _o?: OpenAt) => { }, tab: (_step: number) => { }, closeTab: () => { },
     bookmark: () => { }, bmJump: (_dir: 1 | -1) => { }, bmClick: (_p: string, _line: number) => { }, bmSync: () => { }, bmFlush: () => { }, bpSync: () => { }, bpFlush: () => { }, codeLib: (_kind: CodeLibKind) => { },
     split: () => { }, side: (_p: string, _o?: OpenAt) => { } });
 
@@ -806,6 +813,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     // (the steps back in the whole C64, the same keys with Alt: Back, Back over, Back out and Run back; spec 10.7,
     // Framåt och bakåt)
     editor.addCommand(monaco.KeyMod.Alt | monaco.KeyCode.F8, () => keys.current.back());
+    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Alt | monaco.KeyCode.F8, () => keys.current.driveStep());
     editor.addCommand(monaco.KeyMod.Alt | monaco.KeyCode.F6, () => keys.current.backOver());
     editor.addCommand(monaco.KeyMod.Alt | monaco.KeyMod.Shift | monaco.KeyCode.F6, () => keys.current.backOut());
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Alt | monaco.KeyCode.Enter, () => { if (dbgRef.current) keys.current.runBack(); });
@@ -1864,10 +1872,30 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     const loadHit = d.m instanceof AsmC64 ? d.m.media?.takeHit() : null;
     if (loadHit) toast(`Stopped: ${loadHit}`, 'info');
     flashes.clear();
-    if (d.m.end) { finishDbg(d); return; }
+    if (d.m.end) { driveTo.current = null; finishDbg(d); return; }
+    // (the drive runs behind the C64: caught up, its CPU stands where it is at the C64's cycle, to be read beside it; at
+    // a breakpoint of its own, or after a step of its own, it stands there, and its line of the sources is shown)
+    let driveLine: { file: string; line: number } | null = null;
+    if (d.m instanceof AsmC64) {
+      const dv = d.m.driveCaughtUp(), dh = d.m.driveHit, to = driveTo.current;
+      if (to != null) { driveTo.current = null; driveStopsTo(d.m, d.c); }
+      if (dv && dh && dh !== driveTold.current) {
+        driveTold.current = dh;
+        if (!followRef.current) setFollow(true);
+        const onLine = lineDrive(d.c).get(dh.pc), mine = (driveAddrsRef.current.includes(dh.pc) || (!!onLine && !onLine.info?.off));
+        const where = onLine ? `the breakpoint on ${onLine.file} line ${onLine.line} ($${h4(dh.pc)})` : `its breakpoint at $${h4(dh.pc)}`;
+        if (dh.late && dh.step) toast(`The drive ran ${dh.late} cycle${dh.late === 1 ? '' : 's'} more than the one instruction: the C64 was reading or writing the serial bus then, and the past is not kept to set it back before that. With Rewind on (the C64 screen's Views) a step of the drive's is one instruction`, 'warn');
+        else if (dh.step) { /* (a step of the drive's: where it stands is seen) */ }
+        else if (dh.late) toast(`Stopped: drive 8 passed ${mine ? where : `$${h4(dh.pc)}`} ${dh.late} cycle${dh.late === 1 ? '' : 's'} ago. The C64 was reading or writing the serial bus then, and the past is not kept to set it back before that: with Rewind on (the C64 screen's Views) the drive stops at the instruction itself`, 'warn');
+        else if (mine || to !== dh.pc) toast(`Stopped: drive 8 is at ${where}, before the instruction there runs`, 'info');
+        if (!dh.late) driveLine = driveLineAt(d.c, dv.cpu.pc, driveBytesAt(d.m, dv.cpu.pc));
+      }
+    }
     publishLive(d, false);
     setTick(t => t + 1);
     if (d.m instanceof AsmC64) showPic(d.m, true);
+    // (stopped by the drive, or a step of its own, at a line of the program's own drive code: that line is shown)
+    if (driveLine) { openFile(driveLine.file, { line: driveLine.line, col: 1, soft: true }); return; }
     // (a macro's code: the line of its body; the line that calls it is marked)
     const l = asmMacroAt(d.c, d.m.cpu.pc) ?? asmLineAt(d.c, d.m.cpu.pc) ?? asmCallSite(d.c, d.m);
     // (a line of the macro file Mimir builds goes to the library's file it is from, openFile; one that is from none:
@@ -1969,6 +1997,115 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   useEffect(() => { const d = dbgRef.current; if (d) { screensTo(d.m); if (!busyRef.current) setTick(t => t + 1); } }, [dbg, info.screenStops]); // eslint-disable-line react-hooks/exhaustive-deps
   /** counted up when a breakpoint is set, taken away or said something of: a run reads its stops again */
   const bpVer = useRef(0);
+  // ---- the drive's code beside the code (spec 10.7, Stationens kod bredvid koden; as the re-assembler's C64 + drive):
+  // the 1541's code in a column of its own (ReasmDrive's DriveCode), its breakpoints (on a line of the program's own
+  // drive code the line's, else at an address of its memory, the project's driveBreaks), a step of the drive's alone,
+  // a run on to one of its instructions, and its RAM written over by hand while the run stands still ----
+  const [follow, setFollowNow] = useState<boolean>(() => store.get<boolean>(ASM_FOLLOW_KEY, false) === true);
+  const followRef = useRef(follow); followRef.current = follow;
+  const setFollow = (on: boolean) => { store.set(ASM_FOLLOW_KEY, on); setFollowNow(on); };
+  const driveAddrs = info.driveBreaks ?? NO_DRIVE_BREAKS;
+  const driveAddrsRef = useRef(driveAddrs); driveAddrsRef.current = driveAddrs;
+  /** the drive's instruction a run goes on to (driveRunTo; null: none), and the stop met that was said */
+  const driveTo = useRef<number | null>(null), driveTold = useRef<object | null>(null);
+  /** the breakpoints on lines of the program's own drive code, by the address the drive runs each at: a line of a
+   *  .pseudopc (.logical) block that runs in the 1541's RAM (made again when a breakpoint or the program changes) */
+  const lineDriveMemo = useRef<{ ver: number; c: AsmCheck | null; map: Map<number, { file: string; line: number; info: AsmBreakInfo | undefined }> }>({ ver: -1, c: null, map: new Map() });
+  const lineDrive = (c: AsmCheck) => {
+    const k = lineDriveMemo.current;
+    if (k.ver === bpVer.current && k.c === c) return k.map;
+    const map = new Map<number, { file: string; line: number; info: AsmBreakInfo | undefined }>();
+    if (c.asm.moved) for (const [a, b] of bpAt(c)) { const r = asmRunOf(c, a); if (r != null && r < DRIVE_RAM_END) map.set(r, b); }
+    lineDriveMemo.current = { ver: bpVer.current, c, map };
+    return map;
+  };
+  /** the machine's stops in the drive's code: the breakpoints there that are on, and where a run goes on to */
+  const driveStopsTo = (m: Debugging['m'], c: AsmCheck | null = dbgRef.current?.c ?? null) => {
+    if (!(m instanceof AsmC64)) return;
+    const t = driveTo.current, lines = c ? [...lineDrive(c)].filter(([, b]) => !b.info?.off).map(([r]) => r) : [];
+    m.setDriveStops([...driveAddrsRef.current, ...lines, ...(t == null ? [] : [t])]);
+  };
+  // (one set or taken away while it is debugged is the machine's at once)
+  useEffect(() => { const d = dbgRef.current; if (d) driveStopsTo(d.m, d.c); }, [dbg, driveAddrs]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** the line of the sources the drive's instruction at `a` is, with these bytes (as the drive's memory has them):
+   *  the program's own drive code, on the line of its library file where the macro file has it from */
+  const driveLineAt = (c: AsmCheck, a: number, bytes: readonly number[]) => original(asmRunLineAt(c, a, bytes));
+  /** the drive's instruction at `a` as its memory has it now: its bytes */
+  const driveBytesAt = (m: AsmC64, a: number): number[] => {
+    const d = m.m.drive;
+    if (!d) return [];
+    const op = drivePeek(d, a);
+    return Array.from({ length: MODE_LEN[OPC[op].mode] }, (_, i) => drivePeek(d, (a + i) & 0xffff));
+  };
+  /** a line of the sources as the editor has it now (else as read), for the drive's column */
+  const lineNow = (file: string, line: number): string => {
+    const m = models.current[file];
+    const t = m && !m.isDisposed() && line <= m.getLineCount() ? m.getLineContent(line) : (texts[file] ?? '').split('\n')[line - 1] ?? '';
+    return t.replace(/\s+$/, '').replace(/^\s+/, '');
+  };
+  const driveSource = (a: number, bytes: readonly number[]): DriveSourceLine | null => {
+    const c = dbgRef.current?.c, l = c ? driveLineAt(c, a, bytes) : null;
+    return l ? { file: l.file, line: l.line, text: lineNow(l.file, l.line) } : null;
+  };
+  /** a breakpoint in the drive's code at `a` set or taken away: on a line of the program's own drive code the line's
+   *  breakpoint (in the editor's margin and the list of breakpoints too), else the project's at the address */
+  const driveBreak = (a: number) => {
+    const d = dbgRef.current, c = d?.c, m = d?.m;
+    const onLine = c ? lineDrive(c).get(a & 0xffff) : undefined;
+    const src = onLine ?? (c && m instanceof AsmC64 ? driveLineAt(c, a, driveBytesAt(m, a)) : null);
+    if (src && !driveAddrs.includes(a & 0xffff)) toggleBp(src.file, src.line);
+    else {
+      const on = driveAddrs.includes(a & 0xffff);
+      onInfo(`${on ? 'Remove' : 'Set'} drive breakpoint $${h4(a)}`, { driveBreaks: tidyDriveBreaks(on ? driveAddrs.filter(x => x !== (a & 0xffff)) : [...driveAddrs, a & 0xffff]) });
+    }
+    if (d) driveStopsTo(d.m, d.c);
+  };
+  /** what is said of a breakpoint in the drive's code beside its address: the line it is on */
+  const driveBreakSaid = (a: number): string | null => {
+    const c = dbgRef.current?.c, l = c ? lineDrive(c).get(a) : undefined;
+    return l ? `${l.file} line ${l.line}` : null;
+  };
+  /** on until the drive's CPU gets to the instruction at `a` of its memory (a breakpoint, the C64's or the drive's,
+   *  stops it first; Pause too) */
+  const driveRunTo = (a: number) => {
+    const d = dbgRef.current; if (!d || busyRef.current || !(d.m instanceof AsmC64) || !d.m.m.drive) return;
+    driveTo.current = a & 0xffff; driveStopsTo(d.m, d.c);
+    go(null, false, false);
+  };
+  /** a step of the drive's alone: one instruction of the 1541's CPU, the C64 following in time (it runs only as far as
+   *  the drive's instruction needs it to) */
+  const driveStepDbg = () => {
+    const d = dbgRef.current; if (!d || busyRef.current) return;
+    if (!(d.m instanceof AsmC64) || !d.m.driveStep()) { toast('A step of the drive\'s needs the whole C64 with a 1541 on its bus: Debug in the whole C64, with VICE\'s ROMs and its 1541 DOS ROM (Settings → Toolchain)', 'info'); return; }
+    if (!followRef.current) setFollow(true);
+    before(d); driveStopsTo(d.m, d.c);
+    d.m.runUntil(null, 512);
+    stopped(d);
+  };
+  /** an instruction or bytes typed over the drive's line at `a`, written into its RAM there while the run stands still
+   *  (kept for going back in time): null when done, else why not */
+  const driveWrite = (a: number, text: string): string | null => {
+    const d = dbgRef.current, m = d?.m;
+    if (!d || !(m instanceof AsmC64) || !m.m.drive) return 'No 1541 is on the C64\'s serial bus in this run';
+    if (busyRef.current) return 'Pause the run first: the drive\'s RAM is written while the run stands still';
+    if ((a & 0xffff) >= 0x1800) return `$${h4(a)} is not the drive's RAM ($0000-$07ff): its DOS ROM and its VIAs cannot be written over`;
+    const t = text.trim();
+    if (!t) return 'Type an instruction (inc $0300) or bytes (ee 00 03)';
+    let bytes: number[];
+    if (/^(\$?[0-9a-f]{2}([\s,]+|$))+$/i.test(t)) bytes = t.split(/[\s,]+/).filter(Boolean).map(x => parseInt(x.replace(/^\$/, ''), 16));
+    else {
+      let r;
+      try { r = assembleIn(lang, { 'drive.asm': `  ${t}\n` }, 'drive.asm', { names: asmDebugNames(d.c), pc: a & 0xffff }); } catch (e) { return errorText(e); }
+      if (r.errors.length) return r.errors[0].msg;
+      if (r.min !== (a & 0xffff) || r.max < r.min) return `"${t}" writes no bytes at $${h4(a)}: an instruction (inc $0300) or bytes (ee 00 03)`;
+      bytes = Array.from(r.mem.subarray(r.min, r.max + 1));
+    }
+    if ((a & 0x7ff) + bytes.length > 0x800) return `${bytes.length} bytes from $${h4(a)} go past the end of the drive's RAM ($07ff)`;
+    bytes.forEach((b, i) => m.drivePoke(a + i, b));
+    toast(`Wrote ${bytes.map(b => h2(b)).join(' ')} at $${h4(a)} in drive 8's RAM: its CPU runs it when it gets there`, 'ok');
+    setTick(n => n + 1);
+    return null;
+  };
   /** the list of breakpoints: the row whose condition is asked for (its key), and the times the list was asked for with
    *  its key (Ctrl+Alt+B: its rows take the keyboard) */
   const [condAsk, setCondAsk] = useState<string | null>(null);
@@ -2036,6 +2173,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     m.trace ??= new RunTrace();
     const d: Debugging = { m, c, prev: null, attach, hits: new Map(), watch: newWatchState(), watchHit: null, screenHit: null, watched: null };
     screensTo(m);
+    driveTo.current = null; driveTold.current = null; driveStopsTo(m, c);
     setDbg(d); dbgRef.current = d;
     setHeatHidden(false);
     stopped(d);
@@ -2060,6 +2198,8 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       // (the stops on loads, the timeline's: one met stops the run after the instruction that met it)
       const ml = mach instanceof AsmC64 && mach.media?.stopping ? mach.media : null;
       if (made && made.ver === bpVer.current && made.ws === ws && made.sw === sw && made.ml === ml) return made.fn;
+      // (the breakpoints on lines of the drive's code are the drive's stops: set again with them)
+      if (made?.ver !== bpVer.current) driveStopsTo(mach, d.c);
       const bps = bpAddrs(d.c), conds = bpConds(d.c);
       const atBreak = () => bps.size > 0 && bps.has(mach.cpu.pc) && condStops(conds.get(mach.cpu.pc), ctx(), d.hits, mach.cpu.pc);
       const fn = !ws && !sw && !ml ? (m: Pick<ScriptMachine, 'cpu'>) => (stop ? stop(m) : false) || atBreak() : (m: Pick<ScriptMachine, 'cpu'>) => {
@@ -2124,7 +2264,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     const s0 = m.cpu.s, back = (m.cpu.pc + 3) & 0xffff;
     before(d); stepOne(d);
     // (ended, back already, or a watchpoint or a watched square stopped it in the JSR itself)
-    if (m.end || (m.cpu.s === s0 && m.cpu.pc === back) || d.watchHit || (m instanceof AsmC64 && m.screens.hit != null)) { stopped(d); return; }
+    if (m.end || (m.cpu.s === s0 && m.cpu.pc === back) || d.watchHit || (m instanceof AsmC64 && (m.screens.hit != null || m.driveHit))) { stopped(d); return; }
     go(x => x.cpu.s === s0 && x.cpu.pc === back, true);
   };
   const outDbg = () => { const d = dbgRef.current; if (!d || busyRef.current) return; const s0 = d.m.cpu.s; go(x => x.cpu.lastOp === 0x60 && x.cpu.s > s0); };
@@ -2203,6 +2343,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       return {
         breakAt: () => (bps.has(m.cpu.pc) ? { at: m.cpu.pc, cond: conds.get(m.cpu.pc) } : null),
         watch: watchOf(d), by: () => m.cpu.pc, ctx: () => condCtx(m),
+        drive: m.m.drive ? [...driveAddrsRef.current, ...[...lineDrive(d.c)].filter(([, b]) => !b.info?.off).map(([r]) => r)] : [],
         // (the watched squares are the machine's own, put back with it; so are the stops on loads)
         ready: () => { m.media?.setStops(loadStopsRef.current); screensTo(m); },
       };
@@ -2216,6 +2357,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       if (e.why === 'watch') { d.watchHit = e.hit; toast(`Ran back ${by} to ${now}: the watchpoint on ${placeName(d.c, e.hit.addr)}, ${e.hit.after ? 'after' : 'before'} the instruction that ${e.hit.how === 'read' ? 'reads' : e.hit.after ? 'wrote' : 'writes'} it`, 'info'); }
       else if (e.why === 'screen') { d.screenHit = e.hit; toast(`Ran back ${by} to ${now}: ${screenHitText(e.hit, a => placeName(d.c, a))}`, 'info'); }
       if (e.why === 'break') toast(`Ran back ${by} to ${now}: the breakpoint on ${lineText(d.c, e.at) ?? `$${h4(e.at)}`}`, 'info');
+      else if (e.why === 'drive' && !e.held) toast(`Ran back ${by} to ${now}: drive 8 came to its breakpoint at $${h4(e.pc)}${driveBreakSaid(e.pc) ? ` (${driveBreakSaid(e.pc)})` : ''} in the C64's next instruction`, 'info');
       else if (e.why === 'start') toast(e.steps ? `Ran back to ${now}, the earliest time the run's past is kept from: no breakpoint stopped it on the way` : 'No further back: this is the earliest the run\'s past is kept from', 'info');
       else if (e.why === 'paused') toast(`Paused at ${now}, ${by} back: no breakpoint stopped the run backwards on the way`, 'info');
       else if (e.why === 'cut') toast(`Run back stopped at ${now}, ${by} back: something else was done to the C64`, 'info');
@@ -2383,7 +2525,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     if (!running) { before(d); keysUp(m); }
     let how: 'line' | 'new';
     try { how = m.restore(snap.s); } catch (e) { return errorText(e); }
-    screensTo(m); m.screens.takeHit(); mediaIs(m);
+    screensTo(m); m.screens.takeHit(); mediaIs(m); driveTo.current = null; driveStopsTo(m, d.c);
     m.keepPast(backOn);
     toast(how === 'line' ? `The C64 is back at ${snap.name}, ${snap.time}. What the run recorded after it stays until something else is done to the C64` : `The C64 is back at ${snap.name}, ${snap.time}: the run starts again from it`, 'info');
     if (running) { showPic(m, false); return null; }
@@ -2392,7 +2534,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   };
   const goSnapDbg = (snap: DebugSnap) => { const why = snapGo(snap); if (why && dbgRef.current && snap.run === dbgRef.current) toast(why, 'info'); };
   const lastSnapDbg = () => { const d = dbgRef.current, s = d ? debugSnaps('asm').find(x => x.run === d) : null; if (s) goSnapDbg(s); else if (d) toast('No snapshot is taken yet: Snapshots beside Stop, or Ctrl+F9', 'info'); };
-  keys.current = { ...keys.current, ultimate: () => void runOnUltimate(), snap: takeSnapDbg, lastSnap: lastSnapDbg, debugger: () => void runInDebugger(), block: () => askBlock(), comment: () => askBlock(undefined, undefined, true), blockRun: () => blockAtCaret(true), blockEdit: () => blockAtCaret(false), run: () => void run(), build: () => void doBuild(false), step: () => (dirBack() ? backDbg() : stepDbg()), over: () => (dirBack() ? backOverDbg() : overDbg()), out: () => (dirBack() ? backOutDbg() : outDbg()), loop: loopDbg, back: backDbg, backOver: backOverDbg, backOut: backOutDbg, runBack: runBackDbg, cont: () => (dirBack() ? runBackDbg() : contDbg()), toggleBp,
+  keys.current = { ...keys.current, ultimate: () => void runOnUltimate(), snap: takeSnapDbg, lastSnap: lastSnapDbg, debugger: () => void runInDebugger(), block: () => askBlock(), comment: () => askBlock(undefined, undefined, true), blockRun: () => blockAtCaret(true), blockEdit: () => blockAtCaret(false), run: () => void run(), build: () => void doBuild(false), step: () => (dirBack() ? backDbg() : stepDbg()), over: () => (dirBack() ? backOverDbg() : overDbg()), out: () => (dirBack() ? backOutDbg() : outDbg()), loop: loopDbg, back: backDbg, backOver: backOverDbg, backOut: backOutDbg, runBack: runBackDbg, cont: () => (dirBack() ? runBackDbg() : contDbg()), driveStep: driveStepDbg, toggleBp,
     // (Ctrl+S writes the file of the editor used; in the split Ctrl+Tab is its next file and Ctrl+F4 closes it)
     write: () => { const p = act().path; if (p) void write(p); }, open: openFile, tab: step => { if (act().side) stepSide(step); else stepTab(step); },
     closeTab: () => { if (act().side) closeSplit(); else if (shownRef.current) closeTabs([shownRef.current]); }, codeLib: (k: CodeLibKind, into?: string) => codeLibAdd(k, into),
@@ -3799,11 +3941,21 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   const pcLine = original(pcBuilt);
   const site = dbg && !dbgBusy && !pcLine ? asmCallSite(dbg.c, dbg.m) : null;
   const via = site ? `inside ${site.by === 'jsr' ? 'the JSR on' : 'an interrupt that came before'} ${site.file} line ${site.line}` : null;
+  // the drive's breakpoints for its column (every one, and those that are on), and the line of the program's own drive
+  // code its CPU stands at, marked in the editor while its code is followed
+  const lineDriveNow = dbg?.m instanceof AsmC64 && follow ? lineDrive(dbg.c) : null;
+  const driveShown = new Set<number>([...driveAddrs, ...(lineDriveNow ? lineDriveNow.keys() : [])]);
+  const driveOn = new Set<number>([...driveAddrs, ...[...(lineDriveNow ?? [])].filter(([, b]) => !b.info?.off).map(([r]) => r)]);
+  const driveM = dbg?.m instanceof AsmC64 && follow && !dbgBusy ? dbg.m : null, drivePcAt = driveM?.m.drive ? driveM.m.drive.cpu.pc : null;
+  const drivePc = driveM && drivePcAt != null ? (() => { const l = driveLineAt(dbg!.c, drivePcAt, driveBytesAt(driveM, drivePcAt)); return l ? { file: l.file, line: l.line, pc: drivePcAt } : null; })() : null;
   // (a Pause stopped the run: its line lit for a moment, a band over the PC's mark)
   const flashOn = !!dbg && !dbgBusy && flashes.lit(dbg.m.cpu.pc);
   useEffect(() => {
     const monaco = monacoRef.current;
     if (state !== 'ready' || !monaco) return;
+    /** the line of the program's own drive code the drive's CPU stands at (C64 + drive) */
+    const driveDeco = (file: string | null): Monaco.editor.IModelDeltaDecoration[] => (drivePc && drivePc.file === file ? [{ range: new monaco.Range(drivePc.line, 1, drivePc.line, 1), options: { isWholeLine: true, className: 'asm-drive-pc-line', glyphMarginClassName: 'asm-drive-pc-glyph',
+      glyphMarginHoverMessage: { value: `Drive 8's CPU runs this line next ($${h4(drivePc.pc)} in the 1541): the program's own drive code, where the drive stands at the C64's cycle (C64 + drive)` } } }] : []);
     const paint = (e: Monaco.editor.IStandaloneCodeEditor | null, held: typeof pcDeco, file: string | null) => {
       if (!e) return;
       if (!held.current) held.current = e.createDecorationsCollection();
@@ -3812,7 +3964,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
         const pc = dbg!.m.cpu.pc, at = `${names.get(pc) ?? ''}${names.has(pc) ? ' ' : ''}($${h4(pc)})`;
         deco.set([{ range: new monaco.Range(site.line, 1, site.line, 1), options: { isWholeLine: true, className: 'scr-call-line', glyphMarginClassName: 'scr-call-glyph',
           glyphMarginHoverMessage: { value: site.by === 'jsr' ? `The debugger is at ${at}, inside this line's JSR: the run comes back after this line once the routine returns (Out, Shift+F6, runs until the routine it is in returns)` : `The debugger is at ${at}, in an interrupt that came before this line ran: its RTI comes back here` } } },
-          ...(flashOn ? [{ range: new monaco.Range(site.line, 1, site.line, 1), options: { isWholeLine: true, className: 'pc-flash' } }] : [])]);
+          ...(flashOn ? [{ range: new monaco.Range(site.line, 1, site.line, 1), options: { isWholeLine: true, className: 'pc-flash' } }] : []), ...driveDeco(file)]);
         return;
       }
       const l = pcLine && pcLine.file !== file && pcBuilt?.file === file ? pcBuilt : pcLine, out: Monaco.editor.IModelDeltaDecoration[] = [];
@@ -3824,6 +3976,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
         ? { isWholeLine: true, className: 'scr-pc-line scr-pc-bp', linesDecorationsClassName: 'scr-pc-bp-bar', glyphMarginClassName: 'scr-pc-bp-glyph', overviewRuler: { color: '#ff5a6e', position: monaco.editor.OverviewRulerLane.Full } }
         : { isWholeLine: true, className: 'scr-pc-line', glyphMarginClassName: 'scr-pc-glyph' } });
       if (l && l.file === file && flashOn) out.push({ range: new monaco.Range(l.line, 1, l.line, 1), options: { isWholeLine: true, className: 'pc-flash' } });
+      out.push(...driveDeco(file));
       if (out.length) deco.set(out); else deco.clear();
     };
     paint(ed.current, pcDeco, shown); paint(ed2.current, pcDeco2, side);
@@ -3855,6 +4008,8 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'b') { e.preventDefault(); keys.current.build(); }
       else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 's') { e.preventDefault(); void writeAll(); }
       else if (ctrl && !e.shiftKey && !e.altKey && e.key === 'F6') { e.preventDefault(); keys.current.loop(); }
+      // (Ctrl+Alt+F8: a step of the drive's alone, its code beside the code)
+      else if (ctrl && e.altKey && !e.shiftKey && dbgRef.current && e.key === 'F8') { e.preventDefault(); keys.current.driveStep(); }
       // (the steps back: the same keys with Alt, while it debugs)
       else if (e.altKey && !ctrl && dbgRef.current && e.key === 'F8' && !e.shiftKey) { e.preventDefault(); keys.current.back(); }
       else if (e.altKey && !ctrl && dbgRef.current && e.key === 'F6') { e.preventDefault(); if (e.shiftKey) keys.current.backOut(); else keys.current.backOver(); }
@@ -3996,6 +4151,8 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
             <button className="btn" disabled={dbgBusy} onClick={loopDbg} title="Run the loop it is in to its end: on until it leaves the loop (from the branch or JMP after it that goes back to it or before it, the innermost); the routines the loop calls and interrupts run as they are, a breakpoint stops it, Pause too (Ctrl+F6)">Loop<kbd>Ctrl+F6</kbd></button>
             {asmWhole && <SnapshotsButton by="asm" run={dbg} cannot={snapWhy} takeKey="Ctrl+F9" onTake={takeSnapDbg} onGo={goSnapDbg}
               foot="Kept while this Debug goes on: they go when it is stopped, as the code can be changed then." />}
+            {asmWhole && <button className={cx('btn asm-follow-btn', follow && 'on')} aria-pressed={follow} onClick={() => setFollow(!follow)}
+              title={follow ? 'Close the drive\'s code beside the code' : 'Follow the C64\'s and the drive\'s code side by side: the 1541\'s code in a column beside the code, where its CPU is at the C64\'s cycle (its registers, the head, the serial bus), each step; while the program runs (Continue) it is live. A line of the program\'s own drive code (a .pseudopc block sent to the drive) shows its line of the sources; Step there steps the drive alone (Ctrl+Alt+F8)'}><Icon name="split" size={14} /><span className="lbl">C64 + drive</span></button>}
             <button className="btn" onClick={() => stopDbg()} title="Stop debugging where it is"><Icon name="x" />Stop</button>
           </div> : <>
             {/* Run with Build, Release… and the external debugger in a menu on its arrow, Debug with what it runs in on
@@ -4030,7 +4187,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
           : <p className="scr-howto scr-dbg-note" role="note"><Icon name="info" size={13} /><span className="scr-dbg-line">Debugging in Mimir's 6510{machineKind === 'c64' ? ', memory only, as VICE\'s ROMs were not found' : ''}: the code cannot be changed until you stop.</span>
             <HelpTip label="How debugging works here" align="right" onClose={() => ed.current?.focus()}>{machineKind === 'c64' ? 'Set VICE in Settings → Toolchain for the whole C64. ' : ''}A click left of a line number sets a breakpoint. It has no ROMs or I/O: the KERNAL's printing routines are done on the C64 screen.</HelpTip></p>)}
         <div className="scr-body">
-          <div className="scr-edit-row" ref={editRow}>
+          <div className={cx('scr-edit-row', dbg?.m instanceof AsmC64 && follow && 'following')} ref={editRow}>
             {/* the first editor with its tabs, and the split beside it or under it (each with what it shows at its top) */}
             <div ref={panes} className={cx('asm-panes', split && state !== 'fallback' && `split ${split.side}`)}>
               <div className={cx('asm-pane main', paneOn === 'main' && 'on')}>
@@ -4080,6 +4237,10 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
                 </div>
               </>}
             </div>
+            {dbg?.m instanceof AsmC64 && follow && <DriveCode c64={dbg.m} busy={dbgBusy} breaks={driveShown} live={driveOn} onBreak={driveBreak} breakSaid={driveBreakSaid}
+              onStep={driveStepDbg} onRunTo={driveRunTo} onClose={() => setFollow(false)} reopen="C64 + drive in the toolbar" toast={toast} rowWidth={() => editRow.current?.offsetWidth ?? 1200} widthKey="kr.asmDriveW"
+              none="No 1541 is on the C64's serial bus in this run: VICE's ROMs were found without the 1541's DOS ROM (Settings → Toolchain), so drive 8 is not there."
+              sourceOf={driveSource} onSource={(f, l) => openFile(f, { line: l, col: 1 })} onWrite={driveWrite} />}
             {dbg && <DebugPanel m={dbg.m} prev={dbg.prev} names={names} busy={dbgBusy} running={backward ? 'Running back…' : undefined} atBp={atBp} note={dbgNote} lineOf={a => lineText(dbg.c, a)} via={via}
               more={dbg.m instanceof AsmC64 ? <LoadStopList stops={loadStops} onSwitch={switchLoadStop} onClear={clearLoadStops} /> : null} />}
             {c64.open && <>

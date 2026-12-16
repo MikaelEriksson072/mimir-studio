@@ -233,6 +233,8 @@ const asmInfo = z.object({
   })).max(64).optional().catch(undefined),
   /** the squares of the C64's screen that are watched (spec 13.2g), with the user's name and whether each is off */
   screenStops: z.array(z.object({ x: z.number().int().min(0).max(383), y: z.number().int().min(0).max(271), on: z.enum(['write', 'drawn', 'none']), name: z.string().max(60).optional(), off: z.boolean().optional() })).max(64).optional().catch(undefined),
+  /** breakpoints in the 1541's code at addresses of its memory (spec 10.7, Stationens kod bredvid koden) */
+  driveBreaks: driveBreaks.optional().catch(undefined),
 });
 
 /** .mimir.json on disk (and a .krproj.json saved before the rename) */

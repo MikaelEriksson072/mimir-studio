@@ -4953,3 +4953,114 @@ test('drive 8 in the Assembler\'s debugger, as in the re-assembler\'s: the proje
   });
   await closeProject(page, 'drive');
 });
+
+test('the drive\'s code beside the code in the Assembler\'s debugger (C64 + drive), as in the re-assembler\'s: the program\'s own drive code on its lines of the sources, a breakpoint in the drive\'s code, a step of the drive\'s alone, its RAM written over live, a breakpoint on a line of the drive code from the column', async ({ workDir: work, app, page }) => {
+  const vice = 'C:\\C64\\VICE';
+  const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };
+  test.skip(!process.env.C64_ROMS && !found(), 'needs VICE\'s ROMs');
+  const dir = join(work, 'drvcode');
+  mkdirSync(dir);
+  // the program sends its drive code to the 1541's $0500 with M-W and starts it with M-E, then changes the border for
+  // ever; the drive code (a .pseudopc block, lines 32-35) counts in its RAM for ever
+  writeFileSync(join(dir, 'main.asm'), [
+    'BasicUpstart2(start)', 'start:  lda #15', '        ldx #8', '        ldy #15', '        jsr $ffba', '        lda #0', '        jsr $ffbd', '        jsr $ffc0',
+    '        ldx #15', '        jsr $ffc9', '        ldy #0', 'mw:     lda mwcmd,y', '        jsr $ffd2', '        iny', '        cpy #dend - mwcmd', '        bne mw', '        jsr $ffcc',
+    '        ldx #15', '        jsr $ffc9', '        ldy #0', 'me:     lda mecmd,y', '        jsr $ffd2', '        iny', '        cpy #5', '        bne me', '        jsr $ffcc',
+    'done:   inc $d020', '        jmp done', 'mwcmd:  .byte $4d, $2d, $57, $00, $05, dend - dstart', 'dstart:', '.pseudopc $0500 {',
+    'dloop:  inc $0300', '        lda $0300', '        sta $0301', '        jmp dloop', '}', 'dend:', 'mecmd:  .byte $4d, $2d, $45, $00, $05', '',
+  ].join('\n'));
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  await asmRunsIn(page, 'c64');
+  const dbgPanel = page.getByRole('complementary', { name: 'Debugger' }), status = dbgPanel.getByRole('status');
+  const tools = page.getByRole('group', { name: 'Debugging' });
+  const col = page.getByRole('region', { name: 'Drive code, live' }), where = col.getByRole('status', { name: 'Where the drive\'s CPU is' });
+  const code = col.getByRole('table', { name: 'The drive\'s memory as code' }), bps = col.getByRole('group', { name: 'Breakpoints in the drive\'s code' });
+  const row = (a: string) => code.locator('tr', { has: page.locator('td.live-adr', { hasText: new RegExp(`^${a}$`) }) });
+  const follow = tools.getByRole('button', { name: 'C64 + drive' });
+
+  await test.step('C64 + drive shows the 1541 beside the code: in the DOS\'s idle loop before the program sends it anything', async () => {
+    await page.getByRole('button', { name: /^Debug/ }).click();
+    await expect(status).toContainText('main.asm line 2', { timeout: 30_000 });
+    await expect(follow).toHaveAttribute('aria-pressed', 'false');
+    await expect(col).toBeHidden();
+    await follow.click();
+    await expect(follow).toHaveAttribute('aria-pressed', 'true');
+    // (in its DOS ROM: the idle loop, or the disk controller's job loop its interrupt runs)
+    await expect(where).toContainText(/Drive 8: \$[c-f][0-9a-f]{3} /);
+    await expect(col.getByRole('table', { name: 'The drive\'s registers' })).toBeVisible();
+  });
+
+  await test.step('a breakpoint typed at $0500 (the code is not sent yet): Continue stops when the drive gets there, its line of the sources shown in the column and marked in the editor', async () => {
+    await col.getByRole('textbox', { name: 'Address of a new breakpoint in the drive\'s code' }).fill('$0500');
+    await col.getByRole('textbox', { name: 'Address of a new breakpoint in the drive\'s code' }).press('Enter');
+    await expect(bps).toContainText('$0500');
+    await tools.getByRole('button', { name: /^Continue/ }).click();
+    await expect(toast(page, 'Stopped: drive 8 is at its breakpoint at $0500, before the instruction there runs')).toBeVisible({ timeout: 30_000 });
+    await expect(tools.getByRole('button', { name: /^Continue/ })).toBeVisible();
+    await expect(where).toContainText('Drive 8: $0500 main.asm line 32');
+    await expect(where).toContainText('at its breakpoint');
+    // the program's own drive code: its lines of the sources, with a link to each
+    await expect(row('0500')).toHaveClass(/at-pc/);
+    await expect(row('0500').locator('.live-text')).toHaveText('dloop:  inc $0300');
+    await expect(row('0503').locator('.live-text')).toHaveText('lda $0300');
+    await expect(row('0509').getByRole('button', { name: 'main.asm:35' })).toBeVisible();
+    // (the editor at the drive's line, marked as the drive's)
+    await expect(page.locator('.monaco-editor .asm-drive-pc-line')).toHaveCount(1);
+    await shot(page, 'asm-drive-code');
+    // (the code keeps its room beside the drive's code, the debugger's panel and the C64 screen)
+    expect((await page.locator('.asm-panes').boundingBox())!.width).toBeGreaterThan(280);
+    await expect(page.locator('.monaco-editor .asm-drive-pc-line')).toBeVisible();
+  });
+
+  await test.step('Step in the column\'s head: one instruction of the drive\'s, on its next line', async () => {
+    await col.getByRole('button', { name: 'Step the drive' }).click();
+    await expect(where).toContainText('Drive 8: $0503 main.asm line 33');
+    await expect(row('0503')).toHaveClass(/at-pc/);
+  });
+
+  await test.step('the drive\'s RAM written over where it stands: an instruction typed over a line goes in, that line no longer the program\'s; what cannot be assembled is said', async () => {
+    await row('0503').hover();
+    await row('0503').getByRole('button', { name: 'Write over $0503' }).click();
+    const field = col.getByRole('textbox', { name: 'Write over $0503 in the drive\'s RAM' });
+    await expect(field).toHaveValue(/^lda \$0300$/i);
+    await field.fill('lda $0301');
+    await field.press('Enter');
+    await expect(toast(page, /^Wrote ad 01 03 at \$0503 in drive 8's RAM/)).toBeVisible();
+    await expect(field).toBeHidden();
+    await expect(row('0503').locator('.live-bytes')).toHaveText(/ad 01 03/i);
+    await expect(row('0503').locator('.live-text')).toHaveText(/lda \$0301/i);
+    await expect(row('0503').getByRole('button', { name: /main\.asm:/ })).toHaveCount(0);
+    // something that is not an instruction: said under the field, nothing written
+    await row('0506').hover();
+    await row('0506').getByRole('button', { name: 'Write over $0506' }).click();
+    const bad = col.getByRole('textbox', { name: 'Write over $0506 in the drive\'s RAM' });
+    await bad.fill('jmp nowhere');
+    await bad.press('Enter');
+    await expect(col.getByRole('alert')).toHaveText('Unknown symbol "nowhere"');
+    await expect(bad).toHaveAttribute('aria-invalid', 'true');
+    await bad.press('Escape');
+    await expect(bad).toBeHidden();
+    await expect(row('0506').locator('.live-text')).toHaveText('sta $0301');
+  });
+
+  await test.step('the dot before a line of the program\'s drive code is the breakpoint on its line of the sources: Continue stops the drive there', async () => {
+    await row('0509').getByRole('button', { name: 'Drive breakpoint at $0509' }).click();
+    await expect(bps).toContainText('$0509');
+    await expect(bps.locator('.drv-bp', { hasText: '$0509' })).toHaveAttribute('title', /On main\.asm line 35/);
+    await expect(page.locator('.monaco-editor .scr-bp')).toHaveCount(1);
+    await tools.getByRole('button', { name: /^Continue/ }).click();
+    await expect(toast(page, 'Stopped: drive 8 is at the breakpoint on main.asm line 35 ($0509), before the instruction there runs')).toBeVisible({ timeout: 30_000 });
+    await expect(where).toContainText('Drive 8: $0509 main.asm line 35');
+    // (the breakpoint at $0500 taken away from its chip)
+    await bps.getByRole('button', { name: 'Remove the drive\'s breakpoint at $0500' }).click();
+    await expect(bps).not.toContainText('$0500');
+    await tools.getByRole('button', { name: 'Stop' }).click();
+    await expect(dbgPanel).toBeHidden();
+    // (the line's breakpoint stays in the editor's margin)
+    await expect(page.locator('.monaco-editor .scr-bp')).toHaveCount(1);
+  });
+  await closeProject(page, 'drvcode');
+});

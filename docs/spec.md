@@ -5870,12 +5870,57 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   kostar lite: med en disk i som ingen läser går hela C64:an omkring 7 % långsammare i *Turbo* (185 mot 198 bilder i
   sekunden, mätt). Mina val, inte användarens ord: projektets disk när ingen är monterad och vilka filer den har,
   *Mount in drive 8* i fillistan, toasten. Inte byggt: bandet i datasetten (re-assemblerns debugger har det),
-  stationens kod bredvid koden och brytpunkter i den (*C64 + drive*), och att projektets disk sparas som fil. Prövat:
+  stationens kod bredvid koden och brytpunkter i den (*C64 + drive*: byggt samma dag, se *Stationens kod bredvid
+  koden*), och att projektets disk sparas som fil. Prövat:
   kärnans `asm-disk.test.ts` (projektets disk: programmet först, datafilerna med namn och typ, ett namn två gånger,
   det som inte ryms, vilka filer som kommer med), e2e *drive 8 in the Assembler's debugger…* (projektets disk med MAIN
   och LEVEL och toasten, brytarna och diskkartan, KERNAL:s LOAD av LEVEL till `$4000` i *Memory*-banan och ett klick
   som visar det i Memory, stoppet på nästa LOAD ur högerklicket, som stannar nästa Debug, och dess rad i panelen som tar
   bort det, en D64 ur mappen monterad med *Mount in drive 8* vars LEVEL hamnar på `$5000`).
+- **Stationens kod bredvid koden** (2026-12-16, användarens önskan: "I assemblern, Inför diskdrive asm kod view precis
+  som i re-assembler debuggern", och strax efter "driver asm ska vara editable", vilket användaren, tillfrågad, menade
+  som båda: programmets egen stationskod på sina rader i källorna, redigerade där, och stationens RAM skrivbart medan
+  körningen står still). Knappen *C64 + drive* i verktygsraden medan det debuggas i hela C64:an (minns i
+  `kr.asmFollow`) lägger 1541:ans kod i en egen kolumn mellan koden och debuggerns panel. Det är re-assemblerns kolumn
+  (13.2c, *C64:ans och stationens kod sida vid sida*; `DriveCode` i ReasmDrive.tsx, delad, med `ReasmDriveCode` som
+  re-assemblerns): registren, spåret, motorn, lampan, seriebussens linjer, minnet runt PC som kod med raderna som
+  körts sedan förra stoppet tända, levande medan programmet kör, *Step* i huvudet (Ctrl+Alt+F8) som stegar stationen
+  ensam med C64:an efter i tiden, dubbelklick på en rad som kör tills stationen når den, och brytpunkter. Bredden dras
+  i kanten (`kr.asmDriveW`); koden behåller minst 300 px (eller 34 % av raden) och C64-skärmen ger vika före kolumnen.
+  - *Programmets egen stationskod*: kod som ett `.pseudopc`-block (64tass: `.logical`) lägger i programmet för att
+    köras på en annan adress, som en snabbladdares stationskod som skickas med M-W, vet Mimirs assemblatorer nu var den
+    körs (`AssembleResult.moved`: körningar av byte med `at`, `run` och `len`, i sista passet med `allFiles`). En rad i
+    kolumnen på en adress som ett sådant block körs på, vars byte i stationens minne är programmets, visar sin rad ur
+    källorna (`asmRunLineAt` i asm-project.ts) och länken `main.asm:32` till raden i editorn. Två block på samma
+    adress (steg som skickas efter varandra) skiljs åt av sina byte, och en rad som skrivits över är inte längre
+    programmets. Huvudet säger raden (*Drive 8: $0500 main.asm line 32*), och raden stationens CPU står på är markerad
+    i editorn med en blå ton och en *8* i marginalen (`asm-drive-pc-line`). Stannar körningen vid en brytpunkt i
+    stationen, eller efter ett steg av stationen, visar editorn stationens rad. Raderna redigeras i editorn som all
+    annan källkod när körningen är stoppad.
+  - *Brytpunkter*: pricken före en rad av programmets egen stationskod är brytpunkten på dess rad i källorna, densamma
+    som ett klick i editorns marginal (den står i listan *Breakpoints* och stängs av, namnges och tas bort där), och en
+    brytpunkt på en rad i ett `.pseudopc`-block som körs under $0800 stoppar stationen där den kör raden (`asmRunOf`).
+    Villkor och *var n:te* gäller bara C64:an. Annars (DOS-ROM:et, kod stationen fått på annat sätt, en adress som
+    skrivs i fältet innan koden skickats) är brytpunkten på adressen, sparad i projektet (`Project.asm.driveBreaks`).
+    Ett stopp säger *Stopped: drive 8 is at the breakpoint on main.asm line 35 ($0509), before the instruction there
+    runs*, och *Run back* stannar vid dem också.
+  - *Stationens RAM skrivs över*: pennan i slutet av en rad (synlig med pekaren på raden, medan körningen står still)
+    gör raden till ett fält med dess instruktion. En instruktion (assemblerad med projektets språk på radens adress,
+    med programmets namn) eller byte (`ee 00 03`) och Enter skriver dem i stationens RAM där (`AsmC64.drivePoke`,
+    $0000-$07ff och dess speglingar upp till $17ff), Esc lämnar raden som den är; det som inte går att assemblera
+    sägs under fältet (*Unknown symbol "nowhere"*). Skrivningen sparas för att gå tillbaka i tiden (`PastInput`
+    `drive`): den är borta före sin tid och görs igen efter den.
+  - Mina val, inte användarens ord: att pricken på en rad av programmets stationskod är radens brytpunkt, att editorn
+    visar stationens rad vid ett stopp i stationen, markeringen *8*, pennan på raden, och att C64-skärmen ger vika före
+    kolumnen. Inte byggt: att skriva i stationens RAM i re-assemblerns kolumn, Over och Out för stationen, villkor på
+    stationens brytpunkter, och en brytpunkt på en rad av ett steg som skiljer på två block som körs på samma adress
+    (båda stoppar). Sett men inte ändrat: Mimirs egen Kick-assemblator skriver `lda #$1ff` som `lda #$ff` utan fel.
+    Prövat: kärnans `asm-moved.test.ts` (`moved` i Kick och 64tass, `asmRunOf`, `asmRunLineAt` med två steg på samma
+    adress, snabbladdarens stationskod i hela C64:an rad för rad, `drivePoke` och en skrivning som går tillbaka i
+    tiden), e2e *the drive's code beside the code in the Assembler's debugger…* (programmet skickar sin stationskod
+    med M-W och startar den med M-E; brytpunkten $0500 skriven innan, stoppet och raderna med länkar, stationens rad i
+    editorn och att koden behåller sin bredd, *Step* till rad 33, `lda $0301` skrivet över $0503, *jmp nowhere* sagt,
+    pricken på $0509 som brytpunkt på rad 35 och stoppet där), re-assemblerns tre tester av stationens kolumn.
 - **Raster time** (`asm-raster.ts`, 2026-11-30): en flik under koden bredvid KERNAL. Medan programmet kör i hela C64:an
   mäts hur länge varje avbrott tar på rastern.
   - **Vad som mäts.** `AsmC64` berättar för en `RasterLog` om varje IRQ och NMI som tas, varje instruktion i ett avbrott
@@ -8517,7 +8562,7 @@ adress:
 levande, sida vid sida, medan det debuggas). Knappen *C64 + drive* i raden (bara i hela C64:an; också i menyn vid
 Debug-pilen, *Follow the C64's and the drive's code side by side*, och i paletten, `debug-follow`; minns i
 `kr.reasmFollow`) lägger stationens kod i en egen kolumn mellan listningen och debuggerns panel (`ReasmDriveCode`,
-ReasmDrive.tsx; på fliken Listing, dit knappen går när den slås på från en annan flik):
+ReasmDrive.tsx, om `DriveCode`, som Assemblerns debugger delar sedan 2026-12-16, 10.7 *Stationens kod bredvid koden*; på fliken Listing, dit knappen går när den slås på från en annan flik):
 - **Stationen står där C64:an står.** Sindris 1541 körs annars efter C64:an och hämtas ifatt först när C64:an rör
   seriebussen. Vid varje stopp (ett steg, en brytpunkt, *Pause*, ett steg bakåt, ett klick i tidslinjen) hämtas den
   ifatt till C64:ans cykel (`AsmC64.driveCaughtUp`, `C64.syncDrive`), så att dess CPU står där en riktig 1541:as
