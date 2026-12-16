@@ -5943,6 +5943,44 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     med M-W och startar den med M-E; brytpunkten $0500 skriven innan, stoppet och raderna med länkar, stationens rad i
     editorn och att koden behåller sin bredd, *Step* till rad 33, `lda $0301` skrivet över $0503, *jmp nowhere* sagt,
     pricken på $0509 som brytpunkt på rad 35 och stoppet där), re-assemblerns tre tester av stationens kolumn.
+- **Stationens kod utan körning** (2026-12-16, användarens önskan: "Gör det möjligt att i assembler läget, editera
+  drive koden utanför debug körning"). När inget debuggas har verktygsraden knappen *Drive code* (en disk, bland
+  vyknapparna efter *C64 screen*) så snart programmet har egen stationskod: kod som ett `.pseudopc`-block (64tass:
+  `.logical`) lägger i programmet för att köras under $0800, i 1541:ans RAM. Den slår på samma kolumn som *C64 + drive*
+  (samma brytare, `kr.asmFollow`, samma bredd), men med programmets stationskod som den byggs (`DriveBuiltCode` i
+  ReasmDrive.tsx, kärnans `asmDriveCode` i asm-project.ts): huvudet *Drive code: $0500-$050b 12 bytes, as built*, en
+  rad över varje block (*$0500-$050b · at $0855 in the program*), och en rad per sats med adressen den körs på i
+  stationen, dess byte (en datarads tre första och *…*), raden ur källorna och länken `main.asm:33`. En makros anrop
+  har makrons satser, var och en på anropets rad; en rad som en `.for` skriver flera gånger står där lika många gånger;
+  två block som körs på samma adress (steg som skickas efter varandra) är två block. Ett dubbelklick på en rad visar den
+  i editorn. Debug i hela C64:an sätter den levande kolumnen i dess ställe, och Stop ger tillbaka den byggda.
+  - *Skriva över en rad*: pennan i slutet av raden gör raden till ett fält med radens sats (`inc $0300`, utan etikett
+    och kommentar). Det som skrivs i fältet och Enter ersätter satsen på raden i källan, med etiketten och kommentaren
+    kvar (`dloop:  inc $0302`, `lda $0301 // the count`; kärnans `asmLineStatement` i asm-format.ts delar raden), som
+    ett steg i editorns ångra (Ctrl+Z tar tillbaka det), och filen skrivs som när man skriver i editorn. Byte (`ea ea
+    ea ea`) skrivs som `.byte $ea, $ea, $ea, $ea`. Hela programmet assembleras med raden först: går det inte sägs det
+    första felet under fältet (*Unknown symbol "nowhere"*, eller ett fel på en annan rad med fil och rad) och inget
+    skrivs. En sats av en annan längd flyttar raderna efter den, och M-W:ns längd följer med när programmet räknar den.
+    Toasten säger vad som skrevs (*Wrote main.asm line 33: lda $0301 (ad 01 03 at $0503 in the drive)*). Esc lämnar
+    raden som den är. Ingen penna på en rad i en källa utanför mappen eller i makrobiblioteket, eller på en rad med en
+    blockkommentar.
+  - *Brytpunkter*: pricken före en rad är brytpunkten på dess rad i källorna (i editorns marginal och i listan
+    *Breakpoints*), eller tar bort en brytpunkt på radens adress; raden *Breakpoints* har brickorna och fältet för en
+    adress som i den levande kolumnen, och en adress som en rad av programmets stationskod körs på blir den radens
+    brytpunkt. De stoppar stationen när Debug kör programmet.
+  - *Medan programmet inte assembleras* står koden som den byggdes senast, nedtonad under raden *The program does not
+    assemble now (main.asm line 1: …): its drive code as it was built last. Its lines are written over again once it
+    assembles*, utan pennor.
+  - Mina val, inte användarens ord: att det är samma kolumn och samma brytare som *C64 + drive*, knappen bara när
+    programmet har stationskod, att pennan skriver över radens sats och inte hela raden, byte som `.byte`, att programmet
+    måste assembleras med raden, och att ett block under $0800 räknas som stationens (C64-kod som kopieras dit visas
+    också). Inte byggt: att lägga till eller ta bort rader från kolumnen (det görs i editorn). Prövat: kärnans
+    `asm-moved.test.ts` (`asmDriveCode`: blocken, raderna med adress, byte och rad, data, `.for`, en makros satser, två
+    steg i 64tass) och `asm-format.test.ts` (`asmLineStatement` i Kick och 64tass: etiketter, kommentarer, strängar med
+    `//`, CRLF, blockkommentarer), e2e *the program's drive code beside the code when nothing is debugged…* (knappen,
+    raderna och länkarna, `lda $0301` och `inc $0302` skrivna med kommentaren och etiketten kvar och i filen, *jmp
+    nowhere* sagt, `ea ea ea ea` som `.byte` och raderna efter flyttade, Ctrl+Z, pricken som radens brytpunkt och
+    brickan, nedtonad med ett fel på rad 1, × och knappen igen).
 - **Raster time** (`asm-raster.ts`, 2026-11-30): en flik under koden bredvid KERNAL. Medan programmet kör i hela C64:an
   mäts hur länge varje avbrott tar på rastern.
   - **Vad som mäts.** `AsmC64` berättar för en `RasterLog` om varje IRQ och NMI som tas, varje instruktion i ett avbrott

@@ -5064,3 +5064,131 @@ test('the drive\'s code beside the code in the Assembler\'s debugger (C64 + driv
   });
   await closeProject(page, 'drvcode');
 });
+
+test('the program\'s drive code beside the code when nothing is debugged (Drive code): its .pseudopc block at the addresses it runs at, a line written over in its source with its label and comment kept, bytes as .byte, what does not assemble said, the dot as the line\'s breakpoint, dimmed while the program does not assemble', async ({ workDir: work, app, page }) => {
+  const dir = join(work, 'drvbuilt');
+  mkdirSync(dir);
+  // the program of the live column's test: its drive code (a .pseudopc block, lines 32-35) sent with M-W
+  writeFileSync(join(dir, 'main.asm'), [
+    'BasicUpstart2(start)', 'start:  lda #15', '        ldx #8', '        ldy #15', '        jsr $ffba', '        lda #0', '        jsr $ffbd', '        jsr $ffc0',
+    '        ldx #15', '        jsr $ffc9', '        ldy #0', 'mw:     lda mwcmd,y', '        jsr $ffd2', '        iny', '        cpy #dend - mwcmd', '        bne mw', '        jsr $ffcc',
+    '        ldx #15', '        jsr $ffc9', '        ldy #0', 'me:     lda mecmd,y', '        jsr $ffd2', '        iny', '        cpy #5', '        bne me', '        jsr $ffcc',
+    'done:   inc $d020', '        jmp done', 'mwcmd:  .byte $4d, $2d, $57, $00, $05, dend - dstart', 'dstart:', '.pseudopc $0500 {',
+    'dloop:  inc $0300', '        lda $0300 // the count', '        sta $0301', '        jmp dloop', '}', 'dend:', 'mecmd:  .byte $4d, $2d, $45, $00, $05', '',
+  ].join('\n'));
+  const disk = () => readFileSync(join(dir, 'main.asm'), 'utf8').split('\n');
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  const btn = page.getByRole('button', { name: 'Drive code', exact: true });
+  const col = page.getByRole('region', { name: 'Drive code, as built' }), code = col.getByRole('table', { name: 'The program\'s drive code' });
+  const row = (a: string) => code.locator('tr', { has: page.locator('td.live-adr', { hasText: new RegExp(`^${a}$`) }) });
+  const pen = async (a: string) => { await row(a).hover(); await row(a).getByRole('button', { name: `Write over $${a} in main.asm` }).click(); };
+  const editor = page.locator('.scr-editor');
+
+  await test.step('Drive code in the toolbar shows the block at $0500, a line for each statement with its line of the sources', async () => {
+    await expect(btn).toHaveAttribute('aria-pressed', 'false');
+    await expect(col).toBeHidden();
+    await btn.click();
+    await expect(btn).toHaveAttribute('aria-pressed', 'true');
+    await expect(col.getByRole('status', { name: 'The program\'s drive code' })).toHaveText('Drive code: $0500-$050b 12 bytes, as built');
+    await expect(code.locator('tr.drv-block-head')).toHaveText(/^\$0500-\$050b · at \$08[0-9a-f]{2} in the program$/);
+    await expect(code.locator('td.live-adr')).toHaveText(['0500', '0503', '0506', '0509']);
+    await expect(row('0500').locator('.live-text')).toHaveText('dloop:  inc $0300');
+    await expect(row('0503').locator('.live-text')).toHaveText('lda $0300 // the count');
+    await expect(row('0503').locator('.live-bytes')).toHaveText('ad 00 03');
+    await expect(row('0509').getByRole('button', { name: 'main.asm:35' })).toBeVisible();
+    await shot(page, 'asm-drive-built');
+    // (the code keeps its room beside it)
+    expect((await page.locator('.asm-panes').boundingBox())!.width).toBeGreaterThan(280);
+  });
+
+  await test.step('the pencil writes a line over in its source: the statement in the field, the comment and the label kept', async () => {
+    await pen('0503');
+    const field = col.getByRole('textbox', { name: 'Write over main.asm line 33 at $0503' });
+    await expect(field).toHaveValue('lda $0300');
+    await field.fill('lda $0301');
+    await field.press('Enter');
+    await expect(toast(page, 'Wrote main.asm line 33: lda $0301 (ad 01 03 at $0503 in the drive)')).toBeVisible();
+    await expect(field).toBeHidden();
+    await expect(row('0503').locator('.live-text')).toHaveText('lda $0301 // the count');
+    await expect(row('0503').locator('.live-bytes')).toHaveText('ad 01 03');
+    await expect.poll(() => disk()[32]).toBe('        lda $0301 // the count');
+    // a line with a label: the label kept
+    await pen('0500');
+    const first = col.getByRole('textbox', { name: 'Write over main.asm line 32 at $0500' });
+    await expect(first).toHaveValue('inc $0300');
+    await first.fill('inc $0302');
+    await first.press('Enter');
+    await expect(row('0500').locator('.live-text')).toHaveText('dloop:  inc $0302');
+    await expect.poll(() => disk()[31]).toBe('dloop:  inc $0302');
+  });
+
+  await test.step('what the program does not assemble with is said under the field and nothing is written; bytes are written as .byte, longer than the line was', async () => {
+    await pen('0506');
+    const field = col.getByRole('textbox', { name: 'Write over main.asm line 34 at $0506' });
+    await field.fill('jmp nowhere');
+    await field.press('Enter');
+    await expect(col.getByRole('alert')).toHaveText('Unknown symbol "nowhere"');
+    await expect(field).toHaveAttribute('aria-invalid', 'true');
+    await field.press('Escape');
+    await expect(field).toBeHidden();
+    await expect(row('0506').locator('.live-text')).toHaveText('sta $0301');
+    await pen('0506');
+    await field.fill('ea ea ea ea');
+    await field.press('Enter');
+    await expect(row('0506').locator('.live-text')).toHaveText('.byte $ea, $ea, $ea, $ea');
+    await expect(row('0506')).toHaveClass(/\bdata\b/);
+    // (the bytes after it run a byte later: the jmp at $050a, the block one byte longer, as M-W sends it)
+    await expect(code.locator('td.live-adr')).toHaveText(['0500', '0503', '0506', '050a']);
+    await expect(col.getByRole('status', { name: 'The program\'s drive code' })).toHaveText('Drive code: $0500-$050c 13 bytes, as built');
+    await expect.poll(() => disk()[33]).toBe('        .byte $ea, $ea, $ea, $ea');
+    // Ctrl+Z in the editor takes it back, as one step
+    await editor.locator('.inputarea').focus();
+    await expect(editor.locator('.inputarea')).toBeFocused();
+    await page.keyboard.press('Control+Z');
+    await expect(row('0506').locator('.live-text')).toHaveText('sta $0301');
+    await expect(code.locator('td.live-adr')).toHaveText(['0500', '0503', '0506', '0509']);
+  });
+
+  await test.step('the dot before a line is its breakpoint in the editor\'s margin, with its chip in the column', async () => {
+    const bps = col.getByRole('group', { name: 'Breakpoints in the drive\'s code' });
+    await row('0509').getByRole('button', { name: 'Drive breakpoint at $0509' }).click();
+    await expect(row('0509').getByRole('button', { name: 'Drive breakpoint at $0509' })).toHaveAttribute('aria-pressed', 'true');
+    // (the line's link shows it in the editor: Monaco draws only the lines in view)
+    await row('0509').getByRole('button', { name: 'main.asm:35' }).click();
+    await expect(editor.locator('.line-numbers.active-line-number')).toHaveText('35');
+    await expect(editor.locator('.scr-bp')).toHaveCount(1);
+    await expect(bps.locator('.drv-bp', { hasText: '$0509' })).toHaveAttribute('title', /On main\.asm line 35/);
+    await bps.getByRole('button', { name: 'Remove the drive\'s breakpoint at $0509' }).click();
+    await expect(editor.locator('.scr-bp')).toHaveCount(0);
+    await expect(row('0509').getByRole('button', { name: 'Drive breakpoint at $0509' })).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  await test.step('while the program does not assemble the code is as it was built last, dimmed, and not written over', async () => {
+    await editor.locator('.inputarea').focus();
+    await expect(editor.locator('.inputarea')).toBeFocused();
+    await page.keyboard.press('Control+Home');
+    await page.keyboard.type('x');
+    await expect(page.locator('.scr-check')).not.toContainText('Ready');
+    await expect(col.getByRole('note')).toContainText('The program does not assemble now');
+    await expect(col).toHaveClass(/\bstale\b/);
+    await row('0503').hover();
+    await expect(row('0503').getByRole('button', { name: /^Write over/ })).toHaveCount(0);
+    await page.keyboard.press('Control+Z');
+    await expect(page.locator('.scr-check')).toContainText('Ready');
+    await expect(col.getByRole('note')).toHaveCount(0);
+    await row('0503').hover();
+    await expect(row('0503').getByRole('button', { name: 'Write over $0503 in main.asm' })).toBeVisible();
+  });
+
+  await test.step('× closes it, Drive code opens it again', async () => {
+    await col.getByRole('button', { name: 'Close the drive\'s code' }).click();
+    await expect(col).toBeHidden();
+    await expect(btn).toHaveAttribute('aria-pressed', 'false');
+    await btn.click();
+    await expect(col).toBeVisible();
+  });
+  await closeProject(page, 'drvbuilt');
+});

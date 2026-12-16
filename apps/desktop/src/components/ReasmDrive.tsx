@@ -16,9 +16,10 @@
  * In an Assembler project (`sourceOf`, `onWrite`): a line of the drive's code that is the program's own, code a
  * `.pseudopc` (`.logical`) block put in the program to run in the drive, shows its line of the sources, a click on
  * which goes to it in the editor; and while the run stands still a line can be written over, an instruction or bytes
- * typed in its place going into the drive's RAM there (the pencil at the line's end). */
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { AsmC64, busLineText, driveLiveLines, driveNow, h2, h4, type BusLine, type DriveLiveLine, type DriveNow } from '@mimir/core';
+ * typed in its place going into the drive's RAM there (the pencil at the line's end). When nothing is debugged the
+ * column is the program's own drive code as it is built (DriveBuiltCode), whose lines are written over in the sources. */
+import { Fragment, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { AsmC64, busLineText, driveLiveLines, driveNow, h2, h4, type AsmDriveBlock, type AsmDriveRow, type BusLine, type DriveLiveLine, type DriveNow } from '@mimir/core';
 import { cx, store } from '../lib/util';
 import { Icon } from '../lib/icons';
 import { keepInView, useRanSince } from '../lib/livecode';
@@ -43,6 +44,39 @@ type Regs = Pick<DriveNow, 'pc' | 'a' | 'x' | 'y' | 's' | 'p'>;
 /** a line of the serial bus in the column's head: its name, high or low, and who pulls it low */
 function Bus({ name, l }: { name: string; l: BusLine }) {
   return <span className={cx('drv-bus', l.low && 'low')} title={`${name} is ${busLineText(l)}${l.low ? '' : ': neither the C64 nor the drive pulls it low'}`}><b>{name}</b> {l.low ? (l.c64 && l.drive ? 'C64+drive' : l.c64 ? 'C64' : 'drive') : '–'}</span>;
+}
+
+/** the column's width as it was dragged (kept under `key`), and a drag that sets it: the code keeps 420 px of the row */
+function columnWidth(key: string, side: RefObject<HTMLElement | null>, rowWidth: () => number) {
+  const setWidth = (w: number) => { const px = Math.round(Math.max(WIDTH_MIN, Math.min(rowWidth() - 420, w))); store.set(key, px); if (side.current) side.current.style.flexBasis = `${px}px`; };
+  return { width: Math.max(WIDTH_MIN, store.get<number>(key, WIDTH) || WIDTH), setWidth };
+}
+
+/** The row of the drive's breakpoints: a chip for each (× takes it away; `at`: the one the run stands at), and a field
+ *  for an address that is not shown. `own`: an Assembler project's, where the dot on a line of the program's own drive
+ *  code is its line's breakpoint. */
+function DriveBreaks(p: { breaks: ReadonlySet<number>; live: ReadonlySet<number>; onBreak: (a: number) => void; breakSaid?: (a: number) => string | null; at: number | null; own: boolean; toast: DriveCodeProps['toast'] }) {
+  const [typed, setTyped] = useState('');
+  const list = [...p.breaks].sort((a, b) => a - b);
+  const addTyped = () => {
+    const a = typedAddr(typed);
+    if (a == null) { p.toast(`"${typed.trim()}" is not an address of the drive's memory: four hex digits, as 0500 or $eb22`, 'warn'); return; }
+    setTyped('');
+    if (!p.breaks.has(a)) p.onBreak(a);
+  };
+  return (
+    <div className="reasm-drive-bps small" role="group" aria-label="Breakpoints in the drive's code">
+      <span className="drv-bps-name" title={`Breakpoints in the drive's code, kept with the project: the whole C64 stops when the 1541's CPU gets to one, before the instruction there runs. Click the dot before a line of the code, or type an address that is not shown (a loader's code before it is sent to the drive)${p.own ? '. On a line of the program\'s own drive code the dot is the breakpoint on its line of the sources' : ''}`}>Breakpoints</span>
+      {list.map(a => { const said = p.breakSaid?.(a) ?? null; return (
+        <span key={a} className={cx('drv-bp', p.at === a && 'at', !p.live.has(a) && 'off')} title={`${said ? `On ${said}` : ''}${p.live.has(a) ? '' : `${said ? ': s' : 'S'}witched off in the list of breakpoints: the drive runs past it`}` || undefined}>
+          <span className="mono">${h4(a)}</span>
+          <button className="drv-bp-x" aria-label={`Remove the drive's breakpoint at $${h4(a)}`} title={`Remove the breakpoint at $${h4(a)}${said ? ` (${said})` : ''}`} onClick={() => p.onBreak(a)}>×</button>
+        </span>
+      ); })}
+      <input className="drv-bp-add mono" value={typed} spellCheck={false} maxLength={6} placeholder="$0500" aria-label="Address of a new breakpoint in the drive's code" title="An address of the drive's memory, in hex: Enter sets a breakpoint there"
+        onChange={e => setTyped(e.target.value)} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') addTyped(); else if (e.key === 'Escape') setTyped(''); }} />
+    </div>
+  );
 }
 
 /** a line of the program's sources an instruction of the drive's is (an Assembler project's drive code) */
@@ -97,23 +131,15 @@ export function DriveCode(p: DriveCodeProps) {
   }
   const pc = now?.pc ?? -1;
   useEffect(() => { keepInView(row.current, box.current); }, [pc, busy, !!c64]);
-  const [typed, setTyped] = useState('');
   // the line being written over (its address), what is typed in its place and why it was not written
   const [editing, setEditing] = useState<{ a: number; text: string; why: string | null } | null>(null);
   useEffect(() => { if (busy) setEditing(null); }, [busy]);
   const widthKey = p.widthKey ?? WIDTH_KEY;
-  const { breaks, live: driveLive, onBreak } = p, list = [...breaks].sort((a, b) => a - b);
+  const { breaks, live: driveLive, onBreak } = p;
   // (the breakpoint in its code the run met: it stands at it, before its instruction; not where a run on to a line
   // ended, which has none)
   const hit = busy || !c64 ? null : c64.driveHit, atBreak = !!hit && !hit.late && hit.pc === pc && driveLive.has(pc);
-  const addTyped = () => {
-    const a = typedAddr(typed);
-    if (a == null) { p.toast(`"${typed.trim()}" is not an address of the drive's memory: four hex digits, as 0500 or $eb22`, 'warn'); return; }
-    setTyped('');
-    if (!breaks.has(a)) onBreak(a);
-  };
-  const setWidth = (w: number) => { const px = Math.round(Math.max(WIDTH_MIN, Math.min(p.rowWidth() - 420, w))); store.set(widthKey, px); if (side.current) side.current.style.flexBasis = `${px}px`; };
-  const width = Math.max(WIDTH_MIN, store.get<number>(widthKey, WIDTH) || WIDTH);
+  const { width, setWidth } = columnWidth(widthKey, side, p.rowWidth);
   const lines = drive ? driveLiveLines(drive) : [];
   const was = busy ? null : regs.current.was;
   const chg = (k: keyof Regs) => !!was && !!now && was[k] !== now[k];
@@ -157,17 +183,7 @@ export function DriveCode(p: DriveCodeProps) {
               <Bus name="ATN" l={now.atn} /><Bus name="CLK" l={now.clk} /><Bus name="DATA" l={now.data} />
             </span>
           </div>
-          <div className="reasm-drive-bps small" role="group" aria-label="Breakpoints in the drive's code">
-            <span className="drv-bps-name" title={`Breakpoints in the drive's code, kept with the project: the whole C64 stops when the 1541's CPU gets to one, before the instruction there runs. Click the dot before a line of the code, or type an address that is not shown (a loader's code before it is sent to the drive)${p.sourceOf ? '. On a line of the program\'s own drive code the dot is the breakpoint on its line of the sources' : ''}`}>Breakpoints</span>
-            {list.map(a => { const said = p.breakSaid?.(a) ?? null; return (
-              <span key={a} className={cx('drv-bp', atBreak && a === pc && 'at', !driveLive.has(a) && 'off')} title={`${said ? `On ${said}` : ''}${driveLive.has(a) ? '' : `${said ? ': s' : 'S'}witched off in the list of breakpoints: the drive runs past it`}` || undefined}>
-                <span className="mono">${h4(a)}</span>
-                <button className="drv-bp-x" aria-label={`Remove the drive's breakpoint at $${h4(a)}`} title={`Remove the breakpoint at $${h4(a)}${said ? ` (${said})` : ''}`} onClick={() => onBreak(a)}>×</button>
-              </span>
-            ); })}
-            <input className="drv-bp-add mono" value={typed} spellCheck={false} maxLength={6} placeholder="$0500" aria-label="Address of a new breakpoint in the drive's code" title="An address of the drive's memory, in hex: Enter sets a breakpoint there"
-              onChange={e => setTyped(e.target.value)} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') addTyped(); else if (e.key === 'Escape') setTyped(''); }} />
-          </div>
+          <DriveBreaks breaks={breaks} live={driveLive} onBreak={onBreak} breakSaid={p.breakSaid} at={atBreak ? pc : null} own={!!p.sourceOf} toast={p.toast} />
           <div className="reasm-live-code reasm-drive-code" ref={box}>
             <table aria-label="The drive's memory as code"><tbody>
               {lines.map(l => {
@@ -197,6 +213,113 @@ export function DriveCode(p: DriveCodeProps) {
             </tbody></table>
           </div>
         </> : <p className="reasm-drive-none small muted" role="note">{p.none}</p>}
+      </section>
+    </>
+  );
+}
+
+export interface DriveBuiltProps {
+  /** the program's own drive code as it was built (rows on the lines of the sources they are from) */
+  blocks: readonly AsmDriveBlock[];
+  /** why it is as the program was built last and cannot be written over now (it does not assemble); null: as it is */
+  stale: string | null;
+  /** a line of the sources as the editor has it now */
+  textOf: (file: string, line: number) => string;
+  /** the breakpoints in the drive's code, those of them that are on, one set or taken away by its address and what is
+   *  said of one (the line it is on), as the live column has them */
+  breaks: ReadonlySet<number>;
+  live: ReadonlySet<number>;
+  onBreak: (a: number) => void;
+  breakSaid?: (a: number) => string | null;
+  /** the dot before a row: on (its line's breakpoint, or one at its address), switched off; a click on it */
+  rowBreak: (r: AsmDriveRow) => { on: boolean; off: boolean };
+  onRowBreak: (r: AsmDriveRow) => void;
+  onSource: (file: string, line: number) => void;
+  /** the statement of a row's line, what the field starts with; null: the line is not written over here (a source
+   *  outside the folder, a block comment in the line) */
+  statementOf: (r: AsmDriveRow) => string | null;
+  /** a statement typed over a row's: its line written so when the program assembles with it, null; else why not */
+  onEdit: (r: AsmDriveRow, text: string) => string | null;
+  onClose: () => void;
+  reopen: string;
+  toast: DriveCodeProps['toast'];
+  rowWidth: () => number;
+  widthKey?: string;
+}
+
+/** a row's bytes in the column: an instruction's, or the first of data's */
+const bytesText = (b: readonly number[]) => `${b.slice(0, 3).map(x => h2(x)).join(' ')}${b.length > 3 ? ' …' : ''}`;
+
+/**
+ * The program's own drive code beside the code when nothing is debugged (spec 10.7, Stationens kod utan körning; an
+ * Assembler project): the `.pseudopc` blocks that run in the 1541's RAM as the program is built, a row per statement
+ * at the address it runs at with its line of the sources. The pencil at a row's end writes its line's statement over
+ * (its label and comment kept), in the source, once the program assembles with it; the dot is the line's breakpoint.
+ * Debug in the whole C64 puts the live column in its place.
+ */
+export function DriveBuiltCode(p: DriveBuiltProps) {
+  const side = useRef<HTMLElement | null>(null);
+  // the row being written over (where its bytes are in the program), what is typed and why it was not written
+  const [editing, setEditing] = useState<{ at: number; text: string; why: string | null } | null>(null);
+  useEffect(() => { if (p.stale) setEditing(null); }, [p.stale]);
+  const { width, setWidth } = columnWidth(p.widthKey ?? WIDTH_KEY, side, p.rowWidth);
+  const bytes = p.blocks.reduce((n, b) => n + b.len, 0), one = p.blocks.length === 1 ? p.blocks[0] : null;
+  const range = (b: AsmDriveBlock) => `$${h4(b.run)}-$${h4((b.run + b.len - 1) & 0xffff)}`;
+  const write = (r: AsmDriveRow) => {
+    if (!editing) return;
+    const why = p.onEdit(r, editing.text);
+    if (why) setEditing({ ...editing, why }); else setEditing(null);
+  };
+  return (
+    <>
+      <Splitter dir="v" className="reasm-drive-split" label="Width of the drive's code" title="Drag: the width of the drive's code (double-click: as it was)" onDrag={dx => setWidth((side.current?.offsetWidth ?? width) - dx)} onReset={() => setWidth(WIDTH)} />
+      <section className={cx('reasm-drive drv-built', p.stale && 'stale')} ref={side} style={{ flexBasis: width }} aria-label="Drive code, as built">
+        <div className="reasm-drive-head">
+          <WhereTag kind="live">1541</WhereTag>
+          <span className="small reasm-drive-what" role="status" aria-label="The program's drive code"
+            title={`The program's own drive code as it is built: the .pseudopc blocks (64tass: .logical) that run in the 1541's RAM ($0000-$07ff), as a fast loader's that it sends to the drive with M-W, a line for each statement at the address it runs at. The pencil at a line's end writes the line over in its source; Debug in the whole C64 runs it in drive 8, the drive then shown live here`}>
+            Drive code: <b className="mono">{one ? range(one) : `${p.blocks.length} blocks`}</b> <span className="dim">{bytes.toLocaleString('en-US')} byte{bytes === 1 ? '' : 's'}, as built</span>
+          </span>
+          <span className="grow" />
+          <button className="btn small ghost reasm-drive-x" aria-label="Close the drive's code" title={`Close the drive's code (${p.reopen} shows it again)`} onClick={p.onClose}>×</button>
+        </div>
+        {p.stale && <p className="drv-stale small" role="note">{p.stale}</p>}
+        <DriveBreaks breaks={p.breaks} live={p.live} onBreak={p.onBreak} breakSaid={p.breakSaid} at={null} own toast={p.toast} />
+        <div className="reasm-live-code reasm-drive-code">
+          <table aria-label="The program's drive code"><tbody>
+            {p.blocks.map(b => (
+              <Fragment key={b.at}>
+                <tr className="drv-block-head"><td colSpan={6} title={`${b.len.toLocaleString('en-US')} bytes the program has at $${h4(b.at)}-$${h4((b.at + b.len - 1) & 0xffff)}, that run at ${range(b)} in the drive`}>
+                  <span className="mono">{range(b)}</span> <span className="dim">· at ${h4(b.at)} in the program</span></td></tr>
+                {b.rows.map(r => {
+                  const ed = editing?.at === r.at ? editing : null, bp = r.code ? p.rowBreak(r) : null;
+                  const stmt = p.stale ? null : p.statementOf(r), where = `${r.file} line ${r.line}`;
+                  return (
+                    <tr key={r.at} className={cx('live-row drv-own', !r.code && 'data', ed && 'drv-editing')} onDoubleClick={() => { if (!ed) p.onSource(r.file, r.line); }}
+                      title={ed ? undefined : `${where}, at $${h4(r.run)} in the drive ($${h4(r.at)} in the program): ${r.bytes.map(x => h2(x)).join(' ')}. Double-click: show the line in the editor`}>
+                      <td className="live-bp">{bp && <button className={cx('live-bp-btn', bp.on && 'on', bp.off && 'off')} aria-pressed={bp.on} aria-label={`Drive breakpoint at $${h4(r.run)}`}
+                        title={bp.on ? 'Remove the breakpoint' : `Set a breakpoint on ${where}: the whole C64 stops when the drive's CPU gets to it, once Debug runs the program`} onClick={() => p.onRowBreak(r)} onDoubleClick={e => e.stopPropagation()} />}</td>
+                      <td className="live-adr">{h4(r.run)}</td>
+                      <td className="live-bytes">{bytesText(r.bytes)}</td>
+                      {ed ? <td className="live-text drv-edit-cell" colSpan={2}>
+                        <input className={cx('drv-edit mono', ed.why && 'bad')} autoFocus value={ed.text} spellCheck={false} aria-label={`Write over ${where} at $${h4(r.run)}`} aria-invalid={!!ed.why}
+                          title={`The line's statement: an instruction (lda #$01, or jmp with a name of the program's), a directive (.byte 1, 2) or bytes (a9 01, written as .byte). Enter puts it in ${where} in its place, the line's label and comment kept, when the program assembles with it; Esc leaves the line as it is`}
+                          onChange={e => setEditing({ ...ed, text: e.target.value, why: null })} onBlur={() => setEditing(null)}
+                          onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); write(r); } else if (e.key === 'Escape') { e.preventDefault(); setEditing(null); } }} />
+                        {ed.why && <div className="drv-edit-why small" role="alert">{ed.why}</div>}
+                      </td> : <>
+                        <td className="live-text drv-src">{p.textOf(r.file, r.line)}</td>
+                        <td className="drv-src-at"><button className="drv-src-link" title={`Show ${where} in the editor`} onClick={() => p.onSource(r.file, r.line)} onDoubleClick={e => e.stopPropagation()}>{r.file.split('/').pop()}:{r.line}</button></td>
+                      </>}
+                      <td className="drv-act">{stmt != null && !ed && <button className="drv-edit-btn" aria-label={`Write over $${h4(r.run)} in ${r.file}`} title={`Write over this line: a statement typed in its place goes into ${where}, its label and comment kept`}
+                        onClick={() => setEditing({ at: r.at, text: stmt, why: null })} onDoubleClick={e => e.stopPropagation()}><Icon name="pencil" size={11} /></button>}</td>
+                    </tr>
+                  );
+                })}
+              </Fragment>
+            ))}
+          </tbody></table>
+        </div>
       </section>
     </>
   );

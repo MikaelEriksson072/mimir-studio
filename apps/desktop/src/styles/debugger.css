@@ -248,6 +248,12 @@
 .drv-edit { width: 100%; box-sizing: border-box; height: 19px; padding: 0 5px; font-size: 12px; border: 1px solid var(--accent-hi); border-radius: 3px; background: var(--bg); color: var(--fg); }
 .drv-edit.bad { border-color: var(--err); }
 .drv-edit-why { color: var(--err); padding: 2px 0 1px; }
+/* (an Assembler project's column when nothing is debugged: the program's drive code as it is built, a head over each
+   block, dimmed under a note while the program does not assemble, spec 10.7 Stationens kod utan körning) */
+.reasm-drive-code tr.drv-block-head td { padding: 5px 6px 2px 8px; font-size: 11.5px; color: var(--fg-2); border-top: 1px solid var(--line); white-space: normal; }
+.reasm-drive-code tr.drv-block-head:first-child td { border-top: 0; }
+.drv-stale { flex: none; margin: 0; padding: 4px 10px; color: var(--warn); border-bottom: 1px solid var(--line); white-space: normal; }
+.drv-built.stale .reasm-drive-code table { opacity: 0.55; }
 @container drive (max-width: 250px) { .reasm-drive-code td.drv-src-at { display: none; } }
 @container drive (max-width: 330px) { .reasm-drive-code .live-bytes, .reasm-drive-code .drv-note { display: none; } }
 @container drive (max-width: 470px) { .reasm-drive-code .drv-note { display: none; } }

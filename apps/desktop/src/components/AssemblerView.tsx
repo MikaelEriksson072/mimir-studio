@@ -18,7 +18,7 @@ import { runScriptInWorker, stopScript } from '../lib/scriptrun';
 import type { BlockRan, BlockScriptChoice } from './AsmScriptBlock';
 import { newWatchState, RunBack, VIC_SCREEN, type BackEnd, type BackFrame, type BackStops, type FilmMarks } from '@mimir/core';
 import { asmOnProjectDisk, asmProjectDisk, loadStopChoices, loadStopText, sameLoadStop, type LoadStop } from '@mimir/core';
-import { asmRunLineAt, asmRunOf, assembleIn, drivePeek, MODE_LEN, OPC, tidyDriveBreaks } from '@mimir/core';
+import { asmDriveCode, asmLineStatement, asmRunLineAt, asmRunOf, assembleIn, drivePeek, DRIVE_RAM_END, MODE_LEN, OPC, tidyDriveBreaks, type AsmDriveBlock, type AsmDriveRow } from '@mimir/core';
 import type { MediaTimeline, ScriptAssemblerData, ScriptAssemblerRequest, ScriptDebugRequest, Settings } from '@mimir/core';
 import { secondsText, type LoadPlace } from './LoadTimeline';
 import { ASM_SOURCE, ASM_TEXT, asmFileKind, asmMakeProblems, asmNewFileName, asmNewFilePath, asmNewFileText, type AsmFileKind, type AsmMakeProblem, type AsmNewKind, type AsmTools, asmAddrOf, asmDiskImage, asmImportInMain, asmArgLibdirs, asmDropPath, asmCallSite, asmEndText, asmLineAt, asmMacroAt, asmMacroAddrs, asmMachine, checkAsm, dataFiles, endedWell, h4, LANG_TITLE, mainFile, splitArgs, splitLabel, type Addr, type AsmCheck, type ScriptLang, type ScriptMachine } from '@mimir/core';
@@ -44,7 +44,7 @@ import { DebugPanel, regsOf, type DebugRegs } from './ScriptDebug';
 import { BreakpointsPanel, type BreakAddKind } from './Breakpoints';
 import { BreakCondModal, LoadStopList } from './ReasmDebug';
 import { MediaSwitch } from './MediaSwitch';
-import { DriveCode, type DriveSourceLine } from './ReasmDrive';
+import { DriveBuiltCode, DriveCode, type DriveSourceLine } from './ReasmDrive';
 import { asmBreakKey, asmBreakPlace, asmBreakRows, asmWatchSpan, parseAsmBreakPlace, type AsmLineBreak } from '../lib/asmbreaks';
 import { initValue } from '../lib/scriptinit';
 import { ASM_WATCH_MAX, SCREEN_STOPS_MAX, compileCond, h2, screenKey, tidyAsmBreakpoints, asmDebugNames, type AsmLineBreakpoint, type AsmWatchRow, asmWatchRows, asmWatchedStops, asmWatchText, condStops, condText, keepWatchSeen, parseAsmWatch, readyConds, screenHitText, screenSquareText, tidyAsmScreenStops, tidyAsmWatchpoints, tidyBreakName, tidyCond, watchAfter, watchBefore, watchNext, watchOnSentence, watchSet, type AsmScreenStop, type AsmWatchpoint, type BreakCond, type BreakRow, type CondContext, type ReadyCond, type ScreenHit, type ScreenOn, type WatchHit, type WatchOn, type WatchSet, type WatchState } from '@mimir/core';
@@ -94,10 +94,9 @@ const DEBUG_SLICE = 400_000;
 /** the bytes a D64 holds (664 blocks of 254): a file of the folder bigger than the room left on the project's disk is
  *  not read for it */
 const DISK_ROOM = 664 * 254;
-/** the drive's code followed beside the code while the whole C64 is debugged (kept for the next Debug too) */
+/** the drive's code beside the code: live while the whole C64 is debugged, as built when nothing is (kept for the next
+ *  Debug and the next time too) */
 const ASM_FOLLOW_KEY = 'kr.asmFollow';
-/** where the 1541's RAM ends: code a .pseudopc block runs below it is the drive's (code sent to it with M-W) */
-const DRIVE_RAM_END = 0x0800;
 const NO_DRIVE_BREAKS: readonly number[] = [];
 /** a sentence's first letter in capitals */
 const upFirst = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1);
@@ -2054,9 +2053,10 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   /** a breakpoint in the drive's code at `a` set or taken away: on a line of the program's own drive code the line's
    *  breakpoint (in the editor's margin and the list of breakpoints too), else the project's at the address */
   const driveBreak = (a: number) => {
-    const d = dbgRef.current, c = d?.c, m = d?.m;
+    // (when nothing is debugged: the program as built, a row of its drive code at the address the line's)
+    const d = dbgRef.current, c = d ? d.c : builtRef.current, m = d?.m;
     const onLine = c ? lineDrive(c).get(a & 0xffff) : undefined;
-    const src = onLine ?? (c && m instanceof AsmC64 ? driveLineAt(c, a, driveBytesAt(m, a)) : null);
+    const src = onLine ?? (c && m instanceof AsmC64 ? driveLineAt(c, a, driveBytesAt(m, a)) : !d ? builtRowAt(a) : null);
     if (src && !driveAddrs.includes(a & 0xffff)) toggleBp(src.file, src.line);
     else {
       const on = driveAddrs.includes(a & 0xffff);
@@ -2066,7 +2066,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   };
   /** what is said of a breakpoint in the drive's code beside its address: the line it is on */
   const driveBreakSaid = (a: number): string | null => {
-    const c = dbgRef.current?.c, l = c ? lineDrive(c).get(a) : undefined;
+    const c = dbgRef.current ? dbgRef.current.c : builtRef.current, l = c ? lineDrive(c).get(a) : undefined;
     return l ? `${l.file} line ${l.line}` : null;
   };
   /** on until the drive's CPU gets to the instruction at `a` of its memory (a breakpoint, the C64's or the drive's,
@@ -2108,6 +2108,71 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     bytes.forEach((b, i) => m.drivePoke(a + i, b));
     toast(`Wrote ${bytes.map(b => h2(b)).join(' ')} at $${h4(a)} in drive 8's RAM: its CPU runs it when it gets there`, 'ok');
     setTick(n => n + 1);
+    return null;
+  };
+  // ---- the drive's code when nothing is debugged (spec 10.7, Stationens kod utan körning): the program's own drive
+  // code as it is built, beside the code in the same column, its lines written over in the sources ----
+  /** the program as it was checked last when it assembled: while it does not, its drive code is shown as it was then */
+  const builtOk = useRef<AsmCheck | null>(null);
+  if (check?.ok) builtOk.current = check;
+  const builtC = check ? (check.ok ? check : builtOk.current) : null;
+  const builtRef = useRef(builtC); builtRef.current = builtC;
+  /** its drive code: the .pseudopc blocks that run in the 1541's RAM, a row per statement, on the lines of the sources
+   *  they are from (a line of the macro file: the library's) */
+  const driveBuilt = useMemo<AsmDriveBlock[]>(() => (builtC ? asmDriveCode(builtC).map(b => ({ ...b, rows: b.rows.map(r => { const g = libLines.current.to(r.file, r.line); return g ? { ...r, file: g.file, line: g.line } : r; }) })) : []), [builtC]);
+  const driveBuiltRef = useRef(driveBuilt); driveBuiltRef.current = driveBuilt;
+  /** a row of its code at `a` in the drive (the first, when two blocks run there) */
+  const builtRowAt = (a: number): AsmDriveRow | null => driveBuiltRef.current.flatMap(b => b.rows).find(r => r.code && r.run === (a & 0xffff)) ?? null;
+  /** the dot before a row: on when its line has a breakpoint (or its address one of the project's), switched off */
+  const builtBreak = (r: AsmDriveRow) => {
+    if (driveAddrs.includes(r.run)) return { on: true, off: false };
+    const b = bpList(r.file).find(x => x.line === r.line);
+    return { on: !!b, off: !!b?.info?.off };
+  };
+  const builtRowBreak = (r: AsmDriveRow) => {
+    if (driveAddrs.includes(r.run)) onInfo(`Remove drive breakpoint $${h4(r.run)}`, { driveBreaks: tidyDriveBreaks(driveAddrs.filter(x => x !== r.run)) });
+    else toggleBp(r.file, r.line);
+  };
+  /** a line of the sources as the editor has it now, as it is */
+  const lineRaw = (file: string, line: number): string => {
+    const m = models.current[file];
+    return m && !m.isDisposed() && line <= m.getLineCount() ? m.getLineContent(line) : ((texts[file] ?? '').split('\n')[line - 1] ?? '').replace(/\r$/, '');
+  };
+  /** the statement of a row's line, what its field starts with; null: not written over here (a source outside the
+   *  folder or of the library, a line with a block comment in it) */
+  const builtStatement = (r: AsmDriveRow): string | null => {
+    if (!(r.file in textsRef.current) || !ASM_SOURCE.test(r.file)) return null;
+    const s = asmLineStatement(lineRaw(r.file, r.line), lang);
+    return s?.stmt ? s.stmt : null;
+  };
+  /** a statement typed over a row of the program's drive code: its line in the source written so, its label and
+   *  comment kept, one step of the editor's undo, when the program assembles with it (bytes typed are written as
+   *  .byte). Null when done, else why not (said under the field) */
+  const driveEditLine = (r: AsmDriveRow, text: string): string | null => {
+    if (dbgRef.current) return 'Stop debugging first: the code cannot change while it is debugged';
+    const monaco = monacoRef.current, m = models.current[r.file];
+    if (!monaco || !m || m.isDisposed() || !(r.file in textsRef.current)) return `${r.file} is not one of the folder's sources open in the editor`;
+    if (r.line > m.getLineCount()) return `${r.file} has no line ${r.line} now`;
+    const raw = m.getLineContent(r.line), parts = asmLineStatement(raw, lang);
+    if (!parts?.stmt) return `${r.file} line ${r.line} is not a statement to write over here: change it in the editor`;
+    let t = text.trim();
+    if (!t) return 'Type a statement (inc $0300), data (.byte 1, 2) or bytes (ee 00 03)';
+    if (/^(\$?[0-9a-f]{2}([\s,]+|$))+$/i.test(t)) t = `.byte ${t.split(/[\s,]+/).filter(Boolean).map(x => `$${x.replace(/^\$/, '').toLowerCase()}`).join(', ')}`;
+    const now = `${parts.lead}${t}${parts.tail}`;
+    if (now === raw) return null;
+    // (the program assembled with the line so first: what does not assemble is said, and nothing is written)
+    const n = blockNow(), all = (n.texts[r.file] ?? '').split('\n');
+    if (!main || r.line > all.length) return 'There is no main file to assemble the program from';
+    all[r.line - 1] = now + (all[r.line - 1].endsWith('\r') ? '\r' : '');
+    let c: AsmCheck;
+    try { c = checkAsm({ ...n.vfs, [r.file]: all.join('\n') }, main, lang, { args }); } catch (e) { return errorText(e); }
+    if (!c.ok) {
+      const p = c.problems.find(x => x.file === r.file && x.line === r.line) ?? c.problems[0];
+      return !p ? 'The program does not assemble with it' : p.file === r.file && p.line === r.line ? p.msg : `The program does not assemble with it: ${p.file}${p.line ? ` line ${p.line}` : ''}: ${p.msg}`;
+    }
+    m.pushStackElement(); m.pushEditOperations([], [{ range: new monaco.Range(r.line, 1, r.line, m.getLineMaxColumn(r.line)), text: now }], () => null); m.pushStackElement();
+    const row = asmDriveCode(c).flatMap(b => b.rows).find(x => x.file === r.file && x.line === r.line);
+    toast(`Wrote ${r.file} line ${r.line}: ${t}${row ? ` (${row.bytes.slice(0, 8).map(b => h2(b)).join(' ')}${row.bytes.length > 8 ? ' …' : ''} at $${h4(row.run)} in the drive)` : ''}`, 'ok');
     return null;
   };
   /** the list of breakpoints: the row whose condition is asked for (its key), and the times the list was asked for with
@@ -3965,7 +4030,9 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   const via = site ? `inside ${site.by === 'jsr' ? 'the JSR on' : 'an interrupt that came before'} ${site.file} line ${site.line}` : null;
   // the drive's breakpoints for its column (every one, and those that are on), and the line of the program's own drive
   // code its CPU stands at, marked in the editor while its code is followed
-  const lineDriveNow = dbg?.m instanceof AsmC64 && follow ? lineDrive(dbg.c) : null;
+  // (when nothing is debugged, the program's drive code as built in the column: its breakpoints by the program built)
+  const builtShown = !dbg && follow && driveBuilt.length > 0;
+  const lineDriveNow = dbg?.m instanceof AsmC64 && follow ? lineDrive(dbg.c) : builtShown && builtC ? lineDrive(builtC) : null;
   const driveShown = new Set<number>([...driveAddrs, ...(lineDriveNow ? lineDriveNow.keys() : [])]);
   const driveOn = new Set<number>([...driveAddrs, ...[...(lineDriveNow ?? [])].filter(([, b]) => !b.info?.off).map(([r]) => r)]);
   const driveM = dbg?.m instanceof AsmC64 && follow && !dbgBusy ? dbg.m : null, drivePcAt = driveM?.m.drive ? driveM.m.drive.cpu.pc : null;
@@ -4165,6 +4232,11 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
           <button className="btn asm-view scr-screen-btn" aria-pressed={c64.open} onClick={() => setC64({ open: !c64.open })}
             title={c64.open ? 'Close the C64 screen beside the code' : 'Open a C64 screen beside the code: what the program prints and writes to the screen while it is debugged in Mimir'}>
             <Icon name="screen" size={14} /><span className="lbl">C64 screen</span></button>
+          {/* the program's own drive code beside the code as it is built (spec 10.7, Stationens kod utan körning): while
+              it is debugged, C64 + drive in the debugger's buttons is the same switch */}
+          {!dbg && driveBuilt.length > 0 && <button className={cx('btn asm-view asm-drive-btn', follow && 'on')} aria-pressed={follow} onClick={() => setFollow(!follow)}
+            title={follow ? 'Close the drive\'s code beside the code' : `Drive code: the program's own drive code beside the code as it is built (${driveBuilt.map(b => `$${h4(b.run)}-$${h4((b.run + b.len - 1) & 0xffff)}`).join(', ')}), the .pseudopc blocks that run in the 1541's RAM, a line for each statement at the address it runs at. A line is written over in its source with the pencil at its end; a dot sets its breakpoint. While the program is debugged in the whole C64 the column shows the drive live (C64 + drive)`}>
+            <Icon name="disk" size={14} /><span className="lbl">Drive code</span></button>}
           <span className="tb-sep" />
           {dbg ? <div className="scr-dbg-tools" role="group" aria-label="Debugging">
             <span className={cx('dbg-steps', asmBack && 'back')}>
@@ -4226,7 +4298,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
           : <p className="scr-howto scr-dbg-note" role="note"><Icon name="info" size={13} /><span className="scr-dbg-line">Debugging in Mimir's 6510{machineKind === 'c64' ? ', memory only, as VICE\'s ROMs were not found' : ''}: the code cannot be changed until you stop.</span>
             <HelpTip label="How debugging works here" align="right" onClose={() => ed.current?.focus()}>{machineKind === 'c64' ? 'Set VICE in Settings → Toolchain for the whole C64. ' : ''}A click left of a line number sets a breakpoint. It has no ROMs or I/O: the KERNAL's printing routines are done on the C64 screen.</HelpTip></p>)}
         <div className="scr-body">
-          <div className={cx('scr-edit-row', dbg?.m instanceof AsmC64 && follow && 'following')} ref={editRow}>
+          <div className={cx('scr-edit-row', ((dbg?.m instanceof AsmC64 && follow) || builtShown) && 'following')} ref={editRow}>
             {/* the first editor with its tabs, and the split beside it or under it (each with what it shows at its top) */}
             <div ref={panes} className={cx('asm-panes', split && state !== 'fallback' && `split ${split.side}`)}>
               <div className={cx('asm-pane main', paneOn === 'main' && 'on')}>
@@ -4280,6 +4352,10 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
               onStep={driveStepDbg} onRunTo={driveRunTo} onClose={() => setFollow(false)} reopen="C64 + drive in the toolbar" toast={toast} rowWidth={() => editRow.current?.offsetWidth ?? 1200} widthKey="kr.asmDriveW"
               none="No 1541 is on the C64's serial bus in this run: VICE's ROMs were found without the 1541's DOS ROM (Settings → Toolchain), so drive 8 is not there."
               sourceOf={driveSource} onSource={(f, l) => openFile(f, { line: l, col: 1 })} onWrite={driveWrite} />}
+            {builtShown && <DriveBuiltCode blocks={driveBuilt} textOf={lineNow} breaks={driveShown} live={driveOn} onBreak={driveBreak} breakSaid={driveBreakSaid} rowBreak={builtBreak} onRowBreak={builtRowBreak}
+              stale={check && !check.ok ? `The program does not assemble now${first ? ` (${first.file}${first.line ? ` line ${first.line}` : ''}: ${first.msg})` : ''}: its drive code as it was built last. Its lines are written over again once it assembles` : null}
+              onSource={(f, l) => openFile(f, { line: l, col: 1 })} statementOf={builtStatement} onEdit={driveEditLine}
+              onClose={() => setFollow(false)} reopen="Drive code in the toolbar" toast={toast} rowWidth={() => editRow.current?.offsetWidth ?? 1200} widthKey="kr.asmDriveW" />}
             {dbg && <DebugPanel m={dbg.m} prev={dbg.prev} names={names} busy={dbgBusy} running={backward ? 'Running back…' : undefined} atBp={atBp} note={dbgNote} lineOf={a => lineText(dbg.c, a)} via={via}
               more={dbg.m instanceof AsmC64 ? <LoadStopList stops={loadStops} onSwitch={switchLoadStop} onClear={clearLoadStops} /> : null} />}
             {c64.open && <>

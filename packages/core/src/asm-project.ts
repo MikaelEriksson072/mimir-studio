@@ -329,6 +329,40 @@ export function asmRunLineAt(c: Pick<AsmCheck, 'files' | 'fileOf' | 'asm'>, run:
   return null;
 }
 
+/** the 1541's RAM ends here: a `.pseudopc` block that runs below it is the program's drive code */
+export const DRIVE_RAM_END = 0x0800;
+
+/** a statement of the program's own drive code: where it runs in the drive, where its bytes are in the program, its
+ *  bytes, its line of the sources, and whether it is an instruction (else data) */
+export interface AsmDriveRow { run: Addr; at: Addr; bytes: number[]; file: string; line: number; code: boolean }
+/** a run of the program's own drive code: `len` bytes from `at` in the program that run at `run` on in the drive */
+export interface AsmDriveBlock { run: Addr; at: Addr; len: number; rows: AsmDriveRow[] }
+
+/**
+ * The program's own drive code as it is built (spec 10.7, Stationens kod utan körning): the runs of bytes a
+ * `.pseudopc` block (64tass: `.logical`) puts in the program to run below `end` ($0800, the 1541's RAM), a fast
+ * loader's drive code that it sends with M-W, in the order the program has them; in each a row per statement (an
+ * instruction, a data directive's bytes; a macro's call has its macro's statements, each on the call's line), with the
+ * address it runs at. Two blocks that run at the same address (a loader's stages) are two runs.
+ */
+export function asmDriveCode(c: Pick<AsmCheck, 'files' | 'fileOf' | 'asm'>, end: Addr = DRIVE_RAM_END): AsmDriveBlock[] {
+  const out: AsmDriveBlock[] = [], { lines, starts, ops, mem } = c.asm;
+  for (const m of c.asm.moved ?? []) {
+    if (m.run >= end) continue;
+    const rows: AsmDriveRow[] = [];
+    let row: AsmDriveRow | null = null;
+    for (let k = 0; k < m.len; k++) {
+      const at = (m.at + k) & 0xffff, f = c.fileOf[at], line = lines[at];
+      if (!f || !line) { row = null; continue; }
+      const file = c.files[f - 1];
+      if (row && !starts[at] && row.file === file && row.line === line) { row.bytes.push(mem[at]); continue; }
+      rows.push(row = { run: (m.run + k) & 0xffff, at, bytes: [mem[at]], file, line, code: !!ops[at] });
+    }
+    out.push({ run: m.run, at: m.at, len: m.len, rows });
+  }
+  return out;
+}
+
 /** the bytes a line writes: from its first to after its last (a macro's call has its macro's) */
 export interface AsmLineSpan { start: Addr; end: Addr }
 const SPANS = new WeakMap<object, Map<string, Map<number, AsmLineSpan>>>();

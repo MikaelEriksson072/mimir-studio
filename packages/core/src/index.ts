@@ -126,7 +126,7 @@ export { PY_TEMPLATES } from './script-templates-py';
 export { asmOfLang, assembleIn, codeLabels, codeLines, codeOfLine, commentAt, definedNames, LANG_TITLE, langIs, langOf, LANGS, lineComment, needsTassCpu, setsItsPlace, splitLabel, startsInBlockComment, usedWords, withoutComment } from './code-lang';
 export { asmDebugSources, asmMachineMemory } from './asm-project';
 export { ASM_MAKE, ASM_NEW_KINDS, asmFileKind, asmMakefile, asmMakeProblems, asmNewFileName, asmNewFilePath, asmNewFileText, asmRelDir, type AsmFileKind, type AsmMakeProblem, type AsmNewFileInfo, type AsmNewKind, type AsmNewKindInfo, type AsmTools } from './asm-files';
-export { ASM_SOURCE, ASM_TEXT, asmAddrOf, asmLineSpans, asmPlaceAt, type AsmLineSpan, asmArgCpu, asmArgDefines, asmArgLibdirs, asmCallSite, asmMacroAt, asmMacroAddrs, type AsmMacroPlace, asmDropPath, asmEndText, asmTemplate, asmLineAt, asmRunLineAt, asmRunOf, asmMachine, asmStartLine, asmProgram, checkAsm, dataFiles, importsOf, mainFile, sourceLang, type AsmCheck, type AsmProblem, type AsmProgram } from './asm-project';
+export { ASM_SOURCE, ASM_TEXT, asmAddrOf, asmLineSpans, asmPlaceAt, type AsmLineSpan, asmArgCpu, asmArgDefines, asmArgLibdirs, asmCallSite, asmMacroAt, asmMacroAddrs, type AsmMacroPlace, asmDropPath, asmEndText, asmTemplate, asmLineAt, asmRunLineAt, asmRunOf, asmDriveCode, DRIVE_RAM_END, type AsmDriveBlock, type AsmDriveRow, asmMachine, asmStartLine, asmProgram, checkAsm, dataFiles, importsOf, mainFile, sourceLang, type AsmCheck, type AsmProblem, type AsmProgram } from './asm-project';
 export { asmWriteBytes, type AsmByteChange, type AsmWriteBack } from './asm-write';
 export { asmCode, asmLineCycles, asmLinesRange } from './asm-cycles';
 export { asmNameRefs, asmNames, asmRenameProblem, type AsmNameAt } from './asm-names';
@@ -165,7 +165,7 @@ export { ASM_TEST_LIMIT, asmRoutineAt, asmTestLines, asmTests, runAsmTest, runAs
 export { asmZeroPage, ZERO_PAGE, ZP_OWNER_TEXT, type ZpByte, type ZpMap, type ZpOwner, type ZpUse, type ZpUseLine } from './asm-zp';
 export { asmLint, type AsmLint, type AsmLintKind } from './asm-lint';
 export { asmSuggest, type AsmSuggestion } from './asm-suggest';
-export { asmFormat, asmFormatRules, asmFormatText, DEFAULT_ASM_FORMAT, type AsmFormatChange, type AsmFormatRules, type AsmFormatted } from './asm-format';
+export { asmFormat, asmFormatRules, asmFormatText, asmLineStatement, DEFAULT_ASM_FORMAT, type AsmFormatChange, type AsmFormatRules, type AsmFormatted, type AsmLineStatement } from './asm-format';
 export { asmLoopAt, asmLoopLeft, type AsmLoop } from './asm-loop';
 export { COMMENT_DATE_FORMATS, COMMENT_FIELD_KINDS, COMMENT_LIMITS, COMMENT_TEMPLATES, commentBlockText, commentDate, commentFieldValue, commentLabelAt, commentPrefs, commentTemplate, commentTemplateOwn, commentTitleValue, type CommentBlock, type CommentContext, type CommentDateFormat, type CommentField, type CommentFieldKind, type CommentInput, type CommentPrefs, type CommentRule, type CommentTemplate } from './comment-blocks';
 export { ASM_TEMPLATES, asmTemplateFile, asmTemplateSid, asmTemplateText, type AsmTemplate, type AsmTemplateFile, type AsmTemplateId, type AsmTemplateNaming, type AsmTemplateSetting, type AsmTemplateSid } from './asm-templates';

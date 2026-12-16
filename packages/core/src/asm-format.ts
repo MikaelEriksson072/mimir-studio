@@ -363,3 +363,21 @@ export function asmFormatText(text: string, rules: AsmFormatRules, lang: ScriptL
   for (let k = changes.length - 1; k >= 0; k--) lines.splice(changes[k].line - 1, 1, ...changes[k].text);
   return lines.join(eol);
 }
+
+/** a line of a source cut where its statement is: what comes before it (the white space the line starts with and its
+ *  labels, as written), the statement, and what comes after it (the white space before its comment, the comment) */
+export interface AsmLineStatement { lead: string; stmt: string; tail: string }
+
+/**
+ * A line of a source cut where its statement is, so that the statement can be written over and its labels and comment
+ * kept (the drive's code written over in its source, spec 10.7). `macros`: 64tass's macros the source defines (a word
+ * alone on a line is a label unless it is one). Null: a line that has a block comment in it or open at its end.
+ */
+export function asmLineStatement(raw: string, lang: ScriptLang, macros: ReadonlySet<string> = new Set()): AsmLineStatement | null {
+  const tass = langIs(lang) === '64tass', line = raw.replace(/\r$/, '');
+  const c = cutLine(line, tass);
+  if (c.open || c.odd || (!tass && /\/\*/.test(c.comment))) return null;
+  const p = tass ? parseTass(c.code, TASS_ALL_MNEMONICS, macros) : parseKick(c.code);
+  const start = c.lead.length + c.code.length - p.stmt.length;
+  return { lead: line.slice(0, start), stmt: p.stmt, tail: line.slice(c.lead.length + c.code.length) };
+}

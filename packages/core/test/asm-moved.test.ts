@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AsmC64 } from '../src/asm-c64';
-import { asmRunLineAt, asmRunOf, checkAsm } from '../src/asm-project';
+import { asmDriveCode, asmRunLineAt, asmRunOf, checkAsm } from '../src/asm-project';
 import { DiskEdit } from '../src/c64/diskedit';
 import { parseD64 } from '../src/c64/d64';
 import { driveLiveLines } from '../src/c64/drive-live';
@@ -80,6 +80,55 @@ dstart  inc $0300
     const c = checkAsm({ 'main.asm': '* = $c000\n  inc $d020\n  rts\n' }, 'main.asm', 'kickass');
     expect(c.asm.moved).toBeUndefined();
     expect(asmRunLineAt(c, 0xc000, [0xee, 0x20, 0xd0])).toBeNull();
+  });
+
+  it('the program\'s drive code as it is built: the blocks that run in the 1541\'s RAM, a row per statement with where it runs, its bytes and its line', () => {
+    const c = checkAsm({ 'main.asm': KICK }, 'main.asm', 'kickass');
+    const blocks = asmDriveCode(c);
+    expect(blocks.map(b => [b.run, b.at, b.len])).toEqual([[0x0500, 0xc002, 6], [0x0340, 0xc008, 1]]);
+    expect(blocks[0].rows).toEqual([
+      { run: 0x0500, at: 0xc002, bytes: [0xee, 0x00, 0x03], file: 'main.asm', line: 6, code: true },
+      { run: 0x0503, at: 0xc005, bytes: [0x4c, 0x00, 0x05], file: 'main.asm', line: 7, code: true },
+    ]);
+    expect(blocks[1].rows).toEqual([{ run: 0x0340, at: 0xc008, bytes: [0x60], file: 'main.asm', line: 11, code: true }]);
+    // (a block that runs at the end given or above is not the drive's: code copied to its place in the C64)
+    expect(asmDriveCode(c, 0x0400).map(b => b.run)).toEqual([0x0340]);
+    expect(asmDriveCode(checkAsm({ 'main.asm': '* = $c000\n  inc $d020\n' }, 'main.asm', 'kickass'))).toEqual([]);
+  });
+
+  it('a row per statement: data with all its bytes, a line a loop writes again a row each time, a macro\'s statements on the line that calls it', () => {
+    const c = checkAsm({ 'main.asm': `* = $c000
+.macro Two() {
+  nop
+  nop
+}
+.pseudopc $0600 {
+  .byte 1, 2, 3
+  .for (var i = 0; i < 2; i++) { inc $0300 }
+  Two()
+}
+` }, 'main.asm', 'kickass');
+    expect(c.problems).toEqual([]);
+    const rows = asmDriveCode(c)[0].rows;
+    expect(rows.map(r => [r.run, r.bytes.length, r.line, r.code])).toEqual([
+      [0x0600, 3, 7, false], [0x0603, 3, 8, true], [0x0606, 3, 8, true], [0x0609, 1, 9, true], [0x060a, 1, 9, true],
+    ]);
+    expect(rows[0].bytes).toEqual([1, 2, 3]);
+  });
+
+  it('64tass: two stages sent to the same address are two blocks', () => {
+    const c = checkAsm({ 'main.asm': `* = $c000
+  .logical $0500
+stage1  inc $0300
+  .here
+  .logical $0500
+stage2  dec $0300
+  rts
+  .here
+` }, 'main.asm', '64tass');
+    expect(c.problems).toEqual([]);
+    const b = asmDriveCode(c);
+    expect(b.map(x => [x.run, x.at, x.rows.map(r => r.line)])).toEqual([[0x0500, 0xc000, [3]], [0x0500, 0xc003, [6, 7]]]);
   });
 });
 

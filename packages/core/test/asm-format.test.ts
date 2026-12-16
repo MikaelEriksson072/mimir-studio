@@ -1,6 +1,6 @@
 /* Format assist (spec 10.7): an Assembler source's lines laid out by the user's rules. */
 import { describe, expect, it } from 'vitest';
-import { asmFormat, asmFormatRules, asmFormatText, DEFAULT_ASM_FORMAT, type AsmFormatRules } from '../src/asm-format';
+import { asmFormat, asmFormatRules, asmFormatText, asmLineStatement, DEFAULT_ASM_FORMAT, type AsmFormatRules } from '../src/asm-format';
 import { asmTemplate } from '../src/asm-project';
 import { assembleIn } from '../src/code-lang';
 
@@ -233,5 +233,30 @@ describe('format assist: the rules as saved', () => {
   it('are made whole', () => {
     expect(asmFormatRules(null)).toEqual(DEFAULT_ASM_FORMAT);
     expect(asmFormatRules({ code: 4, label: 'own', comment: 'x', nest: -1, tabs: 1, hex: 'upper' })).toEqual({ ...DEFAULT_ASM_FORMAT, code: 4, label: 'own', hex: 'upper' });
+  });
+});
+
+describe('a line cut where its statement is (the drive\'s code written over in its source)', () => {
+  it('Kick Assembler: the labels and the white space before it kept, the comment after it', () => {
+    expect(asmLineStatement('dloop:  inc $0300', 'kickass')).toEqual({ lead: 'dloop:  ', stmt: 'inc $0300', tail: '' });
+    expect(asmLineStatement('        lda $0300   // the count', 'kickass')).toEqual({ lead: '        ', stmt: 'lda $0300', tail: '   // the count' });
+    expect(asmLineStatement('\ta: !: jmp a', 'kickass')).toEqual({ lead: '\ta: !: ', stmt: 'jmp a', tail: '' });
+    expect(asmLineStatement('  .byte $4d, "//", 1 // M-W', 'kickass')).toEqual({ lead: '  ', stmt: '.byte $4d, "//", 1', tail: ' // M-W' });
+    // (the line's end of a file with CRLF)
+    expect(asmLineStatement('  rts\r', 'kickass')).toEqual({ lead: '  ', stmt: 'rts', tail: '' });
+    // a block comment in it: left to the editor
+    expect(asmLineStatement('  inc $0300 /* one */', 'kickass')).toBeNull();
+    expect(asmLineStatement('  inc $0300 /* on', 'kickass')).toBeNull();
+    // (the statement written over: the line made again from its parts)
+    const p = asmLineStatement('loop:   inc $0300   // count', 'kickass')!;
+    expect(`${p.lead}dec $0301${p.tail}`).toBe('loop:   dec $0301   // count');
+  });
+
+  it('64tass: a label without its colon, a comment after ;', () => {
+    expect(asmLineStatement('dstart  inc $0300 ; count', '64tass')).toEqual({ lead: 'dstart  ', stmt: 'inc $0300', tail: ' ; count' });
+    expect(asmLineStatement('        jmp dstart', '64tass')).toEqual({ lead: '        ', stmt: 'jmp dstart', tail: '' });
+    expect(asmLineStatement('l1:     .byte 1, 2', '64tass')).toEqual({ lead: 'l1:     ', stmt: '.byte 1, 2', tail: '' });
+    // (an instruction's name alone is no label)
+    expect(asmLineStatement('  nop', '64tass')).toEqual({ lead: '  ', stmt: 'nop', tail: '' });
   });
 });
