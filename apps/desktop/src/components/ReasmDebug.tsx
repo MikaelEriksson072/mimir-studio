@@ -1491,7 +1491,12 @@ function StopRows({ g }: { g: ReasmDebugger }) {
 
 /** the stops on loads (the timeline's right-click), each with a button that takes it away */
 function LoadStopRows({ g }: { g: ReasmDebugger }) {
-  const { loadStops, switchLoadStop, clearLoadStops } = g;
+  return <LoadStopList stops={g.loadStops} onSwitch={g.switchLoadStop} onClear={g.clearLoadStops} />;
+}
+
+/** the stops on loads of a debugger of the whole C64, the re-assembler's or the Assembler's (the timeline's
+ *  right-click): each with a button that takes it away, and one that takes them all away */
+export function LoadStopList({ stops: loadStops, onSwitch: switchLoadStop, onClear: clearLoadStops }: { stops: readonly LoadStop[]; onSwitch: (s: LoadStop) => void; onClear: () => void }) {
   if (!loadStops.length) return null;
   return (
     <DebugSection id="loadstops" title="Stops on loads" count={loadStops.length}>

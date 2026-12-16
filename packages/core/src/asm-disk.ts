@@ -88,3 +88,40 @@ export function asmDiskImage(kind: DiskKind, name: string, id: string, files: re
   }
   return { bytes: d.bytes, used: all - d.free, free: d.free };
 }
+
+/** the files of a project's folder that are not put on the project's disk (asmProjectDisk): the project's own file,
+ *  disk, tape and cartridge images, snapshots, archives and the PC's programs (sources and text are left out by
+ *  ASM_TEXT) */
+const NOT_ON_DISK = /\.mimir\.json$|\.(d64|d71|d81|d80|d82|g64|g71|p64|x64|nib|nbz|tap|t64|crt|vsf|zip|7z|gz|rar|lha|exe|dll|jar|com)$/i;
+
+/** a file of the folder goes on the project's disk: data (not a source or a text, nor what NOT_ON_DISK names) */
+export const asmOnProjectDisk = (path: string): boolean => !ASM_TEXT.test(path) && !NOT_ON_DISK.test(path);
+
+/** The project's disk, and the names of the files on it (the program's first) and of those left out, with why. */
+export interface AsmProjectDisk { bytes: Uint8Array; names: string[]; left: { path: string; why: string }[] }
+
+/**
+ * The disk the Assembler's debugger puts in the whole C64's drive 8 when no disk is mounted (spec 10.7, Disken i
+ * station 8): the program as Mimir assembles it, named `prgName`, then the project's files that are data, in the order
+ * given, each as Export to a disk image puts it on at first (asmDiskDefaults: a program or a picture as it is, a .sid's
+ * music at its address, other bytes after the address the program has them at, else as they are). A name another file
+ * has gets a number after it; a file that is the program again (its name the program's: the build's own output) is not
+ * put on; one that cannot go on so, or does not fit, is left out. A D64, named `diskName`, ID 01.
+ */
+export function asmProjectDisk(diskName: string, prgName: string, prg: Uint8Array | null, files: readonly { path: string; bytes: Uint8Array }[], check: AsmCheck | null): AsmProjectDisk {
+  const d = DiskEdit.format('d64', asmDiskName(`${diskName}.d64`), '01');
+  const names: string[] = [], left: { path: string; why: string }[] = [];
+  const own = asmDiskName(prgName);
+  if (prg && prg.length > 2) { d.add(own, prg); names.push(own); }
+  for (const f of files) {
+    if (!asmOnProjectDisk(f.path) || !f.bytes.length) continue;
+    const at = asmDiskDefaults(f.path, f.bytes, check);
+    if (at.name.toUpperCase() === own.toUpperCase()) continue;
+    const b = asmDiskBytes(at, f.bytes);
+    if ('problem' in b) { left.push({ path: f.path, why: b.problem }); continue; }
+    let n = at.name;
+    for (let k = 2; names.some(x => x.toUpperCase() === n.toUpperCase()); k++) n = `${at.name.slice(0, 16 - String(k).length - 1).trim()} ${k}`;
+    try { d.add(n, b, at.type); names.push(n); } catch (e) { left.push({ path: f.path, why: (e as Error).message.replace(/^add: "[^"]*" /, '') }); }
+  }
+  return { bytes: d.bytes, names, left };
+}

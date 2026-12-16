@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ASM_DISK_INFO, asmDiskBytes, asmDiskDefaults, asmDiskImage, asmDiskName, asmDiskNameProblem } from '../src/asm-disk';
+import { ASM_DISK_INFO, asmDiskBytes, asmDiskDefaults, asmDiskImage, asmDiskName, asmDiskNameProblem, asmOnProjectDisk, asmProjectDisk } from '../src/asm-disk';
 import { checkAsm } from '../src/asm-project';
 import { DiskEdit } from '../src/c64/diskedit';
 import { parseD64, readD64File } from '../src/c64/d64';
@@ -90,5 +90,48 @@ describe.each(['d64', 'd81'] as const)('a %s of the files', kind => {
     c(`d.${kind}`, '-read', 'data', 'data.out', '-read', 'readme,s', 'readme.out');
     expect(new Uint8Array(readFileSync(join(dir, 'data.out')))).toEqual(data);
     expect(new Uint8Array(readFileSync(join(dir, 'readme.out')))).toEqual(text);
+  });
+});
+
+describe('the project\'s disk (the Assembler\'s debugger, drive 8 with no disk mounted)', () => {
+  const c = checkAsm({ 'main.asm': 'BasicUpstart2(start)\nstart: rts\n* = $3000 "data"\n.import binary "data/tab.bin"\n', 'data/tab.bin': Uint8Array.of(9, 8, 7, 6, 5) }, 'main.asm', 'kickass');
+  const prg = c.asm.prg!;
+  it('has the program first, then the data files as Export to a disk image puts them on', () => {
+    const files = [
+      { path: 'data/tab.bin', bytes: Uint8Array.of(9, 8, 7, 6, 5) },
+      { path: 'main.asm', bytes: enc('start: rts') },
+      { path: 'notes.txt', bytes: enc('hello') },
+      { path: 'gfx/logo.prg', bytes: makePrg(0x2000, Uint8Array.of(1, 2, 3)) },
+      { path: 'level.raw', bytes: Uint8Array.of(7, 7) },
+      { path: 'out/main.prg', bytes: prg },
+      { path: 'game.d64', bytes: new Uint8Array(174848) },
+      { path: 'game.mimir.json', bytes: enc('{}') },
+      { path: 'data2/tab.bin', bytes: Uint8Array.of(1) },
+    ];
+    const r = asmProjectDisk('my.game', 'main', prg, files, c);
+    expect(r.names).toEqual(['MAIN', 'TAB', 'LOGO', 'LEVEL', 'TAB 2']);
+    expect(r.left).toEqual([]);
+    const d = new DiskEdit(r.bytes);
+    expect(d.name).toBe('MY.GAME');
+    expect(d.files.map(f => [f.name, f.type])).toEqual([['MAIN', 'PRG'], ['TAB', 'PRG'], ['LOGO', 'PRG'], ['LEVEL', 'SEQ'], ['TAB 2', 'SEQ']]);
+    expect(d.read('MAIN')).toEqual(prg);
+    // (data the program has at $3000: after that load address, as the export puts it on)
+    expect(d.read('TAB')).toEqual(makePrg(0x3000, Uint8Array.of(9, 8, 7, 6, 5)));
+    expect(d.read('LEVEL')).toEqual(Uint8Array.of(7, 7));
+  });
+  it('leaves out what does not fit, and what cannot go on as its defaults say', () => {
+    const big = new Uint8Array(254 * 700).fill(1);
+    // (the program, $0801-$3004, takes 41 blocks)
+    const r = asmProjectDisk('x', 'main', prg, [{ path: 'big.bin', bytes: big }, { path: 'tune.sid', bytes: enc('not a sid at all, really') }, { path: 'small.bin', bytes: Uint8Array.of(1) }], c);
+    expect(r.names).toEqual(['MAIN', 'TUNE', 'SMALL']);
+    expect(r.left).toEqual([{ path: 'big.bin', why: 'needs 700 blocks and the disk has 623 free' }]);
+  });
+  it('is the files alone when the program does not assemble', () => {
+    const r = asmProjectDisk('x', 'main', null, [{ path: 'a.bin', bytes: Uint8Array.of(1) }], null);
+    expect(r.names).toEqual(['A']);
+  });
+  it('knows the files that go on: data, not sources, texts, images or the project\'s file', () => {
+    expect(['a.bin', 'b.prg', 'c.sid', 'd.kla', 'e'].map(asmOnProjectDisk)).toEqual([true, true, true, true, true]);
+    expect(['m.asm', 'm.s', 'r.md', 'x.txt', 'g.d64', 'g.G64', 't.tap', 'c.crt', 's.vsf', 'p.mimir.json'].map(asmOnProjectDisk)).toEqual(Array(10).fill(false));
   });
 });

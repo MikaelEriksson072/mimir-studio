@@ -17,6 +17,7 @@ import { asmScriptBlockAt, asmScriptBlocks, blockWorld, checkScript, scriptBlock
 import { runScriptInWorker, stopScript } from '../lib/scriptrun';
 import type { BlockRan, BlockScriptChoice } from './AsmScriptBlock';
 import { newWatchState, RunBack, VIC_SCREEN, type BackEnd, type BackFrame, type BackStops, type FilmMarks } from '@mimir/core';
+import { asmOnProjectDisk, asmProjectDisk, loadStopChoices, loadStopText, sameLoadStop, type LoadStop } from '@mimir/core';
 import type { MediaTimeline, ScriptAssemblerData, ScriptAssemblerRequest, ScriptDebugRequest, Settings } from '@mimir/core';
 import { secondsText, type LoadPlace } from './LoadTimeline';
 import { ASM_SOURCE, ASM_TEXT, asmFileKind, asmMakeProblems, asmNewFileName, asmNewFilePath, asmNewFileText, type AsmFileKind, type AsmMakeProblem, type AsmNewKind, type AsmTools, asmAddrOf, asmDiskImage, asmImportInMain, asmArgLibdirs, asmDropPath, asmCallSite, asmEndText, asmLineAt, asmMacroAt, asmMacroAddrs, asmMachine, checkAsm, dataFiles, endedWell, h4, LANG_TITLE, mainFile, splitArgs, splitLabel, type Addr, type AsmCheck, type ScriptLang, type ScriptMachine } from '@mimir/core';
@@ -39,7 +40,8 @@ import { ultimateDo, ultimateName, ultimateWindow, useUltimate } from '../lib/ul
 import { Splitter } from './Splitter';
 import { DebugPanel, regsOf, type DebugRegs } from './ScriptDebug';
 import { BreakpointsPanel, type BreakAddKind } from './Breakpoints';
-import { BreakCondModal } from './ReasmDebug';
+import { BreakCondModal, LoadStopList } from './ReasmDebug';
+import { MediaSwitch } from './MediaSwitch';
 import { asmBreakKey, asmBreakPlace, asmBreakRows, asmWatchSpan, parseAsmBreakPlace, type AsmLineBreak } from '../lib/asmbreaks';
 import { initValue } from '../lib/scriptinit';
 import { ASM_WATCH_MAX, SCREEN_STOPS_MAX, compileCond, h2, screenKey, tidyAsmBreakpoints, asmDebugNames, type AsmLineBreakpoint, type AsmWatchRow, asmWatchRows, asmWatchedStops, asmWatchText, condStops, condText, keepWatchSeen, parseAsmWatch, readyConds, screenHitText, screenSquareText, tidyAsmScreenStops, tidyAsmWatchpoints, tidyBreakName, tidyCond, watchAfter, watchBefore, watchNext, watchOnSentence, watchSet, type AsmScreenStop, type AsmWatchpoint, type BreakCond, type BreakRow, type CondContext, type ReadyCond, type ScreenHit, type ScreenOn, type WatchHit, type WatchOn, type WatchSet, type WatchState } from '@mimir/core';
@@ -86,6 +88,11 @@ const TEXT_MAX = 4 * 1024 * 1024;
 const TEXT_FILES = 800;
 /** instructions the debugger runs before it lets the window draw (Continue, Over and Out go on in parts) */
 const DEBUG_SLICE = 400_000;
+/** the bytes a D64 holds (664 blocks of 254): a file of the folder bigger than the room left on the project's disk is
+ *  not read for it */
+const DISK_ROOM = 664 * 254;
+/** a sentence's first letter in capitals */
+const upFirst = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1);
 /** how long after the last key a file is written */
 const WRITE_MS = 500;
 
@@ -367,6 +374,21 @@ export interface AssemblerTabProps {
   /** the macro and code libraries (spec 10.8), App's view in its form for the foot of the file list: a line there that
    *  opens them upward over the files, as an editor's Outline is in VS Code */
   libDock?: ReactNode;
+  /** the disks mounted in Mimir (spec 13.5r): the whole C64 Debug runs in has the one in drive 8 in its drive (spec
+   *  10.7, Disken i station 8), and one put in while it is debugged goes in */
+  media?: AsmDiskMedia | null;
+  /** the debugged machine's memory at `a` in the Memory tab (where a load went that is no line of the sources) */
+  onMemory?: (a: Addr) => void;
+  /** a disk image of the folder mounted in Mimir, in drive 8 (its file's menu, Mount in drive 8) */
+  onMount?: (name: string, path: string, bytes: Uint8Array) => void;
+}
+
+/** The disks mounted in Mimir by their file names, the one in drive 8 (-1: none) and its bytes (null: none); one of
+ *  them put in, the next (after the last, the first), and the one a whole C64 set back in time has in its drive (none of
+ *  them: nothing) */
+export interface AsmDiskMedia {
+  disks: readonly string[]; diskAt: number; disk: Uint8Array | null;
+  onDisk: (i: number) => void; onNextDisk: () => void; onDiskIs: (bytes: Uint8Array) => void;
 }
 
 /** The Assembler tab of an Assembler project: its folder opened (listed, watched), then the files and the code. */
@@ -390,7 +412,7 @@ interface WorkspaceProps extends AssemblerTabProps {
   onFolder: (f: AsmFolder) => void;
 }
 
-function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onMenu, menuOwner, messages, onClearMessages, onRelease, toolArgs, tools, onSettings, onFormatRules, hw, onBookmark, onBookmarkSelect, onBookmarkLines, onBreakLines, onBookmarksRenamed, onPick, scripts, onAddBlockScript, onOpenScript, libDock }: WorkspaceProps) {
+function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onMenu, menuOwner, messages, onClearMessages, onRelease, toolArgs, tools, onSettings, onFormatRules, hw, onBookmark, onBookmarkSelect, onBookmarkLines, onBreakLines, onBookmarksRenamed, onPick, scripts, onAddBlockScript, onOpenScript, libDock, media = null, onMemory, onMount }: WorkspaceProps) {
   const dir = folder.dir;
   const ui = useAssembler();
   const activeRef = useRef(active); activeRef.current = active;
@@ -1356,6 +1378,14 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     if (!await change({ dir, op: 'remove', path: e.path }, `${e.path} is in the Recycle Bin`)) return;
     if (chosen && under(chosen)) onInfo('Main file', { main: null });
   };
+  /** a disk image of the folder mounted in Mimir (the Explorer's Disk, drive 8: the disk Debug's whole C64 has) */
+  const mountFile = async (path: string) => {
+    if (!kr || !onMount) return;
+    let bytes: Uint8Array | null = null;
+    try { bytes = (await kr.assemblerRead({ dir, path, as: 'bytes' })).bytes ?? null; } catch (err) { toast(`${path} was not read: ${errorText(err)}`, 'err'); return; }
+    if (!bytes) { toast(`${path} was not read`, 'err'); return; }
+    onMount(baseName(path), joinDir(dir, path), bytes);
+  };
   const rowMenu = (x: number, y: number, e: AsmEntry | null) => {
     const source = !!e && !e.dir && ASM_SOURCE.test(e.path);
     const full = e ? joinDir(dir, e.path) : dir;
@@ -1363,6 +1393,8 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       ...(e && !e.dir ? [{ label: 'Open', icon: 'doc' as const, run: () => openFile(e.path, { keep: true }) }] : []),
       ...(e && !e.dir && state !== 'fallback' && e.path in textsRef.current ? [{ label: 'Open in the split', key: 'Alt+click', icon: 'split' as const, run: () => showSide(e.path) }] : []),
       ...(source ? [{ label: 'Main file: Run and Build build it', checked: e!.path === main, run: () => { onInfo('Main file', { main: e!.path }); toast(`${e!.path} is the main file: Run and Build build it`, 'ok'); } }] : []),
+      // (a disk image of the folder: mounted in Mimir, in drive 8, where Debug's whole C64 has it: spec 10.7)
+      ...(e && !e.dir && onMount && /\.[dg]64$/i.test(e.path) ? [{ label: 'Mount in drive 8', icon: 'disk' as const, run: () => void mountFile(e.path) }] : []),
       ...(e ? [{ sep: true } as const] : []),
       { label: 'New file…', icon: 'plus', run: () => newIn(folderOf(e), 'file') },
       { label: 'New folder…', icon: 'folder', run: () => newIn(folderOf(e), 'folder') },
@@ -1536,6 +1568,68 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   /** VICE's ROMs for the whole C64 (asked for until found; null: there are none), and whether Debug has said that it
    *  runs in memory only without them */
   const roms = useRef<Roms | null | undefined>(undefined), toldNoRoms = useRef(false);
+  // Drive 8 (spec 10.7, Disken i station 8, as the re-assembler's debugger has it): the whole C64 has a 1541 with a disk
+  // in it when VICE's ROMs have its DOS, so the timeline under its screen has the drive's lanes, the disk map and where
+  // the loads went (the Memory lane), and the right-click on it stops on loads
+  const mediaRef = useRef(media); mediaRef.current = media;
+  /** what was said of the project's disk last (its files and those left out): said again when it changes */
+  const toldOwnDisk = useRef('');
+  /** the disk drive 8 has as the whole C64 starts: the one mounted in Mimir (the Explorer's Disk, a disk image dropped
+   *  on the window or mounted from the file list), else the project's disk, made as Debug starts and written nowhere:
+   *  the program as Mimir assembles it and the folder's data files, as Export to a disk image puts them on at first */
+  const diskForRun = async (c: AsmCheck): Promise<{ bytes: Uint8Array; name: string }> => {
+    const md = mediaRef.current;
+    if (md?.disk) return { bytes: md.disk, name: md.disks[md.diskAt] ?? 'the disk mounted' };
+    // (the files in the order of their paths, read while the disk has room for them: one bigger than its room is not read)
+    let room = DISK_ROOM;
+    const read: { path: string; bytes: Uint8Array }[] = [], big: { path: string; why: string }[] = [];
+    for (const e of [...files].filter(x => asmOnProjectDisk(x.path)).sort((a, b) => a.path.localeCompare(b.path))) {
+      if (e.size > room) { big.push({ path: e.path, why: `is ${e.size.toLocaleString('en-US')} bytes, more than the disk has room for` }); continue; }
+      const bytes = await diskRead(e.path);
+      if (bytes) { read.push({ path: e.path, bytes }); room -= bytes.length; }
+    }
+    const stem = (main ?? '').replace(/^.*\//, '').replace(/\.[^.]*$/, '') || 'program';
+    const r = asmProjectDisk(name, stem, c.asm.prg, read, c), left = [...r.left, ...big];
+    const said = `${r.names.join(',')}|${left.map(x => x.path).join(',')}`;
+    if (said !== toldOwnDisk.current) {
+      toldOwnDisk.current = said;
+      const on = `${r.names.slice(0, 6).join(', ')}${r.names.length > 6 ? ', …' : ''}`;
+      toast(`Drive 8 has the project's disk: ${r.names.length === 1 ? `${on}, the program` : `${on} (${r.names.length} files): the program and the folder's data files`}, as Export to a disk image puts them on. A disk mounted in Mimir goes in instead (Mount in drive 8 in a disk image's menu in the file list)${left.length ? `. Left out: ${left.slice(0, 3).map(x => `${x.path} (${x.why})`).join(', ')}${left.length > 3 ? `, and ${left.length - 3} more` : ''}` : ''}`, left.length ? 'warn' : 'info');
+    }
+    return { bytes: r.bytes, name: `${name} (the project's disk)` };
+  };
+  // the stops on loads (the timeline's right-click): the run's MediaLog has them as they change (a run going on reads
+  // them at its next instruction); kept while the project is open, not in it, as the re-assembler's debugger keeps them
+  const [loadStops, setLoadStopsState] = useState<readonly LoadStop[]>([]);
+  const loadStopsRef = useRef<readonly LoadStop[]>([]);
+  const setLoadStops = (next: readonly LoadStop[]) => {
+    loadStopsRef.current = next; setLoadStopsState(next);
+    const m = dbgRef.current?.m;
+    if (m instanceof AsmC64) m.media?.setStops(next);
+  };
+  const switchLoadStop = (s: LoadStop) => {
+    const cur = loadStopsRef.current, on = cur.some(x => sameLoadStop(x, s));
+    setLoadStops(on ? cur.filter(x => !sameLoadStop(x, s)) : [...cur, s]);
+    toast(on ? `The run no longer stops ${loadStopText(s)}` : `The run stops ${loadStopText(s)}`, 'info');
+  };
+  const clearLoadStops = () => setLoadStops([]);
+  /** the machine set back in time (or to a snapshot, or reset): its stops on loads as they are now, none met; the
+   *  disk mounted in Mimir that it has in its drive goes into the Explorer's too */
+  const going = useRef(false);
+  const mediaIs = (m: AsmC64) => { m.media?.setStops(loadStopsRef.current); m.media?.takeHit(); diskFollows(m); };
+  /** the Explorer's disk follows the machine's, when it is one of those mounted */
+  const diskFollows = (m: AsmC64) => { const md = mediaRef.current; if (md && m.diskIn && m.diskIn !== md.disk) md.onDiskIs(m.diskIn); };
+  // another disk put in while the whole C64 is debugged (the buttons over its screen, the Explorer's, Alt+N, one
+  // mounted from the file list) goes into its drive as a hand changes it: the old one out, the drive empty half a
+  // second, the new one in; taken out of Mimir, it is taken out of the drive
+  useEffect(() => {
+    const d = dbgRef.current, m = d?.m, md = mediaRef.current;
+    if (!d || !(m instanceof AsmC64) || !md || m.diskIn === md.disk) return;
+    m.media?.name(md.disk, md.disks[md.diskAt] ?? null);
+    if (!m.changeDisk(md.disk)) { toast('The ROMs have no 1541 DOS ROM, so no disk can go into the C64\'s drive: it is with VICE (Settings → Toolchain)', 'warn'); return; }
+    if (!busyRef.current) showPic(m, true);
+    setTick(t => t + 1);
+  }, [media?.disk]); // eslint-disable-line react-hooks/exhaustive-deps
   /** the whole C64's picture shown, and a count that tells one from the next */
   const [pic, setPic] = useState<{ p: VicScreen; n: number; beam: RasterBeam | null; lines: (VicLineUse | null)[]; writes: VicWriteMark[]; sprites: VicSpriteShow[]; media: MediaTimeline | null } | null>(null);
   /** (stopped, `now`: this frame as far as the beam has got; running, the last frame drawn whole, or slower than the
@@ -1766,6 +1860,9 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     if (dbgRef.current !== d) return;
     // (a watched square of the screen that stopped the run: said where it stands)
     if (d.m instanceof AsmC64) { const sh = d.m.screens.takeHit(); if (sh) d.screenHit = sh; }
+    // (a stop on loads met: said, as the re-assembler's debugger says it)
+    const loadHit = d.m instanceof AsmC64 ? d.m.media?.takeHit() : null;
+    if (loadHit) toast(`Stopped: ${loadHit}`, 'info');
     flashes.clear();
     if (d.m.end) { finishDbg(d); return; }
     publishLive(d, false);
@@ -1902,11 +1999,23 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
         if (!toldNoRoms.current) { toldNoRoms.current = true; toast('VICE\'s ROMs were not found, so Debug runs in Mimir\'s 6510, memory only: set VICE in Settings → Toolchain for the whole C64', 'warn'); }
       }
     }
+    // (drive 8's disk, when the ROMs have the 1541's DOS: the one mounted in Mimir, else the project's)
+    let inDrive: { bytes: Uint8Array; name: string } | null = null;
+    if (kind === 'c64' && roms.current?.drive) {
+      starting.current = true;
+      try { inDrive = await diskForRun(c); } catch (e) { toast(`Drive 8 is left empty: the project's disk was not made (${errorText(e)})`, 'warn'); } finally { starting.current = false; }
+      if (dbgRef.current) return;
+    }
     if (kind === 'c64') {
       try {
         // started as from READY (RUN or SYS typed), stopped at its first instruction; the screen beside the code shows it
         attach = useC64Cart.getState().cart;
-        const whole = m = new AsmC64(c, { roms: roms.current!, ...(attach ? { cart: attachedCartFor(attach, c.asm.written) } : {}) });
+        const whole = m = new AsmC64(c, { roms: roms.current!, disk: inDrive?.bytes ?? null, ...(attach ? { cart: attachedCartFor(attach, c.asm.written) } : {}) });
+        // (the disk's name, for the timeline and the disk map; the stops on loads; a run set back in time that goes on
+        // puts in the disks that were put in, and the Explorer follows)
+        whole.media?.name(inDrive?.bytes ?? null, inDrive?.name ?? null);
+        whole.media?.setStops(loadStopsRef.current);
+        whole.onRedo = i => { if (!going.current && i.kind === 'disk') diskFollows(whole); };
         if (whole.cartStart === 'stuck') toast(`${whole.attached} did not get to READY (Mimir tried ${CART_KEYS_TRIED.join(', ')} in its start): the C64 runs from the cartridge's reset with the program in memory, and nothing is typed. The program is started from the cartridge, or from READY with SYS${c.entry}`, 'warn');
         else if (whole.cartStart === 'own' && !byCart) toast(`${whole.attached} is attached with the start left to it: the C64 ${whole.atReady ? 'started with it in its expansion port and stands at READY (the cartridge does not take the reset)' : 'starts from the cartridge\'s reset'}, the program in memory and nothing typed. The program is started from the cartridge, or from READY with SYS${c.entry}; Start the program at READY and Detach are in the cartridge's menu in the C64 screen's head`, 'info');
         // the run's past kept (Rewind and the Timeline on in the screen's Views), for the steps back and a click in the timeline;
@@ -1939,25 +2048,27 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   const go = (stop: ((m: Pick<ScriptMachine, 'cpu'>) => boolean) | null, keepPrev = false, live = false) => {
     const d = dbgRef.current; if (!d || busyRef.current) return;
     const mach = d.m, peek = (a: Addr) => mach.peek(a), ctx = () => condCtx(mach), by = () => mach.cpu.pc;
-    // (a square's stop met before, by a Step: not this run's)
-    if (mach instanceof AsmC64) mach.screens.takeHit();
+    // (a square's stop met before, by a Step: not this run's; nor a stop on loads)
+    if (mach instanceof AsmC64) { mach.screens.takeHit(); mach.media?.takeHit(); }
     /** the run's stops as they are now, asked for as each part starts: a breakpoint or a watchpoint set, switched off
      *  or taken away while it runs is the next part's. A breakpoint stops when its condition holds, every n-th time
      *  (the times are counted); a watchpoint after the instruction that changed it (or wrote it, with a condition),
      *  else before the one that is about to read or write it; a watched square after the instruction that met it */
-    let made: { ver: number; ws: WatchSet | null; sw: unknown; fn: (m: Pick<ScriptMachine, 'cpu'>) => boolean } | null = null;
+    let made: { ver: number; ws: WatchSet | null; sw: unknown; ml: unknown; fn: (m: Pick<ScriptMachine, 'cpu'>) => boolean } | null = null;
     const stops = () => {
       const ws = watchOf(d), sw = mach instanceof AsmC64 && mach.screens.stopping ? mach.screens : null;
-      if (made && made.ver === bpVer.current && made.ws === ws && made.sw === sw) return made.fn;
+      // (the stops on loads, the timeline's: one met stops the run after the instruction that met it)
+      const ml = mach instanceof AsmC64 && mach.media?.stopping ? mach.media : null;
+      if (made && made.ver === bpVer.current && made.ws === ws && made.sw === sw && made.ml === ml) return made.fn;
       const bps = bpAddrs(d.c), conds = bpConds(d.c);
       const atBreak = () => bps.size > 0 && bps.has(mach.cpu.pc) && condStops(conds.get(mach.cpu.pc), ctx(), d.hits, mach.cpu.pc);
-      const fn = !ws && !sw ? (m: Pick<ScriptMachine, 'cpu'>) => (stop ? stop(m) : false) || atBreak() : (m: Pick<ScriptMachine, 'cpu'>) => {
+      const fn = !ws && !sw && !ml ? (m: Pick<ScriptMachine, 'cpu'>) => (stop ? stop(m) : false) || atBreak() : (m: Pick<ScriptMachine, 'cpu'>) => {
         if (ws) { const post = watchAfter(ws, d.watch, peek, mach.at, ctx); if (post) { d.watchHit = post; return true; } }
         if ((stop ? stop(m) : false) || atBreak()) return true;
         if (ws) { const pre = watchBefore(ws, d.watch, peek, m.cpu, by, ctx); if (pre) { d.watchHit = pre; return true; } }
-        return sw != null && sw.hit != null;
+        return (sw != null && sw.hit != null) || (ml != null && ml.hit != null);
       };
-      made = { ver: bpVer.current, ws, sw, fn };
+      made = { ver: bpVer.current, ws, sw, ml, fn };
       return fn;
     };
     if (!keepPrev) before(d);
@@ -2033,8 +2144,10 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     if (!d || !(m instanceof AsmC64) || !m.past || backRun.current) return;
     const running = busyRef.current;
     if (!running) before(d);
-    const at = m.goTo(cycles);
-    screensTo(m); m.screens.takeHit();
+    let at: number | null;
+    going.current = true;
+    try { at = m.goTo(cycles); } finally { going.current = false; }
+    screensTo(m); m.screens.takeHit(); mediaIs(m);
     if (at != null && at > cycles + PAL_CLOCK / 4) toast(`The C64 is back at ${secondsText(at)}, the earliest time kept: the older ones were let go for the memory they took`, 'info');
     if (running) { showPic(m, false); return; }
     stopped(d);
@@ -2048,8 +2161,9 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     if (how === 'out' && m.calledAt == null) return 'Nothing to go back out of: the run is in no routine that a JSR called or an interrupt started';
     if (how === 'out' ? !m.canOutBack : !m.canStepBack) return how === 'out' ? 'The routine was called before the earliest time the run\'s past is kept from' : 'No further back: this is the earliest the run\'s past is kept from';
     before(d);
-    if (how === 'step') m.stepBack(steps); else if (how === 'over') m.overBack(); else m.outBack();
-    screensTo(m); m.screens.takeHit();
+    going.current = true;
+    try { if (how === 'step') m.stepBack(steps); else if (how === 'over') m.overBack(); else m.outBack(); } finally { going.current = false; }
+    screensTo(m); m.screens.takeHit(); mediaIs(m);
     stopped(d);
   };
   const sayBack = (how: 'step' | 'over' | 'out') => { const why = goBack(how); if (why) toast(why, 'info'); };
@@ -2089,15 +2203,15 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       return {
         breakAt: () => (bps.has(m.cpu.pc) ? { at: m.cpu.pc, cond: conds.get(m.cpu.pc) } : null),
         watch: watchOf(d), by: () => m.cpu.pc, ctx: () => condCtx(m),
-        // (the watched squares are the machine's own, put back with it)
-        ready: () => screensTo(m),
+        // (the watched squares are the machine's own, put back with it; so are the stops on loads)
+        ready: () => { m.media?.setStops(loadStopsRef.current); screensTo(m); },
       };
     };
     pauseReq.current = false; busyRef.current = true; setDbgBusy(true); setBackward(true);
     backRun.current = search; backCut.current = false;
     const ended = (e: BackEnd) => {
       backRun.current = null; busyRef.current = false; setDbgBusy(false); setBackward(false);
-      screensTo(m); m.screens.takeHit();
+      screensTo(m); m.screens.takeHit(); mediaIs(m);
       const now = secondsText(m.cycles), by = `${e.steps.toLocaleString('en-US')} instruction${e.steps === 1 ? '' : 's'}`;
       if (e.why === 'watch') { d.watchHit = e.hit; toast(`Ran back ${by} to ${now}: the watchpoint on ${placeName(d.c, e.hit.addr)}, ${e.hit.after ? 'after' : 'before'} the instruction that ${e.hit.how === 'read' ? 'reads' : e.hit.after ? 'wrote' : 'writes'} it`, 'info'); }
       else if (e.why === 'screen') { d.screenHit = e.hit; toast(`Ran back ${by} to ${now}: ${screenHitText(e.hit, a => placeName(d.c, a))}`, 'info'); }
@@ -2139,13 +2253,24 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   };
   /** the keys of the steps go backwards: Backward is picked in the debugger's row, in the whole C64 */
   const dirBack = () => dbgRef.current?.m instanceof AsmC64 && useDebugDir.getState().back;
-  /** a right-click on the timeline under the C64 screen: the C64 set back to that time, and Rewind on or off */
+  /** a right-click on the timeline under the C64 screen: the C64 set back to that time, the stops on loads it offers
+   *  there (the next LOAD, one of that file, the drive's motor, a sector of the disk …, as the re-assembler's debugger
+   *  offers them), and Rewind on or off */
   const loadMenu = (x: number, y: number, at: LoadPlace) => {
-    const m = dbgRef.current?.m, time = at.time, items: MenuItem[] = [];
-    if (m instanceof AsmC64 && m.past && time != null) items.push({ label: `Set the C64 ${time > m.cycles ? 'on' : 'back'} to ${secondsText(time)}`, run: () => goToTime(time) }, { sep: true });
+    const m = dbgRef.current?.m, time = at.time, cur = loadStopsRef.current;
+    const items: MenuItem[] = [{ header: 'Stop the run' }, ...loadStopChoices(at).map(s => ({ label: upFirst(loadStopText(s)), checked: cur.some(x => sameLoadStop(x, s)), run: () => switchLoadStop(s) }))];
+    if (m instanceof AsmC64 && m.past && time != null) items.unshift({ label: `Set the C64 ${time > m.cycles ? 'on' : 'back'} to ${secondsText(time)}`, run: () => goToTime(time) }, { sep: true });
+    if (cur.length) items.push({ sep: true }, { label: `Take away all ${cur.length} stop${cur.length === 1 ? '' : 's'} on loads`, run: clearLoadStops });
     const st = useScripts.getState();
-    items.push({ label: 'Going back in time (Rewind)', checked: st.c64.back, run: () => st.setC64({ back: !st.c64.back }) });
+    items.push({ sep: true }, { label: 'Going back in time (Rewind)', checked: st.c64.back, run: () => st.setC64({ back: !st.c64.back }) });
     onMenu(x, y, items);
+  };
+  /** a click on a LOAD in the timeline, or on where a load went (its Memory lane): the address's line in the sources,
+   *  else the debugged machine's memory there in the Memory tab */
+  const loadAddr = (a: Addr) => {
+    const c = dbgRef.current?.c, l = c ? asmLineAt(c, a) : null;
+    if (l && (paths.has(l.file) || l.file in outside || isOutsidePath(l.file))) { openFile(l.file, { line: l.line || 1 }); return; }
+    if (onMemory) onMemory(a); else toast(`$${h4(a)} is at no line of the sources`, 'info');
   };
   /** Loop (Ctrl+F6): on until the PC has left the loop it is in (the innermost: from the branch or JMP after it that
    *  goes back to it or before it, asmLoopAt), the routines it calls and interrupts run as they are; a breakpoint stops
@@ -2258,7 +2383,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     if (!running) { before(d); keysUp(m); }
     let how: 'line' | 'new';
     try { how = m.restore(snap.s); } catch (e) { return errorText(e); }
-    screensTo(m); m.screens.takeHit();
+    screensTo(m); m.screens.takeHit(); mediaIs(m);
     m.keepPast(backOn);
     toast(how === 'line' ? `The C64 is back at ${snap.name}, ${snap.time}. What the run recorded after it stays until something else is done to the C64` : `The C64 is back at ${snap.name}, ${snap.time}: the run starts again from it`, 'info');
     if (running) { showPic(m, false); return null; }
@@ -3955,7 +4080,8 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
                 </div>
               </>}
             </div>
-            {dbg && <DebugPanel m={dbg.m} prev={dbg.prev} names={names} busy={dbgBusy} running={backward ? 'Running back…' : undefined} atBp={atBp} note={dbgNote} lineOf={a => lineText(dbg.c, a)} via={via} />}
+            {dbg && <DebugPanel m={dbg.m} prev={dbg.prev} names={names} busy={dbgBusy} running={backward ? 'Running back…' : undefined} atBp={atBp} note={dbgNote} lineOf={a => lineText(dbg.c, a)} via={via}
+              more={dbg.m instanceof AsmC64 ? <LoadStopList stops={loadStops} onSwitch={switchLoadStop} onClear={clearLoadStops} /> : null} />}
             {c64.open && <>
               <Splitter dir="v" onDrag={d => {
                 const rowW = editRow.current?.offsetWidth ?? 1200, other = (dbg ? 300 : 0) + 200;
@@ -3971,7 +4097,8 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
                   raster={c64.raster} onRaster={v => setC64({ raster: v })} onRasterLine={dbg?.m instanceof AsmC64 && !dbgBusy ? runToLine : null}
                   squares={dbg?.m instanceof AsmC64 ? screenList.map(s => ({ x: s.x, y: s.y, on: s.on, off: s.off, hit: !dbgBusy && dbg.screenHit?.key === screenKey(s), name: s.name })) : null} onSquare={dbg?.m instanceof AsmC64 ? markSquare : null} regsAt={regsM ? (l, c) => regsM.vicRegsAt(l, c, true) : null}
                   speed={c64.speed} onSpeed={(dbg ? dbg.m instanceof AsmC64 : machineKind === 'c64') ? v => setC64({ speed: v }) : undefined} rate={rate}
-                  media={dbg?.m instanceof AsmC64 ? pic?.media ?? null : null} loadsOn={c64.loads} onLoadsOn={v => setC64({ loads: v })} lanes={c64.lanes} onLanes={l => setC64({ lanes: l })} onLoadMenu={loadMenu}
+                  media={dbg?.m instanceof AsmC64 ? pic?.media ?? null : null} loadsOn={c64.loads} onLoadsOn={v => setC64({ loads: v })} lanes={c64.lanes} onLanes={l => setC64({ lanes: l })} onLoadMenu={loadMenu} onLoadAddr={dbg?.m instanceof AsmC64 ? loadAddr : null}
+                  bar={dbg?.m instanceof AsmC64 && media && media.disks.length > 1 ? <MediaSwitch kind="disk" names={media.disks} at={media.diskAt} onPut={media.onDisk} onNext={media.onNextDisk} /> : null}
                   backOn={c64.back} onBackOn={v => setC64({ back: v })} onLoadGo={dbg?.m instanceof AsmC64 && dbg.m.past ? goToTime : null}
                   keys={dbg?.m instanceof AsmC64 ? { onKey: c64Keys, onBlur: c64Release, ...(backward ? { hint: 'Running back: the screen shows the run\'s pictures, the last first.', more: 'The keys typed are not given to the C64 until it stops (Pause).' }
                     : dbgBusy ? { hint: 'Click the screen and type: the keys go to the C64\'s keyboard.', more: 'Esc is RUN/STOP, Alt is C=, Tab is CTRL.' }

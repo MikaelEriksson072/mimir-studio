@@ -7039,6 +7039,11 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
               onBookmark={openAsmBookmark} onBookmarkSelect={id => { setAsmBmSel(id); showBookmarks(); }} onBookmarkLines={moveAsmBookmarks} onBreakLines={list => keepAsmBreaks(home.dir, list)} onBookmarksRenamed={renameAsmBookmarks}
               libDock={asmCodeLib && <CodeLibView {...asmCodeLib} dock={{ title: 'Macros and code', count: codeLibCount }} />}
               scripts={userScripts} onAddBlockScript={addBlockScript} onOpenScript={n => { const s = userScripts.find(x => x.name === n); if (s) openUserScript(s.id); }}
+              // (the disks mounted: the one in drive 8 is the one the Assembler's whole C64 has in its drive, spec 10.7)
+              media={{ disks: disks.map(d => d.name), diskAt: disk ? disks.findIndex(d => d.bytes === disk.bytes) : -1, disk: disk?.bytes ?? null, onDisk: i => putDisk(i), onNextDisk: () => nextDisk(1),
+                onDiskIs: bytes => putDisk(mediaNow.current.disks.findIndex(d => d.bytes === bytes), ', as the C64 set back in time has it') }}
+              onMemory={a => { setMemGo({ addr: a, n: Date.now() }); setUi({ tab: 'mem' }); }}
+              onMount={(n, path, bytes) => { try { mountBytes(n, path, bytes); } catch (e) { toast(`${n}: ${errorText(e)}`, 'err'); } }}
               onInfo={(label, c) => update(label, d => { if (d.asm) Object.assign(d.asm, c); })} />}
             {tab === 'listing' && !project.files.length && <div className="empty-project">
               <Icon name={home ? 'folder' : 'doc'} size={30} />

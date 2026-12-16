@@ -5841,6 +5841,41 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   bilder per bildruta i fönstret) med skärmen levande, tills en brytpunkt, *Pause* eller *Stop*. Körningen slutar inte av
   sig själv (ett program som går tillbaka hamnar i BASIC och READY, som på en C64), bara en JAM stoppar den; *Stop*
   sparar den som *Last run* med skärmen. Debuggern namnger ROM:ens rutiner och kretsarnas register (`SYM`).
+- **Disken i station 8** (2026-12-16, användarens önskan: "inför disk och memory till assembler debug precis som i den
+  andra debuggern"). Hela C64:an som Debug kör i har en 1541 med en disk i när VICE:s ROM har dess DOS, som
+  re-assemblerns debugger har (13.2c): tidslinjen under C64-skärmen har då banorna *Disk 8* och stationens *CPU*,
+  diskkartan och *Memory* (var laddningarnas byte hamnade), och skärmens *Views* har brytarna *Disk drive*, *Disk map*
+  och *Memory* (*Tidslinjen för laddningar*, *Visningar*). Disken är den som är monterad i Mimir, den i station 8
+  (Explorerns *Disk*: *Mount disk images…*, en D64 eller G64 som släpps på fönstret, eller en ur projektets mapp med
+  *Mount in drive 8* i dess högerklicksmeny i fillistan). Är ingen monterad är det projektets disk: en D64 som görs när
+  Debug startar och inte skrivs någonstans (`asmProjectDisk` i `asm-disk.ts`), med programmet som Mimir assemblerar
+  det först, med namnet *Export to a disk image* ger det (huvudfilens), och mappens datafiler efter det i sökvägarnas
+  ordning, var och en som *Export to a disk image* lägger på den från början (`asmDiskDefaults`): ett program eller en
+  bild som det är, en .sid:s musik på sin adress, andra byte efter adressen programmet har dem på, annars som de är
+  (SEQ). Källor och textfiler, projektfilen, disk-, band- och cartridgeavbildningar, snapshots, arkiv och PC:ns program
+  kommer inte med (`asmOnProjectDisk`), inte heller en fil med programmets namn (byggets egen utdata, `out/main.prg`);
+  ett namn som en annan fil redan har får en siffra efter sig, och det som inte ryms lämnas utanför (en fil större än
+  rummet som är kvar läses inte). En toast säger vad disken har första gången och när det ändras (*Drive 8 has the
+  project's disk: MAIN, LEVEL (2 files): the program and the folder's data files, …*), som en varning med det som
+  lämnades utanför. En annan disk som sätts i medan det debuggas (knapparna över C64-skärmen när flera är monterade,
+  Explorerns, Alt+N, *Mount in drive 8*) går in i stationen som en hand byter den, och en som tas ut ur Mimir tas ut
+  ur stationen; när C64:an sätts tillbaka i tiden (ett klick i tidslinjen, *Back*, *Run back*, en snapshot) följer
+  Explorerns disk den som stationen hade då, om den är en av de monterade. Ett klick på en LOAD eller i
+  *Memory*-banan visar adressen: dess rad i källorna, annars minnet där i fliken *Memory*. Högerklicket på tidslinjen
+  har stoppen på laddningar som i re-assemblerns debugger (under *Stop the run*: nästa KERNAL-LOAD av filen, när
+  stationen läser filen, ett spår och en sektor …, och *Take away all n stops on loads*) mellan *Set the C64 back to X
+  s* och *Going back in time (Rewind)*. Ett stopp som nås stannar körningen efter instruktionen och säger *Stopped: …*,
+  och panelen har *Stops on loads* med en knapp per stopp och *Take all away* (`LoadStopList`, delad med
+  re-assemblerns). Stoppen gäller medan projektet är öppet och sparas inte i det, som i re-assemblern. Stationen
+  kostar lite: med en disk i som ingen läser går hela C64:an omkring 7 % långsammare i *Turbo* (185 mot 198 bilder i
+  sekunden, mätt). Mina val, inte användarens ord: projektets disk när ingen är monterad och vilka filer den har,
+  *Mount in drive 8* i fillistan, toasten. Inte byggt: bandet i datasetten (re-assemblerns debugger har det),
+  stationens kod bredvid koden och brytpunkter i den (*C64 + drive*), och att projektets disk sparas som fil. Prövat:
+  kärnans `asm-disk.test.ts` (projektets disk: programmet först, datafilerna med namn och typ, ett namn två gånger,
+  det som inte ryms, vilka filer som kommer med), e2e *drive 8 in the Assembler's debugger…* (projektets disk med MAIN
+  och LEVEL och toasten, brytarna och diskkartan, KERNAL:s LOAD av LEVEL till `$4000` i *Memory*-banan och ett klick
+  som visar det i Memory, stoppet på nästa LOAD ur högerklicket, som stannar nästa Debug, och dess rad i panelen som tar
+  bort det, en D64 ur mappen monterad med *Mount in drive 8* vars LEVEL hamnar på `$5000`).
 - **Raster time** (`asm-raster.ts`, 2026-11-30): en flik under koden bredvid KERNAL. Medan programmet kör i hela C64:an
   mäts hur länge varje avbrott tar på rastern.
   - **Vad som mäts.** `AsmC64` berättar för en `RasterLog` om varje IRQ och NMI som tas, varje instruktion i ett avbrott
@@ -6501,7 +6536,7 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   - **Tidslinjen för laddningar** (2026-12-04, användarens önskan: under C64-fönstret en tidslinje för diskens och
     bandets laddningar): under hela C64:ans bild ritar `LoadTimeline.tsx` vad diskettstationen och datasetten gjort
     sedan körningen började, på en tidsaxel i C64:ans sekunder, när körningen har en station eller ett band
-    (re-assemblerns debugger; Assemblerns hela C64 har ingen, och där visas tidsaxeln för att kunna sätta C64:an
+    (re-assemblerns debugger, och sedan 2026-12-16 Assemblerns, vars hela C64 har en station med en disk, se *Disken i station 8*; utan dem visas tidsaxeln för att kunna sätta C64:an
     tillbaka i tiden, se *Tillbaka i tiden*). Brytaren *Timeline* i skärmens *Views* (i huvudet och kallad *Loads*
     före 2026-12-09; på från början, sparad som `loads` med skärmens inställningar) visar och döljer den, och varje
     bana utom *KERNAL* har en egen brytare under den (se *Visningar*). Banor efter vad som finns: *KERNAL*, anropen till LOAD
@@ -6768,7 +6803,7 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     stannar först (`AsmC64.keepPast`, med *Rewind* och *Timeline* på), verktygsraden har *Back*, *Back over* och *Back out* efter
     *Out* (`Ctrl+Shift+F8`, `Ctrl+Shift+F6`, `Ctrl+Alt+F6`, också i koden; sedan 2026-12-09 på stegens platser på
     *Backward* med deras tangenter, och `Alt+F8`, `Alt+F6`, `Alt+Shift+F6` på *Forward*), och tidslinjen står under
-    C64-skärmen: Assemblerns C64 har ingen station och inget band, så den är där tidsaxeln, och ett klick i den
+    C64-skärmen: Assemblerns C64 hade då ingen station och inget band, så den var där tidsaxeln (sedan 2026-12-16 har den en station, *Disken i station 8*), och ett klick i den
     sätter C64:an tillbaka till den tiden. Högerklicksmenyn har *Set the C64 back to X s* och *Going back in time
     (Rewind)*, skärmens *Views* brytarna *Timeline* och *Rewind*. Efter ett steg bakåt visar editorn, registren,
     stacken och skärmen maskinen där den står, som efter ett *Step*. `AssemblerView` har `goBack(hur, steg)` som
@@ -6788,7 +6823,7 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     *Continue* med tiden åt andra hållet. Samma sökning (`RunBack`, `AssemblerView`s `runBackDbg`): maskinen läggs
     tillbaka en del i taget och delen körs igen, och efter varje instruktion frågas brytpunkterna som *Continue*
     frågar dem, adresserna för raderna som har en (`bpAddrs`, en rad i ett makros kropp i varje anrop av det).
-    Assemblerns C64 har ingen station och inget band. Sedan 2026-12-13 har brytpunkterna villkor och var n:te
+    Assemblerns C64 har inget band (en station sedan 2026-12-16, *Disken i station 8*). Sedan 2026-12-13 har brytpunkterna villkor och var n:te
     gång, och projektet watchpoints och bevakade rutor (*Brytpunktslistan i ett Assembler-projekt* nedan): de
     frågas bakåt som framåt, och räknarna (gångerna vid en brytpunkt, det en watchpoint sett) går tillbaka med
     körningen (`new RunBack(m, d)`). En brytpunkt som sätts eller tas bort medan den går gäller från nästa del. Den stannar vid sista

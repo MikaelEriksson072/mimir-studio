@@ -6,6 +6,8 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
+import { DiskEdit } from '../../../packages/core/src/c64/diskedit';
+import { makePrg } from '../../../packages/core/src/c64/prg';
 import { expect, repoDir, test } from './fixtures';
 import { asmRunsIn, fromAsmRunMenu, fromFileMenu, openCodeLib, openSection, screenView, statusBar, stubDialogs, templateFolder, toast } from './helpers';
 
@@ -4843,4 +4845,111 @@ test('graphs of data in the Assembler: the Graphs button draws a curve of the va
   await button.click();
   await expect(page.locator('.asm-graph')).toHaveCount(0);
   await closeProject(page, 'graphs');
+});
+
+test('drive 8 in the Assembler\'s debugger, as in the re-assembler\'s: the project\'s disk (the program and its data files) or a disk mounted, the timeline\'s Disk drive, Disk map and Memory lanes, where a load went, a stop on loads', async ({ workDir: work, app, page }) => {
+  const vice = 'C:\\C64\\VICE';
+  const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };
+  test.skip(!process.env.C64_ROMS && !found(), 'needs VICE\'s ROMs');
+  const dir = join(work, 'drive');
+  mkdirSync(dir);
+  // the program LOADs "LEVEL" with the KERNAL (device 8, as it is saved), then changes the border for ever
+  writeFileSync(join(dir, 'main.asm'), [
+    'BasicUpstart2(start)', 'start:  lda #1', '        ldx #8', '        ldy #1', '        jsr $ffba', '        lda #5', '        ldx #<name', '        ldy #>name',
+    '        jsr $ffbd', '        lda #0', '        jsr $ffd5', 'done:   inc $d020', '        jmp done', 'name:   .text "LEVEL"', '',
+  ].join('\n'));
+  // the level: a program at $4000 in the folder; a note that does not go on the disk; a disk of the folder with
+  // another LEVEL, at $5000
+  writeFileSync(join(dir, 'level.prg'), makePrg(0x4000, Uint8Array.from({ length: 600 }, (_, i) => i & 255)));
+  writeFileSync(join(dir, 'notes.txt'), 'not on the disk\n');
+  const other = DiskEdit.format('d64', 'LEVELS', '02');
+  other.add('LEVEL', makePrg(0x5000, Uint8Array.from({ length: 300 }, (_, i) => (i * 3) & 255)));
+  writeFileSync(join(dir, 'levels.d64'), other.bytes);
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  await asmRunsIn(page, 'c64');
+  const dbgPanel = page.getByRole('complementary', { name: 'Debugger' }), status = dbgPanel.getByRole('status');
+  const tools = page.getByRole('group', { name: 'Debugging' }), tabs = page.locator('.main-tabs');
+  const screen = page.getByRole('region', { name: 'C64 screen' });
+  const loads = screen.getByRole('group', { name: /^Disk and tape timeline/ }), tag = screen.getByRole('group', { name: /^At \d/ });
+  /** Debug, on until the LOAD has brought all its `bytes` (the KERNAL's serial bus: a few seconds of the C64's), Pause */
+  const loaded = async (bytes: number) => {
+    await page.getByRole('button', { name: /^Debug/ }).click();
+    await expect(status).toContainText('main.asm line 2', { timeout: 30_000 });
+    await tools.getByRole('button', { name: /^Continue/ }).click();
+    await expect.poll(async () => Number(/; drive 8: [1-9]\d* sectors? read; 1 KERNAL call; (\d+) bytes of memory written with what they brought$/.exec((await loads.getAttribute('aria-label')) ?? '')?.[1] ?? 0), { timeout: 90_000 }).toBeGreaterThanOrEqual(bytes);
+    await tools.getByRole('button', { name: 'Pause' }).click();
+    await expect(tools.getByRole('button', { name: /^Continue/ })).toBeVisible();
+  };
+  /** the place in the timeline's lane at `dy` under its top whose pointer's words match `words`, from the left (past
+   *  the run's end, where no words come, the pointer is not waited at long) */
+  const findAt = async (dy: number, words: RegExp) => {
+    const box = (await loads.boundingBox())!, seen: string[] = [];
+    for (let x = box.x + 44; x < box.x + box.width - 2; x += 2) {
+      await page.mouse.move(x, box.y + dy);
+      const tx = (await tag.textContent({ timeout: 100 }).catch(() => '')) ?? '';
+      if (tx) seen.push(tx.replace(/^[\d.]+ s/, ''));
+      if (words.test(tx)) { await expect(tag).toContainText(words); return { x, y: box.y + dy }; }
+    }
+    throw new Error(`nothing in the timeline says ${words}; the last words: ${seen.slice(-3).join(' | ')}`);
+  };
+
+  await test.step('no disk mounted: drive 8 has the project\'s disk, the program and its data file; the drive\'s lanes, and where the load went', async () => {
+    await loaded(600);
+    await expect(toast(page, /^Drive 8 has the project's disk: MAIN, LEVEL \(2 files\): the program and the folder's data files, as Export to a disk image puts them on/)).toBeVisible();
+    // the Views the re-assembler's debugger has with a drive: the drive, its disk map, where the loads went
+    expect(await screenView(screen, 'Disk drive')).toBe(true);
+    expect(await screenView(screen, 'Memory')).toBe(true);
+    await screenView(screen, 'Disk map', true);
+    await expect(screen.getByRole('group', { name: /^Disk map of drive \(the project's disk\): [1-9]\d* of 683 sectors read$/ })).toBeVisible();
+    await screenView(screen, 'Disk map', false);
+    const read = await findAt(30, /reading "LEVEL"/);
+    await expect(tag).toContainText('Drive CPU: ');
+    expect(read.x).toBeGreaterThan(0);
+    // where LEVEL's bytes went (no line of the sources has $4000): a click shows them in Memory
+    const mem = await findAt(13 + 34 + 12 + 6, /Memory: \$4000–\$4257 \(600 bytes\) from "LEVEL" off the drive/);
+    await shot(page, 'asm-drive-timeline');
+    await page.mouse.click(mem.x, mem.y);
+    await expect(tabs.getByRole('tab', { name: 'Memory' })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('.gfxv-live')).toContainText('the memory of the program being debugged');
+    await expect(page.getByLabel('Memory dump').locator('[data-a="16385"].mon-b')).toHaveText('01');
+    await tabs.getByRole('tab', { name: 'Assembler' }).click();
+  });
+
+  await test.step('a stop on loads from the timeline\'s right-click: Debug again stops at the KERNAL\'s LOAD of "LEVEL", its row in the panel takes it away', async () => {
+    const at = await findAt(30, /reading "LEVEL"/);
+    await page.mouse.click(at.x, at.y, { button: 'right' });
+    await expect(page.getByRole('menuitemcheckbox', { name: 'When the drive reads "LEVEL"' })).toHaveAttribute('aria-checked', 'false');
+    await expect(page.getByRole('menuitemcheckbox', { name: 'Going back in time (Rewind)' })).toBeVisible();
+    await page.getByRole('menuitemcheckbox', { name: 'At the next KERNAL LOAD of "LEVEL"' }).click();
+    await expect(toast(page, 'The run stops at the next KERNAL LOAD of "LEVEL"')).toBeVisible();
+    await tools.getByRole('button', { name: 'Stop' }).click();
+    await page.getByRole('button', { name: /^Debug/ }).click();
+    await expect(status).toContainText('main.asm line 2', { timeout: 30_000 });
+    const list = dbgPanel.getByRole('table', { name: 'Stops on loads' });
+    await expect(list.getByRole('row')).toHaveCount(1);
+    await tools.getByRole('button', { name: /^Continue/ }).click();
+    await expect(toast(page, 'Stopped: the program calls the KERNAL\'s LOAD of "LEVEL" (device 8, secondary address 1)')).toBeVisible({ timeout: 30_000 });
+    await expect(tools.getByRole('button', { name: /^Continue/ })).toBeVisible();
+    await list.getByRole('button', { name: 'Remove the stop at the next KERNAL LOAD of "LEVEL"' }).click();
+    await expect(list).toBeHidden();
+    await tools.getByRole('button', { name: 'Stop' }).click();
+  });
+
+  await test.step('a disk of the folder mounted from its menu goes into drive 8 instead: its LEVEL is the one loaded, at $5000', async () => {
+    await tree(page).getByRole('treeitem', { name: /levels\.d64/ }).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Mount in drive 8' }).click();
+    await expect(toast(page, /^Mounted levels\.d64: /)).toBeVisible();
+    await loaded(300);
+    await findAt(13 + 34 + 12 + 6, /Memory: \$5000–\$512b \(300 bytes\) from "LEVEL" off the drive/);
+    await page.mouse.move(0, 0);
+    await screenView(screen, 'Disk map', true);
+    await expect(screen.getByRole('group', { name: /^Disk map of levels\.d64: [1-9]\d* of 683 sectors read$/ })).toBeVisible();
+    await screenView(screen, 'Disk map', false);
+    await tools.getByRole('button', { name: 'Stop' }).click();
+    await expect(dbgPanel).toBeHidden();
+  });
+  await closeProject(page, 'drive');
 });
