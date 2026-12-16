@@ -645,6 +645,7 @@ export const JS_MEMBERS: Readonly<Record<JsType, readonly JsMember[]>> = {
     m('inputs', 'the inputs\' values by name (block.inputs.count): a number, a text, a list of them, a record { x, y }, as each one\'s type says'),
     m('input', 'input("name"): an input\'s value', true),
     m('output', 'output("name", value): an output given; the value is checked against the output\'s type at once, and what is wrong with it stops the run. An output of the type code takes lines of source (a text, or a list of them), bytes (a list of numbers, written as the instructions they are) or a list of both', true),
+    m('writes', 'writes("name"): whether the block writes the output (gives it a label), so a script can make only what is written; true for every one when the script is run by itself', true),
     m('assembler', 'the assembler of the source the block is in: "kickass" or "64tass" (a script that gives code writes its lines for it; "kickass" when the script is run by itself)'),
     m('outputs', 'the outputs given so far, by name'),
     m('declared', 'what the script declares: { inputs, outputs }, each { name, type, comment, default }'),

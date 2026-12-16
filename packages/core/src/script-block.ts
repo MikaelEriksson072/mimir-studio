@@ -16,6 +16,8 @@
  *     block.inputs.count, block.input("count")     the values (a run in the Scripts tab: what the declarations give)
  *     block.output("sine", values)                 an output: checked against its type there and then
  *     block.run                                    true when a block of the source runs the script
+ *     block.writes("sine")                         whether the block writes an output (gives it a label): a script
+ *                                                  can make only what is written (run by itself: every one)
  *
  * The types (a value's bytes are what the type says, so a table of the source can be read as one, and written as one):
  *
@@ -28,6 +30,8 @@
  *                                             bit 7 set in its last character; alone: the characters and nothing more
  *     T[]  T[8]  T[count]                     a series: of any length, of 8, of as many as the input `count` says
  *     word[] lohi                             a series of words as two tables: their low bytes, then their high bytes
+ *     byte[] table                            a series of numbers that is a table (an output's block is marked
+ *                                             `@block table`, as the re-assembler's Table (curve/values), not data)
  *     { x: byte, y: byte, name: textsc[8] }   a record: fields of any type, also series and records ({ … }[] is a
  *                                             table of them: mixed types in a series)
  *     code                                    an output only: assembler code. The script gives lines of source (a
@@ -48,8 +52,9 @@ export type BlockType =
    *  characters and nothing more */
   | { kind: 'text'; enc: TextEncoding; length?: number | string; end?: Exclude<AsmTextEnd, 'none'> }
   | { kind: 'record'; fields: { name: string; type: BlockType }[] }
-  /** `count`: how many (a number, or the name of a number input; missing: any number); `lohi`: words as two tables */
-  | { kind: 'list'; of: BlockType; count?: number | string; lohi?: boolean }
+  /** `count`: how many (a number, or the name of a number input; missing: any number); `lohi`: words as two tables;
+   *  `table`: numbers that are a table (an output is written as a block marked table) */
+  | { kind: 'list'; of: BlockType; count?: number | string; lohi?: boolean; table?: boolean }
   /** assembler code, an output only: its value is a BlockCode */
   | { kind: 'code' };
 
@@ -129,7 +134,7 @@ export function parseBlockType(text: string): BlockType {
     // what follows it: a series' brackets, and the words that say how it is written
     for (;;) {
       const p = peek();
-      if (t.kind === 'code' && p !== undefined && (p === '[' || FMTS.includes(p.toLowerCase()) || ENDS.includes(p.toLowerCase()) || p.toLowerCase() === 'lohi')) fail(`"${toks.slice(i).join(' ')}" after code is not understood: code is a whole output (its lines and bytes are what the script gives)`);
+      if (t.kind === 'code' && p !== undefined && (p === '[' || FMTS.includes(p.toLowerCase()) || ENDS.includes(p.toLowerCase()) || p.toLowerCase() === 'lohi' || p.toLowerCase() === 'table')) fail(`"${toks.slice(i).join(' ')}" after code is not understood: code is a whole output (its lines and bytes are what the script gives)`);
       if (p === '[') {
         take();
         const n = take();
@@ -165,7 +170,15 @@ export function parseBlockType(text: string): BlockType {
       if (w === 'lohi') {
         take();
         if (t.kind !== 'list' || t.of.kind !== 'num' || (t.of.of !== 'word' && t.of.of !== 'sword')) fail('lohi is for a series of words: word[] lohi');
+        if ((t as { table?: boolean }).table) fail('a series that is lohi is two tables already: table is for one');
         (t as { lohi?: boolean }).lohi = true;
+        continue;
+      }
+      if (w === 'table') {
+        take();
+        if (t.kind !== 'list' || t.of.kind !== 'num' || t.of.of === 'number' || t.of.of === 'bool') fail('table is for a series of numbers: byte[] table, word[16] table');
+        if ((t as { lohi?: boolean }).lohi) fail('a series that is lohi is two tables already: table is for one');
+        (t as { table?: boolean }).table = true;
         continue;
       }
       return t;
@@ -183,7 +196,7 @@ const typeName = (t: Extract<BlockType, { kind: 'text' }>): string => Object.key
 function check(t: BlockType, top: boolean): void {
   if (t.kind === 'code' && !top) fail('code is a whole output, not a part of a series or a record');
   if (t.kind === 'num' && t.of === 'number' && !top) fail('a number is a value of the script\'s, not bytes: in a series or a record write byte, sbyte, word or sword');
-  if (t.kind === 'list') { if (t.lohi && !top) fail('lohi is for a whole input or output, not inside a series or a record'); check(t.of, false); }
+  if (t.kind === 'list') { if (t.lohi && !top) fail('lohi is for a whole input or output, not inside a series or a record'); if (t.table && !top) fail('table is for a whole input or output, not inside a series or a record'); check(t.of, false); }
   if (t.kind === 'record') for (const f of t.fields) check(f.type, false);
 }
 
@@ -196,7 +209,7 @@ export function blockTypeText(t: BlockType): string {
     case 'list': {
       // (the words of what it is a series of go after its brackets: byte[8] dec, textsc zero[4])
       const m = /^(.*?)((?: (?:dec|bin))?)$/.exec(blockTypeText(t.of))!;
-      return `${m[1]}[${t.count ?? ''}]${m[2]}${t.lohi ? ' lohi' : ''}`;
+      return `${m[1]}[${t.count ?? ''}]${m[2]}${t.lohi ? ' lohi' : ''}${t.table ? ' table' : ''}`;
     }
     case 'code': return 'code';
   }
@@ -707,6 +720,8 @@ export interface ScriptBlockData {
   inputs: Record<string, unknown>;
   /** the assembler of the source the block is in (a script that gives code writes its lines for it) */
   assembler?: 'kickass' | '64tass';
+  /** the outputs the block writes (those it gives a label; missing: every one) */
+  outputs?: readonly string[];
 }
 /** what a run gave a block: its outputs by name (checked against their types, plain values) */
 export interface ScriptBlockResult { outputs: Record<string, unknown> }
@@ -740,6 +755,10 @@ export function blockApi(spec: ScriptBlockSpec, data: ScriptBlockData | null, gi
     input(name: unknown) {
       if (!spec.inputs.some(p => p.name === name)) throw new ReferenceError(`block.input: the script declares no input "${String(name)}"${spec.inputs.length ? ` (it has ${spec.inputs.map(p => p.name).join(', ')})` : ': a line // @in name: type declares one'}`);
       return ordered[String(name)];
+    },
+    writes(name: unknown) {
+      if (!spec.outputs.some(p => p.name === name)) throw new ReferenceError(`block.writes: the script declares no output "${String(name)}"${spec.outputs.length ? ` (it has ${spec.outputs.map(x => x.name).join(', ')})` : ': a line // @out name: type declares one'}`);
+      return !data?.outputs || data.outputs.includes(String(name));
     },
     output(name: unknown, value: unknown) {
       const p = spec.outputs.find(x => x.name === name);

@@ -30,7 +30,8 @@ export interface AsmScriptBlockHost {
   scripts: readonly BlockScriptChoice[];
   /** everything the check reads, the main file and the assembler's arguments: the sources are assembled with the block in */
   sources: { vfs: Vfs; main: string; args: readonly string[] };
-  run: (script: BlockScript, inputs: Record<string, unknown>) => Promise<BlockRan>;
+  /** (`outputs`: those the block writes, which the script is told: block.writes) */
+  run: (script: BlockScript, inputs: Record<string, unknown>, outputs: readonly string[]) => Promise<BlockRan>;
   stop: () => void;
   /** a template's copy added to the project: gives the name it got */
   addTemplate: (t: ScriptTemplate) => string;
@@ -116,7 +117,7 @@ export function AsmScriptBlockPane({ host, kinds, onApply, onClose }: { host: As
     const prints: string[] = [], notes: string[] = [];
     try {
       const r = await scriptBlockRun(job, host.sources, async inputs => {
-        const x = await host.run(script, inputs);
+        const x = await host.run(script, inputs, Object.keys(job.outs));
         prints.splice(0, prints.length, ...(x.prints ?? [])); notes.splice(0, notes.length, ...(x.notes ?? []));
         return x;
       });

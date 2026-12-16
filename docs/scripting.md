@@ -1019,7 +1019,8 @@ block.output("sine", [math.floor(high / 2 + high / 2 * math.sin(i / count * 2 * 
 is run by itself in the Scripts tab: `block.run` says which), `@out name: type` an output, `@about` what the script
 does. [`block`](scripting-api.md#api-g-block) has the inputs' values (`block.inputs.count`) and takes the outputs
 (`block.output("sine", values)`). An output is checked against its type as it is given: a value that does not fit
-stops the run at that line.
+stops the run at that line. `block.writes("sine")` says whether the block writes an output (gives it a label): a script
+that declares the same table in several forms makes only the one that is written (run by itself, every one).
 
 | Type | What it is |
 |---|---|
@@ -1028,6 +1029,7 @@ stops the run at that line.
 | `text`, `textsc`, `textmix`, `textscmix` | a text in PETSCII or in screen codes (`sc`), with capitals only or with both cases (`mix`). `text[8]` is 8 characters, filled out with spaces; `text zero` ends with a 0, `text length` starts with its length, `text bit7` has bit 7 set in its last character |
 | `byte[]`, `word[16]`, `byte[count]` | a series: as many as there are, 16, or as many as the input `count` says |
 | `word[] lohi` | a series of words as two tables: the low bytes at `name_lo`, the high bytes at `name_hi` |
+| `byte[] table` | a series of numbers that is a table: its block is marked `@block table` (the re-assembler's *Table (curve/values)*), not data |
 | `code` | assembler code, an output only: lines of source, bytes, or both. See [Code from a script](#g-script-block-code) below |
 | `{ x: byte, at: word, name: textsc[8] }` | a record: fields of different types after each other. `{ … }[]` is a series of records, which is how a table with mixed types is read and written; a field can itself be a record or a series |
 
@@ -1105,9 +1107,12 @@ A block cannot do harm to the source:
 - lines of the block that were changed by hand are not written over until you say so in its dialog;
 - a script that runs for more than 30 seconds is stopped; the code cannot change while it is debugged.
 
-The templates *Sine table, for a script block*, *Records sorted, for a script block* and *Code written out, for a
-script block* (JavaScript and Python) are scripts to start from; the second reads a table of records with numbers and
-a text each, and gives records, texts and low/high tables, and the third gives code.
+The templates *Sine table, for a script block*, *Waveforms, for a script block*, *Records sorted, for a script block*
+and *Code written out, for a script block* (JavaScript and Python) are scripts to start from; the second makes a wave
+of 24 shapes (sine, triangle, saw, square, half sines, harmonics, noise, easing curves …) with its waves, phase, duty,
+envelope, steps, noise and rounding, as bytes, words or low/high tables (*Insert block* → *Table* → *A curve* puts in a
+block that calls it, and puts the script in the project the first time), the third reads a table of records with
+numbers and a text each, and gives records, texts and low/high tables, and the fourth gives code.
 
 ### <a id="g-script-block-code"></a>Code from a script
 

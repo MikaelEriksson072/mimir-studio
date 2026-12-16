@@ -4677,8 +4677,8 @@ $06, $08` i `.asm`-filen efter en körning.
     skriptet deklarationernas egna värden (`block.run` är då `false`) och ändrar ingenting. Körningen ger
     `ScriptRun.block` (`{ outputs }`), och `JsExtras.block` (`{ inputs }`) är vad blocket ger den. Editorn föreslår
     `block` och dess medlemmar (`scriptBlock` i `jsmembers.ts`), guiden har kapitlet *Scripts for a script block*
-    (`g-script-blocks`), och mallarna *Sine table, for a script block* (`table_sine`), *Records sorted, for a
-    script block* (`table_records`) och *Code written out, for a script block* (`code_unrolled`) finns i båda
+    (`g-script-blocks`), och mallarna *Sine table, for a script block* (`table_sine`), *Waveforms, for a script
+    block* (`waveform`), *Records sorted, for a script block* (`table_records`) och *Code written out, for a script block* (`code_unrolled`) finns i båda
     språken, sist i listorna. En output av typen `code` tar källrader, bytes eller båda och skrivs som
     assemblerkod (10.7, Kod ur ett skript); `block.assembler` säger vilken assembler källan är för.
   - **Inte gjort**: inga egna OS-fönster och ingen dockning i Mimirs paneler (fönstren flyter i appens fönster);
@@ -5107,6 +5107,43 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     `asmCurve` ger, signed, lo/hi, ord, halva och en och en halv våg, fill), `asm-blocks.integration.test.ts`
     (KickAss.jar och 64tass ger för tio kurvor och för fill samma bytes som Mimir) och e2e "Insert block in the
     Assembler: a table of a curve …".
+  - **En kurva som ett block av vågformsskriptet** (2026-12-16). Användaren: "om det är satt som en curve tabell,
+    inkludera automatiskt en vågforms skript på dem. Det skall vara ett omfattande skript som har allt med vågformer
+    att göra." *Written as* har ett tredje val, förvalt för en kurva: **A block of the script waveform**, ett
+    skriptblock (se Skriptblock nedan) som anropar skriptet `waveform` med kurvans inputs (`shape`, `count`, `low`,
+    `high`, `waves`) och outputen för hur värdena skrivs (`wave` för bytes, `words` för ord, `lohi` för lo/hi-tabeller)
+    vid tabellens etikett. Finns inget skript `waveform` i projektet eller biblioteket med mallens inputs och outputs
+    (`waveformFits`) läggs mallen *Waveforms, for a script block* i projektets skript när blocket sätts in (under ett
+    eget namn, `waveform2`, om projektet har ett annat skript som heter så). Dialogen visar blockets rader innan
+    skriptet körts (`asmWaveformBlock` ger kurvans värden ur `asmCurve`, `scriptBlockFinish` med `draft` skriver dem),
+    och *Insert* kör skriptet som *Run again* gör: raderna går in först när skriptets värden passar och källorna
+    assemblerar med dem, annars sägs varför. Blockets *Edit…* ger alla skriptets inputs. Det val som gjordes sist
+    (block, värden eller formel) gäller för nästa kurva; *Its formula* och värdena finns kvar.
+    - **Skriptet `waveform`** (`script-templates-js.ts`, `script-templates-py.ts`, samma värden i JavaScript och
+      Python): 24 former, `sine`, `cosine`, `triangle`, `saw`, `sawdown`, `square` (`duty`), `trapezoid` (`duty`,
+      `slope`), `harmonics` (övertonernas styrka i procent, `harmonics`, skalad till låg–hög), `noise`, `bounce` (halva
+      sinusar), `halfwave`, `bump`, `parabola`, `circle`, `bell` (Gauss, `duty` är bredden), `sinc`, `exp` och `log`
+      (inställningen `steep`), `smooth`, `easein`, `easeout`, `easeinout`, `ball` (en studsande boll) och `elastic`,
+      och alias (`sin`, `tri`, `ramp`, `pulse`, `halfsines`, `gauss` …). Inputs: `waves`, `phase` i grader, en
+      `envelope` (`none`, `attack`, `decay`, `swell`, `damp`) mot vilan (mitten för en svängning, låg för en puckel),
+      `steps` (trappsteg), `noise` i procent med `seed` (samma brus för samma seed), `rounding` (`round`, `floor`,
+      `ceil`), `invert`, `reverse`, `mirror` och `overshoot` (annars stannar värdena vid låg och hög). Outputs:
+      `wave: byte[count] table`, `words: word[count]`, `lohi: word[count] lohi` och `size: number`; under 0 är
+      tabellen signed. Sinus, cosinus, halva sinusar och triangel räknas som `asmCurve` räknar, så blocket håller
+      samma bytes som värdena och formeln. Det som inte går sägs: en form som inte finns (med listan), ett värde som
+      inte ryms i en byte (skriv tabellen som ord eller ge låg och hög som ryms), ett antal under 1, en trapets vars
+      `duty` och `slope` inte går ihop.
+    - **Typen `table`** och **`block.writes`** (`script-block.ts`): en serie av tal med `table` efter (`byte[] table`,
+      inte `lohi`, inte inuti en serie eller post) skrivs som `@block table` i stället för `@block data`.
+      `block.writes("namn")` säger om blocket skriver en output (ger den en etikett; kört för sig: alla), så att ett
+      skript som deklarerar samma tabell på flera sätt bara gör den som skrivs. Blockets körning får outputs i
+      `ScriptBlockData.outputs` (dialogens och *Run again*s).
+    - Testat: `asm-script-blocks.test.ts` (typen `table` och `block.writes`; skriptets deklarationer i båda språken;
+      alla 24 former med sju uppsättningar inputs lika i JavaScript och Python; former, alias, `phase`, `invert`,
+      `mirror`, `steps`, `envelope`, `noise`, avrundning och vad som inte går; nio kurvor i båda språken och båda
+      assemblerna: blockets rader före körningen är körningens, och programmet håller `asmCurve`s bytes),
+      mallistorna, och e2e "Insert block in the Assembler: a table of a curve …" (blocket, mallen i projektet,
+      *Edit…* till en fyrkantsvåg med `duty` 25).
 - **Skriptblock** (`asm-script-blocks.ts`, `script-block.ts`, `components/AsmScriptBlock.tsx`, 2026-12-11). Användaren:
   "I assemblern, lägg till en ny blocktyp bland blocks, script block, lägger till script call i .asm koden. I blocket
   skall du se vad skriptet har för inputs och outputs, och du skall kunna sätta dom parametrarna från assemblern koden,
@@ -5119,12 +5156,14 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     vad det är`, `// @out namn: typ // vad det är` (`#` i Python). I koden är `block.inputs.namn` en inputs värde
     (deklarationens eget när skriptet körs för sig i Scripts-fliken: `block.run` säger vilket), och
     `block.output("namn", värde)` ger en output, som kontrolleras mot sin typ på en gång (fel värde stoppar körningen på
-    den raden). `block.about`, `block.input(namn)`, `block.outputs` och `block.declared` finns också.
+    den raden). `block.about`, `block.input(namn)`, `block.outputs`, `block.declared` och `block.writes(namn)` (om
+    blocket skriver outputen) finns också.
   - **Typerna** (`parseBlockType`): `byte`, `sbyte`, `word`, `sword`, `bool` (med `dec` eller `bin` efter för hur talet
     skrivs i källan, annars hex), `number` (ett tal som inte är bytes: som output en konstant, `.const` eller `namn =`),
     texter `text`, `textsc`, `textmix`, `textscmix` (PETSCII eller skärmkoder, bara versaler eller båda) med `[8]` för
     fast längd (fylls med mellanslag) eller slutet `zero`, `length`, `bit7`; serier `typ[]`, `typ[16]`, `typ[input]`
-    (så många som en input säger) och `word[] lohi` (två tabeller, `namn_lo` och `namn_hi`); poster `{ x: byte, at:
+    (så många som en input säger), `word[] lohi` (två tabeller, `namn_lo` och `namn_hi`) och `byte[] table` (en
+    serie som är en tabell, `@block table`); poster `{ x: byte, at:
     word, name: textsc[8] }` och serier av poster `{ … }[]`, det vill säga **blandade typer i en serie**; fält kan
     själva vara poster eller serier.
   - **I källan** är blocket kommentarer kring raderna Mimir skriver (`;` i 64tass): `// @script namn`, `// @in namn =
@@ -5136,7 +5175,8 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     källan vid sin etikett** (`ramp`: till tabellens slut; `ramp[16]`: 16 värden; `ramp+4`: från dess femte byte;
     `lohi` läses ur `namn_lo` och `namn_hi`) eller utskrivna värden (`[1, 2, $ff]`, `{ x: 1, y: 2 }`, `"HELLO"`).
   - **Dialogen** (Insert block → Script, och *Edit…* för ett block som finns): skriptet väljs (projektets, bibliotekets,
-    eller en mall som då läggs i projektet: *Sine table, for a script block* och *Records sorted, for a script block*,
+    eller en mall som då läggs i projektet: *Sine table, for a script block*, *Waveforms, for a script block* och
+    *Records sorted, for a script block*,
     i JavaScript och Python), dess *about* visas, och varje input på en rad med namn, typ, ett fält för värdet (tomt:
     skriptets eget) och för allt som inte är ett tal en lista *From a table…* med källans tabeller (etikett, adress,
     antal bytes; för `lohi` paren `_lo`/`_hi`). Under fältet står vad värdet läses som (`4 values: $01, $02 …`, `read

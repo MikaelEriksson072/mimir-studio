@@ -33,7 +33,7 @@
  * ===================================================================== */
 import type { ScriptCode, ScriptLang, Vfs } from './types';
 import { ASM_SOURCE, checkAsm, type AsmCheck, type AsmProblem } from './asm-project';
-import { asmBlockText, asmEncodingAt, asmLabel } from './asm-blocks';
+import { asmBlockText, asmCurve, asmEncodingAt, asmLabel, type AsmCurve, type AsmDataAs } from './asm-blocks';
 import { asmNames } from './asm-names';
 import { DEFAULT_ASM_FORMAT, asmFormat, type AsmFormatRules } from './asm-format';
 import { OPC } from './cpu/opcodes';
@@ -381,7 +381,8 @@ function outputText(p: BlockPort, value: unknown, label: string, lang: ScriptLan
   const nums = t.kind === 'num' ? { of: t, list: [value] } : t.kind === 'list' && t.of.kind === 'num' ? { of: t.of, list: value as unknown[] } : null;
   if (nums && nums.list.length) {
     const two = nums.of.of === 'word' || nums.of.of === 'sword', lohi = t.kind === 'list' && !!t.lohi;
-    const b = asmBlockText({ kind: 'data', lang, name: label, bytes: new Uint8Array(0), at: null, as: lohi ? 'lohi' : two ? 'words' : 'bytes', values: nums.list.map(v => fmtNum(nums.of, v)), note: said });
+    // (a series that is a table is marked as one: `@block table`)
+    const b = asmBlockText({ kind: t.kind === 'list' && t.table ? 'table' : 'data', lang, name: label, bytes: new Uint8Array(0), at: null, as: lohi ? 'lohi' : two ? 'words' : 'bytes', values: nums.list.map(v => fmtNum(nums.of, v)), note: said });
     const n = nums.list.length;
     return {
       lines: strip(b.text), what: lohi ? `two tables of ${plural(n, 'byte')}` : two ? `${plural(n, 'word')}, ${plural(bytes.length, 'byte')}` : plural(n, 'byte'),
@@ -673,8 +674,9 @@ function headLines(job: ScriptBlockJob, spec: ScriptBlockSpec, cm: string): stri
  * A run's outputs made the block's lines, and the sources checked with them in: `run` is what the script gave (null:
  * it gave nothing, `runProblem` says why). `sources` is everything the check reads (the sources' texts as they are
  * now, the data they load, what they import from outside), `main` the main file, `args` the assembler's arguments.
+ * `draft`: the lines only, the sources not assembled with them (what a block would be, shown before it is run).
  */
-export function scriptBlockFinish(job: ScriptBlockJob, prep: ScriptBlockPrepared, run: ScriptBlockResult | null, sources: { vfs: Vfs; main: string; args?: readonly string[] }, runProblem?: string | null): ScriptBlockPlan {
+export function scriptBlockFinish(job: ScriptBlockJob, prep: ScriptBlockPrepared, run: ScriptBlockResult | null, sources: { vfs: Vfs; main: string; args?: readonly string[] }, runProblem?: string | null, draft = false): ScriptBlockPlan {
   const { world: W, block } = job, lang = W.lang, cm = langIs(lang) === '64tass' ? ';' : '//';
   const problems = [...prep.problems], warnings: string[] = [];
   const srcLines = job.text.split(/\r?\n/), nl = /\r\n/.test(job.text) ? '\r\n' : '\n';
@@ -726,6 +728,11 @@ export function scriptBlockFinish(job: ScriptBlockJob, prep: ScriptBlockPrepared
   };
   // the sources assembled with the block in them: they still assemble, each label has the script's bytes, and the
   // inputs read as they did
+  if (draft) {
+    const d = make(body);
+    plan.text = `${d.all.join('\n')}\n`; plan.lines = d.all.length; plan.newText = d.newText; plan.ok = true;
+    return plan;
+  }
   let made = make(body), trial = assemble(made.newText), asGiven = false;
   const codes = written.filter(o => o.code);
   if (trial && codes.length && rawBody.join('\n') !== body.join('\n')) {
@@ -900,6 +907,43 @@ export async function scriptBlockRun(job: ScriptBlockJob, sources: { vfs: Vfs; m
     }
     prep = plan.again;
   }
+}
+
+/* ---- a table of a curve as a block that calls the waveform script (Insert block → Table → A curve) ---- */
+
+/** the name of the script a curve's block calls: the template `waveform` (script-templates-js.ts), a copy of it in
+ *  the project */
+export const WAVEFORM_SCRIPT = 'waveform';
+/** the output the waveform script gives for each way the values are written */
+const WAVE_OUT: Record<AsmDataAs, string> = { bytes: 'wave', words: 'words', lohi: 'lohi' };
+
+/** A script is one a curve's block can call: it takes a shape, a count, the lowest and the highest value and the waves,
+ *  and gives the table as bytes, words and low/high tables (the template, or a copy of it changed). */
+export function waveformFits(script: BlockScript): boolean {
+  const spec = scriptBlockSpec(script.source, script.code);
+  if (spec.problems.length) return false;
+  const inp = (n: string, k: BlockType['kind']) => spec.inputs.some(p => p.name === n && p.type.kind === k);
+  const out = (n: string, test: (t: BlockType) => boolean) => spec.outputs.some(p => p.name === n && test(p.type));
+  const nums = (t: BlockType, of: string[], lohi: boolean) => t.kind === 'list' && t.of.kind === 'num' && of.includes(t.of.of) && !!t.lohi === lohi;
+  return inp('shape', 'text') && inp('count', 'num') && inp('low', 'num') && inp('high', 'num') && inp('waves', 'num')
+    && out('wave', t => nums(t, ['byte', 'sbyte'], false)) && out('words', t => nums(t, ['word', 'sword'], false)) && out('lohi', t => nums(t, ['word', 'sword'], true));
+}
+
+/**
+ * A curve's block: the waveform script's inputs as the block writes them (the shape, how many values, the lowest and
+ * the highest, the waves), its output for the values `as` they are written under `label`, and what the script gives
+ * for them (the curve's values as asmCurve works them out, which the script makes too): the block's lines can be shown
+ * before the script runs. A curve that cannot be (asmCurve says why): `problem`.
+ */
+export function asmWaveformBlock(c: AsmCurve, as: AsmDataAs, label: string, lang: ScriptLang): { ins: Record<string, string>; outs: Record<string, string>; output: string; gives: ScriptBlockResult } | { problem: string } {
+  const r = asmCurve(c, as, lang);
+  if ('problem' in r) return r;
+  const n = c.count, b = r.bytes, output = WAVE_OUT[as];
+  const values = as === 'bytes' ? [...b] : as === 'words' ? Array.from({ length: n }, (_, i) => b[i * 2] | (b[i * 2 + 1] << 8)) : Array.from({ length: n }, (_, i) => b[i] | (b[n + i] << 8));
+  return {
+    ins: { shape: JSON.stringify(c.shape), count: String(n), low: String(c.low), high: String(c.high), waves: String(c.waves) },
+    outs: { [output]: label }, output, gives: { outputs: { [output]: values } },
+  };
 }
 
 /** a label for a new block's output: the output's name, with a number after it while the sources have that name */

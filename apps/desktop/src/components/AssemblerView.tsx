@@ -3372,7 +3372,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   /** A block's script run with the block's inputs, in the scripts' worker: it is given the program as the check has it
    *  (its bytes and names) and the inputs, and what it gives with block.output comes back. Nothing else it asks for is
    *  done (said in `notes`); a run that goes on for more than half a minute is stopped. */
-  const runBlockScript = async (s: BlockScript, inputs: Record<string, unknown>, c: AsmCheck | null): Promise<BlockRan> => {
+  const runBlockScript = async (s: BlockScript, inputs: Record<string, unknown>, c: AsmCheck | null, outputs?: readonly string[]): Promise<BlockRan> => {
     if (useScripts.getState().running) return { problem: 'another script is running: wait for it, or stop it in the Scripts tab' };
     const files: { load: number; bytes: Uint8Array }[] = [];
     if (c) { const w = c.asm.written; for (let a = 0; a < 0x10000; a++) if (w[a]) { let e = a; while (e < 0x10000 && w[e]) e++; files.push({ load: a, bytes: c.asm.mem.slice(a, e) }); a = e; } }
@@ -3384,7 +3384,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     const timer = setTimeout(() => { timedOut = true; stopScript(); }, BLOCK_RUN_MS);
     useScripts.getState().set({ running: `block:${s.name}` });
     try {
-      const r = await runScriptInWorker(env, script, { block: { inputs, assembler: lang === '64tass' ? '64tass' : 'kickass' }, ...(/\bassembler\b/.test(s.source) ? { assembler: scriptDataRef.current() } : {}) });
+      const r = await runScriptInWorker(env, script, { block: { inputs, assembler: lang === '64tass' ? '64tass' : 'kickass', ...(outputs ? { outputs: [...outputs] } : {}) }, ...(/\bassembler\b/.test(s.source) ? { assembler: scriptDataRef.current() } : {}) });
       const prints = r.prints ?? [];
       if (r.error) return { problem: `the script stopped${r.error.line ? ` on its line ${r.error.line}` : ''}: ${r.error.msg}`, prints };
       const asked = [r.made?.length && 'files saved', r.exports && 'an export', r.builds?.length && 'a build', r.plays?.length && 'music played', r.library?.length && 'items for the library', r.snapshot && 'a snapshot kept', r.scripts?.length && 'changes to the scripts',
@@ -3441,7 +3441,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     blockRunning.current = true;
     setBlockBusy(`${file}:${b.line}`);
     try {
-      const { plan } = await scriptBlockRun(scriptBlockJob(n.world, b, s), { vfs: n.vfs, main, args }, inputs => runBlockScript(s, inputs, n.check));
+      const { plan } = await scriptBlockRun(scriptBlockJob(n.world, b, s), { vfs: n.vfs, main, args }, inputs => runBlockScript(s, inputs, n.check, b.outs.map(o => o.name)));
       if (!plan.ok) { toast(`The script block ${b.script} was not written: ${plan.problems[0] ?? 'it could not be run'}${plan.problems.length > 1 ? ` (and ${plan.problems.length - 1} more: Edit… over the block shows them)` : ''}`, 'warn'); return; }
       if (plan.newText === text0) { toast(`The script block ${b.script} is as its script and inputs make it: nothing changed`, 'ok'); return; }
       applyScriptBlock(plan, file, text0, `script block ${b.script}`);
@@ -4445,7 +4445,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
         folder={importAsk.folder} onImport={r => void importFiles(r)} onClose={() => setImportAsk(null)} />}
       {blockAsk && <AsmBlockDialog lang={lang} dir={dir} source={blockAsk.path} paths={paths} names={new Set(check?.names.keys() ?? [])} kind={blockAsk.kind} lib={blockAsk.lib} encBefore={blockAsk.enc}
         script={blockAsk.sb && main ? { lang, file: blockAsk.path, text: blockAsk.sb.text, at: blockAsk.sb.at, block: blockAsk.sb.block, world: blockAsk.sb.world, scripts: blockScripts, sources: { vfs: blockAsk.sb.vfs, main, args },
-          run: (s, inputs) => runBlockScript(s, inputs, blockAsk.sb!.check), stop: stopScript, addTemplate: onAddBlockScript, openScript: n => { setBlockAsk(null); onOpenScript(n); } } : null}
+          run: (s, inputs, outs) => runBlockScript(s, inputs, blockAsk.sb!.check, outs), stop: stopScript, addTemplate: onAddBlockScript, openScript: n => { setBlockAsk(null); onOpenScript(n); } } : null}
         comment={{ lang, file: blockAsk.path, project: name, label: blockAsk.label }} startComment={blockAsk.startComment} onComment={(text, what) => insertComment(text, what, blockAsk)}
         startScript={blockAsk.startScript} onScriptBlock={(plan, what) => { if (applyScriptBlock(plan, blockAsk.path, blockAsk.sb?.text ?? '', what)) setBlockAsk(null); }}
         onInsert={b => void insertBlock(b, blockAsk)} onClose={() => { const to = blockAsk.side ? ed2 : ed; setBlockAsk(null); requestAnimationFrame(() => to.current?.focus()); }} />}

@@ -5,7 +5,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { loadPython } from './helpers/python';
 import {
   DEFAULT_ASM_FORMAT, asmScriptBlocks, blockBytes, blockNumber, blockValueText, blockRead, blockTypeText, blockValue, blockWorld, checkAsm, parseBlockType, parseBlockWritten, blockFromWritten, runJs, scriptBlockFinish, scriptBlockJob,
-  scriptBlockPrepare, scriptBlockRun, scriptBlockSpec, scriptBlockStates, runPy, JS_TEMPLATES, PY_TEMPLATES, type AsmFormatRules, type BlockScript, type ScriptBlockJob, type ScriptBlockPlan, type ScriptEnv, type ScriptLang, type Vfs,
+  scriptBlockPrepare, scriptBlockRun, scriptBlockSpec, scriptBlockStates, runPy, JS_TEMPLATES, PY_TEMPLATES, asmCurve, asmWaveformBlock, waveformFits, type AsmCurve, type AsmDataAs, type AsmFormatRules, type BlockScript, type ScriptBlockJob, type ScriptBlockPlan, type ScriptEnv, type ScriptLang, type Vfs,
 } from '../src';
 
 const lines = (...l: string[]) => l.join('\n');
@@ -885,5 +885,189 @@ describe('a script block that gives code', () => {
         expect(alone.prints).toEqual(['8 bytes copied by 16 instructions: a script block writes them into the source']);
       });
     }
+  });
+});
+
+/* ---- the waveform script: a curve's table (Insert block → Table → A curve) ---- */
+
+describe('a table of a curve as a block of the waveform script', () => {
+  beforeAll(async () => { await loadPython(); });
+  const sources = (text: string) => ({ vfs: { 'main.asm': text } as Vfs, main: 'main.asm' });
+  const SRC = (lang: ScriptLang) => (lang === '64tass' ? lines('* = $1000', 'start   rts', '', 'after   .byte 1', '') : lines('* = $1000', 'start:  rts', '', 'after:  .byte 1', ''));
+  const DEFAULTS = { shape: 'sine', count: 16, low: 0, high: 100, waves: 1, phase: 0, duty: 50, slope: 25, harmonics: [100, 0, 33, 0, 20], envelope: 'none', steps: 0, noise: 0, seed: 1, rounding: 'round', invert: false, reverse: false, mirror: false, overshoot: false };
+  const tpl = (code: 'js' | 'py') => (code === 'js' ? JS_TEMPLATES : PY_TEMPLATES).find(t => t.name === 'waveform')!;
+  /** the script run as a block runs it: these inputs, these outputs written */
+  const wave = (code: 'js' | 'py', inputs: Partial<typeof DEFAULTS>, outputs: string[] = ['wave']) =>
+    (code === 'js' ? runJs : runPy)(env, { source: tpl(code).source, pads: [] }, { block: { inputs: { ...DEFAULTS, ...inputs }, outputs } });
+  const values = (code: 'js' | 'py', inputs: Partial<typeof DEFAULTS>, output = 'wave') => {
+    const r = wave(code, inputs, [output]);
+    if (r.error) throw new Error(r.error.msg);
+    return r.block!.outputs[output] as number[];
+  };
+
+  it('has a type word for a series that is a table, and tells a script which outputs the block writes', () => {
+    expect(blockTypeText(parseBlockType('byte[16] table'))).toBe('byte[16] table');
+    expect(blockTypeText(parseBlockType('sword[count] dec table'))).toBe('sword[count] dec table');
+    expect(parseBlockType('byte[] table')).toEqual({ kind: 'list', of: { kind: 'num', of: 'byte' }, table: true });
+    const why = (s: string) => { try { parseBlockType(s); return 'ok'; } catch (e) { return (e as Error).message; } };
+    expect(why('byte table')).toBe('table is for a series of numbers: byte[] table, word[16] table');
+    expect(why('text[] table')).toBe('table is for a series of numbers: byte[] table, word[16] table');
+    expect(why('word[] lohi table')).toBe('a series that is lohi is two tables already: table is for one');
+    expect(why('word[] table lohi')).toBe('a series that is lohi is two tables already: table is for one');
+    expect(why('{ t: byte[] table }')).toBe('table is for a whole input or output, not inside a series or a record');
+    const src = lines('// @out a: byte[]', '// @out b: byte[]', 'print(block.writes("a"), block.writes("b"));');
+    expect(runJs(env, script(src), { block: { inputs: {}, outputs: ['a'] } }).prints).toEqual(['true false']);
+    expect(runJs(env, script(src), { block: { inputs: {} } }).prints).toEqual(['true true']);
+    expect(runJs(env, script(src)).prints).toEqual(['true true']);
+    expect(runJs(env, script(lines('// @out a: byte[]', 'block.writes("c");'))).error?.msg).toBe('ReferenceError: block.writes: the script declares no output "c" (it has a)');
+  });
+
+  it('writes an output that is a table as a block marked table', () => {
+    const s: BlockScript = { name: 't', code: 'js', source: lines('// @out t: byte[3] table', 'block.output("t", [1, 2, 3]);') };
+    const text = lines('* = $1000', 'start:  rts', '// @script t', '// @out t = tab', '// @endscript', '');
+    const files = [{ path: 'main.asm', text }], world = blockWorld(checkAsm({ 'main.asm': text }, 'main.asm', 'kickass'), files, 'kickass');
+    const job = scriptBlockJob(world, asmScriptBlocks(files).blocks[0], s), prep = scriptBlockPrepare(job);
+    const plan = scriptBlockFinish(job, prep, runJs(env, script(s.source), { block: { inputs: {} } }).block!, sources(text));
+    expect(plan.problems).toEqual([]);
+    expect(plan.text).toContain(lines('// @block table', 'tab:', '        // t: byte[3] table', '        .byte $01, $02, $03', '// @end'));
+  });
+
+  for (const code of ['js', 'py'] as const) {
+    it(`${code}: declares its shapes' inputs and the table as bytes, words and low/high tables`, () => {
+      const t = tpl(code), spec = scriptBlockSpec(t.source, code);
+      expect(t.title).toBe('Waveforms, for a script block');
+      expect(spec.problems).toEqual([]);
+      expect(spec.inputs.map(p => `${p.name}: ${p.typeText} = ${p.default}`)).toEqual(['shape: text = "sine"', 'count: word = 256', 'low: number = 0', 'high: number = 255', 'waves: number = 1', 'phase: number = 0', 'duty: number = 50', 'slope: number = 25',
+        'harmonics: sbyte[] = [100, 0, 33, 0, 20]', 'envelope: text = "none"', 'steps: word = 0', 'noise: number = 0', 'seed: word = 1', 'rounding: text = "round"', 'invert: bool = false', 'reverse: bool = false', 'mirror: bool = false', 'overshoot: bool = false']);
+      expect(spec.outputs.map(p => `${p.name}: ${p.typeText}`)).toEqual(['wave: byte[count] table', 'words: word[count]', 'lohi: word[count] lohi', 'size: number']);
+      expect(waveformFits({ name: 'waveform', source: t.source, code })).toBe(true);
+      const sine = (code === 'js' ? JS_TEMPLATES : PY_TEMPLATES).find(x => x.name === 'table_sine')!;
+      expect(waveformFits({ name: 'table_sine', source: sine.source, code })).toBe(false);
+      // run by itself: every output, from the declarations' values
+      const alone = (code === 'js' ? runJs : runPy)(env, { source: t.source, pads: [] });
+      expect(alone.error).toBeUndefined();
+      expect(Object.keys(alone.block!.outputs)).toEqual(['wave', 'words', 'lohi', 'size']);
+      expect((alone.block!.outputs.wave as number[]).slice(0, 4)).toEqual([128, 131, 134, 137]);
+      expect(alone.prints).toEqual(['256 values of sine, 0 to 255: a script block writes them into the source']);
+    });
+  }
+
+  it('makes each shape the same in JavaScript and Python, with every input', () => {
+    const shapes = ['sine', 'cosine', 'triangle', 'saw', 'sawdown', 'square', 'trapezoid', 'harmonics', 'noise', 'bounce', 'halfwave', 'bump', 'parabola', 'circle', 'bell', 'sinc', 'exp', 'log', 'smooth', 'easein', 'easeout', 'easeinout', 'ball', 'elastic'];
+    const more: Partial<typeof DEFAULTS>[] = [{}, { count: 64, waves: 2.5, phase: 45 }, { invert: true, envelope: 'damp' }, { reverse: true, mirror: true, steps: 5 }, { noise: 20, seed: 7, rounding: 'floor' },
+      { low: -100, high: 100, rounding: 'ceil', envelope: 'swell' }, { duty: 30, slope: 10, harmonics: [100, -50, 25], overshoot: true, envelope: 'attack' }];
+    for (const shape of shapes) for (const m of more) {
+      const inputs = { ...m, shape };
+      expect(values('py', inputs), `${shape} ${JSON.stringify(m)}`).toEqual(values('js', inputs));
+    }
+    expect(values('py', { shape: 'sine', count: 1000, low: -1000, high: 30000 }, 'words')).toEqual(values('js', { shape: 'sine', count: 1000, low: -1000, high: 30000 }, 'words'));
+  });
+
+  it('makes the shapes, and turns, mirrors, steps, damps and adds noise to them', () => {
+    const v = (i: Partial<typeof DEFAULTS>) => values('js', { count: 8, ...i });
+    expect(v({ shape: 'saw' })).toEqual([0, 13, 25, 38, 50, 63, 75, 88]);
+    expect(v({ shape: 'sawdown' })).toEqual([100, 88, 75, 63, 50, 38, 25, 13]);
+    expect(v({ shape: 'saw', invert: true })).toEqual(v({ shape: 'sawdown' }));
+    expect(v({ shape: 'square', duty: 25 })).toEqual([100, 100, 0, 0, 0, 0, 0, 0]);
+    expect(v({ shape: 'Pulse', duty: 25 })).toEqual([100, 100, 0, 0, 0, 0, 0, 0]);
+    expect(v({ shape: 'trapezoid', duty: 50, slope: 0 })).toEqual(v({ shape: 'square' }));
+    expect(v({ shape: 'trapezoid', duty: 50, slope: 50 })).toEqual(v({ shape: 'triangle' }));
+    expect(v({ shape: 'sine', phase: 90 })).toEqual(v({ shape: 'cosine' }));
+    expect(v({ shape: 'HALFSINES' })).toEqual(v({ shape: 'bounce' }));
+    expect(v({ shape: 'saw', reverse: true })).toEqual([88, 75, 63, 50, 38, 25, 13, 0]);
+    expect(v({ shape: 'saw', mirror: true })).toEqual([0, 13, 25, 38, 38, 25, 13, 0]);
+    expect(v({ shape: 'saw', steps: 3 })).toEqual([0, 0, 50, 50, 50, 50, 100, 100]);
+    expect(v({ shape: 'saw', rounding: 'floor' })).toEqual([0, 12, 25, 37, 50, 62, 75, 87]);
+    expect(v({ shape: 'saw', rounding: 'ceil' })).toEqual([0, 13, 25, 38, 50, 63, 75, 88]);
+    // an envelope draws a swing to the middle, a hump to low
+    expect(v({ shape: 'sine', envelope: 'decay' }).at(-1)).toBe(50);
+    expect(v({ shape: 'bounce', envelope: 'decay' }).at(-1)).toBe(0);
+    expect(v({ shape: 'square', envelope: 'attack' })[0]).toBe(50);
+    // noise: the same seed, the same noise
+    expect(v({ shape: 'sine', noise: 30, seed: 5 })).toEqual(v({ shape: 'sine', noise: 30, seed: 5 }));
+    expect(v({ shape: 'sine', noise: 30, seed: 5 })).not.toEqual(v({ shape: 'sine', noise: 30, seed: 6 }));
+    // past high it stops there, unless overshoot
+    expect(Math.max(...v({ shape: 'elastic', count: 32 }))).toBe(100);
+    expect(Math.max(...v({ shape: 'elastic', count: 32, overshoot: true }))).toBeGreaterThan(100);
+    // harmonics go from low to high
+    const h = v({ shape: 'harmonics', count: 64 });
+    expect([Math.min(...h), Math.max(...h)]).toEqual([0, 100]);
+    // signed: each value its two's complement
+    expect(values('js', { shape: 'square', count: 4, low: -2, high: 2 })).toEqual([2, 2, 0xfe, 0xfe]);
+    expect(values('js', { shape: 'square', count: 4, low: -2, high: 2 }, 'words')).toEqual([2, 2, 0xfffe, 0xfffe]);
+  });
+
+  it('says what it cannot make, and makes only the outputs the block writes', () => {
+    const msg = (i: Partial<typeof DEFAULTS>, outputs?: string[]) => wave('js', i, outputs).error?.msg;
+    expect(msg({ shape: 'wobble' })).toMatch(/^Error: there is no shape "wobble": sine, cosine, triangle, saw, sawdown, square, trapezoid, harmonics, noise, bounce/);
+    expect(msg({ envelope: 'up' })).toBe('Error: there is no envelope "up": none, attack, decay, swell, damp');
+    expect(msg({ rounding: 'half' })).toBe('Error: rounding "half": round, floor or ceil');
+    expect(msg({ count: 0 })).toBe('Error: a table has 1 value at least');
+    expect(msg({ waves: 0 })).toBe('Error: waves 0: more than 0');
+    expect(msg({ shape: 'trapezoid', duty: 50, slope: 60 })).toBe('Error: a trapezoid of duty 50 and slope 60: the slope 0 to the duty, the two 100 at most together');
+    expect(msg({ high: 300 })).toBe('Error: the values go from 0 to 300, and a byte holds 0 to 255: write the table as words (the output words or lohi), or give low and high that fit');
+    expect(msg({ low: -10, high: 200 })).toBe('Error: the values go from -10 to 200, and a byte holds -128 to 127: write the table as words (the output words or lohi), or give low and high that fit');
+    expect(wave('py', { high: 300 }).error?.msg).toBe('ValueError: the values go from 0 to 300, and a byte holds 0 to 255: write the table as words (the output words or lohi), or give low and high that fit');
+    expect(msg({ high: 300 }, ['words'])).toBeUndefined();
+    for (const code of ['js', 'py'] as const) {
+      expect(Object.keys(wave(code, {}, ['lohi']).block!.outputs)).toEqual(['lohi']);
+      expect(Object.keys(wave(code, {}, ['wave', 'size']).block!.outputs)).toEqual(['wave', 'size']);
+    }
+  });
+
+  // the curves Insert block makes: the block's lines before the script has run (what asmCurve works out) are the lines
+  // of its run, and the program holds asmCurve's bytes
+  const CURVES: { c: AsmCurve; as: AsmDataAs }[] = [
+    { c: { shape: 'sine', count: 256, low: 0, high: 255, waves: 1 }, as: 'bytes' },
+    { c: { shape: 'cosine', count: 64, low: 0, high: 320, waves: 2 }, as: 'words' },
+    { c: { shape: 'bounce', count: 40, low: 50, high: 229, waves: 3 }, as: 'bytes' },
+    { c: { shape: 'triangle', count: 48, low: 0, high: 199, waves: 1.5 }, as: 'bytes' },
+    { c: { shape: 'sine', count: 100, low: -100, high: 100, waves: 1 }, as: 'bytes' },
+    { c: { shape: 'sine', count: 32, low: 24, high: 320, waves: 1 }, as: 'lohi' },
+    { c: { shape: 'triangle', count: 25, low: -1000, high: 1000, waves: 0.5 }, as: 'words' },
+    { c: { shape: 'bounce', count: 30, low: -300, high: 300, waves: 1 }, as: 'lohi' },
+    { c: { shape: 'sine', count: 63, low: 1, high: 127, waves: 0.25 }, as: 'bytes' },
+  ];
+  for (const code of ['js', 'py'] as const) for (const lang of ['kickass', '64tass'] as const) {
+    it(`${code}, ${lang}: a curve's block run is the block shown before, and holds asmCurve's bytes`, async () => {
+      const t = tpl(code), s: BlockScript = { name: 'waveform', source: t.source, code }, text = SRC(lang);
+      const files = [{ path: 'main.asm', text }], world = blockWorld(checkAsm({ 'main.asm': text }, 'main.asm', lang), files, lang);
+      for (const { c, as } of CURVES) {
+        const b = asmWaveformBlock(c, as, 'curve', lang);
+        if ('problem' in b) throw new Error(b.problem);
+        const job: ScriptBlockJob = { world, file: 'main.asm', text, block: null, at: 3, script: s, ins: b.ins, outs: b.outs };
+        const prep = scriptBlockPrepare(job), draft = scriptBlockFinish(job, prep, b.gives, sources(text), null, true);
+        expect(draft.problems, JSON.stringify(c)).toEqual([]);
+        const { plan } = await scriptBlockRun(job, sources(text), (inputs) => {
+          const r = (code === 'js' ? runJs : runPy)(env, { source: s.source, pads: [] }, { block: { inputs, outputs: [b.output] } });
+          return { block: r.block ?? null, problem: r.error ? r.error.msg : null };
+        });
+        expect(plan.problems, JSON.stringify(c)).toEqual([]);
+        expect(plan.ok).toBe(true);
+        expect(plan.text, JSON.stringify(c)).toBe(draft.text);
+        const ch = checkAsm({ 'main.asm': plan.newText }, 'main.asm', lang), r = asmCurve(c, as, lang);
+        if ('problem' in r) throw new Error(r.problem);
+        const at = (n: string, len: number) => [...ch.asm.mem.subarray(ch.names.get(n)!, ch.names.get(n)! + len)];
+        if (as === 'lohi') expect([...at('curve_lo', c.count), ...at('curve_hi', c.count)], JSON.stringify(c)).toEqual([...r.bytes]);
+        else expect(at('curve', r.bytes.length), JSON.stringify(c)).toEqual([...r.bytes]);
+      }
+    });
+  }
+
+  it('is written with the curve\'s inputs and the output for how the values are written', () => {
+    const b = asmWaveformBlock({ shape: 'sine', count: 16, low: 0, high: 100, waves: 1 }, 'bytes', 'sine', 'kickass');
+    if ('problem' in b) throw new Error(b.problem);
+    expect([b.ins, b.outs, b.output]).toEqual([{ shape: '"sine"', count: '16', low: '0', high: '100', waves: '1' }, { wave: 'sine' }, 'wave']);
+    expect(b.gives.outputs.wave).toEqual([50, 69, 85, 96, 100, 96, 85, 69, 50, 31, 15, 4, 0, 4, 15, 31]);
+    const w = asmWaveformBlock({ shape: 'bounce', count: 4, low: -2, high: 300, waves: 1 }, 'lohi', 'b', 'kickass');
+    if ('problem' in w) throw new Error(w.problem);
+    expect([w.outs, w.gives.outputs.lohi]).toEqual([{ lohi: 'b' }, [0xfffe, 212, 300, 212]]);
+    expect(asmWaveformBlock({ shape: 'sine', count: 16, low: 0, high: 300, waves: 1 }, 'bytes', 's', 'kickass')).toEqual({ problem: 'a byte holds -128 to 127 (signed) or 0 to 255: 300 does not fit' });
+    const text = SRC('kickass'), files = [{ path: 'main.asm', text }], world = blockWorld(checkAsm({ 'main.asm': text }, 'main.asm', 'kickass'), files, 'kickass');
+    const job: ScriptBlockJob = { world, file: 'main.asm', text, block: null, at: 3, script: { name: 'waveform', source: tpl('js').source, code: 'js' }, ins: b.ins, outs: b.outs };
+    const draft = scriptBlockFinish(job, scriptBlockPrepare(job), b.gives, sources(text), null, true);
+    expect(draft.text.split('\n').slice(0, 13)).toEqual(['// @script waveform', '// @in  shape = "sine"', '// @in  count = 16', '// @in  low   = 0', '// @in  high  = 100', '// @in  waves = 1', '// @out wave  = sine',
+      expect.stringMatching(/^\/\/ @generated [0-9a-f]{8} [0-9a-f]{8} - Mimir wrote the lines/), '// @block table', 'sine:', '        // wave: byte[count] table · the table as bytes', '        .byte $32, $45, $55, $60, $64, $60, $55, $45', '        .byte $32, $1f, $0f, $04, $00, $04, $0f, $1f']);
+    expect(draft.verified).toBeNull();
   });
 });

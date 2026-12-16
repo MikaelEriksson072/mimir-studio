@@ -2186,7 +2186,7 @@ test('Insert block in the Assembler: data as words and as low/high byte tables (
   await closeProject(page, 'texts');
 });
 
-test('Insert block in the Assembler: a table of a curve (drawn as it is chosen, written as its values or as its formula) and a fill, the re-assembler\'s Table (curve/values) and Fill; the Inspector\'s Type has the re-assembler\'s names, text in each encoding', async ({ workDir: work, app, page }) => {
+test('Insert block in the Assembler: a table of a curve (drawn as it is chosen, written as a block of the waveform script, as its values or as its formula) and a fill, the re-assembler\'s Table (curve/values) and Fill; the Inspector\'s Type has the re-assembler\'s names, text in each encoding', async ({ workDir: work, app, page }) => {
   const dir = join(work, 'curves');
   mkdirSync(dir);
   const file = join(dir, 'main.asm');
@@ -2210,26 +2210,55 @@ test('Insert block in the Assembler: a table of a curve (drawn as it is chosen, 
   };
   await code.click();
 
-  // a table: a sine of 256 bytes from 0 to 255 at first, drawn, written as its values with its formula over them
+  // a table: a sine of 256 bytes from 0 to 255 at first, drawn, written as a block of the waveform script, the
+  // template put in the project's scripts with it; or as its values with its formula over them
   await open('Table');
   await expect(dialog.getByRole('radio', { name: 'A curve' })).toBeChecked();
   await expect(dialog.getByRole('radio', { name: 'Sine', exact: true })).toBeChecked();
   await expect(dialog.getByLabel('The curve')).toBeVisible();
   await expect(dialog).toContainText('sine from 0 to 255, 1 wave in 256 values');
   await expect(dialog.getByLabel('Name')).toHaveValue('sine');
-  await expect(lines).toContainText('// @block table');
-  await expect(lines).toContainText('.byte $80, $83, $86, $89, $8c, $8f, $92, $95');
+  await expect(dialog.getByRole('radio', { name: 'A block of the script waveform' })).toBeChecked();
+  await expect(dialog.getByLabel('About the script')).toContainText('The script waveform goes in the project\'s scripts with the block (the template Waveforms, for a script block)');
+  await expect(lines).toContainText(['// @script waveform', '// @in  shape = "sine"', '// @in  count = 256', '// @in  low   = 0', '// @in  high  = 255', '// @in  waves = 1', '// @out wave  = sine'].join('\n'));
+  await expect(lines).toContainText('// @block table\nsine:\n        // wave: byte[count] table · the table as bytes\n        .byte $80, $83, $86, $89, $8c, $8f, $92, $95');
+  await dialog.getByRole('radio', { name: '.byte lines of its values' }).check();
+  await expect(lines).toContainText('// @block table\nsine:\n        // sine from 0 to 255, 1 wave in 256 values: floor(127.5 + 127.5 * sin(2 * PI * i / 256) + 0.5), i = 0-255\n        .byte $80, $83, $86, $89, $8c, $8f, $92, $95');
+  await dialog.getByRole('radio', { name: 'A block of the script waveform' }).check();
   // (what a byte does not hold is said)
   await dialog.getByLabel('Highest value').fill('300');
   await expect(dialog.getByRole('alert')).toContainText('a byte holds -128 to 127 (signed) or 0 to 255: 300 does not fit');
   await dialog.getByLabel('Highest value').fill('255');
   await shot(page, '59-insert-curve');
   await insert();
-  await expect.poll(disk, { timeout: 5000 }).toContain('// @block table\nsine:\n        // sine from 0 to 255, 1 wave in 256 values: floor(127.5 + 127.5 * sin(2 * PI * i / 256) + 0.5), i = 0-255\n        .byte $80, $83, $86, $89, $8c, $8f, $92, $95\n');
+  await expect(toast(page, 'Inserted the sine table of the script waveform: sine (256 bytes)')).toBeVisible();
+  await expect.poll(disk, { timeout: 5000 }).toContain('// @script waveform\n// @in  shape = "sine"\n// @in  count = 256\n// @in  low   = 0\n// @in  high  = 255\n// @in  waves = 1\n// @out wave  = sine\n');
+  expect(disk()).toContain('// @block table\nsine:\n        // wave: byte[count] table · the table as bytes\n        .byte $80, $83, $86, $89, $8c, $8f, $92, $95\n');
+  expect(disk()).toContain('// @end\n// @endscript\n');
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  // the block as its script and its inputs make it; Edit… gives the script's every input: a square of a quarter's duty
+  const lens = (name: string) => page.locator('.scr-editor .codelens-decoration a', { hasText: name });
+  await expect(lens('as its script and inputs make it')).toBeVisible();
+  await lens('Edit…').click();
+  const own = page.getByRole('dialog', { name: 'Script block' });
+  await expect(own.getByLabel('Script', { exact: true })).toHaveValue('waveform');
+  await expect(own.getByLabel('Input shape', { exact: true })).toHaveValue('"sine"');
+  await expect(own.getByLabel('Input envelope', { exact: true })).toHaveAttribute('placeholder', '"none"');
+  await own.getByLabel('Input shape', { exact: true }).fill('"square"');
+  await own.getByLabel('Input count', { exact: true }).fill('8');
+  await own.getByLabel('Input duty', { exact: true }).fill('25');
+  await shot(page, '60-curve-script-block');
+  await own.getByRole('button', { name: 'Run and update' }).click();
+  await expect(own).toBeHidden();
+  await expect.poll(disk).toContain('// @in  shape = "square"\n// @in  count = 8\n// @in  low   = 0\n// @in  high  = 255\n// @in  waves = 1\n// @in  duty  = 25\n');
+  expect(disk()).toContain('        .byte $ff, $ff, $00, $00, $00, $00, $00, $00\n');
   await expect(page.locator('.scr-check')).toContainText('Ready');
 
   // a cosine of words, two waves, written as its formula: Kick Assembler works the values out (.fillword)
   await open('Table');
+  // (the block of the script is chosen again, the script the project's now)
+  await expect(dialog.getByRole('radio', { name: 'A block of the script waveform' })).toBeChecked();
+  await expect(dialog.getByLabel('About the script')).toContainText('The block calls the project\'s script waveform');
   await dialog.getByRole('radio', { name: 'Words', exact: true }).check();
   await dialog.getByRole('radio', { name: 'Cosine' }).check();
   await dialog.getByLabel('How many values').fill('64');
@@ -2237,9 +2266,10 @@ test('Insert block in the Assembler: a table of a curve (drawn as it is chosen, 
   await dialog.getByLabel('Waves').fill('2');
   await expect(dialog).toContainText('cosine from 0 to 320, 2 waves in 64 values; 64 words, 128 bytes');
   await dialog.getByRole('radio', { name: /^Its formula/ }).check();
+  await expect(dialog.getByLabel('About the script')).toHaveCount(0);
   await expect(lines).toContainText('.fillword 64, floor(160 + 160 * cos(2 * PI * 2 * i / 64) + 0.5)');
   await dialog.getByLabel('Name').fill('xpos');
-  await shot(page, '60-insert-curve-formula');
+  await shot(page, '60b-insert-curve-formula');
   await insert();
   await expect.poll(disk, { timeout: 5000 }).toContain('// @block words\nxpos:\n        // cosine from 0 to 320, 2 waves in 64 values\n        .fillword 64, floor(160 + 160 * cos(2 * PI * 2 * i / 64) + 0.5)\n// @end\n');
   await expect(page.locator('.scr-check')).toContainText('Ready');
@@ -2259,9 +2289,11 @@ test('Insert block in the Assembler: a table of a curve (drawn as it is chosen, 
 
   // the Inspector's Type: the re-assembler's names; text in screen codes, then in PETSCII's mixed case, said in its mark
   const insp = page.locator('.inspector'), block = insp.locator('.insp-asm'), type = block.getByRole('combobox', { name: 'Type' });
+  // (the caret to the line of .text "HELLO", line 6, by its keys: the view may still be scrolling)
   await code.click();
+  await expect(page.locator('.scr-editor .inputarea')).toBeFocused();
   await page.keyboard.press('Control+Home');
-  await page.locator('.scr-editor .view-line', { hasText: /\.text\s"HELLO"/ }).click();
+  for (let i = 1; i < 6; i++) await page.keyboard.press('ArrowDown');
   const rail = page.getByRole('button', { name: 'Inspector', exact: true });
   if (await rail.isVisible()) await rail.click();
   await expect(type).toHaveValue('code');

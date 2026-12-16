@@ -4,14 +4,16 @@
  * a file of the project the source imports. Data is bytes, words (.word) or a table of the low bytes and one of the high
  * bytes, empty, of a file, of values typed here (numbers, labels) or a sequence; a table (the re-assembler's Table
  * (curve/values)) is data marked as a table, its values a curve too (a sine, a cosine, half sines, a triangle, drawn as
- * it is chosen), written as values or as the formula the assembler works out; text is typed here and written as .text
+ * it is chosen), written as a block that calls the waveform script (a script block: its inputs say the curve, and Edit…
+ * on it gives the script's every shape and input; the template goes in the project the first time), as values, or as the
+ * formula the assembler works out; text is typed here and written as .text
  * lines in screen codes or PETSCII, each text with its end (a 0 after it, its length before it, bit 7 of its last
  * character); a fill is one value repeated (.fill). The block's marks (`// @block sprite` … `// @end`) make the
  * project's views show its bytes as what they are; the rest of the program is code. Core asm-blocks.ts writes the lines
  * (asmBlockText, asmCurve). Script is a block that calls a script and holds the tables it gave (AsmScriptBlock.tsx), and
  * Comment a framed comment made from a template (AsmCommentBlock.tsx). */
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
-import { ASM_BLOCK_INFO, ASM_BLOCK_KINDS, ASM_CURVE_SHAPES, TEXT_ENCODINGS, asmBlockBytes, asmBlockText, asmCurve, asmCurveText, asmLabel, asmNumber, asmSequence, asmTextBytes, asmTextProblem, asmTypedTexts, asmValues, h4, libraryLabel, parsePsid, pictureFromData, writePicture, type AsmBlockKind, type AsmBlockRequest, type AsmCurve, type AsmCurveShape, type AsmDataAs, type AsmTextEnd, type LibraryItem, type ScriptLang, type TextEncoding } from '@mimir/core';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { ASM_BLOCK_INFO, ASM_BLOCK_KINDS, ASM_CURVE_SHAPES, JS_TEMPLATES, TEXT_ENCODINGS, WAVEFORM_SCRIPT, asmWaveformBlock, scriptBlockFinish, scriptBlockPrepare, scriptBlockRun, scriptName, waveformFits, type BlockScript, type ScriptBlockJob, asmBlockBytes, asmBlockText, asmCurve, asmCurveText, asmLabel, asmNumber, asmSequence, asmTextBytes, asmTextProblem, asmTypedTexts, asmValues, h4, libraryLabel, parsePsid, pictureFromData, writePicture, type AsmBlockKind, type AsmBlockRequest, type AsmCurve, type AsmCurveShape, type AsmDataAs, type AsmTextEnd, type LibraryItem, type ScriptLang, type TextEncoding } from '@mimir/core';
 import type { AsmPickDataResult } from '../../shared/ipc';
 import { graphPaths, graphValueText, graphWidth, seriesOf } from '../lib/datagraph';
 import { Icon } from '../lib/icons';
@@ -70,8 +72,13 @@ const SHAPE_LABEL: Record<AsmCurveShape, { label: string; title: string }> = {
   bounce: { label: 'Half sines', title: 'From the lowest up and down again, each wave: a ball bouncing, slow at the top and fast at the bottom' },
   triangle: { label: 'Triangle', title: 'From the lowest straight up to the highest and straight down again, each wave' },
 };
-/** a curve's choices as they were last, for the next table in this session */
-const lastCurve = { shape: 'sine' as AsmCurveShape, count: '256', low: '0', high: '255', waves: '1' };
+/** a curve's choices as they were last, for the next table in this session (`written`: as a block of the waveform
+ *  script, as values, or as the formula) */
+const lastCurve = { shape: 'sine' as AsmCurveShape, count: '256', low: '0', high: '255', waves: '1', written: 'script' as 'script' | 'bytes' | 'formula' };
+/** the script a curve's block calls: the template, a copy of it in the project */
+const WAVE_TEMPLATE = JS_TEMPLATES.find(t => t.name === WAVEFORM_SCRIPT)!;
+/** what a curve is called in what is said: the sine table, the half sine table */
+const curveWord = (c: AsmCurveShape) => (c === 'bounce' ? 'half sine' : c);
 /** a text block's choices as they were last, for the next text in this session */
 const lastText: { enc: 'screen' | 'petscii'; mixed: boolean; end: AsmTextEnd; breaks: 'texts' | 'return' } = { enc: 'screen', mixed: false, end: 'zero', breaks: 'texts' };
 const SHAPES: { id: AsmDataAs; label: string; title: string; word: string; name: string; empty: string }[] = [
@@ -112,8 +119,10 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
   const [name, setName] = useState('');
   const [named, setNamed] = useState(false);
   const [mc, setMc] = useState<boolean | null>(null);
-  /** written as .byte lines, a file of the project, or (a curve) the formula the assembler works out */
-  const [as, setAs] = useState<'bytes' | 'file' | 'formula'>('bytes');
+  /** written as .byte lines, a file of the project, or (a curve) the formula the assembler works out, or a block of the
+   *  waveform script (a script block; there is none without the project's main file) */
+  const curveWritten = () => (lastCurve.written === 'script' && !p.script ? 'bytes' : lastCurve.written);
+  const [as, setAs] = useState<'bytes' | 'file' | 'formula' | 'script'>(() => (p.kind === 'table' && !p.lib ? curveWritten() : 'bytes'));
   const [where, setWhere] = useState<'caret' | 'address'>('caret');
   const [addr, setAddr] = useState('');
   // data: how its values are written, the values typed, a sequence
@@ -140,7 +149,7 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
     setIsScript(false); setIsComment(false);
     setKindState(k); setLibSel(null); setPicked(null); setPickError(null); setCount(String(EMPTY_COUNT[k])); setMc(null);
     setFrom(f => (k === 'text' ? 'typed' : k === 'table' ? (f === 'empty' || f === 'library' ? 'curve' : f) : k === 'music' ? (f === 'file' ? 'file' : 'library') : (f === 'typed' || f === 'sequence') && k !== 'data' ? 'empty' : f === 'curve' ? 'empty' : f === 'library' && !ASM_BLOCK_INFO[k].library ? 'empty' : f));
-    setAs(k === 'bitmap' || k === 'music' ? 'file' : 'bytes');
+    setAs(k === 'bitmap' || k === 'music' ? 'file' : k === 'table' ? curveWritten() : 'bytes');
   };
   /** (low/high tables are written in the source: a file has its bytes in another order) */
   const setShape = (s: AsmDataAs) => { setShapeState(s); if (s === 'lohi') setFrom(f => (f === 'file' ? 'empty' : f)); };
@@ -222,7 +231,31 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
   const at = where === 'address' ? parseAddr(addr) : null;
   const addrProblem = where === 'address' && kind !== 'music' ? (at == null ? 'an address, $0000-$ffff' : ok && at + ok.bytes.length > 0x10000 ? `${fmtBytes(ok.bytes.length)} from $${h4(at)} go past $ffff` : null) : null;
   const fileOnly = from === 'library' || from === 'file';
-  const asFile = as === 'file' && fileOnly, asFormula = as === 'formula' && isCurve;
+  const asFile = as === 'file' && fileOnly, asFormula = as === 'formula' && isCurve, asScript = as === 'script' && isCurve && !!p.script;
+
+  // a curve as a block of the waveform script: the project's or the library's script of that name when it is one
+  // (the template's inputs and outputs, changed or not), else the template, put in the project when the block goes in
+  // (under a name of its own when the project has a script of that name that is another)
+  const waveScript = useMemo((): { script: BlockScript; add: boolean; from: 'project' | 'library' | 'template' } | null => {
+    if (!p.script) return null;
+    const own = p.script.scripts.find(x => x.name.toLowerCase() === WAVEFORM_SCRIPT);
+    if (own && waveformFits(own)) return { script: own, add: false, from: own.from };
+    return { script: { name: scriptName(p.script.scripts.filter(x => x.from === 'project'), WAVEFORM_SCRIPT), source: WAVE_TEMPLATE.source, code: 'js' }, add: true, from: 'template' };
+  }, [p.script]);
+  // the block's job, and its lines as they will be (the curve's values are what the script makes: asmCurve works
+  // them out), shown before the script runs
+  const wave = useMemo((): { job: ScriptBlockJob; plan: ReturnType<typeof scriptBlockFinish> } | { problem: string } | null => {
+    if (!asScript || !waveScript || !p.script || !ok || !label || labelProblem) return null;
+    const b = asmWaveformBlock(curveNow, shape, label, p.lang);
+    if ('problem' in b) return b;
+    const h = p.script, job: ScriptBlockJob = { world: h.world, file: h.file, text: h.text, block: null, at: h.at, script: waveScript.script, ins: b.ins, outs: b.outs };
+    try { return { job, plan: scriptBlockFinish(job, scriptBlockPrepare(job), b.gives, h.sources, null, true) }; } catch (e) { return { problem: errorText(e) }; }
+  }, [asScript, waveScript, p.script, ok, label, labelProblem, curveNow, shape, p.lang]);
+  const [busy, setBusy] = useState(false);
+  const [runProblem, setRunProblem] = useState<string | null>(null);
+  useEffect(() => setRunProblem(null), [wave]);
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
 
   /** the file of the project the block imports: one there already, or a new one (a copy) beside the source */
   const filePlan = useMemo((): { path: string; bytes: Uint8Array | null; offset: number } | null => {
@@ -248,10 +281,16 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
     };
   }, [ok, label, kind, p.lang, info.mc, drawMc, at, filePlan, p.source, shape, textEnc, textEnd, p.encBefore, asFormula, curveNow]);
   const text = useMemo(() => { if (!req) return null; try { return asmBlockText(req); } catch (e) { return { problem: errorText(e) }; } }, [req]);
-  const lines = text && 'text' in text ? text.text.split('\n').length - 1 : 0;
+  // (a block of the waveform script: its lines)
+  const waveText = wave && 'plan' in wave && wave.plan.ok ? wave.plan.text : null;
+  const shown = asScript ? waveText : text && 'text' in text ? text.text : null;
+  const lines = shown ? shown.split('\n').length - 1 : 0;
   // (nothing chosen or typed yet: nothing is wrong, there is only nothing to insert)
-  const problem = !src ? null : ('problem' in src ? src.problem : null) ?? (text && 'problem' in text ? text.problem : null) ?? labelProblem ?? addrProblem;
-  const ready = !!text && 'text' in text && !problem;
+  const problem = !src ? null : ('problem' in src ? src.problem : null) ?? (asScript ? null : text && 'problem' in text ? text.problem : null) ?? labelProblem ?? (asScript ? null : addrProblem)
+    ?? (asScript && wave ? ('problem' in wave ? wave.problem : wave.plan.problems[0] ?? null) : null) ?? (asScript ? runProblem : null);
+  const ready = (asScript ? !!waveText && !busy : !!text && 'text' in text) && !problem;
+  /** what the block is, in what is said when it goes in */
+  const whatWord = () => (isData && shape === 'words' ? (kind === 'table' ? 'table of words' : 'words') : lohi ? 'low/high byte tables' : kind === 'table' ? (isCurve ? `${curveWord(curve.shape)} table` : 'table') : info.label.toLowerCase());
 
   const pick = async () => {
     setPickError(null);
@@ -261,11 +300,32 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
     catch (e) { setPickError(errorText(e)); }
   };
   const insert = () => {
+    if (asScript) { void insertWave(); return; }
     if (!ready || !text || !('text' in text)) return;
     if (isText) Object.assign(lastText, { enc, mixed, end: textEnd, breaks });
-    if (isCurve) Object.assign(lastCurve, curve);
-    const what = isData && shape === 'words' ? (kind === 'table' ? 'table of words' : 'words') : lohi ? 'low/high byte tables' : kind === 'table' ? (isCurve ? `${curve.shape === 'bounce' ? 'half sine' : curve.shape} table` : 'table') : info.label.toLowerCase();
-    p.onInsert({ text: text.text, labelLine: text.labelLine, file: filePlan?.bytes ? { path: filePlan.path, bytes: filePlan.bytes } : null, what: `${what} ${label}` });
+    if (isCurve) Object.assign(lastCurve, curve, { written: asFormula ? 'formula' : 'bytes' });
+    p.onInsert({ text: text.text, labelLine: text.labelLine, file: filePlan?.bytes ? { path: filePlan.path, bytes: filePlan.bytes } : null, what: `${whatWord()} ${label}` });
+  };
+  /** a curve as a block of the waveform script: the script run (the block's run, as Run again runs it), the template
+   *  put in the project when it is not there, and the block's lines in the source */
+  const insertWave = async () => {
+    if (!ready || !wave || !('job' in wave) || !p.script || !waveScript) return;
+    const h = p.script, job = wave.job;
+    setBusy(true); setRunProblem(null);
+    try {
+      const { plan } = await scriptBlockRun(job, h.sources, inputs => h.run(job.script, inputs, Object.keys(job.outs)));
+      if (!alive.current) return;
+      if (!plan.ok) { setRunProblem(plan.problems[0] ?? 'the block could not be written'); return; }
+      let done = plan, name = job.script.name;
+      if (waveScript.add) {
+        // (the project names the copy: should that be another name than the one the block was run with, the block calls it so)
+        name = h.addTemplate(WAVE_TEMPLATE);
+        if (name !== job.script.name) done = { ...plan, text: plan.text.replace(/^(\s*(?:\/\/|;)\s*@script )\S+/, (_m, a: string) => `${a}${name}`) };
+      }
+      Object.assign(lastCurve, curve, { written: 'script' });
+      p.onScriptBlock?.(done, `${whatWord()} of the script ${name}`);
+    } catch (e) { if (alive.current) setRunProblem(`the script did not run: ${errorText(e)}`); }
+    finally { if (alive.current) setBusy(false); }
   };
 
   const kinds = (
@@ -383,13 +443,18 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
         </div>
         {!isText && !isFill && <div className="ab-row" role="radiogroup" aria-label="Written as">
           <span className="ab-head">Written as</span>
-          <label className="check"><input type="radio" name="ab-as" checked={!asFile && !asFormula} onChange={() => setAs('bytes')} /><span>{isData && shape === 'words' ? '.word' : '.byte'} lines {isCurve ? 'of its values' : 'in the source'}</span></label>
+          {isCurve && p.script && <label className="check" title="A script block: the waveform script makes the table and the block holds it. Its inputs in the source say the curve; Edit… on the block gives every one of the script's (24 shapes, phase, duty, harmonics, an envelope, steps, noise, rounding, upside down, back to front, mirrored), and Run again makes it anew"><input type="radio" name="ab-as" checked={asScript} onChange={() => setAs('script')} />
+            <span>A block of the script {waveScript?.script.name ?? WAVEFORM_SCRIPT}</span></label>}
+          <label className="check"><input type="radio" name="ab-as" checked={!asFile && !asFormula && !asScript} onChange={() => setAs('bytes')} /><span>{isData && shape === 'words' ? '.word' : '.byte'} lines {isCurve ? 'of its values' : 'in the source'}</span></label>
           {isCurve ? <label className="check" title={p.lang === '64tass' ? 'A line of its formula over range(): 64tass works the values out as it builds the program' : 'A .fill (.fillword) of its formula, i the value\'s number: Kick Assembler works the values out as it builds the program'}><input type="radio" name="ab-as" checked={asFormula} onChange={() => setAs('formula')} />
             <span>Its formula, {p.lang === '64tass' ? `${shape === 'words' ? '.word' : '.byte'} … range()` : shape === 'words' ? '.fillword' : '.fill'}</span></label>
           : <label className={cx('check', !fileOnly && 'muted')} title={fileOnly ? '' : lohi ? 'Low and high byte tables are written in the source' : 'Empty bytes and typed values are written in the source'}><input type="radio" name="ab-as" disabled={!fileOnly} checked={asFile} onChange={() => setAs('file')} />
             <span>A file of the project, {p.lang === '64tass' ? '.binary' : kind === 'music' ? 'LoadSid' : '.import binary'}</span></label>}
         </div>}
-        {kind === 'music'
+        {asScript && waveScript && <p className="muted small ab-wave" aria-label="About the script">{waveScript.from === 'template'
+          ? <>The script <span className="mono">{waveScript.script.name}</span> goes in the project's scripts with the block (the template <i>{WAVE_TEMPLATE.title}</i>): a wave of 24 shapes with every input, which <i>Edit…</i> on the block gives.</>
+          : <>The block calls the {waveScript.from === 'project' ? 'project\'s' : 'library\'s'} script <span className="mono">{waveScript.script.name}</span>: <i>Edit…</i> on the block gives every input it has.</>} A script block goes where the caret is.</p>}
+        {asScript ? null : kind === 'music'
           ? <p className="muted small">Music goes where it is played from{sid ? `: $${h4(sid.location)}` : ''}, a <span className="mono">* =</span> there; the code after it goes on after the music.</p>
           : <div className="ab-row" role="radiogroup" aria-label="Where">
             <span className="ab-head">Where</span>
@@ -398,14 +463,14 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
             <input className={cx('mono ab-num', addrProblem && where === 'address' && 'bad')} aria-label="Address" value={addr} placeholder={kind === 'bitmap' ? '$4000' : kind === 'screen' ? '$0400' : '$2000'} spellCheck={false} onFocus={() => setWhere('address')} onChange={e => { setAddr(e.target.value); setWhere('address'); }} />
           </div>}
         {filePlan && <p className="small"><span className="muted">{filePlan.bytes ? 'A copy goes in' : 'It imports'}</span> <span className="mono">{filePlan.path}</span>{filePlan.offset ? <span className="muted"> (from byte {filePlan.offset}, after its load address)</span> : null}</p>}
-        {text && 'text' in text && <div className="ab-preview">
-          <div className="muted small">{lines} line{lines === 1 ? '' : 's'} go in {p.source} above the caret's line:</div>
-          <pre className="mono small" aria-label="The lines">{text.text.split('\n').slice(0, 14).join('\n')}{lines > 14 ? `\n… ${lines - 14} more` : ''}</pre>
+        {shown && <div className="ab-preview">
+          <div className="muted small">{lines} line{lines === 1 ? '' : 's'} go in {p.source} above the caret's line{asScript ? ', as the script will write them' : ''}:</div>
+          <pre className="mono small" aria-label="The lines">{shown.split('\n').slice(0, asScript ? 18 : 14).join('\n')}{lines > (asScript ? 18 : 14) ? `\n… ${lines - (asScript ? 18 : 14)} more` : ''}</pre>
         </div>}
         {problem && <p className="small warn-text" role="alert">{problem}</p>}
       </div>
       <div className="modal-foot">
-        <span className="muted small grow">Graphics and Memory show its bytes as {isData && shape === 'words' ? 'words' : lohi ? 'a table' : LIB_WORD[kind]}{kind === 'table' ? ', the Graphs button as a curve' : ''}; the rest of the program is code.</span>
+        <span className="muted small grow">{busy ? 'The waveform script is running…' : <>Graphics and Memory show its bytes as {isData && shape === 'words' ? 'words' : lohi ? 'a table' : LIB_WORD[kind]}{kind === 'table' ? ', the Graphs button as a curve' : ''}; the rest of the program is code.</>}</span>
         <button className="btn" onClick={p.onClose}>Cancel</button>
         <button className="btn primary" disabled={!ready} onClick={insert}>Insert</button>
       </div>
@@ -420,7 +485,7 @@ const KIND_TITLE: Record<AsmBlockKind, string> = {
   screen: 'A screen: 1000 bytes, 40 a row, aligned to 1 KB',
   music: 'SID music, at the address it is played from, with its init and play',
   data: 'Data: bytes, words or tables of low and high bytes; empty, from a file, typed here or a sequence',
-  table: 'A table (the re-assembler\'s Table (curve/values)): a curve (a sine, a cosine, half sines, a triangle) written as its values or as its formula, or values empty, from a file, typed here or a sequence; bytes, words or tables of low and high bytes',
+  table: 'A table (the re-assembler\'s Table (curve/values)): a curve (a sine, a cosine, half sines, a triangle) written as a block of the waveform script, as its values or as its formula, or values empty, from a file, typed here or a sequence; bytes, words or tables of low and high bytes',
   text: 'Text typed here, in screen codes or PETSCII; each text can end with a 0, start with its length, or have bit 7 set in its last character',
   fill: 'A fill: one value repeated, as many bytes as asked (.fill)',
 };
