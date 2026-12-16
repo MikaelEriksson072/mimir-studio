@@ -5339,3 +5339,55 @@ test('the program\'s drive code beside the code when nothing is debugged (Drive 
   });
   await closeProject(page, 'drvbuilt');
 });
+
+test('a snapshot of the library opened in an Assembler project closes the project, saved as it was, and Debug starts from the snapshot in the re-assembler; the Assembler\'s snapshot that is in no library is asked about first', async ({ workDir: work, userData, app, page }) => {
+  // (the user: "när man öppnar ett snapshot från library, ska den ersätta pågående debug/re-assembler. Om det finns
+  // osparad data, låt då användaren få chansen att spara")
+  const vice = 'C:/C64/VICE';
+  const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };
+  test.skip(!process.env.C64_ROMS && !found(), 'needs VICE\'s ROMs');
+  const dir = join(work, 'libsnap');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'main.asm'), ['BasicUpstart2(start)', 'start:', '        ldx #5', 'loop:   dex', '        bne loop', '        rts', ''].join('\n'));
+  // (a snapshot of VICE's put in the library's Snapshots by hand)
+  const lib = join(userData, 'library', 'Snapshots');
+  mkdirSync(lib, { recursive: true });
+  writeFileSync(join(lib, 'raster-demo.vsf'), readFileSync(join(repoDir, 'fixtures', 'vsf', 'raster-demo.vsf')));
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  const status = page.getByRole('complementary', { name: 'Debugger' }).getByRole('status');
+  const tools = page.getByRole('group', { name: 'Debugging' });
+  const ask = page.getByRole('dialog', { name: 'The debugger\'s snapshot is not saved' });
+
+  await test.step('the Assembler\'s Debug in the whole C64, a snapshot taken and not saved', async () => {
+    await asmRunsIn(page, 'c64');
+    await page.getByRole('button', { name: /^Debug/ }).click();
+    await expect(status).toContainText('main.asm line 3', { timeout: 30_000 });
+    await page.locator('.scr-editor .view-lines').click();
+    await page.keyboard.press('Control+F9');
+    await expect(toast(page, /^Snapshot 1 taken at \d+\.\d+ s, \$\w{4}, main\.asm line 3/)).toBeVisible();
+  });
+
+  await test.step('Debug from the library\'s snapshot: asked about the Assembler\'s snapshot, Do not save; the project is closed and the snapshot debugged in the re-assembler', async () => {
+    const before = readFileSync(join(dir, 'libsnap.mimir.json'), 'utf8');
+    await page.getByRole('tab', { name: 'Library', exact: true }).click();
+    const card = page.locator('.lib-tab .lib-card[title^="raster-demo.vsf"]');
+    await card.dblclick();
+    await expect(ask).toContainText('The debugger\'s snapshot Snapshot 1 is in no library.');
+    await ask.getByRole('button', { name: 'Do not save' }).click();
+    await expect(toast(page, /^The Assembler project libsnap is closed, saved as it was: .+ opens in the re-assembler without a project/)).toBeVisible({ timeout: 30_000 });
+    await expect(toast(page, /^Debugging from .+: the C64 as the snapshot has it/)).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('tab', { name: 'Listing' })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('group', { name: 'Debugging' })).toContainText('the whole C64, gone on with from the snapshot');
+    await expect(page.locator('.main-tabs').getByRole('tab', { name: 'Assembler' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Project libsnap' })).toHaveCount(0);
+    // (nothing of the library was written: the Assembler's snapshot went with its Debug)
+    expect(readdirSync(lib)).toEqual(['raster-demo.vsf']);
+    // (the project's folder and file are as they were)
+    expect(readFileSync(join(dir, 'libsnap.mimir.json'), 'utf8')).toBe(before);
+    expect(JSON.parse(before).asm).toMatchObject({ lang: 'kickass' });
+    await expect(tools).toHaveCount(1);
+  });
+});

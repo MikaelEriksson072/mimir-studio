@@ -4935,17 +4935,34 @@ filformat, indexet) står i `packages/core/src/library.ts`; mappen läses och sk
     som skrev filen (*Mimir's debugger* eller *VICE 3.9 (C64SC)*) och vad den håller. *Rename* skriver också namnet i
     filens egen modul (`withSnapshotNote`; en snapshot från VICE lämnas som den är).
   - **Debug from it** (knappen i fliken, uppspelningsknappen eller dubbelklick i vyn, högerklick): *Debug* startar i
-    hela C64:an som snapshoten har den, i stället för från programmets start, med det öppna projektets listning,
-    namn, brytpunkter och watchpoints och dess disk i driven (`reasmDebugProgram` med `snapshot`: maskinen från
-    `vsfMachine` och `withMimirState`, SID-registren ur filen, och projektets filer läggs **inte** i minnet, som är
-    snapshotens: programmet kan ha packat upp eller ändrat sig sedan det laddades). En *Debug* som pågår stoppas för
-    det. Debuggerns rad säger *the whole C64, gone on with from the snapshot*, och meddelandet *Debugging from …: the
-    C64 as the snapshot has it*. Utan program i fönstret öppnas snapshoten som projekt; i ett Assembler-projekt sägs
-    att det debuggas från det källkoden bygger. SID-registren läggs nu tillbaka också när *Debug* går vidare från ett
-    projekts egen VICE-snapshot (förut var de noll tills programmet skrev dem).
-  - **Open as a project** öppnar snapshoten som en `.vsf` öppnas (13.7): dess RAM från `$0200` som fil, analyserad,
-    med koden CPU:n stod i som ingång (*Loaded … from a Mimir snapshot "Five" of a C64, PC $0815*; `Snapshot.mimir`
-    säger att den är Mimirs); osparat arbete frågas om först, som för varje fil som öppnas.
+    hela C64:an som snapshoten har den, i stället för från programmets start (`reasmDebugProgram` med `snapshot`:
+    maskinen från `vsfMachine` och `withMimirState`, SID-registren ur filen, och projektets filer läggs **inte** i
+    minnet, som är snapshotens: programmet kan ha packat upp eller ändrat sig sedan det laddades). Debuggerns rad säger
+    *the whole C64, gone on with from the snapshot*, och meddelandet *Debugging from …: the C64 as the snapshot has
+    it*. SID-registren läggs nu tillbaka också när *Debug* går vidare från ett projekts egen VICE-snapshot (förut var
+    de noll tills programmet skrev dem).
+    - **Den ersätter det som pågår** (2026-12-16, användarens önskan: "när man öppnar ett snapshot från library, ska
+      den ersätta pågående debug/re-assembler. Om det finns osparad data, låt då användaren få chansen att spara"):
+      snapshoten tar platsen för programmet i fönstret och för den *Debug* som pågår, som *Open as a project* nedan, och
+      *Debug* startar från den när analysen av den är klar (`debugLibrarySnapshot` → `openLibrarySnapshot(item, true)`
+      → `addFiles` med `debug`, effekten `debugAfter` efter den som stoppar debuggern när programmet byts). I ett
+      Assembler-projekt stängs projektet, sparat som det var, som *Open in Mimir* gör (meddelandet *The Assembler
+      project … is closed, saved as it was*), och snapshoten öppnas i re-assemblern utan projekt.
+    - Undantaget (mitt val): en snapshot tagen av **programmet i fönstret** (`from.project` i `library.json` är det
+      öppna projektets namn, som `saveSnapshot` skrev det) tar bara debuggerns plats: programmet debuggas från den med
+      sin listning, sina namn, brytpunkter och watchpoints och sin disk i driven, och debuggerns snapshots finns kvar.
+      Annars skulle man lämna sitt eget projekt för att gå tillbaka till ett ögonblick i det.
+  - **Open as a project** öppnar snapshoten som en `.vsf` öppnas (13.7), i stället för programmet i fönstret: dess RAM
+    från `$0200` som fil, analyserad, med koden CPU:n stod i som ingång (*Loaded … from a Mimir snapshot "Five" of a
+    C64, PC $0815*; `Snapshot.mimir` säger att den är Mimirs); *Debug* går vidare från den när den startas. I ett
+    Assembler-projekt som ovan.
+  - **Osparat frågas om först**, för båda och för varje fil som tar programmets plats (`askFirst`): arbete utan projekt
+    med ändringar som inte finns i något projekt, som förut, och nu också **debuggerns snapshots som inte är sparade i
+    biblioteket** (re-assemblerns, eller Assemblerns i ett Assembler-projekt), som annars försvinner med programmet de
+    är av. Rutan *The work is not saved* nämner dem; finns bara de heter den *The debugger's snapshot(s) is/are not
+    saved*, och dess knapp *Save to the library* sparar dem (`saveSnapshot`, som rutans knapp) innan snapshoten öppnas.
+    Med båda sparar *Save as a project…* snapshotsen i biblioteket och arbetet som projekt. En snapshot som inte kunde
+    sparas stoppar det där (meddelandet säger varför). *Do not save* öppnar utan att spara, *Cancel* låter allt vara.
   - **Skripten** får inte snapshots i `library` (`library.items` utelämnar dem, och `library.add` tar inte sorten).
   - Test: `packages/core/test/vsf-mimir.test.ts` (pixlarna packade och lästa; filen läst av `parseVsf` och
     `openC64File`; en maskin startad från den går som originalet; namnet ändrat i filen; bibliotekets fil; ett
@@ -4954,7 +4971,11 @@ filformat, indexet) står i `packages/core/src/library.ts`; mappen läses och sk
     namnet skrivet i filen vid *Rename*, en fil lagd dit för hand, storleksgränsen per sort) och e2e *a snapshot saved to the library: …*
     (`reasm-debug.spec.ts`: sparad från rutan, filen och `library.json`, sparad igen, bibliotekets flik med
     bilden, *Debug from it* vid snapshotens PC med räkningen som den var och vidare därifrån, dubbelklick medan en
-    *Debug* pågår, *Rename*, *Open as a project*).
+    *Debug* pågår, *Rename*, *Open as a project*), *a snapshot of the library takes the place of another program and
+    of its Debug: …* (`reasm-debug.spec.ts`: frågan om ett annat programs osparade snapshot, *Cancel*, *Save to the
+    library*, snapshoten i programmets plats med *Debug* från den, en snapshot av programmet i fönstret utan fråga)
+    och *a snapshot of the library opened in an Assembler project closes the project, …* (`assembler.spec.ts`: en
+    VICE-snapshot lagd i biblioteket för hand, Assemblerns osparade snapshot, *Do not save*, projektfilen orörd).
   - Inte byggt: driven, datasetten och en cartridge i filen (egna moduler bredvid `MIMIR` är platsen för dem), en
     fil som VICE säkert läser, *Debug from it* i Assemblerns debugger, snapshots i skriptens `library`.
 - **IPC.** `library:list`, `library:add`, `library:update`, `library:remove`, `library:reveal`, `library:pick` (13.4);

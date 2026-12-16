@@ -101,7 +101,7 @@ import { BitfirePanel, BoozePanel, BOTTOM_TABS, BuildPanel, CovertPanel, DlocPan
 import { SettingsModal, type AppPrefs, type AsmSettings, type SettingsPage } from './components/Settings';
 import { asmMachineOf, NO_TABS, useAssembler } from './store/assembler';
 import { runDebugCommands } from './lib/scriptdebug';
-import { findDebugSnap, removeDebugSnap, renameDebugSnap, savedDebugSnap, scriptDebugSnaps, snapSaver, type DebugSnap } from './components/DebugSnapshots';
+import { debugSnaps, findDebugSnap, removeDebugSnap, renameDebugSnap, savedDebugSnap, scriptDebugSnaps, snapSaver, type DebugSnap } from './components/DebugSnapshots';
 import { CommandPalette, GotoModal } from './components/CommandPalette';
 import { MergeRangeModal } from './components/MergeRange';
 import { JunkRangeModal } from './components/JunkRange';
@@ -226,6 +226,8 @@ const ASM_COMMANDS = new Set(['mount', 'tape', 'side-panel', 'inspector-show', '
 
 /** what the workspace says when it opens (from the start screen); `n` tells two of the same apart */
 type Note = { text: string; n: number };
+/** a snapshot of the library Debug starts from: its file and its name */
+type LibDebug = { vsf: Uint8Array; name: string };
 
 export function App() {
   const theme = useUi(s => s.theme);
@@ -583,8 +585,9 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   /* ---- work without a project, with changes that are in no project, asks before something takes its place: Save makes
      a project of it first ---- */
   const unsavedChanges = useProject(s => !s.home && workChanged(s));
-  type Ask = { what: string; kept: Project | null; go: () => void };
-  /** what waits for the answer; `kept`: the work without a project the window keeps (a project is open), else the work open */
+  type Ask = { what: string; kept: Project | null; go: () => void; work: boolean; snaps: DebugSnap[] };
+  /** what waits for the answer; `kept`: the work without a project the window keeps (a project is open), else the work open;
+   *  `work`: its changes would go; `snaps`: the debugger's snapshots that are in no library, which go with the program */
   const [unsavedAsk, setUnsavedAsk] = useState<Ask | null>(null);
   /** "Save as a project…": the work made a project, then `go` */
   const [saveFirst, setSaveFirst] = useState<Ask | null>(null);
@@ -592,16 +595,26 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   const [afterSave, setAfterSave] = useState<{ go: () => void } | null>(null);
   useEffect(() => { if (afterSave) { setAfterSave(null); afterSave.go(); } }, [afterSave]);
   /**
-   * True when `what` would take the place of work without a project that has changes in no project: it asks first, and
-   * `go` runs once the work is saved as a project, or is not to be. `leaves`: in a project, `what` leaves it and becomes
-   * the work without a project, in place of the one the window keeps.
+   * True when `what` would take the place of work without a project that has changes in no project, or of a program
+   * whose debugger has snapshots that are in no library (they go with the program it debugged): it asks first, and `go`
+   * runs once the work is saved as a project and the snapshots to the library, or are not to be. `leaves`: in a
+   * project, `what` leaves it and becomes the work without a project, in place of the one the window keeps.
    */
   const askFirst = (what: string, leaves: boolean, go: () => void): boolean => {
     if (!kr) return false;
     const kept = home && leaves ? unsavedWork() : null;
-    if (home ? !kept || !unsavedWorkChanged() : !workChanged(useProject.getState())) return false;
-    setUnsavedAsk({ what, kept, go });
+    const work = home ? !!kept && unsavedWorkChanged() : workChanged(useProject.getState());
+    // (the Assembler's are of its Debug going on; the re-assembler's are kept until another program is in the window)
+    const snaps = snapSaver.save ? debugSnaps(asmModeRef.current ? 'asm' : 'reasm').filter(s => !s.saved) : [];
+    if (!work && !snaps.length) return false;
+    setUnsavedAsk({ what, kept, go, work, snaps });
     return true;
+  };
+  /** "Save": the debugger's snapshots to the library, then the work as a project (its folder asked for), then `go`; a
+   *  snapshot that could not be saved stops it there (its toast says why) */
+  const saveAsked = async (ask: Ask) => {
+    for (const s of ask.snaps) if (!await saveSnapshot(s)) return;
+    if (ask.work) setSaveFirst(ask); else ask.go();
   };
   /* ---- Mimir is to close (the window's X, Alt+F4, File → Exit): the project's last change is saved first; work without
      a project with changes in no project asks whether to save it as a project, and a project that could not be saved
@@ -761,8 +774,9 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
    *  `what`: what "The work is not saved" calls it (the files' names), `asked`: that was answered;
    *  `show`: the Explorer shows what was opened (the File menu's choices), the cartridge or the files;
    *  `gfx`: a file from a loader's script or the tape, whose start Graphics shows (14.6b); `overview`: the overview of
-   *  the analysis opens once it is in, whatever Settings say (Open in Mimir, 13.5u) */
-  const addFiles = (opened: OpenedPrg[], add: boolean, opts: { undoLabel?: string; note?: string; what?: string; asked?: boolean; show?: boolean; gfx?: boolean; overview?: boolean } = {}) => {
+   *  the analysis opens once it is in, whatever Settings say (Open in Mimir, 13.5u); `debug`: a snapshot of the library
+   *  the files are of, which Debug starts from once their analysis is in (debugLibrarySnapshot) */
+  const addFiles = (opened: OpenedPrg[], add: boolean, opts: { undoLabel?: string; note?: string; what?: string; asked?: boolean; show?: boolean; gfx?: boolean; overview?: boolean; debug?: LibDebug } = {}) => {
     if (!opened.length) return;
     // an Assembler project's program is what its sources make: nothing is loaded into it (spec 10.7)
     if (asmMode) { toast(`${opened.map(f => f.name).slice(0, 3).join(', ')} ${opened.length === 1 ? 'was' : 'were'} not opened: an Assembler project's program is what its sources make. Open ${opened.length === 1 ? 'it' : 'them'} in another project (Close the project, then Without a project or a project of its own)`, 'warn'); return; }
@@ -803,6 +817,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     if (opts.gfx) setGfxGo({ id: files[0].id, n: Date.now() });
     if (opts.show) setUi({ activity: 'explorer', sidePanel: true });
     afterLoad(files.map(f => f.id), add, false, opts.overview);
+    debugAfter.current = opts.debug ? { ids: files.map(f => f.id), lib: opts.debug, n: Date.now() } : null;
     if (note) { toast(note, 'ok'); return; }
     toast(`Loaded ${opened.map(f => `${f.name} at $${h4(f.load)}${f.snapshot ? ` from a ${f.snapshot}${f.entries?.length ? `; traced from ${f.entries.map(e => `$${h4(e)}`).join(', ')}` : ''}${f.start != null && !add ? `; program start $${h4(f.start)}` : ''}` : ''}`).join(', ')}${leftNote}`, 'ok');
   };
@@ -819,6 +834,9 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   };
   /** the files just loaded, by their ids, and whether they were added to a project; a newer load takes its place */
   const loaded = useRef<{ ids: string[]; add: boolean; n: number } | null>(null);
+  /** a snapshot of the library opened in the program's place, which Debug starts from once the analysis is of its files
+   *  (the effect after the re-assembler's debugger's) */
+  const debugAfter = useRef<{ ids: string[]; lib: LibDebug; n: number } | null>(null);
   /** files loaded while *Unpack packed files when they are opened* is on (Settings → General): each is unpacked once
    *  its unpacker says it is packed (see `unpackFile`), or left as it is */
   const toUnpack = useRef(new Set<string>());
@@ -2908,6 +2926,19 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   const dbgOf = project.files.map(f => f.id).join('|');
   // (and its snapshots: they are of the program that was debugged)
   useEffect(() => { if (reasmDbg.on) reasmDbg.stop(true); reasmDbg.dropSnaps(); }, [dbgOf, asmMode]); // eslint-disable-line react-hooks/exhaustive-deps
+  // a snapshot of the library that took the program's place: Debug starts from it once the analysis is of its files, the
+  // first one (a deep analysis after it changes the listing, not the run); the Debug of the program before is stopped by
+  // then, above. (One that never came in a minute: nothing starts, and the toast says why)
+  useEffect(() => {
+    const d = debugAfter.current;
+    if (!d || rProject !== project || asmMode) return;
+    if (!d.ids.every(id => project.files.some(f => f.id === id))) return;
+    debugAfter.current = null;
+    if (Date.now() - d.n > 60000) { toast(`Debug did not start from ${d.lib.name}: its analysis took longer than a minute. Debug (Ctrl+F5) goes on from the snapshot`, 'warn'); return; }
+    if (reasmDbg.on) reasmDbg.stop(true);
+    showDebugTab();
+    void reasmDbg.start(null, false, null, 'c64', d.lib);
+  }, [rProject, project, asmMode]); // eslint-disable-line react-hooks/exhaustive-deps
   /** Memory and Graphics while the program is debugged: the machine's memory as it is now, all of it */
   const dbgLive = reasmDbg.live;
   // (a cartridge of several banks: the 64 KB of the bank the view shows, its ROM as the listing has it where the
@@ -4756,39 +4787,59 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   /** A snapshot of the debugger's saved to the library's Snapshots (spec 10.6): the C64 as it stood when it was
    *  taken, written as a VICE snapshot Mimir reads (core's writeSnapshot) with its name, where the run stood, and the
    *  project and the disk or tape it was taken with; the file is named after them. The same snapshot under the same
-   *  name is in the library once. */
-  const saveSnapshot = async (snap: DebugSnap) => {
-    if (!kr) return needDesktop();
-    if (!libState().listing) await libState().load();
-    const proj = home?.name ?? latest.current.project.name, media = disk?.name ?? tape?.name;
-    const from: LibrarySource = { ...(proj ? { project: proj } : {}), ...(media ? { disk: media } : {}) };
-    const bytes = writeSnapshot(snap.parts, { name: snap.name, where: snap.where, ...(snap.info.seconds != null ? { seconds: snap.info.seconds } : {}), ...from });
-    const same = sameInLibrary(libState().listing?.items ?? [], 'snapshots', bytes);
-    if (same) { savedDebugSnap(snap.id, same.file); toast(`${snap.name} is in the library already: Snapshots\\${same.file}`, 'info'); return; }
+   *  name is in the library once. True: the library has it. */
+  const saveSnapshot = async (snap: DebugSnap): Promise<boolean> => {
+    if (!kr) { needDesktop(); return false; }
     try {
+      if (!libState().listing) await libState().load();
+      const proj = home?.name ?? latest.current.project.name, media = disk?.name ?? tape?.name;
+      const from: LibrarySource = { ...(proj ? { project: proj } : {}), ...(media ? { disk: media } : {}) };
+      const bytes = writeSnapshot(snap.parts, { name: snap.name, where: snap.where, ...(snap.info.seconds != null ? { seconds: snap.info.seconds } : {}), ...from });
+      const same = sameInLibrary(libState().listing?.items ?? [], 'snapshots', bytes);
+      if (same) { savedDebugSnap(snap.id, same.file); toast(`${snap.name} is in the library already: Snapshots\\${same.file}`, 'info'); return true; }
       const r = await libState().add({ kind: 'snapshots', stem: libraryStem(snap.name, from), bytes, entry: { name: snap.name, from } });
       savedDebugSnap(snap.id, r.item.file);
       toast(`${snap.name} is saved to the library: Snapshots\\${r.item.file}. The Library's Snapshots start Debug from it again, another day too`, 'ok');
-    } catch (e) { toast(`Could not save ${snap.name} to the library: ${errorText(e)}`, 'err'); }
+      return true;
+    } catch (e) { toast(`Could not save ${snap.name} to the library: ${errorText(e)}`, 'err'); return false; }
   };
   // (the Snapshots box of both debuggers saves through this: DebugSnapshots.tsx)
   snapSaver.save = kr ? s => void saveSnapshot(s) : null;
-  /** A snapshot of the library opened as a project of its own, as a snapshot of VICE's opens (spec 13.7): its memory
-   *  from $0200 as a file, the code its CPU was in an entry point; Debug then goes on from it. */
-  const openLibrarySnapshot = (item: LibraryItem) => {
+  /** A snapshot of the library opened in the place of the program in the window (spec 10.6), as a snapshot of VICE's
+   *  opens (spec 13.7): its memory from $0200 as a file, the code its CPU was in an entry point. The Debug going on goes
+   *  with the program it debugs (an Assembler project is closed, saved as it was, as Open in Mimir closes it); work
+   *  without a project with changes, and the debugger's snapshots that are in no library, are asked about first.
+   *  `debug`: Debug starts from it once it is in, in the whole C64 as the snapshot has it; else Debug goes on from it
+   *  when it is started. */
+  const openLibrarySnapshot = (item: LibraryItem, debug = false) => {
     if (item.kind !== 'snapshots') return;
+    let file: OpenedPrg;
     try {
       const o = openC64File(item.file, item.data, { zeroPage: !!project.settings.snapshotZeroPage });
-      addFiles([{ ...withId(o), ...(o.entries ? { entries: o.entries } : {}), ...(o.snapshot ? { snapshot: o.snapshot } : {}), ...(o.start != null ? { start: o.start } : {}) }], false, { what: item.name });
-    } catch (e) { toast(`${item.file}: ${errorText(e)}`, 'err'); }
+      file = { ...withId(o), ...(o.entries ? { entries: o.entries } : {}), ...(o.snapshot ? { snapshot: o.snapshot } : {}), ...(o.start != null ? { start: o.start } : {}) };
+    } catch (e) { toast(`${item.file}: ${errorText(e)}`, 'err'); return; }
+    const opts = { what: item.name, ...(debug ? { debug: { vsf: item.data, name: item.name } } : {}) };
+    if (!asmMode) { addFiles([file], false, opts); return; }
+    const go = () => void (async () => {
+      await useAsmLink.getState().flush().catch(() => null);
+      const was = leaveProject();
+      // (after the render without the Assembler project: the snapshot opens in the re-assembler)
+      setAfterSave({ go: () => {
+        if (was) toast(`The Assembler project ${was.name} is closed, saved as it was: ${item.name} opens in the re-assembler without a project (Save makes a project of it)`, 'info');
+        later.current.addFiles([file], false, { ...opts, asked: true });
+      } });
+    })();
+    if (!askFirst(item.name, true, go)) go();
   };
-  /** Debug from a snapshot of the library (spec 10.6): the whole C64 as the snapshot has it (its memory, CPU, VIC, SID
-   *  and CIAs), with this project's listing, names and breakpoints and its disk in the drive; a Debug going on is
-   *  stopped for it. With no program in the window the snapshot is opened as a project. */
+  /** the snapshot of the library was taken of the program in the window (its project's name, as saveSnapshot keeps it) */
+  const snapOfThis = (item: LibraryItem) => !asmMode && project.files.length > 0 && !!item.from?.project && item.from.project === (home?.name ?? project.name);
+  /** Debug from a snapshot of the library (spec 10.6), in the whole C64 as the snapshot has it (its memory, CPU, VIC,
+   *  SID and CIAs): it takes the place of the Debug going on and of the program in the window (openLibrarySnapshot,
+   *  which asks about what is not saved). One taken of the program in the window takes the Debug's place only: the
+   *  program is debugged from it with its listing, names and breakpoints, and its disk in the drive. */
   const debugLibrarySnapshot = (item: LibraryItem) => {
     if (item.kind !== 'snapshots') return;
-    if (asmMode) { toast('An Assembler project is debugged from what its source builds. Open as a project (the Library tab, or the snapshot\'s menu) opens the snapshot in a project of its own, which Debug goes on from', 'info'); return; }
-    if (!project.files.length) { openLibrarySnapshot(item); return; }
+    if (!snapOfThis(item)) { openLibrarySnapshot(item, true); return; }
     if (reasmDbg.on) reasmDbg.stop(true);
     showDebugTab();
     void reasmDbg.start(null, false, null, 'c64', { vsf: item.data, name: item.name });
@@ -7324,8 +7375,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       {filesRun && filesRunScript && <RunOnFilesModal script={filesRunScript} files={filesRun.files} first={filesRun.first} busy={filesBusy} onRun={(f, then) => void runOnFiles(f, then)} onStop={stopScript} onClose={() => setFilesRun(null)} />}
       {exportAsk && <CreateProjectModal title="Export files to project needs a project" name={projectNameFor(exportAsk.from)} moving={movingText()} submit="Create project and export the files" onCreate={exportIntoNewProject} onClose={() => setExportAsk(null)}
         lead={`Export files to project writes the ${exportAsk.groups.length} source${exportAsk.groups.length === 1 ? '' : 's'} of ${exportAsk.from} in a folder of the project, ${exportFolder(exportAsk.from)}. The work becomes the project first, as Save makes it one.`} />}
-      {unsavedAsk && <UnsavedWorkModal name={(unsavedAsk.kept ?? project).name} what={unsavedAsk.what} left={unsavedAsk.kept && home ? home.name : null}
-        onSave={() => { setSaveFirst(unsavedAsk); setUnsavedAsk(null); }} onDiscard={() => { setUnsavedAsk(null); unsavedAsk.go(); }} onClose={() => setUnsavedAsk(null)} />}
+      {unsavedAsk && <UnsavedWorkModal name={(unsavedAsk.kept ?? project).name} what={unsavedAsk.what} left={unsavedAsk.kept && home ? home.name : null} work={unsavedAsk.work} snaps={unsavedAsk.snaps.map(s => s.name)}
+        onSave={() => { setUnsavedAsk(null); void saveAsked(unsavedAsk); }} onDiscard={() => { setUnsavedAsk(null); unsavedAsk.go(); }} onClose={() => setUnsavedAsk(null)} />}
       {saveFirst && <CreateProjectModal title={saveFirst.kept ? 'Create a project from the work without a project' : undefined} name={(saveFirst.kept ?? project).name}
         moving={saveFirst.kept ? ['the work without a project (its files, labels, comments, bookmarks and patches)'] : movingText()} submit={`Create project, then open ${saveFirst.what}`} onCreate={saveFirstAs} onClose={() => setSaveFirst(null)} />}
       {closeAsk?.kind === 'unsaved' && <CloseUnsavedModal name={project.name} onSave={() => setCloseAsk({ kind: 'save' })} onClose={() => closeUnsaved(true)} onCancel={() => setCloseAsk(null)} />}

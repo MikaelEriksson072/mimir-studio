@@ -436,8 +436,14 @@ its file.
 ### Using what you keep
 
 - **A SID** plays from the library in any project: double-click its card.
-- **A snapshot**: **Debug from it** starts Mimir's debugger from the moment it was taken; **Open as a project** opens it
-  in a project of its own, as a VICE snapshot opens: its memory as a program to take apart.
+- **A snapshot**: **Debug from it** (or a double-click on its card) starts Mimir's debugger from the moment it was
+  taken; **Open as a project** opens it as a VICE snapshot opens: its memory as a program to take apart. Either takes
+  the place of the program in the window and of a Debug going on; an Assembler project is closed, saved as it was. A
+  snapshot taken of the program that is open is debugged with that program's listing, names and breakpoints instead,
+  and the program stays.
+- **Nothing unsaved is lost without a question**: work without a project that has changes, and snapshots the
+  debugger took that are not in the library, are asked about first (**Save as a project…** or **Save to the library**,
+  **Do not save**, **Cancel**).
 - **In an Assembler project**, **Insert in the source as a block…** puts sprites, a charset, a bitmap or a tune into
   your program (see [the Assembler](10-assembler.md)).
 - **The files themselves** are ordinary C64 files that other tools open too: `.sid` tunes, `.spr` sprites (64 bytes

@@ -4162,3 +4162,113 @@ test('a snapshot saved to the library: a file of the library\'s Snapshots, shown
     await expect(pcAdr(page)).toHaveText('0815');
   });
 });
+
+test('a snapshot of the library takes the place of another program and of its Debug: the debugger\'s snapshots that are in no library are asked about first, and Debug starts from the snapshot', async ({ app, page, workDir, userData }) => {
+  // (the user: "när man öppnar ett snapshot från library, ska den ersätta pågående debug/re-assembler. Om det finns
+  // osparad data, låt då användaren få chansen att spara")
+  const vice = 'C:/C64/VICE';
+  const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };
+  test.skip(!process.env.C64_ROMS && !found(), 'needs VICE\'s ROMs');
+  const count = join(workDir, 'count16.prg'), other = join(workDir, 'chrout.prg');
+  writeFileSync(count, Uint8Array.from(COUNT16));
+  writeFileSync(other, Uint8Array.from(PRG));
+  const bar = page.getByRole('group', { name: 'Debugging' });
+  const snaps = bar.getByRole('button', { name: 'Snapshots' }), box = page.getByRole('dialog', { name: 'Snapshots' });
+  const taken = box.getByRole('list', { name: 'Snapshots taken' }).getByRole('listitem');
+  const folder = join(userData, 'library', 'Snapshots');
+  const cards = page.locator('.lib-tab .lib-card');
+  const ask = page.getByRole('dialog', { name: 'The debugger\'s snapshot is not saved' });
+
+  await test.step('count16 debugged in the whole C64, a snapshot at its start named and saved to the library', async () => {
+    await waitForListing(page);
+    await stubDialogs(app, { open: [count] });
+    await page.keyboard.press('Control+o');
+    await expect(toast(page, 'Loaded count16.prg at $0801')).toBeVisible();
+    await waitForListing(page);
+    await runsIn(page, /whole C64/);
+    await page.keyboard.press('Control+F5');
+    await expect(bar).toContainText('the whole C64: RUN typed at READY', { timeout: 30_000 });
+    await expect(pcAdr(page)).toHaveText('080d');
+    await page.keyboard.press('Control+F9');
+    await expect(toast(page, /^Snapshot 1 taken at \d+\.\d+ s, \$080d/)).toBeVisible();
+    await snaps.click();
+    await taken.first().getByRole('button', { name: 'Rename Snapshot 1' }).click();
+    await box.getByLabel('Name of Snapshot 1').fill('Count start');
+    await box.getByLabel('Name of Snapshot 1').press('Enter');
+    await taken.first().getByRole('button', { name: 'Save Count start to the library' }).click();
+    await expect(toast(page, 'Count start is saved to the library: Snapshots\\count16 - Count start.vsf. The Library\'s Snapshots start Debug from it again, another day too')).toBeVisible();
+    await page.keyboard.press('Escape');
+  });
+
+  await test.step('another program opened (count16\'s snapshot is in the library: nothing is asked) and debugged, a snapshot of it taken and not saved', async () => {
+    await stubDialogs(app, { open: [other] });
+    await page.keyboard.press('Control+o');
+    await expect(toast(page, 'Loaded chrout.prg at $0801')).toBeVisible();
+    await expect(page.getByRole('dialog', { name: /not saved/ })).toHaveCount(0);
+    await waitForListing(page);
+    await page.keyboard.press('Control+F5');
+    await expect(bar).toContainText('the whole C64: RUN typed at READY', { timeout: 30_000 });
+    await expect(pcAdr(page)).toHaveText('080d');
+    await page.keyboard.press('F8');
+    await expect(pcAdr(page)).toHaveText('080f');
+    await page.keyboard.press('Control+F9');
+    await expect(toast(page, /^Snapshot 1 taken at \d+\.\d+ s, \$080f/)).toBeVisible();
+  });
+
+  await test.step('Debug from count16\'s snapshot asks about chrout\'s snapshot first: Cancel leaves the Debug going on as it was', async () => {
+    await page.getByRole('tab', { name: 'Library', exact: true }).click();
+    await expect(cards).toHaveCount(1);
+    await cards.first().dblclick();
+    await expect(ask).toBeVisible();
+    await expect(ask).toContainText('The debugger\'s snapshot Snapshot 1 is in no library. Opening Count start takes the place of the program it is of: it would be gone.');
+    await expect(ask.getByRole('button', { name: 'Save to the library' })).toBeFocused();
+    await shot(page, 'library-snapshot-ask');
+    await ask.getByRole('button', { name: 'Cancel' }).click();
+    await expect(ask).toBeHidden();
+    await page.getByRole('tab', { name: 'Listing' }).click();
+    await expect(bar).toBeVisible();
+    await expect(pcAdr(page)).toHaveText('080f');
+    await expect(snaps).toContainText('1');
+    expect(readdirSync(folder)).toEqual(['count16 - Count start.vsf']);
+  });
+
+  await test.step('asked again, Save to the library: chrout\'s snapshot is a file of the library, then count16\'s snapshot takes the window\'s place and Debug starts from it', async () => {
+    await page.getByRole('tab', { name: 'Library', exact: true }).click();
+    await cards.filter({ hasText: 'Count start' }).dblclick();
+    await ask.getByRole('button', { name: 'Save to the library' }).click();
+    await expect(toast(page, 'Snapshot 1 is saved to the library: Snapshots\\chrout - Snapshot 1.vsf. The Library\'s Snapshots start Debug from it again, another day too')).toBeVisible();
+    expect(readdirSync(folder).sort()).toEqual(['chrout - Snapshot 1.vsf', 'count16 - Count start.vsf']);
+    await expect(toast(page, /^Loaded count16 - Count start\.prg at \$0200 from a Mimir snapshot "Count start" of a C64, PC \$080d/)).toBeVisible({ timeout: 30_000 });
+    await expect(toast(page, 'Debugging from Count start: the C64 as the snapshot has it')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('tab', { name: 'Listing' })).toHaveAttribute('aria-selected', 'true');
+    await expect(bar).toContainText('the whole C64, gone on with from the snapshot');
+    await expect(pcAdr(page)).toHaveText('080d');
+    await shot(page, 'library-snapshot-replaced');
+    // (chrout's Debug and its snapshots went with chrout: the debugger has none)
+    await expect(snaps).not.toContainText(/\d/);
+    // (the count goes on: its low byte counted in the C64's memory)
+    await page.keyboard.press('F8');
+    await expect(pcAdr(page)).toHaveText('0810');
+  });
+
+  await test.step('a snapshot of the program in the window takes the Debug\'s place only: Debug from it again, nothing asked', async () => {
+    await page.keyboard.press('Control+F9');
+    await expect(toast(page, /^Snapshot 1 taken at \d+\.\d+ s, \$0810/)).toBeVisible();
+    await snaps.click();
+    await taken.first().getByRole('button', { name: 'Save Snapshot 1 to the library' }).click();
+    await expect(toast(page, /^Snapshot 1 is saved to the library: Snapshots\\.+\.vsf\./)).toBeVisible();
+    const file = readdirSync(folder).find(f => f !== 'chrout - Snapshot 1.vsf' && f !== 'count16 - Count start.vsf');
+    expect(file).toBeTruthy();
+    // (of the program in the window: the work without a project the snapshot opened as, named after its file)
+    expect(JSON.parse(readFileSync(join(userData, 'library', 'library.json'), 'utf8')).items).toContainEqual(expect.objectContaining({ file, from: { project: 'count16_-_Count_start' } }));
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('F8');
+    await page.getByRole('tab', { name: 'Library', exact: true }).click();
+    await page.locator(`.lib-tab .lib-card[title^="${file}"]`).dblclick();
+    await expect(toast(page, 'Debugging from Snapshot 1: the C64 as the snapshot has it').last()).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('dialog', { name: /not saved/ })).toHaveCount(0);
+    await expect(pcAdr(page)).toHaveText('0810');
+    // (the same program: its snapshot taken in this Debug is still there)
+    await expect(snaps).toContainText('1');
+  });
+});
