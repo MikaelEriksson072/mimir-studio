@@ -3,7 +3,7 @@
  * screen of a debugged machine read and written. */
 import { describe, expect, it } from 'vitest';
 import { RASTER_CYCLE, rasterSplits, screenDocColourAt, screenDocRaster, type RasterWrite } from '../src/screen-doc';
-import { AsmC64, asmBlockMarks, asmConstEdit, asmMachine, asmScreenAt, asmScreenBlocks, asmWriteBytes, checkAsm, copyScreenDoc, FRAME_CYCLES, machineScreen, machineScreenWrite, screenDoc, screenDocBox, screenDocBytes, screenDocCell, screenDocChanges, screenDocChars, screenDocClip, ScreenDocEdit, screenDocFlood, screenDocFromBytes, screenDocLine, screenDocOf, screenDocPaste, screenDocPixels, screenDocRect, screenDocSource, screenDocTyped, type ScreenDocWrite } from '../src/index';
+import { AsmC64, asmBlockMarks, asmConstEdit, asmMachine, asmScreenAt, asmScreenBlocks, asmWriteBytes, checkAsm, copyScreenDoc, FRAME_CYCLES, machineScreen, machineScreenWrite, screenDoc, screenDocBox, screenDocBytes, screenDocCell, screenDocChanges, screenDocChars, screenDocClip, screenDocClipColoured, ScreenDocEdit, screenDocFlood, screenDocFromBytes, screenDocLine, screenDocOf, screenDocPaste, screenDocPixels, screenDocRect, screenDocSource, screenDocTyped, type ScreenDocWrite } from '../src/index';
 import { findC64Roms } from '../src/node';
 
 const roms = findC64Roms();
@@ -80,6 +80,12 @@ describe('cells to draw in', () => {
     expect([...clip.codes]).toEqual([1, 2, 3, 4]);
     expect(screenDocPaste(clip, 39, 24)).toEqual([{ i: 999, code: 1, color: 14 }]);
     expect(screenDocPaste(clip, 10, 1, { code: false, color: true })[3]).toEqual({ i: 91, color: 7 });
+    // (in one colour: the pen's, its characters as they were, the clip it came from as it was)
+    const red = screenDocClipColoured(clip, 2);
+    expect([...red.colors]).toEqual([2, 2, 2, 2]);
+    expect([...red.codes]).toEqual([1, 2, 3, 4]);
+    expect(clip.colors[3]).toBe(7);
+    expect(screenDocPaste(red, 10, 1)[3]).toEqual({ i: 91, code: 4, color: 2 });
   });
   it('take the screen code of a key as the C64\'s keyboard gives it', () => {
     expect(['a', 'z', 'A', 'Z', '@', ' ', '1', '?', '[', '£', ']', '^', '_', 'å'].map(screenDocTyped)).toEqual([1, 26, 0x41, 0x5a, 0, 0x20, 0x31, 0x3f, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f, null]);

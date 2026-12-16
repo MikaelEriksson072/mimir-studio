@@ -272,6 +272,12 @@ export function screenDocClip(d: ScreenDoc, r: ScreenDocRect): ScreenDocClip {
   return { cols: r.cols, rows: r.rows, codes, colors };
 }
 
+/** A clip in one colour: each of its cells in the colour given, its characters as they are (a part cut out takes the
+ *  pen's colour when that is changed). */
+export function screenDocClipColoured(clip: ScreenDocClip, color: number): ScreenDocClip {
+  return { cols: clip.cols, rows: clip.rows, codes: clip.codes, colors: new Uint8Array(clip.colors.length).fill(color & 15) };
+}
+
 /** A clip put on the screen, its top left corner at a column and a row (what goes past the screen's edges is left
  *  out): the cells it gives, their screen codes (`code`), their colours (`color`) or both. */
 export function screenDocPaste(clip: ScreenDocClip, col: number, row: number, pen: { code: boolean; color: boolean } = { code: true, color: true }): ScreenDocCell[] {

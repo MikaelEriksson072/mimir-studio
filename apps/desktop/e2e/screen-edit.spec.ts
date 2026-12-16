@@ -433,6 +433,28 @@ test('the re-assembler\'s debugger: the pencil in the C64 screen\'s head edits t
   await expect(ed.win.getByRole('status')).toContainText('Click where the 3 × 1 characters go');
   await ed.click(4, 2);
   await expect.poll(async () => (await ed.rows())[2]).toBe('    ABC');
+  /** the status line's words for a cell, the pointer on it */
+  const cellSays = async (col: number, row: number) => { await page.mouse.move(...Object.values(await ed.cell(col, row)) as [number, number]); return ed.status; };
+  // what is copied keeps its colours when the pen's is changed: put down once more, the yellow A is yellow
+  await ed.colour(2).click();
+  await ed.click(10, 6);
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await ed.rows())[6]).toBe('          ABC');
+  await expect(await cellSays(10, 6)).toContainText('screen code $01 · colour 7 yellow');
+  // what is cut out takes the pen's colour: a colour picked after the cut, and another while it is held at the pointer
+  await ed.drag(10, 6, 12, 6);
+  await page.keyboard.press('Control+x');
+  await expect(toast(page, /^Cut 3 × 1 characters: .*\(a colour picked for the pen colours them\)/)).toBeVisible();
+  await expect.poll(async () => (await ed.rows())[6]).toBe('');
+  await ed.colour(13).click();
+  await expect(toast(page, 'The 3 × 1 characters cut out are 13 light green now, as the pen: Ctrl+V pastes them so')).toBeVisible();
+  await page.keyboard.press('Control+v');
+  await ed.colour(5).click();
+  await ed.click(10, 8);
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await ed.rows())[8]).toBe('          ABC');
+  await expect(await cellSays(10, 8)).toContainText('screen code $01 · colour 5 green');
+  await expect(await cellSays(12, 8)).toContainText('screen code $03 · colour 5 green');
   // the border and the background are the machine's too
   await ed.target('Border').click();
   await ed.colour(5).click();

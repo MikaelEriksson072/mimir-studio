@@ -7580,7 +7580,10 @@ skärmen maskinens, och i ett Assembler-projekt är den en del av källkoden. Do
   - **Markera, kopiera, klistra in**: Ctrl+C kopierar det markerade, Ctrl+X klipper ut det (blanksteg kvar), Del
     tömmer det, Ctrl+A markerar allt. Ctrl+V hänger det kopierade vid pekaren; ett klick sätter ner det (flera klick
     sätter ner det flera gånger), Esc släpper det. Det kopierade finns kvar mellan skärmarna man redigerar, så en del
-    av en debuggad C64:as skärm kan klistras in i en skärm i källkoden.
+    av en debuggad C64:as skärm kan klistras in i en skärm i källkoden. Det som klipps ut tar pennans färg när den
+    byts (en färg i paletten med *Pen* vald, eller en ruta som högerklickas), alla dess rutor i den färgen och tecknen
+    som de var (`screenDocClipColoured`): det som hänger vid pekaren ändrar färg direkt, och det Ctrl+V klistrar in
+    sedan klistras in i den färgen (en toast säger det första gången). Det kopierade (Ctrl+C) behåller sina färger.
   - **Ångra**: Ctrl+Z tar tillbaka ett steg och Ctrl+Y (eller Ctrl+Shift+Z) gör om det (`ScreenDocEdit`); ett drag med
     pennan är ett steg, liksom en skärm som tas in i en annans ställe. *Clear* tömmer skärmen i ett steg.
   - **Visning**: rutnät (G), den lilla teckenuppsättningen (*Lower case*) och läget (*Mode*: text, multicolor-text

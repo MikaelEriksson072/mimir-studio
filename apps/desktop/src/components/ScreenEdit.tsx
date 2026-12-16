@@ -2,7 +2,8 @@
  * keyboard, over the window until it is closed. A character and a colour are picked beside the screen (the character
  * set's 256 characters, the C64's 16 colours) and drawn with a pen, a line, a box or a fill; text is typed where the
  * caret is, as the C64's keyboard gives it; a part of the screen is selected, copied, cut and pasted (the clip is kept
- * between screens, so a part of a debugged C64's screen goes into a source's). Every step is taken back with Ctrl+Z.
+ * between screens, so a part of a debugged C64's screen goes into a source's; a part cut out takes the pen's colour
+ * when that is changed, to be pasted in it). Every step is taken back with Ctrl+Z.
  * It is the same editor in two places:
  *  - debugging (the re-assembler's debugger and an Assembler project's, stopped): the screen is the machine's, read
  *    where the VIC has it, and what is drawn is written into the machine as it is drawn (`live`);
@@ -18,7 +19,7 @@
  * number in the machine's memory. */
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { asmLabel, copyScreenDoc, h2, h4, RASTER_REG_TEXT, screenDocColourAt, screenDocBox, screenDocBytes, screenDocChars, screenDocClip, ScreenDocEdit, screenDocFlood, screenDocFromBytes, screenDocLine, screenDocPaste, screenDocPixels, screenDocRect, screenDocSource, screenDocTyped, screenRowText, SCREEN_DOC_CELLS, SCREEN_DOC_COLOR_NAMES, SCREEN_DOC_MODES, SCREEN_DOC_MODE_TEXT, type Addr, type ScreenDoc, type ScreenDocCell, type ScreenDocClip, type ScreenDocMode, type ScreenDocRect, type ScreenDocWrite, type ScriptLang } from '@mimir/core';
+import { asmLabel, copyScreenDoc, h2, h4, RASTER_REG_TEXT, screenDocColourAt, screenDocBox, screenDocBytes, screenDocChars, screenDocClip, screenDocClipColoured, ScreenDocEdit, screenDocFlood, screenDocFromBytes, screenDocLine, screenDocPaste, screenDocPixels, screenDocRect, screenDocSource, screenDocTyped, screenRowText, SCREEN_DOC_CELLS, SCREEN_DOC_COLOR_NAMES, SCREEN_DOC_MODES, SCREEN_DOC_MODE_TEXT, type Addr, type ScreenDoc, type ScreenDocCell, type ScreenDocClip, type ScreenDocMode, type ScreenDocRect, type ScreenDocWrite, type ScriptLang } from '@mimir/core';
 import { charRom } from '../lib/charrom';
 import { pngOf } from '../lib/gfxmodes';
 import { builtinFont } from '../lib/gfxview';
@@ -40,7 +41,7 @@ const TOOLS: { id: ScreenTool; label: string; key: string; icon: IconName; title
   { id: 'box', label: 'Box', key: 'B', icon: 'grid', title: 'Box (B): drag from a corner to the opposite one; its outline, or all of it with Filled on' },
   { id: 'fill', label: 'Fill', key: 'F', icon: 'blocks', title: 'Fill (F): the cell clicked and every cell next to it that is as it is (the same character and colour) get the character and the colour picked' },
   { id: 'type', label: 'Type', key: 'T', icon: 'text', title: 'Type (T): click a cell and type, as on the C64: a letter is the letter, with Shift the shifted character (a graphics character in the upper case set); the arrow keys move the caret, Backspace takes the character before it away, Return goes to the next row. Esc leaves typing' },
-  { id: 'select', label: 'Select', key: 'S', icon: 'target', title: 'Select (S): drag over a part of the screen; Ctrl+C copies it, Ctrl+X cuts it, Del clears it, Ctrl+V pastes what was copied where the pointer is (a click puts it down, Esc lets it go)' },
+  { id: 'select', label: 'Select', key: 'S', icon: 'target', title: 'Select (S): drag over a part of the screen; Ctrl+C copies it, Ctrl+X cuts it (a colour then picked for the pen colours what was cut), Del clears it, Ctrl+V pastes what was copied where the pointer is (a click puts it down, Esc lets it go)' },
 ];
 
 /** a screen to take in place of the one edited (the C64 screen as the last run left it) */
@@ -73,8 +74,11 @@ export interface ScreenEditProps {
   onClose: () => void;
 }
 
+/** a part of a screen copied or cut out; `cut`: cut out (Ctrl+X), and then it takes the pen's colour when that is
+ *  changed; `told`: that was said in a toast */
+type Clip = ScreenDocClip & { cut?: boolean; told?: boolean };
 /** the part of a screen copied last: kept between the screens edited */
-let CLIP: ScreenDocClip | null = null;
+let CLIP: Clip | null = null;
 /** the pen as it was last, for the next screen edited in this session */
 const PEN = { code: 0xa0, color: 1, chars: true, colors: true, filled: false, grid: true };
 
@@ -110,7 +114,7 @@ export function ScreenEditWindow({ what, doc, codesAt = null, colorsAt = null, n
   const [hover, setHover] = useState<number | null>(null);
   const [drag, setDrag] = useState<{ from: number; to: number } | null>(null);
   const [sel, setSel] = useState<ScreenDocRect | null>(null);
-  const [floating, setFloating] = useState<ScreenDocClip | null>(null);
+  const [floating, setFloating] = useState<Clip | null>(null);
   const [caret, setCaret] = useState(0);
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -194,7 +198,7 @@ export function ScreenEditWindow({ what, doc, codesAt = null, colorsAt = null, n
   };
   /** the cell the stroke was at last (a pen dragged fast leaves no gaps) */
   const last = useRef<number | null>(null);
-  const pick = (i: number) => { if (i < d.cells) setPen({ code: d.codes[i], ...(d.colored ? { color: d.colors[i] } : {}) }); };
+  const pick = (i: number) => { if (i >= d.cells) return; setPen({ code: d.codes[i] }); if (d.colored) penColour(d.colors[i]); };
   const down = (ev: React.PointerEvent) => {
     const i = cellAt(ev);
     if (i == null) return;
@@ -232,9 +236,17 @@ export function ScreenEditWindow({ what, doc, codesAt = null, colorsAt = null, n
   /* ---- the clip ---- */
   const copySel = (cut: boolean) => {
     if (!sel) { toast('Select a part of the screen first (Select, then drag over it)', 'warn'); return; }
-    CLIP = screenDocClip(d, sel);
+    CLIP = { ...screenDocClip(d, sel), ...(cut ? { cut } : {}) };
     if (cut) put(screenDocBox(sel, true).map(i => ({ i, code: 0x20 })));
-    toast(`${cut ? 'Cut' : 'Copied'} ${sel.cols} × ${sel.rows} characters: Ctrl+V pastes them, in this screen or another`, 'ok');
+    toast(`${cut ? 'Cut' : 'Copied'} ${sel.cols} × ${sel.rows} characters: Ctrl+V pastes them, in this screen or another${cut ? ' (a colour picked for the pen colours them)' : ''}`, 'ok');
+  };
+  /** the pen's colour changed: a part cut out takes it too, the one held at the pointer and the one Ctrl+V pastes */
+  const penColour = (c: number) => {
+    setPen({ color: c });
+    const was = CLIP;
+    if (was?.cut && was.colors.some(v => v !== c)) CLIP = { ...screenDocClipColoured(was, c), cut: true, told: was.told };
+    if (floating?.cut) { setFloating(floating === was ? CLIP : { ...screenDocClipColoured(floating, c), cut: true }); return; }
+    if (CLIP && CLIP !== was && !CLIP.told && pen.colors) { CLIP.told = true; toast(`The ${CLIP.cols} × ${CLIP.rows} characters cut out are ${colourName(c)} now, as the pen: Ctrl+V pastes them so`, 'info'); }
   };
   const paste = () => {
     if (!CLIP) { toast('Nothing is copied yet: select a part of a screen and press Ctrl+C', 'warn'); return; }
@@ -382,7 +394,7 @@ export function ScreenEditWindow({ what, doc, codesAt = null, colorsAt = null, n
   /** (said once a register: a colour set by hand does not last where the program writes it during the frame) */
   const warned = useRef(new Set<number>());
   const setColour = (c: number) => {
-    if (target === 'pen') { setPen({ color: c }); return; }
+    if (target === 'pen') { penColour(c); return; }
     if (split) {
       if (split.imm == null) { toast(`${split.ins} at ${whereText(split.at)} writes ${regName(split.reg)} with a value that is not a number in the code (a table, a sum): change it in the program`, 'warn'); return; }
       wrote(e.setSplit(splitAt, c));
@@ -537,7 +549,7 @@ export function ScreenEditWindow({ what, doc, codesAt = null, colorsAt = null, n
             {R.splits.length > 48 && <p className="sed-help">and {R.splits.length - 48} more instructions that write a colour during the frame</p>}
             <p className="sed-help">The program's writes to the colours during the frame. Pick one, then a colour: where the value is a number in the code (lda # before the sta) it is changed there, in the machine's memory.</p>
           </>}
-          <p className="sed-help">Right-click a cell (or Alt+click) to pick its character and colour. Ctrl+Z takes a step back. Ctrl+C, Ctrl+X and Ctrl+V copy, cut and paste what is selected, between screens too.</p>
+          <p className="sed-help">Right-click a cell (or Alt+click) to pick its character and colour. Ctrl+Z takes a step back. Ctrl+C, Ctrl+X and Ctrl+V copy, cut and paste what is selected, between screens too; what is cut takes the pen's colour when that is changed.</p>
         </div>
       </div>
       <div className="sed-status" role="status" aria-label="Cell under the pointer"><span className="mono" title={at != null && at < d.cells ? cellTip : undefined}>{cellText}</span><span className="grow" />
