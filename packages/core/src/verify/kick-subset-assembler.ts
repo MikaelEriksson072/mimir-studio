@@ -1,7 +1,7 @@
 /* =====================================================================
  * Assembles the Kick Assembler subset that the generator emits
  * (#import, #define/#if/#else/#endif, .pc/*=, .pseudopc { }, .label/.const/.var, .byte/.word/.text/.encoding, `@"\$93"` strings,
- * .fill with expressions, .import binary, LoadSid, BasicUpstart2, every
+ * .fill and .fillword with expressions, .import binary, LoadSid, BasicUpstart2, every
  * addressing mode, .abs/.zp, multi-pass resolution), and what code the user writes in patches and scripts uses besides:
  * multi-labels (`!loop:`, `!:`, `bne !-`, `jmp !loop+`), scopes (`{ }`, `name: { }` read as `name.label`), .if/else,
  * .for, .while, .eval, .print, .error, comparisons, `&&` `||` `!` `~`, `? :`, `[ ]` as parentheses, char literals,
@@ -1046,15 +1046,16 @@ export function assemble(vfs: Vfs, entryPath: string, opts: AssembleOptions = {}
           if (two && pc < 0x080e) pc = 0x080e;
           return;
         }
-        if ((m = s.match(/^\.(byte|by|word|wo|text|fill|import\s+binary|align)\b\s*(.*)$/))) {
+        if ((m = s.match(/^\.(byte|by|word|wo|text|fillword|fill|import\s+binary|align)\b\s*(.*)$/))) {
           const dir = m[1].replace(/\s+/g, ' '), args = splitArgs(m[2]);
           if (dir === 'byte' || dir === 'by') for (const a of args) { const v = evn(P(a)); emit(v ?? 0, st); }
           else if (dir === 'word' || dir === 'wo') for (const a of args) { const v = evn(P(a)) ?? 0; emit(v & 0xff, st); emit((v >> 8) & 0xff, st); }
           else if (dir === 'text') for (const a of args) { const v = ev(P(a)); if (typeof v === 'string') for (const c of v) emit(ENCODINGS[enc](c), st); else if (v != null) E('.text expects a string', st); }
-          else if (dir === 'fill') {
+          else if (dir === 'fill' || dir === 'fillword') {
+            // (.fillword: each value a word, the low byte first)
             const n = evn(P(args[0])); const node = P(args[1] || '0'); if (n == null) return;
             const sc: Scope = { key: cur.key, vars: new Map(), parent: cur };
-            for (let i = 0; i < n; i++) { sc.vars.set('i', i); emit(evn(node, sc) ?? 0, st); }
+            for (let i = 0; i < n; i++) { sc.vars.set('i', i); const v = evn(node, sc) ?? 0; emit(v, st); if (dir === 'fillword') emit(v >> 8, st); }
           }
           else if (dir === 'align') { const n = evn(P(args[0])); if (n) while (pc % n) emit(0, st); }
           else if (dir === 'import binary') { const path = ev(P(args[0])); const u = vfs[importPath(vfs, st.file, path)]; if (!(u instanceof Uint8Array)) { E(`Can't open binary file "${path}"`, st); return; } const o = args[1] ? evn(P(args[1])) ?? 0 : 0; const len = args[2] ? evn(P(args[2])) ?? 0 : u.length - o; for (let i = 0; i < len; i++) emit(u[o + i], st); }

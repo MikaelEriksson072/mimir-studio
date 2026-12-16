@@ -1,16 +1,18 @@
 /* =====================================================================
  * Blocks in an Assembler project's sources (spec 10.7). What the sources make counts as code, the BASIC line it starts
- * with as BASIC, except the bytes of a block marked in a comment: sprites, a charset, a bitmap, a screen, music, text
- * or data, which Graphics, Memory, the inspector and the Explorer then show as what they are. A block is the lines
- * between `// @block <kind>` (`; @block` in 64tass) and `// @end`; after the kind the marker says how it is drawn
- * (multicolor, hires) or played (init=$1000 play=$1003).
+ * with as BASIC, except the bytes of a block marked in a comment: sprites, a charset, a bitmap, a screen, music, text,
+ * data, words, a table or a fill, which Graphics, Memory, the inspector and the Explorer then show as what they are. A
+ * block is the lines between `// @block <kind>` (`; @block` in 64tass) and `// @end`; after the kind the marker says
+ * how it is drawn (multicolor, hires) or played (init=$1000 play=$1003).
  *
  * asmBlockText writes a new block (Insert block in the Assembler): its bytes as .byte lines formatted as the kind is
  * drawn (a sprite's 21 rows of 3 bytes in binary, a char a line, a screen row a line), or a file of the project the
  * source imports, put where the caret is (aligned as the VIC needs it) or at an address. Data is bytes, words (.word)
  * or a table of the words' low bytes and one of their high bytes, of bytes or of values as the source writes them
  * (numbers, labels); text is .text lines in its encoding, each text with its end (a 0, its length first, bit 7 of its
- * last character).
+ * last character). A table is data marked as a table (the re-assembler's Table (curve/values)), its values a curve
+ * too (a sine, a cosine, half sines, a triangle: asmCurve), written as values or as the formula the assembler works
+ * out; a fill is one value repeated (.fill).
  * ===================================================================== */
 import type { Addr, AnalysisResult, BlockKind, OverrideProps, ProjectInput, ScriptLang, TextEncoding, Vfs } from './types';
 import { render } from './render/kick';
@@ -23,10 +25,11 @@ import { parsePsid } from './c64/psid';
 import { pictureData, pictureFormatOf, readPicture } from './c64/pictures';
 import { petsciiControl, textBytes, textEncoding } from './c64/text';
 import { h2, h4 } from './util/hex';
+import { MARK_AS, TYPE_BY_KEY, TYPE_INFO } from './model';
 
-/** the kinds Insert block makes */
-export type AsmBlockKind = 'sprite' | 'charset' | 'bitmap' | 'screen' | 'music' | 'data' | 'text';
-export const ASM_BLOCK_KINDS: readonly AsmBlockKind[] = ['sprite', 'charset', 'bitmap', 'screen', 'music', 'data', 'text'];
+/** the kinds Insert block makes: the re-assembler's types of block but code (what is not in a block) */
+export type AsmBlockKind = 'sprite' | 'charset' | 'bitmap' | 'screen' | 'music' | 'data' | 'table' | 'text' | 'fill';
+export const ASM_BLOCK_KINDS: readonly AsmBlockKind[] = ['sprite', 'charset', 'bitmap', 'screen', 'music', 'data', 'table', 'text', 'fill'];
 
 /** how a data block's values are written: bytes (.byte), words (.word, the low byte first), or two tables, one of the
  *  words' low bytes (`<name>_lo`) and one of their high bytes (`<name>_hi`) */
@@ -58,8 +61,105 @@ export const ASM_BLOCK_INFO: Record<AsmBlockKind, AsmBlockInfo> = {
   screen: { label: 'Screen', align: 0x400, unit: 1000, folder: 'screens', ext: 'bin', library: null, mc: false },
   music: { label: 'Music', align: 1, unit: 1, folder: 'music', ext: 'sid', library: 'sid', mc: false },
   data: { label: 'Data', align: 1, unit: 1, folder: 'data', ext: 'bin', library: null, mc: false },
+  table: { label: 'Table', align: 1, unit: 1, folder: 'data', ext: 'bin', library: null, mc: false },
   text: { label: 'Text', align: 1, unit: 1, folder: 'data', ext: 'bin', library: null, mc: false },
+  fill: { label: 'Fill', align: 1, unit: 1, folder: 'data', ext: 'bin', library: null, mc: false },
 };
+
+/* ---- a table of a curve ---- */
+
+/** the curves a table can be: a sine (from the middle up), a cosine (from the top), half sines (a ball's bounce: from
+ *  the lowest up and down again, a wave each) and a triangle (from the lowest straight up and down) */
+export type AsmCurveShape = 'sine' | 'cosine' | 'bounce' | 'triangle';
+export const ASM_CURVE_SHAPES: readonly AsmCurveShape[] = ['sine', 'cosine', 'bounce', 'triangle'];
+/** a curve's values: `count` of them from `low` to `high`, `waves` times over (a fraction too: 0.25 is a quarter) */
+export interface AsmCurve { shape: AsmCurveShape; count: number; low: number; high: number; waves: number }
+
+/** a number as both assemblers read it (a float as it is: 127.5) */
+const lit = (v: number) => String(v);
+
+/**
+ * A curve's formula for an assembler, with `i` the value's number (Kick Assembler's .fill has it) or `range(n)` (64tass
+ * works a list out at once), and its value for one `i`. The two are the same sums in the same order, so the value is
+ * the one the assemblers work out (the integration test builds them with the real ones). Each value is rounded
+ * (floor(x + 0.5): both assemblers and JavaScript round so); a negative one (`low` under 0) is its two's complement,
+ * `mask` ($ff, $ffff) kept of it.
+ */
+function curveFormula(c: AsmCurve, tass: boolean, mask: number): { text: (i: string) => string; value: (i: number) => number } {
+  const { count: n, low, high, waves: w } = c, pi = tass ? 'pi' : 'PI';
+  // (64tass divides whole numbers as whole numbers: the count as a float keeps the fraction)
+  const over = (i: string) => `${w === 1 ? '' : `${lit(w)} * `}${i} / ${lit(n)}${tass ? '.0' : ''}`;
+  const at = (i: number) => (w === 1 ? i : w * i) / n;
+  const plus = (base: number, rest: string) => (base === 0 ? rest : `${lit(base)} + ${rest}`);
+  let text: (i: string) => string, raw: (i: number) => number;
+  switch (c.shape) {
+    case 'sine': case 'cosine': {
+      const mid = (low + high) / 2, amp = (high - low) / 2, f = c.shape === 'sine' ? Math.sin : Math.cos, fn = c.shape === 'sine' ? 'sin' : 'cos';
+      text = i => plus(mid, `${lit(amp)} * ${fn}(2 * ${pi} * ${over(i)})`);
+      raw = i => mid + amp * f(2 * Math.PI * at(i));
+      break;
+    }
+    case 'bounce': {
+      const span = high - low;
+      text = i => plus(low, `${lit(span)} * abs(sin(${pi} * ${over(i)}))`);
+      raw = i => low + span * Math.abs(Math.sin(Math.PI * at(i)));
+      break;
+    }
+    case 'triangle': {
+      const span = high - low;
+      text = i => plus(low, `${lit(span)} * (1 - abs(2 * (${over(i)} - floor(${over(i)})) - 1))`);
+      raw = i => low + span * (1 - Math.abs(2 * (at(i) - Math.floor(at(i))) - 1));
+      break;
+    }
+  }
+  const signed = low < 0;
+  return {
+    text: i => `floor(${text(i)} + 0.5)${signed ? ` & $${mask.toString(16)}` : ''}`,
+    value: i => { const v = Math.floor(raw(i) + 0.5); return signed ? v & mask : v; },
+  };
+}
+
+const SHAPE_WORD: Record<AsmCurveShape, string> = { sine: 'sine', cosine: 'cosine', bounce: 'half sines (a bounce)', triangle: 'triangle' };
+
+/** What a curve's table is, in words ("sine from 0 to 255, 1 wave in 256 values") */
+export function asmCurveText(c: AsmCurve): string {
+  return `${SHAPE_WORD[c.shape]} from ${c.low} to ${c.high}, ${lit(c.waves)} wave${c.waves === 1 ? '' : 's'} in ${c.count} value${c.count === 1 ? '' : 's'}${c.low < 0 ? ', signed' : ''}`;
+}
+
+/**
+ * A curve's values for a table of bytes, words or low/high bytes (as Insert block's Table writes them: hex numbers, a
+ * negative value as its two's complement), the comment that says what they are with the formula that gives them, and
+ * the table's bytes; or why the curve cannot be one: a value a byte (a word) does not hold, lowest not under highest,
+ * no waves.
+ */
+export function asmCurve(c: AsmCurve, as: AsmDataAs, lang: ScriptLang): { values: string[]; note: string; bytes: Uint8Array } | { problem: string } {
+  const word = as !== 'bytes', what = word ? 'a word' : 'a byte', top = word ? 0xffff : 0xff;
+  if (!Number.isInteger(c.count) || c.count < 1 || c.count > (word ? 0x8000 : 0x10000)) return { problem: `a table has 1 to ${word ? 32768 : 65536} values` };
+  if (!Number.isInteger(c.low) || !Number.isInteger(c.high)) return { problem: 'the lowest and the highest value are whole numbers' };
+  if (c.low >= c.high) return { problem: 'the lowest value is under the highest' };
+  if (c.low < 0 ? c.low < -(top + 1) / 2 || c.high > top >> 1 : c.high > top) {
+    return { problem: `${what} holds ${-(top + 1) / 2} to ${top >> 1} (signed) or 0 to ${top}: ${c.low < 0 ? `${c.low} to ${c.high}` : c.high} does not fit` };
+  }
+  if (!(c.waves > 0) || c.waves > c.count || !Number.isFinite(c.waves) || String(c.waves).includes('e')) return { problem: `the waves: more than 0, ${c.count} at most` };
+  const f = curveFormula(c, langIs(lang) === '64tass', top);
+  const nums = Array.from({ length: c.count }, (_, i) => f.value(i));
+  return {
+    values: nums.map(v => `$${word ? h4(v) : h2(v)}`),
+    note: `${asmCurveText(c)}: ${f.text('i')}, i = 0-${c.count - 1}`,
+    // (low/high tables: all the low bytes, then all the high ones)
+    bytes: as === 'bytes' ? Uint8Array.from(nums) : as === 'words' ? Uint8Array.from(nums.flatMap(v => [v & 0xff, v >> 8])) : Uint8Array.from([...nums.map(v => v & 0xff), ...nums.map(v => v >> 8)]),
+  };
+}
+
+/** A curve's lines as a formula the assembler works out: a `.fill` (`.fillword`) with it in Kick Assembler, a
+ *  `.byte` (`.word`) of it over `range(count)` in 64tass; low/high tables a line each, of the low and of the high
+ *  bytes. `label` puts a table's label (low/high: `<name>_lo`, `<name>_hi`), `note` the comment under the first. */
+function curveLines(c: AsmCurve, as: AsmDataAs, tass: boolean, out: string[], label: (n: string) => void, name: string, note: () => void): void {
+  const f = curveFormula(c, tass, as === 'bytes' ? 0xff : 0xffff), n = c.count;
+  const line = (pre: string, words = false) => out.push(tass ? `${IN}${words ? '.word' : '.byte'} ${pre}${f.text(`range(${n})`)}` : `${IN}${words ? '.fillword' : '.fill'} ${n}, ${pre}${f.text('i')}`);
+  if (as === 'lohi') { label(`${name}_lo`); note(); line('<'); label(`${name}_hi`); line('>'); }
+  else { label(name); note(); line('', as === 'words'); }
+}
 
 /* ---- the marks ---- */
 
@@ -98,7 +198,7 @@ export function asmBlockMarks(files: readonly { path: string; text: string }[]):
       if (!m) return;
       if (open) { warnings.push({ file: f.path, line: n, msg: `a @block before the @end of the one on line ${(open as AsmBlockMark).line}: that one ends here` }); close(n); }
       const word = m[1].toLowerCase(), kind = MARK_KINDS[word];
-      if (!kind) warnings.push({ file: f.path, line: n, msg: `@block ${m[1] || '(no kind)'}: not a kind of block (${ASM_BLOCK_KINDS.join(', ')}, words, table, fill); its bytes are data` });
+      if (!kind) warnings.push({ file: f.path, line: n, msg: `@block ${m[1] || '(no kind)'}: not a kind of block (${ASM_MARK_CHOICES.filter(k => k !== 'code').join(', ')}); its bytes are data` });
       const props: OverrideProps = {};
       for (const a of m[2].trim().split(/[\s,]+/).filter(Boolean)) {
         const w = a.toLowerCase(), kv = w.match(/^(init|play)=(.+)$/);
@@ -126,9 +226,23 @@ export function asmMarkAt(marks: readonly AsmBlockMark[], file: string, line: nu
 /** the types a block of the sources can be given: code (no mark) and the kinds a mark says */
 export const ASM_MARK_CHOICES: readonly BlockKind[] = ['code', 'sprite', 'charset', 'bitmap', 'screen', 'music', 'data', 'text', 'words', 'table', 'fill'];
 
+/** a choice of the Inspector's Type in the Assembler: the re-assembler's Mark as, by its names (text in each of its
+ *  encodings), and code, which has no mark */
+export interface AsmTypeChoice { id: string; label: string; kind: BlockKind; enc?: TextEncoding }
+export const ASM_TYPE_CHOICES: readonly AsmTypeChoice[] = MARK_AS.map(m => ({
+  id: m.id, label: m.id === 'code' ? 'Code (no mark)' : m.label, kind: TYPE_INFO[m.type].key, ...(m.props?.enc ? { enc: m.props.enc } : {}),
+}));
+/** The Type choice a block's mark is (`kind` and its encoding; null: code) */
+export function asmTypeChoiceOf(kind: BlockKind | null, enc?: TextEncoding | null): AsmTypeChoice {
+  const k = kind ?? 'code';
+  return ASM_TYPE_CHOICES.find(c => c.kind === k && (k !== 'text' || c.enc === (enc ?? 'petscii')))
+    ?? { id: k, label: k === 'lohi' ? 'Lo/Hi table' : TYPE_INFO[TYPE_BY_KEY[k]]?.label ?? k, kind: k };
+}
+
 /** The lines a type applies to: a mark's (its `@block` line, its `@end` line when it has one, the lines between: `kind`
- *  is the mark's), or lines with no mark that one goes around (`kind` null) */
-export interface AsmTypeTarget { file: string; from: number; to: number; kind: BlockKind | null; markLine: number | null; endLine: number | null }
+ *  is the mark's, `enc` a text mark's encoding when it says one), or lines with no mark that one goes around (`kind`
+ *  null) */
+export interface AsmTypeTarget { file: string; from: number; to: number; kind: BlockKind | null; markLine: number | null; endLine: number | null; enc?: TextEncoding }
 
 const DATA_LINE = /^\s*(?:[A-Za-z_@!][\w.]*:?\s+)?(?:\.(?:byte|by|text|fill|fillword|word|wo|dword|lohifill|import\s+binary|binary|char|ptext|null|shift|shiftl|rta|addr|long|sint|dint|lint|db|dw)|!(?:byte|by|8|08|word|wo|16|fill|fi|text|tx|pet|scr|binary|bin)|dc\.[bw])\b/i;
 /** a label alone on its line (Kick Assembler's with a colon, 64tass's at the start), not an instruction */
@@ -146,7 +260,7 @@ export function asmTypeTarget(text: string, file: string, line: number, selectio
   const m = mine.find(k => line >= k.line && line <= k.end);
   if (m) {
     const endLine = m.end <= n && END.test(lines[m.end - 1]) ? m.end : null;
-    return { file, from: m.line + 1, to: Math.min(m.end - 1, n), kind: m.kind, markLine: m.line, endLine };
+    return { file, from: m.line + 1, to: Math.min(m.end - 1, n), kind: m.kind, markLine: m.line, endLine, ...(m.props.enc ? { enc: m.props.enc } : {}) };
   }
   if (selection && selection.to > selection.from) {
     if (mine.some(k => (k.line >= selection.from && k.line <= selection.to) || (k.end >= selection.from && k.end <= selection.to))) return null;
@@ -169,21 +283,25 @@ export type AsmLineEdit = { at: number; text: string } | { line: number; text: s
 /** what of a mark's words a kind keeps: multicolour or hires for graphics, init and play for music, the encoding for text */
 const KEEPS: Partial<Record<BlockKind, RegExp>> = { sprite: /^(multicolou?r|mc|hires)$/i, charset: /^(multicolou?r|mc|hires)$/i, bitmap: /^(multicolou?r|mc|hires)$/i, music: /^(init|play)=/i, text: /^(petscii|screen|petscii-mixed|screen-mixed|screencodes)$/i };
 
-/** The edits that give the target's lines the type `kind`: the mark's word changed (the words of it the kind keeps), the
- *  mark taken away (code), or a mark put around the lines. None: they have it already. */
-export function asmTypeEdits(text: string, t: AsmTypeTarget, kind: BlockKind, lang: ScriptLang): AsmLineEdit[] {
+/** The edits that give the target's lines the type `kind` (text: in the encoding `enc`, which the mark then says): the
+ *  mark's word changed (the words of it the kind keeps), the mark taken away (code), or a mark put around the lines.
+ *  None: they have it already. */
+export function asmTypeEdits(text: string, t: AsmTypeTarget, kind: BlockKind, lang: ScriptLang, enc?: TextEncoding | null): AsmLineEdit[] {
   const lines = text.split(/\r?\n/), cm = langIs(lang) === '64tass' ? ';' : '//';
+  const encWord = kind === 'text' && enc ? enc : null;
   if (t.markLine != null) {
-    if (kind === t.kind) return [];
+    if (kind === t.kind && (!encWord || encWord === (t.enc ?? 'petscii'))) return [];
     if (kind === 'code') return [{ line: t.markLine, remove: true }, ...(t.endLine != null ? [{ line: t.endLine, remove: true as const }] : [])];
     const mm = /^(\s*(?:\/\/|;)\s*@block\b\s*)([A-Za-z-]*)(.*)$/.exec(lines[t.markLine - 1] ?? '');
     if (!mm) return [];
     const rest = mm[3].trim(), cut = rest.search(/(^|\s)(\/\/|;)/), words = (cut >= 0 ? rest.slice(0, cut) : rest).split(/[\s,]+/).filter(Boolean);
-    const keep = words.filter(w => KEEPS[kind]?.test(w)), note = cut >= 0 ? rest.slice(cut).trim() : '';
+    // (text in another encoding: its word in place of the one the mark had)
+    const kept = words.filter(w => KEEPS[kind]?.test(w)), keep = encWord ? [encWord, ...kept.filter(w => !KEEPS.text!.test(w))] : kept;
+    const note = cut >= 0 ? rest.slice(cut).trim() : '';
     return [{ line: t.markLine, text: `${mm[1]}${kind}${keep.length ? ` ${keep.join(' ')}` : ''}${note ? ` ${note}` : ''}` }];
   }
   if (kind === 'code') return [];
-  return [{ at: t.from, text: `${cm} @block ${kind}` }, { at: Math.min(t.to, lines.length) + 1, text: `${cm} @end` }];
+  return [{ at: t.from, text: `${cm} @block ${kind}${encWord ? ` ${encWord}` : ''}` }, { at: Math.min(t.to, lines.length) + 1, text: `${cm} @end` }];
 }
 
 /** The edit that says in a block's mark (`line`, its `@block` line, line `at`) how the block is drawn: multicolour
@@ -241,6 +359,8 @@ export interface AsmBlockRequest {
   values?: readonly string[] | null;
   /** data: a comment under its label (what a sequence is) */
   note?: string | null;
+  /** table: a curve the assembler works out from its formula (curveLines) in place of `values` */
+  formula?: AsmCurve | null;
   /** text: its encoding (missing: PETSCII), how each of its texts ends (missing: none), and the texts' characters
    *  without their ends (missing: `bytes` as one text) */
   enc?: TextEncoding;
@@ -381,8 +501,24 @@ export function asmBlockText(r: AsmBlockRequest): AsmBlockText {
       end();
       break;
     }
-    case 'data': {
+    case 'fill': {
+      // one value, the block's bytes over and over
+      if (b.some(v => v !== b[0])) throw new Error('A fill is one value repeated: these bytes are not');
+      where(name); mark('fill'); label(name);
+      out.push(cmt(`${IN}.fill ${b.length}, ${hex(b[0])}`, `${plural(b.length, 'byte')} of ${hex(b[0])}`));
+      end();
+      break;
+    }
+    case 'data': case 'table': {
       const as = r.as ?? 'bytes';
+      if (r.kind === 'table' && r.formula) {
+        // a curve the assembler works out: its lines are the formula
+        where(name); mark(as === 'words' ? 'words' : 'table');
+        curveLines(r.formula, as, tass, out, label, name, () => comment(asmCurveText(r.formula!)));
+        end();
+        break;
+      }
+      // (a table's values are written as data's are, marked as a table)
       // the values as the source writes them: those given, or the bytes' words
       const vals = r.values ? [...r.values] : as === 'bytes' ? null : Array.from({ length: as === 'lohi' ? Math.ceil(b.length / 2) : b.length >> 1 }, (_, i) => `$${h4(b[i * 2] | ((b[i * 2 + 1] ?? 0) << 8))}`);
       const list = (dir: string, v: readonly string[], per: number) => { for (let i = 0; i < v.length; i += per) out.push(`${IN}${dir} ${v.slice(i, i + per).join(', ')}`); };
@@ -405,7 +541,7 @@ export function asmBlockText(r: AsmBlockRequest): AsmBlockText {
           if (!r.values && b.length & 1) out.push(cmt(`${IN}.byte ${hex(b[b.length - 1])}`, 'a byte left over: half a word'));
         }
       } else {
-        mark('data'); label(name);
+        mark(r.kind === 'table' ? 'table' : 'data'); label(name);
         if (r.note) comment(r.note);
         if (r.file) imported(0, b.length, `${b.length} bytes`); else if (vals) list('.byte', vals, 8); else rows(b, 8, hex);
       }

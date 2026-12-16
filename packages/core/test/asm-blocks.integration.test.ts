@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { asmBlockText, asmSequence, asmTextBytes, asmTypedTexts, type AsmBlockRequest, type AsmTextEnd } from '../src/asm-blocks';
+import { asmBlockText, asmCurve, asmSequence, asmTextBytes, asmTypedTexts, type AsmBlockRequest, type AsmCurve, type AsmDataAs, type AsmTextEnd } from '../src/asm-blocks';
 import { checkAsm } from '../src/asm-project';
 import { makePsid } from '../src/c64/psid';
 import { picture, pictureData, writePicture } from '../src/c64/pictures';
@@ -69,6 +69,31 @@ const TYPED: Omit<AsmBlockRequest, 'lang'>[] = [
   // (after the texts the encoding is the assembler's own again: this one says none)
   text('t_last', 'the end', 'petscii', 'none'),
 ];
+/** tables of curves, as values and as the formula the assembler works out (the formula differs between the two:
+ *  each language's own), of bytes, words and low/high tables, signed, waves a fraction; and fills */
+const CURVES: [string, AsmCurve, AsmDataAs][] = [
+  ['c_sine', { shape: 'sine', count: 256, low: 0, high: 255, waves: 1 }, 'bytes'],
+  ['c_cos', { shape: 'cosine', count: 64, low: 0, high: 2000, waves: 2 }, 'words'],
+  ['c_bounce', { shape: 'bounce', count: 32, low: 10, high: 100, waves: 2 }, 'bytes'],
+  ['c_tri', { shape: 'triangle', count: 40, low: 5, high: 55, waves: 3 }, 'bytes'],
+  ['c_signed', { shape: 'sine', count: 16, low: -64, high: 63, waves: 1 }, 'bytes'],
+  ['c_x', { shape: 'sine', count: 16, low: 24, high: 320, waves: 1 }, 'lohi'],
+  ['c_sx', { shape: 'cosine', count: 24, low: -300, high: 300, waves: 1 }, 'lohi'],
+  ['c_half', { shape: 'sine', count: 50, low: 0, high: 99, waves: 0.5 }, 'bytes'],
+  ['c_wsigned', { shape: 'triangle', count: 20, low: -1000, high: 1000, waves: 1.5 }, 'words'],
+  ['c_quarter', { shape: 'bounce', count: 100, low: 0, high: 255, waves: 0.25 }, 'bytes'],
+];
+const tables = (lang: ScriptLang): Omit<AsmBlockRequest, 'lang'>[] => CURVES.flatMap(([name, c, as]) => {
+  const r = asmCurve(c, as, lang);
+  if ('problem' in r) throw new Error(`${name}: ${r.problem}`);
+  return [
+    { kind: 'table', name, bytes: r.bytes, values: r.values, as, formula: c, at: null },
+    { kind: 'table', name: `${name}_v`, bytes: r.bytes, values: r.values, note: r.note, as, at: null },
+  ] as Omit<AsmBlockRequest, 'lang'>[];
+}).concat([
+  { kind: 'fill', name: 'gap', bytes: new Uint8Array(300).fill(0xea), at: null },
+  { kind: 'fill', name: 'zeros', bytes: new Uint8Array(1), at: null },
+]);
 const MUSIC: Omit<AsmBlockRequest, 'lang'>[] = [
   { kind: 'music', name: 'tune', bytes: sid, at: null },
   { kind: 'music', name: 'tune', bytes: sid, at: null, file: { path: 'music/tune.sid' } },
@@ -101,13 +126,19 @@ async function build(lang: ScriptLang, text: string): Promise<Uint8Array> {
 const cases: [ScriptLang, boolean][] = [['kickass', kick], ['64tass', !!tass]];
 for (const [lang, there] of cases) {
   describe.skipIf(!there)(`blocks built with the real ${lang === '64tass' ? '64tass' : 'Kick Assembler'}`, () => {
-    for (const [what, blocks] of [['every kind, as .byte lines and imported', BLOCKS], ['words, low/high tables and texts', TYPED], ['music, as .byte lines', MUSIC.slice(0, 1)], ['music, from its .sid', MUSIC.slice(1)]] as const) {
+    for (const [what, blocks] of [['every kind, as .byte lines and imported', BLOCKS], ['words, low/high tables and texts', TYPED], ['tables of curves (their values and their formulas) and fills', tables(lang)], ['music, as .byte lines', MUSIC.slice(0, 1)], ['music, from its .sid', MUSIC.slice(1)]] as const) {
       it(`gives the bytes Mimir's assembler gives: ${what}`, async () => {
         const text = source(lang, blocks);
         const c = checkAsm({ ...FILES, 'main.asm': text }, 'main.asm', lang);
         expect(c.problems).toEqual([]);
         // (a text's bytes are the ones its request says: the characters in the encoding, with their ends)
         for (const b of blocks) if (b.kind === 'text') { const a = c.names.get(b.name)!; expect([...c.asm.mem.subarray(a, a + b.bytes.length)], b.name).toEqual([...b.bytes]); }
+        // (a table's and a fill's too: those asmCurve worked out, a low/high table's halves at its two labels)
+        for (const b of blocks) {
+          if (b.kind !== 'table' && b.kind !== 'fill') continue;
+          const parts = b.as === 'lohi' ? [[`${b.name}_lo`, b.bytes.subarray(0, b.bytes.length / 2)], [`${b.name}_hi`, b.bytes.subarray(b.bytes.length / 2)]] as const : [[b.name, b.bytes]] as const;
+          for (const [n, want] of parts) { const a = c.names.get(n)!; expect([...c.asm.mem.subarray(a, a + want.length)], n).toEqual([...want]); }
+        }
         expect([...await build(lang, text)]).toEqual([...c.asm.prg!]);
       }, 60_000);
     }

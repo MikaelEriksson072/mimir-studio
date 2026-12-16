@@ -181,7 +181,7 @@ mimir-studio/
 │     │              Inspector, Heatmap, GfxPreview, BottomPanel, StatusBar,
 │     │              CommandPalette, Settings, ContextMenu}.tsx
 │     ├─ components/{AssemblerView, AsmTree, AsmOutput}.tsx   Assemblern: filerna bredvid koden, Run, Debug (10.7)
-│     ├─ components/AsmBlockDialog.tsx   Insert block: sprites, charset, bitmap, skärm, musik, data (bytes, ord, lo/hi-tabeller), text i källan (10.7)
+│     ├─ components/AsmBlockDialog.tsx   Insert block: sprites, charset, bitmap, skärm, musik, data (bytes, ord, lo/hi-tabeller), tabell (kurva), text, fill i källan (10.7)
 │     ├─ components/AsmScriptBlock.tsx   Skriptblock: Insert blocks slag Script, ett skripts inputs och outputs, tabellerna det ger (10.7)
 │     ├─ components/AsmScriptsDock.tsx   Scripts in the code: källornas skriptblock längst ner i Assemblerns fillista, hoppa dit, kör (10.7)
 │     ├─ components/AsmRelease.tsx       Release: bygget som D64, TAP, CRT eller PRG, packat eller inte (10.7)
@@ -3861,7 +3861,7 @@ $06, $08` i `.asm`-filen efter en körning.
   - **Mer:** `patch(adress, bytes)` eller `patch([{ addr, value }])` skriver bytes tillbaka i de `.byte`-rader
     (eller den datafil) som skriver dem (`asmWriteBytes`); `names(path)`, `refs(namn)` och `renameName(namn, nytt)`
     (alla källor; namn som källorna definierar); `marks` (`@block`-markeringarna), `blockText(kind, bytes, { name, at,
-    mc, lang, as, enc, end })` (raderna *Insert block* skriver; `as` `bytes`/`words`/`lohi` för data, `enc` och `end`
+    mc, lang, as, enc, end })` (raderna *Insert block* skriver; `as` `bytes`/`words`/`lohi` för data och table, en table utan `as` som bytes, fill med bytes som alla är samma, `enc` och `end`
     `none`/`zero`/`length`/`bit7` för text, vars bytes är tecknen), `template(lang, namn)`, `oneSource()`.
   - **När körningen slutat väl** (`ScriptRun.assembler`, `ScriptAssemblerRequest`; inte i safe mode) tar
     Assembler-fliken emot det via `asmlink` (`request('script')`, `scriptAsked`): en ändrad källa blir ett steg att
@@ -4993,8 +4993,13 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   `@block`-raden (orden typen tar behålls: `multicolor`/`hires` för grafik, `init=`/`play=` för musik, kodningen för
   text, en kommentar efter dem), och *Code (no mark)* tar bort markeringen; rader utan markering — de markerade i
   editorn, annars dataraderna kring markören (`.byte`, `.text`, `.fill`, `.import binary` …, etiketterna före dem) eller
-  raden ensam — får `// @block <typ>` före och `// @end` efter sig (64tass `;`). Valen: Code, Sprites, Charset, Bitmap,
-  Screen, Music, Data, Text, Words, Table, Fill. Inspektorn säger vilka rader det gäller innan något väljs, och visar
+  raden ensam — får `// @block <typ>` före och `// @end` efter sig (64tass `;`). Valen är re-assemblerns *Mark as*
+  med dess namn och i dess ordning (`ASM_TYPE_CHOICES`, ur `MARK_AS`; sedan 2026-12-16): Code (no mark), Bytes (.byte),
+  Words (.word), Text (PETSCII), Text (screen codes), Text (PETSCII, mixed case), Text (screen codes, mixed case),
+  Table (curve/values), Sprite data, Charset, Bitmap, Screen matrix, Music (SID binary), Fill; en textkodning skrivs
+  efter `text` (`@block text screen`, `petscii-mixed`, `screen-mixed`; PETSCII utan ord), och ett textblock som byter
+  kodning får det nya ordet i det gamlas ställe. Ett `@block lohi` som inte är ett av valen visas som *Lo/Hi table*
+  överst i listan. Inspektorn säger vilka rader det gäller innan något väljs, och visar
   valet bara när radernas bytes är blockets. Ändringen görs i editorn som ett steg att ångra och skrivs som när man
   skriver; toasten säger vad raderna är nu. **Förhandsvisningens *Multicolor*** för sprites, en teckenuppsättning och en
   bitmap (samma dag, som i re-assemblern) står i blockets markering: ikryssad skriver den `multicolor` på dess
@@ -5078,6 +5083,30 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     får sin typ), `asm-blocks.integration.test.ts` (KickAss.jar och 64tass ger samma bytes som Mimirs assembler för
     ord, lo/hi-tabeller och texter i alla fyra kodningar med alla slut, med `"`, £, ↑, ← och RETURN) och e2e
     "Insert block in the Assembler: data as words and as low/high byte tables …".
+  - **Tabell (kurva) och Fill** (2026-12-16, re-assemblerns *Table (curve/values)* och *Fill*). Användaren: "I
+    re-assembler finns det en block typ som heter tables curve, kan du införa det i assembler läget. Kolla också så
+    ingen annan saknas, och lägg till det också". Insert block har två slag till, och dialogen är bredare (raden med
+    slagen bryts när den inte ryms). **Table** (`@block table`, `@block words` för ord): värdena är tomma, från en fil,
+    inskrivna eller en följd som för Data, eller **en kurva** (*A curve*, förvald för en tabell): *Sine*, *Cosine*,
+    *Half sines* (en studs, `abs(sin)`) eller *Triangle*, med antalet värden, det lägsta och det högsta värdet och
+    antalet vågor (också delar, `0.5`, `1.5`). Ett lägsta värde under 0 gör tabellen signed (`& $ff`, ord `& $ffff`;
+    en byte rymmer -128–127 eller 0–255). Kurvan ritas i dialogen medan den väljs (samma graf som *Graphs*, i
+    tabellens färg), och de val som gjordes sist gäller för nästa kurva i samma session. *As* väljer bytes, ord eller
+    lo/hi-tabeller som för Data, och *Written as* skriver **värdena** (`.byte`/`.word`-rader, kommentaren säger
+    kurvan och formeln med `i = 0-n`) eller **formeln**: Kick Assembler `.fill n, floor(… + 0.5)` (`.fillword` för
+    ord), 64tass `.byte floor(… + 0.5)` över `range(n)` (`.word` för ord); lo/hi-tabeller två rader med `<` och `>`
+    före. Formlerna: sinus/cosinus `mitt + amp * sin(2 * PI * w * i / n)`, studs `låg + spann * abs(sin(PI * w * i /
+    n))`, triangel `låg + spann * (1 - abs(2 * (x - floor(x)) - 1))`; avrundningen `floor(x + 0.5)` är densamma i JS,
+    Kick och 64tass, och 64tass får antalet som `n.0` (det delar heltal som heltal). Det som inte går sägs: fler än
+    65536 värden (32768 lo/hi-par), lägsta inte under högsta, ett värde som inte ryms, vågor ≤ 0 eller fler än värdena.
+    **Fill** (`@block fill`): ett antal bytes (1–65536) med ett värde ($00–$ff), skrivet `.fill n, $xx`; Mimirs
+    Kick-delmängd kan nu `.fill` och `.fillword`. Kärnan: `asmCurve` (värdena, kommentaren och bytes, eller vad som
+    inte går), `asmCurveText`, `ASM_CURVE_SHAPES` och `asmBlockText` med `formula`; skriptens `blockText` och
+    `blockKinds` har `table` och `fill`. Inspektorns *Type* fick samtidigt re-assemblerns namn och textkodningar (se
+    ovan). Testat: `asm-blocks.test.ts` (båda assemblerna: kurvor som värden och som formel bygger till de bytes
+    `asmCurve` ger, signed, lo/hi, ord, halva och en och en halv våg, fill), `asm-blocks.integration.test.ts`
+    (KickAss.jar och 64tass ger för tio kurvor och för fill samma bytes som Mimir) och e2e "Insert block in the
+    Assembler: a table of a curve …".
 - **Skriptblock** (`asm-script-blocks.ts`, `script-block.ts`, `components/AsmScriptBlock.tsx`, 2026-12-11). Användaren:
   "I assemblern, lägg till en ny blocktyp bland blocks, script block, lägger till script call i .asm koden. I blocket
   skall du se vad skriptet har för inputs och outputs, och du skall kunna sätta dom parametrarna från assemblern koden,

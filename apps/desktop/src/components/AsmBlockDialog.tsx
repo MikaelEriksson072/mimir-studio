@@ -1,15 +1,19 @@
-/* Insert block (the Assembler, spec 10.7): a block of sprites, a charset, a bitmap, a screen, music, data or text put in
- * the source where the caret is. Its bytes come from the library, from a file, or are empty .byte lines to fill in; they
- * are written as .byte lines formatted as the kind is drawn, or as a file of the project the source imports. Data is
- * bytes, words (.word) or a table of the low bytes and one of the high bytes, empty, of a file, of values typed here
- * (numbers, labels) or a sequence; text is typed here and written as .text lines in screen codes or PETSCII, each text
- * with its end (a 0 after it, its length before it, bit 7 of its last character). The block's marks (`// @block sprite`
- * … `// @end`) make the project's views show its bytes as what they are; the rest of the program is code. Core
- * asm-blocks.ts writes the lines (asmBlockText). An eighth kind, Script, is a block that calls a script and holds the
- * tables it gave (AsmScriptBlock.tsx), and a ninth, Comment, a framed comment made from a template (AsmCommentBlock.tsx). */
-import { useEffect, useMemo, useState } from 'react';
-import { ASM_BLOCK_INFO, ASM_BLOCK_KINDS, TEXT_ENCODINGS, asmBlockBytes, asmBlockText, asmLabel, asmNumber, asmSequence, asmTextBytes, asmTextProblem, asmTypedTexts, asmValues, h4, libraryLabel, parsePsid, pictureFromData, writePicture, type AsmBlockKind, type AsmBlockRequest, type AsmDataAs, type AsmTextEnd, type LibraryItem, type ScriptLang, type TextEncoding } from '@mimir/core';
+/* Insert block (the Assembler, spec 10.7): a block of sprites, a charset, a bitmap, a screen, music, data, a table, text
+ * or a fill put in the source where the caret is: the re-assembler's types of block. Its bytes come from the library,
+ * from a file, or are empty .byte lines to fill in; they are written as .byte lines formatted as the kind is drawn, or as
+ * a file of the project the source imports. Data is bytes, words (.word) or a table of the low bytes and one of the high
+ * bytes, empty, of a file, of values typed here (numbers, labels) or a sequence; a table (the re-assembler's Table
+ * (curve/values)) is data marked as a table, its values a curve too (a sine, a cosine, half sines, a triangle, drawn as
+ * it is chosen), written as values or as the formula the assembler works out; text is typed here and written as .text
+ * lines in screen codes or PETSCII, each text with its end (a 0 after it, its length before it, bit 7 of its last
+ * character); a fill is one value repeated (.fill). The block's marks (`// @block sprite` … `// @end`) make the
+ * project's views show its bytes as what they are; the rest of the program is code. Core asm-blocks.ts writes the lines
+ * (asmBlockText, asmCurve). Script is a block that calls a script and holds the tables it gave (AsmScriptBlock.tsx), and
+ * Comment a framed comment made from a template (AsmCommentBlock.tsx). */
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { ASM_BLOCK_INFO, ASM_BLOCK_KINDS, ASM_CURVE_SHAPES, TEXT_ENCODINGS, asmBlockBytes, asmBlockText, asmCurve, asmCurveText, asmLabel, asmNumber, asmSequence, asmTextBytes, asmTextProblem, asmTypedTexts, asmValues, h4, libraryLabel, parsePsid, pictureFromData, writePicture, type AsmBlockKind, type AsmBlockRequest, type AsmCurve, type AsmCurveShape, type AsmDataAs, type AsmTextEnd, type LibraryItem, type ScriptLang, type TextEncoding } from '@mimir/core';
 import type { AsmPickDataResult } from '../../shared/ipc';
+import { graphPaths, graphValueText, graphWidth, seriesOf } from '../lib/datagraph';
 import { Icon } from '../lib/icons';
 import { LIB_COLORS, libraryOrder } from '../lib/library';
 import { cx, errorText, fmtBytes } from '../lib/util';
@@ -52,12 +56,22 @@ export interface AsmBlockDialogProps {
   onClose: () => void;
 }
 
-/** where a block's bytes come from; `typed`: values (data) or the text (text) typed in the dialog, `sequence`: values
- *  counted up from the first (data) */
-type From = 'library' | 'file' | 'empty' | 'typed' | 'sequence';
+/** where a block's bytes come from; `typed`: values (data, a table) or the text (text) typed in the dialog,
+ *  `sequence`: values counted up from the first (data, a table), `curve`: a curve's values (a table) */
+type From = 'library' | 'file' | 'empty' | 'typed' | 'sequence' | 'curve';
 /** how many of a kind an empty block has, at first */
-const EMPTY_COUNT: Record<AsmBlockKind, number> = { sprite: 1, charset: 128, bitmap: 1, screen: 1, music: 0, data: 16, text: 0 };
-const KIND_ICON: Record<AsmBlockKind, 'sprite' | 'grid' | 'image' | 'screen' | 'music' | 'list' | 'text'> = { sprite: 'sprite', charset: 'grid', bitmap: 'image', screen: 'screen', music: 'music', data: 'list', text: 'text' };
+const EMPTY_COUNT: Record<AsmBlockKind, number> = { sprite: 1, charset: 128, bitmap: 1, screen: 1, music: 0, data: 16, table: 256, text: 0, fill: 256 };
+const KIND_ICON: Record<AsmBlockKind, 'sprite' | 'grid' | 'image' | 'screen' | 'music' | 'list' | 'graph' | 'text' | 'fill'> = { sprite: 'sprite', charset: 'grid', bitmap: 'image', screen: 'screen', music: 'music', data: 'list', table: 'graph', text: 'text', fill: 'fill' };
+/** the kinds whose values are written as data's are: bytes, words or low/high tables */
+const isTabular = (k: AsmBlockKind) => k === 'data' || k === 'table';
+const SHAPE_LABEL: Record<AsmCurveShape, { label: string; title: string }> = {
+  sine: { label: 'Sine', title: 'From the middle up to the highest, down to the lowest and back: a sprite moving smoothly to and fro' },
+  cosine: { label: 'Cosine', title: 'A sine a quarter wave on: from the highest down and back up. A sine and a cosine of the same table move a sprite round a circle' },
+  bounce: { label: 'Half sines', title: 'From the lowest up and down again, each wave: a ball bouncing, slow at the top and fast at the bottom' },
+  triangle: { label: 'Triangle', title: 'From the lowest straight up to the highest and straight down again, each wave' },
+};
+/** a curve's choices as they were last, for the next table in this session */
+const lastCurve = { shape: 'sine' as AsmCurveShape, count: '256', low: '0', high: '255', waves: '1' };
 /** a text block's choices as they were last, for the next text in this session */
 const lastText: { enc: 'screen' | 'petscii'; mixed: boolean; end: AsmTextEnd; breaks: 'texts' | 'return' } = { enc: 'screen', mixed: false, end: 'zero', breaks: 'texts' };
 const SHAPES: { id: AsmDataAs; label: string; title: string; word: string; name: string; empty: string }[] = [
@@ -89,7 +103,7 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
   const [kind, setKindState] = useState<AsmBlockKind>(p.kind ?? (p.lib ? (ASM_BLOCK_KINDS.find(k => ASM_BLOCK_INFO[k].library === p.lib!.kind) ?? 'sprite') : 'sprite'));
   const info = ASM_BLOCK_INFO[kind];
   const ofKind = useMemo(() => libItems.filter(i => i.kind === info.library), [libItems, info.library]);
-  const [from, setFrom] = useState<From>(p.lib ? 'library' : p.kind === 'text' ? 'typed' : 'empty');
+  const [from, setFrom] = useState<From>(p.lib ? 'library' : p.kind === 'text' ? 'typed' : p.kind === 'table' ? 'curve' : 'empty');
   const [libSel, setLibSel] = useState<LibraryItem | null>(startItem);
   useEffect(() => { if (!libSel && startItem) setLibSel(startItem); }, [startItem]); // eslint-disable-line react-hooks/exhaustive-deps
   const [picked, setPicked] = useState<AsmPickDataResult | null>(null);
@@ -98,7 +112,8 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
   const [name, setName] = useState('');
   const [named, setNamed] = useState(false);
   const [mc, setMc] = useState<boolean | null>(null);
-  const [as, setAs] = useState<'bytes' | 'file'>('bytes');
+  /** written as .byte lines, a file of the project, or (a curve) the formula the assembler works out */
+  const [as, setAs] = useState<'bytes' | 'file' | 'formula'>('bytes');
   const [where, setWhere] = useState<'caret' | 'address'>('caret');
   const [addr, setAddr] = useState('');
   // data: how its values are written, the values typed, a sequence
@@ -111,22 +126,49 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
   const [mixed, setMixed] = useState(lastText.mixed);
   const [textEnd, setTextEnd] = useState(lastText.end);
   const [breaks, setBreaks] = useState(lastText.breaks);
+  // a table's curve; a fill's value
+  const [curve, setCurveState] = useState(() => ({ ...lastCurve }));
+  const setCurve = (c: Partial<typeof curve>) => setCurveState(x => ({ ...x, ...c }));
+  const [fillValue, setFillValue] = useState('$00');
   const textEnc: TextEncoding = `${enc}${mixed ? '-mixed' : ''}`;
-  const isData = kind === 'data', isText = kind === 'text';
+  const isData = isTabular(kind), isText = kind === 'text', isFill = kind === 'fill', isCurve = kind === 'table' && from === 'curve';
   const shapeInfo = SHAPES.find(s => s.id === shape)!;
+  /** a new block's name: a table of bytes is a table, words and low/high tables as data's are named */
+  const tabName = kind === 'table' && shape === 'bytes' ? 'table' : shapeInfo.name;
 
   const setKind = (k: AsmBlockKind) => {
     setIsScript(false); setIsComment(false);
     setKindState(k); setLibSel(null); setPicked(null); setPickError(null); setCount(String(EMPTY_COUNT[k])); setMc(null);
-    setFrom(f => (k === 'text' ? 'typed' : k === 'music' ? (f === 'file' ? 'file' : 'library') : (f === 'typed' || f === 'sequence') && k !== 'data' ? 'empty' : f === 'library' && !ASM_BLOCK_INFO[k].library ? 'empty' : f));
+    setFrom(f => (k === 'text' ? 'typed' : k === 'table' ? (f === 'empty' || f === 'library' ? 'curve' : f) : k === 'music' ? (f === 'file' ? 'file' : 'library') : (f === 'typed' || f === 'sequence') && k !== 'data' ? 'empty' : f === 'curve' ? 'empty' : f === 'library' && !ASM_BLOCK_INFO[k].library ? 'empty' : f));
     setAs(k === 'bitmap' || k === 'music' ? 'file' : 'bytes');
   };
   /** (low/high tables are written in the source: a file has its bytes in another order) */
   const setShape = (s: AsmDataAs) => { setShapeState(s); if (s === 'lohi') setFrom(f => (f === 'file' ? 'empty' : f)); };
   useEffect(() => { if (p.lib) setAs(kind === 'bitmap' || kind === 'music' ? 'file' : 'bytes'); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  /** the curve the fields say (a number not typed yet: NaN, which asmCurve says) */
+  const curveNow = useMemo((): AsmCurve => {
+    const int = (s: string) => { const v = asmNumber(s); return v == null ? NaN : v; };
+    return { shape: curve.shape, count: /^\s*\d+\s*$/.test(curve.count) ? Number(curve.count) : NaN, low: int(curve.low), high: int(curve.high), waves: /^\s*\d+(\.\d+)?\s*$/.test(curve.waves) ? Number(curve.waves) : NaN };
+  }, [curve]);
+
   /** the block's bytes, what they are, and where a file of them is (or why there are none yet) */
-  const src = useMemo((): { bytes: Uint8Array; picture?: boolean; mc?: boolean; label: string; inside?: { path: string; offset: number }; fileName?: string; what: string; values?: string[]; note?: string; texts?: Uint8Array[] } | { problem: string } | null => {
+  const src = useMemo((): { bytes: Uint8Array; picture?: boolean; mc?: boolean; label: string; inside?: { path: string; offset: number }; fileName?: string; what: string; values?: string[]; note?: string; texts?: Uint8Array[]; raw?: number[] } | { problem: string } | null => {
+    if (kind === 'fill') {
+      const n = /^\s*\d+\s*$/.test(count) ? Number(count) : NaN, v = asmNumber(fillValue);
+      if (!(n >= 1 && n <= 0x10000)) return { problem: 'a fill has 1 to 65536 bytes' };
+      if (v == null || v < 0 || v > 0xff) return { problem: 'the value: a byte, $00-$ff (0-255)' };
+      return { bytes: new Uint8Array(n).fill(v), label: 'fill', what: 'a fill' };
+    }
+    if (kind === 'table' && from === 'curve') {
+      const c = curveNow;
+      if (Number.isNaN(c.count)) return { problem: 'the values: how many, a number' };
+      if (Number.isNaN(c.low) || Number.isNaN(c.high)) return { problem: 'the lowest and the highest value: numbers (0, 255, $ff, -64)' };
+      if (Number.isNaN(c.waves)) return { problem: 'the waves: a number (1, 2, 0.5)' };
+      const r = asmCurve(c, shape, p.lang);
+      if ('problem' in r) return r;
+      return { bytes: r.bytes, values: r.values, note: r.note, label: c.shape, what: 'a curve', raw: r.values.map(v => parseInt(v.slice(1), 16)) };
+    }
     if (kind === 'text') {
       // the text typed: each line a text (or one text with RETURN between its lines), with its end
       const r = asmTypedTexts(typed, textEnc, breaks);
@@ -135,19 +177,19 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
       const why = asmTextProblem(r.texts, textEnd, textEnc);
       return why ? { problem: why } : { bytes: asmTextBytes(r.texts, textEnd), texts: r.texts, label: 'text', what: 'typed' };
     }
-    if (kind === 'data' && from === 'typed') {
+    if (isTabular(kind) && from === 'typed') {
       const r = asmValues(valuesText, shape);
       if ('problem' in r) return r;
-      return r.values.length ? { bytes: new Uint8Array(r.values.length * (shape === 'bytes' ? 1 : 2)), values: r.values, label: shapeInfo.name, what: 'typed' } : null;
+      return r.values.length ? { bytes: new Uint8Array(r.values.length * (shape === 'bytes' ? 1 : 2)), values: r.values, label: tabName, what: 'typed' } : null;
     }
-    if (kind === 'data' && from === 'sequence') {
+    if (isTabular(kind) && from === 'sequence') {
       const first = asmNumber(seq.first), step = asmNumber(seq.step), n = /^\d+$/.test(seq.count.trim()) ? Number(seq.count) : NaN;
       if (first == null || first < 0) return { problem: 'the first value: a number ($0400, 1024)' };
       if (step == null) return { problem: 'the step: a number (40, $28, -1)' };
       const r = asmSequence(first, step, n, shape);
       if ('problem' in r) return r;
       const hex = /^\s*\$/.test(seq.first), v = (x: number) => (hex ? `$${x.toString(16).padStart(shape === 'bytes' ? 2 : 4, '0')}` : String(x));
-      return { bytes: new Uint8Array(n * (shape === 'bytes' ? 1 : 2)), values: r.values, note: `${v(first)} ${step < 0 ? '-' : '+'} ${Math.abs(step)} * i, i = 0-${n - 1}`, label: shapeInfo.name, what: 'a sequence' };
+      return { bytes: new Uint8Array(n * (shape === 'bytes' ? 1 : 2)), values: r.values, note: `${v(first)} ${step < 0 ? '-' : '+'} ${Math.abs(step)} * i, i = 0-${n - 1}`, label: tabName, what: 'a sequence' };
     }
     if (from === 'library') {
       if (!libSel) return null;
@@ -164,8 +206,8 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
     const n = Math.max(1, Math.min(kind === 'charset' ? 256 : kind === 'sprite' ? 256 : 0x10000, Number(count) || 0));
     if (kind === 'music') return null;
     const len = kind === 'sprite' ? n * 64 : kind === 'charset' ? n * 8 : kind === 'bitmap' ? 8000 : kind === 'screen' ? 1000 : shape === 'bytes' ? n : Math.min(n * 2, 0x10000);
-    return { bytes: new Uint8Array(len).fill(kind === 'screen' ? 0x20 : 0), label: kind === 'sprite' ? 'sprite' : kind === 'charset' ? 'charset' : kind === 'bitmap' ? 'bitmap' : kind === 'screen' ? 'screen' : shapeInfo.name, what: 'empty' };
-  }, [from, libSel, picked, kind, count, shape, shapeInfo, valuesText, seq, typed, textEnc, textEnd, breaks]);
+    return { bytes: new Uint8Array(len).fill(kind === 'screen' ? 0x20 : 0), label: kind === 'sprite' ? 'sprite' : kind === 'charset' ? 'charset' : kind === 'bitmap' ? 'bitmap' : kind === 'screen' ? 'screen' : tabName, what: 'empty' };
+  }, [from, libSel, picked, kind, count, shape, tabName, valuesText, seq, typed, textEnc, textEnd, breaks, fillValue, curveNow, p.lang]);
   const ok = src && !('problem' in src) ? src : null;
   const sid = useMemo(() => { if (kind !== 'music' || !ok) return null; try { return parsePsid(ok.bytes); } catch { return null; } }, [kind, ok]);
 
@@ -180,7 +222,7 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
   const at = where === 'address' ? parseAddr(addr) : null;
   const addrProblem = where === 'address' && kind !== 'music' ? (at == null ? 'an address, $0000-$ffff' : ok && at + ok.bytes.length > 0x10000 ? `${fmtBytes(ok.bytes.length)} from $${h4(at)} go past $ffff` : null) : null;
   const fileOnly = from === 'library' || from === 'file';
-  const asFile = as === 'file' && fileOnly;
+  const asFile = as === 'file' && fileOnly, asFormula = as === 'formula' && isCurve;
 
   /** the file of the project the block imports: one there already, or a new one (a copy) beside the source */
   const filePlan = useMemo((): { path: string; bytes: Uint8Array | null; offset: number } | null => {
@@ -200,10 +242,11 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
     return {
       kind, lang: p.lang, name: label, bytes: ok.bytes, picture: !!ok.picture, mc: info.mc ? drawMc : null, at: kind === 'music' ? null : at,
       file: filePlan ? { path: relPath(dirOf(p.source), filePlan.path), offset: filePlan.offset } : null,
-      ...(kind === 'data' ? { as: shape, values: ok.values ?? null, note: ok.note ?? null } : {}),
+      ...(isTabular(kind) ? { as: shape, values: ok.values ?? null, note: ok.note ?? null } : {}),
+      ...(asFormula ? { formula: curveNow } : {}),
       ...(kind === 'text' ? { enc: textEnc, end: textEnd, texts: ok.texts ?? null, encBefore: p.encBefore ?? null } : {}),
     };
-  }, [ok, label, kind, p.lang, info.mc, drawMc, at, filePlan, p.source, shape, textEnc, textEnd, p.encBefore]);
+  }, [ok, label, kind, p.lang, info.mc, drawMc, at, filePlan, p.source, shape, textEnc, textEnd, p.encBefore, asFormula, curveNow]);
   const text = useMemo(() => { if (!req) return null; try { return asmBlockText(req); } catch (e) { return { problem: errorText(e) }; } }, [req]);
   const lines = text && 'text' in text ? text.text.split('\n').length - 1 : 0;
   // (nothing chosen or typed yet: nothing is wrong, there is only nothing to insert)
@@ -212,14 +255,17 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
 
   const pick = async () => {
     setPickError(null);
-    if (kind === 'text') return;
-    try { const r = await kr?.assemblerPickData({ dir: p.dir, kind }); if (r) { setPicked(r); setFrom('file'); } }
+    if (kind === 'text' || kind === 'fill') return;
+    // (a table's file is any file of data)
+    try { const r = await kr?.assemblerPickData({ dir: p.dir, kind: kind === 'table' ? 'data' : kind }); if (r) { setPicked(r); setFrom('file'); } }
     catch (e) { setPickError(errorText(e)); }
   };
   const insert = () => {
     if (!ready || !text || !('text' in text)) return;
     if (isText) Object.assign(lastText, { enc, mixed, end: textEnd, breaks });
-    p.onInsert({ text: text.text, labelLine: text.labelLine, file: filePlan?.bytes ? { path: filePlan.path, bytes: filePlan.bytes } : null, what: `${isData && shape === 'words' ? 'words' : lohi ? 'low/high byte tables' : info.label.toLowerCase()} ${label}` });
+    if (isCurve) Object.assign(lastCurve, curve);
+    const what = isData && shape === 'words' ? (kind === 'table' ? 'table of words' : 'words') : lohi ? 'low/high byte tables' : kind === 'table' ? (isCurve ? `${curve.shape === 'bounce' ? 'half sine' : curve.shape} table` : 'table') : info.label.toLowerCase();
+    p.onInsert({ text: text.text, labelLine: text.labelLine, file: filePlan?.bytes ? { path: filePlan.path, bytes: filePlan.bytes } : null, what: `${what} ${label}` });
   };
 
   const kinds = (
@@ -252,8 +298,9 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
           <span className="ab-head">As</span>
           {SHAPES.map(s => <label key={s.id} className="check" title={s.title}><input type="radio" name="ab-shape" checked={shape === s.id} onChange={() => setShape(s.id)} /><span>{s.label}</span></label>)}
         </div>}
-        {!isText && <div className="ab-row" role="radiogroup" aria-label="Its bytes">
-          <span className="ab-head">Its bytes</span>
+        {!isText && !isFill && <div className="ab-row" role="radiogroup" aria-label="Its bytes">
+          <span className="ab-head">Its {kind === 'table' ? 'values' : 'bytes'}</span>
+          {kind === 'table' && <label className="check" title="A sine, a cosine, half sines or a triangle: the values worked out from its lowest and highest value and how many waves"><input type="radio" name="ab-from" checked={from === 'curve'} onChange={() => setFrom('curve')} /><span>A curve</span></label>}
           {info.library && <label className="check"><input type="radio" name="ab-from" checked={from === 'library'} onChange={() => setFrom('library')} /><span>From the library</span></label>}
           {!lohi && <label className="check"><input type="radio" name="ab-from" checked={from === 'file'} onChange={() => { setFrom('file'); if (!picked) void pick(); }} /><span>From a file…</span></label>}
           {kind !== 'music' && <label className="check"><input type="radio" name="ab-from" checked={from === 'empty'} onChange={() => setFrom('empty')} /><span>{isData ? shapeInfo.empty : 'Empty .byte lines to fill in'}</span></label>}
@@ -267,6 +314,22 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
           <label className="gfxv-field small">First<input className="mono ab-num" aria-label="First value" value={seq.first} spellCheck={false} autoFocus onChange={e => setSeq(s => ({ ...s, first: e.target.value }))} /></label>
           <label className="gfxv-field small">Step<input className="mono ab-num" aria-label="Step" value={seq.step} spellCheck={false} onChange={e => setSeq(s => ({ ...s, step: e.target.value }))} /></label>
           <label className="gfxv-field small">Count<input className="mono ab-num" aria-label="Count" value={seq.count} spellCheck={false} onChange={e => setSeq(s => ({ ...s, count: e.target.value.replace(/[^\d]/g, '') }))} /></label>
+        </div>}
+        {isCurve && <>
+          <div className="ab-row" role="radiogroup" aria-label="Curve">
+            <span className="ab-head">Curve</span>
+            {ASM_CURVE_SHAPES.map(c => <label key={c} className="check" title={SHAPE_LABEL[c].title}><input type="radio" name="ab-curve" checked={curve.shape === c} onChange={() => setCurve({ shape: c })} /><span>{SHAPE_LABEL[c].label}</span></label>)}
+          </div>
+          <div className="ab-row">
+            <label className="gfxv-field small" title="How many values the table has: 256 is a table an 8-bit index goes round">Values<input className="mono ab-num" aria-label="How many values" value={curve.count} spellCheck={false} onChange={e => setCurve({ count: e.target.value.replace(/[^\d]/g, '') })} /></label>
+            <label className="gfxv-field small" title="The lowest value of the curve ($10, 16; under 0 the table is signed, each value its two's complement)">Lowest<input className="mono ab-num" aria-label="Lowest value" value={curve.low} spellCheck={false} onChange={e => setCurve({ low: e.target.value })} /></label>
+            <label className="gfxv-field small" title="The highest value of the curve">Highest<input className="mono ab-num" aria-label="Highest value" value={curve.high} spellCheck={false} onChange={e => setCurve({ high: e.target.value })} /></label>
+            <label className="gfxv-field small" title="How many times the curve goes round in the table: 2 is two waves, 0.5 half of one">Waves<input className="mono ab-num" aria-label="Waves" value={curve.waves} spellCheck={false} onChange={e => setCurve({ waves: e.target.value.replace(/[^\d.]/g, '') })} /></label>
+          </div>
+        </>}
+        {isFill && <div className="ab-row">
+          <label className="gfxv-field small" title="How many bytes: 1 to 65536">Bytes<input className="mono ab-num" aria-label="How many" value={count} spellCheck={false} autoFocus onChange={e => setCount(e.target.value.replace(/[^\d]/g, ''))} /></label>
+          <label className="gfxv-field small" title="The byte each of them is: $00-$ff, 0-255, %00000000">Value<input className="mono ab-num" aria-label="Value" value={fillValue} spellCheck={false} onChange={e => setFillValue(e.target.value)} /></label>
         </div>}
         {isText && <>
           <label className="field ab-typed"><span>Text <span className="muted">· as it is shown on the C64{breaks === 'texts' || enc === 'screen' ? '; each line is a text of its own' : ''}</span></span>
@@ -303,25 +366,28 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
           {picked && <span className="small"><span className="mono">{picked.inside ?? picked.name}</span> <span className="muted">· {fmtBytes(picked.bytes.length)}{picked.inside ? ' · in the project' : ''}</span></span>}
           {pickError && <span className="small err-text">{pickError}</span>}
         </div>}
-        {from === 'empty' && (kind === 'sprite' || kind === 'charset' || kind === 'data') && <div className="ab-row">
+        {from === 'empty' && (kind === 'sprite' || kind === 'charset' || isData) && <div className="ab-row">
           <label className="gfxv-field small">{kind === 'sprite' ? 'Sprites' : kind === 'charset' ? 'Chars' : shapeInfo.word}
             <input className="mono ab-num" aria-label="How many" value={count} spellCheck={false} onChange={e => setCount(e.target.value.replace(/[^\d]/g, ''))} /></label>
         </div>}
         {ok && kind !== 'music' && <div className="ab-what">
           {(kind === 'sprite' || kind === 'charset' || (kind === 'bitmap' && ok.picture)) && ok.bytes.some(v => v) && <LibraryThumb item={{ kind: kind === 'sprite' ? 'sprites' : kind === 'charset' ? 'chars' : 'bitmaps', data: ok.bytes }} mc={drawMc} colors={libSel?.colors ?? LIB_COLORS}
             per={kind === 'charset' ? 32 : kind === 'bitmap' ? 1 : 8} count={kind === 'charset' ? 128 : 16} scale={kind === 'bitmap' ? 1 : 2} max={kind === 'bitmap' ? 240 : 300} />}
-          <span className="muted small">{isText && ok.texts ? textWhat(ok.texts, ok.bytes.length) : isData && shape !== 'bytes' ? dataWhat(shape, ok.values?.length ?? Math.ceil(ok.bytes.length / 2), ok.bytes.length) : blockWhat(kind, ok.bytes.length, !!ok.picture)}</span>
+          {isCurve && ok.raw && <CurveGraph raw={ok.raw} bits={shape === 'bytes' ? 8 : 16} />}
+          <span className="muted small">{isCurve ? `${asmCurveText(curveNow)}${shape !== 'bytes' ? `; ${dataWhat(shape, curveNow.count, ok.bytes.length)}` : ''}` : isFill ? `${ok.bytes.length} byte${ok.bytes.length === 1 ? '' : 's'} of $${ok.bytes[0].toString(16).padStart(2, '0')}` : isText && ok.texts ? textWhat(ok.texts, ok.bytes.length) : isData && shape !== 'bytes' ? dataWhat(shape, ok.values?.length ?? Math.ceil(ok.bytes.length / 2), ok.bytes.length) : blockWhat(kind, ok.bytes.length, !!ok.picture)}</span>
         </div>}
         {sid && <p className="small ab-sid mono">{sid.name || '(no name)'}{sid.author && sid.author !== '<?>' ? ` · ${sid.author}` : ''} · ${h4(sid.location)}-${h4(sid.location + sid.size - 1)} · init ${h4(sid.init)}{sid.play ? ` · play $${h4(sid.play)}` : ' · no play (it plays from its interrupt)'}</p>}
         <div className="ab-grid">
           <label className="field"><span>Name (its label)</span><input aria-label="Name" className={cx('mono', labelProblem && label && 'bad')} value={name} spellCheck={false} onChange={e => { setName(e.target.value); setNamed(true); }} onKeyDown={e => { if (e.key === 'Enter') insert(); }} /></label>
           {info.mc && <label className="check ab-mc"><input type="checkbox" checked={drawMc} onChange={e => setMc(e.target.checked)} /><span>Multicolour</span></label>}
         </div>
-        {!isText && <div className="ab-row" role="radiogroup" aria-label="Written as">
+        {!isText && !isFill && <div className="ab-row" role="radiogroup" aria-label="Written as">
           <span className="ab-head">Written as</span>
-          <label className="check"><input type="radio" name="ab-as" checked={!asFile} onChange={() => setAs('bytes')} /><span>{isData && shape === 'words' ? '.word' : '.byte'} lines in the source</span></label>
-          <label className={cx('check', !fileOnly && 'muted')} title={fileOnly ? '' : lohi ? 'Low and high byte tables are written in the source' : 'Empty bytes and typed values are written in the source'}><input type="radio" name="ab-as" disabled={!fileOnly} checked={asFile} onChange={() => setAs('file')} />
-            <span>A file of the project, {p.lang === '64tass' ? '.binary' : kind === 'music' ? 'LoadSid' : '.import binary'}</span></label>
+          <label className="check"><input type="radio" name="ab-as" checked={!asFile && !asFormula} onChange={() => setAs('bytes')} /><span>{isData && shape === 'words' ? '.word' : '.byte'} lines {isCurve ? 'of its values' : 'in the source'}</span></label>
+          {isCurve ? <label className="check" title={p.lang === '64tass' ? 'A line of its formula over range(): 64tass works the values out as it builds the program' : 'A .fill (.fillword) of its formula, i the value\'s number: Kick Assembler works the values out as it builds the program'}><input type="radio" name="ab-as" checked={asFormula} onChange={() => setAs('formula')} />
+            <span>Its formula, {p.lang === '64tass' ? `${shape === 'words' ? '.word' : '.byte'} … range()` : shape === 'words' ? '.fillword' : '.fill'}</span></label>
+          : <label className={cx('check', !fileOnly && 'muted')} title={fileOnly ? '' : lohi ? 'Low and high byte tables are written in the source' : 'Empty bytes and typed values are written in the source'}><input type="radio" name="ab-as" disabled={!fileOnly} checked={asFile} onChange={() => setAs('file')} />
+            <span>A file of the project, {p.lang === '64tass' ? '.binary' : kind === 'music' ? 'LoadSid' : '.import binary'}</span></label>}
         </div>}
         {kind === 'music'
           ? <p className="muted small">Music goes where it is played from{sid ? `: $${h4(sid.location)}` : ''}, a <span className="mono">* =</span> there; the code after it goes on after the music.</p>
@@ -339,7 +405,7 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
         {problem && <p className="small warn-text" role="alert">{problem}</p>}
       </div>
       <div className="modal-foot">
-        <span className="muted small grow">Graphics and Memory show its bytes as {isData && shape === 'words' ? 'words' : lohi ? 'a table' : LIB_WORD[kind]}; the rest of the program is code.</span>
+        <span className="muted small grow">Graphics and Memory show its bytes as {isData && shape === 'words' ? 'words' : lohi ? 'a table' : LIB_WORD[kind]}{kind === 'table' ? ', the Graphs button as a curve' : ''}; the rest of the program is code.</span>
         <button className="btn" onClick={p.onClose}>Cancel</button>
         <button className="btn primary" disabled={!ready} onClick={insert}>Insert</button>
       </div>
@@ -354,9 +420,29 @@ const KIND_TITLE: Record<AsmBlockKind, string> = {
   screen: 'A screen: 1000 bytes, 40 a row, aligned to 1 KB',
   music: 'SID music, at the address it is played from, with its init and play',
   data: 'Data: bytes, words or tables of low and high bytes; empty, from a file, typed here or a sequence',
+  table: 'A table (the re-assembler\'s Table (curve/values)): a curve (a sine, a cosine, half sines, a triangle) written as its values or as its formula, or values empty, from a file, typed here or a sequence; bytes, words or tables of low and high bytes',
   text: 'Text typed here, in screen codes or PETSCII; each text can end with a 0, start with its length, or have bit 7 set in its last character',
+  fill: 'A fill: one value repeated, as many bytes as asked (.fill)',
 };
-const LIB_WORD: Record<AsmBlockKind, string> = { sprite: 'sprites', charset: 'charsets', bitmap: 'bitmaps', screen: 'a screen', music: 'music', data: 'data', text: 'text' };
+const LIB_WORD: Record<AsmBlockKind, string> = { sprite: 'sprites', charset: 'charsets', bitmap: 'bitmaps', screen: 'a screen', music: 'music', data: 'data', table: 'a table', text: 'text', fill: 'a fill' };
+
+/** A curve drawn as the editor's graphs of data draw a table (lib/datagraph): its values, the highest and lowest at
+ *  its left (signed when that is how they read) */
+function CurveGraph({ raw, bits }: { raw: readonly number[]; bits: 8 | 16 }) {
+  const s = seriesOf(raw, 0, 1, bits, bits === 8 ? 'bytes' : 'words');
+  if (!s) return null;
+  const w = Math.min(320, graphWidth(raw.length)), h = 46, g = graphPaths(s, w, h);
+  return (
+    <div className="dgraph ab-graph" style={{ '--gc': 'var(--g-table)' } as CSSProperties} aria-label="The curve">
+      <div className="dgraph-axis" aria-hidden="true"><span>{graphValueText(s, s.max)}</span><span>{graphValueText(s, s.min)}</span></div>
+      <svg className="dgraph-plot" width={w} height={h} viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none">
+        {g.zero != null && <line className="dgraph-zero" x1={0} x2={w} y1={g.zero} y2={g.zero} />}
+        <path className="dgraph-area" d={g.area} />
+        <path className="dgraph-line" d={g.line} />
+      </svg>
+    </div>
+  );
+}
 
 const count = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 /** what a text block is: its texts, their characters, and the bytes with their ends */

@@ -41,8 +41,9 @@
 .asm-pic-draw.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .asm-pic-margin::before { content: ''; position: absolute; top: 0; bottom: 0; left: calc(var(--bar-left, 0px) + 3px); width: 3px; border-radius: 1px; background: var(--g-gfx); }
 /* Insert block */
-.asm-block.modal { width: min(760px, 94vw); }
+.asm-block.modal { width: min(880px, 94vw); }
 .asm-block .modal-body { display: flex; flex-direction: column; gap: 10px; max-height: min(78vh, 760px); overflow: auto; }
+.asm-block .ab-kinds { flex-wrap: wrap; max-width: 100%; box-sizing: border-box; }
 .asm-block .ab-kinds button { display: inline-flex; align-items: center; gap: 6px; }
 .asm-block .ab-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .asm-block .ab-head { color: var(--fg-3); font-size: 12px; min-width: 70px; }
@@ -51,6 +52,9 @@
 .asm-block .ab-none { padding: 10px; margin: 0; }
 .asm-block .ab-what { display: flex; align-items: center; gap: 12px; }
 .asm-block .ab-what canvas { border-radius: 3px; }
+/* a table's curve, drawn as the graphs of data draw it */
+.asm-block .ab-graph { flex: none; }
+.asm-block .ab-graph .dgraph-plot { cursor: default; }
 .asm-block .ab-grid { display: flex; align-items: flex-end; gap: 16px; }
 .asm-block .ab-grid .field { flex: 1; margin: 0; }
 .asm-block .ab-mc { padding-bottom: 6px; }

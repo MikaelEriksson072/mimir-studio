@@ -79,6 +79,8 @@ export const ICONS = {
   // a speedometer: the whole C64's CPU speed (the screen's head in the debuggers)
   // axes and a wave: the graph of a data block's values (spec 10, Grafer av data)
   graph: 'M4 4v16h16M6.5 14c1.5-4 2.5-6 4-6s2.5 6 4 6 2.5-2 3.5-4',
+  // a strip of equal cells: a fill, one value repeated (Insert block's Fill)
+  fill: 'M3 8.5h18v7H3zM7.5 8.5v7M12 8.5v7M16.5 8.5v7',
   gauge: 'M5 18a8 8 0 1 1 14 0M12 14l3.5-4M12 14h.01M7.6 9.6l1 1M12 7.5V9',
 } as const;
 

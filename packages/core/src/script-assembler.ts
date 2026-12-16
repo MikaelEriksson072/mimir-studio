@@ -356,7 +356,7 @@ export function assemblerApi(data: ScriptAssemblerData | null, ctx: { addr: (whe
       if (k === 'text' && end) { const why = asmTextProblem([b], end, enc ?? 'petscii'); if (why) throw new RangeError(`blockText: ${why}`); }
       return asmBlockText({
         kind: k, lang: q.lang == null ? lang : langOf(q.lang, 'blockText'), name: asmLabel(String(q.name ?? k), k), bytes: b, at: q.at == null ? null : ctx.addr(q.at), ...(q.mc != null ? { mc: !!q.mc } : {}), ...(q.picture ? { picture: true } : {}),
-        ...(k === 'data' && as ? { as } : {}), ...(k === 'text' ? { ...(enc ? { enc } : {}), ...(end ? { end } : {}) } : {}),
+        ...((k === 'data' || k === 'table') && as ? { as } : {}), ...(k === 'text' ? { ...(enc ? { enc } : {}), ...(end ? { end } : {}) } : {}),
       }).text;
     },
     template(l?: unknown, name?: unknown) { return asmTemplate(l == null ? lang : langOf(l, 'template'), String(name ?? data?.name ?? 'program')); },

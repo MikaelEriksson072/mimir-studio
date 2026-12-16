@@ -12,7 +12,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEven
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
 import { attachFormatAssist, formatLinesNow } from '../monaco/format-assist';
 import { attachedCartFor, type AttachedCart, AsmC64, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, asmRoutineAt, asmTestLines, asmLoopAt, asmLoopLeft, debugLiveData, profileRows, RunTrace, type ScriptDebugLive, runAsmTests, asmZeroPage, type ZpMap, asmLint, type AsmLint, ASM_TEMPLATES, asmTemplateFile, type AsmTemplateFile, hardwareInclude, type AsmTemplateId, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, C64Pace, C64_TURBO, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type RasterBeam, type VicLineUse, type VicWriteMark, type VicSpriteShow, type Roms, type VicScreen } from '@mimir/core';
-import { asmEncodingAt, asmNames, CART_KEYS_TRIED, commentLabelAt, debugCommandText, ultimateDiskType } from '@mimir/core';
+import { asmEncodingAt, asmNames, asmTypeChoiceOf, CART_KEYS_TRIED, commentLabelAt, debugCommandText, ultimateDiskType, type TextEncoding } from '@mimir/core';
 import { asmScriptBlockAt, asmScriptBlocks, blockWorld, checkScript, scriptBlockEdited, scriptBlockJob, scriptBlockRun, scriptBlockStates, type AsmScriptBlock, type BlockScript, type BlockWorld, type ScriptBlockPlan, type ScriptBlockStatus, type ScriptTemplate, type UserScript, type Vfs } from '@mimir/core';
 import { runScriptInWorker, stopScript } from '../lib/scriptrun';
 import type { BlockRan, BlockScriptChoice } from './AsmScriptBlock';
@@ -2648,7 +2648,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     // (the list of breakpoints asked for with its key: its tab under the code, its rows taking the keyboard)
     if (ask.what === 'breaks') { ui.set({ outTab: 'breaks', outFolded: false, outOpen: true }); setBreaksAsk(n => n + 1); return; }
     if (ask.what === 'screen') { openScreenEd(false); return; }
-    if (ask.what === 'run') void run(); else if (ask.what === 'build') void doBuild(false); else if (ask.what === 'block') askBlock(ask.kind, ask.lib, ask.comment); else if (ask.what === 'debugger') void runInDebugger(); else if (ask.what === 'write') { if (ask.changes) void writeBytes(ask.changes); } else if (ask.what === 'drop') { if (ask.files) void dropFiles(ask.files, ask.at ?? null); } else if (ask.what === 'log') { if (ask.text) setBuild(b => (b ? { ...b, log: `${b.log}\n\n${ask.text}` } : b)); ui.set({ outTab: 'build', outFolded: false }); } else if (ask.what === 'disk') openDisk(null); else if (ask.what === 'blockType') { if (ask.markKind) setBlockType(ask.markKind); } else if (ask.what === 'blockMc') { if (ask.mcs?.length) setBlockMc(ask.mcs); } else void startDebug();
+    if (ask.what === 'run') void run(); else if (ask.what === 'build') void doBuild(false); else if (ask.what === 'block') askBlock(ask.kind, ask.lib, ask.comment); else if (ask.what === 'debugger') void runInDebugger(); else if (ask.what === 'write') { if (ask.changes) void writeBytes(ask.changes); } else if (ask.what === 'drop') { if (ask.files) void dropFiles(ask.files, ask.at ?? null); } else if (ask.what === 'log') { if (ask.text) setBuild(b => (b ? { ...b, log: `${b.log}\n\n${ask.text}` } : b)); ui.set({ outTab: 'build', outFolded: false }); } else if (ask.what === 'disk') openDisk(null); else if (ask.what === 'blockType') { if (ask.markKind) setBlockType(ask.markKind, ask.markEnc ?? null); } else if (ask.what === 'blockMc') { if (ask.mcs?.length) setBlockMc(ask.mcs); } else void startDebug();
   }, [ask]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { useAsmLink.getState().set({ building: !!build?.running }); }, [build?.running]);
   useEffect(() => { useAsmLink.getState().set({ main }); }, [main]);
@@ -3271,13 +3271,13 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
 
   /* ---- the Inspector's Type: the lines of the block at the caret given a type (their mark's word changed, the mark
    * taken away for code, or one put around them), one step to undo in the editor, written as typing is ---- */
-  const setBlockType = (kind: BlockKind) => {
+  const setBlockType = (kind: BlockKind, enc: TextEncoding | null = null) => {
     const t = useAsmLink.getState().blockTarget, monaco = monacoRef.current;
     if (!t || !monaco) return;
     if (dbgRef.current) { toast('Stop debugging first: the code cannot change while it is debugged', 'warn'); return; }
     const m = models.current[t.file];
     if (!m || m.isDisposed()) return;
-    const edits = asmTypeEdits(m.getValue(), t, kind, lang);
+    const edits = asmTypeEdits(m.getValue(), t, kind, lang, enc);
     if (!edits.length) return;
     editLines(t.file, m, edits);
     // the lines it gives a type to now (they moved, or their mark changed)
@@ -3287,9 +3287,10 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       useAsmLink.getState().set({ blockTarget: asmTypeTarget(text, t.file, s.positionLineNumber, s.endLineNumber > s.startLineNumber ? { from: s.startLineNumber, to: s.endColumn === 1 ? s.endLineNumber - 1 : s.endLineNumber } : null, asmBlockMarks([{ path: t.file, text }]).marks) });
     }
     const lines = t.from === t.to ? `line ${t.from}` : `lines ${t.from}–${t.to}`, cm = lang === '64tass' ? ';' : '//';
+    const said = `${kind}${kind === 'text' && enc ? ` ${enc}` : ''}`, name = kind === 'text' ? asmTypeChoiceOf(kind, enc).label : kindInfo(kind).label, what = name[0].toLowerCase() + name.slice(1);
     toast(kind === 'code' ? `${t.file} ${lines} are code now: their mark (${cm} @block ${t.kind} … ${cm} @end) is taken away`
-      : t.markLine != null ? `${t.file} ${lines} are ${kindInfo(kind).label.toLowerCase()} now: their mark on line ${t.markLine} says ${cm} @block ${kind}`
-        : `${t.file} ${lines} are ${kindInfo(kind).label.toLowerCase()} now: ${cm} @block ${kind} … ${cm} @end around them`, 'ok');
+      : t.markLine != null ? `${t.file} ${lines} are ${what} now: their mark on line ${t.markLine} says ${cm} @block ${said}`
+        : `${t.file} ${lines} are ${what} now: ${cm} @block ${said} … ${cm} @end around them`, 'ok');
   };
 
   /* ---- Export to a disk image: the program and the project's files on a D64 or D81 (AsmDiskExport) ---- */

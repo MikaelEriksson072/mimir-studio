@@ -2186,6 +2186,97 @@ test('Insert block in the Assembler: data as words and as low/high byte tables (
   await closeProject(page, 'texts');
 });
 
+test('Insert block in the Assembler: a table of a curve (drawn as it is chosen, written as its values or as its formula) and a fill, the re-assembler\'s Table (curve/values) and Fill; the Inspector\'s Type has the re-assembler\'s names, text in each encoding', async ({ workDir: work, app, page }) => {
+  const dir = join(work, 'curves');
+  mkdirSync(dir);
+  const file = join(dir, 'main.asm');
+  writeFileSync(file, 'BasicUpstart2(start)\nstart:\n  rts\n\nmsg:\n        .text "HELLO"\n        .byte 0\n\n');
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  const code = page.locator('.scr-editor .view-lines');
+  const dialog = page.getByRole('dialog', { name: 'Insert block' });
+  const lines = dialog.getByLabel('The lines');
+  const disk = () => readFileSync(file, 'utf8');
+  const open = async (kind: string) => {
+    await page.keyboard.press('Control+End');
+    await page.getByRole('button', { name: 'Insert block' }).click();
+    await dialog.getByRole('radio', { name: kind, exact: true }).click();
+  };
+  const insert = async () => {
+    await dialog.getByRole('button', { name: 'Insert' }).click();
+    await expect(dialog).toHaveCount(0);
+  };
+  await code.click();
+
+  // a table: a sine of 256 bytes from 0 to 255 at first, drawn, written as its values with its formula over them
+  await open('Table');
+  await expect(dialog.getByRole('radio', { name: 'A curve' })).toBeChecked();
+  await expect(dialog.getByRole('radio', { name: 'Sine', exact: true })).toBeChecked();
+  await expect(dialog.getByLabel('The curve')).toBeVisible();
+  await expect(dialog).toContainText('sine from 0 to 255, 1 wave in 256 values');
+  await expect(dialog.getByLabel('Name')).toHaveValue('sine');
+  await expect(lines).toContainText('// @block table');
+  await expect(lines).toContainText('.byte $80, $83, $86, $89, $8c, $8f, $92, $95');
+  // (what a byte does not hold is said)
+  await dialog.getByLabel('Highest value').fill('300');
+  await expect(dialog.getByRole('alert')).toContainText('a byte holds -128 to 127 (signed) or 0 to 255: 300 does not fit');
+  await dialog.getByLabel('Highest value').fill('255');
+  await shot(page, '59-insert-curve');
+  await insert();
+  await expect.poll(disk, { timeout: 5000 }).toContain('// @block table\nsine:\n        // sine from 0 to 255, 1 wave in 256 values: floor(127.5 + 127.5 * sin(2 * PI * i / 256) + 0.5), i = 0-255\n        .byte $80, $83, $86, $89, $8c, $8f, $92, $95\n');
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+
+  // a cosine of words, two waves, written as its formula: Kick Assembler works the values out (.fillword)
+  await open('Table');
+  await dialog.getByRole('radio', { name: 'Words', exact: true }).check();
+  await dialog.getByRole('radio', { name: 'Cosine' }).check();
+  await dialog.getByLabel('How many values').fill('64');
+  await dialog.getByLabel('Highest value').fill('320');
+  await dialog.getByLabel('Waves').fill('2');
+  await expect(dialog).toContainText('cosine from 0 to 320, 2 waves in 64 values; 64 words, 128 bytes');
+  await dialog.getByRole('radio', { name: /^Its formula/ }).check();
+  await expect(lines).toContainText('.fillword 64, floor(160 + 160 * cos(2 * PI * 2 * i / 64) + 0.5)');
+  await dialog.getByLabel('Name').fill('xpos');
+  await shot(page, '60-insert-curve-formula');
+  await insert();
+  await expect.poll(disk, { timeout: 5000 }).toContain('// @block words\nxpos:\n        // cosine from 0 to 320, 2 waves in 64 values\n        .fillword 64, floor(160 + 160 * cos(2 * PI * 2 * i / 64) + 0.5)\n// @end\n');
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+
+  // a fill: 100 bytes of $ea
+  await open('Fill');
+  await dialog.getByLabel('How many', { exact: true }).fill('100');
+  await dialog.getByLabel('Value', { exact: true }).fill('$100');
+  await expect(dialog.getByRole('alert')).toContainText('the value: a byte, $00-$ff');
+  await dialog.getByLabel('Value', { exact: true }).fill('$ea');
+  await expect(dialog).toContainText('100 bytes of $ea');
+  await expect(dialog.getByRole('radiogroup', { name: 'Written as' })).toHaveCount(0);
+  await insert();
+  await expect.poll(disk, { timeout: 5000 }).toMatch(/\/\/ @block fill\nfill:\n {8}\.fill 100, \$ea +\/\/ 100 bytes of \$ea\n\/\/ @end\n/);
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  await expect(page.locator('.scr-editor .asm-blk.g-table').first()).toBeVisible();
+
+  // the Inspector's Type: the re-assembler's names; text in screen codes, then in PETSCII's mixed case, said in its mark
+  const insp = page.locator('.inspector'), block = insp.locator('.insp-asm'), type = block.getByRole('combobox', { name: 'Type' });
+  await code.click();
+  await page.keyboard.press('Control+Home');
+  await page.locator('.scr-editor .view-line', { hasText: /\.text\s"HELLO"/ }).click();
+  const rail = page.getByRole('button', { name: 'Inspector', exact: true });
+  if (await rail.isVisible()) await rail.click();
+  await expect(type).toHaveValue('code');
+  await expect(type.locator('option')).toHaveText(['Code (no mark)', 'Bytes (.byte)', 'Words (.word)', 'Text (PETSCII)', 'Text (screen codes)', 'Text (PETSCII, mixed case)', 'Text (screen codes, mixed case)', 'Table (curve/values)', 'Sprite data', 'Charset', 'Bitmap', 'Screen matrix', 'Music (SID binary)', 'Fill']);
+  await type.selectOption({ label: 'Text (screen codes)' });
+  await expect.poll(disk).toContain('\n// @block text screen\nmsg:\n        .text "HELLO"\n        .byte 0\n// @end\n');
+  await expect(toast(page, 'main.asm lines 5–7 are text (screen codes) now: // @block text screen … // @end around them')).toBeVisible();
+  await expect(type).toHaveValue('textsc');
+  await type.selectOption({ label: 'Text (PETSCII, mixed case)' });
+  await expect.poll(disk).toContain('\n// @block text petscii-mixed\nmsg:\n');
+  await expect(type).toHaveValue('textmix');
+  await shot(page, '61-asm-type-text');
+  await closeProject(page, 'curves');
+});
+
 test.describe('from the re-assembler', () => {
   test.use({ start: 'without' });
   test('Continue in the Assembler: the re-assembled program as an Assembler project, its blocks marked, opened in the window', async ({ workDir: work, app, page }) => {
@@ -3941,11 +4032,11 @@ test('the Inspector\'s Type in the Assembler: data lines given a type get a mark
   await expect(block.locator('.pill')).toHaveText('Code');
   await expect(type).toHaveValue('code');
   await expect(block).toContainText('main.asm lines 5–7: a type puts // @block … and // @end around them.');
-  await type.selectOption({ label: 'Data' });
+  await type.selectOption({ label: 'Bytes (.byte)' });
   await expect.poll(disk).toContain('\n// @block data\ntable:\n        .byte 1, 2, 3, 4\n        .byte 5, 6, 7, 8\n// @end\n');
   await expect(toast(page, 'main.asm lines 5–7 are data now: // @block data … // @end around them')).toBeVisible();
   await expect(block.locator('.pill')).toHaveText('Data');
-  await expect(type).toHaveValue('data');
+  await expect(type).toHaveValue('bytes');
   // (the caret's line moved one down with the mark put above it: the cursor goes with it once the check is done)
   await expect(block).toContainText('main.asm line 7');
   await shot(page, '41-asm-inspector-type');

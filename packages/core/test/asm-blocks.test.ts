@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { asmApplyLineEdits, asmBlockBytes, asmBlockMarks, asmBlockText, asmEncodingAt, asmLabel, asmMarkAt, asmMarkMcEdit, asmNumber, asmSequence, asmTextBytes, asmTextProblem, asmTypeEdits, asmTypeTarget, asmTypedTexts, asmValues, libraryLabel, type AsmBlockKind } from '../src/asm-blocks';
+import { ASM_TYPE_CHOICES, asmApplyLineEdits, asmBlockBytes, asmBlockMarks, asmBlockText, asmCurve, asmEncodingAt, asmLabel, asmMarkAt, asmMarkMcEdit, asmNumber, asmSequence, asmTextBytes, asmTextProblem, asmTypeChoiceOf, asmTypeEdits, asmTypeTarget, asmTypedTexts, asmValues, libraryLabel, type AsmBlockKind, type AsmCurve, type AsmDataAs } from '../src/asm-blocks';
 import { textBytes } from '../src/c64/text';
 import { asmProgram, checkAsm } from '../src/asm-project';
 import { makePsid } from '../src/c64/psid';
@@ -225,7 +225,84 @@ describe('a new block, written for its assembler', () => {
       expect(p.overrides.find(o => o.start === hello)).toEqual({ start: hello, end: hello + 12, type: 'text', props: { enc: 'screen' } });
       expect(p.overrides.find(o => o.start === c.names.get('mixed'))).toMatchObject({ type: 'text', props: { enc: 'petscii-mixed' } });
     });
+
+    it(`writes a table of a curve as its values or as the formula the assembler works out: the same bytes (${lang})`, () => {
+      const cm = lang === '64tass' ? ';' : '//', pi = lang === '64tass' ? 'pi' : 'PI';
+      const sine = asmCurve({ shape: 'sine', count: 256, low: 0, high: 255, waves: 1 }, 'bytes', lang);
+      if ('problem' in sine) throw new Error(sine.problem);
+      // from the middle up: the highest a quarter on, the middle half way, the lowest three quarters on
+      expect([sine.bytes[0], sine.bytes[64], sine.bytes[128], sine.bytes[192]]).toEqual([0x80, 0xff, 0x80, 0x00]);
+      expect(sine.values.slice(0, 4)).toEqual(['$80', '$83', '$86', '$89']);
+      const vals = asmBlockText({ kind: 'table', lang, name: 'sine', bytes: sine.bytes, values: sine.values, note: sine.note, as: 'bytes', at: null });
+      const vl = vals.text.split('\n');
+      expect(vl[0]).toBe(`${cm} @block table`);
+      expect(vl[vals.labelLine]).toBe(lang === '64tass' ? 'sine' : 'sine:');
+      expect(vl[vals.labelLine + 1]).toBe(`        ${cm} sine from 0 to 255, 1 wave in 256 values: floor(127.5 + 127.5 * sin(2 * ${pi} * i / 256${lang === '64tass' ? '.0' : ''}) + 0.5), i = 0-255`);
+      expect(vl[vals.labelLine + 2]).toBe('        .byte $80, $83, $86, $89, $8c, $8f, $92, $95');
+      const form = asmBlockText({ kind: 'table', lang, name: 'sine', bytes: sine.bytes, values: sine.values, as: 'bytes', formula: { shape: 'sine', count: 256, low: 0, high: 255, waves: 1 }, at: null });
+      expect(form.text).toBe([`${cm} @block table`, lang === '64tass' ? 'sine' : 'sine:', `        ${cm} sine from 0 to 255, 1 wave in 256 values`,
+        lang === '64tass' ? '        .byte floor(127.5 + 127.5 * sin(2 * pi * range(256) / 256.0) + 0.5)' : '        .fill 256, floor(127.5 + 127.5 * sin(2 * PI * i / 256) + 0.5)', `${cm} @end`, ''].join('\n'));
+
+      // every curve, of bytes, words and low/high tables, signed, half a wave: its values and its formula give the bytes asmCurve says
+      const curves: [string, AsmCurve, AsmDataAs][] = [
+        ['c_sine', { shape: 'sine', count: 256, low: 0, high: 255, waves: 1 }, 'bytes'],
+        ['c_cos', { shape: 'cosine', count: 64, low: 0, high: 2000, waves: 2 }, 'words'],
+        ['c_bounce', { shape: 'bounce', count: 32, low: 10, high: 100, waves: 2 }, 'bytes'],
+        ['c_tri', { shape: 'triangle', count: 40, low: 5, high: 55, waves: 3 }, 'bytes'],
+        ['c_signed', { shape: 'sine', count: 16, low: -64, high: 63, waves: 1 }, 'bytes'],
+        ['c_x', { shape: 'sine', count: 16, low: 24, high: 320, waves: 1 }, 'lohi'],
+        ['c_half', { shape: 'sine', count: 50, low: 0, high: 99, waves: 0.5 }, 'bytes'],
+        ['c_wsigned', { shape: 'triangle', count: 20, low: -1000, high: 1000, waves: 1.5 }, 'words'],
+      ];
+      let text = '';
+      const want: [string, number[]][] = [];
+      for (const [name, curve, as] of curves) {
+        const r = asmCurve(curve, as, lang);
+        if ('problem' in r) throw new Error(`${name}: ${r.problem}`);
+        for (const [n, formula] of [[name, curve], [`${name}_v`, null]] as const) {
+          text += asmBlockText({ kind: 'table', lang, name: n, bytes: r.bytes, values: r.values, note: r.note, as, formula, at: null }).text;
+          if (as === 'lohi') { want.push([`${n}_lo`, [...r.bytes.subarray(0, curve.count)]], [`${n}_hi`, [...r.bytes.subarray(curve.count)]]); }
+          else want.push([n, [...r.bytes]]);
+        }
+      }
+      const { c, p } = check(lang, text);
+      for (const [n, b] of want) expect(at(c, c.names.get(n)!, b.length), n).toEqual(b);
+      // marked as a table (of bytes, low/high), as words
+      expect(p.overrides.find(o => o.start === c.names.get('c_sine'))).toMatchObject({ type: 'table', end: c.names.get('c_sine')! + 256 });
+      expect(p.overrides.find(o => o.start === c.names.get('c_cos'))).toMatchObject({ type: 'words' });
+      expect(p.overrides.find(o => o.start === c.names.get('c_x_lo'))).toMatchObject({ type: 'table', end: c.names.get('c_x_lo')! + 32 });
+      // (signed: the two's complement, the lowest -64 = $c0)
+      expect(Math.min(...want.find(w => w[0] === 'c_signed')![1].map(v => (v >= 0x80 ? v - 0x100 : v)))).toBe(-64);
+    });
+
+    it(`writes a fill: one value repeated (${lang})`, () => {
+      const cm = lang === '64tass' ? ';' : '//';
+      const fill = asmBlockText({ kind: 'fill', lang, name: 'gap', bytes: new Uint8Array(100).fill(0xea), at: 0x3000 });
+      const fl = fill.text.split('\n');
+      expect(fl[1]).toBe(`${cm} @block fill`);
+      expect(fl[fill.labelLine]).toBe(lang === '64tass' ? 'gap' : 'gap:');
+      expect(fl[fill.labelLine + 1]).toMatch(/^ {8}\.fill 100, \$ea\s+(\/\/|;) 100 bytes of \$ea$/);
+      expect(() => asmBlockText({ kind: 'fill', lang, name: 'x', bytes: Uint8Array.of(1, 2), at: null })).toThrow(/one value repeated/);
+      const { c, p } = check(lang, fill.text);
+      expect(at(c, 0x3000, 101)).toEqual([...new Array(100).fill(0xea), 0]);
+      expect(p.overrides.find(o => o.start === 0x3000)).toEqual({ start: 0x3000, end: 0x3064, type: 'fill' });
+    });
   }
+
+  it('says why a curve cannot be a table', () => {
+    const why = (o: Partial<AsmCurve>, as: AsmDataAs = 'bytes') => { const r = asmCurve({ shape: 'sine', count: 256, low: 0, high: 255, waves: 1, ...o }, as, 'kickass'); return 'problem' in r ? r.problem : null; };
+    expect(why({})).toBeNull();
+    expect(why({ high: 256 })).toBe('a byte holds -128 to 127 (signed) or 0 to 255: 256 does not fit');
+    expect(why({ high: 256 }, 'words')).toBeNull();
+    expect(why({ low: -10, high: 200 })).toBe('a byte holds -128 to 127 (signed) or 0 to 255: -10 to 200 does not fit');
+    expect(why({ low: -129, high: 0 })).toMatch(/does not fit/);
+    expect(why({ low: 10, high: 10 })).toMatch(/under the highest/);
+    expect(why({ count: 0 })).toMatch(/1 to 65536 values/);
+    expect(why({ count: 40000 }, 'words')).toMatch(/1 to 32768 values/);
+    expect(why({ waves: 0 })).toMatch(/the waves/);
+    expect(why({ waves: Number.NaN })).toMatch(/the waves/);
+    expect(why({ low: 1.5 })).toMatch(/whole numbers/);
+  });
 });
 
 describe('what is typed for a data block and a text block', () => {
@@ -371,6 +448,23 @@ describe('a block\'s type changed (the Inspector\'s Type in the Assembler)', () 
     // the last lines of a file without a newline at its end
     const t = 'x:\n .byte 1';
     expect(asmApplyLineEdits(t, asmTypeEdits(t, asmTypeTarget(t, 'a.asm', 2, null, [])!, 'data', 'kickass'))).toBe('// @block data\nx:\n .byte 1\n// @end');
+  });
+  it('the types are the re-assembler\'s Mark as by its names, text in each encoding, which the mark then says', () => {
+    expect(ASM_TYPE_CHOICES.map(c => c.label)).toEqual(['Code (no mark)', 'Bytes (.byte)', 'Words (.word)', 'Text (PETSCII)', 'Text (screen codes)', 'Text (PETSCII, mixed case)', 'Text (screen codes, mixed case)', 'Table (curve/values)', 'Sprite data', 'Charset', 'Bitmap', 'Screen matrix', 'Music (SID binary)', 'Fill']);
+    expect(ASM_TYPE_CHOICES.map(c => c.kind)).toEqual(['code', 'data', 'words', 'text', 'text', 'text', 'text', 'table', 'sprite', 'charset', 'bitmap', 'screen', 'music', 'fill']);
+    expect(asmTypeChoiceOf('text', 'screen').id).toBe('textsc');
+    expect(asmTypeChoiceOf('text').id).toBe('text');
+    expect(asmTypeChoiceOf(null).id).toBe('code');
+    expect(asmTypeChoiceOf('lohi').label).toBe('Lo/Hi table');
+    const t = 'x:\n// @block text petscii // greeting\n        .text "HI"\n// @end\n';
+    const tt = asmTypeTarget(t, 'a.asm', 3, null, asmBlockMarks([{ path: 'a.asm', text: t }]).marks)!;
+    expect(tt.enc).toBe('petscii');
+    expect(asmTypeEdits(t, tt, 'text', 'kickass', 'screen-mixed')).toEqual([{ line: 2, text: '// @block text screen-mixed // greeting' }]);
+    expect(asmTypeEdits(t, tt, 'text', 'kickass', 'petscii')).toEqual([]);
+    expect(asmTypeEdits(t, tt, 'table', 'kickass')).toEqual([{ line: 2, text: '// @block table // greeting' }]);
+    // (a sprite block made text in screen codes; lines with no mark get one that says it)
+    expect(asmTypeEdits(src, target(12)!, 'text', 'kickass', 'screen')).toEqual([{ line: 11, text: '// @block text screen // the ship' }]);
+    expect(asmTypeEdits(src, target(6)!, 'text', '64tass', 'screen')).toEqual([{ at: 5, text: '; @block text screen' }, { at: 8, text: '; @end' }]);
   });
   it('the program then has the block as the type says', () => {
     const text = asmApplyLineEdits(src, asmTypeEdits(src, target(6)!, 'charset', 'kickass'));
